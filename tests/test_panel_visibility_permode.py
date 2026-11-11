@@ -1,4 +1,5 @@
-"""
+"""Source-level contract guards for the per-mode panel-visibility settings.
+
 tests/test_panel_visibility_permode.py
 
 QA slice B (2026-07-03): per-mode panel-visibility settings.

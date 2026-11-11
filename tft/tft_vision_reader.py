@@ -1,4 +1,5 @@
-"""
+"""Claude vision extraction for live TFT game state.
+
 tft/tft_vision_reader.py
 
 Claude vision extraction for live TFT game state. Only reads YOUR units, not

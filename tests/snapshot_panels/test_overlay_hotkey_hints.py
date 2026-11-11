@@ -1,4 +1,5 @@
-"""
+"""Every interactive overlay widget shows its hotkey from the rc-shell authority.
+
 tests/snapshot_panels/test_overlay_hotkey_hints.py
 
 RC-HOTKEY-HINTS (MAIN ORDER 2215 item 10, RM-1272): every interactive widget in

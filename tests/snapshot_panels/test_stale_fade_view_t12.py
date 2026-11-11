@@ -1,4 +1,5 @@
-"""
+"""Computed-style proof of the gentle stale and idle dim, driven by the real staleness sweep.
+
 tests/snapshot_panels/test_stale_fade_view_t12.py
 
 s136-T12 computed-style proof of the gentle stale / idle dim (static pins:

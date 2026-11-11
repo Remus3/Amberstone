@@ -463,7 +463,7 @@ def _postgame_db_uri(db: Path) -> str:
 
 
 def _serve_spell_winrates(h) -> None:
-    """GET /api/champ-select/spell-winrates?champion=<Name>&mode=<LCU mode>&min_n=
+    """GET /api/champ-select/spell-winrates?champion=<Name>&mode=<LCU mode>&min_n=.
 
     Read-only. Exposes the per-pair regional WR% for the operator's pick so
     the (separate, later) champ-select UI pass can render the % under each

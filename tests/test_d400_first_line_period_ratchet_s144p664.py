@@ -109,6 +109,15 @@ from the text that followed it, a question reworded as a "report whether ..." st
 "measures whether ..." clause), 3 sites, so the baseline is now 34 sites in 27 files. tft_vision_reader,
 p3c24_token_equiv and tools/package_portable are still in the baseline: another branch changed them.
 
+Seventeenth slice (S144-P-682): ten more modules (dashboard routes_adaptive_summoners, routes_personal_vs, ops/audit
+p3c24_token_equiv, tft tft_vision_reader and tests test_overlay_hotkey_hints, test_overlay_launcher_menu,
+test_stale_fade_view_t12, test_panel_visibility_permode, test_stale_fade_gentle_t12, test_tft_stage_gate_rm615)
+gained a first line ending in a period (a summary line above a path-led opening, a wrapped opening split from the
+text that followed it, or two route lines given their period), 10 sites, so the baseline is now 24 sites in 17
+files. The five modules the uiux and true-audit lanes had changed are free again: neither lane's branch touches them
+now. tools/package_portable is left (packaging-adjacent), as are agents/daemon_slayer (ds lane), the frozen app/,
+lcu_client, rc_dev_runtime and rc_supervisor files, and the PKG-owned test_run_packaged_smoke_updater_pkg6b.
+
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO
 config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -147,20 +156,10 @@ _BASELINE = {
     "app/_overlay_manager.py": 1,
     "app/_remediation.py": 2,
     "app/_state_authority.py": 2,
-    "dashboard/routes_adaptive_summoners.py": 1,
-    "dashboard/routes_personal_vs.py": 1,
     "lcu/lcu_client.py": 1,
-    "ops/audit/p3c24_token_equiv.py": 1,
     "ops/rc_dev_runtime.py": 1,
     "ops/rc_supervisor.py": 1,
-    "tests/snapshot_panels/test_overlay_hotkey_hints.py": 1,
-    "tests/snapshot_panels/test_overlay_launcher_menu.py": 1,
-    "tests/snapshot_panels/test_stale_fade_view_t12.py": 1,
-    "tests/test_panel_visibility_permode.py": 1,
     "tests/test_run_packaged_smoke_updater_pkg6b.py": 1,
-    "tests/test_stale_fade_gentle_t12.py": 1,
-    "tests/test_tft_stage_gate_rm615.py": 1,
-    "tft/tft_vision_reader.py": 1,
     "tools/package_portable.py": 1,
 }
 

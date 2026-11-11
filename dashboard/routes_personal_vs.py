@@ -388,7 +388,7 @@ def _build_reply(h) -> tuple[int, bytes]:
 
 
 def _serve_personal_vs(h) -> None:
-    """GET /api/personal-vs?champ_id=X[&days=30][&queue=420,400]
+    """GET /api/personal-vs?champ_id=X[&days=30][&queue=420,400].
 
     Per-champion personal record probe for the champ-select threat tags.
     """

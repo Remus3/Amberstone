@@ -1,4 +1,6 @@
-"""B1b safety proof (cycle 24, item 420). For each swept DS-engine .py:
+"""B1b safety proof (cycle 24, item 420).
+
+For each swept DS-engine .py:
 
   * tokenize HEAD (git show) and the working tree;
   * token COUNT must be equal (no token added/removed -> no code restructured);

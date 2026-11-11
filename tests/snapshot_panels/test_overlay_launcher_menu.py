@@ -1,4 +1,5 @@
-"""
+"""Visual proof and live hit-target regression for the overlay launcher control center.
+
 tests/snapshot_panels/test_overlay_launcher_menu.py
 
 R36 (DIRECTOR REFILL 2026-06-30) - VISUAL PROOF + live hit-target regression for

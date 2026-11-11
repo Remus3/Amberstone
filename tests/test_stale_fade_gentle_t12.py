@@ -1,4 +1,5 @@
-"""
+"""Pins the gentle stale and idle dim of the timer-driven panel fades.
+
 tests/test_stale_fade_gentle_t12.py
 
 s136-T12 (operator 2026-10-25, verbatim: "dont have the panels fade as much

@@ -637,7 +637,9 @@ def _misread_game(seed, p, offsets):
 
 @pytest.mark.parametrize("offsets", [[-1], [-1, 1], [-2, -1, 1, 2]])
 def test_seeded_misreads_never_make_a_new_game_and_beat_the_raw_stream(offsets):
-    """Under seeded misreads (5 percent of OCR frames) the gate reports no
+    """Seeded misreads never make a new game and the gate beats the raw stream.
+
+    Under seeded misreads (5 percent of OCR frames) the gate reports no
     new game, and over the seeds acts on the wrong round less often than the
     raw stream the pre-RM-615 code acted on. (+1-only misreads are the one
     model where it does not: a misread of round N is round N+1, so the
