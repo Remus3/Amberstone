@@ -97,6 +97,15 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
   monsters); structures, turrets, inhibitors, the nexus and wards do not,
   since none is an epic monster and counting them would loosen the
   BURST_SECURE check.
+* S144-D-485: (a) "cool down" and "cool-down" name a cooldown, so the
+  attack-timer strip leaves such a span alone. (b) The live pin scans each
+  slot's joined kit text, the text the strip is handed.
+* S144-D-486: the passive "the attack timer is reset" (Aphelios P) is a
+  timer reset, so it no longer passes as a cooldown reset; the sentence text
+  before it is kept, so a recast there still counts.
+* S144-D-487: the period in "Dr. Mundo" no longer ends a span or starts a
+  sentence, so Dr. Mundo E's timer reset no longer passes as a cooldown
+  reset.
 
 Every example in those comments was also read against the 16.22.1 kit
 text (``champion_abilities.json``): the guard checks the registry kind, the
@@ -492,14 +501,32 @@ _DUEL_KIT_WORDING = {
 # not the combo. The RESET comment lists those in their own clause, and the
 # cooldown wording is read with them stripped out of the kit text.
 # S144-D-484 (b): a span naming a cooldown is a cooldown reset; never strip it.
-_ATTACK_TIMER_RESET = re.compile(
-    r"\breset\w*\s(?:(?!cooldown)[^.])*?\bbasic attack timer", re.I
-)
+# S144-D-485 (a): "cool down" and "cool-down" name one too. S144-D-487: the
+# period in "Dr. Mundo" neither ends a span nor starts a sentence. S144-D-486:
+# the passive "the attack timer is reset" (Aphelios P) is a timer reset too; a
+# span runs from the sentence start, and the text before the timer is kept.
+def _attack_timer_pattern(guard_cooldown: bool) -> re.Pattern:
+    lookahead = r"(?!cool[\s-]*down)" if guard_cooldown else ""
+    span = rf"(?:{lookahead}(?:[^.]|(?<=\bDr)\.))"
+    sentence_start = r"(?:^|(?<=\.)(?<!\bDr\.)\s)"
+    return re.compile(
+        rf"\breset\w*\s{span}*?\bbasic attack timer"
+        rf"|{sentence_start}(?P<keep>{span}*?)"
+        r"\b(?:basic )?attack timer (?:is|gets) reset\b",
+        re.I,
+    )
+
+
+_ATTACK_TIMER_RESET = _attack_timer_pattern(guard_cooldown=True)
 _ATTACK_TIMER_CLAUSE = "basic-attack-timer reset"
 
 
+def _strip_attack_timer_resets(text: str) -> str:
+    return _ATTACK_TIMER_RESET.sub(lambda m: (m.group("keep") or "") + " ", text)
+
+
 def _cooldown_reset(text: str) -> re.Match | None:
-    return _DUEL_KIT_WORDING["RESET"].search(_ATTACK_TIMER_RESET.sub(" ", text))
+    return _DUEL_KIT_WORDING["RESET"].search(_strip_attack_timer_resets(text))
 
 
 def _reset_clauses(section: str) -> tuple[str, str]:
@@ -573,7 +600,7 @@ class FullRosterAxisComments(unittest.TestCase):
             for champ, slot in examples:
                 kit = _kit_text(champ, slot)
                 if kind == "RESET":
-                    kit = _ATTACK_TIMER_RESET.sub(" ", kit)
+                    kit = _strip_attack_timer_resets(kit)
                 with self.subTest(kind=kind, example=f"{champ} {slot}"):
                     self.assertIsNotNone(wording.search(kit))
 
@@ -648,24 +675,62 @@ class FullRosterAxisComments(unittest.TestCase):
     def test_attack_timer_strip_leaves_no_live_cooldown_reset(self):
         # S144-D-484 (b): no 16.22.1 kit's reset-to-timer span names a
         # cooldown, so the strip changes no live read. The span is found with
-        # the unguarded pre-S144-D-484 pattern; the guarded one could never
-        # return a span naming a cooldown.
-        unguarded = re.compile(r"\breset\w*\s[^.]*?\bbasic attack timer", re.I)
+        # the same pattern minus the cooldown guard; the guarded one could
+        # never return a span naming a cooldown. S144-D-485 (b): each slot's
+        # joined kit text is scanned, as _kit_text hands it to the strip.
+        unguarded = _attack_timer_pattern(guard_cooldown=False)
         patch = (_PATCH_ROOT / "current.txt").read_text(encoding="utf-8").strip()
         raw = json.loads(
             (_PATCH_ROOT / patch / "champion_abilities.json").read_text(encoding="utf-8")
         )
         spans = [
             m.group(0)
-            for slots in raw["data"].values()
-            for forms in slots.values()
-            for f in forms
-            for line in f.get("effects_descriptions") or []
-            for m in unguarded.finditer(line)
+            for champ, slots in raw["data"].items()
+            for slot in slots
+            for m in unguarded.finditer(_kit_text(champ, slot))
         ]
-        self.assertEqual(spans, [m for s in spans for m in _ATTACK_TIMER_RESET.findall(s)])
+        self.assertEqual(
+            spans,
+            [m.group(0) for s in spans for m in _ATTACK_TIMER_RESET.finditer(s)],
+        )
         self.assertGreaterEqual(len(spans), 20)
-        self.assertEqual([s for s in spans if re.search(r"cooldown", s, re.I)], [])
+        cooldown = re.compile(r"cool[\s-]*down", re.I)
+        self.assertEqual([s for s in spans if cooldown.search(s)], [])
+
+    def test_attack_timer_strip_keeps_a_spelled_out_cooldown_reset(self):
+        # S144-D-485 (a): "cool down", "cool-down" and "cooldowns" name a
+        # cooldown too, so the strip leaves those spans alone.
+        for planted in (
+            "Resets the cool down of Q and the basic attack timer.",
+            "Resets the cool-down of Q and the basic attack timer.",
+            "Resets the cooldowns of Q and W and the basic attack timer.",
+            "Resets the cool  down of Q and the basic attack timer.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+
+    def test_attack_timer_strip_reads_a_passive_timer_reset(self):
+        # S144-D-486: "the attack timer is reset" (Aphelios P) is a timer
+        # reset, not a cooldown reset; the text before it is kept.
+        self.assertIsNone(_cooldown_reset(_kit_text("Aphelios", "P")))
+        self.assertIsNone(_cooldown_reset("Once caught, the attack timer is reset."))
+        self.assertIsNotNone(
+            _cooldown_reset("Recasts W once, and the basic attack timer is reset.")
+        )
+        self.assertIsNotNone(
+            _cooldown_reset("The cooldown of Q and the attack timer is reset.")
+        )
+
+    def test_attack_timer_strip_reads_past_an_abbreviation(self):
+        # S144-D-487: the period in "Dr. Mundo" does not end the span.
+        self.assertIsNone(_cooldown_reset(_kit_text("DrMundo", "E")))
+        self.assertIsNone(_cooldown_reset("Q resets Dr. Mundo's basic attack timer."))
+        self.assertIsNotNone(
+            _cooldown_reset("Q resets the cooldown of Dr. Mundo's E and basic attack timer.")
+        )
+        self.assertIsNotNone(
+            _cooldown_reset("The cooldown of Dr. Mundo's Q and the attack timer is reset.")
+        )
 
     def test_camps_count_and_buildings_do_not(self):
         # S144-D-484 (c), decided: a camp is monsters, so it is another target
