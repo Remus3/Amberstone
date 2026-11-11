@@ -155,7 +155,7 @@ def _current_patch() -> str:
 
 
 def load_targets(path: Optional[Path] = None) -> Dict[str, Dict[str, set]]:
-    """champ -> {'counters': {names}, 'good_against': {names}}; {} fail-soft."""
+    """Map champ -> {'counters': {names}, 'good_against': {names}}; {} fail-soft."""
     if path is None:
         patch = _current_patch()
         if not patch:
@@ -410,7 +410,7 @@ def run_validation(db_path: Path, targets: Dict[str, Dict[str, set]], limit: int
 
 
 def _verdict(buckets: dict) -> str:
-    """signal if any bucket clears the coin-flip gate, else no_signal/insufficient."""
+    """Return signal if any bucket clears the coin-flip gate, else no_signal/insufficient."""
     decisive = any(b.get("n_decisive", 0) > 0 for b in buckets.values())
     if not decisive:
         return "insufficient_data"

@@ -126,7 +126,7 @@ def decide(payload: object) -> "dict | None":
 
 
 def read_stdin() -> str:
-    """stdin as BYTES, the UTF-8 BOM stripped there, decoded UTF-8 (RM-784):
+    """Read stdin as BYTES, the UTF-8 BOM stripped there, decoded UTF-8 (RM-784):
     a text read plus a U+FEFF strip worked only when the console decoded
     UTF-8; under cp1252 the BOM arrived as three other characters."""
     stream = sys.stdin

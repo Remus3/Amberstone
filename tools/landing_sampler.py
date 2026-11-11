@@ -293,7 +293,7 @@ class PopenChild:
             out["taskkill_error"] = _err(exc)
 
     def stop(self, reap_s: float = REAP_TIMEOUT_S) -> dict:
-        """taskkill /F /T on the child's pid; on any failure, Popen.kill on
+        """Run taskkill /F /T on the child's pid; on any failure, Popen.kill on
         the held handle (child pid only). Never raises. The kill never
         depends on poll(): poll is a guarded diagnostic, confirmation is a
         guarded reap."""

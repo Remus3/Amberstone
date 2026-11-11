@@ -107,7 +107,7 @@ def _token_candidates() -> list[Path]:
 
 
 def _resolve_auth_token() -> str:
-    """env -> config file -> "" (NEVER a hardcoded token).
+    """Resolve env -> config file -> "" (NEVER a hardcoded token).
 
     Canonical source (item 242) is repo config/vision_token.txt. There used to
     be a hardcoded 32-hex fallback here, directly beneath a comment saying

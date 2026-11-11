@@ -61,7 +61,7 @@ def digest(path: Path) -> str:
 
 
 def groups(root: Path) -> dict:
-    """match id -> [paths], only for ids with more than one file."""
+    """Map match id -> [paths], only for ids with more than one file."""
     by = collections.defaultdict(list)
     for p in root.rglob("*.rofl"):
         if "_quarantine" in p.parts:

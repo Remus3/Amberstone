@@ -510,7 +510,7 @@ def db_baseline(db: Path) -> dict:
 
 
 def _witness(cs: Any) -> Optional[dict]:
-    """cell -> locked champion over both teams of ``lcu.champ_select``, plus
+    """Map cell -> locked champion over both teams of ``lcu.champ_select``, plus
     its timer phase. Ids only: no name, puuid or summonerId is kept."""
     if not isinstance(cs, dict):
         return None

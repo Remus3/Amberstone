@@ -121,7 +121,7 @@ def _table_names(fname: str, champ: str) -> set[str]:
 
 
 def _load_report(preset_dir: str | None) -> dict[str, dict]:
-    """champion -> row, from the baked eyeball report (base or a preset dir).
+    """Map champion -> row, from the baked eyeball report (base or a preset dir).
 
     A report that is not a list reads as empty; a row that is not an object or
     carries no non-empty str "champion" is skipped.
@@ -135,7 +135,7 @@ def _load_report(preset_dir: str | None) -> dict[str, dict]:
 
 
 def _pick_preset(enemy_names: list[str]) -> str:
-    """tank (>=2 tank/bruiser) / bruiser (>=2 frontline) / squishy."""
+    """Pick tank (>=2 tank/bruiser) / bruiser (>=2 frontline) / squishy."""
     try:
         from coach_integration.enemy_stats import _count_tanky
         from core.aram_comp_verdict import compute_factors

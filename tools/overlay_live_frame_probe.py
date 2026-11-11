@@ -98,7 +98,7 @@ _TRINKET_FROM = {"stealth ward", "warding totem"}
 
 
 def _stage_for(clock_s, owned_count):
-    """stageFor (web/js/lib/next_buy_model.js): the FURTHER along of clock and count."""
+    """Mirror stageFor (web/js/lib/next_buy_model.js): the FURTHER along of clock and count."""
     by_clock = ("early" if not isinstance(clock_s, (int, float))
                 or clock_s < _EARLY_CLOCK_S
                 else "mid" if clock_s < _LATE_CLOCK_S else "late")

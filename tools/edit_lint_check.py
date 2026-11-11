@@ -109,7 +109,7 @@ def _is_skippable(p: Path) -> bool:
 
 
 def _read_stdin() -> str:
-    """stdin as BYTES, decoded UTF-8 (RM-784 sibling): through the console
+    """Read stdin as BYTES, decoded UTF-8 (RM-784 sibling): through the console
     code page a cp1252 BOM arrived as three other characters and a UTF-8
     path holding U+0101 (C4 81; cp1252 has no 0x81) faulted the read, so
     the hook went silent. _parse_payload strips the decoded BOM."""

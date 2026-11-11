@@ -130,7 +130,7 @@ def find_by_champion(match_ids, puuid, champion, fetch):
 
 
 def verify_participant(detail, puuid):
-    """championName the puuid played in `detail`, or None if absent."""
+    """Return the championName the puuid played in `detail`, or None if absent."""
     info = (detail or {}).get("info") or {}
     for p in info.get("participants") or []:
         if p.get("puuid") == puuid:

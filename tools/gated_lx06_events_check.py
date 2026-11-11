@@ -328,7 +328,7 @@ def load_capture(path: Path) -> List[dict]:
 
 
 def _player_index(final: dict) -> Dict[str, tuple]:
-    """name form -> (championName, form). Unique names only."""
+    """Map name form -> (championName, form). Unique names only."""
     seen: Dict[str, List[tuple]] = {}
     for p in final.get("allPlayers") or []:
         if not isinstance(p, dict) or not isinstance(p.get("championName"), str):

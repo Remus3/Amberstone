@@ -9,6 +9,12 @@ ruff's autofix would title-case the word ("Json", "GameDuration"), which is wron
 reworded instead ("The json parse_float hook", "Map id -> ...", "Return the stdout of ...") - text inside a
 docstring only, no token outside a string changes, so behaviour is unchanged.
 
+Second slice (S144-P-691): twelve tools modules (edit_lint_check, gated_lx01_draft_check, gated_lx06_events_check,
+landing_sampler, live_flip_watcher, liveclient_relay, overlay_live_frame_probe, recover_match_via_match_v5,
+replay_pickban_validate, rofl_dedupe, text_first_guard, truth_gate; 15 sites) open with a verb ("Read stdin as BYTES",
+"Map match id -> ...", "Return argv ...", "Mirror stageFor ...") instead of a lowercase identifier, so the baseline is
+now 152 sites (ruff reports 162, 10 of them in the vendored ops/fleet_kit/ this test does not scan).
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -173,22 +179,10 @@ _BASELINE = {
     "tools/build_portable.py": 1,
     "tools/build_third_party_notices.py": 1,
     "tools/daemon_slayer_extract.py": 1,
-    "tools/edit_lint_check.py": 1,
     "tools/gated_b29_window_parity.py": 1,
     "tools/gated_g103_cc_pressure.py": 1,
     "tools/gated_g311_cc_blended_chip.py": 1,
     "tools/gated_g601_shell_fresh.py": 1,
-    "tools/gated_lx01_draft_check.py": 1,
-    "tools/gated_lx06_events_check.py": 1,
-    "tools/landing_sampler.py": 1,
-    "tools/live_flip_watcher.py": 2,
-    "tools/liveclient_relay.py": 1,
-    "tools/overlay_live_frame_probe.py": 1,
-    "tools/recover_match_via_match_v5.py": 1,
-    "tools/replay_pickban_validate.py": 2,
-    "tools/rofl_dedupe.py": 1,
-    "tools/text_first_guard.py": 1,
-    "tools/truth_gate.py": 2,
 }
 
 

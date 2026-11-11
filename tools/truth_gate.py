@@ -139,7 +139,7 @@ def _strip_quotes(word):
 
 
 def split_cmd(cmd):
-    """argv for a suite_cmd: a list as given, a string split without a shell."""
+    """Return the argv for a suite_cmd: a list as given, a string split without a shell."""
     if isinstance(cmd, (list, tuple)):
         return [str(w) for w in cmd]
     posix = not IS_WINDOWS
@@ -220,7 +220,7 @@ def resolve_owner(owner):
 
 
 def gate_argv(argv, owner):
-    """argv wrapped in the kit suite gate when it is a whole suite, else as given."""
+    """Return argv wrapped in the kit suite gate when it is a whole suite, else as given."""
     if any(_names_gate(w) for w in argv):
         return list(argv)
     if not _kit_module("fleet_claims").bare_whole_suite(shlex.join(argv)):
