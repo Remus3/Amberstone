@@ -2713,3 +2713,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - HIERARCHY: one view per screen again.
 - Pin: new `tests/snapshot_panels/test_home_overlay_off_home_views.py`, 2 tests: every non-Home VIEW_IDS entry (parsed from `web/js/lib/state.js`, anchored) computes `display: none` with `hidden` removed while Home still shows it; a `#build-insights` navigation from a shown Home leaves the panel `display: none`, `aria-hidden="true"` before any poll (precondition: `hidden` still off). Red on the old code: 2 of 2.
 - `tests/guard_data/web_live_half/css_header.txt` re-captured (header.css).
+
+### S144-U-314 - the champ select personal best-build card and the Post Game Review build strip no longer share the class .pbw-item, so neither sheet styles the other's element (s144 uiux cycle 306)
+
+- Picked: QA FUTURE (q), filed under S144-U-305 and named as cycle 305's NEXT CANDIDATE. No lane branch or s144 report had taken it. Every pin naming `.pbw-item` was checked first: `test_champ_select_personal_build_whole_text.py` (the card; moved to the new name) and `test_last_match_build_wpa_contrast.py` (the strip; unchanged, still green).
+- MEASURED headless before the fix (both sheets are `@import`ed by `web/css/dashboard.css`, `personal_build.css` first): `#last-match` at 1920x920, every strip item cell took the card's name rule (computed flex-grow 1 and overflow hidden read by the new guard's RED run; the same rule also carries ellipsis, nowrap and 18 px / 700), so the cells could grow into the free space of the 1788 px row instead of sitting at their icon + chip width; `#champ-select` at 1920x920, every card item name took the strip's cell rule (display flex, min-height 42 px, gap 5 px), a 42 px flex box around a read-only name.
+- RULING: the card's name span is `.pbw-row-name` (`personal_build.js`, owned by `personal_build.css`, the S144-U-305 whole-text wrap folded into its one rule); `.pbw-item` stays the strip's icon cell, styled only by `pgr_build_wpa.css`. Guard: `tests/snapshot_panels/test_pbw_item_class_decoupled.py` (computed styles on both pages + the source split: only `pgr_build_wpa.css` may name `.pbw-item`).
+- After, 1920x920: card names 22 px tall, 18 px / 700 `--text`; strip cells 106 - 113 px wide (content 101 - 108 px plus the 5 px gap), 42 px tall, flex-grow 0, overflow visible, weight 400.
+- 5-phase audit (headless):
+  - STRUCTURE: card rows keep one name x and the 72 / 32 px bar and lift columns at all five viewports, no cut and no page overflow (`test_champ_select_personal_build_whole_text.py`, 1920x920 / 1366x768 / 1280x720 / 920x1280 / 380x800); strip cells at content width, six of six painted.
+  - TYPOGRAPHY: card names 18 px (`--fs-sm`) / 700 computed; strip cells 400 with their own chip type unchanged; nothing under the 16 px floor.
+  - HIT-TARGETS: strip cells keep `min-height: var(--hit-min)` (42 px computed). Card names are read-only text in a non-interactive row; they lose an accidental 42 px floor, nothing clickable changed.
+  - ASCII: 0 non-ASCII bytes in the four touched files, LF only; `tools/web_ascii_sweep.py --dry-run` 0 comment-span glyphs.
+  - HIERARCHY: unchanged on both surfaces (card name still the brightest row text; strip contrast pins green in all six themes).

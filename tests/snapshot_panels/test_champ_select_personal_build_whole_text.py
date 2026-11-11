@@ -11,7 +11,7 @@ served /api/personal-build fixture, a four-item usual build):
   so "Berserker's Greaves" never showed.
 - 1366x768: usual line cut by 239 px, the head's "items you win with
   (baseline 52% / 42g)" (.pbw-head-sub) by 6 px, "Lord Dominik's Regards"
-  (.pbw-item) by 7 px.
+  (.pbw-item, now .pbw-row-name since S144-U-314) by 7 px.
 - 1280x720: usual line 266 px, head 33 px, two item names 7 and 34 px.
 - 380x800: usual line 334 px, head 101 px, all five item names 20-102 px.
 None of the three carries a title, so the cut text could not be read at
@@ -20,9 +20,9 @@ title). The view section scrolls (#view-champ-select overflow-y auto), so a
 wrapped line costs a scroll, never a lost word.
 
 RULING: the three lines wrap (white-space normal, overflow-wrap anywhere),
-as the TFT board unit names do since S144-U-300. The .pbw-item override is
-scoped to .personal-build: the Post Game Review build strip
-(pgr_build_wpa.js) reuses the class name for its icon cells.
+as the TFT board unit names do since S144-U-300. The item name was then
+.pbw-item, a class the Post Game Review build strip (pgr_build_wpa.js) also
+uses for its icon cells; S144-U-314 renamed it .pbw-row-name.
 
 The long payload is synthetic (DDragon catalogue item ids and names, no
 game data): a six-item usual build, the shape a finished SR game records.
@@ -83,9 +83,9 @@ _READ = """(state) => {
     });
   const rows = [...b.querySelectorAll('.pbw-row')].map((row) => {
     const g = (s) => row.querySelector(s).getBoundingClientRect();
-    return {item: g('.pbw-item').left, bar: g('.pbw-bar').width,
+    return {item: g('.pbw-row-name').left, bar: g('.pbw-bar').width,
             lift: g('.pbw-lift').width,
-            nameH: g('.pbw-item').height};
+            nameH: g('.pbw-row-name').height};
   });
   return {
     state, hidden: b.hidden, lines, rows,
@@ -154,7 +154,7 @@ def test_personal_build_card_shows_every_word(
     assert "items you win with (baseline" in got["head"], got["head"]
     boxes = [ln for ln in got["lines"] if not ln["inline"]]
     seen = {c for ln in boxes for c in ln["cls"].split()}
-    for want in ("pbw-head-sub", "pbw-usual-build", "pbw-item"):
+    for want in ("pbw-head-sub", "pbw-usual-build", "pbw-row-name"):
         assert want in seen, (want, sorted(seen))
     cut = [(ln["cls"], ln["text"], ln["cut"]) for ln in boxes
            if ln["cut"] > 0]

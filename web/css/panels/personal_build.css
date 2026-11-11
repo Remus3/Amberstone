@@ -138,25 +138,17 @@
   visibility: visible;
 }
 
-.pbw-item {
+/* Item name. S144-U-305: wraps whole (see .pbw-head-sub). S144-U-314: its
+ * own class name; it used to share one with the Post Game Review build
+ * strip's icon cells (pgr_build_wpa.css), so each sheet styled the other. */
+.pbw-row-name {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--text);
-}
-
-/* S144-U-305: the card's item names wrap whole (see .pbw-head-sub). Scoped
- * to the card: the Post Game Review build strip (pgr_build_wpa.js) reuses
- * the .pbw-item class name for its icon cells, which this must not touch. */
-.personal-build .pbw-item {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .pbw-bar {

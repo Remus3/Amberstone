@@ -170,7 +170,7 @@ function _rowHtml(it, usual) {
   return (
     `<div class="pbw-row" data-usual="${inUsual ? 1 : 0}">`
     + `<span class="pbw-usual-pip" title="in your usual build"></span>`
-    + `<span class="pbw-item">${_esc(it.name || it.item_id || "")}</span>`
+    + `<span class="pbw-row-name">${_esc(it.name || it.item_id || "")}</span>`
     + `<span class="pbw-bar"><span class="pbw-bar-fill" data-sign="${sign}"`
     + ` style="width:${wr}%"></span></span>`
     + `<span class="pbw-lift" data-sign="${sign}">${_liftLabel(it.lift)}</span>`
