@@ -6819,6 +6819,69 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   engine, re-bake all three at HEAD) is S144-G-149, outside this doc's write set; the re-bake
   rewrites tracked files, so it is a merger act. Until it lands, a G7-13 game counts only if its
   report was baked after the last `ENGINE_VERSION` change.
+  **SEAM TRANSPORT RE-CHECK 2026-11-11 (lane 9 s144 cycle 158, S144-G-151 slice (c); source read at
+  `b9d2c2c82`; no game up, :8888 and :2999 both refused; NOT a tick).** Which seam state each live
+  surface actually ranks with, measured by `inspect.signature` and by reading every production
+  caller (grep of every `rank_*_for` / `*_for` client helper, every
+  `rank_for_primary_archetype` call, and every in-process engine `rank_items*` /
+  `plan_build_order` call). Surfaces: COACH = `dispatch_for_coach`
+  (`coach_integration/archetype_dispatch.py`; signature defaults DSP2 False, DSP11 True, RF False)
+  -> `rank_for_primary_archetype` (`core/daemon_slayer_client.py`; its own defaults all False), from
+  the 4 coach calls (`coach_integration/_coach.py` SR, `coaches/aram_coach.py`,
+  `coaches/arena_coach.py` (which also passes `augments=` and `apply_mode_modifiers=`),
+  `coaches/brawl_coach.py`), none of which passes a seam flag. PREVIEW = `/api/ds-preview`
+  (`dashboard/routes_state.py` `_serve_ds_preview_post` -> `rank_for_primary_archetype`, seams only
+  on a body opt-in from `_DS_PREVIEW_SEAM_BOOLS`); no web caller sends a seam key (the in-game BUILD
+  panel re-rank in `web/js/panels/active_match.js` sends champion / mode / level / items; the
+  capability-gap fetches in `active_match.js` and `champ_select.js` and the champ-select
+  `_csvFetchDsBuilds` send none), and `/api/build-plan` (`dashboard/routes_build_plan.py`
+  `seed_fn`) calls it in-process with no seam key either. RECAP = `core/death_recap.py`
+  `fetch_ds_profiles` -> `burst_for` -> DS `/burst`, called with level / items / mode / our
+  resists and no seam flag; `/burst` returns an enemy's burst on us, not an item ranking, so it
+  can never show a top-6. Per seam (harness label from
+  `ops/audit/ds_perm_swarm/live_flip_eyeball.py`):
+  - DSV2 `assume_takedown`: COACH unreachable (no parameter on `dispatch_for_coach` or
+    `rank_for_primary_archetype`, and its assassin branch calls `rank_assassin_for` without it).
+    PREVIEW unreachable (not in `_DS_PREVIEW_SEAM_BOOLS`). RECAP OFF (`burst_for` has it, `/burst`
+    parses it, the recap passes none).
+  - DSV3 `assume_squishy_target`: COACH unreachable. PREVIEW unreachable. RECAP unreachable
+    (`burst_for` has no such parameter and `_route_burst` parses only DSV2 / DSV4).
+  - DSV4 `assume_ability_amp`: COACH unreachable. PREVIEW unreachable. RECAP OFF (as DSV2).
+  - DSP8 `target_preset`: COACH unreachable. PREVIEW unreachable. RECAP unreachable. Its only parse
+    is `_route_rank_assassin` (`_opt_str(body, "target_preset", None)`), reached only through
+    `rank_assassin_for`.
+  - DSP11 `prefer_kit_axis_by_win`, burst column: COACH ON, but only when the champion resolves to
+    assassin (`rank_assassin_for` -> `/rank-assassin`). PREVIEW OFF. RECAP unreachable.
+  - DSP11, dps column: COACH ON when the call ends in the carry ranker (`rank_for` -> `/rank`):
+    a carry champion, an unknown archetype, or a mage / assassin / enchanter whose kit ranker
+    returns all-zero deltas (`_kitless_all_zero`) and falls through to `rank_for`. PREVIEW OFF.
+    RECAP unreachable. For tank, bruiser, on-hit and a kitted mage or enchanter the coach's DSP11
+    True is dropped by the branch, so the coach ranks DSP11 OFF there.
+  - DSP2 `exempt_offclass_by_win`: COACH OFF (carry branch only). PREVIEW OFF. RECAP unreachable.
+  - RF1 `prefer_survivability_by_win`, hybrid: COACH OFF (bruiser branch -> `/rank-bruiser`).
+    PREVIEW OFF. RECAP unreachable.
+  - RF2 `prefer_survivability_by_win`, hps: COACH OFF (enchanter branch -> `/rank-enchanter`).
+    PREVIEW OFF. RECAP unreachable.
+  - RF36 `prefer_survivability_by_win`, ehp (the client comment calls it RF3): COACH OFF (tank
+    branch -> `/rank-tank`). PREVIEW OFF. RECAP unreachable.
+  So 4 of the 10 seams (DSV2 / DSV3 / DSV4 / DSP8) cannot be turned on from either ranking surface
+  at all; a live flip of any of them first needs the parameter plumbed through `dispatch_for_coach`
+  and `rank_for_primary_archetype` (S144-G-150). Of the other 6, the only seam ON anywhere live is
+  DSP11 on the coach path. Per baked champion, resolved read-only by
+  `core.archetype_picks.get_archetype_for` (the main checkout's `data/cs_archetype_picks.json`
+  holds no override): KSante tank, Briar bruiser, Nilah bruiser, Ezreal carry, Quinn carry. So in a
+  G7-13 game the coach ranks the DSP11 ON column only for Ezreal and Quinn (dps), and every other
+  seam OFF; the BUILD panel and champ-select preview rank every seam OFF, DSP11 included. Other
+  live ranking surfaces, all seam-free (every seam at its False default): `/api/build-order`
+  (`dashboard/routes_state.py` `_serve_build_order_post` -> `plan_build_order` with no
+  `rank_kwargs`, which falls back to `rank_for_primary_archetype`; called by the in-game panels and
+  by `/api/build-plan` `seed_fn`), `/api/ds-knobs` and `/api/ds-relscore`
+  (`dashboard/routes_ds_knobs.py`, `dashboard/routes_ds_relscore.py`: in-process
+  `agents.daemon_slayer.rank.rank_items`, DSP2 / DSP11 not passed), `core/archetype_mismatch.py`
+  (`rank_for_primary_archetype`) and `core/defensive_picks.py` (`rank_tank_for`). The precomputed
+  build tables (`core/build_order_precompute.py`, `core/build_order_variants.py`) are baked with a
+  bias whose rank keys are only `enemy_ad_share` / `enemy_ap_share` / `target_current_hp_pct`, so
+  no seam either. The next-game predicate is slice (d).
 - **G7-14** (was G14) OQ1/R55 sustained-fraction calibration: replace the 0.5 design midpoint with a
   measured average-current-HP-over-fight. **lolmath baseline is IMPOSSIBLE - the site is parked
   (302 -> ww1.lolmath.com, connection refused)**, so this must be measured from RC's own corpus. The
