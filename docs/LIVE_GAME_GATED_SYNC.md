@@ -3923,6 +3923,42 @@ survivability flips below cannot roll otherwise.
   flag is read ONCE at import, so a running RC never picks it up; the zero-proof-line rule already
   turns a flag-OFF game into INCONCLUSIVE. Idle this cycle: `:8888` and `:2999` both curl 000
   (RC down, no game).
+  **RE-CHECK 2026-11-11 (lane 9 s144 cycle 169, S144-G-166, source read at `73aec07b5`; NOT a tick;
+  no game up: :8888 `/api/state` and :2999 both gave curl 000).** The G5-06 twin of this re-check
+  is cycle 168 (S144-G-165). (1) THE EXCUSE LINE MOVED AND ITS FILE WAS REWRITTEN; THE MARK HOLDS.
+  `b88e09eab` (S144-T-715) rewrote `core/safe_coach_output.py`: the `ARAM coach error` line is no
+  longer at `:35`; `_degrade` (`:144`) logs it at `:149` on the `coach` logger, and the decorator is
+  `:163`. The text is still `"%s coach error: %s"`, which matches the tool's `EXCUSE_MARKS` entry
+  `ARAM coach error`. Measured with a throwaway object decorated `@safe_coach_output("ARAM")`, off the
+  live tree, with an `_out` file holding `game_time_s` 321: a `KeyError` tick logs
+  `ARAM coach error: 'x'` with a traceback, a `status_code` 529 tick logs
+  `ARAM coach error: overloaded` without one, both records name `safe_coach_output.py` `:149`, and
+  both ticks return None. The ARAM `Coach` has no `_write_status_field` (the only one is
+  `coach_integration/_coach.py:735`), so the paused status goes through `_patch_artifact`, which
+  sets only `immediate`: `game_time_s` read 321 after both ticks. A coach fault therefore leaves the
+  lag growing, as before, and the excuse still covers it. The day-log line keeps its
+  `HH:MM:SS.mmm` prefix (`core/log_setup.py:147-150`), which the shared `parse_log` matches, so
+  traceback lines are dropped and the first line carries the mark. The match is mode-wide: the
+  second `@safe_coach_output("ARAM")` site, `_handle_augment_select` (`coaches/aram_coach.py:1413`,
+  present at `edeed0091` too), logs the same text, so an augment-select fault also excuses a lag.
+  That can only turn a FAIL into an INCONCLUSIVE, the safe direction. (2) EVERY OTHER CITE HOLDS.
+  Since `edeed0091`, `coaches/aram_coach.py` swapped one prompt line (`81c26322c`, an augment rule at
+  `:391-392`, line count unchanged) and `coaches/_base_coach.py` two lint-only lines (`46381c70c`
+  `Path.open` at `:651`, `91bf6357a` loop variable at `:190`); no cited line moved. Read at HEAD:
+  flag `:62`, band `:117`, decorator `:1005`, gates `:1009` / `:1014`, debounce log `:1219-1223`,
+  `timeout = 20` `:1246`, `:1257`, `:1268`, `game_time_s` `:1344`, `safe_write` `:1383`, ceiling stamp
+  `:1390-1393`; `coaches/_base_coach.py` safe_write logs `:100` / `:117`, poll sleep `:421-426`,
+  gates `:535` / `:547`, `_last_coach` `:579`, coach trace `:669`, snapshot age `:703`;
+  `core/log_setup.py:161`, `tools/gated_live_probe.py:210`, `dashboard/_liveclient.py:308` /
+  `:327-328`. (3) THE PRECONDITION IS UNCHANGED. The default is `"0"`; `reg query` finds
+  `RC_ARAM_STATE_DEBOUNCE` in neither the user nor the machine environment key;
+  `ops/launcher/services.json` has top-level `env` `{}`, `profiles.dev.env` and `profiles.packaged.env`
+  name only `RC_DASH_BIND`, and no service names the flag. (4) THE REPLAY INPUT IS STILL ABSENT. Seven
+  day logs are kept (`2026-10-27` to `2026-10-31`, `2026-11-09`, `2026-11-10`), and none holds an
+  `ARAM Haiku raw`, `ARAM state-debounce` or `ARAM coach error` line. (5) THE TOOL IS STILL GREEN:
+  `tests/test_gated_g312_aram_debounce_lag.py` gave 20 passed at `73aec07b5`. The CHECK, the tool
+  steps and the evidence contract do not change; only the `core/safe_coach_output.py:35` cite in (3)
+  above now reads `:149`.
 - **G3-13** `[UNBLOCKED 2026-10-27 by RM-860 + RM-877; was BLOCKED ON WIRING 2026-10-24]` (was
   C15+C16) Augment OCR rank-vs-pick + live on-screen render validation.
   **READY (lane 9 PREP s144 cycle 8, source read at `f073b1ca1`; NOT a tick). The blocker below is
