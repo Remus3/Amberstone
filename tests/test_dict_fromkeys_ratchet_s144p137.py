@@ -8,8 +8,8 @@ module constant that is an int). ``dict.fromkeys(it, v)`` builds the same dict i
 order; it would be WRONG for a mutable value (every key would share one object), which is why
 ruff only flags the constant form and why this ratchet does not widen to the unsafe fixes.
 
-The baseline is the findings that stay because someone else owns the file: the vendored fleet
-kit (byte-pinned to MAIN's MANIFEST) and the frozen ``app/_game_lifecycle.py``. The two modules
+``_BASELINE`` holds the findings that stay because someone else owns the file: the vendored fleet
+kit (byte-pinned to MAIN's MANIFEST) and the frozen ``app/_game_lifecycle.py``. The modules
 once held for another lane branch (``tools/daemon_slayer_wiki_stats_extract.py``,
 ``tools/upstream_drift_check.py``) were fixed in RM-1699 after that lane stopped touching them. A baseline entry
 that stops offending fails ``test_baseline_is_exact`` until it is dropped; a new finding
@@ -30,6 +30,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -142,3 +143,21 @@ def test_fromkeys_equals_the_comprehension():
     a, b = dict.fromkeys(("x",), 0), dict.fromkeys(("x",), 0)
     a["x"] += 1
     assert b == {"x": 0}
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 1: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are the dated 2026-11-05 measurement, none held by ``_BASELINE``: "29 sites" and
+    "21 modules"; the modules once held for another lane branch are named, not counted. Read through the shared
+    detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits, modules, rows), so any other
+    count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("29 sites",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?")), ("21 modules",))
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

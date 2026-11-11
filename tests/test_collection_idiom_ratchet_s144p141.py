@@ -13,7 +13,7 @@ None of these rules is selected by ruff.toml. Measured 2026-11-05 with ``ruff ch
 - PLC0206: ``for key in d: d[key] = f(d[key])``; ``d.items()`` names the value once.
 - PERF402: a ``for`` loop whose only statement is ``out.append(x)``; ``out.extend(...)`` is the same.
 
-The baseline is the findings that stay because someone else owns the file: the packaged-app
+``_BASELINE`` holds the findings that stay because someone else owns the file: the packaged-app
 launcher and the portable build tool (excluded from lanes by the main session). A baseline entry
 that stops offending fails ``test_baseline_is_exact`` until it is dropped; a new finding anywhere
 else fails ``test_no_new_findings``.
@@ -40,6 +40,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -224,3 +225,20 @@ def test_rewrites_are_equivalent():
     with pytest.raises(RuntimeError) as bare:
         _handle_then_reraise()
     assert bare.value is err and handled == [True]
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 1: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are the dated 2026-11-05 measurement, none held by ``_BASELINE``: "14 sites" and
+    "11 modules". Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns
+    (findings, hits, modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("14 sites",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?")), ("11 modules",))
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

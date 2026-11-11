@@ -36,6 +36,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -118,3 +119,24 @@ def test_ruff_toml_still_waives_the_rule():
 def test_baseline_files_exist():
     for rel in _BASELINE:
         assert (REPO_ROOT / rel).is_file(), rel
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 1: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are the dated 2026-11-08 measurement and the S144-P-485 / S144-P-491 fix records, none held
+    by ``_BASELINE``: "22 files", "8 production files", "11 test files", "36 findings", "8 hits" and "13 hits". Read
+    through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits, modules,
+    rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    kept = ("22 files", "8 production files", "11 test files")
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), kept)
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?")), ("36 findings", "8 hits", "13 hits")
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

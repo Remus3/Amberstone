@@ -9,10 +9,10 @@ without building a (key, value) tuple per step. The fix is behaviour-neutral for
 that has ``values()`` and no side effect on iteration; ruff marks it an unsafe fix only because it
 cannot see a custom ``items()``, and every receiver here is a plain dict or a ``Mapping``.
 
-The baseline is the findings that stay because someone else owns the file: the vendored fleet kit
-(byte-pinned to MAIN's MANIFEST) and two modules changed on another lane branch
-(``tools/daemon_slayer_wiki_ability_extract.py``, ``tools/ddragon_mirror_refresh.py``; their
-entries left once that lane's cd7fb1a5c fixed them). A baseline entry that stops offending fails
+``_BASELINE`` holds the findings that stay because someone else owns the file: the vendored fleet kit
+(byte-pinned to MAIN's MANIFEST). The modules once held there while another lane branch changed them
+(``tools/daemon_slayer_wiki_ability_extract.py``, ``tools/ddragon_mirror_refresh.py``) left once that
+lane's cd7fb1a5c fixed them. A baseline entry that stops offending fails
 ``test_baseline_is_exact`` until it is dropped; a new finding anywhere else fails
 ``test_no_new_findings``.
 
@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -127,3 +128,21 @@ def test_values_iteration_equals_items_iteration():
     nested = {"p": {"q": 1, "r": 2}, "s": {"t": 3}}
     assert [c for _a, inner in nested.items() for _b, c in inner.items()] == [
         c for inner in nested.values() for c in inner.values()]
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 1: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are the dated 2026-11-05 measurement, none held by ``_BASELINE``: "14 sites" and
+    "9 modules"; the modules once held for another lane branch are named, not counted. Read through the shared
+    detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits, modules, rows), so any other
+    count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("14 sites",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?")), ("9 modules",))
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

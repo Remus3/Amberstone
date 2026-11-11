@@ -7,7 +7,8 @@ and one (p342) had the wider list. ``tests/_census_doc_counts.py`` is now the on
 censuses (s144p339, p341, p348, p350, p352, p354) a guard on the same detector, S144-Q-187 six more (s144p313,
 p324, p349, p351, p372, p439), its slice 2 four more (s144p355, p363, p434, p437) and its slice 3 six more (s144p334,
 p336, p347, p357, p374 and test_rm443_core_loader_retry), its slice 4 seven more (s144p316, p333, p359, p373,
-p433, p442, p498) and its slice 5 one more (s144p337). This file pins:
+p433, p442, p498) and its slice 5 one more (s144p337). S144-Q-194 slice 1 gave six ratchet files (s144p124, p137,
+p139, p141, p160, p475) the guard; no check here requires it of a ratchet yet. This file pins:
 
 - some phrases it catches and some prose it passes, and that ``beyond_kept`` lets through only the dated counts a
   guard names as kept, once each;
@@ -136,8 +137,9 @@ def test_every_census_docstring_guard_uses_the_shared_detector() -> None:
     # S144-Q-184 bound five guards, S144-Q-186 added six more (s144p339, p341, p348, p350, p352, p354), S144-Q-187 six
     # more (s144p313, p324, p349, p351, p372, p439), its slice 2 four more (s144p355, p363, p434, p437) and its slice 3
     # six more (s144p334, p336, p347, p357, p374, test_rm443_core_loader_retry), its slice 4 seven more (s144p316,
-    # p333, p359, p373, p433, p442, p498) and its slice 5 one more (s144p337).
-    assert len(guards) >= 35, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
+    # p333, p359, p373, p433, p442, p498) and its slice 5 one more (s144p337). S144-Q-194 slice 1 gave six ratchet
+    # files the same guard (s144p124, p137, p139, p141, p160, p475).
+    assert len(guards) >= 41, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
     private = []
     for path, tree, func in guards:
         imports = {
