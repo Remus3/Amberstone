@@ -79,6 +79,16 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
   exist (Renekton holds P RAMP, Q DUELHEAL, E RESET); the builder comment
   also called Tryndamere R "ENDURE + fury". Every two-kinds example must
   name one slot holding both kinds.
+* S144-D-482: three guard blind spots close. (a) A kit that only "resets
+  ... basic attack timer" (Garen Q, Vayne Q) no longer passes as a RESET
+  cooldown reset; the comment lists those two in their own attack-timer
+  clause, and the guard checks that clause against the timer wording.
+  (b) ``_champions_only`` counts minions, units and non-champions as other
+  target classes (a number before "units" is a distance). (c) An "enemy"
+  that names a side or a place ("the enemy team") does not clear a
+  champions-only ult.
+* S144-D-483: the DUELHEAL kit wording read "health" as a heal, so every
+  kit naming health passed it; it now needs a heal or a regeneration.
 
 Every example in those comments was also read against the 16.22.1 kit
 text (``champion_abilities.json``): the guard checks the registry kind, the
@@ -433,14 +443,27 @@ _PER_HIT_FALLOFF = re.compile(r"reduced by [^.]*based on non-champions hit")
 
 # S144-D-478: a kit that names enemy champions and no other target class
 # cannot secure an epic monster.
-_CHAMPION_TARGET = re.compile(r"\b(?:(?:all|targetable|enemy) )*champions?\b", re.I)
-_OTHER_TARGET = re.compile(r"\benem(?:y|ies)\b|\bmonsters?\b", re.I)
+_CHAMPION_TARGET = re.compile(
+    r"(?<!non-)\b(?:(?:all|targetable|enemy) )*champions?\b", re.I
+)
+# S144-D-482 (b): minions, units and non-champions are target classes too; a
+# number before "units" is a distance, not a target.
+_OTHER_TARGET = re.compile(
+    r"\benem(?:y|ies)\b|\bmonsters?\b|\bminions?\b|\bnon-champions?\b"
+    r"|(?<![\d)\]%] )\bunits?\b",
+    re.I,
+)
+# S144-D-482 (c): an "enemy" naming a side or a place is no target class.
+_NON_TARGET_ENEMY = re.compile(
+    r"\benemy (?:team|lines|base|fountain|jungle|vision|territory)\b", re.I
+)
 
 
 def _champions_only(text: str) -> bool:
     if not _CHAMPION_TARGET.search(text):
         return False
-    return _OTHER_TARGET.search(_CHAMPION_TARGET.sub(" ", text)) is None
+    rest = _NON_TARGET_ENEMY.sub(" ", _CHAMPION_TARGET.sub(" ", text))
+    return _OTHER_TARGET.search(rest) is None
 
 
 # S144-D-479: what the kit text must say for an extendedduel example of that
@@ -448,11 +471,31 @@ def _champions_only(text: str) -> bool:
 # empowered attacks, on-hit steroids) has no one shared phrase.
 _DUEL_KIT_WORDING = {
     "RESET": re.compile(r"\breset|\brecast|\breduces? [^.]*cooldown", re.I),
-    "DUELHEAL": re.compile(r"\bheal|\bregenerat", re.I),
+    # S144-D-483: "health" is not a heal.
+    "DUELHEAL": re.compile(r"\bheal(?!th)|\bregenerat", re.I),
     "ENDURE": re.compile(
         r"\bshield|damage reduction|reduces incoming damage|minimum health|\bimmun", re.I
     ),
 }
+
+# S144-D-482 (a): "resets ... basic attack timer" re-fires one empowered hit,
+# not the combo. The RESET comment lists those in their own clause, and the
+# cooldown wording is read with them stripped out of the kit text.
+_ATTACK_TIMER_RESET = re.compile(r"\breset\w*\s[^.]*?\bbasic attack timer", re.I)
+_ATTACK_TIMER_CLAUSE = "basic-attack-timer reset"
+
+
+def _cooldown_reset(text: str) -> re.Match | None:
+    return _DUEL_KIT_WORDING["RESET"].search(_ATTACK_TIMER_RESET.sub(" ", text))
+
+
+def _reset_clauses(section: str) -> tuple[str, str]:
+    """The RESET section split into its cooldown and attack-timer clauses."""
+    flat = _flat(section)
+    if _ATTACK_TIMER_CLAUSE not in flat:
+        raise AssertionError(f"RESET section has no {_ATTACK_TIMER_CLAUSE!r} clause")
+    cut = flat.index(_ATTACK_TIMER_CLAUSE)
+    return flat[:cut], flat[cut:]
 
 
 class FullRosterAxisComments(unittest.TestCase):
@@ -509,16 +552,69 @@ class FullRosterAxisComments(unittest.TestCase):
     def test_extendedduel_examples_match_the_kit(self):
         sections = self.sections("extendedduel")
         for kind, wording in _DUEL_KIT_WORDING.items():
-            examples = _examples(sections[kind])
+            text = sections[kind]
+            if kind == "RESET":
+                text = _reset_clauses(text)[0]
+            examples = _examples(text)
             self.assertGreaterEqual(len(examples), 4, kind)
             for champ, slot in examples:
+                kit = _kit_text(champ, slot)
+                if kind == "RESET":
+                    kit = _ATTACK_TIMER_RESET.sub(" ", kit)
                 with self.subTest(kind=kind, example=f"{champ} {slot}"):
-                    self.assertIsNotNone(wording.search(_kit_text(champ, slot)))
+                    self.assertIsNotNone(wording.search(kit))
 
     def test_duel_kit_wording_rejects_a_non_reset(self):
         # Fiora P holds a RESET row, but its kit text names no reset.
         self.assertIsNone(_DUEL_KIT_WORDING["RESET"].search(_kit_text("Fiora", "P")))
         self.assertIsNotNone(_DUEL_KIT_WORDING["RESET"].search(_kit_text("Fiora", "Q")))
+
+    def test_duelheal_wording_does_not_read_health_as_a_heal(self):
+        # S144-D-483: "\bheal" matched "health", so every kit passed.
+        wording = _DUEL_KIT_WORDING["DUELHEAL"]
+        self.assertIsNone(wording.search("Deals 5% of the target's maximum health."))
+        self.assertIsNone(wording.search(_kit_text("Karthus", "R") + " Bonus health."))
+        self.assertIsNotNone(wording.search("Aatrox heals for 100% of the damage."))
+        self.assertIsNotNone(wording.search("Gains bonus health regeneration."))
+
+    def test_reset_wording_skips_an_attack_timer_reset(self):
+        # S144-D-482 (a): a basic-attack-timer reset is not a cooldown reset.
+        for champ in ("Garen", "Vayne"):
+            with self.subTest(champ=champ):
+                self.assertIsNone(_cooldown_reset(_kit_text(champ, "Q")))
+        self.assertIsNone(_cooldown_reset("Tumble resets Vayne's basic attack timer."))
+        self.assertIsNotNone(_cooldown_reset(_kit_text("Riven", "Q")))
+        self.assertIsNotNone(_cooldown_reset(_kit_text("MasterYi", "Q")))
+
+    def test_attack_timer_reset_examples_match_the_kit(self):
+        # S144-D-482 (a): the attack-timer clause holds its own examples.
+        cooldown, timer = _reset_clauses(self.sections("extendedduel")["RESET"])
+        self.assertGreaterEqual(len(_examples(cooldown)), 4)
+        examples = _examples(timer)
+        self.assertGreaterEqual(len(examples), 2)
+        for champ, slot in examples:
+            with self.subTest(example=f"{champ} {slot}"):
+                self.assertIsNotNone(_ATTACK_TIMER_RESET.search(_kit_text(champ, slot)))
+
+    def test_champions_only_counts_every_other_target_class(self):
+        # S144-D-482 (b): minions, units and non-champions are other targets;
+        # a distance in units is not.
+        for planted in (
+            "Deals damage to champions and minions.",
+            "Deals damage to enemy champions and other units hit.",
+            "Deals damage to champions hit. Non-champions take 50% damage.",
+            "Deals damage to enemies hit and to champions.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertFalse(_champions_only(planted))
+        self.assertTrue(_champions_only("Deals damage to champions within 600 units."))
+
+    def test_stray_enemy_does_not_clear_champions_only(self):
+        # S144-D-482 (c): an "enemy" that names no target class is not one.
+        self.assertTrue(
+            _champions_only("Deals damage to enemy champions. The enemy team is revealed.")
+        )
+        self.assertFalse(_champions_only("Deals damage to the enemy hit and champions."))
 
 
 def _score_lists(src: str) -> tuple[list[str], list[str]]:

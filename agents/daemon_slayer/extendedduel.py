@@ -68,9 +68,10 @@ _SOURCE_ORDER = ("P", "Q", "W", "E", "R", "BASE")
 #                   on-hit ramp (Jax P / Master Yi E / Kayle P / Nasus Q /
 #                   Tryndamere P fury / Vayne W / Kog'Maw W). The purest
 #                   attrition identity: "the longer you fight, the more you win."
-#   0.85 RESET    - cooldown / ability RESETS, refunds or refreshes that re-fire
+#   0.85 RESET    - cooldown / ability RESETS, refunds or recasts that re-fire
 #                   the combo within ONE duel (Katarina P / Master Yi Q /
-#                   Riven Q / Garen Q refresh / Pyke R / Fiora Q / Vayne Q); an
+#                   Riven Q / Pyke R / Fiora Q), or a basic-attack-timer reset
+#                   that re-fires one empowered hit (Garen Q / Vayne Q); an
 #                   effective-DPS multiplier over a long exchange.
 #   0.75 DUELHEAL - in-fight self-heal that REFILLS mid-duel - a lifesteal steroid
 #                   or kit heal that scales WITH the fight (Aatrox P / Warwick P /
