@@ -3194,6 +3194,46 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   Tool tests: `tests/test_gated_g245_spawn_stream.py` (hand-built inputs; pins the verdicts, that
   each schedule is the production function walked forward, the 14:30 / 14:35 divergence, and the
   source facts (1), (3) and (4)).
+  **RE-CHECK (lane 9 PREP s144 cycle 171, 2026-11-11, source read at `f6ece2865`; NOT a tick;
+  S144-G-168).** The READY block holds at HEAD; two stale cites in the original filing. (o) DRIFTED
+  CITE: the filing's `dashboard/_liveclient.py:387-402` for the R221 extract now lands in the
+  roster / item-pool code; read it by symbol (`minion_spawn_events` in `liveclient_summary`, about
+  :619-643 at HEAD; the RM-124 `minion_events` extract about :510-527). (i) DEAD CITE:
+  the filing's "documented at `dashboard/_state_cooldowns.py:18`" points at a file deleted for Riot
+  compliance in `538c61e4b` (2026-08-11, with `core/summoner_cooldowns.py` and the cooldown-watch
+  route), two weeks after this row was filed and before the cycle 47 READY read. The event name is
+  still named in code elsewhere (`core/event_callouts.py` wave-clock comment and `_wave_anchor_s`,
+  `core/obs_recorder.py` `_NOT_BOOKMARKS`, `dashboard/_deterministic_coaching.py` RM-124 comment,
+  `dashboard/_wave_timing.py` module docstring, `tools/gated_g239_wave_clock.py`), and the cadence
+  is stated in more than the two `liveclient_summary` comments: `core/event_callouts.py` reads it as
+  "the first-wave spawn" and `tools/gated_g239_wave_clock.py` as "ONE MinionsSpawning event per
+  game" (G2-39's c40 reading, which fact (1) above already flags). Fact (1)'s contradiction is
+  unchanged: none of these statements cites a capture. (ii) Read by symbol, every READY cite
+  holds: `liveclient_summary` still writes `out["minion_events"]` and
+  `out["minion_spawn_events"]` from `events.Events` (`EventName == "MinionsSpawning"`);
+  `build_state` still sends `"liveclient": lc` whole;
+  `_CANNON_CADENCE` is still `((0.0, 3), (840.0, 2), (1500.0, 1))` and `_DEFAULT_WAVE_INTERVAL_S`
+  still 30.0 (`dashboard/_wave_timing.py`); `core.event_callouts._wave_anchor_s` still reads the
+  earliest event. `1ae5a0918` is off HEAD's chain; its twin (same subject, 12 minutes later) is
+  `b06978186`. The `b06978186..HEAD` commits on these four files are lint / cite / ratchet passes
+  (dead locals, unused imports, D413, RUF046 `int(math.floor(...))` -> `math.floor(...)`, same
+  int), the RM-1358 / RM-1359 / RM-1393 symbol-cite docs, a `_wave_timing` docstring line for the
+  NEXT-panel retirement (`b92e544cf`), a comment-only relay-prose fix in `build_state`
+  (`0e3f2ff8e`), one `core/event_callouts.py` comment line (`81c26322c`) and the S5 C7 objective
+  schedule (`52d58224e`), which re-sources the SR objective timers from `core/sr_schedule.py`
+  (Rift Herald 840 s -> `HERALD_FIRST_S` 900 s, a Voidgrubs row added, the plates-fall row removed,
+  the Elder and Herald-despawn values re-sourced from that module) and touches no wave or cannon
+  constant; a diff grep for wave / cannon / minion / interval / anchor in
+  `core/event_callouts.py` finds none on the clocks, and `dashboard/_liveclient.py` changed one
+  unread local outside the extracts. (iii) Fact (4) re-measured: outside docs, tests and this
+  row's tool, the only code naming `wave_timing` or `minion_spawn_events` is
+  `dashboard/_liveclient.py` (the producer) and `dashboard/_wave_timing.py` itself; nothing under
+  `web/`, `core/`, `coaches/` or `modes/`
+  reads them, so the "do NOT wire the panel" hold is still honoured. (iv) The tool re-runs the same:
+  `clocks --anchor 1:05 --json` gives first divergence index 8, callouts 14:30, timing 14:35 (a
+  MODEL output, not evidence); `tests/test_gated_g245_spawn_stream.py` with
+  `tests/test_wave_timing.py`: 60 passed, 801 subtests. PROBE, FIELD PATHS, PREDICATE, EVIDENCE and
+  SUBSTITUTION CHECK above are unchanged.
 
 ---
 
