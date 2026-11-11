@@ -51,13 +51,33 @@ row: ``fused_present`` ({"ally": int, "enemy": int}, the API-corrected
 counts) and ``fusion_notes`` (list of str tags, e.g. "dead_cap:enemy:5->3",
 "structure:turret:ally", "objective:dragon:enemy").
 
-Pure + stateless + fail-soft everywhere: no I/O, no caches, and no input
-(bad numerics, unknown mode, corrupt rows, malformed events) ever raises -
-degrade to pass-through / [] per the zoi_influence contract.
+District id: a row names its district by ``id`` (the spec-B contract) or,
+failing a non-empty str there, by ``district`` - the key the LIVE
+producer (``presence_payload`` in core/minimap_presence.py) actually
+emits and the overlay's normDistricts reads. Before s144 only ``id`` was
+read, so steps 2 and 3 never found a live row and were inert on every
+tick (S144-T-968).
+
+Pure + fail-soft everywhere: no I/O but a throttled WARNING, no caches,
+and no input (bad numerics, bool or non-finite or overflowing counts and
+clocks, unknown mode, corrupt rows, malformed or unhashable events) ever
+raises. A junk count reads 0 and a junk event is skipped ALONE; only an
+unexpected internal failure degrades the whole vector to [] - logged
+(exception class only, at most once per _WARN_EVERY_S) instead of silent.
 """
 from __future__ import annotations
 
+import logging
+import time
+
 from core.mode_capabilities import district_config, has_capability
+
+_log = logging.getLogger(__name__)
+
+#: Minimum seconds between two catastrophic-fallback WARNING lines (the
+#: state builder calls this every tick; a persistent bug must not flood).
+_WARN_EVERY_S = 300.0
+_last_warn_at = None  # monotonic stamp of the last fallback WARNING
 
 #: Seconds after a structure/objective kill during which the killing team
 #: is asserted present at the kill site (ZOI plan section 4, spec C).
@@ -89,12 +109,32 @@ _SIDE_BY_TOKEN = {"T1": "ORDER", "T2": "CHAOS"}
 # --- input readers (all fail-soft) -------------------------------------------
 
 def _int0(value):
-    """Best-effort non-negative int; 0 on any garbage."""
+    """Best-effort non-negative int; 0 on any garbage.
+
+    A bool is not a count (True used to read as 1), and an infinite float
+    is garbage (``int(inf)`` raised OverflowError, which emptied the WHOLE
+    fused vector - S144-T-969; ``int(nan)`` is a ValueError).
+    """
+    if isinstance(value, bool):
+        return 0
     try:
         n = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
     return max(0, n)
+
+
+def _district_id(row):
+    """The row's district id: ``id`` first, else ``district``; or None.
+
+    Only a non-empty exact-or-subclass str counts; anything else names no
+    district (S144-T-968).
+    """
+    for key in ("id", "district"):
+        did = row.get(key)
+        if isinstance(did, str) and did:
+            return did
+    return None
 
 
 def _present_counts(row):
@@ -177,11 +217,20 @@ def _alive_counts(lc_events):
 # --- event windows ------------------------------------------------------------
 
 def _within_window(down_at_s, game_time_s):
-    """True when the kill happened 0..OBJ_FUSE_WINDOW_S seconds ago."""
-    try:
-        age = float(game_time_s) - float(down_at_s)
-    except (TypeError, ValueError):
+    """True when the kill happened 0..OBJ_FUSE_WINDOW_S seconds ago.
+
+    A bool is not a time (True used to read as 1 s), and a huge int, NaN or
+    inf is never in window (``float(10**400)`` raised OverflowError, which
+    emptied the WHOLE fused vector - S144-T-971).
+    """
+    if isinstance(down_at_s, bool) or isinstance(game_time_s, bool):
         return False
+    try:
+        now = float(game_time_s)
+        down = float(down_at_s)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    age = now - down  # NaN / inf never satisfies the window comparison
     return 0.0 <= age <= OBJ_FUSE_WINDOW_S
 
 
@@ -257,7 +306,10 @@ def _objective_events(lc_events, game_time_s):
     for ev in events:
         if not isinstance(ev, dict):
             continue
-        district_id = _OBJECTIVE_DISTRICT.get(ev.get("name"))
+        name = ev.get("name")
+        if not isinstance(name, str):
+            continue  # an unhashable name raised TypeError (S144-T-970)
+        district_id = _OBJECTIVE_DISTRICT.get(name)
         if district_id is None:
             continue
         team = ev.get("killer_team")
@@ -265,7 +317,7 @@ def _objective_events(lc_events, game_time_s):
             continue  # "unknown" must never force presence
         if not _within_window(ev.get("down_at_s"), game_time_s):
             continue
-        out.append((district_id, ev.get("name"), team))
+        out.append((district_id, name, team))
     return out
 
 
@@ -323,7 +375,7 @@ def fuse_districts(districts, lc_events, mode, game_time_s):
             out["fused_present"] = counts
             out["fusion_notes"] = []
             rows.append(out)
-            did = out.get("id") if isinstance(out.get("id"), str) else None
+            did = _district_id(src)
             if did is not None and did not in raw:
                 raw[did] = out
 
@@ -380,5 +432,25 @@ def fuse_districts(districts, lc_events, mode, game_time_s):
                 pass
 
         return rows
-    except Exception:  # noqa: BLE001 - fail-soft contract: never raises
+    except Exception as exc:  # noqa: BLE001 - fail-soft contract: never raises
+        _warn_fallback(exc)
         return []
+
+
+def _warn_fallback(exc):
+    """Throttled WARNING for the catastrophic [] fallback (S144-T-972).
+
+    Names the exception CLASS only - never its message, which could carry
+    payload text - and never raises.
+    """
+    global _last_warn_at  # noqa: PLW0603 - the one throttle stamp
+    try:
+        now = time.monotonic()
+        if _last_warn_at is not None and now - _last_warn_at < _WARN_EVERY_S:
+            return
+        _last_warn_at = now
+        _log.warning(
+            "district fusion failed (%s); districts_fused degraded to []",
+            type(exc).__name__)
+    except Exception:  # noqa: BLE001, S110 - a log failure must not raise
+        pass
