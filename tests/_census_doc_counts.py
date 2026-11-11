@@ -17,9 +17,13 @@ no such guard.
 
 - ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls|entry|entries" phrase, case-insensitive
   (S144-Q-192 added "entries": "28 entries" restated a dict's size and passed every guard; S144-Q-193 added the
-  singular "entry", while "site", "file" and "call" stay plural only: four guard docstrings held a singular one of
+  singular "entry", while "site", "file" and "call" stayed plural only: four guard docstrings held a singular one of
   those that is prose or a dated count, such as "one site" in p342; S144-Q-198: "entry point(s)" is not an entry,
-  so "one entry point" is not read, while "two entries point at it" is). The count starts at a regex word boundary
+  so "one entry point" is not read, while "two entries point at it" is). S144-Q-206 reads the singular "site",
+  "file" and "call" after a count of one ("1", "one", "a single", "the sole") unless "per" follows: "bar one named
+  file" restated a ``_BASELINE`` size, and on 2026-11-11 only p342's "one site" (a restated count, dropped) and
+  rm443's "one call away" (prose, reworded) were left to read. Reverses if: a guard docstring needs singular prose
+  after a count of one that no rewording or kept phrase can carry. The count starts at a regex word boundary
   (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is) and is a digit run or a number
   word: zero to twelve (S144-Q-190 added "zero": "holds zero sites" passed), a word with at least one word character
   before a closing "teen" (thirteen to nineteen, and also "canteen"; a bare "teen" is not a count), the tens words
@@ -37,6 +41,9 @@ no such guard.
   ("96 production calls", and "7 direct production calls" since S144-Q-188: one qualifier at most let a title's two
   stacked adjectives through). Each qualifier reads both bare and as a code span, whichever way the guard names it
   (S144-Q-189: "2 socket.socket calls" passed a guard that named only the code span ``socket.socket``).
+  ``DEFAULT_QUALIFIERS`` ("baseline", "named") are read by every guard, here and in ``local_counts``, whether or
+  not it names them (S144-Q-206: "the one baseline entry" and "The one baseline row" passed every guard; once
+  S144-Q-194 slice 4 had reworded them, no guard docstring held either word between a count and its noun).
 - ``beyond_kept(found, kept)``: the phrases in ``found`` that ``kept`` does not cover, each kept phrase covering one
   occurrence. Both sides are whitespace collapsed (S144-Q-190: ``kept`` was not, so a kept phrase that wrapped a line
   covered nothing). A guard names in ``kept`` a dated measurement no dict holds (a total that
@@ -68,6 +75,9 @@ COUNT = (
     r"|a\s+single\b|the\s+sole\b)(?:-odd)?"
 )
 NOUNS = r"(?:sites|files|calls|entr(?:y(?!\s+points?\b)|ies))"
+ONE = r"(?:1|one|a\s+single|the\s+sole)"
+SINGULAR = r"(?:site|file|call)"
+DEFAULT_QUALIFIERS = ("baseline", "named")
 _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
 
 
@@ -78,10 +88,16 @@ def _both_spellings(qualifiers: tuple[str, ...]) -> list[str]:
 
 
 def stale_counts(doc: str, qualifiers: tuple[str, ...] = ()) -> list[str]:
-    """Return every "<count> [qualifier] sites|files|calls|entry|entries" phrase in DOC, case-insensitive."""
-    words = _both_spellings(qualifiers)
-    between = rf"(?:(?:{'|'.join(map(re.escape, words))})\s+)*" if words else ""
-    return re.findall(rf"\b{COUNT}\s+{between}{NOUNS}\b", doc, flags=re.IGNORECASE)
+    """Return every "<count> [qualifier ...] sites|files|calls|entry|entries" phrase in DOC, case-insensitive.
+
+    After a count of one ("1", "one", "a single", "the sole") the singular "site", "file" and "call" are read too,
+    unless "per" follows (S144-Q-206).
+    """
+    words = _both_spellings((*DEFAULT_QUALIFIERS, *qualifiers))
+    between = rf"(?:(?:{'|'.join(map(re.escape, words))})\s+)*"
+    plural = rf"{COUNT}\s+{between}{NOUNS}\b"
+    singular = rf"{ONE}\s+{between}{SINGULAR}\b(?!\s+per\b)"
+    return re.findall(rf"\b(?:{plural}|{singular})", doc, flags=re.IGNORECASE)
 
 
 def beyond_kept(found: list[str], kept: tuple[str, ...]) -> list[str]:
@@ -100,7 +116,7 @@ def local_counts(
     doc: str, nouns: tuple[str, ...], qualifiers: tuple[str, ...] = (), *, read_per: bool = False
 ) -> list[str]:
     """Return every "<count> [qualifier ...] <noun>" phrase in DOC for a guard's own NOUNS, case-insensitive."""
-    between = "|".join([*map(re.escape, _both_spellings(qualifiers)), r"``[\w.]+``"])
+    between = "|".join([*map(re.escape, _both_spellings((*DEFAULT_QUALIFIERS, *qualifiers))), r"``[\w.]+``"])
     tail = "" if read_per else r"(?!\s+per\b)"
     shape = rf"(?<![\w.-]){COUNT}\s+(?:(?:{between})\s+)*(?:{'|'.join(nouns)})\b{tail}"
     return re.findall(shape, doc, flags=re.IGNORECASE)

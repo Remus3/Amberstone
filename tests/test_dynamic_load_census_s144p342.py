@@ -13,7 +13,7 @@ Result of the measurement: every target is one of
 - ``SIBLING`` - a parameter of a small binder whose every in-file caller passes a literal (checked 2026-11-07);
 - ``ALLOWLIST`` - a name filtered against a frozen allowlist before the call;
 - ``TABLE`` - a name read from a literal in-repo table;
-- ``OPERATOR`` - a value the operator types on a command line (one site, a plug-in hook of an offline CLI).
+- ``OPERATOR`` - a value the operator types on a command line (a plug-in hook of an offline CLI).
 No site takes its target from the network, the Live Client, the LCU, an HTTP request or a data file.
 
 Detector: a call whose dotted name (spelled ``importlib.import_module``, ``from importlib import import_module``,

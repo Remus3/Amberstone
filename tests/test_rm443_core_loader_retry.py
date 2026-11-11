@@ -38,7 +38,7 @@ log_retention.start and vision_routing.read_or_escalate, raised by review) =
 60 rows. An empty scan is a claim about the pattern: pass B was added after a
 verifier found three sites pass A missed (load_grid, load_own_history's scan,
 _atlas), and a re-verifier then showed a pass B hit (match_detail) had been
-mis-classed BENIGN - the helper swallowing the failure was one call away.
+mis-classed BENIGN - the helper swallowing the failure sat a call away.
 
   file:line | function | class | reason
   core/anvil_shadow.py:94 | log_anvil_advice | NOT-A-LOADER | dedupe signature
