@@ -371,6 +371,9 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 #home-recent-list.home-recent-list {
   display: flex; flex-direction: column; gap: var(--space-2);
   list-style: none; margin: 0; padding: 0;
+  /* S144-U-310: the card picks one row or two from its OWN width (the
+   * @container home-recent block below), not the window's. */
+  container: home-recent / inline-size;
 }
 .home-recent-card {
   display: grid;
@@ -439,11 +442,13 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 .home-recent-stripe.loss    { background: var(--bad); }
 .home-recent-stripe.neutral { background: var(--text-dim); }
 .home-recent-main { min-width: 0; padding-left: var(--space-1); }
+/* S144-U-310: the name wraps instead of ending in "...": the card title
+ * carries the meta (M4) but never the name, so a cut name was unreadable. */
 .home-recent-champ {
   font-size: var(--fs-md); font-weight: 800; color: var(--text);
   letter-spacing: 0.02em;
   display: block;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: normal; overflow-wrap: anywhere;
 }
 /* S144-U-200: --text-dim, not --text-faint: on the card's --surface-3
  * --text-faint measured 3.64:1 (arcane) to 4.59:1 (terminal), under AA
@@ -1105,6 +1110,39 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   .home-actions { grid-template-columns: repeat(3, 1fr); }
 }
 
+/* S144-U-310: the RECENT card, two rows, keyed to the CARD width. The one-row
+ * card holds 484 px of fixed tracks and gaps, so its name column is the card
+ * width minus 484: above 1200 wide (Home two columns) it measured 0 px at 1201
+ * and 1240 (every name and mode label gone), 43 px at 1280 and 129 px at
+ * 1366, and the longest meta the builder writes ("ARAM MAYHEM . 32M .
+ * 6.6/MIN", 248 px) needs a 732 px card. Under 760 px: stripe | portrait |
+ * name + meta | grade, then the item strip under the portrait and name, the
+ * KDA under the grade; the meta wraps here (the one-row M4 ellipsis stays
+ * at 760 and up, where it fits). The 1920 card (1084) and the 923 companion
+ * card (795) keep one row. Guard:
+ * tests/snapshot_panels/test_home_recent_card_names_whole.py. */
+@container home-recent (width < 760px) {
+  .home-recent-card {
+    grid-template-columns: 6px 44px minmax(0, 1fr) auto;
+    column-gap: var(--space-2);
+    row-gap: var(--space-1);
+  }
+  .home-recent-stripe { grid-column: 1; grid-row: 1 / span 2; }
+  .home-recent-img    { grid-column: 2; grid-row: 1; }
+  .home-recent-main   { grid-column: 3; grid-row: 1; }
+  .home-recent-card > .home-recent-grade-badge {
+    grid-column: 4; grid-row: 1; justify-self: end;
+  }
+  .home-recent-items  {
+    grid-column: 2 / span 2; grid-row: 2;
+    flex-wrap: wrap; min-width: 0;
+  }
+  .home-recent-kda    { grid-column: 4; grid-row: 2; justify-self: end; }
+  .home-recent-meta {
+    white-space: normal; overflow-wrap: anywhere;
+  }
+}
+
 /* RM-1431: narrow windows and high zoom (300% of the 1920x920 baseline is
  * 640 wide, 400% is 480; WCAG 1.4.10 reflows at 320). Below 720px the
  * 1200px block above still ran the document sideways: the RECENT / THIS
@@ -1131,24 +1169,8 @@ body[data-view="home"] .home-overlay { display: flex !important; }
     justify-content: flex-start;
   }
   .home-hero-bg { right: 0; }
-  /* RECENT card, two rows: stripe | portrait | name + meta | grade, then
-   * the item strip under the portrait and name, the KDA under the grade. */
-  .home-recent-card {
-    grid-template-columns: 6px 44px minmax(0, 1fr) auto;
-    column-gap: var(--space-2);
-    row-gap: var(--space-1);
-  }
-  .home-recent-stripe { grid-column: 1; grid-row: 1 / span 2; }
-  .home-recent-img    { grid-column: 2; grid-row: 1; }
-  .home-recent-main   { grid-column: 3; grid-row: 1; }
-  .home-recent-card > .home-recent-grade-badge {
-    grid-column: 4; grid-row: 1; justify-self: end;
-  }
-  .home-recent-items  {
-    grid-column: 2 / span 2; grid-row: 2;
-    flex-wrap: wrap; min-width: 0;
-  }
-  .home-recent-kda    { grid-column: 4; grid-row: 2; justify-self: end; }
+  /* (The RECENT card's two-row layout moved to @container home-recent
+   * above: every window under 720 gives a card under 760, S144-U-310.) */
   /* THIS WEEK row: the cells wrap onto a second line instead of holding
    * five fixed columns; name keeps the free width on the first line. */
   .home-week-bar-row {
