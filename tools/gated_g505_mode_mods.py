@@ -40,6 +40,10 @@ PREDICATES (stated in the G5-05 row before any game):
           differs); NO_RESULT if ON and OFF agree, a re-run returns nothing, or
           the row matches neither (the row records no self-HP: first suspect).
           Verdict: FAIL if any row FAILS, PASS if one PASSES and none FAILS.
+          The rows come from the whole rotation chain the writer keeps
+          (``core.ds_calibration.log_generations``: the numbered backups oldest
+          first, then the base file; S144-Q-123 rotates it at 5 MiB), so a row
+          a later game's first append rotated into ``.1`` is still read.
 
 READ-ONLY: it reads files only, plus, with ``--rerun``, stateless compute
 POSTs to the DS ``:8860`` engine (no write anywhere). It prints champion and
@@ -279,6 +283,22 @@ def _ds_rerun(row: Mapping[str, Any], flag: bool) -> list[str] | None:
     return [str(r.get("id")) for r in res.display_rows]
 
 
+def load_calibration(data_root: Path) -> tuple[list[dict], list[str]]:
+    """Every row of the calibration log's rotation chain, oldest file first.
+
+    The chain is the writer's own ``log_generations`` (one source, not a
+    copy), so a rotated generation is read like the base file. Returns the
+    rows and the file names read (names only, never a path).
+    """
+    from core.ds_calibration import log_generations  # noqa: PLC0415
+    rows: list[dict] = []
+    names: list[str] = []
+    for path in log_generations(data_root / CALIBRATION_REL):
+        rows.extend(load_jsonl(path))
+        names.append(path.name)
+    return rows, names
+
+
 def check_coach(rows: list[dict], cutoff: datetime | None, champion: str | None,
                 engine_version: str, rerun: Rerun | None = None) -> dict:
     if cutoff is None:
@@ -341,6 +361,8 @@ def render(name: str, rep: dict) -> str:
     else:
         lines.append(f"- rows {rep['rows']} vintage {rep.get('vintage')}"
                      f" outcomes {rep.get('outcomes')} engine {rep.get('engine_version')}")
+        if "sources" in rep:
+            lines.append(f"- read {', '.join(rep['sources']) or 'no calibration file'}")
         for g in rep.get("graded", []):
             lines.append(f"- {g}")
     lines.append("Not a tick: record value + source + ts + predicate in the G5-05 row.")
@@ -372,8 +394,10 @@ def main(argv: list[str] | None = None) -> int:
         from core.ds_calibration import current_engine_version  # noqa: PLC0415
         data_root = Path(a.data_root) if a.data_root else (main_checkout(_ROOT) or _ROOT)
         cutoff, _source = resolve_cutoff(a.since, data_root)
-        rep = check_coach(load_jsonl(data_root / CALIBRATION_REL), cutoff, a.champion,
+        rows, sources = load_calibration(data_root)
+        rep = check_coach(rows, cutoff, a.champion,
                           current_engine_version(), _ds_rerun if a.rerun else None)
+        rep["sources"] = sources
     print(json.dumps(rep, indent=2) if a.json else render(a.cmd, rep))
     return {"PASS": 0, "FAIL": 2}.get(rep["status"], 1)
 

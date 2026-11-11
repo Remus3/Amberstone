@@ -5820,6 +5820,32 @@ waits on the RM-875 wiring.)
   16.21.1). Its tests pass (33). Both predicates stand as written; CHECK B still owes a merger /
   operator restart under `RC_ARENA_MODE_MODIFIERS=1`, then an Arena game. :8888 `/api/state` gave no
   body at 2026-11-07T00:30-06:00 (no game).
+  **AGE RE-CHECK + TOOL FIX (lane 9 PREP s144 cycle 167, 2026-11-11, source read at `9fc0e43b5`; NOT a
+  tick; S144-G-164).** Cites that MOVED: the flag read is now `coaches/arena_coach.py:86` (was `:85`);
+  the recorded enemy fields are `core/ds_calibration.py:89` `_ENEMY_STATS_FIELDS` (now the four stats
+  only) plus `:127` `ad_share` / `ap_share` from the dispatcher's own `_shares` (`140ee68d5`,
+  S144-T-666), so a row still carries the same six keys, now the values the request SENT. Cites
+  that HOLD: `arena_coach.py:709` / `:721` / `:728` / `:742-752`, `archetype_dispatch.py:458-459`
+  and `:490`, `focus_board_live.py:439` (`False`), `engine.py:101-108` and `:378-382`, `server.py:678` (first of 19 reads); `inspect.signature` still finds the flag
+  on `dispatch_for_coach` and on 15 public client functions (`rank_for_primary_archetype` among them). Engine is
+  now 1.291.0 (`58bad7709`, DS patch 16.22.1), so a CHECK B row must carry `1.291.0`.
+  NEW since cycle 95 (`aa86c7a8b`, S144-Q-123): the writer rotates `data/ds_calibration.jsonl`
+  before an append once it is at or over 5 MiB, keeping 2 numbered backups (`core.log_rotation`
+  `DEFAULT_MAX_BYTES` 5242880, `DEFAULT_BACKUP_COUNT` 2). The main checkout's file is 7193805 bytes,
+  so the NEXT row any coach writes moves all 10469 rows to `ds_calibration.jsonl.1` first, and a
+  third rotation drops them. Two consequences for the drain: (1) "record the baseline line count
+  before queueing" reads the BASE file only; after that rotation the base count restarts near 0, so
+  record the chain (`ls data/ds_calibration.jsonl*` plus a line count per file) instead. (2) The tool
+  read only the base file, so a window row rotated into `.1` was invisible. FIXED here:
+  `tools/gated_g505_mode_mods.py` `load_calibration` reads the writer's own `log_generations` chain
+  (oldest first, rotation scratch excluded) and prints the file names read; two new tests, and
+  limiting the walk to the base file fails `test_cli_coach_reads_the_rotated_chain`.
+  BASELINE at 2026-11-11T08:45-06:00: chain = the base file only, 10469 lines, 710 ARENA rows, none
+  with the `apply_mode_modifiers` key; `coach --since 2026-07-01` exits 1 INCOMPLETE (NO_RESULT): 615
+  rows, all `pre_rm875`, engine 1.291.0, read `ds_calibration.jsonl`. FLAG STATE unchanged (no ops /
+  scripts / tools / rc-shell file sets it; RC started 2026-11-10T02:21:30Z flag OFF). :8888
+  `/api/state` answered nothing at 2026-11-11T08:39-06:00 (no game). Both predicates stand; CHECK B
+  still owes a merger / operator restart under `RC_ARENA_MODE_MODIFIERS=1`, then an Arena game.
 - **G5-06** (was D5) `RC_ARENA_STATE_DEBOUNCE` default-ON flip validation. **TRY THE REPLAY
   ALTERNATIVE FIRST to dodge the Arena game entirely.** NOT attempted 2026-07-04.
   **PREP 2026-10-25 (lane 9 s133 cycle 6, source read at `6af9f081f`; NOT a tick).**

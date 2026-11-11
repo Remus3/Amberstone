@@ -278,6 +278,27 @@ def test_cli_coach_reads_data_root_and_exits_incomplete(tmp_path, capsys):
     assert "pre_rm875': 1" in out
 
 
+def test_cli_coach_reads_the_rotated_chain(tmp_path, capsys):
+    """S144-Q-123 rotates the log at 5 MiB: a row in ``.1`` is still read."""
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "ds_calibration.jsonl.1").write_text(
+        json.dumps(row(flag=False)) + "\n", encoding="utf-8")
+    (data / "ds_calibration.jsonl").write_text(json.dumps(row()) + "\n", encoding="utf-8")
+    (data / "ds_calibration.jsonl.rotating.x").write_text(
+        json.dumps(row(flag=True)) + "\n", encoding="utf-8")
+    rc = g.main(["coach", "--since", "2026-10-27T00:00:00Z", "--data-root", str(tmp_path),
+                 "--json"])
+    rep = json.loads(capsys.readouterr().out)
+    assert rc == 1
+    assert rep["sources"] == ["ds_calibration.jsonl.1", "ds_calibration.jsonl"]
+    assert rep["vintage"] == {"pre_rm875": 1, "flag_off": 1, "flag_on": 0}
+
+
+def test_load_calibration_without_a_file_reads_nothing(tmp_path):
+    assert g.load_calibration(tmp_path) == ([], [])
+
+
 def test_cli_stat_missing_capture_exits_incomplete(tmp_path, capsys):
     rc = g.main(["stat", "--lc", str(tmp_path / "absent.json"), "--json"])
     rep = json.loads(capsys.readouterr().out)
