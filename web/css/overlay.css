@@ -1063,7 +1063,14 @@ body[data-shell="overlay"][data-rc-idle="1"] .ovx-widget {
  * for the Emergency winner). In flow, so it never covers content or the
  * top-right drag handle, and pointer-events:none so it is never a hit target.
  * width:100% gives it its own row in the flex-wrap #rn-lead pill (the column
- * #rn-choices / #rn-callouts stack it at the foot either way). */
+ * #rn-choices / #rn-callouts stack it at the foot either way).
+ * S144-U-304: the tag backs on the --ovx-bg-nested 0.9 inset (the chip / row
+ * backing). It is a ::after of the widget box, so on w-choices / w-callouts it
+ * painted on the bare 0.58 frame: 1.55:1 (gold, idle) to 1.90:1 (warn, live)
+ * over a white game pixel, and 4.27:1 idle on w-lead. Now 4.5:1 or better on
+ * every tagged widget, both stages, live and idle
+ * (tests/snapshot_panels/test_overlay_stale_tag_contrast.py). The frame's
+ * 0.58 see-through is unchanged (the operator-gated DS3 question). */
 body[data-shell="overlay"] #right-now.stale .panel-body,
 body[data-shell="overlay"] #right-now.severe .panel-body {
   opacity: 1;
@@ -1073,7 +1080,11 @@ body[data-shell="overlay"] #right-now.severe .ovx-widget::after {
   content: "stale";
   display: block;
   width: 100%;
+  box-sizing: border-box;
   margin-top: 3px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(var(--ovx-bg-nested), 0.9);
   text-align: right;
   font-size: var(--fs-ov-head);
   font-weight: 700;
