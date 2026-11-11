@@ -2555,6 +2555,42 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   change only the shadow record and the 3-row cap (`max_n=3`, so the wave row can push a sooner
   row out of the record). Filed for a human as a hygiene proposal (lane report RM-1167); NOT
   struck here. This id is also used twice in this gate (the QA6 / QA13 row below; RM-1166).
+  **RE-CHECK (lane 9 PREP s144 cycle 172, 2026-11-11, source read at `02a189268`; NOT a tick;
+  S144-G-169).** The READY block holds at HEAD: no commit since the c40 read (`4672d4945`) changed a
+  wave or cannon constant or the anchor rule. (o) DRIFTED CITES, line only (read by symbol):
+  `LIVE_SUPPRESSED_ENVELOPE_FIELDS` :453 -> :455 (still `("callouts", "lead_projection")`; the
+  `suppress_live_envelope` call is still :1053); in `core/event_callouts.py` `_wave_anchor_s`
+  :595 -> :616 and `wave_callout` :616 -> :637 (lines added above them by the S5 C7 objective
+  schedule edit `52d58224e` and the symbol-cite pass `c58458946`; the diff touches no wave line).
+  Holding as filed: `dashboard/_liveclient.py:517-527` (the RM-124 `minion_events` extract, same
+  lines at `4672d4945`; its comment from :510 still reads "a single MinionsSpawning event at
+  first-wave spawn"); `core/det_coach_shadow.py:99` `callouts`, its dedupe key `int(game_time_s //
+  5)` plus level and item count; `dashboard/_deterministic_coaching.py:867` reads the flag from
+  `os.environ` and passes `max_n=3` and `enable_wave` to `next_callouts`; `_WAVE_BRK1_S` 840,
+  `_WAVE_BRK2_S` 1800, intervals 30 / 25 / 20 s, `_CANNON_BRK_EVERY2_S` 840,
+  `_CANNON_BRK_EVERY1_S` 1500. `schedule --anchor 65 --until 1800` re-run prints the filed list
+  exactly (8 `every3` 2:05-12:35, 13 `every2` 14:30-24:30, 12 `every1` 25:20-29:55; 33 cannons).
+  (i) NEW, the flag path: "turning it on is an RC restart" now runs through the 2026-10-31 launcher
+  cutover. `ops/launcher/service_host.py` spawns its services with `os.environ` plus the manifest
+  overrides (`child_environment`; `ops/launcher/services.json` top-level `env` is `{}` and the dev
+  profile only unsets `RC_DASH_BIND`), and `ops/rc_supervisor.py` passes no `env=`, so it
+  inherits. Nothing sets `RC_WAVE_CALLOUT` today: it reaches the dashboard only from the
+  environment rc-shell was launched in, or from a new manifest `env` entry (`ops/launcher/**` is
+  main-session owned). Either way it stays a main-session act, never a lane's. (ii) NEW, the shadow
+  input: the main checkout's `data/det_coach_shadow.jsonl` (110307781 bytes) holds 60721 parseable
+  rows (43094 `sr`, 15971 `aram`, 1053 `arena`, 603 `client`), first `ts` 2026-06-07, last
+  2026-08-02T22:34Z, and NO row holds a callout with `kind` `"wave"` (nor the quoted JSON token
+  `"wave"` at all; the bare substring is common, e.g. `wave-tempo`), so RC never ran with the flag
+  on while this log was written. The sibling build_state shadows (`objective_playbook`,
+  `macro_response`, `aram_coach`) also end on 2026-08-02, and `data/ds_calibration.jsonl`
+  (10469 rows, no `.1` backup yet) ends at 2026-08-02T22:32Z. That reads as no League game seen
+  by RC since then, not a dead writer: `log_det_coaching` has no cap and no rotation, and
+  `SHADOW_PATH` sits under the backend root, from `__file__`. Consequence: the `shadow` half starts
+  empty. A `--since` at the game's start drops every old row, a flag-on game writes the first wave
+  row ever, and the tool's single-file read is still the whole log (unlike G5-05's rotated chain).
+  (iii) The CONTESTED note stands: G2-45's `ONCE` / `REPEATS` verdict still gates (a), and that
+  block was re-checked at cycle 171. Tool tests: `tests/test_gated_g239_wave_clock.py` 19 passed
+  this run.
 - **G2-36** (was B1) Build-chooser pushes correct runes/items/spells MID-GAME to LCU (3-variant +
   Experimental row). RENDER + generic-build path confirmed 2026-07-04 (Zilean support); the mid-game
   LCU PUSH LOG LINE is still owed - no push line captured in any drain. SOURCE: LEDGER 779.
