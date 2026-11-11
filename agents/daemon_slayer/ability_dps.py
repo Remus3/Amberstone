@@ -1080,10 +1080,49 @@ def compute_ability_dps(
 
     Parameters
     ----------
+    snapshot:
+        The loaded data snapshot the champion, item and augment records are
+        resolved against (the same object ``compute_dps`` takes).
+    champion_id:
+        Champion key resolved through ``snapshot.champion``; it also keys the
+        per-champion max-priority, form-index and block-index registries
+        (the measured cast-rate lookups key on the resolved champion name).
+    level:
+        Champion level, validated by ``clamp_level`` before use: a non-int
+        raises ``TypeError`` and a level outside the engine's range raises
+        ``ValueError`` (it is checked, not clamped).
+    item_ids:
+        Optional iterable of item ids (strings or ints) equipped on the
+        champion. ``None`` or empty = naked stats. An unknown id raises
+        ``KeyError`` from ``snapshot.item``.
+    mode:
+        Game mode, folded to the engine's UPPERCASE spelling once at entry
+        (``canonical_mode``). Selects the ARAM damage-dealt multiplier and
+        the ARAM ability-haste delta; default ``"SR"``.
+    target_armor:
+        Target armor before penetration; item armor reduction and
+        penetration are folded in (``effective_target_armor``) before the
+        physical mitigation is applied. Must be finite (default 0.0).
+    target_mr:
+        Target magic resist before penetration; folded the same way through
+        ``effective_target_mr`` for magic damage. Must be finite (default
+        0.0).
+    target_max_hp:
+        Target maximum HP, used by the target-max-HP item amps and the
+        percent-of-max-HP terms. Must be finite (default 0.0 = unknown, so
+        those terms contribute nothing).
+    target_bonus_hp:
+        Target bonus HP (HP above its base), which scales the item amps
+        that ramp with it (Giant Slayer style). Must be finite (default 0.0).
     target_current_hp_pct:
         Assumed fraction of max HP the target sits at when the cast lands
         (default 1.0 = full HP). Affects ``target_missing_hp_pct`` /
-        ``target_current_hp_pct`` blocks only.
+        ``target_current_hp_pct`` blocks only. Must lie in [0, 1]; a value
+        outside it raises ``ValueError``.
+    augments:
+        Optional iterable of arena augment apiNames or ids whose stat
+        overlays are applied on top of the item stats by ``build_champion``;
+        unregistered augments are ignored.
     abilities_snapshot:
         Optional override - defaults to the lazy-cached snapshot from
         ``abilities.load_default()``. Test fixtures pass synthetic ones.
@@ -1107,6 +1146,29 @@ def compute_ability_dps(
         "Bonus Magic Damage" block0. When ``None``, the per-champion override
         registry (``champion_block_index.json``) is consulted; falls back
         to block 0 for unmapped (champion, key) pairs.
+    apply_ability_amps:
+        DEFAULT OFF = byte-identical. When True, an ability's own
+        self-damage-amp entry (``_ability_amp_for``, base ``"ability"``), the
+        cross-spell self-state amp and the staged-amp block route (Hwei Q
+        form 2) scale or reroute that spell's damage.
+    assume_ability_amp:
+        DEFAULT OFF = byte-identical. When True, the developed-fight stack of
+        the item ability-damage amp (Spear of Shojin Focused Will) scales the
+        summed spell DPS; the item DoT procs added afterwards are not amped.
+    assume_magic_burst:
+        Accepted for call-shape symmetry with ``compute_burst_damage`` and
+        DELIBERATELY INERT here (byte-identical ON or OFF): on-cast magic
+        procs are a one-shot magnitude, not sustained DPS.
+    assume_physical_burst:
+        Same inert seam as ``assume_magic_burst`` for the one-shot item-active
+        physical hit (Goredrinker); valued only by ``compute_burst_damage``.
+    assume_shielded_target:
+        Same inert seam for the one-time Shield Reaver active-shield cut;
+        valued only by ``compute_burst_damage``.
+    assume_item_lowhp_magic_crit:
+        Same inert seam for the sub-40%-HP magic and true damage amp
+        (Shadowflame); a burst convention, valued only by
+        ``compute_burst_damage``.
     apply_passive_aura_damage:
         A-07 / RM-82 TERM 2. DEFAULT OFF = byte-identical (the registry is
         never read). When True, a champion carrying a ``per_second``-cadence
@@ -1131,6 +1193,10 @@ def compute_ability_dps(
         Crediting those here would be wrong-units and would double-count
         against ``compute_dps``. See ``_passive_damage_overrides
         .per_second_aura_entry`` for the cadence gate.
+    apply_mode_modifiers:
+        DEFAULT OFF = byte-identical. When True, forwarded to
+        ``build_champion`` so the ARENA / Swiftplay stat-growth addends feed
+        the resolved stats (RM-172).
 
     """
     # RM-325: fold the mode string ONCE here, before build_champion, so

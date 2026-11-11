@@ -19,8 +19,15 @@ Second slice (S144-P-733, 2026-11-11): no lane branch changes core/ds_calibratio
 ``git log main..lane/<x> -- core/ds_calibration.py`` empty for every lane), so ``log_ds_run`` now gives
 ``enemy_stats``, ``augments``, ``engine_version`` and ``apply_mode_modifiers`` one Google-style entry each
 (they were one slash-joined entry ruff does not read as four). Docstring text only; ``ast.dump`` equal with
-docstrings blanked. The one row left is ability_dps.py (the ds lane's engine module, a rewrite). The
-baseline only shrinks.
+docstrings blanked.
+
+Third slice (S144-P-735, 2026-11-11): no lane branch changes agents/daemon_slayer/ability_dps.py any more
+(measured ``git log main..lane/<x> -- agents/daemon_slayer/ability_dps.py`` empty for every lane), so
+``compute_ability_dps`` gets the 17 missing entries (snapshot, champion_id, level, item_ids, mode, the four
+target_* fields, augments, the six apply_* / assume_* flags, apply_mode_modifiers), each read against the
+function body (the four assume_* seams are documented inert there). Docstring text only; ``ast.dump`` equal
+with docstrings blanked, so ENGINE_VERSION and every route are untouched. The baseline is empty and stays
+as the ratchet's no-new-finding check. It only shrinks.
 
 A baseline row that stops offending fails ``test_baseline_is_exact`` until it is dropped; a new finding
 anywhere else fails ``test_no_new_findings``. ``ops/fleet_kit`` (vendored byte-for-byte) is out of scope. The
@@ -47,9 +54,7 @@ pytestmark = pytest.mark.skipif(
 _RULE = "D417"
 _OUT_OF_SCOPE = ("ops/fleet_kit/",)
 # file -> finding count that stays (module docstring says why). Only shrinks.
-_BASELINE = {
-    "agents/daemon_slayer/ability_dps.py": 1,
-}
+_BASELINE: dict[str, int] = {}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
