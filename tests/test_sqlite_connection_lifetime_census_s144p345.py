@@ -12,7 +12,8 @@ process-wide hazards; this is the database-handle half. Measured 2026-11-07 by A
 
 - ``with-as`` in ``_WITH_AS_CEILING``: the commit-only context manager, the one shape that LEAKS (S144-P-346 converted
   the ones in ``coaches/adaptation_hint_temporal.py``). A ceiling, not an exact set: a new one fails; a fixed one passes,
-  so a lane that converts a site to ``contextlib.closing`` does not break the merge. When a row is fixed, drop it here.
+  the last one included (the non-vacuity floor is on the total walk, not on the with-as rows), so a lane that converts
+  a site to ``contextlib.closing`` does not break the merge. When a row is fixed, drop it here.
 - ``factory`` in ``_FACTORIES``: a connection that is ``return``-ed, or stored for later use, with no ``.close()`` on it in
   the same function. The CALLER (or the thread / process lifetime) owns the close. Each row says whether the opener is
   read-only (``ro``: the function builds a ``mode=ro`` URI) or write-capable (``rw``); the ``ro`` / ``rw`` tag is checked
@@ -35,6 +36,8 @@ from __future__ import annotations
 
 import ast
 import re
+
+import pytest
 
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
@@ -193,7 +196,6 @@ def test_with_as_connections_never_grow_past_the_ceiling():
     for (rel, scope, kind, _access), n in rows.items():
         if kind == "with-as":
             found[(rel, scope)] = found.get((rel, scope), 0) + n
-    assert found, "no with-as site seen; the detector is blind or every leak was fixed (then retire this test)"
     grew = sorted((k, _WITH_AS_CEILING.get(k, 0), n) for k, n in found.items() if n > _WITH_AS_CEILING.get(k, 0))
     assert not grew, (
         "a `with sqlite3.connect(...) as conn` only commits and never closes: use contextlib.closing "
@@ -284,3 +286,24 @@ def test_every_module_name_the_docstring_cites_exists() -> None:
     assert cited, "the docstring cites no module name, so an empty difference proves nothing"
     missing = sorted(n for n in cited if n not in globals())
     assert not missing, f"the docstring cites a module name that does not exist (rename it to the live one): {missing}"
+
+
+def test_fixing_the_last_with_as_site_passes_the_ceiling(monkeypatch) -> None:
+    """S144-Q-182: the ceiling docstring says "a fixed one passes"; that must hold for the LAST site too.
+
+    The ceiling test asserted a non-empty with-as walk, so converting the one remaining site to ``contextlib.closing``
+    turned it red instead of passing it. The walk is faked here (``_measure`` is the only input), so this pins the
+    ceiling's own rule: an empty with-as walk passes with the row still listed or dropped, a new with-as site still
+    fails, and a walk that saw almost no ``sqlite3.connect`` still fails (the non-vacuity floor moved to the total).
+    """
+    walk = {("pkg/mod.py", "opener", "factory", "rw"): 1}
+    monkeypatch.setitem(globals(), "_measure", lambda: (walk, 100))
+    test_with_as_connections_never_grow_past_the_ceiling()
+    monkeypatch.setitem(globals(), "_WITH_AS_CEILING", {})
+    test_with_as_connections_never_grow_past_the_ceiling()
+    walk[("pkg/mod.py", "leak", "with-as", "rw")] = 1
+    with pytest.raises(AssertionError, match="only commits and never closes"):
+        test_with_as_connections_never_grow_past_the_ceiling()
+    monkeypatch.setitem(globals(), "_measure", lambda: ({}, 10))
+    with pytest.raises(AssertionError, match="almost no sqlite3.connect"):
+        test_with_as_connections_never_grow_past_the_ceiling()
