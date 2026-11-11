@@ -89,6 +89,14 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
   champions-only ult.
 * S144-D-483: the DUELHEAL kit wording read "health" as a heal, so every
   kit naming health passed it; it now needs a heal or a regeneration.
+* S144-D-484: three more guard blind spots close. (a) The hyphenated
+  distance "600-unit" no longer reads as a target class. (b) The
+  attack-timer strip never eats a span that also names a cooldown, so
+  "Resets the cooldown of Q and the basic attack timer" stays a cooldown
+  reset. (c) Decided: a camp counts as another target class (it is
+  monsters); structures, turrets, inhibitors, the nexus and wards do not,
+  since none is an epic monster and counting them would loosen the
+  BURST_SECURE check.
 
 Every example in those comments was also read against the 16.22.1 kit
 text (``champion_abilities.json``): the guard checks the registry kind, the
@@ -447,10 +455,12 @@ _CHAMPION_TARGET = re.compile(
     r"(?<!non-)\b(?:(?:all|targetable|enemy) )*champions?\b", re.I
 )
 # S144-D-482 (b): minions, units and non-champions are target classes too; a
-# number before "units" is a distance, not a target.
+# number before "units" is a distance, not a target. S144-D-484 (a): so is
+# the hyphenated "600-unit". (c): a camp is monsters; structures, turrets,
+# inhibitors, the nexus and wards are never an epic monster, so they stay out.
 _OTHER_TARGET = re.compile(
     r"\benem(?:y|ies)\b|\bmonsters?\b|\bminions?\b|\bnon-champions?\b"
-    r"|(?<![\d)\]%] )\bunits?\b",
+    r"|\bcamps?\b|(?<![\d)\]%] )(?<![\d)\]%]-)\bunits?\b",
     re.I,
 )
 # S144-D-482 (c): an "enemy" naming a side or a place is no target class.
@@ -481,7 +491,10 @@ _DUEL_KIT_WORDING = {
 # S144-D-482 (a): "resets ... basic attack timer" re-fires one empowered hit,
 # not the combo. The RESET comment lists those in their own clause, and the
 # cooldown wording is read with them stripped out of the kit text.
-_ATTACK_TIMER_RESET = re.compile(r"\breset\w*\s[^.]*?\bbasic attack timer", re.I)
+# S144-D-484 (b): a span naming a cooldown is a cooldown reset; never strip it.
+_ATTACK_TIMER_RESET = re.compile(
+    r"\breset\w*\s(?:(?!cooldown)[^.])*?\bbasic attack timer", re.I
+)
 _ATTACK_TIMER_CLAUSE = "basic-attack-timer reset"
 
 
@@ -615,6 +628,55 @@ class FullRosterAxisComments(unittest.TestCase):
             _champions_only("Deals damage to enemy champions. The enemy team is revealed.")
         )
         self.assertFalse(_champions_only("Deals damage to the enemy hit and champions."))
+
+    def test_hyphenated_distance_is_not_a_target(self):
+        # S144-D-484 (a): "600-unit" is a distance, like "600 units".
+        self.assertTrue(_champions_only("Deals damage to champions in a 600-unit radius."))
+        self.assertTrue(_champions_only("Marks champions within (600-units) of her."))
+        self.assertFalse(
+            _champions_only("Deals damage to champions and units in a 600-unit radius.")
+        )
+
+    def test_attack_timer_strip_keeps_a_cooldown_reset(self):
+        # S144-D-484 (b): a clause that resets a cooldown is a cooldown reset,
+        # even when it also resets the basic attack timer.
+        self.assertIsNotNone(
+            _cooldown_reset("Resets the cooldown of Q and the basic attack timer.")
+        )
+        self.assertIsNone(_cooldown_reset("Resets Garen's basic attack timer."))
+
+    def test_attack_timer_strip_leaves_no_live_cooldown_reset(self):
+        # S144-D-484 (b): no 16.22.1 kit's reset-to-timer span names a
+        # cooldown, so the strip changes no live read. The span is found with
+        # the unguarded pre-S144-D-484 pattern; the guarded one could never
+        # return a span naming a cooldown.
+        unguarded = re.compile(r"\breset\w*\s[^.]*?\bbasic attack timer", re.I)
+        patch = (_PATCH_ROOT / "current.txt").read_text(encoding="utf-8").strip()
+        raw = json.loads(
+            (_PATCH_ROOT / patch / "champion_abilities.json").read_text(encoding="utf-8")
+        )
+        spans = [
+            m.group(0)
+            for slots in raw["data"].values()
+            for forms in slots.values()
+            for f in forms
+            for line in f.get("effects_descriptions") or []
+            for m in unguarded.finditer(line)
+        ]
+        self.assertEqual(spans, [m for s in spans for m in _ATTACK_TIMER_RESET.findall(s)])
+        self.assertGreaterEqual(len(spans), 20)
+        self.assertEqual([s for s in spans if re.search(r"cooldown", s, re.I)], [])
+
+    def test_camps_count_and_buildings_do_not(self):
+        # S144-D-484 (c), decided: a camp is monsters, so it is another target
+        # class. Structures, turrets, inhibitors, the nexus and wards are never
+        # an epic monster; counting them would let a champions-only ult pass
+        # the BURST_SECURE check, so they stay out.
+        self.assertFalse(_champions_only("Deals damage to champions and jungle camps."))
+        self.assertFalse(_champions_only("Deals damage to champions and the enemy jungle camp."))
+        for building in ("turrets", "structures", "inhibitors", "the nexus", "wards"):
+            with self.subTest(building=building):
+                self.assertTrue(_champions_only(f"Deals damage to champions and {building}."))
 
 
 def _score_lists(src: str) -> tuple[list[str], list[str]]:
