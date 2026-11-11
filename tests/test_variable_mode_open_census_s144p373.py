@@ -21,8 +21,10 @@ Other named blind spots (a verifier measured zero hits in each, 2026-11-08): the
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "docs/_archive/", "agents/agent3_testing/suite/")
@@ -125,3 +127,22 @@ def test_scanner_is_live():
 def test_scanner_reads_the_mode_expression():
     assert scan_source("open(p, mode)") == [(1, "mode")]
     assert scan_source("x = 1\nopen(p, mode=m or 'r')") == [(2, "m or 'r'")]
+
+
+def test_the_docstring_restates_no_count_of_the_named_rows() -> None:
+    """S144-Q-187 slice 4: the docstring names ``_NAMED`` and restates no count of it.
+
+    Measured at slice 4: the docstring already named ``_NAMED`` and restated no count of it, so this guard was green on
+    its base by design (its red evidence is the slice's mutation round). "ZERO such calls" stays: it is the dated
+    2026-11-08 total of variable-mode open calls of every kind, a call passing ``newline=`` included, which no dict
+    holds and the shared detector does not read (it has no "zero"). "The two tree ratchets" names other files, not a
+    count of this one. Pinned locally, because the shared detector does not read them: "<count> [named] rows".
+    """
+    doc = __doc__ or ""
+    assert "``_NAMED``" in doc, "the docstring must point at the dict that holds the named rows"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("such", "open-family", "production")), ())
+    assert not stale, f"the docstring restates a count _NAMED already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:named\s+)?rows?\b", doc)
+    assert not local, f"the docstring restates a row count _NAMED already holds: {local}"

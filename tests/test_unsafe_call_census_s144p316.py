@@ -15,13 +15,15 @@ Detector (AST, so a name in a string, comment or docstring never counts):
 
 Scope: every tracked ``.py``. TEST code (a ``tests/`` or ``*/tests/`` path, ``test_*.py``, ``conftest.py``) may still
 ``exec`` / ``eval`` / ``os.system`` a FIXED in-repo source - eight such sites measured 2026-11-07, each compiling a repo
-file or a literal corpus - so those four names are production-only; ``shell=True``, pickle, marshal, shelve and yaml
-loads are banned in test code too. The baseline is empty.
+file or a literal corpus - so the names in ``_PRODUCTION_ONLY`` are banned in production code only; ``shell=True``,
+pickle, marshal, shelve and yaml loads are banned in test code too. Nothing is grandfathered: any other hit fails.
 """
 from __future__ import annotations
 
 import ast
+import re
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _MODULE_ATTRS = {
@@ -156,3 +158,23 @@ def test_a_safe_spelling_a_string_and_a_look_alike_are_not_flagged():
     assert _scan(own) == []
     shadow = "class os:\n    system = 1\nos.system\n"
     assert _scan(shadow) == []
+
+
+def test_the_docstring_restates_no_count_of_the_production_only_names() -> None:
+    """S144-Q-187 slice 4: the docstring names ``_PRODUCTION_ONLY``, restates no count of it and claims no baseline.
+
+    The body said "those four names are production-only", the size of ``_PRODUCTION_ONLY`` restated in prose that a
+    lane adding a name would have to edit by hand (the S144-Q-140 / S144-Q-180 shape), and "The baseline is empty",
+    while this census has never held a baseline (a hit fails ``test_no_tracked_py_...`` outright). One count is KEPT on
+    purpose: "eight such sites" is the dated 2026-11-07 measurement of the test-code ``exec`` / ``eval`` /
+    ``os.system`` sites, which no dict holds (they are skipped, not listed). Pinned locally, because the shared detector
+    does not read them: "<count> [production-only] names" and the word "baseline".
+    """
+    doc = __doc__ or ""
+    assert "``_PRODUCTION_ONLY``" in doc, "the docstring must point at the set that holds the production-only names"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("such", "test", "production")), ("eight such sites",))
+    assert not stale, f"the docstring restates a count beyond the dated measurement (drop it): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the set): {running}"
+    local = re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:production-only\s+)?names\b|\b(?i:baseline)\b", doc)
+    assert not local, f"the docstring restates the size of _PRODUCTION_ONLY or claims a baseline: {local}"

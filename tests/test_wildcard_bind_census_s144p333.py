@@ -1,12 +1,13 @@
-"""S144-P-333 - the only production listener bound to every interface is the dashboard's deliberate `HOST = "::"`.
+"""S144-P-333 - every production listener bound to every interface is a named row in `SANCTIONED`.
 
 ADR-011 makes every RC server local-only; `core/port_handoff.py` and `agents/daemon_slayer/cli.py` say so, and
 `vision_server/__init__.py` records the 0.0.0.0 bind it dropped. Each server has its own bind test, but nothing
 looked across the whole tree for a NEW wildcard bind, and ruff S104 only matches the literal "0.0.0.0" (not "::",
-not an empty host, not `host=""`). Measured 2026-11-07 over every tracked non-test `.py` (vendored kit included): one
-site, `dashboard/server.py` `HOST = "::"` - the dual-stack default the tailnet and LAN viewers depend on, whose
-live value is `bind_host()` (PKG-5). This pins that set exactly (it only shrinks), so a second wildcard bind, or
-a wildcard default copied into an argparse flag, fails here with the file and the bound name.
+not an empty host, not `host=""`). Measured 2026-11-07 over every tracked non-test `.py` (vendored kit included):
+every wildcard bind is a row in `SANCTIONED`, the dashboard's deliberate `dashboard/server.py` `HOST = "::"` - the
+dual-stack default the tailnet and LAN viewers depend on, whose live value is `bind_host()` (PKG-5). This pins that
+set exactly (it only shrinks), so a new wildcard bind, or a wildcard default copied into an argparse flag, fails
+here with the file and the bound name.
 
 Detector (AST, so a docstring, comment or `split("::")` separator never counts). A string constant that is a
 wildcard host (`""`, `0.0.0.0`, `::`, `0:0:0:0:0:0:0:0`, `[::]`, `::0`) is a bind site only in a binding context:
@@ -38,6 +39,7 @@ from __future__ import annotations
 import ast
 import re
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _WILDCARDS = {"", "0.0.0.0", "::", "0:0:0:0:0:0:0:0", "[::]", "::0"}
@@ -208,3 +210,26 @@ def test_the_walk_skips_test_code_by_path():
                       "dashboard/server.py": False, "core/test_helper_free.py": True,
                       "vision_server/_http.py": False}.items():
         assert _is_test_path(rel) is want, rel
+
+
+def test_the_docstring_restates_no_count_of_the_sanctioned_rows() -> None:
+    """S144-Q-187 slice 4: the docstring names `SANCTIONED` and restates no count of it.
+
+    The title said "the only production listener bound to every interface is the dashboard's" and the body "one
+    site", while `SANCTIONED` was never named: the size of the dict restated in prose that a lane adding a row would
+    have to edit by hand (the S144-Q-140 / S144-Q-180 shape). One count is KEPT on purpose: "three production sites" is
+    the dated 2026-11-07 measurement of the empty-string "no value" records (`parsed.hostname or ""`,
+    `{"host": ""}`), which no dict holds because the detector ignores them. Pinned locally, because the shared
+    detector does not read them: "the only", and a singular site or "<count> [production|wildcard|named] listeners /
+    binds / rows" (a count after a dot is not one: the last "0" of "the 0.0.0.0 bind it dropped").
+    """
+    doc = __doc__ or ""
+    assert "`SANCTIONED`" in doc, "the docstring must point at the dict that holds the sanctioned binds"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "wildcard", "named")), ("three production sites",))
+    assert not stale, f"the docstring restates a count beyond the dated measurement (drop it): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = re.findall(
+        rf"(?<![\w.-])(?i:{COUNT})\s+(?:(?:production|wildcard|named)\s+)*(?:site|listeners?|binds?|rows?)\b"
+        r"|\b(?i:the only)\b", doc)
+    assert not local, f"the docstring restates a count SANCTIONED already holds: {local}"

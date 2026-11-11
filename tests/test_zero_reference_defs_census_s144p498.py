@@ -6,12 +6,12 @@ A top-level, undecorated function or class in ``core/``, ``coaches/``, ``modes/`
 ``getattr`` string. Such a name is dead weight a reader has to rule out by hand. The RM-195 guard
 removed four of these one by one; this census holds the whole class at zero.
 
-Measured 2026-11-09 over the tracked tree: five hits (the fifth, a documentation-only response
-model, is the one named exemption); four were removed in the same commit -
-``core/augment_recommender._scan_own_history`` (a private one-line wrapper that only dropped the
-error half of ``_scan_own_history_checked``, which every caller uses directly),
+Measured 2026-11-09 over the tracked tree: every hit but the documentation-only response model
+named in ``_EXEMPT`` was removed in the same commit, and ``_REMOVED`` keeps each removal from
+coming back - ``core/augment_recommender._scan_own_history`` (a private one-line wrapper that only
+dropped the error half of ``_scan_own_history_checked``, which every caller uses directly),
 ``dashboard/_arm_confirm.consumed_count`` (a lock-guarded ``len()`` accessor beside the used
-``armed_count``), and the two response models ``OkResponse`` / ``ErrorResponse`` in
+``armed_count``), and the response models ``OkResponse`` / ``ErrorResponse`` in
 ``dashboard/api_schema.py`` (no route, no ``_REQUEST_MODELS`` entry, no doc and no test names
 either; ``api_schema`` is never enumerated by introspection).
 
@@ -35,6 +35,7 @@ import functools
 import re
 from pathlib import Path
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SCOPE = ("core/", "coaches/", "modes/", "lib/", "dashboard/")
@@ -191,3 +192,26 @@ def test_the_live_neighbours_are_kept():
     rec = {n for n, _ in _top_level_names(_read(REPO_ROOT / "core/augment_recommender.py"))}
     assert "armed_count" in arm
     assert "_scan_own_history_checked" in rec
+
+
+def test_the_docstring_restates_no_count_of_the_exemptions_or_removals() -> None:
+    """S144-Q-187 slice 4: the docstring names ``_EXEMPT`` and ``_REMOVED`` and restates no count of either.
+
+    The body said "five hits (the fifth ... is the one named exemption); four were removed" and "the two response
+    models", while ``_REMOVED`` was never named: the sizes of both dicts restated in prose that a lane adding an
+    exemption or a removal would have to edit by hand (the S144-Q-140 / S144-Q-180 shape). "The RM-195 guard removed
+    four of these one by one" stays: it is the dated history of an earlier guard, which no dict here holds, and none of
+    the patterns below reads it. Pinned locally, because the shared detector does not read them: "<count> [named]
+    hits / exemptions / removals / symbols / response models" and "<count> were removed".
+    """
+    doc = __doc__ or ""
+    for name in ("``_EXEMPT``", "``_REMOVED``"):
+        assert name in doc, f"the docstring must point at the dict that holds the rows: {name}"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("named", "production")), ())
+    assert not stale, f"the docstring restates a count _EXEMPT / _REMOVED hold (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = re.findall(
+        rf"(?<![\w-])(?i:{COUNT})\s+(?:(?:named|removed)\s+)*"
+        r"(?:hits?|exemptions?|removals?|symbols?|response\s+models?|were\s+removed)\b", doc)
+    assert not local, f"the docstring restates a count _EXEMPT / _REMOVED already hold: {local}"

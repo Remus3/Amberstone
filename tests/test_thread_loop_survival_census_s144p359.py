@@ -35,8 +35,10 @@ module, or two hops away, is not followed; a name that resolves to two same-file
 from __future__ import annotations
 
 import ast
+import re
 from typing import NamedTuple
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
@@ -479,3 +481,23 @@ def go():
     threading.Timer(1, once).start()
 """
     assert [t for _l, t in _scan_timer_rearms(src)] == ["tick", "tick"]
+
+
+def test_the_docstring_restates_no_count_of_the_rows() -> None:
+    """S144-Q-187 slice 4: the docstring names ``_ROWS`` and ``_UNRESOLVED`` and restates no count of either.
+
+    Measured at slice 4: the docstring already named both dicts and restated no count, so this guard was green on its
+    base by design (its red evidence is the slice's mutation round). No count is kept. Pinned locally, because the
+    shared detector does not read them: "<count> [unguarded|named|worker] rows / threads / targets / loops" ("one
+    hop" and "two same-file defs" are the detector's stated rules, not counts of a dict).
+    """
+    doc = __doc__ or ""
+    for name in ("``_ROWS``", "``_UNRESOLVED``"):
+        assert name in doc, f"the docstring must point at the dict that holds the threads: {name}"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("unguarded", "named", "worker", "production")), ())
+    assert not stale, f"the docstring restates a count _ROWS / _UNRESOLVED hold (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = re.findall(
+        rf"(?<![\w-])(?i:{COUNT})\s+(?:(?:unguarded|named|worker)\s+)*(?:rows?|threads?|targets?|loops?)\b", doc)
+    assert not local, f"the docstring restates a count _ROWS / _UNRESOLVED already hold: {local}"

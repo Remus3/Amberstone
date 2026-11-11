@@ -1,4 +1,4 @@
-"""S144-P-433 - the two blind spots the S144-P-372 / -334 / -347 / -374 censuses name, held at zero.
+"""S144-P-433 - the two blind spots the S144-P-372 / -334 / -347 / -374 censuses name, held to their baselines.
 
 1. ``open()``-family text-mode handles that leave ``encoding=`` to the locale code page. The sibling
    ``tests/test_path_text_io_encoding_census_s144p372.py`` reads ``.read_text()`` / ``.write_text()`` only, and ruff
@@ -10,8 +10,9 @@
 2. ``os.popen`` / ``os.system`` / ``asyncio.create_subprocess_*``: shell-out spellings that bypass the subprocess
    censuses (no ``CREATE_NO_WINDOW`` argument exists to audit, no ``encoding=``, no Popen lifecycle row).
 
-Measured 2026-11-08 over every tracked non-test ``*.py`` (ops/fleet_kit excluded, vendored): ZERO sites of either
-kind, so both baselines are EMPTY on purpose and this is a floor, not a backlog.
+Measured 2026-11-08 over every tracked non-test ``*.py`` (ops/fleet_kit excluded, vendored): no site of either
+kind, so ``_OPEN_BASELINE`` for (1) and ``_SHELLOUT_BASELINE`` for (2) were created empty on purpose, a floor and
+not a backlog. A site either dict holds is a row there, never a count here.
 
 Shapes read for (1): an attribute call ``.open(...)`` whose first positional (Path.open) or ``mode=`` is a string
 constant without ``b``, or that takes no mode at all (default ``"r"``) and no argument but ``newline`` / ``errors``;
@@ -31,6 +32,7 @@ from __future__ import annotations
 import ast
 import re
 
+from tests._census_doc_counts import beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -224,3 +226,22 @@ def test_walk_reaches_the_file_openers():
     seen = {relative_posix(p) for p in repo_files()}
     for rel in ("core/anvil_shadow.py", "tools/inbox_responder_runner.py", "agents/agent1_lead/scheduler.py"):
         assert rel in seen, rel
+
+
+def test_the_docstring_restates_no_count_of_the_baselines() -> None:
+    """S144-Q-187 slice 4: the docstring names ``_OPEN_BASELINE`` and ``_SHELLOUT_BASELINE`` and restates no count.
+
+    The title said "held at zero" and the body "ZERO sites of either kind, so both baselines are EMPTY", while neither
+    dict was named: the size of both baselines restated in prose, which a lane adding a row would have to edit by hand
+    (the S144-Q-140 / S144-Q-180 shape). No count is kept. Pinned locally, because the shared detector does not read
+    them: the word "zero" and "baseline(s) is / are empty".
+    """
+    doc = __doc__ or ""
+    for name in ("``_OPEN_BASELINE``", "``_SHELLOUT_BASELINE``"):
+        assert name in doc, f"the docstring must point at the dict that holds the sites: {name}"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("text-mode", "shell-out", "production")), ())
+    assert not stale, f"the docstring restates a count the baselines already hold (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = re.findall(r"(?i)\bzero\b|\bbaselines?\s+(?:is|are)\s+empty\b", doc)
+    assert not local, f"the docstring restates the size of the baselines: {local}"

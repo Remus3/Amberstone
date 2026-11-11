@@ -1,4 +1,4 @@
-"""S144-P-442 - the one production module that can parse XML is named, and it reads an operator-local file.
+"""S144-P-442 - every production module that can parse XML is a row in ``_CENSUS``, with the input it reads.
 
 ruff S314 ("use defusedxml") reports exactly two lines over the whole production tree, both in
 ``core/pro_match_index.py``. Nothing pinned that count: a NEW module that copied ``ET.fromstring`` onto
@@ -6,8 +6,8 @@ a network response (an RSS feed, a SOAP-ish reply, a downloaded manifest) would 
 parser's entity-expansion and external-reference exposure with no guard noticing, and the existing
 bug-class bundle ratchet only covers S313 (the removed ``cElementTree`` spelling).
 
-Measured 2026-11-08 over every tracked, non-test ``.py``: ONE file imports an XML parser,
-``core/pro_match_index.py``. It opens the operator's own ``Played with Pro List.xlsx`` as a zip and
+Measured 2026-11-08 over every tracked, non-test ``.py``: every file that imports an XML parser is a
+row in ``_CENSUS``. ``core/pro_match_index.py`` opens the operator's own ``Played with Pro List.xlsx`` as a zip and
 parses two parts of it; the module says "Unwired" in its own docstring and is pinned test-only by
 ``tests/test_test_only_modules_baseline_s144p233.py`` (RM-1732), so no live path feeds it. ``core/operator_notify.py`` imports ``xml.sax.saxutils`` for ``escape`` / ``quoteattr``
 only (it BUILDS toast XML, never parses), so that submodule is not a parser import here.
@@ -15,8 +15,8 @@ only (it BUILDS toast XML, never parses), so that submodule is not a parser impo
 A parser import is any import of ``xml.etree``, ``xml.dom``, ``xml.parsers``, ``xml.sax`` (other than
 ``xml.sax.saxutils``), ``xmlrpc`` (its client parses server replies with expat), ``lxml`` or
 ``xmltodict``. ``defusedxml`` is the hardened family the rule asks
-for: importing it is allowed anywhere and is not counted. Per census file the number of import
-statements is pinned EXACTLY, and a file outside the census must carry none.
+for: importing it is allowed anywhere and is not counted. Per ``_CENSUS`` row the number of import
+statements is pinned EXACTLY, and a file outside ``_CENSUS`` must carry none.
 
 Named blind spots: an import spelled through ``importlib`` / ``__import__`` is invisible to an AST
 read (``tests/test_dynamic_load_census_s144p342.py`` covers dynamic loads), and a census row proves
@@ -29,9 +29,11 @@ and ``ops/fleet_kit/`` (vendored byte-for-byte, pinned by its MANIFEST).
 from __future__ import annotations
 
 import ast
+import re
 
 import pytest
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, iter_repo_files, relative_posix, self_check
 
 # file -> (parser import statements, where the XML comes from). Exact: a new import, or a removed one,
@@ -160,3 +162,23 @@ def test_the_writer_only_import_is_still_the_only_xml_use_outside_the_census():
 ])
 def test_the_import_detector_counts_each_spelling(src, want):
     assert _parser_imports(ast.parse(src)) == want
+
+
+def test_the_docstring_restates_no_count_of_the_census_rows() -> None:
+    """S144-Q-187 slice 4: the docstring names ``_CENSUS`` and restates no count of it.
+
+    The title said "the one production module that can parse XML is named" and the body "ONE file imports an XML
+    parser", while ``_CENSUS`` was never named: the size of the dict restated in prose that a lane adding a row would
+    have to edit by hand (the S144-Q-140 / S144-Q-180 shape). "exactly two lines" stays: it is ruff S314's dated
+    report, which no dict holds ("two parts" is what the row's own reason reads). Pinned locally, because the shared
+    detector does not read them: "<count> [production|parser] file / module / row" in either number.
+    """
+    doc = __doc__ or ""
+    assert "``_CENSUS``" in doc, "the docstring must point at the dict that holds the parser imports"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "non-test", "parser")), ())
+    assert not stale, f"the docstring restates a count _CENSUS already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = re.findall(
+        rf"(?<![\w-])(?i:{COUNT})\s+(?:(?:production|parser)\s+)*(?:files?|modules?|rows?)\b", doc)
+    assert not local, f"the docstring restates a count _CENSUS already holds: {local}"
