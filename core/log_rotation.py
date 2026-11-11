@@ -320,11 +320,11 @@ def rotate_if_oversize(
 
 
 class LFFileHandler(logging.FileHandler):
-    """FileHandler that writes LF rows on every OS.
+    r"""FileHandler that writes LF rows on every OS.
 
     The stdlib ``FileHandler._open`` passes no ``newline=``, so on Windows the
     text layer turns each record's trailing LF into CRLF (RM-481). Rows land
-    LF here, matching the repo's binary-append and ``newline="\\n"`` writers,
+    LF here, matching the repo's binary-append and ``newline="\n"`` writers,
     so a byte-exact reader sees one convention.
     """
 

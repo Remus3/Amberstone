@@ -190,7 +190,7 @@ def _write_then_replace(path: Path, data: bytes) -> None:
 
 
 def atomic_write_json(path: Path, payload: Any, *, indent: int = 2) -> None:
-    """Atomic JSON write via tmp + rename. Safe for files polled by other
+    r"""Atomic JSON write via tmp + rename. Safe for files polled by other
     processes - readers see either the old content or the new, never a
     partial write. Creates parent directories on demand.
 
@@ -200,7 +200,7 @@ def atomic_write_json(path: Path, payload: Any, *, indent: int = 2) -> None:
     (reference_windows_write_text_crlf_byte_count).
 
     A str holding a lone surrogate - what json.loads yields for an escaped
-    "\\ud800" - has no UTF-8 encoding, so the raw-UTF-8 dump cannot be encoded.
+    "\ud800" - has no UTF-8 encoding, so the raw-UTF-8 dump cannot be encoded.
     That payload alone is re-serialized with ensure_ascii=True: valid JSON,
     pure ASCII, and it reads back to the same str. Every payload that encodes
     writes exactly the bytes it always did (lane 8 s144 cycle 223, B).

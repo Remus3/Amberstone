@@ -474,7 +474,7 @@ def _restore_timeout(armed) -> None:
 
 
 def _serve_state_stream(h) -> None:
-    """Long-lived SSE response. Streams /api/state payloads as `data: ...\\n\\n`
+    r"""Long-lived SSE response. Streams /api/state payloads as `data: ...\n\n`
     events whenever the JSON hash changes, plus a periodic heartbeat so a
     closed connection drops within ~15s instead of accumulating silently.
     A client that stays connected but stops reading is dropped once one

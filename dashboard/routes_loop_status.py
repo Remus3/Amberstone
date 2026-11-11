@@ -141,14 +141,14 @@ def _read_text(path: Path) -> str | None:
 
 
 def _decode_lane_log(raw: bytes) -> str:
-    """Decode a lane log, which is legitimately TWO encodings in one file.
+    r"""Decode a lane log, which is legitimately TWO encodings in one file.
 
     MEASURED on the real file 2026-08-02: `run_lane.ps1` writes its header with
     `Out-File -Encoding utf8` (UTF-8, with a BOM) and the worker's own output
     then arrives through `*>>`, whose default on Windows PowerShell 5.1 is
     UTF-16LE. So a 4298-byte log was UTF-8 for 119 bytes and UTF-16LE for the
     remaining 4179 - 2066 of them NUL. Decoding the whole thing as UTF-8 yields
-    "C\\x00y\\x00c\\x00l\\x00e" and puts that in front of the operator.
+    "C\x00y\x00c\x00l\x00e" and puts that in front of the operator.
 
     The runner has since been fixed to write UTF-8 throughout, but every log
     from before that change still exists and is exactly the one someone reads

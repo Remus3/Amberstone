@@ -775,9 +775,9 @@ class ExtractResult:
 
 
 def extract_stats(rofl_path):
-    """Pull the Layer-1 stats blob out of a .rofl. None if unreadable.
+    r"""Pull the Layer-1 stats blob out of a .rofl. None if unreadable.
 
-    MEASURED container shape: magic b"RIOT\\x02\\x00", then a plain UNENCRYPTED
+    MEASURED container shape: magic b"RIOT\x02\x00", then a plain UNENCRYPTED
     JSON object at the TAIL carrying gameLength / lastGameChunkId /
     lastKeyFrameId / statsJson. Real files yielded 10 players at 367
     engine-named fields each.

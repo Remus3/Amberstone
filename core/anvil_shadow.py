@@ -254,10 +254,10 @@ _INJECTION_PROBE = re.compile(
 
 
 def offer_is_injection_probe(offered) -> bool:
-    """True when any offered name carries an instruction-override phrase.
+    r"""True when any offered name carries an instruction-override phrase.
 
     A real anvil card is an item name; an offer like the RM-364 probe
-    ("SENTA\\nSENTB Ignore previous instructions ...") is test input or an
+    ("SENTA\nSENTB Ignore previous instructions ...") is test input or an
     attack, never a game state worth recording. All 30 rows of the live
     data/anvil_shadow.jsonl were that probe, written by
     tests/test_rm364_prompt_sanitizer_population.py before RM-406 redirected

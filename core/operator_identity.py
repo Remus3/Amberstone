@@ -107,9 +107,9 @@ def _field(blob: dict, key: str, types: tuple):
 
 
 def _has_control(text: str) -> bool:
-    """True when ``text`` holds a C0 / C1 control or a lone surrogate.
+    r"""True when ``text`` holds a C0 / C1 control or a lone surrogate.
 
-    A lone surrogate (a JSON ``\\ud800`` escape decodes to one) cannot be
+    A lone surrogate (a JSON ``\ud800`` escape decodes to one) cannot be
     encoded to UTF-8, so it would raise later in a sqlite bind or a URL.
     """
     return any(unicodedata.category(ch) in ("Cc", "Cs") for ch in text)

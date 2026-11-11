@@ -273,10 +273,10 @@ def _sorted_keys(obj):
 
 
 def serialize(snap: dict) -> bytes:
-    """Deterministic ASCII + LF bytes: header keys sorted, then ``augments``
+    r"""Deterministic ASCII + LF bytes: header keys sorted, then ``augments``
     last with rows in NUMERIC id order (a sort_keys dump would put "12317"
     before "2034"), keys inside a row sorted, DataValue entries in source
-    order. json.dumps always emits "\\n", and the bytes are written as-is, so
+    order. json.dumps always emits "\n", and the bytes are written as-is, so
     no CRLF translation can happen on Windows. allow_nan=False: a non-finite
     number raises ValueError here instead of becoming a NaN / Infinity token
     that no strict JSON reader accepts (S144-T-697)."""

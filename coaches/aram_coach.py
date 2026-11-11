@@ -262,12 +262,12 @@ def _dedup_build_vs_owned(item_build: str, items_display: str) -> str:
 
 
 def _split_item_build_like_ui(item_build: str) -> list:
-    """Split a coach item_build string EXACTLY the way the dashboard strip does.
+    r"""Split a coach item_build string EXACTLY the way the dashboard strip does.
 
     Copied from ``_splitItemList`` in web/js/lib/items_index.js (with
     splitArrow=true), which ``_splitItemList(p.item_build, true)`` in
     web/js/panels/item_build.js uses to build the Recommended tile name list:
-        const sep = /\\s*(?:,|<U+2192>|->)\\s*/;
+        const sep = /\s*(?:,|<U+2192>|->)\s*/;
         String(str).split(sep).map(s => s.trim()).filter(Boolean);
     Keeping the separator set identical is what makes the cue keys match the
     rendered tile names byte-for-byte. The arrow literal is spelled via

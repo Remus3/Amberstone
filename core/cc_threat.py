@@ -111,9 +111,9 @@ _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 
 def _norm_champ(name: object) -> str:
-    """Normalize a champion name to its lowercase alphanumeric key.
+    r"""Normalize a champion name to its lowercase alphanumeric key.
 
-    'Cho\\'Gath' -> 'chogath', 'Jarvan IV' -> 'jarvaniv'. A non-str, an
+    'Cho\'Gath' -> 'chogath', 'Jarvan IV' -> 'jarvaniv'. A non-str, an
     empty or over-long name, or one with any character outside
     _CHAMP_NAME_RE after trimming outer whitespace -> '' (never matches a
     curated key, so a junk roster entry is silently skipped). A str subclass
