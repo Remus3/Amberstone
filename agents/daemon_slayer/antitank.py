@@ -44,8 +44,8 @@ cadence-scaled value; the headline is their sum):
     SUSTAINED / PERIODIC / BURST), a ``magnitude`` (0..1 how strongly / reliably
     this mechanism melts a tank), and a ``conditional`` flag (needs the ult up, a
     charge / stack, or a specific target state). A single ability can carry two
-    kinds (Trundle R is a %max-HP drain AND a resist steal; Vi W / Yorick E / Sion
-    E deal %max-HP AND reduce armor), so a champion may hold two rows on one slot.
+    kinds (Trundle R is a %max-HP drain AND a resist steal; Vi W and Yorick E
+    deal %max-HP AND reduce armor), so a champion may hold two rows on one slot.
   * ``compute_antitank`` folds every mechanism into a single ``antitank_score`` =
     sum of ``kind_weight * cadence_mult * magnitude`` (times the conditional
     midpoint when gated). ``top_kind`` labels the kind of the single highest-value
@@ -69,7 +69,7 @@ byte-identical to item 308. The seeded set is VERIFIED against
 "% per 100 AP" or "% per 100 bonus AD" term): AP rows Gwen P / Kog'Maw W /
 Varus W / Malzahar R, bonus-AD rows Vi W / Camille W / Udyr Q (the first real
 AD-path seeds). The per-row slope is a deliberately conservative 0.0004
-reliability term, not a literal in-game damage ratio.
+(0.0005 on Gwen P) reliability term, not a literal in-game damage ratio.
 
 R17 (ENGINE 1.151.0) schema lift: each ``AntiTankEntry`` may carry optional
 ``ramp_lo`` / ``ramp_hi`` endpoints (the verbatim "lo% : hi% (based on level)"
@@ -142,20 +142,20 @@ _SOURCE_ORDER = ("P", "Q", "W", "E", "R", "BASE")
 # tank-agnostic the mechanism is - all of them get stronger the more health /
 # resists the target stacked:
 #   1.00 MAX_HP      - damage scaled to the target's MAXIMUM health (the purest
-#                      anti-tank: the more HP a tank stacks the more it takes;
-#                      true %max-HP ignores resists entirely - Vayne W Silver
-#                      Bolts, Kog'Maw W, Gwen passive, Fiora passive, Varus W,
-#                      Camille W outer).
+#                      anti-tank: the more HP a tank stacks the more it takes -
+#                      Vayne W, Kog'Maw W, Gwen P, Fiora P, Varus W, Camille W
+#                      outer cone; only the TRUE ones (Vayne W, Fiora P) also
+#                      ignore resists entirely).
 #   0.85 SHRED       - lowers the target's ARMOR / MAGIC RESIST or debuffs it to
 #                      take more damage (Trundle R steal, Nasus E, Rell passive,
 #                      Kog'Maw Q, Rumble E, Vladimir R amp); helps the WHOLE team
 #                      melt the tank, not just the caster - the force-multiplier
 #                      tier.
 #   0.75 CURRENT_HP  - damage scaled to the target's CURRENT health (Dr. Mundo Q,
-#                      Viego passive, Elise Q); strong while the tank is full,
+#                      Viego Q, Elise Q); strong while the tank is full,
 #                      fades as it drops.
 #   0.65 PERCENT_PEN - kit-intrinsic % armor / MR penetration (rare - Mordekaiser
-#                      passive, Nilah passive, K'Sante R, Yasuo R); ignores a
+#                      E, Nilah Q, K'Sante R, Yasuo R); ignores a
 #                      fraction of the tank's resists for the caster only.
 _ANTITANK_KIND_WEIGHT: dict[str, float] = {
     "MAX_HP": 1.0,

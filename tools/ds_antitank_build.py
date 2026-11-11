@@ -80,7 +80,7 @@ def main() -> None:
     problems: list[str] = []
     # Dedup on (champion, source, kind): a single ability can carry two genuine
     # anti-tank mechanisms (Trundle R = MAX_HP drain + SHRED resist-steal; Vi W /
-    # Yorick E / Sion E = %HP damage + armor reduction), so the same source may
+    # Yorick E = %HP damage + armor reduction), so the same source may
     # legitimately appear twice with different kinds. Only an exact
     # (champion, source, kind) repeat (a classify/critic overlap) is collapsed.
     seen: set[tuple[str, str, str]] = set()
