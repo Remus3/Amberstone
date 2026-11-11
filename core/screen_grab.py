@@ -51,7 +51,7 @@ BLANK_LUMA_RANGE_MAX = 16
 
 
 def luma_range(img, width: int = BLANK_THUMB_WIDTH) -> int:
-    """max - min luminance (0..255) of a ``width``-wide grey thumbnail.
+    """Return the max - min luminance (0..255) of a ``width``-wide grey thumbnail.
 
     ``width`` must be a positive int (a bool is refused: ``True`` would
     silently mean 1). A zero-area image scores 0, so it reads blank."""

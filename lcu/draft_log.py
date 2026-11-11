@@ -138,7 +138,7 @@ def session_queue_id(sess) -> int:
 
 
 def _cells(team) -> dict:
-    """cellId -> team entry, for the dict entries with a usable cellId."""
+    """Map cellId -> team entry, for the dict entries with a usable cellId."""
     out = {}
     for entry in _as_list(team):
         if not isinstance(entry, dict):

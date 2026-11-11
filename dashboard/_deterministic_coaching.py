@@ -147,7 +147,7 @@ def _finite_total(gold: object) -> float | None:
 
 
 def _load_build_orders(mode_lower: str) -> dict:
-    """champ -> bucket -> [item_id_str]. Memoised per mode; {} fail-soft.
+    """Map champ -> bucket -> [item_id_str]. Memoised per mode; {} fail-soft.
 
     A missing, unreadable, wrong-shaped or empty table is not memoised (see
     _BUILD_ORDERS_GATES)."""

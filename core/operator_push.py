@@ -325,7 +325,7 @@ def _opener():
 
 
 def since_hours_from_days(days: float) -> str:
-    """ntfy's ``since`` takes durations; RC thinks in days. At least 1h."""
+    """Convert days to the ``since`` duration ntfy takes (RC thinks in days). At least 1h."""
     try:
         h = round(float(days) * 24)
     except (TypeError, ValueError):

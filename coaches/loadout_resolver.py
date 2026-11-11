@@ -186,7 +186,7 @@ def _load_champ_id_by_name() -> dict[str, int]:
 
 
 def _load_champ_range_by_name() -> dict[str, float]:
-    """name + slug -> base attackrange, from the same DDragon champions file
+    """Map name + slug -> base attackrange, from the same DDragon champions file
     used for champ-id resolution. Dual-keyed so either the display name
     ("Xin Zhao") or the DDragon slug ("XinZhao") resolves - matching
     _lookup_champ's name-form tolerance."""

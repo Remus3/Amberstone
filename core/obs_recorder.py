@@ -188,7 +188,7 @@ def _safe_match_id(raw: Any, wall: float) -> str:
 
 
 def _atomic_write_json(path: Path, data: dict) -> None:
-    """tmp + replace through core.polled_json (per-writer scratch name,
+    """Write by tmp + replace through core.polled_json (per-writer scratch name,
     bounded PermissionError retry, scratch cleanup on failure)."""
     from core.polled_json import atomic_write_bytes
     atomic_write_bytes(Path(path), json.dumps(data, indent=2, ensure_ascii=True).encode("ascii"))

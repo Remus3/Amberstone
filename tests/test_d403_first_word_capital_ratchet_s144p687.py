@@ -20,6 +20,12 @@ corpus_hygiene, death_recap, disk_guard, highlight_reel, laning_scenario_precomp
 open with a verb or "The" ("Map champion -> ...", "The json parse_constant hook", "Create the lockfile's parent
 (mkdir)", "Return the gameDuration value ...") instead of a lowercase identifier, so the baseline is now 142 sites.
 
+Fourth slice (S144-P-694): ten more modules (coaches loadout_resolver, core live_session_recorder, minimap_identity,
+obs_recorder, operator_push, screen_grab, vision_atlas_precompute, zoi_capability, dashboard
+_deterministic_coaching, lcu draft_log; 10 sites) open with a verb ("Map name + slug -> ...", "Return the gameId from
+...", "Convert days to the ``since`` duration ntfy takes ...") instead of a lowercase identifier, so the baseline is
+now 132 sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -61,16 +67,6 @@ _BASELINE = {
     "agents/daemon_slayer/tests/test_route_seams_reach_the_client.py": 1,
     "agents/daemon_slayer/tests/test_rune_hsp_resist_shield_live_text_s144d386.py": 1,
     "agents/daemon_slayer/tests/test_scenario_matrix_sequence_honored.py": 3,
-    "coaches/loadout_resolver.py": 1,
-    "core/live_session_recorder.py": 1,
-    "core/minimap_identity.py": 1,
-    "core/obs_recorder.py": 1,
-    "core/operator_push.py": 1,
-    "core/screen_grab.py": 1,
-    "core/vision_atlas_precompute.py": 1,
-    "core/zoi_capability.py": 1,
-    "dashboard/_deterministic_coaching.py": 1,
-    "lcu/draft_log.py": 1,
     "lib/ddragon/fetch.py": 1,
     "ops/audit/ds_perm_swarm/cross_eval_loader.py": 1,
     "ops/audit/ds_perm_swarm/win_anchor.py": 1,

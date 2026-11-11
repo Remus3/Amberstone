@@ -103,7 +103,7 @@ def _time_scalar(game_time_s) -> float:
 
 
 def _level_scalar(level) -> float:
-    """champion level normalized to [0,1], saturating at _LEVEL_FULL. 0.0 on bad."""
+    """Return the champion level normalized to [0,1], saturating at _LEVEL_FULL. 0.0 on bad."""
     lv = _num(level)
     if lv is None or lv <= 1.0:
         return 0.0

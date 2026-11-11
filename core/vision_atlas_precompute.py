@@ -199,7 +199,7 @@ def hex64(h, hash_size=_HASH_SIZE):
 
 
 def icon_hash(path):
-    """dhash int of a single icon PNG read grayscale, or None.
+    """Return the dhash int of a single icon PNG read grayscale, or None.
 
     Lazy cv2. cv2.imread(str(path), IMREAD_GRAYSCALE) then dhash. Returns None if
     cv2 is absent, the file is unreadable, or hashing fails. Never raises.

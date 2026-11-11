@@ -191,7 +191,7 @@ def default_header_fields(snapshot: Any) -> Dict[str, Any]:
 # -- providers --------------------------------------------------------------
 
 def default_game_id_provider() -> str:
-    """gameId from the LCU relay on the vision server, '' when unknown."""
+    """Return the gameId from the LCU relay on the vision server, '' when unknown."""
     try:
         from urllib.request import Request, urlopen
         from core.vision_token import get_vision_token

@@ -164,7 +164,7 @@ def _name_keys(raw: str):
 
 
 def _icon_index() -> dict:
-    """normalized champion key -> icon Path. Built from (a) the icon dir scan
+    """Map normalized champion key -> icon Path. Built from (a) the icon dir scan
     (stem variants: "MissFortune" -> "missfortune") and (b) the DDragon mirror
     (display names: "Wukong" -> MonkeyKing.png). Empty dict on total failure;
     a missing DDragon mirror degrades to dir-scan keys only."""
