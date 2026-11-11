@@ -2841,14 +2841,19 @@
   color: var(--text-dim);
   flex: 0 0 auto;
 }
+/* S144-U-309: the verdict is the head's one actionable line and carries no
+   title, so it wraps inside the head instead of ellipsising (the
+   S144-U-305 .. S144-U-308 precedent). nowrap + ellipsis cut the longest
+   rule line ("Conditional-CC deficit - ...") by 128 px at the 1920x920
+   baseline and every verdict at 380 wide. Pinned by
+   tests/snapshot_panels/test_champ_select_ta_verdict_whole_text.py. */
 .csv-ta-verdict {
   font-size: var(--fs-xs);
   color: var(--text);
   flex: 1 1 auto;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .csv-ta-caret {
   font-size: var(--fs-xs);
