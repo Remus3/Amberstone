@@ -55,7 +55,7 @@ def _val(metric, items, sequence):
 
 class ComboSequenceHonoredTests(unittest.TestCase):
     def test_combo_r_only_isolates_r_ap_beats_ad(self):
-        """combo seq=['R'] isolates R (magic) -> AP build > AD build."""
+        """The combo seq=['R'] isolates R (magic) -> AP build > AD build."""
         ad = _val("combo", _AD, ["R"])
         ap = _val("combo", _AP, ["R"])
         self.assertGreater(
@@ -81,7 +81,7 @@ class ComboSequenceHonoredTests(unittest.TestCase):
 
 class BurstSequenceHonoredTests(unittest.TestCase):
     def test_burst_r_only_isolates_r_ap_beats_ad(self):
-        """burst seq=['R'] isolates R -> AP build > AD build (no AA fold)."""
+        """The burst seq=['R'] isolates R -> AP build > AD build (no AA fold)."""
         ad = _val("burst", _AD, ["R"])
         ap = _val("burst", _AP, ["R"])
         self.assertGreater(
@@ -111,7 +111,7 @@ class RuneBurstSequenceHonoredTests(unittest.TestCase):
 
 class DpsStaysSequenceAgnosticTests(unittest.TestCase):
     def test_dps_sequence_none_equals_r(self):
-        """dps is the AA scorer - sequence has no effect (contract preserved)."""
+        """The dps scorer is the AA scorer - sequence has no effect (contract preserved)."""
         none_v = _val("dps", _AD, None)
         r_v = _val("dps", _AD, ["R"])
         self.assertAlmostEqual(none_v, r_v, places=6)

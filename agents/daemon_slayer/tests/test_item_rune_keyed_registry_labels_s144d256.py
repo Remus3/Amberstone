@@ -142,7 +142,7 @@ def live_items() -> dict[str, dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def live_runes() -> dict[str, tuple[str, str]]:
-    """rune id -> (rune name, tree name)."""
+    """Map rune id -> (rune name, tree name)."""
     trees = json.loads((_patch_dir() / "runesReforged.json").read_text(encoding="utf-8"))
     out: dict[str, tuple[str, str]] = {}
     for tree in trees:

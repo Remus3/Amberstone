@@ -137,7 +137,7 @@ def _body_keys_of(fn: ast.FunctionDef) -> set[str]:
 
 
 def _parse_sites(src: str = _SERVER_SRC) -> dict[str, frozenset[str]]:
-    """handler name -> the roster keys it parses. DERIVED, never listed."""
+    """Map handler name -> the roster keys it parses. DERIVED, never listed."""
     tree = ast.parse(src)
     sites: dict[str, frozenset[str]] = {}
     for fn in ast.walk(tree):
@@ -158,7 +158,7 @@ def _docstring_of(handler: str, src: str = _SERVER_SRC) -> str:
 
 
 def _route_paths(src: str = _SERVER_SRC) -> dict[str, str]:
-    """handler name -> "/path", read out of the _POST_ROUTES dispatch table."""
+    """Map handler name -> "/path", read out of the _POST_ROUTES dispatch table."""
     tree = ast.parse(src)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Assign):

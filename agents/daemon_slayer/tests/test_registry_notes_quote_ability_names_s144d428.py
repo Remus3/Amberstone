@@ -141,7 +141,7 @@ def _load(path: Path) -> Any:
 
 
 def _ability_names(abilities: Mapping[str, Any]) -> dict[str, dict[str, set[str]]]:
-    """champion -> ability name -> the slots that carry it (any form)."""
+    """Map champion -> ability name -> the slots that carry it (any form)."""
     out: dict[str, dict[str, set[str]]] = {}
     for champ, kit in abilities.items():
         names: dict[str, set[str]] = {}

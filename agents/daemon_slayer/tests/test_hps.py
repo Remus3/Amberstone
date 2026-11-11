@@ -200,7 +200,7 @@ class ComputeHpsBasicsTests(unittest.TestCase):
         self.assertAlmostEqual(r.total_throughput, r.ability_hps_total, places=9)
 
     def test_redemption_alone_matches_curated_formula(self) -> None:
-        """lvl 11 + Redemption (3107): per_proc=150 + 10*11.76=267.6;
+        """At lvl 11 with Redemption (3107): per_proc=150 + 10*11.76=267.6;
         cps=0.00833; targets=3; amp=1.10; final = 267.6*0.00833*3*1.10."""
         r = compute_hps(self.snap, "Soraka", level=11, item_ids=["3107"])
         expected_raw = 267.6 * 0.00833 * 3.0
@@ -211,7 +211,7 @@ class ComputeHpsBasicsTests(unittest.TestCase):
         self.assertEqual(r.shielding_hps, 0.0)
 
     def test_mikael_alone_includes_cleanse_credit(self) -> None:
-        """lvl 11 + Mikael's (3222): heal raw + ally_buff_credit 2.0 (cleanse)."""
+        """At lvl 11 with Mikael's (3222): heal raw + ally_buff_credit 2.0 (cleanse)."""
         r = compute_hps(self.snap, "Soraka", level=11, item_ids=["3222"])
         self.assertGreater(r.healing_hps_raw, 0.0)
         self.assertAlmostEqual(r.ally_buff_credit, 2.0, places=3)

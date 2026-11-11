@@ -105,7 +105,7 @@ _STRANDED_TODAY = frozenset({
 
 
 def _route_parsed_seams() -> dict[str, frozenset[str]]:
-    """seam key -> the ``_route_*`` handlers that parse it, from server.py AST."""
+    """Map seam key -> the ``_route_*`` handlers that parse it, from server.py AST."""
     tree = ast.parse(_SERVER_PY.read_text(encoding="utf-8"))
     found: dict[str, set[str]] = {}
     for fn in ast.walk(tree):

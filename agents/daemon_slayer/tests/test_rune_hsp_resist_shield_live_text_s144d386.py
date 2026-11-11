@@ -62,7 +62,7 @@ def _spaced(text: str) -> str:
 
 
 def _load_runes(patch_dir: Path) -> dict[int, tuple[str, str, str]]:
-    """rune id -> (tree name, rune name, longDesc)."""
+    """Map rune id -> (tree name, rune name, longDesc)."""
     trees = json.loads((patch_dir / "runesReforged.json").read_text(encoding="utf-8"))
     out: dict[int, tuple[str, str, str]] = {}
     for tree in trees:

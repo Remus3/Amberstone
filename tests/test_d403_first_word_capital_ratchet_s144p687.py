@@ -94,6 +94,15 @@ test_warm_session_history_contract, tools/daemon_slayer_extract.py; 8 sites) ope
 parser should error ...", "Feed n reads of one round ...", "The lolmath source uses camelCase keys ...") instead of a
 lowercase identifier, so the baseline is now 18 sites.
 
+Fifteenth slice (S144-P-705): seven agents/daemon_slayer/tests modules (test_hps, test_item_rune_keyed_registry_labels_s144d256,
+test_registry_notes_quote_ability_names_s144d428, test_roster_key_id_only_contract_rm330,
+test_route_seams_reach_the_client, test_rune_hsp_resist_shield_live_text_s144d386 and
+test_scenario_matrix_sequence_honored; 11 sites, test docstrings only, no lane branch touches them) open with a verb or
+"The" ("Map rune id -> ...", "At lvl 11 with Redemption ...", "The combo seq=['R'] isolates R ...") instead of a
+lowercase identifier, so the baseline is now 7 sites (agents/daemon_slayer/rank.py
+is production DS engine code and stays with the ds lane, and the three census modules lane/queue edits are left for
+after it lands).
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -124,13 +133,6 @@ _VENDORED = "ops/fleet_kit/"
 # offends less) fails test_baseline_is_exact.
 _BASELINE = {
     "agents/daemon_slayer/rank.py": 1,
-    "agents/daemon_slayer/tests/test_hps.py": 2,
-    "agents/daemon_slayer/tests/test_item_rune_keyed_registry_labels_s144d256.py": 1,
-    "agents/daemon_slayer/tests/test_registry_notes_quote_ability_names_s144d428.py": 1,
-    "agents/daemon_slayer/tests/test_roster_key_id_only_contract_rm330.py": 2,
-    "agents/daemon_slayer/tests/test_route_seams_reach_the_client.py": 1,
-    "agents/daemon_slayer/tests/test_rune_hsp_resist_shield_live_text_s144d386.py": 1,
-    "agents/daemon_slayer/tests/test_scenario_matrix_sequence_honored.py": 3,
     "ops/launcher/updater.py": 1,
     "tests/test_dynamic_load_census_s144p342.py": 1,
     "tests/test_launcher_update_hardening_pkg6b.py": 1,
