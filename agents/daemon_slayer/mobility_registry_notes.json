@@ -2476,7 +2476,7 @@
    "duration_s": 0.0,
    "charges": 1,
    "conditional": false,
-   "source_quote": "Vi charges her gauntlets and unleashes a vault shattering punch, carrying her forward. Enemies she hits are knocked back and receive a stack of Denting Blows."
+   "source_quote": "Vi charges her gauntlets, then on recast Vi dashes in the target direction to deal physical damage to enemies within her path, and pull all non-champions hit towards her; she stops upon hitting an enemy champion, knocking them back. Vault Breaker applies a stack of Denting Blows (W passive)."
   },
   {
    "champion": "Vi",

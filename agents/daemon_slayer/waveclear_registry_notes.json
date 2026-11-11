@@ -901,7 +901,7 @@
    "range_band": "RANGED",
    "magnitude": 0.45,
    "conditional": false,
-   "source_quote": "EQ Currents Edge spinning blades AoE hits multiple minions in the area"
+   "source_quote": "EE Crushing Maw: Hwei conjures a jaw at the target location that snaps after 0.6 seconds, dealing magic damage to enemies in the area - AoE hits multiple minions in the area"
   },
   {
    "champion": "Hwei",

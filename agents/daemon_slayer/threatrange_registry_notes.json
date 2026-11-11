@@ -3592,7 +3592,7 @@
    "kind": "BURST",
    "magnitude": 0.8,
    "conditional": false,
-   "source_quote": "QQ Devastating Fire ~900 speed 2000; QW Gaze of the Abyss ~1050 speed 1700; QE Severing Bolt ~1350 - Q suite peaks at ARTILLERY"
+   "source_quote": "QQ Devastating Fire ~900 speed 2000; QW Severing Bolt ~1350; QE Molten Fissure blazing path - Q suite peaks at ARTILLERY"
   },
   {
    "champion": "Hwei",
@@ -3601,7 +3601,7 @@
    "kind": "POKE",
    "magnitude": 0.3,
    "conditional": false,
-   "source_quote": "WQ Pool of Reflection 350 radius zone; WW Fleeting Current movement lane; WE Stirring Lights melee empowered autos - W suite mostly utility/poke"
+   "source_quote": "WQ Fleeting Current movement lane; WW Pool of Reflection 350 radius zone; WE Stirring Lights swirling flares empower his next 3 basic attacks or ability hits - W suite mostly utility/poke"
   },
   {
    "champion": "Hwei",
@@ -3610,7 +3610,7 @@
    "kind": "CC",
    "magnitude": 0.55,
    "conditional": false,
-   "source_quote": "EQ Crushing Maw ~750 slow+root; EW Grim Visage ~750 fear speed 1300; EE Molten Fissure slow terrain - E suite CC at ~700-800 range"
+   "source_quote": "EQ Grim Visage ~750 fear+slow speed 1300; EW Gaze of the Abyss root; EE Crushing Maw ~750 slow+pull - E suite CC at ~700-800 range"
   },
   {
    "champion": "Hwei",
