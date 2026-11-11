@@ -4202,6 +4202,18 @@ function _csvBanReasonLabel(b) {
   return `beats you ${pct}%${sample}`;
 }
 
+// S144-U-318 (d): the visible name of a pickban-recs row. The route builds
+// its pick / last-in-queue / ban / struggle rows from
+// participants.champion_name, the Riot championName - an id such as
+// "MonkeyKing" or "FiddleSticks" (routes_pickban.py) - so the row's champId
+// is the authority: a champId the index knows names its display name
+// (_csChampLabel), anything else maps the served string through
+// champDisplayName (an id the index knows) or keeps it as served. Text, not
+// markup: every caller escapes it.
+function _csvPbName(cid, served) {
+  return _csChampLabel(cid) || champDisplayName(served) || "";
+}
+
 function _csvRenderPickBan(cs, myCid) {
   const body = document.getElementById("csv-pickban-body");
   if (!body) return;
@@ -4295,7 +4307,7 @@ function _csvRenderPickBan(cs, myCid) {
     if (p) {
       return {
         champId:    p.champId,
-        champName:  p.champName,
+        champName:  _csvPbName(p.champId, p.champName),
         reason:     p.reason,
         sourceKey:  i === 0 ? "performance" : (i === 1 ? "mastery" : "meta"),
         provenance: "performance",
@@ -4315,7 +4327,7 @@ function _csvRenderPickBan(cs, myCid) {
   const fourthPick = lastInQueue
     ? {
         champId:    lastInQueue.champId,
-        champName:  lastInQueue.champName,
+        champName:  _csvPbName(lastInQueue.champId, lastInQueue.champName),
         reason:     lastInQueue.reason,
         sourceKey:  "last",
         provenance: "last in queue",
@@ -4342,7 +4354,7 @@ function _csvRenderPickBan(cs, myCid) {
     if (b) {
       return {
         champId:    b.champId,
-        name:       b.name,
+        name:       _csvPbName(b.champId, b.name),
         pct:        b.pct,
         encounters: b.encounters | 0,
         losses:     b.losses | 0,
@@ -4356,7 +4368,7 @@ function _csvRenderPickBan(cs, myCid) {
     const fbBan = (ph.performance.bans || [])[i] || {};
     return {
       champId:    fbBan.champId || 0,
-      name:       fbBan.name    || "-",
+      name:       _csvPbName(fbBan.champId, fbBan.name) || "-",
       pct:        0,
       encounters: 0,
       losses:     0,
@@ -4367,7 +4379,7 @@ function _csvRenderPickBan(cs, myCid) {
   const fourthBan = struggle
     ? {
         champId:    struggle.champId,
-        name:       struggle.name,
+        name:       _csvPbName(struggle.champId, struggle.name),
         pct:        struggle.pct,
         encounters: struggle.encounters | 0,
         losses:     struggle.losses | 0,
@@ -4439,15 +4451,15 @@ function _csvRenderPickBan(cs, myCid) {
               + (isClickable ? " is-clickable" : "")
               + (isSel ? " is-selected" : "");
     const dataAttr = isClickable
-      ? ` data-pick-id="${p.champId}" data-pick-name="${p.champName}"` : "";
+      ? ` data-pick-id="${p.champId}" data-pick-name="${escHtml(p.champName)}"` : "";
     const tag = p.sourceKey === "last" ? "LAST"
               : (p.sourceKey === "performance" ? "TOP"
                  : (p.sourceKey === "mastery" ? "#2" : "#3"));
     return `
-      <div class="${cls}"${dataAttr} title="${p.champName} - ${p.reason}">
+      <div class="${cls}"${dataAttr} title="${escHtml(`${p.champName} - ${p.reason}`)}">
         <span class="csv-pb168-tag">${tag}</span>
         <div class="csv-pb168-icon">${champImg(p.champId)}</div>
-        <div class="csv-pb168-name">${p.champName}</div>
+        <div class="csv-pb168-name">${escHtml(p.champName)}</div>
       </div>`;
   }).join("");
   // Sub-panel 2: 4-ban horizontal grid.
@@ -4458,7 +4470,7 @@ function _csvRenderPickBan(cs, myCid) {
               + (isClickable ? " is-clickable" : "")
               + (isSel ? " is-selected" : "");
     const dataAttr = isClickable
-      ? ` data-ban-id="${b.champId}" data-ban-name="${b.name}"` : "";
+      ? ` data-ban-id="${b.champId}" data-ban-name="${escHtml(b.name)}"` : "";
     // Operator 2026-05-31 (#6): champion name centered (no CTR/COUNTER
     // tag, no %); the struggle ban keeps a centered STRUGGLE label.
     const struggleLabel = b.sourceKey === "struggle"
@@ -4468,13 +4480,13 @@ function _csvRenderPickBan(cs, myCid) {
     // removed. Empty for placeholder cells; title carries the same why.
     const reason = _csvBanReasonLabel(b);
     const reasonHtml = reason
-      ? `<div class="csv-pb168-reason">${reason}</div>` : "";
+      ? `<div class="csv-pb168-reason">${escHtml(reason)}</div>` : "";
     const cellTitle = reason ? `${b.name} - ${reason}` : b.name;
     return `
-      <div class="${cls}"${dataAttr} title="${cellTitle}">
+      <div class="${cls}"${dataAttr} title="${escHtml(cellTitle)}">
         ${struggleLabel}
         <div class="csv-pb168-icon">${champImg(b.champId)}</div>
-        <div class="csv-pb168-name">${b.name}</div>
+        <div class="csv-pb168-name">${escHtml(b.name)}</div>
         ${reasonHtml}
       </div>`;
   }).join("");
@@ -4484,7 +4496,7 @@ function _csvRenderPickBan(cs, myCid) {
   // reason lines built above.
   const explHtml = explanationLines.length
     ? explanationLines.map((l) =>
-        `<div class="${l.cls}">${l.text}</div>`).join("")
+        `<div class="${l.cls}">${escHtml(l.text)}</div>`).join("")
     : '<div class="csv-pb168-expl-empty">reasons appear as picks resolve</div>';
   // Operator (2026-05-25 item 200 Slice D): PICK sub-panel renders into
   // the top-left card (#csv-picks-target inside .csv-card-allies). BAN +

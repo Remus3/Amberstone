@@ -129,6 +129,12 @@ class PickProvenanceBehaviorTests(unittest.TestCase):
         expl_block = _foreach_statement(src, "allPicks.forEach(")
         harness = (
             pb + ";\n"
+            # S144-U-318 (d): the block names each pick through _csvPbName,
+            # which reads the champions index (absent here). Names are not
+            # under test in this file, so an identity stand-in keeps the
+            # served name; the display-name contract is pinned by
+            # tests/snapshot_panels/test_champ_select_pickban_display_names.py.
+            + "function _csvPbName(cid, served) { return served; }\n"
             + "function _mk(liveRoleMatch, ph) {\n"
             # Defined here so the pre-fix source (which reads fallbackPicks)
             # still runs under the harness and fails on the assertions, not

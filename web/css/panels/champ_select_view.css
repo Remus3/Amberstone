@@ -1035,13 +1035,19 @@
   justify-content: center;
 }
 .csv-pb168-icon img { width: 100%; height: 100%; object-fit: cover; }
+/* S144-U-318 (d): the PICK / BAN cell names the DDragon display name now
+ * ("Nunu & Willump", "Aurelion Sol", not "Nunu" / "AurelionSol"), and the
+ * cell is a quarter of its card (74 - 134 px of text), so the one-line
+ * ellipsis below cut the longest names at 1366 / 1280. The name wraps
+ * inside its cell instead (the S144-U-318 (b) enemy-column precedent):
+ * two lines at most for any DDragon name, inside the cell's fixed height. */
 .csv-pb168-name {
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   overflow: hidden;
-  text-overflow: ellipsis;
   max-width: 100%;
   text-align: center;
   line-height: 1.1;
@@ -1108,13 +1114,17 @@
   padding: 4px 8px;
   border-radius: 3px;
 }
+/* S144-U-318 (d): a WHY THESE line leads with the display name now, and
+ * the column is 350 - 600 px wide, so a one-line ellipsis cut the reason
+ * ("Nunu & Willump: 67% WR - 6 games - safe pick (performance)") at 1366 /
+ * 1280. The line wraps inside the body instead; four picks plus the
+ * cleanse line fit its height at every measured width. */
 .csv-pb168-expl-pick {
   font-size: var(--fs-xs);
   color: var(--dim);
   line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .csv-pb168-expl-pick.is-performance { border-left: 2px solid var(--good); padding-left: 6px; }
 .csv-pb168-expl-pick.is-mastery     { border-left: 2px solid #a78bfa; padding-left: 6px; }

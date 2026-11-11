@@ -122,6 +122,12 @@ class BanLabelBehaviorTests(unittest.TestCase):
         harness = (
             pb + ";\n"
             + label_fn + "\n"
+            # S144-U-318 (d): the block names each row through _csvPbName,
+            # which reads the champions index (absent here). Names are not
+            # under test in this file, so an identity stand-in keeps the
+            # served name; the display-name contract is pinned by
+            # tests/snapshot_panels/test_champ_select_pickban_display_names.py.
+            + "function _csvPbName(cid, served) { return served; }\n"
             + "function _mkRows(liveBans, ph) {\n"
             + counter + ";\n"
             + "  return counterBans.map(_csvBanReasonLabel);\n"
