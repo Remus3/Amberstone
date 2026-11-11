@@ -64,12 +64,15 @@ _LONG_TEAMS = [
     {"id": 6, "name": "TEAM 6", "is_me": False,
      "cells": [_cell(36, 10), _cell(200, 11)]},
 ]
+# S144-U-318 (b): the cells name the DDragon display name, not the id
+# ("LeeSin" -> "Lee Sin", "MonkeyKing" -> "Wukong"), so the long roster
+# now carries spaces and apostrophes and still has to fit whole.
 _ENEMIES = {
-    "served": ["Garen", "LeeSin", "Darius", "Lux", "Khazix", "Yasuo",
-               "Kaisa", "Thresh", "Blitzcrank", "DrMundo"],
-    "long": ["Fiddlesticks", "MissFortune", "AurelionSol", "MonkeyKing",
-             "TahmKench", "Mordekaiser", "Tryndamere", "Blitzcrank",
-             "DrMundo", "Belveth"],
+    "served": ["Garen", "Lee Sin", "Darius", "Lux", "Kha'Zix", "Yasuo",
+               "Kai'Sa", "Thresh", "Blitzcrank", "Dr. Mundo"],
+    "long": ["Fiddlesticks", "Miss Fortune", "Aurelion Sol", "Wukong",
+             "Tahm Kench", "Mordekaiser", "Tryndamere", "Blitzcrank",
+             "Dr. Mundo", "Bel'Veth"],
 }
 _DUO = {"served": ["Jinx", "Lulu", "waiting..."],
         "long": ["Jinx", "Heimerdinger", "waiting..."]}

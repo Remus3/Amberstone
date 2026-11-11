@@ -456,6 +456,19 @@
 .csv-team-cell-nm:hover {
   background: rgba(96, 165, 250, 0.07);
 }
+/* S144-U-318 (b): the enemy name is the DDragon display name now ("Nunu &
+ * Willump", "Renata Glasc", not "Nunu" / "Renata"), and the column is a
+ * fixed 90 px (--csv-champname-col on .csv-card-enemies; only the allies
+ * card is JS-sized), so a one-line ellipsis would cut the longest names
+ * with no title. The name wraps inside its column instead (the
+ * S144-U-305 / 306 / 307 / 308 precedent): two lines at most for any
+ * DDragon name, and only that row grows. */
+#csv-enemies-list .csv-team-cell-nm {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  line-height: 1.2;
+}
 .csv-team-cell-summ {
   display: flex;
   align-items: center;

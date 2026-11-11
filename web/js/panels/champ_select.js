@@ -2,7 +2,7 @@
 // phase: pick&ban + build chooser + SR Draft Theatre + analyzer.
 import { el, escHtml } from '../lib/helpers.js';
 import { state } from '../lib/state.js';
-import { ITEMS, CHAMPS } from '../lib/items_index.js';
+import { ITEMS, CHAMPS, champDisplayName } from '../lib/items_index.js';
 import { sumImg, sumName } from '../lib/summoner_spells.js';
 import { itemTooltipHtml, keystoneTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
 import { championTags, preloadChampionTags } from '../lib/champion_tags.js';
@@ -99,6 +99,14 @@ function _csChampImg(cid) {
 }
 function _csChampName(cid) {
   return (cid && CHAMPS.byId[String(cid)]) || "";
+}
+// S144-U-318 (b): the display name of a numeric champion id, for visible
+// text, titles and alts only ("Lee Sin", not "LeeSin"). _csChampName stays
+// the DDragon id: it keys icons, fetches, the render signature, the
+// archetype lookup and the bench click. An index without nameById (an old
+// cached copy) gives the id back, so a cell is never blank.
+function _csChampLabel(cid) {
+  return champDisplayName(_csChampName(cid));
 }
 
 // 2026-04-25: Cold-start champ-select coaching. When LCU phase is
@@ -606,6 +614,7 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
     const cid = (p && p.championId) | 0;
     const isMe = !!(myCid && cid === myCid);
     const champNm = _csChampName(cid) || (cid ? "cid:" + cid : "-");
+    const champLabel = _csChampLabel(cid) || champNm;
     const summ = (p && p.summonerName) || "";
     const pos = (p && p.assignedPosition) || "";
     const stateCls = !cid ? "empty" : ((p && p.completed) ? "locked" : "hovering");
@@ -663,7 +672,7 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
     // Champ name col is plain text again - lock/timer moved out.
     const nm = document.createElement("div");
     nm.className = "csv-team-cell-nm";
-    nm.textContent = champNm;
+    nm.textContent = champLabel;
     li.appendChild(nm);
 
     // Summoner col leads with the lock/timer (left-aligned at the col
@@ -683,7 +692,7 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
         summText.addEventListener("click", (ev) => {
           ev.stopPropagation();
           _csvShowTradeChoice(peerCellId, summText, {
-            champName: champNm,
+            champName: champLabel,
             pickOrderLbl: _csvOrdinal(idx + 1) + " Pick",
             roleLbl: _csvShortRole(pos),
             showPickOrder: !!showPickOrder,
@@ -895,8 +904,13 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
   head.textContent = "My Pick";
   const iconCls = myCid ? (locked ? "locked" : "hovering") : "empty";
   const iconUrl = _csChampImg(myCid);
+  // S144-U-318 (b): the hero name, portrait alt and LOCK IN label are read
+  // by a person, so they name the display name; myName stays the id (the
+  // archetype lookup below keys on it). Uppercase BEFORE escaping, or
+  // "Nunu & Willump" reads "&AMP;".
+  const myLabel = _csChampLabel(myCid) || myName;
   const iconHtml = (myCid && iconUrl)
-    ? `<img src="${iconUrl}" alt="${myName}" onerror="this.style.display='none'">`
+    ? `<img src="${iconUrl}" alt="${escHtml(myLabel)}" onerror="this.style.display='none'">`
     : "?";
   const stateCls = myCid ? (locked ? "locked" : "hovering") : "";
   const stateTxt = locked ? "OK LOCKED" : (myCid ? "... HOVERING" : "no pick yet");
@@ -908,7 +922,7 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
   // nothing left to do; LCU re-emits `my_completed=true` and the next
   // render re-renders without the button.
   const lockBtnHtml = (myCid && !locked)
-    ? `<button class="csv-lock-btn" id="csv-lock-btn" data-cid="${myCid}"${_csvLockHeld() ? ' aria-disabled="true"' : ""}>LOCK IN ${myName.toUpperCase()}</button>`
+    ? `<button class="csv-lock-btn" id="csv-lock-btn" data-cid="${myCid}"${_csvLockHeld() ? ' aria-disabled="true"' : ""}>LOCK IN ${escHtml(myLabel.toUpperCase())}</button>`
     : "";
 
   let extraHtml = "";
@@ -1048,7 +1062,7 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
       <div class="csv-mypick-state ${stateCls}" id="csv-mypick-state">${stateTxt}</div>
       <div class="csv-mypick-icon ${iconCls}" id="csv-mypick-icon">${iconHtml}</div>
       <div class="csv-mypick-text">
-        <div class="csv-mypick-name" id="csv-mypick-name">${myName}</div>
+        <div class="csv-mypick-name" id="csv-mypick-name">${escHtml(myLabel)}</div>
         ${archetypeChipHtml(_csvResolveArchetype(myName).key)}
       </div>
     </div>
@@ -1465,13 +1479,16 @@ function _csvBenchHtml(cs) {
   const cells = bench.map((cid) => {
     const nm = _csChampName(cid) || ("cid:" + cid);
     const nmEsc = escHtml(nm);
+    // S144-U-318 (b): the title and alt are read by a person, so they name
+    // the display name; data-bench-name and the swap match stay the id.
+    const labelEsc = escHtml(_csChampLabel(cid) || nm);
     const img = (cid && CHAMPS.byId[String(cid)])
-      ? `<img src="/data/ddragon/${ver}/img/champion/${escHtml(CHAMPS.byId[String(cid)])}.png" alt="${nmEsc}" onerror="this.style.display='none'">`
+      ? `<img src="/data/ddragon/${ver}/img/champion/${escHtml(CHAMPS.byId[String(cid)])}.png" alt="${labelEsc}" onerror="this.style.display='none'">`
       : "?";
     const isSwap = swapTarget && _csvNormChampName(nm) === swapTarget;
     const swapCls = isSwap ? " is-verdict-swap" : "";
     return `
-      <div class="csv-bench-cell is-clickable${swapCls}" data-bench-id="${escHtml(cid)}" data-bench-name="${nmEsc}" title="Swap to ${nmEsc}">
+      <div class="csv-bench-cell is-clickable${swapCls}" data-bench-id="${escHtml(cid)}" data-bench-name="${nmEsc}" title="Swap to ${labelEsc}">
         <div class="csv-bench-cell-icon">${img}</div>
       </div>`;
   }).join("");
@@ -3787,7 +3804,7 @@ function _csvArenaPaneHtml(cs, myCid, myName) {
         <div class="csv-duo-cell-name">waiting...</div>
       </div>`;
     }
-    const nm = escHtml(_csChampName(c.championId) || ("cid:" + c.championId));
+    const nm = escHtml(_csChampLabel(c.championId) || ("cid:" + c.championId));
     const img = CHAMPS.byId[String(c.championId)]
       ? `<img src="/data/ddragon/${ver}/img/champion/${escHtml(CHAMPS.byId[String(c.championId)])}.png" alt="${nm}" onerror="this.style.display='none'">`
       : "?";
@@ -3921,7 +3938,7 @@ function _csvRenderEnemiesArena(cs, timerEndMs) {
           <div class="csv-arena-cell-name">-</div>
         </div>`;
       }
-      const nm = escHtml(_csChampName(c.championId) || ("cid:" + c.championId));
+      const nm = escHtml(_csChampLabel(c.championId) || ("cid:" + c.championId));
       const img = CHAMPS.byId[String(c.championId)]
         ? `<img src="/data/ddragon/${ver}/img/champion/${escHtml(CHAMPS.byId[String(c.championId)])}.png" alt="${nm}" onerror="this.style.display='none'">`
         : "?";
