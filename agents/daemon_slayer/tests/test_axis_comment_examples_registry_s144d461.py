@@ -121,6 +121,14 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
   ("while Q is on cooldown").
 * S144-D-496: a refunded or halved cooldown is a cut (Illaoi R, "Harsh
   Lesson's cooldown is halved").
+* S144-D-497: (a) after "cooldown," only a past participle is a cut ("While
+  off cooldown, reduces damage taken" is none; Evelynn P "static cooldown,
+  reduced to 1.25 seconds" stays read); (b) a spaced duration ("on a 3
+  second cooldown") names a state too; (c) an "on <name>" phrase joins the
+  cooldown subject like "of" ("The cooldown on Q is reduced"), but only a
+  short one with no comma or "and".
+* S144-D-498: a static, global or shared cooldown named as a state ("on a
+  4-second static cooldown") is a state too.
 
 Every example in those comments was also read against the 16.22.1 kit
 text (``champion_abilities.json``): the guard checks the registry kind, the
@@ -519,9 +527,12 @@ _REDUCE = r"\breduc(?:e[sd]?|ing)\b"
 _CUT = rf"(?:{_REDUCE}|\brefund(?:s|ed|ing)?\b|\bhalv(?:e[sd]?|ing)\b)"
 # S144-D-495, decided: a cooldown named as a STATE ("while Q is on cooldown",
 # "placed on a 3-second cooldown") is not the object of a cut, so the forward
-# order never reads past one.
+# order never reads past one. S144-D-497 (b): a spaced duration ("on a 3
+# second cooldown") is one too. S144-D-498, decided: so is a "static",
+# "global" or "shared" cooldown, like "full".
 _STATE_COOLDOWN = (
-    r"\b(?:on|off)\s+(?:(?:a|an|the|its|his|her|their|full|[\d.]+-second)\s+)*"
+    r"\b(?:on|off)\s+(?:(?:a|an|the|its|his|her|their|full|static|global|shared"
+    r"|[\d.]+(?:-|\s+)second)\s+)*"
     + _COOLDOWN.pattern
 )
 # S144-D-494, decided: in the reverse order the cooldown is the subject of the
@@ -529,11 +540,20 @@ _STATE_COOLDOWN = (
 # or after an "of" phrase ("cooldowns of Ezreal's abilities, including Mystic
 # Shot's, are reduced") or an "and" noun with a plural verb ("cooldown and
 # cast time are reduced"). "On cooldown, damage taken is reduced." is no cut.
+# S144-D-497 (a), decided: after "cooldown," only a past participle is a cut
+# ("static cooldown, reduced to 1.25 seconds", Evelynn P); an active verb
+# there starts a new clause ("While off cooldown, reduces damage taken").
+# S144-D-497 (c), decided: an "on <name>" phrase joins the subject like "of"
+# ("The cooldown on Q is reduced"), but only a short one (at most five words)
+# with no comma, semicolon or "and", so "goes on cooldown on cast and its
+# damage is reduced" is no cut.
 _NOT_IS = rf"(?:(?!\b(?:is|are)\b){_SPAN})"
+_PARTICIPLE = r"\b(?:reduced|refunded|halved)\b"
+_ON_PHRASE = r"\s+on\b(?:\s+(?!(?:and|or|is|are)\b)[\w':-]+){1,5}?"
 _COOLDOWN_SUBJECT = (
-    rf"{_COOLDOWN.pattern}s?(?:\s+of\b{_NOT_IS}*?"
+    rf"{_COOLDOWN.pattern}s?(?:\s+of\b{_NOT_IS}*?|{_ON_PHRASE}"
     r"|\s+and\b(?:(?!\b(?:is|are)\b)[^.,])*?(?=\s+are\b))?"
-    rf",?\s+(?:(?:is|are)\s+)?{_CUT}"
+    rf"(?:,\s+(?:(?:is|are)\s+{_CUT}|{_PARTICIPLE})|\s+(?:(?:is|are)\s+)?{_CUT})"
 )
 _DUEL_KIT_WORDING = {
     "RESET": re.compile(
@@ -987,6 +1007,114 @@ class FullRosterAxisComments(unittest.TestCase):
                 "Udyr P", "Vex E",
             ],
         )
+
+    def test_bare_comma_reads_a_participle_only(self):
+        # S144-D-497 (a), decided: after "cooldown," the verb must be a past
+        # participle; an active verb there starts a new clause.
+        for planted in (
+            "Places it on a 4-second static cooldown, reduced to 1.25 seconds.",
+            "Q's cooldown, reduced to 1 second.",
+            "Its cooldown, refunded on kill.",
+            "The cooldowns of Q and W, halved.",
+            "Q's cooldown, is reduced by 1 second.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+        for planted in (
+            "While off cooldown, reduces damage taken by 10%.",
+            "When off cooldown, reducing damage taken.",
+            "On cooldown, halves the mana cost.",
+            "Q's cooldown, refunds mana on kill.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+        evelynn = _kit_text("Evelynn", "P")
+        self.assertIn("static cooldown, reduced to 1.25", evelynn)
+        self.assertIsNotNone(_cooldown_reset(evelynn))
+
+    def test_state_cooldown_reads_a_spaced_duration(self):
+        # S144-D-497 (b): "on a 3 second cooldown" is the same state as "on a
+        # 3-second cooldown" (Rek'Sai R notes spell it both ways).
+        for planted in (
+            "Damage is reduced, and Q is placed on a 3 second cooldown.",
+            "Reduces damage, and Q goes on a 0.5 second cooldown.",
+            "Reduces damage; Void Rush goes on a  5 second cooldown.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+        self.assertIsNotNone(_cooldown_reset("Reduces by 3 seconds the cooldown of Q."))
+
+    def test_on_phrase_joins_the_cooldown_subject(self):
+        # S144-D-497 (c), decided: "The cooldown on Q is reduced" names the
+        # cooldown as the subject, like "of". The "on" phrase is short (at
+        # most five words) and spans no comma, semicolon or "and", so a state
+        # cooldown followed by "on <event>" and a new clause is no cut.
+        for planted in (
+            "The cooldown on Q is reduced by 2 seconds.",
+            "The cooldown on Command: Shockwave is reduced.",
+            "The cooldown on all of her abilities is halved.",
+            "The cooldown on Q, reduced to 1 second.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+        for planted in (
+            "Q goes on cooldown on cast and its damage is reduced.",
+            "Q goes on cooldown on cast, and damage is reduced.",
+            "Q goes on cooldown on cast; damage is reduced.",
+            "The Ball incurs a cooldown on all of her abilities. Damage is reduced.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+        self.assertIsNone(_cooldown_reset(_kit_text("Orianna", "P")))
+
+    def test_state_cooldown_reads_static_global_and_shared(self):
+        # S144-D-498, decided: "static", "global" and "shared" qualify a
+        # cooldown named as a state just as "full" does (Evelynn P "on a
+        # 4-second static cooldown"); without "on" or "off" they qualify the
+        # object of a cut.
+        for planted in (
+            "Reduces damage taken while on a static cooldown.",
+            "Damage is reduced, placing it on a 4-second static cooldown.",
+            "Reduces mana costs while on a global cooldown.",
+            "Reduces damage while off its shared cooldown.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+        for planted in (
+            "Reduces the static cooldown of Q.",
+            "Reduces the shared cooldown by 1 second.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+
+    def test_cut_wording_497_498_change_no_live_kit(self):
+        # S144-D-497..498: against the S144-D-496 wording, no 16.22.1 kit
+        # read changes (the live gains of 494..496 stay pinned above).
+        cooldown = _COOLDOWN.pattern
+        state = (
+            r"\b(?:on|off)\s+(?:(?:a|an|the|its|his|her|their|full|[\d.]+-second)\s+)*"
+            + cooldown
+        )
+        subject = (
+            rf"{cooldown}s?(?:\s+of\b{_NOT_IS}*?"
+            r"|\s+and\b(?:(?!\b(?:is|are)\b)[^.,])*?(?=\s+are\b))?"
+            rf",?\s+(?:(?:is|are)\s+)?{_CUT}"
+        )
+        old = re.compile(
+            rf"\breset|\brecast|{_CUT}(?:(?!{state}){_SPAN})*{cooldown}|{subject}", re.I
+        )
+        patch = (_PATCH_ROOT / "current.txt").read_text(encoding="utf-8").strip()
+        raw = json.loads(
+            (_PATCH_ROOT / patch / "champion_abilities.json").read_text(encoding="utf-8")
+        )
+        kits = sorted((champ, slot) for champ, slots in raw["data"].items() for slot in slots)
+        self.assertGreaterEqual(len(kits), 600)
+        changed = []
+        for champ, slot in kits:
+            kit = _strip_attack_timer_resets(_kit_text(champ, slot))
+            if (old.search(kit) is None) != (_DUEL_KIT_WORDING["RESET"].search(kit) is None):
+                changed.append(f"{champ} {slot}")
+        self.assertEqual(changed, [])
 
 
 def _score_lists(src: str) -> tuple[list[str], list[str]]:
