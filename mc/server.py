@@ -10,7 +10,11 @@ Three deliberate differences from dashboard/server.py, each with a reason:
      returns when the port is unavailable, leaving RC up and the dashboard
      silently absent. For a control plane that is the worst shape a failure
      can take, so this exits and lets the scheduled task's restart policy
-     (RestartCount=3, RestartInterval=1min) engage and record it.
+     (RestartCount=3, RestartInterval=1min) engage and record it. The same
+     holds after startup (S144-T-834 / S144-T-835): every listener serves on
+     its own thread, and one whose serve loop stops on its own - or cannot
+     be started - stops the process with exit code 4, so a dead tailnet
+     listener is never a process quietly serving loopback only.
   3. NO HOT-RELOAD WATCHER. core.hot_reload is deliberately not started -
      a control plane must not restart itself when an unrelated .py
      changes.
@@ -25,12 +29,13 @@ from __future__ import annotations
 
 import logging
 import ssl
+import sys
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from core import local_hosts
-from core.log_scrub import scrub_log
+from core.log_scrub import scrub_log, scrub_traceback
 from core.tls_policy import server_context
 from mc.handler import Handler
 
@@ -38,6 +43,17 @@ log = logging.getLogger("rc.mc.server")
 
 ROOT = Path(__file__).resolve().parent.parent
 PORT = 8895
+
+# S144-T-835: how often main() checks that every listener is still serving.
+_SUPERVISE_POLL_S = 0.5
+# S144-T-836: the bound on joining one listener thread after its shutdown().
+_LISTENER_JOIN_S = 5.0
+# S144-T-833: the first this-many unexpected request errors are logged, then
+# every 100th, so a fault that repeats per request cannot flood the log.
+_ERROR_LOG_FIRST = 10
+# A peer that hung up, reset, stalled past a deadline or broke the TLS
+# stream: the client's act, not a server fault (mc/handler.py _fail).
+_CLIENT_GONE = (ConnectionError, TimeoutError, ssl.SSLError)
 
 
 def bind_addresses(cfg=None) -> list:
@@ -133,6 +149,7 @@ class _Server(ThreadingHTTPServer):
     # tests/test_rm740d_thread_start_caps.py pins both.
     thread_start_timeout_s = 2.0
     thread_start_failures = 0
+    handler_errors = 0
     # A loopback / tailnet handshake takes milliseconds; past this the
     # connection is dropped. The same 5 s dashboard/server.py gives its peek.
     tls_handshake_timeout_s = 5.0
@@ -141,6 +158,38 @@ class _Server(ThreadingHTTPServer):
                  ssl_ctx: ssl.SSLContext) -> None:
         super().__init__(server_address, handler_class)
         self.ssl_ctx = ssl_ctx
+        self._error_lock = threading.Lock()
+
+    def handle_error(self, request, client_address) -> None:
+        """S144-T-833: an exception a request let out, into the mc log.
+
+        socketserver's default prints a raw traceback to ``sys.stderr``.
+        Mission Control runs under pythonw.exe, where stderr is None, so
+        every such error was lost - and the stdlib's handle_one_request
+        catches only TimeoutError, so a client reset mid-head is enough to
+        get here. A hang-up is DEBUG; anything else is a WARNING carrying a
+        scrubbed, secret-redacted traceback (RM-811), rate-capped. Called
+        from a request thread's ``except`` block; it never raises.
+        """
+        exc = sys.exc_info()[1]
+        try:
+            if exc is None:
+                return
+            if isinstance(exc, _CLIENT_GONE):
+                log.debug("Mission Control: client %s went away (%s)",
+                          client_address, type(exc).__name__)
+                return
+            with self._error_lock:
+                self.handler_errors += 1
+                n = self.handler_errors
+            if n <= _ERROR_LOG_FIRST or n % 100 == 0:
+                # scrub_traceback escapes control characters and redacts
+                # secret shapes in every line (core/log_scrub.py).
+                detail = scrub_traceback(exc).rstrip("\n")
+                log.warning("Mission Control: request from %s failed "
+                            "(error #%d)\n%s", client_address, n, detail)
+        except Exception:  # noqa: BLE001 - the error path must not raise into the request thread
+            pass
 
     def process_request_thread(self, request, client_address) -> None:
         # Runs on the request's own thread (RM-738 _RequestThread.run), so a
@@ -228,17 +277,90 @@ def main() -> int:
                   scrub_log(str(exc)))
         return 3
 
-    threads = []
-    for srv in servers[1:]:
-        t = threading.Thread(target=srv.serve_forever, daemon=True,
-                             name=f"MissionControl-{srv.server_address[0]}")
-        t.start()
-        threads.append(t)
+    return _serve(servers)
+
+
+def _start_listener(srv, stop: threading.Event,
+                    failures: list) -> threading.Thread:
+    """Run one listener's serve loop on its own named thread (S144-T-835).
+
+    A loop that ends while ``stop`` is still clear was not asked to - it
+    raised, or returned - so the reason goes into ``failures`` and ``stop``
+    is set, which takes the whole process down non-zero. Daemon on purpose:
+    a listener wedged past its bounded join must not keep a stopping
+    process alive.
+    """
+    address = srv.server_address[0]
+
+    def _run() -> None:
+        why = "serve loop returned"
+        try:
+            srv.serve_forever()
+        except BaseException as exc:  # noqa: BLE001 - recorded, then the process stops
+            why = scrub_traceback(exc).rstrip("\n")
+        if not stop.is_set():
+            failures.append(f"listener {address}: {why}")
+            stop.set()
+
+    t = threading.Thread(target=_run, daemon=True,
+                         name=f"MissionControl-{address}")
+    t.start()
+    return t
+
+
+def _wait_for_stop(stop: threading.Event) -> None:
+    """Block until a listener stops on its own. It polls, so a console
+    Ctrl+C (KeyboardInterrupt) is delivered between waits."""
+    while not stop.wait(_SUPERVISE_POLL_S):
+        pass
+
+
+def _stop_listener(srv, thread: threading.Thread) -> None:
+    """S144-T-836: ``shutdown()`` a running serve loop BEFORE its socket is
+    closed, never close a socket a live loop is still selecting on. The
+    caller passes only listeners whose thread started, so ``serve_forever``
+    has run or is about to: ``shutdown()`` on a loop that never runs would
+    wait forever, while one that already ended returns at once. A running
+    loop answers within one poll interval, since ``process_request`` caps
+    its own wait (RM-738)."""
     try:
-        servers[0].serve_forever()
+        srv.shutdown()
+    except Exception as exc:  # noqa: BLE001 - one listener; the rest still stop
+        log.warning("Mission Control: shutdown of %s failed (%s)",
+                    thread.name, type(exc).__name__)
+        return
+    thread.join(_LISTENER_JOIN_S)
+
+
+def _serve(servers: list) -> int:
+    """Serve every bound listener until interrupted or one stops on its
+    own. 0 after an interrupt; 4 when a listener failed or could not start
+    (S144-T-834), with the reason logged - never an exception out of here
+    for the process to lose on a stderr pythonw does not have."""
+    stop = threading.Event()
+    failures: list = []
+    started: list = []
+    try:
+        for srv in servers:
+            started.append((srv, _start_listener(srv, stop, failures)))
+        _wait_for_stop(stop)
     except KeyboardInterrupt:
         log.info("Mission Control: interrupted, shutting down")
+    except Exception as exc:  # noqa: BLE001 - e.g. a listener thread that cannot start
+        failures.append("startup: " + scrub_traceback(exc).rstrip("\n"))
     finally:
+        stop.set()
+        for srv, thread in started:
+            _stop_listener(srv, thread)
         for srv in servers:
-            srv.server_close()
+            try:
+                srv.server_close()
+            except OSError as exc:
+                log.warning("Mission Control: closing a listener failed (%s)",
+                            type(exc).__name__)
+    if failures:
+        log.error("Mission Control: a listener stopped on its own - exiting "
+                  "non-zero so the restart policy engages:\n%s",
+                  "\n".join(failures))
+        return 4
     return 0
