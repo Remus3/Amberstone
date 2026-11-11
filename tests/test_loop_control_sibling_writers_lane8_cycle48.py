@@ -264,7 +264,7 @@ def test_writer_does_not_derive_its_scratch_from_the_destination_alone(
 
 # ------------------------------------------------------------------- W3: bytes
 def test_loop_controller_awrite_writes_lf_verbatim(tmp_path, controller):
-    """awrite used Path.write_text, which turns LF into CRLF on Windows.
+    """The old awrite used Path.write_text, which turns LF into CRLF on Windows.
 
     Round-tripping through read_text hides this, so the assertion is on raw
     bytes. cycle.txt and STOP reasons are machine-read, and a byte count that

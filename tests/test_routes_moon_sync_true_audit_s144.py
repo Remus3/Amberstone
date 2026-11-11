@@ -134,7 +134,7 @@ def test_interval_past_the_timedelta_range_grades_like_the_poller(
 
 
 def test_stamp_at_the_end_of_the_calendar_grades_not_500(state, poller, tmp_path):
-    """checked + interval + 60s past datetime.max overflowed the route."""
+    """A checked + interval + 60s past datetime.max overflowed the route."""
     status, payload = _serve(state, _lines(checked="9999-12-31T23:59:30+00:00"))
     assert status == 200, payload
     assert payload["verdict"] == _poller_verdict(poller, state, tmp_path) == "LIVE"

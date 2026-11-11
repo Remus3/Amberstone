@@ -483,7 +483,7 @@ def test_dashboard_carries_no_mission_control_residue():
 
 
 def test_dashboard_no_longer_registers_the_loop_routes():
-    """dispatch's public accessors are _gather_get/_gather_post (confirmed
+    """The dispatch module's public accessors are _gather_get/_gather_post (confirmed
     2026-07-31 by grepping dashboard/_dispatch.py directly - the plan draft
     guessed get_routes/post_routes, which do not exist in this file)."""
     from dashboard import _dispatch

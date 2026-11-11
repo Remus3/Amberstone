@@ -647,7 +647,7 @@ def test_atlas_scan_failure_is_not_cached_and_recovers(
 
 
 def test_atlas_without_opencv_stays_a_cached_empty(monkeypatch):
-    """opencv is an optional dependency: its absence is permanent, cached."""
+    """The opencv package is an optional dependency: its absence is permanent, cached."""
     monkeypatch.setitem(sys.modules, "cv2", None)
     assert vtm._atlas("items") == {}
     assert vtm._ATLAS_CACHE.get("items") == {}

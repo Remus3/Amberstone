@@ -244,7 +244,7 @@ def test_rest_of_environment_passes_through(
 
 
 def test_spawn_env_has_no_none_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    """subprocess on Windows rejects None values in the env mapping."""
+    """The subprocess module on Windows rejects None values in the env mapping."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-testkeytestkeytestkey0004")
     rec = _Recorder()
     _run(rec, "t-authenv-nonone")

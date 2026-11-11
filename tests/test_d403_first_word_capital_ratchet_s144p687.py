@@ -81,6 +81,13 @@ test_rank_tier_live_budget and test_resource_manager_hardening_s144; 13 sites) o
 normMia function coerces ...", "Walk try / except / else / finally ...", "With psutil absent and ... failing, the
 probe must read as UNKNOWN") instead of a lowercase identifier, so the baseline is now 36 sites.
 
+Thirteenth slice (S144-P-703): ten test modules (test_loop_control_sibling_writers_lane8_cycle48,
+test_mission_control_server, test_no_console_flash_scheduled_tools, test_pt018_ruf036_prod_ratchet_s144p175,
+test_rewind_live_writer, test_rewrite_sha_citations, test_rm443_core_loader_retry,
+test_routes_moon_sync_true_audit_s144, test_stale_fade_gentle_t12 and test_supervisor_ephemeral_auth_env; 10 sites)
+open with a verb or "The" ("Map name -> ...", "The git command emits lowercase; ...", "With retries < 0 the loop is
+skipped; ...") instead of a lowercase identifier, so the baseline is now 26 sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -125,17 +132,7 @@ _BASELINE = {
     "ops/launcher/updater.py": 1,
     "tests/test_dynamic_load_census_s144p342.py": 1,
     "tests/test_launcher_update_hardening_pkg6b.py": 1,
-    "tests/test_loop_control_sibling_writers_lane8_cycle48.py": 1,
-    "tests/test_mission_control_server.py": 1,
-    "tests/test_no_console_flash_scheduled_tools.py": 1,
     "tests/test_process_global_mutator_census_s144p338.py": 1,
-    "tests/test_pt018_ruf036_prod_ratchet_s144p175.py": 1,
-    "tests/test_rewind_live_writer.py": 1,
-    "tests/test_rewrite_sha_citations.py": 1,
-    "tests/test_rm443_core_loader_retry.py": 1,
-    "tests/test_routes_moon_sync_true_audit_s144.py": 1,
-    "tests/test_stale_fade_gentle_t12.py": 1,
-    "tests/test_supervisor_ephemeral_auth_env.py": 1,
     "tests/test_synergy_external_source_budget.py": 1,
     "tests/test_tft_stage_gate_rm615.py": 1,
     "tests/test_tree_removal_census_s144p343.py": 1,

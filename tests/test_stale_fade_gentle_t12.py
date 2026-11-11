@@ -50,7 +50,7 @@ _RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 
 
 def _rules(path: Path) -> dict[str, list[dict[str, str]]]:
-    """selector -> list of {property: value} for every rule naming it."""
+    """Map selector -> list of {property: value} for every rule naming it."""
     css = _COMMENT.sub("", path.read_text(encoding="utf-8"))
     out: dict[str, list[dict[str, str]]] = {}
     for sels, body in _RULE.findall(css):

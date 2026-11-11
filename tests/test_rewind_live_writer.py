@@ -336,7 +336,7 @@ class FailureModeTests(unittest.TestCase):
         self.assertEqual(result["match_id"], "NA1_FAKE_404")
 
     def test_short_game_skipped(self):
-        """gameDuration < 180s -> short_game; no write."""
+        """A gameDuration < 180s -> short_game; no write."""
         short_detail = {"info": {"gameDuration": 60}}
         with mock.patch.object(rlw, "_resolve_latest_puuid", return_value="x"):
             with mock.patch("core.riot_api.is_configured", return_value=True):

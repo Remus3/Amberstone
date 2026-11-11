@@ -238,7 +238,7 @@ def test_every_subprocess_spawn_passes_creationflags(rel: str) -> None:
 
 
 def _assignments(tree: ast.AST) -> dict[str, list[ast.expr]]:
-    """name -> every value expression assigned to it, at any scope.
+    """Map name -> every value expression assigned to it, at any scope.
 
     Scope-blind on purpose. A false MATCH would need the same identifier bound
     to a real CREATE_NO_WINDOW elsewhere in the file, which is not a way this

@@ -122,7 +122,7 @@ def test_ascii_sweep_merge_still_flags_a_coverage_gap():
 
 
 def test_fetch_ends_with_an_explicit_false(tmp_path):
-    """retries < 0 skips the loop; fetch returned None, now False (the annotated bool)."""
+    """With retries < 0 the loop is skipped; fetch returned None, now False (the annotated bool)."""
     from scripts import cache_ddragon_assets as c
 
     assert c.fetch("https://example.invalid/x.png", tmp_path / "x.png", retries=-1) is False

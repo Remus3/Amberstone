@@ -134,7 +134,7 @@ def test_several_old_commits_collapsing_onto_one_new_is_not_ambiguous():
 
 
 def test_the_sha_pattern_is_case_sensitive_to_lowercase_git_output():
-    """git emits lowercase; an uppercase run is prose, not a citation."""
+    """The git command emits lowercase; an uppercase run is prose, not a citation."""
     assert SHA_RE.search("DEADBEEF1") is None
     assert SHA_RE.search("deadbeef1") is not None
 
