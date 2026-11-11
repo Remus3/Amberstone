@@ -5,9 +5,8 @@ time. In a tree whose loops and dashboard routes load sibling modules by path (t
 ``sys.path``) the one question that matters is where the NAME or PATH comes from: a literal or repo-relative path is a
 module-binding convenience; a value from a request, a config file or a data file is code execution. Nothing forced such
 a site to be written down. Measured 2026-11-07 by AST over every tracked production ``.py`` (outside ``tests/``,
-``docs/`` and the vendored ``ops/fleet_kit/``): 68 calls, each its own ``(file, call, scope)`` site, listed in ``_SITES``
-(69 since S144-Q-123 added the sibling sweep's core/log_rotation load, 70 with headless_env's, 72 with s169's
-ops/loop/scratch_root.py kit binder).
+``docs/`` and the vendored ``ops/fleet_kit/``): every call is its own ``(file, call, scope)`` site, listed in ``_SITES``
+(the live count; this prose restates none, S144-Q-181).
 
 Result of the measurement: every target is one of
 - ``LITERAL`` - a string / path literal, or a module constant, at the call;
@@ -31,6 +30,7 @@ file that fails to parse (skipped, as in the sibling censuses).
 from __future__ import annotations
 
 import ast
+import re
 
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
@@ -212,7 +212,8 @@ def test_every_production_dynamic_load_is_a_named_site():
     gone = sorted(set(_SITES) - found)
     assert not new, f"new dynamic module load (add it to _SITES with its target source): {new}"
     assert not gone, f"stale _SITES entry (drop it): {gone}"
-    assert calls == 72, f"call count moved to {calls}; a second call in a listed scope needs a look"
+    # One call per site: the total is _SITES itself, never a second hand-kept literal (S144-Q-181).
+    assert calls == len(_SITES), f"{calls} calls over {len(_SITES)} sites; a second call in a listed scope needs a look"
 
 
 def test_every_site_names_its_target_source():
@@ -223,6 +224,25 @@ def test_every_site_names_its_target_source():
 def test_only_one_site_takes_its_target_from_the_operator():
     assert [k for k, why in _SITES.items() if why.startswith("OPERATOR:")] == [
         ("tools/tft_cv_accuracy.py", "import_module", "load_extractor")]
+
+
+def test_the_docstring_restates_no_count_of_the_sites_dict() -> None:
+    """S144-Q-181: the module docstring names ``_SITES`` as the live count and restates no number of its own.
+
+    The prose said 68 calls, then grew a running parenthetical (69, then 70) as lanes added sites: every lane that moves
+    a site edits the dict and not the prose, so a restated count goes stale (the S144-Q-140 / S144-Q-180 shape). A count
+    spelled as a word is caught too.
+    """
+    doc = __doc__ or ""
+    assert "``_SITES``" in doc, "the docstring must point at the dict that holds the sites"
+    count = (
+        r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen"
+        r"|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)"
+    )
+    stale = re.findall(rf"\b{count}\s+(?:sites|files|calls)\b", doc, flags=re.IGNORECASE)
+    assert not stale, f"the docstring restates a count _SITES already holds (drop it, name the dict): {stale}"
+    running = re.findall(r"\(\s*\d+\s+(?:since|with)\b", doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
 
 
 def test_the_only_inline_dunder_import_is_the_frozen_main_row():
