@@ -125,12 +125,17 @@ function loadBuilders(byId) {
   // RM-1202: the arena pane reads its round through _csvAugRoundTier and
   // re-applies the stored pick from _CSV_ARENA_AUG_PICK, so both come from
   // the source too.
+  // S144-U-327: since S144-U-318 the builders name a champion through
+  // _csChampLabel (champDisplayName over _csChampName), so it comes from the
+  // source too; champDisplayName is stubbed to its id fallback (the real one
+  // returns the id for an index carrying no display name).
   const body = [constLine("_CSV_AUG_TIERS"), constLine("_CSV_ARENA_AUG_PICK"),
+    fnSpan("_csChampLabel"),
     fnSpan("_csvAugRoundTier"), fnSpan("_csvBenchHtml"), fnSpan("_csvArenaPaneHtml"),
     fnSpan("_csvRenderEnemiesArena")].join("\n");
   const factory = new Function(
     "escHtml", "CHAMPS", "_csChampName", "_csvCompVerdictHtml", "_CSV_COMPVERDICT",
-    "_csvNormChampName", "document",
+    "_csvNormChampName", "document", "champDisplayName",
     body + "\nreturn { _csvBenchHtml, _csvArenaPaneHtml, _csvRenderEnemiesArena };");
   return factory(
     escHtml, CHAMPS,
@@ -138,7 +143,8 @@ function loadBuilders(byId) {
     () => "",
     { key: "", data: null, inflight: false },
     (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""),
-    globalThis.document);
+    globalThis.document,
+    (id) => (typeof id === "string" ? id : ""));
 }
 
 test("champ_select bench strip escapes the champion id and name", () => {

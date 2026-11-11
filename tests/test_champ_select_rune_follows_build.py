@@ -152,7 +152,14 @@ class BehaviorTests(unittest.TestCase):
         saved_fn = _balanced_span(src, "function _csvSavedRuneDefault", "{", "}")
         save_fn = _balanced_span(src, "function _csvSaveRuneDefault", "{", "}")
 
+        # S144-U-327: the side panel escapes every served string through the
+        # real escHtml (web/js/lib/helpers.js), taken from its source too.
+        esc_fn = _balanced_span(
+            (ROOT / "web" / "js" / "lib" / "helpers.js").read_text(encoding="utf-8"),
+            "function escHtml", "{", "}")
+
         harness = (
+            esc_fn + "\n"
             "function _csvKeystoneIcon() { return ''; }\n"
             "function keystoneTooltipHtml() { return ''; }\n"
             "const _store = {};\n"

@@ -2989,8 +2989,12 @@
    inset like the chooser rows, and declared after .csv-augment-option:hover
    so the focus ring wins over the hover glow. Pinned by
    tests/snapshot_panels/test_champ_select_arena_augment_options.py. */
+/* S144-U-327: the rune side page options are keyboard buttons too; inset,
+   inside the 2px selected / recommended border. Pinned by
+   tests/snapshot_panels/test_champ_select_rune_side_keyboard.py. */
 .csv-build-row:focus-visible,
 .csv-build-path-row:focus-visible,
+.csv-rune-side-opt:focus-visible,
 .csv-augment-option:focus-visible,
 .csv-lock-btn:focus-visible {
   outline: none;

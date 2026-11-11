@@ -3424,6 +3424,9 @@ function _csvRuneSidePanelHtml(champion, buildId, pages, builds, selectedPageId)
   });
   const recId = String(_csvRecommendedPageId(builds, buildId) || "");
   const selId = String(selectedPageId || "");
+  // S144-U-327: every served string (champion, build id, page id, keystone,
+  // trees) is escaped on its way into the markup.
+  const sideAttrs = `data-champion="${escHtml(champion || "")}" data-build-id="${escHtml(buildId || "")}"`;
   const headHtml = `
       <div class="csv-rune-side-head">
         <div class="csv-rune-side-title">Runes</div>
@@ -3432,7 +3435,7 @@ function _csvRuneSidePanelHtml(champion, buildId, pages, builds, selectedPageId)
       </div>`;
   if (!opts.length) {
     return `
-    <div class="csv-rune-side" data-champion="${champion || ""}" data-build-id="${buildId || ""}">
+    <div class="csv-rune-side" ${sideAttrs}>
       ${headHtml}
       <div class="csv-rune-side-list"><div class="csv-empty">no rune pages yet</div></div>
     </div>`;
@@ -3447,8 +3450,8 @@ function _csvRuneSidePanelHtml(champion, buildId, pages, builds, selectedPageId)
     const icon = _csvKeystoneIcon(ks);
     const ksHtml = keystoneTooltipHtml(ks);
     const ttAttr = ksHtml
-      ? ` data-tt-html="${ksHtml.replace(/"/g, "&quot;")}"`
-      : (ks ? ` title="${ks}"` : "");
+      ? ` data-tt-html="${escHtml(ksHtml)}"`
+      : (ks ? ` title="${escHtml(ks)}"` : "");
     const cls = "csv-rune-side-opt"
       + (isSelected ? " is-selected" : "")
       + (isRecommended ? " is-recommended" : "");
@@ -3456,15 +3459,21 @@ function _csvRuneSidePanelHtml(champion, buildId, pages, builds, selectedPageId)
       ? '<span class="csv-rune-side-star" title="Recommended page">*</span>'
       : "";
     const treeTxt = (prim || sec) ? `${prim}${sec ? " / " + sec : ""}` : "";
+    // S144-U-327: a page option is a keyboard button (Enter / Space through
+    // _csvChooserKeyActivates in _csvWireBuildVariants), pressed while it is
+    // the page in effect, named by the action a pick takes.
+    const label = `Use ${ks || "this"} runes${treeTxt ? ` - ${treeTxt}` : ""}`
+      + (isRecommended ? ", recommended" : "");
     return `
-      <div class="${cls}" data-page-id="${pid}"${ttAttr}>
-        ${icon ? `<img class="csv-rune-side-icon" src="${icon}" onerror="this.style.display='none'" alt="">` : '<span class="csv-rune-side-icon"></span>'}
-        <span class="csv-rune-side-name">${ks}${treeTxt ? ` <span class="csv-rune-side-tree">${treeTxt}</span>` : ""}</span>
+      <div class="${cls}" data-page-id="${escHtml(pid)}" role="button" tabindex="0"
+           aria-pressed="${isSelected ? "true" : "false"}" aria-label="${escHtml(label)}"${ttAttr}>
+        ${icon ? `<img class="csv-rune-side-icon" src="${escHtml(icon)}" onerror="this.style.display='none'" alt="">` : '<span class="csv-rune-side-icon"></span>'}
+        <span class="csv-rune-side-name">${escHtml(ks)}${treeTxt ? ` <span class="csv-rune-side-tree">${escHtml(treeTxt)}</span>` : ""}</span>
         ${star}
       </div>`;
   }).join("");
   return `
-    <div class="csv-rune-side" data-champion="${champion || ""}" data-build-id="${buildId || ""}">
+    <div class="csv-rune-side" ${sideAttrs}>
       ${headHtml}
       <div class="csv-rune-side-list">${rows}</div>
     </div>`;
@@ -3785,6 +3794,8 @@ function _csvWireBuildVariants(scope) {
         // Phase-5 "side wiring wires no push" invariant.
         _csvPushFollowedRune(sideChamp, sideBuildId, mode, { force: true });
       });
+      // S144-U-327: Enter / Space pick the page like the click.
+      opt.addEventListener("keydown", _csvChooserKeyActivates);
     });
     const saveBtn = runeSideWrap.querySelector(".csv-rune-save-default");
     if (saveBtn) {
@@ -3883,7 +3894,17 @@ function _csvCaptureChooserFocus(host) {
   if (!host || !a || a === document.body || !host.contains(a)) return null;
   // RM-1137: the LOCK IN button rides the same carry (it was thrown to
   // <body> by every async land while focused).
-  if (a.id === "csv-lock-btn") return { id: "csv-lock-btn" };
+  // S144-U-327: so does the rune side's "Save as default" button.
+  if (a.id === "csv-lock-btn" || a.id === "csv-rune-save-default") return { id: a.id };
+  // S144-U-327: the rune side page options ride it too, keyed by page id
+  // with the list position as the fallback.
+  const runeOpt = a.closest && a.closest(".csv-rune-side-opt");
+  if (runeOpt && host.contains(runeOpt)) {
+    return {
+      rune: runeOpt.dataset.pageId || "",
+      runeIdx: Array.from(host.querySelectorAll(".csv-rune-side-opt")).indexOf(runeOpt),
+    };
+  }
   // RM-1202: the Arena "pick one" augment rows ride it too, keyed by id.
   const opt = a.closest && a.closest(".csv-augment-option");
   if (opt && host.contains(opt)) return { aug: opt.dataset.augmentId || "" };
@@ -3919,7 +3940,13 @@ function _csvCaptureChooserFocus(host) {
 function _csvRestoreChooserFocus(host, snap) {
   if (!host || !snap) return;
   let el;
-  if (snap.bench !== undefined) {
+  if (snap.rune !== undefined) {
+    // S144-U-327: the same page (string compare, no selector built from
+    // served data), else the option now at the same list position.
+    const opts = Array.from(host.querySelectorAll(".csv-rune-side-opt"));
+    el = opts.find((o) => (o.dataset.pageId || "") === snap.rune)
+      || (snap.runeIdx >= 0 && opts.length ? opts[Math.min(snap.runeIdx, opts.length - 1)] : null);
+  } else if (snap.bench !== undefined) {
     // S144-U-321: same champion first (string compare, no selector built
     // from served data), else the cell now at the same strip position.
     const cells = Array.from(host.querySelectorAll(".csv-bench-cell"));
