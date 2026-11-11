@@ -138,7 +138,7 @@ class InputFieldTypingTests(unittest.TestCase):
 
 
 class ConsoleErrorLogInjectionTests(unittest.TestCase):
-    """`/api/console-error` wrote six request-controlled strings into
+    r"""`/api/console-error` wrote six request-controlled strings into
     `logs/YYYY-MM-DD.log` with no control-character escaping.
 
     `dashboard/_handler.py:71` already defines `_scrub_log` for exactly this,
@@ -146,7 +146,7 @@ class ConsoleErrorLogInjectionTests(unittest.TestCase):
     the operator reads in a terminal." Cycle 13 fixed the `log_message`
     override; the fix was never swept to this handler.
 
-    The payload below is the measured one: `\\x1b[2J\\x1b[1;1H` clears the
+    The payload below is the measured one: `\x1b[2J\x1b[1;1H` clears the
     operator's terminal and homes the cursor, so the forged line that follows
     reads as a genuine log record.
     """

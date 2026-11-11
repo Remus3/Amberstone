@@ -1,4 +1,4 @@
-"""S144-P-289 - a tracked shell / PowerShell / Node script never names a removed repo script.
+r"""S144-P-289 - a tracked shell / PowerShell / Node script never names a removed repo script.
 
 Sibling of test_dangling_py_cite_ratchet_s144p273 (production .py prose), the doc guards p284 / p285 and the test-prose
 guard p286. Those four read prose in files of one language; none reads a script written in another. A ``.ps1`` that
@@ -11,7 +11,7 @@ vendored fleet kit and the PKG-owned ``rc-shell/`` and ``ops/launcher/``: 37 rep
 and 36 in 11 ``.js`` files, ZERO of an untracked path, and no ``.bat`` / ``.sh`` / ``.mjs`` cite at all. So the guard
 ships at zero with nothing to fix and nothing to allow.
 
-Known blind spot, measured the same day: a backslash-spelled cite (``ops\\loop\\x.ps1``) is not matched; there are none
+Known blind spot, measured the same day: a backslash-spelled cite (``ops\loop\x.ps1``) is not matched; there are none
 in the scanned files today. A path assembled at run time (``Join-Path $root "tools"``) is invisible by construction.
 
 The rule is the p273 rule (``scan_source``): an untracked cite needs a removed / retired / quarantined word within three

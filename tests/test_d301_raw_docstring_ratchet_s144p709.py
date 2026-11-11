@@ -49,6 +49,12 @@ test_rm813_push_gate_mount_spellings is deliberately NOT converted (its raw form
 separators, the same sibling-sweep doubt as core/ports.py), nor are test_retired_agent_prose_s144p445 (a drive-letter
 path) and test_pth123_builtin_open_ratchet_s144p551 (a real escape that needs a per-site decision).
 
+Eighth slice (same recipe): ten more test modules (test_routes_damage_mix_hardening_s144t595, test_routes_recordings_hardening_s144,
+test_routes_state_field_typing, test_scheduler_queue_log_lf_s144p146, test_script_file_script_cites_s144p289 and the five
+test_tft_*_true_audit modules for engine comps, local_player, rounds store, tft_set and sources eog_file) drop 10 sites, leaving
+144 in 116 files. test_run_deploy_test_continuations_rm826 is deliberately NOT converted: its docstring spells a deploy command
+line with percent-variable path segments, which would read as single-backslash paths once raw.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -127,12 +133,7 @@ _BASELINE = {
     "tests/test_rm876_structural_mount_spellings.py": 2,
     "tests/test_rofl_api_pull.py": 1,
     "tests/test_rofl_extract.py": 1,
-    "tests/test_routes_damage_mix_hardening_s144t595.py": 1,
-    "tests/test_routes_recordings_hardening_s144.py": 1,
-    "tests/test_routes_state_field_typing.py": 1,
     "tests/test_run_deploy_test_continuations_rm826.py": 1,
-    "tests/test_scheduler_queue_log_lf_s144p146.py": 1,
-    "tests/test_script_file_script_cites_s144p289.py": 1,
     "tests/test_sibling_name_sweep.py": 1,
     "tests/test_sibling_sweep_prefilter_f2.py": 1,
     "tests/test_skill_point_tracker_true_audit_s144.py": 1,
@@ -147,11 +148,6 @@ _BASELINE = {
     "tests/test_task_xml_templates_rm723.py": 1,
     "tests/test_text_mode_writer_newline_tree_ratchet_s144p243.py": 1,
     "tests/test_text_writer_lf_ratchet_rm481_s144p279.py": 1,
-    "tests/test_tft_engine_comps_true_audit_s134.py": 1,
-    "tests/test_tft_local_player_true_audit_s134.py": 1,
-    "tests/test_tft_rounds_store_true_audit_s134.py": 1,
-    "tests/test_tft_set_true_audit_s144.py": 1,
-    "tests/test_tft_sources_eog_file_true_audit_s134.py": 1,
     "tests/test_tools_ascii_hygiene.py": 2,
     "tests/test_tracked_eof_newline_s144p326.py": 1,
     "tests/test_tracked_writer_lf_bytes.py": 1,

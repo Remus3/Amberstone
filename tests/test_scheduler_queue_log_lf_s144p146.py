@@ -1,8 +1,8 @@
-"""RM-481 residual (s144, RM-1532): the task-queue log is written as LF.
+r"""RM-481 residual (s144, RM-1532): the task-queue log is written as LF.
 
 ``Scheduler`` opens ``task_queue.jsonl`` in text mode twice with no
 ``newline=``: ``_append_log`` ("a") and ``_open_for_rewrite`` ("r+", used by
-``compact()``). On Windows the text layer turns every "\\n" into "\\r\\n", so
+``compact()``). On Windows the text layer turns every "\n" into "\r\n", so
 the file the supervisor and the cron shim share carried CRLF. The LF sweep
 (tests/test_tracked_writer_lf_sweep.py) never saw it: its detector looked for
 "w" modes only and skipped "r+" / "x", and the tree-wide ratchet inherits that

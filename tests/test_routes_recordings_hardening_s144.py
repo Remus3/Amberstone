@@ -1,5 +1,5 @@
 # arch: s144 true-audit regressions for the recording route (Range digits, mid-stream errors, stalled writer, strict JSON) | section=tests | frozen=no
-"""s144 true-audit of dashboard/routes_recordings.py.
+r"""s144 true-audit of dashboard/routes_recordings.py.
 
 One regression per finding, each mutation-tested against the production line
 it guards:
@@ -8,7 +8,7 @@ it guards:
       (4300 digits) raised ValueError out of parse_range, and the route
       answered 500 instead of 206 / 416 / the full body. Non-ASCII decimal
       digits and non-ASCII whitespace were also accepted by the str-pattern
-      ``\\d`` / ``\\s``.
+      ``\d`` / ``\s``.
   F2  an error AFTER the 200/206 headers went out fell through to the route's
       catch-all, which wrote a SECOND HTTP response (a JSON 500) into the
       video body the client was still counting bytes of.

@@ -1,4 +1,4 @@
-"""s134 true-audit of tft/sources/eog_file.py (lane 8, cycle 11).
+r"""s134 true-audit of tft/sources/eog_file.py (lane 8, cycle 11).
 
 One test per confirmed weakness; each was red before the fix:
 
@@ -6,7 +6,7 @@ One test per confirmed weakness; each was red before the fix:
       CPython's 4300-digit int() limit) in a row's playerId or in the
       injected local id raised inside the parse, so the whole snapshot - all
       8 players - was dropped instead of the local player reading unknown.
-  F2  a lone surrogate in an identity string (json.loads accepts "\\ud800")
+  F2  a lone surrogate in an identity string (json.loads accepts "\ud800")
       made the HMAC key raise UnicodeEncodeError: the whole snapshot lost.
   F3  locate() took a bool and a NaN as a stamp; a NaN was placed in the
       current match's last round.

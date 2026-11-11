@@ -1,4 +1,4 @@
-"""S144-T-595: GET /api/damage-mix validates its query at the trust boundary.
+r"""S144-T-595: GET /api/damage-mix validates its query at the trust boundary.
 
 ``dashboard/routes_damage_mix.py`` is reachable by any LAN / tailnet peer of
 the :8888 listener (it is not a control endpoint). Measured before the fix:
@@ -15,7 +15,7 @@ the :8888 listener (it is not a control endpoint). Measured before the fix:
 - ``items`` had no count or shape check before the snapshot load and a walk
   over every token, so 7+ tokens or a non-numeric id were only refused deep
   in ``normalize_items``;
-- ``mode`` was upper-cased with Unicode rules, so ``\\u017fr`` read as SR;
+- ``mode`` was upper-cased with Unicode rules, so ``\u017fr`` read as SR;
 - every ``ValueError`` raised anywhere under ``compute_damage_mix`` - the
   DS engine's own included - was answered as a client 400
   ``invalid_request``, so an engine fault read as the caller's mistake;

@@ -1,4 +1,4 @@
-"""s134 true-audit (lane 8, cycle 12): tft/rounds/store.py validator cluster.
+r"""s134 true-audit (lane 8, cycle 12): tft/rounds/store.py validator cluster.
 
 Contract under test (store.py module docstring): every public write validates
 its input in the caller's thread, and invalid input "is dropped and counted as
@@ -14,11 +14,11 @@ could not bind, or that the exports could not serialise:
       silently lost) and keeps inf, which export_fixture / export_jsonl then
       wrote as the non-JSON token `Infinity`.
   V3  `_v_text` took a lone surrogate (json.loads of an external file yields
-      one from a bare \\ud800 escape); sqlite3 cannot encode it, so the same
+      one from a bare \ud800 escape); sqlite3 cannot encode it, so the same
       writer-side loss as V1 followed.
 
 Measured at main 4486a09bb: begin_match returned "m1" for game_id 2**63 and
-"m2" for set_core_name "\\ud800", stats showed invalid 0 / write_errors 2, and
+"m2" for set_core_name "\ud800", stats showed invalid 0 / write_errors 2, and
 a fixture exported after put_event(ts=inf) contained "Infinity".
 """
 from __future__ import annotations

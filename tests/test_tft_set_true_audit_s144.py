@@ -1,8 +1,8 @@
-"""s144 true-audit of tft/tft_set.py (the live TFT set resolver).
+r"""s144 true-audit of tft/tft_set.py (the live TFT set resolver).
 
 Six findings, each reproduced on the pre-fix module before the fix:
 
-1. parse_set_id raised ValueError on a non-ASCII digit string ("\\u00b2"
+1. parse_set_id raised ValueError on a non-ASCII digit string ("\u00b2"
    passes str.isdigit but int() rejects it) and on a digit string past
    Python's int-string limit; it also read Arabic-Indic digits as a set id.
    Reachable from a dashboard query (?set=), the RC_TFT_SET env pin (which

@@ -1,4 +1,4 @@
-"""s134 true-audit (lane 8, cycle 15): tft/engine/comps.py.
+r"""s134 true-audit (lane 8, cycle 15): tft/engine/comps.py.
 
 comps.py is the engine's input boundary: it reads the CommunityDragon set
 extract (SetData.from_cdragon), every measured unit-row shape (normalize_unit)
@@ -15,7 +15,7 @@ that promise, each measured at HEAD before the fix:
      augments, a unit's traits, a trait's breakpoints, an item's composition)
      was a scalar, and iterated a STRING list field per character: traits
      "Mage" became four one-letter traits, composition "ab" a recipe.
-  F4 a set id tft_set.parse_set_id cannot convert ("\\u00b2", 5000 digits)
+  F4 a set id tft_set.parse_set_id cannot convert ("\u00b2", 5000 digits)
      raised out of from_cdragon and out of build_catalogue for one record.
   F5 canonical / record_id raised on an int too long to print in decimal, so
      one such value anywhere in one record took the whole catalogue down; a

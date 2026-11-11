@@ -1,4 +1,4 @@
-"""s134 true-audit: tft/local_player.py junk input, id kinds and the alive rule.
+r"""s134 true-audit: tft/local_player.py junk input, id kinds and the alive rule.
 
 The module's header promises "Pure and fail-soft (junk in -> (None, reason))",
 and every live TFT surface calls it with bytes RC did not write: the standalone
@@ -6,7 +6,7 @@ client's per-round TFTEoGStats.json (tft/tft_standalone.py synth path), the
 gameclient EoG block (tft/tft_placement.py), the scouting round file and the
 LCU snapshot. Measured before the fix (s134t008):
 
-- L1: ``real_id`` raised ValueError on a non-ASCII digit string ("\\u00b2"
+- L1: ``real_id`` raised ValueError on a non-ASCII digit string ("\u00b2"
   passes str.isdigit() but int() refuses it) and on a digit string past
   Python's 4300-digit int-conversion limit. It ran under
   ``local_player_index`` and ``summoner_id_of``, so one junk ``playerId`` or
