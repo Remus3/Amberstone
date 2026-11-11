@@ -15,8 +15,10 @@ alone is the right decision: it keeps the locale decode and cannot raise. ``git`
 ``encoding="utf-8", errors="replace"``.
 
 ``_BASELINE`` (file -> offending-spawn count) is the measured remainder and only shrinks: a new file or a raised
-count fails, and an entry that stops offending fails until it is dropped. The fleet kit and the frozen
-``ops/rc_supervisor.py`` / ``ops/rc_dev_runtime.py`` pair are rows with their reason, not silent exclusions.
+count fails, and an entry that stops offending fails until it is dropped. A file a lane may not edit (frozen,
+or owned by the main session) stays a ``_BASELINE`` entry with its reason in the comment above the dict, not a
+silent exclusion. The vendored ``ops/fleet_kit/``, test code and ``docs/_archive/`` are out of scope
+(``_OUT_OF_SCOPE``).
 
 Stated limits: a ``**kwargs`` splat is trusted (the guard cannot see inside a parameter), a spawn through a
 parameter named ``run`` (tools/gated_b29_window_parity.py's injected runner) or ``Popen`` with a positional
@@ -25,7 +27,9 @@ parameter named ``run`` (tools/gated_b29_window_parity.py's injected runner) or 
 from __future__ import annotations
 
 import ast
+import re
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _FUNCS = frozenset({"run", "check_output", "check_call", "call", "Popen"})
@@ -147,3 +151,23 @@ def test_scanner_is_live():
 def test_scanner_reports_the_call_line():
     src = "import subprocess\nx = 1\nsubprocess.run(\n    ['x'], text=True)\n"
     assert undecoded_spawns(src) == [3]
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-187 slice 3: the docstring names ``_BASELINE`` and ``_OUT_OF_SCOPE`` and restates no count of them.
+
+    No count was found in the prose, but it said "The fleet kit and the frozen ... pair are rows with their reason, not
+    silent exclusions" while ``_OUT_OF_SCOPE`` has held ``ops/fleet_kit/`` since the first commit and ``_BASELINE``
+    never had a fleet kit row: prose describing what the dicts hold went wrong without the dicts changing. It now
+    names both dicts instead of listing their entries. No count is kept. Pinned locally, because the shared detector
+    does not read it: "<count> [offending | text-mode] spawns".
+    """
+    doc = __doc__ or ""
+    for name in ("``_BASELINE``", "``_OUT_OF_SCOPE``"):
+        assert name in doc, f"the docstring must point at {name}"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("offending", "production", "text-mode")), ())
+    assert not stale, f"the docstring restates a count _BASELINE already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    spawns = re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:(?:offending|text-mode)\s+)?spawns?\b", doc)
+    assert not spawns, f"the docstring restates a spawn count _BASELINE already holds: {spawns}"

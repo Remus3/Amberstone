@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import ast
 
+from tests._census_doc_counts import beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
@@ -147,3 +148,18 @@ def test_the_detector_accepts_each_written_down_shape():
         "# threading.Thread(target=f)\n"
     )
     assert _scan(clean) == []
+
+
+def test_the_docstring_restates_no_count_beyond_the_dated_measurement() -> None:
+    """S144-Q-187 slice 3: the docstring restates no count beyond the one dated measurement it keeps.
+
+    This census holds no dict: its baseline is empty, so no count in the prose restates one. One count is KEPT on
+    purpose: "57 files" is the dated 2026-11-07 measurement of the production files that start a thread, which the
+    test recounts nowhere. "the three assignment forms" and "The four ``Thread`` subclasses" belong to the same dated
+    measurement and are not phrases the shared detector reads. A new count of sites, files or calls fails here.
+    """
+    doc = __doc__ or ""
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production",)), ("57 files",))
+    assert not stale, f"the docstring restates a count beyond the dated measurement (drop it): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it): {running}"

@@ -5,8 +5,8 @@ the blocking calls (``run`` / ``check_output``). Neither says what happens to a 
 HANDLE, the one spawn shape that outlives its call: a pipe nobody drains stalls the child on a
 full buffer, and a child nobody waits for or kills is a leaked handle (and a zombie off
 Windows). This census enumerates every ``Popen`` in the tracked non-test ``.py`` and requires
-a named row declaring which of five lifecycles it follows, then CHECKS the declaration
-against the enclosing function's AST:
+a named row in ``_ROWS`` declaring which of the lifecycle classes below it follows, then CHECKS
+the declaration against the enclosing function's AST:
 
 - WAITED: the enclosing function calls ``.wait(`` or ``.communicate(`` (bounded reap).
 - TERMINATED: the enclosing function calls ``.terminate(`` or ``.kill(`` (stop, no reap: the
@@ -17,8 +17,10 @@ against the enclosing function's AST:
   to stop.
 - A row may name two classes; every named class must hold.
 
-Measured 2026-11-07 over the git index (alias-aware AST): 13 ``Popen`` calls in 13 production
-files, plus ONE bare reference to ``subprocess.Popen`` that is not a call
+Measured 2026-11-07 over the git index (alias-aware AST): every direct ``Popen`` call is a row in
+``_ROWS``, at most one per production file, and ``_SPAWN_ROW_COUNT`` pins how many rows there are
+(S144-P-432 added tools/landing_sampler.py's spawn on 2026-11-08). A bare reference to
+``subprocess.Popen`` that is not a call is counted per file in ``_REFERENCES``
 (ops/launcher/service_host.py binds it as an injected default constructor and calls it through
 ``self._popen``; PKG-owned, so only pinned here as a reference count, its lifecycle is the
 launcher's own tests'). ``ops/fleet_kit/`` (vendored, byte-pinned, never edited here), ``tests/`` and
@@ -33,7 +35,9 @@ method that owns an OWNED handle actually stops it is not proven (named in the r
 from __future__ import annotations
 
 import ast
+import re
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -288,3 +292,26 @@ def test_detector_flags_a_handle_with_no_lifecycle_at_all():
     # a different module's Popen, and a non-call mention, are not spawns
     assert _facts("import os\nos.Popen(['x'])\n") == []
     assert _facts("import subprocess\nx = subprocess.Popen\n") == []
+
+
+def test_the_docstring_restates_no_count_of_the_rows() -> None:
+    """S144-Q-187 slice 3: the docstring names ``_ROWS``, ``_SPAWN_ROW_COUNT`` and ``_REFERENCES``, and no count.
+
+    The prose said "13 ``Popen`` calls in 13 production files" after S144-P-432 added the landing sampler's row and
+    moved ``_SPAWN_ROW_COUNT`` from 13 to 14, and "which of five lifecycles" while
+    ``test_rows_are_well_formed_and_reasoned`` knows four classes: counts the code holds, restated in prose that a lane
+    adding a row does not edit (the S144-Q-140 / S144-Q-180 shape). No count is kept. The shared detector reads "13
+    production files"; "13 ``Popen`` calls" passes it only through the code span, so ``Popen`` is a qualifier here.
+    Pinned locally, because the shared detector does not read them: "<count> lifecycles", "<count> [bare] references"
+    and "<count> [named] rows" ("one row per <x>" is prose, not a count).
+    """
+    doc = __doc__ or ""
+    for name in ("``_ROWS``", "``_SPAWN_ROW_COUNT``", "``_REFERENCES``"):
+        assert name in doc, f"the docstring must point at {name}, which holds the count"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("direct", "production", "``Popen``")), ())
+    assert not stale, f"the docstring restates a count _ROWS / _SPAWN_ROW_COUNT already holds (drop it): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = re.findall(
+        rf"(?<![\w-])(?i:{COUNT})\s+(?:(?:bare|named)\s+)?(?:lifecycles?|references?|rows?)\b(?!\s+per\b)", doc)
+    assert not local, f"the docstring restates a count of the classes, rows or references the code holds: {local}"

@@ -12,8 +12,8 @@ Two zones:
 - RUNTIME (everything except the operator-CLI trees below): zero tolerance. A ``subprocess``
   spawn here must pass ``creationflags=`` (any expression but a literal ``0`` / ``None``) or
   splat ``**kwargs`` (the guard cannot see inside, so it does not guess). Measured 2026-11-07
-  over the git index (alias-aware AST): 39 unflagged spawns in 29 non-test files, every one of
-  them in the operator-CLI trees; the runtime zone is clean. A ``**kwargs`` splat is trusted
+  over the git index (alias-aware AST): every unflagged spawn sat in the operator-CLI trees
+  (counted per file in ``_BASELINE``, below); the runtime zone is clean. A ``**kwargs`` splat is trusted
   (the guard cannot see inside a parameter) EXCEPT when it names a module-level dict literal,
   or is one inline, whose keys are all string constants and none is ``creationflags``
   (S144-P-335: tools/ci_impact_selector.py splatted ``_PATH_TEXT``, text / encoding / errors
@@ -29,13 +29,15 @@ Two zones:
 Stated limits: only ``subprocess.<fn>`` through the module or an import alias (``import
 subprocess as sp``, ``from subprocess import run``) is seen; ``os.system``, ``os.popen`` and
 ``asyncio.create_subprocess_*`` are not covered (none exists in non-test code today, probed
-2026-11-07), and a positional ``Popen`` creationflags (the 9th argument) is not read.``ops/fleet_kit/`` is the vendored kit
-(byte-pinned, never edited here) and is not scanned.
+2026-11-07), and a positional ``Popen`` creationflags (the 9th argument) is not read.
+``ops/fleet_kit/`` is the vendored kit (byte-pinned, never edited here) and is not scanned.
 """
 from __future__ import annotations
 
 import ast
+import re
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _FUNCS = frozenset({"run", "check_output", "check_call", "call", "Popen"})
@@ -225,3 +227,24 @@ def test_detector_passes_the_flagged_shapes():
         "import subprocess\nsubprocess.run(['git'], **{'creationflags': 1})\n") == 0
     assert _unflagged_spawns(
         "from subprocess import Popen\nPopen(['git'], creationflags=_flags())\n") == 0
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-187 slice 3: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The prose said "39 unflagged spawns in 29 non-test files": the sum and size of ``_BASELINE`` on 2026-11-07. Both
+    went stale the same day, when S144-P-335 dropped the tools/ci_impact_selector.py entry and left 38 in 28 (the
+    S144-Q-140 / S144-Q-180 shape). One count is KEPT on purpose: "three spawns" is the dated S144-P-335 conversion of
+    that file's git spawns, which left ``_BASELINE`` rather than living in it. The shared detector reads "29 non-test
+    files" only with the qualifier named here. Pinned locally, because the shared detector does not read it: "<count>
+    [unflagged] spawns".
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the operator-CLI counts"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("non-test", "production", "unflagged")), ())
+    assert not stale, f"the docstring restates a count _BASELINE already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    spawns = beyond_kept(
+        re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:unflagged\s+)?spawns?\b", doc), ("three spawns",))
+    assert not spawns, f"the docstring restates a spawn count _BASELINE already holds: {spawns}"

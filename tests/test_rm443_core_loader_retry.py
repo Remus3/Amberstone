@@ -143,6 +143,7 @@ import core.vision_profiles as vprof
 import core.vision_template_match as vtm
 import core.vision_tesseract as vt
 from core.failed_load_gate import FailedLoadGate
+from tests._census_doc_counts import beyond_kept, running_counts, stale_counts
 
 _PATCH = "9.9.9"
 _BAD = "{ this is not json"
@@ -1008,3 +1009,21 @@ def test_mtime_success_is_cached(site, tmp_path, monkeypatch, reads):
     assert site.call() == _PAYLOAD
     assert site.call() == _PAYLOAD
     assert reads.get(str(target), 0) == 1
+
+
+def test_the_docstring_restates_no_count_beyond_the_census_table():
+    """S144-Q-187 slice 3: the prose around the census table adds no count beyond the one it keeps.
+
+    This is not an AST census over a dict: the docstring IS the census, and
+    test_census_totals_match_its_rows pins its TOTALS line and per-class counts
+    against the table rows. One prose count is KEPT on purpose: "three sites" is
+    the dated count of the pass-A misses a verifier found, named in the same
+    sentence (load_grid, load_own_history's scan, _atlas), which no table row
+    restates. "= 57", "= 60 rows" and "12 loaders" are not phrases the shared
+    detector reads. A new count of sites, files or calls fails here.
+    """
+    doc = __doc__ or ""
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production",)), ("three sites",))
+    assert not stale, f"the docstring restates a count beyond the census table (drop it): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it): {running}"

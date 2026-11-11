@@ -1,4 +1,4 @@
-"""S144-P-357 - no production code sleeps while it holds a lock, except one named throttle.
+"""S144-P-357 - no production code sleeps while it holds a lock, except the named rows in ``_ROWS``.
 
 A ``time.sleep`` inside ``with <lock>:`` keeps every other thread that wants the lock waiting for the
 whole sleep. In RC that is a coach thread, a dashboard request thread or the supervisor tick stuck behind
@@ -13,7 +13,7 @@ calls it, not while the ``with`` holds the lock (``dashboard/routes_last_match.p
 defines its drain loop inside ``with _INGEST_RETRY_THREAD_LOCK`` and starts it as a daemon thread; the
 sleep there is the thread's own tick, not a held-lock sleep).
 
-Measured 2026-11-08 over the git index: about 730 lock ``with`` blocks, TWO real sites, each a named row in
+Measured 2026-11-08 over the git index: about 730 lock ``with`` blocks. Every real site is a named row in
 ``_ROWS`` with a kind check on the source rather than on the reason text:
 - ``lib/http/client.py`` ``_rate_gate``: ``rate_lock`` is the per-host throttle itself - the lock exists to
   make concurrent callers queue behind the previous call's minimum interval - and it is SEPARATE from the
@@ -35,9 +35,11 @@ byte-pinned), ``tests/``, ``agents/agent3_testing/suite/`` and ``docs/_archive/`
 from __future__ import annotations
 
 import ast
+import re
 
 import pytest
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -186,3 +188,25 @@ def test_worktree_add_row_matches_the_source():
 ])
 def test_detector_positive_and_negative_controls(snippet, expected):
     assert len(sleep_under_lock(snippet)) == expected
+
+
+def test_the_docstring_restates_no_count_of_the_rows() -> None:
+    """S144-Q-187 slice 3: the docstring names ``_ROWS`` and restates no count of it.
+
+    The title said "except one named throttle" from the first commit while ``_ROWS`` held two rows (the rate gate and
+    the drain-wave worktree lock), and the body said "TWO real sites": a count of the dict restated in prose that a lane
+    adding or converting a row would have to edit by hand (the S144-Q-140 / S144-Q-180 shape). No count is kept.
+    "about 730 lock ``with`` blocks" stays: it is the dated 2026-11-08 total of lock blocks scanned, which no dict holds
+    and the shared detector does not read. Pinned locally, because the shared detector does not read them: "<count>
+    [named] rows", "<count> [named] throttles" and "<count> [named] exceptions" ("one row per <x>" is prose, not a
+    count).
+    """
+    doc = __doc__ or ""
+    assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the named rows"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("named", "production", "real")), ())
+    assert not stale, f"the docstring restates a count _ROWS already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = re.findall(
+        rf"(?<![\w-])(?i:{COUNT})\s+(?:named\s+)?(?:rows?|throttles?|exceptions?)\b(?!\s+per\b)", doc)
+    assert not local, f"the docstring restates a row count _ROWS already holds: {local}"
