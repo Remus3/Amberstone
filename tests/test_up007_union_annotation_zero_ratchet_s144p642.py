@@ -1,4 +1,4 @@
-"""S144-P-642 - ruff UP007 (``Union[X, Y]`` in an annotation) is held at zero tree-wide, bar one named file.
+"""S144-P-642 - ruff UP007 (``Union[X, Y]`` in an annotation) is held tree-wide, outside the files ``_BASELINE`` names.
 
 UP007 is not selected by ruff.toml. Measured 2026-11-09 with ``ruff check --isolated --line-length 120``
 (target py39) over the tracked Python: 10 findings in 5 files, every one an annotation-only ``Union[...]`` in a module
@@ -7,10 +7,10 @@ only offers the rewrite as an unsafe fix because it changes annotation text). Ni
 ``core/draft_elo_db.py``, ``tests/_store_states.py``, ``tools/inbox_responder_prompt.py`` and
 ``tools/inbox_responder_spawn.py``, and the then-unused ``Union`` imports dropped.
 
-The tenth, ``ops/loop/headless_env.py``, is the one baseline entry: another lane branch carries an edit to that file, so
+The tenth, ``ops/loop/headless_env.py``, stays in ``_BASELINE``: another lane branch carries an edit to that file, so
 this lane leaves it for the merger (a rewrite there is a one-line follow-up once that branch has landed).
 
-The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
+The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. ``_BASELINE`` only shrinks.
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -88,3 +89,24 @@ def test_probe_is_live():
     found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=bad)
     assert {d["code"] for d in found} == set(_RULES), found
     assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good) == []
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 4: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are the dated 2026-11-09 measurement, "10 findings in 5 files", nine of them fixed and the
+    tenth held by ``_BASELINE``, which this guard does not count.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("5 files",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("10 findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

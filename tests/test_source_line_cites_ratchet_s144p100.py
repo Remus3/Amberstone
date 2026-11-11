@@ -22,7 +22,7 @@ last one was found by the ratchet itself):
 This pins (a) none of the six cites by line again, (b) each still names its
 replacement, (c) a tree-wide ratchet: any other tracked non-test .py outside
 the two owned areas that cites `<file>.<ext>:<n>` fails unless it is in the
-shrinking _BASELINE with a reason, and a baseline entry that stops citing
+shrinking ``_BASELINE`` with a reason, and a baseline entry that stops citing
 fails until it is dropped.
 """
 from __future__ import annotations
@@ -31,6 +31,7 @@ import re
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 FIXED = (
@@ -164,3 +165,24 @@ def test_pattern_catches_the_old_forms_and_spares_the_new():
     for probe in ("control/directive.md:", "the F401 entry in ruff.toml",
                   "ROADMAP.md header note", "version 1.2.3:4"):
         assert not _LINE_CITE.search(probe), probe
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 4: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: RM-1396's "seven modules" and the 2026-11-04 measurement's "six modules", all
+    fixed (``FIXED`` lists the six) and so held by no row.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("seven modules", "six modules"),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

@@ -13,7 +13,7 @@ proven safe: each is a baseline row, not a verdict.
 The failure the guard keeps new code out of: a naive value compared with, subtracted from or sorted against an
 aware one raises TypeError, and a naive value serialised and read back on another host or after a DST change
 means a different instant. A new site passes a tz (``datetime.now(timezone.utc)``, ``.astimezone()``) or, when the
-local clock is the point, joins the baseline below in the same change with the reason in its commit message.
+local clock is the point, joins ``_BASELINE`` below in the same change with the reason in its commit message.
 
 A baseline row that stops offending (or offends less) fails ``test_baseline_is_exact`` until it shrinks or goes;
 a finding beyond a row, or in an unlisted file, fails ``test_no_new_findings``. ``tools/build_portable.py`` is a
@@ -34,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -159,3 +160,25 @@ def test_aware_spelling_is_clean():
     """The spelling a new site should use passes, so the guard cannot be satisfied only by a baseline row."""
     probe = "import datetime\nx = datetime.datetime.now(datetime.timezone.utc)\n"
     assert not _ruff(["--select", _RULES, "--stdin-filename", "probe_mod.py", "-"], stdin=probe)
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 4: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are the dated 2026-11-07 measurement, "78 naive-datetime findings in 44 files", which
+    ``_BASELINE`` no longer matches row for row, and its spot check of "seven sites" in six files.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), with "naive-datetime" read as a qualifier too, so any other count fails.
+    """
+    doc = __doc__ or ""
+    qualifiers = ("production", "test", "naive-datetime")
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=qualifiers), ("44 files", "seven sites"))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), qualifiers),
+        ("78 naive-datetime findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

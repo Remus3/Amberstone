@@ -1,12 +1,13 @@
-"""S144-Q-194 slices 1 to 3 - eighteen ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 4 - twenty-three ratchet files get the docstring count guard the census files carry.
 
-A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count) that only
-shrinks. A lane that shrinks it edits the dict and not the prose, so a docstring that restates the dict's size goes
-stale (the S144-Q-140 / S144-Q-180 shape). Measured 2026-11-11 on 28318cd20: 128 top-level ratchet / ceiling files
-hold a module-level dict or set literal and carry no ``test_the_docstring_restates_no_count*`` guard, 72 of them with
-a phrase the shared detector reads. This slice takes six whose docstrings hold one such phrase, each a dated
-measurement no dict holds, and each with a ``_BASELINE``: s144p124, p137, p139, p141, p160 and p475 (p310 holds
-detector config in ``_CM``, not a baseline, and p651 sits on another lane branch, so neither is in this slice).
+A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count, or rel path ->
+reason) or set (rel path) that only shrinks. A lane that shrinks it edits the dict and not the prose, so a
+docstring that restates the dict's size goes stale (the S144-Q-140 / S144-Q-180 shape). Measured 2026-11-11 on
+28318cd20: 128 top-level ratchet / ceiling files hold a module-level dict or set literal and carry no
+``test_the_docstring_restates_no_count*`` guard, 72 of them with a phrase the shared detector reads. This slice
+takes six whose docstrings hold one such phrase, each a dated measurement no dict holds, and each with a
+``_BASELINE``: s144p124, p137, p139, p141, p160 and p475 (p310 holds detector config in ``_CM``, not a baseline,
+and p651 sits on another lane branch, so neither is in this slice).
 
 Each guard is built on ``tests/_census_doc_counts.py`` (so S144-Q-183's shared-detector check binds it), keeps its
 dated counts by name, and also reads the ratchet's own nouns ("findings", "hits", "modules", "rows") through
@@ -35,6 +36,19 @@ many rows the baseline kept, and two of those had gone stale: p538 said "the six
 nine rows and only then explained the tenth (the DS extractor, left in fd12caa3b), and p507 said "those two stay as
 the baseline". Each now points at the dict instead, and p270, p507 and p516 name every row their ``_BASELINE``
 holds.
+
+Slice 4 takes five more (s144p100, p340, p633, p639, p642); measured 2026-11-11 on 6ab9fed40, four of them did not
+name ``_BASELINE``. The other cycle-264 candidates (p130, p213, p238, p240 and the rest of that list bar p100, p340,
+p639 and p642) sit on another lane branch, so they wait. p639 and p642 hold a set, not a dict, so the
+checks below take either, and a title saying "held at zero" now needs an empty ``_BASELINE`` of either kind (a set
+never equals ``{}``). Three slice-4 docstrings restated a baseline's size in words no detector reads. p642's title
+said "held at zero tree-wide, bar one named file" and its body "the one baseline entry", and p633 said "The one
+baseline row" of a row that has since left: in those, "baseline" or "named" sat between the count and the noun, or
+the noun was a singular "file". p639 said "The baseline is empty", which carries no count word at all. Each now
+points at ``_BASELINE`` instead, and p642 names the row its ``_BASELINE`` holds. Dated phrases kept by name: p100
+"seven modules" and "six modules", p340 "78 naive-datetime findings" (its guard reads "naive-datetime" as a
+qualifier), "44 files" and "seven sites", p633 "17 test modules", p639 "4 findings" and "3 test modules", p642 "5
+files" and "10 findings".
 """
 
 from __future__ import annotations
@@ -68,7 +82,14 @@ _SLICE3 = (
     "test_ret503_test_code_ratchet_s144p245",
     "test_ruf050_ruf070_ratchet_s144p516",
 )
-_SLICES = _SLICE1 + _SLICE2 + _SLICE3
+_SLICE4 = (
+    "test_arg003_s605_d402_zero_ratchet_s144p639",
+    "test_module_docstring_prod_ratchet_s144p633",
+    "test_naive_datetime_prod_ratchet_s144p340",
+    "test_source_line_cites_ratchet_s144p100",
+    "test_up007_union_annotation_zero_ratchet_s144p642",
+)
+_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4
 
 
 def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) -> AssertionError | None:
@@ -95,7 +116,7 @@ def test_each_slice_file_carries_a_guard_that_passes_its_own_docstring(
 def test_each_slice_docstring_names_the_baseline(stem: str) -> None:
     module = importlib.import_module(f"tests.{stem}")
     assert "``_BASELINE``" in (module.__doc__ or ""), f"{stem} does not point at the dict that holds its baseline"
-    assert isinstance(module._BASELINE, dict)
+    assert isinstance(module._BASELINE, (dict, set))
 
 
 @pytest.mark.parametrize("stem", _SLICES)
@@ -145,6 +166,8 @@ def test_prose_without_a_count_keeps_each_guard_green(monkeypatch: pytest.Monkey
         ("test_collapsible_if_ratchet_s144p161", "22 test modules"),
         ("test_redundant_return_compare_ratchet_s144p162", "12 test modules"),
         ("test_ret503_test_code_ratchet_s144p245", "11 test modules"),
+        ("test_module_docstring_prod_ratchet_s144p633", "17 test modules"),
+        ("test_arg003_s605_d402_zero_ratchet_s144p639", "3 test modules"),
     ],
 )
 def test_a_dated_test_modules_phrase_is_kept_once_by_name(
@@ -166,7 +189,8 @@ def test_a_title_saying_held_at_zero_has_an_empty_baseline(stem: str) -> None:
     module = importlib.import_module(f"tests.{stem}")
     title = (module.__doc__ or "").strip().splitlines()[0]
     if "held at zero" in title:
-        assert module._BASELINE == {}, f"{stem} says held at zero but its _BASELINE holds {sorted(module._BASELINE)}"
+        # ``not`` and not ``== {}``: p639 and p642 hold a set, and an empty set never equals ``{}``.
+        assert not module._BASELINE, f"{stem} says held at zero but its _BASELINE holds {sorted(module._BASELINE)}"
 
 
 def test_p122_and_p123_no_longer_list_baseline_rows_their_baseline_does_not_hold() -> None:
@@ -207,3 +231,27 @@ def test_a_slice3_docstring_names_every_row_its_baseline_holds(stem: str) -> Non
     doc = module.__doc__ or ""
     for path in module._BASELINE:
         assert f"``{path}``" in doc, f"{stem} does not name its baseline row {path}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "stale"),
+    [
+        ("test_up007_union_annotation_zero_ratchet_s144p642", "bar one named file"),
+        ("test_up007_union_annotation_zero_ratchet_s144p642", "the one baseline entry"),
+        ("test_module_docstring_prod_ratchet_s144p633", "The one baseline row"),
+        ("test_arg003_s605_d402_zero_ratchet_s144p639", "The baseline is empty"),
+    ],
+)
+def test_a_slice4_docstring_no_longer_says_how_many_rows_its_baseline_holds(stem: str, stale: str) -> None:
+    # "one baseline row" puts "baseline" between the count and the noun, so no detector reads it; this pins the
+    # slice-4 rewording by text instead.
+    module = importlib.import_module(f"tests.{stem}")
+    assert stale not in " ".join((module.__doc__ or "").split()), f"{stem} still says {stale!r}"
+
+
+def test_p642_docstring_names_the_row_its_baseline_holds() -> None:
+    module = importlib.import_module("tests.test_up007_union_annotation_zero_ratchet_s144p642")
+    assert module._BASELINE, "p642 holds no baseline row, so this pin reads nothing"
+    doc = module.__doc__ or ""
+    for path in module._BASELINE:
+        assert f"``{path}``" in doc, f"p642 does not name its baseline row {path}"
