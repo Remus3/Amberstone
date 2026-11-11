@@ -458,7 +458,7 @@ _OFFCLASS_EXEMPT_CACHE: Optional[dict[str, frozenset[str]]] = None
 
 
 def _load_offclass_exemptions() -> dict[str, frozenset[str]]:
-    """champion key (DDragon id / name) -> frozenset of exempt item names.
+    """Map champion key (DDragon id / name) -> frozenset of exempt item names.
 
     Loaded once and cached. Fail-soft to ``{}`` on any read / parse error so the
     seam degrades to a no-op rather than raising.

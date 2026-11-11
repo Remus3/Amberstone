@@ -103,6 +103,13 @@ lowercase identifier, so the baseline is now 7 sites (agents/daemon_slayer/rank.
 is production DS engine code and stays with the ds lane, and the three census modules lane/queue edits are left for
 after it lands).
 
+Sixteenth slice (S144-P-706): agents/daemon_slayer/rank.py (one site, _load_offclass_exemptions) opens with "Map
+champion key ... -> ..." instead of the lowercase identifier ``champion``, so the baseline is now 6 sites. The module
+is not on any lane branch (``git diff main...lane/<x>`` is empty for it on every lane), and the edit is docstring text
+only (ast.dump equal with docstrings blanked), so ENGINE_VERSION and every route are unchanged. What stays: the
+three census modules lane/queue edits, and the PKG-owned ``ops/launcher/updater.py``,
+``tests/test_launcher_update_hardening_pkg6b.py`` and ``tools/build_portable.py``.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -132,7 +139,6 @@ _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks: a new finding fails, and an entry that stops offending (or
 # offends less) fails test_baseline_is_exact.
 _BASELINE = {
-    "agents/daemon_slayer/rank.py": 1,
     "ops/launcher/updater.py": 1,
     "tests/test_dynamic_load_census_s144p342.py": 1,
     "tests/test_launcher_update_hardening_pkg6b.py": 1,
