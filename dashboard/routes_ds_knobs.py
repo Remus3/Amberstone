@@ -44,10 +44,16 @@ Request shape:
   items        : comma-separated owned-item ids (the build-so-far). Blank
                  entries skipped; ranker scores the next slot on top.
   target_armor : optional float override. Omitted -> auto curve for mode.
+                 Clamped to [0, _RESIST_MAX] (S144-T-937).
   target_mr    : optional float override. Omitted -> auto curve for mode.
-  budget       : optional int gold cap. Omitted / <=0 -> no cap.
+                 Clamped to [0, _RESIST_MAX] (S144-T-937).
+  budget       : optional int gold cap. Omitted / <=0 -> no cap; above
+                 _BUDGET_MAX also reads as no cap (S144-T-937).
   fight_length : optional float seconds. Omitted / blank / <=0 -> no reweight.
+                 Clamped to at most _FIGHT_LENGTH_MAX_S (S144-T-936).
   level        : optional int 1..18 (default 11). Clamped.
+  Every numeric knob is parsed from ASCII text only; non-ASCII digits read
+  as absent (S144-T-937).
 
 Response shape:
   {
@@ -76,17 +82,31 @@ Response shape:
 Failure modes:
   - 400  champion param literally missing OR present-but-blank, or a mode
          outside the supported set (fixed text plus the supported list,
-         RM-1330).
+         RM-1330). The mode is upper-cased only when it is ASCII, so a
+         Unicode case-fold (U+017F) never reads as SR (S144-T-939).
+  - 400  "champion invalid" when the champion is not a DDragon-id shape
+         (ASCII letter, then letters / digits, at most 32), and "unknown
+         champion" when the snapshot has no such id (S144-T-938). Both are
+         fixed text: the caller's value is never echoed or logged.
+  - 400  "items invalid" when a non-blank item entry is not 1-8 ASCII
+         digits (S144-T-940).
   - 200  ok=false reason=no_rows when the ranker returns zero candidates
          (e.g. budget so low nothing qualifies, or a Yunara-in-ARAM
          zero-multiplier build).
   - 503  rank_items / DataSnapshot import or compute fails.
 
+A ranked row whose delta_dps / new_dps / gold / effective_score is not finite
+is dropped, so the reply is always strict JSON (S144-T-936); a reply that
+loses every row reads ok=false reason=no_rows.
+
 5-min TTL in-process cache keyed on (champion, mode, sorted items,
 target_armor, target_mr, budget, fight_length, level). Mirrors
 routes_cc_conditional_pressure cache discipline, bounded at ``_CACHE_MAX`` entries
 with expired entries dropped on write (RM-1329: the key carries
-free-form floats, so it is not a closed set).
+free-form floats, so it is not a closed set). Entry ages run on
+time.monotonic() and elapsed_ms on time.perf_counter(), so a wall-clock
+step neither keeps an entry past its TTL nor reports a negative elapsed_ms
+(S144-T-941).
 
 Don't-redo:
   * This route uses ``rank_items`` (in-process DPS scorer) NOT
@@ -108,6 +128,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
@@ -137,6 +158,24 @@ _SNAPSHOT_LOCK = threading.Lock()
 _DEFAULT_LEVEL = 11
 _DEFAULT_TOP_N = 8
 
+# S144-T-938 / S144-T-940: the query shape is checked at the trust boundary,
+# before the snapshot load and the engine call (the routes_damage_mix
+# S144-T-595 shapes). re.ASCII plus explicit classes keep Unicode digits and
+# letters out. Every champion id in the live snapshot matches _CHAMP_ID_RE.
+_CHAMP_ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}", re.ASCII)
+_ITEM_ID_RE = re.compile(r"[0-9]{1,8}", re.ASCII)
+
+# S144-T-936 / S144-T-937: bounds on the operator knobs. The panel's own
+# inputs stop at 500 resist, 20000 gold and 120 s; these leave headroom for a
+# hand-typed URL while keeping every echoed and ranked figure finite and sane.
+_RESIST_MAX = 1000.0
+_BUDGET_MAX = 100_000
+_FIGHT_LENGTH_MAX_S = 600.0
+
+
+class _UnknownChampion(LookupError):
+    """The champion id is well-formed but absent from the DS snapshot."""
+
 
 def _get_snapshot():
     """Lazy-load + memoize the DS DataSnapshot (current.txt patch)."""
@@ -160,6 +199,10 @@ def _parse_item_list(raw: str) -> list[str]:
 
     Filtering here rather than at the call site keeps the build-complete gate,
     the cache key and the ranker call reading one identical list.
+
+    Returns None when a non-blank entry is not 1-8 ASCII digits
+    (S144-T-940): a junk id used to count as an owned slot, so six of them
+    answered build_complete, and fullwidth digits passed ``str.strip``.
     """
     if not raw:
         return []
@@ -167,9 +210,22 @@ def _parse_item_list(raw: str) -> list[str]:
     out: list[str] = []
     for part in raw.split(","):
         s = part.strip()
-        if s and s not in NON_INVENTORY_IDS:
+        if not s:
+            continue
+        if not _ITEM_ID_RE.fullmatch(s):
+            return None
+        if s not in NON_INVENTORY_IDS:
             out.append(s)
     return out
+
+
+def _ascii_text(raw) -> str:
+    """The stripped knob text, or "" when absent or not ASCII (S144-T-937:
+    ``float()`` and ``int()`` read Arabic-Indic and fullwidth digits)."""
+    if not isinstance(raw, str):
+        return ""
+    s = raw.strip()
+    return s if s.isascii() else ""
 
 
 def _parse_float(raw: str):
@@ -179,9 +235,7 @@ def _parse_float(raw: str):
     request recomputes + inserts a fresh entry) and both serialize to
     non-standard JSON (NaN / Infinity) that browser JSON.parse rejects.
     """
-    if raw is None:
-        return None
-    s = raw.strip()
+    s = _ascii_text(raw)
     if not s:
         return None
     try:
@@ -192,32 +246,75 @@ def _parse_float(raw: str):
 
 
 def _parse_budget(raw: str):
-    """Parse an optional gold cap; None when blank / non-numeric / <=0.
+    """Parse an optional gold cap; None when blank / non-numeric / <=0, and
+    None (uncapped) above ``_BUDGET_MAX`` - no build costs that much, so the
+    cap is a no-op there, and a 1e300 cap echoed a 301-digit integer
+    (S144-T-937).
 
     OverflowError covers int(float('inf')) - pre-fix budget=inf escaped to
     the outer 500 handler.
     """
-    if raw is None:
-        return None
-    s = raw.strip()
+    s = _ascii_text(raw)
     if not s:
         return None
     try:
         b = int(float(s))
     except (TypeError, ValueError, OverflowError):
         return None
-    return b if b > 0 else None
+    return b if 0 < b <= _BUDGET_MAX else None
 
 
 def _parse_level(raw: str) -> int:
     """Parse the champion level; clamp [1, 18]; fall to default."""
-    if not raw:
+    s = _ascii_text(raw)
+    if not s:
         return _DEFAULT_LEVEL
     try:
-        lv = int(float(raw))
+        lv = int(float(s))
     except (TypeError, ValueError, OverflowError):
         return _DEFAULT_LEVEL
     return max(1, min(18, lv))
+
+
+def _clamp_resist(v):
+    """Clamp a resist override into [0, _RESIST_MAX]; None stays None
+    (S144-T-937: 1e300 was echoed and ranked against as given)."""
+    if v is None:
+        return None
+    return min(_RESIST_MAX, max(0.0, v))
+
+
+def _clamp_fight_length(v):
+    """None for absent / non-positive (the byte-identical no-reweight
+    default), else at most ``_FIGHT_LENGTH_MAX_S`` (S144-T-936: 1e308 made
+    effective_score overflow to inf, emitted as bare ``Infinity``)."""
+    if v is None or v <= 0.0:
+        return None
+    return min(_FIGHT_LENGTH_MAX_S, v)
+
+
+def _finite_row(r):
+    """The reply row for ranked item ``r``, or None when any figure is not
+    finite (S144-T-936): json.dumps writes NaN / Infinity, which browser
+    JSON.parse rejects, so one bad candidate used to break the whole panel."""
+    try:
+        delta = float(r.delta_dps)
+        new = float(r.new_dps)
+        gold = float(r.gold)
+        eff = float(r.effective_score)
+    except (TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) for v in (delta, new, gold, eff)):
+        return None
+    return {
+        "item_id":         r.item_id,
+        "name":            r.item_name,
+        "delta_dps":       round(delta, 1),
+        "new_dps":         round(new, 1),
+        "gold":            int(gold),
+        "scorer":          "dps",
+        "effective_score": round(eff, 1),
+    }
 
 
 def _cache_key(champion, mode, items, armor, mr, budget, level,
@@ -273,8 +370,12 @@ def _compute(champion, mode, items, level, armor_override, mr_override,
     """Build the response payload from scratch (no cache)."""
     from agents.daemon_slayer.rank import rank_items
 
-    knobs = _resolve_knobs(mode, level, armor_override, mr_override)
     snapshot = _get_snapshot()
+    # S144-T-938: a well-formed but unknown id is the caller's error, not an
+    # engine fault - it used to surface as 503 "DS engine compute failed".
+    if champion not in snapshot.champions:
+        raise _UnknownChampion
+    knobs = _resolve_knobs(mode, level, armor_override, mr_override)
     result = rank_items(
         snapshot,
         champion_id=champion,
@@ -288,18 +389,12 @@ def _compute(champion, mode, items, level, armor_override, mr_override,
         sort_by="delta",
         fight_length=fight_length,
     )
-    rows = [
-        {
-            "item_id":         r.item_id,
-            "name":            r.item_name,
-            "delta_dps":       round(float(r.delta_dps), 1),
-            "new_dps":         round(float(r.new_dps), 1),
-            "gold":            int(r.gold),
-            "scorer":          "dps",
-            "effective_score": round(float(r.effective_score), 1),
-        }
-        for r in result.ranked
-    ]
+    rows = [row for row in (_finite_row(r) for r in result.ranked)
+            if row is not None]
+    dropped = len(result.ranked) - len(rows)
+    if dropped:
+        log.warning("api/ds-knobs: dropped %d ranked row(s) with a "
+                    "non-finite figure", dropped)
     if not rows:
         return {
             "ok":       False,
@@ -336,9 +431,15 @@ def _compute(champion, mode, items, level, armor_override, mr_override,
     }
 
 
+def _elapsed_ms(t0: float) -> int:
+    """Milliseconds since ``t0`` on the perf_counter clock, never negative
+    (S144-T-941: the wall clock gave a negative figure after a step back)."""
+    return max(0, int((time.perf_counter() - t0) * 1000))
+
+
 def _serve_ds_knobs(h) -> None:
     """GET /api/ds-knobs handler."""
-    t0 = time.time()
+    t0 = time.perf_counter()
     try:
         qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
         champion = (qs.get("champion") or [""])[0].strip()
@@ -348,8 +449,18 @@ def _serve_ds_knobs(h) -> None:
                 "error": "champion param required",
             }).encode("utf-8"), "application/json")
             return
+        if not _CHAMP_ID_RE.fullmatch(champion):
+            # S144-T-938: a fixed line, never the caller's value.
+            h._send(400, json.dumps({
+                "ok":    False,
+                "error": "champion invalid",
+            }).encode("utf-8"), "application/json")
+            return
 
-        mode = (qs.get("mode") or ["SR"])[0].strip().upper() or "SR"
+        mode_raw = (qs.get("mode") or ["SR"])[0].strip()
+        # S144-T-939: ASCII first - Unicode upper-casing maps U+017F (long s)
+        # to "S", so U+017F followed by "r" used to read as SR.
+        mode = (mode_raw.upper() or "SR") if mode_raw.isascii() else ""
         if mode not in _SUPPORTED_MODES:
             h._send(400, json.dumps({
                 "ok":        False,
@@ -359,15 +470,22 @@ def _serve_ds_knobs(h) -> None:
             }).encode("utf-8"), "application/json")
             return
         items = _parse_item_list((qs.get("items") or [""])[0].strip())
-        armor_override = _parse_float((qs.get("target_armor") or [""])[0])
-        mr_override = _parse_float((qs.get("target_mr") or [""])[0])
+        if items is None:
+            h._send(400, json.dumps({
+                "ok":    False,
+                "error": "items invalid",
+            }).encode("utf-8"), "application/json")
+            return
+        armor_override = _clamp_resist(
+            _parse_float((qs.get("target_armor") or [""])[0]))
+        mr_override = _clamp_resist(
+            _parse_float((qs.get("target_mr") or [""])[0]))
         budget = _parse_budget((qs.get("budget") or [""])[0])
-        fight_length = _parse_float((qs.get("fight_length") or [""])[0])
         # Non-positive fight_length means "no reweight" -> normalize to None so
         # the cache key + echoed knob reflect the byte-identical default path.
-        if fight_length is not None and fight_length <= 0.0:
-            fight_length = None
-        level = _parse_level((qs.get("level") or [""])[0].strip())
+        fight_length = _clamp_fight_length(
+            _parse_float((qs.get("fight_length") or [""])[0]))
+        level = _parse_level((qs.get("level") or [""])[0])
 
         # A full build has no open slot to rank a next item into - rank_items
         # raises ValueError for it. That is a normal late-game state, not a
@@ -383,7 +501,7 @@ def _serve_ds_knobs(h) -> None:
                 "rows":       [],
                 "count":      0,
                 "cached":     False,
-                "elapsed_ms": int((time.time() - t0) * 1000),
+                "elapsed_ms": _elapsed_ms(t0),
             }).encode("utf-8"), "application/json")
             return
 
@@ -391,20 +509,26 @@ def _serve_ds_knobs(h) -> None:
             champion, mode, items, armor_override, mr_override,
             budget, level, fight_length,
         )
-        now = time.time()
+        now = time.monotonic()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)
             if cached and (now - cached[0]) < _CACHE_TTL_S:
                 payload = dict(cached[1])
                 payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
+                payload["elapsed_ms"] = _elapsed_ms(t0)
+                h._send(200, json.dumps(payload, allow_nan=False)
+                        .encode("utf-8"), "application/json")
                 return
 
         try:
             payload = _compute(champion, mode, items, level, armor_override,
                                mr_override, budget, fight_length)
+        except _UnknownChampion:
+            h._send(400, json.dumps({
+                "ok":    False,
+                "error": "unknown champion",
+            }).encode("utf-8"), "application/json")
+            return
         except ImportError as exc:
             log.warning("api/ds-knobs import: %s", exc)
             h._send(503, json.dumps({
@@ -423,8 +547,8 @@ def _serve_ds_knobs(h) -> None:
         _cache_put(key, now, payload)
 
         payload["cached"] = False
-        payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-        h._send(200, json.dumps(payload).encode("utf-8"),
+        payload["elapsed_ms"] = _elapsed_ms(t0)
+        h._send(200, json.dumps(payload, allow_nan=False).encode("utf-8"),
                 "application/json")
 
     except Exception as exc:  # noqa: BLE001
