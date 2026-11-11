@@ -6489,6 +6489,18 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   real SR laning ticks -> `hz_shadow_report.py` -> operator OK. NOTE: the gate was de-biased twice
   since (LEDGER 844 drop macro/objective native ticks; LEDGER 854 dead-player exclusion), so re-run
   before quoting a number.
+  **RE-RUN (lane 9 s144 cycle 162, 2026-11-11, source read at `42ccc2a04`; S144-G-157; NOT a tick).**
+  `python tools/hz_shadow_report.py --json` over the main checkout's gitignored
+  `data/hz_choice_shadow.jsonl` and `data/hz_build_shadow.jsonl` (read-only; the newest row in both
+  is dated 2026-08-02): laning 0.4221 over 8900 comparable covered (coverage 0.9329; SR 0.6489
+  n=3042, ARAM 0.3027 n=5818, Arena 0.5833 n=36, client 0.25 n=4) / build 0.6108 over 7423 (coverage 0.9885, 486 games). Both stay
+  below 0.70. The move from 0.4709 / 0.6598 mixes the two de-biasing passes with the games accrued
+  2026-07-05 to 2026-08-02 (not separated here); no row has accrued since 2026-08-02. Do not quote
+  0.4709 / 0.6598 forward. The laning flip half of
+  this row is RETIRED: `docs/adr/ADR-013-laning-verdict-flip-retired.md` header, "Supersedes the flip
+  half of RM-09 / G7-01" (the verdict carries 0.039 pct of the label entropy). Accruing more SR
+  laning ticks cannot re-open it; ADR-013's re-open route is offline
+  (`tools/laning_verdict_information_probe.py`).
 - **G7-02** (was G2) HZ Lane-B build-order flip gate - **HOLD.** **SETTLED HEADLESS 2026-07-18: the
   row's stated HEADLESS PREREQ is ALREADY MET and its caveat was wrong. No SR build-order table is at
   1.186.0.** Measured `engine_version` per table:
@@ -7043,6 +7055,34 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   SOURCE: LEDGER 799 + 809.
 - **G7-16** `[HOLD]` (was G15) HZ-A v4 laning-table regen + shadow validation - blocked on a real ALIVE
   laning tick existing (zero today) + the 190MB monolith-vs-shard commit decision. SOURCE: BACKLOG.md:54.
+  **AGE RE-CHECK (lane 9 s144 cycle 162, 2026-11-11, source read at `42ccc2a04`; S144-G-157; NOT a
+  tick). Both blockers have aged out and the row's purpose was retired on 2026-08-06: CANDIDATE for
+  "Not actually live-gated" as SUPERSEDED (a human moves it; not struck here).** (1) "Zero ALIVE
+  laning ticks" is FALSE. `python tools/hz_shadow_report.py --json` over the main checkout's gitignored
+  `data/hz_choice_shadow.jsonl` (read-only; 58806 rows, `ts` 2026-06-11 to 2026-08-02) counts 8900
+  comparable covered laning ticks with dead / respawn, policy-disabled and macro / objective native
+  ticks excluded (`_is_non_laning_native_state`, `tools/hz_shadow_report.py:292`, skip at `:437`):
+  SR 3042, ARAM 5818, Arena 36, client 4. On the strictest reading (SR, bands L2 / L6 only) it is
+  still 1389, against the spec's 0/0; the newest comparable SR tick is 2026-07-12. The stale source is spec Blocker 1 (`docs/specs/LANE_A_SCENARIO_PRECOMPUTE_SPEC.md`
+  section 10 item 1, the 2026-06-16 0/0 figure). (2) The 190 MB monolith-vs-shard decision is moot.
+  `docs/adr/ADR-013-laning-verdict-flip-retired.md` (2026-08-06) retired the laning-verdict flip the v4
+  tables were built to feed (verdict MI 0.039 pct of label entropy; the fresh engine itself straddles
+  0.50 at L6 and L11, section "The regen has no headroom to recover"), says the ~190 MB/mode v4 regen
+  "stops being owed *to this row*" (`:240`, the RM-155 row, not this one) and orders "do not build
+  the v4 regen to fix the score" (`:284`). `docs/adr/ADR-014-aram-laning-table-known-wrong-not-regenerated.md`
+  (`:171-184`) records that ADR-013 removed the benefit side too ("a corrected table has nowhere to
+  go that a wrong one does not"), and adds the schema wall: the
+  generator emits only `laning_scenarios/v4` and every shipped table is v3, so a one-mode regen lands
+  v4 beside v3 siblings. Measured today: the 7 tracked tables still end in
+  `"schema":"laning_scenarios/v3"` (65.6 to 67.0 MB each, patches 16.11.1 / 16.12.1 / 16.13.1) against
+  the live patch 16.22.1 (`data/daemon_slayer/current.txt`), served through the prior-patch fallback.
+  (3) SOURCE drifted: `BACKLOG.md:54` is now RM-2054; the row is `BACKLOG.md:2092` ("HZ-A Lane A v4
+  laning-scenario data-table regen"), which predates ADR-013 and still says the tables "cannot be
+  shadow-validated until a real ALIVE laning tick exists". No game answers either open question
+  (regen at all; monolith vs shard). The offline re-open route is ADR-013's own:
+  `tools/laning_verdict_information_probe.py` reporting `finding: verdict_carries_signal`. Corpus
+  idle: no SR or ARAM row since 2026-08-02 (the G7-11 DS-coach hints log stopped the same day), so
+  nothing has accrued to G7-01 either.
 - **G7-17** (was G17) R76 Arena deterministic-coach shadow flip gate - **RAIL RE-RUN 2026-07-18; FLIP
   CONTRAINDICATED.** **CORRECTION: the row's "the file is now ~952 KB, this rail may now be readable"
   growth inference was WRONG.** The file has NOT grown - `data/arena_coach_shadow.jsonl` is 952,382
