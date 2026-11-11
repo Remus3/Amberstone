@@ -39,12 +39,34 @@ RM-1215: an OBS reply with no frame now names its reason too (no reply,
 source missing, request refused, bad payload), so only a grab that names
 no reason at all still reports nothing.
 
+s144 true-audit (S144-T-911..918), every bound below measured, not assumed:
+  * the round trip never goes through a system proxy (`proxy=None`); an
+    HTTP_PROXY in the environment used to carry the loopback hop to OBS
+    through that proxy and fail every fetch;
+  * a reply may be up to `_MAX_MESSAGE_BYTES`: the websockets default of
+    1 MiB closed the connection on a native-resolution screenshot;
+  * `frame_timeout_s` and a caller's `timeout_s` are finite and clamped to
+    [_MIN_TIMEOUT_S, _MAX_TIMEOUT_S]; junk or non-finite reads the default;
+  * `frame_max_age_s` is finite and clamped to [0, _MAX_AGE_CAP_S], so an
+    old keep-warm frame (a previous game's) is never served as current;
+  * host, port, password and width are validated before any connect - a
+    junk host or port is the "error" reason with no network touched, a
+    JSON-integer password is its decimal text, a junk width is native;
+  * only a JSON `true` turns `frame_source` on (fail-closed: the string
+    "false" used to turn it ON);
+  * at most `_MAX_INFLIGHT` one-shot workers run at once; a call past the
+    cap reports "timeout" at once instead of stacking another thread, and
+    an abandoned worker's closing handshake waits `_CLOSE_TIMEOUT_S`.
+
 ASCII only (repo hard rule). No em-dashes.
 """
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
+import math
+import re
 import threading
 import time
 
@@ -54,6 +76,22 @@ _DEFAULT_TIMEOUT_S = 1.5
 _DEFAULT_MAX_AGE_S = 3.0
 _JOIN_GRACE_S = 0.75      # extra headroom over timeout_s when joining the worker
 _CFG_TTL_S = 5.0          # config re-read cadence (disk JSON is cheap but not free)
+
+# S144-T-913 / 914: config and caller numbers are clamped, never taken raw.
+_MIN_TIMEOUT_S = 0.05
+_MAX_TIMEOUT_S = 5.0      # the publisher's own handshake bound is 5 s
+_MAX_AGE_CAP_S = 30.0
+_OPEN_TIMEOUT_CAP_S = 4.0  # same opening-handshake bound as the publisher loop
+# S144-T-917 / 918: abandoned workers are capped and die quickly.
+_MAX_INFLIGHT = 2
+_CLOSE_TIMEOUT_S = 1.0
+# S144-T-912: a native-resolution JPEG, base64-encoded inside JSON, passes
+# the websockets default 1 MiB cap; 32 MiB still bounds a hostile peer.
+_MAX_MESSAGE_BYTES = 32 * 1024 * 1024
+_DEFAULT_HOST = "127.0.0.1"
+_DEFAULT_PORT = 4455
+_DEFAULT_SOURCE = "Game Capture"
+_HOSTNAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
 
 # RM-1214: why a flag-on get_obs_frame returned None. "ws_error" = the
 # websocket round trip raised (OBS down, refused, closed, identify timed
@@ -95,6 +133,147 @@ def _notify(on_failure, reason: str) -> None:
         _log.debug("obs frame on_failure hook raised", exc_info=True)
 
 
+def _finite(raw, default: float) -> float:
+    """`raw` as a finite float, else `default`. A bool is junk, not 0/1."""
+    if isinstance(raw, bool):
+        return default
+    try:
+        val = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return val if math.isfinite(val) else default
+
+
+def _clamp_timeout(raw) -> float:
+    """S144-T-913: a fetch timeout in [_MIN_TIMEOUT_S, _MAX_TIMEOUT_S]."""
+    val = _finite(raw, _DEFAULT_TIMEOUT_S)
+    return min(max(_MIN_TIMEOUT_S, val), _MAX_TIMEOUT_S)
+
+
+def _clamp_max_age(raw) -> float:
+    """S144-T-914: a keep-warm max age in [0, _MAX_AGE_CAP_S]."""
+    val = _finite(raw, _DEFAULT_MAX_AGE_S)
+    return min(max(0.0, val), _MAX_AGE_CAP_S)
+
+
+def _flag_on(cfg) -> bool:
+    """S144-T-916: only a JSON `true` turns the frame source on."""
+    return isinstance(cfg, dict) and cfg.get("frame_source") is True
+
+
+def _host_part(raw) -> "str | None":
+    """URL host part for a configured host, or None when it is unusable.
+    A hostname or IPv4 literal stays as written; an IPv6 literal (with or
+    without brackets) is bracketed. Anything that could re-shape the URL
+    (a slash, an "@", whitespace, a query) is refused."""
+    if not isinstance(raw, str):
+        return None
+    host = raw
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    if ":" in host:
+        try:
+            return f"[{ipaddress.IPv6Address(host).compressed}]"
+        except ValueError:
+            return None
+    if _HOSTNAME_RE.fullmatch(host):
+        return host
+    return None
+
+
+def _port_number(raw) -> "int | None":
+    """A TCP port 1..65535 from an int, an integral float or a digit string."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, float):
+        if not (math.isfinite(raw) and raw.is_integer()):
+            return None
+        raw = int(raw)
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if not (text.isascii() and text.isdigit()):
+            return None
+        raw = int(text)
+    if not isinstance(raw, int) or not 1 <= raw <= 65535:
+        return None
+    return raw
+
+
+def _password_text(raw) -> str:
+    """The OBS password as text. A JSON integer (an all-digit password typed
+    without quotes) is its decimal text; null and any other shape is no
+    password, so a password-protected OBS refuses the identify ("auth")."""
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return str(raw)
+    return ""
+
+
+def _frame_width(raw) -> int:
+    """Requested screenshot width; junk, non-finite or negative is 0 (native)."""
+    if isinstance(raw, bool):
+        return 0
+    try:
+        width = int(raw or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return max(0, width)
+
+
+def _conn_params(cfg: dict) -> "tuple[str, str, str, int] | None":
+    """(url, password, source name, width) from the obs block, or None when
+    the host or port is unusable (S144-T-915) - checked before any connect."""
+    host = _host_part(cfg.get("host", _DEFAULT_HOST))
+    port = _port_number(cfg.get("port", _DEFAULT_PORT))
+    if host is None or port is None:
+        return None
+    source = cfg.get("frame_source_name")
+    if not isinstance(source, str) or not source.strip():
+        source = _DEFAULT_SOURCE
+    return (f"ws://{host}:{port}", _password_text(cfg.get("password", "")),
+            source, _frame_width(cfg.get("frame_width", 0)))
+
+
+def _connect_kwargs(timeout_s) -> dict:
+    """websockets.connect options for the one-shot round trip (S144-T-911,
+    912, 918): no system proxy, a frame-sized message cap, a bounded open
+    and a short close so an abandoned worker does not linger."""
+    return {
+        "open_timeout": min(_clamp_timeout(timeout_s), _OPEN_TIMEOUT_CAP_S),
+        "close_timeout": _CLOSE_TIMEOUT_S,
+        "max_size": _MAX_MESSAGE_BYTES,
+        "proxy": None,
+    }
+
+
+_inflight_lock = threading.Lock()
+_inflight = 0
+
+
+def _inflight_count() -> int:
+    """How many one-shot workers are running now (S144-T-917)."""
+    with _inflight_lock:
+        return _inflight
+
+
+def _take_slot() -> bool:
+    """Claim one of the `_MAX_INFLIGHT` worker slots; False when all are taken."""
+    global _inflight
+    with _inflight_lock:
+        if _inflight >= _MAX_INFLIGHT:
+            return False
+        _inflight += 1
+        return True
+
+
+def _release_slot() -> None:
+    """Give a worker slot back (the worker's own `finally`)."""
+    global _inflight
+    with _inflight_lock:
+        _inflight = max(0, _inflight - 1)
+
+
 _cfg_lock = threading.Lock()
 _cfg_cache: dict = {"cfg": None, "mono": 0.0}
 
@@ -125,9 +304,10 @@ def _reset_for_tests() -> None:
 
 
 def obs_frame_source_enabled() -> bool:
-    """True only when config `obs.frame_source` is truthy. Fail-CLOSED."""
+    """True only when config `obs.frame_source` is JSON `true` (S144-T-916).
+    Fail-CLOSED: any other value, a string included, is off."""
     try:
-        return bool(_get_obs_cfg().get("frame_source"))
+        return _flag_on(_get_obs_cfg())
     except Exception:  # noqa: BLE001
         return False
 
@@ -146,20 +326,19 @@ def get_obs_frame(timeout_s: "float | None" = None,
     flag off, a served frame, or a grab that returned nothing and named no
     reason. An OBS reply without a frame is a failure since RM-1215 and
     names its `GRAB_FAILURES` reason. A raising hook is swallowed.
+
+    `timeout_s` and the config numbers are clamped (S144-T-913 / 914): a
+    junk or non-finite value reads the default, a huge one the cap.
     """
     try:
         cfg = _get_obs_cfg()
-        if not cfg.get("frame_source"):
+        if not _flag_on(cfg):
             return None
         if timeout_s is None:
-            try:
-                timeout_s = float(cfg.get("frame_timeout_s", _DEFAULT_TIMEOUT_S))
-            except (TypeError, ValueError):
-                timeout_s = _DEFAULT_TIMEOUT_S
-        try:
-            max_age_s = float(cfg.get("frame_max_age_s", _DEFAULT_MAX_AGE_S))
-        except (TypeError, ValueError):
-            max_age_s = _DEFAULT_MAX_AGE_S
+            timeout_s = cfg.get("frame_timeout_s", _DEFAULT_TIMEOUT_S)
+        timeout_s = _clamp_timeout(timeout_s)
+        max_age_s = _clamp_max_age(
+            cfg.get("frame_max_age_s", _DEFAULT_MAX_AGE_S))
         from core import obs_publisher as _pub
         data = _pub.peek_frame(max_age_s=max_age_s)
         if data:
@@ -182,7 +361,16 @@ def _fetch_once(cfg: dict, timeout_s: float) -> "bytes | _FetchFailure | None":
 
     Returns bytes, None (OBS answered with no frame) or a `_FetchFailure`
     (RM-1214): "timeout" for an abandoned worker, "error" when the worker
-    or the thread machinery raised, else the round trip's own reason."""
+    or the thread machinery raised, else the round trip's own reason.
+
+    S144-T-917: at most `_MAX_INFLIGHT` workers run at once. While that
+    many are still running (OBS hung, earlier workers abandoned) the call
+    reports "timeout" at once instead of stacking another thread."""
+    timeout_s = _clamp_timeout(timeout_s)
+    if not _take_slot():
+        _log.debug("OBS frame fetch: %d one-shot workers still running",
+                   _MAX_INFLIGHT)
+        return _FetchFailure("timeout")
     box: dict = {}
 
     def _worker() -> None:
@@ -190,14 +378,17 @@ def _fetch_once(cfg: dict, timeout_s: float) -> "bytes | _FetchFailure | None":
             box["data"] = asyncio.run(_fetch_async(cfg, timeout_s))
         except Exception:  # noqa: BLE001
             box["data"] = _FetchFailure("error")
+        finally:
+            _release_slot()
 
     try:
         t = threading.Thread(target=_worker, name="obs-frame-oneshot",
                              daemon=True)
         t.start()
-        t.join(timeout=max(0.05, float(timeout_s)) + _JOIN_GRACE_S)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - any start failure must free the slot
+        _release_slot()
         return _FetchFailure("error")
+    t.join(timeout=timeout_s + _JOIN_GRACE_S)
     if "data" not in box:
         return _FetchFailure("timeout" if t.is_alive() else "error")
     return box["data"]
@@ -211,25 +402,26 @@ async def _fetch_async(cfg: dict,
     identify, "ws_error" when the round trip raised (RM-1214), or the
     grab's own `GRAB_FAILURES` reason (RM-1215: no_reply, source_missing,
     request_failed, bad_payload); a success also warms the keep-warm slot
-    (inside grab_source_screenshot)."""
+    (inside grab_source_screenshot).
+
+    S144-T-915: an unusable host or port is "error" before any connect."""
+    timeout_s = _clamp_timeout(timeout_s)
+    try:
+        params = _conn_params(cfg)
+    except (AttributeError, TypeError):  # a non-dict cfg; never raises
+        params = None
+    if params is None:
+        _log.debug("OBS frame fetch: unusable host or port in the obs config")
+        return _FetchFailure("error")
+    url, password, source, width = params
     try:
         import websockets
 
         from core import obs_publisher as _pub
-        host = cfg.get("host", "127.0.0.1")
-        port = int(cfg.get("port", 4455))
-        password = cfg.get("password", "") or ""
-        source = str(cfg.get("frame_source_name") or "Game Capture")
-        try:
-            width = int(cfg.get("frame_width", 0) or 0)
-        except (TypeError, ValueError):
-            width = 0
-        url = f"ws://{host}:{port}"
-        open_to = min(max(0.05, float(timeout_s)), 4.0)
-        async with websockets.connect(url, open_timeout=open_to) as ws:
+        async with websockets.connect(url, **_connect_kwargs(timeout_s)) as ws:
             ok = await asyncio.wait_for(
                 _pub.OBSPublisher()._identify(ws, password),
-                timeout=max(0.05, float(timeout_s)))
+                timeout=timeout_s)
             if not ok:
                 _log.debug("OBS frame fetch: identify failed")
                 return _FetchFailure("auth")
