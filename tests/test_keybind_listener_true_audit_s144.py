@@ -504,7 +504,7 @@ def test_import_does_not_configure_the_root_logger():
             "print(len(logging.getLogger().handlers))\n")
     out = subprocess.run(
         [sys.executable, "-c", code], cwd=str(REPO_ROOT), capture_output=True,
-        text=True, timeout=60,
+        text=True, timeout=60, check=False,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     assert out.returncode == 0, out.stderr[-2000:]
     assert out.stdout.strip() == "0"
