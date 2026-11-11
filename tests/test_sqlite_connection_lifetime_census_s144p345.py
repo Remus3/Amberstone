@@ -39,6 +39,7 @@ import re
 
 import pytest
 
+from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
@@ -270,14 +271,16 @@ def test_the_docstring_restates_no_count_of_the_site_dicts() -> None:
 
     The prose said "factory (34 calls in 32 files)" while ``_FACTORIES`` held 40 calls in 37 files, and "with-as (2 calls
     in 2 files)" while ``_WITH_AS_CEILING`` held 1: every lane that moves a site edits the dict and not the prose, so a
-    restated count goes stale (the S144-Q-140 / S144-Q-180 shape). A count spelled as a word is caught too.
+    restated count goes stale (the S144-Q-140 / S144-Q-180 shape). A count spelled as a word is caught too, past
+    twelve, and so is a running parenthetical (S144-Q-183: the shared detector).
     """
     doc = __doc__ or ""
     for name in ("``_WITH_AS_CEILING``", "``_FACTORIES``"):
         assert name in doc, f"the docstring must point at {name}, the dict that holds the sites"
-    count = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
-    stale = re.findall(rf"\b{count}\s+(?:sites|files|calls)\b", doc, flags=re.IGNORECASE)
+    stale = stale_counts(doc)
     assert not stale, f"the docstring restates a count its dicts already hold (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
 
 
 def test_every_module_name_the_docstring_cites_exists() -> None:

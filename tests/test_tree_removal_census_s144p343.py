@@ -33,6 +33,7 @@ from __future__ import annotations
 import ast
 import re
 
+from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
@@ -248,13 +249,16 @@ def test_the_docstring_restates_no_count_of_either_dict() -> None:
     """S144-Q-140: the module docstring names the two dicts as the live count and restates no number of its own.
 
     The prose said 43 files / 96 calls while _UNLINK_CEILING held 44 / 97, and 21 calls in 12 files while _TREE_SITES
-    held 23 in 13: every lane that moves a site edits the dict and not the prose, so a restated count goes stale.
+    held 23 in 13: every lane that moves a site edits the dict and not the prose, so a restated count goes stale. A
+    count spelled as a word and a running parenthetical are caught too (S144-Q-183: the shared detector).
     """
     doc = __doc__ or ""
     assert "_UNLINK_CEILING" in doc, "the docstring must point at the dict that holds the unlink counts"
     assert "_TREE_SITES" in doc, "the docstring must point at the dict that holds the tree-removal sites"
-    stale = re.findall(r"\b\d+\s+(?:production\s+|tree-removal\s+)?(?:files|calls)\b", doc)
+    stale = stale_counts(doc, qualifiers=("production", "tree-removal"))
     assert not stale, f"the docstring restates a count the dicts already hold (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
 
 
 def test_the_detector_flags_each_shape():

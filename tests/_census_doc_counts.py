@@ -1,0 +1,42 @@
+"""Find a count a census module's docstring restates instead of naming the dict that holds it.
+
+Five AST census files under ``tests/`` carry a guard that their module docstring restates no count of the dicts that
+hold their sites: ``test_process_global_mutator_census_s144p338.py`` and ``test_dynamic_load_census_s144p342.py`` and
+``test_machine_state_mutator_census_s144p344.py`` (``_SITES``), ``test_tree_removal_census_s144p343.py``
+(``_UNLINK_CEILING`` and ``_TREE_SITES``) and ``test_sqlite_connection_lifetime_census_s144p345.py``
+(``_WITH_AS_CEILING`` and ``_FACTORIES``). A lane that moves a site edits the dict and not the prose, so a count
+restated in the docstring goes stale (the S144-Q-140 / S144-Q-180 / S144-Q-181 shape). This module is the one detector
+those five guards share, so a widened word list reaches all of them at once (S144-Q-183: three of the five stopped at
+"twelve" and passed "seventy sites"). It makes no claim about any census that carries no such guard.
+
+- ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls" phrase, case-insensitive. The count
+  starts at a regex word boundary (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is) and
+  is a digit run or a number word: one to twelve, a word with at least one word character before a closing "teen"
+  (thirteen to nineteen, and also "canteen"; a bare "teen" is not a count), the tens words twenty to ninety, hundred,
+  dozen. "sixty-eight calls" is caught on "eight", "one hundred calls" on "hundred". ``qualifiers`` are optional
+  words allowed between the count and the noun ("96 production calls").
+- ``running_counts(doc)``: every "(<n> since" / "(<n> with" parenthetical, ``<n>`` a digit run, case-sensitive: the
+  form the p342 docstring's running count held before the S144-Q-181 follow-up.
+"""
+
+from __future__ import annotations
+
+import re
+
+COUNT = (
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen"
+    r"|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)"
+)
+NOUNS = r"(?:sites|files|calls)"
+_RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
+
+
+def stale_counts(doc: str, qualifiers: tuple[str, ...] = ()) -> list[str]:
+    """Return every "<count> [qualifier] sites|files|calls" phrase in DOC, case-insensitive."""
+    between = rf"(?:(?:{'|'.join(map(re.escape, qualifiers))})\s+)?" if qualifiers else ""
+    return re.findall(rf"\b{COUNT}\s+{between}{NOUNS}\b", doc, flags=re.IGNORECASE)
+
+
+def running_counts(doc: str) -> list[str]:
+    """Return every "(<n> since" / "(<n> with" running-count parenthetical in DOC."""
+    return _RUNNING.findall(doc)
