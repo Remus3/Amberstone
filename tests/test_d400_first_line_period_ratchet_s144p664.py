@@ -103,6 +103,12 @@ path-led opening, a question reworded as a "report whether ..." statement, or a 
 list), 10 sites, so the baseline is now 37 sites in 30 files. ``scripts/prune_synthetic_matches.py`` passes its
 ``__doc__`` as the argparse description, so its ``--help`` now opens on the new summary line.
 
+Sixteenth slice (S144-P-681): three more modules (agents/agent3_testing/suite test_round12, docs/_rescore
+aggregation_sweep, ops/audit/ds_perm_swarm perm_score) gained a first line ending in a period (a summary sentence split
+from the text that followed it, a question reworded as a "report whether ..." statement, and a question reworded as a
+"measures whether ..." clause), 3 sites, so the baseline is now 34 sites in 27 files. tft_vision_reader,
+p3c24_token_equiv and tools/package_portable are still in the baseline: another branch changed them.
+
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO
 config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -129,7 +135,6 @@ _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks: a new finding fails, and an entry that stops offending (or
 # offends less) fails test_baseline_is_exact.
 _BASELINE = {
-    "agents/agent3_testing/suite/test_round12.py": 1,
     "agents/daemon_slayer/matchup.py": 1,
     "agents/daemon_slayer/tests/test_ability_base_overrides.py": 2,
     "agents/daemon_slayer/tests/test_ability_item_proc_p1l22.py": 1,
@@ -144,9 +149,7 @@ _BASELINE = {
     "app/_state_authority.py": 2,
     "dashboard/routes_adaptive_summoners.py": 1,
     "dashboard/routes_personal_vs.py": 1,
-    "docs/_rescore/aggregation_sweep.py": 1,
     "lcu/lcu_client.py": 1,
-    "ops/audit/ds_perm_swarm/perm_score.py": 1,
     "ops/audit/p3c24_token_equiv.py": 1,
     "ops/rc_dev_runtime.py": 1,
     "ops/rc_supervisor.py": 1,

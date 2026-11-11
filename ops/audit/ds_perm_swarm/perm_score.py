@@ -1,4 +1,4 @@
-"""Difference-of-differences scorer: does DS rank empirically-winning items higher?
+"""Difference-of-differences scorer that measures whether DS ranks empirically-winning items higher.
 
 For each (champion x mode x DS-comp-bucket) we take DS's top-K item ids (cross-eval
 comp_grid) and look up each one's rewind WIN-rate (win_anchor). The bucket's outcome

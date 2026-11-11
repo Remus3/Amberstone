@@ -303,7 +303,7 @@ def sweep_ratio(by_entry):
 
 
 def monotonic_verdict(fine_value, coarse_values):
-    """Is the published interval a BAND?
+    """Report whether the published interval is a BAND.
 
     RC published fine .. coarse(any-of) and read the coarse end as the far end.
     That reading survives only if EVERY defensible coarse rule lands on the
