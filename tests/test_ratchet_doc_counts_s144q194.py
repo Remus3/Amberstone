@@ -21,6 +21,11 @@ slice-2 docstrings restated the baseline's CONTENT, not its size, and had gone s
 "held at zero" while its ``_BASELINE`` has held two blocked rows since it was written (3bf4d1665), p122 called the
 test files part of "the exact baseline below" after they had been fixed, and p123 listed as "left in the baseline"
 files that have since left it.
+
+S144-Q-203: all twelve guards passed ``("production", "test")`` to ``stale_counts`` but no qualifier to
+``local_counts``, so "seven test modules" passed every one of them, and three dated phrases went unread: p157 "15
+test modules", p161 "22 test modules" and p162 "12 test modules" (measured 2026-11-11 on 504223b24). Each
+``local_counts`` call now passes the same qualifiers, and those three guards keep their phrase by name.
 """
 
 from __future__ import annotations
@@ -100,6 +105,10 @@ def test_each_guard_turns_red_when_the_docstring_stops_naming_the_baseline(
         "one row",
         "two ``_BASELINE`` rows",
         "(5 since",
+        "seven test modules",
+        "seven ``test`` modules",
+        "2 production findings",
+        "one test row",
     ],
 )
 def test_a_new_count_turns_each_guard_red(monkeypatch: pytest.MonkeyPatch, stem: str, phrase: str) -> None:
@@ -110,6 +119,22 @@ def test_a_new_count_turns_each_guard_red(monkeypatch: pytest.MonkeyPatch, stem:
 @pytest.mark.parametrize("prose", ["the findings it reads", "a row per file", "each module it names"])
 def test_prose_without_a_count_keeps_each_guard_green(monkeypatch: pytest.MonkeyPatch, stem: str, prose: str) -> None:
     assert _run_guard(monkeypatch, stem, prose) is None
+
+
+@pytest.mark.parametrize(
+    ("stem", "dated"),
+    [
+        ("test_raise_comprehension_ratchet_s144p157", "15 test modules"),
+        ("test_collapsible_if_ratchet_s144p161", "22 test modules"),
+        ("test_redundant_return_compare_ratchet_s144p162", "12 test modules"),
+    ],
+)
+def test_a_dated_test_modules_phrase_is_kept_once_by_name(
+    monkeypatch: pytest.MonkeyPatch, stem: str, dated: str
+) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
+    assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
 
 
 def test_p160_title_no_longer_restates_a_row_its_empty_baseline_does_not_hold() -> None:

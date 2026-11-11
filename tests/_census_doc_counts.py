@@ -42,7 +42,9 @@ makes no claim about any census or ratchet that carries no such guard.
   nine of them (a case-sensitive or missing "named"), "two ``_ROWS`` rows" passed all eleven (a code span stopped
   the phrase), and nine went red on "one row per function". ``read_per=True`` reads a phrase followed by "per" too,
   for a guard whose nouns no rule in its docstring counts per anything (S144-Q-198: p316 and p498, whose private
-  regexes had read "four names per module" before S144-Q-193 moved them here).
+  regexes had read "four names per module" before S144-Q-193 moved them here). A qualifier the guard passes only
+  to ``stale_counts`` is not read here (S144-Q-203: the twelve ratchet guards passed "seven test modules" until
+  their ``local_counts`` calls took the same ``("production", "test")``).
 """
 
 from __future__ import annotations

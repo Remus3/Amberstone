@@ -123,9 +123,9 @@ def test_probe_is_live():
 def test_the_docstring_restates_no_count_of_the_baseline() -> None:
     """S144-Q-194 slice 2: the docstring names ``_BASELINE`` and restates no count of it.
 
-    The count it keeps is the dated 2026-11-05 measurement, "25 findings", rewritten and so held by no dict.
-    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
-    modules, rows), so any other count fails.
+    The counts it keeps are the dated 2026-11-05 measurement, "25 findings" in "15 test modules", rewritten and so
+    held by no dict. Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns
+    (findings, hits, modules, rows), so any other count fails.
     """
     doc = __doc__ or ""
     assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
@@ -133,5 +133,8 @@ def test_the_docstring_restates_no_count_of_the_baseline() -> None:
     assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?")), ("25 findings",))
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("25 findings", "15 test modules"),
+    )
     assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

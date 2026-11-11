@@ -137,6 +137,7 @@ def test_the_docstring_restates_no_count_of_the_baseline() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     local = beyond_kept(
-        local_counts(doc, ("findings?", "hits?", "modules?", "rows?")), ("36 findings", "8 hits", "13 hits")
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("36 findings", "8 hits", "13 hits"),
     )
     assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"
