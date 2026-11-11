@@ -1,4 +1,4 @@
-"""S144-T-697 (lane 8 true-audit): core/mayhem_augment_source.py hardening.
+r"""S144-T-697 (lane 8 true-audit): core/mayhem_augment_source.py hardening.
 
 Each test pins one measured weakness of the RM-866 CommunityDragon kiwi.bin
 extract:
@@ -9,10 +9,10 @@ extract:
   it and ``json.dumps`` (allow_nan default True) wrote a bare ``Infinity``
   token into the data file, which is not JSON.
 * ``re.match`` with a ``$`` anchor accepts a trailing newline, so
-  ``"16.21.1\\n"`` passed as an RC patch (a directory name with a newline)
-  and ``"16.21\\n"`` as a CommunityDragon dir (a URL with a newline).
+  ``"16.21.1\n"`` passed as an RC patch (a directory name with a newline)
+  and ``"16.21\n"`` as a CommunityDragon dir (a URL with a newline).
 * ``current.txt`` saved with a UTF-8 BOM (PowerShell 5.1 ``-Encoding UTF8``)
-  read as ``"\\ufeff16.21.1"`` and was refused as junk.
+  read as ``"\ufeff16.21.1"`` and was refused as junk.
 * The CLI caught only AugmentSourceError / ValueError: a missing
   ``current.txt`` or a failed write raised a raw traceback.
 * ``--ids-from`` was parsed AFTER the ~13.7 MB fetch and the write, outside

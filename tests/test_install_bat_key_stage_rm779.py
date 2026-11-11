@@ -1,8 +1,8 @@
-"""RM-779: install.bat step 4 stages no key byte outside the repo.
+r"""RM-779: install.bat step 4 stages no key byte outside the repo.
 
 WHY THIS FILE EXISTS. Step 4 (`install.bat`, between its STEP 4 and STEP 5
 headers, at adbd2c93f lines 198-218) set
-`KEY_TMP=%TEMP%\\rc-install-key-%RANDOM%%RANDOM%.tmp`, echoed the validated key
+`KEY_TMP=%TEMP%\rc-install-key-%RANDOM%%RANDOM%.tmp`, echoed the validated key
 into it, compared it with `fc /b` against API-Key-Claude.txt, copied it over
 the key file and deleted it last: the key sat in a shared temp dir for the
 life of the step and survived a crash between the write and the delete. The

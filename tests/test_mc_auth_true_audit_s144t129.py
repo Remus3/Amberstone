@@ -1,16 +1,16 @@
 # arch: mc/auth.py true-audit regression pins (s144 cycle 129) | section=tests | frozen=no
-"""mc/auth.py - the :8895 bearer gate never raises and fails closed visibly.
+r"""mc/auth.py - the :8895 bearer gate never raises and fails closed visibly.
 
 Findings this file pins (s144 true-audit cycle 129, RM-1608..RM-1612):
 
   RM-1608  A non-ASCII Authorization header (the stdlib decodes header
-              bytes as iso-8859-1, so b"\\xe9" arrives as "\\u00e9") made
+              bytes as iso-8859-1, so b"\xe9" arrives as "\u00e9") made
               ``hmac.compare_digest`` raise TypeError on str operands. An
               unauthenticated caller turned the documented byte-identical 401
               into a 500 "internal error" plus a WARNING traceback line.
   RM-1609  A token file written with a UTF-8 BOM (PowerShell 5.1
               ``Set-Content -Encoding UTF8``, Notepad) resolved to
-              "\\ufeff<token>": ``str.strip`` keeps U+FEFF, so every POST -
+              "\ufeff<token>": ``str.strip`` keeps U+FEFF, so every POST -
               the CORRECT token included - raised TypeError and was a 500.
               The control plane was dead with a misleading error.
   RM-1610  A token file that is not UTF-8 raised UnicodeDecodeError (a
@@ -23,8 +23,8 @@ Findings this file pins (s144 true-audit cycle 129, RM-1608..RM-1612):
               sent as a header value is now "unconfigured" (503, fail closed,
               never a fall-through to the other source) with a rate-limited
               WARNING naming the source and the problem - never the token.
-  RM-1612  ``str.splitlines`` also breaks on U+2028, U+0085, \\x0b, \\x0c
-              and \\x1c-\\x1e, so a token file "abc<U+2028>rest" resolved to
+  RM-1612  ``str.splitlines`` also breaks on U+2028, U+0085, \x0b, \x0c
+              and \x1c-\x1e, so a token file "abc<U+2028>rest" resolved to
               the SHORTER token "abc" and accepted it. The first line now ends
               at a newline only; such a line is unusable (503).
 

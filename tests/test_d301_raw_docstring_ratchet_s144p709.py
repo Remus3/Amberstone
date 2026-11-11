@@ -35,6 +35,12 @@ test_docstring_unintended_escape_ratchet_s144p482 and test_env_name_case_prod_ra
 (their raw form would spell a drive-letter path with a single backslash), nor is test_ds_file_line_cites_af_s144d33 (its raw
 form spells a py-colon-backslash-d run a drive-rooted path scan could read as a drive).
 
+Sixth slice (same recipe): ten more test modules (test_input_parser_redos_codeql, test_install_bat_key_stage_rm779,
+test_install_startup_shortcut_rm826, test_json_authored_glyph_hygiene, test_log_scrub_true_audit_s144, test_loop_concurrency,
+test_mayhem_augment_source_hardening_s144, test_mc_auth_true_audit_s144t129, test_mojibake_hygiene, which had two sites, and
+test_perf_tracker_ascii_labels) drop 11 sites, leaving 165 in 136 files. test_lane_log_tail is deliberately NOT converted: its
+docstring holds a real escape (a NUL spelled as a backslash-x00 run that the module means as an escape), which needs a per-site decision.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -92,20 +98,11 @@ _BASELINE = {
     "tests/test_inbox_responder_mutants.py": 2,
     "tests/test_inbox_responder_runner.py": 1,
     "tests/test_inbox_responder_runner_state_writers_rm258.py": 1,
-    "tests/test_input_parser_redos_codeql.py": 1,
-    "tests/test_install_bat_key_stage_rm779.py": 1,
-    "tests/test_install_startup_shortcut_rm826.py": 1,
     "tests/test_isc002_backslash_concat_ratchet_s144p237.py": 1,
-    "tests/test_json_authored_glyph_hygiene.py": 1,
     "tests/test_lane_log_tail.py": 1,
     "tests/test_launcher_key_read_rm810.py": 2,
-    "tests/test_log_scrub_true_audit_s144.py": 1,
-    "tests/test_loop_concurrency.py": 1,
     "tests/test_loop_controller_git_paths_rm861.py": 2,
     "tests/test_loop_executor_git_paths_rm861.py": 1,
-    "tests/test_mayhem_augment_source_hardening_s144.py": 1,
-    "tests/test_mc_auth_true_audit_s144t129.py": 1,
-    "tests/test_mojibake_hygiene.py": 2,
     "tests/test_no_console_flash_scheduled_tools.py": 1,
     "tests/test_no_hardcoded_home_path.py": 1,
     "tests/test_p0_inventory_csv_lf_s144p10.py": 1,
@@ -113,7 +110,6 @@ _BASELINE = {
     "tests/test_p2w1_dash_a.py": 1,
     "tests/test_p2w4_hw2_e.py": 1,
     "tests/test_p3c23_token_equiv_git_paths_rm861.py": 1,
-    "tests/test_perf_tracker_ascii_labels.py": 1,
     "tests/test_polled_json_true_audit_s144t223.py": 1,
     "tests/test_prompt_sanitize_bypass.py": 6,
     "tests/test_pth123_builtin_open_ratchet_s144p551.py": 1,

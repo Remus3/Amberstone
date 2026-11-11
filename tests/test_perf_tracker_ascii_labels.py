@@ -1,15 +1,15 @@
-"""Runtime-ASCII guard for performance_tracker user-facing label tables.
+r"""Runtime-ASCII guard for performance_tracker user-facing label tables.
 
 The repo's no-em-dash rule is enforced by source-byte scanners (pytest_guard,
 the strip_em_dashes purge, the panel banned-char guards). Those all read the
-file bytes, where a Python string escape such as ``\\u2014`` is six ASCII
+file bytes, where a Python string escape such as ``\u2014`` is six ASCII
 characters and passes clean - yet at runtime the same literal is an em-dash and
 renders one in the dashboard grade panel. GRADE_LABEL carried 6 such escaped
 em-dashes and the TFT placement tables carried more; every source scanner missed
 them (2026-07-23 headless fix).
 
 This guard closes that blind spot for the label tables by asserting the RUNTIME
-value is 7-bit ASCII, so a re-introduced ``\\uXXXX`` punctuation escape fails
+value is 7-bit ASCII, so a re-introduced ``\uXXXX`` punctuation escape fails
 here even though it is invisible to a byte scan.
 """
 from __future__ import annotations

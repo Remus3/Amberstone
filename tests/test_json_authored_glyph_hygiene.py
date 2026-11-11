@@ -1,8 +1,8 @@
-"""Banned glyphs can hide inside a JSON file that is pure ASCII on disk.
+r"""Banned glyphs can hide inside a JSON file that is pure ASCII on disk.
 
 The repo's ASCII rule is enforced by byte-level scanners (`test_smart_quote_hygiene`,
 `test_mojibake_hygiene`, `tools/strip_em_dashes.py`). A JSON writer that emits
-`\\u2014` escapes defeats every one of them: the bytes are 7-bit clean, so the
+`\u2014` escapes defeats every one of them: the bytes are 7-bit clean, so the
 scanners pass, while the string a consumer actually decodes still carries an
 em-dash. `data/daemon_slayer/spell_cast_rates.json` shipped that way.
 

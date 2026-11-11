@@ -1,10 +1,10 @@
-"""RM-826 (b): ops/install_startup.bat builds its PowerShell without in-quote carets.
+r"""RM-826 (b): ops/install_startup.bat builds its PowerShell without in-quote carets.
 
 WHY THIS FILE EXISTS. The installer created its Startup shortcut with
 
-    "%SystemRoot%\\...\\powershell.exe" -Command ^
+    "%SystemRoot%\...\powershell.exe" -Command ^
       "$ws = New-Object -ComObject WScript.Shell; ^
-       $s = $ws.CreateShortcut('%STARTUP%\\RiotCommanderWatcher.lnk'); ^
+       $s = $ws.CreateShortcut('%STARTUP%\RiotCommanderWatcher.lnk'); ^
        ...
        $s.Save()"
 

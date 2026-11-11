@@ -1,9 +1,9 @@
-"""CodeQL py/polynomial-redos (alerts 38 / 39): agent7 input-parser rules.
+r"""CodeQL py/polynomial-redos (alerts 38 / 39): agent7 input-parser rules.
 
-`_RE_AGENT_DIRECT` and `_RE_NOTE` read `\\s*` SEP? `\\s*` `.+$`: three
+`_RE_AGENT_DIRECT` and `_RE_NOTE` read `\s*` SEP? `\s*` `.+$`: three
 quantifiers that can all take the same run of spaces, then a `$` that fails
 on an interior newline. Measured on the prior patterns (2026-10-15):
-"agent0" + 1600 spaces + "x\\ny" took 5.8 s and "note" + 1600 spaces + "x\\ny"
+"agent0" + 1600 spaces + "x\ny" took 5.8 s and "note" + 1600 spaces + "x\ny"
 7.3 s - cubic, and POST /api/input accepts a 256 KiB body.
 
 The rewrite keeps the SAME first match. The prior engine tried the start of

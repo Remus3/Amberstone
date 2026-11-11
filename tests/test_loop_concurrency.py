@@ -326,13 +326,13 @@ def test_mutex_serializes_two_threads():
 
 
 def test_mutex_names_are_the_shared_contract():
-    """All three repos must use the SAME names or they serialize against nothing.
+    r"""All three repos must use the SAME names or they serialize against nothing.
 
     ROTATED 2026-09-06 in carrier commit `1de8d4e`, operator-approved, and copied here
     in the same round. The names are now opaque:
 
-        Global\\LWRC_GEMINI  ->  Global\\MX-7C41A9E2
-        Global\\LW_GPU       ->  Global\\MX-2E58D3B6
+        Global\LWRC_GEMINI  ->  Global\MX-7C41A9E2
+        Global\LW_GPU       ->  Global\MX-2E58D3B6
 
     This is the FIRST re-pin of winmutex.py that is not docstring-only - the
     values move, so a tree on the old names serializes against nothing while
@@ -344,7 +344,7 @@ def test_mutex_names_are_the_shared_contract():
     RC verified the precondition on its own box before copying: no live
     loop_controller (the RUNNING.lock pid was dead), and an empty shared slot
     bucket - whose real path is `slots.DEFAULT_ROOT`, NOT the
-    `ProgramData\\shared-loop\\slots` this docstring claimed until 2026-10-02.
+    `ProgramData\shared-loop\slots` this docstring claimed until 2026-10-02.
     That path has never existed on this box; cite the symbol, not a path.
     """
     assert winmutex.GEMINI_MUTEX == "Global\\MX-7C41A9E2"

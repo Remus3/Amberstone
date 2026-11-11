@@ -1,10 +1,10 @@
-"""s144 true-audit of ``core/log_scrub.py`` (the log-injection backstop).
+r"""s144 true-audit of ``core/log_scrub.py`` (the log-injection backstop).
 
 Measured before the fix:
 
 F1. A lone surrogate (U+D800..U+DFFF) passed every scrub unescaped:
     ``scrub_controls``, both ``scrub_log`` arms, ``scrub_traceback`` and
-    ``ScrubFilter``. ``json.loads`` turns a client's ``"\\ud800"`` into one,
+    ``ScrubFilter``. ``json.loads`` turns a client's ``"\ud800"`` into one,
     and RC's file handler (``core/log_setup.py``) encodes UTF-8 strictly, so
     ``emit`` raised ``UnicodeEncodeError`` and the WHOLE record - message or
     traceback - never reached the log. A client could erase its own

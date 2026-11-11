@@ -1,4 +1,4 @@
-"""Drift guard: assert no mojibake byte signatures in tracked source files.
+r"""Drift guard: assert no mojibake byte signatures in tracked source files.
 
 Background (item 154 / item 155 / item 156, 2026-05-23): two 8-byte
 mojibake signatures are observed in the repo. Both are dash-class
@@ -32,7 +32,7 @@ EXCLUSIONS (parallel to the repair tool):
     - data/meta_build/**/* (dated refresh artifacts; vendored third-party HTML)
     - data/meta/ddragon_champions.json (DDragon mirror; external data)
     - this test file itself + tools/repair_mojibake.py (both reference the
-      signature via \\xNN byte literals so they stay 7-bit ASCII)
+      signature via \xNN byte literals so they stay 7-bit ASCII)
 
 FROZEN files: item 156 repaired ops/rc_supervisor.py (1368 Variant A +
 12 Variant B) with operator grant; it now passes this drift guard.
@@ -166,7 +166,7 @@ def test_no_mojibake_signature_in_authored_source() -> None:
 
 
 def test_repair_mojibake_tool_is_ascii() -> None:
-    """The repair tool itself MUST be 7-bit ASCII (signature via \\xNN)."""
+    r"""The repair tool itself MUST be 7-bit ASCII (signature via \xNN)."""
     p = _REPO_ROOT / "tools" / "repair_mojibake.py"
     assert p.is_file(), f"repair tool missing at {p}"
     raw = p.read_bytes()
