@@ -25,8 +25,9 @@ policy:
 
 * ``agents/daemon_slayer/objdamage.py`` ``_OBJDAMAGE_KIND_WEIGHT`` -
   ``SUMMON_DPS`` weight 0.55; the kind-weight comment above it names
-  "Heimerdinger turrets / Yorick ghouls + Maiden / Malzahar voidlings /
-  Annie Tibbers / Elise spiders / Zyra plants / Ivern Daisy".
+  "Yorick E+R Mist Walkers + Maiden / Malzahar W voidlings / Annie R Tibbers /
+  Elise R spiderlings / Zyra W plants / Ivern R Daisy"; Heimerdinger is left
+  out because that registry's row sits on W while the kit's turret is Q.
 * ``agents/daemon_slayer/zonecontrol.py`` ``_ZONECONTROL_KIND_WEIGHT`` -
   ``SUMMON`` weight 0.60; the comment above it names only rows that registry
   holds (Heimerdinger Q / Zyra W / Yorick R / Malzahar W / Annie R / Ivern R /

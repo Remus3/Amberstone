@@ -49,8 +49,7 @@ _SOURCE_ORDER = ("P", "Q", "W", "E", "R", "BASE")
 # decisively the mechanism removes a wave:
 #   1.00 FULL_AOE      - one cast clears (or near-clears) the whole caster wave
 #                        on a repeatable CD (Ziggs Q / Lux E / Brand W / Xerath
-#                        W / Annie W / Veigar W / Sivir Q); the strongest shove
-#                        identity.
+#                        W / Annie W / Veigar W); the strongest shove identity.
 #   0.85 AOE_DOT       - persistent ground AoE / damage-over-time that clears
 #                        over ~1-2s (Singed Q / Cassiopeia W / Karthus E /
 #                        Amumu W / Anivia R); clears but on a beat.

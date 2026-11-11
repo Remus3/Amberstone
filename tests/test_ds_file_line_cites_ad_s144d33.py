@@ -10,6 +10,8 @@ match only ``ability_dps.py:<n>`` and ``<module>.py:<n>``, not "lines <n>".
 The zonecontrol bullet also said "the same population", while that comment
 adds Illaoi tentacles and Azir soldiers. (S144-D-461 later dropped Elise
 spiders and Yorick ghouls from that comment: neither holds a zone-control row.)
+(S144-D-472b later gave every objdamage SUMMON_DPS example its slot and dropped
+Heimerdinger: his SUMMON_DPS row sits on W while the kit's turret is Q.)
 
 The tests below pin the rewritten prose and the source facts it restates.
 """
@@ -29,8 +31,9 @@ _LINE_CITE = re.compile(r"(?<![\w.])\w+\.py:\d|\blines? \d")
 OBJDAMAGE_PHRASE = (
     "``agents/daemon_slayer/objdamage.py`` ``_OBJDAMAGE_KIND_WEIGHT`` - "
     "``SUMMON_DPS`` weight 0.55; the kind-weight comment above it names "
-    '"Heimerdinger turrets / Yorick ghouls + Maiden / Malzahar voidlings / '
-    'Annie Tibbers / Elise spiders / Zyra plants / Ivern Daisy".'
+    '"Yorick E+R Mist Walkers + Maiden / Malzahar W voidlings / Annie R Tibbers / '
+    'Elise R spiderlings / Zyra W plants / Ivern R Daisy"; Heimerdinger is left '
+    "out because that registry's row sits on W while the kit's turret is Q."
 )
 ZONECONTROL_PHRASE = (
     "``agents/daemon_slayer/zonecontrol.py`` ``_ZONECONTROL_KIND_WEIGHT`` - "
@@ -39,8 +42,8 @@ ZONECONTROL_PHRASE = (
     "Illaoi P / Azir W); Elise and Yorick's ghouls hold no zone-control row."
 )
 OBJDAMAGE_NAMES = (
-    "Heimerdinger turrets / Yorick ghouls + Maiden / Malzahar voidlings / "
-    "Annie Tibbers / Elise spiders / Zyra plants / Ivern Daisy"
+    "Yorick E+R Mist Walkers + Maiden / Malzahar W voidlings / Annie R Tibbers / "
+    "Elise R spiderlings / Zyra W plants / Ivern R Daisy"
 )
 # S144-D-461: the zonecontrol comment now names a slot per example and only
 # rows its registry holds (no Elise row, no Yorick P ghoul row).

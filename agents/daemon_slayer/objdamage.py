@@ -16,7 +16,7 @@ identities, hyper-carries whose sustained single-target DPS melts structures and
 epics alike, percent-HP on-hit monster-shredders, hands-free summon DPS that
 sieges while the champion does other things, or a global / burst nuke that
 snipes a Smite contest (Tryndamere / Kog'Maw / Vayne / Ziggs / Heimerdinger /
-Shyvana / Nunu / Karthus). A low score means a champion who fights champions but
+Shyvana / Nunu / Ezreal). A low score means a champion who fights champions but
 brings little to a tower dive or a dragon (most enchanters, pure single-target
 CC supports, low-DPS control mages).
 
@@ -68,23 +68,24 @@ _SOURCE_ORDER = ("P", "Q", "W", "E", "R", "BASE")
 #                   (towers -> inhibs -> nexus) that nothing else on the roster
 #                   targets.
 #   0.90 MONSTER_BONUS - bonus / percent-HP / true damage to large + epic
-#                   monsters (percent-HP on-hit Kog'Maw W / Vayne W / Varus /
-#                   Kai'Sa, monster-bonus junglers Shyvana / Nunu Q / Belveth,
-#                   true-damage execute) - the drake / baron secure tool.
+#                   monsters (percent-HP on-hit Kog'Maw W / Vayne W / Varus W,
+#                   true damage to monsters Nunu Q, true-damage on-hit
+#                   Master Yi E, missing-health slashes Bel'Veth E) - the
+#                   drake / baron secure tool.
 #   0.70 SUSTAINED_DPS - high continuous single-target DPS that melts a
 #                   structure or an epic by itself (hyper-carries, on-hit, AS
-#                   bruisers - Tryndamere / Master Yi / Jax / Trundle / Twitch /
-#                   Kindred); the baseline objective tool every champion carries
-#                   at some magnitude.
+#                   bruisers - Tryndamere BASE / Master Yi BASE / Jax P /
+#                   Trundle W / Twitch R); the baseline objective tool every
+#                   champion carries at some magnitude.
 #   0.55 SUMMON_DPS - an autonomous pet / turret / plant that adds objective DPS
 #                   hands-free while the champion does something else
-#                   (Heimerdinger turrets / Yorick ghouls + Maiden / Malzahar
-#                   voidlings / Annie Tibbers / Elise spiders / Zyra plants /
-#                   Ivern Daisy).
+#                   (Yorick E+R Mist Walkers + Maiden / Malzahar W voidlings /
+#                   Annie R Tibbers / Elise R spiderlings / Zyra W plants /
+#                   Ivern R Daisy).
 #   0.45 BURST_SECURE - a single large nuke that snipes a Smite contest or
-#                   executes a low objective from range (Karthus R global /
-#                   big-damage ults / execute finishers); spiky, not sustained,
-#                   so the lowest sustained-pressure tier.
+#                   executes a low objective from range (Ezreal R global /
+#                   Riven R Wind Slash / big-damage ults / execute finishers);
+#                   spiky, not sustained, so the lowest sustained-pressure tier.
 _OBJDAMAGE_KIND_WEIGHT: dict[str, float] = {
     "STRUCTURE_BONUS": 1.0,
     "MONSTER_BONUS": 0.9,

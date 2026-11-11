@@ -44,8 +44,23 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
   The waveclear / threatrange docstring high lists must score above the
   roster median and the low lists below it; the scaling docstring
   hypercarries must slope up and the lane bullies down.
+* S144-D-472b (objdamage ``_OBJDAMAGE_KIND_WEIGHT`` comment): MONSTER_BONUS
+  named slot-less Varus / Kai'Sa / Shyvana / Belveth (Kai'Sa and Shyvana hold
+  no MONSTER_BONUS row); SUSTAINED_DPS named six slot-less champions;
+  SUMMON_DPS named Heimerdinger turrets (the row sits on W, the kit's turret
+  is Q), slot-less Yorick ghouls and Elise spiders; BURST_SECURE named
+  Karthus R, whose kit Requiem hits enemy champions only, so it cannot snipe
+  a Smite contest. The objdamage docstring also listed Karthus as a high
+  scorer below the roster median.
+* S144-D-475: two parser blind spots close. A lowercase word before a slot
+  letter inside a parenthetical example list ("kogmaw W") fails, and a
+  capitalised parenthetical item that names no roster champion ("Zedd")
+  fails instead of parsing to nothing.
+* S144-D-476 (waveclear FULL_AOE): Sivir Q left the "one cast clears"
+  examples; its kit damage is reduced per non-champion hit. A FULL_AOE
+  example whose kit text says so fails.
 
-Every example in those three comments was also read against the 16.22.1 kit
+Every example in those comments was also read against the 16.22.1 kit
 text (``champion_abilities.json``): the guard checks the registry kind, the
 kit read keeps an example whose slot holds the row but whose kit text says
 otherwise out of the comment.
@@ -63,6 +78,7 @@ from pathlib import Path
 from agents.daemon_slayer import (
     allyamp,
     mobility,
+    objdamage,
     scaling,
     threatrange,
     waveclear,
@@ -96,15 +112,33 @@ _SLOT_AFTER = re.compile(r" (" + _SLOTS + r")(?![A-Za-z])")
 # Any capitalised word before a slot letter: a name the roster cannot resolve
 # must fail loudly, never drop out of the parsed set.
 _LOOSE = re.compile(r"(?<![A-Za-z'.])([A-Z][A-Za-z']+) (" + _SLOTS + r")(?![A-Za-z])")
+# S144-D-475 (a): a lowercase word before a slot letter is a misspelt name.
+_LOWER = re.compile(r"(?<![A-Za-z'.])([a-z][A-Za-z']*) (" + _SLOTS + r")(?![A-Za-z])")
 
 
 def _flat(text: str) -> str:
     return " ".join(text.replace("#", " ").split())
 
 
+def _check_paren_items(flat: str) -> None:
+    """S144-D-475: every parenthetical example item is prose or a roster name.
+
+    Items split on " / " and ", ". An item that starts with a capital letter
+    must hold a roster name; a lowercase word may not sit before a slot.
+    """
+    for group in re.findall(r"\(([^()]*)\)", flat):
+        for item in (part.strip() for part in re.split(r" / |, ", group)):
+            lower = _LOWER.search(item)
+            if lower:
+                raise AssertionError(f"lowercase name {lower.group(0)!r} in {flat!r}")
+            if item[:1].isupper() and not _NAME_RE.search(item):
+                raise AssertionError(f"item {item!r} names no roster champion in {flat!r}")
+
+
 def _examples(text: str) -> list[tuple[str, str]]:
     """Every roster name in ``text`` with its slot(s); a slot-less name fails."""
     flat = _flat(text)
+    _check_paren_items(flat)
     out: list[tuple[str, str]] = []
     spans = []
     for m in _NAME_RE.finditer(flat):
@@ -206,6 +240,16 @@ class ParserSelfChecks(unittest.TestCase):
         self.assertEqual(
             _examples("# (Miss Fortune E / Master Yi E / Kog'Maw W on-hit / Veigar P AP)"),
             [("MissFortune", "E"), ("MasterYi", "E"), ("KogMaw", "W"), ("Veigar", "P")],
+        )
+
+    def test_lowercase_or_unknown_paren_item_fails(self):
+        for planted in ("# (kogmaw W)", "# (Zedd)", "# (Ziggs Q / Zedd / most mages)",
+                        "# (Vayne W, kaisa P)"):
+            with self.subTest(planted=planted), self.assertRaises(AssertionError):
+                _examples(planted)
+        self.assertEqual(
+            _examples("# (hyper-carries, on-hit, AS bruisers - Jax P / big-damage ults)"),
+            [("Jax", "P")],
         )
 
     def test_band_attribute_is_read(self):
@@ -315,6 +359,7 @@ class MobilityComments(unittest.TestCase):
 _WC_SRC = Path(waveclear.__file__).read_text(encoding="utf-8")
 _TR_SRC = Path(threatrange.__file__).read_text(encoding="utf-8")
 _SC_SRC = Path(scaling.__file__).read_text(encoding="utf-8")
+_OD_SRC = Path(objdamage.__file__).read_text(encoding="utf-8")
 
 # (source, start marker, stop marker, kinds, registry, kind attribute,
 #  kinds whose comment is prose only)
@@ -334,7 +379,28 @@ _FULL_ROSTER_AXES = {
         ("INFINITE_STACK", "FORM_SPIKE", "RATIO_HYPERSCALE", "ITEM_RELIANT", "EARLY_FRONTLOAD"),
         scaling._SCALING_REGISTRY, "kind", ("ITEM_RELIANT",),
     ),
+    "objdamage": (
+        _OD_SRC, "# Objective-damage kind -> weight.", "_OBJDAMAGE_KIND_WEIGHT: dict",
+        ("STRUCTURE_BONUS", "MONSTER_BONUS", "SUSTAINED_DPS", "SUMMON_DPS", "BURST_SECURE"),
+        objdamage._OBJDAMAGE_REGISTRY, "kind", (),
+    ),
 }
+
+
+def _kit_text(champ: str, slot: str) -> str:
+    patch = (_PATCH_ROOT / "current.txt").read_text(encoding="utf-8").strip()
+    raw = json.loads(
+        (_PATCH_ROOT / patch / "champion_abilities.json").read_text(encoding="utf-8")
+    )
+    forms = raw["data"].get(champ, {}).get(slot, [])
+    if not forms:
+        raise AssertionError(f"no kit text for {champ} {slot}")
+    return " ".join(" ".join(f.get("effects_descriptions") or []) for f in forms)
+
+
+# S144-D-476: a cast whose damage falls off per non-champion hit is not a
+# one-cast wave clear.
+_PER_HIT_FALLOFF = re.compile(r"reduced by [^.]*based on non-champions hit")
 
 
 class FullRosterAxisComments(unittest.TestCase):
@@ -359,6 +425,25 @@ class FullRosterAxisComments(unittest.TestCase):
                         self.assertEqual(_examples(text), [])
                     else:
                         self.assertTrue(_examples(text))
+
+    def test_full_aoe_examples_keep_full_damage_through_a_wave(self):
+        examples = _examples(self.sections("waveclear")["FULL_AOE"])
+        self.assertGreaterEqual(len(examples), 5)
+        for champ, slot in examples:
+            with self.subTest(example=f"{champ} {slot}"):
+                self.assertIsNone(_PER_HIT_FALLOFF.search(_kit_text(champ, slot)))
+
+    def test_falloff_pattern_reads_the_sivir_kit(self):
+        self.assertIsNotNone(_PER_HIT_FALLOFF.search(_kit_text("Sivir", "Q")))
+
+    def test_burst_secure_examples_can_hit_monsters(self):
+        # S144-D-472b: a champions-only ult cannot secure an epic monster.
+        examples = _examples(self.sections("objdamage")["BURST_SECURE"])
+        self.assertGreaterEqual(len(examples), 2)
+        for champ, slot in examples:
+            with self.subTest(example=f"{champ} {slot}"):
+                self.assertNotIn("enemy champions upon", _kit_text(champ, slot))
+                self.assertNotIn("all targetable enemy champions", _kit_text(champ, slot))
 
 
 def _score_lists(src: str) -> tuple[list[str], list[str]]:
@@ -421,6 +506,18 @@ class DocstringScoreLists(unittest.TestCase):
             result = scaling.compute_scaling(champ)
             self.assertLess(result.scaling_slope, 0.0, champ)
             self.assertGreater(result.early_power, result.late_power, champ)
+
+    def test_objdamage_high_list(self):
+        # S144-D-472b: the docstring has no named low list (prose only).
+        median = _median([
+            objdamage.compute_objdamage(c).objdamage_score
+            for c in objdamage._OBJDAMAGE_REGISTRY
+        ])
+        doc = _flat(_OD_SRC.split('"""')[1])
+        high = _paren_names(_block(doc, "A high score means", "A low score means"))
+        self.assertGreaterEqual(len(high), 5)
+        for champ in high:
+            self.assertGreater(objdamage.compute_objdamage(champ).objdamage_score, median, champ)
 
     def test_planted_low_example_is_caught(self):
         planted = _WC_SRC.replace("(Vayne / Draven / Warwick /", "(Ziggs / Draven / Warwick /")
