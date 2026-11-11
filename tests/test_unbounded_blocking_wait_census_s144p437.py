@@ -6,7 +6,7 @@ parks the caller for the rest of the process. The existing censuses cover the ne
 timeouts, S144-P-302 subprocess timeouts, S144-P-351 lock acquires, S144-P-357 sleeps under a lock) but not these.
 
 Measured 2026-11-08 over every tracked production ``.py`` (AST; a call in a string, comment or docstring never counts):
-15 sites in 13 files, every one a named row in ``_ROWS`` below with the reason it cannot strand a request or the loop:
+every site is a named row in ``_ROWS`` below with the reason it cannot strand a request or the loop:
 the daemon worker loops that park on their own queue or condition by design (``tft/rounds/store.py``,
 ``core/death_recap.py``, ``core/live_session_recorder.py``, ``vision_server/_pool.py``, ``core/focus_board_live.py``), the
 foreground hotkey listener whose whole job is to block, and the ``Future.result()`` calls whose task is bounded by its
@@ -24,7 +24,9 @@ harness (its two ``communicate()`` calls). Named blind spots: a wait reached thr
 from __future__ import annotations
 
 import ast
+import re
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/", "agents/agent3_testing/suite/")
@@ -163,3 +165,22 @@ def test_liveclient_summary_does_no_blocking_io():
     blocking = {"urlopen", "urllib.request.urlopen", "socket.socket", "socket.create_connection",
                 "time.sleep", "sleep", "subprocess.run", "subprocess.Popen", "requests.get"}
     assert not calls & blocking, f"liveclient_summary does blocking I/O now: {sorted(calls & blocking)}"
+
+
+def test_the_docstring_restates_no_count_of_the_rows() -> None:
+    """S144-Q-187: the docstring names ``_ROWS`` as the live row set and restates no count of it.
+
+    The prose said "15 sites in 13 files": the size of ``_ROWS`` and the number of files its keys name, so a lane that
+    adds or drops a wait edits the dict and not the prose and the count goes stale (the S144-Q-140 / S144-Q-180 shape).
+    No count is kept. "its two ``communicate()`` calls" stays: it describes the out-of-scope test harness, which no row
+    and no scan reaches, and the shared detector does not read a count with a code span before its noun. "<count>
+    [named] rows" is not a phrase the shared detector reads, so it is pinned here.
+    """
+    doc = __doc__ or ""
+    assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the named rows"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "blocking")), ())
+    assert not stale, f"the docstring restates a count _ROWS already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    rows = re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:named\s+)?rows?\b", doc)
+    assert not rows, f"the docstring restates a row count _ROWS already holds: {rows}"

@@ -1,4 +1,4 @@
-"""S144-P-363 - no production wait loop measures its own deadline on the wall clock, except two named rows.
+"""S144-P-363 - no production wait loop measures its own deadline on the wall clock unless ``_ROWS`` names it.
 
 ``while time.time() < deadline`` ends early or runs long when the system clock steps (an NTP correction, a
 manual change, a VM resume): a 12 s readiness poll can return at once, or a 120 s end-of-game wait can run
@@ -14,7 +14,7 @@ This census reads every tracked non-test ``.py`` and finds each ``while`` whose 
 ``tools/pseudo_screen_overlay.py`` ``_wait_for_ready``). The other two, ``ops/loop/loop_controller.py``
 ``wait_for`` and ``wait_gone``, take a ``deadline_ts`` that ``ops/loop/executor.py`` builds, so the clock was
 part of the seam's signature; S144-P-364 converted both ends together
-(tests/test_loop_wait_deadline_monotonic_s144p364.py) and the census now has no named row.
+(tests/test_loop_wait_deadline_monotonic_s144p364.py), so neither is a row in ``_ROWS``.
 
 Stated limits: only a ``while`` test is read (an ``if time.time() - t0 > limit`` after a blocking call is not
 a wait loop and is out of scope); ``from time import time`` is not seen (the call is matched as the dotted
@@ -26,9 +26,11 @@ an unrelated name is still seen only through the in-test call. ``ops/fleet_kit/`
 from __future__ import annotations
 
 import ast
+import re
 
 import pytest
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "ops/launcher/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -122,3 +124,22 @@ def test_the_loop_wait_seam_is_monotonic_at_both_ends():
 ])
 def test_detector_positive_and_negative_controls(snippet, expected):
     assert len(wallclock_wait_loops(snippet)) == expected
+
+
+def test_the_docstring_restates_no_count_of_the_rows() -> None:
+    """S144-Q-187: the docstring names ``_ROWS`` and restates no count of it.
+
+    The title still said "except two named rows" after S144-P-364 converted both rows and emptied ``_ROWS``: a count
+    of the dict restated in the prose went stale the day the dict changed (the S144-Q-140 / S144-Q-180 shape). One
+    count is KEPT on purpose: "SIX sites" is the dated 2026-11-08 measurement of every wall-clock wait loop before
+    S144-P-363 and S144-P-364 converted them, which no dict holds. "<count> [named] rows" is not a phrase the shared
+    detector reads, so it is pinned here.
+    """
+    doc = __doc__ or ""
+    assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the named rows"
+    stale = beyond_kept(stale_counts(doc), ("SIX sites",))
+    assert not stale, f"the docstring restates a count beyond the dated measurement (drop it, name _ROWS): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name _ROWS): {running}"
+    rows = re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:named\s+)?rows?\b", doc)
+    assert not rows, f"the docstring restates a row count _ROWS already holds: {rows}"

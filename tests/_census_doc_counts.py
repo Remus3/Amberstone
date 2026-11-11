@@ -7,7 +7,8 @@ that their module docstring restates no count of the dicts that hold their sites
 lane that moves a site edits the dict and not the prose, so a count restated in the docstring goes stale (the
 S144-Q-140 / S144-Q-180 / S144-Q-181 shape). This module is the one detector those guards share, so a widened word list
 reaches all of them at once (S144-Q-183: three of the first five guards stopped at "twelve" and passed "seventy
-sites"; S144-Q-186 and S144-Q-187 each added the guard to six more censuses). It makes no claim about any census
+sites"; S144-Q-186 and S144-Q-187 each added the guard to six more censuses, and S144-Q-187 slice 2 to four more).
+It makes no claim about any census
 that carries no such guard.
 
 - ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls" phrase, case-insensitive. The count

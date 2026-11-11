@@ -4,8 +4,8 @@ Five AST census files (s144p338, s144p342, s144p343, s144p344, s144p345) carry a
 restates no count of the dicts that hold their sites. Each guard carried its own copy of the count pattern, and the
 copies drifted: three (p338, p344, p345) stopped at "twelve" and passed "seventy sites", one (p343) read digits only,
 and one (p342) had the wider list. ``tests/_census_doc_counts.py`` is now the one detector. S144-Q-186 gave six more
-censuses (s144p339, p341, p348, p350, p352, p354) a guard on the same detector, and S144-Q-187 six more (s144p313,
-p324, p349, p351, p372, p439). This file pins:
+censuses (s144p339, p341, p348, p350, p352, p354) a guard on the same detector, S144-Q-187 six more (s144p313,
+p324, p349, p351, p372, p439) and its slice 2 four more (s144p355, p363, p434, p437). This file pins:
 
 - some phrases it catches and some prose it passes, and that ``beyond_kept`` lets through only the dated counts a
   guard names as kept, once each;
@@ -100,8 +100,8 @@ def _calls(func: ast.FunctionDef) -> set[str]:
 def test_every_census_docstring_guard_uses_the_shared_detector() -> None:
     guards = _census_guards()
     # S144-Q-184 bound five guards, S144-Q-186 added six more (s144p339, p341, p348, p350, p352, p354), S144-Q-187 six
-    # more (s144p313, p324, p349, p351, p372, p439).
-    assert len(guards) >= 17, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
+    # more (s144p313, p324, p349, p351, p372, p439) and its slice 2 four more (s144p355, p363, p434, p437).
+    assert len(guards) >= 21, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
     private = []
     for path, tree, func in guards:
         imports = {

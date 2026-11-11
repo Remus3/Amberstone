@@ -12,22 +12,22 @@ every file-object open in the tracked non-test ``.py`` and requires each to be o
 - NAMED: a row in ``_NAMED`` below: the file is returned or kept on ``self`` and an owner
   outlives the function, or it is a process-lifetime log sink. A NAMED row states who closes it.
 
-Measured 2026-11-08 (s156 lane landing) over the git index (AST, alias-aware for ``open``): 214
-file opens in 144 files, 198 of them ``with`` items and 16 not (5 WITH_NAME, 1 FINALLY in
-tools/det_coach_shadow_report.iter_jsonl, 10 NAMED rows in 9 functions; the 2026-11-07 row
-converted tools/p3_ascii_sweep.py's ``tokenize.tokenize(path.open("rb").readline)`` to a
-``with`` and closed the handle tools/lcu_push_watcher._open_shared stranded when the ``seek``
-after the open raised). Re-measured 2026-11-09 with the queue lane's commits: 212 opens in 143
-files, 196 ``with`` items and 16 not (S144-Q-123 moved the agents/ log writers to a shared rotating
-handler in agents/_supervisor_common.py, -6 +1; S144-Q-138 gave ops/loop/loop_controller.py two
-exclusive-create opens; S144-Q-123 gave ops/loop/headless_env.py one for its refusal-log cap).
-Re-measured 2026-11-10 at the s159 landing (all seven lanes merged): 214 opens, 198 ``with``
-items and 16 not; the true-audit lane added two ``with`` opens (dashboard/routes_aram_balance.py
-``_read_patch``, tools/lane_usage_median.py ``load_rows``).
-Re-measured 2026-11-14 (s165 C10): 218 opens, 202 ``with`` items and 16 not; the MAIN ORDER
-2026-11-14 O2/O3 commit 5393cac6a8 added four binary-or-text reads, each a ``with`` item closed
-on every path (ops/loop/lane_backoff.py ``tail_cycles``, ops/loop/lane_model_log.py
-``start_line_models`` and ``usage_rows``, ops/loop/usage_cause.py ``_events``).
+Measured over the git index (AST, alias-aware for ``open``): ``_MEASURED_TOTAL`` holds the number of
+file opens and ``_MEASURED_NOT_WITH`` the number that are not ``with`` items, and
+``test_the_measured_counts_hold`` pins both. Each open that is not a ``with`` item is WITH_NAME,
+FINALLY (tools/det_coach_shadow_report.iter_jsonl) or a ``_NAMED`` row. The changes since the first
+measurement (2026-11-08, s156 lane landing): the 2026-11-07 row had converted tools/p3_ascii_sweep.py's
+``tokenize.tokenize(path.open("rb").readline)`` to a ``with`` and closed the handle
+tools/lcu_push_watcher._open_shared stranded when the ``seek`` after the open raised; S144-Q-123
+moved the agents/ log writers to a shared rotating handler in agents/_supervisor_common.py (-6 +1)
+and gave ops/loop/headless_env.py one open for its refusal-log cap; S144-Q-138 gave
+ops/loop/loop_controller.py two exclusive-create opens; at the s159 landing (2026-11-10) the
+true-audit lane added two ``with`` opens (dashboard/routes_aram_balance.py ``_read_patch``,
+tools/lane_usage_median.py ``load_rows``).
+On 2026-11-14 (s165 C10) the MAIN ORDER 2026-11-14 O2/O3 commit 5393cac6a8 added four
+binary-or-text reads, each a ``with`` item closed on every path (ops/loop/lane_backoff.py
+``tail_cycles``, ops/loop/lane_model_log.py ``start_line_models`` and ``usage_rows``,
+ops/loop/usage_cause.py ``_events``).
 The kinds seen:
 builtin ``open``, ``io.open``, ``codecs`` / ``gzip`` / ``bz2`` / ``lzma`` / ``tarfile`` ``.open``,
 ``os.fdopen`` and ``zipfile.ZipFile``, plus a ``<receiver>.open(`` method call (``Path.open``)
@@ -46,6 +46,7 @@ from __future__ import annotations
 import ast
 import re
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -220,7 +221,8 @@ def test_the_measured_counts_hold():
     not_with = sum(1 for v in tree.values() for _, _, held in v if "WITH" not in held)
     assert (total, not_with) == (_MEASURED_TOTAL, _MEASURED_NOT_WITH), (
         "a file open appeared or went: review how it is closed (WITH, WITH_NAME, FINALLY or a "
-        "NAMED owner), then update the measured counts in the docstring and here")
+        "NAMED owner), then update _MEASURED_TOTAL and _MEASURED_NOT_WITH here (the docstring names "
+        "them and restates neither)")
 
 
 def test_every_file_open_is_closed_on_every_path():
@@ -279,3 +281,36 @@ def test_detector_flags_a_straight_line_close_as_unsafe():
     # another library's open is not a file open
     # (a one-letter filename that looks like a mode is the stated limit of the mode test)
     assert _facts("from PIL import Image\nImage.open('a.png')\nimport webbrowser\nwebbrowser.open('http://u')\n") == []
+
+
+def test_the_docstring_restates_no_count_of_the_opens() -> None:
+    """S144-Q-187: the docstring names the constants and ``_NAMED`` that hold the counts and restates none of them.
+
+    The prose carried three dated copies of the two measured counts (2026-11-08, -09 and -10: "214 file opens in 144
+    files", "212 opens in 143 files", "214 opens", each with its "<n> ``with`` items and 16 not" split) and a per-kind
+    split ("5 WITH_NAME", "1 FINALLY", "10 NAMED rows in 9 functions"), and ``test_the_measured_counts_hold`` told the
+    next lane to update "the docstring and here". A lane that moves an open edits the constants and the prose goes
+    stale (the S144-Q-140 / S144-Q-180 shape). No count is kept: each one restated ``_MEASURED_TOTAL``,
+    ``_MEASURED_NOT_WITH`` or the size of ``_NAMED``, or was a per-kind split the scan derives. The per-change deltas
+    ("-6 +1", "two exclusive-create opens") stay: each is the history of one change, not a total. "<count> [file]
+    opens", "<count> [of them] ``with`` items", "<count> <KIND>" and "<count> [NAMED] rows" are not phrases the
+    shared detector reads, so they are pinned here, and neither constant's value may appear as a bare number.
+    """
+    doc = __doc__ or ""
+    for name in ("``_MEASURED_TOTAL``", "``_MEASURED_NOT_WITH``", "``_NAMED``"):
+        assert name in doc, f"the docstring must point at {name}, which holds a count it used to restate"
+    stale = beyond_kept(stale_counts(doc), ())
+    assert not stale, f"the docstring restates a count (drop it, name the constant or dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the constant): {running}"
+    # (?<![\w-]): a count starts a word and does not follow a hyphen, so the "07" of "the 2026-11-07 row" is a date.
+    shapes = (
+        rf"(?<![\w-])(?i:{COUNT})\s+(?:file\s+)?opens\b",
+        rf"(?<![\w-])(?i:{COUNT})\s+(?:of\s+them\s+)?``with``\s+items\b",
+        rf"(?<![\w-])(?i:{COUNT})\s+(?:WITH_NAME|FINALLY|NAMED)\b",
+        rf"(?<![\w-])(?i:{COUNT})\s+(?:NAMED\s+)?rows?\b",
+    )
+    restated = [hit for shape in shapes for hit in re.findall(shape, doc)]
+    assert not restated, f"the docstring restates a count the constants or _NAMED hold: {restated}"
+    values = re.findall(rf"\b(?:{_MEASURED_TOTAL}|{_MEASURED_NOT_WITH})\b", doc)
+    assert not values, f"the docstring restates a measured constant's value: {values}"
