@@ -643,6 +643,63 @@ body[data-shell="overlay"] #aram-balance-panel .ab-empty {
   border-radius: var(--panel-radius-sm);
 }
 
+/* S144-U-303: w-arambalance paints the overlay palette only (doctrine section
+ * 5) and no red on its AMBIENT tier (rule 4). The grid rode its dashboard sheet
+ * (panels/aram_balance.css) into the overlay: theme inks (the YOU tag lilac in
+ * arcane), three reds (the ENEMY tag and every nerf value at --ovx-red, a 0.18
+ * red tint on every enemy row), and every row on a 0.03 white wash or a 0.18
+ * tint over the bare 0.58 frame - 1.00:1 to 1.02:1 over a game pixel.
+ * Each row is now an inset row on the --ovx-bg-nested 0.9 backing (section 5:
+ * "inset rows / chips inside a widget at 0.9 alpha"); the chips drop their
+ * wash, their hairline is the chip. A nerf reads --ovx-warn ("ambient bad
+ * news, never red"); ENEMY takes the neutral 0.70 ink (the B-OVL-4 re-map).
+ * The signed +/- text still carries the direction (WCAG 1.4.1). The head and
+ * the empty / loading / failure line keep the s159 treatment above.
+ * Pin: tests/snapshot_panels/test_overlay_aram_balance_contrast.py. */
+body[data-shell="overlay"] #aram-balance-panel .ab-row,
+body[data-shell="overlay"] #aram-balance-panel .ab-row-enemy {
+  background: rgba(var(--ovx-bg-nested), 0.9);
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-row-self {
+  background: rgba(var(--ovx-bg-nested), 0.9);
+  box-shadow: inset 2px 0 0 rgb(var(--ovx-gold));
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-kind-self {
+  color: rgb(var(--ovx-gold));
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-kind-ally {
+  color: rgb(var(--ovx-cyan));
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-kind-enemy {
+  color: rgba(var(--ovx-text), 0.70);
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-name {
+  color: rgb(var(--ovx-text));
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-chip {
+  background: transparent;
+  border-color: rgba(var(--ovx-gold), 0.30);
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-chip-label,
+body[data-shell="overlay"] #aram-balance-panel .ab-neutral {
+  color: rgba(var(--ovx-text), 0.70);
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-chip-val {
+  color: rgb(var(--ovx-text));
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-good .ab-chip-val {
+  color: rgb(var(--ovx-good));
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-bad .ab-chip-val {
+  color: rgb(var(--ovx-warn));
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-good {
+  border-color: rgba(var(--ovx-good), 0.45);
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-bad {
+  border-color: rgba(var(--ovx-warn), 0.45);
+}
+
 /* BATCH A (2026-07-06): drop the "BUILD" pane-head title bar in-game (operator:
  * "knows what it is; wastes vertical space"). The widget chrome already labels
  * it; the dashboard surface keeps its head. Reclaims a full row of height in the
