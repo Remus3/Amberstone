@@ -1,22 +1,40 @@
 """
 core/vision_tracker.py - fog-of-war state derivation from Live Client.
 
-The Live Client API only updates a champion's `position` when YOUR team
-has vision on them. Position freezes when they enter fog. By watching
-which positions tick vs. stall frame-to-frame, we can derive a complete
-visibility model with last-seen timestamps and zones - strictly free
-data the coach prompts and minimap overlay can both consume.
+DESIGN: when the Live Client API reports an enemy's `position` as map
+coordinates, it ticks while YOUR team has vision and freezes in fog. By
+watching which positions tick vs. stall frame-to-frame the tracker derives
+a visibility model with last-seen timestamps and zones.
+
+MEASURED (live SR, 2026-07-05): the client sends `position` as a ROLE
+string ("MIDDLE", "JUNGLE", ...), never coordinates, so on SR no enemy is
+ever sighted and every alive enemy reads visible=False with
+missing_for_s=None - the fog clock is INERT there. Shared-vision modes
+(ARAM / KIWI) stamp every alive enemy visible "on_bridge" by design. The
+derivation stays wired so a client that does send coordinates (or a CV
+feed shaped like it) lights it up with no code change.
+
+Input is untrusted: a field that is not a reading (a non-dict position, a
+missing / junk / non-finite coordinate, the (0, 0) parse default) never
+counts as a sighting or a move; a junk or non-finite gameTime, or a
+gameData that is not a dict, skips the tick and keeps the last state.
+Every published number is finite, and the file is written as strict JSON
+(no NaN / Infinity token) because /api/vision-state re-serves it to the
+browser (dashboard/routes_diag.py _serve_vision_state).
 
 Output: data/vision_state.json (atomic write). Polled by the dashboard
-overlay layer and read by coach prompt builders.
+overlay layer and read by coach prompt builders; the in-process
+`state()` feeds the MIA rings (dashboard/_state_builder.py).
 
-Run as a background daemon thread; see VisionTracker.start_background().
+Run as a background poller; see VisionTracker.start_background().
 """
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
+import math
 import threading
 import time
 from pathlib import Path
@@ -51,6 +69,50 @@ _DEFAULT_POLL_S = 0.75
 # so position tracking can't derive fog (and Live Client emits position="NONE"
 # anyway). KIWI is the internal name for ARAM Mayhem.
 _SHARED_VISION_MODES = frozenset({"ARAM", "KIWI"})
+
+# Live Client name fields that identify the active player in allPlayers.
+_NAME_KEYS = ("riotIdGameName", "summonerName", "riotIdPlusTagLine")
+
+# A coordinate beyond this magnitude is junk, not a map reading (the maps
+# span about 14800 units); it also keeps zone arithmetic off float overflow.
+_MAX_COORD = 1.0e6
+
+# Placeholder key for an enemy row with no usable championName.
+_UNKNOWN_CHAMP = "?"
+
+
+# -- Input coercion (the snapshot is untrusted) --------------------------------
+
+def _finite_number(value: object) -> Optional[float]:
+    """A real, finite, non-bool number as float; anything else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        out = float(value)
+    except OverflowError:  # a JSON int past float range (10**400)
+        return None
+    return out if math.isfinite(out) else None
+
+
+def _position(raw: object) -> Optional[tuple[float, float]]:
+    """(x, z) when `raw` is a real map reading, else None.
+
+    A non-dict (the "NONE" / role-string forms), a missing, junk or
+    non-finite coordinate, and the (0, 0) parse default are all "no
+    reading" - never a sighting and never a move (S144-T-660)."""
+    if not isinstance(raw, dict):
+        return None
+    x = _finite_number(raw.get("x"))
+    z = _finite_number(raw.get("z"))
+    if x is None or z is None or (x == 0.0 and z == 0.0):
+        return None
+    if abs(x) > _MAX_COORD or abs(z) > _MAX_COORD:
+        return None
+    return (x, z)
+
+
+def _text(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 # -- Zone labelling ------------------------------------------------------------
@@ -101,7 +163,8 @@ def _aggregator_k(x: float, z: float) -> str:
     # bridge maps cleanly to "near my base / mid bridge / near enemy base"
     # but we don't know which side the viewer is on at zone-time, so just
     # report bridge position as a percent of map traversal.
-    pct = max(0, min(100, int((x + z) / 296)))   # 14800/50 ~ 296
+    frac = (x + z) / 296                          # 14800/50 ~ 296
+    pct = max(0, min(100, int(frac))) if math.isfinite(frac) else (100 if frac > 0 else 0)
     if pct < 25:
         return "blue_side_bridge"
     if pct > 75:
@@ -143,6 +206,9 @@ class VisionTracker:
         self._thread: Optional[threading.Thread] = None
         self._task: Optional[Any] = None  # asyncio.Task / Future
         self._lock = threading.Lock()
+        # S144-T-954: the poll loop's failure state - one WARNING per
+        # failure streak, DEBUG for the repeats, re-armed by a clean tick.
+        self._loop_failing = False
 
     # -- Public API --------------------------------------------------------
 
@@ -155,12 +221,34 @@ class VisionTracker:
         if t_now is None:
             t_now = time.time()
 
-        game_data = snapshot.get("gameData") or {}
-        game_time = float(game_data.get("gameTime", 0.0))
-        game_mode = str(game_data.get("gameMode", "CLASSIC"))
+        # S144-T-950 / -951: a junk gameData or gameTime used to raise out
+        # of ingest (float("x"), list.get) or publish a NaN / negative clock
+        # that corrupts every last_seen_t. Absent keeps the legacy 0.0
+        # (loading screen); present-but-junk skips the tick, keeping the
+        # last published state.
+        game_data = snapshot.get("gameData")
+        if game_data is None:
+            game_data = {}
+        if not isinstance(game_data, dict):
+            _log.debug("vision_tracker: gameData is %s, tick skipped",
+                       type(game_data).__name__)
+            return
+        if "gameTime" in game_data:
+            game_time = _finite_number(game_data.get("gameTime"))
+            if game_time is None or game_time < 0.0:
+                _log.debug("vision_tracker: junk gameTime, tick skipped")
+                return
+        else:
+            game_time = 0.0
+        game_mode = _text(game_data.get("gameMode")) or "CLASSIC"
 
-        active = snapshot.get("activePlayer") or {}
-        all_players = [p for p in (snapshot.get("allPlayers") or []) if isinstance(p, dict)]
+        active = snapshot.get("activePlayer")
+        if not isinstance(active, dict):
+            active = {}
+        raw_players = snapshot.get("allPlayers")
+        if not isinstance(raw_players, list):
+            raw_players = []
+        all_players = [p for p in raw_players if isinstance(p, dict)]
 
         active_team = self._identify_team(active, all_players)
         if active_team:
@@ -186,8 +274,11 @@ class VisionTracker:
             }
 
     def state(self) -> dict:
+        # S144-T-953: a deep copy - a shallow one handed out the live
+        # enemies / summary dicts, so a caller's mutation changed the
+        # published state (and the next vision_state.json write).
         with self._lock:
-            return dict(self._state)
+            return copy.deepcopy(self._state)
 
     def reset(self) -> None:
         """Clear all tracked state (call between games)."""
@@ -231,6 +322,7 @@ class VisionTracker:
             try:
                 snap, age = self._fetch_snapshot()
                 if snap is None:
+                    self._loop_ok()
                     self._stop.wait(self._poll_s)
                     continue
                 if age > _RELAY_MAX_AGE_S:
@@ -239,12 +331,14 @@ class VisionTracker:
                     if self._tracked:
                         _log.info("vision_tracker: relay stale (%.1fs), resetting tracked state", age)
                         self.reset()
+                    self._loop_ok()
                     self._stop.wait(self._poll_s)
                     continue
                 self.ingest(snap)
                 self._write_atomic()
+                self._loop_ok()
             except Exception as exc:  # noqa: BLE001
-                _log.debug("vision_tracker loop: %s", exc)
+                self._loop_failed(exc)
             self._stop.wait(self._poll_s)
 
     async def _loop_async(self) -> None:
@@ -263,12 +357,27 @@ class VisionTracker:
                 else:
                     self.ingest(snap)
                     self._write_atomic()
+                self._loop_ok()
             except Exception as exc:  # noqa: BLE001
-                _log.debug("vision_tracker loop: %s", exc)
+                self._loop_failed(exc)
             try:
                 await asyncio.sleep(self._poll_s)
             except asyncio.CancelledError:
                 return
+
+    def _loop_ok(self) -> None:
+        self._loop_failing = False
+
+    def _loop_failed(self, exc: BaseException) -> None:
+        # A tick that raised used to log at DEBUG only, so a tracker failing
+        # on EVERY tick never reached logs/. The first failure of a streak
+        # is a WARNING (type + message, never a traceback dump per tick).
+        if self._loop_failing:
+            _log.debug("vision_tracker loop: %s: %s", type(exc).__name__, exc)
+            return
+        self._loop_failing = True
+        _log.warning("vision_tracker loop failed (%s: %s); repeats logged at "
+                     "DEBUG until a clean tick", type(exc).__name__, exc)
 
     def _fetch_snapshot(self) -> tuple[Optional[dict], float]:
         # 2026-05-01: pulled off direct HTTP onto the shared liveclient_cache
@@ -281,44 +390,54 @@ class VisionTracker:
         return snap.data, snap.age_s
 
     def _identify_team(self, active: dict, all_players: list) -> Optional[str]:
-        """Return 'ORDER' or 'CHAOS' for the active player."""
-        # Try direct match by various name fields
-        candidates = set()
-        for k in ("riotIdGameName", "summonerName", "riotIdPlusTagLine"):
-            v = active.get(k)
-            if isinstance(v, str) and v:
-                candidates.add(v.lower().strip())
-        active_champ = active.get("championName", "")
-        for p in all_players:
-            for k in ("riotIdGameName", "summonerName", "riotIdPlusTagLine"):
-                pv = p.get(k)
-                if isinstance(pv, str) and pv.lower().strip() in candidates:
-                    return p.get("team", "ORDER")
-            if active_champ and p.get("championName") == active_champ:
-                return p.get("team", "ORDER")
+        """Return the active player's team ('ORDER' / 'CHAOS'), or None.
+
+        S144-T-952: an exact name match over EVERY player wins first; the
+        championName fallback runs only after it and only when exactly one
+        player carries that champion. The old single pass returned the
+        first player sharing the active champion before a later name match,
+        so a duplicate-champion lobby (ONE FOR ALL) could flip "enemies" to
+        my own team. A team that is not a non-blank string is never
+        adopted (it used to default a missing team to 'ORDER')."""
+        candidates = {_text(active.get(k)).lower() for k in _NAME_KEYS}
+        candidates.discard("")
+        if candidates:
+            for p in all_players:
+                if any(_text(p.get(k)).lower() in candidates for k in _NAME_KEYS):
+                    return _text(p.get("team")) or None
+        active_champ = _text(active.get("championName"))
+        if active_champ:
+            same = [p for p in all_players
+                    if _text(p.get("championName")) == active_champ]
+            if len(same) == 1:
+                return _text(same[0].get("team")) or None
         return None
 
     def _compute_enemies(self, all_players: list, game_time: float,
                          game_mode: str) -> dict:
         if not self._active_team:
             return {}
-        enemies = [p for p in all_players if p.get("team") and p.get("team") != self._active_team]
+        enemies = [p for p in all_players
+                   if _text(p.get("team")) and _text(p.get("team")) != self._active_team]
         shared_vision = game_mode.upper() in _SHARED_VISION_MODES
         out: dict = {}
         for p in enemies:
-            champ = p.get("championName") or "?"
+            # S144-T-951: a non-str championName (a dict / list is
+            # unhashable) raised out of the setdefault below and lost the
+            # whole tick; it and a blank name read as the placeholder.
+            champ = _text(p.get("championName")) or _UNKNOWN_CHAMP
             key = champ  # Champion name is unique within a match
             # Live Client emits `position: "NONE"` (string) in ARAM and on
-            # dead/loading players in SR - `or {}` doesn't catch it because
-            # the string is truthy. isinstance guard keeps `pos.get(...)`
-            # below from raising "'str' object has no attribute 'get'".
-            pos = p.get("position")
-            if not isinstance(pos, dict):
-                pos = {}
-            x = float(pos.get("x", 0.0))
-            z = float(pos.get("z", 0.0))
-            is_dead = bool(p.get("isDead", False))
-            level = int(p.get("level", 0) or 0)
+            # dead/loading players in SR, and a ROLE string on live SR.
+            # _position maps every non-reading (incl. a junk / non-finite
+            # coordinate and the (0, 0) default) to None (S144-T-660/-950).
+            pos = _position(p.get("position"))
+            # S144-T-950: isDead is a JSON bool; a string "false" is truthy
+            # and used to read as dead. level: a junk / non-finite value
+            # raised out of int(); it reads 0 now.
+            is_dead = p.get("isDead") is True
+            lvl = _finite_number(p.get("level"))
+            level = int(lvl) if lvl is not None and lvl > 0 else 0
 
             tracked = self._tracked.setdefault(key, {
                 "last_pos": None,         # (x, z) of last accepted broadcast
@@ -342,23 +461,30 @@ class VisionTracker:
                 tracked["last_seen_zone"] = "on_bridge"
             elif tracked["last_pos"] is None:
                 # First sighting of this champion
-                if x != 0.0 or z != 0.0:
-                    tracked["last_pos"] = (x, z)
+                if pos is not None:
+                    tracked["last_pos"] = pos
                     tracked["last_seen_t"] = game_time
-                    tracked["last_seen_zone"] = _zone_for(game_mode, x, z)
+                    tracked["last_seen_zone"] = _zone_for(game_mode, *pos)
                     visible = True
             else:
+                # S144-T-660: a non-reading is NOT a move. The (0, 0) default
+                # used to pass the distance test, so a "NONE" tick after a
+                # real sighting faked visible=True, restamped last_seen_t and
+                # overwrote the real last-seen position with the map corner.
                 lx, lz = tracked["last_pos"]
-                moved = ((x - lx) ** 2 + (z - lz) ** 2) ** 0.5 >= _POS_EPSILON
+                moved = pos is not None and math.hypot(pos[0] - lx, pos[1] - lz) >= _POS_EPSILON
                 if moved:
-                    tracked["last_pos"] = (x, z)
+                    tracked["last_pos"] = pos
                     tracked["last_seen_t"] = game_time
-                    tracked["last_seen_zone"] = _zone_for(game_mode, x, z)
+                    tracked["last_seen_zone"] = _zone_for(game_mode, *pos)
                     visible = True
                 else:
                     # Position frozen - if recent, still call it visible;
                     # if stale, fog of war.
-                    elapsed = game_time - (tracked["last_seen_t"] or game_time)
+                    # `is None`, not `or`: a sighting at gameTime 0.0 (load
+                    # screen) is falsy and used to read as "never fogs".
+                    seen_t = tracked["last_seen_t"]
+                    elapsed = game_time - (game_time if seen_t is None else seen_t)
                     visible = elapsed < _VISIBILITY_STALL_S
 
             tracked["last_visible"] = visible
@@ -369,15 +495,17 @@ class VisionTracker:
 
             respawn_in_s = None
             if is_dead:
-                rt = p.get("respawnTimer")
-                if isinstance(rt, (int, float)) and rt > 0:
-                    respawn_in_s = float(rt)
+                # S144-T-950: a bool True read as 1.0 s, an inf went out as
+                # a bare Infinity token; only a finite positive number counts.
+                rt = _finite_number(p.get("respawnTimer"))
+                if rt is not None and rt > 0:
+                    respawn_in_s = rt
 
             last_pos = tracked["last_pos"]
             out[key] = {
                 "champion":       champ,
-                "summoner_name":  p.get("summonerName") or p.get("riotIdGameName") or "",
-                "team":           p.get("team", ""),
+                "summoner_name":  _text(p.get("summonerName")) or _text(p.get("riotIdGameName")),
+                "team":           _text(p.get("team")),
                 "level":          level,
                 "is_dead":        is_dead,
                 "respawn_in_s":   respawn_in_s,
@@ -390,9 +518,19 @@ class VisionTracker:
         return out
 
     def _write_atomic(self) -> None:
+        # S144-T-950: strict JSON. The file is re-served to the browser by
+        # /api/vision-state, whose JSON parser refuses a bare NaN /
+        # Infinity token ("vision feed did not load"); ingest keeps every
+        # number finite, and allow_nan=False refuses a regression instead
+        # of publishing it (the last good file stays, the WARNING names it).
         try:
-            atomic_write_text(self._out, json.dumps(self.state(), indent=2))
-        except Exception as exc:  # noqa: BLE001
+            text = json.dumps(self.state(), indent=2, allow_nan=False)
+        except ValueError as exc:
+            _log.warning("vision_state not written - non-finite number in state: %s", exc)
+            return
+        try:
+            atomic_write_text(self._out, text)
+        except OSError as exc:
             _log.debug("vision_state write failed: %s", exc)
 
 
