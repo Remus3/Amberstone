@@ -87,7 +87,7 @@ cca57c5e3be07c83781308300f80348548020608b18bcdce4134f742688607f5  web/js/panels/
 
 6a7e5d3c1ff12da9744caf00c9e2c747ada233b4fabf8264f99ab0e421aeef3c  web/js/panels/personal_build.js
 
-29092fd63c0a71f9c0eb1b174223b2272f68e3e9000272c79bad63d733b87b5d  web/js/panels/personal_context.js
+737f8b528d5fc01aa59c112492405325a0874676636c21f4731a9947c66e667d  web/js/panels/personal_context.js
 
 70d8b6a39413a2c2b0dc5861b04f3e247c2696a9cea4a682d9ed0c094281ecaf  web/js/panels/pgr_build_wpa.js
 
@@ -127,7 +127,7 @@ c7ad9651f34b2daf3679dd1fdc0096f8f909a182839338d62d3843769b6343c5  web/js/panels/
 
 ea864e8773c4600f9fbdc9073f38277ea336c7cb46fb3da95eea6b8e38e22b7d  web/js/panels/stats_panel.js
 
-44cd21164d6e45c3dc0f5a930fb2bdcc2ae489f06e69f020644a17c002013344  web/js/panels/team_context.js
+dd9759bad1ae54830d0882c41c47e087ac2322e662dd72ead84e34e3be8482fe  web/js/panels/team_context.js
 
 7c04d56f4a758f18ff785b0c7a870e822f2b4ed0a897db44af96ef6bf5d2ea20  web/js/panels/threat_donut.js
 

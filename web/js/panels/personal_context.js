@@ -3,14 +3,37 @@
 // Fetches /api/personal-context and paints the top-3 recurring death
 // patterns inside the Right Now panel - the same top-3 the mode coaches
 // inject into their system prompts via core.death_patterns_loader.
-// Hidden when no data; muted empty-state when the file is missing.
+// Hidden when no data; muted empty-state when the route says no_data
+// (the report file is missing, malformed or no pattern fired).
 //
 // Each card: pattern label + count chip + rate% chip stacked over a
 // muted single-line description. Card border tint derives from the
 // pattern key (positioning -> warn, solo -> info, time-window -> dim).
 //
-// Refresh cadence: 60s polling on the home view. The backend's 60s
-// mtime-keyed cache means most polls are cheap.
+// Refresh cadence: 60s polling, started from the home view wiring in
+// main.js. The backend's 60s mtime-keyed cache means most polls are cheap.
+//
+// Hardening contract (s144 true-audit cycle 314, S144-T-858..863; pinned by
+// web/js/panels/personal_context.test.mjs):
+// - The payload is normalised into a view model before anything is painted
+//   (the panel is its own trust boundary even though the route already
+//   sanitises): a null or non-object top3 entry is skipped, at most three
+//   cards render, a count is a non-negative integer (card counts up to the
+//   loader's cap, role-grade counts up to the route's), a rate is in [0, 1]
+//   and a median score is an integer in [0, 100], else the loader's 0.
+//   Text fields must be strings; every interpolated value is escaped.
+// - The repaint gate is the serialised view model, so a changed label,
+//   description, tier distribution or overall count repaints, while
+//   generated_at alone does not. The gate is armed only after a paint
+//   completes, so a paint that throws part-way is retried by the next poll.
+// - The pattern-key tint is an own-property lookup: "constructor",
+//   "toString" or "__proto__" as a key tint "default".
+// - A missing role-grade mount hides the role-grade card instead of
+//   leaving a stale one visible.
+// - One fetch at a time: a poll tick never stacks a second request on a
+//   hung one, and every fetch (body read included) is aborted after
+//   FETCH_TIMEOUT_MS, so a later reply can never paint over a newer one;
+//   stopping the poll aborts a pending fetch.
 
 const SECTION_ID = "personal-context-section";
 const LIST_ID    = "personal-context-list";
@@ -25,34 +48,78 @@ const RG_TIER_ORDER = ["S+", "S", "A", "B", "C", "D"];
 const RG_CANONICAL_ROLES = ["TOP", "JG", "MID", "ADC", "SUP"];
 
 const REFRESH_INTERVAL_MS = 60 * 1000;
+// Well under the poll interval, so a hung request frees its slot before
+// the next tick.
+const FETCH_TIMEOUT_MS = 15 * 1000;
+// Mirrors core/death_patterns_loader.py _TOP_N and MAX_COUNT (the card
+// counts come from the loader) and dashboard/routes_personal_context.py
+// _MAX_COUNT and _MAX_SCORE (the role-grade counts and scores come from it).
+const TOP_N = 3;
+const CARD_MAX_COUNT = 10 ** 12;
+const RG_MAX_COUNT = 10 ** 9;
+const MAX_SCORE = 100;
+
+const EMPTY_TEXT = "No personal context yet - postmortem hasn't run, or you haven't been the victim in any tracked matches.";
 
 let _pollTimer = null;
 let _lastSig   = "";
+let _inFlight  = null;   // the pending fetch's AbortController, or null
 
 // Map pattern key -> semantic kind for border tinting. New keys fall
 // through to "default" which is a single muted tint.
-const KIND_BY_KEY = {
+const KIND_BY_KEY = Object.freeze({
   caught_4plus:   "warn",
   solo_1v1_loss:  "info",
   early_pre_3min: "dim",
   solo_pickoff:   "info",
   late_throw:     "dim",
   rapid_repeat:   "warn",
-};
+});
+
+function _isObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function _own(obj, key) {
+  return _isObject(obj) && Object.prototype.hasOwnProperty.call(obj, key)
+    ? obj[key]
+    : undefined;
+}
 
 function _kindFor(key) {
-  return KIND_BY_KEY[key] || "default";
+  const kind = _own(KIND_BY_KEY, key);
+  return typeof kind === "string" ? kind : "default";
+}
+
+// A non-negative integer count up to max, else 0 (the loader's _as_count
+// and the route's _count contract).
+function _count(v, max = RG_MAX_COUNT) {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max
+    ? v
+    : 0;
+}
+
+// A rate in [0, 1], else 0 (the loader's _as_unit contract).
+function _unit(v) {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0;
+}
+
+// A median score as an integer in [0, 100], else 0 (the route's _score).
+function _score(v) {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAX_SCORE
+    ? Math.round(v)
+    : 0;
 }
 
 function _formatPct(rate) {
-  if (typeof rate !== "number" || isNaN(rate)) return "";
+  if (typeof rate !== "number" || !Number.isFinite(rate)) return "";
   const pct = Math.round(rate * 100);
   return pct + "%";
 }
 
 function _formatCount(n) {
-  if (typeof n !== "number" || isNaN(n)) return "0";
-  // Thin space separators for thousands keep the chip narrow at 1920x1080.
+  if (typeof n !== "number" || !Number.isFinite(n)) return "0";
+  // en-US comma separators for thousands keep the chip short at 1920x1080.
   if (n >= 1000) {
     return n.toLocaleString("en-US");
   }
@@ -69,38 +136,82 @@ function _escape(s) {
   }[ch]));
 }
 
+// One top3 entry -> {key, label, desc, count, rate}, or null when the entry
+// is not an object.
+function _cardModel(p) {
+  if (!_isObject(p)) return null;
+  const key = typeof p.key === "string" ? p.key : "";
+  const label = typeof p.label === "string" && p.label ? p.label : key || "?";
+  const desc = typeof p.description === "string" ? p.description : "";
+  return { key, label, desc, count: _count(p.count, CARD_MAX_COUNT), rate: _unit(p.rate) };
+}
+
 function _cardHtml(p) {
-  const key   = p && p.key   ? String(p.key)   : "";
-  const label = p && p.label ? String(p.label) : key || "?";
-  const desc  = p && p.description ? String(p.description) : "";
-  const count = p && typeof p.count === "number" ? p.count : 0;
-  const rate  = p && typeof p.rate  === "number" ? p.rate  : 0;
-  const kind  = _kindFor(key);
+  const c = _cardModel(p);
+  return c === null ? "" : _cardModelHtml(c);
+}
+
+function _cardModelHtml(c) {
+  const kind = _kindFor(c.key);
   return `
-    <div class="personal-context-card" data-kind="${_escape(kind)}" data-key="${_escape(key)}"
-         title="${_escape(desc)}">
+    <div class="personal-context-card" data-kind="${_escape(kind)}" data-key="${_escape(c.key)}"
+         title="${_escape(c.desc)}">
       <div class="personal-context-row">
-        <span class="personal-context-label">${_escape(label)}</span>
-        <span class="personal-context-count tabular-nums">${_escape(_formatCount(count))}</span>
-        <span class="personal-context-rate tabular-nums">${_escape(_formatPct(rate))}</span>
+        <span class="personal-context-label">${_escape(c.label)}</span>
+        <span class="personal-context-count tabular-nums">${_escape(_formatCount(c.count))}</span>
+        <span class="personal-context-rate tabular-nums">${_escape(_formatPct(c.rate))}</span>
       </div>
-      <div class="personal-context-desc">${_escape(desc)}</div>
+      <div class="personal-context-desc">${_escape(c.desc)}</div>
     </div>`;
 }
 
+// One role_grades bucket -> {count, median, tiers: [six counts]}, or null.
+function _bucketModel(b) {
+  if (!_isObject(b)) return null;
+  const dist = b.tier_distribution;
+  return {
+    count: _count(b.count),
+    median: _score(b.median_score),
+    tiers: RG_TIER_ORDER.map((t) => _count(_own(dist, t))),
+  };
+}
+
+// The role_grades section -> {total, median, tiers, roles: [[role, bucket]]},
+// or null when the card must stay hidden.
+function _roleGradesModel(rg) {
+  if (!rg || typeof rg !== "object") return null;
+  const overall = _bucketModel(rg.overall);
+  const totalScored = (overall && overall.count) || _count(rg.total_matches_scored);
+  if (totalScored <= 0) return null;
+  const byRole = rg.by_role;
+  const roles = [];
+  for (const role of RG_CANONICAL_ROLES) {
+    const bucket = _bucketModel(_own(byRole, role));
+    if (bucket && bucket.count > 0) roles.push([role, bucket]);
+  }
+  return {
+    total: totalScored,
+    median: overall ? overall.median : 0,
+    tiers: overall ? overall.tiers : RG_TIER_ORDER.map(() => 0),
+    roles,
+  };
+}
+
+// The whole payload -> the view model the panel paints.
+function _viewModel(data) {
+  if (!_isObject(data) || data.ok !== true) {
+    return { state: _isObject(data) && data.reason === "no_data" ? "no_data" : "hidden" };
+  }
+  const raw = Array.isArray(data.top3) ? data.top3 : [];
+  const cards = raw.map(_cardModel).filter((c) => c !== null).slice(0, TOP_N);
+  if (cards.length === 0) return { state: "hidden" };
+  return { state: "cards", cards, rg: _roleGradesModel(data.role_grades) };
+}
+
+// The repaint gate: the serialised view model (never "", so the first
+// render always paints).
 function _signature(data) {
-  if (!data || !data.ok) return data && data.reason ? "empty:" + data.reason : "";
-  const top3 = Array.isArray(data.top3) ? data.top3 : [];
-  const top3Sig = top3.map((p) => `${p.key}:${p.count}:${p.rate}`).join("|");
-  const rg = data.role_grades;
-  if (!rg || typeof rg !== "object") return top3Sig;
-  const overall = rg.overall || {};
-  const byRole = rg.by_role || {};
-  const rolesSig = RG_CANONICAL_ROLES
-    .map((r) => `${r}:${(byRole[r] && byRole[r].count) || 0}:${(byRole[r] && byRole[r].median_score) || 0}`)
-    .join(",");
-  const rgSig = `rg:${rg.total_matches_scored || 0}:${overall.median_score || 0}:${rolesSig}`;
-  return `${top3Sig}::${rgSig}`;
+  return JSON.stringify(_viewModel(data));
 }
 
 function _scoreTier(score) {
@@ -115,7 +226,7 @@ function _scoreTier(score) {
 
 function _tierChipHtml(tier, count) {
   const safeTier = String(tier);
-  const safeCount = typeof count === "number" ? count : 0;
+  const safeCount = _count(count);
   return `<span class="personal-context-rolegrade-tier" data-tier="${_escape(safeTier)}">
     <span class="personal-context-rolegrade-tier-label">${_escape(safeTier)}</span>
     <span class="personal-context-rolegrade-tier-count tabular-nums">${_escape(String(safeCount))}</span>
@@ -123,8 +234,8 @@ function _tierChipHtml(tier, count) {
 }
 
 function _roleRowHtml(role, bucket) {
-  const count = (bucket && typeof bucket.count === "number") ? bucket.count : 0;
-  const score = (bucket && typeof bucket.median_score === "number") ? bucket.median_score : 0;
+  const count = _count(_own(bucket, "count"));
+  const score = _score(_own(bucket, "median_score"));
   const tier = _scoreTier(score);
   return `<div class="personal-context-rolegrade-role" data-role="${_escape(role)}" data-tier="${_escape(tier)}">
     <span class="personal-context-rolegrade-role-name">${_escape(role)}</span>
@@ -136,37 +247,25 @@ function _roleRowHtml(role, bucket) {
 function _renderRoleGrades(rg) {
   const section = document.getElementById(RG_SECTION_ID);
   if (!section) return;
-  if (!rg || typeof rg !== "object") {
-    section.hidden = true;
-    return;
-  }
-  const overall = rg.overall || {};
-  const totalScored = overall.count || rg.total_matches_scored || 0;
-  if (totalScored <= 0) {
-    section.hidden = true;
-    return;
-  }
+  const model = _roleGradesModel(rg);
   const scoreEl = document.getElementById(RG_SCORE_ID);
   const countEl = document.getElementById(RG_COUNT_ID);
   const tiersEl = document.getElementById(RG_TIERS_ID);
   const byRoleEl = document.getElementById(RG_BYROLE_ID);
-  if (!scoreEl || !countEl || !tiersEl || !byRoleEl) return;
-  const medianScore = typeof overall.median_score === "number" ? overall.median_score : 0;
-  scoreEl.textContent = String(medianScore);
-  scoreEl.setAttribute("data-tier", _scoreTier(medianScore));
-  countEl.textContent = totalScored === 1 ? "1 match" : `${totalScored} matches`;
-  const tiers = overall.tier_distribution || {};
+  if (!model || !scoreEl || !countEl || !tiersEl || !byRoleEl) {
+    // No data, or a partial mount: never leave an older card visible.
+    section.hidden = true;
+    return;
+  }
+  scoreEl.textContent = String(model.median);
+  scoreEl.setAttribute("data-tier", _scoreTier(model.median));
+  countEl.textContent = model.total === 1 ? "1 match" : `${model.total} matches`;
   tiersEl.innerHTML = RG_TIER_ORDER
-    .map((t) => _tierChipHtml(t, tiers[t] || 0))
+    .map((t, i) => _tierChipHtml(t, model.tiers[i]))
     .join("");
-  const byRole = rg.by_role || {};
-  const rows = RG_CANONICAL_ROLES
-    .filter((role) => {
-      const bucket = byRole[role];
-      return bucket && typeof bucket.count === "number" && bucket.count > 0;
-    })
-    .map((role) => _roleRowHtml(role, byRole[role]));
-  byRoleEl.innerHTML = rows.join("");
+  byRoleEl.innerHTML = model.roles
+    .map(([role, b]) => _roleRowHtml(role, { count: b.count, median_score: b.median }))
+    .join("");
   section.hidden = false;
 }
 
@@ -177,46 +276,46 @@ export function renderPersonalContext(data) {
   const empty = document.getElementById(EMPTY_ID);
   if (!list || !empty) return;
 
-  const sig = _signature(data);
+  const model = _viewModel(data);
+  const sig = JSON.stringify(model);
   if (sig === _lastSig) return;
-  _lastSig = sig;
 
-  if (!data || !data.ok) {
-    // Empty state: muted single chip explaining why nothing is here.
-    // Only render the section + empty chip when the loader has been
-    // queried at least once (data present but ok=false); a completely
-    // missing fetch keeps the section hidden.
-    if (data && data.reason === "no_data") {
+  if (model.state !== "cards") {
+    if (model.state === "no_data") {
+      // Empty state: a muted single chip explaining why nothing is here.
       list.innerHTML = "";
-      empty.textContent = "No personal context yet - postmortem hasn't run, or you haven't been the victim in any tracked matches.";
+      empty.textContent = EMPTY_TEXT;
       empty.hidden = false;
       section.hidden = false;
     } else {
+      // A failed load, an unexpected shape or a top3 with no usable entry.
       section.hidden = true;
       list.innerHTML = "";
       empty.hidden = true;
     }
     _renderRoleGrades(null);
-    return;
-  }
-
-  const top3 = Array.isArray(data.top3) ? data.top3 : [];
-  if (top3.length === 0) {
-    section.hidden = true;
-    list.innerHTML = "";
+  } else {
+    list.innerHTML = model.cards.map(_cardModelHtml).join("");
     empty.hidden = true;
-    _renderRoleGrades(null);
-    return;
+    section.hidden = false;
+    _renderRoleGrades(data.role_grades);
   }
-  list.innerHTML = top3.map(_cardHtml).join("");
-  empty.hidden = true;
-  section.hidden = false;
-  _renderRoleGrades(data.role_grades);
+  // Armed only once the paint completed, so a throw part-way is retried.
+  _lastSig = sig;
 }
 
 export async function loadPersonalContext() {
+  // One request at a time: a tick that lands while one is pending is a
+  // no-op, so a hung request never stacks and replies never cross.
+  if (_inFlight !== null) return;
+  const ctrl = new AbortController();
+  _inFlight = ctrl;
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
   try {
-    const r = await fetch("/api/personal-context", { cache: "no-store" });
+    const r = await fetch("/api/personal-context", {
+      cache: "no-store",
+      signal: ctrl.signal,
+    });
     if (!r.ok) {
       // 500 or similar: keep prior state, do nothing. The next poll
       // will retry.
@@ -225,8 +324,12 @@ export async function loadPersonalContext() {
     const data = await r.json();
     renderPersonalContext(data);
   } catch (e) {
-    // Network / parse: same fail-soft contract as the backend.
-    console.warn("personal-context fetch error:", e);
+    // Network, timeout, parse or paint failure: keep the prior state and
+    // let the next poll retry (the same fail-soft contract as the backend).
+    console.warn("personal-context refresh failed:", e);
+  } finally {
+    clearTimeout(timer);
+    if (_inFlight === ctrl) _inFlight = null;
   }
 }
 
@@ -240,6 +343,11 @@ export function stopPersonalContextPolling() {
   if (_pollTimer !== null) {
     clearInterval(_pollTimer);
     _pollTimer = null;
+  }
+  // A reply still pending when polling stops must not paint afterwards.
+  if (_inFlight !== null) {
+    _inFlight.abort();
+    _inFlight = null;
   }
 }
 
@@ -256,8 +364,12 @@ export const _internals = {
   RG_TIER_ORDER,
   RG_CANONICAL_ROLES,
   REFRESH_INTERVAL_MS,
+  FETCH_TIMEOUT_MS,
   KIND_BY_KEY,
   _cardHtml,
+  _cardModel,
+  _viewModel,
+  _roleGradesModel,
   _signature,
   _formatPct,
   _formatCount,
