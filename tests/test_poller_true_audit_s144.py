@@ -1,5 +1,5 @@
 # arch: s144 true-audit - game_reader/poller.py hardening | section=tests | frozen=no
-"""s144 true-audit of `game_reader/poller.py` (follows lane 8 cycle 14).
+r"""s144 true-audit of `game_reader/poller.py` (follows lane 8 cycle 14).
 
 Live path: `core/sr_aram_worker.py` calls `read_game` every tick, which reads
 the :8889 relay first and stamps `game_id` from the LCU relay through
@@ -19,7 +19,7 @@ Findings pinned here, one test group each:
      probe) and needs a dict from /gamestats.
   H5 RM-1112: a pooled non-2xx LCU answer is not returned as a session, and
      is not re-sent through urlopen.
-  H6 the lockfile port must be ASCII digits ("\\u0661\\u0662" passed isdigit()).
+  H6 the lockfile port must be ASCII digits ("\u0661\u0662" passed isdigit()).
   H7 champ-select ids are positive ints (or ASCII digit strings) only.
   H8 the per-endpoint fallback keeps an endpoint only in its documented shape.
 """

@@ -1,15 +1,15 @@
-"""RM-481 residual (s144, RM-1701): the text-mode shadow-log appenders write LF.
+r"""RM-481 residual (s144, RM-1701): the text-mode shadow-log appenders write LF.
 
 The data/ shadow-log family has two spellings of the same append. The newer
 writers (core/anvil_shadow.py, augment_shadow.py, champ_select_shadow.py,
 hz_build_shadow.py, objective_playbook_shadow.py) open the file in BINARY
 append mode and write LF rows. Ten older sites in nine modules used a text-mode
 ``open(..., "a", encoding="utf-8")`` with no ``newline=``: on Windows the text
-layer turns every "\\n" into "\\r\\n", so ONE family of jsonl files carried CRLF
+layer turns every "\n" into "\r\n", so ONE family of jsonl files carried CRLF
 rows from some writers and LF rows from the others, and a byte-exact tool such
 as tools/shadow_archive_split.py (which keeps each row's own end-of-line bytes
 and hashes the file) saw both. Every text-mode append in the family now passes
-``newline="\\n"``.
+``newline="\n"``.
 
 CI is Linux, where the text layer does not translate, so the behaviour
 assertions would be vacuous without the harness below; positive controls prove

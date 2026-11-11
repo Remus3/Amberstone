@@ -1,7 +1,7 @@
-"""RM-818 verifier N2: the commit gate never linted a non-ASCII-named file.
+r"""RM-818 verifier N2: the commit gate never linted a non-ASCII-named file.
 
 `git diff --cached` writes a path holding a byte over 0x7F in its QUOTED form
-(core.quotePath, on by default): `+++ "b/d\\304\\201.py"`. tools/precommit_gate.py
+(core.quotePath, on by default): `+++ "b/d\304\201.py"`. tools/precommit_gate.py
 keyed that header text as the path, so the key ended in `.py"`, the file
 never reached ruff, and a staged d<U+0101>.py with an unused import passed
 with exit 0. Every git call in the gate now runs with -c core.quotepath=false,

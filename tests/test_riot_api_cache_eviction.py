@@ -1,5 +1,5 @@
 # arch: RM-153 bounded-growth policy tests | section=tests | frozen=no
-"""RM-153: a bounded-growth policy for `data/riot_api_cache.db`.
+r"""RM-153: a bounded-growth policy for `data/riot_api_cache.db`.
 
 THE POLICY THESE TESTS PIN
 --------------------------
@@ -29,7 +29,7 @@ The two stores are near-disjoint populations, not copies of each other -
 rewind_history carries frames for 2961 matches, 2844 of which the cache does
 NOT have. A `.rofl` is not a substitute either, though not for the reason it
 would be easy to assume: `core/rofl_archive.py:611 extract_stats` DOES parse
-the replay's own trailing Layer-1 blob (magic `RIOT\\x02\\x00` -> `statsJson`,
+the replay's own trailing Layer-1 blob (magic `RIOT\x02\x00` -> `statsJson`,
 10 players x ~367 engine-named end-of-game fields). What that blob has is a
 FINAL SCOREBOARD; it carries no time series at all. A Match-V5 timeline is
 per-minute frames plus events, so those 316 files still cannot reconstitute

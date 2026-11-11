@@ -15,6 +15,13 @@ converted: its raw form would spell a drive-rooted path with a single backslash 
 pre-push sibling sweep may read as a path (not measured either way); it stays in the baseline until the
 sentence is reworded without a drive-rooted path.
 
+Third slice (same recipe): ten test modules (test_poller_true_audit_s144, test_post_game_rubric_true_audit_s144t230,
+test_postmortem_task_hidden_launch, test_postmortem_writer_atomic_rm258, test_precommit_gate_quoted_path_rm818,
+test_prune_ds_calibration_writer_s144p13, test_py_source_ascii_rm300, test_riot_api_cache_eviction,
+test_scrapers_atomic_write_rm258 and test_shadow_appenders_lf_s144p190) drop 10 sites, leaving 199 in 166 files.
+test_queue_loop and test_rc_dev_runtime_atomic_write_retry are deliberately NOT converted: their raw form would spell
+a drive-rooted example path with single backslashes (the same sibling-sweep doubt as core/ports.py).
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -115,16 +122,9 @@ _BASELINE = {
     "tests/test_p3c23_token_equiv_git_paths_rm861.py": 1,
     "tests/test_perf_tracker_ascii_labels.py": 1,
     "tests/test_polled_json_true_audit_s144t223.py": 1,
-    "tests/test_poller_true_audit_s144.py": 1,
-    "tests/test_post_game_rubric_true_audit_s144t230.py": 1,
-    "tests/test_postmortem_task_hidden_launch.py": 1,
-    "tests/test_postmortem_writer_atomic_rm258.py": 1,
-    "tests/test_precommit_gate_quoted_path_rm818.py": 1,
     "tests/test_prompt_sanitize_bypass.py": 6,
-    "tests/test_prune_ds_calibration_writer_s144p13.py": 1,
     "tests/test_pth123_builtin_open_ratchet_s144p551.py": 1,
     "tests/test_pth204_pth103_pth115_ratchet_s144p539.py": 1,
-    "tests/test_py_source_ascii_rm300.py": 1,
     "tests/test_pyi_fly_prod_ratchet_s144p216.py": 1,
     "tests/test_q003_escaped_quote_ratchet_s144p235.py": 1,
     "tests/test_queue_loop.py": 1,
@@ -132,7 +132,6 @@ _BASELINE = {
     "tests/test_regex_literal_raw_pattern_ratchet_s144p523.py": 1,
     "tests/test_retired_agent_prose_s144p445.py": 1,
     "tests/test_rewind_catchup_state_writer_atomic_rm258.py": 1,
-    "tests/test_riot_api_cache_eviction.py": 1,
     "tests/test_rm361_sr_prompt_sanitize_bypass.py": 1,
     "tests/test_rm364_prompt_sanitizer_population.py": 2,
     "tests/test_rm813_push_gate_mount_spellings.py": 1,
@@ -146,9 +145,7 @@ _BASELINE = {
     "tests/test_routes_state_field_typing.py": 1,
     "tests/test_run_deploy_test_continuations_rm826.py": 1,
     "tests/test_scheduler_queue_log_lf_s144p146.py": 1,
-    "tests/test_scrapers_atomic_write_rm258.py": 1,
     "tests/test_script_file_script_cites_s144p289.py": 1,
-    "tests/test_shadow_appenders_lf_s144p190.py": 1,
     "tests/test_sibling_name_sweep.py": 1,
     "tests/test_sibling_sweep_prefilter_f2.py": 1,
     "tests/test_skill_point_tracker_true_audit_s144.py": 1,

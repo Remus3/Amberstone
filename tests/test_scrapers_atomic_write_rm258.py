@@ -1,11 +1,11 @@
-"""RM-258 residual: the site scrapers' cache writer goes through core.polled_json.
+r"""RM-258 residual: the site scrapers' cache writer goes through core.polled_json.
 
 ``lib/scrapers/_base.py`` ``_atomic_write_text`` hand-rolled the atomic write:
 a FIXED ``<dest>.tmp`` scratch name, ``Path.write_text`` and a bare
 ``os.replace``. Three defects followed, each pinned below:
 
-  1. Text mode on Windows rewrites every ``\\n`` as ``\\r\\n``, so a cached page
-     whose body already carried ``\\r\\n`` landed on disk as ``\\r\\r\\n`` and
+  1. Text mode on Windows rewrites every ``\n`` as ``\r\n``, so a cached page
+     whose body already carried ``\r\n`` landed on disk as ``\r\r\n`` and
      ``_last_fetch.json`` grew a CR per line. The cache must hold the body's
      bytes verbatim.
   2. The fixed scratch name is shared by every writer of the same target, and

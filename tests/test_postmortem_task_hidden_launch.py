@@ -1,4 +1,4 @@
-"""RC-PostmortemAnalyze must launch through the hidden wscript wrapper.
+r"""RC-PostmortemAnalyze must launch through the hidden wscript wrapper.
 
 WHY THIS EXISTS (MAIN FIX note 2026-10-11 2226). The live task action read back
 on 2026-10-12 was `powershell.exe -NoProfile -ExecutionPolicy Bypass -File
@@ -12,7 +12,7 @@ first and the host hides it only after it has initialised (MAIN measured an
 desktop - this pins the fix so a principal change cannot bring the flash back.
 
 THE FIX PINNED HERE. The task executes `wscript.exe //B //NoLogo
-ops\\run_postmortem_hidden.vbs`; the .vbs calls WScript.Shell Run(cmd, 0, True)
+ops\run_postmortem_hidden.vbs`; the .vbs calls WScript.Shell Run(cmd, 0, True)
 - window style 0 creates the console hidden from the start, True waits - and
 returns the child's exit code through WScript.Quit, so LastTaskResult still
 carries the analyzer's 0 / 2 / 3. //B keeps a script error from raising a

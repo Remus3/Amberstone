@@ -1,4 +1,4 @@
-"""RM-1124: the DS calibration prune goes through core.polled_json.
+r"""RM-1124: the DS calibration prune goes through core.polled_json.
 
 ``scripts/prune_synthetic_matches.py`` ``prune_ds_calibration`` rewrote
 ``data/ds_calibration.jsonl`` by hand: a destination-derived
@@ -11,12 +11,12 @@ the destination open. Defects, each pinned below:
   1. The bare rename raised on the first transient ``PermissionError``
      (WinError 5) and left the ``.tmp`` scratch behind. core.polled_json
      retries with a bounded backoff and never leaves its scratch file.
-  2. Text mode on Windows rewrote every ``\\n`` as ``\\r\\n``.
+  2. Text mode on Windows rewrote every ``\n`` as ``\r\n``.
   3. ops/audit/P2_FINDINGS.md (W4-hw2 LOW): a dry run printed "would drop N"
      but its summary said ``dropped: 0`` with no would-drop count. The dry
      run now reports ``would_drop`` beside ``dropped: 0``.
 
-The kept lines are unchanged: verbatim, in order, one ``\\n`` each.
+The kept lines are unchanged: verbatim, in order, one ``\n`` each.
 
 scripts/ sits outside the repo-wide guard
 ``tests/test_atomic_write_guard_rm258_rm261.py`` (one-shot generator tree),

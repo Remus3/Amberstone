@@ -1,4 +1,4 @@
-"""RM-300: every tracked authored .py file is 7-bit ASCII - a CENSUS, not an allowlist.
+r"""RM-300: every tracked authored .py file is 7-bit ASCII - a CENSUS, not an allowlist.
 
 Two rules enforced CLAUDE.md's 7-bit rule and neither could find an EXISTING
 violator: `tools/precommit_gate.py` scans only ADDED diff lines, and
@@ -10,7 +10,7 @@ This guard enumerates the git index (tests/_repo_walk, ADR-015) and honours the
 SAME exemption predicate the commit gate uses (`precommit_gate._ascii_exempt`),
 so the gate and the census cannot drift into two readings again. There is no
 per-file allowlist: a file is either exempt by the gate's predicate or it is
-held to ASCII. A non-ASCII VALUE belongs in an escape (`"\\u2192"`), which keeps
+held to ASCII. A non-ASCII VALUE belongs in an escape (`"\u2192"`), which keeps
 the source ASCII and the runtime string identical - `tools/ascii_escape_py.py`
 does that rewrite and proves it with an AST comparison.
 """

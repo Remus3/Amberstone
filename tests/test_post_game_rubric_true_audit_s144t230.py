@@ -1,4 +1,4 @@
-"""Lane 8 true-audit regressions for core/post_game_rubric.py (s144 cycle 230).
+r"""Lane 8 true-audit regressions for core/post_game_rubric.py (s144 cycle 230).
 
 Each test names one confirmed weakness. The JSON override file is
 operator-authored and read at MODULE IMPORT, and its weights are served
@@ -26,7 +26,7 @@ rejects.
       bool weight for the same reason).
   F8  a negative-zero weight survived the "floor to 0.0" and a "-0" stat
       produced a -0.0 component (served as -0.0).
-  F9  a non-ASCII spelling that upper-cases onto an alias ("\\u017fup" ->
+  F9  a non-ASCII spelling that upper-cases onto an alias ("\u017fup" ->
       "SUP") was graded as that role instead of the MID fallback.
 """
 from __future__ import annotations

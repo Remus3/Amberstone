@@ -1,4 +1,4 @@
-"""RM-258 family: the postmortem writer goes through core.polled_json.
+r"""RM-258 family: the postmortem writer goes through core.polled_json.
 
 ``scripts/postmortem_analyze.py`` ``write_atomic`` hand-rolled the atomic
 write: ``tempfile.mkstemp`` + a text-mode ``os.fdopen`` + a BARE
@@ -14,7 +14,7 @@ pinned below:
      (WinError 5, a reader holding the destination open) and failed the run.
      core.polled_json retries with a bounded backoff and never leaves its
      scratch file.
-  2. Text mode on Windows rewrites every ``\\n`` as ``\\r\\n``, so the report
+  2. Text mode on Windows rewrites every ``\n`` as ``\r\n``, so the report
      landed on disk CRLF while the serialized payload was LF.
 
 The payload shape is unchanged: ``indent=2``, ASCII-escaped (json's default
