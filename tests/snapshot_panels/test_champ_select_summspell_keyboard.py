@@ -480,3 +480,107 @@ def test_the_cell_on_the_other_slot_is_a_named_no_op(mode, mock_server, pw_brows
     assert sent == [], sent
     assert state["open"] is True, state
     assert active["spell"] == other["id"] and active["visible"] is True, active
+
+
+# S144-U-325: a spell picked in RC holds through every champ select repaint.
+# MEASURED before (both fixtures, 1920x920): _csvRenderCentralPane reset the
+# D / F pair from the default variant's summoners on every render, so a pick
+# (sent to the client as set_summoner_spell) showed on D / F only until the
+# next MY PICK repaint, which put the variant's spell back - while the
+# next-slot pointer was never reset, so after that repaint the picker still
+# said "a pick sets F" with the reverted pair on screen. Contract: the pair
+# RC picked is held for that champion and mode (a repaint sends nothing and
+# shows the pick); a new champion or mode drops the hold and puts the
+# pointer back on D.
+_PAIR = f"""() => [...document.querySelectorAll('{_SEC} .csv-summspell-current')]
+  .map((c) => c.getAttribute('title'))"""
+
+
+def _pick(page, spell_id):
+    _focus(page, f"{_SEC} .csv-summspell-edit")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(150)
+    _focus(page, f"{_SEC} .csv-summspell-cell[data-spell-id='{spell_id}']")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(150)
+
+
+def _free_spells(page):
+    seen = _open_picker(page)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(150)
+    return [c for c in seen["cells"] if not c["badge"]]
+
+
+_RENDER = """async (lcu) => {
+  const mod = await import('/js/panels/champ_select.js');
+  document.getElementById('view-champ-select').dataset.csvSig = '';
+  mod.renderChampSelectView(lcu);
+  return !!document.querySelector('#view-champ-select #csv-summspell-section .csv-summspell-edit');
+}"""
+
+
+@pytest.mark.parametrize("mode", _MODES)
+def test_a_pick_holds_through_a_repaint(mode, mock_server, pw_browser):
+    ctx, page, errors, sent = _open(mock_server, pw_browser, mode)
+    try:
+        before = page.evaluate(_PAIR)
+        free = _free_spells(page)
+        _pick(page, free[0]["id"])
+        picked = page.evaluate(_PAIR)
+        rebuilt = page.evaluate(_REPAINT)
+        after = page.evaluate(_PAIR)
+        reopened = _open_picker(page)
+    finally:
+        _close(ctx, page, errors)
+    assert rebuilt, "the spell section never rebuilt"
+    assert picked == [f"D: {free[0]['name']}", before[1]], (before, picked)
+    assert after == picked, (picked, after)
+    assert reopened["group"] == "Summoner spells - a pick sets F", reopened
+    assert sent == [{"cmd": "set_summoner_spell", "slot": 1, "spellId": int(free[0]["id"])}], sent
+
+
+@pytest.mark.parametrize("mode", _MODES)
+def test_both_picks_hold_through_a_repaint(mode, mock_server, pw_browser):
+    ctx, page, errors, sent = _open(mock_server, pw_browser, mode)
+    try:
+        free = _free_spells(page)
+        _pick(page, free[0]["id"])
+        _pick(page, free[1]["id"])
+        rebuilt = page.evaluate(_REPAINT)
+        after = page.evaluate(_PAIR)
+        reopened = _open_picker(page)
+    finally:
+        _close(ctx, page, errors)
+    assert rebuilt, "the spell section never rebuilt"
+    assert after == [f"D: {free[0]['name']}", f"F: {free[1]['name']}"], after
+    assert reopened["group"] == "Summoner spells - a pick sets D", reopened
+    assert [s["slot"] for s in sent] == [1, 2], sent
+
+
+def test_a_new_champion_drops_the_hold_and_resets_the_pointer(mock_server, pw_browser):
+    """The hold is per champion: hovering another champion and coming back
+    shows the default variant's pair again and a pick sets D."""
+    doc = _fixture("sr")
+    base = {"phase": "ChampSelect", "champ_select": doc["champ_select"], "config": doc.get("config", {})}
+    other = json.loads(json.dumps(base))
+    cs = other["champ_select"]
+    cs["my_champion"] = 51
+    for cell in cs["my_team"]:
+        if cell.get("cellId") == cs["local_cell"]:
+            cell["championId"] = 51
+    ctx, page, errors, sent = _open(mock_server, pw_browser, "sr")
+    try:
+        before = page.evaluate(_PAIR)
+        free = _free_spells(page)
+        _pick(page, free[0]["id"])
+        swapped = page.evaluate(_RENDER, other)
+        back = page.evaluate(_RENDER, base)
+        after = page.evaluate(_PAIR)
+        reopened = _open_picker(page)
+    finally:
+        _close(ctx, page, errors)
+    assert swapped and back, (swapped, back)
+    assert after == before, (before, after)
+    assert reopened["group"] == "Summoner spells - a pick sets D", reopened
+    assert len(sent) == 1, sent

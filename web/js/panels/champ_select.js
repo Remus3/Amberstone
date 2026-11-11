@@ -961,14 +961,15 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
   // Operator (2026-05-23): summoner spell strip. Selection mirrors the
   // current default variant's summoners (first row); click pushes to
   // LCU via the set_summoner_spell agent route (slot 1 = D, slot 2 = F).
-  // First click in a render cycle assigns D, next click assigns F, then
-  // wraps. Mode-keyed list (SR vs ARAM) so Mark / Snowball (id 32) lands
-  // in the ARAM strip.
+  // The first pick for a champion assigns D, the next F, then wraps.
+  // Mode-keyed list (SR vs ARAM) so Mark / Snowball (id 32) lands in the
+  // ARAM strip. S144-U-325: a pick made here is held for this champion and
+  // mode (_csvHoldSpellPairFor), so a repaint no longer puts the variant's
+  // pair back over a spell already sent to the client.
   const _activeVariant = variants && variants[0];
   const _activeSpells = (_activeVariant && Array.isArray(_activeVariant.summoners))
     ? _activeVariant.summoners : (mode === "aram" ? [4, 32] : [4, 7]);
-  _csvSpellPair[0] = _activeSpells[0] | 0;
-  _csvSpellPair[1] = _activeSpells[1] | 0;
+  _csvHoldSpellPairFor(`${myCid}|${mode}`, _activeSpells);
   // QA 2026-07-03 slice A (B5): compact 2-cell D/F strip + inline edit
   // affordance that expands the full picker (collapses after a pick).
   const summSpellHtml = _csvSummSpellSectionHtml(_csvSpellPair, mode);
@@ -2823,10 +2824,25 @@ const _CSV_SUMM_STRIP_ARAM = [
   { id: 13, name: "Clarity",  pct:  6 },
   { id: 6,  name: "Ghost",    pct:  4 },
 ];
-// Module-level state - tracks current D / F pair + next-click slot
-// pointer. Reset to [0, 0] / slot=1 between champion-pick rerenders.
+// Module-level state - the current D / F pair + the next-pick slot
+// pointer, kept across every champ select render. S144-U-325: the pair
+// follows the default variant until a spell is picked here; from then on
+// the picked pair is held (a repaint sends nothing and shows the pick), and
+// only a new champion or mode drops the hold and puts the pointer on D.
 let _csvSpellPair = [0, 0];
 let _csvNextSpellSlot = 1;
+let _csvSpellPairKey = "";
+let _csvSpellPicked = false;
+function _csvHoldSpellPairFor(key, variantPair) {
+  if (key !== _csvSpellPairKey) {
+    _csvSpellPairKey = key;
+    _csvSpellPicked = false;
+    _csvNextSpellSlot = 1;
+  }
+  if (_csvSpellPicked) return;
+  _csvSpellPair[0] = (variantPair && variantPair[0]) | 0;
+  _csvSpellPair[1] = (variantPair && variantPair[1]) | 0;
+}
 function _csvSummSpellListFor(mode) {
   return (mode === "aram") ? _CSV_SUMM_STRIP_ARAM : _CSV_SUMM_STRIP_SR;
 }
@@ -2890,7 +2906,7 @@ function _csvSummSpellSectionInnerHtml(pair, mode) {
   const currentCells = [0, 1].map((idx) => {
     const sid = (pair && pair[idx]) | 0;
     const slot = idx === 0 ? "D" : "F";
-    const nm = sid ? (sumName(sid) || `spell ${sid}`) : "none";
+    const nm = escHtml(sid ? (sumName(sid) || `spell ${sid}`) : "none");
     const url = sid ? sumImg(sid) : "";
     const icon = url
       ? `<img class="csv-summspell-icon" src="${url}" alt="${nm}" onerror="this.style.display='none'">`
@@ -2972,6 +2988,7 @@ function _csvWireSummSpells(scope, mode) {
         if (sid === _csvSpellPair[otherIdx]) return;
         const usedSlot = _csvNextSpellSlot;
         _csvSpellPair[usedSlot - 1] = sid;
+        _csvSpellPicked = true;
         _csvNextSpellSlot = usedSlot === 1 ? 2 : 1;
         try { lcuCmd({ cmd: "set_summoner_spell", slot: usedSlot, spellId: sid }); } catch (_) {}
         // B5: collapse the picker after a pick.
