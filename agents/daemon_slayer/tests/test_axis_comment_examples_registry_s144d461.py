@@ -492,11 +492,24 @@ def _champions_only(text: str) -> bool:
     return _OTHER_TARGET.search(rest) is None
 
 
+# A span of one sentence. S144-D-487: the period in "Dr. Mundo" does not end
+# it; S144-D-488 (a): nor does the "." in a decimal ("1.5").
+_SPAN = r"(?:[^.]|(?<=\bDr)\.|(?<=\d)\.(?=\d))"
+_COOLDOWN = re.compile(r"cool[\s-]*down", re.I)
+
 # S144-D-479: what the kit text must say for an extendedduel example of that
 # kind. RAMP is left to the registry check: its kit wording (stacks, fury,
 # empowered attacks, on-hit steroids) has no one shared phrase.
+# S144-D-492, decided: a cooldown cut is read in any verb form of "reduce"
+# ("reduced", "reducing") and in either order within one sentence ("cooldown
+# is reduced"); the stat noun "cooldown reduction" is not one.
+_REDUCE = r"\breduc(?:e[sd]?|ing)\b"
 _DUEL_KIT_WORDING = {
-    "RESET": re.compile(r"\breset|\brecast|\breduces? [^.]*cooldown", re.I),
+    "RESET": re.compile(
+        rf"\breset|\brecast|{_REDUCE}{_SPAN}*{_COOLDOWN.pattern}"
+        rf"|{_COOLDOWN.pattern}{_SPAN}*{_REDUCE}",
+        re.I,
+    ),
     # S144-D-483: "health" is not a heal.
     "DUELHEAL": re.compile(r"\bheal(?!th)|\bregenerat", re.I),
     "ENDURE": re.compile(
@@ -515,15 +528,16 @@ _DUEL_KIT_WORDING = {
 # S144-D-488 (a): nor does the "." in a decimal ("1.5"). S144-D-488 (b) and
 # S144-D-489, decided: the cooldown check reads the whole sentence, so a
 # cooldown named after the timer (Zeri E) or before it keeps the span too.
-_SPAN = r"(?:[^.]|(?<=\bDr)\.|(?<=\d)\.(?=\d))"
+# S144-D-491: the span starts at the LAST reset before the timer, so an
+# earlier reset in the sentence ("W resets and Q resets the basic attack
+# timer") is left to be read.
 _ATTACK_TIMER_RESET = re.compile(
-    rf"\breset\w*\s{_SPAN}*?\bbasic attack timer"
+    rf"\breset\w*\s(?:(?!\breset){_SPAN})*?\bbasic attack timer"
     rf"|(?:^|(?<=\.)(?<!\bDr\.)\s)(?P<keep>{_SPAN}*?)"
     r"\b(?:basic )?attack timer (?:is|gets) reset\b",
     re.I,
 )
 _SENTENCE_BREAK = re.compile(r"((?<=\.)(?<!\bDr\.)\s+)")
-_COOLDOWN = re.compile(r"cool[\s-]*down", re.I)
 _ATTACK_TIMER_CLAUSE = "basic-attack-timer reset"
 
 
@@ -689,6 +703,9 @@ class FullRosterAxisComments(unittest.TestCase):
         # sentence-wide cooldown check (S144-D-488 b / S144-D-489) changes one
         # 16.22.1 read against stripping every timer span: Zeri E, whose
         # sentence also resets Burst Fire's cooldown. A new hit is re-read.
+        # S144-D-493: since S144-D-492 the full wording reads Zeri E's later
+        # "cooldown is reduced" either way, so the pin reads the reset words
+        # alone, the only wording a timer span can hold.
         patch = (_PATCH_ROOT / "current.txt").read_text(encoding="utf-8").strip()
         raw = json.loads(
             (_PATCH_ROOT / patch / "champion_abilities.json").read_text(encoding="utf-8")
@@ -705,11 +722,12 @@ class FullRosterAxisComments(unittest.TestCase):
         def strip_all(text: str) -> str:
             return _ATTACK_TIMER_RESET.sub(lambda m: (m.group("keep") or "") + " ", text)
 
-        wording = _DUEL_KIT_WORDING["RESET"]
+        wording = re.compile(r"\breset|\brecast", re.I)
         changed = [
             key
             for key, kit in kits.items()
-            if (_cooldown_reset(kit) is None) != (wording.search(strip_all(kit)) is None)
+            if (wording.search(_strip_attack_timer_resets(kit)) is None)
+            != (wording.search(strip_all(kit)) is None)
         ]
         self.assertEqual(changed, [("Zeri", "E")])
 
@@ -795,6 +813,58 @@ class FullRosterAxisComments(unittest.TestCase):
         self.assertIsNone(
             _cooldown_reset("W has a 5 second cooldown. Q resets the basic attack timer.")
         )
+
+    def test_attack_timer_strip_starts_at_the_last_reset(self):
+        # S144-D-491: an earlier reset in the sentence is not part of the timer
+        # reset, so the strip leaves it to be read.
+        for planted in (
+            "W resets after 1.5 seconds and Q resets the basic attack timer.",
+            "W resets and Q resets the basic attack timer.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+        self.assertIsNone(_cooldown_reset("Q resets and refreshes the basic attack timer."))
+
+    def test_reset_wording_reads_every_reduce_form(self):
+        # S144-D-492, decided: a cooldown cut is read in any verb form of
+        # "reduce" and in either order, within one sentence. The stat noun
+        # "cooldown reduction" is not a cut.
+        for planted in (
+            "Q's current cooldown is reduced by 1.5 seconds.",
+            "Reduced the cooldown of Q.",
+            "Reducing Q's cool-down by 2 seconds.",
+            "Tumble has a reduced cooldown.",
+            "Reduces Dr. Mundo's Q cooldown.",
+            "Reduces by 0.5 seconds the cooldown of Q.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+        for planted in (
+            "Gains 10% cooldown reduction.",
+            "Reduces damage taken. Q has a 5 second cooldown.",
+            "Q has a 5 second cooldown. Damage is reduced by 20%.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+
+    def test_reduce_forms_change_three_live_reset_rows(self):
+        # S144-D-492: against the old "reduces? ... cooldown" wording, the
+        # 16.22.1 RESET rows whose read changes. A new hit is re-read. A BASE
+        # row is tied to no one ability, so it has no kit text to read.
+        old = re.compile(r"\breset|\brecast|\breduces? [^.]*cooldown", re.I)
+        rows = sorted(
+            (champ, entry.source)
+            for champ, entries in extendedduel._EXTENDEDDUEL_REGISTRY.items()
+            for entry in entries
+            if entry.kind == "RESET" and entry.source != "BASE"
+        )
+        self.assertGreaterEqual(len(rows), 20)
+        changed = []
+        for champ, slot in rows:
+            kit = _strip_attack_timer_resets(_kit_text(champ, slot))
+            if (old.search(kit) is None) != (_DUEL_KIT_WORDING["RESET"].search(kit) is None):
+                changed.append((champ, slot))
+        self.assertEqual(changed, [("Diana", "E"), ("Ezreal", "Q"), ("Vayne", "R")])
 
 
 def _score_lists(src: str) -> tuple[list[str], list[str]]:
