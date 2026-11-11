@@ -3266,6 +3266,22 @@ function _csvBuildVariantsFor(cid, name, mode, cs) {
   return userRows;
 }
 
+// S144-U-333: the item icon for a served item id. The id and the DDragon
+// version reach the img src AND the single-quoted string of the inline
+// onerror script, where an entity-escaped quote decodes back to a quote and
+// would close the string, so both are cut to an id token there; the tooltip
+// lookup and data-item-ids keep the served value.
+function _csvIdToken(x) {
+  return String(x == null ? "" : x).replace(/[^0-9A-Za-z._-]/g, "");
+}
+function _csvItemIconHtml(ver, iid) {
+  const v = _csvIdToken(ver) || "latest";
+  const id = _csvIdToken(iid);
+  return `<img src="/data/ddragon/${v}/img/item/${id}.png"
+             onerror="if(!this.dataset.cdn){this.dataset.cdn=1;this.src='https://ddragon.leagueoflegends.com/cdn/${v}/img/item/${id}.png'}else{this.style.display='none'}"
+             alt="">`;
+}
+
 // Item 178 (2026-05-24): render a single build-path row inside a
 // collapsed variant. Each path renders as a labeled pill + 6 item
 // icons stacked horizontally. Click selects the path (highlight +
@@ -3275,12 +3291,10 @@ function _csvBuildVariantsFor(cid, name, mode, cs) {
 function _csvBuildPathRowHtml(variantKey, path, isActive, ver, isPressed = isActive) {
   const items = (path.item_ids || []).slice(0, 6).map((iid) => {
     const lolHtml = itemTooltipHtml(iid);
-    const ttAttr = lolHtml ? ` data-tt-html="${lolHtml.replace(/"/g, "&quot;")}"` : "";
+    const ttAttr = lolHtml ? ` data-tt-html="${escHtml(lolHtml)}"` : "";
     return `
       <div class="csv-build-path-item"${ttAttr}>
-        <img src="/data/ddragon/${ver}/img/item/${iid}.png"
-             onerror="if(!this.dataset.cdn){this.dataset.cdn=1;this.src='https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${iid}.png'}else{this.style.display='none'}"
-             alt="">
+        ${_csvItemIconHtml(ver, iid)}
       </div>`;
   }).join("") || '<div class="csv-empty">-</div>';
   // S144-U-332: every served string on the row is escaped (text and
@@ -3291,7 +3305,7 @@ function _csvBuildPathRowHtml(variantKey, path, isActive, ver, isPressed = isAct
   const primaryAttr = path._is_primary ? ' data-primary="1"' : "";
   // B6+B7: carry the path's item ids so a click can re-mark the merged
   // section's ordered-sequence strip against the newly-selected path.
-  const itemIdsAttr = ` data-item-ids="${(path.item_ids || []).slice(0, 6).join(",")}"`;
+  const itemIdsAttr = ` data-item-ids="${escHtml((path.item_ids || []).slice(0, 6).join(","))}"`;
   // Item 240 part-3 (3b): carry the card's keystone so a path-row click
   // can re-point the rune panel's amber (recommended) marker to it. The
   // path's keystone falls back to the variant-level keystone (resolver
@@ -3506,14 +3520,15 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
       // back to scorer reason (e.g., "+18 dps") when DDragon load
       // hasn't completed yet OR when the item id isn't in the cache.
       // app-wide tooltip reads `data-tt-html` first, `title` second.
+      // S144-U-333: every served string on the legacy row is escaped (text
+      // and attributes); the dataset read-back decodes the entities, so the
+      // click handlers still see the raw keys.
       const lolHtml = itemTooltipHtml(iid);
-      const reasonAttr = reasons[iid] ? ` title="${reasons[iid]}"` : "";
-      const ttAttr = lolHtml ? ` data-tt-html="${lolHtml.replace(/"/g, "&quot;")}"` : "";
+      const reasonAttr = reasons[iid] ? ` title="${escHtml(reasons[iid])}"` : "";
+      const ttAttr = lolHtml ? ` data-tt-html="${escHtml(lolHtml)}"` : "";
       return `
       <div class="csv-build-item"${ttAttr}${reasonAttr}>
-        <img src="/data/ddragon/${ver}/img/item/${iid}.png"
-             onerror="if(!this.dataset.cdn){this.dataset.cdn=1;this.src='https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${iid}.png'}else{this.style.display='none'}"
-             alt="">
+        ${_csvItemIconHtml(ver, iid)}
       </div>`;
     }).join("") || '<div class="csv-empty">-</div>';
     const cb = `<div class="csv-build-checkbox"></div>`;
@@ -3544,12 +3559,12 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
     // `title` from the child lets the wrapper's data-tt-html win.
     // Fallback `title` on the wrapper for the brief window before the
     // DDragon descriptions cache resolves.
-    const ksFallbackTitle = v.keystone ? ` title="${v.keystone}"` : "";
-    const ksTtAttr = ksHtml ? ` data-tt-html="${ksHtml.replace(/"/g, "&quot;")}"` : ksFallbackTitle;
+    const ksFallbackTitle = v.keystone ? ` title="${escHtml(v.keystone)}"` : "";
+    const ksTtAttr = ksHtml ? ` data-tt-html="${escHtml(ksHtml)}"` : ksFallbackTitle;
     const runeMainHtml = (keystoneIcon || v.keystone)
       ? `<div class="csv-build-rune-main"${ksTtAttr}>
-           ${keystoneIcon ? `<img class="csv-build-rune-keystone" src="${keystoneIcon}" onerror="this.style.display='none'" alt="">` : ""}
-           ${v.keystone   ? `<span class="csv-build-rune-tree-name">${v.keystone}</span>` : ""}
+           ${keystoneIcon ? `<img class="csv-build-rune-keystone" src="${escHtml(keystoneIcon)}" onerror="this.style.display='none'" alt="">` : ""}
+           ${v.keystone   ? `<span class="csv-build-rune-tree-name">${escHtml(v.keystone)}</span>` : ""}
          </div>`
       : "";
     // s209 v2: render summoners + an adaptive-swap badge when the row's
@@ -3571,10 +3586,10 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
       ? `<span class="csv-build-spells">${summoners.map((sid, idx) => {
           const isSecondary = idx === 1;
           const url = sumImg(sid);
-          const tip = spellTooltip(sid, isSecondary);
+          const tip = escHtml(spellTooltip(sid, isSecondary));
           const cls = "csv-build-spell" + (isSecondary && swappedSecondary ? " is-swapped" : "");
           return url
-            ? `<img class="${cls}" src="${url}" title="${tip}" onerror="this.style.display='none'">`
+            ? `<img class="${cls}" src="${escHtml(url)}" title="${tip}" onerror="this.style.display='none'">`
             : `<span class="${cls} empty" title="${tip}">?</span>`;
         }).join("")}</span>`
       : "";
@@ -3590,7 +3605,7 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
     const summOverride = swappedSecondary && Array.isArray(v.summoners)
       ? v.summoners.join(",")
       : "";
-    const summAttr = summOverride ? ` data-override-summoners="${summOverride}"` : "";
+    const summAttr = summOverride ? ` data-override-summoners="${escHtml(summOverride)}"` : "";
     // item 213 (2026-05-28): the experimental row + its data-exp-*
     // override attributes were removed; expAttrs is now always empty.
     const expAttrs = "";
@@ -3636,14 +3651,14 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
     // s211 v2: 2-row card - badge label on row 1, rune main (keystone
     // + primary icon + primary tree name) on row 2. Subtree row dropped;
     // freed vertical room rolls into the larger icon sizes.
-    const rowItemIdsAttr = ` data-item-ids="${(v.item_ids || []).slice(0, 6).join(",")}"`;
+    const rowItemIdsAttr = ` data-item-ids="${escHtml((v.item_ids || []).slice(0, 6).join(","))}"`;
     // RM-971: the legacy row is a keyboard target (Tab + Enter / Space).
     const pressed = idx === selectedIdx ? "true" : "false";
     return `
-      <div class="csv-build-row${idx === selectedIdx ? " selected" : ""}" role="button" tabindex="0" aria-pressed="${pressed}" data-variant="${v.key}"${summAttr}${expAttrs}${rowItemIdsAttr}>
+      <div class="csv-build-row${idx === selectedIdx ? " selected" : ""}" role="button" tabindex="0" aria-pressed="${pressed}" data-variant="${escHtml(v.key)}"${summAttr}${expAttrs}${rowItemIdsAttr}>
         ${cb}
         <div class="csv-build-meta">
-          <div class="${badgeClass}">${v.label}</div>
+          <div class="${badgeClass}">${escHtml(v.label)}</div>
           ${runeMainHtml}
         </div>
         ${spellsHtml}
