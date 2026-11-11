@@ -108,7 +108,10 @@
 
 /* Fixed-height rounded track - a left-to-right gradient (favors-B red on
  * the left, favors-A green on the right). The marker is positioned inline
- * by swing_pct; 50 sits dead center. */
+ * by swing_pct; 50 sits dead center.
+ * S144-U-317: no overflow clip. The gradient already follows the radius;
+ * the clip only cut the marker's 2 px overhang and glow, and at swing 0 /
+ * 100 hid all but a sliver of it in the rounded corner. */
 .dsm-swing-track {
   position: relative;
   height: 12px;
@@ -119,7 +122,6 @@
     rgba(255, 255, 255, 0.08) 50%,
     var(--signal-good-soft, rgba(110, 201, 119, 0.18)) 100%
   );
-  overflow: hidden;
 }
 
 /* Center reference line at the even (50%) mark. */
@@ -133,14 +135,15 @@
   background: rgba(255, 255, 255, 0.3);
 }
 
-/* The swing marker - a vertical bar at the swing_pct position. Width is
- * inline (left); centered on its position via the negative margin. */
+/* The swing marker - a vertical bar at the swing_pct position (inline
+ * --dsm-swing), centered on it, and clamped so a 0 / 100 reading sits on
+ * the bar's end instead of 2 px past it (S144-U-317). */
 .dsm-swing-marker {
   position: absolute;
   top: -2px;
   bottom: -2px;
   width: 4px;
-  margin-left: -2px;
+  left: clamp(0px, calc(var(--dsm-swing, 50%) - 2px), calc(100% - 4px));
   border-radius: 2px;
   background: var(--signal-gold, #f5b87c);
   box-shadow: 0 0 6px rgba(245, 184, 124, 0.6);

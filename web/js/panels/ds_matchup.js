@@ -415,7 +415,7 @@ export function renderDsMatchup(blockEl, payload, grid) {
     + `<div class="${swingCls}">`
     + `<div class="dsm-swing-track">`
     + `<span class="dsm-swing-mid"></span>`
-    + `<span class="dsm-swing-marker" style="left:${swing}%"></span>`
+    + `<span class="dsm-swing-marker" style="--dsm-swing:${swing}%"></span>`
     + `</div>`
     + `<div class="dsm-swing-ends">`
     + `<span class="dsm-swing-end dsm-swing-end-a">`
