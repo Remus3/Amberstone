@@ -34,7 +34,7 @@ class _FakeResp:
     def read(self) -> bytes:
         return self._b
 
-    def __enter__(self) -> "_FakeResp":
+    def __enter__(self):
         return self
 
     def __exit__(self, *a: object) -> bool:

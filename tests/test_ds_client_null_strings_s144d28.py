@@ -48,7 +48,7 @@ class _FakeResp:
     def __init__(self, raw: bytes) -> None:
         self._raw = raw
 
-    def __enter__(self) -> "_FakeResp":
+    def __enter__(self):
         return self
 
     def __exit__(self, *exc: object) -> None:

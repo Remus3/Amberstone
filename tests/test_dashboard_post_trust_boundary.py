@@ -77,7 +77,7 @@ from dashboard._handler import Handler
 class _Server:
     """The real dashboard Handler on a real socket - no mocks in the path."""
 
-    def __enter__(self) -> "_Server":
+    def __enter__(self):
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.srv.daemon_threads = True
         self.port = self.srv.server_address[1]

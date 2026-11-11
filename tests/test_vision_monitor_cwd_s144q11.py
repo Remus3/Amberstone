@@ -41,7 +41,7 @@ _PAYLOAD = b"<html><body>s144q11 monitor payload</body></html>"
 class _Server:
     """A real ``_http.Handler`` on an ephemeral loopback port."""
 
-    def __enter__(self) -> "_Server":
+    def __enter__(self):
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), _http.Handler)
         self.srv.daemon_threads = True
         self.port = self.srv.server_address[1]

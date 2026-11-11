@@ -67,7 +67,7 @@ SECRET = "SUPERSECRET-not-a-real-key"
 class _Server:
     """Real Handler on an ephemeral loopback port - no mocks in the path."""
 
-    def __enter__(self) -> "_Server":
+    def __enter__(self):
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.srv.daemon_threads = True
         self.port = self.srv.server_address[1]

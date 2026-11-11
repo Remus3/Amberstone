@@ -29,7 +29,7 @@ class _RegionsFileSwap:
         self._path = path
         self._orig: Path | None = None
 
-    def __enter__(self) -> "_RegionsFileSwap":
+    def __enter__(self):
         self._orig = mb._REGIONS_FILE
         mb._REGIONS_FILE = self._path
         return self
