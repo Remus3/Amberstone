@@ -2390,10 +2390,15 @@
   padding: 0 2px 2px;
   border-bottom: 1px solid var(--border);
 }
+/* S144-U-332: the card title is the theme's own dim text tier (a caption
+ * over the path labels, which carry var(--text)), AA on the selected card's
+ * --good tint and on the --surface-2 rest on all six themes (4.78:1 lowest,
+ * hextech). The old raw cold blue-grey ignored the warm and violet themes.
+ * Pinned by tests/snapshot_panels/test_champ_select_collapsed_build_title.py. */
 .csv-build-collapsed-title {
   font-size: var(--fs-sm, 18px);
   font-weight: 700;
-  color: #a8b1c5;
+  color: var(--text-dim);
   letter-spacing: 0.02em;
 }
 .csv-build-path-list {

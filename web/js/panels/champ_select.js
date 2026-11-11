@@ -3283,8 +3283,11 @@ function _csvBuildPathRowHtml(variantKey, path, isActive, ver, isPressed = isAct
              alt="">
       </div>`;
   }).join("") || '<div class="csv-empty">-</div>';
-  const label = path.label || path.key || "Variant";
-  const archAttr = path._archetype ? ` data-arch="${path._archetype}"` : "";
+  // S144-U-332: every served string on the row is escaped (text and
+  // attributes); the dataset read-back decodes the entities, so the click
+  // handlers still see the raw key.
+  const label = escHtml(path.label || path.key || "Variant");
+  const archAttr = path._archetype ? ` data-arch="${escHtml(path._archetype)}"` : "";
   const primaryAttr = path._is_primary ? ' data-primary="1"' : "";
   // B6+B7: carry the path's item ids so a click can re-mark the merged
   // section's ordered-sequence strip against the newly-selected path.
@@ -3293,15 +3296,15 @@ function _csvBuildPathRowHtml(variantKey, path, isActive, ver, isPressed = isAct
   // can re-point the rune panel's amber (recommended) marker to it. The
   // path's keystone falls back to the variant-level keystone (resolver
   // does the same), supplied by the caller as `path.keystone`.
-  const ksAttr = path.keystone ? ` data-card-keystone="${path.keystone}"` : "";
+  const ksAttr = path.keystone ? ` data-card-keystone="${escHtml(path.keystone)}"` : "";
   // RM-971: a path row is a keyboard target (Tab + Enter / Space).
   // RM-972: is-active marks the path within ITS variant; aria-pressed
   // is the chooser-wide pick, so only the selected variant's path is pressed.
   return `
     <div class="csv-build-path-row${isActive ? " is-active" : ""}"
          role="button" tabindex="0" aria-pressed="${isPressed ? "true" : "false"}"
-         data-variant="${variantKey}"
-         data-path-key="${path.key || ""}"${archAttr}${primaryAttr}${ksAttr}${itemIdsAttr}>
+         data-variant="${escHtml(variantKey)}"
+         data-path-key="${escHtml(path.key || "")}"${archAttr}${primaryAttr}${ksAttr}${itemIdsAttr}>
       <div class="csv-build-path-label" title="${label}">${label}</div>
       <div class="csv-build-path-items">${items}</div>
     </div>`;
@@ -3615,10 +3618,10 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
       // moved to the side panel's follow-the-build precedence.
       return `
         <div class="csv-build-row csv-build-row-collapsed${idx === selectedIdx ? " selected" : ""}"
-             data-variant="${v.key}"
-             data-active-path="${activePathKey}">
+             data-variant="${escHtml(v.key)}"
+             data-active-path="${escHtml(activePathKey)}">
           <div class="csv-build-collapsed-head">
-            <div class="csv-build-collapsed-title">${v.label}</div>
+            <div class="csv-build-collapsed-title">${escHtml(v.label)}</div>
           </div>
           <div class="csv-build-collapsed-cols">
             <div class="csv-build-path-list">${pathRowsHtml}</div>
