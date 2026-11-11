@@ -1,5 +1,6 @@
 # arch: ARAM + Mayhem mode coach - DS-before-Haiku | section=coaching | frozen=no
-"""
+"""ARAM and ARAM Mayhem full coaching engine.
+
 coaches/aram_coach.py  - v3  (ARCH-002 BaseCoach inheritance)
 
 ARAM / ARAM Mayhem full coaching engine.

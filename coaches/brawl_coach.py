@@ -1,5 +1,6 @@
 # arch: Brawl mode coach - DS-before-Haiku | section=coaching | frozen=no
-"""
+"""Nexus Blitz, URF, ARURF and One For All coaching engine.
+
 coaches/brawl_coach.py  - v2  (ARCH-002 BaseCoach inheritance)
 
 Nexus Blitz / URF / ARURF / One For All coaching engine.

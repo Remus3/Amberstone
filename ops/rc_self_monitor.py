@@ -1,4 +1,5 @@
-"""
+"""Self-monitor: health ladder escalation and remediation for the supervisor.
+
 ops/rc_self_monitor.py   -   Phase 0.1 corrective rewrite
 
 Changes vs Phase 0:
@@ -568,7 +569,8 @@ class SelfMonitor:
     # The public interface is kept as tuple[str, str] = (state, detail).
 
     def _check_health(self) -> tuple[str, str]:
-        """
+        """Classify the current health as a (state, detail) pair.
+
         Return (state: str, detail: str) where state is one of:
 
           "healthy"   - ALL of the following are simultaneously true:

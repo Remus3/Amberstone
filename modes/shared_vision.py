@@ -1,4 +1,5 @@
-"""
+"""Shared screen capture and Claude Sonnet vision extraction base for the non-TFT game modes.
+
 modes/shared_vision.py
 
 Shared screen-capture + Claude Sonnet vision extraction base used by

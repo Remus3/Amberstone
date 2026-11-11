@@ -1,5 +1,6 @@
 # arch: Arena mode coach - DS-before-Haiku | section=coaching | frozen=no
-"""
+"""Arena full coaching engine.
+
 coaches/arena_coach.py  - v2  (ARCH-002 BaseCoach inheritance)
 
 Arena full coaching engine (live queue 1750 = Arena 3x6, s156; the prompt no

@@ -1,4 +1,5 @@
-"""
+"""Shared utilities and the BaseCoach lifecycle base for the ARAM, Arena and Brawl coaches.
+
 coaches/_base_coach.py - AUDIT-PHASE-2-ARCH-002
 
 Shared utilities AND base class for ARAM, Arena, and Brawl coaches.
@@ -290,6 +291,8 @@ def fmt_abilities(abilities: dict) -> str:
 
 class BaseCoach(abc.ABC):
     """
+    Shared lifecycle base for the ARAM, Arena and Brawl coaches.
+
     AUDIT-PHASE-2-ARCH-002 (full) - 2026-04-18
 
     Shared lifecycle base for ARAM, Arena, and Brawl coaches.

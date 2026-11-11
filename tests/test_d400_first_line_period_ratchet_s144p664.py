@@ -84,6 +84,12 @@ first line ending in a period (a question reworded as a statement, a colon-ended
 from the text that followed it, or a route line given its period), 10 sites, so the baseline is now 71 sites in 60
 files.
 
+Thirteenth slice (S144-P-678): ten more modules (coaches _base_coach, aram_coach, arena_coach, brawl_coach,
+dashboard routes_moon_sync, item_advisor, modes shared_vision, ops rc_self_monitor, rc_state_validator and tft
+tft_coach_engine) gained a first line ending in a period (a summary line above a path-led opening, one BaseCoach and
+one _check_health method docstring that opened on a blank line, or a question reworded as a statement), 12 sites, so
+the baseline is now 59 sites in 50 files.
+
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO
 config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -125,10 +131,6 @@ _BASELINE = {
     "app/_overlay_manager.py": 1,
     "app/_remediation.py": 2,
     "app/_state_authority.py": 2,
-    "coaches/_base_coach.py": 2,
-    "coaches/aram_coach.py": 1,
-    "coaches/arena_coach.py": 1,
-    "coaches/brawl_coach.py": 1,
     "core/daemon_slayer_client.py": 1,
     "core/decision_detector.py": 1,
     "core/draft_elo.py": 2,
@@ -139,23 +141,18 @@ _BASELINE = {
     "dashboard/_handler.py": 1,
     "dashboard/routes_adaptive_summoners.py": 1,
     "dashboard/routes_ds_matchup.py": 1,
-    "dashboard/routes_moon_sync.py": 1,
     "dashboard/routes_personal_vs.py": 1,
     "dashboard/view_router_state.py": 1,
     "docs/_rescore/aggregation_sweep.py": 1,
     "game_reader/poller.py": 1,
-    "item_advisor.py": 1,
     "lcu/lcu_client.py": 1,
     "lcu/lcu_postgame_collector.py": 1,
     "lcu/lcu_pregame.py": 2,
     "lib/rewind_live_writer.py": 1,
-    "modes/shared_vision.py": 1,
     "ops/audit/ds_perm_swarm/perm_score.py": 1,
     "ops/audit/p3c24_token_equiv.py": 1,
     "ops/rc_dev_runtime.py": 1,
     "ops/rc_incident_log.py": 1,
-    "ops/rc_self_monitor.py": 2,
-    "ops/rc_state_validator.py": 1,
     "ops/rc_supervisor.py": 1,
     "scripts/prune_synthetic_matches.py": 1,
     "scripts/wakeup_prune.py": 1,
@@ -166,7 +163,6 @@ _BASELINE = {
     "tests/test_run_packaged_smoke_updater_pkg6b.py": 1,
     "tests/test_stale_fade_gentle_t12.py": 1,
     "tests/test_tft_stage_gate_rm615.py": 1,
-    "tft/tft_coach_engine.py": 1,
     "tft/tft_ocr_reader.py": 1,
     "tft/tft_vision_reader.py": 1,
     "tools/package_portable.py": 1,

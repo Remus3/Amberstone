@@ -1,5 +1,5 @@
 # arch: GET /api/moon-sync-status - read-only moon_sync poller liveness | section=dashboard | frozen=no
-"""GET /api/moon-sync-status - is the cross-repo moon_sync poller still alive?
+"""GET /api/moon-sync-status - report whether the cross-repo moon_sync poller is still alive.
 
 A thin, additive, READ-ONLY reader over the poller's own ``status.md``. It adds
 zero pixels: there is no panel and no UI fixture ritual, only JSON, so the
