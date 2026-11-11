@@ -233,7 +233,7 @@ def free_bytes_for(path: Any) -> Optional[int]:
 
 
 def _atomic_write_json(path: Path, data: dict) -> None:
-    """tmp + replace through core.polled_json (per-writer scratch name,
+    """Write a tmp file and replace through core.polled_json (per-writer scratch name,
     bounded PermissionError retry, scratch cleanup on failure)."""
     from core.polled_json import atomic_write_bytes
     atomic_write_bytes(Path(path), json.dumps(data, indent=2, ensure_ascii=True).encode("ascii"))

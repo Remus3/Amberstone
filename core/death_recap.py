@@ -404,7 +404,7 @@ def fetch_ds_profiles(contributors: list[dict], our_resists: Mapping, mode: str,
                       burst_fn: Optional[Callable[..., Any]] = None,
                       up_fn: Optional[Callable[[], bool]] = None,
                       timeout: float = DS_TIMEOUT_S) -> dict:
-    """champion -> /burst result for each contributor. {} when the engine is
+    """Map champion -> /burst result for each contributor. {} when the engine is
     down; any per-call failure just omits that champion. Never raises."""
     out: dict = {}
     try:

@@ -145,7 +145,7 @@ def _finite(value) -> bool:
 
 
 def build(rows) -> dict:
-    """rows = iterable of (role, metric_dict) -> percentile tables per role.
+    """Build percentile tables per role from rows, an iterable of (role, metric_dict).
 
     A metric needs at least 20 samples in a role before it is reported;
     percentiles over a handful of rows are noise with decimal places.

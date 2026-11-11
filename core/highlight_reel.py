@@ -289,7 +289,7 @@ def locate_ffmpeg(config_path: Any = None,
 
 def locate_ffprobe(ffmpeg: Optional[str],
                    which: Callable[[str], Optional[str]] = shutil.which) -> Optional[str]:
-    """ffprobe beside ffmpeg, else on PATH, else None (duration is optional)."""
+    """Return ffprobe beside ffmpeg, else on PATH, else None (duration is optional)."""
     if ffmpeg:
         p = Path(ffmpeg)
         sib = p.with_name("ffprobe" + p.suffix)

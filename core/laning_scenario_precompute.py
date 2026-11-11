@@ -356,7 +356,7 @@ def spike_verdict(
 
 
 def load_build_orders(mode: str = "SR") -> dict:
-    """champ -> bucket -> [item_id_str] from build_orders_<mode>.json (memoised).
+    """Map champ -> bucket -> [item_id_str] from build_orders_<mode>.json (memoised).
 
     Mirrors dashboard._deterministic_coaching._load_build_orders but lives in
     core (slice A owns this file; no dashboard import). Reads the patch-pinned

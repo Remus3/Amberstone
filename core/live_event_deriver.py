@@ -157,7 +157,7 @@ def _game_time(snap: dict) -> Optional[float]:
 
 
 def _players(snap: dict) -> Dict[str, dict]:
-    """championName -> row, ambiguous (duplicate) names dropped."""
+    """Map championName -> row, ambiguous (duplicate) names dropped."""
     rows = [p for p in as_list(snap.get("allPlayers"), "allPlayers") if isinstance(p, dict)]
     # Only a non-empty str is a key. A junk (possibly unhashable) name drops
     # its own row; it must not raise and void every other row's events.

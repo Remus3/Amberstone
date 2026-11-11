@@ -15,6 +15,11 @@ replay_pickban_validate, rofl_dedupe, text_first_guard, truth_gate; 15 sites) op
 "Map match id -> ...", "Return argv ...", "Mirror stageFor ...") instead of a lowercase identifier, so the baseline is
 now 152 sites (ruff reports 162, 10 of them in the vendored ops/fleet_kit/ this test does not scan).
 
+Third slice (S144-P-693): ten core modules (archetype_picks, coach_trace, coaching_data_lock, cohort_baseline,
+corpus_hygiene, death_recap, disk_guard, highlight_reel, laning_scenario_precompute, live_event_deriver; 10 sites)
+open with a verb or "The" ("Map champion -> ...", "The json parse_constant hook", "Create the lockfile's parent
+(mkdir)", "Return the gameDuration value ...") instead of a lowercase identifier, so the baseline is now 142 sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -57,16 +62,6 @@ _BASELINE = {
     "agents/daemon_slayer/tests/test_rune_hsp_resist_shield_live_text_s144d386.py": 1,
     "agents/daemon_slayer/tests/test_scenario_matrix_sequence_honored.py": 3,
     "coaches/loadout_resolver.py": 1,
-    "core/archetype_picks.py": 1,
-    "core/coach_trace.py": 1,
-    "core/coaching_data_lock.py": 1,
-    "core/cohort_baseline.py": 1,
-    "core/corpus_hygiene.py": 1,
-    "core/death_recap.py": 1,
-    "core/disk_guard.py": 1,
-    "core/highlight_reel.py": 1,
-    "core/laning_scenario_precompute.py": 1,
-    "core/live_event_deriver.py": 1,
     "core/live_session_recorder.py": 1,
     "core/minimap_identity.py": 1,
     "core/obs_recorder.py": 1,

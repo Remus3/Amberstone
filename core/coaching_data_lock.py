@@ -356,7 +356,7 @@ def _note_thread_lock_timeout() -> None:
 
 
 def _ensure_lock_dir() -> None:
-    """mkdir the lockfile's parent once per process rather than on every
+    """Create the lockfile's parent (mkdir) once per process rather than on every
     acquire. The mkdir is a filesystem syscall executed while holding the
     process-wide lock, on exactly the antivirus / OneDrive path this module
     adopted portalocker to survive, so doing it per-entry put an unbounded

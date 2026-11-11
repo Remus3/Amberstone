@@ -321,7 +321,7 @@ def _invalidate_axis_cache() -> None:
 
 
 def _load_aram_overrides() -> dict[str, str]:
-    """champion -> ARAM win-axis override archetype. Fail-soft ``{}`` on any
+    """Map champion -> ARAM win-axis override archetype. Fail-soft ``{}`` on any
     missing/parse error (no override -> the kit default stands)."""
     global _ARAM_OVERRIDE_CACHE
     with _ARAM_OVERRIDE_LOCK:

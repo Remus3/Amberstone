@@ -90,7 +90,7 @@ def _finite_number(value: Any) -> float | None:
 
 
 def _duration_seconds(value: Any) -> int | None:
-    """gameDuration as whole seconds, or None when it is UNKNOWN.
+    """Return the gameDuration value as whole seconds, or None when it is UNKNOWN.
 
     Unknown = missing, bool, non-numeric, non-finite, negative or under one
     second (RM-1925 / RM-1926): an unknown duration is never read as a
