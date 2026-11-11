@@ -2842,25 +2842,46 @@ function _csvSpellSlotLabel(spellId) {
 // the state survives the per-tick innerHTML rebuild.
 let _csvSpellEditOpen = false;
 
+// The slot the next pick fills ("D" / "F"), read off the rotating pointer.
+function _csvNextSpellSlotLabel() {
+  return _csvNextSpellSlot === 1 ? "D" : "F";
+}
+
+// S144-U-324: each cell names the slot a pick fills ("Set D to Ignite,
+// 20% recommended usage"; ", already on it" when the spell sits on that
+// slot now), so the name no longer reads as the icon alt + badge + percent
+// ("Flash D 95%"). The cell on the OTHER slot is a no-op in the click
+// handler (no duplicate pair), so it says so and is aria-disabled - never
+// the disabled attribute, so it stays focusable and the reason readable.
+// The title carries the same words for the mouse; every served-looking
+// string goes through escHtml.
 function _csvSummSpellPickerCellsHtml(currentSpells, mode) {
   const list = _csvSummSpellListFor(mode);
   const selected = new Set((currentSpells || []).map((s) => s | 0));
+  const target = _csvNextSpellSlotLabel();
   return list.map((sp) => {
     const isSel = selected.has(sp.id);
     const slotLbl = _csvSpellSlotLabel(sp.id);
+    const blocked = !!slotLbl && slotLbl !== target;
     const url = sumImg(sp.id);
+    const nm = escHtml(sp.name);
     const icon = url
-      ? `<img class="csv-summspell-icon" src="${url}" alt="${sp.name}" onerror="this.style.display='none'">`
+      ? `<img class="csv-summspell-icon" src="${url}" alt="${nm}" onerror="this.style.display='none'">`
       : `<span class="csv-summspell-icon" aria-hidden="true">?</span>`;
     const badge = slotLbl
       ? `<span class="csv-summspell-slot">${slotLbl}</span>`
       : "";
+    const label = blocked
+      ? `${nm}, already on ${slotLbl} - pick another spell for ${target}`
+      : `Set ${target} to ${nm}${slotLbl ? ", already on it" : ""}, ${
+          escHtml(sp.pct)}% recommended usage`;
     return `
       <button type="button" class="csv-summspell-cell${isSel ? " is-selected" : ""}"
-              data-spell-id="${sp.id}" data-spell-name="${sp.name}"
-              title="${sp.name} - ${sp.pct}% recommended usage">
+              data-spell-id="${sp.id}" data-spell-name="${nm}"
+              aria-label="${label}" title="${label}"${
+                blocked ? ' aria-disabled="true"' : ""}>
         ${icon}${badge}
-        <div class="csv-summspell-pct">${sp.pct}%</div>
+        <div class="csv-summspell-pct">${escHtml(sp.pct)}%</div>
       </button>`;
   }).join("");
 }
@@ -2880,7 +2901,8 @@ function _csvSummSpellSectionInnerHtml(pair, mode) {
       </span>`;
   }).join("");
   const pickerHtml = _csvSpellEditOpen
-    ? `<div class="csv-summspell-strip" id="csv-summspell-strip">${
+    ? `<div class="csv-summspell-strip" id="csv-summspell-strip" role="group"
+            aria-label="Summoner spells - a pick sets ${_csvNextSpellSlotLabel()}">${
         _csvSummSpellPickerCellsHtml(pair, mode)}</div>`
     : "";
   return `

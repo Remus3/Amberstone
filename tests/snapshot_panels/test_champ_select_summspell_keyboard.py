@@ -381,3 +381,102 @@ def test_a_click_on_edit_still_opens_the_picker(mock_server, pw_browser):
     finally:
         _close(ctx, page, errors)
     assert state["open"] is True and state["expanded"] == "true", state
+
+
+# S144-U-324: each picker cell names the slot Enter fills. MEASURED before
+# (both fixtures, 1920x920): a cell's accessible name was its contents - the
+# icon alt, the slot badge and the percent ("Flash D 95%", "Ignite 20%") - so
+# nothing said a pick sets D (or F, after one pick), and the cell already on
+# the OTHER slot, whose click is a silent no-op, read like any other control.
+_CELLS = f"""() => {{
+  const sec = document.querySelector('{_SEC}');
+  const strip = sec.querySelector('#csv-summspell-strip');
+  return {{
+    role: strip.getAttribute('role'),
+    group: strip.getAttribute('aria-label'),
+    cells: [...sec.querySelectorAll('.csv-summspell-cell')].map((c) => ({{
+      id: c.dataset.spellId,
+      name: c.dataset.spellName,
+      label: c.getAttribute('aria-label'),
+      title: c.getAttribute('title'),
+      disabled: c.getAttribute('aria-disabled'),
+      badge: (c.querySelector('.csv-summspell-slot') || {{}}).textContent || '',
+      pct: c.querySelector('.csv-summspell-pct').textContent.trim(),
+      cursor: getComputedStyle(c).cursor,
+    }})),
+  }};
+}}"""
+
+
+def _open_picker(page):
+    _focus(page, f"{_SEC} .csv-summspell-edit")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(150)
+    return page.evaluate(_CELLS)
+
+
+def _assert_names(seen, slot, other):
+    assert seen["role"] == "group", seen
+    assert seen["group"] == f"Summoner spells - a pick sets {slot}", seen
+    assert len(seen["cells"]) == 9, seen
+    blocked = [c for c in seen["cells"] if c["badge"] == other]
+    assert len(blocked) == 1, seen
+    for c in seen["cells"]:
+        if c["badge"] == other:
+            want = f"{c['name']}, already on {other} - pick another spell for {slot}"
+            assert c["disabled"] == "true", c
+            assert c["cursor"] == "default", c
+        else:
+            keep = ", already on it" if c["badge"] == slot else ""
+            want = f"Set {slot} to {c['name']}{keep}, {c['pct']} recommended usage"
+            assert c["disabled"] is None, c
+            assert c["cursor"] == "pointer", c
+        assert c["label"] == want, c
+        assert c["title"] == want, c
+
+
+@pytest.mark.parametrize("mode", _MODES)
+def test_picker_cells_name_the_slot_they_set(mode, mock_server, pw_browser):
+    ctx, page, errors, sent = _open(mock_server, pw_browser, mode)
+    try:
+        first = _open_picker(page)
+        # The accessible name the browser computes, not just the attribute.
+        free = next(c for c in first["cells"] if not c["badge"])
+        named = page.get_by_role(
+            "button", name=f"Set D to {free['name']}, {free['pct']} recommended usage", exact=True
+        ).count()
+        group = page.get_by_role("group", name="Summoner spells - a pick sets D", exact=True).count()
+        # A pick sets D; reopened, the picker now names F.
+        _focus(page, f"{_SEC} .csv-summspell-cell[data-spell-id='{free['id']}']")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(150)
+        second = _open_picker(page)
+    finally:
+        _close(ctx, page, errors)
+    assert named == 1 and group == 1, (named, group)
+    _assert_names(first, "D", "F")
+    assert sent == [{"cmd": "set_summoner_spell", "slot": 1, "spellId": int(free["id"])}], sent
+    _assert_names(second, "F", "D")
+    on_d = next(c for c in second["cells"] if c["badge"] == "D")
+    assert on_d["id"] == free["id"], second
+
+
+@pytest.mark.parametrize("mode", _MODES)
+def test_the_cell_on_the_other_slot_is_a_named_no_op(mode, mock_server, pw_browser):
+    """The cell on the other slot stays focusable (aria-disabled, never the
+    disabled attribute) and Enter on it sends nothing and keeps focus."""
+    ctx, page, errors, sent = _open(mock_server, pw_browser, mode)
+    try:
+        seen = _open_picker(page)
+        other = next(c for c in seen["cells"] if c["badge"] == "F")
+        _focus(page, f"{_SEC} .csv-summspell-cell[data-spell-id='{other['id']}']")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(150)
+        active = page.evaluate(_ACTIVE)
+        state = page.evaluate(_STATE)
+    finally:
+        _close(ctx, page, errors)
+    assert other["disabled"] == "true", other
+    assert sent == [], sent
+    assert state["open"] is True, state
+    assert active["spell"] == other["id"] and active["visible"] is True, active

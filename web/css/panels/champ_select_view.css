@@ -820,6 +820,9 @@
   min-height: var(--hit-min);
 }
 .csv-summspell-cell:hover { border-color: var(--accent); background: var(--surface-2); }
+/* S144-U-324: the cell on the other slot is a named no-op (aria-disabled,
+ * still focusable), so it drops the clickable pointer. */
+.csv-summspell-cell[aria-disabled="true"] { cursor: default; }
 .csv-summspell-cell.is-selected {
   border-color: var(--good);
   background: rgba(74, 222, 128, 0.08);
