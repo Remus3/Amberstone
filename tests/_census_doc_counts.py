@@ -11,7 +11,8 @@ sites"; S144-Q-186 and S144-Q-187 each added the guard to six more censuses, S14
 slice 3 to six more, its slice 4 to seven more and its slice 5 to one more, s144p337, whose "pools" noun is read by a
 local pin in that file). It makes no claim about any census that carries no such guard.
 
-- ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls" phrase, case-insensitive. The count
+- ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls|entries" phrase, case-insensitive
+  (S144-Q-192 added "entries": "28 entries" restated a dict's size and passed every guard). The count
   starts at a regex word boundary (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is) and
   is a digit run or a number word: zero to twelve (S144-Q-190 added "zero": "holds zero sites" passed), a word
   with at least one word character before a closing "teen" (thirteen to nineteen, and also "canteen"; a bare "teen"
@@ -45,7 +46,7 @@ COUNT = (
     r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen"
     r"|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)(?:-odd)?"
 )
-NOUNS = r"(?:sites|files|calls)"
+NOUNS = r"(?:sites|files|calls|entries)"
 _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
 
 
@@ -56,7 +57,7 @@ def _both_spellings(qualifiers: tuple[str, ...]) -> list[str]:
 
 
 def stale_counts(doc: str, qualifiers: tuple[str, ...] = ()) -> list[str]:
-    """Return every "<count> [qualifier] sites|files|calls" phrase in DOC, case-insensitive."""
+    """Return every "<count> [qualifier] sites|files|calls|entries" phrase in DOC, case-insensitive."""
     words = _both_spellings(qualifiers)
     between = rf"(?:(?:{'|'.join(map(re.escape, words))})\s+)*" if words else ""
     return re.findall(rf"\b{COUNT}\s+{between}{NOUNS}\b", doc, flags=re.IGNORECASE)

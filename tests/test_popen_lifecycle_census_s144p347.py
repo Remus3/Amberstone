@@ -2,7 +2,7 @@
 
 S144-P-334 pins that each spawn passes ``creationflags``; S144-P-302 pins a ``timeout=`` on
 the blocking calls (``run`` / ``check_output``). Neither says what happens to a ``Popen``
-HANDLE, the one spawn shape that outlives its call: a pipe nobody drains stalls the child on a
+HANDLE, the only spawn shape that outlives its call: a pipe nobody drains stalls the child on a
 full buffer, and a child nobody waits for or kills is a leaked handle (and a zombie off
 Windows). This census enumerates every ``Popen`` in the tracked non-test ``.py`` and requires
 a named row in ``_ROWS`` declaring which of the lifecycle classes below it follows, then CHECKS
@@ -15,7 +15,7 @@ the declaration against the enclosing function's AST:
   stream with no reader is the hang), so the child can only outlive the caller harmlessly.
 - OWNED: the handle is stored on an attribute (``self.proc = Popen(...)``) for another method
   to stop.
-- A row may name two classes; every named class must hold.
+- A row may name several classes; every named class must hold.
 
 Measured 2026-11-07 over the git index (alias-aware AST): every direct ``Popen`` call is a row in
 ``_ROWS``, at most one per production file, and ``_SPAWN_ROW_COUNT`` pins how many rows there are
@@ -302,8 +302,9 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     ``test_rows_are_well_formed_and_reasoned`` knows four classes: counts the code holds, restated in prose that a lane
     adding a row does not edit (the S144-Q-140 / S144-Q-180 shape). No count is kept. The shared detector reads "13
     production files"; "13 ``Popen`` calls" passes it only through the code span, so ``Popen`` is a qualifier here.
-    Pinned locally, because the shared detector does not read them: "<count> lifecycles", "<count> [bare] references"
-    and "<count> [named] rows" ("one row per <x>" is prose, not a count).
+    Pinned locally, because the shared detector does not read them: "<count> lifecycles", "<count> [bare] references",
+    "<count> [named] rows", and since S144-Q-192 "<count> classes" and "<count> spawns" ("one row per <x>" is prose,
+    not a count; the rule "A row may name two classes" became "several classes" for it).
     """
     doc = __doc__ or ""
     for name in ("``_ROWS``", "``_SPAWN_ROW_COUNT``", "``_REFERENCES``"):
@@ -313,5 +314,5 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     # S144-Q-191: the shared shape reads "Two NAMED rows" and "two ``_ROWS`` rows" too.
-    local = local_counts(doc, ("lifecycles?", "references?", "rows?"), ("bare", "named"))
+    local = local_counts(doc, ("lifecycles?", "references?", "rows?", "class(?:es)?", "spawns?"), ("bare", "named"))
     assert not local, f"the docstring restates a count of the classes, rows or references the code holds: {local}"

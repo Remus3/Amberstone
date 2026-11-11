@@ -198,8 +198,8 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     adding or converting a row would have to edit by hand (the S144-Q-140 / S144-Q-180 shape). No count is kept.
     "about 730 lock ``with`` blocks" stays: it is the dated 2026-11-08 total of lock blocks scanned, which no dict holds
     and the shared detector does not read. Pinned locally, because the shared detector does not read them: "<count>
-    [named] rows", "<count> [named] throttles" and "<count> [named] exceptions" ("one row per <x>" is prose, not a
-    count).
+    [named] rows", "<count> [named] throttles", "<count> [named] exceptions" and, since S144-Q-192, "<count> [named]
+    sleeps" ("one row per <x>" is prose, not a count).
     """
     doc = __doc__ or ""
     assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the named rows"
@@ -208,5 +208,5 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     # S144-Q-191: the shared shape reads "Two NAMED rows" and "two ``_ROWS`` rows" too.
-    local = local_counts(doc, ("rows?", "throttles?", "exceptions?"), ("named",))
+    local = local_counts(doc, ("rows?", "throttles?", "exceptions?", "sleeps?"), ("named",))
     assert not local, f"the docstring restates a row count _ROWS already holds: {local}"
