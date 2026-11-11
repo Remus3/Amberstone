@@ -451,25 +451,25 @@ def _modifiers_down() -> tuple[bool, bool]:
     return ctrl, shift
 
 
-def _ll_keyboard_proc(nCode, wParam, lParam):
+def _ll_keyboard_proc(n_code, w_param, l_param):
     """WH_KEYBOARD_LL callback: decode Ctrl+Shift+<trigger>, enqueue, pass on.
 
     Stays cheap and ALWAYS chains CallNextHookEx so the keypress still reaches
     League (we observe, never swallow). Any error is logged, never raised - an
     exception escaping a ctypes callback would tear the hook down."""
     try:
-        if nCode == _HC_ACTION:
-            kb = _KBDLLHOOKSTRUCT.from_address(lParam)
-            if wParam in (_WM_KEYDOWN, _WM_SYSKEYDOWN):
+        if n_code == _HC_ACTION:
+            kb = _KBDLLHOOKSTRUCT.from_address(l_param)
+            if w_param in (_WM_KEYDOWN, _WM_SYSKEYDOWN):
                 ctrl, shift = _modifiers_down()
                 slot = _decoder.on_keydown(kb.vkCode, ctrl, shift)
                 if slot is not None:
                     _dispatch_queue.put_nowait(slot)
-            elif wParam in (_WM_KEYUP, _WM_SYSKEYUP):
+            elif w_param in (_WM_KEYUP, _WM_SYSKEYUP):
                 _decoder.on_keyup(kb.vkCode)
     except Exception:  # a raise here would drop the hook
         log.exception("low-level hook proc error")
-    return _user32.CallNextHookEx(None, nCode, wParam, lParam)
+    return _user32.CallNextHookEx(None, n_code, w_param, l_param)
 
 
 # Keep a module-level reference: a ctypes callback garbage-collected while still

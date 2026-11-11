@@ -80,10 +80,10 @@ def _time_scalar(game_time_s) -> float:
     return _clamp(t / _TIME_FULL_S, 0.0, 1.0)
 
 
-def _ally_power(my_level, T) -> float:
+def _ally_power(my_level, t_scalar) -> float:
     """Ally power multiplier (>=1.0). +15% per crossed spike level (6/11/16).
-    `T` accepted for signature symmetry with _enemy_power; ally scales on spikes
-    only. my_level None -> 1.0."""
+    `t_scalar` accepted for signature symmetry with _enemy_power; ally scales on
+    spikes only. my_level None -> 1.0."""
     lv = _num(my_level)
     if lv is None:
         return 1.0
@@ -91,13 +91,13 @@ def _ally_power(my_level, T) -> float:
     return 1.0 + _ALLY_SPIKE_STEP * crossed
 
 
-def _enemy_power(T) -> float:
+def _enemy_power(t_scalar) -> float:
     """Enemy power multiplier (>=1.0): a generic mid/late-game gain (we cannot
     see real enemy power, so it grows with game_time only)."""
-    return 1.0 + T * _ENEMY_TIME_GAIN
+    return 1.0 + t_scalar * _ENEMY_TIME_GAIN
 
 
-def _bubble_radius_frac(px, confidence, power, T) -> float:
+def _bubble_radius_frac(px, confidence, power, t_scalar) -> float:
     """Radius (box-fraction) for one dot. W=px*confidence drives the base size;
     `power` (spike/time) and the time term inflate it; clamped to [15,60] px."""
     p = _num(px)
@@ -106,7 +106,7 @@ def _bubble_radius_frac(px, confidence, power, T) -> float:
         return _R_MIN_FRAC
     W = p * c
     pw = power if (isinstance(power, (int, float)) and power == power) else 1.0
-    r_px = 15.0 + (W * 0.1) * pw * (1.0 + T)
+    r_px = 15.0 + (W * 0.1) * pw * (1.0 + t_scalar)
     r_px = _clamp(r_px, 15.0, 60.0)
     return r_px / _BOX_PX
 

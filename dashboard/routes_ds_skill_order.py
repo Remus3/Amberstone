@@ -236,8 +236,8 @@ def _collapse(skill_order: list[str]) -> tuple[list[str], str, list[int]]:
     ult_levels are the 1-based levels where the element == "R"."""
     max_order = sorted(
         _BASICS,
-        key=lambda L: (_fifth_point_level(skill_order, L),
-                       _first_index(skill_order, L)),
+        key=lambda letter: (_fifth_point_level(skill_order, letter),
+                            _first_index(skill_order, letter)),
     )
     max_order = list(max_order)
     max_order_str = " > ".join(max_order)
