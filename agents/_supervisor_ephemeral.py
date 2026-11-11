@@ -11,6 +11,7 @@ calls here (stdlib module singletons).
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from core.log_scrub import scrub_controls
 from core.polled_json import atomic_write_text
 
 from agents._supervisor_common import (
@@ -46,10 +48,25 @@ class EphemeralStubNotWired(RuntimeError):
 
 
 class EphemeralSpawnFailed(RuntimeError):
-    """Raised when claude subprocess exits non-zero or times out."""
+    """Raised when claude subprocess exits non-zero or times out, when the
+    headless route refuses the run, or when the task payload's spawn
+    overrides are malformed (S144-T-811 / -812: refused before any spawn)."""
 
 
 TASK_LOG_MAX_AGE_DAYS = 7
+
+# S144-T-811: the upper bounds a task payload may raise the per-spawn knobs
+# to. The payload reaches this module from POST /api/file-task unfiltered
+# (agents/_supervisor_http.py _handle_file_task), so without a cap one filed
+# task could ask for an unbounded --max-budget-usd. Measured live callers:
+# ops/phase3_file_audit.py files 3.00 / 1200 s, agents/agent7_context files
+# 0.10-0.15 / 60 s, the defaults are 2.0 / 900 s. 10 USD (5x the default)
+# and 3600 s (fleet_route.spawn's own default timeout) leave headroom for all
+# of them. A value above a cap is REFUSED, never clamped: a task that asked
+# for more than the cap should fail visibly, not run under a quietly
+# different limit.
+MAX_SPAWN_BUDGET_USD = 10.0
+MAX_SPAWN_TIMEOUT_SEC = 3600
 
 # The kit passes its prompt on argv; the real task prompt rides stdin, which
 # `claude -p "<this>"` reads as the context the instruction refers to.
@@ -185,6 +202,95 @@ AGENT6_REPORTS_DIR: Path | None = None
 _SAFE_ID = re.compile(r"[^A-Za-z0-9_.-]")
 
 
+def _safe_task_id(task_id: object) -> str:
+    """The task id as a file-name fragment: portable characters only, at most
+    64 of them (S144-T-809).
+
+    A scheduler id (``t-<12 hex>``) comes back byte-identical, so existing
+    task-<id>.log names do not move. Anything else - a path separator, a
+    ``..``, a ``:`` (an NTFS alternate data stream) - becomes ``_``, so the
+    file built from it always lands directly in its directory.
+    """
+    return _SAFE_ID.sub("_", str(task_id))[:64] or "unknown"
+
+
+def _one_line(value: object) -> str:
+    """A caller-supplied value rendered for one log row or stub line
+    (S144-T-810): control characters escaped as ``\\xHH`` by
+    ``core.log_scrub.scrub_controls``, so a CR / LF in a task id or an op
+    filed over HTTP can never start a row the supervisor did not write."""
+    return scrub_controls(str(value))
+
+
+def _stream_text(stream: object) -> str:
+    """A child stream as text (S144-T-814): None (nothing captured) is "",
+    bytes are decoded with replacement, so the result paths below never
+    raise TypeError on what the launch handed back."""
+    if stream is None:
+        return ""
+    if isinstance(stream, bytes):
+        return stream.decode("utf-8", "replace")
+    return str(stream)
+
+
+class _OverrideRejected(ValueError):
+    """A payload spawn override that is refused before any spawn."""
+
+    def __init__(self, key: str, reason: str) -> None:
+        super().__init__(f"payload field {key} {reason}")
+
+
+def _positive_number(payload: dict, key: str, default: float, cap: float) -> float:
+    """``payload[key]`` as a finite number in (0, cap]; ``default`` when the
+    key is absent or null (S144-T-811).
+
+    Accepted: an int, a float or a numeric string (``"3"`` worked before and
+    still does). Refused: a bool (``True`` read as 1), NaN and Infinity (the
+    stdlib json parser accepts both literals), zero, negatives, anything
+    above ``cap``, and every other type. The value itself is never echoed:
+    it is caller text.
+    """
+    raw = payload.get(key)
+    if raw is None:
+        return float(default)
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        raise _OverrideRejected(key, f"must be a number, got {type(raw).__name__}")
+    try:
+        value = float(raw)
+    except (ValueError, OverflowError):
+        raise _OverrideRejected(key, "is not a finite number") from None
+    if not math.isfinite(value) or value <= 0 or value > cap:
+        raise _OverrideRejected(key, f"must be finite, above 0 and at most {cap:g}")
+    return value
+
+
+def _additional_dirs(payload: dict) -> list[str]:
+    """``payload["additional_dirs"]`` as the ``--add-dir`` values (S144-T-812).
+
+    Absent, null or an empty list / tuple adds nothing. Otherwise it must be
+    a list (or tuple) of non-blank strings: a bare string used to be
+    iterated one CHARACTER per ``--add-dir``, and an entry starting with
+    ``-`` rode the argv as a flag. An entry with a control character is
+    refused too - it is never a real directory name.
+    """
+    raw = payload.get("additional_dirs")
+    if raw is None or (isinstance(raw, (list, tuple)) and not raw):
+        return []
+    if not isinstance(raw, (list, tuple)):
+        raise _OverrideRejected("additional_dirs",
+                                f"must be a list of directory strings, got {type(raw).__name__}")
+    dirs: list[str] = []
+    for item in raw:
+        if (not isinstance(item, str) or not item.strip() or item.startswith("-")
+                or scrub_controls(item) != item):
+            raise _OverrideRejected(
+                "additional_dirs",
+                "entries must be non-blank directory strings that do not start "
+                "with '-' and carry no control character")
+        dirs.append(item)
+    return dirs
+
+
 def _write_agent6_failure_stub(
     task_id: str,
     op: str,
@@ -201,18 +307,20 @@ def _write_agent6_failure_stub(
         reports_dir.mkdir(parents=True, exist_ok=True)
         ts_file = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
         completed_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        safe_id = _SAFE_ID.sub("_", task_id)[:64] or "unknown"
+        safe_id = _safe_task_id(task_id)
         stub_path = reports_dir / f"{ts_file}-FAILED-{safe_id}.md"
+        # S144-T-810: every caller-supplied field is one line, so a newline
+        # in an op or a filed_at cannot add a "- exit_code: 0" of its own.
         lines = [
-            f"# Agent 6 audit FAILED - {task_id}",
+            f"# Agent 6 audit FAILED - {_one_line(task_id)}",
             "",
-            f"- task_id: `{task_id}`",
-            f"- op: `{op}`",
+            f"- task_id: `{_one_line(task_id)}`",
+            f"- op: `{_one_line(op)}`",
             f"- exit_code: {exit_code}",
-            f"- dispatched_at: {payload.get('filed_at', 'unknown')}",
-            f"- started_at: {started_ts}",
+            f"- dispatched_at: {_one_line(payload.get('filed_at', 'unknown'))}",
+            f"- started_at: {_one_line(started_ts)}",
             f"- completed_at: {completed_ts}",
-            f"- sidecar_log: `{sidecar_log}`",
+            f"- sidecar_log: `{_one_line(sidecar_log)}`",
             "",
             "No report artifact was written. Check the sidecar log for stdout/stderr.",
         ]
@@ -222,18 +330,24 @@ def _write_agent6_failure_stub(
 
 
 def _format_task_prompt(agent: str, task_id: str, op: str, payload: dict) -> str:
-    """Build the user prompt the ephemeral claude session will see."""
+    """Build the user prompt the ephemeral claude session will see.
+
+    The task id and op are one line each (S144-T-810), so an op filed with a
+    newline cannot open a markdown section of its own; a payload value json
+    cannot encode is rendered with ``str`` (S144-T-815, the same
+    ``default=str`` the deterministic dispatch log uses) instead of raising.
+    """
     lines = [
         f"# Task dispatch - agent{agent}",
         "",
-        f"- Task id: `{task_id}`",
-        f"- Operation: `{op}`",
+        f"- Task id: `{_one_line(task_id)}`",
+        f"- Operation: `{_one_line(op)}`",
         f"- Dispatched by: Agent 1 (scheduler) on {_iso_now()}",
         "",
         "## Payload",
         "",
         "```json",
-        json.dumps(payload, indent=2),
+        json.dumps(payload, indent=2, default=str),
         "```",
         "",
         "## Instructions",
@@ -250,35 +364,43 @@ def _format_task_prompt(agent: str, task_id: str, op: str, payload: dict) -> str
 def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dict:
     """Spawn a real ``claude`` subprocess for the given agent + task.
 
-    Invocation:
-        claude -p <prompt>
-               --model <AGENT_MODELS[agent]>
-               --dangerously-skip-permissions
-               --append-system-prompt <charter-text>
-               --no-session-persistence
-               --output-format json
-               --max-budget-usd <budget>
+    Invocation: ONLY through ``ops.loop.fleet_route.spawn`` (the fleet kit),
+    which owns ``-p``, the model + effort pick, ``--output-format json``,
+    ``--no-session-persistence``, the lean MCP / settings flags and the
+    child's environment. RC adds only ``--dangerously-skip-permissions``,
+    ``--max-budget-usd <budget>``, ``--append-system-prompt <charter>`` and
+    one ``--add-dir`` per ``additional_dirs`` entry; the task prompt rides
+    stdin beside the short argv instruction ``EPHEMERAL_ARGV_PROMPT``.
 
-    stdout/stderr are streamed to ``logs/agents/agent<N>.log`` and
-    captured. On exit code 0 we attempt to parse stdout as JSON; on any
-    other exit code we raise ``EphemeralSpawnFailed`` which the dispatch
-    loop translates into ``Scheduler.fail()``.
+    The child's combined output is captured, redacted and written to
+    ``task-<safe id>.log``; ``agent<N>.log`` gets one SPAWN row and one
+    OK / FAIL / TIMEOUT / REFUSED / REJECTED row per call. On exit code 0
+    stdout is parsed as JSON (raw text on a parse failure); any other exit
+    code raises ``EphemeralSpawnFailed``, which the dispatch loop translates
+    into ``Scheduler.fail()``.
 
-    The child runs with an EXPLICIT environment (``_build_spawn_env``): the
-    supervisor's own, minus the ANTHROPIC_* auth overrides, so the spawn
-    rides this host's Claude subscription login rather than the machine-wide
-    org-scoped API key. A failure carrying a known auth signature is named
-    in the log and in the exception text (``_classify_auth_failure``).
+    The kit's ``fleet_headless.child_env`` strips the ANTHROPIC_* auth
+    overrides from the child, so the spawn rides this host's Claude
+    subscription login rather than the machine-wide org-scoped API key. A
+    failure carrying a known auth signature is named in the log and in the
+    exception text (``_classify_auth_failure``).
 
-    Payload overrides:
-      - ``spawn_budget_usd``: float dollar cap (default 2.0)
-      - ``spawn_timeout_sec``: int seconds (default 900)
-      - ``additional_dirs``: list[str] of extra --add-dir args
+    Payload overrides, each refused before any spawn when malformed
+    (S144-T-811 / -812):
+      - ``spawn_budget_usd``: number in (0, MAX_SPAWN_BUDGET_USD]
+        (default DEFAULT_SPAWN_BUDGET_USD)
+      - ``spawn_timeout_sec``: number of seconds in [1, MAX_SPAWN_TIMEOUT_SEC],
+        truncated to int (default DEFAULT_SPAWN_TIMEOUT_SEC)
+      - ``additional_dirs``: list[str] of extra ``--add-dir`` values
     """
     log_path = LOG_ROOT / f"agent{agent}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     prune_task_logs()
-    per_task_log = LOG_ROOT / f"task-{task_id}.log"
+    # S144-T-809: the id is a file-name fragment only after _safe_task_id;
+    # the raw id once wrote task-../../x.log outside LOG_ROOT.
+    per_task_log = LOG_ROOT / f"task-{_safe_task_id(task_id)}.log"
+    tid = _one_line(task_id)
+    op_line = _one_line(op)
 
     model = AGENT_MODELS.get(agent)
     if model is None:
@@ -306,7 +428,8 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
             )
         try:
             charter = charter_path.read_text(encoding="utf-8")
-        except OSError as e:
+        except (OSError, UnicodeDecodeError) as e:
+            # S144-T-813: a charter that is not UTF-8 is unreadable too.
             raise EphemeralStubNotWired(
                 f"charter unreadable for agent{agent} at {charter_path}: {e}"
             ) from e
@@ -315,9 +438,27 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
                 f"charter empty for agent{agent} at {charter_path}"
             )
 
+    # S144-T-811 / -812: the overrides are caller data (POST /api/file-task
+    # passes the payload through), so each is validated before anything is
+    # spawned; a malformed one is one REJECTED row and EphemeralSpawnFailed.
+    try:
+        budget = _positive_number(payload, "spawn_budget_usd",
+                                  DEFAULT_SPAWN_BUDGET_USD, MAX_SPAWN_BUDGET_USD)
+        timeout = int(_positive_number(payload, "spawn_timeout_sec",
+                                       DEFAULT_SPAWN_TIMEOUT_SEC, MAX_SPAWN_TIMEOUT_SEC))
+        if timeout < 1:
+            raise _OverrideRejected("spawn_timeout_sec", "must be at least 1 second")
+        add_dirs = _additional_dirs(payload)
+    except _OverrideRejected as e:
+        append_agent_log(
+            log_path,
+            f"{_iso_now()} REJECTED agent={agent} task={tid} op={op_line} {e}\n",
+        )
+        raise EphemeralSpawnFailed(
+            f"task {tid}: {e} - refused before any spawn"
+        ) from None
+
     user_prompt = _format_task_prompt(agent, task_id, op, payload)
-    budget = float(payload.get("spawn_budget_usd", DEFAULT_SPAWN_BUDGET_USD))
-    timeout = int(payload.get("spawn_timeout_sec", DEFAULT_SPAWN_TIMEOUT_SEC))
 
     # Argument construction: the task prompt is multi-line and quote-heavy,
     # so it rides stdin, never the command line. FLEET-KIT-v1: the kit owns
@@ -332,15 +473,16 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
     ]
     if charter:
         extra.extend(["--append-system-prompt", charter])
-    for extra_dir in payload.get("additional_dirs", []) or []:
-        extra.extend(["--add-dir", str(extra_dir)])
+    for extra_dir in add_dirs:
+        extra.extend(["--add-dir", extra_dir])
     writes_code = "opus" in model.lower()
 
     stamp = _iso_now()
     # S144-Q-123: every agent<N>.log row goes through the capped writer.
+    # S144-T-810: task id and op enter every row as tid / op_line (one line).
     append_agent_log(
         log_path,
-        f"{stamp} SPAWN agent={agent} task={task_id} op={op} "
+        f"{stamp} SPAWN agent={agent} task={tid} op={op_line} "
         f"model={model} budget_usd={budget:.2f} timeout_sec={timeout} "
         f"charter_bytes={len(charter)} prompt_bytes={len(user_prompt)}\n",
     )
@@ -367,23 +509,27 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
     except fleet_route.RouteRefused as e:
         append_agent_log(
             log_path,
-            f"{_iso_now()} REFUSED agent={agent} task={task_id} reason={e.reason}\n",
+            f"{_iso_now()} REFUSED agent={agent} task={tid} "
+            f"reason={_one_line(e.reason)}\n",
         )
         raise EphemeralSpawnFailed(
-            f"headless route refused for task {task_id}: {e.reason}"
+            f"headless route refused for task {tid}: {e.reason}"
         ) from e
     except subprocess.TimeoutExpired as e:
         append_agent_log(
             log_path,
-            f"{_iso_now()} TIMEOUT agent={agent} task={task_id} after={timeout}s\n",
+            f"{_iso_now()} TIMEOUT agent={agent} task={tid} after={timeout}s\n",
         )
         raise EphemeralSpawnFailed(
-            f"claude subprocess timed out after {timeout}s for task {task_id}"
+            f"claude subprocess timed out after {timeout}s for task {tid}"
         ) from e
 
     elapsed = time.time() - t0
     if proc is None:
-        raise EphemeralSpawnFailed(f"fleet kit started no process for task {task_id}")
+        raise EphemeralSpawnFailed(f"fleet kit started no process for task {tid}")
+    # S144-T-814: a launch that captured nothing hands back None streams.
+    stdout = _stream_text(proc.stdout)
+    stderr = _stream_text(proc.stderr)
 
     # Mirror the full exchange into a per-task log file so the report can
     # be inspected without tail-chasing the rolling agent log.
@@ -392,19 +538,20 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
     # exposes a key name) would otherwise leak a secret into a file on disk
     # readable by anyone with shell access.
     # 2026-09-29: ANTHROPIC_API_KEY no longer reaches the spawn env
-    # (_SPAWN_ENV_STRIP), but this redaction is NOT thereby obsolete and must
+    # (since FLEET-KIT-v1 the kit's fleet_headless.child_env strips it), but
+    # this redaction is NOT thereby obsolete and must
     # not be weakened - the child can still surface a key by reading
     # API-Key-Claude.txt, a .env, or any other credential in the tree.
     # Name the auth cause (if any) from the RAW child output. Only the
     # constant cause string is kept; the child text is not carried over.
     auth_cause = None
     if proc.returncode != 0:
-        auth_cause = _classify_auth_failure(proc.stdout, proc.stderr)
+        auth_cause = _classify_auth_failure(stdout, stderr)
     auth_line = f"auth_cause: {auth_cause}\n" if auth_cause else ""
 
     try:
         per_task_log.write_text(
-            f"=== task {task_id} agent{agent} op={op} ===\n"
+            f"=== task {tid} agent{agent} op={op_line} ===\n"
             f"cmd-length: {sum(len(str(a)) for a in (proc.args or []))} chars\n"
             f"{auth_line}"
             f"model: {model}\n"
@@ -412,8 +559,8 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
             f"timeout_sec: {timeout}\n"
             f"elapsed_sec: {elapsed:.1f}\n"
             f"exit_code: {proc.returncode}\n\n"
-            f"--- stdout ---\n{_redact_secrets(proc.stdout)}\n\n"
-            f"--- stderr ---\n{_redact_secrets(proc.stderr)}\n",
+            f"--- stdout ---\n{_redact_secrets(stdout)}\n\n"
+            f"--- stderr ---\n{_redact_secrets(stderr)}\n",
             encoding="utf-8", newline="\n",
         )
     except OSError as e:
@@ -421,17 +568,17 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
 
     if proc.returncode != 0:
         fail_rows = (
-            f"{_iso_now()} FAIL agent={agent} task={task_id} exit={proc.returncode} "
-            f"stderr={_redact_secrets(proc.stderr[:200])!r}\n"
+            f"{_iso_now()} FAIL agent={agent} task={tid} exit={proc.returncode} "
+            f"stderr={_redact_secrets(stderr[:200])!r}\n"
         )
         if auth_cause:
             fail_rows += (
-                f"{_iso_now()} AUTH-CAUSE agent={agent} task={task_id} "
+                f"{_iso_now()} AUTH-CAUSE agent={agent} task={tid} "
                 f"{auth_cause}\n"
             )
         append_agent_log(log_path, fail_rows)
         if auth_cause:
-            log.error("ephemeral spawn auth failure (task %s): %s", task_id, auth_cause)
+            log.error("ephemeral spawn auth failure (task %s): %s", tid, auth_cause)
         if agent == "6":
             _write_agent6_failure_stub(task_id, op, payload, proc.returncode, per_task_log, stamp)
         # The exception text no longer reaches a reply: since RM-853 the
@@ -448,22 +595,22 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
         # dispatcher and for the existing callers that assert on it.
         suffix = f" | AUTH-CAUSE: {auth_cause}" if auth_cause else ""
         raise EphemeralSpawnFailed(
-            f"claude exit {proc.returncode} for task {task_id}: "
-            f"{_redact_secrets(proc.stderr.strip()[:400])}{suffix}"
+            f"claude exit {proc.returncode} for task {tid}: "
+            f"{_redact_secrets(stderr.strip()[:400])}{suffix}"
         )
 
     # Parse the JSON envelope. Fall back to raw stdout if parse fails -
     # better to surface whatever the model returned than claim failure.
     result: Any
     try:
-        result = json.loads(proc.stdout)
+        result = json.loads(stdout)
     except json.JSONDecodeError:
-        result = {"raw_stdout": proc.stdout.strip()}
+        result = {"raw_stdout": stdout.strip()}
 
     append_agent_log(
         log_path,
-        f"{_iso_now()} OK agent={agent} task={task_id} elapsed={elapsed:.1f}s "
-        f"stdout_bytes={len(proc.stdout)}\n",
+        f"{_iso_now()} OK agent={agent} task={tid} elapsed={elapsed:.1f}s "
+        f"stdout_bytes={len(stdout)}\n",
     )
 
     return {
