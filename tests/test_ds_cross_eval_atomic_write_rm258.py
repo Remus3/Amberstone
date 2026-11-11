@@ -117,7 +117,7 @@ def test_run_all_main_writes_each_record_through_the_helper(tmp_path, spy,
         return dict(_DATA, champion=ch)
 
     monkeypatch.setattr(run_all, "roster", lambda: ["Ahri", "Broken", "Annie"])
-    monkeypatch.setattr(run_all.P, "probe", _probe)
+    monkeypatch.setattr(run_all.probe_champion, "probe", _probe)
 
     assert run_all.main(outdir=tmp_path / "data") == 1
 

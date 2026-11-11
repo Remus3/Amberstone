@@ -19,11 +19,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools" / "ds_cross_eval"))
 
-import probe_champion as P  # noqa: E402
+import probe_champion  # noqa: E402
 
 
 def roster() -> list:
-    patch = P._ds_patch() or "16.12.1"
+    patch = probe_champion._ds_patch() or "16.12.1"
     for p in (
         ROOT / "data" / "meta_build" / "ddragon" / patch / "champion.json",
         ROOT / "data" / "meta_build" / "ddragon" / "16.12.1" / "champion.json",
@@ -45,8 +45,8 @@ def main(outdir: Path | None = None) -> int:
     t0 = time.time()
     for ch in champs:
         try:
-            data = P.probe(ch)
-            P._write_probe(outdir / (data["champion"] + ".json"), data)
+            data = probe_champion.probe(ch)
+            probe_champion._write_probe(outdir / (data["champion"] + ".json"), data)
             ok += 1
         except Exception as exc:  # noqa: BLE001
             fail.append((ch, f"{type(exc).__name__}: {exc}"))
