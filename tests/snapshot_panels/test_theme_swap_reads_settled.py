@@ -418,7 +418,11 @@ with no row here (the inventory test below was red from cycle 318):
     text. The options and the button DO transition background and border
     colour on hover and un-hover (and the app tooltip its opacity); settled
     only because its opener adds the transitions- and animations-off init
-    sheet (_NO_MOTION), not by the 50 ms wait after each move.
+    sheet (_NO_MOTION), not by the 50 ms wait after each move. Its pin's
+    dropped-sheet control first waits for the app tooltip to be down
+    (_TIP_HIDDEN, S144-U-336): the last un-hover's 80 ms hide timer, landing
+    after the drop, ran the tooltip's opacity transition before the hover
+    (measured: 3 of 3 red with the drop inside those 80 ms).
   - test_champ_select_counter_keyboard: boot-stamped (?theme=, or no theme,
     the arcane default, for its ring reads), never swaps in-page; it reads
     the PICK INTO THIS COMP list's text and surfaces, and each
@@ -1741,6 +1745,16 @@ _DROP_NO_MOTION = """() => {
 }"""
 
 
+# The app tooltip is down: no `show` class (so a hide timer still pending
+# changes no style) and fully transparent. With the mouse parked on the
+# header (no title) nothing shows it again.
+_TIP_HIDDEN = """() => {
+  const t = document.querySelector('.app-tooltip');
+  return !!t && !t.classList.contains('show')
+    && getComputedStyle(t).opacity === '0';
+}"""
+
+
 def _holds_no_motion(module, sheet):
     # The opener adds the transitions- and animations-off init sheet.
     src = (_HERE / module).read_text(encoding="utf-8")
@@ -1778,30 +1792,62 @@ def test_rune_side_hover_reads_are_settled(mock_server, pw_browser, theme):
         page.mouse.move(1, 1)
         _check(page, f"{rh._OPT}, {rh._SAVE}", False, f"rune side/{theme}",
                themes=[theme])
-        # Not blind, and the verdict cannot outlive its transition: with the
-        # sheet dropped, the hover does transition the option's fill. On the
-        # booted theme: _check ends by removing data-theme, so re-stamp it,
-        # and force style on every element while the sheet is still on (a
-        # re-stamp left uncomputed until after the drop transitions every
-        # themed fill and would satisfy the hover assertion by itself).
-        page.evaluate(
-            "(t) => { const r = document.documentElement;"
-            " if (t === 'hextech') r.removeAttribute('data-theme');"
-            " else r.dataset.theme = t; }",
-            theme,
-        )
-        assert page.evaluate(_BOOTED) == theme, f"rune side: not back on {theme}"
-        got = page.evaluate(_RUNNING_PAGE)
-        assert not got, f"{theme}: the re-stamp ran with the sheet on: {got[:6]}"
-        assert page.evaluate(_DROP_NO_MOTION) == 1, "the _NO_MOTION sheet was not found"
-        got = page.evaluate(_RUNNING_PAGE)
-        assert not got, f"{theme}: something ran before the hover: {got[:6]}"
-        page.hover(rh._PLAIN)
-        raw = page.evaluate(_RUNNING_PAGE)
-        assert "csv-rune-side-opt :: background-color" in raw, (
-            f"{theme}: the rune side option hover transition is gone - re-audit"
-            f" test_champ_select_rune_side_hover_fill and update the verdict: {raw}"
-        )
+        _rune_side_drop_control(page, theme, rh)
+    finally:
+        _close(ctx, page)
+    assert not errors, errors[:3]
+
+
+def _rune_side_drop_control(page, theme, rh, stall_ms=0):
+    # Not blind, and the verdict cannot outlive its transition: with the
+    # sheet dropped, the hover does transition the option's fill. On the
+    # booted theme: _check ends by removing data-theme, so re-stamp it,
+    # and force style on every element while the sheet is still on (a
+    # re-stamp left uncomputed until after the drop transitions every
+    # themed fill and would satisfy the hover assertion by itself).
+    # First let the app tooltip finish hiding while the sheet is on: the last
+    # un-hover started its 80 ms hide timer, and a hide landing after the
+    # drop runs its opacity transition before the hover (S144-U-336).
+    # stall_ms: a pause after the drop, standing in for a stalled box.
+    page.wait_for_function(_TIP_HIDDEN, timeout=5_000)
+    page.evaluate(
+        "(t) => { const r = document.documentElement;"
+        " if (t === 'hextech') r.removeAttribute('data-theme');"
+        " else r.dataset.theme = t; }",
+        theme,
+    )
+    assert page.evaluate(_BOOTED) == theme, f"rune side: not back on {theme}"
+    got = page.evaluate(_RUNNING_PAGE)
+    assert not got, f"{theme}: the re-stamp ran with the sheet on: {got[:6]}"
+    assert page.evaluate(_DROP_NO_MOTION) == 1, "the _NO_MOTION sheet was not found"
+    if stall_ms:
+        page.wait_for_timeout(stall_ms)
+    got = page.evaluate(_RUNNING_PAGE)
+    assert not got, f"{theme}: something ran before the hover: {got[:6]}"
+    page.hover(rh._PLAIN)
+    raw = page.evaluate(_RUNNING_PAGE)
+    assert "csv-rune-side-opt :: background-color" in raw, (
+        f"{theme}: the rune side option hover transition is gone - re-audit"
+        f" test_champ_select_rune_side_hover_fill and update the verdict: {raw}"
+    )
+
+
+def test_rune_side_drop_control_outlasts_a_late_tooltip_hide(mock_server, pw_browser):
+    # The control right after an un-hover, with no _check between: the app
+    # tooltip (web/js/main.js initTooltips) hides on an 80 ms mouseout timer
+    # and its opacity has a 120 ms transition (web/css/panels/base.css), so a
+    # hide that fires after the drop would read as "something ran before the
+    # hover". The stall stands in for a box slow enough to land the drop
+    # inside those 80 ms.
+    from tests.snapshot_panels import test_champ_select_rune_side_hover_fill as rh
+
+    ctx, page, errors = rh._open(mock_server, pw_browser, "ember")
+    try:
+        page.hover(rh._SAVE)
+        up = "() => document.querySelector('.app-tooltip').classList.contains('show')"
+        assert page.evaluate(up), "the Save as default hover did not show the app tooltip"
+        page.mouse.move(1, 1)
+        _rune_side_drop_control(page, "ember", rh, stall_ms=100)
     finally:
         _close(ctx, page)
     assert not errors, errors[:3]
