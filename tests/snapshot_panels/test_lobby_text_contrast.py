@@ -19,6 +19,12 @@ The toggles are measured on the one real button each: the test re-stamps
 the state class and the line-2 text exactly as main.js _syncAutoAcceptUI /
 the party-toggle renderer do (classList is-on / is-off, is-open /
 is-closed), then reads the computed colour.
+
+S144-U-319: the opener adds the transitions-off sheet after the landing
+wait. The Find Match button boots disabled and the lobby render enables
+it, so its 0.12s background transition (.lq-btn) was still running from
+the disabled mix to --good when the whole-view sweep read its Find / Match
+line on that same render (test_theme_swap_reads_settled, all six themes).
 """
 import pytest
 
@@ -31,6 +37,7 @@ _VIEWPORTS = [(1920, 1080), (923, 1280)]
 _IDS = [f"{w}x{h}" for w, h in _VIEWPORTS]
 _AA = 4.5
 _AA_LARGE = 3.0
+_SHEET = "*, *::before, *::after { transition: none !important; }"
 
 _TOGGLES = {
     "lv-auto-accept": (("is-on", "On"), ("is-off", "Off")),
@@ -109,6 +116,7 @@ def _measure(mock_server, pw_browser, theme, vp):
         assert page.evaluate(
             "document.documentElement.dataset.theme || 'hextech'"
         ) == theme, f"booted on the wrong theme, not {theme}"
+        page.add_style_tag(content=_SHEET)
         got = page.evaluate(_MEASURE, {k: list(v) for k, v in _TOGGLES.items()})
     finally:
         page.close()

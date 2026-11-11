@@ -122,7 +122,8 @@ the theme at BOOT (?theme=) and never swap in-page:
     evaluate: nothing on the pill transitions on a re-class, and the
     toggles DO transition their four border colours, which no read touches
     (each reads colour and the background under it), so none is needed;
-    the pin holds those transitions to the border colours.
+    the pin holds those transitions to the border colours. (Lobby
+    superseded by S144-U-319 below: it now adds the sheet.)
   - test_historical_pgr_text_contrast: its archive read is settled without
     its 400 ms sleep (nothing runs at it), so the sleep goes and no sheet
     is needed; its state-marks read keeps a sheet, now this full
@@ -397,6 +398,16 @@ Audit (2026-11-10, s144 uiux cycle 296, S144-U-304, the same detector):
     state stamps w-lead, w-callouts and w-choices, ages #right-now through
     lib/state.js and reads each widget's ::after STALE tag in one evaluate.
     It joins the contrast pin below.
+Audit (2026-11-11, s144 uiux cycle 311, S144-U-319, the same detector):
+  - test_lobby_text_contrast: the cycle-207 verdict above (no sheet, none
+    needed) no longer holds. The Find Match button (#lv-find-match) boots
+    disabled and the lobby render enables it, so its background-color runs
+    the .lq-btn 0.12s transition from the disabled mix to --good; the
+    module's whole-view read, landed on that same render, read the Find /
+    Match line over a mid-transition fill (red here in all six themes). Its
+    opener now adds the transitions-off sheet after the landing wait, which
+    also stops the toggles' border transitions, so its re-class tolerates
+    nothing. It moves to the sheeted list below.
 This module pins all seventy-nine verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
@@ -1414,7 +1425,7 @@ _CONTRAST = {
     "test_user_builds_text_contrast": ("vp",),
     "test_zoi_debug_readout": ("vp",),
 }
-# The thirty-six whose opener adds the sheet before its first interaction.
+# The thirty-seven whose opener adds the sheet before its first interaction.
 _CONTRAST_SHEETED = (
     "test_am_empty_line_contrast",
     "test_build_insights_chart_text_contrast",
@@ -1430,6 +1441,7 @@ _CONTRAST_SHEETED = (
     "test_lobby_mode_menu_current_contrast",
     "test_lobby_queue_fill_text_contrast",
     "test_lobby_roster_row_dimming_contrast",
+    "test_lobby_text_contrast",
     "test_overlay_aram_balance_contrast",
     "test_overlay_build_delta_contrast",
     "test_overlay_build_knobs_empty_contrast",
@@ -1516,8 +1528,9 @@ _RECLASS_RUNNING = """(specs) => {
 
 
 # What a module's re-class may transition: properties its read never touches.
-_BORDERS = tuple(f"border-{s}-color" for s in ("top", "right", "bottom", "left"))
-_RECLASS_TOLERATED = {"test_lobby_text_contrast": _BORDERS}
+# Empty since S144-U-319: the Lobby opener's sheet stops the Accept / Party
+# toggles' border-colour transitions too, so its re-class sees nothing run.
+_RECLASS_TOLERATED: dict[str, tuple[str, ...]] = {}
 
 
 def _reclass_specs(mod):
@@ -1625,7 +1638,10 @@ def test_contrast_module_reads_are_settled(mock_server, pw_browser, name, theme)
         f"{name}/{theme}: a re-class read would straddle a transition on a"
         f" property it reads (add the transitions-off sheet): {sorted(set(bad))[:8]}"
     )
-    # The detector is not blind: the border transitions it tolerates are seen.
+    # What a module tolerates must still be seen, so a tolerance cannot
+    # outlive its transition. With nothing tolerated (S144-U-319) this reads
+    # "nothing runs"; test_contrast_reclass_probe_sees_a_transition keeps
+    # the re-class probe's not-blind control.
     seen = {r.rsplit(" :: ", 1)[1] for r in rec["reclass_running"]}
     assert seen == set(ok), (
         f"{name}/{theme}: the re-class transitions moved - re-audit {name}"
