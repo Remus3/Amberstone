@@ -3693,7 +3693,7 @@ class _Flow:
         return _join(self.block(stmt.orelse, exhausted), *breaks)
 
     def _try(self, stmt, state):
-        """try / except / else / finally with each handler as its own path."""
+        """Walk try / except / else / finally with each handler as its own path."""
         in_body, in_any = [], []
         marks = [(len(f["breaks"]), len(f["conts"])) for f in self.loops]
         ret_mark = len(self.returns)

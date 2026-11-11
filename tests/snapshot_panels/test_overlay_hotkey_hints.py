@@ -209,7 +209,7 @@ def test_field_init_hydrates_from_the_shell(mock_server, pw_browser):
 
 
 def test_a_registered_widget_names_its_hotkey(mock_server, pw_browser):
-    """registerOverlayWidget is the TFT-14 planner's hook; an extra with controls
+    """The registerOverlayWidget call is the TFT-14 planner's hook; an extra with controls
     declares its reminder, and an unknown action gets none."""
     ctx, page, errors = _open_overlay(pw_browser, mock_server)
     try:

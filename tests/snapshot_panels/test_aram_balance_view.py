@@ -58,7 +58,7 @@ _BALANCE_MAP = {
 
 
 def test_main_js_wires_aram_balance_in_both_branches():
-    """renderAramBalance must dispatch in BOTH render branches: the ui_mock
+    """The renderAramBalance function must dispatch in BOTH render branches: the ui_mock
     active-match path AND the live-state path. A single call site means the
     ui_mock audit/preview path (`?ui_mock=1&mode=aram#active-match`) renders
     every other panel but not this one - the regression that left the

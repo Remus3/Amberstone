@@ -74,6 +74,13 @@ a verb or "The" ("Map local name -> ...", "Return the requestId of ...", "The fa
 instead of a lowercase identifier, so the baseline is now 49 sites. The census modules that lane/queue also edits
 (dynamic_load, process_global_mutator, tree_removal) are left for after that branch lands.
 
+Twelfth slice (S144-P-702): ten test modules (seven under tests/snapshot_panels - test_aram_balance_view,
+test_champ_select_view, test_overlay_drag_replace_guard, test_overlay_hotkey_hints, test_overlay_view,
+test_settings_theme_picker and test_spike_curve - plus test_rank_tier_bench_true_audit_s144t738,
+test_rank_tier_live_budget and test_resource_manager_hardening_s144; 13 sites) open with a verb or "The" ("The
+normMia function coerces ...", "Walk try / except / else / finally ...", "With psutil absent and ... failing, the
+probe must read as UNKNOWN") instead of a lowercase identifier, so the baseline is now 36 sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -116,13 +123,6 @@ _BASELINE = {
     "agents/daemon_slayer/tests/test_rune_hsp_resist_shield_live_text_s144d386.py": 1,
     "agents/daemon_slayer/tests/test_scenario_matrix_sequence_honored.py": 3,
     "ops/launcher/updater.py": 1,
-    "tests/snapshot_panels/test_aram_balance_view.py": 1,
-    "tests/snapshot_panels/test_champ_select_view.py": 1,
-    "tests/snapshot_panels/test_overlay_drag_replace_guard.py": 1,
-    "tests/snapshot_panels/test_overlay_hotkey_hints.py": 1,
-    "tests/snapshot_panels/test_overlay_view.py": 4,
-    "tests/snapshot_panels/test_settings_theme_picker.py": 1,
-    "tests/snapshot_panels/test_spike_curve.py": 1,
     "tests/test_dynamic_load_census_s144p342.py": 1,
     "tests/test_launcher_update_hardening_pkg6b.py": 1,
     "tests/test_loop_control_sibling_writers_lane8_cycle48.py": 1,
@@ -130,9 +130,6 @@ _BASELINE = {
     "tests/test_no_console_flash_scheduled_tools.py": 1,
     "tests/test_process_global_mutator_census_s144p338.py": 1,
     "tests/test_pt018_ruf036_prod_ratchet_s144p175.py": 1,
-    "tests/test_rank_tier_bench_true_audit_s144t738.py": 1,
-    "tests/test_rank_tier_live_budget.py": 1,
-    "tests/test_resource_manager_hardening_s144.py": 1,
     "tests/test_rewind_live_writer.py": 1,
     "tests/test_rewrite_sha_citations.py": 1,
     "tests/test_rm443_core_loader_retry.py": 1,

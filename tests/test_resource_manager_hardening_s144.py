@@ -144,7 +144,7 @@ def test_garbage_sample_does_not_wipe_a_real_streak(rm):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="ctypes psapi fallback")
 def test_rss_probe_failure_returns_none_not_zero(monkeypatch):
-    """psutil absent and GetProcessMemoryInfo failing must read as UNKNOWN."""
+    """With psutil absent and GetProcessMemoryInfo failing, the probe must read as UNKNOWN."""
     import ctypes
 
     class _FailingPsapi:

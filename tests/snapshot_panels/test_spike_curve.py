@@ -266,7 +266,7 @@ def test_no_em_or_en_dashes_in_new_files():
 
 
 def test_phase_strip_reads_ctx_phases():
-    """renderSpikeCurve must read ctx.phases (no new fetch / route) and
+    """The renderSpikeCurve function must read ctx.phases (no new fetch / route) and
     guard it fail-soft."""
     src = _read(JS_PATH)
     assert re.search(r"const\s+phases\s*=\s*\(ctx\s*&&\s*ctx\.phases\)", src), (

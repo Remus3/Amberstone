@@ -220,7 +220,7 @@ def test_fold_rows_drops_negative_and_keeps_zero():
 
 
 def test_overflowing_int_live_avg_is_dropped_not_raised(monkeypatch):
-    """json reads a 400-digit literal as an int; float() of it raises
+    """The json module reads a 400-digit literal as an int; float() of it raises
     OverflowError, which escaped _fold_rows (and the sweep) before."""
     huge = 10 ** 400
     out = RTB._fold_rows([

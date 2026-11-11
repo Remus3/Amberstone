@@ -188,7 +188,7 @@ def test_stored_theme_applies_and_selects(mock_server, pw_browser):
 
 
 def test_stored_hextech_stamps_no_attribute(mock_server, pw_browser):
-    """hextech is the BASE palette: it must stamp no data-theme at all, so
+    """The hextech theme is the BASE palette: it must stamp no data-theme at all, so
     base.css :root wins instead of a themes.css override block."""
     ctx, page, errors = _open_settings(
         pw_browser, mock_server, storage={STORAGE_KEY: "hextech"}

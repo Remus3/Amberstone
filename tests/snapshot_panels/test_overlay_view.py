@@ -1168,7 +1168,7 @@ def _zoi_eval(page, body):
 
 
 def test_zoi_normmia_shapes_and_drops(mock_server, pw_browser):
-    """normMia coerces the CONTRACT mia block ({rings:[{champion,cx,cy,r_frac,
+    """The normMia function coerces the CONTRACT mia block ({rings:[{champion,cx,cy,r_frac,
     missing_for_s,confidence}],count}) - keeps valid box-fraction rings, drops
     off-box / non-positive-radius / malformed rings, and returns null when none
     survive (so the render draws nothing extra + never reflows)."""
@@ -1202,7 +1202,7 @@ def test_zoi_normmia_shapes_and_drops(mock_server, pw_browser):
 
 
 def test_zoi_normdmz_needs_two_points(mock_server, pw_browser):
-    """normDmz keeps a >=2-point box-fraction path + a clamped band_w_frac, and
+    """The normDmz function keeps a >=2-point box-fraction path + a clamped band_w_frac, and
     returns null on a short/degenerate/malformed path so the caller falls back to
     the legacy straight demarcation."""
     ctx, page, errors = _open_overlay(pw_browser, mock_server)
@@ -1227,7 +1227,7 @@ def test_zoi_normdmz_needs_two_points(mock_server, pw_browser):
 
 
 def test_zoi_normdistricts_prefers_fused_and_drops_empty(mock_server, pw_browser):
-    """normDistricts reads districts_fused (fused_present counts) in preference to
+    """The normDistricts function reads districts_fused (fused_present counts) in preference to
     districts, keeps only OCCUPIED rows, and returns null when nothing is present.
     The rows carry NO coordinates (documented tint-geometry fallback)."""
     ctx, page, errors = _open_overlay(pw_browser, mock_server)
@@ -1262,7 +1262,7 @@ def test_zoi_normdistricts_prefers_fused_and_drops_empty(mock_server, pw_browser
 
 
 def test_zoi_normzoi_additive_keys_threaded(mock_server, pw_browser):
-    """normZoi threads the additive keys through validated + drops malformed,
+    """The normZoi function threads the additive keys through validated + drops malformed,
     while a LEGACY 3-key payload yields mia=dmz=districts=null (byte-identical
     render). The base {bubbles,demarcation,map_control} contract is unchanged."""
     ctx, page, errors = _open_overlay(pw_browser, mock_server)

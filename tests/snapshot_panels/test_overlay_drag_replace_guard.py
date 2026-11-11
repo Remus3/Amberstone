@@ -121,7 +121,7 @@ def _same_place(a, b):
 
 
 def _held_act(page):
-    """sr 1920x1080: drag w-build down, repaint, resize, then drop."""
+    """At sr 1920x1080: drag w-build down, repaint, resize, then drop."""
     out = {}
     out["rest"], _ = _grab_and_drag(page)
     out["held"] = page.evaluate(_STATE, _MOUNT)

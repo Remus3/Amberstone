@@ -696,7 +696,7 @@ def test_champ_select_team_damage_meter(mock_server, pw_browser):
 
 
 def test_champ_select_rune_side_panel(mock_server, pw_browser):
-    """item 1 Phase 2/3: the champ-wide rune SIDE panel renders one option per
+    """Item 1 Phase 2/3: the champ-wide rune SIDE panel renders one option per
     deduped rune page, ALWAYS stars the recommended page (even when a different
     page is selected), marks the precedence-selected page (sessionOverride ??
     savedDefault ?? recommendedPageId), and offers a Save-as-default button.
