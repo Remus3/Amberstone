@@ -430,6 +430,14 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   border-color: var(--accent-2);
   transform: translateX(2px);
 }
+/* S144-U-311: a wired card (role=button, tabindex=0) draws the RM-1210 /
+ * RM-1314 ring; offset 2px + width 2px = 4px reach, inside the 8px
+ * (--space-2) list gap. Guard:
+ * tests/snapshot_panels/test_home_recent_card_keyboard.py. */
+.home-recent-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 /* HOME_QA A5/B1: the Recent-5 stripe is a WIN/LOSS signal, not a grade
  * proxy. win -> green (--good), loss -> red (--bad), unknown (pre-ingest
  * rows with win==null) -> a dim neutral so it reads as "no result", never a

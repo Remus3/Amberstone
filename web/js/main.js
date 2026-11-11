@@ -2371,6 +2371,10 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
               const matchRow = matchUl.querySelector(`[data-match-ts="${CSS.escape(focusTs)}"]`);
               if (matchRow) {
                 matchRow.classList.add("is-focused");
+                // S144-U-311: hand keyboard focus to the deep-linked row
+                // (role=button, tabindex=0), so a card opened from the
+                // keyboard lands on its match, not on <body>.
+                try { matchRow.focus({ preventScroll: true }); } catch (_) {}
                 matchRow.scrollIntoView({ behavior: "smooth", block: "center" });
                 setTimeout(() => matchRow.classList.remove("is-focused"), 3500);
               }
@@ -3535,14 +3539,24 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       // into view + highlight it briefly. Was previously gated on
       // m.match_id (rewind_history.db ids) which the local match_history
       // capture doesn't populate - the click handler never fired.
+      // S144-U-311: a wired card is a keyboard control too (role=button,
+      // tabindex=0, Enter / Space run the same open as the click) - the
+      // _wireMatchRowToHistoricalPgr precedent. A card with no timestamp
+      // stays inert. Guard: tests/snapshot_panels/test_home_recent_card_keyboard.py.
       if (m.timestamp) {
         card.style.cursor = "pointer";
-        card.addEventListener("click", () => {
+        card.setAttribute("role", "button");
+        card.setAttribute("tabindex", "0");
+        const open = () => {
           try { sessionStorage.setItem("rc-history-focus-ts", m.timestamp); } catch (_) {}
           if (typeof _viewSaveManual === "function") _viewSaveManual("history");
           try { location.hash = "#history"; } catch (_) {}
           if (typeof _viewResolveAndApply === "function") _viewResolveAndApply();
           else if (typeof applyView === "function") applyView("history");
+        };
+        card.addEventListener("click", open);
+        card.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
         });
       }
       ul.appendChild(card);

@@ -26,7 +26,9 @@ What is checked:
 - Tab through the panel shows each control with its whole :focus-visible
   ring inside the panel's viewport (the 5-phase audit measured the scroll
   container cutting a launcher tile's ring by 4.4 px at 1366x768 until the
-  rule gained scroll-padding-block);
+  rule gained scroll-padding-block); a RECENT card taller than the panel
+  viewport (320x256, S144-U-311) cannot show its whole ring, so for it
+  both ring sides and a card spanning the whole viewport are checked;
 - at 1920x920 and 923x1280 nothing scrolls and no descendant reaches outside
   the panel's box, so the new clip hides nothing there (the authored layout
   itself is pinned by test_home_narrow_reflow.py).
@@ -152,10 +154,22 @@ _RING = """
   const b = el.getBoundingClientRect();
   return {id: el.id || String(el.className).slice(0, 40), ext,
           visible: el.matches(':focus-visible'),
+          tall: b.height + 2 * ext > port.bottom - port.top + 0.5,
+          clipTop: port.top - (b.top - ext),
+          clipBottom: (b.bottom + ext) - port.bottom,
+          clipSide: Math.max(port.left - (b.left - ext), (b.right + ext) - port.right),
           clip: Math.max(port.top - (b.top - ext), (b.bottom + ext) - port.bottom,
                          port.left - (b.left - ext), (b.right + ext) - port.right)};
 }
 """
+
+# S144-U-311: the RECENT cards joined the Tab order. At 320x256 the panel
+# viewport is 107 px and a two-row card is 134 - 156 px tall, so no scroll
+# position can show its whole ring (the 480x230 tile limit again). Such a
+# control may only be a RECENT card; focus scrolls it to the centre, so its
+# ring must show both sides unclipped and its box must span the whole
+# viewport (no other content shares the panel with the focused card).
+_TALL_OK = "home-recent-card"
 
 # 480x230 leaves the panel a 72 px viewport, shorter than a launcher tile plus
 # its ring, so no scroll position can show a whole ring there (audit, the
@@ -180,7 +194,17 @@ def test_tab_shows_each_home_control_with_its_whole_focus_ring(mock_server, pw_b
         assert len(seen) >= 6, f"anchor: Tab reached {len(seen)} Home controls: {seen}"
         assert all(s["visible"] and s["ext"] > 0 for s in seen), (
             f"{vp}: a Tab-focused Home control shows no :focus-visible ring: {seen}")
-        cut = [s for s in seen if s["clip"] > 0.5]
+        tall = [s for s in seen if s["tall"]]
+        assert all(s["id"] == _TALL_OK for s in tall), (
+            f"{vp}: a control other than a RECENT card is taller than the"
+            f" panel viewport: {tall}")
+        bad_tall = [s for s in tall
+                    if s["clipSide"] > 0.5 or s["clipTop"] < -0.5
+                    or s["clipBottom"] < -0.5]
+        assert not bad_tall, (
+            f"{vp}: a tall Tab-focused card does not fill the panel with both"
+            f" ring sides in view: {bad_tall}")
+        cut = [s for s in seen if not s["tall"] and s["clip"] > 0.5]
         assert not cut, (
             f"{vp}: the panel edge cuts a Tab-focused control's ring (px): {cut}")
         assert posts == [], posts
