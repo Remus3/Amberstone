@@ -976,7 +976,6 @@ def _classify_primary_scaling(per_spell: Sequence[AbilitySpellDps],
     ap_score = 0.0
     ad_score = 0.0
     hp_score = 0.0
-    true_score = 0.0
     for form in forms:
         for block in form.damage_blocks:
             if block.attribute_kind != "damage":

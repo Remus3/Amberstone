@@ -36,6 +36,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 FIXED = (
+    "agents/daemon_slayer/ability_dps.py",
     "coach_integration/_coach.py",
     "coach_integration/_sr_prompt.py",
     "coaches/brawl_coach.py",
@@ -75,12 +76,11 @@ FIXED = (
 )
 
 # rel path -> number of unused locals it may keep. Only shrinks.
-# Frozen: core/log_setup.py, lcu/lcu_client.py. agents/daemon_slayer/ability_dps.py
-# keeps a dead `true_score` for the next DS batch. RM-1676 cleaned the 26 test
+# Frozen: core/log_setup.py, lcu/lcu_client.py (the only two rows left; S144-P-738
+# dropped the dead `true_score` from agents/daemon_slayer/ability_dps.py). RM-1676 cleaned the 26 test
 # modules that were baselined here (now in FIXED). RM-1539 cleaned tools/ddragon_mirror_refresh.py, the
 # dsv5 probe script and performance_tracker.py (an unread _identify_comp call).
 _BASELINE = {
-    "agents/daemon_slayer/ability_dps.py": 1,
     "core/log_setup.py": 1,
     "lcu/lcu_client.py": 1,
 }
