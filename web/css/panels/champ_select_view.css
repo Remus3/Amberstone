@@ -1937,11 +1937,14 @@
       minmax(max(84px, calc((100% - 17px) / 3)), 1fr));
   }
   #view-champ-select .csv-duo-cell { min-width: 0; }
+  /* S144-U-308: the name wraps inside the cell (an ellipsis with no title
+   * cut "waiting..." by 22 px at 380). */
   #view-champ-select .csv-duo-cell-name {
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
   }
   /* Arena augments: a PRISMATIC grade label needs 92 px. */
   #view-champ-select .csv-augment-slots {
@@ -1949,7 +1952,7 @@
       minmax(max(96px, calc((100% - 13px) / 3)), 1fr));
   }
   #view-champ-select .csv-augment-slot { min-width: 0; }
-  /* Arena enemy sub-teams: icon + lock mark + an elided name. */
+  /* Arena enemy sub-teams: icon + a wrapping name (+ lock mark). */
   #view-champ-select .csv-arena-team-row {
     grid-template-columns: repeat(auto-fill,
       minmax(max(96px, calc((100% - 13px) / 3)), 1fr));
@@ -2721,9 +2724,12 @@
   grid-template-columns: repeat(3, 1fr); /* s234/#89: Arena sub-teams are 3 champs */
   gap: 6px;
 }
+/* S144-U-308: icon | body. The body (champion name, then the lock mark
+ * on a locked pick) takes the free width; before, an empty lock mark held
+ * the 1fr track and the name was cut. */
 .csv-arena-cell {
   display: grid;
-  grid-template-columns: 36px 1fr auto;
+  grid-template-columns: 36px minmax(0, 1fr);
   gap: 6px;
   align-items: center;
   background: var(--surface-3);
@@ -2754,20 +2760,32 @@
    * (5 sub-team cards stacked vertically, 3 cells per card = 15 cells in
    * the enemies column). 16px wraps several champion names ("MissFortune",
    * "DrMundo", "Renekton") to 2 lines and breaks the dense column at
-   * 1080px. Champion image carries primary identity. */
+   * 1080px. Champion image carries primary identity.
+   * S144-U-308: the name wraps inside its cell instead of ellipsising
+   * with no title (it cut "Blitzcrank" by 30 / 39 px at 1366 / 1280);
+   * at 13 px and line-height 1.2 two lines fit the 32 px icon's height,
+   * so an unlocked cell does not grow. Guard:
+   * tests/snapshot_panels/test_champ_select_arena_names_whole_text.py. */
   font-size: 13px;
   font-weight: 700;
+  line-height: 1.2;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .csv-arena-cell.is-empty .csv-arena-cell-name { color: var(--text-dim); }
+.csv-arena-cell-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  min-width: 0;
+}
 .csv-arena-cell-mark {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  min-width: 18px;
+  line-height: 1.2;
 }
 .csv-arena-cell-lock { color: var(--good); font-size: var(--fs-xs); font-weight: 800; }
 .csv-arena-cell-timer {

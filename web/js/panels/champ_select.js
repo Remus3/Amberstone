@@ -3931,12 +3931,19 @@ function _csvRenderEnemiesArena(cs, timerEndMs) {
       // doesn't carry the lock signal as cleanly. `timerEndMs` arg
       // retained on the function for ABI continuity with SR's caller
       // signature, but no longer rendered.
-      const lockHtml = c.completed ? '<span class="csv-arena-cell-lock">[lock]</span>' : "";
+      // S144-U-308: the name and the lock mark share one wrapping body
+      // beside the icon, name first, so the name takes the cell's free
+      // width and the mark drops under it when both do not fit (it held
+      // the 1fr track before, empty or not, and the name was cut).
+      const lockHtml = c.completed
+        ? '<div class="csv-arena-cell-mark"><span class="csv-arena-cell-lock">[lock]</span></div>'
+        : "";
       const stateCls = c.completed ? "locked" : "hovering";
       return `<div class="csv-arena-cell ${stateCls}">
         <div class="csv-arena-cell-icon">${img}</div>
-        <div class="csv-arena-cell-mark">${lockHtml}</div>
-        <div class="csv-arena-cell-name">${nm}</div>
+        <div class="csv-arena-cell-body">
+          <div class="csv-arena-cell-name">${nm}</div>${lockHtml}
+        </div>
       </div>`;
     }).join("");
     li.innerHTML = `
