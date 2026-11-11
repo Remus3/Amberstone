@@ -1,4 +1,4 @@
-"""RM-1173: scripts/download_aram_icons.py runs nothing at import, names
+r"""RM-1173: scripts/download_aram_icons.py runs nothing at import, names
 its icons the way the dashboard requests them, and writes them atomically.
 
 The script fills data/icons/aram_items/, which dashboard/routes_static.py
@@ -10,7 +10,7 @@ builds the slug from an item NAME. Three defects, fixed together:
    called ``sys.exit(1)`` when the network was down. No test could import
    it. Same class as scripts/probe_missing_codes.py (RM-1131) and
    scripts/team_planner_sync.py (RM-1172).
-2. Its slug rule stripped ``'s?`` where the JS strips ``'s\\b``, so
+2. Its slug rule stripped ``'s?`` where the JS strips ``'s\b``, so
    "Jak'Sho, The Protean" became jakho-the-protean.png while the legacy page
    requests jaksho-the-protean.png (a 404). Measured over the tracked
    DDragon item data: Jak'Sho (6665, 226665) was the only name the two

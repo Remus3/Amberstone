@@ -1,12 +1,12 @@
-"""RM-745: the :8888 plain-HTTP 301 built ``Location`` from the client's own
+r"""RM-745: the :8888 plain-HTTP 301 built ``Location`` from the client's own
 Host header and request path without neutralising CR / LF.
 
 THE DEFECT: ``dashboard/server.py`` ``_DualProtocolHTTPServer._inline_redirect``
-split the request head on ``\\r\\n`` only, so a bare LF (or CR) survived in
+split the request head on ``\r\n`` only, so a bare LF (or CR) survived in
 the request-line path and inside the Host value, and both went verbatim into
 the ``Location:`` header and the HTML body. Measured 2026-10-16 before the
-fix, live :8888 and in-process alike: ``Host: rc-host\\nX-Injected: host``
-answered ``Location: https://rc-host\\nX-Injected:8888/api/state`` - a client
+fix, live :8888 and in-process alike: ``Host: rc-host\nX-Injected: host``
+answered ``Location: https://rc-host\nX-Injected:8888/api/state`` - a client
 that ends lines on LF reads an injected ``X-Injected`` header in its OWN
 reply (self-only, hence low). Same root cause, same lines: a bracketed IPv6
 Host (``[::1]:8888``) was cut at its first colon (``https://[:8888/p``),

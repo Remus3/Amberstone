@@ -1,4 +1,4 @@
-"""MAIN FIX 2026-10-21 1254 item 6, redesigned as RM-781: the openai sk- shape
+r"""MAIN FIX 2026-10-21 1254 item 6, redesigned as RM-781: the openai sk- shape
 loses a finding in ONE allowlisted name context, and nowhere else.
 
 Item 6 asked for a left edge on the openai / anthropic shapes because
@@ -22,7 +22,7 @@ is a lowercase kebab-case name glued onto a lowercase word
 case, so the left context (escape, colour code, identifier) no longer
 decides anything. The anthropic shapes keep the parent pattern: no false hit
 was measured on them, and the one glued lowercase anthropic shape in the
-tree is a test key after a `\\n` escape.
+tree is a test key after a `\n` escape.
 
 What is pinned here:
 

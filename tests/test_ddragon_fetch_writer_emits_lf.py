@@ -1,4 +1,4 @@
-"""``lib.ddragon.fetch._atomic_write_json`` must emit LF bytes, atomically.
+r"""``lib.ddragon.fetch._atomic_write_json`` must emit LF bytes, atomically.
 
 WHAT IS ALREADY COVERED, AND BY WHAT (RM-410, 2026-09-11). The class guard
 ``tests/test_tracked_json_producers_emit_lf_bytes.py`` DOES call this writer.
@@ -7,7 +7,7 @@ Its ``_PRODUCERS`` table carries the row at ``:66-67``
 parametrised behavioural half - its own ``:132`` docstring reads "The
 behavioural half - run the real function, read the real bytes" - invokes it at
 ``:115`` ``fn(target, _PAYLOAD)``, reads ``:137`` ``raw = out.read_bytes()``,
-then asserts ``:141`` ``pairs == 0`` and ``:146`` ``b"\\r" not in raw``.
+then asserts ``:141`` ``pairs == 0`` and ``:146`` ``b"\r" not in raw``.
 Measured: ``pytest tests/test_tracked_json_producers_emit_lf_bytes.py -q
 -p no:randomly -k fetch`` -> 3 passed, 17 deselected.
 
@@ -77,7 +77,7 @@ measured fact so the reasoning is not just prose.
 Teeth therefore come from a POSITIVE CONTROL rather than a revert: a sibling
 file written with the named regression shape (``indent=2`` through
 ``write_text``) is asserted to carry the platform line ending. OBSERVED on this
-machine (Windows, ``os.linesep == "\\r\\n"``): the control file carries 20 CRLF
+machine (Windows, ``os.linesep == "\r\n"``): the control file carries 20 CRLF
 pairs, against 0 for the real writer's output. The control assertion is written
 portably, so it stays green where ``os.linesep`` is LF while still proving the
 byte assertions are not vacuous here.

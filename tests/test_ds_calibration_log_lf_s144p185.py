@@ -1,8 +1,8 @@
-"""RM-481 residual (s144, RM-1697): the DS calibration log is appended as LF.
+r"""RM-481 residual (s144, RM-1697): the DS calibration log is appended as LF.
 
 ``core/ds_calibration.py`` ``log_ds_run`` appends one JSON line per coaching
 tick to ``data/ds_calibration.jsonl`` with a text-mode ``open(..., "a")`` and
-no ``newline=``. On Windows the text layer turns every "\\n" into "\\r\\n", so
+no ``newline=``. On Windows the text layer turns every "\n" into "\r\n", so
 the appended rows carried CRLF. The same file is REWRITTEN by
 ``scripts/prune_synthetic_matches.py`` through ``core.polled_json
 .atomic_write_text``, which writes LF bytes (tests/

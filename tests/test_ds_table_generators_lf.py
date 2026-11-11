@@ -1,6 +1,6 @@
-"""RM-481: the DS build-table and pickban generators write LF bytes.
+r"""RM-481: the DS build-table and pickban generators write LF bytes.
 
-``tools/ds_wiki_staleness_check.py`` was fixed to LF (``newline="\\n"``), but
+``tools/ds_wiki_staleness_check.py`` was fixed to LF (``newline="\n"``), but
 the two precomputed-table generators still wrote through
 ``os.fdopen(fd, "w", encoding="utf-8")`` with no ``newline=``, which emits
 CRLF on Windows. Their outputs (``data/daemon_slayer/<patch>/build_orders_*``
@@ -10,7 +10,7 @@ a corrupt blob - but the writer was still wrong.
 
 CI is Linux, where text mode does not translate, so a plain LF assertion
 would be vacuous there. ``force_crlf_fdopen`` reproduces the Windows
-translation on any OS by injecting ``newline="\\r\\n"`` into every text-mode
+translation on any OS by injecting ``newline="\r\n"`` into every text-mode
 write that does not pin its own ``newline=``; the positive control proves the
 harness bites on ``os.fdopen``. It is the shared tests/_crlf_text_layer.py
 (s154 C1b): ``os.fdopen`` reaches it through ``io.open``, and so does a writer

@@ -1,8 +1,8 @@
-"""RM-481 residual (s144, RM-1698): the coach trace ring buffer is appended as LF.
+r"""RM-481 residual (s144, RM-1698): the coach trace ring buffer is appended as LF.
 
 ``core/coach_trace.py`` ``append`` writes one JSON line per coach call to
 ``data/coach_trace.jsonl`` with a text-mode ``open(..., "a")`` and no
-``newline=``. On Windows the text layer turns every "\\n" into "\\r\\n", so the
+``newline=``. On Windows the text layer turns every "\n" into "\r\n", so the
 appended rows carried CRLF. The same file is REWRITTEN by ``_trim`` (the
 200-line ring buffer) through ``core.polled_json.atomic_write_text``, which
 writes LF bytes, so the first trim followed by more calls left one jsonl with

@@ -1,4 +1,4 @@
-"""S144-P-290 - a CI workflow, git hook, tool config or top-level README never names a removed repo script.
+r"""S144-P-290 - a CI workflow, git hook, tool config or top-level README never names a removed repo script.
 
 Fifth sibling of test_dangling_py_cite_ratchet_s144p273 (production .py prose), the doc guards p284 / p285, the
 test-prose guard p286 and the script-file guard p289. None of those reads a file that is neither source, a docs/ or
@@ -14,7 +14,7 @@ artifacts are out of scope on purpose: they are planning and history records who
 built or were later removed, and the first group is owned by the main session. ``docs/specs/**/*.txt`` kickoff
 prompts name files they are about to create ("NEW core/x.py"), so ``.txt`` is not scanned either.
 
-Known blind spots, measured the same day: a backslash-spelled cite (``tools\\x.ps1`` in a ``.vbs`` or ``.ahk``) is not
+Known blind spots, measured the same day: a backslash-spelled cite (``tools\x.ps1`` in a ``.vbs`` or ``.ahk``) is not
 matched, and a path assembled at run time is invisible by construction.
 
 The rule is the p273 rule (``scan_source``): an untracked cite needs a removed / retired / quarantined word within

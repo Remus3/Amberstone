@@ -1,9 +1,9 @@
-"""RM-448 / RM-481: the Daemon Slayer regenerators must not write text-mode CRLF.
+r"""RM-448 / RM-481: the Daemon Slayer regenerators must not write text-mode CRLF.
 
-On Windows a text-mode write with no ``newline=`` translates every ``\\n`` to
-``\\r\\n``. RM-441 fixed the non-DS writers; this guard covers the DS
+On Windows a text-mode write with no ``newline=`` translates every ``\n`` to
+``\r\n``. RM-441 fixed the non-DS writers; this guard covers the DS
 generators, extractors and report tools: every text-mode write call in the
-scoped files must pin ``newline=`` (``"\\n"`` or ``""``), or write bytes.
+scoped files must pin ``newline=`` (``"\n"`` or ``""``), or write bytes.
 
 Scope (the RM-448 writer list, re-derived): ``tools/ds_*.py``,
 ``tools/daemon_slayer_*.py``, ``tools/ds_cross_eval/*.py`` and
@@ -91,7 +91,7 @@ def test_detector_positive_control():
 
 @pytest.mark.skipif(sys.platform != "win32", reason="CRLF translation only happens on Windows")
 def test_forced_crlf_positive_control(tmp_path):
-    """Proves the defect is real on this host and that newline='\\n' cures it."""
+    r"""Proves the defect is real on this host and that newline='\n' cures it."""
     bad = tmp_path / "bad.json"
     good = tmp_path / "good.json"
     bad.write_text("{\n}\n", encoding="utf-8")

@@ -1,4 +1,4 @@
-"""scripts/data_pipeline.py must write its TRACKED outputs with LF bytes.
+r"""scripts/data_pipeline.py must write its TRACKED outputs with LF bytes.
 
 RC-PatchRefresh (weekly, Wed 11:07, `pythonw scripts/data_pipeline.py all`)
 rewrites seven tracked files on a patch bump:
@@ -11,7 +11,7 @@ rewrites seven tracked files on a patch bump:
     web/data/items_index.json
     web/data/spells_index.json
 
-On Windows `Path.write_text` translates every "\\n" to "\\r\\n", so the
+On Windows `Path.write_text` translates every "\n" to "\r\n", so the
 2026-09-16 16.17.1 -> 16.18.1 refresh left all multi-line outputs CRLF on
 disk and tripped tests/test_text_line_endings.py
 ::test_no_normalized_tracked_file_has_crlf_on_disk. The sibling writer

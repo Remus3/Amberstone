@@ -22,6 +22,11 @@ test_scrapers_atomic_write_rm258 and test_shadow_appenders_lf_s144p190) drop 10 
 test_queue_loop and test_rc_dev_runtime_atomic_write_retry are deliberately NOT converted: their raw form would spell
 a drive-rooted example path with single backslashes (the same sibling-sweep doubt as core/ports.py).
 
+Fourth slice (same recipe): ten more test modules (test_coach_trace_lf_s144p186, test_config_file_script_cites_s144p290,
+test_credential_patterns_left_edge, test_dashboard_redirect_location_rm745, test_data_pipeline_lf_writes,
+test_ddragon_fetch_writer_emits_lf, test_download_aram_icons_no_import_probe_s144p22, test_ds_calibration_log_lf_s144p185,
+test_ds_table_generators_lf and test_ds_writers_lf_rm448, which had two sites) drop 11 sites, leaving 188 in 156 files.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -78,21 +83,11 @@ _BASELINE = {
     "tests/test_bot_merge_check_atomic_write_rm258.py": 1,
     "tests/test_ci_checkout_history_depth.py": 1,
     "tests/test_citation_audit_spaced_paths.py": 1,
-    "tests/test_coach_trace_lf_s144p186.py": 1,
-    "tests/test_config_file_script_cites_s144p290.py": 1,
-    "tests/test_credential_patterns_left_edge.py": 1,
-    "tests/test_dashboard_redirect_location_rm745.py": 1,
-    "tests/test_data_pipeline_lf_writes.py": 1,
-    "tests/test_ddragon_fetch_writer_emits_lf.py": 1,
     "tests/test_ddragon_version_path_guard.py": 2,
     "tests/test_docstring_unintended_escape_ratchet_s144p482.py": 1,
-    "tests/test_download_aram_icons_no_import_probe_s144p22.py": 1,
     "tests/test_draft_meta_freshness_hardening_s144.py": 1,
-    "tests/test_ds_calibration_log_lf_s144p185.py": 1,
     "tests/test_ds_file_line_cites_af_s144d33.py": 1,
-    "tests/test_ds_table_generators_lf.py": 1,
     "tests/test_ds_wiki_staleness_ap_forms.py": 1,
-    "tests/test_ds_writers_lf_rm448.py": 2,
     "tests/test_env_name_case_prod_ratchet_s144p215.py": 1,
     "tests/test_handler_trust_boundary_hygiene.py": 1,
     "tests/test_inbox_responder_check_ignore_rm861.py": 1,
