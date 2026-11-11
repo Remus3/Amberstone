@@ -1,20 +1,20 @@
-"""S144-Q-145: an `env -S` string was not split the way env splits it.
+r"""S144-Q-145: an `env -S` string was not split the way env splits it.
 
 GNU `env -S STRING` reads backslash escapes and quotes in STRING before it
-splits it (measured on env 8.32, the one on this box): outside quotes `\\_`
+splits it (measured on env 8.32, the one on this box): outside quotes `\_`
 is an argument separator (a run of them is one), inside double quotes it is
-a space, `\\t` / `\\n` / `\\f` / `\\r` / `\\v` are that character inside an
-argument, `\\\\` `\\'` `\\"` `\\#` `\\$` are literal, a single-quoted string
-reads only `\\\\` and `\\'` (other known escapes stay as written), `#` at the
-start of a word ends the string, `\\c` truncates it, and env REFUSES (exit
+a space, `\t` / `\n` / `\f` / `\r` / `\v` are that character inside an
+argument, `\\` `\'` `\"` `\#` `\$` are literal, a single-quoted string
+reads only `\\` and `\'` (other known escapes stay as written), `#` at the
+start of a word ends the string, `\c` truncates it, and env REFUSES (exit
 125) an unknown escape (in single quotes too), a trailing
 backslash, an unterminated quote and a `$` that is not `${NAME}`. So
-`env -S 'git\\_commit\\_-n'` runs `git commit -n`, and the stop gate missed
+`env -S 'git\_commit\_-n'` runs `git commit -n`, and the stop gate missed
 it at all three call sites (the audit Stop-time scan, `_note_bypass`,
 `_bypass_targets`): S144-Q-143's splice read the string with the plain
-tokenizer, which keeps `\\_` inside one word. A bash `env -S git\\ commit\\ -n`
-(`\\ ` keeps the string one argument) was missed too: the gate's tokenizer
-splits at that space, so env's string was `git\\` alone.
+tokenizer, which keeps `\_` inside one word. A bash `env -S git\ commit\ -n`
+(`\ ` keeps the string one argument) was missed too: the gate's tokenizer
+splits at that space, so env's string was `git\` alone.
 
 Count-only (the RM-698 decision, monotone by construction): the escaped
 reading is ADDED to the S144-Q-143 one (`_env_split_words` returns both),

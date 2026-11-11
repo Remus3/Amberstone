@@ -298,7 +298,7 @@ def test_a_name_made_only_of_deleted_characters_disables_the_prefilter():
 
 
 def test_backslash_s_is_exactly_str_isspace():
-    """The views collapse `str.isspace()` runs; the prefilter deletes `\\s`.
+    r"""The views collapse `str.isspace()` runs; the prefilter deletes `\s`.
     Equal sets make the deletion exact."""
     every = "".join(chr(c) for c in range(0x110000))
     by_regex = set(re.findall(r"\s", every))

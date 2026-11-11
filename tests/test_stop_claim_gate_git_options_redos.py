@@ -1,8 +1,8 @@
-"""CodeQL py/redos (alerts 54 / 55): the git-option loop backtracked exponentially.
+r"""CodeQL py/redos (alerts 54 / 55): the git-option loop backtracked exponentially.
 
 The loop that skips git's leading options (`git -c k=v --no-pager ... push`)
 had two sources of ambiguity, both measured on the prior file (2026-10-15):
-`-c` matched both "-c ARG" and a bare option word, and `--?[\\w-]+` split any
+`-c` matched both "-c ARG" and a bare option word, and `--?[\w-]+` split any
 `--long` word two ways. On a command that does NOT end in the subcommand the
 engine tried every split: 33 x ` -c` took ~2 s through EV_COMMIT_CREATING,
 40 took 56 s; 19 took ~2.7 s through _GIT_LEAD (`_EV_PUSH`), and 21 x

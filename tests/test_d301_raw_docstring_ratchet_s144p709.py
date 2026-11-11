@@ -72,6 +72,13 @@ test_p2w1_dash_a and test_p2w4_hw2_e) drop 12 sites, leaving 121 in 96 files. te
 and test_no_console_flash_scheduled_tools are deliberately NOT converted (a UNC share, a long-path prefix and a drive-letter path
 would read as single-separator paths once raw), and test_inbox_responder_runner_state_writers_rm258 holds a real escape.
 
+Eleventh slice (same recipe): ten more modules (tests/_crlf_text_layer, test_prompt_sanitize_bypass, which had six sites,
+test_p3c23_token_equiv_git_paths_rm861, test_rofl_extract, test_sibling_sweep_prefilter_f2, test_skill_point_tracker_true_audit_s144,
+test_stop_claim_gate_alt_scan_s144q04, which had two sites, test_stop_claim_gate_bypass_env_escapes_s144q145,
+test_stop_claim_gate_bypass_quoting_rm698 and test_stop_claim_gate_git_options_redos) drop 17 sites, leaving 104 in 86 files.
+The other test_stop_claim_gate_* modules, test_watcher_and_decision_appenders_lf_s144p191 and the two test_web_ascii_sweep* modules
+are convertible and stay for a later slice.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -119,7 +126,6 @@ _BASELINE = {
     "scripts/rewind_catchup.py": 1,
     "scripts/rewind_scraper.py": 1,
     "scripts/wakeup_prune.py": 4,
-    "tests/_crlf_text_layer.py": 2,
     "tests/phase7_polish/test_wakeup_prune.py": 3,
     "tests/test_docstring_unintended_escape_ratchet_s144p482.py": 1,
     "tests/test_ds_file_line_cites_af_s144d33.py": 1,
@@ -130,8 +136,6 @@ _BASELINE = {
     "tests/test_launcher_key_read_rm810.py": 2,
     "tests/test_no_console_flash_scheduled_tools.py": 1,
     "tests/test_no_hardcoded_home_path.py": 1,
-    "tests/test_p3c23_token_equiv_git_paths_rm861.py": 1,
-    "tests/test_prompt_sanitize_bypass.py": 6,
     "tests/test_pth123_builtin_open_ratchet_s144p551.py": 1,
     "tests/test_queue_loop.py": 1,
     "tests/test_rc_dev_runtime_atomic_write_retry.py": 1,
@@ -139,16 +143,9 @@ _BASELINE = {
     "tests/test_rm813_push_gate_mount_spellings.py": 1,
     "tests/test_rm876_structural_mount_spellings.py": 2,
     "tests/test_rofl_api_pull.py": 1,
-    "tests/test_rofl_extract.py": 1,
     "tests/test_run_deploy_test_continuations_rm826.py": 1,
     "tests/test_sibling_name_sweep.py": 1,
-    "tests/test_sibling_sweep_prefilter_f2.py": 1,
-    "tests/test_skill_point_tracker_true_audit_s144.py": 1,
     "tests/test_stop_claim_gate.py": 1,
-    "tests/test_stop_claim_gate_alt_scan_s144q04.py": 2,
-    "tests/test_stop_claim_gate_bypass_env_escapes_s144q145.py": 1,
-    "tests/test_stop_claim_gate_bypass_quoting_rm698.py": 1,
-    "tests/test_stop_claim_gate_git_options_redos.py": 1,
     "tests/test_stop_claim_gate_heredoc_summary_scan_rm829.py": 1,
     "tests/test_stop_claim_gate_span_scan_rm814.py": 2,
     "tests/test_supervisor_http_lane8_cycle15.py": 2,

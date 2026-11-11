@@ -1,7 +1,7 @@
-"""Regression tests for .rofl Layer-1 stats extraction (core.rofl_archive).
+r"""Regression tests for .rofl Layer-1 stats extraction (core.rofl_archive).
 
 MEASURED 2026-07-19 against two real archived replays: a .rofl (magic
-b"RIOT\\x02\\x00") ends with a plain UNENCRYPTED JSON blob carrying `statsJson`,
+b"RIOT\x02\x00") ends with a plain UNENCRYPTED JSON blob carrying `statsJson`,
 which itself is a JSON string holding 10 player dicts at 367 engine-named fields
 each (CHAMPIONS_KILLED, GOLD_EARNED, ITEM0..ITEM6, KEYSTONE_ID, ...).
 

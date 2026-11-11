@@ -1,8 +1,8 @@
-"""RM-861 (ops/audit/p3c23_token_equiv.py site): changed paths are read as themselves.
+r"""RM-861 (ops/audit/p3c23_token_equiv.py site): changed paths are read as themselves.
 
 `changed_ds_files()` read a bare `git diff --name-only` through the locale
 (`text=True`) and split it with `.splitlines()`. With core.quotePath on (git's
-default) git C-quotes a non-ASCII name (`"agents/daemon_slayer/d\\304\\201.py"`),
+default) git C-quotes a non-ASCII name (`"agents/daemon_slayer/d\304\201.py"`),
 the trailing quote fails the `.endswith(".py")` filter, and the changed file
 silently drops out of the proof: a code edit in it still reports PROOF PASS.
 With quotePath off the name is decoded through the locale (cp1252 on Windows

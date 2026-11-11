@@ -1,8 +1,8 @@
-"""RM-1090 (RM-829 sibling residual): three more stop-gate patterns were
+r"""RM-1090 (RM-829 sibling residual): three more stop-gate patterns were
 QUADRATIC after RM-814 / RM-829.
 
 Measured at e14071faa (seconds, 5k / 10k / 20k chars): `EV_VACUOUS.search` on
-a newline run 0.10 / 0.39 / 1.53, on ` \\n` repeated 0.05 / 0.19 / 0.76;
+a newline run 0.10 / 0.39 / 1.53, on ` \n` repeated 0.05 / 0.19 / 0.76;
 `CLAIM_COUNT.findall` on a digit run 0.18 / 0.73 / 2.91, on a letter run
 0.16 / 0.63 / 2.61; `EV_FILTERED.search` on a digit run 0.09 / 0.35 / 1.43, on
 `test/` repeated 0.07 / 0.27 / 1.08. Four times the time for twice the input.
@@ -11,9 +11,9 @@ command and CLAIM_COUNT on every sentence, artifact and sub-agent result, with
 NO length cap.
 
 Mechanisms. EV_VACUOUS: under re.M every line start of a blank run is a start
-whose `\\s*` re-reads the rest of the run. CLAIM_COUNT: every char of a word is
-a start whose `(\\w+)\\s+` re-reads the rest of the word. EV_FILTERED: every
-char of a path-like run is a start whose `[\\w/\\\\.-]+` re-reads the rest of
+whose `\s*` re-reads the rest of the run. CLAIM_COUNT: every char of a word is
+a start whose `(\w+)\s+` re-reads the rest of the word. EV_FILTERED: every
+char of a path-like run is a start whose `[\w/\\.-]+` re-reads the rest of
 the run, and every `test` head in a run re-reads the rest of it.
 
 The fix: EV_VACUOUS and EV_FILTERED become _AltScan (each regex stays the
@@ -175,7 +175,7 @@ def test_a_failed_try_retires_the_rest_of_its_run(monkeypatch):
 
 
 def test_claim_count_tries_a_word_once():
-    """The `\\b` the rewrite adds is the whole bound: a prefix try starts only
+    r"""The `\b` the rewrite adds is the whole bound: a prefix try starts only
     at a word's first char, so a word costs one greedy read, not one per char."""
     assert gate.CLAIM_COUNT.match("a" * 20000, 1) is None
     assert gate.CLAIM_COUNT.match("ab 12 passed", 1) is None

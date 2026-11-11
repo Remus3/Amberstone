@@ -1,5 +1,5 @@
 # arch: s144 true-audit - core/skill_point_tracker.py hardening | section=tests | frozen=no
-"""s144 lane 8 (true-audit) - `core/skill_point_tracker.py` hardening.
+r"""s144 lane 8 (true-audit) - `core/skill_point_tracker.py` hardening.
 
 `dashboard/_liveclient.py` calls `read_skill_snapshot` on every
 `liveclient_summary` build (the raw :2999 `activePlayer`) and echoes the
@@ -20,7 +20,7 @@ measured on the pre-fix module by calling the real functions:
   K4  No magnitude bound: a rank of 99 or 1e300 and a level of 10**400 were
       a valid reading, so a 301-digit rank reached /api/state
       `ability_ranks` (JSON.parse reads it as Infinity).
-  K5  A str rank went through int(), so "1_0" read as 10, " 3\\n" as 3, an
+  K5  A str rank went through int(), so "1_0" read as 10, " 3\n" as 3, an
       Arabic-Indic digit as 3 and "+5" as 5.
   K6  A non-str champion became str(container) in `step`, so a list
       champion read as a DIFFERENT champion than the stored one and reset

@@ -1,6 +1,6 @@
-"""RM-698: hook-bypass counting in tools/stop_claim_gate.py, quoting blind spots.
+r"""RM-698: hook-bypass counting in tools/stop_claim_gate.py, quoting blind spots.
 
-Before the fix every bypass check ran EV_BYPASS plus `\\bgit\\b` over the
+Before the fix every bypass check ran EV_BYPASS plus `\bgit\b` over the
 noise-stripped command, and `strip_command_noise` blanks every quoted span:
 (a) MISS - a bypass inside a quoted shell script (`bash -c "..."`,
     `sh -c '...'`, `pwsh -Command "..."`) stripped to the bare launcher and

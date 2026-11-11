@@ -1,11 +1,11 @@
-"""Shared CRLF text-layer harness for the RM-481 LF appender guards.
+r"""Shared CRLF text-layer harness for the RM-481 LF appender guards.
 
 **Why this exists.** On Windows a text-mode write whose ``newline`` is None (the
-default) turns every "\\n" into "\\r\\n"; on hosted-Linux CI it does not, so a
+default) turns every "\n" into "\r\n"; on hosted-Linux CI it does not, so a
 test asserting that an appender writes LF bytes is vacuous there unless
 something reproduces the Windows translation. Six modules (s144p186, s144p190
 through s144p194) each carried a private copy of a harness that wrapped
-``builtins.open`` / ``io.open`` and injected ``newline="\\r\\n"`` - but only when
+``builtins.open`` / ``io.open`` and injected ``newline="\r\n"`` - but only when
 the call passed FEWER THAN THREE positional arguments after ``mode`` and no
 ``newline=`` keyword.
 
@@ -76,14 +76,14 @@ def _is_text_write(mode) -> bool:
 
 
 def install_crlf_text_layer(monkeypatch) -> CrlfTextLayer:
-    """Reproduce the Windows LF -> CRLF text translation on every OS.
+    r"""Reproduce the Windows LF -> CRLF text translation on every OS.
 
     Patches ``builtins.open`` (bare ``open``) and ``io.open`` (the route
     ``pathlib.Path.open``, ``Path.write_text`` and ``os.fdopen`` take; a
     ``logging.FileHandler`` built while it is active binds it too); a
     write-capable text-mode open
     whose ``newline`` is None - by keyword, by omission, or positionally - gets
-    ``newline="\\r\\n"``. An explicit ``newline=`` ("\\n", "") is left alone,
+    ``newline="\r\n"``. An explicit ``newline=`` ("\n", "") is left alone,
     exactly as Windows leaves it alone. Returns the record of forced writes.
     """
     orig_open = builtins.open
