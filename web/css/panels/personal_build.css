@@ -46,13 +46,18 @@
   color: var(--text);
 }
 
+/* S144-U-305: the head sub, the usual-build line and the item names WRAP
+ * inside the card instead of ellipsising. They carry no title, so a cut
+ * word was lost: at the 1920x920 baseline the usual line hid its last item
+ * (66 px), and at 1366 / 1280 / 380 px the head and item names cut too.
+ * #view-champ-select scrolls, so a wrapped line costs a scroll, never a
+ * word. Pin: tests/snapshot_panels/
+ * test_champ_select_personal_build_whole_text.py. */
 .pbw-head-sub {
   font-size: var(--fs-xs);
   color: var(--dim);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .pbw-thin {
@@ -69,9 +74,7 @@
   color: var(--dim);
   margin-bottom: 2px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .pbw-usual-label {
@@ -144,6 +147,16 @@
   font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--text);
+}
+
+/* S144-U-305: the card's item names wrap whole (see .pbw-head-sub). Scoped
+ * to the card: the Post Game Review build strip (pgr_build_wpa.js) reuses
+ * the .pbw-item class name for its icon cells, which this must not touch. */
+.personal-build .pbw-item {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .pbw-bar {
