@@ -199,8 +199,8 @@ def _api_list(v) -> tuple:
 
 
 def _text(v) -> Optional[str]:
-    """A stripped, non-empty string that encodes as UTF-8, else None.
-    json.loads lets a lone surrogate ("\\ud800") through, and the HMAC key
+    r"""A stripped, non-empty string that encodes as UTF-8, else None.
+    json.loads lets a lone surrogate ("\ud800") through, and the HMAC key
     raises UnicodeEncodeError on it."""
     if not isinstance(v, str):
         return None

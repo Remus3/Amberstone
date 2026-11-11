@@ -1,4 +1,4 @@
-"""Make tracked .py SOURCE 7-bit ASCII without changing what the code does (RM-300).
+r"""Make tracked .py SOURCE 7-bit ASCII without changing what the code does (RM-300).
 
 Sibling of tools/strip_em_dashes.py and tools/strip_smart_quotes.py. Those two
 REPLACE a glyph with an ASCII look-alike, which is right for prose and wrong for
@@ -8,16 +8,16 @@ a model prompt), and swapping it for '->' silently changes output that other
 code and tests consume. So this tool works per TOKEN:
 
   * string literal (incl. f-string text) -> the same character as a Python
-    escape (\\xNN, \\uNNNN, \\UNNNNNNNN). The source becomes ASCII, the value the
+    escape (\xNN, \uNNNN, \UNNNNNNNN). The source becomes ASCII, the value the
     interpreter builds is byte-identical, and the tool PROVES that by comparing
     the AST of the file before and after (``ast.dump`` equal) - a rewrite that
     changes any constant is refused.
   * comment or docstring -> an ASCII transliteration (prose, nobody consumes
     it as a value; an escape there would just be unreadable). A docstring IS a
     constant, so it is excluded from the AST-equality proof and nothing else is.
-  * raw string -> REFUSED and reported. ``r"\\u2192"`` is a backslash and a 'u',
+  * raw string -> REFUSED and reported. ``r"\u2192"`` is a backslash and a 'u',
     not an arrow, so an escape would change the value. Fix those by hand (for a
-    regex pattern, ``re`` itself understands \\uNNNN, so writing the escape in
+    regex pattern, ``re`` itself understands \uNNNN, so writing the escape in
     the raw string is correct there - and only there).
 
 Exemptions come from ``tools/precommit_gate._ascii_exempt``, the SAME predicate

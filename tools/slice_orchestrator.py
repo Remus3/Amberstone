@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Crash-resilient slice manifest for parallel orchestrator runs.
+r"""Crash-resilient slice manifest for parallel orchestrator runs.
 
 The orchestrator-merge pattern (headless-upgrade) dispatches up to 100 worktree
 slices per run. A single API socket drop, thinking-block 400, or cascade-cancel
@@ -10,7 +10,7 @@ everything.
 
 Status lifecycle per slice:
     pending -> in_progress -> verified -> committed
-                           \\-> failed (retry candidate)
+                           \-> failed (retry candidate)
 
 The orchestrator marks a slice `verified` only after the read-only `verifier`
 subagent confirms ground truth (see .claude/agents/verifier.md), then `committed`

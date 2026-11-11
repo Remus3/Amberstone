@@ -1,4 +1,4 @@
-"""gated_g5_focus_layout.py - GATE 5 read-back: report whether the focus board sees the Arena team layout.
+r"""gated_g5_focus_layout.py - GATE 5 read-back: report whether the focus board sees the Arena team layout.
 
 The RM-844 / RM-854 focus-board shadow column (``core/arena_coach_shadow.py``
 ``_focus_board_column``) is SHADOW-ONLY until a GATE 5 row verifies it live.
@@ -55,7 +55,7 @@ USAGE (from a worktree it reads the MAIN checkout's data/ for the shadow file)
     # in game, after round 1 starts:
     curl -s -H "X-RC-Token: $TOK" http://127.0.0.1:8889/latest-liveclient > <scratch>/g511_lc.json
     # after the game (or mid-game):
-    python tools/gated_g5_focus_layout.py --cs <scratch>/g511_cs.json \\
+    python tools/gated_g5_focus_layout.py --cs <scratch>/g511_cs.json \
         --lc <scratch>/g511_lc.json --since <game load time> --until <game end>
 Exit 0 = PASS, 1 = INCOMPLETE (a NO_RESULT check), 2 = FAIL.
 """

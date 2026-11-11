@@ -1,4 +1,4 @@
-"""gated_rm881_duo_lobby.py - GATE 1 read-back: report whether the live lobby SENT the duo-synergy GET.
+r"""gated_rm881_duo_lobby.py - GATE 1 read-back: report whether the live lobby SENT the duo-synergy GET.
 
 RM-881 (b) (QA23, ``a503ce413``) makes the lobby view fetch ``/api/duo-synergy``
 once per party episode when the party reaches 2 in a Summoner's Rift queue
@@ -45,7 +45,7 @@ and never ticks a row - its output is the INPUT to the evidence contract.
 USAGE (from a worktree it reads the MAIN checkout's logs/ by default)
     # with a party of 2+ formed in an SR queue and the dashboard on the Lobby view:
     curl -sk https://127.0.0.1:8888/api/state > <scratch>/g107_state.json
-    python tools/gated_rm881_duo_lobby.py --state <scratch>/g107_state.json \\
+    python tools/gated_rm881_duo_lobby.py --state <scratch>/g107_state.json \
         --since <HH:MM:SS the party reached 2> --until <HH:MM:SS now>
 Exit 0 = PASS, 1 = INCOMPLETE (a NO_RESULT check), 2 = FAIL.
 """

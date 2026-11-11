@@ -43,10 +43,10 @@ def _session(sid: str, body: str = "stuff happened") -> str:
 
 
 def _doc(sessions: list[str]) -> str:
-    """Build a synthetic WAKEUP_NOTES.md mirroring the real-file shape.
+    r"""Build a synthetic WAKEUP_NOTES.md mirroring the real-file shape.
 
-    Real shape (verified against the live file): each section ends with `\\n`,
-    followed by `\\n---\\n\\n` (blank line BEFORE rule, blank line AFTER) before
+    Real shape (verified against the live file): each section ends with `\n`,
+    followed by `\n---\n\n` (blank line BEFORE rule, blank line AFTER) before
     the next section.
     """
     if not sessions:
@@ -236,7 +236,7 @@ class TestDatedAndPinnedFormat(unittest.TestCase):
 
 
 class TestSessionReSuffixedDate(unittest.TestCase):
-    """Regression: the dated alternative of SESSION_RE ended in `\\b`, so a
+    r"""Regression: the dated alternative of SESSION_RE ended in `\b`, so a
     heading whose date is followed directly by a word char - the letter-suffixed
     `# 2026-07-19a` form used when two sessions wrap on one calendar day - never
     matched. split_sessions then found ZERO sessions, so prune() and --check
@@ -525,18 +525,18 @@ class TestKeepCountIsBounded(unittest.TestCase):
 
 
 class TestSplitterBlindnessRM276(unittest.TestCase):
-    """RM-276. `split_sessions` had TWO blindnesses, not one, and a fix that
+    r"""RM-276. `split_sessions` had TWO blindnesses, not one, and a fix that
     closed only the first would have gone green with the second still live.
 
     (4a) FIRST-PART BLINDNESS. `split_sessions` does `text.split(SEP)` and
     takes `parts[0]` as the pinned header without ever scanning it, so a
-    /done append that omits the `\\n---\\n\\n` separator lands its heading
+    /done append that omits the `\n---\n\n` separator lands its heading
     inside `parts[0]` and is returned INSIDE the header block - the one block
     prune never archives. `_split_on_interior_headings`, which exists exactly
     to recover glued blocks, was reached only for `parts[1:]`.
 
     (4b) INTERIOR-HEADING-IN-A-LATER-BLOCK BLINDNESS. The per-block gate was
-    `SESSION_RE.match(block.lstrip("\\n"))`, so ONLY a block that STARTS with
+    `SESSION_RE.match(block.lstrip("\n"))`, so ONLY a block that STARTS with
     a heading was ever re-split. A block that does not start with a heading
     but CONTAINS one fell through to `leading_pins` (folded into the header,
     unarchivable) or to `trailing_extras` (appended whole, so several glued

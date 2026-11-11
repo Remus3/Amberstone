@@ -97,6 +97,14 @@ ascii_escape_py, backfill_match_ingest_misattribution, build_python_embed, ci_im
 gated_g5_focus_layout, gated_rm881_duo_lobby, inbox_responder_exec, live_write_tracer, session_checklist, sibling_name_sweep and
 slice_orchestrator.
 
+Fourteenth slice (same recipe, same scan): ten more modules (tests phase7_polish/test_wakeup_prune, which had three sites, and
+test_xdist_suite_fragments_s144q33, which had two, tft local_player and sources/eog_file, whose docstrings quote a unicode-escape
+spelling, and tools ascii_escape_py, backfill_match_ingest_misattribution, ci_impact_selector, gated_g5_focus_layout,
+gated_rm881_duo_lobby and slice_orchestrator) drop 13 sites, leaving 66 in 56 files. Left for a later slice or a per-site decision:
+test_rm876_structural_mount_spellings (a drive-letter-then-slash spelling), tools/build_python_embed (a PKG row the lane exclusions
+keep), tools/sibling_name_sweep, test_tools_ascii_hygiene, agents agent3_testing test_agent0 and scripts/rewind_scraper; the scan
+also found tools daemon_slayer_wiki_ability_extract, inbox_responder_exec (two sites), live_write_tracer and session_checklist convertible.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -140,7 +148,6 @@ _BASELINE = {
     "scripts/prune_synthetic_matches.py": 1,
     "scripts/rewind_catchup.py": 1,
     "scripts/rewind_scraper.py": 1,
-    "tests/phase7_polish/test_wakeup_prune.py": 3,
     "tests/test_docstring_unintended_escape_ratchet_s144p482.py": 1,
     "tests/test_ds_file_line_cites_af_s144d33.py": 1,
     "tests/test_env_name_case_prod_ratchet_s144p215.py": 1,
@@ -162,17 +169,9 @@ _BASELINE = {
     "tests/test_stop_claim_gate.py": 1,
     "tests/test_task_xml_templates_rm723.py": 1,
     "tests/test_tools_ascii_hygiene.py": 2,
-    "tests/test_xdist_suite_fragments_s144q33.py": 2,
-    "tft/local_player.py": 1,
-    "tft/sources/eog_file.py": 1,
-    "tools/ascii_escape_py.py": 1,
-    "tools/backfill_match_ingest_misattribution.py": 1,
     "tools/build_python_embed.py": 1,
-    "tools/ci_impact_selector.py": 1,
     "tools/daemon_slayer_wiki_ability_extract.py": 1,
     "tools/ds_matchdb_mcp_server.py": 1,
-    "tools/gated_g5_focus_layout.py": 1,
-    "tools/gated_rm881_duo_lobby.py": 1,
     "tools/inbox_responder_exec.py": 2,
     "tools/keybind_listener.py": 1,
     "tools/live_write_tracer.py": 1,
@@ -183,7 +182,6 @@ _BASELINE = {
     "tools/screen_agent.py": 1,
     "tools/session_checklist.py": 1,
     "tools/sibling_name_sweep.py": 2,
-    "tools/slice_orchestrator.py": 1,
     "tools/start_daemon_slayer.py": 1,
     "tools/start_ds_matchdb_mcp.py": 1,
     "tools/stop_claim_gate.py": 4,

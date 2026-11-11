@@ -443,9 +443,9 @@ def _update_one(conn: sqlite3.Connection, sql: str, params: tuple) -> None:
 
 def _apply(conn: sqlite3.Connection, plan: Plan,
            decoded: dict[int, dict | None]) -> None:
-    """Apply MOVEs first (clear src + populate dst), then stamp game_ids on
+    r"""Apply MOVEs first (clear src + populate dst), then stamp game_ids on
     correctly attributed rows. Runs inside the caller's transaction.
-    raw_data is re-encoded ASCII-escaped: a lone-surrogate ``\\ud800`` escape
+    raw_data is re-encoded ASCII-escaped: a lone-surrogate ``\ud800`` escape
     is valid JSON but cannot be bound to SQLite once decoded, so it must stay
     escaped (readers json.loads the column, so the escaping is invisible)."""
     now = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")

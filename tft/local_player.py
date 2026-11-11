@@ -52,9 +52,9 @@ _MAX_ID_DIGITS = 32
 
 
 def real_id(v: Any) -> int:
-    """A usable summoner / player id: a positive int (bool excluded), an
+    r"""A usable summoner / player id: a positive int (bool excluded), an
     int-valued float or an ASCII digit string; anything else is 0 (no id).
-    Never raises: str.isdigit() also accepts superscripts ("\\u00b2"), which
+    Never raises: str.isdigit() also accepts superscripts ("\u00b2"), which
     int() refuses, so the string must be ASCII."""
     if isinstance(v, bool):
         return 0

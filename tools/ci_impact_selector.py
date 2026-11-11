@@ -1,4 +1,4 @@
-"""Pick the test modules a push touched - the push CI impact slice.
+r"""Pick the test modules a push touched - the push CI impact slice.
 
 Why this exists
 ---------------
@@ -59,7 +59,7 @@ nightly is for.
 
 Usage
 -----
-    python tools/ci_impact_selector.py --base <sha> --head <sha> \\
+    python tools/ci_impact_selector.py --base <sha> --head <sha> \
         [--out FILE] [--github-output FILE] [--explain]
     python tools/ci_impact_selector.py --paths core/x.py tools/y.py [--explain]
 

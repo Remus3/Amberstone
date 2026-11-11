@@ -1,4 +1,4 @@
-"""No living doc carries an ungated xdist whole-suite fragment (RM-1102).
+r"""No living doc carries an ungated xdist whole-suite fragment (RM-1102).
 
 Filed by the s144 queue cycle 47 verifier after RM-754: the RM-754 guard
 (tests/test_command_docs_suite_gate.py) matches only the `-m pytest` form in
@@ -26,7 +26,7 @@ call, and every gated call in a living ops doc carries the TIER TABLE flags
 (a worker count, not a command) is not a suite and is not matched.
 
 RM-1103 (the s144 queue cycle 48 verifier's five blind spots) tightened the
-predicate: a `tests\\` / `./tests` root names the suite; an `--ignore` /
+predicate: a `tests\` / `./tests` root names the suite; an `--ignore` /
 `--ignore-glob` / `--deselect` value is a file the run skips, not one it cites;
 a fenced command continued by a trailing backtick, caret or backslash is one
 span; a span is split on `;`, `&&`, `||` and `|`, so the gate covers its own
@@ -115,7 +115,7 @@ def _runs_xdist(span: str) -> bool:
 
 
 def _root(tok: str) -> str:
-    """`tests\\`, `./tests/` and `.\\tests` all name the root `tests`."""
+    r"""`tests\`, `./tests/` and `.\tests` all name the root `tests`."""
     tok = tok.replace("\\", "/")
     while tok.startswith("./"):
         tok = tok[2:]
