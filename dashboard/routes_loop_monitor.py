@@ -31,17 +31,33 @@ Response (always HTTP 200 unless an unexpected top-level error -> 500):
     "inflight": [ {name, sig, target, start_iso, elapsed_s} ... ],
     "updated_at": <iso8601 Z>
   }
+
+Fail-soft is per LINE and per BLOCK (lane 8, s144 cycle 304, S144-T-790..797):
+the transcript is bytes RC does not author, so a line that is not a JSON
+object, nests past the recursion limit, carries an out-of-range timestamp, or
+a block whose tool ``name`` / ``id`` / ``tool_use_id`` is not text, is
+skipped (or bucketed as ``?``) and never takes the other calls down with it.
+Only the bool ``true`` marks a result as an error, and an embedded duration
+counts only when it is a finite non-negative number (never a bool), so the
+body is always strict JSON a browser can parse. Every piece of transcript text
+the body serves - the ``target`` hint, the shell ``sig`` first-word fallback
+and the tool ``name`` - passes ``core.log_scrub.redact_secrets`` on the whole
+field BEFORE its length cut, because commands and prompts reach every :8888
+client and a cut key would slip under the pattern floor. Reading is bounded by BYTES (``MAX_TAIL_BYTES``) as well as lines: the
+deque alone bounded the line count, not the bytes read on every 4 s poll.
 """
 from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
 from core.claude_project import project_dir as claude_project_dir
+from core.log_scrub import redact_secrets
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
 
@@ -54,11 +70,29 @@ CONFIG_PATH = ROOT / "ops" / "loop" / "config.json"
 # baked-in slug of one machine's checkout path.
 DEFAULT_TRANSCRIPT_DIR = claude_project_dir(ROOT)
 
-# Newest-N tool calls returned in `recent`; tail cap so a multi-hour session
-# JSONL (tens of MB) never blows memory - the deque keeps only the last lines,
-# which is exactly the recent activity the operator is watching.
+# Newest-N tool calls returned in `recent`; a line cap AND a byte cap
+# (MAX_TAIL_BYTES) on the tail read, so a multi-hour session JSONL (tens of MB)
+# never blows memory - only the last lines are kept, which is exactly the
+# recent activity the operator is watching.
 RECENT_N = 50
 MAX_LINES = 8000
+# Byte cap on the tail read per poll (S144-T-797). The line cap alone let a
+# transcript of a few huge lines (tool results run to 150 KB each, measured)
+# cost the whole file on every 4 s refresh. 16 MiB holds thousands of
+# ordinary lines; a window start inside a line drops that partial line.
+MAX_TAIL_BYTES = 16 << 20
+# The served target hint's length. The WHOLE field is redacted before this
+# cut: a pre-cut scan window let a redaction earlier in the text shrink it and
+# pull a key fragment, cut below the pattern floor at the window edge, into
+# the kept characters (verifier round 1).
+_TARGET_LEN = 80
+# Caps on the other transcript-derived text the body serves: the shell
+# signature's first-word fallback and the tool name (MCP names run to ~60).
+_SIG_TOKEN_LEN = 40
+_NAME_LEN = 128
+# An embedded duration above 30 days is junk, not a measurement: summing
+# near-max floats overflowed a summary total to inf (verifier round 1).
+_MAX_EXEC_MS = 30 * 24 * 3600 * 1000
 
 # Shell tools whose `command` carries the real signature (so a pytest battery
 # is distinguishable from a git/curl run instead of all bucketing as "Bash").
@@ -82,12 +116,25 @@ STALL_S = 120.0
 # WebFetch/Glob -> durationMs; subagents -> totalDurationMs. Bash/PowerShell/
 # Edit/Write/Read/Grep embed nothing, so those fall back to the wall-clock gap.
 def _embedded_exec_ms(tur) -> float | None:
+    """A finite ms count in [0, 30 days], else None (wall-clock fallback).
+
+    A bool is not a count (``True`` once read as 1 ms) and ``1e400`` parses to
+    inf, which json.dumps would emit as a bare ``Infinity`` token that a
+    browser's JSON.parse rejects - the page then read "(endpoint down)". The
+    upper bound keeps every summary total finite: no sum of bounded terms
+    from one transcript tail can reach float overflow."""
     if not isinstance(tur, dict):
         return None
     v = tur.get("durationMs")
     if v is None:
         v = tur.get("totalDurationMs")
-    return v if isinstance(v, (int, float)) and v >= 0 else None
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        ok = math.isfinite(v) and 0 <= v <= _MAX_EXEC_MS
+    except OverflowError:  # an int too large for a float
+        return None
+    return v if ok else None
 
 
 def _near_retry_quantum(wall: float) -> bool:
@@ -114,12 +161,16 @@ def _now_iso() -> str:
 
 
 def _parse_ts(s) -> float | None:
-    """ISO8601 (e.g. '2026-05-21T19:48:20.881Z') -> epoch seconds. None on junk."""
-    if not s:
+    """ISO8601 (e.g. '2026-05-21T19:48:20.881Z') -> epoch seconds. None on junk.
+
+    Only text is parsed. A naive value is read as local time, as before; one
+    outside the platform's local-time range (year 1, year 9999) raises
+    OSError / OverflowError on Windows, which is junk too (S144-T-792)."""
+    if not isinstance(s, str) or not s:
         return None
     try:
-        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
-    except (ValueError, TypeError):
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except (ValueError, TypeError, OverflowError, OSError):
         return None
 
 
@@ -143,54 +194,119 @@ def _active_session_path() -> Path | None:
 
     Mirrors loop_controller.session_files() selection (top-level only - subagent
     transcripts live under <session>/subagents/ and are excluded in v1)."""
-    cfg = _read_json(CONFIG_PATH) or {}
-    pin = cfg.get("session_jsonl")
-    if pin:
+    cfg = _read_json(CONFIG_PATH)
+    pin = cfg.get("session_jsonl") if isinstance(cfg, dict) else None
+    if isinstance(pin, str) and pin:
         p = Path(pin)
         if p.exists():
             return p
+    # Stat each candidate on its own: a transcript removed between the glob
+    # and its stat is skipped, not allowed to hide every other (S144-T-794).
+    best: tuple[float, Path] | None = None
     try:
-        tops = sorted(_transcript_dir().glob("*.jsonl"),
-                      key=lambda q: q.stat().st_mtime, reverse=True)
+        for q in _transcript_dir().glob("*.jsonl"):
+            try:
+                mt = q.stat().st_mtime
+            except OSError:
+                continue
+            if best is None or mt > best[0]:
+                best = (mt, q)
     except OSError:
         return None
-    return tops[0] if tops else None
+    return best[1] if best else None
 
 
 # --------------------------------------------------------------------------- signature / target hints
 def _sig(name: str, inp: dict) -> str:
     """A grouping key. Shell tools -> '<name>:<keyword>' so pytest batteries
-    cluster; everything else groups by tool name."""
+    cluster; everything else groups by tool name.
+
+    The no-keyword fallback serves the command's first word, so it is taken
+    from the REDACTED command (before lowercasing, which would hide an
+    ``RGAPI-`` key from its case-sensitive pattern) and capped: a key typed
+    as the first word (or ``ANTHROPIC_API_KEY=<key> claude``) reached every
+    :8888 client in ``sig`` / ``after_sig`` (verifier round 2; HEAD too)."""
     if name in _SHELL:
-        low = str(inp.get("command") or "").lower()
+        cmd = str(inp.get("command") or "")
+        low = cmd.lower()
         for kw in _KEYWORDS:
             if kw in low:
                 return f"{name}:{kw}"
-        tok = low.split()
-        return f"{name}:{tok[0]}" if tok else name
+        tok = redact_secrets(cmd).lower().split()
+        return f"{name}:{tok[0][:_SIG_TOKEN_LEN]}" if tok else name
     return name
 
 
+def _hint(v) -> str:
+    """Redact the whole field, THEN cut (S144-T-795): a key starting near
+    column 80 would otherwise be cut to a prefix shorter than the pattern
+    floor and served. Cost is bounded by the tail read (MAX_TAIL_BYTES)."""
+    return redact_secrets(str(v))[:_TARGET_LEN]
+
+
 def _target(name: str, inp: dict) -> str:
-    """A short human hint of what the call acted on (file / command / pattern)."""
+    """A short human hint of what the call acted on (file / command / pattern).
+
+    Secret-free: commands and prompts are served to every :8888 client."""
     for k in ("file_path", "pattern", "url", "notebook_path"):
         v = inp.get(k)
         if v:
-            return str(v)[:80]
+            return _hint(v)
     cmd = inp.get("command")
     if cmd:
-        return str(cmd)[:80]
+        return _hint(cmd)
     for k in ("description", "prompt", "query"):
         v = inp.get(k)
         if v:
-            return str(v)[:80]
+            return _hint(v)
     return ""
+
+
+# --------------------------------------------------------------------------- tail read
+def _tail_lines(sp: Path, max_lines: int, max_bytes: int) -> deque:
+    """The last ``max_lines`` lines inside the last ``max_bytes`` bytes.
+
+    When the window starts inside a line, that partial line is dropped (it
+    would be a JSON fragment, or worse a different valid object); when it
+    starts exactly at a line start, that whole line is kept. The cut can
+    split a UTF-8 sequence only inside the dropped partial line."""
+    with sp.open("rb") as fh:
+        size = fh.seek(0, 2)
+        start = max(0, size - max(0, max_bytes))
+        if start > 0:
+            fh.seek(start - 1)
+            data = fh.read()
+            nl = data.find(b"\n")
+            data = data[nl + 1:] if nl >= 0 else b""
+        else:
+            fh.seek(0)
+            data = fh.read()
+    # Split the BYTES on LF only: str.splitlines would also split on U+2028 /
+    # U+2029, which JSON.stringify leaves raw inside a string value.
+    return deque((b.decode("utf-8", errors="replace")
+                  for b in data.split(b"\n") if b.strip()),
+                 maxlen=max(0, max_lines))
+
+
+def _event(line: str):
+    """One transcript line as a dict, or None. Fail-soft per line
+    (S144-T-790): a non-object or a recursion-deep line is skipped."""
+    try:
+        o = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    return o if isinstance(o, dict) else None
+
+
+def _text_id(v) -> str | None:
+    return v if isinstance(v, str) and v else None
 
 
 # --------------------------------------------------------------------------- builder
 def build_loop_timeline(session_path: Path | None = None, *,
                         recent_n: int = RECENT_N, now_ts: float | None = None,
-                        max_lines: int = MAX_LINES) -> dict:
+                        max_lines: int = MAX_LINES,
+                        max_bytes: int = MAX_TAIL_BYTES) -> dict:
     now = now_ts if now_ts is not None else time.time()
     sp = session_path or _active_session_path()
     out = {
@@ -210,15 +326,13 @@ def build_loop_timeline(session_path: Path | None = None, *,
     uses: dict[str, dict] = {}     # id -> {name, sig, target, start_ts, start_iso}
     results: dict[str, dict] = {}  # id -> {end_ts, is_error}
     try:
-        with sp.open(encoding="utf-8", errors="replace") as fh:
-            lines = deque(fh, maxlen=max_lines)
+        lines = _tail_lines(sp, max_lines, max_bytes)
     except OSError:
         return out
 
     for line in lines:
-        try:
-            o = json.loads(line)
-        except (json.JSONDecodeError, ValueError):
+        o = _event(line)
+        if o is None:
             continue
         m = o.get("message")
         if not isinstance(m, dict):
@@ -233,22 +347,27 @@ def build_loop_timeline(session_path: Path | None = None, *,
             if not isinstance(b, dict):
                 continue
             bt = b.get("type")
+            # Ids and names must be text (S144-T-791): a list or dict raised
+            # TypeError as a dict key or set member and 500'd the endpoint.
             if bt == "tool_use":
-                tid = b.get("id")
-                if not tid:
+                tid = _text_id(b.get("id"))
+                if tid is None:
                     continue
-                name = b.get("name") or "?"
+                name = _text_id(b.get("name"))
+                # served as-is in name / sig: redacted and capped like target
+                name = redact_secrets(name)[:_NAME_LEN] if name else "?"
                 inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                 uses[tid] = {
                     "name": name, "sig": _sig(name, inp), "target": _target(name, inp),
                     "start_ts": ts, "start_iso": o.get("timestamp"),
                 }
             elif bt == "tool_result":
-                tid = b.get("tool_use_id")
-                if tid:
+                tid = _text_id(b.get("tool_use_id"))
+                if tid is not None:
                     results[tid] = {
                         "end_ts": ts,
-                        "is_error": bool(b.get("is_error")),
+                        # only the bool true: "false" is truthy text
+                        "is_error": b.get("is_error") is True,
                         "exec_ms": _embedded_exec_ms(o.get("toolUseResult")),
                     }
 
@@ -311,7 +430,9 @@ def build_loop_timeline(session_path: Path | None = None, *,
          "start_iso": c["start_iso"], "duration_s": c["duration_s"],
          "approx": c["approx"], "suspect": c["suspect"],
          "is_error": c["is_error"], "inflight": c["inflight"]}
-        for c in reversed(calls[-recent_n:])
+        # calls[-0:] is the WHOLE list, so a non-positive cap is spelled out
+        # (S144-T-796).
+        for c in (reversed(calls[-recent_n:]) if recent_n > 0 else ())
     ]
     out["inflight"] = [
         {"name": c["name"], "sig": c["sig"], "target": c["target"],
