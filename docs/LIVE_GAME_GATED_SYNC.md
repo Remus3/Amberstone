@@ -6694,6 +6694,33 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   moving the row is a human doc edit.
 - **G7-11** (was G11) A3 tail: surface the DS-coach hints (anti-tank + scaling power-curve, SHADOW-only
   per item 328) only after `data/ds_coach_hints_shadow.jsonl` accrues + validates. SOURCE: RM-10.
+  **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 153, S144-G-145, source read at `8aa74df1b`; no game
+  up; NOT a tick).** Accrual stopped on 08-02, the Arena half of the log is structurally empty, and
+  no validator exists. (1) COUNTS (read-only over the main checkout's file; sha256 identical before
+  and after): 7,542 rows, 0 unparseable, `ts` 2026-06-17T02:38:17 .. 2026-08-02T22:34:09 over 23
+  days; ARAM 6,827 rows / 112 distinct (champion, enemy set) groups, Arena 715 rows / 5 groups
+  (last Arena row 2026-07-21). Same 08-02 stop as G7-05 / G7-06 / G7-10. The hint pair is a pure
+  function of the group (0 of 117 groups carry more than one distinct (antitank, scaling) hint), so
+  the effective sample is about 117 matchups, not 7.5K rows. Engine versions 1.127.0 .. 1.270.0
+  against HEAD 1.291.0: any validation re-computes at HEAD or stratifies by engine. (2) ARAM
+  SPREAD: antitank applies 3,893 / not 2,934, lean_in 426; scaling even 4,157 / outscale 1,545 /
+  falloff 1,125. (3) ARENA IS ENEMY-LESS, A WRITER DEFECT: all 715 Arena rows have
+  `enemy_champions` [] and `scaling.enemy_count` 0. `_shadow_log_hints` reads
+  `state.get("enemies")` (`coaches/_base_coach.py:811`), but the Arena state carries its roster
+  under `teams` with no `enemies` key (`coaches/arena_coach.py:1351`). The logged rows read
+  "outscale" because they predate `9a9b23e42` (2026-11-06); at HEAD no enemies reads "even"
+  (`core/ds_scaling_hint.py:148`), so a new Arena row would still carry no matchup signal. Filed as
+  S144-G-146 (coach code, outside this lane's write set). Exclude the 715 Arena rows from any
+  validation. (4) VALIDATION: no reader of this file exists under `tools/` (grep
+  `ds_coach_hints_shadow` hits only the writer, `_base_coach.py`, two tests and `tests/conftest.py`), so "validates" has
+  no tool and no predicate yet. (5) PREP for the next ARAM / Arena game, stated before it: probe =
+  the file's row count and last `ts` (read-only); ACCRUAL PASS iff the last `ts` is after the game
+  start and the count grew, with `mode` matching; for Arena, also PASS iff that game's rows carry a
+  non-empty `enemy_champions` (predicted FAIL until S144-G-146 lands). SUBSTITUTION: a logged hint
+  shows the hint was COMPUTED in the live coach path, not that it was SURFACED. Surfacing is this
+  row's later code step and is never read off the log. The residual is an offline validator plus
+  S144-G-146, not a game wait: filed as a "Not actually live-gated" CANDIDATE only; moving the row
+  is a human doc edit.
 - **G7-12** (was G12) ADR-007 phase 3 prose-coach deprecation - after phase-1 detectors prove out in
   real games. SOURCE: RM-31.
 - **G7-13** (was G13) E2 umbrella: the DS 3-game live-flip pass (operator-played; rides the gate
