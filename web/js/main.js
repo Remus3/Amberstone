@@ -824,6 +824,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       { manual: !!_VIEW.manual, mode: state.mode });
     _VIEW.current = viewId;
     document.body.dataset.view = viewId;
+    // S144-U-312: the view decides whether the Home panel is on screen, so
+    // its aria-hidden is re-synced here (see _homeSyncAriaHidden).
+    try { _homeSyncAriaHidden(); } catch (_) {}
     // RM-1368: close the transient layers the old view left open with no
     // box (the Home Find Match picker and its <body> scrim, the Lobby mode
     // menu and lane popup). Their dismiss() never moves focus; the stranded
@@ -4206,17 +4209,32 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const onHomeView = document.body.dataset.view === "home";
     if (!onHomeView) {
       overlay.classList.add("hidden");
-      overlay.setAttribute("aria-hidden", "true");
+      _homeSyncAriaHidden(overlay);
       return;
     }
     if (!_homeShouldShow(lcu)) {
       overlay.classList.add("hidden");
-      overlay.setAttribute("aria-hidden", "true");
+      _homeSyncAriaHidden(overlay);
       return;
     }
     overlay.classList.remove("hidden");
-    overlay.setAttribute("aria-hidden", "false");
+    _homeSyncAriaHidden(overlay);
     if (!_HOME.lastFetchAt) _homeFetchAndRender();
+  }
+  // S144-U-312: aria-hidden on #home-overlay follows what the CSS really
+  // shows, not _homeShouldShow. home.css forces the panel visible on the
+  // Home view (body[data-view="home"] .home-overlay, display flex
+  // !important) whatever the `hidden` class says, and header.css hides it
+  // on every other view, so the old phase-driven value left the whole
+  // visible Home (launcher tiles, mode tabs, RECENT cards) an aria-hidden
+  // subtree holding focusable controls. Called wherever an input changes:
+  // renderHomePanel (the class) and applyView (body[data-view]). Guard:
+  // tests/snapshot_panels/test_home_overlay_aria_hidden.py.
+  function _homeSyncAriaHidden(overlay) {
+    const el = overlay || document.getElementById("home-overlay");
+    if (!el) return;
+    const shown = getComputedStyle(el).display !== "none";
+    el.setAttribute("aria-hidden", shown ? "false" : "true");
   }
   // RM-1312: the control that opened the Home Find Match picker.
   let _HFM_OPENER = null;
