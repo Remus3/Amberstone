@@ -1,5 +1,5 @@
-"""A45b (s146) sibling sweep: the batch launchers that START the app on
-python-embed\\pythonw.exe use it only when tools/build_python_embed.py
+r"""A45b (s146) sibling sweep: the batch launchers that START the app on
+python-embed\pythonw.exe use it only when tools/build_python_embed.py
 stamped it.
 
 The dev checkout carries a hand-made python-embed (Python 3.11.9 from April,

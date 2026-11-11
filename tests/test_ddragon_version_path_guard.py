@@ -1,4 +1,4 @@
-"""RM-353: a DDragon version string must be validated before it becomes a path segment.
+r"""RM-353: a DDragon version string must be validated before it becomes a path segment.
 
 `DDragon.__init__` did `self._root = CACHE_ROOT / self._version` followed by
 `self._root.mkdir(parents=True, exist_ok=True)` with `self._version` taken
@@ -13,7 +13,7 @@ ways that escapes the cache root:
     into a junk directory that nothing ever reads.
 
 The residue is permanent either way: `tools/ddragon_mirror_refresh.py`
-`_SEMVER_DIR` only ever considers ``^\\d+\\.\\d+\\.\\d+$`` directories for
+`_SEMVER_DIR` only ever considers ``^\d+\.\d+\.\d+$`` directories for
 pruning, so a non-semver dir is never a prune candidate. That is why the
 accepted shape here is deliberately the SAME shape the pruner recognises -
 anything this code creates must be something the retention pass can later
@@ -126,9 +126,9 @@ def test_validate_version_rejects_a_bare_word():
 
 
 def test_validate_version_rejects_a_trailing_newline():
-    """`$` matches BEFORE a trailing newline, so `.match` would wave this through.
+    r"""`$` matches BEFORE a trailing newline, so `.match` would wave this through.
 
-    "16.15.1\\n" is not a traversal, but it is a control character in a name
+    "16.15.1\n" is not a traversal, but it is a control character in a name
     this code is about to `mkdir`. The validator uses `fullmatch` for exactly
     this case; the pruner keeps `.match` so it would still recognise such a
     directory as a prune candidate.

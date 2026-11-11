@@ -1,17 +1,17 @@
-"""True-audit of tools/ascii_rule.py, the ONE 7-bit ASCII rule shared by the
+r"""True-audit of tools/ascii_rule.py, the ONE 7-bit ASCII rule shared by the
 commit gate (tools/precommit_gate.py) and the edit hook
 (tools/edit_lint_check.py). S144-T-583.
 
 Two holes, both measured failing on the pre-fix tree:
 
 1. LINE SPLITTING. `line_hits` used `str.splitlines()`, which treats U+0085,
-   U+2028 and U+2029 (and the ASCII controls \\x0b \\x0c \\x1c-\\x1e) as line
+   U+2028 and U+2029 (and the ASCII controls \x0b \x0c \x1c-\x1e) as line
    breaks. A separator glyph was CONSUMED as a break and never reported, so a
    snippet whose only non-ASCII codepoint was U+2028 passed the edit hook; the
    commit gate split the staged diff, the commit message and --scan-files
    text the same way, so the glyph passed every arm. The ASCII controls also
-   shifted line numbers off the edit hook's own count of "\\n". Git counts a
-   line by "\\n" only; the rule now does too (`split_lines`).
+   shifted line numbers off the edit hook's own count of "\n". Git counts a
+   line by "\n" only; the rule now does too (`split_lines`).
 
 2. EXEMPTION MATCHING. `is_exempt` matched EXEMPT_PARTS as raw substrings,
    so "logs/" exempted any directory whose NAME ends in "logs" (catalogs/,
@@ -62,7 +62,7 @@ def test_line_hits_agrees_with_hits_on_every_separator(sep):
 
 @pytest.mark.parametrize("ctrl", ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e"])
 def test_line_numbers_count_newlines_only(ctrl):
-    """The edit hook adds line_hits' number to its own count of "\\n"."""
+    r"""The edit hook adds line_hits' number to its own count of "\n"."""
     text = "a" + ctrl + "b\nc " + TIMES + "\n"
     assert R.line_hits(text) == [(2, R.hits(TIMES))]
 

@@ -1,4 +1,4 @@
-"""RM-258 residual: the bot-merge-check watermark write goes through core.polled_json.
+r"""RM-258 residual: the bot-merge-check watermark write goes through core.polled_json.
 
 `_atomic_write` in tools/bot_merge_check.py hand-rolled a destination-derived
 `<file>.json.tmp` plus a bare `Path.replace`: no fsync, no WinError 5 retry, a
@@ -6,7 +6,7 @@ scratch name shared by every concurrent run, and a failed rename left the
 scratch file beside the watermark.
 
 Each test spies on `core.polled_json.atomic_write_bytes`, then checks the
-exact on-disk bytes (`json.dumps(..., sort_keys=True) + "\\n"` as ASCII, LF
+exact on-disk bytes (`json.dumps(..., sort_keys=True) + "\n"` as ASCII, LF
 only, unchanged from the old writer) and that no scratch file is left beside
 the watermark. Every path lives under tmp_path.
 """

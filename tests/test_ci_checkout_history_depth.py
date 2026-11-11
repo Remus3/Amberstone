@@ -100,11 +100,11 @@ def _run_bodies(job) -> list[str]:
 
 
 def _pytest_arg_sets(run: str) -> list[list[str]]:
-    """Arguments of every real `pytest` invocation in a shell `run:` body.
+    r"""Arguments of every real `pytest` invocation in a shell `run:` body.
 
     Line-anchored on purpose: these `run:` blocks carry long `#` comment
     prose that quotes pytest command lines verbatim, and a substring match
-    would read those as invocations. Continuation lines ending in `\\` are
+    would read those as invocations. Continuation lines ending in `\` are
     joined so a multi-line command is seen whole.
     """
     joined = re.sub(r"\\\n\s*", " ", run)

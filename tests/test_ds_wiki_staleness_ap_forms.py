@@ -1,4 +1,4 @@
-"""RM-220: the three ``{{ap|}}`` forms ``parse_endpoints`` could not read.
+r"""RM-220: the three ``{{ap|}}`` forms ``parse_endpoints`` could not read.
 
 WHY THIS FILE EXISTS
 --------------------
@@ -30,7 +30,7 @@ THE THREE FORMS
 * named parameter - Rumble Q publishes
   ``{{ap|({{#var:q_b1}}/12)*3 to ({{#var:q_b5}}/12)*3|round=2}}``. The trailing
   ``|round=2`` sits between the second endpoint and the closing braces, so the
-  old ``\\s*\\}\\}`` anchor never reached.
+  old ``\s*\}\}`` anchor never reached.
 
 NEGATIVE CONTROLS ARE THE POINT
 -------------------------------

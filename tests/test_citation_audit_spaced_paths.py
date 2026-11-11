@@ -1,6 +1,6 @@
-"""RM-435: `tools/citation_audit.py` must not truncate a spaced path to its tail.
+r"""RM-435: `tools/citation_audit.py` must not truncate a spaced path to its tail.
 
-`CITATION_RE` segments are `[\\w.-]+`, so a backticked `docs/my notes/x.md:12`
+`CITATION_RE` segments are `[\w.-]+`, so a backticked `docs/my notes/x.md:12`
 was extracted as `notes/x.md:12` and graded against the WRONG path
 (FILE_MISSING, because `notes/x.md` is not a suffix of any tracked path).
 

@@ -1,4 +1,4 @@
-"""RM-826 (a): every tracked batch file runs Windows system tools by path.
+r"""RM-826 (a): every tracked batch file runs Windows system tools by path.
 
 WHY THIS FILE EXISTS. RM-810 (68ab95b8f) moved scripts/restart.bat's wmic /
 taskkill / timeout to their System32 paths, because cmd looks a bare command
@@ -18,9 +18,9 @@ RM-721 (d) (session 144) later archived the dormant autostart_on_login.bat /
 launch_new_system.bat pair to docs/_archive/2026-10/, outside this scan, so
 the reach anchor in _batch_files names ops/start_ops.bat instead.
 
-The RM-810 tool map also named powershell as %SystemRoot%\\System32\\
+The RM-810 tool map also named powershell as %SystemRoot%\System32\
 powershell.exe, a path that does not exist (Windows PowerShell lives under
-WindowsPowerShell\\v1.0); no launcher ran powershell, so nothing caught it.
+WindowsPowerShell\v1.0); no launcher ran powershell, so nothing caught it.
 That map is the one source both guards read, so it is fixed there and its
 entries are checked against disk here.
 

@@ -1,10 +1,10 @@
-"""S144-T-740: true-audit hardening of core/draft_meta_freshness.py.
+r"""S144-T-740: true-audit hardening of core/draft_meta_freshness.py.
 
 The freshness block rides on the pick & ban and ban-suggestion responses. Each
 test below was red against the pre-audit module:
 
 - a padded patch passed the validator but was returned with its padding;
-- a patch written in non-ASCII digits (e.g. Arabic-Indic) passed ``\\d`` and
+- a patch written in non-ASCII digits (e.g. Arabic-Indic) passed ``\d`` and
   leaked a non-ASCII string into an "ASCII only" payload;
 - a BOM-prefixed ddragon_version.json (what PowerShell 5.1 writes) read as
   "current patch unknown", so every list read stale with no patch count;

@@ -27,6 +27,14 @@ test_credential_patterns_left_edge, test_dashboard_redirect_location_rm745, test
 test_ddragon_fetch_writer_emits_lf, test_download_aram_icons_no_import_probe_s144p22, test_ds_calibration_log_lf_s144p185,
 test_ds_table_generators_lf and test_ds_writers_lf_rm448, which had two sites) drop 11 sites, leaving 188 in 156 files.
 
+Fifth slice (same recipe): ten more test modules (test_ascii_rule_true_audit_s144 and test_ddragon_version_path_guard, which
+had two sites each, test_batch_embed_stamp_gate_a45b, test_batch_system_tools_rm826, test_bot_merge_check_atomic_write_rm258,
+test_ci_checkout_history_depth, test_citation_audit_spaced_paths, test_draft_meta_freshness_hardening_s144,
+test_ds_wiki_staleness_ap_forms and test_inbox_responder_check_ignore_rm861) drop 12 sites, leaving 176 in 146 files.
+test_docstring_unintended_escape_ratchet_s144p482 and test_env_name_case_prod_ratchet_s144p215 are deliberately NOT converted
+(their raw form would spell a drive-letter path with a single backslash), nor is test_ds_file_line_cites_af_s144d33 (its raw
+form spells a py-colon-backslash-d run a drive-rooted path scan could read as a drive).
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -77,20 +85,10 @@ _BASELINE = {
     "tests/_crlf_text_layer.py": 2,
     "tests/phase7_polish/test_wakeup_prune.py": 3,
     "tests/test_agent0_evaluator_hardening_s144t686.py": 1,
-    "tests/test_ascii_rule_true_audit_s144.py": 2,
-    "tests/test_batch_embed_stamp_gate_a45b.py": 1,
-    "tests/test_batch_system_tools_rm826.py": 1,
-    "tests/test_bot_merge_check_atomic_write_rm258.py": 1,
-    "tests/test_ci_checkout_history_depth.py": 1,
-    "tests/test_citation_audit_spaced_paths.py": 1,
-    "tests/test_ddragon_version_path_guard.py": 2,
     "tests/test_docstring_unintended_escape_ratchet_s144p482.py": 1,
-    "tests/test_draft_meta_freshness_hardening_s144.py": 1,
     "tests/test_ds_file_line_cites_af_s144d33.py": 1,
-    "tests/test_ds_wiki_staleness_ap_forms.py": 1,
     "tests/test_env_name_case_prod_ratchet_s144p215.py": 1,
     "tests/test_handler_trust_boundary_hygiene.py": 1,
-    "tests/test_inbox_responder_check_ignore_rm861.py": 1,
     "tests/test_inbox_responder_mutants.py": 2,
     "tests/test_inbox_responder_runner.py": 1,
     "tests/test_inbox_responder_runner_state_writers_rm258.py": 1,

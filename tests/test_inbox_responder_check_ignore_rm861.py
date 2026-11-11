@@ -1,11 +1,11 @@
-"""RM-861 (tools/inbox_responder_runner.py site): the dry report's export check reads paths as themselves.
+r"""RM-861 (tools/inbox_responder_runner.py site): the dry report's export check reads paths as themselves.
 
 `_export_ignored_paths` is the dry-cycle report's one-process form of the
 `export_is_clean` oracle: it feeds every exported path to
 `git check-ignore --stdin` and reports the ignored ones. It ran without `-z`,
 so under git's default core.quotePath:
 
-- an ignored non-ASCII path came back C-quoted (`"d\\303\\251.log"`), and the
+- an ignored non-ASCII path came back C-quoted (`"d\303\251.log"`), and the
   report's `ignored_paths=` detail named an escape string, not the file;
 - the input was newline-separated, so a path carrying a newline was checked
   as two paths (one of which may not exist), and a path opening with `"` was
@@ -17,7 +17,7 @@ Fix: `check-ignore -z --stdin`, NUL-separated both ways, output decoded UTF-8.
 
 Checked and NOT affected (the measure path, `tools/inbox_responder_exec.py`):
 measure stdout is bytes run through `scrub_output`, which escapes every byte
-above 0x7E as `\\xNN` before any decode, so a quoted and an unquoted path both
+above 0x7E as `\xNN` before any decode, so a quoted and an unquoted path both
 reach the note as deterministic 7-bit ASCII; no locale decode, no path parse.
 Pinned below so a later decode-first change reopens it.
 
