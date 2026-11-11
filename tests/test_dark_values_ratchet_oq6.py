@@ -42,7 +42,10 @@ PINS = {
     # LEDGER 863: 44 -> 42 (item-1 Phase 5 removed the in-panel push-control
     # CSS - the [PUSH] button + .csv-builds-push-* checkboxes - and took its
     # dark literals with it; the pin was not lowered in that change).
-    "web/css/panels/champ_select_view.css": 42,
+    # S144-U-328: 42 -> 41 (the rune side hover fills took var(--surface-3):
+    # two raw #1a2030 hover fills removed, the literal is named once in the
+    # comment explaining the change).
+    "web/css/panels/champ_select_view.css": 41,
     "web/css/panels/coach_choices.css": 2,
     "web/css/panels/coach_decisions.css": 1,
     "web/css/panels/ds_statcheck.css": 0,

@@ -2519,7 +2519,14 @@
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
 }
-.csv-rune-save-default:hover { border-color: var(--accent); background: #1a2030; }
+/* S144-U-328: the rail's controls rest on var(--surface-2) inside the
+ * var(--surface-3) rail and lift to the rail's own tier on hover, in each
+ * theme's own hue, not a raw #1a2030 that went darker and cold blue-grey
+ * on four themes. An unmarked page option also takes the rail's --border
+ * edge so the lifted chip keeps its outline; .is-selected /
+ * .is-recommended come later and keep their semantic border. Pinned by
+ * tests/snapshot_panels/test_champ_select_rune_side_hover_fill.py. */
+.csv-rune-save-default:hover { border-color: var(--accent); background: var(--surface-3); }
 /* RM-1249: no rule here left the UA ring (1.46:1 on .csv-rune-side).
    Pinned by tests/snapshot_panels/test_lobby_champ_select_control_focus_ring.py. */
 .csv-rune-save-default:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -2540,7 +2547,7 @@
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
 }
-.csv-rune-side-opt:hover { background: #1a2030; }
+.csv-rune-side-opt:hover { border-color: var(--border); background: var(--surface-3); }
 /* GREEN sticky selection (the page currently in effect). */
 .csv-rune-side-opt.is-selected {
   border-color: var(--good);
