@@ -194,3 +194,126 @@ test("computeNextBuy keeps the rows present when a value is absent", () => {
   assert.strictEqual(m.remaining, null);
   assert.strictEqual(m.trinket, "");
 });
+
+// --- s144 true-audit (S144-T-887..891) --------------------------------------
+// Every case below was RED against the pre-audit model.
+
+const OK_LC = {
+  game_time_s: 700, gold: 500,
+  sr_items: [{ name: "Kraken Slayer", owned: false, next: true }],
+  owned_items: [],
+};
+
+test("S144-T-887: a junk game clock hides the widget instead of reading 0:00", () => {
+  // Number(null) / Number("") / Number(false) / Number([]) are all 0 and
+  // Number(true) is 1, so each used to pass the finite check as a real clock.
+  for (const junk of [null, "", "   ", true, false, [], [700], {}, -5, Infinity]) {
+    assert.strictEqual(
+      computeNextBuy({ ...OK_LC, game_time_s: junk }, DEPS), null,
+      `game_time_s=${JSON.stringify(junk)}`);
+  }
+  // A real clock, including the 0:00 opening second and a numeric string,
+  // still renders.
+  assert.notStrictEqual(computeNextBuy({ ...OK_LC, game_time_s: 0 }, DEPS), null);
+  assert.notStrictEqual(computeNextBuy({ ...OK_LC, game_time_s: "700" }, DEPS), null);
+});
+
+test("S144-T-887: a junk gold reading hides the widget instead of reading 0g / 1g", () => {
+  for (const junk of ["", "   ", true, false, [], [500], {}, NaN]) {
+    assert.strictEqual(
+      computeNextBuy({ ...OK_LC, gold: junk }, DEPS), null,
+      `gold=${JSON.stringify(junk)}`);
+  }
+  // A real 0g purse is a reading, not absence.
+  const zero = computeNextBuy({ ...OK_LC, gold: 0 }, DEPS);
+  assert.strictEqual(zero.remaining, 3100);
+  assert.strictEqual(computeNextBuy({ ...OK_LC, gold: "500" }, DEPS).remaining, 2600);
+});
+
+test("S144-T-888: a non-text owned entry is not a completed item", () => {
+  assert.strictEqual(completedCount([{}, {}, 7, true, ["Kraken Slayer"]]), 0);
+  assert.strictEqual(completedCount(["Kraken Slayer", {}, "Noonquiver"]), 2);
+  // Two junk entries used to advance the stage to mid at 2:00 and fire the
+  // trinket nudge eight minutes early.
+  const m = computeNextBuy({
+    ...OK_LC, game_time_s: 120,
+    owned_items: ["Stealth Ward", {}, { name: "x" }],
+  }, DEPS);
+  assert.strictEqual(m.trinket, "");
+});
+
+test("S144-T-889: a non-text or blank next-item name is skipped, never rendered", () => {
+  assert.strictEqual(nextItemName([{ name: {}, next: true }]), "");
+  assert.strictEqual(nextItemName([{ name: ["A"], next: true }]), "");
+  assert.strictEqual(nextItemName([{ name: 7, next: true }]), "");
+  assert.strictEqual(nextItemName([{ name: true, next: true }]), "");
+  assert.strictEqual(nextItemName([{ name: "   ", next: true }]), "");
+  // A junk row does not hide the real next item behind it.
+  assert.strictEqual(
+    nextItemName([{ name: {}, next: true }, { name: "Kraken Slayer", next: true }]),
+    "Kraken Slayer");
+  assert.strictEqual(nextItemName([{ name: "  Kraken Slayer ", next: true }]),
+    "Kraken Slayer");
+});
+
+// Caulfield's Warhammer-shaped recipe: two of the SAME component.
+const DUP_COSTS = { byId: { 3133: 1100, 1036: 350 } };
+const DUP_RECIPES = { byId: { 3133: { from: ["1036", "1036"] } } };
+const DUP_NAMES = { "caulfield's warhammer": "3133", "long sword": "1036" };
+const DUP_DEPS = {
+  costs: DUP_COSTS,
+  recipes: DUP_RECIPES,
+  resolve: (n) => DUP_NAMES[String(n || "").trim().toLowerCase()] || null,
+};
+
+test("S144-T-890: a recipe needing two of one component credits each owned copy", () => {
+  // The shop consumes BOTH owned Long Swords: 1100 - 700 = 400, not 750.
+  assert.strictEqual(
+    goldRemaining("Caulfield's Warhammer", 0, ["Long Sword", "Long Sword"], DUP_DEPS),
+    400);
+  // One copy owned credits one.
+  assert.strictEqual(
+    goldRemaining("Caulfield's Warhammer", 0, ["Long Sword"], DUP_DEPS), 750);
+  // A third copy is never consumed: still 400, never an over-credit.
+  assert.strictEqual(
+    goldRemaining("Caulfield's Warhammer", 0,
+      ["Long Sword", "Long Sword", "Long Sword"], DUP_DEPS), 400);
+  // 400g in hand with both swords is BUY NOW (0), not 350g short.
+  assert.strictEqual(
+    goldRemaining("Caulfield's Warhammer", 400, ["Long Sword", "Long Sword"], DUP_DEPS),
+    0);
+});
+
+test("S144-T-891: a junk cost table value is an unknown cost, never coerced", () => {
+  for (const junk of [true, "", "   ", [3100], {}, false, null]) {
+    const d = { ...DEPS, costs: { byId: { ...COSTS.byId, 6672: junk } } };
+    assert.strictEqual(goldRemaining("Kraken Slayer", 0, [], d), null,
+      `cost=${JSON.stringify(junk)}`);
+  }
+  // A junk COMPONENT cost credits nothing (Number(true) credited 1g).
+  const d = { ...DEPS, costs: { byId: { ...COSTS.byId, 6670: true } } };
+  assert.strictEqual(goldRemaining("Kraken Slayer", 0, ["Noonquiver"], d), 3100);
+  // A numeric-string cost still reads.
+  const s = { ...DEPS, costs: { byId: { ...COSTS.byId, 6672: "3100" } } };
+  assert.strictEqual(goldRemaining("Kraken Slayer", 0, [], s), 3100);
+});
+
+test("S144-T-888: a non-text owned name never reaches the resolver", () => {
+  const seen = [];
+  const d = { ...DEPS, resolve: (n) => { seen.push(n); return DEPS.resolve(n); } };
+  goldRemaining("Kraken Slayer", 0, ["Noonquiver", {}, 7, true, ["x"]], d);
+  for (const n of seen) assert.strictEqual(typeof n, "string", `resolved ${String(n)}`);
+});
+
+test("S144-T-888: only a text owned entry can be the yellow trinket", () => {
+  assert.strictEqual(trinketNudge([["Stealth Ward"]], 900, 0), "");
+  assert.strictEqual(trinketNudge([{ name: "Stealth Ward" }], 900, 0), "");
+  assert.strictEqual(trinketNudge(["  Stealth Ward "], 900, 0), "Farsight Alteration");
+});
+
+test("S144-T-889: goldRemaining prices only a text item name", () => {
+  // String(["Kraken Slayer"]) is "Kraken Slayer", so an array used to price.
+  assert.strictEqual(goldRemaining(["Kraken Slayer"], 0, [], DEPS), null);
+  assert.strictEqual(goldRemaining({}, 0, [], DEPS), null);
+  assert.strictEqual(goldRemaining("   ", 0, [], DEPS), null);
+});

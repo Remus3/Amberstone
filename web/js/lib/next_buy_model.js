@@ -65,8 +65,28 @@ export const NB_TRINKETS = new Set([
   "scrying orb", "warding totem",
 ]);
 
-function _norm(s) {
-  return String(s == null ? "" : s).trim().toLowerCase();
+// A finite number from a real numeric reading, else null. Number() alone
+// coerces null / "" / "  " / false / [] to 0 and true / [n] to 1, so every
+// one of those passed a Number.isFinite gate as a fabricated reading
+// (S144-T-887, S144-T-891). Only a number or a non-blank numeric string
+// counts.
+function _num(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string" || v.trim() === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+// A non-blank item name, trimmed, else "" (S144-T-888, S144-T-889). A
+// non-text value is never an item: String({}) is "[object Object]".
+function _name(v) {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+// A cost from the injected table, or null when absent / junk / not positive.
+function _cost(costs, id) {
+  const n = _num(costs[id]);
+  return n !== null && n > 0 ? n : null;
 }
 
 // Stage label for a game clock + completed-item count (scoring.stage_for).
@@ -82,24 +102,28 @@ export function stageFor(clockS, ownedCount) {
   return NB_STAGE_ORDER[byClock] >= NB_STAGE_ORDER[byOwned] ? byClock : byOwned;
 }
 
-// Completed (non-trinket, non-blank) owned item count.
+// Completed (non-trinket, non-blank, text) owned item count. A non-text entry
+// is not an item, so it never advances the stage (S144-T-888).
 export function completedCount(ownedNames) {
   if (!Array.isArray(ownedNames)) return 0;
   let n = 0;
   for (const it of ownedNames) {
-    const k = _norm(it);
+    const k = _name(it).toLowerCase();
     if (!k || NB_TRINKETS.has(k)) continue;
     n += 1;
   }
   return n;
 }
 
-// The first sr_items row flagged as the next recommendation, or "".
+// The first sr_items row flagged as the next recommendation whose name is
+// non-blank text (trimmed), or "". A junk row is skipped, so it neither
+// renders as "[object Object]" nor hides the real next item (S144-T-889).
 export function nextItemName(srItems) {
   if (!Array.isArray(srItems)) return "";
   for (const row of srItems) {
-    if (!row || typeof row !== "object") continue;
-    if (row.next === true && row.name) return String(row.name);
+    if (!row || typeof row !== "object" || row.next !== true) continue;
+    const nm = _name(row.name);
+    if (nm) return nm;
   }
   return "";
 }
@@ -113,33 +137,42 @@ export function goldRemaining(itemName, gold, ownedNames, deps) {
   const resolve = typeof d.resolve === "function" ? d.resolve : null;
   const costs = (d.costs && d.costs.byId) || null;
   if (!itemName || !resolve || !costs) return null;
-  const g = Number(gold);
-  if (!Number.isFinite(g) || g < 0) return null;
-  const id = resolve(itemName);
+  const g = _num(gold);
+  if (g === null || g < 0) return null;
+  const name = _name(itemName);
+  if (!name) return null;
+  const id = resolve(name);
   if (!id) return null;
-  const total = Number(costs[String(id)]);
-  if (!Number.isFinite(total) || total <= 0) return null;
+  const total = _cost(costs, String(id));
+  if (total === null) return null;
 
   // Credit owned DIRECT components (one level, componentProgress idiom). Each
-  // distinct component counts at most once.
+  // owned copy is consumed at most once, and a component is credited at most
+  // as many times as the recipe lists it - the shop's own rule, so a recipe
+  // needing two Long Swords credits both owned swords (S144-T-890) and a third
+  // owned sword credits nothing. Only text names reach the resolver
+  // (S144-T-888).
   let credit = 0;
   const recipes = (d.recipes && d.recipes.byId) || null;
   const entry = recipes ? recipes[String(id)] : null;
   const from = (entry && Array.isArray(entry.from)) ? entry.from : [];
   if (from.length && Array.isArray(ownedNames)) {
-    const ownedIds = new Set();
+    const ownedIds = new Map();
     for (const nm of ownedNames) {
-      if (!nm) continue;
-      const oid = resolve(nm);
-      if (oid) ownedIds.add(String(oid));
+      const k = _name(nm);
+      if (!k) continue;
+      const oid = resolve(k);
+      if (!oid) continue;
+      const key = String(oid);
+      ownedIds.set(key, (ownedIds.get(key) || 0) + 1);
     }
-    const used = new Set();
     for (const c of from) {
       const cid = String(c);
-      if (!ownedIds.has(cid) || used.has(cid)) continue;
-      used.add(cid);
-      const cv = Number(costs[cid]);
-      if (Number.isFinite(cv) && cv > 0) credit += cv;
+      const left = ownedIds.get(cid) || 0;
+      if (left <= 0) continue;
+      ownedIds.set(cid, left - 1);
+      const cv = _cost(costs, cid);
+      if (cv !== null) credit += cv;
     }
   }
   return Math.max(0, Math.round(total - credit - g));
@@ -148,7 +181,9 @@ export function goldRemaining(itemName, gold, ownedNames, deps) {
 // The trinket upgrade target, or "" when the rule does not fire.
 export function trinketNudge(ownedNames, clockS, ownedCount) {
   if (!Array.isArray(ownedNames)) return "";
-  const has = ownedNames.some((n) => NB_TRINKET_FROM.includes(_norm(n)));
+  // Text entries only: String(["stealth ward"]) is "stealth ward", so an array
+  // entry used to read as the trinket (S144-T-888).
+  const has = ownedNames.some((n) => NB_TRINKET_FROM.includes(_name(n).toLowerCase()));
   if (!has) return "";
   const stg = stageFor(clockS, ownedCount);
   if (NB_STAGE_ORDER[stg] < NB_STAGE_ORDER[NB_TRINKET_MIN_STAGE]) return "";
@@ -160,16 +195,17 @@ export function trinketNudge(ownedNames, clockS, ownedCount) {
 export function computeNextBuy(lc, deps) {
   const block = lc && typeof lc === "object" ? lc : null;
   if (!block) return null;
-  const gt = Number(block.game_time_s);
-  if (!Number.isFinite(gt)) return null;
+  // A junk or negative clock is no clock (S144-T-887).
+  const gt = _num(block.game_time_s);
+  if (gt === null || gt < 0) return null;
   const srItems = Array.isArray(block.sr_items) ? block.sr_items : null;
   if (!srItems || srItems.length === 0) return null;
   // Gold is activePlayer-only, so it can be absent (a spectator / relayed
-  // frame). The null check MUST precede the numeric one - Number(null) is 0,
-  // and an absent purse rendering as "you have 0g" is a fabricated reading.
-  if (block.gold === null || block.gold === undefined) return null;
-  const gold = Number(block.gold);
-  if (!Number.isFinite(gold)) return null;
+  // frame). Number(null) / Number("") / Number(false) are 0, and an absent
+  // purse rendering as "you have 0g" is a fabricated reading, so only a real
+  // numeric reading passes (S144-T-887).
+  const gold = _num(block.gold);
+  if (gold === null) return null;
 
   const owned = Array.isArray(block.owned_items) ? block.owned_items : [];
   const item = nextItemName(srItems);
