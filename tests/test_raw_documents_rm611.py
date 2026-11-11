@@ -89,9 +89,10 @@ def test_kinds_for_lists_what_is_held(tmp_path):
     conn = _conn(tmp_path / "x.db")
     try:
         rd.ensure_schema(conn)
-        rd.store(conn, "M1", "timeline", {})
-        rd.store(conn, "M1", "eog", {})
-        rd.store(conn, "M2", "match", {})
+        # Non-empty filler: an empty capture writes nothing (S144-T-839).
+        rd.store(conn, "M1", "timeline", {"v": 1})
+        rd.store(conn, "M1", "eog", {"v": 1})
+        rd.store(conn, "M2", "match", {"v": 1})
         assert rd.kinds_for(conn, "M1") == ["eog", "timeline"]
     finally:
         conn.close()
