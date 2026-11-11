@@ -1,7 +1,7 @@
-"""RM-830: git path output read by tools/ with neither -z nor core.quotepath=false.
+r"""RM-830: git path output read by tools/ with neither -z nor core.quotepath=false.
 
 With core.quotePath on (git's default) a path holding a byte over 0x7F is
-written C-QUOTED - `"d\\304\\201.py"` - by `diff --name-only`, `ls-files`,
+written C-QUOTED - `"d\304\201.py"` - by `diff --name-only`, `ls-files`,
 `status --porcelain`, `log --name-status` / `-p` and `log --name-only`. And a
 child decoded through the locale (cp1252 on a Windows console) turns the raw
 UTF-8 of an unquoted name into mojibake, or faults on a byte cp1252 lacks.

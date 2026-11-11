@@ -1,4 +1,4 @@
-"""RM-364 - the prompt sanitizer's POPULATION, not its single caller.
+r"""RM-364 - the prompt sanitizer's POPULATION, not its single caller.
 
 RM-361 (LEDGER 1335) fixed `coach_integration/_sr_prompt.py`, the ONE
 production importer of `core.prompt_sanitize`, where the builder defeated
@@ -26,7 +26,7 @@ it by asserting the payload on the PRIMARY path, not only the fallback.
 
 Each test states the wire field it attacks and asserts three things:
   * the field still REACHES the prompt (no information destroyed),
-  * its newline is tokenised to `[\\n]` so it cannot act as a section
+  * its newline is tokenised to `[\n]` so it cannot act as a section
     delimiter,
   * its override phrase is replaced by `[BLOCKED:override]`.
 
@@ -155,8 +155,8 @@ def test_arena_anvil_ocr_choices_cannot_inject(tmp_path, monkeypatch):
 
 
 def test_arena_augment_select_ocr_choices_cannot_inject(tmp_path, monkeypatch):
-    """`augment_choices` is OCR text joined into a bulleted block by
-    '\\n'.join(f'- {c}'). A newline inside one choice forges an extra
+    r"""`augment_choices` is OCR text joined into a bulleted block by
+    '\n'.join(f'- {c}'). A newline inside one choice forges an extra
     bullet, which is why the newline probe matters here specifically."""
     c = _arena_coach(tmp_path, monkeypatch, "Take: X\nWhy: w\nGameplan: g")
     c._last_state = {"champion": "Lux", "items": ["Boots"], "hp_pct": 80,

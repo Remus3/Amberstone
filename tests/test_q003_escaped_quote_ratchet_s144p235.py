@@ -1,7 +1,7 @@
-"""RM-1738 - ruff Q003 (avoidable escaped quote) is held at zero outside the kit and the PKG-owned tests.
+r"""RM-1738 - ruff Q003 (avoidable escaped quote) is held at zero outside the kit and the PKG-owned tests.
 
 Q003 is not selected by ruff.toml. Measured 2026-11-06 with ``ruff check --isolated --line-length 120`` (target py39)
-over the tracked Python: 200 findings in 107 modules, every one a string such as ``"say \\"hi\\""`` that the other quote
+over the tracked Python: 200 findings in 107 modules, every one a string such as ``"say \"hi\""`` that the other quote
 character would spell without escapes (``'say "hi"'``). 180 findings in 102 modules were fixed with ruff's own safe
 fix. The fix changes quoting only: the ``ast.dump`` of every one of the 102 modules is identical before and after, so
 no string value, f-string or docstring changed.

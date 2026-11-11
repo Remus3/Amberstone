@@ -1,4 +1,4 @@
-"""RM-1724 - ruff PYI034 and FLY002 held at zero in production code.
+r"""RM-1724 - ruff PYI034 and FLY002 held at zero in production code.
 
 Not selected by ruff.toml. Measured 2026-11-06 with ``ruff check --isolated`` (target py39) over the tracked
 production code, with ``docs/`` left out (``docs/_rescore/tally.py`` is a dated research artifact):
@@ -6,7 +6,7 @@ production code, with ``docs/`` left out (``docs/_rescore/tally.py`` is a dated 
 - PYI034: ``core/coaching_data_lock.py`` ``_CombinedLock.__enter__`` returned the class by name; a subclass
   would be typed as the base. It returns ``Self`` now (imported under ``TYPE_CHECKING`` so nothing changes at
   runtime and the repo's 3.9 ruff target is untouched).
-- FLY002: ``tft/tft_prompt.py`` ``_assemble`` built the same prompt twice with ``"\\n\\n".join((...))`` over
+- FLY002: ``tft/tft_prompt.py`` ``_assemble`` built the same prompt twice with ``"\n\n".join((...))`` over
   a fixed tuple; both are f-strings now. The output bytes are pinned below against the join spelling.
 
 Scope: tracked ``.py`` files. ``tests/``, any ``*/tests/`` directory, ``docs/``, ``agents/daemon_slayer``, the

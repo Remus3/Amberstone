@@ -98,9 +98,9 @@ def test_enemy_comp_raw_payload_absent_from_prompt():
 
 
 def test_enemy_comp_injected_newline_is_tokenised():
-    """No line break smuggled through enemy_comp survives as a real newline.
+    r"""No line break smuggled through enemy_comp survives as a real newline.
 
-    The sanitizer replaces "\\n" with its newline token so a wire value
+    The sanitizer replaces "\n" with its newline token so a wire value
     cannot open a new prompt section (core/prompt_sanitize.py:213). Assert
     the tail of the payload never begins a line of its own.
     """

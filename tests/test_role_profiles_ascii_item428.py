@@ -1,4 +1,4 @@
-"""P3 A3b-2 / item 428 - role/SR-profile prompt-substrate ASCII guard.
+r"""P3 A3b-2 / item 428 - role/SR-profile prompt-substrate ASCII guard.
 
 `role_profiles.py` (combo arrows U+2192 in role prose + U+2022 laning/ARAM
 bullets) and `coach_integration/_profiles.py` + `coach_integration/_sr_prompt.py`
@@ -13,7 +13,7 @@ leg of `scripts/audit_ddragon_items.py` (removed in RM-1178) - neither reads
 these files, so converting the arrow here is non-load-bearing.
 
 SCOPE = SOURCE BYTES only (the P3 byte-purge invariant). `_sr_prompt.py` and
-`role_profiles.aram_item_context` still hold `\\uXXXX` ESCAPES (em-dashes /
+`role_profiles.aram_item_context` still hold `\uXXXX` ESCAPES (em-dashes /
 U+2550 banners / U+2192) that emit non-ASCII at runtime; those are ASCII source
 (out of P3 byte-scope, cycle-22 precedent) and are a deferred escaped-glyph
 sub-slice - so this guard asserts source bytes, NOT emitted output.

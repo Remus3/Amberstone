@@ -1,4 +1,4 @@
-"""S144-P-523 - ruff RUF055 and RUF039 held at zero outside the DS tree.
+r"""S144-P-523 - ruff RUF055 and RUF039 held at zero outside the DS tree.
 
 Measured 2026-11-09 with ``ruff check --isolated --preview`` (target py39): 13 findings in 11 test files, none in
 production code, none in the vendored kit.
@@ -10,9 +10,9 @@ went - ``test_stale_fade_gentle_t12``, ``snapshot_panels/test_overlay_hidden_dis
 ``re.finditer("%", line)`` loop in ``test_arena_augment_playline`` became an ``enumerate`` over the characters
 (same index, same prefix slice, same message).
 
-RUF039 (unraw-re-pattern): the two ``re.compile("[\\u2013...]")`` dash-glyph bans
+RUF039 (unraw-re-pattern): the two ``re.compile("[\u2013...]")`` dash-glyph bans
 (``test_champ_select_pick_placeholder_provenance``, ``test_stats_panel_kp_live``) are now raw strings
-(``r"[\\u2013...]"``; ``re`` reads the ``\\uXXXX`` escape itself, so the compiled pattern is identical, which
+(``r"[\u2013...]"``; ``re`` reads the ``\uXXXX`` escape itself, so the compiled pattern is identical, which
 ``test_the_raw_dash_ban_compiles_to_the_same_pattern`` pins), and the three one-letter / dotted literals in
 ``test_regex_flag_alias_ratchet_s144p152`` (x2) and ``test_regex_match_and_implicit_optional_ratchet_s144p113`` are
 ``r"..."`` so a reader sees at a glance that no Python escape is in play.

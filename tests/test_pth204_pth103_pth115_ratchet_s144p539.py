@@ -1,4 +1,4 @@
-"""S144-P-539 - ruff PTH204 / PTH103 / PTH115 held at a named baseline.
+r"""S144-P-539 - ruff PTH204 / PTH103 / PTH115 held at a named baseline.
 
 Measured 2026-11-09 with ``ruff check --isolated --preview`` (target py39): five findings in five files. Three became
 pathlib: ``dashboard/routes_state.py`` ``_asset_stamp_mtime`` (``asset_fileset`` yields ``Path`` objects, so
@@ -6,7 +6,7 @@ pathlib: ``dashboard/routes_state.py`` ``_asset_stamp_mtime`` (``asset_fileset``
 ``tools/logger_leak_census.py`` (``Path(_REPORT_DIR).mkdir(parents=True, exist_ok=True)`` replaces ``os.makedirs``).
 
 Two sites stay baselined: ``ops/migrate/e_move_helpers.py`` reads a link target off a ``scandir`` entry path and then strips
-the Windows ``\\\\?\\`` verbatim prefix by hand (the one-shot migration owner's string handling, not touched blind), and
+the Windows ``\\?\`` verbatim prefix by hand (the one-shot migration owner's string handling, not touched blind), and
 ``tests/test_inbox_responder_runner.py`` ``_fd_dir_path`` reads ``/proc/self/fd/<n>``, a string path that only exists on
 Linux. The baseline only shrinks: ANY new finding, or a second finding in a baselined file, fails
 ``test_no_file_exceeds_its_baseline``. The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding,

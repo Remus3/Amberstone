@@ -41,6 +41,14 @@ test_mayhem_augment_source_hardening_s144, test_mc_auth_true_audit_s144t129, tes
 test_perf_tracker_ascii_labels) drop 11 sites, leaving 165 in 136 files. test_lane_log_tail is deliberately NOT converted: its
 docstring holds a real escape (a NUL spelled as a backslash-x00 run that the module means as an escape), which needs a per-site decision.
 
+Seventh slice (same recipe): ten more test modules (test_polled_json_true_audit_s144t223, test_pth204_pth103_pth115_ratchet_s144p539,
+test_pyi_fly_prod_ratchet_s144p216, test_q003_escaped_quote_ratchet_s144p235, test_regex_literal_raw_pattern_ratchet_s144p523,
+test_rewind_catchup_state_writer_atomic_rm258, test_rm361_sr_prompt_sanitize_bypass, test_rm364_prompt_sanitizer_population, which had
+two sites, test_rm830_quoted_path_sweep and test_role_profiles_ascii_item428) drop 11 sites, leaving 154 in 126 files.
+test_rm813_push_gate_mount_spellings is deliberately NOT converted (its raw form would spell a UNC mount path with single
+separators, the same sibling-sweep doubt as core/ports.py), nor are test_retired_agent_prose_s144p445 (a drive-letter
+path) and test_pth123_builtin_open_ratchet_s144p551 (a real escape that needs a per-site decision).
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -110,25 +118,15 @@ _BASELINE = {
     "tests/test_p2w1_dash_a.py": 1,
     "tests/test_p2w4_hw2_e.py": 1,
     "tests/test_p3c23_token_equiv_git_paths_rm861.py": 1,
-    "tests/test_polled_json_true_audit_s144t223.py": 1,
     "tests/test_prompt_sanitize_bypass.py": 6,
     "tests/test_pth123_builtin_open_ratchet_s144p551.py": 1,
-    "tests/test_pth204_pth103_pth115_ratchet_s144p539.py": 1,
-    "tests/test_pyi_fly_prod_ratchet_s144p216.py": 1,
-    "tests/test_q003_escaped_quote_ratchet_s144p235.py": 1,
     "tests/test_queue_loop.py": 1,
     "tests/test_rc_dev_runtime_atomic_write_retry.py": 1,
-    "tests/test_regex_literal_raw_pattern_ratchet_s144p523.py": 1,
     "tests/test_retired_agent_prose_s144p445.py": 1,
-    "tests/test_rewind_catchup_state_writer_atomic_rm258.py": 1,
-    "tests/test_rm361_sr_prompt_sanitize_bypass.py": 1,
-    "tests/test_rm364_prompt_sanitizer_population.py": 2,
     "tests/test_rm813_push_gate_mount_spellings.py": 1,
-    "tests/test_rm830_quoted_path_sweep.py": 1,
     "tests/test_rm876_structural_mount_spellings.py": 2,
     "tests/test_rofl_api_pull.py": 1,
     "tests/test_rofl_extract.py": 1,
-    "tests/test_role_profiles_ascii_item428.py": 1,
     "tests/test_routes_damage_mix_hardening_s144t595.py": 1,
     "tests/test_routes_recordings_hardening_s144.py": 1,
     "tests/test_routes_state_field_typing.py": 1,

@@ -1,4 +1,4 @@
-"""RM-258 family: the rewind catch-up state writer goes through core.polled_json.
+r"""RM-258 family: the rewind catch-up state writer goes through core.polled_json.
 
 ``scripts/rewind_catchup.py`` ``save_state`` hand-rolled the atomic write: a
 destination-derived ``<state>.tmp`` scratch (``with_suffix``), a text-mode
@@ -13,7 +13,7 @@ last_run_at) re-reads it on every dashboard poll, and the weekly
      (WinError 5, a reader holding the destination open) and failed the run.
      core.polled_json retries with a bounded backoff and never leaves its
      scratch file.
-  2. Text mode on Windows rewrites every ``\\n`` as ``\\r\\n``, so the state
+  2. Text mode on Windows rewrites every ``\n`` as ``\r\n``, so the state
      landed on disk CRLF while the serialized payload was LF.
   3. The scratch name came from the destination alone, so two writers shared
      one ``rewind_catchup.state.tmp`` (the RM-261 collision).

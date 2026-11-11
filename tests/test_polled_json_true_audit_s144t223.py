@@ -1,4 +1,4 @@
-"""Lane 8 (true-audit) s144 cycle 223 - core/polled_json.py read and write
+r"""Lane 8 (true-audit) s144 cycle 223 - core/polled_json.py read and write
 contracts, mirrored in oss/win32_atomic_io (the drift guard
 tests/test_oss_win32_atomic_io_drift.py pins the two copies together).
 
@@ -10,7 +10,7 @@ tests/test_oss_win32_atomic_io_drift.py pins the two copies together).
                docstring promises.
   S144-T223-B  atomic_write_json encoded an ensure_ascii=False dump as UTF-8,
                which raises UnicodeEncodeError on a lone surrogate - exactly
-               what json.loads yields for an escaped "\\ud800" - so a
+               what json.loads yields for an escaped "\ud800" - so a
                read-modify-write of such a file crashed the writer. The
                fallback re-serializes with ensure_ascii=True (valid, lossless,
                pure ASCII); every payload that encoded before writes the same
