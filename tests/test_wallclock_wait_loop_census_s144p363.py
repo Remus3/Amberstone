@@ -30,7 +30,7 @@ import re
 
 import pytest
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "ops/launcher/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -132,8 +132,9 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     The title still said "except two named rows" after S144-P-364 converted both rows and emptied ``_ROWS``: a count
     of the dict restated in the prose went stale the day the dict changed (the S144-Q-140 / S144-Q-180 shape). One
     count is KEPT on purpose: "SIX sites" is the dated 2026-11-08 measurement of every wall-clock wait loop before
-    S144-P-363 and S144-P-364 converted them, which no dict holds. "<count> [named] rows" is not a phrase the shared
-    detector reads, so it is pinned here.
+    S144-P-363 and S144-P-364 converted them, which no dict holds. "<count> [named] rows" is not a phrase
+    ``stale_counts`` reads, so it is pinned here through ``local_counts`` (S144-Q-191: "Two NAMED rows" passed the
+    private copy, and "one row per function" turned it red).
     """
     doc = __doc__ or ""
     assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the named rows"
@@ -141,5 +142,5 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     assert not stale, f"the docstring restates a count beyond the dated measurement (drop it, name _ROWS): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name _ROWS): {running}"
-    rows = re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:named\s+)?rows?\b", doc)
+    rows = local_counts(doc, ("rows?",), ("named",))
     assert not rows, f"the docstring restates a row count _ROWS already holds: {rows}"

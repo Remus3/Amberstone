@@ -15,15 +15,15 @@ every file-object open in the tracked non-test ``.py`` and requires each to be o
 Measured over the git index (AST, alias-aware for ``open``): ``_MEASURED_TOTAL`` holds the number of
 file opens and ``_MEASURED_NOT_WITH`` the number that are not ``with`` items, and
 ``test_the_measured_counts_hold`` pins both. Each open that is not a ``with`` item is WITH_NAME,
-FINALLY (tools/det_coach_shadow_report.iter_jsonl) or a ``_NAMED`` row. The changes since the first
-measurement (2026-11-08, s156 lane landing): the 2026-11-07 row had converted tools/p3_ascii_sweep.py's
-``tokenize.tokenize(path.open("rb").readline)`` to a ``with`` and closed the handle
-tools/lcu_push_watcher._open_shared stranded when the ``seek`` after the open raised; S144-Q-123
-moved the agents/ log writers to a shared rotating handler in agents/_supervisor_common.py (-6 +1)
-and gave ops/loop/headless_env.py one open for its refusal-log cap; S144-Q-138 gave
-ops/loop/loop_controller.py two exclusive-create opens; at the s159 landing (2026-11-10) the
-true-audit lane added two ``with`` opens (dashboard/routes_aram_balance.py ``_read_patch``,
-tools/lane_usage_median.py ``load_rows``).
+FINALLY (tools/det_coach_shadow_report.iter_jsonl) or a ``_NAMED`` row. The first measurement
+(2026-11-08, s156 lane landing) already saw the 2026-11-07 row, which converted
+tools/p3_ascii_sweep.py's ``tokenize.tokenize(path.open("rb").readline)`` to a ``with`` and closed
+the handle tools/lcu_push_watcher._open_shared stranded when the ``seek`` after the open raised.
+The changes since: S144-Q-123 moved the agents/ log writers to a shared rotating handler in
+agents/_supervisor_common.py (-6 +1) and gave ops/loop/headless_env.py one open for its
+refusal-log cap; S144-Q-138 gave ops/loop/loop_controller.py two exclusive-create opens; at the
+s159 landing (2026-11-10) the true-audit lane added a ``with`` open to each of
+dashboard/routes_aram_balance.py ``_read_patch`` and tools/lane_usage_median.py ``load_rows``.
 On 2026-11-14 (s165 C10) the MAIN ORDER 2026-11-14 O2/O3 commit 5393cac6a8 added four
 binary-or-text reads, each a ``with`` item closed on every path (ops/loop/lane_backoff.py
 ``tail_cycles``, ops/loop/lane_model_log.py ``start_line_models`` and ``usage_rows``,
@@ -46,7 +46,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import COUNT, beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -290,11 +290,14 @@ def test_the_docstring_restates_no_count_of_the_opens() -> None:
     files", "212 opens in 143 files", "214 opens", each with its "<n> ``with`` items and 16 not" split) and a per-kind
     split ("5 WITH_NAME", "1 FINALLY", "10 NAMED rows in 9 functions"), and ``test_the_measured_counts_hold`` told the
     next lane to update "the docstring and here". A lane that moves an open edits the constants and the prose goes
-    stale (the S144-Q-140 / S144-Q-180 shape). No count is kept: each one restated ``_MEASURED_TOTAL``,
-    ``_MEASURED_NOT_WITH`` or the size of ``_NAMED``, or was a per-kind split the scan derives. The per-change deltas
-    ("-6 +1", "two exclusive-create opens") stay: each is the history of one change, not a total. "<count> [file]
-    opens", "<count> [of them] ``with`` items", "<count> <KIND>" and "<count> [NAMED] rows" are not phrases the
-    shared detector reads, so they are pinned here, and neither constant's value may appear as a bare number.
+    stale (the S144-Q-140 / S144-Q-180 shape). No count is kept. The latest copy restated ``_MEASURED_TOTAL`` and
+    ``_MEASURED_NOT_WITH``; the per-kind split restated the size of ``_NAMED`` or a split the scan derives; the
+    earlier dated copies (the 2026-11-09 re-measure, and the file counts "143 files" and "144 files", which no
+    constant holds) were dropped as history, not as restated pins. The per-change deltas ("-6 +1", "two
+    exclusive-create opens") stay: each is the history of one change, not a total. "<count> [file] opens", "<count>
+    [of them] [are] [not] ``with`` items" and "<count> [named] rows" are read through ``local_counts`` (S144-Q-191:
+    "nine ``_NAMED`` rows" and "sixteen of them are not ``with`` items" passed the private copies); "<count> <KIND>"
+    is pinned here, and neither constant's value may appear as a bare number.
     """
     doc = __doc__ or ""
     for name in ("``_MEASURED_TOTAL``", "``_MEASURED_NOT_WITH``", "``_NAMED``"):
@@ -304,13 +307,14 @@ def test_the_docstring_restates_no_count_of_the_opens() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the constant): {running}"
     # (?<![\w-]): a count starts a word and does not follow a hyphen, so the "07" of "the 2026-11-07 row" is a date.
-    shapes = (
-        rf"(?<![\w-])(?i:{COUNT})\s+(?:file\s+)?opens\b",
-        rf"(?<![\w-])(?i:{COUNT})\s+(?:of\s+them\s+)?``with``\s+items\b",
-        rf"(?<![\w-])(?i:{COUNT})\s+(?:WITH_NAME|FINALLY|NAMED)\b",
-        rf"(?<![\w-])(?i:{COUNT})\s+(?:NAMED\s+)?rows?\b",
-    )
-    restated = [hit for shape in shapes for hit in re.findall(shape, doc)]
+    # S144-Q-191: opens, items and rows through the shared ``local_counts`` shape ("nine ``_NAMED`` rows", "Two named
+    # rows" and "sixteen of them are not ``with`` items" passed the private copies); the per-kind shape stays local.
+    restated = [
+        *local_counts(doc, ("opens",), ("file",)),
+        *local_counts(doc, ("items",), ("of", "them", "are", "not", "with")),
+        *local_counts(doc, ("rows?",), ("named",)),
+        *re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:WITH_NAME|FINALLY|NAMED)\b", doc),
+    ]
     assert not restated, f"the docstring restates a count the constants or _NAMED hold: {restated}"
     values = re.findall(rf"\b(?:{_MEASURED_TOTAL}|{_MEASURED_NOT_WITH})\b", doc)
     assert not values, f"the docstring restates a measured constant's value: {values}"

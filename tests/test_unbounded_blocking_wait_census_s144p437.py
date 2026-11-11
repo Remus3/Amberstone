@@ -26,7 +26,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/", "agents/agent3_testing/suite/")
@@ -174,13 +174,17 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     adds or drops a wait edits the dict and not the prose and the count goes stale (the S144-Q-140 / S144-Q-180 shape).
     No count is kept. "its two ``communicate()`` calls" stays: it describes the out-of-scope test harness, which no row
     and no scan reaches, and the shared detector does not read a count with a code span before its noun. "<count>
-    [named] rows" is not a phrase the shared detector reads, so it is pinned here.
+    [named] rows" and "<count> [blocking] waits" are not phrases ``stale_counts`` reads, so they are pinned here
+    through ``local_counts`` (S144-Q-191: "Two NAMED rows", "fifteen blocking waits", "15 waits" and "6 bare calls"
+    passed this guard).
     """
     doc = __doc__ or ""
     assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the named rows"
-    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "blocking")), ())
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "blocking", "bare")), ())
     assert not stale, f"the docstring restates a count _ROWS already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    rows = re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:named\s+)?rows?\b", doc)
+    rows = local_counts(doc, ("rows?",), ("named",))
     assert not rows, f"the docstring restates a row count _ROWS already holds: {rows}"
+    waits = local_counts(doc, ("waits?",), ("production", "blocking", "unbounded", "bare"))
+    assert not waits, f"the docstring restates a count of the waits _ROWS already holds: {waits}"

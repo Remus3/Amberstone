@@ -38,7 +38,7 @@ import ast
 import re
 from typing import NamedTuple
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
@@ -498,6 +498,6 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     assert not stale, f"the docstring restates a count _ROWS / _UNRESOLVED hold (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    local = re.findall(
-        rf"(?<![\w-])(?i:{COUNT})\s+(?:(?:unguarded|named|worker)\s+)*(?:rows?|threads?|targets?|loops?)\b", doc)
+    # S144-Q-191: the shared shape reads "Two NAMED rows", passes "one thread per loop".
+    local = local_counts(doc, ("rows?", "threads?", "targets?", "loops?"), ("unguarded", "named", "worker"))
     assert not local, f"the docstring restates a count _ROWS / _UNRESOLVED already hold: {local}"

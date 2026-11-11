@@ -27,6 +27,13 @@ local pin in that file). It makes no claim about any census that carries no such
   counts sites needing no row, a filing outside the scan), so only a NEW count fails (S144-Q-187).
 - ``running_counts(doc)``: every "(<n> since" / "(<n> with" parenthetical, ``<n>`` a digit run, case-sensitive: the
   form the p342 docstring's running count held before the S144-Q-181 follow-up.
+- ``local_counts(doc, nouns, qualifiers=...)``: every "<count> [qualifier ...] <noun>" phrase for a guard's OWN nouns
+  ("rows?", "opens", "waits?", each a regex fragment), the whole phrase case-insensitive. Between the count and the
+  noun: any named qualifier, bare or as a code span, or any single-word code span (``_ROWS``). No count is read
+  after a word character, a dot or a hyphen (a date or an id is not a count), and no phrase followed by "per" ("one
+  row per function" is a rule). S144-Q-191: eleven guards kept a private copy of this shape; "Two NAMED rows" passed
+  nine of them (a case-sensitive or missing "named"), "two ``_ROWS`` rows" passed all eleven (a code span stopped
+  the phrase), and nine went red on "one row per function".
 """
 
 from __future__ import annotations
@@ -65,3 +72,10 @@ def beyond_kept(found: list[str], kept: tuple[str, ...]) -> list[str]:
 def running_counts(doc: str) -> list[str]:
     """Return every "(<n> since" / "(<n> with" running-count parenthetical in DOC."""
     return _RUNNING.findall(doc)
+
+
+def local_counts(doc: str, nouns: tuple[str, ...], qualifiers: tuple[str, ...] = ()) -> list[str]:
+    """Return every "<count> [qualifier ...] <noun>" phrase in DOC for a guard's own NOUNS, case-insensitive."""
+    between = "|".join([*map(re.escape, _both_spellings(qualifiers)), r"``[\w.]+``"])
+    shape = rf"(?<![\w.-]){COUNT}\s+(?:(?:{between})\s+)*(?:{'|'.join(nouns)})\b(?!\s+per\b)"
+    return re.findall(shape, doc, flags=re.IGNORECASE)

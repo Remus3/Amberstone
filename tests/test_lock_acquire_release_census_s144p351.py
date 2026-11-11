@@ -36,13 +36,17 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import COUNT, beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
 _RELEASERS = ("release", "unlock")
-# "<count> [named] row(s)": the p439 rows pattern, which the shared detector does not read (S144-Q-190 (a)).
-_ROW_COUNT = re.compile(rf"\b(?i:{COUNT})\s+(?:(?i:named)\s+)*(?i:rows?)\b")
+
+
+def _row_counts(text: str) -> list[str]:
+    """"<count> [named] row(s)" (S144-Q-190 (a)), through the shared ``local_counts`` shape since S144-Q-191."""
+    return local_counts(text, ("rows?",), ("named",))
+
 
 # (file, function) -> (kind, receiver text, why)
 _ROWS = {
@@ -251,13 +255,18 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     assert not kinds, f"the docstring restates a per-kind count _ROWS already holds: {kinds}"
     times = re.findall(r"\bx\d+\b", doc)
     assert not times, f"the docstring restates a per-file row count _ROWS already holds: {times}"
-    rows = _ROW_COUNT.findall(doc)
+    rows = _row_counts(doc)
     assert not rows, f"the docstring restates a row count _ROWS already holds: {rows}"
 
 
 def test_the_row_count_pin_reads_a_restated_row_count() -> None:
-    """S144-Q-190 (a): "nine rows" passed the guard above; the p439 rows pattern now reads it, "named" allowed."""
-    for phrase in ("nine rows", "9 named rows", "Two NAMED rows", "one row"):
-        assert _ROW_COUNT.findall(f"the prose said {phrase} once"), phrase
-    for prose in ("A named row in ``_ROWS``", "a second acquire in a row's function", "rows are keyed by"):
-        assert not _ROW_COUNT.findall(prose), prose
+    """S144-Q-190 (a): "nine rows" passed the guard above; the rows pattern now reads it, "named" allowed.
+
+    S144-Q-191: the shape is the shared ``local_counts``, so a code span before the noun is read and "one row per
+    function", a rule and not a count, passes.
+    """
+    for phrase in ("nine rows", "9 named rows", "Two NAMED rows", "one row", "two ``_ROWS`` rows"):
+        assert _row_counts(f"the prose said {phrase} once"), phrase
+    for prose in ("A named row in ``_ROWS``", "a second acquire in a row's function", "rows are keyed by",
+                  "one row per function"):
+        assert not _row_counts(prose), prose

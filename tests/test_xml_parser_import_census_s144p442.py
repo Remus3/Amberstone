@@ -33,7 +33,7 @@ import re
 
 import pytest
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, iter_repo_files, relative_posix, self_check
 
 # file -> (parser import statements, where the XML comes from). Exact: a new import, or a removed one,
@@ -179,6 +179,6 @@ def test_the_docstring_restates_no_count_of_the_census_rows() -> None:
     assert not stale, f"the docstring restates a count _CENSUS already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    local = re.findall(
-        rf"(?<![\w-])(?i:{COUNT})\s+(?:(?:production|parser)\s+)*(?:files?|modules?|rows?)\b", doc)
+    # S144-Q-191: the shared shape reads "two named rows" and "two ``_CENSUS`` rows" too.
+    local = local_counts(doc, ("files?", "modules?", "rows?"), ("production", "parser", "named"))
     assert not local, f"the docstring restates a count _CENSUS already holds: {local}"

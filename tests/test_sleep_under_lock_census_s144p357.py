@@ -39,7 +39,7 @@ import re
 
 import pytest
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -207,6 +207,6 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     assert not stale, f"the docstring restates a count _ROWS already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    local = re.findall(
-        rf"(?<![\w-])(?i:{COUNT})\s+(?:named\s+)?(?:rows?|throttles?|exceptions?)\b(?!\s+per\b)", doc)
+    # S144-Q-191: the shared shape reads "Two NAMED rows" and "two ``_ROWS`` rows" too.
+    local = local_counts(doc, ("rows?", "throttles?", "exceptions?"), ("named",))
     assert not local, f"the docstring restates a row count _ROWS already holds: {local}"

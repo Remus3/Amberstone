@@ -39,7 +39,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _WILDCARDS = {"", "0.0.0.0", "::", "0:0:0:0:0:0:0:0", "[::]", "::0"}
@@ -229,7 +229,7 @@ def test_the_docstring_restates_no_count_of_the_sanctioned_rows() -> None:
     assert not stale, f"the docstring restates a count beyond the dated measurement (drop it): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    local = re.findall(
-        rf"(?<![\w.-])(?i:{COUNT})\s+(?:(?:production|wildcard|named)\s+)*(?:site|listeners?|binds?|rows?)\b"
-        r"|\b(?i:the only)\b", doc)
+    # S144-Q-191: the shared shape reads "Two NAMED rows" and "two ``SANCTIONED`` rows", and passes "one row per x".
+    local = local_counts(doc, ("site", "listeners?", "binds?", "rows?"), ("production", "wildcard", "named"))
+    local += re.findall(r"\bthe only\b", doc, re.IGNORECASE)
     assert not local, f"the docstring restates a count SANCTIONED already holds: {local}"

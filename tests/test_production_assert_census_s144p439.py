@@ -29,7 +29,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import COUNT, running_counts, stale_counts
+from tests._census_doc_counts import local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/", "agents/agent3_testing/suite/")
@@ -172,5 +172,5 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     assert not stale, f"the docstring restates a count _ROWS already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    rows = re.findall(rf"\b(?i:{COUNT})\s+(?:(?:(?i:production)|``assert``)\s+)*(?i:statements?|asserts?|rows?)\b", doc)
+    rows = local_counts(doc, ("statements?", "asserts?", "rows?"), ("production", "``assert``", "named"))
     assert not rows, f"the docstring restates a row or statement count _ROWS already holds: {rows}"

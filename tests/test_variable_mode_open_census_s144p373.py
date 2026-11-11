@@ -24,7 +24,7 @@ import ast
 import re
 from pathlib import Path
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "docs/_archive/", "agents/agent3_testing/suite/")
@@ -145,5 +145,5 @@ def test_the_docstring_restates_no_count_of_the_named_rows() -> None:
     assert not stale, f"the docstring restates a count _NAMED already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    local = re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:named\s+)?rows?\b", doc)
+    local = local_counts(doc, ("rows?",), ("named",))
     assert not local, f"the docstring restates a row count _NAMED already holds: {local}"

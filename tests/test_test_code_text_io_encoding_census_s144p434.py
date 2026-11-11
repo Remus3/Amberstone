@@ -126,7 +126,9 @@ def test_the_docstring_restates_no_count_of_the_dicts() -> None:
     for name in ("``_BASELINE``", "``_FIXED_THIS_SLICE``"):
         assert name in doc, f"the docstring must point at {name}, which holds what it used to restate"
     kept = ("80 test-code sites", "84 sites", "33 files", "52 sites", "14 sites", "12 sites")
-    stale = beyond_kept(stale_counts(doc, qualifiers=("test-code", "densest", "one-site")), kept)
+    # S144-Q-191: "6 bare calls", "30 converted files" and "nine more files" passed before these three qualifiers.
+    qualifiers = ("test-code", "densest", "one-site", "bare", "converted", "more")
+    stale = beyond_kept(stale_counts(doc, qualifiers=qualifiers), kept)
     assert not stale, f"the docstring restates a count beyond the dated measurements (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
