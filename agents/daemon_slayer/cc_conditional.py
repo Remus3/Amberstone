@@ -537,6 +537,7 @@ class ConditionalCcEntry:
     durations_floor_s: Optional[float] = None
 
     def __post_init__(self) -> None:
+        """Reject a row whose spell, probability, durations, condition or floor is out of range."""
         if self.spell not in ("Q", "W", "E", "R"):
             raise ValueError(
                 f"spell must be Q/W/E/R, got {self.spell!r}"

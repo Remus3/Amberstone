@@ -8,6 +8,9 @@ over the tracked Python: 20 findings in 18 files, every one a dunder method with
 kit, the PKG-owned portable-bundle test) or that another lane branch (lane/ds) or a dated docs/ artifact owns, so they
 stay in ``_BASELINE`` (the baseline only shrinks).
 
+A second slice (S144-P-708, 2026-11-11) documented ``agents/daemon_slayer/cc_conditional.py`` ``__post_init__``
+once no lane branch carried a change to it (``git log main..lane/ds -- <file>`` empty); the baseline is now 6 files.
+
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
 """
 from __future__ import annotations
@@ -35,7 +38,6 @@ _BASELINE = {
     "ops/fleet_kit/fleet_secrets.py",              # vendored kit
     "ops/fleet_kit/fleet_suite_gate.py",           # vendored kit
     "tests/test_build_portable_bundle_pkg.py",     # PKG-owned (main session)
-    "agents/daemon_slayer/cc_conditional.py",      # lane/ds carries an unlanded change to it
     "docs/_rescore/tally.py",                      # dated docs/ artifact, not code
     "docs/_rsc_score/tally_ab.py",                 # dated docs/ artifact, not code
 }
