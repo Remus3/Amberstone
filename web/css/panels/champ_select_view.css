@@ -1773,7 +1773,12 @@
   padding: 4px 6px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-left: 3px solid #2c6a3c;
+  /* S144-U-337: the stripe is a --good tint over the row's own rest fill,
+   * in each theme's own hue, 3.16 - 3.60:1 on it (WCAG 1.4.11) and still
+   * dimmer than the full var(--good) stripe the hover draws - not one raw
+   * #2c6a3c on every theme at 2.37 - 2.80:1. Pinned by
+   * tests/snapshot_panels/test_champ_select_counter_stripe.py. */
+  border-left: 3px solid color-mix(in oklab, var(--good) 60%, var(--surface-2));
   border-radius: 4px;
   min-height: var(--hit-min);
 }
