@@ -113,6 +113,14 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
 * S144-D-489: the same holds for a cooldown named earlier in the sentence.
 * S144-D-490: the live pin records the one 16.22.1 read the sentence rule
   changes (Zeri E).
+* S144-D-491..493: a timer span starts at its last "reset"; a cooldown cut
+  is read in every verb form of "reduce", in either order.
+* S144-D-494: in the reverse order the cooldown must be the subject of the
+  cut, so "On cooldown, damage taken is reduced." is no cooldown reset.
+* S144-D-495: the forward order never reads a cooldown named as a state
+  ("while Q is on cooldown").
+* S144-D-496: a refunded or halved cooldown is a cut (Illaoi R, "Harsh
+  Lesson's cooldown is halved").
 
 Every example in those comments was also read against the 16.22.1 kit
 text (``champion_abilities.json``): the guard checks the registry kind, the
@@ -504,10 +512,34 @@ _COOLDOWN = re.compile(r"cool[\s-]*down", re.I)
 # ("reduced", "reducing") and in either order within one sentence ("cooldown
 # is reduced"); the stat noun "cooldown reduction" is not one.
 _REDUCE = r"\breduc(?:e[sd]?|ing)\b"
+# S144-D-496, decided: a refunded or halved cooldown is a cut too ("cooldown
+# is refunded", "refunds 40% of the ability's total cooldown", "cooldown is
+# halved"). "lower" is not: "if its current cooldown is lower than 4 seconds"
+# (Ekko R) is a condition.
+_CUT = rf"(?:{_REDUCE}|\brefund(?:s|ed|ing)?\b|\bhalv(?:e[sd]?|ing)\b)"
+# S144-D-495, decided: a cooldown named as a STATE ("while Q is on cooldown",
+# "placed on a 3-second cooldown") is not the object of a cut, so the forward
+# order never reads past one.
+_STATE_COOLDOWN = (
+    r"\b(?:on|off)\s+(?:(?:a|an|the|its|his|her|their|full|[\d.]+-second)\s+)*"
+    + _COOLDOWN.pattern
+)
+# S144-D-494, decided: in the reverse order the cooldown is the subject of the
+# cut. The verb follows it directly ("cooldown is reduced", "cooldown, reduced")
+# or after an "of" phrase ("cooldowns of Ezreal's abilities, including Mystic
+# Shot's, are reduced") or an "and" noun with a plural verb ("cooldown and
+# cast time are reduced"). "On cooldown, damage taken is reduced." is no cut.
+_NOT_IS = rf"(?:(?!\b(?:is|are)\b){_SPAN})"
+_COOLDOWN_SUBJECT = (
+    rf"{_COOLDOWN.pattern}s?(?:\s+of\b{_NOT_IS}*?"
+    r"|\s+and\b(?:(?!\b(?:is|are)\b)[^.,])*?(?=\s+are\b))?"
+    rf",?\s+(?:(?:is|are)\s+)?{_CUT}"
+)
 _DUEL_KIT_WORDING = {
     "RESET": re.compile(
-        rf"\breset|\brecast|{_REDUCE}{_SPAN}*{_COOLDOWN.pattern}"
-        rf"|{_COOLDOWN.pattern}{_SPAN}*{_REDUCE}",
+        rf"\breset|\brecast"
+        rf"|{_CUT}(?:(?!{_STATE_COOLDOWN}){_SPAN})*{_COOLDOWN.pattern}"
+        rf"|{_COOLDOWN_SUBJECT}",
         re.I,
     ),
     # S144-D-483: "health" is not a heal.
@@ -847,10 +879,11 @@ class FullRosterAxisComments(unittest.TestCase):
             with self.subTest(planted=planted):
                 self.assertIsNone(_cooldown_reset(planted))
 
-    def test_reduce_forms_change_three_live_reset_rows(self):
+    def test_cut_wording_changes_four_live_reset_rows(self):
         # S144-D-492: against the old "reduces? ... cooldown" wording, the
         # 16.22.1 RESET rows whose read changes. A new hit is re-read. A BASE
         # row is tied to no one ability, so it has no kit text to read.
+        # S144-D-496: Illaoi R ("Harsh Lesson's cooldown is halved") joins.
         old = re.compile(r"\breset|\brecast|\breduces? [^.]*cooldown", re.I)
         rows = sorted(
             (champ, entry.source)
@@ -864,7 +897,96 @@ class FullRosterAxisComments(unittest.TestCase):
             kit = _strip_attack_timer_resets(_kit_text(champ, slot))
             if (old.search(kit) is None) != (_DUEL_KIT_WORDING["RESET"].search(kit) is None):
                 changed.append((champ, slot))
-        self.assertEqual(changed, [("Diana", "E"), ("Ezreal", "Q"), ("Vayne", "R")])
+        self.assertEqual(
+            changed, [("Diana", "E"), ("Ezreal", "Q"), ("Illaoi", "R"), ("Vayne", "R")]
+        )
+
+    def test_reverse_order_reads_a_cooldown_subject_only(self):
+        # S144-D-494, decided: the cooldown is the subject of the cut.
+        for planted in (
+            "Q's cooldown is reduced by 2 seconds.",
+            "The cooldown of Deathbringer Stance is reduced by 1 second.",
+            "The cooldowns of Ezreal's abilities, including Mystic Shot's, are"
+            " reduced by 1.5 seconds.",
+            "Its cooldown and cast time are reduced.",
+            "Q's cooldown, reduced to 1 second.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+        for planted in (
+            "On cooldown, damage taken is reduced.",
+            "While Q is on cooldown, its damage is reduced.",
+            "Q has a 5 second cooldown and its damage is reduced.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+
+    def test_forward_order_skips_a_state_cooldown(self):
+        # S144-D-495, decided: "on cooldown" names a state, not the object.
+        for planted in (
+            "Reduces damage taken while Q is on cooldown.",
+            "Damage is reduced, and Q is placed on a 3-second cooldown.",
+            "Reduces mana costs while off cooldown.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+        for planted in (
+            "Reduces Q's current cooldown by 1 second.",
+            "Reduces, based on level, Q's cooldown.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+
+    def test_refund_and_halve_are_cuts(self):
+        # S144-D-496, decided: a refunded or halved cooldown is a cut; a
+        # cooldown "lower than" a number is a condition.
+        for planted in (
+            "Q's cooldown is refunded.",
+            "Refunds 40% of the ability's total cooldown.",
+            "Harsh Lesson's cooldown is halved.",
+            "Its cooldown and mana cost are refunded.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+        for planted in (
+            "Refunds 50% of the mana cost.",
+            "Its mana cost is halved. Q has a 5 second cooldown.",
+            "If its current cooldown is lower than 4 seconds, Ekko appears.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+
+    def test_cut_wording_changes_twelve_live_kits(self):
+        # S144-D-494..496: against the S144-D-492 wording, every 16.22.1 kit
+        # whose read changes. 494 and 495 drop none; 496 adds the refunded and
+        # halved cooldowns. A new hit is re-read.
+        cooldown = _COOLDOWN.pattern
+        old = re.compile(
+            rf"\breset|\brecast|{_REDUCE}{_SPAN}*{cooldown}|{cooldown}{_SPAN}*{_REDUCE}",
+            re.I,
+        )
+        patch = (_PATCH_ROOT / "current.txt").read_text(encoding="utf-8").strip()
+        raw = json.loads(
+            (_PATCH_ROOT / patch / "champion_abilities.json").read_text(encoding="utf-8")
+        )
+        kits = sorted((champ, slot) for champ, slots in raw["data"].items() for slot in slots)
+        self.assertGreaterEqual(len(kits), 600)
+        gained, dropped = [], []
+        for champ, slot in kits:
+            kit = _strip_attack_timer_resets(_kit_text(champ, slot))
+            was = old.search(kit) is not None
+            now = _DUEL_KIT_WORDING["RESET"].search(kit) is not None
+            if was != now:
+                (dropped if was else gained).append(f"{champ} {slot}")
+        self.assertEqual(dropped, [])
+        self.assertEqual(
+            gained,
+            [
+                "Fiddlesticks W", "Gnar Q", "Illaoi R", "Janna E", "Kaisa W",
+                "Leblanc Q", "LeeSin W", "Nasus R", "Nautilus Q", "TahmKench W",
+                "Udyr P", "Vex E",
+            ],
+        )
 
 
 def _score_lists(src: str) -> tuple[list[str], list[str]]:
