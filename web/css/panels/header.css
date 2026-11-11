@@ -1813,12 +1813,17 @@ body[data-view="lobby"]          #home-overlay { display: none; }
   border: 1px solid var(--info-soft);
 }
 .lobby-members-list .lobby-member-row + .lobby-member-row { margin-top: 4px; }
+/* S144-U-306: the name wraps inside its column, no ellipsis. Measured
+ * headless before: the fixture's own "SamplePlayer" was cut 5 px at
+ * 1366x768 and 31 px at 1280x720, a 16-character game name 41 / 67 px,
+ * with no title to read the cut letters. Pinned by
+ * tests/snapshot_panels/test_lobby_party_name_whole_text.py. */
 .lobby-member-name {
   font-weight: 800;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
   /* UI scale v2.1: 15 -> --fs-sm (18). */
   font-size: var(--fs-sm);
 }
