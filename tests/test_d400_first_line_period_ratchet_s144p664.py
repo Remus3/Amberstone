@@ -133,6 +133,12 @@ by nothing, and no lane branch changes it. What is left is all frozen (app/, lcu
 rc_supervisor), the ds lane's agents/daemon_slayer/matchup.py, and the PKG-owned
 tests/test_run_packaged_smoke_updater_pkg6b.py.
 
+Twentieth slice (S144-P-688): agents/daemon_slayer/matchup.py ``_can_full_combo`` (its summary was a question)
+reads "report whether ..." and its return annotation, a stale ``tuple[bool, int]`` over a three-tuple, is corrected
+(tests/test_matchup_can_full_combo_annotation_s144p688.py), 1 site, so the baseline is now 13 sites in 10 files.
+Annotation and docstring text only; no lane branch changes the file. What is left is all frozen (app/, lcu_client,
+rc_dev_runtime, rc_supervisor) or PKG-owned (tests/test_run_packaged_smoke_updater_pkg6b.py).
+
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO
 config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -159,7 +165,6 @@ _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks: a new finding fails, and an entry that stops offending (or
 # offends less) fails test_baseline_is_exact.
 _BASELINE = {
-    "agents/daemon_slayer/matchup.py": 1,
     "app/__init__.py": 1,
     "app/_game_lifecycle.py": 2,
     "app/_health_monitor.py": 1,

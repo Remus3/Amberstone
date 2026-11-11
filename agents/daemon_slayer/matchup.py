@@ -207,8 +207,8 @@ def _can_full_combo(
     mode: str,
     resolved_sequence: Sequence[str],
     snapshot: DataSnapshot,
-) -> tuple[bool, int]:
-    """Mana gate: does the attacker have the mana to cast every combo token?
+) -> tuple[bool, int, bool]:
+    """Mana gate: report whether the attacker can afford every combo token.
 
     Walks ``mana_sim.compute_mana_bounded_combo`` over the EXACT sequence the
     burst scored (passed in so the two agree 1:1). A manaless / energy champion
