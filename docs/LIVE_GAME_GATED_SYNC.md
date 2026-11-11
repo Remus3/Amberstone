@@ -6768,6 +6768,28 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   and on RM-31's operator scope, never on this log alone.
 - **G7-13** (was G13) E2 umbrella: the DS 3-game live-flip pass (operator-played; rides the gate
   sessions above).
+  **RAIL YIELD RE-CHECK 2026-11-11 (lane 9 s144 cycle 156, S144-G-151 slice (a); source read at
+  `79f73eaf7`; no game up, :8888 empty and :2999 refused; NOT a tick).** The pass's only rail is
+  the verdict log `tools/live_flip_watcher.py` appends to (`_VERDICT_JSONL`,
+  `ops/audit/ds_perm_swarm/report/live_verdict.jsonl`, gitignored, read-only in the main
+  checkout: sha256 prefix `7b31c868cc07a578`, 17260 bytes, last write 2026-08-02). Census: 88
+  rows, 0 unparseable, every row carries only `champ` / `mode` / `preset` / `enemies` / `verdict`
+  (no timestamp) and every `verdict` only `flip_ready` / `check` / `n_moved` (no `baked` key);
+  `verdict.n_moved` is 0 in all 88. By champion: 38 `Unknown` (all mode `sr`, preset `tank`),
+  then Vayne 12, Caitlyn 10, Aurora 7, Twitch 5, Varus 5, Kaisa 3, Aphelios 3, LeeSin 2,
+  MissFortune 1, Karthus 1, Quinn 1. By mode: sr 50, aram 30, arena 8; 4 rows (all arena) have
+  no enemies. No row is for a base-report champion (KSante / Briar / Ezreal / Nilah); the one row
+  for a champion baked anywhere is Quinn (aram, preset `tank`), who is baked only in the
+  `bruiser/` and `squishy/` reports, with DSP11 burst / dps, DSV3 and that report's DSP8 moved.
+  WHY ALL 88 ARE NON-EVIDENCE: every row predates the S144-T-707 fix (`99b83193e`, 2026-11-09).
+  The watcher live on 2026-08-02 (`c9ee9c557`) took the n_moved-0 branch whenever
+  `base.get(champ)` was None, so it wrote `n_moved` 0 for any champion missing from the base
+  report; since no row here is a base champion, every 0 in this log means "not in the base
+  report", never "no seam moves". The Quinn row is exactly that case: today's `_verdict_for`
+  reads Quinn from the `squishy/` report and, run read-only at HEAD, returns `baked` true and
+  `n_moved` 3 (DSP11 burst / dps and DSV3; the DSP8 entry dropped because the tank comp row is
+  missing). E2 therefore has 0 of 3 games. The stale baked input (slice (b)) and the seam
+  transport per surface (slice (c)) are separate rows of S144-G-151.
 - **G7-14** (was G14) OQ1/R55 sustained-fraction calibration: replace the 0.5 design midpoint with a
   measured average-current-HP-over-fight. **lolmath baseline is IMPOSSIBLE - the site is parked
   (302 -> ww1.lolmath.com, connection refused)**, so this must be measured from RC's own corpus. The
