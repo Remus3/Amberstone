@@ -68,6 +68,20 @@ L16 ANCHOR (armor 70 / mr 50 / max_hp 2050 / bonus_hp 1450), each axis grounded:
 The profile SCALES with level by each axis' representative-set growth ratio to
 L16 (``scaled(base, per, level) / scaled(base, per, 16)``), so a lower-level call
 gets a correspondingly lower squishy target and L16 returns the anchor exactly.
+L17 / L18 extrapolate ABOVE the anchor on the same curve (armor 74.4 / 78.9).
+Measured consequence (true-audit 2026-11-11): because the anchor sits at L16,
+the target actually delivered INSIDE the L12-13 deletion window the armor
+rationale cites is armor 53.6 / 57.5, not 70. This is recorded, not changed:
+moving the anchor re-ranks every mapped burst carry, a scorer-policy change
+outside a hardening pass.
+
+Level contract: ``int(level)`` then clamp to [1, 18] - a fractional level
+TRUNCATES exactly as the caller's ``rank_for`` request body does
+(``"level": int(level)``), so the swapped target and the request describe the
+same level; a level ``int()`` cannot coerce (None, NaN, inf, junk text) raises
+the exception class ``int()`` raises - the class ``rank_for``'s own
+``int(level)`` would raise, surfaced here first because the carry branch calls
+this before ``rank_for`` - never a silent default target.
 
 ``mode`` is accepted for parity with the chokepoint (and future per-mode
 calibration) but is currently unused: a squishy carry is squishy in every mode,
