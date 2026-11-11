@@ -822,17 +822,13 @@ body[data-view="replay"]         #view-replay { display: block; }
 body[data-view="replay"] #view-replay { display: flex; flex-direction: column; }
 /* Hide the home overlay when a non-default view is active. (E11: the
  * inline #lobby-overlay strip was removed; #view-lobby is the sole
- * lobby surface, so only #home-overlay needs suppressing here.) */
-body[data-view="session"]        #home-overlay,
-body[data-view="history"]        #home-overlay,
-body[data-view="historical-pgr"] #home-overlay,
-body[data-view="user-builds"]    #home-overlay,
-body[data-view="settings"]       #home-overlay,
-body[data-view="replay"]         #home-overlay,
-body[data-view="last-match"]     #home-overlay,
-body[data-view="active-match"]   #home-overlay,
-body[data-view="champ-select"]   #home-overlay,
-body[data-view="lobby"]          #home-overlay { display: none; }
+ * lobby surface, so only #home-overlay needs suppressing here.)
+ * S144-U-313: the complement of the one view that shows it, not a list
+ * of the others. The old per-view list missed build-insights, so a live
+ * client-mode Home (renderHomePanel had removed `hidden`) stayed drawn
+ * beside Build Insights until the next state poll. Guard:
+ * tests/snapshot_panels/test_home_overlay_off_home_views.py. */
+body:not([data-view="home"]) #home-overlay { display: none; }
 /* E11: the body[data-view="lobby"] #lobby-overlay mutex was removed with
  * the #lobby-overlay element itself (the dedicated #view-lobby is the
  * sole lobby surface now). */

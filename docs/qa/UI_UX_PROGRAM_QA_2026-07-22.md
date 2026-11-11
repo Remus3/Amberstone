@@ -2700,3 +2700,16 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Pin: new `tests/snapshot_panels/test_home_overlay_aria_hidden.py`, 3 tests: exposed after boot; still exposed after the not-shown branch ran (precondition: the `hidden` class was added); hidden (`display: none`, `aria-hidden="true"`) on `#history` and exposed again back on `#home`. Each exposed check also reads the CDP AX tree for the cards. Red on the old code: 3 of 3.
 - `tests/guard_data/web_live_half/js_main.txt` re-captured (main.js).
 - Not changed: `index.html` still ships `aria-hidden="true"` for the cold-load frame before main.js runs (applyView re-syncs it at boot).
+
+### S144-U-313 - the Home panel is off screen on every view but Home, Build Insights included, instead of staying drawn beside Build Insights after a live client-mode Home until the next state poll (s144 uiux cycle 305)
+
+- Filed by cycle 304's verifier (SHOULD-FIX, structure). MEASURED headless before the fix (`/?ui_mock=1&mode=sr#home`, 1920x920, the `hidden` class removed as `renderHomePanel` does on a live client-mode Home): with `body[data-view]` set to each VIEW_IDS entry in turn, `#home-overlay` computed `display: none` on ten of the eleven non-Home views and `flex` on `build-insights`; a real `#build-insights` hash navigation left it `display: flex`, `aria-hidden="false"` (S144-U-312's applyView re-sync faithfully exposed the leaked panel) right after the router's hashchange handler. `header.css` hid the panel with an enumerated per-view list that never gained `build-insights`; the `hidden` class is only re-added by the next state poll's `renderHomePanel`.
+- RULING: the hide rule is the complement of the one view that shows the panel - `body:not([data-view="home"]) #home-overlay { display: none; }` - not a list of the others, so a view added to VIEW_IDS later cannot leak it. Same specificity (1,1,1) as each old selector; it never matches on Home, so `home.css` `body[data-view="home"] .home-overlay { display: flex !important; }` is untouched, and `<body data-view="home">` at load keeps the cold frame unchanged. Rejected: appending `build-insights` to the list (the enumeration is what leaked) and re-adding `hidden` in applyView (JS would then duplicate a CSS decision and the overlay-shell rule would drift from it).
+- 5-phase audit (headless Chromium, computed values, 1920x920; independent verifier MUST-FIX: none):
+  - STRUCTURE: Build Insights is the only main column on its view; Home unchanged.
+  - TYPOGRAPHY: not touched.
+  - HIT-TARGETS: the launcher tiles, mode tabs and RECENT cards no longer sit, focusable, beside Build Insights.
+  - ASCII: 0 non-ASCII bytes added, 0 CR in every touched file; `tools/web_ascii_sweep.py --dry-run` 0 comment-span glyphs.
+  - HIERARCHY: one view per screen again.
+- Pin: new `tests/snapshot_panels/test_home_overlay_off_home_views.py`, 2 tests: every non-Home VIEW_IDS entry (parsed from `web/js/lib/state.js`, anchored) computes `display: none` with `hidden` removed while Home still shows it; a `#build-insights` navigation from a shown Home leaves the panel `display: none`, `aria-hidden="true"` before any poll (precondition: `hidden` still off). Red on the old code: 2 of 2.
+- `tests/guard_data/web_live_half/css_header.txt` re-captured (header.css).
