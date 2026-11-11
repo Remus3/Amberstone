@@ -613,7 +613,7 @@
    "persistence": "SUSTAINED",
    "magnitude": 0.55,
    "conditional": false,
-   "source_quote": "Jack In The Box sits dormant up to 60s, fears and slows enemies who enter, denying brush and jungle paths"
+   "source_quote": "Jack In The Box becomes stealthed after arming over 2 seconds, lasting for up to 40 (+ 10% AP) seconds, and springs out upon enemy contact, fearing nearby enemies, rooting them and reducing their movement speed, denying brush and jungle paths"
   },
   {
    "champion": "Shyvana",

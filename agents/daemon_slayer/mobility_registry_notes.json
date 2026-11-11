@@ -298,7 +298,7 @@
    "duration_s": 0.0,
    "charges": 1,
    "conditional": true,
-   "source_quote": "Braum leaps to a target allied champion or minion, granting the target Armor and Magic Resistance for a few seconds on arrival. Requires an allied champion or minion target within 650 units."
+   "source_quote": "Braum dashes to put himself between the target ally and the closest visible enemy champion, granting himself and the ally bonus armor and bonus magic resistance for 3 seconds on arrival. Requires an allied champion or minion target within 650 units."
   },
   {
    "champion": "Briar",

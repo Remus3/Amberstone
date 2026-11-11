@@ -64,7 +64,7 @@
    "scope": "SINGLE",
    "magnitude": 0.5,
    "conditional": false,
-   "source_quote": "Braum W Stand Behind Me: leaps to a target allied champion; the ally gains bonus Armor and Magic Resist for a few seconds"
+   "source_quote": "Braum W Stand Behind Me: dashes to put himself between the target ally and the closest visible enemy champion, and upon arrival grants himself and the ally bonus armor and bonus magic resistance for 3 seconds"
   },
   {
    "champion": "Fiora",

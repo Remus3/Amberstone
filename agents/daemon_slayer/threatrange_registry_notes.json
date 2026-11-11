@@ -3664,7 +3664,7 @@
    "kind": "BURST",
    "magnitude": 0.5,
    "conditional": true,
-   "source_quote": "Unseen Threat passive auto empowered when exiting brush, deals bonus magic damage + slow; conditional: gained whenever the enemy loses sight of him"
+   "source_quote": "Unseen Threat empowers his next basic attack against an enemy champion to deal bonus magic damage and slow them by 25% for 2 seconds; conditional: gained whenever the enemy loses sight of him or he activates Void Assault"
   },
   {
    "champion": "Khazix",

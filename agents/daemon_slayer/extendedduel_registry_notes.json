@@ -910,7 +910,7 @@
    "cadence": "SUSTAINED",
    "magnitude": 0.6,
    "conditional": false,
-   "source_quote": "Lightning Rush: Kennen transforms into a ball of electricity gaining 100% bonus attack speed and energizing his next 5 attacks to each apply a mark of the storm"
+   "source_quote": "Lightning Rush recast: Kennen ends Lightning Rush to gain bonus attack speed and be allowed to exceed the attack speed cap by the amount gained for 4 seconds"
   },
   {
    "champion": "Kennen",

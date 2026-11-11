@@ -1252,7 +1252,7 @@
    "range_band": "RANGED",
    "magnitude": 0.3,
    "conditional": false,
-   "source_quote": "Q Bouncing Blades bounces to nearby targets applying marks; partial wave chip"
+   "source_quote": "Q Bouncing Blade throws a Dagger that deals magic damage and can bounce to up to two additional visible nearby enemies; partial wave chip"
   },
   {
    "champion": "Katarina",
@@ -1333,7 +1333,7 @@
    "range_band": "MELEE",
    "magnitude": 0.45,
    "conditional": false,
-   "source_quote": "E Lightning Rush turns Kennen into lightning for 2 seconds, moving through the wave and applying marks and damage to all minions he passes through"
+   "source_quote": "E Lightning Rush turns Kennen into lightning for 2 seconds with 100% bonus movement speed, dealing magic damage to enemies he passes through, reduced to 65% against non-champions, as he runs through the wave"
   },
   {
    "champion": "Khazix",

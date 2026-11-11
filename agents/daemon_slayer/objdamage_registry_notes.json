@@ -190,7 +190,7 @@
    "scope": "MONSTER",
    "magnitude": 0.8,
    "conditional": false,
-   "source_quote": "Royal Maelstrom deals true damage against large monsters and epic objectives, dramatically increasing jungle clear and objective damage"
+   "source_quote": "Royal Maelstrom deals 150% damage to monsters; each slash deals physical damage, increased by the target's missing health, raising jungle clear and objective damage"
   },
   {
    "champion": "Blitzcrank",
