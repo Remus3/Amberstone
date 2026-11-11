@@ -208,3 +208,84 @@ test("syncFor and syncText never throw on junk", () => {
 test("the status path is ops/loop/control/inbox_status.json", () => {
   assert.deepEqual(s.STATUS_REL, ["ops", "loop", "control", "inbox_status.json"]);
 });
+
+// ------------------------------------------- S144-T-964..967 hardening ------
+
+test("S144-T-964: an updated stamp far in the FUTURE is no signal, never live stale numbers", () => {
+  // A clock-skewed or junk stamp used to clamp its age to zero and render LIVE
+  // until real time caught up - for a year-9999 stamp, forever.
+  assert.equal(line(status({ updated: iso(NOW + 601), task_eta_s: 300 })), "Sync: no signal [?]");
+  assert.equal(line(status({ updated: "9999-12-31T23:59:59+00:00" })), "Sync: no signal [?]");
+});
+
+test("S144-T-964: an updated stamp slightly ahead of the clock is still live", () => {
+  const got = line(status({ updated: iso(NOW + 600), task_eta_s: 300 }), { tickS: 300 });
+  assert.equal(got, "Sync: Running Session [1m/5m][0/120]");
+});
+
+test("S144-T-965: a stamp that is not an ISO-8601 date-time with an offset is unreadable", () => {
+  // Date.parse alone read these as real instants: a free-form date and an
+  // offset-less date-time in the HOST's local zone, "1" as the year 2001, and
+  // February 30 rolled over into March. The kit writer always emits an offset.
+  const local = new Date(NOW * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  const naive = local.getFullYear() + "-" + pad(local.getMonth() + 1) + "-" +
+    pad(local.getDate()) + "T" + pad(local.getHours()) + ":" + pad(local.getMinutes()) + ":00";
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const freeForm = months[local.getMonth()] + " " + local.getDate() + " " + local.getFullYear() +
+    " " + pad(local.getHours()) + ":" + pad(local.getMinutes());
+  for (const junk of [naive, freeForm, "1", "2026", "2026-10-03", "2026-02-30T12:00:00Z",
+    "2026-10-03T12:61:00Z", "2026-10-03T12:00:00+25:00", " 2026-10-03T12:00:00Z"]) {
+    assert.equal(line(status({ updated: junk })), "Sync: no signal [?]", junk);
+  }
+});
+
+test("S144-T-965: the kit's own stamp shapes still parse (offset, Z, fraction)", () => {
+  // fleet_headless._iso: isoformat(timespec="seconds") on an aware datetime.
+  const off = "2026-10-03T05:59:50-06:00"; // NOW - 10 s
+  assert.equal(line(status({ updated: off, task_eta_s: 300 })), "Sync: Running Session [1m/5m][0/120]");
+  assert.equal(line(status({ updated: "2026-10-03T11:59:50Z", task_eta_s: 300 })),
+    "Sync: Running Session [1m/5m][0/120]");
+  assert.equal(line(status({ updated: "2026-10-03T11:59:50.123456+00:00", task_eta_s: 300 })),
+    "Sync: Running Session [1m/5m][0/120]");
+});
+
+test("S144-T-965: the strict stamp rule covers every stamp field, not just updated", () => {
+  // task_started, next_tick and cap_frees_at go through the same reader.
+  assert.equal(line(status({ task_started: "Oct 3 2026", task_eta_s: 300 })),
+    "Sync: Running Session [?/5m][0/120]");
+  assert.equal(line(status({ state: "limit", task: "Turn Limit Reached",
+    cap_frees_at: "2026-10-03T16:00:00", runs_in_window: 120 })),
+  "Sync: Turn Limit Reached [?][120/120]");
+  // A day past the month's end (V8 rolls September 31 over to October 1) is
+  // unreadable too, not "frees now".
+  for (const junk of ["2026-09-31T16:00:00Z", "2025-02-29T16:00:00Z"]) {
+    assert.equal(line(status({ state: "limit", task: "Turn Limit Reached",
+      cap_frees_at: junk, runs_in_window: 120 })),
+    "Sync: Turn Limit Reached [?][120/120]", junk);
+  }
+  // A leap day in a leap year is a real date (past, so it frees now).
+  assert.equal(line(status({ state: "limit", task: "Turn Limit Reached",
+    cap_frees_at: "2024-02-29T00:00:00Z", runs_in_window: 120 })),
+  "Sync: Turn Limit Reached [0m][120/120]");
+});
+
+test("S144-T-966: absurd spans and counts render a question mark, never an unbounded tail", () => {
+  // The renderer never ellipsizes the tail, so "2.77e+296HR" or "1e+21" used
+  // to blow the row width.
+  assert.equal(line(status({ task_eta_s: 1e300, runs_in_window: 1e21, runs_cap: 1e300 })),
+    "Sync: Running Session [1m/?][?/?]");
+  assert.equal(s.formatSpan(999 * 3600, "floor"), "999HR");
+  assert.equal(s.formatSpan(1000 * 3600, "floor"), "?");
+  assert.equal(s.formatSpan(999 * 3600 + 1, "ceil"), "?");
+  assert.equal(line(status({ runs_in_window: 99999, runs_cap: 100000, task_eta_s: 60 })),
+    "Sync: Running Session [1m/1m][99999/?]");
+});
+
+test("S144-T-967: an absurd tick interval falls back to the default, never stale forever", () => {
+  // A junk roster tick_s used to widen the 2x-tick freshness window without
+  // bound, so a dead tree's last numbers rendered live for days.
+  assert.equal(line(status({ updated: iso(NOW - 3 * 3600) }), { tickS: 1e12 }), "Sync: no signal [3HR]");
+  const day = line(status({ updated: iso(NOW - 3 * 3600), task_eta_s: 60 }), { tickS: 86400 });
+  assert.ok(day.startsWith("Sync: Running Session"), day);
+});

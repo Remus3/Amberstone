@@ -22,9 +22,16 @@
  *   Sync: attended only
  *
  * NO SIGNAL is total: an absent file, unparseable JSON, a wrong schema, an
- * unknown state, an unreadable `updated` stamp, or a file older than 2x the
- * tree's tick interval all render "no signal" - never the stale numbers the
- * file still carries.
+ * unknown state, an unreadable `updated` stamp, a file older than 2x the
+ * tree's tick interval, or one stamped more than 2x the tick AHEAD of the
+ * clock all render "no signal" - never the stale numbers the file still
+ * carries.
+ *
+ * A stamp is readable only as the kit writes it (fleet_headless._iso, an
+ * aware datetime's isoformat): YYYY-MM-DDTHH:MM[:SS[.frac]] plus Z or
+ * +-HH:MM, on a real calendar date. Date.parse alone also accepts
+ * free-form dates and reads an offset-less date-time in the HOST's local
+ * zone, so a stamp's meaning would depend on the machine (S144-T-965).
  */
 
 const STATUS_REL = ["ops", "loop", "control", "inbox_status.json"];
@@ -33,6 +40,15 @@ const SCHEMA = 1;
 const DEFAULT_TICK_S = 300;
 const MAX_TASK_CHARS = 24;
 const UNKNOWN = "?";
+// The renderer ellipsizes the task, never the tail, so every number in the
+// tail is bounded: a span past 999 hours or a count past 5 digits is junk and
+// renders "?" (S144-T-966). A tick past a day is not a tick (S144-T-967).
+const MAX_SPAN_S = 999 * 3600;
+const MAX_COUNT = 99999;
+const MAX_TICK_S = 86400;
+
+const ISO_STAMP =
+  /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 // The basic name per state, used when the file carries no usable task name.
 const DEFAULT_TASK = {
@@ -53,16 +69,32 @@ function finiteOrNull(v) {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
-/** Epoch SECONDS from an ISO-8601 string, or null. */
+/**
+ * Epoch SECONDS from an ISO-8601 date-time WITH an offset, or null. The shape
+ * is gated first; Date.parse then rejects an out-of-range month, hour,
+ * minute, second or offset itself (NaN, as ECMA-262 requires for illegal
+ * element values), but V8 rolls an out-of-range DAY over (September 31 reads
+ * as October 1), so the day is checked against its month here.
+ */
 function isoToS(v) {
-  if (typeof v !== "string" || v.trim() === "") return null;
+  if (typeof v !== "string") return null;
+  const m = ISO_STAMP.exec(v);
+  if (m === null) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month >= 1 && month <= 12 && day > new Date(Date.UTC(year, month, 0)).getUTCDate()) {
+    return null;
+  }
   const ms = Date.parse(v);
   return Number.isFinite(ms) ? ms / 1000 : null;
 }
 
 function countOrNull(v) {
   const n = finiteOrNull(v);
-  return n === null || n < 0 ? null : Math.floor(n);
+  if (n === null || n < 0) return null;
+  const c = Math.floor(n);
+  return c > MAX_COUNT ? null : c;
 }
 
 /** Printable ASCII only, capped. An empty result is null. */
@@ -79,11 +111,11 @@ function cleanTask(v) {
  * mode "floor" for time already spent (never overstate progress), "ceil" for a
  * total or a countdown (never understate what is left). The unit is decided on
  * the ROUNDED minute count, so a ceil'd 119.5m reads "2HR", never "120m".
- * Absent, negative or non-finite -> "?".
+ * Absent, negative, non-finite or past 999 hours -> "?".
  */
 function formatSpan(seconds, mode) {
   const sec = finiteOrNull(seconds);
-  if (sec === null || sec < 0) return UNKNOWN;
+  if (sec === null || sec < 0 || sec > MAX_SPAN_S) return UNKNOWN;
   const round = mode === "ceil" ? Math.ceil : Math.floor;
   const minutes = round(sec / 60);
   if (minutes < 120) return minutes + "m";
@@ -123,13 +155,16 @@ function syncFor(opts) {
 
   const now = finiteOrNull(o.now);
   const tickRaw = finiteOrNull(o.tickS);
-  const tickS = tickRaw === null || tickRaw <= 0 ? DEFAULT_TICK_S : tickRaw;
+  const tickS = tickRaw === null || tickRaw <= 0 || tickRaw > MAX_TICK_S ? DEFAULT_TICK_S : tickRaw;
 
   const blob = parseStatus(o.text);
   if (blob === null) return { kind: "nosignal", ageS: null };
 
   const updated = isoToS(blob.updated);
   if (updated === null || now === null) return { kind: "nosignal", ageS: null };
+  // Stamped well AHEAD of the clock: skew or junk. Clamping its age to zero
+  // rendered it live until real time caught up (S144-T-964). No honest age.
+  if (updated - now > 2 * tickS) return { kind: "nosignal", ageS: null };
   const ageS = Math.max(0, now - updated);
   if (ageS > 2 * tickS) return { kind: "nosignal", ageS };
 
@@ -190,6 +225,9 @@ module.exports = {
   SCHEMA,
   DEFAULT_TICK_S,
   MAX_TASK_CHARS,
+  MAX_SPAN_S,
+  MAX_COUNT,
+  MAX_TICK_S,
   DEFAULT_TASK,
   formatSpan,
   parseStatus,
