@@ -8,12 +8,19 @@ of that match. Future cache hits for similar states are weighted by
 past success.
 
 Design rules:
-- One-call API: `apply_grade(grade, last_state)`. Caller passes the
-  last-known coach state (typically the SR coach's `_last_state`).
-- Non-fatal: any error is logged at debug level and swallowed. Never
-  crashes the rating-save path.
-- Lazy import of `cache_engine` so this module is cheap to import even
-  in environments where the cache DB doesn't exist yet.
+- One-call API: `apply_grade(grade, last_state)`. The state is keyed by
+  `modules.cache_engine.make_cache_key`, so it only reaches a cached row
+  when it has the coach-state shape (`CoachIntegration._convert`). The
+  live caller, performance_tracker.save_rating, passes the raw rating
+  game_state instead (filed S144-T-832), so its update matches no row.
+- Non-fatal: apply_grade never raises. A skipped call (no state, unknown
+  or non-text grade) is logged at debug level; an UNEXPECTED error (cache
+  init or update raising) is logged at WARNING with its type and a capped,
+  control-char-scrubbed message, because the caller swallows anything this
+  raises at debug level and a broken loop would otherwise be invisible.
+- Lazy import of `cache_engine` (and of the log scrubber) so this module
+  is cheap to import even where the cache DB does not exist yet. A B
+  grade (the no-op) never opens or creates the DB.
 
 Grade -> multiplier table (chosen so a long S-streak quickly saturates
 confidence at 1.0, while a B/C run is roughly stable):
@@ -29,7 +36,8 @@ The multipliers are calibrated so:
 - 3 consecutive A grades take a fresh 1.0 entry -> still 1.0 (capped)
 - 3 consecutive D grades take 1.0 -> 0.512 (still cached, weighted down)
 - 1 F grade takes 1.0 -> 0.5 (matches existing flag_bad behavior)
-- An S after a streak of D's recovers ~22% per win
+- An S after a streak of D's recovers 50% of the value per win
+  (0.512 -> 0.768), capped at 1.0
 """
 from __future__ import annotations
 
@@ -50,6 +58,29 @@ _GRADE_MULT = {
     "D": 0.8,
 }
 
+# Longest piece of caller- or exception-supplied text one log line carries.
+_LOG_CAP = 200
+
+
+def _cap(text: str) -> str:
+    if len(text) <= _LOG_CAP:
+        return text
+    return f"{text[:_LOG_CAP]} ...[+{len(text) - _LOG_CAP} chars]"
+
+
+def _describe(exc: BaseException) -> str:
+    """`Type: message` for a log line - capped, control chars escaped, and
+    safe for an exception whose __str__ itself raises."""
+    try:
+        text = str(exc)
+    except Exception:  # noqa: BLE001 - __str__ may raise anything; never re-raise here
+        text = "<str() raised>"
+    try:
+        from core.log_scrub import scrub_log
+    except ImportError:
+        return f"{type(exc).__name__}: {_cap(text)!r}"
+    return f"{type(exc).__name__}: {scrub_log(_cap(text))}"
+
 
 def apply_grade(grade: str, last_state: Optional[dict],
                 cache: CacheEngine | None = None,
@@ -59,18 +90,30 @@ def apply_grade(grade: str, last_state: Optional[dict],
     `cache`     - optional CacheEngine instance (use existing handle from
                   the SR coach when available)
     `db_path`   - optional path to the cache DB; constructs a fresh
-                  CacheEngine if `cache` not given
+                  CacheEngine if `cache` not given (ignored when it is)
 
-    Returns True if a cache update was attempted, False if skipped
-    (missing state, unknown grade, or no cache available).
+    Returns True when the update was made or needed none (a B grade), and
+    False when it was skipped (missing state, unknown or non-text grade),
+    when the cache could not be built, when the cache reported the write
+    refused (`flag_bad` / `bump_confidence` returned False) or when the
+    update raised. The real `bump_confidence` is fail-soft and returns
+    None on every path, so its own DB failures still read as True here;
+    they are logged by CacheEngine itself. Never raises.
     """
     if not isinstance(last_state, dict) or not last_state:
         _log.debug("apply_grade: skipped (no last_state)")
         return False
-    g = (grade or "").strip().upper()
-    if g not in _GRADE_MULT and g != "F":
-        _log.debug("apply_grade: skipped (unknown grade %r)", grade)
+    if not isinstance(grade, str):
+        _log.debug("apply_grade: skipped (non-text grade %s)", type(grade).__name__)
         return False
+    g = grade.strip().upper()
+    if g not in _GRADE_MULT and g != "F":
+        _log.debug("apply_grade: skipped (unknown grade %s)", _cap(repr(grade)))
+        return False
+    if _GRADE_MULT.get(g) == 1.0:
+        # B grade - the neutral multiplier; no write, so no cache either.
+        _log.debug("feedback: grade %s (mult=1.0) -> no-op", g)
+        return True
 
     if cache is None:
         try:
@@ -78,23 +121,25 @@ def apply_grade(grade: str, last_state: Optional[dict],
             if db_path is None:
                 db_path = str(decisions_db_path())
             cache = CacheEngine(db_path)
-        except Exception as exc:  # noqa: BLE001
-            _log.debug("apply_grade: cache init failed: %s", exc)
+        except Exception as exc:  # noqa: BLE001 - never crash the rating save
+            _log.warning("apply_grade: cache init failed (%s) - grade %s not applied",
+                         _describe(exc), g)
             return False
 
     try:
         if g == "F":
-            cache.flag_bad(last_state)
-            _log.info("feedback: grade F -> flag_bad applied to last state")
+            ok = cache.flag_bad(last_state)
         else:
-            mult = _GRADE_MULT[g]
-            if mult == 1.0:
-                # B grade - explicitly skip the write (no-op multiplier)
-                _log.debug("feedback: grade B (mult=1.0) -> no-op")
-                return True
-            cache.bump_confidence(last_state, mult, flag=f"grade_{g}")
-            _log.info("feedback: grade %s -> confidence x %.2f applied", g, mult)
-        return True
-    except Exception as exc:  # noqa: BLE001
-        _log.debug("apply_grade: cache update failed: %s", exc)
+            ok = cache.bump_confidence(last_state, _GRADE_MULT[g], flag=f"grade_{g}")
+    except Exception as exc:  # noqa: BLE001 - never crash the rating save
+        _log.warning("apply_grade: cache update raised (%s) - grade %s not applied",
+                     _describe(exc), g)
         return False
+    if ok is False:
+        _log.info("feedback: grade %s -> not applied (cache refused the write)", g)
+        return False
+    if g == "F":
+        _log.info("feedback: grade F -> flag_bad applied to last state")
+    else:
+        _log.info("feedback: grade %s -> confidence x %.2f applied", g, _GRADE_MULT[g])
+    return True
