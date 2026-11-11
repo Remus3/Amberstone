@@ -28,7 +28,7 @@ There is no directory or package sanction on purpose - it would let every new
 writer in that tree start bare, the RM-258 failure itself.
 
 SCOPE: every tracked .py via tests/_repo_walk (ADR-015) EXCEPT
-`tests/`, `docs/`, `oss/` (the extracted package IS
+`tests/`, `oss/` (the extracted package IS
 an implementation and is drift-pinned to core/polled_json by
 tests/test_oss_win32_atomic_io_drift.py) and `ops/fleet_kit/` (vendored
 byte-for-byte; a local edit fails its MANIFEST). tools/ is in scope except
@@ -758,6 +758,21 @@ def test_every_lib_module_is_in_scope():
     scanned = {rel for rel, _ in _runtime_files()}
     assert sorted(set(lib_files) - scanned) == []
     assert "_LIB_UNCLASSIFIED" not in globals()
+
+
+def test_every_docs_script_is_in_scope():
+    """docs/ was exempted wholesale as dated one-shot artifacts. Measured
+    2026-11-10 (S144-P-684): its 8 tracked scripts hand-roll no rename and name
+    no scratch file, so the exemption was dead weight and a new docs/ script
+    that did would have started bare. docs/ is IN scope now. Anchored on a
+    real docs/ script so an empty walk cannot pass."""
+    docs_files = [rel for rel in (relative_posix(p) for p in
+                  iter_repo_files(REPO_ROOT, ("*.py",)))
+                  if rel.startswith("docs/")]
+    assert "docs/_rsc_score/calibrate.py" in docs_files
+    scanned = {rel for rel, _ in _runtime_files()}
+    assert sorted(set(docs_files) - scanned) == []
+    assert "docs/" not in _EXCLUDED_PREFIXES
 
 
 def test_every_excluded_prefix_still_matches_a_tracked_file():
