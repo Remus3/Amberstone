@@ -6882,6 +6882,83 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   build tables (`core/build_order_precompute.py`, `core/build_order_variants.py`) are baked with a
   bias whose rank keys are only `enemy_ad_share` / `enemy_ap_share` / `target_current_hp_pct`, so
   no seam either. The next-game predicate is slice (d).
+  **NEXT-GAME PREDICATE 2026-11-11 (lane 9 s144 cycle 159, S144-G-151 slice (d); source read at
+  `35308c581`; no game up, :8888 and :2999 both refused; NOT a tick). Stated before any game.**
+  CORRECTION TO SLICE (c): its per-champion tail resolved only 5 champions, but the reports bake 20
+  distinct (44 rows: base 4, `bruiser/` 20, `squishy/` 20; the preset pair holds the same 20, a
+  superset of the base 4). Resolved read-only at HEAD with `core.archetype_picks.get_archetype_for`
+  (every one `source` `default`): carry Corki / Ezreal / Quinn / Senna / Smolder; assassin Naafiri /
+  Pyke; tank KSante / Rakan / Rell; bruiser for the other 10. Crossed with each row's moved seams,
+  the coach ranks a MOVED seam ON for 6 champions, not 2: DSP11 dps for Corki, Ezreal, Quinn and
+  Senna (Smolder is carry, but DSP11 moves in neither of its rows), and DSP11 burst for Naafiri and
+  Pyke (dps instead, if their kit ranker is all-zero and falls through to `rank_for`). The other 14
+  see every moved seam OFF on every live surface.
+  PRE-GAME GATES (read before queue; any one red = the game cannot count toward E2's 3):
+  (1) FRESH BAKE. For each R in `ops/audit/ds_perm_swarm/report/live_flip_eyeball.json` and its
+  `bruiser/` and `squishy/` twins: `git merge-base --is-ancestor $(git log -1 --format=%H
+  -G'^ENGINE_VERSION = ' -- agents/daemon_slayer/__init__.py) $(git log -1 --format=%H -- R)` exits
+  0, and `git hash-object <repo>/R` equals `git rev-parse HEAD:R` (the watcher reads the main
+  checkout's working copy). Measured now: RED for all 3 (last engine change `a14fc853e` 2026-11-08;
+  reports last committed `2be989c44` 2026-07-20 and `36d00f5ac` 2026-06-25 twice); working copies
+  byte-equal to HEAD (blobs `76e46304`, `eb17907a`, `a57cb56e`). This commit-order test is weaker
+  than an engine stamp (a report committed after the change but baked before it passes);
+  S144-G-149's stamp replaces it when it lands. Until the re-bake, no game counts.
+  (2) WATCHER ARMED, ON CURRENT CODE. Probe: `powershell.exe -NoProfile -Command "Get-CimInstance
+  Win32_Process -Filter \"Name like 'python%'\" | Where-Object { $_.CommandLine -match
+  'live_flip_watcher' } | Select-Object ProcessId,CreationDate"`. PASS iff exactly 1 row, and its
+  CreationDate is after the time the main checkout last CHANGED `tools/live_flip_watcher.py` and
+  each report in (1): the file mtimes in the main checkout, or the `git reflog show --date=iso main`
+  entry that first holds the commit. NEVER the committer date: a commit can land on `main` long
+  after it was authored (the watcher loads the module and the reports once, in `main`, and never
+  re-reads either). Measured now: RED. 1 pythonw watcher from the main checkout, created 2026-11-10
+  05:43 local. The watcher's last commit `99b83193e` (S144-T-707, committer 2026-11-09 22:29)
+  reached `main` only with the fast-forward `merge land/s159` at 2026-11-10 21:18 (reflog; file
+  mtime 21:18:46); `main` at 05:43 was `5af8d6d64` (`main` since 2026-11-09 21:51; `f84014933`
+  followed at 06:03 with the same watcher and report bytes), which does not contain it (`git
+  merge-base --is-ancestor` exits 1), and its last watcher commit is `b677a32e0`. So the live
+  watcher runs
+  PRE-T-707 code: the one that writes `n_moved` 0 for any champion missing from the base report
+  (slice (a)), so a verdict from it is non-evidence for 16 of the 20. The in-game probe below
+  imports the CURRENT file, so it does not reproduce what that watcher holds. A watcher restart
+  (needed now, and again after the re-bake for (1)) writes into the main checkout and raises toasts:
+  an operator / merger act, never a lane's.
+  (3) BASELINE. `ops/audit/ds_perm_swarm/report/live_verdict.jsonl` line count, sha256 prefix and
+  mtime before the game. Measured now: 88 lines, `7b31c868cc07a578`, 17260 bytes, mtime 2026-08-02
+  (unchanged since slice (a), though the watcher has polled since 2026-11-10).
+  IN-GAME PROBE (once, after the load screen, game_time past 60 s; read-only, no toast, no file
+  write; run from the main checkout root so `_REPORT` is the one the watcher holds; join the wrapped
+  command onto ONE line before running it, a literal copy of the wrapped text fails with
+  `IndentationError`): `python -c "import sys; sys.path.insert(0,'tools'); import live_flip_watcher
+  as w; s=w._fetch_state(); g=w._resolve_game(s); print(g); p=g and w._pick_preset(g[2]); print(p, g
+  and w._verdict_for(g[0], p, w._load_report(None), {k: w._load_report(k) for k in ('squishy',
+  'bruiser')}))"`. Field paths: `/api/state` -> `mode_key`, `coach.champion`,
+  `liveclient.allPlayers[].championName` / `.team`. Measured idle now: `None`, then `None None`, in
+  2.1 s (`_fetch_state` None: :8888 down). The chain was syntax-checked on a hand-built state
+  (Ezreal vs 5 squishy names -> preset `squishy`, `baked` True, `n_moved` 5); that is a command
+  check, never evidence.
+  PASS, per game (all of): gates (1)-(3) green before queue; `mode_key` is `aram` (see
+  SUBSTITUTION); the probe resolves a champion among the 20 with `baked` True and `n_moved` at least
+  1; after the game the JSONL grew by at least 1 line, its mtime is inside the game window, and the
+  new row's `champ` / `mode` / `preset` equal the probe's; and the operator's call (authorize /
+  decline / unsure) for every `flip_ready` and `check` seam is recorded in this row. A game on one
+  of the 6 coach-ON champions above is worth more: its live coach build reflects the ON column of
+  the seam the verdict grades. NO COUNT: any gate red; `baked` False or `n_moved` 0; JSONL
+  unchanged; a non-ARAM mode (record "seen, not counted"). A probe that returns None while
+  liveclient is non-empty (coach champion missing from `allPlayers`) is a watcher defect: record it
+  as a follow-up, never as a pass.
+  EVIDENCE CONTRACT: value = the verdict (`preset`, `n_moved`, each `flip_ready` seam + tag, each
+  `check` seam) plus the operator's call per seam; source = the JSONL path + line number and the
+  probe's `/api/state` fields; timestamp = probe time in UTC plus mode, queue, game_time and the
+  JSONL mtime.
+  SUBSTITUTION: the verdict is COMPUTED from baked reports, every row of which is ARAM-anchored
+  (`_anchor_mode`, falling back to `ARAM`; all 44 rows read `ARAM`), level 13 (`_LEVEL`) and
+  item-less, whatever the live game's mode, level or build. Its only live inputs are the champion
+  and the enemy comp (`_pick_preset`), and its toast title prints the LIVE mode over ARAM lists. So
+  a G7-13 game proves the watcher SURFACED a verdict during a real game and the operator judged it;
+  it never shows that a live surface RANKED with a seam ON (slice (c) fixes those states). Never
+  grade a seam by comparing the live coach top-6 with a baked column: level, items and mode all
+  differ. Hence ARAM only: in SR or Arena the operator would judge ARAM lists under an SR or Arena
+  title.
 - **G7-14** (was G14) OQ1/R55 sustained-fraction calibration: replace the 0.5 design midpoint with a
   measured average-current-HP-over-fight. **lolmath baseline is IMPOSSIBLE - the site is parked
   (302 -> ww1.lolmath.com, connection refused)**, so this must be measured from RC's own corpus. The
