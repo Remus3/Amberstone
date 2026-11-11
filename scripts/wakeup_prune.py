@@ -123,7 +123,9 @@ class Block(NamedTuple):
 
 
 def split_blocks(text: str) -> tuple[str, list[Block]]:
-    """Return (header_text, [Block,...]) such that
+    """Split WAKEUP text into a header and its blocks, losslessly.
+
+    Returns (header_text, [Block,...]) such that
 
         header_text + "".join(b.sep + b.body for b in blocks) == text
 

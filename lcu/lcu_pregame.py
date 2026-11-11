@@ -195,8 +195,8 @@ class LcuPregame:
     # -- Champion icon bytes ---------------------------------------------------
 
     def get_champion_icon_bytes(self, champion_id: int) -> Optional[bytes]:
-        """
-        Fetch champion square icon PNG from LCU local asset server.
+        """Fetch the champion square icon PNG from the LCU local asset server.
+
         Returns raw PNG bytes or None.
         URL: https://{RC_GAME_HOST}:{port}/lol-game-data/assets/v1/champion-icons/{id}.png
 
@@ -371,8 +371,8 @@ class LcuPregame:
         return self.pick_champion(action_id, champion_id, completed=False)
 
     def bench_swap_fast(self, champion_id: int) -> bool:
-        """
-        Swap to bench champion - bypasses the 5-second client-side cooldown.
+        """Swap to a bench champion, bypassing the 5-second client-side cooldown.
+
         POST /lol-champ-select/v1/session/bench/swap/{championId}
 
         False with no request for an id that is not a positive int: it is

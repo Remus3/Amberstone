@@ -261,7 +261,7 @@ def kill_ds_pid(pid: int) -> bool:
 
 
 def is_ds_cmdline(argv: list, port: int = DEFAULT_PORT) -> bool:
-    """Is this command line a Daemon Slayer engine process for ``port``?
+    """Report whether this command line is a Daemon Slayer engine process for ``port``.
 
     A Python interpreter running ``tools/start_daemon_slayer.py`` (the
     scheduled task, legion_on, this module's spawn) or

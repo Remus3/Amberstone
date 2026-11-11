@@ -90,6 +90,12 @@ tft_coach_engine) gained a first line ending in a period (a summary line above a
 one _check_health method docstring that opened on a blank line, or a question reworded as a statement), 12 sites, so
 the baseline is now 59 sites in 50 files.
 
+Fourteenth slice (S144-P-679): ten more modules (agents/agent2_backend file_ingest, core daemon_slayer_client,
+draft_elo, math_core, post_game_score, vision_fusion, vision_profiles, game_reader poller, lcu lcu_pregame and
+scripts wakeup_prune) gained a first line ending in a period (a question reworded as a "report whether ..."
+statement, a parenthetical moved inside the period, two LCU method docstrings that opened on a blank line, or a
+wrapped opening split from the text that followed it), 12 sites, so the baseline is now 47 sites in 40 files.
+
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO
 config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -116,7 +122,6 @@ _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks: a new finding fails, and an entry that stops offending (or
 # offends less) fails test_baseline_is_exact.
 _BASELINE = {
-    "agents/agent2_backend/file_ingest.py": 1,
     "agents/agent3_testing/suite/test_round12.py": 1,
     "agents/daemon_slayer/matchup.py": 1,
     "agents/daemon_slayer/tests/test_ability_base_overrides.py": 2,
@@ -131,23 +136,15 @@ _BASELINE = {
     "app/_overlay_manager.py": 1,
     "app/_remediation.py": 2,
     "app/_state_authority.py": 2,
-    "core/daemon_slayer_client.py": 1,
     "core/decision_detector.py": 1,
-    "core/draft_elo.py": 2,
-    "core/math_core.py": 1,
-    "core/post_game_score.py": 1,
-    "core/vision_fusion.py": 1,
-    "core/vision_profiles.py": 1,
     "dashboard/_handler.py": 1,
     "dashboard/routes_adaptive_summoners.py": 1,
     "dashboard/routes_ds_matchup.py": 1,
     "dashboard/routes_personal_vs.py": 1,
     "dashboard/view_router_state.py": 1,
     "docs/_rescore/aggregation_sweep.py": 1,
-    "game_reader/poller.py": 1,
     "lcu/lcu_client.py": 1,
     "lcu/lcu_postgame_collector.py": 1,
-    "lcu/lcu_pregame.py": 2,
     "lib/rewind_live_writer.py": 1,
     "ops/audit/ds_perm_swarm/perm_score.py": 1,
     "ops/audit/p3c24_token_equiv.py": 1,
@@ -155,7 +152,6 @@ _BASELINE = {
     "ops/rc_incident_log.py": 1,
     "ops/rc_supervisor.py": 1,
     "scripts/prune_synthetic_matches.py": 1,
-    "scripts/wakeup_prune.py": 1,
     "tests/snapshot_panels/test_overlay_hotkey_hints.py": 1,
     "tests/snapshot_panels/test_overlay_launcher_menu.py": 1,
     "tests/snapshot_panels/test_stale_fade_view_t12.py": 1,

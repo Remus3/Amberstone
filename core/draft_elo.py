@@ -185,7 +185,7 @@ def draft_winrate(ally: DraftSide, enemy: DraftSide,
 # stays the single source-of-truth for the 5-champ assumption.
 
 def unordered_pairs(seq: tuple[int, ...]) -> list[tuple[int, int]]:
-    """All unordered 2-tuples of seq. (5-len -> 10 pairs.)
+    """All unordered 2-tuples of seq (a 5-tuple gives 10 pairs).
 
     Order within each pair: lower champ id first, so the cache key is
     deterministic and ally-pair (a, b) == ally-pair (b, a).
@@ -202,7 +202,7 @@ def unordered_pairs(seq: tuple[int, ...]) -> list[tuple[int, int]]:
 
 
 def cross_pairs(ally: tuple[int, ...], enemy: tuple[int, ...]) -> list[tuple[int, int]]:
-    """All (ally_i, enemy_j) pairs, ordered. (5x5 -> 25 cross-pairs.)
+    """All (ally_i, enemy_j) pairs, ordered (5x5 gives 25 cross-pairs).
 
     Order: ally id is FIRST in the returned tuple so the caller can
     distinguish ally x enemy from enemy x ally semantically. For a real

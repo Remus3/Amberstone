@@ -341,7 +341,7 @@ def freshness(
     now: float,
     max_skew_s: float = MAX_CLOCK_SKEW_S,
 ) -> Freshness:
-    """Is an observation made at ``observed_at`` still usable at ``now``?
+    """Report whether an observation made at ``observed_at`` is still usable at ``now``.
 
     Fresh only when its age is known and ``<= max_age_s``. Fails closed:
     reason "unknown" when the timestamp or the reference clock ``now`` is

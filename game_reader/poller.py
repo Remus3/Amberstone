@@ -198,7 +198,7 @@ class _PollerMixin:
             return ""
 
     def check_in_game(self):
-        """Quick check: is the in-game API responding?
+        """Check quickly whether the in-game API is responding.
 
         s144 true-audit: mirrors `read_game` - the relay's 404 is
         authoritative (no 2 s direct :2999 probe), and the direct read must

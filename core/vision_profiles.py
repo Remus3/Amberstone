@@ -196,8 +196,10 @@ def _live_resolution_key():
 
 
 def load_profile(config_key=None) -> dict:
-    """Return the active (or given) profile: ``{config_key, base:[w,h],
-    regions:{name:[x1,y1,x2,y2]}, source}``, resolved in three tiers:
+    """Return the active (or given) profile, resolved in three tiers.
+
+    The profile is ``{config_key, base:[w,h],
+    regions:{name:[x1,y1,x2,y2]}, source}``:
 
       1. ``"profile"`` - the exact profile file for this full config_key (a
          real calibration for this resolution AND HUD toggle set).

@@ -200,7 +200,7 @@ def _gap_set(api_gap_fields, notes):
 
 
 def is_plausible_cv(field, cv_value, lc_value=None) -> bool:
-    """Is ``cv_value`` a believable read for ``field`` given the LC anchor?
+    """Report whether ``cv_value`` is a believable read for ``field`` given the LC anchor.
 
     Fail-soft and DEFAULTS OPEN: anything the gate cannot judge (unknown
     field, non-numeric pair, missing anchor, any internal error) is reported

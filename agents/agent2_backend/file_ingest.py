@@ -1,4 +1,6 @@
-"""File-watcher ingest - bridges the existing RC coaching JSON files
+"""File-watcher ingest: RC coaching JSON files into the Phase 3 /push stream.
+
+Bridges the existing RC coaching JSON files
 into the Phase 3 /push WebSocket stream. (Originally the stopgap while
 the 2-PC Game-PC Forwarder was deferred per S12; that pre-1PC topology
 is retired - this Legion-local file watcher is now the steady-state

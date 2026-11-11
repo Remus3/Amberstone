@@ -110,8 +110,9 @@ def calculate_tif(time_minutes: float) -> float:
 
 
 def calculate_death_timer(level: int, time_ms: int) -> float:
-    """Death timer in seconds for a champion at ``level`` (1 to 18)
-    dying at ``time_ms`` into the game. Mirrors LoLytics' formula:
+    """Return the death timer in seconds for a champion at ``level`` (1 to 18).
+
+    The champion dies at ``time_ms`` into the game. Mirrors LoLytics' formula:
 
         BRW[level-1] + BRW[level-1] * (tif/100)
 
