@@ -328,7 +328,7 @@ def test_written_record_is_clean_once_the_table_is_fixed(tmp_path, monkeypatch):
 # ------------------------------------------------------------- 5. live corpus
 
 def test_corpus_path_is_immune_to_the_conftest_shadow_redirect(monkeypatch):
-    """conftest autouse-patches SHADOW_PATH to a tmp dir for EVERY test, which
+    """The conftest autouse-patches SHADOW_PATH to a tmp dir for EVERY test, which
     silently self-skipped the corpus guard below until this was pinned."""
     monkeypatch.delenv(hzc.CORPUS_ENV, raising=False)
     resolved = hzc.live_corpus_path()

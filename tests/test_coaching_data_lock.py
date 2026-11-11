@@ -1245,7 +1245,7 @@ class TestEpisodeLoggingRateFloor(_EpisodeDrivingMixin, _CombinedLockTestBase):
         self._patch(cdl, "time", self.clock)
 
     def _episodes(self, n):
-        """n full fail-then-recover episodes at the current clock reading."""
+        """Run n full fail-then-recover episodes at the current clock reading."""
         self._cycle(n)
 
     def _exhaust_the_burst(self):

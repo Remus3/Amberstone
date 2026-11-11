@@ -78,7 +78,7 @@ class HtmlBenchSpanTests(unittest.TestCase):
             self.assertIn("hidden", span, f"{bench} must start hidden")
 
     def test_hpgr_grid_has_no_gold_bench(self):
-        """hpgr has no Gold% cell - the gold bench stays FUTURE."""
+        """The hpgr grid has no Gold% cell - the gold bench stays FUTURE."""
         html = _read(INDEX_HTML)
         self.assertNotIn('id="hpgr-gold-share-bench"', html)
 

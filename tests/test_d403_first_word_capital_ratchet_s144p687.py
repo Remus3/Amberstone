@@ -60,6 +60,12 @@ test_personal_build_wr, test_personal_build_wr_true_audit_s144t154, test_progres
 12 sites) open with a verb or "The" ("The winmutex module greps ...", "Build the db from games = ...", "With
 quotePath off and a child outside UTF-8 mode, ...") instead of a lowercase identifier, so the baseline is now 69 sites.
 
+Tenth slice (S144-P-700): ten test modules (_basetemp_guard, test_atomic_write_guard_rm258_rm261, test_coaching_data_lock,
+test_docs_ds_route_modules_s144d70, test_ds_engine_logger_scrub_s144d58, test_ds_pick_consumption_p1l11,
+test_ds_preview_e2e_p1l21, test_dsp10_pass2, test_hz_shadow_arena_contamination and test_last_match_carry_bench_dom;
+10 sites) open with a verb or "The" ("Map route -> ...", "Run n full fail-then-recover episodes ...", "The conftest
+autouse-patches ...") instead of a lowercase identifier, so the baseline is now 59 sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -102,7 +108,6 @@ _BASELINE = {
     "agents/daemon_slayer/tests/test_rune_hsp_resist_shield_live_text_s144d386.py": 1,
     "agents/daemon_slayer/tests/test_scenario_matrix_sequence_honored.py": 3,
     "ops/launcher/updater.py": 1,
-    "tests/_basetemp_guard.py": 1,
     "tests/snapshot_panels/test_aram_balance_view.py": 1,
     "tests/snapshot_panels/test_champ_select_view.py": 1,
     "tests/snapshot_panels/test_overlay_drag_replace_guard.py": 1,
@@ -111,17 +116,8 @@ _BASELINE = {
     "tests/snapshot_panels/test_settings_theme_picker.py": 1,
     "tests/snapshot_panels/test_spike_curve.py": 1,
     "tests/test_archive_extraction_census_s144p341.py": 1,
-    "tests/test_atomic_write_guard_rm258_rm261.py": 1,
-    "tests/test_coaching_data_lock.py": 1,
-    "tests/test_docs_ds_route_modules_s144d70.py": 1,
-    "tests/test_ds_engine_logger_scrub_s144d58.py": 1,
-    "tests/test_ds_pick_consumption_p1l11.py": 1,
-    "tests/test_ds_preview_e2e_p1l21.py": 1,
-    "tests/test_dsp10_pass2.py": 1,
     "tests/test_dynamic_load_census_s144p342.py": 1,
     "tests/test_environ_write_census_s144p339.py": 1,
-    "tests/test_hz_shadow_arena_contamination.py": 1,
-    "tests/test_last_match_carry_bench_dom.py": 1,
     "tests/test_launcher_update_hardening_pkg6b.py": 1,
     "tests/test_lcu_events.py": 1,
     "tests/test_lcu_ranked_true_audit_s144.py": 1,

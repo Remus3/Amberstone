@@ -128,7 +128,7 @@ def _runtime_files() -> list[tuple[str, Path]]:
 
 
 def _enclosing_functions(tree: ast.AST) -> dict[int, tuple[str, str]]:
-    """node id -> (innermost enclosing function name, its dotted qualname).
+    """Map node id -> (innermost enclosing function name, its dotted qualname).
 
     The qualname joins every enclosing class and function (`HostLog.write`),
     so a SANCTIONED row can name one method without exempting every

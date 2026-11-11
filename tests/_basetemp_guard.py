@@ -289,7 +289,7 @@ def release_run_root(claim: RunRoot, keep_failures: bool = True) -> bool:
 
 
 def _retention_keep(config) -> int:
-    """pytest's own ``keep`` (``tmpdir.py``): the count, or 0 under policy none."""
+    """Return pytest's own ``keep`` (``tmpdir.py``): the count, or 0 under policy none."""
     try:
         count = int(config.getini("tmp_path_retention_count"))
         policy = config.getini("tmp_path_retention_policy")

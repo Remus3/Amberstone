@@ -396,7 +396,7 @@ class ScorerUnitsJsConsumptionTests(unittest.TestCase):
         return out.stdout.strip()
 
     def test_format_handles_degraded_rows_without_throwing(self):
-        """null / undefined / {} / missing-scorer / delta-only rows all
+        """The null / undefined / {} / missing-scorer / delta-only rows all
         produce a string, never an exception. Mirrors what a mid-flush
         coach write or a pre-s182 supervisor payload looks like."""
         body = r"""

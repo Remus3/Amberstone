@@ -55,7 +55,7 @@ _KNOWN = {
 
 
 def _source_logger_names() -> dict[str, str]:
-    """name -> file:line for every getLogger call in the engine package,
+    """Map name -> file:line for every getLogger call in the engine package,
     its own tests excluded (the git index via tests/_repo_walk, ADR-015)."""
     from tests._repo_walk import repo_files
     files = [p for p in repo_files(PKG, ("*.py",))

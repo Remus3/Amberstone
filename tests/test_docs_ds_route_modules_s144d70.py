@@ -54,7 +54,7 @@ def _documented_elsewhere() -> set[str]:
 
 
 def _handler_modules() -> dict[str, set[str]]:
-    """route -> sibling modules its handler body references (AST, not a list)."""
+    """Map route -> sibling modules its handler body references (AST, not a list)."""
     tree = ast.parse(_SERVER.read_text(encoding="utf-8"))
     alias: dict[str, str] = {}
     for n in ast.walk(tree):

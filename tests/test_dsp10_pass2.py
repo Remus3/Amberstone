@@ -17,7 +17,7 @@ _CLUSTER_A = {"Shaco", "Kayle"}
 
 
 def _row(champ, scorer, buried):
-    """buried = list of (item_id, lift_over_baseline)."""
+    """Build a row where buried = list of (item_id, lift_over_baseline)."""
     return {
         "champion": champ,
         "scorer": scorer,

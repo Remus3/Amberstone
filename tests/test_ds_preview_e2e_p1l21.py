@@ -420,7 +420,7 @@ class TestResponseContractRobustness(unittest.TestCase):
         self.assertEqual(captured.get("level"), 6)
 
     def test_garbage_items_type_does_not_500(self):
-        """items as a non-list scalar must be coerced/handled, not crash
+        """The items field as a non-list scalar must be coerced/handled, not crash
         - the list comp guards with truthiness; a string is iterated as
         chars but each is truthy-filtered, still valid (no exception)."""
         p1, p2, p3 = self._patched()
