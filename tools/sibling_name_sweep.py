@@ -161,14 +161,14 @@ CHUNK_GUARD = 1 << 15
 
 
 class ChunkGuardExceeded(RuntimeError):
-    """A single match spanned more ORIGINAL characters than CHUNK_GUARD.
+    r"""A single match spanned more ORIGINAL characters than CHUNK_GUARD.
 
     Raised rather than swallowed. A match wider than the overlap can fall
     between two windows, and a gate that quietly stops seeing a shape is the
     exact failure this whole tool exists to prevent - so the residual risk of
     the overlap is made LOUD and fail-closed instead of being hidden behind a
     comment claiming it cannot happen. It can: the URL shape's owner segment
-    (`[A-Za-z0-9_.\\-]+`) is unbounded, so no static bound on match width
+    (`[A-Za-z0-9_.\-]+`) is unbounded, so no static bound on match width
     exists. CHUNK_GUARD is sized so that reaching this is pathological.
     """
 
@@ -371,7 +371,7 @@ _ROOTED = re.compile(r"^[\\/]")
 
 
 def split_repo_list(raw: str, sep: Optional[str] = None) -> list:
-    """Split an ``RC_MOON_SYNC_REPOS`` override into paths, drive-letter safe.
+    r"""Split an ``RC_MOON_SYNC_REPOS`` override into paths, drive-letter safe.
 
     MEASURED (CI run 34538335778, ubuntu runner): ``os.pathsep`` is ``;`` on
     Windows and ``:`` on POSIX, so the same override that loaded four paths here
@@ -388,7 +388,7 @@ def split_repo_list(raw: str, sep: Optional[str] = None) -> list:
 
     The repair is narrow on purpose. Only when the separator is ``:`` does a
     fragment that is a lone letter, immediately followed by a fragment starting
-    with ``\\`` or ``/``, get rejoined with its colon. An ordinary POSIX list is
+    with ``\`` or ``/``, get rejoined with its colon. An ordinary POSIX list is
     therefore untouched, because ``/srv/one`` is not a lone letter. The one
     genuinely ambiguous input - a relative POSIX directory literally named
     ``C`` sitting before an absolute path - resolves to the drive letter, which

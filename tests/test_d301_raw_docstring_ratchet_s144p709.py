@@ -118,6 +118,14 @@ tools strip_u2500, whose docstring quotes a backslash-x-NN spelling) drop 5 site
 (a trailing line-continuation backslash is a real escape), tools/scheduled_boot_verify (a percent-variable path), tools/start_daemon_slayer,
 tools/start_ds_matchdb_mcp and ops/migrate/e_move_helpers (drive-letter spellings) and tools/keybind_listener (lane/true-audit changed it).
 
+Seventeenth slice (same recipe, same scan): four tools modules (stop_claim_gate, which had four function docstrings quoting shell
+backslash escapes, truth_gate, whose docstring quotes a backslash-quote, sibling_name_sweep, which had two, and ds_matchdb_mcp_server,
+whose scheduled-task recipe spells a repo-placeholder path) drop 8 sites, leaving 44 in 40 files. Left on purpose: every remaining
+file spells a drive-letter, UNC or percent-variable path, holds a real escape, is frozen (ops/rc_supervisor), or is a packaged-app path the
+lane exclusions keep (tools/build_python_embed, tools/run_packaged_smoke, tests/test_launcher_key_read_rm810: all-pairs, relative segments only,
+so convertible once the main session releases them); tools/keybind_listener was another lane's when last scanned and tools/phase_watcher spells
+a drive-letter install path.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -177,17 +185,13 @@ _BASELINE = {
     "tests/test_stop_claim_gate.py": 1,
     "tests/test_task_xml_templates_rm723.py": 1,
     "tools/build_python_embed.py": 1,
-    "tools/ds_matchdb_mcp_server.py": 1,
     "tools/keybind_listener.py": 1,
     "tools/phase_watcher.py": 1,
     "tools/repair_mojibake.py": 1,
     "tools/run_packaged_smoke.py": 1,
     "tools/scheduled_boot_verify.py": 1,
-    "tools/sibling_name_sweep.py": 2,
     "tools/start_daemon_slayer.py": 1,
     "tools/start_ds_matchdb_mcp.py": 1,
-    "tools/stop_claim_gate.py": 4,
-    "tools/truth_gate.py": 1,
 }
 
 

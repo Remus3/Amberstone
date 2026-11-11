@@ -1,4 +1,4 @@
-"""Truth-gate: pre-commit reconciliation of worker claims against ground truth.
+r"""Truth-gate: pre-commit reconciliation of worker claims against ground truth.
 
 Protocol (insights 2026-06-10 fold-in; companion to .claude/agents/verifier.md):
   1. Re-run the real test suite fresh, capture actual exit code + counts.
@@ -35,7 +35,7 @@ unchanged.
 
 RM-775 decisions on the Windows head check (adjudicated 2026-10-23):
   (a) A head that still carries a double quote once one matched outer layer
-      is stripped is refused: list2cmdline escapes it as \\" but CreateProcess
+      is stripped is refused: list2cmdline escapes it as \" but CreateProcess
       reads the module name without honouring that escape, so it would launch
       a different program than the path validated (and no Windows file name
       contains a quote).

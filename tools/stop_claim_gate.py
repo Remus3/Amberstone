@@ -2292,10 +2292,10 @@ def _args(text):
 
 
 def _at_command_head(text, start):
-    """True when only a separator or the start of TEXT precedes offset START
+    r"""True when only a separator or the start of TEXT precedes offset START
     (blanks aside): the word there heads a simple command. A newline right
     after a backslash (bash) or a backtick (PowerShell) only CONTINUES the
-    line (round-5 refute: `echo -b x | xargs \\<newline>git checkout main`
+    line (round-5 refute: `echo -b x | xargs \<newline>git checkout main`
     runs `git checkout main -b x`), so the scan reads on past it."""
     index = start - 1
     while True:
@@ -4572,17 +4572,17 @@ _ENV_SPLIT_VAR = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 
 
 def _env_split_string(text):
-    """S144-Q-145: the arguments GNU env's `-S` / `--split-string` makes of
+    r"""S144-Q-145: the arguments GNU env's `-S` / `--split-string` makes of
     TEXT, or None for a string env refuses (exit 125). Measured on env 8.32:
-    whitespace separates; outside quotes `\\_` separates too (a run of
-    separators is one) and inside double quotes it is a space; `\\t` and
+    whitespace separates; outside quotes `\_` separates too (a run of
+    separators is one) and inside double quotes it is a space; `\t` and
     the other _ENV_SPLIT_ESCAPES are that character inside an argument; a
-    single-quoted string reads only `\\\\` and `\\'` and keeps the other
-    known escapes as written (`'\\_'`); `#` starting a word
-    and `\\c` (outside double quotes) end the string; `${NAME}` is kept as
+    single-quoted string reads only `\\` and `\'` and keeps the other
+    known escapes as written (`'\_'`); `#` starting a word
+    and `\c` (outside double quotes) end the string; `${NAME}` is kept as
     written (env expands it). Refused: any other escape (in single quotes
-    too, verifier round 1: `'\\q'`, `'\\ '`), a trailing
-    backslash, an unterminated quote, `\\c` in double quotes and a `$`
+    too, verifier round 1: `'\q'`, `'\ '`), a trailing
+    backslash, an unterminated quote, `\c` in double quotes and a `$`
     that does not start `${NAME}`."""
     words, word, quote, i = [], None, None, 0
     while i < len(text):
@@ -4644,14 +4644,14 @@ def _env_split_string(text):
 
 
 def _env_options(rest, escapes=False):
-    """S144-Q-136: GNU `env`'s options and NAME=VALUE words in REST, read as
+    r"""S144-Q-136: GNU `env`'s options and NAME=VALUE words in REST, read as
     getopt reads them (a short cluster `-iC dir` / `-iCdir`, a long
     abbreviation `--ch dir`): (its command words, the `-C` / `--chdir`
     values in order, whether `-S` / `--split-string` split a string). A
     split string's words are read as more of env's arguments, as env does:
     with the plain tokenizer, or with ESCAPES (S144-Q-145) the way env
     splits it (_env_split_string; a string env refuses keeps the plain
-    reading), a bash `\\ ` gluing the string's next word back on."""
+    reading), a bash `\ ` gluing the string's next word back on."""
     rest, dirs, split, i = list(rest), [], False, 0
     while i < len(rest) and rest[i].startswith("-"):
         word = rest[i]
@@ -6823,8 +6823,8 @@ _UNWRAP_OPTION_PAIRS = ((False, False), (True, False), (False, True),
 
 @_lexical_memo
 def _launcher_scripts(words, extra=True):
-    """S144-Q-145: _launcher_script's script, plus with EXTRA the one read
-    with env's `-S` escapes (`env -S 'bash\\_-c\\_"..."'`) and (S144-Q-150)
+    r"""S144-Q-145: _launcher_script's script, plus with EXTRA the one read
+    with env's `-S` escapes (`env -S 'bash\_-c\_"..."'`) and (S144-Q-150)
     the ones read with prefix options in full (`nice --adj 5 bash -c ...`)
     when they differ: all are walked (count-only, the plain reading is
     never replaced). S144-Q-158: each again behind PowerShell brace heads
