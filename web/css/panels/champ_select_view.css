@@ -1781,10 +1781,14 @@
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s, transform 0.12s;
 }
+/* S144-U-326: the hover fill is the theme's raised surface, the same
+ * var(--surface-3) the BEST PICK hero takes on hover, not a raw #1d2630
+ * that painted one cold blue-grey on every theme. Pinned by
+ * tests/snapshot_panels/test_champ_select_counter_hover_fill.py. */
 .csv-counter-pick.is-clickable:hover {
   border-color: var(--good);
   border-left-color: var(--good);
-  background: #1d2630;
+  background: var(--surface-3);
   transform: translateY(-1px);
 }
 .csv-counter-icon {
