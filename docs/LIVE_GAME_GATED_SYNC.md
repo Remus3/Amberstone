@@ -5999,6 +5999,38 @@ waits on the RM-875 wiring.)
   line, and `data/arena_coach_shadow.jsonl` still has 617 rows. (4) THE TOOL IS STILL GREEN.
   `tests/test_gated_g506_debounce_lag.py` gave 29 passed at this cycle's lane HEAD (its string pins
   still match the source). The CHECK, the tool steps and the evidence contract do not change.
+  **RE-CHECK 2026-11-11 (lane 9 s144 cycle 168, S144-G-165, source read at `5c5cac2df`; NOT a tick;
+  no game up: :8888 `/api/state` and :2999 both gave curl 000, no League process).** (1) THE EXCUSE
+  LINE MOVED AND ITS FILE WAS REWRITTEN; THE MARK HOLDS. Three commits since `25b5f31fb` touch this
+  row's files. `46381c70c` and `91bf6357a` are lint-only edits in `coaches/_base_coach.py` (a
+  `Path.open` spelling and a renamed loop variable) and move no cited line.
+  `b88e09eab` (S144-T-715) rewrote `core/safe_coach_output.py`. The `Arena coach error` line is no
+  longer at `:35`: `_degrade` (`:144`) logs it at `:149`, and the decorator is `:163`. The logger is
+  still `coach` (it was `coach` before too, so the test fixture's `rc.arena` name is cosmetic). The
+  text is still `"%s coach error: %s"`, which the tool's test pins. Measured with a throwaway
+  decorated coach, off the live tree: a `KeyError` tick logs `Arena coach error: 'x'` with a
+  traceback, and a `status_code` 529 tick logs `Arena coach error: overloaded` with none. Both
+  records name `safe_coach_output.py` `:149`, and both ticks return None. The day-log line keeps its
+  `HH:MM:SS.mmm` prefix, and `parse_log` drops the traceback lines, so the excuse still matches the
+  first line. The new paused status only patches `immediate`, so `game_time_s` stays as it was (321
+  in, 321 out). A coach fault therefore leaves the lag growing, as before, and the FAIL rule's
+  excuse still covers it. The decorator never raises now, and every exception still logs that line,
+  so the excuse set stays complete. Other cites in `coaches/arena_coach.py` hold at HEAD (no commit
+  since `25b5f31fb`): flag read `:70`, ceiling `:76`, signature `:89`, `_STABLE_DEBOUNCE_S` `:443`,
+  `_run_vision` `:610` (gate `:615`), `_run_coach` `:639` under `:638` (gate `:642`), debounce log
+  `:815-819`, `timeout=20` `:831`, `no fields parsed` `:842`, `game_time_s` `:875`, `safe_write`
+  `:914`, ceiling stamp `:923`. Also holding: `coaches/_base_coach.py` `_vision_loop` `:476`, the
+  kill switch and budget gates at `:535` / `:547`, the dispatch debounce `:566`, `_last_coach` `:579`
+  and the coach trace `:669`, plus `core/log_setup.py:161`. (2) THE PRECONDITION IS UNCHANGED. The
+  default is `"0"`, and `reg query` finds the variable in neither the user nor the machine
+  environment key. No tracked code outside `coaches/arena_coach.py`, its test and this row's tool
+  names it. `ops/launcher/services.json` still has top-level `env` `{}` and no service `env` naming
+  it. (3) THE REPLAY INPUT IS STILL ABSENT. Seven day logs are kept now (`2026-10-27` to `2026-10-31`,
+  `2026-11-09`, `2026-11-10`), and none holds an `arena_coach`, `Arena coaching`,
+  `Arena state-debounce` or `Arena coach error` line. `data/arena_coach_shadow.jsonl` still has 617
+  rows. (4) THE TOOL IS STILL GREEN: `tests/test_gated_g506_debounce_lag.py` gave 29 passed at
+  `5c5cac2df`. The CHECK, the tool steps and the evidence contract do not change. Only the
+  `core/safe_coach_output.py:35` cite in the FAIL rule above now reads `:149`.
 - **G5-07** Arena deterministic A/B choices lever (`dc6b3d80`) - shipped SHADOW-only; served coach
   output unchanged. The live serve flip is gated on shadow accrual (G7-17).
   **AGE CHECK: THE IN-GAME SERVE FLIP IS MOOT WHILE B4 STANDS (lane 9 PREP s144 cycle 92, S144-G-83,
