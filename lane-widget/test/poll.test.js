@@ -960,3 +960,65 @@ test("v6: no ProgramData in the environment means no governor reads and no strip
   assert.ok(io.calls.readFile.every((f) => f.indexOf("lw-loop") === -1));
   assert.strictEqual(captured[captured.length - 1].governor, null);
 });
+
+// --- true-audit s144 cycle 335 (S144-T-973, S144-T-974) ----------------------
+// FLEET-KIT v25: the governor width is load_config()["governor_width"] from
+// ~/.fleet/lanes.json (FLEET_LANES_CONFIG names another file), not a fixed 3.
+// A slot held at an index past 2 was invisible to the strip.
+
+test("S144-T-973: the slow tick reads governor_width named slots from the FLEET_LANES_CONFIG file", async () => {
+  const slotsDir = PD + "\\lw-loop\\slots\\";
+  const cfg = "C:\\fake-cfg\\lanes.json";
+  const io = laneIo({
+    "fake-cfg\\lanes.json": JSON.stringify({ governor_width: 5, lane_cap_max: 5 }),
+    "slots\\4.lock": JSON.stringify({ pid: LIVE_B, repo: "CS", run_id: "y", cycle: 1, ts: FIXED_NOW_S - 60 }),
+  });
+  const captured = [];
+  const p = createPoller({ rcRoot: ROOT_A, env: { ProgramData: PD, FLEET_LANES_CONFIG: cfg }, homedir: "C:\\fake-home", io, now: () => FIXED_NOW_S, deps: capturingRealDeps(captured, ONE_REPO) });
+  await p.tickSlow();
+  const pdReads = io.calls.readFile.map((f) => f.replace(/\//g, "\\")).filter((f) => f.indexOf(PD) === 0);
+  assert.deepStrictEqual(pdReads.sort(), [0, 1, 2, 3, 4].map((i) => slotsDir + i + ".lock").sort());
+  assert.strictEqual(io.calls.readFile.filter((f) => f === cfg).length, 1, "the config is read once per slow tick");
+  assert.ok(io.calls.readFile.every((f) => f.indexOf("fake-home") === -1), "a named config replaces the home default");
+  assert.deepStrictEqual(captured[captured.length - 1].governor, { width: 5, held: 1, stale: 0, repos: ["CS"], queue: 0 });
+});
+
+test("S144-T-973: with no FLEET_LANES_CONFIG the width comes from <home>/.fleet/lanes.json; an absent file is the default 3", async () => {
+  const io = laneIo({
+    "fake-home\\.fleet\\lanes.json": JSON.stringify({ governor_width: 4 }),
+    "slots\\3.lock": JSON.stringify({ pid: LIVE_A, repo: ROOT_A, ts: FIXED_NOW_S - 60 }),
+  });
+  const captured = [];
+  const p = createPoller({ rcRoot: ROOT_A, env: { ProgramData: PD }, homedir: "C:\\fake-home", io, now: () => FIXED_NOW_S, deps: capturingRealDeps(captured, ONE_REPO) });
+  await p.tickSlow();
+  assert.ok(io.calls.readFile.map((f) => f.replace(/\//g, "\\")).indexOf("C:\\fake-home\\.fleet\\lanes.json") !== -1);
+  assert.deepStrictEqual(captured[captured.length - 1].governor, { width: 4, held: 1, stale: 0, repos: ["RC"], queue: 0 });
+
+  const io2 = laneIo({});
+  const captured2 = [];
+  const p2 = createPoller({ rcRoot: ROOT_A, env: { ProgramData: PD }, homedir: "C:\\fake-home", io: io2, now: () => FIXED_NOW_S, deps: capturingRealDeps(captured2, ONE_REPO) });
+  await p2.tickSlow();
+  assert.strictEqual(captured2[captured2.length - 1].governor.width, 3);
+  const pdReads = io2.calls.readFile.filter((f) => f.indexOf(PD) === 0);
+  assert.strictEqual(pdReads.length, 3);
+});
+
+test("S144-T-973: FLEET_LANES_CONFIG named empty means the defaults and no config read at all", async () => {
+  const io = laneIo({});
+  const captured = [];
+  const p = createPoller({ rcRoot: ROOT_A, env: { ProgramData: PD, FLEET_LANES_CONFIG: "" }, homedir: "C:\\fake-home", io, now: () => FIXED_NOW_S, deps: capturingRealDeps(captured, ONE_REPO) });
+  await p.tickSlow();
+  assert.ok(io.calls.readFile.every((f) => f.indexOf("lanes.json") === -1));
+  assert.strictEqual(captured[captured.length - 1].governor.width, 3);
+});
+
+test("S144-T-974: a slot written with a UTF-8 BOM parses, so it is neither stat'ed nor shown as an unknown repo", async () => {
+  const io = laneIo({
+    "slots\\0.lock": "\uFEFF" + JSON.stringify({ pid: LIVE_A, repo: ROOT_A, ts: FIXED_NOW_S - 60 }),
+  });
+  const captured = [];
+  const p = createPoller({ rcRoot: ROOT_A, env: { ProgramData: PD }, homedir: "C:\\fake-home", io, now: () => FIXED_NOW_S, deps: capturingRealDeps(captured, ONE_REPO) });
+  await p.tickSlow();
+  assert.ok(io.calls.statFile.every((f) => f.indexOf("lw-loop") === -1), JSON.stringify(io.calls.statFile));
+  assert.deepStrictEqual(captured[captured.length - 1].governor, { width: 3, held: 1, stale: 0, repos: ["RC"], queue: 0 });
+});

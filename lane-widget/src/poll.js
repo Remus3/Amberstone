@@ -17,9 +17,11 @@
 //                   machine-wide process snapshot that every repo reuses,
 //                   plus ONE stat + ONE read of the proxy's state file for the
 //                   ACCOUNTS strip (only when the roster configures one), plus
-//                   the GOVERNOR strip: the 3 named slot files under
-//                   %ProgramData%\lw-loop\slots and ONE non-recursive listing
-//                   of its sibling queue directory (see readGovernor).
+//                   the GOVERNOR strip: ONE read of the machine lane config
+//                   for governor_width (default 3, at most 32), that many
+//                   named slot files under %ProgramData%\lw-loop\slots and
+//                   ONE non-recursive listing of its sibling queue directory
+//                   (see readGovernor).
 //
 // A root-less roster row (a rostered repo with no checkout on this host) is
 // read on NEITHER cadence; it still gets its ALL-tab row from the model.
@@ -39,6 +41,7 @@
 "use strict";
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const cp = require("child_process");
 
@@ -258,6 +261,16 @@ function nativePidAlive(pid) {
   }
 }
 
+/** os.homedir(), or null when it cannot be resolved (then the governor uses its default width). */
+function defaultHomeDir() {
+  try {
+    const h = os.homedir();
+    return typeof h === "string" && h ? h : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
 /** Epoch SECONDS - the unit every pure module in this app expects. */
 function nowSeconds() {
   return Date.now() / 1000;
@@ -267,6 +280,8 @@ function createPoller(opts) {
   const o = opts && typeof opts === "object" ? opts : {};
   const rcRoot = typeof o.rcRoot === "string" && o.rcRoot ? o.rcRoot : process.cwd();
   const env = o.env && typeof o.env === "object" ? o.env : process.env;
+  // fleet_lanes.config_path's Path.home(), for the governor width (kit v25).
+  const homeDir = typeof o.homedir === "string" && o.homedir ? o.homedir : defaultHomeDir();
   const io = o.io && typeof o.io === "object" ? o.io : createDefaultIo({});
   // UNITS: epoch SECONDS, not milliseconds. locks.js and heartbeat.js both
   // document `now` as seconds because the lock `ts` is written by python
@@ -579,33 +594,31 @@ function createPoller(opts) {
     }
   }
 
-  // The GOVERNOR strip's reads, slow tick only, READ-ONLY. Exactly the three
-  // NAMED slot files <slot root>/0.lock 1.lock 2.lock (plus a stat of a slot
-  // whose bytes do not parse - fleet_lanes judges those by mtime), ONE
-  // non-recursive listing of the sibling queue directory, and one read per
-  // *.ticket in it (capped). The slot root itself is never listed. No
-  // ProgramData in the environment -> no reads and no strip.
+  // The GOVERNOR strip's reads, slow tick only, READ-ONLY. ONE read of the
+  // machine lane config (fleet_lanes.config_path: FLEET_LANES_CONFIG, else
+  // <home>/.fleet/lanes.json) for its governor_width (kit v25; default 3,
+  // at most 32), then exactly that many NAMED slot files <slot root>/0.lock
+  // .. <width-1>.lock (plus a stat of a slot whose bytes do not parse -
+  // fleet_lanes judges those by mtime), ONE non-recursive listing of the
+  // sibling queue directory, and one read per *.ticket in it (capped). The
+  // slot root itself is never listed. No ProgramData in the environment -> no
+  // reads and no strip.
   async function readGovernor(ts) {
     const root = governor.governorRoot(env);
     if (root === null) {
       return null;
     }
+    const cfgPath = governor.configPath(env, homeDir);
+    const cfgText = cfgPath === null ? null : await guard(() => io.readFile(cfgPath), null, "read lanes config");
+    const width = governor.governorWidth(cfgText);
     const slots = [];
-    for (const name of governor.SLOT_NAMES) {
+    for (const name of governor.slotNames(width)) {
       const p = path.join(root, name);
       const text = await guard(() => io.readFile(p), null, "read governor slot");
       let mtimeS = null;
-      if (typeof text === "string") {
-        let parsed = null;
-        try {
-          parsed = JSON.parse(text);
-        } catch (_e) {
-          parsed = null;
-        }
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Object.keys(parsed).length) {
-          const st = await guard(() => io.statFile(p), null, "stat governor slot");
-          mtimeS = st && isFinite(st.mtimeMs) ? Number(st.mtimeMs) / 1000 : null;
-        }
+      if (typeof text === "string" && governor.parseRecord(text) === null) {
+        const st = await guard(() => io.statFile(p), null, "stat governor slot");
+        mtimeS = st && isFinite(st.mtimeMs) ? Number(st.mtimeMs) / 1000 : null;
       }
       slots.push({ text: typeof text === "string" ? text : null, mtimeS: mtimeS });
     }
@@ -624,6 +637,7 @@ function createPoller(opts) {
     }
     return guard(
       () => governor.governorFor({
+        width: width,
         slots: slots,
         tickets: tickets,
         roster: repoList(),

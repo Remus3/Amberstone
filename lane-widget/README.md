@@ -40,7 +40,10 @@ recursion, no directory walk, no `rglob`:
 
 Once per slow tick, machine-wide (not per repository), for the GOVERNOR strip:
 
-- `%ProgramData%\lw-loop\slots\0.lock`, `1.lock`, `2.lock` - the three shared
+- ONE read of the machine lane config (`FLEET_LANES_CONFIG`, else
+  `~/.fleet/lanes.json`) for its `governor_width` (FLEET-KIT v25; an int in
+  1..32, default 3 when the file, the key or the value is missing or invalid).
+- `%ProgramData%\lw-loop\slots\0.lock` .. `<width-1>.lock` - the shared
   governor slots, read by NAME (plus one stat of a slot whose bytes do not
   parse, which `fleet_lanes` judges by mtime). The slot root is never listed.
 - ONE **non-recursive listing** of its sibling `%ProgramData%\lw-loop\queue`
@@ -77,7 +80,8 @@ the controller card. Display names and order come from the optional `roster`
 key of the gitignored roster file (see the tracked example).
 
 Under the ACCOUNTS strip sits ONE **GOVERNOR strip** (`src/governor.js`) for
-the whole machine: `Governor 2/3 - RC, CS - queue 1` - slots held out of three,
+the whole machine: `Governor 2/7 - RC, CS - queue 1` - slots held out of the
+configured governor width,
 the repos holding them in slot order, and the live queue depth, with
 `- N stale` (alarm-styled) when a slot is reclaimable. Slot liveness mirrors
 `fleet_lanes`: pid or executor child alive and not a start-time stranger,
@@ -118,7 +122,9 @@ roster file is the correct fresh-clone answer and yields RC alone, not an error.
 
 ## What it deliberately does NOT read
 
-- A **listing** of the governor slot root, or any slot beyond `0..2.lock`. The
+- A **listing** of the governor slot root, or any slot beyond
+  `<governor_width - 1>.lock` (a holder left above a narrowed width is not
+  shown; `fleet_lanes` still counts it). The
   slots are read by name for the GOVERNOR strip only; they are held just for
   the moment around each executor call and carry no lane field, so they are
   never used to identify a lane - the lane locks do that.
