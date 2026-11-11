@@ -126,6 +126,13 @@ changes any of the five). What is left is all frozen (app/, lcu_client, rc_dev_r
 lane's engine file agents/daemon_slayer/matchup.py, and the packaging-adjacent tools/package_portable.py and
 tests/test_run_packaged_smoke_updater_pkg6b.py.
 
+Nineteenth slice (S144-P-685): tools/package_portable.py (``archive_name``, whose one-line docstring was a bare
+"e.g." example) gained a leading summary ending in a period, 1 site, so the baseline is now 14 sites in 11 files. Not
+excluded (it is not on the PKG path list; this lane already converted its writers under RM-258), the docstring is read
+by nothing, and no lane branch changes it. What is left is all frozen (app/, lcu_client, rc_dev_runtime,
+rc_supervisor), the ds lane's agents/daemon_slayer/matchup.py, and the PKG-owned
+tests/test_run_packaged_smoke_updater_pkg6b.py.
+
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO
 config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -163,7 +170,6 @@ _BASELINE = {
     "ops/rc_dev_runtime.py": 1,
     "ops/rc_supervisor.py": 1,
     "tests/test_run_packaged_smoke_updater_pkg6b.py": 1,
-    "tools/package_portable.py": 1,
 }
 
 

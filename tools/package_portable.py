@@ -53,7 +53,7 @@ PACKAGE_MANIFEST = "PACKAGE_MANIFEST.json"
 
 
 def archive_name(version: str) -> str:
-    """e.g. Amberstone-portable-20261026.zip"""
+    """Return the archive file name, e.g. Amberstone-portable-20261026.zip."""
     return f"{ZIP_ROOT_NAME}-{version}.zip"
 
 
