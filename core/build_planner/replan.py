@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -80,6 +80,31 @@ _STAGE_ORDER = {"early": 0, "mid": 1, "late": 2}
 # Alteration). The free Stealth -> Farsight upgrade at mid+.
 _STEALTH_WARD_ID = "3340"
 _FARSIGHT_ID = "3363"
+# Every trinket slot id (3364 = Oracle Lens). A trinket swap is free and never
+# a purchase (S144-T-804), so these ids are left out of purchase detection.
+_TRINKET_IDS = frozenset({_STEALTH_WARD_ID, _FARSIGHT_ID, "3364"})
+
+# S144-T-803: the bound on a stored Build-Earlier / Build-Later shift. A real
+# operator shift is a handful of presses; the bound only exists so a huge
+# integer from a client snapshot (valid JSON, e.g. 10 ** 400) cannot overflow
+# the float ordering sum in apply_ordering. Far above any list the planner
+# returns, far below the 2 ** 52 exact-integer range of a float.
+MAX_SHIFT = 1_000_000
+
+
+def _id_list(value) -> tuple:
+    """A catalog ``from`` / ``tags`` value -> a tuple of id / tag strings.
+
+    Only a list or tuple counts; a bare string (which would split per
+    character) or any other shape is no list at all. Elements that are not a
+    str or a non-bool int are skipped (S144-T-805).
+    """
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(
+        str(v) for v in value
+        if isinstance(v, str) or (isinstance(v, int) and not isinstance(v, bool))
+    )
 
 
 def _load_recipe() -> dict:
@@ -87,6 +112,8 @@ def _load_recipe() -> dict:
 
     Any load failure degrades to an empty dict so ``component_ids_of`` returns an
     empty closure and ``is_boots`` falls back to the tag-only check (both safe).
+    A malformed ENTRY is skipped on its own (S144-T-805): one non-dict entry
+    used to raise inside the loop and drop the whole graph.
     """
     global _RECIPE
     if _RECIPE is not None:
@@ -98,10 +125,11 @@ def _load_recipe() -> dict:
         raw = json.loads(_ITEMS_PATH.read_text(encoding="utf-8"))
         data = raw.get("data", raw)
         for item_id, entry in data.items():
-            comps = entry.get("from") or ()
+            if not isinstance(entry, dict):
+                continue
             out[str(item_id)] = {
-                "from": tuple(str(c) for c in comps),
-                "tags": frozenset(entry.get("tags") or ()),
+                "from": _id_list(entry.get("from")),
+                "tags": frozenset(_id_list(entry.get("tags"))),
             }
     except Exception as exc:  # noqa: BLE001 - any load failure -> empty recipe graph
         if _RECIPE_GATE.record_failure():
@@ -126,8 +154,12 @@ def component_ids_of(owned_ids) -> frozenset:
     on a None/missing recipe. Multi-level: 3036 -> {3035, 6670, 1036, ...}; the
     3035.from == ['1036', '1036'] duplicate component is deduped by the visited
     set. The owned ids THEMSELVES are not in the result (only their components).
+    A bare id (a str or an int) is ONE id - a string used to be iterated per
+    character ("3036" -> "3", "0", "6"), an int raised (S144-T-806).
     """
     recipe = _load_recipe()
+    if isinstance(owned_ids, (str, int)) and not isinstance(owned_ids, bool):
+        owned_ids = (owned_ids,)
     owned = [str(i) for i in (owned_ids or ()) if str(i).strip()]
     out: set[str] = set()
     work: deque[str] = deque(owned)
@@ -340,6 +372,38 @@ class ItemOverrideStore:
     # ------------------------------------------------------------------- #
     # from a client-serialized snapshot (route use - NO logging)
     # ------------------------------------------------------------------- #
+    @staticmethod
+    def _coerce_shift(value) -> Optional[int]:
+        """A snapshot shift -> an int clamped to +-MAX_SHIFT, or None (skip).
+
+        A JSON boolean is not a number (the RM-1372 rule), a non-finite float
+        (JSON 1e999 parses to inf) has no integer, and anything ``int()``
+        refuses is skipped. A finite float truncates and a numeric string
+        parses, as before (S144-T-802). The clamp keeps a huge integer from
+        overflowing the float ordering sum (S144-T-803).
+        """
+        if isinstance(value, bool):
+            return None
+        try:
+            shift = int(value)  # inf -> OverflowError, nan -> ValueError
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return max(-MAX_SHIFT, min(MAX_SHIFT, shift))
+
+    @staticmethod
+    def _coerce_owned_count(value) -> int:
+        """A snapshot owned_count -> a non-negative int; any bad value is 0.
+
+        A negative baseline used to re-enter a deferred item before any item
+        was bought, and a non-finite float raised OverflowError (S144-T-802).
+        """
+        if isinstance(value, bool):
+            return 0
+        try:
+            return max(0, int(value))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
     @classmethod
     def from_snapshot(cls, snapshot, owned_count: int = 0) -> "ItemOverrideStore":
         """Build a store from a client {id:{shift,deferred,keep,silenced}} dict.
@@ -351,10 +415,7 @@ class ItemOverrideStore:
         is set to ``owned_count`` so a later reconcile compares correctly.
         """
         store = cls()
-        try:
-            oc = int(owned_count)
-        except (TypeError, ValueError):
-            oc = 0
+        oc = cls._coerce_owned_count(owned_count)
         if isinstance(snapshot, dict):
             for raw_id, raw_ent in snapshot.items():
                 iid = str(raw_id)
@@ -362,10 +423,9 @@ class ItemOverrideStore:
                     continue
                 ent = store._ent(iid)
                 if "shift" in raw_ent:
-                    try:
-                        ent["shift"] = int(raw_ent["shift"])
-                    except (TypeError, ValueError):
-                        pass
+                    shift = cls._coerce_shift(raw_ent["shift"])
+                    if shift is not None:
+                        ent["shift"] = shift
                 for flag in ("deferred", "keep", "silenced"):
                     if flag in raw_ent:
                         try:
@@ -592,14 +652,23 @@ class ReplanLoop:
         cfg = self.config
         notes: list[str] = []
 
-        # 1. owned normalization + count-based purchase detection (trinket-safe).
+        # 1. owned normalization + purchase detection (trinket-safe).
+        # S144-T-804: a purchase is ANY non-trinket id whose count grew since
+        # the previous tick. Comparing distinct-id set sizes missed completing
+        # an item from its components (the inventory shrinks), a second copy
+        # of an owned item and a sell-and-buy between ticks, so the
+        # just-bought lock never armed and a sell was suggested right after a
+        # buy. A trinket swap (3340 -> 3363 / 3364) is free, never a purchase.
         owned = [str(i) for i in (owned_item_ids or ()) if str(i).strip()]
         owned_prefix = tuple(owned)
         owned_set = set(owned)
-        if self._prev_owned is not None and len(owned_set) > len(self._prev_owned):
-            self._last_purchase_clock_s = clock_s
-            notes.append("purchase detected")
-        self._prev_owned = owned_set
+        owned_counts = Counter(owned)
+        if self._prev_owned is not None:
+            gained = owned_counts - self._prev_owned
+            if any(iid not in _TRINKET_IDS for iid in gained):
+                self._last_purchase_clock_s = clock_s
+                notes.append("purchase detected")
+        self._prev_owned = owned_counts
 
         # WP-D3: reconcile operator overrides against the live owned count so a
         # deferred item RE-ENTERS the plan once one full item has completed.
