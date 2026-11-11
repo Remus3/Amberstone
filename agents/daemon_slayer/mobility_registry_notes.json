@@ -1552,7 +1552,7 @@
    "duration_s": 0.0,
    "charges": 1,
    "conditional": false,
-   "source_quote": "Ornn stomps forward Unstoppably while breathing fire, dealing magic damage over several seconds. Enemies hit by the final bout of flame become Brittle for a duration."
+   "source_quote": "Ornn marches forward over 0.75 seconds, gaining displacement immunity while breathing fire and dealing magic damage every 0.15 seconds. Enemies hit by the final gout of flame become Brittle for 3 seconds."
   },
   {
    "champion": "Pantheon",
@@ -2487,7 +2487,7 @@
    "duration_s": 0.0,
    "charges": 1,
    "conditional": true,
-   "source_quote": "Vi singles out an enemy champion, revealing them and dashing unstoppably towards them."
+   "source_quote": "Vi singles out the target enemy champion, dashing with displacement immunity towards them and revealing them."
   },
   {
    "champion": "Vladimir",
@@ -2531,7 +2531,7 @@
    "duration_s": 0.0,
    "charges": 1,
    "conditional": false,
-   "source_quote": "Stormbringer: Volibear transforms and leaps to a target location (700 range) with crowd control immunity, gaining Health and Attack Range for several seconds. Upon landing deals damage and slows enemies."
+   "source_quote": "Stormbringer: Volibear transforms and leaps to a target location (700 range) with displacement immunity, gaining Health and Attack Range for several seconds. Upon landing deals damage and slows enemies."
   },
   {
    "champion": "Warwick",

@@ -640,7 +640,7 @@
    "kind": "SUSTAINED",
    "magnitude": 0.85,
    "conditional": true,
-   "source_quote": "Tryndamere Endless Rage R grants 5s invulnerability enabling sustained melee kill-threat; requires ult"
+   "source_quote": "Tryndamere Undying Rage R grants Fury and a minimum health threshold for 5 seconds, enabling sustained melee kill-threat; requires ult"
   },
   {
    "champion": "Vi",
@@ -685,7 +685,7 @@
    "kind": "CC",
    "magnitude": 0.85,
    "conditional": true,
-   "source_quote": "Vi Cease and Desist R ~800 range target lock; unstoppable charge knock-up on arrival; requires ult"
+   "source_quote": "Vi Cease and Desist R ~800 range target lock; dashing with displacement immunity towards them, knock-up on arrival; requires ult"
   },
   {
    "champion": "Yone",
@@ -1405,7 +1405,7 @@
    "kind": "SUSTAINED",
    "magnitude": 0.5,
    "conditional": false,
-   "source_quote": "Blade of the Ruined King short dash line cast_radius 210, line_width 70; melee range sustained DPS with drain"
+   "source_quote": "Blade of the Ruined King: Viego stabs in a line, cast_radius 210, line_width 70; melee range sustained DPS with drain"
   },
   {
    "champion": "Viego",
@@ -2998,7 +2998,7 @@
    "kind": "BURST",
    "magnitude": 0.5,
    "conditional": false,
-   "source_quote": "Lightning Rush movement-speed dash deals damage to enemies passed through; threat at dash-contact range"
+   "source_quote": "Lightning Rush turns Kennen into lightning with 100% bonus movement speed, dealing magic damage to enemies he passes through; threat at contact range"
   },
   {
    "champion": "Kennen",
@@ -3664,7 +3664,7 @@
    "kind": "BURST",
    "magnitude": 0.5,
    "conditional": true,
-   "source_quote": "Unseen Threat passive auto empowered when exiting brush, deals bonus magic damage + slow; conditional on stealth exit"
+   "source_quote": "Unseen Threat passive auto empowered when exiting brush, deals bonus magic damage + slow; conditional: gained whenever the enemy loses sight of him"
   },
   {
    "champion": "Khazix",
@@ -3907,7 +3907,7 @@
    "kind": "CC",
    "magnitude": 0.85,
    "conditional": true,
-   "source_quote": "Impale ~650 cast range (MEDIUM), suppresses up to 3 champions for 1.5s dragging them during dash"
+   "source_quote": "Impale ~650 cast range (MEDIUM), suppresses up to 3 champions for 1.5s, dragging them attached while Skarner gains 40% bonus movement speed"
   },
   {
    "champion": "Taric",
@@ -5950,7 +5950,7 @@
    "kind": "CC",
    "magnitude": 0.55,
    "conditional": false,
-   "source_quote": "Briar E Chompski headbutt dash ~525 range, knockback on contact"
+   "source_quote": "Briar E Chilling Scream ~525 range; a charged scream that slows by 80%, and if charged for its full duration enemies hit are knocked back 575 units"
   },
   {
    "champion": "Briar",

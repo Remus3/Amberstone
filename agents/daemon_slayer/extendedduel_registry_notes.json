@@ -127,7 +127,7 @@
    "cadence": "BURST",
    "magnitude": 0.65,
    "conditional": false,
-   "source_quote": "Rebirth: on taking lethal damage Anivia revives as an egg with hard CC immunity, granting a full second health bar mid-duel before she can be killed a second time"
+   "source_quote": "Rebirth: upon taking fatal damage Anivia enters resurrection for 6 seconds and restores all of her health; she is unable to act but gains bonus armor and bonus magic resistance, a full second health bar mid-duel before she can be killed a second time"
   },
   {
    "champion": "Aurora",
@@ -1324,7 +1324,7 @@
    "cadence": "PERIODIC",
    "magnitude": 0.6,
    "conditional": false,
-   "source_quote": "Reckless Swing: deals true damage on roughly 7-11s CD; bypasses all armor and shields to deliver reliable damage that cannot be mitigated by defensive itemisation in a long fight"
+   "source_quote": "Reckless Swing: Olaf strikes the target enemy, dealing true damage on roughly 7-11s CD; basic attacks reduce its cooldown by 1 second, so it recurs through a long fight"
   },
   {
    "champion": "Olaf",
@@ -1387,7 +1387,7 @@
    "cadence": "PERIODIC",
    "magnitude": 0.6,
    "conditional": false,
-   "source_quote": "Mortal Will charges a stack on every ability cast; at 5 stacks the next ability is empowered, cycling an enhanced strike or shield repeatedly throughout a prolonged duel."
+   "source_quote": "Mortal Will charges a stack on every basic attack or ability cast; at 5 stacks Pantheon's next basic ability consumes the stacks to become empowered with an additional effect, cycling an enhanced ability repeatedly throughout a prolonged duel."
   },
   {
    "champion": "Poppy",
@@ -1558,7 +1558,7 @@
    "cadence": "BURST",
    "magnitude": 0.65,
    "conditional": false,
-   "source_quote": "Blade of the Exile: significantly empowers Riven's AD scaling for its duration, amplifying every subsequent hit and dash within the duel window."
+   "source_quote": "Blade of the Exile: Riven empowers her blade for 15 seconds, gaining 25% bonus attack damage, 75 bonus attack range and increased range on Broken Wings and Ki Burst, amplifying every subsequent hit within the duel window."
   },
   {
    "champion": "Rumble",
@@ -2017,7 +2017,7 @@
    "cadence": "SUSTAINED",
    "magnitude": 0.5,
    "conditional": false,
-   "source_quote": "Frozen Domain also increases Trundle's healing and shielding by a percentage, amplifying any lifesteal and in-fight sustain received during the zone."
+   "source_quote": "Frozen Domain also grants Trundle 25% increased healing from all sources while he is within the area, amplifying any lifesteal and in-fight sustain received during the zone."
   },
   {
    "champion": "Tryndamere",
@@ -2062,7 +2062,7 @@
    "cadence": "BURST",
    "magnitude": 0.95,
    "conditional": true,
-   "source_quote": "Undying Rage: Tryndamere cannot be reduced below 1 HP for 5 seconds and instantly gains full Fury on cast; the ultimate extended-duel endurance tool - an invulnerable attack window no burst kit can skip."
+   "source_quote": "Undying Rage: Tryndamere instantly gains Fury and a minimum health threshold for 5 seconds; the ultimate extended-duel endurance tool - an attack window in which no burst kit can kill him."
   },
   {
    "champion": "Tryndamere",
@@ -2143,7 +2143,7 @@
    "cadence": "SUSTAINED",
    "magnitude": 0.8,
    "conditional": false,
-   "source_quote": "Purge: Urgot shields himself and rapidly fires his legs for 4s dealing 60-100 (+0.36 total AD) plus 6% current HP physical damage; sustained % HP dps output that compounds over time"
+   "source_quote": "Purge: Urgot equips his machine gun for 4 seconds, autonomously firing at the nearest enemy at a fixed 3.0 attack speed and prioritizing marked enemy champions; sustained dps output that compounds over time"
   },
   {
    "champion": "Urgot",
@@ -2305,7 +2305,7 @@
    "cadence": "PERIODIC",
    "magnitude": 0.5,
    "conditional": false,
-   "source_quote": "Primal Howl: Warwick gains damage reduction for up to 2.5 seconds on an 11-15s cooldown - a periodic defensive window that lets him absorb burst while his healing keeps him alive through extended duel exchanges"
+   "source_quote": "Primal Howl: Warwick gains damage reduction for up to 2.5 seconds on an 11-15s cooldown - a periodic defensive window that lets him absorb burst through extended duel exchanges"
   },
   {
    "champion": "Warwick",
@@ -2359,7 +2359,7 @@
    "cadence": "BURST",
    "magnitude": 0.55,
    "conditional": false,
-   "source_quote": "Deadly Plumage: grants attack speed and healing on every auto hit for the duration; a concentrated burst steroid that amplifies both damage and sustain during the engagement window"
+   "source_quote": "Deadly Plumage: grants bonus attack speed for 4 seconds and empowers Xayah's basic attacks to fire an additional smaller feather on-hit; a concentrated burst steroid that amplifies damage during the engagement window"
   },
   {
    "champion": "Xayah",
@@ -2377,7 +2377,7 @@
    "cadence": "BURST",
    "magnitude": 0.5,
    "conditional": false,
-   "source_quote": "Audacious Charge dashes to a target and grants Xin Zhao bonus attack speed for 3 seconds upon landing; immediately accelerates his auto-attack output at the start of or during the duel, synergizing with his passive's every-third-auto heal and Three Talon Strike combo cycling."
+   "source_quote": "Audacious Charge dashes to a target and grants Xin Zhao bonus attack speed for 5 seconds upon landing; immediately accelerates his auto-attack output at the start of or during the duel, synergizing with his passive's every-third-auto heal and Three Talon Strike combo cycling."
   },
   {
    "champion": "XinZhao",

@@ -370,7 +370,7 @@
    "online_stage": "MID",
    "magnitude": 0.75,
    "conditional": true,
-   "source_quote": "Last Caress deals doubled damage below 30% HP and resets Evelynn to camouflage; the execute threshold + reset cycle is a discrete conditional power burst central to her assassination pattern"
+   "source_quote": "Last Caress is empowered to deal 240% damage against enemies below 30% of their maximum health, and Evelynn becomes untargetable during the cast then blinks 700 units away; the execute threshold is a discrete conditional power burst central to her assassination pattern"
   },
   {
    "champion": "Fiddlesticks",
@@ -1027,7 +1027,7 @@
    "online_stage": "MID",
    "magnitude": 0.75,
    "conditional": false,
-   "source_quote": "Highlander grants massive AS boost, CC immunity, and kill-reset; transforms Yi from vulnerable to unstoppable combat threat"
+   "source_quote": "Highlander grants ghosting, bonus attack speed, bonus movement speed, slow immunity, and cripple immunity, a takedown extends it, and its passive cuts basic ability cooldowns by 70% on a takedown; transforms Yi from vulnerable to a relentless combat threat"
   },
   {
    "champion": "Nasus",

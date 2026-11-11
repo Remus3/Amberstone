@@ -1333,7 +1333,7 @@
    "range_band": "MELEE",
    "magnitude": 0.45,
    "conditional": false,
-   "source_quote": "E Lightning Rush energized dash through wave applies marks and damage to all minions passed through"
+   "source_quote": "E Lightning Rush turns Kennen into lightning for 2 seconds, moving through the wave and applying marks and damage to all minions he passes through"
   },
   {
    "champion": "Khazix",
