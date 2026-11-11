@@ -24,13 +24,13 @@ agent push stays the only feed.
 from __future__ import annotations
 
 import json
-import ssl
 import threading
 import time
 import urllib.request
 
 from core.game_host import GAME_HOST
 from core.relay_age import is_stale
+from core.tls_policy import client_context_noverify
 
 from ._config import log
 from ._stats import _record, _stats, _stats_lock
@@ -168,7 +168,7 @@ _LIVE_API_URL = f"https://{GAME_HOST}:2999/liveclientdata/allgamedata"
 _SELF_READ_STALE_S = 2.0          # serve the cache as-is when fresher than this
 _SELF_READ_MIN_INTERVAL_S = 1.5   # min gap between :2999 self-read attempts
 _SELF_READ_TIMEOUT_S = 1.0
-_self_read_ssl = ssl._create_unverified_context()
+_self_read_ssl = client_context_noverify()   # RM-752 floor; S144-P-743 (was the private ssl call)
 _self_read_lock = threading.Lock()
 _last_self_read_attempt = 0.0
 

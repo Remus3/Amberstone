@@ -51,6 +51,9 @@ _HELPER_SITES = {
     "tools/calibrate_vision.py": ("client_context_noverify", 1),
     "tools/match_monitor.py": ("client_context_noverify", 1),
     "tools/lcu_agent.py": ("client_context_noverify", 2),
+    # S144-P-743: the two ssl._create_unverified_context() sites moved onto the factory
+    "tools/recover_match_via_match_v5.py": ("client_context_noverify", 1),
+    "vision_server/_relay.py": ("client_context_noverify", 1),
 }
 
 # Every SSLContext construction allowed to remain, with its reason. Anything

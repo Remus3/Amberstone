@@ -70,9 +70,7 @@ _CENSUS: dict[str, tuple[int, str]] = {
     "tools/overlay_live_frame_probe.py": (2, "loopback :8888 dashboard"),
     "tools/phase_watcher.py": (3, "LCU websocket wss://127.0.0.1 and Riot :2999"),
     "tools/rc_facts.py": (2, "loopback :8888 mkcert dashboard"),
-    "tools/recover_match_via_match_v5.py": (1, "loopback :8888 dashboard ingest POST"),
     "tools/rofl_archiver.py": (4, "LCU on 127.0.0.1"),
-    "vision_server/_relay.py": (1, "Live Client :2999 on GAME_HOST (self-read)"),
 }
 
 # census file -> {public host literal: reason it is not a verify-off peer}. A host listed here is fetched with a

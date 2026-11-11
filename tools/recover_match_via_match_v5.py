@@ -28,13 +28,17 @@ import argparse
 import datetime as _dt
 import json
 import sqlite3
-import ssl
 import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:  # run as `python tools/<this>.py`: core/ is a sibling of tools/
+    sys.path.insert(0, str(_ROOT))
+
+from core.tls_policy import client_context_noverify  # noqa: E402  (after the path guard above)
+
 _DB = _ROOT / "data" / "match_history.db"
 _DASH = "https://127.0.0.1:8888"
 
@@ -103,7 +107,7 @@ def _post_ingest(puuid: str, detail: dict, dashboard: str) -> tuple[int, str]:
         data=body,
         headers={"Content-Type": "application/json"},
     )
-    ctx = ssl._create_unverified_context()
+    ctx = client_context_noverify()   # loopback mkcert dashboard; RM-752 floor
     try:
         with urllib.request.urlopen(req, context=ctx, timeout=15) as r:
             return (r.status, r.read().decode())
