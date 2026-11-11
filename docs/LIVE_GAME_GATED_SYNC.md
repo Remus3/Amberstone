@@ -6524,6 +6524,53 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   lane as retired. Zero liveness residue.
 - **G7-04** (was G4) ~88 `st-*` ADAPTATION live-producer census (rows render "-" in-game): note which
   surface live vs stay post-game-only. SOURCE: RM-30 / ROADMAP item 281.
+  **AGE CHECK + CENSUS, READY (lane 9 s144 cycle 165, S144-G-161, source read at `e3a6cf82f` on local
+  main `79f73eaf7`; no game up; NOT a tick).** The headless half is measured; one game per mode
+  finishes it. (1) THE SET: `web/js/panels/right_now.js` `renderStats(p)` paints 90 `st-*` rows (not
+  ~88) from 94 payload keys, and those 90 equal the `id="st-*"` set of `web/index.html` both ways.
+  `p` is `/api/state` `coach` (`web/js/main.js` `coachPayload = st.coach || st`); a row whose text is
+  "", "-" or "- / -" is hidden (`_hideEmptyStatRows`). (2) RECORDED HISTORY: the main checkout's
+  `data/match_metrics.db`, opened `?mode=ro`, holds 340 live-streamed matches (a `hp_pct` row, which
+  the `core.live_metrics` streamer writes on every snapshot: aram 172, arena 79, sr 89; 2026-06-01 to
+  2026-11-09). `core.match_metrics.Recorder._PAYLOAD_METRIC_MAP` maps 93 of the 94 keys (not
+  `xp_to_next`), and across those 340 matches the ONLY mapped key that ever carried a value in the
+  coach-written payload is `level` (340 of 340); the other 92 have zero live-streamed matches. The
+  db's other 2729 matches are one post-game batch (every row written 2026-04-24 08:19-08:23 UTC, the
+  `scripts/retrofill_match_metrics.py` key set), so whatever they carry is post-game-only. (3) BLIND
+  SPOT, read statically: the streamer reads the coach file BEFORE `dashboard/_state_builder.py` fills
+  blanks, so three keys reach `coach` live without showing in (2): `kill_participation_pct`
+  (`dashboard/_liveclient.py` `liveclient_summary`, merged by the `for k, v in lc.items()` fill),
+  `cs_at_10` (all modes, from 10:00) and `csd_at_15` (SR, from 15:00, needs one same-position
+  opponent), both from `dashboard/_adaptation_latch.py`. EXPECTED LIVE SET, stated before any game:
+  SR {st-level, st-kp, st-cs-at-10, st-csd-15}; ARAM / Arena / Brawl {st-level, st-kp, st-cs-at-10};
+  TFT not predicted (its coach file is a different payload). The other 86 rows stay hidden in-game.
+  (4) A WRONG RENDER FOUND (S144-G-162, filed in the cycle 165 lane report, not fixed here; uiux
+  scope): nothing produces
+  `xp_to_next` (no quoted literal in any tracked non-test `.py`, not in the recorder map), so
+  `_levelBreakdowns(undefined)` returns "at level" and st-level-lane / st-level-jungle paint "at level"
+  in every game. "at level" is not an empty sentinel, so the rows are never hidden. (5) SURFACE: the
+  overlay hides the whole panel (`web/css/overlay.css` `body[data-shell="overlay"] main > .panel`),
+  and `web/css/panels/input_activity.css` hides `.panel-adaptation` under `max-width: 1280px`; the
+  rows show only on the companion dashboard, wider than 1280 px, in an in-game `body[data-mode]`
+  (`web/css/panels/map_state.css` `#stats-view`).
+  **DRAIN CARD (one game per mode; SR first, then ARAM or Arena):** (1) at `liveclient.game_time_s`
+  >= 900 (SR) or >= 600 (any other mode): `python tools/gated_g704_st_census.py --live --json >
+  <evidence>.json` from the repo root. Read-only: one GET of `/api/state`, the store opened
+  `?mode=ro`, prints counts and row ids only, no game id. Exit 0 = in game, 1 = no game in the
+  sample, 2 = store absent. (2) PREDICATE, stated before any game: a row SURFACES LIVE in that mode
+  iff the sample grades it SENT (a key renders non-empty text under JS `String()` rules) AND the
+  companion dashboard shows that row with that value. A row graded DASH is post-game-only or dead for
+  that mode. PLACEHOLDER (the two level-breakdown rows while `xp_to_next` is absent) is S144-G-162,
+  never "live". A SENT row outside the expected set in (3) is a NEW live producer: record it. An
+  expected row graded DASH is a regression: check `liveclient` first (kp needs team kills > 0, csd
+  needs positions). (3) GLANCE: the visible ADAPTATION STATS rows on the companion equal SENT plus
+  PLACEHOLDER. **EVIDENCE CONTRACT.** Value = the SENT list and each row's value; source =
+  `/api/state` -> `coach.<key>` plus the companion's `#st-*` rows; timestamp = the sample time plus
+  `liveclient.game_time_s`, with mode and queue; predicate = (2). **SUBSTITUTION CHECK:** SENT proves
+  the envelope carried a value, not that the panel painted it; the store view in (2) is the coach
+  file's history, never the screen's. Only the glance closes a mode. The predicate grades one
+  envelope, so an auto-reload cannot move it; take the glance at least 5 s after any reload.
+  RESIDUAL: one game per mode; then the row proposes RM-30's closure text (a human edit).
 - **G7-05** (was G5) RC2 P5.1/P5.2 CV laning: accrue `cv_override` rows in
   `data/hz_choice_shadow.jsonl` -> re-run hz_shadow_report WITH the CV layer -> set
   `RC_LANING_CV_SERVED=1` at >=70% agreement (tighten the ~8s stale-chip cache sig in the same flip
