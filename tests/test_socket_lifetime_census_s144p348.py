@@ -201,5 +201,7 @@ def test_the_docstring_guard_reads_a_count_phrased_like_the_title() -> None:
     passes a count phrased the way the module's own title is phrased.
     """
     for phrase in ("2 production calls", "Seven direct production calls", "five direct calls",
-                   "7 socket files", "seventy sites"):
+                   "7 socket files", "seventy sites",
+                   # S144-Q-189 (a): the call names written without their code span
+                   "2 socket.socket calls", "2 socket.create_connection calls"):
         assert stale_counts(phrase, qualifiers=_DOC_QUALIFIERS), phrase

@@ -18,7 +18,9 @@ local pin in that file). It makes no claim about any census that carries no such
   dozen, each optionally followed by "-odd" (S144-Q-187: the p324 docstring's "80-odd ... calls" passed). "sixty-eight
   calls" is caught on "eight", "one hundred calls" on "hundred". ``qualifiers`` are optional
   words allowed between the count and the noun, any number of them in a row ("96 production calls", and "7 direct
-  production calls" since S144-Q-188: one qualifier at most let a title's two stacked adjectives through).
+  production calls" since S144-Q-188: one qualifier at most let a title's two stacked adjectives through). Each
+  qualifier reads both bare and as a code span, whichever way the guard names it (S144-Q-189: "2 socket.socket
+  calls" passed a guard that named only the code span ``socket.socket``).
 - ``beyond_kept(found, kept)``: the phrases in ``found`` (whitespace collapsed) that ``kept`` does not cover, each
   kept phrase covering one occurrence. A guard names in ``kept`` a dated measurement no dict holds (a total that
   counts sites needing no row, a filing outside the scan), so only a NEW count fails (S144-Q-187).
@@ -39,9 +41,16 @@ NOUNS = r"(?:sites|files|calls)"
 _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
 
 
+def _both_spellings(qualifiers: tuple[str, ...]) -> list[str]:
+    """Each qualifier bare and wrapped in double backticks, whichever way the guard named it (S144-Q-189 (a))."""
+    bare = [q[2:-2] if len(q) > 4 and q.startswith("``") and q.endswith("``") else q for q in qualifiers]
+    return sorted({form for word in bare for form in (word, f"``{word}``")}, key=len, reverse=True)
+
+
 def stale_counts(doc: str, qualifiers: tuple[str, ...] = ()) -> list[str]:
     """Return every "<count> [qualifier] sites|files|calls" phrase in DOC, case-insensitive."""
-    between = rf"(?:(?:{'|'.join(map(re.escape, qualifiers))})\s+)*" if qualifiers else ""
+    words = _both_spellings(qualifiers)
+    between = rf"(?:(?:{'|'.join(map(re.escape, words))})\s+)*" if words else ""
     return re.findall(rf"\b{COUNT}\s+{between}{NOUNS}\b", doc, flags=re.IGNORECASE)
 
 

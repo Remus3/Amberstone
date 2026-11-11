@@ -65,6 +65,22 @@ def test_a_qualified_count_is_caught_only_when_the_qualifier_is_named() -> None:
     assert stale_counts(doc, qualifiers=("production", "tree-removal"))
 
 
+def test_a_qualifier_is_read_with_and_without_its_code_span() -> None:
+    """S144-Q-189 (a): a qualifier named as a code span also reads bare, and a bare one also reads in a code span.
+
+    The p348 guard named ``socket.socket`` only as a code span, so "2 socket.socket calls" passed it; the p347 guard
+    named ``Popen`` the same way, so "14 Popen calls" passed (S144-Q-192). Widening only: the named form still reads.
+    """
+    assert stale_counts("2 socket.socket calls", qualifiers=("``socket.socket``",)) == ["2 socket.socket calls"]
+    assert stale_counts("2 ``socket.socket`` calls", qualifiers=("``socket.socket``",))
+    assert stale_counts("14 Popen calls", qualifiers=("``Popen``",)) == ["14 Popen calls"]
+    assert stale_counts("seven ``direct`` calls", qualifiers=("direct",)) == ["seven ``direct`` calls"]
+    assert stale_counts("seven direct calls", qualifiers=("direct",))
+    # an unnamed word, bare or in a code span, still stops the phrase
+    assert not stale_counts("2 ``other`` calls", qualifiers=("``socket.socket``", "direct"))
+    assert not stale_counts("2 socket calls", qualifiers=("``socket.socket``",))
+
+
 @pytest.mark.parametrize(
     "doc",
     [

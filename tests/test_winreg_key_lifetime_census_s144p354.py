@@ -14,11 +14,12 @@ Measured 2026-11-07 over the git index: see ``_SITES``. ``ops/fleet_kit/`` (vend
 byte-pinned), ``tests/``, ``agents/agent3_testing/suite/`` and ``docs/_archive/`` are out of
 scope. Stated limits: WITH_NAME means the function enters a ``with`` on that name, not that
 nothing can raise between the open and the ``with`` (measured 2026-11-07: in
-ops/loop/headless_env.py ``_read_user_var`` the ``with key:`` is the next statement the open
-reaches); FINALLY means a ``Close`` in any ``finally`` of the function, not on THIS key, and
-WITH_NAME does not check order; ``import winreg as x`` is not seen; a ``getattr``-built call or
-a ctypes ``RegOpenKeyEx`` is not seen (the measured count of ``Reg*`` ctypes calls in
-production is zero and the same scan below keeps it there).
+ops/loop/headless_env.py ``_read_user_var`` the open sits in its own ``try`` /
+``except OSError``, and the ``with key:`` is the first statement of the ``try`` right after
+it, so no other statement runs between them); FINALLY means a ``Close`` in any ``finally`` of
+the function, not on THIS key, and WITH_NAME does not check order; ``import winreg as x`` is
+not seen; a ``getattr``-built call or a ctypes ``RegOpenKeyEx`` is not seen (the measured
+count of ``Reg*`` ctypes calls in production is zero and the same scan below keeps it there).
 """
 from __future__ import annotations
 
@@ -210,19 +211,21 @@ def test_detector_flags_a_straight_line_close_as_unsafe():
 
 
 def test_the_docstring_restates_no_count_of_the_sites_dict() -> None:
-    """S144-Q-186: the module docstring names ``_SITES`` as the live count and restates no number of its own.
+    """S144-Q-186: the module docstring names ``_SITES`` as the live count and restates no number.
 
-    The prose already said "see ``_SITES``" and carried no count when this guard landed; the guard keeps it that way,
-    because a lane that moves a site edits the dict and not the prose, so a restated count goes stale (the S144-Q-140 /
-    S144-Q-180 shape). A count spelled as a word and a running parenthetical are caught too (the shared detector,
-    tests/_census_doc_counts.py).
+    The prose already said "see ``_SITES``" and carried no count when this guard landed; the guard
+    keeps it that way, because a lane that moves a site edits the dict and not the prose, so a
+    restated count goes stale (the S144-Q-140 / S144-Q-180 shape). A count spelled as a word and a
+    running parenthetical are caught too (the shared detector, tests/_census_doc_counts.py).
     """
     doc = __doc__ or ""
     assert "``_SITES``" in doc, "the docstring must point at the dict that holds the opener counts"
     stale = stale_counts(doc, qualifiers=("opener", "winreg", "production"))
-    assert not stale, f"the docstring restates a count _SITES already holds (drop it, name the dict): {stale}"
+    assert not stale, (
+        f"the docstring restates a count _SITES already holds (drop it, name the dict): {stale}")
     running = running_counts(doc)
-    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    assert not running, (
+        f"the docstring carries a running count parenthetical (drop it, name the dict): {running}")
     # S144-Q-188 (c): the shared detector reads plural nouns only, so "the one site" is read here.
     singular = re.findall(rf"\b{COUNT}\s+site\b", doc, flags=re.IGNORECASE)
     assert not singular, f"the docstring counts a single site (name the site, not a count): {singular}"
