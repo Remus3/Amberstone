@@ -25,6 +25,7 @@
 // payloads.
 
 import { resolveChampNames } from './cc_conditional_pressure.js';
+import { champDisplayName } from '../lib/items_index.js';
 
 const _DSSO_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSSO_INFLIGHT = Object.create(null);
@@ -111,7 +112,9 @@ export function renderDsSkillOrder(blockEl, payload) {
   }
   blockEl.hidden = false;
 
-  const champ = _esc(payload.champion || "");
+  // S144-U-318 (c): payload.champion is the id the route echoes
+  // (MonkeyKing); the subtitle names the display name (Wukong).
+  const champ = _esc(champDisplayName(payload.champion || ""));
   const maxStr = _esc(payload.max_order_str || maxOrder.join(" > "));
   const ult = Array.isArray(payload.ult_levels)
     ? payload.ult_levels.join("/") : "";

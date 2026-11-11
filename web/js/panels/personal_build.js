@@ -25,6 +25,8 @@
 // writes outside renderPersonalBuild(). Mirrors cc_conditional_pressure.js /
 // ds_relscore.js.
 
+import { champDisplayName } from '../lib/items_index.js';
+
 const _PBW_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _PBW_INFLIGHT = Object.create(null);
 const _PBW_TS = Object.create(null);
@@ -196,7 +198,10 @@ export function renderPersonalBuild(blockEl, payload) {
   }
   blockEl.hidden = false;
 
-  const champ = _esc(payload.champion || "");
+  // S144-U-318 (c): the route echoes the champion it was sent, the DDragon
+  // id (MonkeyKing); the head is read by a person, so it names the display
+  // name (Wukong), falling back to the echoed string.
+  const champ = _esc(champDisplayName(payload.champion || ""));
   const games = +payload.games || 0;
   const baseline = payload.baseline_win_rate != null
     ? Math.round(payload.baseline_win_rate * 100) : null;

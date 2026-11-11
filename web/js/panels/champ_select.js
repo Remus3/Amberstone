@@ -512,13 +512,24 @@ const _CSV_WR_FAIL_TTL_MS = 15 * 1000;
 const _CSV_WR_TIMEOUT_MS = 8 * 1000;
 const _CSV_WR_DAYS = 30;
 
+// S144-U-318 (c): who the tooltip names. The cell's own display name comes
+// first; the route's champ_name is participants.champion_name, the Riot id
+// ("Khazix"), so it is mapped and only used when the cell knows no name
+// (the "cid:<n>" placeholder).
+function _csvWrWho(champNm, payload) {
+  const cell = String(champNm || "");
+  if (cell && !cell.startsWith("cid:")) return cell;
+  const routed = champDisplayName(payload && payload.champ_name);
+  return routed || cell;
+}
+
 function _csvWrSlotApply(el, payload, champNm, stale) {
   if (!el) return;
   const n = payload && payload.ok ? (payload.sample_n | 0) : 0;
   if (!payload || !payload.ok || n <= 0) {
     el.textContent = "--";
     el.className = "csv-enemy-wr-slot is-new";
-    el.title = "no games vs " + (champNm || "this champion")
+    el.title = "no games vs " + (_csvWrWho(champNm, payload) || "this champion")
              + " in last " + _CSV_WR_DAYS + "d";
     return;
   }
@@ -526,7 +537,7 @@ function _csvWrSlotApply(el, payload, champNm, stale) {
   el.textContent = wr + "%";
   el.className = "csv-enemy-wr-slot " + _csvPrTint(wr)
                + (stale ? " is-stale" : "");
-  el.title = "your record vs " + (payload.champ_name || champNm)
+  el.title = "your record vs " + _csvWrWho(champNm, payload)
            + " - last " + (payload.days | 0) + "d ("
            + (payload.wins | 0) + "W " + (payload.losses | 0) + "L)"
            + (stale ? " - last known, refresh failed" : "");
@@ -654,7 +665,7 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
       wrSlot.className = "csv-enemy-wr-slot";
       if (cid) {
         wrSlot.dataset.champId = String(cid);
-        _csvWrSlotFetch(cid, champNm, wrSlot);
+        _csvWrSlotFetch(cid, champLabel, wrSlot);
       }
       li.appendChild(wrSlot);
     }
@@ -1859,22 +1870,24 @@ function _csvNormChampName(s) {
 }
 
 // Build the comp-verdict banner. Empty string when there's no verdict or
-// the engine declined (ok=false). Server strings are trusted (no HTML
-// injection surface - they're our own engine output).
+// the engine declined (ok=false). S144-U-318 (c): swap_to is the bench
+// entry the champ select sent, the DDragon id (MissFortune), so the banner
+// names its display name (Miss Fortune); the bench highlight still matches
+// on the id. Every served string is escaped: the reason can be Haiku text.
 function _csvCompVerdictHtml() {
   const data = _CSV_COMPVERDICT.data;
   if (!data || !data.ok) return "";
-  const rec = data.recommendation || "stay";
+  const rec = String(data.recommendation || "stay");
   let recTxt = "STAY";
-  if (rec === "swap") recTxt = `SWAP -> ${data.swap_to || "?"}`;
+  if (rec === "swap") recTxt = `SWAP -> ${champDisplayName(data.swap_to) || "?"}`;
   else if (rec === "variant") recTxt = `VARIANT -> ${data.variant_to || "?"}`;
-  const conf = data.confidence || "low";
+  const conf = String(data.confidence || "low");
   return `
-    <div class="csv-bench-verdict csv-bench-verdict--${rec}">
+    <div class="csv-bench-verdict csv-bench-verdict--${escHtml(rec)}">
       <span class="csv-bench-verdict-label">COMP VERDICT</span>
-      <span class="csv-bench-verdict-rec">${recTxt}</span>
-      <span class="csv-bench-verdict-conf csv-bench-verdict-conf--${conf}">${conf}</span>
-      <span class="csv-bench-verdict-reason">${data.reason || ""}</span>
+      <span class="csv-bench-verdict-rec">${escHtml(recTxt)}</span>
+      <span class="csv-bench-verdict-conf csv-bench-verdict-conf--${escHtml(conf)}">${escHtml(conf)}</span>
+      <span class="csv-bench-verdict-reason">${escHtml(data.reason || "")}</span>
     </div>`;
 }
 

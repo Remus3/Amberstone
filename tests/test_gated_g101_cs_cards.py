@@ -441,8 +441,15 @@ def _node_run(tmp_path, mode):
     imp = "import { resolveChampNames } from './cc_conditional_pressure.js';"
     assert imp in src
     stub = "const resolveChampNames = (ids) => ids.filter((x) => (x | 0) > 0).map(() => 'Jinx');"
-    (tmp_path / "dsso.mjs").write_text(src.replace(imp, stub), encoding="utf-8")
-    (tmp_path / "pbw.mjs").write_text(_src(PBW_JS), encoding="utf-8")
+    # Both renderers name the champion through items_index.js
+    # champDisplayName (S144-U-318 c); standalone, it is the id fallback.
+    names = "import { champDisplayName } from '../lib/items_index.js';"
+    names_stub = "const champDisplayName = (id) => (id == null ? '' : String(id));"
+    pbw_src = _src(PBW_JS)
+    assert names in src and names in pbw_src
+    (tmp_path / "dsso.mjs").write_text(
+        src.replace(imp, stub).replace(names, names_stub), encoding="utf-8")
+    (tmp_path / "pbw.mjs").write_text(pbw_src.replace(names, names_stub), encoding="utf-8")
     (tmp_path / "run.mjs").write_text(
         NODE_HARNESS % (json.dumps(DSSO_PAYLOAD), json.dumps(PBW_PAYLOAD)), encoding="utf-8")
     r = subprocess.run([node, str(tmp_path / "run.mjs"), mode], capture_output=True,

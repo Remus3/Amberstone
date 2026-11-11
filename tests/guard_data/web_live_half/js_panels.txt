@@ -45,7 +45,7 @@ bedaa1d91e30f1a8ac136dbb4fd83b36fc2bd46935702c4255434e3ec550f5da  web/js/panels/
 
 ad0390d4983671dd088884d830cb9d7e2eb688457f2449be0381d4f4aa2a4b09  web/js/panels/ds_shaper.js
 
-0873a264788deb313e9038e96ad6c43d9e11f72036d9089563f0f38f366796c3  web/js/panels/ds_skill_order.js
+8c5d4f304ed9f1c2adf4dbb622626fc655d1ea2ac121e6bf64cc1ea140635caa  web/js/panels/ds_skill_order.js
 
 2cb4c7e245b3ddd98aac7a85e243bb89eeab1b1ef3af1245bf85dafa804a2342  web/js/panels/ds_statcheck.js
 
@@ -85,7 +85,7 @@ c1df4ca7847648435a64413795612c3db07a57a1555a47562dba7919da2ded7b  web/js/panels/
 
 cca57c5e3be07c83781308300f80348548020608b18bcdce4134f742688607f5  web/js/panels/perf_curve.js
 
-2feee04af79bb24b819ba346b15da7f35eef4eedbe63ea5c014b23cb7d1630cd  web/js/panels/personal_build.js
+3e2e91dacacf566af0370453fc3c6ef844d4f16c8b9e13f5eb1cdad2bbd70a7f  web/js/panels/personal_build.js
 
 737f8b528d5fc01aa59c112492405325a0874676636c21f4731a9947c66e667d  web/js/panels/personal_context.js
 
