@@ -10,11 +10,11 @@ socket constructor in the tracked non-test ``.py`` and requires each to be one o
   (the socket is built before the ``try`` so the constructor itself cannot leak).
 
 A bare straight-line ``.close()`` is NOT enough: it is skipped by an exception. Measured
-2026-11-07 over the git index (alias-aware AST): 5 ``socket.socket`` calls in 5 files (3 FINALLY,
-tools/run_packaged_smoke.py already WITH, and vision_server/__init__.py, a straight-line close that
-this row converted to WITH) plus 2 ``socket.create_connection`` calls (ops/launcher/service_host.py,
-ops/loop/headless_env.py) already under ``with``; ``websocket.create_connection`` is a different
-module and is not seen. ``ops/fleet_kit/`` (vendored, byte-pinned), ``tests/``,
+2026-11-07 over the git index (alias-aware AST): ``_SITES`` pins the constructor calls per file.
+tools/run_packaged_smoke.py was already WITH, vision_server/__init__.py held a straight-line close
+that this row converted to WITH, the ``socket.create_connection`` calls (ops/launcher/service_host.py,
+ops/loop/headless_env.py) were already under ``with``, and the other ``socket.socket`` calls were
+FINALLY; ``websocket.create_connection`` is a different module and is not seen. ``ops/fleet_kit/`` (vendored, byte-pinned), ``tests/``,
 ``agents/agent3_testing/suite/`` and ``docs/_archive/`` are out of scope. Stated limits: a
 direct call through the module, an alias or ``from socket import socket`` only; a socket stored
 on an attribute or returned is not proven closed by its owner (none exist at this measurement,
@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import ast
 
+from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -162,3 +163,19 @@ def test_detector_flags_a_straight_line_close_as_unsafe():
     assert _facts(leak) == [set()]
     # a different module's constructor is not a socket
     assert _facts("import websocket\nwebsocket.create_connection('u')\n") == []
+
+
+def test_the_docstring_restates_no_count_of_the_sites_dict() -> None:
+    """S144-Q-186: the module docstring names ``_SITES`` as the live count and restates no number of its own.
+
+    The prose said 5 ``socket.socket`` calls in 5 files plus 2 ``socket.create_connection`` calls, and never named
+    ``_SITES``. That was true when measured, but a lane that moves a site edits the dict and not the prose, so a
+    restated count goes stale (the S144-Q-140 / S144-Q-180 shape). A count spelled as a word and a running
+    parenthetical are caught too (the shared detector, tests/_census_doc_counts.py).
+    """
+    doc = __doc__ or ""
+    assert "``_SITES``" in doc, "the docstring must point at the dict that holds the sites"
+    stale = stale_counts(doc, qualifiers=("``socket.socket``", "``socket.create_connection``", "socket", "direct"))
+    assert not stale, f"the docstring restates a count _SITES already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"

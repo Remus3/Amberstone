@@ -14,9 +14,10 @@ tracked non-test ``.py`` and requires each to be one of:
   ``close()`` closes it). A NAMED row states who closes it.
 
 A straight-line ``os.close`` is NOT enough (it is skipped by an exception) and is refused.
-Measured 2026-11-07 over the git index (alias-aware AST): 17 ``os.open`` calls in 13 files; 12 in
-the safe shapes after this row (it converted agents/_supervisor_common.py x2 and
-ops/loop/drain_waves_2_3.py from a straight-line close to a finally) and 5 NAMED. ``os.fdopen``
+Measured 2026-11-07 over the git index (alias-aware AST): ``_SITES`` pins the ``os.open`` calls per
+file and ``_NAMED`` the ones an outside owner closes; every other call is in a safe shape after this
+row (it converted agents/_supervisor_common.py x2 and ops/loop/drain_waves_2_3.py from a
+straight-line close to a finally). ``os.fdopen``
 on a descriptor that did not come from ``os.open`` (the two Win32 ``CreateFileW`` +
 ``msvcrt.open_osfhandle`` helpers) is a different source and is not seen. ``ops/fleet_kit/``
 (vendored, byte-pinned), ``tests/``, ``agents/agent3_testing/suite/`` and ``docs/_archive/`` are
@@ -27,7 +28,9 @@ that no statement runs between the open and the ``try``.
 from __future__ import annotations
 
 import ast
+import re
 
+from tests._census_doc_counts import COUNT, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -292,3 +295,23 @@ def test_supervisor_acquire_lock_closes_the_fd_when_the_write_fails(tmp_path, mo
     with pytest.raises(OSError):
         sc.acquire_lock()
     assert opened and closed == opened
+
+
+def test_the_docstring_restates_no_count_of_either_dict() -> None:
+    """S144-Q-186: the module docstring names ``_SITES`` and ``_NAMED`` as the live counts and restates no number.
+
+    The prose said 17 ``os.open`` calls in 13 files, 12 in the safe shapes and 5 NAMED, and never named ``_SITES``.
+    That was true when measured, but a lane that moves a site edits the dicts and not the prose, so a restated count
+    goes stale (the S144-Q-140 / S144-Q-180 shape). A count spelled as a word and a running parenthetical are caught
+    too (the shared detector, tests/_census_doc_counts.py); "<n> NAMED" and "<n> in the safe shapes" are not phrases
+    the detector reads, so they are pinned here by their own spelling.
+    """
+    doc = __doc__ or ""
+    assert "``_SITES``" in doc, "the docstring must point at the dict that holds the os.open counts"
+    assert "``_NAMED``" in doc, "the docstring must point at the dict that holds the named sites"
+    stale = stale_counts(doc, qualifiers=("``os.open``", "production"))
+    assert not stale, f"the docstring restates a count the dicts already hold (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    shapes = re.findall(rf"\b(?i:{COUNT})\s+(?:NAMED|in\s+the\s+safe\s+shapes)\b", doc)
+    assert not shapes, f"the docstring restates a per-shape count the dicts already hold: {shapes}"

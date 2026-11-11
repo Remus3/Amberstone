@@ -6,8 +6,8 @@ slip"). The S144-P-316 unsafe-call census covers ``pickle`` / ``eval`` / ``shell
 ``tarfile.extractall`` with no filter. Neither names the ZIP and ``shutil`` shapes, so the set was unmeasured.
 
 Measured 2026-11-07 by AST over every tracked production ``.py`` (outside ``tests/``, ``docs/`` and the vendored
-``ops/fleet_kit/``): 3 extraction sites in 3 files, listed in ``_SITES`` with the archive kind, the scope they sit in and
-why each is safe. ``ops/launcher/updater.py`` unpacks by hand, member by member, after its own checks (no ``extractall``),
+``ops/fleet_kit/``): every extraction site is listed in ``_SITES`` with the archive kind, the scope it sits in and why
+it is safe. ``ops/launcher/updater.py`` unpacks by hand, member by member, after its own checks (no ``extractall``),
 so it is not a site.
 
 Detector: a call of ``.extractall(...)`` or ``.extract(...)`` (receiver other than ``self`` / ``cls``, so a class's own
@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import ast
 
+from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
@@ -196,3 +197,18 @@ def test_the_filter_rule_catches_a_missing_or_weak_filter():
     # Positive control for the rule itself: the scan reports None / a non-"data" literal, which the census test rejects.
     assert _scan("def f(t):\n    t.extractall('d')\n")[0][3] is None
     assert _scan("def f(t):\n    t.extractall('d', filter='tar')\n")[0][3] == "tar"
+
+
+def test_the_docstring_restates_no_count_of_the_sites_dict() -> None:
+    """S144-Q-186: the module docstring names ``_SITES`` as the live count and restates no number of its own.
+
+    The prose said 3 extraction sites in 3 files. That was true when measured, but a lane that moves a site edits the
+    dict and not the prose, so a restated count goes stale (the S144-Q-140 / S144-Q-180 shape). A count spelled as a
+    word and a running parenthetical are caught too (the shared detector, tests/_census_doc_counts.py).
+    """
+    doc = __doc__ or ""
+    assert "``_SITES``" in doc, "the docstring must point at the dict that holds the sites"
+    stale = stale_counts(doc, qualifiers=("production", "extraction", "archive"))
+    assert not stale, f"the docstring restates a count _SITES already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"

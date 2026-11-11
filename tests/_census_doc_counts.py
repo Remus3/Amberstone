@@ -1,13 +1,14 @@
 """Find a count a census module's docstring restates instead of naming the dict that holds it.
 
-Five AST census files under ``tests/`` carry a guard that their module docstring restates no count of the dicts that
-hold their sites: ``test_process_global_mutator_census_s144p338.py`` and ``test_dynamic_load_census_s144p342.py`` and
-``test_machine_state_mutator_census_s144p344.py`` (``_SITES``), ``test_tree_removal_census_s144p343.py``
-(``_UNLINK_CEILING`` and ``_TREE_SITES``) and ``test_sqlite_connection_lifetime_census_s144p345.py``
-(``_WITH_AS_CEILING`` and ``_FACTORIES``). A lane that moves a site edits the dict and not the prose, so a count
-restated in the docstring goes stale (the S144-Q-140 / S144-Q-180 / S144-Q-181 shape). This module is the one detector
-those five guards share, so a widened word list reaches all of them at once (S144-Q-183: three of the five stopped at
-"twelve" and passed "seventy sites"). It makes no claim about any census that carries no such guard.
+AST census files under ``tests/`` carry a guard, a module-level ``test_the_docstring_restates_no_count*`` function,
+that their module docstring restates no count of the dicts that hold their sites (for example ``_SITES``, or
+``_UNLINK_CEILING`` and ``_TREE_SITES`` in ``test_tree_removal_census_s144p343.py``).
+``tests/test_census_doc_counts_s144q183.py`` finds every such guard by that name and checks it calls this module. A
+lane that moves a site edits the dict and not the prose, so a count restated in the docstring goes stale (the
+S144-Q-140 / S144-Q-180 / S144-Q-181 shape). This module is the one detector those guards share, so a widened word list
+reaches all of them at once (S144-Q-183: three of the first five guards stopped at "twelve" and passed "seventy
+sites"; S144-Q-186 added the guard to six more censuses). It makes no claim about any census that carries no such
+guard.
 
 - ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls" phrase, case-insensitive. The count
   starts at a regex word boundary (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is) and

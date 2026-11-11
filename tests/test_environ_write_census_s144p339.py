@@ -4,7 +4,7 @@
 library function that sets one hands a hidden input to every later reader (the RM-907 BLAS case and the "env read from a
 process, called a machine fact" memory are the same family). S144-P-338 left it as a named blind spot because the set was
 unmeasured. Measured 2026-11-07 by AST over every tracked production ``.py`` (outside ``tests/``, ``docs/`` and the
-vendored ``ops/fleet_kit/``): 5 sites in 5 files, listed in ``_SITES`` with the scope they sit in and why they are safe.
+vendored ``ops/fleet_kit/``): every site is listed in ``_SITES`` with the scope it sits in and why it is safe.
 
 Detector: a write through the dotted name ``os.environ`` (or ``from os import environ`` / ``import os as _os`` spelled,
 resolved through the file's own imports, or a plain local alias ``env = os.environ`` in the same file): a subscript
@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import ast
 
+from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
@@ -192,3 +193,18 @@ def test_the_detector_ignores_reads_copies_and_look_alikes():
         "'A' in os.environ\n"
     )
     assert _scan(clean) == []
+
+
+def test_the_docstring_restates_no_count_of_the_sites_dict() -> None:
+    """S144-Q-186: the module docstring names ``_SITES`` as the live count and restates no number of its own.
+
+    The prose said 5 sites in 5 files. That was true when measured, but a lane that moves a site edits the dict and not
+    the prose, so a restated count goes stale (the S144-Q-140 / S144-Q-180 shape). A count spelled as a word and a
+    running parenthetical are caught too (the shared detector, tests/_census_doc_counts.py).
+    """
+    doc = __doc__ or ""
+    assert "``_SITES``" in doc, "the docstring must point at the dict that holds the sites"
+    stale = stale_counts(doc, qualifiers=("production", "environment", "write"))
+    assert not stale, f"the docstring restates a count _SITES already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"

@@ -32,6 +32,7 @@ import types
 
 import pytest
 
+from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -291,3 +292,20 @@ def test_moon_sync_poller_closes_the_probe_handle_when_the_exit_code_read_raises
     monkeypatch.setattr(P, "_close_handle", closed.append)
     assert P._pid_alive_detail(4242) == (None, "unknown")
     assert closed == [7], "the opened handle must be closed even when the read raised"
+
+
+def test_the_docstring_restates_no_count_of_either_dict() -> None:
+    """S144-Q-186: the module docstring names ``_SITES`` and ``_NAMED`` as the live counts and restates no number.
+
+    The prose already said "see ``_SITES``" and carried no count when this guard landed; the guard keeps it that way,
+    because a lane that moves a site edits the dicts and not the prose, so a restated count goes stale (the
+    S144-Q-140 / S144-Q-180 shape). A count spelled as a word and a running parenthetical are caught too (the shared
+    detector, tests/_census_doc_counts.py).
+    """
+    doc = __doc__ or ""
+    assert "``_SITES``" in doc, "the docstring must point at the dict that holds the opener counts"
+    assert "``_NAMED``" in doc, "the docstring must point at the dict that holds the named sites"
+    stale = stale_counts(doc, qualifiers=("opener", "handle", "production"))
+    assert not stale, f"the docstring restates a count the dicts already hold (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"

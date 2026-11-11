@@ -23,6 +23,7 @@ from __future__ import annotations
 import ast
 import functools
 
+from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -203,3 +204,19 @@ def test_detector_flags_a_straight_line_close_as_unsafe():
     # a same-named method on something that is not winreg is not an opener
     assert _facts("def f(db):\n    db.OpenKey(1)\n") == []
     assert _ctypes_reg_calls("def f(adv):\n    adv.RegOpenKeyEx(1)\n") == ["RegOpenKeyEx"]
+
+
+def test_the_docstring_restates_no_count_of_the_sites_dict() -> None:
+    """S144-Q-186: the module docstring names ``_SITES`` as the live count and restates no number of its own.
+
+    The prose already said "see ``_SITES``" and carried no count when this guard landed; the guard keeps it that way,
+    because a lane that moves a site edits the dict and not the prose, so a restated count goes stale (the S144-Q-140 /
+    S144-Q-180 shape). A count spelled as a word and a running parenthetical are caught too (the shared detector,
+    tests/_census_doc_counts.py).
+    """
+    doc = __doc__ or ""
+    assert "``_SITES``" in doc, "the docstring must point at the dict that holds the opener counts"
+    stale = stale_counts(doc, qualifiers=("opener", "winreg", "production"))
+    assert not stale, f"the docstring restates a count _SITES already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
