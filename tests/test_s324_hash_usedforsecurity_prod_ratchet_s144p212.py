@@ -14,7 +14,9 @@ finding (``abilities.artifact_body_fingerprint``) is fixed the same way. A basel
 it is dropped; a new finding anywhere else fails ``test_no_new_findings``.
 
 Scope: tracked ``.py`` files. ``tests/``, any ``*/tests/`` directory, the vendored
-``ops/fleet_kit`` and the ``agents/agent3_testing/suite`` suite are out of scope. The run uses NO config
+``ops/fleet_kit`` and the ``agents/agent3_testing/suite`` suite are out of scope. Test code is held
+at zero by ``test_test_code_is_clean`` (S144-P-740: three tests compared a digest with the production
+one and now pass the flag as well). The run uses NO config
 (``--isolated``) so a per-file-ignore cannot hide a finding.
 """
 from __future__ import annotations
@@ -42,6 +44,9 @@ _OUT_OF_SCOPE = (
     "agents/agent3_testing/suite/",
     "ops/fleet_kit/",
 )
+# Test code (tests/ and any */tests/) the tree scan skips; its S324 findings are held at zero
+# (S144-P-740), except the vendored kit and the agent3 suite.
+_SUITE_OUT_OF_SCOPE = ("agents/agent3_testing/suite/", "ops/fleet_kit/")
 # file -> finding count that stays (reason in the module docstring). Only shrinks.
 _BASELINE = {
     "core/moon_proxy.py": 1,
@@ -94,6 +99,26 @@ def test_baseline_is_exact(tree_counts):
     """A baseline row that no longer offends (or offends less) must shrink or go."""
     stale = {f: n for f, n in _BASELINE.items() if tree_counts.get(f, 0) != n}
     assert not stale, f"baseline rows to shrink or drop (file: recorded): {stale}"
+
+
+@pytest.fixture(scope="module")
+def test_code_counts() -> dict[str, int]:
+    """S324 findings in test code (tests/, tools/tests/, any */tests/), which the tree scan skips."""
+    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
+    counts: collections.Counter = collections.Counter()
+    for d in _ruff(["--select", _RULE, "."]):
+        rel = relative_posix(Path(d["filename"]).resolve())
+        is_test_code = rel.startswith("tests/") or "/tests/" in rel
+        if rel in tracked and is_test_code and not rel.startswith(_SUITE_OUT_OF_SCOPE):
+            counts[rel] += 1
+    return dict(counts)
+
+
+def test_test_code_is_clean(test_code_counts):
+    """S144-P-740: test code that hashes (a digest compared with the production one) passes
+    usedforsecurity=False too, so the test does not raise ValueError on a FIPS-mode OpenSSL host
+    where the code under test does not. The flag changes no byte of the digest."""
+    assert not test_code_counts, f"ruff {_RULE} findings in test code, file: count: {test_code_counts}"
 
 
 @pytest.mark.parametrize("rel", _FIXED)

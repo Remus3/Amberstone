@@ -59,7 +59,7 @@ def _manifest(prior=None):
 
 
 def _md5(b: bytes) -> str:
-    return hashlib.md5(b).hexdigest()[:8]
+    return hashlib.md5(b, usedforsecurity=False).hexdigest()[:8]
 
 
 # -- body_md5 extension ---------------------------------------------------------

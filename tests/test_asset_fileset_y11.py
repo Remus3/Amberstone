@@ -144,4 +144,4 @@ def test_both_callers_share_one_fileset_function(tmp_path):
     # s144 true-audit cycle 175 (F1): each file is keyed on mtime_ns + size.
     st = lone.stat()
     key = f"only.css:{st.st_mtime_ns}:{st.st_size}"
-    assert h == hashlib.sha1(key.encode()).hexdigest()[:10]
+    assert h == hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()[:10]

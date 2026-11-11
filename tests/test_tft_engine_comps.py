@@ -198,7 +198,7 @@ def test_comp_id_is_a_hash_of_the_core_units_only(sd):
     cat = comps.build_catalogue(synth_history(), sd)
     a = cat["comps"][0]
     core = sorted(c["api"] for c in a["core"])
-    assert a["comp_id"] == "c-" + hashlib.sha1("|".join(core).encode("ascii")).hexdigest()[:10]
+    assert a["comp_id"] == "c-" + hashlib.sha1("|".join(core).encode("ascii"), usedforsecurity=False).hexdigest()[:10]
     # Another A game with a new flex unit leaves the id where it was.
     more = synth_history() + [{"match_id": "m-a9", "set_id": SYNTH_SET_ID, "queue_kind": "ranked",
                                "placement": 2, "final_board": board_a(0) + [u("U_Ace", 1)]}]
