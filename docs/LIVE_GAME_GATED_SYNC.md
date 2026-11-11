@@ -6963,6 +6963,63 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   measured average-current-HP-over-fight. **lolmath baseline is IMPOSSIBLE - the site is parked
   (302 -> ww1.lolmath.com, connection refused)**, so this must be measured from RC's own corpus. The
   seam is linear in the fraction, so it is a single tunable.
+  **AGE CHECK + CORPUS PREP 2026-11-11 (lane 9 s144 cycle 160, S144-G-153; source read at
+  `fc50eb5c6`, local main `79f73eaf7`; no game up, :8888 and :2999 both refused; NOT a tick and NOT
+  a calibration: no constant moved).** Four findings, then the predicate.
+  (1) NO LIVE CONSUMER. The 0.5 is `core/ds_archetype_hp_pct.py` `archetype_target_current_hp_pct`
+  (0.5 for `_SUSTAINED` = carry / dps / adc / marksman / bruiser / fighter / juggernaut /
+  skirmisher, 1.0 otherwise; its docstring still calls 0.5 a design value). Its only caller is
+  `core/daemon_slayer_client.py` `rank_for_primary_archetype`, under `assume_archetype_hp_pct`
+  (default False), and `git grep "assume_archetype_hp_pct="` outside the tests finds no caller that
+  passes it. A calibrated value therefore moves no live surface until that flag is armed, which is
+  the operator-gated G2-15 flip (its S144-G-79 AGE CHECK: producer-orphan).
+  (2) NO GAME CAN DRAIN THIS ROW. The quantity is the TARGET's current HP across a fight. `:2999`
+  `/liveclientdata/allgamedata` carries `championStats.currentHealth` for `activePlayer` only; an
+  `allPlayers[]` row carries no HP field (its keys: championName, isDead, items, level, position,
+  rawChampionName, respawnTimer, riotId*, scores, summonerName, team; the synthetic fixture
+  `tests/fixtures/liveclient/allgamedata_synthetic_rm601.json` has the same shape). So no live read
+  sees an enemy's HP, and riding more games accrues nothing here. This row is a CANDIDATE for "Not
+  actually live-gated" (lane doc section 0: a human moves it; this lane does not).
+  (3) WHERE THE CORPUS HP IS. `data/rewind_history.db` `timeline_frames` has 24 columns and no HP:
+  `scripts/rewind_scraper.py` `parse_frame` drops `championStats`. The raw Match-V5 timelines that
+  `core/riot_api.py` caches under `match:v5:timeline:<id>` in `data/riot_api_cache.db`
+  `cache_immutable` DO carry `participantFrames.<n>.championStats.health` / `healthMax`. Measured
+  read-only: 3124 cached timelines (newest fetched 2026-09-20), every one with `frameInterval`
+  60000 and HP on every participant frame. A 60 s snapshot mostly lands out of combat. The plain
+  snapshot mean (frames 1+, 863,854 participant frames) is 0.7388 (p25 0.5771, p50 0.9187). That
+  answers "how full is HP at minute marks", not the R55 question: SUBSTITUTION, never a calibration.
+  (4) THE FIGHT-CONDITIONED ESTIMATOR (new read-only tool `tools/gated_g714_hp_curve.py`, tests
+  `tests/test_gated_g714_hp_curve.py`). For each `CHAMPION_KILL` at t, take the victim's
+  `health / healthMax` at the last frame T <= t (frame 1+), kept when t - T <= W s and the victim is
+  alive at T. A kill's phase against the 60 s grid does not depend on the fight. So the mean over
+  kills is the time-average of the victim's HP over the last W s before death, and the R55 value
+  for a fight of length L that ends in a kill is this curve at W = L. Measured over 172,709 kills
+  (358 before frame 1 and 7,434 victims dead at T skipped):
+  - W 5 s: n 13,601, mean 0.4253, p50 0.3702
+  - W 8 s: n 22,159, mean 0.5250, p50 0.5036
+  - W 10 s: n 27,865, mean 0.5710, p50 0.5721
+  - W 20 s: n 57,436, mean 0.6883, p50 0.7652
+  - W 30 s: n 85,609, mean 0.7413, p50 0.8541
+  - W 60 s: n 164,917, mean 0.7994, p50 0.9384
+  READING: 0.5 is NOT refuted. It is the corpus value for a fight of about 7-8 s to the kill.
+  The row's "single tunable" therefore reduces to choosing L, a policy value. The measurement does
+  not supply it: `core/ds_champion_fight_length.py` holds a per-champion fight length only for its
+  burst-carry allow-map, `None` elsewhere. Biases, stated and not corrected: death-conditioned
+  (fights the target survives are absent, and those average higher); every victim, not only targets
+  of BotRK 3153 / Hellfire 4017 / Fulmination 443055 holders; every mode and queue in the cache
+  mixed; shields ignored; patches as cached.
+  PREDICATE (stated before any calibration; whoever proposes a retune runs it): `python
+  tools/gated_g714_hp_curve.py --fight-length <L> --json` from a worktree (it reads the main
+  checkout's `data/`). A proposal is EVIDENCE-READY iff `ready` reads `READY`: the cache exists,
+  every parsed timeline is 60000 ms, and W = L holds >= 1000 samples. It must also name L and its
+  source, and quote `at_fight_length.mean`, `n` and the four biases above. `THIN` / `INCOMPLETE`
+  (exit 1) or an absent cache (exit 2) = no proposal. Measured now at L = 8: `READY`, mean 0.525,
+  n 22,159. EVIDENCE CONTRACT: value = `at_fight_length.mean`; source = the cache table and key
+  prefix above; timestamp = the run time plus the newest `fetched_at`; context = L and its source.
+  SUBSTITUTION CHECK: the curve answers what HP a DYING target averaged over its last L seconds, not
+  what a %-current-HP proc saw on hit (proc timing within the fight, survived fights). It is the
+  best corpus proxy, never a live observation. Moving the constant stays operator-gated: with the
+  flag armed it re-ranks every SUSTAINED build holding one of the three procs.
 - **G7-15** `[MERGED 2026-07-18 - was the B45/B46/B47 tails]` The two shared incoming-share midpoints.
   **All three engine flips are now default-ON and live** (`assume_item_crit_dr` ehp.py:1184,
   `assume_item_aa_dr` :1185, `assume_item_enemy_as_slow` :1190) - do NOT re-pitch any of those flips.
