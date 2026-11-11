@@ -5,10 +5,11 @@ join is also the hazard: a pool that is never shut down keeps its workers (and a
 built with no ``max_workers`` defaults to ``min(32, cpu + 4)`` threads. Measured 2026-11-07 over every tracked production
 ``.py``: 7 pools. Five are the context expression of a ``with`` block (``core/vision_tesseract.py``,
 ``tft/cv/ocr_fields.py``, ``tools/ddragon_mirror_refresh.py``, ``ops/loop/repo_review.py``,
-``ops/loop/drain_waves_2_3.py``), so the block's exit shuts them down. Two are long-lived module-level pools that are
-deliberately never shut down (their callers are request threads that live as long as the process):
-``dashboard/_state_builder.py`` ``_RELAY_POOL`` (4 workers) and ``tools/ds_matchdb_mcp_server.py`` ``_DISPATCH_POOL``
-(8 workers); both carry a ``thread_name_prefix`` so a stack dump names the owner. All seven pass ``max_workers``.
+``ops/loop/drain_waves_2_3.py``), so the block's exit shuts them down. The rest are the long-lived module-level
+pools listed in ``_OWNED_POOLS``, deliberately never shut down (their callers are request threads that live as long as
+the process): on that date ``dashboard/_state_builder.py`` ``_RELAY_POOL`` (4 workers) and
+``tools/ds_matchdb_mcp_server.py`` ``_DISPATCH_POOL`` (8 workers); each carries a ``thread_name_prefix`` so a stack
+dump names the owner. All seven pass ``max_workers``.
 
 Detector (AST over every tracked ``.py`` outside ``tests/``, ``docs/`` and the vendored ``ops/fleet_kit/``; a call in a
 string, comment or docstring never counts). A call to ``ThreadPoolExecutor`` (bare or qualified) is flagged when:
@@ -25,7 +26,9 @@ Named blind spots (measured absent from the tree 2026-11-07, so not a live gap):
 from __future__ import annotations
 
 import ast
+import re
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
@@ -142,3 +145,23 @@ def test_the_detector_accepts_each_scoped_or_named_shape():
         "# ThreadPoolExecutor()\n"
     )
     assert [(n, prob) for n, prob, _ in _scan(clean)] == [(3, ""), (5, ""), (7, "")]
+
+
+def test_the_docstring_restates_no_count_of_the_owned_pools() -> None:
+    """S144-Q-187 slice 5: the docstring names ``_OWNED_POOLS`` and restates no count of it.
+
+    The body said "Two are long-lived module-level pools", the size of ``_OWNED_POOLS`` restated in prose that a lane
+    adding an owned pool would have to edit by hand (the S144-Q-140 / S144-Q-180 shape). One count is KEPT on purpose:
+    "7 pools" is the dated 2026-11-07 measurement of every production pool, and the ``with`` pools in it are listed by
+    no set. Pinned locally, because the shared detector reads only "sites", "files" and "calls": a count followed
+    within five words by "pools".
+    """
+    doc = __doc__ or ""
+    assert "``_OWNED_POOLS``" in doc, "the docstring must point at the set that holds the owned pools"
+    stale = beyond_kept(stale_counts(doc), ())
+    assert not stale, f"the docstring restates a count (drop it, name the set): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the set): {running}"
+    local = re.findall(rf"(?<![\w-])(?i:{COUNT})(?:\s+[\w-]+){{0,5}}?\s+pools\b", doc)
+    beyond = beyond_kept(local, ("7 pools",))
+    assert not beyond, f"the docstring restates the size of _OWNED_POOLS beyond the dated measurement: {beyond}"

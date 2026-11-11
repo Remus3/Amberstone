@@ -6,14 +6,17 @@ copies drifted: three (p338, p344, p345) stopped at "twelve" and passed "seventy
 and one (p342) had the wider list. ``tests/_census_doc_counts.py`` is now the one detector. S144-Q-186 gave six more
 censuses (s144p339, p341, p348, p350, p352, p354) a guard on the same detector, S144-Q-187 six more (s144p313,
 p324, p349, p351, p372, p439), its slice 2 four more (s144p355, p363, p434, p437) and its slice 3 six more (s144p334,
-p336, p347, p357, p374 and test_rm443_core_loader_retry) and its slice 4 seven more (s144p316, p333, p359, p373,
-p433, p442, p498). This file pins:
+p336, p347, p357, p374 and test_rm443_core_loader_retry), its slice 4 seven more (s144p316, p333, p359, p373,
+p433, p442, p498) and its slice 5 one more (s144p337). This file pins:
 
 - some phrases it catches and some prose it passes, and that ``beyond_kept`` lets through only the dated counts a
   guard names as kept, once each;
 - that every module-level (non-async, non-class) ``test_the_docstring_restates_no_count*`` function in a top-level
   ``tests/test_*.py`` file imports the helper at module level and calls both of its functions (subdirectories,
   classes and other trees are not scanned);
+- that every top-level ``tests/test_*census*.py`` file holding a module-level dict or set literal carries such a guard,
+  bar the ones ``_NOT_A_SITE_CENSUS`` names with a reason (S144-Q-187 slice 5: a set counts, because p337 holds its
+  sites in a set; a container built by a call, such as ``frozenset(...)``, is not seen);
 - that no other top-level ``tests/*.py`` module holds the literal regex alternation of "eleven" and "twelve" joined by
   a pipe, the form the four private word lists (p338, p342, p344, p345) took. That literal check does not see a
   number-word list kept in another form, such as a dict.
@@ -31,6 +34,11 @@ from tests._census_doc_counts import beyond_kept, running_counts, stale_counts
 _TESTS = Path(__file__).resolve().parent
 _HELPER = "_census_doc_counts.py"
 _GUARD_PREFIX = "test_the_docstring_restates_no_count"
+# Census-named files that hold a module-level dict or set literal but list no sites, so no docstring guard applies.
+_NOT_A_SITE_CENSUS = {
+    "test_census_doc_counts_s144q183.py": "this meta guard over the census guards; its one dict is this exemption list",
+    "test_logger_leak_census.py": "positive / negative controls for tools/logger_leak_census.py, not a site list",
+}
 
 
 @pytest.mark.parametrize(
@@ -103,9 +111,9 @@ def test_every_census_docstring_guard_uses_the_shared_detector() -> None:
     guards = _census_guards()
     # S144-Q-184 bound five guards, S144-Q-186 added six more (s144p339, p341, p348, p350, p352, p354), S144-Q-187 six
     # more (s144p313, p324, p349, p351, p372, p439), its slice 2 four more (s144p355, p363, p434, p437) and its slice 3
-    # six more (s144p334, p336, p347, p357, p374, test_rm443_core_loader_retry) and its slice 4 seven more (s144p316,
-    # p333, p359, p373, p433, p442, p498).
-    assert len(guards) >= 34, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
+    # six more (s144p334, p336, p347, p357, p374, test_rm443_core_loader_retry), its slice 4 seven more (s144p316,
+    # p333, p359, p373, p433, p442, p498) and its slice 5 one more (s144p337).
+    assert len(guards) >= 35, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
     private = []
     for path, tree, func in guards:
         imports = {
@@ -115,6 +123,26 @@ def test_every_census_docstring_guard_uses_the_shared_detector() -> None:
         if not {"stale_counts", "running_counts"} <= imports & _calls(func):
             private.append(f"{path.name}::{func.name}")
     assert not private, f"these census guards keep a private count pattern (use tests._census_doc_counts): {private}"
+
+
+def _holds_a_container(tree: ast.Module) -> bool:
+    values = [n.value for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))]
+    return any(isinstance(v, (ast.Dict, ast.Set)) for v in values)
+
+
+def test_every_census_holding_a_site_container_carries_a_guard() -> None:
+    guarded = {path.name for path, _tree, _func in _census_guards()}
+    holders, unguarded = [], []
+    for path in sorted(_TESTS.glob("test_*census*.py")):
+        if path.name in _NOT_A_SITE_CENSUS or not _holds_a_container(ast.parse(path.read_text(encoding="utf-8"))):
+            continue
+        holders.append(path.name)
+        if path.name not in guarded:
+            unguarded.append(path.name)
+    assert len(holders) >= 30, f"too few census files hold a container (an empty pass proves nothing): {holders}"
+    assert not unguarded, f"these census files hold a site container and no docstring count guard: {unguarded}"
+    stale = sorted(name for name in _NOT_A_SITE_CENSUS if not (_TESTS / name).is_file())
+    assert not stale, f"_NOT_A_SITE_CENSUS names a file that is gone (drop it): {stale}"
 
 
 def test_no_test_module_holds_the_eleven_twelve_alternation() -> None:
