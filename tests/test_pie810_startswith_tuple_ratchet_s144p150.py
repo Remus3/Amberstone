@@ -3,7 +3,7 @@ baseline that only shrinks, and the RM-1532 SIM300 / PERF403 baseline lost its s
 
 PIE810 is not selected by ruff.toml. Measured 2026-11-05 with ``ruff check --isolated`` (target py39):
 production code carried 2 sites, ``scripts/fetch_cdragon_pbe.py`` (now one ``startswith`` with a
-tuple of prefixes, the same truth table) and ``ops/rc_supervisor.py`` (frozen, ASKS 24: the baseline
+tuple of prefixes, the same truth table) and ``ops/rc_supervisor.py`` (frozen, ASKS 24: its ``_BASELINE``
 row stays until the operator approves a supervisor edit).
 
 The same pass found the P-146 ratchet failing at HEAD: the s144 true-audit landing re-introduced two
@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -102,3 +103,21 @@ def test_tuple_form_equals_or_chain():
     for cid in ("TFT17_Foo", "TFT_Set17_Bar", "TFT16_Baz", "", "TFT_Set17", "xTFT17_"):
         assert cid.startswith(("TFT17_", "TFT_Set17_")) == (
             cid.startswith("TFT17_") or cid.startswith("TFT_Set17_"))  # noqa: PIE810
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 2: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is the dated 2026-11-05 measurement of production code, "2 sites", one of them the frozen
+    row ``_BASELINE`` still holds.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("2 sites",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?")), ())
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

@@ -10,7 +10,8 @@ reaches all of them at once (S144-Q-183: three of the first five guards stopped 
 sites"; S144-Q-186 and S144-Q-187 each added the guard to six more censuses, S144-Q-187 slice 2 to four more, its
 slice 3 to six more, its slice 4 to seven more and its slice 5 to one more, s144p337, whose "pools" noun is read by a
 local pin in that file). S144-Q-194 slice 1 gave the same guard to six ratchet files, whose dict is ``_BASELINE``
-(s144p124, p137, p139, p141, p160, p475). It makes no claim about any census or ratchet that carries no such guard.
+(s144p124, p137, p139, p141, p160, p475) and its slice 2 to six more (s144p122, p123, p150, p157, p161, p162). It
+makes no claim about any census or ratchet that carries no such guard.
 
 - ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls|entry|entries" phrase, case-insensitive
   (S144-Q-192 added "entries": "28 entries" restated a dict's size and passed every guard; S144-Q-193 added the

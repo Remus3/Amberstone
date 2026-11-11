@@ -12,14 +12,15 @@ sites in 10 modules:
 - FURB171 ``x in (a,)`` / ``x not in (a,)``: now ``==`` / ``!=``.
 
 Not edited on purpose: ``agents/daemon_slayer`` and ``tools/ds_cross_eval`` (DS lane
-territory) and test files; they are the exact baseline below. The three
+territory) and test files. The test files and the ``tools/ds_cross_eval`` site have since been
+fixed; what is still left sits in ``_BASELINE`` (rel path -> count). The three
 ``except Exception as exc: raise exc`` wrappers in the Brawl, Arena and ARAM
 coaches (TRY203) are a FILING: removing them dedents a 230 - 400 line body.
 
 The ratchet runs ruff with NO config (``--isolated``) so a per-file-ignore cannot
 hide a finding, and keeps only tracked files. A new finding anywhere, or a
 baseline file that offends more than it did, fails; a baseline entry that has
-stopped offending also fails until it is dropped, so the table only shrinks.
+stopped offending also fails until it is dropped, so ``_BASELINE`` only shrinks.
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -144,3 +146,21 @@ def test_live_flip_short_keeps_the_first_field(seam, want):
     from tools import live_flip_watcher
 
     assert live_flip_watcher._short(seam) == want
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 2: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is the dated 2026-11-05 measurement, none held by ``_BASELINE``: the production sites fixed in
+    "10 modules".
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?")), ("10 modules",))
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

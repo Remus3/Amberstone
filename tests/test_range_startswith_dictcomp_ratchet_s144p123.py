@@ -12,19 +12,16 @@ Scope: production code. ``tests/``, ``agents/daemon_slayer`` (DS lane), the
 ``agents/agent3_testing/suite`` test suite and ``tools/ds_cross_eval`` are out of
 scope; they hold the same idioms by the dozen and are not touched here.
 
-Left in the baseline on purpose, each for a named owner:
-
-- ``core/log_scrub.py`` is changed on the true-audit lane branch and
-  ``scripts/fetch_cdragon_pbe.py`` on the queue lane
-  branch (``lib/http/client.py`` left the baseline in RM-1527): a later repo cycle takes them once those lanes land.
-- ``ops/rc_supervisor.py`` is FROZEN; ``tools/build_portable.py`` is PKG (main
-  session). ``tools/sibling_name_sweep.py`` left the baseline in RM-1533.
-- ``docs/_rescore`` and ``docs/_rsc_score`` are dated scoring scratch scripts.
+``_BASELINE`` (rel path -> count) holds what is left, each for a named owner: ``ops/rc_supervisor.py`` is
+FROZEN and ``tools/build_portable.py`` is PKG (main session). Files it once held have since left it:
+``core/log_scrub.py``, ``scripts/fetch_cdragon_pbe.py``, ``lib/http/client.py``
+(RM-1527), ``tools/sibling_name_sweep.py`` (RM-1533) and the ``docs/_rescore`` and ``docs/_rsc_score`` scoring
+scripts (now in ``_FIXED``).
 
 The ratchet runs ruff with NO config (``--isolated``) so a per-file-ignore cannot
 hide a finding, and keeps only tracked files. A new finding anywhere in scope, or
 a baseline file that offends more than it did, fails; a baseline entry that has
-stopped offending also fails until it is dropped, so the table only shrinks.
+stopped offending also fails until it is dropped, so ``_BASELINE`` only shrinks.
 """
 from __future__ import annotations
 
@@ -37,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -175,3 +173,21 @@ def test_ci_watchdog_dry_run_plan_steps_become_a_dict():
     assert plan and all(len(step) == 2 for step in plan)
     # dict() keeps every label and its order only while the labels are unique.
     assert list(dict(plan)) == [label for label, _argv in plan]
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 2: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is the dated 2026-11-05 measurement, none held by ``_BASELINE``: the production sites fixed in
+    "9 modules".
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?")), ("9 modules",))
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

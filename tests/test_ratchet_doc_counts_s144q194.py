@@ -1,4 +1,4 @@
-"""S144-Q-194 slice 1 - six ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 and 2 - twelve ratchet files get the docstring count guard the census files carry.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count) that only
 shrinks. A lane that shrinks it edits the dict and not the prose, so a docstring that restates the dict's size goes
@@ -13,6 +13,14 @@ dated counts by name, and also reads the ratchet's own nouns ("findings", "hits"
 ``local_counts``, because a ratchet restates its baseline as findings or rows as often as files. Measured on the
 base: p124, p137, p139, p141 and p160 did not name ``_BASELINE`` at all, and p160's title said "(one row aside)"
 while its ``_BASELINE`` was empty (the row left in a2abb3bb7), a stale restated size no detector read.
+
+Slice 2 takes six more whose docstrings hold one phrase the detector reads (s144p122, p123, p150, p157, p161,
+p162); measured 2026-11-11 on 983395c8b, none of them named ``_BASELINE``. The cycle-260 candidates p180 and p301
+hold no ``_BASELINE`` (only detector config, like p310), so they wait for the final slice's exemption decision. Three
+slice-2 docstrings restated the baseline's CONTENT, not its size, and had gone stale the same way: p157's title said
+"held at zero" while its ``_BASELINE`` has held two blocked rows since it was written (3bf4d1665), p122 called the
+test files part of "the exact baseline below" after they had been fixed, and p123 listed as "left in the baseline"
+files that have since left it.
 """
 
 from __future__ import annotations
@@ -30,6 +38,15 @@ _SLICE1 = (
     "test_dict_fromkeys_ratchet_s144p137",
     "test_dict_iter_unused_half_ratchet_s144p139",
 )
+_SLICE2 = (
+    "test_collapsible_if_ratchet_s144p161",
+    "test_pie810_startswith_tuple_ratchet_s144p150",
+    "test_raise_comprehension_ratchet_s144p157",
+    "test_range_startswith_dictcomp_ratchet_s144p123",
+    "test_redundant_return_compare_ratchet_s144p162",
+    "test_small_idiom_ratchet_s144p122",
+)
+_SLICES = _SLICE1 + _SLICE2
 
 
 def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) -> AssertionError | None:
@@ -45,21 +62,21 @@ def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) ->
     return None
 
 
-@pytest.mark.parametrize("stem", _SLICE1)
+@pytest.mark.parametrize("stem", _SLICES)
 def test_each_slice_file_carries_a_guard_that_passes_its_own_docstring(
     monkeypatch: pytest.MonkeyPatch, stem: str
 ) -> None:
     assert _run_guard(monkeypatch, stem, None) is None
 
 
-@pytest.mark.parametrize("stem", _SLICE1)
+@pytest.mark.parametrize("stem", _SLICES)
 def test_each_slice_docstring_names_the_baseline(stem: str) -> None:
     module = importlib.import_module(f"tests.{stem}")
     assert "``_BASELINE``" in (module.__doc__ or ""), f"{stem} does not point at the dict that holds its baseline"
     assert isinstance(module._BASELINE, dict)
 
 
-@pytest.mark.parametrize("stem", _SLICE1)
+@pytest.mark.parametrize("stem", _SLICES)
 def test_each_guard_turns_red_when_the_docstring_stops_naming_the_baseline(
     monkeypatch: pytest.MonkeyPatch, stem: str
 ) -> None:
@@ -69,7 +86,7 @@ def test_each_guard_turns_red_when_the_docstring_stops_naming_the_baseline(
         getattr(module, _GUARD)()
 
 
-@pytest.mark.parametrize("stem", _SLICE1)
+@pytest.mark.parametrize("stem", _SLICES)
 @pytest.mark.parametrize(
     "phrase",
     [
@@ -89,7 +106,7 @@ def test_a_new_count_turns_each_guard_red(monkeypatch: pytest.MonkeyPatch, stem:
     assert _run_guard(monkeypatch, stem, phrase) is not None, f"{stem} passed {phrase!r}"
 
 
-@pytest.mark.parametrize("stem", _SLICE1)
+@pytest.mark.parametrize("stem", _SLICES)
 @pytest.mark.parametrize("prose", ["the findings it reads", "a row per file", "each module it names"])
 def test_prose_without_a_count_keeps_each_guard_green(monkeypatch: pytest.MonkeyPatch, stem: str, prose: str) -> None:
     assert _run_guard(monkeypatch, stem, prose) is None
@@ -99,3 +116,22 @@ def test_p160_title_no_longer_restates_a_row_its_empty_baseline_does_not_hold() 
     module = importlib.import_module("tests.test_container_builtin_return_ratchet_s144p160")
     assert module._BASELINE == {}
     assert "row aside" not in (module.__doc__ or "")
+
+
+@pytest.mark.parametrize("stem", _SLICES)
+def test_a_title_saying_held_at_zero_has_an_empty_baseline(stem: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    title = (module.__doc__ or "").strip().splitlines()[0]
+    if "held at zero" in title:
+        assert module._BASELINE == {}, f"{stem} says held at zero but its _BASELINE holds {sorted(module._BASELINE)}"
+
+
+def test_p122_and_p123_no_longer_list_baseline_rows_their_baseline_does_not_hold() -> None:
+    p122 = importlib.import_module("tests.test_small_idiom_ratchet_s144p122")
+    assert "they are the exact baseline" not in (p122.__doc__ or "")
+    assert not any(path.startswith("tests/") for path in p122._BASELINE)
+    p123 = importlib.import_module("tests.test_range_startswith_dictcomp_ratchet_s144p123")
+    doc = p123.__doc__ or ""
+    assert "Left in the baseline on purpose" not in doc
+    for path in p123._BASELINE:
+        assert f"``{path}``" in doc, f"p123 does not name its baseline row {path}"

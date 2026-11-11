@@ -14,6 +14,8 @@ per-file-ignore cannot hide a finding, with ruff's own 120-column budget set to 
 s172: ruff 0.17.6 (Dependabot #34) widened SIM102 to a nested ``if`` that is the whole body of the
 LAST ``elif`` of a chain. Its 4 test-code sites moved the nested test into the ``elif`` test, with
 no later branch in any of those chains, and joined ``_FIXED``.
+
+``_BASELINE`` (rel path -> count) is empty and only shrinks, so any finding in scope fails.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -124,3 +127,21 @@ def test_probe_is_live():
     )
     found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=probe)
     assert [d["code"] for d in found] == ["SIM102"]
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 2: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is the dated 2026-11-05 measurement, "25 findings", all collapsed, so ``_BASELINE`` holds
+    none of them.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?")), ("25 findings",))
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"
