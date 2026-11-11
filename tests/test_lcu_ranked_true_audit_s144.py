@@ -171,7 +171,7 @@ def test_junk_count_drops_that_count_and_the_win_rate(field, value):
 
 
 def test_win_rate_never_leaves_0_to_100():
-    """wins 10, losses -5 used to report a 200 percent win rate."""
+    """A record of wins 10, losses -5 used to report a 200 percent win rate."""
     out = lr.parse_ranked_stats(_solo(wins=10, losses=-5))
     assert out["win_rate_pct"] is None
     out = lr.parse_ranked_stats(_solo(wins=-10, losses=20))

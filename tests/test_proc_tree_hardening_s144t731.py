@@ -66,7 +66,7 @@ def recorder(monkeypatch):
 
 @pytest.fixture
 def fake_clock(monkeypatch):
-    """monotonic advances only when the code sleeps; sleeps are recorded, never slept."""
+    """The fake monotonic clock advances only when the code sleeps; sleeps are recorded, never slept."""
     state = {"now": 1000.0, "sleeps": []}
 
     def sleep(s):

@@ -190,7 +190,7 @@ def test_a_sweep_of_the_shared_default_root_cannot_reach_a_live_run(tmp_path):
 
 
 def test_two_concurrent_pytest_runs_cannot_reap_each_other(tmp_path):
-    """pytest's own sweep, measured: A runs lockless (``retention_policy =
+    """The sweep pytest itself runs, measured: A runs lockless (``retention_policy =
     none`` gives ``keep = 0``, so ``make_numbered_dir_with_cleanup`` takes no
     ``.lock``); B is another tree's plain pytest run in the shared default root
     whose test fails, so its numbered dir outlives it, and its atexit

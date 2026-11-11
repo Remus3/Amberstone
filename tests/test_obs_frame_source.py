@@ -62,7 +62,7 @@ class _StubWs:
 
 
 def _sent_request_id(sent):
-    """requestId of the most recent op:6 payload the code under test sent."""
+    """Return the requestId of the most recent op:6 payload the code under test sent."""
     d = json.loads(sent[-1])
     return d["d"]["requestId"]
 

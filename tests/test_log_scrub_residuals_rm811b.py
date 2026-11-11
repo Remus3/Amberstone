@@ -602,7 +602,7 @@ def _package_files(pkg: str) -> list[Path]:
 
 
 def _logger_names(pkg: str) -> dict[str, str]:
-    """name -> file:line for every getLogger call under ``pkg``."""
+    """Map logger name -> file:line for every getLogger call under ``pkg``."""
     return _logger_names_in(_package_files(pkg), ROOT)
 
 

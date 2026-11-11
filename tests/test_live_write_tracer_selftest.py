@@ -280,7 +280,7 @@ def test_os_replace_route_fires_and_tmp_is_reported_separately(control):
 
 
 def test_pathlib_route_is_covered_by_the_io_open_patch(control):
-    """pathlib reaches io.open, a separate binding from builtins.open.
+    """The pathlib route reaches io.open, a separate binding from builtins.open.
 
     Deleting `io.open = traced_open` at `tools/live_write_tracer.py:510` reds
     exactly this arm - that mutation is what promotes the patch's presence from

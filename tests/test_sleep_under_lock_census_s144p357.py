@@ -69,7 +69,7 @@ def _is_sleep(call: ast.Call) -> bool:
 
 
 def _sleeps_held(with_node: ast.With | ast.AsyncWith) -> list[ast.Call]:
-    """sleep calls in the with body that run while it holds the lock (nested defs/lambdas skipped)."""
+    """Return the sleep calls in the with body that run while it holds the lock (nested defs/lambdas skipped)."""
     out: list[ast.Call] = []
     stack: list[ast.AST] = list(with_node.body)
     while stack:

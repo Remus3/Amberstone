@@ -512,7 +512,7 @@ class TestHardening:
         assert lcu_events.LcuEventBus._parse_event(raw) == (None, None)
 
     def test_the_lcu_socket_never_goes_through_a_proxy(self, monkeypatch):
-        """websockets >= 15 defaults proxy=True and honours HTTPS_PROXY /
+        """The websockets library at >= 15 defaults proxy=True and honours HTTPS_PROXY /
         the system proxy with no loopback bypass (measured on 17.2: a
         wss://127.0.0.1 URI resolves to the HTTPS_PROXY), so the LCU socket
         would be sent to a proxy that cannot reach the client's loopback."""

@@ -68,7 +68,7 @@ def _dotted(node: ast.AST) -> str | None:
 
 
 def _aliases(tree: ast.AST) -> dict[str, str]:
-    """local name -> the dotted path it stands for, from this file's own imports."""
+    """Map local name -> the dotted path it stands for, from this file's own imports."""
     out: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
