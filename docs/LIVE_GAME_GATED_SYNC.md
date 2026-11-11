@@ -7141,6 +7141,50 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   `scripts/postmortem_analyze.py:395`, `core/precomputed_replay_narrative.py:434`). EYEBALL: a
   high-gold_share / high-KP carry game must show a **>= letter grade / total_score vs OFF (monotonic
   raise, never lower)**.
+  **AGE RE-CHECK + PREP (lane 9 s144 cycle 161, 2026-11-11, source read at `79f73eaf7`; S144-G-155;
+  NOT a tick).** Cites drifted: the flag is `core/post_game_rubric.py:500` (def `:495`, fold gate
+  `if carry_efficiency or assume_carry_share_grade` `:589`); callers `routes_post_game_rubric.py:244`
+  HOLDS, `scripts/postmortem_analyze.py:404` (was 395), `core/precomputed_replay_narrative.py:658`
+  (was 434). **The flip as filed is INERT, and the filed predicate passes on it.** The fold reads
+  `gold_share_pct` and `kp_pct` from `stats` (fail-soft 0.0) and `_component_score` returns 0.0 for a
+  raw 0 (`:472`), but NONE of the 3 callers puts either key in its stats dict (route `:234`,
+  postmortem `:394`, narrative `:627` / `:646`). Passing `assume_carry_share_grade=True` there adds a
+  `carry_efficiency` component of 0.0: same total_score, same letter, and the post-game card cannot
+  show it either way (its bars are the fixed 5 `_AXES`, `web/js/panels/last_match.js:934`; the dial
+  is `round(total_score)`, `:1073`). ">= vs OFF" is then met by EQUALITY - a vacuous pass. Scope is
+  LARGER than filed: the flip needs each caller to feed both keys first (code, not a gated-lane
+  edit; MERGER FOLLOW-UP), and even fed, ">=" is true by construction (the fold only adds), so it
+  tests nothing the unit tests (`tests/test_post_game_rubric_grade_fold.py`) do not already pin.
+  Corpus measure (read-only, `data/rewind_history.db`, operator rows, 2026-11-11, before 09:53Z):
+  `python tools/gated_g718_carry_fold.py` -> map 11 CLASSIC: 582 games; as filed moved 0 (verdict
+  INERT); fed (gold share = operator / team `gold_earned`, KP = (K + A) / summed team participant
+  kills; `scripts/build_carry_benchmarks.py:18` divides by `teams.champion_kills`, normally the same
+  number) raised 582 of 582, lowered 0, letter up 238
+  (41%), mean +5.04, max +8.18 points; letters D/C/B/A/S/S+ 83/121/168/118/79/13 OFF -> 58/95/164/107/
+  104/54 fed (S+ x4.2). All modes (`--all-modes`, the route grades any mode with SR baselines): 2845
+  games, letter up 1266, max +10.0 (the fold's cap: a 2-player Arena team saturates the 20% gold
+  baseline). So the flip is a uniform ~5-point re-baseline of every game, not a carry-only raise:
+  that is the PRODUCT call this row hides (the docstring at `:522-523` already says "a grade
+  re-baseline and a gated product call"), and it needs no game to make.
+  **READY (for after a caller feeds the keys and the flag is ON; stated before any game).** PROBE,
+  in the 90 s after a real SR game (q420 / q400) has reached `rewind_history.db`:
+  `python tools/gated_g718_carry_fold.py --match-id <that game's id> --json` and
+  `curl -sk "https://127.0.0.1:8888/api/post-game-rubric?match_id=<id>"`. FIELD PATHS: tool
+  `fed.total_score`, `fed.grade`, `off.total_score`, `gold_share_pct`, `kp_pct`; route
+  `total_score`, `percentile_grade`, `components.carry_efficiency`; the Post Game Review dial number
+  and letter on screen. PREDICATE: PASS iff (1) the route's `components.carry_efficiency` is present
+  and > 0, (2) route `total_score` equals tool `fed.total_score` to 0.01 and is STRICTLY greater than
+  `off.total_score`, (3) the rendered dial shows `round(fed.total_score)` and the letter `fed.grade`
+  for that match; FAIL if (1) is absent or 0.0 (the inert flip shipped), if route = `off` (flag not
+  armed in the running RC), or if any value is lower than OFF; INCOMPLETE if the match is not in the
+  store yet (tool exit 1). EVIDENCE CONTRACT: the three numbers, the two letters, the route path +
+  field, the match's queue and `game_duration_s`, the probe time and RC `started_at` (after the
+  flag change), and the dial as read on screen. SUBSTITUTION check (answer it in the tick line):
+  the tool and the route are COMPUTE; only (3) the dial on screen answers RENDERED, and a dial equal
+  to the OFF score with the route at `fed` means the card is stale, not a pass. A unit test, the
+  corpus run above or a replayed match never ticks this row. CANDIDATE for "Not actually
+  live-gated": the re-baseline decision and the caller plumbing are headless; only (3) is live, and
+  it is the same render path every post-game row already exercises (human decision; not moved here).
 - **G7-19** `[PARKED]` (was G16) Aggregator N F2 per-slot item win-rate ladder - defer until a richer corpus
   exists. SOURCE: BACKLOG.md:15.
 
