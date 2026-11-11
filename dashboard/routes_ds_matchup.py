@@ -169,7 +169,9 @@ def _favored(net_swing: float) -> str:
 
 def _compute(champ_a: str, champ_b: str, level_a: int,
              level_b: int, mode: str):
-    """Call the matchup client and reshape the raw result. Returns:
+    """Call the matchup client and reshape the raw result.
+
+    Returns:
 
       - None                      when the engine is unreachable (-> 503).
       - {"ok": False, ...}        for a non-dict / no-verdict result

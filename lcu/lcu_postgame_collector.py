@@ -1,4 +1,5 @@
-"""
+"""Capture end-of-game statistics for every player into a mode-separated database.
+
 lcu/lcu_postgame_collector.py
 -----------------------------
 Captures end-of-game statistics for ALL players (both teams) and stores them

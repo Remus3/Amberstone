@@ -257,7 +257,7 @@ def is_postgame_pgr_edge(
     phase: Optional[str],
     prior_game_started: Optional[str],
 ) -> bool:
-    """Is this tick the game-end edge that auto-shows the Post Game Review?
+    """Report whether this tick is the game-end edge that auto-shows the Post Game Review.
 
     Mirror of the inner guard inside `_viewAutoDerive` (web/js/main.js) that
     clears the sticky and pins the last-match view via

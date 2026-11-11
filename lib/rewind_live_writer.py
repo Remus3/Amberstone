@@ -1,4 +1,5 @@
-"""
+"""Write post-gameEnd match detail and timeline into the rewind database as soon as a game ends.
+
 lib/rewind_live_writer.py
 -------------------------
 

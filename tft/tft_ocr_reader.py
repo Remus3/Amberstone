@@ -1,4 +1,5 @@
-"""
+"""Free OCR-based reader for TFT structured UI data.
+
 tft/tft_ocr_reader.py
 
 Free OCR-based reader for TFT structured UI data.

@@ -1,4 +1,5 @@
-"""
+"""Prune synthetic test rows from the match-history database and the DS calibration log.
+
 scripts/prune_synthetic_matches.py
 ----------------------------------
 One-shot cleanup for synthetic test rows in `data/match_history.db` and

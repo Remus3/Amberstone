@@ -426,7 +426,7 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
             return "?"
 
     def _control_peer_ok(self) -> bool:
-        """PKG-5 (M5): may this connection's peer drive a control endpoint?
+        """Report whether this connection's peer may drive a control endpoint (PKG-5, M5).
 
         The peer and the address it arrived on go to
         ``control_peer_allowed`` (dashboard/server.py). A handler with NO

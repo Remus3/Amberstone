@@ -861,7 +861,10 @@ class DecisionStore:
             return False
 
     def reconcile(self, fresh: list[Decision], game_time: float) -> None:
-        """Merge newly-detected decisions into the pending list:
+        """Merge newly-detected decisions into the pending list.
+
+        The rules:
+
         - keep any pending decision whose id appears in `fresh` (still triggering)
         - drop pending decisions whose expires_at_game_time < game_time
         - drop pending decisions whose id no longer appears in `fresh`

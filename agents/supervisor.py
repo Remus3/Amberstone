@@ -918,7 +918,9 @@ class Supervisor:
             log.info("auto-analyze cancelled: %s", reason)
 
     async def _auto_analyze_after_idle(self) -> None:
-        """Sleeps IDLE_ANALYZE_SEC, then:
+        """Sleep IDLE_ANALYZE_SEC, then reconcile wins and re-run the analyzers.
+
+        The steps, in order:
 
         1. Reconciles live-phase3 rows against postgame_stats.db to fill
            in NULL wins (postgame collector has had time to populate).

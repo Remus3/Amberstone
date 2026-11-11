@@ -1,4 +1,5 @@
-"""
+"""Structured incident logging for the self-monitor.
+
 ops/rc_incident_log.py
 
 Structured incident logging for the Amberstone self-monitor.
