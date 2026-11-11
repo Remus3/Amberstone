@@ -2,9 +2,9 @@
 
 Measured 2026-11-09 with ``ruff check --isolated --preview`` (target py39): nine findings tree-wide, none of them in the
 ruff.toml selection, so nothing stopped a tenth. Three were fixed here (a spaced modulo in an f-string, an over-spaced
-inline comment in a table, one in a size-threshold dict); the six that remain sit in files this lane may not edit
-(``_BASELINE``, each row names why). The baseline only shrinks: ANY new finding, or one above a baselined file's count,
-fails ``test_no_file_exceeds_its_baseline``, and a baselined file that stops offending fails
+inline comment in a table, one in a size-threshold dict); the rest sat in files this lane could not edit, and
+``_BASELINE`` holds those still left, each row naming why. The baseline only shrinks: ANY new finding, or one above a
+baselined file's count, fails ``test_no_file_exceeds_its_baseline``, and a baselined file that stops offending fails
 ``test_the_baseline_only_shrinks`` until its row is dropped. The run uses NO config (``--isolated``) so a per-file-ignore
 cannot hide a finding.
 """
@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -125,3 +126,24 @@ def test_the_table_comment_edits_changed_no_value():
     mod = importlib.import_module("agents.agent2_backend.game_ingest")
     assert mod.GAME_MODE_TO_DB["CLASSIC"] == "sr_ranked"
     assert mod.GAME_MODE_TO_DB["RANKED_SOLO"] == "sr_ranked"
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 3: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is the dated 2026-11-09 tree-wide measurement, "nine findings"; what is left of it lives
+    only in ``_BASELINE``.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("nine findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

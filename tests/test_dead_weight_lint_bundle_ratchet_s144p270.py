@@ -8,10 +8,10 @@ assignment). None of them is in ``ruff.toml`` (F841 is ignored there as noisy fo
 Measured 2026-11-06 with ``ruff check --isolated`` (target py39) over the tracked tree: 20 findings. Eight sit in
 the two fenced trees below (the DS engine and the vendored kit). Of the 12 held-scope findings, two were fixed here
 (``tools/gated_g416_counter_chips.py`` ``comp_inputs`` called a lambda inline; ``tests/test_rc_facts_launcher_cutover_a45d.py``
-patched ``_health_all`` with ``lambda: {}``) and ten remained in ``_BASELINE``, each in a file this lane may not edit:
-frozen (``app/_game_lifecycle.py``, ``app/_loop.py``, ``core/log_setup.py``, ``lcu/lcu_client.py``,
+patched ``_health_all`` with ``lambda: {}``) and the rest were held in ``_BASELINE``, each in a file this lane may
+not edit: frozen (``app/_game_lifecycle.py``, ``app/_loop.py``, ``core/log_setup.py``, ``lcu/lcu_client.py``,
 ``ops/rc_supervisor.py``), PKG-owned (``ops/launcher/update_cycle.py``, ``tools/build_portable.py``,
-``tests/test_launcher_first_run.py``, ``tests/test_launcher_key_read_rm810.py``). The tenth, the DS extractor
+``tests/test_launcher_first_run.py``, ``tests/test_launcher_key_read_rm810.py``). One more, the DS extractor
 ``tools/daemon_slayer_abilities_extract.py`` (a PERF403 copy loop), was fixed in S144-P-526 and left the baseline.
 
 RET504 is left out on purpose: its firing changed between ruff 0.15 and 0.17 (``tests/_ruff_version.py``), so a count
@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -128,3 +129,24 @@ def test_every_rule_in_the_bundle_fires_on_its_pattern(src, code):
     """A positive control per shape: a rule that silently stopped firing would pass the ratchet for nothing."""
     found = _ruff(["--stdin-filename", "probe.py", "-"], stdin=src)
     assert code in {d["code"] for d in found}, (code, found)
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 3: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is the dated 2026-11-06 measurement over the tracked tree, "20 findings"; every row
+    ``_BASELINE`` still holds is named in the docstring instead of counted.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("20 findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

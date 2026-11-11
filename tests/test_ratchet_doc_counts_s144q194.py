@@ -1,4 +1,4 @@
-"""S144-Q-194 slices 1 and 2 - twelve ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 3 - eighteen ratchet files get the docstring count guard the census files carry.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count) that only
 shrinks. A lane that shrinks it edits the dict and not the prose, so a docstring that restates the dict's size goes
@@ -26,6 +26,15 @@ S144-Q-203: all twelve guards passed ``("production", "test")`` to ``stale_count
 ``local_counts``, so "seven test modules" passed every one of them, and three dated phrases went unread: p157 "15
 test modules", p161 "22 test modules" and p162 "12 test modules" (measured 2026-11-11 on 504223b24). Each
 ``local_counts`` call now passes the same qualifiers, and those three guards keep their phrase by name.
+
+Slice 3 takes six more (s144p215, p245, p270, p507, p516, p538), each built with ``("production", "test")`` passed
+to ``local_counts`` from the start; measured 2026-11-11 on ce9f16dfb, four of them did not name ``_BASELINE``. p245
+keeps two dated phrases ("11 findings" in "11 test modules"), the rest one each. Three slice-3 docstrings said how
+many rows the baseline kept, and two of those had gone stale: p538 said "the six that remain" while its
+``_BASELINE`` holds five (``web_dashboard.py`` left in 480e7a833), p270 said "ten remained in ``_BASELINE``" over
+nine rows and only then explained the tenth (the DS extractor, left in fd12caa3b), and p507 said "those two stay as
+the baseline". Each now points at the dict instead, and p270, p507 and p516 name every row their ``_BASELINE``
+holds.
 """
 
 from __future__ import annotations
@@ -51,7 +60,15 @@ _SLICE2 = (
     "test_redundant_return_compare_ratchet_s144p162",
     "test_small_idiom_ratchet_s144p122",
 )
-_SLICES = _SLICE1 + _SLICE2
+_SLICE3 = (
+    "test_dead_weight_lint_bundle_ratchet_s144p270",
+    "test_env_name_case_prod_ratchet_s144p215",
+    "test_isc001_same_line_concat_ratchet_s144p507",
+    "test_pycodestyle_ws_ratchet_s144p538",
+    "test_ret503_test_code_ratchet_s144p245",
+    "test_ruf050_ruf070_ratchet_s144p516",
+)
+_SLICES = _SLICE1 + _SLICE2 + _SLICE3
 
 
 def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) -> AssertionError | None:
@@ -127,6 +144,7 @@ def test_prose_without_a_count_keeps_each_guard_green(monkeypatch: pytest.Monkey
         ("test_raise_comprehension_ratchet_s144p157", "15 test modules"),
         ("test_collapsible_if_ratchet_s144p161", "22 test modules"),
         ("test_redundant_return_compare_ratchet_s144p162", "12 test modules"),
+        ("test_ret503_test_code_ratchet_s144p245", "11 test modules"),
     ],
 )
 def test_a_dated_test_modules_phrase_is_kept_once_by_name(
@@ -160,3 +178,32 @@ def test_p122_and_p123_no_longer_list_baseline_rows_their_baseline_does_not_hold
     assert "Left in the baseline on purpose" not in doc
     for path in p123._BASELINE:
         assert f"``{path}``" in doc, f"p123 does not name its baseline row {path}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "stale"),
+    [
+        ("test_pycodestyle_ws_ratchet_s144p538", "the six that remain"),
+        ("test_dead_weight_lint_bundle_ratchet_s144p270", "ten remained"),
+        ("test_isc001_same_line_concat_ratchet_s144p507", "those two stay as the baseline"),
+    ],
+)
+def test_a_slice3_docstring_no_longer_says_how_many_rows_its_baseline_keeps(stem: str, stale: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert stale not in " ".join((module.__doc__ or "").split()), f"{stem} still says {stale!r}"
+
+
+@pytest.mark.parametrize(
+    "stem",
+    [
+        "test_dead_weight_lint_bundle_ratchet_s144p270",
+        "test_isc001_same_line_concat_ratchet_s144p507",
+        "test_ruf050_ruf070_ratchet_s144p516",
+    ],
+)
+def test_a_slice3_docstring_names_every_row_its_baseline_holds(stem: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert module._BASELINE, f"{stem} holds no baseline row, so this pin reads nothing"
+    doc = module.__doc__ or ""
+    for path in module._BASELINE:
+        assert f"``{path}``" in doc, f"{stem} does not name its baseline row {path}"

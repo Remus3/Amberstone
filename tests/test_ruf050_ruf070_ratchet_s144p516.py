@@ -10,11 +10,11 @@ tools/hotfix_ranged_only_melee_loadouts.py (an ``if changed: pass`` and the ``ch
 tests/test_extract_champion_profiles_no_import_write_s144p25.py and tests/test_feature_policy_vod_record.py (a
 fixture that assigned and yielded the same value).
 
-The fourth stays, as a NAMED exception: tests/test_live_write_tracer_selftest.py ``control`` assigns ``result``
+The fourth stays, as a NAMED exception: ``tests/test_live_write_tracer_selftest.py`` ``control`` assigns ``result``
 INSIDE ``with _private_base(...)`` and yields AFTER the block, so the private base is torn down before any arm reads
 the result. Inlining the yield would move it inside the ``with`` and keep the base alive for the whole module-scoped
-fixture - a behaviour change, so ruff's suggestion does not apply. The baseline only shrinks: an entry that stops
-offending fails ``test_baseline_is_exact`` until it is dropped.
+fixture - a behaviour change, so ruff's suggestion does not apply. ``_BASELINE`` only shrinks: an entry that
+stops offending fails ``test_baseline_is_exact`` until it is dropped.
 
 ``ops/fleet_kit`` (vendored byte-for-byte) is out of scope. The run uses NO config (``--isolated``) so a
 per-file-ignore cannot hide a finding. A probe pair proves the preview selection is live.
@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -100,3 +101,24 @@ def test_a_used_value_and_a_real_branch_are_quiet():
     assert _probe(
         "def f(x):\n    v = compute()\n    yield v\n    print(v)\n    if x:\n        return 1\n"
     ) == set()
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 3: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is the dated 2026-11-09 measurement, "4 files"; the one exception ``_BASELINE`` holds is
+    named, not counted.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("4 files",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        (),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

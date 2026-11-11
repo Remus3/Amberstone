@@ -109,7 +109,7 @@ def _guard_scopes() -> list[tuple[str, ast.Module, ast.FunctionDef, list[ast.Fun
 def test_every_local_counts_call_reads_its_guards_stale_counts_qualifiers() -> None:
     guards = _guard_scopes()
     labels = [label for label, _tree, _func, _scope in guards]
-    assert len(guards) >= 47, f"a guard went missing or none were found (an empty pass proves nothing): {labels}"
+    assert len(guards) >= 53, f"a guard went missing or none were found (an empty pass proves nothing): {labels}"
     checked, gaps = 0, []
     for label, tree, func, scope in guards:
         stale: set[str] = set()
@@ -129,7 +129,7 @@ def test_every_local_counts_call_reads_its_guards_stale_counts_qualifiers() -> N
                 missing = sorted(stale - {_bare(q) for q in qualifiers})
                 if missing:
                     gaps.append(f"{label} ({owner.name}): local_counts does not read {missing}")
-    assert checked >= 36, f"too few local_counts calls were checked (an empty pass proves nothing): {checked}"
+    assert checked >= 42, f"too few local_counts calls were checked (an empty pass proves nothing): {checked}"
     assert not gaps, f"these local_counts calls miss a qualifier ``stale_counts`` reads in the same guard: {gaps}"
 
 
