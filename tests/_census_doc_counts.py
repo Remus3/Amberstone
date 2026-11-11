@@ -14,7 +14,8 @@ local pin in that file). It makes no claim about any census that carries no such
 - ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls|entry|entries" phrase, case-insensitive
   (S144-Q-192 added "entries": "28 entries" restated a dict's size and passed every guard; S144-Q-193 added the
   singular "entry", while "site", "file" and "call" stay plural only: four guard docstrings held a singular one of
-  those that is prose or a dated count, such as "one site" in p342). The count starts at a regex word boundary
+  those that is prose or a dated count, such as "one site" in p342; S144-Q-198: "entry point(s)" is not an entry,
+  so "one entry point" is not read, while "two entries point at it" is). The count starts at a regex word boundary
   (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is) and is a digit run or a number
   word: zero to twelve (S144-Q-190 added "zero": "holds zero sites" passed), a word with at least one word character
   before a closing "teen" (thirteen to nineteen, and also "canteen"; a bare "teen" is not a count), the tens words
@@ -37,7 +38,9 @@ local pin in that file). It makes no claim about any census that carries no such
   after a word character, a dot or a hyphen (a date or an id is not a count), and no phrase followed by "per" ("one
   row per function" is a rule). S144-Q-191: eleven guards kept a private copy of this shape; "Two NAMED rows" passed
   nine of them (a case-sensitive or missing "named"), "two ``_ROWS`` rows" passed all eleven (a code span stopped
-  the phrase), and nine went red on "one row per function".
+  the phrase), and nine went red on "one row per function". ``read_per=True`` reads a phrase followed by "per" too,
+  for a guard whose nouns no rule in its docstring counts per anything (S144-Q-198: p316 and p498, whose private
+  regexes had read "four names per module" before S144-Q-193 moved them here).
 """
 
 from __future__ import annotations
@@ -49,7 +52,7 @@ COUNT = (
     r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen"
     r"|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen|a\s+single\b|the\s+sole\b)(?:-odd)?"
 )
-NOUNS = r"(?:sites|files|calls|entr(?:y|ies))"
+NOUNS = r"(?:sites|files|calls|entr(?:y(?!\s+points?\b)|ies))"
 _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
 
 
@@ -78,8 +81,11 @@ def running_counts(doc: str) -> list[str]:
     return _RUNNING.findall(doc)
 
 
-def local_counts(doc: str, nouns: tuple[str, ...], qualifiers: tuple[str, ...] = ()) -> list[str]:
+def local_counts(
+    doc: str, nouns: tuple[str, ...], qualifiers: tuple[str, ...] = (), *, read_per: bool = False
+) -> list[str]:
     """Return every "<count> [qualifier ...] <noun>" phrase in DOC for a guard's own NOUNS, case-insensitive."""
     between = "|".join([*map(re.escape, _both_spellings(qualifiers)), r"``[\w.]+``"])
-    shape = rf"(?<![\w.-]){COUNT}\s+(?:(?:{between})\s+)*(?:{'|'.join(nouns)})\b(?!\s+per\b)"
+    tail = "" if read_per else r"(?!\s+per\b)"
+    shape = rf"(?<![\w.-]){COUNT}\s+(?:(?:{between})\s+)*(?:{'|'.join(nouns)})\b{tail}"
     return re.findall(shape, doc, flags=re.IGNORECASE)

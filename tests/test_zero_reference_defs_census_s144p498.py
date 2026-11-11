@@ -203,7 +203,9 @@ def test_the_docstring_restates_no_count_of_the_exemptions_or_removals() -> None
     four of these one by one" stays: it is the dated history of an earlier guard, which no dict here holds, and none of
     the patterns below reads it. Pinned locally, because the shared detector does not read them: "<count> [named]
     hits / exemptions / removals / symbols / names / response models" and "<count> were removed" (S144-Q-193 added
-    "names": "_REMOVED lists four names" passed).
+    "names": "_REMOVED lists four names" passed). The shared shape skips a phrase followed by "per"; this guard reads
+    it (S144-Q-198: "four exemptions per file" passed), so a rule here is worded without a count. A count after a dot
+    or a hyphen ("v1.4 names") stays unread by design: a version or an id is not a count.
     """
     doc = __doc__ or ""
     for name in ("``_EXEMPT``", "``_REMOVED``"):
@@ -214,5 +216,5 @@ def test_the_docstring_restates_no_count_of_the_exemptions_or_removals() -> None
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     # S144-Q-193: the shared shape reads a count of names too, and the named qualifiers in any case.
     nouns = ("hits?", "exemptions?", "removals?", "symbols?", "names?", r"response\s+models?", r"were\s+removed")
-    local = local_counts(doc, nouns, ("named", "removed"))
+    local = local_counts(doc, nouns, ("named", "removed"), read_per=True)
     assert not local, f"the docstring restates a count _EXEMPT / _REMOVED already hold: {local}"

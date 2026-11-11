@@ -169,7 +169,9 @@ def test_the_docstring_restates_no_count_of_the_production_only_names() -> None:
     purpose: "eight such sites" is the dated 2026-11-07 measurement of the test-code ``exec`` / ``eval`` /
     ``os.system`` sites, which no dict holds (they are skipped, not listed). Pinned locally, because the shared detector
     does not read them: "<count> [production-only] name(s) / spelling(s)" (S144-Q-193 added the singular and
-    "spellings": "those four spellings" passed) and the word "baseline".
+    "spellings": "those four spellings" passed) and the word "baseline". The shared shape skips a phrase followed by
+    "per"; this guard reads it (S144-Q-198: "four names per module" passed), so a rule here is worded without a count.
+    A count after a dot or a hyphen ("v1.4 names") stays unread by design: a version or an id is not a count.
     """
     doc = __doc__ or ""
     assert "``_PRODUCTION_ONLY``" in doc, "the docstring must point at the set that holds the production-only names"
@@ -178,6 +180,6 @@ def test_the_docstring_restates_no_count_of_the_production_only_names() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the set): {running}"
     # S144-Q-193: the shared shape reads "one name", "those four spellings" and any case ("Four PRODUCTION-ONLY names").
-    local = local_counts(doc, ("names?", "spellings?"), ("production-only",))
+    local = local_counts(doc, ("names?", "spellings?"), ("production-only",), read_per=True)
     local += re.findall(r"\bbaseline\b", doc, re.IGNORECASE)
     assert not local, f"the docstring restates the size of _PRODUCTION_ONLY or claims a baseline: {local}"

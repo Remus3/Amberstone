@@ -137,7 +137,8 @@ def test_the_docstring_restates_no_count_of_the_named_rows() -> None:
     2026-11-08 total of variable-mode open calls of every kind, a call passing ``newline=`` included, which no dict
     holds, so it is kept by name (S144-Q-190 gave the shared detector "zero"). "The two tree ratchets" names other
     files, not a count of this one. Pinned locally, because the shared detector does not read them: "<count> [named]
-    rows" and "is / are empty" (S144-Q-193: "_NAMED is empty" passed).
+    rows" and "``_NAMED`` / it / dict(s) is / are empty" (S144-Q-193: "_NAMED is empty" passed; S144-Q-198 anchored
+    it, so "the queue is empty" is prose, not a row count).
     """
     doc = __doc__ or ""
     assert "``_NAMED``" in doc, "the docstring must point at the dict that holds the named rows"
@@ -146,5 +147,5 @@ def test_the_docstring_restates_no_count_of_the_named_rows() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     local = local_counts(doc, ("rows?",), ("named",))
-    local += re.findall(r"(?i)\b(?:is|are)\s+empty\b", doc)
+    local += re.findall(r"(?i)(?:``_NAMED``|\b_NAMED\b|\bit\b|\bdicts?\b)\s+(?:is|are)\s+empty\b", doc)
     assert not local, f"the docstring restates a row count _NAMED already holds: {local}"
