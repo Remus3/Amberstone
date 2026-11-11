@@ -106,6 +106,13 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
 * S144-D-487: the period in "Dr. Mundo" no longer ends a span or starts a
   sentence, so Dr. Mundo E's timer reset no longer passes as a cooldown
   reset.
+* S144-D-488: (a) the "." in a decimal ("1.5 seconds") no longer ends a
+  span, so a timer reset past one is stripped. (b) Decided: a timer reset
+  whose sentence also names a cooldown is kept, so Zeri E ("resets Zeri's
+  basic attack timer and Burst Fire's cooldown") reads as a cooldown reset.
+* S144-D-489: the same holds for a cooldown named earlier in the sentence.
+* S144-D-490: the live pin records the one 16.22.1 read the sentence rule
+  changes (Zeri E).
 
 Every example in those comments was also read against the 16.22.1 kit
 text (``champion_abilities.json``): the guard checks the registry kind, the
@@ -505,24 +512,28 @@ _DUEL_KIT_WORDING = {
 # period in "Dr. Mundo" neither ends a span nor starts a sentence. S144-D-486:
 # the passive "the attack timer is reset" (Aphelios P) is a timer reset too; a
 # span runs from the sentence start, and the text before the timer is kept.
-def _attack_timer_pattern(guard_cooldown: bool) -> re.Pattern:
-    lookahead = r"(?!cool[\s-]*down)" if guard_cooldown else ""
-    span = rf"(?:{lookahead}(?:[^.]|(?<=\bDr)\.))"
-    sentence_start = r"(?:^|(?<=\.)(?<!\bDr\.)\s)"
-    return re.compile(
-        rf"\breset\w*\s{span}*?\bbasic attack timer"
-        rf"|{sentence_start}(?P<keep>{span}*?)"
-        r"\b(?:basic )?attack timer (?:is|gets) reset\b",
-        re.I,
-    )
-
-
-_ATTACK_TIMER_RESET = _attack_timer_pattern(guard_cooldown=True)
+# S144-D-488 (a): nor does the "." in a decimal ("1.5"). S144-D-488 (b) and
+# S144-D-489, decided: the cooldown check reads the whole sentence, so a
+# cooldown named after the timer (Zeri E) or before it keeps the span too.
+_SPAN = r"(?:[^.]|(?<=\bDr)\.|(?<=\d)\.(?=\d))"
+_ATTACK_TIMER_RESET = re.compile(
+    rf"\breset\w*\s{_SPAN}*?\bbasic attack timer"
+    rf"|(?:^|(?<=\.)(?<!\bDr\.)\s)(?P<keep>{_SPAN}*?)"
+    r"\b(?:basic )?attack timer (?:is|gets) reset\b",
+    re.I,
+)
+_SENTENCE_BREAK = re.compile(r"((?<=\.)(?<!\bDr\.)\s+)")
+_COOLDOWN = re.compile(r"cool[\s-]*down", re.I)
 _ATTACK_TIMER_CLAUSE = "basic-attack-timer reset"
 
 
 def _strip_attack_timer_resets(text: str) -> str:
-    return _ATTACK_TIMER_RESET.sub(lambda m: (m.group("keep") or "") + " ", text)
+    return "".join(
+        part
+        if _COOLDOWN.search(part)
+        else _ATTACK_TIMER_RESET.sub(lambda m: (m.group("keep") or "") + " ", part)
+        for part in _SENTENCE_BREAK.split(text)
+    )
 
 
 def _cooldown_reset(text: str) -> re.Match | None:
@@ -672,30 +683,35 @@ class FullRosterAxisComments(unittest.TestCase):
         )
         self.assertIsNone(_cooldown_reset("Resets Garen's basic attack timer."))
 
-    def test_attack_timer_strip_leaves_no_live_cooldown_reset(self):
-        # S144-D-484 (b): no 16.22.1 kit's reset-to-timer span names a
-        # cooldown, so the strip changes no live read. The span is found with
-        # the same pattern minus the cooldown guard; the guarded one could
-        # never return a span naming a cooldown. S144-D-485 (b): each slot's
-        # joined kit text is scanned, as _kit_text hands it to the strip.
-        unguarded = _attack_timer_pattern(guard_cooldown=False)
+    def test_attack_timer_strip_keeps_only_live_cooldown_sentences(self):
+        # S144-D-484 (b) / S144-D-485 (b): each slot's joined kit text is
+        # scanned, as _kit_text hands it to the strip. S144-D-490: the
+        # sentence-wide cooldown check (S144-D-488 b / S144-D-489) changes one
+        # 16.22.1 read against stripping every timer span: Zeri E, whose
+        # sentence also resets Burst Fire's cooldown. A new hit is re-read.
         patch = (_PATCH_ROOT / "current.txt").read_text(encoding="utf-8").strip()
         raw = json.loads(
             (_PATCH_ROOT / patch / "champion_abilities.json").read_text(encoding="utf-8")
         )
-        spans = [
-            m.group(0)
+        kits = {
+            (champ, slot): _kit_text(champ, slot)
             for champ, slots in raw["data"].items()
             for slot in slots
-            for m in unguarded.finditer(_kit_text(champ, slot))
-        ]
-        self.assertEqual(
-            spans,
-            [m.group(0) for s in spans for m in _ATTACK_TIMER_RESET.finditer(s)],
-        )
+        }
+        spans = [m for kit in kits.values() for m in _ATTACK_TIMER_RESET.finditer(kit)]
         self.assertGreaterEqual(len(spans), 20)
-        cooldown = re.compile(r"cool[\s-]*down", re.I)
-        self.assertEqual([s for s in spans if cooldown.search(s)], [])
+        self.assertEqual([m.group(0) for m in spans if _COOLDOWN.search(m.group(0))], [])
+
+        def strip_all(text: str) -> str:
+            return _ATTACK_TIMER_RESET.sub(lambda m: (m.group("keep") or "") + " ", text)
+
+        wording = _DUEL_KIT_WORDING["RESET"]
+        changed = [
+            key
+            for key, kit in kits.items()
+            if (_cooldown_reset(kit) is None) != (wording.search(strip_all(kit)) is None)
+        ]
+        self.assertEqual(changed, [("Zeri", "E")])
 
     def test_attack_timer_strip_keeps_a_spelled_out_cooldown_reset(self):
         # S144-D-485 (a): "cool down", "cool-down" and "cooldowns" name a
@@ -742,6 +758,43 @@ class FullRosterAxisComments(unittest.TestCase):
         for building in ("turrets", "structures", "inhibitors", "the nexus", "wards"):
             with self.subTest(building=building):
                 self.assertTrue(_champions_only(f"Deals damage to champions and {building}."))
+
+    def test_attack_timer_strip_reads_past_a_decimal(self):
+        # S144-D-488 (a): the "." in "1.5" neither ends a span nor a sentence.
+        for planted in (
+            "Lasts 1.5 seconds and the attack timer is reset.",
+            "Q resets after 0.25 seconds the basic attack timer.",
+            "Lasts 1.5 seconds. Q resets the basic attack timer.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+        self.assertIsNotNone(
+            _cooldown_reset("Recasts W within 1.5 seconds, and the attack timer is reset.")
+        )
+
+    def test_attack_timer_strip_keeps_a_cooldown_named_after_the_timer(self):
+        # S144-D-488 (b), decided: a timer reset whose sentence names a cooldown
+        # anywhere is kept. Live: Zeri E resets Burst Fire's cooldown too.
+        self.assertIsNotNone(_cooldown_reset(_kit_text("Zeri", "E")))
+        self.assertIsNotNone(
+            _cooldown_reset("Q resets the basic attack timer and the cooldown of W.")
+        )
+        self.assertIsNone(
+            _cooldown_reset("Q resets the basic attack timer. W has a 5 second cooldown.")
+        )
+
+    def test_attack_timer_strip_keeps_a_cooldown_named_before_the_timer(self):
+        # S144-D-489: the same holds for a cooldown named earlier in the sentence.
+        for planted in (
+            "The cooldown of W is reset when Q resets the basic attack timer.",
+            "The cool-down of W is reset and the attack timer is reset.",
+            "Lasts 1.5 seconds; W's cooldown is reset when Q resets the basic attack timer.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+        self.assertIsNone(
+            _cooldown_reset("W has a 5 second cooldown. Q resets the basic attack timer.")
+        )
 
 
 def _score_lists(src: str) -> tuple[list[str], list[str]]:
