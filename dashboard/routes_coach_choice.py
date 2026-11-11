@@ -126,7 +126,8 @@ def _bad(h, msg: str) -> None:
 
 
 def _serve_coach_choice(h, body) -> None:
-    """POST /api/coach-choice
+    """POST /api/coach-choice.
+
     Body: {choice_key, choice_label, confidence, source_tag, game_context?}
     """
     if not isinstance(body, dict):

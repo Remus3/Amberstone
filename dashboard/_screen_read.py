@@ -103,8 +103,9 @@ def _result(status: str, *, text: str = "", error=None,
 
 
 def run_screen_read(requested_ts: float = 0.0) -> dict:
-    """Capture-from-relay -> Sonnet -> normalized result dict. Never
-    raises - every failure mode maps to a terse error code the pill
+    """Capture from the relay, ask Sonnet, return a normalized result dict.
+
+    Never raises - every failure mode maps to a terse error code the pill
     renders. Reader outcomes:
       None              -> no_fresh_frame (relay empty/stale: no game?)
       {} / no "note"    -> empty_note

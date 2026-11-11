@@ -383,7 +383,8 @@ def _serve_incident_summary(h) -> None:
 
 
 def _serve_decisions_respond_active_post(h, payload) -> None:
-    """ADR-007 (s169): POST /api/decisions/respond_active
+    """ADR-007 (s169): POST /api/decisions/respond_active.
+
     Body: {choice_index: 0|1, dismiss?: bool, note?: str}
 
     Resolves the FIRST pending decision by mapping `choice_index` ->

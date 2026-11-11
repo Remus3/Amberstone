@@ -455,7 +455,7 @@ def load_pull_observations(archive_dir) -> list:
 
 
 def pull_rotation_report(archive_dir) -> dict:
-    """Per account: did the served set change between the first and last pull?
+    """Report per account whether the served set changed between the first and last pull.
 
     `rotated` is None with fewer than two observations - one sample cannot show
     rotation, and answering "False" there would fabricate a negative answer to

@@ -216,7 +216,9 @@ def remember(key: str, result: dict, ttl_s: float = DEFAULT_TTL_S) -> None:
 
 
 def claim(key: str, ttl_s: float = DEFAULT_TTL_S):
-    """Decide replay / act / wait for `key` ATOMICALLY. Returns (state, value):
+    """Decide replay / act / wait for `key` ATOMICALLY.
+
+    Returns (state, value):
 
       ("hit", result)      a settled answer exists - replay it, do NOT act.
       ("claimed", None)    this caller now OWNS the key and MUST finish with

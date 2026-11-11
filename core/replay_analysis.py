@@ -418,7 +418,7 @@ def objective_approach(tl: Timeline, participant_id: int, event: TimelineEvent,
 
 def drake_pathing_verdict(tl: Timeline, participant_id: int,
                           lead_s: float = DEFAULT_LEAD_S) -> list:
-    """One verdict per drake: was this jungler in position, or late?
+    """Give one verdict per drake - this jungler was in position, or late.
 
     Deliberately narrow. It exists to prove the pipeline answers a real
     question end to end, not to be a general pathing model.

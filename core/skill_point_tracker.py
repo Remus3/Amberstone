@@ -202,7 +202,7 @@ def _slot_rank(container, slot):
 
 
 def read_skill_snapshot(src) -> SkillReading | None:
-    """One reading from any of:
+    """Read one skill reading from any of the three sources below.
 
     * the normalizer state (game_reader/snapshot_normalizer.py
       ``my_abilities``: {q: {name, level}}),

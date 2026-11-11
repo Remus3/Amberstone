@@ -188,7 +188,7 @@ def _shape_problem(match: Any) -> str:
 
 
 def judge(match: Any, sidecar_path=None) -> Verdict:
-    """Should this match be mined?
+    """Decide whether this match should be mined.
 
     *sidecar_path* is optional; when present it supplies AFK ground truth that
     the match blob cannot.

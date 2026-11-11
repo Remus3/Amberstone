@@ -78,6 +78,12 @@ ending in a period (a question reworded as a "report whether ..." statement, or 
 list), 10 sites, so the baseline is now 81 sites in 70 files. The eight gated_* tools read ``__doc__.splitlines()[0]``
 as their argparse description, so their ``--help`` line is the reworded summary.
 
+Twelfth slice (S144-P-677): ten more modules (core corpus_hygiene, hot_reload, replay_analysis, rofl_archive,
+skill_point_tracker and dashboard _idempotency, _screen_read, builders, routes_coach_choice, routes_diag) gained a
+first line ending in a period (a question reworded as a statement, a colon-ended summary or a wrapped opening split
+from the text that followed it, or a route line given its period), 10 sites, so the baseline is now 71 sites in 60
+files.
+
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO
 config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -123,25 +129,15 @@ _BASELINE = {
     "coaches/aram_coach.py": 1,
     "coaches/arena_coach.py": 1,
     "coaches/brawl_coach.py": 1,
-    "core/corpus_hygiene.py": 1,
     "core/daemon_slayer_client.py": 1,
     "core/decision_detector.py": 1,
     "core/draft_elo.py": 2,
-    "core/hot_reload.py": 1,
     "core/math_core.py": 1,
     "core/post_game_score.py": 1,
-    "core/replay_analysis.py": 1,
-    "core/rofl_archive.py": 1,
-    "core/skill_point_tracker.py": 1,
     "core/vision_fusion.py": 1,
     "core/vision_profiles.py": 1,
     "dashboard/_handler.py": 1,
-    "dashboard/_idempotency.py": 1,
-    "dashboard/_screen_read.py": 1,
-    "dashboard/builders.py": 1,
     "dashboard/routes_adaptive_summoners.py": 1,
-    "dashboard/routes_coach_choice.py": 1,
-    "dashboard/routes_diag.py": 1,
     "dashboard/routes_ds_matchup.py": 1,
     "dashboard/routes_moon_sync.py": 1,
     "dashboard/routes_personal_vs.py": 1,

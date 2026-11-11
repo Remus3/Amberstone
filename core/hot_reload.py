@@ -433,7 +433,7 @@ def _default_lcu_phase() -> Optional[str]:
 
 
 class GameActivity:
-    """Is a League or TFT game loading or running right now?
+    """Report whether a League or TFT game is loading or running right now.
 
     ``check()`` (also ``__call__``) returns a short reason string when a game
     is live - ``"process league of legends.exe"`` or
