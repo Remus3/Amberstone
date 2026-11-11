@@ -88,7 +88,7 @@ class _Cap(logging.Handler):
         return [r.getMessage() for r in self.records]
 
 
-@pytest.fixture()
+@pytest.fixture
 def cap():
     handler = _Cap()
     old = _errors.log.level

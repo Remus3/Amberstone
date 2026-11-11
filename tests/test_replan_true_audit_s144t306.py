@@ -32,7 +32,7 @@ from __future__ import annotations
 import json
 import unittest
 
-import core.build_planner.replan as replan
+from core.build_planner import replan
 from core.build_planner.replan import (
     ItemOverrideStore,
     ReplanLoop,
