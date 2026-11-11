@@ -41,7 +41,7 @@ _ITEMS = _ROOT / "data" / "daemon_slayer" / "16.11.1" / "items.json"
 
 
 def _ap_ad_maps() -> tuple[dict[str, float], dict[str, float]]:
-    """name -> max flat AP, name -> max flat AD across all id variants."""
+    """Map name -> max flat AP and name -> max flat AD across all id variants."""
     with _ITEMS.open("r", encoding="utf-8") as f:
         data = json.load(f)["data"]
     ap_map: dict[str, float] = {}

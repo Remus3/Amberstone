@@ -39,6 +39,14 @@ test_tft_scouting_s134; 13 sites) open with a verb ("Return pytesseract pointed 
 range ...", "Split a Windows command line into argv ...", "Build a teamOne entry ...") instead of a lowercase
 identifier, so the baseline is now 107 sites.
 
+Seventh slice (S144-P-697): twelve test modules (test_adaptation_hint_facade_s144p490, test_api_key_single_lookup_env_apikey,
+test_aram_vision_cadence_fastpoll, test_arena_auto_flavor_mage_rm16, test_arena_mage_mislabel_item273,
+test_audit_ddragon_items_icon_write_s144p29, test_build_orders_family_a_guard, test_gated_g312_aram_debounce_lag,
+test_gated_g506_debounce_lag, test_hz_shadow_live_gate, test_inbox_responder_task and
+test_loadout_ranged_only_melee_gate; 12 sites) open with a verb or "The" ("Map module -> ...", "Replay n polls ...",
+"Check version tracks ...", "The procs module owns ...") instead of a lowercase identifier, so the baseline is now 95
+sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -89,15 +97,8 @@ _BASELINE = {
     "tests/snapshot_panels/test_overlay_view.py": 4,
     "tests/snapshot_panels/test_settings_theme_picker.py": 1,
     "tests/snapshot_panels/test_spike_curve.py": 1,
-    "tests/test_adaptation_hint_facade_s144p490.py": 1,
-    "tests/test_api_key_single_lookup_env_apikey.py": 1,
-    "tests/test_aram_vision_cadence_fastpoll.py": 1,
     "tests/test_archive_extraction_census_s144p341.py": 1,
-    "tests/test_arena_auto_flavor_mage_rm16.py": 1,
-    "tests/test_arena_mage_mislabel_item273.py": 1,
     "tests/test_atomic_write_guard_rm258_rm261.py": 1,
-    "tests/test_audit_ddragon_items_icon_write_s144p29.py": 1,
-    "tests/test_build_orders_family_a_guard.py": 1,
     "tests/test_coaching_data_lock.py": 1,
     "tests/test_docs_ds_route_modules_s144d70.py": 1,
     "tests/test_ds_engine_logger_scrub_s144d58.py": 1,
@@ -106,17 +107,12 @@ _BASELINE = {
     "tests/test_dsp10_pass2.py": 1,
     "tests/test_dynamic_load_census_s144p342.py": 1,
     "tests/test_environ_write_census_s144p339.py": 1,
-    "tests/test_gated_g312_aram_debounce_lag.py": 1,
-    "tests/test_gated_g506_debounce_lag.py": 1,
     "tests/test_hz_shadow_arena_contamination.py": 1,
-    "tests/test_hz_shadow_live_gate.py": 1,
-    "tests/test_inbox_responder_task.py": 1,
     "tests/test_last_match_carry_bench_dom.py": 1,
     "tests/test_launcher_update_hardening_pkg6b.py": 1,
     "tests/test_lcu_events.py": 1,
     "tests/test_lcu_ranked_true_audit_s144.py": 1,
     "tests/test_live_write_tracer_selftest.py": 1,
-    "tests/test_loadout_ranged_only_melee_gate.py": 1,
     "tests/test_log_scrub_residuals_rm811b.py": 1,
     "tests/test_loop_concurrency.py": 1,
     "tests/test_loop_control_sibling_writers_lane8_cycle48.py": 1,

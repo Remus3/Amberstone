@@ -75,7 +75,7 @@ _PUBLIC_NOT_EXPORTED: dict[str, frozenset[str]] = {}
 
 
 def _facade_imports(source: str) -> dict[str, set[str]]:
-    """module -> set of imported names, over the top-level ``from X import ...`` statements of the facade."""
+    """Map module -> set of imported names, over the top-level ``from X import ...`` statements of the facade."""
     out: dict[str, set[str]] = {}
     for node in ast.parse(source).body:
         if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("coaches."):

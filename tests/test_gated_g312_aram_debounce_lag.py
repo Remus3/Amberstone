@@ -33,7 +33,7 @@ def ended(wall):
 
 
 def run(lag=40, spikes=None, dead=(), failed=(), n=25, step=25, end=True, mode="aram"):
-    """n polls every `step` s from SINCE (25 x 25 s tiles 20:00:00 .. 20:10:00), game clock 30 s at
+    """Replay n polls every `step` s from SINCE (25 x 25 s tiles 20:00:00 .. 20:10:00), game clock 30 s at
     the first, then one game-over poll 20 s after the last when `end`."""
     rows = []
     for i in range(n):

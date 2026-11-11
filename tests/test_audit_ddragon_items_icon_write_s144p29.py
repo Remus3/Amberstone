@@ -49,7 +49,7 @@ class _Resp:
 
 
 def _stub_urlopen(mod, monkeypatch, bodies: dict[str, bytes]) -> list[str]:
-    """bodies maps a source host fragment ('ddragon' / 'communitydragon') to
+    """The bodies dict maps a source host fragment ('ddragon' / 'communitydragon') to
     the 200 body that source serves."""
     seen: list[str] = []
 

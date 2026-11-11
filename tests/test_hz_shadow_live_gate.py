@@ -79,7 +79,7 @@ def test_client_mode_tick_writes_nothing(tmp_path, monkeypatch):
 
 
 def test_empty_string_champion_writes_nothing(tmp_path, monkeypatch):
-    """lc carries champion="" (loading screen edge) -> falsy gate, NO record."""
+    """An lc carrying champion="" (loading screen edge) -> falsy gate, NO record."""
     _patch_loaders(monkeypatch)
     cp = tmp_path / "choice.jsonl"
     bp = tmp_path / "build.jsonl"

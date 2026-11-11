@@ -66,7 +66,7 @@ def _make_coach() -> aram_coach.Coach:
 
 
 def _frozen_then_running(wall: float) -> float:
-    """gameTime as the live client reports it during augment select.
+    """Return gameTime as the live client reports it during augment select.
 
     The clock is FROZEN near 0:05 for the whole panel, then runs. This is why
     `game_seconds` is a usable window signal at all.

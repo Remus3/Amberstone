@@ -467,7 +467,7 @@ def test_no_account_name_appears_anywhere_in_the_ps1(ps1_text: str) -> None:
 
 
 def test_procs_is_listed_in_the_console_flash_guard() -> None:
-    """procs owns the responder's only spawns, so the guard must cover it."""
+    """The procs module owns the responder's only spawns, so the guard must cover it."""
     guard = ROOT / "tests" / "test_no_console_flash_scheduled_tools.py"
     src = _read(guard)
     tree = ast.parse(src)

@@ -46,7 +46,7 @@ _TERMINUS_ID = "3302"
 
 
 def _attackrange_by_key() -> dict[str, float]:
-    """name + slug -> base attackrange, mirroring loadout_resolver's own
+    """Map name + slug -> base attackrange, mirroring loadout_resolver's own
     dual-key champion lookup so either the display name ("Xin Zhao") or the
     DDragon slug ("XinZhao") resolves."""
     out: dict[str, float] = {}

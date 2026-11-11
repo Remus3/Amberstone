@@ -58,7 +58,7 @@ def _current_patch() -> str:
 
 
 def _ap_ad_maps(patch: str) -> tuple[dict[str, float], dict[str, float]]:
-    """name -> max flat AP, name -> max flat AD across all id variants.
+    """Map name -> max flat AP and name -> max flat AD across all id variants.
 
     Arena ships 22-prefixed mirror ids that share a display name with
     their base item, so we take the max across every id carrying a name.

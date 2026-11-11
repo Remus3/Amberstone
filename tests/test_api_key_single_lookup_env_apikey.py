@@ -303,7 +303,7 @@ def test_key_file_value_is_stripped_of_whitespace_newline_and_bom(
 
 
 def test_malformed_env_falls_through_to_the_file(key_root, monkeypatch):
-    """env first means first VALID, not first PRESENT (the tft engines used
+    """The env-first rule means first VALID, not first PRESENT (the tft engines used
     `env or file`, so a junk env value shadowed a good file)."""
     from core import anthropic_key
     monkeypatch.setenv(ENV_VAR, "not-a-key")

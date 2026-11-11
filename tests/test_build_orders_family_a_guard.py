@@ -194,7 +194,7 @@ def _artifact_hits(ids, alias_ids: dict, first_n: int = _FIRST_N) -> list:
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("mode_key", _MODE_KEYS)
 def test_stamp_integrity(tables: dict, patch: str, mode_key: str) -> None:
-    """version tracks current.txt, mode matches the filename, generated_at is ISO.
+    """Check version tracks current.txt, mode matches the filename, generated_at is ISO.
 
     Family A carries no engine_version stamp (generator payload keys, see
     tools/daemon_slayer_build_orders_generate.py generate_mode), so the patch
