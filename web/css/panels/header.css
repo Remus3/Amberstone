@@ -2976,6 +2976,11 @@ body[data-view="lobby"]          #home-overlay { display: none; }
   border-radius: var(--panel-radius-sm);  /* was 4px  -> 10px              */
   padding: var(--space-3);                /* was 8 10 -> 12 12             */
   min-height: var(--hit-min);             /* 42px fingertip floor for row  */
+  /* S144-U-307: the list is a 720px-capped flex column and the explicit
+   * min-height replaces the flex item's auto minimum, so once the rows
+   * outgrew the cap they shrank below their own text instead of the list
+   * scrolling. A row keeps its content height. */
+  flex-shrink: 0;
   border: 1px solid transparent;
 }
 /* RC2 Hextech reskin (gemini direction): the ACTIVE / selected (editing)
@@ -3021,15 +3026,22 @@ body[data-view="lobby"]          #home-overlay { display: none; }
   .ub-build-row > :nth-child(2) { grid-column: 2; }
   .ub-build-row > :nth-child(3) { grid-column: 3; }
 }
+/* S144-U-307: the build label and its sub-line wrap inside the row, no
+ * ellipsis. Measured headless before: the fixture's long label was cut
+ * 76 / 253 / 456 px at 1100 / 923 / 720 wide, every sub-line 60 - 257 px
+ * at 480 and under (the spells and item count lost), the ordinary labels
+ * 3 - 54 px at 360 / 320, with no title to read the cut text. 1920x920
+ * stays one line each. Pinned by
+ * tests/snapshot_panels/test_user_builds_label_whole_text.py. */
 .ub-build-label {
   font-size: var(--fs-md);                /* was 14px -> 22px              */
   font-weight: 800; color: var(--text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: normal; overflow-wrap: anywhere; min-width: 0;
 }
 .ub-build-sub {
   font-size: var(--fs-sm);                /* was 12px -> 18px              */
   color: var(--text-dim); letter-spacing: 0.02em;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: normal; overflow-wrap: anywhere; min-width: 0;
 }
 /* R30 page-7 design review: item icons per build row - read the build's
  * actual items at a glance instead of only the "N items" count. Resolved
