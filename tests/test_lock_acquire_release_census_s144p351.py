@@ -36,7 +36,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, local_counts, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -241,9 +241,10 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     already holds, so a lane that adds or drops a row edits the dict and not the prose and the count goes stale (the
     S144-Q-140 / S144-Q-180 shape). "13 are FINALLY" was the remainder of the total. Two counts are KEPT on purpose:
     "22 ``.acquire(`` calls" and "17 files" are the dated total of every call, FINALLY included. A FINALLY call needs
-    no row, so no dict holds that total: it is a measurement, not a restated pin. "<count> <KIND>", "x<n>" and
-    "<count> [named] rows" (S144-Q-190) are not phrases the shared detector (tests/_census_doc_counts.py) reads, so
-    they are pinned here by their own spelling.
+    no row, so no dict holds that total: it is a measurement, not a restated pin. "<count> [are] [named] <KIND>",
+    "x<n>" and "<count> [named] rows" (S144-Q-190) are not phrases ``stale_counts`` (tests/_census_doc_counts.py)
+    reads: the kind and row counts are read through the shared ``local_counts`` shape, the kind names in any case
+    (S144-Q-196: the private kind copy passed "two named PAIRED" and "Two Claim"), and "x<n>" by its own spelling.
     """
     doc = __doc__ or ""
     assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the named rows"
@@ -251,7 +252,7 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     assert not stale, f"the docstring restates a count beyond the dated total (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    kinds = re.findall(rf"\b(?i:{COUNT})\s+(?:(?i:are)\s+)?(?:FINALLY|PROBE|PAIRED|CLAIM|BUCKET)\b", doc)
+    kinds = local_counts(doc, ("finally", "probe", "paired", "claim", "bucket"), ("are", "named"))
     assert not kinds, f"the docstring restates a per-kind count _ROWS already holds: {kinds}"
     times = re.findall(r"\bx\d+\b", doc)
     assert not times, f"the docstring restates a per-file row count _ROWS already holds: {times}"

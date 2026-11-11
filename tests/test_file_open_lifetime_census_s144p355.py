@@ -46,7 +46,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, local_counts, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -296,8 +296,9 @@ def test_the_docstring_restates_no_count_of_the_opens() -> None:
     constant holds) were dropped as history, not as restated pins. The per-change deltas ("-6 +1", "two
     exclusive-create opens") stay: each is the history of one change, not a total. "<count> [file] opens", "<count>
     [of them] [are] [not] ``with`` items" and "<count> [named] rows" are read through ``local_counts`` (S144-Q-191:
-    "nine ``_NAMED`` rows" and "sixteen of them are not ``with`` items" passed the private copies); "<count> <KIND>"
-    is pinned here, and neither constant's value may appear as a bare number.
+    "nine ``_NAMED`` rows" and "sixteen of them are not ``with`` items" passed the private copies); so is "<count>
+    [named] <KIND>", in any case (S144-Q-196: "two named FINALLY" and "Two Finally" passed the private copy), and
+    neither constant's value may appear as a bare number.
     """
     doc = __doc__ or ""
     for name in ("``_MEASURED_TOTAL``", "``_MEASURED_NOT_WITH``", "``_NAMED``"):
@@ -306,14 +307,15 @@ def test_the_docstring_restates_no_count_of_the_opens() -> None:
     assert not stale, f"the docstring restates a count (drop it, name the constant or dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the constant): {running}"
-    # (?<![\w-]): a count starts a word and does not follow a hyphen, so the "07" of "the 2026-11-07 row" is a date.
+    # A count starts a word and does not follow a hyphen, so the "07" of "the 2026-11-07 row" is a date.
     # S144-Q-191: opens, items and rows through the shared ``local_counts`` shape ("nine ``_NAMED`` rows", "Two named
-    # rows" and "sixteen of them are not ``with`` items" passed the private copies); the per-kind shape stays local.
+    # rows" and "sixteen of them are not ``with`` items" passed the private copies); S144-Q-196: the per-kind shape
+    # too, in any case.
     restated = [
         *local_counts(doc, ("opens",), ("file",)),
         *local_counts(doc, ("items",), ("of", "them", "are", "not", "with")),
         *local_counts(doc, ("rows?",), ("named",)),
-        *re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:WITH_NAME|FINALLY|NAMED)\b", doc),
+        *local_counts(doc, ("with_name", "finally", "named"), ("named",)),
     ]
     assert not restated, f"the docstring restates a count the constants or _NAMED hold: {restated}"
     values = re.findall(rf"\b(?:{_MEASURED_TOTAL}|{_MEASURED_NOT_WITH})\b", doc)

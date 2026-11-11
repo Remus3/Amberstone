@@ -29,9 +29,8 @@ reads and drops, which this census does not model.
 from __future__ import annotations
 
 import ast
-import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -154,7 +153,9 @@ def test_the_docstring_restates_no_count_of_the_seams() -> None:
     "84 ``urlopen`` calls" and "55 files" are the dated total of every call, WITH included. A WITH call needs no row,
     so no dict holds that total: it is a measurement, not a restated pin (its dated split, "79 were already WITH" and
     "4 were a bare", is the same measurement and the detector does not read it). "<count> is the SEAM" is not a phrase
-    the shared detector (tests/_census_doc_counts.py) reads, so it is pinned here by its own spelling.
+    ``stale_counts`` (tests/_census_doc_counts.py) reads, so "<count> [is] [the] [returning] [urlopen] seams" is read
+    through the shared ``local_counts`` shape (S144-Q-196: the private copy passed "two urlopen seams" and "two
+    ``_SEAMS`` seams").
     """
     doc = __doc__ or ""
     assert "``_SEAMS``" in doc, "the docstring must point at the dict that holds the returning seams"
@@ -162,5 +163,5 @@ def test_the_docstring_restates_no_count_of_the_seams() -> None:
     assert not stale, f"the docstring restates a count beyond the dated total (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    seams = re.findall(rf"\b(?i:{COUNT})\s+(?:(?i:is|are)\s+)?(?:(?i:the)\s+)?(?i:SEAMS?)\b", doc)
+    seams = local_counts(doc, ("seams?",), ("is", "are", "the", "returning", "``urlopen``"))
     assert not seams, f"the docstring restates a seam count _SEAMS already holds: {seams}"

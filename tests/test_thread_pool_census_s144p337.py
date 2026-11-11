@@ -42,7 +42,11 @@ _OWNED_POOLS = {
 
 
 def _pool_counts(doc: str) -> list[str]:
-    """Return every count followed within five words by "pools" (any case) in DOC: the docstring guard's local pin."""
+    """Return every count followed within five words by "pools" (any case) in DOC: the docstring guard's local pin.
+
+    Kept private on purpose (S144-Q-196): any five words may sit between the count and "pools", wider than the
+    named-qualifier slot of the shared ``local_counts``, so moving it there would narrow it.
+    """
     return re.findall(rf"(?<![\w-])(?i:{COUNT})(?:\s+\S+){{0,5}}?\s+\W*(?i:pools)\b", doc)
 
 

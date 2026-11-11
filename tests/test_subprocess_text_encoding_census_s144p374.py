@@ -27,9 +27,8 @@ parameter named ``run`` (tools/gated_b29_window_parity.py's injected runner) or 
 from __future__ import annotations
 
 import ast
-import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _FUNCS = frozenset({"run", "check_output", "check_call", "call", "Popen"})
@@ -159,8 +158,9 @@ def test_the_docstring_restates_no_count_of_the_baseline() -> None:
     No count was found in the prose, but it said "The fleet kit and the frozen ... pair are rows with their reason, not
     silent exclusions" while ``_OUT_OF_SCOPE`` has held ``ops/fleet_kit/`` since the first commit and ``_BASELINE``
     never had a fleet kit row: prose describing what the dicts hold went wrong without the dicts changing. It now
-    names both dicts instead of listing their entries. No count is kept. Pinned locally, because the shared detector
-    does not read it: "<count> [offending | text-mode] spawns".
+    names both dicts instead of listing their entries. No count is kept. The shared detector does not read spawns, so
+    "<count> [offending | text-mode] spawns" is read through the shared ``local_counts`` shape (S144-Q-196: the
+    private copy passed "Two OFFENDING spawns" and "two offending text-mode spawns").
     """
     doc = __doc__ or ""
     for name in ("``_BASELINE``", "``_OUT_OF_SCOPE``"):
@@ -169,5 +169,5 @@ def test_the_docstring_restates_no_count_of_the_baseline() -> None:
     assert not stale, f"the docstring restates a count _BASELINE already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    spawns = re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:(?:offending|text-mode)\s+)?spawns?\b", doc)
+    spawns = local_counts(doc, ("spawns?",), ("offending", "text-mode"))
     assert not spawns, f"the docstring restates a spawn count _BASELINE already holds: {spawns}"

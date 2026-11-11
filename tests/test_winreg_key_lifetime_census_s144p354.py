@@ -25,9 +25,8 @@ from __future__ import annotations
 
 import ast
 import functools
-import re
 
-from tests._census_doc_counts import COUNT, running_counts, stale_counts
+from tests._census_doc_counts import local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -226,6 +225,7 @@ def test_the_docstring_restates_no_count_of_the_sites_dict() -> None:
     running = running_counts(doc)
     assert not running, (
         f"the docstring carries a running count parenthetical (drop it, name the dict): {running}")
-    # S144-Q-188 (c): the shared detector reads plural nouns only, so "the one site" is read here.
-    singular = re.findall(rf"\b{COUNT}\s+site\b", doc, flags=re.IGNORECASE)
+    # S144-Q-188 (c): the shared detector reads plural nouns only, so "the one site" is read here. S144-Q-196: through
+    # the shared local_counts shape with this guard's qualifiers ("one winreg site" passed the private copy).
+    singular = local_counts(doc, ("site",), ("opener", "winreg", "production"))
     assert not singular, f"the docstring counts a single site (name the site, not a count): {singular}"

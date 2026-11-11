@@ -35,9 +35,8 @@ subprocess as sp``, ``from subprocess import run``) is seen; ``os.system``, ``os
 from __future__ import annotations
 
 import ast
-import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _FUNCS = frozenset({"run", "check_output", "check_call", "call", "Popen"})
@@ -236,8 +235,9 @@ def test_the_docstring_restates_no_count_of_the_baseline() -> None:
     went stale the same day, when S144-P-335 dropped the tools/ci_impact_selector.py entry and left 38 in 28 (the
     S144-Q-140 / S144-Q-180 shape). One count is KEPT on purpose: "three spawns" is the dated S144-P-335 conversion of
     that file's git spawns, which left ``_BASELINE`` rather than living in it. The shared detector reads "29 non-test
-    files" only with the qualifier named here. Pinned locally, because the shared detector does not read it: "<count>
-    [unflagged] spawns".
+    files" only with the qualifier named here. The shared detector does not read spawns, so "<count> [unflagged]
+    spawns" is read through the shared ``local_counts`` shape (S144-Q-196: the private copy passed "Two UNFLAGGED
+    spawns" and "two ``_BASELINE`` spawns").
     """
     doc = __doc__ or ""
     assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the operator-CLI counts"
@@ -245,6 +245,5 @@ def test_the_docstring_restates_no_count_of_the_baseline() -> None:
     assert not stale, f"the docstring restates a count _BASELINE already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    spawns = beyond_kept(
-        re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:unflagged\s+)?spawns?\b", doc), ("three spawns",))
+    spawns = beyond_kept(local_counts(doc, ("spawns?",), ("unflagged",)), ("three spawns",))
     assert not spawns, f"the docstring restates a spawn count _BASELINE already holds: {spawns}"

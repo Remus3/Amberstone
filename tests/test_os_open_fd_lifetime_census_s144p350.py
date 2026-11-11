@@ -28,9 +28,8 @@ that no statement runs between the open and the ``try``.
 from __future__ import annotations
 
 import ast
-import re
 
-from tests._census_doc_counts import COUNT, running_counts, stale_counts
+from tests._census_doc_counts import local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -304,7 +303,8 @@ def test_the_docstring_restates_no_count_of_either_dict() -> None:
     That was true when measured, but a lane that moves a site edits the dicts and not the prose, so a restated count
     goes stale (the S144-Q-140 / S144-Q-180 shape). A count spelled as a word and a running parenthetical are caught
     too (the shared detector, tests/_census_doc_counts.py); "<n> NAMED" and "<n> in the safe shapes" are not phrases
-    the detector reads, so they are pinned here by their own spelling.
+    ``stale_counts`` reads, so they are read through the shared ``local_counts`` shape, in any case (S144-Q-196: the
+    private copy passed "two production NAMED" and "five IN THE SAFE SHAPES").
     """
     doc = __doc__ or ""
     assert "``_SITES``" in doc, "the docstring must point at the dict that holds the os.open counts"
@@ -313,5 +313,5 @@ def test_the_docstring_restates_no_count_of_either_dict() -> None:
     assert not stale, f"the docstring restates a count the dicts already hold (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    shapes = re.findall(rf"\b(?i:{COUNT})\s+(?:NAMED|in\s+the\s+safe\s+shapes)\b", doc)
+    shapes = local_counts(doc, ("named", r"in\s+the\s+safe\s+shapes"), ("``os.open``", "production"))
     assert not shapes, f"the docstring restates a per-shape count the dicts already hold: {shapes}"
