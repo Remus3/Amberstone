@@ -785,7 +785,7 @@ def _cmp_ok(ver: Tuple[int, int, int], op: str, bound: Tuple[int, int, int]) -> 
 
 
 def satisfies(version: str, rng: str) -> bool:
-    """npm semver range check: exact, =, ^, ~, comparators, `||`, `*`, x-ranges."""
+    """Check an npm semver range: exact, =, ^, ~, comparators, `||`, `*`, x-ranges."""
     ver, pre = _semver(version)
     for raw_alt in rng.split("||"):
         alt = raw_alt.strip()

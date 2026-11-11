@@ -27,7 +27,7 @@ _DSP11 = {"Pyke", "Nilah"}
 
 
 def _row(champ, scorer, buried):
-    """buried = list of (item_id, name, lift_over_baseline[, n])."""
+    """Build a row; buried = list of (item_id, name, lift_over_baseline[, n])."""
     bw = []
     for b in buried:
         iid, name, lift = b[0], b[1], b[2]

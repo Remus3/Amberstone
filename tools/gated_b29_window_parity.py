@@ -137,7 +137,7 @@ def read_cfg(path=None) -> dict:
 
 
 def observed_state(window: dict) -> str:
-    """exclusive / windowed / popup_full / unknown from one foreground sample.
+    """Return exclusive / windowed / popup_full / unknown from one foreground sample.
 
     popup_full is deliberately not called borderless: a borderless window and a
     fullscreen one under flip-model optimizations can both show these bits.

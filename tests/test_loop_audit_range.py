@@ -62,7 +62,7 @@ def _log_count(root: Path, rng: str) -> int:
 
 
 def _build_merge_repo(root: Path) -> dict:
-    """feat -> merge --no-ff (feature = the merge SECOND parent) -> docs -> test.
+    """Build feat -> merge --no-ff (feature = the merge SECOND parent) -> docs -> test.
 
     The exact R113 topology that produced FALSE-POSITIVE REGRESS #5: an engine
     change lands on a feature branch, gets merged via `git merge --no-ff` (so the

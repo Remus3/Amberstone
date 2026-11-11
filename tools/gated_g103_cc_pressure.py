@@ -180,7 +180,7 @@ def _id_list(v) -> list[int] | None:
 
 
 def route_names(url) -> dict | None:
-    """ally / enemy name counts and mode from the page's own route URL, or None."""
+    """Read ally / enemy name counts and mode from the page's own route URL, or None."""
     if not isinstance(url, str) or "/api/cc-conditional-pressure?" not in url:
         return None
     try:

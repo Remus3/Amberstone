@@ -48,7 +48,7 @@ def _db():
 
 def _add_game(conn, mid, *, win, champ=64, team=100, map_id=12,
               dur=1200, pid=3, frames=None, has_stats=1):
-    """frames = list of (minute, gold, xp, minions, jungle, dmg)."""
+    """Insert a match; frames = list of (minute, gold, xp, minions, jungle, dmg)."""
     conn.execute(
         "INSERT INTO matches VALUES (?,?,?,?,?,?,?)",
         (mid, 1 if win else 0, champ, team, map_id, has_stats, dur),

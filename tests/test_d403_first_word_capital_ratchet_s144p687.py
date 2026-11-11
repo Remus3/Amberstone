@@ -32,6 +32,13 @@ build_spell_cast_rates and download_aram_icons, tft rounds accuracy and store; 1
 path -> date ...", "Return the stdout of ...", "Kill with taskkill /F ...", "Fsync the finished scratch file ...")
 instead of a lowercase identifier, so the baseline is now 120 sites.
 
+Sixth slice (S144-P-696): thirteen more modules (tft tft_ocr_reader and tft_prompt, tools build_third_party_notices,
+gated_b29_window_parity, gated_g103_cc_pressure, gated_g311_cc_blended_chip and gated_g601_shell_fresh, and six test
+modules test_lane_lock, test_loop_audit_range, test_op_score_curve, test_perf_curve, test_rf4_verify and
+test_tft_scouting_s134; 13 sites) open with a verb ("Return pytesseract pointed at ...", "Check an npm semver
+range ...", "Split a Windows command line into argv ...", "Build a teamOne entry ...") instead of a lowercase
+identifier, so the baseline is now 107 sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -104,7 +111,6 @@ _BASELINE = {
     "tests/test_hz_shadow_arena_contamination.py": 1,
     "tests/test_hz_shadow_live_gate.py": 1,
     "tests/test_inbox_responder_task.py": 1,
-    "tests/test_lane_lock.py": 1,
     "tests/test_last_match_carry_bench_dom.py": 1,
     "tests/test_launcher_update_hardening_pkg6b.py": 1,
     "tests/test_lcu_events.py": 1,
@@ -112,7 +118,6 @@ _BASELINE = {
     "tests/test_live_write_tracer_selftest.py": 1,
     "tests/test_loadout_ranged_only_melee_gate.py": 1,
     "tests/test_log_scrub_residuals_rm811b.py": 1,
-    "tests/test_loop_audit_range.py": 1,
     "tests/test_loop_concurrency.py": 1,
     "tests/test_loop_control_sibling_writers_lane8_cycle48.py": 1,
     "tests/test_loop_executor.py": 3,
@@ -120,10 +125,8 @@ _BASELINE = {
     "tests/test_mission_control_server.py": 1,
     "tests/test_no_console_flash_scheduled_tools.py": 1,
     "tests/test_obs_frame_source.py": 1,
-    "tests/test_op_score_curve.py": 1,
     "tests/test_op_score_curve_true_audit_s144.py": 1,
     "tests/test_p3c23_token_equiv_git_paths_rm861.py": 1,
-    "tests/test_perf_curve.py": 1,
     "tests/test_perf_curve_true_audit_s144.py": 1,
     "tests/test_personal_build_wr.py": 1,
     "tests/test_personal_build_wr_true_audit_s144t154.py": 1,
@@ -140,7 +143,6 @@ _BASELINE = {
     "tests/test_resource_manager_hardening_s144.py": 1,
     "tests/test_rewind_live_writer.py": 1,
     "tests/test_rewrite_sha_citations.py": 1,
-    "tests/test_rf4_verify.py": 1,
     "tests/test_rm443_core_loader_retry.py": 1,
     "tests/test_routes_moon_sync_true_audit_s144.py": 1,
     "tests/test_sleep_under_lock_census_s144p357.py": 1,
@@ -149,7 +151,6 @@ _BASELINE = {
     "tests/test_stop_claim_gate_bypass_more_prefixes_s144q154.py": 1,
     "tests/test_supervisor_ephemeral_auth_env.py": 1,
     "tests/test_synergy_external_source_budget.py": 1,
-    "tests/test_tft_scouting_s134.py": 1,
     "tests/test_tft_stage_gate_rm615.py": 1,
     "tests/test_tft_standalone_client_log_s156.py": 1,
     "tests/test_tft_standalone_client_s134.py": 2,
@@ -159,15 +160,8 @@ _BASELINE = {
     "tests/test_unused_loop_variable_ratchet_s144p110.py": 1,
     "tests/test_unused_noqa_ratchet_s144p103.py": 3,
     "tests/test_warm_session_history_contract.py": 1,
-    "tft/tft_ocr_reader.py": 1,
-    "tft/tft_prompt.py": 1,
     "tools/build_portable.py": 1,
-    "tools/build_third_party_notices.py": 1,
     "tools/daemon_slayer_extract.py": 1,
-    "tools/gated_b29_window_parity.py": 1,
-    "tools/gated_g103_cc_pressure.py": 1,
-    "tools/gated_g311_cc_blended_chip.py": 1,
-    "tools/gated_g601_shell_fresh.py": 1,
 }
 
 

@@ -91,7 +91,7 @@ def ingame_session(entries, *, game_mode="TFT", game_id=5000000001):
 
 
 def entry(puuid, sid, name=""):
-    """teamOne entry, keys as in the measured lobby session (summonerName empty)."""
+    """Build a teamOne entry, keys as in the measured lobby session (summonerName empty)."""
     return {"championId": 0, "lastSelectedSkinIndex": 0, "profileIconId": 1, "puuid": puuid,
             "selectedPosition": "NONE", "selectedRole": "NONE.NONE.NONE.UNSELECTED",
             "summonerId": sid, "summonerInternalName": "", "summonerName": name,

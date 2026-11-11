@@ -132,7 +132,7 @@ def list_shell_processes(run=subprocess.run) -> list[dict] | None:
 
 
 def split_cmdline(cmd: str) -> list[str]:
-    """argv from a Windows command line, by shell32 CommandLineToArgvW rules.
+    """Split a Windows command line into argv, by shell32 CommandLineToArgvW rules.
 
     Whitespace splits outside quotes; 2n backslashes before a quote give n
     backslashes and toggle quoting, 2n+1 give n and a literal quote; other

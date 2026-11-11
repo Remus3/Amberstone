@@ -353,7 +353,7 @@ def test_release_will_not_unlink_a_half_written_lock(root, worktree):
 # ---- half-written lock -----------------------------------------------------
 
 def test_unreadable_lock_is_held_inside_the_write_grace_then_reclaimable(root):
-    """slots creates the lock file and fills it a moment later, so an empty
+    """The slots module creates the lock file and fills it a moment later, so an empty
     lock is presumed live briefly - but it can never be proven alive, so past
     the grace it must read RECLAIMABLE rather than wedge the lane forever."""
     root.mkdir(parents=True)

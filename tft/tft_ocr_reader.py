@@ -90,7 +90,7 @@ def _resolve_tesseract_cmd() -> Optional[str]:
 
 
 def _init_tesseract():
-    """pytesseract pointed at a real binary, or None (OCR disabled).
+    """Return pytesseract pointed at a real binary, or None (OCR disabled).
 
     pytesseract importing is not enough: without the binary every call raised
     TesseractNotFoundError, swallowed at debug level, while `available` said

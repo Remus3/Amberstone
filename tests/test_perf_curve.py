@@ -46,7 +46,7 @@ def _db() -> sqlite3.Connection:
 
 def _add_game(conn, mid, *, win, champ=64, team=100, map_id=12,
               dur=1200, pid=3, frames=None, has_stats=1):
-    """frames = list of (minute, total_gold, minions, jungle)."""
+    """Insert a match; frames = list of (minute, total_gold, minions, jungle)."""
     conn.execute(
         "INSERT INTO matches VALUES (?,?,?,?,?,?,?)",
         (mid, 1 if win else 0, champ, team, map_id, has_stats, dur),

@@ -301,7 +301,7 @@ def _carousel(cd: dict) -> bool:
 
 
 def _meta_state(meta: dict) -> str:
-    """verified = comp data on file and not flagged; anything else is not."""
+    """Classify comp meta; verified = comp data on file and not flagged; anything else is not."""
     if not meta:
         return "absent"
     note = str(meta.get("_note", ""))
