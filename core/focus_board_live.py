@@ -247,21 +247,51 @@ def _team(player: Mapping[str, Any]) -> str:
     return str(team).strip()
 
 
+_ID_KEYS = ("summonerName", "riotIdGameName")
+
+
+def _ids(entry: Mapping[str, Any]) -> list:
+    """The stripped, non-empty identity strings of one entry."""
+    out = []
+    for k in _ID_KEYS:
+        v = entry.get(k)
+        if isinstance(v, str) and v.strip():
+            out.append(v.strip())
+    return out
+
+
+def _game_name(riot_id: str) -> str:
+    """"Name#TAG" -> "Name"; a bare name is its own game name."""
+    return riot_id.split("#", 1)[0].strip()
+
+
 def _find_me(players: list, lc: Mapping[str, Any]) -> Optional[int]:
-    """Index of my roster entry: activePlayer identity (full Riot id first,
-    then the game-name part), else a unique ``championName == lc["champion"]``."""
+    """Index of my roster entry, from three passes (the first hit wins).
+
+    1. a FULL Riot id ("Name#TAG") of activePlayer equal to a row's id;
+    2. activePlayer's game name equal to the game name of exactly ONE row;
+    3. exactly one row with ``championName == lc["champion"]``.
+
+    s144 true-audit (S144-T-799 / S144-T-800): pass 1 used to put the BARE
+    game name in the same set as the full id, so an enemy sharing my game
+    name under another tag, listed before me, was taken as me (allies and
+    enemies swapped); pass 2 took the first of several same-name rows, and a
+    "#TAG"-only id's empty game name matched any other "#..." row. An
+    ambiguous or empty game name now decides nothing and falls through.
+    """
     ap = lc.get("activePlayer")
-    ap = ap if isinstance(ap, dict) else {}
-    ids = {v.strip() for v in (ap.get("summonerName"), ap.get("riotIdGameName"))
-           if isinstance(v, str) and v.strip()}
-    if ids:
-        parts = {v.split("#")[0] for v in ids}
-        for match in (lambda v: v in ids, lambda v: v.split("#")[0] in parts):
-            for i, p in enumerate(players):
-                for k in ("summonerName", "riotIdGameName"):
-                    v = p.get(k)
-                    if isinstance(v, str) and v.strip() and match(v.strip()):
-                        return i
+    mine = _ids(ap) if isinstance(ap, dict) else []
+    full = {v for v in mine if "#" in v and _game_name(v)}
+    if full:
+        for i, p in enumerate(players):
+            if any(v in full for v in _ids(p)):
+                return i
+    names = {_game_name(v) for v in mine} - {""}
+    if names:
+        hits = [i for i, p in enumerate(players)
+                if any(_game_name(v) in names for v in _ids(p))]
+        if len(hits) == 1:
+            return hits[0]
     champ = lc.get("champion")
     if isinstance(champ, str) and champ.strip():
         hits = [i for i, p in enumerate(players)
@@ -523,6 +553,24 @@ def _prepare(lc: Any, mode_key: Any, wait_engine: bool
     return None, (mode, roster, notes, snapshot, compute)
 
 
+def _clock(now: Optional[float]) -> float:
+    """The throttle clock reading: ``now`` (the monotonic test seam) when it
+    is a finite number, else ``time.monotonic()``.
+
+    s144 true-audit (S144-T-801): ``_LAST_COMPUTE_AT`` is process-wide and
+    the RM-854 worker reads it on the real clock. A non-finite ``now`` used to
+    be stored as is - inf throttled every later read forever (and made the
+    worker's wait raise OverflowError, dropping the job), nan switched the
+    throttle off for good. ``_board_for_roster`` also only throttles a
+    NON-NEGATIVE elapsed time, so a finite ``now`` from another
+    clock (ahead of monotonic) costs one recompute instead of a stall.
+    """
+    if now is None:
+        return time.monotonic()
+    t = float(now)
+    return t if math.isfinite(t) else time.monotonic()
+
+
 def _board_for_roster(compute: Callable[..., Any], snapshot: Any,
                       roster: LiveRoster, mode: str, notes: list,
                       now: Optional[float]) -> dict:
@@ -530,14 +578,14 @@ def _board_for_roster(compute: Callable[..., Any], snapshot: Any,
     Returns a copy. Computes on the CALLER's thread."""
     global _LAST_COMPUTE_AT
     sig = _roster_sig(mode, roster)
-    t = time.monotonic() if now is None else float(now)
+    t = _clock(now)
     with _STATE_LOCK:
         hit = _CACHE.get(sig)
         if hit is not None:
             _CACHE.move_to_end(sig)
             return copy.deepcopy(hit)
         if (_LAST_COMPUTE_AT is not None
-                and t - _LAST_COMPUTE_AT < MIN_COMPUTE_INTERVAL_S):
+                and 0.0 <= t - _LAST_COMPUTE_AT < MIN_COMPUTE_INTERVAL_S):
             return _result(STATUS_THROTTLED, mode, notes=[
                 f"roster changed within {MIN_COMPUTE_INTERVAL_S:g}s of the last "
                 "board - not recomputed"])
@@ -604,7 +652,9 @@ def _run_job(job: tuple, stop: threading.Event) -> None:
             last = _LAST_COMPUTE_AT
         wait_s = (MIN_COMPUTE_INTERVAL_S - (time.monotonic() - last)
                   if last is not None else 0.0)
-        if stop.wait(max(wait_s, 0.01)):
+        # Bounded to one interval (S144-T-801): ``last`` may come from the
+        # caller-clock seam, and an unbounded wait would stall the worker.
+        if stop.wait(min(max(wait_s, 0.01), MIN_COMPUTE_INTERVAL_S)):
             return
         with _WORKER_COND:
             if _JOB is not None:
