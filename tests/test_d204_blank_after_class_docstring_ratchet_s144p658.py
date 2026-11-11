@@ -15,13 +15,15 @@ test_build_order, test_coach_archetype_dispatch, test_ds_preview_capgap, test_ho
 test_jade_coach_path, test_lcu_pool, test_routes_ds_preview_scorer; 14 findings, whitespace only), so the
 baseline holds no repo-lane test module any more.
 
-Not touched, and named in ``_BASELINE`` with their counts (29 sites in 13 files), because someone else owns them:
+A fourth slice (S144-P-707, 2026-11-11) did the same for the four modules whose owning lanes had landed
+(agents/agent0_gatekeeper/evaluator.py, core/coaching_payload.py x3, core/damage_mix.py,
+dashboard/view_router_state.py; 6 findings, whitespace only; no lane branch changed them).
+
+Not touched, and named in ``_BASELINE`` with their counts (23 sites in 9 files), because someone else owns them:
 
 - ``core/game_snapshot.py`` is a frozen file (CLAUDE.md).
 - ``ops/launcher/updater.py`` is PKG-owned (the lane exclusion list).
 - ``agents/daemon_slayer/`` is the ds lane's engine tree.
-- ``core/coaching_payload.py`` and ``dashboard/view_router_state.py`` carry another lane's unlanded edits.
-- ``agents/agent0_gatekeeper/evaluator.py`` and ``core/damage_mix.py`` carry the true-audit lane's unlanded edits.
 - ``agents/daemon_slayer/tests/test_rank.py`` belongs to the ds lane with the rest of its tree.
 
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned (three findings there, in one file).
@@ -50,7 +52,6 @@ _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks: a new finding fails, and an entry that stops offending (or
 # offends less) fails test_baseline_is_exact.
 _BASELINE = {
-    "agents/agent0_gatekeeper/evaluator.py": 1,
     "agents/daemon_slayer/_effects_types.py": 4,
     "agents/daemon_slayer/_rank_mage.py": 2,
     "agents/daemon_slayer/ability_dps.py": 3,
@@ -58,10 +59,7 @@ _BASELINE = {
     "agents/daemon_slayer/dps.py": 1,
     "agents/daemon_slayer/onhit_dps.py": 1,
     "agents/daemon_slayer/tests/test_rank.py": 2,
-    "core/coaching_payload.py": 3,
-    "core/damage_mix.py": 1,
     "core/game_snapshot.py": 5,
-    "dashboard/view_router_state.py": 1,
     "ops/launcher/updater.py": 1,
 }
 

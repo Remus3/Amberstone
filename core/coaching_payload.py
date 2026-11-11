@@ -121,6 +121,7 @@ class TeamContextEntry(_Base):
     Empty/zero values are the soft-fail signal - the dashboard renders
     skeleton rows until each field arrives.
     """
+
     puuid: str = ""
     summoner_name: str = ""        # blanked for ranked-pre-loading
     team_id: int = 0               # 100=blue, 200=red
@@ -142,6 +143,7 @@ class TeamContext(_Base):
 
 class SrPayload(_Base):
     """SR + client idle mode. Live fields are overlaid by state-builder."""
+
     immediate: str = ""
     next: str = ""
     fight_rule: str = ""
@@ -187,6 +189,7 @@ class TftPayload(_Base):
     gold 0 / health 100, all painted as fact by the TFT overlay
     (web/js/lib/overlay_tft.js). A known 0 gold stays 0.
     """
+
     board: str = ""
     econ: str = ""
     rolldown: str = ""

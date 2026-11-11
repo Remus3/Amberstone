@@ -60,6 +60,7 @@ RETRY_REASONS = {REASON_PROTECTED_WINDOW, REASON_REPEAT}
 @dataclass
 class Task:
     """Shape of a cross-machine task as Agent 1 hands it to Agent 0."""
+
     op: str
     originating_agent: str            # "2", "5", etc.
     remote_path: str                  # UNC path target

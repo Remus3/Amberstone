@@ -76,6 +76,7 @@ CHANNELS: tuple[str, ...] = ("physical", "magical", "true", "on_hit")
 @dataclass(frozen=True)
 class DamageMix:
     """Per-channel DPS contributions + ratios."""
+
     champ_id: str           # snapshot id string (e.g. "Garen")
     champ_key: int          # numeric Riot key (e.g. 86)
     items: tuple[str, ...]

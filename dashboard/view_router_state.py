@@ -107,6 +107,7 @@ _LOBBY_PHASES = frozenset({"Lobby", "Matchmaking", "ReadyCheck"})
 @dataclass
 class DeriveResult:
     """Output of `derive_view`: the resolved view ID + the updated sticky guard."""
+
     view: str
     game_started: Optional[str]
 
