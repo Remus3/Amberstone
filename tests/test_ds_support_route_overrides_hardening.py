@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -195,7 +196,7 @@ def test_valid_archetypes_mirror_archetype_picks_routable_set() -> None:
 
 def test_module_comment_names_the_real_mirror() -> None:
     src = sro.__file__
-    with open(src, encoding="ascii") as fh:
+    with Path(src).open(encoding="ascii") as fh:
         text = fh.read()
     assert "archetype_picks.VALID_ARCHETYPES" not in text
     assert "_ROUTABLE_ARCHETYPES" in text
