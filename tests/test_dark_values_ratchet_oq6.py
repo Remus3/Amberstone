@@ -51,7 +51,9 @@ PINS = {
     # S144-U-330: 38 -> 35 (the Arena augment fills - filled slot, active
     # slot, picked offer - took a --good / --warn tint over --surface-2;
     # three raw dark fills removed).
-    "web/css/panels/champ_select_view.css": 35,
+    # S144-U-331: 35 -> 34 (the active build path label chip took a --good
+    # tint over --surface-3; one raw dark-green chip fill removed).
+    "web/css/panels/champ_select_view.css": 34,
     "web/css/panels/coach_choices.css": 2,
     "web/css/panels/coach_decisions.css": 1,
     "web/css/panels/ds_statcheck.css": 0,

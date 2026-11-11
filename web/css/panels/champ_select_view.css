@@ -2433,9 +2433,15 @@
   border-radius: 3px;
   background: var(--border);
 }
+/* S144-U-331: the active path's chip is a stronger --good tint over the
+ * row's own --surface-3 tier (the row itself is 16%), so it is brighter than
+ * its row and than every unselected chip on all six themes, in each theme's
+ * hue, with the theme --text at AA on it (4.99:1 lowest, arcane). The old
+ * raw dark green / mint pair sat darker than the unselected chips on five of
+ * six themes. Pinned by tests/snapshot_panels/test_champ_select_path_label_chip.py. */
 .csv-build-path-row.is-active .csv-build-path-label {
-  background: #2a4a35;
-  color: #c8f2d4;
+  background: color-mix(in oklab, var(--good) 40%, var(--surface-3));
+  color: var(--text);
 }
 .csv-build-path-items {
   display: flex;
