@@ -13,6 +13,7 @@ import sqlite3
 from pathlib import Path
 
 from agents.daemon_slayer import ehp
+from tests._module_view import bind_module_view
 from tools import gated_g715_crit_share as g
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -172,3 +173,34 @@ def test_read_store_on_an_empty_store_is_thin(tmp_path):
     r = g.read_store(db)
     assert r["ready"] == "THIN"
     assert r["stats"]["rows"] == 0
+
+
+def _refusing_connect_spy(refused):
+    """A sqlite3.connect stand-in that tries one write on the real connection.
+
+    S144-G-159: proves the connection the probe opens CANNOT write (behaviour,
+    not a text pin of the URI). Bound with bind_module_view, so only the probe
+    module's own ``sqlite3`` name sees it (RM-801 scoped form)."""
+    def connect(*args, **kwargs):
+        conn = sqlite3.connect(*args, **kwargs)
+        try:
+            conn.execute("CREATE TABLE s144_g159_probe (x INTEGER)")
+        except sqlite3.OperationalError as exc:
+            refused.append(str(exc))
+        else:
+            refused.append(None)
+        return conn
+    return connect
+
+
+def test_read_store_connection_refuses_writes(tmp_path, monkeypatch):
+    db = tmp_path / "s.db"
+    _store(db, [(json.dumps([_e(100)]), "CLASSIC", "16.13.1")])
+    before = db.read_bytes()
+    refused: list = []
+    bind_module_view(monkeypatch, g, "sqlite3", connect=_refusing_connect_spy(refused))
+    r = g.read_store(db)
+    assert r["stats"]["rows"] == 1
+    assert len(refused) == 1
+    assert refused[0] is not None and "readonly" in refused[0]
+    assert db.read_bytes() == before
