@@ -20,22 +20,39 @@
 // retired 1920 dashboard. Pure ESM, ASCII only, GPU-light (one static outline,
 // no animation).
 
+// INPUTS (s144 true-audit, S144-T-895..897). The server
+// (core/minimap_geometry.compute_minimap_rect) only ever emits an integer square
+// lying wholly on the 1920x1080 design canvas, so anything else is junk and
+// HIDES the box rather than painting a fabricated one:
+//   - a coordinate is a finite number or a plain decimal string. Number() made
+//     null / "" / "  " / false / [] read as 0 and true / [n] as 1 / n, so a
+//     rect with a null x / y painted at the canvas corner (S144-T-895);
+//   - the rounded rect must sit wholly on the design canvas: an off-canvas or
+//     giant rect painted a box running off-screen or over the whole overlay
+//     (S144-T-896);
+//   - sides are checked AFTER rounding (0.4 passed w > 0, then rounded to 0)
+//     and must exceed the top-left trim, else _applyTrim cannot hold the
+//     bottom-right corner (S144-T-897).
+const _DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+
+function _coord(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
+  if (typeof v === "string") {
+    const s = v.trim();
+    return _DECIMAL.test(s) ? Number(s) : NaN;
+  }
+  return NaN;
+}
+
 // Coerce the raw /api/state.minimap_rect into a clean {x,y,w,h,flip} or null.
 function normRect(rect) {
   if (!rect || typeof rect !== "object" || Array.isArray(rect)) return null;
-  const x = Number(rect.x);
-  const y = Number(rect.y);
-  const w = Number(rect.w);
-  const h = Number(rect.h);
-  if (![x, y, w, h].every(Number.isFinite)) return null;
+  const vals = [rect.x, rect.y, rect.w, rect.h].map(_coord);
+  if (!vals.every(Number.isFinite)) return null;
+  const [x, y, w, h] = vals.map(Math.round);
   if (w <= 0 || h <= 0 || x < 0 || y < 0) return null;
-  return {
-    x: Math.round(x),
-    y: Math.round(y),
-    w: Math.round(w),
-    h: Math.round(h),
-    flip: rect.flip === true,
-  };
+  if (x + w > DESIGN_W || y + h > DESIGN_H) return null;
+  return { x, y, w, h, flip: rect.flip === true };
 }
 
 // The overlay design canvas (every widget is authored in 1920x1080; the body
@@ -66,15 +83,19 @@ const TRIM_TOP_PX = 14;
 
 // Shrink the (normalized) design rect from the top-left, holding the bottom-right
 // corner fixed: right = (x + tl) + (w - tl) = x + w (unchanged); same for bottom.
+// A rect no larger than the trim cannot keep that corner (the old Math.max(1, ...)
+// floor pushed a 1px box right / down of the served rect), so it is null - not a
+// minimap - and the box hides (S144-T-897).
 function _applyTrim(r) {
   if (!r) return r;
   const tl = TRIM_LEFT_PX;
   const tt = TRIM_TOP_PX;
+  if (r.w <= tl || r.h <= tt) return null;
   return {
     x: r.x + tl,
     y: r.y + tt,
-    w: Math.max(1, r.w - tl),
-    h: Math.max(1, r.h - tt),
+    w: r.w - tl,
+    h: r.h - tt,
     flip: r.flip,
   };
 }
