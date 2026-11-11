@@ -313,11 +313,15 @@ def cmd_champions_index(force: bool = False) -> bool:
         "version": "<patch>",
         "byId":   { "<numeric-key>": "<DDragon-id>", ... },
         "byName": { "<normalized-id>": "<DDragon-id>", ... },
+        "nameById": { "<DDragon-id>": "<display name>", ... },
       }
 
     byName normalizes the DDragon id (lowercase, strip non-alnum); display-name
     renames like Wukong/Kha'Zix/etc are handled separately via
     /data/champion_aliases.json (loaded async in items_index.js).
+    nameById is the reverse direction, for text a person reads: the DDragon
+    display name of each id ("MonkeyKing" -> "Wukong", "LeeSin" -> "Lee Sin"),
+    the id itself when the source carries no name (S144-U-318).
     No-op if dest already matches the bundle patch (unless force=True).
     """
     src = META / "ddragon_champions.json"
@@ -345,6 +349,7 @@ def cmd_champions_index(force: bool = False) -> bool:
 
     by_id:   dict[str, str] = {}
     by_name: dict[str, str] = {}
+    name_by_id: dict[str, str] = {}
     for cid in sorted(champs.keys()):
         info = champs[cid]
         key  = str(info.get("key", "")).strip()
@@ -353,8 +358,10 @@ def cmd_champions_index(force: bool = False) -> bool:
         by_id[key] = cid
         norm = "".join(c for c in cid.lower() if c.isalnum())
         by_name[norm] = cid
+        name_by_id[cid] = str(info.get("name") or "").strip() or cid
 
-    payload = {"version": version, "byId": by_id, "byName": by_name}
+    payload = {"version": version, "byId": by_id, "byName": by_name,
+               "nameById": name_by_id}
     dest.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write_text(dest, json.dumps(payload, indent=2, ensure_ascii=False))
     log.info("champions_index.json: %d champs, patch %s - written to %s",

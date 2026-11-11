@@ -20,7 +20,7 @@ export const ITEM_RECIPES = { ready: false, byId: {} };
 // build-module hover tip. Populated off the SAME /api/dictionary/items fetch
 // as ITEM_RECIPES; parsed lazily on hover via parseItemTooltip below.
 export const ITEM_DETAILS = { ready: false, byId: {} };
-export const CHAMPS = { ready: false, version: DDRAGON_FALLBACK_VERSION, byName: {}, byId: {} };
+export const CHAMPS = { ready: false, version: DDRAGON_FALLBACK_VERSION, byName: {}, byId: {}, nameById: {} };
 export const SPELLS = { ready: false, byName: {} };
 
 export const _itemResolveCache = new Map();
@@ -113,6 +113,22 @@ export function _resolveChampId(name) {
   if (CHAMPS.byName[n]) return CHAMPS.byName[n];
   if (_CHAMP_RENAME_OVERRIDES[n]) return _CHAMP_RENAME_OVERRIDES[n];
   return null;
+}
+
+// S144-U-318: the DDragon DISPLAY name of a DDragon id, for text a person
+// reads ("MonkeyKing" -> "Wukong", "LeeSin" -> "Lee Sin", "Kaisa" ->
+// "Kai'Sa"). CHAMPS.nameById is the champions_index.json map the data
+// pipeline writes; an index without it (an older cached copy), an id it
+// does not hold, or a non-text entry falls back to the id itself, so a name
+// never goes blank. Own keys only: "constructor" is an id, not a lookup
+// into Object.prototype. Never use the return as a key: icons, routes and
+// lookups take the id.
+export function champDisplayName(id) {
+  const k = id == null ? "" : String(id);
+  if (!k) return "";
+  const m = CHAMPS.nameById;
+  const v = m && typeof m === "object" && Object.hasOwn(m, k) ? m[k] : null;
+  return typeof v === "string" && v ? v : k;
 }
 
 // Resolve a summoner spell name to its DDragon key.
@@ -232,15 +248,17 @@ export function parseItemTooltip(detail) {
   return { name, stats, passive };
 }
 
-// Cache-bust query defeats aggressive PWA/SW caching (2026-04-26 rebuild).
+// Cache-bust query defeats aggressive PWA/SW caching (2026-04-26 rebuild;
+// bumped 2026-11-11 when the index gained nameById, S144-U-318).
 (async () => {
   try {
-    const r = await fetch("/data/champions_index.json?v=2026-04-26");
+    const r = await fetch("/data/champions_index.json?v=2026-11-11");
     if (!r.ok) return;
     const j = await r.json();
     CHAMPS.version = j.version || CHAMPS.version;
     CHAMPS.byName = j.byName || {};
     CHAMPS.byId = j.byId || {};
+    CHAMPS.nameById = j.nameById || {};
     CHAMPS.ready = true;
     document.dispatchEvent(new CustomEvent("rc:champs-ready"));
   } catch (_) {}
