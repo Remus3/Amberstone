@@ -172,7 +172,7 @@
    "persistence": "BRIEF",
    "magnitude": 0.55,
    "conditional": true,
-   "source_quote": "Certain Death: fear-marks all visible enemies and pulls them all toward Briar's landing point, forcibly repositioning the entire enemy team and clearing or contesting a zone around impact"
+   "source_quote": "Certain Death: marks the first enemy champion hit, dashes to them and explodes on arrival, which fears all non-marked targets for 1.5 seconds around the impact, forcibly repositioning nearby enemies and clearing or contesting a zone around impact"
   },
   {
    "champion": "Chogath",
@@ -181,7 +181,7 @@
    "persistence": "BRIEF",
    "magnitude": 0.5,
    "conditional": false,
-   "source_quote": "Rupture: erupts a target ground area after a delay, knocking up and silencing all enemies caught in the zone; forces enemies to evacuate the targeted area on sight or be launched"
+   "source_quote": "Rupture: erupts a target ground area after a delay, knocking up all enemies caught in the zone for 1 second and afterwards slowing them by 60% for 1.5 seconds; forces enemies to evacuate the targeted area on sight or be launched"
   },
   {
    "champion": "Corki",
@@ -712,7 +712,7 @@
    "persistence": "SUSTAINED",
    "magnitude": 0.45,
    "conditional": true,
-   "source_quote": "Demonic Ascension creates a persistent draining AoE field around Swain while toggled, pulling and damaging all nearby enemies for the duration, contesting the surrounding ground"
+   "source_quote": "Demonic Ascension creates a persistent draining AoE field around Swain while toggled, draining and damaging all nearby enemies for the duration, contesting the surrounding ground; on expiry it auto-casts Demonflare, a nova that slows them by 75%"
   },
   {
    "champion": "Veigar",
@@ -883,7 +883,7 @@
    "persistence": "SUSTAINED",
    "magnitude": 0.6,
    "conditional": true,
-   "source_quote": "Final Chapter channels ~3.75s sending 7 repeated waves of magic that root all enemies caught in the wide cone, denying the area in front of Yuumi's host for the channel duration"
+   "source_quote": "Final Chapter channels up to 3.5s sending 5 waves of magic that slow enemies caught in the wide cone, stacking up to a total strength of 50%, denying the area in front of Yuumi's host for the channel duration"
   }
  ]
 }

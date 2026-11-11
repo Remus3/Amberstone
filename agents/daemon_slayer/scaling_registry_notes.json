@@ -37,7 +37,7 @@
    "online_stage": "MID",
    "magnitude": 0.75,
    "conditional": false,
-   "source_quote": "Curse of the Sad Mummy R provides massive AoE root at level 6 that completely transforms his teamfight role from ganker to CC anchor"
+   "source_quote": "Curse of the Sad Mummy R provides a massive AoE knock-down, stunning them for 1.5 seconds, at level 6 that completely transforms his teamfight role from ganker to CC anchor"
   },
   {
    "champion": "Anivia",
@@ -505,7 +505,7 @@
    "online_stage": "MID",
    "magnitude": 0.85,
    "conditional": false,
-   "source_quote": "Demon Shade perma-camouflage plus Allure (W) charm unlock at level 6 and transform her from a weak pre-6 jungler into a threatening AP assassin"
+   "source_quote": "Demon Shade self-heal, and from level 6 onward, Demon Shade also grants camouflage; that spike transforms her from a weak pre-6 jungler into a threatening AP assassin"
   },
   {
    "champion": "Ezreal",
@@ -523,7 +523,7 @@
    "online_stage": "MID",
    "magnitude": 0.85,
    "conditional": false,
-   "source_quote": "Crowstorm blink + AoE fear/drain in a 1.5s channel window is a discrete teamfight identity that turns on at level 6; entire threat profile depends on landing the ult"
+   "source_quote": "Crowstorm blink + a murder of crows dealing AoE magic damage for 5s after a 1.5s channel window is a discrete teamfight identity that turns on at level 6; entire threat profile depends on landing the ult"
   },
   {
    "champion": "Fiora",
@@ -838,7 +838,7 @@
    "online_stage": "EARLY",
    "magnitude": 0.55,
    "conditional": false,
-   "source_quote": "Q poke and Q3 knock-up are strongest early lane phase before enemies build resistances"
+   "source_quote": "Q poke and the empowered Q shockwave that pulls them towards him and stuns are strongest early lane phase before enemies build resistances"
   },
   {
    "champion": "Kaisa",

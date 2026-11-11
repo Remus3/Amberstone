@@ -28,7 +28,7 @@
    "kind": "CC",
    "magnitude": 0.5,
    "conditional": false,
-   "source_quote": "Aatrox Infernal Chains W ground zone ~250 unit radius beneath him, hits slow then root/pull on second hit"
+   "source_quote": "Aatrox Infernal Chains W ground zone ~250 unit radius beneath him, hits slow, then the tethered target is pulled to the center of the area if the 1.5s tether holds"
   },
   {
    "champion": "Aatrox",
@@ -586,7 +586,7 @@
    "kind": "CC",
    "magnitude": 0.6,
    "conditional": false,
-   "source_quote": "Sylas Abscond/Abduct E2 whip grab ~775 range pulls Sylas to target"
+   "source_quote": "Sylas Abscond/Abduct E2 whip grab ~775 range, chains reveal and stun them for 0.5 seconds, then Sylas dashes to the target"
   },
   {
    "champion": "Sylas",
@@ -928,7 +928,7 @@
    "kind": "BURST",
    "magnitude": 0.65,
    "conditional": false,
-   "source_quote": "Empowered Whiplash missile_cast_record 902, line_width 200; knocks up (Trait_ImmobilizingCCSpell); base Whiplash ~325 dash-strike"
+   "source_quote": "Empowered Whiplash missile_cast_record 902, line_width 200; dash damages the target and all enemies within her path (Trait_ImmobilizingCCSpell tag; the snapshot text names no CC); base Whiplash ~325 dash-strike"
   },
   {
    "champion": "Evelynn",
@@ -964,7 +964,7 @@
    "kind": "CC",
    "magnitude": 0.35,
    "conditional": false,
-   "source_quote": "Smoke Screen missile_cast_record 1650, cast_radius 225; blind zone utility"
+   "source_quote": "Smoke Screen missile_cast_record 1650, cast_radius 225; slow + nearsight zone utility"
   },
   {
    "champion": "Graves",
@@ -973,7 +973,7 @@
    "kind": "BURST",
    "magnitude": 0.85,
    "conditional": true,
-   "source_quote": "Collateral Damage missile_cast_record 1400, cast_radius 210; high-damage knockback shell; kill threat at long range"
+   "source_quote": "Collateral Damage missile_cast_record 1400, cast_radius 210; high-damage shell that makes Graves recoil 400 units backward; kill threat at long range"
   },
   {
    "champion": "Jax",
@@ -1324,7 +1324,7 @@
    "kind": "CC",
    "magnitude": 0.5,
    "conditional": false,
-   "source_quote": "Force of Will missile_cast_record 1450, ~950 range pickup + throw; slam stuns briefly"
+   "source_quote": "Force of Will missile_cast_record 1450, ~950 range pickup + throw; all targets hit are slowed by 25% for 1.5 seconds"
   },
   {
    "champion": "Syndra",
@@ -1720,7 +1720,7 @@
    "kind": "BURST",
    "magnitude": 0.6,
    "conditional": false,
-   "source_quote": "Hammer form To The Skies range 325 AoE knockup, primary melee engage tool"
+   "source_quote": "Hammer form To The Skies range 325 AoE slow, primary melee engage tool"
   },
   {
    "champion": "Kayle",
@@ -2215,7 +2215,7 @@
    "kind": "CC",
    "magnitude": 0.65,
    "conditional": false,
-   "source_quote": "Terrify target range ~575, applies fear for 1.25-2.5s; doubles as silence near effigy"
+   "source_quote": "Terrify target range ~575, applies fear for 1.25-2.5s; Terrify slows affected targets by 90%"
   },
   {
    "champion": "Fiddlesticks",
@@ -2710,7 +2710,7 @@
    "kind": "CC",
    "magnitude": 0.8,
    "conditional": true,
-   "source_quote": "Final Chapter channels waves ~1100 range, each wave roots enemies; 3-7 waves; ARTILLERY at 1100; ult required"
+   "source_quote": "Final Chapter channels waves ~1100 range, each wave slows enemies 10%, stacking up to a total strength of 50%; 5 waves; ARTILLERY at 1100; ult required"
   },
   {
    "champion": "Alistar",
@@ -3358,7 +3358,7 @@
    "kind": "CC",
    "magnitude": 0.65,
    "conditional": false,
-   "source_quote": "Sky Splitter lightning bolt range ~1500, slows 40% for 2s; stuns enemies at center of strike"
+   "source_quote": "Sky Splitter lightning bolt range ~1500, slows them by 40% for 2 seconds; shields Volibear if he stands in the strike"
   },
   {
    "champion": "Volibear",
@@ -3484,7 +3484,7 @@
    "kind": "BURST",
    "magnitude": 0.6,
    "conditional": false,
-   "source_quote": "Void Surge directional dash ~540 range, knocks back and deals physical damage"
+   "source_quote": "Void Surge directional dash ~540 range, deals physical damage to enemies she passes through"
   },
   {
    "champion": "Belveth",
@@ -3718,7 +3718,7 @@
    "kind": "CC",
    "magnitude": 0.65,
    "conditional": false,
-   "source_quote": "Whimsy ~650 cast range missile 2250 per wiki, polymorphs enemy champion (silences + slows) for 1.25-2s"
+   "source_quote": "Whimsy ~650 cast range missile 2250 per wiki, polymorphs enemy champion and disarms them (base movement speed -60) for 1.25-2s"
   },
   {
    "champion": "Lulu",
@@ -3763,7 +3763,7 @@
    "kind": "BURST",
    "magnitude": 0.8,
    "conditional": true,
-   "source_quote": "Realm of Death ~475 targeted pull into death realm stripping stats; cast range ~475 is SHORT, realm radius 1200"
+   "source_quote": "Realm of Death ~475 targeted cast banishing them with him to the Death Realm, stripping stats; cast range ~475 is SHORT, realm radius 1200"
   },
   {
    "champion": "Nunu",
@@ -5608,7 +5608,7 @@
    "kind": "CC",
    "magnitude": 0.55,
    "conditional": false,
-   "source_quote": "Bellows Breath forward march ~450, cone applies Brittle; final gout primes knockup"
+   "source_quote": "Bellows Breath forward march ~450, the final gout applies Brittle for 3 seconds; Ornn's passive Temper basic attacks knock back Brittle enemies"
   },
   {
    "champion": "Ornn",
@@ -5707,7 +5707,7 @@
    "kind": "CC",
    "magnitude": 0.8,
    "conditional": true,
-   "source_quote": "The Show Stopper grabs target ~490 range, leaps and slams to AoE stun; requires ult"
+   "source_quote": "The Show Stopper suppresses and grabs target ~490 range, leaps and slams; shockwave targets are slowed by 99% for 1 second; requires ult"
   },
   {
    "champion": "Soraka",
@@ -6346,7 +6346,7 @@
    "kind": "CC",
    "magnitude": 0.6,
    "conditional": false,
-   "source_quote": "Swain Q Death's Hand linear bolt at ~725 range; Empowered version roots"
+   "source_quote": "Swain Q Death's Hand five bolts in a cone at ~725 range, magic damage only (snapshot 16.22.1 names no CC for Q; the CC row is unbacked, S144-D-444)"
   },
   {
    "champion": "Swain",
@@ -6355,7 +6355,7 @@
    "kind": "CC",
    "magnitude": 0.65,
    "conditional": false,
-   "source_quote": "Swain W Vision of Empire slow/pull zone placed at ~3500 range; delayed pull if slow-field hits"
+   "source_quote": "Swain W Vision of Empire slow zone placed at ~3500 range; explodes after 1.5s, slowing them for 1.5 seconds and revealing champions hit"
   },
   {
    "champion": "Swain",
