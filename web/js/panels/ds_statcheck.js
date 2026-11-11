@@ -1,6 +1,6 @@
 // ds_statcheck.js - statcheck stat-sandbox panel (competitor lift #5).
 //
-// Self-contained champ-select panel: a "stat sandbox" for the LOCKED champion.
+// Self-contained DS card: a "stat sandbox" for the LOCKED champion.
 // The operator edits the TARGET (enemy) stats - armor / MR / HP / bonus HP - and
 // the panel shows the resolved CHAMPION stat block (AD / AP / attack speed / crit
 // / HP / armor / MR) plus the engine DPS number against that what-if target.
@@ -10,36 +10,58 @@
 // the resolved stat block from the build, not editable).  The sandbox knobs are
 // the TARGET (enemy) stats only.
 //
-// Mount contract (orchestrator-owned): champ_select.js calls
-// renderDsStatcheck(blockEl, cs) on every central-pane render with the live
-// champ-select context object cs.  We gate on cs.my_champion (the LOCKED
-// champion numeric id) and stay hidden until a champ is locked.  The numeric id
-// is resolved to the champion NAME via resolveChampNames before the fetch (the
-// route's champion= param is the DDragon name/slug string).
+// Mount contract (orchestrator-owned): active_match.js (_amRenderDsCluster,
+// the Builds/DS surface since QA 2026-07-03 B20/B22) calls
+// renderDsStatcheck(blockEl, cs) on every cluster render with a synthetic
+// champ-select context cs ({my_champion, queue_id}; queue 420 / 450 / 1750
+// for SR / ARAM / Arena).  We gate on cs.my_champion (the LOCKED champion's
+// positive integer id) and stay hidden until a champ is locked.  The numeric
+// id is resolved to the champion NAME via resolveChampNames before the fetch
+// (the route's champion= param is the DDragon name/slug string).
+//
+// True-audit S144-T-930 (each pinned in ds_statcheck.test.mjs):
+// - the queue map mirrors ds_knobs / ds_relscore, so the live Arena queue
+//   1750 and ARAM Mayhem 2400 / 920 reach the engine as ARENA / ARAM, not SR;
+// - a reply for a superseded request (champion or knobs changed, card
+//   cleared) never paints; a hung fetch is aborted after _FETCH_TIMEOUT_MS; a
+//   failed one backs off for _FAIL_BACKOFF_MS instead of re-fetching on every
+//   cluster render; the reply cache is bounded at _CACHE_MAX entries;
+// - only finite numbers render as figures and only a string phase renders
+//   (escaped); everything else reads "-" or is skipped;
+// - a knob value is a finite number >= 0 or nothing; the champion id is a
+//   positive integer or the card stays hidden;
+// - the repaint signature is the exact markup, held per readout mount, so a
+//   changed field always repaints and a rebuilt card repaints.
 //
 // ESM, ASCII only.  No DOM writes outside renderDsStatcheck.
 
 import { resolveChampNames } from "./cc_conditional_pressure.js";
+import { escHtml } from "../lib/helpers.js";
 
+// queue_id -> DS mode (mirrors ds_knobs.js / ds_relscore.js; anything else,
+// ARURF 900 and URF 1900 on the Rift included, is SR).
 const _DSS_MODE_MAP = {
-  420: "SR",
-  430: "SR",
-  440: "SR",
-  400: "SR",
-  450: "ARAM",
-  700: "SR",
-  900: "ARAM",
-  1700: "ARENA",
-  1710: "ARENA",
-  1900: "SR",
+  450: "ARAM", 920: "ARAM", 2400: "ARAM",
+  1750: "ARENA", 1700: "ARENA", 1710: "ARENA",
+  400: "SR", 420: "SR", 430: "SR", 440: "SR",
+  830: "SR", 840: "SR", 850: "SR",
 };
 
-const _CACHE = new Map();
-const _INFLIGHT = new Map();
-const _TS = new Map();
-const _SIG = new Map();
-const _KNOBS = new Map();
 const _CACHE_TTL_MS = 300000;
+const _FAIL_BACKOFF_MS = 30000;
+const _FETCH_TIMEOUT_MS = 8000;
+const _CACHE_MAX = 64;
+const _KNOB_MAX = 100000;
+const _KNOB_KEYS = ["target_armor", "target_mr", "target_hp", "target_bonus_hp"];
+const _EMPTY_HTML = '<div class="dss-empty">No stat readout available.</div>';
+const _TIMED_OUT = Symbol("timeout");
+
+let _CACHE = new Map();     // key -> {j, ts}, insertion-ordered for eviction
+let _FAIL = new Map();      // key -> ts of the last failure
+let _INFLIGHT = new Map();  // key -> promise
+let _KNOBS = new Map();     // champId -> {knob: value string}
+let _WANT = new WeakMap();  // blockEl -> signature of its latest request
+let _PAINTED = new WeakMap(); // readout mount -> markup it holds
 
 // Stat block rows: [response-key, display-label, formatter]
 const _STAT_ROWS = [
@@ -56,18 +78,38 @@ const _STAT_ROWS = [
 ];
 
 function _modeFromQueue(qid) {
-  return _DSS_MODE_MAP[Number(qid)] || "SR";
+  const q = typeof qid === "number" || typeof qid === "string" ? Number(qid) : NaN;
+  return (Number.isInteger(q) && _DSS_MODE_MAP[q]) || "SR";
 }
 
+// A reply figure: a finite JSON number, else null (a bool, string, list or
+// object never reads as 1.0 / 0.0 / NaN).
 function _num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+// The locked champion: a positive integer (or its digit string), else null.
+function _champId(v) {
+  let n = NaN;
+  if (typeof v === "number") n = v;
+  else if (typeof v === "string" && /^\d+$/.test(v.trim())) n = Number(v.trim());
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+// A knob value: a finite number in [0, _KNOB_MAX] as its canonical string,
+// else "" (absent - the route then uses its auto / zero default).
+function _knobValue(raw) {
+  if (typeof raw !== "string" && typeof raw !== "number") return "";
+  const s = String(raw).trim();
+  if (!s) return "";
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0 || n > _KNOB_MAX) return "";
+  return String(n);
 }
 
 function _fmt(kind, v) {
-  if (v == null) return "-";
-  const n = Number(v);
-  if (!Number.isFinite(n)) return "-";
+  const n = _num(v);
+  if (n == null) return "-";
   if (kind === "pct") return (n * 100).toFixed(0) + "%";
   if (kind === "n3") return n.toFixed(3);
   if (kind === "n2") return n.toFixed(2);
@@ -75,16 +117,21 @@ function _fmt(kind, v) {
   return n.toFixed(1);
 }
 
+function _isObj(v) {
+  return v != null && typeof v === "object" && !Array.isArray(v);
+}
+
 function getDsStatcheckCacheCount() {
   return _CACHE.size;
 }
 
 function _resetDsStatcheck() {
-  _CACHE.clear();
-  _INFLIGHT.clear();
-  _TS.clear();
-  _SIG.clear();
-  _KNOBS.clear();
+  _CACHE = new Map();
+  _FAIL = new Map();
+  _INFLIGHT = new Map();
+  _KNOBS = new Map();
+  _WANT = new WeakMap();
+  _PAINTED = new WeakMap();
 }
 
 let _schedule = null;
@@ -104,18 +151,22 @@ function _wireStrip(blockEl) {
   const onEdit = () => {
     if (_t) clearTimeout(_t);
     _t = setTimeout(() => {
-      const champId = _num(strip.dataset.champ);
+      const champId = _champId(strip.dataset.champ);
       if (!champId) return;
       const k = {};
       inputs.forEach((inp) => {
         const key = inp.dataset.knob;
-        const val = (inp.value || "").trim();
-        if (val !== "") k[key] = val;
+        const val = _knobValue(inp.value);
+        if (_KNOB_KEYS.includes(key) && val !== "") k[key] = val;
       });
       _KNOBS.set(champId, k);
-      // force re-fetch by clearing cached ts for this champ
-      for (const key of Array.from(_TS.keys())) {
-        if (key.startsWith(champId + ":")) _TS.delete(key);
+      // An edit is a deliberate retry: drop this champion's cached replies
+      // and failure backoffs so the next render re-fetches.
+      const prefix = champId + ":";
+      for (const m of [_CACHE, _FAIL]) {
+        for (const key of Array.from(m.keys())) {
+          if (key.startsWith(prefix)) m.delete(key);
+        }
       }
       if (typeof _schedule === "function") _schedule();
     }, 280);
@@ -126,28 +177,30 @@ function _wireStrip(blockEl) {
   });
 }
 
+// Knob values are re-normalised here (finite, >= 0) and escaped, so no
+// value can carry markup into the attribute.
+function _knobAttr(knobs, key) {
+  return escHtml(_knobValue(knobs && knobs[key]));
+}
+
 function _stripHtml(knobs) {
-  const a = (knobs && knobs.target_armor) || "";
-  const m = (knobs && knobs.target_mr) || "";
-  const h = (knobs && knobs.target_hp) || "";
-  const bh = (knobs && knobs.target_bonus_hp) || "";
   return (
     '<div class="dss-strip" data-wired="0">' +
     '<label class="dss-knob"><span>Enemy Armor</span>' +
     '<input type="number" min="0" step="5" data-knob="target_armor" value="' +
-    a +
+    _knobAttr(knobs, "target_armor") +
     '" placeholder="auto"></label>' +
     '<label class="dss-knob"><span>Enemy MR</span>' +
     '<input type="number" min="0" step="5" data-knob="target_mr" value="' +
-    m +
+    _knobAttr(knobs, "target_mr") +
     '" placeholder="auto"></label>' +
     '<label class="dss-knob"><span>Enemy HP</span>' +
     '<input type="number" min="0" step="50" data-knob="target_hp" value="' +
-    h +
+    _knobAttr(knobs, "target_hp") +
     '" placeholder="0"></label>' +
     '<label class="dss-knob"><span>Bonus HP</span>' +
     '<input type="number" min="0" step="50" data-knob="target_bonus_hp" value="' +
-    bh +
+    _knobAttr(knobs, "target_bonus_hp") +
     '" placeholder="0"></label>' +
     "</div>"
   );
@@ -155,29 +208,31 @@ function _stripHtml(knobs) {
 
 function _readoutHtml(j) {
   const out = [];
-  const dps = j && j.dps != null ? Number(j.dps).toFixed(1) : "-";
+  const dps = _num(j && j.dps);
   out.push('<div class="dss-dps"><span class="dss-dps-label">DPS</span>');
-  out.push('<span class="dss-dps-value">' + dps + "</span>");
-  if (j && j.phase) {
-    out.push('<span class="dss-phase">' + String(j.phase) + "</span>");
+  out.push('<span class="dss-dps-value">' + (dps == null ? "-" : dps.toFixed(1)) + "</span>");
+  const phase = j && typeof j.phase === "string" ? j.phase.trim() : "";
+  if (phase) {
+    out.push('<span class="dss-phase">' + escHtml(phase) + "</span>");
   }
   out.push("</div>");
   const inputs = (j && j.inputs) || {};
-  const aSrc = inputs.armor_source === "auto" ? " (auto)" : "";
-  const mSrc = inputs.mr_source === "auto" ? " (auto)" : "";
+  const armor = _num(inputs.target_armor);
+  const mr = _num(inputs.target_mr);
+  const aSrc = armor != null && inputs.armor_source === "auto" ? " (auto)" : "";
+  const mSrc = mr != null && inputs.mr_source === "auto" ? " (auto)" : "";
   out.push('<div class="dss-target">vs Armor ');
-  out.push(Number(inputs.target_armor || 0).toFixed(0) + aSrc);
-  out.push(" / MR " + Number(inputs.target_mr || 0).toFixed(0) + mSrc + "</div>");
+  out.push((armor == null ? "-" : armor.toFixed(0)) + aSrc);
+  out.push(" / MR " + (mr == null ? "-" : mr.toFixed(0)) + mSrc + "</div>");
   const stats = (j && j.stats) || {};
   out.push('<div class="dss-rows">');
   _STAT_ROWS.forEach(([key, label, kind]) => {
-    const v = stats[key];
-    if (v == null) return;
+    if (_num(stats[key]) == null) return;
     out.push(
       '<div class="dss-row"><span class="dss-name">' +
         label +
         '</span><span class="dss-val">' +
-        _fmt(kind, v) +
+        _fmt(kind, stats[key]) +
         "</span></div>",
     );
   });
@@ -185,42 +240,77 @@ function _readoutHtml(j) {
   return out.join("");
 }
 
-async function _fetchStatcheck(champName, mode, knobs, champId) {
+function _bounded(m, key, value) {
+  m.delete(key);
+  m.set(key, value);
+  while (m.size > _CACHE_MAX) m.delete(m.keys().next().value);
+}
+
+// One reply per request key. Resolves the parsed reply object (ok:true or
+// ok:false - both are answers) or null (non-2xx, network error, non-object
+// body, timeout); a null is remembered for _FAIL_BACKOFF_MS.
+function _fetchStatcheck(champName, mode, knobs, champId) {
   const qs = new URLSearchParams();
   qs.set("champion", champName);
   qs.set("mode", mode);
-  if (knobs && knobs.target_armor) qs.set("target_armor", knobs.target_armor);
-  if (knobs && knobs.target_mr) qs.set("target_mr", knobs.target_mr);
-  if (knobs && knobs.target_hp) qs.set("target_hp", knobs.target_hp);
-  if (knobs && knobs.target_bonus_hp) qs.set("target_bonus_hp", knobs.target_bonus_hp);
+  for (const k of _KNOB_KEYS) {
+    const v = _knobValue(knobs && knobs[k]);
+    if (v !== "") qs.set(k, v);
+  }
   const url = "/api/ds-statcheck?" + qs.toString();
   const key = champId + ":" + url;
-  const cached = _CACHE.get(key);
-  const ts = _TS.get(key);
-  if (cached && ts && Date.now() - ts < _CACHE_TTL_MS) return cached;
+  const now = Date.now();
+  const hit = _CACHE.get(key);
+  if (hit && now - hit.ts < _CACHE_TTL_MS) return Promise.resolve(hit.j);
+  const failed = _FAIL.get(key);
+  if (failed != null && now - failed < _FAIL_BACKOFF_MS) return Promise.resolve(null);
   if (_INFLIGHT.has(key)) return _INFLIGHT.get(key);
-  const p = fetch(url, { headers: { Accept: "application/json" } })
-    .then((r) => (r.ok ? r.json() : null))
+
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      if (ctl) ctl.abort();
+      resolve(_TIMED_OUT);
+    }, _FETCH_TIMEOUT_MS);
+  });
+  let request;
+  try {
+    const opts = { headers: { Accept: "application/json" } };
+    if (ctl) opts.signal = ctl.signal;
+    request = Promise.resolve(fetch(url, opts))
+      .then((r) => (r && r.ok ? r.json() : null));
+  } catch (_e) {
+    request = Promise.resolve(null);
+  }
+  const p = Promise.race([request, timeout])
+    .catch(() => null)
     .then((j) => {
-      _CACHE.set(key, j);
-      _TS.set(key, Date.now());
+      clearTimeout(timer);
       _INFLIGHT.delete(key);
-      return j;
-    })
-    .catch(() => {
-      _INFLIGHT.delete(key);
+      if (j !== _TIMED_OUT && _isObj(j)) {
+        _FAIL.delete(key);
+        _bounded(_CACHE, key, { j, ts: Date.now() });
+        return j;
+      }
+      _bounded(_FAIL, key, Date.now());
       return null;
     });
   _INFLIGHT.set(key, p);
   return p;
 }
 
+function _hide(blockEl, clear) {
+  blockEl.hidden = true;
+  if (clear) blockEl.innerHTML = "";
+  _WANT.delete(blockEl);
+}
+
 export function renderDsStatcheck(blockEl, cs) {
   if (!blockEl) return;
-  const champId = cs && _num(cs.my_champion);
-  if (!champId || champId <= 0) {
-    blockEl.hidden = true;
-    blockEl.innerHTML = "";
+  const champId = _champId(cs && cs.my_champion);
+  if (!champId) {
+    _hide(blockEl, true);
     return;
   }
   const names = resolveChampNames([champId]);
@@ -229,7 +319,7 @@ export function renderDsStatcheck(blockEl, cs) {
   // numeric champId left champName always "" -> the panel never rendered.
   const champName = names.length ? names[0] : "";
   if (!champName) {
-    blockEl.hidden = true;
+    _hide(blockEl, false);
     return;
   }
   blockEl.hidden = false;
@@ -259,21 +349,18 @@ export function renderDsStatcheck(blockEl, cs) {
     _wireStrip(blockEl);
   }
 
-  const sig = champId + ":" + mode + ":" + JSON.stringify(knobs);
+  const sig = champId + "|" + champName + "|" + mode + "|" + JSON.stringify(knobs);
+  _WANT.set(blockEl, sig);
   _fetchStatcheck(champName, mode, knobs, champId).then((j) => {
+    // Superseded (champion / knobs changed, or the card was cleared) - the
+    // reply belongs to a request nobody is waiting for.
+    if (_WANT.get(blockEl) !== sig) return;
     const readMount = host.querySelector(".dss-readout-mount");
     if (!readMount) return;
-    if (!j || !j.ok) {
-      if (_SIG.get(blockEl) !== "err:" + sig) {
-        readMount.innerHTML = '<div class="dss-empty">No stat readout available.</div>';
-        _SIG.set(blockEl, "err:" + sig);
-      }
-      return;
-    }
-    const newSig = sig + ":" + (j.dps == null ? "x" : j.dps) + ":" + (j.count || 0);
-    if (_SIG.get(blockEl) === newSig) return;
-    readMount.innerHTML = _readoutHtml(j);
-    _SIG.set(blockEl, newSig);
+    const html = j && j.ok === true ? _readoutHtml(j) : _EMPTY_HTML;
+    if (_PAINTED.get(readMount) === html) return;
+    readMount.innerHTML = html;
+    _PAINTED.set(readMount, html);
   });
 }
 
@@ -285,6 +372,8 @@ export const __test = {
   _readoutHtml,
   _fmt,
   _num,
+  _champId,
+  _knobValue,
   _STAT_ROWS,
   _DSS_MODE_MAP,
 };
