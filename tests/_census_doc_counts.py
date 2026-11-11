@@ -13,16 +13,17 @@ local pin in that file). It makes no claim about any census that carries no such
 
 - ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls" phrase, case-insensitive. The count
   starts at a regex word boundary (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is) and
-  is a digit run or a number word: one to twelve, a word with at least one word character before a closing "teen"
-  (thirteen to nineteen, and also "canteen"; a bare "teen" is not a count), the tens words twenty to ninety, hundred,
-  dozen, each optionally followed by "-odd" (S144-Q-187: the p324 docstring's "80-odd ... calls" passed). "sixty-eight
-  calls" is caught on "eight", "one hundred calls" on "hundred". ``qualifiers`` are optional
-  words allowed between the count and the noun, any number of them in a row ("96 production calls", and "7 direct
-  production calls" since S144-Q-188: one qualifier at most let a title's two stacked adjectives through). Each
-  qualifier reads both bare and as a code span, whichever way the guard names it (S144-Q-189: "2 socket.socket
-  calls" passed a guard that named only the code span ``socket.socket``).
-- ``beyond_kept(found, kept)``: the phrases in ``found`` (whitespace collapsed) that ``kept`` does not cover, each
-  kept phrase covering one occurrence. A guard names in ``kept`` a dated measurement no dict holds (a total that
+  is a digit run or a number word: zero to twelve (S144-Q-190 added "zero": "holds zero sites" passed), a word
+  with at least one word character before a closing "teen" (thirteen to nineteen, and also "canteen"; a bare "teen"
+  is not a count), the tens words twenty to ninety, hundred, dozen, each optionally followed by "-odd" (S144-Q-187:
+  the p324 docstring's "80-odd ... calls" passed). "sixty-eight calls" is caught on "eight", "one hundred calls" on
+  "hundred". ``qualifiers`` are optional words allowed between the count and the noun, any number of them in a row
+  ("96 production calls", and "7 direct production calls" since S144-Q-188: one qualifier at most let a title's two
+  stacked adjectives through). Each qualifier reads both bare and as a code span, whichever way the guard names it
+  (S144-Q-189: "2 socket.socket calls" passed a guard that named only the code span ``socket.socket``).
+- ``beyond_kept(found, kept)``: the phrases in ``found`` that ``kept`` does not cover, each kept phrase covering one
+  occurrence. Both sides are whitespace collapsed (S144-Q-190: ``kept`` was not, so a kept phrase that wrapped a line
+  covered nothing). A guard names in ``kept`` a dated measurement no dict holds (a total that
   counts sites needing no row, a filing outside the scan), so only a NEW count fails (S144-Q-187).
 - ``running_counts(doc)``: every "(<n> since" / "(<n> with" parenthetical, ``<n>`` a digit run, case-sensitive: the
   form the p342 docstring's running count held before the S144-Q-181 follow-up.
@@ -34,7 +35,7 @@ import re
 from collections import Counter
 
 COUNT = (
-    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen"
+    r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen"
     r"|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)(?:-odd)?"
 )
 NOUNS = r"(?:sites|files|calls)"
@@ -57,7 +58,7 @@ def stale_counts(doc: str, qualifiers: tuple[str, ...] = ()) -> list[str]:
 def beyond_kept(found: list[str], kept: tuple[str, ...]) -> list[str]:
     """Return the phrases in FOUND that KEPT does not cover, each kept phrase covering one occurrence."""
     left = Counter(" ".join(phrase.split()) for phrase in found)
-    left.subtract(kept)
+    left.subtract(" ".join(phrase.split()) for phrase in kept)
     return sorted((+left).elements())
 
 

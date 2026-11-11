@@ -135,12 +135,13 @@ def test_the_docstring_restates_no_count_of_the_named_rows() -> None:
     Measured at slice 4: the docstring already named ``_NAMED`` and restated no count of it, so this guard was green on
     its base by design (its red evidence is the slice's mutation round). "ZERO such calls" stays: it is the dated
     2026-11-08 total of variable-mode open calls of every kind, a call passing ``newline=`` included, which no dict
-    holds and the shared detector does not read (it has no "zero"). "The two tree ratchets" names other files, not a
-    count of this one. Pinned locally, because the shared detector does not read them: "<count> [named] rows".
+    holds, so it is kept by name (S144-Q-190 gave the shared detector "zero"). "The two tree ratchets" names other
+    files, not a count of this one. Pinned locally, because the shared detector does not read them: "<count> [named]
+    rows".
     """
     doc = __doc__ or ""
     assert "``_NAMED``" in doc, "the docstring must point at the dict that holds the named rows"
-    stale = beyond_kept(stale_counts(doc, qualifiers=("such", "open-family", "production")), ())
+    stale = beyond_kept(stale_counts(doc, qualifiers=("such", "open-family", "production")), ("ZERO such calls",))
     assert not stale, f"the docstring restates a count _NAMED already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"

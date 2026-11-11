@@ -53,6 +53,8 @@ _NOT_A_SITE_CENSUS = {
         "Twelve Calls",
         "twenty files",
         "80-odd calls",
+        "holds zero sites",
+        "Zero files",
     ],
 )
 def test_a_restated_count_is_caught(phrase: str) -> None:
@@ -101,6 +103,12 @@ def test_a_kept_count_passes_once_and_nothing_else_passes() -> None:
     assert beyond_kept(["13 production calls", "13 production calls"], kept) == ["13 production calls"]
     assert beyond_kept(["seventy sites", "five files"], kept) == ["seventy sites"]
     assert beyond_kept(["14 production calls"], kept) == ["14 production calls"]
+
+
+def test_a_kept_phrase_is_read_whitespace_collapsed() -> None:
+    """S144-Q-190 (d): ``kept`` is collapsed the way ``found`` is, so a kept phrase that wraps a line covers it."""
+    assert beyond_kept(["13 production calls"], ("13\nproduction  calls",)) == []
+    assert beyond_kept(["five files", "five files"], (" five\tfiles ",)) == ["five files"]
 
 
 def test_a_running_parenthetical_is_caught() -> None:

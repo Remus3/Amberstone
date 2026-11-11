@@ -41,6 +41,8 @@ from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
 _RELEASERS = ("release", "unlock")
+# "<count> [named] row(s)": the p439 rows pattern, which the shared detector does not read (S144-Q-190 (a)).
+_ROW_COUNT = re.compile(rf"\b(?i:{COUNT})\s+(?:(?i:named)\s+)*(?i:rows?)\b")
 
 # (file, function) -> (kind, receiver text, why)
 _ROWS = {
@@ -235,8 +237,9 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     already holds, so a lane that adds or drops a row edits the dict and not the prose and the count goes stale (the
     S144-Q-140 / S144-Q-180 shape). "13 are FINALLY" was the remainder of the total. Two counts are KEPT on purpose:
     "22 ``.acquire(`` calls" and "17 files" are the dated total of every call, FINALLY included. A FINALLY call needs
-    no row, so no dict holds that total: it is a measurement, not a restated pin. "<count> <KIND>" and "x<n>" are not
-    phrases the shared detector (tests/_census_doc_counts.py) reads, so they are pinned here by their own spelling.
+    no row, so no dict holds that total: it is a measurement, not a restated pin. "<count> <KIND>", "x<n>" and
+    "<count> [named] rows" (S144-Q-190) are not phrases the shared detector (tests/_census_doc_counts.py) reads, so
+    they are pinned here by their own spelling.
     """
     doc = __doc__ or ""
     assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the named rows"
@@ -248,3 +251,13 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     assert not kinds, f"the docstring restates a per-kind count _ROWS already holds: {kinds}"
     times = re.findall(r"\bx\d+\b", doc)
     assert not times, f"the docstring restates a per-file row count _ROWS already holds: {times}"
+    rows = _ROW_COUNT.findall(doc)
+    assert not rows, f"the docstring restates a row count _ROWS already holds: {rows}"
+
+
+def test_the_row_count_pin_reads_a_restated_row_count() -> None:
+    """S144-Q-190 (a): "nine rows" passed the guard above; the p439 rows pattern now reads it, "named" allowed."""
+    for phrase in ("nine rows", "9 named rows", "Two NAMED rows", "one row"):
+        assert _ROW_COUNT.findall(f"the prose said {phrase} once"), phrase
+    for prose in ("A named row in ``_ROWS``", "a second acquire in a row's function", "rows are keyed by"):
+        assert not _ROW_COUNT.findall(prose), prose

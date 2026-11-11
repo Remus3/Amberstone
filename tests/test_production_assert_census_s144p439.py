@@ -12,10 +12,11 @@ runs live today. Each row carries its class:
 - ``narrow``: the assert only tells a type checker an Optional is set; the code above already guarantees it (usually the
   next line would raise anyway; at ``self_shred.py`` it would return None, but a non-empty candidate list rules that out).
 - ``invariant``: an internal consistency check over module constants or this function's own output.
-- ``validation``: checks input a subclass or caller supplies. NONE may be added without a reason; the row today is
-  ``lib/scrapers/_base.py`` ``ScraperBase.__init__`` (an empty ``site`` makes the cache directory the scrape root).
-  Converting it to ``raise`` also changes ``tests/test_pt018_ruf036_prod_ratchet_s144p175.py``, which pins
-  ``AssertionError``; the file was changed on ``lane/true-audit`` the same session, so it is filed for the merger.
+- ``validation``: checks input a subclass or caller supplies. NONE may be added without a reason; the rows today are
+  the ``site`` and ``base_url`` checks in ``lib/scrapers/_base.py`` ``ScraperBase.__init__`` (an empty ``site`` makes
+  the cache directory the scrape root). Converting them to ``raise`` also changes
+  ``tests/test_pt018_ruf036_prod_ratchet_s144p175.py``, which pins ``AssertionError``; the file was changed on
+  ``lane/true-audit`` the same session, so it is filed for the merger.
 
 The row key is ``(file, assert source)``; the set is exact, so a site that goes away must be dropped. A second test
 refuses an assert whose operand has a side effect (a call that is not a pure read, a walrus): ``-O`` would delete it.
@@ -50,7 +51,7 @@ _ROWS = {
         (_VALIDATION, "subclass config; under -O an empty site caches into the scrape root. FILED for the merger: "
                       "lane/true-audit also changed this file, and an existing test pins AssertionError"),
     ("lib/scrapers/_base.py", "assert self.base_url, 'subclass must set site and base_url'"):
-        (_VALIDATION, "subclass config; same row as the site check above"),
+        (_VALIDATION, "subclass config; same class and filing as the site check above"),
     ("tft/tft_roll_odds.py", "assert c.units_per_cost is not None"):
         (_NARROW, "built by _tables, which always fills it; the next line would raise TypeError anyway"),
     ("tools/credential_history_scan.py", "assert proc.stdin"):
@@ -161,8 +162,9 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     The prose said "11 statements in 7 files": the row count and the file count of ``_ROWS``, whose key set is exact.
     A lane that adds or drops an assert edits the dict and not the prose, so the restated count goes stale (the
     S144-Q-140 / S144-Q-180 shape). "<count> statements" and "<count> rows" are not phrases the shared detector
-    (tests/_census_doc_counts.py) reads, so they are pinned here by their own spelling. The one validation row stays
-    pinned by ``test_validation_rows_are_pinned_to_the_one_known_class``, not by prose.
+    (tests/_census_doc_counts.py) reads, so they are pinned here by their own spelling. The validation rows (the
+    ``site`` and ``base_url`` checks of one class) stay pinned by
+    ``test_validation_rows_are_pinned_to_the_one_known_class``, not by prose.
     """
     doc = __doc__ or ""
     assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the assert rows"
