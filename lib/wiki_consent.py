@@ -33,8 +33,10 @@ A request is allowed only when a CONSENT RECORD exists: the tracked JSON file
 and optionally ``"expires": "YYYY-MM-DD"`` (the last day it is valid). The
 record mirrors the human record the ruling names as its reversal (the consent,
 with its date and scope, written into ``docs/OVERLAY_COMPLIANCE_PLAN.md`` row
-N9). Anything else - a missing, unreadable, non-object or incomplete record, an
-unparsable date, a grant dated in the future or an expired one - refuses.
+N9). Anything else - a missing, unreadable, non-object, too deeply nested or
+incomplete record, a date that is not ASCII ``YYYY-MM-DD`` (an ISO week date
+such as ``2026-W45-1`` included), a grant dated in the future or an expired
+one - refuses.
 
 It refuses; it never deletes. Parsers fed operator-supplied text (a saved
 module body, a replay fixture) keep working, because they open no socket.
@@ -43,6 +45,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import re
 import urllib.request
 from pathlib import Path
 from typing import Any, Optional
@@ -82,8 +85,15 @@ def is_wiki_url(url: str) -> bool:
     return host in WIKI_HOSTS or host == "wiki.gg" or host.endswith(_WIKI_SUFFIXES)
 
 
+# The record's documented date format, in ASCII digits. A length check alone
+# is not enough: ``date.fromisoformat`` (3.11+) also takes the 10-char ISO
+# WEEK date "2026-W45-1", which this format excludes (S144-T-787).
+_YMD_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
 def _iso_date(value: Any) -> Optional[_dt.date]:
-    if not isinstance(value, str) or len(value) != 10:
+    """The date a ``YYYY-MM-DD`` string names, else None (never raises)."""
+    if not isinstance(value, str) or _YMD_RE.fullmatch(value) is None:
         return None
     try:
         return _dt.date.fromisoformat(value)
@@ -107,7 +117,10 @@ def consent_problem(path: Optional[Path] = None, today: Optional[_dt.date] = Non
         return f"consent record unreadable ({type(exc).__name__})"
     try:
         rec = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # RecursionError: json.loads raises it, not a ValueError, on a deeply
+        # nested document; that record refuses like any other bad one rather
+        # than escaping require_consent as a crash (S144-T-788).
         return "consent record is not JSON"
     if not isinstance(rec, dict):
         return "consent record is not a JSON object"
