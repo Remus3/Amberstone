@@ -1,0 +1,239 @@
+"""S144-P-687 - ruff D403 (first word of a docstring is not capitalized) is held at a shrink-only baseline.
+
+D403 is not selected by ruff.toml. Measured 2026-11-10 with ``ruff check --isolated --line-length 120`` (target py39)
+over the tracked Python: 194 findings, nine production modules of them reworded in this slice (17 sites:
+agents/agent2_backend/file_ingest.py, core champion_movespeed, personal_build_wr, self_cast_log, vision_template_match,
+death_patterns_loader, tft/engine/comps.py, tools bot_merge_check, ds_feed_watch). The finding is a docstring whose
+first word is lowercase: a ``json`` hook, an ``id -> {...}`` mapping line, an identifier such as ``championName``.
+ruff's autofix would title-case the word ("Json", "GameDuration"), which is wrong for an identifier, so each site is
+reworded instead ("The json parse_float hook", "Map id -> ...", "Return the stdout of ...") - text inside a
+docstring only, no token outside a string changes, so behaviour is unchanged.
+
+Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
+PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
+rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
+``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO config
+(``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
+"""
+from __future__ import annotations
+
+import collections
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
+
+pytestmark = pytest.mark.skipif(
+    importlib.util.find_spec("ruff") is None,
+    reason="ruff is not importable by this interpreter",
+)
+
+_RULES = ("D403",)
+_VENDORED = "ops/fleet_kit/"
+# file -> finding count. The baseline only shrinks: a new finding fails, and an entry that stops offending (or
+# offends less) fails test_baseline_is_exact.
+_BASELINE = {
+    "agents/agent3_testing/suite/test_round28.py": 1,
+    "agents/agent3_testing/suite/test_round31.py": 1,
+    "agents/agent3_testing/suite/test_round42.py": 1,
+    "agents/agent3_testing/suite/test_round43.py": 1,
+    "agents/daemon_slayer/rank.py": 1,
+    "agents/daemon_slayer/tests/test_hps.py": 2,
+    "agents/daemon_slayer/tests/test_item_rune_keyed_registry_labels_s144d256.py": 1,
+    "agents/daemon_slayer/tests/test_registry_notes_quote_ability_names_s144d428.py": 1,
+    "agents/daemon_slayer/tests/test_roster_key_id_only_contract_rm330.py": 2,
+    "agents/daemon_slayer/tests/test_route_seams_reach_the_client.py": 1,
+    "agents/daemon_slayer/tests/test_rune_hsp_resist_shield_live_text_s144d386.py": 1,
+    "agents/daemon_slayer/tests/test_scenario_matrix_sequence_honored.py": 3,
+    "coaches/loadout_resolver.py": 1,
+    "core/archetype_picks.py": 1,
+    "core/coach_trace.py": 1,
+    "core/coaching_data_lock.py": 1,
+    "core/cohort_baseline.py": 1,
+    "core/corpus_hygiene.py": 1,
+    "core/death_recap.py": 1,
+    "core/disk_guard.py": 1,
+    "core/highlight_reel.py": 1,
+    "core/laning_scenario_precompute.py": 1,
+    "core/live_event_deriver.py": 1,
+    "core/live_session_recorder.py": 1,
+    "core/minimap_identity.py": 1,
+    "core/obs_recorder.py": 1,
+    "core/operator_push.py": 1,
+    "core/screen_grab.py": 1,
+    "core/vision_atlas_precompute.py": 1,
+    "core/zoi_capability.py": 1,
+    "dashboard/_deterministic_coaching.py": 1,
+    "lcu/draft_log.py": 1,
+    "lib/ddragon/fetch.py": 1,
+    "ops/audit/ds_perm_swarm/cross_eval_loader.py": 1,
+    "ops/audit/ds_perm_swarm/win_anchor.py": 1,
+    "ops/launcher/updater.py": 1,
+    "ops/loop/executor.py": 1,
+    "ops/loop/interrupt.py": 1,
+    "ops/loop/lane_launcher.py": 1,
+    "ops/loop/repo_review.py": 1,
+    "ops/rc_transactional_deploy.py": 1,
+    "scripts/build_spell_cast_rates.py": 1,
+    "scripts/download_aram_icons.py": 1,
+    "tests/_basetemp_guard.py": 1,
+    "tests/snapshot_panels/test_aram_balance_view.py": 1,
+    "tests/snapshot_panels/test_champ_select_view.py": 1,
+    "tests/snapshot_panels/test_overlay_drag_replace_guard.py": 1,
+    "tests/snapshot_panels/test_overlay_hotkey_hints.py": 1,
+    "tests/snapshot_panels/test_overlay_view.py": 4,
+    "tests/snapshot_panels/test_settings_theme_picker.py": 1,
+    "tests/snapshot_panels/test_spike_curve.py": 1,
+    "tests/test_adaptation_hint_facade_s144p490.py": 1,
+    "tests/test_api_key_single_lookup_env_apikey.py": 1,
+    "tests/test_aram_vision_cadence_fastpoll.py": 1,
+    "tests/test_archive_extraction_census_s144p341.py": 1,
+    "tests/test_arena_auto_flavor_mage_rm16.py": 1,
+    "tests/test_arena_mage_mislabel_item273.py": 1,
+    "tests/test_atomic_write_guard_rm258_rm261.py": 1,
+    "tests/test_audit_ddragon_items_icon_write_s144p29.py": 1,
+    "tests/test_build_orders_family_a_guard.py": 1,
+    "tests/test_coaching_data_lock.py": 1,
+    "tests/test_docs_ds_route_modules_s144d70.py": 1,
+    "tests/test_ds_engine_logger_scrub_s144d58.py": 1,
+    "tests/test_ds_pick_consumption_p1l11.py": 1,
+    "tests/test_ds_preview_e2e_p1l21.py": 1,
+    "tests/test_dsp10_pass2.py": 1,
+    "tests/test_dynamic_load_census_s144p342.py": 1,
+    "tests/test_environ_write_census_s144p339.py": 1,
+    "tests/test_gated_g312_aram_debounce_lag.py": 1,
+    "tests/test_gated_g506_debounce_lag.py": 1,
+    "tests/test_hz_shadow_arena_contamination.py": 1,
+    "tests/test_hz_shadow_live_gate.py": 1,
+    "tests/test_inbox_responder_task.py": 1,
+    "tests/test_lane_lock.py": 1,
+    "tests/test_last_match_carry_bench_dom.py": 1,
+    "tests/test_launcher_update_hardening_pkg6b.py": 1,
+    "tests/test_lcu_events.py": 1,
+    "tests/test_lcu_ranked_true_audit_s144.py": 1,
+    "tests/test_live_write_tracer_selftest.py": 1,
+    "tests/test_loadout_ranged_only_melee_gate.py": 1,
+    "tests/test_log_scrub_residuals_rm811b.py": 1,
+    "tests/test_loop_audit_range.py": 1,
+    "tests/test_loop_concurrency.py": 1,
+    "tests/test_loop_control_sibling_writers_lane8_cycle48.py": 1,
+    "tests/test_loop_executor.py": 3,
+    "tests/test_loop_executor_git_paths_rm861.py": 1,
+    "tests/test_mission_control_server.py": 1,
+    "tests/test_no_console_flash_scheduled_tools.py": 1,
+    "tests/test_obs_frame_source.py": 1,
+    "tests/test_op_score_curve.py": 1,
+    "tests/test_op_score_curve_true_audit_s144.py": 1,
+    "tests/test_p3c23_token_equiv_git_paths_rm861.py": 1,
+    "tests/test_perf_curve.py": 1,
+    "tests/test_perf_curve_true_audit_s144.py": 1,
+    "tests/test_personal_build_wr.py": 1,
+    "tests/test_personal_build_wr_true_audit_s144t154.py": 1,
+    "tests/test_precommit_gate_message_file.py": 1,
+    "tests/test_precommit_pycompile_staged_blob_s144t709.py": 2,
+    "tests/test_proc_tree_hardening_s144t731.py": 1,
+    "tests/test_process_global_mutator_census_s144p338.py": 1,
+    "tests/test_progress_reaper_rm785.py": 1,
+    "tests/test_pt018_ruf036_prod_ratchet_s144p175.py": 1,
+    "tests/test_pytest_per_run_temproot_rm878.py": 1,
+    "tests/test_queue_loop.py": 1,
+    "tests/test_rank_tier_bench_true_audit_s144t738.py": 1,
+    "tests/test_rank_tier_live_budget.py": 1,
+    "tests/test_resource_manager_hardening_s144.py": 1,
+    "tests/test_rewind_live_writer.py": 1,
+    "tests/test_rewrite_sha_citations.py": 1,
+    "tests/test_rf4_verify.py": 1,
+    "tests/test_rm443_core_loader_retry.py": 1,
+    "tests/test_routes_moon_sync_true_audit_s144.py": 1,
+    "tests/test_sleep_under_lock_census_s144p357.py": 1,
+    "tests/test_stale_fade_gentle_t12.py": 1,
+    "tests/test_stop_claim_gate_bypass_env_escapes_s144q145.py": 1,
+    "tests/test_stop_claim_gate_bypass_more_prefixes_s144q154.py": 1,
+    "tests/test_supervisor_ephemeral_auth_env.py": 1,
+    "tests/test_synergy_external_source_budget.py": 1,
+    "tests/test_tft_scouting_s134.py": 1,
+    "tests/test_tft_stage_gate_rm615.py": 1,
+    "tests/test_tft_standalone_client_log_s156.py": 1,
+    "tests/test_tft_standalone_client_s134.py": 2,
+    "tests/test_tree_removal_census_s144p343.py": 1,
+    "tests/test_unused_import_ratchet_s144p108.py": 1,
+    "tests/test_unused_local_ratchet_s144p106.py": 1,
+    "tests/test_unused_loop_variable_ratchet_s144p110.py": 1,
+    "tests/test_unused_noqa_ratchet_s144p103.py": 3,
+    "tests/test_warm_session_history_contract.py": 1,
+    "tft/rounds/accuracy.py": 1,
+    "tft/rounds/store.py": 1,
+    "tft/tft_ocr_reader.py": 1,
+    "tft/tft_prompt.py": 1,
+    "tools/build_portable.py": 1,
+    "tools/build_third_party_notices.py": 1,
+    "tools/daemon_slayer_extract.py": 1,
+    "tools/edit_lint_check.py": 1,
+    "tools/gated_b29_window_parity.py": 1,
+    "tools/gated_g103_cc_pressure.py": 1,
+    "tools/gated_g311_cc_blended_chip.py": 1,
+    "tools/gated_g601_shell_fresh.py": 1,
+    "tools/gated_lx01_draft_check.py": 1,
+    "tools/gated_lx06_events_check.py": 1,
+    "tools/landing_sampler.py": 1,
+    "tools/live_flip_watcher.py": 2,
+    "tools/liveclient_relay.py": 1,
+    "tools/overlay_live_frame_probe.py": 1,
+    "tools/recover_match_via_match_v5.py": 1,
+    "tools/replay_pickban_validate.py": 2,
+    "tools/rofl_dedupe.py": 1,
+    "tools/text_first_guard.py": 1,
+    "tools/truth_gate.py": 2,
+}
+
+
+def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
+    kwargs = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+    proc = subprocess.run(
+        [sys.executable, "-m", "ruff", "check", "--isolated", "--target-version", "py39",
+         "--line-length", "120", "--no-fix", "--no-cache", "--output-format", "json",
+         "--select", ",".join(_RULES), *args],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=300, input=stdin, check=False, **kwargs,
+    )
+    # ruff exits 1 when it reports anything; 2 is a real failure.
+    assert proc.returncode in (0, 1), proc.stderr[-400:]
+    return json.loads(proc.stdout)
+
+
+@pytest.fixture(scope="module")
+def tree_counts() -> dict[str, int]:
+    tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
+    assert len(tracked) > 100, "the tracked-file walk returned almost nothing"
+    counts: collections.Counter = collections.Counter()
+    for d in _ruff(["."]):
+        rel = relative_posix(Path(d["filename"]).resolve())
+        if rel in tracked and not rel.startswith(_VENDORED):
+            counts[rel] += 1
+    return dict(counts)
+
+
+def test_no_new_d403_finding(tree_counts):
+    new = {rel: n for rel, n in tree_counts.items() if n > _BASELINE.get(rel, 0)}
+    assert not new, f"ruff {_RULES} findings above the baseline, file: count: {new}"
+
+
+def test_baseline_is_exact(tree_counts):
+    """Every baseline entry still offends at its recorded count; one that shrank must be lowered or dropped."""
+    stale = {rel: (n, tree_counts.get(rel, 0)) for rel, n in _BASELINE.items() if tree_counts.get(rel, 0) != n}
+    assert not stale, f"baseline file: (recorded, measured): {stale}"
+
+
+def test_probe_is_live():
+    """D403 reports a lowercase first word and stays quiet once the docstring opens capitalized."""
+    bad = 'def f():\n    """json hook."""\n'
+    good = 'def f():\n    """The json hook."""\n'
+    found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=bad)
+    assert {d["code"] for d in found} == set(_RULES), found
+    assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good) == []

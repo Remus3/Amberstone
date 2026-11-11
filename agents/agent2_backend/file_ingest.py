@@ -117,12 +117,12 @@ def _read_text_blocking(path: Path) -> str:
 
 
 def _null_constant(_token: str) -> None:
-    """json parse_constant: NaN / Infinity / -Infinity are not JSON; read as null."""
+    """The json parse_constant hook: NaN / Infinity / -Infinity are not JSON; read as null."""
     return
 
 
 def _finite_float(text: str) -> float | None:
-    """json parse_float: a literal that overflows to +-inf (1e999) reads as null."""
+    """The json parse_float hook: a literal that overflows to +-inf (1e999) reads as null."""
     value = float(text)
     return value if math.isfinite(value) else None
 

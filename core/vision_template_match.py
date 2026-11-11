@@ -212,7 +212,7 @@ def _read_icon(cv2, np, path):
 
 
 def _atlas(category):
-    """category -> {stem: full_res_template_rgb_uint8}. Built once by scanning
+    """Map category -> {stem: full_res_template_rgb_uint8}. Built once by scanning
     the category dir and loading each PNG BGR->RGB (through _read_icon). Empty
     dict on any failure (cv2 absent, unknown category, unreadable / missing /
     empty dir). A loaded atlas, cv2 absent and an unknown category are cached;
@@ -264,7 +264,7 @@ def _atlas(category):
 
 
 def _index(category):
-    """category -> {normalized_name_key: stem}, built from the atlas stems via
+    """Map category -> {normalized_name_key: stem}, built from the atlas stems via
     _name_keys so roster display names resolve to stems. Cached."""
     cached = _INDEX_CACHE.get(category)
     if cached is not None:

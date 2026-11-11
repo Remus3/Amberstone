@@ -85,7 +85,7 @@ def _kit_module(stem):
 
 
 def _git(root, *args, timeout=120):
-    """stdout of `git -C root ...`, or None on any failure (fail closed)."""
+    """Return the stdout of `git -C root ...`, or None on any failure (fail closed)."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
     try:
         r = subprocess.run(["git", "-C", str(root), *args], capture_output=True,

@@ -403,7 +403,7 @@ class SetData:
             unit_names={k: tuple(sorted(v)) for k, v in names.items()}, item_by_name=item_by_name)
 
     def resolve_unit_api(self, key: Any) -> Optional[str]:
-        """apiName (exact or any case) or a display name -> the set's apiName."""
+        """Resolve an apiName (exact or any case) or a display name to the set's apiName."""
         if not isinstance(key, str) or not key.strip():
             return None
         s = key.strip()
@@ -440,7 +440,7 @@ class SetData:
         return self.item_names.get(api, api)
 
     def item_kind(self, api: str) -> str:
-        """component | emblem | crafted | other."""
+        """Classify as component | emblem | crafted | other."""
         if api in self.components:
             return "component"
         if api in self.emblem_traits or self.item_name(api).endswith(EMBLEM_SUFFIX):

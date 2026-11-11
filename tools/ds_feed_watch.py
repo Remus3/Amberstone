@@ -202,7 +202,7 @@ def check_blocks(manifest: dict, http, now_iso: Optional[str] = None) -> dict:
 
 
 def extractor_anchors(path: Optional[Path] = None) -> dict:
-    """block -> anchor from the extractor's _DATA_BLOCKS table, read by AST.
+    """Map block -> anchor from the extractor's _DATA_BLOCKS table, read by AST.
 
     Each entry is ("block", ANCHOR_NAME) or ("block", "literal"); a name is
     resolved against the module-level string constants. Returns {} when the
@@ -261,7 +261,7 @@ def _walk_urls(value, label: str):
 
 
 def watched_chunks(manifest: dict) -> dict:
-    """label -> URL for every chunk the manifest records.
+    """Map label -> URL for every chunk the manifest records.
 
     The data blocks (by block name), then every other recorded URL in the same
     chunk directory that is not already a block's URL. Labels are the sources

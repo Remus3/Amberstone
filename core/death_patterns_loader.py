@@ -48,13 +48,13 @@ _TOP_N = 3
 
 
 def _finite_float_or_none(text: str) -> float | None:
-    """json parse_float hook: an overflowing literal (1e400) is None, not inf."""
+    """The json parse_float hook: an overflowing literal (1e400) is None, not inf."""
     value = float(text)
     return value if math.isfinite(value) else None
 
 
 def _non_finite_constant(_name: str) -> None:
-    """json parse_constant hook: NaN / Infinity / -Infinity parse to None."""
+    """The json parse_constant hook: NaN / Infinity / -Infinity parse to None."""
     return
 
 

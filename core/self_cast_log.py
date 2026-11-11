@@ -237,7 +237,7 @@ def _base_names(p: Mapping[str, Any]) -> set:
 
 
 def active_champion_name(data: Any) -> Optional[str]:
-    """championName of the active player from allPlayers (display name).
+    """The championName of the active player from allPlayers (display name).
 
     An exact "Name#TAG" match wins; a game-name-only match counts only when
     exactly one player has it (two players may share a game name across tag
@@ -469,7 +469,7 @@ def _load_all_costs(root: Path, patch: str) -> Dict[str, CostTable]:
 
 def load_cost_table(champion_id: str, data_root: Optional[Path] = None
                     ) -> CostTable:
-    """slot -> (resource, per-rank costs) for a DDragon champion id, from the
+    """Map slot -> (resource, per-rank costs) for a DDragon champion id, from the
     current DS patch. Uses form 0 of each slot. {} if unknown/unavailable.
 
     Only a load that produced champions is cached: a read that failed (the

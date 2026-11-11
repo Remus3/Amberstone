@@ -156,7 +156,7 @@ def _gold_total(gold: object) -> int:
 
 
 def _parse_items(raw: object) -> dict[str, dict]:
-    """id -> {name, gold} from one parsed items.json; {} when unusable.
+    """Map id -> {name, gold} from one parsed items.json; {} when unusable.
 
     A malformed ENTRY is skipped (or keeps a 0 gold / empty name), never the
     whole file: one bad row must not demote every legendary to a component.
@@ -176,7 +176,7 @@ def _parse_items(raw: object) -> dict[str, dict]:
 
 
 def _item_meta() -> dict[str, dict]:
-    """id -> {name, gold} from the newest USABLE DDragon items.json. Fail-soft {}.
+    """Map id -> {name, gold} from the newest USABLE DDragon items.json. Fail-soft {}.
 
     Patch dirs are tried newest first; an unreadable or unusable items.json
     falls back to the next older one. Finding none is a FAILURE (not cached,

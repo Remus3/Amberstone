@@ -111,7 +111,7 @@ def _name_keys(raw: str):
 
 
 def _champ_index() -> dict[str, float]:
-    """normalized champion key -> base movespeed. Empty dict on any failure."""
+    """Map normalized champion key -> base movespeed. Empty dict on any failure."""
     global _CHAMP_MS
     if _CHAMP_MS is not None:
         return _CHAMP_MS
@@ -142,7 +142,7 @@ def _champ_index() -> dict[str, float]:
 
 
 def _item_index() -> dict[str, tuple[float, float]]:
-    """item id-str AND casefolded item name -> (flat_ms, pct_ms).
+    """Map item id-str AND casefolded item name -> (flat_ms, pct_ms).
     Empty dict on any failure."""
     global _ITEM_MS
     if _ITEM_MS is not None:
