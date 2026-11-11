@@ -171,7 +171,8 @@ def test_the_docstring_restates_no_count_of_the_census_rows() -> None:
     parser", while ``_CENSUS`` was never named: the size of the dict restated in prose that a lane adding a row would
     have to edit by hand (the S144-Q-140 / S144-Q-180 shape). "exactly two lines" stays: it is ruff S314's dated
     report, which no dict holds ("two parts" is what the row's own reason reads). Pinned locally, because the shared
-    detector does not read them: "<count> [production|parser] file / module / row" in either number.
+    detector does not read them: "<count> [production|parser] file / module / row / import statement" in either number
+    (S144-Q-193 added "import statement": "one import statement" passed).
     """
     doc = __doc__ or ""
     assert "``_CENSUS``" in doc, "the docstring must point at the dict that holds the parser imports"
@@ -180,5 +181,7 @@ def test_the_docstring_restates_no_count_of_the_census_rows() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     # S144-Q-191: the shared shape reads "two named rows" and "two ``_CENSUS`` rows" too.
-    local = local_counts(doc, ("files?", "modules?", "rows?"), ("production", "parser", "named"))
+    # S144-Q-193: "one import statement" restates the _CENSUS row value.
+    nouns = ("files?", "modules?", "rows?", r"import\s+statements?")
+    local = local_counts(doc, nouns, ("production", "parser", "named"))
     assert not local, f"the docstring restates a count _CENSUS already holds: {local}"

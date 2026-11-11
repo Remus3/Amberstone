@@ -35,7 +35,7 @@ import functools
 import re
 from pathlib import Path
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SCOPE = ("core/", "coaches/", "modes/", "lib/", "dashboard/")
@@ -70,7 +70,7 @@ _EXEMPT: dict[tuple[str, str], str] = {
     ),
 }
 
-# The four removed symbols, asserted by name so a revert is loud.
+# The removed symbols, asserted by name so a revert is loud.
 _REMOVED = (
     ("core/augment_recommender.py", "_scan_own_history"),
     ("dashboard/_arm_confirm.py", "consumed_count"),
@@ -180,7 +180,7 @@ def test_exemptions_are_still_needed():
     assert not stale, f"exemptions that no longer offend (drop them): {stale}"
 
 
-def test_the_four_removed_symbols_stay_removed():
+def test_the_removed_symbols_stay_removed():
     for rel, name in _REMOVED:
         names = {n for n, _ in _top_level_names(_read(REPO_ROOT / rel))}
         assert name not in names, f"{rel} defines {name} again"
@@ -202,7 +202,8 @@ def test_the_docstring_restates_no_count_of_the_exemptions_or_removals() -> None
     exemption or a removal would have to edit by hand (the S144-Q-140 / S144-Q-180 shape). "The RM-195 guard removed
     four of these one by one" stays: it is the dated history of an earlier guard, which no dict here holds, and none of
     the patterns below reads it. Pinned locally, because the shared detector does not read them: "<count> [named]
-    hits / exemptions / removals / symbols / response models" and "<count> were removed".
+    hits / exemptions / removals / symbols / names / response models" and "<count> were removed" (S144-Q-193 added
+    "names": "_REMOVED lists four names" passed).
     """
     doc = __doc__ or ""
     for name in ("``_EXEMPT``", "``_REMOVED``"):
@@ -211,7 +212,7 @@ def test_the_docstring_restates_no_count_of_the_exemptions_or_removals() -> None
     assert not stale, f"the docstring restates a count _EXEMPT / _REMOVED hold (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    local = re.findall(
-        rf"(?<![\w-])(?i:{COUNT})\s+(?:(?:named|removed)\s+)*"
-        r"(?:hits?|exemptions?|removals?|symbols?|response\s+models?|were\s+removed)\b", doc)
+    # S144-Q-193: the shared shape reads a count of names too, and the named qualifiers in any case.
+    nouns = ("hits?", "exemptions?", "removals?", "symbols?", "names?", r"response\s+models?", r"were\s+removed")
+    local = local_counts(doc, nouns, ("named", "removed"))
     assert not local, f"the docstring restates a count _EXEMPT / _REMOVED already hold: {local}"

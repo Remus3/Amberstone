@@ -138,7 +138,7 @@ def _is_test_path(rel: str) -> bool:
     return rel.startswith("tests/") or "/tests/" in rel or name.startswith("test_") or name == "conftest.py"
 
 
-def test_the_dashboard_default_is_the_only_wildcard_bind_in_production():
+def test_every_production_wildcard_bind_is_a_sanctioned_row():
     files = repo_files(REPO_ROOT, ("*.py",))
     assert len(files) > 100, "the tracked-file walk returned almost nothing"
     seen = 0

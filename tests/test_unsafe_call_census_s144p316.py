@@ -23,7 +23,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _MODULE_ATTRS = {
@@ -168,7 +168,8 @@ def test_the_docstring_restates_no_count_of_the_production_only_names() -> None:
     while this census has never held a baseline (a hit fails ``test_no_tracked_py_...`` outright). One count is KEPT on
     purpose: "eight such sites" is the dated 2026-11-07 measurement of the test-code ``exec`` / ``eval`` /
     ``os.system`` sites, which no dict holds (they are skipped, not listed). Pinned locally, because the shared detector
-    does not read them: "<count> [production-only] names" and the word "baseline".
+    does not read them: "<count> [production-only] name(s) / spelling(s)" (S144-Q-193 added the singular and
+    "spellings": "those four spellings" passed) and the word "baseline".
     """
     doc = __doc__ or ""
     assert "``_PRODUCTION_ONLY``" in doc, "the docstring must point at the set that holds the production-only names"
@@ -176,5 +177,7 @@ def test_the_docstring_restates_no_count_of_the_production_only_names() -> None:
     assert not stale, f"the docstring restates a count beyond the dated measurement (drop it): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the set): {running}"
-    local = re.findall(rf"(?<![\w-])(?i:{COUNT})\s+(?:production-only\s+)?names\b|\b(?i:baseline)\b", doc)
+    # S144-Q-193: the shared shape reads "one name", "those four spellings" and any case ("Four PRODUCTION-ONLY names").
+    local = local_counts(doc, ("names?", "spellings?"), ("production-only",))
+    local += re.findall(r"\bbaseline\b", doc, re.IGNORECASE)
     assert not local, f"the docstring restates the size of _PRODUCTION_ONLY or claims a baseline: {local}"

@@ -66,7 +66,9 @@ def test_the_shared_detector_reads_entries(phrase: str) -> None:
     assert stale_counts(f"The prose said {phrase} once.", qualifiers=("offending",))
 
 
-@pytest.mark.parametrize("phrase", ["an entry that stops offending", "every entry", "S144-Q-140 entry"])
+# S144-Q-193 made the shared noun read the singular too, so "S144-Q-140 entry" now reads "140 entry", as
+# "S144-Q-140 sites" always read "140 sites"; "directory entry" stands in for it as singular prose.
+@pytest.mark.parametrize("phrase", ["an entry that stops offending", "every entry", "directory entry"])
 def test_the_shared_detector_skips_entry_prose(phrase: str) -> None:
     assert not stale_counts(f"The prose said {phrase} once.")
 
