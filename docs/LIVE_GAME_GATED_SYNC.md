@@ -7053,6 +7053,47 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   operator-gated under FOUR RULES rule 2: moving 0.5 -> 0.42 re-ranks EVERY build holding Steelcaps or
   Frozen Heart (R80/B46 + R86/B47 stack multiplicatively on a build holding both).
   SOURCE: LEDGER 799 + 809.
+  **AGE RE-CHECK (lane 9 s144 cycle 163, 2026-11-11, source read at `75c5ddd56`; S144-G-158; NOT a
+  tick). The crit-share half is MEASURED headless now, from the store the AA half used, and no live
+  surface could ever measure it: CANDIDATE for "Not actually live-gated" (a human moves it; not struck
+  here).** (1) Cites drifted: the three default-ON flags now sit at ehp.py:1457 / :1458 / :1464
+  (`compute_ehp`) and :3282 / :3283 / :3284 (`rank_items_by_ehp`); the constants at :551
+  (`_ASSUMED_INCOMING_CRIT_SHARE = 0.5`) and :599 (AA); the physical-denominator helpers at :554 / :602
+  / :648. The flips are still default-ON; Randuin's magnitude is `crit_damage_reduction=0.30`
+  (_effects_data.py:3068). (2) "Wants a real crit-heavy comp" is wrong on both halves. The live feed
+  carries no per-hit damage (core/death_recap.py:10-11: `ChampionKill` is KillerName / VictimName /
+  Assisters / EventTime only), so no game can drain it. The corpus can: every `victimDamageReceived`
+  entry names its spell, and a critical basic attack is its own spell (`<champion>critattack`,
+  `...critattack2`, `jinxqcritattack`), apart from `<champion>basicattack`. PROBE (read-only, new):
+  `python tools/gated_g715_crit_share.py --json` from a worktree (reads the main checkout's gitignored
+  `data/rewind_history.db`, `timeline_events.victim_damage_json` of `CHAMPION_KILL` rows, `mode=ro`,
+  aggregates only). FIELD: `type == "OTHER"` entries (MINION / TOWER / MONSTER excluded, as for the AA
+  half); numerator = `physicalDamage` of spells containing `critattack`; denominator = all their
+  `physicalDamage`. PREDICATE (stated before the run): `ready` reads `READY` iff the store exists, at
+  least 1000 kills carry physical damage and at least one crit-attack entry is seen; `THIN` /
+  `NO_CRIT_TOKEN` exit 1, absent store exit 2. MEASURED 2026-11-11 05:15 -06:00: `READY`, 253,504 kills
+  (47,495 with a crit). The AA half REPRODUCES on the same run (pooled `aa_share` 0.3996, filed 0.3993 to
+  0.4017), which anchors the denominator. **Pooled crit share 0.0892** (crit is 0.2233 of AA damage);
+  by mode CLASSIC 0.0816 (35,410 kills), ARAM 0.0849 (199,438), CHERRY 0.1301 (15,159); by era 13.x
+  0.0528, 14.x 0.0797, 15.x 0.0936, **16.x 0.1539** (7,790 kills; rising from 13.x on, as the AA half
+  did; a lone 11.8 bucket of 284 kills reads 0.0755). The "crit-heavy comp" the row asks for, at its most generous (only kills where any crit
+  landed): **0.2707**. Per-kill distribution: mean 0.0562, p50 0.0, p82 0.0618, p90 0.2294; **0.5 sits
+  at the 97th percentile** and is 5.61x the pooled share. Spell names holding `crit` but not
+  `critattack` (Yunara Q) are 0.0007 and kept out. WHAT IT MOVES (arithmetic, not a proposal): the x0.85
+  physical denominator (+17.6% physical EHP for Randuin's at 0.5) would be x0.9732 (+2.75%) at the
+  pooled share, x0.9538 (+4.84%) at the 16.x share, x0.9188 (+8.84%) at the crit-heavy share; 0.5 is
+  above every bucket measured, including the crit-heavy one. EVIDENCE CONTRACT: value = `pooled.crit_share`
+  (and the bucket used); source = the store and field above; timestamp = the run time (the tool does
+  not print the store's newest `matches.fetched_at`; read it separately if the age matters); context =
+  the bucket and its kill count. SUBSTITUTION CHECK: this is the share of damage RECEIVED BY DYING
+  champions (death-conditioned), every queue mixed, and crits that do not use a crit-attack spell are
+  missed, so it is a floor: ability crits (Yasuo Q and the like) and every Jhin auto, logged whole as
+  `jhinpassive` (0.0136 of pooled physical damage, counting ALL of it still leaves the pooled share
+  near 0.10). It is the best
+  corpus measure of a constant, not a live observation, and nothing RENDERS here. Moving 0.5 stays
+  operator-gated under FOUR RULES rule 2 (it re-ranks every build holding Randuin's, and Randuin's leads
+  the SR tank order partly on this credit, ehp.py:545-547); which figure the constant is meant to be
+  (population, era, crit-heavy) is the same framing decision the AA half left open.
 - **G7-16** `[HOLD]` (was G15) HZ-A v4 laning-table regen + shadow validation - blocked on a real ALIVE
   laning tick existing (zero today) + the 190MB monolith-vs-shard commit decision. SOURCE: BACKLOG.md:54.
   **AGE RE-CHECK (lane 9 s144 cycle 162, 2026-11-11, source read at `42ccc2a04`; S144-G-157; NOT a
