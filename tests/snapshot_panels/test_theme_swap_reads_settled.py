@@ -408,7 +408,24 @@ Audit (2026-11-11, s144 uiux cycle 311, S144-U-319, the same detector):
     opener now adds the transitions-off sheet after the landing wait, which
     also stops the toggles' border transitions, so its re-class tolerates
     nothing. It moves to the sheeted list below.
-This module pins all seventy-nine verdicts at runtime with each test's own opener,
+Audit (2026-11-11, s144 uiux cycle 331, S144-U-335, the document-wide
+detector at each read moment, with and without the module's sheet), the
+two s144 uiux modules of S144-U-322 and S144-U-328, landed on lane/uiux
+with no row here (the inventory test below was red from cycle 318):
+  - test_champ_select_rune_side_hover_fill: boot-stamped (?theme=), never
+    swaps in-page; it hovers the rune side page options and "Save as
+    default" with a real mouse, un-hovers them and reads fill, border and
+    text. The options and the button DO transition background and border
+    colour on hover and un-hover (and the app tooltip its opacity); settled
+    only because its opener adds the transitions- and animations-off init
+    sheet (_NO_MOTION), not by the 50 ms wait after each move.
+  - test_champ_select_counter_keyboard: boot-stamped (?theme=, or no theme,
+    the arcane default, for its ring reads), never swaps in-page; it reads
+    the PICK INTO THIS COMP list's text and surfaces, and each
+    keyboard-focused entry's ring. Its opener adds the same init sheet;
+    nothing it reads transitions at those reads even with the sheet dropped
+    (after its 300 ms wait), so the sheet is belt and braces, not a fix.
+This module pins all eighty-one verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -497,7 +514,7 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The seventy-nine modules audited above, keyed by file name.
+# The eighty-one modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
@@ -507,10 +524,12 @@ _COVERED = {
     "test_champ_select_arena_augment_options.py",
     "test_champ_select_arena_pane_contrast.py",
     "test_champ_select_ban_phase_over_head_contrast.py",
+    "test_champ_select_counter_keyboard.py",
     "test_champ_select_enemy_wr_slot_contrast.py",
     "test_champ_select_enemy_wr_slot_stale_cue.py",
     "test_champ_select_lock_button_focus.py",
     "test_champ_select_personal_build_contrast.py",
+    "test_champ_select_rune_side_hover_fill.py",
     "test_coach_decisions_banner_contrast.py",
     "test_ds_cards_muted_text_contrast.py",
     "test_ds_combo_controls_hit_floor.py",
@@ -1709,6 +1728,114 @@ def test_positive_control_detects_a_real_transition(mock_server, pw_browser):
         _close(ctx, page)
     assert got["n"] > 0
     assert any("background-color" in r for r in got["running"]), got
+
+
+# Remove the init-script sheet a champ select opener added (_NO_MOTION):
+# the one <style> whose text turns transitions off. Returns how many went.
+_DROP_NO_MOTION = """() => {
+  let k = 0;
+  for (const s of document.querySelectorAll('style')) {
+    if (s.textContent.includes('transition: none !important')) { s.remove(); k++; }
+  }
+  return k;
+}"""
+
+
+def _holds_no_motion(module, sheet):
+    # The opener adds the transitions- and animations-off init sheet.
+    src = (_HERE / module).read_text(encoding="utf-8")
+    assert "page.add_init_script(_NO_MOTION)" in src, (
+        f"{module}: the opener no longer adds the _NO_MOTION init sheet"
+    )
+    for rule in ("transition: none !important", "animation: none !important"):
+        assert rule in sheet, f"{module}: _NO_MOTION lost {rule!r}"
+
+
+@pytest.mark.parametrize("theme", _THEMES)
+def test_rune_side_hover_reads_are_settled(mock_server, pw_browser, theme):
+    # test_champ_select_rune_side_hover_fill boots each theme (?theme=),
+    # never swaps in-page, and reads each control right after a real mouse
+    # hover / un-hover. The hover DOES transition the controls' fill and
+    # border, so its reads are settled only by its opener's _NO_MOTION sheet.
+    from tests.snapshot_panels import test_champ_select_rune_side_hover_fill as rh
+
+    _holds_no_motion("test_champ_select_rune_side_hover_fill.py", rh._NO_MOTION)
+    ctx, page, errors = rh._open(mock_server, pw_browser, theme)
+    try:
+        assert page.evaluate(_BOOTED) == theme, (
+            f"rune side hover: booted on the wrong theme, not {theme}"
+        )
+        # Each move the module makes, then everything running in the page.
+        for sel in (rh._PLAIN, rh._MARKED, rh._SAVE):
+            for step, move in (("un-hover", lambda: page.mouse.move(1, 1)),
+                               ("hover", lambda s=sel: page.hover(s))):
+                move()
+                got = page.evaluate(_RUNNING_PAGE)
+                assert not got, (
+                    f"{theme}: a {step} read of {sel!r} would straddle a"
+                    f" transition (the opener's sheet is off?): {sorted(set(got))[:6]}"
+                )
+        page.mouse.move(1, 1)
+        _check(page, f"{rh._OPT}, {rh._SAVE}", False, f"rune side/{theme}",
+               themes=[theme])
+        # Not blind, and the verdict cannot outlive its transition: with the
+        # sheet dropped, the hover does transition the option's fill. On the
+        # booted theme: _check ends by removing data-theme, so re-stamp it,
+        # and force style on every element while the sheet is still on (a
+        # re-stamp left uncomputed until after the drop transitions every
+        # themed fill and would satisfy the hover assertion by itself).
+        page.evaluate(
+            "(t) => { const r = document.documentElement;"
+            " if (t === 'hextech') r.removeAttribute('data-theme');"
+            " else r.dataset.theme = t; }",
+            theme,
+        )
+        assert page.evaluate(_BOOTED) == theme, f"rune side: not back on {theme}"
+        got = page.evaluate(_RUNNING_PAGE)
+        assert not got, f"{theme}: the re-stamp ran with the sheet on: {got[:6]}"
+        assert page.evaluate(_DROP_NO_MOTION) == 1, "the _NO_MOTION sheet was not found"
+        got = page.evaluate(_RUNNING_PAGE)
+        assert not got, f"{theme}: something ran before the hover: {got[:6]}"
+        page.hover(rh._PLAIN)
+        raw = page.evaluate(_RUNNING_PAGE)
+        assert "csv-rune-side-opt :: background-color" in raw, (
+            f"{theme}: the rune side option hover transition is gone - re-audit"
+            f" test_champ_select_rune_side_hover_fill and update the verdict: {raw}"
+        )
+    finally:
+        _close(ctx, page)
+    assert not errors, errors[:3]
+
+
+@pytest.mark.parametrize("theme", [None, *_THEMES], ids=["no-theme", *_THEMES])
+def test_counter_list_reads_are_settled(mock_server, pw_browser, theme):
+    # test_champ_select_counter_keyboard boots each theme for its contrast
+    # read (?theme=) and no theme for its ring reads, never swaps in-page,
+    # and reads the list at rest and each keyboard-focused entry's ring.
+    from tests.snapshot_panels import test_champ_select_counter_keyboard as ck
+
+    _holds_no_motion("test_champ_select_counter_keyboard.py", ck._NO_MOTION)
+    ctx, page, errors, _sent = ck._open(mock_server, pw_browser, theme=theme)
+    try:
+        # No ?theme= boots web/js/lib/theme.js DEFAULT_THEME (arcane).
+        booted = page.evaluate(_BOOTED)
+        assert booted == (theme or "arcane"), (
+            f"counter list: booted on {booted}, not {theme or 'the default'}"
+        )
+        got = page.evaluate(_RUNNING_PAGE)
+        assert not got, f"{theme}: the list read would straddle a transition: {got[:6]}"
+        for sel in (f"{ck._BOX} .csv-counter-hero", f"{ck._BOX} .csv-counter-pick"):
+            ck._focus(page, sel)
+            got = page.evaluate(_RUNNING_PAGE)
+            assert not got, (
+                f"{theme}: the focused {sel!r} ring read would straddle a"
+                f" transition: {got[:6]}"
+            )
+        page.evaluate("document.activeElement && document.activeElement.blur()")
+        _check(page, ck._ENTRY, True, f"counter list/{booted}", themes=[booted])
+    finally:
+        _close(ctx, page)
+    assert not errors, errors[:3]
 
 
 def test_inventory_covers_every_theme_swapping_reader():
