@@ -376,7 +376,7 @@ def classify(path: str, status: str) -> str | None:
 
 
 def last_commit_dates(root: Path = ROOT) -> dict[str, str]:
-    """path -> date (YYYY-MM-DD) of the newest commit touching it, one log pass."""
+    """Map path -> date (YYYY-MM-DD) of the newest commit touching it, one log pass."""
     raw = _git_bytes("log", "--format=%x01%cs", "--name-only", "-z", cwd=root)
     dates: dict[str, str] = {}
     current = ""

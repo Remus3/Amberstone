@@ -61,7 +61,7 @@ def slugify(name: str) -> str:
 
 
 def aram_items_from(items_raw: dict) -> dict:
-    """item id -> {"name", "img"} for every purchasable final ARAM item."""
+    """Map item id -> {"name", "img"} for every purchasable final ARAM item."""
     aram_items = {}
     for item_id, item in items_raw.get("data", {}).items():
         maps = item.get("maps", {})

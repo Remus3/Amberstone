@@ -104,7 +104,7 @@ def load_cross_eval(path: str | Path) -> CrossEval:
 
 
 def load_cross_eval_dir(data_dir: str | Path) -> dict[str, CrossEval]:
-    """name (file stem, e.g. 'Aatrox') -> CrossEval for every <Champ>.json in data_dir."""
+    """Map name (file stem, e.g. 'Aatrox') -> CrossEval for every <Champ>.json in data_dir."""
     out: dict[str, CrossEval] = {}
     for p in sorted(Path(data_dir).glob("*.json")):
         out[p.stem] = load_cross_eval(p)

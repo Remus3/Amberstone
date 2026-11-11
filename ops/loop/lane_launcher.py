@@ -591,7 +591,7 @@ def launch_lane(lane: str, *, run_id: str, token, base: Path | None = None,
 
 
 def _kill(pid: int) -> None:
-    """taskkill /F, never Stop-Process (CLAUDE.md hard rule - it hangs the MCP pipe)."""
+    """Kill with taskkill /F, never Stop-Process (CLAUDE.md hard rule - it hangs the MCP pipe)."""
     try:
         subprocess.run(["taskkill", "/F", "/PID", str(pid)],
                        capture_output=True, timeout=20, check=False,

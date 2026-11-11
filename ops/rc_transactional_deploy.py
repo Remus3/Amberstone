@@ -386,7 +386,7 @@ def _scratch_path(path: Path) -> Path:
 
 
 def _publish(tmp: Path, path: Path) -> None:
-    """fsync the finished scratch file, rename it over `path`, and never
+    """Fsync the finished scratch file, rename it over `path`, and never
     leave it behind on failure (RM-263 parity with core/polled_json)."""
     try:
         with open(tmp, "rb+") as fh:

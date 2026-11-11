@@ -95,7 +95,7 @@ def _bucket(queue_id: int | None) -> str | None:
 
 
 def _ddragon_ids_by_casefold(path: Path) -> dict[str, str]:
-    """casefolded DDragon id -> DDragon id. Fail-soft: any unreadable or
+    """Map casefolded DDragon id -> DDragon id. Fail-soft: any unreadable or
     malformed roster returns {} (every name then passes through) and warns,
     so a regeneration is never blocked on the roster file."""
     try:

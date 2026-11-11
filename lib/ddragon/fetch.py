@@ -104,7 +104,7 @@ def latest_version(client=None) -> str:
 
 
 def _is_ddragon_payload(data: Any, name: str) -> bool:
-    """champion / item / summoner are `{"data": {...}}`; runesReforged is a
+    """Check the bundle shape: champion / item / summoner are `{"data": {...}}`; runesReforged is a
     non-empty list of style dicts. Anything else - including the RIGHT shape
     for the WRONG bundle - is not the requested document."""
     if name in _LIST_BUNDLES:

@@ -93,7 +93,7 @@ def _ok(src, conf, srcs, min_conf) -> bool:
 
 
 def _atom(v):
-    """v when hashable; unhashable junk becomes a fresh object, equal to nothing."""
+    """Return v when hashable; unhashable junk becomes a fresh object, equal to nothing."""
     try:
         hash(v)
     except TypeError:

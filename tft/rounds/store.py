@@ -104,7 +104,7 @@ class ScrubError(ValueError):
 
 
 def player_key(identity: str, salt: bytes) -> str:
-    """section 1.2: first 12 hex of HMAC-SHA256(salt, PUUID or display name)."""
+    """Derive the player key (section 1.2): first 12 hex of HMAC-SHA256(salt, PUUID or display name)."""
     if not isinstance(identity, str) or not identity:
         raise ValueError("player_key needs a non-empty identity string")
     if not isinstance(salt, (bytes, bytearray)) or len(salt) < 8:

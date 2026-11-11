@@ -26,6 +26,12 @@ _deterministic_coaching, lcu draft_log; 10 sites) open with a verb ("Map name + 
 ...", "Convert days to the ``since`` duration ntfy takes ...") instead of a lowercase identifier, so the baseline is
 now 132 sites.
 
+Fifth slice (S144-P-695): twelve more modules (lib ddragon fetch, ops audit ds_perm_swarm cross_eval_loader and
+win_anchor, ops loop executor, interrupt, lane_launcher and repo_review, ops rc_transactional_deploy, scripts
+build_spell_cast_rates and download_aram_icons, tft rounds accuracy and store; 12 sites) open with a verb ("Map
+path -> date ...", "Return the stdout of ...", "Kill with taskkill /F ...", "Fsync the finished scratch file ...")
+instead of a lowercase identifier, so the baseline is now 120 sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -67,17 +73,7 @@ _BASELINE = {
     "agents/daemon_slayer/tests/test_route_seams_reach_the_client.py": 1,
     "agents/daemon_slayer/tests/test_rune_hsp_resist_shield_live_text_s144d386.py": 1,
     "agents/daemon_slayer/tests/test_scenario_matrix_sequence_honored.py": 3,
-    "lib/ddragon/fetch.py": 1,
-    "ops/audit/ds_perm_swarm/cross_eval_loader.py": 1,
-    "ops/audit/ds_perm_swarm/win_anchor.py": 1,
     "ops/launcher/updater.py": 1,
-    "ops/loop/executor.py": 1,
-    "ops/loop/interrupt.py": 1,
-    "ops/loop/lane_launcher.py": 1,
-    "ops/loop/repo_review.py": 1,
-    "ops/rc_transactional_deploy.py": 1,
-    "scripts/build_spell_cast_rates.py": 1,
-    "scripts/download_aram_icons.py": 1,
     "tests/_basetemp_guard.py": 1,
     "tests/snapshot_panels/test_aram_balance_view.py": 1,
     "tests/snapshot_panels/test_champ_select_view.py": 1,
@@ -163,8 +159,6 @@ _BASELINE = {
     "tests/test_unused_loop_variable_ratchet_s144p110.py": 1,
     "tests/test_unused_noqa_ratchet_s144p103.py": 3,
     "tests/test_warm_session_history_contract.py": 1,
-    "tft/rounds/accuracy.py": 1,
-    "tft/rounds/store.py": 1,
     "tft/tft_ocr_reader.py": 1,
     "tft/tft_prompt.py": 1,
     "tools/build_portable.py": 1,

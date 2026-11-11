@@ -228,7 +228,7 @@ def preview(root=None) -> dict:
 
 # --------------------------------------------------------------------------- kill
 def _taskkill(pid: int) -> bool:
-    """taskkill /F, never Stop-Process - it hangs the MCP pipe (CLAUDE.md).
+    """Kill with taskkill /F, never Stop-Process - it hangs the MCP pipe (CLAUDE.md).
 
     /T is deliberately NOT passed: this module already enumerated the tree and
     named every member to the operator, and letting taskkill walk the tree

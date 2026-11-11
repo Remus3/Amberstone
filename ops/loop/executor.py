@@ -940,7 +940,7 @@ def reground_directive(body, findings) -> str:
 
 
 def _git_out(repo_root, *args) -> str:
-    """stdout of a bounded git read, or "" on any failure.
+    """Return the stdout of a bounded git read, or "" on any failure.
 
     Bounded and swallowing for the same reason the controller's own git helper
     is: these run inside an unattended loop with no deadline around them, so a

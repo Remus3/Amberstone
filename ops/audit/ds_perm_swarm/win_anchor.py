@@ -55,7 +55,7 @@ class ChampModeWin:
 
 
 def _accumulate(rows) -> tuple[int, int, dict[str, list[int]]]:
-    """rows = iterable of (win, item0..item6). Returns (n, wins, {item_id: [n, wins]})."""
+    """Take rows = iterable of (win, item0..item6). Returns (n, wins, {item_id: [n, wins]})."""
     n = 0
     wins = 0
     per_item: dict[str, list[int]] = {}
