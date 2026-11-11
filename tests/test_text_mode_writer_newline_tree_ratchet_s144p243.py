@@ -1,7 +1,7 @@
-"""RM-1744 (RM-481 residual) - no text-mode file writer in the production tree emits CRLF by default.
+r"""RM-1744 (RM-481 residual) - no text-mode file writer in the production tree emits CRLF by default.
 
-On Windows a text-mode ``open(p, "w")`` / ``Path.write_text`` / ``os.fdopen(fd, "w")`` translates every ``\\n`` to
-``\\r\\n`` unless ``newline="\\n"`` (or ``""``) is passed, and ``csv.writer`` ends rows with ``\\r\\n`` on every OS
+On Windows a text-mode ``open(p, "w")`` / ``Path.write_text`` / ``os.fdopen(fd, "w")`` translates every ``\n`` to
+``\r\n`` unless ``newline="\n"`` (or ``""``) is passed, and ``csv.writer`` ends rows with ``\r\n`` on every OS
 unless ``lineterminator=`` is set. RM-481 / RM-441 swept the writers one family at a time
 (tests/test_tracked_writer_lf_sweep.py covers a NAMED list of regenerators). This module is the tree-wide ratchet the
 per-family guards lacked: every tracked, non-test Python module is scanned with ``ast``.

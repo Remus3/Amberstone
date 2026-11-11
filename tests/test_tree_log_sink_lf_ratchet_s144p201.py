@@ -1,4 +1,4 @@
-"""RM-481 residual (s144, RM-1711): a tree-wide ratchet on log sinks.
+r"""RM-481 residual (s144, RM-1711): a tree-wide ratchet on log sinks.
 
 tests/test_tree_text_writer_lf_ratchet_s144p90.py guards the write-mode
 text writers tree-wide but rules append-mode sinks out of scope, and the
@@ -9,7 +9,7 @@ RM-258 atomic-write guard does for tools/. EVERY tracked non-test .py is in
 scope; a module may carry one of these shapes only through _BASELINE.
 
 On Windows the text layer turns each record's trailing LF into CRLF unless
-the open passes ``newline="\\n"``, and the stdlib ``FileHandler._open`` never
+the open passes ``newline="\n"``, and the stdlib ``FileHandler._open`` never
 does. Four shapes offend:
 
   A. an append-mode text ``open`` / ``Path.open`` / ``os.fdopen`` with no

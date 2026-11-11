@@ -1,7 +1,7 @@
-"""RM-775: three follow-ups to the RM-757 Windows head check in tools/truth_gate.py.
+r"""RM-775: three follow-ups to the RM-757 Windows head check in tools/truth_gate.py.
 
 (a) A head carrying a double quote (after one matched outer layer is stripped)
-    is REFUSED unrun. subprocess.list2cmdline escapes an inner quote as `\\"`,
+    is REFUSED unrun. subprocess.list2cmdline escapes an inner quote as `\"`,
     but CreateProcess reads the module name off the command line without
     honouring that escape, so the program it launches is not the path that
     was validated. No Windows file name can contain `"` anyway.

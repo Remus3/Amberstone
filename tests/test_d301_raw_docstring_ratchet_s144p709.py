@@ -55,6 +55,16 @@ test_tft_*_true_audit modules for engine comps, local_player, rounds store, tft_
 144 in 116 files. test_run_deploy_test_continuations_rm826 is deliberately NOT converted: its docstring spells a deploy command
 line with percent-variable path segments, which would read as single-backslash paths once raw.
 
+Ninth slice (same recipe): ten more test modules (test_text_mode_writer_newline_tree_ratchet_s144p243,
+test_text_writer_lf_ratchet_rm481_s144p279, test_tracked_eof_newline_s144p326, test_tracked_writer_lf_bytes,
+test_tracked_writer_lf_sweep, which had two sites, test_tree_log_sink_lf_ratchet_s144p201,
+test_tree_text_writer_lf_ratchet_s144p90, test_truth_gate_git_paths_rm861, test_truth_gate_head_hardening_rm775 and
+test_variable_mode_open_census_s144p373) drop 11 sites, leaving 133 in 106 files. test_task_xml_templates_rm723 is
+deliberately NOT converted: its docstring spells a drive-letter-like NUL-interleaved sample (a UTF-16 misread of a drive path)
+beside a percent-variable name, so a path scan could read the raw form as a single-backslash path (the same doubt as
+test_run_deploy_test_continuations_rm826), and test_tools_ascii_hygiene holds a real
+escape in its module docstring (a per-site decision).
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -146,17 +156,7 @@ _BASELINE = {
     "tests/test_stop_claim_gate_span_scan_rm814.py": 2,
     "tests/test_supervisor_http_lane8_cycle15.py": 2,
     "tests/test_task_xml_templates_rm723.py": 1,
-    "tests/test_text_mode_writer_newline_tree_ratchet_s144p243.py": 1,
-    "tests/test_text_writer_lf_ratchet_rm481_s144p279.py": 1,
     "tests/test_tools_ascii_hygiene.py": 2,
-    "tests/test_tracked_eof_newline_s144p326.py": 1,
-    "tests/test_tracked_writer_lf_bytes.py": 1,
-    "tests/test_tracked_writer_lf_sweep.py": 2,
-    "tests/test_tree_log_sink_lf_ratchet_s144p201.py": 1,
-    "tests/test_tree_text_writer_lf_ratchet_s144p90.py": 1,
-    "tests/test_truth_gate_git_paths_rm861.py": 1,
-    "tests/test_truth_gate_head_hardening_rm775.py": 1,
-    "tests/test_variable_mode_open_census_s144p373.py": 1,
     "tests/test_watcher_and_decision_appenders_lf_s144p191.py": 1,
     "tests/test_web_ascii_sweep.py": 1,
     "tests/test_web_ascii_sweep_atomic_write_rm258.py": 1,

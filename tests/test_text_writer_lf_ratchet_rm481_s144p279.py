@@ -1,7 +1,7 @@
-"""RM-481 residual (S144-P-279) - no production text-mode writer emits CRLF, pinned.
+r"""RM-481 residual (S144-P-279) - no production text-mode writer emits CRLF, pinned.
 
-A text-mode ``open(p, "w")`` / ``Path.write_text(s)`` on Windows turns every ``\\n`` into
-``\\r\\n`` unless it passes ``newline="\\n"`` (memory reference_windows_write_text_crlf_byte_count:
+A text-mode ``open(p, "w")`` / ``Path.write_text(s)`` on Windows turns every ``\n`` into
+``\r\n`` unless it passes ``newline="\n"`` (memory reference_windows_write_text_crlf_byte_count:
 ``read_text`` translates it back, so a string-equality test cannot see it). The RM-481 / RM-448
 slices converted the DS extractors and table writers one module at a time; this is the
 tree-wide measurement that closes the residual, and a ratchet so a new writer cannot

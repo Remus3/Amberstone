@@ -1,4 +1,4 @@
-"""RM-441: writers of TRACKED files must put LF bytes on disk.
+r"""RM-441: writers of TRACKED files must put LF bytes on disk.
 
 On Windows a text-mode write (``Path.write_text`` or ``open(..., "w")`` with
 no ``newline=``) rewrites every LF as CRLF. Commit 585295446 fixed the main
@@ -15,7 +15,7 @@ tracked files that still went through ``write_text``:
 CI runs on Linux, where ``write_text`` never translates, so a bare "no CR
 bytes" assertion would pass against the unfixed code there. The ``force_crlf``
 fixture therefore reproduces the Windows translation on every platform by
-defaulting ``Path.write_text`` to ``newline="\\r\\n"``; the positive control
+defaulting ``Path.write_text`` to ``newline="\r\n"``; the positive control
 proves that harness makes a plain text-mode write FAIL the assertion.
 
 Every path is redirected into ``tmp_path``; no network, no real repo file is

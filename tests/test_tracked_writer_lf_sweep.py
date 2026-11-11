@@ -1,4 +1,4 @@
-"""RM-441 sibling sweep: regenerators of TRACKED files write LF bytes.
+r"""RM-441 sibling sweep: regenerators of TRACKED files write LF bytes.
 
 tests/test_tracked_writer_lf_bytes.py drives the originally filed writers end
 to end. This module covers the wider sweep without a test per tool:
@@ -12,11 +12,11 @@ to end. This module covers the wider sweep without a test per tool:
    stay LF under that harness (they write bytes).
 3. A static AST guard over the swept regenerators: no ``.write_text(`` call
    without an explicit ``newline=`` (RM-481 closing sweep, s144: a
-   ``write_text(..., newline="\\n")`` is LF-safe), and no text-mode ``open`` / ``os.fdopen`` in write mode without an explicit
+   ``write_text(..., newline="\n")`` is LF-safe), and no text-mode ``open`` / ``os.fdopen`` in write mode without an explicit
    ``newline=``. Append-mode log sinks are out of scope (never tracked).
 4. RM-481 residual (s144): ``csv.writer`` / ``csv.DictWriter`` without an
    explicit ``lineterminator=``. The csv module's default terminator is
-   ``"\\r\\n"`` on EVERY OS, and the ``newline=""`` its docs prescribe for
+   ``"\r\n"`` on EVERY OS, and the ``newline=""`` its docs prescribe for
    the file only stops a second translation, so rule 3 passed a writer that
    emitted CRLF (scripts/audit_api_surface.py into the tracked
    data/api_surface.csv).
@@ -366,10 +366,10 @@ def test_guard_detects_a_compressed_text_mode_open():
 
 
 def test_guard_rejects_a_newline_value_that_still_translates():
-    """RM-481 residual (RM-1725): the detector accepted ANY ``newline=``
+    r"""RM-481 residual (RM-1725): the detector accepted ANY ``newline=``
     keyword, so ``newline=None`` (universal translation: LF becomes CRLF on
-    Windows) and ``newline="\\r"`` / ``"\\r\\n"`` passed as LF-safe. Only
-    ``""`` and ``"\\n"`` (a literal, ``chr(10)`` or a name the AST cannot read)
+    Windows) and ``newline="\r"`` / ``"\r\n"`` passed as LF-safe. Only
+    ``""`` and ``"\n"`` (a literal, ``chr(10)`` or a name the AST cannot read)
     stop the translation."""
     bad = (
         "from pathlib import Path\n"

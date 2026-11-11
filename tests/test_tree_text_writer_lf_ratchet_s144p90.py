@@ -1,4 +1,4 @@
-"""RM-481 residual (s144, RM-1362): a tree-wide ratchet on text-mode writers.
+r"""RM-481 residual (s144, RM-1362): a tree-wide ratchet on text-mode writers.
 
 tests/test_tracked_writer_lf_sweep.py pins NAMED lists (SWEPT_WRITERS,
 SWEPT_REPORT_WRITERS): a writer that is not on a list is invisible to it, so
@@ -14,9 +14,9 @@ Measured 2026-11-04 over the git index with the sweep's own _violations:
 ops/rc_self_monitor.py, tools/bootstrap_env_check.py, tools/dev_cli.py and
 tools/run_phase2_perf.py wrote newline-free payloads (a lock pid, an empty
 placeholder, "paused", "x", one-line JSON), so the line ending was
-unobservable; RM-1528 (2026-11-05) pinned newline="\\n" on all of them and
+unobservable; RM-1528 (2026-11-05) pinned newline="\n" on all of them and
 they left the baseline. tools/ci_watchdog.py wrote a multi-line
-markdown context file and was converted (newline="\\n"). The five left are
+markdown context file and was converted (newline="\n"). The five left are
 frozen, kit-owned or byte-pinned and are the main session's to change.
 
 RM-1540 closes the RM-481 residual by measurement: an AST walk over every
@@ -24,7 +24,7 @@ tracked non-test .py found no text-mode writer outside this set and the swept
 lists. The detector's two blind spots are shut (a computed open() mode and a
 text-mode NamedTemporaryFile / TemporaryFile / SpooledTemporaryFile were
 invisible; tools/ci_impact_selector.py's `'a' if append else 'w'` open already
-passes newline="\\n"), and the tree stays clean under the stricter detector.
+passes newline="\n"), and the tree stays clean under the stricter detector.
 
 Append-mode sinks stay out of scope, as the sweep module's docstring rules:
 they are gitignored runtime logs, never tracked files.

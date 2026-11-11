@@ -1,9 +1,9 @@
-"""S144-P-373 (RM-481 residual) - no production file open takes its mode from a variable.
+r"""S144-P-373 (RM-481 residual) - no production file open takes its mode from a variable.
 
 The two tree ratchets for CRLF text writers (tests/test_text_writer_lf_ratchet_rm481_s144p279.py and
 tests/test_text_mode_writer_newline_tree_ratchet_s144p243.py) read only a CONSTANT mode, and both name the gap:
 ``open(p, mode)`` with ``mode`` held in a variable is invisible to them, so a text-mode writer written that way
-would emit CRLF on Windows (a text ``open(p, "w")`` without ``newline=`` translates every ``\\n``) and pass both.
+would emit CRLF on Windows (a text ``open(p, "w")`` without ``newline=`` translates every ``\n``) and pass both.
 
 Measured 2026-11-08 over every tracked ``*.py`` outside the test trees: ZERO such calls among the file-open
 spellings below. (``os.open(path, flags)`` takes integer flags and no text layer, ``Image.open`` /

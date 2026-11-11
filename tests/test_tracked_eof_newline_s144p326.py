@@ -1,6 +1,6 @@
-"""S144-P-326 - every tracked source / doc file ends in exactly one newline; the blank-line-at-EOF set only shrinks.
+r"""S144-P-326 - every tracked source / doc file ends in exactly one newline; the blank-line-at-EOF set only shrinks.
 
-A file with no final newline makes ``git diff`` print ``\\ No newline at end of file``, makes ``cat a b`` glue two files'
+A file with no final newline makes ``git diff`` print ``\ No newline at end of file``, makes ``cat a b`` glue two files'
 last and first lines together, and is the usual way a lane's appended line lands on the previous line. A file that ends
 in a blank line (W391) is the opposite drift: every later append diffs against an empty line. Neither is enforced by
 ruff.toml (``E``/``F``/``I``/``UP``/``B``/``BLE`` only, no ``W``), and the markdown, JS, CSS, PowerShell and batch files

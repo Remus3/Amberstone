@@ -1,10 +1,10 @@
-"""RM-861 (tools/truth_gate.py site): `check_git` reads git path output as itself.
+r"""RM-861 (tools/truth_gate.py site): `check_git` reads git path output as itself.
 
 `check_git` fed the report's "git" block from `git status -s` and
 `git log --oneline -1` in a text-mode child with no `encoding=`, and with
 core.quotePath on (git's default):
 
-- a dirty non-ASCII name was reported C-QUOTED (`"core/d\\304\\201..."`), a
+- a dirty non-ASCII name was reported C-QUOTED (`"core/d\304\201..."`), a
   name that is not on disk;
 - the decode went through the locale, so under a cp1252 console a UTF-8 byte
   cp1252 lacks (0x81) faulted the reader thread, stdout came back None and
