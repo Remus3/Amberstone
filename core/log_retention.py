@@ -62,6 +62,16 @@ it is unpinned); exempting the daily logs (the cap would stop being hard,
 weakness 1's lesson). The two writers now rotate themselves
 (core/log_rotation.py), so the size pass is the backstop, not the policy.
 
+S144-T-946..949, 2026-11-11 (lane 8 cycle 330): KNOB BOUNDS. The weakness-3
+checks were `> 0` while their messages said `>= 1`, so a fractional knob
+(`max_age_days=0.01`, `max_total_mb=0.001`) erased nearly the corpus; NaN
+switched the age pass, the hard cap and the over-cap warning off; inf, a
+bool and an int too big for a float passed; `interval_s=nan` was a hot
+thread loop and `interval_s` above threading.TIMEOUT_MAX killed the thread
+after one sweep. Every knob is now a finite real number (not bool) at or
+above its floor, the interval at most TIMEOUT_MAX, and an unlistable dir is
+a WARNING. tests/test_log_retention_knob_bounds_s144t946.py pins them.
+
 Thread safety: the periodic worker is the sole writer. `prune()` is
 re-entrant - multiple calls from different threads are safe; worst case one
 observes files the other already deleted (handled per-file on unlink).
@@ -71,6 +81,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
 import threading
 import time
@@ -103,22 +114,68 @@ _stop = threading.Event()
 _start_lock = threading.RLock()
 
 
-def _validate_policy(max_age_days: int, max_total_mb: int) -> None:
-    """Reject a policy that would erase the log corpus.
+def _finite_number(name: str, value: Any) -> float:
+    """`value` as a finite float, or a TypeError / ValueError naming `name`.
 
-    Both knobs are destructive in the same direction: at or below zero the
-    corresponding pass deletes everything it is permitted to touch. A typo in
-    a config is not a reason to run that sweep.
+    A bool is refused even though it is an int: a config `true` read as 1 is
+    a typo, not a policy (S144-T-947). An int too large for a float is a
+    ValueError here rather than an OverflowError out of every later sweep.
     """
-    if max_age_days <= 0:
-        raise ValueError(
-            f"max_age_days must be >= 1, got {max_age_days!r} - a cutoff at or "
-            "after now deletes every log file"
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(
+            f"{name} must be a real number (not bool), got {type(value).__name__}"
         )
-    if max_total_mb <= 0:
+    try:
+        number = float(value)
+    except OverflowError:
+        number = math.inf
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be finite, got {value!r}")
+    return number
+
+
+def _validate_policy(max_age_days: Any, max_total_mb: Any) -> None:
+    """Reject a policy that would erase the log corpus or switch a pass off.
+
+    Both knobs are destructive in the same direction: below the floor of 1 the
+    corresponding pass deletes nearly everything it is permitted to touch
+    (`max_age_days=0.01` is a 14.4-minute cutoff, `max_total_mb=0.001` a
+    ~1 KB cap - S144-T-946; the check used to be `> 0` while its message
+    said `>= 1`). NaN made every comparison False, silently disabling the
+    age pass, the hard cap AND the over-cap warning; inf did the same to the
+    cap (S144-T-947). A typo in a config is not a reason to run that sweep.
+    """
+    if _finite_number("max_age_days", max_age_days) < 1:
         raise ValueError(
-            f"max_total_mb must be >= 1, got {max_total_mb!r} - a cap of zero "
-            "deletes every log file"
+            f"max_age_days must be >= 1, got {max_age_days!r} - a cutoff "
+            "under a day old deletes nearly every log file"
+        )
+    if _finite_number("max_total_mb", max_total_mb) < 1:
+        raise ValueError(
+            f"max_total_mb must be >= 1, got {max_total_mb!r} - a cap under "
+            "1 MB deletes nearly every log file"
+        )
+
+
+def _validate_interval(interval_s: Any) -> None:
+    """Reject a sweep interval the worker cannot sleep on (S144-T-948).
+
+    `Event.wait(nan)` returns at once (a hot sweep loop) and `asyncio.sleep`
+    raises on NaN; `Event.wait` raises OverflowError above
+    threading.TIMEOUT_MAX (about 49.7 days), which killed the sweep thread
+    after its first pass with nowhere for the traceback to go under pythonw.
+    """
+    seconds = _finite_number("interval_s", interval_s)
+    if seconds <= 0:
+        raise ValueError(
+            f"interval_s must be > 0, got {interval_s!r} - a non-positive "
+            "interval turns the hourly sweep into a hot loop"
+        )
+    if seconds > threading.TIMEOUT_MAX:
+        raise ValueError(
+            f"interval_s must be <= threading.TIMEOUT_MAX "
+            f"({threading.TIMEOUT_MAX:.0f}s), got {interval_s!r} - a longer "
+            "wait raises OverflowError and kills the sweep worker"
         )
 
 
@@ -157,7 +214,13 @@ def _candidates(log_dir: Path) -> list[Path]:
     """
     try:
         return [p for p in log_dir.glob("*.log*") if p.is_file()]
-    except OSError:
+    except OSError as exc:
+        # An empty list here reads exactly like a clean dir, so a sweep that
+        # could not see one file must say so (S144-T-949).
+        _log.warning(
+            "log retention: could not list %s (%s) - nothing swept this pass",
+            log_dir, exc,
+        )
         return []
 
 
@@ -192,7 +255,8 @@ def prune(
     so one locked file cannot abort the sweep; a sweep that ends over cap is
     reported at WARNING rather than returning silently.
 
-    Raises ValueError on a policy that would erase the corpus.
+    Raises ValueError on a policy that would erase the corpus or switch a
+    pass off (below 1, NaN, inf) and TypeError on a bool or non-number.
     """
     _validate_policy(max_age_days, max_total_mb)
 
@@ -345,15 +409,12 @@ def start(
     """Launch the periodic prune loop (idempotent). Prefers spawning on
     the main AppLoop; falls back to a daemon thread otherwise.
 
-    Raises ValueError on a policy or interval that must not be run.
+    Raises ValueError on a policy or interval that must not be run and
+    TypeError on a bool or non-number knob.
     """
     global _thread, _task
     _validate_policy(max_age_days, max_total_mb)
-    if interval_s <= 0:
-        raise ValueError(
-            f"interval_s must be > 0, got {interval_s!r} - a non-positive "
-            "interval turns the hourly sweep into a hot loop"
-        )
+    _validate_interval(interval_s)
 
     with _start_lock:
         if _worker_alive():
