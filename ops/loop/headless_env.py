@@ -1,4 +1,4 @@
-"""Headless account routing: the ONE gate every headless `claude` spawn passes.
+r"""Headless account routing: the ONE gate every headless `claude` spawn passes.
 
 Operator contract 2026-10-02. Every headless Claude run this tree starts - the
 inbox responder, the lanes, the loop executor and adjudicator, the CI watchdog,
@@ -20,7 +20,7 @@ reason, timestamp - never the URL) to `REFUSAL_LOG`. A caller that hits a
 usage-limit refusal from the proxy backs off on its own cadence; nothing here
 retries, and nothing anywhere retries another way.
 
-WHERE THE VALUE IS READ. The user environment store (HKCU\\Environment) is the
+WHERE THE VALUE IS READ. The user environment store (HKCU\Environment) is the
 authority whenever it is readable, so DELETING the variable is a kill switch
 that also stops a long-lived parent (a loop controller, a supervisor) that
 inherited the value before it was deleted. The process environment is only the
@@ -87,7 +87,7 @@ class HeadlessRouteRefused(RuntimeError):
 
 
 def _read_user_var(name: str) -> Union[str, _Absent, None]:
-    """The value from HKCU\\Environment, None if absent there, or REGISTRY_ABSENT.
+    r"""The value from HKCU\Environment, None if absent there, or REGISTRY_ABSENT.
 
     REGISTRY_ABSENT means the store could not be opened (non-Windows, or no
     user hive loaded). Never raises.

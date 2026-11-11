@@ -145,12 +145,12 @@ _MAX_CHAMPION_LEN = 64
 
 
 def _clean_champion(value: Any) -> str | None:
-    """Return the stripped champion name, or None when absent or junk.
+    r"""Return the stripped champion name, or None when absent or junk.
 
     Junk = not a string, blank, a placeholder word, longer than
     ``_MAX_CHAMPION_LEN``, or holding a non-printable character. The
     printable test also refuses a lone surrogate (category Cs) from a
-    JSON ``\\ud800`` escape, which would make the sqlite3 bind raise
+    JSON ``\ud800`` escape, which would make the sqlite3 bind raise
     UnicodeEncodeError - not an sqlite3.Error, so it escaped the caller.
     """
     if not isinstance(value, str):

@@ -332,9 +332,9 @@ def _envelope_text(envelope: Any) -> str:
 
 
 def _first_json_object(text: str) -> dict[str, Any] | None:
-    """The first ``{...}`` in ``text`` that decodes as a JSON object.
+    r"""The first ``{...}`` in ``text`` that decodes as a JSON object.
 
-    The old ``\\{.*\\}`` DOTALL search spanned from the FIRST brace to the
+    The old ``\{.*\}`` DOTALL search spanned from the FIRST brace to the
     LAST, so prose braces on either side of the model's object made it
     undecodable and the raw JSON was shown as prose. A pathologically
     nested candidate (``RecursionError`` from the decoder) is skipped like

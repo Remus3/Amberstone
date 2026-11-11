@@ -1,8 +1,8 @@
-"""Control-character escaping for HTTP access-log records (RM-321).
+r"""Control-character escaping for HTTP access-log records (RM-321).
 
 ``BaseHTTPRequestHandler.log_message`` ends with
 ``message.translate(self._control_char_table)``, which maps C0, DEL and the C1
-range to ``\\xHH`` so a request target cannot inject terminal escapes into a
+range to ``\xHH`` so a request target cannot inject terminal escapes into a
 log a human later reads with ``cat`` / ``tail``. That table lives INSIDE the
 method, so every override of ``log_message`` silently loses it.
 
@@ -167,8 +167,8 @@ def scrub_log(text: str, table=_UNSET) -> str:
 
 
 def scrub_controls(text: str) -> str:
-    """Escape C0, DEL and C1 as ``\\xHH`` and the RM-825 extras and lone
-    surrogates as ``\\uHHHH``; leave every other character, backslashes
+    r"""Escape C0, DEL and C1 as ``\xHH`` and the RM-825 extras and lone
+    surrogates as ``\uHHHH``; leave every other character, backslashes
     included, as it is. Idempotent (see the module docstring)."""
     return text.translate(_CONTROLS_ONLY)
 

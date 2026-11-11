@@ -118,11 +118,11 @@ FROZEN_FILES = frozenset({
 
 
 def _detect_frozen_references(payload: dict[str, Any]) -> list[str]:
-    """Scan payload values for references to any frozen file path.
+    r"""Scan payload values for references to any frozen file path.
 
     Returns the list of frozen files mentioned - empty when none.
     Scans string/list/dict values recursively. Matches on normalized
-    forward-slash paths so ``app\\__init__.py`` and ``app/__init__.py``
+    forward-slash paths so ``app\__init__.py`` and ``app/__init__.py``
     both hit. Bounded scan depth prevents deep-nested payload runaway.
     """
     hits: list[str] = []

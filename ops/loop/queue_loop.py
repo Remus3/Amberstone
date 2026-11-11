@@ -490,10 +490,10 @@ def stop_reason(control_dir=None) -> str | None:
 
 
 def _append_line(path: Path, line: str) -> None:
-    """The raw O_APPEND write. Split out only so the serialised and the
+    r"""The raw O_APPEND write. Split out only so the serialised and the
     fail-open paths in `append_record` cannot drift apart.
 
-    newline="\\n" so the ledger stays LF on Windows. Python's text mode would
+    newline="\n" so the ledger stays LF on Windows. Python's text mode would
     otherwise translate to CRLF, which silently changes byte counts and makes
     the file disagree with every other .jsonl in this tree (memory
     reference_windows_write_text_crlf_byte_count).

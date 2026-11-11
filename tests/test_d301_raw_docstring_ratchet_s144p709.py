@@ -8,6 +8,13 @@ backslash: the raw form drops each doubling, so the evaluated docstring is byte-
 token, and ``ast.dump`` of the whole module is equal). Docstrings that hold a real escape (a newline escape meant
 as a newline) are NOT converted by this recipe: they need a per-site decision.
 
+Second slice (same recipe, same equality checks): nine more production modules (core log_scrub, prompt_sanitize and
+vision_token, lcu_postgame_collector, ops/loop headless_env and queue_loop, agents agent1_lead scheduler, agent2_backend
+game_ingest and agent7_context input_parser) drop 13 sites, leaving 209 in 176 files. core/ports.py is deliberately NOT
+converted: its raw form would spell a drive-rooted path with a single backslash in a tracked line, which the
+pre-push sibling sweep may read as a path (not measured either way); it stays in the baseline until the
+sentence is reworded without a drive-rooted path.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -35,23 +42,14 @@ _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks.
 _BASELINE = {
     "agents/agent0_gatekeeper/evaluator.py": 3,
-    "agents/agent1_lead/scheduler.py": 1,
-    "agents/agent2_backend/game_ingest.py": 1,
     "agents/agent3_testing/suite/test_agent0.py": 1,
-    "agents/agent7_context/input_parser.py": 1,
     "agents/daemon_slayer/_crit_conversion_overrides.py": 1,
     "agents/daemon_slayer/tests/test_roster_key_id_only_contract_rm330.py": 1,
-    "core/log_scrub.py": 2,
     "core/ports.py": 1,
-    "core/prompt_sanitize.py": 3,
-    "core/vision_token.py": 1,
     "dashboard/routes_vision_calibrator.py": 1,
     "docs/_rescore/tally.py": 1,
     "docs/_rsc_score/calibrate.py": 1,
     "docs/_rsc_score/calibrate_rep.py": 1,
-    "lcu/lcu_postgame_collector.py": 1,
-    "ops/loop/headless_env.py": 2,
-    "ops/loop/queue_loop.py": 1,
     "ops/migrate/e_move_helpers.py": 1,
     "ops/rc_supervisor.py": 1,
     "ops/rc_transactional_deploy.py": 1,
