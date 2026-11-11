@@ -272,7 +272,7 @@ class ServerRouteCooldownTests(unittest.TestCase):
         try:
             urlopen(f"{cls.BASE_URL}/health", timeout=2).read()
         except Exception as e:  # pragma: no cover - env-dependent
-            raise unittest.SkipTest(f"DS server unavailable: {e}")
+            raise unittest.SkipTest(f"DS server unavailable: {e}") from e
 
     def _ability_dps_spell(self, champion: str, key: str, level: int = 11):
         req = Request(

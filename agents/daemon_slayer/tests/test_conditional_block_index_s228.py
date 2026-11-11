@@ -559,7 +559,7 @@ class ServerRouteConditionalS228Tests(unittest.TestCase):
         try:
             urlopen(f"{cls.BASE_URL}/health", timeout=2).read()
         except Exception as e:  # pragma: no cover - env-dependent
-            raise unittest.SkipTest(f"DS server unavailable: {e}")
+            raise unittest.SkipTest(f"DS server unavailable: {e}") from e
 
     def _spell(self, champion: str, key: str, **extra):
         body = {

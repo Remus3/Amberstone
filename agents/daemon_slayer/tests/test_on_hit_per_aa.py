@@ -178,7 +178,7 @@ class ServerDpsRouteTests(unittest.TestCase):
         try:
             urlopen(f"{cls.BASE_URL}/health", timeout=2).read()
         except Exception as e:  # pragma: no cover - env-dependent
-            raise unittest.SkipTest(f"DS server unavailable: {e}")
+            raise unittest.SkipTest(f"DS server unavailable: {e}") from e
 
     def _post(self, path: str, body: dict) -> dict:
         req = Request(

@@ -435,7 +435,7 @@ class ServerRouteSumOfBlocksTests(unittest.TestCase):
         try:
             urlopen(f"{cls.BASE_URL}/health", timeout=2).read()
         except Exception as e:  # pragma: no cover - env-dependent
-            raise unittest.SkipTest(f"DS server unavailable: {e}")
+            raise unittest.SkipTest(f"DS server unavailable: {e}") from e
 
     def _ability_dps(self, champion: str, **extra) -> dict:
         body = {
