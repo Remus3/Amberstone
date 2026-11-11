@@ -1,4 +1,4 @@
-"""Remap abbreviated commit-SHA citations in authored docs after a history rewrite.
+r"""Remap abbreviated commit-SHA citations in authored docs after a history rewrite.
 
 `git filter-repo` rewrites every commit id in the repository. Any doc that
 cites a SHA is therefore stale the instant the rewrite lands - and this repo
@@ -26,7 +26,7 @@ Design notes worth keeping:
 - Dry run is the default. `--apply` is required to write.
 
 Usage:
-    python tools/rewrite_sha_citations.py --map .git/filter-repo/commit-map \\
+    python tools/rewrite_sha_citations.py --map .git/filter-repo/commit-map \
         docs/LEDGER.md docs/ORCHESTRATION_PLAN.md
     python tools/rewrite_sha_citations.py --map <path> --apply <files...>
 

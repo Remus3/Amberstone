@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # arch: archive-split test-leaked rows out of a live shadow jsonl (data-fix doctrine) | section=tools | frozen=no
-"""Archive-split test-leaked rows out of a live ``data/*_shadow.jsonl``.
+r"""Archive-split test-leaked rows out of a live ``data/*_shadow.jsonl``.
 
 RM-859. RM-852 (35b2524f3) attributed 669 enemy-less Kai'Sa rows in the live
 ``data/aram_coach_shadow.jsonl`` to build_state test harnesses and excluded
@@ -36,8 +36,8 @@ shadow writer is gated on a live tick - and on Windows a writer holding the
 file open makes the replace fail and retry.
 
 USAGE
-    python tools/shadow_archive_split.py --live data/aram_coach_shadow.jsonl \\
-        --archive data/aram_coach_rm859_test_leak_2026-06_2026-09_shadow.jsonl \\
+    python tools/shadow_archive_split.py --live data/aram_coach_shadow.jsonl \
+        --archive data/aram_coach_rm859_test_leak_2026-06_2026-09_shadow.jsonl \
         [--dry-run] [--json]
 
 There is no default live or archive path on purpose: a test cannot reach the

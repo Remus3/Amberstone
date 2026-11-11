@@ -1,4 +1,4 @@
-"""gated_vision_pillow.py - which Pillow the RUNNING :8889 vision process holds.
+r"""gated_vision_pillow.py - which Pillow the RUNNING :8889 vision process holds.
 
 The hand-off live read-back S6 asks whether vision decodes a live frame under
 Pillow 13 (`cef8bfd22` moved the pin to 13.0.0). `tools/gated_frame_readback.py`
@@ -9,7 +9,7 @@ from the vision process itself, without touching it:
 
 1. The process listening on ``127.0.0.1:8889`` (pid, interpreter, start time).
 2. Its MAPPED modules (``psutil.Process.memory_maps``): a mapped
-   ``PIL\\_imaging*.pyd`` means Pillow is imported IN that process. Every
+   ``PIL\_imaging*.pyd`` means Pillow is imported IN that process. Every
    ``from PIL import ...`` in ``vision_server/`` sits inside a function, so the
    module is absent until a capture, a decode, an OCR crop or a header-only
    read (``/upload-frame``, ``/vision``) runs. Loaded is not "decoded".

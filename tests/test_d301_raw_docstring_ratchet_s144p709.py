@@ -85,6 +85,18 @@ modules, and scripts precommit_pycompile, repair_tft_match_rows, install_hooks a
 76 files. The remaining test_stop_claim_gate and test_xdist_suite_fragments modules, tests/phase7_polish/test_wakeup_prune and the
 drive-letter, UNC and real-escape modules stay for per-site decisions.
 
+Thirteenth slice (same recipe): ten tools modules (bootstrap_env_check, dev_cli, run_phase2_perf, run_phase2_smoke and
+run_phase3_snapshot_regressions, whose docstrings spell a relative tools-backslash-name.cmd run line, shadow_archive_split and
+rewrite_sha_citations, whose usage lines end in a doubled-backslash line continuation, gated_vision_pillow, precommit_gate, which spells
+NUL separators as backslash-zero runs, and credential_patterns) drop 10 sites, leaving 79 in 66 files. A scan of the other flagged
+modules with a conversion script that refuses an odd backslash run (a real escape), a drive-letter, UNC or percent-variable path, a
+non-ASCII or CRLF file and any file another lane branch changes found these convertible and left for later slices: tests
+phase7_polish/test_wakeup_prune, test_rm876_structural_mount_spellings, test_tools_ascii_hygiene, test_xdist_suite_fragments_s144q33,
+test_ds_file_line_cites_af_s144d33, agents agent3_testing test_agent0, scripts rewind_scraper, tft local_player and sources eog_file, and tools
+ascii_escape_py, backfill_match_ingest_misattribution, build_python_embed, ci_impact_selector, daemon_slayer_wiki_ability_extract,
+gated_g5_focus_layout, gated_rm881_duo_lobby, inbox_responder_exec, live_write_tracer, session_checklist, sibling_name_sweep and
+slice_orchestrator.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -155,31 +167,21 @@ _BASELINE = {
     "tft/sources/eog_file.py": 1,
     "tools/ascii_escape_py.py": 1,
     "tools/backfill_match_ingest_misattribution.py": 1,
-    "tools/bootstrap_env_check.py": 1,
     "tools/build_python_embed.py": 1,
     "tools/ci_impact_selector.py": 1,
-    "tools/credential_patterns.py": 1,
     "tools/daemon_slayer_wiki_ability_extract.py": 1,
-    "tools/dev_cli.py": 1,
     "tools/ds_matchdb_mcp_server.py": 1,
     "tools/gated_g5_focus_layout.py": 1,
     "tools/gated_rm881_duo_lobby.py": 1,
-    "tools/gated_vision_pillow.py": 1,
     "tools/inbox_responder_exec.py": 2,
     "tools/keybind_listener.py": 1,
     "tools/live_write_tracer.py": 1,
     "tools/phase_watcher.py": 1,
-    "tools/precommit_gate.py": 1,
     "tools/repair_mojibake.py": 1,
-    "tools/rewrite_sha_citations.py": 1,
     "tools/run_packaged_smoke.py": 1,
-    "tools/run_phase2_perf.py": 1,
-    "tools/run_phase2_smoke.py": 1,
-    "tools/run_phase3_snapshot_regressions.py": 1,
     "tools/scheduled_boot_verify.py": 1,
     "tools/screen_agent.py": 1,
     "tools/session_checklist.py": 1,
-    "tools/shadow_archive_split.py": 1,
     "tools/sibling_name_sweep.py": 2,
     "tools/slice_orchestrator.py": 1,
     "tools/start_daemon_slayer.py": 1,

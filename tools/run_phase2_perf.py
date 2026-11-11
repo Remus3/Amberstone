@@ -1,4 +1,4 @@
-"""
+r"""
 tools/run_phase2_perf.py
 Phase 2 Step 4 / 4.1 -- Deterministic local performance/latency probe.
 
@@ -6,7 +6,7 @@ Usage (from project root):
     python tools/run_phase2_perf.py
 
 Or via wrapper:
-    tools\\run_phase2_perf.cmd
+    tools\run_phase2_perf.cmd
 
 Measures the highest-value hot paths using fixtures/fakes.
 No live Riot API, no Anthropic API, no Tk, no internet required.

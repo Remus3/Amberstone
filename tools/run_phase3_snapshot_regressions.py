@@ -1,4 +1,4 @@
-"""
+r"""
 tools/run_phase3_snapshot_regressions.py
 Phase 3 Step 2 -- Deterministic snapshot regression harness.
 
@@ -6,7 +6,7 @@ Usage (from project root):
     python tools/run_phase3_snapshot_regressions.py
 
 Or via wrapper:
-    tools\\run_phase3_snapshot_regressions.cmd
+    tools\run_phase3_snapshot_regressions.cmd
 
 No live Riot API, Anthropic API, Tk, or internet required.
 No live project artifact mutation.

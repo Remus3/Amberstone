@@ -1,4 +1,4 @@
-"""
+r"""
 tools/dev_cli.py
 Amberstone - local developer/operator CLI.
 
@@ -6,7 +6,7 @@ Usage (from project root):
     python tools/dev_cli.py <subcommand> [options]
 
 Or via wrapper:
-    tools\\dev_cli.cmd <subcommand> [options]
+    tools\dev_cli.cmd <subcommand> [options]
 
 Subcommands:
     status          Print environment diagnostics (read-only)

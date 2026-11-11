@@ -276,10 +276,10 @@ def _staged_added(root: str) -> dict[str, dict]:
 
 
 def _staged_new_paths(root: str) -> list[str]:
-    """Paths this commit ADDS to the index: added, copied, and rename targets.
+    r"""Paths this commit ADDS to the index: added, copied, and rename targets.
 
-    Parsed from `git diff --cached --name-status -z`: `X\\0path\\0` per record,
-    `R<n>\\0old\\0new\\0` / `C<n>\\0src\\0dst\\0` for renames and copies. NO
+    Parsed from `git diff --cached --name-status -z`: `X\0path\0` per record,
+    `R<n>\0old\0new\0` / `C<n>\0src\0dst\0` for renames and copies. NO
     _skippable filter - docs/_archive/ is exactly where the 131-char copy
     landed (9e5386aa1). Deletes and in-place edits are never new paths, so
     removing an over-long path is never blocked. Stops at the first record that

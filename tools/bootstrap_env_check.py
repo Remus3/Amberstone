@@ -1,4 +1,4 @@
-"""
+r"""
 tools/bootstrap_env_check.py
 Amberstone -- Environment/bootstrap diagnostic.
 Phase 3 Step 3 / Phase 4 Step 1 / Phase 5 Step 1 update.
@@ -7,7 +7,7 @@ Usage (from any directory):
     python tools/bootstrap_env_check.py
 
 Or via wrapper:
-    tools\\bootstrap_env_check.cmd
+    tools\bootstrap_env_check.cmd
 
 Reports:
   - Resolved project root

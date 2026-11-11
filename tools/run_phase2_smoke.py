@@ -1,4 +1,4 @@
-"""
+r"""
 tools/run_phase2_smoke.py
 One-command entry point for the Phase 2 deterministic smoke harness.
 
@@ -6,7 +6,7 @@ Usage (from project root):
     python tools/run_phase2_smoke.py
 
 Or via the wrapper:
-    tools\\run_phase2_smoke.cmd
+    tools\run_phase2_smoke.cmd
 
 Returns 0 on all tests passing, nonzero on any failure.
 

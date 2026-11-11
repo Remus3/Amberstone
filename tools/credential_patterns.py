@@ -321,11 +321,11 @@ def _wrapped_blocks(lines: list[str]) -> list[tuple[int, int, str]]:
 
 
 def scan_text(text: str) -> list[Finding]:
-    """Scan `text`. Returns line/class/arm records only - never a value.
+    r"""Scan `text`. Returns line/class/arm records only - never a value.
 
     The per-line arm is run as ONE pass over the whole buffer, not one regex
     call per line: no family here can span a newline (every whitespace class
-    in `_FAMILIES` is a literal space, `[ \\t]`, or excludes `\\s`), so the two
+    in `_FAMILIES` is a literal space, `[ \t]`, or excludes `\s`), so the two
     are equivalent. The prefilter then drops every family whose trigger
     literals are absent. Measured on a clean 1 MB buffer: 314 ms for the naive
     combined sweep, 18 ms for this path.
