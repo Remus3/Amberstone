@@ -51,19 +51,21 @@ _STAGE_INDEX: dict[str, int] = {"EARLY": 0, "MID": 1, "LATE": 2}
 
 # Scaling-kind -> weight. Hand-authored, operator-tunable. Five tiers by how
 # decisively the mechanism bends a champion's power curve:
-#   1.00 INFINITE_STACK  - unbounded permanent growth (Veigar AP / Nasus Q /
-#                          Senna souls / Thresh / Cho'Gath / Sion / Kindred);
+#   1.00 INFINITE_STACK  - unbounded permanent growth (Veigar P AP / Nasus Q /
+#                          Senna P Mist / Thresh P souls / Cho'Gath R health);
 #                          the strongest scaling identity, never caps.
 #   0.80 FORM_SPIKE      - a level / ult-gated power jump that transforms the
-#                          kit (Kassadin R / Kayle forms / Jax R / Vladimir);
-#                          a discrete leap rather than a smooth ramp.
-#   0.80 RATIO_HYPERSCALE- item-ratio driven late dominance (Vayne %HP true /
-#                          Jinx + Kog'Maw AS / Karthus / Aurelion Sol); needs a
+#                          kit (Nasus R / Shyvana R Dragon Form / Kha'Zix R
+#                          evolutions / Yunara R); a discrete leap rather than
+#                          a smooth ramp.
+#   0.80 RATIO_HYPERSCALE- item-ratio driven late dominance (Vayne W true
+#                          damage / Kog'Maw W on-hit / Karthus Q+R); needs a
 #                          full build but then outscales.
 #   0.50 ITEM_RELIANT    - weak base, needs gold to function (most control
 #                          mages / immobile ADCs); scales but not a hypercarry.
 #   0.40 EARLY_FRONTLOAD - strong base stats / low-CD lane pressure that DECAYS
-#                          (Renekton / Draven / Pantheon / Lee Sin / Elise);
+#                          (Renekton BASE / Draven BASE / Pantheon BASE / Lee
+#                          Sin BASE / Elise BASE);
 #                          a NEGATIVE-trajectory signal.
 _SCALING_KIND_WEIGHT: dict[str, float] = {
     "INFINITE_STACK": 1.0,

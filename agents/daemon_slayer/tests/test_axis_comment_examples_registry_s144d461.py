@@ -22,6 +22,33 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
   check it; it is the W row.
 * S144-D-465: this guard. Every example must name a slot, and every
   (champion, slot) must hold a row of the kind it is listed under.
+* S144-D-466: a capitalised word before a slot letter that the roster cannot
+  resolve (a misspelt "Poppyy R") fails instead of dropping out of the parse.
+* S144-D-472c (waveclear ``_WAVECLEAR_KIND_WEIGHT`` comment): FULL_AOE named
+  Anivia E (a SINGLE_TARGET row); AOE_DOT named Rumble E and Swain W (a
+  SINGLE_TARGET and a FULL_AOE row) and slot-less Heimerdinger turrets;
+  MULTI_HIT named Viktor (no MULTI_HIT row); CLEAVE_AA named Tristana E (a
+  FULL_AOE row); SINGLE_TARGET named Zed (no SINGLE_TARGET row).
+* S144-D-472d (threatrange ``_THREATRANGE_BAND_WEIGHT`` comment): LONG named
+  Morgana Q, Lux E and Caitlyn Q (ARTILLERY rows) and Jhin (no LONG row);
+  SHORT now names only casts whose reach fits its ~300-500 text.
+* S144-D-472e (scaling ``_SCALING_KIND_WEIGHT`` comment): every example now
+  names its slot; Kayle drops out of FORM_SPIKE (the row sits on R, the kit's
+  forms are the passive) and Sion out of INFINITE_STACK (the row sits on P,
+  the kit's stacking health is W Soul Furnace).
+* S144-D-472f: the waveclear / threatrange / scaling comments join this guard
+  (the objdamage comment joins with its own slice, S144-D-472b).
+* S144-D-474 (waveclear docstring): Zed was listed as a low-score champion
+  who "must last-hit one minion at a time", but Zed holds two MULTI_HIT rows
+  and scores above the roster median (52nd percentile at ENGINE 1.291.0).
+  The waveclear / threatrange docstring high lists must score above the
+  roster median and the low lists below it; the scaling docstring
+  hypercarries must slope up and the lane bullies down.
+
+Every example in those three comments was also read against the 16.22.1 kit
+text (``champion_abilities.json``): the guard checks the registry kind, the
+kit read keeps an example whose slot holds the row but whose kit text says
+otherwise out of the comment.
 
 Names map through the shipped patch ``champions.json`` (display name and id),
 so "Tahm Kench" and "Jarvan IV" resolve; nothing is copied from the registry.
@@ -33,7 +60,14 @@ import re
 import unittest
 from pathlib import Path
 
-from agents.daemon_slayer import allyamp, mobility, zonecontrol
+from agents.daemon_slayer import (
+    allyamp,
+    mobility,
+    scaling,
+    threatrange,
+    waveclear,
+    zonecontrol,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _PATCH_ROOT = _REPO_ROOT / "data" / "daemon_slayer"
@@ -59,6 +93,9 @@ _NAME = (
 )
 _NAME_RE = re.compile(_NAME)
 _SLOT_AFTER = re.compile(r" (" + _SLOTS + r")(?![A-Za-z])")
+# Any capitalised word before a slot letter: a name the roster cannot resolve
+# must fail loudly, never drop out of the parsed set.
+_LOOSE = re.compile(r"(?<![A-Za-z'.])([A-Z][A-Za-z']+) (" + _SLOTS + r")(?![A-Za-z])")
 
 
 def _flat(text: str) -> str:
@@ -69,12 +106,17 @@ def _examples(text: str) -> list[tuple[str, str]]:
     """Every roster name in ``text`` with its slot(s); a slot-less name fails."""
     flat = _flat(text)
     out: list[tuple[str, str]] = []
+    spans = []
     for m in _NAME_RE.finditer(flat):
         slot = _SLOT_AFTER.match(flat, m.end())
         if not slot:
             raise AssertionError(f"example {m.group(1)!r} names no slot in {flat!r}")
+        spans.append((m.start(), slot.end()))
         for s in slot.group(1).split("+"):
             out.append((_ROSTER[m.group(1)], s))
+    for loose in _LOOSE.finditer(flat):
+        if not any(a <= loose.start() and loose.end() <= b for a, b in spans):
+            raise AssertionError(f"unresolved champion name {loose.group(1)!r} in {flat!r}")
     return out
 
 
@@ -86,7 +128,7 @@ def _block(src: str, start: str, stop: str) -> str:
 
 
 def _kind_sections(block: str, kinds: tuple[str, ...]) -> dict[str, str]:
-    heads = list(re.finditer(r"#\s+[\d.]+ (" + "|".join(kinds) + r")\s+-", block))
+    heads = list(re.finditer(r"#\s+[\d.]+ (" + "|".join(kinds) + r")\s*-", block))
     if {h.group(1) for h in heads} != set(kinds):
         raise AssertionError(f"kind sections {[h.group(1) for h in heads]} != {kinds}")
     out = {}
@@ -96,8 +138,10 @@ def _kind_sections(block: str, kinds: tuple[str, ...]) -> dict[str, str]:
     return out
 
 
-def _kinds_at(registry: dict, champ: str, slot: str, attr: str = "source") -> set[str]:
-    return {e.kind for e in registry.get(champ, ()) if getattr(e, attr) == slot}
+def _kinds_at(
+    registry: dict, champ: str, slot: str, attr: str = "source", kind_attr: str = "kind",
+) -> set[str]:
+    return {getattr(e, kind_attr) for e in registry.get(champ, ()) if getattr(e, attr) == slot}
 
 
 def _paren_names(text: str) -> list[str]:
@@ -137,13 +181,15 @@ _ZC_KINDS = ("TERRAIN", "FIELD", "TRAP", "SUMMON", "DISPLACE")
 _AA_KINDS = ("PROTECT", "SHIELD", "HEAL", "STEROID", "HASTE")
 
 
-def _mismatches(sections: dict[str, str], registry: dict) -> list[str]:
+def _mismatches(
+    sections: dict[str, str], registry: dict, kind_attr: str = "kind",
+) -> list[str]:
     bad = []
     for kind, text in sections.items():
         for champ, slot in _examples(text):
-            if kind not in _kinds_at(registry, champ, slot):
-                held = sorted(_kinds_at(registry, champ, slot)) or "no row"
-                bad.append(f"{kind}: {champ} {slot} holds {held}")
+            held = _kinds_at(registry, champ, slot, kind_attr=kind_attr)
+            if kind not in held:
+                bad.append(f"{kind}: {champ} {slot} holds {sorted(held) or 'no row'}")
     return bad
 
 
@@ -151,6 +197,21 @@ class ParserSelfChecks(unittest.TestCase):
     def test_slotless_example_fails(self):
         with self.assertRaises(AssertionError):
             _examples("# (Heimerdinger Q turrets / Elise spiders)")
+
+    def test_unresolved_name_before_a_slot_fails(self):
+        with self.assertRaises(AssertionError):
+            _examples("# (Poppyy R / Singed Q)")
+        with self.assertRaises(AssertionError):
+            _examples("# (Zyra W plants / Kogmaww W)")
+        self.assertEqual(
+            _examples("# (Miss Fortune E / Master Yi E / Kog'Maw W on-hit / Veigar P AP)"),
+            [("MissFortune", "E"), ("MasterYi", "E"), ("KogMaw", "W"), ("Veigar", "P")],
+        )
+
+    def test_band_attribute_is_read(self):
+        planted = {"LONG": "(Morgana Q / Ahri Q)"}
+        bad = _mismatches(planted, threatrange._THREATRANGE_REGISTRY, kind_attr="band")
+        self.assertEqual(bad, ["LONG: Morgana Q holds ['ARTILLERY']"])
 
     def test_display_names_and_joined_slots_resolve(self):
         self.assertEqual(
@@ -249,6 +310,125 @@ class MobilityComments(unittest.TestCase):
             ]
             self.assertTrue(rows, f"{champ} {slot}")
             self.assertTrue(all(e.duration_s == 0.0 for e in rows), f"{champ} {slot}")
+
+
+_WC_SRC = Path(waveclear.__file__).read_text(encoding="utf-8")
+_TR_SRC = Path(threatrange.__file__).read_text(encoding="utf-8")
+_SC_SRC = Path(scaling.__file__).read_text(encoding="utf-8")
+
+# (source, start marker, stop marker, kinds, registry, kind attribute,
+#  kinds whose comment is prose only)
+_FULL_ROSTER_AXES = {
+    "waveclear": (
+        _WC_SRC, "# Wave-clear-kind -> weight.", "_WAVECLEAR_KIND_WEIGHT: dict",
+        ("FULL_AOE", "AOE_DOT", "MULTI_HIT", "CLEAVE_AA", "SINGLE_TARGET"),
+        waveclear._WAVECLEAR_REGISTRY, "kind", (),
+    ),
+    "threatrange": (
+        _TR_SRC, "# Reach-band -> weight.", "_THREATRANGE_BAND_WEIGHT: dict",
+        ("GLOBAL", "ARTILLERY", "LONG", "MEDIUM", "SHORT", "MELEE"),
+        threatrange._THREATRANGE_REGISTRY, "band", (),
+    ),
+    "scaling": (
+        _SC_SRC, "# Scaling-kind -> weight.", "_SCALING_KIND_WEIGHT: dict",
+        ("INFINITE_STACK", "FORM_SPIKE", "RATIO_HYPERSCALE", "ITEM_RELIANT", "EARLY_FRONTLOAD"),
+        scaling._SCALING_REGISTRY, "kind", ("ITEM_RELIANT",),
+    ),
+}
+
+
+class FullRosterAxisComments(unittest.TestCase):
+    """S144-D-472f: the per-(champion, source) axes with a kind comment."""
+
+    def sections(self, axis: str) -> dict[str, str]:
+        src, start, stop, kinds = _FULL_ROSTER_AXES[axis][:4]
+        return _kind_sections(_block(src, start, stop), kinds)
+
+    def test_every_example_holds_a_row_of_its_kind(self):
+        for axis, spec in _FULL_ROSTER_AXES.items():
+            registry, kind_attr = spec[4], spec[5]
+            with self.subTest(axis=axis):
+                self.assertEqual(_mismatches(self.sections(axis), registry, kind_attr), [])
+
+    def test_every_kind_names_examples(self):
+        for axis, spec in _FULL_ROSTER_AXES.items():
+            prose_only = spec[6]
+            for kind, text in self.sections(axis).items():
+                with self.subTest(axis=axis, kind=kind):
+                    if kind in prose_only:
+                        self.assertEqual(_examples(text), [])
+                    else:
+                        self.assertTrue(_examples(text))
+
+
+def _score_lists(src: str) -> tuple[list[str], list[str]]:
+    doc = src.split('"""')[1]
+    found = re.search(r";\s+a\s+low\s+score\s+means", doc)
+    if not found:
+        raise AssertionError("docstring has no '; a low score means' clause")
+    high = _block(doc, "A high score means", found.group(0))
+    low = doc[found.start():doc.index("\n\n", found.start())]
+    return _paren_names(high), _paren_names(low)
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2
+
+
+class DocstringScoreLists(unittest.TestCase):
+    """S144-D-474: docstring example champions score the way the prose says."""
+
+    def _check(self, src: str, registry: dict, score) -> None:
+        median = _median([score(c) for c in registry])
+        high, low = _score_lists(src)
+        self.assertGreaterEqual(len(high), 5)
+        self.assertGreaterEqual(len(low), 3)
+        for champ in high:
+            self.assertGreater(score(champ), median, champ)
+        for champ in low:
+            self.assertLess(score(champ), median, champ)
+
+    def test_waveclear_high_and_low_lists(self):
+        self._check(
+            _WC_SRC, waveclear._WAVECLEAR_REGISTRY,
+            lambda c: waveclear.compute_waveclear(c).waveclear_score,
+        )
+
+    def test_threatrange_high_and_low_lists(self):
+        self._check(
+            _TR_SRC, threatrange._THREATRANGE_REGISTRY,
+            lambda c: threatrange.compute_threatrange(c).threatrange_score,
+        )
+
+    def test_scaling_hypercarries_and_bullies(self):
+        doc = _flat(_SC_SRC.split('"""')[1])
+        up = _paren_names(_block(doc, "late-game hypercarry", "scores a high late power"))
+        down = _paren_names(_block(doc, "early-lane bully", "scores a high early power"))
+        self.assertGreaterEqual(len(up), 5)
+        self.assertGreaterEqual(len(down), 5)
+        late_median = _median(
+            [scaling.compute_scaling(c).late_power for c in scaling._SCALING_REGISTRY]
+        )
+        for champ in up:
+            result = scaling.compute_scaling(champ)
+            self.assertGreater(result.scaling_slope, 0.0, champ)
+            self.assertGreater(result.late_power, late_median, champ)
+        for champ in down:
+            result = scaling.compute_scaling(champ)
+            self.assertLess(result.scaling_slope, 0.0, champ)
+            self.assertGreater(result.early_power, result.late_power, champ)
+
+    def test_planted_low_example_is_caught(self):
+        planted = _WC_SRC.replace("(Vayne / Draven / Warwick /", "(Ziggs / Draven / Warwick /")
+        with self.assertRaises(AssertionError):
+            self._check(
+                planted, waveclear._WAVECLEAR_REGISTRY,
+                lambda c: waveclear.compute_waveclear(c).waveclear_score,
+            )
 
 
 if __name__ == "__main__":

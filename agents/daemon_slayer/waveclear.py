@@ -11,8 +11,8 @@ this one scores throughput against a wave of minions).
 A high score means decisive, low-cost, ranged wave-clear that lets a champion
 shove and roam / recall / contest an objective on tempo (Ziggs / Sivir / Brand /
 Karthus / Lux / Miss Fortune); a low score means a champion who must last-hit
-one minion at a time and concedes lane priority (Zed / Talon / Camille / most
-single-target assassins).
+one minion at a time and concedes lane priority (Vayne / Draven / Warwick /
+Talon / Camille / most single-target assassins).
 
 Purely ADDITIVE: a new standalone scorer and a new ``/waveclear`` route. It reads
 no existing scorer and is read by none, so every existing route is byte-identical
@@ -48,21 +48,21 @@ _SOURCE_ORDER = ("P", "Q", "W", "E", "R", "BASE")
 # Wave-clear-kind -> weight. Hand-authored, operator-tunable. Five tiers by how
 # decisively the mechanism removes a wave:
 #   1.00 FULL_AOE      - one cast clears (or near-clears) the whole caster wave
-#                        on a repeatable CD (Ziggs Q / Lux E / Brand / Morgana W
-#                        / Miss Fortune E / Sivir Q / Anivia E); the strongest
-#                        shove identity.
+#                        on a repeatable CD (Ziggs Q / Lux E / Brand W / Xerath
+#                        W / Annie W / Veigar W / Sivir Q); the strongest shove
+#                        identity.
 #   0.85 AOE_DOT       - persistent ground AoE / damage-over-time that clears
-#                        over ~1-2s (Malzahar E / Singed Q / Rumble E / Swain W /
-#                        Zyra / Heimerdinger turrets); clears but on a beat.
+#                        over ~1-2s (Singed Q / Cassiopeia W / Karthus E /
+#                        Amumu W / Anivia R); clears but on a beat.
 #   0.60 MULTI_HIT     - hits several minions but not the whole wave or needs aim
-#                        / setup (Orianna Q+W / Syndra / Viktor / Xerath /
-#                        Velkoz / Cassiopeia); good not great shove.
+#                        / setup (Orianna Q+W / Syndra W+E / Xerath Q / Vel'Koz
+#                        Q+E); good not great shove.
 #   0.50 CLEAVE_AA     - auto-attack cleave / reset / bounce clear that needs AA
-#                        windup but is reliable (Sivir W / Tristana E reset /
-#                        Shyvana / Belveth / Kayle E / Whirlwind cleave).
+#                        windup but is reliable (Sivir W bounce / Malphite W
+#                        cone / Nocturne P circle slash).
 #   0.25 SINGLE_TARGET - must clear one minion at a time, concedes lane priority
-#                        (most assassins / single-target bruisers - Zed / Talon /
-#                        Camille / Master Yi early); a LOW-tempo signal.
+#                        (most assassins / single-target bruisers - Talon Q /
+#                        Camille Q / Master Yi E); a LOW-tempo signal.
 _WAVECLEAR_KIND_WEIGHT: dict[str, float] = {
     "FULL_AOE": 1.0,
     "AOE_DOT": 0.85,

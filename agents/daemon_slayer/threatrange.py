@@ -51,21 +51,24 @@ _SOURCE_ORDER = ("P", "Q", "W", "E", "R", "BASE")
 # the threatening mechanism reaches (League range units in the gloss):
 #   1.10 GLOBAL    - cross-map / screens-away, a threat from the other side of
 #                    the map (Ezreal R / Jinx R / Ashe R / Draven R / Senna R /
-#                    Karthus R / TwistedFate R / Pantheon R); the longest reach.
+#                    Karthus R / Twisted Fate R / Pantheon R); the longest
+#                    reach.
 #   1.00 ARTILLERY - 1000+ unit poke / siege, out-ranges everything on the rift
-#                    (Xerath Q/W/R / Ziggs Q/R / Velkoz / Lux Q/R / Nidalee Q /
-#                    Caitlyn R / Jayce Q / Varus Q); the siege identity.
+#                    (Xerath Q+W / Vel'Koz Q / Lux Q+E / Nidalee Q / Caitlyn Q
+#                    / Jayce Q / Varus Q); the siege identity.
 #   0.75 LONG      - ~700-1000, most skillshot mages + long-range ADC autos
-#                    (Morgana Q / Lux E / Brand / Orianna / Ahri Q / Caitlyn Q /
-#                    Senna / Jhin); reaches well past a screen-edge fight.
+#                    (Morgana W / Brand W / Orianna Q / Ahri Q / Caitlyn W);
+#                    reaches well past a screen-edge fight.
 #   0.50 MEDIUM    - ~500-700, standard caster range / short ADC autos / point-
-#                    blank-ish casts (Syndra / Annie / Viktor / Twitch / Kaisa).
+#                    blank-ish casts (Annie Q / Viktor Q / Twitch BASE / Kai'Sa
+#                    BASE).
 #   0.30 SHORT     - ~300-500, melee-extended: dash-in casts, short pokes, a
-#                    bruiser Q that out-reaches an auto (Renekton / Riven /
-#                    Katarina / Camille / Irelia).
+#                    bruiser Q that out-reaches an auto (Renekton Q / Darius Q
+#                    / Poppy E / Sett E / Camille R).
 #   0.15 MELEE     - <300, must be in melee range to threaten anything at all
-#                    (Garen / MasterYi / Udyr / Warwick / Olaf / most juggernauts
-#                    and melee assassins); a LOW-reach signal.
+#                    (Garen BASE / Master Yi BASE / Udyr BASE / Warwick BASE /
+#                    Olaf BASE / most juggernauts and melee assassins); a
+#                    LOW-reach signal.
 _THREATRANGE_BAND_WEIGHT: dict[str, float] = {
     "GLOBAL": 1.1,
     "ARTILLERY": 1.0,
