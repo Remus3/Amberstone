@@ -134,6 +134,9 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
   comma (Evelynn P); (b) a plural duration ("on a 3 seconds cooldown") names
   a state; (c) a space before the comma ("cooldown , reduced") changes
   nothing.
+* S144-D-500: (a) a state names one cooldown, so "on cooldowns" no longer
+  hides the cooldowns a cut acts on; (b) a state duration is one well-formed
+  number, so "on a 1.5.5 second cooldown" names no state.
 
 Every example in those comments was also read against the 16.22.1 kit
 text (``champion_abilities.json``): the guard checks the registry kind, the
@@ -536,11 +539,16 @@ _CUT = rf"(?:{_REDUCE}|\brefund(?:s|ed|ing)?\b|\bhalv(?:e[sd]?|ing)\b)"
 # order never reads past one. S144-D-497 (b): a spaced duration ("on a 3
 # second cooldown") is one too. S144-D-498, decided: so is a "static",
 # "global" or "shared" cooldown, like "full". S144-D-499 (b), decided: so is a
-# plural duration ("on a 3 seconds cooldown").
+# plural duration ("on a 3 seconds cooldown"). S144-D-500 (a), decided: a
+# state names one cooldown, so "on cooldowns" ("Reduces the time remaining on
+# cooldowns") is the object of a cut, not a state. (b), decided: the duration
+# is one well-formed number ("3", "1.5", ".5"); a malformed one ("1.5.5")
+# names no state.
 _STATE_COOLDOWN = (
     r"\b(?:on|off)\s+(?:(?:a|an|the|its|his|her|their|full|static|global|shared"
-    r"|[\d.]+(?:-|\s+)seconds?)\s+)*"
+    r"|(?:\d+(?:\.\d+)?|\.\d+)(?:-|\s+)seconds?)\s+)*"
     + _COOLDOWN.pattern
+    + r"\b"
 )
 # S144-D-494, decided: in the reverse order the cooldown is the subject of the
 # cut. The verb follows it directly ("cooldown is reduced", "cooldown, reduced")
@@ -577,18 +585,29 @@ _COOLDOWN_SUBJECT = (
 # point each), or a failing search backtracks exponentially over a run of
 # them.
 _SENTENCE_START = r"(?:^|(?<=\.)(?<!\bDr\.)(?!\d))"
-_SUBJECT_LEAD = (
-    rf"(?:{_STATE_COOLDOWN}|{_COOLDOWN.pattern}"
-    rf"|(?!{_STATE_COOLDOWN}|{_COOLDOWN.pattern})(?:{_SPAN}|(?<!\d)(?<!\bDr)\.(?=\d)))*?"
-)
-_DUEL_KIT_WORDING = {
-    "RESET": re.compile(
+
+
+def _reset_wording(state: str) -> re.Pattern:
+    """The RESET kit wording over one state-cooldown pattern.
+
+    S144-D-500: one builder, so a live pin compares the guard with an earlier
+    state over the same subject and lead.
+    """
+    lead = (
+        rf"(?:{state}|{_COOLDOWN.pattern}"
+        rf"|(?!{state}|{_COOLDOWN.pattern})(?:{_SPAN}|(?<!\d)(?<!\bDr)\.(?=\d)))*?"
+    )
+    return re.compile(
         rf"\breset|\brecast"
-        rf"|{_CUT}(?:(?!{_STATE_COOLDOWN}){_SPAN})*{_COOLDOWN.pattern}"
-        rf"|{_SENTENCE_START}{_SUBJECT_LEAD}{_COOLDOWN_SUBJECT}"
-        rf"|{_STATE_COOLDOWN}\s*,\s+{_PARTICIPLE}\s+(?:to|by)\b",
+        rf"|{_CUT}(?:(?!{state}){_SPAN})*{_COOLDOWN.pattern}"
+        rf"|{_SENTENCE_START}{lead}{_COOLDOWN_SUBJECT}"
+        rf"|{state}\s*,\s+{_PARTICIPLE}\s+(?:to|by)\b",
         re.I,
-    ),
+    )
+
+
+_DUEL_KIT_WORDING = {
+    "RESET": _reset_wording(_STATE_COOLDOWN),
     # S144-D-483: "health" is not a heal.
     "DUELHEAL": re.compile(r"\bheal(?!th)|\bregenerat", re.I),
     "ENDURE": re.compile(
@@ -1212,7 +1231,11 @@ class FullRosterAxisComments(unittest.TestCase):
         # S144-D-499, verifier round 1: a run of plural cooldowns with no cut
         # once took seconds (two parses of "cooldowns" per word); every lead
         # unit keeps one parse.
-        for unit in ("cooldowns ", "Dr.5 ", "1.5 ", ".5 ", "on a .5 second cooldown "):
+        for unit in (
+            "cooldowns ", "Dr.5 ", "1.5 ", ".5 ", "on a .5 second cooldown ",
+            # S144-D-500: a plural and a malformed duration are no state.
+            "on cooldowns ", "on a 1.5.5 second cooldown ", "on a 12 second cooldown ",
+        ):
             with self.subTest(unit=unit):
                 text = "Q " + unit * 40 + "x."
                 started = time.perf_counter()
@@ -1247,6 +1270,73 @@ class FullRosterAxisComments(unittest.TestCase):
             if (old.search(kit) is None) != (_DUEL_KIT_WORDING["RESET"].search(kit) is None):
                 changed.append(f"{champ} {slot}")
         self.assertEqual(changed, [])
+
+    def test_state_cooldown_is_singular(self):
+        # S144-D-500 (a), decided: a state names one cooldown ("on cooldown");
+        # "on cooldowns" names the cooldowns a cut acts on, so it no longer
+        # hides them. A singular state still does.
+        for planted in (
+            "Abilities on cooldowns are reduced by 1 second.",
+            "Reduces the time remaining on cooldowns by 1 second.",
+            "Reduces the time left on cool-downs by 10%.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+        for planted in (
+            "Reduces damage taken while on cooldown.",
+            "Abilities on cooldown take reduced damage.",
+            "Damage is reduced, and Q goes on a 3 second cooldown.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+
+    def test_state_duration_is_one_well_formed_number(self):
+        # S144-D-500 (b), decided: a state duration is one number ("3", "1.5",
+        # ".5"). A malformed one names no state, so the cooldown after it is
+        # read like any other: "1.5.5" now reads, the same as "3.", "5.-" and
+        # "1..5", whose "." before a non-digit ends a sentence (accepted).
+        for planted in (
+            "Q goes on a 1.5 second cooldown is reduced.",
+            "Q goes on a .5 second cooldown is reduced.",
+            "Q goes on a 10-second cooldown is reduced.",
+            "Q goes on a 2.25 seconds cooldown is reduced.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+        for planted in (
+            "Q goes on a 1.5.5 second cooldown is reduced.",
+            "Q goes on a 3. second cooldown is reduced.",
+            "Q goes on a 5.-second cooldown is reduced.",
+            "Q goes on a 1..5 second cooldown is reduced.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+
+    def test_cut_wording_500_changes_no_live_kit(self):
+        # S144-D-500: against the S144-D-499 wording, no 16.22.1 kit read
+        # changes.
+        old = _reset_wording(
+            r"\b(?:on|off)\s+(?:(?:a|an|the|its|his|her|their|full|static|global|shared"
+            r"|[\d.]+(?:-|\s+)seconds?)\s+)*" + _COOLDOWN.pattern
+        )
+        patch = (_PATCH_ROOT / "current.txt").read_text(encoding="utf-8").strip()
+        raw = json.loads(
+            (_PATCH_ROOT / patch / "champion_abilities.json").read_text(encoding="utf-8")
+        )
+        kits = sorted((champ, slot) for champ, slots in raw["data"].items() for slot in slots)
+        self.assertGreaterEqual(len(kits), 600)
+        changed = []
+        for champ, slot in kits:
+            kit = _strip_attack_timer_resets(_kit_text(champ, slot))
+            if (old.search(kit) is None) != (_DUEL_KIT_WORDING["RESET"].search(kit) is None):
+                changed.append(f"{champ} {slot}")
+        self.assertEqual(changed, [])
+
+    def test_reset_wording_builds_the_live_pattern(self):
+        # S144-D-500: the builder the live pin uses is the one the guard uses.
+        self.assertEqual(
+            _reset_wording(_STATE_COOLDOWN).pattern, _DUEL_KIT_WORDING["RESET"].pattern
+        )
 
 
 def _score_lists(src: str) -> tuple[list[str], list[str]]:
