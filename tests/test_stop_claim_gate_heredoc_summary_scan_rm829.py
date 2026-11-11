@@ -1,4 +1,4 @@
-"""RM-829: _HEREDOC and EV_SUMMARY_LINE stayed QUADRATIC after RM-814.
+r"""RM-829: _HEREDOC and EV_SUMMARY_LINE stayed QUADRATIC after RM-814.
 
 Measured at f073b1ca1 (seconds, 5k / 10k / 20k chars):
 `_HEREDOC.sub` on ` <<A<i>` 0.04 / 0.17 / 0.75, on ` <<A` 0.02 / 0.07 / 0.31,
@@ -11,7 +11,7 @@ tool result, with NO length cap.
 
 Mechanisms. _HEREDOC: a start with no terminator line reads the WHOLE rest of
 the text (`.*?` is re.S), once per start and once more per shorter backtracked
-word. EV_SUMMARY_LINE: every digit of a run is a start whose `[\\d,]*` re-reads
+word. EV_SUMMARY_LINE: every digit of a run is a start whose `[\d,]*` re-reads
 the run, and every count on a line re-reads the rest of the line for `in Ns`.
 
 The fix keeps each regex as the authority for the match it returns and skips

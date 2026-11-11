@@ -79,6 +79,12 @@ test_stop_claim_gate_bypass_quoting_rm698 and test_stop_claim_gate_git_options_r
 The other test_stop_claim_gate_* modules, test_watcher_and_decision_appenders_lf_s144p191 and the two test_web_ascii_sweep* modules
 are convertible and stay for a later slice.
 
+Twelfth slice (same recipe): ten more modules (test_stop_claim_gate_heredoc_summary_scan_rm829, test_stop_claim_gate_span_scan_rm814, which had
+two sites, test_supervisor_http_lane8_cycle15, which had two sites, test_watcher_and_decision_appenders_lf_s144p191, the two test_web_ascii_sweep*
+modules, and scripts precommit_pycompile, repair_tft_match_rows, install_hooks and wakeup_prune, which had four) drop 15 sites, leaving 89 in
+76 files. The remaining test_stop_claim_gate and test_xdist_suite_fragments modules, tests/phase7_polish/test_wakeup_prune and the
+drive-letter, UNC and real-escape modules stay for per-site decisions.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -119,13 +125,9 @@ _BASELINE = {
     "ops/rc_transactional_deploy.py": 1,
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
     "scripts/audit_api_surface.py": 1,
-    "scripts/install_hooks.py": 1,
-    "scripts/precommit_pycompile.py": 1,
     "scripts/prune_synthetic_matches.py": 1,
-    "scripts/repair_tft_match_rows.py": 1,
     "scripts/rewind_catchup.py": 1,
     "scripts/rewind_scraper.py": 1,
-    "scripts/wakeup_prune.py": 4,
     "tests/phase7_polish/test_wakeup_prune.py": 3,
     "tests/test_docstring_unintended_escape_ratchet_s144p482.py": 1,
     "tests/test_ds_file_line_cites_af_s144d33.py": 1,
@@ -146,14 +148,8 @@ _BASELINE = {
     "tests/test_run_deploy_test_continuations_rm826.py": 1,
     "tests/test_sibling_name_sweep.py": 1,
     "tests/test_stop_claim_gate.py": 1,
-    "tests/test_stop_claim_gate_heredoc_summary_scan_rm829.py": 1,
-    "tests/test_stop_claim_gate_span_scan_rm814.py": 2,
-    "tests/test_supervisor_http_lane8_cycle15.py": 2,
     "tests/test_task_xml_templates_rm723.py": 1,
     "tests/test_tools_ascii_hygiene.py": 2,
-    "tests/test_watcher_and_decision_appenders_lf_s144p191.py": 1,
-    "tests/test_web_ascii_sweep.py": 1,
-    "tests/test_web_ascii_sweep_atomic_write_rm258.py": 1,
     "tests/test_xdist_suite_fragments_s144q33.py": 2,
     "tft/local_player.py": 1,
     "tft/sources/eog_file.py": 1,

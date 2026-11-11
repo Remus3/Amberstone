@@ -170,12 +170,12 @@ def _gate(target: str) -> bool:
 
 
 def test_gate_treats_an_encoded_backslash_as_a_separator():
-    """Pin the gate's reading of `%5C`, at the unit level.
+    r"""Pin the gate's reading of `%5C`, at the unit level.
 
     HONEST SCOPE, because a mutation run showed this guard was otherwise
     untested and a leak-shaped assertion here would be VACUOUS: the stdlib
     already refuses to serve these. `translate_path` drops any segment whose
-    `os.path.dirname` is non-empty, and on Windows `os.path.dirname("x\\.env")`
+    `os.path.dirname` is non-empty, and on Windows `os.path.dirname("x\.env")`
     is `"x"` - measured - so `/x%5C.env` serves nothing either way. What the
     guard changes is the GATE's answer. This test asserts that contract
     directly rather than pretending to prevent a leak the stdlib prevents.
@@ -185,11 +185,11 @@ def test_gate_treats_an_encoded_backslash_as_a_separator():
 
 
 def test_gate_is_never_looser_than_before_for_backslash_targets():
-    """Regression for a defect the cycle-15 VERIFIER found in the fix itself.
+    r"""Regression for a defect the cycle-15 VERIFIER found in the fix itself.
 
-    The first revision normalised `\\` to `/` and tested only that reading, so
-    `/..\\OUTSIDE.txt` - previously 403, because the slash-only basename
-    `..\\OUTSIDE.txt` starts with a dot - became a 301 to the directory
+    The first revision normalised `\` to `/` and tested only that reading, so
+    `/..\OUTSIDE.txt` - previously 403, because the slash-only basename
+    `..\OUTSIDE.txt` starts with a dot - became a 301 to the directory
     listing, since the normalised basename is the innocent `OUTSIDE.txt`.
     Normalising picks ONE reading and that reading is sometimes the more
     permissive one. The gate now takes the UNION of both readings.

@@ -61,10 +61,10 @@ def _git(args: list[str], stdin: bytes | None = None) -> bytes:
 
 
 def staged_python_entries() -> list[tuple[str, str]]:
-    """(repo-relative path, staged blob id) for every staged regular .py file.
+    r"""(repo-relative path, staged blob id) for every staged regular .py file.
 
     Parsed from `git diff --cached --raw -z --no-renames --no-abbrev`:
-    `:<old mode> <new mode> <old id> <new id> <status>\\0<path>\\0` per record.
+    `:<old mode> <new mode> <old id> <new id> <status>\0<path>\0` per record.
     """
     out = _git(["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev",
                 "--diff-filter=ACMRT"])

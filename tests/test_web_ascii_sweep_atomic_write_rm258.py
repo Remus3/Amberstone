@@ -1,4 +1,4 @@
-"""RM-258 residual: tools/web_ascii_sweep.py writes through core.polled_json.
+r"""RM-258 residual: tools/web_ascii_sweep.py writes through core.polled_json.
 
 `write_source()` rewrote each swept web/ file through a fixed
 `<name>.rm125tmp` scratch file plus a bare Path.replace: no fsync before the
@@ -8,7 +8,7 @@ file when the rename failed. It now hands the same UTF-8 bytes to
 
 Every test sweeps a tree under tmp_path (`--root`) and spies on
 `core.polled_json.atomic_write_bytes`; no tracked file is read or written.
-Glyph literals are spelled \\uXXXX so this file stays 7-bit ASCII itself.
+Glyph literals are spelled \uXXXX so this file stays 7-bit ASCII itself.
 """
 from __future__ import annotations
 

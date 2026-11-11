@@ -1,4 +1,4 @@
-"""RM-125: pin the web/ comment tokeniser used by tools/web_ascii_sweep.py.
+r"""RM-125: pin the web/ comment tokeniser used by tools/web_ascii_sweep.py.
 
 A normalizer is only correct if you measure the side where it must NOT fire
 (memory feedback_normalizer_check_false_positive_side). web/ carries Terminal-
@@ -7,7 +7,7 @@ literals, HTML text nodes and attribute values - and every one of those renders.
 So the bulk of the fixtures below are FALSE-POSITIVE pins: constructs that look
 comment-shaped to a naive scanner and must classify LIVE.
 
-Glyph literals are spelled \\uXXXX so this file stays 7-bit ASCII itself.
+Glyph literals are spelled \uXXXX so this file stays 7-bit ASCII itself.
 """
 from __future__ import annotations
 

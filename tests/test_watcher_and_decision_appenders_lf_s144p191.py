@@ -1,10 +1,10 @@
-"""RM-481 residual (s144, RM-1702): the watcher verdict log and the decision log append LF.
+r"""RM-481 residual (s144, RM-1702): the watcher verdict log and the decision log append LF.
 
 Three modules appended jsonl rows with a text-mode ``open(..., "a",
 encoding="utf-8")`` and no ``newline=``, so on Windows every row carried CRLF:
 
 - tools/lcu_push_watcher.py ``_emit`` appended ops/runtime/lcu_push_verdict.jsonl
-  and, in the same ``try``, wrote lcu_push_verdict.md with ``newline="\\n"``;
+  and, in the same ``try``, wrote lcu_push_verdict.md with ``newline="\n"``;
 - tools/live_flip_watcher.py ``_emit`` did the same pair (the .md written LF, the
   .jsonl appended CRLF) for live_verdict.jsonl;
 - core/decision_detector.py ``DecisionStore`` appended the decisions log twice

@@ -75,10 +75,10 @@ ARCHIVE_HEADER = (
 
 
 def _split_on_interior_headings(block: str) -> list[str]:
-    """Split a single SEP-delimited block into one sub-block per session
+    r"""Split a single SEP-delimited block into one sub-block per session
     heading it contains.
 
-    A /done append that OMITS the `\\n---\\n\\n` separator before its heading
+    A /done append that OMITS the `\n---\n\n` separator before its heading
     leaves two (or more) sessions glued into one block. Without this re-split
     split_sessions would count them as one - the documented separator gotcha
     (memory reference_wakeup_prune_separator_gotcha) that makes --check
@@ -104,11 +104,11 @@ def _split_on_interior_headings(block: str) -> list[str]:
 
 
 class Block(NamedTuple):
-    """One parsed block plus the EXACT bytes that preceded it on disk.
+    r"""One parsed block plus the EXACT bytes that preceded it on disk.
 
     RM-276 (4d) SEPARATOR-INVENTION. `render` joins every block with `SEP`,
     so the moment `_split_on_interior_headings` cuts a glued block into two
-    entries, re-rendering INSERTS a `\\n---\\n\\n` rule that was never in the
+    entries, re-rendering INSERTS a `\n---\n\n` rule that was never in the
     file. On `docs/history_notes.md` that is 54 cut points and 142 inserted
     lines, and `prune()` writes the whole re-render back over the protected
     append-only archive. Splitting glued sessions is CORRECT - counting them
@@ -220,10 +220,10 @@ def split_blocks(text: str) -> tuple[str, list[Block]]:
 
 
 def split_sessions(text: str) -> tuple[str, list[str]]:
-    """Return (header_block, [session_blocks_newest_first]).
+    r"""Return (header_block, [session_blocks_newest_first]).
 
     A "session block" is the body of a session entry (without the leading
-    `\\n---\\n\\n` separator). Order is preserved as it appears in the file
+    `\n---\n\n` separator). Order is preserved as it appears in the file
     (newest first by RC convention).
 
     Thin projection of `split_blocks`, kept because it is the historical
@@ -236,10 +236,10 @@ def split_sessions(text: str) -> tuple[str, list[str]]:
 
 
 def render(header: str, sessions: list[str]) -> str:
-    """Reassemble file text from a header + ordered list of session blocks.
+    r"""Reassemble file text from a header + ordered list of session blocks.
 
-    Each block is normalised to end with exactly one `\\n`, then joined with
-    `\\n---\\n\\n`. That produces the file shape: `<content>\\n\\n---\\n\\n`
+    Each block is normalised to end with exactly one `\n`, then joined with
+    `\n---\n\n`. That produces the file shape: `<content>\n\n---\n\n`
     between sections - i.e. blank line BEFORE the rule and blank line AFTER.
     """
     header = header.rstrip("\n") + "\n"

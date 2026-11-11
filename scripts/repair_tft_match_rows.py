@@ -1,4 +1,4 @@
-"""
+r"""
 scripts/repair_tft_match_rows.py - session 134 N8 backfill (finished s135).
 
 The writer fix (performance_tracker.save_tft_rating / rate_tft_game, same
@@ -66,7 +66,7 @@ Safety:
 
 Usage:
     python scripts/repair_tft_match_rows.py --root <checkout> --qa-matches <matches.jsonl> --dry-run
-    python scripts/repair_tft_match_rows.py --root <checkout> --qa-matches <matches.jsonl> \\
+    python scripts/repair_tft_match_rows.py --root <checkout> --qa-matches <matches.jsonl> \
         --apply --expect-quarantine <n from the dry run>
 """
 from __future__ import annotations

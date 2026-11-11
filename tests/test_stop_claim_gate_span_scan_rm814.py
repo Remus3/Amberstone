@@ -1,4 +1,4 @@
-"""RM-814: EV_COMMIT, EV_CI and EV_CI_VAR stayed QUADRATIC after RM-765.
+r"""RM-814: EV_COMMIT, EV_CI and EV_CI_VAR stayed QUADRATIC after RM-765.
 
 Re-measured at f349e3178 (seconds per `search`, 5k / 10k / 20k / 40k chars):
 EV_COMMIT ` git` 0.06 / 0.24 / 0.93 / 3.66; EV_CI ` gh` 0.12 / 0.43 / 1.66 /
@@ -12,7 +12,7 @@ all four on every main-thread command with NO length cap.
 Mechanisms. EV_COMMIT / EV_CI / EV_NODE_TEST: a failed try at a head word
 re-reads the rest of its segment, once per head (k heads, k segment reads).
 EV_CI_VAR: a failed try at a binding re-reads the WHOLE rest of the text, once
-per binding; and its tail `\\s*[,\\s]\\s*` splits a whitespace run every way
+per binding; and its tail `\s*[,\s]\s*` splits a whitespace run every way
 (w * w / 2 tries per bound-name occurrence).
 
 The fix keeps each regex as the authority for the match it returns and skips
@@ -325,9 +325,9 @@ def _cased():
 
 
 def test_the_fold_is_the_engine_backreference_rule():
-    """_BoundNameScan keys names by _fold; the engine compares a re.I
+    r"""_BoundNameScan keys names by _fold; the engine compares a re.I
     backreference char by char. They must agree on every case-related pair,
-    and folding must never move a char into or out of \\w."""
+    and folding must never move a char into or out of \w."""
     same = re.compile(r"(.)\1", re.I | re.S)
     word = re.compile(r"\w")
     bad = []

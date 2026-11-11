@@ -1,4 +1,4 @@
-"""Point git at the TRACKED hooks in .githooks/.
+r"""Point git at the TRACKED hooks in .githooks/.
 
 WHY THIS SCRIPT NO LONGER WRITES A HOOK FILE
 --------------------------------------------
@@ -8,7 +8,7 @@ review-package mirror sync, overwriting whatever was already there.
 `.githooks/` and nothing pointed the two at each other.
 
 Measured consequence, found 2026-07-26: the tracked and active pre-commit hooks
-had FULLY DIVERGED. `core.hooksPath` resolved to `.git\\hooks`, whose hook ran
+had FULLY DIVERGED. `core.hooksPath` resolved to `.git\hooks`, whose hook ran
 only that one sync, so THREE tracked guards had silently stopped running -
 `precommit_pycompile.py`, `gen_archmap.py --check`, and
 `gen_state_schema.py --check`. Both generated artifacts had drifted by the time
