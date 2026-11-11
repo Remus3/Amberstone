@@ -6200,6 +6200,34 @@ waits on the RM-875 wiring.)
   `:988`, `:1037`, `:1058`; `rank.py:364` / `:367` / `:408`) also hold at `a9da7c32f`: the only
   later commit to `coaches/arena_coach.py`, `81c26322c`, did not move them. Nothing ticked; no count
   moved.
+  **AGE RE-CHECK 2026-11-11 (lane 9 s144 cycle 170, S144-G-167, read at `a0d77b57e`; no game up,
+  RC :8888 and Live Client :2999 both unanswered at 11:40 local; NOT a tick).** DS is still at
+  16.22.1 (`data/daemon_slayer/current.txt`), and no commit since `a9da7c32f` touches
+  `data/daemon_slayer/16.22.1/items.json` or `items_meraki.json`, so the 90 / 50 conflict stands:
+  re-read this cycle, DDragon 444644 is maps.30 only, 2750 g, "90%", "1.25 seconds" and the
+  malformed "(0s)"; Meraki 444644 reads "50%", "lingering for 3 seconds" (its file is tagged patch
+  16.22.1, but the manifest's `meraki_items.content_patch` is still 25.15). SR 664644 is maps.11,
+  2500 g; 3869 Celestial Opposition is maps 11 / 453 and still the only item of that name. RM-871 is
+  still `[ ]` in ROADMAP NOW (`a9da7c32f` is pre-rebase; its copy on this branch is `b563777a7`,
+  and both give the same diffs). Five commits since then touch the three cited DS item files
+  (`_item_general_dr.py`, `_effects_data.py`, the slice-b test); one changes
+  behaviour near this row: `ccb534ba6` (S144-D-142..147) makes `item_general_dr_multiplier` read a
+  bare `str` / `int` id as ONE id. MEASURED in-process, read-only, with the flag on and
+  `is_melee` both ways: `["444644"]`, `"444644"` and `444644` all give 1.0 (the exclusion holds in
+  every caller form, and 444644 is not in `_ITEM_GENERAL_DR`); `["664644"]` and
+  `["444644", "664644"]` give 0.84, so Crown on an Arena page still gets no DR and is not
+  backfilled from the SR row. Cites that MOVED (line number only): `_GENERAL_DR_UNSOURCED_MIRRORS`
+  is now `_item_general_dr.py:142` (was `:140`), 444644 at `:143` (was `:141`; `8a08e61d2` reworded
+  the module docstring above it); `_effects_data.py:3295-3304` is now `:3297-3306` and its `note`
+  still says "90% until first champion damage taken" (the 1.25 s observation above stands);
+  `rank.py:364` / `:367` / `:408` are now `:365` / `:368` / `:409` (`4a9f516e3` added one import
+  line; the api-name set is at `:362`). `test_r144_mirror_slice_b.py:255` holds, and the file
+  passed this cycle (15 passed, 185 subtests). The `arena_coach.py` cites `:474`, `:715`, `:936`,
+  `:988`, `:1037`, `:1058` hold (no commit to that file since `a9da7c32f`), and the G5-09 gate
+  re-measures the same: `[134]`, `["134"]`, `["DrawYourSword"]`, `[{"id": 134}]` read melee True;
+  `["Draw Your Sword"]`, `["drawyoursword"]`, `None`, `[]` read False, so the display-form risk
+  stands. The tooltip CHECK, its predicate and the CANDIDATE are unchanged. Nothing ticked; no count
+  moved.
 - **G5-09** DS ranged-only Runaan's melee-gate made augment-aware for "Draw Your Sword" (augment id
   134, ranged->melee; `38b5e1eb`, LEDGER 856) - **PARTIAL 2026-07-18.** SETTLED HEADLESS: the gate is
   exact and does not over-filter. On **all 8** corpus champions that actually took augment 134
