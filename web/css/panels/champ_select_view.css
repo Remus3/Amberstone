@@ -2726,11 +2726,19 @@
 .csv-augment-slot.silver    { border-color: var(--text-faint); }
 .csv-augment-slot.gold      { border-color: #b88410; }
 .csv-augment-slot.prismatic { border-color: #a855f7; }
+/* S144-U-330: the Arena augment fills follow S144-U-329 - a tint over
+ * the --surface-2 rest, in each theme's hue: the slot of the round being
+ * picked takes its own --warn ring hue, a filled slot (and the picked
+ * offer below) --good. Declared after is-active, so a filled slot in the
+ * current round reads filled. Pinned by
+ * tests/snapshot_panels/test_champ_select_arena_augment_fill.py. */
 .csv-augment-slot.is-active {
   box-shadow: 0 0 0 2px var(--warn);
-  background: #1a1f2a;
+  background: color-mix(in oklab, var(--warn) 16%, var(--surface-2));
 }
-.csv-augment-slot.filled { background: #1a2a20; }
+.csv-augment-slot.filled {
+  background: color-mix(in oklab, var(--good) 16%, var(--surface-2));
+}
 .csv-augment-slot-grade {
   font-size: var(--fs-xs);
   font-weight: 700;
@@ -2764,7 +2772,7 @@
 .csv-augment-option:hover { border-color: var(--info); box-shadow: 0 0 0 1px var(--info); }
 .csv-augment-option.is-selected {
   border-color: var(--good);
-  background: #1a2a20;
+  background: color-mix(in oklab, var(--good) 16%, var(--surface-2));
 }
 .csv-augment-option.silver    { border-left: 3px solid var(--text-faint); }
 .csv-augment-option.gold      { border-left: 3px solid #b88410; }

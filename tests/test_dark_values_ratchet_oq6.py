@@ -48,7 +48,10 @@ PINS = {
     # S144-U-329: 41 -> 38 (the three SR selected fills - variant row, active
     # path row, rune page in effect - took a --good tint over their rest
     # tier; three raw dark-green fills removed).
-    "web/css/panels/champ_select_view.css": 38,
+    # S144-U-330: 38 -> 35 (the Arena augment fills - filled slot, active
+    # slot, picked offer - took a --good / --warn tint over --surface-2;
+    # three raw dark fills removed).
+    "web/css/panels/champ_select_view.css": 35,
     "web/css/panels/coach_choices.css": 2,
     "web/css/panels/coach_decisions.css": 1,
     "web/css/panels/ds_statcheck.css": 0,
