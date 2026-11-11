@@ -91,11 +91,18 @@ function lcuPollResult(id, onResult) {
   setTimeout(tick, 300);  // give agent one poll cycle to drain
 }
 
+// S144-U-334: every champion icon on this page takes its src from here. The
+// DDragon version and the index's champion id are served values that land
+// inside a src attribute, so both are cut to an id token (_csvIdToken): a
+// quote in either can no longer close the attribute and add markup or a
+// handler. An id cut to nothing draws no icon; a version cut to nothing
+// reads "latest".
 function _csChampImg(cid) {
   if (!cid) return "";
-  const nm = CHAMPS.byId[String(cid)];
+  const nm = _csvIdToken(CHAMPS.byId[String(cid)]);
   if (!nm) return "";
-  return `/data/ddragon/${CHAMPS.version}/img/champion/${nm}.png`;
+  const ver = _csvIdToken(CHAMPS.version) || "latest";
+  return `/data/ddragon/${ver}/img/champion/${nm}.png`;
 }
 function _csChampName(cid) {
   return (cid && CHAMPS.byId[String(cid)]) || "";
@@ -729,12 +736,23 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
     // in the cell so the visual reading order is: champ -> tags -> role.
     if (isEnemyList && cid && showGuess) {
       const champTags = championTags(champNm);
-      if (champTags && Array.isArray(champTags.tags) && champTags.tags.length) {
+      // S144-U-334: a served tag is chip TEXT (textContent, never markup)
+      // and its class modifier is cut to a [a-z0-9-] token; a non-string or
+      // blank tag draws no chip, so one junk tag can no longer throw and
+      // stop every enemy cell after this one from rendering.
+      const tags = (champTags && Array.isArray(champTags.tags))
+        ? champTags.tags.slice(0, 2).filter((t) => typeof t === "string" && t.trim())
+        : [];
+      if (tags.length) {
         const tagsEl = document.createElement("span");
         tagsEl.className = "csv-team-cell-tags";
-        tagsEl.innerHTML = champTags.tags.slice(0, 2)
-          .map((t) => `<span class="csv-team-cell-tag csv-team-cell-tag--${t.toLowerCase()}">${t}</span>`)
-          .join("");
+        tags.forEach((t) => {
+          const chip = document.createElement("span");
+          const mod = t.toLowerCase().replace(/[^a-z0-9-]/g, "");
+          chip.className = "csv-team-cell-tag" + (mod ? " csv-team-cell-tag--" + mod : "");
+          chip.textContent = t;
+          tagsEl.appendChild(chip);
+        });
         li.appendChild(tagsEl);
       }
       // Operator 2026-05-31: confidence pill removed (#1); the per-enemy
@@ -1536,7 +1554,6 @@ function _csvBenchHtml(cs) {
   const verdict = _CSV_COMPVERDICT.data;
   const swapTarget = (verdict && verdict.ok && verdict.recommendation === "swap")
     ? _csvNormChampName(verdict.swap_to) : "";
-  const ver = escHtml(CHAMPS.version || "latest");
   // Bench ids + names come off the LCU payload (WebSocket): escape every
   // interpolation (CodeQL js/xss). Dataset reads decode the entities back, so
   // the click handler still sees the raw id / name.
@@ -1546,8 +1563,9 @@ function _csvBenchHtml(cs) {
     // S144-U-318 (b): the title and alt are read by a person, so they name
     // the display name; data-bench-name and the swap match stay the id.
     const labelEsc = escHtml(_csChampLabel(cid) || nm);
-    const img = (cid && CHAMPS.byId[String(cid)])
-      ? `<img src="/data/ddragon/${ver}/img/champion/${escHtml(CHAMPS.byId[String(cid)])}.png" alt="${labelEsc}" onerror="this.style.display='none'">`
+    const src = _csChampImg(cid);
+    const img = src
+      ? `<img src="${src}" alt="${labelEsc}" onerror="this.style.display='none'">`
       : "?";
     const isSwap = swapTarget && _csvNormChampName(nm) === swapTarget;
     const swapCls = isSwap ? " is-verdict-swap" : "";
@@ -4004,7 +4022,6 @@ function _csvArenaPaneHtml(cs, myCid, myName) {
   // teammates (was a single "partner" when Arena was 8x2).
   const partners = cells.filter((c) => c && c !== me).slice(0, 2);
   while (partners.length < 2) partners.push(null);
-  const ver = escHtml(CHAMPS.version || "latest");
   // Every interpolated LCU / augment field is escaped (CodeQL js/xss).
   const cellHtml = (c, isMe) => {
     if (!c || !c.championId) {
@@ -4015,8 +4032,9 @@ function _csvArenaPaneHtml(cs, myCid, myName) {
       </div>`;
     }
     const nm = escHtml(_csChampLabel(c.championId) || ("cid:" + c.championId));
-    const img = CHAMPS.byId[String(c.championId)]
-      ? `<img src="/data/ddragon/${ver}/img/champion/${escHtml(CHAMPS.byId[String(c.championId)])}.png" alt="${nm}" onerror="this.style.display='none'">`
+    const src = _csChampImg(c.championId);
+    const img = src
+      ? `<img src="${src}" alt="${nm}" onerror="this.style.display='none'">`
       : "?";
     const lockCls = c.completed ? "locked" : "hovering";
     return `<div class="csv-duo-cell ${lockCls}${isMe ? " is-me" : ""}">
@@ -4132,7 +4150,6 @@ function _csvRenderEnemiesArena(cs, timerEndMs) {
   const teams = (cs && Array.isArray(cs.arena_teams)) ? cs.arena_teams : [];
   const others = teams.filter((t) => t && !t.is_me).slice(0, 5);
   while (others.length < 5) others.push(null);
-  const ver = escHtml(CHAMPS.version || "latest");
   // Team labels + champion names come off the LCU payload: escape them
   // (CodeQL js/xss).
   others.forEach((t, idx) => {
@@ -4149,8 +4166,9 @@ function _csvRenderEnemiesArena(cs, timerEndMs) {
         </div>`;
       }
       const nm = escHtml(_csChampLabel(c.championId) || ("cid:" + c.championId));
-      const img = CHAMPS.byId[String(c.championId)]
-        ? `<img src="/data/ddragon/${ver}/img/champion/${escHtml(CHAMPS.byId[String(c.championId)])}.png" alt="${nm}" onerror="this.style.display='none'">`
+      const src = _csChampImg(c.championId);
+      const img = src
+        ? `<img src="${src}" alt="${nm}" onerror="this.style.display='none'">`
         : "?";
       // s214: per-cell timer removed for Arena teams too - same
       // rationale as SR/ARAM. Lock glyph kept for arena since the
@@ -4451,7 +4469,6 @@ function _csvRenderPickBan(cs, myCid) {
     return;
   }
   const role = _csvResolveRole(cs);
-  const ver = CHAMPS.version || "latest";
   const ph = _pbPlaceholdersFor(role);
 
   // s214: build the cascade exclude-set - every champion already
@@ -4666,10 +4683,10 @@ function _csvRenderPickBan(cs, myCid) {
                               && cs.active_round.type === "ban");
   const pickClickEnabled = !inActiveBanRound;
 
-  const champImg = (cid) =>
-    cid && CHAMPS.byId[String(cid)]
-      ? `<img src="/data/ddragon/${ver}/img/champion/${CHAMPS.byId[String(cid)]}.png" onerror="this.style.display='none'" alt="">`
-      : "?";
+  const champImg = (cid) => {
+    const src = _csChampImg(cid);
+    return src ? `<img src="${src}" onerror="this.style.display='none'" alt="">` : "?";
+  };
 
   // Item 168: 3-stacked-sub-panel render.
   // Sub-panel 1: 4-pick horizontal grid.
