@@ -93,7 +93,7 @@ def offending_params(msg: object, params: dict) -> list[str]:
 def _guarded_subtest(self, msg=unittest.case._subtest_msg_sentinel, **params):
     bad = offending_params(msg, params)
     if bad:
-        raise TypeError(
+        message = (
             "subTest argument(s) {} cannot cross the execnet channel, so this "
             "test passes serially and fails under `pytest -n`. Keep the value "
             "under test byte-identical and label the subTest by repr() "
@@ -101,6 +101,7 @@ def _guarded_subtest(self, msg=unittest.case._subtest_msg_sentinel, **params):
             "tests/_subtest_channel_guard.py.".format(
                 ", ".join(repr(b) for b in bad), bad[0])
         )
+        raise TypeError(message)
     with _ORIGINAL_SUBTEST(self, msg, **params):
         yield
 

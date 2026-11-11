@@ -222,14 +222,14 @@ DS_KNOWN_DIVERGENCE: set[str] = set()
 # effects.effective_target_mr / effective_target_armor.
 
 
-def _armor_effect(ItemEffect, kw):
+def _armor_effect(item_effect_cls, kw):
     keep = 1.0
     for p in kw.get("pct_reductions", []):
         keep *= 1.0 - p
     pkeep = 1.0
     for p in kw.get("pct_pens", []):
         pkeep *= 1.0 - p
-    return ItemEffect(
+    return item_effect_cls(
         item_id="golden", name="golden",
         armor_reduction_flat=kw.get("flat_reduction", 0.0),
         armor_reduction_pct=1.0 - keep,

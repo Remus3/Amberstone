@@ -26,10 +26,10 @@ _real_import = builtins.__import__
 
 
 def _raising(exc):
-    def fake(name, globals=None, locals=None, fromlist=(), level=0):
+    def fake(name, globals_=None, locals_=None, fromlist=(), level=0):
         if name == "agents.daemon_slayer" and "cc_conditional" in (fromlist or ()):
             raise exc
-        return _real_import(name, globals, locals, fromlist, level)
+        return _real_import(name, globals_, locals_, fromlist, level)
     return fake
 
 

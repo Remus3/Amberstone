@@ -158,12 +158,12 @@ def theme_js_names(theme_js: str) -> list[str]:
 
 
 # --------------------------------------------------------------- colour math
-def _oklch_to_rgb(L: float, C: float, h: float) -> tuple[int, int, int]:
-    a = C * math.cos(math.radians(h))
-    b = C * math.sin(math.radians(h))
-    l_ = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
-    m_ = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
-    s_ = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3
+def _oklch_to_rgb(lightness: float, chroma: float, h: float) -> tuple[int, int, int]:
+    a = chroma * math.cos(math.radians(h))
+    b = chroma * math.sin(math.radians(h))
+    l_ = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    m_ = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    s_ = (lightness - 0.0894841775 * a - 1.2914855480 * b) ** 3
     lin = (
         4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
         -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
