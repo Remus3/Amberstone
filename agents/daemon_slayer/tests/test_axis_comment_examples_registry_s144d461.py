@@ -59,6 +59,26 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
 * S144-D-476 (waveclear FULL_AOE): Sivir Q left the "one cast clears"
   examples; its kit damage is reduced per non-champion hit. A FULL_AOE
   example whose kit text says so fails.
+* S144-D-478: the BURST_SECURE kit check is generic. It fails any example
+  whose kit text names enemy champions and no other target class (no
+  "enemies", no monster), instead of matching two exact Karthus phrases.
+* S144-D-479 (extendedduel ``_EXTENDEDDUEL_KIND_WEIGHT`` comment): RAMP named
+  Jax E (an ENDURE row), Master Yi Q (a RESET row) and slot-less Kayle /
+  Vayne / Kennen / Tryndamere fury; RESET named Renekton fury (P is a RAMP
+  row) and slot-less Katarina / Akali / Riven / Camille / Fiora vitals;
+  DUELHEAL named Sett W (an ENDURE row) and a slot-less "Dr Mundo" the roster
+  cannot resolve; ENDURE named Garen P (no Garen P row) and slot-less Yone
+  "no-mana". Kept RESET / DUELHEAL / ENDURE examples must also say so in
+  their kit text (a reset, recast or cooldown cut; a heal or regeneration; a
+  shield, damage reduction, minimum health or immunity).
+* S144-D-480 (extendedduel docstring): Camille sat in the "built-to-duel"
+  high list while scoring below the roster median (0.674 vs 0.725 at ENGINE
+  1.291.0); Olaf (1.763) replaces her. The low clause stays prose only.
+* S144-D-481 (extendedduel docstring + ``tools/ds_extendedduel_build.py``):
+  "Renekton fury resets AND endures" named two rows on one slot that do not
+  exist (Renekton holds P RAMP, Q DUELHEAL, E RESET); the builder comment
+  also called Tryndamere R "ENDURE + fury". Every two-kinds example must
+  name one slot holding both kinds.
 
 Every example in those comments was also read against the 16.22.1 kit
 text (``champion_abilities.json``): the guard checks the registry kind, the
@@ -77,6 +97,7 @@ from pathlib import Path
 
 from agents.daemon_slayer import (
     allyamp,
+    extendedduel,
     mobility,
     objdamage,
     scaling,
@@ -360,6 +381,8 @@ _WC_SRC = Path(waveclear.__file__).read_text(encoding="utf-8")
 _TR_SRC = Path(threatrange.__file__).read_text(encoding="utf-8")
 _SC_SRC = Path(scaling.__file__).read_text(encoding="utf-8")
 _OD_SRC = Path(objdamage.__file__).read_text(encoding="utf-8")
+_ED_SRC = Path(extendedduel.__file__).read_text(encoding="utf-8")
+_ED_BUILD_SRC = (_REPO_ROOT / "tools" / "ds_extendedduel_build.py").read_text(encoding="utf-8")
 
 # (source, start marker, stop marker, kinds, registry, kind attribute,
 #  kinds whose comment is prose only)
@@ -384,6 +407,12 @@ _FULL_ROSTER_AXES = {
         ("STRUCTURE_BONUS", "MONSTER_BONUS", "SUSTAINED_DPS", "SUMMON_DPS", "BURST_SECURE"),
         objdamage._OBJDAMAGE_REGISTRY, "kind", (),
     ),
+    # S144-D-479: a SELECTIVE axis, but its kind comment carries examples too.
+    "extendedduel": (
+        _ED_SRC, "# Duel-kind -> weight.", "_EXTENDEDDUEL_KIND_WEIGHT: dict",
+        ("RAMP", "RESET", "DUELHEAL", "ENDURE"),
+        extendedduel._EXTENDEDDUEL_REGISTRY, "kind", (),
+    ),
 }
 
 
@@ -401,6 +430,29 @@ def _kit_text(champ: str, slot: str) -> str:
 # S144-D-476: a cast whose damage falls off per non-champion hit is not a
 # one-cast wave clear.
 _PER_HIT_FALLOFF = re.compile(r"reduced by [^.]*based on non-champions hit")
+
+# S144-D-478: a kit that names enemy champions and no other target class
+# cannot secure an epic monster.
+_CHAMPION_TARGET = re.compile(r"\b(?:(?:all|targetable|enemy) )*champions?\b", re.I)
+_OTHER_TARGET = re.compile(r"\benem(?:y|ies)\b|\bmonsters?\b", re.I)
+
+
+def _champions_only(text: str) -> bool:
+    if not _CHAMPION_TARGET.search(text):
+        return False
+    return _OTHER_TARGET.search(_CHAMPION_TARGET.sub(" ", text)) is None
+
+
+# S144-D-479: what the kit text must say for an extendedduel example of that
+# kind. RAMP is left to the registry check: its kit wording (stacks, fury,
+# empowered attacks, on-hit steroids) has no one shared phrase.
+_DUEL_KIT_WORDING = {
+    "RESET": re.compile(r"\breset|\brecast|\breduces? [^.]*cooldown", re.I),
+    "DUELHEAL": re.compile(r"\bheal|\bregenerat", re.I),
+    "ENDURE": re.compile(
+        r"\bshield|damage reduction|reduces incoming damage|minimum health|\bimmun", re.I
+    ),
+}
 
 
 class FullRosterAxisComments(unittest.TestCase):
@@ -437,13 +489,36 @@ class FullRosterAxisComments(unittest.TestCase):
         self.assertIsNotNone(_PER_HIT_FALLOFF.search(_kit_text("Sivir", "Q")))
 
     def test_burst_secure_examples_can_hit_monsters(self):
-        # S144-D-472b: a champions-only ult cannot secure an epic monster.
+        # S144-D-472b / S144-D-478: a champions-only ult cannot secure an epic
+        # monster.
         examples = _examples(self.sections("objdamage")["BURST_SECURE"])
         self.assertGreaterEqual(len(examples), 2)
         for champ, slot in examples:
             with self.subTest(example=f"{champ} {slot}"):
-                self.assertNotIn("enemy champions upon", _kit_text(champ, slot))
-                self.assertNotIn("all targetable enemy champions", _kit_text(champ, slot))
+                self.assertFalse(_champions_only(_kit_text(champ, slot)))
+
+    def test_champions_only_reads_the_kits(self):
+        self.assertTrue(_champions_only(_kit_text("Karthus", "R")))
+        for champ in ("Ezreal", "Riven"):
+            with self.subTest(champ=champ):
+                self.assertFalse(_champions_only(_kit_text(champ, "R")))
+        self.assertTrue(_champions_only("Deals damage to champions hit."))
+        self.assertFalse(_champions_only("Deals damage to enemies and champions."))
+        self.assertFalse(_champions_only("Deals damage to the target."))
+
+    def test_extendedduel_examples_match_the_kit(self):
+        sections = self.sections("extendedduel")
+        for kind, wording in _DUEL_KIT_WORDING.items():
+            examples = _examples(sections[kind])
+            self.assertGreaterEqual(len(examples), 4, kind)
+            for champ, slot in examples:
+                with self.subTest(kind=kind, example=f"{champ} {slot}"):
+                    self.assertIsNotNone(wording.search(_kit_text(champ, slot)))
+
+    def test_duel_kit_wording_rejects_a_non_reset(self):
+        # Fiora P holds a RESET row, but its kit text names no reset.
+        self.assertIsNone(_DUEL_KIT_WORDING["RESET"].search(_kit_text("Fiora", "P")))
+        self.assertIsNotNone(_DUEL_KIT_WORDING["RESET"].search(_kit_text("Fiora", "Q")))
 
 
 def _score_lists(src: str) -> tuple[list[str], list[str]]:
@@ -519,6 +594,23 @@ class DocstringScoreLists(unittest.TestCase):
         for champ in high:
             self.assertGreater(objdamage.compute_objdamage(champ).objdamage_score, median, champ)
 
+    def test_extendedduel_high_list(self):
+        # S144-D-480: every "built-to-duel" champion scores above the median;
+        # the low clause names nobody.
+        median = _median([
+            extendedduel.compute_extendedduel(c).duel_score
+            for c in extendedduel._EXTENDEDDUEL_REGISTRY
+        ])
+        doc = _flat(_ED_SRC.split('"""')[1])
+        high = _paren_names(_block(doc, "A high score means", "A low score"))
+        self.assertGreaterEqual(len(high), 8)
+        for champ in high:
+            self.assertGreater(
+                extendedduel.compute_extendedduel(champ).duel_score, median, champ
+            )
+        low = _block(doc, "A low score", "Purely ADDITIVE")
+        self.assertIsNone(_NAME_RE.search(low), low)
+
     def test_planted_low_example_is_caught(self):
         planted = _WC_SRC.replace("(Vayne / Draven / Warwick /", "(Ziggs / Draven / Warwick /")
         with self.assertRaises(AssertionError):
@@ -526,6 +618,74 @@ class DocstringScoreLists(unittest.TestCase):
                 planted, waveclear._WAVECLEAR_REGISTRY,
                 lambda c: waveclear.compute_waveclear(c).waveclear_score,
             )
+
+
+_VERB_KIND = {"ramps": "RAMP", "resets": "RESET", "heals": "DUELHEAL", "endures": "ENDURE"}
+
+
+def _two_kind_pairs(item: str, kinds: list[str]) -> tuple[str, str, list[str]]:
+    examples = _examples(item)
+    if len(examples) != 1 or len(kinds) != 2 or len(set(kinds)) != 2:
+        raise AssertionError(f"{item!r} is not one slot with two kinds")
+    return examples[0][0], examples[0][1], kinds
+
+
+def _docstring_two_kinds() -> list[tuple[str, str, list[str]]]:
+    group = re.search(r"carry two kinds \(([^()]*)\)", _flat(_ED_SRC.split('"""')[1]))
+    if not group:
+        raise AssertionError("docstring has no 'carry two kinds (...)' list")
+    out = []
+    for item in group.group(1).split("; "):
+        verbs = re.findall(r"\b(" + "|".join(_VERB_KIND) + r")\b", item)
+        out.append(_two_kind_pairs(item, [_VERB_KIND[v] for v in verbs]))
+    return out
+
+
+def _builder_two_kinds(src: str) -> list[tuple[str, str, list[str]]]:
+    group = re.search(r"duel mechanisms \(([^()]*)\)", _flat(src))
+    if not group:
+        raise AssertionError("builder has no 'duel mechanisms (...)' list")
+    out = []
+    for item in group.group(1).split("; "):
+        found = re.fullmatch(r"(.+) = (\w+) \+ (\w+)", item)
+        if not found:
+            raise AssertionError(f"{item!r} is not '<champion> <slot> = KIND + KIND'")
+        out.append(_two_kind_pairs(found.group(1), [found.group(2), found.group(3)]))
+    return out
+
+
+class ExtendedDuelTwoKindExamples(unittest.TestCase):
+    """S144-D-481: a two-kinds example names one slot that holds both rows."""
+
+    @staticmethod
+    def _mismatches(pairs: list[tuple[str, str, list[str]]]) -> list[str]:
+        bad = []
+        for champ, slot, kinds in pairs:
+            held = _kinds_at(extendedduel._EXTENDEDDUEL_REGISTRY, champ, slot)
+            if not set(kinds) <= held:
+                bad.append(f"{champ} {slot} {kinds} holds {sorted(held)}")
+        return bad
+
+    def test_docstring_examples(self):
+        pairs = _docstring_two_kinds()
+        self.assertGreaterEqual(len(pairs), 2)
+        self.assertEqual(self._mismatches(pairs), [])
+
+    def test_builder_comment_examples(self):
+        pairs = _builder_two_kinds(_ED_BUILD_SRC)
+        self.assertGreaterEqual(len(pairs), 2)
+        self.assertEqual(self._mismatches(pairs), [])
+
+    def test_planted_wrong_pair_is_caught(self):
+        planted = "# duel mechanisms (Aatrox P = RAMP + DUELHEAL; Renekton P = RESET + ENDURE)"
+        self.assertEqual(
+            self._mismatches(_builder_two_kinds(planted)),
+            ["Renekton P ['RESET', 'ENDURE'] holds ['RAMP']"],
+        )
+        with self.assertRaises(AssertionError):
+            _builder_two_kinds("# duel mechanisms (Renekton fury = RESET + ENDURE)")
+        with self.assertRaises(AssertionError):
+            _builder_two_kinds("# duel mechanisms (Aatrox P = RAMP + RAMP)")
 
 
 if __name__ == "__main__":

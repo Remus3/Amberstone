@@ -79,8 +79,8 @@ def main() -> None:
 
     problems: list[str] = []
     # Dedup on (champion, source, kind): a single ability can carry two genuine
-    # duel mechanisms (Aatrox P = RAMP + DUELHEAL; Renekton fury = RESET + ENDURE;
-    # Tryndamere R = ENDURE + fury), so the same source may legitimately appear
+    # duel mechanisms (Aatrox P = RAMP + DUELHEAL; Master Yi W = DUELHEAL + ENDURE;
+    # Tryndamere R = ENDURE + RAMP), so the same source may legitimately appear
     # twice with different kinds. Only an exact (champion, source, kind) repeat (a
     # classify/critic overlap) is collapsed.
     seen: set[tuple[str, str, str]] = set()

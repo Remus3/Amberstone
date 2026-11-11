@@ -16,7 +16,7 @@ Extended-dueling is the COMPOSITE win-the-long-1v1 identity: a champion that
 RAMPS the longer the fight runs, RE-CYCLES her combo with resets, OUT-HEALS the
 attrition mid-fight, and OUT-LASTS a single opponent's resources. A high score
 means a built-to-duel kit (Jax / Master Yi / Tryndamere / Fiora / Aatrox /
-Vladimir / Warwick / Camille / Nasus / Yone). A low score (or zero) means a
+Vladimir / Warwick / Olaf / Nasus / Yone). A low score (or zero) means a
 champion who wins-or-loses in the first few seconds and has no attrition tools - a
 burst assassin, an artillery mage, a pure enchanter, most of the roster.
 
@@ -41,8 +41,8 @@ cadence-scaled value; the headline is their sum):
     SUSTAINED / PERIODIC / BURST), a ``magnitude`` (0..1 how strongly / reliably
     this mechanism tilts a long 1v1), and a ``conditional`` flag (needs the ult up,
     a fury / stack threshold, or a specific target state). A single ability can
-    carry two kinds (Aatrox passive ramps AND heals; Renekton fury resets AND
-    endures), so a champion may hold two rows on one slot.
+    carry two kinds (Aatrox P ramps AND heals; Master Yi W heals AND endures),
+    so a champion may hold two rows on one slot.
   * ``compute_extendedduel`` folds every mechanism into a single ``duel_score`` =
     sum of ``kind_weight * cadence_mult * magnitude`` (times the conditional
     midpoint when gated). ``top_kind`` labels the kind of the single highest-value
@@ -63,23 +63,23 @@ _SOURCE_ORDER = ("P", "Q", "W", "E", "R", "BASE")
 
 # Duel-kind -> weight. Hand-authored, operator-tunable. Four tiers by how directly
 # the mechanism wins a PROLONGED 1v1 (the fight past the burst window):
-#   1.00 RAMP     - power that GROWS the longer the duel runs (the purest
-#                   attrition identity: stacking AS / AD / damage steroids,
-#                   in-combat scaling, on-hit ramp - Jax E->R, Master Yi Q/E,
-#                   Kayle, Nasus Q, Tryndamere fury, Vayne, Kog'Maw W, Kennen).
-#                   "The longer you fight, the more you win."
+#   1.00 RAMP     - power that GROWS the longer the duel runs: stacking attack
+#                   speed, attack damage or damage steroids, in-combat scaling,
+#                   on-hit ramp (Jax P / Master Yi E / Kayle P / Nasus Q /
+#                   Tryndamere P fury / Vayne W / Kog'Maw W). The purest
+#                   attrition identity: "the longer you fight, the more you win."
 #   0.85 RESET    - cooldown / ability RESETS, refunds or refreshes that re-fire
-#                   the combo within ONE duel (Katarina, Akali, Riven, Renekton
-#                   fury empowers, Garen Q refresh, Pyke R, Camille, Fiora vitals);
-#                   an effective-DPS multiplier over a long exchange.
+#                   the combo within ONE duel (Katarina P / Master Yi Q /
+#                   Riven Q / Garen Q refresh / Pyke R / Fiora Q / Vayne Q); an
+#                   effective-DPS multiplier over a long exchange.
 #   0.75 DUELHEAL - in-fight self-heal that REFILLS mid-duel - a lifesteal steroid
-#                   or kit heal that scales WITH the fight (Aatrox P, Warwick P,
-#                   Dr Mundo, Sylas W, Fiora P, Vladimir Q, Sett W); the attrition
-#                   tool.
+#                   or kit heal that scales WITH the fight (Aatrox P / Warwick P /
+#                   Dr. Mundo R / Sylas W / Fiora P / Vladimir Q / Sett P); the
+#                   attrition tool.
 #   0.60 ENDURE   - keep-swinging endurance that outlasts a single opponent:
-#                   resourceless / fury kits, refreshing defensive layers, sustained
-#                   DR / grit while attacking (Garen P, Dr Mundo, Yasuo / Yone
-#                   no-mana, Olaf R, Sett grit, Tryndamere R undying).
+#                   refreshing defensive layers, damage reduction or a shield
+#                   while attacking (Garen W / Yasuo P Flow shield / Olaf R /
+#                   Sett W grit / Tryndamere R undying).
 _EXTENDEDDUEL_KIND_WEIGHT: dict[str, float] = {
     "RAMP": 1.0,
     "RESET": 0.85,
