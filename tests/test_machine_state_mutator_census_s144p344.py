@@ -14,7 +14,7 @@ Two detectors, one census:
   ``os.kill(pid, 0)``, ``k32.TerminateProcess(...)``, ``os.killpg(...)``. ``os.kill(pid, 0)`` is a liveness probe on
   Python 3.14 (probed on a child this process owned: it neither raised nor ended it), and its rows say so.
 - STR: a string literal (docstrings excluded - a docstring is prose, and prose may name ``taskkill``) matching
-  ``_CENSUS_TOKENS`` on a word boundary, so an argv list, an f-string fragment or a PowerShell snippet is seen.
+  ``_CENSUS_RE`` on a word boundary, so an argv list, an f-string fragment or a PowerShell snippet is seen.
 
 A hit is keyed ``(file, "call:<name>" or "str:<token>", scope)``, scope being ``"module"`` or the enclosing function's
 dotted qualname. The set is exact: a new site fails until it is added with a reason, a site that goes away must be
@@ -255,6 +255,14 @@ def test_the_docstring_restates_no_count_of_the_sites_dict() -> None:
     count = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
     stale = re.findall(rf"\b{count}\s+(?:sites|files|calls)\b", doc, flags=re.IGNORECASE)
     assert not stale, f"the docstring restates a count _SITES already holds (drop it, name the dict): {stale}"
+
+
+def test_every_module_name_the_docstring_cites_exists() -> None:
+    """S144-Q-181: the STR detector was described as matching ``_CENSUS_TOKENS``, a name this module never defined."""
+    cited = set(re.findall(r"``(_[A-Z][A-Z0-9_]*)``", __doc__ or ""))
+    assert cited, "the docstring cites no module name, so an empty difference proves nothing"
+    missing = sorted(n for n in cited if n not in globals())
+    assert not missing, f"the docstring cites a module name that does not exist (rename it to the live one): {missing}"
 
 
 def test_no_stop_process_outside_prose():

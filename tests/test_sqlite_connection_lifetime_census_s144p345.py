@@ -7,17 +7,17 @@ or parked on ``self`` / a thread-local is closed by someone else, or by nobody. 
 process-wide hazards; this is the database-handle half. Measured 2026-11-07 by AST over every tracked production ``.py``
 (outside ``tests/``, ``docs/``, any ``/tests/`` directory, ``test_*.py`` files and the vendored ``ops/fleet_kit/``): 130
 ``sqlite3.connect`` calls, of which 83 close their connection in the function that opened it and 8 sit under
-``contextlib.closing`` (both safe, not listed). The other 39 (36 after S144-P-346) are listed in ``_OPEN_SITES`` by (file, scope, kind):
+``contextlib.closing`` (both safe, not listed). The other 39 needed a row. The live rows are the two dicts below, keyed by
+(file, scope); they are the count, and this prose restates none (S144-Q-181):
 
-- ``with-as`` (2 calls in 2 files after S144-P-346 converted the 3 in ``coaches/adaptation_hint_temporal.py``; 5 in 3 files
-  when measured): the commit-only context manager, the one shape that LEAKS. A ceiling, not an exact set:
-  a new one fails; a fixed one passes, so a lane that converts a site to ``contextlib.closing`` (``db_migrate_kda`` is fixed
-  on a lane branch not yet landed) does not break the merge. When a row is fixed, drop it here.
-- ``factory`` (34 calls in 32 files): a connection that is ``return``-ed, or stored for later use, with no ``.close()`` on it in
+- ``with-as`` in ``_WITH_AS_CEILING``: the commit-only context manager, the one shape that LEAKS (S144-P-346 converted
+  the ones in ``coaches/adaptation_hint_temporal.py``). A ceiling, not an exact set: a new one fails; a fixed one passes,
+  so a lane that converts a site to ``contextlib.closing`` does not break the merge. When a row is fixed, drop it here.
+- ``factory`` in ``_FACTORIES``: a connection that is ``return``-ed, or stored for later use, with no ``.close()`` on it in
   the same function. The CALLER (or the thread / process lifetime) owns the close. Each row says whether the opener is
   read-only (``ro``: the function builds a ``mode=ro`` URI) or write-capable (``rw``); the ``ro`` / ``rw`` tag is checked
-  against the function source, so a read-only opener that quietly becomes write-capable fails.
-- ``unclosed`` (a one-shot script that never closes) is a ``factory``-shaped row with its own reason.
+  against the function source, so a read-only opener that quietly becomes write-capable fails. A one-shot script that
+  never closes is a ``factory`` row with its own reason.
 
 The factory set is exact: a new unclosed opener fails until it is added with a reason.
 
@@ -25,7 +25,7 @@ Detector: a call to ``sqlite3.connect`` (``import sqlite3`` is the only spelling
 and ``connect = sqlite3.connect`` are absent today, so they are a named blind spot, not a live gap). Kind comes from the
 call's parent node: a ``with`` item -> ``with-as``; an argument of a call named ``closing`` -> safe; a ``return`` ->
 ``factory``; an assignment to a name or attribute whose ``<name>.close()`` appears anywhere in the enclosing function ->
-safe, else ``factory``; anything else -> ``other`` (must be listed, zero today).
+safe, else ``factory``; anything else -> ``other`` (no row allowed: held at zero).
 
 Named blind spots: a ``.close()`` that exists but is skipped on a failure path (no try / finally check), a close in a
 DIFFERENT function than the opener for a connection stored on a long-lived object, a connection passed to a callee that
@@ -34,6 +34,7 @@ closes it, ``sqlite3.connect`` through an alias, and a file that fails to parse 
 from __future__ import annotations
 
 import ast
+import re
 
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
@@ -260,3 +261,26 @@ def test_the_detector_ignores_look_alikes():
         "def g(conn: sqlite3.Connection):\n    conn.close()\n"
     )
     assert _scan(clean) == []
+
+
+def test_the_docstring_restates_no_count_of_the_site_dicts() -> None:
+    """S144-Q-181: the module docstring names ``_WITH_AS_CEILING`` and ``_FACTORIES`` as the live sets, with no count.
+
+    The prose said "factory (34 calls in 32 files)" while ``_FACTORIES`` held 40 calls in 37 files, and "with-as (2 calls
+    in 2 files)" while ``_WITH_AS_CEILING`` held 1: every lane that moves a site edits the dict and not the prose, so a
+    restated count goes stale (the S144-Q-140 / S144-Q-180 shape). A count spelled as a word is caught too.
+    """
+    doc = __doc__ or ""
+    for name in ("``_WITH_AS_CEILING``", "``_FACTORIES``"):
+        assert name in doc, f"the docstring must point at {name}, the dict that holds the sites"
+    count = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+    stale = re.findall(rf"\b{count}\s+(?:sites|files|calls)\b", doc, flags=re.IGNORECASE)
+    assert not stale, f"the docstring restates a count its dicts already hold (drop it, name the dict): {stale}"
+
+
+def test_every_module_name_the_docstring_cites_exists() -> None:
+    """S144-Q-181: the docstring said the sites "are listed in ``_OPEN_SITES``", a name this module never defined."""
+    cited = set(re.findall(r"``(_[A-Z][A-Z0-9_]*)``", __doc__ or ""))
+    assert cited, "the docstring cites no module name, so an empty difference proves nothing"
+    missing = sorted(n for n in cited if n not in globals())
+    assert not missing, f"the docstring cites a module name that does not exist (rename it to the live one): {missing}"
