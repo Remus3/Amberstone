@@ -45,6 +45,7 @@ class AbilityDpsRankedItem:
     baseline. ``ability_dps_per_1k_gold`` zeroes out on regressions so
     the efficiency column doesn't mislead.
     """
+
     item_id: str
     item_name: str
     gold: int
@@ -78,6 +79,7 @@ class AbilityDpsRankedItem:
 @dataclass(frozen=True)
 class AbilityDpsRankResult:
     """Phase 4c - output of ``rank_items_by_ability_dps``."""
+
     champion_id: str
     champion_name: str
     level: int

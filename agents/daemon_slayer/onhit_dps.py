@@ -189,6 +189,7 @@ class OnhitDpsRankedItem:
     this candidate build, so ``new_dps == ability_dps + auto_dps`` holds
     per row (the composed-scorer invariant the caller relies on).
     """
+
     item_id: str
     item_name: str
     gold: int

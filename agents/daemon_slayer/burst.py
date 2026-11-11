@@ -285,6 +285,7 @@ class ComboCast:
     per-hit ``avg_attack_dmg`` from ``compute_dps`` (already
     post-armor + mode).
     """
+
     token: str                          # "Q" | "AA" | "Q2" | etc.
     is_ability: bool
     ability_key: str                    # "P" | "Q" | "W" | "E" | "R" | ""
@@ -328,6 +329,7 @@ class BurstResult:
     for at-a-glance ratio inspection (assassin ranking decisions often
     pivot on ability:AA balance).
     """
+
     champion_id: str
     champion_name: str
     level: int
@@ -1702,6 +1704,7 @@ class BurstRankedItem:
     ``burst_per_1k_gold`` zeroes out on regressions so the efficiency
     column doesn't mislead.
     """
+
     item_id: str
     item_name: str
     gold: int
@@ -1740,6 +1743,7 @@ class BurstRankedItem:
 @dataclass(frozen=True)
 class BurstRankResult:
     """Phase 5 - output of ``rank_items_by_burst``."""
+
     champion_id: str
     champion_name: str
     level: int

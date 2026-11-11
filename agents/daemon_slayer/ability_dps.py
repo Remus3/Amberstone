@@ -246,6 +246,7 @@ class AbilityContext:
     ability evaluation. Decoupled from the auto-attack scorer's
     ``CallContext`` so future Phase 4b/4c changes don't ripple back.
     """
+
     base_ad: float
     total_ad: float        # base + bonus
     bonus_ad: float
@@ -779,6 +780,7 @@ class AbilitySpellDps:
     haste field keeps the honest build-wide SUM (the gate sits on the
     application, not the sum).
     """
+
     key: str
     form_name: str
     form_index: int
@@ -867,6 +869,7 @@ class AbilityDpsResult:
     Cosmic Drive report ``aram_ability_haste=25.0`` against a true ARAM
     delta of 0.
     """
+
     champion_id: str
     champion_name: str
     level: int

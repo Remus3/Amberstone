@@ -19,12 +19,15 @@ A fourth slice (S144-P-707, 2026-11-11) did the same for the four modules whose 
 (agents/agent0_gatekeeper/evaluator.py, core/coaching_payload.py x3, core/damage_mix.py,
 dashboard/view_router_state.py; 6 findings, whitespace only; no lane branch changed them).
 
-Not touched, and named in ``_BASELINE`` with their counts (23 sites in 9 files), because someone else owns them:
+A fifth slice (S144-P-730, 2026-11-11) did the same for the ds lane's engine modules the baseline had named
+(agents/daemon_slayer _effects_types x4, _rank_mage x2, ability_dps x3, burst x4, dps, onhit_dps and
+tests/test_rank.py x2; 17 findings, whitespace only: ast.dump of each whole module equal old vs new, no lane branch
+changed any of them, so ENGINE_VERSION, every route and every symbol cite are unchanged).
+
+Not touched, and named in ``_BASELINE`` with their counts (6 sites in 2 files), because someone else owns them:
 
 - ``core/game_snapshot.py`` is a frozen file (CLAUDE.md).
 - ``ops/launcher/updater.py`` is PKG-owned (the lane exclusion list).
-- ``agents/daemon_slayer/`` is the ds lane's engine tree.
-- ``agents/daemon_slayer/tests/test_rank.py`` belongs to the ds lane with the rest of its tree.
 
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned (three findings there, in one file).
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
@@ -52,13 +55,6 @@ _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks: a new finding fails, and an entry that stops offending (or
 # offends less) fails test_baseline_is_exact.
 _BASELINE = {
-    "agents/daemon_slayer/_effects_types.py": 4,
-    "agents/daemon_slayer/_rank_mage.py": 2,
-    "agents/daemon_slayer/ability_dps.py": 3,
-    "agents/daemon_slayer/burst.py": 4,
-    "agents/daemon_slayer/dps.py": 1,
-    "agents/daemon_slayer/onhit_dps.py": 1,
-    "agents/daemon_slayer/tests/test_rank.py": 2,
     "core/game_snapshot.py": 5,
     "ops/launcher/updater.py": 1,
 }

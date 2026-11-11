@@ -215,6 +215,7 @@ class SharedUniqueFilterTests(unittest.TestCase):
     Default filter is ON; ``filter_shared_uniques=False`` opts in to
     surfacing the candidates with ``shares_dead_unique=True`` set.
     """
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.snap = DataSnapshot.load()
@@ -309,6 +310,7 @@ class Phase4dUniquePassiveKeyTests(unittest.TestCase):
     dead collision the way ``dead_unique_key`` is). This is the positive
     "this item locks the <family>" signal the build-order card needs.
     """
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.snap = DataSnapshot.load()

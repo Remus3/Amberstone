@@ -2050,6 +2050,7 @@ class DpsCurvePoint:
     most likely to surface). Full stat block is still available via the
     per-level ``compute_dps`` call if a caller needs it.
     """
+
     level: int
     weighted_dps: float
     phase: str

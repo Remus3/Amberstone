@@ -72,6 +72,7 @@ class CallContext:
     "build has no crit" - pre-batch-21 callers don't pass it and procs
     that reference it gracefully no-op.
     """
+
     base_ad: float
     bonus_ad: float
     level: int
@@ -207,6 +208,7 @@ class PeriodicProc:
        takes no item ids at all). These figures are recorded here so a future
        waveclear item-credit lift has them measured rather than re-derived.
     """
+
     name: str
     bonus_damage: DamageFn
     damage_type: str
@@ -315,6 +317,7 @@ class ItemShield:
       * ``"physical"`` - only physical_ehp (no current items)
       * ``"true"`` - only true_ehp (no current items)
     """
+
     damage_type: str = ANY
     flat: float = 0.0
     bonus_hp_scaling: float = 0.0
@@ -459,6 +462,7 @@ class ItemHeal:
     items get an additional consumer-side multiplier on top of the
     one-trigger model (resolved magnitude * ``_TAKEDOWN_RATE_PER_FIGHT``).
     """
+
     flat: float = 0.0
     base_ad_scaling: float = 0.0
     bonus_hp_scaling: float = 0.0
