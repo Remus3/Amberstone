@@ -1,4 +1,4 @@
-"""RM-861 (ops/loop/loop_controller.py site): the auditor reads changed paths as themselves.
+r"""RM-861 (ops/loop/loop_controller.py site): the auditor reads changed paths as themselves.
 
 `auditor()` builds the REGRESS / CLEAN prompt from three `git diff` reads taken
 through `git()`, which decoded through the locale (`text=True`) and left git's
@@ -6,7 +6,7 @@ default core.quotePath on:
 
 - `--name-status` (the FILES CHANGED manifest, the "complete + authoritative"
   list) and the diff body named a non-ASCII path C-quoted
-  (`"caf\\303\\251.../x.md"`), so the auditor was handed an escape string, not
+  (`"caf\303\251.../x.md"`), so the auditor was handed an escape string, not
   the file the commit touched.
 - `--name-only` was split with `.splitlines()`, so a raw name carrying U+2028
   counted as two files in the "N total" line.
@@ -123,7 +123,7 @@ def test_control_ascii_path_is_named_in_the_manifest(tmp_path, git_env, lc, monk
 
 
 def test_a_non_ascii_path_is_named_as_itself(tmp_path, git_env, lc, monkeypatch):
-    """Quoted, the manifest and the diff header carried `"caf\\303\\251..."`."""
+    r"""Quoted, the manifest and the diff header carried `"caf\303\251..."`."""
     r = _repo(tmp_path, git_env, [_DOC])
     body = _audit_body(lc, monkeypatch, tmp_path, r)
     assert _DOC in _manifest(body), _manifest(body)

@@ -1,11 +1,11 @@
-"""RM-861 (ops/loop/executor.py site): index paths are read as themselves.
+r"""RM-861 (ops/loop/executor.py site): index paths are read as themselves.
 
 Two readers took `git ls-files` path output through the locale (`text=True`)
 and split it with `.splitlines()`:
 
 - `_repo_path` (via `_git_out`) resolves a premise token by BASENAME from the
   index. Under git's default core.quotePath a tracked file under a non-ASCII
-  directory comes back C-quoted (`"caf\\303\\251/x.md"`), its basename keeps the
+  directory comes back C-quoted (`"caf\303\251/x.md"`), its basename keeps the
   trailing quote, and the token silently resolves to nothing - the grounding
   finding never fires. With quotePath off the name is decoded through the locale
   (cp1252 on Windows outside UTF-8 mode) and the returned path is mojibake.

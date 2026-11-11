@@ -1,8 +1,8 @@
-"""RM-1740 - ruff ISC002 (backslash-continued implicit string concatenation) is held at zero tree-wide.
+r"""RM-1740 - ruff ISC002 (backslash-continued implicit string concatenation) is held at zero tree-wide.
 
 ISC002 is not selected by ruff.toml. Measured 2026-11-06 with ``ruff check --isolated --line-length 120`` (target
 py39) over the tracked Python: 9 findings in 9 test modules, every one a string literal continued onto the next line
-with a backslash (``assert x, "a" \\`` newline ``"b"``). Each is now wrapped in parentheses, the house style for a
+with a backslash (``assert x, "a" \`` newline ``"b"``). Each is now wrapped in parentheses, the house style for a
 multi-line message. Parentheses change no value: a string literal split across lines is the same constant before and
 after, and the 9 touched modules still collect and pass.
 

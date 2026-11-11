@@ -135,7 +135,7 @@ def wp():
 
 
 class TestWakeupPruneSeparatorGotcha:
-    """A /done entry that OMITS the `\\n---\\n\\n` separator before its heading
+    r"""A /done entry that OMITS the `\n---\n\n` separator before its heading
     must NOT hide that session from split_sessions' count - otherwise --check
     under-reports and WAKEUP_NOTES.md grows unbounded (the documented gotcha,
     memory reference_wakeup_prune_separator_gotcha)."""

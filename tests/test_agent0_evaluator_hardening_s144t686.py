@@ -1,11 +1,11 @@
-"""S144-T-686 true-audit of ``agents/agent0_gatekeeper/evaluator.py``.
+r"""S144-T-686 true-audit of ``agents/agent0_gatekeeper/evaluator.py``.
 
 The evaluator is the last path check on a task filed through the supervisor
 (``POST`` file-task -> ``scheduler._agent0_review``), so ``remote_path``,
 ``payload_ext``, ``tag`` and ``signature`` are filer-controlled. Each block
 below pins one weakness measured at the audit's base:
 
-* the payload type was self-declared: ``web\\evil.exe`` with
+* the payload type was self-declared: ``web\evil.exe`` with
   ``payload_ext=".html"`` was ACCEPTED;
 * an NTFS stream (``x.html:evil.exe``), a NUL / control byte, a Windows
   reserved device name and a trailing dot / space were ACCEPTED;

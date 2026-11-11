@@ -65,6 +65,13 @@ beside a percent-variable name, so a path scan could read the raw form as a sing
 test_run_deploy_test_continuations_rm826), and test_tools_ascii_hygiene holds a real
 escape in its module docstring (a per-site decision).
 
+Tenth slice (same recipe): ten more test modules (test_agent0_evaluator_hardening_s144t686, test_handler_trust_boundary_hygiene,
+test_inbox_responder_mutants, which had two sites, test_isc002_backslash_concat_ratchet_s144p237, test_loop_controller_git_paths_rm861,
+which had two sites, test_loop_executor_git_paths_rm861, test_p0_inventory_csv_lf_s144p10, test_p0_inventory_git_paths_rm861,
+test_p2w1_dash_a and test_p2w4_hw2_e) drop 12 sites, leaving 121 in 96 files. test_no_hardcoded_home_path, test_inbox_responder_runner
+and test_no_console_flash_scheduled_tools are deliberately NOT converted (a UNC share, a long-path prefix and a drive-letter path
+would read as single-separator paths once raw), and test_inbox_responder_runner_state_writers_rm258 holds a real escape.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -114,25 +121,15 @@ _BASELINE = {
     "scripts/wakeup_prune.py": 4,
     "tests/_crlf_text_layer.py": 2,
     "tests/phase7_polish/test_wakeup_prune.py": 3,
-    "tests/test_agent0_evaluator_hardening_s144t686.py": 1,
     "tests/test_docstring_unintended_escape_ratchet_s144p482.py": 1,
     "tests/test_ds_file_line_cites_af_s144d33.py": 1,
     "tests/test_env_name_case_prod_ratchet_s144p215.py": 1,
-    "tests/test_handler_trust_boundary_hygiene.py": 1,
-    "tests/test_inbox_responder_mutants.py": 2,
     "tests/test_inbox_responder_runner.py": 1,
     "tests/test_inbox_responder_runner_state_writers_rm258.py": 1,
-    "tests/test_isc002_backslash_concat_ratchet_s144p237.py": 1,
     "tests/test_lane_log_tail.py": 1,
     "tests/test_launcher_key_read_rm810.py": 2,
-    "tests/test_loop_controller_git_paths_rm861.py": 2,
-    "tests/test_loop_executor_git_paths_rm861.py": 1,
     "tests/test_no_console_flash_scheduled_tools.py": 1,
     "tests/test_no_hardcoded_home_path.py": 1,
-    "tests/test_p0_inventory_csv_lf_s144p10.py": 1,
-    "tests/test_p0_inventory_git_paths_rm861.py": 1,
-    "tests/test_p2w1_dash_a.py": 1,
-    "tests/test_p2w4_hw2_e.py": 1,
     "tests/test_p3c23_token_equiv_git_paths_rm861.py": 1,
     "tests/test_prompt_sanitize_bypass.py": 6,
     "tests/test_pth123_builtin_open_ratchet_s144p551.py": 1,

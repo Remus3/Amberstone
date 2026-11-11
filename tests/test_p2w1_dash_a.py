@@ -43,7 +43,7 @@ def _get(path: str) -> tuple[int, bytes, str]:
 
 # --------------------------------------------------------------------------- traversal
 def test_backslash_traversal_does_not_leak_source():
-    """/css/..\\..\\web_dashboard.py must NOT serve the sibling source file.
+    r"""/css/..\..\web_dashboard.py must NOT serve the sibling source file.
 
     Regression: the backslash escaped the "/"-split ".." filter and the
     resolved path str-prefix-matched the web root, returning 200 with the

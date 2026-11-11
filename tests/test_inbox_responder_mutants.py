@@ -769,11 +769,11 @@ def b_bad_name(w, mod):
 
 
 def _listed_only(w, mod, name):
-    """List `name` as pending WITHOUT creating it, on the module being driven.
+    r"""List `name` as pending WITHOUT creating it, on the module being driven.
 
     These arms used to create the note on disk and `pytest.skip` when a probe
     said the filesystem would refuse it, so the high-surrogate arm skipped on
-    every Linux run (`\\ud800` is outside POSIX `surrogateescape`, so the
+    every Linux run (`\ud800` is outside POSIX `surrogateescape`, so the
     create raises UnicodeEncodeError before any syscall) while asserting
     nothing. The property is what `run_once` does with a name the listing
     admitted, so the listing seam is stubbed instead: `run_once` reads its
@@ -2182,14 +2182,14 @@ def test_every_procedure_b_needle_occurs_exactly_once_in_its_module():
 
 
 def test_the_reason_scrub_codec_is_inert_through_run_once():
-    """MEASURED ROUND 2: section 12's `reason-scrub` (B) mutant does NOT redden.
+    r"""MEASURED ROUND 2: section 12's `reason-scrub` (B) mutant does NOT redden.
 
     The row says the exec copy's `scrub_text` `"surrogatepass"` -> `"surrogateescape"`
     makes case (c) read `runner-failed / exception:reason-scrub:UnicodeEncodeError`.
     It does not, and cannot: `scrub_text` only ever sees `Decision.reason`, and
     EVERY validator reason interpolates a model-supplied value through `repr`
     (`f"{kind!r} is not on the allowlist"`, `f"{argv[:2]} ..."`, `f"{sorted(extra)} ..."`),
-    which turns a lone surrogate into the seven-bit escape `'\\ud800'` before it
+    which turns a lone surrogate into the seven-bit escape `'\ud800'` before it
     ever reaches the scrub. The two codecs therefore agree on every string
     `run_once` can hand it, so the mutation is arithmetically inert and the arm
     was removed rather than weakened. This test is the record of that.

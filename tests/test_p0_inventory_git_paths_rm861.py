@@ -1,8 +1,8 @@
-"""RM-861 (ops/audit/p0_inventory.py site): tracked paths are read as themselves.
+r"""RM-861 (ops/audit/p0_inventory.py site): tracked paths are read as themselves.
 
 `main()` built its tracked set from a bare `git ls-files` split with
 `.splitlines()`. With core.quotePath on (git's default) git C-quotes a
-non-ASCII name (`"d\\304\\201\\303\\251.txt"`), so the walked on-disk name
+non-ASCII name (`"d\304\201\303\251.txt"`), so the walked on-disk name
 never matched the set and a TRACKED file was counted as untracked/ignored and
 marked `n` in the largest-files table. `.splitlines()` also splits a name on
 U+2028, U+0085 and the other non-newline line breaks; `-z` has neither problem.

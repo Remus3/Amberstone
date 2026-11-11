@@ -1,10 +1,10 @@
-"""Lane 8 cycle 13: request-log hygiene and body-framing at the :8888 boundary.
+r"""Lane 8 cycle 13: request-log hygiene and body-framing at the :8888 boundary.
 
 Four defects in ``dashboard/_handler.py``, each measured against the REAL
 ``Handler`` over a real socket before it was filed.
 
 W1 LOG INJECTION. ``BaseHTTPRequestHandler.log_message`` translates C0 and
-DEL-to-U+009F control characters to ``\\xHH`` before writing - that is a
+DEL-to-U+009F control characters to ``\xHH`` before writing - that is a
 deliberate stdlib hardening, and OVERRIDING the method silently opts out of
 it. RC's override did, so an attacker-controlled request target carried raw
 ESC into the log record. Three ``log.warning`` sites made it worse by

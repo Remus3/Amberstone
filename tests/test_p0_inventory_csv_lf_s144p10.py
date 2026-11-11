@@ -1,10 +1,10 @@
-"""RM-1121 (ops/audit/p0_inventory.py): the full CSV lands LF only.
+r"""RM-1121 (ops/audit/p0_inventory.py): the full CSV lands LF only.
 
 `main()` opened ops/audit/p0_inventory_full.csv with newline="" and wrote the
-provenance line with an explicit "\\n", then handed the file to a bare
-`csv.writer(f)`. The csv module's default lineterminator is "\\r\\n" on every
+provenance line with an explicit "\n", then handed the file to a bare
+`csv.writer(f)`. The csv module's default lineterminator is "\r\n" on every
 OS, so the file came out MIXED: one LF line, then CRLF rows. The writer now
-passes lineterminator="\\n"; P0_INVENTORY.md was already LF (newline="\\n").
+passes lineterminator="\n"; P0_INVENTORY.md was already LF (newline="\n").
 
 The repo is a throwaway under tmp_path with git's global config pinned to an
 empty file, the system config off and `GIT_CONFIG_COUNT` cleared, so no
