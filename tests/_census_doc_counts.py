@@ -15,7 +15,8 @@ guard.
   is a digit run or a number word: one to twelve, a word with at least one word character before a closing "teen"
   (thirteen to nineteen, and also "canteen"; a bare "teen" is not a count), the tens words twenty to ninety, hundred,
   dozen. "sixty-eight calls" is caught on "eight", "one hundred calls" on "hundred". ``qualifiers`` are optional
-  words allowed between the count and the noun ("96 production calls").
+  words allowed between the count and the noun, any number of them in a row ("96 production calls", and "7 direct
+  production calls" since S144-Q-188: one qualifier at most let a title's two stacked adjectives through).
 - ``running_counts(doc)``: every "(<n> since" / "(<n> with" parenthetical, ``<n>`` a digit run, case-sensitive: the
   form the p342 docstring's running count held before the S144-Q-181 follow-up.
 """
@@ -34,7 +35,7 @@ _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
 
 def stale_counts(doc: str, qualifiers: tuple[str, ...] = ()) -> list[str]:
     """Return every "<count> [qualifier] sites|files|calls" phrase in DOC, case-insensitive."""
-    between = rf"(?:(?:{'|'.join(map(re.escape, qualifiers))})\s+)?" if qualifiers else ""
+    between = rf"(?:(?:{'|'.join(map(re.escape, qualifiers))})\s+)*" if qualifiers else ""
     return re.findall(rf"\b{COUNT}\s+{between}{NOUNS}\b", doc, flags=re.IGNORECASE)
 
 
