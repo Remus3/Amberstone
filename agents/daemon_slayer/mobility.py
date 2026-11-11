@@ -76,7 +76,7 @@ _FLASH_UNITS = 400.0
 _MAX_DASH_UNITS = 1500.0
 # Reference base movement speed for the MS_STEROID -> distance conversion.
 _BASE_MS = 330.0
-# A sustained / toggle MS buff (Quinn R, MissFortune Strut, Warwick W) carries
+# A sustained / toggle MS buff (Quinn R, MissFortune W Strut, Warwick W) carries
 # no fixed decay window; it is credited over this representative gap-close /
 # kite window when the registry row leaves ``duration_s`` at 0.
 _MS_SUSTAINED_WINDOW_S = 3.0

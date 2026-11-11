@@ -28,8 +28,9 @@ policy:
   "Heimerdinger turrets / Yorick ghouls + Maiden / Malzahar voidlings /
   Annie Tibbers / Elise spiders / Zyra plants / Ivern Daisy".
 * ``agents/daemon_slayer/zonecontrol.py`` ``_ZONECONTROL_KIND_WEIGHT`` -
-  ``SUMMON`` weight 0.60; the comment above it names the same population
-  plus Illaoi tentacles and Azir soldiers.
+  ``SUMMON`` weight 0.60; the comment above it names only rows that registry
+  holds (Heimerdinger Q / Zyra W / Yorick R / Malzahar W / Annie R / Ivern R /
+  Illaoi P / Azir W); Elise and Yorick's ghouls hold no zone-control row.
 
 WHAT A RED HERE MEANS: a pet-damage lane LANDED. This file is expected to go
 red the day the engine starts crediting persistent-entity damage. Do NOT

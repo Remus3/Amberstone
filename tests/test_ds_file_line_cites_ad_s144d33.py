@@ -8,7 +8,8 @@ Both still resolved (the SUMMON_DPS / SUMMON comment entries and the
 objdamage weight row), but nothing fenced them: the two earlier rm97 guards
 match only ``ability_dps.py:<n>`` and ``<module>.py:<n>``, not "lines <n>".
 The zonecontrol bullet also said "the same population", while that comment
-adds Illaoi tentacles and Azir soldiers.
+adds Illaoi tentacles and Azir soldiers. (S144-D-461 later dropped Elise
+spiders and Yorick ghouls from that comment: neither holds a zone-control row.)
 
 The tests below pin the rewritten prose and the source facts it restates.
 """
@@ -33,17 +34,20 @@ OBJDAMAGE_PHRASE = (
 )
 ZONECONTROL_PHRASE = (
     "``agents/daemon_slayer/zonecontrol.py`` ``_ZONECONTROL_KIND_WEIGHT`` - "
-    "``SUMMON`` weight 0.60; the comment above it names the same population "
-    "plus Illaoi tentacles and Azir soldiers."
+    "``SUMMON`` weight 0.60; the comment above it names only rows that registry "
+    "holds (Heimerdinger Q / Zyra W / Yorick R / Malzahar W / Annie R / Ivern R / "
+    "Illaoi P / Azir W); Elise and Yorick's ghouls hold no zone-control row."
 )
 OBJDAMAGE_NAMES = (
     "Heimerdinger turrets / Yorick ghouls + Maiden / Malzahar voidlings / "
     "Annie Tibbers / Elise spiders / Zyra plants / Ivern Daisy"
 )
+# S144-D-461: the zonecontrol comment now names a slot per example and only
+# rows its registry holds (no Elise row, no Yorick P ghoul row).
 ZONECONTROL_NAMES = (
-    "Heimerdinger Q turrets", "Zyra plants", "Yorick ghouls + R Maiden",
+    "Heimerdinger Q turrets", "Zyra W plants", "Yorick R Maiden",
     "Malzahar W voidlings", "Annie R Tibbers", "Ivern R Daisy",
-    "Elise spiders", "Illaoi tentacles", "Azir soldiers",
+    "Illaoi P tentacles", "Azir W soldiers",
 )
 
 

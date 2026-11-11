@@ -73,22 +73,22 @@ _SOURCE_ORDER = ("P", "Q", "W", "E", "R", "BASE")
 #   1.00 PROTECT - a hard save: damage-immunity / invulnerability / untargetable
 #                  stasis / a revive / a guaranteed-survival window granted to an
 #                  ally (Taric R Cosmic Radiance / Zilean R Chronoshift / Tahm
-#                  Kench W+R ally devour-save / Kindred R Lamb's Respite / Bard R
+#                  Kench R ally devour-save / Kindred R Lamb's Respite / Bard R
 #                  stasis on an ally); the strongest ally amp - it makes a
 #                  teammate temporarily un-killable.
 #   0.85 SHIELD  - a damage-absorbing shield placed on an ally (Janna E / Karma E
-#                  / Lulu E / Orianna E / Taric W / Seraphine W / Rakan W /
-#                  Sona aura shield); negates a burst of incoming damage.
-#   0.75 HEAL    - direct HP restoration to an ally (Soraka W+R / Sona Q+W / Nami
-#                  Q / Yuumi E / Milio W / Taric Q / Seraphine W); sustained team
+#                  / Lulu E / Orianna E / Taric W / Seraphine W / Rakan E /
+#                  Lux W); negates a burst of incoming damage.
+#   0.75 HEAL    - direct HP restoration to an ally (Soraka W+R / Sona W / Nami
+#                  W / Yuumi E / Milio W / Taric Q / Rakan Q); sustained team
 #                  effective-HP.
 #   0.60 STEROID - a combat-power buff to an ally: bonus AD / AP / AS / crit /
 #                  on-hit / damage-amp / bonus health / lifesteal (Lulu W+R / Sona
-#                  Q+E auras / Nami E / Pyke R / Renata W / Sivir R attack steroid
-#                  is haste); raises an ally's combat output.
+#                  Q aura / Nami E / Pyke R / Renata W / Braum W); raises an
+#                  ally's combat output.
 #   0.45 HASTE   - movement speed / ability-haste / tenacity / slow-cleanse /
-#                  out-of-combat utility granted to an ally (Janna P+Q / Sona E /
-#                  Yuumi attach MS / Karma E MS / Sivir R MS / Milio P range); the
+#                  out-of-combat utility granted to an ally (Janna P / Sona E /
+#                  Bard E / Zilean E / Sivir R MS / Milio R cleanse); the
 #                  lowest combat tier - mobility and utility, not power or EHP.
 _ALLYAMP_KIND_WEIGHT: dict[str, float] = {
     "PROTECT": 1.0,

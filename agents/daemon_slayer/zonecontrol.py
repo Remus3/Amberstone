@@ -13,8 +13,8 @@ A high score means a champion who owns the map's geometry: walls and terrain,
 lingering damage fields, armed traps, summoned guardians, or space-clearing
 displacement (Anivia / Jarvan IV / Trundle / Heimerdinger / Zyra / Teemo /
 Cassiopeia / Gangplank); a low score (or zero) means a champion who threatens a
-TARGET but controls no ground at all (Master Yi / Talon / Tryndamere / Yasuo /
-Zed / most assassins and single-target duelists).
+TARGET but controls no ground at all (Master Yi / Talon / Tryndamere / Zed /
+most assassins and single-target duelists).
 
 Purely ADDITIVE: a new standalone scorer and a new ``/zone-control`` route. It
 reads no existing scorer and is read by none, so every existing route is
@@ -64,21 +64,21 @@ _SOURCE_ORDER = ("P", "Q", "W", "E", "R", "BASE")
 #   0.85 FIELD    - a persistent damaging / slowing / debuffing AREA left on the
 #                   ground for a duration (Anivia R Glacial Storm / Rumble R
 #                   Equalizer / Cassiopeia W Miasma / Singed Q trail / Gangplank R
-#                   barrage / Brand W / Ziggs E minefield / Karthus E Defile);
+#                   barrage / Karthus E Defile / Viktor W Gravity Field);
 #                   continuous area-denial you have to walk out of.
 #   0.70 TRAP     - an armed, placed device that lies dormant and denies / pops
 #                   in an area until sprung or it expires (Caitlyn W / Teemo R
 #                   shrooms / Nidalee W / Shaco W / Jinx E chompers / Gangplank E
-#                   barrels / Maokai saplings).
+#                   barrels / Maokai E saplings / Ziggs E minefield).
 #   0.60 SUMMON   - an autonomous / controllable unit, plant, or turret that
 #                   holds and contests an area (Heimerdinger Q turrets / Zyra
-#                   plants / Yorick ghouls + R Maiden / Malzahar W voidlings /
-#                   Annie R Tibbers / Ivern R Daisy / Elise spiders / Illaoi
-#                   tentacles / Azir soldiers).
-#   0.45 DISPLACE - a knockback / pull / wind-wall whose PRIMARY value is
+#                   W plants / Yorick R Maiden / Malzahar W voidlings /
+#                   Annie R Tibbers / Ivern R Daisy / Illaoi P tentacles /
+#                   Azir W soldiers).
+#   0.45 DISPLACE - a knockback / pull / knock-up whose PRIMARY value is
 #                   controlling or CLEARING space rather than locking one target
-#                   (Janna R Monsoon / Gragas R cask scatter / Poppy R / Singed E
-#                   fling); the lowest-control signal (the per-target lockdown
+#                   (Janna R Monsoon / Gragas R cask scatter / Malphite R / Nami R
+#                   tidal wave); the lowest-control signal (the per-target lockdown
 #                   VALUE of CC is the separate offensive-CC-output axis, item
 #                   294 - this credits only the SPACE the displacement controls).
 _ZONECONTROL_KIND_WEIGHT: dict[str, float] = {
