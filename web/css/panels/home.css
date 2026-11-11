@@ -391,7 +391,6 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   border-radius: var(--radius-sm);
   min-height: var(--hit-min);
   overflow: hidden;
-  cursor: pointer;
   transition: border-color 0.12s, transform 0.12s;
 }
 /* s218: end-of-match item strip on each Recent 5 card.
@@ -426,7 +425,13 @@ body[data-view="home"] .home-overlay { display: flex !important; }
   border: 1px solid var(--border-soft);
   background: var(--surface);
 }
-.home-recent-card:hover {
+/* S144-U-316: only a wired card (role=button: main.js gives it one when its
+ * row has a timestamp) shows the pointer and the hover lift; a card with
+ * no timestamp opens nothing, so it does not look clickable. The
+ * stylesheet is the one owner of the cursor (no inline style). Guard:
+ * tests/snapshot_panels/test_home_recent_card_inert_affordance.py. */
+.home-recent-card[role="button"] { cursor: pointer; }
+.home-recent-card[role="button"]:hover {
   border-color: var(--accent-2);
   transform: translateX(2px);
 }

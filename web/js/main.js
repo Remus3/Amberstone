@@ -3546,8 +3546,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       // tabindex=0, Enter / Space run the same open as the click) - the
       // _wireMatchRowToHistoricalPgr precedent. A card with no timestamp
       // stays inert. Guard: tests/snapshot_panels/test_home_recent_card_keyboard.py.
+      // S144-U-316: home.css gives only [role="button"] cards the pointer
+      // cursor and hover lift, so no inline cursor here.
       if (m.timestamp) {
-        card.style.cursor = "pointer";
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const open = () => {
