@@ -164,7 +164,7 @@ def test_a_writer_back_during_a_replace_retry_wins(tmp_path, d, monkeypatch):
 
 
 def test_a_rewrite_with_identical_bytes_still_counts_as_a_change(tmp_path, d):
-    """mtime is compared, not just bytes: a writer that re-wrote the same row
+    """The mtime is compared, not just bytes: a writer that re-wrote the same row
     is alive, and its row is left to it."""
     p = _plant(d, "touch", age_s=1500, eta_s=600, extra={"owner": OWNER})
     raw = p.read_bytes()

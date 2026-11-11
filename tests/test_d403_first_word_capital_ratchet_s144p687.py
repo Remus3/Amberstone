@@ -54,6 +54,12 @@ test_stop_claim_gate_bypass_env_escapes_s144q145 and test_stop_claim_gate_bypass
 open with a verb or "The" ("Map rel path -> ...", "Return ruff's JSON diagnostics ...", "The getopt parser keeps
 ...") instead of a lowercase identifier, so the baseline is now 81 sites.
 
+Ninth slice (S144-P-699): ten test modules (test_loop_concurrency, test_loop_executor, test_loop_executor_git_paths_rm861,
+test_op_score_curve_true_audit_s144, test_p3c23_token_equiv_git_paths_rm861, test_perf_curve_true_audit_s144,
+test_personal_build_wr, test_personal_build_wr_true_audit_s144t154, test_progress_reaper_rm785 and test_queue_loop;
+12 sites) open with a verb or "The" ("The winmutex module greps ...", "Build the db from games = ...", "With
+quotePath off and a child outside UTF-8 mode, ...") instead of a lowercase identifier, so the baseline is now 69 sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -121,24 +127,14 @@ _BASELINE = {
     "tests/test_lcu_ranked_true_audit_s144.py": 1,
     "tests/test_live_write_tracer_selftest.py": 1,
     "tests/test_log_scrub_residuals_rm811b.py": 1,
-    "tests/test_loop_concurrency.py": 1,
     "tests/test_loop_control_sibling_writers_lane8_cycle48.py": 1,
-    "tests/test_loop_executor.py": 3,
-    "tests/test_loop_executor_git_paths_rm861.py": 1,
     "tests/test_mission_control_server.py": 1,
     "tests/test_no_console_flash_scheduled_tools.py": 1,
     "tests/test_obs_frame_source.py": 1,
-    "tests/test_op_score_curve_true_audit_s144.py": 1,
-    "tests/test_p3c23_token_equiv_git_paths_rm861.py": 1,
-    "tests/test_perf_curve_true_audit_s144.py": 1,
-    "tests/test_personal_build_wr.py": 1,
-    "tests/test_personal_build_wr_true_audit_s144t154.py": 1,
     "tests/test_proc_tree_hardening_s144t731.py": 1,
     "tests/test_process_global_mutator_census_s144p338.py": 1,
-    "tests/test_progress_reaper_rm785.py": 1,
     "tests/test_pt018_ruf036_prod_ratchet_s144p175.py": 1,
     "tests/test_pytest_per_run_temproot_rm878.py": 1,
-    "tests/test_queue_loop.py": 1,
     "tests/test_rank_tier_bench_true_audit_s144t738.py": 1,
     "tests/test_rank_tier_live_budget.py": 1,
     "tests/test_resource_manager_hardening_s144.py": 1,

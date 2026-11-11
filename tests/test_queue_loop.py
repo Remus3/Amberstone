@@ -527,7 +527,7 @@ def test_a_kill_that_takes_is_re_probed_before_it_is_called_timeout_killed():
 
 
 def test_a_kill_that_does_NOT_take_records_timeout_kill_failed():
-    """taskkill can fail: access denied, or a re-parented subagent that
+    """The taskkill call can fail: access denied, or a re-parented subagent that
     outlives the wrapper whose pid was killed. The old code recorded
     `timeout_killed` either way, and cycle N+1 then fired a SECOND worker into
     the same lane worktree - the two-writers index corruption the module

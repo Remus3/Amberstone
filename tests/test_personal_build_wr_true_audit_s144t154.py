@@ -64,7 +64,7 @@ def _meta(tmp_path, monkeypatch):
 
 def _db(path: Path, games: list[dict], *, typed: bool = True,
         dup_participants: bool = False) -> Path:
-    """games = [{win, items, champ_name, champ_id, map_id, dur, mid}].
+    """Build the db from games = [{win, items, champ_name, champ_id, map_id, dur, mid}].
 
     typed=False declares the item and win columns with NO type, so SQLite
     keeps the raw stored value (REAL, padded TEXT) instead of coercing it.

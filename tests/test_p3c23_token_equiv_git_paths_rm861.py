@@ -122,7 +122,7 @@ def test_a_name_with_a_unicode_line_separator_is_listed_whole(tmp_path, git_env,
 
 
 def test_a_non_ascii_name_survives_a_non_utf8_locale(tmp_path, git_env):
-    """quotePath off + a child outside UTF-8 mode: the decode must not be the locale's."""
+    """With quotePath off and a child outside UTF-8 mode, the decode must not be the locale's."""
     repo = _repo(tmp_path, git_env, [_DS + "a.py", _NAME], quotepath="false")
     (repo / _NAME).write_bytes(_COMMENT_ONLY)
     code = (

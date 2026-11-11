@@ -907,7 +907,7 @@ def test_overlapping_file_sets_serialize_and_record():
 
 
 def test_the_marker_is_distinct_from_the_winmutex_one():
-    """winmutex greps UNSERIALIZED; a substring collision would cross the wires."""
+    """The winmutex module greps UNSERIALIZED; a substring collision would cross the wires."""
     assert "UNSERIALIZED" not in executor.PARALLEL_MARKER
     assert executor.PARALLEL_MARKER.startswith("executor: ")
 
@@ -1208,7 +1208,7 @@ def test_the_override_names_the_stale_head_and_the_landed_shas():
 
 
 def test_the_grounding_marker_is_distinct_from_the_other_two():
-    """winmutex greps UNSERIALIZED and the disjointness guard greps
+    """The winmutex module greps UNSERIALIZED and the disjointness guard greps
     SERIALIZED-DEVIATION; a substring collision would cross the wires."""
     assert "UNSERIALIZED" not in executor.GROUNDING_MARKER
     assert executor.PARALLEL_MARKER not in executor.GROUNDING_MARKER
@@ -1632,7 +1632,7 @@ def test_a_stale_head_still_wins_the_header_when_both_kinds_fire():
 
 
 def test_an_unverified_premise_is_not_bucketed_with_the_stale_head_findings():
-    """kind is matched exactly in executor.reground_directive. A prefix/substring
+    """The kind is matched exactly in executor.reground_directive. A prefix/substring
     bucket would print 'the grounding prefix below is stale' over a perfectly
     current HEAD."""
     found = executor.grounding_findings(_CYCLE13, **_Git().kwargs())

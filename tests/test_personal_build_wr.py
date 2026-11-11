@@ -17,7 +17,7 @@ _SR_MAP = 11
 
 
 def _make_db(path: Path, games: list[dict]) -> None:
-    """games = [{win:0/1, items:[i0..i5], champ_name, champ_id, team, map_id}]."""
+    """Build the db from games = [{win:0/1, items:[i0..i5], champ_name, champ_id, team, map_id}]."""
     conn = sqlite3.connect(path)
     conn.execute(
         "CREATE TABLE matches (match_id TEXT, tracked_champion_name TEXT, "

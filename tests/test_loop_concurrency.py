@@ -293,7 +293,7 @@ def test_mutex_is_reentrant_for_the_same_thread():
 
 @pytest.mark.skipif(sys.platform != "win32", reason="windows mutex semantics")
 def test_mutex_serializes_two_threads():
-    """peak == 1 is assertable only where the primitive EXISTS. hold() short
+    """The peak == 1 check is assertable only where the primitive EXISTS. hold() short
     circuits at winmutex.py:57 on any non-win32 platform and yields unheld by
     design, so off Windows this asserted a guarantee the module openly declines
     to make - it was red on every Linux checkout including nightly CI run

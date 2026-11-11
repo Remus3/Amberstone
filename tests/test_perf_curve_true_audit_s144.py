@@ -48,7 +48,7 @@ def _db(path=":memory:") -> sqlite3.Connection:
 
 
 def _add_game(conn, mid, *, win, champ=64, frames=(), pid=3):
-    """win is stored verbatim; frames = (timestamp_ms, gold, minions, jungle)."""
+    """The win value is stored verbatim; frames = (timestamp_ms, gold, minions, jungle)."""
     conn.execute("INSERT INTO matches VALUES (?,?,?,?,?,?,?)",
                  (mid, win, champ, 100, 12, 1, 1200))
     conn.execute("INSERT INTO participants VALUES (?,?,?,?)",

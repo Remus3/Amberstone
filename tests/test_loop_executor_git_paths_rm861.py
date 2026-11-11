@@ -142,7 +142,7 @@ def test_a_non_executable_hook_under_a_non_ascii_dir_fails_the_gate(tmp_path, gi
 
 
 def test_non_ascii_paths_survive_a_non_utf8_locale(tmp_path, git_env):
-    """quotePath off + a child outside UTF-8 mode: the decode must not be the locale's."""
+    """With quotePath off and a child outside UTF-8 mode, the decode must not be the locale's."""
     repo = _repo(tmp_path, git_env, [_DOC] + _hook_files(".githooks") + _hook_files(_HOOKS),
                  quotepath="false", hooks_path=_HOOKS)
     code = (
