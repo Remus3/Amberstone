@@ -1321,20 +1321,20 @@ function _csvRenderCounterPicks(cs) {
   if (top) {
     const hid = top.champId | 0;
     const himg = _csChampImg(hid);
-    const hname = String(top.name || (hid ? "cid:" + hid : "?"));
+    const hname = _csvCounterName(hid, top.name);
     const hnote = String(top.note || "");
     const hClick = hid > 0;
     heroHtml = `
       <div class="csv-counter-hero${hClick ? " is-clickable" : ""}"
-           data-champ-id="${hid}"
-           title="Hover ${hname} - ${hnote}">
+           data-champ-id="${hid}"${_csvCounterButtonAttrs(hClick, hname, hnote, true)}
+           title="${escHtml(`Hover ${hname} - ${hnote}`)}">
         <div class="csv-counter-hero-icon">
-          ${himg ? `<img src="${himg}" alt="${hname}" onerror="this.style.display='none'">` : ""}
+          ${himg ? `<img src="${himg}" alt="${escHtml(hname)}" onerror="this.style.display='none'">` : ""}
         </div>
         <div class="csv-counter-hero-text">
           <span class="csv-counter-hero-tag">BEST PICK</span>
-          <span class="csv-counter-hero-name">${hname}</span>
-          <span class="csv-counter-hero-note">${hnote}</span>
+          <span class="csv-counter-hero-name">${escHtml(hname)}</span>
+          <span class="csv-counter-hero-note">${escHtml(hnote)}</span>
         </div>
       </div>`;
   }
@@ -1342,37 +1342,89 @@ function _csvRenderCounterPicks(cs) {
   const rows = rest.map((c) => {
     const cid = c.champId | 0;
     const img = _csChampImg(cid);
-    const name = String(c.name || (cid ? "cid:" + cid : "?"));
+    const name = _csvCounterName(cid, c.name);
     const note = String(c.note || "");
     const isClickable = cid > 0;
     return `
       <div class="csv-counter-pick${isClickable ? " is-clickable" : ""}"
-           data-champ-id="${cid}"
-           title="Hover ${name} - ${note}">
+           data-champ-id="${cid}"${_csvCounterButtonAttrs(isClickable, name, note, false)}
+           title="${escHtml(`Hover ${name} - ${note}`)}">
         <div class="csv-counter-icon">
-          ${img ? `<img src="${img}" alt="${name}" onerror="this.style.display='none'">` : ""}
+          ${img ? `<img src="${img}" alt="${escHtml(name)}" onerror="this.style.display='none'">` : ""}
         </div>
         <div class="csv-counter-text">
-          <span class="csv-counter-name">${name}</span>
-          <span class="csv-counter-note">${note}</span>
+          <span class="csv-counter-name">${escHtml(name)}</span>
+          <span class="csv-counter-note">${escHtml(note)}</span>
         </div>
       </div>`;
   }).join("");
   const secondaryHtml = rows
     ? `<div class="csv-counter-secondary">${rows}</div>`
     : "";
+  // S144-U-322: carry a focused counter entry across the rebuild below.
+  const counterFocus = _csvCaptureCounterFocus(box);
   box.innerHTML = `<div class="csv-counter-head">PICK INTO THIS COMP</div>`
                 + heroHtml
                 + secondaryHtml;
   // Click any counter (hero OR secondary row) -> hover it on the
   // operator's pick action (same set_pick_intent path the Pick & Ban
-  // cells use). Skips empty ids.
+  // cells use). Skips empty ids. S144-U-322: Enter / Space on a focused
+  // entry act as its click.
   box.querySelectorAll(".csv-counter-hero.is-clickable, .csv-counter-pick.is-clickable").forEach((el) => {
     el.addEventListener("click", () => {
       const cid = parseInt(el.dataset.champId, 10) | 0;
       if (cid > 0) { try { lcuCmd({ cmd: "set_pick_intent", championId: cid }); } catch (_) {} }
     });
+    el.addEventListener("keydown", _csvChooserKeyActivates);
   });
+  _csvRestoreCounterFocus(box, counterFocus);
+}
+
+// S144-U-322: a counter entry names its champion by the DDragon display name
+// of its champId (the served name only for an id the index does not know,
+// the cid placeholder only when neither exists). Text, not markup: every
+// caller escapes it.
+function _csvCounterName(cid, served) {
+  return _csvPbName(cid, String(served || "")) || (cid ? "cid:" + cid : "?");
+}
+
+// S144-U-322: a clickable counter entry (a real champId) is a named keyboard
+// button; an entry with no champion is not a control.
+function _csvCounterButtonAttrs(clickable, name, note, hero) {
+  if (!clickable) return "";
+  const label = `Pick ${name}${hero ? ", best pick" : ""}${note ? ` - ${note}` : ""}`;
+  return ` role="button" tabindex="0" aria-label="${escHtml(label)}"`;
+}
+
+// S144-U-322: _csvRenderCounterPicks rebuilds the list through innerHTML on
+// every champ select render, which would throw a focused entry to <body>
+// (lane doc trap 2). Capture the focused entry's STABLE key (its
+// data-champ-id) and its position among the list's buttons before the
+// rebuild; re-focus the entry carrying the key after, or the button at the
+// same position (clamped) when that champion left the list. null when focus
+// was not on an entry in the box, so a rebuild never steals focus. The key
+// is compared as a string, never spliced into a selector.
+const _CSV_COUNTER_BTN = ".csv-counter-hero[role='button'], .csv-counter-pick[role='button']";
+
+function _csvCaptureCounterFocus(box) {
+  const a = document.activeElement;
+  if (!box || !a || a === document.body || !box.contains(a)) return null;
+  if (!a.matches || !a.matches(_CSV_COUNTER_BTN)) return null;
+  const pos = Array.from(box.querySelectorAll(_CSV_COUNTER_BTN)).indexOf(a);
+  return { id: a.dataset.champId || "", pos };
+}
+
+function _csvRestoreCounterFocus(box, snap) {
+  if (!box || !snap) return;
+  const btns = Array.from(box.querySelectorAll(_CSV_COUNTER_BTN));
+  if (!btns.length) return;
+  const el = btns.find((b) => b.dataset.champId === snap.id)
+          || btns[Math.min(Math.max(snap.pos, 0), btns.length - 1)];
+  try {
+    el.focus({ preventScroll: true });
+  } catch (_e) {
+    el.focus();
+  }
 }
 
 // s211: variant key -> badge CSS class. Each known variant gets a

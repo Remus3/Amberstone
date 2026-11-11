@@ -1800,9 +1800,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* S144-U-322: --text-dim, not --text-faint - on the row's --surface-2 the
+ * faint tier read 4.31 - 4.48:1 on hextech / ember / moonlit / arcane (the
+ * RM-1144 class: --text-faint is AA on --surface only). Pinned by
+ * tests/snapshot_panels/test_champ_select_counter_keyboard.py. */
 .csv-counter-note {
   font-size: var(--fs-xs);
-  color: var(--text-faint);
+  color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1917,6 +1921,19 @@
 }
 .csv-counter-secondary .csv-counter-note {
   font-variant-numeric: tabular-nums;
+}
+/* S144-U-322: a clickable counter entry (hero or row) is a keyboard button
+ * (role=button, tabindex=0). Its focus ring is the one system ring drawn
+ * INSET (the RM-971 / S144-U-320 precedent), and the hero keeps its own
+ * inset hairline and card shadow under the ring.
+ * Pinned by tests/snapshot_panels/test_champ_select_counter_keyboard.py. */
+.csv-counter-pick.is-clickable:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+.csv-counter-hero.is-clickable:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring), inset 0 0 0 1px var(--hextech-border), var(--shadow-card-soft);
 }
 
 /* LIFT 1b (2026-06-22): ally team AD/AP damage-lean meter. A dual-color
