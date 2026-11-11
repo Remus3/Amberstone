@@ -2098,9 +2098,12 @@
   transition: border-color 0.12s, background 0.12s;
 }
 .csv-build-row:hover { border-color: var(--info); }
+/* S144-U-329: a selected control is a --good tint over its own rest tier,
+ * in each theme's hue (also .csv-build-path-row.is-active over --surface-3
+ * and .csv-rune-side-opt.is-selected), never a fixed dark green. */
 .csv-build-row.selected {
   border-color: var(--good);
-  background: #1a2a20;
+  background: color-mix(in oklab, var(--good) 16%, var(--surface-2));
 }
 .csv-build-checkbox {
   width: 12px; height: 12px;
@@ -2417,7 +2420,7 @@
 }
 .csv-build-path-row.is-active {
   border-color: var(--good);
-  background: #1a2a20;
+  background: color-mix(in oklab, var(--good) 16%, var(--surface-3));
 }
 .csv-build-path-label {
   font-size: var(--fs-sm, 18px);
@@ -2551,7 +2554,7 @@
 /* GREEN sticky selection (the page currently in effect). */
 .csv-rune-side-opt.is-selected {
   border-color: var(--good);
-  background: #1a2a20;
+  background: color-mix(in oklab, var(--good) 16%, var(--surface-2));
 }
 /* AMBER recommended - ALWAYS marked (even when a different page is selected),
  * so the operator can see what the rec was after going situational (B3). */

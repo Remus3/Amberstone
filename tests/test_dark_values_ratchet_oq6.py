@@ -45,7 +45,10 @@ PINS = {
     # S144-U-328: 42 -> 41 (the rune side hover fills took var(--surface-3):
     # two raw #1a2030 hover fills removed, the literal is named once in the
     # comment explaining the change).
-    "web/css/panels/champ_select_view.css": 41,
+    # S144-U-329: 41 -> 38 (the three SR selected fills - variant row, active
+    # path row, rune page in effect - took a --good tint over their rest
+    # tier; three raw dark-green fills removed).
+    "web/css/panels/champ_select_view.css": 38,
     "web/css/panels/coach_choices.css": 2,
     "web/css/panels/coach_decisions.css": 1,
     "web/css/panels/ds_statcheck.css": 0,
