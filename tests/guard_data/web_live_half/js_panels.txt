@@ -33,7 +33,7 @@ d864ad293a48f36278f999c6bfa6abe3311778dd23a4d164691cc5213ee9d7fa  web/js/panels/
 
 c21af6f23602105fa0ff3e1dbe0aff2d6be8fcebaf5f87309af5a3a1003944fa  web/js/panels/draft_score.js
 
-79bbc3bd492fc86093866a6a314e97fc2e361980e5798d4978253466053797d9  web/js/panels/ds_combo.js
+5bb27b2ad9792842ad4fbc79fb0881b1863998ba34333a0960fbf3f9d811eae9  web/js/panels/ds_combo.js
 
 13b920a86b52b5108ca602511c572ff8c4d7d110c847815913f30d2225810614  web/js/panels/ds_knobs.js
 

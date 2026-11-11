@@ -19,16 +19,33 @@
 //   }
 //
 // Discipline: pure ESM, ASCII only, sig-dedup gate, no DOM writes outside
-// renderDsCombo(). Mirrors the cc_conditional_pressure.js pattern. The sequence
-// input is rendered ONCE per block id; subsequent renders only repaint the
-// timeline table so the operator's caret in the input is never clobbered.
+// renderDsCombo(). The sequence input is rendered ONCE per block (rebuilt only
+// when the block no longer holds it); later renders only repaint the timeline
+// table so the operator's caret in the input is never clobbered.
+//
+// Hardening (true-audit cycle 323, S144-T-920..926):
+//   - the repaint signature is the rendered markup, recorded after the write,
+//     so every shown field repaints and a junk hit is skipped, never thrown
+//     (a throw here aborted the host's whole DS cluster render);
+//   - figures are finite numbers or "-", text is a capped string, and only the
+//     boolean true reads LETHAL;
+//   - a fetch is aborted after 15 s, a failed one backs off 30 s and shows a
+//     degraded line, and the response cache is bounded;
+//   - the cache key covers every query field (target HP included) and the
+//     host opts are normalised once, so junk never reaches the query.
 
 const _COMBO_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _COMBO_INFLIGHT = Object.create(null);
-const _COMBO_TS = Object.create(null);
-const _COMBO_SIG = Object.create(null);
-const _COMBO_INPUT_DONE = Object.create(null); // blockId -> input rendered
+const _COMBO_INFLIGHT = Object.create(null);  // cacheKey -> true while fetching
+const _COMBO_TS = Object.create(null);        // cacheKey -> land time (ms)
+const _COMBO_FAIL = Object.create(null);      // cacheKey -> last failure (ms)
+const _COMBO_SIG = Object.create(null);       // blockId -> last rendered markup
 const _COMBO_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
+const _COMBO_TIMEOUT_MS = 15 * 1000;          // abort a hung request
+const _COMBO_FAIL_BACKOFF_MS = 30 * 1000;     // no refetch every tick on failure
+const _COMBO_CACHE_MAX = 64;                  // one entry per typed queue
+const _TEXT_MAX = 40;                         // action / form name cap
+const _SEQ_STR_MAX = 200;                     // seeded input value cap
+const _NUM_MAX = 1e12;                        // a bigger figure is junk
 
 // Per-champion default combos. A small, conventional opener per common
 // locked champion; everything else falls back to the generic burst opener.
@@ -46,16 +63,17 @@ const _DEFAULT_COMBOS = {
 };
 const _GENERIC_COMBO = "Q,AA,W,E,R";
 
-function defaultComboFor(champion) {
-  return _DEFAULT_COMBOS[champion] || _GENERIC_COMBO;
+function _own(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
-// Build the <option> list for the keystone selector. The empty-value first
-// option is selected by default so a fresh panel sends no runes param.
-function _keystoneOptionsHtml() {
-  return _KEYSTONE_OPTIONS
-    .map(([id, label]) => `<option value="${id}">${label}</option>`)
-    .join("");
+// Own keys only: "constructor" / "toString" must not read an inherited
+// function and seed the input with its source text.
+function defaultComboFor(champion) {
+  if (typeof champion === "string" && _own(_DEFAULT_COMBOS, champion)) {
+    return _DEFAULT_COMBOS[champion];
+  }
+  return _GENERIC_COMBO;
 }
 
 // Keystone / rune options the selector offers. Ids match the backend
@@ -70,118 +88,223 @@ const _KEYSTONE_OPTIONS = [
   ["8128", "Dark Harvest"],
 ];
 
-function _cacheKey(champion, level, items, seq, ta, tm, mode, runes) {
-  return [
-    champion || "",
-    level || 0,
-    (items || []).slice().join("."),
-    (seq || []).join(","),
-    ta || 0,
-    tm || 0,
-    mode || "SR",
-    (runes || []).slice().join("."),
-  ].join("|");
+// Build the <option> list for the keystone selector. The empty-value first
+// option is selected by default so a fresh panel sends no runes param.
+function _keystoneOptionsHtml() {
+  return _KEYSTONE_OPTIONS
+    .map(([id, label]) => `<option value="${id}">${label}</option>`)
+    .join("");
+}
+
+// A string (trimmed) or a finite number as text, capped; anything else "".
+function _text(v, max = _TEXT_MAX) {
+  let s;
+  if (typeof v === "string") s = v.trim();
+  else if (typeof v === "number" && Number.isFinite(v)) s = String(v);
+  else return "";
+  return s.length > max ? s.slice(0, max) : s;
+}
+
+// A finite number below the junk bound, else null.
+function _num(v) {
+  return typeof v === "number" && Number.isFinite(v) && Math.abs(v) < _NUM_MAX
+    ? v : null;
+}
+
+function _fixed(v, digits) {
+  const n = _num(v);
+  return n === null ? "-" : n.toFixed(digits);
+}
+
+// A host number that may arrive as a numeric string (an input value).
+function _coerce(v) {
+  if (typeof v === "number") return v;
+  if (typeof v === "string" && v.trim() !== "") return Number(v);
+  return NaN;
+}
+
+// Non-negative finite figure, else 0 (the backend reads 0 as "absent").
+function _nonNeg(v) {
+  const n = _coerce(v);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+// Champion level: an integer in [1, 18]; junk, 0 or below reads the default
+// 11 the panel always sent for a missing level.
+function _level(v) {
+  const n = _coerce(v);
+  if (!Number.isFinite(n) || n < 1) return 11;
+  return Math.min(18, Math.trunc(n));
+}
+
+// List entries that are non-blank strings without a comma, or safe integers.
+function _tokens(list, pattern) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const v of list) {
+    let s = "";
+    if (typeof v === "string") s = v.trim();
+    else if (Number.isSafeInteger(v) && v >= 0) s = String(v);
+    if (s && !s.includes(",") && (!pattern || pattern.test(s))) out.push(s);
+  }
+  return out;
 }
 
 // Resolve the active rune id list for an opts bag. The host may pass an
 // explicit ``runes`` array; otherwise fall back to the panel's keystone
 // selector value so the picker works without host changes. Always returns
-// a clean int-string array ([] when none picked).
+// a clean digit-string array ([] when none picked).
 function _resolveRunes(opts) {
-  if (Array.isArray(opts.runes)) {
-    return opts.runes.map((r) => String(r).trim()).filter((r) => r.length > 0);
-  }
-  if (typeof document === "undefined") return [];
+  if (opts && Array.isArray(opts.runes)) return _tokens(opts.runes, /^\d{1,6}$/);
+  if (typeof document === "undefined" || !document
+      || typeof document.querySelector !== "function") return [];
   const sel = document.querySelector(".dscombo-keystone");
-  const v = sel && sel.value ? String(sel.value).trim() : "";
-  return v ? [v] : [];
+  return _tokens([sel ? sel.value : ""], /^\d{1,6}$/);
+}
+
+// Normalise the host opts once, so the cache key and the query read the
+// same values. null when there is no usable champion.
+function _normOpts(opts) {
+  if (!opts || typeof opts !== "object") return null;
+  const champion = typeof opts.champion === "string" ? opts.champion.trim() : "";
+  if (!champion) return null;
+  const mode = typeof opts.mode === "string" ? opts.mode.trim().toUpperCase() : "";
+  return {
+    champion,
+    level: _level(opts.level),
+    items: _tokens(opts.items),
+    seq: _tokens(opts.seq),
+    ta: _nonNeg(opts.target_armor),
+    tm: _nonNeg(opts.target_mr),
+    maxHp: _nonNeg(opts.target_max_hp),
+    bonusHp: _nonNeg(opts.target_bonus_hp),
+    mode: mode || "SR",
+    runes: _resolveRunes(opts),
+  };
+}
+
+// Every query field is in the key (a target HP change is its own TTK), and
+// JSON keeps a "|" inside a typed token from colliding with another tuple.
+function _cacheKey(n) {
+  return JSON.stringify([
+    n.champion, n.level, n.items, n.seq, n.ta, n.tm, n.maxHp, n.bonusHp,
+    n.mode, n.runes,
+  ]);
+}
+
+// Drop the oldest entries of ``tsMap`` (and their twins in ``alsoMap``)
+// until at most ``max`` remain.
+function _bound(tsMap, alsoMap, max) {
+  let keys = Object.keys(tsMap);
+  while (keys.length > max) {
+    let oldest = keys[0];
+    for (const k of keys) if (tsMap[k] < tsMap[oldest]) oldest = k;
+    delete tsMap[oldest];
+    if (alsoMap) delete alsoMap[oldest];
+    keys = Object.keys(tsMap);
+  }
+}
+
+function _store(key, data) {
+  _COMBO_CACHE[key] = data;
+  _COMBO_TS[key] = Date.now();
+  delete _COMBO_FAIL[key];
+  _bound(_COMBO_TS, _COMBO_CACHE, _COMBO_CACHE_MAX);
+}
+
+function _markFailed(key) {
+  const now = Date.now();
+  for (const k of Object.keys(_COMBO_FAIL)) {
+    if (now - _COMBO_FAIL[k] >= _COMBO_FAIL_BACKOFF_MS) delete _COMBO_FAIL[k];
+  }
+  _COMBO_FAIL[key] = now;
+  _bound(_COMBO_FAIL, null, _COMBO_CACHE_MAX);
 }
 
 // Fetch the timeline for one (champion, level, seq, target) tuple. onLand
-// fires once the response lands so the caller can repaint.
+// fires once the request ends - landed or failed - so the caller can repaint
+// (a failure inside its backoff never refetches, so this cannot loop).
 export function fetchDsCombo(opts, onLand) {
-  if (!opts || !opts.champion) return;
-  const seq = Array.isArray(opts.seq) ? opts.seq : [];
-  if (seq.length < 1) return;
-  const champion = opts.champion;
-  const level = opts.level || 11;
-  const items = Array.isArray(opts.items) ? opts.items : [];
-  const ta = +opts.target_armor || 0;
-  const tm = +opts.target_mr || 0;
-  const mode = opts.mode || "SR";
-  const runes = _resolveRunes(opts);
-  const key = _cacheKey(champion, level, items, seq, ta, tm, mode, runes);
-  const fresh = _COMBO_CACHE[key] && _COMBO_TS[key]
-                && (Date.now() - _COMBO_TS[key]) < _COMBO_TTL_MS;
-  if (fresh || _COMBO_INFLIGHT[key]) return;
+  const n = _normOpts(opts);
+  if (!n || n.seq.length < 1) return;
+  const key = _cacheKey(n);
+  const now = Date.now();
+  const fresh = _own(_COMBO_CACHE, key) && (now - _COMBO_TS[key]) < _COMBO_TTL_MS;
+  const backingOff = _own(_COMBO_FAIL, key)
+    && (now - _COMBO_FAIL[key]) < _COMBO_FAIL_BACKOFF_MS;
+  if (fresh || backingOff || _COMBO_INFLIGHT[key]) return;
+  if (typeof fetch !== "function") return;
   _COMBO_INFLIGHT[key] = true;
   const params = new URLSearchParams({
-    champion: champion,
-    level: String(level),
-    seq: seq.join(","),
-    target_armor: String(ta),
-    target_mr: String(tm),
-    mode: mode,
+    champion: n.champion,
+    level: String(n.level),
+    seq: n.seq.join(","),
+    target_armor: String(n.ta),
+    target_mr: String(n.tm),
+    mode: n.mode,
   });
-  if (items.length) params.set("items", items.join(","));
-  if (runes.length) params.set("runes", runes.join(","));
-  if (+opts.target_max_hp) params.set("target_max_hp", String(+opts.target_max_hp));
-  if (+opts.target_bonus_hp) {
-    params.set("target_bonus_hp", String(+opts.target_bonus_hp));
+  if (n.items.length) params.set("items", n.items.join(","));
+  if (n.runes.length) params.set("runes", n.runes.join(","));
+  if (n.maxHp) params.set("target_max_hp", String(n.maxHp));
+  if (n.bonusHp) params.set("target_bonus_hp", String(n.bonusHp));
+
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer = null;
+  if (ctl) timer = setTimeout(() => ctl.abort(), _COMBO_TIMEOUT_MS);
+  const finish = (data) => {
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    delete _COMBO_INFLIGHT[key];
+    if (data && typeof data === "object" && !Array.isArray(data)) _store(key, data);
+    else _markFailed(key);
+    if (typeof onLand === "function") {
+      try { onLand(); } catch (_) { /* a host repaint error is the host's */ }
+    }
+  };
+  let req;
+  try {
+    const init = { cache: "no-store" };
+    if (ctl) init.signal = ctl.signal;
+    req = fetch("/api/ds-combo?" + params.toString(), init);
+  } catch (_) {
+    finish(null);
+    return;
   }
-  fetch("/api/ds-combo?" + params.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      _COMBO_INFLIGHT[key] = false;
-      if (data) {
-        _COMBO_CACHE[key] = data;
-        _COMBO_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
-    })
-    .catch(() => { _COMBO_INFLIGHT[key] = false; });
+  Promise.resolve(req)
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then(finish, () => finish(null));
 }
 
+// The payload to render for ``opts``: the cached response; else a degraded
+// marker when the queue is empty or the last fetch failed; else null (cold).
 export function getCachedDsCombo(opts) {
-  if (!opts || !opts.champion) return null;
-  const key = _cacheKey(
-    opts.champion, opts.level || 11,
-    Array.isArray(opts.items) ? opts.items : [],
-    Array.isArray(opts.seq) ? opts.seq : [],
-    +opts.target_armor || 0, +opts.target_mr || 0, opts.mode || "SR",
-    _resolveRunes(opts),
-  );
-  return _COMBO_CACHE[key] || null;
+  const n = _normOpts(opts);
+  if (!n) return null;
+  if (n.seq.length < 1) return { ok: false, reason: "empty_sequence" };
+  const key = _cacheKey(n);
+  if (_own(_COMBO_CACHE, key)) return _COMBO_CACHE[key];
+  if (_own(_COMBO_FAIL, key)) return { ok: false, reason: "unavailable" };
+  return null;
 }
 
 export function getDsComboCacheCount() {
   return Object.keys(_COMBO_CACHE).length;
 }
 
-// Parse a raw "Q, AA, w,r" string into clean uppercase tokens.
+// Parse a raw "Q, AA, w,r" string into clean uppercase tokens. Text only.
 export function parseSeqInput(raw) {
-  if (!raw) return [];
-  return String(raw)
+  if (typeof raw !== "string" || !raw) return [];
+  return raw
     .split(",")
     .map((s) => s.trim().toUpperCase())
     .filter((s) => s.length > 0);
 }
 
+// The repaint signature. renderDsCombo records it only after the write lands.
 function _signature(payload) {
-  if (!payload || !payload.ok) {
-    return payload && payload.reason ? `_${payload.reason}` : "_empty";
-  }
-  const hits = Array.isArray(payload.hits) ? payload.hits : [];
-  const tot = payload.totals || {};
-  // Fold a ttk marker so a TTK-only change (e.g. a target_max_hp tweak that
-  // leaves the per-hit timeline identical) still repaints the headline.
-  const ttk = payload.ttk || {};
-  const ttkSig = ttk.available
-    ? `@${+ttk.ttk_s || 0}:${+ttk.rotations_to_kill || 0}:${ttk.lethal ? 1 : 0}`
-    : "@na";
-  return hits
-    .map((h) => `${h.action}:${h.status}:${(+h.cumulative || 0)}`)
-    .join("|") + `#${+tot.total_mitigated || 0}${ttkSig}` || "_nohits";
+  // It IS the rendered table markup - every hit, the totals and the ttk
+  // headline (_ttkHtml) - so any shown change repaints, a TTK-only change
+  // included, and nothing unshown does.
+  return _bodyHtml(payload);
 }
 
 // HTML-escape free-form strings (action token, form name) before innerHTML.
@@ -200,22 +323,20 @@ function _statusBadge(hit) {
   return hit.status === "on_cooldown" ? "CD" : "";
 }
 
-// Build one timeline row.
+// Build one timeline row. ``hit`` is a non-null object (the caller filters).
 function _rowHtml(hit) {
   const onCd = hit.status === "on_cooldown";
-  const label = hit.is_ability
-    ? _esc(hit.action || "")
-    : "AA";
-  const name = hit.form_name && hit.form_name !== "Auto"
-    ? _esc(hit.form_name) : "";
-  const raw = (+hit.raw || 0).toFixed(0);
-  const mit = (+hit.mitigated || 0).toFixed(0);
-  const cum = (+hit.cumulative || 0).toFixed(0);
-  const t = (+hit.t || 0).toFixed(2);
+  const label = hit.is_ability === true ? (_esc(_text(hit.action)) || "?") : "AA";
+  const form = _text(hit.form_name);
+  const name = form && form !== "Auto" ? _esc(form) : "";
+  const raw = _fixed(hit.raw, 0);
+  const mit = _fixed(hit.mitigated, 0);
+  const cum = _fixed(hit.cumulative, 0);
+  const t = _num(hit.t) === null ? "-" : `${hit.t.toFixed(2)}s`;
   const badge = _statusBadge(hit);
   return (
     `<div class="dscombo-row"${onCd ? ' data-dscombo-cd="1"' : ""}>`
-    + `<span class="dscombo-t">${t}s</span>`
+    + `<span class="dscombo-t">${t}</span>`
     + `<span class="dscombo-act">`
     + `<span class="dscombo-slot">${label}</span>`
     + (name ? `<span class="dscombo-name">${name}</span>` : "")
@@ -230,37 +351,41 @@ function _rowHtml(hit) {
 
 // Build the headline time-to-kill line from payload.ttk (T2-F3,
 // docs/_archive/COMPETITOR_LIFT_2026-06-08.md section T2-F3). Renders nothing when
-// the TTK is unavailable (no target HP / zero-damage combo) so the foot is
-// unchanged in that case. A lethal one-combo reads "LETHAL"; otherwise it
-// shows seconds-to-kill + whole rotations needed, plus the sustained DPS.
+// the TTK is unavailable (no target HP / zero-damage combo) or its figures are
+// junk, so the foot is unchanged in that case. Only the boolean true lethal
+// reads "LETHAL"; otherwise it shows seconds-to-kill + whole rotations needed
+// (a positive integer), plus the sustained DPS.
 function _ttkHtml(payload) {
-  const ttk = payload && payload.ttk ? payload.ttk : null;
-  if (!ttk || !ttk.available) return "";
-  const dps = (+ttk.dps || 0).toFixed(0);
-  if (ttk.lethal) {
+  const ttk = payload && typeof payload === "object" ? payload.ttk : null;
+  if (!ttk || typeof ttk !== "object" || ttk.available !== true) return "";
+  const hp = _num(ttk.target_hp);
+  const dpsN = _num(ttk.dps);
+  if (hp === null || hp <= 0 || dpsN === null || dpsN < 0) return "";
+  const dps = dpsN.toFixed(0);
+  if (ttk.lethal === true) {
     return (
       `<div class="dscombo-ttk" data-dscombo-lethal="1">`
       + `<span class="dscombo-ttk-verdict">LETHAL</span>`
       + `<span class="dscombo-ttk-detail">one combo kills `
-      + `${(+ttk.target_hp || 0).toFixed(0)} HP (${dps} DPS)</span>`
+      + `${hp.toFixed(0)} HP (${dps} DPS)</span>`
       + `</div>`
     );
   }
-  const secs = (+ttk.ttk_s || 0).toFixed(1);
-  const rot = +ttk.rotations_to_kill || 0;
+  const secsN = _num(ttk.ttk_s);
+  const rot = ttk.rotations_to_kill;
+  if (secsN === null || secsN <= 0 || !Number.isSafeInteger(rot) || rot < 1) return "";
   const rotWord = rot === 1 ? "rotation" : "rotations";
   return (
     `<div class="dscombo-ttk">`
-    + `<span class="dscombo-ttk-verdict">TTK ${secs}s</span>`
+    + `<span class="dscombo-ttk-verdict">TTK ${secsN.toFixed(1)}s</span>`
     + `<span class="dscombo-ttk-detail">${rot} ${rotWord} `
-    + `vs ${(+ttk.target_hp || 0).toFixed(0)} HP (${dps} DPS)</span>`
+    + `vs ${hp.toFixed(0)} HP (${dps} DPS)</span>`
     + `</div>`
   );
 }
 
-function _tableHtml(payload) {
-  const hits = Array.isArray(payload.hits) ? payload.hits : [];
-  const tot = payload.totals || {};
+function _tableHtml(payload, hits) {
+  const tot = payload.totals && typeof payload.totals === "object" ? payload.totals : {};
   const head = (
     `<div class="dscombo-row dscombo-head-row">`
     + `<span class="dscombo-t">t</span>`
@@ -271,12 +396,12 @@ function _tableHtml(payload) {
     + `</div>`
   );
   const rows = hits.map(_rowHtml).join("");
-  const dur = (+tot.duration_s || 0).toFixed(2);
-  const totMit = (+tot.total_mitigated || 0).toFixed(0);
-  const totRaw = (+tot.total_raw || 0).toFixed(0);
+  const dur = _num(tot.duration_s) === null ? "-" : `${tot.duration_s.toFixed(2)}s`;
+  const totMit = _fixed(tot.total_mitigated, 0);
+  const totRaw = _fixed(tot.total_raw, 0);
   const foot = (
     `<div class="dscombo-foot">`
-    + `<span class="dscombo-foot-dur">${dur}s</span>`
+    + `<span class="dscombo-foot-dur">${dur}</span>`
     + `<span class="dscombo-foot-tot">`
     + `${totMit} dmg <span class="dscombo-foot-raw">(${totRaw} raw)</span>`
     + `</span>`
@@ -285,39 +410,61 @@ function _tableHtml(payload) {
   return head + rows + foot + _ttkHtml(payload);
 }
 
+// The table body for a payload: a timeline, or one empty-state line. Only
+// ``ok === true`` is a timeline; a non-object hit is skipped.
+function _bodyHtml(payload) {
+  const isObj = payload && typeof payload === "object" && !Array.isArray(payload);
+  if (!isObj || payload.ok !== true) {
+    const reason = isObj ? payload.reason : null;
+    let msg = "no timeline yet";
+    if (reason === "empty_sequence") msg = "enter an action queue above";
+    else if (reason === "unavailable") msg = "combo timeline unavailable - retrying";
+    return `<div class="dscombo-empty">${msg}</div>`;
+  }
+  const hits = (Array.isArray(payload.hits) ? payload.hits : [])
+    .filter((h) => h && typeof h === "object" && !Array.isArray(h));
+  if (!hits.length) {
+    return `<div class="dscombo-empty">no resolvable actions</div>`;
+  }
+  return _tableHtml(payload, hits);
+}
+
 // Render the combo panel into the provided element. ``payload`` is the
 // backend response (may be null on cold load). ``opts`` carries the
 // champion + current seq string so the input box can be (re)seeded. The
-// input element is created once per block id and never repainted, so the
-// operator's caret survives timeline repaints.
+// input element is created once per block and never repainted, so the
+// operator's caret survives timeline repaints; a block that lost it (its
+// markup was replaced) is rebuilt instead of staying blank.
 export function renderDsCombo(blockEl, payload, opts) {
-  if (!blockEl) return;
-  const o = opts || {};
-  const sigKey = blockEl.id || "_dscombo_default";
+  if (!blockEl || typeof blockEl.querySelector !== "function") return;
+  const o = opts && typeof opts === "object" ? opts : {};
+  const sigKey = typeof blockEl.id === "string" && blockEl.id
+    ? blockEl.id : "_dscombo_default";
 
   // First paint for this block: build the input row + an empty timeline
-  // container. Wiring of the input is left to the host (champ_select.js)
+  // container. Wiring of the input is left to the host (active_match.js)
   // which owns the re-fetch cadence; this panel just renders.
-  if (!_COMBO_INPUT_DONE[sigKey]) {
-    const seqStr = o.seqStr || defaultComboFor(o.champion || "");
+  if (!blockEl.querySelector(".dscombo-input")
+      || !blockEl.querySelector(".dscombo-table")) {
+    const seqStr = _text(o.seqStr, _SEQ_STR_MAX) || defaultComboFor(o.champion);
+    const idBase = _esc(sigKey);
     blockEl.innerHTML = (
       `<div class="dscombo-head">`
       + `<span class="dscombo-head-title">Combo timeline</span>`
       + `<span class="dscombo-head-sub">type an action queue: Q, AA, W, R</span>`
       + `</div>`
       + `<div class="dscombo-input-row">`
-      + `<input type="text" class="dscombo-input" id="${sigKey}-input" `
+      + `<input type="text" class="dscombo-input" id="${idBase}-input" `
       + `value="${_esc(seqStr)}" spellcheck="false" `
       + `aria-label="combo action queue" />`
-      + `<select class="dscombo-keystone" id="${sigKey}-keystone" `
+      + `<select class="dscombo-keystone" id="${idBase}-keystone" `
       + `aria-label="keystone rune">`
       + _keystoneOptionsHtml()
       + `</select>`
       + `</div>`
-      + `<div class="dscombo-table" id="${sigKey}-table"></div>`
+      + `<div class="dscombo-table" id="${idBase}-table"></div>`
     );
-    _COMBO_INPUT_DONE[sigKey] = true;
-    _COMBO_SIG[sigKey] = null;
+    delete _COMBO_SIG[sigKey];
     // Self-wire the keystone select: on change, nudge the action-queue input
     // so the host's existing re-fetch listener picks up the new rune without
     // any host-side change. Falls back silently if the input is absent.
@@ -335,39 +482,22 @@ export function renderDsCombo(blockEl, payload, opts) {
 
   const sig = _signature(payload);
   if (_COMBO_SIG[sigKey] === sig) return;
+  tableEl.innerHTML = sig;
   _COMBO_SIG[sigKey] = sig;
-
-  if (!payload || !payload.ok) {
-    tableEl.innerHTML = (
-      `<div class="dscombo-empty">`
-      + (payload && payload.reason === "empty_sequence"
-        ? "enter an action queue above"
-        : "no timeline yet")
-      + `</div>`
-    );
-    return;
-  }
-  const hits = Array.isArray(payload.hits) ? payload.hits : [];
-  if (!hits.length) {
-    tableEl.innerHTML = (
-      `<div class="dscombo-empty">no resolvable actions</div>`
-    );
-    return;
-  }
-  tableEl.innerHTML = _tableHtml(payload);
 }
 
-// Reset helper for tests (clears in-memory cache + sig stamps + input flags).
+// Reset helper for tests (clears in-memory cache, failures + sig stamps).
 export function _resetDsCombo() {
-  for (const k of Object.keys(_COMBO_CACHE))     delete _COMBO_CACHE[k];
-  for (const k of Object.keys(_COMBO_INFLIGHT))  delete _COMBO_INFLIGHT[k];
-  for (const k of Object.keys(_COMBO_TS))        delete _COMBO_TS[k];
-  for (const k of Object.keys(_COMBO_SIG))       delete _COMBO_SIG[k];
-  for (const k of Object.keys(_COMBO_INPUT_DONE)) delete _COMBO_INPUT_DONE[k];
+  for (const k of Object.keys(_COMBO_CACHE))    delete _COMBO_CACHE[k];
+  for (const k of Object.keys(_COMBO_INFLIGHT)) delete _COMBO_INFLIGHT[k];
+  for (const k of Object.keys(_COMBO_TS))       delete _COMBO_TS[k];
+  for (const k of Object.keys(_COMBO_FAIL))     delete _COMBO_FAIL[k];
+  for (const k of Object.keys(_COMBO_SIG))      delete _COMBO_SIG[k];
 }
 
 export const __test = {
   _cacheKey,
+  _normOpts,
   _signature,
   _rowHtml,
   _ttkHtml,
@@ -377,4 +507,7 @@ export const __test = {
   _keystoneOptionsHtml,
   _KEYSTONE_OPTIONS,
   _COMBO_TTL_MS,
+  _COMBO_TIMEOUT_MS,
+  _COMBO_FAIL_BACKOFF_MS,
+  _COMBO_CACHE_MAX,
 };
