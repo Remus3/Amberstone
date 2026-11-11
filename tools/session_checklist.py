@@ -1,5 +1,5 @@
 # arch: session counter + FLEET-COMMON item 13 checklist block | section=tools | frozen=no
-"""session_checklist.py - RC's session counter and the item-13 checklist block.
+r"""session_checklist.py - RC's session counter and the item-13 checklist block.
 
 FLEET-KIT v7, FLEET-COMMON item 13 (operator order 2026-10-05, relayed by MAIN):
 every RC session kind prints `Session <n> checklist` at start, one line per task,
@@ -18,7 +18,7 @@ runs /done unprompted once none remain. This module is RC's one owner of:
 The rendering itself is the vendored kit's `ops/fleet_kit/fleet_checklist.py`.
 Until a tree carries v7 (or if the file is unreadable) a byte-compatible local
 renderer stands in, so the hook never loses its block. Source stays 7-bit
-ASCII: the box glyph is the escape "\\u2610", never a literal.
+ASCII: the box glyph is the escape "\u2610", never a literal.
 
 CLI (used by tools/done.md section 10):
   python tools/session_checklist.py --current   # n, or "none"

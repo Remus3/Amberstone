@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pytest plugin - attribute LIVE-TREE writes to the test that caused them.
+r"""Pytest plugin - attribute LIVE-TREE writes to the test that caused them.
 
 Load it with `-p tools.live_write_tracer`. Merely importing this module does
 nothing; all patching happens in `pytest_configure` and is undone in
@@ -40,7 +40,7 @@ cannot confuse them:
 THE UNIT IS NOT ALWAYS A BYTE, and the field is named `wrote_units` for that
 reason. A write through a TEXT handle is measured in CHARACTERS, because that
 is what the caller handed `write()` and the only honest thing this wrapper can
-see without re-encoding. On Windows a text handle also translates each "\\n"
+see without re-encoding. On Windows a text handle also translates each "\n"
 into CRLF on the way to disk, so for a line-oriented payload the on-disk byte
 count is the character count PLUS the line count, and for non-ASCII text it is
 larger again by the UTF-8 expansion. Binary handles and the rename path are

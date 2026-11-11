@@ -1,4 +1,4 @@
-"""Scrape match history from rewind.lol into rewind_history.db.
+r"""Scrape match history from rewind.lol into rewind_history.db.
 
 scripts/rewind_scraper.py
 -------------------------
@@ -9,15 +9,15 @@ Data sources (no auth required):
   Match stats:   GET /getmatch/NA/{match_id}/stats    -> 145 fields/player
   Timeline:      GET /getmatch/NA/{match_id}/timeline -> frame-by-frame events
 
-Output: <repo>\\data\\rewind_history.db  (SEPARATE from postgame_stats.db)
+Output: <repo>\data\rewind_history.db  (SEPARATE from postgame_stats.db)
 
 Resumable - skips matches already stored. Safe to Ctrl+C and re-run.
 
 Usage:
-  python scripts\\rewind_scraper.py
-  python scripts\\rewind_scraper.py --no-timeline    (skip timeline, faster)
-  python scripts\\rewind_scraper.py --limit 100      (test with 100 matches)
-  python scripts\\rewind_scraper.py --from-match 500 (start from match index 500)
+  python scripts\rewind_scraper.py
+  python scripts\rewind_scraper.py --no-timeline    (skip timeline, faster)
+  python scripts\rewind_scraper.py --limit 100      (test with 100 matches)
+  python scripts\rewind_scraper.py --from-match 500 (start from match index 500)
 """
 
 import argparse

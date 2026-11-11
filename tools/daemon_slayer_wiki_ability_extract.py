@@ -477,16 +477,16 @@ def _norm_cc_flag(raw: str) -> Optional[Any]:
 
 
 def _param_re(name: str) -> "re.Pattern[str]":
-    """A regex matching ``|<name> = <value>`` up to end-of-line.
+    r"""A regex matching ``|<name> = <value>`` up to end-of-line.
 
     Wiki params have variable whitespace before ``=`` (``|effect radius    =``).
     The value runs to the line end (the Template:Data params are one-per-line).
     Captures the value group (may be empty). The post-``=`` whitespace is
-    HORIZONTAL-only (``[^\\S\\n]*``) NOT ``\\s*``: an empty param ``|grounded =``
-    followed by a newline must capture "" - a greedy ``\\s*`` would swallow the
+    HORIZONTAL-only (``[^\S\n]*``) NOT ``\s*``: an empty param ``|grounded =``
+    followed by a newline must capture "" - a greedy ``\s*`` would swallow the
     newline and grab the NEXT line's content as the value. Numbered variants
     like ``effect radius2`` are excluded because the digit sits between the name
-    and the ``=`` so the ``\\s*=`` does not match.
+    and the ``=`` so the ``\s*=`` does not match.
     """
     return re.compile(
         r"\|\s*" + re.escape(name) + r"[^\S\n]*=[^\S\n]*([^\n]*)", re.IGNORECASE

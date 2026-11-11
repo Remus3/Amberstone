@@ -129,7 +129,7 @@ def test_reject_path_traversal(bad_path: str) -> None:
 
 
 def test_reject_subdir_substring_attack() -> None:
-    """Was M3 pre-fix: ``RCClient\\forwarder\\web\\x.html`` could match web-subdir
+    r"""Was M3 pre-fix: ``RCClient\forwarder\web\x.html`` could match web-subdir
     via `in` substring; now we require subdir to follow RCClient immediately.
     """
     e = Evaluator()

@@ -444,12 +444,12 @@ def default_measure_runner(
 
 
 def scrub_output(raw: bytes) -> Tuple[str, int]:
-    """Bytes in, 7-bit ASCII out, with the number of replacements made.
+    r"""Bytes in, 7-bit ASCII out, with the number of replacements made.
 
     The ascii/backslashreplace decode comes FIRST and is what makes the result
-    deterministic: every byte above 0x7E becomes `\\xNN`, one escape per byte.
+    deterministic: every byte above 0x7E becomes `\xNN`, one escape per byte.
     Decoding as UTF-8 first cannot do that - a codepoint above 0xFF has no
-    `\\xNN` form - so the order is a decision, not a preference.
+    `\xNN` form - so the order is a decision, not a preference.
     """
     if isinstance(raw, str):
         raw = raw.encode("utf-8", "surrogatepass")
@@ -472,11 +472,11 @@ def scrub_output(raw: bytes) -> Tuple[str, int]:
 
 
 def scrub_text(value: str, *, limit: int = SCRUB_TEXT_LIMIT) -> str:
-    """The `Decision.reason` convenience over the same bytes path.
+    r"""The `Decision.reason` convenience over the same bytes path.
 
     `surrogatepass`, never `surrogateescape`: the latter maps only
     U+DC80..U+DCFF and RAISES on anything else, and `json.loads` turns a model's
-    `"\\ud800"` into exactly such a lone surrogate.
+    `"\ud800"` into exactly such a lone surrogate.
     """
     if not isinstance(value, str):
         value = str(value)

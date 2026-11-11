@@ -105,6 +105,13 @@ test_rm876_structural_mount_spellings (a drive-letter-then-slash spelling), tool
 keep), tools/sibling_name_sweep, test_tools_ascii_hygiene, agents agent3_testing test_agent0 and scripts/rewind_scraper; the scan
 also found tools daemon_slayer_wiki_ability_extract, inbox_responder_exec (two sites), live_write_tracer and session_checklist convertible.
 
+Fifteenth slice (same recipe, same scan): seven modules (tools daemon_slayer_wiki_ability_extract, inbox_responder_exec, which had two
+function docstrings, live_write_tracer and session_checklist, plus tests/test_tools_ascii_hygiene, which had two, agents agent3_testing
+test_agent0 and scripts/rewind_scraper, whose docstrings spell relative paths) drop 9 sites, leaving 57 in 49 files. The conversion
+script skips a docstring that is already raw and one with an odd backslash run (a real escape); inbox_responder_exec's module docstring
+is already raw, so it is untouched. Still left: test_rm876_structural_mount_spellings (a drive-letter-then-slash spelling),
+tools/build_python_embed (a PKG row the lane exclusions keep) and tools/sibling_name_sweep.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -132,7 +139,6 @@ _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks.
 _BASELINE = {
     "agents/agent0_gatekeeper/evaluator.py": 3,
-    "agents/agent3_testing/suite/test_agent0.py": 1,
     "agents/daemon_slayer/_crit_conversion_overrides.py": 1,
     "agents/daemon_slayer/tests/test_roster_key_id_only_contract_rm330.py": 1,
     "core/ports.py": 1,
@@ -147,7 +153,6 @@ _BASELINE = {
     "scripts/audit_api_surface.py": 1,
     "scripts/prune_synthetic_matches.py": 1,
     "scripts/rewind_catchup.py": 1,
-    "scripts/rewind_scraper.py": 1,
     "tests/test_docstring_unintended_escape_ratchet_s144p482.py": 1,
     "tests/test_ds_file_line_cites_af_s144d33.py": 1,
     "tests/test_env_name_case_prod_ratchet_s144p215.py": 1,
@@ -168,19 +173,14 @@ _BASELINE = {
     "tests/test_sibling_name_sweep.py": 1,
     "tests/test_stop_claim_gate.py": 1,
     "tests/test_task_xml_templates_rm723.py": 1,
-    "tests/test_tools_ascii_hygiene.py": 2,
     "tools/build_python_embed.py": 1,
-    "tools/daemon_slayer_wiki_ability_extract.py": 1,
     "tools/ds_matchdb_mcp_server.py": 1,
-    "tools/inbox_responder_exec.py": 2,
     "tools/keybind_listener.py": 1,
-    "tools/live_write_tracer.py": 1,
     "tools/phase_watcher.py": 1,
     "tools/repair_mojibake.py": 1,
     "tools/run_packaged_smoke.py": 1,
     "tools/scheduled_boot_verify.py": 1,
     "tools/screen_agent.py": 1,
-    "tools/session_checklist.py": 1,
     "tools/sibling_name_sweep.py": 2,
     "tools/start_daemon_slayer.py": 1,
     "tools/start_ds_matchdb_mcp.py": 1,

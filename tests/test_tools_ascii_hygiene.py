@@ -1,4 +1,4 @@
-"""Drift guard: the two host tools swept by R217-U2 must stay 7-bit ASCII.
+r"""Drift guard: the two host tools swept by R217-U2 must stay 7-bit ASCII.
 
 R217-U2 (2026-07-28) swept the non-ASCII residue out of two host-only tools:
 
@@ -18,7 +18,7 @@ re-flow of the surrounding text.
 tools/p3_ascii_sweep.py WAS exempt on the reasoning that its non-ASCII
 bytes ARE the sweeper's own inventory, so cleaning it disarms the tool.
 That reasoning holds for DELETING the glyphs and not for ESCAPING them:
-as of 2026-07-28 the map spells its keys as \\uXXXX, so the file is 7-bit
+as of 2026-07-28 the map spells its keys as \uXXXX, so the file is 7-bit
 ASCII and GLYPH_MAP is byte-identical at runtime (60 entries, proven by a
 sorted-JSON compare either side of the change). The pin below now asserts
 the INVENTORY rather than the file's encoding - the capability anyone
@@ -63,13 +63,13 @@ def test_swept_tool_is_pure_ascii(rel_posix: str) -> None:
 
 
 def test_p3_ascii_sweep_keeps_its_glyph_inventory() -> None:
-    """The sweeper's INVENTORY must survive - its byte encoding need not.
+    r"""The sweeper's INVENTORY must survive - its byte encoding need not.
 
     REWRITTEN 2026-07-28, and the reason is the point. This test previously
     asserted the FILE contains non-ASCII bytes, on the reasoning that those
     bytes ARE the sweeper's catalogue, so cleaning the file disarms the tool.
     The reasoning is right about deleting them and wrong about ESCAPING them:
-    ``GLYPH_MAP`` now spells its keys as ``\\uXXXX`` escapes, so the file is
+    ``GLYPH_MAP`` now spells its keys as ``\uXXXX`` escapes, so the file is
     7-bit ASCII AND the map is byte-identical at runtime (proven by
     serialising it to sorted JSON before and after the change - 60 entries,
     identical). The tool is fully armed and detects exactly what it always did.
