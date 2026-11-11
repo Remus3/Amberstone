@@ -15,7 +15,7 @@ bcfab9680aca8aba7d57d5a6c32de1b8e001acb33115ef5334912566df299728  web/js/panels/
 
 736286f8f5bdb3e5363a98972644eca2e60a8a6d0a913afc158e5a31cc30bd78  web/js/panels/build_order.js
 
-9d52f9b53095e213302609c8f39336d3644bfb8d5f50525936eb1760bc8e8412  web/js/panels/callouts.js
+7f51e6601ff5208d099c8437bb38e2768608a243a8acb29a1392702c2c121225  web/js/panels/callouts.js
 
 491c493c296e5f1e452333ebfa8726cca15e8f30b80e8d93f724823e6d400295  web/js/panels/cc_blended_ehp_threat.js
 
