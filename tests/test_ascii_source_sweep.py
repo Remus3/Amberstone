@@ -92,7 +92,8 @@ _BASELINE: dict[str, tuple[str, ...]] = {
     "web/js/panels/right_now.js": (
         "U+00B7", "U+1F6A8", "U+2022", "U+2192", "U+2212", "U+25B6", "U+25BA",
         "U+25C9", "U+26A0", "U+26A1", "U+26D4", "U+2713", "U+2733"),
-    "web/js/panels/team_context.js": ("U+00B7",),
+    # web/js/panels/team_context.js left the baseline (S144-T-856): its
+    # status line separator is " | " now.
     "web/legacy_index.html": (
         "U+0081", "U+00B7", "U+00D7", "U+1F33F", "U+1F3AF", "U+1F4CA",
         "U+1F4DD", "U+1F6AB", "U+2192", "U+2194", "U+2212", "U+2248", "U+231B",
