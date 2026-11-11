@@ -2887,11 +2887,22 @@ function _csvSummSpellSectionInnerHtml(pair, mode) {
     <div class="csv-summspell-compact">
       ${currentCells}
       <button type="button" class="csv-summspell-edit"
+              aria-expanded="${_csvSpellEditOpen ? "true" : "false"}"${
+                _csvSpellEditOpen ? ' aria-controls="csv-summspell-strip"' : ""}
               title="${_csvSpellEditOpen ? "Close the spell picker" : "Change summoner spells"}">
         ${_csvSpellEditOpen ? "CLOSE" : "EDIT"}
       </button>
     </div>
     ${pickerHtml}`;
+}
+
+function _csvFocusNoScroll(el) {
+  if (!el) return;
+  try {
+    el.focus({ preventScroll: true });
+  } catch (_e) {
+    el.focus();
+  }
 }
 
 function _csvSummSpellSectionHtml(pair, mode) {
@@ -2903,13 +2914,26 @@ function _csvSummSpellSectionHtml(pair, mode) {
 // cell click assigns the next D/F slot (skipping duplicates), pushes via
 // set_summoner_spell, then collapses the picker. Re-renders the section
 // in place (idempotent - the whole body rebuild re-invokes this).
+// S144-U-323: that in-place rebuild destroys the focused button, so focus
+// that was inside the section lands on the new EDIT / CLOSE toggle (the
+// disclosure's own control) instead of <body>; focus elsewhere is never
+// taken. Escape inside the open picker closes it the same way and is
+// consumed, so the page's Escape chain (Zen mode) stands down on it.
 function _csvWireSummSpells(scope, mode) {
   const sec = scope.querySelector("#csv-summspell-section");
   if (!sec) return;
   const rerender = () => {
+    const hadFocus = sec.contains(document.activeElement);
     sec.innerHTML = _csvSummSpellSectionInnerHtml(_csvSpellPair, mode);
     wire();
+    if (hadFocus) _csvFocusNoScroll(sec.querySelector(".csv-summspell-edit"));
   };
+  sec.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || ev.defaultPrevented || !_csvSpellEditOpen) return;
+    ev.preventDefault();
+    _csvSpellEditOpen = false;
+    rerender();
+  });
   const wire = () => {
     const editBtn = sec.querySelector(".csv-summspell-edit");
     if (editBtn) {
@@ -3834,6 +3858,15 @@ function _csvCaptureChooserFocus(host) {
       benchIdx: Array.from(host.querySelectorAll(".csv-bench-cell")).indexOf(benchCell),
     };
   }
+  // S144-U-323: the summoner-spell EDIT toggle and picker cells ride it too,
+  // a cell keyed by its spell id ("" = the toggle).
+  const spellCtl = a.closest && a.closest(".csv-summspell-edit, .csv-summspell-cell");
+  if (spellCtl && host.contains(spellCtl)) {
+    return {
+      spell: spellCtl.classList.contains("csv-summspell-cell")
+        ? (spellCtl.dataset.spellId || "") : "",
+    };
+  }
   const row = a.closest && a.closest(".csv-build-path-row, .csv-build-row");
   if (!row || !host.contains(row)) return null;
   return {
@@ -3853,6 +3886,12 @@ function _csvRestoreChooserFocus(host, snap) {
     const cells = Array.from(host.querySelectorAll(".csv-bench-cell"));
     el = cells.find((c) => (c.dataset.benchId || "") === snap.bench)
       || (snap.benchIdx >= 0 ? cells[Math.min(snap.benchIdx, cells.length - 1)] : null);
+  } else if (snap.spell !== undefined) {
+    // S144-U-323: the same spell cell (string compare, no selector built
+    // from data), else the EDIT / CLOSE toggle.
+    el = (snap.spell && Array.from(host.querySelectorAll(".csv-summspell-cell")).find(
+      (c) => (c.dataset.spellId || "") === snap.spell))
+      || host.querySelector(".csv-summspell-edit");
   } else el = snap.id
     ? host.querySelector("#" + snap.id)
     : snap.aug !== undefined

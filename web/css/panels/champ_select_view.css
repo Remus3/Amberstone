@@ -789,9 +789,16 @@
  * Selected cells (matching the active variant's summoners) get a green
  * border. Click pushes to the LCU client (set_summoner_spell - LCU
  * agent route is the operator's follow-up wire). */
+/* S144-U-323: auto-fit tracks of at least one cell's content width (36 px
+ * icon + 2 px padding + 2 px border each side = 44 px) instead of
+ * repeat(9, 1fr): a 1fr track cannot shrink below its content, so at
+ * 1280x720 the SR strip ran 7.75 px past the MY PICK body's overflow-x
+ * clip, cutting the last cell and its focus ring. Nine cells still share
+ * one row whenever they fit; a narrower body wraps them. Pinned by
+ * tests/snapshot_panels/test_champ_select_summspell_keyboard.py. */
 .csv-summspell-strip {
   display: grid;
-  grid-template-columns: repeat(9, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
   gap: 4px;
   margin: 8px 0;
   padding: 6px;
