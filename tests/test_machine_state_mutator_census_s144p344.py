@@ -4,8 +4,9 @@ A kill or a scheduled-task change reaches outside the process that wrote it: a `
 client, an ``Enable-ScheduledTask`` changes what the box runs at logon, a registry write outlives the repo. The tree has
 hard rules for them (CLAUDE.md: never ``Stop-Process``, use ``taskkill /F /PID``; no scheduled-task or registry write from
 a lane) but nothing listed the sites that do it. Measured 2026-11-07 by AST over every tracked production ``.py``
-(outside ``tests/``, ``docs/``, the vendored ``ops/fleet_kit/`` and any ``test_*.py`` / ``conftest.py``): 40 sites in 20
-files, listed in ``_SITES`` with the scope they sit in and why they are safe.
+(outside ``tests/``, ``docs/``, the vendored ``ops/fleet_kit/`` and any ``test_*.py`` / ``conftest.py``): every site is
+listed in ``_SITES`` (the live count; this prose restates none, S144-Q-180) with the scope it sits in and why it is
+safe.
 
 Two detectors, one census:
 
@@ -21,7 +22,7 @@ dropped.
 
 Held at ZERO, with no row allowed: a registry WRITE call (``SetValueEx``, ``CreateKey``, ``DeleteKey`` ...) and a
 string naming a system-configuration tool (``setx``, ``netsh``, ``powercfg``, ``icacls``, ``reg add`` ...). Registry
-READS (``OpenKey`` + ``QueryValueEx``, five files) are not in the census.
+READS (``OpenKey`` + ``QueryValueEx``) are not in the census.
 
 Named blind spots: a verb or tool name assembled from pieces (including a verb split into its own argv element, so
 ``['reg', 'add']`` is not seen while ``'reg add'`` is; none in production 2026-11-07), read from a file or from the environment, a ``getattr``
@@ -240,6 +241,20 @@ def test_every_production_kill_and_task_reference_is_a_named_site():
 
 def test_every_site_carries_a_reason():
     assert all(len(why) > 20 for why in _SITES.values())
+
+
+def test_the_docstring_restates_no_count_of_the_sites_dict() -> None:
+    """S144-Q-180: the module docstring names ``_SITES`` as the live count and restates no number of its own.
+
+    The prose said 40 sites in 20 files while ``_SITES`` held 47 in 22, and "five files" of registry reads where the
+    tree has three: every lane that moves a site edits the dict and not the prose, so a restated count goes stale (the
+    S144-Q-140 shape). A count spelled as a word is caught too.
+    """
+    doc = __doc__ or ""
+    assert "``_SITES``" in doc, "the docstring must point at the dict that holds the sites"
+    count = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+    stale = re.findall(rf"\b{count}\s+(?:sites|files|calls)\b", doc, flags=re.IGNORECASE)
+    assert not stale, f"the docstring restates a count _SITES already holds (drop it, name the dict): {stale}"
 
 
 def test_no_stop_process_outside_prose():

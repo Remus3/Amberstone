@@ -3,8 +3,8 @@
 A call such as ``os.chdir`` or ``signal.signal`` changes the whole process, not the caller: a library module that does it
 at import time moves the cwd of every thread and every test that imports it, and a handler installed from a non-main
 thread raises. Nothing in the tree forced such a site to be written down. Measured 2026-11-07 by AST over every tracked
-production ``.py`` (outside ``tests/``, ``docs/`` and the vendored ``ops/fleet_kit/``): 17 sites in 11 files, listed in
-``_SITES`` with the scope they sit in and why they are safe.
+production ``.py`` (outside ``tests/``, ``docs/`` and the vendored ``ops/fleet_kit/``): every site is listed in
+``_SITES`` (the live count; this prose restates none, S144-Q-180) with the scope it sits in and why it is safe.
 
 Detector: a call whose dotted name (``os.chdir``, or a ``from os import chdir`` / ``import os as _os`` spelling resolved
 through the file's own imports) is in ``_MUTATOR_CALLS``, or an assignment to a dotted target in ``_MUTATOR_ASSIGNS``
@@ -23,6 +23,7 @@ sit behind the ``warnings.simplefilter`` row only because the call name is the s
 from __future__ import annotations
 
 import ast
+import re
 
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
@@ -176,6 +177,19 @@ def test_every_production_process_global_write_is_a_named_site():
 
 def test_every_site_carries_a_reason():
     assert all(len(why) > 20 for why in _SITES.values())
+
+
+def test_the_docstring_restates_no_count_of_the_sites_dict() -> None:
+    """S144-Q-180: the module docstring names ``_SITES`` as the live count and restates no number of its own.
+
+    The prose said 17 sites in 11 files while ``_SITES`` held 19 in 13: every lane that moves a site edits the dict
+    and not the prose, so a restated count goes stale (the S144-Q-140 shape). A count spelled as a word is caught too.
+    """
+    doc = __doc__ or ""
+    assert "``_SITES``" in doc, "the docstring must point at the dict that holds the sites"
+    count = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+    stale = re.findall(rf"\b{count}\s+(?:sites|files|calls)\b", doc, flags=re.IGNORECASE)
+    assert not stale, f"the docstring restates a count _SITES already holds (drop it, name the dict): {stale}"
 
 
 def test_the_detector_flags_each_shape():
