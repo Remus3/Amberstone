@@ -129,6 +129,11 @@ kind credits. Measured against the live registries at ENGINE 1.291.0:
   short one with no comma or "and".
 * S144-D-498: a static, global or shared cooldown named as a state ("on a
   4-second static cooldown") is a state too.
+* S144-D-499: (a) a cooldown named as a state is never the subject of a cut
+  in the reverse order, save a participle with its amount right after the
+  comma (Evelynn P); (b) a plural duration ("on a 3 seconds cooldown") names
+  a state; (c) a space before the comma ("cooldown , reduced") changes
+  nothing.
 
 Every example in those comments was also read against the 16.22.1 kit
 text (``champion_abilities.json``): the guard checks the registry kind, the
@@ -142,6 +147,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import unittest
 from pathlib import Path
 
@@ -529,10 +535,11 @@ _CUT = rf"(?:{_REDUCE}|\brefund(?:s|ed|ing)?\b|\bhalv(?:e[sd]?|ing)\b)"
 # "placed on a 3-second cooldown") is not the object of a cut, so the forward
 # order never reads past one. S144-D-497 (b): a spaced duration ("on a 3
 # second cooldown") is one too. S144-D-498, decided: so is a "static",
-# "global" or "shared" cooldown, like "full".
+# "global" or "shared" cooldown, like "full". S144-D-499 (b), decided: so is a
+# plural duration ("on a 3 seconds cooldown").
 _STATE_COOLDOWN = (
     r"\b(?:on|off)\s+(?:(?:a|an|the|its|his|her|their|full|static|global|shared"
-    r"|[\d.]+(?:-|\s+)second)\s+)*"
+    r"|[\d.]+(?:-|\s+)seconds?)\s+)*"
     + _COOLDOWN.pattern
 )
 # S144-D-494, decided: in the reverse order the cooldown is the subject of the
@@ -547,19 +554,39 @@ _STATE_COOLDOWN = (
 # ("The cooldown on Q is reduced"), but only a short one (at most five words)
 # with no comma, semicolon or "and", so "goes on cooldown on cast and its
 # damage is reduced" is no cut.
+# S144-D-499 (a), decided: a cooldown named as a state is never the subject
+# ("Q goes on cooldown on hit reducing armor" is no cut). Python re has no
+# variable-width lookbehind, so the subject is matched from a sentence start
+# over a span that steps over a state cooldown, or any other cooldown, only as
+# a whole. The one state read is a participle with its amount right after the
+# comma (Evelynn P "on a 4-second static cooldown, reduced to 1.25 seconds");
+# "While on cooldown, reduced damage taken" is none. S144-D-499 (c), decided:
+# a space before that comma ("cooldown , reduced") changes nothing.
 _NOT_IS = rf"(?:(?!\b(?:is|are)\b){_SPAN})"
 _PARTICIPLE = r"\b(?:reduced|refunded|halved)\b"
 _ON_PHRASE = r"\s+on\b(?:\s+(?!(?:and|or|is|are)\b)[\w':-]+){1,5}?"
 _COOLDOWN_SUBJECT = (
     rf"{_COOLDOWN.pattern}s?(?:\s+of\b{_NOT_IS}*?|{_ON_PHRASE}"
     r"|\s+and\b(?:(?!\b(?:is|are)\b)[^.,])*?(?=\s+are\b))?"
-    rf"(?:,\s+(?:(?:is|are)\s+{_CUT}|{_PARTICIPLE})|\s+(?:(?:is|are)\s+)?{_CUT})"
+    rf"(?:\s*,\s+(?:(?:is|are)\s+{_CUT}|{_PARTICIPLE})|\s+(?:(?:is|are)\s+)?{_CUT})"
+)
+# A sentence starts after every "." the lead does not step over. The lead
+# steps over what _SPAN does and a "." before a digit (".5"), so a state
+# duration ("on a .5 second cooldown") is never cut in two. Each lead unit has
+# one parse ("cooldowns" is a cooldown, then an "s"; "Dr.5" and "1.5" one
+# point each), or a failing search backtracks exponentially over a run of
+# them.
+_SENTENCE_START = r"(?:^|(?<=\.)(?<!\bDr\.)(?!\d))"
+_SUBJECT_LEAD = (
+    rf"(?:{_STATE_COOLDOWN}|{_COOLDOWN.pattern}"
+    rf"|(?!{_STATE_COOLDOWN}|{_COOLDOWN.pattern})(?:{_SPAN}|(?<!\d)(?<!\bDr)\.(?=\d)))*?"
 )
 _DUEL_KIT_WORDING = {
     "RESET": re.compile(
         rf"\breset|\brecast"
         rf"|{_CUT}(?:(?!{_STATE_COOLDOWN}){_SPAN})*{_COOLDOWN.pattern}"
-        rf"|{_COOLDOWN_SUBJECT}",
+        rf"|{_SENTENCE_START}{_SUBJECT_LEAD}{_COOLDOWN_SUBJECT}"
+        rf"|{_STATE_COOLDOWN}\s*,\s+{_PARTICIPLE}\s+(?:to|by)\b",
         re.I,
     ),
     # S144-D-483: "health" is not a heal.
@@ -1099,6 +1126,111 @@ class FullRosterAxisComments(unittest.TestCase):
             rf"{cooldown}s?(?:\s+of\b{_NOT_IS}*?"
             r"|\s+and\b(?:(?!\b(?:is|are)\b)[^.,])*?(?=\s+are\b))?"
             rf",?\s+(?:(?:is|are)\s+)?{_CUT}"
+        )
+        old = re.compile(
+            rf"\breset|\brecast|{_CUT}(?:(?!{state}){_SPAN})*{cooldown}|{subject}", re.I
+        )
+        patch = (_PATCH_ROOT / "current.txt").read_text(encoding="utf-8").strip()
+        raw = json.loads(
+            (_PATCH_ROOT / patch / "champion_abilities.json").read_text(encoding="utf-8")
+        )
+        kits = sorted((champ, slot) for champ, slots in raw["data"].items() for slot in slots)
+        self.assertGreaterEqual(len(kits), 600)
+        changed = []
+        for champ, slot in kits:
+            kit = _strip_attack_timer_resets(_kit_text(champ, slot))
+            if (old.search(kit) is None) != (_DUEL_KIT_WORDING["RESET"].search(kit) is None):
+                changed.append(f"{champ} {slot}")
+        self.assertEqual(changed, [])
+
+    def test_state_cooldown_is_never_the_subject(self):
+        # S144-D-499 (a), decided: a cooldown named as a state is not the
+        # subject of a cut in the reverse order either. The one exception is
+        # a past participle with its amount right after the comma (Evelynn P
+        # "on a 4-second static cooldown, reduced to 1.25 seconds").
+        for planted in (
+            "While on cooldown on cast, reduced damage.",
+            "Q goes on cooldown on hit reducing armor.",
+            "While on cooldown, reduced damage taken.",
+            "Q goes on a 1.5 second cooldown is reduced.",
+            "W is off its shared cooldown, reducing armor.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+        for planted in (
+            "Places it on a 4-second static cooldown, reduced to 1.25 seconds.",
+            "Goes on cooldown, reduced by 2 seconds per kill.",
+            "Q goes on cooldown. Its cooldown is reduced by 1 second.",
+            "Q has a 5 second cooldown and its cooldown is reduced by 1 second.",
+            "While W is on cooldown, the cooldown of Q is reduced.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+
+    def test_state_cooldown_reads_a_plural_duration(self):
+        # S144-D-499 (b), decided: "on a 3 seconds cooldown" names the same
+        # state as "on a 3 second cooldown".
+        for planted in (
+            "Damage is reduced, and Q is placed on a 3 seconds cooldown.",
+            "Reduces damage; Q goes on a 0.5-seconds cooldown.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+
+    def test_spaced_comma_joins_the_subject(self):
+        # S144-D-499 (c), decided: a space before the comma ("cooldown ,
+        # reduced") does not split the subject from its participle.
+        for planted in (
+            "Q's cooldown , reduced to 1 second.",
+            "Places it on a 4-second static cooldown , reduced to 1.25 seconds.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+        self.assertIsNone(_cooldown_reset("While off cooldown , reduces damage taken."))
+
+    def test_subject_reads_after_a_bare_point(self):
+        # S144-D-499, verifier round 1: a "." that _SPAN does not step over
+        # (no digit before it) starts a sentence, so the subject after it is
+        # still read; a decimal point does not start one.
+        for planted in (
+            "Ranks .5: Q cooldown is reduced by 1 second.",
+            "Lasts 2 seconds.3 cooldowns are reduced.",
+            "Placed on cooldown.5 cooldown is reduced.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNotNone(_cooldown_reset(planted))
+        for planted in (
+            "Q goes on a 1.5 second cooldown is reduced.",
+            # Verifier round 2: a leading-point duration is one state too.
+            "Q goes on a .5 second cooldown is reduced.",
+            "Q goes on a .5 second cooldown, reduced damage.",
+        ):
+            with self.subTest(planted=planted):
+                self.assertIsNone(_cooldown_reset(planted))
+
+    def test_failing_subject_search_is_linear(self):
+        # S144-D-499, verifier round 1: a run of plural cooldowns with no cut
+        # once took seconds (two parses of "cooldowns" per word); every lead
+        # unit keeps one parse.
+        for unit in ("cooldowns ", "Dr.5 ", "1.5 ", ".5 ", "on a .5 second cooldown "):
+            with self.subTest(unit=unit):
+                text = "Q " + unit * 40 + "x."
+                started = time.perf_counter()
+                self.assertIsNone(_cooldown_reset(text))
+                self.assertLess(time.perf_counter() - started, 5.0)
+
+    def test_cut_wording_499_changes_no_live_kit(self):
+        # S144-D-499: against the S144-D-497..498 wording, no 16.22.1 kit read
+        # changes.
+        cooldown = _COOLDOWN.pattern
+        state = (
+            r"\b(?:on|off)\s+(?:(?:a|an|the|its|his|her|their|full|static|global|shared"
+            r"|[\d.]+(?:-|\s+)second)\s+)*" + cooldown
+        )
+        subject = (
+            rf"{cooldown}s?(?:\s+of\b{_NOT_IS}*?|{_ON_PHRASE}"
+            r"|\s+and\b(?:(?!\b(?:is|are)\b)[^.,])*?(?=\s+are\b))?"
+            rf"(?:,\s+(?:(?:is|are)\s+{_CUT}|{_PARTICIPLE})|\s+(?:(?:is|are)\s+)?{_CUT})"
         )
         old = re.compile(
             rf"\breset|\brecast|{_CUT}(?:(?!{state}){_SPAN})*{cooldown}|{subject}", re.I
