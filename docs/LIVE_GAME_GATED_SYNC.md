@@ -6723,6 +6723,49 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   is a human doc edit.
 - **G7-12** (was G12) ADR-007 phase 3 prose-coach deprecation - after phase-1 detectors prove out in
   real games. SOURCE: RM-31.
+  **AGE RE-CHECK 2026-11-10 (lane 9 s144 cycle 154, S144-G-148, source read at `79f73eaf7`; no game
+  up, :8888 and :2999 both refused; NOT a tick).** "Prove out" has no rail that could ever read it:
+  the detectors' fires are not persisted. (1) WHAT IS ON DISK (read-only over the main checkout;
+  `data/decisions_log.jsonl` sha256 prefix `fbd7496c05161754` identical before and after): 12 rows,
+  0 unparseable, last write 2026-06-21. 9 are `type` `coach_choice` (1 `source_tag` `smoke`, 8
+  `ds-matchup`), i.e. not detector output. Only 3 are detector decisions: two `objective_contest`
+  rows (2026-04-30) whose `decided_at_unix - created_at_unix` is 1.4 ms and 6.4 ms and whose two
+  `subtitle`s name the identical missing-enemy list, so they are programmatic smoke rows, not clicks;
+  and one `low_hp_back` row (2026-05-12, decided 23 s after creation, `choice` `back`), the single
+  plausibly-human row. Zero rows ever for `lane_roam`, `postfight_objective`, `jungler_gank` or
+  `throwing_lead` (the `type` strings at `core/decision_detector.py:347`, `:418`, `:477`, `:580`,
+  `:711`, `:770`). `data/decisions_heartbeat.json` `last_eval_unix` = 2026-08-03T23:11Z (counter 7,
+  `game_time` 0.0): the loop has not evaluated a fresh snapshot since then. (2) WHY THE LOG CANNOT
+  GRADE A DETECTOR: the JSONL is written ONLY by `record_choice` (`:937`, an explicit response:
+  a banner click or the `respond_active` POST, `dashboard/routes_diag.py`) and
+  `record_coach_choice`; `DecisionLoop._loop` (`:1095`) hands fresh decisions to
+  `DecisionStore.reconcile` (`:863`), which keeps them in `data/decisions_pending.json` and then
+  DROPS them when the condition lifts or `expires_at_game_time` passes, rewriting the pending file
+  but leaving no record of the drop; a
+  rate-capped fire (`_apply_rate_cap`, `:1070`; `_MAX_PER_GAME` 5, `_MIN_GAP_S` 30 at `:113`-`:114`)
+  is logged at DEBUG only. So the fire count, the ignored-until-expiry count and the ADR's own
+  retirement metric (ADR-007 "Watch for": skip-rate above 70%, counting only `choice` `skip`) are
+  all unreadable: a decision left unanswered until it lifts or expires leaves no trace, so how often
+  that happens cannot be measured at all. Filed as S144-G-148
+  (a fire ledger, detector code, outside this lane's write set): append one row per NEW decision id
+  at the reconcile / rate-cap point with `type`, `id`, `created_at_game_time`, outcome (`chosen`,
+  `lifted`, `expired`, `capped`), plus a game key so per-game counts exist. (3) PREP for the next SR
+  game, stated before it (ARAM / Arena exercise the detectors only partly; ADR-007 calls them
+  "SR-+-mid-game-only"): probe = `decisions_heartbeat.json` `last_eval_unix` and `counter`, plus the
+  JSONL row count and newest `decided_at_unix` (read-only), read twice 30 s apart mid-game.
+  LOOP-ALIVE PASS iff at both reads `last_eval_unix` is after the game start and within 10 s of the
+  read, and `counter` grew by at least 15 between them (the loop waits `_DEFAULT_POLL_S` 1.0, `:65`,
+  AFTER each eval, so it runs below 1 Hz; the counter also resets on a game-time jump back, on a
+  process restart and pauses while the snapshot is older than 8 s, so never compare it with the
+  game clock; a counter that went DOWN between reads is a reset: read again, no verdict). DETECTOR PASS,
+  per `type`, iff a row of that `type` has `decided_at_unix` inside the game window and
+  `decided_at_unix - created_at_unix` above 1 s (a human click, not a smoke row). Evidence contract:
+  value = the counts and the row `type`s, source = the two file paths and field names, timestamp =
+  probe time in UTC plus the game's mode and duration. SUBSTITUTION: a chosen row proves the banner
+  was SEEN and CLICKED, which is stronger than computed; but a game with no rows does NOT show the
+  detectors stayed silent, only that nothing was clicked, so "zero fires" is never readable until
+  S144-G-148 lands. Phase 3 itself (trimming prose coaches) is a code decision gated on that grading
+  and on RM-31's operator scope, never on this log alone.
 - **G7-13** (was G13) E2 umbrella: the DS 3-game live-flip pass (operator-played; rides the gate
   sessions above).
 - **G7-14** (was G14) OQ1/R55 sustained-fraction calibration: replace the 0.5 design midpoint with a
