@@ -87,7 +87,7 @@ _BASELINE = {
 
 
 def _unused_locals_by_file() -> dict[str, int]:
-    """rel path -> number of F841 findings (the config ignores the rule, so select it)."""
+    """Map rel path -> number of F841 findings (the config ignores the rule, so select it)."""
     kwargs = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW

@@ -108,7 +108,7 @@ def test_suite_never_sees_the_real_tft_client():
 
 
 def test_synth_never_raises_on_malformed_items(eog_file):
-    """verifier pass 2 finding 3: an int itemNames used to raise TypeError."""
+    """Verifier pass 2 finding 3: an int itemNames used to raise TypeError."""
     bad = _eog()
     bad["statsBlock"]["players"][1]["boardPieces"][0]["itemNames"] = 7
     eog_file.write_text(json.dumps(bad), encoding="utf-8")
@@ -121,7 +121,7 @@ def test_synth_never_raises_on_malformed_items(eog_file):
 
 
 def test_reconnect_without_queue_needs_same_game_file(eog_file):
-    """verifier pass 2 finding 2: Reconnect carries no queue stamp; it is TFT
+    """Verifier pass 2 finding 2: Reconnect carries no queue stamp; it is TFT
     only with a fresh per-round file of THIS game."""
     assert ts.lcu_tft_verdict({"phase": "Reconnect"}) is None
     assert ts.standalone_in_game({"phase": "Reconnect",

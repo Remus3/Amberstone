@@ -147,7 +147,7 @@ def test_gitlink_named_py_is_skipped_not_a_crash(tmp_path, env):
 
 
 def test_respects_the_hook_index_file(tmp_path, env):
-    """git commit --only / -a hand the hook a GIT_INDEX_FILE; that index is what lands."""
+    """A git commit --only / -a hands the hook a GIT_INDEX_FILE; that index is what lands."""
     repo, git = _repo(tmp_path, env)
     alt = {"GIT_INDEX_FILE": str(repo / ".git" / "index.alt")}
     git("read-tree", "HEAD", extra=alt)
@@ -237,7 +237,7 @@ def test_a_real_commit_with_the_fixed_worktree_does_not_land(tmp_path, env):
 
 
 def test_refusal_shows_the_staged_line_not_the_worktree_line(tmp_path, env):
-    """traceback's formatter re-read the line from the working-tree file (linecache)."""
+    """The traceback formatter re-read the line from the working-tree file (linecache)."""
     repo, git = _repo(tmp_path, env)
     _stage(repo, git, "a.py", b"def staged_only(:\n")
     (repo / "a.py").write_bytes(b"worktree_only = 1\n")

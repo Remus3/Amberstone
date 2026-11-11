@@ -326,7 +326,7 @@ def test_a_shell_cluster_after_the_su_user_is_read(command, tmp_path):
 
 
 def test_the_last_su_command_wins():
-    """getopt keeps the last `-c` value; su runs that one."""
+    """The getopt parser keeps the last `-c` value; su runs that one."""
     words = ["-c", "git status", "-c", "git commit -n"]
     assert gate._prefix_unwrapped("su", words)[0] == ["sh", "-c", "git commit -n"]
 

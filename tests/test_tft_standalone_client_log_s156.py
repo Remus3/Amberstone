@@ -323,7 +323,7 @@ def test_identity_never_logged(logs, caplog):
 
 
 def test_suite_reads_no_real_client_log():
-    """conftest points eog_stats_path at a path that never exists, so the
+    """The conftest points eog_stats_path at a path that never exists, so the
     log beside it never exists either: no test sees the operator's log."""
     assert not ts.client_log_path().exists()
     assert ts.client_log_state(force=True)["verdict"] is None

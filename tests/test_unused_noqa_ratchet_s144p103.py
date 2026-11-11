@@ -135,7 +135,7 @@ _PROBE_SRC = (
 
 
 def _ruff_diagnostics(*target: str, stdin: str | None = None) -> list[dict]:
-    """ruff's JSON diagnostics with RUF100 on, run from the repo root."""
+    """Return ruff's JSON diagnostics with RUF100 on, run from the repo root."""
     kwargs = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
@@ -151,7 +151,7 @@ def _ruff_diagnostics(*target: str, stdin: str | None = None) -> list[dict]:
 
 
 def _unused_rows(diagnostics: list[dict], tracked: set[str]) -> dict[str, list[int]]:
-    """rel path -> row numbers of `noqa` directives whose rule never fired."""
+    """Map rel path -> row numbers of `noqa` directives whose rule never fired."""
     out: dict[str, list[int]] = {}
     for d in diagnostics:
         if d["code"] != "RUF100" or "unused:" not in d["message"]:
@@ -163,7 +163,7 @@ def _unused_rows(diagnostics: list[dict], tracked: set[str]) -> dict[str, list[i
 
 
 def _unused_noqa_by_file() -> dict[str, list[int]]:
-    """rel path -> row numbers of `noqa` directives whose rule never fired."""
+    """Map rel path -> row numbers of `noqa` directives whose rule never fired."""
     tracked = {relative_posix(p) for p in repo_files(REPO_ROOT, ("*.py",))}
     return _unused_rows(_ruff_diagnostics("."), tracked)
 

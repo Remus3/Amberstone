@@ -157,7 +157,7 @@ def _in_scope(rel: str) -> bool:
 
 
 def _unused_imports_by_file() -> dict[str, int]:
-    """rel path -> number of F401 findings in scope.
+    """Map rel path -> number of F401 findings in scope.
 
     ``--isolated`` drops ruff.toml, whose ``ignore`` carries F401 and whose
     per-file-ignores would otherwise hide a file; the tracked-file filter stands

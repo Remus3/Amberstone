@@ -89,7 +89,7 @@ class MessageFileModeTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, "an unreadable message file must fail OPEN")
 
     def test_comment_lines_are_ignored(self) -> None:
-        """git's own template comments are stripped before commit and must not block."""
+        """Check git's own template comments are stripped before commit and must not block."""
         r = _run_message_file(
             f"fix(ops): clean subject\n\n# Please enter the commit message {EM_DASH} etc\n"
         )

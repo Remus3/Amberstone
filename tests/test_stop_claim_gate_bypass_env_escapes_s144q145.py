@@ -177,7 +177,7 @@ def test_env_split_string_reads_what_env_8_32_measured(text, words):
     "'x\\qy'", "'a\\ b'", "'x\\'",
 ])
 def test_env_split_string_refuses_what_env_refuses(text):
-    """env exits 125 on each; the caller falls back to the plain tokenizer."""
+    """The env command exits 125 on each; the caller falls back to the plain tokenizer."""
     assert gate._env_split_string(text) is None
 
 

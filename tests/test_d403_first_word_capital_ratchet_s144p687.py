@@ -47,6 +47,13 @@ test_loadout_ranged_only_melee_gate; 12 sites) open with a verb or "The" ("Map m
 "Check version tracks ...", "The procs module owns ...") instead of a lowercase identifier, so the baseline is now 95
 sites.
 
+Eighth slice (S144-P-698): ten test modules (test_unused_import_ratchet_s144p108, test_unused_local_ratchet_s144p106,
+test_unused_loop_variable_ratchet_s144p110, test_unused_noqa_ratchet_s144p103, test_precommit_gate_message_file,
+test_precommit_pycompile_staged_blob_s144t709, test_tft_standalone_client_log_s156, test_tft_standalone_client_s134,
+test_stop_claim_gate_bypass_env_escapes_s144q145 and test_stop_claim_gate_bypass_more_prefixes_s144q154; 14 sites)
+open with a verb or "The" ("Map rel path -> ...", "Return ruff's JSON diagnostics ...", "The getopt parser keeps
+...") instead of a lowercase identifier, so the baseline is now 81 sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -126,8 +133,6 @@ _BASELINE = {
     "tests/test_perf_curve_true_audit_s144.py": 1,
     "tests/test_personal_build_wr.py": 1,
     "tests/test_personal_build_wr_true_audit_s144t154.py": 1,
-    "tests/test_precommit_gate_message_file.py": 1,
-    "tests/test_precommit_pycompile_staged_blob_s144t709.py": 2,
     "tests/test_proc_tree_hardening_s144t731.py": 1,
     "tests/test_process_global_mutator_census_s144p338.py": 1,
     "tests/test_progress_reaper_rm785.py": 1,
@@ -143,18 +148,10 @@ _BASELINE = {
     "tests/test_routes_moon_sync_true_audit_s144.py": 1,
     "tests/test_sleep_under_lock_census_s144p357.py": 1,
     "tests/test_stale_fade_gentle_t12.py": 1,
-    "tests/test_stop_claim_gate_bypass_env_escapes_s144q145.py": 1,
-    "tests/test_stop_claim_gate_bypass_more_prefixes_s144q154.py": 1,
     "tests/test_supervisor_ephemeral_auth_env.py": 1,
     "tests/test_synergy_external_source_budget.py": 1,
     "tests/test_tft_stage_gate_rm615.py": 1,
-    "tests/test_tft_standalone_client_log_s156.py": 1,
-    "tests/test_tft_standalone_client_s134.py": 2,
     "tests/test_tree_removal_census_s144p343.py": 1,
-    "tests/test_unused_import_ratchet_s144p108.py": 1,
-    "tests/test_unused_local_ratchet_s144p106.py": 1,
-    "tests/test_unused_loop_variable_ratchet_s144p110.py": 1,
-    "tests/test_unused_noqa_ratchet_s144p103.py": 3,
     "tests/test_warm_session_history_contract.py": 1,
     "tools/build_portable.py": 1,
     "tools/daemon_slayer_extract.py": 1,
