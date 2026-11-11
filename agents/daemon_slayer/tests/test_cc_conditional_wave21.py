@@ -601,8 +601,7 @@ class Wave21DefaultByteIdenticalTests(unittest.TestCase):
 
 
 class Wave21EngineVersionPinTests(unittest.TestCase):
-    """ENGINE_VERSION sits at or above 1.60.0 (the wave 21 ship floor).
-    """
+    """ENGINE_VERSION sits at or above 1.60.0 (the wave 21 ship floor)."""
 
     def test_engine_version_at_or_above_one_point_fifty_nine(self) -> None:
         major, minor, patch = ENGINE_VERSION.split(".")

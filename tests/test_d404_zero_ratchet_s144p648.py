@@ -1,13 +1,15 @@
-"""S144-P-648 - ruff D404 (docstring first word "This") is held at zero tree-wide bar four named files.
+"""S144-P-648 - ruff D404 (docstring first word "This") is held at zero tree-wide.
 
 D404 is not selected by ruff.toml. Measured 2026-11-10 with ``ruff check --isolated --line-length 120`` (target py39)
 over the tracked Python: 40 findings in 40 files, every one a docstring opening "This <noun> ..." (or "THIS ..."): 35
 test modules (the "This test file is pure ASCII" hygiene docstrings and "This ratchet exists because ..." ones) and
 five production docstrings (``core.local_hosts.tailnet_ipv4``, ``tools.inbox_responder_runner._trim`` and the three
 baseline files below). 36 are reworded ("The ...", or an imperative first word for the two production functions
-above); the 4 left sit in files another
-lane branch carries unlanded changes to, so they stay in ``_BASELINE`` until that lane lands (the baseline only
-shrinks). No behaviour change: docstring text only.
+above); the 4 left sat in files another
+lane branch carried unlanded changes to (``ops/loop/inbox_tick.py``, ``tools/credential_history_scan.py``,
+``tools/stop_claim_gate.py``, ``tests/test_ds_sweep_panel_dom.py``) and were reworded in S144-P-686 once neither lane
+branch carried a change to them, so ``_BASELINE`` is now empty (an entry would have to be argued back in). No
+behaviour change: docstring text only.
 
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
 """
@@ -31,12 +33,7 @@ pytestmark = pytest.mark.skipif(
 
 _RULES = ("D404",)
 # The baseline only shrinks: a new finding fails, and an entry that stops offending fails test_baseline_is_exact.
-_BASELINE = {
-    "ops/loop/inbox_tick.py",              # lane/queue carries an unlanded change to it
-    "tools/credential_history_scan.py",    # lane/queue carries an unlanded change to it
-    "tools/stop_claim_gate.py",            # lane/queue carries an unlanded change to it
-    "tests/test_ds_sweep_panel_dom.py",    # lane/ds carries an unlanded change to it
-}
+_BASELINE: set[str] = set()
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:

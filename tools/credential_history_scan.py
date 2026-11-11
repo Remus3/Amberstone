@@ -315,7 +315,7 @@ def _local_hosts_path(root: Path) -> Path:
 
 def local_leak_values(root: Path = ROOT, env: Mapping[str, str] | None = None,
                       hostname: str | None = None) -> tuple[str, ...]:
-    """This host's literal identity values. NEVER printed by any caller.
+    """Return this host's literal identity values. NEVER printed by any caller.
 
     The identity keys of the gitignored ``ops/local_hosts.json`` plus the live
     computer name (``COMPUTERNAME`` and ``socket.gethostname()``; CLAUDE.md:

@@ -172,8 +172,7 @@ def _compute(champ_a: str, champ_b: str, level_a: int,
     """Call the matchup client and reshape the raw result.
 
     Returns:
-
-      - None                      when the engine is unreachable (-> 503).
+      - None                   when the engine is unreachable (-> 503).
       - {"ok": False, ...}        for a non-dict / no-verdict result
                                   (-> 200 no_matchup).
       - {"ok": True, ...}         the shaped payload (-> 200).

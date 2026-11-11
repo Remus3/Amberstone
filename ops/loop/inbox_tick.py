@@ -550,9 +550,11 @@ def _triage_failure(line) -> str | None:
 
 
 def _failed_triages(root: Path, name: str) -> int:
-    """This note's failed triage runs, from the kit's usage rows (the current run
-    included: the kit writes its row before spawn returns). By name, so re-sent
-    bytes under a name that already failed get one more try, not a fresh count."""
+    """Return the failed triage run count of this note, from the kit's usage rows.
+
+    The current run is included: the kit writes its row before spawn returns. By
+    name, so re-sent bytes under a name that already failed get one more try,
+    not a fresh count."""
     return sum(1 for r in _jsonl(root / fleet_headless.USAGE_REL)
                if r.get("note") == name and r.get("kind") == "triage"
                and _triage_failure(r) is not None)

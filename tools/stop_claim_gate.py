@@ -1882,7 +1882,7 @@ _REFLOG_PUSH = re.compile(
 
 
 def subagent_dir(transcript_path):
-    """THIS session's sub-agent transcript dir: `<transcript minus suffix>/subagents`."""
+    """Return the sub-agent transcript dir of THIS session: `<transcript minus suffix>/subagents`."""
     return Path(transcript_path).with_suffix("") / "subagents"
 
 
