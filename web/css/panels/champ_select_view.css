@@ -1002,6 +1002,14 @@
 .csv-pb168-cell.csv-pb168-ban.is-clickable:hover  { border-color: var(--bad); }
 .csv-pb168-cell.csv-pb168-pick.is-selected { border-color: var(--good); box-shadow: 0 0 0 2px var(--good); }
 .csv-pb168-cell.csv-pb168-ban.is-selected  { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad); }
+/* S144-U-320: a clickable cell is a keyboard button (role=button,
+ * tabindex=0). Its focus ring is the one system ring drawn INSET (the
+ * RM-971 / RM-1137 chooser precedent: the cell clips its own overflow),
+ * and a chosen cell keeps its outer pick / ban ring under the focus ring.
+ * Pinned by tests/snapshot_panels/test_champ_select_pickban_keyboard.py. */
+.csv-pb168-cell.is-clickable:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
+.csv-pb168-cell.csv-pb168-pick.is-selected:focus-visible { box-shadow: inset var(--focus-ring), 0 0 0 2px var(--good); }
+.csv-pb168-cell.csv-pb168-ban.is-selected:focus-visible  { box-shadow: inset var(--focus-ring), 0 0 0 2px var(--bad); }
 /* Source-tag pill (TOP / #2 / #3 / LAST for picks; CTR / STRUGGLE for bans). */
 .csv-pb168-tag {
   position: absolute;

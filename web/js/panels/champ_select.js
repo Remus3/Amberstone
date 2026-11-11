@@ -4214,6 +4214,38 @@ function _csvPbName(cid, served) {
   return _csChampLabel(cid) || champDisplayName(served) || "";
 }
 
+// S144-U-320: a clickable PICK / BAN cell is a keyboard control (role=button,
+// tabindex=0, Enter / Space through _csvChooserKeyActivates), and
+// _csvRenderPickBan rebuilds both rows through innerHTML on every champ
+// select render, which would throw a focused cell to <body> (lane doc trap
+// 2). Capture the focused cell's STABLE key (its data-pick-id /
+// data-ban-id) before the rebuild and re-focus the cell carrying it after;
+// null when focus was not on a P&B cell, so a rebuild never steals focus.
+// The key is compared as a string, never spliced into a selector.
+function _csvCapturePbFocus() {
+  const a = document.activeElement;
+  if (!a || !a.classList || !a.classList.contains("csv-pb168-cell")) return null;
+  if (a.dataset.pickId) return { key: "pickId", id: a.dataset.pickId };
+  if (a.dataset.banId) return { key: "banId", id: a.dataset.banId };
+  return null;
+}
+
+function _csvRestorePbFocus(hosts, snap) {
+  if (!snap) return;
+  for (const host of hosts) {
+    if (!host) continue;
+    const el = Array.from(host.querySelectorAll(".csv-pb168-cell")).find(
+      (c) => c.dataset[snap.key] === snap.id);
+    if (!el || el.tabIndex < 0) continue;
+    try {
+      el.focus({ preventScroll: true });
+    } catch (_e) {
+      el.focus();
+    }
+    return;
+  }
+}
+
 function _csvRenderPickBan(cs, myCid) {
   const body = document.getElementById("csv-pickban-body");
   if (!body) return;
@@ -4450,8 +4482,12 @@ function _csvRenderPickBan(cs, myCid) {
     const cls = "csv-pb168-cell csv-pb168-pick is-" + p.sourceKey
               + (isClickable ? " is-clickable" : "")
               + (isSel ? " is-selected" : "");
+    // S144-U-320: a clickable cell is a named, pressable button.
     const dataAttr = isClickable
-      ? ` data-pick-id="${p.champId}" data-pick-name="${escHtml(p.champName)}"` : "";
+      ? ` data-pick-id="${p.champId}" data-pick-name="${escHtml(p.champName)}"`
+        + ` role="button" tabindex="0" aria-pressed="${isSel ? "true" : "false"}"`
+        + ` aria-label="${escHtml(`Pick ${p.champName}`)}"`
+      : "";
     const tag = p.sourceKey === "last" ? "LAST"
               : (p.sourceKey === "performance" ? "TOP"
                  : (p.sourceKey === "mastery" ? "#2" : "#3"));
@@ -4470,7 +4506,10 @@ function _csvRenderPickBan(cs, myCid) {
               + (isClickable ? " is-clickable" : "")
               + (isSel ? " is-selected" : "");
     const dataAttr = isClickable
-      ? ` data-ban-id="${b.champId}" data-ban-name="${escHtml(b.name)}"` : "";
+      ? ` data-ban-id="${b.champId}" data-ban-name="${escHtml(b.name)}"`
+        + ` role="button" tabindex="0" aria-pressed="${isSel ? "true" : "false"}"`
+        + ` aria-label="${escHtml(`Ban ${b.name}`)}"`
+      : "";
     // Operator 2026-05-31 (#6): champion name centered (no CTR/COUNTER
     // tag, no %); the struggle ban keeps a centered STRUGGLE label.
     const struggleLabel = b.sourceKey === "struggle"
@@ -4529,6 +4568,8 @@ function _csvRenderPickBan(cs, myCid) {
       <div class="csv-pb168-expl-body">${explHtml}</div>
     </div>`;
 
+  // S144-U-320: carry a focused P&B cell across the rebuild below.
+  const pbFocus = _csvCapturePbFocus();
   body.innerHTML = html;
   const picksTarget = document.getElementById("csv-picks-target");
   if (picksTarget) picksTarget.innerHTML = picksHtml;
@@ -4539,14 +4580,23 @@ function _csvRenderPickBan(cs, myCid) {
   // Every click fires `set_ban_intent` / `set_pick_intent` to LCU; the
   // most-recent click gets `.is-selected` while siblings stay
   // clickable so the operator can re-target.
+  // S144-U-320: aria-pressed follows .is-selected on every button cell,
+  // and Enter / Space on a focused cell act as its click.
+  const markChosen = (scope, sel, cell) => {
+    scope.querySelectorAll(sel).forEach((el) => {
+      el.classList.toggle("is-selected", el === cell);
+      if (el.hasAttribute("aria-pressed")) {
+        el.setAttribute("aria-pressed", el === cell ? "true" : "false");
+      }
+    });
+  };
   body.querySelectorAll(".csv-pb168-ban.is-clickable").forEach((cell) => {
     cell.addEventListener("click", () => {
       const cid = parseInt(cell.dataset.banId, 10);
-      body.querySelectorAll(".csv-pb168-ban").forEach((el) => {
-        el.classList.toggle("is-selected", el === cell);
-      });
+      markChosen(body, ".csv-pb168-ban", cell);
       _csvOnBanSelect(cid);
     });
+    cell.addEventListener("keydown", _csvChooserKeyActivates);
   });
   // Item 200 Slice D: picks render into #csv-picks-target (top-left
   // card) not body (#csv-pickban-body). Scope pick-click wiring to the
@@ -4555,12 +4605,12 @@ function _csvRenderPickBan(cs, myCid) {
   picksScope.querySelectorAll(".csv-pb168-pick.is-clickable").forEach((cell) => {
     cell.addEventListener("click", () => {
       const cid = parseInt(cell.dataset.pickId, 10);
-      picksScope.querySelectorAll(".csv-pb168-pick").forEach((el) => {
-        el.classList.toggle("is-selected", el === cell);
-      });
+      markChosen(picksScope, ".csv-pb168-pick", cell);
       _csvOnPickSelect(cid);
     });
+    cell.addEventListener("keydown", _csvChooserKeyActivates);
   });
+  _csvRestorePbFocus([picksTarget, body], pbFocus);
 }
 
 // LIFT 1a (2026-06-22): test-only hooks. This module is an ES module, so
