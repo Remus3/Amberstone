@@ -222,7 +222,7 @@ def load_branch_series(game_run_id: str | None = None, *,
     # The jsonl is append-ordered, but a mid-game RC restart can interleave, so
     # order on the game clock rather than trusting file order. An unknown
     # clock sorts first and is served as None (strict JSON null; the panel's
-    # fmtClock reads Number(null) as 0, the same "0:00" the old 0.0 gave).
+    # fmtClock renders it "-", never a fabricated "0:00" - S144-T-909).
     series.sort(key=lambda r: _clock(r) or 0.0)
 
     branches: list[dict] = []

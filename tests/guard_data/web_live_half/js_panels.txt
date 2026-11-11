@@ -9,7 +9,7 @@ b6eb81ecc296b6388abb6481800ea54e7ad05b8bb5eb6918c9dd0e4654dab13d  web/js/panels/
 
 3b27ded5df1438dcd4e47f43eee877d4cbbc56ecf59a84a75526a163a8418a92  web/js/panels/augment_reco.js
 
-0a19074904b4c19e1d580c4cdcd369b427266453058ef5121a856541c52b008c  web/js/panels/branch_review.js
+bcfab9680aca8aba7d57d5a6c32de1b8e001acb33115ef5334912566df299728  web/js/panels/branch_review.js
 
 1e4eadd05e0defffe5a56ec00151d68a6078a84a2394eb41e250bae3c6efd02e  web/js/panels/build_insights.js
 
