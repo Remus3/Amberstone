@@ -1,5 +1,5 @@
 # Live-half digests for web/css/panels/champ_select_view.css - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-724ad6cbb8bf1e12c3a06cd6a0c670f3c1f12494b32b241bae1363ca7fd6fa32  web/css/panels/champ_select_view.css
+b2bdda8ab813cec998589856a72e083a585b82ce9de814e1db92cc88122e2cfb  web/css/panels/champ_select_view.css
 

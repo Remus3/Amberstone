@@ -1670,6 +1670,16 @@
   border-color: var(--good);
   box-shadow: 0 0 0 2px var(--good), 0 2px 10px rgba(74, 222, 128, 0.35);
 }
+/* S144-U-321: a bench cell is a keyboard button (role=button, tabindex=0).
+ * Its focus ring is the one system ring drawn INSET (the S144-U-320 P&B
+ * cell precedent), so the verdict-recommended cell keeps its outer --good
+ * ring and the pending pulse its --good ring under the focus ring.
+ * Pinned by tests/snapshot_panels/test_champ_select_bench_keyboard.py. */
+.csv-bench-cell:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
+.csv-bench-cell.is-verdict-swap:focus-visible {
+  box-shadow: inset var(--focus-ring), 0 0 0 2px var(--good), 0 2px 10px rgba(74, 222, 128, 0.35);
+}
+.csv-bench-cell.is-pending:focus-visible { box-shadow: inset var(--focus-ring), 0 0 0 2px var(--good); }
 .csv-bench-cell-icon {
   width: 48px;
   height: 48px;

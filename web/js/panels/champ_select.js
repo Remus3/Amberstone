@@ -1498,8 +1498,10 @@ function _csvBenchHtml(cs) {
       : "?";
     const isSwap = swapTarget && _csvNormChampName(nm) === swapTarget;
     const swapCls = isSwap ? " is-verdict-swap" : "";
+    // S144-U-321: each cell is a keyboard button named by its action
+    // (Enter / Space via _csvChooserKeyActivates in _csvWireBench).
     return `
-      <div class="csv-bench-cell is-clickable${swapCls}" data-bench-id="${escHtml(cid)}" data-bench-name="${nmEsc}" title="Swap to ${labelEsc}">
+      <div class="csv-bench-cell is-clickable${swapCls}" role="button" tabindex="0" aria-label="Swap to ${labelEsc}" data-bench-id="${escHtml(cid)}" data-bench-name="${nmEsc}" title="Swap to ${labelEsc}">
         <div class="csv-bench-cell-icon">${img}</div>
       </div>`;
   }).join("");
@@ -1522,6 +1524,9 @@ function _csvWireBench(scope) {
       cell.classList.add("is-pending");
       setTimeout(() => cell.classList.remove("is-pending"), 500);
     });
+    // S144-U-321: Enter / Space swap like the click (no page scroll; a
+    // held key does not re-send).
+    cell.addEventListener("keydown", _csvChooserKeyActivates);
   });
 }
 
@@ -3767,6 +3772,16 @@ function _csvCaptureChooserFocus(host) {
   // RM-1202: the Arena "pick one" augment rows ride it too, keyed by id.
   const opt = a.closest && a.closest(".csv-augment-option");
   if (opt && host.contains(opt)) return { aug: opt.dataset.augmentId || "" };
+  // S144-U-321: the ARAM bench cells ride it too, keyed by champion id with
+  // the strip position as the fallback (a swap takes the focused champion
+  // off the bench and puts the old pick in its slot).
+  const benchCell = a.closest && a.closest(".csv-bench-cell");
+  if (benchCell && host.contains(benchCell)) {
+    return {
+      bench: benchCell.dataset.benchId || "",
+      benchIdx: Array.from(host.querySelectorAll(".csv-bench-cell")).indexOf(benchCell),
+    };
+  }
   const row = a.closest && a.closest(".csv-build-path-row, .csv-build-row");
   if (!row || !host.contains(row)) return null;
   return {
@@ -3779,7 +3794,14 @@ function _csvCaptureChooserFocus(host) {
 
 function _csvRestoreChooserFocus(host, snap) {
   if (!host || !snap) return;
-  const el = snap.id
+  let el;
+  if (snap.bench !== undefined) {
+    // S144-U-321: same champion first (string compare, no selector built
+    // from served data), else the cell now at the same strip position.
+    const cells = Array.from(host.querySelectorAll(".csv-bench-cell"));
+    el = cells.find((c) => (c.dataset.benchId || "") === snap.bench)
+      || (snap.benchIdx >= 0 ? cells[Math.min(snap.benchIdx, cells.length - 1)] : null);
+  } else el = snap.id
     ? host.querySelector("#" + snap.id)
     : snap.aug !== undefined
     ? Array.from(host.querySelectorAll(".csv-augment-option")).find((r) =>
