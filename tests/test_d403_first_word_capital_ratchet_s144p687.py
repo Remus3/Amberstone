@@ -110,6 +110,10 @@ only (ast.dump equal with docstrings blanked), so ENGINE_VERSION and every route
 three census modules lane/queue edits, and the PKG-owned ``ops/launcher/updater.py``,
 ``tests/test_launcher_update_hardening_pkg6b.py`` and ``tools/build_portable.py``.
 
+Seventeenth slice (S144-P-728): tests/test_lane_sync_landed_marker_rm2089.py landed on main after the baseline was
+cut and carried two lowercase-first docstrings (``landed`` and ``test_folded_landing_still_replays_only_newer_lane_commits``),
+so the ratchet's no-new-finding check was red at HEAD; they now open "Build a repo where main carries ..." and "The
+repo / true-audit shape: ...". The baseline is unchanged at 6 sites.
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.

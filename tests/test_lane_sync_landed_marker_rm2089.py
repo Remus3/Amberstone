@@ -113,7 +113,7 @@ def _rebase_conflicts(repo, args) -> bool:
 
 @pytest.fixture
 def landed(tmp_path):
-    """main carries a --no-ff landing of lane/q; main then gets more commits that edit
+    """Build a repo where main carries a --no-ff landing of lane/q; main then gets more commits that edit
     the lines the lane edited (other lanes' landings), and lane/q is checked out at the
     landed tip. Returns (repo, marker)."""
     repo = tmp_path / "repo"
@@ -197,7 +197,7 @@ def test_marker_never_used_once_main_carries_it(landed):
 
 
 def test_folded_landing_still_replays_only_newer_lane_commits(tmp_path):
-    """repo / true-audit shape: main carries a squashed twin of the landed lane
+    """The repo / true-audit shape: main carries a squashed twin of the landed lane
     commits, so the marker is NOT an ancestor of main and --onto <landed> stays."""
     repo = tmp_path / "fold"
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True,
