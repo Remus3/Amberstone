@@ -15,15 +15,41 @@
 // Design discipline: pure render module, no business logic - the
 // scoring math lives in the backend. Fail-soft on null curve, empty
 // arrays, missing peaks. ASCII only (no em / en dashes / smart quotes).
+//
+// Trust boundary (true-audit S144-T-864..873): the payload is server-authored
+// but arrives over HTTP as JSON, so every field is shape-checked before it is
+// drawn. A curve entry counts only when it is an object whose minute is a
+// finite number in 0..40 and whose power is a finite number (a negative power
+// clamps to 0); anything else is dropped, never drawn as NaN and never thrown
+// on. Peaks are integer minutes 0..40 or unknown ("?", no triangle), so no
+// payload text is ever interpolated into the markup. The fetch is
+// single-flight per key, aborted after _FETCH_TIMEOUT_MS, backs off
+// _FAIL_BACKOFF_MS after any failure, and the client cache is bounded and
+// revalidated after _CURVE_TTL_MS.
 
-const _CURVE_CACHE = Object.create(null); // cacheKey -> response JSON
-const _CURVE_INFLIGHT = Object.create(null);
+// cacheKey -> { data, ts }. A Map so eviction drops the oldest write first.
+const _CURVE_CACHE = new Map();
+const _CURVE_INFLIGHT = Object.create(null); // cacheKey -> true while fetching
+const _CURVE_FAILED = Object.create(null); // cacheKey -> Date.now() of last failure
 const _CURVE_SIG = Object.create(null); // mount-id -> last-rendered signature
 
 // Cache TTL on the client side too - 5 min matches the backend response cache
-// so a UI re-mount during a single champ-select session doesn't refetch.
+// so a UI re-mount during a single champ-select session doesn't refetch. A
+// stale entry is still served (no flash to the placeholder) and revalidated in
+// the background by getCachedSpikeCurve.
 const _CURVE_TTL_MS = 5 * 60 * 1000;
-const _CURVE_TS = Object.create(null); // cacheKey -> Date.now() at write
+// One entry per distinct 10-champion lineup; a dashboard tab left open for
+// days must not grow without bound.
+const _CURVE_MAX_KEYS = 16;
+// A cold backend computes 10 champion curves through the DS scorers; 20 s is
+// well past that and short enough that a hung request cannot pin the key.
+const _FETCH_TIMEOUT_MS = 20 * 1000;
+// The caller asks on every state tick (about 1 Hz). After a failure (ok:false,
+// HTTP error, network error, timeout) the same key waits this long.
+const _FAIL_BACKOFF_MS = 30 * 1000;
+
+// The X domain. The backend always emits minutes 0..40.
+const _MAX_MINUTE = 40;
 
 // Colors - the Y-07 data-viz tier (web/css/tokens.css --data-*): ally and
 // enemy by PERSPECTIVE, never the good/bad status hues. These are CSS colour
@@ -43,56 +69,153 @@ const _SVG_HEIGHT = 40;
 const _PAD_TOP = 3;
 const _PAD_BOTTOM = 4;
 
+function _isFiniteNumber(v) {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+// A minute on the X domain (fractions allowed), else null.
+function _minuteOrNull(v) {
+  return _isFiniteNumber(v) && v >= 0 && v <= _MAX_MINUTE ? v : null;
+}
+
+// A peak is an integer minute 0..40, else null (drawn as "?", no triangle).
+function _peakMinute(v) {
+  if (!_isFiniteNumber(v)) return null;
+  const m = Math.round(v);
+  return m >= 0 && m <= _MAX_MINUTE ? m : null;
+}
+
+// Keep only drawable entries: an object with an in-domain minute and a finite
+// power. A negative power clamps to 0 so the line stays inside the box.
+function _cleanCurve(curve) {
+  if (!Array.isArray(curve)) return [];
+  const out = [];
+  for (const entry of curve) {
+    if (!entry || typeof entry !== "object") continue;
+    const minute = _minuteOrNull(entry.minute);
+    if (minute === null || !_isFiniteNumber(entry.power)) continue;
+    out.push({ minute, power: Math.max(0, entry.power) });
+  }
+  return out;
+}
+
+function _cleanPeaks(peaks) {
+  const src = peaks && typeof peaks === "object" ? peaks : {};
+  return { ally: _peakMinute(src.ally), enemy: _peakMinute(src.enemy) };
+}
+
+function _cleanItemMinutes(itemMinutes) {
+  if (!Array.isArray(itemMinutes)) return [];
+  return itemMinutes.filter((m) => _minuteOrNull(m) !== null);
+}
+
+// A team is exactly five champion keys, each a positive integer (number or
+// digit string). Anything else is a request the backend can only refuse.
+function _validTeam(ids) {
+  return Array.isArray(ids) && ids.length === 5
+    && ids.every((id) => /^[1-9][0-9]{0,5}$/.test(String(id)));
+}
+
 function _cacheKey(allyIds, enemyIds, mode) {
   // Order-insensitive on team membership so 1,2,3,4,5 and 5,4,3,2,1
   // hit the same key (mirrors backend _response_cache_key).
+  // Callers pass arrays: both public entry points check before calling.
   const a = (allyIds || []).slice().sort().join(",");
   const e = (enemyIds || []).slice().sort().join(",");
-  return `${a}|${e}|${(mode || "SR").toUpperCase()}`;
+  return `${a}|${e}|${_modeLabel(mode)}`;
+}
+
+function _modeLabel(mode) {
+  return String(mode || "SR").toUpperCase();
+}
+
+function _isFresh(key) {
+  const hit = _CURVE_CACHE.get(key);
+  return !!hit && (Date.now() - hit.ts) < _CURVE_TTL_MS;
+}
+
+function _inBackoff(key) {
+  const at = _CURVE_FAILED[key];
+  return typeof at === "number" && (Date.now() - at) < _FAIL_BACKOFF_MS;
+}
+
+function _store(key, data) {
+  _CURVE_CACHE.delete(key);
+  _CURVE_CACHE.set(key, { data, ts: Date.now() });
+  while (_CURVE_CACHE.size > _CURVE_MAX_KEYS) {
+    _CURVE_CACHE.delete(_CURVE_CACHE.keys().next().value);
+  }
 }
 
 // Fetch + memoize. Returns nothing - caller re-renders on next tick
-// when the cache lands. ``onLand`` optional re-render callback.
+// when the cache lands. ``onLand`` optional re-render callback, called only
+// when a usable reply was cached.
 export function fetchSpikeCurve(allyIds, enemyIds, mode, onLand) {
-  if (!Array.isArray(allyIds) || allyIds.length !== 5) return;
-  if (!Array.isArray(enemyIds) || enemyIds.length !== 5) return;
+  if (!_validTeam(allyIds) || !_validTeam(enemyIds)) return;
   const key = _cacheKey(allyIds, enemyIds, mode);
-  const fresh = _CURVE_CACHE[key] && _CURVE_TS[key]
-                && (Date.now() - _CURVE_TS[key]) < _CURVE_TTL_MS;
-  if (fresh || _CURVE_INFLIGHT[key]) return;
+  if (_isFresh(key) || _CURVE_INFLIGHT[key] || _inBackoff(key)) return;
   _CURVE_INFLIGHT[key] = true;
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), _FETCH_TIMEOUT_MS) : null;
+  let settled = false;
+  const settle = (failed) => {
+    if (settled) return;
+    settled = true;
+    if (timer !== null) clearTimeout(timer);
+    delete _CURVE_INFLIGHT[key];
+    if (failed) _CURVE_FAILED[key] = Date.now();
+    else delete _CURVE_FAILED[key];
+  };
   const qs = new URLSearchParams({
     ally: allyIds.join(","),
     enemy: enemyIds.join(","),
-    mode: String(mode || "SR").toUpperCase(),
+    mode: _modeLabel(mode),
   });
-  fetch("/api/spike-curve?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
+  const opts = { cache: "no-store" };
+  if (ctrl) opts.signal = ctrl.signal;
+  let pending;
+  try {
+    pending = Promise.resolve(fetch("/api/spike-curve?" + qs.toString(), opts));
+  } catch (err) {
+    pending = Promise.reject(err);
+  }
+  // The timer stays armed through the body read; it is cleared only once the
+  // reply is fully parsed (or the request failed).
+  pending
+    .then((r) => (r && r.ok ? r.json() : null))
     .then((data) => {
-      _CURVE_INFLIGHT[key] = false;
-      if (data && data.ok) {
-        _CURVE_CACHE[key] = data;
-        _CURVE_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
+      const usable = !!data && typeof data === "object" && data.ok === true;
+      settle(!usable);
+      if (!usable) return;
+      _store(key, data);
+      if (typeof onLand === "function") onLand();
     })
-    .catch(() => {
-      _CURVE_INFLIGHT[key] = false;
-    });
+    .catch(() => settle(true));
 }
 
+// The cached reply for this lineup, or null. A reply older than the TTL is
+// still returned (so the sparkline does not flash to the placeholder) and a
+// background revalidation is started; the next tick paints the fresh one.
 export function getCachedSpikeCurve(allyIds, enemyIds, mode) {
-  return _CURVE_CACHE[_cacheKey(allyIds, enemyIds, mode)] || null;
+  if (!Array.isArray(allyIds) || !Array.isArray(enemyIds)) return null;
+  const key = _cacheKey(allyIds, enemyIds, mode);
+  const hit = _CURVE_CACHE.get(key);
+  if (!hit) return null;
+  if (!_isFresh(key)) fetchSpikeCurve(allyIds, enemyIds, mode, null);
+  return hit.data;
 }
 
 // Pure-function signature builder for the sig-dedup gate. Anything that
-// changes the rendered SVG should change the sig.
-function _signature(ally, enemy, peaks, nowMinute, itemMinutes) {
-  const a = (ally || []).map((e) => Math.round((e.power || 0) * 100) / 100).join(",");
-  const en = (enemy || []).map((e) => Math.round((e.power || 0) * 100) / 100).join(",");
-  const pk = peaks ? `${peaks.ally || 0}|${peaks.enemy || 0}` : "0|0";
+// changes the rendered markup should change the sig. Takes CLEANED inputs
+// (see renderSpikeCurve); ``strip`` is the phase-strip markup.
+function _signature(ally, enemy, peaks, nowMinute, itemMinutes, strip) {
+  const pt = (e) => `${e.minute}:${Math.round(e.power * 100) / 100}`;
+  const a = (ally || []).map(pt).join(",");
+  const en = (enemy || []).map(pt).join(",");
+  const pk = peaks ? `${peaks.ally === null ? "-" : peaks.ally}|${peaks.enemy === null ? "-" : peaks.enemy}` : "-|-";
   const im = (itemMinutes || []).join(",");
-  return `${a}::${en}::${pk}::${nowMinute || 0}::${im}`;
+  const now = nowMinute === null || nowMinute === undefined ? "-" : nowMinute;
+  return `${a}::${en}::${pk}::${now}::${im}::${strip || ""}`;
 }
 
 // Linear scale builder. Returns a function that maps a domain value into
@@ -100,7 +223,7 @@ function _signature(ally, enemy, peaks, nowMinute, itemMinutes) {
 // midpoint).
 function _scale(domainMin, domainMax, rangeMin, rangeMax) {
   const dExt = domainMax - domainMin;
-  if (dExt <= 0) {
+  if (dExt <= 0 || !Number.isFinite(dExt)) {
     const mid = (rangeMin + rangeMax) / 2;
     return () => mid;
   }
@@ -108,32 +231,31 @@ function _scale(domainMin, domainMax, rangeMin, rangeMax) {
   return (v) => rangeMin + ((v - domainMin) / dExt) * rExt;
 }
 
-// Build a polyline 'points' attribute from a power-curve array + scale fns.
+// Build a polyline 'points' attribute from a CLEANED power curve + scale fns.
 function _polylinePoints(curve, xFn, yFn) {
   if (!Array.isArray(curve) || !curve.length) return "";
   const out = [];
   for (const entry of curve) {
-    const x = xFn(entry.minute || 0);
-    const y = yFn(entry.power || 0);
-    out.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    out.push(`${xFn(entry.minute).toFixed(1)},${yFn(entry.power).toFixed(1)}`);
   }
   return out.join(" ");
 }
 
 // Build a single team's peak triangle (small downward-pointing chevron
-// at the curve's peak minute). Returns "" when peak data is missing.
+// at the curve's peak minute) from a CLEANED curve. Returns "" when peak
+// data is missing.
 function _peakTriangle(peakMinute, curve, xFn, yFn, color) {
-  if (peakMinute == null) return "";
+  if (peakMinute === null || peakMinute === undefined) return "";
   if (!Array.isArray(curve) || !curve.length) return "";
   // Find the power value at peakMinute (entry may not exist if the
   // backend returned a degenerate peak); fall back to highest power.
-  let powerAtPeak = 0;
+  let powerAtPeak = null;
+  let highest = 0;
   for (const entry of curve) {
-    if ((entry.minute || 0) === peakMinute) {
-      powerAtPeak = entry.power || 0;
-      break;
-    }
+    if (entry.power > highest) highest = entry.power;
+    if (powerAtPeak === null && entry.minute === peakMinute) powerAtPeak = entry.power;
   }
+  if (powerAtPeak === null) powerAtPeak = highest;
   const x = xFn(peakMinute);
   const y = yFn(powerAtPeak);
   // Downward triangle, 5px wide x 4px tall, sitting just above the data point.
@@ -204,24 +326,34 @@ function _phaseStrip(phases) {
 // early/mid/late strength strip beneath the sparkline (fail-soft when absent).
 export function renderSpikeCurve(parentEl, ally_curve, enemy_curve, peaks, now_minute, ctx) {
   if (!parentEl) return;
-  ctx = ctx || {};
-  const itemMinutes = Array.isArray(ctx.item_minutes) ? ctx.item_minutes : [];
+  const opts = ctx && typeof ctx === "object" ? ctx : {};
   const phases = (ctx && ctx.phases) || null;
+  const sigKey = parentEl.id || "_spk_default";
+  const ally = Array.isArray(ally_curve) ? _cleanCurve(ally_curve) : [];
+  const enemy = Array.isArray(enemy_curve) ? _cleanCurve(enemy_curve) : [];
 
-  // Fail-soft: null / empty curves render a 'no data' shell so the
-  // 40px reserved space doesn't collapse and trigger layout jitter.
-  if (!Array.isArray(ally_curve) || !Array.isArray(enemy_curve)
-      || !ally_curve.length || !enemy_curve.length) {
-    if (parentEl.dataset.spkState !== "empty") {
+  // Fail-soft: null / empty / all-junk curves render a 'no data' shell so the
+  // 40px reserved space doesn't collapse and trigger layout jitter. The sig is
+  // dropped so the next tick with data repaints even when it is identical to
+  // the curve shown before the placeholder.
+  if (!ally.length || !enemy.length) {
+    delete _CURVE_SIG[sigKey];
+    if (parentEl.dataset.spkState !== "empty" || parentEl.innerHTML === "") {
       parentEl.dataset.spkState = "empty";
       parentEl.innerHTML = `<div class="spk-empty">power curve unavailable</div>`;
     }
     return;
   }
 
+  const itemMinutes = _cleanItemMinutes(opts.item_minutes);
+  const nowMinute = _minuteOrNull(now_minute);
+  const pk = _cleanPeaks(peaks);
+  // The strip markup is part of the repaint gate (S144-T-868): a phase
+  // verdict that arrives or changes on identical curves must repaint.
+  const strip = _phaseStrip(phases);
+
   // Sig-dedup gate. Same input + same mount node -> skip the rebuild.
-  const sigKey = parentEl.id || "_spk_default";
-  const sig = _signature(ally_curve, enemy_curve, peaks, now_minute, itemMinutes);
+  const sig = _signature(ally, enemy, pk, nowMinute, itemMinutes, strip);
   // Dedup, but only if the DOM still reflects the stamped sig. The outer
   // active_match.js hide path clears parentEl.innerHTML behind our back, so a
   // re-show with identical data must repaint an externally-emptied mount
@@ -237,21 +369,17 @@ export function renderSpikeCurve(parentEl, ally_curve, enemy_curve, peaks, now_m
   // Y = max-of-both-teams' max power, plus a hair of headroom so the
   // peak triangle doesn't clip the top.
   let maxPower = 0;
-  for (const e of ally_curve) {
-    if ((e.power || 0) > maxPower) maxPower = e.power || 0;
-  }
-  for (const e of enemy_curve) {
-    if ((e.power || 0) > maxPower) maxPower = e.power || 0;
-  }
+  for (const e of ally) if (e.power > maxPower) maxPower = e.power;
+  for (const e of enemy) if (e.power > maxPower) maxPower = e.power;
   if (maxPower <= 0) maxPower = 1;
 
-  const xFn = _scale(0, 40, 4, widthPx - 4);
+  const xFn = _scale(0, _MAX_MINUTE, 4, widthPx - 4);
   // Y axis flipped: power 0 -> bottom (height - PAD_BOTTOM), max -> top (PAD_TOP).
   const yFn = _scale(0, maxPower * 1.05, _SVG_HEIGHT - _PAD_BOTTOM, _PAD_TOP);
 
   // Polyline for each team.
-  const allyPts = _polylinePoints(ally_curve, xFn, yFn);
-  const enemyPts = _polylinePoints(enemy_curve, xFn, yFn);
+  const allyPts = _polylinePoints(ally, xFn, yFn);
+  const enemyPts = _polylinePoints(enemy, xFn, yFn);
 
   // Optional item-completion ticks - thin gray vertical lines at each
   // planned-item minute. Spans top to bottom of the inner padded area.
@@ -262,24 +390,19 @@ export function renderSpikeCurve(parentEl, ally_curve, enemy_curve, peaks, now_m
 
   // Optional "now" marker - dashed 1px vertical line, gray.
   let nowMarker = "";
-  if (now_minute != null && now_minute >= 0 && now_minute <= 40) {
-    const x = xFn(now_minute).toFixed(1);
+  if (nowMinute !== null) {
+    const x = xFn(nowMinute).toFixed(1);
     nowMarker = `<line x1="${x}" y1="${_PAD_TOP}" x2="${x}" y2="${_SVG_HEIGHT - _PAD_BOTTOM}" stroke="${_NOW_COLOR}" stroke-width="1" stroke-dasharray="3,2"></line>`;
   }
 
   // Peak indicators (small triangles).
-  let peakMarkers = "";
-  if (peaks && peaks.ally != null) {
-    peakMarkers += _peakTriangle(peaks.ally, ally_curve, xFn, yFn, _ALLY_COLOR);
-  }
-  if (peaks && peaks.enemy != null) {
-    peakMarkers += _peakTriangle(peaks.enemy, enemy_curve, xFn, yFn, _ENEMY_COLOR);
-  }
+  const peakMarkers = _peakTriangle(pk.ally, ally, xFn, yFn, _ALLY_COLOR)
+                    + _peakTriangle(pk.enemy, enemy, xFn, yFn, _ENEMY_COLOR);
 
   // Tooltip - one line summary so hovering the sparkline tells the operator
-  // when each team comes online + the relative max-power ratio.
-  const allyPeak = (peaks && peaks.ally != null) ? peaks.ally : "?";
-  const enemyPeak = (peaks && peaks.enemy != null) ? peaks.enemy : "?";
+  // when each team comes online. Only integers or "?" reach it.
+  const allyPeak = pk.ally === null ? "?" : pk.ally;
+  const enemyPeak = pk.enemy === null ? "?" : pk.enemy;
   const tip = `Power curve: ally spike ~m${allyPeak}, enemy spike ~m${enemyPeak}`;
 
   const svg = `
@@ -303,16 +426,16 @@ export function renderSpikeCurve(parentEl, ally_curve, enemy_curve, peaks, now_m
   // Phase strip appended in the SAME innerHTML write so the sparkline + strip
   // paint atomically (one assignment). Fail-soft: _phaseStrip("") when phases
   // is null / malformed leaves the sparkline byte-identical to the pre-R81
-  // render.
+  // render. _phaseStrip is pure, so this is the same markup the sig covers.
   parentEl.dataset.spkState = "ready";
   parentEl.innerHTML = svg + _phaseStrip(phases);
 }
 
 // Test / diagnostic helper - clear all caches + sig state.
 export function _resetSpikeCurve() {
-  for (const k of Object.keys(_CURVE_CACHE)) delete _CURVE_CACHE[k];
+  _CURVE_CACHE.clear();
   for (const k of Object.keys(_CURVE_INFLIGHT)) delete _CURVE_INFLIGHT[k];
-  for (const k of Object.keys(_CURVE_TS)) delete _CURVE_TS[k];
+  for (const k of Object.keys(_CURVE_FAILED)) delete _CURVE_FAILED[k];
   for (const k of Object.keys(_CURVE_SIG)) delete _CURVE_SIG[k];
 }
 
@@ -327,10 +450,17 @@ export const __test = {
   _phaseStrip,
   _phaseRow,
   _validPhaseSide,
+  _cleanCurve,
+  _cleanPeaks,
+  _validTeam,
+  _cacheSize: () => _CURVE_CACHE.size,
   _ALLY_COLOR,
   _ENEMY_COLOR,
   _NOW_COLOR,
   _ITEM_TICK_COLOR,
   _SVG_HEIGHT,
   _CURVE_TTL_MS,
+  _CURVE_MAX_KEYS,
+  _FETCH_TIMEOUT_MS,
+  _FAIL_BACKOFF_MS,
 };
