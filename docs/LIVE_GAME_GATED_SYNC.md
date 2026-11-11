@@ -6790,6 +6790,35 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   `n_moved` 3 (DSP11 burst / dps and DSV3; the DSP8 entry dropped because the tank comp row is
   missing). E2 therefore has 0 of 3 games. The stale baked input (slice (b)) and the seam
   transport per surface (slice (c)) are separate rows of S144-G-151.
+  **STALE BAKE RE-CHECK 2026-11-11 (lane 9 s144 cycle 157, S144-G-151 slice (b); source read at
+  `1fa3fca8b`; no game up, :8888 and :2999 both refused; NOT a tick).** The watcher's verdicts
+  come from three baked reports, and none was baked at the running engine. The base (tank) report
+  `ops/audit/ds_perm_swarm/report/live_flip_eyeball.json` (4 champions: KSante / Briar / Ezreal /
+  Nilah) was last committed at `2be989c44` (2026-07-20, `ENGINE_VERSION` 1.232.0 at that commit);
+  the `bruiser/` and `squishy/` reports (20 champions each) were last committed at `36d00f5ac`
+  (2026-06-25, 1.151.0). HEAD is 1.291.0 (last `ENGINE_VERSION` change `a14fc853e`, 2026-11-08)
+  on patch 16.22.1 (`data/daemon_slayer/current.txt`). No report records the engine it was baked
+  at: none of the three JSON files contains `engine` or `patch` in any case, and
+  `ops/audit/ds_perm_swarm/live_flip_eyeball.py` writes no engine, patch or version stamp (it
+  contains no `patch` or `version`; `engine` appears only in its module docstring, "no engine
+  math"). RE-BAKE (read-only,
+  into a gitignored scratch dir, tracked reports untouched):
+  `python ops/audit/ds_perm_swarm/live_flip_eyeball.py --champions KSante,Briar,Ezreal,Nilah
+  --preset tank --out-dir <scratch>`, exit 0, then a per-pair compare against the committed base
+  report: of the 40 (champion, seam) pairs (4 champions x 10 seams), 35 changed their OFF or ON
+  top-6 (`off_top` changed in 34, `on_top` in 34). The 5 unchanged pairs are
+  `RF2_survivability_hps` for all 4 champions and Ezreal `DSP2_exempt_offclass`. What did NOT
+  change: each champion's `moved_seams` set, every per-seam `moves` flag, and the row's mode
+  (ARAM) and level (13). So which seams move still holds, but the item lists the watcher's toast
+  prints are ones the engine no longer produces. The preset fallback also mixes engines: all 4
+  base champions are also in both preset reports, so for one of them against a bruiser or
+  squishy comp `_verdict_for` (`tools/live_flip_watcher.py`) keeps the 1.232.0 base row and
+  `_classify` grafts on that preset report's 1.151.0 DSP8 entry. Its docstring's "every other
+  seam is computed identically in each report" holds only for reports baked at one engine. The
+  fix (stamp the engine and patch into each report, have the watcher refuse a report from another
+  engine, re-bake all three at HEAD) is S144-G-149, outside this doc's write set; the re-bake
+  rewrites tracked files, so it is a merger act. Until it lands, a G7-13 game counts only if its
+  report was baked after the last `ENGINE_VERSION` change.
 - **G7-14** (was G14) OQ1/R55 sustained-fraction calibration: replace the 0.5 design midpoint with a
   measured average-current-HP-over-fight. **lolmath baseline is IMPOSSIBLE - the site is parked
   (302 -> ww1.lolmath.com, connection refused)**, so this must be measured from RC's own corpus. The
