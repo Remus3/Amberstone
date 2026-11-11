@@ -1104,7 +1104,7 @@ class Supervisor:
         if not buf:
             return {"n": 0, "avg_ms": None, "min_ms": None, "max_ms": None, "p95_ms": None}
         avg = sum(buf) / len(buf)
-        p95_idx = max(0, int(round(0.95 * (len(buf) - 1))))
+        p95_idx = max(0, round(0.95 * (len(buf) - 1)))
         p95 = sorted(buf)[p95_idx]
         return {
             "n": len(buf),

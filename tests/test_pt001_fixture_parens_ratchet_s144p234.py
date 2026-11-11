@@ -6,9 +6,10 @@ one ``@pytest.fixture()`` where the house style is the bare ``@pytest.fixture`` 
 false). 137 findings in 96 modules were fixed with ruff's own safe fix: the decorator loses its empty parentheses and
 nothing else changes (``@pytest.fixture()`` and ``@pytest.fixture`` register the identical fixture).
 
-Three modules stay on the baseline because someone else owns them this session: the two ``test_build_portable_*``
-modules (PKG, in ``lane_exclusions_s144.txt``) and ``agents/agent3_testing/suite/test_win_reconcile.py`` (changed on
-``lane/true-audit``). The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
+Two modules stay on the baseline because someone else owns them this session: the two ``test_build_portable_*``
+modules (PKG, in ``lane_exclusions_s144.txt``). ``agents/agent3_testing/suite/test_win_reconcile.py`` was on it while
+``lane/true-audit`` changed that file; that branch no longer does (S144-P-729), so its ``@pytest.fixture()`` lost
+the parentheses and the row is gone. The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
 """
 from __future__ import annotations
 
@@ -35,7 +36,6 @@ _TEST_DIRS = ("tests/", "agents/daemon_slayer/tests/", "tools/tests/", "agents/a
 _BASELINE: set[str] = {
     "tests/test_build_portable_backend_manifest_pkg6b.py",  # PKG-owned (main session)
     "tests/test_build_portable_bundle_pkg.py",  # PKG-owned (main session)
-    "agents/agent3_testing/suite/test_win_reconcile.py",  # lane/true-audit changed it; drop once that lands
 }
 
 

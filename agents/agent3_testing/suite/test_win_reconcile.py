@@ -37,7 +37,7 @@ def _make_mode_db(path: Path) -> None:
         conn.commit()
 
 
-@pytest.fixture()
+@pytest.fixture
 def wired(tmp_path: Path, monkeypatch) -> Path:
     """Redirect the reconciler's DB paths to tmp_path and seed both DBs."""
     mode_dir = tmp_path / "db"

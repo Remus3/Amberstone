@@ -43,6 +43,11 @@ Slice 5 (S144-P-506) drops the cast at the last two sites outside ``agents/super
 Scope: tracked ``.py`` files. ``tests/``, any ``*/tests/`` directory, ``agents/daemon_slayer``, the
 vendored ``ops/fleet_kit`` and the ``agents/agent3_testing/suite`` suite are out of scope. The run
 uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
+
+Slice 6 (S144-P-729) drops the cast at the last site, ``agents/supervisor.py`` ``input_latency_stats``
+(``max(0, int(round(0.95 * (len(buf) - 1))))``): no other lane branch changes the file any more (measured
+``git log main..lane/<x> -- agents/supervisor.py`` over every lane), so the baseline is empty and the
+tree is clean for RUF046 outside the out-of-scope paths.
 """
 from __future__ import annotations
 
@@ -71,9 +76,7 @@ _OUT_OF_SCOPE = (
     "ops/fleet_kit/",
 )
 # file -> finding count that stays (module docstring). Only shrinks.
-_BASELINE = {
-    "agents/supervisor.py": 1,
-}
+_BASELINE: dict[str, int] = {}
 _FIXED = (
     "coach_integration/archetype_dispatch.py",
     "ops/audit/ds_latency_probe.py",
@@ -116,6 +119,7 @@ _FIXED = (
     "tools/vision_atlas_validate.py",
     "tools/daemon_slayer_cdragon_ratio_extract.py",
     "tools/daemon_slayer_cdragon_spell_extract.py",
+    "agents/supervisor.py",
 )
 
 
