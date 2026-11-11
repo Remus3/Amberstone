@@ -25,6 +25,26 @@
 // inflight guard, sig-dedup, no DOM writes outside renderOpScore(), degraded-
 // mode text on error (never a raw error string). The Y-axis is a fixed 0-100
 // (the score is already normalized) - no dynamic yMax like perf_curve.
+//
+// Shape checks (s144 true-audit, S144-T-898..904). The payload is cleaned
+// before anything is drawn, so junk is dropped instead of thrown or rendered:
+// - a minutes entry counts only as a plain object with a number minute in
+//   0.._MAX_MINUTE; rows are sorted by minute and a repeated minute is drawn
+//   once (S144-T-898, -899);
+// - a score is a finite number, clamped to 0..100; anything else (a string,
+//   a bool, null, Infinity) is a gap, never a fabricated 0 or 1 (S144-T-899);
+// - n_games and min_games_n are non-negative integer counts, else the empty
+//   state / the default threshold - never markup or object text (S144-T-900);
+// - an arc label is non-blank text and its read is text, else no chip and no
+//   title (S144-T-901);
+// - the body must carry ok === true to be cached (S144-T-898).
+// The repaint gate is the rendered markup itself, and the degraded line sets
+// it too, so a changed arc or threshold repaints and the same data after a
+// failed refresh replaces "unavailable" (S144-T-902). A failure only paints
+// over the mode it was fetched for (S144-T-903). A fetch, body read included,
+// is aborted after _FETCH_TIMEOUT_MS, and a fetch that throws synchronously is
+// a failure, so neither can pin the in-flight flag for the page lifetime
+// (S144-T-904).
 
 import { escHtml } from '../lib/helpers.js';
 
@@ -34,6 +54,9 @@ const _CACHE = Object.create(null);     // key -> response JSON
 const _INFLIGHT = Object.create(null);
 const _TS = Object.create(null);
 const _TTL_MS = 5 * 60 * 1000;
+const _FETCH_TIMEOUT_MS = 20 * 1000;
+const _MAX_MINUTE = 240;                 // no game runs 4 hours; past it is junk
+const _DEFAULT_MIN_GAMES = 5;
 let _sig = '';
 let _mode = 'aram';
 
@@ -58,6 +81,41 @@ function _isMock() {
 // js/incomplete-html-attribute-sanitization).
 function _esc(s) {
   return escHtml(s);
+}
+
+function _isObj(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function _isFiniteNum(v) {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+// A 0-100 score, or null for anything that is not a finite number.
+function _score(v) {
+  return _isFiniteNum(v) ? Math.max(0, Math.min(Y_MAX, v)) : null;
+}
+
+// A non-negative integer count, or 0.
+function _count(v) {
+  return Number.isSafeInteger(v) && v >= 0 ? v : 0;
+}
+
+// Plain-object rows with a number minute in 0.._MAX_MINUTE, sorted by minute,
+// the first of a repeated minute kept; each score cleaned by _score.
+function _cleanMinutes(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const rows = [];
+  for (const row of raw) {
+    if (!_isObj(row)) continue;
+    const m = row.minute;
+    if (!_isFiniteNum(m) || m < 0 || m > _MAX_MINUTE || seen.has(m)) continue;
+    seen.add(m);
+    rows.push({ minute: m, win_avg: _score(row.win_avg), loss_avg: _score(row.loss_avg) });
+  }
+  rows.sort((a, b) => a.minute - b.minute);
+  return rows;
 }
 
 function _key() { return _mode; }
@@ -85,7 +143,8 @@ function _modeBar() {
 }
 
 // Build a polyline points string for one series over the shared scales,
-// dropping null points (a thin-tail gap just shortens the line).
+// dropping null points (a thin-tail gap just shortens the line). `minutes`
+// is _cleanMinutes output, so every minute and non-null score is finite.
 function _poly(minutes, sel, xMin, xSpan) {
   const pts = [];
   minutes.forEach((row) => {
@@ -100,10 +159,12 @@ function _poly(minutes, sel, xMin, xSpan) {
   return pts.join(' ');
 }
 
+// `minutes` is _cleanMinutes output: sorted, every minute in 0.._MAX_MINUTE.
+// The x axis always starts at 0:00 and spans at least one minute (a loop, not
+// a spread, so no row count can overflow the argument list).
 function _svg(minutes) {
-  const xs = minutes.map((r) => r.minute);
-  const xMin = Math.min(...xs, 0);
-  const xMax = Math.max(...xs, 1);
+  const xMin = 0;
+  const xMax = minutes.reduce((mx, r) => (r.minute > mx ? r.minute : mx), 1);
   const xSpan = xMax - xMin || 1;
   const winPts = _poly(minutes, (r) => r.win_avg, xMin, xSpan);
   const lossPts = _poly(minutes, (r) => r.loss_avg, xMin, xSpan);
@@ -131,11 +192,12 @@ function _svg(minutes) {
 // One arc chip for a result bucket ("win" / "loss"); empty string when that
 // bucket's arc is null (too-thin series). title carries the plain-language read.
 function _arcChip(side, arc) {
-  if (!arc || !arc.label) return '';
+  if (!_isObj(arc) || typeof arc.label !== 'string' || !arc.label.trim()) return '';
+  const read = typeof arc.read === 'string' ? arc.read : '';
   const cls = side === 'win' ? 'op-win' : 'op-loss';
   const sideLabel = side === 'win' ? 'Wins' : 'Losses';
   return (
-    `<span class="op-arc-chip ${cls}" title="${_esc(arc.read || '')}">` +
+    `<span class="op-arc-chip ${cls}" title="${_esc(read)}">` +
     `<span class="op-arc-side">${sideLabel}</span> ` +
     `<span class="op-arc-label">${_esc(arc.label)}</span></span>`
   );
@@ -152,8 +214,10 @@ function _arcHtml(arc) {
 }
 
 function _html(data) {
-  const minutes = (data && data.minutes) || [];
-  const n = (data && data.n_games) ? data.n_games : 0;
+  const d = _isObj(data) ? data : {};
+  const minutes = _cleanMinutes(d.minutes);
+  const n = _count(d.n_games);
+  const minN = _count(d.min_games_n) || _DEFAULT_MIN_GAMES;
   if (!n || minutes.length < 2) {
     return _modeBar() +
       `<div class="op-empty">Not enough ${_esc(_mode.toUpperCase())} ` +
@@ -170,14 +234,14 @@ function _html(data) {
     `<span class="op-legend-item op-win">Wins</span>` +
     `<span class="op-legend-item op-loss">Losses</span>` +
     `</div>` +
-    _arcHtml(data && data.arc) +
+    _arcHtml(_isObj(data) ? data.arc : null) +
     `<div class="op-caption">Per-minute composite performance score (0-100) over your own ` +
     `${_esc(_mode.toUpperCase())} games (n=${n}), split by result. A transparent blend of ` +
     `normalized gold, xp, CS and damage pace - each scaled against your own best pace at ` +
     `that minute. A win line above the loss line early reads as playing better in games you ` +
     `win; converging late reads as a similar late game either way. The tags above name each ` +
     `line's overall shape (rise, fall, or flat). ` +
-    `Thin minutes (under ${(data && data.min_games_n) || 5} games) are dropped.</div>`
+    `Thin minutes (under ${minN} games) are dropped.</div>`
   );
 }
 
@@ -196,22 +260,25 @@ function _wire(mount) {
   });
 }
 
-function _paint(data) {
+// The repaint gate is the rendered markup itself (mode bar included), so any
+// change that shows - a curve, the arc chips, the threshold, the mode - paints.
+function _show(html) {
   const mount = document.getElementById(_MOUNT);
-  if (!mount) return;
-  const sig = _key() + '|' + JSON.stringify(data && data.minutes) + '|' + (data && data.n_games);
-  if (sig === _sig) return;
-  _sig = sig;
-  mount.innerHTML = _html(data);
+  if (!mount || html === _sig) return;
+  _sig = html;
+  mount.innerHTML = html;
   _wire(mount);
 }
 
-function _degraded() {
-  const mount = document.getElementById(_MOUNT);
-  if (mount) {
-    mount.innerHTML = _modeBar() + `<div class="op-empty">OP-Score stats unavailable.</div>`;
-    _wire(mount);
-  }
+function _paint(data) {
+  _show(_html(data));
+}
+
+// Degraded line for the mode `key` was fetched for; a failure for a mode the
+// user has since left never paints over the current one.
+function _degraded(key) {
+  if (key !== _key()) return;
+  _show(_modeBar() + `<div class="op-empty">OP-Score stats unavailable.</div>`);
 }
 
 /** Render the OP Score tab. Idempotent - safe on every tab activation. */
@@ -224,16 +291,28 @@ export function renderOpScore() {
   if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) { _paint(cached); return; }
   if (_INFLIGHT[key]) return;
   _INFLIGHT[key] = true;
-  fetch(_url(), { headers: { 'Accept': 'application/json' } })
-    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), _FETCH_TIMEOUT_MS) : null;
+  const opts = { headers: { 'Accept': 'application/json' } };
+  if (ctrl) opts.signal = ctrl.signal;
+  let req;
+  try { req = fetch(_url(), opts); } catch (e) { req = Promise.reject(e); }
+  Promise.resolve(req)
+    .then((r) => (r && r.ok ? r.json() : Promise.reject(r && r.status)))
     .then((data) => {
-      if (!data || data.ok === false) { _degraded(); return; }
+      if (!data || data.ok !== true) { _degraded(key); return; }
       _CACHE[key] = data; _TS[key] = Date.now();
       if (_key() === key) _paint(data);
     })
-    .catch(() => { _degraded(); })
-    .finally(() => { _INFLIGHT[key] = false; });
+    .catch(() => { _degraded(key); })
+    .finally(() => {
+      if (timer !== null) clearTimeout(timer);
+      _INFLIGHT[key] = false;
+    });
 }
 
 // --- test hooks -----------------------------------------------------
-export const __test = { _svg, _html, _poly, _fmtMmSs, _arcHtml, _arcChip, _esc, VB_W, VB_H, Y_MAX };
+export const __test = {
+  _svg, _html, _poly, _fmtMmSs, _arcHtml, _arcChip, _esc, _cleanMinutes, _score, _count,
+  VB_W, VB_H, Y_MAX, _FETCH_TIMEOUT_MS, _MAX_MINUTE,
+};
