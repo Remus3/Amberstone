@@ -24,7 +24,8 @@ no such guard.
   file" restated a ``_BASELINE`` size, and on 2026-11-11 only p342's "one site" (a restated count, dropped) and
   rm443's "one call away" (prose, reworded) were left to read. Reverses if: a guard docstring needs singular prose
   after a count of one that no rewording or kept phrase can carry. The count starts at a regex word boundary
-  (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is) and is a digit run or a number
+  (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is), not right after a dot (S144-Q-207:
+  "1.1 file" read "1 file"; "done. 2 files" is still read), and is a digit run or a number
   word: zero to twelve (S144-Q-190 added "zero": "holds zero sites" passed), a word with at least one word character
   before a closing "teen" (thirteen to nineteen, and also "canteen"; a bare "teen" is not a count), the tens words
   twenty to ninety, hundred, dozen, and "a single" / "the sole" (S144-Q-193: "the sole exemption" passed; "the
@@ -44,6 +45,11 @@ no such guard.
   ``DEFAULT_QUALIFIERS`` ("baseline", "named") are read by every guard, here and in ``local_counts``, whether or
   not it names them (S144-Q-206: "the one baseline entry" and "The one baseline row" passed every guard; once
   S144-Q-194 slice 4 had reworded them, no guard docstring held either word between a count and its noun).
+  A noun is not read as the head of a compound, that is when "-" or ":" and a word character follow it, here and in
+  ``local_counts`` (S144-Q-207: "one site-wide rule", "one file:line" and "two calls-deep" counted none of those
+  nouns; "3 sites: a, b" and "two files - each" are still read). On 2026-11-11 no guard's own reads changed.
+  Reverses if: a guard docstring restates a dict's size as a compound head, as in "3 sites-only", and only a
+  compound reader can catch it.
 - ``beyond_kept(found, kept)``: the phrases in ``found`` that ``kept`` does not cover, each kept phrase covering one
   occurrence. Both sides are whitespace collapsed (S144-Q-190: ``kept`` was not, so a kept phrase that wrapped a line
   covered nothing). A guard names in ``kept`` a dated measurement no dict holds (a total that
@@ -77,6 +83,7 @@ COUNT = (
 NOUNS = r"(?:sites|files|calls|entr(?:y(?!\s+points?\b)|ies))"
 ONE = r"(?:1|one|a\s+single|the\s+sole)"
 SINGULAR = r"(?:site|file|call)"
+END = r"\b(?![-:]\w)"
 DEFAULT_QUALIFIERS = ("baseline", "named")
 _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
 
@@ -95,9 +102,9 @@ def stale_counts(doc: str, qualifiers: tuple[str, ...] = ()) -> list[str]:
     """
     words = _both_spellings((*DEFAULT_QUALIFIERS, *qualifiers))
     between = rf"(?:(?:{'|'.join(map(re.escape, words))})\s+)*"
-    plural = rf"{COUNT}\s+{between}{NOUNS}\b"
-    singular = rf"{ONE}\s+{between}{SINGULAR}\b(?!\s+per\b)"
-    return re.findall(rf"\b(?:{plural}|{singular})", doc, flags=re.IGNORECASE)
+    plural = rf"{COUNT}\s+{between}{NOUNS}{END}"
+    singular = rf"{ONE}\s+{between}{SINGULAR}{END}(?!\s+per\b)"
+    return re.findall(rf"\b(?<!\.)(?:{plural}|{singular})", doc, flags=re.IGNORECASE)
 
 
 def beyond_kept(found: list[str], kept: tuple[str, ...]) -> list[str]:
@@ -118,5 +125,5 @@ def local_counts(
     """Return every "<count> [qualifier ...] <noun>" phrase in DOC for a guard's own NOUNS, case-insensitive."""
     between = "|".join([*map(re.escape, _both_spellings((*DEFAULT_QUALIFIERS, *qualifiers))), r"``[\w.]+``"])
     tail = "" if read_per else r"(?!\s+per\b)"
-    shape = rf"(?<![\w.-]){COUNT}\s+(?:(?:{between})\s+)*(?:{'|'.join(nouns)})\b{tail}"
+    shape = rf"(?<![\w.-]){COUNT}\s+(?:(?:{between})\s+)*(?:{'|'.join(nouns)}){END}{tail}"
     return re.findall(shape, doc, flags=re.IGNORECASE)
