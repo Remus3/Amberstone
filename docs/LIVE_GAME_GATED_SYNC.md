@@ -6297,6 +6297,28 @@ waits on the RM-875 wiring.)
   INCOMPLETE (subteams, roster and shadow each NO_RESULT) and exited 1;
   `tests/test_gated_g5_focus_layout.py` 23 passed. Predicate, drain steps and substitution check
   unchanged; nothing ticked; no count moved.
+  **RE-CHECK (lane 9 PREP s144 cycle 166, 2026-11-11, S144-G-163, source read at `5ef570a56`; NOT a
+  tick).** `b44d494b5` is NOT an ancestor of HEAD (a lane sha re-written on landing), so every cite
+  was re-read by symbol at HEAD. Since cycle 119 one commit touched the files below: `da92a1c05`
+  (S144-P-661, ruff D413) added one blank line inside the `log_arena_coach` docstring of
+  `core/arena_coach_shadow.py` (whitespace only; no behaviour change). MOVED by that line: the
+  `_safe_focus_board_column` calls are now `:290` and `:298` (were `:289`, `:297`), and the
+  `enemy_team` read is now `:267-270` (`lc.get("enemy_team")` at `:267`; was `:266-269`). HOLD:
+  `_focus_board_column` `:140`, `_safe_focus_board_column` `:193`; `core/focus_board_live.py`
+  `roster_from_lc` `:283` (`my_team` `:298`, split `:320`), `KILL_SWITCH_ENV` `:108`, `enabled()`
+  `:150`; the TEAMS heading `:32` and its text `:33-37` still say "my partner the one ally" and "the
+  2v2 team TTK", so the docstring fix is STILL OWED; `dashboard/_liveclient.py` `:388-390`;
+  `lcu/champ_select_shape.py` `:62` / `:181` / `:193`; `core/queue_modes.py:107` (1750 still maps to
+  `arena`, still "Arena 3x6"); `coaches/arena_coach.py` `is_partner` `:1305`. No commit touched
+  `tools/gated_g5_focus_layout.py` or its test. BASELINE (idle, read-only, 2026-11-11 about 07:45
+  local): :8888 and :2999 did not answer (HTTP 000; no game); `health.json` (last written 2026-11-10
+  05:41 local) reads `started_at` 2026-11-10T02:21:30Z, a NEW start since cycle 119 and still after
+  RM-854, so no restart is owed; `data/arena_coach_shadow.jsonl` in the main checkout still 617 rows,
+  2026-07-05..07-21, 0 with a `focus_board` column (file last written 2026-07-20 local), so still no
+  Arena game since RM-844; `RC_FOCUS_BOARD_SHADOW` still unset at User and Machine scope. The tool
+  with no capture again printed INCOMPLETE (subteams, roster and shadow each NO_RESULT) and exited 1;
+  `tests/test_gated_g5_focus_layout.py` 23 passed. Predicate, drain steps and substitution check
+  unchanged; nothing ticked; no count moved.
 
 ---
 
