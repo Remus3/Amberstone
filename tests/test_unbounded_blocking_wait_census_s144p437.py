@@ -184,7 +184,7 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     assert not stale, f"the docstring restates a count _ROWS already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    rows = local_counts(doc, ("rows?",), ("named",))
+    rows = local_counts(doc, ("rows?",), ("named", "production", "blocking", "bare"))
     assert not rows, f"the docstring restates a row count _ROWS already holds: {rows}"
     waits = local_counts(doc, ("waits?",), ("production", "blocking", "unbounded", "bare"))
     assert not waits, f"the docstring restates a count of the waits _ROWS already holds: {waits}"

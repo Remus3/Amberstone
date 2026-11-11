@@ -169,5 +169,5 @@ def test_the_docstring_restates_no_count_of_the_baseline() -> None:
     assert not stale, f"the docstring restates a count _BASELINE already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    spawns = local_counts(doc, ("spawns?",), ("offending", "text-mode"))
+    spawns = local_counts(doc, ("spawns?",), ("offending", "text-mode", "production"))
     assert not spawns, f"the docstring restates a spawn count _BASELINE already holds: {spawns}"

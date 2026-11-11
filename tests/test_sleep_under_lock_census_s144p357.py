@@ -208,5 +208,5 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     # S144-Q-191: the shared shape reads "Two NAMED rows" and "two ``_ROWS`` rows" too.
-    local = local_counts(doc, ("rows?", "throttles?", "exceptions?", "sleeps?"), ("named",))
+    local = local_counts(doc, ("rows?", "throttles?", "exceptions?", "sleeps?"), ("named", "production", "real"))
     assert not local, f"the docstring restates a row count _ROWS already holds: {local}"

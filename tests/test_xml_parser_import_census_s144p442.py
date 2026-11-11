@@ -183,5 +183,5 @@ def test_the_docstring_restates_no_count_of_the_census_rows() -> None:
     # S144-Q-191: the shared shape reads "two named rows" and "two ``_CENSUS`` rows" too.
     # S144-Q-193: "one import statement" restates the _CENSUS row value.
     nouns = ("files?", "modules?", "rows?", r"import\s+statements?")
-    local = local_counts(doc, nouns, ("production", "parser", "named"))
+    local = local_counts(doc, nouns, ("production", "parser", "named", "non-test"))
     assert not local, f"the docstring restates a count _CENSUS already holds: {local}"

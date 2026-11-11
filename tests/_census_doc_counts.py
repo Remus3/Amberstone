@@ -44,7 +44,8 @@ makes no claim about any census or ratchet that carries no such guard.
   for a guard whose nouns no rule in its docstring counts per anything (S144-Q-198: p316 and p498, whose private
   regexes had read "four names per module" before S144-Q-193 moved them here). A qualifier the guard passes only
   to ``stale_counts`` is not read here (S144-Q-203: the twelve ratchet guards passed "seven test modules" until
-  their ``local_counts`` calls took the same ``("production", "test")``).
+  their ``local_counts`` calls took the same ``("production", "test")``; S144-Q-204 did the same for twelve census
+  guards, and ``tests/test_local_count_qualifiers_s144q204.py`` now requires it of every guard).
 """
 
 from __future__ import annotations

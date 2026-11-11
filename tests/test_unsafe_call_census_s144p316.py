@@ -180,6 +180,7 @@ def test_the_docstring_restates_no_count_of_the_production_only_names() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the set): {running}"
     # S144-Q-193: the shared shape reads "one name", "those four spellings" and any case ("Four PRODUCTION-ONLY names").
-    local = local_counts(doc, ("names?", "spellings?"), ("production-only",), read_per=True)
+    qualifiers = ("production-only", "such", "test", "production")
+    local = local_counts(doc, ("names?", "spellings?"), qualifiers, read_per=True)
     local += re.findall(r"\bbaseline\b", doc, re.IGNORECASE)
     assert not local, f"the docstring restates the size of _PRODUCTION_ONLY or claims a baseline: {local}"

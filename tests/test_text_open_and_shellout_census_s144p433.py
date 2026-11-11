@@ -245,5 +245,5 @@ def test_the_docstring_restates_no_count_of_the_baselines() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     local = re.findall(r"(?i)\bzero\b|\bbaselines?\s+(?:is|are)\s+empty\b|\bno\s+(?:named\s+)?rows?\b", doc)
-    local += local_counts(doc, ("rows?",), ("named",))
+    local += local_counts(doc, ("rows?",), ("named", "text-mode", "shell-out", "production"))
     assert not local, f"the docstring restates the size of the baselines: {local}"

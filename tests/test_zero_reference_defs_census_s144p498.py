@@ -216,5 +216,5 @@ def test_the_docstring_restates_no_count_of_the_exemptions_or_removals() -> None
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     # S144-Q-193: the shared shape reads a count of names too, and the named qualifiers in any case.
     nouns = ("hits?", "exemptions?", "removals?", "symbols?", "names?", r"response\s+models?", r"were\s+removed")
-    local = local_counts(doc, nouns, ("named", "removed"), read_per=True)
+    local = local_counts(doc, nouns, ("named", "removed", "production"), read_per=True)
     assert not local, f"the docstring restates a count _EXEMPT / _REMOVED already hold: {local}"

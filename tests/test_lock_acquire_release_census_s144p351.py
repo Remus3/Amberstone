@@ -45,7 +45,7 @@ _RELEASERS = ("release", "unlock")
 
 def _row_counts(text: str) -> list[str]:
     """"<count> [named] row(s)" (S144-Q-190 (a)), through the shared ``local_counts`` shape since S144-Q-191."""
-    return local_counts(text, ("rows?",), ("named",))
+    return local_counts(text, ("rows?",), ("named", "``.acquire(``"))
 
 
 # (file, function) -> (kind, receiver text, why)
@@ -252,7 +252,7 @@ def test_the_docstring_restates_no_count_of_the_rows() -> None:
     assert not stale, f"the docstring restates a count beyond the dated total (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    kinds = local_counts(doc, ("finally", "probe", "paired", "claim", "bucket"), ("are", "named"))
+    kinds = local_counts(doc, ("finally", "probe", "paired", "claim", "bucket"), ("are", "named", "``.acquire(``"))
     assert not kinds, f"the docstring restates a per-kind count _ROWS already holds: {kinds}"
     times = re.findall(r"\bx\d+\b", doc)
     assert not times, f"the docstring restates a per-file row count _ROWS already holds: {times}"

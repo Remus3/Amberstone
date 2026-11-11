@@ -146,6 +146,6 @@ def test_the_docstring_restates_no_count_of_the_named_rows() -> None:
     assert not stale, f"the docstring restates a count _NAMED already holds (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    local = local_counts(doc, ("rows?",), ("named",))
+    local = local_counts(doc, ("rows?",), ("named", "such", "open-family", "production"))
     local += re.findall(r"(?i)(?:``_NAMED``|\b_NAMED\b|\bit\b|\bdicts?\b)\s+(?:is|are)\s+empty\b", doc)
     assert not local, f"the docstring restates a row count _NAMED already holds: {local}"
