@@ -92,25 +92,68 @@ test("drake: soul secured (4 elemental) suppresses the dial to '-'", () => {
   assert.strictEqual(byKey(dials, "drake").frac, 0);
 });
 
-test("drake static cadence: UP inside the 30s active window, then next spawn", () => {
-  // No kill events ever recorded; gt 310 is 10s past the 300 static spawn.
+test("drake static, event data present: UP from 5:00 until a take (S144-T-874)", () => {
+  // Mirror of core/event_callouts._objective_callouts RM-308(b): a list (even
+  // []) is event DATA, and drakes respawn 5:00 after a TAKE, never on a
+  // game-start grid - so with no take on record the first drake is STILL
+  // STANDING. The old JS counted down to a fabricated 10:00 grid spawn.
   const inWin = computeGauges("sr", { game_time_s: 310, objective_events: [] }, null);
   assert.strictEqual(byKey(inWin, "drake").state, "up");
-  // 340 is past the window -> counts to the next cadence boundary (600).
-  const past = computeGauges("sr", { game_time_s: 340, objective_events: [] }, null);
-  assert.strictEqual(byKey(past, "drake").state, "eta");
-  assert.strictEqual(byKey(past, "drake").etaS, 260);
+  for (const gt of [340, 360, 599, 600, 610, 900, 1500]) {
+    const d = byKey(computeGauges("sr", { game_time_s: gt, objective_events: [] }), "drake");
+    assert.strictEqual(d.state, "up", `gt ${gt}`);
+    assert.strictEqual(d.frac, 1, `gt ${gt}`);
+    assert.strictEqual(d.alert, "", `gt ${gt}`);
+  }
+  // A Baron or Herald take is event data too, and still no drake take.
+  const ev = [{ name: "baron", killer_team: "ally", down_at_s: 1300 }];
+  assert.strictEqual(
+    byKey(computeGauges("sr", { game_time_s: 1400, objective_events: ev }), "drake").state,
+    "up");
 });
 
-test("baron: kill-anchored respawn + static one-shot window", () => {
+test("drake static, NO event data: only the 30s spawn window is a fact (S144-T-874)", () => {
+  // objective_events null / absent / not a list = NO DATA (RM-308(b)): before
+  // 5:00 the first-spawn countdown is a fact, inside the 30s window UP is a
+  // fact, after it whether the drake was taken is unknowable -> "-" (Python
+  // emits no row), never the old 5:00-grid guess.
+  for (const events of [null, undefined, "x", 7, { a: 1 }]) {
+    const lc = { game_time_s: 60 };
+    if (events !== undefined) lc.objective_events = events;
+    assert.strictEqual(byKey(computeGauges("sr", lc), "drake").state, "eta");
+    assert.strictEqual(byKey(computeGauges("sr", lc), "drake").etaS, 240);
+    lc.game_time_s = 330;
+    assert.strictEqual(byKey(computeGauges("sr", lc), "drake").state, "up");
+    for (const gt of [331, 340, 600, 900]) {
+      lc.game_time_s = gt;
+      const d = byKey(computeGauges("sr", lc), "drake");
+      assert.strictEqual(d.state, "none", `events ${String(events)} gt ${gt}`);
+      assert.strictEqual(d.frac, 0);
+    }
+  }
+});
+
+test("baron: kill-anchored respawn = last take + 360", () => {
   const ev = [{ name: "baron", killer_team: "enemy", down_at_s: 1300 }];
   const dials = computeGauges("sr", { game_time_s: 1400, objective_events: ev }, null);
   assert.strictEqual(byKey(dials, "baron").etaS, 260); // 1300 + 360 - 1400
-  // Static: UP just after 20:00 with no kill; "-" once long past (ec.py:334).
-  const up = computeGauges("sr", { game_time_s: 1210, objective_events: [] }, null);
+  const up = computeGauges("sr", { game_time_s: 1700, objective_events: ev }, null);
   assert.strictEqual(byKey(up, "baron").state, "up");
-  const dropped = computeGauges("sr", { game_time_s: 1300, objective_events: [] }, null);
-  assert.strictEqual(byKey(dropped, "baron").state, "none");
+});
+
+test("baron static: UP from 20:00 until a take, never dropped to '-' (S144-T-875)", () => {
+  // Mirror of _objective_callouts RM-305: Baron is in _PERSISTENT_UNTIL_S with
+  // no despawn, so an untaken Baron stays active - with or without event data.
+  // The old JS dropped it to "-" 30s after 20:00 while Baron stood in the pit.
+  for (const events of [[], null, undefined]) {
+    for (const gt of [1200, 1210, 1230, 1231, 1300, 1700, 3000]) {
+      const lc = { game_time_s: gt };
+      if (events !== undefined) lc.objective_events = events;
+      const b = byKey(computeGauges("sr", lc), "baron");
+      assert.strictEqual(b.state, "up", `events ${String(events)} gt ${gt}`);
+      assert.strictEqual(b.frac, 1);
+    }
+  }
 });
 
 const SOUL = [
@@ -171,6 +214,78 @@ test("fmtEta: M:SS floored, never negative", () => {
   assert.strictEqual(fmtEta(90.7), "1:30");
   assert.strictEqual(fmtEta(0), "0:00");
   assert.strictEqual(fmtEta(-12), "0:00");
+});
+
+test("fmtEta: an absurd or junk eta is the '-' sentinel, never exponent text (S144-T-877)", () => {
+  // A junk down_at_s (1e300) gave "16666...67e+298:00" - unreadable and not
+  // a clock. Anything past 99:59 or non-numeric renders the approved "-".
+  assert.strictEqual(fmtEta(5999), "99:59");
+  assert.strictEqual(fmtEta(6000), "-");
+  assert.strictEqual(fmtEta(1e300), "-");
+  assert.strictEqual(fmtEta(Infinity), "-");
+  assert.strictEqual(fmtEta(NaN), "-");
+  assert.strictEqual(fmtEta("x"), "-");
+  assert.ok(!/e/i.test(fmtEta(1e21)));
+});
+
+// --- numeric coercion mirrors core/event_callouts._finite (S144-T-876) -------
+
+test("computeGauges: a null / empty / bool / array clock is NO clock -> hidden", () => {
+  // Number(null) === 0, Number("") === 0, Number(true) === 1 and
+  // Number([]) === 0 are all FINITE, so the old gate painted a live widget at
+  // a fabricated 0:00 game time. Python _finite rejects every one of these.
+  for (const gt of [null, "", "  ", true, false, [], [300], {}, "0x10", -1, -0.5]) {
+    assert.strictEqual(computeGauges("sr", { game_time_s: gt, objective_events: [] }),
+      null, `game_time_s ${JSON.stringify(gt)}`);
+  }
+  // A real number or a decimal numeric string (float() accepts it) is a clock.
+  assert.notStrictEqual(computeGauges("sr", { game_time_s: 0, objective_events: [] }), null);
+  assert.strictEqual(
+    byKey(computeGauges("sr", { game_time_s: "60", objective_events: [] }), "drake").etaS, 240);
+  assert.strictEqual(
+    byKey(computeGauges("sr", { game_time_s: " 6e1 ", objective_events: [] }), "drake").etaS,
+    240);
+});
+
+test("a null / empty / bool / array down_at_s is skipped, never a kill at 0:00 or 1s", () => {
+  // The old Number() read each of these as a take at t=0 (or t=1 for true),
+  // anchoring a drake / Baron respawn on a kill that never happened.
+  for (const t of [null, "", " ", true, false, [], [400], {}, "0x10"]) {
+    const drake = [{ name: "dragon", killer_team: "ally", down_at_s: t, dragon_type: "Fire" }];
+    const d = byKey(computeGauges("sr", { game_time_s: 120, objective_events: drake }), "drake");
+    assert.strictEqual(d.state, "eta", `drake down_at_s ${JSON.stringify(t)}`);
+    assert.strictEqual(d.etaS, 180, `drake down_at_s ${JSON.stringify(t)}`); // 300 - 120
+    const baron = [{ name: "baron", killer_team: "ally", down_at_s: t }];
+    const b = byKey(computeGauges("sr", { game_time_s: 120, objective_events: baron }), "baron");
+    assert.strictEqual(b.etaS, 1080, `baron down_at_s ${JSON.stringify(t)}`); // 1200 - 120
+  }
+  // Four null-timed elemental drakes give no soul TIME, so no Elder countdown
+  // anchored at 0:00 (the old Number(null) put Elder UP at 6:00). The drake
+  // lock still holds: _elemental_drake_counts counts the take, not its time.
+  const ghosts = [0, 1, 2, 3].map(() => ({ name: "dragon", killer_team: "ally",
+                                           down_at_s: null, dragon_type: "Fire" }));
+  assert.strictEqual(__test._soulSecuredAt(ghosts), null);
+  const g = computeGauges("sr", { game_time_s: 400, objective_events: ghosts });
+  assert.strictEqual(byKey(g, "elder").state, "none");
+  assert.strictEqual(byKey(g, "drake").state, "none");
+  // A numeric-string take time is accepted (Python float() accepts it).
+  const s = [{ name: "baron", killer_team: "ally", down_at_s: "1300" }];
+  assert.strictEqual(
+    byKey(computeGauges("sr", { game_time_s: 1400, objective_events: s }), "baron").etaS, 260);
+});
+
+test("_finite mirrors core/event_callouts._finite", () => {
+  const { _finite } = __test;
+  assert.strictEqual(_finite(3), 3);
+  assert.strictEqual(_finite(-2.5), -2.5);
+  assert.strictEqual(_finite("12.5"), 12.5);
+  assert.strictEqual(_finite(" 1e3 "), 1000);
+  assert.strictEqual(_finite(".5"), 0.5);
+  assert.strictEqual(_finite("5."), 5);
+  for (const v of [null, undefined, "", " ", true, false, [], [1], {}, NaN, Infinity,
+                   -Infinity, "nan", "inf", "Infinity", "0x10", "1,000", "12abc", 10n]) {
+    assert.strictEqual(_finite(v), null, `_finite(${String(v)})`);
+  }
 });
 
 test("dialHtml: states render UP / '-' / M:SS with the state attribute", () => {

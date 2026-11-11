@@ -174,7 +174,9 @@ def test_gauges_soul_driven_elder_paints(mock_server, pw_browser):
                 "el => el.textContent")
         assert got["elder"] == "4:20", got
         assert got["drake"] == "-", got
-        assert got["baron"] == "-", got    # static one-shot long past (1200+30)
+        # S144-T-875: an untaken Baron stays UP past 20:00 until a take
+        # (core/event_callouts RM-305), never "-" 30s after it spawned.
+        assert got["baron"] == "UP", got
         # HIERARCHY / ASCII: no non-ASCII glyphs anywhere in the widget text.
         txt = page.eval_on_selector("#am-obj-gauges", "el => el.innerText")
         assert all(ord(c) < 128 for c in txt), repr(txt)

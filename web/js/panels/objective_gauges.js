@@ -30,10 +30,17 @@
 // core/event_callouts.py):
 //   - drake: soul secured (>= 4 elemental drakes one side) -> the pit is
 //     Elder, elemental row suppressed -> "-"; else a real elemental take
-//     anchors last_kill + 300; else the static 300s cadence (UP inside the
-//     30s active window).
+//     anchors last_kill + 300; else the static first spawn at 300. Past 300
+//     with NO take, RM-308(b) decides: event data present (objective_events
+//     is a list, even []) -> the first drake is still standing -> UP until a
+//     take (drakes respawn 5:00 after a TAKE, never on a game-start grid);
+//     no event data (null / not a list) -> UP only inside the 30s active
+//     window, then "-" (whether it was taken is unknowable; Python emits no
+//     row). S144-T-874: this used to count down to a fabricated 5:00 grid.
 //   - baron: a real take anchors last_kill + 360; else the static one-shot
-//     at 1200 (UP inside the 30s window, then dropped -> "-").
+//     at 1200, UP from then on until a take (RM-305: Baron is in
+//     _PERSISTENT_UNTIL_S with no despawn, with or without event data).
+//     S144-T-875: this used to drop to "-" 30s after 20:00.
 //   - elder: no soul yet -> "-" (it cannot exist). Soul secured -> counts
 //     down to soul_time + 360 (`_soul_secured_at`); after an Elder take it
 //     counts down to last_elder + 360 (`_SR_ELDER_RESPAWN_S`).
@@ -54,6 +61,13 @@
 // HONEST NO-DATA: outside a live SR game (mode not "sr", or no liveclient
 // game clock) the widget hides ENTIRELY - no placeholder ghosts. A single
 // dial without data mid-game renders the approved "-" sentinel.
+//
+// NUMBERS (S144-T-876): every clock and take time goes through _finite, the
+// mirror of core/event_callouts._finite. A bare Number() read null, "", " ",
+// false and [] as 0 and true as 1, so a null clock painted the widget at a
+// fabricated 0:00 and a null take time anchored a respawn on a kill at 0:00
+// that never happened. A negative clock is not a live clock either (the
+// server clamps the clock to >= 0), so the widget hides on it.
 //
 // Discipline (mirrors objective_chips.js / ward_cue.js): pure ESM, ASCII
 // only, sig-dedup so an unchanged tick does not thrash the DOM, self-gates
@@ -87,8 +101,27 @@ const OG_LABEL = { drake: "DRAKE", baron: "BARON", elder: "ELDER" };
 
 // --- pure helpers -------------------------------------------------------------
 
+// A plain ASCII decimal number: optional sign, digits with an optional point
+// (or a leading point), optional exponent. Hex, "1,000", "inf" / "nan" and
+// trailing junk are rejected. Narrower than Python float(), which also takes
+// "1_000" and non-ASCII digits; the server sends neither.
+const OG_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+// Coerce to a FINITE number, or null (mirror of core/event_callouts._finite:
+// a bool is rejected, a number or a decimal string is accepted, everything
+// else - null, "", arrays, objects, bigint, NaN, +/-Infinity - is null).
+function _finite(v) {
+  let n = null;
+  if (typeof v === "number") n = v;
+  else if (typeof v === "string") {
+    const s = v.trim();
+    if (OG_DECIMAL_RE.test(s)) n = Number(s);
+  }
+  return n !== null && Number.isFinite(n) ? n : null;
+}
+
 // Elemental (soul-counting) drake: a dragon kill that is NOT the Elder
-// (mirror of core/event_callouts._is_elemental_drake:671-677).
+// (mirror of core/event_callouts._is_elemental_drake).
 function _isElementalDrake(ev) {
   if (!ev || typeof ev !== "object" || ev.name !== "dragon") return false;
   const dt = ev.dragon_type;
@@ -101,14 +134,14 @@ function _lastKillT(events, pred) {
   let last = null;
   for (const ev of events) {
     if (!ev || typeof ev !== "object" || !pred(ev)) continue;
-    const t = Number(ev.down_at_s);
-    if (!Number.isFinite(t)) continue;
+    const t = _finite(ev.down_at_s);
+    if (t === null) continue;
     if (last === null || t > last) last = t;
   }
   return last;
 }
 
-// Elemental-drake kills per side (mirror _elemental_drake_counts:680-691).
+// Elemental-drake kills per side (mirror of _elemental_drake_counts).
 function _elementalCounts(events) {
   const counts = { ally: 0, enemy: 0 };
   if (!Array.isArray(events)) return counts;
@@ -119,18 +152,6 @@ function _elementalCounts(events) {
     }
   }
   return counts;
-}
-
-// Static cadence ETA (mirror _objective_callouts:292-311): before the first
-// spawn count down to it; after, count to the next cadence boundary, except
-// inside the 30s post-spawn active window where eta <= 0 means UP now.
-function _staticCadenceEta(gt, firstS, cadenceS) {
-  if (gt < firstS) return firstS - gt;
-  const elapsed = gt - firstS;
-  const nPassed = Math.floor(elapsed / cadenceS);
-  const lastSpawn = firstS + nPassed * cadenceS;
-  if (gt - lastSpawn <= OG_SCHED.activeWindowS) return lastSpawn - gt; // <= 0
-  return firstS + (nPassed + 1) * cadenceS - gt;
 }
 
 // Double-alert tier for a counting-down dial: "" (quiet) | "soon" (<= 90s)
@@ -163,6 +184,8 @@ function _dial(key, state, etaS, windowS) {
   };
 }
 
+// `events` is the raw objective_events value: a list is event DATA (even an
+// empty one - "no take seen" is a fact), anything else is NO DATA (RM-308(b)).
 function _drakeDial(events, gt) {
   const counts = _elementalCounts(events);
   if (Math.max(counts.ally, counts.enemy) >= OG_SCHED.soulSecuredStacks) {
@@ -175,8 +198,15 @@ function _drakeDial(events, gt) {
       ? _dial("drake", "eta", eta, OG_SCHED.drakeRespawnS)
       : _dial("drake", "up");
   }
-  const eta = _staticCadenceEta(gt, OG_SCHED.drakeFirstS, OG_SCHED.drakeRespawnS);
-  return eta > 0 ? _dial("drake", "eta", eta, OG_SCHED.drakeFirstS) : _dial("drake", "up");
+  // No elemental take on record: the static first spawn (`_objective_callouts`).
+  const eta = OG_SCHED.drakeFirstS - gt;
+  if (eta > 0) return _dial("drake", "eta", eta, OG_SCHED.drakeFirstS);
+  // Data says untaken -> the first drake is still standing (UP until a take).
+  // Without data only the just-spawned window is a fact; after it, "-".
+  if (Array.isArray(events) || eta >= -OG_SCHED.activeWindowS) {
+    return _dial("drake", "up");
+  }
+  return _dial("drake", "none");
 }
 
 function _baronDial(events, gt) {
@@ -187,11 +217,11 @@ function _baronDial(events, gt) {
       ? _dial("baron", "eta", eta, OG_SCHED.baronRespawnS)
       : _dial("baron", "up");
   }
-  // Static one-shot (`_objective_callouts`): UP inside the active window, "-" after.
+  // Static one-shot at 20:00 (`_objective_callouts`, RM-305): Baron has no
+  // despawn, so once spawned it stays UP until a take lands - never "-".
   const eta = OG_SCHED.baronFirstS - gt;
   if (eta > 0) return _dial("baron", "eta", eta, OG_SCHED.baronFirstS);
-  if (eta >= -OG_SCHED.activeWindowS) return _dial("baron", "up");
-  return _dial("baron", "none");
+  return _dial("baron", "up");
 }
 
 // Time the first Dragon Soul was secured, or null (mirror of
@@ -205,8 +235,8 @@ function _soulSecuredAt(events) {
   let unresolved = false;
   for (const ev of events) {
     if (!_isElementalDrake(ev)) continue;
-    const t = Number(ev.down_at_s);
-    if (!Number.isFinite(t)) continue;
+    const t = _finite(ev.down_at_s);
+    if (t === null) continue;
     every.push(t);
     if (ev.killer_team === "ally" || ev.killer_team === "enemy") {
       bySide[ev.killer_team].push(t);
@@ -253,11 +283,12 @@ function _elderDial(events, gt) {
 function computeGauges(mode, lc) {
   if (mode !== "sr") return null;
   const block = lc && typeof lc === "object" ? lc : {};
-  const gt = Number(block.game_time_s);
-  if (!Number.isFinite(gt)) return null;
-  const events = Array.isArray(block.objective_events)
-    ? block.objective_events
-    : [];
+  const gt = _finite(block.game_time_s);
+  if (gt === null || gt < 0) return null;
+  // Kept RAW: a list is event data, anything else is no data (RM-308(b)); every
+  // helper below reads a non-list as "no takes", and _drakeDial needs the
+  // difference to decide what an untaken drake past 5:00 shows.
+  const events = block.objective_events;
   const elder = _elderDial(events, gt);
   // Operator 2026-07-05: once Elder is up (available) or has been taken, the
   // pit is Elder - the elemental drake dial is redundant, so suppress it to "-".
@@ -269,9 +300,19 @@ function computeGauges(mode, lc) {
   return [drake, _baronDial(events, gt), elder];
 }
 
-// M:SS, floored, never negative (objective_chips.js fmtEta idiom).
+// Longest ETA the ring prints (99:59). Every real one is at most the 20:00
+// Baron first spawn; a larger value only comes from a junk take time.
+const OG_MAX_ETA_S = 5999;
+
+// M:SS, floored, never negative (objective_chips.js fmtEta idiom). A
+// non-numeric eta or one past OG_MAX_ETA_S is the approved "-" sentinel,
+// never "NaN:NaN" or exponent text like "1.6666666666666667e+298:00"
+// (S144-T-877).
 function fmtEta(etaS) {
-  const s = Math.max(0, Math.floor(Number(etaS) || 0));
+  if (typeof etaS !== "number" || Number.isNaN(etaS) || etaS > OG_MAX_ETA_S) {
+    return "-";
+  }
+  const s = Math.max(0, Math.floor(etaS));
   const m = Math.floor(s / 60);
   const ss = String(s % 60).padStart(2, "0");
   return `${m}:${ss}`;
@@ -346,6 +387,8 @@ export function _resetObjectiveGauges() {
 export const __test = {
   OG_SCHED,
   OG_RING_C,
+  OG_MAX_ETA_S,
+  _finite,
   computeGauges,
   _alertTier,
   _drakeDial,
