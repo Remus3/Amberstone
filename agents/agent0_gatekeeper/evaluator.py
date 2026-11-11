@@ -198,9 +198,9 @@ def _load_ops(raw: Any) -> dict[str, dict[str, Any]]:
 
 
 def _load_allowlist(raw: Any) -> tuple[str | None, tuple[str, ...]]:
-    """Validate ``target_allowlist.json``. A junk share is None (criterion 1
+    r"""Validate ``target_allowlist.json``. A junk share is None (criterion 1
     then matches only the hostname form, which criterion 3 rejects); a
-    prefix is kept only when it is a str under the share ending in ``\\``."""
+    prefix is kept only when it is a str under the share ending in ``\``."""
     raw = raw if isinstance(raw, dict) else {}
     share = raw.get("share_unc")
     if not (isinstance(share, str) and share.startswith("\\\\") and len(share) > 2):
@@ -325,8 +325,8 @@ class Evaluator:
         return str(originating_agent) in op_spec["authorized_agents"]
 
     def _subdir_ok(self, op_spec: dict[str, Any], remote_path: str) -> bool:
-        """Require the op's target subdir to immediately follow the share
-        root (``RCClient\\``) - not just appear anywhere in the path.
+        r"""Require the op's target subdir to immediately follow the share
+        root (``RCClient\``) - not just appear anywhere in the path.
 
         This fixes audit finding M3 (substring vs prefix match) which was
         made exploitable by the H1 traversal gap.

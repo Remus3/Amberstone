@@ -126,6 +126,13 @@ lane exclusions keep (tools/build_python_embed, tools/run_packaged_smoke, tests/
 so convertible once the main session releases them); tools/keybind_listener was another lane's when last scanned and tools/phase_watcher spells
 a drive-letter install path.
 
+Eighteenth slice (same recipe, same scan, run over every file still in the baseline): two modules (agents/agent0_gatekeeper/evaluator,
+whose _load_allowlist and _subdir_ok docstrings quote a trailing backslash after a share or folder name, and
+oss/win32_atomic_io _atomic, whose atomic_write_json docstring quotes a lone-surrogate backslash-u spelling) drop 3 sites, leaving 41 in
+39 files. evaluator keeps one site on purpose: its UNC-prefix docstring would spell a double-backslash prefix once raw. The rest of the
+baseline was re-read docstring by docstring and is all drive-letter, UNC, percent-variable or real-escape text (a backslash-n, a
+backslash-quote, a backslash-x-NN run), so the cheap all-pairs recipe is exhausted outside the packaged-app files the lane exclusions keep.
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -152,7 +159,7 @@ _RULES = ("D301",)
 _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks.
 _BASELINE = {
-    "agents/agent0_gatekeeper/evaluator.py": 3,
+    "agents/agent0_gatekeeper/evaluator.py": 1,
     "agents/daemon_slayer/_crit_conversion_overrides.py": 1,
     "agents/daemon_slayer/tests/test_roster_key_id_only_contract_rm330.py": 1,
     "core/ports.py": 1,
@@ -163,7 +170,6 @@ _BASELINE = {
     "ops/migrate/e_move_helpers.py": 1,
     "ops/rc_supervisor.py": 1,
     "ops/rc_transactional_deploy.py": 1,
-    "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
     "tests/test_docstring_unintended_escape_ratchet_s144p482.py": 1,
     "tests/test_ds_file_line_cites_af_s144d33.py": 1,
     "tests/test_env_name_case_prod_ratchet_s144p215.py": 1,
