@@ -1,4 +1,4 @@
-"""gated_tls_2999_probe.py - which TLS contexts does Riot's :2999 Live Client accept?
+"""gated_tls_2999_probe.py - report which TLS contexts Riot's :2999 Live Client accepts.
 
 RM-752 (LEDGER 1744; ``docs/OPERATIONS.md`` "TLS protocol floor (RM-752)") put
 every RC-built ``ssl.SSLContext`` on ``core/tls_policy.py`` ``TLS_MIN_VERSION``

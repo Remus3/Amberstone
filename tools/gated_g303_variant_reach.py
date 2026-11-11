@@ -1,4 +1,4 @@
-"""gated_g303_variant_reach.py - can this champion roll the G3-03 VARIANT verdict?
+"""gated_g303_variant_reach.py - report whether this champion can roll the G3-03 VARIANT verdict.
 
 G3-03 in ``docs/LIVE_GAME_GATED_SYNC.md`` waits for an ARAM champ select whose
 comp-verdict banner reads ``VARIANT -> <key>``. The engine

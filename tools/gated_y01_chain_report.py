@@ -1,4 +1,4 @@
-"""gated_y01_chain_report.py - Y-01 (G4-30) read-back: did each game end's rewind chain pin ITS OWN game?
+"""gated_y01_chain_report.py - Y-01 (G4-30) read-back: report whether each game end's rewind chain pinned ITS OWN game.
 
 G4-30 (RM-526 / Y-01 Step 0) asks, over the next 5 real League game ends, what
 the target-pinned rewind live writer (``lib/rewind_live_writer.py``) did: target

@@ -71,6 +71,13 @@ champion_loadout_cleanup_pollution_item213, champion_loadout_invariants, champio
 one-line summary ending in a period above their path-led opening, 10 sites, so the baseline is now 91 sites in 80
 files.
 
+Eleventh slice (S144-P-676): ten more tools modules (champion_loadout_collapse_to_paths, gated_g303_variant_reach,
+gated_g314_tower_input, gated_g5_focus_layout, gated_rm869_vision_fields, gated_rm881_duo_lobby,
+gated_tft_live_keys, gated_tls_2999_probe, gated_y01_chain_report, probe_101qq_hero_rank_double) gained a first line
+ending in a period (a question reworded as a "report whether ..." statement, or a colon-ended summary split from its
+list), 10 sites, so the baseline is now 81 sites in 70 files. The eight gated_* tools read ``__doc__.splitlines()[0]``
+as their argparse description, so their ``--help`` line is the reworded summary.
+
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO
 config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -166,17 +173,7 @@ _BASELINE = {
     "tft/tft_coach_engine.py": 1,
     "tft/tft_ocr_reader.py": 1,
     "tft/tft_vision_reader.py": 1,
-    "tools/champion_loadout_collapse_to_paths.py": 1,
-    "tools/gated_g303_variant_reach.py": 1,
-    "tools/gated_g314_tower_input.py": 1,
-    "tools/gated_g5_focus_layout.py": 1,
-    "tools/gated_rm869_vision_fields.py": 1,
-    "tools/gated_rm881_duo_lobby.py": 1,
-    "tools/gated_tft_live_keys.py": 1,
-    "tools/gated_tls_2999_probe.py": 1,
-    "tools/gated_y01_chain_report.py": 1,
     "tools/package_portable.py": 1,
-    "tools/probe_101qq_hero_rank_double.py": 1,
 }
 
 

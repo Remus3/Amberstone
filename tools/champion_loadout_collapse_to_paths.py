@@ -343,7 +343,9 @@ def build_path_from_variant(variant_key: str, v: dict, is_primary: bool) -> dict
 
 
 def order_source_keys(variants: dict, primary_key: str, mode: str = SR_MODE) -> list[str]:
-    """Return mode-scoped source variant keys in ship-order:
+    """Return mode-scoped source variant keys in ship-order.
+
+    The order is:
 
     1. primary_key first
     2. then non-auto curated keys, alphabetical by key

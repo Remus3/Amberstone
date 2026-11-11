@@ -1,4 +1,4 @@
-"""gated_g314_tower_input.py - G3-14 drain helper: does the ARAM tower input ever leave the 100 / 100 seed?
+"""gated_g314_tower_input.py - G3-14 drain helper: report whether the ARAM tower input ever leaves the 100 / 100 seed.
 
 G3-14 (docs/LIVE_GAME_GATED_SYNC.md GATE 3) finding (3): over every R78 shadow
 row the deterministic ARAM objective took only two of its six branches, because

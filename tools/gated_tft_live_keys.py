@@ -1,4 +1,4 @@
-"""gated_tft_live_keys.py - RM-292 (c) read-back: are three tft_live_data.json keys write-only?
+"""gated_tft_live_keys.py - RM-292 (c) read-back: report whether three tft_live_data.json keys are write-only.
 
 RM-292 (c) (filed lane 8 cycle 34) says ``bench_units``, ``shop_units`` and
 ``unit_swap`` are written into ``data/tft_live_data.json`` by

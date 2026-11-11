@@ -1,4 +1,4 @@
-"""gated_rm881_duo_lobby.py - GATE 1 read-back: did the live lobby SEND the duo-synergy GET?
+"""gated_rm881_duo_lobby.py - GATE 1 read-back: report whether the live lobby SENT the duo-synergy GET.
 
 RM-881 (b) (QA23, ``a503ce413``) makes the lobby view fetch ``/api/duo-synergy``
 once per party episode when the party reaches 2 in a Summoner's Rift queue

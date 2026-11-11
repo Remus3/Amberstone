@@ -1,4 +1,4 @@
-"""gated_g5_focus_layout.py - GATE 5 read-back: does the focus board see the Arena team layout?
+"""gated_g5_focus_layout.py - GATE 5 read-back: report whether the focus board sees the Arena team layout.
 
 The RM-844 / RM-854 focus-board shadow column (``core/arena_coach_shadow.py``
 ``_focus_board_column``) is SHADOW-ONLY until a GATE 5 row verifies it live.

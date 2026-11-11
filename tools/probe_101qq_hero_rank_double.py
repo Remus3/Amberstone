@@ -216,8 +216,7 @@ def _summarize_value(v: object, depth: int = 0) -> object:
 
 
 def _guess_key_format(keys: list) -> str:
-    """Heuristic: are these DDragon ints (`266`), name strings (`Aatrox`),
-    or hero-codes like `aatuoluosi`?"""
+    """Guess whether these keys are DDragon ints (`266`), name strings (`Aatrox`), or hero-codes like `aatuoluosi`."""
     if not keys:
         return "unknown"
     sample = [str(k) for k in keys[:10]]

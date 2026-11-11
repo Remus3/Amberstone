@@ -1,4 +1,4 @@
-"""gated_rm869_vision_fields.py - RM-869 read-back: did the mode's OWN vision fields reach disk?
+"""gated_rm869_vision_fields.py - RM-869 read-back: report whether the mode's OWN vision fields reached disk.
 
 RM-869 (``bfa4bbfbe``, LEDGER 1833) moved the ARAM and Brawl vision readers off
 the promptless TFT relay (``USE_RELAY = False``), so their own PROMPT fields can
