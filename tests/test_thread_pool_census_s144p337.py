@@ -41,6 +41,11 @@ _OWNED_POOLS = {
 }
 
 
+def _pool_counts(doc: str) -> list[str]:
+    """Return every count followed within five words by "pools" (any case) in DOC: the docstring guard's local pin."""
+    return re.findall(rf"(?<![\w-])(?i:{COUNT})(?:\s+\S+){{0,5}}?\s+\W*(?i:pools)\b", doc)
+
+
 def _is_pool_call(node: ast.AST) -> bool:
     if not isinstance(node, ast.Call):
         return False
@@ -154,7 +159,7 @@ def test_the_docstring_restates_no_count_of_the_owned_pools() -> None:
     adding an owned pool would have to edit by hand (the S144-Q-140 / S144-Q-180 shape). One count is KEPT on purpose:
     "7 pools" is the dated 2026-11-07 measurement of every production pool, and the ``with`` pools in it are listed by
     no set. Pinned locally, because the shared detector reads only "sites", "files" and "calls": a count followed
-    within five words by "pools".
+    within five words by "pools", in ``_pool_counts`` (any case and any word between since S144-Q-195).
     """
     doc = __doc__ or ""
     assert "``_OWNED_POOLS``" in doc, "the docstring must point at the set that holds the owned pools"
@@ -162,6 +167,37 @@ def test_the_docstring_restates_no_count_of_the_owned_pools() -> None:
     assert not stale, f"the docstring restates a count (drop it, name the set): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the set): {running}"
-    local = re.findall(rf"(?<![\w-])(?i:{COUNT})(?:\s+[\w-]+){{0,5}}?\s+pools\b", doc)
-    beyond = beyond_kept(local, ("7 pools",))
+    beyond = beyond_kept(_pool_counts(doc), ("7 pools",))
     assert not beyond, f"the docstring restates the size of _OWNED_POOLS beyond the dated measurement: {beyond}"
+
+
+def test_the_pool_count_pin_reads_any_case_and_any_word_between() -> None:
+    """S144-Q-195 (b): the local "pools" pin reads the noun in any case and any non-space word before it.
+
+    The slice-5 pin read "pools" lower case only and allowed only words of letters, digits, underscores and hyphens
+    between the count and the noun, so "Two Pools" and "two ``with`` pools" (a backticked word in between) passed. Now
+    the noun is read case-insensitively, may sit in backticks, and any non-space word may sit between. Named blind
+    spots that still pass: a count spelled outside the shared word list ("a pair of pools", "both pools"), and a count
+    more than five words before the noun. Known over-reach, failing closed (the guard goes red, never silently green):
+    a between-word may carry punctuation, so a match can span a sentence break ("3 modules. The pools") or a
+    parenthesis ("one (pools)"); reword such prose rather than widen the kept list.
+    """
+    caught = (
+        "Two Pools are owned.",
+        "TWO POOLS are owned.",
+        "Two ``with`` pools exit.",
+        "two are the long-lived ``module-level`` pools here",
+        "the 2 owned pools stay",
+        "two ``pools`` stay",
+    )
+    for text in caught:
+        assert len(_pool_counts(text)) == 1, f"the pin passed a restated pool count: {text!r}"
+    passed = (
+        "the pools listed in ``_OWNED_POOLS``",
+        "S144 pools",
+        "two pool",
+        "two a b c d e f pools",
+        "two ``_OWNED_POOLS`` entries",
+    )
+    for text in passed:
+        assert _pool_counts(text) == [], f"the pin caught prose that restates no pool count: {text!r}"

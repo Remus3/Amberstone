@@ -8,7 +8,8 @@ lane that moves a site edits the dict and not the prose, so a count restated in 
 S144-Q-140 / S144-Q-180 / S144-Q-181 shape). This module is the one detector those guards share, so a widened word list
 reaches all of them at once (S144-Q-183: three of the first five guards stopped at "twelve" and passed "seventy
 sites"; S144-Q-186 and S144-Q-187 each added the guard to six more censuses, S144-Q-187 slice 2 to four more, its
-slice 3 to six more and its slice 4 to seven more). It makes no claim about any census that carries no such guard.
+slice 3 to six more, its slice 4 to seven more and its slice 5 to one more, s144p337, whose "pools" noun is read by a
+local pin in that file). It makes no claim about any census that carries no such guard.
 
 - ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls" phrase, case-insensitive. The count
   starts at a regex word boundary (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is) and
