@@ -188,6 +188,7 @@ def item_proc_heal_hp(
 
     A bare ``str`` / ``int`` id (never ``bool``) is ONE id, and None is an empty
     page (S144-D-148); the DEFAULT-OFF gate still returns 0.0 first.
+
     """
     if not assume_item_proc_heal:
         return 0.0

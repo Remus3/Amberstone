@@ -173,6 +173,7 @@ def audit_drift(drift: dict) -> dict:
                       clean_balance_drift, n_suspect},
           "suspects": [{champion, slot, field, class, meraki, cdragon, delta}, ...]
         }
+
     """
     rows = drift.get("rows", [])
     changed = [r for r in rows if r.get("kind") == "changed"]

@@ -15,12 +15,14 @@ macro_response, obj_participation) the same one blank line, and a third (S144-P-
 post_game_score, precomputed_replay_narrative, replay_narrative_shadow, vision_fusion, dashboard/_deterministic_coaching,
 dashboard/builders_last_match: 9 sites).
 
-Not touched, and named in ``_BASELINE`` with their counts (15 sites in 12 files), so the baseline drains in later
-slices or when the owner lands:
-
-- ``agents/daemon_slayer/`` and ``core/ds_*`` carry the ds lane's engine tree and its unlanded edits.
-- ``tools/ds_cdragon_drift_audit.py`` is the ds lane's tool.
-- ``core/objective_playbook.py`` carries the true-audit lane's unlanded edit (S144-T-748..752).
+A fourth slice (S144-P-689) gave the last 16 sites in 13 files the same one blank line: eleven ds-lane engine and
+hint modules (agents/daemon_slayer/_item_proc_heal, ability_dps, effects, geometry, missile, recharge_ledger and
+core/ds_antitank_hint, ds_calibration, ds_capability_gap, ds_scaling_hint, tools/ds_cdragon_drift_audit), core/objective_playbook
+and dashboard/routes_ds_matchup.py - the last one a NEW finding that appeared with the S144-P-686 D412 fix (it dropped the blank
+line after its Returns header), so this ratchet read red from that commit. No
+branch carries an unlanded edit to any of them now. Whitespace inside a docstring only (ast.dump equal once docstrings
+are stripped, and each docstring equal modulo whitespace), so ``_BASELINE`` is empty (an entry would have to be argued
+back in); D413 is at zero tree-wide.
 
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO
 config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
@@ -47,20 +49,7 @@ _RULES = ("D413",)
 _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks: a new finding fails, and an entry that stops offending (or
 # offends less) fails test_baseline_is_exact.
-_BASELINE = {
-    "agents/daemon_slayer/_item_proc_heal.py": 1,
-    "agents/daemon_slayer/ability_dps.py": 1,
-    "agents/daemon_slayer/effects.py": 2,
-    "agents/daemon_slayer/geometry.py": 3,
-    "agents/daemon_slayer/missile.py": 1,
-    "agents/daemon_slayer/recharge_ledger.py": 1,
-    "core/ds_antitank_hint.py": 1,
-    "core/ds_calibration.py": 1,
-    "core/ds_capability_gap.py": 1,
-    "core/ds_scaling_hint.py": 1,
-    "core/objective_playbook.py": 1,
-    "tools/ds_cdragon_drift_audit.py": 1,
-}
+_BASELINE: dict[str, int] = {}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:

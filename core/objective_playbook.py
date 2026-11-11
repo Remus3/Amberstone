@@ -234,6 +234,7 @@ def playbook_callout(
         adjacent to its schedule row), or ``None`` when no contestable objective
         is in range. Fail-soft: any error -> None (logged once per exception
         type, type name only).
+
     """
     try:
         picked = _select_objective(callouts, phase)

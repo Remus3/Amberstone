@@ -78,6 +78,7 @@ def build_antitank_hint(
         lean_in (bool)                 - True when kit already shreds tanks.
         recommend_antitank_items (bool)- True when comp is tanky + kit is not.
         hint (str)                     - coaching string, ASCII, "" when N/A.
+
     """
     safe_mode = _safe_mode(mode)
 

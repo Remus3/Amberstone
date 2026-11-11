@@ -124,6 +124,7 @@ def build_scaling_hint(
         enemy_avg_late (float r4), enemy_avg_slope (float r4),
         stage (str), verdict (str), hint (str).
     Never raises.
+
     """
     safe_mode = _clean_mode(mode)
     my_id = _clean_id(my_champion)

@@ -116,6 +116,7 @@ def classify_spell_shape(geometry: dict | None) -> str:
     instead of scaling AoE damage off a radius nothing can measure.  A finite
     zero or negative radius still classifies as before (one live row carries
     one).
+
     """
     if not isinstance(geometry, Mapping) or not geometry:
         return "unknown"
@@ -187,6 +188,7 @@ def aoe_multiplier(geometry: dict | None, targets_hit: int) -> float:
     Returns
     -------
     float
+
     """
     if not is_aoe_shape(geometry):
         return 1.0
@@ -233,6 +235,7 @@ def spell_aoe_multiplier(
     Returns
     -------
     float - always >= 1.0
+
     """
     try:
         geometry = snapshot.spell_geometry(champ_id, slot)

@@ -179,6 +179,7 @@ def _compute(champ_a: str, champ_b: str, level_a: int,
 
     Imported patchably (module attribute) so tests can monkeypatch
     ``core.daemon_slayer_client.matchup``.
+
     """
     from core import daemon_slayer_client
 

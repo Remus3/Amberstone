@@ -141,6 +141,7 @@ def spell_travel_time(
     -------
     float | None
         Travel time in seconds, or None for non-projectiles.
+
     """
     try:
         speed = snapshot.spell_missile_speed(champ_id, slot)

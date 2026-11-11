@@ -1128,6 +1128,7 @@ def compute_ability_dps(
         Crediting those here would be wrong-units and would double-count
         against ``compute_dps``. See ``_passive_damage_overrides
         .per_second_aura_entry`` for the cadence gate.
+
     """
     # RM-325: fold the mode string ONCE here, before build_champion, so
     # every ARAM gate below it - engine stat modifiers, the map-id item

@@ -107,6 +107,7 @@ def compute_recharge_ledger(
     RechargeLedger
         Frozen dataclass with the resolved ledger. Returns a "none" ledger
         (source="none", all zeros) if no charge data is found or on any error.
+
     """
     try:
         window_s = float(window_s)

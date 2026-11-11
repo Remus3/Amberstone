@@ -404,6 +404,7 @@ def build_capability_gap(
         verdict (str)       - coaching string for the top gap (ASCII, "" if none).
         gaps (list[dict])   - all fired gaps, sorted by severity desc. Each:
                               {axis, demand_count, severity, detail}.
+
     """
     safe_mode = _safe_mode(mode)
     safe_champion = _clean_champion(my_champion)

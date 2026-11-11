@@ -93,6 +93,7 @@ def _comparable_periodic_magnitude(
     TARGET, which this call site does not have (and the s232 conditional
     target-state arc is operator-CLOSED). Pinned by
     ``test_unique_passive_strongest_wins.test_damage_type_is_not_a_tiebreak``.
+
     """
     total = 0.0
     usable = False
@@ -1003,6 +1004,7 @@ def _composed_keep_factor(pcts: Iterable[float]) -> float:
     schema documents pen as 0..1 fractions); they are passed through
     arithmetically so a bad data row produces a sane (if wrong) number
     rather than a divide-by-zero or NaN.
+
     """
     keep = 1.0
     for p in pcts:
