@@ -407,7 +407,7 @@ class NonFiniteRejectionTests(_SeamBase):
                 self.assertEqual(out[0]["championid1"], "1")
 
     def test_validate_rows_drops_a_bool_rate(self) -> None:
-        """bool is a subclass of int, so `true` used to pass the isinstance
+        """The bool type is a subclass of int, so `true` used to pass the isinstance
         type check as a win rate."""
         good = {**_GOOD_ROW, "championid1": "1", "doublewinrate": 0.51}
         out = S._validate_rows({

@@ -71,7 +71,7 @@ def test_record_keeping_op_noops(tmp_path: Path) -> None:
 
 
 def test_test_prefixed_op_noops(tmp_path: Path) -> None:
-    """pytest fakes use 'test-*' - permit so existing tests still pass."""
+    """The pytest fakes use 'test-*' - permit so existing tests still pass."""
     handler, monkey = _make_supervisor(tmp_path)
     try:
         self = SimpleNamespace()

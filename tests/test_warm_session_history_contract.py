@@ -135,7 +135,7 @@ class WarmSessionHistoryContractTest(unittest.TestCase):
 
 class WarmSessionResourceAndValidationTest(unittest.TestCase):
     def test_close_releases_the_sdk_connection_pool(self) -> None:
-        """anthropic 0.96.0 exposes Anthropic.close(); the module's
+        """The anthropic 0.96.0 SDK exposes Anthropic.close(); the module's
         comment claimed the SDK had none and left it to GC."""
         s = WarmAgent7Session(api_key=API_KEY, charter="C")
         client = _RecordingClient()

@@ -150,7 +150,7 @@ def test_cli_enemies_surface_in_hint(tmp_path: Path, monkeypatch, capsys) -> Non
 
 
 def test_cli_requires_champion_when_not_trends(tmp_path: Path, monkeypatch) -> None:
-    """argparse should error when --champion missing & --trends absent."""
+    """The argparse parser should error when --champion missing & --trends absent."""
     import pytest
 
     from coaches.adaptation_hint import main

@@ -269,7 +269,7 @@ def test_parser_unhandled_files_diagnostic(tmp_path: Path) -> None:
 
 
 def test_parser_bypass_off_topic_still_refused(tmp_path: Path) -> None:
-    """bypass dev does NOT bypass the scope check."""
+    """The bypass dev flag does NOT bypass the scope check."""
     from agents.agent1_lead import Scheduler
     from agents.agent7_context.ui_feedback import UIFeedbackParser
 

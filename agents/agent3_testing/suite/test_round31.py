@@ -81,7 +81,7 @@ def test_ignores_below_delta_floor(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_ignores_below_sample_floor(tmp_path: Path, monkeypatch) -> None:
-    """delta passes threshold but sample is below the last-10 floor."""
+    """The delta passes threshold but sample is below the last-10 floor."""
     from agents.agent4_coach_mentor.cold_streak_detector import detect_and_file
     _init(tmp_path, monkeypatch)
     _seed_cold(tmp_path / "aram.db", "Jinx", delta=-2.0, sample=5)

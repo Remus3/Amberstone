@@ -62,7 +62,7 @@ def _gate(queue="standard", pace=PACE):
 
 
 def _fill(gate, sr, t0, n=g.WINDOW_READS):
-    """n reads of one round from t0, one poll apart; returns the next poll time."""
+    """Feed n reads of one round from t0, one poll apart; returns the next poll time."""
     t = t0
     for _ in range(n):
         gate.observe(*sr, t)

@@ -1765,7 +1765,7 @@ _LOLMATH_TO_DDRAGON_ALIAS = _load_champion_aliases()
 
 
 def _championkey_to_ddragon_id(key: str, ddragon_ids: set[str]) -> str | None:
-    """lolmath uses camelCase keys (``aatrox``, ``leBlanc``, ``drMundo``);
+    """The lolmath source uses camelCase keys (``aatrox``, ``leBlanc``, ``drMundo``);
     DDragon uses PascalCase ids (``Aatrox``, ``Leblanc``, ``DrMundo``)."""
     if not key:
         return None

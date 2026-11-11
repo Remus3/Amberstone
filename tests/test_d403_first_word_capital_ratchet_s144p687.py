@@ -88,6 +88,12 @@ test_routes_moon_sync_true_audit_s144, test_stale_fade_gentle_t12 and test_super
 open with a verb or "The" ("Map name -> ...", "The git command emits lowercase; ...", "With retries < 0 the loop is
 skipped; ...") instead of a lowercase identifier, so the baseline is now 26 sites.
 
+Fourteenth slice (S144-P-704): eight modules (agents/agent3_testing/suite test_round28, test_round31, test_round42 and
+test_round43, tests test_synergy_external_source_budget, test_tft_stage_gate_rm615 and
+test_warm_session_history_contract, tools/daemon_slayer_extract.py; 8 sites) open with a verb or "The" ("The argparse
+parser should error ...", "Feed n reads of one round ...", "The lolmath source uses camelCase keys ...") instead of a
+lowercase identifier, so the baseline is now 18 sites.
+
 Not touched, and named in ``_BASELINE`` with their counts, so it drains in later slices: frozen files (CLAUDE.md),
 PKG-owned ``ops/launcher/`` and ``tools/build_portable.py``, the ds lane's ``agents/daemon_slayer/`` tree, and the
 rest of the production and test modules, which each need a sentence reworded rather than a letter changed.
@@ -117,10 +123,6 @@ _VENDORED = "ops/fleet_kit/"
 # file -> finding count. The baseline only shrinks: a new finding fails, and an entry that stops offending (or
 # offends less) fails test_baseline_is_exact.
 _BASELINE = {
-    "agents/agent3_testing/suite/test_round28.py": 1,
-    "agents/agent3_testing/suite/test_round31.py": 1,
-    "agents/agent3_testing/suite/test_round42.py": 1,
-    "agents/agent3_testing/suite/test_round43.py": 1,
     "agents/daemon_slayer/rank.py": 1,
     "agents/daemon_slayer/tests/test_hps.py": 2,
     "agents/daemon_slayer/tests/test_item_rune_keyed_registry_labels_s144d256.py": 1,
@@ -133,12 +135,8 @@ _BASELINE = {
     "tests/test_dynamic_load_census_s144p342.py": 1,
     "tests/test_launcher_update_hardening_pkg6b.py": 1,
     "tests/test_process_global_mutator_census_s144p338.py": 1,
-    "tests/test_synergy_external_source_budget.py": 1,
-    "tests/test_tft_stage_gate_rm615.py": 1,
     "tests/test_tree_removal_census_s144p343.py": 1,
-    "tests/test_warm_session_history_contract.py": 1,
     "tools/build_portable.py": 1,
-    "tools/daemon_slayer_extract.py": 1,
 }
 
 
