@@ -15,8 +15,9 @@ non-test ``.py`` and requires each to be one of:
 Measured 2026-11-07 over the git index: 84 ``urlopen`` calls in 55 files; 79 were already WITH,
 4 were a bare ``.read()`` / assign-then-read (tools/calibrate_vision.py twice,
 tools/liveclient_relay.py, tools/recover_match_via_match_v5.py) and were converted to WITH by this
-row, and 1 is the SEAM (dashboard/routes_loadout.py ``_urlopen``). ``ops/fleet_kit/`` (vendored,
-byte-pinned), ``tests/``, ``agents/agent3_testing/suite/`` and ``docs/_archive/`` are out of scope.
+row, and the rest is the SEAM, now the row in ``_SEAMS`` (dashboard/routes_loadout.py
+``_urlopen``). ``ops/fleet_kit/`` (vendored, byte-pinned), ``tests/``,
+``agents/agent3_testing/suite/`` and ``docs/_archive/`` are out of scope.
 
 Stated limits: the match is on the callee NAME ``urlopen`` (module attribute, ``from ... import``
 or a local alias of that name), so ``opener.open(...)`` on a ``build_opener`` object is not seen
@@ -28,7 +29,9 @@ reads and drops, which this census does not model.
 from __future__ import annotations
 
 import ast
+import re
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -141,3 +144,23 @@ def test_detector_flags_a_bare_response_as_unsafe():
     assert [s for _l, s, _f in _shapes(stmt)] == ["BARE"]
     # an unrelated callee is not a urlopen
     assert _shapes("import webbrowser\nwebbrowser.open('u')\n") == []
+
+
+def test_the_docstring_restates_no_count_of_the_seams() -> None:
+    """S144-Q-187: the module docstring names ``_SEAMS`` as the live seam set and restates no count of it.
+
+    The prose said "1 is the SEAM", a count ``_SEAMS`` already holds; a lane that adds a seam edits the dict and not
+    the prose, so the count goes stale (the S144-Q-140 / S144-Q-180 shape). Two counts are KEPT on purpose:
+    "84 ``urlopen`` calls" and "55 files" are the dated total of every call, WITH included. A WITH call needs no row,
+    so no dict holds that total: it is a measurement, not a restated pin (its dated split, "79 were already WITH" and
+    "4 were a bare", is the same measurement and the detector does not read it). "<count> is the SEAM" is not a phrase
+    the shared detector (tests/_census_doc_counts.py) reads, so it is pinned here by its own spelling.
+    """
+    doc = __doc__ or ""
+    assert "``_SEAMS``" in doc, "the docstring must point at the dict that holds the returning seams"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("``urlopen``",)), ("84 ``urlopen`` calls", "55 files"))
+    assert not stale, f"the docstring restates a count beyond the dated total (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    seams = re.findall(rf"\b(?i:{COUNT})\s+(?:(?i:is|are)\s+)?(?:(?i:the)\s+)?(?i:SEAMS?)\b", doc)
+    assert not seams, f"the docstring restates a seam count _SEAMS already holds: {seams}"

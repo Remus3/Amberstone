@@ -4,9 +4,11 @@ Five AST census files (s144p338, s144p342, s144p343, s144p344, s144p345) carry a
 restates no count of the dicts that hold their sites. Each guard carried its own copy of the count pattern, and the
 copies drifted: three (p338, p344, p345) stopped at "twelve" and passed "seventy sites", one (p343) read digits only,
 and one (p342) had the wider list. ``tests/_census_doc_counts.py`` is now the one detector. S144-Q-186 gave six more
-censuses (s144p339, p341, p348, p350, p352, p354) a guard on the same detector. This file pins:
+censuses (s144p339, p341, p348, p350, p352, p354) a guard on the same detector, and S144-Q-187 six more (s144p313,
+p324, p349, p351, p372, p439). This file pins:
 
-- some phrases it catches and some prose it passes;
+- some phrases it catches and some prose it passes, and that ``beyond_kept`` lets through only the dated counts a
+  guard names as kept, once each;
 - that every module-level (non-async, non-class) ``test_the_docstring_restates_no_count*`` function in a top-level
   ``tests/test_*.py`` file imports the helper at module level and calls both of its functions (subdirectories,
   classes and other trees are not scanned);
@@ -22,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from tests._census_doc_counts import running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, running_counts, stale_counts
 
 _TESTS = Path(__file__).resolve().parent
 _HELPER = "_census_doc_counts.py"
@@ -40,6 +42,7 @@ _GUARD_PREFIX = "test_the_docstring_restates_no_count"
         "a dozen files",
         "Twelve Calls",
         "twenty files",
+        "80-odd calls",
     ],
 )
 def test_a_restated_count_is_caught(phrase: str) -> None:
@@ -66,6 +69,14 @@ def test_prose_without_a_count_passes(doc: str) -> None:
     assert not stale_counts(doc)
 
 
+def test_a_kept_count_passes_once_and_nothing_else_passes() -> None:
+    kept = ("13 production calls", "five files")
+    assert beyond_kept(["13\nproduction calls", "five  files"], kept) == []
+    assert beyond_kept(["13 production calls", "13 production calls"], kept) == ["13 production calls"]
+    assert beyond_kept(["seventy sites", "five files"], kept) == ["seventy sites"]
+    assert beyond_kept(["14 production calls"], kept) == ["14 production calls"]
+
+
 def test_a_running_parenthetical_is_caught() -> None:
     assert running_counts("68 calls (69 since S144-Q-123, 70 with it)") == ["(69 since"]
     assert running_counts("(70 with headless_env)") == ["(70 with"]
@@ -88,8 +99,9 @@ def _calls(func: ast.FunctionDef) -> set[str]:
 
 def test_every_census_docstring_guard_uses_the_shared_detector() -> None:
     guards = _census_guards()
-    # S144-Q-184 bound five guards, S144-Q-186 added six more (s144p339, p341, p348, p350, p352, p354).
-    assert len(guards) >= 11, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
+    # S144-Q-184 bound five guards, S144-Q-186 added six more (s144p339, p341, p348, p350, p352, p354), S144-Q-187 six
+    # more (s144p313, p324, p349, p351, p372, p439).
+    assert len(guards) >= 17, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
     private = []
     for path, tree, func in guards:
         imports = {

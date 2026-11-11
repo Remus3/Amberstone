@@ -5,14 +5,14 @@ caller or configuration input therefore stops validating, silently, under that f
 type or to state an internal invariant loses nothing a reader needs.
 
 Measured 2026-11-08 over every tracked production ``.py`` (AST; an ``assert`` in a string, comment or docstring never
-counts): 11 statements in 7 files, and nothing in the tree launches Python with ``-O`` / ``-OO`` or sets
+counts): every statement is a row in ``_ROWS``, and nothing in the tree launches Python with ``-O`` / ``-OO`` or sets
 ``PYTHONOPTIMIZE`` (grep of ``*.py``, ``*.ps1``, ``*.bat``, ``*.json``, ``*.toml``, ``*.yml``, ``*.cfg``), so every one
-runs live today. Every one is a row in ``_ROWS`` with its class:
+runs live today. Each row carries its class:
 
 - ``narrow``: the assert only tells a type checker an Optional is set; the code above already guarantees it (usually the
   next line would raise anyway; at ``self_shred.py`` it would return None, but a non-empty candidate list rules that out).
 - ``invariant``: an internal consistency check over module constants or this function's own output.
-- ``validation``: checks input a subclass or caller supplies. NONE may be added without a reason; the one row today is
+- ``validation``: checks input a subclass or caller supplies. NONE may be added without a reason; the row today is
   ``lib/scrapers/_base.py`` ``ScraperBase.__init__`` (an empty ``site`` makes the cache directory the scrape root).
   Converting it to ``raise`` also changes ``tests/test_pt018_ruf036_prod_ratchet_s144p175.py``, which pins
   ``AssertionError``; the file was changed on ``lane/true-audit`` the same session, so it is filed for the merger.
@@ -26,7 +26,9 @@ Out of scope: ``tests/`` and ``*/tests/`` (pytest rewrites those), the ``agents/
 from __future__ import annotations
 
 import ast
+import re
 
+from tests._census_doc_counts import COUNT, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/", "agents/agent3_testing/suite/")
@@ -151,3 +153,22 @@ def test_the_side_effect_detector_flags_a_walrus_and_an_impure_call():
     assert _side_effects(call) == ["register(item)"]
     pure = _asserts("assert len(a) == len(b) and isinstance(x, int)\n")[0][2]
     assert _side_effects(pure) == []
+
+
+def test_the_docstring_restates_no_count_of_the_rows() -> None:
+    """S144-Q-187: the module docstring names ``_ROWS`` as the exact live set and restates no count of it.
+
+    The prose said "11 statements in 7 files": the row count and the file count of ``_ROWS``, whose key set is exact.
+    A lane that adds or drops an assert edits the dict and not the prose, so the restated count goes stale (the
+    S144-Q-140 / S144-Q-180 shape). "<count> statements" and "<count> rows" are not phrases the shared detector
+    (tests/_census_doc_counts.py) reads, so they are pinned here by their own spelling. The one validation row stays
+    pinned by ``test_validation_rows_are_pinned_to_the_one_known_class``, not by prose.
+    """
+    doc = __doc__ or ""
+    assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the assert rows"
+    stale = stale_counts(doc, qualifiers=("production", "``assert``"))
+    assert not stale, f"the docstring restates a count _ROWS already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    rows = re.findall(rf"\b(?i:{COUNT})\s+(?:(?:(?i:production)|``assert``)\s+)*(?i:statements?|asserts?|rows?)\b", doc)
+    assert not rows, f"the docstring restates a row or statement count _ROWS already holds: {rows}"

@@ -1,12 +1,13 @@
 """S144-P-324 - every execute() whose SQL text is built IN the call is a REVIEWED site, and no function parameter reaches one unreviewed.
 
 ``ruff.toml`` does not select S608 (hard-coded SQL expression), so a new ``conn.execute(f"... {x} ...")`` lands
-unseen. Measured 2026-11-07 over every tracked non-test ``.py``: 96 S608 hits, and an AST scan finds 80-odd
+unseen. Measured 2026-11-07 over every tracked non-test ``.py``: 96 S608 hits, and an AST scan finds the
 ``execute`` / ``executemany`` / ``executescript`` calls whose first argument is an f-string with a placeholder, a
-``+`` / ``%`` concatenation or a ``.format()``. Each was read: what is interpolated is a module constant (a column
-list, ``QUARANTINE_TABLE``, ``SOURCE_COLUMN``, ``BUSY_TIMEOUT_MS``), a ``",".join("?" * n)`` placeholder run, a clause
-built by a sibling helper from constants (``_exclude_clause``), or a table name taken from an allowlist
-(``_mode_table_prefix``). None carries a request or file value into the SQL text; every value is a ``?`` parameter.
+``+`` / ``%`` concatenation or a ``.format()`` (``_DYNAMIC_SITES`` below holds their number per file). Each was
+read: what is interpolated is a module constant (a column list, ``QUARANTINE_TABLE``, ``SOURCE_COLUMN``,
+``BUSY_TIMEOUT_MS``), a ``",".join("?" * n)`` placeholder run, a clause built by a sibling helper from constants
+(``_exclude_clause``), or a table name taken from an allowlist (``_mode_table_prefix``). None carries a request or
+file value into the SQL text; every value is a ``?`` parameter.
 
 Two ratchets, both with a positive control:
 
@@ -32,6 +33,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _EXEC = frozenset({"execute", "executemany", "executescript"})
@@ -223,3 +225,22 @@ def test_the_pins_name_real_tracked_files():
     assert sorted(f for f in _DYNAMIC_SITES if f not in tracked) == []
     assert sorted(f for f, _, _ in _PARAM_INTERPOLATION if f not in tracked) == []
     assert all(isinstance(Path(f), Path) for f in _DYNAMIC_SITES)
+
+
+def test_the_docstring_restates_no_count_of_the_pins() -> None:
+    """S144-Q-187: the module docstring names ``_DYNAMIC_SITES`` as the live count and restates no number of it.
+
+    The prose said the scan finds "80-odd" dynamic ``execute`` / ``executemany`` / ``executescript`` calls, the sum
+    ``_DYNAMIC_SITES`` holds per file. A lane that moves a site edits the dict and not the prose, so a restated count
+    goes stale (the S144-Q-140 / S144-Q-180 shape); the shared detector (tests/_census_doc_counts.py) reads a
+    "<count>-odd" count since this row. One count is KEPT on purpose: "about 34 sites" counts SQL assigned to a
+    variable first, which this scan does not see and no dict here holds. It is the verifier's dated measurement behind
+    a filed follow-up, not a restated pin. "96 S608 hits" is a ruff measurement the detector does not read.
+    """
+    doc = __doc__ or ""
+    assert "``_DYNAMIC_SITES``" in doc, "the docstring must point at the dict that holds the dynamic execute counts"
+    found = stale_counts(doc, qualifiers=("dynamic", "``execute``", "``executemany``", "``executescript``", "/"))
+    stale = beyond_kept(found, ("34 sites",))
+    assert not stale, f"the docstring restates a count _DYNAMIC_SITES already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"

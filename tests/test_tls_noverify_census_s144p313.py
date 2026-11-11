@@ -6,9 +6,10 @@ verify the certificate. Neither covers the rest of the tree: nothing stopped a N
 verify-off lines of an LCU reader and pointing them at a public host, and nothing named why each of the existing ones may
 run unverified.
 
-Measured 2026-11-07 over every tracked, non-test ``.py``: 35 files carry a verify-off marker, all of them for a peer that
-is local by design - Riot's LCU and ``:2999`` Live Client (a self-signed Riot certificate, ADR-011: the game host is this
-box), RC's own ``:8888`` dashboard (an mkcert leaf), or the ``:8889`` vision relay. This guard pins that census.
+Measured 2026-11-07 over every tracked, non-test ``.py``: every file that carries a verify-off marker is a row in
+``_CENSUS``, all of them for a peer that is local by design - Riot's LCU and ``:2999`` Live Client (a self-signed
+Riot certificate, ADR-011: the game host is this box), RC's own ``:8888`` dashboard (an mkcert leaf), or the ``:8889``
+vision relay. This guard pins that census.
 
 A site is any of: a ``CERT_NONE`` attribute, a call or reference to ``ssl._create_unverified_context``, or an assignment of
 ``False`` to ``check_hostname``. Per file the site count is pinned EXACTLY (a second unverified context in a listed file is
@@ -30,6 +31,7 @@ import re
 
 import pytest
 
+from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, iter_repo_files, relative_posix, self_check
 
 _LOCAL = "local"
@@ -210,3 +212,19 @@ def test_the_host_reader_finds_a_public_literal_and_skips_docstrings_and_placeho
         "D = 'https://api.example.org/v1'\n"
     )
     assert _literal_hosts(ast.parse(src)) == {"127.0.0.1", "[::1]", "api.example.org"}
+
+
+def test_the_docstring_restates_no_count_of_the_census() -> None:
+    """S144-Q-187: the module docstring names ``_CENSUS`` as the live file set and restates no count of it.
+
+    The prose said "35 files carry a verify-off marker", the size of ``_CENSUS``, which ``test_the_census_is_exact``
+    pins file by file. A lane that adds or drops a file edits the dict and not the prose, so the count goes stale
+    (the S144-Q-140 / S144-Q-180 shape). A count spelled as a word and a running parenthetical are caught too (the
+    shared detector, tests/_census_doc_counts.py).
+    """
+    doc = __doc__ or ""
+    assert "``_CENSUS``" in doc, "the docstring must point at the dict that holds the verify-off files"
+    stale = stale_counts(doc, qualifiers=("production", "verify-off", "census"))
+    assert not stale, f"the docstring restates a count _CENSUS already holds (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"

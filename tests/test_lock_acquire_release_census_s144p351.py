@@ -16,9 +16,10 @@ the tracked non-test ``.py`` and requires each (file, function) to be one of:
   - BUCKET: the receiver is not a lock but a rate-limit token bucket whose ``acquire`` has no
     matching ``release``.
 
-Measured 2026-11-07 over the git index: 22 ``.acquire(`` calls in 17 files; 13 are FINALLY, 2 PROBE
-(coaches/sr_coach.py, core/rank_tier_bench.py), 2 PAIRED (core/coaching_data_lock.py), 4 CLAIM
-(agents/daemon_slayer/server.py x2, dashboard/server.py x2) and 1 BUCKET (core/riot_api.py).
+Measured 2026-11-07 over the git index: 22 ``.acquire(`` calls in 17 files. Each (file, function)
+that is not FINALLY is a row in ``_ROWS``: PROBE (coaches/sr_coach.py, core/rank_tier_bench.py),
+PAIRED (core/coaching_data_lock.py), CLAIM (agents/daemon_slayer/server.py, dashboard/server.py)
+and BUCKET (core/riot_api.py); every other call is FINALLY.
 ``ops/fleet_kit/`` (vendored, byte-pinned), ``tests/``, ``agents/agent3_testing/suite/`` and
 ``docs/_archive/`` are out of scope.
 
@@ -33,7 +34,9 @@ and is not read.
 from __future__ import annotations
 
 import ast
+import re
 
+from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -223,3 +226,25 @@ def test_detector_catches_a_bare_acquire_and_accepts_a_finally_release():
     assert s["nonblocking"] is True and s["released"] is False
     assert _row_obligation_failures("x.py", s, "CLAIM", "c") == []
     assert _row_obligation_failures("x.py", _sites(bare)[0], "CLAIM", "lock")
+
+
+def test_the_docstring_restates_no_count_of_the_rows() -> None:
+    """S144-Q-187: the module docstring names ``_ROWS`` as the live row set and restates no per-kind count of it.
+
+    The prose said "2 PROBE", "2 PAIRED", "4 CLAIM (... x2, ... x2)" and "1 BUCKET": nine rows that ``_ROWS``
+    already holds, so a lane that adds or drops a row edits the dict and not the prose and the count goes stale (the
+    S144-Q-140 / S144-Q-180 shape). "13 are FINALLY" was the remainder of the total. Two counts are KEPT on purpose:
+    "22 ``.acquire(`` calls" and "17 files" are the dated total of every call, FINALLY included. A FINALLY call needs
+    no row, so no dict holds that total: it is a measurement, not a restated pin. "<count> <KIND>" and "x<n>" are not
+    phrases the shared detector (tests/_census_doc_counts.py) reads, so they are pinned here by their own spelling.
+    """
+    doc = __doc__ or ""
+    assert "``_ROWS``" in doc, "the docstring must point at the dict that holds the named rows"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("``.acquire(``",)), ("22 ``.acquire(`` calls", "17 files"))
+    assert not stale, f"the docstring restates a count beyond the dated total (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    kinds = re.findall(rf"\b(?i:{COUNT})\s+(?:(?i:are)\s+)?(?:FINALLY|PROBE|PAIRED|CLAIM|BUCKET)\b", doc)
+    assert not kinds, f"the docstring restates a per-kind count _ROWS already holds: {kinds}"
+    times = re.findall(r"\bx\d+\b", doc)
+    assert not times, f"the docstring restates a per-file row count _ROWS already holds: {times}"

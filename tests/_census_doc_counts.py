@@ -7,16 +7,20 @@ that their module docstring restates no count of the dicts that hold their sites
 lane that moves a site edits the dict and not the prose, so a count restated in the docstring goes stale (the
 S144-Q-140 / S144-Q-180 / S144-Q-181 shape). This module is the one detector those guards share, so a widened word list
 reaches all of them at once (S144-Q-183: three of the first five guards stopped at "twelve" and passed "seventy
-sites"; S144-Q-186 added the guard to six more censuses). It makes no claim about any census that carries no such
-guard.
+sites"; S144-Q-186 and S144-Q-187 each added the guard to six more censuses). It makes no claim about any census
+that carries no such guard.
 
 - ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls" phrase, case-insensitive. The count
   starts at a regex word boundary (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is) and
   is a digit run or a number word: one to twelve, a word with at least one word character before a closing "teen"
   (thirteen to nineteen, and also "canteen"; a bare "teen" is not a count), the tens words twenty to ninety, hundred,
-  dozen. "sixty-eight calls" is caught on "eight", "one hundred calls" on "hundred". ``qualifiers`` are optional
+  dozen, each optionally followed by "-odd" (S144-Q-187: the p324 docstring's "80-odd ... calls" passed). "sixty-eight
+  calls" is caught on "eight", "one hundred calls" on "hundred". ``qualifiers`` are optional
   words allowed between the count and the noun, any number of them in a row ("96 production calls", and "7 direct
   production calls" since S144-Q-188: one qualifier at most let a title's two stacked adjectives through).
+- ``beyond_kept(found, kept)``: the phrases in ``found`` (whitespace collapsed) that ``kept`` does not cover, each
+  kept phrase covering one occurrence. A guard names in ``kept`` a dated measurement no dict holds (a total that
+  counts sites needing no row, a filing outside the scan), so only a NEW count fails (S144-Q-187).
 - ``running_counts(doc)``: every "(<n> since" / "(<n> with" parenthetical, ``<n>`` a digit run, case-sensitive: the
   form the p342 docstring's running count held before the S144-Q-181 follow-up.
 """
@@ -24,10 +28,11 @@ guard.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 COUNT = (
     r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen"
-    r"|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)"
+    r"|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen)(?:-odd)?"
 )
 NOUNS = r"(?:sites|files|calls)"
 _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
@@ -37,6 +42,13 @@ def stale_counts(doc: str, qualifiers: tuple[str, ...] = ()) -> list[str]:
     """Return every "<count> [qualifier] sites|files|calls" phrase in DOC, case-insensitive."""
     between = rf"(?:(?:{'|'.join(map(re.escape, qualifiers))})\s+)*" if qualifiers else ""
     return re.findall(rf"\b{COUNT}\s+{between}{NOUNS}\b", doc, flags=re.IGNORECASE)
+
+
+def beyond_kept(found: list[str], kept: tuple[str, ...]) -> list[str]:
+    """Return the phrases in FOUND that KEPT does not cover, each kept phrase covering one occurrence."""
+    left = Counter(" ".join(phrase.split()) for phrase in found)
+    left.subtract(kept)
+    return sorted((+left).elements())
 
 
 def running_counts(doc: str) -> list[str]:

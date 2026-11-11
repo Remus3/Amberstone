@@ -13,8 +13,8 @@ production calls in five files. This census is the AST complement: it does not c
 Measured 2026-11-08 over every tracked ``*.py``: 13 production sites with no ``encoding=`` -
 ``coach_integration/_coach.py`` (coach_settings.json), ``scripts/probe_missing_codes.py`` (the ASCII LCU lockfile and a
 JSON cache, twice), ``scripts/team_planner_sync.py`` (the lockfile), ``tools/dev_cli.py`` (a write-probe byte) and
-``tools/run_phase2_perf.py`` (eight benchmark fixture writes). All now pass ``encoding="utf-8"``; the baseline is
-EMPTY on purpose.
+``tools/run_phase2_perf.py`` (eight benchmark fixture writes). All now pass ``encoding="utf-8"``; the baseline,
+``_BASELINE``, is EMPTY on purpose.
 
 Shapes read: an attribute call ``.read_text(...)`` with no ``encoding`` keyword and no positional argument (the first
 positional IS the encoding), and ``.write_text(...)`` with no ``encoding`` keyword and fewer than two positional
@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import ast
 
+from tests._census_doc_counts import beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/")
@@ -117,3 +118,23 @@ def test_scan_covers_the_measured_files():
     for rel in ("coach_integration/_coach.py", "scripts/probe_missing_codes.py", "scripts/team_planner_sync.py",
                 "tools/dev_cli.py", "tools/run_phase2_perf.py"):
         assert rel in seen, rel
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-187: the module docstring names ``_BASELINE`` and restates no count beyond the dated measurement.
+
+    ``_BASELINE`` is empty: the 2026-11-08 sites were fixed by the row that wrote this file, so nothing here holds
+    their number. The four counts the docstring states are KEPT on purpose: "13 production calls" and "five files"
+    (what ruff PLW1514 missed), "13 production sites" (the dated measurement of those same calls) and "80 test-code
+    sites" (the out-of-scope filing, quoted word for word by the docstring of
+    tests/test_test_code_text_io_encoding_census_s144p434.py). Any other count, for example a new baseline total
+    restated in prose, goes stale the first time a lane edits the dict (the S144-Q-140 / S144-Q-180 shape).
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    found = stale_counts(doc, qualifiers=("production", "test-code"))
+    kept = ("13 production calls", "five files", "13 production sites", "80 test-code sites")
+    stale = beyond_kept(found, kept)
+    assert not stale, f"the docstring restates a count beyond the dated measurement (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
