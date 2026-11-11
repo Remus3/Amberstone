@@ -33,7 +33,6 @@ from agents import daemon_slayer
 from agents.daemon_slayer import ENGINE_VERSION
 from agents.daemon_slayer._ability_amp_overrides import (
     _ABILITY_AMP_OVERRIDES,
-    _DEFAULT_AMP_PROBABILITY,
     _aa_amp_multiplier,
 )
 from agents.daemon_slayer.ability_dps import rank_at_level

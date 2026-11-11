@@ -46,12 +46,10 @@ not line; tests/test_p2w2_ds_h_symbol_cites_s144d33.py pins them):
 
 from __future__ import annotations
 
-import asyncio
 import io
 import json
 import logging
 import os
-import threading
 from pathlib import Path
 from unittest import mock
 
