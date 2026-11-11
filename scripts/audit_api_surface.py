@@ -1,4 +1,4 @@
-"""Report every Riot-adjacent HTTP endpoint the codebase touches, as CSV or Markdown.
+r"""Report every Riot-adjacent HTTP endpoint the codebase touches, as CSV or Markdown.
 
 scripts/audit_api_surface.py
 ----------------------------
@@ -27,9 +27,9 @@ like data/, docs/, _archive/, WAKEUP_NOTES.md). Runtime-resolved paths
 heuristic) are surfaced; deeper dynamic paths require a manual follow-up.
 
 Usage:
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\audit_api_surface.py
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\audit_api_surface.py --csv data/api_surface.csv
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\audit_api_surface.py --surface lcu  # one surface only
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\audit_api_surface.py
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\audit_api_surface.py --csv data/api_surface.csv
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\audit_api_surface.py --surface lcu  # one surface only
 """
 
 from __future__ import annotations

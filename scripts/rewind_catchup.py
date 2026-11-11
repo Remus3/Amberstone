@@ -1,4 +1,4 @@
-"""Catch rewind_history.db up to the present through the official Riot Web API.
+r"""Catch rewind_history.db up to the present through the official Riot Web API.
 
 scripts/rewind_catchup.py
 -------------------------
@@ -22,12 +22,12 @@ Idempotent + resumable:
     (20/s + 100/2min) with 429 cooldown.
 
 Usage:
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\rewind_catchup.py                # full catch-up
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\rewind_catchup.py --limit 50     # ceiling on detail fetches
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\rewind_catchup.py --puuid X      # override operator PUUID
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\rewind_catchup.py --dry-run      # list IDs only, no writes
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\rewind_catchup.py --no-timeline  # skip timeline (faster)
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\rewind_catchup.py --retry-only   # drain 429-parked matches only
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\rewind_catchup.py                # full catch-up
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\rewind_catchup.py --limit 50     # ceiling on detail fetches
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\rewind_catchup.py --puuid X      # override operator PUUID
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\rewind_catchup.py --dry-run      # list IDs only, no writes
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\rewind_catchup.py --no-timeline  # skip timeline (faster)
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\rewind_catchup.py --retry-only   # drain 429-parked matches only
 
 A Riot 429 is never recorded as "no data": a match whose detail or timeline
 stays rate-limited is parked in the ``fetch_retry`` table and re-fetched by

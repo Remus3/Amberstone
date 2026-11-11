@@ -1,4 +1,4 @@
-"""Prune synthetic test rows from the match-history database and the DS calibration log.
+r"""Prune synthetic test rows from the match-history database and the DS calibration log.
 
 scripts/prune_synthetic_matches.py
 ----------------------------------
@@ -17,8 +17,8 @@ DS calibration JSONL: an entry is synthetic when its `champion` field is
 empty/None or one of the known dev-only labels.
 
 Usage:
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\prune_synthetic_matches.py --dry-run
-  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\\prune_synthetic_matches.py
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\prune_synthetic_matches.py --dry-run
+  $env:LOCALAPPDATA/Programs/Python/Python314/python.exe scripts\prune_synthetic_matches.py
 """
 
 from __future__ import annotations

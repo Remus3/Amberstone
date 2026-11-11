@@ -1,4 +1,4 @@
-"""One-shot + reusable maintenance: replace U+2500 BOX DRAWINGS LIGHT
+r"""One-shot + reusable maintenance: replace U+2500 BOX DRAWINGS LIGHT
 HORIZONTAL with ASCII hyphen-minus in operator-granted target files.
 
 Background (item 176, 2026-05-24): two FROZEN files contain bulk U+2500
@@ -52,7 +52,7 @@ Exit codes:
     0  if any file was rewritten (or, in --dry-run, any file would have been)
     1  if --allow-frozen was empty OR no listed file contained U+2500
 
-This script keeps itself 7-bit ASCII (codepoints constructed via \\xNN
+This script keeps itself 7-bit ASCII (codepoints constructed via \xNN
 byte literals; no literal U+2500 glyph in the source) so it does not
 self-trip the drift guard.
 """

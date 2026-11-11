@@ -112,6 +112,12 @@ script skips a docstring that is already raw and one with an odd backslash run (
 is already raw, so it is untouched. Still left: test_rm876_structural_mount_spellings (a drive-letter-then-slash spelling),
 tools/build_python_embed (a PKG row the lane exclusions keep) and tools/sibling_name_sweep.
 
+Sixteenth slice (same recipe, same scan): five modules (scripts audit_api_surface, prune_synthetic_matches and rewind_catchup, whose usage
+lines spell a relative scripts-backslash-name.py run, tools screen_agent, whose scheduled-task recipe spells repo-placeholder paths, and
+tools strip_u2500, whose docstring quotes a backslash-x-NN spelling) drop 5 sites, leaving 52 in 44 files. Left on purpose: tools/repair_mojibake
+(a trailing line-continuation backslash is a real escape), tools/scheduled_boot_verify (a percent-variable path), tools/start_daemon_slayer,
+tools/start_ds_matchdb_mcp and ops/migrate/e_move_helpers (drive-letter spellings) and tools/keybind_listener (lane/true-audit changed it).
+
 The baseline only shrinks: a new finding fails, and an entry that stops offending (or offends less) fails
 test_baseline_is_exact. ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned.
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
@@ -150,9 +156,6 @@ _BASELINE = {
     "ops/rc_supervisor.py": 1,
     "ops/rc_transactional_deploy.py": 1,
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
-    "scripts/audit_api_surface.py": 1,
-    "scripts/prune_synthetic_matches.py": 1,
-    "scripts/rewind_catchup.py": 1,
     "tests/test_docstring_unintended_escape_ratchet_s144p482.py": 1,
     "tests/test_ds_file_line_cites_af_s144d33.py": 1,
     "tests/test_env_name_case_prod_ratchet_s144p215.py": 1,
@@ -180,12 +183,10 @@ _BASELINE = {
     "tools/repair_mojibake.py": 1,
     "tools/run_packaged_smoke.py": 1,
     "tools/scheduled_boot_verify.py": 1,
-    "tools/screen_agent.py": 1,
     "tools/sibling_name_sweep.py": 2,
     "tools/start_daemon_slayer.py": 1,
     "tools/start_ds_matchdb_mcp.py": 1,
     "tools/stop_claim_gate.py": 4,
-    "tools/strip_u2500.py": 1,
     "tools/truth_gate.py": 1,
 }
 

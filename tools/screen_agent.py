@@ -1,4 +1,4 @@
-"""
+r"""
 screen_agent.py - Legion-local screen agent (self-grab source, relocated
 2026-05-29). Captures the Legion screen and pushes to the vision server.
 
@@ -67,11 +67,11 @@ Pinned by tests/test_scheduled_task_docstring_commands.py.
 
     Register-ScheduledTask -TaskName "RC-ScreenAgent-League" -Force -RunLevel Highest `
         -Trigger (New-ScheduledTaskTrigger -AtLogOn) `
-        -Action (New-ScheduledTaskAction -Execute "$env:LOCALAPPDATA/Programs/Python/Python314/python.exe" -Argument '<repo>\\tools\\screen_agent.py --monitor 0 --channel legion-league')
+        -Action (New-ScheduledTaskAction -Execute "$env:LOCALAPPDATA/Programs/Python/Python314/python.exe" -Argument '<repo>\tools\screen_agent.py --monitor 0 --channel legion-league')
 
     Register-ScheduledTask -TaskName "RC-ScreenAgent-UI" -Force -RunLevel Highest `
         -Trigger (New-ScheduledTaskTrigger -AtLogOn) `
-        -Action (New-ScheduledTaskAction -Execute "$env:LOCALAPPDATA/Programs/Python/Python314/python.exe" -Argument '<repo>\\tools\\screen_agent.py --monitor 1 --channel legion-ui --no-primary')
+        -Action (New-ScheduledTaskAction -Execute "$env:LOCALAPPDATA/Programs/Python/Python314/python.exe" -Argument '<repo>\tools\screen_agent.py --monitor 1 --channel legion-ui --no-primary')
 """
 import argparse
 import base64
