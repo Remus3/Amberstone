@@ -15,6 +15,15 @@ RULING: the verdict wraps (white-space normal, overflow-wrap anywhere), the
 S144-U-305 .. S144-U-308 precedent. TEAM ANALYSIS and the [+] caret stay
 whole on the head's first line; the head keeps its --hit-min floor.
 
+S144-U-315 (s144 uiux): under a 400 px head the head STACKS - TEAM ANALYSIS
+and the caret on its first row, the verdict on its own row under them across
+the whole head - instead of squeezing the verdict into the 107 - 225 px left
+between the title and the caret, where the longest line took 3 - 5 lines
+(1440x900 / 1366x768: 3, 1280x720: 4, 380x800: 5; measured before the fix).
+Stacked it reads in 2. A head of 400 px and up keeps the one-row layout
+(title, verdict, caret, left to right), the 1920x920 baseline included.
+The served verdict still fits the 42 px --hit-min head in both layouts.
+
 The "long" state is synthetic: the two CC endpoints are routed to payloads
 that select the longest verdict the rule can write (the conditional-CC
 deficit line, two-digit seconds on both sides). No game data.
@@ -25,8 +34,21 @@ import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB
 
-_VPS = [(1920, 920), (1366, 768), (1280, 720), (1100, 800), (920, 1280),
-        (720, 900), (380, 800)]
+_VPS = [(1920, 920), (1536, 864), (1440, 900), (1366, 768), (1280, 720),
+        (1100, 800), (920, 1280), (720, 900), (380, 800)]
+# S144-U-315: the head width (px) below which it stacks.
+_STACK_BELOW = 400
+# Worked out from the pre-fix measurement, not from the code: the head
+# widths (+-1 px) these sizes give in every mode (538 / 418 / 388 / 365 /
+# 338 / 990 / 810 / 610 / 270), so which layout each size gets is fixed
+# here, and the container query must not move the head's width.
+_HEAD_W = {(1920, 920): 538, (1536, 864): 418, (1440, 900): 388,
+           (1366, 768): 365, (1280, 720): 338, (1100, 800): 990,
+           (920, 1280): 810, (720, 900): 610, (380, 800): 270}
+# The long line's line count beside the title before the fix, at the sizes
+# that now stack (measured, every mode); stacked it must take fewer.
+_LONG_LINES_BEFORE = {(1440, 900): 3, (1366, 768): 3, (1280, 720): 4,
+                      (380, 800): 5}
 _IDS = [f"{w}x{h}" for w, h in _VPS]
 _MODES = ["sr", "aram", "arena"]
 _SHEET = ("*, *::before, *::after { transition: none !important;"
@@ -150,16 +172,49 @@ def test_ta_verdict_is_whole(measured, mock_server, pw_browser, vp, mode,
 @pytest.mark.parametrize("vp", _VPS, ids=_IDS)
 def test_ta_head_keeps_its_order_and_floor(measured, mock_server, pw_browser,
                                            vp, mode, state):
-    # STRUCTURE / HIT-TARGETS: TEAM ANALYSIS, then the verdict, then the
-    # caret, left to right; the title and caret stay one line each; the
-    # head keeps the --hit-min floor; the verdict stays on the --fs-xs token.
+    # STRUCTURE / HIT-TARGETS: the head width is the pre-fix width (the
+    # container query moved nothing); at 400 px and up TEAM ANALYSIS, the
+    # verdict and the caret sit left to right on one row; under 400 px the
+    # title and caret share the first row and the verdict runs under both,
+    # from the title's left edge. Title and caret stay one line each, the
+    # head keeps the --hit-min floor, every part stays on --fs-xs.
     got = _get(measured, mock_server, pw_browser, vp, mode, state)
     t, v, c = got["title"], got["verdict"], got["caret"]
-    assert t["right"] <= v["left"] + 0.5, (vp, mode, state, t, v)
-    assert v["right"] <= c["left"] + 0.5, (vp, mode, state, v, c)
+    assert abs(got["head"]["w"] - _HEAD_W[vp]) <= 1, (vp, mode, got["head"])
+    if _HEAD_W[vp] >= _STACK_BELOW:
+        assert t["right"] <= v["left"] + 0.5, (vp, mode, state, t, v)
+        assert v["right"] <= c["left"] + 0.5, (vp, mode, state, v, c)
+    else:
+        assert v["top"] >= t["top"] + t["h"] - 0.5, (vp, mode, state, t, v)
+        assert v["top"] >= c["top"] + c["h"] - 0.5, (vp, mode, state, c, v)
+        assert abs(c["top"] - t["top"]) <= 0.5, (vp, mode, state, t, c)
+        assert t["right"] <= c["left"] + 0.5, (vp, mode, state, t, c)
+        assert abs(v["left"] - t["left"]) <= 0.5, (vp, mode, state, t, v)
+        # The verdict row spans the head (title left edge to caret right).
+        assert v["right"] >= c["right"] - 0.5 or v["lines"] == 1, (
+            vp, mode, state, v, c)
     assert t["lines"] == 1 and c["lines"] == 1, (vp, mode, state, t, c)
     assert got["head"]["h"] >= got["head"]["hit"] - 0.5, got["head"]
-    assert v["fs"] == t["fs"] == 16, (v["fs"], t["fs"])
-    # The served verdicts are short: one line at the desktop baseline.
-    if vp == (1920, 920) and state == "served":
-        assert v["lines"] == 1, (mode, state, v)
+    assert v["fs"] == t["fs"] == c["fs"] == 16, (v["fs"], t["fs"], c["fs"])
+    # The served verdicts are short: one line wherever the head is 270 px
+    # or wider in either layout, and the head stays at the 42 px floor.
+    if state == "served":
+        assert v["lines"] == 1, (vp, mode, state, v)
+        assert got["head"]["h"] <= got["head"]["hit"] + 0.5, (
+            vp, mode, got["head"])
+
+
+@pytest.mark.parametrize("mode", _MODES)
+@pytest.mark.parametrize("vp", sorted(_LONG_LINES_BEFORE), ids=lambda v:
+                         f"{v[0]}x{v[1]}")
+def test_stacked_head_reads_the_long_line_in_two(measured, mock_server,
+                                                 pw_browser, vp, mode):
+    # S144-U-315: stacked, the longest verdict takes 2 lines, fewer than it
+    # took beside the title (3 - 5), and the head is no taller than before
+    # plus one 2 px row gap and a 19.2 px title row.
+    got = _get(measured, mock_server, pw_browser, vp, mode, "long")
+    v = got["verdict"]
+    assert v["text"] == _LONG, v
+    assert v["lines"] == 2 < _LONG_LINES_BEFORE[vp], (vp, mode, v)
+    assert got["head"]["h"] <= 2 * 19.2 + 19.2 + 2 + 0.5, (vp, mode,
+                                                            got["head"])

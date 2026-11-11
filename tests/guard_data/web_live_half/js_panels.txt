@@ -85,7 +85,7 @@ c1df4ca7847648435a64413795612c3db07a57a1555a47562dba7919da2ded7b  web/js/panels/
 
 cca57c5e3be07c83781308300f80348548020608b18bcdce4134f742688607f5  web/js/panels/perf_curve.js
 
-6a7e5d3c1ff12da9744caf00c9e2c747ada233b4fabf8264f99ab0e421aeef3c  web/js/panels/personal_build.js
+2feee04af79bb24b819ba346b15da7f35eef4eedbe63ea5c014b23cb7d1630cd  web/js/panels/personal_build.js
 
 737f8b528d5fc01aa59c112492405325a0874676636c21f4731a9947c66e667d  web/js/panels/personal_context.js
 

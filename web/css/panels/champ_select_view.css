@@ -2818,6 +2818,10 @@
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 4px 6px;
+  /* S144-U-315: the head below stacks by this box's content width (the
+     head's own width). Inline-size only, so the box still fills its
+     column (head widths pinned unchanged). */
+  container: csv-ta / inline-size;
 }
 .csv-ta-head {
   display: flex;
@@ -2860,6 +2864,29 @@
   font-weight: 700;
   color: var(--text-dim);
   flex: 0 0 auto;
+}
+/* S144-U-315: under a 400 px head the verdict column beside TEAM ANALYSIS
+   and the caret is 107 - 225 px, so the longest rule line took 3 - 5
+   lines (1440 / 1366 / 1280 wide, 380 wide). Stacked - title and caret on
+   the first row, the verdict under both across the whole head - it reads
+   in 2, and the served verdict still fits the 42 px floor (19.2 + 2 +
+   19.2 px). 400 px and up (the 1920x920 baseline included) keeps the
+   one-row head. DOM order (title, verdict, caret) is unchanged. Pinned by
+   tests/snapshot_panels/test_champ_select_ta_verdict_whole_text.py. */
+@container csv-ta (width < 400px) {
+  .csv-ta-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "title caret"
+      "verdict verdict";
+    align-content: center;
+    column-gap: 8px;
+    row-gap: 2px;
+  }
+  .csv-ta-title { grid-area: title; }
+  .csv-ta-verdict { grid-area: verdict; }
+  .csv-ta-caret { grid-area: caret; }
 }
 .csv-ta-body {
   display: flex;
