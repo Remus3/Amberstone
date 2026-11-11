@@ -213,7 +213,9 @@ def test_negative_control_every_other_form_is_byte_identical(
 
 
 def test_non_registry_champion_dps_unchanged() -> None:
-    """Ziggs, Zed and Lux are not in the override registry, so their ability
+    """Champions outside the override registry keep identical ability DPS.
+
+    Ziggs, Zed and Lux are not in the override registry, so their ability
     DPS must be identical with the flag ON. (The notes' "### Positive control"
     table lists Ahri, Zed and Gwen as SENSITIVE harness controls; Zed is the
     one of them sampled here.)"""
@@ -254,7 +256,9 @@ def test_non_registry_champion_dps_unchanged() -> None:
 def test_ability_dps_moves_for_each_of_the_six(
     cid: str, key: str, snap_off: AbilitiesSnapshot, snap_on: AbilitiesSnapshot
 ) -> None:
-    """Level 18 = every spell at max rank, where all six drifts are non-zero.
+    """Ability DPS moves for each of the six drifted spells at level 18.
+
+    Level 18 = every spell at max rank, where all six drifts are non-zero.
     (At rank 0 Mordekaiser Q / Naafiri R / Azir W are unchanged by construction
     - the drift is in the per-rank slope, not the rank-1 value.)"""
     data = DataSnapshot.load(data_root=_DATA_ROOT)

@@ -118,6 +118,14 @@ files. The five modules the uiux and true-audit lanes had changed are free again
 now. tools/package_portable is left (packaging-adjacent), as are agents/daemon_slayer (ds lane), the frozen app/,
 lcu_client, rc_dev_runtime and rc_supervisor files, and the PKG-owned test_run_packaged_smoke_updater_pkg6b.
 
+Eighteenth slice (S144-P-683): five agents/daemon_slayer/tests modules (test_ability_base_overrides,
+test_ability_item_proc_p1l22, test_block_index_overrides, test_engine_math_correctness_pipeline_c,
+test_hps_hybrid_burst_p1l17) gained a one-line summary ending in a period above their wrapped or colon-ended opening,
+9 sites, so the baseline is now 15 sites in 12 files. Test docstrings only, no engine file touched (no lane branch
+changes any of the five). What is left is all frozen (app/, lcu_client, rc_dev_runtime, rc_supervisor), the ds
+lane's engine file agents/daemon_slayer/matchup.py, and the packaging-adjacent tools/package_portable.py and
+tests/test_run_packaged_smoke_updater_pkg6b.py.
+
 ``ops/fleet_kit/`` is vendored byte-for-byte and pinned by its MANIFEST, so it is not scanned. The run uses NO
 config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -145,11 +153,6 @@ _VENDORED = "ops/fleet_kit/"
 # offends less) fails test_baseline_is_exact.
 _BASELINE = {
     "agents/daemon_slayer/matchup.py": 1,
-    "agents/daemon_slayer/tests/test_ability_base_overrides.py": 2,
-    "agents/daemon_slayer/tests/test_ability_item_proc_p1l22.py": 1,
-    "agents/daemon_slayer/tests/test_block_index_overrides.py": 3,
-    "agents/daemon_slayer/tests/test_engine_math_correctness_pipeline_c.py": 1,
-    "agents/daemon_slayer/tests/test_hps_hybrid_burst_p1l17.py": 2,
     "app/__init__.py": 1,
     "app/_game_lifecycle.py": 2,
     "app/_health_monitor.py": 1,

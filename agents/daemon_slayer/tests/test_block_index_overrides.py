@@ -1928,7 +1928,9 @@ class Phase599P10ExpansionTests(unittest.TestCase):
         self.assertEqual(r.block_index_source, "champion")
 
     def test_renekton_both_keys_in_resolved(self) -> None:
-        """Renekton Q=1 + W=2 (s197) + R=1 (s202 Dominus full duration) -
+        """Renekton Q, W and R all appear in the resolved map.
+
+        Renekton Q=1 + W=2 (s197) + R=1 (s202 Dominus full duration) -
         all three keys must appear in resolved map. (s205 also adds E=3,
         but this s197-era test only asserts the s197/s202 keys via subset
         check; full s205 shape is asserted in Phase599P18ExpansionTests
@@ -2015,7 +2017,9 @@ class Phase599P10ExpansionTests(unittest.TestCase):
 
 
 class Phase599P11ExpansionTests(unittest.TestCase):
-    """Phase 5.9.11 (s198). 20 new (champion, key) entries - 17 new
+    """Phase 5.9.11 (s198) expansion: 20 new (champion, key) entries.
+
+    20 new (champion, key) entries - 17 new
     champions (XinZhao contributes 2 entries Q+W) + 2 key extensions
     on existing champions Sion (adds R) and Vladimir (adds W). Registry
     67 -> 84 champions. Four sub-patterns:
@@ -2276,7 +2280,9 @@ class Phase599P11ExpansionTests(unittest.TestCase):
 
 
 class Phase599P12ExpansionTests(unittest.TestCase):
-    """Phase 5.9.12 (s199). 17 new (champion, key) entries - 6 new
+    """Phase 5.9.12 (s199) expansion: 17 new (champion, key) entries.
+
+    17 new (champion, key) entries - 6 new
     champions (Ashe/Shaco/Shen/Swain/Tristana/Xayah) + 11 key extensions
     on existing (Aatrox/Fiddlesticks/Karthus/Nautilus/Nunu/Samira/
     Sejuani/Talon/Udyr/Viktor/Zac). Registry 84 -> 90 champions, 103 -> 120

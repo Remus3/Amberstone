@@ -141,7 +141,9 @@ class SpellbladeIsAbilityTriggeredNotAttackTriggeredTests(unittest.TestCase):
                 )
 
     def test_per_attack_walker_returns_zero_for_pure_spellblade_build(self) -> None:
-        """The burst per-AA on-hit contribution is exactly 0 when the
+        """The per-attack walker returns 0 for a pure-Spellblade build.
+
+        The burst per-AA on-hit contribution is exactly 0 when the
         only item is a Spellblade - it lives solely in the arm-consume
         path. (Directly exercises the no-double-count seam.)"""
         ctx = _ctx()

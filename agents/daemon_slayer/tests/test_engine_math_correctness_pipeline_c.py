@@ -268,7 +268,9 @@ class AttackSpeedItemStackEndToEndTests(unittest.TestCase):
 # Area 1: penetration pipeline order (flat red -> % red -> % pen -> flat pen)
 # --------------------------------------------------------------------------
 class ArmorPenPipelineOrderTests(unittest.TestCase):
-    """effective_target_armor must apply, in order:
+    """effective_target_armor applies the reduction steps in a fixed order.
+
+    effective_target_armor must apply, in order:
 
         armor - red_flat
         * (1 - red_pct)

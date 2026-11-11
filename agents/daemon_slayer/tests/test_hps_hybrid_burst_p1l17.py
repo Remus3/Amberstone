@@ -70,7 +70,9 @@ def _enchanter_registry() -> dict:
 
 
 class HpsDerivationTests(unittest.TestCase):
-    """Hand-derive HPS straight from the registry formula and assert the
+    """The HPS scorer reproduces a hand-derived registry formula.
+
+    Hand-derive HPS straight from the registry formula and assert the
     scorer reproduces it. The documented model (hps.py docstring +
     enchanter_items.json schema):
 
@@ -361,7 +363,9 @@ class HybridCompositionTests(unittest.TestCase):
 
 
 class BurstDerivationTests(unittest.TestCase):
-    """Hand-derive the full combo total for a clean champion straight from
+    """The burst scorer reproduces a hand-derived full combo total.
+
+    Hand-derive the full combo total for a clean champion straight from
     the abilities snapshot + the documented per-cast pipeline:
 
         raw       = sum(selected damage blocks at resolved rank)
