@@ -4,15 +4,17 @@
 Recycle Bin and no undo; FLEET-COMMON item 9 says anything irreplaceable goes to the Recycle Bin, never a direct unlink,
 and the lane halt boundary forbids a delete outside the repo. S144-P-338..342 pinned the other process-wide and
 untrusted-input hazards; this is the delete half. Measured 2026-11-07 by AST over every tracked production ``.py``
-(outside ``tests/``, ``docs/``, any ``/tests/`` directory and the vendored ``ops/fleet_kit/``): 21 tree-removal calls in
-12 files, listed in ``_TREE_SITES`` with the scope they sit in and what makes the target safe to drop (a scratch dir this
-module just made, a rolling copy of its own regenerable output, or a previous build of the same tool). The set is exact:
-a new call fails until it is added with a reason, and a call that goes away must be dropped.
+(outside ``tests/``, ``docs/``, any ``/tests/`` directory and the vendored ``ops/fleet_kit/``): every tree-removal call
+is listed in ``_TREE_SITES`` (the live count; this prose restates none, S144-Q-140) with the scope it sits in and what
+makes the target safe to drop (a scratch dir this module just made, a rolling copy of its own regenerable output, or a
+previous build of the same tool). The set is exact: a new call fails until it is added with a reason, and a call that
+goes away must be dropped.
 
-The single-file half is a ceiling, not a census: ``Path.unlink`` / ``os.remove`` / ``os.unlink`` appear in 43 production
-files (96 calls, ``_UNLINK_CEILING``, recounted at S144-Q-139), nearly all cleaning up a tmp file the same function created or a lock the same
-module owns, so naming each would be noise. A file may not gain one without lifting its number here, and a file that
-loses one must lower it (the ratchet only shrinks, so a stale ceiling cannot hide a later addition).
+The single-file half is a ceiling, not a census: ``Path.unlink`` / ``os.remove`` / ``os.unlink`` appear in the
+production files ``_UNLINK_CEILING`` lists with their per-file call counts (the live count; this prose restates none),
+nearly all cleaning up a tmp file the same function created or a lock the same module owns, so naming each would be
+noise. A file may not gain one without lifting its number here, and a file that loses one must lower it (the ratchet
+only shrinks, so a stale ceiling cannot hide a later addition).
 
 Detector: a call whose function is an attribute named ``rmtree`` / ``rmdir`` / ``removedirs``, or a bare name that the
 file's own imports resolve to ``shutil.rmtree`` / ``os.rmdir`` / ``os.removedirs``. Scope is ``"module"`` or the
@@ -29,6 +31,7 @@ shell-string half is S144-P-316's unsafe-call census; an argv-form delete such a
 from __future__ import annotations
 
 import ast
+import re
 
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
@@ -239,6 +242,19 @@ def test_single_file_unlinks_never_grow_past_the_ceiling():
     shrank = sorted((f, n, found.get(f, 0)) for f, n in _UNLINK_CEILING.items() if found.get(f, 0) < n)
     assert not grew, f"a file gained an unlink / os.remove (file, ceiling, found); lift the ceiling only with a reason: {grew}"
     assert not shrank, f"a file lost an unlink; lower its _UNLINK_CEILING (file, ceiling, found): {shrank}"
+
+
+def test_the_docstring_restates_no_count_of_either_dict() -> None:
+    """S144-Q-140: the module docstring names the two dicts as the live count and restates no number of its own.
+
+    The prose said 43 files / 96 calls while _UNLINK_CEILING held 44 / 97, and 21 calls in 12 files while _TREE_SITES
+    held 23 in 13: every lane that moves a site edits the dict and not the prose, so a restated count goes stale.
+    """
+    doc = __doc__ or ""
+    assert "_UNLINK_CEILING" in doc, "the docstring must point at the dict that holds the unlink counts"
+    assert "_TREE_SITES" in doc, "the docstring must point at the dict that holds the tree-removal sites"
+    stale = re.findall(r"\b\d+\s+(?:production\s+|tree-removal\s+)?(?:files|calls)\b", doc)
+    assert not stale, f"the docstring restates a count the dicts already hold (drop it, name the dict): {stale}"
 
 
 def test_the_detector_flags_each_shape():
