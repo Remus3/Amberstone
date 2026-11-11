@@ -234,12 +234,20 @@ def log_ds_run(
                      - ``game_id`` keeps its exact old meaning and value, so
                      every existing consumer and every historical row still
                      parse unchanged. Falls back to ``game_id`` when empty.
-        enemy_stats / augments / engine_version / apply_mode_modifiers:
-                     RM-875 item 5 - the inputs needed to RE-RUN the row
-                     (gated row G5-05 CHECK B). Each is written only when the
-                     caller passes it (not None), APPENDED after ``match_key``
-                     in this order, so a caller that passes none of them (ARAM /
-                     SR / Brawl today) writes the exact pre-RM-875 record.
+        enemy_stats: RM-875 item 5 - the enemy-stat dict
+                     (``enemy_stats_summary``) needed to RE-RUN the row (gated
+                     row G5-05 CHECK B). Written only when the caller passes
+                     it (not None), APPENDED after ``match_key`` (first of the
+                     four, in signature order), so a caller that passes none of
+                     them (ARAM / SR / Brawl today) writes the exact
+                     pre-RM-875 record.
+        augments:    RM-875 item 5 - the augment names in effect, same
+                     written-only-when-passed rule as ``enemy_stats``.
+        engine_version: RM-875 item 5 - the DS engine version that produced
+                     the picks, same written-only-when-passed rule.
+        apply_mode_modifiers: RM-875 item 5 - whether the mode modifiers were
+                     applied (None = not recorded), same
+                     written-only-when-passed rule.
 
     Record shape (additive):
         ts / champion / mode / level / owned_items / ds_picks / game_id

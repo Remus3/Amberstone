@@ -10,10 +10,17 @@ Measured 2026-11-09 with ``ruff check --isolated`` (target py39) over every trac
 (production, ``tests/``, ``agents/daemon_slayer`` and ``agents/agent3_testing`` included): 5 findings in 5
 modules. Three are fixed here (core/coaching_timestamps.py ``write_coaching_ts``, core/feature_policy.py
 ``is_allowed``, ops/rc_transactional_deploy.py ``wait_for_heartbeat``: docstring text only, no behaviour
-change). Two stay as the baseline because another lane branch carries unlanded edits to the file (a
+change). Two stayed as the baseline because another lane branch carried unlanded edits to the file (a
 rebase conflict for the merger if this lane touched it too): core/ds_calibration.py ``log_ds_run`` (4
 parameters undescribed) and agents/daemon_slayer/ability_dps.py ``compute_ability_dps`` (17 undescribed;
-the whole Args section is missing, so it is a rewrite, not a gap). The baseline only shrinks.
+the whole Args section is missing, so it is a rewrite, not a gap).
+
+Second slice (S144-P-733, 2026-11-11): no lane branch changes core/ds_calibration.py any more (measured
+``git log main..lane/<x> -- core/ds_calibration.py`` empty for every lane), so ``log_ds_run`` now gives
+``enemy_stats``, ``augments``, ``engine_version`` and ``apply_mode_modifiers`` one Google-style entry each
+(they were one slash-joined entry ruff does not read as four). Docstring text only; ``ast.dump`` equal with
+docstrings blanked. The one row left is ability_dps.py (the ds lane's engine module, a rewrite). The
+baseline only shrinks.
 
 A baseline row that stops offending fails ``test_baseline_is_exact`` until it is dropped; a new finding
 anywhere else fails ``test_no_new_findings``. ``ops/fleet_kit`` (vendored byte-for-byte) is out of scope. The
@@ -39,9 +46,8 @@ pytestmark = pytest.mark.skipif(
 
 _RULE = "D417"
 _OUT_OF_SCOPE = ("ops/fleet_kit/",)
-# file -> finding count that stays (another lane's unlanded edits; module docstring). Only shrinks.
+# file -> finding count that stays (module docstring says why). Only shrinks.
 _BASELINE = {
-    "core/ds_calibration.py": 1,
     "agents/daemon_slayer/ability_dps.py": 1,
 }
 
