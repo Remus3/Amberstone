@@ -110,7 +110,12 @@ class SendErrorScrubTests(unittest.TestCase):
                     and stmt.value.func.value.id == "log")
         logs = [s for s in fn.body if _is_log(s)]
         self.assertEqual(len(logs), 1, ast.unparse(fn))
-        self.assertIn("scrub_log(str(exc))", ast.unparse(logs[0]))
+        # s144 true-audit (S144-T-779 / 780): the cause is rendered by
+        # _cause_text, which caps str(exc) and never raises, and is
+        # scrubbed here at the call site, so the scrub runs on capped text.
+        self.assertIn("scrub_log(_cause_text(exc))", ast.unparse(logs[0]))
+        helper = textwrap.dedent(inspect.getsource(_errors._cause_text))
+        self.assertIn("str(exc)", helper)
         fn.body = [s for s in fn.body if not _is_log(s)]
         code = ast.unparse(fn)
         self.assertNotIn("str(exc)", code)
