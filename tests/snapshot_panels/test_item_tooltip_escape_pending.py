@@ -27,6 +27,14 @@ reached a bubble-phase window listener unconsumed; the next trigger still
 showing a card; the overlay shell (&overlay=1) behaving the same; and, as
 regression guards, a card already up for one icon while the pointer settles
 on another, and the ring's Escape close bringing the card back.
+
+S144-U-380 (S144-U-373 FUTURE 2): every hover goes through _hover, which
+proves the pointer rests on the icon (:hover) after the move. Three pointer
+cases lean on a hover whose card must stay down, which a hover that never
+reached the icon also satisfies: with those hovers parked at (1, 1) instead
+of on the icon, the pointer-settle case, the cancelled half of the
+next-trigger case and the pending-icon half of the shown-card case all
+still passed, on the dashboard and in the overlay shell (6/6).
 """
 
 import json
@@ -132,6 +140,18 @@ def _tab_to(page, n):
     page.keyboard.press("Tab")
 
 
+def _hover(page, n):
+    """Rest the pointer on icon n and prove it is there (S144-U-380).
+
+    locator.hover() checks the hit target at the moment it moves; the :hover
+    read afterwards proves the pointer still rests on the icon, so a case
+    that asserts the card stays down cannot pass on a hover that missed.
+    """
+    icon = page.locator(ICON).nth(n)
+    icon.hover()
+    assert icon.evaluate("el => el.matches(':hover')"), f"the pointer is not on icon {n}"
+
+
 def _wait_shown(page, name):
     page.wait_for_function(
         "(nm) => { const t = document.querySelector('#rc-item-tip');"
@@ -166,7 +186,7 @@ def test_escape_in_the_pointer_settle_cancels_the_card_and_passes_through(am):
     page, errors = am
     names = _names(page)
     assert all(names), names
-    page.locator(ICON).nth(2).hover()
+    _hover(page, 2)
     page.keyboard.press("Escape")
     _assert_stays_down(page, -1)
     assert page.evaluate("() => window.__u365") == [False]
@@ -185,11 +205,11 @@ def test_the_next_trigger_still_shows_a_card(am):
     assert st["active"] == 2 and st["described"][2] == "rc-item-tip", st
     # Pointer: cancelled on icon 0, leaving and re-entering shows it again.
     page.keyboard.press("Shift+Tab")
-    page.locator(ICON).nth(0).hover()
+    _hover(page, 0)
     page.keyboard.press("Escape")
     page.mouse.move(0, 0)
     page.wait_for_timeout(_PAST_SETTLE_MS)
-    page.locator(ICON).nth(0).hover()
+    _hover(page, 0)
     _wait_shown(page, names[0])
 
 
@@ -199,9 +219,9 @@ def test_a_shown_card_with_another_pending_takes_the_escape(am):
     # card goes down, and icon 3's pending show never lands either.
     page, _ = am
     names = _names(page)
-    page.locator(ICON).nth(0).hover()
+    _hover(page, 0)
     _wait_shown(page, names[0])
-    page.locator(ICON).nth(3).hover()
+    _hover(page, 3)
     page.keyboard.press("Escape")
     _assert_stays_down(page, -1)
     assert page.evaluate("() => window.__u365") == [True]

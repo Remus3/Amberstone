@@ -32,6 +32,12 @@ an open ring is not a view change and leaves it open.
 
 The state is read inside a hashchange listener added after main.js wired
 its own, so it runs in the same dispatch right after the view applied.
+
+S144-U-380 (S144-U-373 FUTURE 2): both pointer hovers go through _hover,
+which proves the pointer rests on the icon (:hover) after the move. The
+pending-card case asserts the card never shows, which a hover that never
+reached the icon also satisfies: with that hover parked at (1, 1) instead
+of on the icon it still passed.
 """
 
 import pytest
@@ -85,6 +91,18 @@ def _tip_visible(page):
     )
 
 
+def _hover(page, n):
+    """Rest the pointer on icon n and prove it is there (S144-U-380).
+
+    locator.hover() scrolls the strip in (the dashboard draws it below the
+    fold at 1920x920) and checks the hit target at the moment it moves; the
+    :hover read afterwards proves the pointer still rests on the icon.
+    """
+    icon = page.locator(ICON).nth(n)
+    icon.hover()
+    assert icon.evaluate("el => el.matches(':hover')"), f"the pointer is not on icon {n}"
+
+
 def _return(page):
     page.evaluate("() => { location.hash = '#active-match'; }")
     page.wait_for_function("() => document.body.dataset.view === 'active-match'", timeout=10_000)
@@ -124,7 +142,7 @@ def test_leaving_active_match_hides_the_item_card(mock_server, pw_browser, shown
     ctx, page, errors = _page(pw_browser, mock_server, route)
     try:
         if shown_by == "pointer":
-            page.locator(ICON).nth(2).hover()
+            _hover(page, 2)
         else:
             _focus_icon(page, 2)
         page.wait_for_function(
@@ -156,7 +174,7 @@ def test_a_card_pending_when_the_view_changes_never_shows(mock_server, pw_browse
     # cancels the pending show; this pins that outcome, not the mechanism.
     ctx, page, errors = _open(pw_browser, mock_server)
     try:
-        page.locator(ICON).nth(2).hover()
+        _hover(page, 2)
         assert not _tip_visible(page), "the card showed before the settle; the pin is vacuous"
         page.evaluate("() => { location.hash = '#replay'; }")
         page.wait_for_function("() => document.body.dataset.view === 'replay'", timeout=10_000)
