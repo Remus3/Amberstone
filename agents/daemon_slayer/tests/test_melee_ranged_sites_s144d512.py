@@ -33,12 +33,32 @@ leaf's fail-closed contract. Nothing pinned the rest:
   return is a read is a read (519); a name bound to a numeric literal is a
   literal unless it is a named non-split floor off the 250 / 350 values
   (520); prose pairs read display and multi-word names (521).
-  Still blind, by design: arithmetic on a read (``rng / 2``), a parameter
-  no call in the same module feeds, tuple unpacking, an attribute or
-  imported constant, a negated alias, ``*`` / ``**`` feeds, and
-  number-first prose ("attackrange 125"). Taint is by name, module-wide,
-  so a reused local name fails loudly rather than slipping past. The
-  roster parity tests cover predicate behaviour regardless.
+- S144-D-526..528 (the split row of cycle 1051's non-convergence): a
+  tuple / list assignment pairs slot by slot (526a); ``-CUT`` reads as
+  the literal alias ``CUT``, ``NEG = -CUT`` binds one, and a negated
+  split alias is flagged (526b); ``+ALIAS`` / ``--ALIAS`` are the alias
+  for the operator check (527); any stack of unary signs reads through
+  to the literal or alias under it (528). Per-scope taint (526c) was
+  dropped: a def-local rebinding cannot be proved clean with the
+  scanner's own taint, so a reused name stays tainted module-wide.
+  Still blind, by design: the scanner flags ONLY the shapes the taint
+  and literal rules above name; every other shape is blind, and the
+  examples here are NOT an exhaustive list (S144-D-529). Among others:
+  a name bound to arithmetic on a read (``h = rng / 2``; a comparison
+  written on ``rng / 2`` itself IS flagged), arithmetic on a literal
+  or a split alias (``300 + 50``, ``MELEE_RANGE_CEILING - 1``),
+  augmented assignment (``CUT += 350``, ``r += s['attackrange']``), a
+  name bound to a split alias, plain or negated (``C = MELEE_RANGE_CEILING``,
+  ``NEG = -MELEE_RANGE_CEILING``), a split-alias name rebound to a
+  literal, a literal inside a call or a conditional expression
+  (``float(350)``, ``350 if c else 250``), a parameter no call in the
+  same module feeds, a literal parameter default, a walrus or ``for``
+  target bound to a literal, unpacking anything but a tuple / list
+  display written in the same statement, an attribute or imported
+  constant, ``*`` / ``**`` feeds, and number-first prose
+  ("attackrange 125"). Taint is by name, module-wide, so a reused name
+  fails loudly rather than slipping past. The roster parity tests cover
+  predicate behaviour regardless.
 """
 
 import ast
@@ -198,11 +218,41 @@ def _own_returns(fdef):
         stack.extend(ast.iter_child_nodes(node))
 
 
+def _assign_pairs(target, value):
+    """The (Name target, value) pairs of one assignment (S144-D-526a). A tuple
+    / list target pairs slot by slot with a tuple / list value of the same
+    length, nested to any depth; a starred slot on either side pairs nothing,
+    since its slots no longer line up."""
+    if isinstance(target, ast.Name):
+        yield target, value
+    elif (
+        isinstance(target, (ast.Tuple, ast.List))
+        and isinstance(value, (ast.Tuple, ast.List))
+        and len(target.elts) == len(value.elts)
+        and not any(
+            isinstance(e, ast.Starred) for e in (*target.elts, *value.elts)
+        )
+    ):
+        for t, v in zip(target.elts, value.elts):
+            yield from _assign_pairs(t, v)
+
+
+def _assignments(node):
+    """Every (Name target, value) pair ``node`` binds, if it is an Assign or
+    an AnnAssign with a value."""
+    if isinstance(node, ast.Assign):
+        for t in node.targets:
+            yield from _assign_pairs(t, node.value)
+    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        yield from _assign_pairs(node.target, node.value)
+
+
 def _taint(tree):
     """Names holding an attackrange value and helpers returning one, iterated
-    to a fixed point (S144-D-517..519): an assignment or walrus from a read,
-    a parameter some call in the module feeds a read (by slot or keyword),
-    and a function whose own return is a read."""
+    to a fixed point (S144-D-517..519): an assignment or walrus from a read
+    (slot by slot for a tuple, S144-D-526a), a parameter some call in the
+    module feeds a read (by slot or keyword), and a function whose own
+    return is a read."""
     defs = {}
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -217,12 +267,8 @@ def _taint(tree):
             return _is_direct_read(v, names, rd)
 
         for node in ast.walk(tree):
-            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
-                if read(node.value):
-                    targets = (
-                        node.targets if isinstance(node, ast.Assign) else [node.target]
-                    )
-                    tainted.update(t.id for t in targets if isinstance(t, ast.Name))
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                tainted.update(t.id for t, v in _assignments(node) if read(v))
             elif isinstance(node, ast.NamedExpr) and read(node.value):
                 tainted.add(node.target.id)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -250,12 +296,22 @@ def _taint(tree):
             return frozenset(tainted), frozenset(readers)
 
 
-def _num_value(node):
-    """The value of a non-zero numeric literal (``350``, ``-350.0``), else None."""
+def _unneg(node):
+    """(sign, operand) under any stack of unary ``-`` / ``+`` around ``node``
+    (S144-D-526b, S144-D-528: ``--CUT`` is ``CUT``, ``+-CUT`` is ``-CUT``),
+    else (1, node)."""
     sign = 1
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
-        sign = -1 if isinstance(node.op, ast.USub) else 1
+    while isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        if isinstance(node.op, ast.USub):
+            sign = -sign
         node = node.operand
+    return sign, node
+
+
+def _num_value(node):
+    """The value of a non-zero numeric literal under any unary signs (``350``,
+    ``-350.0``, ``--350``), else None."""
+    sign, node = _unneg(node)
     if (
         isinstance(node, ast.Constant)
         and isinstance(node.value, (int, float))
@@ -268,25 +324,22 @@ def _num_value(node):
 
 def _literal_names(tree) -> dict:
     """name -> every numeric literal it is bound to anywhere in ``tree``,
-    through name-to-name aliases (S144-D-520). Split aliases are excluded:
-    ``test_aliases_are_the_leaf_constant`` owns them."""
+    through name-to-name aliases (S144-D-520), tuple slots (S144-D-526a) and
+    negated aliases (``NEG = -CUT``, S144-D-526b). Split aliases are
+    excluded: ``test_aliases_are_the_leaf_constant`` owns them."""
     out = {}
     while True:
         before = sum(len(v) for v in out.values())
         for node in ast.walk(tree):
-            if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
-                continue
-            value = _num_value(node.value)
-            values = (
-                {value} if value is not None
-                else set(out.get(node.value.id, ()))
-                if isinstance(node.value, ast.Name) else set()
-            )
-            if not values:
-                continue
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            for t in targets:
-                if isinstance(t, ast.Name) and t.id not in _SPLIT_NAMES:
+            for t, v in _assignments(node):
+                value = _num_value(v)
+                sign, base = _unneg(v)
+                values = (
+                    {value} if value is not None
+                    else {sign * x for x in out.get(base.id, ())}
+                    if isinstance(base, ast.Name) else set()
+                )
+                if values and t.id not in _SPLIT_NAMES:
                     out.setdefault(t.id, set()).update(values)
         if sum(len(v) for v in out.values()) == before:
             return out
@@ -313,15 +366,25 @@ def _violations(source: str) -> list:
     for cmp in _attackrange_compares(tree):
         operands = [cmp.left, *cmp.comparators]
         for o in operands:
+            # S144-D-526b: ``-CUT`` reads as ``CUT``; a negated split alias
+            # flips the side, and the canonical shape never negates one.
+            sign, base = _unneg(o)
             if _num_value(o) is not None:
                 out.append((cmp.lineno, "numeric literal", ast.unparse(cmp)))
-            elif isinstance(o, ast.Name) and o.id in literals:
-                exempt = o.id in _NON_SPLIT_FLOORS and not (
-                    {abs(v) for v in literals[o.id]} & _OLD_SPLITS
+            elif isinstance(base, ast.Name) and base.id in literals:
+                exempt = base.id in _NON_SPLIT_FLOORS and not (
+                    {abs(v) for v in literals[base.id]} & _OLD_SPLITS
                 )
                 if not exempt:
                     out.append((cmp.lineno, "literal alias", ast.unparse(cmp)))
-        names = {o.id for o in operands if isinstance(o, ast.Name)}
+            elif sign == -1 and isinstance(base, ast.Name) and base.id in _SPLIT_NAMES:
+                out.append((cmp.lineno, "negated alias", ast.unparse(cmp)))
+        # S144-D-527: ``+ALIAS`` and ``--ALIAS`` are the alias itself, so the
+        # operator check reads through them.
+        names = {
+            base.id for sign, base in map(_unneg, operands)
+            if sign == 1 and isinstance(base, ast.Name)
+        }
         if names & _SPLIT_NAMES:
             for op in cmp.ops:
                 if not isinstance(op, (ast.GtE, ast.Lt)):
@@ -639,6 +702,119 @@ class ScannerBlindSpotsS144D517(unittest.TestCase):
              ("DrMundo", 125), ("Yasuo", 175), ("Yone", 175),
              ("Viktor", 525), ("MonkeyKing", 175)],
         )
+
+
+class ScannerSplitRowS144D526(unittest.TestCase):
+    """S144-D-526..528: the split row of the cycle 1051 non-convergence."""
+
+    def _assert_flags(self, bad):
+        for source, kinds in bad.items():
+            with self.subTest(source=source):
+                found = _violations(source)
+                self.assertEqual([v[1] for v in found], kinds, found)
+
+    def _assert_clean(self, good):
+        for source in good:
+            with self.subTest(source=source):
+                self.assertEqual(_violations(source), [])
+
+    def test_s144d526a_tuple_unpacking_pairs_each_slot(self):
+        self._assert_flags({
+            "a, b = s['attackrange'], 1\nx = a < 350\n": ["numeric literal"],
+            "[a, (b, c)] = 1, (2, s.get('attackrange'))\nx = c >= 250\n":
+                ["numeric literal"],
+            "LO, HI = 125, 350\nx = float(s['attackrange']) < HI\n":
+                ["literal alias"],
+            "a, b = s['attackrange'], 1\nx = a <= MELEE_RANGE_CEILING\n": ["LtE"],
+        })
+
+    def test_s144d526a_other_slots_and_unpaired_shapes_stay_clean(self):
+        self._assert_clean([
+            "a, b = s['attackrange'], 1\nx = b < 350\n",
+            "LO, HI = 125, 350\nx = float(s['attackrange']) >= MELEE_RANGE_CEILING"
+            "\ny = LO < 2\n",
+            "a, *b = s['attackrange'], 1, 2\nx = b < 350\n",
+        ])
+
+    def test_s144d526b_a_negated_alias_is_flagged(self):
+        self._assert_flags({
+            "CUT = 350\nar = s['attackrange']\nx = ar > -CUT\n": ["literal alias"],
+            "CUT = 350\nNEG = -CUT\nx = float(s['attackrange']) > NEG\n":
+                ["literal alias"],
+            "ar = s['attackrange']\nx = -ar <= -MELEE_RANGE_CEILING\n":
+                ["negated alias"],
+            "x = -float(s['attackrange']) > -_RANGED_ATTACK_RANGE\n":
+                ["negated alias"],
+        })
+
+    def test_s144d526b_the_negated_non_split_floor_passes(self):
+        self._assert_clean([
+            "RANGED_MARKSMAN_RANGE_FLOOR = 500\nar = s['attackrange']\n"
+            "x = -ar <= -RANGED_MARKSMAN_RANGE_FLOOR\n",
+        ])
+
+    def test_s144d527_a_unary_plus_split_alias_is_the_alias(self):
+        self._assert_flags({
+            "ar = s['attackrange']\nx = ar <= +MELEE_RANGE_CEILING\n": ["LtE"],
+            "x = float(s['attackrange']) > --_RANGED_ATTACK_RANGE\n": ["Gt"],
+            "ar = s['attackrange']\nx = ar >= +-MELEE_RANGE_CEILING\n":
+                ["negated alias"],
+        })
+        self._assert_clean([
+            "ar = s['attackrange']\nx = ar >= +MELEE_RANGE_CEILING\n",
+            "ar = s['attackrange']\nx = ar < --MELEE_RANGE_CEILING\n",
+        ])
+
+    def test_s144d528_nested_signs_read_through_to_the_literal(self):
+        self._assert_flags({
+            "ar = s['attackrange']\nx = ar < --350\n": ["numeric literal"],
+            "ar = s['attackrange']\nx = ar > +-250.0\n": ["numeric literal"],
+            "CUT = 350\nar = s['attackrange']\nx = ar > --CUT\n": ["literal alias"],
+            "CUT = 350\nNEG = -(-CUT)\nx = float(s['attackrange']) > NEG\n":
+                ["literal alias"],
+        })
+        self._assert_clean([
+            "RANGED_MARKSMAN_RANGE_FLOOR = 500\nar = s['attackrange']\n"
+            "x = ar >= --RANGED_MARKSMAN_RANGE_FLOOR\n",
+            "ar = s['attackrange']\nx = ar > --0\n",
+        ])
+
+    def test_s144d526_a_reused_name_keeps_the_module_wide_verdict(self):
+        # S144-D-526c was dropped (cycle 1052 verifier round 1): a def-local
+        # rebinding cannot be proved clean with the scanner's own taint, so a
+        # name tainted anywhere in the module stays tainted everywhere and
+        # fails loudly. These pin that, including the round's counterexamples
+        # where the rebinding really does carry the attackrange value.
+        # ``r = 5`` also makes ``r`` a literal name, hence the alias row.
+        both = ["literal alias", "numeric literal"]
+        self._assert_flags({
+            "def a(s):\n    r = s['attackrange']\n    return r\n"
+            "def b():\n    r = 5\n    return r < 10\n": both,
+            "r = s['attackrange']\ndef f():\n    r = 5\n    return r < 350\n": both,
+            # closure: no local binding
+            "r = s['attackrange']\ndef f():\n    return r < 350\n":
+                ["numeric literal"],
+            # global
+            "r = s['attackrange']\ndef f():\n    global r\n    r = 5\n"
+            "    return r < 350\n": both,
+            # nonlocal rebinding from a nested def
+            "def g(s):\n    r = 5\n    def f():\n        nonlocal r\n"
+            "        r = s['attackrange']\n    f()\n    return r < 350\n": both,
+            # walrus in a comprehension binds the enclosing def
+            "def f(s):\n    r = 5\n    [(r := s['attackrange']) for _ in s]\n"
+            "    return r < 350\n": both,
+            # a default is evaluated outside the def
+            "r = s['attackrange']\ndef f(x=r < 350):\n    r = 5\n": both,
+            # a class body
+            "r = s['attackrange']\nclass C:\n    r = 5\n    x = r < 350\n": both,
+            # the value reaches the rebinding by a path the taint cannot see
+            "KEY = 'attackrange'\nr = s['attackrange']\ndef f(s):\n"
+            "    r = s[KEY]\n    return r < 350\n": ["numeric literal"],
+            "r = s['attackrange']\ndef g(s):\n    return round(s['attackrange'])\n"
+            "def f(s):\n    r = g(s)\n    return r < 350\n": ["numeric literal"],
+            "r = s['attackrange']\nclass C:\n    def m(self, s):\n"
+            "        r = self.val\n        return r < 350\n": ["numeric literal"],
+        })
 
 
 class SplitConsumerCommentsS144D515(unittest.TestCase):
