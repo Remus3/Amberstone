@@ -1,84 +1,70 @@
 """
-core/theme.py - Shared visual constants for all Amberstone UI.
+core/theme.py - mode constants shared with the frozen app/ package.
 
-Single source of truth for colors, fonts, zone geometry, and grade colors.
-Import from here instead of defining constants in each panel file.
+Two names, each with a measured reader:
+
+  EXCLUDED_MODES  app/_game_lifecycle.py on_game_end: ``gm not in
+                  EXCLUDED_MODES`` decides whether a finished game's
+                  performance rating is saved. ``gm`` is the raw Live Client
+                  ``gameMode`` (game_reader/snapshot_normalizer.py stores it
+                  unconverted) and the test runs OUTSIDE any try, so membership
+                  here must never raise.
+  TAB_COLORS      pinned by tests/test_state_builder_jade_mode_file.py (RM-141:
+                  no jade tab until a live game proves the mode).
+
+Both are immutable: a module constant is process-wide state, and this module
+is in ops/rc_dev_runtime.py SAFE_RELOAD_MODULES.
+
+s144 true-audit (S144-T-1264): the module used to call itself the single
+source of truth for colors, fonts, zone geometry and grade colors. It defined
+no fonts; its GRADE_COLORS disagreed with the one the rating pipeline renders
+(performance_tracker.GRADE_COLORS); and every other color / zone constant had
+no reader (the tkinter panels that used them, ui/, are gone). Those names were
+removed. Dashboard colors live in web/css.
 """
+from __future__ import annotations
 
-# -- Background / Frame -------------------------------------------------------
-BG = "#0b0b12"
-BG_SECTION = "#111119"
-BG_FIELD = "#16161f"
-BORDER = "#252535"
+from types import MappingProxyType
 
-# -- Text colors --------------------------------------------------------------
-LABEL_COLOR = "#9090aa"
-DIM_TEXT = "#888898"
-MODE_INDICATOR_COLOR = "#333345"
+# -- Excluded game modes (no performance rating saved) ------------------------
 
-# -- Field-specific accent colors ---------------------------------------------
-FIELD_COLORS = {
-    "immediate":  "#ff6b4a",
-    "next":       "#4a9eff",
-    "fight_rule": "#ffa84a",
-    "wave":       "#3ddba8",
-    "objective":  "#c77dff",
-    "reset_item": "#a8c023",
-    "risk":       "#ff4a6a",
-    "map":        "#6a8cbb",
-    "log":        "#667799",
-    "pregame":    "#c8c8d8",
-    "stat_value": "#d0d0e0",
-    "action":     "#ff2244",
-    "clock":      "#ffdd00",
-    "winpct":     "#aaffcc",
-}
+_EXCLUDED_PREFIXES = ("TUTORIAL", "PRACTICE")
 
-# -- Ally / Enemy / Time tag colors -------------------------------------------
-ALLY_COLOR = "#44ff88"
-ENEMY_COLOR = "#ff4444"
-TIME_COLOR = "#ffdd00"
-ITEM_COLOR = "#4ab0ff"
 
-# -- Zone geometry (1920x1080 desktop, 100% DPI) -----------------------------
-# Game client: 1600x900 at (0,0). Right panel: 320px wide.
-# Bottom strip: 160px tall from y=900 (League bottom edge) to y=1060.
-# Taskbar: bottom 40px (y=1040->1080).
+class _ExcludedModes(frozenset):
+    """The canonical upper-case mode names, with a membership test that
+    applies performance_tracker.is_valid_match's mode rule and never raises.
 
-GAME_ZONES = {
-    "bottom":    {"x": 0,    "y": 900, "w": 1600, "h": 160},  # flush with League 1600x900 bottom
-    "right_top": {"x": 1600, "y": 0,   "w": 320,  "h": 520},
-    "right_bot": {"x": 1600, "y": 520, "w": 320,  "h": 520},
-}
+    ``mode in EXCLUDED_MODES`` is True iff ``mode`` is text whose upper-case
+    form is a member or starts with TUTORIAL / PRACTICE - the same rule as
+    the authoritative gate (no strip, as there). Anything that is not text is
+    NOT excluded, so save_rating (which the caller wraps in a try) decides,
+    as it already did for None. S144-T-1262: a container gameMode used to
+    raise TypeError (unhashable) here and abort on_game_end before the
+    coaching fields were blanked; S144-T-1263: the case / prefix rule used to
+    differ from the gate's.
+    """
 
-CLIENT_ZONES = {
-    "main": {"x": 800, "y": 900, "w": 480, "h": 148},  # below League 900px bottom
-}
+    __slots__ = ()
 
-# -- Grade colors (F->S) ------------------------------------------------------
-GRADE_COLORS = {
-    "S":  "#ffdd00",
-    "A":  "#44ff88",
-    "B":  "#4a9eff",
-    "C":  "#c8c8d8",
-    "D":  "#ff8844",
-    "F":  "#ff4444",
-}
+    def __contains__(self, mode: object) -> bool:
+        if not isinstance(mode, str):
+            return False
+        folded = mode.upper()
+        return frozenset.__contains__(self, folded) or folded.startswith(_EXCLUDED_PREFIXES)
 
-# -- Tab colors for ClientPanel -----------------------------------------------
-TAB_COLORS = {
+
+EXCLUDED_MODES = _ExcludedModes({
+    "PRACTICETOOL", "TUTORIAL",
+    "TUTORIAL_MODULE_1", "TUTORIAL_MODULE_2", "TUTORIAL_MODULE_3",
+})
+
+# -- Tab colors per mode (read-only, S144-T-1265) -----------------------------
+
+TAB_COLORS = MappingProxyType({
     "ARAM":  "#44FF88",
     "SR":    "#4A9EFF",
     "ARENA": "#FFA84A",
     "BRAWL": "#FF4A6A",
     "TFT":   "#FFD700",
-}
-TAB_BG = "#2a2a38"
-TAB_BORDER = "#3a3a4a"
-TAB_ACTIVE_BG = "#3a3a4a"
-
-# -- Excluded game modes (no rating saved) ------------------------------------
-EXCLUDED_MODES = {
-    "PRACTICETOOL", "TUTORIAL",
-    "TUTORIAL_MODULE_1", "TUTORIAL_MODULE_2", "TUTORIAL_MODULE_3",
-}
+})

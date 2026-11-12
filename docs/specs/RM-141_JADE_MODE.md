@@ -162,7 +162,7 @@ MODE_POLICY_MAP.
   - dashboard/_state_builder.py:467 - minimap_rect gated to
     ("sr","aram","brawl"). LEAVE IT. Map 453 has no grid.
   - dashboard/_state_builder.py:504 - ZOI gated to ("sr","aram"). LEAVE IT.
-  - core/theme.py:69 TAB_COLORS - no jade entry until a live game proves the
+  - core/theme.py TAB_COLORS - no jade entry until a live game proves the
     tab is reachable.
   - core/coach_registry.py - see 1.4.
 S1's test must PIN these absences so a later slice cannot quietly add them.
