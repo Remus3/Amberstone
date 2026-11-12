@@ -19,10 +19,18 @@ accepts and IGNORES it so the call-site wiring lands now.
 FAIL-SOFT CONTRACT: ``build_macro_context`` never raises on any input
 (bad numerics, unknown mode, malformed enemies/events/lead) - it degrades
 to defaults, matching the ``core.zoi_influence`` pure-module pattern.
+Degradation is PER FIELD: one unusable value (a non-finite or oversize
+number, a non-str name or zone) becomes that field's "no reading" and the
+rest of the snapshot survives. Every number in the context is finite, so
+it always serializes as strict JSON. The last-resort fallback names NO
+mode (no rule registry can run on it) and logs one throttled WARNING
+naming the exception class (S144-T-1054..1057, s144 true-audit cycle 349).
 """
 from __future__ import annotations
 
+import logging
 import math
+import time
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -43,6 +51,31 @@ from core.event_callouts import (
 from core.lead_projection import phase_for
 
 _LEAD_STATES = ("ahead", "even", "behind")
+
+_log = logging.getLogger(__name__)
+
+# Throttle for the fallback WARNING: at most one per window. The builder runs
+# on every live SR coaching tick, so an unthrottled log would flood logs/.
+_WARN_EVERY_S = 300.0
+_last_warn_at: Optional[float] = None
+
+
+def _warn_fallback(where: str, exc: BaseException) -> None:
+    """Throttled WARNING for a never-raises fallback (S144-T-1055).
+
+    Names the exception CLASS only - never its message, which could carry
+    payload text - and never raises (a broken log sink is swallowed).
+    """
+    global _last_warn_at  # noqa: PLW0603 - the one throttle stamp
+    try:
+        now = time.monotonic()
+        if _last_warn_at is not None and now - _last_warn_at < _WARN_EVERY_S:
+            return
+        _last_warn_at = now
+        _log.warning("macro context %s failed (%s); degraded to defaults",
+                     where, type(exc).__name__)
+    except Exception:  # noqa: BLE001, S110 - a log failure must not raise
+        pass
 
 
 @dataclass(frozen=True)
@@ -70,11 +103,17 @@ class MacroContext:
 
     def missing_enemies(self, min_missing_s: float = 0.0) -> tuple:
         """Enemies MIA for at least ``min_missing_s``: alive, not visible,
-        with a numeric missing-duration. Fail-soft () on bad threshold."""
-        try:
-            floor = float(min_missing_s)
-        except (TypeError, ValueError):
-            floor = 0.0
+        with a numeric missing-duration. Fail-soft () on bad threshold.
+
+        A bad threshold is anything but a finite real number (a string,
+        None, bool, NaN, +/-Infinity, an int too large for a float): it
+        claims NOBODY is missing rather than everybody. A string used to
+        read as 0.0 (every MIA enemy) and an oversize int raised
+        OverflowError (S144-T-1056).
+        """
+        floor = _coerce_float(min_missing_s)
+        if floor is None:
+            return ()
         return tuple(
             e for e in self.enemies
             if not e.is_dead and not e.visible
@@ -83,13 +122,41 @@ class MacroContext:
 
 
 def _coerce_float(value: object) -> Optional[float]:
-    """Numeric -> float, everything else (incl. bool/NaN) -> None."""
+    """Finite real number -> float; everything else -> None.
+
+    None for a non-number, a bool (an int subclass, never a reading), NaN,
+    +/-Infinity, and an int too large for a float. Only NaN used to be
+    rejected: Infinity passed straight through, and ``float(10 ** 400)``
+    raised OverflowError out of the builder so the catch-all dropped the
+    WHOLE context for one bad field (S144-T-1054, S144-T-1055).
+    """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    f = float(value)
-    if math.isnan(f):  # NaN
+    try:
+        f = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(f):
         return None
     return f
+
+
+def _missing_s(value: object) -> Optional[float]:
+    """A missing-for duration: a finite, NON-NEGATIVE number of seconds, or
+    None. A negative duration is not a fog state; it used to be stored and
+    then counted as MIA under any negative threshold (S144-T-1054)."""
+    f = _coerce_float(value)
+    if f is None or f < 0.0:
+        return None
+    return f
+
+
+def _text(value: object) -> str:
+    """A str field verbatim, anything else -> "". ``str()`` of a list or a
+    dict is its repr, and the gank-zone test is a substring match, so a
+    ``["river"]`` zone used to read as the river zone "['river']"
+    (S144-T-1057)."""
+    return value if isinstance(value, str) else ""
 
 
 def _enemy_fog(entry: object) -> Optional[EnemyFog]:
@@ -97,11 +164,11 @@ def _enemy_fog(entry: object) -> Optional[EnemyFog]:
     if not isinstance(entry, dict):
         return None
     return EnemyFog(
-        champion=str(entry.get("champion") or ""),
+        champion=_text(entry.get("champion")),
         visible=bool(entry.get("visible")),
         is_dead=bool(entry.get("is_dead")),
-        missing_for_s=_coerce_float(entry.get("missing_for_s")),
-        last_seen_zone=str(entry.get("last_seen_zone") or ""),
+        missing_for_s=_missing_s(entry.get("missing_for_s")),
+        last_seen_zone=_text(entry.get("last_seen_zone")),
     )
 
 
@@ -127,13 +194,15 @@ def _next_spawn_eta(objective_events: object, game_time_s: float, *,
                     elemental_only: bool = False) -> Optional[float]:
     """Seconds until the next spawn of ``name`` (same last-kill + respawn
     math as event_callouts._dynamic_epic_callouts / the decision detector).
-    Negative = the spawn time is already past. None only on internal error."""
+    Negative = the spawn time is already past. None on internal error
+    (logged once per throttle window) or a non-finite result."""
     try:
         last = _last_kill_t(objective_events, name=name,
                             elemental_only=elemental_only)
         base = first_at if last is None else last + respawn
-        return base - game_time_s
-    except Exception:  # noqa: BLE001 - fail-soft contract
+        return _coerce_float(base - game_time_s)
+    except Exception as exc:  # noqa: BLE001 - fail-soft contract
+        _warn_fallback("spawn eta", exc)
         return None
 
 
@@ -146,7 +215,8 @@ def build_macro_context(mode: object, game_time_s: object, *,
 
     Args:
         mode: mode spelling ("sr"/"SR"/"CLASSIC"/"aram"/...); coerced str.
-        game_time_s: game clock seconds; bad input -> 0.0.
+        game_time_s: game clock seconds; bad input (non-number, bool,
+            negative, non-finite, too large for a float) -> 0.0.
         enemies: vision_state["enemies"] dict OR the compact fog list the
             dashboard resolver stamps (gs["fog_enemies"]).
         objective_events: dashboard/_liveclient objective_events rows
@@ -180,5 +250,9 @@ def build_macro_context(mode: object, game_time_s: object, *,
                 objective_events, gt, name="baron",
                 first_at=SR_BARON_FIRST_S, respawn=SR_BARON_RESPAWN_S),
         )
-    except Exception:  # noqa: BLE001 - fail-soft contract, never raise
-        return MacroContext()
+    except Exception as exc:  # noqa: BLE001 - fail-soft contract, never raise
+        # Mode "" names no registry, so no macro rule can run on a snapshot
+        # this builder could not read. The bare MacroContext() default used
+        # to claim mode "sr" whatever mode was asked for (S144-T-1055).
+        _warn_fallback("build", exc)
+        return MacroContext(mode="")
