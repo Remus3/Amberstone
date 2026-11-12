@@ -105,7 +105,8 @@ test("an unlanded cell renders the single-hyphen no-data sentinel", () => {
   // S144-U-391: the painted "-" is aria-hidden; the reader hears the
   // visually hidden "not available" beside it instead.
   assert.match(el.innerHTML, /class="dsm-grid-verdict" aria-hidden="true">-</, "missing the - sentinel");
-  assert.match(el.innerHTML, /class="dsm-grid-champ">Kaisa<\/span><span class="dsm-sr">not available</,
+  // S144-U-394: the lane row (fullRoster()[0]) says "lane opponent" first.
+  assert.match(el.innerHTML, /class="dsm-grid-champ">Kaisa<\/span><span class="dsm-sr">lane opponent<\/span><span class="dsm-sr">not available</,
                "a pending row must say 'not available' after its champion");
   assert.match(el.innerHTML, /is-empty/, "no-data cells need the is-empty hook");
 });
@@ -248,7 +249,8 @@ test("an unresolved champion paints its - but is read as 'unknown champion'", ()
   const dash = '<span aria-hidden="true">-</span><span class="dsm-sr">unknown champion</span>';
   assert.ok(el.innerHTML.includes(`dsm-head-sub">Jinx vs ${dash}</span>`),
             "the pending head must hide its - and say 'unknown champion'");
-  assert.ok(el.innerHTML.includes(`dsm-grid-champ">${dash}</span><span class="dsm-sr">not available`),
+  const lane = '<span class="dsm-sr">lane opponent</span>';  // S144-U-394
+  assert.ok(el.innerHTML.includes(`dsm-grid-champ">${dash}</span>${lane}<span class="dsm-sr">not available`),
             "the row must hide its - champion and say 'unknown champion not available'");
   assert.ok(!/dsm-grid-champ">-</.test(el.innerHTML), "a bare - champion is read aloud");
   assert.ok(!/vs -</.test(el.innerHTML), "a bare - opponent is read aloud");
@@ -264,6 +266,22 @@ test("_severity bins an absent payload as unknown, never as a favorable read", (
 test("_gridHtml keeps every row it is handed", () => {
   const html = _gridHtml(fullRoster());
   assert.strictEqual(countCells(html), 5);
+});
+
+// S144-U-394: the list is named by the title it paints, the painted title is
+// read once (aria-hidden), and only a role-matched lane row says it is the
+// lane opponent; a role-less grid makes no lane claim and says none.
+test("the enemy list is named by its title and the lane row says so", () => {
+  const html = _gridHtml(fullRoster());
+  assert.match(html, /<div class="dsm-grid-title" aria-hidden="true">Enemy team - lane opponent marked<\/div>/);
+  assert.match(html, /<ul class="dsm-grid-list" aria-label="Enemy team - lane opponent marked">/);
+  assert.strictEqual((html.match(/>lane opponent</g) || []).length, 1);
+  assert.match(html, /dsm-grid-cell[^"]* is-lane[^"]*"><span class="dsm-grid-role">BOT<\/span><span class="dsm-grid-champ">Kaisa<\/span><span class="dsm-sr">lane opponent</);
+  const roleless = fullRoster().map((c) => ({ ...c, role: "" }));
+  const flat = _gridHtml(roleless);
+  assert.match(flat, /<ul class="dsm-grid-list" aria-label="Enemy team">/);
+  assert.match(flat, /<div class="dsm-grid-title" aria-hidden="true">Enemy team<\/div>/);
+  assert.ok(!flat.includes("lane opponent"), "a role-less grid claims no lane opponent");
 });
 
 // S144-U-393: names are display names off CHAMPS.nameById; a cut name is cut

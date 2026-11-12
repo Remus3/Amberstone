@@ -83,6 +83,7 @@ _READ = """() => {
     })(),
     rows: [...card.querySelectorAll('.dsm-grid-cell')].map((li) => ({
       empty: li.classList.contains('is-empty'),
+      lane: li.classList.contains('is-lane'),
       h: li.getBoundingClientRect().height,
       sr: li.querySelectorAll('.dsm-sr').length,
       hidden: li.querySelectorAll('[aria-hidden="true"]').length,
@@ -165,8 +166,8 @@ def _render(pw_browser, mock_server, mode: str) -> dict:
 
 
 _ARENA = "\n".join([
-    f"- text: DS matchup Jinx vs Garen {_SR} Enemy team",
-    "- list:",
+    f"- text: DS matchup Jinx vs Garen {_SR}",
+    '- list "Enemy team":',
     f"  - listitem: Garen {_SR}",
     f"  - listitem: Lulu {_SR}",
     f"  - listitem: Yasuo {_SR}",
@@ -183,12 +184,11 @@ _SR_TREE = "\n".join([
     "- text: DS matchup Jinx vs Kai'Sa BOT lane EVEN",
     f"- img \"{_EVEN}. Jinx's combo removes 50% of Kai'Sa's health;"
     " Kai'Sa's combo removes 50% of Jinx's health\"",
-    "- text: Enemy team - lane opponent marked",
-    "- list:",
+    '- list "Enemy team - lane opponent marked":',
     "  - listitem: TOP Teemo ALL IN Jinx's swing 62%, favours Jinx",
     f"  - listitem: JNG Elise {_SR}",
     f"  - listitem: MID Ekko EVEN {_EVEN}",
-    f"  - listitem: BOT Kai'Sa EVEN {_EVEN}",
+    f"  - listitem: BOT Kai'Sa lane opponent EVEN {_EVEN}",
     f"  - listitem: SUP Blitzcrank EVEN {_EVEN}",
 ])
 
@@ -247,10 +247,13 @@ def test_the_spoken_words_are_drawn_nowhere_and_only_where_data_is_absent(
         mode, rendered, pw_browser, mock_server):
     got = _get(rendered, pw_browser, mock_server, mode)
     absent = [s for s in got["srs"] if s["text"] == _SR]
-    # S144-U-392: the only other spoken words are a landed row's swing words.
-    swings = [s for s in got["srs"] if s["text"] != _SR]
+    # S144-U-392: the only other spoken words are a landed row's swing words
+    # and (S144-U-394) the one "lane opponent" mark of a role-matched grid.
+    lane = [s for s in got["srs"] if s["text"] == "lane opponent"]
+    swings = [s for s in got["srs"] if s["text"] not in (_SR, "lane opponent")]
     assert len(absent) == (6 if mode == "arena" else 1), got["srs"]
     assert len(swings) == (0 if mode == "arena" else 4), got["srs"]
+    assert len(lane) == (0 if mode == "arena" else 1), got["srs"]
     for s in got["srs"]:
         assert not s["hidden"], s
         assert (s["w"], s["h"]) == (1, 1), s
@@ -264,8 +267,9 @@ def test_the_spoken_words_are_drawn_nowhere_and_only_where_data_is_absent(
     for r in pending:
         assert (r["sr"], r["hidden"]) == (1, 2), r
     for r in landed:
-        # The painted swing pct is hidden beside its spoken swing words.
-        assert (r["sr"], r["hidden"]) == (1, 1), r
+        # The painted swing pct is hidden beside its spoken swing words; the
+        # lane row also carries its "lane opponent" mark (S144-U-394).
+        assert (r["sr"], r["hidden"]) == ((2 if r["lane"] else 1), 1), r
     # The words never change a row's height: pending and landed rows match.
     assert len({r["h"] for r in got["rows"]}) == 1, got["rows"]
     if mode == "arena":

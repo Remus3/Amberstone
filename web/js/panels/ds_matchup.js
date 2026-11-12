@@ -454,6 +454,9 @@ function _gridHtml(grid) {
     // champion followed by "not available" instead of "Garen - -".
     const hide = ok ? "" : ` aria-hidden="true"`;
     const sr = ok ? "" : `<span class="dsm-sr">${_SR_ABSENT}</span>`;
+    // S144-U-394: the title promises "lane opponent marked"; the tint is the
+    // mark a sighted user gets, this hidden word is the one a reader hears.
+    const laneSr = lane ? `<span class="dsm-sr">lane opponent</span>` : "";
     // S144-U-392: a landed row paints "62%" but says whose swing it is and
     // who it favours ("Jinx's swing 62%, favours Jinx"), once.
     const swingSr = ok
@@ -465,6 +468,7 @@ function _gridHtml(grid) {
       `<li class="dsm-grid-cell dsm-sev-${sev}${lane}${empty}">`
       + `<span class="dsm-grid-role">${_esc(role)}</span>`
       + `<span class="dsm-grid-champ">${nm}</span>`
+      + laneSr
       + sr
       + `<span class="dsm-grid-verdict"${hide}>${verdict}</span>`
       + `<span class="dsm-grid-swing" aria-hidden="true">${swing}</span>`
@@ -475,10 +479,14 @@ function _gridHtml(grid) {
   const title = roleMatched
     ? "Enemy team - lane opponent marked"
     : "Enemy team";
+  // S144-U-394: the list is named by the title it paints (an aria-label, not
+  // an id reference: the card can mount in more than one block), and the
+  // painted title is aria-hidden so a reader hears it once, as the list's
+  // name, not again as loose text run on after the notes.
   return (
     `<div class="dsm-grid">`
-    + `<div class="dsm-grid-title">${title}</div>`
-    + `<ul class="dsm-grid-list">${rows}</ul>`
+    + `<div class="dsm-grid-title" aria-hidden="true">${title}</div>`
+    + `<ul class="dsm-grid-list" aria-label="${title}">${rows}</ul>`
     + `</div>`
   );
 }

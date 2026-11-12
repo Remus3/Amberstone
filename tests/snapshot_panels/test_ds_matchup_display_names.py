@@ -94,8 +94,9 @@ def test_the_live_card_paints_and_speaks_kaisa_as_kai_sa(
     assert not errors, errors[:3]
     assert "- text: DS matchup Jinx vs Kai'Sa BOT lane TRADE" in aria, aria
     assert "Jinx's combo removes 55% of Kai'Sa's health;" in aria, aria
-    assert ("  - listitem: BOT Kai'Sa TRADE Jinx's swing 55%, favours Jinx"
-            in aria), aria
+    # S144-U-394: the lane row says it is the lane opponent.
+    assert ("  - listitem: BOT Kai'Sa lane opponent TRADE Jinx's swing 55%,"
+            " favours Jinx" in aria), aria
     assert "Kaisa" not in aria, aria
     assert ends == ["Jinx 55% removed", "30% removed Kai'Sa"], ends
 
@@ -155,7 +156,8 @@ def test_a_cut_name_is_cut_on_a_word_and_spoken_whole(
                            "K'Sante"], got
     rows = [ln.strip() for ln in aria.splitlines() if "listitem:" in ln]
     assert rows == [
-        "- listitem: TOP Dr. Mundo TRADE Wukong's swing 55%, favours Wukong",
+        "- listitem: TOP Dr. Mundo lane opponent TRADE Wukong's swing 55%,"
+        " favours Wukong",
         "- listitem: MID Twisted Fate ALL IN Wukong's swing 70%,"
         " favours Wukong",
         "- listitem: JNG Nunu & Willump EVEN Wukong's swing 50%, even",

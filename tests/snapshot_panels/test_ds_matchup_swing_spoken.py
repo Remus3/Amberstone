@@ -194,12 +194,12 @@ _ROW_WORDS = {
 _TREE = "\n".join([
     "- text: DS matchup Jinx vs Kai'Sa BOT lane TRADE",
     f'- img "{_BAR}"',
-    "- text: Jinx lands full combo Enemy team - lane opponent marked",
-    "- list:",
+    "- text: Jinx lands full combo",
+    '- list "Enemy team - lane opponent marked":',
     f"  - listitem: TOP Teemo ALL IN {_ROW_WORDS['Teemo']}",
     f"  - listitem: JNG Elise BACK OFF {_ROW_WORDS['Elise']}",
     f"  - listitem: MID Ekko EVEN {_ROW_WORDS['Ekko']}",
-    f"  - listitem: BOT Kai'Sa TRADE {_ROW_WORDS['Kaisa']}",
+    f"  - listitem: BOT Kai'Sa lane opponent TRADE {_ROW_WORDS['Kaisa']}",
     f"  - listitem: SUP Blitzcrank EVEN {_ROW_WORDS['Blitzcrank']}",
 ])
 
@@ -259,7 +259,9 @@ def test_each_row_paints_its_swing_and_speaks_it_once(
     for r, words in zip(rows, ["Teemo", "Elise", "Ekko", "Kaisa", "Blitzcrank"],
                         strict=True):
         assert r["swingPainted"] and r["swingHidden"], r
-        assert r["sr"] == [_ROW_WORDS[words]], r
+        # S144-U-394: the lane row (Kai'Sa) speaks its mark first.
+        lane = ["lane opponent"] if words == "Kaisa" else []
+        assert r["sr"] == [*lane, _ROW_WORDS[words]], r
         for w, h, pos, clip in r["srBox"]:
             assert (w, h, pos, clip) == (1, 1, "absolute", "inset(50%)"), r
     assert len({r["h"] for r in rows}) == 1, rows
