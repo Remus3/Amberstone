@@ -40,12 +40,14 @@ import json
 import logging
 import math
 import re
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
 from core.coach_choices import CoachChoice
 from core.daemon_slayer_client import matchup
+from core.failed_load_gate import DEFAULT_RETRY_AFTER_S, FailedLoadGate
 from core.precomputed_laning_coach import laning_trigger
 
 logger = logging.getLogger("rc.core.laning_verdicts")
@@ -56,6 +58,15 @@ _SOURCE_BUILD = "ds-build"
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _DS_DATA_DIR = _PROJECT_ROOT / "data" / "daemon_slayer"
 _ITEMS_INDEX_PATH = _PROJECT_ROOT / "web" / "data" / "items_index.json"
+
+# S144-Q-233: parsed JSON per path, kept while (st_mtime_ns, st_size) holds.
+# Keys are build_orders_<mode>.json per patch plus items_index.json, so a
+# handful in practice; _JSON_CACHE_MAX bounds a stream of odd modes.
+_JSON_CACHE: dict[Path, tuple[tuple[int, int], object]] = {}
+_JSON_GATES: dict[Path, FailedLoadGate] = {}
+_JSON_LOCK = threading.Lock()
+_JSON_CACHE_MAX = 32
+_RETRY_AFTER_S = DEFAULT_RETRY_AFTER_S
 
 # The four verdicts the DS engine emits (agents/daemon_slayer/matchup.py
 # _classify). Anything else is a malformed result, not a neutral one.
@@ -257,12 +268,57 @@ def _resolve_patch() -> Optional[str]:
 
 def _load_json(path: Path) -> object:
     """Parsed JSON or None on an IO / decode / parse failure. The caller
-    checks the shape: a valid JSON list or scalar is returned as is."""
+    checks the shape: a valid JSON list or scalar is returned as is.
+
+    S144-Q-233 (S144-R-34 (d)): a parse is kept per path while the file's
+    identity (``st_mtime_ns``, ``st_size``) is unchanged, so the two files
+    ``_next_build_item`` reads are parsed once, not on every coach refresh.
+    The returned object is the SHARED cached one: callers only read it. A
+    file that cannot be stat'ed reads as None and drops its entry. A failed
+    read or parse is never cached; its ``FailedLoadGate`` keeps the disk
+    untouched for ``_RETRY_AFTER_S`` and then retries (RM-439 pattern).
+    """
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    # RecursionError: a deeply nested document; not a ValueError.
-    except (OSError, ValueError, RecursionError):
+        st = path.stat()
+    except OSError:
+        with _JSON_LOCK:
+            _JSON_CACHE.pop(path, None)
         return None
+    ident = (st.st_mtime_ns, st.st_size)
+    with _JSON_LOCK:
+        cached = _JSON_CACHE.get(path)
+        if cached is not None and cached[0] == ident:
+            return cached[1]
+        gate = _JSON_GATES.get(path)
+        if gate is not None and not gate.should_attempt():
+            return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    # RecursionError: a deeply nested document; not a ValueError.
+    except (OSError, ValueError, RecursionError) as exc:
+        with _JSON_LOCK:
+            _JSON_CACHE.pop(path, None)
+            gate = _JSON_GATES.get(path)
+            if gate is None:
+                _evict_one(_JSON_GATES)
+                gate = _JSON_GATES[path] = FailedLoadGate(_RETRY_AFTER_S)
+            first = gate.record_failure()
+        if first:
+            logger.debug("laning_verdicts: %s unreadable (%s)", path.name,
+                         type(exc).__name__)
+        return None
+    with _JSON_LOCK:
+        _JSON_GATES.pop(path, None)
+        if path not in _JSON_CACHE:
+            _evict_one(_JSON_CACHE)
+        _JSON_CACHE[path] = (ident, doc)
+    return doc
+
+
+def _evict_one(table: dict) -> None:
+    """Drop the oldest entry once ``table`` is full; call under _JSON_LOCK."""
+    if len(table) >= _JSON_CACHE_MAX:
+        table.pop(next(iter(table)), None)
 
 
 def _norm_item_name(name: object) -> str:
