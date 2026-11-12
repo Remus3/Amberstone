@@ -70,7 +70,7 @@ _STAMP = """
   }
 """
 
-# Age #right-now into the wanted stage through the page's own lib/state.js
+# Age #right-now into the wanted stage through the page's own web/js/lib/state.js
 # (main.js applyStaleness stamps the class; nothing is hand-stamped on the
 # panel root), set the idle recede, then read every tagged widget.
 _READ = """async ([age, klass, idle]) => {

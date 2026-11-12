@@ -11,25 +11,50 @@
 // radial neither dismisses the overlay (the ACTIVE hide-menu in overlay_layout.js)
 // nor cycles the META archetype (active_match.js _cycleMeta on the META strip).
 
+//
+// S144-U-361 keyboard path: an icon wired here is a focusable menu button
+// (tabindex 0, role button, aria-haspopup menu, data-radial-item = its item
+// id). Enter, Space, the ContextMenu key or Shift+F10 open the ring centred
+// on the icon with focus on EARLY; the arrow keys move to the wedge on that
+// side (Up EARLY, Right LATE, Down DEFER, Left KEEP), Tab / Shift+Tab walk
+// all five and wrap, Enter / Space act, Escape closes (one Escape layer,
+// escape_layers.js). A ring opened from the keyboard hands focus back to the
+// icon when it closes - to the SAME item's icon in the rebuilt row after a
+// wedge action repaints the pane, else the icon now at the same position.
+// A ring opened by a right-click never moves focus. radialFocusKey /
+// restoreRadialFocus carry a focused icon across the BUILD pane's own
+// repaint (active_match.js _renderAmBuildBody).
+
 import {
   buildEarlier, buildLater, deferItem, keepItem, silenceItem,
 } from "./item_overrides.js";
+import { registerEscapeLayer, trapIndex } from "./escape_layers.js";
 
 // Kurtenbach cardinal layout (master plan WP-D2): N=Build-Earlier, E=Build-Later,
 // S=Defer-Once, W=Keep on the 4 high-accuracy cardinal axes; Silence on the
-// center so a sloppy flick cannot mute by accident.
+// center so a sloppy flick cannot mute by accident. ``name`` is the wedge's
+// accessible name: it starts with the visible word (label in name) and says
+// what the wedge does; ``key`` is the arrow key that reaches it.
 const _WEDGES = [
-  { action: "earlier", label: "EARLY", pos: "top:6px;left:50%;transform:translateX(-50%);" },
-  { action: "later",   label: "LATE",  pos: "right:6px;top:50%;transform:translateY(-50%);" },
-  { action: "defer",   label: "DEFER", pos: "bottom:6px;left:50%;transform:translateX(-50%);" },
-  { action: "keep",    label: "KEEP",  pos: "left:6px;top:50%;transform:translateY(-50%);" },
+  { action: "earlier", label: "EARLY", key: "ArrowUp",    name: "Early - build this item sooner",
+    pos: "top:6px;left:50%;transform:translateX(-50%);" },
+  { action: "later",   label: "LATE",  key: "ArrowRight", name: "Late - build this item later",
+    pos: "right:6px;top:50%;transform:translateY(-50%);" },
+  { action: "defer",   label: "DEFER", key: "ArrowDown",  name: "Defer - move this item to the back once",
+    pos: "bottom:6px;left:50%;transform:translateX(-50%);" },
+  { action: "keep",    label: "KEEP",  key: "ArrowLeft",  name: "Keep - lock this item in the plan, or unlock it",
+    pos: "left:6px;top:50%;transform:translateY(-50%);" },
   // center=Silence is a COMPACT dead-center hub (see _wedgeCss `center`): the four
   // cardinal wedges are ~68px wide, so in the old 140px ring the centered MUTE
   // (also ~68px) overlapped KEEP (left) and LATE (right) horizontally. The ring is
   // now 210px wide + MUTE is a 44px circular chip, so the hub clears the side
   // wedges on both flanks while staying dead-center off the high-accuracy axes.
-  { action: "silence", label: "MUTE",  pos: "top:50%;left:50%;transform:translate(-50%,-50%);", center: true },
+  { action: "silence", label: "MUTE",  name: "Mute - stop suggesting this item, or unmute it",
+    pos: "top:50%;left:50%;transform:translate(-50%,-50%);", center: true },
 ];
+
+const _KEY_ACTION = {};
+_WEDGES.forEach((w) => { if (w.key) _KEY_ACTION[w.key] = w.action; });
 
 const _ACTION_FN = {
   earlier: buildEarlier, later: buildLater, defer: deferItem,
@@ -39,6 +64,9 @@ const _ACTION_FN = {
 let _radial = null;
 let _onAction = null;     // re-render hook bound at open time
 let _curId = null;        // the item the open radial acts on
+let _kb = false;          // S144-U-361: opened from the keyboard
+let _anchor = null;       // the icon that opened it
+let _anchorKey = null;    // that icon's radialFocusKey, read at open time
 
 function _bodyZoom() {
   const z = parseFloat(getComputedStyle(document.body).zoom);
@@ -95,11 +123,15 @@ function _ensureRadial() {
     "position:fixed", "z-index:2147483601", "width:210px", "height:160px",
     "visibility:hidden", "left:0", "top:0",
   ].join(";") + ";";
+  // S144-U-361: a menu of five menuitems, named per item at open time.
+  _radial.setAttribute("role", "menu");
   _WEDGES.forEach((w) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "rc-radial-wedge";
     b.setAttribute("data-action", w.action);
+    b.setAttribute("role", "menuitem");
+    b.setAttribute("aria-label", w.name);
     b.textContent = w.label;
     b.style.cssText = _wedgeCss(w.pos, w.center);
     _radial.appendChild(b);
@@ -113,21 +145,82 @@ function _ensureRadial() {
     const fn = _ACTION_FN[action];
     if (fn && _curId != null) fn(_curId);
     if (typeof _onAction === "function") _onAction(action, _curId);
-    _close();
+    _close(true);
+  });
+  // S144-U-361: arrows go to the wedge on that side, Tab walks the five and
+  // wraps (focus never leaves an open ring for the page behind it).
+  _radial.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const wedges = Array.from(_radial.querySelectorAll(".rc-radial-wedge"));
+    let target = null;
+    if (e.key === "Tab") {
+      const i = trapIndex(wedges.length, wedges.indexOf(document.activeElement), e.shiftKey);
+      target = i >= 0 ? wedges[i] : null;
+    } else if (_KEY_ACTION[e.key]) {
+      target = _radial.querySelector(`.rc-radial-wedge[data-action="${_KEY_ACTION[e.key]}"]`);
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (target) target.focus({ preventScroll: true });
+  });
+  // S144-U-361: the ContextMenu key that opened the ring raises its
+  // contextmenu event on the wedge that now holds focus, and a right-click on
+  // the ring lands here too: never the browser's own menu over the ring, and
+  // never the overlay's hide menu behind it.
+  _radial.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
   });
   document.documentElement.appendChild(_radial);
   // Outside-click dismiss (the radial itself stops its own clicks above).
-  document.addEventListener("click", () => { if (_isOpen()) _close(); });
+  document.addEventListener("click", () => { if (_isOpen()) _close(false); });
+  // One Escape closes the ring (the topmost open layer); dismiss() is the
+  // view-change close, which never moves focus.
+  registerEscapeLayer({
+    name: "item-radial",
+    el: () => _radial,
+    isOpen: _isOpen,
+    close: () => _close(true),
+    dismiss: () => _close(false),
+  });
   return _radial;
 }
 
 function _isOpen() { return !!_radial && _radial.style.visibility === "visible"; }
-function _close() { if (_radial) _radial.style.visibility = "hidden"; }
 
-function _open(clientX, clientY, itemId, onAction) {
+// Hide the ring. ``restore``: a ring opened from the keyboard hands focus
+// back to its icon - the same node when it is still in the page, else (a
+// wedge action rebuilt the row) the same item's icon or the one now at its
+// position. A right-click ring (``_kb`` false) never moves focus.
+function _close(restore) {
+  if (!_radial) return;
+  const wasOpen = _isOpen();
+  _radial.style.visibility = "hidden";
+  if (_anchor && _anchor.isConnected) _anchor.setAttribute("aria-expanded", "false");
+  if (wasOpen && restore && _kb) {
+    if (_anchor && _anchor.isConnected) _anchor.focus({ preventScroll: true });
+    else if (_anchorKey) restoreRadialFocus(document, _anchorKey);
+  }
+  _kb = false;
+  _anchor = null;
+  _anchorKey = null;
+}
+
+function _open(clientX, clientY, itemId, onAction, anchorEl, kb) {
   const r = _ensureRadial();
+  if (_anchor && _anchor !== anchorEl && _anchor.isConnected) {
+    _anchor.setAttribute("aria-expanded", "false");
+  }
   _curId = itemId;
   _onAction = onAction;
+  _kb = !!kb;
+  _anchor = anchorEl || null;
+  _anchorKey = anchorEl ? _keyOf(anchorEl, document) : null;
+  const nm = anchorEl ? anchorEl.getAttribute("data-radial-name") : "";
+  r.setAttribute("aria-label", nm ? `${nm} build order` : "Item build order");
+  if (anchorEl) anchorEl.setAttribute("aria-expanded", "true");
   r.style.zoom = String(_bodyZoom());
   r.style.visibility = "hidden";
   // Render-then-measure: center the ring on the cursor, clamp to the viewport.
@@ -141,17 +234,84 @@ function _open(clientX, clientY, itemId, onAction) {
   r.style.left = Math.round(left) + "px";
   r.style.top = Math.round(top) + "px";
   r.style.visibility = "visible";
+  if (_kb) {
+    const first = r.querySelector('.rc-radial-wedge[data-action="earlier"]');
+    if (first) first.focus({ preventScroll: true });
+  }
+}
+
+const _RADIAL_SEL = "[data-radial-item]";
+
+function _keyOf(el, scope) {
+  const all = Array.from((scope || document).querySelectorAll(_RADIAL_SEL));
+  return { id: el.getAttribute("data-radial-item"), index: Math.max(0, all.indexOf(el)) };
+}
+
+// S144-U-361: the focused radial icon's key ({ id, index } - its item id and
+// its position among the radial icons under ``root``), or null when focus is
+// on anything else, so a repaint never moves focus that was not on an icon.
+export function radialFocusKey(root, doc) {
+  const d = doc || (typeof document !== "undefined" ? document : null);
+  const ae = d ? d.activeElement : null;
+  if (!root || !ae || !ae.hasAttribute || !ae.hasAttribute("data-radial-item")) return null;
+  if (!root.contains(ae)) return null;
+  return _keyOf(ae, root);
+}
+
+// Pure: which of ``ids`` (the radial icons' item ids, in order) a key lands
+// on - the same id first, else the same position clamped to the last; -1 for
+// no key or no icons.
+export function radialRestoreIndex(ids, key) {
+  if (!key || !Array.isArray(ids) || !ids.length) return -1;
+  const same = ids.indexOf(String(key.id));
+  if (same >= 0) return same;
+  const i = Number.isInteger(key.index) ? key.index : 0;
+  return Math.min(Math.max(0, i), ids.length - 1);
+}
+
+// Focus the icon a key lands on under ``root`` (no scroll); a no-op for a
+// null key or a row with no radial icons.
+export function restoreRadialFocus(root, key) {
+  if (!root || !key) return;
+  const els = Array.from(root.querySelectorAll(_RADIAL_SEL));
+  const i = radialRestoreIndex(els.map((el) => el.getAttribute("data-radial-item")), key);
+  if (i >= 0) els[i].focus({ preventScroll: true });
 }
 
 // Wire the radial onto one build-module icon cell. onAction(action, itemId) is
 // the re-render hook the caller passes (clears the build sig + repaints).
-export function installItemRadial(anchorEl, itemId, onAction) {
+// ``label`` (S144-U-361) is the icon's accessible name ("Infinity Edge, +120
+// dps, next buy"); ``itemName`` names the ring when it opens.
+export function installItemRadial(anchorEl, itemId, onAction, label, itemName) {
   if (!anchorEl) return;
+  anchorEl.setAttribute("data-radial-item", String(itemId));
+  anchorEl.setAttribute("data-radial-name", String(itemName || label || ""));
+  anchorEl.tabIndex = 0;
+  anchorEl.setAttribute("role", "button");
+  anchorEl.setAttribute("aria-haspopup", "menu");
+  anchorEl.setAttribute("aria-expanded", "false");
+  if (label) anchorEl.setAttribute("aria-label", `${label}, build order options`);
   anchorEl.addEventListener("contextmenu", (e) => {
     // preventDefault + stopPropagation: do not hide the overlay (ACTIVE
     // _installHideMenu) and do not bubble to the META strip's _cycleMeta.
     e.preventDefault();
     e.stopPropagation();
-    _open(e.clientX, e.clientY, itemId, onAction);
+    // A keyboard open already showed the ring for this icon: keep it as is.
+    // (Chromium aims the ContextMenu key's event at the focused wedge, which
+    // the ring's own listener cancels; an engine aiming it at the icon
+    // lands here.)
+    if (_isOpen() && _kb && _anchor === anchorEl) return;
+    _open(e.clientX, e.clientY, itemId, onAction, anchorEl, false);
+  });
+  anchorEl.addEventListener("keydown", (e) => {
+    if (e.target !== anchorEl || e.ctrlKey || e.altKey || e.metaKey) return;
+    const k = e.key;
+    const opens = k === "Enter" || k === " " || k === "ContextMenu"
+      || (k === "F10" && e.shiftKey);
+    if (!opens || (e.shiftKey && k !== "F10")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const b = anchorEl.getBoundingClientRect();
+    _open(b.left + b.width / 2, b.top + b.height / 2, itemId, onAction, anchorEl, true);
   });
 }

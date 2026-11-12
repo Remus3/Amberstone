@@ -396,7 +396,8 @@ Audit (2026-11-10, s144 uiux cycle 296, S144-U-304, the same detector):
     in-page; on ?overlay=1&mode=sr&ui_mock=1 it waits for the w-lead frame,
     adds the transitions-off sheet, then per stage (stale, severe) and idle
     state stamps w-lead, w-callouts and w-choices, ages #right-now through
-    lib/state.js and reads each widget's ::after STALE tag in one evaluate.
+    web/js/lib/state.js and reads each widget's ::after STALE tag in one
+    evaluate.
     It joins the contrast pin below.
 Audit (2026-11-11, s144 uiux cycle 311, S144-U-319, the same detector):
   - test_lobby_text_contrast: the cycle-207 verdict above (no sheet, none

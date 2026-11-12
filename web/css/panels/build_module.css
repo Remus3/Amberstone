@@ -139,6 +139,30 @@
   pointer-events: none;
 }
 
+/* S144-U-361: a Daemon Slayer item icon is a keyboard menu button (Enter,
+   Space, ContextMenu or Shift+F10 opens the build-order ring,
+   overlay_item_radial.js). Keyboard focus draws the house ring round the
+   whole cell (icon + delta); outline is cleared so the UA ring does not
+   double it. The mouse hover affordance (an inline box-shadow,
+   overlay_tooltip.js) still wins while the pointer is over the cell. */
+.bm-strip [data-radial-item] {
+  border-radius: 6px;
+}
+
+.bm-strip [data-radial-item]:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring, 0 0 0 2px #8a8cf0);
+}
+
+/* S144-U-361: the ring's wedges are inline-styled (their box-shadow is the
+   drop shadow), so keyboard focus draws an outline: 2px of the ring's own
+   #6cf cyan, 1px clear of the wedge. Pinned with its contrast by
+   tests/snapshot_panels/test_item_radial_keyboard.py. */
+#rc-item-radial .rc-radial-wedge:focus-visible {
+  outline: 2px solid #6cf;
+  outline-offset: 1px;
+}
+
 /* the first non-owned icon = the next buy. Cyan (matching the in-file NEXT
    badge _BUILD_PLAN_BADGE.next) - NOT --accent, which is the ambient Hextech
    gold the +Ndps delta caption already uses, so "next" would not pop. */

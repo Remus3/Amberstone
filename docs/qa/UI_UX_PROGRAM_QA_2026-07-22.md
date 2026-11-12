@@ -3180,3 +3180,44 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - Inventory test: back to green.
 - Mutation check: with the transitions-off text removed from the history, PGR and type-floor modules, 7 pins went red. The type-floor pins stayed green because its sheet's `animation: none` still stopped `bannerSlide`. With `animation: none` removed from the floor, controls and clears-header modules, all 14 of their pins went red. The modules were restored from git after each run.
 - 5-phase audit: N/A. This change is test-only and touches no page, CSS or JS. 0 non-ASCII bytes and 0 CR bytes in the touched files.
+
+### S144-U-361 (s144 lane uiux, cycle 357): the Daemon Slayer row's build-order ring works from the keyboard
+
+- Picked: cycle 356's NEXT CANDIDATE (the S144-U-359 FUTURE row: BUILD-pane focus carry for the item icons and the META cycle). Measured first, headless under `?ui_mock=1&mode=sr|aram|arena#active-match`: the view had 16 tabbables (combo input, keystone select, 8 knob / statcheck inputs, 6 SHAPER steppers). Every one of them kept focus across an idle repaint and a stale-signature repaint. The META cycle control no longer exists (LEDGER 823). The item icons were not tabbable at all, so there was nothing to carry: the defect was one step earlier.
+- DEFECT. `web/js/lib/overlay_item_radial.js` opened the five-wedge ring (EARLY / LATE / DEFER / KEEP / MUTE, the operator's per-item override of the live build order) on a right-click only. The icons were plain divs with no tabindex, so a keyboard user could not reach an icon or open the ring. The ring had no menu role, its wedges were named by a bare word ("EARLY", "MUTE"), and nothing but a mouse click elsewhere closed it, Escape included.
+- RULING. A LIVE-row icon is a menu button:
+  - Attributes: `tabindex 0`, `role button`, `aria-haspopup menu`, `aria-expanded`, and `data-radial-item` set to the item id.
+  - Name: "<item>, +<delta> <unit>[, owned | next buy | <plan badge>], build order options".
+  - Opening keys: Enter, Space, ContextMenu and Shift+F10 open the ring centred on the icon, with focus on EARLY.
+  - The ring is `role menu`, named "<item> build order". Each wedge is a `menuitem` whose name starts with its visible word ("Early - build this item sooner").
+  - Moving: the arrow keys go to the wedge on that side (Up EARLY, Right LATE, Down DEFER, Left KEEP). Tab and Shift+Tab walk all five and wrap.
+  - Escape closes the ring as one Escape layer (`escape_layers.js` `registerEscapeLayer`). The layer's `dismiss()` closes it without moving focus.
+  - Focus hand-back: a ring opened from the keyboard returns focus to its icon on close. After a wedge action rebuilds the row, focus goes to the same item's icon. If that item left the row (MUTE), it goes to the icon now at the same position (pure `radialRestoreIndex`).
+  - A right-click ring never moves focus.
+  - The ring cancels every contextmenu event that reaches it and stops it there. Measured trap (verifier round 1): in Chromium the ContextMenu key raises its contextmenu event on the element focused AFTER the keydown, which is the EARLY wedge, so an anchor-only guard left the browser's own menu free to open over the ring. A right-click on the ring is likewise cancelled and goes no further.
+  - Repaint carry: `_renderAmBuildBody` reads `radialFocusKey(build)` before its `build.innerHTML = ""` and calls `restoreRadialFocus(build, key)` after, next to the SHAPER carry.
+  - The static Meta / Ultimate rows get no radial, so they stay out of the tab order.
+- Rings. The icon cell draws `box-shadow: var(--focus-ring)` on `:focus-visible` (`web/css/panels/build_module.css`). On the BUILD pane surface (`.am-pane-build`) it measured 6.07:1 (bloodmoon) to 14.38:1 (ember) across the six themes, the same in the dashboard and the `&overlay=1` shell. A wedge draws `outline: 2px solid #6cf`, offset 1px: 9.13:1 on the wedge fill, which is theme-independent. Under the dashboard it is 10.7 - 11.3:1 on the page canvas. Under the overlay the page is the game, so the wedge fill is the only pair that is guaranteed.
+- 5-phase audit (headless Chromium via the snapshot harness, 1920x920 and 923x1280 dashboard, 1920x920 `&overlay=1`):
+  - STRUCTURE: no element added to the pane, only attributes on the existing cell. The ring's geometry is unchanged, and the existing seven-icon no-overflow and wedge no-overlap pins stay green.
+  - TYPOGRAPHY: unchanged (no visible text).
+  - HIT-TARGETS: the cell is 48 x 65 (it clears `--hit-min`); the wedges are at least 44 tall (unchanged); both rings draw only on `:focus-visible`.
+  - ASCII: 0 non-ASCII and 0 CR in the touched files. Live-half digests `css_panels.txt`, `js_lib.txt` and `js_panels.txt` were re-captured; only the `build_module.css`, `overlay_item_radial.js` and `active_match.js` rows moved.
+  - HIERARCHY: unchanged at rest.
+- Pin: new `tests/snapshot_panels/test_item_radial_keyboard.py`, 15 cases, all red on the prior tree (the icon selector never appears). They cover:
+  - names and roles, with the static rows not tabbable;
+  - each of the four opening keys, with every contextmenu event the key raises cancelled;
+  - arrow and Tab movement with the wrap;
+  - Escape returning focus;
+  - LATE moving the item one slot back, with focus following it to the new node;
+  - MUTE dropping the item, with focus landing on its position;
+  - a stale-signature repaint keeping an icon focused;
+  - a repaint not pulling focus from `#view-trigger`;
+  - a right-click ring moving no focus on Escape, and a right-click on the ring cancelled before it reaches the document;
+  - ring style and contrast in three windows.
+  - Plus 6 node cases in the new `web/js/lib/overlay_item_radial.test.mjs`.
+- Also: the two lane test docstrings that cited `lib/state.js` bare now cite `web/js/lib/state.js`. They were red under `tests/test_test_prose_script_cites_s144p286.py` (from S144-U-304 and S144-U-360).
+- FUTURE (not this slice):
+  - (1) The hover tooltip (`web/js/lib/overlay_tooltip.js` `installItemTooltip`, item stats and passive) is still mouse-only. A focused icon could show it on focus and hide it on blur (WCAG 1.4.13).
+  - (2) `web/js/lib/*.test.mjs` has no pytest runner (`tests/test_web_panels_node_suite.py` globs `web/js/panels/` only), so the lib node cases run by hand.
+  - (3) The ring does not close when the view changes under it (pre-existing; the outside click still closes it).

@@ -20,7 +20,7 @@ import {
 } from '../lib/items_index.js';
 import { scorerUnit } from '../lib/scorer_units.js';
 import { installItemTooltip } from '../lib/overlay_tooltip.js';
-import { installItemRadial } from '../lib/overlay_item_radial.js';
+import { installItemRadial, radialFocusKey, restoreRadialFocus } from '../lib/overlay_item_radial.js';
 import { tftHpBand } from '../lib/overlay_tft.js';
 import { applyItemOverrides, filterSilenced, clearItemOverrides } from '../lib/item_overrides.js';
 import { renderThreatDonut } from './threat_donut.js';
@@ -939,6 +939,9 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   // on anything but a stepper, yields no key and is never moved.
   const shaperFocus = (typeof document !== "undefined" && build.contains(document.activeElement))
     ? shaperFocusKey(document) : null;
+  // S144-U-361: the same for a focused Daemon Slayer item icon (the radial's
+  // menu button), keyed by its item id and its position in the row.
+  const itemFocus = (typeof document !== "undefined") ? radialFocusKey(build, document) : null;
 
   build.innerHTML = "";
 
@@ -1029,6 +1032,7 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
 
     build.appendChild(mod);
     if (shaperFocus) restoreShaperFocus(shaperRow, shaperFocus);
+    if (itemFocus) restoreRadialFocus(build, itemFocus);
   }
   // OWNED text row removed on the overlay (operator 2026-06-30: not needed -
   // the per-icon OWNED overlay badge + sort-left already convey ownership).
@@ -3488,7 +3492,16 @@ function _dsIcon(r, ownedSet, planState, opts) {
   // WP-D2: right-click radial (Build-Earlier/Later/Defer/Keep/Silence). Only the
   // LIVE row passes opts.onOverride (the re-render hook), so the radial steers the
   // adaptive plan, not the static META reference row.
-  if (opts.onOverride) installItemRadial(wrap, id, opts.onOverride);
+  // S144-U-361: the wired icon is a keyboard menu button; its name carries
+  // what the eye reads off the cell (name, +delta, owned / next buy).
+  if (opts.onOverride) {
+    const bits = [name];
+    if (!opts.noDelta) bits.push(`+${(delta || 0).toFixed(0)} ${unit}`);
+    if (owned) bits.push("owned");
+    else if (opts.bm && opts.next) bits.push("next buy");
+    else if (badge) bits.push(badge.label.toLowerCase());
+    installItemRadial(wrap, id, opts.onOverride, bits.join(", "), name);
+  }
   return wrap;
 }
 
