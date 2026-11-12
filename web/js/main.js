@@ -4535,7 +4535,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // matches the in-client lobby treatment exactly. Copy swapped to
   // Phosphor `copy-simple` SVG - thin stroke matches the action
   // button border-soft treatment, currentColor inherits hover.
-  const _LV_ICON_CROWN = '<img class="lv-crown-img" src="/icons/lobby/captain-icon-crown.png" alt="Party leader" />';
+  const _LV_ICON_CROWN = '<img class="lv-crown-img" src="/icons/lobby/captain-icon-crown.png" alt="" />';
   const _LV_ICON_COPY = (
     '<svg class="lv-copy-svg" viewBox="0 0 256 256" aria-hidden="true">' +
       '<path d="M216 32H88a8 8 0 0 0-8 8v40H40a8 8 0 0 0-8 8v128a8 8 0 0 0 8 8h128a8 8 0 0 0 8-8v-40h40a8 8 0 0 0 8-8V40a8 8 0 0 0-8-8ZM160 208H48V96h112Zm48-48h-32V88a8 8 0 0 0-8-8H96V48h112Z"/>' +
@@ -5463,7 +5463,10 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       actions.push(`<button type="button" class="lv-member-action" data-action="copy" data-ign="${escapeHtml(fullIgn)}" title="Copy username" aria-label="Copy username of ${escapeHtml(ign)}">${_LV_ICON_COPY}</button>`);
       // Slot 3 - leader crown OR promote OR spacer
       if (m.is_leader) {
-        actions.push(`<span class="lv-member-action lv-member-leader-crown" title="Party leader" aria-label="Party leader">${_LV_ICON_CROWN}</span>`);
+        // S144-U-353: role="img" so the slot's own name is not dropped
+        // (aria-label is prohibited on a role-less span); the inner
+        // <img> is alt="" so the crown is announced once.
+        actions.push(`<span class="lv-member-action lv-member-leader-crown" role="img" title="Party leader" aria-label="Party leader">${_LV_ICON_CROWN}</span>`);
       } else if (!isSolo && iAmLeader && !m.is_self) {
         actions.push(`<button type="button" class="lv-member-action" data-action="promote" data-ign="${escapeHtml(fullIgn)}" title="Promote to leader" aria-label="Promote ${escapeHtml(ign)} to leader">&#x2B06;</button>`);
       } else {
@@ -6498,6 +6501,12 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           rankCellHtml = `<span class="lv-top8-rank-pip ${rankCls}">${rankTxt}</span>`;
         }
         const tag   = entry.user_tag || "+ tag";
+        // S144-U-353: the tag button names the member whose tag it edits,
+        // starting with the tag it shows (WCAG 2.5.3); untagged rows read
+        // "Add tag for <name>" instead of one shared "+ tag".
+        const tagLabel = entry.user_tag
+          ? `${entry.user_tag}, edit tag for ${name}`
+          : `Add tag for ${name}`;
         const dotCls   = isOnline ? "lv-top8-dot-on" : "lv-top8-dot-off";
         const dotTitle = isOnline ? "Online" : "Offline";
         li.innerHTML = (
@@ -6508,7 +6517,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           // RM-980: a real <button> (was a click-only <span>, tabIndex -1),
           // so the tag is keyboard-reachable; the inner span carries the
           // ellipsis so the button can stay overflow:visible for its overlay.
-          `<button type="button" class="lv-top8-cell lv-top8-tag" data-action="edit-tag" data-idx="${i}" title="Click to edit tag"><span class="lv-top8-tag-text">${escapeHtml(tag)}</span></button>` +
+          `<button type="button" class="lv-top8-cell lv-top8-tag" data-action="edit-tag" data-idx="${i}" title="Click to edit tag" aria-label="${escapeHtml(tagLabel)}"><span class="lv-top8-tag-text">${escapeHtml(tag)}</span></button>` +
           `<span class="lv-top8-dot ${dotCls}" title="${dotTitle}"></span>` +
           `<button type="button" class="lv-member-action" data-action="invite" data-idx="${i}" title="Invite to lobby" aria-label="Invite ${escapeHtml(name)} to lobby">&#x2795;</button>` +
           '<span class="lv-top8-reorder">' +
