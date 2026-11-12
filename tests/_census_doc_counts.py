@@ -68,13 +68,14 @@ no such guard.
   form the p342 docstring's running count held before the S144-Q-181 follow-up.
 - ``local_counts(doc, nouns, qualifiers=...)``: every "<count> [qualifier ...] <noun>" phrase for a guard's OWN nouns
   ("rows?", "opens", "waits?", each a regex fragment), the whole phrase case-insensitive. Between the count and the
-  noun: any named qualifier, bare or as a code span, or any single-word code span (``_ROWS``). No count is read
-  after a word character, a dot or a hyphen (a date or an id is not a count), nor after a digit and a comma (a label
-  list or a decimal comma is not one either; S144-Q-208), and no phrase followed by "per" ("one row per function"
-  is a rule). S144-Q-191: eleven guards kept a private copy of this shape; "Two NAMED rows" passed nine of them
-  (a case-sensitive or missing "named"), "two ``_ROWS`` rows" passed all eleven (a code span stopped the phrase),
-  and nine went red on "one row per function". ``read_per=True`` reads a phrase followed by "per" too, for a guard
-  whose nouns no rule in its docstring counts per anything (S144-Q-198: p316 and p498, whose private regexes had
+  noun: any named qualifier, bare or as a code span, or any code span of word characters and dots (``_ROWS``,
+  ``socket.socket``; not ``socket.socket()``). No count is read after a word character, a dot or a hyphen (a date
+  or an id is not a count), nor after a digit and a comma (a label list or a decimal comma is not one either;
+  S144-Q-208), and no phrase followed by "per" ("one row per function" is a rule). S144-Q-191: eleven guards kept a
+  private copy of this shape; "Two NAMED rows" passed nine of them (a case-sensitive or missing "named"),
+  "two ``_ROWS`` rows" passed all eleven (a code span stopped the phrase), and nine went red on
+  "one row per function". ``read_per=True`` reads a phrase followed by "per" too, for a guard whose nouns no rule
+  in its docstring counts per anything (S144-Q-198: p316 and p498, whose private regexes had
   read "four names per module" before S144-Q-193 moved them here). A qualifier the guard passes only to
   ``stale_counts`` is not read here (S144-Q-203: the twelve ratchet guards passed "seven test modules" until their
   ``local_counts`` calls took the same ``("production", "test")``; S144-Q-204 did the same for twelve census

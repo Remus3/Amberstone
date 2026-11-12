@@ -7,14 +7,15 @@ phrase to each module docstring:
 
 - the qualifier was case-sensitive (``(?i:...)`` wrapped the count only) or missing, so "Two NAMED rows" passed nine
   of them, and "two named rows" passed three: p439 and p442 had no "named" qualifier, and p355 read only "NAMED";
-- a code span between the count and the noun stopped the phrase, so "nine ``_NAMED`` rows" passed p355 and
-  "two ``_ROWS`` rows" passed all eleven;
+- a code span between the count and the noun stopped the phrase, so "nine ``_NAMED`` rows" and
+  "two ``_ROWS`` rows" each passed all eleven;
 - "one row per function", a rule and not a count, turned nine of them red (only p347 and p357 skipped "per").
 
 ``local_counts`` is now that one shape: the whole phrase case-insensitive, any named qualifier (bare or as a code
-span) or any single-word code span between the count and the noun, no count read after a word character, a dot or a
-hyphen (a date or an id), and no phrase followed by "per". This file pins the helper, then the guards themselves:
-each filed phrase turns its guard red, and the rule phrase passes every guard that reads rows.
+span) or any code span of word characters and dots (``_ROWS``, ``socket.socket``) between the count and the noun, no
+count read after a word character, a dot or a hyphen (a date or an id), and no phrase followed by "per". This file
+pins the helper, then the guards themselves: each filed phrase turns its guard red, and the rule phrase passes every
+guard that reads rows.
 """
 
 from __future__ import annotations
@@ -77,6 +78,7 @@ def _run_guard(monkeypatch: pytest.MonkeyPatch, guard: tuple[str, str], extra: s
         ("nine rows", ("rows?",), ()),
         ("one row", ("rows?",), ()),
         ("nine ``_NAMED`` rows", ("rows?",), ()),
+        ("two ``socket.socket`` rows", ("rows?",), ()),
         ("two ``_ROWS`` named rows", ("rows?",), ("named",)),
         ("15 Waits", ("waits?",), ()),
         ("fifteen blocking waits", ("waits?",), ("blocking",)),
