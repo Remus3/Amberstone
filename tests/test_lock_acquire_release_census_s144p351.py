@@ -15,11 +15,15 @@ the tracked non-test ``.py`` and requires each (file, function) to be one of:
     (the winner owns the request; the loser returns), so it cannot block and holds nothing.
   - BUCKET: the receiver is not a lock but a rate-limit token bucket whose ``acquire`` has no
     matching ``release``.
+  - HELPER: a ``finally`` of the function passes the receiver, positionally, to a module-level
+    function that calls ``.release()`` / ``.unlock()`` on the parameter at that position (a
+    release helper that also handles a failed release; S144-Q-232).
 
 Measured 2026-11-07 over the git index: 22 ``.acquire(`` calls in 17 files. Each (file, function)
 that is not FINALLY is a row in ``_ROWS``: PROBE (coaches/sr_coach.py, core/rank_tier_bench.py),
 PAIRED (core/coaching_data_lock.py), CLAIM (agents/daemon_slayer/server.py, dashboard/server.py)
-and BUCKET (core/riot_api.py); every other call is FINALLY.
+and BUCKET (core/riot_api.py); every other call is FINALLY. HELPER (core/cost_tracker.py) was
+added 2026-11-12, after that measurement.
 ``ops/fleet_kit/`` (vendored, byte-pinned), ``tests/``, ``agents/agent3_testing/suite/`` and
 ``docs/_archive/`` are out of scope.
 
@@ -68,6 +72,9 @@ _ROWS = {
         ("CLAIM", "claim", "one-shot request hand-off token, non-blocking"),
     ("core/riot_api.py", "_call_ex_inner"):
         ("BUCKET", "_BUCKET", "DualBucket rate-limit tokens: acquire spends a token, nothing to release"),
+    ("core/cost_tracker.py", "ledger_file_lock"):
+        ("HELPER", "fl", "fail-open context manager: the yield's finally hands fl to _release_ledger_lock, "
+         "which calls fl.release() and closes the handle if that raises"),
 }
 
 # PAIRED rows: (file, class) whose __exit__ must reach a method that calls .release().
@@ -108,10 +115,31 @@ def _any_release_receivers(fn: ast.AST) -> set[str]:
     return {_recv(k) for k in ast.walk(fn) if _is_attr_call(k, _RELEASERS)}  # type: ignore[arg-type]
 
 
+def _finally_helper_release_receivers(fn: ast.AST, helpers: dict[str, ast.FunctionDef]) -> set[str]:
+    """S144-Q-232: receivers a ``finally`` of ``fn`` passes POSITIONALLY to a module-level function that releases
+    the parameter at that same position (``_release_ledger_lock(fl)`` -> ``fl.release()``)."""
+    out: set[str] = set()
+    for m in ast.walk(fn):
+        if not isinstance(m, ast.Try):
+            continue
+        for stmt in m.finalbody:
+            for k in ast.walk(stmt):
+                if not (isinstance(k, ast.Call) and isinstance(k.func, ast.Name) and k.func.id in helpers):
+                    continue
+                helper = helpers[k.func.id]
+                params = [a.arg for a in helper.args.posonlyargs + helper.args.args]
+                released = _any_release_receivers(helper)
+                for i, arg in enumerate(k.args):
+                    if i < len(params) and params[i] in released:
+                        out.add(ast.unparse(arg))
+    return out
+
+
 def _sites(source: str) -> list[dict]:
     """One dict per ``.acquire(`` call: line, function name, receiver, FINALLY flag, facts."""
     tree = ast.parse(source)
     parents = _parents(tree)
+    helpers = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
     out = []
     for n in ast.walk(tree):
         if not _is_attr_call(n, ("acquire",)):
@@ -125,6 +153,7 @@ def _sites(source: str) -> list[dict]:
             "line": n.lineno, "fn": fn.name if fn is not None else None, "recv": recv,
             "finally": fn is not None and recv in _finally_release_receivers(fn),
             "released": fn is not None and recv in _any_release_receivers(fn),
+            "helper_release": fn is not None and recv in _finally_helper_release_receivers(fn, helpers),
             "nonblocking": nonblocking,
         })
     return sorted(out, key=lambda s: s["line"])
@@ -150,6 +179,9 @@ def _row_obligation_failures(rel: str, site: dict, kind: str, recv: str) -> list
     bad = []
     if site["recv"] != recv:
         bad.append(f"{rel}:{site['line']} receiver {site['recv']!r} != row {recv!r}")
+    if kind == "HELPER" and not site["helper_release"]:
+        bad.append(f"{rel}:{site['line']} HELPER: no finally in {site['fn']} hands {recv} to a module "
+                   "function that releases it")
     if kind == "PROBE" and not site["released"]:
         bad.append(f"{rel}:{site['line']} PROBE with no release of {recv} in {site['fn']}")
     if kind == "CLAIM":
@@ -232,6 +264,32 @@ def test_detector_catches_a_bare_acquire_and_accepts_a_finally_release():
     assert s["nonblocking"] is True and s["released"] is False
     assert _row_obligation_failures("x.py", s, "CLAIM", "c") == []
     assert _row_obligation_failures("x.py", _sites(bare)[0], "CLAIM", "lock")
+
+
+def test_detector_reads_a_release_handed_to_a_module_helper_in_a_finally() -> None:
+    """S144-Q-232: HELPER is checked, not trusted - the finally must hand the SAME receiver to a module-level
+    function that releases the parameter at that position."""
+    helper = ("def _rel(x, y=None):\n    x.release()\n"
+              "def f():\n    fl = None\n    try:\n        fl = L()\n        fl.acquire()\n"
+              "    except Exception:\n        fl = None\n    try:\n        yield fl\n"
+              "    finally:\n        if fl is not None:\n            _rel(fl)\n")
+    s = _sites(helper)[0]
+    assert s["finally"] is False and s["helper_release"] is True
+    assert _row_obligation_failures("x.py", s, "HELPER", "fl") == []
+    cases = {
+        "no release in the helper": helper.replace("    x.release()\n", "    x.close()\n"),
+        "helper releases another parameter": helper.replace("    x.release()\n", "    y.release()\n"),
+        "finally passes another name": helper.replace("_rel(fl)", "_rel(other)"),
+        "receiver in the wrong position": helper.replace("_rel(fl)", "_rel(None, fl)"),
+        "helper call outside any finally": helper.replace(
+            "    finally:\n        if fl is not None:\n            _rel(fl)\n",
+            "    except Exception:\n        _rel(fl)\n"),
+        "unknown helper": helper.replace("_rel(fl)", "_other(fl)"),
+    }
+    for why, src in cases.items():
+        site = _sites(src)[0]
+        assert site["helper_release"] is False, why
+        assert _row_obligation_failures("x.py", site, "HELPER", "fl"), why
 
 
 def test_the_docstring_restates_no_count_of_the_rows() -> None:

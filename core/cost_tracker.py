@@ -358,9 +358,11 @@ def ledger_file_lock(spend_dir: Path) -> Generator[bool, None, None]:
         # raw OSError from opening the file all land here; each fails open.
         fl = None
         _note_ledger_lock_failure(exc)
-    else:
-        _note_ledger_lock_ok()
     try:
+        # The success note runs inside the releasing try (S144-Q-232): a
+        # raise from its WARNING must not leave the acquired lock held.
+        if fl is not None:
+            _note_ledger_lock_ok()
         yield fl is not None
     finally:
         if fl is not None:
