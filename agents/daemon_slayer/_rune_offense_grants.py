@@ -435,31 +435,46 @@ def _finite_or_none(value) -> Optional[float]:
     return out if math.isfinite(out) else None
 
 
+def _float_image(value) -> Optional[float]:
+    """``float(value)``, an int past the float range as the signed inf, else None.
+
+    The S144-D-573 pool rule for this module's knobs (S144-D-585..588): a
+    past-range int (or Fraction) is a number too large for a float, so it takes
+    the leaf's existing +-inf path instead of the junk path; anything else
+    ``float()`` refuses (or raises on) reads None. Every value ``float()``
+    accepts is unchanged.
+    """
+    try:
+        return float(value)
+    except OverflowError:
+        try:
+            return math.inf if value > 0 else -math.inf
+        except Exception:  # noqa: BLE001 - an unorderable value is junk
+            return None
+    except Exception:  # noqa: BLE001 - junk reads None
+        return None
+
+
 def _stack_count_or_none(value) -> Optional[float]:
     """``float(value)`` unless it is NaN or ``float()`` refuses (or raises) - None.
 
     +-inf passes through so the caller's 0..cap clamp keeps its HEAD reading
     (+inf -> cap, -inf -> 0); only the unorderable NaN and junk are "no count"
-    (S144-D-113).
+    (S144-D-113). A past-range int reads as the signed inf (S144-D-587).
     """
-    try:
-        out = float(value)
-    except Exception:
-        return None
-    return None if math.isnan(out) else out
+    out = _float_image(value)
+    return None if out is None or math.isnan(out) else out
 
 
 def _clamp_level(level: float) -> float:
     """Clamp to the 1-18 champion level range, fail-soft to 1.0.
 
     NaN reads 1.0 like any unconvertible level (S144-D-112: it used to pass both
-    comparisons and return NaN); +inf still clamps to 18.0 and -inf to 1.0.
+    comparisons and return NaN); +inf still clamps to 18.0 and -inf to 1.0, and
+    a past-range int reads as the signed inf (S144-D-588).
     """
-    try:
-        lvl = float(level)
-    except Exception:
-        return 1.0
-    if math.isnan(lvl):
+    lvl = _float_image(level)
+    if lvl is None or math.isnan(lvl):
         return 1.0
     if lvl < 1.0:
         return 1.0
@@ -482,10 +497,12 @@ def gathering_storm_step(game_minute: float) -> tuple[float, float]:
     returns ``(0.0, 0.0)``. Past the last stated milestone (60 min) the value is
     CLAMPED to the 60-minute row: the feed ends in "etc..." and states no
     magnitude beyond it, so extrapolating would be inventing a constant.
+
+    A minute ``float()`` refuses grants nothing; a past-range int reads as the
+    signed inf, so it clamps to the 60-minute row like +inf (S144-D-586).
     """
-    try:
-        minute = float(game_minute)
-    except Exception:
+    minute = _float_image(game_minute)
+    if minute is None:
         return (0.0, 0.0)
     ad = 0.0
     ap = 0.0
@@ -1194,14 +1211,13 @@ def rune_offense_grants(
     # (it used to raise ValueError out of this seam); +inf keeps the documented
     # 60-minute-row clamp. A non-finite bonus_ad / ap reads 0.0 like junk (NaN
     # used to flip the adaptive side), and a non-finite jack_stacks reads "no
-    # census" (NaN / inf used to clamp to the cap and pay the top tier).
+    # census" (NaN / inf used to clamp to the cap and pay the top tier). A
+    # past-range int minute reads as the signed inf, not as the assumed minute
+    # (S144-D-585).
     minute = _ASSUMED_GAME_MINUTE
     if game_minute is not None:
-        try:
-            minute = float(game_minute)
-        except Exception:
-            minute = _ASSUMED_GAME_MINUTE
-        if math.isnan(minute):
+        minute = _float_image(game_minute)
+        if minute is None or math.isnan(minute):
             minute = _ASSUMED_GAME_MINUTE
     build_ad = _finite_or_none(bonus_ad)
     if build_ad is None:

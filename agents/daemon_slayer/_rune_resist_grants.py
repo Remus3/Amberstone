@@ -336,10 +336,14 @@ def rune_resist_grants(
         isinstance(rune_ids, int) and not isinstance(rune_ids, bool)
     ):
         rune_ids = (rune_ids,)
-    minute = _ASSUMED_GAME_MINUTE if game_minute is None else float(game_minute)
+    minute = (
+        _ASSUMED_GAME_MINUTE if game_minute is None else _pool_float(game_minute)
+    )
     if math.isnan(minute):
         # NaN is "no clock", so it takes the documented default like None
         # rather than passing the time gate by a failed comparison (S144-D-97).
+        # A minute float() refuses reads NaN here and so the default too, and a
+        # past-range int reads as the signed inf; neither raises (S144-D-584).
         minute = _ASSUMED_GAME_MINUTE
     bonus_armor = 0.0
     bonus_mr = 0.0
