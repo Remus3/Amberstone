@@ -804,13 +804,11 @@ export function _bmFamilyDedupe(rawOptimal, familyById) {
 
 // S144-U-368: BUILD pane element -> the newest [p, ctx, lc, ownedIds] it was
 // rendered with (weak: a pane that leaves the page takes its entry along).
+// S144-U-369: only inputs that paint - a tick the retain-last-good guard
+// keeps the pane through is not recorded.
 const _AM_BUILD_LATEST = new WeakMap();
 
 export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
-  // S144-U-368: the newest inputs this pane was handed, kept on every call
-  // (a signature short-circuit below included); _bmReRender renders from
-  // them, never from the inputs of the render that built it.
-  _AM_BUILD_LATEST.set(build, [p, ctx, lc, ownedIds]);
   // s170 step 2: per-tick rerank. Coach-emitted picks (state.daemon_slayer_picks)
   // are the fallback; the live rerank goes through /api/ds-preview every 4s when
   // champion/mode/level/items change. Live rerank wins when available.
@@ -894,6 +892,13 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
         metaOrder.length || ultimateOrder.length, _amBuildPainted(build))) {
     return;
   }
+  // S144-U-368: the newest inputs this pane was handed (a signature
+  // short-circuit below included); _bmReRender renders from them, never from
+  // the inputs of the render that built it. S144-U-369: recorded only past
+  // the guard above - a retained empty tick recorded here made a wedge
+  // action right after it re-render from nothing, the guard kept the pane,
+  // and the chosen override did not show until the next good tick.
+  _AM_BUILD_LATEST.set(build, [p, ctx, lc, ownedIds]);
 
   // s171.6 defensive state + the enemy roster feed both the render AND the sig.
   const threat = _DS_RERANK.lastThreat;
