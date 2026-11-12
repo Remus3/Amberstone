@@ -235,7 +235,9 @@ def test_the_docstring_restates_no_count_of_the_baselines() -> None:
     dict was named: the size of both baselines restated in prose, which a lane adding a row would have to edit by hand
     (the S144-Q-140 / S144-Q-180 shape). No count is kept. Pinned locally, because the shared detector does not read
     them: the word "zero", "baseline(s) is / are empty", "<count> [named] row(s)" and "no [named] row(s)" (S144-Q-193:
-    "_OPEN_BASELINE holds one row" and "no rows" passed).
+    "_OPEN_BASELINE holds one row" and "no rows" passed). S144-Q-201: the "is / are empty" anchor also reads both
+    dict names (bare or as a code span), "it", "they", "both", "dict(s)" and "row(s)". Accepted unread forms (no
+    measured docstring holds one): "the table is empty", "both stay empty", "they're empty", "the rows were empty".
     """
     doc = __doc__ or ""
     for name in ("``_OPEN_BASELINE``", "``_SHELLOUT_BASELINE``"):
@@ -244,6 +246,8 @@ def test_the_docstring_restates_no_count_of_the_baselines() -> None:
     assert not stale, f"the docstring restates a count the baselines already hold (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    local = re.findall(r"(?i)\bzero\b|\bbaselines?\s+(?:is|are)\s+empty\b|\bno\s+(?:named\s+)?rows?\b", doc)
+    local = re.findall(r"(?i)\bzero\b|\bno\s+(?:named\s+)?rows?\b"
+                       r"|(?:``_(?:OPEN|SHELLOUT)_BASELINE``|\b_(?:OPEN|SHELLOUT)_BASELINE\b"
+                       r"|\b(?:baselines?|it|they|both|dicts?|rows?))\s+(?:is|are)\s+empty\b", doc)
     local += local_counts(doc, ("rows?",), ("named", "text-mode", "shell-out", "production"))
     assert not local, f"the docstring restates the size of the baselines: {local}"
