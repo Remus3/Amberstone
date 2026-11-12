@@ -95,6 +95,7 @@ Mock per mode (`_lmMockUrl` in `web/js/panels/last_match.js`; with no
 - ARAM:  `https://127.0.0.1:8888/?ui_mock=1&mode=aram#last-match`
 - Arena: `https://127.0.0.1:8888/?ui_mock=1&mode=arena#last-match`
 - TFT:   `https://127.0.0.1:8888/?ui_mock=1&mode=tft#last-match`
+- TFT, merged record: `https://127.0.0.1:8888/?ui_mock=1&mode=tft_merged#last-match`
 - Brawl: `https://127.0.0.1:8888/?ui_mock=1&mode=brawl#last-match`
 
 Fixtures:
@@ -105,6 +106,9 @@ Fixtures:
 - `web/data/ui_mock/last_match_arena.json` (12p Arena 6x2 mapId 30
   queue 1750 CHERRY, `data-aug="1"` 9-col augment grid)
 - `web/data/ui_mock/last_match_tft.json` (kind "tft" card, RM-952)
+- `web/data/ui_mock/last_match_tft_merged.json` (the same game merged with
+  its match-history record: trait tiers, level, gold, rounds; S144-U-384,
+  pinned by `tests/snapshot_panels/test_tft_last_match_merged_view.py`)
 - `web/data/ui_mock/last_match_brawl.json` (10p URF mapId 11 queue 900,
   match mode "BRAWL"; pinned by
   `tests/snapshot_panels/test_brawl_last_match_view.py`)

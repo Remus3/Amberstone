@@ -371,6 +371,10 @@ function _lmMockUrl() {
     else if (m === "aram")  url = "/data/ui_mock/last_match_aram.json";
     else if (m === "arena") url = "/data/ui_mock/last_match_arena.json";
     else if (m === "tft")   url = "/data/ui_mock/last_match_tft.json";
+    // S144-U-384: the same game merged with its match-history record (trait
+    // tiers, level, gold, rounds), the one fixture that draws active and
+    // inactive trait chips.
+    else if (m === "tft_merged") url = "/data/ui_mock/last_match_tft_merged.json";
     else if (m === "brawl") url = "/data/ui_mock/last_match_brawl.json";
   } catch (_) {}
   return url;
