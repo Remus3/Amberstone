@@ -19,9 +19,11 @@ commits internally via its WAL writer slot, so multi-writer remains safe.
 """
 
 import json
+import math
 import sqlite3
 import threading
 import logging
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
@@ -65,24 +67,46 @@ _UPDATABLE_COLS = frozenset({
 _JSON_COLS = frozenset({"tft_traits", "tft_units", "tft_augments", "tft_items", "notes"})
 
 
+# SQLite INTEGER is a signed 64-bit value; a larger Python int fails at bind
+# time ("Python int too large to convert to SQLite INTEGER") and loses the row.
+_INT64_MIN = -(2 ** 63)
+_INT64_MAX = 2 ** 63 - 1
+
+
 def _as_int(value) -> int:
-    """Best-effort integer. Anything unparseable becomes the schema DEFAULT 0."""
+    """Best-effort integer. Anything unparseable or unrepresentable becomes
+    the schema DEFAULT 0.
+
+    S144-T-1303: `int(float("inf"))` and `int(float("1e400"))` raise
+    OverflowError, which this helper did not catch, so one infinite stat
+    raised out of save_match / upsert_by_game_id. An int outside SQLite's
+    signed 64-bit range is unrepresentable too and also maps to 0, so it
+    no longer loses the whole row at bind time."""
     try:
-        return int(value)
-    except (TypeError, ValueError):
-        pass
-    try:
-        return int(float(value))
-    except (TypeError, ValueError):
+        out = int(value)
+    except (TypeError, ValueError, OverflowError):
+        try:
+            out = int(float(value))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+    if not _INT64_MIN <= out <= _INT64_MAX:
         return 0
+    return out
 
 
 def _as_float(value) -> float:
-    """Best-effort float. Anything unparseable becomes the schema DEFAULT 0."""
+    """Best-effort FINITE float. Anything unparseable, NaN or infinite becomes
+    the schema DEFAULT 0.
+
+    S144-T-1304: SQLite stores a NaN REAL as NULL, which made get_mode_stats
+    raise TypeError for the mode, and an infinite rate made its `round()`
+    raise OverflowError; `float(10 ** 400)` raised OverflowError here
+    outright."""
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        out = float(value)
+    except (TypeError, ValueError, OverflowError):
         return 0.0
+    return out if math.isfinite(out) else 0.0
 
 
 def coerce_numeric(column: str, value):
@@ -92,6 +116,19 @@ def coerce_numeric(column: str, value):
     if column in _REAL_COLS:
         return _as_float(value)
     return value
+
+
+def _json_cell(value) -> str:
+    """JSON text for one list / dict column.
+
+    S144-T-1305: a bare `json.dumps` raised TypeError on an element json
+    cannot encode (a set inside tft_units), and save_match ran it outside
+    its try, so the whole match was lost by an exception the method's
+    contract says it never raises. `default=str` keeps the row; the odd
+    element is stored as its text form, the same policy raw_data already
+    used. A circular structure still raises ValueError, which the writers
+    catch."""
+    return json.dumps(value, default=str)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS matches (
@@ -226,18 +263,38 @@ class MatchDB:
         performance_tracker.py discarded it at the time; they now read it
         (RM-904: `save_rating` and `_tft_db_write` in performance_tracker.py
         treat `False` as a lost row and feed the caller's report).
+
+        S144-T-1305: building the row now runs inside the try too, so a
+        non-mapping record or an unencodable value is a logged False, never
+        a raise. S144-T-1306: a failed INSERT is rolled back. Python opens
+        an implicit transaction before the INSERT, and when the INSERT then
+        failed (a None mode hitting NOT NULL) that thread's connection kept
+        the transaction - and SQLite's write lock - open, so every other
+        writer to the database got "database is locked" until this thread
+        happened to write again.
         """
-        sql, vals = self._insert_sql(data)
+        c = None
         try:
+            sql, vals = self._insert_sql(data)
             c = self._conn()
             c.execute(sql, vals)
             c.commit()
-            _log.info("Match saved: mode=%s grade=%s", vals["mode"], vals["grade"])
-            self._note_match_boundary()
-            return True
         except Exception as exc:  # noqa: BLE001
             _log.error("Match save failed: %s", exc)
+            self._rollback_quietly(c)
             return False
+        _log.info("Match saved: mode=%s grade=%s", vals["mode"], vals["grade"])
+        self._note_match_boundary()
+        return True
+
+    @staticmethod
+    def _rollback_quietly(c) -> None:
+        """Roll back an open transaction after a failed write; never raises."""
+        try:
+            if c is not None and c.in_transaction:
+                c.rollback()
+        except Exception as rb:  # noqa: BLE001
+            _log.error("Match write rollback failed: %s", rb)
 
     @staticmethod
     def _note_match_boundary() -> None:
@@ -284,7 +341,7 @@ class MatchDB:
         for k in ("tft_traits", "tft_units", "tft_augments", "tft_items", "notes"):
             v = vals.get(k)
             if isinstance(v, (list, dict)):
-                vals[k] = json.dumps(v)
+                vals[k] = _json_cell(v)
         # A caller may still pass '' or None explicitly for a numeric column
         # (several do), so coerce at bind time rather than trusting the
         # default above. Item 211's game_id special case is subsumed here.
@@ -294,7 +351,12 @@ class MatchDB:
         if not vals.get("timestamp"):
             vals["timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         if not vals.get("raw_data"):
-            vals["raw_data"] = json.dumps(data, default=str)
+            # raw_data is a convenience dump; a record json cannot encode at
+            # all (a circular reference) keeps its row with an empty dump.
+            try:
+                vals["raw_data"] = json.dumps(data, default=str)
+            except (TypeError, ValueError):
+                vals["raw_data"] = ""
 
         placeholders = ", ".join(f":{c}" for c in cols)
         col_names = ", ".join(cols)
@@ -315,20 +377,26 @@ class MatchDB:
         two writers rating the same game at once (the game-end trigger, the
         collector, the N8 backfill) serialise on the write lock, and the
         second sees the first's row - never two rows for one game. Never
-        raises."""
+        raises: S144-T-1305 moved the record checks and the value building
+        inside the try (a non-mapping record raised AttributeError, an
+        infinite game_id OverflowError, an unencodable list TypeError)."""
+        if not isinstance(data, Mapping):
+            _log.error("Match upsert failed: record is %s, not a mapping",
+                       type(data).__name__)
+            return "failed"
         mode = data.get("mode") or ""
         gid = coerce_numeric("game_id", data.get("game_id"))
         if not mode or gid <= 0:
             return "failed"
-        cols = [k for k in data if k in _UPDATABLE_COLS]
-        vals = {}
-        for k in cols:
-            v = data[k]
-            if k in _JSON_COLS and isinstance(v, (list, dict)):
-                v = json.dumps(v)
-            vals[k] = coerce_numeric(k, v) if k in NUMERIC_COLS else v
         c = None
         try:
+            cols = [k for k in data if k in _UPDATABLE_COLS]
+            vals = {}
+            for k in cols:
+                v = data[k]
+                if k in _JSON_COLS and isinstance(v, (list, dict)):
+                    v = _json_cell(v)
+                vals[k] = coerce_numeric(k, v) if k in NUMERIC_COLS else v
             c = self._conn()
             if c.in_transaction:
                 c.commit()
@@ -349,11 +417,7 @@ class MatchDB:
             c.commit()
         except Exception as exc:  # noqa: BLE001
             _log.error("Match upsert failed (mode=%s game_id=%s): %s", mode, gid, exc)
-            try:
-                if c is not None and c.in_transaction:
-                    c.rollback()
-            except Exception as rb:  # noqa: BLE001
-                _log.error("Match upsert rollback failed: %s", rb)
+            self._rollback_quietly(c)
             return "failed"
         if outcome == "inserted":
             _log.info("Match saved: mode=%s game_id=%s grade=%s",
@@ -389,7 +453,13 @@ class MatchDB:
 
     def get_best_comps(self, min_games: int = 2, limit: int = 10) -> list:
         """Get TFT comps ranked by average placement (best first).
-        Only includes comps played at least min_games times."""
+        Only includes comps played at least min_games times.
+
+        S144-T-1307: limit is clamped like get_recent's (RM-233) - SQLite
+        reads a negative LIMIT as unlimited - and both arguments go through
+        `_as_int`, so a numeric string works ("2" used to compare as TEXT,
+        which every INTEGER count is below, and returned no comps)."""
+        min_games, limit = _as_int(min_games), max(0, _as_int(limit))
         c = self._conn()
         rows = c.execute("""
             SELECT tft_comp,
@@ -409,7 +479,10 @@ class MatchDB:
         return [dict(r) for r in rows]
 
     def get_worst_comps(self, min_games: int = 2, limit: int = 5) -> list:
-        """Get TFT comps ranked by worst average placement."""
+        """Get TFT comps ranked by worst average placement.
+
+        Arguments are clamped as in get_best_comps (S144-T-1307)."""
+        min_games, limit = _as_int(min_games), max(0, _as_int(limit))
         c = self._conn()
         rows = c.execute("""
             SELECT tft_comp, COUNT(*) as games,
@@ -425,7 +498,10 @@ class MatchDB:
         return [dict(r) for r in rows]
 
     def get_tft_streak(self, limit: int = 10) -> dict:
-        """Get recent TFT performance summary."""
+        """Get recent TFT performance summary.
+
+        limit is clamped as in get_recent (S144-T-1307)."""
+        limit = max(0, _as_int(limit))
         c = self._conn()
         rows = c.execute("""
             SELECT tft_placement FROM matches
@@ -445,7 +521,10 @@ class MatchDB:
         }
 
     def get_mode_stats(self, mode: str, limit: int = 20) -> dict:
-        """Get aggregate stats for a mode over recent games."""
+        """Get aggregate stats for a mode over recent games.
+
+        limit is clamped as in get_recent (S144-T-1307)."""
+        limit = max(0, _as_int(limit))
         c = self._conn()
         rows = c.execute("""
             SELECT grade, kills, deaths, assists, cs_per_min, gold_per_min, kp_pct
