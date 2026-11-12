@@ -251,14 +251,29 @@ def _decimal_past_int_cap(level: object) -> float | None:
     ``int(Decimal("1e10000000"))`` builds every digit and hangs (quadratic in
     the exponent). An exact, finite, nonzero Decimal whose int would pass
     4300 digits reads as the float it spells, as a digit string that long
-    already does; only exact, context-free Decimal methods are called. A
-    subclass, a non-finite or a zero Decimal is None.
+    already does; only exact, context-free Decimal methods are called.
+    S144-D-615: a subclass whose ``int()`` still runs ``Decimal.__int__``
+    hangs the same way, so it reads the same, through the UNBOUND methods (no
+    override is read). Its ``__int__`` owner is found as ``int()`` finds it,
+    in the real MRO's class dicts, so no metaclass hook runs. A subclass
+    whose ``__int__`` is not Decimal's, an unreadable class, a non-finite or
+    a zero Decimal is None.
     """
-    if type(level) is not Decimal or not level.is_finite() or level.is_zero():
+    cls = type(level)
+    if cls is not Decimal:
+        try:
+            mro = type.__dict__["__mro__"].__get__(cls)
+            dict_of = type.__dict__["__dict__"].__get__
+            owner = next(k for k in mro if "__int__" in dict_of(k))
+        except Exception:  # noqa: BLE001 - an unreadable class keeps int()
+            return None
+        if owner is not Decimal:
+            return None
+    if not Decimal.is_finite(level) or Decimal.is_zero(level):
         return None
-    if level.adjusted() < _INT_DIGITS_CAP:
+    if Decimal.adjusted(level) < _INT_DIGITS_CAP:
         return None
-    return float("-inf") if level.is_signed() else float("inf")
+    return float("-inf") if Decimal.is_signed(level) else float("inf")
 
 
 def _level_int(level) -> int:

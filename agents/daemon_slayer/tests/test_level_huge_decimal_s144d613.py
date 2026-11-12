@@ -12,8 +12,9 @@ Python's default int-string limit (``sys.int_info.default_max_str_digits``,
 4300 digits) reads as the float it spells, +-inf - exactly as a digit string
 that long already does (``int()`` refuses the text, ``float()`` reads inf;
 S144-D-607). So each leaf answers it as it answers +-inf. Every other input is
-unchanged: a Decimal of 4300 digits or fewer, a zero Decimal of any exponent, a
-Decimal subclass, ints, floats and text.
+unchanged: a Decimal of 4300 digits or fewer, a zero Decimal of any exponent,
+ints, floats and text. S144-D-615 extended the rule to a Decimal subclass that
+keeps ``Decimal.__int__``.
 """
 
 from __future__ import annotations
@@ -188,10 +189,15 @@ def test_zero_and_tiny_decimal_read_as_before(key, text):
 
 
 @pytest.mark.parametrize("key", sorted(LEAVES))
-def test_decimal_subclass_keeps_the_int_path(key):
-    """Only an exact Decimal is classified; a subclass keeps HEAD's read."""
+def test_plain_decimal_subclass_reads_its_inf(key):
+    """S144-D-615: a subclass keeping ``Decimal.__int__`` reads as a Decimal.
+
+    It read as ``int()`` of it (and hung at a huge exponent); the subclass
+    cases, an own-``__int__`` subclass included, live in
+    ``test_level_decimal_subclass_s144d615.py``.
+    """
     fn = LEAVES[key]
-    assert _same(fn(_DecSub("1e4400")), fn(10 ** 4400))
+    assert _same(fn(_DecSub("1e4400")), fn(math.inf))
 
 
 @pytest.mark.parametrize("key", sorted(LEAVES))
