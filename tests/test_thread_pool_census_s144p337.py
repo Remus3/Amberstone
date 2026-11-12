@@ -28,7 +28,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import COUNT, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import COUNT, NOT_AFTER_DIGIT_COMMA, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
@@ -45,9 +45,10 @@ def _pool_counts(doc: str) -> list[str]:
     """Return every count followed within five words by "pools" (any case) in DOC: the docstring guard's local pin.
 
     Kept private on purpose (S144-Q-196): any five words may sit between the count and "pools", wider than the
-    named-qualifier slot of the shared ``local_counts``, so moving it there would narrow it.
+    named-qualifier slot of the shared ``local_counts``, so moving it there would narrow it. Like the shared readers it
+    reads no count right after a digit and a comma (S144-Q-208: "1,2 pools" read "2 pools").
     """
-    return re.findall(rf"(?<![\w-])(?i:{COUNT})(?:\s+\S+){{0,5}}?\s+\W*(?i:pools)\b", doc)
+    return re.findall(rf"(?<![\w-]){NOT_AFTER_DIGIT_COMMA}(?i:{COUNT})(?:\s+\S+){{0,5}}?\s+\W*(?i:pools)\b", doc)
 
 
 def _is_pool_call(node: ast.AST) -> bool:

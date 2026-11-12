@@ -25,12 +25,13 @@ no such guard.
   rm443's "one call away" (prose, reworded) were left to read. Reverses if: a guard docstring needs singular prose
   after a count of one that no rewording or kept phrase can carry. The count starts at a regex word boundary
   (the "144" in "S144 sites" is not a count; the "140" in "S144-Q-140 sites" is), not right after a dot (S144-Q-207:
-  "1.1 file" read "1 file"; "done. 2 files" is still read), and is a digit run or a number
-  word: zero to twelve (S144-Q-190 added "zero": "holds zero sites" passed), a word with at least one word character
-  before a closing "teen" (thirteen to nineteen, and also "canteen"; a bare "teen" is not a count), the tens words
-  twenty to ninety, hundred, dozen, and "a single" / "the sole" (S144-Q-193: "the sole exemption" passed; "the
-  only" is not read, it is prose in three guard docstrings), the pair words "both", "either", "neither" and "a pair
-  of" (S144-Q-205: "both rows" passed every guard; each claims exactly two. A pair word is read only before a noun:
+  "1.1 file" read "1 file"; "done. 2 files" is still read), and is a digit run (a comma-grouped one read whole,
+  S144-Q-208, below) or a number word: zero to twelve (S144-Q-190 added "zero": "holds zero sites" passed), a word
+  with at least one word character before a closing "teen" (thirteen to nineteen, and also "canteen"; a bare
+  "teen" is not a count), the tens words twenty to ninety, hundred, dozen, and "a single" / "the sole"
+  (S144-Q-193: "the sole exemption" passed; "the only" is not read, it is prose in three guard docstrings), the
+  pair words "both", "either", "neither" and "a pair of" (S144-Q-205: "both rows" passed every guard; each
+  claims exactly two. A pair word is read only before a noun:
   "both stay in ``_BASELINE``" names none and passes; on 2026-11-11 no guard docstring held a pair word before a
   noun its guard reads, so the change reworded nothing. The conjunction is read too when a counted noun follows:
   "either sites or files" reads "either sites", so such prose is reworded or kept by name. "a couple of" is not
@@ -50,6 +51,10 @@ no such guard.
   nouns; "3 sites: a, b" and "two files - each" are still read). On 2026-11-11 no guard's own reads changed.
   Reverses if: a guard docstring restates a dict's size as a compound head, as in "3 sites-only", and only a
   compound reader can catch it.
+  A digit count may carry thousands groups and is then read whole ("1,200 sites", not "200 sites"), and no count is
+  read right after a digit and a comma, here and in ``local_counts`` (S144-Q-208: "1,2 files" read "2 files"; "sites
+  1, 2 files" and "done,2 files" are still read). On 2026-11-11 no guard's own reads changed. Reverses if: a guard
+  docstring restates a dict's size as the last label of a comma list with no space, as in "1,2 files".
 - ``beyond_kept(found, kept)``: the phrases in ``found`` that ``kept`` does not cover, each kept phrase covering one
   occurrence. Both sides are whitespace collapsed (S144-Q-190: ``kept`` was not, so a kept phrase that wrapped a line
   covered nothing). A guard names in ``kept`` a dated measurement no dict holds (a total that
@@ -59,14 +64,15 @@ no such guard.
 - ``local_counts(doc, nouns, qualifiers=...)``: every "<count> [qualifier ...] <noun>" phrase for a guard's OWN nouns
   ("rows?", "opens", "waits?", each a regex fragment), the whole phrase case-insensitive. Between the count and the
   noun: any named qualifier, bare or as a code span, or any single-word code span (``_ROWS``). No count is read
-  after a word character, a dot or a hyphen (a date or an id is not a count), and no phrase followed by "per" ("one
-  row per function" is a rule). S144-Q-191: eleven guards kept a private copy of this shape; "Two NAMED rows" passed
-  nine of them (a case-sensitive or missing "named"), "two ``_ROWS`` rows" passed all eleven (a code span stopped
-  the phrase), and nine went red on "one row per function". ``read_per=True`` reads a phrase followed by "per" too,
-  for a guard whose nouns no rule in its docstring counts per anything (S144-Q-198: p316 and p498, whose private
-  regexes had read "four names per module" before S144-Q-193 moved them here). A qualifier the guard passes only
-  to ``stale_counts`` is not read here (S144-Q-203: the twelve ratchet guards passed "seven test modules" until
-  their ``local_counts`` calls took the same ``("production", "test")``; S144-Q-204 did the same for twelve census
+  after a word character, a dot or a hyphen (a date or an id is not a count), nor after a digit and a comma (a label
+  list or a decimal comma is not one either; S144-Q-208), and no phrase followed by "per" ("one row per function"
+  is a rule). S144-Q-191: eleven guards kept a private copy of this shape; "Two NAMED rows" passed nine of them
+  (a case-sensitive or missing "named"), "two ``_ROWS`` rows" passed all eleven (a code span stopped the phrase),
+  and nine went red on "one row per function". ``read_per=True`` reads a phrase followed by "per" too, for a guard
+  whose nouns no rule in its docstring counts per anything (S144-Q-198: p316 and p498, whose private regexes had
+  read "four names per module" before S144-Q-193 moved them here). A qualifier the guard passes only to
+  ``stale_counts`` is not read here (S144-Q-203: the twelve ratchet guards passed "seven test modules" until their
+  ``local_counts`` calls took the same ``("production", "test")``; S144-Q-204 did the same for twelve census
   guards, and ``tests/test_local_count_qualifiers_s144q204.py`` now requires it of every guard).
 """
 
@@ -76,7 +82,7 @@ import re
 from collections import Counter
 
 COUNT = (
-    r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen"
+    r"(?:\d{1,3}(?:,\d{3})+|\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen"
     r"|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|dozen|both|either|neither|a\s+pair\s+of"
     r"|a\s+single\b|the\s+sole\b)(?:-odd)?"
 )
@@ -84,6 +90,7 @@ NOUNS = r"(?:sites|files|calls|entr(?:y(?!\s+points?\b)|ies))"
 ONE = r"(?:1|one|a\s+single|the\s+sole)"
 SINGULAR = r"(?:site|file|call)"
 END = r"\b(?![-:]\w)"
+NOT_AFTER_DIGIT_COMMA = r"(?<!\d,)"
 DEFAULT_QUALIFIERS = ("baseline", "named")
 _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
 
@@ -104,7 +111,7 @@ def stale_counts(doc: str, qualifiers: tuple[str, ...] = ()) -> list[str]:
     between = rf"(?:(?:{'|'.join(map(re.escape, words))})\s+)*"
     plural = rf"{COUNT}\s+{between}{NOUNS}{END}"
     singular = rf"{ONE}\s+{between}{SINGULAR}{END}(?!\s+per\b)"
-    return re.findall(rf"\b(?<!\.)(?:{plural}|{singular})", doc, flags=re.IGNORECASE)
+    return re.findall(rf"\b(?<!\.){NOT_AFTER_DIGIT_COMMA}(?:{plural}|{singular})", doc, flags=re.IGNORECASE)
 
 
 def beyond_kept(found: list[str], kept: tuple[str, ...]) -> list[str]:
@@ -125,5 +132,5 @@ def local_counts(
     """Return every "<count> [qualifier ...] <noun>" phrase in DOC for a guard's own NOUNS, case-insensitive."""
     between = "|".join([*map(re.escape, _both_spellings((*DEFAULT_QUALIFIERS, *qualifiers))), r"``[\w.]+``"])
     tail = "" if read_per else r"(?!\s+per\b)"
-    shape = rf"(?<![\w.-]){COUNT}\s+(?:(?:{between})\s+)*(?:{'|'.join(nouns)}){END}{tail}"
+    shape = rf"(?<![\w.-]){NOT_AFTER_DIGIT_COMMA}{COUNT}\s+(?:(?:{between})\s+)*(?:{'|'.join(nouns)}){END}{tail}"
     return re.findall(shape, doc, flags=re.IGNORECASE)
