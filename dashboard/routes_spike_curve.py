@@ -60,6 +60,12 @@ Caching:
   - Per-(sorted_ally_ids, sorted_enemy_ids, mode) full response cached
     5min in ``_RESPONSE_CACHE``. Survives multiple panel polls during a
     single CS session.
+  - S144-Q-236: both caches tag each entry with the DS patch it was
+    computed from and serve it only while the snapshot is still that
+    patch; the snapshot itself is rebuilt when ``current.txt`` names
+    another patch, and the id->slug map is re-read when its file changes,
+    so a DS extract or a DDragon mirror refresh is served without an RC
+    restart.
 
 Failure modes:
   - len(ally) != 5 or len(enemy) != 5 -> 400
@@ -74,8 +80,11 @@ from dashboard._errors import send_error
 import logging
 import threading
 import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from core.ds_snapshot_cache import Built, still_current
+from core.failed_load_gate import FailedLoadGate
 from dashboard._dispatch import equals
 
 log = logging.getLogger("rc.web_dashboard")
@@ -129,62 +138,129 @@ _SCORERS: dict[str, str] = {
 }
 
 # Caches. Keyed dicts under module-level locks - same single-process
-# pattern as dashboard.builders.
-_RESPONSE_CACHE: dict[str, tuple[float, dict]] = {}
+# pattern as dashboard.builders. Each entry is (built_at, value, patch):
+# the DS patch of the snapshot it was computed from (S144-Q-236), so an
+# entry from another patch is a miss, even one an in-flight request
+# writes after the flip.
+_RESPONSE_CACHE: dict[str, tuple[float, dict, object]] = {}
 _RESPONSE_LOCK = threading.Lock()
 
-_CHAMP_CURVE_CACHE: dict[str, tuple[float, tuple[float, ...]]] = {}
+_CHAMP_CURVE_CACHE: dict[str, tuple[float, tuple[float, ...], object]] = {}
 _CHAMP_CURVE_LOCK = threading.Lock()
 
-# Lazy snapshot + id->slug map. Re-resolved on first call after a process
-# restart so a fresh data_pipeline pull picks up.
+# Lazy snapshot + id->slug map. S144-Q-236: the snapshot records the patch
+# it was built from and is rebuilt when current.txt names another one
+# (tools/daemon_slayer_extract.py rewrites it from another process); the
+# id->slug map records its file's (mtime_ns, size) and is re-read when it
+# changes (the DDragon mirror refresh rewrites it).
+_DS_DIR = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer"
 _SNAPSHOT = None
+_SNAPSHOT_BUILT: Built = None
 _SNAPSHOT_LOAD_LOCK = threading.Lock()
+# Backs off a failing REBUILD (RM-443 shape); a first load is never gated.
+_SNAPSHOT_GATE = FailedLoadGate()
+# What a rebuild of a patch directory caught mid-extract can raise:
+# SnapshotNotFound is a FileNotFoundError, a torn JSON file a ValueError, a
+# wrong shape inside the canonicalizers a LookupError / TypeError.
+_REBUILD_ERRORS = (OSError, ValueError, LookupError, TypeError,
+                   AttributeError, RecursionError)
+
+_DDRAGON_CHAMPIONS = (Path(__file__).resolve().parent.parent / "data" / "meta"
+                      / "ddragon_champions.json")
 _ID_TO_SLUG: dict[int, str] | None = None
+# (st_mtime_ns, st_size) of the file the map was read from; None = missing.
+_ID_TO_SLUG_SIG: tuple[int, int] | None = None
 _ID_MAP_LOCK = threading.Lock()
 
 
+def _read_ds_patch() -> str:
+    """The patch current.txt names, read the way DataSnapshot.load reads it."""
+    return (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
+
+
 def _load_snapshot():
-    global _SNAPSHOT
-    if _SNAPSHOT is not None:
-        return _SNAPSHOT
+    """Lazy-load + memoize the DS DataSnapshot (current.txt patch).
+
+    A snapshot this loader built from another patch than current.txt names
+    now is rebuilt (S144-Q-236). While a rebuild fails the loaded snapshot is
+    served, the first failure of a streak is logged and the gate backs off
+    further attempts; an unreadable or blank pointer, or a snapshot assigned
+    to ``_SNAPSHOT`` from outside, is served as loaded. With nothing loaded a
+    failed load raises, as before (the route's 503).
+    """
+    global _SNAPSHOT, _SNAPSHOT_BUILT
     with _SNAPSHOT_LOAD_LOCK:
-        if _SNAPSHOT is not None:
-            return _SNAPSHOT
+        loaded = _SNAPSHOT
+        if still_current(loaded, _SNAPSHOT_BUILT, _read_ds_patch):
+            return loaded
         from agents.daemon_slayer.data_loader import DataSnapshot
-        _SNAPSHOT = DataSnapshot.load()
-        return _SNAPSHOT
+        if loaded is None:
+            snap = DataSnapshot.load(data_root=_DS_DIR)
+        else:
+            if not _SNAPSHOT_GATE.should_attempt():
+                return loaded
+            try:
+                snap = DataSnapshot.load(data_root=_DS_DIR)
+            except _REBUILD_ERRORS as exc:
+                if _SNAPSHOT_GATE.record_failure():
+                    log.warning("spike-curve: DS snapshot rebuild failed (%s: %s)"
+                                " - serving patch %s", type(exc).__name__, exc,
+                                getattr(loaded, "patch", "?"))
+                return loaded
+        _SNAPSHOT_GATE.record_success()
+        _SNAPSHOT = snap
+        _SNAPSHOT_BUILT = (snap.patch, snap)
+        return snap
+
+
+def _snapshot_tag(snapshot) -> object:
+    """The cache tag of ``snapshot``: its DS patch (None when it has none)."""
+    return getattr(snapshot, "patch", None)
+
+
+def _id_map_signature() -> tuple[int, int] | None:
+    try:
+        st = _DDRAGON_CHAMPIONS.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
 
 
 def _load_id_to_slug() -> dict[int, str]:
-    """DDragon ``key`` (int) -> ``id`` (slug, e.g. 'Garen')."""
-    global _ID_TO_SLUG
-    if _ID_TO_SLUG is not None:
-        return _ID_TO_SLUG
+    """DDragon ``key`` (int) -> ``id`` (slug, e.g. 'Garen').
+
+    Re-read when the file's (mtime_ns, size) differs from the read the map
+    came from (S144-Q-236), so a missing file is retried once it appears and
+    a mirror refresh adds a new champion without a restart. A read that
+    fails or yields no entries keeps an already-loaded non-empty map.
+    """
+    global _ID_TO_SLUG, _ID_TO_SLUG_SIG
     with _ID_MAP_LOCK:
-        if _ID_TO_SLUG is not None:
+        sig = _id_map_signature()
+        if _ID_TO_SLUG is not None and sig == _ID_TO_SLUG_SIG:
             return _ID_TO_SLUG
-        from pathlib import Path
         mapping: dict[int, str] = {}
-        try:
-            path = Path(__file__).resolve().parent.parent / "data" / "meta" / "ddragon_champions.json"
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            data = raw.get("data", raw)
-            for entry in data.values():
-                if not isinstance(entry, dict):
-                    continue
-                key = entry.get("key")
-                slug = entry.get("id")
-                if not (key and slug):
-                    continue
-                try:
-                    mapping[int(key)] = str(slug)
-                except (TypeError, ValueError):
-                    continue
-        except Exception as exc:  # noqa: BLE001
-            log.warning("spike-curve: id_to_slug load failed: %s", exc)
-        _ID_TO_SLUG = mapping
-        return mapping
+        if sig is not None:
+            try:
+                raw = json.loads(_DDRAGON_CHAMPIONS.read_text(encoding="utf-8"))
+                data = raw.get("data", raw)
+                for entry in data.values():
+                    if not isinstance(entry, dict):
+                        continue
+                    key = entry.get("key")
+                    slug = entry.get("id")
+                    if not (key and slug):
+                        continue
+                    try:
+                        mapping[int(key)] = str(slug)
+                    except (TypeError, ValueError):
+                        continue
+            except Exception as exc:  # noqa: BLE001
+                log.warning("spike-curve: id_to_slug load failed: %s", exc)
+        _ID_TO_SLUG_SIG = sig
+        if mapping or not _ID_TO_SLUG:
+            _ID_TO_SLUG = mapping
+        return _ID_TO_SLUG
 
 
 def _resolve_archetype(slug: str) -> str:
@@ -295,13 +371,15 @@ def _build_champ_curve(slug: str, archetype: str, mode: str) -> tuple[float, ...
     Cached 24h per (slug, archetype, mode).
     """
     cache_key = _champ_curve_cache_key(slug, archetype, mode)
+    snapshot = _load_snapshot()
+    tag = _snapshot_tag(snapshot)
     now = time.time()
     with _CHAMP_CURVE_LOCK:
         cached = _CHAMP_CURVE_CACHE.get(cache_key)
-        if cached and (now - cached[0]) < _CHAMP_CURVE_TTL_S:
+        if (cached and (now - cached[0]) < _CHAMP_CURVE_TTL_S
+                and cached[2] == tag):
             return cached[1]
 
-    snapshot = _load_snapshot()
     scorer = _SCORERS.get(archetype, "dps")
     build = _ARCHETYPE_BUILDS.get(archetype, _ARCHETYPE_BUILDS[_FALLBACK_ARCHETYPE])
     _gpm, t_armor, t_mr, t_hp = _MODE_PROFILE.get(mode, _MODE_PROFILE["SR"])
@@ -326,7 +404,7 @@ def _build_champ_curve(slug: str, archetype: str, mode: str) -> tuple[float, ...
         curve.append(val / reference)
     out = tuple(curve)
     with _CHAMP_CURVE_LOCK:
-        _CHAMP_CURVE_CACHE[cache_key] = (now, out)
+        _CHAMP_CURVE_CACHE[cache_key] = (now, out, tag)
     return out
 
 
@@ -511,25 +589,12 @@ def _serve_spike_curve(h) -> None:
             }).encode(), "application/json")
             return
 
-        # Try the response-level cache. If a hit, the call is purely a
-        # dict copy + freshen-timestamp - 100x faster than re-running
-        # the 10 champ curves.
-        cache_key = _response_cache_key(ally_ids, enemy_ids, mode)
-        now = time.time()
-        with _RESPONSE_LOCK:
-            cached = _RESPONSE_CACHE.get(cache_key)
-            if cached and (now - cached[0]) < _RESPONSE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
-                return
-
         # Make sure the DS snapshot is loadable; surface a 503 if not so
-        # the panel can render a sensible "engine offline" banner.
+        # the panel can render a sensible "engine offline" banner. Loaded
+        # before the response cache so a cached answer is served only
+        # while the snapshot is still the patch it was computed from.
         try:
-            _load_snapshot()
+            tag = _snapshot_tag(_load_snapshot())
         except Exception as exc:  # noqa: BLE001
             # Raw exception text stays in the log; the UI gets a generic
             # degraded-mode message (never the raw error string).
@@ -538,6 +603,22 @@ def _serve_spike_curve(h) -> None:
                 "ok": False, "error": "DS engine unavailable",
             }).encode(), "application/json")
             return
+
+        # Try the response-level cache. If a hit, the call is purely a
+        # dict copy + freshen-timestamp - 100x faster than re-running
+        # the 10 champ curves.
+        cache_key = _response_cache_key(ally_ids, enemy_ids, mode)
+        now = time.time()
+        with _RESPONSE_LOCK:
+            cached = _RESPONSE_CACHE.get(cache_key)
+            if (cached and (now - cached[0]) < _RESPONSE_TTL_S
+                    and cached[2] == tag):
+                payload = dict(cached[1])
+                payload["cached"] = True
+                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
+                h._send(200, json.dumps(payload).encode("utf-8"),
+                        "application/json")
+                return
 
         ally_curve = _team_curve(tuple(ally_ids), mode, id_to_slug)
         enemy_curve = _team_curve(tuple(enemy_ids), mode, id_to_slug)
@@ -558,7 +639,7 @@ def _serve_spike_curve(h) -> None:
         }
 
         with _RESPONSE_LOCK:
-            _RESPONSE_CACHE[cache_key] = (now, payload)
+            _RESPONSE_CACHE[cache_key] = (now, payload, tag)
 
         h._send(200, json.dumps(payload).encode("utf-8"), "application/json")
     except Exception as exc:  # noqa: BLE001
@@ -576,11 +657,17 @@ def _serve_spike_curve(h) -> None:
 
 
 def _reset_caches() -> None:
-    """Test-only: clear both response + per-champ caches."""
+    """Test-only: clear both response + per-champ caches, and the memoized
+    snapshot with its build record and gate."""
+    global _SNAPSHOT, _SNAPSHOT_BUILT
     with _RESPONSE_LOCK:
         _RESPONSE_CACHE.clear()
     with _CHAMP_CURVE_LOCK:
         _CHAMP_CURVE_CACHE.clear()
+    with _SNAPSHOT_LOAD_LOCK:
+        _SNAPSHOT = None
+        _SNAPSHOT_BUILT = None
+        _SNAPSHOT_GATE.reset()
 
 
 GET_ROUTES = [
