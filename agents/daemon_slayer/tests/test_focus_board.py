@@ -284,16 +284,28 @@ class InputBoundaryTests(_Base):
         )
 
     def test_overflowing_and_non_numeric_levels_are_notes(self) -> None:
+        # S144-D-611 (adjudicated): 10**400 is a finite level, so it clamps to
+        # 18 with a note like 10**300 does; it was skipped. Non-numbers are
+        # still skipped with a note.
         board = self._board(
             _JINX,
             [("Zed", 10 ** 400, ()), ("Lux", "eleven", ()), ("Leona", True, ()),
              _COMP[0]],
         )
-        self.assertEqual([r.champion_id for r in board.rows], ["Malphite"])
-        for cid in ("Zed", "Lux", "Leona"):
+        self.assertEqual(
+            sorted(r.champion_id for r in board.rows), ["Malphite", "Zed"],
+        )
+        self.assertEqual(self._row(board, "Zed").level, 18)
+        self.assertTrue(
+            any("Zed" in n and "clamped to 18" in n for n in board.notes),
+            board.notes,
+        )
+        for cid in ("Lux", "Leona"):
             with self.subTest(champion=cid):
                 self.assertTrue(
-                    any(cid in n and "level" in n for n in board.notes), board.notes,
+                    any(cid in n and "level" in n and "skipped" in n
+                        for n in board.notes),
+                    board.notes,
                 )
 
     def test_negative_level_is_clamped_with_note(self) -> None:

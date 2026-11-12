@@ -103,7 +103,10 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 from dataclasses import dataclass, field
+from decimal import Decimal
+from fractions import Fraction
 from typing import Any, Iterable, Optional, Sequence
 
 from .ability_dps import compute_ability_dps
@@ -113,6 +116,12 @@ from .dps import compute_dps
 from .ehp import _aram_damage_taken
 from .matchup import _defensive_stats
 from .stats import LEVEL_MAX, LEVEL_MIN
+
+# S144-D-611 / S144-D-612 (b): the exact bound a finite level past the float
+# range lies beyond, as each exact type compares without a float operation.
+_FLOAT_MAX = sys.float_info.max
+_DEC_FLOAT_MAX = Decimal(_FLOAT_MAX)
+_FRAC_FLOAT_MAX = Fraction(_FLOAT_MAX)
 
 _LOG = logging.getLogger(__name__)
 
@@ -289,19 +298,35 @@ def _as_fighters(value: Any, label: str) -> tuple[list[Any], list[str]]:
 def _parse_level(level: Any, label: str) -> tuple[Optional[int], list[str]]:
     """Coerce a caller level to an int in [LEVEL_MIN, LEVEL_MAX].
 
-    ``float()`` is the one coercion, so the error family is exactly what it
-    can raise: TypeError (None, a list), ValueError (a non-numeric string)
-    and OverflowError (an int too large for a float, e.g. ``10 ** 400``).
-    A bool is rejected (``True`` is an int, never a level). NaN / +-inf ->
-    skipped. A finite value outside the range is clamped with a note.
+    ``float()`` is the first coercion, so the error family is what it can
+    raise: TypeError (None, a list), ValueError (a non-numeric string) and
+    OverflowError (an int too large for a float, e.g. ``10 ** 400``). A bool
+    is rejected (``True`` is an int, never a level). NaN / +-inf -> skipped.
+    A finite value outside the range is clamped with a note.
+
+    S144-D-611 (adjudicated, option A): a FINITE exact number past the float
+    range - an int or Fraction ``float()`` overflows on, a finite Decimal it
+    reads as inf - is clamped with a note like any finite level; it was
+    skipped as "not a usable number" while 10**300 clamped to 18, which is
+    not monotone. ``_past_float_range_sign`` decides it by exact comparison;
+    everything else that overflows or reads inf (text such as "1e400", a
+    true infinity, any other type) keeps the skip note it had.
     """
     if isinstance(level, bool):
         return None, [f"{label}: level is not a number - skipped"]
     try:
         as_float = float(level)
-    except (TypeError, ValueError, OverflowError):
+    except OverflowError:
+        return _clamp_past_float_range(
+            level, label, f"{label}: level is not a usable number - skipped",
+        )
+    except (TypeError, ValueError):
         return None, [f"{label}: level is not a usable number - skipped"]
     if not math.isfinite(as_float):
+        if math.isinf(as_float):
+            return _clamp_past_float_range(
+                level, label, f"{label}: level is not finite - skipped",
+            )
         return None, [f"{label}: level is not finite - skipped"]
     notes: list[str] = []
     lvl = int(as_float)  # finite float -> int never raises
@@ -316,6 +341,57 @@ def _parse_level(level: Any, label: str) -> tuple[Optional[int], list[str]]:
             f"clamped to {clamped}"
         )
     return clamped, notes
+
+
+def _past_float_range_sign(level: Any) -> int:
+    """+1 / -1 for a finite exact number past the float range, else 0.
+
+    Only an int (read through int's own slots, so a subclass's lying
+    ``__float__`` / ``__abs__`` is never consulted), an exact ``Fraction`` and
+    an exact finite ``Decimal`` qualify; every other type is 0. Never calls
+    ``int()`` on a Decimal or Fraction: ``int(Decimal("1e10000000"))`` builds a
+    ten-million-digit integer and hangs (S144-D-612 (b)). Each comparison is
+    exact and type-native (no float operation, no Decimal context rounding).
+    """
+    try:
+        if isinstance(level, int):
+            exact: Any = int.__pos__(level)
+            bound: Any = _FLOAT_MAX
+        elif type(level) is Fraction:
+            exact, bound = level, _FRAC_FLOAT_MAX
+        elif type(level) is Decimal and level.is_finite():
+            if level.copy_abs() <= _DEC_FLOAT_MAX:
+                return 0
+            return -1 if level.is_signed() else 1
+        else:
+            return 0
+        if exact > bound:
+            return 1
+        if exact < -bound:
+            return -1
+    except Exception:  # noqa: BLE001 - an unreadable level keeps its skip note
+        return 0
+    return 0
+
+
+def _clamp_past_float_range(
+    level: Any, label: str, skip_note: str,
+) -> tuple[Optional[int], list[str]]:
+    """Clamp a finite level ``float()`` cannot hold to its band end (S144-D-611).
+
+    Reached when ``float(level)`` overflowed or read inf. A level
+    ``_past_float_range_sign`` does not recognise keeps ``skip_note``, the
+    note the caller gave before S144-D-611. The note never prints the value:
+    it can be hundreds of digits (RM-961 (b)).
+    """
+    sign = _past_float_range_sign(level)
+    if sign == 0:
+        return None, [skip_note]
+    clamped = LEVEL_MAX if sign > 0 else LEVEL_MIN
+    return clamped, [
+        f"{label}: level past the float range is outside "
+        f"{LEVEL_MIN}-{LEVEL_MAX}, clamped to {clamped}"
+    ]
 
 
 def _parse_fighter(
