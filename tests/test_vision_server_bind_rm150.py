@@ -248,7 +248,9 @@ class ErrorBodyRedactionTests(unittest.TestCase):
     def test_every_500_site_logs_the_raw_cause(self) -> None:
         """Redaction must not become suppression - the log keeps the detail."""
         src = (REPO / "vision_server" / "_http.py").read_text(encoding="utf-8")
-        self.assertEqual(src.count("self._err500("), 4)
+        # 4 -> 7 (s144 true-audit S144-T-1114): /sync/list, /sync/get and the
+        # do_GET safety net answer a 500 instead of dropping the connection.
+        self.assertEqual(src.count("self._err500("), 7)
         body = src.split("def _err500")[1].split("\n    def ")[0]
         self.assertIn("log.error", body)
 

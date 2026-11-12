@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -15,6 +16,7 @@ from urllib.parse import unquote
 
 from core.http_host_gate import HostAllowlistMixin
 from core.log_scrub import scrub_log
+from core.polled_json import atomic_write_bytes
 
 from ._config import (AUTH_HEADER, AUTH_TOKEN, SYNC_DIR, VISION_MODEL,
                       _START_TIME, api_key_present, log)
@@ -38,6 +40,35 @@ _BAD_BODY = "body must be a JSON object"
 # RM-760c: fixed client-facing token for a body that is not valid JSON at all.
 # Never echoes the parser's message; the detail goes to the log.
 _BAD_JSON = "invalid JSON body"
+# s144 true-audit (S144-T-1108 / -1109): fixed tokens for a /lcu-cmd whose
+# "cmd" is not a str and a /lcu-cmd-done whose "id" is not a positive int.
+_BAD_CMD = "cmd must be a string"
+_BAD_ID = "id must be a positive integer"
+_PUBLIC_TOKENS = frozenset({_BAD_BODY, _BAD_JSON, _BAD_CMD, _BAD_ID})
+
+# s144 true-audit (S144-T-1112): a PUT file name is ONE plain segment. The
+# old `Path(last segment).name` took "" / "." (the inbox DIRECTORY itself, a
+# 500), "x.txt:ads" (an NTFS alternate data stream), "nul.txt" (the NUL
+# device: 200 and nothing stored), "x." (Windows drops the dot, so a
+# different file), a query string as part of the name and percent-escapes
+# verbatim. ASCII letters / digits first, then those plus . _ -, at most 128.
+_PUT_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+# Win32 reserved device names, matched on the part before the FIRST dot
+# ("nul.tar.gz" is NUL). CONIN$ / CONOUT$ / CLOCK$ need a "$" the pattern
+# above already refuses.
+_WIN_DEVICE_STEMS = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)})
+_BAD_NAME = "bad file name"
+
+# s144 true-audit (S144-T-1115): RFC 9110 Content-Length is 1*DIGIT. int()
+# also took "+5" and "1_0" (read as 10 bytes). Surrounding header
+# whitespace is still stripped, as RFC 9110 allows.
+_CONTENT_LENGTH_RE = re.compile(r"[0-9]{1,19}")
+# S144-T-1111: a /lcu-cmd-result id is plain ASCII digits; int() took "1_0"
+# as 10 and "+7" / "-7" as ids.
+_QUERY_ID_RE = re.compile(r"[0-9]{1,18}")
 
 
 class _BadBody(ValueError):
@@ -50,7 +81,7 @@ class _BadBody(ValueError):
 
     def __init__(self, token: str) -> None:
         super().__init__(token)
-        self.public_msg = token if token in (_BAD_BODY, _BAD_JSON) else _BAD_BODY
+        self.public_msg = token if token in _PUBLIC_TOKENS else _BAD_BODY
 
 
 def _json_object(body: bytes) -> dict:
@@ -61,9 +92,15 @@ def _json_object(body: bytes) -> dict:
     RM-760c: malformed text, invalid UTF-8 and a 5000-digit integer raise
     ValueError (JSONDecodeError / UnicodeDecodeError / int-max-str-digits) and
     100k-deep nesting raises RecursionError; all of them are bad input, so
-    they are a 400, not the generic 500 in do_POST."""
+    they are a 400, not the generic 500 in do_POST.
+
+    s144 true-audit (S144-T-1107): an EMPTY body is refused too. It used to be
+    read as ``{}``, so an empty POST /lcu-cmd queued an empty command (and a
+    chunked one, whose body was never read, did the same)."""
+    if not body:
+        raise _BadBody(_BAD_BODY)
     try:
-        obj = json.loads(body or b"{}")
+        obj = json.loads(body)
     except (ValueError, RecursionError) as e:
         log.warning("bad JSON body: %s: %s", type(e).__name__, e)
         raise _BadBody(_BAD_JSON) from None
@@ -73,13 +110,52 @@ def _json_object(body: bytes) -> dict:
 
 
 def _post_lcu_cmd(body: bytes) -> dict:
-    return {"id": lcu_queue_command(_json_object(body))}
+    obj = _json_object(body)
+    # S144-T-1108: the RC-LCUAgent tests `cmd.get("cmd") in
+    # LATENCY_SENSITIVE_CMDS` (a set) OUTSIDE its per-command try, so a list
+    # or dict here raised TypeError out of the drain loop: the bad command and
+    # every LATER command of that drained batch were lost (the queue was
+    # already cleared; earlier ones had run). A missing "cmd" stays legal
+    # (the agent answers it "unknown cmd").
+    if "cmd" in obj and not isinstance(obj["cmd"], str):
+        raise _BadBody(_BAD_CMD)
+    return {"id": lcu_queue_command(obj)}
 
 
 def _post_lcu_cmd_done(body: bytes) -> dict:
     obj = _json_object(body)
-    lcu_record_result(obj.get("id"), obj.get("result"))
+    cid = obj.get("id")
+    # S144-T-1109: ids are the relay's own ints from 1 up, and
+    # /lcu-cmd-result looks up an int only, so a result recorded under None,
+    # "7", True or 1.5 could never be read and only evicted real ones.
+    if type(cid) is not int or cid < 1:
+        raise _BadBody(_BAD_ID)
+    lcu_record_result(cid, obj.get("result"))
     return {"ok": True}
+
+
+def _put_file_name(path: str) -> str | None:
+    """The file name a PUT stores, or None when it is not a safe plain name.
+
+    The last path segment, the query string dropped first (S144-T-1112)."""
+    name = path.split("?", 1)[0].rsplit("/", 1)[-1]
+    if not _PUT_NAME_RE.fullmatch(name) or name.endswith("."):
+        return None
+    if name.split(".", 1)[0].lower() in _WIN_DEVICE_STEMS:
+        return None
+    return name
+
+
+def _query_id(path: str) -> int | None:
+    """The single ``id=`` of the query as an int, else None (S144-T-1111).
+
+    Two ``id=`` parameters are ambiguous and refused; the old loop kept the
+    LAST parseable one and skipped a bad one after a good one."""
+    q = path.split("?", 1)[1] if "?" in path else ""
+    vals = [kv[3:] for kv in q.split("&") if kv.startswith("id=")]
+    if len(vals) != 1 or not _QUERY_ID_RE.fullmatch(vals[0]):
+        return None
+    return int(vals[0])
 
 
 class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
@@ -91,15 +167,56 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
     # HTTP/0.9 is closed. The X-RC-Token still gates every data route.
     host_refusal_log = log
 
+    # Set by send_response; do_GET resets it per request (a keep-alive
+    # handler would serve several) so its safety net knows whether a reply
+    # already started.
+    _reply_started = False
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        self._reply_started = True
+        super().send_response(code, message)
+
     def _auth(self) -> bool:
         # compare_digest, not ==: the token is compared against a header the
         # caller controls. RM-150 narrowed the bind to loopback, which makes
         # that caller local rather than anything on the LAN - it does not make
         # the comparison safe to relax.
-        return hmac.compare_digest(self.headers.get(AUTH_HEADER, ""), AUTH_TOKEN)
+        # S144-T-1110: compare_digest on two str raises TypeError when either
+        # holds a non-ASCII character, and http.server decodes header values
+        # as latin-1, so a byte above 0x7F in the header dropped the
+        # connection with no reply. The token itself is printable ASCII
+        # (core.vision_token._checked), so a non-ASCII header can never match.
+        supplied = self.headers.get(AUTH_HEADER, "")
+        if not isinstance(supplied, str) or not supplied.isascii():
+            return False
+        return hmac.compare_digest(supplied.encode("ascii"),
+                                   AUTH_TOKEN.encode("ascii"))
 
     # -- GET ----------------------------------------------------------------
     def do_GET(self) -> None:
+        """Route one GET; an unexpected error is a 500, never a dropped reply.
+
+        S144-T-1114: an exception used to leave do_GET, so the client saw the
+        connection close with no status at all (the pooled server's
+        handle_error logs it, the client learns nothing). A peer that hung up
+        stays the server's routine case and is re-raised untouched."""
+        self._reply_started = False
+        try:
+            self._route_get()
+        except (ConnectionError, TimeoutError):
+            raise
+        except Exception as e:  # noqa: BLE001 - the route-level safety net
+            if self._reply_started:
+                # Half a reply is on the wire; a second status would corrupt
+                # the stream. Log it and end the connection.
+                log.error("GET %s failed after the reply started: %s: %s",
+                          scrub_log(self.path), type(e).__name__,
+                          scrub_log(str(e)))
+                self.close_connection = True
+                return
+            self._err500(f"GET {self.path}", e)
+
+    def _route_get(self) -> None:
         # Public: health and the monitor page. /stats is NOT public (RM-267):
         # it carries per-kind counters, model ids and a 30-entry request log,
         # and no in-repo page fetches it, so it gates like every data GET.
@@ -202,14 +319,7 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
             if not self._auth():
                 self._j(401, {"error": "unauthorized"})
                 return
-            q = self.path.split("?", 1)[1] if "?" in self.path else ""
-            rid = None
-            for kv in q.split("&"):
-                if kv.startswith("id="):
-                    try:
-                        rid = int(kv[3:])
-                    except ValueError:
-                        pass
+            rid = _query_id(self.path)
             if rid is None:
                 self._j(400, {"error": "id required"})
                 return
@@ -223,7 +333,14 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
             if not self._auth():
                 self._j(401, {"error": "unauthorized"})
                 return
-            self._j(200, {"files": [f.name for f in SYNC_DIR.iterdir() if f.is_file()]})
+            # S144-T-1114: a missing or unreadable inbox raised OSError out
+            # of do_GET (no reply); it is a logged 500 now.
+            try:
+                names = sorted(f.name for f in SYNC_DIR.iterdir() if f.is_file())
+            except OSError as e:
+                self._err500("GET /sync/list", e)
+                return
+            self._j(200, {"files": names})
         elif self.path.startswith("/sync/get/"):
             if not self._auth():
                 self._j(401, {"error": "unauthorized"})
@@ -252,21 +369,30 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
             except (ValueError, OSError):
                 self._j(404, {"error": "not found"})
                 return
-            if fp.is_file():
-                data = fp.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-            else:
+            # S144-T-1114: a file that vanished or is locked between the
+            # check and the read raised OSError out of do_GET (no reply).
+            try:
+                data = fp.read_bytes() if fp.is_file() else None
+            except OSError as e:
+                self._err500("GET /sync/get", e)
+                return
+            if data is None:
                 self._j(404, {"error": "not found"})
+                return
+            self.send_response(200)
+            # Raw inbox bytes, never a page: name the type and forbid sniffing.
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         else:
             self._j(404, {"error": "unknown"})
 
     # -- POST ---------------------------------------------------------------
     def do_POST(self) -> None:
         if not self._auth():
-            self._j(401, {"error": "unauthorized"})
+            self._refuse_unread(401, "unauthorized")
             return
         # SAFETY: cap body size BEFORE rfile.read so a bad Content-Length can't
         # OOM us. 10 MiB is well above the 7 MiB frame cap inside
@@ -303,7 +429,7 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
     # -- PUT ----------------------------------------------------------------
     def do_PUT(self) -> None:
         if not self._auth():
-            self._j(401, {"error": "unauthorized"})
+            self._refuse_unread(401, "unauthorized")
             return
         # Same body gate as do_POST. This used to parse Content-Length OUTSIDE
         # the try, so a malformed value raised through the handler and the
@@ -313,20 +439,28 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
         if cl is None:
             return
         data = self.rfile.read(cl)
+        fname = _put_file_name(self.path)
+        if fname is None:
+            log.warning("PUT refused: bad file name in %s", scrub_log(self.path))
+            self._j(400, {"error": _BAD_NAME})
+            return
         try:
-            fname = Path(self.path.split("/")[-1]).name
             # Write monitor files beside the server AND into the sync inbox for
             # discoverability. This was Path.cwd(), which is the repo root only
             # when the process was spawned there (RM-1022); MONITOR_HTML_PATH
             # is that same file, anchored, and the first /monitor candidate.
+            # S144-T-1113: atomic (scratch file + replace) - /monitor reads the
+            # page and the inbox reader reads notes, both mid-write otherwise.
             if fname in ("moon_monitor.html", "monitor.html"):
-                MONITOR_HTML_PATH.write_bytes(data)
-            fp = SYNC_DIR / fname
-            fp.write_bytes(data)
+                atomic_write_bytes(MONITOR_HTML_PATH, data)
+            atomic_write_bytes(SYNC_DIR / fname, data)
             self._j(200, {"ok": True})
-        except Exception as e:  # noqa: BLE001
+        except OSError as e:
             # This site had no log call at all before RM-150, so a failed PUT
             # was both leaked to the client and lost to the operator.
+            # Narrowed from `except Exception` (the BLE ratchet's direction):
+            # a write fails with OSError; anything else is a handler bug that
+            # the pooled server's handle_error logs with its traceback.
             self._err500(f"PUT {self.path}", e)
 
     def _body_length(self) -> int | None:
@@ -338,19 +472,42 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
         oversize check and reached rfile.read(-1), which reads to EOF, so a
         client that never closes wedged the handler thread for as long as it
         liked (measured, lane 8 2026-08-03).
+
+        S144-T-1106: a Transfer-Encoding body (chunked) carries no
+        Content-Length, so it was read as 0 bytes: POST /lcu-cmd queued
+        ``{}`` and PUT truncated its file to zero bytes. Any Transfer-Encoding
+        line is a 411 and the connection closes (EVERY line is read: a first
+        ``identity`` line hid a second ``chunked`` one from
+        ``Message.get``, the dashboard's 2026-08-30 lesson).
+        S144-T-1115: the value is 1*DIGIT, and repeated Content-Length lines
+        must agree; int() took "+5" and "1_0" (read as 10 bytes).
         """
-        try:
-            cl = int(self.headers.get("Content-Length", 0))
-        except (TypeError, ValueError):
-            self._j(400, {"error": "bad content-length"})
+        if self.headers.get_all("Transfer-Encoding"):
+            log.warning("%s with Transfer-Encoding refused: %s", self.command,
+                        scrub_log(self.path))
+            self._refuse_unread(411, "length required")
             return None
-        if cl < 0:
-            self._j(400, {"error": "bad content-length"})
+        values = {v.strip() for v in self.headers.get_all("Content-Length") or []}
+        raw = values.pop() if len(values) == 1 else ("0" if not values else "")
+        if not _CONTENT_LENGTH_RE.fullmatch(raw):
+            self._refuse_unread(400, "bad content-length")
             return None
+        cl = int(raw)
         if cl > MAX_BODY_BYTES:
-            self._j(413, {"error": "payload too large"})
+            self._refuse_unread(413, "payload too large")
             return None
         return cl
+
+    def _refuse_unread(self, code: int, error: str) -> None:
+        """Refuse a request whose body is left unread, and close.
+
+        Defense in depth: the handler speaks HTTP/1.0 (the stdlib default
+        ``protocol_version``), so every connection already ends after one
+        reply. Should it ever move to HTTP/1.1 keep-alive, the unread body
+        bytes would be parsed as the NEXT request on the connection; the
+        explicit close keeps that from happening."""
+        self.close_connection = True
+        self._j(code, {"error": error})
 
     def _cors(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -386,7 +543,10 @@ class Handler(HostAllowlistMixin, BaseHTTPRequestHandler):
         moves to ``logs/moon_vision_server.log``, which is the channel that
         survives ``pythonw`` (LEDGER 1183).
         """
-        log.error("%s: %s: %s", where, type(exc).__name__, exc)
+        # `where` often carries the request target, and str(exc) can quote
+        # it: scrubbed so a request cannot inject a forged log line.
+        log.error("%s: %s: %s", scrub_log(where), type(exc).__name__,
+                  scrub_log(str(exc)))
         self._j(500, {"error": "internal error"})
 
     def _j(self, code: int, obj: dict) -> None:
