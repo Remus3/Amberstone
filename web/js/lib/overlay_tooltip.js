@@ -23,6 +23,15 @@
 // hides it without moving focus (an escape_layers.js layer, so the press
 // is consumed). Pin:
 // tests/snapshot_panels/test_item_tooltip_keyboard.py.
+//
+// S144-U-365: an Escape that no layer took cancels a PENDING show (one
+// pressed inside the SHOW_DELAY settle): the card never appears for that
+// trigger, and the press is not consumed, since a card that is not on
+// screen does not outrank what is. Only a new trigger (the next focus, or
+// the pointer leaving and re-entering) arms the card again. An Escape a
+// layer took is left alone: the ring's close hands focus back to its icon,
+// which re-arms the card on purpose. Pin:
+// tests/snapshot_panels/test_item_tooltip_escape_pending.py.
 
 import { ITEM_DETAILS, parseItemTooltip } from "./items_index.js";
 import { registerEscapeLayer } from "./escape_layers.js";
@@ -80,7 +89,20 @@ function _ensureTip() {
     // icon it is shown for is what tells a view change it was left behind.
     anchor: () => _shownFor,
   });
+  // S144-U-365: bound right after the layer, so escape_layers.js's capture
+  // listener (bound by the first registerEscapeLayer anywhere) has already
+  // run and marked the press it took (defaultPrevented) when this one runs.
+  document.addEventListener("keydown", _onEscapePending, true);
   return _tip;
+}
+
+// S144-U-365: cancel a pending show on an Escape nothing else took. The
+// press is left as it is (no preventDefault): the page's own Escape chain
+// still gets it.
+function _onEscapePending(e) {
+  if (e.key !== "Escape" && e.code !== "Escape") return;
+  if (e.defaultPrevented || !_showT) return;
+  _dismiss();
 }
 
 // Build the tip body: bold name (16px) -> stats lines (13px) -> passive prose
@@ -156,6 +178,7 @@ function _dismiss() {
 // Arm the card for one icon: it becomes the owner and its card shows after
 // SHOW_DELAY (a card already up for another icon stays until then).
 function _arm(anchorEl, itemId, itemName) {
+  _ensureTip();  // S144-U-365: the Escape listener is live while a show is pending
   _clearTimers();
   _owner = anchorEl;
   _showT = setTimeout(() => {
