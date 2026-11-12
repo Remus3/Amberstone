@@ -686,7 +686,8 @@ body[data-view="home"] .home-overlay { display: flex !important; }
 /* RM-1315: the --info hover tint + rail is the cue for a NEUTRAL row
  * only. A win / loss row keeps its result rail and tint; its hover cue is
  * the --accent top / right / bottom border of the shared
- * .history-match-row:hover rule (header.css). No padding shift. */
+ * .history-match-row-clickable:hover rule (header.css, S144-U-343). No
+ * padding shift. */
 .history-match-row-clickable:hover:not(.result-win):not(.result-loss) {
   background: var(--info-soft);
   border-left-color: var(--info);

@@ -2488,7 +2488,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // timestamp is left inert (no id to open).
   function _wireMatchRowToHistoricalPgr(li, ts) {
     if (!li || !ts) return;
-    li.style.cursor = "pointer";
+    // S144-U-343: the stylesheet owns the pointer (.history-match-row-clickable).
     li.classList.add("history-match-row-clickable");
     li.setAttribute("role", "button");
     li.setAttribute("tabindex", "0");

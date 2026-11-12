@@ -2592,14 +2592,25 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   /* Dense content rows sit on the darker --surface; a left accent rail
    * (transparent by default) becomes the result bar on win/loss rows. */
   background: var(--surface); border-radius: var(--panel-radius-sm);
-  padding: var(--space-2) var(--panel-gap-tight); font-size: var(--fs-sm); cursor: pointer;
+  padding: var(--space-2) var(--panel-gap-tight); font-size: var(--fs-sm);
   min-height: var(--hit-min);
   transition: background 0.08s, border-color 0.08s;
   border: 1px solid var(--border-soft);
   border-left: 3px solid transparent;
   display: flex; align-items: center; gap: var(--space-2);
 }
-.history-session-row:hover, .history-match-row:hover {
+/* S144-U-343: the pointer and the --accent hover border belong to a row
+ * that opens something - every session row (S144-U-342) and a match row
+ * main.js _wireMatchRowToHistoricalPgr wired (.history-match-row-clickable,
+ * given only when the match has a timestamp). A Session REPLAYED CHAMPIONS
+ * row and a match row with no timestamp open nothing, so they draw neither
+ * (the S144-U-316 Home RECENT precedent). The stylesheet is the one owner
+ * of the cursor (.history-match-row-clickable, home.css; no inline style).
+ * Same specificity as the old .history-match-row:hover, so a win / loss
+ * row still keeps its result rail and tint under it.
+ * Guard: tests/snapshot_panels/test_match_row_inert_affordance.py. */
+.history-session-row { cursor: pointer; }
+.history-session-row:hover, .history-match-row-clickable:hover {
   background: var(--surface-2); border-color: var(--accent);
 }
 .history-session-row.active, .history-match-row.active {
