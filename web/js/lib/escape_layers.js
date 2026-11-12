@@ -89,6 +89,32 @@ export function registerEscapeLayer(layer) {
   }
 }
 
+// S144-U-366: a layer that opens OVER others may announce it, and a
+// transient layer beneath listens and stands down. The item card
+// (overlay_tooltip.js) hides, and shows nothing, while the build-order ring
+// (overlay_item_radial.js) it would sit beside is open; neither module
+// imports the other. layerOpened(name) calls every onLayerOpen listener
+// with the name (a listener that throws is skipped, never stops the rest);
+// isLayerOpen(name) asks the registered layers of that name.
+const _openListeners = [];
+
+export function onLayerOpen(fn) {
+  if (typeof fn === "function") _openListeners.push(fn);
+}
+
+export function layerOpened(name) {
+  for (const fn of _openListeners.slice()) {
+    try { fn(name); } catch (_) { /* one bad listener never stops the rest */ }
+  }
+}
+
+export function isLayerOpen(name) {
+  return _layers.some((l) => {
+    if (!l || l.name !== name) return false;
+    try { return !!l.isOpen(); } catch (_) { return false; }
+  });
+}
+
 function _onBeforeToggle(e) {
   if (e.newState === "open" && e.target) _openSeq.set(e.target, ++_seq);
 }

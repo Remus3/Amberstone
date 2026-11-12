@@ -24,11 +24,16 @@
 // A ring opened by a right-click never moves focus. radialFocusKey /
 // restoreRadialFocus carry a focused icon across the BUILD pane's own
 // repaint (active_match.js _renderAmBuildBody).
+//
+// S144-U-366: opening the ring announces it (escape_layers.js layerOpened
+// "item-radial"), so the item card (overlay_tooltip.js) hides at once and
+// shows nothing while the ring is open. Pin:
+// tests/snapshot_panels/test_item_tooltip_under_ring.py.
 
 import {
   buildEarlier, buildLater, deferItem, keepItem, silenceItem,
 } from "./item_overrides.js";
-import { registerEscapeLayer, trapIndex } from "./escape_layers.js";
+import { layerOpened, registerEscapeLayer, trapIndex } from "./escape_layers.js";
 
 // Kurtenbach cardinal layout (master plan WP-D2): N=Build-Earlier, E=Build-Later,
 // S=Defer-Once, W=Keep on the 4 high-accuracy cardinal axes; Silence on the
@@ -257,6 +262,8 @@ function _open(clientX, clientY, itemId, onAction, anchorEl, kb) {
   r.style.left = Math.round(left) + "px";
   r.style.top = Math.round(top) + "px";
   r.style.visibility = "visible";
+  // S144-U-366: the item card stands down while the ring is open.
+  layerOpened("item-radial");
   if (_kb) {
     const first = r.querySelector('.rc-radial-wedge[data-action="earlier"]');
     if (first) first.focus({ preventScroll: true });

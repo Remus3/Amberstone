@@ -1,0 +1,254 @@
+"""The item card stands down while the build-order ring is open (S144-U-366).
+
+THE DEFECT (S144-U-365 FUTURE 1 and 3). web/js/lib/overlay_tooltip.js shows
+the Daemon Slayer item card (#rc-item-tip) 350 ms after the pointer settles
+on, or keyboard focus reaches, a LIVE-row icon; web/js/lib/overlay_item_radial.js
+opens the five-wedge build-order ring (#rc-item-radial) on a right-click,
+Enter, Space, ContextMenu or Shift+F10. Nothing tied the two together (measured headless under
+?ui_mock=1&mode=sr#active-match, dashboard and &overlay=1):
+- a card already up when a right-click opened the ring stayed up beside it,
+  still named by the icon's aria-describedby: the ring moves no focus, and
+  the icon only hid it from the mouseleave the ring raises by covering the
+  pointer, after the 500 ms hover grace;
+- a ring opened from the keyboard (Enter, Shift+F10) with the pointer
+  resting on the same icon kept the card the same way (the icon's blur
+  hides it only when the pointer is off the icon);
+- with the ring open, the pointer settling on another icon showed a card
+  while the ring still acted on the first item.
+The FUTURE note's other case, a right-click inside the pointer settle, was
+read from code and is NOT a live defect: the ring opens centred on the
+cursor, the covered icon's mouseleave clears the pending show. It is kept
+below as a regression guard.
+The card describes the item; the ring is the menu acting on it. Two layers
+up at once also meant two Escapes to clear the screen.
+
+THE RULING (docs/qa/UI_UX_PROGRAM_QA_2026-07-22.md, S144-U-366). A layer
+that opens over others announces it through escape_layers.js
+(layerOpened(name)); the item card listens (onLayerOpen) and stands down at
+once: a shown card hides and its icon drops aria-describedby, a pending show
+is cancelled. While an announcing layer is still open no card shows. The
+ring is the one announcing layer today. The card comes back only from a new
+trigger once the ring is closed: the keyboard close hands focus back to the
+icon, which re-arms it (S144-U-361 / S144-U-365, unchanged); after a pointer
+close the next hover does.
+
+WHAT IS MEASURED (headless Chromium, DOM + focus + computed style): the
+card's visibility and every icon's aria-describedby 700 ms after the ring
+opens, for each way of opening it, on the dashboard and the overlay shell;
+the pointer settling on another icon with the ring open; and, as regression
+guards, the next hover after a pointer close and the keyboard close still
+bringing the card back.
+"""
+
+import json
+
+import pytest
+
+from tests.snapshot_panels.conftest import _WS_STUB
+
+LIVE = "#view-active-match .bm-live .bm-strip"
+ICON = LIVE + " [data-radial-item]"
+
+# SHOW_DELAY is 350 ms (overlay_tooltip.js): 700 ms is two settles past it.
+_PAST_SETTLE_MS = 700
+_SHOWN_WITHIN_MS = 2_000
+
+_SHAPE_OK = {
+    "ok": True,
+    "baseline_pct": {"damage": 40, "survivability": 30, "utility": 30},
+    "shaped_pct": {"damage": 50, "survivability": 25, "utility": 25},
+}
+
+_STATE = """() => {
+    const t = document.querySelector('#rc-item-tip');
+    const r = document.querySelector('#rc-item-radial');
+    const a = document.activeElement;
+    const icons = Array.from(document.querySelectorAll('[data-radial-item]'));
+    return {
+        vis: t ? getComputedStyle(t).visibility : 'absent',
+        ring: r ? getComputedStyle(r).visibility : 'absent',
+        first: t && t.firstElementChild ? t.firstElementChild.textContent : null,
+        active: icons.indexOf(a),
+        wedge: a ? a.getAttribute('data-action') : null,
+        described: icons.map((e) => e.getAttribute('aria-describedby')),
+    };
+}"""
+
+
+def _wait_layout_settled(page):
+    """Wait until the first icon holds its place for 300 ms.
+
+    The overlay shell moves the strip shortly after load; a hover placed
+    before that gets a stray mouseleave, which would cancel a pointer show
+    on its own and pass a case for the wrong reason.
+    """
+    last = None
+    for _ in range(30):
+        box = page.locator(ICON).nth(0).bounding_box()
+        if box is not None and box == last:
+            return
+        last = box
+        page.wait_for_timeout(300)
+    raise AssertionError(f"the icon strip never settled: {last}")
+
+
+def _open(pw_browser, mock_server, query=""):
+    mock_server._store["data"] = {}
+    ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
+    page = ctx.new_page()
+    page.add_init_script(_WS_STUB)
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.route(
+        "**/api/ds-shape*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(_SHAPE_OK))
+    )
+    try:
+        page.goto(
+            mock_server.url + f"/?ui_mock=1&mode=sr{query}#active-match", wait_until="domcontentloaded", timeout=15_000
+        )
+        page.wait_for_selector(ICON, timeout=10_000)
+        _wait_layout_settled(page)
+        page.mouse.move(0, 0)
+    except Exception:
+        page.close()
+        ctx.close()
+        raise
+    return ctx, page, errors
+
+
+@pytest.fixture(params=["", "&overlay=1"], ids=["dashboard", "overlay"])
+def am(request, mock_server, pw_browser):
+    ctx, page, errors = _open(pw_browser, mock_server, query=request.param)
+    yield page, errors
+    page.close()
+    ctx.close()
+
+
+def _names(page):
+    return page.eval_on_selector_all(ICON, "els => els.map(e => (e.querySelector('img') || {}).alt || '')")
+
+
+def _tab_to(page, n):
+    """Reach icon n from the keyboard: focus the icon before it (or Shift+Tab off icon 0) and Tab."""
+    if n == 0:
+        page.locator(ICON).nth(0).focus()
+        page.keyboard.press("Shift+Tab")
+    else:
+        page.locator(ICON).nth(n - 1).focus()
+    page.keyboard.press("Tab")
+
+
+def _wait_shown(page, name):
+    page.wait_for_function(
+        "(nm) => { const t = document.querySelector('#rc-item-tip');"
+        " return !!t && getComputedStyle(t).visibility === 'visible'"
+        " && !!t.firstElementChild && t.firstElementChild.textContent === nm; }",
+        arg=name,
+        timeout=_SHOWN_WITHIN_MS,
+    )
+
+
+def _assert_card_down_ring_up(page):
+    page.wait_for_timeout(_PAST_SETTLE_MS)
+    st = page.evaluate(_STATE)
+    assert st["ring"] == "visible", st
+    assert st["vis"] in ("hidden", "absent"), st
+    assert st["described"] == [None] * len(st["described"]), st
+    return st
+
+
+def _hover_center(page, n):
+    box = page.locator(ICON).nth(n).bounding_box()
+    assert box is not None
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+
+def test_a_right_click_inside_the_pointer_settle_cancels_the_card(am):
+    page, errors = am
+    names = _names(page)
+    assert len(names) >= 4 and all(names), names
+    page.locator(ICON).nth(1).hover()
+    page.locator(ICON).nth(1).click(button="right")
+    st = _assert_card_down_ring_up(page)
+    # The right-click's mousedown focuses the icon (a pointer focus, which
+    # never shows a card); the ring itself moves no focus.
+    assert st["active"] == 1 and st["wedge"] is None, st
+    assert not errors, errors
+
+
+def test_a_shown_card_hides_when_a_right_click_opens_the_ring(am):
+    page, errors = am
+    names = _names(page)
+    page.locator(ICON).nth(1).hover()
+    _wait_shown(page, names[1])
+    page.locator(ICON).nth(1).click(button="right")
+    # Hidden at once, not after a grace: read in the same task as the open.
+    st = page.evaluate(_STATE)
+    assert st["ring"] == "visible", st
+    assert st["vis"] == "hidden", st
+    assert st["described"] == [None] * len(st["described"]), st
+    _assert_card_down_ring_up(page)
+    assert not errors, errors
+
+
+@pytest.mark.parametrize("key", ["Enter", "Shift+F10"])
+def test_a_keyboard_ring_under_a_resting_pointer_drops_the_card(am, key):
+    page, errors = am
+    names = _names(page)
+    _tab_to(page, 1)
+    _hover_center(page, 1)
+    _wait_shown(page, names[1])
+    page.keyboard.press(key)
+    # Hidden at once, not after the hover grace the covered pointer starts.
+    st = page.evaluate(_STATE)
+    assert st["ring"] == "visible" and st["wedge"] == "earlier", st
+    assert st["vis"] == "hidden", st
+    assert st["described"] == [None] * len(st["described"]), st
+    _assert_card_down_ring_up(page)
+    assert not errors, errors
+
+
+def test_no_card_for_another_icon_while_the_ring_is_open(am):
+    page, errors = am
+    names = _names(page)
+    page.locator(ICON).nth(0).click(button="right")
+    # The last icon sits clear of the 210 px ring centred on icon 0.
+    last = len(names) - 1
+    ring = page.locator("#rc-item-radial").bounding_box()
+    box = page.locator(ICON).nth(last).bounding_box()
+    assert ring is not None and box is not None
+    assert box["x"] >= ring["x"] + ring["width"], (ring, box)
+    _hover_center(page, last)
+    _assert_card_down_ring_up(page)
+    assert not errors, errors
+
+
+def test_after_a_pointer_close_the_next_hover_shows_a_card(am):
+    # Regression guard: the stand-down lasts only while the ring is open.
+    page, _ = am
+    names = _names(page)
+    page.locator(ICON).nth(1).hover()
+    page.locator(ICON).nth(1).click(button="right")
+    page.wait_for_timeout(_PAST_SETTLE_MS)
+    page.mouse.click(5, 5)
+    assert page.evaluate(_STATE)["ring"] == "hidden"
+    page.mouse.move(0, 0)
+    page.locator(ICON).nth(2).hover()
+    _wait_shown(page, names[2])
+    st = page.evaluate(_STATE)
+    assert st["described"][2] == "rc-item-tip", st
+
+
+def test_the_keyboard_close_still_brings_the_card_back(am):
+    # Regression guard: Escape on the keyboard ring hands focus back to the
+    # icon, which re-arms its card once the ring is down.
+    page, _ = am
+    names = _names(page)
+    _tab_to(page, 2)
+    page.keyboard.press("Enter")
+    _assert_card_down_ring_up(page)
+    page.keyboard.press("Escape")
+    _wait_shown(page, names[2])
+    st = page.evaluate(_STATE)
+    assert st["ring"] == "hidden" and st["active"] == 2, st
+    assert st["described"][2] == "rc-item-tip", st

@@ -10,10 +10,10 @@ import test from "node:test";
 import assert from "node:assert";
 
 import {
-  armScrollAway, compareStacking, dismissStrandedLayers, modalClosing,
-  modalLayerRendered, modalOpened, modalShowing, openEntries, pickTopmost,
-  registerEscapeLayer, scrolledAway, stackingZ, strandedLayers, trapIndex,
-  visibleArea,
+  armScrollAway, compareStacking, dismissStrandedLayers, isLayerOpen,
+  layerOpened, modalClosing, modalLayerRendered, modalOpened, modalShowing,
+  onLayerOpen, openEntries, pickTopmost, registerEscapeLayer, scrolledAway,
+  stackingZ, strandedLayers, trapIndex, visibleArea,
 } from "./escape_layers.js";
 
 // Nodes are tree positions; `follows(a, b)` = a comes after b.
@@ -402,4 +402,25 @@ test("scrolledAway: nothing measured yet never closes", () => {
 
 test("armScrollAway: no document or an unknown layer never throws", () => {
   assert.doesNotThrow(() => armScrollAway("no-such-layer"));
+});
+
+// S144-U-366: the open announcement the item card stands down on.
+test("layerOpened: every listener hears the name, a throwing one never stops the rest", () => {
+  const heard = [];
+  onLayerOpen(() => { throw new Error("bad listener"); });
+  onLayerOpen((name) => heard.push(name));
+  onLayerOpen("not a function");
+  assert.doesNotThrow(() => layerOpened("u366-ring"));
+  assert.deepStrictEqual(heard, ["u366-ring"]);
+});
+
+test("isLayerOpen: asks only the layers of that name, a throwing isOpen reads closed", () => {
+  let open = false;
+  registerEscapeLayer({ name: "u366-a", el: () => null, isOpen: () => open, close() {} });
+  registerEscapeLayer({ name: "u366-b", el: () => null, isOpen: () => { throw new Error("x"); }, close() {} });
+  assert.strictEqual(isLayerOpen("u366-a"), false);
+  open = true;
+  assert.strictEqual(isLayerOpen("u366-a"), true);
+  assert.strictEqual(isLayerOpen("u366-b"), false);
+  assert.strictEqual(isLayerOpen("u366-none"), false);
 });

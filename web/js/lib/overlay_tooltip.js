@@ -32,9 +32,18 @@
 // layer took is left alone: the ring's close hands focus back to its icon,
 // which re-arms the card on purpose. Pin:
 // tests/snapshot_panels/test_item_tooltip_escape_pending.py.
+//
+// S144-U-366: a layer that opens over the card stands it down. The
+// build-order ring announces its open (escape_layers.js layerOpened); a shown
+// card hides at once (its icon drops aria-describedby) and a pending show is
+// cancelled. While an announcing layer is still open no card shows (a settle
+// that ends under the open ring is dropped, not deferred). After the ring
+// closes only a new trigger shows the card: the keyboard close's focus
+// hand-back to the icon, or the next hover. Pin:
+// tests/snapshot_panels/test_item_tooltip_under_ring.py.
 
 import { ITEM_DETAILS, parseItemTooltip } from "./items_index.js";
-import { registerEscapeLayer } from "./escape_layers.js";
+import { isLayerOpen, onLayerOpen, registerEscapeLayer } from "./escape_layers.js";
 
 const SHOW_DELAY = 350;   // ms after the cursor settles on an icon (300-500 band)
 const HIDE_GRACE = 500;   // ms grace before the tip hides on mouseleave (~0.5s)
@@ -46,6 +55,7 @@ let _hideT = 0;           // pending hide timer
 let _owner = null;        // the icon whose card is shown or pending
 let _shownFor = null;     // the icon whose content the card holds while visible
 let _kb = null;           // { el, id, name }: the icon holding keyboard focus
+const _over = new Set();  // S144-U-366: names of layers that announced an open
 
 // Match overlay_layout._bodyZoom: the dashboard body carries a `zoom` (base.css)
 // and a position:fixed tip on <html> must scale to match its visual size.
@@ -93,6 +103,8 @@ function _ensureTip() {
   // listener (bound by the first registerEscapeLayer anywhere) has already
   // run and marked the press it took (defaultPrevented) when this one runs.
   document.addEventListener("keydown", _onEscapePending, true);
+  // S144-U-366: stand down when another layer opens over the card.
+  onLayerOpen(_onLayerOpen);
   return _tip;
 }
 
@@ -103,6 +115,20 @@ function _onEscapePending(e) {
   if (e.key !== "Escape" && e.code !== "Escape") return;
   if (e.defaultPrevented || !_showT) return;
   _dismiss();
+}
+
+// S144-U-366: another layer opened (the build-order ring): hide a shown
+// card, cancel a pending show, and remember the layer so no card shows while
+// it stays open.
+function _onLayerOpen(name) {
+  if (!name || name === "item-tooltip") return;
+  _over.add(name);
+  _dismiss();
+}
+
+function _overlaid() {
+  for (const name of _over) if (isLayerOpen(name)) return true;
+  return false;
 }
 
 // Build the tip body: bold name (16px) -> stats lines (13px) -> passive prose
@@ -185,6 +211,8 @@ function _arm(anchorEl, itemId, itemName) {
     _showT = 0;
     // The icon left the DOM mid-wait, or another icon took the card.
     if (!anchorEl.isConnected || _owner !== anchorEl) return;
+    // S144-U-366: a layer that announced its open is still up over the card.
+    if (_overlaid()) { _owner = null; return; }
     const detail = (ITEM_DETAILS.byId && ITEM_DETAILS.byId[String(itemId)])
       || { name: itemName || "", description: "" };
     const tip = _ensureTip();
