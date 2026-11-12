@@ -23,7 +23,6 @@ sit behind the ``warnings.simplefilter`` row only because the call name is the s
 from __future__ import annotations
 
 import ast
-import re
 
 from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files

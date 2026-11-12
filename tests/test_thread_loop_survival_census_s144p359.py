@@ -35,7 +35,6 @@ module, or two hops away, is not followed; a name that resolves to two same-file
 from __future__ import annotations
 
 import ast
-import re
 from typing import NamedTuple
 
 from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts

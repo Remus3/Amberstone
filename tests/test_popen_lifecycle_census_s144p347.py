@@ -35,7 +35,6 @@ method that owns an OWNED handle actually stops it is not proven (named in the r
 from __future__ import annotations
 
 import ast
-import re
 
 from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files

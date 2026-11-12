@@ -27,7 +27,6 @@ Out of scope: ``tests/`` and ``*/tests/`` (pytest rewrites those), the ``agents/
 from __future__ import annotations
 
 import ast
-import re
 
 from tests._census_doc_counts import local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files

@@ -29,7 +29,6 @@ and ``ops/fleet_kit/`` (vendored byte-for-byte, pinned by its MANIFEST).
 from __future__ import annotations
 
 import ast
-import re
 
 import pytest
 

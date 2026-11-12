@@ -35,7 +35,6 @@ byte-pinned), ``tests/``, ``agents/agent3_testing/suite/`` and ``docs/_archive/`
 from __future__ import annotations
 
 import ast
-import re
 
 import pytest
 

@@ -31,7 +31,6 @@ shell-string half is S144-P-316's unsafe-call census; an argv-form delete such a
 from __future__ import annotations
 
 import ast
-import re
 
 from tests._census_doc_counts import running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files

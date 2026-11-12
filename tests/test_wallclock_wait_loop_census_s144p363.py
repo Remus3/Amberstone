@@ -26,7 +26,6 @@ an unrelated name is still seen only through the in-test call. ``ops/fleet_kit/`
 from __future__ import annotations
 
 import ast
-import re
 
 import pytest
 
