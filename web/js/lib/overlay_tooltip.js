@@ -10,8 +10,22 @@
 // the tip never traps the cursor / never shows with nothing beneath it. Tier-1
 // (overlay-only), no server dependency. The page had only native `title=` attrs
 // before this.
+//
+// S144-U-362 (WCAG 1.4.13): keyboard focus shows the card too. A LIVE-row
+// icon is a Tab stop (S144-U-361); :focus-visible on it shows its card after
+// the same SHOW_DELAY settle. A pointer click that focuses the icon is not a
+// keyboard focus, so a clicked icon never strands a card. While shown the
+// card is role tooltip and its icon names it in aria-describedby (dropped
+// when the card hides or moves to another icon). Blur hides it at once
+// unless the pointer is still on the icon; the pointer leaving keeps it
+// while the icon holds keyboard focus, and a pointer that brushed another
+// icon hands the card back to the focused one when it leaves. One Escape
+// hides it without moving focus (an escape_layers.js layer, so the press
+// is consumed). Pin:
+// tests/snapshot_panels/test_item_tooltip_keyboard.py.
 
 import { ITEM_DETAILS, parseItemTooltip } from "./items_index.js";
+import { registerEscapeLayer } from "./escape_layers.js";
 
 const SHOW_DELAY = 350;   // ms after the cursor settles on an icon (300-500 band)
 const HIDE_GRACE = 500;   // ms grace before the tip hides on mouseleave (~0.5s)
@@ -20,6 +34,9 @@ const EDGE_GAP = 10;      // px gap between icon / viewport edge and the tip
 let _tip = null;          // the singleton tip element (on <html>)
 let _showT = 0;           // pending show timer
 let _hideT = 0;           // pending hide timer
+let _owner = null;        // the icon whose card is shown or pending
+let _shownFor = null;     // the icon whose content the card holds while visible
+let _kb = null;           // { el, id, name }: the icon holding keyboard focus
 
 // Match overlay_layout._bodyZoom: the dashboard body carries a `zoom` (base.css)
 // and a position:fixed tip on <html> must scale to match its visual size.
@@ -49,7 +66,17 @@ function _ensureTip() {
     "left:0",
     "top:0",
   ].join(";") + ";";
+  _tip.setAttribute("role", "tooltip");
   document.documentElement.appendChild(_tip);
+  // S144-U-362: one Escape hides a shown card (WCAG 1.4.13 dismissible);
+  // focus stays where it is, and the press goes no further.
+  registerEscapeLayer({
+    name: "item-tooltip",
+    el: () => _tip,
+    isOpen: () => !!_tip && _tip.style.visibility === "visible",
+    close: _dismiss,
+    dismiss: _dismiss,
+  });
   return _tip;
 }
 
@@ -113,32 +140,81 @@ function _clearTimers() {
 
 function _hideNow() {
   if (_tip) _tip.style.visibility = "hidden";
+  if (_shownFor) _shownFor.removeAttribute("aria-describedby");
+  _shownFor = null;
+  _owner = null;
 }
 
-// Wire the hover tooltip onto one build-module icon cell. itemId resolves the
-// detail in ITEM_DETAILS; itemName is the fallback when the id has no dict entry
-// (base items / fallback tiles) so the tip still shows the name.
+function _dismiss() {
+  _clearTimers();
+  _hideNow();
+}
+
+// Arm the card for one icon: it becomes the owner and its card shows after
+// SHOW_DELAY (a card already up for another icon stays until then).
+function _arm(anchorEl, itemId, itemName) {
+  _clearTimers();
+  _owner = anchorEl;
+  _showT = setTimeout(() => {
+    _showT = 0;
+    // The icon left the DOM mid-wait, or another icon took the card.
+    if (!anchorEl.isConnected || _owner !== anchorEl) return;
+    const detail = (ITEM_DETAILS.byId && ITEM_DETAILS.byId[String(itemId)])
+      || { name: itemName || "", description: "" };
+    const tip = _ensureTip();
+    tip.style.visibility = "hidden";
+    _renderInto(tip, detail);
+    _place(tip, anchorEl);
+    if (_shownFor && _shownFor !== anchorEl) _shownFor.removeAttribute("aria-describedby");
+    _shownFor = anchorEl;
+    anchorEl.setAttribute("aria-describedby", tip.id);
+    tip.style.visibility = "visible";
+  }, SHOW_DELAY);
+}
+
+// Wire the hover / focus tooltip onto one build-module icon cell. itemId
+// resolves the detail in ITEM_DETAILS; itemName is the fallback when the id
+// has no dict entry (base items / fallback tiles) so the tip still shows the
+// name.
 export function installItemTooltip(anchorEl, itemId, itemName) {
   if (!anchorEl) return;
+  let hovered = false;   // the pointer is on this icon
+  let kbFocus = false;   // this icon holds keyboard (:focus-visible) focus
   anchorEl.addEventListener("mouseenter", () => {
-    _clearTimers();
+    hovered = true;
     // Immediate (<=100ms) hover affordance - synchronous, before the deferred
     // tip fires. Cyan (#6cf) matches the in-module NEXT accent.
     anchorEl.style.boxShadow = "0 0 0 2px #6cf";
-    _showT = setTimeout(() => {
-      if (!anchorEl.isConnected) return;  // icon left the DOM mid-wait
-      const detail = (ITEM_DETAILS.byId && ITEM_DETAILS.byId[String(itemId)])
-        || { name: itemName || "", description: "" };
-      const tip = _ensureTip();
-      tip.style.visibility = "hidden";
-      _renderInto(tip, detail);
-      _place(tip, anchorEl);
-      tip.style.visibility = "visible";
-    }, SHOW_DELAY);
+    _arm(anchorEl, itemId, itemName);
   });
   anchorEl.addEventListener("mouseleave", () => {
-    _clearTimers();
+    hovered = false;
     anchorEl.style.boxShadow = "";
+    // Another icon owns the card, or keyboard focus still holds this one.
+    if (_owner !== anchorEl || kbFocus) return;
+    // The pointer only borrowed the card: give it back to the icon that
+    // still holds keyboard focus (its trigger never went away).
+    if (_kb && _kb.el !== anchorEl && _kb.el.isConnected) {
+      _arm(_kb.el, _kb.id, _kb.name);
+      return;
+    }
+    _clearTimers();
     _hideT = setTimeout(_hideNow, HIDE_GRACE);
+  });
+  anchorEl.addEventListener("focus", () => {
+    let kb = false;
+    try { kb = anchorEl.matches(":focus-visible"); } catch (_) { kb = false; }
+    kbFocus = kb;
+    if (!kb) return;
+    _kb = { el: anchorEl, id: itemId, name: itemName };
+    _arm(anchorEl, itemId, itemName);
+  });
+  anchorEl.addEventListener("blur", () => {
+    const was = kbFocus;
+    kbFocus = false;
+    if (_kb && _kb.el === anchorEl) _kb = null;
+    // The pointer on the icon keeps the card (its leave hides it later).
+    if (!was || hovered || _owner !== anchorEl) return;
+    _dismiss();
   });
 }

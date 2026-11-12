@@ -3221,3 +3221,25 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - (1) The hover tooltip (`web/js/lib/overlay_tooltip.js` `installItemTooltip`, item stats and passive) is still mouse-only. A focused icon could show it on focus and hide it on blur (WCAG 1.4.13).
   - (2) `web/js/lib/*.test.mjs` has no pytest runner (`tests/test_web_panels_node_suite.py` globs `web/js/panels/` only), so the lib node cases run by hand.
   - (3) The ring does not close when the view changes under it (pre-existing; the outside click still closes it).
+
+### S144-U-362 (s144 lane uiux, cycle 358): the Daemon Slayer item card shows for a keyboard user and one Escape dismisses it
+- Defect (measured headless under `?ui_mock=1&mode=sr#active-match`): `web/js/lib/overlay_tooltip.js` `installItemTooltip` showed the item card (name, stats, passive) on `mouseenter` only. Since S144-U-361 the LIVE-row icons are Tab stops, yet Tab onto one left `#rc-item-tip` at `visibility: hidden`: the keyboard path had no card, the card was not tied to the icon for a screen reader, and while a pointer-shown card was up no key dismissed it. This closes S144-U-361 FUTURE (1).
+- Ruling (WCAG 1.4.13, content on hover or focus):
+  - Keyboard focus (`:focus-visible`) on an icon shows its card after the same 350 ms settle the pointer gets. A pointer click that focuses an icon is not a keyboard focus, so a clicked icon never holds a card after the pointer leaves.
+  - While shown, the card is `role="tooltip"` and its icon names it in `aria-describedby`; the attribute is dropped when the card hides or moves to another icon.
+  - Blur hides the card at once, unless the pointer is still on the icon. The pointer leaving keeps the card while the icon holds keyboard focus.
+  - A pointer that brushes another icon while one holds keyboard focus borrows the card; when it leaves, the card goes back to the focused icon after the settle (verifier round 1 found the borrowed card hidden for good, with the focused icon left without card or description).
+  - One Escape hides the card and moves no focus. The card is an `escape_layers.js` layer ("item-tooltip"), so the press is consumed and nothing under it acts. The build-order ring (z 2147483601) paints over the card (z 2147483600), so with both up the first Escape closes the ring.
+  - Opening the ring from the keyboard hides the card (focus moves to the ring); closing it hands focus back and the card returns after the settle.
+  - The pointer path is unchanged: hover shows after 350 ms, leave hides after the 500 ms grace, and the cyan hover highlight still wins over the focus ring while the pointer is on the cell.
+- 5-phase audit (headless Chromium via the snapshot harness, 1920x920 and 923x1280 dashboard, 1920x920 `&overlay=1`):
+  - STRUCTURE: no element added to the pane; the card is the existing singleton on `<html>`. Placed by the existing rule beside the focused icon, 10 px clear of it, inside the viewport, with no horizontal overflow (scrollWidth equals the viewport width in all three).
+  - TYPOGRAPHY: unchanged (the card's name line computes to 16px).
+  - HIT-TARGETS: the icon cell is 48 x 65; its house focus ring (`--focus-ring`) still draws while the card is up.
+  - ASCII: 0 non-ASCII and 0 CR in the touched files. Live-half digest `js_lib.txt` re-captured; only the `overlay_tooltip.js` row moved.
+  - HIERARCHY: unchanged at rest. The card's name line is 18.16:1 on the card's own fill (the card paints its own surface, so the pair holds over any page or game frame).
+- Pin: new `tests/snapshot_panels/test_item_tooltip_keyboard.py`, 14 cases, 12 red on the prior tree (the 2 pointer-path cases are regression guards and pass on both trees); the 2 hand-back cases are also red with only the hand-back removed. They cover: the card, its role and `aria-describedby` after a Tab; the move to the next icon; Escape (hidden, focus kept, press consumed, no ring, no re-show); Escape on a pointer-shown card; the hand-back after a pointer brushes another icon (card shown and show pending); blur hiding at once; the keyboard-opened ring hiding the card and its close bringing it back; the pointer leaving a keyboard-focused icon; the pointer path; a clicked icon; the card never covering its icon in three windows.
+- FUTURE (not this slice):
+  - (1) WCAG 1.4.13 "hoverable": the card is `pointer-events: none` by the WP-D1 doctrine (it must never trap the cursor over the game), so a pointer moved onto the card loses it after the grace. A doctrine call for the operator, not a lane fix.
+  - (2) A right-click ring leaves a pointer-shown card up under it. By the z order the ring paints over it and the first Escape closes the ring, the second the card (read from the z values, not measured).
+  - (3) Escape pressed inside the 350 ms settle is not consumed and the card still appears after it (verifier round 2 advisory). A later slice could cancel a pending show on Escape.
