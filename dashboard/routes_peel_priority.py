@@ -402,7 +402,7 @@ def _build(h, t0: float) -> tuple[int, bytes]:
         log.warning("%s: DS engine import failed: %s: %s", _ROUTE,
                     type(exc).__name__, scrub_log(str(exc)))
         return (503, _encode({"ok": False, "error": "DS engine unavailable"}))
-    except Exception as exc:  # noqa: BLE001 - degraded 503, cause logged
+    except Exception as exc:  # degraded 503, cause logged with exc_info
         log.warning("%s: DS engine compute failed: %s: %s", _ROUTE,
                     type(exc).__name__, scrub_log(str(exc)), exc_info=exc)
         return (503, _encode({"ok": False,
