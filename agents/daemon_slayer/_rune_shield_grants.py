@@ -416,9 +416,12 @@ def _entry_shield(
         base_pool = _pool_float(base_hp)
         # A non-finite pool makes the bonus term unusable, as NaN already was
         # through the clamp: inf would credit an infinite shield (S144-D-96).
+        # Two finite pools can still overflow their difference to inf
+        # (1e308 - -1e308), which is as unusable as an inf pool (S144-D-579).
         if math.isfinite(total_pool) and math.isfinite(base_pool):
             bonus_hp = max(0.0, total_pool - base_pool)
-            total += bonus_hp * (entry.bonus_hp_pct / 100.0)
+            if math.isfinite(bonus_hp):
+                total += bonus_hp * (entry.bonus_hp_pct / 100.0)
     return max(0.0, total)
 
 

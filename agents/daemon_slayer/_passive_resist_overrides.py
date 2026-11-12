@@ -123,7 +123,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ._passive_damage_overrides import _lerp_per_level, _level_int, _step_per_level
+from ._passive_damage_overrides import (
+    _lerp_per_level,
+    _level_int,
+    _pool_float,
+    _step_per_level,
+)
 
 # Operator-tunable midpoint for a short defensive ACTIVE resist grant (the
 # expected fraction of a fight's duration the active is up). Documented +
@@ -677,8 +682,13 @@ def resist_grants(
         return bonus_armor, bonus_mr
     cid = str(champion_id)
     lvl = _level_int(level)  # S144-D-576: a junk level reads a band end
-    build_bonus_armor = max(0.0, float(total_armor) - float(base_armor))
-    build_bonus_mr = max(0.0, float(total_mr) - float(base_mr))
+    # S144-D-582: a junk pool reads NaN and a past-range int the signed inf
+    # (a bare float() raised), so it takes the existing non-finite path.
+    total_armor = _pool_float(total_armor)
+    total_mr = _pool_float(total_mr)
+    build_bonus_armor = max(0.0, total_armor - _pool_float(base_armor))
+    build_bonus_mr = max(0.0, total_mr - _pool_float(base_mr))
+    hp_pct = _pool_float(caster_current_hp_pct)
     for (entry_cid, _key, _form), entry in _PASSIVE_RESIST_OVERRIDES.items():
         if entry_cid != cid:
             continue
@@ -695,8 +705,8 @@ def resist_grants(
         bonus_mr += m * prob
         # item 268: percent-of-resist half (multiplies the resolved build resist).
         if entry.armor_pct or entry.mr_pct:
-            res_a = float(total_armor) if entry.pct_base == "total" else build_bonus_armor
-            res_m = float(total_mr) if entry.pct_base == "total" else build_bonus_mr
+            res_a = total_armor if entry.pct_base == "total" else build_bonus_armor
+            res_m = total_mr if entry.pct_base == "total" else build_bonus_mr
             # P2-W2 slice E: a non-finite resolved resist (a malformed stat:
             # inf / NaN) would leak through ``(pct/100) * res`` into a bare
             # ``NaN`` / ``Infinity`` JSON token on the EHP-denominator seam
@@ -724,7 +734,7 @@ def resist_grants(
             # caster_current_hp_pct defaults to 1.0 -> 1.0 < threshold is False ->
             # dormant -> byte-identical for every pre-R45 call and every entry
             # without a low_hp_threshold (default 0.0).
-            if entry.low_hp_threshold and float(caster_current_hp_pct) < float(entry.low_hp_threshold):
+            if entry.low_hp_threshold and hp_pct < float(entry.low_hp_threshold):
                 la = _value_at_level(
                     entry.low_hp_pct_armor, lvl, entry.level_scaled,
                     key=_key, rank_scaled=entry.rank_scaled,

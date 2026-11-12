@@ -110,7 +110,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ._passive_damage_overrides import _level_int
+from ._passive_damage_overrides import _level_int, _pool_float
 from ._passive_resist_overrides import _ACTIVE_RESIST_PROB, _value_at_level
 
 # Operator-tunable midpoint for an ally REVIVE (the expected fraction of the
@@ -377,8 +377,12 @@ def ally_resist_grant(
         return ally_armor, ally_mr
     cid = champion_id
     lvl = _level_int(level)  # S144-D-575: a junk level reads a band end
-    g_bonus_armor = max(0.0, float(granter_total_armor) - float(granter_base_armor))
-    g_bonus_mr = max(0.0, float(granter_total_mr) - float(granter_base_mr))
+    # S144-D-583: a junk pool reads NaN and a past-range int the signed inf
+    # (a bare float() raised), so it takes the existing non-finite path.
+    g_total_armor = _pool_float(granter_total_armor)
+    g_total_mr = _pool_float(granter_total_mr)
+    g_bonus_armor = max(0.0, g_total_armor - _pool_float(granter_base_armor))
+    g_bonus_mr = max(0.0, g_total_mr - _pool_float(granter_base_mr))
     for (entry_cid, _key, _form), entry in _PASSIVE_ALLY_GRANT_OVERRIDES.items():
         if entry_cid != cid:
             continue
@@ -396,8 +400,8 @@ def ally_resist_grant(
         # Percent-of-GRANTER-resist half (Taric W): multiplies the supplied
         # granter resolved resist (defaults 0.0 -> 0.0 until provided).
         if entry.armor_pct or entry.mr_pct:
-            res_a = float(granter_total_armor) if entry.pct_base == "total" else g_bonus_armor
-            res_m = float(granter_total_mr) if entry.pct_base == "total" else g_bonus_mr
+            res_a = g_total_armor if entry.pct_base == "total" else g_bonus_armor
+            res_m = g_total_mr if entry.pct_base == "total" else g_bonus_mr
             # P2-W2 slice E: a non-finite granter resist (inf / NaN) would leak
             # through ``(pct/100) * res`` into a bare NaN/Infinity JSON token on
             # the protected ally's EHP-denominator seam. Treat a non-finite

@@ -179,10 +179,15 @@ def test_active_resist_prob_comment_argues_engagement_sync():
 
 
 def test_resist_bonus_clamp_is_floored_at_zero():
+    # S144-D-580 moved the clamp into ``_resist_term`` (never raising on a junk
+    # pool); ``rune_resist_grants`` reaches it for both resists.
     src = inspect.getsource(_rune_resist_grants.rune_resist_grants)
-    assert 'if entry.pct_base == "bonus":' in src
-    assert "res_a = max(0.0, total_armor - base_armor)" in src
-    assert "res_m = max(0.0, total_mr - base_mr)" in src
+    assert "res_a = _resist_term(total_armor, base_armor, entry.pct_base)" in src
+    assert "res_m = _resist_term(total_mr, base_mr, entry.pct_base)" in src
+    term = inspect.getsource(_rune_resist_grants._resist_term)
+    assert 'max(0.0, total - base) if pct_base == "bonus"' in term
+    assert _rune_resist_grants._resist_term(40.0, 60.0, "bonus") == 0.0
+    assert _rune_resist_grants._resist_term(60.0, 40.0, "bonus") == 20.0
 
 
 def test_flat_sibling_symbols_hold():

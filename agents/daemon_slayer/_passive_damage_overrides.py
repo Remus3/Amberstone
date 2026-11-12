@@ -224,6 +224,7 @@ Keyed ``(champion_id, key, form_index)`` - the same shape as
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 # Import the engine DamageBlock so to_damage_block builds the real type that
@@ -257,6 +258,25 @@ def _level_int(level) -> int:
             return 1
     except Exception:  # noqa: BLE001 - a junk level reads 1
         return 1
+
+
+def _pool_float(value) -> float:
+    """``float(value)``, never raising (the S144-D-573 pool rule).
+
+    An int past the float range reads as the signed infinity and anything
+    ``float()`` refuses reads NaN, so a junk resist / HP pool takes the leaf's
+    existing non-finite path. Every value ``float()`` accepts is unchanged.
+    Shared here for the same no-cycle reason as ``_level_int`` (S144-D-582).
+    """
+    try:
+        return float(value)
+    except OverflowError:
+        try:
+            return math.inf if value > 0 else -math.inf
+        except Exception:  # noqa: BLE001 - a junk pool reads NaN
+            return math.nan
+    except Exception:  # noqa: BLE001 - a junk pool reads NaN
+        return math.nan
 
 
 def _lerp_per_level(low: float, high: float, count: int = _LEVEL_COUNT) -> tuple[float, ...]:

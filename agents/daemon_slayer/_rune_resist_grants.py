@@ -247,6 +247,46 @@ def _finite_or_zero(resist: float) -> float:
     return resist if math.isfinite(resist) else 0.0
 
 
+def _pool_float(value) -> float:
+    """``float(value)``, never raising (the S144-D-573 pool rule).
+
+    An int past the float range reads as the signed infinity and anything
+    ``float()`` refuses reads NaN, so a junk pool takes the inf / NaN path.
+    Restated, not imported, to keep this registry import-pure.
+    """
+    try:
+        return float(value)
+    except OverflowError:
+        try:
+            return math.inf if value > 0 else -math.inf
+        except Exception:  # noqa: BLE001 - a junk pool reads NaN
+            return math.nan
+    except Exception:  # noqa: BLE001 - a junk pool reads NaN
+        return math.nan
+
+
+def _resist_term(total, base, pct_base: str) -> float:
+    """The clamped resist a percent row multiplies, never raising (S144-D-580).
+
+    ``max(0.0, total - base)`` for a "bonus" row, else ``max(0.0, total)``, then
+    zeroed when non-finite. A pool the plain arithmetic refuses (None, a str, an
+    int past the float range) is re-read through ``_pool_float``: a numeric str
+    reads as its number, a past-range int as the signed inf, anything else
+    ``float()`` refuses as NaN. A non-float result (a Decimal pool) is read
+    through ``_pool_float`` too, since the caller's float product refused it.
+    Every int / float pool keeps its exact value.
+    """
+    try:
+        res = max(0.0, total - base) if pct_base == "bonus" else max(0.0, total)
+        if not isinstance(res, (int, float)):
+            res = _pool_float(res)
+        return _finite_or_zero(res)
+    except Exception:  # noqa: BLE001 - a junk pool reads its float image
+        t = _pool_float(total)
+        res = max(0.0, t - _pool_float(base)) if pct_base == "bonus" else max(0.0, t)
+        return _finite_or_zero(res)
+
+
 def rune_resist_grants(
     rune_ids: Iterable[str | int],
     *,
@@ -319,14 +359,8 @@ def rune_resist_grants(
         raw_m = entry.mr
         # Percent-of-resist term (bonus or total base).
         if entry.armor_pct or entry.mr_pct:
-            if entry.pct_base == "bonus":
-                res_a = max(0.0, total_armor - base_armor)
-                res_m = max(0.0, total_mr - base_mr)
-            else:
-                res_a = max(0.0, total_armor)
-                res_m = max(0.0, total_mr)
-            res_a = _finite_or_zero(res_a)
-            res_m = _finite_or_zero(res_m)
+            res_a = _resist_term(total_armor, base_armor, entry.pct_base)
+            res_m = _resist_term(total_mr, base_mr, entry.pct_base)
             raw_a += res_a * (entry.armor_pct / 100.0)
             raw_m += res_m * (entry.mr_pct / 100.0)
         # Level-scaled cap (Aftershock 80-150), BEFORE amortization.
