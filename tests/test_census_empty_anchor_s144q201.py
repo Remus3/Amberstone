@@ -10,8 +10,15 @@ Measured 2026-11-11 by appending each phrase to the module docstring and calling
   boundary inside "_OPEN_BASELINE" and cannot cross the closing backticks.
 
 Both guards now read "it", "they", "both", "dict(s)", "row(s)" and their own dict names before "is / are empty".
-Unanchored prose ("the queue is empty") and the accepted unread forms named in each guard's docstring ("the table is
-empty", "both stay empty", "they're empty", "the rows were empty") stay green.
+Unanchored prose ("the queue is empty") and the accepted unread forms named in each guard's docstring stay green.
+
+S144-Q-212 (the verifier's nit on S144-Q-201), measured 2026-11-11 the same way: both anchors passed "it's empty",
+"both are now empty", "the rows are all empty", "it was empty" and "rows remain empty", and read the conditional
+"skip the file if it is empty" as a count. Decided per form: the anchors now also read was / were / remain(s) /
+stay(s) and the contractions 's / 're as the verb, and one optional now / all / still / already / also between the
+verb and "empty"; "if it / they ..." is a condition, not a count, so it stays unread. "is not empty" is not a zero
+count and stays unread. Accepted unread forms, named in each guard's docstring: "the table is empty", "it became
+empty", "they are entirely empty".
 """
 
 from __future__ import annotations
@@ -46,8 +53,21 @@ _SHARED_READ = [
     "the named rows are empty",
     "no rows",
     "no named rows",
+    "it's empty",
+    "they're empty",
+    "both are now empty",
+    "the rows are all empty",
+    "it was empty",
+    "the rows were empty",
+    "rows remain empty",
+    "the row remains empty",
+    "both stay empty",
+    "it stays EMPTY",
+    "they are still empty",
+    "the dicts are already empty",
+    "both are also empty",
 ]
-_P373_READ = _SHARED_READ + ["_NAMED is empty", "``_NAMED`` IS EMPTY"]
+_P373_READ = _SHARED_READ + ["_NAMED is empty", "``_NAMED`` IS EMPTY", "_NAMED stays empty", "``_NAMED`` was empty"]
 _P433_READ = _SHARED_READ + [
     "both baselines are empty",
     "the baseline is empty",
@@ -55,6 +75,9 @@ _P433_READ = _SHARED_READ + [
     "``_OPEN_BASELINE`` is empty",
     "``_SHELLOUT_BASELINE`` is EMPTY",
     "_SHELLOUT_BASELINE is empty",
+    "``_OPEN_BASELINE`` remains empty",
+    "the baselines were empty",
+    "both baselines are now empty",
 ]
 _UNREAD = [
     "the queue is empty",
@@ -62,10 +85,17 @@ _UNREAD = [
     "stdout is empty",
     "edit is empty",
     "the table is empty",
-    "both stay empty",
-    "they're empty",
-    "the rows were empty",
+    "it became empty",
+    "they are entirely empty",
     "a row is emptied",
+    "they are emptying",
+    "skip the file if it is empty",
+    "skip it if they're empty",
+    "skip it IF it was empty",
+    "it is not empty",
+    "the rows are not empty",
+    "the split's empty",
+    "edit's empty",
 ]
 
 
@@ -96,5 +126,5 @@ def test_both_guards_are_green_on_their_own_docstring(guard: tuple[str, str]) ->
 def test_each_guard_names_its_accepted_unread_forms(guard: tuple[str, str]) -> None:
     doc = getattr(importlib.import_module(f"tests.{guard[0]}"), guard[1]).__doc__ or ""
     flat = " ".join(doc.split())
-    for phrase in ("the table is empty", "both stay empty"):
+    for phrase in ("the table is empty", "it became empty", "they are entirely empty"):
         assert phrase in flat, f"{guard[0]}: the guard docstring must name {phrase!r} as an accepted unread form"

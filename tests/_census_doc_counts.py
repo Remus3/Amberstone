@@ -97,6 +97,9 @@ SINGULAR = r"(?:site|file|call)"
 END = r"\b(?!`*[-:]\w)"
 NOT_AFTER_DIGIT_COMMA = r"(?<!\d,)"
 DEFAULT_QUALIFIERS = ("baseline", "named")
+# The verb tail of a local "<anchor> is empty" pin (S144-Q-212): is / are / was / were / remain(s) / stay(s) or the
+# contraction 's / 're, one optional adverb, then "empty". "is not empty" and "became empty" are not read.
+EMPTY_VERB = r"(?:\s+(?:is|are|was|were|remains?|stays?)|'s|'re)(?:\s+(?:now|all|still|already|also))?\s+empty\b"
 _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
 
 
