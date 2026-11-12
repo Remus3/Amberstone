@@ -55,6 +55,11 @@ no such guard.
   read right after a digit and a comma, here and in ``local_counts`` (S144-Q-208: "1,2 files" read "2 files"; "sites
   1, 2 files" and "done,2 files" are still read). On 2026-11-11 no guard's own reads changed. Reverses if: a guard
   docstring restates a dict's size as the last label of a comma list with no space, as in "1,2 files".
+  The compound check looks past closing backticks after the noun, for every reader that ends on ``END`` (S144-Q-211:
+  "two sites``-wide" read "two sites", and the p337 pin read "one ``pools``-wide"); "two sites``: a" is still read.
+  A noun opened by backticks ("two ``sites``") is not read by either reader here, before or after. On 2026-11-11
+  no tracked file's reads changed. Reverses if: a guard docstring restates a dict's size as a compound head behind
+  closing backticks and only a compound reader can catch it.
 - ``beyond_kept(found, kept)``: the phrases in ``found`` that ``kept`` does not cover, each kept phrase covering one
   occurrence. Both sides are whitespace collapsed (S144-Q-190: ``kept`` was not, so a kept phrase that wrapped a line
   covered nothing). A guard names in ``kept`` a dated measurement no dict holds (a total that
@@ -89,7 +94,7 @@ COUNT = (
 NOUNS = r"(?:sites|files|calls|entr(?:y(?!\s+points?\b)|ies))"
 ONE = r"(?:1|one|a\s+single|the\s+sole)"
 SINGULAR = r"(?:site|file|call)"
-END = r"\b(?![-:]\w)"
+END = r"\b(?!`*[-:]\w)"
 NOT_AFTER_DIGIT_COMMA = r"(?<!\d,)"
 DEFAULT_QUALIFIERS = ("baseline", "named")
 _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")

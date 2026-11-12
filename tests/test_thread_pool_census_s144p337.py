@@ -50,7 +50,8 @@ def _pool_counts(doc: str) -> list[str]:
     word character, a dot or a hyphen, and no "pools" that heads a "-" or ":" compound (S144-Q-209: "1.2 pools" read
     "2 pools" and "two pools-wide" read "two pools"). No between-word may itself start with "pools" (S144-Q-210): the
     lazy span stops at a "pools" it turned down instead of running on to a later one, so "7 pools-wide 7 pools" reads
-    "7 pools", not one span from the first count.
+    "7 pools", not one span from the first count. The shared ``END`` looks past closing backticks (S144-Q-211: "one
+    ``pools``-wide" read "one ``pools").
     """
     between = r"(?:\s+(?!\W*(?i:pools)\b)\S+){0,5}?"
     return re.findall(rf"(?<![\w.-]){NOT_AFTER_DIGIT_COMMA}(?i:{COUNT}){between}\s+\W*(?i:pools){END}", doc)
