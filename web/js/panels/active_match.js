@@ -802,7 +802,15 @@ export function _bmFamilyDedupe(rawOptimal, familyById) {
   return out;
 }
 
+// S144-U-368: BUILD pane element -> the newest [p, ctx, lc, ownedIds] it was
+// rendered with (weak: a pane that leaves the page takes its entry along).
+const _AM_BUILD_LATEST = new WeakMap();
+
 export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
+  // S144-U-368: the newest inputs this pane was handed, kept on every call
+  // (a signature short-circuit below included); _bmReRender renders from
+  // them, never from the inputs of the render that built it.
+  _AM_BUILD_LATEST.set(build, [p, ctx, lc, ownedIds]);
   // s170 step 2: per-tick rerank. Coach-emitted picks (state.daemon_slayer_picks)
   // are the fallback; the live rerank goes through /api/ds-preview every 4s when
   // champion/mode/level/items change. Live rerank wins when available.
@@ -947,10 +955,15 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
 
   // WP-D2: re-render hook for the right-click radial - clears the idempotency
   // sig and repaints so an operator override (shift/defer/keep/silence) shows at
-  // once. Closed over the live render inputs (mirrors the META cycle handler).
+  // once. S144-U-368: it renders from the pane's NEWEST inputs
+  // (_AM_BUILD_LATEST), not the ones this render closed over: the ring keeps
+  // the hook it opened with across a repaint under it (S144-U-363), and a
+  // wedge action after a repaint that carried a buy rendered the bought item
+  // unowned again until the next tick.
   const _bmReRender = () => {
     build.dataset.amBuildSig = "";
-    _renderAmBuildBody(build, p, ctx, lc, ownedIds);
+    const latest = _AM_BUILD_LATEST.get(build) || [p, ctx, lc, ownedIds];
+    _renderAmBuildBody(build, ...latest);
   };
 
   // BATCH A (2026-07-06): the in-game BUILD module reshaped to three NAMED,
