@@ -55,12 +55,28 @@ NO LLM, NO NETWORK, NO SERVED-OUTPUT CHANGE
     wiring this into the deterministic block only fills a column that was
     previously always empty, for the operator to shadow-compare before any
     flip is considered.
+
+HARDENING (s144 true-audit cycle 350, S144-T-1059..1063)
+    ``play_line`` runs on every live Arena coaching tick, so its "NEVER
+    raises" is a contract: an unrepresentable ``max_augments`` (Infinity)
+    falls back to the default cap, and any other failure returns "" with one
+    throttled WARNING naming the exception CLASS only. At most
+    ``_MAX_INSPECT`` entries are read, so an endless iterable cannot hang the
+    tick. One augment named twice (apiName and display name) is served once.
+    The display name is cleaned like the effect (a ``|`` cannot split the
+    line, no markup, a non-str name is no name). The loader reads a BOM-
+    prefixed patch pointer, refuses a path-segment patch token (the same
+    ``_PATCH_FORBIDDEN`` rule as the other DS readers in core/), survives a
+    RecursionError, and treats a table without an ``augments`` list as a
+    failed load (warned, not cached) rather than a silent empty success.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import re
+import time
 from pathlib import Path
 
 from core.failed_load_gate import FailedLoadGate
@@ -72,6 +88,20 @@ SEPARATOR = " | "
 
 _MAX_AUGMENTS = 3
 _MAX_EFFECT_LEN = 180
+# Upper bound on input entries read per call. An Arena player owns a handful
+# of augments; the bound only exists so an endless or huge iterable cannot
+# hang the coaching tick (S144-T-1060).
+_MAX_INSPECT = 32
+
+# A patch token is ONE directory name under data/daemon_slayer/. Same rule as
+# the sibling DS readers (core/aram_balance_context.py et al.): a separator,
+# a drive colon or a parent step would leave the data dir (S144-T-1063).
+_PATCH_FORBIDDEN = ("/", "\\", ":", "..")
+
+# Throttle for the never-raises fallback WARNING: at most one per window, so a
+# per-tick failure cannot flood logs/ (S144-T-1059).
+_WARN_EVERY_S = 300.0
+_last_warn_at: float | None = None
 
 _TAG_RE = re.compile(r"<[^>]*>")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([.,;:!?])")
@@ -100,18 +130,45 @@ _log = logging.getLogger(__name__)
 
 def reset_cache() -> None:
     """Drop the memoised augment table (used by tests and patch rollovers)."""
-    global _ROWS_CACHE, _INDEX_CACHE
+    global _ROWS_CACHE, _INDEX_CACHE, _last_warn_at
     _ROWS_CACHE = None
     _INDEX_CACHE = None
+    _last_warn_at = None
     _ROWS_GATE.reset()
 
 
-def _resolve_patch() -> str | None:
+def _warn_fallback(exc: BaseException) -> None:
+    """Throttled WARNING for the never-raises fallback of ``play_line``.
+
+    Names the exception CLASS only - never its message, which can quote
+    caller payload - and never raises (a broken log sink is swallowed).
+    """
+    global _last_warn_at
     try:
-        return (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip() or None
+        now = time.monotonic()
+        if _last_warn_at is not None and now - _last_warn_at < _WARN_EVERY_S:
+            return
+        _last_warn_at = now
+        _log.warning(
+            "arena_augment_playline: play_line fell back to empty (%s)",
+            type(exc).__name__,
+        )
+    except Exception:  # noqa: BLE001, S110 - a log failure must not raise
+        pass
+
+
+def _resolve_patch() -> str | None:
+    """The active DS patch token, or None when unreadable, blank or refused."""
+    try:
+        # utf-8-sig: a PowerShell 5.1 ``-Encoding UTF8`` write leaves a BOM,
+        # which a plain utf-8 read keeps as part of the token (S144-T-1063).
+        patch = (_DS_DIR / "current.txt").read_text(encoding="utf-8-sig").strip()
     # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
     except (OSError, UnicodeDecodeError):
         return None
+    if not patch or any(bad in patch for bad in _PATCH_FORBIDDEN):
+        return None
+    return patch
 
 
 def _rows() -> list[dict]:
@@ -121,21 +178,31 @@ def _rows() -> list[dict]:
         return _ROWS_CACHE
     if not _ROWS_GATE.should_attempt():
         return []
-    rows: list[dict] = []
     patch = _resolve_patch()
     if not patch:
         if _ROWS_GATE.record_failure():
-            _log.warning("arena_augment_playline: DS patch pointer unreadable")
+            _log.warning(
+                "arena_augment_playline: DS patch pointer unreadable, blank "
+                "or not a single directory name")
         return []
     try:
-        raw = (_DS_DIR / patch / _AUGMENT_FILE).read_text(encoding="utf-8")
-        loaded = json.loads(raw).get("augments")
-        if isinstance(loaded, list):
-            rows = [r for r in loaded if isinstance(r, dict)]
-    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        raw = (_DS_DIR / patch / _AUGMENT_FILE).read_text(encoding="utf-8-sig")
+        doc = json.loads(raw)
+    # RecursionError: a deeply nested document exhausts the C scanner's
+    # recursion limit instead of raising a ValueError (S144-T-1063).
+    except (OSError, ValueError, RecursionError) as exc:
         if _ROWS_GATE.record_failure():
             _log.warning("arena_augment_playline: augment table load failed: %s", exc)
         return []
+    loaded = doc.get("augments") if isinstance(doc, dict) else None
+    if not isinstance(loaded, list):
+        # A table with no augments list is a failed load, not a valid empty
+        # one: warned and retried after the gate's backoff, never memoised.
+        if _ROWS_GATE.record_failure():
+            _log.warning(
+                "arena_augment_playline: augment table has no augments list")
+        return []
+    rows = [r for r in loaded if isinstance(r, dict)]
     _ROWS_GATE.record_success()
     _ROWS_CACHE = rows
     return rows
@@ -178,9 +245,25 @@ def _holds_unresolved_token(sentence: str) -> bool:
     )
 
 
+def _clean_name(raw: object) -> str:
+    """A display name fit to serve: str only, no markup, one line, no ``|``.
+
+    A non-str name (a number, a list, a bool) is no name - its repr is not
+    something to read back at the player (S144-T-1062).
+    """
+    if not isinstance(raw, str):
+        return ""
+    text = " ".join(_TAG_RE.sub(" ", raw).split())
+    # SEPARATOR is the caller's field delimiter (see _clean_text).
+    return text.replace("|", "/")
+
+
 def _clean_text(raw: object) -> str:
     """Strip Riot markup, normalise spacing, and drop placeholder sentences."""
-    text = _TAG_RE.sub(" ", str(raw or ""))
+    if not isinstance(raw, str):
+        # A non-str desc carries no effect text; its repr is not prose.
+        return ""
+    text = _TAG_RE.sub(" ", raw)
     text = " ".join(text.split())
     text = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", text)
     # SEPARATOR is the caller's field delimiter, so it must not appear inside a
@@ -205,7 +288,7 @@ def _clean_text(raw: object) -> str:
 
 
 def _segment(row: dict) -> str:
-    name = str(row.get("name") or "").strip()
+    name = _clean_name(row.get("name"))
     if not name:
         return ""
     effect = _clean_text(row.get("desc"))
@@ -221,42 +304,59 @@ def play_line(owned_augments: object = None, *, max_augments: int = _MAX_AUGMENT
         owned_augments: apiNames (as ``state["augments"]`` carries) and/or
             display names (as vision HUD resolution may carry). A bare string
             is treated as ONE augment, never iterated per character. Entries
-            that do not resolve are skipped rather than guessed at.
+            that do not resolve are skipped rather than guessed at. At most
+            ``_MAX_INSPECT`` entries are read; an augment named more than once
+            (apiName and display name, or a repeat) is described once.
         max_augments: how many owned augments to describe, in input order.
+            ``+Infinity``, NaN or a non-number means the default cap;
+            ``-Infinity``, like any cap <= 0, describes nothing.
 
     Returns:
         ``"Playing <Name>: <effect>"`` segments joined by ``SEPARATOR``, or
-        ``""`` when nothing resolves. NEVER raises.
+        ``""`` when nothing resolves. NEVER raises: an unexpected failure
+        returns ``""`` and logs one throttled WARNING naming its class.
 
     """
     try:
         if owned_augments is None:
             return ""
         if isinstance(owned_augments, str):
-            entries: list[object] = [owned_augments]
+            entries: object = (owned_augments,)
         else:
-            entries = list(owned_augments)
+            entries = owned_augments
+        try:
+            feed = iter(entries)
+        except TypeError:
+            # Not iterable at all: merely wrong input, nothing to describe.
+            return ""
         try:
             cap = int(max_augments)
+        except OverflowError:
+            # +/-Infinity: an unbounded cap is the default, a negative one
+            # describes nothing, like every other cap <= 0.
+            cap = _MAX_AUGMENTS if max_augments > 0 else 0
         except (TypeError, ValueError):
             cap = _MAX_AUGMENTS
         if cap <= 0:
             return ""
         index = _load_index()
         segments: list[str] = []
-        for entry in entries:
-            if len(segments) >= cap:
-                break
+        served: set[int] = set()
+        for entry in itertools.islice(feed, _MAX_INSPECT):
             if not isinstance(entry, str):
                 continue
             row = index.get(_norm(entry))
-            if row is None:
+            if row is None or id(row) in served:
                 continue
+            served.add(id(row))
             segment = _segment(row)
             if segment:
                 segments.append(segment)
+                if len(segments) >= cap:
+                    break
         return SEPARATOR.join(segments)
-    except (TypeError, ValueError, AttributeError):
+    except Exception as exc:  # noqa: BLE001 - documented never-raises contract
+        _warn_fallback(exc)
         return ""
 
 
