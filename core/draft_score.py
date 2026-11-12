@@ -31,12 +31,19 @@ scaling_resolver is supplied (the route may wire a DS spike-derived one
 later); until then it contributes nothing and says so.
 
 Read-only. Never raises - a bad/empty db, a garbage conn, or a throwing
-resolver all degrade to a well-formed neutral payload.
+resolver all degrade to a well-formed neutral payload, and a resolver or
+layer value that is not a finite number in range is treated as no data, so
+no NaN or inf from a layer, a resolver or the duo lookup reaches the score,
+the blended delta or a layer's sub_score (S144-T-1308..1312). The ally /
+enemy / queue ids are echoed as given; the route admits only digit ids.
 """
 from __future__ import annotations
 
 import logging
+import math
+import numbers
 import sqlite3
+from collections.abc import Mapping
 from typing import Callable, Iterable, Optional
 
 from core.smoothed_rates import shrink
@@ -65,6 +72,9 @@ BAND_SCALE = 100.0
 # aggregators' MIN_GAMES floor.
 MIN_GAMES = 5
 
+# A team comp is exactly this many champion ids (ally always, enemy when given).
+_TEAM_SIZE = 5
+
 # shrink() confidence thresholds -> tier (DEFAULT_K=5: shrink(20)=0.8,
 # shrink(5)=0.5). Mirrors core.session_hygiene.
 _CONF_HIGH = 0.8
@@ -87,18 +97,69 @@ _PAIR_QUERY_ERRORS: tuple[type[BaseException], ...] = (sqlite3.Error, OverflowEr
 
 
 # ======================================================================
+# Junk-input coercion (S144-T-1308..1312). Every number that reaches the
+# blend is a finite real; anything else is "no data", never a raise and
+# never a NaN in the JSON body (the route json.dumps with allow_nan=True,
+# so a NaN would ship as a bare NaN token no browser JSON.parse accepts).
+# ======================================================================
+def _finite(value) -> Optional[float]:
+    """A finite real number as float, else None. Any numbers.Real counts
+    (int, float, a numpy scalar); bool does not (float(True) == 1.0 would
+    read as a real rate / timing / weight)."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return None
+    try:
+        out = float(value)
+    except (OverflowError, ValueError):   # an int past the float range
+        return None
+    return out if math.isfinite(out) else None
+
+
+def _unit(value) -> Optional[float]:
+    """A finite rate in the closed interval [0, 1], else None."""
+    out = _finite(value)
+    return out if out is not None and 0.0 <= out <= 1.0 else None
+
+
+def _games(value) -> int:
+    """A layer's sample count: a finite non-negative real, floored to int.
+    Junk (a str, a list, a bool, NaN, inf) reads as 0 games."""
+    out = _finite(value)
+    return int(out) if out is not None and out > 0 else 0
+
+
+def _id_list(value, label: str) -> tuple[Optional[list], Optional[str]]:
+    """A team id list: a list / tuple of exactly 5 ids. Returns (ids, err).
+    A str or bytes is refused rather than iterated char by char; the error
+    text never echoes the rejected value."""
+    if not isinstance(value, (list, tuple)) or len(value) != _TEAM_SIZE:
+        return None, f"{label} must be exactly {_TEAM_SIZE} champion ids"
+    return list(value), None
+
+
+def _error_payload(error: str) -> dict:
+    return {"ok": False, "error": error, "score": 50.0, "confidence": "LOW",
+            "band": [BAND_LO, BAND_HI], "layers": []}
+
+
+# ======================================================================
 # Pure fusion math (DB-free) - the bulk of the correctness proof.
 # ======================================================================
 def fuse_layers(layer_inputs: Iterable[dict]) -> dict:
     """Fuse per-layer WR-space sub-scores into one bounded draft score.
 
     Each layer input: {name, weight, sub_score: float|None, n: int}. A layer
-    CONTRIBUTES iff sub_score is not None and n >= MIN_GAMES (resolver layers
-    pass a synthetic n to signal coverage). The blend is a trust-weighted
-    (static weight * shrink(n)) mean of the (sub_score - 0.5) deviations, so
-    thin or inert layers naturally fall away.
+    CONTRIBUTES iff its sub_score is a finite rate in [0, 1], its weight is a
+    finite number > 0 and n >= MIN_GAMES (resolver layers pass a synthetic n
+    to signal coverage). The blend is a trust-weighted (static weight *
+    shrink(n)) mean of the (sub_score - 0.5) deviations, so thin or inert
+    layers naturally fall away.
 
-    Never raises. Zero contributing layers -> neutral 50.0 / LOW.
+    Never raises. Junk input degrades instead (S144-T-1308 / 1309): a
+    non-mapping entry is skipped; a non-finite, bool or out-of-range
+    sub_score is reported as None and does not contribute; a junk weight
+    reads as 0.0 and a junk n as 0 games; a None or non-iterable
+    layer_inputs is no layers. Zero contributing layers -> neutral 50.0 / LOW.
     """
     layers_out = []
     num = 0.0          # sum of weight*trust*delta
@@ -107,15 +168,24 @@ def fuse_layers(layer_inputs: Iterable[dict]) -> dict:
     conf_den = 0.0     # sum of weight        (over contributing)
     contributing = 0
 
-    for ly in layer_inputs:
+    try:
+        entries = list(layer_inputs) if layer_inputs is not None else []
+    except (TypeError, ValueError):   # non-iterable, or a junk generator
+        entries = []
+
+    for ly in entries:
+        if not isinstance(ly, Mapping):
+            log.debug("draft_score fuse: skipped a non-mapping layer entry")
+            continue
         name = ly.get("name")
-        weight = float(ly.get("weight") or 0.0)
-        sub = ly.get("sub_score")
-        n = int(ly.get("n") or 0)
-        contributed = sub is not None and n >= MIN_GAMES
+        weight = _finite(ly.get("weight"))
+        weight = weight if weight is not None and weight > 0.0 else 0.0
+        sub = _unit(ly.get("sub_score"))
+        n = _games(ly.get("n"))
+        contributed = sub is not None and weight > 0.0 and n >= MIN_GAMES
         trust = shrink(n) if contributed else 0.0
         if contributed:
-            delta = float(sub) - 0.5
+            delta = sub - 0.5
             num += weight * trust * delta
             den += weight * trust
             conf_num += weight * trust
@@ -124,28 +194,28 @@ def fuse_layers(layer_inputs: Iterable[dict]) -> dict:
         layers_out.append({
             "name": name,
             "weight": round(weight, 4),
-            "sub_score": (None if sub is None else round(float(sub), 4)),
+            "sub_score": (None if sub is None else round(sub, 4)),
             "n": n,
             "trust": round(trust, 4),
             "contributed": contributed,
         })
 
-    if den > 0:
-        blended_delta = num / den
-        score = 50.0 + blended_delta * BAND_SCALE
-        score = max(BAND_LO, min(BAND_HI, score))
-    else:
-        blended_delta = 0.0
-        score = 50.0
+    # Huge (finite) weights can overflow the sums to inf, and inf / inf is
+    # NaN: such a blend is no blend (neutral 50, LOW), never a NaN delta that
+    # the band clamp would turn into 58.0. With finite sums |num| <= den / 2,
+    # so the quotient is finite.
+    blend_ok = den > 0 and math.isfinite(num) and math.isfinite(den)
+    if den > 0 and not blend_ok:
+        log.warning("draft_score fuse: layer weights overflowed the blend; neutral score")
+    blended_delta = num / den if blend_ok else 0.0
+    score = max(BAND_LO, min(BAND_HI, 50.0 + blended_delta * BAND_SCALE))
 
-    if conf_den > 0:
-        agg_trust = conf_num / conf_den
-        if agg_trust >= _CONF_HIGH:
-            confidence = "HIGH"
-        elif agg_trust >= _CONF_MED:
-            confidence = "MED"
-        else:
-            confidence = "LOW"
+    # An overflowed inf / inf here is NaN, which fails both thresholds: LOW.
+    agg_trust = conf_num / conf_den if conf_den > 0 else 0.0
+    if agg_trust >= _CONF_HIGH:
+        confidence = "HIGH"
+    elif agg_trust >= _CONF_MED:
+        confidence = "MED"
     else:
         confidence = "LOW"
 
@@ -206,7 +276,12 @@ def _synergy_layer(conn, ally: list, qids, name_resolver, duo_lookup) -> dict:
 
 
 def _duo_rate(a, b, name_resolver, duo_lookup) -> Optional[float]:
-    """Best-effort 101qq duo-synergy rate for an ally pair, or None."""
+    """Best-effort 101qq duo-synergy rate for an ally pair, or None.
+
+    The lookup is external, so its answer is checked (S144-T-1311): only a
+    finite rate in [0, 1] is blended; NaN, inf, a bool, a str or a
+    percentage-scaled value (56.5) is ignored and the corpus rate stands.
+    """
     if duo_lookup is None or name_resolver is None:
         return None
     try:
@@ -216,7 +291,7 @@ def _duo_rate(a, b, name_resolver, duo_lookup) -> Optional[float]:
         for x, y in ((na, nb), (nb, na)):
             r = duo_lookup(x, y)
             if r is not None:
-                return float(r)
+                return _unit(r)
     except Exception:  # noqa: BLE001 - resolver is external, never trust it
         return None
     return None
@@ -262,17 +337,22 @@ def _scaling_layer(ally: list, resolver) -> dict:
     """Layer 4: early-late scaling coherence from a per-champ power-timing
     resolver (0=early .. 1=late). Coherence = 1 - spread; a comp that shares a
     win condition scores above a scattered one. Inert (no resolver) by design.
+
+    A finite timing outside [0, 1] is clamped into it. A timing that is not
+    a finite real number (a str, a list, NaN, inf, a bool) skips only that
+    champion (S144-T-1310): it used to raise out of this layer, so the
+    assemble guard blanked every layer, or read NaN as the latest timing.
     """
     if resolver is None:
         return _layer("scaling", None, 0)
     timings = []
     for cid in ally:
         try:
-            t = resolver(cid)
+            t = _finite(resolver(cid))
         except Exception:  # noqa: BLE001
             t = None
         if t is not None:
-            timings.append(max(0.0, min(1.0, float(t))))
+            timings.append(max(0.0, min(1.0, t)))
     if len(timings) < 2:
         return _layer("scaling", None, 0)
     m = sum(timings) / len(timings)
@@ -329,16 +409,31 @@ def compute_draft_score(
     each is best-effort and fail-soft.
 
     Never raises. A bad conn / empty corpus / throwing resolver yields a
-    well-formed ok payload with a neutral score.
+    well-formed ok payload with a neutral score. A wrong-shape id argument
+    yields {"ok": False, "error": ...} naming the argument, never echoing it
+    (S144-T-1312): ally_ids and a given enemy_ids must each be a list or
+    tuple of exactly 5 (None or empty enemy_ids = no enemy comp); queue_ids
+    must be None or a non-str iterable.
     """
-    if not isinstance(ally_ids, (list, tuple)) or len(ally_ids) != 5:
-        return {"ok": False, "error": "ally_ids must be exactly 5 champion ids",
-                "score": 50.0, "confidence": "LOW", "band": [BAND_LO, BAND_HI],
-                "layers": []}
+    ally, err = _id_list(ally_ids, "ally_ids")
+    if err:
+        return _error_payload(err)
 
-    ally = list(ally_ids)
-    enemy = list(enemy_ids) if enemy_ids else None
-    qids = tuple(queue_ids) if queue_ids is not None else None
+    enemy = None
+    if enemy_ids is not None and not (
+            isinstance(enemy_ids, (list, tuple)) and len(enemy_ids) == 0):
+        enemy, err = _id_list(enemy_ids, "enemy_ids")
+        if err:
+            return _error_payload(err)
+
+    qids = None
+    if queue_ids is not None:
+        if isinstance(queue_ids, (str, bytes, bytearray)):
+            return _error_payload("queue_ids must be a list of queue ids")
+        try:
+            qids = tuple(queue_ids)
+        except (TypeError, ValueError):   # non-iterable, or a junk generator
+            return _error_payload("queue_ids must be a list of queue ids")
 
     own = False
     if conn is None:
