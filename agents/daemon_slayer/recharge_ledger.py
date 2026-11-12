@@ -131,8 +131,11 @@ def compute_recharge_ledger(
         Frozen dataclass with the resolved ledger. Returns a "none" ledger
         (source="none", all zeros) if no charge data is found, if the
         CDragon max at the resolved rank is a finite number <= 0 (no charge
-        model at that rank - mana_sim._ammo_slot_state parity), or on any
-        error.
+        model at that rank - mana_sim._ammo_slot_state parity), if the
+        recharge at the resolved rank is not a finite number above 0.000,
+        or on any error. Every float in a returned ledger is finite: a
+        window whose recharge count or total overflows a float reads as
+        0.0, like an inf window.
 
     """
     window_s = _window(window_s)
@@ -187,20 +190,32 @@ def compute_recharge_ledger(
             return _none_ledger(champion, slot, window_s)
         try:
             recharge_s = float(recharge_arr[idx])
-        except (TypeError, ValueError, IndexError):
+        except (TypeError, ValueError, IndexError, OverflowError):
             return _none_ledger(champion, slot, window_s)
 
-        if recharge_s <= 0:
+        # S144-D-537: an inf entry ("inf" too) leaked recharge_s=inf into
+        # the /v2/fight-report reply as a bare Infinity token; NaN, -inf and
+        # an entry that rounds to 0.000 reached "none" only by raising.
+        if not math.isfinite(recharge_s) or round(recharge_s, 3) <= 0:
             return _none_ledger(champion, slot, window_s)
 
         recharge_s = round(recharge_s, 3)
         max_charges = round(max_charges, 2)
         charges_at_start = max_charges
 
-        recharges_in_window: int = int(window_s // recharge_s)
-        total_casts_available: float = round(
-            charges_at_start + float(recharges_in_window), 2
-        )
+        recharge_count = window_s // recharge_s
+        total = charges_at_start + recharge_count
+        # S144-D-538 / S144-D-539: a count or total a float cannot hold is
+        # an uncountable window, read like an inf window (S144-D-532), so
+        # the slot keeps its source instead of raising into "none" or
+        # summing to inf.
+        if not math.isfinite(total):
+            window_s = 0.0
+            recharge_count = 0.0
+            total = charges_at_start
+
+        recharges_in_window: int = int(recharge_count)
+        total_casts_available: float = round(total, 2)
 
         return RechargeLedger(
             champion=champion,
