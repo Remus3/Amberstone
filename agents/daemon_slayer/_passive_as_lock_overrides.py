@@ -75,8 +75,23 @@ class AsLockEntry:
     note: str = ""
 
     def level_ad_fraction(self, level: int) -> float:
-        """Innate bonus-AD fraction of base AD from champion level alone."""
-        idx = 1 if level < 1 else (18 if level > 18 else int(level))
+        """Innate bonus-AD fraction of base AD from champion level alone.
+
+        S144-D-572: ``int(level)`` clamped to ``[1, 18]`` - +inf reads 18, -inf,
+        NaN and anything ``int()`` refuses read 1, never raising (the
+        ``rune_procs._clamp_level`` rule). Every comparable number reads as it
+        did through the old ``1 if level < 1 else (18 if level > 18 else
+        int(level))``.
+        """
+        try:
+            idx = max(1, min(18, int(level)))
+        except OverflowError:
+            try:
+                idx = 18 if level > 0 else 1
+            except Exception:  # noqa: BLE001 - a junk level reads 1
+                idx = 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            idx = 1
         return self.level_ad_pct[idx - 1] / 100.0
 
 

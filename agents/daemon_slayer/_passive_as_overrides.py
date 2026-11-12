@@ -33,7 +33,60 @@ so the full-stack assumption needs no separate clamp.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+
+
+def _clamp_level(level) -> float:
+    """``float(level)`` clamped to ``[1.0, 18.0]``, never raising or NaN.
+
+    S144-D-571, the ``_rune_offense_grants._clamp_level`` rule (S144-D-112):
+    NaN and anything ``float()`` refuses read 1.0; an int past the float range
+    reads its band end, as the old comparisons did. A fractional level still
+    interpolates.
+    """
+    try:
+        lvl = float(level)
+    except OverflowError:
+        try:
+            return 18.0 if level > 0 else 1.0
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            return 1.0
+    except Exception:  # noqa: BLE001 - a junk level reads 1
+        return 1.0
+    if math.isnan(lvl):
+        return 1.0
+    return 1.0 if lvl < 1 else (18.0 if lvl > 18 else lvl)
+
+
+def _finite_or_zero(value) -> float:
+    """``float(value)`` when finite, else 0.0 (S144-D-571; the S144-D-116 rule)."""
+    try:
+        out = float(value)
+    except Exception:  # noqa: BLE001 - junk, or an int past the float range
+        return 0.0
+    return out if math.isfinite(out) else 0.0
+
+
+def _stack_fraction(value) -> float:
+    """The assumed stack fraction clamped to ``[0, 1]`` (S144-D-571).
+
+    NaN and anything ``float()`` refuses are no stacks (0.0), never a NaN
+    credit; +-inf and an int past the float range clamp like any other
+    out-of-range number, as before.
+    """
+    try:
+        frac = float(value)
+    except OverflowError:
+        try:
+            return 1.0 if value > 0 else 0.0
+        except Exception:  # noqa: BLE001 - junk is no stacks
+            return 0.0
+    except Exception:  # noqa: BLE001 - junk is no stacks
+        return 0.0
+    if math.isnan(frac):
+        return 0.0
+    return min(max(frac, 0.0), 1.0)
 
 
 def _lerp_by_level(low: float, high: float, level: float) -> float:
@@ -44,7 +97,7 @@ def _lerp_by_level(low: float, high: float, level: float) -> float:
     ``rune_procs._lerp_by_level`` / ``summoners._lerp_by_level``; kept local so
     the registry has no DPS-path import dependency.
     """
-    lvl = 1.0 if level < 1 else (18.0 if level > 18 else float(level))
+    lvl = _clamp_level(level)
     return low + (high - low) * (lvl - 1.0) / 17.0
 
 
@@ -72,7 +125,9 @@ class PassiveAsEntry:
     def per_stack_at(self, level: float, ap: float = 0.0) -> float:
         """Bonus AS FRACTION from ONE stack at ``level`` with caster ``ap``."""
         base = _lerp_by_level(self.per_stack_low, self.per_stack_high, level)
-        return base + self.ap_per_stack_per_100 * (ap / 100.0)
+        # S144-D-571: a NaN / +-inf / junk ap reads 0.0 (0.0 * inf was NaN
+        # even for the AP-independent passives).
+        return base + self.ap_per_stack_per_100 * (_finite_or_zero(ap) / 100.0)
 
 
 # champion_id (canonical DDragon id) -> PassiveAsEntry. Verified 2026-06-19
@@ -148,5 +203,5 @@ def passive_as_bonus(
     entry = _PASSIVE_AS_OVERRIDES.get(champion_id)
     if entry is None:
         return 0.0
-    frac = 0.0 if stack_fraction < 0 else (1.0 if stack_fraction > 1.0 else stack_fraction)
+    frac = _stack_fraction(stack_fraction)
     return entry.per_stack_at(level, ap) * entry.max_stacks * frac

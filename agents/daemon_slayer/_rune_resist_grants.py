@@ -124,6 +124,25 @@ _CONDITIONING_ONLINE_MINUTE: float = 12.0
 _ASSUMED_GAME_MINUTE: float = 15.0
 
 
+def _clamp_level(level) -> int:
+    """``int(level)`` clamped to ``[1, 18]``, never raising (S144-D-569).
+
+    +inf reads 18 and -inf reads 1 (``int(+-inf)`` raises OverflowError); NaN
+    and anything ``int()`` refuses read 1 - the rule of ``rune_procs._clamp_level``
+    (S144-D-115). Every int-convertible level is unchanged.
+    """
+    try:
+        lvl = int(level)
+    except OverflowError:
+        try:
+            return 18 if level > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            return 1
+    except Exception:  # noqa: BLE001 - a junk level reads 1
+        return 1
+    return max(1, min(18, lvl))
+
+
 def aftershock_resist_cap(level: int) -> float:
     """Return Aftershock's level-scaled resist cap - 80 at level 1, 150 at 18.
 
@@ -133,7 +152,7 @@ def aftershock_resist_cap(level: int) -> float:
     ``level`` is clamped into ``[1, 18]`` so an out-of-range caller yields the
     nearest endpoint rather than an extrapolated (and uncapped-in-practice) value.
     """
-    lv = max(1, min(18, int(level)))
+    lv = _clamp_level(level)
     span = _AFTERSHOCK_CAP_AT_LEVEL_18 - _AFTERSHOCK_CAP_AT_LEVEL_1
     return _AFTERSHOCK_CAP_AT_LEVEL_1 + span * (lv - 1) / 17.0
 

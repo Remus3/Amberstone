@@ -318,6 +318,25 @@ __all__ = [
 ]
 
 
+def _clamp_level(level) -> int:
+    """``int(level)`` clamped to ``[1, 18]``, never raising (S144-D-568).
+
+    The ``rune_procs._clamp_level`` rule (S144-D-115): +inf reads 18, -inf reads
+    1, NaN and anything ``int()`` refuses read 1. Every int-convertible level is
+    unchanged.
+    """
+    try:
+        lvl = int(level)
+    except OverflowError:
+        try:
+            return 18 if level > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            return 1
+    except Exception:  # noqa: BLE001 - a junk level reads 1
+        return 1
+    return max(1, min(18, lvl))
+
+
 def _lerp_by_level(at_level_1: float, at_level_18: float, level: int) -> float:
     """Linear interpolation across the 17 level-ups between level 1 and 18.
 
@@ -326,8 +345,9 @@ def _lerp_by_level(at_level_1: float, at_level_18: float, level: int) -> float:
     for a DECREASING walk (Guardian's 75-to-40s cooldown) as well as an
     increasing one. ``level`` is clamped into ``[1, 18]`` so an out-of-range
     caller yields the nearest endpoint rather than an extrapolated value.
+    S144-D-568: +inf reads 18, -inf / NaN / a junk level reads 1, never raising.
     """
-    lv = max(1, min(18, int(level)))
+    lv = _clamp_level(level)
     return at_level_1 + (at_level_18 - at_level_1) * (lv - 1) / 17.0
 
 
@@ -470,9 +490,9 @@ def rune_shield_grants(
         try:
             magnitude = _entry_shield(entry, level, total_hp, base_hp)
         except (TypeError, ValueError, OverflowError):
-            # A non-numeric pool or level argument, or an infinite level
-            # (``int(inf)`` raises OverflowError, S144-D-96) - stay inert rather
-            # than propagating into the EHP numerator.
+            # A non-numeric pool argument - stay inert rather than propagating
+            # into the EHP numerator (S144-D-96). A junk or infinite level no
+            # longer reaches here: _clamp_level reads it (S144-D-568).
             return 0.0
         total += magnitude * entry.conditional_probability
     return total

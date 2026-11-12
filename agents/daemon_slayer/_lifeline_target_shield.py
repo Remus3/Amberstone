@@ -44,6 +44,25 @@ LIFELINE_ITEM_IDS: tuple[str, ...] = ("6673", "3053", "3156")
 ASSUME_LIFELINE_TARGET_ITEM_ID = "6673"
 
 
+def _level_int(level) -> int:
+    """``int(level)``, never raising (S144-D-570).
+
+    +inf reads 18 and -inf reads 1 (``int(+-inf)`` raises OverflowError); NaN
+    and anything ``int()`` refuses read 1 - the ``rune_procs._clamp_level`` rule
+    (S144-D-115). An int-convertible level is passed through unchanged, since
+    ``resolve_magnitude`` already pins an out-of-window level to its endpoint.
+    """
+    try:
+        return int(level)
+    except OverflowError:
+        try:
+            return 18 if level > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            return 1
+    except Exception:  # noqa: BLE001 - a junk level reads 1
+        return 1
+
+
 def target_lifeline_shield(
     level: int,
     item_id: str = ASSUME_LIFELINE_TARGET_ITEM_ID,
@@ -61,7 +80,7 @@ def target_lifeline_shield(
     if eff is None or eff.shield is None:
         return 0.0
     return eff.shield.resolve_magnitude(
-        level=int(level),
+        level=_level_int(level),
         bonus_hp=float(target_bonus_hp),
         bonus_ad=float(target_bonus_ad),
         is_ranged=bool(target_is_ranged),

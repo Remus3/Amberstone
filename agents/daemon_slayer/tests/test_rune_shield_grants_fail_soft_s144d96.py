@@ -17,10 +17,11 @@ Defects pinned (measured before the fix):
 
 Contract: a non-finite pool makes the 6%-of-BONUS-health term unusable, so it
 reads 0.0 and the level-scaled flat term stands alone - the same result a NaN
-pool already produced through the ``max(0.0, nan)`` clamp. An unusable level or
-page returns 0.0. ``_lerp_by_level`` itself is NOT touched (its clamp is the
-RM-848 Tier-2 family). Finite inputs are unchanged - pinned by the reference
-values below, which are the pre-fix outputs.
+pool already produced through the ``max(0.0, nan)`` clamp. An unusable page
+returns 0.0. An unusable level returned 0.0 here until S144-D-568 hardened the
+``_lerp_by_level`` clamp this file deferred: +inf now reads level 18 and
+-inf / NaN level 1 (see SeamFailSoftTests). Finite inputs are unchanged -
+pinned by the reference values below, which are the pre-fix outputs.
 """
 
 from __future__ import annotations
@@ -86,13 +87,17 @@ class NonFinitePoolTests(unittest.TestCase):
 
 
 class SeamFailSoftTests(unittest.TestCase):
-    def test_infinite_level_returns_zero(self) -> None:
-        for level in (_INF, -_INF):
-            with self.subTest(level=level):
-                self.assertEqual(_seam(level=level), 0.0)
+    # S144-D-568 supersedes this file's "an unusable level returns 0.0": the
+    # level clamp it deferred now reads +inf as level 18 and -inf / NaN as
+    # level 1 (the S144-D-115 / S144-D-119 rule), so Guardian is no longer
+    # zeroed. The seam still never raises on these levels.
+    def test_infinite_level_reads_the_band_ends(self) -> None:
+        self.assertEqual(_seam(level=_INF), _seam(level=18))
+        self.assertEqual(_seam(level=-_INF), _seam(level=1))
+        self.assertGreater(_seam(level=_INF), 0.0)
 
-    def test_nan_level_returns_zero(self) -> None:
-        self.assertEqual(_seam(level=_NAN), 0.0)
+    def test_nan_level_reads_level_one(self) -> None:
+        self.assertEqual(_seam(level=_NAN), _seam(level=1))
 
     def test_page_with_raising_truthiness_returns_zero(self) -> None:
         self.assertEqual(_seam(_AmbiguousTruth()), 0.0)
