@@ -235,8 +235,8 @@ EXEMPT = {
         "averages per-bucket win_rate values (a mean of rates), no rows",
     "coaches/adaptation_hint_session.py":
         "per-mode session DBs; already wins/(wins+losses) so unknown is "
-        "excluded; body pinned byte-verbatim by the test_round suite; "
-        "remakes NOT filtered (follow-up)",
+        "excluded; results and remakes go through classify "
+        "(S144-T-1136)",
     "coaches/adaptation_hint_temporal.py":
         "time-of-day / weekday / duration buckets over session DBs; "
         "already wins/(wins+losses); remakes NOT filtered (follow-up)",

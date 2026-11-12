@@ -33,7 +33,29 @@ value read from a mode DB is treated as untrusted (s144 true-audit cycle
 * a non-str ``since_iso`` falls back to the start of today, and a
   ``limit`` that is not a positive int does not clamp.
 
-Well-formed rows give the same output as before the audit.
+Second pass (s144 true-audit cycle 362, S144-T-1135..1138; pinned by
+``tests/test_adaptation_hint_session_since_window_s144t1135.py``), the
+same row rules ``coaches.adaptation_hint_temporal`` follows:
+
+* ``since`` windows by INSTANT, never by string (``_window``): the
+  default and ``_parse_since`` give LOCAL offset stamps while the mode
+  DBs store "+00:00", so the string compare counted the previous
+  evening as today (negative offset) or dropped today's first hours
+  (positive offset). A naive ``started_at`` is UTC, a naive ``since`` is
+  local wall-clock, and a ``since`` or stamp that does not parse admits
+  nothing;
+* the timeline is sorted by that instant (a string sort misordered mixed
+  offsets, so ``limit`` kept the wrong tail);
+* results follow RM-610 (``core.resolved_wr.classify``): a remake is not
+  a game, a win, a loss or a KDA sample in ``session_summary``; the
+  timeline keeps listing it with ``win`` None and badges every row with
+  a trailing ``result`` ("win" / "loss" / "remake" / "unknown");
+* the DB opens as a URI ``mode=rw`` (the temporal module's opener), so a
+  file that vanished after ``_db``'s exists() check is never re-created
+  empty.
+
+Well-formed, resolved, "+00:00" rows windowed by a UTC ``since`` give the
+same output as before, plus the ``result`` key on each timeline row.
 """
 from __future__ import annotations
 
@@ -48,6 +70,9 @@ from coaches._adaptation_common import (
     _start_of_today_iso,
     logger,
 )
+from coaches.adaptation_hint_temporal import _connect as _open_existing
+from coaches.adaptation_hint_temporal import _started_utc, _window
+from core.resolved_wr import classify
 
 # Largest per-game kill / death / assist count treated as real data.
 _MAX_STAT = 10 ** 6
@@ -88,13 +113,12 @@ def _kda(r, has_kda: bool):
     return k, d, a
 
 
-def _win(v) -> int | None:
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
-        if v == 1:
-            return 1
-        if v == 0:
-            return 0
-    return None
+_WIN_FLAG = {"win": 1, "loss": 0}
+
+
+def _result(r) -> str:
+    """RM-610 verdict of one row: "win" / "loss" / "remake" / "unknown"."""
+    return classify({"win": r["win"], "duration_sec": r["duration_sec"]})
 
 
 def _label(v) -> str | None:
@@ -110,11 +134,21 @@ def _decode_text(b: bytes) -> str:
     return b.decode("utf-8", "replace")
 
 
-def _connect(db):
-    conn = sqlite3.connect(db)
+def _connect(db) -> sqlite3.Connection:
+    """Open an EXISTING mode DB (never create) with Row access and
+    replacement-decoded text."""
+    conn = _open_existing(db)
     conn.row_factory = sqlite3.Row
     conn.text_factory = _decode_text
     return conn
+
+
+def _session_rows(fetched, since: str) -> list:
+    """The fetched rows inside the ``since`` window, in read order. Every
+    kept row's ``started_at`` parses (``_window`` admits nothing it cannot
+    place, and ``_since`` never hands it an empty window)."""
+    inside = _window(since)
+    return [r for r in fetched if inside(r["started_at"])]
 
 
 def _kda_cols(conn) -> tuple[bool, str]:
@@ -126,8 +160,9 @@ def _kda_cols(conn) -> tuple[bool, str]:
 
 
 def session_summary(since_iso: str | None = None) -> dict:
-    """Aggregate every ``matches`` row across all mode DBs where
-    ``started_at >= since_iso``.
+    """Aggregate every ``matches`` row across all mode DBs whose
+    ``started_at`` instant is at or after ``since_iso``'s (remakes left
+    out, RM-610).
 
     Default ``since_iso``: start of today, local timezone.
 
@@ -166,18 +201,19 @@ def session_summary(since_iso: str | None = None) -> dict:
         try:
             with closing(_connect(db)) as conn:
                 has_kda, extra = _kda_cols(conn)
-                rows = conn.execute(
-                    f"""SELECT champion, win{extra}
+                fetched = conn.execute(
+                    f"""SELECT started_at, champion, win, duration_sec{extra}
                         FROM matches
-                        WHERE typeof(started_at) = 'text'
-                          AND started_at >= ?""",
-                    (since,),
+                        WHERE typeof(started_at) = 'text'""",
                 ).fetchall()
         except sqlite3.Error as e:
             logger.warning("session_summary: skipped mode %s: %s", mode, e)
             continue
         mode_k = mode_d = mode_a = mode_ksample = 0
-        for r in rows:
+        for r in _session_rows(fetched, since):
+            result = _result(r)
+            if result == "remake":
+                continue
             champ = _label(r["champion"]) or "Unknown"
             totals["games"] += 1
             mode_slot["games"] += 1
@@ -188,12 +224,11 @@ def session_summary(since_iso: str | None = None) -> dict:
             })
             ca["games"] += 1
             ca["modes"].add(mode)
-            win = _win(r["win"])
-            if win == 1:
+            if result == "win":
                 totals["wins"] += 1
                 mode_slot["wins"] += 1
                 ca["wins"] += 1
-            elif win == 0:
+            elif result == "loss":
                 totals["losses"] += 1
                 mode_slot["losses"] += 1
                 ca["losses"] += 1
@@ -276,6 +311,7 @@ def _game_row(r, mode: str, has_kda: bool) -> dict:
         kda = {"k": k, "d": d, "a": a}
         kda_ratio = round((k + a) / max(d, 1), 2)
     ended = r["ended_at"]
+    result = _result(r)
     return {
         "started_at": r["started_at"],
         "ended_at": ended if isinstance(ended, str) else None,
@@ -283,11 +319,12 @@ def _game_row(r, mode: str, has_kda: bool) -> dict:
         # Same "Unknown" fallback as the summary: the --games CLI formats
         # this with a str spec, so None would raise there.
         "champion": _label(r["champion"]) or "Unknown",
-        "win": _win(r["win"]),
+        "win": _WIN_FLAG.get(result),
         "duration_sec": _number(r["duration_sec"], _MAX_DURATION_SEC),
         "kda": kda,
         "kda_ratio": kda_ratio,
         "source": _label(r["source"]),
+        "result": result,
     }
 
 
@@ -305,9 +342,11 @@ def session_games(since_iso: str | None = None, limit: int | None = None) -> lis
           "kda": {"k": 10, "d": 3, "a": 15} or None,
           "kda_ratio": 8.33 or None,
           "source": "live-phase3",
+          "result": "win" | "loss" | "remake" | "unknown",
         }
 
-    Sorted oldest-first so the dashboard can render a simple scrolling
+    A remake stays listed (``win`` None, ``result`` "remake"). Sorted
+    oldest-first by instant so the dashboard can render a simple scrolling
     feed without re-sorting. ``limit`` (a positive int) clamps the tail
     (most recent N). Missing DBs / missing KDA cols are handled
     gracefully; a mode whose read fails contributes no rows.
@@ -325,16 +364,17 @@ def session_games(since_iso: str | None = None, limit: int | None = None) -> lis
                     f"""SELECT started_at, ended_at, champion, win,
                                duration_sec, source{extra}
                         FROM matches
-                        WHERE typeof(started_at) = 'text'
-                          AND started_at >= ?
-                        ORDER BY started_at""",
-                    (since,),
+                        WHERE typeof(started_at) = 'text'""",
                 ).fetchall()
         except sqlite3.Error as e:
             logger.warning("session_games: skipped mode %s: %s", mode, e)
             continue
-        rows.extend(_game_row(r, mode, has_kda) for r in fetched)
-    rows.sort(key=lambda r: r["started_at"] or "")
+        rows.extend(_game_row(r, mode, has_kda)
+                    for r in _session_rows(fetched, since))
+    # Every kept stamp parsed inside the window; sort across modes by
+    # instant (a string sort misorders mixed offsets). Stable, so equal
+    # instants keep mode order.
+    rows.sort(key=lambda r: _started_utc(r["started_at"]))
     if (isinstance(limit, int) and not isinstance(limit, bool)
             and limit > 0 and len(rows) > limit):
         rows = rows[-limit:]
