@@ -85,8 +85,12 @@ class EngineModeCaseFoldTests(unittest.TestCase):
         self.assertEqual(resolved.mode, "FOO")
         self.assertEqual(resolved.stats, self._build("SR").stats)
 
-    def test_non_str_mode_passes_through_untouched(self) -> None:
-        """``None`` must not become the string 'NONE' - it has no .upper()."""
+    def test_non_str_mode_reads_sr_never_upper_cased(self) -> None:
+        """``None`` must not become the string 'NONE' - it has no .upper().
+
+        S144-D-561: it no longer passes through untouched either (a NaN or
+        set mode echoed onto the result broke strict JSON); a non-string
+        mode reads as the default "SR"."""
         resolved = build_champion(
             self.snap,
             champion_id=_CHAMPION,
@@ -95,7 +99,8 @@ class EngineModeCaseFoldTests(unittest.TestCase):
             mode=None,
             apply_mode_modifiers=False,
         )
-        self.assertIsNone(resolved.mode)
+        self.assertEqual(resolved.mode, "SR")
+        self.assertNotEqual(resolved.mode, "NONE")
 
 
 if __name__ == "__main__":

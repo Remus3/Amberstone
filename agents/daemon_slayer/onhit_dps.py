@@ -427,7 +427,7 @@ def rank_items_by_onhit(
     if sort_by not in SORT_KEYS:
         raise ValueError(f"sort_by must be one of {SORT_KEYS}, got {sort_by!r}")
     level = clamp_level(level)
-
+    mode = mode if isinstance(mode, str) else "SR"  # S144-D-559: non-str reads SR
     current_ids: tuple[str, ...] = tuple(str(i) for i in (current_item_ids or ()))
     current_ids, stripped_trinkets = strip_arena_trinkets(current_ids, mode)
     current_set = set(current_ids)

@@ -52,11 +52,35 @@ def _is_canonical_mode_call(node: ast.AST) -> bool:
     )
 
 
+def _is_str_check(node: ast.AST) -> bool:
+    """``isinstance(mode, str)`` exactly."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "isinstance"
+        and len(node.args) == 2
+        and not node.keywords
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == "mode"
+        and isinstance(node.args[1], ast.Name)
+        and node.args[1].id == "str"
+    )
+
+
 def _fold_value(value: ast.AST) -> bool:
     """``canonical_mode(...)``, or S144-D-554's ``canonical_mode(mode) if
-    isinstance(mode, str) else "SR"`` (a non-string mode reads as SR)."""
+    isinstance(mode, str) else "SR"`` (a non-string mode reads as SR).
+
+    S144-D-558: the guarded form must be exactly that shape - the test an
+    ``isinstance(mode, str)`` call and the else branch the constant "SR" -
+    so ``canonical_mode(mode) if False else mode`` is not read as a fold."""
     if isinstance(value, ast.IfExp):
-        return _is_canonical_mode_call(value.body)
+        return (
+            _is_canonical_mode_call(value.body)
+            and _is_str_check(value.test)
+            and isinstance(value.orelse, ast.Constant)
+            and value.orelse.value == "SR"
+        )
     return _is_canonical_mode_call(value)
 
 
@@ -123,6 +147,42 @@ def test_other_three_rankers_never_fold_mode():
         assert not _canonical_mode_calls_outside_note(fn), (
             f"{fname} {name}: canonical_mode used outside mode_filter_note"
         )
+
+
+def _value(src: str) -> ast.AST:
+    return ast.parse(src, mode="eval").body
+
+
+def test_s144d558_fold_value_reads_only_the_guarded_shape():
+    for src in (
+        "canonical_mode(mode)",
+        'canonical_mode(mode) if isinstance(mode, str) else "SR"',
+    ):
+        assert _fold_value(_value(src)), src
+    for src in (
+        "canonical_mode(mode) if False else mode",
+        'canonical_mode(mode) if True else "SR"',
+        "canonical_mode(mode) if isinstance(mode, str) else mode",
+        'canonical_mode(mode) if isinstance(mode, bytes) else "SR"',
+        'canonical_mode(mode) if isinstance(level, str) else "SR"',
+        'canonical_mode(mode) if isinstance(mode, str) else "ARAM"',
+        'other(mode) if isinstance(mode, str) else "SR"',
+        'mode if isinstance(mode, str) else "SR"',
+        '"SR"',
+    ):
+        assert not _fold_value(_value(src)), src
+
+
+def test_s144d557_other_three_rankers_guard_non_string_mode_without_folding():
+    # S144-D-557/559/560: each ranker reads a non-string mode as "SR" with a
+    # plain isinstance guard (no canonical_mode), so a string mode keeps the
+    # caller's raw spelling and the "never fold" claim above stays true.
+    want = 'mode = mode if isinstance(mode, str) else "SR"'
+    for fname, name in _NON_FOLDING:
+        src = ast.get_source_segment(
+            (DS / fname).read_text(encoding="utf-8"), _function(fname, name)
+        )
+        assert want in src, fname
 
 
 def test_other_three_rankers_read_canonical_mode_for_the_note():

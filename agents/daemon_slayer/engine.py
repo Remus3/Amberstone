@@ -357,7 +357,7 @@ def build_champion(
     # call build_champion DIRECTLY, so a fold anywhere above them leaves the
     # bare ``mode != "ARAM"`` gate below reachable with a lowercase spelling.
     # Idempotent, so the scorer-level folds stay valid.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-561: non-str reads SR
     level = clamp_level(level)
     champ = snapshot.champion(champion_id)
     champ_stats = champ.get("stats", {})

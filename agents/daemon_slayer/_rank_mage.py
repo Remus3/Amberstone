@@ -254,7 +254,7 @@ def rank_items_by_ability_dps(
     if sort_by not in SORT_KEYS:
         raise ValueError(f"sort_by must be one of {SORT_KEYS}, got {sort_by!r}")
     level = clamp_level(level)
-
+    mode = mode if isinstance(mode, str) else "SR"  # S144-D-560: non-str reads SR
     # Resolve once so baseline + every candidate use the same priority +
     # form_index + block_index, and the result carries consistent source
     # labels.

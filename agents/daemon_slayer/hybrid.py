@@ -1120,7 +1120,7 @@ def rank_items_by_hybrid(
         else (score_by == "cc_blended")
     )
     level = clamp_level(level)
-
+    mode = mode if isinstance(mode, str) else "SR"  # S144-D-557: non-str reads SR
     if alpha is None or beta is None:
         default_alpha, default_beta = get_weights_for(champion_id)
         alpha_resolved = default_alpha if alpha is None else float(alpha)

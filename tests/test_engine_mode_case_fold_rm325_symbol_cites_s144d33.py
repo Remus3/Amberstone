@@ -98,6 +98,53 @@ def test_apply_mode_modifiers_holds_the_bare_aram_gate():
     assert gates, "_apply_mode_modifiers no longer gates on mode != 'ARAM'"
 
 
+def _is_canonical_mode_call(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "canonical_mode"
+    )
+
+
+def _is_fold(value: ast.AST) -> bool:
+    """``canonical_mode(...)``, or S144-D-561's ``canonical_mode(mode) if
+    isinstance(mode, str) else "SR"`` (a non-string mode reads as SR), the
+    guarded form in exactly that shape."""
+    if isinstance(value, ast.IfExp):
+        test = value.test
+        return (
+            _is_canonical_mode_call(value.body)
+            and isinstance(test, ast.Call)
+            and isinstance(test.func, ast.Name)
+            and test.func.id == "isinstance"
+            and len(test.args) == 2
+            and not test.keywords
+            and isinstance(test.args[0], ast.Name)
+            and test.args[0].id == "mode"
+            and isinstance(test.args[1], ast.Name)
+            and test.args[1].id == "str"
+            and isinstance(value.orelse, ast.Constant)
+            and value.orelse.value == "SR"
+        )
+    return _is_canonical_mode_call(value)
+
+
+def test_s144d561_is_fold_reads_only_the_guarded_shape():
+    for src in (
+        "canonical_mode(mode)",
+        'canonical_mode(mode) if isinstance(mode, str) else "SR"',
+    ):
+        assert _is_fold(ast.parse(src, mode="eval").body), src
+    for src in (
+        "canonical_mode(mode) if False else mode",
+        "canonical_mode(mode) if isinstance(mode, str) else mode",
+        'canonical_mode(mode) if isinstance(mode, bytes) else "SR"',
+        'mode if isinstance(mode, str) else "SR"',
+        "upper(mode)",
+    ):
+        assert not _is_fold(ast.parse(src, mode="eval").body), src
+
+
 def test_build_champion_folds_mode_before_mode_modifiers():
     fn = _fn("engine", "build_champion")
     fold_lines = [
@@ -105,9 +152,7 @@ def test_build_champion_folds_mode_before_mode_modifiers():
         for n in ast.walk(fn)
         if isinstance(n, ast.Assign)
         and any(isinstance(t, ast.Name) and t.id == "mode" for t in n.targets)
-        and isinstance(n.value, ast.Call)
-        and isinstance(n.value.func, ast.Name)
-        and n.value.func.id == "canonical_mode"
+        and _is_fold(n.value)
     ]
     assert fold_lines, "build_champion no longer assigns mode = canonical_mode(mode)"
     modifier_lines = _calls(fn, "_apply_mode_modifiers")

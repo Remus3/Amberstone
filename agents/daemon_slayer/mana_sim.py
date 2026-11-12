@@ -556,7 +556,7 @@ def compute_mana_bounded_combo(
     champ = str(champion or "").strip()
     seq = _normalize_sequence(sequence)
     snap = snapshot if snapshot is not None else DataSnapshot.load()
-
+    mode = mode if isinstance(mode, str) else "SR"  # S144-D-563: non-str reads SR
     notes: List[str] = []
     if not champ:
         notes.append("no champion supplied")

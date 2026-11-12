@@ -260,7 +260,7 @@ def compute_fight_report(
         lvl = 1
     if lvl < 1:
         lvl = 1
-
+    mode = mode if isinstance(mode, str) else "SR"  # S144-D-562: non-str reads SR
     champ = str(champion or "").strip()
     notes: List[str] = []
     if items_note:
