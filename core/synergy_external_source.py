@@ -164,8 +164,9 @@ def _parse_finite_float(text: str) -> float:
 
 
 def _parse_float_safe_int(text: str) -> int:
-    """json.loads parse_int hook (S144-T-1243). An integer literal too large
-    for a float (10**400) parses to a Python int, and the first float() or
+    """json.loads parse_int hook (S144-T-1243): refuse a float-overflowing integer.
+
+    An integer literal too large for a float (10**400) parses to a Python int, and the first float() or
     math.isfinite() on it - _validate_rows' rate check, the consumer's
     coercions - raises OverflowError, which no fail-soft boundary caught.
     No field of this feed is a number that large, so it is rejected here.
