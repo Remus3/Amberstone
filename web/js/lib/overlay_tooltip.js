@@ -103,8 +103,6 @@ function _ensureTip() {
   // listener (bound by the first registerEscapeLayer anywhere) has already
   // run and marked the press it took (defaultPrevented) when this one runs.
   document.addEventListener("keydown", _onEscapePending, true);
-  // S144-U-366: stand down when another layer opens over the card.
-  onLayerOpen(_onLayerOpen);
   return _tip;
 }
 
@@ -125,6 +123,13 @@ function _onLayerOpen(name) {
   _over.add(name);
   _dismiss();
 }
+
+// S144-U-366: stand down when another layer opens over the card.
+// S144-U-372: bound once at module load, not on the first arm, so a layer
+// that opens before any icon has armed the card is still remembered (a
+// later settle under it is then dropped). Listening needs no card element:
+// _dismiss with no card and no timers does nothing.
+onLayerOpen(_onLayerOpen);
 
 function _overlaid() {
   for (const name of _over) if (isLayerOpen(name)) return true;

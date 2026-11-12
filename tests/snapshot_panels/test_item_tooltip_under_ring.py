@@ -252,3 +252,47 @@ def test_the_keyboard_close_still_brings_the_card_back(am):
     st = page.evaluate(_STATE)
     assert st["ring"] == "hidden" and st["active"] == 2, st
     assert st["described"][2] == "rc-item-tip", st
+
+
+_SYNTHETIC_CONTEXTMENU = """(i) => {
+    const el = document.querySelectorAll('[data-radial-item]')[i];
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, button: 2,
+        clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+    }));
+}"""
+
+_HIT_LAST_ICON = """() => {
+    const el = Array.from(document.querySelectorAll('[data-radial-item]')).pop();
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!hit && el.contains(hit);
+}"""
+
+
+def test_a_ring_opened_before_any_card_was_armed_still_holds_the_card_down(am):
+    # S144-U-372 (S144-U-366 FUTURE 2): the card's stand-down must not depend
+    # on a card having been armed on the page first. The ring here opens from
+    # a contextmenu event dispatched on icon 0 with no pointer move and no
+    # focus, so no icon has armed the card yet (#rc-item-tip is absent). That
+    # order was read from code; no user path to it has been measured.
+    page, errors = am
+    names = _names(page)
+    # The dashboard draws the strip below the fold at 1920x920: scroll it in
+    # (no pointer move, no focus) so the hover below really lands on an icon.
+    page.locator(ICON).nth(0).scroll_into_view_if_needed()
+    assert page.evaluate(_STATE)["vis"] == "absent"
+    page.evaluate(_SYNTHETIC_CONTEXTMENU, 0)
+    st = page.evaluate(_STATE)
+    assert st["ring"] == "visible" and st["vis"] == "absent", st
+    last = len(names) - 1
+    ring = page.locator("#rc-item-radial").bounding_box()
+    box = page.locator(ICON).nth(last).bounding_box()
+    assert ring is not None and box is not None
+    assert box["x"] >= ring["x"] + ring["width"], (ring, box)
+    # The hover point is on the last icon itself, so its mouseenter arms it.
+    assert page.evaluate(_HIT_LAST_ICON), "the hover point misses the last icon"
+    _hover_center(page, last)
+    _assert_card_down_ring_up(page)
+    assert not errors, errors

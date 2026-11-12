@@ -47,7 +47,7 @@ b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/ove
 
 caa1e170901f6a91ca0ae454b17e379a7a77c4e30b88e134ad0bf4c83b80170c  web/js/lib/overlay_tft.js
 
-57fffc40613ee7beb9bc4a51f49c39be3ac6eec8d0db8f9791324d536b62d9a5  web/js/lib/overlay_tooltip.js
+231154b7179449fc353f1997e45d46fd75d1fb9b925bf179a745510e3135f2c4  web/js/lib/overlay_tooltip.js
 
 861f0c4213da0bd03046ad8fa6ad8b2cf4ca93d92e1d3d2da8267918101acafc  web/js/lib/scorer_units.js
 
