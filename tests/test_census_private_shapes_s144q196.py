@@ -147,10 +147,24 @@ def _is_constant(node: ast.expr, values: frozenset[str] | set[str]) -> bool:
     return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in values
 
 
+def _spec_arg(node: ast.Call) -> ast.expr | None:
+    """The module spec of an ``import_module`` call: its first positional argument or its ``name=`` keyword."""
+    if node.args:
+        return node.args[0]
+    return next((keyword.value for keyword in node.keywords if keyword.arg == "name"), None)
+
+
 def _is_dynamic_helper(node: ast.AST) -> bool:
-    """True for ``import_module(<helper spec>, ...)`` and ``sys.modules["tests._census_doc_counts"]``."""
+    """True for ``import_module(<helper spec>, ...)`` and ``sys.modules["tests._census_doc_counts"]``.
+
+    S144-Q-216: the spec may be the ``name=`` keyword, and ``sys.modules.get(<helper>)`` is read like the subscript.
+    """
     if isinstance(node, ast.Call):
-        return _dotted(node.func) in _IMPORTERS and bool(node.args) and _is_constant(node.args[0], _HELPER_SPECS)
+        func = _dotted(node.func)
+        if func in _IMPORTERS:
+            spec = _spec_arg(node)
+            return spec is not None and _is_constant(spec, _HELPER_SPECS)
+        return func == "sys.modules.get" and bool(node.args) and _is_constant(node.args[0], {_HELPER_MODULE})
     if isinstance(node, ast.Subscript):
         return _dotted(node.value) == "sys.modules" and _is_constant(node.slice, {_HELPER_MODULE})
     return False
@@ -221,6 +235,7 @@ def _count_use_lines(tree: ast.Module, counts: set[str], modules: set[str]) -> l
     An f-string's ``{COUNT}`` is a Name node too, so concatenation, ``%`` and ``.format`` are read alike. S144-Q-215:
     ``<module>`` is any helper expression (a rebound name, ``import_module(...)``, ``sys.modules[...]``), and a
     ``["COUNT"]`` key on ``vars(<module>)``, ``<module>.__dict__`` or a function's ``__globals__`` is a read too.
+    S144-Q-216: so is ``.get("COUNT", ...)`` on any of those three namespaces.
     """
     lines = []
     for node in ast.walk(tree):
@@ -241,6 +256,15 @@ def _count_use_lines(tree: ast.Module, counts: set[str], modules: set[str]) -> l
             isinstance(node, ast.Subscript)
             and _is_constant(node.slice, {"COUNT"})
             and _is_namespace_of_helper(node.value, modules)
+        ):
+            lines.append(node.lineno)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and bool(node.args)
+            and _is_constant(node.args[0], {"COUNT"})
+            and _is_namespace_of_helper(node.func.value, modules)
         ):
             lines.append(node.lineno)
     return sorted(lines)
@@ -281,6 +305,16 @@ def test_no_census_guard_keeps_a_private_count_regex() -> None:
     another test module (its reader never imports the helper, so it is not a user). Measured 2026-11-12: no
     tests/test_*.py reads COUNT any of these ways. Reverses if: a test module is found reading the helper's COUNT
     through one of them (then read that form here with a red fixture).
+
+    S144-Q-216: ``.get("COUNT")`` on ``vars`` / ``__dict__`` / ``__globals__``, ``sys.modules.get(<helper>)`` and an
+    ``import_module(name=...)`` spec are read too; a namespace method other than ``.get`` (``pop``, ``setdefault``,
+    ``items``) is another accepted hole. Accepted over-matches, red where nothing private may be read: any
+    ``<name>.__globals__["COUNT"]`` (the function need not come from the helper; it is the user's own globals, which
+    hold the helper's COUNT only when the user imported it unaliased or by ``*``) and
+    ``import_module("._census_doc_counts", <package>)`` whatever the package. Measured 2026-11-12: no census user (a
+    tests/test_*.py importing the helper) has either shape, so neither can raise a false red today. Reverses if: a
+    test module has one of these over-matched shapes without reading the helper's COUNT (then narrow the predicate
+    with a clean fixture), or one of the accepted holes is found in use.
     """
     users, private = _census_users(_TESTS)
     assert len(users) >= 30, f"too few census guards found, the scan is broken: {users}"
@@ -325,6 +359,18 @@ _PRIVATE_FIXTURES = (
     ("module_rebind", 'from tests import _census_doc_counts as h\ng = h\nSHAPE = g.COUNT + "pools"\n'),
     ("nested_rebind", 'from tests import _census_doc_counts as h\nif h:\n    g = h\nk = g\nSHAPE = k.COUNT + "x"\n'),
     ("walrus", 'from tests import _census_doc_counts as h\nSHAPE = (g := h).COUNT + "pools"\n'),
+    # S144-Q-216: a namespace ``.get``, ``sys.modules.get`` and a keyword spec to ``import_module``.
+    ("vars_get", 'from tests import _census_doc_counts as h\nSHAPE = vars(h).get("COUNT") + "pools"\n'),
+    ("dunder_dict_get", 'from tests import _census_doc_counts as h\nSHAPE = h.__dict__.get("COUNT", "") + "x"\n'),
+    ("sys_modules_get", 'import sys\nSHAPE = sys.modules.get("tests._census_doc_counts").COUNT + "pools"\n'),
+    (
+        "import_module_keyword",
+        'import importlib\nh = importlib.import_module(name="tests._census_doc_counts")\nSHAPE = h.COUNT\n',
+    ),
+    (
+        "import_module_rel_keyword",
+        'from importlib import import_module\nS = import_module(name="._census_doc_counts", package="tests").COUNT\n',
+    ),
 )
 
 _CLEAN_FIXTURES = (
@@ -336,6 +382,13 @@ _CLEAN_FIXTURES = (
     ("rel_other_module", "from ._census_doc_counts import local_counts\nfrom .other import COUNT\nX = COUNT\n"),
     ("vars_other_key", 'from tests import _census_doc_counts as h\nN = vars(h)["NOUNS"]\n'),
     ("import_other", _IMPORT + 'import importlib\nh = importlib.import_module("tests.other")\nX = h.COUNT\n'),
+    # S144-Q-216: the same new forms on another key or another module.
+    ("vars_get_other_key", 'from tests import _census_doc_counts as h\nN = vars(h).get("NOUNS")\n'),
+    ("sys_modules_get_other", _IMPORT + 'import sys\nX = sys.modules.get("tests.other").COUNT\n'),
+    (
+        "import_keyword_other",
+        _IMPORT + 'import importlib\nh = importlib.import_module(name="tests.other")\nX = h.COUNT\n',
+    ),
 )
 
 
