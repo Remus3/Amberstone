@@ -119,7 +119,7 @@ def test_rules_dates_and_ids_stay_green(monkeypatch: pytest.MonkeyPatch, guard: 
     assert _run_guard(monkeypatch, guard, phrase) is None, f"{guard[0]} went red on {phrase!r}"
 
 
-@pytest.mark.parametrize("guard", (*_MOVED, _P337), ids=lambda g: g[0])
+@pytest.mark.parametrize("guard", [*_MOVED, _P337], ids=lambda g: g[0])
 def test_each_guard_is_green_on_its_own_docstring(monkeypatch: pytest.MonkeyPatch, guard: tuple[str, str]) -> None:
     assert _run_guard(monkeypatch, guard, "nothing countable") is None
 
