@@ -718,3 +718,100 @@ test("no lane entry on a repo row carries a path", () => {
   const blob = JSON.stringify(m.repoRows);
   assert.ok(!/fake-worktrees/.test(blob), blob);
 });
+
+// ------------------------------------------------------- S144-T-1276..1278
+// S144-T-1276: kit v25 makes the lane cap the machine config's lane_cap_max
+// (1..32; 7 on the operator's box), so lane locks 3.lock and up are real. The
+// model used to cut every repo's lane list at a fixed 3, so a lane held at
+// index 3 or above never reached a row. Lanes 0..2 always show (the layout
+// the operator knows); a lane past them shows only while it is not FREE.
+function laneBlocks(n, at) {
+  const out = [];
+  for (let i = 0; i < n; i += 1) out.push(at[i] || FREE_BLOCK);
+  return out;
+}
+
+test("S144-T-1276: a lane held at index 5 of 7 reaches the rows and the ALL row", () => {
+  const held = Object.assign(running({ lane: "true-audit" }), { progressText: progressText(2) });
+  const m = buildModel({
+    repos: [repo({ lanes: laneBlocks(7, { 5: held }), laneChildren: [0, 0, 0, 0, 0, 4, 0] })],
+    now: NOW,
+  });
+  const row = byKey(m)["RC:lane:5"];
+  assert.ok(row, Object.keys(byKey(m)).join(","));
+  assert.equal(row.state, "RUNNING");
+  assert.equal(row.lane, "true-audit");
+  assert.equal(row.laneIndex, 5);
+  assert.equal(row.children, 4);
+  assert.equal(m.rows[0].key, "RC:lane:5", "the running lane sorts first");
+  const lanes = m.repoRows[0].lanes;
+  assert.deepEqual(lanes.map((l) => l.index), [0, 1, 2, 5]);
+  const five = lanes[3];
+  assert.equal(five.state, "RUNNING");
+  assert.equal(five.children, 4);
+  assert.equal(five.checklist.status, "live", "the checklist comes from block 5, not position 3");
+  assert.deepEqual(five.checklist.items.map((i) => i.id), ["C1", "C2"]);
+  assert.equal(m.repoRows[0].laneState, "RUNNING");
+  assert.equal(m.repoRows[0].lane, "true-audit");
+  assert.equal(m.summary.running, 1);
+  assert.equal(m.summary.free, 4, "lanes 0..2 and the controller");
+});
+
+test("S144-T-1276: idle lanes past the first three are not shown; a stale one is", () => {
+  const idle = buildModel({ repos: [repo({ lanes: laneBlocks(7, {}) })], now: NOW });
+  assert.deepEqual(idle.repoRows[0].lanes.map((l) => l.index), [0, 1, 2]);
+  assert.deepEqual(idle.rows.map((r) => r.key), ["RC:lane:0", "RC:lane:1", "RC:lane:2", "RC:controller"]);
+  const stale = Object.assign(running({ lane: "ds" }), { state: "RECLAIMABLE" });
+  const m = buildModel({ repos: [repo({ lanes: laneBlocks(7, { 4: stale }) })], now: NOW });
+  assert.deepEqual(m.repoRows[0].lanes.map((l) => [l.index, l.state]),
+    [[0, "FREE"], [1, "FREE"], [2, "FREE"], [4, "RECLAIMABLE"]]);
+  assert.equal(byKey(m)["RC:lane:4"].state, "RECLAIMABLE");
+});
+
+test("S144-T-1276: lanes are bounded by the kit's lane_cap_max ceiling of 32", () => {
+  const at31 = buildModel({ repos: [repo({ lanes: laneBlocks(40, { 31: running() }) })], now: NOW });
+  assert.ok(byKey(at31)["RC:lane:31"], "index 31 is inside the ceiling");
+  const at32 = buildModel({ repos: [repo({ lanes: laneBlocks(40, { 32: running() }) })], now: NOW });
+  assert.equal(byKey(at32)["RC:lane:32"], undefined, "index 32 is past the ceiling");
+  assert.equal(at32.summary.running, 0);
+});
+
+// S144-T-1277: STATE_ORDER was a plain object read by bracket lookup, so a
+// state named after an Object.prototype member ("toString", "constructor",
+// "__proto__") ranked as a function / object, the comparator returned NaN and
+// the sort stopped putting RUNNING first. The docstring says anything else
+// sorts LAST.
+test("S144-T-1277: an unknown state named like a prototype member sorts last, never NaN", () => {
+  for (const odd of ["toString", "constructor", "__proto__", "hasOwnProperty", "valueOf"]) {
+    const m = buildModel({
+      repos: [repo({ lanes: [{ state: odd, payload: null, pid: 0 }, running(), FREE_BLOCK] })],
+      now: NOW,
+    });
+    assert.deepEqual(m.rows.map((r) => r.key),
+      ["RC:lane:1", "RC:lane:2", "RC:controller", "RC:lane:0"], `state=${odd}`);
+  }
+});
+
+// S144-T-1278: worktreeTail stripped only a BARE drive letter, so a
+// drive-relative path ("C:wt-ds") came back as "C:wt-ds" - a drive-qualified
+// path fragment on the last hop before a rendered surface, which the "NO row
+// field ever contains a path" test above forbids - and "." / ".." came back as
+// if they were a basename.
+test("S144-T-1278: worktreeTail drops a drive prefix and never returns . or ..", () => {
+  const cases = [
+    ["C:wt-ds", "wt-ds"],
+    ["c:wt-ds\\", "wt-ds"],
+    ["C:\\fake-worktrees\\D:wt-ds", "wt-ds"],
+    ["C:\\fake-worktrees\\wt-ds\\..", null],
+    ["C:\\fake-worktrees\\.", null],
+    ["..", null],
+    ["C:.", null],
+    ["C:C:", null],
+    ["C:C:wt-ds", "wt-ds"],
+    ["C: D:wt-ds", "wt-ds"],
+  ];
+  for (const [wt, want] of cases) {
+    const m = buildModel({ repos: [repo({ lane: running({ worktree: wt }) })], now: NOW });
+    assert.equal(byKey(m)["RC:lane:0"].worktreeTail, want, `wt=${wt}`);
+  }
+});

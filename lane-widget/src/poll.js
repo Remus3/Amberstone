@@ -58,6 +58,24 @@ const STATUS_REL = ["ops", "loop", "control", "inbox_status.json"];
 // src/locks.js LANE_LOCK_RELS for a deps object that does not carry it.
 const DEFAULT_LANE_LOCK_RELS = [0, 1, 2].map((i) => ["ops", "loop", "control", "lanes", i + ".lock"]);
 
+/**
+ * Kit v25 (S144-T-1276): the lane cap is the machine config's lane_cap_max
+ * (1..32), so lanes/3.lock and up are real lane locks. The base set (0..2)
+ * is always read - a narrowed cap never hides a lane the old layout showed -
+ * and a wider cap appends the NAMED files <base length>.lock .. <width-1>.lock.
+ * Residual, by design (no listing of the lanes dir): a lock still held at an
+ * index at or above a cap narrowed past 3 is not read until the cap widens
+ * again; and a lane_cap_max written as a float (7.0), which the kit rejects,
+ * reads as 7 here (JSON.parse cannot tell them apart) - extra reads only.
+ */
+function widenLaneRels(base, width) {
+  const n = typeof width === "number" && Number.isInteger(width) ? width : 0;
+  if (n <= base.length) return base;
+  const out = base.slice();
+  for (let i = base.length; i < n; i += 1) out.push(["ops", "loop", "control", "lanes", i + ".lock"]);
+  return out;
+}
+
 /** FLEET-KIT v7: a live lane's checklist file. Mirrors src/checklist.js progressRel. */
 function progressRel(index) {
   return ["ops", "loop", "control", "progress", "lane-" + index + ".json"];
@@ -308,6 +326,10 @@ function createPoller(opts) {
   let accountsReading = { text: null, mtimeMs: null }; // last SLOW-tick read
   let childrenByPid = new Map(); // pid -> descendant count
   let governorVerdict = null; // src/governor.js governorFor() result, or null (no slot root)
+  // Lane locks read per repo on the fast tick: lane_cap_max from the slow
+  // tick's config read; widenLaneRels floors it at the 3 always read
+  // (S144-T-1276).
+  let laneWidth = DEFAULT_LANE_LOCK_RELS.length;
   let lastModelValue = emptyModel(now());
 
   let fastInFlight = false;
@@ -532,8 +554,9 @@ function createPoller(opts) {
     return model;
   }
 
-  // FAST, per rooted repo: LANE_CAP (3) lane-lock reads + 1 controller-lock
-  // read, plus ONE progress read per LIVE lane (at most 3). All NAMED files;
+  // FAST, per rooted repo: max(3, lane_cap_max) lane-lock reads (laneWidth,
+  // set by the slow tick; 3 until the first one) + 1 controller-lock read,
+  // plus ONE progress read per LIVE lane. All NAMED files;
   // no listing, no stat, no snapshot. Ever.
   async function tickFast() {
     if (stopped || fastInFlight) {
@@ -542,9 +565,10 @@ function createPoller(opts) {
     fastInFlight = true;
     try {
       const d = deps();
-      const laneRels = d && d.locks && Array.isArray(d.locks.LANE_LOCK_RELS) && d.locks.LANE_LOCK_RELS.length
+      const baseRels = d && d.locks && Array.isArray(d.locks.LANE_LOCK_RELS) && d.locks.LANE_LOCK_RELS.length
         ? d.locks.LANE_LOCK_RELS
         : DEFAULT_LANE_LOCK_RELS;
+      const laneRels = widenLaneRels(baseRels, laneWidth);
       const ctrlRel = d && d.locks && d.locks.CTRL_LOCK_REL
         ? d.locks.CTRL_LOCK_REL
         : ["ops", "loop", "control", "RUNNING.lock"];
@@ -594,22 +618,20 @@ function createPoller(opts) {
     }
   }
 
-  // The GOVERNOR strip's reads, slow tick only, READ-ONLY. ONE read of the
-  // machine lane config (fleet_lanes.config_path: FLEET_LANES_CONFIG, else
-  // <home>/.fleet/lanes.json) for its governor_width (kit v25; default 3,
-  // at most 32), then exactly that many NAMED slot files <slot root>/0.lock
+  // The GOVERNOR strip's reads, slow tick only, READ-ONLY. `cfgText` is the
+  // slow tick's ONE read of the machine lane config (fleet_lanes.config_path:
+  // FLEET_LANES_CONFIG, else <home>/.fleet/lanes.json), whose governor_width
+  // (kit v25; default 3, at most 32) names exactly that many NAMED slot files <slot root>/0.lock
   // .. <width-1>.lock (plus a stat of a slot whose bytes do not parse -
   // fleet_lanes judges those by mtime), ONE non-recursive listing of the
   // sibling queue directory, and one read per *.ticket in it (capped). The
   // slot root itself is never listed. No ProgramData in the environment -> no
   // reads and no strip.
-  async function readGovernor(ts) {
+  async function readGovernor(ts, cfgText) {
     const root = governor.governorRoot(env);
     if (root === null) {
       return null;
     }
-    const cfgPath = governor.configPath(env, homeDir);
-    const cfgText = cfgPath === null ? null : await guard(() => io.readFile(cfgPath), null, "read lanes config");
     const width = governor.governorWidth(cfgText);
     const slots = [];
     for (const name of governor.slotNames(width)) {
@@ -733,7 +755,15 @@ function createPoller(opts) {
 
       // Descendant counts for every pid we are currently tracking - one pass
       // over the single snapshot, no per-repo process work.
-      governorVerdict = await readGovernor(ts);
+      // ONE read of the machine lane config per slow tick (fleet_lanes
+      // config_path; named empty = the defaults, no read). It feeds both the
+      // governor width and the lane-lock width (S144-T-1276).
+      const cfgPath = governor.configPath(env, homeDir);
+      const cfgText = cfgPath === null ? null : await guard(() => io.readFile(cfgPath), null, "read lanes config");
+      // widenLaneRels never reads fewer than the base 0..2, so a narrowed cap
+      // still shows every lane the old layout showed.
+      laneWidth = governor.laneCapMax(cfgText);
+      governorVerdict = await readGovernor(ts, cfgText);
 
       const rootPids = [];
       for (const v of lockByRoot.values()) {

@@ -258,3 +258,22 @@ test("S144-T-978: a non-positive staleAfterS is the default, and queueRoot of no
   assert.equal(G.queueRoot(undefined), null);
   assert.equal(G.queueRoot(path.join("C:\\fake", "lw-loop", "slots")), path.join("C:\\fake", "lw-loop", "queue"));
 });
+
+test("S144-T-1276: laneCapMax mirrors load_config's lane_cap_max (int 1..32, else the default 3)", () => {
+  assert.equal(G.LANE_CAP_MAX, 3);
+  assert.equal(G.LANE_CAP_MAX_LIMIT, 32);
+  assert.equal(G.laneCapMax("{\"governor_width\": 5, \"lane_cap_max\": 7}"), 7);
+  assert.equal(G.laneCapMax("{\"lane_cap_max\": 1}"), 1);
+  assert.equal(G.laneCapMax("{\"lane_cap_max\": 32}"), 32);
+  for (const bad of ["0", "33", "-1", "true", "\"7\"", "7.5", "null", "[7]", "1e999"]) {
+    assert.equal(G.laneCapMax("{\"lane_cap_max\": " + bad + "}"), 3, bad);
+  }
+  assert.equal(G.laneCapMax("{\"governor_width\": 7}"), 3, "the other key is not the lane cap");
+  assert.equal(G.laneCapMax("[1, 2]"), 3);
+  assert.equal(G.laneCapMax("not json"), 3);
+  assert.equal(G.laneCapMax(""), 3);
+  assert.equal(G.laneCapMax(null), 3);
+  assert.equal(G.laneCapMax("\uFEFF{\"lane_cap_max\": 7}"), 3);
+  // governorWidth is unchanged by the shared reader.
+  assert.equal(G.governorWidth("{\"governor_width\": 5, \"lane_cap_max\": 7}"), 5);
+});

@@ -22,12 +22,28 @@ const governorMod = require("./governor.js");
 const KIND_LANE = "lane";
 const KIND_CONTROLLER = "controller";
 
-// RUNNING first, then RECLAIMABLE, then FREE. Anything else sorts last.
-const STATE_ORDER = {
-  [locks.RUNNING]: 0,
-  [locks.RECLAIMABLE]: 1,
-  [locks.FREE]: 2,
-};
+// RUNNING first, then RECLAIMABLE, then FREE. Anything else sorts last. A Map,
+// not a plain object: a state named like an Object.prototype member
+// ("toString", "__proto__") read a function / object out of a bracket lookup
+// and turned the comparator into NaN (S144-T-1277).
+const STATE_ORDER = new Map([
+  [locks.RUNNING, 0],
+  [locks.RECLAIMABLE, 1],
+  [locks.FREE, 2],
+]);
+const STATE_ORDER_UNKNOWN = 3;
+
+function stateRank(state) {
+  return STATE_ORDER.has(state) ? STATE_ORDER.get(state) : STATE_ORDER_UNKNOWN;
+}
+
+// Kit v25 (S144-T-1276): the lane cap is the machine config's lane_cap_max,
+// an int in 1..32, so a repo may send up to 32 lane blocks (lanes/<i>.lock).
+// Lanes 0..ALWAYS_SHOWN_LANES-1 always render (the layout the widget had);
+// a lane past them renders only while it is NOT FREE, so a wide cap with idle
+// lanes adds no rows.
+const MAX_LANES = 32; // fleet_lanes CONFIG_BOUNDS["lane_cap_max"] high
+const ALWAYS_SHOWN_LANES = locks.LANE_CAP;
 
 function isObject(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -70,9 +86,12 @@ function worktreeTail(payload) {
   if (typeof raw !== "string") return null;
   const parts = raw.split(/[\\/]+/).filter((p) => p.trim() !== "");
   if (parts.length === 0) return null;
-  const tail = parts[parts.length - 1].trim();
-  // A bare drive letter ("C:") is not a basename, and it is still a path.
-  if (tail === "" || /^[A-Za-z]:$/.test(tail)) return null;
+  // A drive designator is a path, never part of a basename: a bare one ("C:")
+  // leaves nothing, and a drive-relative one ("C:wt") leaves its name
+  // (S144-T-1278). Every leading designator goes, so "C:C:" is not left as
+  // "C:". "." and ".." name no directory of their own.
+  const tail = parts[parts.length - 1].trim().replace(/^(?:\s*[A-Za-z]:)+/, "").trim();
+  if (tail === "" || tail === "." || tail === "..") return null;
   return tail;
 }
 
@@ -139,7 +158,10 @@ function makeRepoRow(code, repo, laneRowsIn, ctrlRow, now, laneBlocksIn) {
   // carries its remaining checklist (src/checklist.js); any other lane carries
   // null, so a stale lock can never show a list.
   const lanes = laneRows.map((r, i) => {
-    const block = isObject(laneBlocks[i]) ? laneBlocks[i] : {};
+    // The block at the row's own lane index: past lane 2 only held lanes have
+    // rows, so a row's position is not its index (S144-T-1276).
+    const at = Number.isInteger(r.laneIndex) ? r.laneIndex : i;
+    const block = isObject(laneBlocks[at]) ? laneBlocks[at] : {};
     return {
       index: r.laneIndex,
       state: r.state,
@@ -222,15 +244,17 @@ function buildModel(opts) {
     const code = stringOrNull(repo.code) || (index === 0 ? "RC" : `REPO-${index + 1}`);
     const logs = Array.isArray(repo.logs) ? repo.logs : [];
     // FLEET-KIT v6: `lanes` is one classified block per lane index (the poller
-    // always sends LANE_CAP). A caller with only the single-lane `lane` block
-    // gets one lane at index 0.
+    // sends max(3, lane_cap_max), at most MAX_LANES). A caller with only the
+    // single-lane `lane` block gets one lane at index 0.
     const laneBlocks = Array.isArray(repo.lanes) && repo.lanes.length > 0
-      ? repo.lanes.slice(0, locks.LANE_CAP)
+      ? repo.lanes.slice(0, MAX_LANES)
       : [repo.lane];
     const laneChildren = Array.isArray(repo.laneChildren) ? repo.laneChildren : [repo.children];
-    const laneRows = laneBlocks.map((block, i) => makeRow(code, KIND_LANE, block, {
-      now, logs, index: i, children: countOrZero(laneChildren[i]),
-    }));
+    const laneRows = laneBlocks
+      .map((block, i) => makeRow(code, KIND_LANE, block, {
+        now, logs, index: i, children: countOrZero(laneChildren[i]),
+      }))
+      .filter((row) => row.laneIndex < ALWAYS_SHOWN_LANES || row.state !== locks.FREE);
     const ctrlRow = makeRow(code, KIND_CONTROLLER, repo.ctrl, {
       now, logs, children: countOrZero(repo.ctrlChildren),
     });
@@ -261,10 +285,8 @@ function buildModel(opts) {
   // stable: the tie break is spelled out, so the order is a property of this
   // function and not of the runtime.
   decorated.sort((a, b) => {
-    const sa = STATE_ORDER[a.row.state];
-    const sb = STATE_ORDER[b.row.state];
-    const ra = sa === undefined ? 3 : sa;
-    const rb = sb === undefined ? 3 : sb;
+    const ra = stateRank(a.row.state);
+    const rb = stateRank(b.row.state);
     if (ra !== rb) return ra - rb;
     if (a.repoIndex !== b.repoIndex) return a.repoIndex - b.repoIndex;
     return a.kindIndex - b.kindIndex;

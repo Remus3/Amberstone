@@ -1022,3 +1022,83 @@ test("S144-T-974: a slot written with a UTF-8 BOM parses, so it is neither stat'
   assert.ok(io.calls.statFile.every((f) => f.indexOf("lw-loop") === -1), JSON.stringify(io.calls.statFile));
   assert.deepStrictEqual(captured[captured.length - 1].governor, { width: 3, held: 1, stale: 0, repos: ["RC"], queue: 0 });
 });
+
+// S144-T-1276: kit v25 lanes.lane_cap() is the machine config's lane_cap_max
+// (7 on the operator's box), so lane locks 3.lock and up are real; the fast
+// tick read only 0..2 and every lane at index 3 or above was invisible. The
+// slow tick's ONE config read now also sets the lane-lock width, never
+// narrower than the 3 always read.
+const laneLockReads = (io) => io.calls.readFile
+  .map((f) => f.replace(/\//g, "\\"))
+  .filter((f) => /\\lanes\\\d+\.lock$/.test(f))
+  .map((f) => Number(/(\d+)\.lock$/.exec(f)[1]))
+  .sort((a, b) => a - b);
+
+test("S144-T-1276: lane_cap_max 7 makes the fast tick read lanes 0..6 and show a lane held at index 5", async () => {
+  const cfg = "C:\\fake-cfg\\lanes.json";
+  const io = laneIo({
+    "fake-cfg\\lanes.json": JSON.stringify({ governor_width: 7, lane_cap_max: 7 }),
+    "lanes\\5.lock": lockBody(LIVE_A, "true-audit"),
+    "progress\\lane-5.json": progressBody(2),
+  });
+  let model = null;
+  const captured = [];
+  const p = createPoller({ rcRoot: ROOT_A, env: { FLEET_LANES_CONFIG: cfg }, homedir: "C:\\fake-home", io, now: () => FIXED_NOW_S, deps: capturingRealDeps(captured, ONE_REPO), onModel(m) { model = m; } });
+  await p.tickSlow();
+  assert.strictEqual(io.calls.readFile.filter((f) => f === cfg).length, 1, "the config is read once per slow tick, governor root or not");
+  io.calls.readFile.length = 0;
+  await p.tickFast();
+  assert.deepStrictEqual(laneLockReads(io), [0, 1, 2, 3, 4, 5, 6]);
+  const reads = io.calls.readFile.map((f) => f.replace(/\//g, "\\"));
+  assert.ok(reads.indexOf(ROOT_A + "\\ops\\loop\\control\\progress\\lane-5.json") !== -1, "the live lane's progress file is read");
+  const lanes = captured[captured.length - 1].repos[0].lanes;
+  assert.strictEqual(lanes.length, 7);
+  assert.strictEqual(lanes[5].state, "RUNNING");
+  const row = model.rows.find((r) => r.key === "RC:lane:5");
+  assert.ok(row, model.rows.map((r) => r.key).join(","));
+  assert.strictEqual(row.lane, "true-audit");
+  assert.deepStrictEqual(model.repoRows[0].lanes.map((l) => l.index), [0, 1, 2, 5]);
+  assert.strictEqual(model.repoRows[0].lanes[3].checklist.status, "live");
+});
+
+test("S144-T-1276: a narrowed, junk or absent lane_cap_max still reads lanes 0..2", async () => {
+  const cfg = "C:\\fake-cfg\\lanes.json";
+  for (const body of [{ lane_cap_max: 1 }, { lane_cap_max: "7" }, { lane_cap_max: 33 }, { governor_width: 7 }, null]) {
+    const files = body === null ? {} : { "fake-cfg\\lanes.json": JSON.stringify(body) };
+    const io = laneIo(files);
+    const p = createPoller({ rcRoot: ROOT_A, env: { FLEET_LANES_CONFIG: cfg }, homedir: "C:\\fake-home", io, now: () => FIXED_NOW_S, deps: capturingRealDeps([], ONE_REPO) });
+    await p.tickSlow();
+    io.calls.readFile.length = 0;
+    await p.tickFast();
+    assert.deepStrictEqual(laneLockReads(io), [0, 1, 2], JSON.stringify(body));
+  }
+});
+
+test("S144-T-1276: a later slow tick re-reads the config, so a narrowed cap stops the wide reads", async () => {
+  const cfg = "C:\\fake-cfg\\lanes.json";
+  const files = { "fake-cfg\\lanes.json": JSON.stringify({ lane_cap_max: 5 }) };
+  const io = laneIo(files);
+  const p = createPoller({ rcRoot: ROOT_A, env: { FLEET_LANES_CONFIG: cfg }, homedir: "C:\\fake-home", io, now: () => FIXED_NOW_S, deps: capturingRealDeps([], ONE_REPO) });
+  await p.tickSlow();
+  io.calls.readFile.length = 0;
+  await p.tickFast();
+  assert.deepStrictEqual(laneLockReads(io), [0, 1, 2, 3, 4]);
+  delete files["fake-cfg\\lanes.json"];
+  await p.tickSlow();
+  io.calls.readFile.length = 0;
+  await p.tickFast();
+  assert.deepStrictEqual(laneLockReads(io), [0, 1, 2]);
+});
+
+test("S144-T-1276: the governor strip and the lane width share ONE config read per slow tick", async () => {
+  const cfg = "C:\\fake-cfg\\lanes.json";
+  const io = laneIo({ "fake-cfg\\lanes.json": JSON.stringify({ governor_width: 4, lane_cap_max: 6 }) });
+  const captured = [];
+  const p = createPoller({ rcRoot: ROOT_A, env: { ProgramData: PD, FLEET_LANES_CONFIG: cfg }, homedir: "C:\\fake-home", io, now: () => FIXED_NOW_S, deps: capturingRealDeps(captured, ONE_REPO) });
+  await p.tickSlow();
+  assert.strictEqual(io.calls.readFile.filter((f) => f === cfg).length, 1);
+  assert.strictEqual(captured[captured.length - 1].governor.width, 4);
+  io.calls.readFile.length = 0;
+  await p.tickFast();
+  assert.deepStrictEqual(laneLockReads(io), [0, 1, 2, 3, 4, 5]);
+});

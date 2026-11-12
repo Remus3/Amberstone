@@ -51,6 +51,9 @@ const GOVERNOR_WIDTH_MIN = 1; // fleet_lanes CONFIG_BOUNDS["governor_width"]
 const GOVERNOR_WIDTH_MAX = 32;
 const CONFIG_ENV = "FLEET_LANES_CONFIG"; // fleet_lanes.CONFIG_ENV
 const CONFIG_KEY = "governor_width";
+const LANE_CAP_KEY = "lane_cap_max";
+const LANE_CAP_MAX = 3; // fleet_lanes CONFIG_DEFAULTS["lane_cap_max"]
+const LANE_CAP_MAX_LIMIT = 32; // fleet_lanes CONFIG_BOUNDS["lane_cap_max"] high
 const DEFAULT_STALE_AFTER_S = 3.0 * 5400.0; // fleet_lanes.DEFAULT_STALE_AFTER
 const HARD_STALE_MULTIPLE = 2.0;
 const WRITE_GRACE_S = 30.0;
@@ -169,20 +172,37 @@ function configPath(env, home) {
 }
 
 /**
- * load_config()["governor_width"] from the config text: an ASCII JSON object
- * whose governor_width is an int in 1..32 (never a bool), else the default 3.
+ * load_config()[key] from the config text for one of the kit's (int, 1, 32)
+ * keys: an ASCII JSON object whose `key` is an int in 1..32 (never a bool),
+ * else `dflt`. Both governor_width and lane_cap_max share these bounds
+ * (fleet_lanes CONFIG_BOUNDS).
  */
-function governorWidth(text) {
+function configInt(text, key, dflt) {
   // The kit decodes the file as ASCII; any other byte (a BOM too) = defaults.
-  if (typeof text !== "string" || /[^\x00-\x7f]/.test(text)) return GOVERNOR_WIDTH;
+  if (typeof text !== "string" || /[^\x00-\x7f]/.test(text)) return dflt;
   let doc = null;
   try {
     doc = JSON.parse(text);
   } catch (_err) {
-    return GOVERNOR_WIDTH;
+    return dflt;
   }
-  if (!isObject(doc) || !Object.prototype.hasOwnProperty.call(doc, CONFIG_KEY)) return GOVERNOR_WIDTH;
-  return validWidth(doc[CONFIG_KEY]) ? doc[CONFIG_KEY] : GOVERNOR_WIDTH;
+  if (!isObject(doc) || !Object.prototype.hasOwnProperty.call(doc, key)) return dflt;
+  return validWidth(doc[key]) ? doc[key] : dflt;
+}
+
+/** load_config()["governor_width"]: an int in 1..32, else the default 3. */
+function governorWidth(text) {
+  return configInt(text, CONFIG_KEY, GOVERNOR_WIDTH);
+}
+
+/**
+ * load_config()["lane_cap_max"] (kit v25; S144-T-1276): the per-tree lane cap
+ * ceiling that lanes.lane_cap() returns, an int in 1..32, else the default 3.
+ * The poller reads it from the SAME config text as the governor width, so a
+ * lane held at index 3 and up (lanes/<i>.lock) is read and shown.
+ */
+function laneCapMax(text) {
+  return configInt(text, LANE_CAP_KEY, LANE_CAP_MAX);
 }
 
 /** The named slot files 0.lock .. <width-1>.lock; a junk width is the default 3. */
@@ -344,6 +364,9 @@ module.exports = {
   queueRoot,
   configPath,
   governorWidth,
+  LANE_CAP_MAX,
+  LANE_CAP_MAX_LIMIT,
+  laneCapMax,
   slotNames,
   parseRecord,
   slotState,
