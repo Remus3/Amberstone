@@ -632,6 +632,26 @@ function _setMeta(m, historyCount, _enriched) {
   meta.textContent = parts.filter(Boolean).join(" · ");
 }
 
+// S144-U-344: the hero name is a "show this champion in History" control
+// only while it names a real champion. Armed: role=button, Tab stop, the
+// tooltip and data-champion (the CSS pointer + hover underline key off
+// [role="button"]). Disarmed on the no-data "-" and the no-champion "?"
+// paints, which open nothing. The archive view's name is never armed.
+const _CHAMP_LINK_TT = "Open History filtered to this champion";
+function _setChampLink(el, champ) {
+  if (champ) {
+    el.dataset.champion = champ;
+    el.setAttribute("role", "button");
+    el.tabIndex = 0;
+    el.dataset.tt = _CHAMP_LINK_TT;
+  } else {
+    el.dataset.champion = "";
+    el.removeAttribute("role");
+    el.removeAttribute("tabindex");
+    delete el.dataset.tt;
+  }
+}
+
 function _setHero(m, enriched) {
   const portrait = document.getElementById("lm-portrait");
   const champEl = document.getElementById("lm-champion-name");
@@ -650,7 +670,7 @@ function _setHero(m, enriched) {
   }
   if (champEl) {
     champEl.textContent = champion;
-    champEl.dataset.champion = champion;
+    _setChampLink(champEl, m.champion || "");
   }
   if (modeTag) modeTag.textContent = m.mode || "-";
   if (kdaText) kdaText.textContent = m.kda_str || "-/-/-";
@@ -1682,7 +1702,7 @@ function _setEmptyState(errMsg) {
       : "no matches captured yet";
   }
   const champEl = document.getElementById("lm-champion-name");
-  if (champEl) { champEl.textContent = "-"; champEl.dataset.champion = ""; }
+  if (champEl) { champEl.textContent = "-"; _setChampLink(champEl, ""); }
   ["lm-mode-tag","lm-kda-text","lm-kda-ratio","lm-grade-badge",
    "lm-cs","lm-cs-per-min","lm-kp","lm-gold-share",
    "lm-vision","lm-tank-dmg","lm-damage","lm-healing",

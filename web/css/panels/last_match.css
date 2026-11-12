@@ -476,7 +476,6 @@
 }
 .lm-hero-champ {
   font-size: var(--fs-xl); font-weight: 700; color: var(--text);   /* item 182 v2.1: 32 -> 37 (champion name hero) */
-  cursor: pointer;
   text-decoration: none;
   border-bottom: 1px dashed transparent;
   align-self: flex-start;
@@ -490,7 +489,12 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.lm-hero-champ:hover { border-bottom-color: var(--text-dim); }
+/* S144-U-344: the pointer and the hover underline belong to a name that
+ * opens History (last_match.js _setChampLink arms role=button) - never the
+ * archive name or the live "-" / "?" name, which open nothing.
+ * Pin: tests/snapshot_panels/test_pgr_hero_champ_inert_affordance.py. */
+.lm-hero-champ[role="button"] { cursor: pointer; }
+.lm-hero-champ[role="button"]:hover { border-bottom-color: var(--text-dim); }
 .lm-hero-champ:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 /* s-PGR-S2: mode tag dropped from hero section 1 - it duplicated the
  * meta strip ("<mode> . X ago . baseline"). Element + JS wiring kept
