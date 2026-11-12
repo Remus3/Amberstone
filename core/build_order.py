@@ -101,7 +101,10 @@ _UNIT_SUFFIX: dict[str, str] = {
 _BOOTS_IDS: frozenset = frozenset({
     # tier-2 base (map 11 + 12). 3117/3010 are no longer in-store but stay
     # for ownership detection of a legacy / rune-granted hold.
+    "3005",   # Ghostcrawlers (on no map; its Arena form is 223005 - detect-only)
     "3006",   # Berserker's Greaves
+    "3008",   # Gluttonous Greaves (S144-Q-228: was missing, so a holder got a
+              # second pair injected; tests/test_boots_ids_complete_s144q228.py)
     "3009",   # Boots of Swiftness
     "3010",   # Symbiotic Soles (rune-granted)
     "3020",   # Sorcerer's Shoes
@@ -122,7 +125,9 @@ _BOOTS_IDS: frozenset = frozenset({
     # Arena (map 30) mirrors - the 3xxx tier-2 boots are map30=False, so on
     # Arena the build uses these 22-prefixed map30-legal forms (no tier-3
     # on Arena). Included here for ownership detection + order-filtering.
+    "223005",  # Ghostcrawlers (Arena)
     "223006",  # Berserker's Greaves (Arena)
+    "223008",  # Gluttonous Greaves (Arena)
     "223009",  # Boots of Swiftness (Arena)
     "223020",  # Sorcerer's Shoes (Arena)
     "223047",  # Plated Steelcaps (Arena)
@@ -130,7 +135,9 @@ _BOOTS_IDS: frozenset = frozenset({
     "223158",  # Ionian Boots of Lucidity (Arena)
 })
 _BOOTS_NAMES: dict[str, str] = {
+    "3005": "Ghostcrawlers",
     "3006": "Berserker's Greaves",
+    "3008": "Gluttonous Greaves",
     "3009": "Boots of Swiftness",
     "3010": "Symbiotic Soles",
     "3020": "Sorcerer's Shoes",
@@ -147,7 +154,9 @@ _BOOTS_NAMES: dict[str, str] = {
     "3174": "Armored Advance",
     "3175": "Spellslinger's Shoes",
     "3176": "Forever Forward",
+    "223005": "Ghostcrawlers",
     "223006": "Berserker's Greaves",
+    "223008": "Gluttonous Greaves",
     "223009": "Boots of Swiftness",
     "223020": "Sorcerer's Shoes",
     "223047": "Plated Steelcaps",

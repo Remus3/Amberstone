@@ -79,10 +79,20 @@ _DDRAGON_ROOT = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer
 _PATCH_DIR_RE = re.compile(r"^\d+\.\d+\.\d+$")
 _SLOTS = ("item0", "item1", "item2", "item3", "item4", "item5")
 
-# Boots item ids (tier-2 SR + the 22-prefixed Arena mirrors) - tagged, not dropped.
+# Boots item ids - tagged, not dropped. A superset of core/build_order._BOOTS_IDS
+# (S144-Q-228: Gluttonous Greaves, the rune-granted and tier-3 forms were
+# missing, so they fell to the gold floor below and were dropped as
+# components); tests/test_boots_ids_complete_s144q228.py keeps the two in step
+# and checks both against the current patch's buyable boots.
 _BOOTS_IDS = frozenset({
-    "3006", "3009", "3020", "3047", "3111", "3117", "3158",
-    "223006", "223009", "223020", "223047", "223111", "223117", "223158",
+    # tier-2 (3005 and 3117 detect-only, 3010 rune-granted)
+    "3005", "3006", "3008", "3009", "3010", "3020", "3047", "3111", "3117",
+    "3158",
+    # tier-3 upgrades (role-quest rewards on map 11)
+    "3013", "3168", "3170", "3171", "3172", "3173", "3174", "3175", "3176",
+    # 22-prefixed Arena mirrors
+    "223005", "223006", "223008", "223009", "223020", "223047", "223111",
+    "223117", "223158",
 })
 
 _META_CACHE: Optional[dict[str, dict]] = None
