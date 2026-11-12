@@ -2651,25 +2651,30 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     });
     // LIFT 4: wire the filter toolbar. champion / mode selects re-filter
     // on change; the W/L result toggle is single-select; grade chips
-    // toggle independently (none-active == all grades).
+    // toggle independently (none-active == all grades). S144-U-346:
+    // aria-pressed moves with .active on every toggle, so the filter that
+    // is on reaches assistive tech, not just the fill and outline.
     const champSel = document.getElementById("history-filter-champion");
     if (champSel) champSel.addEventListener("change", _historyApplyFilters);
     const modeSel = document.getElementById("history-filter-mode");
     if (modeSel) modeSel.addEventListener("change", _historyApplyFilters);
+    const _setToggle = (x, on) => {
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-pressed", on ? "true" : "false");
+    };
     document.querySelectorAll("#history-filter-result .history-filter-rbtn").forEach((b) => {
       b.addEventListener("click", () => {
         _HISTORY.filterResult = b.dataset.result || "";
         document.querySelectorAll("#history-filter-result .history-filter-rbtn")
-          .forEach((x) => x.classList.remove("active"));
-        b.classList.add("active");
+          .forEach((x) => _setToggle(x, x === b));
         _historyApplyFilters();
       });
     });
     document.querySelectorAll(".history-filter-grade").forEach((b) => {
       b.addEventListener("click", () => {
         const g = b.dataset.grade;
-        if (_HISTORY.filterGrades.has(g)) { _HISTORY.filterGrades.delete(g); b.classList.remove("active"); }
-        else { _HISTORY.filterGrades.add(g); b.classList.add("active"); }
+        if (_HISTORY.filterGrades.has(g)) { _HISTORY.filterGrades.delete(g); _setToggle(b, false); }
+        else { _HISTORY.filterGrades.add(g); _setToggle(b, true); }
         _historyApplyFilters();
       });
     });

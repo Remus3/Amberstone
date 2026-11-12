@@ -2803,6 +2803,15 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   outline: 1px solid var(--accent);
 }
+/* S144-U-346: the .active rules above set the outline shorthand at the
+ * :focus-visible rules' specificity and come later, so on an active toggle
+ * the 1px marker replaced the focus ring. This later rule puts the house
+ * ring back on a focused active toggle (the state still reads by border,
+ * fill and text); reach 3px stays inside the 4px group gap. */
+.history-filter-rbtn.active:focus-visible,
+.history-filter-grade.active:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
 .history-filter-count {
   margin-left: auto;
   font-size: var(--fs-xs); font-weight: 700; color: var(--accent);
