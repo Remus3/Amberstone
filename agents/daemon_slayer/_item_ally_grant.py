@@ -167,6 +167,9 @@ def _clamp_level(level: object) -> int:
     +inf reads 18 and -inf reads 1 (``int(+-inf)`` raises OverflowError); NaN
     and anything ``int()`` refuses read 1 - the rule of ``rune_procs._clamp_level``
     (S144-D-115). Every int-convertible level inside the band is unchanged.
+    S144-D-607: a numeric text level ``int()`` refuses ("9.7", "18.0",
+    "inf", "1e400") reads as the float it spells, as in
+    ``enemy_runes._clamp_level``; it read 1.
     """
     try:
         lvl = int(level)  # type: ignore[call-overload]
@@ -176,6 +179,13 @@ def _clamp_level(level: object) -> int:
         except Exception:  # noqa: BLE001 - a junk level reads 1
             return 1
     except Exception:  # noqa: BLE001 - a junk level reads 1
+        if isinstance(level, (str, bytes, bytearray)):
+            # S144-D-607: text int() refuses ("9.7", "1e400") reads as the
+            # float it spells; text float() refuses too stays junk.
+            try:
+                return _clamp_level(float(level))
+            except Exception:  # noqa: BLE001 - junk text stays junk
+                pass
         return 1
     return max(1, min(18, lvl))
 

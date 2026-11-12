@@ -330,6 +330,9 @@ def _level_int(level) -> int:
     ``rune_procs._clamp_level`` rule, S144-D-115). An int-convertible level is
     unchanged; the tuple bounds clamp it. A local copy, as this registry must
     not depend on the champion registry.
+    S144-D-608: a numeric text level ``int()`` refuses ("9.7", "18.0",
+    "inf", "1e400") reads as the float it spells, as in
+    ``enemy_runes._clamp_level``; it read 1.
     """
     try:
         return int(level)
@@ -339,6 +342,13 @@ def _level_int(level) -> int:
         except Exception:  # noqa: BLE001 - a junk level reads 1
             return 1
     except Exception:  # noqa: BLE001 - a junk level reads 1
+        if isinstance(level, (str, bytes, bytearray)):
+            # S144-D-608: text int() refuses ("9.7", "1e400") reads as the
+            # float it spells; text float() refuses too stays junk.
+            try:
+                return _level_int(float(level))
+            except Exception:  # noqa: BLE001 - junk text stays junk
+                pass
         return 1
 
 

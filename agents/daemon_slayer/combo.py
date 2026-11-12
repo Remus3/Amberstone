@@ -219,6 +219,9 @@ def _coerce_level(level) -> int:
     +inf reads as 18, -inf as 1, and NaN / junk / None as 1 - the
     fight_report / self_shred convention. Before this, each ``int(level)``
     sat outside the fail-soft wrap and raised out of :func:`compute_combo`.
+    S144-D-609: a numeric text level ``int()`` refuses ("9.7", "18.0",
+    "inf", "1e400") reads as the float it spells, as in
+    ``enemy_runes._clamp_level``; it read 1.
     """
     try:
         return int(level)
@@ -228,6 +231,13 @@ def _coerce_level(level) -> int:
         except Exception:
             return 1
     except (TypeError, ValueError):
+        if isinstance(level, (str, bytes, bytearray)):
+            # S144-D-609: text int() refuses ("9.7", "1e400") reads as the
+            # float it spells; text float() refuses too stays junk.
+            try:
+                return _coerce_level(float(level))
+            except Exception:  # noqa: BLE001 - junk text stays junk
+                pass
         return 1
 
 

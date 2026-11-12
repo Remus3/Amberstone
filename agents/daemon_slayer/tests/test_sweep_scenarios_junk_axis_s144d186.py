@@ -63,7 +63,10 @@ _BAD_LEVELS = [
     pytest.param(float("-inf"), id="neg_inf"),
     pytest.param(True, id="true"),
     pytest.param(False, id="false"),
-    pytest.param("11.5", id="float_str"),
+    # S144-D-610: "11.5" is no longer junk - numeric text int() refuses reads
+    # as the float it spells (see test_numeric_level_reads_as_before); text
+    # float() refuses too is still a bad level.
+    pytest.param("11.5x", id="bad_float_str"),
 ]
 
 
@@ -135,7 +138,7 @@ def test_bad_level_fails_only_its_own_cells(snap, metric, bad):
     assert _key([good]) == _key(ref)
 
 
-@pytest.mark.parametrize("level", ["11", 11.0, 11.7])
+@pytest.mark.parametrize("level", ["11", 11.0, 11.7, "11.5", " 11.0 ", b"11.9"])
 def test_numeric_level_reads_as_before(snap, level):
     (cell,) = sweep_scenarios(
         _CHAMP, [level], [list(_SET)], [_PROFILE], metric="dps", snapshot=snap,

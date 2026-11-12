@@ -70,6 +70,9 @@ def _clamp_level(level: float) -> int:
     +inf clamps to 18 and -inf to 1 (S144-D-115: ``int(inf)`` raised
     OverflowError, which compute_summoner_value swallowed into a zeroed spell);
     NaN and anything ``int()`` refuses read 1.
+    S144-D-607: a numeric text level ``int()`` refuses ("9.7", "18.0",
+    "inf", "1e400") reads as the float it spells, as in
+    ``enemy_runes._clamp_level``; it read 1.
     """
     try:
         lvl = int(level)
@@ -79,6 +82,13 @@ def _clamp_level(level: float) -> int:
         except Exception:
             return 1
     except Exception:
+        if isinstance(level, (str, bytes, bytearray)):
+            # S144-D-607: text int() refuses ("9.7", "1e400") reads as the
+            # float it spells; text float() refuses too stays junk.
+            try:
+                return _clamp_level(float(level))
+            except Exception:  # noqa: BLE001 - junk text stays junk
+                pass
         return 1
     if lvl < 1:
         return 1

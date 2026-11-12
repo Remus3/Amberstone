@@ -173,12 +173,22 @@ def _coerce_level(level: int) -> Optional[int]:
     S144-D-187: a value ``int()`` rejects ("x", None, NaN, +-inf) aborted the
     whole sweep, and a bool read as level 1 / 0. Both now return None so only
     that level's cells fail. A numeric string or a float truncates, as before.
+    S144-D-610: a numeric text level ``int()`` refuses ("9.7", "18.0") reads
+    as the float it spells, so it truncates as this line says ("9.7" read
+    None); text that spells a non-finite float ("inf", "1e400") stays None.
     """
     if isinstance(level, bool):
         return None
     try:
         return int(level)
     except (TypeError, ValueError, OverflowError):
+        if isinstance(level, (str, bytes, bytearray)):
+            # S144-D-610: text int() refuses ("9.7", "1e400") reads as the
+            # float it spells; text float() refuses too stays junk.
+            try:
+                return _coerce_level(float(level))
+            except Exception:  # noqa: BLE001 - junk text stays junk
+                pass
         return None
 
 

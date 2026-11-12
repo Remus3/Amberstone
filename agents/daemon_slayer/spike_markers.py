@@ -149,6 +149,9 @@ def _clamp_level(level: int) -> int:
     S144-D-119: +inf reads as 18 and -inf as 1 (``int(inf)`` raised
     OverflowError out of :func:`compute_spike_markers`); NaN / junk read as 1.
     S144-D-599: an overflow that does not compare to 0 is junk too (1).
+    S144-D-607: a numeric text level ``int()`` refuses ("9.7", "18.0",
+    "inf", "1e400") reads as the float it spells, as in
+    ``enemy_runes._clamp_level``; it read 1.
     """
     try:
         lv = int(level)
@@ -158,6 +161,13 @@ def _clamp_level(level: int) -> int:
         except Exception:  # noqa: BLE001 - a junk level reads 1
             return 1
     except (TypeError, ValueError):
+        if isinstance(level, (str, bytes, bytearray)):
+            # S144-D-607: text int() refuses ("9.7", "1e400") reads as the
+            # float it spells; text float() refuses too stays junk.
+            try:
+                return _clamp_level(float(level))
+            except Exception:  # noqa: BLE001 - junk text stays junk
+                pass
         return 1
     if lv < 1:
         return 1

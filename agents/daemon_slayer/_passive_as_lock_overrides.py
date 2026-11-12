@@ -82,6 +82,8 @@ class AsLockEntry:
         ``rune_procs._clamp_level`` rule). Every comparable number reads as it
         did through the old ``1 if level < 1 else (18 if level > 18 else
         int(level))``.
+        S144-D-608: a numeric text level ``int()`` refuses ("9.7", "18.0",
+        "inf") reads as the float it spells; it read 1.
         """
         try:
             idx = max(1, min(18, int(level)))
@@ -91,6 +93,13 @@ class AsLockEntry:
             except Exception:  # noqa: BLE001 - a junk level reads 1
                 idx = 1
         except Exception:  # noqa: BLE001 - a junk level reads 1
+            if isinstance(level, (str, bytes, bytearray)):
+                # S144-D-608: text int() refuses ("9.7", "1e400") reads as the
+                # float it spells; text float() refuses too stays junk.
+                try:
+                    return self.level_ad_fraction(float(level))
+                except Exception:  # noqa: BLE001 - junk text stays junk
+                    pass
             idx = 1
         return self.level_ad_pct[idx - 1] / 100.0
 
