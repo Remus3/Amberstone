@@ -594,7 +594,7 @@ def compute_hps(
     # spelling. Item 244 fixed only the filter and left the scorers
     # case-sensitive, so a lowercase mode got an ARAM-legal pool scored
     # through a non-ARAM multiplier path.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-551: non-str reads SR
     level = clamp_level(level)
     targets_per_proc_override = _normalized_targets_override(
         targets_per_proc_override
@@ -997,7 +997,7 @@ def rank_items_by_hps(
     Briar P) sees its ability-heal throughput, and therefore its delta, rise.
     """
     # RM-325: fold once at the public entry - see canonical_mode.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-551: non-str reads SR
     if sort_by not in SORT_KEYS:
         raise ValueError(f"sort_by must be one of {SORT_KEYS}, got {sort_by!r}")
     level = clamp_level(level)

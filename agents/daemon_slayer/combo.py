@@ -302,10 +302,10 @@ def compute_combo(
     empty sequence yields an empty ``hits`` list with a note.
     """
     level = _coerce_level(level)
+    mode = mode if isinstance(mode, str) else "SR"  # S144-D-550: non-str reads SR
     champ = str(champion or "").strip()
     seq = _normalize_sequence(sequence)
     snap = snapshot if snapshot is not None else DataSnapshot.load()
-
     notes: List[str] = []
     if not champ:
         notes.append("no champion supplied")

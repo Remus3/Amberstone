@@ -235,7 +235,7 @@ def beam_search_build(
     # spelling. Item 244 fixed only the filter and left the scorers
     # case-sensitive, so a lowercase mode got an ARAM-legal pool scored
     # through a non-ARAM multiplier path.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-556: non-str reads SR
     if beam_width < 1:
         raise ValueError(f"beam_width must be >= 1, got {beam_width}")
     if top_n < 1:

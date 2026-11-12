@@ -52,10 +52,18 @@ def _is_canonical_mode_call(node: ast.AST) -> bool:
     )
 
 
+def _fold_value(value: ast.AST) -> bool:
+    """``canonical_mode(...)``, or S144-D-554's ``canonical_mode(mode) if
+    isinstance(mode, str) else "SR"`` (a non-string mode reads as SR)."""
+    if isinstance(value, ast.IfExp):
+        return _is_canonical_mode_call(value.body)
+    return _is_canonical_mode_call(value)
+
+
 def _folds_mode(fn: ast.FunctionDef) -> bool:
-    """True when the body rebinds ``mode`` to a ``canonical_mode(...)`` call."""
+    """True when the body rebinds ``mode`` to a ``canonical_mode(...)`` fold."""
     for node in ast.walk(fn):
-        if (isinstance(node, ast.Assign) and _is_canonical_mode_call(node.value)
+        if (isinstance(node, ast.Assign) and _fold_value(node.value)
                 and any(isinstance(t, ast.Name) and t.id == "mode" for t in node.targets)):
             return True
     return False

@@ -1717,7 +1717,7 @@ def compute_ehp(
     # spelling. Item 244 fixed only the filter and left the scorers
     # case-sensitive, so a lowercase mode got an ARAM-legal pool scored
     # through a non-ARAM multiplier path.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-556: non-str reads SR
     level = clamp_level(level)
     if not (0.0 <= enemy_ad_share <= 1.0):
         raise ValueError(
@@ -3413,7 +3413,7 @@ def rank_items_by_ehp(
     is EXCLUDED (docs/LIVE_GAME_GATED_SYNC.md).
     """
     # RM-325: fold once at the public entry - see canonical_mode.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-556: non-str reads SR
     if sort_by not in SORT_KEYS:
         raise ValueError(f"sort_by must be one of {SORT_KEYS}, got {sort_by!r}")
     if score_by not in ("blended", "cc_blended", "team_blended", "sustain"):

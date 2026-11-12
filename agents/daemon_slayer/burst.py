@@ -636,7 +636,7 @@ def compute_burst_damage(
     # spelling. Item 244 fixed only the filter and left the scorers
     # case-sensitive, so a lowercase mode got an ARAM-legal pool scored
     # through a non-ARAM multiplier path.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-554: non-str reads SR
     if block_strategy not in {"first", "sum", "max"}:
         raise ValueError(
             f"block_strategy must be one of first|sum|max, got {block_strategy!r}"
@@ -2057,7 +2057,7 @@ def rank_items_by_burst(
     flip is operator-gated -> docs/LIVE_GAME_GATED_SYNC.md.
     """
     # RM-325: fold once at the public entry - see canonical_mode.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-554: non-str reads SR
     if sort_by not in SORT_KEYS:
         raise ValueError(f"sort_by must be one of {SORT_KEYS}, got {sort_by!r}")
     level = clamp_level(level)

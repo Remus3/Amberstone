@@ -918,7 +918,7 @@ def compute_dps(
     # spelling. Item 244 fixed only the filter and left the scorers
     # case-sensitive, so a lowercase mode got an ARAM-legal pool scored
     # through a non-ARAM multiplier path.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-555: non-str reads SR
     # S144-D-157: the same contract compute_burst_damage and
     # compute_ability_dps enforce. Unchecked, a negative fraction credited
     # NEGATIVE %-current-HP proc damage and a fraction above 1.0 credited more
@@ -2096,7 +2096,7 @@ def compute_dps_curve(
     boundary by repeating a level.
     """
     # RM-325: fold once at the public entry - see canonical_mode.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-555: non-str reads SR
     target_levels = tuple(levels) if levels is not None else DPS_CURVE_LEVELS
     pts: list[DpsCurvePoint] = []
     for lv in target_levels:

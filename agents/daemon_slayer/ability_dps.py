@@ -1204,7 +1204,7 @@ def compute_ability_dps(
     # spelling. Item 244 fixed only the filter and left the scorers
     # case-sensitive, so a lowercase mode got an ARAM-legal pool scored
     # through a non-ARAM multiplier path.
-    mode = canonical_mode(mode)
+    mode = canonical_mode(mode) if isinstance(mode, str) else "SR"  # S144-D-552: non-str reads SR
     if block_strategy not in _BLOCK_STRATEGIES:
         raise ValueError(
             f"block_strategy must be one of {_BLOCK_STRATEGIES}, "
