@@ -34,6 +34,14 @@ Rates run through ``core.smoothed_rates.laplace_rate`` so a 1-0 champion
 never outranks a 14-8 one - the whole reason per-champion event-mode data is
 worth collecting at all.
 
+Every field read off a game is UNTRUSTED (the history of arbitrary players,
+S144-T-993..1001): a puuid enters the frontier only as one SGP path segment;
+queueId and championId count only as real ints (never bool); a win is only
+JSON ``true``; a game with no usable identity is never counted, because it
+cannot be deduped across the co-players whose histories all carry it; and no
+shape of game, nor a fetcher stream that raises mid-page, can raise out of
+``crawl`` and lose what was already folded in.
+
 Kill switch: ``RC_META_CRAWL=0``.
 """
 
@@ -42,6 +50,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
@@ -55,7 +64,18 @@ ARAM_QUEUE_IDS: set[int] = {
     queue_id for queue_id, mode in QUEUE_ID_TO_MODE_KEY.items() if mode == "aram"
 }
 
-_PATCH_RE = re.compile(r"^(\d+)\.(\d+)")
+# ASCII digits only (a bare \d also matches e.g. Arabic-Indic digits), at most
+# four per component, and the minor must not run on into more digits, so a
+# 50-digit run is unparseable rather than a 50-digit label (S144-T-1000).
+_PATCH_RE = re.compile(r"^(\d{1,4})\.(\d{1,4})(?!\d)", re.ASCII)
+
+# The same charset core/sgp_client.py accepts as one URL path segment: a puuid
+# the client would refuse never enters the frontier (S144-T-993).
+_PUUID_OK = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+# A string game identity longer than this is not an id; it would only grow the
+# dedupe set (S144-T-994).
+_MAX_ID_CHARS = 128
 
 DEFAULT_MAX_GAMES = 2000
 DEFAULT_MAX_PLAYERS = 200
@@ -75,14 +95,27 @@ def crawl_enabled() -> bool:
     )
 
 
-def patch_label(game_version: str | None) -> str | None:
-    """``16.14.512.9999`` -> ``16.14``. None when unparseable."""
-    if not game_version:
+def patch_label(game_version: object) -> str | None:
+    """``16.14.512.9999`` -> ``16.14``. None when unparseable.
+
+    Only a str parses (a float ``16.14`` is not a version string); leading
+    zeros are dropped, so ``016.014.1`` labels ``16.14`` like ``16.14.1``.
+    """
+    if not isinstance(game_version, str):
         return None
-    match = _PATCH_RE.match(str(game_version).strip())
+    match = _PATCH_RE.match(game_version.strip())
     if not match:
         return None
-    return f"{match.group(1)}.{match.group(2)}"
+    return f"{int(match.group(1))}.{int(match.group(2))}"
+
+
+def _usable_puuid(value: object) -> bool:
+    return isinstance(value, str) and _PUUID_OK.fullmatch(value) is not None
+
+
+def _real_int(value: object) -> bool:
+    """An int that is not a bool (``True`` is ``1`` to ``isinstance``)."""
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _detail(raw_game: Any) -> dict | None:
@@ -95,13 +128,34 @@ def _detail(raw_game: Any) -> dict | None:
     return detail
 
 
-def _game_key(detail: dict) -> Any:
-    """Stable identity. gameId when present, else creation timestamp."""
-    for field_name in ("gameId", "matchId"):
-        value = detail.get(field_name)
-        if value not in (None, ""):
+def _identity(value: object) -> int | str | None:
+    """A usable identity value: a positive int, or a non-blank str of at most
+    ``_MAX_ID_CHARS`` (stripped). Anything else - bool, float, a container
+    (unhashable, so it raised out of the dedupe lookup) - is None."""
+    if _real_int(value):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        text = value.strip()
+        if text and len(text) <= _MAX_ID_CHARS:
+            return text
+    return None
+
+
+def _game_key(detail: dict) -> tuple[str, int | str] | None:
+    """Stable, hashable identity: gameId, else matchId, else creation
+    timestamp - the first USABLE one. None when the game has none, and such a
+    game is never counted: it cannot be deduped (S144-T-995)."""
+    for field_name in ("gameId", "matchId", "gameCreation"):
+        value = _identity(detail.get(field_name))
+        if value is not None:
             return (field_name, value)
-    return ("gameCreation", detail.get("gameCreation"))
+    return None
+
+
+def _in_family(queue_id: object) -> bool:
+    """ARAM-family queue. A real int only: an unhashable queueId raised out of
+    the set lookup, and ``2400.0`` or ``True`` is not a queue id."""
+    return _real_int(queue_id) and queue_id in ARAM_QUEUE_IDS
 
 
 @dataclass
@@ -114,10 +168,23 @@ class CrawlAccumulator:
     _seen_keys: set = field(default_factory=set, repr=False)
     _champions: dict[int, dict[str, int]] = field(default_factory=dict, repr=False)
 
+    def __post_init__(self) -> None:
+        """Normalise ``target_patch`` to the label the games carry.
+
+        A full version or a padded label filters by its patch; an unparseable
+        target stays as given and so matches no game - it fails closed, never
+        open (S144-T-1000).
+        """
+        if self.target_patch:
+            label = patch_label(self.target_patch)
+            if label is not None:
+                self.target_patch = label
+
     def record(self, raw_game: Any) -> list[str]:
         """Fold one game in. Returns its participant PUUIDs for frontier
         expansion - including for a duplicate game, whose players are still
-        valid graph nodes even though its stats are already counted.
+        valid graph nodes even though its stats are already counted. Never
+        raises, whatever the shape of ``raw_game``.
         """
         detail = _detail(raw_game)
         if detail is None:
@@ -126,16 +193,16 @@ class CrawlAccumulator:
         if not isinstance(participants, list) or not participants:
             return []
         puuids = [
-            p.get("puuid")
+            p["puuid"]
             for p in participants
-            if isinstance(p, dict) and p.get("puuid")
+            if isinstance(p, dict) and _usable_puuid(p.get("puuid"))
         ]
 
-        if detail.get("queueId") not in ARAM_QUEUE_IDS:
+        if not _in_family(detail.get("queueId")):
             return puuids
 
         key = _game_key(detail)
-        if key in self._seen_keys:
+        if key is None or key in self._seen_keys:
             return puuids
         self._seen_keys.add(key)
 
@@ -150,11 +217,12 @@ class CrawlAccumulator:
             if not isinstance(participant, dict):
                 continue
             champion_id = participant.get("championId")
-            if not isinstance(champion_id, int):
+            if not _real_int(champion_id) or champion_id <= 0:
                 continue
             bucket = self._champions.setdefault(champion_id, {"games": 0, "wins": 0})
             bucket["games"] += 1
-            if participant.get("win"):
+            # Only JSON true: the string "false" is truthy (S144-T-997).
+            if participant.get("win") is True:
                 bucket["wins"] += 1
         return puuids
 
@@ -176,6 +244,48 @@ class CrawlResult:
     visited_players: int
     champion_stats: dict[int, dict[str, float]]
     seen_patches: tuple[str, ...]
+
+
+def _empty_result() -> CrawlResult:
+    return CrawlResult(total_games=0, visited_players=0, champion_stats={}, seen_patches=())
+
+
+def _player_games(
+    fetcher: Callable[[str], Iterable[Any]],
+    puuid: str,
+    accumulator: CrawlAccumulator,
+    max_games: int,
+    max_games_per_player: int,
+) -> Iterable[str]:
+    """Fold one player's games into ``accumulator``, yielding every frontier
+    puuid they name. Ends on the stream's end, either cap, or a fetcher fault
+    - never by raising one. ``accumulator.record`` sits OUTSIDE the fault
+    guard on purpose: it never raises, so a defect there must surface rather
+    than read as a bad player."""
+    try:
+        games = iter(fetcher(puuid) or ())
+    except Exception as exc:  # noqa: BLE001 - one bad player must not end the crawl
+        _log.warning("meta crawl fetch failed (%s); player skipped", type(exc).__name__)
+        return
+    examined = 0
+    while True:
+        try:
+            raw_game = next(games)
+        except StopIteration:
+            return
+        except Exception as exc:  # noqa: BLE001 - a stream fault mid-page ends this player only
+            _log.warning(
+                "meta crawl fetch stream failed (%s) after %d games; player ended",
+                type(exc).__name__,
+                examined,
+            )
+            return
+        examined += 1
+        yield from accumulator.record(raw_game)
+        if accumulator.total_games >= max_games:
+            return
+        if examined >= max_games_per_player:
+            return
 
 
 def crawl(
@@ -202,39 +312,61 @@ def crawl(
     generator paging the service gateway. ``max_games_per_player`` is the
     bound that does not depend on anything having counted.
 
-    The bound is tested AFTER each game is folded in, so a cap below 1
+    The bound is tested AFTER each game is folded in, so an int cap below 1
     examines exactly one game per player: a nonsense cap degrades to the
     shortest possible crawl, never to a hang. A ``max(1, ...)`` clamp was
     written here first and removed as provably inert - mutating it away left
     every test green (RM-355).
+
+    Refused before any fetch, with no write (S144-T-993, S144-T-999,
+    S144-T-1000): a seed that is not one SGP path segment; a cap that is not
+    a real int (bool, float - ``inf`` would make the per-player bound no
+    bound - NaN, None, str); a truthy ``target_patch`` that does not parse.
+
+    A fetcher fault ends that player only (S144-T-998): a call that raises, a
+    reply that is not iterable, and a stream that raises MID-page all keep
+    every game already folded in. The log names the exception class, never
+    its text, which a transport error may build from a request carrying the
+    gateway token.
+
+    Each puuid is queued at most once (S144-T-1001), on a deque: a co-player
+    sighted in N games is one frontier entry, not N.
     """
     if not crawl_enabled():
         # RM-194: the documented kill switch must gate the entrypoint, in the
         # core/lcu_events.py LcuEventBus.run() shape. Zero fetches, no write.
         _log.info("meta crawl disabled via RC_META_CRAWL")
-        return CrawlResult(total_games=0, visited_players=0, champion_stats={}, seen_patches=())
+        return _empty_result()
+    if not _usable_puuid(seed_puuid):
+        _log.info("meta crawl refused: the seed puuid is not one path segment")
+        return _empty_result()
+    caps = (
+        ("max_games", max_games),
+        ("max_players", max_players),
+        ("max_games_per_player", max_games_per_player),
+    )
+    for cap_name, cap in caps:
+        if not _real_int(cap):
+            _log.info("meta crawl refused: %s must be an int (got %s)", cap_name, type(cap).__name__)
+            return _empty_result()
+    if target_patch and patch_label(target_patch) is None:
+        _log.info("meta crawl refused: target_patch does not parse as a patch")
+        return _empty_result()
+
     accumulator = CrawlAccumulator(target_patch=target_patch)
     visited: set[str] = set()
-    frontier: list[str] = [seed_puuid]
+    queued: set[str] = {seed_puuid}
+    frontier: deque[str] = deque([seed_puuid])
 
     while frontier and len(visited) < max_players and accumulator.total_games < max_games:
-        puuid = frontier.pop(0)
-        if not puuid or puuid in visited:
-            continue
+        puuid = frontier.popleft()
         visited.add(puuid)
-        try:
-            games = fetcher(puuid) or []
-        except Exception:  # noqa: BLE001 - one bad player must not end the crawl
-            _log.exception("meta crawl fetch failed for %s", str(puuid)[:8])
-            continue
-        for examined, raw_game in enumerate(games, start=1):
-            for participant_puuid in accumulator.record(raw_game):
-                if participant_puuid not in visited:
-                    frontier.append(participant_puuid)
-            if accumulator.total_games >= max_games:
-                break
-            if examined >= max_games_per_player:
-                break
+        for participant_puuid in _player_games(
+            fetcher, puuid, accumulator, max_games, max_games_per_player
+        ):
+            if participant_puuid not in queued:
+                queued.add(participant_puuid)
+                frontier.append(participant_puuid)
 
     result = CrawlResult(
         total_games=accumulator.total_games,
