@@ -41,19 +41,41 @@ leaf's fail-closed contract. Nothing pinned the rest:
   to the literal or alias under it (528). Per-scope taint (526c) was
   dropped: a def-local rebinding cannot be proved clean with the
   scanner's own taint, so a reused name stays tainted module-wide.
+- S144-D-529b / 529c / 530a: a name an assignment binds to a split alias
+  (plain, under unary signs, through a tuple slot or another such name)
+  is that alias under the product of the signs, so
+  ``C = MELEE_RANGE_CEILING`` then ``ar <= C`` fails the operator check
+  and ``NEG = -MELEE_RANGE_CEILING`` then ``ar > NEG`` is a negated alias
+  (529b); a read combined into a plain name by any augmented operator
+  (``r += read``, ``r -= read``, ``r *= read``) taints it (529c, 530a).
+- S144-D-530b / 530c: a walrus binds like an assignment, so
+  ``(C := MELEE_RANGE_CEILING)`` is a bound alias and ``(CUT := 350)``
+  a literal name (530b); int / float literals combined by
+  ``+ - * / // %`` fold to their value, so ``ar < 300 + 50`` is a
+  numeric literal and ``CUT = 2 * 175`` a literal name, while a fold to
+  zero, a division or modulo by zero, or a bool operand is no literal
+  (530c). A fold stops ``_FOLD_DEPTH`` (100) operators deep, and a row
+  whose compare ``ast.unparse`` cannot render reads ``<unprintable>``
+  instead of raising.
   Still blind, by design: the scanner flags ONLY the shapes the taint
   and literal rules above name; every other shape is blind, and the
   examples here are NOT an exhaustive list (S144-D-529). Among others:
   a name bound to arithmetic on a read (``h = rng / 2``; a comparison
-  written on ``rng / 2`` itself IS flagged), arithmetic on a literal
-  or a split alias (``300 + 50``, ``MELEE_RANGE_CEILING - 1``),
-  augmented assignment (``CUT += 350``, ``r += s['attackrange']``), a
-  name bound to a split alias, plain or negated (``C = MELEE_RANGE_CEILING``,
-  ``NEG = -MELEE_RANGE_CEILING``), a split-alias name rebound to a
-  literal, a literal inside a call or a conditional expression
-  (``float(350)``, ``350 if c else 250``), a parameter no call in the
-  same module feeds, a literal parameter default, a walrus or ``for``
-  target bound to a literal, unpacking anything but a tuple / list
+  written on ``rng / 2`` itself IS flagged), arithmetic with any name
+  in it, a split alias or a literal name included
+  (``MELEE_RANGE_CEILING - 1``, ``CUT + 50``), ``**`` and bitwise
+  operators (``7 ** 3``, ``350 | 0``), literal arithmetic nested more
+  than ``_FOLD_DEPTH`` operators deep, an augmented assignment as a
+  binding (it never binds a literal or an alias, and taints only a
+  plain-name target: ``CUT = 0`` then ``CUT += 350`` leaves
+  ``ar < CUT`` clean, ``self.r += s['attackrange']`` taints nothing),
+  a walrus written as a compared operand, which is not read through
+  (``ar < (C := 350)`` is clean, though a later ``ar < C`` is flagged),
+  a ``for`` or comprehension target bound to a split alias or a
+  literal, a split-alias name rebound to a literal, a literal inside a
+  call or a conditional expression (``float(350)``,
+  ``350 if c else 250``), a parameter no call in the same module feeds,
+  a literal parameter default, unpacking anything but a tuple / list
   display written in the same statement, an attribute or imported
   constant, ``*`` / ``**`` feeds, and number-first prose
   ("attackrange 125"). Taint is by name, module-wide, so a reused name
@@ -62,6 +84,7 @@ leaf's fail-closed contract. Nothing pinned the rest:
 """
 
 import ast
+import operator
 import re
 import unittest
 from pathlib import Path
@@ -238,9 +261,11 @@ def _assign_pairs(target, value):
 
 
 def _assignments(node):
-    """Every (Name target, value) pair ``node`` binds, if it is an Assign or
-    an AnnAssign with a value."""
-    if isinstance(node, ast.Assign):
+    """Every (Name target, value) pair ``node`` binds, if it is an Assign, an
+    AnnAssign with a value or a walrus (S144-D-530b)."""
+    if isinstance(node, ast.NamedExpr):
+        yield node.target, node.value
+    elif isinstance(node, ast.Assign):
         for t in node.targets:
             yield from _assign_pairs(t, node.value)
     elif isinstance(node, ast.AnnAssign) and node.value is not None:
@@ -270,6 +295,13 @@ def _taint(tree):
             if isinstance(node, (ast.Assign, ast.AnnAssign)):
                 tainted.update(t.id for t, v in _assignments(node) if read(v))
             elif isinstance(node, ast.NamedExpr) and read(node.value):
+                tainted.add(node.target.id)
+            elif (
+                isinstance(node, ast.AugAssign)
+                and isinstance(node.target, ast.Name)
+                and read(node.value)
+            ):
+                # S144-D-529c: ``r += s['attackrange']`` leaves a read in r.
                 tainted.add(node.target.id)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if any(r.value is not None and read(r.value) for r in _own_returns(node)):
@@ -308,18 +340,68 @@ def _unneg(node):
     return sign, node
 
 
-def _num_value(node):
-    """The value of a non-zero numeric literal under any unary signs (``350``,
-    ``-350.0``, ``--350``), else None."""
+_FOLD_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+}
+
+
+# A fold stops this many operators deep, well inside the recursion limit
+# that both ``_fold`` and ``ast.unparse`` of the flagged compare need.
+_FOLD_DEPTH = 100
+
+
+def _fold(node, depth=0):
+    """The value of int / float literals combined by ``+ - * / // %`` under
+    any unary signs (S144-D-530c: ``300 + 50``, ``-(100 - 350)``), else None.
+    A bool, a name or any other operator folds to None; so does a division
+    or modulo by zero, a step that raises ``OverflowError`` (an int too
+    large for a float), a NaN result (it never equals itself, so
+    ``_literal_names`` would never reach its fixed point) and an operand
+    nested more than ``_FOLD_DEPTH`` operators deep. A float step that
+    overflows to ``inf`` folds to ``inf``, as an ``inf`` literal is one."""
+    if depth > _FOLD_DEPTH:
+        return None
     sign, node = _unneg(node)
     if (
         isinstance(node, ast.Constant)
         and isinstance(node.value, (int, float))
         and not isinstance(node.value, bool)
-        and node.value != 0
     ):
         return sign * node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _FOLD_OPS:
+        left = _fold(node.left, depth + 1)
+        right = _fold(node.right, depth + 1)
+        if left is None or right is None:
+            return None
+        try:
+            value = sign * _FOLD_OPS[type(node.op)](left, right)
+        except (ZeroDivisionError, OverflowError):
+            return None
+        return None if value != value else value
     return None
+
+
+def _num_value(node):
+    """The value of a non-zero numeric literal under any unary signs (``350``,
+    ``-350.0``, ``--350``), folded through literal arithmetic (``_fold``),
+    else None."""
+    value = _fold(node)
+    return None if value is None or value == 0 else value
+
+
+def _text(node) -> str:
+    """``ast.unparse(node)`` for a violation row, or ``<unprintable>`` when
+    it raises (an int literal past the int-to-str digit limit, a tree too
+    deep to recurse), so the scanner reports the row instead of crashing."""
+    try:
+        return ast.unparse(node)
+    except (ValueError, RecursionError):
+        return "<unprintable>"
 
 
 def _literal_names(tree) -> dict:
@@ -345,6 +427,30 @@ def _literal_names(tree) -> dict:
             return out
 
 
+def _bound_split_aliases(tree) -> dict:
+    """name -> every sign (+1 / -1) under which it is bound to a split alias
+    anywhere in ``tree`` (S144-D-529b): ``C = MELEE_RANGE_CEILING`` binds +1,
+    ``NEG = -MELEE_RANGE_CEILING`` binds -1, through tuple slots and
+    name-to-name hops. The split aliases themselves are excluded:
+    ``test_aliases_are_the_leaf_constant`` owns them."""
+    out = {}
+    while True:
+        before = sum(len(v) for v in out.values())
+        for node in ast.walk(tree):
+            for t, v in _assignments(node):
+                sign, base = _unneg(v)
+                if t.id in _SPLIT_NAMES or not isinstance(base, ast.Name):
+                    continue
+                if base.id in _SPLIT_NAMES:
+                    signs = {sign}
+                else:
+                    signs = {sign * s for s in out.get(base.id, ())}
+                if signs:
+                    out.setdefault(t.id, set()).update(signs)
+        if sum(len(v) for v in out.values()) == before:
+            return out
+
+
 def _attackrange_compares(tree):
     """Every Compare that reads an attackrange value, directly, through a
     name holding one, or through a helper returning one (see ``_taint``)."""
@@ -363,32 +469,41 @@ def _violations(source: str) -> list:
     out = []
     tree = ast.parse(source)
     literals = _literal_names(tree)
+    bound = _bound_split_aliases(tree)
     for cmp in _attackrange_compares(tree):
         operands = [cmp.left, *cmp.comparators]
+        # S144-D-529b: a name bound to a split alias is that alias under
+        # the product of its signs; checked on top of the rules below.
+        bound_signs = set()
+        for sign, base in map(_unneg, operands):
+            if isinstance(base, ast.Name):
+                bound_signs |= {sign * s for s in bound.get(base.id, ())}
+        if -1 in bound_signs:
+            out.append((cmp.lineno, "negated alias", _text(cmp)))
         for o in operands:
             # S144-D-526b: ``-CUT`` reads as ``CUT``; a negated split alias
             # flips the side, and the canonical shape never negates one.
             sign, base = _unneg(o)
             if _num_value(o) is not None:
-                out.append((cmp.lineno, "numeric literal", ast.unparse(cmp)))
+                out.append((cmp.lineno, "numeric literal", _text(cmp)))
             elif isinstance(base, ast.Name) and base.id in literals:
                 exempt = base.id in _NON_SPLIT_FLOORS and not (
                     {abs(v) for v in literals[base.id]} & _OLD_SPLITS
                 )
                 if not exempt:
-                    out.append((cmp.lineno, "literal alias", ast.unparse(cmp)))
+                    out.append((cmp.lineno, "literal alias", _text(cmp)))
             elif sign == -1 and isinstance(base, ast.Name) and base.id in _SPLIT_NAMES:
-                out.append((cmp.lineno, "negated alias", ast.unparse(cmp)))
+                out.append((cmp.lineno, "negated alias", _text(cmp)))
         # S144-D-527: ``+ALIAS`` and ``--ALIAS`` are the alias itself, so the
         # operator check reads through them.
         names = {
             base.id for sign, base in map(_unneg, operands)
             if sign == 1 and isinstance(base, ast.Name)
         }
-        if names & _SPLIT_NAMES:
+        if names & _SPLIT_NAMES or 1 in bound_signs:
             for op in cmp.ops:
                 if not isinstance(op, (ast.GtE, ast.Lt)):
-                    out.append((cmp.lineno, type(op).__name__, ast.unparse(cmp)))
+                    out.append((cmp.lineno, type(op).__name__, _text(cmp)))
     return out
 
 
@@ -815,6 +930,162 @@ class ScannerSplitRowS144D526(unittest.TestCase):
             "r = s['attackrange']\nclass C:\n    def m(self, s):\n"
             "        r = self.val\n        return r < 350\n": ["numeric literal"],
         })
+
+
+class ScannerAliasBindingS144D529(unittest.TestCase):
+    """S144-D-529b / 529c: two blind shapes the cycle 1052 verifier named."""
+
+    _assert_flags = ScannerSplitRowS144D526._assert_flags
+    _assert_clean = ScannerSplitRowS144D526._assert_clean
+
+    def test_s144d529b_a_name_bound_to_a_split_alias_is_the_alias(self):
+        self._assert_flags({
+            "C = MELEE_RANGE_CEILING\nar = s['attackrange']\nx = ar <= C\n":
+                ["LtE"],
+            "A, C = 1, _RANGED_ATTACK_RANGE\nx = float(s['attackrange']) > C\n":
+                ["Gt"],
+            "C = MELEE_RANGE_CEILING\nD = C\nar = s['attackrange']\nx = ar == D\n":
+                ["Eq"],
+            "NEG = -MELEE_RANGE_CEILING\nar = s['attackrange']\nx = ar > NEG\n":
+                ["negated alias"],
+            "NEG = -MELEE_RANGE_CEILING\nar = s['attackrange']\nx = ar <= -NEG\n":
+                ["LtE"],
+            "C = MELEE_RANGE_CEILING\nar = s['attackrange']\nx = ar >= -C\n":
+                ["negated alias"],
+        })
+
+    def test_s144d529b_the_canonical_operators_on_a_bound_alias_pass(self):
+        self._assert_clean([
+            "C = MELEE_RANGE_CEILING\nar = s['attackrange']\nx = ar >= C\n",
+            "A, C = 1, MELEE_ATTACKRANGE_CEILING\nar = s['attackrange']\n"
+            "x = ar < C\n",
+            "NEG = -MELEE_RANGE_CEILING\nar = s['attackrange']\nx = ar >= -NEG\n",
+            "C = MELEE_RANGE_CEILING\nx = C <= 2\n",
+        ])
+
+    def test_s144d529c_augmented_assignment_from_a_read_taints(self):
+        self._assert_flags({
+            # ``r = 0`` binds no literal: zero is never one (``_num_value``).
+            "r = 0\nr += s['attackrange']\nx = r < 350\n": ["numeric literal"],
+            "def f(s, r):\n    r += float(s.get('attackrange', 0))\n"
+            "    return r > MELEE_RANGE_CEILING\n": ["Gt"],
+        })
+        self._assert_clean([
+            "r = 1\nr += s['range']\nx = r < 350\n",
+            "def f(s, r):\n    r += s['attackrange']\n    return r >= MELEE_RANGE_CEILING\n",
+        ])
+
+
+class ScannerSplitRowS144D530(unittest.TestCase):
+    """S144-D-530a..c: the split row of the cycle 1053 non-convergence."""
+
+    _assert_flags = ScannerSplitRowS144D526._assert_flags
+    _assert_clean = ScannerSplitRowS144D526._assert_clean
+
+    def test_s144d530a_every_augmented_operator_from_a_read_taints(self):
+        self._assert_flags({
+            "r = 0\nr -= s['attackrange']\nx = r < 350\n": ["numeric literal"],
+            "r = 0\nr *= s['attackrange']\nx = r < 350\n": ["numeric literal"],
+            "r = 0\nr //= float(s['attackrange'])\nx = r > MELEE_RANGE_CEILING\n":
+                ["Gt"],
+        })
+
+    def test_s144d530a_augmented_assignment_binds_no_literal_or_alias(self):
+        self._assert_clean([
+            "CUT = 0\nCUT += 350\nar = s['attackrange']\nx = ar < CUT\n",
+            "C = 0\nC += MELEE_RANGE_CEILING\nar = s['attackrange']\nx = ar <= C\n",
+            "self.r += s['attackrange']\nx = self.r < 350\n",
+        ])
+
+    def test_s144d530b_a_walrus_binds_like_an_assignment(self):
+        self._assert_flags({
+            "if (C := MELEE_RANGE_CEILING):\n    pass\n"
+            "ar = s['attackrange']\nx = ar <= C\n": ["LtE"],
+            "(NEG := -MELEE_RANGE_CEILING)\nar = s['attackrange']\nx = ar > NEG\n":
+                ["negated alias"],
+            "ys = [(C := _RANGED_ATTACK_RANGE) for _ in ()]\n"
+            "ar = s['attackrange']\nx = ar > C\n": ["Gt"],
+            "(CUT := 350)\nar = s['attackrange']\nx = ar < CUT\n": ["literal alias"],
+            "(CUT := 350)\nD = CUT\nar = s['attackrange']\nx = ar < D\n":
+                ["literal alias"],
+        })
+
+    def test_s144d530b_canonical_walrus_shapes_and_blind_spots_stay_clean(self):
+        self._assert_clean([
+            "(C := MELEE_RANGE_CEILING)\nar = s['attackrange']\nx = ar >= C\n",
+            "(F := 0)\nar = s['attackrange']\nx = ar > F\n",
+            # Still blind: a walrus inside the compare, a ``for`` target.
+            "ar = s['attackrange']\nx = ar < (C := 350)\n",
+            "for C in (MELEE_RANGE_CEILING,):\n    pass\n"
+            "ar = s['attackrange']\nx = ar <= C\n",
+            "for CUT in (350,):\n    pass\nar = s['attackrange']\nx = ar < CUT\n",
+            "ys = [C for C in (MELEE_RANGE_CEILING,)]\n"
+            "ar = s['attackrange']\nx = ar <= C\n",
+            "ar = s['attackrange']\nx = ar <= (C := MELEE_RANGE_CEILING)\n",
+        ])
+
+    def test_s144d530c_literal_arithmetic_folds_to_a_literal(self):
+        self._assert_flags({
+            "ar = s['attackrange']\nx = ar < 300 + 50\n": ["numeric literal"],
+            "x = float(s.get('attackrange', 0)) >= 700 / 2\n": ["numeric literal"],
+            "x = s['attackrange'] > -(100 - 350)\n": ["numeric literal"],
+            "x = s['attackrange'] < 1000 // 4 % 300\n": ["numeric literal"],
+            "CUT = 2 * 175\nar = s['attackrange']\nx = ar < CUT\n": ["literal alias"],
+            "(CUT := 0 + 250)\nar = s['attackrange']\nx = ar >= CUT\n":
+                ["literal alias"],
+        })
+
+    def test_s144d530c_zero_folds_and_name_arithmetic_stay_clean(self):
+        self._assert_clean([
+            "x = s['attackrange'] > 350 - 350\n",
+            "x = s['attackrange'] > 1 / 0\n",
+            "x = s['attackrange'] > 1 % 0\n",
+            "x = s['attackrange'] > True + 349\n",
+            # Still blind: arithmetic on any name, ``**`` and bitwise.
+            "ar = s['attackrange']\nx = ar < MELEE_RANGE_CEILING - 1\n",
+            "CUT = 300\nar = s['attackrange']\nx = ar < CUT + 50\n",
+            "x = s['attackrange'] < 7 ** 3\n",
+            "x = s['attackrange'] < (350 | 0)\n",
+        ])
+
+    def test_s144d530c_a_fold_never_hangs_or_raises(self):
+        # The cycle 1054 verifiers' inputs: a NaN fold looped _literal_names
+        # forever, a huge int over a float raised, a long chain recursed out
+        # of _fold, and a 340..990-term chain as the operand itself folded
+        # and then recursed out of ast.unparse.
+        chain = " + ".join
+        self._assert_clean([
+            "CUT = 1e309 - 1e309\nar = s['attackrange']\nx = ar < CUT\n",
+            "(CUT := 1e309 % 1)\nar = s['attackrange']\nx = ar < CUT\n",
+            "x = s['attackrange'] < 1e309 * 0\n",
+            "x = s['attackrange'] < 1" + "0" * 400 + " / 2\n",
+            "x = s['attackrange'] < 1" + "0" * 400 + " * 1.5\n",
+            "CUT = " + chain(["1"] * 3000) + "\nar = s['attackrange']\n"
+            "x = ar < CUT\n",
+            "ar = s['attackrange']\nx = ar < " + chain(["1"] * 500) + "\n",
+            # One operator past _FOLD_DEPTH folds to None.
+            "x = s['attackrange'] < " + chain(["1"] * (_FOLD_DEPTH + 2)) + "\n",
+        ])
+        self.assertEqual(_FOLD_DEPTH, 100)
+        # An infinite literal stays one, as before the fold, and so does a
+        # float step that overflows to inf.
+        self._assert_flags({
+            "x = s['attackrange'] < " + chain(["1"] * (_FOLD_DEPTH + 1)) + "\n":
+                ["numeric literal"],
+            "x = s['attackrange'] < 1e308 * 10\n": ["numeric literal"],
+            "x = s['attackrange'] < 1e309\n": ["numeric literal"],
+            "x = s['attackrange'] < 1e309 + 1\n": ["numeric literal"],
+        })
+
+    def test_s144d530c_an_unprintable_compare_is_reported_not_raised(self):
+        # A hex literal past the int-to-str digit limit made ast.unparse
+        # raise ValueError on the flagged compare.
+        found = _violations("x = s['attackrange'] < 0x" + "f" * 4000 + " + 1\n")
+        self.assertEqual(found, [(1, "numeric literal", "<unprintable>")])
+        self.assertEqual(
+            _violations("x = s['attackrange'] < 350\n"),
+            [(1, "numeric literal", "s['attackrange'] < 350")],
+        )
 
 
 class SplitConsumerCommentsS144D515(unittest.TestCase):
