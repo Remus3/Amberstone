@@ -106,7 +106,9 @@ def test_the_floor_day_itself_is_written(tmp_path, monkeypatch):
     _pin_today(monkeypatch, floor)
     ct.CostTracker(spend_dir=tmp_path, config_provider=dict).record_call(
         model=_MODEL, input_tokens=10)
-    assert _files(tmp_path) == [floor.isoformat() + ".json"]
+    # The ledger lock sidecar (S144-Q-230) is written beside the day ledger.
+    assert _files(tmp_path) == sorted(
+        [ct.LEDGER_LOCK_NAME, floor.isoformat() + ".json"])
 
 
 def test_a_real_day_is_written_and_accumulates(tmp_path, monkeypatch):
@@ -115,7 +117,7 @@ def test_a_real_day_is_written_and_accumulates(tmp_path, monkeypatch):
     tr.record_call(model=_MODEL, input_tokens=1000, purpose="aram_coach")
     out = tr.record_call(model=_MODEL, input_tokens=1000, purpose="aram_coach")
 
-    assert _files(tmp_path) == ["2026-11-08.json"]
+    assert _files(tmp_path) == sorted([ct.LEDGER_LOCK_NAME, "2026-11-08.json"])
     doc = json.loads((tmp_path / "2026-11-08.json").read_text("utf-8"))
     assert doc["date"] == "2026-11-08"
     assert doc["calls"] == 2

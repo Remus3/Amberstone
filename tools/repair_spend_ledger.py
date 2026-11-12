@@ -55,6 +55,7 @@ and the cost-health watchdog poll these files (RM-258). The bytes are
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from pathlib import Path
@@ -96,6 +97,17 @@ def synth_usd_per_call() -> float:
 
 def _micros(usd) -> int:
     return round(float(usd or 0.0) * _MICRO)
+
+
+def _ledger_lock(spend_dir: Path, dry_run: bool):
+    """The cross-process spend-ledger lock (`core.cost_tracker.ledger_file_lock`,
+    S144-Q-230) for a real run, so a call RC or the vision server books
+    between this tool's read and its write is not dropped. A dry run takes
+    no lock: it touches no disk, not even the lock sidecar."""
+    if dry_run:
+        return contextlib.nullcontext()
+    from core.cost_tracker import ledger_file_lock
+    return ledger_file_lock(spend_dir)
 
 
 def _atomic_write_json(target: Path, doc: dict) -> None:
@@ -312,49 +324,54 @@ def repair_dir(spend_dir: Path, dry_run: bool = True) -> dict:
         if path.name in _SKIP_FILES:
             continue
         report["files_scanned"] += 1
-        try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            report["errors"].append(path.name + ": unreadable: " + str(exc))
-            continue
-        if not isinstance(doc, dict):
-            report["errors"].append(path.name + ": not a JSON object")
-            continue
+        # S144-Q-230: RC and the vision server book calls into these files
+        # under the cost_tracker ledger lock, so the repair's own
+        # read-modify-write holds it too.
+        with _ledger_lock(spend_dir, dry_run):
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                report["errors"].append(path.name + ": unreadable: " + str(exc))
+                continue
+            if not isinstance(doc, dict):
+                report["errors"].append(path.name + ": not a JSON object")
+                continue
 
-        before_calls = int(doc.get("calls", 0) or 0)
-        before_usd = _micros(doc.get("total_usd", 0.0))
-        res = repair_doc(doc, usd_per_call)
-        if res["mixed"]:
-            report["mixed_buckets"].append(
-                {"file": path.name, "purposes": res["mixed"]})
-        if res["error"]:
-            report["errors"].append(path.name + ": " + res["error"])
-            after_usd_micro += before_usd
-            report["real_calls_after"] += before_calls
-            continue
-        if res["changed"]:
-            report["files_changed"] += 1
-            report["dropped_calls"] += res["dropped_calls"]
-            dropped_usd_micro += _micros(res["dropped_usd"])
-            report["per_file"].append({
-                "file": path.name,
-                "calls_before": before_calls,
-                "calls_after": int(doc.get("calls", 0) or 0),
-                "usd_before": round(before_usd / _MICRO, 6),
-                "usd_after": round(_micros(doc.get("total_usd", 0.0)) / _MICRO, 6),
-                "dropped_calls": res["dropped_calls"],
-                "dropped_usd": res["dropped_usd"],
-                "purposes": res["purposes"],
-            })
-            if not dry_run:
-                _atomic_write_json(path, doc)
+            before_calls = int(doc.get("calls", 0) or 0)
+            before_usd = _micros(doc.get("total_usd", 0.0))
+            res = repair_doc(doc, usd_per_call)
+            if res["mixed"]:
+                report["mixed_buckets"].append(
+                    {"file": path.name, "purposes": res["mixed"]})
+            if res["error"]:
+                report["errors"].append(path.name + ": " + res["error"])
+                after_usd_micro += before_usd
+                report["real_calls_after"] += before_calls
+                continue
+            if res["changed"]:
+                report["files_changed"] += 1
+                report["dropped_calls"] += res["dropped_calls"]
+                dropped_usd_micro += _micros(res["dropped_usd"])
+                report["per_file"].append({
+                    "file": path.name,
+                    "calls_before": before_calls,
+                    "calls_after": int(doc.get("calls", 0) or 0),
+                    "usd_before": round(before_usd / _MICRO, 6),
+                    "usd_after": round(_micros(doc.get("total_usd", 0.0)) / _MICRO, 6),
+                    "dropped_calls": res["dropped_calls"],
+                    "dropped_usd": res["dropped_usd"],
+                    "purposes": res["purposes"],
+                })
+                if not dry_run:
+                    _atomic_write_json(path, doc)
         after_usd_micro += _micros(doc.get("total_usd", 0.0))
         report["real_calls_after"] += int(doc.get("calls", 0) or 0)
 
     report["dropped_usd"] = round(dropped_usd_micro / _MICRO, 6)
     report["real_usd_after"] = round(after_usd_micro / _MICRO, 6)
 
-    sidecars = repair_match_sidecars(spend_dir, dry_run=dry_run)
+    with _ledger_lock(spend_dir, dry_run):
+        sidecars = repair_match_sidecars(spend_dir, dry_run=dry_run)
     report["sidecars"] = sidecars
     report["errors"].extend(sidecars["errors"])
     return report

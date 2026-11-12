@@ -12,18 +12,23 @@ AUDIT 2026-04-28 (proposals 5.4, 5.5, 5.7, 5.8 + 2.1, 2.2):
   - coach_disabled(mode): reads `disabled_coaches` from config; the
     dashboard ops tab writes this list via /api/coach/toggle.
 
-The tracker is a process-wide singleton (`get_tracker()`); concurrency is
-serialized by an internal lock. Spend file writes use the shared atomic
-JSON helper from `core.polled_json`.
+The tracker is a process-wide singleton (`get_tracker()`); threads are
+serialized by an internal lock. The daily ledger is ALSO written by the
+separate vision server process, so each read-modify-write of it holds a
+cross-process file lock too (`ledger_file_lock`, S144-Q-230). Spend file
+writes use the shared atomic JSON helper from `core.polled_json`.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Generator, Optional
+
+import portalocker
 
 from core.polled_json import atomic_write_json, read_json_dict
 from core.prom_metrics import Counter, Histogram
@@ -233,6 +238,135 @@ def _ledger_day() -> Optional[str]:
     return None
 
 
+# S144-Q-230 (S144-R-34 (b)): the cross-process half of the ledger lock.
+# RC main and the vision server (vision_server/_inference.py, purpose
+# vision_relay) both read-modify-write <spend dir>/<day>.json. With only the
+# per-process threading.Lock, two overlapping calls in two processes read the
+# same old ledger and the later write drops the earlier call (measured: two
+# processes x 120 calls booked 120), and a read that lands while the other
+# process replaces the file returns the default, so the write books one call
+# over an EMPTY ledger. The lock file is a sidecar in the spend dir; its name
+# matches no day-ledger shape (tools/cost_health_watchdog.py
+# iter_day_ledgers, core/data_retention.py _SPEND_DAY_RE).
+#
+# Fails OPEN like core/coaching_data_lock.py: a lock that cannot be taken
+# within the timeout is counted and logged, and the call is still booked,
+# because a lost update beats a coach thread blocked on telemetry. A holder
+# keeps the lock for one JSON read plus one atomic write (milliseconds), so
+# the timeout only fires on a wedged holder. The poll interval is short
+# because two writers contend on every overlapping call.
+LEDGER_LOCK_NAME = ".ledger.lock"
+_LEDGER_LOCK_TIMEOUT_S = 2.0
+_LEDGER_LOCK_POLL_S = 0.01
+# One DEGRADED line per episode, and at most one per this many seconds, so
+# a flapping lock cannot flood the log; the counters always move.
+_LEDGER_LOCK_LOG_EVERY_S = 600.0
+
+_ledger_lock_state = threading.Lock()
+_ledger_lock_stats = {"failures": 0, "release_failures": 0}
+_ledger_lock_degraded = False
+_ledger_lock_episode_logged = False
+_ledger_lock_last_log: Optional[float] = None
+
+
+def ledger_lock_stats() -> dict:
+    """Copy of the ledger file-lock counters (failures to acquire, failures
+    to release)."""
+    with _ledger_lock_state:
+        return dict(_ledger_lock_stats)
+
+
+def _reset_ledger_lock_state_for_tests() -> None:
+    """Test hook only: clear the counters and the episode flags."""
+    global _ledger_lock_degraded, _ledger_lock_episode_logged, _ledger_lock_last_log
+    with _ledger_lock_state:
+        for k in _ledger_lock_stats:
+            _ledger_lock_stats[k] = 0
+        _ledger_lock_degraded = False
+        _ledger_lock_episode_logged = False
+        _ledger_lock_last_log = None
+
+
+def _note_ledger_lock_failure(exc: BaseException) -> None:
+    global _ledger_lock_degraded, _ledger_lock_episode_logged, _ledger_lock_last_log
+    now = time.monotonic()
+    with _ledger_lock_state:
+        _ledger_lock_stats["failures"] += 1
+        n = _ledger_lock_stats["failures"]
+        should_log = False
+        if not _ledger_lock_degraded:
+            _ledger_lock_degraded = True
+            should_log = (_ledger_lock_last_log is None
+                          or now - _ledger_lock_last_log >= _LEDGER_LOCK_LOG_EVERY_S)
+            _ledger_lock_episode_logged = should_log
+            if should_log:
+                _ledger_lock_last_log = now
+    if should_log:
+        _log.warning(
+            "cost_tracker: spend ledger lock NOT acquired (%s: %s); booking "
+            "this call without the cross-process lock, so a concurrent writer "
+            "may lose an update. Repeats are counted, not logged (failures "
+            "now %d).", type(exc).__name__, exc, n)
+
+
+def _note_ledger_lock_ok() -> None:
+    global _ledger_lock_degraded, _ledger_lock_episode_logged
+    with _ledger_lock_state:
+        was_logged = _ledger_lock_degraded and _ledger_lock_episode_logged
+        _ledger_lock_degraded = False
+        _ledger_lock_episode_logged = False
+        n = _ledger_lock_stats["failures"]
+    if was_logged:
+        _log.warning(
+            "cost_tracker: spend ledger lock RECOVERED after %d cumulative "
+            "failure(s).", n)
+
+
+def _release_ledger_lock(fl: Any) -> None:
+    try:
+        fl.release()
+    except Exception as exc:  # noqa: BLE001
+        with _ledger_lock_state:
+            _ledger_lock_stats["release_failures"] += 1
+        _log.warning("cost_tracker: spend ledger lock release failed (%s); "
+                     "closing the handle", exc)
+        # Closing the handle drops the OS lock on win32 and POSIX alike, so
+        # a failed unlock cannot strand the lock until this process exits.
+        try:
+            fh = getattr(fl, "fh", None)
+            if fh is not None:
+                fh.close()
+                fl.fh = None
+        except Exception:  # noqa: BLE001
+            _log.warning("cost_tracker: closing the spend ledger lock handle "
+                         "also failed", exc_info=True)
+
+
+@contextlib.contextmanager
+def ledger_file_lock(spend_dir: Path) -> Generator[bool, None, None]:
+    """Hold the cross-process spend-ledger lock for the `with` body. Yields
+    True when the lock is held, False when it failed open (see above)."""
+    fl: Any = None
+    try:
+        fl = portalocker.Lock(
+            str(Path(spend_dir) / LEDGER_LOCK_NAME), mode="a+b",
+            timeout=_LEDGER_LOCK_TIMEOUT_S,
+            check_interval=_LEDGER_LOCK_POLL_S)
+        fl.acquire()
+    except Exception as exc:  # noqa: BLE001
+        # AlreadyLocked (timeout), LockException (no locking support) and a
+        # raw OSError from opening the file all land here; each fails open.
+        fl = None
+        _note_ledger_lock_failure(exc)
+    else:
+        _note_ledger_lock_ok()
+    try:
+        yield fl is not None
+    finally:
+        if fl is not None:
+            _release_ledger_lock(fl)
+
+
 def _read_config() -> dict:
     """Merge rc_config.json (operational) + coach_settings.json (per-mode)."""
     merged: dict = {}
@@ -320,36 +454,38 @@ class CostTracker:
                 # disk; the caller still gets this call's own cost.
                 return {"usd": round(total_usd, 6), "total_usd": 0.0}
             path = self._spend_path(day)
-            cur = read_json_dict(path, default=_empty_ledger())
-            if cur.get("date") != day:
-                cur = _empty_ledger()
-                cur["date"] = day
-            cur["total_usd"]   = round(cur.get("total_usd", 0.0) + total_usd, 6)
-            cur["calls"]       = cur.get("calls", 0) + 1
-            cur["tokens_in"]   = cur.get("tokens_in", 0) + input_tokens
-            cur["tokens_out"]  = cur.get("tokens_out", 0) + output_tokens
-            cur["cache_in"]    = cur.get("cache_in", 0) + cache_read
-            cur["cache_write"] = cur.get("cache_write", 0) + cache_write
-            mb = cur.setdefault("by_model", {}).setdefault(model, {
-                "calls": 0, "usd": 0.0,
-                "tokens_in": 0, "tokens_out": 0,
-                "cache_in": 0, "cache_write": 0,
-            })
-            mb["calls"]       += 1
-            mb["usd"]         = round(mb.get("usd", 0.0) + total_usd, 6)
-            mb["tokens_in"]   += input_tokens
-            mb["tokens_out"]  += output_tokens
-            mb["cache_in"]    += cache_read
-            mb["cache_write"] += cache_write
-            if purpose:
-                pb = cur.setdefault("by_purpose", {}).setdefault(purpose, {
+            # S144-Q-230: the vision server process writes this ledger too.
+            with ledger_file_lock(self._spend_dir):
+                cur = read_json_dict(path, default=_empty_ledger())
+                if cur.get("date") != day:
+                    cur = _empty_ledger()
+                    cur["date"] = day
+                cur["total_usd"]   = round(cur.get("total_usd", 0.0) + total_usd, 6)
+                cur["calls"]       = cur.get("calls", 0) + 1
+                cur["tokens_in"]   = cur.get("tokens_in", 0) + input_tokens
+                cur["tokens_out"]  = cur.get("tokens_out", 0) + output_tokens
+                cur["cache_in"]    = cur.get("cache_in", 0) + cache_read
+                cur["cache_write"] = cur.get("cache_write", 0) + cache_write
+                mb = cur.setdefault("by_model", {}).setdefault(model, {
                     "calls": 0, "usd": 0.0,
+                    "tokens_in": 0, "tokens_out": 0,
+                    "cache_in": 0, "cache_write": 0,
                 })
-                pb["calls"] += 1
-                pb["usd"]    = round(pb.get("usd", 0.0) + total_usd, 6)
-                pb["tokens"] = (pb.get("tokens", 0) + input_tokens
-                                + output_tokens + cache_read + cache_write)
-            atomic_write_json(path, cur)
+                mb["calls"]       += 1
+                mb["usd"]         = round(mb.get("usd", 0.0) + total_usd, 6)
+                mb["tokens_in"]   += input_tokens
+                mb["tokens_out"]  += output_tokens
+                mb["cache_in"]    += cache_read
+                mb["cache_write"] += cache_write
+                if purpose:
+                    pb = cur.setdefault("by_purpose", {}).setdefault(purpose, {
+                        "calls": 0, "usd": 0.0,
+                    })
+                    pb["calls"] += 1
+                    pb["usd"]    = round(pb.get("usd", 0.0) + total_usd, 6)
+                    pb["tokens"] = (pb.get("tokens", 0) + input_tokens
+                                    + output_tokens + cache_read + cache_write)
+                atomic_write_json(path, cur)
         return {"usd": round(total_usd, 6), "total_usd": cur["total_usd"]}
 
     def daily_spend(self) -> dict:
@@ -481,7 +617,9 @@ class CostTracker:
         try:
             _open_path   = self._spend_dir / "_match_open.json"
             _recent_path = self._spend_dir / "recent_matches.json"
-            with self._lock:
+            # S144-Q-230: the file lock makes the ledger read and the two
+            # sidecar writes one step against the vision server's writes.
+            with self._lock, ledger_file_lock(self._spend_dir):
                 now_bp = self.daily_spend().get("by_purpose", {}) or {}
                 open_bp = (read_json_dict(_open_path, default={})
                            .get("by_purpose", {}) or {})
@@ -523,6 +661,8 @@ class CostTracker:
         #     mkdir/write_bytes/os.replace, TypeError/ValueError from json.dumps.
         #   now_bp.items() / matches.append -> AttributeError when a corrupt
         #     ledger stored a list where a dict/list was expected.
+        # ledger_file_lock catches every acquire and release failure (it
+        # fails open, S144-Q-230), so it adds no raise type here.
         # _purpose_to_gate is pure str/dict work over the GATE_META literal
         # (every entry has "purposes"), so it cannot raise.
         # CostTracker.__init__ does raise OSError via mkdir, but construction
