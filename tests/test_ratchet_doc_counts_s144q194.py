@@ -1,4 +1,4 @@
-"""S144-Q-194 slices 1 to 6 - thirty-five ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 7 - forty ratchet files get the docstring count guard the census files carry.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count, or rel path ->
 reason) or set (rel path) that only shrinks. A lane that shrinks it edits the dict and not the prose, so a
@@ -76,6 +76,18 @@ p213 said "The baseline is empty", as p639 did. Each now points at ``_BASELINE``
 every row theirs holds. Dated phrases kept by name: p153 "9 sites" and "5 modules", p158 "49 findings" and "38
 files", p188 "6 sites" and "5 modules", p189 "48 findings", "7 modules" and "three lines" (a docstring spread over
 three lines, no baseline count), p211 "24 findings" and "13 files", p213 "2 findings".
+
+Slice 7 takes five more (s144p171, p240, p528, p594, p601); measured 2026-11-12 on d199e9317, none of them named
+``_BASELINE``, and all five are byte-identical on ``lane/repo-backup-s158`` and on local ``main``. Two titles said
+"held at zero" over a non-empty ``_BASELINE`` (p171 holds one PKG-owned launcher test, p240 three), so both failed
+the title check below. Four docstrings restated the baseline's size or content: p171 "the one baseline entry" (the
+shared detector reads it, "baseline" being a default qualifier), p240 "The three launcher / packaged-smoke test
+modules in the baseline" and "their four SIM300 rows", p594 "the baseline is EMPTY and stays empty", and p601 "the
+one baseline row below", "one PLW1510 and one PLW0108 finding" and "the set only shrinks" of a dict. Each now points
+at ``_BASELINE``, and p171, p240, p528 and p601 name every row theirs holds. p171, p240, p528 and p601 read their
+rule codes as qualifiers, as p130 does, so "four SIM300 rows" and "one PLW0108 finding" are read. Dated phrases kept
+by name: p171 "10 findings" and "8 modules", p240 "12 rows" (PLR1730's rows, a rule it does not hold), p528 "14
+findings" and "9 files", p594 "ten sites" and "six files", p601 "four findings" and "three modules".
 """
 
 from __future__ import annotations
@@ -132,7 +144,14 @@ _SLICE6 = (
     "test_ruf012_classvar_prod_ratchet_s144p211",
     "test_whitespace_docstring_prod_ratchet_s144p189",
 )
-_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6
+_SLICE7 = (
+    "test_agent3_suite_singleton_ratchet_s144p601",
+    "test_docindent_pathdot_yoda_ratchet_s144p240",
+    "test_pth202_pth108_ratchet_s144p528",
+    "test_pytest_idiom_ratchet_s144p171",
+    "test_unclosed_open_read_ratchet_s144p594",
+)
+_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7
 
 
 def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) -> AssertionError | None:
@@ -419,6 +438,80 @@ def test_a_p189_count_of_lines_turns_its_guard_red(monkeypatch: pytest.MonkeyPat
     ],
 )
 def test_a_slice6_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
+    assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
+
+
+@pytest.mark.parametrize(
+    ("stem", "stale"),
+    [
+        ("test_pytest_idiom_ratchet_s144p171", "the one baseline entry"),
+        ("test_docindent_pathdot_yoda_ratchet_s144p240", "The three launcher / packaged-smoke test modules"),
+        ("test_docindent_pathdot_yoda_ratchet_s144p240", "their four SIM300 rows"),
+        ("test_unclosed_open_read_ratchet_s144p594", "the baseline is EMPTY and stays empty"),
+        ("test_agent3_suite_singleton_ratchet_s144p601", "the one baseline row below"),
+        ("test_agent3_suite_singleton_ratchet_s144p601", "one PLW1510 and one PLW0108 finding"),
+        ("test_agent3_suite_singleton_ratchet_s144p601", "the set only shrinks"),
+    ],
+)
+def test_a_slice7_docstring_no_longer_restates_its_baseline(stem: str, stale: str) -> None:
+    # "three launcher ... test modules", "the baseline is EMPTY" and "the set" were read by no detector on the base
+    # (a non-qualifier word between count and noun, no count word, or no count at all); this pins them by text.
+    module = importlib.import_module(f"tests.{stem}")
+    assert stale not in " ".join((module.__doc__ or "").split()), f"{stem} still says {stale!r}"
+
+
+@pytest.mark.parametrize(
+    "stem",
+    [
+        "test_agent3_suite_singleton_ratchet_s144p601",
+        "test_docindent_pathdot_yoda_ratchet_s144p240",
+        "test_pth202_pth108_ratchet_s144p528",
+        "test_pytest_idiom_ratchet_s144p171",
+    ],
+)
+def test_a_slice7_docstring_names_every_row_its_baseline_holds(stem: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert module._BASELINE, f"{stem} holds no baseline row, so this pin reads nothing"
+    doc = module.__doc__ or ""
+    for path in module._BASELINE:
+        assert f"``{path}``" in doc, f"{stem} does not name its baseline row {path}"
+
+
+def test_p594_baseline_is_still_empty_so_its_title_and_rows_pin_nothing_stale() -> None:
+    module = importlib.import_module("tests.test_unclosed_open_read_ratchet_s144p594")
+    assert module._BASELINE == {}
+
+
+@pytest.mark.parametrize(
+    ("stem", "phrase"),
+    [
+        ("test_pytest_idiom_ratchet_s144p171", "2 PT013 findings"),
+        ("test_docindent_pathdot_yoda_ratchet_s144p240", "four SIM300 rows"),
+        ("test_pth202_pth108_ratchet_s144p528", "2 PTH108 findings"),
+        ("test_agent3_suite_singleton_ratchet_s144p601", "one PLW0108 finding"),
+    ],
+)
+def test_a_slice7_rule_code_count_turns_its_guard_red(monkeypatch: pytest.MonkeyPatch, stem: str, phrase: str) -> None:
+    assert _run_guard(monkeypatch, stem, phrase) is not None, f"{stem} passed {phrase!r}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "dated"),
+    [
+        ("test_pytest_idiom_ratchet_s144p171", "10 findings"),
+        ("test_pytest_idiom_ratchet_s144p171", "8 modules"),
+        ("test_docindent_pathdot_yoda_ratchet_s144p240", "12 rows"),
+        ("test_pth202_pth108_ratchet_s144p528", "14 findings"),
+        ("test_pth202_pth108_ratchet_s144p528", "9 files"),
+        ("test_unclosed_open_read_ratchet_s144p594", "ten sites"),
+        ("test_unclosed_open_read_ratchet_s144p594", "six files"),
+        ("test_agent3_suite_singleton_ratchet_s144p601", "four findings"),
+        ("test_agent3_suite_singleton_ratchet_s144p601", "three modules"),
+    ],
+)
+def test_a_slice7_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
     module = importlib.import_module(f"tests.{stem}")
     assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
     assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"

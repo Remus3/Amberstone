@@ -10,7 +10,7 @@ items read now says ``encoding="utf-8"``).
 Measured 2026-11-09 by an AST walk of the tracked tree: ten sites in six files (eight ASCII-hygiene reads in four DS test
 files, one DDragon items load in ``test_effects_expansion.py``, one two-line ``rb`` header sniff in
 ``test_rm175_aram_table_known_wrong.py``). All ten were converted (``read_text(encoding="utf-8")`` or a ``with`` block),
-so the baseline is EMPTY and stays empty: a new site fails ``test_no_unclosed_open_reads``.
+so ``_BASELINE`` holds no row and only shrinks: a new site fails ``test_no_unclosed_open_reads``.
 
 The shapes caught are direct: a ``.read`` / ``.readline`` / ``.readlines`` call on the RESULT of an ``open(...)`` /
 ``X.open(...)`` call, and ``json.load`` / ``pickle.load`` / ``yaml.safe_load`` / ``tomllib.load`` whose first argument is
@@ -22,6 +22,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _READERS = frozenset({"read", "readline", "readlines"})
@@ -124,3 +125,20 @@ def test_the_detector_ignores_the_closed_spellings():
 def test_a_bare_loader_on_a_name_is_not_flagged():
     assert unclosed_reads("import json\nd = json.load(fh)\n") == []
     assert Path(__file__).is_file()
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 7: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-09 measurement's "ten sites" in "six files", all converted.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("ten sites", "six files"))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")), ())
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

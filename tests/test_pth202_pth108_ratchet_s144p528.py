@@ -1,4 +1,4 @@
-"""S144-P-528 - ruff PTH202 (os.path.getsize) and PTH108 (os.unlink) held at a named baseline.
+"""S144-P-528 - ruff PTH202 (os.path.getsize) and PTH108 (os.unlink) held at the named ``_BASELINE``.
 
 Measured 2026-11-09 with ``ruff check --isolated --preview`` (target py39): 14 findings in 9 files once the
 math-constant sample data is set aside. Eight became pathlib: the six ``os.path.getsize(<Path>)`` evidence reads of
@@ -7,8 +7,10 @@ math-constant sample data is set aside. Eight became pathlib: the six ``os.path.
 ``tests/_basetemp_guard.py`` (the Windows marker probe, ``marker.unlink()`` on an existing ``Path``; the raised
 ``FileNotFoundError`` / ``OSError`` are the same).
 
-The rest stay, each for a stated reason, and the baseline only shrinks. ANY new finding, or one more than a file's
-baseline, fails ``test_no_file_exceeds_its_baseline``. The run uses NO config (``--isolated``) so a per-file-ignore
+The rest stay in ``_BASELINE`` (``core/log_rotation.py``, ``ops/launcher/first_run.py``,
+``tools/progress_watch.py`` and ``tools/live_write_tracer.py``), each with its reason beside its row, and
+``_BASELINE`` only shrinks. ANY new finding, or one more than a file's row, fails
+``test_no_file_exceeds_its_baseline``. The run uses NO config (``--isolated``) so a per-file-ignore
 cannot hide a finding, and ``--preview`` because both rules are preview-only in this ruff.
 """
 from __future__ import annotations
@@ -22,6 +24,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -117,3 +120,28 @@ def test_the_fence_is_not_empty_of_findings_by_accident(probe, code):
 def test_the_fixed_spellings_are_quiet():
     probe = 'from pathlib import Path\np = Path("f")\nn = p.stat().st_size\np.unlink()\n'
     assert _ruff(["--stdin-filename", "probe.py", "-"], stdin=probe) == []
+
+
+# The rule codes are qualifiers too, so a count of one rule's findings is read.
+_DOC_QUALIFIERS = ("production", "test", "PTH202", "PTH108")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 7: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-09 measurement's "14 findings" in "9 files", before eight became
+    pathlib. The rule codes are read as qualifiers, so "2 PTH108 findings" fails.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ("9 files",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        ("14 findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

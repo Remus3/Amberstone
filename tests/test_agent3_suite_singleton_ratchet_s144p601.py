@@ -3,7 +3,7 @@
 None of the three is selected by ruff.toml, and the earlier agent-3 suite ratchet
 (tests/test_agent3_suite_idiom_ratchet_s144p231.py) holds PLR0402 / C420 / SIM117 only.
 Measured 2026-11-09 with ``ruff check --isolated --target-version py39 --line-length 120``:
-four findings in three modules outside the one baseline row below.
+four findings in three modules outside the row ``_BASELINE`` holds.
 
 - PGH003 (a blanket ``# type: ignore``) in test_warm_ui_watchdog.py lines 92 and 93: the same two
   assignments at lines 44-45 and 68-69 of the module already say ``[assignment]``; the two
@@ -14,12 +14,12 @@ four findings in three modules outside the one baseline row below.
   Python default, so the bytes run and the behaviour are identical; the keyword only records that
   a non-zero exit is meant to be ignored.
 
-Baseline (deliberate, not converted): ``conftest.py`` forwards the kit launch to the real
+Baseline (deliberate, not converted): ``agents/agent3_testing/suite/conftest.py`` forwards the kit launch to the real
 ``subprocess.run`` with ``**kw`` at call time, so a ``check=`` keyword would collide with one the
 caller passes, and the lambda is a late-bound wrapper (the stubs patch ``subprocess.run`` after
-import), so PLW0108's "inline the inner function" would freeze the wrong callable. That row
-reads one PLW1510 and one PLW0108 finding; the set only shrinks, and a row that stops offending
-fails ``test_baseline_is_exact`` until it is dropped.
+import), so PLW0108's "inline the inner function" would freeze the wrong callable. That row's
+rule counts live in ``_BASELINE``, which only shrinks, and a row that stops offending fails
+``test_baseline_is_exact`` until it is dropped.
 
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
 """
@@ -32,6 +32,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _RULES = ("PGH003", "C408", "PLW1510", "PLW0108")
@@ -124,3 +125,28 @@ def test_probe_is_live():
     found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=bad)
     assert {d["code"] for d in found} == set(_RULES), found
     assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good) == []
+
+
+# The rule codes are qualifiers too, so a count of one rule's findings is read.
+_DOC_QUALIFIERS = ("production", "test", "PGH003", "C408", "PLW1510", "PLW0108")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 7: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-09 measurement's "four findings" in "three modules", all fixed. The
+    rule codes are read as qualifiers, so "one PLW0108 finding" fails.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        ("four findings", "three modules"),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"
