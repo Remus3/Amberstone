@@ -1383,10 +1383,11 @@ function _amRenderLiveFallback(fb, p, ctx) {
       call.appendChild(head);
       if (fb.rows.length) {
         // Stat strip: label over a large value, fixed four columns
-        // (panels/active_match.css .am-tft-stats).
-        const grid = document.createElement("div");
+        // (panels/active_match.css .am-tft-stats). S144-U-383: a named
+        // description list (each cell a div holding one dt label and one
+        // dd value), so a screen reader hears each label with its value.
+        const grid = document.createElement("dl");
         grid.className = "am-tft-stats";
-        grid.setAttribute("role", "group");
         grid.setAttribute("aria-label", "TFT live state");
         for (const [label, value] of fb.rows) {
           const cell = document.createElement("div");
@@ -1394,12 +1395,24 @@ function _amRenderLiveFallback(fb, p, ctx) {
           if (value === "-") cell.classList.add("is-empty");
           // RM-949: the overlay vitals' low / crit band on the HP cell only.
           if (label === "HP" && fb.hpBand) cell.dataset.band = fb.hpBand;
-          const l = document.createElement("span");
+          const l = document.createElement("dt");
           l.className = "am-tft-stat-label";
           l.textContent = label;
-          const v = document.createElement("span");
+          const v = document.createElement("dd");
           v.className = "am-tft-stat-value";
-          v.textContent = value;
+          if (value === "-") {
+            // S144-U-383: an absent value keeps its visible "-" but hides
+            // it from a screen reader, which hears "not available" instead.
+            const dash = document.createElement("span");
+            dash.setAttribute("aria-hidden", "true");
+            dash.textContent = "-";
+            const words = document.createElement("span");
+            words.className = "am-tft-sr";
+            words.textContent = "not available";
+            v.append(dash, words);
+          } else {
+            v.textContent = value;
+          }
           cell.appendChild(l);
           cell.appendChild(v);
           grid.appendChild(cell);

@@ -184,11 +184,14 @@ body[data-shell="overlay"][data-mode="tft"] #view-active-match .am-pane-build {
  * clip. The w-call selector is needed to outrank the CALL tiering rule below
  * (#am-call-body > div is a flex column there). The status row's label drops
  * with the other CALL labels (rule 8); its value takes the chip rung instead
- * of _line's inline --fs-md, which wrapped it down the widget. */
-body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div.am-tft-stats {
+ * of _line's inline --fs-md, which wrapped it down the widget. S144-U-383:
+ * the strip is a <dl> now, outside the "> div" tiering rule, so it carries
+ * that rule's margin itself. */
+body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > dl.am-tft-stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
+  margin: 0 0 5px;
 }
 body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div[data-am-fallback] > span:last-child {
   font-size: var(--fs-ov-chip) !important;

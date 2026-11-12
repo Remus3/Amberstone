@@ -101,7 +101,11 @@ def _stat_cells(page) -> list[list]:
         "() => Array.from(document.querySelectorAll("
         "'#am-call-body .am-tft-stat')).map(c => ["
         "c.querySelector('.am-tft-stat-label').textContent,"
-        "c.querySelector('.am-tft-stat-value').textContent,"
+        # The VISIBLE value: S144-U-383's hidden "not available" (.am-tft-sr)
+        # is drawn nowhere and is pinned by test_tft_stat_strip_semantics.
+        "[...c.querySelector('.am-tft-stat-value').childNodes]"
+        ".filter(n => !(n.classList && n.classList.contains('am-tft-sr')))"
+        ".map(n => n.textContent).join(''),"
         "c.classList.contains('is-empty')])"
     )
 

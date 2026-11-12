@@ -346,7 +346,9 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
   grid-template-columns: repeat(auto-fit, minmax(clamp(
     (100% - 31px) / 4, (350px - 100%) * 999, (100% - 11px) / 2), 1fr));
   gap: 10px;
-  margin-top: 4px;
+  /* S144-U-383: the strip is a <dl>; the margin is set whole so the UA's
+   * 1em block margin never lands under it. */
+  margin: 4px 0 0;
 }
 #view-active-match .am-tft-stat {
   display: flex;
@@ -364,12 +366,15 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
  * 4.5:1 floor for 16px text. Every TFT label / secondary line therefore uses
  * --text-dim (6.37-8.18:1); the value and the unit names stay --text. */
 #view-active-match .am-tft-stat-label {
+  margin: 0;
   color: var(--text-dim);
   font-size: var(--fs-xs);
   font-weight: 700;
   letter-spacing: 0.12em;
 }
 #view-active-match .am-tft-stat-value {
+  /* S144-U-383: a <dd>; zero the UA 40px inline-start indent. */
+  margin: 0;
   color: var(--text);
   font-size: var(--fs-lg);
   font-weight: 700;
@@ -381,6 +386,22 @@ body:not([data-shell="overlay"]) #view-active-match .am-pane-build > .am-pane-bo
 }
 #view-active-match .am-tft-stat.is-empty .am-tft-stat-value {
   color: var(--text-dim);
+}
+/* S144-U-383: the words a screen reader hears for an absent value ("not
+ * available"), drawn nowhere: a 1px clipped absolute box, out of flow, so
+ * the cell keeps its geometry. Guard:
+ * tests/snapshot_panels/test_tft_stat_strip_semantics.py. */
+#view-active-match .am-tft-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 /* S144-U-296: the HP value paints its band, the CSS half of RM-949. The
  * cell carries the overlay vitals band (tftHpBand, data-band low / crit)

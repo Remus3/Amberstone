@@ -113,13 +113,23 @@ def _display(page, el_id: str) -> str:
     )
 
 
+# A strip cell's VISIBLE value (JS expression over the cell `c`): S144-U-383's
+# hidden "not available" (.am-tft-sr) is drawn nowhere and is pinned by
+# test_tft_stat_strip_semantics.
+_VISIBLE_VALUE_JS = (
+    "[...c.querySelector('.am-tft-stat-value').childNodes]"
+    ".filter(n => !(n.classList && n.classList.contains('am-tft-sr')))"
+    ".map(n => n.textContent).join('')"
+)
+
+
 def _stat_cells(page) -> list[list]:
     """[label, value, is-empty] per .am-tft-stat cell, in DOM order."""
     return page.evaluate(
         "() => Array.from(document.querySelectorAll("
         "'#am-call-body .am-tft-stat')).map(c => ["
         "c.querySelector('.am-tft-stat-label').textContent,"
-        "c.querySelector('.am-tft-stat-value').textContent,"
+        + _VISIBLE_VALUE_JS + ","
         "c.classList.contains('is-empty')])"
     )
 
@@ -696,7 +706,7 @@ _STAT_BANDS_JS = (
     "() => Array.from(document.querySelectorAll("
     "'#am-call-body .am-tft-stat')).map(c => ["
     "c.querySelector('.am-tft-stat-label').textContent,"
-    "c.querySelector('.am-tft-stat-value').textContent,"
+    + _VISIBLE_VALUE_JS + ","
     "c.dataset.band || ''])"
 )
 

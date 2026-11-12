@@ -47,7 +47,12 @@ _MEASURE = """() => {
     const r = c.getBoundingClientRect();
     const l = c.querySelector('.am-tft-stat-label');
     const v = c.querySelector('.am-tft-stat-value');
-    return {label: l.textContent, value: v.textContent,
+    // The VISIBLE value: S144-U-383's hidden "not available" (.am-tft-sr)
+    // is drawn nowhere.
+    const vis = [...v.childNodes]
+      .filter(n => !(n.classList && n.classList.contains('am-tft-sr')))
+      .map(n => n.textContent).join('');
+    return {label: l.textContent, value: vis,
             l: r.left, r: r.right, t: r.top,
             lCut: l.scrollWidth - l.clientWidth,
             vCut: v.scrollWidth - v.clientWidth};
