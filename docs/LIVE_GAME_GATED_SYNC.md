@@ -6694,6 +6694,83 @@ Rides on top of whatever gate is already running. No separate game needed.
   SOURCE: LEDGER 1166; ROADMAP.md RM-145.
 
 - **L9-t100** `[NEW ROW 2026-11-11]` `core/replay_camera.py` `RenderClient` (:350) against a PLAYING replay, live half (L9 residue, `ops/runtime/drive_rc/l9/followups.md` section 3; s161 decision KEEP live-gated, LEDGER 2105). The s144 true-audit cycle t100 tested it through a fake opener only (`tests/test_replay_camera_audit_s144.py`, the `wire` fixture); `/replay/render` answers only while the League client plays a replay. CHECK with a replay playing: a `RenderClient` read of `/replay/render` parses through `camera_from` (:259) with finite fields, and one position write (`_write_position`, :412) moves the replay camera. Gated on a playing replay, never closed synthetically. Not counted in the OPEN figure above.
+  **READY (s144 lane gated c182, 2026-11-11, S144-G-170; PREP only, nothing ticked).** CORRECTION
+  to the CHECK as filed: "one position write moves the replay camera" FAILS on correct behaviour
+  when the replay sits in cameraMode `top`, because a top-mode `cameraPosition` write returns 200
+  and is silently ignored (module docstring `core/replay_camera.py:25-28` and the PREREQUISITE at
+  `:101-104`; `set_camera` docstring `:422-424`; the hand-written payload in
+  `tests/test_replay_camera.py:34` is `top`). The predicate below therefore switches to `fps`
+  first and keeps the top-mode write as a negative control. PRECONDITIONS: (1) `EnableReplayApi=1`
+  under `[General]` in the install dir's `Config/game.cfg` (`core/replay_seek.py:54`, confirmed
+  2026-07-26, not re-read: the lane does not read outside the tree); (2) a replay of a
+  CURRENT-patch match PLAYING in the game client, started by the operator (an LCU act no lane
+  makes; LCU replay download is patch-locked, so a replay from before the last patch will not
+  load); (3) operator present: the probe moves the operator's replay camera and puts it back, so
+  it runs in a drain session (`/live-gated-drain`), never from a headless lane. `RenderClient`
+  has no production caller (the module's only other production mention is a comment at
+  `core/replay_analysis.py:78`, naming `screen_to_map`),
+  so this row grades the client class itself, not a coach path. PROBE (from the main checkout,
+  replay playing, `date -Iseconds` written down before and after):
+  ```
+  python - <<'EOF'
+  import dataclasses, json
+  import core.replay_camera as rc
+  c = rc.RenderClient()
+  pb = c._get("/replay/playback")
+  print(json.dumps({"playback": {k: pb.get(k) for k in ("time", "paused", "length")}}))
+  r0 = c.get_render()
+  cam = rc.camera_from(r0)
+  print(json.dumps({"read": dataclasses.asdict(cam)}))
+  m0 = r0.get("cameraMode")
+  if m0 == "top":
+      print(json.dumps({"writable_top": c.camera_writable()}))
+  c._post("/replay/render", {"cameraMode": "fps"})
+  try:
+      print(json.dumps({"writable_fps": c.camera_writable()}))
+  finally:
+      if isinstance(m0, str) and m0:
+          c._post("/replay/render", {"cameraMode": m0})
+  back = rc.camera_from(c.get_render())
+  print(json.dumps({"after": dataclasses.asdict(back), "mode_restored": back.mode == cam.mode}))
+  EOF
+  ```
+  `_get` (`:392`) and `_post` (`:404`, 1.2 s settle) are the client's own transport, so the probe
+  exercises the audited opener (`_OPENER`, proxy-free, redirect-refusing, `_read_capped`);
+  `camera_writable` (`:431`) writes `probe_delta` 1500 on x, compares against
+  `WRITE_TOLERANCE_UNITS` 50 (`:132`) and writes the position back in its `finally` (`:449-450`).
+  No name, match id or Riot ID is printed (RM-906): the render and playback bodies carry none, and
+  only the named keys are echoed. FIELD PATHS: `playback.time` / `.paused` / `.length` (Riot's
+  replay API shape, not yet measured in this repo: record what comes back); `read.x` / `.y` / `.z`
+  / `.fov` / `.mode` / `.yaw` / `.pitch`; `writable_top` (only when the replay started in `top`);
+  `writable_fps`; `after.*`; `mode_restored`. PREDICATE (stated before any replay): NO_REPLAY, row
+  stays open, iff the FIRST call raises `RenderError` (`returned HTTP 404`; `failed: URLError`, how
+  a refused connection reads through `_OPENER`; or a timeout, `failed: URLError` at connect or
+  `failed: TimeoutError` on the read, `_exchange` `:379-390`): no replay was playing,
+  not a client fault; a timeout on the first call is retried once, and a second one stays
+  NO_REPLAY. READ PASSES iff the `read`
+  line prints (so `camera_from` accepted the payload and x / y / z are finite by construction,
+  `:259-291`) with `fov` above 0, `mode` non-empty and `yaw` / `pitch` not null; a read that prints
+  with `fov` 0.0 or a null `yaw` / `pitch` is SHAPE DRIFT (the client stopped reporting a field):
+  FAIL of the read half, file it. WRITE PASSES iff `writable_fps` is true and `mode_restored` is
+  true. FAIL iff `writable_fps` is false or any call after the first raises `RenderError` (record
+  its message). CONTROL: when printed, `writable_top` must be false; true means the client changed
+  and the SETTLED top-mode line at `:25-28` is stale - file that as a doc fact, it does not grade
+  the client. `after.x` / `.z` differing from `read` is recorded, not graded: a mode switch may
+  re-seat the camera. EVIDENCE CONTRACT: the printed JSON lines verbatim (value); source
+  `https://127.0.0.1:2999/replay/render` through `RenderClient` at the HEAD short sha
+  (`git rev-parse --short HEAD` in the main checkout); the two `date -Iseconds` stamps; context =
+  the `playback` line, the replay's queue / mode in words and the client patch (never the match id).
+  SUBSTITUTION CHECK, each refused as the tick: (a) the `wire` fixture tests
+  (`tests/test_replay_camera_audit_s144.py:93-105`, a fake opener over a hand-written `fps`
+  payload at `:34`) answer the parse and transport half against bytes the test wrote: compute, not
+  the client; (b) the module docstring's 2026-07-26 live measurement (`:19-28`) predates the
+  audited rewrite `982e3eb91` (`_read_capped`, `_wire_number`, `_NoRedirect`, the proxy-free
+  opener), so it proves the replay API, not this client; (c) `/api/state` is NOT the context: RC's
+  own in-game gate reads a non-empty `liveclient`, and `:2999` serves `allgamedata` during a replay
+  (`core/replay_seek.py` `get_allgamedata`, live-validated 2026-07-26), so RC may read a playing
+  replay as a game; only the `playback` line places the probe in a replay; (d) a `writable_fps`
+  false while the replay sat in `top` is not a client fault, which is why the probe sets `fps`
+  first and the control shows the 50-unit check can tell an ignored write from a stuck one.
 
 ---
 
