@@ -126,14 +126,15 @@ Requires `--yes` or interactive confirmation. Cancellation returns exit 1.
 
 ## Wrapper Script Consistency
 
-All wrapper .cmd files use the same pattern:
+All wrapper .cmd files use the same pattern (from `tools\dev_cli.cmd`):
 
+    setlocal
     cd /d "%~dp0\.."         <- project root from script location
-    where py >nul 2>&1       <- test for Windows Py Launcher
-    if %ERRORLEVEL%==0 (     <- py.exe found: use it
-        "%LOCALAPPDATA%\Programs\Python\Python314\python.exe" tools\...py
+    set "RC_PY=%LOCALAPPDATA%\Programs\Python\Python314\python.exe"
+    if exist "%RC_PY%" (     <- canonical interpreter present: use it
+        "%RC_PY%" tools\dev_cli.py %*
     ) else (
-        python tools\...py   <- fallback: python on PATH
+        python tools\dev_cli.py %*   <- fallback: python on PATH
     )
     exit /b %ERRORLEVEL%     <- propagate exit code
 
@@ -143,8 +144,10 @@ Scripts:
   `tools\run_phase2_perf.cmd`
   `tools\bootstrap_env_check.cmd`
 
-No hardcoded absolute Python paths. Resolves `py.exe` (Windows Py Launcher)
-first, then falls back to `python` on PATH.
+Pins the canonical interpreter by absolute path first, then falls back to
+`python` on PATH. Bare `py` is banned: it resolves to a pymanager runtime
+with no third-party packages (tests/test_bare_py_ban.py states why and
+guards it).
 
 ---
 

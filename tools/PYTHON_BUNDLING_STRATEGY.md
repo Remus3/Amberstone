@@ -40,8 +40,12 @@ The Python environment also serves:
     - Python version is not pinned; future Python releases could break things.
     - PATH dependency: python.exe and pythonw.exe must be on PATH.
 
-  Current constraint: This is what Phase 3 Step 3 made portable. All
-  .cmd wrappers now use `py` (Windows Py Launcher) with fallback to `python`.
+  Current constraint: This is what Phase 3 Step 3 made portable. Most .cmd
+  wrappers that run Python (tools\dev_cli.cmd and its pattern) pin
+  %LOCALAPPDATA%\Programs\Python\Python314\python.exe and fall back to
+  `python` on PATH; tools\preflight.cmd runs `python` on PATH and
+  tools\run_phase3_snapshot_regressions.cmd runs the pin with no fallback.
+  Bare `py` is banned (tests/test_bare_py_ban.py states why).
 
 ### Option B: Bundled/Embeddable Python
 
@@ -128,7 +132,8 @@ Option B (embeddable Python) provides:
   2. python-embed/ added to project root (not source-controlled; built at staging time)
   3. start.bat and scripts\restart_clean.bat updated to use %~dp0python-embed\pythonw.exe
      with fallback to PATH pythonw.exe (Option A compatibility)
-  4. .cmd wrappers retain py/python fallback; dev workflow unchanged
+  4. .cmd wrappers keep the pinned Python314 interpreter with a `python`
+     PATH fallback; dev workflow unchanged
   5. pip bootstrapped via get-pip.py; anthropic + Pillow installed in embed Lib/site-packages/
   6. Embedded Python path documented as packaging constraint in DISTRIBUTION_LAYOUT.md
   7. Frozen .ps1 files verified: call python by bare PATH name (not absolute path).

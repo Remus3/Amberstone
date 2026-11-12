@@ -37,7 +37,7 @@
   start.bat                 Primary launch. API key validation + embedded pythonw (Option B) or PATH pythonw (Option A fallback).
   scripts\restart_clean.bat Clean-start. Kills pythonw + clears __pycache__ + relaunches.
   tools/dev_cli.py          Operator CLI. Single command surface for all routine ops.
-  tools/dev_cli.cmd         Windows wrapper for dev_cli.py (py launcher + fallback).
+  tools/dev_cli.cmd         Windows wrapper for dev_cli.py (pinned Python314 + python fallback).
   tools/bootstrap_env_check.py  Pre-flight environment diagnostic.
 
 ### Informational / Background (do not invoke directly for normal ops)
@@ -84,14 +84,15 @@
   Recommended: Python 3.11+ for best performance
 
   Resolution order (dev_cli.cmd and smoke/perf wrappers):
-    1. py.exe  -- Windows Py Launcher (auto-selects version by .python-version or
-                  latest installed; preferred for multi-Python machines)
+    1. %LOCALAPPDATA%\Programs\Python\Python314\python.exe -- the canonical
+       interpreter, pinned by absolute path (used when it exists)
     2. python  -- standard name on PATH (fallback)
+
+  Bare `py` is banned: on this machine it resolves to a pymanager runtime with
+  no third-party packages (reason and guard: tests/test_bare_py_ban.py).
 
   When invoked as `python tools/dev_cli.py`, sys.executable is used directly.
   This is always the most reliable path.
-
-  No hardcoded absolute Python paths remain in any wrapper script.
 
 ### Git
 

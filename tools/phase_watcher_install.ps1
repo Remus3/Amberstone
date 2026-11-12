@@ -114,7 +114,7 @@ try {
 Write-Step "Registering scheduled task $TaskName"
 $Python = "$env:LOCALAPPDATA\Programs\Python\Python314\pythonw.exe"
 if (-not (Test-Path $Python)) {
-    # Fallback to py launcher.
+    # Fallback to pythonw, then python, on PATH (bare py is banned).
     $Python = (Get-Command pythonw -ErrorAction SilentlyContinue).Source
     if (-not $Python) {
         $Python = (Get-Command python -ErrorAction SilentlyContinue).Source

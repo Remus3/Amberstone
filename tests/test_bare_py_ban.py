@@ -24,8 +24,13 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 # The prefix class excludes "." so multi-file commands like
 # "pytest a.py b.py" do not false-positive on the trailing "py" of a
 # previous .py argument (ci.yml multi-file pytest lines are legitimate).
+# The second alternative is the PowerShell call operator (S144-Q-227): "&",
+# then py or py.exe, bare or quoted, then any argument - a parenthesised
+# expression, a "$var\..." string or a bare $variable does not reach the
+# first alternative's argument classes.
 _BARE_PY = re.compile(
     r"""(^|[^\w.-])py(\.exe)?\s+(-m\s|-3|["']?[A-Za-z]:|tools[\\/]|scripts[\\/]|ops[\\/]|[\w.\\/-]+\.py\b)"""
+    r"""|&\s*["']?py(\.exe)?["']?\s+\S"""
 )
 
 _MANDATE = (
@@ -58,6 +63,11 @@ _ALLOWLIST = (
     "ops/audit/P0_WORKMAP.md",   # P0 audit workmap - quotes the banned pattern by design
     "tests/test_precommit_gate.py",   # characterization fixtures - bare py IS the tested input
     "tests/test_truth_gate.py",       # incident-characterization fixture + docstring
+    # S144-Q-227: the call-operator alternative reaches these on purpose.
+    "tests/test_command_docs_suite_gate.py",        # call-operator fixtures - the tested input
+    "tests/test_xdist_suite_fragments_s144q33.py",  # call-operator fixtures - the tested input
+    "tests/test_p2w4_tools_g.py",    # quotes the banned pattern by design
+    "ops/audit/P2_FINDINGS.md",      # quotes the banned pattern by design
     "_scratch/**",               # untracked scratch; sweep/probe tooling carries the pattern
 )
 
@@ -106,3 +116,34 @@ def test_no_bare_py_launcher_on_tracked_surfaces():
         f"{_MANDATE}\n"
         f"{len(offenders)} bare-py occurrence(s):\n" + "\n".join(offenders)
     )
+
+
+# S144-Q-227 (S144-R-44 (a)): the PowerShell call operator. Each shape below
+# runs bare py from a .ps1 and passed the ban before the call-operator
+# alternative was added; the negatives are lines the widened pattern must
+# still leave alone (a markdown table cell, a multi-file pytest line, the
+# call operator on python / pyw).
+_CALL_OPERATOR_SHAPES = (
+    r'& py (Join-Path $root "tools\x.py")',
+    r'& py "$root\tools\x.py"',
+    "& py $script",
+    r'& "py" tools\x.py',
+    '& py.exe (Join-Path $root "x.py")',
+)
+
+_CALL_OPERATOR_NEGATIVES = (
+    "| 50 py (25 + 25) +",
+    "pytest a.py b.py",
+    "& python x.py",
+    "& pyw x",
+)
+
+
+def test_call_operator_shapes_are_banned():
+    missed = [s for s in _CALL_OPERATOR_SHAPES if not _BARE_PY.search(s)]
+    assert not missed, f"call-operator bare py not caught: {missed}"
+
+
+def test_call_operator_negatives_stay_clean():
+    hit = [s for s in _CALL_OPERATOR_NEGATIVES if _BARE_PY.search(s)]
+    assert not hit, f"widened pattern over-matches: {hit}"
