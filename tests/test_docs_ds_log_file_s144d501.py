@@ -38,7 +38,12 @@ hand list:
     (S144-D-508); main.py starts it once, on logs/, with every policy knob
     at the default the row states (S144-D-509), and both sweep loops, run
     for real, hand prune that policy and wait the hourly interval
-    (S144-D-510).
+    (S144-D-510);
+  * the reaper protects a DS-named file a handler on a NON-root logger holds
+    (it protects no fewer than its handlers hold), the handler snapshot both
+    sides of that equality read is taken once under logging's module lock,
+    and importing the reaper opens no handler on the DS log or its backups
+    (S144-D-511).
 
 ASCII only.
 """
@@ -806,39 +811,98 @@ def _module_imports(path: Path) -> set[str]:
     return names
 
 
+def _handler_files() -> set[Path]:
+    """Files this process's logging handlers hold, read with the reaper's tolerance.
+
+    S144-D-511 (c): mirrors _protected_paths' AttributeError / RuntimeError
+    guard on the logger dict and its OSError guard on resolve, so the equality
+    below compares like with like instead of erroring where the reaper skips.
+    """
+    import logging
+
+    held: set[Path] = set()
+    loggers: list = [logging.getLogger()]
+    try:
+        loggers.extend(logging.Logger.manager.loggerDict.values())
+    except (AttributeError, RuntimeError):
+        pass
+    for lg in loggers:
+        for h in list(getattr(lg, "handlers", ()) or ()):
+            base = getattr(h, "baseFilename", None)
+            if not base:
+                continue
+            try:
+                held.add(Path(base).resolve())
+            except OSError:
+                continue
+    return held
+
+
 def test_reaper_protects_only_its_own_process_handlers(tmp_path: Path) -> None:
     import logging
+    import threading
 
     logs = tmp_path / "logs"
     logs.mkdir()
-    ds_log = logs / Path(_default_rel()).name
+    ds_name = Path(_default_rel()).name
+    ds_log = logs / ds_name
     own_log = logs / "rc_own.log"
+    # S144-D-511 (a): a DS-NAMED file a handler on a NON-root logger holds, in
+    # a directory of its own so the plain-open stand-in below stays unheld. A
+    # reaper that skipped DS-named files, or read the root logger only, would
+    # protect fewer files than its handlers hold and still pass the equality
+    # whenever no such handler happened to exist in the process.
+    rc_side = tmp_path / "rc_side"
+    rc_side.mkdir()
+    ds_named = [rc_side / ds_name, rc_side / f"{ds_name}.1"]
+    named_handlers = [logging.FileHandler(p, encoding="utf-8") for p in ds_named]
+    # The real DS path and a backup too: a reaper that skips exactly
+    # server._LOG_FILE fails here, and the real-path line below then compares
+    # two True values, not two False ones (verifier round 1 of cycle 1048).
+    # tests/conftest.py moves every FileHandler built under logs/ into tmp, so
+    # baseFilename (the one attribute the reaper reads, and the one
+    # log_setup's daily handler rewrites in place) is set after construction;
+    # delay=True means no stream is ever opened and nothing is created.
+    real_named = [server._LOG_FILE, server._LOG_FILE.with_name(f"{ds_name}.1")]
+    for p in real_named:
+        h = logging.FileHandler(rc_side / "unused.log", encoding="utf-8", delay=True)
+        h.baseFilename = str(p)
+        named_handlers.append(h)
+    ds_named += real_named
+    child = logging.getLogger("s144d511.rc_side.child")
     # A plain open() handle stands in for the DS process's handler: RC's
     # process holds the file, but no logging handler of RC's names it.
     held = ds_log.open("a", encoding="utf-8")
     handler = logging.FileHandler(own_log, encoding="utf-8")
     logging.getLogger().addHandler(handler)
+    for h in named_handlers:
+        child.addHandler(h)
     try:
-        protected = log_retention._protected_paths()
+        # S144-D-511 (c): one snapshot under logging's module lock feeds both
+        # sides; addHandler / removeHandler take the same lock, so no other
+        # thread can change the handler set between the two reads.
+        assert isinstance(logging._lock, type(threading.RLock()))
+        with logging._lock:
+            protected = log_retention._protected_paths()
+            held_by_handlers = _handler_files()
         candidates = {p.resolve() for p in log_retention._candidates(logs)}
         assert own_log.resolve() in protected, "positive control: own handler not protected"
+        for p in ds_named:
+            assert p.resolve() in held_by_handlers, f"control: {p.name} handler not seen"
+            assert p.resolve() in protected, f"{p.name} on a non-root handler is not protected"
         assert ds_log.resolve() not in protected
         assert ds_log.resolve() in candidates
         # The set is exactly what this process's handlers hold, nothing named
         # by hand: an added DS path (the real logs/daemon_slayer.log, or a
         # glob of its backups) is protected only while a handler here holds
         # it (S144-D-510 b, verifier round 1 of cycle 1047).
-        held_by_handlers = set()
-        loggers = [logging.getLogger(), *logging.Logger.manager.loggerDict.values()]
-        for lg in loggers:
-            for h in getattr(lg, "handlers", None) or ():
-                base = getattr(h, "baseFilename", None)
-                if base:
-                    held_by_handlers.add(Path(base).resolve())
         assert protected == held_by_handlers, protected ^ held_by_handlers
         real_ds_log = server._LOG_FILE.resolve()
         assert (real_ds_log in protected) == (real_ds_log in held_by_handlers)
     finally:
+        for h in named_handlers:
+            child.removeHandler(h)
+            h.close()
         logging.getLogger().removeHandler(handler)
         handler.close()
         held.close()
@@ -962,6 +1026,65 @@ def _ds_processes_load_the_reaper() -> bool:
     lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("LOADED=")]
     assert proc.returncode == 0 and len(lines) == 1, (proc.returncode, proc.stderr[-2000:])
     return lines[0] == "LOADED=True"
+
+
+# S144-D-511 (b): the "protects only the handlers open in RC's own process"
+# claim also needs RC's side to open none on the DS log. A module-level
+# FileHandler in core/log_retention.py (attached to a logger or merely kept
+# alive) would hold logs/daemon_slayer.log in RC and pin it. A fresh process
+# imports the reaper alone and lists every live logging.Handler object, so an
+# unattached handler is seen too, not only those on a logger.
+_IMPORT_PROBE = (
+    "import gc, json, logging\n"
+    "import core.log_retention as lr\n"
+    "hs = [o for o in gc.get_objects() if isinstance(o, logging.Handler)]\n"
+    "print('PROBE=' + json.dumps({\n"
+    "    'handlers': len(hs),\n"
+    "    'files': [str(o.baseFilename) for o in hs if getattr(o, 'baseFilename', None)],\n"
+    "    'protected': [str(p) for p in lr._protected_paths()],\n"
+    "}))\n"
+)
+
+
+def _reaper_import_probe() -> dict:
+    import json
+    import os
+    import subprocess
+    import sys
+
+    # The suite's guard points server.LOG_FILE_ENV at a temp file; RC runs
+    # without it, so the probe does too. Inherited, it would steer an
+    # import-time install_file_log() into tmp and hide the pin (verifier
+    # round 1 of cycle 1048).
+    env = {k: v for k, v in os.environ.items() if k.upper() != server.LOG_FILE_ENV.upper()}
+    proc = subprocess.run(
+        [sys.executable, "-c", _IMPORT_PROBE],
+        cwd=_ROOT, capture_output=True, text=True, timeout=120, env=env,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("PROBE=")]
+    assert proc.returncode == 0 and len(lines) == 1, (proc.returncode, proc.stderr[-2000:])
+    return json.loads(lines[0][len("PROBE="):])
+
+
+def _is_ds_log_or_backup(path: Path) -> bool:
+    ds = server._LOG_FILE.resolve()
+    p = path.resolve()
+    return p == ds or (p.parent == ds.parent and p.name.startswith(ds.name + "."))
+
+
+def test_importing_the_reaper_opens_no_handler_on_the_ds_log() -> None:
+    ds = server._LOG_FILE
+    assert _is_ds_log_or_backup(ds) and _is_ds_log_or_backup(ds.with_name(ds.name + ".3"))
+    assert not _is_ds_log_or_backup(ds.with_name("daemon_slayer_startup.log"))
+    probe = _reaper_import_probe()
+    # Positive control: the scan sees handler objects (logging.lastResort at
+    # least), so an empty answer cannot pass for a clean one.
+    assert probe["handlers"] >= 1, probe
+    opened = [f for f in probe["files"] if _is_ds_log_or_backup(Path(f))]
+    assert not opened, f"importing core.log_retention opens {opened}"
+    pinned = [f for f in probe["protected"] if _is_ds_log_or_backup(Path(f))]
+    assert not pinned, f"a fresh reaper protects {pinned}"
 
 
 # S144-D-509: the engine row's "hourly", "14-day" and "100 MB cap" are the
