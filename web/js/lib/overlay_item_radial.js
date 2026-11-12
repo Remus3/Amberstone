@@ -29,6 +29,12 @@
 // "item-radial"), so the item card (overlay_tooltip.js) hides at once and
 // shows nothing while the ring is open. Pin:
 // tests/snapshot_panels/test_item_tooltip_under_ring.py.
+//
+// S144-U-367: a BUILD-pane repaint under an open ring builds every icon anew
+// with aria-expanded "false"; the pane then calls syncRadialAnchor, which
+// hands the ring the new icon of its own item (never the icon now at its old
+// position: another item) and marks it "true". Pin:
+// tests/snapshot_panels/test_item_radial_expanded_across_repaint.py.
 
 import {
   buildEarlier, buildLater, deferItem, keepItem, silenceItem,
@@ -306,6 +312,24 @@ export function restoreRadialFocus(root, key) {
   const els = Array.from(root.querySelectorAll(_RADIAL_SEL));
   const i = radialRestoreIndex(els.map((el) => el.getAttribute("data-radial-item")), key);
   if (i >= 0) els[i].focus({ preventScroll: true });
+}
+
+// S144-U-367: after the BUILD pane repaints under an open ring, the icon of
+// the ring's item under ``root`` becomes its anchor and says aria-expanded
+// "true" (installItemRadial built it "false"), so the close resets it and a
+// keyboard close focuses it. Only the SAME item's icon: when the item left
+// the row no icon claims the ring, and the close falls back by position as
+// before. A no-op while the ring is shut or its anchor is still in the page.
+export function syncRadialAnchor(root) {
+  if (!root || !_isOpen() || !_anchorKey) return;
+  if (_anchor && _anchor.isConnected) return;
+  const id = String(_anchorKey.id);
+  const el = Array.from(root.querySelectorAll(_RADIAL_SEL))
+    .find((e) => e.getAttribute("data-radial-item") === id);
+  if (!el) return;
+  _anchor = el;
+  _anchorKey = _keyOf(el, document);
+  el.setAttribute("aria-expanded", "true");
 }
 
 // Wire the radial onto one build-module icon cell. onAction(action, itemId) is

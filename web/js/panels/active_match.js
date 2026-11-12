@@ -20,7 +20,7 @@ import {
 } from '../lib/items_index.js';
 import { scorerUnit } from '../lib/scorer_units.js';
 import { installItemTooltip } from '../lib/overlay_tooltip.js';
-import { installItemRadial, radialFocusKey, restoreRadialFocus } from '../lib/overlay_item_radial.js';
+import { installItemRadial, radialFocusKey, restoreRadialFocus, syncRadialAnchor } from '../lib/overlay_item_radial.js';
 import { tftHpBand } from '../lib/overlay_tft.js';
 import { applyItemOverrides, filterSilenced, clearItemOverrides } from '../lib/item_overrides.js';
 import { renderThreatDonut } from './threat_donut.js';
@@ -1033,6 +1033,9 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
     build.appendChild(mod);
     if (shaperFocus) restoreShaperFocus(shaperRow, shaperFocus);
     if (itemFocus) restoreRadialFocus(build, itemFocus);
+    // S144-U-367: an open ring's item icon was rebuilt aria-expanded "false";
+    // hand the ring its new icon so it says "true" again.
+    syncRadialAnchor(build);
   }
   // OWNED text row removed on the overlay (operator 2026-06-30: not needed -
   // the per-icon OWNED overlay badge + sort-left already convey ownership).
