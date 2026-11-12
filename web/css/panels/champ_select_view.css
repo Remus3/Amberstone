@@ -319,18 +319,28 @@
   font-size: var(--fs-sm);
   font-weight: 800;
   letter-spacing: 0.6px;
-  color: #d4f8de;
-  background: #0a2014;
-  border: 2px solid #2c6a3c;
+  /* S144-U-338: theme tokens, in each theme's own --good hue, instead of
+   * one raw #d4f8de / #0a2014 / #2c6a3c palette on every theme. The fill
+   * sits barely above the card (var(--surface)), so the border is the
+   * button's edge: 60% is the lowest 5-point mix step reaching the WCAG
+   * 1.4.11 3:1 floor on the card on all six themes (3.21 - 3.73:1; the raw
+   * green read 2.71 - 2.98:1). The fill is the selected-fill tint of
+   * S144-U-329. Pinned by
+   * tests/snapshot_panels/test_champ_select_lock_button_palette.py. */
+  color: var(--text);
+  background: color-mix(in oklab, var(--good) 16%, var(--surface-2));
+  border: 2px solid color-mix(in oklab, var(--good) 60%, var(--surface));
   border-radius: var(--panel-radius-sm);
   cursor: pointer;
   transition: 0.15s;
   text-transform: uppercase;
 }
+/* S144-U-338: the hover lifts the fill one surface tier and the border to
+ * the full var(--good); the label stays var(--text), AA on the hover fill
+ * (6.90 - 10.29:1), instead of a raw #44ff88 on a #0d2c1a fill. */
 .csv-lock-btn:hover {
-  border-color: #44ff88;
-  color: #44ff88;
-  background: #0d2c1a;
+  border-color: var(--good);
+  background: color-mix(in oklab, var(--good) 24%, var(--surface-3));
 }
 /* RM-1138: the click hold is aria-disabled (keeps keyboard focus). */
 .csv-lock-btn[disabled],

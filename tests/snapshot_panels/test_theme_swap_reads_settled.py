@@ -429,6 +429,18 @@ with no row here (the inventory test below was red from cycle 318):
     keyboard-focused entry's ring. Its opener adds the same init sheet;
     nothing it reads transitions at those reads even with the sheet dropped
     (after its 300 ms wait), so the sheet is belt and braces, not a fix.
+Audit (2026-11-11, s144 uiux cycle 334, S144-U-338, the same detector):
+  - test_champ_select_lock_button_focus: the 2026-10-30 verdict "settled at
+    boot and across swaps" no longer holds for the swaps. #csv-lock-btn
+    now paints theme tokens (var(--text), var(--good) tints), so an in-page
+    swap DOES transition its colour, background and border ("transition:
+    0.15s", all properties). Still settled: it boot-stamps (?theme=) and
+    never swaps in-page, and both its reads await getAnimations().finished.
+  - test_champ_select_lock_button_palette (new, imports the focus module's
+    opener, so the inventory regex does not list it): boot-stamped, never
+    swaps in-page; it reads the button at rest and under a real hover,
+    which DOES transition background and border colour; settled only
+    because its read awaits getAnimations().finished before reading.
 This module pins all eighty-one verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
@@ -887,8 +899,10 @@ def test_boot_theme_reads_are_settled(mock_server, pw_browser, what, theme):
 
 @pytest.mark.parametrize("theme", _THEMES)
 def test_lock_button_reads_wait_out_its_transition(mock_server, pw_browser, theme):
-    # #csv-lock-btn is settled at boot and across swaps, but its box-shadow
-    # DOES transition on focus, so its reads must await the transition.
+    # #csv-lock-btn is settled at boot, but its box-shadow DOES transition on
+    # focus, and since S144-U-338 (theme tokens) its colours DO transition on
+    # an in-page swap and its fill and border on hover. Neither lock module
+    # swaps in-page, and every read awaits the transitions.
     ctx, page, _errors = _lock_open(mock_server, pw_browser, "sr", theme)
     try:
         assert page.evaluate(
@@ -896,7 +910,9 @@ def test_lock_button_reads_wait_out_its_transition(mock_server, pw_browser, them
         ) == theme, f"booted on the wrong theme, not {theme}"
         page.keyboard.press("Shift")
         _check(page, _LOCK_BTN, False, f"lock button/{theme}", themes=[theme])
-        _check(page, _LOCK_BTN, False, f"lock button/{theme} swaps")
+        swaps = page.evaluate(
+            _RUNNING, [_LOCK_BTN, [t for t in _THEMES if t != theme], False]
+        )
         got = page.evaluate(_RUNNING, [_LOCK_BTN, [theme], True])
     finally:
         _close(ctx, page)
@@ -905,12 +921,23 @@ def test_lock_button_reads_wait_out_its_transition(mock_server, pw_browser, them
         f"{theme}: the LOCK IN focus transition is gone - re-audit "
         f"test_champ_select_lock_button_focus and update the verdict: {got}"
     )
-    src = (_HERE / "test_champ_select_lock_button_focus.py").read_text(
-        encoding="utf-8"
+    assert any("border-top-color" in r for r in swaps["running"]), (
+        f"{theme}: an in-page swap no longer transitions LOCK IN - re-audit "
+        f"the S144-U-338 verdict: {swaps}"
     )
-    assert "await Promise.allSettled(as.map((a) => a.finished));" in src, (
-        "the focused-ring read no longer waits out the box-shadow transition"
+    swap_in_page = re.compile(
+        r"dataset\.theme\s*=(?!=)|Attribute\(['\"]data-theme"
     )
+    for name in ("test_champ_select_lock_button_focus.py",
+                 "test_champ_select_lock_button_palette.py"):
+        src = (_HERE / name).read_text(encoding="utf-8")
+        assert not swap_in_page.search(src), (
+            f"{name} now swaps the theme in-page, over the LOCK IN colour "
+            "transition - add the transitions-off sheet to its opener"
+        )
+        assert "await Promise.allSettled(as.map((a) => a.finished));" in src, (
+            f"{name}: a LOCK IN read no longer waits out its transition"
+        )
     assert "await Promise.allSettled(as.map((x) => x.finished));" in (
         _LOCK_READ_BTN
     ), "the pending-lock read no longer waits out the transition"
