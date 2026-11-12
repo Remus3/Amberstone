@@ -70,6 +70,11 @@ Failure modes:
          so there is no next slot to rank. An expected terminal state, NOT
          an error - it is cached like any success (see Don't-redo below).
   - 503  rank_items / DataSnapshot import or compute fails.
+  - 500  fixed ``{"ok": false, "error": "ds-relscore failed - see logs"}``
+         when the payload holds a non-finite number (an overflowing
+         score_pct, a non-finite resolved resist) or a non-JSON value (every
+         reply is dumped with ``allow_nan=False``, S144-R-37); such a payload
+         is never cached.
 
   A ranker row whose delta_dps is not finite (NaN / inf) is dropped before
   the bar is built (S144-T-680): ``json.dumps`` would emit a bare ``NaN``
@@ -354,10 +359,10 @@ def _send_client_error(h, public: str) -> None:
     """400 with a fixed text; DEBUG only, since a caller's mistake is not a
     fault worth a WARNING on every poll (S144-T-680)."""
     log.debug("api/ds-relscore rejected: %s", public)
-    h._send(400, json.dumps({
+    h._send(400, _dumps({
         "ok":    False,
         "error": public,
-    }).encode("utf-8"), "application/json")
+    }), "application/json")
 
 
 def _serve_ds_relscore(h) -> None:
@@ -367,20 +372,20 @@ def _serve_ds_relscore(h) -> None:
         qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
         champion = (qs.get("champion") or [""])[0].strip()
         if not champion:
-            h._send(400, json.dumps({
+            h._send(400, _dumps({
                 "ok":    False,
                 "error": "champion param required",
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
         mode = (qs.get("mode") or ["SR"])[0].strip().upper() or "SR"
         if mode not in _SUPPORTED_MODES:
-            h._send(400, json.dumps({
+            h._send(400, _dumps({
                 "ok":    False,
                 # RM-1330: a fixed line, never the caller's value.
                 "error": "unsupported mode",
                 "supported": list(_SUPPORTED_MODES),
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
         raw_items = _parse_item_list((qs.get("items") or [""])[0].strip())
@@ -398,8 +403,7 @@ def _serve_ds_relscore(h) -> None:
                 payload = dict(cached[1])
                 payload["cached"] = True
                 payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
+                h._send(200, _dumps(payload), "application/json")
                 return
 
         try:
@@ -409,25 +413,30 @@ def _serve_ds_relscore(h) -> None:
             return
         except ImportError as exc:
             log.warning("api/ds-relscore import: %s", exc)
-            h._send(503, json.dumps({
+            h._send(503, _dumps({
                 "ok":    False,
                 "error": "DS engine unavailable",
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
         except Exception as exc:  # noqa: BLE001
             log.warning("api/ds-relscore compute: %s", exc)
-            h._send(503, json.dumps({
+            h._send(503, _dumps({
                 "ok":    False,
                 "error": "DS engine compute failed",
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
+        # S144-R-37: serialise BEFORE caching. An overflowing score_pct (a
+        # subnormal top delta) or a non-finite resolved resist raises here,
+        # into the outer guard's fixed 500, and is never cached - a strict
+        # dump at the send alone would have replayed that 500 on every hit
+        # for the TTL.
+        reply = dict(payload)
+        reply["cached"] = False
+        reply["elapsed_ms"] = int((time.time() - t0) * 1000)
+        raw = _dumps(reply)
         _cache_put(key, now, payload)
-
-        payload["cached"] = False
-        payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-        h._send(200, json.dumps(payload).encode("utf-8"),
-                "application/json")
+        h._send(200, raw, "application/json")
 
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause
@@ -437,6 +446,14 @@ def _serve_ds_relscore(h) -> None:
                        fields={"ok": False})
         except Exception:  # noqa: BLE001
             pass
+
+
+def _dumps(body: dict) -> bytes:
+    """Encode a reply strictly (S144-R-37): ``allow_nan=False``, so a
+    non-finite number raises ValueError instead of emitting a bare
+    ``NaN`` / ``Infinity`` token that the browser's JSON.parse rejects.
+    Finite bodies encode byte-identically to the permissive default."""
+    return json.dumps(body, allow_nan=False).encode("utf-8")
 
 
 def _reset_caches() -> None:
