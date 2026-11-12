@@ -87,6 +87,10 @@ const DASH = "-";
 // Match TFT strip's words, S144-U-383) and the name of the vitals head clock.
 const NOT_AVAILABLE = "not available";
 const CLOCK_WORDS = "game clock";
+// S144-U-388: what the board and lobby head slots say when their count or the
+// round file's age is the "-" placeholder.
+const BOARD_UNKNOWN_WORDS = "unit count " + NOT_AVAILABLE;
+const AGE_UNKNOWN_WORDS = "update time " + NOT_AVAILABLE;
 
 // HP bands for the vitals cell and the lobby chips. Red is the doctrine's ONE
 // emergency pop-out.
@@ -251,9 +255,10 @@ export function isTftState(st) {
  * @param {object} st - /api/state (mode_key, liveclient, coach).
  * @returns {{active:boolean, source:string, time:string, asOf:string,
  *   vitals:{key:string,label:string,text:string,major:boolean,band:string}[],
- *   board:{count:string, head:string, units:{name:string,star:number}[],
- *     overflow:number},
- *   lobby:null|{text:string,alive:boolean,band:string,label:string}[]}}
+ *   board:{count:string, head:string, words:string,
+ *     units:{name:string,star:number}[], overflow:number},
+ *   lobby:null|{text:string,alive:boolean,band:string,label:string}[],
+ *   lobbyWords:string}}
  */
 export function tftOverlayModel(st) {
   const s = _obj(st);
@@ -304,9 +309,14 @@ export function tftOverlayModel(st) {
   const known = all.length > 0 || place !== null;
   const size = firstIn([lc.board_size, c.board_size], 0, 40);
   let count = DASH;
+  // S144-U-388: the count as a screen reader hears it ("9 of 9 units" for
+  // the painted "9/9", the level being the unit cap; "7 units"; "1 unit").
+  let words = BOARD_UNKNOWN_WORDS;
   if (known) {
     const n = all.length || (size !== null ? size : 0);
     count = level !== null ? `${n}/${level}` : String(n);
+    const noun = Math.max(n, level !== null ? level : n) === 1 ? "unit" : "units";
+    words = level !== null ? `${n} of ${level} ${noun}` : `${n} ${noun}`;
   }
   let units = all.slice(0, BOARD_SLOTS);
   let overflow = 0;
@@ -319,6 +329,7 @@ export function tftOverlayModel(st) {
   // the round file's age (RM-953). An unknown board gets no age.
   const asOf = _asOf(lc, c, source);
   const head = asOf && count !== DASH ? `${count} - ${asOf}` : count;
+  if (asOf && count !== DASH) words = `${words}, ${asOf}`;
 
   return {
     active,
@@ -326,8 +337,9 @@ export function tftOverlayModel(st) {
     time: d(time),
     asOf,
     vitals,
-    board: { count, head, units, overflow },
+    board: { count, head, words, units, overflow },
     lobby: _lobby(lc, c),
+    lobbyWords: asOf || AGE_UNKNOWN_WORDS,
   };
 }
 
@@ -584,7 +596,12 @@ function _buildHud(doc, body) {
 function _buildBoard(doc, body) {
   const head = _el(doc, "div", "ovt-head");
   head.appendChild(_el(doc, "span", "ovt-title", "Board"));
-  head.appendChild(_el(doc, "span", "ovt-time", DASH));
+  // S144-U-388: the count is painted bare ("9/9", "-"); a screen reader hears
+  // the hidden words beside it ("9 of 9 units" / "unit count not available").
+  head.appendChild(_el(doc, "span", "ovt-sr", BOARD_UNKNOWN_WORDS));
+  const count = _el(doc, "span", "ovt-time", DASH);
+  count.setAttribute("aria-hidden", "true");
+  head.appendChild(count);
   body.appendChild(head);
   // RM-951: the chip grids are lists, so each chip's aria-label is read (a
   // label on a bare div, role generic, is prohibited and dropped).
@@ -612,8 +629,12 @@ function _buildLobby(doc, body) {
   // the round file's age (RM-953); "-" when the payload carries none,
   // like the vitals clock and the board count, so the head keeps its height
   // (measured: 18px with an empty slot, 21px with the clock) and the field
-  // never reflows when the age lands or clears
-  head.appendChild(_el(doc, "span", "ovt-time", DASH));
+  // never reflows when the age lands or clears. S144-U-388: painted bare, read
+  // through the hidden words beside it ("update time not available").
+  head.appendChild(_el(doc, "span", "ovt-sr", AGE_UNKNOWN_WORDS));
+  const age = _el(doc, "span", "ovt-time", DASH);
+  age.setAttribute("aria-hidden", "true");
+  head.appendChild(age);
   body.appendChild(head);
   const grid = _el(doc, "div", "ovt-opps");
   grid.setAttribute("role", "list");
@@ -650,7 +671,9 @@ function _renderHud(el, m) {
 function _renderBoard(el, m) {
   const b = _body(el);
   _setText(b.querySelector(".ovt-time"), m.board.head);
+  _setText(b.querySelector(".ovt-head > .ovt-sr"), m.board.words);
   const slots = b.querySelectorAll(".ovt-unit");
+  let filled = false;
   for (let i = 0; i < slots.length; i += 1) {
     const slot = slots[i];
     const name = slot.querySelector(".ovt-unit-name");
@@ -674,7 +697,11 @@ function _renderBoard(el, m) {
     _setAttr(slot, "aria-label", u ? `${u.name}, ${u.star} star` : "");
     // an empty geometry slot leaves the list (RM-951)
     _setAttr(slot, "aria-hidden", text ? "" : "true");
+    if (text) filled = true;
   }
+  // S144-U-388: with every slot empty the list itself leaves the tree, so an
+  // unknown or empty board is never read as an empty list.
+  _setAttr(b.querySelector(".ovt-units"), "aria-hidden", filled ? "" : "true");
   el.setAttribute("aria-label", "TFT board");
 }
 
@@ -683,6 +710,7 @@ function _renderLobby(el, m) {
   const cells = b.querySelectorAll(".ovt-opp");
   const rows = m.lobby || [];
   _setText(b.querySelector(".ovt-time"), m.asOf || DASH);
+  _setText(b.querySelector(".ovt-head > .ovt-sr"), m.lobbyWords);
   for (let i = 0; i < cells.length; i += 1) {
     const r = rows[i];
     _setText(cells[i], r ? r.text : DASH);
