@@ -2605,6 +2605,15 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .history-session-row.active, .history-match-row.active {
   border-color: var(--info); background: var(--info-soft);
 }
+/* S144-U-342: a session row is a keyboard control (role=button,
+ * main.js _historyFetchAndRender); its focus cue is the match rows' ring
+ * (S144-U-98): a 2px --accent outline at a 1px offset reaches 3px, inside
+ * the 4px gap of the list, and leaves the picked row's --info fill as is.
+ * Pinned by tests/snapshot_panels/test_history_session_row_keyboard.py. */
+.history-session-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 /* KDA + duration cells in a match row are the .dim spans; keep their
  * digits aligned down the column. */
 .history-match-row .dim { font-variant-numeric: tabular-nums; }

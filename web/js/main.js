@@ -2200,6 +2200,17 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const losses = ms.filter((m) => _historyResult(m) === "loss").length;
     return { wins, losses, label: (wins + losses) ? `${wins}W-${losses}L` : "" };
   }
+  // S144-U-342: the one owner of a History session row's picked state - the
+  // .active highlight and aria-pressed move together on every path that
+  // picks a session (click, Enter / Space, the Home deep-links, a repaint).
+  function _historyMarkSessionRow(ul, idx) {
+    if (!ul) return;
+    ul.querySelectorAll(".history-session-row").forEach((r) => {
+      const on = String(r.dataset.sessionIdx) === String(idx);
+      r.classList.toggle("active", on);
+      r.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
   // S144-U-211: a History fetch that fails (an HTTP error, a rejected
   // fetch, a body that is not JSON, a reply with no sessions array) says
   // the sessions did not load. An HTTP error used to return without
@@ -2259,11 +2270,21 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         set("history-session-count", (d.sessions || []).length + " session" + ((d.sessions||[]).length===1?"":"s"));
         const ul = document.getElementById("history-session-list");
         if (ul) {
+          // S144-U-342: a reply landing while keyboard focus is on a
+          // session row (a scope picked, then Tab into the list before the
+          // reply) would throw focus to <body> with the rebuild. Capture a
+          // stable key - the session date, else the position - and re-focus
+          // the rebuilt row; focus outside the list is never taken.
+          const ae = document.activeElement;
+          const refocus = (ae && ae.parentElement === ul && ae.classList.contains("history-session-row"))
+            ? { date: ae.dataset.sessionDate || "", idx: ae.dataset.sessionIdx }
+            : null;
           ul.innerHTML = "";
           (d.sessions || []).forEach((s, idx) => {
             const li = document.createElement("li");
             li.className = "history-session-row";
             li.dataset.sessionIdx = idx;
+            li.dataset.sessionDate = String(s.date || "");
             // OQ8: W-L chip (empty label when the session has no decided
             // matches - the span is simply omitted, no 0W-0L noise).
             const wl = _sessionWL(s);
@@ -2273,18 +2294,43 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
                 : "") +
               `<span class="dim">${escapeHtml(s.games)}g</span>` +
               `<span class="dim" style="margin-left:8px">${escapeHtml(s.duration_label || "")}</span>`;
-            li.addEventListener("click", () => {
+            // S144-U-342: a session row is a keyboard control. It was a
+            // click-only <li> (pointer cursor, hover border, no role, no
+            // tabindex), so from the keyboard no session could be picked
+            // and the MATCHES card stayed on SELECT A SESSION. Named by the
+            // visible date first, then the W-L, game count and duration.
+            const nGames = String(s.games == null ? "" : s.games);
+            li.setAttribute("role", "button");
+            li.setAttribute("tabindex", "0");
+            li.setAttribute("aria-pressed", "false");
+            li.setAttribute("aria-label",
+              `${String(s.date || "")}, ${wl.label ? wl.label + ", " : ""}` +
+              `${nGames} ${nGames === "1" ? "game" : "games"}` +
+              `${s.duration_label ? ", " + String(s.duration_label) : ""} - show its matches`);
+            const pick = () => {
               _HISTORY.selectedSession = idx;
-              ul.querySelectorAll(".history-session-row").forEach((r) => r.classList.remove("active"));
-              li.classList.add("active");
+              _historyMarkSessionRow(ul, idx);
               _historyRenderMatches(s);
               const head = document.getElementById("history-detail-head");
               const wlLabel = _sessionWL(s).label;
               if (head) head.textContent = `MATCHES · ${s.date} · ${s.games}g${wlLabel ? " · " + wlLabel : ""}`;
+            };
+            li.addEventListener("click", pick);
+            li.addEventListener("keydown", (e) => {
+              if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
             });
             ul.appendChild(li);
           });
           if (!ul.children.length) ul.innerHTML = '<li class="home-empty">no sessions in scope</li>';
+          // The session the MATCHES card goes on showing (_historyApplyFilters
+          // re-renders the kept selectedSession) stays the pressed row.
+          _historyMarkSessionRow(ul, _HISTORY.selectedSession);
+          if (refocus) {
+            const rows = Array.from(ul.querySelectorAll(".history-session-row"));
+            const back = rows.find((r) => refocus.date && r.dataset.sessionDate === refocus.date)
+              || rows[Math.min(Number(refocus.idx) || 0, rows.length - 1)];
+            if (back) { try { back.focus({ preventScroll: true }); } catch (_) {} }
+          }
         }
         // Season stats panel. R30 page-5 design review: cache the whole-scope
         // stats so the filtered-aggregate view (_historyApplyFilters) can
@@ -2321,9 +2367,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           if (targetIdx >= 0) {
             const session = sessions[targetIdx];
             _HISTORY.selectedSession = targetIdx;
-            ul.querySelectorAll(".history-session-row").forEach((r) => r.classList.remove("active"));
-            const sessionRow = ul.querySelector(`[data-session-idx="${targetIdx}"]`);
-            if (sessionRow) sessionRow.classList.add("active");
+            _historyMarkSessionRow(ul, targetIdx);
             _historyRenderMatches(session);
             const head = document.getElementById("history-detail-head");
             const wlLabel = _sessionWL(session).label;
@@ -2361,9 +2405,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           if (targetIdx >= 0) {
             const session = sessions[targetIdx];
             _HISTORY.selectedSession = targetIdx;
-            ul.querySelectorAll(".history-session-row").forEach((r) => r.classList.remove("active"));
-            const sessionRow = ul.querySelector(`[data-session-idx="${targetIdx}"]`);
-            if (sessionRow) sessionRow.classList.add("active");
+            _historyMarkSessionRow(ul, targetIdx);
             _historyRenderMatches(session);
             const head = document.getElementById("history-detail-head");
             const wlLabel = _sessionWL(session).label;
