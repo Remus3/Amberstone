@@ -237,37 +237,32 @@ def _count_use_lines(tree: ast.Module, counts: set[str], modules: set[str]) -> l
     ``["COUNT"]`` key on ``vars(<module>)``, ``<module>.__dict__`` or a function's ``__globals__`` is a read too.
     S144-Q-216: so is ``.get("COUNT", ...)`` on any of those three namespaces.
     """
-    lines = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in counts:
-            lines.append(node.lineno)
-        elif isinstance(node, ast.Attribute) and node.attr == "COUNT" and _is_helper_expr(node.value, modules):
-            lines.append(node.lineno)
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "getattr"
-            and len(node.args) >= 2
-            and _is_helper_expr(node.args[0], modules)
-            and _is_constant(node.args[1], {"COUNT"})
-        ):
-            lines.append(node.lineno)
-        elif (
-            isinstance(node, ast.Subscript)
-            and _is_constant(node.slice, {"COUNT"})
-            and _is_namespace_of_helper(node.value, modules)
-        ):
-            lines.append(node.lineno)
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "get"
-            and bool(node.args)
-            and _is_constant(node.args[0], {"COUNT"})
-            and _is_namespace_of_helper(node.func.value, modules)
-        ):
-            lines.append(node.lineno)
-    return sorted(lines)
+    return sorted(node.lineno for node in ast.walk(tree) if _reads_count(node, counts, modules))
+
+
+def _reads_count(node: ast.AST, counts: set[str], modules: set[str]) -> bool:
+    """Whether one node reads the helper's COUNT, in one of the shapes ``_count_use_lines`` lists.
+
+    One branch per node type, each returning its own test: the five shapes were one ``if`` / ``elif`` chain whose
+    every arm appended the same line, which ruff SIM114 (held in test code by s144p246) reads as duplicate branches.
+    """
+    if isinstance(node, ast.Name):
+        return isinstance(node.ctx, ast.Load) and node.id in counts
+    if isinstance(node, ast.Attribute):
+        return node.attr == "COUNT" and _is_helper_expr(node.value, modules)
+    if isinstance(node, ast.Subscript):
+        return _is_constant(node.slice, {"COUNT"}) and _is_namespace_of_helper(node.value, modules)
+    if not isinstance(node, ast.Call):
+        return False
+    if isinstance(node.func, ast.Name) and node.func.id == "getattr":
+        return len(node.args) >= 2 and _is_helper_expr(node.args[0], modules) and _is_constant(node.args[1], {"COUNT"})
+    return (
+        isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and bool(node.args)
+        and _is_constant(node.args[0], {"COUNT"})
+        and _is_namespace_of_helper(node.func.value, modules)
+    )
 
 
 def _census_users(directory: Path) -> tuple[list[str], list[str]]:
