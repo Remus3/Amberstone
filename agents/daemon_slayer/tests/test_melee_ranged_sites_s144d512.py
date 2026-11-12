@@ -84,6 +84,7 @@ leaf's fail-closed contract. Nothing pinned the rest:
 """
 
 import ast
+import math
 import operator
 import re
 import unittest
@@ -382,7 +383,8 @@ def _fold(node, depth=0):
             value = sign * _FOLD_OPS[type(node.op)](left, right)
         except (ZeroDivisionError, OverflowError):
             return None
-        return None if value != value else value
+        # S144-D-595: NaN folds to None; an int is never NaN (RM-1689 ratchet).
+        return None if isinstance(value, float) and math.isnan(value) else value
     return None
 
 
