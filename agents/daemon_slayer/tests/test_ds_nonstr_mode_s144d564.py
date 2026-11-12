@@ -88,7 +88,7 @@ def test_s144d565_compute_onhit_dps_non_string_mode_reads_sr(snap, mode):
 
 
 @pytest.mark.parametrize("mode", JUNK_MODES, ids=JUNK_IDS)
-@pytest.mark.parametrize("name", ("hybrid", "onhit"))
+@pytest.mark.parametrize("name", ["hybrid", "onhit"])
 def test_s144d564_result_is_strict_json(snap, name, mode):
     for label, fn in _results(snap)[name]:
         payload = fn(mode).to_dict()
@@ -100,7 +100,7 @@ STRING_MODES = ("SR", "ARAM", "aram", "Arena", "")
 
 
 @pytest.mark.parametrize("raw", STRING_MODES)
-@pytest.mark.parametrize("name", ("hybrid", "onhit"))
+@pytest.mark.parametrize("name", ["hybrid", "onhit"])
 def test_s144d564_string_mode_echoed_raw(snap, name, raw):
     for label, fn in _results(snap)[name]:
         assert fn(raw).mode == raw, (name, label, raw)
@@ -142,7 +142,7 @@ def test_s144d566_rate_champs_tell_sr_from_global():
                 != ult_rates.get_ult_casts_per_sec(champ, "global")), champ
 
 
-@pytest.mark.parametrize("mode", ("SR", "ARAM", "ARENA", "global", "aram", ""))
+@pytest.mark.parametrize("mode", ["SR", "ARAM", "ARENA", "global", "aram", ""])
 def test_s144d566_string_mode_lookup_unchanged(mode):
     for champ in RATE_CHAMPS:
         data = ult_rates._load_ult()
@@ -154,7 +154,7 @@ def test_s144d566_string_mode_lookup_unchanged(mode):
             assert got == ult_rates.get_ult_casts_per_sec(champ, "global")
 
 
-TRINKET = sorted(rank.ARENA_TRINKET_IDS)[0]
+TRINKET = min(rank.ARENA_TRINKET_IDS)
 IDS = (TRINKET, "3031")
 
 
@@ -163,11 +163,11 @@ def test_s144d567_strip_arena_trinkets_non_string_mode_reads_sr(mode):
     assert rank.strip_arena_trinkets(IDS, mode) == (IDS, ())
 
 
-@pytest.mark.parametrize("mode", ("ARENA", "arena", "Arena"))
+@pytest.mark.parametrize("mode", ["ARENA", "arena", "Arena"])
 def test_s144d567_arena_string_still_strips(mode):
     assert rank.strip_arena_trinkets(IDS, mode) == (("3031",), (TRINKET,))
 
 
-@pytest.mark.parametrize("mode", ("SR", "ARAM", "", "ARENAX"))
+@pytest.mark.parametrize("mode", ["SR", "ARAM", "", "ARENAX"])
 def test_s144d567_other_string_modes_keep_every_id(mode):
     assert rank.strip_arena_trinkets(IDS, mode) == (IDS, ())

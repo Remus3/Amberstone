@@ -180,9 +180,9 @@ def test_numeric_non_float_pools_read_their_float_value(name, fn):
     # A Decimal passed the HEAD subtraction and then raised in the float product.
     want = fn(150.0, 60.0)
     for total, base in (
-        (Decimal("150"), Decimal("60")),
-        (Decimal("150"), 60.0),
-        (150.0, Decimal("60")),
+        (Decimal(150), Decimal(60)),
+        (Decimal(150), 60.0),
+        (150.0, Decimal(60)),
         ("150", 60.0),
         (150.0, "60"),
         (Fraction(300, 2), 60),

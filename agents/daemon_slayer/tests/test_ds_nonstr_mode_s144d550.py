@@ -95,7 +95,7 @@ def _payload(result) -> dict:
 
 def _scorers(snap):
     """name -> list of (label, fn(mode)) covering every entry point."""
-    out = {
+    return {
         "combo": [
             (f"{c}/{s}", (lambda m, c=c, s=s: combo.compute_combo(
                 c, 11, sequence=s, mode=m, snapshot=snap)))
@@ -152,7 +152,6 @@ def _scorers(snap):
                 snap, "Jinx", 11, mode=m)),
         ],
     }
-    return out
 
 
 def _check_reads_sr(snap, name, mode):
@@ -169,31 +168,31 @@ def test_s144d550_combo_non_string_mode_reads_sr(snap, mode):
 
 
 @pytest.mark.parametrize("mode", JUNK_MODES, ids=JUNK_IDS)
-@pytest.mark.parametrize("name", ("hps", "hps_rank"))
+@pytest.mark.parametrize("name", ["hps", "hps_rank"])
 def test_s144d551_hps_non_string_mode_reads_sr(snap, name, mode):
     _check_reads_sr(snap, name, mode)
 
 
 @pytest.mark.parametrize("mode", JUNK_MODES, ids=JUNK_IDS)
-@pytest.mark.parametrize("name", ("ability_hps", "ability_dps"))
+@pytest.mark.parametrize("name", ["ability_hps", "ability_dps"])
 def test_s144d552_ability_non_string_mode_reads_sr(snap, name, mode):
     _check_reads_sr(snap, name, mode)
 
 
 @pytest.mark.parametrize("mode", JUNK_MODES, ids=JUNK_IDS)
-@pytest.mark.parametrize("name", ("burst", "burst_rank"))
+@pytest.mark.parametrize("name", ["burst", "burst_rank"])
 def test_s144d554_burst_non_string_mode_reads_sr(snap, name, mode):
     _check_reads_sr(snap, name, mode)
 
 
 @pytest.mark.parametrize("mode", JUNK_MODES, ids=JUNK_IDS)
-@pytest.mark.parametrize("name", ("dps", "dps_curve", "rank"))
+@pytest.mark.parametrize("name", ["dps", "dps_curve", "rank"])
 def test_s144d555_dps_non_string_mode_reads_sr(snap, name, mode):
     _check_reads_sr(snap, name, mode)
 
 
 @pytest.mark.parametrize("mode", JUNK_MODES, ids=JUNK_IDS)
-@pytest.mark.parametrize("name", ("ehp", "ehp_rank", "beam"))
+@pytest.mark.parametrize("name", ["ehp", "ehp_rank", "beam"])
 def test_s144d556_ehp_beam_non_string_mode_reads_sr(snap, name, mode):
     _check_reads_sr(snap, name, mode)
 

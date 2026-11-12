@@ -117,7 +117,7 @@ class TestNonFiniteSpeed:
         assert is_projectile(snap, "X", "Q") is False
         assert spell_travel_time(snap, "X", "Q") is None
 
-    @pytest.mark.parametrize("speed", (1200.0, 1200, "1200"))
+    @pytest.mark.parametrize("speed", [1200.0, 1200, "1200"])
     def test_real_speed_unchanged(self, speed):
         snap = _Snap(speed=speed)
         assert is_projectile(snap, "X", "Q") is True
@@ -141,7 +141,7 @@ class TestNonFiniteGeometry:
                "cast_radius_conflated": False}
         assert _distance_from_geometry(geo) is None
 
-    @pytest.mark.parametrize("bad", (["cone_distance"], "geometry", 7, (1, 2)))
+    @pytest.mark.parametrize("bad", [["cone_distance"], "geometry", 7, (1, 2)])
     def test_non_mapping_geometry_is_no_geometry(self, bad):
         assert _distance_from_geometry(bad) is None
 
@@ -180,21 +180,21 @@ class TestExplicitDistance:
         snap = _Snap(speed=1200.0)
         assert spell_travel_time(snap, "X", "Q", distance="2400") == 2.0
 
-    @pytest.mark.parametrize("bad", (_HUGE_INT, True, False, "far", [1],
-                                     "inf", "nan", math.inf, math.nan),
+    @pytest.mark.parametrize("bad", [_HUGE_INT, True, False, "far", [1],
+                                     "inf", "nan", math.inf, math.nan],
                              ids=_ids)
     def test_unreadable_distance_falls_back_to_geometry(self, bad):
         snap = _Snap(speed=1200.0, geometry={
             "cone_distance": 600.0, "cast_radius": None})
         assert spell_travel_time(snap, "X", "Q", distance=bad) == 0.5
 
-    @pytest.mark.parametrize("distance", (1200.0, 1200, 2400.5))
+    @pytest.mark.parametrize("distance", [1200.0, 1200, 2400.5])
     def test_valid_distance_unchanged(self, distance):
         snap = _Snap(speed=1200.0)
         assert spell_travel_time(snap, "X", "Q", distance=distance) == round(
             float(distance) / 1200.0, 4)
 
-    @pytest.mark.parametrize("distance", (0, 0.0, -5.0, None))
+    @pytest.mark.parametrize("distance", [0, 0.0, -5.0, None])
     def test_non_positive_or_omitted_distance_unchanged(self, distance):
         snap = _Snap(speed=1200.0)
         assert spell_travel_time(snap, "X", "Q", distance=distance) == round(
@@ -209,12 +209,12 @@ class TestMissileWidth:
         assert spell_missile_width(
             _Snap(geometry={"line_width": bad}), "X", "Q") is None
 
-    @pytest.mark.parametrize("exc", (KeyError("x"), RuntimeError("x"),
-                                     OverflowError("x"), OSError("x")))
+    @pytest.mark.parametrize("exc", [KeyError("x"), RuntimeError("x"),
+                                     OverflowError("x"), OSError("x")])
     def test_snapshot_error_is_none(self, exc):
         assert spell_missile_width(_RaisingGeometry(exc), "X", "Q") is None
 
-    @pytest.mark.parametrize("width", (70.0, 70, "70", 1e-3))
+    @pytest.mark.parametrize("width", [70.0, 70, "70", 1e-3])
     def test_valid_width_unchanged(self, width):
         assert spell_missile_width(
             _Snap(geometry={"line_width": width}), "X", "Q") == float(width)
@@ -241,7 +241,7 @@ def _report(snap, monkeypatch, speed, geometry):
     return compute_fight_report("Lux", 11, snapshot=snap)
 
 
-@pytest.mark.parametrize("speed", (math.inf, _HUGE_INT, math.nan, -math.inf),
+@pytest.mark.parametrize("speed", [math.inf, _HUGE_INT, math.nan, -math.inf],
                          ids=_ids)
 def test_fight_report_drops_a_non_finite_speed(snap, monkeypatch, speed):
     report = _report(snap, monkeypatch, speed, None)
@@ -250,12 +250,12 @@ def test_fight_report_drops_a_non_finite_speed(snap, monkeypatch, speed):
     assert not any("missile" in n for n in report.notes), report.notes
 
 
-@pytest.mark.parametrize("geometry", (
+@pytest.mark.parametrize("geometry", [
     {"cone_distance": math.inf, "cast_radius": math.inf,
      "cast_radius_conflated": False},
     {"cone_distance": _HUGE_INT, "cast_radius": None},
     ["not", "a", "dict"],
-))
+])
 def test_fight_report_keeps_a_real_projectile_with_bad_geometry(
         snap, monkeypatch, geometry):
     report = _report(snap, monkeypatch, 1200.0, geometry)

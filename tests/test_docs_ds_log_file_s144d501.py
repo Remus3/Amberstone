@@ -1020,7 +1020,7 @@ def _ds_processes_load_the_reaper() -> bool:
 
     proc = subprocess.run(
         [sys.executable, "-c", _LOAD_PROBE, str(_LAUNCHER)],
-        cwd=_ROOT, capture_output=True, text=True, timeout=120,
+        cwd=_ROOT, capture_output=True, text=True, timeout=120, check=False,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("LOADED=")]
@@ -1059,7 +1059,7 @@ def _reaper_import_probe() -> dict:
     env = {k: v for k, v in os.environ.items() if k.upper() != server.LOG_FILE_ENV.upper()}
     proc = subprocess.run(
         [sys.executable, "-c", _IMPORT_PROBE],
-        cwd=_ROOT, capture_output=True, text=True, timeout=120, env=env,
+        cwd=_ROOT, capture_output=True, text=True, timeout=120, env=env, check=False,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("PROBE=")]

@@ -180,9 +180,12 @@ def _call_name(call):
 
 def _reads_attackrange(node, tainted=frozenset(), readers=frozenset()) -> bool:
     for sub in ast.walk(node):
-        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
-            if sub.value.lower() in ("attackrange", "attack_range"):
-                return True
+        if (
+            isinstance(sub, ast.Constant)
+            and isinstance(sub.value, str)
+            and sub.value.lower() in ("attackrange", "attack_range")
+        ):
+            return True
         if isinstance(sub, ast.Call) and _call_name(sub) in readers:
             return True
         name = None
@@ -1111,8 +1114,8 @@ class SplitConsumerCommentsS144D515(unittest.TestCase):
         gated, ungated = set(), []
         for node in ast.walk(tree):
             is_read = (
-                isinstance(node, ast.Attribute) and node.attr == "is_melee"
-                or isinstance(node, ast.Name) and node.id == "MELEE_RANGE_CEILING"
+                (isinstance(node, ast.Attribute) and node.attr == "is_melee")
+                or (isinstance(node, ast.Name) and node.id == "MELEE_RANGE_CEILING")
             ) and isinstance(node.ctx, ast.Load)
             if not is_read:
                 continue
