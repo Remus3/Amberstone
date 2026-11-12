@@ -1,7 +1,7 @@
 # Live-half digests for web/js/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-bfbfc5ab6c7a59f648b854317c30007139b52e5445521602ceb042cee6e01222  web/js/panels/active_match.js
+3279ee036066cc325ada171cab44f14c3a011773e1bb0ae163a72c6ffe4d317f  web/js/panels/active_match.js
 
 76651c6a10cb412835d9460c9091bacf39e419c580b57963313499631eb12ebb  web/js/panels/aram_balance.js
 
@@ -129,7 +129,7 @@ ea864e8773c4600f9fbdc9073f38277ea336c7cb46fb3da95eea6b8e38e22b7d  web/js/panels/
 
 dd9759bad1ae54830d0882c41c47e087ac2322e662dd72ead84e34e3be8482fe  web/js/panels/team_context.js
 
-7c04d56f4a758f18ff785b0c7a870e822f2b4ed0a897db44af96ef6bf5d2ea20  web/js/panels/threat_donut.js
+5052628cf3d0f6ae0ae480f7bfb4d4dc68824d7f30f0a565f77d83954e2ecad1  web/js/panels/threat_donut.js
 
 5587126a562745cce529dad3ba245c4b4863f62b95d2b2231a9be731310992ba  web/js/panels/ward_heat.js
 

@@ -87,14 +87,39 @@ async function _fetchMix(champId, items, level, mode) {
   return j.mix;
 }
 
-function _placeholder(parentEl, label, tooltip) {
+// S144-U-390: the donut wrap is ONE named image in every state, its name the
+// same words as its tooltip. Before, the numbers lived in `title` only on a
+// generic span around a bare <svg>, so the accessibility tree held an unnamed
+// img per enemy (the "?" / "." sigil, when drawn, read as its text). An img's
+// children are presentational by ARIA, but Chromium still exposes an <svg>
+// child (an unnamed image, or the sigil as StaticText), so every svg built
+// here is aria-hidden: painted, never read.
+const _WORDS_NO_ITEMS = "Damage mix: no items yet";
+const _WORDS_LOADING = "Damage mix: computing";
+const _WORDS_FAILED = "Damage mix: unavailable";
+
+function _name(wrap, words) {
+  wrap.title = words;
+  wrap.setAttribute("role", "img");
+  wrap.setAttribute("aria-label", words);
+}
+
+function _placeholder(parentEl, label, words) {
   const wrap = document.createElement("span");
   wrap.className = "threat-donut threat-donut-empty";
-  wrap.title = tooltip || "no item data yet";
+  _name(wrap, words);
+  wrap.appendChild(_sigilSvg(label));
+  parentEl.appendChild(wrap);
+  return wrap;
+}
+
+// The grey ring with a centred "?" (no damage mix) or "." (fetching) sigil.
+function _sigilSvg(label) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("width", "28");
   svg.setAttribute("height", "28");
   svg.setAttribute("viewBox", "0 0 28 28");
+  svg.setAttribute("aria-hidden", "true"); // S144-U-390: the wrap is named
   const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
   ring.setAttribute("cx", "14");
   ring.setAttribute("cy", "14");
@@ -122,9 +147,7 @@ function _placeholder(parentEl, label, tooltip) {
   txt.setAttribute("font-weight", "700");
   txt.textContent = label || "?";
   svg.appendChild(txt);
-  wrap.appendChild(svg);
-  parentEl.appendChild(wrap);
-  return wrap;
+  return svg;
 }
 
 // Build the 4-slice donut SVG from a mix object. Slices in stable
@@ -145,6 +168,7 @@ function _buildDonutSvg(mix) {
   svg.setAttribute("width", "28");
   svg.setAttribute("height", "28");
   svg.setAttribute("viewBox", "0 0 28 28");
+  svg.setAttribute("aria-hidden", "true"); // S144-U-390: the wrap is named
 
   // Background ring (so a single-slice donut still reads as a donut
   // when the dominant slice doesn't quite total 100%).
@@ -186,8 +210,8 @@ function _renderInto(wrap, mix) {
   const svg = _buildDonutSvg(mix);
   wrap.appendChild(svg);
   const pct = (k) => Math.round(100 * (+mix[k] || 0));
-  wrap.title = `Damage mix: AD ${pct("physical")}% / AP ${pct("magical")}%`
-             + ` / true ${pct("true")}% / on-hit ${pct("on_hit")}%`;
+  _name(wrap, `Damage mix: AD ${pct("physical")}% / AP ${pct("magical")}%`
+            + ` / true ${pct("true")}% / on-hit ${pct("on_hit")}%`);
 }
 
 // Public renderer. Synchronously appends a loading wrap to parentEl and
@@ -204,7 +228,7 @@ export function renderThreatDonut(parentEl, champId, items, opts) {
     // Empty items -> grey "?" tile. Useful very early in a game when
     // an enemy has only boots / a long sword and we can't yet say
     // anything meaningful about their damage profile.
-    return _placeholder(parentEl, "?", "no items yet");
+    return _placeholder(parentEl, "?", _WORDS_NO_ITEMS);
   }
 
   // Cache hit -> render synchronously, no fetch.
@@ -221,16 +245,14 @@ export function renderThreatDonut(parentEl, champId, items, opts) {
   // Cache miss -> append a loading placeholder, fetch in background.
   const wrap = document.createElement("span");
   wrap.className = "threat-donut threat-donut-loading";
-  wrap.title = "computing damage mix...";
-  parentEl.appendChild(wrap);
+  _name(wrap, _WORDS_LOADING);
   // Loading visual: same shape as empty placeholder but with a "." label
   // so operators can distinguish "no items" (?) from "fetching" (.).
-  _placeholder(wrap, ".", "computing damage mix...");
-  // Remove the doubled outer .threat-donut-empty class the placeholder
-  // appended (we want the wrap itself to stay .threat-donut-loading
-  // until the fetch lands).
-  const inner = wrap.firstChild;
-  if (inner) inner.classList.remove("threat-donut-empty");
+  // S144-U-390: the ring goes straight into this wrap. It used to sit in a
+  // second .threat-donut span whose 4px margin made the fetching tile 32px
+  // wide, so the row shifted 4px when the mix landed.
+  wrap.appendChild(_sigilSvg("."));
+  parentEl.appendChild(wrap);
 
   // De-dupe concurrent fetches for the same key.
   let inflight = _inFlight.get(key);
@@ -258,16 +280,8 @@ export function renderThreatDonut(parentEl, champId, items, opts) {
       while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
       wrap.classList.remove("threat-donut-loading");
       wrap.classList.add("threat-donut-empty");
-      wrap.title = "damage mix unavailable";
-      _placeholder(wrap, "?", "damage mix unavailable");
-      // _placeholder appends a fresh wrap, so the structure is
-      // wrap > wrap > svg. Hoist the inner svg up one level for a
-      // single-element placeholder.
-      const placeholder = wrap.firstChild;
-      const svg = placeholder && placeholder.firstChild;
-      if (svg) {
-        wrap.replaceChild(svg, placeholder);
-      }
+      _name(wrap, _WORDS_FAILED);
+      wrap.appendChild(_sigilSvg("?"));
     }
   });
   return wrap;

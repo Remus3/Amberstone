@@ -1113,6 +1113,9 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
       const strip = document.createElement("div");
       strip.className = "threat-strip";
       strip.dataset.ovxDrop = "threats";
+      // S144-U-390: a list of enemy rows (portrait + named damage-mix donut).
+      // No name of its own: the THREATS eyebrow just above is read once.
+      strip.setAttribute("role", "list");
       strip.style.cssText = "display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;align-items:center;";
       enemies.forEach((pl) => strip.appendChild(_threatRow(pl, mode, level)));
       build.appendChild(strip);
@@ -3243,6 +3246,7 @@ function _amThreatMode(mode) {
 function _threatRow(pl, mode, level) {
   const row = document.createElement("div");
   row.className = "threat-row";
+  row.setAttribute("role", "listitem"); // S144-U-390
   row.style.cssText = "display:inline-flex;align-items:center;gap:4px;";
 
   // S144-U-217: the label is the game's display name; the DDragon id comes from

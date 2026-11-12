@@ -33,10 +33,13 @@ Contrast pair (the S144-U-275 / U-278 / U-288 method): the ink, with every
 opacity inside the widget folded in, over the backgrounds of the line and of
 every ancestor up to its widget WHOSE BOX CONTAINS THE LINE, then the widget
 opacity, over a game pixel G in {0, 64, 128, 192, 255}, against the same
-chain without the ink. The one aria-hidden glyph (the call band glyph) is a
+chain without the ink. The one 3:1 line (the call band glyph) is a
 graphical object ruled at 3:1 by S144-U-275; the sweep holds it there and
-asserts it is the only aria-hidden line, so no text can hide behind the
-exemption. No line is 18.66 px or larger, so 4.5:1 binds every other one.
+asserts it is the only exempt line, so no text can hide behind the
+exemption. Since S144-U-390 the threat donut sigil is aria-hidden too (its
+wrap is a named image), but it is held at 4.5:1 as before: aria-hidden alone
+never lowers a floor. No line is 18.66 px or larger, so 4.5:1 binds every
+other one.
 S144-U-301 (s144 uiux cycle 293) extends the sweep to the w-call objective
 respawn chips, which ?ui_mock=1 never paints: a synthetic live SR envelope
 (every chip pending, then every chip up), six themes, live and idle. The chips
@@ -189,13 +192,17 @@ def test_every_league_overlay_line_reaches_aa_live_and_idle(
                 floor = _AA
                 if ln["aria"]:
                     aria.add((wid, ln["cls"]))
-                    floor = _GRAPHIC
+                    # S144-U-390: the aria-hidden donut sigil keeps 4.5:1.
+                    if (wid, ln["cls"]) == ("w-call", "am-call-glyph"):
+                        floor = _GRAPHIC
                 ratio = _worst(ln)
                 if ratio < floor:
                     low.append((state, wid, ln["cls"], ln["text"],
                                 round(ratio, 2), ln["color"]))
-        # The 3:1 exemption covers the call band glyph and nothing else.
-        assert aria <= {("w-call", "am-call-glyph")}, (state, aria)
+        # The 3:1 exemption covers the call band glyph and nothing else; the
+        # donut sigil is the only other aria-hidden line, held at 4.5:1 above.
+        assert aria <= {("w-call", "am-call-glyph"),
+                        ("w-build", "threat-donut-sigil")}, (state, aria)
     assert not low, f"{theme} {mode}: {low}"
 
 
