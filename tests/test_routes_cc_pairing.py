@@ -10,7 +10,7 @@ Covers:
     all-unknown / all-self-set 200 ok=true empty cards.
   * ContentTests - card payload shape + grounded values + sort order.
   * TopNTests - explicit cap, clamp, garbage fallback.
-  * CacheTests - TTL hit (cached flag), cache key order invariance.
+  * CacheTests - TTL hit (cached flag), cache key keeps roster order.
   * AsciiHygieneTests - no non-ASCII in route + test file.
 """
 from __future__ import annotations
@@ -148,8 +148,13 @@ class CacheTests(_Base):
         h2 = _do("/api/cc-pairing?ally=Sett,Vex")
         self.assertTrue(h2.parsed()["cached"])
 
-    def test_cache_key_order_invariant(self) -> None:
+    def test_cache_key_keeps_roster_order(self) -> None:
+        # S144-T-1171: enablers follow roster order, so a permuted roster
+        # is its own entry (it used to share the sorted key and was served
+        # the first request's enabler order).
         _do("/api/cc-pairing?ally=Sett,Vex")
+        h = _do("/api/cc-pairing?ally=Vex,Sett")
+        self.assertFalse(h.parsed()["cached"])
         h = _do("/api/cc-pairing?ally=Vex,Sett")
         self.assertTrue(h.parsed()["cached"])
 

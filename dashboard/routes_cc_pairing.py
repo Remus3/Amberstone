@@ -23,9 +23,13 @@ Request shape:
   ally  : comma-separated canonical DDragon ids ("Sett", "Vex",
           "Taliyah"). Blank entries are silently skipped. Unknown ids and
           ids with no ally-enablable conditional CC contribute no card
-          (compute_cc_pairing fail-softs per its contract).
+          (compute_cc_pairing fail-softs per its contract). More than
+          MAX_CHAMPION_LIST entries -> 400 (RM-299b).
   top_n : optional int cap on returned cards (default 6). Clamped to
-          [0, 12]; out-of-range / non-numeric falls to 6.
+          [0, 12]. ASCII blanks are stripped from both ends; anything but
+          an optional ASCII sign plus ASCII digits ("0_1", non-ASCII
+          digits, a Unicode-blank-padded value), a negative and an empty
+          value fall to 6 (S144-T-1177).
 
 Response shape:
   {
@@ -45,19 +49,38 @@ Response shape:
       ...
     ],
     "count":      <int>,
-    "elapsed_ms": <int>,
+    "elapsed_ms": <int>,             # perf_counter, never negative
     "cached":     <bool>
   }
 
-Failure modes:
-  - 400  ally param literally missing (parse_qs returns no key).
+Failure modes (a raw exception string never reaches the client):
+  - 400  ally param literally missing (parse_qs returns no key), or an
+         oversized ally list.
   - 200  ok=false reason=no_champions when ally resolves to zero usable
          champions (blanks / empty input).
-  - 503  cc_pairing import fails (DS engine module unreachable).
+  - 503  cc_pairing import fails ("DS engine unavailable") or the compute
+         raises ("DS engine compute failed"); the cause is logged with its
+         type name (and the traceback for a compute fault; S144-T-1175).
+         Never cached.
+  - 500  any other fault, or a payload that is not strict JSON (NaN /
+         inf), is the fixed {"ok": false, "error": "cc-pairing failed -
+         see logs"} through dashboard._errors.send_error; never cached
+         (S144-T-1176).
 
-5-min TTL in-process cache keyed on (sorted_ally_tuple, top_n), bounded
-at ``_CACHE_MAX`` entries (expired entries dropped on write, RM-1329).
-Mirrors routes_cc_conditional_pressure cache discipline.
+One answer per request: the reply is sent outside the error arm, so a
+client gone mid-response (an OSError from the socket) is logged at debug
+and dropped, never answered a second time on the same connection; a
+failure of the last-resort error reply is logged, never re-sent
+(S144-T-1174 / S144-T-1175).
+
+5-min TTL in-process cache keyed on (ally tuple IN REQUEST ORDER, top_n),
+bounded at ``_CACHE_MAX`` entries (expired entries dropped on write,
+RM-1329). The key keeps the roster order because compute_cc_pairing orders
+each card's enablers by roster order, so a permuted roster must not be
+answered with another order's enablers (S144-T-1171, the S144-T-578
+filing). Timed on time.monotonic: a wall-clock step never keeps an entry
+fresh and an entry stamped in the future is never served (S144-T-1172). A
+cache hit is written to the socket after the lock is released (S144-T-1173).
 
 Don't-redo:
   * This route takes NO mode param: the pairing fact (which condition an
@@ -74,18 +97,26 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
+from core.log_scrub import scrub_log
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
-
 from dashboard._get_caps import MAX_CHAMPION_LIST, reject_oversized
+
 log = logging.getLogger("rc.web_dashboard")
+
+_ROUTE = "api/cc-pairing"
+_PUBLIC_500 = "cc-pairing failed - see logs"
 
 # 5-min response TTL mirrors routes_cc_conditional_pressure exactly.
 _CACHE_TTL_S = 300.0
+# key -> (stamped at, on time.monotonic; strict-JSON payload without the
+# per-request cached / elapsed_ms fields). Never mutated after insert, so a
+# reader may use an entry after releasing the lock.
 _CACHE: dict[tuple, tuple[float, dict]] = {}
 _CACHE_LOCK = threading.Lock()
 # RM-1329: the key carries caller champion strings, so bound the cache.
@@ -93,6 +124,11 @@ _CACHE_MAX = 256
 
 _DEFAULT_TOP_N = 6
 _MAX_TOP_N = 12
+
+# S144-T-1177: ASCII-only top_n. str.strip() with no argument also strips
+# Unicode blanks, and int() reads "0_1" and non-ASCII digits.
+_ASCII_BLANKS = " \t\r\n\f\v"
+_INT_RE = re.compile(r"[+-]?[0-9]+")
 
 
 def _parse_champ_list(raw: str) -> list[str]:
@@ -109,11 +145,13 @@ def _parse_champ_list(raw: str) -> list[str]:
 
 def _parse_top_n(raw: str) -> int:
     """Parse the top_n cap; clamp to [0, _MAX_TOP_N]; fall to default."""
-    if not raw:
+    if not raw or not _INT_RE.fullmatch(raw):
         return _DEFAULT_TOP_N
     try:
+        # ASCII sign + digits only, so the one ValueError left is a run
+        # past int()'s conversion limit (4300 digits by default).
         n = int(raw)
-    except (TypeError, ValueError):
+    except ValueError:
         return _DEFAULT_TOP_N
     if n < 0:
         return _DEFAULT_TOP_N
@@ -121,17 +159,30 @@ def _parse_top_n(raw: str) -> int:
 
 
 def _cache_key(ally: list[str], top_n: int) -> tuple:
-    return (tuple(sorted(ally)), top_n)
+    # S144-T-1171: request order, never sorted (enablers follow it).
+    return (tuple(ally), top_n)
+
+
+def _fresh(ts: float, now: float) -> bool:
+    return 0.0 <= now - ts < _CACHE_TTL_S
+
+
+def _cache_get(key: tuple, now: float) -> dict | None:
+    with _CACHE_LOCK:
+        cached = _CACHE.get(key)
+    if cached is not None and _fresh(cached[0], now):
+        return cached[1]
+    return None
 
 
 def _cache_put(key: tuple, now: float, payload: dict) -> None:
     """Store ``payload`` under ``key``, then bound the cache (RM-1329,
-    the routes_ds_sweep RM-1327 discipline): drop every expired entry,
-    and past ``_CACHE_MAX`` drop the oldest."""
+    the routes_ds_sweep RM-1327 discipline): drop every entry that is not
+    fresh (expired, or stamped in the future), and past ``_CACHE_MAX``
+    drop the oldest."""
     with _CACHE_LOCK:
         _CACHE[key] = (now, dict(payload))
-        for k in [k for k, (ts, _) in _CACHE.items()
-                  if (now - ts) >= _CACHE_TTL_S]:
+        for k in [k for k, (ts, _) in _CACHE.items() if not _fresh(ts, now)]:
             _CACHE.pop(k, None)
         while len(_CACHE) > _CACHE_MAX:
             oldest = min(_CACHE, key=lambda k: _CACHE[k][0])
@@ -167,82 +218,119 @@ def _compute(allies: list[str], top_n: int) -> dict:
     }
 
 
+def _elapsed_ms(t0: float) -> int:
+    return max(0, int((time.perf_counter() - t0) * 1000))
+
+
+def _encode(payload: dict) -> bytes:
+    """Strict JSON; a NaN / inf raises ValueError (S144-T-1176)."""
+    return json.dumps(payload, allow_nan=False).encode("utf-8")
+
+
+class _Captured:
+    """A ``_send`` sink, so a shared helper's reply becomes this route's
+    one (status, body) instead of a write of its own (S144-T-1174)."""
+
+    def __init__(self) -> None:
+        self.sent: tuple[int, bytes] | None = None
+
+    def _send(self, status: int, body: bytes, _content_type: str) -> None:
+        self.sent = (status, body)
+
+
+def _build(h, t0: float) -> tuple[int, bytes]:
+    """(status, body) for one request; raises only on an unexpected fault."""
+    qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
+    if "ally" not in qs:
+        return (400, _encode({"ok": False, "error": "ally param required"}))
+
+    ally_raw = (qs.get("ally") or [""])[0].strip()
+    top_n = _parse_top_n((qs.get("top_n") or [""])[0].strip(_ASCII_BLANKS))
+    ally_ids = _parse_champ_list(ally_raw)
+
+    # RM-299b: compute_cc_pairing scores ally PAIRS - quadratic fan-out.
+    sink = _Captured()
+    if reject_oversized(sink, MAX_CHAMPION_LIST, ally=ally_ids) and sink.sent:
+        return sink.sent
+    if not ally_ids:
+        return (200, _encode({
+            "ok":         False,
+            "reason":     "no_champions",
+            "cards":      [],
+            "count":      0,
+            "elapsed_ms": _elapsed_ms(t0),
+            "cached":     False,
+        }))
+
+    key = _cache_key(ally_ids, top_n)
+    now = time.monotonic()
+    cached = _cache_get(key, now)
+    if cached is not None:
+        payload = dict(cached)
+        payload["cached"] = True
+        payload["elapsed_ms"] = _elapsed_ms(t0)
+        return (200, _encode(payload))
+
+    try:
+        payload = _compute(ally_ids, top_n)
+    except ImportError as exc:
+        log.warning("%s: DS engine import failed: %s: %s", _ROUTE,
+                    type(exc).__name__, scrub_log(str(exc)))
+        return (503, _encode({"ok": False, "error": "DS engine unavailable"}))
+    except Exception as exc:  # noqa: BLE001 - degraded 503, cause logged
+        log.warning("%s: DS engine compute failed: %s: %s", _ROUTE,
+                    type(exc).__name__, scrub_log(str(exc)), exc_info=exc)
+        return (503, _encode({"ok": False,
+                              "error": "DS engine compute failed"}))
+
+    cacheable = dict(payload)
+    payload["cached"] = False
+    payload["elapsed_ms"] = _elapsed_ms(t0)
+    # Encoded before anything is cached (S144-T-1176): a body that is not
+    # strict JSON raises into the fixed 500 and is never stored.
+    body = _encode(payload)
+    _cache_put(key, now, cacheable)
+    return (200, body)
+
+
+def _reply(h, status: int, body: bytes) -> None:
+    """Send the ONE answer of a request.
+
+    An OSError here means the client went away mid-response; answering it
+    again would write a second status line onto the same dead connection,
+    so it is logged at debug and dropped (S144-T-1174).
+    """
+    try:
+        h._send(status, body, "application/json")
+    except OSError as exc:
+        log.debug("%s: client gone before %d was sent: %s",
+                  _ROUTE, status, type(exc).__name__)
+
+
+def _send_last_resort(h, exc: Exception) -> None:
+    """Fixed 500, cause logged once with its type name (RM-835).
+
+    send_error raises nothing before ``h._send`` for a real exception, so
+    a failure here came from the send itself; it is logged and never
+    re-sent, so a request is answered at most once (S144-T-1175).
+    """
+    try:
+        send_error(h, exc, public_msg=_PUBLIC_500, fields={"ok": False},
+                   log_traceback=True)
+    except Exception as err:  # noqa: BLE001 - logged, never a second answer
+        log.warning("%s: error reply not sent: %s", _ROUTE,
+                    type(err).__name__)
+
+
 def _serve_cc_pairing(h) -> None:
     """GET /api/cc-pairing handler."""
-    t0 = time.time()
+    t0 = time.perf_counter()
     try:
-        qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
-        if "ally" not in qs:
-            h._send(400, json.dumps({
-                "ok":    False,
-                "error": "ally param required",
-            }).encode("utf-8"), "application/json")
-            return
-
-        ally_raw = (qs.get("ally") or [""])[0].strip()
-        top_n = _parse_top_n((qs.get("top_n") or [""])[0].strip())
-        ally_ids = _parse_champ_list(ally_raw)
-
-        # RM-299b: compute_cc_pairing scores ally PAIRS - quadratic fan-out.
-        if reject_oversized(h, MAX_CHAMPION_LIST, ally=ally_ids):
-            return
-        if not ally_ids:
-            payload = {
-                "ok":         False,
-                "reason":     "no_champions",
-                "cards":      [],
-                "count":      0,
-                "elapsed_ms": int((time.time() - t0) * 1000),
-                "cached":     False,
-            }
-            h._send(200, json.dumps(payload).encode("utf-8"),
-                    "application/json")
-            return
-
-        key = _cache_key(ally_ids, top_n)
-        now = time.time()
-        with _CACHE_LOCK:
-            cached = _CACHE.get(key)
-            if cached and (now - cached[0]) < _CACHE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
-                return
-
-        try:
-            payload = _compute(ally_ids, top_n)
-        except ImportError as exc:
-            log.warning("api/cc-pairing import: %s", exc)
-            h._send(503, json.dumps({
-                "ok":    False,
-                "error": "DS engine unavailable",
-            }).encode("utf-8"), "application/json")
-            return
-        except Exception as exc:  # noqa: BLE001
-            log.warning("api/cc-pairing compute: %s", exc)
-            h._send(503, json.dumps({
-                "ok":    False,
-                "error": "DS engine compute failed",
-            }).encode("utf-8"), "application/json")
-            return
-
-        _cache_put(key, now, payload)
-
-        payload["cached"] = False
-        payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-        h._send(200, json.dumps(payload).encode("utf-8"),
-                "application/json")
-
-    except Exception as exc:  # noqa: BLE001
-        # RM-835: a fixed line, never str(exc); send_error logs the cause
-        # once, scrubbed, with its type name.
-        try:
-            send_error(h, exc, public_msg="cc-pairing failed - see logs",
-                       fields={"ok": False})
-        except Exception:  # noqa: BLE001
-            pass
+        status, body = _build(h, t0)
+    except Exception as exc:  # noqa: BLE001 - last resort: fixed 500, cause logged
+        _send_last_resort(h, exc)
+        return
+    _reply(h, status, body)
 
 
 def _reset_caches() -> None:
