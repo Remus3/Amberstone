@@ -566,9 +566,22 @@ footer .prefs-chip:hover { color: var(--text); }
 .view-banner-dismiss:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 1px;
 }
+/* S144-U-357: the entry reveals the banner top-down in place instead of
+ * sliding it 20px down from above. The slide's first frames put the box
+ * (opacity near 0, still taking clicks) up to 17px over the header's
+ * bottom edge. clip-path never moves the box: it opens from the banner's
+ * own top edge, and the last frame already includes the 0 4px 16px
+ * shadow's reach (16px sides / top, 20px + 4px below), so the hand-off to
+ * the rest state draws nothing new. Guard:
+ * tests/snapshot_panels/test_view_banner_entry_motion.py. */
 @keyframes bannerSlide {
-  from { transform: translate(-50%, -20px); opacity: 0; }
-  to   { transform: translate(-50%, 0);     opacity: 1; }
+  from { clip-path: inset(0 -16px 100% -16px);      opacity: 0; }
+  to   { clip-path: inset(-16px -16px -24px -16px); opacity: 1; }
+}
+/* S144-U-357: reduced motion (RC2 D2, web/css/tokens.css) - the banner
+ * appears in place; the banner itself is the signal, so nothing is lost. */
+@media (prefers-reduced-motion: reduce) {
+  .view-banner { animation: none; }
 }
 
 /* View-router section visibility (2026-04-26). Each section hides
