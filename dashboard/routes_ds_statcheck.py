@@ -42,6 +42,9 @@ Fail-soft contract mirrors the sibling routes:
   * 200 ok=false when the champ name does not resolve (compute_dps raises
         KeyError "Unknown champion id" inside the engine)
   * 503 when the engine import/compute throws an unexpected error
+  * 500 fixed ``{"ok": false, "error": "internal error"}`` when the payload
+        holds a non-finite number or a non-JSON value (every reply is dumped
+        with ``allow_nan=False``, S144-R-37); such a payload is never cached
 """
 
 from __future__ import annotations
@@ -354,8 +357,13 @@ def _serve_ds_statcheck(handler: Any) -> None:
             "cached": False,
         }
 
+        # S144-R-37: serialise BEFORE caching. A non-finite engine number
+        # (round(inf, 2) is inf) or a non-JSON field raises here, into the
+        # outer guard's fixed 500, and is never cached - a strict dump at the
+        # send alone would have replayed that 500 on every hit for the TTL.
+        raw = _dumps(payload)
         _cache_put(ckey, now, payload)
-        _send(handler, 200, payload)
+        _send_raw(handler, 200, raw)
     except Exception as exc:  # noqa: BLE001
         # Outer guard mirrors the sibling routes: a handler exception must
         # never escape into the HTTP server (pre-fix an OverflowError from
@@ -368,8 +376,20 @@ def _serve_ds_statcheck(handler: Any) -> None:
             pass
 
 
+def _dumps(body: dict) -> bytes:
+    """Encode a reply strictly (S144-R-37): ``allow_nan=False``, so a
+    non-finite number raises ValueError instead of emitting a bare
+    ``NaN`` / ``Infinity`` token that the browser's JSON.parse rejects.
+    It runs before any status line is sent, so the raise lands in the
+    route's outer guard and becomes its fixed 500."""
+    return json.dumps(body, allow_nan=False).encode("utf-8")
+
+
 def _send(handler: Any, code: int, body: dict) -> None:
-    raw = json.dumps(body).encode("utf-8")
+    _send_raw(handler, code, _dumps(body))
+
+
+def _send_raw(handler: Any, code: int, raw: bytes) -> None:
     handler.send_response(code)
     handler.send_header("Content-Type", "application/json")
     handler.send_header("Content-Length", str(len(raw)))
