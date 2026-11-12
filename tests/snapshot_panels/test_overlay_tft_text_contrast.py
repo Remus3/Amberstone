@@ -74,6 +74,9 @@ _MEASURE = """(ids) => {
       if (![...el.childNodes].some(
           n => n.nodeType === 3 && n.textContent.trim())) continue;
       if (!el.checkVisibility()) continue;
+      // S144-U-386: the vitals' screen-reader words (.ovt-sr, a 1x1 clipped
+      // box) paint nothing, so there is no line to measure.
+      if (el.classList.contains('ovt-sr')) continue;
       const chain = [];
       let a = 1;
       for (let n = el; n; n = n.parentElement) {

@@ -83,6 +83,10 @@ export const LOBBY_FIELDS = Object.freeze(["liveclient.players", "coach.tft_play
 export const BOARD_SLOTS = 12;
 export const LOBBY_SLOTS = 7;
 const DASH = "-";
+// S144-U-386: what a screen reader hears for the "-" placeholder (the Active
+// Match TFT strip's words, S144-U-383) and the name of the vitals head clock.
+const NOT_AVAILABLE = "not available";
+const CLOCK_WORDS = "game clock";
 
 // HP bands for the vitals cell and the lobby chips. Red is the doctrine's ONE
 // emergency pop-out.
@@ -359,8 +363,22 @@ export const TFT_OVERLAY_CSS = [
   "  margin-left: auto; color: rgba(var(--ovx-text), 0.85);",
   "  font-size: var(--fs-ov-chip); font-variant-numeric: tabular-nums;",
   "}",
+  // S144-U-386: the grid is a <dl> (dt label, dd value); the margins are set
+  // whole so the UA's 1em list margin and 40px dd indent never land.
   'body[data-shell="overlay"] .ovt-panel .ovt-grid {',
   "  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;",
+  "  margin: 0;",
+  "}",
+  'body[data-shell="overlay"] .ovt-panel .ovt-lab,',
+  'body[data-shell="overlay"] .ovt-panel .ovt-val {',
+  "  margin: 0;",
+  "}",
+  // The words a screen reader hears for a "-" value or the clock: a 1x1
+  // clipped box out of flow, so nothing they hold is painted or moves a box.
+  'body[data-shell="overlay"] .ovt-panel .ovt-sr {',
+  "  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;",
+  "  border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);",
+  "  white-space: nowrap;",
   "}",
   'body[data-shell="overlay"] .ovt-panel .ovt-cell {',
   "  display: flex; flex-direction: column; min-width: 0;",
@@ -535,17 +553,29 @@ function _buildHud(doc, body) {
   // titled like its menu row ("TFT Vitals") and its aria label
   head.appendChild(_el(doc, "span", "ovt-title", "TFT Vitals"));
   head.appendChild(_el(doc, "span", "ovt-src", ""));
-  head.appendChild(_el(doc, "span", "ovt-time", DASH));
+  // S144-U-386: the clock is painted bare; a screen reader hears the hidden
+  // words beside it instead ("game clock 28:24" / "game clock not available").
+  head.appendChild(_el(doc, "span", "ovt-sr", CLOCK_WORDS + " " + NOT_AVAILABLE));
+  const clock = _el(doc, "span", "ovt-time", DASH);
+  clock.setAttribute("aria-hidden", "true");
+  head.appendChild(clock);
   body.appendChild(head);
-  const grid = _el(doc, "div", "ovt-grid");
+  // S144-U-386: a description list (each cell a div holding one dt label and
+  // its dd value), so a screen reader hears each label with its value inside
+  // the panel's "TFT vitals" group. A second, visually hidden dd carries "not
+  // available" while the value is the "-" placeholder (then aria-hidden).
+  const grid = _el(doc, "dl", "ovt-grid");
   for (const [key, label, major] of [
     ["hp", "HP", true], ["place", "PLACE", true], ["alive", "ALIVE", true],
     ["stage", "STAGE", false], ["level", "LEVEL", false], ["gold", "GOLD", false],
   ]) {
     const cell = _el(doc, "div", "ovt-cell is-empty" + (major ? " ovt-major" : ""));
     cell.dataset.k = key;
-    cell.appendChild(_el(doc, "span", "ovt-lab", label));
-    cell.appendChild(_el(doc, "span", "ovt-val", DASH));
+    cell.appendChild(_el(doc, "dt", "ovt-lab", label));
+    const val = _el(doc, "dd", "ovt-val", DASH);
+    val.setAttribute("aria-hidden", "true");
+    cell.appendChild(val);
+    cell.appendChild(_el(doc, "dd", "ovt-sr", NOT_AVAILABLE));
     grid.appendChild(cell);
   }
   body.appendChild(grid);
@@ -599,11 +629,19 @@ function _renderHud(el, m) {
   const b = _body(el);
   _setText(b.querySelector(".ovt-src"), m.source);
   _setText(b.querySelector(".ovt-time"), m.time);
+  _setText(b.querySelector(".ovt-head > .ovt-sr"),
+    `${CLOCK_WORDS} ${m.time === DASH ? NOT_AVAILABLE : m.time}`);
   for (const v of m.vitals) {
     const cell = b.querySelector(`.ovt-cell[data-k="${v.key}"]`);
     if (!cell) continue;
-    _setText(cell.querySelector(".ovt-val"), v.text);
-    _toggleClass(cell, "is-empty", v.text === DASH);
+    const empty = v.text === DASH;
+    const val = cell.querySelector(".ovt-val");
+    _setText(val, v.text);
+    // S144-U-386: the "-" is painted, never spoken; its hidden dd speaks.
+    _setAttr(val, "aria-hidden", empty ? "true" : "");
+    const words = cell.querySelector(":scope > .ovt-sr");
+    if (words && words.hidden === empty) words.hidden = !empty;
+    _toggleClass(cell, "is-empty", empty);
     _setData(cell, "band", v.band);
   }
   el.setAttribute("aria-label", "TFT vitals");
