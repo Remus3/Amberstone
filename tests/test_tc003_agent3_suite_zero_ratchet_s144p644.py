@@ -7,8 +7,9 @@ one). Every one of those modules carries ``from __future__ import annotations``,
 at runtime; each import now sits under ``if TYPE_CHECKING:``.
 
 Scope is that one directory: it is one cycle-sized slice, and a tree-wide baseline of the other ~94 findings (mostly
-``tests/``) would be a long exception list rather than a ratchet. Widen ``_SCOPE`` as further slices land. The run uses NO config (``--isolated``) so a per-file-ignore cannot hide
-a finding. The baseline is empty and only ever shrinks.
+``tests/``) would be a long exception list rather than a ratchet. Widen ``_SCOPE`` as further slices land. The run
+uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. ``_BASELINE`` holds no row and only ever
+shrinks.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -91,3 +93,29 @@ def test_probe_is_live():
     found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=bad)
     assert {d["code"] for d in found} == set(_RULES), found
     assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good) == []
+
+
+# The rule code is a qualifier too, so a count of its findings is read.
+_DOC_QUALIFIERS = ("production", "test", "TC003")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 9: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-09 measurement's "110 findings" tree-wide, the "16 modules" in scope
+    (all fixed by S144-P-644) and the "~94 findings" outside it, a bound no dict holds. The rule code is read as a
+    qualifier, so "16 TC003 findings" fails.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        ("110 findings", "16 modules", "94 findings"),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

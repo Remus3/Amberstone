@@ -5,10 +5,11 @@ py39) over the tracked Python: ASYNC251 reported 2 ``time.sleep(0.02)`` calls in
 ``agents/agent3_testing/suite/test_round12.py`` (each only lets a file mtime tick over between two ``_tick`` calls, so
 they are now ``await asyncio.sleep(0.02)`` and no longer block the event loop), and N813 reported 3 CamelCase
 ``Handler`` classes imported under lowercase aliases in ``tests/test_host_allowlist_servers_rm819.py`` (the aliases are
-now ``DsHandler`` / ``McHandler`` / ``VisionHandler`` (CamelCase, N813 accepts nothing lowercase); the dict the helper returns is unchanged).
+now ``DsHandler`` / ``McHandler`` / ``VisionHandler`` (CamelCase, N813 accepts nothing lowercase); the dict the helper
+returns is unchanged).
 
-The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline is empty and only
-shrinks.
+The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. ``_BASELINE`` holds no row and
+only shrinks.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -82,3 +84,25 @@ def test_probe_is_live():
     assert {d["code"] for d in found} == {"N813"}, found
     assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good_async) == []
     assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good_alias) == []
+
+
+# The rule codes are qualifiers too, so a count of their findings is read.
+_DOC_QUALIFIERS = ("production", "test", "ASYNC251", "N813")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 9: the docstring names ``_BASELINE`` and restates no count of it.
+
+    It keeps no dated count: its "2 ``time.sleep(0.02)`` calls" puts a code span with parentheses between the count
+    and the noun, which neither reader takes. The rule codes are read as qualifiers, so "2 ASYNC251 findings" fails.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS), ())
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

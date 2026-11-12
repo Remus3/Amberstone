@@ -1,5 +1,5 @@
-"""RM-1538 - ruff FURB167 (a short regular-expression flag alias such as ``re.I``) is held at zero
-in production code, apart from three named files.
+"""RM-1538 - ruff FURB167 (a short regular-expression flag alias such as ``re.I``) is held in
+production code, bar the PKG-owned files ``_BASELINE`` names.
 
 The rule is not selected by ruff.toml. Measured 2026-11-05 with ``ruff check --isolated`` (target
 py39): production code carried 136 FURB167 sites in 23 files (``re.I`` 92+, ``re.M``, ``re.S`` and
@@ -8,11 +8,11 @@ the long names (``re.IGNORECASE``, ``re.MULTILINE``, ``re.DOTALL``, ``re.ASCII``
 alias and the long name are the same ``re.RegexFlag`` member, so no pattern changes, and every
 rewritten module compares equal as an AST once the alias names are mapped.
 
-Two files stay on a named baseline that only shrinks, each because it is not this lane's to edit:
+``_BASELINE`` only shrinks, and each row it holds is there because it is not this lane's to edit:
 ``tools/build_portable.py`` and ``ops/launcher/updater.py`` (PKG, main-session owned per
-``ops/loop/control/lane_exclusions_s144.txt``). ``tools/ds_feed_watch.py`` left the baseline once
-``lane/ds`` carried no unlanded change to it (S144-P-599). A baseline entry that stops offending fails
-``test_baseline_is_exact`` until it is dropped.
+``ops/loop/control/lane_exclusions_s144.txt``). ``tools/ds_feed_watch.py`` left ``_BASELINE`` once
+``lane/ds`` carried no unlanded change to it (S144-P-599). A row of ``_BASELINE`` that stops offending
+fails ``test_baseline_is_exact`` until it is dropped.
 
 Scope: production code. ``tests/``, ``tools/tests/``, ``agents/daemon_slayer``, the
 ``agents/agent3_testing/suite`` test suite, ``tools/ds_cross_eval`` and the vendored
@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -146,3 +147,28 @@ def test_alias_and_long_name_are_the_same_flag():
     assert re.X is re.VERBOSE
     assert re.U is re.UNICODE
     assert re.compile(r"a", re.I | re.M) == re.compile(r"a", re.IGNORECASE | re.MULTILINE)
+
+
+# The rule code is a qualifier too, so a count of its sites is read.
+_DOC_QUALIFIERS = ("production", "test", "FURB167")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 9: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-05 measurement's "136 FURB167 sites" in "23 files", "20 files" of
+    them rewritten by RM-1538. The title's old "three named files" outlived the S144-P-599 row and is gone. The rule
+    code is read as a qualifier, so "2 FURB167 sites" fails.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(
+        stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ("136 FURB167 sites", "23 files", "20 files")
+    )
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS), ())
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

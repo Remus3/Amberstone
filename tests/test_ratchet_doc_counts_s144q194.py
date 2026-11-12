@@ -1,4 +1,4 @@
-"""S144-Q-194 slices 1 to 8 - forty-six ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 9 - fifty ratchet files get the docstring count guard the census files carry.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count, or rel path ->
 reason) or set (rel path) that only shrinks. A lane that shrinks it edits the dict and not the prose, so a
@@ -107,6 +107,21 @@ now says ``_BASELINE`` holds no row. Every slice-8 guard reads its rule codes as
 SIM103 findings" is read. Dated phrases kept by name: p167 "52 findings" and "28 modules", p168 "9 findings" and "7
 modules", p169 "8 findings" and "8 modules", p170 "6 findings" and "6 modules", p172 "9 findings" and "8 modules",
 p238 "7 findings" and "4 test modules".
+
+Slice 9 takes four more (s144p152, p239, p643, p644); measured 2026-11-12 on 5c3dd61df, none of them named
+``_BASELINE``. p152 and p239 are byte-identical on ``lane/repo-backup-s158`` and on local ``main``, and p643 and p644
+postdate that branch. The cycle-287 candidate p237 waits: ``lane/repo`` carries an unlanded change to its docstring
+(S144-P-719). p239, p643 and p644 build an empty ``_BASELINE`` by calling ``set()``, as slice 8 does, and each said
+"The baseline is empty", which carries no count word; each now says ``_BASELINE`` holds no row. p152 builds its
+``_BASELINE`` by calling ``frozenset()``, so the isinstance check below takes a frozenset too. Its title said "held at
+zero in production code, apart from three named files" over a ``_BASELINE`` of two rows (``tools/ds_feed_watch.py``
+left it in S144-P-599 and the title was not edited), so it failed both the shared detector ("named" is a default
+qualifier) and the title check below, and its body said "Two files stay on a named baseline". It now names the rows
+its ``_BASELINE`` holds instead. Every slice-9 guard reads its rule codes as qualifiers, as p130 does, so "2 FURB167
+sites" is read. Dated phrases kept by name: p152 "136 FURB167 sites", "23 files" and "20 files", p643 "6 findings",
+"5 files" and "four test modules", p644 "110 findings", "16 modules" and "94 findings" (the "~94" findings outside
+its scope, a bound no dict holds). p239 keeps none: its "2 ``time.sleep(0.02)`` calls" puts a code span with
+parentheses between the count and the noun, and neither reader takes one.
 """
 
 from __future__ import annotations
@@ -182,7 +197,13 @@ _SLICE8 = (
     "test_sorted_first_min_test_code_ratchet_s144p168",
     "test_useless_yield_fixture_ratchet_s144p170",
 )
-_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7 + _SLICE8
+_SLICE9 = (
+    "test_asyncsleep_camelalias_ratchet_s144p239",
+    "test_regex_flag_alias_ratchet_s144p152",
+    "test_tc002_annotation_only_import_zero_ratchet_s144p643",
+    "test_tc003_agent3_suite_zero_ratchet_s144p644",
+)
+_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7 + _SLICE8 + _SLICE9
 
 
 def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) -> AssertionError | None:
@@ -209,7 +230,8 @@ def test_each_slice_file_carries_a_guard_that_passes_its_own_docstring(
 def test_each_slice_docstring_names_the_baseline(stem: str) -> None:
     module = importlib.import_module(f"tests.{stem}")
     assert "``_BASELINE``" in (module.__doc__ or ""), f"{stem} does not point at the dict that holds its baseline"
-    assert isinstance(module._BASELINE, (dict, set))
+    # frozenset is not a subclass of set: p152 holds one (slice 9).
+    assert isinstance(module._BASELINE, (dict, set, frozenset))
 
 
 @pytest.mark.parametrize("stem", _SLICES)
@@ -282,7 +304,7 @@ def test_a_title_saying_held_at_zero_has_an_empty_baseline(stem: str) -> None:
     module = importlib.import_module(f"tests.{stem}")
     title = (module.__doc__ or "").strip().splitlines()[0]
     if "held at zero" in title:
-        # ``not`` and not ``== {}``: p639 and p642 hold a set, and an empty set never equals ``{}``.
+        # ``not`` and not ``== {}``: p639 and p642 hold a set (p152 a frozenset), and an empty set never equals ``{}``.
         assert not module._BASELINE, f"{stem} says held at zero but its _BASELINE holds {sorted(module._BASELINE)}"
 
 
@@ -636,6 +658,84 @@ def test_a_slice8_rule_code_count_turns_its_guard_red(monkeypatch: pytest.Monkey
     ],
 )
 def test_a_slice8_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
+    assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
+
+
+@pytest.mark.parametrize(
+    ("stem", "stale"),
+    [
+        ("test_regex_flag_alias_ratchet_s144p152", "apart from three named files"),
+        ("test_regex_flag_alias_ratchet_s144p152", "Two files stay on a named baseline"),
+        ("test_asyncsleep_camelalias_ratchet_s144p239", "The baseline is empty"),
+        ("test_tc002_annotation_only_import_zero_ratchet_s144p643", "The baseline is empty"),
+        ("test_tc003_agent3_suite_zero_ratchet_s144p644", "The baseline is empty"),
+    ],
+)
+def test_a_slice9_docstring_no_longer_restates_its_baseline(stem: str, stale: str) -> None:
+    # p152's "three named files" outlived the S144-P-599 row and "Two files stay" restated the size; "The baseline is
+    # empty" carries no count word, so no detector read it on the base; this pins the slice-9 rewording by text.
+    module = importlib.import_module(f"tests.{stem}")
+    assert stale not in " ".join((module.__doc__ or "").split()), f"{stem} still says {stale!r}"
+
+
+@pytest.mark.parametrize(
+    "stem",
+    [
+        "test_asyncsleep_camelalias_ratchet_s144p239",
+        "test_tc002_annotation_only_import_zero_ratchet_s144p643",
+        "test_tc003_agent3_suite_zero_ratchet_s144p644",
+    ],
+)
+def test_a_slice9_empty_baseline_is_a_set_built_by_a_call(stem: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert type(module._BASELINE) is set, f"{stem} holds a {type(module._BASELINE).__name__}, not a set"
+    assert not module._BASELINE, f"{stem} holds {sorted(module._BASELINE)}, so its docstring's empty claim is stale"
+    assert "held at zero" in (module.__doc__ or "").strip().splitlines()[0], f"{stem} title stopped saying held at zero"
+
+
+def test_p152_names_every_row_of_its_frozenset_baseline_and_its_title_no_longer_says_held_at_zero() -> None:
+    module = importlib.import_module("tests.test_regex_flag_alias_ratchet_s144p152")
+    assert type(module._BASELINE) is frozenset, f"p152 holds a {type(module._BASELINE).__name__}, not a frozenset"
+    assert module._BASELINE, "p152 holds no baseline row, so this pin reads nothing"
+    doc = module.__doc__ or ""
+    for path in module._BASELINE:
+        assert f"``{path}``" in doc, f"p152 does not name its baseline row {path}"
+    assert "held at zero" not in doc.strip().splitlines()[0], "p152's title says held at zero over a non-empty baseline"
+    assert "tools/ds_feed_watch.py" not in module._BASELINE
+
+
+@pytest.mark.parametrize(
+    ("stem", "phrase"),
+    [
+        ("test_regex_flag_alias_ratchet_s144p152", "2 FURB167 sites"),
+        ("test_regex_flag_alias_ratchet_s144p152", "one FURB167 file"),
+        ("test_asyncsleep_camelalias_ratchet_s144p239", "2 ASYNC251 findings"),
+        ("test_asyncsleep_camelalias_ratchet_s144p239", "3 N813 findings"),
+        ("test_tc002_annotation_only_import_zero_ratchet_s144p643", "2 TC002 findings"),
+        ("test_tc003_agent3_suite_zero_ratchet_s144p644", "2 TC003 findings"),
+    ],
+)
+def test_a_slice9_rule_code_count_turns_its_guard_red(monkeypatch: pytest.MonkeyPatch, stem: str, phrase: str) -> None:
+    assert _run_guard(monkeypatch, stem, phrase) is not None, f"{stem} passed {phrase!r}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "dated"),
+    [
+        ("test_regex_flag_alias_ratchet_s144p152", "136 FURB167 sites"),
+        ("test_regex_flag_alias_ratchet_s144p152", "23 files"),
+        ("test_regex_flag_alias_ratchet_s144p152", "20 files"),
+        ("test_tc002_annotation_only_import_zero_ratchet_s144p643", "6 findings"),
+        ("test_tc002_annotation_only_import_zero_ratchet_s144p643", "5 files"),
+        ("test_tc002_annotation_only_import_zero_ratchet_s144p643", "four test modules"),
+        ("test_tc003_agent3_suite_zero_ratchet_s144p644", "110 findings"),
+        ("test_tc003_agent3_suite_zero_ratchet_s144p644", "16 modules"),
+        ("test_tc003_agent3_suite_zero_ratchet_s144p644", "94 findings"),
+    ],
+)
+def test_a_slice9_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
     module = importlib.import_module(f"tests.{stem}")
     assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
     assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
