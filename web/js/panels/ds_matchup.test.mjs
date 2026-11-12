@@ -102,8 +102,23 @@ test("an unlanded cell renders the single-hyphen no-data sentinel", () => {
   const shown = el.innerHTML.replace(/\sstyle="[^"]*"/g, "");
   assert.ok(el.innerHTML.includes('style="--dsm-swing:'), "the swing marker's inline reading moved");
   assert.ok(!shown.includes("--"), "double hyphen is not the repo no-data sentinel");
-  assert.match(el.innerHTML, /class="dsm-grid-verdict">-</, "missing the - sentinel");
+  // S144-U-391: the painted "-" is aria-hidden; the reader hears the
+  // visually hidden "not available" beside it instead.
+  assert.match(el.innerHTML, /class="dsm-grid-verdict" aria-hidden="true">-</, "missing the - sentinel");
+  assert.match(el.innerHTML, /class="dsm-grid-champ">Kaisa<\/span><span class="dsm-sr">not available</,
+               "a pending row must say 'not available' after its champion");
   assert.match(el.innerHTML, /is-empty/, "no-data cells need the is-empty hook");
+});
+
+test("a landed row and head carry no hidden sentinel and no spoken placeholder", () => {
+  _resetDsMatchup();
+  const el = mount();
+  const landed = { ok: true, champ_a: "Jinx", champ_b: "Kaisa", verdict: "trade",
+                   swing_pct: 60, pct_a_removed: 0.3, pct_b_removed: 0.5, notes: [] };
+  const grid = fullRoster().map((c) => ({ ...c, payload: landed }));
+  renderDsMatchup(el, landed, grid);
+  assert.ok(!el.innerHTML.includes("aria-hidden"), "a landed card hides nothing from a reader");
+  assert.ok(!el.innerHTML.includes("dsm-sr"), "a landed card says no placeholder words");
 });
 
 test("the pending headline still names the pairing it is waiting on", () => {
@@ -152,6 +167,23 @@ test("an enemy whose slug has not resolved keeps its row rather than shifting th
   grid[2].champ = "";
   renderDsMatchup(el, null, grid);
   assert.strictEqual(countCells(el.innerHTML), 5, "unresolved slug dropped a row");
+});
+
+test("an unresolved champion paints its - but is read as 'unknown champion'", () => {
+  // S144-U-391 (verifier round 1): a slug that has not resolved yet painted
+  // "Jinx vs -" in the head and "-" as the row's champion, both read aloud.
+  _resetDsMatchup();
+  const el = mount();
+  const grid = fullRoster();
+  grid[0].champ = "";  // the lane row, so the head names it too
+  renderDsMatchup(el, null, grid);
+  const dash = '<span aria-hidden="true">-</span><span class="dsm-sr">unknown champion</span>';
+  assert.ok(el.innerHTML.includes(`dsm-head-sub">Jinx vs ${dash}</span>`),
+            "the pending head must hide its - and say 'unknown champion'");
+  assert.ok(el.innerHTML.includes(`dsm-grid-champ">${dash}</span><span class="dsm-sr">not available`),
+            "the row must hide its - champion and say 'unknown champion not available'");
+  assert.ok(!/dsm-grid-champ">-</.test(el.innerHTML), "a bare - champion is read aloud");
+  assert.ok(!/vs -</.test(el.innerHTML), "a bare - opponent is read aloud");
 });
 
 test("_severity bins an absent payload as unknown, never as a favorable read", () => {

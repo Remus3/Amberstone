@@ -403,3 +403,22 @@
   letter-spacing: 0.03em;
   color: var(--signal-good, #6ec977);
 }
+
+/* S144-U-391: the words a screen reader hears for a pairing that has not
+ * landed ("not available"), beside the aria-hidden "-" sentinels. Drawn
+ * nowhere: a 1px clipped absolute box, out of flow, so the head and the grid
+ * row keep their geometry (the U-383 .am-tft-sr box). Kept out of the C-09
+ * scaffold block above, which is tint-only. Guard:
+ * tests/snapshot_panels/test_ds_matchup_absent_spoken.py. */
+.ds-matchup .dsm-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

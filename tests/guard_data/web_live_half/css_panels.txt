@@ -39,7 +39,7 @@ b392fbf15143a94c6cd8b9e3f2a9a5c6908db5c3c1d6107573882e76dd575118  web/css/panels
 
 e3b20925470f84d5b32a540b1e3b3207f8a6a23d44c11393b7386141453c68ba  web/css/panels/ds_knobs.css
 
-6e5fd6ff5688b84f78ff05ab965050add871e21581ffd4004442454e01989e8a  web/css/panels/ds_matchup.css
+20275e83090ba4c1b6c2a23edde2b97406d299f66c29452c6d83c8bbf7c74fcc  web/css/panels/ds_matchup.css
 
 eeadcd295dbc4f939bfaf5d7ec512da71d46912eed7c236307829213b475ef79  web/css/panels/ds_profile.css
 

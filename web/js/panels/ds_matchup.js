@@ -63,6 +63,20 @@ const _DSM_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 // "-"). A single hyphen, never a double - the double reads as a truncation.
 const _EMPTY = "-";
 
+// S144-U-391: the words a screen reader hears in place of the "-" sentinel
+// (the U-383 wording). Painted nowhere: .dsm-sr is a 1px clipped box.
+const _SR_ABSENT = "not available";
+
+// S144-U-391: a champion name for the head or a grid row. A slug that has not
+// resolved off the CHAMPS index yet still paints the "-" sentinel, but hidden
+// from a screen reader, which hears "unknown champion" instead of a dash.
+function _nameHtml(text) {
+  const t = String(text == null ? "" : text);
+  if (t && t !== _EMPTY) return _esc(t);
+  return `<span aria-hidden="true">${_EMPTY}</span>`
+    + `<span class="dsm-sr">unknown champion</span>`;
+}
+
 function _cacheKey(champA, champB, mode) {
   return `${champA || ""}|${champB || ""}|${(mode || "SR").toUpperCase()}`;
 }
@@ -335,16 +349,22 @@ function _gridHtml(grid) {
     const sev = _severity(p);
     const role = _roleShort(c && c.role);
     const lane = (roleMatched && c && c.isLane) ? " is-lane" : "";
-    const nm = _esc(_shortName(c && c.champ));
+    const nm = _nameHtml(_shortName(c && c.champ));
     const verdict = ok ? _esc(_verdictLabel(p.verdict)) : _EMPTY;
     const swing = ok ? `${_clampSwing(p.swing_pct)}%` : _EMPTY;
     const empty = ok ? "" : " is-empty";
+    // S144-U-391: a row whose pairing has not landed keeps its two painted
+    // "-" sentinels but hides them from a screen reader, which hears the
+    // champion followed by "not available" instead of "Garen - -".
+    const hide = ok ? "" : ` aria-hidden="true"`;
+    const sr = ok ? "" : `<span class="dsm-sr">${_SR_ABSENT}</span>`;
     return (
       `<li class="dsm-grid-cell dsm-sev-${sev}${lane}${empty}">`
       + `<span class="dsm-grid-role">${_esc(role)}</span>`
       + `<span class="dsm-grid-champ">${nm}</span>`
-      + `<span class="dsm-grid-verdict">${verdict}</span>`
-      + `<span class="dsm-grid-swing">${swing}</span>`
+      + sr
+      + `<span class="dsm-grid-verdict"${hide}>${verdict}</span>`
+      + `<span class="dsm-grid-swing"${hide}>${swing}</span>`
       + `</li>`
     );
   }).join("");
@@ -388,8 +408,8 @@ export function renderDsMatchup(blockEl, payload, grid) {
   const laneCell = cells.find((c) => c && c.isLane) || cells[0] || null;
   const champA = ok ? payload.champ_a : (laneCell && laneCell.champA);
   const champB = ok ? payload.champ_b : (laneCell && laneCell.champ);
-  const aName = _esc(champA || _EMPTY);
-  const bName = _esc(champB || _EMPTY);
+  const aName = _nameHtml(champA);
+  const bName = _nameHtml(champB);
   const aShort = _esc(_shortName(champA));
   const bShort = _esc(_shortName(champB));
   const verdictCls = ok ? _verdictClass(payload.verdict) : "dsm-even is-empty";
@@ -405,14 +425,21 @@ export function renderDsMatchup(blockEl, payload, grid) {
     ? `<span class="dsm-head-lane">${laneRole} lane</span>`
     : "";
 
+  // S144-U-391: a pending headline hides its "-" chip and its placeholder
+  // swing bar (names and "-" pcts only, no reading) from a screen reader,
+  // which hears "DS matchup <a> vs <b> not available".
+  const hide = ok ? "" : ` aria-hidden="true"`;
+  const sr = ok ? "" : `<span class="dsm-sr">${_SR_ABSENT}</span>`;
+
   blockEl.innerHTML = (
     `<div class="dsm-head">`
     + `<span class="dsm-head-title">DS matchup</span>`
     + `<span class="dsm-head-sub">${aName} vs ${bName}</span>`
     + laneTag
-    + `<span class="dsm-verdict ${verdictCls}">${verdictLbl}</span>`
+    + `<span class="dsm-verdict ${verdictCls}"${hide}>${verdictLbl}</span>`
+    + sr
     + `</div>`
-    + `<div class="${swingCls}">`
+    + `<div class="${swingCls}"${hide}>`
     + `<div class="dsm-swing-track">`
     + `<span class="dsm-swing-mid"></span>`
     + `<span class="dsm-swing-marker" style="--dsm-swing:${swing}%"></span>`
@@ -515,6 +542,7 @@ export const __test = {
   _signature,
   _notesHtml,
   _esc,
+  _nameHtml,
   _normRole,
   _roleShort,
   _myRole,
