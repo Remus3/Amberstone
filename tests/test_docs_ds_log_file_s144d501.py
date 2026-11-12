@@ -389,7 +389,7 @@ def test_engine_row_says_the_size_pass_reaches_the_backups_while_ds_runs() -> No
     names = ", ".join(f"`.{i}`" for i in range(1, backups + 1))
     assert "holds it open while it runs" in row
     assert "Windows refuses to unlink an open file" in row
-    assert f"removes the closed backups ({names})" in row
+    assert f"remove only the closed backups ({names})" in row
     assert "live file only once DS has stopped" in row
 
 
@@ -415,3 +415,100 @@ def test_launcher_row_says_the_reaper_can_delete_it_while_ds_runs() -> None:
         "the launcher opens a file outside _write_log_line's with-block"
     )
     assert "opens it only for each append, the reaper can delete it even while DS runs" in _startup_row()
+
+
+# S144-D-505 (verifier nits on S144-D-504): a traceback entry also ends with a
+# blank line; the "was bound" line has a guard the row did not name; and the
+# engine row credited the size pass alone, while the age pass can also remove
+# an old backup while DS runs.
+
+
+def test_launcher_row_says_a_traceback_entry_ends_with_a_blank_line() -> None:
+    # Each traceback event ends its message with the format_exc() text ...
+    main = next(
+        n for n in _launcher_tree().body
+        if isinstance(n, ast.FunctionDef) and n.name == "main"
+    )
+    tb_names = {
+        t.id
+        for node in ast.walk(main) if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Attribute)
+        and node.value.func.attr == "format_exc"
+        for t in node.targets if isinstance(t, ast.Name)
+    }
+    assert tb_names == {"tb"}, tb_names
+    tails = [
+        call.args[0].values[-1]
+        for call in ast.walk(main)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+        and call.func.id == "log" and isinstance(call.args[0], ast.JoinedStr)
+        and any(isinstance(v, ast.Constant) and v.value.endswith(":\n")
+                for v in call.args[0].values)
+    ]
+    assert len(tails) == 2
+    for tail in tails:
+        assert isinstance(tail, ast.FormattedValue)
+        assert isinstance(tail.value, ast.Name) and tail.value.id == "tb"
+    # ... which itself ends in a newline ...
+    import traceback
+    try:
+        raise ValueError("probe")
+    except ValueError:
+        assert traceback.format_exc().endswith("\n")
+    # ... and _log_startup adds one more, so the entry ends with a blank line.
+    func = next(
+        n for n in _launcher_tree().body
+        if isinstance(n, ast.FunctionDef) and n.name == "_log_startup"
+    )
+    lines = [
+        node.value for node in ast.walk(func)
+        if isinstance(node, ast.Assign) and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "line"
+    ]
+    assert len(lines) == 1 and isinstance(lines[0], ast.JoinedStr)
+    last = lines[0].values[-1]
+    assert isinstance(last, ast.Constant) and last.value == "\n"
+    assert "followed by the traceback's own lines and a blank line" in _startup_row()
+
+
+def test_launcher_row_names_the_was_bound_guard() -> None:
+    from core import port_handoff
+
+    main = next(
+        n for n in _launcher_tree().body
+        if isinstance(n, ast.FunctionDef) and n.name == "main"
+    )
+    defaults = dict(zip(
+        [a.arg for a in main.args.kwonlyargs], main.args.kw_defaults
+    ))
+    poll_default = defaults["poll_s"]
+    assert isinstance(poll_default, ast.Name) and poll_default.id == "POLL_S"
+    guards = [
+        node.test for node in ast.walk(main)
+        if isinstance(node, ast.If)
+        and any("released it after" in s for s in _in_order_strings(node))
+    ]
+    assert len(guards) == 1
+    test = guards[0]
+    assert isinstance(test, ast.Compare) and len(test.ops) == 1
+    assert isinstance(test.ops[0], ast.GtE)
+    assert isinstance(test.comparators[0], ast.Name)
+    assert test.comparators[0].id == "poll_s"
+    row = _startup_row()
+    assert "only when the wait reached one poll interval (`waited_s >= poll_s`" in row
+    assert f"`POLL_S` = {port_handoff.POLL_S:g} s by default" in row
+
+
+def test_engine_row_credits_both_reaper_passes_while_ds_runs() -> None:
+    # Pass 1 (age) and pass 2 (size) both unlink candidates that are not
+    # protected; the DS engine's handler lives in another process, so both can
+    # reach the closed backups while DS runs.
+    source = inspect.getsource(log_retention.prune)
+    assert "# Pass 1: age-based" in source
+    assert "# Pass 2: size-based" in source
+    row = _ds_row()
+    days = log_retention._DEFAULT_MAX_AGE_DAYS
+    assert f"the {days}-day age pass" in row
+    assert "either pass reaches the live file only once DS has stopped" in row
+    assert "that pass removes the closed backups" not in row
