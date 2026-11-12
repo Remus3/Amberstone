@@ -132,3 +132,16 @@ test("_dropsFirstAt matches the widget's pinned edge against data-ovx-drop-first
   assert.strictEqual(_dropsFirstAt(node("bottom"), ""), false);
   assert.strictEqual(_dropsFirstAt(null, "bottom"), false);
 });
+
+// S144-U-378: only a drop-first section dropped before the last drop is tried
+// again, in drop order; the last drop is what made the fit, so it never fits.
+test("_giveBackOrder tries the drop-first keys a later drop made room for", () => {
+  const { _giveBackOrder } = _internals;
+  const first = new Set(["capgap"]);
+  assert.deepStrictEqual(_giveBackOrder(["capgap", "threats", "counter"], first), ["capgap"]);
+  assert.deepStrictEqual(_giveBackOrder(["capgap"], first), []);
+  assert.deepStrictEqual(_giveBackOrder(["threats", "counter"], first), []);
+  assert.deepStrictEqual(_giveBackOrder(["capgap", "threats"], new Set()), []);
+  assert.deepStrictEqual(_giveBackOrder(["capgap", "threats"], null), []);
+  assert.deepStrictEqual(_giveBackOrder([], first), []);
+});

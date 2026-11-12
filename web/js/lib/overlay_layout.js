@@ -329,16 +329,43 @@ function _fitDropGroups(el) {
   for (const [k, nodes] of groups) {
     if (nodes.some((n) => _dropsFirstAt(n, anchor))) first.add(k);
   }
-  let dropped = 0;
+  const dropped = [];
   for (const k of _dropOrder([...groups.keys()], first)) {
     if (!_overflows(el)) break;
     const nodes = groups.get(k);
     // A section that paints nothing (its renderer hid it) frees no room.
     if (!nodes.some((n) => n.getBoundingClientRect().height > 0)) continue;
     for (const n of nodes) n.setAttribute("data-ovx-dropped", "");
-    dropped += 1;
+    dropped.push(k);
   }
-  return dropped;
+  // S144-U-378: give back a drop-first section the later drops made room for.
+  let kept = dropped.length;
+  for (const k of _giveBackOrder(dropped, first)) {
+    const nodes = groups.get(k);
+    for (const n of nodes) n.removeAttribute("data-ovx-dropped");
+    if (_overflows(el)) {
+      for (const n of nodes) n.setAttribute("data-ovx-dropped", "");
+    } else {
+      kept -= 1;
+    }
+  }
+  return kept;
+}
+
+// S144-U-378 (S144-U-377 FUTURE 1; adjudicated, option G): the greedy pass
+// drops the drop-first GAP chip before anything else, so when a later section
+// still had to go (DEFENSE / COUNTER landing in a live game) the chip could be
+// gone for nothing. Measured headless at 1920x1080 with w-call at y 60 (cap
+// 802): DEFENSE alone left the pane at 628 px while chip + DEFENSE measured
+// 748. After the greedy pass each drop-first section dropped BEFORE the last
+// drop comes back if it fits. Only those: in a bottom-pinned widget they sit
+// above the LIVE row, so their return never moves it; a section below the row
+// coming back would. The result depends on the payload and the cap only, never
+// on what painted first. Pure: `dropped` in drop order, `first` the drop-first
+// keys; returns the keys to try, in drop order.
+function _giveBackOrder(dropped, first) {
+  const ks = [...(dropped || [])];
+  return ks.slice(0, -1).filter((k) => !!first && first.has(k));
 }
 
 // S144-U-377: the drop order. Sections go last in document order first (the
@@ -1582,6 +1609,7 @@ export const _internals = {
   _fitDropGroups,
   _dropOrder,
   _dropsFirstAt,
+  _giveBackOrder,
   _overflows,
   _watchTall,
   _tallTargets,

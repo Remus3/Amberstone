@@ -236,6 +236,14 @@ def test_chip_relanding_with_defense_and_counter_leaves_the_live_row_still(mock_
         ctx.close()
 
 
+def _assert_landed_frame(rows):
+    """S144-U-378 (S144-U-377 FUTURE 2): a case that asserts the LIVE row held
+    proves the sampler saw it AFTER the chip landed too (it stops at 4000 ms)."""
+    after = [r for r in rows if r[1]]
+    assert after, "no frame sampled after the chip landed"
+    return after
+
+
 def test_bottom_anchored_with_room_shows_the_chip_above_the_body(mock_server, pw_browser):
     """BUILD dragged out of w-call's column (no floor, cap H - 32): there is
     room, so the chip shows above the body, the widget grows upward and the
@@ -246,6 +254,7 @@ def test_bottom_anchored_with_room_shows_the_chip_above_the_body(mock_server, pw
         rows = page.evaluate("window.__u377")
         before = [r for r in rows if not r[1]]
         assert before, "no frame caught the LIVE row before the chip landed"
+        _assert_landed_frame(rows)
         first = before[0][0]
         moved = sorted({round(r[0], 1) for r in rows if abs(r[0] - first) > 0.5})
         assert not moved, f"the LIVE icon moved: {round(first, 1)} -> {moved}"
@@ -269,6 +278,7 @@ def test_top_anchored_keeps_the_s144u283_order(mock_server, pw_browser):
         rows = page.evaluate("window.__u377")
         before = [r for r in rows if not r[1]]
         assert before
+        _assert_landed_frame(rows)
         first = before[0][0]
         moved = sorted({round(r[0], 1) for r in rows if abs(r[0] - first) > 0.5})
         assert not moved, f"the LIVE icon moved: {round(first, 1)} -> {moved}"
