@@ -148,8 +148,9 @@ def test_every_census_docstring_guard_uses_the_shared_detector() -> None:
     # (s144p100, p340, p633, p639, p642), its slice 5 six more (s144p127, p128, p130, p135, p143, p147), its
     # slice 6 six more (s144p153, p158, p188, p189, p211, p213), its slice 7 five more (s144p171, p240, p528,
     # p594, p601), its slice 8 six more (s144p167, p168, p169, p170, p172, p238), its slice 9 four more (s144p152,
-    # p239, p643, p644) and its slice 10 one more (s144p246).
-    assert len(guards) >= 86, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
+    # p239, p643, p644), its slice 10 one more (s144p246) and its slice 11 six more (s144p302, p640, p649, p653,
+    # p655, q200).
+    assert len(guards) >= 92, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
     private = []
     for path, tree, func in guards:
         imports = {

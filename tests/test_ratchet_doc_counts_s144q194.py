@@ -1,4 +1,4 @@
-"""S144-Q-194 slices 1 to 10 - fifty-one ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 11 - fifty-seven ratchet files get the docstring count guard the census files carry.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count, or rel path ->
 reason) or set (rel path) that only shrinks. A lane that shrinks it edits the dict and not the prose, so a
@@ -133,6 +133,27 @@ among them (its out-of-scope DS row), so "2 SIM112 findings" is read. Its dated 
 re-measured the same day at the parent of the RM-1746 commit with its own ruff command and holds: SIM112 9, SIM114 1,
 FURB171 1, D200 1 and PERF402 1, the SIM112 ones in seven modules, the launcher test among them. Dated phrases kept by
 name: "13 findings", "11 modules", "six modules", "two D200 findings" and "one PERF403 finding".
+
+Slice 11 takes six more (s144p302, p640, p649, p653, p655 and this lane's q200); measured 2026-11-12 on e27050797,
+none of them carried the guard, p640, p649 and q200 did not name ``_BASELINE`` as a code span, and no other lane
+branch holds an unlanded change to any of them (p302 differs on ``lane/repo-backup-s158`` only because that branch
+predates d46ed6a9c). Every other top-level file whose name holds "ratchet" or "ceiling" and that holds a
+``_BASELINE``, carries no guard and holds a phrase ``stale_counts`` reads is changed on another lane branch, so it
+waits, and p237 waits too. A file outside those names can hold a ``_BASELINE`` as well (s144p101 holds one, with
+"eleven modules" in its docstring), so the final slice's completeness check cannot select by name alone.
+Four titles said "held at zero" over a non-empty ``_BASELINE`` (p640 holds a frozen row, p655 the rows of other
+owners), and two of them named its size too ("bar four named files" in p649, "bar three named files" in p653). Five
+docstrings restated the baseline's size: p640 "its four findings are the whole baseline", p649 "Four baseline rows
+stay", p653 "Three files stay named", p655 "Fifteen files stay named" with an "(18 sites)" and an "(11 sites)" per
+group, and p302 "The other 18 calls in 15 files stay", which had gone stale: ``tools/sibling_name_sweep.py`` left
+p302's ``_BASELINE`` in d46ed6a9c and the docstring still listed it as a path whose timeout needs its own test. q200
+named its baseline bare, not as the code span the guard reads. Each now points at ``_BASELINE``, and p640, p649 and
+p653 name every row theirs holds. Each guard reads its rule codes as qualifiers, as p130 does; p302 holds no rule
+code, so its guard reads "unbounded" and "such" instead. Dated phrases kept by name: p302 "231 such calls", "149
+files", "31 production calls", "26 files", "Ten files" and "12 calls", p640 "17 findings" and "10 files", p649 "16
+findings", "12 files", "Twelve findings" and "eight files", p653 "22 findings" and "10 files", p655 "47 findings",
+"26 files", "Eighteen findings" and "11 test modules", q200 "120 findings", "33 files", "17 test files" and "three
+entries".
 """
 
 from __future__ import annotations
@@ -215,7 +236,17 @@ _SLICE9 = (
     "test_tc003_agent3_suite_zero_ratchet_s144p644",
 )
 _SLICE10 = ("test_test_code_misc_idiom_ratchet_s144p246",)
-_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7 + _SLICE8 + _SLICE9 + _SLICE10
+_SLICE11 = (
+    "test_n801_capwords_class_ratchet_s144p653",
+    "test_n811_n814_n815_zero_ratchet_s144p640",
+    "test_pt007_parametrize_values_list_ratchet_s144p655",
+    "test_subprocess_timeout_ratchet_s144p302",
+    "test_tc001_annotation_only_import_ratchet_s144p649",
+    "test_tests_unused_import_ratchet_s144q200",
+)
+_SLICES = (
+    _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7 + _SLICE8 + _SLICE9 + _SLICE10 + _SLICE11
+)
 
 
 def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) -> AssertionError | None:
@@ -791,3 +822,107 @@ def test_a_slice10_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyP
     module = importlib.import_module(f"tests.{stem}")
     assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
     assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
+
+
+@pytest.mark.parametrize(
+    ("stem", "stale"),
+    [
+        ("test_n811_n814_n815_zero_ratchet_s144p640", "held at zero"),
+        ("test_n811_n814_n815_zero_ratchet_s144p640", "its four findings are the whole baseline"),
+        ("test_tc001_annotation_only_import_ratchet_s144p649", "bar four named files"),
+        ("test_tc001_annotation_only_import_ratchet_s144p649", "Four baseline rows stay"),
+        ("test_n801_capwords_class_ratchet_s144p653", "bar three named files"),
+        ("test_n801_capwords_class_ratchet_s144p653", "Three files stay named"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "held at zero"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "Fifteen files stay named"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "(18 sites)"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "(11 sites)"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "11 browser-rendered modules"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "four Daemon Slayer client modules"),
+        ("test_subprocess_timeout_ratchet_s144p302", "The other 18 calls in 15 files"),
+    ],
+)
+def test_a_slice11_docstring_no_longer_restates_its_baseline(stem: str, stale: str) -> None:
+    # Each restated the baseline's size in its title or body (p302's had gone stale when tools/sibling_name_sweep.py
+    # left it in d46ed6a9c); "held at zero" over p640's frozen row and p655's other owners' rows; pinned by text.
+    module = importlib.import_module(f"tests.{stem}")
+    assert stale not in " ".join((module.__doc__ or "").split()), f"{stem} still says {stale!r}"
+
+
+@pytest.mark.parametrize(
+    "stem",
+    [
+        "test_n801_capwords_class_ratchet_s144p653",
+        "test_n811_n814_n815_zero_ratchet_s144p640",
+        "test_tc001_annotation_only_import_ratchet_s144p649",
+    ],
+)
+def test_a_slice11_docstring_names_every_row_its_baseline_holds(stem: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert module._BASELINE, f"{stem} holds no baseline row, so this pin reads nothing"
+    doc = module.__doc__ or ""
+    for path in module._BASELINE:
+        assert f"``{path}``" in doc, f"{stem} does not name its baseline row {path}"
+
+
+def test_p302_no_longer_lists_a_path_that_left_its_baseline() -> None:
+    module = importlib.import_module("tests.test_subprocess_timeout_ratchet_s144p302")
+    assert "tools/sibling_name_sweep.py" not in module._BASELINE
+    doc = " ".join((module.__doc__ or "").split())
+    assert "(``sibling_name_sweep``, ``truth_gate``)" not in doc, "p302 still lists sibling_name_sweep in its baseline"
+
+
+@pytest.mark.parametrize(
+    ("stem", "phrase"),
+    [
+        ("test_n811_n814_n815_zero_ratchet_s144p640", "2 N811 findings"),
+        ("test_n811_n814_n815_zero_ratchet_s144p640", "one N815 file"),
+        ("test_tc001_annotation_only_import_ratchet_s144p649", "3 TC001 rows"),
+        ("test_n801_capwords_class_ratchet_s144p653", "two N801 modules"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "29 PT007 sites"),
+        ("test_subprocess_timeout_ratchet_s144p302", "17 unbounded calls"),
+        ("test_tests_unused_import_ratchet_s144q200", "6 F401 findings"),
+    ],
+)
+def test_a_slice11_rule_code_count_turns_its_guard_red(monkeypatch: pytest.MonkeyPatch, stem: str, phrase: str) -> None:
+    assert _run_guard(monkeypatch, stem, phrase) is not None, f"{stem} passed {phrase!r}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "dated"),
+    [
+        ("test_subprocess_timeout_ratchet_s144p302", "231 such calls"),
+        ("test_subprocess_timeout_ratchet_s144p302", "149 files"),
+        ("test_subprocess_timeout_ratchet_s144p302", "31 production calls"),
+        ("test_subprocess_timeout_ratchet_s144p302", "26 files"),
+        ("test_subprocess_timeout_ratchet_s144p302", "Ten files"),
+        ("test_subprocess_timeout_ratchet_s144p302", "12 calls"),
+        ("test_n811_n814_n815_zero_ratchet_s144p640", "17 findings"),
+        ("test_n811_n814_n815_zero_ratchet_s144p640", "10 files"),
+        ("test_tc001_annotation_only_import_ratchet_s144p649", "16 findings"),
+        ("test_tc001_annotation_only_import_ratchet_s144p649", "12 files"),
+        ("test_tc001_annotation_only_import_ratchet_s144p649", "Twelve findings"),
+        ("test_tc001_annotation_only_import_ratchet_s144p649", "eight files"),
+        ("test_n801_capwords_class_ratchet_s144p653", "22 findings"),
+        ("test_n801_capwords_class_ratchet_s144p653", "10 files"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "47 findings"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "26 files"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "Eighteen findings"),
+        ("test_pt007_parametrize_values_list_ratchet_s144p655", "11 test modules"),
+        ("test_tests_unused_import_ratchet_s144q200", "120 findings"),
+        ("test_tests_unused_import_ratchet_s144q200", "33 files"),
+        ("test_tests_unused_import_ratchet_s144q200", "17 test files"),
+        ("test_tests_unused_import_ratchet_s144q200", "three entries"),
+    ],
+)
+def test_a_slice11_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
+    assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
+
+
+def test_q200_names_its_baseline_only_as_a_code_span() -> None:
+    # The guard needs one ``_BASELINE`` code span, so a second bare mention would pass it; this pins every mention.
+    module = importlib.import_module("tests.test_tests_unused_import_ratchet_s144q200")
+    bare = re.findall(r"(?<!`)_BASELINE(?!`)", module.__doc__ or "")
+    assert not bare, f"q200 names its baseline bare {len(bare)} time(s), not as the code span the guard reads"

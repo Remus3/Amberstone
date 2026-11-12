@@ -16,8 +16,8 @@ test files. ruff.toml is not changed: un-ignoring F401 tree-wide would also fire
 on the production files p108 baselines and on ``__init__.py`` re-exports, so the
 scoped ratchet is the gate, the same shape as p108.
 
-_BASELINE holds the remaining test files (rel path -> count). S144-Q-214 drained
-three entries: tests/test_inbox_responder_mutants.py imports four autouse
+``_BASELINE`` holds the remaining test files (rel path -> count). S144-Q-214
+drained three entries: tests/test_inbox_responder_mutants.py imports four autouse
 pytest fixtures from tests/test_inbox_responder_runner.py, which apply because
 they sit in the module namespace (no test names them as an argument), so it
 spells them ``name as name`` (F401 honours an explicit re-export);
@@ -28,7 +28,7 @@ on every name it imports; tests/test_ascii_source_sweep.py drops an unused
 The ratchet, over tracked ``.py`` files under ``tests/`` or any ``*/tests/``
 directory (``__init__.py`` re-exports stay out of scope, as in p108):
 
-- a file not in _BASELINE carries no unused import;
+- a file not in ``_BASELINE`` carries no unused import;
 - a baselined file may not gain one (its count may not rise);
 - a baselined count that dropped fails until it is lowered or dropped, so the
   pinned numbers only fall.
@@ -47,6 +47,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -166,3 +167,27 @@ def test_counting_reads_only_tracked_in_scope_f401():
     ]
     tracked = {"tests/test_a.py", "core/x.py", "tests/__init__.py"}
     assert _count_in_scope(diags, tracked) == {"tests/test_a.py": 2}
+
+
+_DOC_QUALIFIERS = ("production", "test", "F401")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 11: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-11 measurement's "120 findings" in "33 files" (its "17 test files"
+    among them) and S144-Q-214's "three entries". The rule code is read as a qualifier, so "6 F401 findings" fails.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ("33 files", "17 test files", "three entries"))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        ("120 findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

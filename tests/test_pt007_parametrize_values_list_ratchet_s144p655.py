@@ -1,4 +1,4 @@
-"""S144-P-655 - ruff PT007 (``pytest.mark.parametrize`` values given as a tuple) is held at zero bar named files.
+"""S144-P-655 - ruff PT007 (``pytest.mark.parametrize`` values given as a tuple) is held to its ``_BASELINE``.
 
 PT007 is not selected by ruff.toml. Measured 2026-11-10 with ``ruff check --isolated --line-length 120`` (target py39)
 over the tracked Python: 47 findings in 26 files, every one a ``parametrize`` whose values container was a tuple
@@ -6,10 +6,10 @@ where ruff's default wants a list (a list of tuples for several argnames). Eight
 rewritten with the tuple's brackets swapped for list brackets; the ``ids=`` tuples were left alone (PT007 does not
 look at them). The parameter sets are unchanged, so every test id and count stays as before.
 
-Fifteen files stay named in ``_BASELINE`` with their counts, because another lane or a Playwright run owns them:
+The files ``_BASELINE`` names stay, with their counts, because another lane or a Playwright run owns them:
 
-- ``tests/snapshot_panels/``: 11 browser-rendered modules (18 sites), not re-run from a lane.
-- ``tests/test_ds_client_*_s144d2*.py``: four Daemon Slayer client modules (11 sites) belonging to the ds lane's slices.
+- ``tests/snapshot_panels/``: browser-rendered modules, not re-run from a lane.
+- ``tests/test_ds_client_*_s144d2*.py``: Daemon Slayer client modules belonging to the ds lane's slices.
 
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -106,3 +107,27 @@ def test_probe_is_live():
     found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=bad)
     assert {d["code"] for d in found} == set(_RULES), found
     assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good) == []
+
+
+_DOC_QUALIFIERS = ("production", "test", "PT007")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 11: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-10 measurement's "47 findings" in "26 files" and the fix's "Eighteen
+    findings" in "11 test modules". The rule code is read as a qualifier, so "29 PT007 sites" fails. Read through the
+    shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits, modules, rows), so any
+    other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ("26 files",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        ("47 findings", "Eighteen findings", "11 test modules"),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

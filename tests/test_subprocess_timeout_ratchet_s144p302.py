@@ -9,11 +9,11 @@ Measured 2026-11-06 over every tracked ``.py`` (AST, not grep): 231 such calls i
 them in tests (out of scope here - a test run is bounded by ``--timeout``) and 31 production calls
 in 26 files, one of them in the vendored kit. Ten files (12 calls) that only ask git a short
 question (``ls-files`` / ``config`` / ``status`` / ``diff --cached``) now pass ``timeout=`` and left
-the baseline. The other 18 calls in 15 files stay in ``_BASELINE`` (file -> unbounded-call count):
-each is a build / packaging step that is legitimately long, a one-shot audit script, PKG-owned, or
-a path (``sibling_name_sweep``, ``truth_gate``) whose timeout needs its own test. The baseline only
-shrinks: a new file, or a file whose count rises, fails; an entry that stops offending fails until
-it is dropped.
+the baseline. The rest stay in ``_BASELINE`` (file -> unbounded-call count): each is a build /
+packaging step that is legitimately long, a one-shot audit script, PKG-owned, or a path
+(``truth_gate``) whose timeout needs its own test. ``tools/sibling_name_sweep.py`` got that test and
+left the baseline in d46ed6a9c. The baseline only shrinks: a new file, or a file whose count rises,
+fails; an entry that stops offending fails until it is dropped.
 
 Stated limits: only the literal ``subprocess.<fn>(...)`` shape is seen (an ``import subprocess as
 x`` alias or ``from subprocess import run`` is not; none unbounded exists today), ``Popen`` is not
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import ast
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _FUNCS = frozenset({"run", "check_output", "check_call", "call"})
@@ -141,3 +142,30 @@ def test_scope_skips_tests_and_the_kit():
     assert not _in_scope("agents/daemon_slayer/tests/test_x.py")
     assert not _in_scope("ops/fleet_kit/fleet_rewrite.py")
     assert not _in_scope("tools/x.md")
+
+
+_DOC_QUALIFIERS = ("production", "test", "unbounded", "such")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 11: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-06 measurement's "231 such calls" in "149 files" and "31 production
+    calls" in "26 files", and the fix's "Ten files" with their "12 calls". "unbounded" is read as a qualifier, so "17
+    unbounded calls" fails. Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns
+    (findings, hits, modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(
+        stale_counts(doc, qualifiers=_DOC_QUALIFIERS),
+        ("231 such calls", "149 files", "31 production calls", "26 files", "Ten files", "12 calls"),
+    )
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        (),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

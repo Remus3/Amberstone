@@ -1,4 +1,4 @@
-"""S144-P-653 - ruff N801 (a class name that is not CapWords) is held at zero bar three named files.
+"""S144-P-653 - ruff N801 (a class name that is not CapWords) is held outside the files ``_BASELINE`` names.
 
 N801 is not selected by ruff.toml. Measured 2026-11-10 with ``ruff check --isolated --line-length 120`` (target py39)
 over the tracked Python: 22 findings in 10 files. Nineteen are now gone: the 17 unittest classes named
@@ -7,13 +7,13 @@ over the tracked Python: 22 findings in 10 files. Nineteen are now gone: the 17 
 referenced only inside its own module (grep over the tracked tree, 2026-11-10), so the ``ast.dump`` of each touched
 module differs only in those identifiers.
 
-Three files stay named in ``_BASELINE``, each with its reason:
+The files ``_BASELINE`` names stay, each with its reason:
 
 - ``core/resource_manager.py``: ``PROCESS_MEMORY_COUNTERS`` mirrors the Win32 struct of the same name field for field.
-- ``agents/daemon_slayer/tests/test_engine_robustness_p1l12.py`` and ``.../test_wireable_sims_p1l3.py``: the ``XXX_`` /
-  ``ZZZ_`` prefix is the deliberate first / last sort key of a flagged-gaps class and is cited by that spelling in
-  prose (the module's own docstring, plus ``test_ehp_sustain_contract.py`` for the ``ZZZ_`` one), so a rename is a
-  prose change as well.
+- ``agents/daemon_slayer/tests/test_engine_robustness_p1l12.py`` and
+  ``agents/daemon_slayer/tests/test_wireable_sims_p1l3.py``: the ``XXX_`` / ``ZZZ_`` prefix is the deliberate first /
+  last sort key of a flagged-gaps class and is cited by that spelling in prose (the module's own docstring, plus
+  ``test_ehp_sustain_contract.py`` for the ``ZZZ_`` one), so a rename is a prose change as well.
 
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only shrinks.
 """
@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -100,3 +101,26 @@ def test_probe_is_live():
     found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=bad)
     assert {d["code"] for d in found} == set(_RULES), found
     assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good) == []
+
+
+_DOC_QUALIFIERS = ("production", "test", "N801")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 11: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-10 measurement's "22 findings" in "10 files". The rule code is read as
+    a qualifier, so "2 N801 findings" fails. Read through the shared detector, and through ``local_counts`` for the
+    ratchet's own nouns (findings, hits, modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ("10 files",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        ("22 findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

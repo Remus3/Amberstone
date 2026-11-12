@@ -1,4 +1,4 @@
-"""S144-P-649 - ruff TC001 (a first-party import used only in annotations) is held at zero bar four named files.
+"""S144-P-649 - ruff TC001 (a first-party import used only in annotations) is held bar the files ``_BASELINE`` names.
 
 TC001 is not selected by ruff.toml. Measured 2026-11-10 with ``ruff check --isolated --line-length 120`` (target py39)
 over the tracked Python: 16 findings in 12 files, every one in a module carrying ``from __future__ import annotations``
@@ -6,11 +6,14 @@ over the tracked Python: 16 findings in 12 files, every one in a module carrying
 ``if TYPE_CHECKING:``: ``Fetched`` in ``lib/game_data/build.py``, ``CrossEval`` / ``ChampModeWin`` in
 ``ops/audit/ds_perm_swarm/consolidate.py`` and ``perm_score.py``, and ``PanelSpec`` / ``Probe`` / ``Profile`` in
 ``tft/cv/layout.py``, plus ``DataSnapshot`` / ``AbilitiesSnapshot`` / ``Augment`` in four Daemon Slayer engine modules
-(``_ad_axis_ability``, ``_rank_mage``, ``augment_formula_eval``, ``dsp_live_consumers``). No other module imports those names from the fixed modules (grep at the measurement).
+(``_ad_axis_ability``, ``_rank_mage``, ``augment_formula_eval``, ``dsp_live_consumers``). No other module imports
+those names from the fixed modules (grep at the measurement).
 
-Four baseline rows stay, each a file this lane may not edit: ``app/__init__.py`` (frozen, needs explicit approval),
-``core/damage_mix.py`` (the ``lane/true-audit`` branch changes it) and ``agents/daemon_slayer/dps_sweep.py`` /
-``matchup.py`` (the ``lane/ds`` branch changes them); the merger or the owning lane moves the import and drops the row. Each row pins its COUNT, so a second annotation-only import in a baselined file still fails.
+The rows ``_BASELINE`` holds stay, each a file this lane may not edit: ``app/__init__.py`` (frozen, needs explicit
+approval), ``core/damage_mix.py`` (the ``lane/true-audit`` branch changes it) and
+``agents/daemon_slayer/dps_sweep.py`` / ``agents/daemon_slayer/matchup.py`` (the ``lane/ds`` branch changes them);
+the merger or the owning lane moves the import and drops the row. Each row pins its COUNT, so a second
+annotation-only import in a baselined file still fails.
 
 The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. The baseline only ever shrinks.
 """
@@ -25,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -98,3 +102,27 @@ def test_probe_is_live():
     found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=bad)
     assert {d["code"] for d in found} == set(_RULES), found
     assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good) == []
+
+
+_DOC_QUALIFIERS = ("production", "test", "TC001")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 11: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-10 measurement's "16 findings" in "12 files" and the fix's "Twelve
+    findings" in "eight files". The rule code is read as a qualifier, so "3 TC001 rows" fails. Read through the shared
+    detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits, modules, rows), so any other
+    count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ("12 files", "eight files"))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        ("16 findings", "Twelve findings"),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

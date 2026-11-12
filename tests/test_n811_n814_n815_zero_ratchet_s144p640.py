@@ -1,4 +1,4 @@
-"""S144-P-640 - ruff N811, N814 and N815 are held at zero outside the frozen set.
+"""S144-P-640 - ruff N811, N814 and N815 are held outside the frozen file ``_BASELINE`` names.
 
 None of the three is selected by ruff.toml. Measured 2026-11-09 with ``ruff check --isolated --line-length 120``
 (target py39) over the tracked Python: 17 findings in 10 files (N811 x10, N814 x3, N815 x3 and one unrelated
@@ -8,8 +8,8 @@ under a lower-case name (renamed, or the module is imported and the attribute re
 module-private names, which also drops a second binding), and three ``ast.NodeVisitor`` ``visit_Xxx`` class
 attributes whose mixedCase spelling is the stdlib dispatch contract (a reasoned ``noqa: N815``).
 
-``app/_game_lifecycle.py`` is FROZEN (CLAUDE.md: no edit without explicit approval), so its four findings are the
-whole baseline and it is the only entry that may stay. The run uses NO config (``--isolated``) so a per-file-ignore
+``app/_game_lifecycle.py`` is FROZEN (CLAUDE.md: no edit without explicit approval), so its findings are the row
+``_BASELINE`` holds, and no other file may join it. The run uses NO config (``--isolated``) so a per-file-ignore
 cannot hide a finding. The baseline only shrinks.
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -101,3 +102,26 @@ def test_probe_is_live():
     found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=bad)
     assert {d["code"] for d in found} == set(_RULES), found
     assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good) == []
+
+
+_DOC_QUALIFIERS = ("production", "test", "N811", "N814", "N815", "PLW0602")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 11: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-09 measurement's "17 findings" in "10 files". The rule codes are read
+    as qualifiers, so "2 N811 findings" fails. Read through the shared detector, and through ``local_counts`` for the
+    ratchet's own nouns (findings, hits, modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ("10 files",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        ("17 findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"
