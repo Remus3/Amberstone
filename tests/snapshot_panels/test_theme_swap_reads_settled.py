@@ -441,7 +441,40 @@ Audit (2026-11-11, s144 uiux cycle 334, S144-U-338, the same detector):
     swaps in-page; it reads the button at rest and under a real hover,
     which DOES transition background and border colour; settled only
     because its read awaits getAnimations().finished before reading.
-This module pins all eighty-one verdicts at runtime with each test's own opener,
+Audit (2026-11-12, s144 uiux cycle 356, S144-U-360, the document-wide
+detector at each read of each module's own test, with and without its
+sheet; a read that un-hides the view-switch banner itself is probed right
+after that un-hide, since the entry animation starts there), the five
+s144 uiux modules of S144-U-345, U-346, U-349, U-355 and U-356, landed on
+lane/uiux with no row here (the inventory test below was red):
+  - test_history_filter_toggle_focus_state: flips data-theme in-page and
+    reads the History result toggles' and grade chips' ring and surface;
+    the toggles DO transition background, border and text colour on the
+    swap (measured with the sheet removed); settled only because its
+    opener adds the transitions- and animations-off sheet.
+  - test_view_banner_clears_header, geometry read: no theme stamp, never
+    swaps; its read un-hides the banner, and without its sheet bannerSlide
+    is running there and its clip-path hides the Switch button from
+    elementFromPoint (its own assertion went red, both themes measured);
+    settled only because its opener adds the animations-off sheet.
+  - test_view_banner_clears_header, fill read: boot-stamped (?theme=),
+    never swaps in-page, no sheet. Its read un-hides the banner, so
+    bannerSlide IS running at it, but that animation moves only opacity and
+    clip-path and the read takes the banner's background colour and image
+    and the header's background colour, so none is needed; the pin holds
+    the running set to bannerSlide and its keyframes to those two
+    properties.
+  - test_view_banner_controls, test_view_banner_type_floor: boot-stamped,
+    never swap in-page; each raises the banner after adding the
+    transitions- and animations-off sheet. Without it bannerSlide runs at
+    their reads (opacity and clip-path only, which their sizes, fonts and
+    rings do not read), so the sheet is belt and braces, not a fix.
+  - test_pgr_hero_champ_focus_ring: boot-stamped, never swaps in-page; it
+    reads the champion name after a real hover and with keyboard focus.
+    Without its sheet only the app tooltip's opacity transition (shown by
+    the hover) runs at its reads, which no read touches, so its sheet is
+    belt and braces too.
+This module pins all eighty-six verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -530,7 +563,7 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The eighty-one modules audited above, keyed by file name.
+# The eighty-six modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
@@ -554,6 +587,7 @@ _COVERED = {
     "test_footer_mode_pill_contrast.py",
     "test_header_placeholder_pill_contrast.py",
     "test_historical_pgr_text_contrast.py",
+    "test_history_filter_toggle_focus_state.py",
     "test_history_result_marks_contrast.py",
     "test_history_row_hover_marks_contrast.py",
     "test_home_accent2_focus_ring.py",
@@ -592,6 +626,7 @@ _COVERED = {
     "test_overlay_tft_hp_band_contrast.py",
     "test_overlay_tft_text_contrast.py",
     "test_panel_visibility_tab_selected_state.py",
+    "test_pgr_hero_champ_focus_ring.py",
     "test_pgr_text_contrast.py",
     "test_replay_match_row_text_contrast.py",
     "test_session_hygiene_inert_contrast.py",
@@ -609,6 +644,9 @@ _COVERED = {
     "test_user_builds_rune_tabs.py",
     "test_user_builds_spell_chooser_keyboard.py",
     "test_user_builds_text_contrast.py",
+    "test_view_banner_clears_header.py",
+    "test_view_banner_controls.py",
+    "test_view_banner_type_floor.py",
     "test_view_menu_items.py",
     "test_view_menu_keyboard.py",
     "test_zone_pill_contrast.py",
@@ -1909,6 +1947,193 @@ def test_counter_list_reads_are_settled(mock_server, pw_browser, theme):
     finally:
         _close(ctx, page)
     assert not errors, errors[:3]
+
+
+def test_history_filter_toggle_reads_are_settled(mock_server, pw_browser):
+    # test_history_filter_toggle_focus_state flips data-theme in-page and
+    # reads each toggle's ring and surface, focused and blurred. Settled only
+    # by its opener's sheet: dropped, the swap transitions the toggles.
+    from tests.snapshot_panels import test_history_filter_toggle_focus_state as hf
+
+    ctx, page, errors = hf._open(pw_browser, mock_server)
+    try:
+        n = _check(page, hf.TOGGLES, True, "history filter toggles")
+        removed = page.evaluate(_DROP_NO_MOTION)
+        raw = page.evaluate(_RUNNING, [hf.TOGGLES, _THEMES, False])
+    finally:
+        _close(ctx, page)
+    assert not errors, errors[:3]
+    assert n == hf.N_RESULT + hf.N_GRADE, n
+    assert removed == 1, "the opener's transitions-off sheet was not found"
+    props = {r.rsplit(" :: ", 1)[1] for r in raw["running"]}
+    assert {"background-color", "color"} <= props, (
+        "the toggles' theme-swap transition is gone - re-audit"
+        f" test_history_filter_toggle_focus_state and update the verdict: {raw}"
+    )
+
+
+# The banner reads that un-hide #view-banner themselves start bannerSlide
+# there, after the page probe ran: un-hide first, so the probe lists what
+# runs at the read (the module's own un-hide is then a no-op).
+_BANNER_UNHIDE = "document.getElementById('view-banner').classList.remove('hidden')"
+
+
+class _BannerProbePage(_ProbePage):
+    def evaluate(self, expr, *args, **kw):
+        if "getComputedStyle" in expr and "classList.remove('hidden')" in expr:
+            self._page.evaluate(_BANNER_UNHIDE)
+            self._rec["unhid"] += 1
+        return super().evaluate(expr, *args, **kw)
+
+    def add_style_tag(self, **kw):
+        css = kw.get("content") or ""
+        if self._rec.get("drop_sheet") and "transition: none !important" in css:
+            self._rec["dropped"] += 1
+            return None
+        return self._page.add_style_tag(**kw)
+
+
+class _BannerProbeContext(_ProbeContext):
+    def new_page(self):
+        return _BannerProbePage(self._ctx.new_page(), self._rec)
+
+
+class _BannerProbeBrowser(_ProbeBrowser):
+    def new_context(self, **kw):
+        return _BannerProbeContext(self._browser.new_context(**kw), self._rec)
+
+
+def _banner_run(mock_server, pw_browser, key, theme, drop_sheet=False):
+    # One module's own test function, run through the probe.
+    from tests.snapshot_panels import test_pgr_hero_champ_focus_ring as pg
+    from tests.snapshot_panels import test_view_banner_clears_header as ch
+    from tests.snapshot_panels import test_view_banner_controls as vc
+    from tests.snapshot_panels import test_view_banner_type_floor as tf
+
+    run = {
+        "pgr": lambda b: pg.test_armed_name_draws_the_house_ring_and_hover_does_not(
+            theme, pg._VIEWPORTS[0], mock_server, b),
+        "geometry": lambda b: ch.test_view_banner_covers_no_header_control(
+            theme, ch._VIEWPORTS[0], mock_server, b),
+        "fill": lambda b: ch.test_view_banner_fill_is_opaque_over_page_content(
+            theme, mock_server, b),
+        "controls": lambda b: vc.test_view_banner_buttons_are_named_sized_and_ringed(
+            theme, vc._VIEWPORTS[0], mock_server, b),
+        "floor": lambda b: tf.test_view_banner_text_is_on_the_type_floor_and_one_line(
+            theme, tf._VIEWPORTS[0], mock_server, b),
+    }[key]
+    rec = {"reads": 0, "running": [], "reclass_running": [], "reclassed": 0,
+           "dropped": 0, "unhid": 0, "measure": None, "reclass": None,
+           "drop_sheet": drop_sheet}
+    try:
+        run(_BannerProbeBrowser(pw_browser, rec))
+    finally:
+        mock_server._store["data"] = {}
+    return rec
+
+
+# key -> (the theme axis it runs over, the reads that un-hide the banner).
+# The geometry read takes no theme; its axis is its two views.
+_BANNER_SHEETED = {
+    "pgr": (_THEMES, 0),
+    "geometry": (("home", "active-match"), 1),
+    "controls": (_THEMES, 0),
+    "floor": (_THEMES, 4),
+}
+
+
+@pytest.mark.parametrize(
+    "key,axis",
+    [(k, a) for k, (axes, _n) in _BANNER_SHEETED.items() for a in axes],
+)
+def test_banner_and_pgr_name_reads_are_settled(mock_server, pw_browser, key, axis):
+    # test_pgr_hero_champ_focus_ring, test_view_banner_controls and
+    # test_view_banner_type_floor boot each theme (?theme=) and never swap
+    # in-page; the clears-header geometry read takes no theme. Each one's own
+    # test runs here, with the page probe at every colour or box read.
+    rec = _banner_run(mock_server, pw_browser, key, axis)
+    assert rec["reads"] >= 1, f"{key}: the probe saw no read"
+    assert rec["unhid"] == _BANNER_SHEETED[key][1], rec
+    assert not rec["running"], (
+        f"{key}/{axis}: a read would straddle a transition or animation"
+        f" (the opener's sheet is off?): {sorted(set(rec['running']))[:8]}"
+    )
+
+
+@pytest.mark.parametrize("theme", _THEMES)
+def test_banner_fill_read_overlaps_only_the_entry_reveal(mock_server, pw_browser, theme):
+    # test_view_banner_clears_header's fill read adds no sheet; its own
+    # un-hide starts bannerSlide, which must be all that runs, and must move
+    # only opacity and clip-path: the read is background colour and image.
+    rec = _banner_run(mock_server, pw_browser, "fill", theme)
+    assert rec["reads"] == 1 and rec["unhid"] == 1, rec
+    assert sorted(set(rec["running"])) == ["view-banner :: bannerSlide"], (
+        f"{theme}: the fill read's running set moved - re-audit"
+        f" test_view_banner_clears_header and update the verdict: {rec['running']}"
+    )
+
+
+def test_banner_entry_reveal_moves_no_colour(mock_server, pw_browser):
+    # The keyframes behind the fill verdict: bannerSlide animates opacity and
+    # clip-path and nothing the fill read takes.
+    from tests.snapshot_panels import test_view_banner_clears_header as ch
+
+    ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
+    page = ctx.new_page()
+    page.add_init_script(_WS_STUB)
+    try:
+        page.goto(mock_server.url + "/?ui_mock=1&mode=sr#home",
+                  wait_until="domcontentloaded", timeout=15_000)
+        page.wait_for_function(
+            "() => !!document.getElementById('view-banner')"
+            " && !!document.body.dataset.uiMock",
+            timeout=12_000,
+        )
+        page.evaluate(_BANNER_UNHIDE)
+        props = page.evaluate(
+            """() => {
+              const out = new Set();
+              for (const a of document.getAnimations()) {
+                if (a.animationName !== 'bannerSlide') continue;
+                for (const k of a.effect.getKeyframes()) {
+                  for (const p of Object.keys(k)) {
+                    if (!['offset', 'computedOffset', 'easing',
+                          'composite'].includes(p)) out.add(p);
+                  }
+                }
+              }
+              return Array.from(out).sort();
+            }"""
+        )
+    finally:
+        _close(ctx, page)
+        mock_server._store["data"] = {}
+    assert props == ["clipPath", "opacity"], (
+        f"bannerSlide now animates {props}: re-audit the fill read of"
+        f" {ch.__name__.rsplit('.', 1)[1]}"
+    )
+
+
+def test_banner_probe_sees_the_entry_reveal_inside_a_read(mock_server, pw_browser):
+    # The un-hide probe is not blind: with the geometry read's sheet dropped,
+    # the bannerSlide its own read starts is caught. (Whether the module's
+    # own assertion then fails depends on how far the reveal got by its read,
+    # so it is not asserted here; the audit measured it red.)
+    from tests.snapshot_panels import test_view_banner_clears_header as ch
+
+    rec = {"reads": 0, "running": [], "reclass_running": [], "reclassed": 0,
+           "dropped": 0, "unhid": 0, "measure": None, "reclass": None,
+           "drop_sheet": True}
+    try:
+        ch.test_view_banner_covers_no_header_control(
+            "home", ch._VIEWPORTS[0], mock_server,
+            _BannerProbeBrowser(pw_browser, rec))
+    except AssertionError:
+        pass
+    finally:
+        mock_server._store["data"] = {}
+    assert rec["dropped"] == 1 and rec["unhid"] == 1, rec
+    assert "view-banner :: bannerSlide" in rec["running"], rec["running"]
 
 
 def test_inventory_covers_every_theme_swapping_reader():
