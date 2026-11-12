@@ -45,7 +45,7 @@ eeadcd295dbc4f939bfaf5d7ec512da71d46912eed7c236307829213b475ef79  web/css/panels
 
 62fee7335fbbb1b9a56a499f0b1ca401029e520603e382360b1119df435549a9  web/css/panels/ds_relscore.css
 
-7f47d66f0f038199a0904c7bc5439672631f076830352970cca1ba83d9aae74b  web/css/panels/ds_shaper.css
+18ffb0f8bcbf7b02b04073754eb2df9cdcea4e1016dd3bf794ec7ccab65c05b5  web/css/panels/ds_shaper.css
 
 eba52bbd85e885940d71506b0d1495f46d1cf63a87bb976863e78944e8f36da0  web/css/panels/ds_skill_order.css
 

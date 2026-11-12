@@ -45,6 +45,19 @@ const KNOB_MAX = 2;
 const _DEBOUNCE_MS = 180;
 let _debounceTimer = null;
 
+// S144-U-374: the preview last rendered and the query it answers ('' for the
+// no-champion note). The host rebuilds the whole BUILD pane, this strip
+// included, on every input-signature change (an item buy, a rerank), and a
+// fresh preview area stayed EMPTY for the debounce plus the fetch (~200 ms):
+// in the overlay shell the BUILD widget is anchored at its bottom edge, so the
+// pane lost its three preview lines and the LIVE row above jumped down 62 px
+// and back up on every repaint. A rebuild for the same query now starts from
+// the lines it already showed; the fetch then repaints them in place. The
+// preview is a pure function of the query, so the carry survives
+// resetShaper (a later match on the same champion and knobs shows the same
+// lines until its own fetch lands).
+let _lastOut = { key: null, html: '' };
+
 // Zero all knobs and forget the tracked champion. The host calls this on match
 // end so the strip snaps back to neutral for the next game.
 export function resetShaper() {
@@ -75,11 +88,13 @@ function _clampKnob(n) {
 
 // Render the emphasis preview into outEl from an ok payload. Three ASCII lines
 // "LABEL base -> shaped" using the integer percent fields. Falls back to a
-// dim note when a payload is missing / not ok.
-function _renderOut(outEl, data) {
+// dim note when a payload is missing / not ok. `key` (the query the payload
+// answers) records the render for the next rebuild's carry (S144-U-374).
+function _renderOut(outEl, data, key) {
   if (!outEl) return;
   if (!data || !data.ok) {
     outEl.innerHTML = '<span class="bm-shaper-note">shaper preview unavailable</span>';
+    if (key != null) _lastOut = { key, html: outEl.innerHTML };
     return;
   }
   const base = data.baseline_pct || {};
@@ -94,6 +109,13 @@ function _renderOut(outEl, data) {
       + '</div>';
   });
   outEl.innerHTML = lines.join('');
+  if (key != null) _lastOut = { key, html: outEl.innerHTML };
+}
+
+// The query the preview for `champion` at the current knobs answers: '' with
+// no champion (the note), else computeShaperQuery.
+function _outKey(champion) {
+  return champion ? computeShaperQuery(champion, _S) : '';
 }
 
 // Debounced fetch + render. Rapid clicks coalesce into one network call.
@@ -102,7 +124,7 @@ function _refresh(champion, mode, outEl) {
   _debounceTimer = setTimeout(() => {
     _debounceTimer = null;
     if (!champion) {
-      _renderOut(outEl, null);
+      _renderOut(outEl, null, '');
       return;
     }
     const q = computeShaperQuery(champion, _S);
@@ -115,8 +137,8 @@ function _refresh(champion, mode, outEl) {
     }
     Promise.resolve(p)
       .then((resp) => (resp && typeof resp.json === 'function') ? resp.json() : null)
-      .then((data) => { _renderOut(outEl, data); })
-      .catch(() => { _renderOut(outEl, null); });
+      .then((data) => { _renderOut(outEl, data, q); })
+      .catch(() => { _renderOut(outEl, null, q); });
   }, _DEBOUNCE_MS);
 }
 
@@ -232,6 +254,9 @@ export function renderShaperStrip(rowEl, champion, mode) {
 
   const out = document.createElement('div');
   out.className = 'bm-shaper-out';
+  // S144-U-374: a rebuild for the query the last preview answered starts
+  // from those lines, so the pane keeps its height across the repaint.
+  if (_lastOut.key !== null && _lastOut.key === _outKey(champion)) out.innerHTML = _lastOut.html;
 
   // S144-U-358: one polite, atomic, visually hidden status region for the
   // whole strip. It starts empty, so a (re)render announces nothing; a press

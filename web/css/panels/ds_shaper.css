@@ -102,8 +102,19 @@
   gap: 2px;
   margin-top: var(--space-2, 8px);
   font-size: var(--fs-xs, 16px);
+  line-height: 1.2;
   color: rgba(255, 255, 255, 0.80);
   font-variant-numeric: tabular-nums;
+}
+
+/* S144-U-374: a preview area still waiting for its first answer holds the
+   three lines it will show (3 x 1.2em plus the two 2px gaps), so the
+   bottom-anchored overlay BUILD widget does not grow upward and shift the
+   LIVE row when the preview lands. Only an unavailable answer (one note
+   line) gives the reserve back. A rebuild for the same query never empties
+   the area (ds_shaper.js carries the last preview). */
+.bm-shaper-out:empty {
+  min-height: calc(3 * 1.2em + 2 * 2px);
 }
 
 .bm-shaper-line {

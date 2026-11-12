@@ -324,3 +324,47 @@ test("restoreShaperFocus: focuses the same-named stepper without scrolling (S144
   assert.strictEqual(restoreShaperFocus(null, "Increase damage"), false);
   assert.deepStrictEqual(b.calls, [{ preventScroll: true }]);
 });
+
+// S144-U-374: a rebuild for the query the last preview answered starts from
+// those lines (the BUILD pane keeps its height); any other query starts empty.
+const _settle = () => new Promise((r) => setTimeout(r, 260));
+
+test("a rebuild for the same query carries the last preview; another query starts empty (S144-U-374)", async () => {
+  resetShaper();
+  const row = newRow();
+  renderShaperStrip(row, "Jinx", "sr");
+  const out = row.querySelectorAll(".bm-shaper-out")[0];
+  assert.strictEqual(out.innerHTML, "", "the first render waits for its answer");
+  await _settle();
+  assert.match(out.innerHTML, /DMG 65 -&gt; 68/);
+
+  // Same champion, same knobs: the new area holds the same lines at once.
+  const row2 = newRow();
+  renderShaperStrip(row2, "Jinx", "sr");
+  assert.strictEqual(row2.querySelectorAll(".bm-shaper-out")[0].innerHTML, out.innerHTML);
+
+  // A knob step changes the query: the rebuild does not show the old lines.
+  row2.querySelectorAll(".bm-shaper-axis")[0].querySelectorAll(".bm-shaper-btn")[1].click();
+  const row3 = newRow();
+  renderShaperStrip(row3, "Jinx", "sr");
+  assert.strictEqual(row3.querySelectorAll(".bm-shaper-out")[0].innerHTML, "");
+
+  // Another champion (knobs back to zero) never borrows Jinx's lines.
+  const row4 = newRow();
+  renderShaperStrip(row4, "Caitlyn", "sr");
+  assert.strictEqual(row4.querySelectorAll(".bm-shaper-out")[0].innerHTML, "");
+  await _settle();
+});
+
+test("the no-champion note is carried too (S144-U-374)", async () => {
+  resetShaper();
+  const row = newRow();
+  renderShaperStrip(row, "", "sr");
+  await _settle();
+  const out = row.querySelectorAll(".bm-shaper-out")[0];
+  assert.match(out.innerHTML, /shaper preview unavailable/);
+  const row2 = newRow();
+  renderShaperStrip(row2, "", "sr");
+  assert.strictEqual(row2.querySelectorAll(".bm-shaper-out")[0].innerHTML, out.innerHTML);
+  await _settle();
+});
