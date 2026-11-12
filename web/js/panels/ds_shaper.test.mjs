@@ -237,3 +237,20 @@ test("champion change snaps knobs back to zero", () => {
   assert.strictEqual(_shaperState().damage, 0);
   assert.strictEqual(_shaperState().champion, "Caitlyn");
 });
+
+test("each stepper names its direction and its spelled-out axis (S144-U-348)", () => {
+  resetShaper();
+  const row = newRow();
+  renderShaperStrip(row, "Jinx", "sr");
+  const btns = row.querySelectorAll(".bm-shaper-btn");
+  assert.deepStrictEqual(
+    btns.map((b) => b.getAttribute("aria-label")),
+    [
+      "Decrease damage", "Increase damage",
+      "Decrease survivability", "Increase survivability",
+      "Decrease utility", "Increase utility",
+    ],
+  );
+  // The glyphs stay the visible text.
+  assert.deepStrictEqual(btns.map((b) => b.textContent), ["-", "+", "-", "+", "-", "+"]);
+});

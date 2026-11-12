@@ -31,7 +31,9 @@ import { dedupFetch } from '../lib/dedup_fetch.js';
 const _S = { champion: null, damage: 0, survivability: 0, utility: 0 };
 
 // The three axes, in render order. `field` is the _S key + query param name;
-// `label` is the short strip caption.
+// `label` is the short strip caption. The steppers' accessible names spell
+// the axis out from `field` ("Increase damage"), never from `label`, which
+// a screen reader reads letter by letter (S144-U-348).
 const AXES = [
   { field: 'damage', label: 'DMG' },
   { field: 'survivability', label: 'SURV' },
@@ -137,6 +139,9 @@ function _buildAxis(ax, champion, mode, outEl) {
   minus.className = 'bm-shaper-btn';
   minus.type = 'button';
   minus.textContent = '-';
+  // The glyph alone names no axis: a screen reader heard "minus, button"
+  // six times across the strip (S144-U-348).
+  minus.setAttribute('aria-label', 'Decrease ' + ax.field);
 
   const val = document.createElement('span');
   val.className = 'bm-shaper-val';
@@ -146,6 +151,7 @@ function _buildAxis(ax, champion, mode, outEl) {
   plus.className = 'bm-shaper-btn';
   plus.type = 'button';
   plus.textContent = '+';
+  plus.setAttribute('aria-label', 'Increase ' + ax.field);
 
   minus.addEventListener('click', (e) => {
     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
