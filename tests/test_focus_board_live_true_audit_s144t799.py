@@ -83,7 +83,7 @@ def _isolated(monkeypatch):
 
 
 def _p(champ: str, team: str, riot_id: str, level: int = 5) -> dict:
-    return {"summonerName": riot_id, "riotIdGameName": riot_id.split("#")[0],
+    return {"summonerName": riot_id, "riotIdGameName": riot_id.split("#", maxsplit=1)[0],
             "championName": champ, "rawChampionName": "", "team": team,
             "level": level, "items": []}
 

@@ -335,7 +335,11 @@ def test_t917_hung_workers_are_capped(monkeypatch):
 
     async def _hang(cfg, timeout_s):
         started.append(1)
-        while not release.is_set():
+        # release is a threading.Event set from the test thread, so an
+        # asyncio.Event cannot stand in for it; poll it with an explicit exit.
+        while True:
+            if release.is_set():
+                return
             await asyncio.sleep(0.01)
 
     monkeypatch.setattr(ofs, "_fetch_async", _hang)

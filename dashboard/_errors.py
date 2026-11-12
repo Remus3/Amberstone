@@ -138,10 +138,7 @@ def send_error(h, exc: Exception, status: int = 500, *,
     metaclass slots) are out of scope. A failure of ``h._send`` itself (the
     client went away) propagates to the caller's dispatcher as before.
     """
-    if isinstance(public_msg, str) and public_msg:
-        msg = public_msg
-    else:
-        msg = GENERIC_ERROR
+    msg = public_msg if isinstance(public_msg, str) and public_msg else GENERIC_ERROR
     code = _error_status(status)
     if code is None:
         code = 500
@@ -217,10 +214,7 @@ def forward_upstream_error(h, status: int, body: bytes, where: str, *,
             snippet = bytes(body[:_UPSTREAM_LOG_CAP]).decode("utf-8", "replace")
         except (TypeError, ValueError):  # a 0-dim or released memoryview
             snippet = ""
-    if isinstance(where, str):
-        where_text = where
-    else:
-        where_text = f"<{type(where).__name__}>"
+    where_text = where if isinstance(where, str) else f"<{type(where).__name__}>"
     log.debug("%s: upstream HTTPError %s: %s", scrub_log(where_text),
               _status_for_log(status, code), scrub_log(snippet))
     if code is None:
