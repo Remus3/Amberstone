@@ -117,8 +117,76 @@ test("a landed row and head carry no hidden sentinel and no spoken placeholder",
                    swing_pct: 60, pct_a_removed: 0.3, pct_b_removed: 0.5, notes: [] };
   const grid = fullRoster().map((c) => ({ ...c, payload: landed }));
   renderDsMatchup(el, landed, grid);
-  assert.ok(!el.innerHTML.includes("aria-hidden"), "a landed card hides nothing from a reader");
-  assert.ok(!el.innerHTML.includes("dsm-sr"), "a landed card says no placeholder words");
+  // S144-U-392: a landed card hides only its drawing (the swing track, the
+  // painted end labels, each row's painted swing pct) - never a "-".
+  assert.ok(!/aria-hidden="true">-</.test(el.innerHTML), "a landed card hides no sentinel");
+  assert.ok(!el.innerHTML.includes("not available"), "a landed card says no placeholder words");
+  assert.ok(!el.innerHTML.includes("unknown champion"), "a landed card names every champion");
+});
+
+test("a landed swing bar is one named image saying whose swing and removed figures it shows", () => {
+  _resetDsMatchup();
+  const el = mount();
+  const p = { ok: true, champ_a: "Jinx", champ_b: "Kaisa", verdict: "trade",
+              swing_pct: 38, favored: "B", pct_a_removed: 0.6, pct_b_removed: 0.2, notes: [] };
+  renderDsMatchup(el, p, fullRoster().map((c) => ({ ...c, payload: p })));
+  // _esc leaves an apostrophe as is: the attribute is double-quoted.
+  const label = "Jinx's swing 38%, favours Kaisa. Jinx's combo removes 20% of"
+    + " Kaisa's health; Kaisa's combo removes 60% of Jinx's health";
+  assert.ok(el.innerHTML.includes(`class="dsm-swing" role="img" aria-label="${label}"`),
+    "the landed bar must be one image named by its swing and both removed figures");
+  assert.match(el.innerHTML, /class="dsm-swing-track" aria-hidden="true"/);
+  assert.match(el.innerHTML, /class="dsm-swing-ends" aria-hidden="true"/);
+  // Each landed row paints its pct hidden and speaks whose swing it is.
+  assert.match(el.innerHTML,
+    /class="dsm-grid-swing" aria-hidden="true">38%<\/span><span class="dsm-sr">Jinx's swing 38%, favours Kaisa<\/span>/);
+});
+
+test("the swing words name the favoured side from the painted reading", () => {
+  const { _swingWords, _swingBarLabel, _plainName, _favouredSide } = __test;
+  assert.equal(_swingWords(62, "Jinx", "Teemo", "A"), "Jinx's swing 62%, favours Jinx");
+  assert.equal(_swingWords(30, "Jinx", "Elise", "B"), "Jinx's swing 30%, favours Elise");
+  assert.equal(_swingWords(52, "Jinx", "Ekko", "even"), "Jinx's swing 52%, even");
+  assert.equal(_swingWords(51, "", "-", "B"), "unknown champion's swing 51%, favours unknown champion");
+  // The side follows the backend: its `favored` first (verifier round 1: a
+  // swing of 51 inside the +-0.05 band is "even", not "favours A"), then its
+  // band over net_swing, then the side of 50 the painted swing sits on.
+  assert.equal(_favouredSide({ favored: "even", swing_pct: 52 }, 52), "even");
+  assert.equal(_favouredSide({ favored: "A", swing_pct: 53 }, 53), "A");
+  assert.equal(_favouredSide({ favored: "b" }, 30), "B");
+  assert.equal(_favouredSide({ net_swing: 0.02 }, 51), "even");
+  assert.equal(_favouredSide({ net_swing: 0.05 }, 52), "A");
+  assert.equal(_favouredSide({ net_swing: -0.05 }, 48), "B");
+  assert.equal(_favouredSide({ favored: "junk", net_swing: "x" }, 51), "A");
+  assert.equal(_favouredSide({}, 49), "B");
+  assert.equal(_favouredSide({}, 50), "even");
+  assert.equal(_favouredSide(null, 50), "even");
+  // A landed row speaks the backend's "even" at a painted 52%.
+  const row = _gridHtml([
+    cell("Ekko", "MIDDLE", true, { ...landed("Jinx", "Ekko", "even", 52), favored: "even" }),
+    cell("Teemo", "TOP", false, { ...landed("Jinx", "Teemo", "even", 52), net_swing: 0.04 }),
+  ]);
+  assert.equal((row.match(/<span class="dsm-sr">Jinx's swing 52%, even<\/span>/g) || []).length, 2);
+  assert.equal(_plainName("  MissFortune "), "MissFortune", "spoken names are never shortened");
+  // The bar reads the same clamped integers it paints.
+  assert.equal(
+    _swingBarLabel({ champ_a: "Jinx", champ_b: "Garen", swing_pct: 140,
+                     pct_a_removed: "x", pct_b_removed: 1.7 }),
+    "Jinx's swing 100%, favours Jinx. Jinx's combo removes 100% of Garen's health;"
+    + " Garen's combo removes 0% of Jinx's health");
+  assert.match(
+    _swingBarLabel({ champ_a: "Jinx", champ_b: "Garen", swing_pct: 51, favored: "even",
+                     pct_a_removed: 0.4, pct_b_removed: 0.42 }),
+    /^Jinx's swing 51%, even\. /);
+});
+
+test("the full combo chip is hidden from a reader, the sentence beside it says it", () => {
+  const html = __test._notesHtml({ champ_a: "Jinx", champ_b: "Kaisa",
+                                   a_can_full_combo: true, b_can_full_combo: true });
+  assert.equal(
+    (html.match(/<span class="dsm-cast" aria-hidden="true">full combo<\/span>/g) || []).length, 2);
+  assert.match(html, /<\/span> Jinx lands full combo/);
+  assert.match(html, /<\/span> Kaisa lands full combo/);
 });
 
 test("the pending headline still names the pairing it is waiting on", () => {

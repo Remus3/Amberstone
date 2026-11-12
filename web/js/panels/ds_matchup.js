@@ -77,6 +77,58 @@ function _nameHtml(text) {
     + `<span class="dsm-sr">unknown champion</span>`;
 }
 
+// S144-U-392: a champion name inside spoken words (an aria-label or a .dsm-sr
+// sentence), never shortened and never the "-" sentinel.
+function _plainName(text) {
+  const t = String(text == null ? "" : text).trim();
+  return (t && t !== _EMPTY) ? t : "unknown champion";
+}
+
+// S144-U-392: which side a landed pairing favours - "A", "B" or "even". The
+// backend's own `favored` wins (routes_ds_matchup.py _favored: net_swing at
+// or past +-_FAVOR_BAND 0.05, so swing about 48-52 is "even"); a payload
+// without it falls back to the same band over net_swing, then to the side of
+// 50 the painted swing sits on. Mirrors the backend so the words never
+// contradict it (verifier round 1).
+const _FAVOR_BAND = 0.05;
+function _favouredSide(payload, swing) {
+  const f = String((payload && payload.favored) || "").toLowerCase();
+  if (f === "a") return "A";
+  if (f === "b") return "B";
+  if (f === "even") return "even";
+  const ns = payload ? payload.net_swing : null;
+  if (ns != null && ns !== "" && isFinite(+ns)) {
+    if (+ns >= _FAVOR_BAND) return "A";
+    if (+ns <= -_FAVOR_BAND) return "B";
+    return "even";
+  }
+  return swing > 50 ? "A" : swing < 50 ? "B" : "even";
+}
+
+// S144-U-392: whose swing a painted "62%" is. swing_pct is champ A's reading
+// on a 0-100 scale, 50 = even (routes_ds_matchup.py: positive net_swing =
+// A favored), so the words name A as the owner and say who it favours.
+// swing is the clamped integer the marker and the row paint; side is
+// _favouredSide's answer.
+function _swingWords(swing, champA, champB, side) {
+  const a = _plainName(champA);
+  const who = side === "A" ? `favours ${a}`
+    : side === "B" ? `favours ${_plainName(champB)}` : "even";
+  return `${a}'s swing ${swing}%, ${who}`;
+}
+
+// S144-U-392: the name of a landed swing bar - the swing, then whose health
+// each painted "removed" figure is. The figure under A's end label is
+// pct_b_removed (A's combo into B), the one under B's is pct_a_removed.
+function _swingBarLabel(payload) {
+  const a = _plainName(payload.champ_a);
+  const b = _plainName(payload.champ_b);
+  const swing = _clampSwing(payload.swing_pct);
+  return `${_swingWords(swing, a, b, _favouredSide(payload, swing))}.`
+    + ` ${a}'s combo removes ${_pctRemoved(payload.pct_b_removed)}% of ${b}'s health;`
+    + ` ${b}'s combo removes ${_pctRemoved(payload.pct_a_removed)}% of ${a}'s health`;
+}
+
 function _cacheKey(champA, champB, mode) {
   return `${champA || ""}|${champB || ""}|${(mode || "SR").toUpperCase()}`;
 }
@@ -268,6 +320,9 @@ function _signature(payload, grid) {
       _clampSwing(payload.swing_pct),
       _pctRemoved(payload.pct_a_removed),
       _pctRemoved(payload.pct_b_removed),
+      // S144-U-392: the spoken side can move while the painted swing does not
+      // (backend band edge), so it rides the sig.
+      _favouredSide(payload, _clampSwing(payload.swing_pct)),
     ].join("|");
   // The grid re-renders on any cell landing / changing, so its own shape has
   // to be part of the sig or a late-landing enemy fetch would be swallowed.
@@ -282,6 +337,8 @@ function _signature(payload, grid) {
     c && c.isLane ? "L" : "",
     _severity(c && c.payload),
     (c && c.payload && c.payload.ok) ? _clampSwing(c.payload.swing_pct) : "-",
+    (c && c.payload && c.payload.ok)
+      ? _favouredSide(c.payload, _clampSwing(c.payload.swing_pct)) : "-",
   ].join(":")).join(",");
   return head + "#" + tail;
 }
@@ -300,21 +357,24 @@ function _esc(s) {
 // Build the casts-gate note lines. The backend notes list is rendered
 // verbatim (escaped); a full-combo marker is appended per side when the
 // engine reports the champ can land its full combo. Returns an HTML string.
+// S144-U-392: the "full combo" chip is aria-hidden - the sentence beside it
+// already says it, so a screen reader hears "full combo" once, not twice.
 function _notesHtml(payload) {
   const lines = [];
   const aName = _shortName(payload.champ_a);
   const bName = _shortName(payload.champ_b);
+  const chip = `<span class="dsm-cast" aria-hidden="true">full combo</span>`;
   if (payload.a_can_full_combo) {
     lines.push(
       `<div class="dsm-note dsm-note-cast">`
-      + `<span class="dsm-cast">full combo</span> ${_esc(aName)} lands full combo`
+      + `${chip} ${_esc(aName)} lands full combo`
       + `</div>`
     );
   }
   if (payload.b_can_full_combo) {
     lines.push(
       `<div class="dsm-note dsm-note-cast">`
-      + `<span class="dsm-cast">full combo</span> ${_esc(bName)} lands full combo`
+      + `${chip} ${_esc(bName)} lands full combo`
       + `</div>`
     );
   }
@@ -351,20 +411,29 @@ function _gridHtml(grid) {
     const lane = (roleMatched && c && c.isLane) ? " is-lane" : "";
     const nm = _nameHtml(_shortName(c && c.champ));
     const verdict = ok ? _esc(_verdictLabel(p.verdict)) : _EMPTY;
-    const swing = ok ? `${_clampSwing(p.swing_pct)}%` : _EMPTY;
+    const swingN = ok ? _clampSwing(p.swing_pct) : 50;
+    const swing = ok ? `${swingN}%` : _EMPTY;
     const empty = ok ? "" : " is-empty";
     // S144-U-391: a row whose pairing has not landed keeps its two painted
     // "-" sentinels but hides them from a screen reader, which hears the
     // champion followed by "not available" instead of "Garen - -".
     const hide = ok ? "" : ` aria-hidden="true"`;
     const sr = ok ? "" : `<span class="dsm-sr">${_SR_ABSENT}</span>`;
+    // S144-U-392: a landed row paints "62%" but says whose swing it is and
+    // who it favours ("Jinx's swing 62%, favours Jinx"), once.
+    const swingSr = ok
+      ? `<span class="dsm-sr">${_esc(_swingWords(
+        swingN, (c && c.champA) || p.champ_a, (c && c.champ) || p.champ_b,
+        _favouredSide(p, swingN)))}</span>`
+      : "";
     return (
       `<li class="dsm-grid-cell dsm-sev-${sev}${lane}${empty}">`
       + `<span class="dsm-grid-role">${_esc(role)}</span>`
       + `<span class="dsm-grid-champ">${nm}</span>`
       + sr
       + `<span class="dsm-grid-verdict"${hide}>${verdict}</span>`
-      + `<span class="dsm-grid-swing"${hide}>${swing}</span>`
+      + `<span class="dsm-grid-swing" aria-hidden="true">${swing}</span>`
+      + swingSr
       + `</li>`
     );
   }).join("");
@@ -430,6 +499,12 @@ export function renderDsMatchup(blockEl, payload, grid) {
   // which hears "DS matchup <a> vs <b> not available".
   const hide = ok ? "" : ` aria-hidden="true"`;
   const sr = ok ? "" : `<span class="dsm-sr">${_SR_ABSENT}</span>`;
+  // S144-U-392: a landed swing bar is one named image (the swing, then whose
+  // health each "removed" figure is); its track and painted end labels are
+  // drawing only, so a reader no longer hears two bare "% removed" figures.
+  const bar = ok
+    ? ` role="img" aria-label="${_esc(_swingBarLabel(payload))}"`
+    : hide;
 
   blockEl.innerHTML = (
     `<div class="dsm-head">`
@@ -439,12 +514,12 @@ export function renderDsMatchup(blockEl, payload, grid) {
     + `<span class="dsm-verdict ${verdictCls}"${hide}>${verdictLbl}</span>`
     + sr
     + `</div>`
-    + `<div class="${swingCls}"${hide}>`
-    + `<div class="dsm-swing-track">`
+    + `<div class="${swingCls}"${bar}>`
+    + `<div class="dsm-swing-track" aria-hidden="true">`
     + `<span class="dsm-swing-mid"></span>`
     + `<span class="dsm-swing-marker" style="--dsm-swing:${swing}%"></span>`
     + `</div>`
-    + `<div class="dsm-swing-ends">`
+    + `<div class="dsm-swing-ends" aria-hidden="true">`
     + `<span class="dsm-swing-end dsm-swing-end-a">`
     + `${aShort} <span class="dsm-swing-pct">${bRemoved}</span>`
     + `</span>`
@@ -543,6 +618,10 @@ export const __test = {
   _notesHtml,
   _esc,
   _nameHtml,
+  _plainName,
+  _favouredSide,
+  _swingWords,
+  _swingBarLabel,
   _normRole,
   _roleShort,
   _myRole,

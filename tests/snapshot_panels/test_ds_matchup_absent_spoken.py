@@ -21,7 +21,8 @@ pairing failed read "JNG Elise - -" between landed rows.
 After: the painted "-" sentinels and the placeholder swing bar stay drawn but
 are aria-hidden, and one visually hidden .dsm-sr span says "not available"
 (the S144-U-383 wording), in the head after the lane tag and in each pending
-row after the champion. A landed head or row is unchanged and carries neither.
+row after the champion. A landed head or row carries no "not available" (its
+own swing words are S144-U-392's, pinned in test_ds_matchup_swing_spoken.py).
 The .dsm-sr box is a 1px clipped absolute box, out of flow.
 
 /api/ds-matchup is answered by page routes so nothing leaves the box: Arena
@@ -172,15 +173,21 @@ _ARENA = "\n".join([
     f"  - listitem: Yone {_SR}",
     f"  - listitem: DrMundo {_SR}",
 ])
+# S144-U-392: a landed swing bar is one named image and a landed row says
+# whose swing its painted pct is (tests/snapshot_panels/
+# test_ds_matchup_swing_spoken.py pins those words).
+_EVEN = "Jinx's swing 50%, even"
 _SR_TREE = "\n".join([
-    "- text: DS matchup Jinx vs Kaisa BOT lane EVEN Jinx 50% removed 50% removed"
-    " Kaisa Enemy team - lane opponent marked",
+    "- text: DS matchup Jinx vs Kaisa BOT lane EVEN",
+    f"- img \"{_EVEN}. Jinx's combo removes 50% of Kaisa's health;"
+    " Kaisa's combo removes 50% of Jinx's health\"",
+    "- text: Enemy team - lane opponent marked",
     "- list:",
-    "  - listitem: TOP Teemo ALL IN 62%",
+    "  - listitem: TOP Teemo ALL IN Jinx's swing 62%, favours Jinx",
     f"  - listitem: JNG Elise {_SR}",
-    "  - listitem: MID Ekko EVEN 50%",
-    "  - listitem: BOT Kaisa EVEN 50%",
-    "  - listitem: SUP Blitzcrank EVEN 50%",
+    f"  - listitem: MID Ekko EVEN {_EVEN}",
+    f"  - listitem: BOT Kaisa EVEN {_EVEN}",
+    f"  - listitem: SUP Blitzcrank EVEN {_EVEN}",
 ])
 
 
@@ -237,17 +244,26 @@ def test_every_dash_is_still_painted_and_hidden_from_a_reader(
 def test_the_spoken_words_are_drawn_nowhere_and_only_where_data_is_absent(
         mode, rendered, pw_browser, mock_server):
     got = _get(rendered, pw_browser, mock_server, mode)
+    absent = [s for s in got["srs"] if s["text"] == _SR]
+    # S144-U-392: the only other spoken words are a landed row's swing words.
+    swings = [s for s in got["srs"] if s["text"] != _SR]
+    assert len(absent) == (6 if mode == "arena" else 1), got["srs"]
+    assert len(swings) == (0 if mode == "arena" else 4), got["srs"]
     for s in got["srs"]:
-        assert s["text"] == _SR and not s["hidden"], s
+        assert not s["hidden"], s
         assert (s["w"], s["h"]) == (1, 1), s
         assert s["pos"] == "absolute" and s["clip"] == "inset(50%)", s
+    for s in swings:
+        assert s["text"].startswith("Jinx's swing "), s
+        assert s["where"].startswith("dsm-grid-cell"), s
     pending = [r for r in got["rows"] if r["empty"]]
     landed = [r for r in got["rows"] if not r["empty"]]
     assert len(pending) == (5 if mode == "arena" else 1), got["rows"]
     for r in pending:
         assert (r["sr"], r["hidden"]) == (1, 2), r
     for r in landed:
-        assert (r["sr"], r["hidden"]) == (0, 0), r
+        # The painted swing pct is hidden beside its spoken swing words.
+        assert (r["sr"], r["hidden"]) == (1, 1), r
     # The words never change a row's height: pending and landed rows match.
     assert len({r["h"] for r in got["rows"]}) == 1, got["rows"]
     if mode == "arena":

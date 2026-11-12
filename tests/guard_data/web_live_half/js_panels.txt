@@ -37,7 +37,7 @@ c21af6f23602105fa0ff3e1dbe0aff2d6be8fcebaf5f87309af5a3a1003944fa  web/js/panels/
 
 13b920a86b52b5108ca602511c572ff8c4d7d110c847815913f30d2225810614  web/js/panels/ds_knobs.js
 
-542c95c5ac88074c7d995881b24a782e8848e67d17d818a4b2b1fba208d0c7ad  web/js/panels/ds_matchup.js
+eb28093a28fd7aee9ff1c372c2db1a7027ea19c848024f6a22e9c8abc26055d0  web/js/panels/ds_matchup.js
 
 289ce11ce208804d5099839176ac274c985691db7c572ff710d0c43bf28e063c  web/js/panels/ds_profile.js
 
