@@ -125,26 +125,13 @@ def test_each_guard_is_green_on_its_own_docstring(monkeypatch: pytest.MonkeyPatc
 
 
 _HELPER_MODULE = "tests._census_doc_counts"
-
-
-def _helper_bindings(tree: ast.Module) -> tuple[bool, set[str], set[str]]:
-    """Return (imports the helper, local names bound to its COUNT, local names bound to the helper module)."""
-    imports, counts, modules = False, set(), set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == _HELPER_MODULE:
-            imports = True
-            counts |= {"COUNT" if a.name == "*" else a.asname or a.name for a in node.names if a.name in ("COUNT", "*")}
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "tests":
-            for alias in node.names:
-                if alias.name == "_census_doc_counts":
-                    imports = True
-                    modules.add(alias.asname or alias.name)
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name == _HELPER_MODULE:
-                    imports = True
-                    modules.add(alias.asname or _HELPER_MODULE)
-    return imports, counts, modules
+_HELPER_NAME = "_census_doc_counts"
+# (level, module) of an ImportFrom naming the helper itself, and of one naming the tests package.
+_OWN_SOURCES = ((0, _HELPER_MODULE), (1, _HELPER_NAME))
+_PACKAGE_SOURCES = ((0, "tests"), (1, None))
+# The spellings ``importlib.import_module`` resolves to the helper: absolute, or relative to the tests package.
+_HELPER_SPECS = frozenset({_HELPER_MODULE, f".{_HELPER_NAME}"})
+_IMPORTERS = frozenset({"import_module", "importlib.import_module"})
 
 
 def _dotted(node: ast.expr) -> str | None:
@@ -156,25 +143,104 @@ def _dotted(node: ast.expr) -> str | None:
     return None
 
 
+def _is_constant(node: ast.expr, values: frozenset[str] | set[str]) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in values
+
+
+def _is_dynamic_helper(node: ast.AST) -> bool:
+    """True for ``import_module(<helper spec>, ...)`` and ``sys.modules["tests._census_doc_counts"]``."""
+    if isinstance(node, ast.Call):
+        return _dotted(node.func) in _IMPORTERS and bool(node.args) and _is_constant(node.args[0], _HELPER_SPECS)
+    if isinstance(node, ast.Subscript):
+        return _dotted(node.value) == "sys.modules" and _is_constant(node.slice, {_HELPER_MODULE})
+    return False
+
+
+def _is_helper_expr(node: ast.expr, modules: set[str]) -> bool:
+    """True when ``node`` evaluates to the helper module: a bound name, a dynamic import or a walrus over either."""
+    if isinstance(node, ast.NamedExpr):
+        return _is_helper_expr(node.value, modules)
+    return _dotted(node) in modules or _is_dynamic_helper(node)
+
+
+def _helper_bindings(tree: ast.Module) -> tuple[bool, set[str], set[str]]:
+    """Return (imports the helper, local names bound to its COUNT, local names bound to the helper module).
+
+    S144-Q-215: a relative import (``from ._census_doc_counts import COUNT``, ``from . import _census_doc_counts``)
+    binds like its absolute form; ``import_module`` and ``sys.modules`` count as importing the helper; a name
+    assigned (``=``, annotated or walrus) from a helper expression is a module binding, read to a fixpoint so a
+    rebind chain is followed whatever order the walk meets it in.
+    """
+    imports, counts, modules = False, set(), set()
+    assigns: list[tuple[list[ast.expr], ast.expr]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.level, node.module) in _OWN_SOURCES:
+            imports = True
+            counts |= {"COUNT" if a.name == "*" else a.asname or a.name for a in node.names if a.name in ("COUNT", "*")}
+        elif isinstance(node, ast.ImportFrom) and (node.level, node.module) in _PACKAGE_SOURCES:
+            for alias in node.names:
+                if alias.name == _HELPER_NAME:
+                    imports = True
+                    modules.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == _HELPER_MODULE:
+                    imports = True
+                    modules.add(alias.asname or _HELPER_MODULE)
+        elif _is_dynamic_helper(node):
+            imports = True
+        if isinstance(node, ast.Assign):
+            assigns.append((node.targets, node.value))
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+            assigns.append(([node.target], node.value))
+    grew = True
+    while grew:
+        grew = False
+        for targets, value in assigns:
+            if not _is_helper_expr(value, modules):
+                continue
+            for target in targets:
+                if isinstance(target, ast.Name) and target.id not in modules:
+                    modules.add(target.id)
+                    grew = True
+    return imports, counts, modules
+
+
+def _is_namespace_of_helper(node: ast.expr, modules: set[str]) -> bool:
+    """True for ``vars(<helper>)``, ``<helper>.__dict__`` and any ``<name>.__globals__`` in a helper user."""
+    if isinstance(node, ast.Call) and _dotted(node.func) == "vars" and len(node.args) == 1:
+        return _is_helper_expr(node.args[0], modules)
+    if isinstance(node, ast.Attribute) and node.attr == "__dict__":
+        return _is_helper_expr(node.value, modules)
+    return isinstance(node, ast.Attribute) and node.attr == "__globals__"
+
+
 def _count_use_lines(tree: ast.Module, counts: set[str], modules: set[str]) -> list[int]:
     """Lines reading the helper's COUNT: by its bound name, as ``<module>.COUNT`` or ``getattr(<module>, "COUNT")``.
 
-    An f-string's ``{COUNT}`` is a Name node too, so concatenation, ``%`` and ``.format`` are read alike.
+    An f-string's ``{COUNT}`` is a Name node too, so concatenation, ``%`` and ``.format`` are read alike. S144-Q-215:
+    ``<module>`` is any helper expression (a rebound name, ``import_module(...)``, ``sys.modules[...]``), and a
+    ``["COUNT"]`` key on ``vars(<module>)``, ``<module>.__dict__`` or a function's ``__globals__`` is a read too.
     """
     lines = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in counts:
             lines.append(node.lineno)
-        elif isinstance(node, ast.Attribute) and node.attr == "COUNT" and _dotted(node.value) in modules:
+        elif isinstance(node, ast.Attribute) and node.attr == "COUNT" and _is_helper_expr(node.value, modules):
             lines.append(node.lineno)
         elif (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and node.func.id == "getattr"
             and len(node.args) >= 2
-            and _dotted(node.args[0]) in modules
-            and isinstance(node.args[1], ast.Constant)
-            and node.args[1].value == "COUNT"
+            and _is_helper_expr(node.args[0], modules)
+            and _is_constant(node.args[1], {"COUNT"})
+        ):
+            lines.append(node.lineno)
+        elif (
+            isinstance(node, ast.Subscript)
+            and _is_constant(node.slice, {"COUNT"})
+            and _is_namespace_of_helper(node.value, modules)
         ):
             lines.append(node.lineno)
     return sorted(lines)
@@ -207,6 +273,14 @@ def test_no_census_guard_keeps_a_private_count_regex() -> None:
     S144-Q-199: the scan reads the AST, so a regex built as ``"..." + COUNT``, with ``%`` or ``.format``, under an
     alias or as ``<module>.COUNT`` is caught, not only the literal ``{COUNT}``. This file imports nothing from the
     helper, so it is not a user and needs no skip.
+
+    S144-Q-215: relative imports, ``import_module``, ``sys.modules``, a module rebind or walrus, and a ``"COUNT"`` key
+    on ``vars``, ``__dict__`` or ``__globals__`` are read too. Accepted holes, not read: a COUNT reached through a
+    computed name (``getattr(h, name)``, ``vars(h)[key]``), ``__import__``, ``exec`` / ``eval`` of source text, a
+    module held in a container (``mods[0].COUNT``), a rebind by tuple unpacking, and a COUNT re-exported through
+    another test module (its reader never imports the helper, so it is not a user). Measured 2026-11-12: no
+    tests/test_*.py reads COUNT any of these ways. Reverses if: a test module is found reading the helper's COUNT
+    through one of them (then read that form here with a red fixture).
     """
     users, private = _census_users(_TESTS)
     assert len(users) >= 30, f"too few census guards found, the scan is broken: {users}"
@@ -231,6 +305,26 @@ _PRIVATE_FIXTURES = (
     ("from_tests", 'from tests import _census_doc_counts as h\nSHAPE = h.COUNT + "pools"\n'),
     ("getattr", 'from tests import _census_doc_counts\nSHAPE = getattr(_census_doc_counts, "COUNT") + "pools"\n'),
     ("in_function", "import re\n" + _IMPORT + 'def f(doc):\n    return re.findall(COUNT + "x", doc)\n'),
+    # S144-Q-215: relative imports and the dynamic forms the scan now reads.
+    ("rel_from", 'from ._census_doc_counts import COUNT\nSHAPE = COUNT + "pools"\n'),
+    ("rel_from_alias", 'from ._census_doc_counts import COUNT as C\nSHAPE = rf"{C}\\s+pools"\n'),
+    ("rel_module", 'from . import _census_doc_counts\nSHAPE = _census_doc_counts.COUNT + "pools"\n'),
+    ("rel_module_alias", 'from . import _census_doc_counts as h\nSHAPE = h.COUNT + "pools"\n'),
+    ("import_module", 'import importlib\nh = importlib.import_module("tests._census_doc_counts")\nSHAPE = h.COUNT\n'),
+    (
+        "import_module_rel",
+        'from importlib import import_module\nS = import_module("._census_doc_counts", "tests").COUNT\n',
+    ),
+    ("sys_modules", 'import sys\nSHAPE = sys.modules["tests._census_doc_counts"].COUNT + "pools"\n'),
+    ("vars", 'from tests import _census_doc_counts as h\nSHAPE = vars(h)["COUNT"] + "pools"\n'),
+    ("dunder_dict", 'from tests import _census_doc_counts as h\nSHAPE = h.__dict__["COUNT"] + "pools"\n'),
+    (
+        "dunder_globals",
+        'from tests._census_doc_counts import local_counts\nSHAPE = local_counts.__globals__["COUNT"]\n',
+    ),
+    ("module_rebind", 'from tests import _census_doc_counts as h\ng = h\nSHAPE = g.COUNT + "pools"\n'),
+    ("nested_rebind", 'from tests import _census_doc_counts as h\nif h:\n    g = h\nk = g\nSHAPE = k.COUNT + "x"\n'),
+    ("walrus", 'from tests import _census_doc_counts as h\nSHAPE = (g := h).COUNT + "pools"\n'),
 )
 
 _CLEAN_FIXTURES = (
@@ -238,6 +332,10 @@ _CLEAN_FIXTURES = (
     ("other_attr", 'import tests._census_doc_counts as cdc\nSHAPE = cdc.NOUNS + "x"\n'),
     ("unused_import", _IMPORT + "FOUND = local_counts('', ('pools',))\n"),
     ("prose_only", _IMPORT + '"""The shared ``COUNT`` reads it."""\nFOUND = local_counts("", ("pools",))\n'),
+    ("rel_local_counts_only", 'from ._census_doc_counts import local_counts\nFOUND = local_counts("", ("pools",))\n'),
+    ("rel_other_module", "from ._census_doc_counts import local_counts\nfrom .other import COUNT\nX = COUNT\n"),
+    ("vars_other_key", 'from tests import _census_doc_counts as h\nN = vars(h)["NOUNS"]\n'),
+    ("import_other", _IMPORT + 'import importlib\nh = importlib.import_module("tests.other")\nX = h.COUNT\n'),
 )
 
 
