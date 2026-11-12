@@ -278,3 +278,140 @@ def test_restart_paragraph_points_at_both_ds_logs() -> None:
     paragraph = _restart_paragraph()
     assert f"`{_default_rel()}`" in paragraph
     assert f"`{_startup_rel()}`" in paragraph
+
+
+# S144-D-504 (verifier round 2 nits on S144-D-501): the launcher row named
+# only some preflight outcomes, called every event "one timestamped line" and
+# the engine row's reaper sentence implied the size pass deletes the live file.
+
+_CUTS = ("{}", " - ", " (", ":\n", "\n")
+
+
+def _main_log_templates() -> list[str]:
+    """Every message main() passes to log(), formatted values as ``{}``, in source order."""
+    main = next(
+        n for n in _launcher_tree().body
+        if isinstance(n, ast.FunctionDef) and n.name == "main"
+    )
+    calls = [
+        c for c in ast.walk(main)
+        if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "log"
+    ]
+    calls.sort(key=lambda c: (c.lineno, c.col_offset))
+    templates = []
+    for call in calls:
+        assert len(call.args) == 1, ast.dump(call)
+        arg = call.args[0]
+        if isinstance(arg, ast.JoinedStr):
+            templates.append("".join(
+                v.value if isinstance(v, ast.Constant) else "{}" for v in arg.values
+            ))
+        else:
+            assert isinstance(arg, ast.Constant) and isinstance(arg.value, str), ast.dump(arg)
+            templates.append(arg.value)
+    assert templates, "main() logs nothing"
+    return templates
+
+
+def _event_phrase(template: str) -> str:
+    """The words that name an event: past a leading ``port {}``, up to the first value or clause break."""
+    text = template.removeprefix("port {} ")
+    end = min((i for i in (text.find(c) for c in _CUTS) if i != -1), default=len(text))
+    phrase = text[:end].strip()
+    assert phrase, template
+    return phrase
+
+
+def test_event_phrases_read_the_launcher() -> None:
+    # Anchor: the reader yields one phrase per log() call, the preflight four among them.
+    phrases = [_event_phrase(t) for t in _main_log_templates()]
+    assert len(phrases) == len(set(phrases)) == 7, phrases
+    for want in ("already bound by a live DS engine", "still bound after",
+                 "was bound; its holder released it after", "preflight failed",
+                 "starting serve_forever()", "serve_forever() returned",
+                 "UNHANDLED EXCEPTION"):
+        assert want in phrases, (want, phrases)
+
+
+def test_launcher_row_names_every_logged_event() -> None:
+    row = _startup_row()
+    for template in _main_log_templates():
+        phrase = _event_phrase(template)
+        assert phrase in row, f"the launcher row does not name {phrase!r}"
+
+
+def test_launcher_row_says_a_free_port_logs_no_preflight_line() -> None:
+    # The "was bound" line is guarded by a waited_s comparison, so a port free
+    # at the first bind check (waited_s ~ 0) logs no preflight line at all.
+    main = next(
+        n for n in _launcher_tree().body
+        if isinstance(n, ast.FunctionDef) and n.name == "main"
+    )
+    guards = [
+        node for node in ast.walk(main)
+        if isinstance(node, ast.If)
+        and any("released it after" in s for s in _in_order_strings(node))
+    ]
+    assert len(guards) == 1
+    test = guards[0].test
+    assert isinstance(test, ast.Compare)
+    assert isinstance(test.left, ast.Attribute) and test.left.attr == "waited_s"
+    assert "port free at the first check logs no preflight line" in _startup_row()
+
+
+def test_launcher_row_does_not_call_a_traceback_event_one_line() -> None:
+    row = _startup_row()
+    assert "one timestamped line per" not in row
+    multi = [_event_phrase(t) for t in _main_log_templates() if "\n" in t]
+    assert len(multi) == 2, multi
+    named = " and ".join(f"`{p}`" for p in multi)
+    assert f"except the two traceback events ({named})" in row
+    assert "followed by the traceback's own lines" in row
+
+
+def test_ds_log_handler_holds_the_file_open_from_construction(tmp_path: Path) -> None:
+    # install_file_log passes no keyword (no delay=), and the factory opens the
+    # stream when the handler is built, so a running DS holds the live file open.
+    assert "delay" not in inspect.signature(log_rotation.rotating_file_handler).parameters
+    handler = log_rotation.rotating_file_handler(tmp_path / "ds.log")
+    try:
+        assert handler.stream is not None
+    finally:
+        handler.close()
+
+
+def test_engine_row_says_the_size_pass_reaches_the_backups_while_ds_runs() -> None:
+    # On Windows the open live file refuses the unlink; core/log_retention says
+    # so itself and keeps a refused file in the total.
+    assert "Windows refuses to unlink an open file" in inspect.getsource(log_retention)
+    row = _ds_row()
+    backups = server._LOG_BACKUP_COUNT
+    names = ", ".join(f"`.{i}`" for i in range(1, backups + 1))
+    assert "holds it open while it runs" in row
+    assert "Windows refuses to unlink an open file" in row
+    assert f"removes the closed backups ({names})" in row
+    assert "live file only once DS has stopped" in row
+
+
+def test_launcher_row_says_the_reaper_can_delete_it_while_ds_runs() -> None:
+    # _write_log_line opens the file in a with-block per append, so the launcher
+    # never holds it open between events (unlike the engine's handler).
+    func = next(
+        n for n in _launcher_tree().body
+        if isinstance(n, ast.FunctionDef) and n.name == "_write_log_line"
+    )
+    withs = [n for n in ast.walk(func) if isinstance(n, ast.With)]
+    assert len(withs) == 1
+    opened = withs[0].items[0].context_expr
+    assert isinstance(opened, ast.Call) and isinstance(opened.func, ast.Attribute)
+    assert opened.func.attr == "open"
+    opens = [
+        n for n in ast.walk(_launcher_tree())
+        if isinstance(n, ast.Call) and isinstance(n.func, (ast.Attribute, ast.Name))
+        and getattr(n.func, "attr", getattr(n.func, "id", "")) == "open"
+    ]
+    # Two parses: compare positions, not node identity.
+    assert [(n.lineno, n.col_offset) for n in opens] == [(opened.lineno, opened.col_offset)], (
+        "the launcher opens a file outside _write_log_line's with-block"
+    )
+    assert "opens it only for each append, the reaper can delete it even while DS runs" in _startup_row()
