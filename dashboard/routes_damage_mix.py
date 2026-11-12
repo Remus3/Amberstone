@@ -60,8 +60,11 @@ import json
 import logging
 import re
 import threading
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from core.ds_snapshot_cache import Built, still_current
+from core.failed_load_gate import FailedLoadGate
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
 
@@ -90,26 +93,70 @@ _SUPPORTED_MODES: tuple[str, ...] = ("SR", "ARAM", "ARENA", "BRAWL")
 
 # DataSnapshot is immutable per patch - load once + reuse across requests
 # (mirrors routes_ds_knobs._get_snapshot). Pre-fix the route re-parsed the
-# full multi-file snapshot from disk on EVERY request.
+# full multi-file snapshot from disk on EVERY request. S144-Q-236: the memo
+# records the patch it was built from and is rebuilt when current.txt names
+# another one (tools/daemon_slayer_extract.py rewrites it from another
+# process), so an extract is served without an RC restart.
+_DS_DIR = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer"
 _SNAPSHOT = None
+_SNAPSHOT_BUILT: Built = None
 _SNAPSHOT_LOCK = threading.Lock()
+# Backs off a failing REBUILD (RM-443 shape); a first load is never gated.
+_SNAPSHOT_GATE = FailedLoadGate()
+# What a rebuild of a patch directory caught mid-extract can raise:
+# SnapshotNotFound is a FileNotFoundError, a torn JSON file a ValueError, a
+# wrong shape inside the canonicalizers a LookupError / TypeError.
+_REBUILD_ERRORS = (OSError, ValueError, LookupError, TypeError,
+                   AttributeError, RecursionError)
+
+
+def _read_ds_patch() -> str:
+    """The patch current.txt names, read the way DataSnapshot.load reads it."""
+    return (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
 
 
 def _get_snapshot():
-    """Lazy-load + memoize the DS DataSnapshot (current.txt patch)."""
-    global _SNAPSHOT
+    """Lazy-load + memoize the DS DataSnapshot (current.txt patch).
+
+    A snapshot this loader built from another patch than current.txt names
+    now is rebuilt (S144-Q-236). While a rebuild fails the loaded snapshot is
+    served, the first failure of a streak is logged and the gate backs off
+    further attempts; an unreadable or blank pointer, or a snapshot assigned
+    to ``_SNAPSHOT`` from outside, is served as loaded. With nothing loaded a
+    failed load raises, as before (the route's fixed 500).
+    """
+    global _SNAPSHOT, _SNAPSHOT_BUILT
     with _SNAPSHOT_LOCK:
-        if _SNAPSHOT is None:
-            from agents.daemon_slayer.data_loader import DataSnapshot
-            _SNAPSHOT = DataSnapshot.load()
-        return _SNAPSHOT
+        loaded = _SNAPSHOT
+        if still_current(loaded, _SNAPSHOT_BUILT, _read_ds_patch):
+            return loaded
+        from agents.daemon_slayer.data_loader import DataSnapshot
+        if loaded is None:
+            snap = DataSnapshot.load(data_root=_DS_DIR)
+        else:
+            if not _SNAPSHOT_GATE.should_attempt():
+                return loaded
+            try:
+                snap = DataSnapshot.load(data_root=_DS_DIR)
+            except _REBUILD_ERRORS as exc:
+                if _SNAPSHOT_GATE.record_failure():
+                    log.warning("damage-mix: DS snapshot rebuild failed (%s: %s)"
+                                " - serving patch %s", type(exc).__name__, exc,
+                                getattr(loaded, "patch", "?"))
+                return loaded
+        _SNAPSHOT_GATE.record_success()
+        _SNAPSHOT = snap
+        _SNAPSHOT_BUILT = (snap.patch, snap)
+        return snap
 
 
 def _reset_caches() -> None:
-    """Test-only: clear the memoized snapshot."""
-    global _SNAPSHOT
+    """Test-only: clear the memoized snapshot, its build record and gate."""
+    global _SNAPSHOT, _SNAPSHOT_BUILT
     with _SNAPSHOT_LOCK:
         _SNAPSHOT = None
+        _SNAPSHOT_BUILT = None
+        _SNAPSHOT_GATE.reset()
 
 
 def _bad(h, msg: str) -> None:
