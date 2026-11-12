@@ -52,9 +52,18 @@ CACHING (s144 true-audit cycle 262)
     load returns None, is warned once per failure streak and retried after the
     core/failed_load_gate.py backoff; a profile derived while the file was
     unavailable is served but NOT cached, so it never freezes without its
-    true / heal / anti_heal / aoe facts. Kit facts are patch-static within a
-    process (the champion index in core/aram_comp_verdict.py is too); a patch
-    rollover takes a process restart.
+    true / heal / anti_heal / aoe facts.
+
+PATCH FLIPS (S144-Q-236)
+    The ability rows record the DS patch they were built from and are rebuilt
+    when current.txt names another patch (core/ds_snapshot_cache.py), so a
+    DS extract is seen without an RC restart. A cached profile is tagged with
+    the ability rows it was derived from and is served only while those rows
+    are the ones in use; a rebuild drops every profile. An unreadable or
+    blank pointer, a failed rebuild for the new patch, or the gate's backoff
+    keeps serving the rows already loaded (warned once per failure streak).
+    The champion index in core/aram_comp_verdict.py is its own S144-Q-236
+    site.
 
 FAIL-SOFT
     An unknown / junk name ('' , '__class__', None, ints, a name longer than
@@ -86,6 +95,7 @@ from core.aram_comp_verdict import (
     _resolve_patch,
     _stat_range,
 )
+from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
 
 logger = logging.getLogger("rc.core.comp_coverage")
@@ -171,6 +181,9 @@ _GW_RE = re.compile(r"(inflict|appl)\w*\b[^.]{0,40}Grievous Wounds")
 _ab_lock = threading.Lock()
 _AB_GATE = FailedLoadGate()
 _ab_data: Optional[dict] = None
+# (patch, rows) _ab_data was built from; set with it under _ab_lock, so a
+# patch flip rebuilds it (S144-Q-236).
+_ab_built: Built = None
 
 
 def _read_abilities(patch: str) -> dict:
@@ -187,16 +200,17 @@ def _abilities() -> Optional[dict]:
     """The current patch's ability rows by champion id, or None (unavailable).
 
     None is never cached: the next call after the gate's backoff retries.
+    S144-Q-236: rows built from another patch than current.txt names are
+    rebuilt; while that rebuild fails (or the pointer is unreadable) the
+    loaded rows are served. Rows assigned from outside are served as set.
     """
-    global _ab_data
-    data = _ab_data
-    if data is not None:
-        return data
+    global _ab_data, _ab_built
     with _ab_lock:
-        if _ab_data is not None:
-            return _ab_data
+        loaded = _ab_data
+        if still_current(loaded, _ab_built, _resolve_patch):
+            return loaded
         if not _AB_GATE.should_attempt():
-            return None
+            return loaded
         patch = _resolve_patch()
         try:
             if not patch:
@@ -210,9 +224,12 @@ def _abilities() -> Optional[dict]:
                     "champion_abilities.json unavailable (patch %r): %s - "
                     "ability facts held back until it loads",
                     patch, type(exc).__name__)
-            return None
+            return loaded
         _AB_GATE.record_success()
         _ab_data = data
+        _ab_built = (patch, data)
+        # Every profile was derived from the rows just replaced.
+        _PROFILE_CACHE.clear()
         return data
 
 
@@ -285,30 +302,35 @@ def _defense_rating(champ: dict) -> Optional[float]:
 
 # -- Per-champion profile ------------------------------------------------------
 
-# champion id -> (cover, vuln). Kit facts are patch-static within a process;
-# a profile derived while champion_abilities.json was unavailable is never
-# stored here (see CACHING in the module docstring).
-_PROFILE_CACHE: dict[str, tuple[frozenset, frozenset]] = {}
+# champion id -> (ability rows derived from, (cover, vuln)). An entry is
+# served only while its rows are the ones _abilities() returns, so a patch
+# flip re-derives it (S144-Q-236); a profile derived while
+# champion_abilities.json was unavailable is never stored here (see CACHING in
+# the module docstring).
+_PROFILE_CACHE: dict[str, tuple[dict, tuple[frozenset, frozenset]]] = {}
 
 
 def _reset_cache() -> None:
-    """Test seam: drop the ability cache, its failure backoff and profiles."""
-    global _ab_data
+    """Test seam: drop the ability cache, its build record, its failure
+    backoff and profiles."""
+    global _ab_data, _ab_built
     with _ab_lock:
         _ab_data = None
+        _ab_built = None
         _AB_GATE.reset()
         _PROFILE_CACHE.clear()
 
 
 def _profile_for(champ: dict) -> tuple[frozenset, frozenset]:
     cid = str(champ.get("id") or "")
+    rows = _abilities()
     hit = _PROFILE_CACHE.get(cid)
-    if hit is None:
-        available = _abilities() is not None
-        hit = _derive(champ)
-        if available:
-            _PROFILE_CACHE[cid] = hit
-    return hit
+    if hit is not None and rows is not None and hit[0] is rows:
+        return hit[1]
+    profile = _derive(champ)
+    if rows is not None:
+        _PROFILE_CACHE[cid] = (rows, profile)
+    return profile
 
 
 def _derive(champ: dict) -> tuple[frozenset, frozenset]:
