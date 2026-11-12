@@ -73,6 +73,23 @@ def _find_tracked_pid(conn, match_id: str, champ: str, team_id: int):
     return row[0] if row else None
 
 
+def _tracked_row(conn, match_id: str, participant_id: int) -> dict | None:
+    """The tracked participant's full `participants` row as a column dict.
+
+    One statement: the cursor that fetches the row also carries its column
+    names (`.description`), so the read never runs twice. None when the row
+    is absent (the caller skips the match, as it does for an unmapped pid).
+    """
+    cur = conn.execute(
+        "SELECT * FROM participants WHERE match_id=? AND participant_id=?",
+        (match_id, participant_id),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return None
+    return dict(zip([d[0] for d in cur.description], row))
+
+
 def _already_processed(match_id: str) -> bool:
     conn = sqlite3.connect(METRICS_DB)
     try:
@@ -99,16 +116,9 @@ def retrofill_match(src_conn, match: dict) -> int:
         return 0
 
     # Tracked participant's final row
-    p = dict(zip(
-        [d[0] for d in src_conn.execute(
-            "SELECT * FROM participants WHERE match_id=? AND participant_id=?",
-            (mid, pid),
-        ).description],
-        src_conn.execute(
-            "SELECT * FROM participants WHERE match_id=? AND participant_id=?",
-            (mid, pid),
-        ).fetchone(),
-    ))
+    p = _tracked_row(src_conn, mid, pid)
+    if p is None:
+        return 0
 
     # Team totals (kills + dmg) - needed for KP + dmg share
     team_kills, team_dmg = src_conn.execute(

@@ -241,9 +241,12 @@ class Recorder:
         provenance: str = "source_truth",
     ) -> None:
         """Buffer one metric row. `provenance` must be one of
-        PROVENANCE_TIERS - defaults to source_truth (direct data read);
-        callers deriving values with math should pass 'inferred_tight'
-        (small-margin) or 'inferred_wide' (notable uncertainty).
+        PROVENANCE_TIERS - defaults to source_truth. A direct data read and
+        exact arithmetic over exact source counts (a ratio, or a percentage
+        of exact totals, as the retrofill and the live streamer record) stay
+        source_truth. An estimated value - sampled, interpolated or
+        approximated - passes 'inferred_tight' (small margin) or
+        'inferred_wide' (notable uncertainty).
 
         Raises ValueError when `match_id` or `key` is not a non-empty str
         (an int match_id is kept as its text). Every other column is
