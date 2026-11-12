@@ -699,10 +699,17 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
     const sm = document.createElement("div");
     sm.className = "csv-team-cell-summ";
     // summ is an LCU summoner display name (other-player-controlled) -
-      // escape before it lands in innerHTML so a crafted name can't inject
-      // markup (XSS). Escaping is a no-op for normal ASCII names.
-      sm.innerHTML = lockHtml +
-      `<span class="csv-team-cell-summ-text">${summ ? escHtml(summ.slice(0, 22)) : ""}</span>`;
+    // escape before it lands in innerHTML so a crafted name can't inject
+    // markup (XSS). Escaping is a no-op for normal ASCII names.
+    // S144-U-341: an enemy row draws no summoner label in any mode. The
+    // producer obfuscates every non-local slot to a positional "Ally <n>"
+    // (lcu/champ_select_shape.py _obfuscated_name), their_team included,
+    // so SR enemy rows read "Ally 1" - "Ally 5": an ally word naming no
+    // one, cut to "Ally ..." at 380 wide and hidden at 320. ARAM already
+    // hid it in CSS; the empty span stays so the grid tracks hold.
+    const summShown = isEnemyList ? "" : summ;
+    sm.innerHTML = lockHtml +
+      `<span class="csv-team-cell-summ-text">${summShown ? escHtml(summShown.slice(0, 22)) : ""}</span>`;
     if (isAllyOther && peerCellId != null) {
       const summText = sm.querySelector(".csv-team-cell-summ-text");
       if (summText) {
