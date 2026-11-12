@@ -55,7 +55,7 @@ from core.polled_json import atomic_write_text
 from lib.ddragon import DDragon, fetch_all as ddragon_fetch_all
 from lib.http import Blocked, CircuitOpen, HttpError
 from lib.scrapers import SiteBScraper, SiteDScraper
-from lib.scrapers._base import champion_slug
+from lib.scrapers._base import InvalidTarget, champion_slug
 
 logger = logging.getLogger("agent2.pipeline")
 
@@ -77,8 +77,61 @@ MODE_TO_SCRAPER_MODE = {
 }
 
 
+# What ONE source may raise without aborting the mode refresh (S144-T-1066):
+# the HTTP client's errors, a refusal (robots / foreign host / InvalidTarget /
+# UnacceptableBody / an HTTP status), any other OSError (disk full on the cache
+# write, a socket timeout urllib let through) and a ValueError (a bad decode).
+# Anything else - KeyError, TypeError, AttributeError - is a bug and surfaces.
+_SOURCE_ERRORS = (HttpError, Blocked, CircuitOpen, OSError, RuntimeError, ValueError)
+
+
 def _atomic_write_json(path: Path, data: object) -> None:
     atomic_write_text(path, json.dumps(data, indent=2, default=str))
+
+
+def _positive_int(text: str) -> int:
+    """argparse type for ``--limit``: a positive int (0 or a negative would
+    write an empty or silently truncated bundle over the good cache)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a positive integer") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return value
+
+
+def _check_limit(limit: object) -> None:
+    """``limit`` is None or an int >= 1; a bool is not an int here."""
+    if limit is None:
+        return
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        raise TypeError("limit must be an int or None")
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+
+
+def _select_roster(champs: Iterable[str], limit: int | None) -> list[str]:
+    """The champion list to scrape, checked before any network or write
+    (S144-T-1065). A str is refused (it would be scraped one character at a
+    time), every entry must be a str, duplicates are scraped once (first
+    occurrence order kept), and an empty selection is refused because writing
+    it would replace the mode's whole coach cache with an empty bundle."""
+    if isinstance(champs, (str, bytes)):
+        raise TypeError("champs must be an iterable of champion names, not a string")
+    roster: list[str] = []
+    seen: set[str] = set()
+    for champ in champs:
+        if not isinstance(champ, str):
+            raise TypeError("every champion name must be a str")
+        if champ not in seen:
+            seen.add(champ)
+            roster.append(champ)
+    if limit is not None:
+        roster = roster[:limit]
+    if not roster:
+        raise ValueError("empty champion selection - coach cache left intact")
+    return roster
 
 
 class PipelineOrchestrator:
@@ -144,7 +197,7 @@ class PipelineOrchestrator:
                 "cache": _repo_rel(self._site_d.cache_path(
                     _cache_key(champ, scraper_mode), ext="html")),
             }
-        except (HttpError, Blocked, CircuitOpen, PermissionError, RuntimeError) as e:
+        except _SOURCE_ERRORS as e:
             out["sources"]["site_d"] = {"status": "error", "error": str(e)[:200]}
             logger.warning("site_d %s/%s: %s", champ, mode, e)
 
@@ -157,16 +210,12 @@ class PipelineOrchestrator:
                 "cache": _repo_rel(self._site_b.cache_path(
                     _cache_key(champ, scraper_mode), ext="html")),
             }
-        except (HttpError, Blocked, CircuitOpen, PermissionError, RuntimeError) as e:
+        except _SOURCE_ERRORS as e:
             out["sources"]["site_b"] = {"status": "error", "error": str(e)[:200]}
             logger.warning("site_b %s/%s: %s", champ, mode, e)
 
         # --- curated fallback (Agent 4 writes here) ---
-        curated_path = CURATED_DIR / mode / f"{champ.lower()}.json"
-        out["sources"]["curated"] = {
-            "present": curated_path.exists(),
-            "path": str(curated_path) if curated_path.exists() else None,
-        }
+        out["sources"]["curated"] = _curated_entry(champ, mode)
 
         return out
 
@@ -182,14 +231,22 @@ class PipelineOrchestrator:
         """
         if mode not in SUPPORTED_MODES:
             raise ValueError(f"unsupported mode: {mode}")
+        if mode not in MODE_TO_SCRAPER_MODE:
+            # S144-T-1067: refused here, not as a KeyError inside the loop
+            # after the first champion's network work.
+            raise ValueError(f"mode {mode} has no scraper mapping")
+        _check_limit(limit)
 
-        roster = list(champs) if champs else self.champion_roster()
-        if limit is not None:
-            roster = roster[:limit]
+        # ``None`` means the whole roster; any explicit selection - an empty
+        # one included - is the caller's list (S144-T-1065).
+        if champs is None:
+            roster = _select_roster(self.champion_roster(), limit)
+        else:
+            roster = _select_roster(champs, limit)
 
         logger.info("pipeline: mode=%s champions=%d", mode, len(roster))
         entries: dict[str, dict] = {}
-        t0 = time.time()
+        t0 = time.monotonic()
         for i, champ in enumerate(roster, start=1):
             if i == 1 or i % 10 == 0 or i == len(roster):
                 logger.info("  [%d/%d] %s", i, len(roster), champ)
@@ -200,7 +257,7 @@ class PipelineOrchestrator:
             "ddragon_version": self.ddragon().version,
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "champion_count": len(entries),
-            "elapsed_sec": round(time.time() - t0, 1),
+            "elapsed_sec": round(time.monotonic() - t0, 1),
             "champions": entries,
         }
         target = COACH_CACHE_DIR / f"{mode}.json"
@@ -227,10 +284,30 @@ def _cache_key(champ: str, mode: str) -> str:
     return f"{champion_slug(champ)}_{mode}"
 
 
+def _curated_entry(champ: object, mode: str) -> dict:
+    """The curated-fallback record for one champion (S144-T-1064).
+
+    The file name is the scrapers' own slug, so a name the slug refuses (a
+    non-str, "c:zz", "../x", "a/b") never builds a path at all - it used to
+    raise AttributeError for a non-str (aborting the whole mode refresh) and
+    to probe a drive-relative or parent-dir path for the rest. Presence is
+    read ONCE and means a regular file, and the path is repo-relative like
+    every other path in the bundle."""
+    try:
+        name = champion_slug(champ)
+    except InvalidTarget:
+        return {"present": False, "path": None}
+    curated_path = CURATED_DIR / mode / f"{name}.json"
+    if not curated_path.is_file():
+        return {"present": False, "path": None}
+    return {"present": True, "path": _repo_rel(curated_path)}
+
+
 def _repo_rel(path) -> str:
-    """A cache path as written into the TRACKED coach cache: repo-relative, so
-    the file never carries this machine's checkout path. A path outside the
-    repo (a test's tmp dir, a relocated cache) is kept as given."""
+    """A path as written into the coach cache (gitignored runtime output,
+    ``data/coach_cache/``): repo-relative, so the file never carries this
+    machine's checkout path. A path outside the repo (a test's tmp dir, a
+    relocated cache) is kept as given."""
     try:
         return Path(path).resolve().relative_to(_PROJECT_ROOT).as_posix()
     except ValueError:
@@ -245,7 +322,7 @@ def refresh_ddragon() -> dict:
 
 def refresh_mode(mode: str, champs: list[str] | None = None, limit: int | None = None) -> dict:
     orch = PipelineOrchestrator()
-    if not champs:
+    if champs is None:
         orch.refresh_ddragon()    # ensure DDragon is current before scraping
     return orch.refresh_mode(mode, champs=champs, limit=limit)
 
@@ -264,7 +341,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="Refresh DDragon + every mode")
     p.add_argument("--mode", choices=SUPPORTED_MODES, help="Refresh one mode")
     p.add_argument("--champs", nargs="+", help="Limit scrape to specific champions")
-    p.add_argument("--limit", type=int, help="Cap champions per mode to N")
+    p.add_argument("--limit", type=_positive_int, help="Cap champions per mode to N (>= 1)")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args(argv)
 
