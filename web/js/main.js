@@ -1172,9 +1172,22 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     accept.dataset.target = target;
     b.classList.remove("hidden");
   }
+  // S144-U-350: hiding the banner while one of its buttons holds focus
+  // (Enter on Switch / dismiss, or a state tick hiding it under a focused
+  // button) hands focus to the view menu trigger beside it instead of
+  // dropping it to <body>. Checked BEFORE the hide; focus outside the
+  // banner is never moved (this runs on every tick). The focus-visible
+  // heuristic carries the modality: a keyboard close rings the trigger, a
+  // mouse click does not. Guard:
+  // tests/snapshot_panels/test_view_banner_focus_return.py.
   function _viewBannerHide() {
     const b = document.getElementById("view-banner");
-    if (b) b.classList.add("hidden");
+    if (!b) return;
+    const hadFocus = b.contains(document.activeElement);
+    b.classList.add("hidden");
+    if (!hadFocus) return;
+    const t = document.getElementById("view-trigger");
+    if (t && t.getClientRects().length > 0) t.focus();
   }
   // Resolve current view from hash -> manual -> auto, then apply.
   // Also handle the auto-promote banner when manual blocks an urgent
