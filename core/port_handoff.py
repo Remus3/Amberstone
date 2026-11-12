@@ -57,12 +57,30 @@ Residuals (RM-834, measured 2026-10-27; tests/test_port_handoff_residuals_rm834.
   for the whole window there. RC runs on Windows only (ADR-011); CI's Linux
   runner never creates a TIME_WAIT on these ports. Reverses if: a launcher
   runs on Linux or WSL (then measure it there first).
+
+Input contract (s144 true-audit, S144-T-1030..1034;
+tests/test_port_handoff_true_audit_s144t1030.py):
+
+* The host is a str naming a loopback address exactly as the bind will use
+  it: ``localhost``, an IPv4 loopback, an IPv6 loopback (bare or in one pair
+  of brackets) or the IPv4-mapped loopback. Anything else - a non-str, a
+  padded or half-bracketed string - is a ValueError, because a host the bind
+  cannot use read "held" for the whole window. ``can_bind`` binds an IPv6
+  loopback on an AF_INET6 socket (an AF_INET one can never bind it) and the
+  IPv4-mapped form as its IPv4 address.
+* The port is an int in 0..65535 (never a bool), else ValueError; a probe
+  socket that cannot be created is "the bind did not succeed".
+* ``health_answers`` never raises on any host or port: it answers False.
+* ``await_port`` reads a non-finite or non-numeric ``window_s`` as
+  ``WINDOW_S`` (an infinite window never returned) and a zero, negative or
+  junk ``poll_s`` as ``POLL_S`` (a zero poll busy-spun the whole window).
 """
 from __future__ import annotations
 
 import http.client
 import ipaddress
 import json
+import math
 import socket
 import time
 from typing import Callable, Mapping, NamedTuple, Optional
@@ -87,39 +105,91 @@ class Handoff(NamedTuple):
     waited_s: float     # seconds spent before the verdict
 
 
+def _loopback_bind_target(host: str) -> tuple[socket.AddressFamily, str]:
+    """``(family, address)`` a plain bind of loopback ``host`` uses, else ValueError.
+
+    The single loopback test behind ``require_loopback`` and ``can_bind``, so
+    what the validator accepts is exactly what the probe can bind.
+    """
+    if not isinstance(host, str):
+        raise ValueError(f"refusing non-str bind host of type {type(host).__name__}")
+    if host.lower() == "localhost":
+        return socket.AF_INET, host
+    inner = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+    try:
+        ip = ipaddress.ip_address(inner)
+    except ValueError:
+        ip = None
+    if ip is None or not ip.is_loopback:
+        raise ValueError(f"refusing non-loopback bind host {host!r}")
+    if ip.version == 4:
+        return socket.AF_INET, inner
+    mapped = ip.ipv4_mapped
+    if mapped is not None:
+        return socket.AF_INET, str(mapped)
+    return socket.AF_INET6, inner
+
+
 def require_loopback(host: str) -> str:
     """Return ``host`` when it is a loopback address, else raise ValueError.
 
     Every RC server is local-only (ADR-011); a ``--host ''`` or ``0.0.0.0``
     reaching a bind would expose it on every interface (CodeQL
     py/bind-socket-all-network-interfaces, alert 66, MAIN FIX 2026-10-25 1935).
+    A non-str, padded or half-bracketed host is refused too (S144-T-1031,
+    S144-T-1033): the bind cannot use it, so it only ever read "held".
     """
-    h = (host or "").strip()
-    if h.lower() == "localhost":
-        return host
-    try:
-        ok = ipaddress.ip_address(h.strip("[]")).is_loopback
-    except ValueError:
-        ok = False
-    if not ok:
-        raise ValueError(f"refusing non-loopback bind host {host!r}")
+    _loopback_bind_target(host)
     return host
+
+
+def _require_port(port: int) -> int:
+    """Return ``port`` when it is an int in 0..65535 (not a bool), else ValueError."""
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
+        raise ValueError(f"refusing bind port {port!r}")
+    return port
 
 
 def can_bind(host: str, port: int) -> bool:
     """True when a plain (no SO_REUSEADDR) bind of ``host:port`` succeeds.
 
-    Raises ValueError for a non-loopback ``host`` (see ``require_loopback``).
+    Raises ValueError for a non-loopback ``host`` (see ``require_loopback``)
+    or a port outside 0..65535. An IPv6 loopback binds on an AF_INET6 socket
+    (S144-T-1030); a probe socket that cannot be created is False, never a
+    raise (S144-T-1032).
     """
-    host = require_loopback(host)
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    family, address = _loopback_bind_target(host)
+    port = _require_port(port)
     try:
-        s.bind((host, port))
+        s = socket.socket(family, socket.SOCK_STREAM)
+    except OSError:
+        return False
+    try:
+        s.bind((address, port))
         return True
     except OSError:
         return False
     finally:
         s.close()
+
+
+def _duration(value: object, default: float, *, zero_ok: bool) -> float:
+    """``value`` as finite seconds; junk reads ``default`` (S144-T-1034).
+
+    A bool, a non-number, NaN or +inf is ``default``. A negative (or -inf)
+    value is 0 where ``zero_ok`` holds, else ``default``; so is 0 itself.
+    """
+    if isinstance(value, bool):
+        return default
+    try:
+        v = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if math.isnan(v) or v == math.inf:
+        return default
+    if v <= 0:
+        return 0.0 if zero_ok else default
+    return v
 
 
 def health_answers(host: str, port: int, *, path: str = "/health",
@@ -133,11 +203,12 @@ def health_answers(host: str, port: int, *, path: str = "/health",
     leave the box (RM-834 c).
 
     Never raises: a refused, reset, timed-out or malformed answer, a
-    non-loopback host, or a ``check`` that raises, is simply "does not
-    answer as this server".
+    non-loopback or non-str host, a port outside 0..65535, or a ``check``
+    that raises, is simply "does not answer as this server" (S144-T-1033).
     """
     try:
         require_loopback(host)
+        _require_port(port)
     except ValueError:
         return False
     if timeout_s is None:
@@ -172,17 +243,26 @@ def await_port(host: str, port: int, *, holder_live: Callable[[], bool],
                bind_ok: Callable[[str, int], bool] = can_bind,
                clock: Callable[[], float] = time.monotonic,
                sleep: Callable[[float], None] = time.sleep) -> Handoff:
-    """Wait up to ``window_s`` for ``host:port`` to come free; see the module doc."""
+    """Wait up to ``window_s`` for ``host:port`` to come free; see the module doc.
+
+    Raises ValueError, before any bind or probe, for a non-loopback host or a
+    port outside 0..65535. A non-finite or junk ``window_s`` reads
+    ``WINDOW_S`` and a zero, negative or junk ``poll_s`` reads ``POLL_S``
+    (S144-T-1034: an infinite window never returned, a zero poll busy-spun).
+    """
     require_loopback(host)
+    _require_port(port)
+    window = _duration(window_s, WINDOW_S, zero_ok=True)
+    poll = _duration(poll_s, POLL_S, zero_ok=False)
     start = clock()
-    deadline = start + max(0.0, float(window_s))
+    deadline = start + window
     while True:
         if bind_ok(host, port):
             return Handoff(FREE, clock() - start)
         now = clock()
         if now >= deadline:
             break
-        sleep(max(0.0, min(float(poll_s), deadline - now)))
+        sleep(min(poll, deadline - now))
     try:
         live = bool(holder_live())
     except Exception:  # noqa: BLE001 - a probe that raises proves nothing
