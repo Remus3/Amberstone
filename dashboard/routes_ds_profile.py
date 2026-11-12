@@ -72,6 +72,11 @@ Failure modes (mirror routes_ds_sweep):
          carries empty spells/sources). Unknown champion lands here.
   - 503  ImportError or any compute Exception (raw text logged; body carries
          a generic degraded-mode message, never the raw trace).
+  - 500  fixed ``{"ok": false, "error": "ds-profile failed - see logs"}``
+         when the payload holds a non-finite number (an infinite headline,
+         a non-finite scaling slope) or a non-JSON value (every reply is
+         dumped with ``allow_nan=False``, S144-R-37); such a payload is
+         never cached.
 
 5-min TTL in-process cache keyed (champion, mode), bounded at ``_CACHE_MAX``
 entries (expired entries dropped on write). cached flag + elapsed_ms on
@@ -413,29 +418,29 @@ def _serve_ds_profile(h) -> None:
     try:
         qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
         if "champion" not in qs:
-            h._send(400, json.dumps({
+            h._send(400, _dumps({
                 "ok": False,
                 "error": "champion param required",
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
         champ_raw = (qs.get("champion") or [""])[0].strip()
         champion = _resolve_champion(champ_raw)
         if not champion:
-            h._send(400, json.dumps({
+            h._send(400, _dumps({
                 "ok": False,
                 "error": "champion param required",
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
         mode = (qs.get("mode") or ["SR"])[0].upper().strip() or "SR"
         if mode not in _SUPPORTED_MODES:
-            h._send(400, json.dumps({
+            h._send(400, _dumps({
                 "ok": False,
                 # RM-1330: a fixed line, never the caller's value.
                 "error": "unsupported mode",
                 "supported": list(_SUPPORTED_MODES),
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
         key = (champion, mode)
@@ -446,35 +451,39 @@ def _serve_ds_profile(h) -> None:
                 payload = dict(cached[1])
                 payload["cached"] = True
                 payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
+                h._send(200, _dumps(payload), "application/json")
                 return
 
         try:
             payload = _compute(champion, mode)
         except ImportError as exc:
             log.warning("api/ds-profile import: %s", exc)
-            h._send(503, json.dumps({
+            h._send(503, _dumps({
                 "ok": False,
                 "error": "DS engine unavailable",
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
         except Exception as exc:  # noqa: BLE001
             # Raw exception text stays in the log; the UI gets the same
             # generic degraded-mode message as the sibling routes.
             log.warning("api/ds-profile compute: %s", exc)
-            h._send(503, json.dumps({
+            h._send(503, _dumps({
                 "ok": False,
                 "error": "DS engine compute failed",
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
+        # S144-R-37: serialise BEFORE caching. An infinite headline
+        # (round(inf, 2) is inf) or a non-finite scaling slope raises here,
+        # into the outer guard's fixed 500, and is never cached - a strict
+        # dump at the send alone would have replayed that 500 on every hit
+        # for the TTL.
+        reply = dict(payload)
+        reply["cached"] = False
+        reply["elapsed_ms"] = int((time.time() - t0) * 1000)
+        raw = _dumps(reply)
         _cache_put(key, now, payload)
-
-        payload["cached"] = False
-        payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-        h._send(200, json.dumps(payload).encode("utf-8"),
-                "application/json")
+        h._send(200, raw, "application/json")
 
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause
@@ -484,6 +493,15 @@ def _serve_ds_profile(h) -> None:
                        fields={"ok": False})
         except Exception:  # noqa: BLE001
             pass
+
+
+def _dumps(body: dict) -> bytes:
+    """Encode a reply strictly (S144-R-37): ``allow_nan=False``, so a
+    non-finite number raises ValueError instead of emitting a bare
+    ``NaN`` / ``Infinity`` token that the browser's JSON.parse rejects.
+    Every caller dumps before ``h._send`` writes a status line, so the
+    raise lands in the route's outer guard and becomes its fixed 500."""
+    return json.dumps(body, allow_nan=False).encode("utf-8")
 
 
 def _reset_caches() -> None:
