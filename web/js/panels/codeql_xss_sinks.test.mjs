@@ -129,8 +129,11 @@ function loadBuilders(byId) {
   // _csChampLabel (champDisplayName over _csChampName), so it comes from the
   // source too; champDisplayName is stubbed to its id fallback (the real one
   // returns the id for an index carrying no display name).
+  // S144-U-370: since S144-U-334 every champion icon src comes from
+  // _csChampImg, which reduces the index name and the version to an id token
+  // (_csvIdToken), so both come from the source too.
   const body = [constLine("_CSV_AUG_TIERS"), constLine("_CSV_ARENA_AUG_PICK"),
-    fnSpan("_csChampLabel"),
+    fnSpan("_csChampLabel"), fnSpan("_csChampImg"), fnSpan("_csvIdToken"),
     fnSpan("_csvAugRoundTier"), fnSpan("_csvBenchHtml"), fnSpan("_csvArenaPaneHtml"),
     fnSpan("_csvRenderEnemiesArena")].join("\n");
   const factory = new Function(

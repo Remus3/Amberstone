@@ -95,7 +95,13 @@ test("an unlanded cell renders the single-hyphen no-data sentinel", () => {
   _resetDsMatchup();
   const el = mount();
   renderDsMatchup(el, null, fullRoster());
-  assert.ok(!el.innerHTML.includes("--"), "double hyphen is not the repo no-data sentinel");
+  // S144-U-370: since S144-U-317 the swing marker carries its reading as an
+  // inline custom property (style="--dsm-swing:50%"), a CSS name and never a
+  // rendered sentinel, so inline style attributes are dropped before the
+  // "--" check. Text, titles and every other attribute are still checked.
+  const shown = el.innerHTML.replace(/\sstyle="[^"]*"/g, "");
+  assert.ok(el.innerHTML.includes('style="--dsm-swing:'), "the swing marker's inline reading moved");
+  assert.ok(!shown.includes("--"), "double hyphen is not the repo no-data sentinel");
   assert.match(el.innerHTML, /class="dsm-grid-verdict">-</, "missing the - sentinel");
   assert.match(el.innerHTML, /is-empty/, "no-data cells need the is-empty hook");
 });
