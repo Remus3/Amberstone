@@ -1,7 +1,7 @@
-"""RM-1746 - ruff SIM112, SIM114, FURB171, D200 and PERF402 held at zero in test code.
+"""RM-1746 - ruff SIM112, SIM114, FURB171, D200 and PERF402 held in tests, bar the PKG-owned rows ``_BASELINE`` names.
 
 Not selected by ruff.toml. Measured 2026-11-06 with ``ruff check --isolated`` (target py39) over the tracked
-``tests/`` and ``tools/tests/`` code: 13 findings in 11 modules, 11 fixed in this slice (the other 2 are the baseline below):
+``tests/`` and ``tools/tests/`` code: 13 findings in 11 modules, all fixed in this slice but those ``_BASELINE`` holds:
 
 - SIM112 (9, 7 fixed): ``os.environ.get("SystemRoot")`` in six modules now says ``SYSTEMROOT``, the key ``os.environ``
   stores (Windows upper-cases it; any other OS read nothing). ``tests/test_kit_v10_spawn_routes.py`` dropped the
@@ -13,10 +13,10 @@ Not selected by ruff.toml. Measured 2026-11-06 with ``ruff check --isolated`` (t
 - PERF402 (1): the copy loop in ``test_collection_idiom_ratchet_s144p141`` is the premise under test, so it carries
   a reasoned ``noqa``.
 
-Baseline: two SIM112 reads in ``tests/test_launcher_key_read_rm810.py``, a PKG-owned module the lanes may not edit
-(tests/test_launcher_* is excluded). Out of scope: ``agents/daemon_slayer/`` tests (two D200 and one PERF403 rows,
-the DS lane's). The run uses NO config (``--isolated``), so a per-file-ignore cannot hide a finding. The baseline only
-shrinks.
+``_BASELINE`` holds the SIM112 reads in ``tests/test_launcher_key_read_rm810.py``, a PKG-owned module the lanes may
+not edit (tests/test_launcher_* is excluded). Out of scope: the ``agents/daemon_slayer/`` tests, the DS lane's, which
+held two D200 findings and one PERF403 finding on the same date. The run uses NO config (``--isolated``), so a
+per-file-ignore cannot hide a finding. ``_BASELINE`` only shrinks.
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -107,3 +108,28 @@ def test_the_fixed_reads_say_the_stored_key():
         src = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert 'os.environ.get("SYSTEMROOT"' in src, rel
         assert 'os.environ.get("SystemRoot"' not in src, rel
+
+
+# The rule codes are qualifiers too (PERF403 for the out-of-scope DS row), so a count of their findings is read.
+_DOC_QUALIFIERS = ("production", "test", "SIM112", "SIM114", "FURB171", "D200", "PERF402", "PERF403")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 10: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-06 measurement's "13 findings" in "11 modules", the SIM112 fix in
+    "six modules", and the out-of-scope DS tests' "two D200 findings" and "one PERF403 finding". The rule codes are
+    read as qualifiers, so "2 SIM112 findings" fails. Read through the shared detector, and through ``local_counts``
+    for the ratchet's own nouns (findings, hits, modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        ("13 findings", "11 modules", "six modules", "two D200 findings", "one PERF403 finding"),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

@@ -1,4 +1,4 @@
-"""S144-Q-194 slices 1 to 9 - fifty ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 10 - fifty-one ratchet files get the docstring count guard the census files carry.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count, or rel path ->
 reason) or set (rel path) that only shrinks. A lane that shrinks it edits the dict and not the prose, so a
@@ -122,6 +122,17 @@ sites" is read. Dated phrases kept by name: p152 "136 FURB167 sites", "23 files"
 "5 files" and "four test modules", p644 "110 findings", "16 modules" and "94 findings" (the "~94" findings outside
 its scope, a bound no dict holds). p239 keeps none: its "2 ``time.sleep(0.02)`` calls" puts a code span with
 parentheses between the count and the noun, and neither reader takes one.
+
+Slice 10 takes one more (s144p246); measured 2026-11-12 on 2a9ea0d9a, it did not name ``_BASELINE``, and it is
+byte-identical on ``lane/repo-backup-s158`` and on local ``main``. p237 still waits on ``lane/repo``'s S144-P-719. Its
+title said "held at zero in test code" over a ``_BASELINE`` dict of one PKG-owned row (two SIM112 reads in
+``tests/test_launcher_key_read_rm810.py``), so it failed the title check below, and its body restated that row's size
+twice, as "the other 2 are the baseline below" and "Baseline: two SIM112 reads", in words no detector read. It now
+names the row its ``_BASELINE`` holds instead. Its guard reads its rule codes as qualifiers, as p130 does, PERF403
+among them (its out-of-scope DS row), so "2 SIM112 findings" is read. Its dated "13 findings in 11 modules" was
+re-measured the same day at the parent of the RM-1746 commit with its own ruff command and holds: SIM112 9, SIM114 1,
+FURB171 1, D200 1 and PERF402 1, the SIM112 ones in seven modules, the launcher test among them. Dated phrases kept by
+name: "13 findings", "11 modules", "six modules", "two D200 findings" and "one PERF403 finding".
 """
 
 from __future__ import annotations
@@ -203,7 +214,8 @@ _SLICE9 = (
     "test_tc002_annotation_only_import_zero_ratchet_s144p643",
     "test_tc003_agent3_suite_zero_ratchet_s144p644",
 )
-_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7 + _SLICE8 + _SLICE9
+_SLICE10 = ("test_test_code_misc_idiom_ratchet_s144p246",)
+_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7 + _SLICE8 + _SLICE9 + _SLICE10
 
 
 def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) -> AssertionError | None:
@@ -736,6 +748,46 @@ def test_a_slice9_rule_code_count_turns_its_guard_red(monkeypatch: pytest.Monkey
     ],
 )
 def test_a_slice9_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
+    assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
+
+
+@pytest.mark.parametrize(
+    "stale",
+    ["held at zero in test code", "the other 2 are the baseline below", "Baseline: two SIM112 reads"],
+)
+def test_a_slice10_docstring_no_longer_restates_its_baseline(stale: str) -> None:
+    # p246's title said "held at zero" over a one-row dict, and its body restated that row's size in words no detector
+    # read ("the other 2", "two SIM112 reads": neither puts a counted noun after the count); pinned by text.
+    module = importlib.import_module("tests.test_test_code_misc_idiom_ratchet_s144p246")
+    assert stale not in " ".join((module.__doc__ or "").split()), f"p246 still says {stale!r}"
+
+
+def test_p246_names_every_row_of_its_dict_baseline() -> None:
+    module = importlib.import_module("tests.test_test_code_misc_idiom_ratchet_s144p246")
+    assert type(module._BASELINE) is dict, f"p246 holds a {type(module._BASELINE).__name__}, not a dict"
+    assert module._BASELINE, "p246 holds no baseline row, so this pin reads nothing"
+    doc = module.__doc__ or ""
+    for path in module._BASELINE:
+        assert f"``{path}``" in doc, f"p246 does not name its baseline row {path}"
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    ["2 SIM112 findings", "one SIM112 file", "3 PERF403 findings", "two D200 rows", "4 FURB171 modules"],
+)
+def test_a_slice10_rule_code_count_turns_its_guard_red(monkeypatch: pytest.MonkeyPatch, phrase: str) -> None:
+    stem = "test_test_code_misc_idiom_ratchet_s144p246"
+    assert _run_guard(monkeypatch, stem, phrase) is not None, f"{stem} passed {phrase!r}"
+
+
+@pytest.mark.parametrize(
+    "dated",
+    ["13 findings", "11 modules", "six modules", "two D200 findings", "one PERF403 finding"],
+)
+def test_a_slice10_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, dated: str) -> None:
+    stem = "test_test_code_misc_idiom_ratchet_s144p246"
     module = importlib.import_module(f"tests.{stem}")
     assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
     assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"

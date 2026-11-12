@@ -15,8 +15,9 @@ slice 3 to six more (s144p215, p245, p270, p507, p516, p538), its slice 4 to fiv
 p639, p642; p639 and p642 hold their baseline in a set), its slice 5 to six more (s144p127, p128, p130, p135,
 p143, p147), its slice 6 to six more (s144p153, p158, p188, p189, p211, p213), its slice 7 to five more
 (s144p171, p240, p528, p594, p601), its slice 8 to six more (s144p167, p168, p169, p170, p172, p238; each
-builds an empty set by calling ``set()``) and its slice 9 to four more (s144p152, p239, p643, p644; p152 builds a
-frozenset by calling ``frozenset()``). It makes no claim about any census or ratchet that carries no such guard.
+builds an empty set by calling ``set()``), its slice 9 to four more (s144p152, p239, p643, p644; p152 builds a
+frozenset by calling ``frozenset()``) and its slice 10 to one more (s144p246). It makes no claim about any census
+or ratchet that carries no such guard.
 
 - ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls|entry|entries" phrase, case-insensitive
   (S144-Q-192 added "entries": "28 entries" restated a dict's size and passed every guard; S144-Q-193 added the

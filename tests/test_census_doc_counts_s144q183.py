@@ -12,8 +12,8 @@ p139, p141, p160, p475) the guard, its slice 2 six more (s144p122, p123, p150, p
 six more (s144p215, p245, p270, p507, p516, p538), its slice 4 five more (s144p100, p340, p633, p639, p642), its
 slice 5 six more (s144p127, p128, p130, p135, p143, p147), its slice 6 six more (s144p153, p158, p188, p189,
 p211, p213), its slice 7 five more (s144p171, p240, p528, p594, p601), its slice 8 six more (s144p167, p168,
-p169, p170, p172, p238) and its slice 9 four more (s144p152, p239, p643, p644); no check here requires it of a
-ratchet yet. This file pins:
+p169, p170, p172, p238), its slice 9 four more (s144p152, p239, p643, p644) and its slice 10 one more
+(s144p246); no check here requires it of a ratchet yet. This file pins:
 
 - some phrases it catches and some prose it passes, and that ``beyond_kept`` lets through only the dated counts a
   guard names as kept, once each;
@@ -147,9 +147,9 @@ def test_every_census_docstring_guard_uses_the_shared_detector() -> None:
     # p157, p161, p162), its slice 3 six more (s144p215, p245, p270, p507, p516, p538), its slice 4 five more
     # (s144p100, p340, p633, p639, p642), its slice 5 six more (s144p127, p128, p130, p135, p143, p147), its
     # slice 6 six more (s144p153, p158, p188, p189, p211, p213), its slice 7 five more (s144p171, p240, p528,
-    # p594, p601), its slice 8 six more (s144p167, p168, p169, p170, p172, p238) and its slice 9 four more (s144p152,
-    # p239, p643, p644).
-    assert len(guards) >= 85, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
+    # p594, p601), its slice 8 six more (s144p167, p168, p169, p170, p172, p238), its slice 9 four more (s144p152,
+    # p239, p643, p644) and its slice 10 one more (s144p246).
+    assert len(guards) >= 86, f"a census guard went missing, or none were found (an empty pass proves nothing): {guards}"
     private = []
     for path, tree, func in guards:
         imports = {
