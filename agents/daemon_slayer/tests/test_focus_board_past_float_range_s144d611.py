@@ -84,6 +84,8 @@ class _InfFloatSmallInt:
 
 
 class _OverflowStrHugeInt(str):
+    __slots__ = ()
+
     def __float__(self):
         raise OverflowError("hostile")
 

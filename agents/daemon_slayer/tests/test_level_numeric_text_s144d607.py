@@ -197,6 +197,8 @@ def test_inline_level_sites_read_text_like_the_level(text, want):
 
 
 class _RaisingFloatStr(str):
+    __slots__ = ()
+
     def __float__(self):
         raise RuntimeError("hostile __float__")
 
@@ -207,6 +209,8 @@ class _OverflowFloatBytes(bytes):
 
 
 class _NonFloatStr(str):
+    __slots__ = ()
+
     def __float__(self):
         return "9.7"
 
