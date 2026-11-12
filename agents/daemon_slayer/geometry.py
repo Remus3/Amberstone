@@ -195,8 +195,12 @@ def aoe_multiplier(geometry: dict | None, targets_hit: int) -> float:
     try:
         count = int(targets_hit)
     except OverflowError:
-        # int() overflows only on an infinity; its sign picks the clamp end.
-        count = _AOE_TARGET_CAP if targets_hit > 0 else 1
+        # int() overflows on an infinity; its sign picks the clamp end.
+        # S144-D-601: an overflow that does not compare to 0 is junk (1.0).
+        try:
+            count = _AOE_TARGET_CAP if targets_hit > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk count is single-target
+            return 1.0
     except (TypeError, ValueError):
         return 1.0
     clamped = min(max(count, 1), _AOE_TARGET_CAP)

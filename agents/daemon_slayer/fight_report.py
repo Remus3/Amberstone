@@ -255,8 +255,12 @@ def compute_fight_report(
     try:
         lvl = int(level)
     except OverflowError:
-        # S144-D-120: int(+-inf) raised out of this NEVER-raises surface.
-        lvl = 18 if level > 0 else 1
+        # S144-D-120: int(+-inf) raised out of this NEVER-raises surface;
+        # S144-D-600: an overflow that does not compare to 0 reads 1.
+        try:
+            lvl = 18 if level > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            lvl = 1
     except (TypeError, ValueError):
         lvl = 1
     if lvl < 1:

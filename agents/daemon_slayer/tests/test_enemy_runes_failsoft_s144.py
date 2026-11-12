@@ -124,13 +124,18 @@ class TestComputeEnemyRuneValueId(unittest.TestCase):
 
 class TestBadLevelReadsAsOne(unittest.TestCase):
     def test_non_finite_level_reads_as_level_one(self):
-        for bad in (INF, -INF, NAN, True, object(), "nan", Fraction(10**400)):
+        for bad in (INF, -INF, NAN, True, object(), "nan"):
             self.assertAlmostEqual(er.compute_enemy_rune_value(CONQ, level=bad), 21.6)
             self.assertAlmostEqual(er.enemy_damage_ramp([CONQ], bad), 21.6)
 
     def test_int_past_float_range_clamps(self):
         self.assertAlmostEqual(er.compute_enemy_rune_value(CONQ, level=10**400), 48.0)
         self.assertAlmostEqual(er.compute_enemy_rune_value(CONQ, level=-10**400), 21.6)
+        # S144-D-598: a FINITE Fraction past the float range reads like the
+        # int of its size (it read 1 while Fraction(10**300) read 18).
+        self.assertAlmostEqual(er.compute_enemy_rune_value(CONQ, level=Fraction(10**400)), 48.0)
+        self.assertAlmostEqual(er.enemy_damage_ramp([CONQ], Fraction(10**400)), 48.0)
+        self.assertAlmostEqual(er.compute_enemy_rune_value(CONQ, level=-Fraction(10**400)), 21.6)
 
     def test_numeric_string_level_is_read(self):
         self.assertAlmostEqual(er.compute_enemy_rune_value(CONQ, level="18"), 48.0)

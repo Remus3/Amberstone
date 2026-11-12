@@ -148,11 +148,15 @@ def _clamp_level(level: int) -> int:
 
     S144-D-119: +inf reads as 18 and -inf as 1 (``int(inf)`` raised
     OverflowError out of :func:`compute_spike_markers`); NaN / junk read as 1.
+    S144-D-599: an overflow that does not compare to 0 is junk too (1).
     """
     try:
         lv = int(level)
     except OverflowError:
-        return 18 if level > 0 else 1
+        try:
+            return 18 if level > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            return 1
     except (TypeError, ValueError):
         return 1
     if lv < 1:
@@ -260,8 +264,12 @@ def compute_spike_markers(
         try:
             items_done = max(0, int(item_count_done))
         except OverflowError:
-            # S144-D-119: +inf crosses every item spike, -inf none.
-            items_done = n_item_thresh if item_count_done > 0 else 0
+            # S144-D-119: +inf crosses every item spike, -inf none;
+            # S144-D-599: an overflow that does not compare to 0 reads 0.
+            try:
+                items_done = n_item_thresh if item_count_done > 0 else 0
+            except Exception:  # noqa: BLE001 - a junk count reads 0
+                items_done = 0
         except (TypeError, ValueError):
             items_done = 0
 

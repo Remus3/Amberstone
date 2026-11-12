@@ -80,17 +80,30 @@ def _clamp_level(level: float) -> int:
     A non-number or a non-finite value reads as level 1 (the same "bad level
     is 1" rule ``dsp_live_consumers`` applies); an int of any size clamps; a
     numeric string is read, and a fractional level truncates toward zero.
+
+    S144-D-597: a bool reads as its int (True -> 1), never returned as a bool.
+    S144-D-598: a FINITE number past the float range (a Fraction or Decimal,
+    a long digit string) reads like ``int(value)``, as the int of that size
+    does; only a true infinity (float or Decimal) still reads 1.
     """
     if isinstance(level, int):
-        lvl = level
+        lvl = int(level)
     else:
         try:
             f = float(level)
-        except (TypeError, ValueError, OverflowError):
+        except OverflowError:
+            f = math.inf  # finite in its own type, past the float range
+        except (TypeError, ValueError):
             return 1
-        if not math.isfinite(f):
+        if math.isnan(f):
             return 1
-        lvl = int(f)
+        if math.isinf(f):
+            try:
+                lvl = int(level)  # exact for a finite value; a true inf raises
+            except Exception:  # noqa: BLE001 - a true inf or junk reads 1
+                return 1
+        else:
+            lvl = int(f)
     if lvl < 1:
         return 1
     if lvl > 18:
