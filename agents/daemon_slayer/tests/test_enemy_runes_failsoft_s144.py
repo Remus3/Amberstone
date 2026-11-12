@@ -11,7 +11,8 @@ unknown rune -> 0.0)" and "bad numbers -> 0.0". Measured at the lane base:
   (``"8437"``) was iterated character by character;
 * an unhashable rune id raised ``TypeError`` out of
   ``compute_enemy_rune_value``, and a digit-string id read as unknown;
-* an infinite level zeroed Conqueror instead of reading as level 1;
+* an infinite level zeroed Conqueror instead of reading as a band end
+  (level 1; +inf reads 18 since S144-D-603);
 * a NaN / infinite / negative / bool HP came back as a NaN, infinite or
   negative HP total;
 * ``antiheal_present="false"`` and ``ranged="false"`` were truthy.
@@ -124,9 +125,12 @@ class TestComputeEnemyRuneValueId(unittest.TestCase):
 
 class TestBadLevelReadsAsOne(unittest.TestCase):
     def test_non_finite_level_reads_as_level_one(self):
-        for bad in (INF, -INF, NAN, True, object(), "nan"):
+        for bad in (-INF, NAN, True, object(), "nan"):
             self.assertAlmostEqual(er.compute_enemy_rune_value(CONQ, level=bad), 21.6)
             self.assertAlmostEqual(er.enemy_damage_ramp([CONQ], bad), 21.6)
+        # S144-D-603: +inf reads 18 (the S144-D-115 family rule).
+        self.assertAlmostEqual(er.compute_enemy_rune_value(CONQ, level=INF), 48.0)
+        self.assertAlmostEqual(er.enemy_damage_ramp([CONQ], INF), 48.0)
 
     def test_int_past_float_range_clamps(self):
         self.assertAlmostEqual(er.compute_enemy_rune_value(CONQ, level=10**400), 48.0)
@@ -142,7 +146,7 @@ class TestBadLevelReadsAsOne(unittest.TestCase):
         self.assertAlmostEqual(er.compute_enemy_rune_value(CONQ, level="18.5"), 48.0)
 
     def test_private_clamp_never_raises(self):
-        self.assertEqual(er._clamp_level(INF), 1)
+        self.assertEqual(er._clamp_level(INF), 18)  # S144-D-603
         self.assertEqual(er._clamp_level(-INF), 1)
 
 

@@ -84,7 +84,11 @@ def _clamp_level(level: float) -> int:
     S144-D-597: a bool reads as its int (True -> 1), never returned as a bool.
     S144-D-598: a FINITE number past the float range (a Fraction or Decimal,
     a long digit string) reads like ``int(value)``, as the int of that size
-    does; only a true infinity (float or Decimal) still reads 1.
+    does.
+    S144-D-603: a true infinity follows the ``rune_procs._clamp_level`` rule
+    (S144-D-115): +inf reads 18 and -inf reads 1. It read 1 either way, while
+    1e308 and 10**400 read 18. The "bad level is 1" rule stays the consumer's
+    (``dsp_live_consumers`` maps a non-finite level to 1.0 before calling).
     """
     if isinstance(level, int):
         lvl = int(level)
@@ -92,16 +96,19 @@ def _clamp_level(level: float) -> int:
         try:
             f = float(level)
         except OverflowError:
-            f = math.inf  # finite in its own type, past the float range
+            f = None  # past the float range; the sign comes from the value
         except (TypeError, ValueError):
             return 1
-        if math.isnan(f):
+        if f is not None and math.isnan(f):
             return 1
-        if math.isinf(f):
+        if f is None or math.isinf(f):
             try:
                 lvl = int(level)  # exact for a finite value; a true inf raises
-            except Exception:  # noqa: BLE001 - a true inf or junk reads 1
-                return 1
+            except Exception:  # noqa: BLE001 - a true inf or junk
+                try:
+                    return 18 if (f if f is not None else level) > 0 else 1
+                except Exception:  # noqa: BLE001 - an uncomparable level reads 1
+                    return 1
         else:
             lvl = int(f)
     if lvl < 1:

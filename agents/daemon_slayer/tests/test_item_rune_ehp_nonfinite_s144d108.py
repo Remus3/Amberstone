@@ -25,6 +25,11 @@ reads 0.0 credit, never inf, NaN or an exception. A NaN ``ap`` already read as
 Finite, well-typed inputs are unchanged - pinned by the reference values below,
 which are the pre-fix outputs. The level CLAMP semantics are untouched (RM-848
 family): only a level ``int()`` cannot convert is new.
+
+S144-D-605 / S144-D-606 (s144 ds cycle 1068 ruling) later replaced the 0.0
+read of an unusable LEVEL with the S144-D-115 family rule: +inf reads level 18
+and -inf / NaN / None / garbage read level 1. A non-finite pool or AP still
+reads 0.0.
 """
 
 from __future__ import annotations
@@ -79,13 +84,20 @@ class ItemReviveNonFiniteTests(unittest.TestCase):
 class ItemAllyGrantFailSoftTests(unittest.TestCase):
     """S144-D-109."""
 
-    def test_unusable_level_reads_zero_never_raises(self) -> None:
+    def test_unusable_level_reads_a_band_end_never_raises(self) -> None:
+        # S144-D-605: +inf reads level 18, the rest level 1 (S144-D-115 rule);
+        # they read 0.0, below the level-1 grant.
         for lvl in _BAD_LEVELS:
+            want_lvl = 18 if lvl == _INF else 1
             for iid in ("6620", "3190", "3107", "326620"):
                 with self.subTest(level=lvl, iid=iid):
-                    self.assertEqual(ally_grant_hp(iid, lvl), 0.0)
+                    self.assertEqual(ally_grant_hp(iid, lvl), ally_grant_hp(iid, want_lvl))
+                    self.assertGreater(ally_grant_hp(iid, lvl), 0.0)
             with self.subTest(level=lvl, total=True):
-                self.assertEqual(total_item_ally_grant_hp(["6620", "3190"], lvl), 0.0)
+                self.assertEqual(
+                    total_item_ally_grant_hp(["6620", "3190"], lvl),
+                    total_item_ally_grant_hp(["6620", "3190"], want_lvl),
+                )
 
     def test_unusable_ap_reads_as_zero_ap(self) -> None:
         for ap in (_INF, -_INF, _NAN, None, "x"):
@@ -111,14 +123,16 @@ class ItemAllyGrantFailSoftTests(unittest.TestCase):
 class RuneFlatMitigationFailSoftTests(unittest.TestCase):
     """S144-D-110."""
 
-    def test_unusable_level_reads_zero_never_raises(self) -> None:
+    def test_unusable_level_reads_a_band_end_never_raises(self) -> None:
+        # S144-D-606: +inf reads level 18, the rest level 1 (S144-D-115 rule).
         for lvl in _BAD_LEVELS:
+            want = (45.0, 45.0, 45.0) if lvl == _INF else (22.5, 22.5, 22.5)
             with self.subTest(level=lvl):
                 self.assertEqual(
                     rune_flat_mitigation_hp(
                         ["8473"], level=lvl, apply_rune_flat_mitigation=True
                     ),
-                    (0.0, 0.0, 0.0),
+                    want,
                 )
 
     def test_off_gate_still_inert(self) -> None:

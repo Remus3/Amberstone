@@ -238,6 +238,25 @@ def _value_at_level(
     return float(flat)
 
 
+def _clamp_level(level: object) -> int:
+    """``int(level)`` clamped to ``[1, 18]``, never raising (S144-D-606).
+
+    +inf reads 18 and -inf reads 1 (``int(+-inf)`` raises OverflowError); NaN
+    and anything ``int()`` refuses read 1 - the rule of ``rune_procs._clamp_level``
+    (S144-D-115). Every int-convertible level inside the band is unchanged.
+    """
+    try:
+        lvl = int(level)  # type: ignore[call-overload]
+    except OverflowError:
+        try:
+            return 18 if level > 0 else 1  # type: ignore[operator]
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            return 1
+    except Exception:  # noqa: BLE001 - a junk level reads 1
+        return 1
+    return max(1, min(18, lvl))
+
+
 def rune_flat_mitigation_hp(
     rune_ids: Iterable[str | int],
     *,
@@ -287,13 +306,11 @@ def rune_flat_mitigation_hp(
         isinstance(rune_ids, int) and not isinstance(rune_ids, bool)
     ):
         rune_ids = (rune_ids,)
-    # A level int() cannot convert (NaN, +-inf, None, garbage) credits nothing
-    # instead of raising out of the compute_ehp seam (S144-D-110, the S144-D-96
-    # rule). The [1, 18] clamp in _value_at_level is untouched (RM-848 family).
-    try:
-        lvl = int(level)
-    except (TypeError, ValueError, OverflowError):
-        return phys, mag, true
+    # A level int() cannot convert never raises out of the compute_ehp seam
+    # (S144-D-110). +inf reads 18 and -inf / NaN / None / garbage read 1, the
+    # S144-D-115 family rule (S144-D-606: they credited nothing while 10**400
+    # read the level-18 value). _value_at_level still clamps the tuple index.
+    lvl = _clamp_level(level)
     seen_families: set[str] = set()
     for rid in rune_ids:
         entry = _RUNE_FLAT_MITIGATION.get(str(rid))

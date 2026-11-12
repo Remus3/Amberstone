@@ -14,8 +14,8 @@ Measured at HEAD 154dd237b (direct calls):
     Fraction, caught as "junk") or returned inf (the Decimal and the digit
     string, read under the "+inf reads 1" policy). Those values are finite:
     each now reads like ``int(value)``. A TRUE infinity (float or Decimal)
-    still reads 1 here; the +inf policy itself is S144-D-596 (open, needs a
-    ruling) and is not changed.
+    still read 1 here; S144-D-603 (the S144-D-596 ruling) later moved +inf
+    to 18, the S144-D-115 family rule.
   * S144-D-599: ``spike_markers._clamp_level`` and the ``item_count_done``
     read in ``compute_spike_markers`` compared ``value > 0`` after int()
     raised OverflowError with no guard, so a value whose int() overflows but
@@ -122,27 +122,32 @@ def test_enemy_runes_past_float_range_band_ends():
 @pytest.mark.parametrize(
     "value",
     [
-        INF,
         -INF,
         float("nan"),
-        Decimal("Infinity"),
         Decimal("-Infinity"),
         Decimal("NaN"),
         Decimal("sNaN"),
-        "1e400",
-        "inf",
+        "-1e400",
+        "-inf",
         "nan",
         None,
         "x",
         _OverflowNoCompare(),
     ],
 )
-def test_enemy_runes_true_infinity_and_junk_still_read_1(value):
-    # The "+inf reads 1" policy stays as pinned (S144-D-123) until the
-    # S144-D-596 ruling; only finite past-range values changed.
+def test_enemy_runes_neg_infinity_and_junk_still_read_1(value):
     got = er._clamp_level(value)
     assert type(got) is int
     assert got == 1
+
+
+@pytest.mark.parametrize("value", [INF, Decimal("Infinity"), "1e400", "inf"])
+def test_enemy_runes_pos_infinity_reads_18(value):
+    # S144-D-603 (the S144-D-596 ruling): +inf reads 18, the S144-D-115
+    # family rule, as 10**400 and 1e308 already did.
+    got = er._clamp_level(value)
+    assert type(got) is int
+    assert got == 18
 
 
 @pytest.mark.parametrize(

@@ -161,6 +161,25 @@ def _coerce_ap(ap: object) -> float:
     return max(0.0, value)
 
 
+def _clamp_level(level: object) -> int:
+    """``int(level)`` clamped to ``[1, 18]``, never raising (S144-D-604/605).
+
+    +inf reads 18 and -inf reads 1 (``int(+-inf)`` raises OverflowError); NaN
+    and anything ``int()`` refuses read 1 - the rule of ``rune_procs._clamp_level``
+    (S144-D-115). Every int-convertible level inside the band is unchanged.
+    """
+    try:
+        lvl = int(level)  # type: ignore[call-overload]
+    except OverflowError:
+        try:
+            return 18 if level > 0 else 1  # type: ignore[operator]
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            return 1
+    except Exception:  # noqa: BLE001 - a junk level reads 1
+        return 1
+    return max(1, min(18, lvl))
+
+
 def ally_grant_hp(
     item_id: str | int,
     level: int,
@@ -186,9 +205,11 @@ def ally_grant_hp(
 
     Fail-soft: unknown id, excluded id, empty inventory or any load failure ->
     0.0; never raises. ``patch`` defaults to the current-patch cached formulas.
-    A level ``int()`` cannot convert (NaN, +-inf, None, garbage) -> 0.0; an
-    unusable ``ap`` reads as 0.0 AP; a non-finite total -> 0.0 (S144-D-109).
-    The level clamp itself is the formula's and is untouched (RM-848 family).
+    The level is clamped to [1, 18] here (``_clamp_level``; S144-D-604: the
+    formula only floors it, so level 10**6 credited millions of HP), and +inf
+    reads 18, -inf / NaN / None / garbage read 1 (S144-D-605, the S144-D-115
+    family rule; they read 0.0, below the level-1 grant). An unusable ``ap``
+    reads as 0.0 AP; a non-finite total -> 0.0 (S144-D-109).
     An ``item_id`` whose ``str()`` raises (an int past
     ``sys.get_int_max_str_digits()``, a hostile ``__str__``) is unknown -> 0.0
     (S144-D-131).
@@ -213,17 +234,14 @@ def ally_grant_hp(
     formula = snap.formulas.get(iid)
     if formula is None:
         return 0.0
-    try:
-        lvl = int(level)
-    except (TypeError, ValueError, OverflowError):
-        return 0.0
+    lvl = _clamp_level(level)
     amp = _coerce_ap(ap)
     try:
         shield = max(0.0, formula.shield_per_proc_at(lvl, amp))
         heal = max(0.0, formula.heal_per_proc_at(lvl, amp))
     except OverflowError:
-        # S144-D-577: a level past the float range overflowed ``per_level *
-        # (level - 1)``; it reads 0.0, as +inf already does above.
+        # Backstop only: the clamped level can no longer overflow
+        # ``per_level * (level - 1)`` (S144-D-577 / S144-D-604).
         return 0.0
     shield_targets = max(0.0, float(formula.shield_targets_per_proc))
     heal_targets = max(0.0, float(formula.heal_targets_per_proc))

@@ -7,7 +7,9 @@ the same three defects first, under its own contract, and these regression
 tests now pin THAT contract: a non-finite level reads as level 1 (the
 dsp_live_consumers "bad level is 1" rule; an int of any size still clamps),
 and an HP that is not a finite, non-negative number makes the whole Grasp /
-poke-sustain result 0.0.
+poke-sustain result 0.0. S144-D-603 (the S144-D-596 ruling, s144 ds cycle
+1068) later moved +inf to level 18, the S144-D-115 family rule; -inf, NaN and
+junk still read 1.
 
 Measured at HEAD before the fix (direct calls):
   * compute_enemy_rune_value(8010, +-inf) and enemy_damage_ramp([8010], +-inf)
@@ -42,9 +44,10 @@ SECOND_WIND = 8444
 
 
 class TestConquerorLevel:
-    def test_pos_inf_level_reads_1_not_zero(self):
-        ref = er.compute_enemy_rune_value(CONQ, 1)
-        assert ref == pytest.approx(21.6)
+    def test_pos_inf_level_reads_18_not_zero(self):
+        # S144-D-603: +inf reads 18 (the S144-D-115 family rule), as 10**400 does.
+        ref = er.compute_enemy_rune_value(CONQ, 18)
+        assert ref == pytest.approx(48.0)
         assert er.compute_enemy_rune_value(CONQ, INF) == ref
         assert er.enemy_damage_ramp([CONQ], INF) == ref
 
@@ -65,7 +68,7 @@ class TestConquerorLevel:
         assert er.compute_enemy_rune_value(CONQ, lv) == pytest.approx(21.6)
 
     def test_clamp_level_helper(self):
-        assert er._clamp_level(INF) == 1
+        assert er._clamp_level(INF) == 18  # S144-D-603
         assert er._clamp_level(-INF) == 1
         assert er._clamp_level(NAN) == 1
         assert er._clamp_level(10**400) == 18

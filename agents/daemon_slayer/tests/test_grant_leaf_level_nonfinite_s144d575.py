@@ -13,7 +13,8 @@ table bounds.
 * S144-D-577 - the standalone item / rune registries (Heartsteel stack, item
   resist grants, rune health grants and the public ``stacks_at_level``) raised
   the same way, and ``ally_grant_hp`` raised OverflowError on an int level past
-  the float range (it reads +inf as 0.0, so a past-range level reads 0.0 too).
+  the float range (it read +inf as 0.0, so a past-range level read 0.0 too;
+  since S144-D-604/605 both read the level-18 grant).
 * S144-D-573 - ``target_lifeline_shield`` and ``guardian_self_shield`` raised on
   a junk or past-float-range HP / AD pool. A junk pool now reads like a NaN
   pool (unusable: no bonus term), a past-range int like the infinite pool.
@@ -175,17 +176,18 @@ def test_item_rune_leaf_int_levels_unchanged(name, fn):
 
 
 def test_ally_grant_hp_reads_a_past_float_level_like_inf():
+    # S144-D-604/605: the leaf clamps to [1, 18] and +inf reads 18, so a
+    # past-float level and +inf both read the level-18 grant (they read 0.0).
     ids = sorted(iag._ALLY_GRANT_MIRROR_SOURCE) + ["3107", "6617", "3504", "2065"]
     for iid in ids:
         assert iag.ally_grant_hp(iid, 10**400, ap=150.0) == iag.ally_grant_hp(
-            iid, float("inf"), ap=150.0) == 0.0
-        # A negative past-float level never overflowed (``max(0, level - 1)``
-        # floors it first): it keeps its level-1 value.
+            iid, float("inf"), ap=150.0) == iag.ally_grant_hp(iid, 18, ap=150.0)
         assert iag.ally_grant_hp(iid, -(10**400), ap=150.0) == iag.ally_grant_hp(
             iid, 1, ap=150.0)
-    assert iag.total_item_ally_grant_hp(ids, 10**400, ap=150.0) == 0.0
-    # A real level still credits, so the 0.0 pins are not vacuous.
-    assert iag.total_item_ally_grant_hp(ids, 11, ap=150.0) > 0.0
+    assert iag.total_item_ally_grant_hp(ids, 10**400, ap=150.0) == (
+        iag.total_item_ally_grant_hp(ids, 18, ap=150.0))
+    # A real level credits, so the equality pins are not vacuous.
+    assert iag.total_item_ally_grant_hp(ids, 18, ap=150.0) > 0.0
 
 
 # --- S144-D-573: junk pools ---------------------------------------------------
