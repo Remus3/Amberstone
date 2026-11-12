@@ -19,9 +19,30 @@ championid1/2 DDragon numeric keys, doublewinrate, iwinrate1/2, itemp1,
 irank, lane1/2). In-memory TTL cache (the data is daily-refreshed); never
 written to disk (third-party redistributable - the consumer's static seed
 is the only on-disk copy). Fail-soft: any failure returns None.
+
+Lane 8 true-audit (S144-T-1241, 1243-1246) - what "any failure" covers:
+  - A deeply nested body ("[" * N, far under the byte cap) makes json.loads
+    raise RecursionError, a RuntimeError, not a ValueError; it is a bad
+    document like any other (S144-T-1241).
+  - Every non-finite number dies at the parse boundary: parse_constant
+    catches the NaN / Infinity / -Infinity literals, parse_float an
+    out-of-range literal such as 1e400 (standard grammar, but float() makes
+    it inf; S144-T-1241), and parse_int an integer too large for a float
+    (10**400), which every downstream float() / math.isfinite() turns into
+    an OverflowError (S144-T-1243).
+  - Every call returns its OWN deep copy of the rows, so a caller editing a
+    returned row never rewrites the cache; a row nested past _MAX_ROW_DEPTH
+    is dropped at validation so that copy cannot recurse out (S144-T-1244).
+  - A lane that is not one of the five lane strings, or a tier that is not
+    a positive int (bool excluded), is None with no request: the tier rides
+    unencoded in the query string and both are cache-key parts
+    (S144-T-1245).
+  - Only the int 0 or the string "0" is a success envelope code; the JSON
+    boolean false compared equal to 0 (S144-T-1246).
 """
 from __future__ import annotations
 
+import copy
 import http.client
 import math
 import threading
@@ -73,6 +94,13 @@ _MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 _LANES = frozenset({"top", "jungle", "mid", "bottom", "support"})
 
+# Deepest container nesting a kept row may carry (the row dict itself is 1).
+# A getRankDouble row is a flat record of scalars; the bound exists so the
+# deep copy every cache store and serve makes can never hit the recursion
+# limit (measured on Python 3.14: copy.deepcopy of a 500-deep list raises
+# RecursionError, while the C JSON scanner accepts it). S144-T-1244.
+_MAX_ROW_DEPTH = 16
+
 # Injectable clock + now so tests are deterministic.
 _clock: Callable[[], float] = time.monotonic
 
@@ -120,6 +148,37 @@ def _reject_non_finite(token: str):
     untrusted CN payload fails the whole fetch (the date loop then tries the
     next date, and fetch_rows stays fail-soft)."""
     raise SynergyError(f"payload carries a non-finite JSON literal: {token}")
+
+
+def _parse_finite_float(text: str) -> float:
+    """json.loads parse_float hook (S144-T-1241). parse_constant never fires
+    on an out-of-range literal such as 1e400 or -1e999 - that is standard
+    JSON grammar - yet float() turns it into +/-inf, the class the parse
+    boundary exists to kill. The message carries only the literal's length:
+    it is untrusted bytes of unbounded size."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise SynergyError(
+            f"payload carries a non-finite JSON number ({len(text)}-char literal)")
+    return value
+
+
+def _parse_float_safe_int(text: str) -> int:
+    """json.loads parse_int hook (S144-T-1243). An integer literal too large
+    for a float (10**400) parses to a Python int, and the first float() or
+    math.isfinite() on it - _validate_rows' rate check, the consumer's
+    coercions - raises OverflowError, which no fail-soft boundary caught.
+    No field of this feed is a number that large, so it is rejected here.
+    (A literal past int_max_str_digits still raises ValueError in int(),
+    which the parse site already maps to a bad document.)"""
+    value = int(text)
+    try:
+        float(value)
+    except OverflowError:
+        raise SynergyError(
+            f"payload carries an out-of-range JSON integer ({len(text)}-char literal)"
+        ) from None
+    return value
 
 
 def _http_get_json(url: str, timeout_s: float = _TIMEOUT_S) -> dict:
@@ -173,20 +232,70 @@ def _http_get_json(url: str, timeout_s: float = _TIMEOUT_S) -> dict:
         # token (allow_nan defaults True). That token is not valid JSON, so a
         # browser JSON.parse rejects the WHOLE /api/duo-synergy response over
         # one poisoned row.
-        data = loads(body, parse_constant=_reject_non_finite)
-    except (JSONDecodeError, ValueError) as exc:
-        raise SynergyError(f"{url} bad JSON: {exc}") from exc
+        data = loads(body, parse_constant=_reject_non_finite,
+                     parse_float=_parse_finite_float,
+                     parse_int=_parse_float_safe_int)
+    except SynergyError:
+        raise
+    except (JSONDecodeError, ValueError, RecursionError) as exc:
+        # RecursionError (S144-T-1241): a deeply nested body exhausts the C
+        # scanner's stack guard; it is a bad document, not a crash that
+        # escapes fetch_rows' SynergyError-only boundary.
+        raise SynergyError(
+            f"{url} bad JSON: {type(exc).__name__}: {exc}") from exc
     if not isinstance(data, dict):
         raise SynergyError(f"{url} top-level is {type(data).__name__}, want dict")
     return data
 
 
+def _nesting_within(value, limit: int) -> bool:
+    """True when `value` nests containers (dict / list) at most `limit` deep.
+
+    ITERATIVE on purpose: it guards the recursive copy.deepcopy in
+    _copy_rows, so it must not itself recurse. Linear in the payload, which
+    the body cap bounds."""
+    stack = [(value, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, dict):
+            children = node.values()
+        elif isinstance(node, list):
+            children = node
+        else:
+            continue
+        if depth > limit:
+            return False
+        stack.extend((child, depth + 1) for child in children)
+    return True
+
+
+def _finite_rate(rate) -> bool:
+    """A usable doublewinrate: a real int / float (bool excluded) that is
+    finite. math.isfinite raises OverflowError on an int too large for a
+    float (S144-T-1243) - reachable from a caller-supplied envelope that
+    skipped the parse boundary - so that is not finite either."""
+    if isinstance(rate, bool) or not isinstance(rate, (int, float)):
+        return False
+    try:
+        return math.isfinite(rate)
+    except OverflowError:
+        return False
+
+
 def _validate_rows(raw: dict) -> list:
     """Tencent envelope -> the raw `data` row list, validated for the keys
     the consumer's indexer needs. Raises SynergyError on a bad/empty envelope
-    so the date-loop tries the next date."""
-    if raw.get("code") not in (0, "0"):
-        raise SynergyError(f"payload code={raw.get('code')} msg={raw.get('message')!r}")
+    so the date-loop tries the next date.
+
+    Success is the int 0 or the string "0" only (S144-T-1246): the old
+    `code in (0, "0")` test let the JSON boolean false (False == 0) and 0.0
+    through. A row nested deeper than _MAX_ROW_DEPTH is dropped like any
+    other non-row (S144-T-1244), so the copies fetch_rows makes are safe."""
+    if not isinstance(raw, dict):
+        raise SynergyError(f"payload top-level is {type(raw).__name__}, want dict")
+    code = raw.get("code")
+    if not ((type(code) is int and code == 0) or code == "0"):
+        raise SynergyError(f"payload code={code!r} msg={raw.get('message')!r}")
     rows = raw.get("data")
     if not isinstance(rows, list) or not rows:
         raise SynergyError("payload.data empty or not a list")
@@ -201,14 +310,37 @@ def _validate_rows(raw: dict) -> list:
         # isinstance check as a win rate. Non-finite values can also arrive by
         # a route that skipped the parse boundary (a caller-supplied envelope),
         # and one of them poisons the whole serialized response.
-        if isinstance(rate, bool) or not isinstance(rate, (int, float)):
+        if not _finite_rate(rate):
             continue
-        if not math.isfinite(rate):
+        if not _nesting_within(r, _MAX_ROW_DEPTH):
             continue
         out.append(r)
     if not out:
         raise SynergyError("payload yielded zero usable pair rows")
     return out
+
+
+def _copy_rows(rows: list) -> list:
+    """An independent copy of a row list (S144-T-1244). list() alone copies
+    the LIST, so every caller and the cache shared one set of row dicts and a
+    caller's edit rewrote the cached rows for the rest of the TTL. Deep, so a
+    nested value is not shared either. Safe to recurse: every row reaching
+    the cache passed _validate_rows, which bounds its nesting at
+    _MAX_ROW_DEPTH (the body cap bounds size, NOT depth)."""
+    return copy.deepcopy(rows)
+
+
+def _args_valid(lane1, lane2, tier) -> bool:
+    """fetch_rows' argument gate (S144-T-1245). Lanes must be lane STRINGS
+    (a list raised TypeError on the set lookup); the tier must be a positive
+    int, bool excluded - it is written into the query string unencoded and
+    is part of the cache key, so a str could inject query parameters and a
+    list raised TypeError building the key."""
+    if not (isinstance(lane1, str) and isinstance(lane2, str)):
+        return False
+    if lane1 not in _LANES or lane2 not in _LANES:
+        return False
+    return type(tier) is int and tier > 0
 
 
 def _prune_locked(now: float) -> None:
@@ -236,8 +368,10 @@ def fetch_rows(
     on any failure (fail-soft). In-memory TTL cached; tries recent dates
     until one has data, under a total wall-clock budget (_TOTAL_BUDGET_S).
     A failure is negative-cached for _NEG_TTL_S so a down endpoint stops
-    costing the caller the whole budget on every call."""
-    if lane1 not in _LANES or lane2 not in _LANES:
+    costing the caller the whole budget on every call. Bad arguments (see
+    _args_valid) are None with no request. Every call returns its own copy
+    of the rows: editing it never touches the cache."""
+    if not _args_valid(lane1, lane2, tier):
         return None
     dates = _candidate_dates()
     ckey = (lane1, lane2, tier, dates[0])
@@ -246,7 +380,7 @@ def fetch_rows(
         with _lock:
             cached = _cache.get(ckey)
             if cached is not None and (now - cached[0]) < _TTL_S:
-                return list(cached[1])
+                return _copy_rows(cached[1])
             failed_at = _neg_cache.get(ckey)
             if failed_at is not None and (now - failed_at) < _NEG_TTL_S:
                 # Remembered failure: still None (the negative entry is never
@@ -277,9 +411,11 @@ def fetch_rows(
     with _lock:
         now = _clock()
         _prune_locked(now)
-        _cache[ckey] = (now, list(rows))
+        # `rows` was parsed by THIS call and nothing else holds it, so the
+        # cache takes it as is; every caller (this one included) gets a copy.
+        _cache[ckey] = (now, rows)
         _neg_cache.pop(ckey, None)
-    return list(rows)
+    return _copy_rows(rows)
 
 
 def _reset_cache_for_tests() -> None:
