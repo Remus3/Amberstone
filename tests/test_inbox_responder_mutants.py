@@ -106,7 +106,9 @@ from tools.inbox_responder_procs import ProcResult  # noqa: E402
 from tools.inbox_responder_prompt import find_fences  # noqa: E402
 
 # The world, the stubs and the autouse guards are REUSED, never re-invented:
-# importing the fixtures registers them for this module as well.
+# importing the fixtures registers them for this module as well. No test names
+# the four autouse fixtures, so each is spelled `name as name` (an explicit
+# re-export, which ruff F401 honours) instead of reading as an unused import.
 from tests.test_inbox_responder_runner import (  # noqa: E402
     HIGH_SURROGATE_NOTE_NAME,
     HIGH_SURROGATE_UNLISTABLE,
@@ -120,15 +122,15 @@ from tests.test_inbox_responder_runner import (  # noqa: E402
     StubSpawner,
     World,
     _fill_slots,
-    _hook_log_unchanged,
-    _live_surfaces_unchanged,
+    _hook_log_unchanged as _hook_log_unchanged,
+    _live_surfaces_unchanged as _live_surfaces_unchanged,
     # The module-scoped guard above asserts on the evidence this function-scoped
     # observer records while each test's tmp dir still exists (pytest.ini
     # tmp_path_retention_policy=failed removes it at that test's teardown).
     # Importing the guard without its observer left `_TMP_LOGS_SEEN` empty
     # here: measured 2026-09-19, 140 recorded, 0 observed, module teardown ERROR.
-    _observe_tmp_logs,
-    _no_real_spawn,
+    _observe_tmp_logs as _observe_tmp_logs,
+    _no_real_spawn as _no_real_spawn,
     _open_singleton,
     armed,
     bounces_in,

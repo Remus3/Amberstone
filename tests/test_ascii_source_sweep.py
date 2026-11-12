@@ -51,8 +51,6 @@ import importlib.util
 import subprocess
 from pathlib import Path
 
-import pytest
-
 _REPO = Path(__file__).resolve().parent.parent
 
 # Source extensions that carry AUTHORED text. Markdown is excluded because

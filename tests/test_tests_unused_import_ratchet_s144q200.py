@@ -16,13 +16,14 @@ test files. ruff.toml is not changed: un-ignoring F401 tree-wide would also fire
 on the production files p108 baselines and on ``__init__.py`` re-exports, so the
 scoped ratchet is the gate, the same shape as p108.
 
-_BASELINE holds the remaining test files (rel path -> count). Some findings are
-not dead code: tests/test_inbox_responder_mutants.py imports four autouse
+_BASELINE holds the remaining test files (rel path -> count). S144-Q-214 drained
+three entries: tests/test_inbox_responder_mutants.py imports four autouse
 pytest fixtures from tests/test_inbox_responder_runner.py, which apply because
-they sit in the module namespace (no test names them as an argument), and
-tests/phase2_smoke/test_snapshot_translation.py imports
-core.game_snapshot names as an import smoke check. A later slice may spell those
-as ``name as name`` (F401 honours an explicit re-export) and drop the entry.
+they sit in the module namespace (no test names them as an argument), so it
+spells them ``name as name`` (F401 honours an explicit re-export);
+tests/phase2_smoke/test_snapshot_translation.py's import smoke check now asserts
+on every name it imports; tests/test_ascii_source_sweep.py drops an unused
+``import pytest``.
 
 The ratchet, over tracked ``.py`` files under ``tests/`` or any ``*/tests/``
 directory (``__init__.py`` re-exports stay out of scope, as in p108):
@@ -57,9 +58,6 @@ pytestmark = pytest.mark.skipif(
 _BASELINE = {
     "agents/daemon_slayer/tests/test_aa_empower_authored_item258.py": 1,
     "agents/daemon_slayer/tests/test_target_vulnerability_overrides_r12.py": 1,
-    "tests/phase2_smoke/test_snapshot_translation.py": 9,
-    "tests/test_ascii_source_sweep.py": 1,
-    "tests/test_inbox_responder_mutants.py": 4,
     "tests/test_p2w2_ds_h.py": 2,
     "tests/test_routes_patch_impact_true_audit_s144t222.py": 1,
     "tests/test_routes_ward_heat_true_audit_s144.py": 1,

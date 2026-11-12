@@ -82,6 +82,15 @@ class TestGameEnvelopeTypes(unittest.TestCase):
             TftSnapshot, ClientSnapshot,
             MODE_SR, MODE_ARAM, MODE_TFT, MODE_CLIENT,
         )
+        # Use every imported name, so the smoke check also asserts what it
+        # imported (and ruff F401 has nothing to report).
+        for cls in (GameEnvelope, RiftSnapshot, AramSnapshot,
+                    TftSnapshot, ClientSnapshot):
+            self.assertIsInstance(cls, type)
+        modes = (MODE_SR, MODE_ARAM, MODE_TFT, MODE_CLIENT)
+        for mode in modes:
+            self.assertIsInstance(mode, str)
+        self.assertEqual(len(set(modes)), len(modes))
 
     def test_client_snapshot_default(self):
         from core.game_snapshot import GameEnvelope, MODE_CLIENT
