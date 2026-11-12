@@ -110,3 +110,25 @@ test("_watchTall is a no-op without MutationObserver and ResizeObserver", () => 
   _watchTall({ children: [] }, { id: "w-build" });
   assert.strictEqual(_tallWatch.size, 0);
 });
+
+// S144-U-377: a section marked to drop first at the pinned edge goes before
+// the S144-U-283 last-first order; unmarked keys keep that order.
+test("_dropOrder puts the drop-first keys before the last-in-document-order-first rest", () => {
+  const { _dropOrder } = _internals;
+  const keys = ["capgap", "defense", "counter", "threats"];
+  assert.deepStrictEqual(_dropOrder(keys, new Set()), ["threats", "counter", "defense", "capgap"]);
+  assert.deepStrictEqual(_dropOrder(keys, new Set(["capgap"])), ["capgap", "threats", "counter", "defense"]);
+  assert.deepStrictEqual(_dropOrder(keys, null), ["threats", "counter", "defense", "capgap"]);
+  assert.deepStrictEqual(_dropOrder([], new Set(["capgap"])), []);
+});
+
+test("_dropsFirstAt matches the widget's pinned edge against data-ovx-drop-first", () => {
+  const { _dropsFirstAt } = _internals;
+  const node = (v) => ({ dataset: v === undefined ? {} : { ovxDropFirst: v } });
+  assert.strictEqual(_dropsFirstAt(node("bottom"), "bottom"), true);
+  assert.strictEqual(_dropsFirstAt(node("bottom"), "top"), false);
+  assert.strictEqual(_dropsFirstAt(node("top bottom"), "top"), true);
+  assert.strictEqual(_dropsFirstAt(node(undefined), "bottom"), false);
+  assert.strictEqual(_dropsFirstAt(node("bottom"), ""), false);
+  assert.strictEqual(_dropsFirstAt(null, "bottom"), false);
+});

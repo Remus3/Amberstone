@@ -2305,8 +2305,11 @@
                Styling inherits from web/css/panels/capability_gap.css. -->
           <!-- S144-U-283: data-ovx-drop makes the chip the LAST section the
                overlay fit drops (overlay_layout._fitDropGroups), after the
-               build body's THREATS, COUNTER and DEFENSE. -->
-          <div class="capability-gap" id="am-sugg-capability-gap" data-ovx-drop="capgap" hidden></div>
+               build body's THREATS, COUNTER and DEFENSE. S144-U-377:
+               data-ovx-drop-first="bottom" makes it the FIRST one dropped
+               in a bottom-pinned widget, where it sits above the LIVE row
+               and evicting a section for it moved that row. -->
+          <div class="capability-gap" id="am-sugg-capability-gap" data-ovx-drop="capgap" data-ovx-drop-first="bottom" hidden></div>
           <div class="ds-combo" id="csv-sugg-ds-combo" hidden></div>
           <div class="ds-relscore" id="csv-ds-relscore" hidden></div>
           <!-- QA 2026-07-03 B20/B22: ds-profile / ds-knobs / ds-statcheck

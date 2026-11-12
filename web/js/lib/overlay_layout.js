@@ -324,16 +324,47 @@ function _fitDropGroups(el) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(n);
   }
-  const keys = [...groups.keys()];
+  const anchor = el.dataset.ovxAnchor || "";
+  const first = new Set();
+  for (const [k, nodes] of groups) {
+    if (nodes.some((n) => _dropsFirstAt(n, anchor))) first.add(k);
+  }
   let dropped = 0;
-  for (let i = keys.length - 1; i >= 0 && _overflows(el); i--) {
-    const nodes = groups.get(keys[i]);
+  for (const k of _dropOrder([...groups.keys()], first)) {
+    if (!_overflows(el)) break;
+    const nodes = groups.get(k);
     // A section that paints nothing (its renderer hid it) frees no room.
     if (!nodes.some((n) => n.getBoundingClientRect().height > 0)) continue;
     for (const n of nodes) n.setAttribute("data-ovx-dropped", "");
     dropped += 1;
   }
   return dropped;
+}
+
+// S144-U-377: the drop order. Sections go last in document order first (the
+// S144-U-283 order: THREATS, COUNTER, DEFENSE, then the GAP chip), except a
+// section marked to drop FIRST at the edge the widget is pinned at, which goes
+// before all of them. The GAP chip (#am-sugg-capability-gap, web/index.html)
+// carries data-ovx-drop-first="bottom": it paints after the build body, when
+// its own fetch lands, and sits ABOVE the Daemon Slayer LIVE row. In a widget
+// pinned by its BOTTOM at its cap the LIVE row holds still only if nothing
+// above it changes height, so the chip evicting a section painted the LIVE row
+// lower (measured 475 -> 590 at 1920x1080, 634 -> 788 at 2560x1440 ovscale
+// 1.333). There the chip yields and shows only in free room. Pinned by its top
+// (S144-U-376 orders the chip under the body) every drop is below the LIVE
+// row, so the S144-U-283 order stands. Pure: `keys` in document order,
+// `first` the set of keys that drop first.
+function _dropOrder(keys, first) {
+  const rev = [...(keys || [])].reverse();
+  const has = (k) => !!first && first.has(k);
+  return [...rev.filter(has), ...rev.filter((k) => !has(k))];
+}
+
+// True when node `n` is marked to drop first at the pinned edge `anchor`
+// (data-ovx-drop-first holds a space-separated list of edges).
+function _dropsFirstAt(n, anchor) {
+  const v = (n && n.dataset && n.dataset.ovxDropFirst) || "";
+  return !!anchor && v.split(/\s+/).includes(anchor);
 }
 
 // S144-U-284: refit a tall widget the moment its fit inputs change, not only
@@ -1549,6 +1580,8 @@ export const _internals = {
   TALL_MIN_H,
   _tallFloorTop,
   _fitDropGroups,
+  _dropOrder,
+  _dropsFirstAt,
   _overflows,
   _watchTall,
   _tallTargets,

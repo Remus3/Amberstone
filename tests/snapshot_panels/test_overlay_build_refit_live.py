@@ -197,7 +197,9 @@ def test_a_rebuilt_body_paints_its_first_frame_already_fitted(
 # ---- 2. a row that grows with no DOM change is refitted ------------------
 
 # The rerank module grows through a style change alone (no childList
-# mutation), then shrinks back: THREATS is dropped whole, then comes back.
+# mutation), then shrinks back: a section is dropped whole, then comes back
+# (arena: THREATS; sr: the GAP chip, which this setup shows when settled and
+# which a bottom-pinned widget drops first, S144-U-377).
 # Plain fixtures: THREATS shows when settled (S144-U-282). The grow is
 # sized past each mode's free room under w-call (sr about 10 px, arena about
 # 89 px, measured at 1920x1080) and below what dropping THREATS frees.
@@ -244,8 +246,15 @@ def test_a_grown_row_drops_the_trailing_section_whole(
     assert not cut, (f"{mode}: after a {_GROW_PX[mode]} px row grow, cut at clip bottom"
                      f" {g['clip']['bottom']:.0f}: " + "; ".join(cut))
     assert not _whole(g), _whole(g)
-    assert not g["groups"]["THREATS"]["eyebrow"], (
+    # S144-U-377: in this bottom-pinned widget the GAP chip, when shown (sr
+    # here: it fits before the grow), is the FIRST section dropped, so the
+    # proof of a refit is a section newly dropped whole, not THREATS itself.
+    assert len(g["dropped"]) > len(got["settled"]["dropped"]), (
         f"{mode}: the grow did not overflow, so nothing was refitted")
+    assert all(d == "none" for d in g["dropped"]), g["dropped"]
+    if mode == "arena":
+        # No GAP chip in the arena fixture: THREATS is the first to go.
+        assert not g["groups"]["THREATS"]["eyebrow"], g["groups"]
 
 
 @pytest.mark.parametrize("mode", _GROW_CASES)
