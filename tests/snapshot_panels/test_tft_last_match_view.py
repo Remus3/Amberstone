@@ -34,6 +34,14 @@ _READ = """() => {
   const host = document.getElementById("lm-tft");
   const body = document.getElementById("lm-body");
   const txt = (el) => (el ? el.textContent.trim() : null);
+  // S144-U-382: visible text only - an unknown fact value also carries a
+  // visually hidden "not recorded" (.lm-tft-sr) for a screen reader.
+  const vis = (el) => {
+    if (!el) return null;
+    const c = el.cloneNode(true);
+    c.querySelectorAll(".lm-tft-sr").forEach((n) => n.remove());
+    return c.textContent.trim();
+  };
   const all = (sel) => Array.from(host.querySelectorAll(sel));
   const sizes = all("*").filter((el) => {
     for (const n of el.childNodes) {
@@ -50,8 +58,8 @@ _READ = """() => {
     top: host.querySelector(".lm-tft-hero").dataset.top,
     sub: txt(host.querySelector(".lm-tft-sub")),
     facts: all(".lm-tft-fact").map((f) => [
-      txt(f.querySelector(".lm-tft-fact-label")),
-      txt(f.querySelector(".lm-tft-fact-value")),
+      vis(f.querySelector(".lm-tft-fact-label")),
+      vis(f.querySelector(".lm-tft-fact-value")),
     ]),
     headings: all(".lm-tft-section h3").map(txt),
     units: all(".lm-tft-board > .lm-tft-unit").map((u) => [

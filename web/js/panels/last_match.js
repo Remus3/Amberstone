@@ -1639,10 +1639,13 @@ function _renderTftLastMatch(data) {
     ["Rounds", _tftNum(m.last_round)],
     ["Duration", _fmtDuration(m.duration_s)],
   ];
-  const factsHtml = facts.map(([k, v]) => `
+  // S144-U-382: a <dl> of term / value pairs, so a screen reader hears each
+  // fact as one pair instead of a run of loose words. An unknown value ("-")
+  // is marked data-empty; its words are added on the DOM below.
+  const factsHtml = facts.map(([k, v]) => [k, v, v === "-"]).map(([k, v, empty]) => `
       <div class="lm-tft-fact">
-        <span class="lm-tft-fact-label">${_escHtml(k)}</span>
-        <span class="lm-tft-fact-value">${_escHtml(v)}</span>
+        <dt class="lm-tft-fact-label">${_escHtml(k)}</dt>
+        <dd class="lm-tft-fact-value" data-empty="${empty ? "1" : ""}">${_escHtml(v)}</dd>
       </div>`).join("");
   const board = Array.isArray(m.board) ? m.board : [];
   const boardHtml = board.length ? board.map((u) => {
@@ -1679,7 +1682,7 @@ function _renderTftLastMatch(data) {
       <span class="lm-tft-place">${_escHtml(placeTxt)}</span>
       <span class="lm-tft-sub">${_escHtml(["TFT", setTxt].filter(Boolean).join(" - "))}</span>
     </div>
-    <div class="lm-tft-facts">${factsHtml}</div>
+    <dl class="lm-tft-facts" aria-label="Match facts">${factsHtml}</dl>
     <section class="lm-tft-section">
       <h3>Final board</h3>
       <ul class="lm-tft-board">${boardHtml}</ul>
@@ -1700,6 +1703,17 @@ function _renderTftLastMatch(data) {
       <h3>Lobby</h3>
       <ul class="lm-tft-lobby">${lobbyRows || '<li class="lm-tft-note">no lobby recorded</li>'}</ul>
     </section>`;
+  // S144-U-382: an unknown fact keeps its visible "-" but hides it from a
+  // screen reader, which hears a visually hidden "not recorded" instead.
+  host.querySelectorAll('.lm-tft-facts .lm-tft-fact-value[data-empty="1"]').forEach((dd) => {
+    const dash = document.createElement("span");
+    dash.setAttribute("aria-hidden", "true");
+    dash.textContent = "-";
+    const words = document.createElement("span");
+    words.className = "lm-tft-sr";
+    words.textContent = "not recorded";
+    dd.replaceChildren(dash, words);
+  });
   // S144-U-381: a trait's active / inactive state is drawn only as style
   // (accent border vs faint text), so a chip whose state is known names it
   // in words, for a screen reader (aria-label) and on hover (title). Set on

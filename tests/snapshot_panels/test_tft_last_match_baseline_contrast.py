@@ -50,6 +50,9 @@ _MEASURE = """async () => {
     .filter((e) => [...e.childNodes].some(
       (n) => n.nodeType === 3 && n.textContent.trim()))
     .filter((e) => e.checkVisibility())
+    // S144-U-382: visually hidden screen-reader text (.lm-tft-sr, a 1px
+    // clipped box) is drawn nowhere, so it has no contrast and no cut.
+    .filter((e) => !e.classList.contains('lm-tft-sr'))
     .map((e) => {
       const c = rgba(getComputedStyle(e).color);
       c[3] *= alpha(e);
