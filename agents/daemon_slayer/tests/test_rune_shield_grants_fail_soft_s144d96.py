@@ -20,7 +20,9 @@ reads 0.0 and the level-scaled flat term stands alone - the same result a NaN
 pool already produced through the ``max(0.0, nan)`` clamp. An unusable page
 returns 0.0. An unusable level returned 0.0 here until S144-D-568 hardened the
 ``_lerp_by_level`` clamp this file deferred: +inf now reads level 18 and
--inf / NaN level 1 (see SeamFailSoftTests). Finite inputs are unchanged -
+-inf / NaN level 1 (see SeamFailSoftTests). Likewise a non-numeric pool
+returned 0.0 (the quoted promise above) until S144-D-573 read it like a NaN
+pool, so it now keeps the flat term too. Finite inputs are unchanged -
 pinned by the reference values below, which are the pre-fix outputs.
 """
 

@@ -217,8 +217,13 @@ def ally_grant_hp(
     except (TypeError, ValueError, OverflowError):
         return 0.0
     amp = _coerce_ap(ap)
-    shield = max(0.0, formula.shield_per_proc_at(lvl, amp))
-    heal = max(0.0, formula.heal_per_proc_at(lvl, amp))
+    try:
+        shield = max(0.0, formula.shield_per_proc_at(lvl, amp))
+        heal = max(0.0, formula.heal_per_proc_at(lvl, amp))
+    except OverflowError:
+        # S144-D-577: a level past the float range overflowed ``per_level *
+        # (level - 1)``; it reads 0.0, as +inf already does above.
+        return 0.0
     shield_targets = max(0.0, float(formula.shield_targets_per_proc))
     heal_targets = max(0.0, float(formula.heal_targets_per_proc))
     total = shield * shield_targets + heal * heal_targets

@@ -121,6 +121,25 @@ _ASSUMED_PROCS_BY_LEVEL: tuple[float, ...] = (
 )
 
 
+def _level_int(level) -> int:
+    """``int(level)``, never raising (S144-D-577).
+
+    +inf reads 18, -inf reads 1, NaN and anything ``int()`` refuses read 1 (the
+    ``rune_procs._clamp_level`` rule, S144-D-115). An int-convertible level is
+    unchanged; the caller clamps it to the curve. A local copy, as this
+    registry imports nothing from the package.
+    """
+    try:
+        return int(level)
+    except OverflowError:
+        try:
+            return 18 if level > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            return 1
+    except Exception:  # noqa: BLE001 - a junk level reads 1
+        return 1
+
+
 def _proc_damage(caster_max_hp: float) -> float:
     """Empowered Colossal Consumption damage: 70 + 6% of the caster's max health.
 
@@ -178,7 +197,7 @@ def item_health_stack_hp(
             max_pct = pct
     if max_pct <= 0.0:
         return 0.0
-    idx = min(max(int(level), 1), len(_ASSUMED_PROCS_BY_LEVEL)) - 1
+    idx = min(max(_level_int(level), 1), len(_ASSUMED_PROCS_BY_LEVEL)) - 1
     procs = _ASSUMED_PROCS_BY_LEVEL[idx]
     if procs <= 0.0:
         return 0.0

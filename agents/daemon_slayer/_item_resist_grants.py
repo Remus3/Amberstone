@@ -323,6 +323,25 @@ _ITEM_RESIST_GRANTS: dict[str, ItemResistEntry] = {
 }
 
 
+def _level_int(level) -> int:
+    """``int(level)``, never raising (S144-D-577).
+
+    +inf reads 18, -inf reads 1, NaN and anything ``int()`` refuses read 1 (the
+    ``rune_procs._clamp_level`` rule, S144-D-115). An int-convertible level is
+    unchanged; the tuple bounds clamp it. A local copy, as this registry must
+    not depend on the champion registry.
+    """
+    try:
+        return int(level)
+    except OverflowError:
+        try:
+            return 18 if level > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            return 1
+    except Exception:  # noqa: BLE001 - a junk level reads 1
+        return 1
+
+
 def _value_at_level(
     val: float | tuple[float, ...], level: int, level_scaled: bool
 ) -> float:
@@ -338,7 +357,7 @@ def _value_at_level(
     if level_scaled and isinstance(val, (tuple, list)):
         if not val:
             return 0.0
-        idx = max(0, min(int(level) - 1, len(val) - 1))
+        idx = max(0, min(_level_int(level) - 1, len(val) - 1))
         return float(val[idx])
     if isinstance(val, (tuple, list)):
         return float(val[0]) if val else 0.0

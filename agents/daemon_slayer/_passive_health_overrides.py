@@ -67,6 +67,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ._passive_damage_overrides import _level_int
+
 # --- Conservative assumed STACK-COUNT-by-level curves (the live feed we lack) ---
 # Each is an 18-entry (levels 1-18) monotonic-non-decreasing count. The values are
 # deliberately LOW relative to a real game's stacking so the modeled max-HP pool
@@ -232,7 +234,7 @@ def passive_health_stack_hp(
     if not assume_passive_health_stacks:
         return 0.0
     cid = str(champion_id)
-    lvl = int(level)
+    lvl = _level_int(level)  # S144-D-576: a junk level reads a band end
     total = 0.0
     for (entry_cid, _key, _form), entry in _PASSIVE_HEALTH_OVERRIDES.items():
         if entry_cid != cid:

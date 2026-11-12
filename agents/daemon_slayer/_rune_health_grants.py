@@ -326,7 +326,18 @@ def stacks_at_level(assumed_stacks_by_level: tuple[float, ...], level: int) -> f
     """
     if not assumed_stacks_by_level:
         return 0.0
-    idx = max(0, min(int(level) - 1, len(assumed_stacks_by_level) - 1))
+    # S144-D-577: +inf reads level 18, -inf / NaN / junk read level 1 (the
+    # rune_procs._clamp_level rule); int() raised on each before.
+    try:
+        lvl = int(level)
+    except OverflowError:
+        try:
+            lvl = 18 if level > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            lvl = 1
+    except Exception:  # noqa: BLE001 - a junk level reads 1
+        lvl = 1
+    idx = max(0, min(lvl - 1, len(assumed_stacks_by_level) - 1))
     return float(assumed_stacks_by_level[idx])
 
 

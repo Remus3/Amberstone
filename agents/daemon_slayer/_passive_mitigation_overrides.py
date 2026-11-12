@@ -103,7 +103,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._passive_damage_overrides import _lerp_per_level
+from ._passive_damage_overrides import _lerp_per_level, _level_int
 
 # Damage-type axis tokens for a mitigation term.
 PHYS = "physical"
@@ -308,7 +308,7 @@ def mitigation_multipliers(
     if not apply_passive_mitigation:
         return mit_phys, mit_mag, mit_true
     cid = str(champion_id)
-    lvl = int(level)
+    lvl = _level_int(level)  # S144-D-576: a junk level reads a band end
     for (entry_cid, _key, _form), entry in _PASSIVE_MITIGATION_OVERRIDES.items():
         if entry_cid != cid:
             continue

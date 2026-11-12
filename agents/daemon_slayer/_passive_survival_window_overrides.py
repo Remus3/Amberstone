@@ -134,6 +134,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ._passive_damage_overrides import _level_int
 from ._passive_resist_overrides import _value_at_level
 
 # Operator-tunable availability midpoints: the expected fraction of the modeled
@@ -322,7 +323,7 @@ def survival_window_multiplier(
     if not apply_survival_window:
         return 1.0
     cid = str(champion_id)
-    lvl = int(level)
+    lvl = _level_int(level)  # S144-D-576: a junk level reads a band end
     fw = float(fight_window_s) if fight_window_s and fight_window_s > 0 else _DEFAULT_FIGHT_WINDOW_S
     extra = 0.0
     for (entry_cid, _key, _form), entry in _PASSIVE_SURVIVAL_WINDOW_OVERRIDES.items():

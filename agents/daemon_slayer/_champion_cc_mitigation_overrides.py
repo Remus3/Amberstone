@@ -97,6 +97,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ._passive_damage_overrides import _level_int
 from ._passive_resist_overrides import _value_at_level
 
 # Operator-tunable amortization midpoints: the expected fraction of the modeled
@@ -202,7 +203,7 @@ def champion_cc_tenacity_fraction(
     if not apply_champion_tenacity:
         return 0.0
     cid = str(champion_id)
-    lvl = int(level)
+    lvl = _level_int(level)  # S144-D-575: a junk level reads a band end
     remaining = 1.0
     for (entry_cid, _key, _form), entry in _CHAMPION_CC_MITIGATION_OVERRIDES.items():
         if entry_cid != cid:

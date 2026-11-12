@@ -238,6 +238,27 @@ from dataclasses import dataclass
 _LEVEL_COUNT: int = 18
 
 
+def _level_int(level) -> int:
+    """``int(level)``, never raising (S144-D-575).
+
+    The ``rune_procs._clamp_level`` rule (S144-D-115): +inf reads 18, -inf reads
+    1, NaN and anything ``int()`` refuses read 1. Every int-convertible level is
+    passed through unchanged, so the champion-keyed grant leaves that index a
+    per-level table keep their own clamps. Shared here because this module
+    imports nothing from the package, so any registry leaf can use it without a
+    cycle.
+    """
+    try:
+        return int(level)
+    except OverflowError:
+        try:
+            return 18 if level > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            return 1
+    except Exception:  # noqa: BLE001 - a junk level reads 1
+        return 1
+
+
 def _lerp_per_level(low: float, high: float, count: int = _LEVEL_COUNT) -> tuple[float, ...]:
     """Build a per-LEVEL tuple lerping linearly from ``low`` (level 1) to
     ``high`` (level ``count``).

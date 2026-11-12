@@ -235,7 +235,12 @@ class SeamContractTests(unittest.TestCase):
 
 
 class FailSoftTests(unittest.TestCase):
-    """Empty / None / garbage input returns 0.0 rather than raising."""
+    """Garbage input never raises.
+
+    An empty / None / garbage rune page returns 0.0. A junk level reads level 1
+    (S144-D-568) and a junk pool reads like a NaN pool (S144-D-573), so those
+    keep the flat term instead.
+    """
 
     def test_empty_iterable(self):
         self.assertEqual(
@@ -277,16 +282,27 @@ class FailSoftTests(unittest.TestCase):
         )
 
     def test_non_numeric_pool_arguments_fail_soft(self):
+        # S144-D-568 / S144-D-573: a junk level reads level 1 and a junk pool
+        # reads like a NaN pool (no bonus term), so the seam no longer raises
+        # internally and zeroes Guardian; it credits the level-1 flat term.
+        got = rune_shield_grants(
+            [GUARDIAN],
+            apply_rune_shield_grants=True,
+            level="eleven",
+            total_hp=None,
+            base_hp="x",
+        )
         self.assertEqual(
+            got,
             rune_shield_grants(
                 [GUARDIAN],
                 apply_rune_shield_grants=True,
-                level="eleven",
-                total_hp=None,
-                base_hp="x",
+                level=1,
+                total_hp=float("nan"),
+                base_hp=float("nan"),
             ),
-            0.0,
         )
+        self.assertGreater(got, 0.0)
 
 
 class AbilityPowerOmissionRegressionTests(unittest.TestCase):

@@ -150,8 +150,10 @@ Operator-tunable; a future Phase-D live pass tunes it per rune without touching
 any math.
 
 FAIL-SOFT, mirroring ``_rune_hsp_amp``: an empty / None rune list, a
-non-iterable, a garbage entry, or a non-numeric pool argument all return 0.0, so
-the orchestrator's DEFAULT-OFF seam stays BYTE-IDENTICAL.
+non-iterable or a garbage entry returns 0.0, so the orchestrator's DEFAULT-OFF
+seam stays BYTE-IDENTICAL. A non-numeric pool argument reads like a NaN pool
+and a past-float-range int pool like an infinite one: either drops the bonus
+term and keeps the level-scaled flat term (S144-D-573).
 
 PERCENT IS TAKEN ON THE CALLER'S RESOLVED POOL. ``total_hp`` / ``base_hp`` are
 the resolved build health and the base per-level health - the same pair
@@ -379,6 +381,24 @@ def guardian_cooldown(level: int) -> float:
     )
 
 
+def _pool_float(value) -> float:
+    """``float(value)``, never raising (S144-D-573).
+
+    An int past the float range reads as the signed infinity and anything
+    ``float()`` refuses reads NaN; either is a non-finite pool, so the bonus
+    term drops exactly as it already does for an inf or NaN pool.
+    """
+    try:
+        return float(value)
+    except OverflowError:
+        try:
+            return math.inf if value > 0 else -math.inf
+        except Exception:  # noqa: BLE001 - a junk pool reads NaN
+            return math.nan
+    except Exception:  # noqa: BLE001 - a junk pool reads NaN
+        return math.nan
+
+
 def _entry_shield(
     entry: RuneShieldEntry, level: int, total_hp: float, base_hp: float
 ) -> float:
@@ -392,8 +412,8 @@ def _entry_shield(
     """
     total = _lerp_by_level(entry.shield_at_level_1, entry.shield_at_level_18, level)
     if entry.bonus_hp_pct:
-        total_pool = float(total_hp)
-        base_pool = float(base_hp)
+        total_pool = _pool_float(total_hp)
+        base_pool = _pool_float(base_hp)
         # A non-finite pool makes the bonus term unusable, as NaN already was
         # through the clamp: inf would credit an infinite shield (S144-D-96).
         if math.isfinite(total_pool) and math.isfinite(base_pool):
@@ -456,8 +476,10 @@ def rune_shield_grants(
     allowlist contribute 0.0 by construction, so a full offensive page returns
     exactly 0.0.
 
-    FAIL-SOFT: an empty / None / non-iterable rune list, a garbage entry, or a
-    non-numeric pool argument returns 0.0 rather than raising. A bare ``str`` /
+    FAIL-SOFT: an empty / None / non-iterable rune list or a garbage entry
+    returns 0.0 rather than raising. A non-numeric or past-float-range pool
+    argument never raises either: it drops the bonus term, as a NaN / inf pool
+    does, and Guardian keeps its flat term (S144-D-573). A bare ``str`` /
     ``int`` id (never ``bool``) is ONE id (S144-D-136).
     """
     if not apply_rune_shield_grants:
@@ -490,9 +512,10 @@ def rune_shield_grants(
         try:
             magnitude = _entry_shield(entry, level, total_hp, base_hp)
         except (TypeError, ValueError, OverflowError):
-            # A non-numeric pool argument - stay inert rather than propagating
-            # into the EHP numerator (S144-D-96). A junk or infinite level no
-            # longer reaches here: _clamp_level reads it (S144-D-568).
+            # Defensive only: a junk level (S144-D-568) and a junk or
+            # past-float pool (S144-D-573) are read fail-soft before this, so
+            # no input reaches here today. Kept so a future entry's math stays
+            # inert rather than raising into the EHP numerator (S144-D-96).
             return 0.0
         total += magnitude * entry.conditional_probability
     return total

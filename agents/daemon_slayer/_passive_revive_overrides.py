@@ -92,7 +92,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._passive_damage_overrides import _lerp_per_level
+from ._passive_damage_overrides import _lerp_per_level, _level_int
 
 # Operator-tunable midpoint for a death-triggered REVIVE (the expected fraction
 # of the modeled fight in which the revive is BOTH off-cooldown AND survives its
@@ -242,7 +242,7 @@ def revive_egg_resist(
     if not apply_egg_resist:
         return 0.0, 0.0
     cid = str(champion_id)
-    lvl = int(level)
+    lvl = _level_int(level)  # S144-D-576: a junk level reads a band end
     egg_armor = egg_mr = 0.0
     for (entry_cid, _key, _form), entry in _PASSIVE_REVIVE_OVERRIDES.items():
         if entry_cid != cid:
@@ -271,7 +271,7 @@ def revive_multiplier(
     if not apply_passive_revive:
         return 1.0
     cid = str(champion_id)
-    lvl = int(level)
+    lvl = _level_int(level)  # S144-D-576: a junk level reads a band end
     extra = 0.0
     for (entry_cid, _key, _form), entry in _PASSIVE_REVIVE_OVERRIDES.items():
         if entry_cid != cid:

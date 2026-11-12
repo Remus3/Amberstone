@@ -26,6 +26,8 @@ Byte-identical when the seam is OFF: callers only invoke this helper inside the
 """
 from __future__ import annotations
 
+import math
+
 from ._effects_data import ITEM_EFFECTS
 
 # Target-side modeled subset, NOT a census of the family. The
@@ -63,6 +65,24 @@ def _level_int(level) -> int:
         return 1
 
 
+def _pool_float(value) -> float:
+    """``float(value)``, never raising (S144-D-573).
+
+    An int past the float range reads as the signed infinity (the inf pool's
+    existing result); anything ``float()`` refuses reads NaN, an unusable pool
+    that ``resolve_magnitude``'s ``max(0.0, ...)`` already drops.
+    """
+    try:
+        return float(value)
+    except OverflowError:
+        try:
+            return math.inf if value > 0 else -math.inf
+        except Exception:  # noqa: BLE001 - a junk pool reads NaN
+            return math.nan
+    except Exception:  # noqa: BLE001 - a junk pool reads NaN
+        return math.nan
+
+
 def target_lifeline_shield(
     level: int,
     item_id: str = ASSUME_LIFELINE_TARGET_ITEM_ID,
@@ -81,7 +101,7 @@ def target_lifeline_shield(
         return 0.0
     return eff.shield.resolve_magnitude(
         level=_level_int(level),
-        bonus_hp=float(target_bonus_hp),
-        bonus_ad=float(target_bonus_ad),
+        bonus_hp=_pool_float(target_bonus_hp),
+        bonus_ad=_pool_float(target_bonus_ad),
         is_ranged=bool(target_is_ranged),
     )

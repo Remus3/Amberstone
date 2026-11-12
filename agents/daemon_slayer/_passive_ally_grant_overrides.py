@@ -110,6 +110,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from ._passive_damage_overrides import _level_int
 from ._passive_resist_overrides import _ACTIVE_RESIST_PROB, _value_at_level
 
 # Operator-tunable midpoint for an ally REVIVE (the expected fraction of the
@@ -375,7 +376,7 @@ def ally_resist_grant(
     if not isinstance(champion_id, str):
         return ally_armor, ally_mr
     cid = champion_id
-    lvl = int(level)
+    lvl = _level_int(level)  # S144-D-575: a junk level reads a band end
     g_bonus_armor = max(0.0, float(granter_total_armor) - float(granter_base_armor))
     g_bonus_mr = max(0.0, float(granter_total_mr) - float(granter_base_mr))
     for (entry_cid, _key, _form), entry in _PASSIVE_ALLY_GRANT_OVERRIDES.items():
@@ -440,7 +441,7 @@ def ally_revive_multiplier(
     if not isinstance(champion_id, str):
         return 1.0
     cid = champion_id
-    lvl = int(level)
+    lvl = _level_int(level)  # S144-D-575: a junk level reads a band end
     extra = 0.0
     for (entry_cid, _key, _form), entry in _PASSIVE_ALLY_GRANT_OVERRIDES.items():
         if entry_cid != cid:
@@ -481,7 +482,7 @@ def ally_flat_hp_grant(
     cid = champion_id
     if not cid:
         return 0.0
-    lvl = int(level)
+    lvl = _level_int(level)  # S144-D-575: a junk level reads a band end
     total = 0.0
     for (entry_cid, _key, _form), entry in _ALLY_FLAT_HP_GRANT_OVERRIDES.items():
         if entry_cid != cid:

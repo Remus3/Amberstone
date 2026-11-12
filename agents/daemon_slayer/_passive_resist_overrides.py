@@ -123,7 +123,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ._passive_damage_overrides import _lerp_per_level, _step_per_level
+from ._passive_damage_overrides import _lerp_per_level, _level_int, _step_per_level
 
 # Operator-tunable midpoint for a short defensive ACTIVE resist grant (the
 # expected fraction of a fight's duration the active is up). Documented +
@@ -676,7 +676,7 @@ def resist_grants(
     if not apply_passive_resist:
         return bonus_armor, bonus_mr
     cid = str(champion_id)
-    lvl = int(level)
+    lvl = _level_int(level)  # S144-D-576: a junk level reads a band end
     build_bonus_armor = max(0.0, float(total_armor) - float(base_armor))
     build_bonus_mr = max(0.0, float(total_mr) - float(base_mr))
     for (entry_cid, _key, _form), entry in _PASSIVE_RESIST_OVERRIDES.items():
