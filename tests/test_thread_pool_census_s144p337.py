@@ -48,9 +48,12 @@ def _pool_counts(doc: str) -> list[str]:
     named-qualifier slot of the shared ``local_counts``, so moving it there would narrow it. Like the shared readers it
     reads no count right after a digit and a comma (S144-Q-208: "1,2 pools" read "2 pools"), no count right after a
     word character, a dot or a hyphen, and no "pools" that heads a "-" or ":" compound (S144-Q-209: "1.2 pools" read
-    "2 pools" and "two pools-wide" read "two pools").
+    "2 pools" and "two pools-wide" read "two pools"). No between-word may itself start with "pools" (S144-Q-210): the
+    lazy span stops at a "pools" it turned down instead of running on to a later one, so "7 pools-wide 7 pools" reads
+    "7 pools", not one span from the first count.
     """
-    return re.findall(rf"(?<![\w.-]){NOT_AFTER_DIGIT_COMMA}(?i:{COUNT})(?:\s+\S+){{0,5}}?\s+\W*(?i:pools){END}", doc)
+    between = r"(?:\s+(?!\W*(?i:pools)\b)\S+){0,5}?"
+    return re.findall(rf"(?<![\w.-]){NOT_AFTER_DIGIT_COMMA}(?i:{COUNT}){between}\s+\W*(?i:pools){END}", doc)
 
 
 def _is_pool_call(node: ast.AST) -> bool:
@@ -187,7 +190,9 @@ def test_the_pool_count_pin_reads_any_case_and_any_word_between() -> None:
     spot that still passes: a count more than five words before the noun (the pair words "both" and "a pair of" are
     read since S144-Q-205 put them in the shared ``COUNT``; S144-Q-209). Known over-reach, failing closed (the guard
     goes red, never silently green): a between-word may carry punctuation, so a match can span a sentence break ("3
-    modules. The pools") or a parenthesis ("one (pools)"); reword such prose rather than widen the kept list.
+    modules. The pools") or a parenthesis ("one (pools)"), or run from an earlier count to the counted one ("3 files:
+    7 pools" reads one span; S144-Q-210 stops a span only at a turned-down "pools"); reword such prose rather than
+    widen the kept list.
     """
     caught = (
         "Two Pools are owned.",
