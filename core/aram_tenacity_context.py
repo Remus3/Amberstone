@@ -38,10 +38,14 @@ here); anything else is treated as "no modifier" for that champion. A
 junk row (non-dict ``lolmath`` / ``aram_modifiers``) is skipped, never
 raised: this loader runs at ``import coaches.aram_coach``.
 
-Patch + snapshot are read once at module import (mirrors the death-
-patterns + lessons cache discipline); a restart picks up a new patch. A
-failed read logs ONE warning naming the failure class (never a path or
-file contents) and the lines stay empty until a restart.
+Patch + champions.json are read at module import, and the maps rebuild
+when current.txt names another patch (S144-Q-236), so a DS extract is
+seen without a restart. An unreadable, blank or refused pointer, or a
+failed rebuild for the new patch, keeps serving the maps already loaded.
+A failed read (at import or on a flip) is retried after a
+``FailedLoadGate`` backoff and logs ONE warning per failure streak,
+naming the failure class (never the patch, a path or file contents).
+Maps assigned from outside this module (the test seam) are served as set.
 
 Sibling: ``core/aram_balance_context.py`` carries the same loader shape
 and alias resolution for the damage-balance line. ASCII only (CLAUDE.md
@@ -54,9 +58,11 @@ import json
 import logging
 import math
 import pathlib
+import threading
 from typing import Any, Dict, Mapping
 
 from agents.daemon_slayer.ehp import effective_cc_duration
+from core.failed_load_gate import FailedLoadGate
 
 log = logging.getLogger(__name__)
 
@@ -197,8 +203,15 @@ def _aliases_from(data: Mapping[Any, Any]) -> Dict[str, str]:
     return aliases
 
 
-def _build_maps() -> tuple[Dict[str, float], Dict[str, str], Dict[str, str]]:
-    """One read of champions.json -> (tenacity map, alias map, display map).
+_Maps = tuple[Dict[str, float], Dict[str, str], Dict[str, str]]
+
+
+def _maps_from(data: Mapping[Any, Any]) -> _Maps:
+    return _tenacity_from(data), _aliases_from(data), _display_names(data)
+
+
+def _build() -> tuple[_Maps, bool]:
+    """One read of champions.json -> ((tenacity, alias, display maps), ok).
 
     A failed read logs ONE warning naming the failure class and returns
     three empty maps, so the own and enemy lines degrade together.
@@ -206,29 +219,110 @@ def _build_maps() -> tuple[Dict[str, float], Dict[str, str], Dict[str, str]]:
     data, reason = _read_champion_data()
     if reason:
         log.warning("aram_tenacity_context: %s - ARAM tenacity lines are "
-                    "empty until a restart", reason)
-        return {}, {}, {}
-    return _tenacity_from(data), _aliases_from(data), _display_names(data)
+                    "empty until a later read succeeds", reason)
+        return ({}, {}, {}), False
+    return _maps_from(data), True
 
 
+def _build_maps() -> _Maps:
+    """One read of champions.json -> (tenacity map, alias map, display map);
+    three empty maps (and one warning) on a failed read."""
+    return _build()[0]
+
+
+def _read_patch_token() -> str:
+    """The patch token current.txt names, or "" when it is unreadable,
+    blank or refused (a path segment). Never raises."""
+    try:
+        patch = (_DATA_DIR / "current.txt").read_text(
+            encoding="utf-8-sig").strip()
+    except (OSError, ValueError):
+        return ""
+    if any(bad in patch for bad in _PATCH_FORBIDDEN):
+        return ""
+    return patch
+
+
+# The three maps are replaced whole under _LOCK, never mutated. _BUILT is
+# (patch, tenacity, aliases, display) of the last build, set with the maps;
+# its patch is "" when that build failed. A failed read is retried after
+# the gate's backoff and warns once per failure streak (S144-Q-236).
+_LOCK = threading.Lock()
+_GATE = FailedLoadGate()
 _TENACITY_MAP: Dict[str, float]
 _ALIASES: Dict[str, str]
 _DISPLAY: Dict[str, str]
-_TENACITY_MAP, _ALIASES, _DISPLAY = _build_maps()
+_BUILT: tuple[str, Dict[str, float], Dict[str, str], Dict[str, str]]
 
 
-def _champion_id(champion: Any) -> str:
-    """Resolve an id or display name to the champion id, or "" when the
-    input is not a non-blank str or names no known champion. Falls back to
-    the raw spelling when it is itself a key of ``_TENACITY_MAP`` (keeps a
-    caller that swaps the map in isolation working)."""
+def _initial_build() -> None:
+    """The import-time build: one read, one warning on failure."""
+    global _TENACITY_MAP, _ALIASES, _DISPLAY, _BUILT
+    patch = _read_patch_token()
+    maps, ok = _build()
+    if not ok:
+        patch = ""
+        # _build already warned: this opens the streak quietly.
+        _GATE.record_failure()
+    _TENACITY_MAP, _ALIASES, _DISPLAY = maps
+    _BUILT = (patch, *maps)
+
+
+_initial_build()
+
+
+def _current_maps() -> _Maps:
+    """The maps to serve now, rebuilt first when current.txt names another
+    patch than the one they were built from (or the last build failed).
+
+    Maps assigned from outside this module (the test seam) are served as
+    set and the pointer is not read. An unreadable, blank or refused
+    pointer serves the loaded maps. A failed rebuild serves the loaded maps
+    too, backs off through _GATE and warns once per failure streak; the
+    warning never names the patch or a path.
+    """
+    global _TENACITY_MAP, _ALIASES, _DISPLAY, _BUILT
+    with _LOCK:
+        maps = (_TENACITY_MAP, _ALIASES, _DISPLAY)
+        built = _BUILT
+        if any(a is not b for a, b in zip(maps, built[1:])):
+            return maps
+        patch = _read_patch_token()
+        if not patch or patch == built[0]:
+            return maps
+        if not _GATE.should_attempt():
+            return maps
+        # The pointer is read before champions.json: should the extract
+        # flip it again in between, the next call sees a mismatch and
+        # rebuilds, so a stale record costs one extra read, never stale data.
+        data, reason = _read_champion_data()
+        if reason:
+            if _GATE.record_failure():
+                log.warning("aram_tenacity_context: %s - serving the ARAM "
+                            "tenacity data already loaded until a rebuild "
+                            "succeeds", reason)
+            return maps
+        _GATE.record_success()
+        maps = _maps_from(data)
+        _TENACITY_MAP, _ALIASES, _DISPLAY = maps
+        _BUILT = (patch, *maps)
+        return maps
+
+
+def _champion_id(champion: Any, tenacity: Mapping[str, float],
+                 aliases: Mapping[str, str]) -> str:
+    """Resolve an id or display name to the champion id through
+    ``aliases``, or "" when the input is not a non-blank str or names no
+    known champion. Falls back to the raw spelling when it is itself a key
+    of ``tenacity`` (keeps a caller that swaps the map in isolation
+    working)."""
     if not isinstance(champion, str):
         return ""
     name = champion.strip()
     if not name:
         return ""
-    cid = _ALIASES.get(name) or _ALIASES.get(_norm(name), "")
-    if not cid and name in _TENACITY_MAP:
+    cid = aliases.get(name) or aliases.get(_norm(name), "")
+    if not cid and name in tenacity:
         return name
     return cid
 
@@ -248,10 +342,11 @@ def get_tenacity_mult(champion: str | None) -> float:
     for callers that already know they're in ARAM. Use
     ``aram_tenacity_line`` for the mode-gated prompt path.
     """
-    cid = _champion_id(champion)
+    tenacity, aliases, _display = _current_maps()
+    cid = _champion_id(champion, tenacity, aliases)
     if not cid:
         return 1.0
-    return _TENACITY_MAP.get(cid, 1.0)
+    return tenacity.get(cid, 1.0)
 
 
 def aram_tenacity_line(champion: str | None, mode: str | None) -> str:
@@ -314,15 +409,16 @@ def enemy_aram_tenacity_line(
         return ""
     if not isinstance(enemies, (list, tuple)) or not enemies:
         return ""
+    tenacity, aliases, display = _current_maps()
     modified: Dict[str, tuple[str, float]] = {}
     for name in enemies:
-        cid = _champion_id(name)
+        cid = _champion_id(name, tenacity, aliases)
         if not cid or cid in modified:
             continue
-        mult = _TENACITY_MAP.get(cid)
+        mult = tenacity.get(cid)
         if mult is None:
             continue
-        modified[cid] = (_DISPLAY.get(cid, cid), mult)
+        modified[cid] = (display.get(cid, cid), mult)
     if not modified:
         return ""
     rows = sorted(modified.values(), key=lambda nm: (-nm[1], nm[0]))
