@@ -527,9 +527,14 @@ footer .prefs-chip:hover { color: var(--text); }
    * `> * { height: 43px }` pinned it shorter than its --hit-min buttons;
    * height: auto + 4px vertical padding (was 8px) grows it 43px -> 52px. */
   height: auto;
+  /* S144-U-355: left: 50% capped the shrink-to-fit width at half the
+   * viewport (461px at the 923px companion window), so the sentence
+   * wrapped; the banner takes its content's width, inside the viewport. */
+  width: max-content; max-width: calc(100vw - 24px);
   padding: 4px 14px; z-index: 9050;
   display: flex; align-items: center; gap: 12px;
-  font-size: 14px; font-weight: 700;
+  /* S144-U-355: the sentence sits on the v2.1 floor (was a raw 14px). */
+  font-size: var(--fs-xs); font-weight: 700;
   box-shadow: 0 4px 16px rgba(0,0,0,0.4);
   animation: bannerSlide 250ms ease-out;
 }
@@ -538,7 +543,7 @@ footer .prefs-chip:hover { color: var(--text); }
 .view-banner-accept {
   background: var(--clock); color: var(--canvas);
   border: none; border-radius: 4px; padding: 4px 10px;
-  font-size: 13px; font-weight: 800; letter-spacing: 0.06em;
+  font-size: var(--fs-xs); font-weight: 800; letter-spacing: 0.06em;
   cursor: pointer; text-transform: uppercase;
   min-height: var(--hit-min);
 }
