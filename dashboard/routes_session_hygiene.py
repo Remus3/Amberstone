@@ -43,6 +43,10 @@ response is written while the cache lock is held.
 
 Failure modes (a raw exception string is NEVER leaked to the client):
   - bad queue value -> 400 with a short clear error
+  - the core answers ok False (the history db exists but cannot be read)
+    -> 503 with the core's fixed-text payload, NEVER cached (s144
+    true-audit cycle 355: it used to be an ok, n=0 "no games" body,
+    cached for 5 minutes)
   - any other exception -> 500 "internal error - see logs"; the failure is
     logged with its traceback.
 """
@@ -143,6 +147,12 @@ def _serve_session_hygiene(h) -> None:
         stored = dict(payload)
         stored.pop("cached", None)
         stored.pop("elapsed_ms", None)
+        if stored.get("ok") is not True:
+            # The core could not read the history (source "unavailable"):
+            # a retryable 503, never cached, so the next poll retries
+            # instead of serving "no games" for 5 minutes (S144-T-1088).
+            _send_json(h, 503, _respond(stored, cached=False, t0=t0))
+            return
         _cache_put(key, now, stored)
 
         _send_json(h, 200, _respond(stored, cached=False, t0=t0))

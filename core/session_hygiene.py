@@ -17,23 +17,44 @@ core.smoothed_rates.laplace_rate (shared Laplace/Beta primitive, CLAUDE.md
 consumer can trust small samples less. Raw n rides on every bucket so the
 UI can show/hide by confidence.
 
-Read-only. Mirrors core.duration_winrate's _open_ro() file:...?mode=ro seam
-(`_open_ro` in core/duration_winrate.py) so tests inject a synthetic tmp_path db and
-the suite stays clean-checkout safe (the real db is gitignored). Never
-writes to the db. Never raises - an absent db or empty corpus returns a
-well-formed ok payload with empty buckets and an UNKNOWN readiness (score
-None, state "unknown"): no evidence is not a neutral 50 (Y-04, external
-reference O + Q).
+Read-only. Mirrors core.duration_winrate's _open_ro() seam (`_open_ro` in
+core/duration_winrate.py): the read-only URI is built with Path.as_uri(), so
+a '#', '?' or '%' in the checkout path names the right file (S144-T-249 /
+S144-T-1086). Tests inject a synthetic tmp_path db and the suite stays
+clean-checkout safe (the real db is gitignored). Never writes to the db.
+
+Results follow the RM-610 resolved-WR rule (core.resolved_wr.classify): a
+remake or an unknown result (NULL / junk tracked_win) still occupies its
+slot in the session sequence - it was played - but never enters a WR
+bucket, the baseline or the loss run, and is counted under "unresolved"
+(S144-T-1090; it used to be a loss, and a remake a full WR sample).
+A stored row whose timestamps are not plausible epoch ms, or that ends
+before it starts, cannot be sequenced and is counted under "rows_skipped"
+instead of raising (S144-T-1089).
+
+Never raises. Three outcomes, told apart by "source" (S144-T-73):
+  - "db": the corpus was read; ok True.
+  - "absent": no db file yet; ok True, n=0, empty buckets and an UNKNOWN
+    readiness (score None, state "unknown"): no evidence is not a neutral
+    50 (Y-04, external reference O + Q).
+  - "unavailable" (the db exists but could not be read: corrupt, locked, no
+    matches table) or "invalid_argument" (a bad queue_ids / now_ms / tz /
+    conn / db_path): ok False, a short fixed "error" and nothing else, so
+    no caller can mistake it for an empty corpus. Raw error text goes to
+    the log only, never into the payload.
 """
 from __future__ import annotations
 
 import logging
+import math
 import sqlite3
 import time
 from datetime import datetime, tzinfo
+from itertools import islice
 from pathlib import Path
 from typing import Iterable, Optional
 
+from core.resolved_wr import classify, resolution_select
 from core.smoothed_rates import blend, laplace_rate, shrink
 
 log = logging.getLogger("rc.session_hygiene")
@@ -108,39 +129,135 @@ _LIGHT_LOW_SCORE = 45.0
 _LIGHT_RANK = {"green": 0, "yellow": 1, "red": 2}
 
 
-def _open_ro(db_path: Path) -> Optional[sqlite3.Connection]:
-    if not db_path.exists():
+# ---- input bounds (s144 true-audit cycle 355) -------------------------------
+# At most this many queue ids per filter (Riot has a few dozen live queues);
+# a longer iterable is refused after reading MAX_QUEUE_IDS + 1 entries, so an
+# endless one cannot hang the call, and the bound list stays far below
+# SQLite's host-parameter limit (an over-limit list used to read as an empty
+# corpus).
+MAX_QUEUE_IDS = 64
+# SQLite binds a signed 64-bit INTEGER; a larger Python int raised
+# OverflowError (not sqlite3.Error) past the old catch.
+_SQLITE_INT_MAX = 2 ** 63 - 1
+# A plausible epoch-ms timestamp: after 1970-01-02 UTC (a negative or
+# near-zero local time raises OSError in Windows localtime) and before
+# 3000-01-01 UTC (the Windows localtime ceiling; far past it fromtimestamp
+# raises OverflowError / ValueError). Out-of-range = cannot be sequenced.
+_TS_MIN_MS = 86_400_000
+_TS_MAX_MS = 32_503_680_000_000
+
+
+def _as_ts(value) -> Optional[int]:
+    """*value* as integer epoch ms inside the plausible window, else None.
+
+    Accepts an int (never a bool) or a finite float; anything else - text,
+    bytes, None, NaN, inf, a container - is None.
+    """
+    if isinstance(value, bool):
         return None
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+        number = int(value)
+    else:
+        return None
+    if not _TS_MIN_MS <= number <= _TS_MAX_MS:
+        return None
+    return number
+
+
+def _queue_filter(queue_ids) -> tuple[Optional[tuple], bool]:
+    """(ids, valid). (None, True) = no filter; (ids, True) = a non-empty
+    tuple of distinct ids in first-seen order; (None, False) = refused.
+
+    An id is an int (never a bool) in 0..2**63-1. A str / bytes / mapping is
+    refused rather than iterated (a str was filtered one character at a
+    time); so is an explicit empty filter and one longer than
+    MAX_QUEUE_IDS entries (counted before de-duplication).
+    """
+    if queue_ids is None:
+        return (None, True)
+    if isinstance(queue_ids, (str, bytes, bytearray, dict)):
+        return (None, False)
     try:
-        return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    except sqlite3.Error as exc:
+        items = list(islice(iter(queue_ids), MAX_QUEUE_IDS + 1))
+    except TypeError:
+        return (None, False)
+    if not items or len(items) > MAX_QUEUE_IDS:
+        return (None, False)
+    ids: list = []
+    for q in items:
+        if (isinstance(q, bool) or not isinstance(q, int)
+                or not 0 <= q <= _SQLITE_INT_MAX):
+            return (None, False)
+        if q not in ids:
+            ids.append(int(q))
+    return (tuple(ids), True)
+
+
+def _open_ro(db_path: Path) -> tuple[Optional[sqlite3.Connection], str]:
+    """(conn, source): (None, "absent") when there is no db file,
+    (None, "unavailable") when it cannot be opened, else (conn, "db").
+
+    The URI comes from Path.as_uri() so a '#', '?' or '%' in the path is
+    percent-encoded instead of ending the path (S144-T-1086)."""
+    try:
+        if not db_path.exists():
+            return (None, "absent")
+        uri = db_path.resolve().as_uri() + "?mode=ro"
+        # The caller closes it (compute_session_hygiene's finally).
+        conn = sqlite3.connect(uri, uri=True)
+        return (conn, "db")
+    except (sqlite3.Error, OSError, ValueError) as exc:
         log.warning("session_hygiene open: %s", exc)
-        return None
+        return (None, "unavailable")
 
 
 def _load_rows(conn: sqlite3.Connection,
-               queue_ids: Optional[Iterable[int]]) -> list:
-    """Return the tracked player's games sorted by creation time ascending.
+               queue_ids: Optional[tuple]) -> tuple[list, int]:
+    """(rows, skipped): the tracked player's games sorted by creation time
+    ascending, and how many stored rows could not be sequenced.
 
-    Drops rows with a null creation/end ts (cannot be sequenced). Each item:
-    (creation_ms, end_ms, win, champ_id).
+    Each item: (creation_ms, end_ms, win, champ_id), win 1 / 0 for a
+    resolved result and None for a remake or an unknown one (RM-610,
+    core.resolved_wr.classify). A row with a null, non-numeric or
+    implausible timestamp, or one that ends before it starts, is skipped.
+    queue_ids is a pre-validated tuple (_queue_filter) or None.
     """
     where = ["game_creation_ts IS NOT NULL", "game_end_ts IS NOT NULL"]
     params: list = []
     if queue_ids is not None:
-        ids = [int(q) for q in queue_ids]
-        if not ids:
-            return []
-        placeholders = ",".join("?" for _ in ids)
+        placeholders = ",".join("?" for _ in queue_ids)
         where.append(f"queue_id IN ({placeholders})")
-        params.extend(ids)
-    sql = ("SELECT game_creation_ts, game_end_ts, tracked_win, "
-           "tracked_champion_id FROM matches WHERE " + " AND ".join(where)
-           + " ORDER BY game_creation_ts ASC")
+        params.extend(queue_ids)
+    sql = ("SELECT m.game_creation_ts, m.game_end_ts, m.tracked_win, "
+           "m.tracked_champion_id" + resolution_select(conn, "m")
+           + " FROM matches m WHERE " + " AND ".join(where)
+           + " ORDER BY m.game_creation_ts ASC")
+    cur = conn.execute(sql, params)
+    names = [d[0] for d in cur.description]
     out = []
-    for creation, end, win, champ in conn.execute(sql, params).fetchall():
-        out.append((int(creation), int(end), int(bool(win)), champ))
-    return out
+    skipped = 0
+    for raw in cur.fetchall():
+        row = dict(zip(names, raw))
+        creation = _as_ts(raw[0])
+        end = _as_ts(raw[1])
+        if creation is None or end is None or end < creation:
+            skipped += 1
+            continue
+        kind = classify(row)
+        win = 1 if kind == "win" else 0 if kind == "loss" else None
+        out.append((creation, end, win, raw[3]))
+    # SQLite orders INTEGER and REAL values numerically together and sorts
+    # text / blobs after them; those are skipped above, so the order holds.
+    return out, skipped
+
+
+def _degraded(source: str, error: str) -> dict:
+    """The ok=False payload: a fixed reason, never raw exception text."""
+    return {"ok": False, "source": source, "error": error}
 
 
 def _sessionize(rows: list):
@@ -212,29 +329,60 @@ def compute_session_hygiene(db_path: Path = DEFAULT_DB,
         sqlite handle (else a read-only handle to db_path is opened + closed).
 
     Never raises. An absent db / empty corpus yields ok=True, n=0, empty
-    buckets, and an unknown readiness (score None, state "unknown").
+    buckets, and an unknown readiness (score None, state "unknown"). A db
+    that cannot be read, or a bad argument, yields the ok=False payload
+    (source "unavailable" / "invalid_argument", see the module docstring).
+    n / overall_wins count RESOLVED games only; "unresolved" counts remakes
+    and unknown results, "rows_skipped" rows that could not be sequenced.
     """
     if now_ms is None:
         now_ms = int(time.time() * 1000)
-    now_ms = int(now_ms)
+    now_ms = _as_ts(now_ms)
+    if now_ms is None:
+        return _degraded("invalid_argument", "now_ms")
+    if tz is not None and not isinstance(tz, tzinfo):
+        return _degraded("invalid_argument", "tz")
+    try:
+        datetime.fromtimestamp(now_ms / 1000.0, tz)
+    except (TypeError, ValueError, ArithmeticError, OSError, RuntimeError,
+            AttributeError) as exc:
+        # tzinfo.utcoffset of a caller's class: the base tzinfo raises
+        # NotImplementedError (a RuntimeError), a wrong return type
+        # TypeError, an out-of-range offset ValueError.
+        log.warning("session_hygiene tz: %s", type(exc).__name__)
+        return _degraded("invalid_argument", "tz")
+    queue_filter, queue_ok = _queue_filter(queue_ids)
+    if not queue_ok:
+        return _degraded("invalid_argument", "queue_ids")
+    if conn is not None and not isinstance(conn, sqlite3.Connection):
+        return _degraded("invalid_argument", "conn")
 
     own = conn is None
+    source = "db"
     if own:
-        conn = _open_ro(Path(db_path))
+        if not isinstance(db_path, (str, Path)):
+            return _degraded("invalid_argument", "db_path")
+        conn, source = _open_ro(Path(db_path))
 
     rows: list = []
+    skipped = 0
     if conn is not None:
         try:
-            rows = _load_rows(conn, queue_ids)
+            rows, skipped = _load_rows(conn, queue_filter)
         except sqlite3.Error as exc:
             log.warning("session_hygiene query: %s", exc)
-            rows = []
+            source = "unavailable"
         finally:
             if own:
                 try:
                     conn.close()
-                except sqlite3.Error:
-                    pass
+                except sqlite3.Error as exc:
+                    log.debug("session_hygiene close: %s", exc)
+    if source == "unavailable":
+        return _degraded("unavailable", "session history unavailable")
+    if skipped:
+        log.warning("session_hygiene: %d stored row(s) could not be "
+                    "sequenced and were skipped", skipped)
 
     # A game that has not started yet cannot be "played" relative to now. In
     # production now_ms is after every stored game so this is a no-op; it only
@@ -242,8 +390,10 @@ def compute_session_hygiene(db_path: Path = DEFAULT_DB,
     rows = [r for r in rows if r[0] <= now_ms]
 
     annotated = _sessionize(rows)
-    total_games = len(annotated)
-    total_wins = sum(a["win"] for a in annotated)
+    resolved = [a for a in annotated if a["win"] is not None]
+    total_games = len(resolved)
+    total_wins = sum(a["win"] for a in resolved)
+    unresolved = len(annotated) - total_games
     overall_wr = laplace_rate(total_wins, total_games)
 
     # ---- session detection ------------------------------------------------
@@ -259,8 +409,10 @@ def compute_session_hygiene(db_path: Path = DEFAULT_DB,
         current_session_games = 0
 
     # ---- wr by session position ------------------------------------------
+    # Every WR tally below reads RESOLVED games only; an unresolved one still
+    # shaped the session (position, gap, previous champion) above.
     pos_tally = {p: [0, 0] for p in range(1, POSITION_CAP + 1)}
-    for a in annotated:
+    for a in resolved:
         p = min(a["position"], POSITION_CAP)
         pos_tally[p][1] += 1
         pos_tally[p][0] += a["win"]
@@ -273,7 +425,7 @@ def compute_session_hygiene(db_path: Path = DEFAULT_DB,
     # ---- wr by hour / weekday --------------------------------------------
     hour_tally = {h: [0, 0] for h in range(24)}
     wd_tally = {d: [0, 0] for d in range(7)}
-    for a in annotated:
+    for a in resolved:
         dt = datetime.fromtimestamp(a["creation"] / 1000.0, tz)
         hour_tally[dt.hour][1] += 1
         hour_tally[dt.hour][0] += a["win"]
@@ -291,7 +443,7 @@ def compute_session_hygiene(db_path: Path = DEFAULT_DB,
 
     # ---- rust (gap since previous game) ----------------------------------
     rust_tally = [[0, 0] for _ in RUST_BUCKETS]
-    for a in annotated:
+    for a in resolved:
         if a["gap_ms"] is None:
             continue
         bi = _rust_index(a["gap_ms"])
@@ -307,7 +459,7 @@ def compute_session_hygiene(db_path: Path = DEFAULT_DB,
     # ---- same-champ requeue (within session only) ------------------------
     same = [0, 0]
     diff = [0, 0]
-    for a in annotated:
+    for a in resolved:
         if a["prev_champ"] is None:
             continue  # position 1 of a session has no in-session predecessor
         bucket = same if a["champ"] == a["prev_champ"] else diff
@@ -320,18 +472,21 @@ def compute_session_hygiene(db_path: Path = DEFAULT_DB,
 
     # ---- in-session loss run (Y-04 loss_streak override) ------------------
     # Corpus tally: games played while the in-session loss run before them was
-    # >= LOSS_STREAK_K. Current: the open session's trailing loss run.
+    # >= LOSS_STREAK_K. Current: the open session's trailing loss run. An
+    # unresolved game neither extends nor breaks the run.
     streak = [0, 0]
     run = 0
     prev_sid = None
     for a in annotated:
         if a["session_id"] != prev_sid:
             run = 0
+        prev_sid = a["session_id"]
+        if a["win"] is None:
+            continue
         if run >= LOSS_STREAK_K:
             streak[1] += 1
             streak[0] += a["win"]
         run = 0 if a["win"] else run + 1
-        prev_sid = a["session_id"]
     current_loss_run = run if in_session else 0
     loss_run_bucket = _bucket(streak[0], streak[1], overall_wr)
 
@@ -362,6 +517,10 @@ def compute_session_hygiene(db_path: Path = DEFAULT_DB,
         "rust": rust,
         "same_champ_requeue": same_champ_requeue,
         "readiness": readiness,
+        # s144 true-audit cycle 355, appended at the END (additive keys).
+        "source": source,
+        "unresolved": unresolved,
+        "rows_skipped": skipped,
     }
 
 
