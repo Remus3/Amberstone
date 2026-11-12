@@ -180,6 +180,14 @@ export function displayUnitName(raw) {
   return raw.replace(/_/g, " ").replace(/[^\x20-\x7e]/g, "").trim().slice(0, 24);
 }
 
+// S144-U-389: the board's overflow slot paints "+3 more"; a screen reader
+// hears it named like the unit chips beside it ("3 more units"). "" for none.
+export function overflowWords(n) {
+  const k = intIn(n, 1, Number.MAX_SAFE_INTEGER);
+  if (k === null) return "";
+  return `${k} more ${k === 1 ? "unit" : "units"}`;
+}
+
 // "Yorick*1, Xayah*2" -> [{name:"Yorick", star:1}, {name:"Xayah", star:2}].
 // The board_str shape is tft_standalone._summary_from_raw. A missing or bad
 // star reads as 1 (the server's own default).
@@ -256,7 +264,7 @@ export function isTftState(st) {
  * @returns {{active:boolean, source:string, time:string, asOf:string,
  *   vitals:{key:string,label:string,text:string,major:boolean,band:string}[],
  *   board:{count:string, head:string, words:string,
- *     units:{name:string,star:number}[], overflow:number},
+ *     units:{name:string,star:number}[], overflow:number, overflowWords:string},
  *   lobby:null|{text:string,alive:boolean,band:string,label:string}[],
  *   lobbyWords:string}}
  */
@@ -337,7 +345,7 @@ export function tftOverlayModel(st) {
     time: d(time),
     asOf,
     vitals,
-    board: { count, head, words, units, overflow },
+    board: { count, head, words, units, overflow, overflowWords: overflowWords(overflow) },
     lobby: _lobby(lc, c),
     lobbyWords: asOf || AGE_UNKNOWN_WORDS,
   };
@@ -560,10 +568,19 @@ function _body(el) {
   return (el && el.querySelector && el.querySelector(":scope > .ovt-body")) || el;
 }
 
+// S144-U-389: a widget's painted title. The panel's role="group" already
+// carries the name in its aria-label ("TFT vitals" / "TFT board" / "TFT lobby
+// HP"), so the title leaves the tree rather than being read a second time.
+function _title(doc, text) {
+  const t = _el(doc, "span", "ovt-title", text);
+  t.setAttribute("aria-hidden", "true");
+  return t;
+}
+
 function _buildHud(doc, body) {
   const head = _el(doc, "div", "ovt-head");
   // titled like its menu row ("TFT Vitals") and its aria label
-  head.appendChild(_el(doc, "span", "ovt-title", "TFT Vitals"));
+  head.appendChild(_title(doc, "TFT Vitals"));
   head.appendChild(_el(doc, "span", "ovt-src", ""));
   // S144-U-386: the clock is painted bare; a screen reader hears the hidden
   // words beside it instead ("game clock 28:24" / "game clock not available").
@@ -595,7 +612,7 @@ function _buildHud(doc, body) {
 
 function _buildBoard(doc, body) {
   const head = _el(doc, "div", "ovt-head");
-  head.appendChild(_el(doc, "span", "ovt-title", "Board"));
+  head.appendChild(_title(doc, "Board"));
   // S144-U-388: the count is painted bare ("9/9", "-"); a screen reader hears
   // the hidden words beside it ("9 of 9 units" / "unit count not available").
   head.appendChild(_el(doc, "span", "ovt-sr", BOARD_UNKNOWN_WORDS));
@@ -625,7 +642,7 @@ function _buildBoard(doc, body) {
 
 function _buildLobby(doc, body) {
   const head = _el(doc, "div", "ovt-head");
-  head.appendChild(_el(doc, "span", "ovt-title", "Lobby HP"));
+  head.appendChild(_title(doc, "Lobby HP"));
   // the round file's age (RM-953); "-" when the payload carries none,
   // like the vitals clock and the board count, so the head keeps its height
   // (measured: 18px with an empty slot, 21px with the clock) and the field
@@ -694,7 +711,9 @@ function _renderBoard(el, m) {
       const want = k >= star;
       if (pips[k].hidden !== want) pips[k].hidden = want;
     }
-    _setAttr(slot, "aria-label", u ? `${u.name}, ${u.star} star` : "");
+    // S144-U-389: the "+N more" slot is named like the chips ("3 more units").
+    const label = u ? `${u.name}, ${u.star} star` : (text ? m.board.overflowWords : "");
+    _setAttr(slot, "aria-label", label);
     // an empty geometry slot leaves the list (RM-951)
     _setAttr(slot, "aria-hidden", text ? "" : "true");
     if (text) filled = true;
