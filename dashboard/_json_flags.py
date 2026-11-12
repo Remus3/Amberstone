@@ -16,8 +16,14 @@ THE CONTRACT (`coerce_json_flag`):
                      existing live default, so a client that never mentions
                      the key sees no behaviour change.
   real JSON bool  -> used as-is.
-  string          -> stripped + lowercased, looked up in FALSE_TOKENS /
-                     TRUE_TOKENS below; any other string is AMBIGUOUS.
+  string          -> ASCII whitespace (space, tab, CR, LF, FF, VT) trimmed,
+                     lowercased, looked up in FALSE_TOKENS / TRUE_TOKENS
+                     below; any other string is AMBIGUOUS, and so is any
+                     string still holding a non-ASCII character after the
+                     trim (s144 true-audit S144-T-1150: a bare `str.strip()`
+                     also removed U+00A0, U+3000, U+2028, NEL and the
+                     U+001C..U+001F separators, so "true" led by a U+3000
+                     ideographic space read as a confident ON).
   int / float     -> 0 is off, 1 is on; any other number is AMBIGUOUS.
   anything else   -> AMBIGUOUS (JSON null, list, dict).
 
@@ -39,6 +45,11 @@ import json
 FALSE_TOKENS = frozenset({"false", "0", "no", "off", "n", ""})
 TRUE_TOKENS = frozenset({"true", "1", "yes", "on", "y"})
 
+# The only padding a token may carry. Spelled out rather than taken from
+# `string.whitespace` so the set is visible where it is used; a bare
+# `str.strip()` would also strip every Unicode space and U+001C..U+001F.
+_ASCII_PAD = " \t\r\n\f\v"
+
 
 def coerce_json_flag(payload, key: str, default: bool):
     """Read one flag. Returns True, False, or None for AMBIGUOUS.
@@ -52,7 +63,10 @@ def coerce_json_flag(payload, key: str, default: bool):
     if isinstance(raw, bool):
         return raw
     if isinstance(raw, str):
-        token = raw.strip().lower()
+        token = raw.strip(_ASCII_PAD)
+        if not token.isascii():
+            return None
+        token = token.lower()
         if token in FALSE_TOKENS:
             return False
         if token in TRUE_TOKENS:
@@ -71,7 +85,14 @@ def first_ambiguous_flag(payload, keys) -> "str | None":
 
     The default passed to `coerce_json_flag` cannot change whether a value is
     ambiguous (an absent key is never ambiguous), so none is taken here.
+
+    A bare str (or bytes) `keys` is ONE key (S144-T-1151): iterating it
+    checked its single characters, never the key itself, so
+    `first_ambiguous_flag({"clear": "maybe"}, "clear")` named nothing and
+    the caller's 400 never fired.
     """
+    if isinstance(keys, (str, bytes)):
+        keys = (keys,)
     for key in keys:
         if coerce_json_flag(payload, key, False) is None:
             return key
