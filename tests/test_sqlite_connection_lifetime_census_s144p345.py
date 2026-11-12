@@ -91,6 +91,7 @@ _FACTORIES = {
     ("scripts/rewind_catchup.py", "open_db"): (1, "rw", "write-capable WAL connection for the catch-up batch job; the caller closes it"),
     ("scripts/rewind_catchup.py", "open_db_readonly"): (1, "ro", _RO_DB),
     ("scripts/rewind_scraper.py", "get_conn"): (1, "rw", "write-capable WAL connection for the scraper batch job; the caller closes it"),
+    ("scripts/rewind_timeline_backfill.py", "_connect_rw"): (2, "rw", "S144-T-1287: opens an EXISTING rewind DB for the apply path (URI mode=rw, never create; plain connect only for a UNC path); main closes it in a finally"),
     ("tools/backfill_home_items_from_rewind.py", "backfill"): (3, "ro", "S144-T-1213: each connection is closed by an ExitStack callback (stack.callback(conn.close)) in the same function, a close the census does not read as a literal .close()"),
     ("tools/backfill_match_ingest_misattribution.py", "_connect"): (1, "rw", "S144-T-692: thin opener that sets the tolerant text_factory; its two callers in main (the read-only dry-run URI and the write path) each close it in a finally"),
     ("tools/gated_g704_st_census.py", "_connect_ro"): (1, "ro", "read-only opener for a one-shot census script; the caller closes it"),
