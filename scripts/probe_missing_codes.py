@@ -1,21 +1,36 @@
-"""Probe remaining missing champion codes with more variants.
+"""Probe remaining missing Set 17 champion codes with more variants.
 
 Run as `python scripts/probe_missing_codes.py` with a League client up. The
-probe adds units to the TFT team planner, so nothing runs at import: main()
+probe CLEARS the operator's TFT team planner team and adds units to it (the
+same mutating method as discover_champion_codes.py --legacy-mutating-probe),
+so it is never run during a lobby or game, and nothing runs at import: main()
 does the work (RM-1131).
+
+Trust boundaries (S144-T-1081..1084). The lockfile and the LCU's replies are
+untrusted input and the output is the TRACKED Set 17 code map, so:
+- the lockfile and the transport are discover_champion_codes.Lcu: a port of
+  1-65535 in ASCII digits and a printable ASCII password, or BAD_LOCKFILE and
+  exit 1 (a port like "1@other.example" moved the request and its Basic-auth
+  password to another host); no proxy, no redirect (urllib copied the
+  Authorization header to the new URL), a transport failure is status 0;
+- previous-context must be a JSON object naming setId exactly "TFTSet17" (the
+  candidate ids are TFT17_ ones and the output is the set-17 map; a Set 18
+  planner used to write its codes into the set-17 file) and a team id that is
+  a plain path segment, all checked, with the existing map, BEFORE the first
+  planner write;
+- a non-hex code prefix is a miss, never a crash that lost every code found;
+  an unreachable client stops the probe, keeps the codes already found and
+  exits 1.
 """
-import base64
 import json
-import ssl
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
 # Run as `python scripts/probe_missing_codes.py`, sys.path[0] is scripts/;
-# the repo root makes `core` importable (same as discover_champion_codes.py).
+# the repo root makes `core` and `scripts` importable (same as
+# discover_champion_codes.py and rewind_catchup.py).
 if str(PROJECT) not in sys.path:
     sys.path.insert(0, str(PROJECT))
 
@@ -24,12 +39,23 @@ if str(PROJECT) not in sys.path:
 # 5 retry, no scratch left on a failed rename) instead of an in-place write.
 from core.polled_json import atomic_write_bytes  # noqa: E402
 
-LOCKFILES = (
-    Path(r"C:\Riot Games\League of Legends (PBE)\lockfile"),
-    Path(r"C:\Riot Games\League of Legends\lockfile"),
+# S144-T-1081 / 1082: one hardened lockfile reader and LCU transport, shared
+# with the sibling planner probe instead of a second hand-rolled copy.
+from scripts.discover_champion_codes import (  # noqa: E402
+    _HEX3_RE,
+    _TEAM_ID_RE,
+    LOCKFILES,
+    PLANNER_CONTEXT,
+    UNREACHABLE,
+    Lcu,
+    _json_object,
+    _load_results,
 )
 
 CODES_FILE = PROJECT / "data" / "meta" / "tft_set17_champion_codes.json"
+# S144-T-1083: the candidate ids below and CODES_FILE are Set 17 only.
+SET_ID = "TFTSet17"
+_PLANNER = "/lol-tft-team-planner/v1/sets"
 
 # More variants + try known units for collision check
 MISSING = {
@@ -68,70 +94,105 @@ def save_codes(path: Path, results: dict) -> None:
     atomic_write_bytes(path, json.dumps(results, indent=2, sort_keys=True).encode("utf-8"))
 
 
-def main() -> int:
-    lf = next((p for p in LOCKFILES if p.exists()), None)
-    if not lf:
-        print("NO_LOCKFILE")
-        return 0
+def _planner_context(lcu) -> str:
+    """The planner team id; ValueError (naming the field) when previous-context
+    is not a usable Set 17 context (S144-T-1083)."""
+    status, body = lcu.request("GET", PLANNER_CONTEXT)
+    if status != 200:
+        raise ValueError(f"previous-context HTTP {status}")
+    ctx = _json_object(body, "previous-context")
+    set_id = ctx.get("setId", SET_ID)
+    if set_id != SET_ID:
+        raise ValueError(f"planner set is {set_id!r:.80}, this probe only knows {SET_ID}")
+    team_id = ctx.get("optionalTeamId", "")
+    if not isinstance(team_id, str) or not _TEAM_ID_RE.fullmatch(team_id):
+        raise ValueError(f"previous-context carries no usable optionalTeamId: {team_id!r:.80}")
+    return team_id
 
-    parts = lf.read_text(encoding="utf-8").strip().split(":")
-    port, pw = parts[2], parts[3]
-    auth = base64.b64encode(f"riot:{pw}".encode()).decode()
-    ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
-    hdrs = {"Authorization": f"Basic {auth}", "Accept": "application/json", "Content-Type": "application/json"}
-    base = f"https://127.0.0.1:{port}"  # game host is local (ADR-011)
 
-    def lcu(m, ep, b=None):
-        d = json.dumps(b).encode() if b is not None else None
-        r = urllib.request.Request(f"{base}{ep}", data=d, headers=hdrs, method=m)
-        try:
-            with urllib.request.urlopen(r, context=ctx, timeout=5) as resp: return resp.status, resp.read().decode()
-        except urllib.error.HTTPError as e: return e.code, e.read().decode()[:200]
+def probe(lcu, out: Path = CODES_FILE, sleep=time.sleep) -> int:
+    """Probe every MISSING champion not yet in ``out`` and save the map.
 
-    _s, b = lcu("GET", "/lol-tft-team-planner/v1/previous-context")
-    d = json.loads(b); tid = d.get("optionalTeamId", ""); sid = d.get("setId", "TFTSet17")
+    Everything is read and checked BEFORE the first planner write: an unusable
+    map or context returns 1 with the planner team and ``out`` untouched. An
+    unreachable client stops the probe; the codes found so far are saved and
+    the exit code is 1."""
+    out = Path(out)
+    try:
+        results = _load_results(out)
+        team_id = _planner_context(lcu)
+    except ValueError as e:
+        print(f"Cannot start the probe: {e}")
+        return 1
+    team = f"{_PLANNER}/{SET_ID}/teams/{team_id}/champions"
+
+    class _Unreachable(Exception):
+        """The client stopped answering mid-probe (a status-0 reply)."""
+
+    def call(method: str, ep: str):
+        status, body = lcu.request(method, ep)
+        if status == UNREACHABLE:
+            raise _Unreachable(body)
+        return status, body
 
     def get_code():
-        s, b = lcu("POST", f"/lol-tft-team-planner/v1/sets/{sid}/team-code/{tid}")
+        s, b = call("POST", f"{_PLANNER}/{SET_ID}/team-code/{team_id}")
         return b.strip().strip('"') if s == 200 else None
 
     def clr():
-        lcu("DELETE", f"/lol-tft-team-planner/v1/sets/{sid}/teams/{tid}/champions")
-        time.sleep(0.2)
+        call("DELETE", team)
+        sleep(0.2)
 
-    results = json.loads(CODES_FILE.read_text(encoding="utf-8")) if CODES_FILE.exists() else {}
+    rc = 0
+    try:
+        for display, fmts in MISSING.items():
+            if display in results:
+                print(f"{display}: already known ({results[display]})")
+                continue
+            clr()
+            found = False
+            for fmt in fmts:
+                s2, _b2 = call("POST", f"{team}/{fmt}")
+                if s2 in (200, 201, 204):
+                    sleep(0.15)
+                    code = get_code()
+                    if code and len(code) > 5:
+                        prefix = code[2:5]
+                        # S144-T-1084: a non-hex prefix is a miss.
+                        if prefix != "000" and _HEX3_RE.fullmatch(prefix):
+                            num = int(prefix, 16)
+                            # Check for collision with known code
+                            collision = [k for k, v in results.items() if v == num]
+                            if collision:
+                                print(f"  {display}: code {num} via {fmt} - COLLISION with {collision}")
+                            else:
+                                results[display] = num
+                                print(f"  {display}: {num} (0x{prefix}) via {fmt}")
+                            found = True
+                            break
+                sleep(0.06)
+            if not found:
+                print(f"  {display}: NOT FOUND in PBE catalog")
+    except _Unreachable as e:
+        print(f"Client unreachable, probe stopped: {e}")
+        rc = 1
 
-    for display, fmts in MISSING.items():
-        if display in results:
-            print(f"{display}: already known ({results[display]})")
-            continue
-        clr()
-        found = False
-        for fmt in fmts:
-            s2, _b2 = lcu("POST", f"/lol-tft-team-planner/v1/sets/{sid}/teams/{tid}/champions/{fmt}")
-            if s2 in (200, 201, 204):
-                time.sleep(0.15)
-                code = get_code()
-                if code and len(code) > 5:
-                    prefix = code[2:5]
-                    if prefix != "000":
-                        num = int(prefix, 16)
-                        # Check for collision with known code
-                        collision = [k for k, v in results.items() if v == num]
-                        if collision:
-                            print(f"  {display}: code {num} via {fmt} - COLLISION with {collision}")
-                        else:
-                            results[display] = num
-                            print(f"  {display}: {num} (0x{prefix}) via {fmt}")
-                        found = True
-                        break
-            time.sleep(0.06)
-        if not found:
-            print(f"  {display}: NOT FOUND in PBE catalog")
-
-    save_codes(CODES_FILE, results)
+    save_codes(out, results)
     print(f"\nWrote {len(results)} codes")
-    return 0
+    return rc
+
+
+def main() -> int:
+    lf = next((p for p in LOCKFILES if p.exists()), None)
+    if not lf:
+        print("NO_LOCKFILE - launch League client first")
+        return 1
+    try:
+        lcu = Lcu(lf)
+    except ValueError as e:
+        print(f"BAD_LOCKFILE - {e}")  # names the field, never the password
+        return 1
+    return probe(lcu, CODES_FILE)
 
 
 if __name__ == "__main__":

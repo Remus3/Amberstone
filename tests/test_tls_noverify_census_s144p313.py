@@ -51,7 +51,6 @@ _CENSUS: dict[str, tuple[int, str]] = {
     "ops/launcher/service_host.py": (2, "fetch_health_origin(): RC's own dashboard on loopback (mkcert leaf)"),
     "ops/launcher/update_cycle.py": (2, "reads the service host's own health origin (loopback mkcert leaf)"),
     "scripts/discover_champion_codes.py": (2, "LCU on 127.0.0.1"),
-    "scripts/probe_missing_codes.py": (2, "LCU on 127.0.0.1"),
     "scripts/team_planner_sync.py": (2, "LCU on 127.0.0.1"),
     "tft/tft_state_reader.py": (2, "Live Client :2999 on GAME_HOST"),
     "tools/gated_g238_top_pick_flip.py": (2, "loopback :8888 mkcert dashboard"),

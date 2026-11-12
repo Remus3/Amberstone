@@ -36,7 +36,6 @@ from core import tls_policy  # noqa: E402
 # talks only to the LCU on loopback, which presents Riot's self-signed cert.
 _NOVERIFY_ALLOWED = {
     "discover_champion_codes.py": "LCU on 127.0.0.1 (Riot self-signed cert)",
-    "probe_missing_codes.py": "LCU on 127.0.0.1 (Riot self-signed cert)",
     "team_planner_sync.py": "LCU on 127.0.0.1 (Riot self-signed cert)",
 }
 

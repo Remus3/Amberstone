@@ -20,10 +20,12 @@ no trailing newline). scripts/ sits outside the repo-wide guard
 tests/test_atomic_write_guard_rm258_rm261.py (one-shot generator tree), so
 this module carries its own source pin. No test touches a League client:
 the import is proved call-free in a CHILD process whose
-``urllib.request.urlopen`` is a recorder that raises; in this process every
-test refuses and records the script's OWN ``urllib.request.urlopen``
-(``bind_urlopen``, never the process-wide stdlib attribute, RM-801); and
-``main()`` only runs with every lockfile path pointed at a missing file.
+``urllib.request.urlopen`` and ``OpenerDirector.open`` are recorders that
+raise; in this process every test refuses and records the script's OWN LCU
+client (``Lcu``, the shared discover_champion_codes transport since
+S144-T-1082; a module attribute, never the process-wide stdlib, RM-801);
+and ``main()`` only runs with every lockfile path pointed at a missing file
+(exit 1 since S144-T-1081).
 """
 from __future__ import annotations
 
@@ -36,8 +38,6 @@ import subprocess
 import sys
 
 import pytest
-
-from tests._module_view import bind_urlopen
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -95,6 +95,7 @@ _CHILD_IMPORT = (
     "    calls.append(args)\n"
     "    raise RuntimeError('test refuses network access')\n"
     "urllib.request.urlopen = refuse\n"
+    "urllib.request.OpenerDirector.open = refuse\n"
     "sys.path.insert(0, sys.argv[1])\n"
     "import scripts.probe_missing_codes\n"
     "print('urlopen calls at import:', len(calls))\n"
@@ -127,8 +128,10 @@ def pmc(monkeypatch):
         calls.append(args)
         raise RuntimeError("test refuses network access")
 
-    # Scoped to the script's own urllib.request.urlopen (RM-801).
-    assert bind_urlopen(monkeypatch, mod, refuse) >= 1
+    # Scoped to the script's own LCU client (RM-801): since S144-T-1082 its
+    # only transport is the shared discover_champion_codes.Lcu.
+    assert not hasattr(mod, "urllib")
+    monkeypatch.setattr(mod, "Lcu", refuse)
     yield mod
     sys.modules.pop(_MOD, None)
     assert calls == [], f"the script attempted network access: {calls}"
@@ -140,7 +143,7 @@ def test_main_without_a_lockfile_stops_before_any_lcu_call(
     target = tmp_path / _NAME
     target.write_bytes(_ORIGINAL)
     monkeypatch.setattr(pmc, "CODES_FILE", target)
-    assert pmc.main() == 0
+    assert pmc.main() == 1
     assert "NO_LOCKFILE" in capsys.readouterr().out
     assert target.read_bytes() == _ORIGINAL
 
