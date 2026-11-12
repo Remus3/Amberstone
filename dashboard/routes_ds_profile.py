@@ -71,7 +71,10 @@ Failure modes (mirror routes_ds_sweep):
          entries across ALL eight scorers (every headline == 0 AND every result
          carries empty spells/sources). Unknown champion lands here.
   - 503  ImportError or any compute Exception (raw text logged; body carries
-         a generic degraded-mode message, never the raw trace).
+         a generic degraded-mode message, never the raw trace). This
+         includes an ok profile asked for before the DDragon mirror has
+         ever been read (no champion universe for the axis maxima,
+         S144-Q-236); nothing is cached and the next request retries.
   - 500  fixed ``{"ok": false, "error": "ds-profile failed - see logs"}``
          when the payload holds a non-finite number (an infinite headline,
          a non-finite scaling slope) or a non-JSON value (every reply is
@@ -81,7 +84,8 @@ Failure modes (mirror routes_ds_sweep):
 5-min TTL in-process cache keyed (champion, mode), bounded at ``_CACHE_MAX``
 entries (expired entries dropped on write). cached flag + elapsed_ms on
 every 200. _reset_caches() clears the response cache (the leaguewide axis-max
-cache is immutable engine data and is intentionally not cleared).
+cache is intentionally not cleared: it is recomputed only when the champion
+universe from the DDragon mirror changes).
 """
 from __future__ import annotations
 
@@ -135,48 +139,67 @@ _AXIS_ORDER: tuple[tuple[str, str], ...] = (
     ("extendedduel", "Duel"),
 )
 
-# Lazy DDragon id->slug map + leaguewide per-axis max. Both re-resolved on first
-# call after a process restart so a fresh data_pipeline pull picks up. Same
-# single-process pattern as routes_ds_sweep.
+# Lazy DDragon id->slug map + leaguewide per-axis max (S144-Q-236). The map is
+# re-read when the mirror file changes, so a data_pipeline pull is picked up
+# without a restart; the maxima are recomputed when the champion universe the
+# map yields changes. Same id-map shape as routes_ds_sweep.
+_DDRAGON_CHAMPIONS = (Path(__file__).resolve().parent.parent / "data" / "meta"
+                      / "ddragon_champions.json")
 _ID_TO_SLUG: dict[int, str] | None = None
+# (st_mtime_ns, st_size) of the file the map was read from; None = missing.
+_ID_TO_SLUG_SIG: tuple[int, int] | None = None
 _ID_MAP_LOCK = threading.Lock()
 
 _AXIS_MAX: dict[str, float] | None = None
+# The sorted champion universe ``_AXIS_MAX`` was computed over.
+_AXIS_MAX_SLUGS: tuple[str, ...] | None = None
 _AXIS_MAX_LOCK = threading.Lock()
+
+
+def _id_map_signature() -> tuple[int, int] | None:
+    try:
+        st = _DDRAGON_CHAMPIONS.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
 
 
 def _load_id_to_slug() -> dict[int, str]:
     """DDragon ``key`` (int) -> ``id`` (slug, e.g. 'Vayne'). Mirrors
-    routes_ds_sweep._load_id_to_slug; fail-soft to {} on any error."""
-    global _ID_TO_SLUG
-    if _ID_TO_SLUG is not None:
-        return _ID_TO_SLUG
+    routes_ds_sweep._load_id_to_slug; fail-soft to {} on any error.
+
+    Re-read when the file's (mtime_ns, size) differs from the read the map
+    came from (S144-Q-236), so a missing file is retried once it appears and
+    a mirror refresh adds a new champion without a restart. A read that
+    fails or yields no entries keeps an already-loaded non-empty map.
+    """
+    global _ID_TO_SLUG, _ID_TO_SLUG_SIG
     with _ID_MAP_LOCK:
-        if _ID_TO_SLUG is not None:
+        sig = _id_map_signature()
+        if _ID_TO_SLUG is not None and sig == _ID_TO_SLUG_SIG:
             return _ID_TO_SLUG
         mapping: dict[int, str] = {}
-        try:
-            path = (
-                Path(__file__).resolve().parent.parent
-                / "data" / "meta" / "ddragon_champions.json"
-            )
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            data = raw.get("data", raw)
-            for entry in data.values():
-                if not isinstance(entry, dict):
-                    continue
-                key = entry.get("key")
-                slug = entry.get("id")
-                if not (key and slug):
-                    continue
-                try:
-                    mapping[int(key)] = str(slug)
-                except (TypeError, ValueError):
-                    continue
-        except Exception as exc:  # noqa: BLE001
-            log.warning("ds-profile: id_to_slug load failed: %s", exc)
-        _ID_TO_SLUG = mapping
-        return mapping
+        if sig is not None:
+            try:
+                raw = json.loads(_DDRAGON_CHAMPIONS.read_text(encoding="utf-8"))
+                data = raw.get("data", raw)
+                for entry in data.values():
+                    if not isinstance(entry, dict):
+                        continue
+                    key = entry.get("key")
+                    slug = entry.get("id")
+                    if not (key and slug):
+                        continue
+                    try:
+                        mapping[int(key)] = str(slug)
+                    except (TypeError, ValueError):
+                        continue
+            except Exception as exc:  # noqa: BLE001
+                log.warning("ds-profile: id_to_slug load failed: %s", exc)
+        _ID_TO_SLUG_SIG = sig
+        if mapping or not _ID_TO_SLUG:
+            _ID_TO_SLUG = mapping
+        return _ID_TO_SLUG
 
 
 def _all_slugs() -> list[str]:
@@ -246,22 +269,33 @@ def _headlines(results) -> dict[str, float]:
 def _axis_maxima() -> dict[str, float]:
     """Leaguewide MAX headline per axis across every registered champion.
 
-    Computed ONCE, lazily, then cached module-global - the registries are
-    immutable engine data for a process lifetime. Each axis max is floored at a
-    tiny epsilon so the pct normalisation can never divide by zero.
+    Computed lazily, then cached module-global until the champion universe
+    (``_all_slugs()``, from the DDragon mirror) changes (S144-Q-236); the
+    scorer registries are immutable engine data for a process lifetime. Each
+    axis max is floored at a tiny epsilon so the pct normalisation can never
+    divide by zero.
+
+    An empty universe (mirror missing or unreadable, never loaded) raises
+    RuntimeError - the route's 503 - instead of memoizing the floor, which
+    answered pct 100 on every positive axis until a restart. Once the map has
+    loaded, ``_load_id_to_slug`` keeps it through a failed re-read, so the
+    universe does not go empty again.
     """
-    global _AXIS_MAX
-    if _AXIS_MAX is not None:
-        return _AXIS_MAX
+    global _AXIS_MAX, _AXIS_MAX_SLUGS
+    slugs = tuple(_all_slugs())
     with _AXIS_MAX_LOCK:
-        if _AXIS_MAX is not None:
+        if _AXIS_MAX is not None and slugs == _AXIS_MAX_SLUGS:
             return _AXIS_MAX
+        if not slugs:
+            raise RuntimeError("ds-profile: no champion universe for the"
+                               " axis maxima (DDragon mirror unreadable)")
         maxima = {key: _AXIS_MAX_EPSILON for key, _ in _AXIS_ORDER}
-        for slug in _all_slugs():
+        for slug in slugs:
             heads = _headlines(_compute_results(slug, "SR"))
             for key, cur in maxima.items():
                 maxima[key] = max(cur, heads[key])
         _AXIS_MAX = maxima
+        _AXIS_MAX_SLUGS = slugs
         return maxima
 
 
