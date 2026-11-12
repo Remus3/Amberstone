@@ -26,6 +26,19 @@ leaf's fail-closed contract. Nothing pinned the rest:
   ``CallContext.is_melee`` field comment name every default-OFF flag behind
   which ``compute_dps`` consumes the split, derived from the reads in the
   code (they used to say it is read only under ``apply_melee_aa_gate``).
+- S144-D-517..521 close the scanner blind spots the cycle 1049 verifier
+  named: taint follows any number of hops (plus ``x if c else y`` and the
+  walrus) to a fixed point (517); a parameter that a call in the module
+  feeds an attackrange read holds one (518); a call to a helper whose own
+  return is a read is a read (519); a name bound to a numeric literal is a
+  literal unless it is a named non-split floor off the 250 / 350 values
+  (520); prose pairs read display and multi-word names (521).
+  Still blind, by design: arithmetic on a read (``rng / 2``), a parameter
+  no call in the same module feeds, tuple unpacking, an attribute or
+  imported constant, a negated alias, ``*`` / ``**`` feeds, and
+  number-first prose ("attackrange 125"). Taint is by name, module-wide,
+  so a reused local name fails loudly rather than slipping past. The
+  roster parity tests cover predicate behaviour regardless.
 """
 
 import ast
@@ -56,8 +69,11 @@ _ALIASES = {
 }
 _SPLIT_NAMES = frozenset({_LEAF_CONST, *_ALIASES.values()})
 
-# "Rakan 300", "Rakan (300", "Yasuo/Yone/Kayle 175", "Graves (425) / ...".
-_PAIR_RE = re.compile(r"\b((?:[A-Z][A-Za-z']+/)*[A-Z][A-Za-z']+)\s+\(?(\d{3})\b")
+# S144-D-520: a named literal compared against an attackrange read is a
+# literal unless it is a DIFFERENT threshold named here. The pre-RM-123 split
+# values never qualify, whatever the name.
+_NON_SPLIT_FLOORS = {"RANGED_MARKSMAN_RANGE_FLOOR": rank_mod}
+_OLD_SPLITS = frozenset({250, 350})
 
 
 def _src(mod) -> str:
@@ -85,11 +101,23 @@ def _func_doc(mod, name: str) -> str:
 
 
 def _pairs(text: str, roster: dict) -> list:
+    """Every "<Champion> <nnn>" pair in ``text``. A champion is named by its
+    roster key OR its display name (S144-D-521: "Kai'Sa", "Wukong", "Miss
+    Fortune", "Dr. Mundo"); a slash list pairs only when it starts at a word
+    boundary, so "Foo/Rakan 300" is not read as a Rakan pair."""
+    index = {}
+    for cid, rec in roster.items():
+        index[cid] = cid
+        name = (rec or {}).get("name")
+        if isinstance(name, str) and name:
+            index.setdefault(name, cid)
+    alt = "|".join(re.escape(n) for n in sorted(index, key=len, reverse=True))
+    pair_re = re.compile(
+        rf"(?<![A-Za-z0-9'./])((?:(?:{alt})/)*(?:{alt}))\s+\(?(\d{{3}})\b"
+    )
     out = []
-    for m in _PAIR_RE.finditer(text):
-        names = m.group(1).split("/")
-        if all(n in roster for n in names):
-            out.extend((n, int(m.group(2))) for n in names)
+    for m in pair_re.finditer(text):
+        out.extend((index[n], int(m.group(2))) for n in m.group(1).split("/"))
     return out
 
 
@@ -97,11 +125,22 @@ def _ar(rec) -> float:
     return float((rec.get("stats") or {}).get("attackrange"))
 
 
-def _reads_attackrange(node, tainted=frozenset()) -> bool:
+def _call_name(call):
+    func = call.func
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return None
+
+
+def _reads_attackrange(node, tainted=frozenset(), readers=frozenset()) -> bool:
     for sub in ast.walk(node):
         if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
             if sub.value.lower() in ("attackrange", "attack_range"):
                 return True
+        if isinstance(sub, ast.Call) and _call_name(sub) in readers:
+            return True
         name = None
         if isinstance(sub, ast.Name):
             name = sub.id
@@ -116,57 +155,172 @@ def _reads_attackrange(node, tainted=frozenset()) -> bool:
     return False
 
 
-def _is_direct_read(value) -> bool:
+def _is_direct_read(value, tainted=frozenset(), readers=frozenset()) -> bool:
     """True when ``value`` IS an attackrange value (``rec["attackrange"]``,
-    ``.get("attackrange", 0) or 0``, ``float(...)`` of one), not a call that
-    merely takes one as an argument (``CallContext(..., is_melee=...)``)."""
+    ``.get("attackrange", 0) or 0``, ``float(...)`` of one, a name already
+    holding one, a call to a helper returning one), not a call that merely
+    takes one as an argument (``CallContext(..., is_melee=...)``)."""
     if isinstance(value, ast.BoolOp):
-        return any(_is_direct_read(v) for v in value.values)
+        return any(_is_direct_read(v, tainted, readers) for v in value.values)
+    if isinstance(value, ast.IfExp):
+        return any(
+            _is_direct_read(v, tainted, readers) for v in (value.body, value.orelse)
+        )
+    if isinstance(value, ast.NamedExpr):
+        return _is_direct_read(value.value, tainted, readers)
     if isinstance(value, ast.Call):
         func = value.func
         if isinstance(func, ast.Name) and func.id in ("float", "int") and value.args:
-            return _is_direct_read(value.args[0])
+            return _is_direct_read(value.args[0], tainted, readers)
         if isinstance(func, ast.Attribute) and func.attr == "get" and value.args:
             return _reads_attackrange(value.args[0])
-        return False
+        return _call_name(value) in readers
     if isinstance(value, ast.Subscript):
         return _reads_attackrange(value.slice)
-    if isinstance(value, (ast.Name, ast.Attribute)):
+    if isinstance(value, ast.Name):
+        return _reads_attackrange(value, tainted)
+    if isinstance(value, ast.Attribute):
         return _reads_attackrange(value)
     return False
 
 
+def _own_returns(fdef):
+    """The Return nodes of ``fdef`` itself, not of a nested def or lambda."""
+    stack = list(fdef.body)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.Return):
+            yield node
+        if isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+        ):
+            continue
+        stack.extend(ast.iter_child_nodes(node))
+
+
+def _taint(tree):
+    """Names holding an attackrange value and helpers returning one, iterated
+    to a fixed point (S144-D-517..519): an assignment or walrus from a read,
+    a parameter some call in the module feeds a read (by slot or keyword),
+    and a function whose own return is a read."""
+    defs = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            defs.setdefault(node.name, []).append(node)
+    tainted, readers = set(), set()
+    while True:
+        before = (len(tainted), len(readers))
+        names = frozenset(tainted - _SPLIT_NAMES)
+        rd = frozenset(readers)
+
+        def read(v, names=names, rd=rd):
+            return _is_direct_read(v, names, rd)
+
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                if read(node.value):
+                    targets = (
+                        node.targets if isinstance(node, ast.Assign) else [node.target]
+                    )
+                    tainted.update(t.id for t in targets if isinstance(t, ast.Name))
+            elif isinstance(node, ast.NamedExpr) and read(node.value):
+                tainted.add(node.target.id)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if any(r.value is not None and read(r.value) for r in _own_returns(node)):
+                    readers.add(node.name)
+            elif isinstance(node, ast.Call):
+                for fdef in defs.get(_call_name(node), ()):
+                    params = [a.arg for a in (*fdef.args.posonlyargs, *fdef.args.args)]
+                    if (
+                        isinstance(node.func, ast.Attribute)
+                        and params[:1] in (["self"], ["cls"])
+                    ):
+                        params = params[1:]
+                    for slot, arg in enumerate(node.args):
+                        if isinstance(arg, ast.Starred):
+                            break
+                        if slot < len(params) and read(arg):
+                            tainted.add(params[slot])
+                    by_kw = {*params, *(a.arg for a in fdef.args.kwonlyargs)}
+                    for kw in node.keywords:
+                        if kw.arg in by_kw and read(kw.value):
+                            tainted.add(kw.arg)
+        tainted -= _SPLIT_NAMES
+        if (len(tainted), len(readers)) == before:
+            return frozenset(tainted), frozenset(readers)
+
+
+def _num_value(node):
+    """The value of a non-zero numeric literal (``350``, ``-350.0``), else None."""
+    sign = 1
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        sign = -1 if isinstance(node.op, ast.USub) else 1
+        node = node.operand
+    if (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, (int, float))
+        and not isinstance(node.value, bool)
+        and node.value != 0
+    ):
+        return sign * node.value
+    return None
+
+
+def _literal_names(tree) -> dict:
+    """name -> every numeric literal it is bound to anywhere in ``tree``,
+    through name-to-name aliases (S144-D-520). Split aliases are excluded:
+    ``test_aliases_are_the_leaf_constant`` owns them."""
+    out = {}
+    while True:
+        before = sum(len(v) for v in out.values())
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
+                continue
+            value = _num_value(node.value)
+            values = (
+                {value} if value is not None
+                else set(out.get(node.value.id, ()))
+                if isinstance(node.value, ast.Name) else set()
+            )
+            if not values:
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for t in targets:
+                if isinstance(t, ast.Name) and t.id not in _SPLIT_NAMES:
+                    out.setdefault(t.id, set()).update(values)
+        if sum(len(v) for v in out.values()) == before:
+            return out
+
+
 def _attackrange_compares(tree):
-    """Every Compare that reads an attackrange value, directly or through a
-    name assigned from one (``rng = ...get("attackrange")``)."""
-    tainted = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
-            if _is_direct_read(node.value):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                tainted.update(t.id for t in targets if isinstance(t, ast.Name))
-    tainted -= _SPLIT_NAMES
-    found = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Compare):
-            operands = [node.left, *node.comparators]
-            if any(_reads_attackrange(o, frozenset(tainted)) for o in operands):
-                found.append(node)
-    return found
+    """Every Compare that reads an attackrange value, directly, through a
+    name holding one, or through a helper returning one (see ``_taint``)."""
+    tainted, readers = _taint(tree)
+    return [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Compare)
+        and any(
+            _reads_attackrange(o, tainted, readers)
+            for o in [node.left, *node.comparators]
+        )
+    ]
 
 
 def _violations(source: str) -> list:
     out = []
-    for cmp in _attackrange_compares(ast.parse(source)):
+    tree = ast.parse(source)
+    literals = _literal_names(tree)
+    for cmp in _attackrange_compares(tree):
         operands = [cmp.left, *cmp.comparators]
         for o in operands:
-            if (
-                isinstance(o, ast.Constant)
-                and isinstance(o.value, (int, float))
-                and not isinstance(o.value, bool)
-                and o.value != 0
-            ):
+            if _num_value(o) is not None:
                 out.append((cmp.lineno, "numeric literal", ast.unparse(cmp)))
+            elif isinstance(o, ast.Name) and o.id in literals:
+                exempt = o.id in _NON_SPLIT_FLOORS and not (
+                    {abs(v) for v in literals[o.id]} & _OLD_SPLITS
+                )
+                if not exempt:
+                    out.append((cmp.lineno, "literal alias", ast.unparse(cmp)))
         names = {o.id for o in operands if isinstance(o, ast.Name)}
         if names & _SPLIT_NAMES:
             for op in cmp.ops:
@@ -359,6 +513,132 @@ class NoLiteralSplitS144D514(unittest.TestCase):
         # (dps x2, rank marksman floor, engine None check) or it proves nothing.
         self.assertGreaterEqual(seen, 4)
         self.assertEqual(bad, [])
+
+
+class ScannerBlindSpotsS144D517(unittest.TestCase):
+    """S144-D-517..521: the cycle 1049 verifier's scanner blind spots."""
+
+    def _assert_flags(self, bad):
+        for source, kinds in bad.items():
+            with self.subTest(source=source):
+                found = _violations(source)
+                self.assertEqual([v[1] for v in found], kinds, found)
+
+    def test_s144d517_taint_follows_every_hop(self):
+        self._assert_flags({
+            "rng = s.get('attackrange')\nr = float(rng)\nx = r < 350\n":
+                ["numeric literal"],
+            "a = s['attackrange']\nb = a\nc = float(b or 0)\nx = c > 250\n":
+                ["numeric literal"],
+            "r = s.get('attackrange') if s else 0\nx = r < 350\n":
+                ["numeric literal"],
+            "if (r := float(s.get('attackrange'))) is not None:\n"
+            "    x = r < 350\n": ["numeric literal"],
+            "rng = s.get('attackrange')\nr = float(rng)\n"
+            "x = r <= MELEE_RANGE_CEILING\n": ["LtE"],
+        })
+
+    def test_s144d518_a_parameter_fed_an_attackrange_is_one(self):
+        self._assert_flags({
+            "def f(v):\n    return v < 350\ny = f(s.get('attackrange'))\n":
+                ["numeric literal"],
+            "def f(w, v=0):\n    return v >= 250\n"
+            "y = f(1, v=float(s['attackrange']))\n": ["numeric literal"],
+            "class C:\n    def m(self, v):\n        return v > 350\n"
+            "C().m(float(s.get('attackrange', 0) or 0))\n": ["numeric literal"],
+            "def f(v):\n    return v < 350\nr = s.get('attackrange')\ny = f(r)\n":
+                ["numeric literal"],
+        })
+
+    def test_s144d518_an_unfed_parameter_stays_clean(self):
+        # Positional slots line up: only the slot fed an attackrange taints.
+        source = (
+            "def f(n, v):\n    return n > 3 and v >= MELEE_RANGE_CEILING\n"
+            "y = f(2, s.get('attackrange'))\n"
+        )
+        self.assertEqual(_violations(source), [])
+
+    def test_s144d519_a_helper_returning_an_attackrange_is_a_read(self):
+        self._assert_flags({
+            "def ar(s):\n    return float(s.get('attackrange', 0) or 0)\n"
+            "x = ar(s) < 350\n": ["numeric literal"],
+            "def ar(s):\n    return s['attackrange']\n"
+            "def ar2(s):\n    return ar(s)\nx = float(ar2(s)) >= 250\n":
+                ["numeric literal"],
+            "class C:\n    def ar(self):\n        return self.stats['attackrange']\n"
+            "    def m(self):\n        return self.ar() > MELEE_RANGE_CEILING\n":
+                ["Gt"],
+        })
+
+    def test_s144d519_a_helper_returning_a_verdict_is_not_a_read(self):
+        source = (
+            "def ranged(s):\n    return float(s.get('attackrange') or 0) >= "
+            "MELEE_RANGE_CEILING\nx = ranged(s) == 350\n"
+        )
+        self.assertEqual(_violations(source), [])
+
+    def test_s144d520_a_name_bound_to_a_literal_is_a_literal(self):
+        self._assert_flags({
+            "CUT = 350.0\nx = float(s.get('attackrange')) < CUT\n":
+                ["literal alias"],
+            "def f(s):\n    cut = 250\n    return s['attackrange'] > cut\n":
+                ["literal alias"],
+            "A = 350\nB = A\nx = float(s.get('attackrange')) >= B\n":
+                ["literal alias"],
+            "MY_FLOOR: int = 500\nx = float(s.get('attackrange')) >= MY_FLOOR\n":
+                ["literal alias"],
+            "RANGED_MARKSMAN_RANGE_FLOOR = 350\n"
+            "x = float(s.get('attackrange')) >= RANGED_MARKSMAN_RANGE_FLOOR\n":
+                ["literal alias"],
+        })
+
+    def test_s144d520_the_named_non_split_floor_passes(self):
+        source = (
+            "RANGED_MARKSMAN_RANGE_FLOOR: int = 500\n"
+            "rng = s.get('attackrange', 0) or 0\n"
+            "x = float(rng) >= RANGED_MARKSMAN_RANGE_FLOOR\n"
+        )
+        self.assertEqual(_violations(source), [])
+
+    def test_s144d520_every_non_split_floor_is_used_and_off_the_split(self):
+        used = set()
+        for path in sorted(_DS_DIR.glob("*.py")):
+            if path.name == "_melee_ranged.py":
+                continue
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            lits = _literal_names(tree)
+            for cmp in _attackrange_compares(tree):
+                for o in [cmp.left, *cmp.comparators]:
+                    if isinstance(o, ast.Name) and o.id in lits:
+                        used.add(o.id)
+        self.assertEqual(used, set(_NON_SPLIT_FLOORS))
+        for name, mod in _NON_SPLIT_FLOORS.items():
+            with self.subTest(floor=name):
+                self.assertNotIn(getattr(mod, name), _OLD_SPLITS)
+                self.assertNotEqual(getattr(mod, name), _SPLIT)
+
+    def test_s144d521_display_names_and_multiword_names_pair(self):
+        roster = {
+            "Kaisa": {"name": "Kai'Sa"},
+            "MonkeyKing": {"name": "Wukong"},
+            "MissFortune": {"name": "Miss Fortune"},
+            "DrMundo": {"name": "Dr. Mundo"},
+            "Yasuo": {"name": "Yasuo"},
+            "Yone": {"name": "Yone"},
+            "Rakan": {"name": "Rakan"},
+            "Vi": {"name": "Vi"},
+            "Viktor": {"name": "Viktor"},
+        }
+        text = (
+            "Kai'Sa 525, Wukong (175, Miss Fortune 550, Dr. Mundo 125, "
+            "Yasuo/Yone 175; Foo/Rakan 300; Viktor 525; MonkeyKing 175"
+        )
+        self.assertEqual(
+            _pairs(text, roster),
+            [("Kaisa", 525), ("MonkeyKing", 175), ("MissFortune", 550),
+             ("DrMundo", 125), ("Yasuo", 175), ("Yone", 175),
+             ("Viktor", 525), ("MonkeyKing", 175)],
+        )
 
 
 class SplitConsumerCommentsS144D515(unittest.TestCase):
