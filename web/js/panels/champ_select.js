@@ -4417,6 +4417,21 @@ function _csvBanReasonLabel(b) {
   return `beats you ${pct}%${sample}`;
 }
 
+// S144-U-340: the ban-cell reason line as markup. The cell is a quarter of
+// its card (74 - 124 px of text), and the label is 154 - 178 px on one line,
+// so the old one-line ellipsis cut the stat - the part that says why - at
+// every size. The line now wraps inside its cell; the lead phrase is one
+// inline-block, so "beats you" stays together while it fits (an
+// inline-block still wraps inside itself below that) and the stat breaks
+// after it, never "beats" / "you 100%". Text in, escaped markup out; the
+// cell title keeps the plain _csvBanReasonLabel string.
+function _csvBanReasonHtml(reason) {
+  const lead = "beats you ";
+  if (!reason || !reason.startsWith(lead)) return escHtml(reason || "");
+  return `<span class="csv-pb168-reason-lead">beats you</span> `
+    + escHtml(reason.slice(lead.length));
+}
+
 // S144-U-318 (d): the visible name of a pickban-recs row. The route builds
 // its pick / last-in-queue / ban / struggle rows from
 // participants.champion_name, the Riot championName - an id such as
@@ -4733,7 +4748,7 @@ function _csvRenderPickBan(cs, myCid) {
     // removed. Empty for placeholder cells; title carries the same why.
     const reason = _csvBanReasonLabel(b);
     const reasonHtml = reason
-      ? `<div class="csv-pb168-reason">${escHtml(reason)}</div>` : "";
+      ? `<div class="csv-pb168-reason">${_csvBanReasonHtml(reason)}</div>` : "";
     const cellTitle = reason ? `${b.name} - ${reason}` : b.name;
     return `
       <div class="${cls}"${dataAttr} title="${escHtml(cellTitle)}">

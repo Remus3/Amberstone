@@ -1101,16 +1101,30 @@
 .csv-pb168-ban .csv-pb168-icon { margin-top: 0; }
 /* OQ9 (QA26 remainder): why-banned sub-label under the ban-cell name.
  * Dim secondary prose ("beats you 67% (4/6)") - deliberately quieter
- * than the operator-#6-removed % tag; name stays the primary line. */
+ * than the operator-#6-removed % tag; name stays the primary line.
+ * S144-U-340: the line wraps inside its cell instead of a one-line
+ * ellipsis. The cell is a quarter of its card (74 - 124 px of text) and
+ * "beats you 67% (4/6)" is 154 px, so the ellipsis cut the stat at every
+ * size, 1920 included. The lead phrase is one inline-block (it wraps
+ * inside itself only below its own width) and balance puts the stat on
+ * the next line: "beats you" / "67% (4/6)", or "beats you" / "100%" /
+ * "(12/12)" at 1280. The ban row grows by one or two lines; WHY THESE
+ * (flex 1 1 auto) gives the height. Pinned by
+ * tests/snapshot_panels/test_champ_select_ban_reason_whole.py. */
 .csv-pb168-reason {
   font-size: var(--fs-xs);
   color: var(--text-dim);
   line-height: 1.1;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   overflow: hidden;
-  text-overflow: ellipsis;
   max-width: 100%;
   text-align: center;
+}
+.csv-pb168-reason-lead {
+  display: inline-block;
+  max-width: 100%;
 }
 .csv-pb168-struggle {
   font-size: var(--fs-xs);
