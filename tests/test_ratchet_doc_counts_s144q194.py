@@ -1,4 +1,4 @@
-"""S144-Q-194 slices 1 to 4 - twenty-three ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 5 - twenty-nine ratchet files get the docstring count guard the census files carry.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count, or rel path ->
 reason) or set (rel path) that only shrinks. A lane that shrinks it edits the dict and not the prose, so a
@@ -49,6 +49,20 @@ points at ``_BASELINE`` instead, and p642 names the row its ``_BASELINE`` holds.
 "seven modules" and "six modules", p340 "78 naive-datetime findings" (its guard reads "naive-datetime" as a
 qualifier), "44 files" and "seven sites", p633 "17 test modules", p639 "4 findings" and "3 test modules", p642 "5
 files" and "10 findings".
+
+Slice 5 takes six more (s144p127, p128, p130, p135, p143, p147); measured 2026-11-12 on 33431f343, none of them
+named ``_BASELINE``. They had waited on a backup lane branch, ``lane/repo-backup-s158``; measured the same day, all
+six are byte-identical on that branch and on local ``main``, and every commit of it that touches one is on ``main``
+already. Three slice-5 docstrings restated the baseline's size or content and had gone stale or would. p128 said "One
+site is left on purpose" and "its single finding is the baseline", p130 said "One finding is left on purpose" and
+"The three PLR1714 sites are all left on purpose" after RM-1537 had fixed two of the three, and p135 said
+``tools/ddragon_mirror_refresh.py`` was in the baseline and "its entry leaves when that lane lands" after RM-1537
+had dropped that row. Each now points at ``_BASELINE``, and p128, p130 and p143 name the one row theirs holds. p130
+and p135 read their rule codes as qualifiers ("RET505", "PLR1714", "PLR0402"; "FURB188"), as p340 reads
+"naive-datetime", so "13 RET505 findings" and "15 FURB188 sites" are read and kept by name. Dated phrases kept by
+name: p127 "30 production sites" and "17 modules", p128 "12 production sites" and "11 modules", p130 "13 RET505
+findings" and "5 modules", p135 "15 FURB188 sites", "13 modules" and "7 modules", p143 "27 sites" and "17 files",
+p147 "23 sites" and "12 modules".
 """
 
 from __future__ import annotations
@@ -89,7 +103,15 @@ _SLICE4 = (
     "test_source_line_cites_ratchet_s144p100",
     "test_up007_union_annotation_zero_ratchet_s144p642",
 )
-_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4
+_SLICE5 = (
+    "test_plr1730_minmax_ratchet_s144p127",
+    "test_plr5501_collapsible_else_if_ratchet_s144p128",
+    "test_removeprefix_merged_branch_ratchet_s144p135",
+    "test_ret505_plr1714_plr0402_ratchet_s144p130",
+    "test_ternary_or_ratchet_s144p143",
+    "test_unused_unpack_ratchet_s144p147",
+)
+_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5
 
 
 def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) -> AssertionError | None:
@@ -255,3 +277,56 @@ def test_p642_docstring_names_the_row_its_baseline_holds() -> None:
     doc = module.__doc__ or ""
     for path in module._BASELINE:
         assert f"``{path}``" in doc, f"p642 does not name its baseline row {path}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "stale"),
+    [
+        ("test_plr5501_collapsible_else_if_ratchet_s144p128", "One site is left on purpose"),
+        ("test_plr5501_collapsible_else_if_ratchet_s144p128", "its single finding is the baseline"),
+        ("test_ret505_plr1714_plr0402_ratchet_s144p130", "One finding is left on purpose"),
+        ("test_ret505_plr1714_plr0402_ratchet_s144p130", "The three PLR1714 sites are all left on purpose"),
+        ("test_removeprefix_merged_branch_ratchet_s144p135", "its entry leaves when that lane lands"),
+    ],
+)
+def test_a_slice5_docstring_no_longer_restates_its_baseline(stem: str, stale: str) -> None:
+    # "One site is left" restated a one-row baseline; "The three PLR1714 sites" and the p135 entry outlived the rows
+    # RM-1537 fixed. "PLR1714" was no qualifier on the base, so no detector read the phrase; this pins it by text.
+    module = importlib.import_module(f"tests.{stem}")
+    assert stale not in " ".join((module.__doc__ or "").split()), f"{stem} still says {stale!r}"
+
+
+def test_p135_no_longer_holds_or_claims_the_ddragon_row() -> None:
+    module = importlib.import_module("tests.test_removeprefix_merged_branch_ratchet_s144p135")
+    assert "tools/ddragon_mirror_refresh.py" not in module._BASELINE
+    assert "RM-1537" in (module.__doc__ or ""), "p135 does not say which change dropped the ddragon row"
+
+
+@pytest.mark.parametrize(
+    "stem",
+    [
+        "test_plr5501_collapsible_else_if_ratchet_s144p128",
+        "test_ret505_plr1714_plr0402_ratchet_s144p130",
+        "test_ternary_or_ratchet_s144p143",
+    ],
+)
+def test_a_slice5_docstring_names_every_row_its_baseline_holds(stem: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert module._BASELINE, f"{stem} holds no baseline row, so this pin reads nothing"
+    doc = module.__doc__ or ""
+    for path in module._BASELINE:
+        assert f"``{path}``" in doc, f"{stem} does not name its baseline row {path}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "phrase"),
+    [
+        ("test_ret505_plr1714_plr0402_ratchet_s144p130", "2 PLR1714 sites"),
+        ("test_ret505_plr1714_plr0402_ratchet_s144p130", "4 RET505 findings"),
+        ("test_ret505_plr1714_plr0402_ratchet_s144p130", "one PLR0402 row"),
+        ("test_removeprefix_merged_branch_ratchet_s144p135", "3 FURB188 sites"),
+        ("test_removeprefix_merged_branch_ratchet_s144p135", "two FURB188 modules"),
+    ],
+)
+def test_a_rule_code_count_turns_its_guard_red(monkeypatch: pytest.MonkeyPatch, stem: str, phrase: str) -> None:
+    assert _run_guard(monkeypatch, stem, phrase) is not None, f"{stem} passed {phrase!r}"

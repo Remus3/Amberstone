@@ -5,7 +5,7 @@ production code carried 27 sites; 17 files hand-wrote ``value if value else fall
 ``value or fallback`` is the same expression (the condition and the chosen branch read the same name,
 so truthiness is tested once either way and no call is repeated).
 
-The baseline is the findings that stay, each for a named reason:
+``_BASELINE`` holds the findings that stay, each for a named reason:
 
 - ``app/_overlay_manager.py``: a frozen file (CLAUDE.md), not edited without operator approval.
 - (``tools/ddragon_mirror_refresh.py`` and ``tools/upstream_drift_check.py`` were held by another lane
@@ -16,8 +16,8 @@ The baseline is the findings that stay, each for a named reason:
   each site: the tested expression is a plain name, a subscript or an indexed list element, with no call
   and no side effect, so ``or`` is a pure rewrite, and the four moved to ``_FIXED``.)
 
-A baseline entry that stops offending fails ``test_baseline_is_exact`` until it is dropped; a new finding
-anywhere else fails ``test_no_new_findings``.
+An entry in ``_BASELINE`` that stops offending fails ``test_baseline_is_exact`` until it is dropped; a
+new finding anywhere else fails ``test_no_new_findings``.
 
 Scope: tracked ``.py`` files. ``tests/``, any ``*/tests/`` directory, ``agents/daemon_slayer`` and the
 ``agents/agent3_testing/suite`` test suite are out of scope. The run uses NO config (``--isolated``) so a
@@ -34,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -140,3 +141,25 @@ def test_rewrite_is_equivalent(value):
     """The premise of each fix: ``x or y`` returns the same object ``x if x else y`` does."""
     sentinel = object()
     assert (value if value else sentinel) is (value or sentinel)  # noqa: FURB110 - the pre-fix form is the premise under test
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 5: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-05 measurement's "27 sites", of which RM-1529 rewrote those in
+    "17 files" and baselined the rest; S144-P-508 and S144-P-593 later fixed all of the rest bar the row
+    ``_BASELINE`` holds.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("27 sites", "17 files"))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        (),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

@@ -13,8 +13,8 @@ Scope: production code. ``tests/``, ``agents/daemon_slayer`` (DS lane), the
 
 The ratchet runs ruff with NO config (``--isolated``) so a per-file-ignore cannot
 hide a finding, and keeps only tracked files. A new finding anywhere in scope, or
-a baseline file that offends more than it did, fails; a baseline entry that has
-stopped offending also fails until it is dropped, so the table only shrinks.
+a file in ``_BASELINE`` that offends more than it did, fails; an entry there that has
+stopped offending also fails until it is dropped, so ``_BASELINE`` only shrinks.
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -172,3 +173,24 @@ def test_max_keeps_the_old_nan_and_tie_behaviour():
     assert max(_NAN, 0.0) != max(_NAN, 0.0)  # NaN stays NaN, as `if nan < 0` left it
     assert str(max(-0.0, 0.0)) == "-0.0"
     assert type(max(2, 2.0)) is int and type(min(2.0, 2)) is float
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 5: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-05 measurement's "30 production sites" in "17 modules", all
+    rewritten by RM-1520 and so held by no row.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("30 production sites",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("17 modules",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

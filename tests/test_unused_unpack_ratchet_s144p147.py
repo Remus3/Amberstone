@@ -9,12 +9,12 @@ changes) and renames the dead names with a leading underscore, which is the sign
 to ruff that the value is deliberately discarded. It is behaviour-neutral: only a local name
 changes.
 
-The baseline is the findings that stay because someone else owns the file: the frozen
+``_BASELINE`` holds the findings that stay because someone else owns the file: the frozen
 ``app/_game_lifecycle.py`` (CLAUDE.md frozen list, no inline edit), the vendored fleet kit
 (byte-pinned to MAIN's MANIFEST) and ``docs/_rescore/aggregation_sweep.py`` (a pre-registered
-analysis script whose bytes are cited by the adjudication notes next to it). A baseline entry that
-stops offending fails ``test_baseline_is_exact`` until it is dropped; a new finding anywhere else
-fails ``test_no_new_findings``.
+analysis script whose bytes are cited by the adjudication notes next to it). An entry in
+``_BASELINE`` that stops offending fails ``test_baseline_is_exact`` until it is dropped; a new
+finding anywhere else fails ``test_no_new_findings``.
 
 Scope: production code. ``tests/``, ``tools/tests/``, ``agents/daemon_slayer``, the
 ``agents/agent3_testing/suite`` test suite and ``tools/ds_cross_eval`` are out of scope. The run
@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -136,3 +137,24 @@ def test_renaming_an_unpacked_name_keeps_the_arity_check():
     assert (ts, tg) == (1, 3)
     with pytest.raises(ValueError):
         ts, _cg, tg, _xp = (1, 2, 3)
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 5: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-05 measurement's "23 sites" in "12 modules", which RM-1533
+    fixed or left in ``_BASELINE``.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("23 sites",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("12 modules",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"
