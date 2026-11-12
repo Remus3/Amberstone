@@ -321,4 +321,5 @@ def test_id_map_torn_rewrite_keeps_loaded_map(champs_file):
 def test_id_map_path_is_the_ddragon_mirror():
     expected = (Path(rsc.__file__).resolve().parent.parent / "data" / "meta"
                 / "ddragon_champions.json")
-    assert rsc._DDRAGON_CHAMPIONS == expected
+    configured = rsc._DDRAGON_CHAMPIONS
+    assert configured == expected

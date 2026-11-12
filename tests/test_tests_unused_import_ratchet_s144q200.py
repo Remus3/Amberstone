@@ -20,7 +20,9 @@ scoped ratchet is the gate, the same shape as p108.
 drained three entries: tests/test_inbox_responder_mutants.py imports four autouse
 pytest fixtures from tests/test_inbox_responder_runner.py, which apply because
 they sit in the module namespace (no test names them as an argument), so it
-spells them ``name as name`` (F401 honours an explicit re-export);
+reads them in a module-level ``_AUTOUSE_FIXTURES`` tuple (S144-Q-237: its first
+spelling, ``name as name``, tripped ruff PLC0414, which
+tests/test_bug_class_lint_bundle_zero_ratchet_s144p319.py holds at zero);
 tests/phase2_smoke/test_snapshot_translation.py's import smoke check now asserts
 on every name it imports; tests/test_ascii_source_sweep.py drops an unused
 ``import pytest``.
@@ -113,8 +115,8 @@ def found() -> dict[str, int]:
 def test_no_unused_import_outside_the_baseline(found):
     new = {rel: n for rel, n in sorted(found.items()) if rel not in _BASELINE}
     assert not new, (
-        f"unused import in test code {new}: drop it (a deliberate re-export or fixture "
-        "import is spelled `name as name`)"
+        f"unused import in test code {new}: drop it (a deliberate fixture import is read "
+        "once, for instance in a module-level tuple; `name as name` trips ruff PLC0414)"
     )
 
 

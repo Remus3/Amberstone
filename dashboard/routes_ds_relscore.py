@@ -462,7 +462,7 @@ def _serve_ds_relscore(h) -> None:
 
         # The patch is read BEFORE the compute: an answer whose computation
         # straddles a flip is keyed by the older patch and misses afterwards.
-        key = (_cache_patch(),) + _cache_key(champion, mode, items, level)
+        key = (_cache_patch(), *_cache_key(champion, mode, items, level))
         now = time.time()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)

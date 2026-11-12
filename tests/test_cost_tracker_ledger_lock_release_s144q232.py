@@ -59,10 +59,18 @@ def test_a_raising_recovery_note_still_releases_the_lock(tmp_path, recording_loc
     assert fl.released == 1, "the lock acquired before the raise must be released"
 
 
-def test_a_raising_body_releases_the_lock_once(tmp_path, recording_lock):
-    with pytest.raises(ValueError), cost_tracker.ledger_file_lock(tmp_path) as held:
-        assert held is True
+def _raise_inside_the_lock(tmp_path, seen: list) -> None:
+    """The old multi-statement pytest.raises body, moved here whole (ruff PT012, S144-Q-237)."""
+    with cost_tracker.ledger_file_lock(tmp_path) as held:
+        seen.append(held)
         raise ValueError("body")
+
+
+def test_a_raising_body_releases_the_lock_once(tmp_path, recording_lock):
+    seen: list = []
+    with pytest.raises(ValueError, match="body"):
+        _raise_inside_the_lock(tmp_path, seen)
+    assert seen == [True], "the body ran with the lock held before it raised"
     (fl,) = recording_lock.made
     assert (fl.acquired, fl.released) == (1, 1)
 

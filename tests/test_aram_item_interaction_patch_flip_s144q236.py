@@ -126,7 +126,8 @@ def test_live_consumer_resolves_the_new_champion_after_flip(
 def test_rebuild_records_the_patch_with_the_object(tmp_path, monkeypatch):
     ds = _tree(tmp_path, monkeypatch)
     first = aii.champion_names_by_id()
-    assert aii._CHAMP_NAMES_BUILT == (_OLD, first)
+    built = aii._CHAMP_NAMES_BUILT
+    assert built == (_OLD, first)
     assert aii._CHAMP_NAMES_BUILT[1] is first
     _flip(ds, _NEW)
     second = aii.champion_names_by_id()

@@ -28,7 +28,6 @@ import json
 import logging
 import re
 import socket
-import threading
 import types
 from pathlib import Path
 

@@ -308,5 +308,5 @@ def test_fixing_the_last_with_as_site_passes_the_ceiling(monkeypatch) -> None:
     with pytest.raises(AssertionError, match="only commits and never closes"):
         test_with_as_connections_never_grow_past_the_ceiling()
     monkeypatch.setitem(globals(), "_measure", lambda: ({}, 10))
-    with pytest.raises(AssertionError, match="almost no sqlite3.connect"):
+    with pytest.raises(AssertionError, match=r"almost no sqlite3\.connect"):
         test_with_as_connections_never_grow_past_the_ceiling()
