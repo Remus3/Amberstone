@@ -45,7 +45,25 @@ consumer sweeps 20 (tier, mode) cells per refresh):
     `isinstance(x, float)` check, survives `float()`, reaches the grid, and
     `json.dumps` then re-emits a bare `NaN` token that a browser
     `JSON.parse` rejects - poisoning the WHOLE dashboard response, not one
-    row. `parse_constant` kills the class at the parse boundary.
+    row. `parse_constant` kills the three literals at the parse boundary,
+    and `parse_float` kills the fourth way in (S144-T-1238): an
+    out-of-range literal such as `1e400` is STANDARD JSON grammar, so
+    parse_constant never sees it, yet float() turns it into inf.
+  - NEVER RAISES ON A HOSTILE SHAPE (S144-T-1237). A deeply nested body
+    ("[" * N, far under the byte cap) makes json.loads raise
+    RecursionError - a RuntimeError, outside every except clause that only
+    named ValueError - so it escaped fetch_rows and was never
+    negative-cached. The parse site and the config read map it like any
+    other bad document.
+  - STRICT ENABLE FLAG (S144-T-1239). Only the JSON boolean `true` turns
+    the live fetch on; a string such as "false" is truthy in Python and
+    used to switch a third-party fetch ON in a config written to keep it
+    dark.
+  - NO ALIASED ROWS (S144-T-1240). The cache stores, and every call
+    returns, its OWN deep copy of the rows, so a caller editing a returned
+    row cannot rewrite the cache for the rest of the TTL. A row nested
+    deeper than `_MAX_ROW_DEPTH` is dropped at validation, so that recursive
+    copy can never raise RecursionError.
 
 Row contract (the `data` list the endpoint returns / the bench folds):
 each row is a metric-average record
@@ -54,9 +72,11 @@ each row is a metric-average record
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import http.client
 import json
+import math
 import threading
 import time
 import urllib.error
@@ -86,6 +106,10 @@ _NEG_TTL_S = 60.0
 # hundred rows of small numbers; 2 MiB is orders of magnitude of headroom.
 _MAX_BODY_BYTES = 2 * 1024 * 1024
 _READ_CHUNK_BYTES = 65536
+# Deepest container nesting a kept row may carry (the row dict itself is 1).
+# The row contract is flat scalars; the bound exists so the deep copy every
+# cache store and serve makes can never hit Python's recursion limit.
+_MAX_ROW_DEPTH = 16
 
 _VALID_TIERS = frozenset({
     "iron", "bronze", "silver", "gold", "platinum",
@@ -127,18 +151,25 @@ def _read_config() -> Optional[dict]:
     unconfigured state, not an error."""
     try:
         raw = json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
-    except (OSError, JSONDecodeError, ValueError):
+    except (OSError, JSONDecodeError, ValueError, RecursionError):
+        # RecursionError (S144-T-1237): a deeply nested document exhausts the
+        # C scanner's stack guard, and it is not a ValueError.
         return None
     return raw if isinstance(raw, dict) else None
 
 
 def _config_enabled(cfg: Optional[dict]) -> bool:
     """True only when a config is present, explicitly enabled, and carries a
-    non-empty endpoint. Anything else keeps the source dark (bench -> seed)."""
+    non-empty endpoint. Anything else keeps the source dark (bench -> seed).
+
+    "Explicitly enabled" means the JSON boolean `true` and nothing else
+    (S144-T-1239): `bool("false")` is True, so a truthiness test let a config
+    written as `"enabled": "false"` turn a third-party fetch ON."""
     if not isinstance(cfg, dict):
         return False
     endpoint = cfg.get("endpoint")
-    return bool(cfg.get("enabled")) and isinstance(endpoint, str) and bool(endpoint.strip())
+    return (cfg.get("enabled") is True and isinstance(endpoint, str)
+            and bool(endpoint.strip()))
 
 
 def _config_identity(cfg: Optional[dict]) -> str:
@@ -174,6 +205,20 @@ def _reject_non_finite(constant: str) -> float:
     isinstance/float check can wave it through and before json.dumps can
     re-emit a bare NaN token that a browser JSON.parse rejects."""
     raise RankTierSourceError(f"non-finite JSON constant in payload: {constant}")
+
+
+def _parse_finite_float(text: str) -> float:
+    """json.loads `parse_float` hook (S144-T-1238). parse_constant never fires
+    on an out-of-range literal such as 1e400 or -1e999 - that is standard JSON
+    grammar - but float() turns it into +/-inf, the exact class the parse
+    boundary exists to kill. Rejected with the same error, so the payload
+    fails soft and is negative-cached like a NaN literal. The message carries
+    only the literal's length: it is untrusted bytes of unbounded size."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise RankTierSourceError(
+            f"non-finite JSON number in payload ({len(text)}-char literal)")
+    return value
 
 
 def _build_url(endpoint: str, tier_param: str, tier: str, mode: str) -> str:
@@ -339,10 +384,13 @@ def _http_get_json(url: str, timeout_s: float = _TIMEOUT_S) -> dict:
     data = _UNSET
     detail = ""
     try:
-        data = loads(body, parse_constant=_reject_non_finite)
+        data = loads(body, parse_constant=_reject_non_finite,
+                     parse_float=_parse_finite_float)
     except RankTierSourceError:
         raise
-    except (JSONDecodeError, ValueError) as exc:
+    except (JSONDecodeError, ValueError, RecursionError) as exc:
+        # RecursionError (S144-T-1237): a deeply nested body is a bad document
+        # like any other, not a crash that escapes the never-raises boundary.
         detail = _redact(f"{type(exc).__name__}: {exc}", url)
     if data is _UNSET:                  # not `data is None`: null is valid JSON
         raise RankTierSourceError(f"{_safe_url(url)} bad JSON: {detail}")
@@ -352,17 +400,57 @@ def _http_get_json(url: str, timeout_s: float = _TIMEOUT_S) -> dict:
     return data
 
 
+def _nesting_within(value, limit: int) -> bool:
+    """True when `value` nests containers (dict / list) at most `limit` deep.
+
+    ITERATIVE on purpose: it guards the recursive copy.deepcopy in _copy_rows,
+    so it must not itself recurse. Linear in the payload, which the body cap
+    bounds."""
+    stack = [(value, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, dict):
+            children = node.values()
+        elif isinstance(node, list):
+            children = node
+        else:
+            continue
+        if depth > limit:
+            return False
+        stack.extend((child, depth + 1) for child in children)
+    return True
+
+
 def _validate_rows(raw: dict) -> list:
-    """Envelope -> the raw `data` metric-row list, keeping only dict rows.
-    Raises RankTierSourceError on a bad/empty envelope so the caller fails
-    soft (returns None)."""
+    """Envelope -> the raw `data` metric-row list, keeping only dict rows
+    nested at most `_MAX_ROW_DEPTH` containers deep. Raises
+    RankTierSourceError on a bad/empty envelope so the caller fails soft
+    (returns None).
+
+    The depth bound (S144-T-1240 follow-up): the C JSON scanner accepts a
+    value nested thousands deep, but copy.deepcopy (every cache store and
+    serve copies the rows) recurses in Python and raises RecursionError near
+    1000 levels - outside the never-raises boundary. A metric row is a FLAT
+    record, so a row nested past the bound is not a usable row and is dropped
+    like any other non-row."""
     rows = raw.get("data") if isinstance(raw, dict) else None
     if not isinstance(rows, list) or not rows:
         raise RankTierSourceError("payload.data empty or not a list")
-    out = [r for r in rows if isinstance(r, dict)]
+    out = [r for r in rows
+           if isinstance(r, dict) and _nesting_within(r, _MAX_ROW_DEPTH)]
     if not out:
         raise RankTierSourceError("payload yielded zero usable metric rows")
     return out
+
+
+def _copy_rows(rows: list) -> list:
+    """An independent copy of a row list (S144-T-1240). list() alone copies
+    the LIST, so every caller and the cache shared one set of row dicts and a
+    caller's edit rewrote the cached rows for the rest of the TTL. Deep, so a
+    nested value is not shared either. Safe to recurse: every row reaching the
+    cache passed _validate_rows, which bounds its nesting at _MAX_ROW_DEPTH
+    (the body cap bounds size, NOT depth)."""
+    return copy.deepcopy(rows)
 
 
 def _prune_locked(now: float) -> None:
@@ -383,7 +471,8 @@ def fetch_rows(
     failure (fail-soft). In-memory TTL cached, positively AND negatively, and
     keyed by the resolved endpoint identity so a config change is not served
     stale. Returns None immediately when unconfigured, so the bench
-    transparently falls back to the static seed. Never raises."""
+    transparently falls back to the static seed. Never raises. Every call
+    returns its own copy of the rows: editing it never touches the cache."""
     t = str(tier or "").strip().lower()
     m = str(mode or "").strip().upper()
     if t not in _VALID_TIERS or m not in _VALID_MODES:
@@ -399,7 +488,7 @@ def fetch_rows(
         with _lock:
             cached = _cache.get(ckey)
             if cached is not None and (now - cached[0]) < _TTL_S:
-                return list(cached[1])
+                return _copy_rows(cached[1])
             failed_at = _neg_cache.get(ckey)
             if failed_at is not None and (now - failed_at) < _NEG_TTL_S:
                 # Negative cache: the bench sweeps 20 cells per refresh, so a
@@ -425,8 +514,8 @@ def fetch_rows(
         now = _clock()
         _prune_locked(now)
         _neg_cache.pop(ckey, None)      # a success clears the failure memory
-        _cache[ckey] = (now, list(rows))
-    return list(rows)
+        _cache[ckey] = (now, _copy_rows(rows))
+    return _copy_rows(rows)
 
 
 def _reset_cache_for_tests() -> None:
