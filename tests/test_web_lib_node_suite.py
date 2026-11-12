@@ -92,7 +92,7 @@ def test_node_is_on_path():
 def test_tally_regex_reads_the_spec_reporter_summary():
     """The tally parser reads node's spec summary lines, so an empty parse cannot pass as green."""
     sample = "\u2139 tests 7\n\u2139 pass 6\n\u2139 fail 1\n# todo 0\n"
-    got = dict((k, int(v)) for k, v in _node_tap.TALLY.findall(sample))
+    got = {k: int(v) for k, v in _node_tap.TALLY.findall(sample)}
     assert got == {"tests": 7, "pass": 6, "fail": 1, "todo": 0}
 
 

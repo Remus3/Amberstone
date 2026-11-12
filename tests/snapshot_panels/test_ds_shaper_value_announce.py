@@ -87,7 +87,7 @@ def _value(page, field):
     return page.locator(f'{STRIP} .bm-shaper-axis[data-axis="{field}"] .bm-shaper-val').inner_text().strip()
 
 
-@pytest.fixture()
+@pytest.fixture
 def shaper(mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
     yield page, errors

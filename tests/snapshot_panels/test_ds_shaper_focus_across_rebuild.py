@@ -110,7 +110,7 @@ def _active(page):
     )
 
 
-@pytest.fixture()
+@pytest.fixture
 def shaper(mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
     yield page, errors

@@ -123,7 +123,7 @@ def shots(mock_server, pw_browser):
             for s in _VPS for lng in (False, True)}
 
 
-@pytest.mark.parametrize("long_names", (False, True),
+@pytest.mark.parametrize("long_names", [False, True],
                          ids=("fixture", "long"))
 @pytest.mark.parametrize("size", _VPS, ids=_IDS)
 def test_every_party_name_shows_whole(shots, size, long_names):

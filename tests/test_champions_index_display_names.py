@@ -28,7 +28,7 @@ _CHAMPS = {
 
 
 @pytest.fixture
-def _tree(tmp_path, monkeypatch):
+def tree(tmp_path, monkeypatch):
     meta = tmp_path / "data" / "meta"
     meta.mkdir(parents=True)
     (meta / "ddragon_champions.json").write_text(
@@ -38,9 +38,9 @@ def _tree(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_index_carries_name_by_id(_tree):
+def test_index_carries_name_by_id(tree):
     assert dp.cmd_champions_index(force=True) is True
-    out = json.loads((_tree / "web" / "data" / "champions_index.json")
+    out = json.loads((tree / "web" / "data" / "champions_index.json")
                      .read_text(encoding="utf-8"))
     assert out["nameById"] == {"Annie": "Annie", "Kaisa": "Kai'Sa",
                                "MonkeyKing": "Wukong"}
@@ -50,25 +50,25 @@ def test_index_carries_name_by_id(_tree):
                              "monkeyking": "MonkeyKing"}
 
 
-def test_a_missing_display_name_falls_back_to_the_id(_tree):
+def test_a_missing_display_name_falls_back_to_the_id(tree):
     doc = json.loads(json.dumps(_CHAMPS))
     doc["data"]["Annie"]["name"] = ""
-    (_tree / "data" / "meta" / "ddragon_champions.json").write_text(
+    (tree / "data" / "meta" / "ddragon_champions.json").write_text(
         json.dumps(doc), encoding="utf-8")
     assert dp.cmd_champions_index(force=True) is True
-    out = json.loads((_tree / "web" / "data" / "champions_index.json")
+    out = json.loads((tree / "web" / "data" / "champions_index.json")
                      .read_text(encoding="utf-8"))
     assert out["nameById"]["Annie"] == "Annie"
 
 
-def test_a_whitespace_or_absent_display_name_falls_back_to_the_id(_tree):
+def test_a_whitespace_or_absent_display_name_falls_back_to_the_id(tree):
     doc = json.loads(json.dumps(_CHAMPS))
     doc["data"]["Kaisa"]["name"] = "   "
     del doc["data"]["MonkeyKing"]["name"]
-    (_tree / "data" / "meta" / "ddragon_champions.json").write_text(
+    (tree / "data" / "meta" / "ddragon_champions.json").write_text(
         json.dumps(doc), encoding="utf-8")
     assert dp.cmd_champions_index(force=True) is True
-    out = json.loads((_tree / "web" / "data" / "champions_index.json")
+    out = json.loads((tree / "web" / "data" / "champions_index.json")
                      .read_text(encoding="utf-8"))
     assert out["nameById"]["Kaisa"] == "Kaisa"
     assert out["nameById"]["MonkeyKing"] == "MonkeyKing"

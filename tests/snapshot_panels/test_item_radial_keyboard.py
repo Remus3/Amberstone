@@ -142,7 +142,7 @@ def _open(pw_browser, mock_server, size=(1920, 920), query=""):
     return ctx, page, errors
 
 
-@pytest.fixture()
+@pytest.fixture
 def am(mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
     yield page, errors
