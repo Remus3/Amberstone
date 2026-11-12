@@ -66,7 +66,9 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .data_loader import DataSnapshot
@@ -167,6 +169,26 @@ def _coerce_item_set(item_set: Sequence[str | int]) -> Optional[Tuple[str, ...]]
         return None
 
 
+# Python's default int-string limit; int() of a Decimal past it is quadratic.
+_INT_DIGITS_CAP = sys.int_info.default_max_str_digits
+
+
+def _decimal_past_int_cap(level: object) -> float | None:
+    """+-inf for an exact Decimal too long for int(), else None (S144-D-613).
+
+    ``int(Decimal("1e10000000"))`` builds every digit and hangs (quadratic in
+    the exponent). An exact, finite, nonzero Decimal whose int would pass
+    4300 digits reads as the float it spells, as a digit string that long
+    already does; only exact, context-free Decimal methods are called. A
+    subclass, a non-finite or a zero Decimal is None.
+    """
+    if type(level) is not Decimal or not level.is_finite() or level.is_zero():
+        return None
+    if level.adjusted() < _INT_DIGITS_CAP:
+        return None
+    return float("-inf") if level.is_signed() else float("inf")
+
+
 def _coerce_level(level: int) -> Optional[int]:
     """Read one swept level as ``int(level)``, or None when it is not one.
 
@@ -179,6 +201,9 @@ def _coerce_level(level: int) -> Optional[int]:
     """
     if isinstance(level, bool):
         return None
+    huge = _decimal_past_int_cap(level)  # S144-D-613: never int() it
+    if huge is not None:
+        return _coerce_level(huge)
     try:
         return int(level)
     except (TypeError, ValueError, OverflowError):

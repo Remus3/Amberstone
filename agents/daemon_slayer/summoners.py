@@ -44,7 +44,9 @@ Contract: fail-soft (never raises; unknown spell -> 0.0). ASCII only.
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Callable, Dict, Optional
 
 __all__ = [
@@ -64,6 +66,26 @@ __all__ = [
 # Scaling helpers (pure, fail-soft) - mirror rune_procs._clamp_level / _lerp.
 # ---------------------------------------------------------------------------
 
+# Python's default int-string limit; int() of a Decimal past it is quadratic.
+_INT_DIGITS_CAP = sys.int_info.default_max_str_digits
+
+
+def _decimal_past_int_cap(level: object) -> float | None:
+    """+-inf for an exact Decimal too long for int(), else None (S144-D-613).
+
+    ``int(Decimal("1e10000000"))`` builds every digit and hangs (quadratic in
+    the exponent). An exact, finite, nonzero Decimal whose int would pass
+    4300 digits reads as the float it spells, as a digit string that long
+    already does; only exact, context-free Decimal methods are called. A
+    subclass, a non-finite or a zero Decimal is None.
+    """
+    if type(level) is not Decimal or not level.is_finite() or level.is_zero():
+        return None
+    if level.adjusted() < _INT_DIGITS_CAP:
+        return None
+    return float("-inf") if level.is_signed() else float("inf")
+
+
 def _clamp_level(level: float) -> int:
     """Clamp an incoming level to the League 1..18 band, integer (fail-soft).
 
@@ -74,6 +96,9 @@ def _clamp_level(level: float) -> int:
     "inf", "1e400") reads as the float it spells, as in
     ``enemy_runes._clamp_level``; it read 1.
     """
+    huge = _decimal_past_int_cap(level)  # S144-D-613: never int() it
+    if huge is not None:
+        return _clamp_level(huge)
     try:
         lvl = int(level)
     except OverflowError:
