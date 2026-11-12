@@ -297,7 +297,7 @@ def test_every_caller_passes_a_coerced_level():
     assert all(n > 0 for n in seen.values()), seen
 
 
-_RAW = '''
+_RAW = """
 from ._passive_resist_overrides import _value_at_level
 from ._passive_damage_overrides import _level_int
 from agents.daemon_slayer._passive_mitigation_overrides import _value_at_level as _abs_v
@@ -384,7 +384,7 @@ def good(level):
 def good_param(level):
     level = _level_int(level)
     return _value_at_level((1.0,), int(level), True)
-'''
+"""
 
 _BAD_CALLERS = ["raw_param", "raw_expr", "rebound", "unsafe_coercer",
                 "augmented", "keyword", "branch_only", "after_call", "walrus",

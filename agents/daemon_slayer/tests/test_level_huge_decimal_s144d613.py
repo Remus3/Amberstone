@@ -14,7 +14,9 @@ that long already does (``int()`` refuses the text, ``float()`` reads inf;
 S144-D-607). So each leaf answers it as it answers +-inf. Every other input is
 unchanged: a Decimal of 4300 digits or fewer, a zero Decimal of any exponent,
 ints, floats and text. S144-D-615 extended the rule to a Decimal subclass that
-keeps ``Decimal.__int__``.
+keeps ``Decimal.__int__``. S144-D-617 added the ``fight_report`` and
+``self_shred`` leaves: their public entry points hung on ``Decimal("1e10000000")``
+and turned ``Decimal("1e5000")`` into a 5001-digit level no ``str()`` can print.
 """
 
 from __future__ import annotations
@@ -41,9 +43,11 @@ from agents.daemon_slayer import _rune_resist_grants as rrg
 from agents.daemon_slayer import _rune_shield_grants as rsg
 from agents.daemon_slayer import combo
 from agents.daemon_slayer import enemy_runes as er
+from agents.daemon_slayer import fight_report as fr
 from agents.daemon_slayer import mana_sim
 from agents.daemon_slayer import rune_procs as rp
 from agents.daemon_slayer import scenario_matrix as sm
+from agents.daemon_slayer import self_shred as ss
 from agents.daemon_slayer import spike_markers as spk
 from agents.daemon_slayer import summoners as su
 
@@ -68,6 +72,9 @@ LEAVES = {
     "scenario_matrix": sm._coerce_level,
     "as_lock": pal._AS_LOCK_OVERRIDES["Jhin"].level_ad_fraction,
     "stacks_at_level": lambda level: rhg.stacks_at_level(_STACKS, level),
+    # S144-D-617: the fight_report / self_shred public entry points' leaves.
+    "fight_report": fr._coerce_level,
+    "self_shred": ss._coerce_level,
 }
 
 # The child builds the same table by name, so a hang is caught by its timeout
@@ -82,7 +89,8 @@ from agents.daemon_slayer import (
     _rune_flat_mitigation as rfm, _rune_health_grants as rhg,
     _rune_resist_grants as rrg, _rune_shield_grants as rsg, combo,
     enemy_runes as er, mana_sim, rune_procs as rp, scenario_matrix as sm,
-    spike_markers as spk, summoners as su,
+    spike_markers as spk, summoners as su, fight_report as fr,
+    self_shred as ss,
 )
 stacks = tuple(float(i) for i in range(1, 19))
 table = {
@@ -100,6 +108,7 @@ table = {
     "scenario_matrix": sm._coerce_level,
     "as_lock": pal._AS_LOCK_OVERRIDES["Jhin"].level_ad_fraction,
     "stacks_at_level": lambda level: rhg.stacks_at_level(stacks, level),
+    "fight_report": fr._coerce_level, "self_shred": ss._coerce_level,
 }
 fn = table[sys.argv[1]]
 out = []

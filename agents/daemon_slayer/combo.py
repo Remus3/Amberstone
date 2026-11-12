@@ -232,6 +232,11 @@ def _decimal_past_int_cap(level: object) -> float | None:
     a zero Decimal is None.
     """
     cls = type(level)
+    # S144-D-618: the plain level types skip the MRO walk; none owns
+    # Decimal.__int__, so each is None as before. ``is`` runs no metaclass
+    # ``__eq__``.
+    if cls is int or cls is float or cls is bool or cls is str:
+        return None
     if cls is not Decimal:
         try:
             mro = type.__dict__["__mro__"].__get__(cls)

@@ -48,7 +48,9 @@ string distinguishes percent ("% of target's armor", "%") from flat
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Optional
 
 from .abilities import AbilitiesNotFound, AbilitiesSnapshot, load_default
@@ -320,6 +322,71 @@ def _no_shred_result(
     )
 
 
+# Python's default int-string limit; int() of a Decimal past it is quadratic.
+_INT_DIGITS_CAP = sys.int_info.default_max_str_digits
+
+
+def _decimal_past_int_cap(level: object) -> float | None:
+    """+-inf for an exact Decimal too long for int(), else None (S144-D-613).
+
+    ``int(Decimal("1e10000000"))`` builds every digit and hangs (quadratic in
+    the exponent). An exact, finite, nonzero Decimal whose int would pass
+    4300 digits reads as the float it spells, as a digit string that long
+    already does; only exact, context-free Decimal methods are called.
+    S144-D-615: a subclass whose ``int()`` still runs ``Decimal.__int__``
+    hangs the same way, so it reads the same, through the UNBOUND methods (no
+    override is read). Its ``__int__`` owner is found as ``int()`` finds it,
+    in the real MRO's class dicts, so no metaclass hook runs. A subclass
+    whose ``__int__`` is not Decimal's, an unreadable class, a non-finite or
+    a zero Decimal is None.
+    """
+    cls = type(level)
+    # S144-D-618: the plain level types skip the MRO walk; none owns
+    # Decimal.__int__, so each is None as before. ``is`` runs no metaclass
+    # ``__eq__``.
+    if cls is int or cls is float or cls is bool or cls is str:
+        return None
+    if cls is not Decimal:
+        try:
+            mro = type.__dict__["__mro__"].__get__(cls)
+            dict_of = type.__dict__["__dict__"].__get__
+            owner = next(k for k in mro if "__int__" in dict_of(k))
+        except Exception:  # noqa: BLE001 - an unreadable class keeps int()
+            return None
+        if owner is not Decimal:
+            return None
+    if not Decimal.is_finite(level) or Decimal.is_zero(level):
+        return None
+    if Decimal.adjusted(level) < _INT_DIGITS_CAP:
+        return None
+    return float("-inf") if Decimal.is_signed(level) else float("inf")
+
+
+def _coerce_level(level) -> int:
+    """``int(level)`` floored at 1, fail-soft (S144-D-121 / S144-D-600).
+
+    +inf reads 18, -inf / NaN / junk / an overflow that does not compare to
+    0 read 1. S144-D-617: a Decimal too long for int() reads as its +-inf
+    instead of building every digit (hang) or leaving a level no ``str()``
+    can print.
+    """
+    huge = _decimal_past_int_cap(level)
+    if huge is not None:
+        level = huge
+    try:
+        lvl = int(level)
+    except OverflowError:
+        try:
+            lvl = 18 if level > 0 else 1
+        except Exception:  # noqa: BLE001 - a junk level reads 1
+            lvl = 1
+    except (TypeError, ValueError):
+        lvl = 1
+    if lvl < 1:
+        lvl = 1
+    return lvl
+
+
 def compute_self_shred_uplift(
     champion: str,
     level: int,
@@ -359,19 +426,7 @@ def compute_self_shred_uplift(
     R shred at ``_ult_rank_at_level`` (ranks at 6 / 11 / 16); an R shred
     before level 6 is not learned, so it is skipped with a note saying so.
     """
-    try:
-        lvl = int(level)
-    except OverflowError:
-        # S144-D-121: int(+-inf) raised out of this NEVER-raises surface;
-        # S144-D-600: an overflow that does not compare to 0 reads 1.
-        try:
-            lvl = 18 if level > 0 else 1
-        except Exception:  # noqa: BLE001 - a junk level reads 1
-            lvl = 1
-    except (TypeError, ValueError):
-        lvl = 1
-    if lvl < 1:
-        lvl = 1
+    lvl = _coerce_level(level)
     champ = str(champion or "").strip()
     if not champ:
         return _no_shred_result(

@@ -1,6 +1,6 @@
 """S144-D-616 - the per-module ``_decimal_past_int_cap`` copies never drift.
 
-S144-D-613 gave each of 17 DS level-leaf modules its own local copy of
+S144-D-613 gave each of 17 DS level-leaf modules (19 since S144-D-617) its own local copy of
 ``_decimal_past_int_cap`` (the registries stay import-pure, so there is no
 shared helper), and S144-D-615 had to change all 17 in step. Nothing pinned
 that: a fix landing in 16 copies would leave one leaf hanging while every
@@ -64,13 +64,13 @@ def _cap_bound(path: Path) -> bool:
 
 def test_helper_lives_in_exactly_the_leaf_modules():
     leaf_mods = _leaf_modules()
-    assert len(leaf_mods) == 17, sorted(leaf_mods)
+    assert len(leaf_mods) == 19, sorted(leaf_mods)
     assert set(_copies()) == leaf_mods
 
 
 def test_every_copy_is_the_same_code():
     dumps = {mod: ast.dump(fn) for mod, fn in _copies().items()}
-    assert len(dumps) == 17
+    assert len(dumps) == 19
     first = next(iter(dumps.values()))
     drifted = sorted(mod for mod, d in dumps.items() if d != first)
     assert drifted == [], drifted
@@ -86,7 +86,7 @@ def test_every_copy_reads_the_int_string_cap():
 def test_drift_is_detected():
     """The equality check is not vacuous: one changed constant is caught."""
     copies = _copies()
-    mod = sorted(copies)[0]
+    mod = min(copies)  # S144-D-620: FURB192 ratchet
     tree = ast.parse(ast.unparse(copies[mod]))
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and node.value == "inf":
