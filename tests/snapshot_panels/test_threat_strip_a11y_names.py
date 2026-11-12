@@ -27,6 +27,12 @@ The fetching tile drew its ring inside a second .threat-donut span, whose 4px
 margin made it 32px wide where every settled tile is 28; the ring now goes
 straight into the one wrap, so the row no longer shifts when the mix lands.
 
+S144-U-395 (s144 uiux cycle 390): the no-items, failed and fetching states
+were pinned for the Arena dashboard only. The overlay BUILD widget paints the
+same strip, so the Arena fixture is also rendered as the overlay
+(?overlay=1, 1920x1080) and held to the same tree, names and 28px tiles; the
+tile test checks its own row count instead of leaning on a sibling's.
+
 Renders are served through page routes so nothing leaves the box: champion
 squares answer a 1x1 PNG, /api/damage-mix answers one fixed mix, 400 for Zed
 and never for Thresh (held until the page closes). Soraka's items are emptied
@@ -218,6 +224,7 @@ _CASES = [
     pytest.param("arena", False, _ARENA_ROWS, id="arena-dashboard"),
     pytest.param("sr", False, _SR_ROWS, id="sr-dashboard"),
     pytest.param("sr", True, _SR_ROWS, id="sr-overlay"),
+    pytest.param("arena", True, _ARENA_ROWS, id="arena-overlay"),
 ]
 
 
@@ -271,11 +278,13 @@ def test_every_donut_names_itself_with_its_title_words(
 def test_every_donut_tile_is_28px_and_keeps_its_sigil(
         mode, overlay, rows, rendered, pw_browser, mock_server):
     """Every donut wrap is a 28x28 tile in every state (the fetching tile was
-    32 wide on the prior tree, red only in the Arena case, which holds one
+    32 wide on the prior tree, red only in the two Arena cases, which hold one
     fetch open); a placeholder still paints its sigil; and the THREATS eyebrow
     is still one visible line in the tree (the list takes no second name, so
     it is not hidden either)."""
     got = _get(rendered, pw_browser, mock_server, mode, overlay)
+    # Own count check: zip() alone would pass a strip that lost its last rows.
+    assert len(got["rows"]) == len(rows), got["rows"]
     for row, (_champ, donut) in zip(got["rows"], rows):
         assert (row["w"], row["h"]) == (28, 28), row
         if donut == "Damage mix: no items yet" or donut == "Damage mix: unavailable":
