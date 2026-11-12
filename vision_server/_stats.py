@@ -31,6 +31,7 @@ those mutations behind setters would just create indirection.
 from __future__ import annotations
 
 import collections
+import math
 import sys
 import threading
 import time
@@ -78,8 +79,32 @@ _log_ring = collections.deque(maxlen=80)
 _latency_ring = collections.deque(maxlen=60)
 
 
+def _count(value: object) -> int:
+    """A duration or a token count as a non-negative int, else 0.
+
+    s144 true-audit (S144-T-1123 / S144-T-1124): only an int or a finite
+    float is a count, never a bool, and a negative one is 0. The relay and
+    inference callers time with the WALL clock, so a clock step back during a
+    request handed in a negative duration that was subtracted from the
+    lifetime total; nan / inf poisoned the total for the life of the process
+    and made every later /stats body invalid JSON (NaN / Infinity); None or a
+    str raised TypeError out of a recorder that runs on error paths.
+    """
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value if value > 0 else 0
+    if isinstance(value, float) and math.isfinite(value) and value > 0:
+        return int(value)
+    return 0
+
+
 def _record(kind: str, ms: int, ok: bool = True, tokens: int = 0) -> None:
     ts = time.strftime("%H:%M:%S")
+    ms = _count(ms)
+    tokens = _count(tokens)
+    # S144-T-1125: the log carries the same bool the error counter reads.
+    ok = bool(ok)
     with _stats_lock:
         s = _stats.setdefault(kind, {"calls": 0, "errors": 0, "total_ms": 0})
         s["calls"] += 1
@@ -171,16 +196,41 @@ def note_ocr_stack_missing(exc: BaseException) -> None:
         )
 
 
+_MISSING = object()
+
+
+def _module_present(name: str) -> bool:
+    """True when ``name`` is imported or can be found on the import path.
+
+    s144 true-audit (S144-T-1126): ``importlib.util.find_spec`` raises
+    ValueError for a module already in sys.modules whose ``__spec__`` is None,
+    which took /stats down. An imported module is present, a None entry (an
+    import that is blocked) is absent, and a finder error reads as absent.
+    """
+    import importlib.util
+    mod = sys.modules.get(name, _MISSING)
+    if mod is None:
+        return False
+    if mod is not _MISSING:
+        return True
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError, OSError):
+        return False
+
+
 def ocr_stack_ok() -> bool:
     """True when pytesseract and PIL are importable and no import has failed."""
-    import importlib.util
     if _ocr_stack_error:
         return False
-    return all(importlib.util.find_spec(m) is not None
-               for m in ("pytesseract", "PIL"))
+    return all(_module_present(m) for m in ("pytesseract", "PIL"))
 
 
 def get_stats() -> dict:
+    # S144-T-1126: the capability reads (a sys.path scan in ocr_stack_ok) run
+    # BEFORE the lock, so no recorder on a request thread waits on them.
+    key_ok = api_key_present()
+    ocr_ok = ocr_stack_ok()
     with _stats_lock:
         stats_copy = {k: dict(v) for k, v in _stats.items()}
         skip_copy = dict(_capture_skips)
@@ -199,6 +249,6 @@ def get_stats() -> dict:
             "python":       sys.version.split()[0],
             "vision_model": VISION_MODEL,
             "coach_model":  COACH_MODEL,
-            "api_key_ok":   api_key_present(),
-            "ocr_stack_ok": ocr_stack_ok(),
+            "api_key_ok":   key_ok,
+            "ocr_stack_ok": ocr_ok,
         }
