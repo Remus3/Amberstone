@@ -73,17 +73,32 @@ TIER_ODDS_SET14 = {
 TIER_ODDS_BY_SET = {14: TIER_ODDS_SET14, 18: TIER_ODDS}
 
 
+def _set_id(set_number):
+    """The set id the set-keyed accessors below read (S144-T-1042/1043).
+
+    None -> the lane's resolved set (tft/tft_set.py resolve_set). An explicit
+    value -> tft/tft_set.py parse_set_id, the lane's one set-id reader (18,
+    "18", "TFTSet18" -> 18), or None when it is no set id: a float, a bool, a
+    container, an out-of-range int. An explicit bad value never falls back
+    to the resolved set and never raises (the raw value used to be hashed
+    as a dict key: a list raised TypeError, and 18.0 read as Set 18).
+    """
+    from tft import tft_set
+    if set_number is None:
+        return tft_set.resolve_set()
+    return tft_set.parse_set_id(set_number)
+
+
 def tier_odds_for_set(set_number=None):
     """TIER_ODDS for a TFT set, or None when RC has no table for it.
 
     set_number defaults to the lane's resolved set (tft/tft_set.py
     resolve_set: live set noted from the LCU or game data, RC_TFT_SET, then
-    the newest ingested set). Set 17 comes from tft/tft_pbe_data.py. No other
-    set's table is ever borrowed.
+    the newest ingested set); an explicit value is read by _set_id. Set 17
+    comes from tft/tft_pbe_data.py. No other set's table is ever borrowed.
+    An explicit set_number never raises.
     """
-    if set_number is None:
-        from tft import tft_set
-        set_number = tft_set.resolve_set()
+    set_number = _set_id(set_number)
     if set_number in TIER_ODDS_BY_SET:
         return TIER_ODDS_BY_SET[set_number]
     from tft import tft_pbe_data
@@ -98,10 +113,8 @@ def odds_level_verified(level, set_number=None) -> bool:
     other set's table, and Set 18's L1-L3 / L10-L11, is unverified."""
     if isinstance(level, bool) or not isinstance(level, int):
         return False
-    if set_number is None:
-        from tft import tft_set
-        set_number = tft_set.resolve_set()
-    return set_number == CONSTANTS_SET and level in TIER_ODDS_VERIFIED_LEVELS
+    return (_set_id(set_number) == CONSTANTS_SET
+            and level in TIER_ODDS_VERIFIED_LEVELS)
 
 
 # Pool sizes per cost and units in the pool per cost, Set 18 (S156): the game's
@@ -157,23 +170,25 @@ XP_TO_NEXT_BY_SET = {14: XP_TO_LEVEL, 17: XP_TO_LEVEL, 18: XP_TO_NEXT_SET18}
 
 def xp_table_verified(set_number) -> bool:
     """True only for a set whose XP table was read off the HUD level box
-    (Set 18, S134). Set 14 / 17 keep the transcription, never client-read."""
-    return set_number == CONSTANTS_SET
+    (Set 18, S134). Set 14 / 17 keep the transcription, never client-read.
+    The set id is read by tft/tft_set.py parse_set_id; None (no set) is
+    False, never the resolved set (tests/test_tft_set18_pools_s156.py)."""
+    from tft import tft_set
+    return tft_set.parse_set_id(set_number) == CONSTANTS_SET
 
 
 def xp_to_next_level(level, set_number=None):
     """XP needed at ``level`` to reach ``level + 1`` in a TFT set, or None.
 
     set_number defaults to the lane's resolved set (tft/tft_set.py
-    resolve_set). None for a set with no table and for a level the set's
-    table does not carry; never another set's row.
+    resolve_set); an explicit value is read by _set_id. None for a value
+    that is no set id, a set with no table and a level the set's table does
+    not carry; never another set's row. An explicit set_number never
+    raises.
     """
     if isinstance(level, bool) or not isinstance(level, int):
         return None
-    if set_number is None:
-        from tft import tft_set
-        set_number = tft_set.resolve_set()
-    table = XP_TO_NEXT_BY_SET.get(set_number)
+    table = XP_TO_NEXT_BY_SET.get(_set_id(set_number))
     if table is None:
         return None
     return table.get(level)
