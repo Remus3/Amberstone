@@ -520,8 +520,16 @@ footer .prefs-chip:hover { color: var(--text); }
 /* Auto-promotion banner - appears when manual view is set but a game
  * event wants to switch (ChampSelect / InProgress). */
 .view-banner {
-  position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
-  background: var(--gold-soft); color: var(--clock);
+  /* S144-U-356: absolute in .header-row-1 (its positioned anchor), 8px
+   * under the row, whatever its wrapped height. It was fixed at top: 12px,
+   * ON the row, covering #view-trigger at 1280 and narrower and the
+   * game-time / CS / vision pills at 1920 on Active Match. */
+  position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%);
+  /* S144-U-356: --gold-soft is an 18% tint; it now lies over page content,
+   * so it is laid over an opaque --canvas, the header fill it composited
+   * on before (same colour, nothing shows through). */
+  background: linear-gradient(var(--gold-soft), var(--gold-soft)), var(--canvas);
+  color: var(--clock);
   border: 1px solid var(--clock); border-radius: var(--radius-sm);
   /* S144-U-349: the banner is a .header-row-1 child, so that row's
    * `> * { height: 43px }` pinned it shorter than its --hit-min buttons;
