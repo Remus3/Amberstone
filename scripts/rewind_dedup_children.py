@@ -21,7 +21,12 @@ rows are NOT proof: measured 2026-09-20, 2952 clean matches carry them
 legitimately (e.g. two potions bought in the same tick), so a blind
 exact-row dedup of timeline_events would destroy real data.
 
-What --apply does, per affected match, in ONE transaction:
+A --db that is missing or is not a file exits 2; a file SQLite cannot read
+as the rewind schema (not a database, tables absent) exits 1. Both modes
+print one ERROR line to stderr and never a traceback.
+
+What --apply does, for ALL affected matches in ONE transaction (one commit
+after the last match; an error on any match rolls every match back):
   * participants, teams, timeline_frames: deletes rows that are EXACT
     duplicates of an earlier row (every column except ``id`` equal),
     keeping the lowest id. Safe because each of these carries a per-write
@@ -75,8 +80,15 @@ EXACT_DEDUP_TABLES = ("participants", "teams", "timeline_frames")
 REFETCH_REASON = "dedup: duplicated timeline rows, canonical re-fetch"
 
 
+def _quote_ident(name: str) -> str:
+    """SQL identifier quoting: column names come from PRAGMA table_info, so a
+    later ALTER TABLE may add one that is a keyword or holds a space."""
+    return '"' + name.replace('"', '""') + '"'
+
+
 def _cols(conn: sqlite3.Connection, table: str) -> list[str]:
-    return [r[1] for r in conn.execute(f"PRAGMA table_info({table})")
+    """Every column of ``table`` except ``id``, each quoted for splicing."""
+    return [_quote_ident(r[1]) for r in conn.execute(f"PRAGMA table_info({table})")
             if r[1] != "id"]
 
 
@@ -110,8 +122,12 @@ def _event_deletions(conn: sqlite3.Connection, match_id: str
     (None, rows) when the copy count cannot be established safely."""
     total = conn.execute("SELECT COUNT(*) FROM timeline_events WHERE match_id=?",
                          (match_id,)).fetchone()[0]
+    if not total:
+        # Nothing to plan. Without this, a frame-duplicated match with no
+        # event rows read gcd 0 != k and was reported "copy count ambiguous".
+        return [], 0
     k = _timeline_copies(conn, match_id)
-    if k is None or (k == 0 and total):
+    if k is None or k == 0:
         return None, total
     if k <= 1:
         return [], total
@@ -163,9 +179,7 @@ def scan(conn: sqlite3.Connection) -> list[dict]:
             "frames": _counts(conn, "timeline_frames", mid),
         }
         doomed, kept = _event_deletions(conn, mid)
-        total = conn.execute("SELECT COUNT(*) FROM timeline_events WHERE match_id=?",
-                             (mid,)).fetchone()[0]
-        entry["events"] = (total, kept)
+        entry["events"] = (kept + len(doomed or ()), kept)
         entry["events_skipped"] = doomed is None
         entry["timeline_duplicated"] = entry["frames"][0] > entry["frames"][1]
         report.append(entry)
@@ -216,25 +230,33 @@ def _print(report: list[dict], after: dict[str, dict] | None = None) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--db", default=str(rc.DB_PATH),
-                        help="Path to rewind_history.db (default: data/)")
+                        help="Path to rewind_history.db "
+                             "(default: data/rewind_history.db)")
     parser.add_argument("--apply", action="store_true",
                         help="Write the dedup (default is a read-only dry run)")
     args = parser.parse_args(argv)
 
     db = Path(args.db)
-    if not db.exists():
-        print(f"ERROR: no database at {db}")
+    if not db.is_file():
+        print(f"ERROR: no database at {db}", file=sys.stderr)
         return 2
 
     if not args.apply:
-        conn = rc.open_db_readonly(db)
         try:
-            _print(scan(conn))
-        finally:
-            conn.close()
+            conn = rc.open_db_readonly(db)
+            try:
+                report = scan(conn)
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            print(f"ERROR: dry run failed, nothing written: {exc}", file=sys.stderr)
+            return 1
+        _print(report)
         print("dry run: nothing written (pass --apply to write)")
         return 0
 
+    # Opening an existing file is lazy: a bad file surfaces at the first
+    # query below, inside the try, as the rolled-back ERROR line.
     conn = sqlite3.connect(str(db))
     try:
         report = scan(conn)
@@ -252,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
             after[mid]["queued"] = mid in queued
     except sqlite3.Error as exc:
         conn.rollback()
-        print(f"ERROR: dedup failed, rolled back: {exc}")
+        print(f"ERROR: dedup failed, rolled back: {exc}", file=sys.stderr)
         return 1
     finally:
         conn.close()
