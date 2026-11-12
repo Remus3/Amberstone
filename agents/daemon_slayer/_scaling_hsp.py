@@ -94,16 +94,22 @@ uncovered, each pinned by a test). Three separate reason classes:
 
 FAIL-SOFT, mirroring ``_hsp_amp`` / ``_rune_hsp_amp``: an empty / None /
 non-iterable inventory, unknown ids, a missing snapshot, or any load failure
-returns 0.0. The seam caller gates on a DEFAULT-OFF flag, so a 0.0 return keeps
-its output byte-identical.
+returns 0.0 (a bare str / int id, never bool, is one item, as at the
+``_hsp_amp`` seam). A load failure is logged once per patch, exception class
+only. The seam caller gates on a DEFAULT-OFF flag, so a 0.0 return keeps its
+output byte-identical.
 """
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 from pathlib import Path
-from typing import Iterable, Optional
+from types import MappingProxyType
+from typing import Iterable, Mapping, Optional
+
+_log = logging.getLogger(__name__)
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_DATA_ROOT = _REPO_ROOT / "data" / "daemon_slayer"
@@ -174,10 +180,24 @@ _BASE_MANA_REGEN_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*%\s*Base Mana Regen", re.IGNORECASE
 )
 
-_regen_table_cache: dict[str, dict[str, float]] = {}
+# patch -> READ-ONLY view of the parsed table (S144-T-987). The view, not the
+# dict, is what callers receive, so no caller can poison the per-process cache
+# that every later DS request reads. Only SUCCESSFUL loads are cached: a failed
+# load is retried on the next call, so repairing the snapshot recovers without
+# a DS restart (S144-T-991).
+_regen_table_cache: dict[str, Mapping[str, float]] = {}
+# Patches whose load failure has already been logged once (S144-T-991).
+_warned_load_failures: set[str] = set()
+_EMPTY_TABLE: Mapping[str, float] = MappingProxyType({})
 
 
 def _resolve_patch(patch: Optional[str]) -> Optional[str]:
+    # A TRUTHY non-str patch is not a patch (S144-T-989): a list / dict / set
+    # raised TypeError on the cache lookup, and an int / float / bytes / True
+    # names no snapshot directory. A FALSY patch (None, "", and - unchanged
+    # from before - 0 / False) still falls back to current.txt.
+    if patch and not isinstance(patch, str):
+        return None
     if patch:
         return patch
     try:
@@ -187,9 +207,29 @@ def _resolve_patch(patch: Optional[str]) -> Optional[str]:
     return text or None
 
 
+def _warn_load_failure(patch: str, exc: BaseException) -> None:
+    """Log ONE warning per patch for a failed load.
+
+    The message carries the resolved patch string (the caller's argument, or
+    the ``current.txt`` pointer when none was given) and the exception CLASS
+    name only - never the exception text or repr (an OSError's names the
+    on-disk path, a UnicodeDecodeError's carries the file bytes) and never any
+    other file content.
+    """
+    if patch in _warned_load_failures:
+        return
+    _warned_load_failures.add(patch)
+    _log.warning(
+        "scaling-HSP regen table for patch %s failed to load (%s); "
+        "the scaling-HSP lane reads 0.0 until it loads",
+        patch,
+        type(exc).__name__,
+    )
+
+
 def load_base_mana_regen_pct_table(
     patch: Optional[str] = None,
-) -> dict[str, float]:
+) -> Mapping[str, float]:
     """Per-item PRINTED base mana regen percent, parsed from DDragon (cached).
 
     Scoped to the ``<stats>`` block of ``description`` because DDragon exposes no
@@ -198,36 +238,58 @@ def load_base_mana_regen_pct_table(
     printed regen line are absent from the table rather than stored as 0.0, so a
     caller's ``.get(iid, 0.0)`` and a membership test agree.
 
-    Returns ``{}`` on any load or parse failure - the caller is fail-soft.
+    The return value is a READ-ONLY mapping (``types.MappingProxyType``) over
+    the cached table - the same object on every call for one patch - so a
+    caller cannot mutate the cache (S144-T-987).
+
+    One malformed row (a non-dict entry, a non-str ``description``, a printed
+    value too large for a finite float) is skipped on its own and never empties
+    the rest of the table (S144-T-988 / S144-T-990).
+
+    A falsy ``patch`` (None, "", 0, False) reads the ``current.txt`` pointer.
+    Returns an empty mapping when ``patch`` is a truthy non-str value
+    (S144-T-989), when a falsy ``patch`` finds no readable ``current.txt``, and
+    on any load failure (missing or corrupt ``items.json``) - the caller is
+    fail-soft. A load failure is logged once per patch (exception class only)
+    and is NOT cached (S144-T-991).
     """
     resolved = _resolve_patch(patch)
     if resolved is None:
-        return {}
+        return _EMPTY_TABLE
     cached = _regen_table_cache.get(resolved)
     if cached is not None:
         return cached
-    table: dict[str, float] = {}
     try:
         path = _DEFAULT_DATA_ROOT / resolved / "items.json"
         doc = json.loads(path.read_text(encoding="utf-8"))
-        entries = doc.get("data") if isinstance(doc, dict) else None
-        if not isinstance(entries, dict):
-            return {}
-        for iid, entry in entries.items():
-            if not isinstance(entry, dict):
-                continue
-            block = _STATS_BLOCK_RE.search(entry.get("description") or "")
-            if block is None:
-                continue
-            printed = _WS_RE.sub(" ", _TAG_RE.sub(" ", block.group(1)))
-            found = _BASE_MANA_REGEN_RE.search(printed)
-            if found is None:
-                continue
-            table[str(iid)] = float(found.group(1))
-    except Exception:
-        return {}
-    _regen_table_cache[resolved] = table
-    return table
+    except Exception as exc:
+        _warn_load_failure(resolved, exc)
+        return _EMPTY_TABLE
+    entries = doc.get("data") if isinstance(doc, dict) else None
+    if not isinstance(entries, dict):
+        _warn_load_failure(resolved, TypeError("items.json carries no data object"))
+        return _EMPTY_TABLE
+    table: dict[str, float] = {}
+    for iid, entry in entries.items():
+        if not isinstance(entry, dict):
+            continue
+        description = entry.get("description")
+        if not isinstance(description, str):
+            continue
+        block = _STATS_BLOCK_RE.search(description)
+        if block is None:
+            continue
+        printed = _WS_RE.sub(" ", _TAG_RE.sub(" ", block.group(1)))
+        found = _BASE_MANA_REGEN_RE.search(printed)
+        if found is None:
+            continue
+        value = float(found.group(1))
+        if not math.isfinite(value):
+            continue
+        table[str(iid)] = value
+    view: Mapping[str, float] = MappingProxyType(table)
+    _regen_table_cache[resolved] = view
+    return view
 
 
 def sum_scaling_hsp_pct(
@@ -247,9 +309,18 @@ def sum_scaling_hsp_pct(
     a synthetic inventory listing two must not double-credit that one pool - the
     ``_item_mana_health`` Awe rationale.
 
-    Returns 0.0 on an empty / None / non-iterable inventory, on an inventory
-    with no armed item, on a sub-one-step regen total, or on any load failure.
+    A bare ``str`` or ``int`` id (never ``bool``) is ONE item, matching the
+    ``_hsp_amp.sum_wielder_hsp_pct`` seam (S144-D-137): a bare ``"6621"`` was
+    read character by character and a bare ``6621`` raised (S144-T-992).
+
+    Returns 0.0 on an empty / None / other non-iterable inventory, on an
+    inventory with no armed item, on a sub-one-step regen total, or on any load
+    failure.
     """
+    if isinstance(item_ids, str) or (
+        isinstance(item_ids, int) and not isinstance(item_ids, bool)
+    ):
+        item_ids = (item_ids,)
     try:
         if not item_ids:
             return 0.0
