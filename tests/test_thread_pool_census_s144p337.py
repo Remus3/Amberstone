@@ -28,7 +28,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import COUNT, NOT_AFTER_DIGIT_COMMA, beyond_kept, running_counts, stale_counts
+from tests._census_doc_counts import COUNT, END, NOT_AFTER_DIGIT_COMMA, beyond_kept, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
@@ -46,9 +46,11 @@ def _pool_counts(doc: str) -> list[str]:
 
     Kept private on purpose (S144-Q-196): any five words may sit between the count and "pools", wider than the
     named-qualifier slot of the shared ``local_counts``, so moving it there would narrow it. Like the shared readers it
-    reads no count right after a digit and a comma (S144-Q-208: "1,2 pools" read "2 pools").
+    reads no count right after a digit and a comma (S144-Q-208: "1,2 pools" read "2 pools"), no count right after a
+    word character, a dot or a hyphen, and no "pools" that heads a "-" or ":" compound (S144-Q-209: "1.2 pools" read
+    "2 pools" and "two pools-wide" read "two pools").
     """
-    return re.findall(rf"(?<![\w-]){NOT_AFTER_DIGIT_COMMA}(?i:{COUNT})(?:\s+\S+){{0,5}}?\s+\W*(?i:pools)\b", doc)
+    return re.findall(rf"(?<![\w.-]){NOT_AFTER_DIGIT_COMMA}(?i:{COUNT})(?:\s+\S+){{0,5}}?\s+\W*(?i:pools){END}", doc)
 
 
 def _is_pool_call(node: ast.AST) -> bool:
@@ -182,10 +184,10 @@ def test_the_pool_count_pin_reads_any_case_and_any_word_between() -> None:
     The slice-5 pin read "pools" lower case only and allowed only words of letters, digits, underscores and hyphens
     between the count and the noun, so "Two Pools" and "two ``with`` pools" (a backticked word in between) passed. Now
     the noun is read case-insensitively, may sit in backticks, and any non-space word may sit between. Named blind
-    spots that still pass: a count spelled outside the shared word list ("a pair of pools", "both pools"), and a count
-    more than five words before the noun. Known over-reach, failing closed (the guard goes red, never silently green):
-    a between-word may carry punctuation, so a match can span a sentence break ("3 modules. The pools") or a
-    parenthesis ("one (pools)"); reword such prose rather than widen the kept list.
+    spot that still passes: a count more than five words before the noun (the pair words "both" and "a pair of" are
+    read since S144-Q-205 put them in the shared ``COUNT``; S144-Q-209). Known over-reach, failing closed (the guard
+    goes red, never silently green): a between-word may carry punctuation, so a match can span a sentence break ("3
+    modules. The pools") or a parenthesis ("one (pools)"); reword such prose rather than widen the kept list.
     """
     caught = (
         "Two Pools are owned.",
