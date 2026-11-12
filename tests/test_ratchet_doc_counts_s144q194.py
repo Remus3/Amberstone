@@ -86,15 +86,27 @@ modules in the baseline" and "their four SIM300 rows", p594 "the baseline is EMP
 one baseline row below", "one PLW1510 and one PLW0108 finding" and "the set only shrinks" of a dict. Each now points
 at ``_BASELINE``, and p171, p240, p528 and p601 name every row theirs holds. p171, p240, p528 and p601 read their
 rule codes as qualifiers, as p130 does, so "four SIM300 rows" and "one PLW0108 finding" are read. Dated phrases kept
-by name: p171 "10 findings" and "8 modules", p240 "12 rows" (PLR1730's rows, a rule it does not hold), p528 "14
+by name: p171 "11 findings" and "8 modules", p240 "12 rows" (PLR1730's rows, a rule it does not hold), p528 "14
 findings" and "9 files", p594 "ten sites" and "six files", p601 "four findings" and "three modules".
+
+S144-Q-217 corrects two slice-7 docstrings whose words disagreed with their own data. p171 dated "10 findings in 8
+modules" over a per-rule breakdown that sums to 11; re-measured 2026-11-12 at the RM-1688 base (the parent of the
+commit that added p171) with the docstring's own ruff command, the tree held 11 findings in 8 modules: RM-1688 fixed
+ten in seven modules and kept the launcher-owned PT013 in ``_BASELINE``, so the old phrase mixed the fixed count
+with the total module count. p601 said "None of the three is selected" beside a ``_RULES`` of four (PLW0108 is held
+for its baseline row only). The checks below read the breakdown, the named modules and ``_RULES`` against ruff.toml,
+not the prose.
 """
 
 from __future__ import annotations
 
 import importlib
+import re
+import tomllib
 
 import pytest
+
+from tests._repo_walk import REPO_ROOT
 
 _GUARD = "test_the_docstring_restates_no_count_of_the_baseline"
 _SLICE1 = (
@@ -500,7 +512,7 @@ def test_a_slice7_rule_code_count_turns_its_guard_red(monkeypatch: pytest.Monkey
 @pytest.mark.parametrize(
     ("stem", "dated"),
     [
-        ("test_pytest_idiom_ratchet_s144p171", "10 findings"),
+        ("test_pytest_idiom_ratchet_s144p171", "11 findings"),
         ("test_pytest_idiom_ratchet_s144p171", "8 modules"),
         ("test_docindent_pathdot_yoda_ratchet_s144p240", "12 rows"),
         ("test_pth202_pth108_ratchet_s144p528", "14 findings"),
@@ -515,3 +527,31 @@ def test_a_slice7_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPa
     module = importlib.import_module(f"tests.{stem}")
     assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
     assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
+
+
+def test_s144q217_p171_breakdown_sums_to_its_dated_total_and_names_as_many_modules() -> None:
+    """S144-Q-217: p171's per-rule bullets add up to its dated finding count, and its named modules to its module count."""
+    module = importlib.import_module("tests.test_pytest_idiom_ratchet_s144p171")
+    doc = " ".join((module.__doc__ or "").split())
+    total = re.search(r"(\d+) findings in (\d+) modules", doc)
+    assert total, "p171 no longer dates its measurement as '<n> findings in <m> modules'"
+    parts = dict(re.findall(r"- ([A-Z]+\d+) \((\d+)\)", doc))
+    assert set(parts) == set(module._RULES), f"the bullets name {sorted(parts)}, the ratchet holds {module._RULES}"
+    assert sum(map(int, parts.values())) == int(total.group(1)), f"bullets {parts} vs dated {total.group(0)!r}"
+    named = set(re.findall(r"(?:tests|agents)/[\w/]+\.py", doc))
+    assert len(named) == int(total.group(2)), f"{sorted(named)} vs dated {total.group(0)!r}"
+    assert set(module._BASELINE) <= named, "the baseline row is not one of the measured modules"
+
+
+def test_s144q217_p601_names_every_rule_it_holds_as_unselected() -> None:
+    """S144-Q-217: p601's "None of the ... is selected" sentence covers every rule in ``_RULES``, and ruff.toml agrees."""
+    module = importlib.import_module("tests.test_agent3_suite_singleton_ratchet_s144p601")
+    doc = " ".join((module.__doc__ or "").split())
+    sentence = re.search(r"None of [^.]*? is selected by ruff\.toml", doc)
+    assert sentence, "p601 no longer says which rules ruff.toml leaves unselected"
+    missing = [rule for rule in module._RULES if rule not in sentence.group(0)]
+    assert not missing, f"p601's unselected-rules sentence omits {missing}: {sentence.group(0)!r}"
+    with (REPO_ROOT / "ruff.toml").open("rb") as fh:
+        select = tomllib.load(fh)["lint"]["select"]
+    selected = [rule for rule in module._RULES if any(rule.startswith(prefix) for prefix in select)]
+    assert not selected, f"ruff.toml selects {selected}, so the docstring's claim is false"

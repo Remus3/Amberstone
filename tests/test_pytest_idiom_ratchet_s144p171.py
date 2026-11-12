@@ -1,7 +1,9 @@
 """RM-1688 - ruff PT017, COM819 and PT013 are held in the test code at a ``_BASELINE`` that only shrinks.
 
 None of the three is selected by ruff.toml. Measured 2026-11-05 with
-``ruff check --isolated --line-length 120`` (target py39) over the tracked test code: 10 findings in 8 modules.
+``ruff check --isolated --line-length 120`` (target py39) over the tracked test code: 11 findings in 8 modules
+(re-measured 2026-11-12 at the RM-1688 base, S144-Q-217). RM-1688 fixed every one outside the launcher-owned row
+``_BASELINE`` holds, named in the PT013 bullet below.
 
 - PT017 (7): an ``assert`` on the caught exception inside an ``except`` block, written as the
   ``try: call(); except X as e: assert ...; else: raise AssertionError`` shape (tests/test_cohort_baseline.py x2,
@@ -167,8 +169,9 @@ _DOC_QUALIFIERS = ("production", "test", "PT017", "COM819", "PT013")
 def test_the_docstring_restates_no_count_of_the_baseline() -> None:
     """S144-Q-194 slice 7: the docstring names ``_BASELINE`` and restates no count of it.
 
-    The counts it keeps are dated: the 2026-11-05 measurement's "10 findings" in "8 modules", fixed by RM-1688 bar
-    the row ``_BASELINE`` holds. The rule codes are read as qualifiers, so "2 PT013 findings" fails.
+    The counts it keeps are dated: the 2026-11-05 measurement's "11 findings" in "8 modules" (S144-Q-217 re-measured
+    them; the earlier "10 findings" mixed the fixed count with the total module count), fixed by RM-1688 bar the row
+    ``_BASELINE`` holds. The rule codes are read as qualifiers, so "2 PT013 findings" fails.
     Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
     modules, rows), so any other count fails.
     """
@@ -180,6 +183,6 @@ def test_the_docstring_restates_no_count_of_the_baseline() -> None:
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     local = beyond_kept(
         local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
-        ("10 findings", "8 modules"),
+        ("11 findings", "8 modules"),
     )
     assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

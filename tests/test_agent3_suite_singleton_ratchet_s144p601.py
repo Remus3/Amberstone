@@ -1,6 +1,7 @@
 """S144-P-601 - ruff PGH003, C408 and PLW1510 are held in agents/agent3_testing/suite/.
 
-None of the three is selected by ruff.toml, and the earlier agent-3 suite ratchet
+None of PGH003, C408, PLW1510 or PLW0108 (held for the baseline row only) is selected by ruff.toml, and the
+earlier agent-3 suite ratchet
 (tests/test_agent3_suite_idiom_ratchet_s144p231.py) holds PLR0402 / C420 / SIM117 only.
 Measured 2026-11-09 with ``ruff check --isolated --target-version py39 --line-length 120``:
 four findings in three modules outside the row ``_BASELINE`` holds.
