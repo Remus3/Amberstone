@@ -380,10 +380,138 @@ def test_ds_log_handler_holds_the_file_open_from_construction(tmp_path: Path) ->
         handler.close()
 
 
-def test_engine_row_says_the_size_pass_reaches_the_backups_while_ds_runs() -> None:
+# S144-D-506 (verifier nits on S144-D-505): the reaper's two passes are read
+# from prune's AST, never from its comments.
+
+
+def _prune_tree(source: str | None = None) -> ast.Module:
+    src = inspect.getsource(log_retention.prune) if source is None else source
+    return ast.parse(textwrap.dedent(src))
+
+
+def _ancestors(tree: ast.AST, node: ast.AST) -> list[ast.AST]:
+    parents = {
+        child: parent
+        for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)
+    }
+    chain = []
+    while node in parents:
+        node = parents[node]
+        chain.append(node)
+    return chain
+
+
+def _is_age_branch(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.If) and isinstance(node.test, ast.Compare)
+        and len(node.test.ops) == 1 and isinstance(node.test.ops[0], ast.Lt)
+        and isinstance(node.test.comparators[0], ast.Name)
+        and node.test.comparators[0].id == "cutoff"
+    )
+
+
+def _is_size_loop(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.For) and isinstance(node.iter, ast.Name)
+        and node.iter.id == "survivors"
+    )
+
+
+def _unlink_calls(tree: ast.Module) -> list[ast.Call]:
+    calls = [
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+        and n.func.attr == "unlink"
+    ]
+    return sorted(calls, key=lambda n: (n.lineno, n.col_offset))
+
+
+def _unlink_pass(tree: ast.Module, call: ast.Call) -> str:
+    chain = _ancestors(tree, call)
+    age = any(_is_age_branch(n) for n in chain)
+    size = any(_is_size_loop(n) for n in chain)
+    if age == size:
+        return "?"
+    return "age" if age else "size"
+
+
+def _prune_unlink_passes(tree: ast.Module) -> list[str]:
+    """The reaper pass of every unlink() call in prune, in source order."""
+    return [_unlink_pass(tree, call) for call in _unlink_calls(tree)]
+
+
+def _prune_refused_unlink_handlers(tree: ast.Module) -> list[tuple[str, ast.ExceptHandler]]:
+    """(pass, OSError handler) of the try that guards each unlink() call."""
+    out = []
+    for call in _unlink_calls(tree):
+        chain = _ancestors(tree, call)
+        tries = [n for n in chain if isinstance(n, ast.Try)]
+        assert tries, "an unlink() in prune is not guarded by a try"
+        handlers = [
+            h for h in tries[0].handlers
+            if isinstance(h.type, ast.Name) and h.type.id == "OSError"
+        ]
+        assert len(handlers) == 1, "the guarding try should catch OSError once"
+        out.append((_unlink_pass(tree, call), handlers[0]))
+    return out
+
+
+def test_engine_row_says_the_reaper_passes_reach_only_the_backups_while_ds_runs() -> None:
     # On Windows the open live file refuses the unlink; core/log_retention says
-    # so itself and keeps a refused file in the total.
+    # so itself, and its code keeps a refused file in the total (S144-D-506).
     assert "Windows refuses to unlink an open file" in inspect.getsource(log_retention)
+    tree = _prune_tree()
+    refused = _prune_refused_unlink_handlers(tree)
+    assert [kind for kind, _ in refused] == ["age", "size"]
+    age_handler, size_handler = (h for _, h in refused)
+    # Age pass: a refused file goes back into the survivors the cap counts.
+    assert any(
+        isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+        and n.func.attr == "append" and isinstance(n.func.value, ast.Name)
+        and n.func.value.id == "survivors"
+        for n in ast.walk(age_handler)
+    )
+    # Size pass: a refused file is never subtracted from the running total.
+    # The handler never names total, and the loop's only store to total is an
+    # -= in the guarding try's body after the unlink (verifier rounds 1-2).
+    assert not any(
+        isinstance(n, ast.Name) and n.id == "total" for n in ast.walk(size_handler)
+    )
+    size_call = _unlink_calls(tree)[1]
+    size_try = next(n for n in _ancestors(tree, size_call) if isinstance(n, ast.Try))
+    size_loop = next(n for n in _ancestors(tree, size_call) if _is_size_loop(n))
+    # Every store to total in prune, whatever its form (assign, walrus, tuple,
+    # annotated, loop target): exactly two (verifier round 2).
+    stores = [
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.Name) and n.id == "total" and isinstance(n.ctx, ast.Store)
+    ]
+    assert len(stores) == 2, f"prune should store total twice, got {len(stores)}"
+    loop_names = set(ast.walk(size_loop))
+    inside = [n for n in stores if n in loop_names]
+    outside = [n for n in stores if n not in loop_names]
+    assert len(inside) == 1 and len(outside) == 1
+    # The one store before the loop sums the pass-1 survivors into the total.
+    init = next((
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.Assign) and outside[0] in n.targets
+    ), None)
+    assert init is not None, "total is first stored by something other than a plain assign"
+    assert any(
+        isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "sum"
+        and any(isinstance(a, ast.Name) and a.id == "survivors" for a in ast.walk(c))
+        for c in ast.walk(init.value)
+    ), "the cap total does not count the pass-1 survivors"
+    # The one store in the loop is an -= in the guarding try's body after the unlink.
+    write = next((
+        n for n in size_try.body
+        if isinstance(n, ast.AugAssign) and n.target is inside[0]
+    ), None)
+    assert write is not None, "total is not decremented in the guarding try's body"
+    assert isinstance(write.op, ast.Sub)
+    body_stmts = size_try.body
+    unlink_stmt = next(st for st in body_stmts if size_call in ast.walk(st))
+    assert body_stmts.index(write) > body_stmts.index(unlink_stmt)
     row = _ds_row()
     backups = server._LOG_BACKUP_COUNT
     names = ", ".join(f"`.{i}`" for i in range(1, backups + 1))
@@ -504,11 +632,35 @@ def test_engine_row_credits_both_reaper_passes_while_ds_runs() -> None:
     # Pass 1 (age) and pass 2 (size) both unlink candidates that are not
     # protected; the DS engine's handler lives in another process, so both can
     # reach the closed backups while DS runs.
-    source = inspect.getsource(log_retention.prune)
-    assert "# Pass 1: age-based" in source
-    assert "# Pass 2: size-based" in source
+    # Read from the code, not its "# Pass" comments (S144-D-506): prune holds
+    # exactly two unlink() calls, one under the mtime < cutoff branch, one in
+    # the over-cap loop over the pass-1 survivors.
+    assert _prune_unlink_passes(_prune_tree()) == ["age", "size"]
     row = _ds_row()
     days = log_retention._DEFAULT_MAX_AGE_DAYS
     assert f"the {days}-day age pass" in row
     assert "either pass reaches the live file only once DS has stopped" in row
     assert "that pass removes the closed backups" not in row
+
+
+def test_prune_pass_reader_tells_the_passes_apart() -> None:
+    # Positive control: the reader names a lone pass of either kind, and an
+    # unlink outside both passes reads as neither.
+    age_only = """
+        def prune():
+            for f in files:
+                if st.st_mtime < cutoff:
+                    f.unlink()
+    """
+    size_only = """
+        def prune():
+            for f, _mt, sz in survivors:
+                f.unlink()
+    """
+    stray = """
+        def prune():
+            f.unlink()
+    """
+    assert _prune_unlink_passes(_prune_tree(age_only)) == ["age"]
+    assert _prune_unlink_passes(_prune_tree(size_only)) == ["size"]
+    assert _prune_unlink_passes(_prune_tree(stray)) == ["?"]
