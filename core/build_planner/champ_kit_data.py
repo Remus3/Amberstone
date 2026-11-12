@@ -37,6 +37,11 @@ champion name also resolves through a case-insensitive alphanumeric fold, so
 "ezreal" resolves like "Ezreal"; current.txt is read BOM-tolerant and a
 path-segment token is refused. Well-formed data gives byte-identical output.
 
+Patch flips (S144-Q-236): each cache records the patch it was built from and
+rebuilds when current.txt names another one (core/ds_snapshot_cache.py), so a
+DS extract is seen without a restart. An unreadable pointer, or a failed
+rebuild for the new patch, keeps serving the data already loaded.
+
 ASCII only - use " - " for a clause break (repo hard rule).
 """
 from __future__ import annotations
@@ -48,6 +53,7 @@ import threading
 from pathlib import Path
 from typing import Any, Optional
 
+from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
 
 _log = logging.getLogger("rc.build_planner.champ_kit_data")
@@ -67,6 +73,9 @@ _AXES: tuple[str, ...] = (
 # --------------------------------------------------------------------------- #
 _CHAMP_CACHE: Optional[dict[str, dict]] = None
 _RATIO_CACHE: Optional[dict[str, dict]] = None
+# (patch, object) each cache was built from; set with the cache under _LOCK.
+_CHAMP_BUILT: Built = None
+_RATIO_BUILT: Built = None
 _LOCK = threading.Lock()
 # RM-439: a failed load is NOT cached - retried after the gate's backoff and
 # warned once per failure streak (core/failed_load_gate.py).
@@ -148,31 +157,36 @@ def _load_champions() -> dict[str, dict]:
     file that parses but holds no champion object (a non-object top level or
     'data', or no object entry) is a FAILURE too - never cached as a success.
     Only str keys with at least one alphanumeric character are indexed.
+
+    A cached index built from another patch than current.txt names now is
+    rebuilt; while that rebuild fails, the old index is served (S144-Q-236).
     """
-    global _CHAMP_CACHE
+    global _CHAMP_CACHE, _CHAMP_BUILT
     with _LOCK:
-        if _CHAMP_CACHE is not None:
-            return _CHAMP_CACHE
+        loaded = _CHAMP_CACHE
+        if still_current(loaded, _CHAMP_BUILT, _resolve_ds_patch):
+            return loaded
+        fallback = loaded if loaded is not None else {}
         if not _CHAMP_GATE.should_attempt():
-            return {}
+            return fallback
         index: dict[str, dict] = {}
         patch = _resolve_ds_patch()
         if not patch:
             if _CHAMP_GATE.record_failure():
                 _log.warning("champ_kit_data: %s unreadable - no champ data",
                              _DS_DIR / "current.txt")
-            return {}
+            return fallback
         path = _DS_DIR / patch / "champions.json"
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             if _CHAMP_GATE.record_failure():
                 _log.warning("champ_kit_data: %s missing - no champ data", path)
-            return {}
+            return fallback
         except (OSError, ValueError, RecursionError) as exc:
             if _CHAMP_GATE.record_failure():
                 _log.warning("champ_kit_data: champ load failed: %s", exc)
-            return {}
+            return fallback
         data = raw.get("data", raw) if isinstance(raw, dict) else None
         if isinstance(data, dict):
             for cid, entry in data.items():
@@ -188,9 +202,10 @@ def _load_champions() -> dict[str, dict]:
             if _CHAMP_GATE.record_failure():
                 _log.warning("champ_kit_data: %s holds no champion rows - "
                              "no champ data", path)
-            return {}
+            return fallback
         _CHAMP_GATE.record_success()
         _CHAMP_CACHE = index
+        _CHAMP_BUILT = (patch, index)
         return index
 
 
@@ -199,49 +214,57 @@ def _load_ability_ratios() -> dict[str, dict]:
 
     A file whose top level is not an object, or whose 'champions' is missing
     or not an object, is a FAILURE (never a cached success); an empty
-    'champions' object is a legitimate empty map and is cached.
+    'champions' object is a legitimate empty map and is cached. A patch flip
+    rebuilds it like the champion index (S144-Q-236).
     """
-    global _RATIO_CACHE
+    global _RATIO_CACHE, _RATIO_BUILT
     with _LOCK:
-        if _RATIO_CACHE is not None:
-            return _RATIO_CACHE
+        loaded = _RATIO_CACHE
+        if still_current(loaded, _RATIO_BUILT, _resolve_ds_patch):
+            return loaded
+        fallback = loaded if loaded is not None else {}
         if not _RATIO_GATE.should_attempt():
-            return {}
+            return fallback
         patch = _resolve_ds_patch()
         if not patch:
             if _RATIO_GATE.record_failure():
                 _log.warning("champ_kit_data: %s unreadable - ability ratios skipped",
                              _DS_DIR / "current.txt")
-            return {}
+            return fallback
         path = _DS_DIR / patch / "cdragon_ability_ratios.json"
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             if _RATIO_GATE.record_failure():
                 _log.info("champ_kit_data: %s missing - ability ratios skipped", path)
-            return {}
+            return fallback
         except (OSError, ValueError, RecursionError) as exc:
             if _RATIO_GATE.record_failure():
                 _log.warning("champ_kit_data: ratio load failed: %s", exc)
-            return {}
+            return fallback
         champs = raw.get("champions") if isinstance(raw, dict) else None
         if not isinstance(champs, dict):
             if _RATIO_GATE.record_failure():
                 _log.warning("champ_kit_data: %s has no 'champions' object - "
                              "ability ratios skipped", path)
-            return {}
+            return fallback
         out = {str(k): v for k, v in champs.items() if isinstance(v, dict)}
         _RATIO_GATE.record_success()
         _RATIO_CACHE = out
+        _RATIO_BUILT = (patch, out)
         return out
 
 
 def invalidate_cache() -> None:
-    """Drop caches so the next read re-pulls (patch refresh / tests)."""
-    global _CHAMP_CACHE, _RATIO_CACHE, _FOLD
+    """Drop caches so the next read re-pulls (the test seam; a patch flip
+    needs no call - each cache rebuilds when current.txt names another patch).
+    """
+    global _CHAMP_CACHE, _RATIO_CACHE, _CHAMP_BUILT, _RATIO_BUILT, _FOLD
     with _LOCK:
         _CHAMP_CACHE = None
         _RATIO_CACHE = None
+        _CHAMP_BUILT = None
+        _RATIO_BUILT = None
         _FOLD = (None, {})
         _CHAMP_GATE.reset()
         _RATIO_GATE.reset()
@@ -419,7 +442,8 @@ def _clamp(x: float, lo: float = 0.0, hi: float = 1.5) -> float:
 def derive_kit_weights(champ) -> Optional[dict[str, float]]:
     """Per-champion kit-weight vector over _AXES, or None when ``champ`` is blank
     or absent from champions.json (the caller then falls back to the archetype
-    base). Pure - reads cached static data, no I/O after first load.
+    base). Reads cached static data; after the first load the only I/O is
+    the small current.txt read that detects a patch flip (S144-Q-236).
     """
     entry = _resolve_champ(champ)
     if not entry:

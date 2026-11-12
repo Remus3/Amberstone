@@ -29,6 +29,7 @@ from core.build_planner.coherence import coherence_rerank
 from core.ds_archetype_hp_pct import archetype_target_current_hp_pct
 from core.ds_burst_target import squishy_carry_target
 from core.ds_champion_fight_length import champion_fight_length
+from core.ds_snapshot_cache import still_current
 from core.failed_load_gate import FailedLoadGate
 
 logger = logging.getLogger("rc.core.daemon_slayer_client")
@@ -2677,15 +2678,10 @@ def _snapshot_index(
     index already loaded, so an extract in flight never blanks a working
     index; with nothing loaded it answers None and the caller fails soft.
     """
-    if index is not None:
-        built = _SNAPSHOT_BUILT.get(name)
-        if built is None or built[1] is not index:
-            return index
-        try:
-            if _current_ds_patch() == built[0]:
-                return index
-        except (OSError, ValueError):
-            return index
+    # Shared predicate (S144-Q-236): an injected index, a matching patch or an
+    # unreadable / blank pointer serves ``index`` as loaded.
+    if still_current(index, _SNAPSHOT_BUILT.get(name), _current_ds_patch):
+        return index
     if not gate.should_attempt():
         return index
     try:
