@@ -30,6 +30,7 @@ from core.game_snapshot import (
 from game_reader import GameReader
 from tft.tft_state_reader import TftStateReader
 from tests.fixtures.state_dicts import SR_STATE, ARAM_STATE, TFT_STATE, ARENA_STATE, BRAWL_STATE
+import pytest
 
 _GOLDEN_DIR = _PROJECT_ROOT / "tests" / "fixtures" / "snapshots"
 
@@ -212,7 +213,7 @@ class TestEnvelopeModeTransitions(unittest.TestCase):
             self.assertEqual(env.mode, mode)
 
     def test_invalid_mode_raises(self):
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             GameEnvelope(mode="INVALID_MODE")
 
     def test_client_to_sr_transition(self):

@@ -21,6 +21,7 @@ _PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
 from coaches import sr_user_builds
+import pytest
 
 
 class _HermeticStoreCase(unittest.TestCase):
@@ -123,15 +124,15 @@ class TestCrudHappyPath(_HermeticStoreCase):
 
 class TestValidation(_HermeticStoreCase):
     def test_empty_champion_raises(self):
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             sr_user_builds.add("", {"label": "x", "items": ["IE"]})
 
     def test_missing_label_raises(self):
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             sr_user_builds.add("Tristana", {"items": ["IE"]})
 
     def test_non_dict_build_raises(self):
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             sr_user_builds.add("Tristana", "not a dict")  # type: ignore[arg-type]
 
     def test_role_aliases_uppercased(self):

@@ -14,6 +14,7 @@ _PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
 from agents._minimap_bbox import parse_http_override  # noqa: E402
+import pytest
 
 
 _BAD: list[tuple[str, str]] = [
@@ -40,7 +41,7 @@ _GOOD: list[tuple[str, tuple[int, int, int, int]]] = [
 class ParseHttpOverrideBadInputTests(unittest.TestCase):
     def _assert_bad(self, raw: str, note: str) -> None:
         with self.subTest(raw=raw, note=note):
-            with self.assertRaises(ValueError):
+            with pytest.raises(ValueError):
                 parse_http_override(raw)
 
     def test_bad_inputs_raise_value_error(self) -> None:
@@ -67,7 +68,7 @@ class ParseHttpOverrideGoodInputTests(unittest.TestCase):
         self.assertEqual(result, (0, 0, 10000, 10000))
 
     def test_boundary_coord_one_over_max_raises(self) -> None:
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError):
             parse_http_override("0,0,10001,100")
 
     def test_boundary_minimal_positive_box(self) -> None:
