@@ -44,14 +44,19 @@ def _env_port(name: str, default: int) -> int:
     "Moved to the app"); the rc-shell service host runs ``-m agents.supervisor``
     now, dev profile only (ops/launcher/services.json, ``phase3_supervisor``).
     The ports and the reason to override them are unchanged.
+
+    S144-T-1271: a value outside 1..65535 is malformed too. ``70000`` reached
+    ``bind`` as an OverflowError the preflight does not catch, and ``0``
+    passed the preflight and bound a random port nothing could find.
     """
     raw = os.environ.get(name)
     if not raw:
         return default
     try:
-        return int(raw)
+        port = int(raw)
     except (TypeError, ValueError):
         return default
+    return port if 0 < port <= 65535 else default
 
 
 # RM-170: overriding STATE_DIR relocates the lockfile, the lockfile sentinel,
@@ -142,16 +147,21 @@ def _env_bind_host(name: str, default: str = "127.0.0.1") -> str:
     page (a remote HTTPS viewer could never reach Legion's :8891 anyway);
     no ESTABLISHED remote connection was present on either port. A remote
     client that genuinely needs the wide bind sets RC_PHASE3_BIND_HOST
-    deliberately. Only an IP literal is accepted; anything else falls back
+    deliberately. Only an IPv4 literal is accepted; anything else falls back
     to loopback rather than widening by accident.
+
+    S144-T-1272: IPv4 only, because both listeners that use it are AF_INET -
+    the :8890 ``socketserver.ThreadingTCPServer`` and the ``_port_available``
+    preflight probe. An IPv6 literal such as ``::1`` failed both, and the
+    supervisor aborted with a false "port already in use".
     """
     import ipaddress
     raw = (os.environ.get(name) or "").strip()
     if not raw:
         return default
     try:
-        return str(ipaddress.ip_address(raw))
-    except ValueError:
+        return str(ipaddress.IPv4Address(raw))
+    except ValueError:  # AddressValueError is a ValueError
         return default
 
 
@@ -357,23 +367,83 @@ def _atomic_write_json(target: Path, obj: object) -> None:
     atomic_write_text(target, json.dumps(obj))
 
 
+# S144-T-1270: the Windows liveness answer (the ops/loop/slots.py pid_alive
+# rule, re-implemented here because this leaf imports only the stdlib + core).
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_STILL_ACTIVE = 259
+_ERROR_INVALID_PARAMETER = 87
+_MAX_WIN_PID = 0xFFFFFFFF  # a Win32 pid is a DWORD
+
+
+def _win_api():
+    """``(kernel32, get_last_error)`` with typed prototypes.
+
+    A PRIVATE ``WinDLL`` instance, so setting ``restype`` / ``argtypes`` here
+    never changes the shared ``ctypes.windll.kernel32`` other modules call
+    with their own argument types. ``restype = HANDLE`` keeps a 64-bit handle
+    from being truncated to a C int. Raises off Windows (no ``WinDLL``).
+    """
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.GetExitCodeProcess.restype = wintypes.BOOL
+    k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    k32.CloseHandle.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    return k32, ctypes.get_last_error
+
+
+def _win_pid_alive(pid: int) -> bool:
+    """Windows liveness from OpenProcess / GetExitCodeProcess. No spawn.
+
+    No such process (``ERROR_INVALID_PARAMETER``) or an exit code is DEAD.
+    Anything this cannot query - access denied, a failed exit-code read, no
+    usable kernel32 - is ALIVE: a wrong "dead" lets ``acquire_lock`` reclaim
+    a live supervisor's claim (two daemons), a wrong "alive" only refuses a
+    start. Stated limit: a process that exited with code 259 reads alive.
+    """
+    import ctypes
+    try:
+        k32, last_error = _win_api()
+    except (AttributeError, ImportError, OSError, ValueError):
+        return True
+    handle = k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return last_error() != _ERROR_INVALID_PARAMETER
+    try:
+        code = ctypes.c_ulong()
+        if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return True
+        return code.value == _STILL_ACTIVE
+    finally:
+        k32.CloseHandle(handle)
+
+
 def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
+    """True while ``pid`` names a live process. Never raises.
+
+    S144-T-1270. Windows never uses ``os.kill(pid, 0)``: signal 0 is
+    ``CTRL_C_EVENT`` there, so the call is ``GenerateConsoleCtrlEvent`` -
+    measured on this box (Python 3.14) it returns normally for a DEAD pid from
+    a console-attached process and raises WinError 87 for a LIVE pid from a
+    CREATE_NO_WINDOW one (the service host's spawn). The old ``tasklist``
+    fallback then read a live pid DEAD whenever its spawn failed or hit the
+    5 s timeout (a blocking 5 s inside the asyncio heartbeat, too). And a pid
+    past the C int range (a corrupt sentinel) made ``os.kill`` raise
+    OverflowError, which crashed ``acquire_lock`` on every start.
+    """
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         return False
+    if sys.platform.startswith("win"):
+        return pid <= _MAX_WIN_PID and _win_pid_alive(pid)
     try:
         os.kill(pid, 0)
-    except (OSError, ProcessLookupError):
-        # On Windows os.kill raises on many cases; fall back to tasklist.
-        if sys.platform.startswith("win"):
-            try:
-                out = subprocess.check_output(
-                    ["tasklist", "/FI", f"PID eq {pid}"], text=True, errors="replace", timeout=5,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-                return str(pid) in out
-            except (subprocess.SubprocessError, OSError):
-                return False
-        return False
+    except PermissionError:
+        return True  # it exists; another user owns it
+    except (OSError, OverflowError):
+        return False  # ProcessLookupError (an OSError), or no such pid_t
     return True
 
 
@@ -569,19 +639,43 @@ def _verify_decisions_version() -> None:
     ``agents/state/resolved_decisions.json`` version drifts from the
     constant this codebase was built against. Stops accidental
     downgrade or hand-edit from booting silently.
+
+    S144-T-1273: every failure is the RuntimeError ``agents.supervisor._run``
+    logs as "supervisor failed to start" - before, a JSON list raised
+    AttributeError, undecodable bytes UnicodeDecodeError, a deeply nested
+    document RecursionError and an unreadable path a raw OSError. One read,
+    so a file removed after an ``exists()`` check cannot escape either.
+    Strict UTF-8 (a BOM is malformed JSON), the same as ``lib/modes.py``,
+    which reads this file at import.
     """
     path = STATE_DIR / "resolved_decisions.json"
-    if not path.exists():
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
         raise RuntimeError(
             f"resolved_decisions.json missing at {path} - run "
             "`python ops/phase3_setup.py` to restore"
-        )
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as e:
+        ) from None
+    except OSError as e:
         raise RuntimeError(
-            f"resolved_decisions.json is malformed JSON: {e}"
+            f"resolved_decisions.json at {path} cannot be read: {e}"
         ) from e
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except UnicodeDecodeError as e:
+        raise RuntimeError(
+            f"resolved_decisions.json is not valid UTF-8: {e}"
+        ) from e
+    except (ValueError, RecursionError) as e:
+        # JSONDecodeError is a ValueError; deep nesting exhausts the decoder.
+        raise RuntimeError(
+            f"resolved_decisions.json is malformed JSON: {type(e).__name__}: {e}"
+        ) from e
+    if not isinstance(data, dict):
+        raise RuntimeError(
+            "resolved_decisions.json is not a JSON object "
+            f"(top level is {type(data).__name__})"
+        )
     actual = str(data.get("version") or "")
     if actual != EXPECTED_DECISIONS_VERSION:
         raise RuntimeError(
