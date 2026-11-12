@@ -1,4 +1,4 @@
-"""S144-Q-194 slices 1 to 12 - fifty-nine ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 13 - fifty-nine ratchet files get the census docstring count guard; the rest wait by name.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count, or rel path ->
 reason) or set (rel path) that only shrinks. A lane that shrinks it edits the dict and not the prose, so a
@@ -165,10 +165,29 @@ past eleven, and p453's title said no production module subclasses a CRLF handle
 ``_BASELINE`` holds and its body said "ONE that does not". Each now points at ``_BASELINE`` (p101 at ``FIXED`` too)
 and names every row it holds. p101's guard reads "cites" and p453's reads "subclasses", "handlers", "offences" and
 "offenders" as their own nouns. Dated phrases kept by name: p101 "eleven modules", p453 "six handler subclasses".
+
+Slice 13 is the final slice: the completeness check and the exemption decision, no new guard. Measured 2026-11-12 on
+1084f8890: 126 top-level test files bind a module-level ``_BASELINE``, 63 of them carry no guard, every one of those
+63 has an unlanded commit on another lane branch, and ``lane/repo`` adds three more unguarded holders (s144p687, p709
+and p736). The check below selects by a module-level ``_BASELINE`` binding (an assignment or an annotated
+assignment, as slice 12's sweep did), never by name, and requires each holder to carry a module-level
+``test_the_docstring_restates_no_count*`` function or to be named in ``_WAITING``. ``_WAITING`` only shrinks: an
+entry leaves when its file gains the guard, an entry whose file binds no ``_BASELINE`` any more leaves too, and an
+entry absent from this tree is a holder another lane branch adds; adding a name is a merger act, not checked here.
+Exemption decision (the open part (b) of S144-Q-194): p180, p301 and p310 hold detector config (rule, probe, opener
+and context-manager tables) and no ``_BASELINE``, so the selection rule leaves them out and they carry no guard;
+``_NO_BASELINE`` pins that they still bind none. Alternatives
+rejected: a guard on every ratchet-named file (a file with no baseline gives the guard nothing to point at), and a
+name-based check (slice 12 measured holders outside the names). Reverses if: one of the three binds a ``_BASELINE``
+(the check then takes it). Accepted limits: the scan reads top-level ``tests/test_*.py`` only, as S144-Q-183's
+census check does; a ``_BASELINE`` bound through a tuple target or inside an ``if`` or ``try`` block is not seen;
+and a lane branch that adds an unguarded holder turns this check red when it lands, by design, so the merger then
+adds the guard or names the file in ``_WAITING``.
 """
 
 from __future__ import annotations
 
+import ast
 import importlib
 import re
 import tomllib
@@ -1006,3 +1025,178 @@ def test_a_slice12_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyP
     module = importlib.import_module(f"tests.{stem}")
     assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
     assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
+
+
+# Slice 13 (final): the completeness check. Selects by a module-level ``_BASELINE``, never by name (slice 12).
+_GUARD_PREFIX = "test_the_docstring_restates_no_count"
+# Top-level holders without a guard that wait on another lane branch's unlanded commit. Only shrinks: an entry leaves
+# when its file gains a guard. An entry absent from this tree is a holder another lane branch adds (lane/repo).
+_WAITING = frozenset(
+    {
+        "test_a001_test_code_idiom_ratchet_s144p182.py",
+        "test_ascii_source_sweep.py",
+        "test_branch_idiom_ratchet_s144p163.py",
+        "test_d105_zero_ratchet_s144p651.py",
+        "test_d204_blank_after_class_docstring_ratchet_s144p658.py",
+        "test_d301_raw_docstring_ratchet_s144p709.py",
+        "test_d400_first_line_period_ratchet_s144p664.py",
+        "test_d403_first_word_capital_ratchet_s144p687.py",
+        "test_d404_zero_ratchet_s144p648.py",
+        "test_d413_blank_after_last_section_ratchet_s144p661.py",
+        "test_d417_docstring_param_ratchet_s144p509.py",
+        "test_docstring_unintended_escape_ratchet_s144p482.py",
+        "test_env_numeric_parse_ratchet_s144p366.py",
+        "test_glob_to_path_glob_ratchet_s144p525.py",
+        "test_isc002_backslash_concat_ratchet_s144p237.py",
+        "test_lambda_assignment_ratchet_s144p473.py",
+        "test_logging_fstring_g004_prod_ratchet_s144p495.py",
+        "test_nan_selfcompare_prod_ratchet_s144p173.py",
+        "test_noqa_concat_ratchet_s144p156.py",
+        "test_perf102_ratchet_s144p178.py",
+        "test_plw2901_loop_var_overwrite_ratchet_s144p259.py",
+        "test_private_exception_name_ratchet_s144p512.py",
+        "test_pt001_fixture_parens_ratchet_s144p234.py",
+        "test_pt019_fixture_param_ratchet_s144p493.py",
+        "test_pth100_pth120_ratchet_s144p531.py",
+        "test_pth101_pth119_pth211_ratchet_s144p545.py",
+        "test_pth102_pth117_pth122_ratchet_s144p543.py",
+        "test_pth104_pth111_ratchet_s144p544.py",
+        "test_pth105_os_replace_ratchet_s144p550.py",
+        "test_pth109_getcwd_ratchet_s144p529.py",
+        "test_pth110_pth112_pth113_pth114_ratchet_s144p540.py",
+        "test_pth116_ratchet_s144p542.py",
+        "test_pth118_ratchet_s144p547.py",
+        "test_pth123_builtin_open_ratchet_s144p551.py",
+        "test_pth204_pth103_pth115_ratchet_s144p539.py",
+        "test_pth208_listdir_ratchet_s144p527.py",
+        "test_pyi_fly_prod_ratchet_s144p216.py",
+        "test_q001_multiline_quote_ratchet_s144p236.py",
+        "test_q003_escaped_quote_ratchet_s144p235.py",
+        "test_regex_literal_raw_pattern_ratchet_s144p523.py",
+        "test_repeated_comparison_ratchet_s144p121.py",
+        "test_return_ratchet_s144p144.py",
+        "test_ruf056_falsy_dict_get_ratchet_s144p520.py",
+        "test_s324_hash_usedforsecurity_prod_ratchet_s144p212.py",
+        "test_sim102_nested_if_ratchet_s144p254.py",
+        "test_sim103_ratchet_s144p145.py",
+        "test_sim108_ternary_ratchet_s144p252.py",
+        "test_sim115_open_context_prod_ratchet_s144p210.py",
+        "test_sim115_open_context_test_code_ratchet_s144p488.py",
+        "test_startswith_tuple_and_identity_comprehension_ratchet_s144p114.py",
+        "test_subprocess_run_check_kw_prod_ratchet_s144p476.py",
+        "test_subprocess_run_check_kw_test_code_ratchet_s144p600.py",
+        "test_test_code_pth112_b904_furb_ratchet_s144p597.py",
+        "test_test_unused_import_ratchet_s144p736.py",
+        "test_text_mode_writer_newline_tree_ratchet_s144p243.py",
+        "test_text_writer_lf_ratchet_rm481_s144p279.py",
+        "test_tree_log_sink_lf_ratchet_s144p201.py",
+        "test_tree_text_writer_lf_ratchet_s144p90.py",
+        "test_try401_sim110_furb171_ratchet_s144p148.py",
+        "test_unnecessary_int_cast_prod_ratchet_s144p489.py",
+        "test_unused_import_ratchet_s144p108.py",
+        "test_unused_local_ratchet_s144p106.py",
+        "test_unused_loop_variable_ratchet_s144p110.py",
+        "test_unused_noqa_ratchet_s144p103.py",
+        "test_yoda_condition_test_code_ratchet_s144p166.py",
+        "test_yoda_perf403_c408_ratchet_s144p146.py",
+    }
+)
+# Ratchet files that hold detector config and no ``_BASELINE``: out of scope by the selection
+# rule above, so they carry no guard (the exemption decision, recorded in the module docstring).
+_NO_BASELINE = (
+    "test_contextmanager_generator_return_ratchet_s144p310.py",
+    "test_idiom_zero_ratchet_s144p180.py",
+    "test_network_call_timeout_ratchet_s144p301.py",
+)
+
+
+def _binds_baseline(tree: ast.Module) -> bool:
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "_BASELINE" for t in node.targets):
+            return True
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "_BASELINE":
+            return True
+    return False
+
+
+def _carries_guard(tree: ast.Module) -> bool:
+    return any(isinstance(n, ast.FunctionDef) and n.name.startswith(_GUARD_PREFIX) for n in tree.body)
+
+
+def _top_level_test_modules() -> dict[str, ast.Module]:
+    tests = REPO_ROOT / "tests"
+    return {p.name: ast.parse(p.read_text(encoding="utf-8")) for p in sorted(tests.glob("test_*.py"))}
+
+
+@pytest.mark.parametrize(
+    ("source", "holds"),
+    [
+        ("_BASELINE = {}\n", True),
+        ("_BASELINE: dict[str, int] = {}\n", True),
+        ("_BASELINE = frozenset()\n", True),
+        ("_A = _BASELINE = set()\n", True),
+        ("BASELINE = {}\n", False),
+        ("def f():\n    _BASELINE = {}\n", False),
+        ("class C:\n    _BASELINE = {}\n", False),
+        ("_BASELINE.update({})\n", False),
+    ],
+)
+def test_the_holder_reader_takes_module_level_bindings_only(source: str, holds: bool) -> None:
+    assert _binds_baseline(ast.parse(source)) is holds
+
+
+@pytest.mark.parametrize(
+    ("source", "guarded"),
+    [
+        ("def test_the_docstring_restates_no_count_of_the_baseline():\n    pass\n", True),
+        ("def test_the_docstring_restates_no_count():\n    pass\n", True),
+        ("async def test_the_docstring_restates_no_count():\n    pass\n", False),
+        ("class T:\n    def test_the_docstring_restates_no_count(self):\n        pass\n", False),
+        ("def test_docstring_counts():\n    pass\n", False),
+    ],
+)
+def test_the_guard_reader_takes_module_level_functions_only(source: str, guarded: bool) -> None:
+    assert _carries_guard(ast.parse(source)) is guarded
+
+
+def test_every_top_level_baseline_holder_carries_a_guard_or_waits() -> None:
+    modules = _top_level_test_modules()
+    holders = {name for name, tree in modules.items() if _binds_baseline(tree)}
+    # An empty or tiny enumeration proves nothing; slices 1 to 12 alone guard fifty-nine holders.
+    assert len(holders) >= len(_SLICES), f"too few _BASELINE holders found to trust this check: {sorted(holders)}"
+    unguarded = {name for name in holders if not _carries_guard(modules[name])}
+    new = sorted(unguarded - _WAITING)
+    assert not new, (
+        f"these top-level test files bind a module-level _BASELINE with no {_GUARD_PREFIX}* guard: {new}. Add the "
+        "guard (see the slices above and tests/_census_doc_counts.py), or, if the file waits on another lane "
+        "branch's unlanded commit, name it in _WAITING"
+    )
+
+
+def test_every_waiting_file_present_still_holds_an_unguarded_baseline() -> None:
+    modules = _top_level_test_modules()
+    present = sorted(name for name in _WAITING if name in modules)
+    assert present, "no _WAITING file is in this tree, so this check reads nothing"
+    guarded = [name for name in present if _carries_guard(modules[name])]
+    assert not guarded, f"these _WAITING files carry a guard now, so drop them from _WAITING: {guarded}"
+    gone = [name for name in present if not _binds_baseline(modules[name])]
+    assert not gone, f"these _WAITING files bind no module-level _BASELINE now, so drop them from _WAITING: {gone}"
+
+
+def test_no_slice_file_waits_and_every_slice_file_is_a_guarded_holder() -> None:
+    modules = _top_level_test_modules()
+    for stem in _SLICES:
+        name = f"{stem}.py"
+        assert name not in _WAITING, f"{name} is a slice file and also waits"
+        assert _binds_baseline(modules[name]), f"{name} binds no module-level _BASELINE"
+        assert _carries_guard(modules[name]), f"{name} carries no {_GUARD_PREFIX}* guard"
+
+
+@pytest.mark.parametrize("name", _NO_BASELINE)
+def test_a_detector_config_ratchet_binds_no_baseline_so_it_is_out_of_scope(name: str) -> None:
+    modules = _top_level_test_modules()
+    assert name in modules, f"{name} is gone; drop it from _NO_BASELINE and from the slice 13 paragraph"
+    assert not _binds_baseline(modules[name]), (
+        f"{name} binds a _BASELINE now, so the completeness check takes it; drop it from _NO_BASELINE"
+    )
+    assert name not in _WAITING
