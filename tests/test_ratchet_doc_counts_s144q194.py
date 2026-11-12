@@ -1,4 +1,4 @@
-"""S144-Q-194 slices 1 to 11 - fifty-seven ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 12 - fifty-nine ratchet files get the docstring count guard the census files carry.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count, or rel path ->
 reason) or set (rel path) that only shrinks. A lane that shrinks it edits the dict and not the prose, so a
@@ -154,6 +154,17 @@ files", "31 production calls", "26 files", "Ten files" and "12 calls", p640 "17 
 findings", "12 files", "Twelve findings" and "eight files", p653 "22 findings" and "10 files", p655 "47 findings",
 "26 files", "Eighteen findings" and "11 test modules", q200 "120 findings", "33 files", "17 test files" and "three
 entries".
+
+Slice 12 selects by ``_BASELINE``, not by name. Measured 2026-11-12 on 111048db3: 65 top-level test files bind a
+module-level ``_BASELINE`` and carry no guard; two of them hold neither "ratchet" nor "ceiling" in their name
+(s144p101 and ``test_ascii_source_sweep.py``, the latter changed on three other lane branches), and only two of the
+65 carry no unlanded commit on another lane branch: s144p101 and s144p453, so this slice takes those two. p453 holds
+no phrase ``stale_counts`` reads, so slice 11's selection left it out. p101 said "only the two other-lane files
+remain" of its ``_BASELINE`` and "none of the eleven cites by line again" of a ``FIXED`` tuple that RM-1402 had grown
+past eleven, and p453's title said no production module subclasses a CRLF handler over the frozen row its
+``_BASELINE`` holds and its body said "ONE that does not". Each now points at ``_BASELINE`` (p101 at ``FIXED`` too)
+and names every row it holds. p101's guard reads "cites" and p453's reads "subclasses", "handlers", "offences" and
+"offenders" as their own nouns. Dated phrases kept by name: p101 "eleven modules", p453 "six handler subclasses".
 """
 
 from __future__ import annotations
@@ -244,8 +255,13 @@ _SLICE11 = (
     "test_tc001_annotation_only_import_ratchet_s144p649",
     "test_tests_unused_import_ratchet_s144q200",
 )
+_SLICE12 = (
+    "test_stdlib_file_handler_tree_ratchet_s144p453",
+    "test_web_js_cite_symbols_s144p101",
+)
 _SLICES = (
     _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7 + _SLICE8 + _SLICE9 + _SLICE10 + _SLICE11
+    + _SLICE12
 )
 
 
@@ -926,3 +942,67 @@ def test_q200_names_its_baseline_only_as_a_code_span() -> None:
     module = importlib.import_module("tests.test_tests_unused_import_ratchet_s144q200")
     bare = re.findall(r"(?<!`)_BASELINE(?!`)", module.__doc__ or "")
     assert not bare, f"q200 names its baseline bare {len(bare)} time(s), not as the code span the guard reads"
+
+
+@pytest.mark.parametrize(
+    ("stem", "stale"),
+    [
+        ("test_web_js_cite_symbols_s144p101", "only the two other-lane files remain"),
+        ("test_web_js_cite_symbols_s144p101", "none of the eleven cites by line again"),
+        ("test_web_js_cite_symbols_s144p101", "Each of the eleven now names"),
+        ("test_web_js_cite_symbols_s144p101", "(one cite each)"),
+        ("test_stdlib_file_handler_tree_ratchet_s144p453", "residual) - no production module builds or subclasses"),
+        ("test_stdlib_file_handler_tree_ratchet_s144p453", "and ONE that does not"),
+        ("test_stdlib_file_handler_tree_ratchet_s144p453", "so it is the baseline below"),
+    ],
+)
+def test_a_slice12_docstring_no_longer_restates_its_baseline(stem: str, stale: str) -> None:
+    # p101 restated its _BASELINE's size ("the two other-lane files") and FIXED's first size ("the eleven", FIXED
+    # holds more since RM-1402); p453's title said no production module subclasses a CRLF handler over a frozen row.
+    module = importlib.import_module(f"tests.{stem}")
+    assert stale not in " ".join((module.__doc__ or "").split()), f"{stem} still says {stale!r}"
+
+
+@pytest.mark.parametrize("stem", _SLICE12)
+def test_a_slice12_docstring_names_every_row_its_baseline_holds(stem: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert module._BASELINE, f"{stem} holds no baseline row, so this pin reads nothing"
+    doc = module.__doc__ or ""
+    for path in module._BASELINE:
+        assert f"``{path}``" in doc, f"{stem} does not name its baseline row {path}"
+
+
+def test_p101_names_fixed_as_a_code_span_and_restates_no_size_of_it() -> None:
+    module = importlib.import_module("tests.test_web_js_cite_symbols_s144p101")
+    doc = " ".join((module.__doc__ or "").split())
+    assert "``FIXED``" in doc, "p101 does not point at the tuple that holds its fixed modules"
+    assert len(module.FIXED) > 11, "FIXED no longer outgrows the dated eleven, so this pin reads nothing"
+
+
+@pytest.mark.parametrize(
+    ("stem", "phrase"),
+    [
+        ("test_web_js_cite_symbols_s144p101", "two other-lane files"),
+        ("test_web_js_cite_symbols_s144p101", "14 fixed modules"),
+        ("test_web_js_cite_symbols_s144p101", "three cites"),
+        ("test_stdlib_file_handler_tree_ratchet_s144p453", "one handler subclass"),
+        ("test_stdlib_file_handler_tree_ratchet_s144p453", "2 offenders"),
+        ("test_stdlib_file_handler_tree_ratchet_s144p453", "a single offence"),
+        ("test_stdlib_file_handler_tree_ratchet_s144p453", "three stdlib handlers"),
+    ],
+)
+def test_a_slice12_own_noun_count_turns_its_guard_red(monkeypatch: pytest.MonkeyPatch, stem: str, phrase: str) -> None:
+    assert _run_guard(monkeypatch, stem, phrase) is not None, f"{stem} passed {phrase!r}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "dated"),
+    [
+        ("test_web_js_cite_symbols_s144p101", "eleven modules"),
+        ("test_stdlib_file_handler_tree_ratchet_s144p453", "six handler subclasses"),
+    ],
+)
+def test_a_slice12_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
+    assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"

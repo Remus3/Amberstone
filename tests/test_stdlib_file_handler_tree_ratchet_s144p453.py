@@ -1,4 +1,4 @@
-"""S144-P-453 (RM-481 residual) - no production module builds or subclasses a stdlib file handler that writes CRLF.
+"""S144-P-453 (RM-481 residual) - outside ``_BASELINE``, no production module builds or subclasses a CRLF handler.
 
 The stdlib ``FileHandler._open`` passes no ``newline=``, so on Windows every log record's trailing LF becomes CRLF
 (RM-481). The repo's answer is ``core.log_rotation.LF*FileHandler`` (or a private subclass that overrides ``_open``).
@@ -16,21 +16,23 @@ Three shapes are offences:
 
 Measured 2026-11-08 at this tree: no call and no ``basicConfig`` offender; six handler subclasses, five of which
 override ``_open`` (``core/log_rotation.py`` LFFileHandler / LFRotatingFileHandler and the three private
-``_LFFileHandler`` copies in tools/) and ONE that does not: ``core/log_setup.py`` DailyRotatingFileHandler, a FROZEN file
-(CLAUDE.md), so it is the baseline below, which only shrinks. A scan is a claim about its own pattern, so
-``test_scanner_is_live`` proves every shape is reported and every LF-safe spelling is quiet.
+``_LFFileHandler`` copies in tools/), and ``core/log_setup.py`` DailyRotatingFileHandler, which does not. That file
+is FROZEN (CLAUDE.md), so its offence is the row ``_BASELINE`` holds, and the baseline only shrinks. A scan is a
+claim about its own pattern, so ``test_scanner_is_live`` proves every shape is reported and every LF-safe spelling
+is quiet.
 """
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _STDLIB_HANDLERS = frozenset({"FileHandler", "RotatingFileHandler", "TimedRotatingFileHandler",
                               "WatchedFileHandler"})
 
-# file -> count of offences. Frozen (CLAUDE.md) so not a repo-lane edit; the set only shrinks.
+# file -> count of offences. Frozen (CLAUDE.md) so not a repo-lane edit; the dict only shrinks.
 _BASELINE = {
     "core/log_setup.py": 1,  # class DailyRotatingFileHandler(RotatingFileHandler), no _open override
 }
@@ -135,3 +137,24 @@ def test_scope_is_not_vacuous():
     for rel in ("core/log_rotation.py", "tools/liveclient_relay.py", "tools/lcu_agent.py"):
         assert rel in tracked and _in_scope(rel)
         assert not scan_source((REPO_ROOT / rel).read_text(encoding="utf-8")), rel
+
+
+_DOC_QUALIFIERS = ("production", "test", "handler", "stdlib", "CRLF")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 12: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is dated: the 2026-11-08 measurement's "six handler subclasses". Read through the shared
+    detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits, modules, rows, subclasses,
+    handlers, offences and offenders), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = stale_counts(doc, qualifiers=_DOC_QUALIFIERS)
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    nouns = ("findings?", "hits?", "modules?", "rows?", "subclass(?:es)?", "handlers?", "offen(?:ces?|ders?)")
+    local = beyond_kept(local_counts(doc, nouns, _DOC_QUALIFIERS), ("six handler subclasses",))
+    assert not local, f"the docstring restates a count of findings, rows, subclasses, handlers or offences: {local}"

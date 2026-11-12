@@ -5,15 +5,18 @@ measured 2026-11-04 over every tracked non-test web/js/**/*.js, eleven modules
 cited a neighbour by `<file>:<line>` and the cites had already drifted (the
 `core/build_planner/scoring.py:106-123` stage function and its `:57-60`
 constants had moved; `cd_ledger.js:74-79` names a file that no longer exists).
-Each of the eleven now names the function, constant or block it means.
+Each of them now names the function, constant or block it means.
 
-This pins (a) none of the eleven cites by line again, (b) each still carries its
-replacement prose, (c) a ratchet: any other tracked non-test web/js .js that
-cites `<file>.<ext>:<n>` fails unless it is in the shrinking _BASELINE with a
-reason, and a baseline entry that stops citing fails until it is dropped.
+This pins (a) no module ``FIXED`` names cites by line again, (b) each still
+carries its replacement prose, (c) a ratchet: any other tracked non-test web/js
+.js that cites `<file>.<ext>:<n>` fails unless it is a row of the shrinking
+``_BASELINE`` with a reason, and a baseline row that stops citing fails until it
+is dropped.
 
-RM-1402 moved last_match.js, build_insights.js and active_match.js (one cite
-each) out of the baseline into FIXED; only the two other-lane files remain.
+RM-1402 moved last_match.js, build_insights.js and active_match.js out of the
+baseline into ``FIXED``. The rows left are the ones ``_BASELINE`` names:
+``web/js/main.js`` and ``web/js/panels/review_player_model.js``, each with the
+reason it may keep a line cite.
 """
 from __future__ import annotations
 
@@ -21,6 +24,7 @@ import re
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 FIXED = (
@@ -149,3 +153,26 @@ def test_ratchet_sees_files():
     citers = _citers()
     assert "web/js/main.js" in citers
     assert len(list(repo_files(REPO_ROOT, ("*.js",)))) > 50
+
+
+_DOC_QUALIFIERS = ("production", "test", "non-test", "other-lane", "fixed", "web/js")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 12: the docstring names ``_BASELINE`` and ``FIXED`` and restates no count of either.
+
+    The count it keeps is dated: the 2026-11-04 measurement's "eleven modules" (``FIXED`` has grown past it since
+    RM-1402). Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings,
+    hits, modules, rows, cites), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = stale_counts(doc, qualifiers=_DOC_QUALIFIERS)
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?", "cites?"), _DOC_QUALIFIERS),
+        ("eleven modules",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules, rows or cites: {local}"
