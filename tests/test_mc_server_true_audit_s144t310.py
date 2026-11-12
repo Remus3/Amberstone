@@ -34,6 +34,7 @@ import time
 import pytest
 
 from mc import server as mod
+from tests._timing_budget import fleet_test_guard
 
 _LOGGER = "rc.mc.server"
 
@@ -320,7 +321,8 @@ def test_a_dead_secondary_listener_stops_the_process_non_zero(
     })
     t0 = time.monotonic()
     rc = _run_main()
-    assert time.monotonic() - t0 < 3.0, "the dead listener went unnoticed"
+    assert time.monotonic() - t0 < fleet_test_guard.budget(3.0), (
+        "the dead listener went unnoticed")
     assert rc not in (0, None)
     assert ("127.0.0.1", "shutdown") in events, events
     assert any(r.levelno >= logging.ERROR and "100.64.0.1" in r.getMessage()
