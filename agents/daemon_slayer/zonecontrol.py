@@ -451,7 +451,9 @@ def compute_zonecontrol(champion: str, mode: str = "SR") -> ZoneControlResult:
     Returns an all-zero ``ZoneControlResult`` (empty ``sources``) when the
     champion is blank / None or absent from the (sparse) registry; never raises.
     """
-    safe_mode = mode if mode else "SR"
+    # S144-D-548: a non-string mode (NaN, bytes, a list) was carried onto the
+    # result verbatim and broke to_dict()'s strict JSON; it reads as "SR".
+    safe_mode = mode if isinstance(mode, str) and mode else "SR"
     # S144-D-127: a non-string champion (unhashable ones raised TypeError
     # out of the registry lookup) reads as blank.
     if not champion or not isinstance(champion, str):

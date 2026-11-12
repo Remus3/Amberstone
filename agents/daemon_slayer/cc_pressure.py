@@ -277,7 +277,10 @@ def compute_cc_pressure(
     alongside ``include_conditional=True`` for the floor-tagged champions
     (Maokai R / Hecarim R / Ashe R / KSante W / Sion R).
     """
-    safe_mode = mode if mode else "SR"
+    # S144-D-548: a non-string mode (NaN, bytes, a list) was carried onto the
+    # result verbatim (a NaN broke strict JSON in asdict consumers); it reads
+    # as "SR". _is_aram_mode already read it as not ARAM (S144-D-128).
+    safe_mode = mode if isinstance(mode, str) and mode else "SR"
     # S144-D-128: a non-string champion (unhashable ones raised TypeError
     # out of the registry lookups) reads as blank.
     if not champion or not isinstance(champion, str):
