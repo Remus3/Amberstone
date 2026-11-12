@@ -33,7 +33,7 @@ from pathlib import Path
 _CONFIG = Path(__file__).parent.parent / "config" / "external_sources.json"
 
 # Scheme + host that resolves nowhere. Used for the two scraper base URLs,
-# which cannot be empty: ScraperBase asserts a non-empty base_url when it is
+# which cannot be empty: ScraperBase refuses an empty base_url (ValueError) when it is
 # CONSTRUCTED, so an empty string would turn "unconfigured" into a crash at
 # pipeline start-up instead of the per-source fetch error the orchestrator
 # already degrades through.

@@ -165,8 +165,9 @@ class ScraperBase:
     base_url: str = ""  # subclass must set, scheme+host only
 
     def __init__(self, logger_name: str | None = None) -> None:
-        assert self.site, "subclass must set site and base_url"
-        assert self.base_url, "subclass must set site and base_url"
+        # A real raise, not an assert: under python -O an empty site would cache into the scrape root.
+        if not self.site or not self.base_url:
+            raise ValueError("subclass must set site and base_url")
         self._client = get_client()
         self._robots: RobotFileParser | None = None
         self._robots_loaded = False

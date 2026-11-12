@@ -12,11 +12,10 @@ runs live today. Each row carries its class:
 - ``narrow``: the assert only tells a type checker an Optional is set; the code above already guarantees it (usually the
   next line would raise anyway; at ``self_shred.py`` it would return None, but a non-empty candidate list rules that out).
 - ``invariant``: an internal consistency check over module constants or this function's own output.
-- ``validation``: checks input a subclass or caller supplies. NONE may be added without a reason; the rows today are
-  the ``site`` and ``base_url`` checks in ``lib/scrapers/_base.py`` ``ScraperBase.__init__`` (an empty ``site`` makes
-  the cache directory the scrape root). Converting them to ``raise`` also changes
-  ``tests/test_pt018_ruf036_prod_ratchet_s144p175.py``, which pins ``AssertionError``; the file was changed on
-  ``lane/true-audit`` the same session, so it is filed for the merger.
+- ``validation``: checks input a subclass or caller supplies. NONE may be added without a reason. The row that
+  existed (``lib/scrapers/_base.py`` ``ScraperBase.__init__``, where an empty ``site`` makes the cache directory the
+  scrape root) became a real ``raise ValueError`` in S144-P-766 once no lane branch changed the file any more, and
+  a subprocess test runs it under ``python -O``.
 
 The row key is ``(file, assert source)``; the set is exact, so a site that goes away must be dropped. A second test
 refuses an assert whose operand has a side effect (a call that is not a pure read, a walrus): ``-O`` would delete it.
@@ -27,6 +26,8 @@ Out of scope: ``tests/`` and ``*/tests/`` (pytest rewrites those), the ``agents/
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
 
 from tests._census_doc_counts import local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
@@ -46,11 +47,6 @@ _ROWS = {
         (_INVARIANT, "import-time check of two module constants; tests pin the same equality"),
     ("core/post_game_score.py", "assert len(FEATURE_SCALES) == WPA_FEATURE_COUNT"):
         (_INVARIANT, "import-time check of two module constants; tests pin the same equality"),
-    ("lib/scrapers/_base.py", "assert self.site, 'subclass must set site and base_url'"):
-        (_VALIDATION, "subclass config; under -O an empty site caches into the scrape root. FILED for the merger: "
-                      "lane/true-audit also changed this file, and an existing test pins AssertionError"),
-    ("lib/scrapers/_base.py", "assert self.base_url, 'subclass must set site and base_url'"):
-        (_VALIDATION, "subclass config; same class and filing as the site check above"),
     ("tft/tft_roll_odds.py", "assert c.units_per_cost is not None"):
         (_NARROW, "built by _tables, which always fills it; the next line would raise TypeError anyway"),
     ("tools/credential_history_scan.py", "assert proc.stdin"):
@@ -120,13 +116,29 @@ def test_every_production_assert_is_a_named_row():
         assert reason, f"{key} carries a reason"
 
 
-def test_validation_rows_are_pinned_to_the_one_known_class():
-    """A ``validation`` row is a defect with a filing; a new one must be argued, not slipped in."""
+def test_no_validation_row_remains():
+    """A ``validation`` row is a defect with a filing; the last one (ScraperBase) became a real raise in S144-P-766."""
     validation = sorted(k for k, (cls, _r) in _ROWS.items() if cls == _VALIDATION)
-    assert validation == [
-        ("lib/scrapers/_base.py", "assert self.base_url, 'subclass must set site and base_url'"),
-        ("lib/scrapers/_base.py", "assert self.site, 'subclass must set site and base_url'"),
-    ]
+    assert validation == []
+
+
+def test_scraper_base_validation_survives_python_dash_o():
+    """The former validation row: under ``-O`` an empty ``site`` must still be refused (it once cached into the scrape root)."""
+    code = (
+        "from lib.scrapers._base import ScraperBase\n"
+        "try:\n"
+        "    ScraperBase()\n"
+        "except ValueError as e:\n"
+        "    print('refused:', e)\n"
+        "else:\n"
+        "    print('constructed')\n"
+    )
+    kwargs = {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # CREATE_NO_WINDOW
+    proc = subprocess.run(
+        [sys.executable, "-O", "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=120, check=False,
+        **kwargs,
+    )
+    assert proc.stdout.strip() == "refused: subclass must set site and base_url", (proc.stdout, proc.stderr[-400:])
 
 
 def test_no_production_assert_operand_has_a_side_effect():

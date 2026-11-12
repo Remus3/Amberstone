@@ -97,6 +97,7 @@ def test_probe_is_live(rule, probe):
 
 
 def test_scraper_base_still_refuses_an_unset_site_or_base_url_with_the_same_message():
+    """Same message; since S144-P-766 the refusal is a ValueError (a real raise, so ``python -O`` keeps it)."""
     from lib.scrapers._base import ScraperBase
 
     class NoSite(ScraperBase):
@@ -106,7 +107,7 @@ def test_scraper_base_still_refuses_an_unset_site_or_base_url_with_the_same_mess
         site = "x"
 
     for cls in (NoSite, NoBase, ScraperBase):
-        with pytest.raises(AssertionError, match="subclass must set site and base_url"):
+        with pytest.raises(ValueError, match="subclass must set site and base_url"):
             cls()
 
 
