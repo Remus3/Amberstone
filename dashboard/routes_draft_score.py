@@ -27,7 +27,10 @@ Cache: 5min in-process (monotonic clock) keyed by (sorted ally, sorted enemy,
 sorted queue set) - mirrors routes_draft_elo so a re-polling card does not turn
 the corpus scan into a DB hot loop. A cached payload is copied per request and
 echoes THAT request's ally / enemy / queue order; no response is written while
-the cache lock is held.
+the cache lock is held. S144-Q-236: each entry is tagged with the DS patch
+current.txt named when its computation began and is a hit only while it still
+names that patch, and the kit resolver's DS snapshot is rebuilt when it names
+another one, so a DS extract is served without an RC restart.
 
 Validation (the trust boundary - this module is the only gate between the
 query string and the SQLite binds in core.draft_elo_db):
@@ -56,15 +59,20 @@ import logging
 import re
 import threading
 import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from core import draft_score
+from core.ds_snapshot_cache import Built, still_current
+from core.failed_load_gate import FailedLoadGate
 from dashboard._dispatch import equals
 
 log = logging.getLogger("rc.web_dashboard")
 
 _CACHE_TTL_S = 300.0
-_CACHE: dict[tuple, tuple[float, dict]] = {}
+# Each entry is (built_at, payload, patch): the patch current.txt named when
+# the computation began (S144-Q-236), so an entry from another patch is a miss.
+_CACHE: dict[tuple, tuple[float, dict, object]] = {}
 _CACHE_LOCK = threading.Lock()
 _CACHE_MAX = 256
 _CACHE_EVICT = 64
@@ -76,10 +84,34 @@ _TEAM_SIZE = 5
 _MAX_QUEUE_IDS = 16
 _PARAMS = ("ally", "enemy", "queue")
 
+# The DS data root DataSnapshot.load() defaults to; current.txt in it names
+# the patch (tools/daemon_slayer_extract.py rewrites it from another process).
+_DS_DIR = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer"
+# What a rebuild of a patch directory caught mid-extract can raise:
+# SnapshotNotFound is a FileNotFoundError, a torn JSON file a ValueError, a
+# wrong shape inside the canonicalizers a LookupError / TypeError.
+_REBUILD_ERRORS = (OSError, ValueError, LookupError, TypeError,
+                   AttributeError, RecursionError)
 
-def _cache_put(key: tuple, now: float, payload: dict) -> None:
+
+def _read_ds_patch() -> str:
+    """The patch current.txt names, read the way DataSnapshot.load reads it."""
+    return (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
+
+
+def _cache_tag() -> object:
+    """The response-cache tag: the patch current.txt names now, or None when
+    the pointer cannot be read or is blank (entries made then are tagged None
+    and miss once a patch is named)."""
+    try:
+        return _read_ds_patch() or None
+    except (OSError, ValueError):
+        return None
+
+
+def _cache_put(key: tuple, now: float, payload: dict, tag: object) -> None:
     with _CACHE_LOCK:
-        _CACHE[key] = (now, payload)
+        _CACHE[key] = (now, payload, tag)
         if len(_CACHE) > _CACHE_MAX:
             victims = sorted(_CACHE.items(), key=lambda kv: kv[1][0])[:_CACHE_EVICT]
             for k, _ in victims:
@@ -128,22 +160,56 @@ def _default_damage_resolver():
     """DS kit-mix damage-class resolver: champ_id -> physical|magical|mixed|None.
 
     Classifies from the champion's kit-only damage mix (no items) via
-    core.damage_mix. Lazily loads + memoizes the DS snapshot; fail-soft to
-    None per-champ so a missing snapshot leaves the damage layer inert rather
-    than raising."""
+    core.damage_mix. Lazily loads + memoizes the DS snapshot, rebuilt when
+    current.txt names another patch (S144-Q-236); fail-soft to None per-champ
+    so a missing snapshot leaves the damage layer inert rather than
+    raising."""
     return _KitDamageResolver()
 
 
 class _KitDamageResolver:
     _snapshot = None
+    # (patch, snapshot) of the last build; set with _snapshot under _lock.
+    _built: Built = None
     _lock = threading.Lock()
+    # Backs off a failing REBUILD (RM-443 shape); a first load is never gated.
+    _gate = FailedLoadGate()
 
     def _snap(self):
-        with self._lock:
-            if _KitDamageResolver._snapshot is None:
-                from agents.daemon_slayer.data_loader import DataSnapshot
-                _KitDamageResolver._snapshot = DataSnapshot.load()
-            return _KitDamageResolver._snapshot
+        """The memoized DS DataSnapshot (current.txt patch).
+
+        A snapshot this resolver built from another patch than current.txt
+        names now is rebuilt (S144-Q-236). While a rebuild fails the loaded
+        snapshot is served, the first failure of a streak is logged and the
+        gate backs off further attempts; an unreadable or blank pointer, or a
+        snapshot assigned to ``_snapshot`` from outside, is served as loaded.
+        With nothing loaded a failed load raises, as before (the caller turns
+        it into an unclassified champion).
+        """
+        cls = _KitDamageResolver
+        with cls._lock:
+            loaded = cls._snapshot
+            if still_current(loaded, cls._built, _read_ds_patch):
+                return loaded
+            from agents.daemon_slayer.data_loader import DataSnapshot
+            if loaded is None:
+                snap = DataSnapshot.load(data_root=_DS_DIR)
+            else:
+                if not cls._gate.should_attempt():
+                    return loaded
+                try:
+                    snap = DataSnapshot.load(data_root=_DS_DIR)
+                except _REBUILD_ERRORS as exc:
+                    if cls._gate.record_failure():
+                        log.warning("draft-score: DS snapshot rebuild failed"
+                                    " (%s: %s) - serving patch %s",
+                                    type(exc).__name__, exc,
+                                    getattr(loaded, "patch", "?"))
+                    return loaded
+            cls._gate.record_success()
+            cls._snapshot = snap
+            cls._built = (snap.patch, snap)
+            return snap
 
     def __call__(self, champ_id):
         try:
@@ -278,9 +344,13 @@ def _serve_draft_score(h) -> None:
                tuple(sorted(enemy)) if enemy else None,
                tuple(sorted(queue_ids)) if queue_ids else None)
         now = time.monotonic()
+        # Read BEFORE the compute: an entry whose computation straddles a
+        # flip is tagged with the older patch and misses afterwards.
+        tag = _cache_tag()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)
-        if cached is not None and (now - cached[0]) < _CACHE_TTL_S:
+        if (cached is not None and (now - cached[0]) < _CACHE_TTL_S
+                and cached[2] == tag):
             _send_json(h, 200, _respond(cached[1], ally, enemy, queue_ids,
                                         cached=True, t0=t0))
             return
@@ -295,7 +365,7 @@ def _serve_draft_score(h) -> None:
         stored.pop("cached", None)
         stored.pop("elapsed_ms", None)
         if stored.get("ok") is True:
-            _cache_put(key, now, stored)
+            _cache_put(key, now, stored, tag)
         _send_json(h, 200, _respond(stored, ally, enemy, queue_ids,
                                     cached=False, t0=t0))
     except Exception:  # route boundary: never leak, always log
@@ -321,10 +391,14 @@ def _respond(stored: dict, ally, enemy, queue_ids, *, cached: bool,
 
 
 def _reset_caches() -> None:
-    """Test-only: clear response cache."""
+    """Test-only: clear the response cache, the kit resolver's memoized
+    snapshot, its build record and its rebuild gate."""
     with _CACHE_LOCK:
         _CACHE.clear()
-    _KitDamageResolver._snapshot = None
+    with _KitDamageResolver._lock:
+        _KitDamageResolver._snapshot = None
+        _KitDamageResolver._built = None
+        _KitDamageResolver._gate.reset()
 
 
 GET_ROUTES = [
