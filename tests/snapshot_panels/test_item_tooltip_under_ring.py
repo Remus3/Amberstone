@@ -38,6 +38,15 @@ opens, for each way of opening it, on the dashboard and the overlay shell;
 the pointer settling on another icon with the ring open; and, as regression
 guards, the next hover after a pointer close and the keyboard close still
 bringing the card back.
+
+S144-U-373: _hover_center proves the pointer rests on its icon. It moved the
+pointer to a point read off the icon's box with no scroll and no check, and
+its two older callers assert the card is hidden or stays down, which a hover
+that lands on nothing also satisfies: with the point planted 5000 px off the
+icon the prior helper passed all 6 of those cases, and the 2 S144-U-372
+cases too (they check the icon's true centre, not the point the helper
+moves to). The point must now hit the icon (elementFromPoint) and the icon
+must match :hover after the move.
 """
 
 import json
@@ -157,10 +166,29 @@ def _assert_card_down_ring_up(page):
     return st
 
 
+_HITS_ICON_AT = """([n, x, y]) => {
+    const el = document.querySelectorAll('[data-radial-item]')[n];
+    const hit = document.elementFromPoint(x, y);
+    return !!el && !!hit && el.contains(hit);
+}"""
+
+
 def _hover_center(page, n):
-    box = page.locator(ICON).nth(n).bounding_box()
+    """Move the pointer to icon n's centre and prove it rests there (S144-U-373).
+
+    A raw mouse.move does not scroll: on the dashboard the strip sits below
+    the fold at 1920x920, so a point read off a box outside the viewport
+    lands on nothing, and a case asserting the card stays DOWN then passes
+    on a hover that never happened. The point must hit the icon (and not a
+    layer over it) before the move, and the icon must match :hover after.
+    """
+    icon = page.locator(ICON).nth(n)
+    box = icon.bounding_box()
     assert box is not None
-    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    assert page.evaluate(_HITS_ICON_AT, [n, x, y]), f"the hover point misses icon {n}: {box}"
+    page.mouse.move(x, y)
+    assert icon.evaluate("el => el.matches(':hover')"), f"the pointer is not on icon {n}"
 
 
 def test_a_right_click_inside_the_pointer_settle_cancels_the_card(am):

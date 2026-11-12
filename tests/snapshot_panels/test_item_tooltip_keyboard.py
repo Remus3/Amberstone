@@ -31,6 +31,13 @@ a pointer brushing another icon handing the card back to the focused one;
 blur by Shift+Tab out of the strip; the ring opening; the pointer still
 showing and hiding as before; a clicked icon not holding the card; the card
 never covering its icon at 1920x920, 923x1280 and in the overlay shell.
+
+S144-U-373 (S144-U-365 FUTURE 2): the pointer cases run on the dashboard and
+the overlay shell (&overlay=1). Every hover goes through _hover, which proves
+the pointer rests on the icon (:hover) after the move, and the page waits
+for the strip to hold its place first: the overlay shell moves the strip
+shortly after load, and without that wait three overlay pointer cases failed
+on a stray mouseleave (measured 3/6, twice), not on the card's behaviour.
 """
 
 import json
@@ -66,6 +73,23 @@ _TIP_STATE = """() => {
 }"""
 
 
+def _wait_layout_settled(page):
+    """Wait until the first icon holds its place for 300 ms.
+
+    The overlay shell moves the strip shortly after load; a hover placed
+    before that gets a stray mouseleave, which would hide or cancel a
+    pointer show on its own and pass or fail a case for the wrong reason.
+    """
+    last = None
+    for _ in range(30):
+        box = page.locator(ICON).nth(0).bounding_box()
+        if box is not None and box == last:
+            return
+        last = box
+        page.wait_for_timeout(300)
+    raise AssertionError(f"the icon strip never settled: {last}")
+
+
 def _open(pw_browser, mock_server, size=(1920, 920), query=""):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport={"width": size[0], "height": size[1]})
@@ -81,6 +105,7 @@ def _open(pw_browser, mock_server, size=(1920, 920), query=""):
             mock_server.url + f"/?ui_mock=1&mode=sr{query}#active-match", wait_until="domcontentloaded", timeout=15_000
         )
         page.wait_for_selector(ICON, timeout=10_000)
+        _wait_layout_settled(page)
         page.mouse.move(0, 0)
     except Exception:
         page.close()
@@ -92,6 +117,15 @@ def _open(pw_browser, mock_server, size=(1920, 920), query=""):
 @pytest.fixture()
 def am(mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
+    yield page, errors
+    page.close()
+    ctx.close()
+
+
+@pytest.fixture(params=["", "&overlay=1"], ids=["dashboard", "overlay"])
+def am_pointer(request, mock_server, pw_browser):
+    """The pointer cases run on the dashboard and the overlay shell (S144-U-373)."""
+    ctx, page, errors = _open(pw_browser, mock_server, query=request.param)
     yield page, errors
     page.close()
     ctx.close()
@@ -109,6 +143,19 @@ def _tab_to(page, n):
     else:
         page.locator(ICON).nth(n - 1).focus()
     page.keyboard.press("Tab")
+
+
+def _hover(page, n):
+    """Rest the pointer on icon n and prove it is there (S144-U-373).
+
+    locator.hover() scrolls the strip in (the dashboard draws it below the
+    fold at 1920x920) and checks the hit target at the moment it moves; the
+    :hover read afterwards proves the pointer still rests on the icon, so a
+    pointer case cannot pass on a hover that never reached it.
+    """
+    icon = page.locator(ICON).nth(n)
+    icon.hover()
+    assert icon.evaluate("el => el.matches(':hover')"), f"the pointer is not on icon {n}"
 
 
 def _wait_shown(page, name):
@@ -180,10 +227,10 @@ def test_escape_hides_the_card_keeps_focus_and_is_consumed(am):
     )
 
 
-def test_escape_dismisses_a_pointer_shown_card(am):
-    page, _ = am
+def test_escape_dismisses_a_pointer_shown_card(am_pointer):
+    page, _ = am_pointer
     names = _names(page)
-    page.locator(ICON).nth(1).hover()
+    _hover(page, 1)
     _wait_shown(page, names[1])
     page.keyboard.press("Escape")
     assert page.evaluate(_TIP_STATE)["vis"] == "hidden"
@@ -219,12 +266,12 @@ def test_opening_the_ring_from_the_keyboard_hides_the_card(am):
     assert page.evaluate(_TIP_STATE)["active"] == 1
 
 
-def test_pointer_leaving_keeps_the_card_while_the_icon_holds_keyboard_focus(am):
-    page, _ = am
+def test_pointer_leaving_keeps_the_card_while_the_icon_holds_keyboard_focus(am_pointer):
+    page, _ = am_pointer
     names = _names(page)
     _tab_to(page, 1)
     _wait_shown(page, names[1])
-    page.locator(ICON).nth(1).hover()
+    _hover(page, 1)
     page.mouse.move(0, 0)
     page.wait_for_timeout(900)
     st = page.evaluate(_TIP_STATE)
@@ -233,19 +280,19 @@ def test_pointer_leaving_keeps_the_card_while_the_icon_holds_keyboard_focus(am):
 
 
 @pytest.mark.parametrize("settled", [True, False], ids=["shown", "pending"])
-def test_pointer_brushing_another_icon_hands_the_card_back_to_the_focused_one(am, settled):
+def test_pointer_brushing_another_icon_hands_the_card_back_to_the_focused_one(am_pointer, settled):
     # Verifier round 1: hovering icon 3 while icon 1 held keyboard focus took
     # the card, and leaving 3 hid it for good - icon 1 kept focus with no card
     # and no description. Also while icon 1's own show was still pending.
-    page, _ = am
+    page, _ = am_pointer
     names = _names(page)
     _tab_to(page, 1)
     if settled:
         _wait_shown(page, names[1])
-        page.locator(ICON).nth(3).hover()
+        _hover(page, 3)
         _wait_shown(page, names[3])
     else:
-        page.locator(ICON).nth(3).hover()
+        _hover(page, 3)
         page.wait_for_timeout(100)
     page.mouse.move(0, 0)
     _wait_shown(page, names[1])
@@ -257,17 +304,17 @@ def test_pointer_brushing_another_icon_hands_the_card_back_to_the_focused_one(am
     assert [d for i, d in enumerate(st["described"]) if i != 1] == [None] * (len(names) - 1), st
 
 
-def test_pointer_path_still_shows_and_hides(am):
-    page, _ = am
+def test_pointer_path_still_shows_and_hides(am_pointer):
+    page, _ = am_pointer
     names = _names(page)
-    page.locator(ICON).nth(3).hover()
+    _hover(page, 3)
     _wait_shown(page, names[3])
     page.mouse.move(0, 0)
     _wait_hidden(page, 2_000)
 
 
-def test_a_clicked_icon_does_not_hold_the_card(am):
-    page, _ = am
+def test_a_clicked_icon_does_not_hold_the_card(am_pointer):
+    page, _ = am_pointer
     names = _names(page)
     page.locator(ICON).nth(2).click()
     _wait_shown(page, names[2])
