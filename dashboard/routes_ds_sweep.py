@@ -69,6 +69,11 @@ Failure modes:
 routes_cc_conditional_pressure cache discipline, bounded at ``_CACHE_MAX`` entries
 with expired entries dropped on write (RM-1327). The level axis ignores
 max/step in the sweep but they still participate in the key (a no-op vary).
+S144-Q-236: each entry is tagged with the DS patch of the snapshot it was
+computed from and served only while the snapshot is still that patch; the
+snapshot itself is rebuilt when ``current.txt`` names another patch, and the
+id->slug map is re-read when its file changes, so a DS extract or a DDragon
+mirror refresh is served without an RC restart.
 
 Don't-redo:
   * Y is exactly compute_dps().weighted_dps - the same number RC surfaces
@@ -87,14 +92,19 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from core.ds_snapshot_cache import Built, still_current
+from core.failed_load_gate import FailedLoadGate
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
 
 log = logging.getLogger("rc.web_dashboard")
 
 # 5-min response TTL mirrors routes_cc_conditional_pressure / routes_spike_curve.
+# Each entry is (built_at, payload, patch): the DS patch of the snapshot it
+# was computed from (S144-Q-236), so an entry from another patch is a miss,
+# even one an in-flight request writes after the flip.
 _CACHE_TTL_S = 300.0
-_CACHE: dict[tuple, tuple[float, dict]] = {}
+_CACHE: dict[tuple, tuple[float, dict, object]] = {}
 _CACHE_LOCK = threading.Lock()
 # RM-1327: the key carries caller-chosen champion / item_ids strings, so an
 # unbounded dict grows for the process lifetime. Expired entries are dropped
@@ -137,59 +147,121 @@ _ARCHETYPE_BUILDS: dict[str, tuple[str, ...]] = {
 }
 _FALLBACK_ARCHETYPE = "carry"
 
-# Lazy snapshot + id->slug map. Re-resolved on first call after a process
-# restart so a fresh data_pipeline pull picks up. Same single-process pattern
-# as routes_spike_curve.
+# Lazy snapshot + id->slug map, the routes_spike_curve shape. S144-Q-236:
+# the snapshot records the patch it was built from and is rebuilt when
+# current.txt names another one (tools/daemon_slayer_extract.py rewrites it
+# from another process); the id->slug map records its file's
+# (mtime_ns, size) and is re-read when it changes (the DDragon mirror
+# refresh rewrites it).
+_DS_DIR = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer"
 _SNAPSHOT = None
+_SNAPSHOT_BUILT: Built = None
 _SNAPSHOT_LOAD_LOCK = threading.Lock()
+# Backs off a failing REBUILD (RM-443 shape); a first load is never gated.
+_SNAPSHOT_GATE = FailedLoadGate()
+# What a rebuild of a patch directory caught mid-extract can raise:
+# SnapshotNotFound is a FileNotFoundError, a torn JSON file a ValueError, a
+# wrong shape inside the canonicalizers a LookupError / TypeError.
+_REBUILD_ERRORS = (OSError, ValueError, LookupError, TypeError,
+                   AttributeError, RecursionError)
+
+_DDRAGON_CHAMPIONS = (Path(__file__).resolve().parent.parent / "data" / "meta"
+                      / "ddragon_champions.json")
 _ID_TO_SLUG: dict[int, str] | None = None
+# (st_mtime_ns, st_size) of the file the map was read from; None = missing.
+_ID_TO_SLUG_SIG: tuple[int, int] | None = None
 _ID_MAP_LOCK = threading.Lock()
 
 
+def _read_ds_patch() -> str:
+    """The patch current.txt names, read the way DataSnapshot.load reads it."""
+    return (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
+
+
 def _load_snapshot():
-    global _SNAPSHOT
-    if _SNAPSHOT is not None:
-        return _SNAPSHOT
+    """Lazy-load + memoize the DS DataSnapshot (current.txt patch).
+
+    A snapshot this loader built from another patch than current.txt names
+    now is rebuilt (S144-Q-236). While a rebuild fails the loaded snapshot is
+    served, the first failure of a streak is logged and the gate backs off
+    further attempts; an unreadable or blank pointer, or a snapshot assigned
+    to ``_SNAPSHOT`` from outside, is served as loaded. With nothing loaded a
+    failed load raises (the route's 503).
+    """
+    global _SNAPSHOT, _SNAPSHOT_BUILT
     with _SNAPSHOT_LOAD_LOCK:
-        if _SNAPSHOT is not None:
-            return _SNAPSHOT
+        loaded = _SNAPSHOT
+        if still_current(loaded, _SNAPSHOT_BUILT, _read_ds_patch):
+            return loaded
         from agents.daemon_slayer.data_loader import DataSnapshot
-        _SNAPSHOT = DataSnapshot.load()
-        return _SNAPSHOT
+        if loaded is None:
+            snap = DataSnapshot.load(data_root=_DS_DIR)
+        else:
+            if not _SNAPSHOT_GATE.should_attempt():
+                return loaded
+            try:
+                snap = DataSnapshot.load(data_root=_DS_DIR)
+            except _REBUILD_ERRORS as exc:
+                if _SNAPSHOT_GATE.record_failure():
+                    log.warning("ds-sweep: DS snapshot rebuild failed (%s: %s)"
+                                " - serving patch %s", type(exc).__name__, exc,
+                                getattr(loaded, "patch", "?"))
+                return loaded
+        _SNAPSHOT_GATE.record_success()
+        _SNAPSHOT = snap
+        _SNAPSHOT_BUILT = (snap.patch, snap)
+        return snap
+
+
+def _snapshot_tag(snapshot) -> object:
+    """The cache tag of ``snapshot``: its DS patch (None when it has none)."""
+    return getattr(snapshot, "patch", None)
+
+
+def _id_map_signature() -> tuple[int, int] | None:
+    try:
+        st = _DDRAGON_CHAMPIONS.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
 
 
 def _load_id_to_slug() -> dict[int, str]:
     """DDragon ``key`` (int) -> ``id`` (slug, e.g. 'Garen'). Mirrors
-    routes_spike_curve._load_id_to_slug; fail-soft to {} on any error."""
-    global _ID_TO_SLUG
-    if _ID_TO_SLUG is not None:
-        return _ID_TO_SLUG
+    routes_spike_curve._load_id_to_slug; fail-soft to {} on any error.
+
+    Re-read when the file's (mtime_ns, size) differs from the read the map
+    came from (S144-Q-236), so a missing file is retried once it appears and
+    a mirror refresh adds a new champion without a restart. A read that
+    fails or yields no entries keeps an already-loaded non-empty map.
+    """
+    global _ID_TO_SLUG, _ID_TO_SLUG_SIG
     with _ID_MAP_LOCK:
-        if _ID_TO_SLUG is not None:
+        sig = _id_map_signature()
+        if _ID_TO_SLUG is not None and sig == _ID_TO_SLUG_SIG:
             return _ID_TO_SLUG
         mapping: dict[int, str] = {}
-        try:
-            path = (
-                Path(__file__).resolve().parent.parent
-                / "data" / "meta" / "ddragon_champions.json"
-            )
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            data = raw.get("data", raw)
-            for entry in data.values():
-                if not isinstance(entry, dict):
-                    continue
-                key = entry.get("key")
-                slug = entry.get("id")
-                if not (key and slug):
-                    continue
-                try:
-                    mapping[int(key)] = str(slug)
-                except (TypeError, ValueError):
-                    continue
-        except Exception as exc:  # noqa: BLE001
-            log.warning("ds-sweep: id_to_slug load failed: %s", exc)
-        _ID_TO_SLUG = mapping
-        return mapping
+        if sig is not None:
+            try:
+                raw = json.loads(_DDRAGON_CHAMPIONS.read_text(encoding="utf-8"))
+                data = raw.get("data", raw)
+                for entry in data.values():
+                    if not isinstance(entry, dict):
+                        continue
+                    key = entry.get("key")
+                    slug = entry.get("id")
+                    if not (key and slug):
+                        continue
+                    try:
+                        mapping[int(key)] = str(slug)
+                    except (TypeError, ValueError):
+                        continue
+            except Exception as exc:  # noqa: BLE001
+                log.warning("ds-sweep: id_to_slug load failed: %s", exc)
+        _ID_TO_SLUG_SIG = sig
+        if mapping or not _ID_TO_SLUG:
+            _ID_TO_SLUG = mapping
+        return _ID_TO_SLUG
 
 
 def _resolve_champion(raw: str) -> str:
@@ -263,13 +335,14 @@ def _cache_key(
     return (champion, axis, tuple(sorted(item_ids)), mode, level, max_v, step)
 
 
-def _cache_put(key: tuple, now: float, payload: dict) -> None:
-    """Store ``payload`` under ``key``, then bound the cache (RM-1327):
-    drop every expired entry, and past ``_CACHE_MAX`` drop the oldest."""
+def _cache_put(key: tuple, now: float, payload: dict, tag: object) -> None:
+    """Store ``payload`` under ``key`` tagged with the DS patch ``tag`` it
+    was computed from (S144-Q-236), then bound the cache (RM-1327): drop
+    every expired entry, and past ``_CACHE_MAX`` drop the oldest."""
     with _CACHE_LOCK:
-        _CACHE[key] = (now, dict(payload))
-        for k in [k for k, (ts, _) in _CACHE.items()
-                  if (now - ts) >= _CACHE_TTL_S]:
+        _CACHE[key] = (now, dict(payload), tag)
+        for k in [k for k, entry in _CACHE.items()
+                  if (now - entry[0]) >= _CACHE_TTL_S]:
             _CACHE.pop(k, None)
         while len(_CACHE) > _CACHE_MAX:
             oldest = min(_CACHE, key=lambda k: _CACHE[k][0])
@@ -377,11 +450,25 @@ def _serve_ds_sweep(h) -> None:
         step = _parse_int((qs.get("step") or [""])[0].strip(),
                           _DEFAULT_STEP, 1, _MAX_STEP)
 
+        # Load the DS snapshot BEFORE the cache lookup (S144-Q-236): a cached
+        # answer is served only while the snapshot is still the patch it was
+        # computed from. With nothing loadable the route answers its 503.
+        try:
+            tag = _snapshot_tag(_load_snapshot())
+        except Exception as exc:  # noqa: BLE001
+            log.warning("api/ds-sweep snapshot: %s", exc)
+            h._send(503, json.dumps({
+                "ok":    False,
+                "error": "DS engine unavailable",
+            }, allow_nan=False).encode("utf-8"), "application/json")
+            return
+
         key = _cache_key(champion, axis, item_ids, mode, level, max_v, step)
         now = time.time()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)
-            if cached and (now - cached[0]) < _CACHE_TTL_S:
+            if (cached and (now - cached[0]) < _CACHE_TTL_S
+                    and cached[2] == tag):
                 payload = dict(cached[1])
                 payload["cached"] = True
                 payload["elapsed_ms"] = int((time.time() - t0) * 1000)
@@ -414,7 +501,7 @@ def _serve_ds_sweep(h) -> None:
         # browser's JSON.parse rejects. Serialise BEFORE caching, so only a
         # payload that serialised is replayed for the TTL.
         body = json.dumps(payload, allow_nan=False).encode("utf-8")
-        _cache_put(key, now, payload)
+        _cache_put(key, now, payload, tag)
         h._send(200, body, "application/json")
 
     except Exception as exc:  # noqa: BLE001
@@ -428,9 +515,15 @@ def _serve_ds_sweep(h) -> None:
 
 
 def _reset_caches() -> None:
-    """Test-only: clear response cache."""
+    """Test-only: clear the response cache, and the memoized snapshot with
+    its build record and gate."""
+    global _SNAPSHOT, _SNAPSHOT_BUILT
     with _CACHE_LOCK:
         _CACHE.clear()
+    with _SNAPSHOT_LOAD_LOCK:
+        _SNAPSHOT = None
+        _SNAPSHOT_BUILT = None
+        _SNAPSHOT_GATE.reset()
 
 
 GET_ROUTES = [
