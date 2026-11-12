@@ -334,7 +334,9 @@ def test_each_modal_is_a_labelled_aria_modal_dialog(mock_server, pw_browser, mod
         assert got["role"] == "dialog", got
         assert got["modal"] == "true", got
         assert got["title"] == title and got["titleText"], got
-        assert got["closeName"].lower() == "close", got
+        # S144-U-351: the close button names the dialog it closes
+        # ("Close task detail"), never the bare word "close".
+        assert got["closeName"] == "Close " + got["titleText"][:1].lower() + got["titleText"][1:], got
     finally:
         page.close()
         ctx.close()
