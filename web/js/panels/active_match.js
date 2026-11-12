@@ -955,6 +955,9 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   // S144-U-361: the same for a focused Daemon Slayer item icon (the radial's
   // menu button), keyed by its item id and its position in the row.
   const itemFocus = (typeof document !== "undefined") ? radialFocusKey(build, document) : null;
+  // The SHAPER row of the module built below, if one is; the focus hand-back
+  // waits for the end of the rebuild (S144-U-375, at the bottom).
+  let shaperHost = null;
 
   build.innerHTML = "";
 
@@ -1049,11 +1052,7 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
     mod.appendChild(shaperRow);
 
     build.appendChild(mod);
-    if (shaperFocus) restoreShaperFocus(shaperRow, shaperFocus);
-    if (itemFocus) restoreRadialFocus(build, itemFocus);
-    // S144-U-367: an open ring's item icon was rebuilt aria-expanded "false";
-    // hand the ring its new icon so it says "true" again.
-    syncRadialAnchor(build);
+    shaperHost = shaperRow;
   }
   // OWNED text row removed on the overlay (operator 2026-06-30: not needed -
   // the per-icon OWNED overlay badge + sort-left already convey ownership).
@@ -1122,6 +1121,18 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   if (!picks.length && !ownedNames.length) {
     // Empty pane shouldn't be blank - surface that we're waiting.
     build.appendChild(_line("BUILD", "waiting for live data..."));
+  }
+  // S144-U-375: hand focus back only now that the whole body is rebuilt.
+  // focus() lays the page out; run right after the module (before DEFENSE /
+  // COUNTER / THREATS came back) it saw a short body, and the dashboard
+  // pane's scroller (.am-pane-build) clamped its scrollTop for good - a
+  // keyboard user scrolled down lost their place on every repaint.
+  if (shaperHost) {
+    if (shaperFocus) restoreShaperFocus(shaperHost, shaperFocus);
+    if (itemFocus) restoreRadialFocus(build, itemFocus);
+    // S144-U-367: an open ring's item icon was rebuilt aria-expanded "false";
+    // hand the ring its new icon so it says "true" again.
+    syncRadialAnchor(build);
   }
 }
 

@@ -193,9 +193,9 @@ def test_rebuild_after_a_step_keeps_the_stepped_preview(mock_server, pw_browser,
     ctx, page, errors = _open(pw_browser, mock_server, _shape_ok, query)
     try:
         # dispatch_event: a real click scrolls the dashboard BUILD pane to
-        # the stepper, and a repaint of a pane scrolled to its end still
-        # loses 49 px of scroll for a reason outside the preview (filed as
-        # S144-U-374 FUTURE 1), which would move the icon here on its own.
+        # the stepper and focuses it; this case pins the preview, not the
+        # scroll a focused repaint keeps (that is S144-U-375,
+        # test_build_pane_scroll_across_rebuild.py).
         page.get_by_role("button", name="Increase damage", exact=True).dispatch_event("click")
         page.wait_for_function(f"() => document.querySelector('{OUT}').textContent.includes('DMG 40 -> 55')")
         before = _settled(page)
