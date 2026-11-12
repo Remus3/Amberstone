@@ -46,7 +46,8 @@ _DYNAMIC_SITES = {
     "agents/agent2_backend/win_reconcile.py": 1,
     "agents/agent4_coach_mentor/analyzer.py": 1,
     "coaches/adaptation_hint_session.py": 2,
-    "coaches/adaptation_hint_temporal.py": 3,
+    # S144-T-1127: the three analyses share one SELECT whose column list is the module constant _COLUMNS.
+    "coaches/adaptation_hint_temporal.py": 1,
     "coaches/champ_pool_recommender.py": 1,
     "core/ds_calibration_agreement.py": 1,
     "core/live_item_tape_store.py": 6,

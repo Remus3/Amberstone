@@ -61,6 +61,7 @@ _FACTORIES = {
     ("agents/agent2_backend/db_migrate_kda.py", "_connect_existing"): (2, "rw", "S144-T-598: opens an EXISTING mode DB (URI mode=rw, no create; plain connect only for a UNC path after the exists() check); its one caller, ensure_kda_columns, holds it under contextlib.closing"),
     ("agents/agent2_backend/migration_rewind.py", "_open_rewind"): (1, "ro", _RO_DB),
     ("coaches/adaptation_hint_session.py", "_connect"): (1, "rw", "opener for the session digest; the caller owns the connection, no write is issued through it"),
+    ("coaches/adaptation_hint_temporal.py", "_connect"): (2, "rw", "S144-T-1133: opens an EXISTING mode DB (URI mode=rw, no create; plain connect only for a UNC path); its one caller, _read_mode, holds it under contextlib.closing and issues no write"),
     ("coaches/champ_pool_recommender.py", "_open"): (1, "ro", _RO_DB),
     ("coaches/replay_coach.py", "_connect_read_only"): (1, "ro", _RO_DB),
     ("core/draft_elo_db.py", "open_ro"): (1, "ro", _RO_OPEN),
