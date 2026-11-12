@@ -12,6 +12,7 @@ Speed bands gate the MIX of values honestly:
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -45,6 +46,24 @@ cast_radius=20 dash entries) and rejected in favor of _DEFAULT_DISTANCE."""
 
 # --- internal helpers ---
 
+def _finite_float(value: object) -> "float | None":
+    """``float(value)`` when it is a finite number, else None.
+
+    Every number this module reads goes through here, so a non-finite datum
+    (inf / NaN, as a float or as the strings ``float()`` accepts), an int too
+    large for a float (OverflowError) and a bool are all "no data" rather
+    than a magnitude: inf passed every band and floor test below and leaked
+    a bare ``Infinity`` token into /v2/fight-report (S144-D-541..544).
+    """
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _distance_from_geometry(geometry: "dict | None") -> "float | None":
     """Extract a REAL travel distance from the CDragon geometry dict.
 
@@ -59,28 +78,22 @@ def _distance_from_geometry(geometry: "dict | None") -> "float | None":
     near-universal CDragon placeholder, so taking it verbatim would yield a
     nonsense 100/speed travel time on ~487 spells. ``line_width`` is a
     perpendicular width, not a travel length, so it is never used here.
+    A datum that is not a finite number is skipped like an unparsable one,
+    and a geometry that is not a mapping is no geometry, so the returned
+    distance is always finite.
     """
-    if not geometry:
+    if not geometry or not isinstance(geometry, Mapping):
         return None
 
-    cone_dist = geometry.get("cone_distance")
-    if cone_dist is not None:
-        try:
-            cd = float(cone_dist)
-            if cd not in _CONE_DISTANCE_SENTINELS and cd >= _MIN_REAL_DISTANCE:
-                return cd
-        except (TypeError, ValueError):
-            pass
+    cd = _finite_float(geometry.get("cone_distance"))
+    if (cd is not None and cd not in _CONE_DISTANCE_SENTINELS
+            and cd >= _MIN_REAL_DISTANCE):
+        return cd
 
-    cast_rad = geometry.get("cast_radius")
     conflated = geometry.get("cast_radius_conflated", True)
-    if cast_rad is not None and not conflated:
-        try:
-            cr = float(cast_rad)
-            if cr >= _MIN_REAL_DISTANCE:
-                return cr
-        except (TypeError, ValueError):
-            pass
+    cr = _finite_float(geometry.get("cast_radius"))
+    if cr is not None and not conflated and cr >= _MIN_REAL_DISTANCE:
+        return cr
 
     return None
 
@@ -99,13 +112,12 @@ def is_projectile(
     and instant/global speeds all return False here -- instant spells
     ARE projectiles in a gameplay sense but their travel time is 0.0,
     not None, so callers that only want finite travel-time projectiles
-    may want to check that separately.
+    may want to check that separately. A non-finite speed is not a speed
+    (the instant marker is the finite 1e9 sentinel), so it reads as absent.
     """
     try:
-        speed = snapshot.spell_missile_speed(champ_id, slot)
-        if speed is None:
-            return False
-        return float(speed) >= _MIN_PROJECTILE_SPEED
+        speed = _finite_float(snapshot.spell_missile_speed(champ_id, slot))
+        return speed is not None and speed >= _MIN_PROJECTILE_SPEED
     except Exception:
         return False
 
@@ -118,7 +130,8 @@ def spell_travel_time(
 ) -> "float | None":
     """Approximate travel time (seconds) for a skillshot projectile.
 
-    Returns None when the spell is not a real projectile (artifact / absent).
+    Returns None when the spell is not a real projectile (artifact / absent /
+    a non-finite speed).
     Returns 0.0 for instant / global missiles (speed >= ``_INSTANT_SPEED``).
     Otherwise returns ``dist / speed`` rounded to 4 decimal places, where
     ``dist`` is the explicit ``distance`` argument if positive, else the
@@ -134,7 +147,8 @@ def spell_travel_time(
     slot:
         Spell slot string: "Q", "W", "E", or "R".
     distance:
-        Optional explicit cast distance in units.  When omitted or <= 0,
+        Optional explicit cast distance in units.  When omitted, <= 0, or
+        not a finite number (inf / NaN, a bool, an unparsable value),
         geometry is consulted and ``_DEFAULT_DISTANCE`` is the final fallback.
 
     Returns
@@ -144,27 +158,23 @@ def spell_travel_time(
 
     """
     try:
-        speed = snapshot.spell_missile_speed(champ_id, slot)
-        if speed is None:
-            return None
-        speed = float(speed)
-        if speed < _MIN_PROJECTILE_SPEED:
+        speed = _finite_float(snapshot.spell_missile_speed(champ_id, slot))
+        if speed is None or speed < _MIN_PROJECTILE_SPEED:
             return None
         if speed >= _INSTANT_SPEED:
             return 0.0
-        # Reject a non-finite explicit distance (inf / NaN): math.isfinite
-        # guards the ``distance > 0`` test (inf passes it and would serialize
-        # a bare ``Infinity`` JSON token downstream). A non-finite distance
-        # falls back to geometry / _DEFAULT_DISTANCE.
-        if distance is not None and math.isfinite(distance) and distance > 0:
-            dist = float(distance)
-        else:
+        # A non-finite explicit distance (inf / NaN) must not pass the
+        # ``> 0`` test (inf would serialize a bare ``Infinity`` JSON token
+        # downstream); _finite_float refuses it, and an unreadable one,
+        # so they fall back to geometry / _DEFAULT_DISTANCE.
+        dist = _finite_float(distance)
+        if dist is None or dist <= 0:
             geo = snapshot.spell_geometry(champ_id, slot)
             dist = _distance_from_geometry(geo) or _DEFAULT_DISTANCE
         travel = round(dist / speed, 4)
-        # Final guard: a non-finite product (defensive against a non-finite
-        # geometry datum) returns None rather than a bare NaN/Infinity token
-        # that breaks JSON.parse on the consuming route.
+        # Final guard (defensive: every operand is finite by now): a
+        # non-finite product returns None rather than a bare NaN/Infinity
+        # token that breaks JSON.parse on the consuming route.
         if not math.isfinite(travel):
             return None
         return travel
@@ -196,22 +206,19 @@ def spell_missile_width(
     ENGINE_VERSION does NOT bump (the item-336 / item-337 forward-marker
     contract).
 
-    Returns the positive ``line_width`` float for a line skillshot, or None
-    when the spell has no geometry, no ``line_width`` (cone / circle / point),
-    or a non-positive / non-numeric width.  A None return is the
+    Returns the positive finite ``line_width`` float for a line skillshot,
+    or None when the spell has no geometry, no ``line_width`` (cone / circle
+    / point), or a non-positive / non-finite / non-numeric / bool width.  A None return is the
     byte-identical fallback (mirrors the defensive idiom of the other
     accessors in this module).
     """
     try:
         geometry = snapshot.spell_geometry(champ_id, slot)
-        if not geometry:
+        if not geometry or not isinstance(geometry, Mapping):
             return None
-        width = geometry.get("line_width")
-        if width is None:
-            return None
-        width = float(width)
-        if width <= 0:
+        width = _finite_float(geometry.get("line_width"))
+        if width is None or width <= 0:
             return None
         return width
-    except (TypeError, ValueError, AttributeError):
+    except Exception:
         return None

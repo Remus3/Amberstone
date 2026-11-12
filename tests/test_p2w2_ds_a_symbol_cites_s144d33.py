@@ -100,9 +100,13 @@ def test_every_listed_symbol_resolves():
 
 def test_travel_time_still_rejects_a_non_finite_distance():
     # The prose: inf / NaN distance falls back to geometry / _DEFAULT_DISTANCE.
+    # S144-D-543 reads the distance through _finite_float (None for inf / NaN).
     seg = _segment("missile", "spell_travel_time")
-    assert "math.isfinite(distance) and distance > 0" in seg
+    assert "dist = _finite_float(distance)" in seg
+    assert "if dist is None or dist <= 0:" in seg
     assert "or _DEFAULT_DISTANCE" in seg
+    helper = _segment("missile", "_finite_float")
+    assert "return number if math.isfinite(number) else None" in helper
 
 
 def test_sweep_still_finite_filters_both_axes():
