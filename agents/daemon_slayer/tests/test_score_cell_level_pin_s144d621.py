@@ -39,7 +39,10 @@ This pin keeps that true two ways:
 
 Blind spots (named, not exhaustive): another module patching
 ``scenario_matrix`` at runtime; a level that ``_coerce_level`` itself reads
-wrongly (its own tests own that).
+wrongly (its own tests own that); a module-level side channel read inside
+``_score_cell`` (the runtime test above replaces ``_score_cell``, so the
+scorer-side recorder in ``test_score_cell_scorer_level_s144d622.py`` owns
+that).
 """
 
 from __future__ import annotations
