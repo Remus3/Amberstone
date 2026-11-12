@@ -1,4 +1,4 @@
-"""S144-Q-194 slices 1 to 5 - twenty-nine ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 6 - thirty-five ratchet files get the docstring count guard the census files carry.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count, or rel path ->
 reason) or set (rel path) that only shrinks. A lane that shrinks it edits the dict and not the prose, so a
@@ -63,6 +63,19 @@ and p135 read their rule codes as qualifiers ("RET505", "PLR1714", "PLR0402"; "F
 name: p127 "30 production sites" and "17 modules", p128 "12 production sites" and "11 modules", p130 "13 RET505
 findings" and "5 modules", p135 "15 FURB188 sites", "13 modules" and "7 modules", p143 "27 sites" and "17 files",
 p147 "23 sites" and "12 modules".
+
+Slice 6 takes six more (s144p153, p158, p188, p189, p211, p213); measured 2026-11-12 on 25b9e15c9, none of them
+named ``_BASELINE``, and all six are byte-identical on ``lane/repo-backup-s158`` and on local ``main``. Five
+slice-6 docstrings restated the baseline's size or content in words no detector read. p158's title said "held at
+zero across the tracked tree (one frozen row aside)" while its ``_BASELINE`` holds two rows (the PKG-owned launcher
+test came back in 07c86173d), so a title saying "held at zero" over a non-empty baseline fails the check below.
+p188 said "The baseline is the finding that stays", and p189 said the same of a row that holds 23 findings, then
+restated that size as "23 trailing-whitespace lines" (its guard now reads "lines" with "trailing-whitespace" as a
+qualifier). p211 said "the three ``TIERED_FIELDS``" defaults, the size of its ``modes/shared_vision.py`` row, and
+p213 said "The baseline is empty", as p639 did. Each now points at ``_BASELINE``, and p158, p188, p189 and p211 name
+every row theirs holds. Dated phrases kept by name: p153 "9 sites" and "5 modules", p158 "49 findings" and "38
+files", p188 "6 sites" and "5 modules", p189 "48 findings", "7 modules" and "three lines" (a docstring spread over
+three lines, no baseline count), p211 "24 findings" and "13 files", p213 "2 findings".
 """
 
 from __future__ import annotations
@@ -111,7 +124,15 @@ _SLICE5 = (
     "test_ternary_or_ratchet_s144p143",
     "test_unused_unpack_ratchet_s144p147",
 )
-_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5
+_SLICE6 = (
+    "test_async_blocking_prod_ratchet_s144p213",
+    "test_exception_chain_ratchet_s144p153",
+    "test_furb192_prod_ratchet_s144p188",
+    "test_range_start_startswith_tuple_ratchet_s144p158",
+    "test_ruf012_classvar_prod_ratchet_s144p211",
+    "test_whitespace_docstring_prod_ratchet_s144p189",
+)
+_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6
 
 
 def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) -> AssertionError | None:
@@ -330,3 +351,74 @@ def test_a_slice5_docstring_names_every_row_its_baseline_holds(stem: str) -> Non
 )
 def test_a_rule_code_count_turns_its_guard_red(monkeypatch: pytest.MonkeyPatch, stem: str, phrase: str) -> None:
     assert _run_guard(monkeypatch, stem, phrase) is not None, f"{stem} passed {phrase!r}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "stale"),
+    [
+        ("test_range_start_startswith_tuple_ratchet_s144p158", "one frozen row aside"),
+        ("test_range_start_startswith_tuple_ratchet_s144p158", "one more stays"),
+        ("test_furb192_prod_ratchet_s144p188", "The baseline is the finding that stays"),
+        ("test_whitespace_docstring_prod_ratchet_s144p189", "The baseline is the finding that stays"),
+        ("test_whitespace_docstring_prod_ratchet_s144p189", "23 trailing-whitespace lines"),
+        ("test_ruf012_classvar_prod_ratchet_s144p211", "the three ``TIERED_FIELDS``"),
+        ("test_async_blocking_prod_ratchet_s144p213", "The baseline is empty"),
+    ],
+)
+def test_a_slice6_docstring_no_longer_restates_its_baseline(stem: str, stale: str) -> None:
+    # Each phrase put a word between the count and the noun, used a noun no guard read ("row", "lines"), or carried
+    # no count word at all, so no detector read it on the base; this pins the slice-6 rewording by text.
+    module = importlib.import_module(f"tests.{stem}")
+    assert stale not in " ".join((module.__doc__ or "").split()), f"{stem} still says {stale!r}"
+
+
+@pytest.mark.parametrize(
+    "stem",
+    [
+        "test_furb192_prod_ratchet_s144p188",
+        "test_range_start_startswith_tuple_ratchet_s144p158",
+        "test_ruf012_classvar_prod_ratchet_s144p211",
+        "test_whitespace_docstring_prod_ratchet_s144p189",
+    ],
+)
+def test_a_slice6_docstring_names_every_row_its_baseline_holds(stem: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert module._BASELINE, f"{stem} holds no baseline row, so this pin reads nothing"
+    doc = module.__doc__ or ""
+    for path in module._BASELINE:
+        assert f"``{path}``" in doc, f"{stem} does not name its baseline row {path}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "phrase"),
+    [
+        ("test_whitespace_docstring_prod_ratchet_s144p189", "23 trailing-whitespace lines"),
+        ("test_whitespace_docstring_prod_ratchet_s144p189", "two lines"),
+        ("test_whitespace_docstring_prod_ratchet_s144p189", "three lines"),
+    ],
+)
+def test_a_p189_count_of_lines_turns_its_guard_red(monkeypatch: pytest.MonkeyPatch, stem: str, phrase: str) -> None:
+    # "three lines" is kept once by name (the dated one-line docstring spread over three lines); a second one is new.
+    assert _run_guard(monkeypatch, stem, phrase) is not None, f"{stem} passed {phrase!r}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "dated"),
+    [
+        ("test_exception_chain_ratchet_s144p153", "9 sites"),
+        ("test_exception_chain_ratchet_s144p153", "5 modules"),
+        ("test_range_start_startswith_tuple_ratchet_s144p158", "49 findings"),
+        ("test_range_start_startswith_tuple_ratchet_s144p158", "38 files"),
+        ("test_furb192_prod_ratchet_s144p188", "6 sites"),
+        ("test_furb192_prod_ratchet_s144p188", "5 modules"),
+        ("test_whitespace_docstring_prod_ratchet_s144p189", "48 findings"),
+        ("test_whitespace_docstring_prod_ratchet_s144p189", "7 modules"),
+        ("test_ruf012_classvar_prod_ratchet_s144p211", "24 findings"),
+        ("test_ruf012_classvar_prod_ratchet_s144p211", "13 files"),
+        ("test_async_blocking_prod_ratchet_s144p213", "2 findings"),
+    ],
+)
+def test_a_slice6_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
+    assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"

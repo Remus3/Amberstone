@@ -1,10 +1,14 @@
-"""RM-1544 - ruff PIE808 and PIE810 are held at zero across the tracked tree (one frozen row aside).
+"""RM-1544 - ruff PIE808 and PIE810 are held across the tracked tree at a baseline that only shrinks.
 
 Neither rule is in ruff.toml's ``select``. The earlier ratchets (RM-1518 for ``range(0, n)``,
 RM-1536 for ``startswith`` / ``endswith`` joined by ``or``) scoped out ``tests/``, ``docs/`` and
 ``agents/daemon_slayer``. Measured 2026-11-05 with ``ruff check --isolated --select PIE808,PIE810``
-(target py39): 49 findings in 38 files (one more stays: a PKG-owned launcher test), all in test modules and dated docs scripts, plus the one frozen
-supervisor row.
+(target py39): 49 findings in 38 files, all in test modules and dated docs scripts, plus a frozen
+supervisor finding. RM-1544 rewrote them, then restored the PKG-owned launcher test it had touched.
+``_BASELINE`` holds what stays, each for a named reason: ``ops/rc_supervisor.py`` is a frozen file (ASKS 24),
+and ``tests/test_launcher_key_read_rm810.py`` is a launcher test the main session owns (PKG). An entry in
+``_BASELINE`` that stops offending fails ``test_baseline_is_exact`` until it is dropped; a new finding anywhere
+else fails ``test_no_new_findings``.
 
 - PIE808: ``range(0, n)`` - the start argument defaults to 0, ``range(n)`` is the same sequence.
 - PIE810: ``s.startswith(a) or s.startswith(b)`` is ``s.startswith((a, b))``, the same truth table.
@@ -22,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -105,3 +110,24 @@ def test_probe_is_live():
     )
     found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=probe)
     assert sorted(d["code"] for d in found) == ["PIE808", "PIE810"]
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 6: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-05 measurement's "49 findings" in "38 files"; ``_BASELINE`` holds
+    what RM-1544 left.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("38 files",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("49 findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

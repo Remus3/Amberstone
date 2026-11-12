@@ -4,14 +4,15 @@ ruff.toml selects no ASYNC rule and no earlier ratchet covers the family. Measur
 ``ruff check --isolated`` (target py39): production code carried 2 findings, both ASYNC240 in
 ``agents/agent2_backend/file_ingest.py``: ``FileIngest._check_one`` ran ``path.stat()`` and
 ``path.read_text()`` straight on the supervisor's event loop, once per watched file every poll tick.
-Both now run in the default executor through the two module helpers ``_stat_blocking`` and
+Both now run in the default executor through the module helpers ``_stat_blocking`` and
 ``_read_text_blocking`` (the same executor the pre-flip mirror below them already used), so a slow
 disk or a locked file stalls a worker thread, not the WebSocket broadcaster.
 
 Scope: tracked ``.py`` files. ``tests/``, any ``*/tests/`` directory, ``agents/daemon_slayer``, the
 vendored ``ops/fleet_kit`` and the ``agents/agent3_testing/suite`` suite (two ASYNC251 time.sleep calls
 in test code) are out of scope. The run uses NO config (``--isolated``), so a per-file-ignore cannot
-hide a finding. The baseline is empty and only shrinks.
+hide a finding. A new finding anywhere in scope fails ``test_no_new_findings``; an entry in ``_BASELINE`` that
+stops offending fails ``test_baseline_is_exact`` until it is dropped, so ``_BASELINE`` only shrinks.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from pathlib import Path
 import pytest
 
 from tests._asyncio_isolation import run_coro
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _NEEDS_RUFF = pytest.mark.skipif(
@@ -126,3 +128,24 @@ def test_file_ingest_stats_and_reads_off_the_event_loop(tmp_path, monkeypatch):
     assert seen["stat"] != loop_thread
     assert seen["read"] != loop_thread
     assert sent and sent[0]["payload"] == {"k": 1}
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 6: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The count it keeps is dated: the 2026-11-06 measurement's "2 findings", both moved off the loop by RM-1721
+    and so held by no row.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("2 findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

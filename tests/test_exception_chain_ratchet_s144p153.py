@@ -12,7 +12,9 @@ The exception TYPE and MESSAGE are unchanged; only ``__cause__`` is set.
 
 Scope: production code. ``tests/``, any ``*/tests/`` directory, ``agents/daemon_slayer`` (the DS
 server, lane ds), ``agents/agent3_testing/suite`` and ``tools/ds_cross_eval`` are out of scope.
-The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding.
+The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. A new finding anywhere
+in scope fails ``test_no_new_findings``; an entry in ``_BASELINE`` that stops offending fails
+``test_baseline_is_exact`` until it is dropped, so ``_BASELINE`` only shrinks.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -135,3 +138,24 @@ def test_ds_parity_fixture_loader_chains_the_cause(tmp_path):
     with pytest.raises(SystemExit, match="bad JSON") as info:
         ds_parity_run.load_fixtures(bad)
     assert isinstance(info.value.__cause__, json.JSONDecodeError)
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 6: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-05 measurement's "9 sites" in "5 modules", all chained by RM-1539
+    and so held by no row.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("9 sites",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("5 modules",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

@@ -6,9 +6,9 @@ are fixed (trailing whitespace on comment rules and one docstring line, whitespa
 line after a function docstring, a one-line docstring spread over three lines); none touches executable code.
 D208 (over-indented docstring) is deliberately NOT held: the flagged docstrings indent a bullet list on purpose.
 
-The baseline is the finding that stays: ``ops/rc_supervisor.py`` is a frozen file (CLAUDE.md), carrying 23
-trailing-whitespace lines in comments. A baseline entry that stops offending fails ``test_baseline_is_exact``
-until it is dropped; a new finding anywhere else fails ``test_no_new_findings``.
+``_BASELINE`` holds what stays: ``ops/rc_supervisor.py`` is a frozen file (CLAUDE.md) whose comments carry
+trailing whitespace, and its row there counts those findings. An entry in ``_BASELINE`` that stops offending fails
+``test_baseline_is_exact`` until it is dropped; a new finding anywhere else fails ``test_no_new_findings``.
 
 Scope: tracked ``.py`` files. ``tests/``, any ``*/tests/`` directory, ``agents/daemon_slayer``, the vendored
 ``ops/fleet_kit`` and the ``agents/agent3_testing/suite`` suite are out of scope. The run uses NO config
@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -110,3 +111,27 @@ def test_probe_is_live(code, probe):
     """The isolated run reports a minimal offender per rule, so an empty tree result is a real scan."""
     found = _ruff(["--select", _RULES, "--stdin-filename", "probe_mod.py", "-"], stdin=probe)
     assert code in {d["code"] for d in found}
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 6: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-05 measurement's "48 findings" in "7 modules", fixed by RM-1700 bar
+    the row ``_BASELINE`` holds, and "three lines", the one-line docstring that was spread over them. "lines" is
+    read as a noun and "trailing-whitespace" as a qualifier, so "23 trailing-whitespace lines" fails.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows, lines), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test", "trailing-whitespace")), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(
+            doc, ("findings?", "hits?", "modules?", "rows?", "lines?"), ("production", "test", "trailing-whitespace")
+        ),
+        ("48 findings", "7 modules", "three lines"),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules, rows or lines: {local}"

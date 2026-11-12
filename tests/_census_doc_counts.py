@@ -12,8 +12,9 @@ slice 3 to six more, its slice 4 to seven more and its slice 5 to one more, s144
 local pin in that file). S144-Q-194 slice 1 gave the same guard to six ratchet files, whose dict is ``_BASELINE``
 (s144p124, p137, p139, p141, p160, p475), its slice 2 to six more (s144p122, p123, p150, p157, p161, p162), its
 slice 3 to six more (s144p215, p245, p270, p507, p516, p538), its slice 4 to five more (s144p100, p340, p633,
-p639, p642; p639 and p642 hold their baseline in a set) and its slice 5 to six more (s144p127, p128, p130, p135,
-p143, p147). It makes no claim about any census or ratchet that carries no such guard.
+p639, p642; p639 and p642 hold their baseline in a set), its slice 5 to six more (s144p127, p128, p130, p135,
+p143, p147) and its slice 6 to six more (s144p153, p158, p188, p189, p211, p213). It makes no claim about any
+census or ratchet that carries no such guard.
 
 - ``stale_counts(doc, qualifiers=...)``: every "<count> sites|files|calls|entry|entries" phrase, case-insensitive
   (S144-Q-192 added "entries": "28 entries" restated a dict's size and passed every guard; S144-Q-193 added the

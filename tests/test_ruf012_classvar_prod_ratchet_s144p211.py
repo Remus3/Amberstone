@@ -7,12 +7,13 @@ and jungle tables, the supervisor denylist) now declares ``ClassVar[...]`` so a 
 see a class-wide constant, not a per-instance default. The change is annotation-only; no value moves,
 and a grep found no rebind of any of them on a ``self`` or an instance of the declaring class.
 
-The findings that stay: ``lcu/lcu_client.py`` ``_PERK_CONFIGS`` (a FROZEN file, CLAUDE.md "Frozen
-files"; an edit needs explicit operator approval), and the three ``TIERED_FIELDS`` /
-``TIERED_VALIDATORS`` / ``SHADOW_FIELDS`` defaults of ``modes/shared_vision.GameVisionReader``, which
+``_BASELINE`` holds the findings that stay: ``lcu/lcu_client.py`` ``_PERK_CONFIGS`` (a FROZEN file,
+CLAUDE.md "Frozen files"; an edit needs explicit operator approval), and the ``TIERED_FIELDS``,
+``TIERED_VALIDATORS`` and ``SHADOW_FIELDS`` defaults of ``modes/shared_vision.py`` ``GameVisionReader``, which
 its docstring documents as set PER INSTANCE and which the aram / arena / brawl coaches do rebind
-(``r.TIERED_FIELDS = ...``); a ``ClassVar`` there would contradict the design (verifier, 2026-11-06). A baseline row that stops offending fails
-``test_baseline_is_exact`` until it is dropped; a new finding anywhere else fails ``test_no_new_findings``.
+(``r.TIERED_FIELDS = ...``); a ``ClassVar`` there would contradict the design (verifier, 2026-11-06). An
+entry in ``_BASELINE`` that stops offending fails ``test_baseline_is_exact`` until it is dropped; a new finding
+anywhere else fails ``test_no_new_findings``.
 
 Scope: tracked ``.py`` files. ``tests/``, any ``*/tests/`` directory, ``agents/daemon_slayer``, the vendored
 ``ops/fleet_kit`` and the ``agents/agent3_testing/suite`` suite are out of scope. The run uses NO config
@@ -29,6 +30,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -112,3 +114,24 @@ def test_probe_is_live():
     probe = "class A:\n    X = []\n"
     found = _ruff(["--select", _RULE, "--stdin-filename", "probe_mod.py", "-"], stdin=probe)
     assert _RULE in {d["code"] for d in found}
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 6: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-06 measurement's "24 findings" in "13 files", annotated by RM-1719
+    bar the rows ``_BASELINE`` holds.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=("production", "test")), ("13 files",))
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), ("production", "test")),
+        ("24 findings",),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"
