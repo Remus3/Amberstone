@@ -501,7 +501,7 @@ def strip_arena_trinkets(
     ``mode`` matched case-insensitively (item 244): a lowercase ``arena``
     from the route body must still strip the Arcane Sweeper trinket.
     """
-    if mode.upper() != "ARENA" or not current_ids:
+    if not isinstance(mode, str) or mode.upper() != "ARENA" or not current_ids:  # S144-D-567
         return current_ids, ()
     kept: list[str] = []
     stripped: list[str] = []

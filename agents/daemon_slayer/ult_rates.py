@@ -183,7 +183,7 @@ def get_ult_casts_per_sec(
     data = _load_ult()
     champ_key = _resolve_champ_key(champion_name, apply_canonical_cast_rate_keys)
     champ_data = data.get("by_champ_mode", {}).get(champ_key, {})
-    rate = champ_data.get(mode)
+    rate = champ_data.get(mode if isinstance(mode, str) else "SR")  # S144-D-566
     if rate is not None:
         return float(rate)
     rate = champ_data.get("global")
@@ -226,7 +226,7 @@ def get_spell_casts_per_sec(
     data = _load_spells()
     champ_key = _resolve_champ_key(champion_name, apply_canonical_cast_rate_keys)
     champ_data = data.get("by_champ_mode", {}).get(champ_key, {})
-    by_mode = champ_data.get(mode)
+    by_mode = champ_data.get(mode if isinstance(mode, str) else "SR")  # S144-D-566
     if isinstance(by_mode, dict) and key in by_mode:
         v = by_mode.get(key)
         if v is not None:

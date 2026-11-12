@@ -140,7 +140,7 @@ def compute_onhit_dps(
     """
     level = clamp_level(level)
     item_list = tuple(str(i) for i in (item_ids or ()))
-
+    mode = mode if isinstance(mode, str) else "SR"  # S144-D-565: non-str reads SR
     auto = compute_dps(
         snapshot, champion_id=champion_id, level=level, item_ids=item_list,
         mode=mode, target_armor=target_armor, target_mr=target_mr,

@@ -561,7 +561,7 @@ def compute_hybrid(
         alpha_resolved = float(alpha)
         beta_resolved = float(beta)
         alpha_source = "override"
-
+    mode = mode if isinstance(mode, str) else "SR"  # S144-D-564: non-str reads SR
     item_list = tuple(str(i) for i in (item_ids or ()))
     # Mirror item_list normalization pattern: coerce to tuple-of-str
     # once at the top so both the compute_ehp call AND the HybridResult
