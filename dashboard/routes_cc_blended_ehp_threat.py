@@ -37,10 +37,13 @@ Request shape:
            silently skipped (mirrors compute_ehp's fail-soft
            contract on enemy_champions and compute_cc_pressure).
   enemy  : symmetric.
-  mode   : SR | ARAM | KIWI | ARENA | BRAWL. Defaults ARAM (the
-           panel surfaces during champ-select and ARAM/Mayhem are
-           the modes where aramTenacity actually shifts the CC
-           pressure value - SR is identity).
+  mode   : SR | ARAM | KIWI | ARENA | BRAWL, ASCII case-insensitive,
+           ASCII blanks stripped. Defaults ARAM (the panel surfaces
+           during champ-select and ARAM/Mayhem are the modes where
+           aramTenacity actually shifts the CC pressure value - SR is
+           identity). Anything else - a Unicode-blank-padded value, a
+           non-ASCII spelling that upper-cases into a mode - falls to
+           ARAM (S144-T-1200).
 
 Response shape:
   {
@@ -52,21 +55,43 @@ Response shape:
     "tier":                     "good" | "warn" | "bad",
     "ally_total_cc_seconds":    <float>,   # operator CC summed
     "enemy_total_cc_seconds":   <float>,
-    "elapsed_ms":               <int>,
+    "elapsed_ms":               <int>,   # perf_counter, never negative
     "cached":                   <bool>
   }
 
-Failure modes:
+Failure modes (a raw exception string never reaches the client):
   - 400  ally OR enemy param literally missing (parse_qs returns
-         no key)
+         no key), or a side longer than MAX_CHAMPION_LIST (RM-299b).
   - 200  ok=false reason="no_champions" when BOTH sides resolve
          to zero usable champions (blanks / unknowns silently
-         skipped on each side; empty inputs return early)
+         skipped on each side; empty inputs return early). An
+         UNKNOWN champion is one the DS snapshot does not carry
+         (compute_ehp raises KeyError for it); only that is skipped.
   - 200  ok=true ratio=1.0 tier="warn" when total_cc_seconds is
          0.0 on both sides (no registered CC threat - the chip
          shows even/no-threat). The averages are still computed
          and surfaced for caller transparency.
-  - 503  DS data snapshot fails to import / load.
+  - 503  DS data snapshot fails to import ("DS engine unavailable"),
+         or fails to load, or compute_ehp raises for a champion the
+         snapshot DOES carry, or returns a cc_blended_ehp /
+         enemy_cc_pressure_s that is not a finite non-negative real
+         ("DS engine compute failed"). Never cached. Such a champion
+         used to be skipped like an unknown one, so it left its
+         side's average and a side whose every champion failed read
+         as "no champions" - a neutral or one-sided chip for an
+         engine fault, cached for 5 min (S144-T-1201). The cause is
+         logged with its type name (and the traceback for a compute
+         fault; S144-T-1198).
+  - 500  any other fault, or a payload that is not strict JSON (NaN /
+         inf), is the fixed {"ok": false, "error":
+         "cc-blended-ehp-threat failed - see logs"} through
+         dashboard._errors.send_error; never cached (S144-T-1199).
+
+One answer per request: the reply is sent outside the error arm, so a
+client gone mid-response (an OSError from the socket) is logged at
+debug and dropped, never answered a second time on the same connection;
+a failure of the last-resort error reply is logged, never re-sent
+(S144-T-1197 / S144-T-1198).
 
 Tier bands:
   ratio >= 1.05      -> "good"  (ally CC weathers better)
@@ -77,7 +102,16 @@ Tier bands:
 sorted_enemy_tuple, mode), bounded at ``_CACHE_MAX``
 entries (expired entries dropped on write, RM-1329). Mirrors
 routes_post_game_rubric +
-routes_ban_suggest 5-min TTL discipline.
+routes_ban_suggest 5-min TTL discipline. Timed on time.monotonic: a
+wall-clock step never keeps an entry fresh and an entry stamped in the
+future is never served (S144-T-1195). A cache hit is written to the
+socket after the lock is released (S144-T-1196). The SORTED key is
+safe: each side's body is a mean of per-champion values plus one
+roster-level CC total that every champion of the side shares
+(measured: compute_cc_pressure depends on the opposing roster and mode
+only), and sum() of floats is compensated (Python 3.12+), so a
+permuted roster computes the body the cache serves it (characterized
+by the s144t371 true-audit tests).
 
 Don't-redo:
   * Default mode is ARAM because the dashboard chip mounts during
@@ -102,18 +136,26 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
+from core.log_scrub import scrub_log
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
-
 from dashboard._get_caps import MAX_CHAMPION_LIST, reject_oversized
+
 log = logging.getLogger("rc.web_dashboard")
+
+_ROUTE = "api/cc-blended-ehp-threat"
+_PUBLIC_500 = "cc-blended-ehp-threat failed - see logs"
 
 # 5-min response TTL mirrors routes_post_game_rubric / routes_ban_suggest.
 _CACHE_TTL_S = 300.0
+# key -> (stamped at, on time.monotonic; strict-JSON payload without the
+# per-request cached / elapsed_ms overrides). Never mutated after insert,
+# so a reader may use an entry after releasing the lock.
 _CACHE: dict[tuple, tuple[float, dict]] = {}
 _CACHE_LOCK = threading.Lock()
 # RM-1329: the key carries caller champion strings, so bound the cache.
@@ -140,6 +182,10 @@ _DEFAULT_LEVEL = 11
 _DEFAULT_MODE = "ARAM"
 _VALID_MODES = frozenset(("SR", "ARAM", "KIWI", "ARENA", "BRAWL"))
 
+# S144-T-1200: str.strip() with no argument also strips Unicode blanks, and
+# str.upper() folds non-ASCII letters into ASCII ones (dotless i -> I).
+_ASCII_BLANKS = " \t\r\n\f\v"
+
 
 def _load_snapshot():
     """Lazy DataSnapshot load mirroring routes_spike_curve."""
@@ -154,13 +200,22 @@ def _load_snapshot():
         return _SNAPSHOT
 
 
+def _parse_mode(raw: str) -> str:
+    """ASCII case-insensitive mode; anything else falls to the default."""
+    value = raw.strip(_ASCII_BLANKS)
+    if not value or not value.isascii():
+        return _DEFAULT_MODE
+    value = value.upper()
+    return value if value in _VALID_MODES else _DEFAULT_MODE
+
+
 def _parse_champ_list(raw: str) -> list[str]:
     """Split a comma-separated DDragon-id list, strip blanks.
 
     Unknown ids (those not in the snapshot or not in the CC pressure
-    registry) are NOT filtered here - the underlying compute_ehp +
-    compute_cc_pressure silently skip them per their fail-soft
-    contracts. We only drop literal blanks here so an "Annie,,Garen"
+    registry) are NOT filtered here - _compute_side_avg skips a scored
+    champion the snapshot does not carry, and compute_cc_pressure
+    ignores an unknown opposing champion (its fail-soft contract). We only drop literal blanks here so an "Annie,,Garen"
     input doesn't carry a phantom entry.
     """
     if not raw:
@@ -189,18 +244,56 @@ def _cache_key(ally: list[str], enemy: list[str], mode: str) -> tuple:
     )
 
 
+def _fresh(ts: float, now: float) -> bool:
+    return 0.0 <= now - ts < _CACHE_TTL_S
+
+
+def _cache_get(key: tuple, now: float) -> dict | None:
+    with _CACHE_LOCK:
+        cached = _CACHE.get(key)
+    if cached is not None and _fresh(cached[0], now):
+        return cached[1]
+    return None
+
+
 def _cache_put(key: tuple, now: float, payload: dict) -> None:
     """Store ``payload`` under ``key``, then bound the cache (RM-1329,
-    the routes_ds_sweep RM-1327 discipline): drop every expired entry,
-    and past ``_CACHE_MAX`` drop the oldest."""
+    the routes_ds_sweep RM-1327 discipline): drop every entry that is not
+    fresh (expired, or stamped in the future), and past ``_CACHE_MAX``
+    drop the oldest."""
     with _CACHE_LOCK:
         _CACHE[key] = (now, dict(payload))
-        for k in [k for k, (ts, _) in _CACHE.items()
-                  if (now - ts) >= _CACHE_TTL_S]:
+        for k in [k for k, (ts, _) in _CACHE.items() if not _fresh(ts, now)]:
             _CACHE.pop(k, None)
         while len(_CACHE) > _CACHE_MAX:
             oldest = min(_CACHE, key=lambda k: _CACHE[k][0])
             _CACHE.pop(oldest, None)
+
+
+def _engine_real(result, field: str) -> float:
+    """``result.<field>`` as a finite non-negative float.
+
+    A missing or None value is 0.0 (the pre-audit ``or 0.0`` reading of an
+    empty result). Anything else that is not a finite non-negative int /
+    float (a bool, a str, NaN, inf, a negative) is an engine fault and
+    raises ValueError, so the request is the 503, never a silently wrong
+    ratio (S144-T-1201).
+    """
+    value = getattr(result, field, 0.0)
+    if value is None:
+        return 0.0
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} is {type(value).__name__}")
+    value = float(value)
+    if not math.isfinite(value) or value < 0.0:
+        raise ValueError(f"{field} is not a finite >= 0 real")
+    return value
+
+
+def _known(snapshot, champ: str) -> bool:
+    """True when the DS snapshot carries ``champ`` (compute_ehp's
+    ``snapshot.champion`` lookup; an unknown id raises KeyError there)."""
+    return champ in snapshot.champions
 
 
 def _compute_side_avg(snapshot, allies: list[str], enemies: list[str],
@@ -210,47 +303,43 @@ def _compute_side_avg(snapshot, allies: list[str], enemies: list[str],
     Each champ in ``allies`` is scored via compute_ehp with ``enemies``
     threaded into enemy_champions. The summed enemy_cc_pressure_s is
     identical across all allies on the same side (compute_cc_pressure
-    only depends on enemies + mode) - we still pull it from the first
-    successful result for transparency.
+    only depends on enemies + mode; measured over all 173 champions in
+    every mode) - we still pull it from the first scored result for
+    transparency.
+
+    A champion the snapshot does not carry is skipped (the caller-typo
+    fail-soft contract: compute_ehp raises KeyError for it). A champion
+    the snapshot DOES carry whose score raises is NOT skipped: skipping
+    dropped it from the average, and a side whose every champion failed
+    read as "no champions" - a neutral or one-sided chip for an engine
+    fault (S144-T-1201). The fault propagates to the handler's 503.
 
     Returns (avg_cc_blended_ehp, total_cc_seconds, scored_count).
-    Returns (0.0, 0.0, 0) when zero allies score successfully.
+    Returns (0.0, 0.0, 0) when no champion of the side is known.
     """
-    if not allies:
+    known = [champ for champ in allies if _known(snapshot, champ)]
+    if not known:
         return (0.0, 0.0, 0)
     from agents.daemon_slayer.ehp import compute_ehp
 
     values: list[float] = []
     total_cc_s = 0.0
-    seen_cc = False
-    for champ in allies:
-        try:
-            r = compute_ehp(
-                snapshot,
-                champ,
-                level=_DEFAULT_LEVEL,
-                item_ids=(),
-                mode=mode,
-                enemy_ad_share=0.5,
-                enemy_ap_share=0.5,
-                enemy_champions=enemies,
-            )
-        except Exception as exc:  # noqa: BLE001
-            # Unknown champion / registry miss - skip silently
-            # (compute_ehp's fail-soft contract is the source of
-            # truth; we mirror it).
-            log.debug(
-                "cc-blended-ehp-threat: compute_ehp(%s, %s) failed: %s",
-                champ, mode, exc,
-            )
-            continue
-        values.append(float(getattr(r, "cc_blended_ehp", 0.0) or 0.0))
-        if not seen_cc:
-            total_cc_s = float(getattr(r, "enemy_cc_pressure_s", 0.0) or 0.0)
-            seen_cc = True
+    for champ in known:
+        r = compute_ehp(
+            snapshot,
+            champ,
+            level=_DEFAULT_LEVEL,
+            item_ids=(),
+            mode=mode,
+            enemy_ad_share=0.5,
+            enemy_ap_share=0.5,
+            enemy_champions=enemies,
+        )
+        cc_s = _engine_real(r, "enemy_cc_pressure_s")
+        values.append(_engine_real(r, "cc_blended_ehp"))
+        if len(values) == 1:
+            total_cc_s = cc_s
 
-    if not values:
-        return (0.0, 0.0, 0)
     avg = sum(values) / len(values)
     return (avg, total_cc_s, len(values))
 
@@ -312,94 +401,130 @@ def _compute(allies: list[str], enemies: list[str], mode: str) -> dict:
     }
 
 
+def _elapsed_ms(t0: float) -> int:
+    return max(0, int((time.perf_counter() - t0) * 1000))
+
+
+def _encode(payload: dict) -> bytes:
+    """Strict JSON; a NaN / inf raises ValueError (S144-T-1199)."""
+    return json.dumps(payload, allow_nan=False).encode("utf-8")
+
+
+class _Captured:
+    """A ``_send`` sink, so a shared helper's reply becomes this route's
+    one (status, body) instead of a write of its own (S144-T-1197)."""
+
+    def __init__(self) -> None:
+        self.sent: tuple[int, bytes] | None = None
+
+    def _send(self, status: int, body: bytes, _content_type: str) -> None:
+        self.sent = (status, body)
+
+
+def _build(h, t0: float) -> tuple[int, bytes]:
+    """(status, body) for one request; raises only on an unexpected fault."""
+    qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
+    # keep_blank_values=True so we can distinguish "param literally
+    # absent" (400) from "param present but empty" (200 ok=false
+    # reason=no_champions). Default parse_qs collapses empty-valued
+    # keys which would conflate the two cases.
+    if "ally" not in qs or "enemy" not in qs:
+        return (400, _encode({
+            "ok":    False,
+            "error": "ally and enemy params required",
+        }))
+
+    mode = _parse_mode((qs.get("mode") or [""])[0])
+    ally_ids = _parse_champ_list((qs.get("ally") or [""])[0].strip())
+    enemy_ids = _parse_champ_list((qs.get("enemy") or [""])[0].strip())
+
+    # RM-299b: compute runs per champion on each side - cap the fan-out.
+    sink = _Captured()
+    if (reject_oversized(sink, MAX_CHAMPION_LIST, ally=ally_ids,
+                         enemy=enemy_ids) and sink.sent):
+        return sink.sent
+    # Both sides empty after parse -> no usable input.
+    if not ally_ids and not enemy_ids:
+        return (200, _encode({
+            "ok":         False,
+            "mode":       mode,
+            "reason":     "no_champions",
+            "elapsed_ms": _elapsed_ms(t0),
+            "cached":     False,
+        }))
+
+    key = _cache_key(ally_ids, enemy_ids, mode)
+    now = time.monotonic()
+    cached = _cache_get(key, now)
+    if cached is not None:
+        payload = dict(cached)
+        payload["cached"] = True
+        payload["elapsed_ms"] = _elapsed_ms(t0)
+        return (200, _encode(payload))
+
+    try:
+        payload = _compute(ally_ids, enemy_ids, mode)
+    except ImportError as exc:
+        log.warning("%s: DS engine import failed: %s: %s", _ROUTE,
+                    type(exc).__name__, scrub_log(str(exc)))
+        return (503, _encode({"ok": False, "error": "DS engine unavailable"}))
+    except Exception as exc:  # degraded 503, cause logged with exc_info
+        log.warning("%s: DS engine compute failed: %s: %s", _ROUTE,
+                    type(exc).__name__, scrub_log(str(exc)), exc_info=exc)
+        return (503, _encode({"ok": False,
+                              "error": "DS engine compute failed"}))
+
+    cacheable = dict(payload)
+    payload["cached"] = False
+    payload["elapsed_ms"] = _elapsed_ms(t0)
+    # Encoded before anything is cached (S144-T-1199): a body that is not
+    # strict JSON raises into the fixed 500 and is never stored.
+    body = _encode(payload)
+    if payload.get("ok"):
+        _cache_put(key, now, cacheable)
+    return (200, body)
+
+
+def _reply(h, status: int, body: bytes) -> None:
+    """Send the ONE answer of a request.
+
+    An OSError here means the client went away mid-response; answering it
+    again would write a second status line onto the same dead connection,
+    so it is logged at debug and dropped (S144-T-1197).
+    """
+    try:
+        h._send(status, body, "application/json")
+    except OSError as exc:
+        log.debug("%s: client gone before %d was sent: %s",
+                  _ROUTE, status, type(exc).__name__)
+
+
+def _send_last_resort(h, exc: Exception) -> None:
+    """Fixed 500, cause logged once with its type name (RM-835).
+
+    send_error raises nothing before ``h._send`` for a real exception, so
+    a failure here came from the send itself; it is logged and never
+    re-sent, so a request is answered at most once (S144-T-1198).
+    """
+    try:
+        send_error(h, exc, public_msg=_PUBLIC_500, fields={"ok": False},
+                   log_traceback=True)
+    except Exception as err:  # noqa: BLE001 - logged, never a second answer
+        log.warning("%s: error reply not sent: %s", _ROUTE,
+                    type(err).__name__)
+
+
 def _serve_cc_blended_ehp_threat(h) -> None:
     """GET /api/cc-blended-ehp-threat handler."""
-    t0 = time.time()
+    t0 = time.perf_counter()
     try:
-        qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
-        # keep_blank_values=True so we can distinguish "param literally
-        # absent" (400) from "param present but empty" (200 ok=false
-        # reason=no_champions). Default parse_qs collapses empty-valued
-        # keys which would conflate the two cases.
-        if "ally" not in qs or "enemy" not in qs:
-            h._send(400, json.dumps({
-                "ok":    False,
-                "error": "ally and enemy params required",
-            }).encode("utf-8"), "application/json")
-            return
-
-        ally_raw = (qs.get("ally") or [""])[0].strip()
-        enemy_raw = (qs.get("enemy") or [""])[0].strip()
-        mode_raw = (qs.get("mode") or [_DEFAULT_MODE])[0].strip()
-        mode = mode_raw.upper() if mode_raw else _DEFAULT_MODE
-        if mode not in _VALID_MODES:
-            mode = _DEFAULT_MODE
-
-        ally_ids = _parse_champ_list(ally_raw)
-        enemy_ids = _parse_champ_list(enemy_raw)
-
-        # RM-299b: compute runs per champion on each side - cap the fan-out.
-        if reject_oversized(h, MAX_CHAMPION_LIST, ally=ally_ids, enemy=enemy_ids):
-            return
-        # Both sides empty after parse -> no usable input.
-        if not ally_ids and not enemy_ids:
-            payload = {
-                "ok":         False,
-                "mode":       mode,
-                "reason":     "no_champions",
-                "elapsed_ms": int((time.time() - t0) * 1000),
-                "cached":     False,
-            }
-            h._send(200, json.dumps(payload).encode("utf-8"),
-                    "application/json")
-            return
-
-        key = _cache_key(ally_ids, enemy_ids, mode)
-        now = time.time()
-        with _CACHE_LOCK:
-            cached = _CACHE.get(key)
-            if cached and (now - cached[0]) < _CACHE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
-                return
-
-        try:
-            payload = _compute(ally_ids, enemy_ids, mode)
-        except ImportError as exc:
-            log.warning("api/cc-blended-ehp-threat compute import: %s", exc)
-            h._send(503, json.dumps({
-                "ok":    False,
-                "error": "DS engine unavailable",
-            }).encode("utf-8"), "application/json")
-            return
-        except Exception as exc:  # noqa: BLE001
-            log.warning("api/cc-blended-ehp-threat compute: %s", exc)
-            h._send(503, json.dumps({
-                "ok":    False,
-                "error": "DS engine compute failed",
-            }).encode("utf-8"), "application/json")
-            return
-
-        if payload.get("ok"):
-            _cache_put(key, now, payload)
-
-        payload["cached"] = False
-        payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-        h._send(200, json.dumps(payload).encode("utf-8"),
-                "application/json")
-
+        status, body = _build(h, t0)
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause
         # once, scrubbed, with its type name.
-        try:
-            send_error(h, exc,
-                       public_msg="cc-blended-ehp-threat failed - see logs",
-                       fields={"ok": False})
-        except Exception:  # noqa: BLE001
-            pass
+        _send_last_resort(h, exc)
+        return
+    _reply(h, status, body)
 
 
 def _reset_caches() -> None:
