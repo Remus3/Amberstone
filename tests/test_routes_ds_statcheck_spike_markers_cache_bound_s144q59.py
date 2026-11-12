@@ -134,7 +134,8 @@ class _SpikeBase(unittest.TestCase):
         spike._reset_caches()
 
     def _now(self) -> float:
-        return time.time()
+        # S144-T-1010: the spike-markers cache runs on time.monotonic.
+        return time.monotonic()
 
     def _path(self, i: int) -> str:
         # level is an unclamped caller int: every value is a distinct key.
