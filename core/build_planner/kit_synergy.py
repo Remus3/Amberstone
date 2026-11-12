@@ -22,6 +22,12 @@ import the DS engine (agents/daemon_slayer/*) - the in-process split-brain guard
 tests/test_ds_preview_e2e_p1l21.py) forbids it. DS effect files were read
 REFERENCE-ONLY to pick the curated item-id tables below; nothing is imported.
 
+Patch flips (S144-Q-236): the item catalog records the patch it was built from
+and rebuilds when current.txt names another one (core/ds_snapshot_cache.py),
+and the alias index derived from it is rebuilt with it, so a DS extract is
+seen without a restart. An unreadable pointer, or a failed rebuild for the new
+patch, keeps serving the catalog already loaded.
+
 The kit_weights BASE is PER-CHAMPION: core.build_planner.champ_kit_data derives a
 distinct weight vector for each of the 173 champions from champions.json ground
 truth (damage_distribution + roles/tags + attackrange + attackspeedperlevel +
@@ -42,6 +48,7 @@ from typing import Optional
 
 from core.archetype_picks import get_archetype_for, kit_damage_axis
 from core.build_planner.champ_kit_data import derive_kit_weights
+from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
 
 _log = logging.getLogger("rc.build_planner.kit_synergy")
@@ -174,6 +181,8 @@ _HIGH_AS_WEIGHT = 0.6  # threshold above which a champ is "high-AS"
 # core/archetype_picks.py.
 # --------------------------------------------------------------------------- #
 _ITEM_CACHE: Optional[dict[str, dict]] = None
+# (patch, object) the catalog was built from; set with it under _ITEM_LOCK.
+_ITEM_BUILT: Built = None
 _ITEM_LOCK = threading.Lock()
 # RM-439: a failed items.json load is NOT cached - retried after the gate's
 # backoff, warned once per failure streak (core/failed_load_gate.py). The
@@ -195,20 +204,26 @@ def _load_items() -> dict[str, dict]:
     """Load the active patch's items.json 'data' map, keyed by str(id).
 
     Fail-soft to {} on any read/parse error, same as archetype_picks.
+
+    A cached catalog built from another patch than current.txt names now is
+    rebuilt; while that rebuild fails, the old catalog is served
+    (S144-Q-236).
     """
-    global _ITEM_CACHE
+    global _ITEM_CACHE, _ITEM_BUILT
     with _ITEM_LOCK:
-        if _ITEM_CACHE is not None:
-            return _ITEM_CACHE
+        loaded = _ITEM_CACHE
+        if still_current(loaded, _ITEM_BUILT, _resolve_ds_patch):
+            return loaded
+        fallback = loaded if loaded is not None else {}
         if not _ITEM_GATE.should_attempt():
-            return {}
+            return fallback
         out: dict[str, dict] = {}
         patch = _resolve_ds_patch()
         if not patch:
             if _ITEM_GATE.record_failure():
                 _log.warning("kit_synergy: %s unreadable - no item data",
                              _DS_DIR / "current.txt")
-            return {}
+            return fallback
         path = _DS_DIR / patch / "items.json"
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
@@ -220,25 +235,29 @@ def _load_items() -> dict[str, dict]:
         except FileNotFoundError:
             if _ITEM_GATE.record_failure():
                 _log.warning("kit_synergy: %s missing - no item data", path)
-            return {}
-        except Exception as exc:  # noqa: BLE001 - fail-soft to {}
+            return fallback
+        except Exception as exc:  # noqa: BLE001 - fail-soft to the fallback
             if _ITEM_GATE.record_failure():
                 _log.warning("kit_synergy: item load failed: %s", exc)
-            return {}
+            return fallback
         _ITEM_GATE.record_success()
         _ITEM_CACHE = out
+        _ITEM_BUILT = (patch, out)
         return out
 
 
 def _invalidate_item_cache() -> None:
-    """Drop the item cache so the next read re-pulls (patch refresh / tests).
+    """Drop the item cache so the next read re-pulls (the test seam; a patch
+    flip needs no call - the catalog rebuilds when current.txt names another
+    patch, S144-Q-236).
 
     Also drops the catalog-derived alias index below - it is a projection of the
     same items.json, so a stale index would outlive the data it came from.
     """
-    global _ITEM_CACHE
+    global _ITEM_CACHE, _ITEM_BUILT
     with _ITEM_LOCK:
         _ITEM_CACHE = None
+        _ITEM_BUILT = None
         _ITEM_GATE.reset()
     _invalidate_alias_index()
 
@@ -308,6 +327,10 @@ _CANONICAL_ID_WIDTH = 4
 # can never override a fold that already works.
 # --------------------------------------------------------------------------- #
 _ALIAS_INDEX: Optional[dict[str, str]] = None
+# (catalog object, index object) the index was derived from; set with it under
+# _ALIAS_LOCK. A catalog rebuilt for a new patch is a new object, so the index
+# derived from the old one is rebuilt (S144-Q-236).
+_ALIAS_BUILT: Optional[tuple[dict, dict]] = None
 _ALIAS_LOCK = threading.Lock()
 
 
@@ -356,7 +379,7 @@ def _structural_canonical(sid: str, items: dict) -> Optional[str]:
     return struct if _same_item(mirror, base) else None
 
 
-def _build_alias_index() -> dict[str, str]:
+def _build_alias_index(items: Optional[dict] = None) -> dict[str, str]:
     """Derive {alias_id -> canonical_id} for ids the structural rule cannot fold.
 
     Same-item grouping is STRICT here (identical normalized name AND identical
@@ -371,8 +394,11 @@ def _build_alias_index() -> dict[str, str]:
 
     An id with no same-item partner is left alone - 223069 Void Immolation and
     443069 Hamstringer are singletons and must NOT be collapsed onto each other.
+
+    ``items`` is the catalog to derive from (default: the loaded catalog).
     """
-    items = _load_items()
+    if items is None:
+        items = _load_items()
     groups: dict[tuple[str, tuple[str, ...]], list[str]] = {}
     for iid, entry in items.items():
         name = _norm_name(entry)
@@ -399,29 +425,44 @@ def _build_alias_index() -> dict[str, str]:
     return out
 
 
-def _alias_index() -> dict[str, str]:
-    global _ALIAS_INDEX
+def _alias_index(items: Optional[dict] = None) -> dict[str, str]:
+    """The alias index derived from ``items`` (default: the loaded catalog).
+
+    Served from cache while it was derived from that same catalog object; a
+    catalog rebuilt for a new patch rebuilds it (S144-Q-236). An index
+    assigned from outside this function (the test seam) is served as set.
+    """
+    global _ALIAS_INDEX, _ALIAS_BUILT
     with _ALIAS_LOCK:
-        if _ALIAS_INDEX is None:
-            try:
-                _ALIAS_INDEX = _build_alias_index()
-            except Exception as exc:  # noqa: BLE001 - fail-soft to structural
-                # RM-439 reviewed, deliberately cached: the index is a pure
-                # projection of the CACHED items catalog (canonical_item_id only
-                # reaches here when that catalog is non-empty), so a retry would
-                # rebuild from identical input and fail identically. Its
-                # lifetime is already bound to the catalog's -
-                # _invalidate_item_cache drops both.
-                _log.warning("kit_synergy: alias index build failed: %s", exc)
-                _ALIAS_INDEX = {}
-        return _ALIAS_INDEX
+        if items is None:
+            items = _load_items()
+        index = _ALIAS_INDEX
+        built = _ALIAS_BUILT
+        if index is not None and (
+                built is None or built[1] is not index or built[0] is items):
+            return index
+        try:
+            index = _build_alias_index(items)
+        except Exception as exc:  # noqa: BLE001 - fail-soft to structural
+            # RM-439 reviewed, deliberately cached: the index is a pure
+            # projection of the items catalog it is recorded against
+            # (canonical_item_id only reaches here when that catalog is
+            # non-empty), so a retry would rebuild from identical input and
+            # fail identically. Its lifetime is bound to the catalog's - a
+            # rebuilt catalog rebuilds it, _invalidate_item_cache drops both.
+            _log.warning("kit_synergy: alias index build failed: %s", exc)
+            index = {}
+        _ALIAS_INDEX = index
+        _ALIAS_BUILT = (items, index)
+        return index
 
 
 def _invalidate_alias_index() -> None:
     """Drop the alias index (patch refresh / tests)."""
-    global _ALIAS_INDEX
+    global _ALIAS_INDEX, _ALIAS_BUILT
     with _ALIAS_LOCK:
         _ALIAS_INDEX = None
+        _ALIAS_BUILT = None
 
 
 def canonical_item_id(item_id) -> Optional[str]:
@@ -469,7 +510,7 @@ def canonical_item_id(item_id) -> Optional[str]:
         struct = _structural_canonical(sid, items)
         if struct is not None:
             return struct
-        return _alias_index().get(sid, sid)
+        return _alias_index(items).get(sid, sid)
     return sid
 
 
