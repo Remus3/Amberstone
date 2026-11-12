@@ -237,10 +237,11 @@ def test_first_preview_lands_without_moving_the_live_row(mock_server, pw_browser
         # and again after it landed.
         assert pending, "no sample caught the pending preview"
         assert landed, "no sample after the preview landed"
-        # Across the landing only: at 923x1280 the overlay shell lays the
-        # pane out top-anchored and the LIVE row moves once while the preview
-        # is still pending, for a reason outside the preview (S144-U-374
-        # FUTURE 2).
+        # Across the landing only: this file pins the preview. The move the
+        # 923x1280 top-anchored pane made while the preview was still pending
+        # was the GAP chip landing above the LIVE row (S144-U-374 FUTURE 2,
+        # fixed by S144-U-376 and pinned in
+        # test_overlay_capgap_below_top_anchored_build.py).
         settled = pending[-1][0]
         tops = sorted({round(r[0], 1) for r in landed})
         assert tops == [round(settled, 1)], (

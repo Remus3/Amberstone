@@ -716,6 +716,20 @@ body[data-shell="overlay"] .ovx-widget [data-ovx-dropped] {
   display: none !important;
 }
 
+/* S144-U-376: late content grows AWAY from the anchored edge. The GAP chip
+ * (#am-sugg-capability-gap) paints when its own fetch lands, after the build
+ * body; above the body in a TOP-anchored w-build (overlay_layout._applyPos
+ * stamps data-ovx-anchor) it pushed the Daemon Slayer LIVE row down 121 px
+ * (923x1280) and 160 px (BUILD dragged up at ovscale 1.333). There it is
+ * ordered under the body instead; a bottom-anchored widget grows upward, so
+ * the chip stays above. Visual order only: the document order, and with it
+ * the S144-U-283 drop priority (the chip dropped last), is unchanged.
+ * Guard: tests/snapshot_panels/test_overlay_capgap_below_top_anchored_build.py. */
+body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-build"][data-ovx-anchor="top"] > #am-sugg-capability-gap {
+  order: 1;
+  margin-bottom: 0;
+}
+
 /* B-OVL-4 (2026-09-01): the draft-elo chip row. The chip used to be mounted
  * inside the pane head hidden just above, so in-game it computed every tick and
  * painted a 0x0 box; it now lives in its own .am-pane-chips row (a direct child

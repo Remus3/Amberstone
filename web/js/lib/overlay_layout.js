@@ -567,6 +567,7 @@ function _applyPos(el, p) {
     const floor = _tallFloorTop(left, right, H - 16, _primaryBoxes(el, z));
     const room = floor === null ? Infinity : (H - 16 - floor) / s;
     el.style.setProperty("--ovx-maxh", Math.max(TALL_MIN_H, Math.round(Math.min(H - 32, room))) + "px");
+    el.dataset.ovxAnchor = "bottom";
   } else {
     const c = _clampXY(p.x, p.y, W, H);
     el.style.left = _scalePos(c.x, p.scale) + "px";
@@ -574,6 +575,11 @@ function _applyPos(el, p) {
     el.style.top = _scalePos(c.y, p.scale) + "px";
     const availH = H - c.y - 16;
     el.style.setProperty("--ovx-maxh", Math.max(140, Math.round(availH)) + "px");
+    // S144-U-376: name the edge the widget is pinned at, so its CSS can make
+    // late content grow AWAY from it (overlay.css orders the w-build GAP chip
+    // after the build body when top-anchored; a chip landing above the LIVE
+    // row pushed it 121 px down).
+    el.dataset.ovxAnchor = "top";
   }
   if (p.scale && p.scale !== 1) {
     el.style.setProperty("--ovx-scale", String(p.scale));
