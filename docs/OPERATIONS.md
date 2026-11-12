@@ -193,6 +193,9 @@ python -c "import json; print(json.dumps(json.loads(open(r'ops/runtime/health.js
 
 # Log tail (today)
 python -c "import time; from pathlib import Path; print(Path('logs/'+time.strftime('%Y-%m-%d')+'.log').read_text(encoding='utf-8',errors='replace')[-4000:])"
+
+# Daemon Slayer (:8860) log tails - launcher log, then engine log (see Useful file locations; a file not written yet is skipped)
+python -c "from pathlib import Path; [print(p, p.read_text(encoding='utf-8',errors='replace')[-4000:], sep='\n') for p in map(Path, ('logs/daemon_slayer_startup.log', 'logs/daemon_slayer.log')) if p.exists()]"
 ```
 
 Via HTTP (dashboard must be up):
@@ -201,6 +204,7 @@ curl -k https://127.0.0.1:8888/api/health/all   # fleet health (RC + peers)
 curl -k https://127.0.0.1:8888/api/state         # current game state
 curl -k https://127.0.0.1:8888/metrics           # Prometheus counters
 curl http://127.0.0.1:8889/health                # vision server health
+curl http://127.0.0.1:8860/health                # Daemon Slayer engine health
 ```
 
 ---
@@ -260,7 +264,9 @@ The other servers that import the shared gates restart their own way: DS :8860 b
 of the :8860 pid - RC's DsWatchdog (`core/daemon_slayer_client.py`, inside main.py) finds nothing
 listening and no DS booting on its next 30 s tick and starts `tools/start_daemon_slayer.py` as its own
 child (no `RC-DaemonSlayer` task since the 2026-10-31 launcher cutover; snapshot load ~35 s; verify
-`curl http://127.0.0.1:8860/health` serves the new `engine_version`; with RC down nothing restarts DS),
+`curl http://127.0.0.1:8860/health` serves the new `engine_version`; with RC down nothing restarts DS;
+if it does not come back, read the tails of `logs/daemon_slayer_startup.log` (the launcher: port
+preflight, exit code, an unhandled traceback) and `logs/daemon_slayer.log` (the engine, RM-2092)),
 Mission Control :8895 through `RC-MissionControl` (see Mission Control below), the vision server
 :8889 by killing its own process (it is a separate `pythonw moon_vision_server.py`, NOT in RC, so an
 RC restart does not reload it; RC's VisionWatchdog respawns it - see Vision server below), and the
@@ -1240,6 +1246,8 @@ Moved from `RC-NEXT-SESSION.txt` "Kit / gate procedure (carry)" on 2026-10-18 (s
 | `ops/runtime/stop_claim_history.jsonl` | Rolling one-line-per-audit history (newest 500) |
 | `data/{aram,arena,brawl,tft}_coaching_data.json` | Current game state per mode |
 | `logs/YYYY-MM-DD.log` | Daily log. **Binding retention is 14 days, not 30.** Two reapers disagree and the stricter one wins: `core/log_retention.py:82` sets `_DEFAULT_MAX_AGE_DAYS = 14`, `main.py:158` starts it with that default, and it sweeps HOURLY (plus a 100 MB total cap, `_DEFAULT_MAX_TOTAL_MB`; the cap's size pass deletes every other `*.log*` oldest first, ties by name, BEFORE any dated daily log, RM-718 a). `logs/replay_roster.log` and `logs/lcu_agent.log` rotate themselves at 5 MiB with 2 backups (`core/log_rotation.py`, RM-718 a; a refused rotation changes nothing and notes itself once in the log). History kept on purpose goes in `logs/_archive/` (`ARCHIVE_DIRNAME`), which the non-recursive sweep never deletes or counts; it holds `replay_roster.2026-07-26_2026-10-24.log.gz`, the only copy of the pre-rotation roster-pull log. `core/log_setup.py:37` still says `_RETENTION_DAYS = 30`, but that purge runs only inside `setup()` (boot), so on a long-lived RC the hourly 14-day sweep always deletes a file first and the 30 never takes effect. **The 30 is STALE as a statement of effective retention; treat 14 as authoritative.** `main.py:155-156` says the same thing in prose. `core/log_setup.py` is a FROZEN file, so the stale constant is recorded here rather than edited there |
+| `logs/daemon_slayer.log` | Daemon Slayer (:8860) runtime log (RM-2092): every record at INFO and above (the root level `serve_forever` sets), the engine-reject and snapshot-not-found lines among them. RC starts DS with stdout and stderr on DEVNULL (`core/daemon_slayer_client.py` `_spawn_child`), so the engine's records reach no console; what happens around the engine (port preflight, exit code, an unhandled traceback) is in `logs/daemon_slayer_startup.log`, the next row. Written by `install_file_log()` in `agents/daemon_slayer/server.py`, which `serve_forever` calls before the snapshot load, through `core/log_rotation.py`: 5 MiB with 2 backups (`.1`, `.2`). A non-empty `RC_DS_LOG_FILE` names another file (the suite points it at tmp_path); a file that cannot be opened leaves DS on stderr only, with one warning. RC's hourly reaper (`core/log_retention.py`) protects only the handlers open in RC's own process, not this one, so it counts toward the 100 MB cap as a non-dated `*.log*` and its size pass reaches it before any dated daily log |
+| `logs/daemon_slayer_startup.log` | Daemon Slayer launcher log: `_log_startup()` in `tools/start_daemon_slayer.py`, the script RC's DsWatchdog starts, appends one timestamped line per launcher event - the port preflight outcome (a live DS already serving, a held port that never freed, a preflight error with its traceback), `starting serve_forever()`, `serve_forever() returned <code>`, and an UNHANDLED EXCEPTION traceback. Appended unrotated, with no size cap of its own; as a non-dated `*.log*` it counts toward the reaper's cap like the row above. When `logs/` cannot be written it falls back to `%PROGRAMDATA%\Amberstone\daemon_slayer_startup.log` |
 | `docs/SHA_CITATION_MAP.md` | Lookup for dead commit citations in the append-only history files (LEDGER, history_notes, ...): the old token, its new sha at HEAD. Generated from `.git/filter-repo/commit-map` (RM-501); the history bodies are never edited, look the token up here |
 | `config/vision_token.txt` | Vision server auth token |
 | `assets/wards/*.png` | Eight small minimap crops (ward spots), fixture art with no code loader; described only in `docs/qa/OVERLAY_LEGIBILITY_VARIANTS_2026-09-01.md` (RM-724) |
