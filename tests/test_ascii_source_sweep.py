@@ -71,17 +71,21 @@ _BASELINE: dict[str, tuple[str, ...]] = {
     "web/css/panels/input_activity.css": ("U+203A",),
     # map_state.css lost its U+2212 with the retired WHAT WENT view (S144-U-260).
     "web/css/panels/map_state.css": ("U+27E8", "U+27E9"),
+    # web/index.html lost U+2715 when #ub-form-close took the &#x2715; entity
+    # (S144-U-351).
     "web/index.html": (
         "U+00B7", "U+00D7", "U+0394", "U+1F507", "U+2191", "U+2192", "U+2193",
-        "U+21BB", "U+25BE", "U+2665", "U+2715", "U+2795"),
+        "U+21BB", "U+25BE", "U+2665", "U+2795"),
     "web/js/lib/helpers.js": (
         "U+03A3", "U+2022", "U+2261", "U+25B6", "U+25C9", "U+25E7", "U+265B",
         "U+2697", "U+26A0", "U+2726"),
     "web/js/lib/items_index.js": ("U+2192",),
+    # web/js/main.js lost U+25B2, U+25BC, U+2715, U+2795 and U+2B06 when the
+    # lobby party / Top 8 row actions took entities (S144-U-352).
     "web/js/main.js": (
         "U+00B7", "U+00D7", "U+1F507", "U+1F50A", "U+2190", "U+2191", "U+2192",
-        "U+2193", "U+22EF", "U+25B2", "U+25B6", "U+25BA", "U+25BC", "U+2605",
-        "U+2665", "U+26A0", "U+2713", "U+2715", "U+2795", "U+2B06", "U+FE0F"),
+        "U+2193", "U+22EF", "U+25B6", "U+25BA", "U+2605",
+        "U+2665", "U+26A0", "U+2713", "U+FE0F"),
     # web/js/panels/augment_reco.js left the baseline (S144-T-1874): its meta
     # separator is a U+00B7 escape now (rendered text unchanged).
     # web/js/panels/item_build.js left the baseline (S144-T-1880): its middle

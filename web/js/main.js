@@ -5460,18 +5460,18 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       // Slot 1 - spacer (reserved column for future left-side action)
       actions.push('<span class="lv-member-action-spacer" aria-hidden="true"></span>');
       // Slot 2 - copy (always present)
-      actions.push(`<button type="button" class="lv-member-action" data-action="copy" data-ign="${escapeHtml(fullIgn)}" title="Copy username" aria-label="Copy username">${_LV_ICON_COPY}</button>`);
+      actions.push(`<button type="button" class="lv-member-action" data-action="copy" data-ign="${escapeHtml(fullIgn)}" title="Copy username" aria-label="Copy username of ${escapeHtml(ign)}">${_LV_ICON_COPY}</button>`);
       // Slot 3 - leader crown OR promote OR spacer
       if (m.is_leader) {
         actions.push(`<span class="lv-member-action lv-member-leader-crown" title="Party leader" aria-label="Party leader">${_LV_ICON_CROWN}</span>`);
       } else if (!isSolo && iAmLeader && !m.is_self) {
-        actions.push(`<button type="button" class="lv-member-action" data-action="promote" data-ign="${escapeHtml(fullIgn)}" title="Promote to leader" aria-label="Promote to leader">⬆</button>`);
+        actions.push(`<button type="button" class="lv-member-action" data-action="promote" data-ign="${escapeHtml(fullIgn)}" title="Promote to leader" aria-label="Promote ${escapeHtml(ign)} to leader">&#x2B06;</button>`);
       } else {
         actions.push('<span class="lv-member-action-spacer" aria-hidden="true"></span>');
       }
       // Slot 4 - kick / spacer
       if (!isSolo && iAmLeader && !m.is_self && !m.is_leader) {
-        actions.push(`<button type="button" class="lv-member-action" data-action="kick" data-ign="${escapeHtml(fullIgn)}" title="Kick from party" aria-label="Kick">✕</button>`);
+        actions.push(`<button type="button" class="lv-member-action" data-action="kick" data-ign="${escapeHtml(fullIgn)}" title="Kick from party" aria-label="Kick ${escapeHtml(ign)} from party">&#x2715;</button>`);
       } else {
         actions.push('<span class="lv-member-action-spacer" aria-hidden="true"></span>');
       }
@@ -6510,12 +6510,12 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           // ellipsis so the button can stay overflow:visible for its overlay.
           `<button type="button" class="lv-top8-cell lv-top8-tag" data-action="edit-tag" data-idx="${i}" title="Click to edit tag"><span class="lv-top8-tag-text">${escapeHtml(tag)}</span></button>` +
           `<span class="lv-top8-dot ${dotCls}" title="${dotTitle}"></span>` +
-          `<button type="button" class="lv-member-action" data-action="invite" data-idx="${i}" title="Invite to lobby" aria-label="Invite">➕</button>` +
+          `<button type="button" class="lv-member-action" data-action="invite" data-idx="${i}" title="Invite to lobby" aria-label="Invite ${escapeHtml(name)} to lobby">&#x2795;</button>` +
           '<span class="lv-top8-reorder">' +
-            `<button type="button" class="lv-top8-reorder-btn" data-action="up"   data-idx="${i}" ${i === 0 ? "disabled" : ""} title="Move up" aria-label="Move up">▲</button>` +
-            `<button type="button" class="lv-top8-reorder-btn" data-action="down" data-idx="${i}" ${i >= list.length - 1 ? "disabled" : ""} title="Move down" aria-label="Move down">▼</button>` +
+            `<button type="button" class="lv-top8-reorder-btn" data-action="up"   data-idx="${i}" ${i === 0 ? "disabled" : ""} title="Move up" aria-label="Move ${escapeHtml(name)} up">&#x25B2;</button>` +
+            `<button type="button" class="lv-top8-reorder-btn" data-action="down" data-idx="${i}" ${i >= list.length - 1 ? "disabled" : ""} title="Move down" aria-label="Move ${escapeHtml(name)} down">&#x25BC;</button>` +
           '</span>' +
-          `<button type="button" class="lv-member-action" data-action="remove" data-idx="${i}" title="Remove from Top 8" aria-label="Remove">✕</button>`
+          `<button type="button" class="lv-member-action" data-action="remove" data-idx="${i}" title="Remove from Top 8" aria-label="Remove ${escapeHtml(name)} from Top 8">&#x2715;</button>`
         );
       } else {
         li.className = "lv-top8-row is-placeholder";
