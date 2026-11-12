@@ -60,6 +60,9 @@ Failure modes:
   - 200  ok=false reason=no_points when the sweep resolves zero points
          (unknown champion / degenerate build - compute_dps_sweep fail-softs).
   - 503  dps_sweep import fails or the DS snapshot is unloadable.
+  - 500  fixed ``{"ok": false, "error": "ds-sweep failed - see logs"}`` when
+         the payload holds a non-finite number (every reply is dumped with
+         ``allow_nan=False``, S144-R-37); such a payload is never cached.
 
 5-min TTL in-process cache keyed on
 (champion, axis, sorted_item_ids, mode, level, max, step). Mirrors
@@ -334,7 +337,7 @@ def _serve_ds_sweep(h) -> None:
             h._send(400, json.dumps({
                 "ok":    False,
                 "error": "champion param required",
-            }).encode("utf-8"), "application/json")
+            }, allow_nan=False).encode("utf-8"), "application/json")
             return
 
         champ_raw = (qs.get("champion") or [""])[0].strip()
@@ -343,7 +346,7 @@ def _serve_ds_sweep(h) -> None:
             h._send(400, json.dumps({
                 "ok":    False,
                 "error": "champion param required",
-            }).encode("utf-8"), "application/json")
+            }, allow_nan=False).encode("utf-8"), "application/json")
             return
 
         axis_raw = (qs.get("axis") or ["armor"])[0].strip().lower() or "armor"
@@ -354,7 +357,7 @@ def _serve_ds_sweep(h) -> None:
                 # RM-1255: a fixed line, never the caller's value.
                 "error":     "unsupported axis",
                 "supported": ["armor", "mr", "level"],
-            }).encode("utf-8"), "application/json")
+            }, allow_nan=False).encode("utf-8"), "application/json")
             return
 
         mode = (qs.get("mode") or ["SR"])[0].upper().strip() or "SR"
@@ -364,7 +367,7 @@ def _serve_ds_sweep(h) -> None:
                 # RM-1327: a fixed line, never the caller's value.
                 "error":     "unsupported mode",
                 "supported": list(_SUPPORTED_MODES),
-            }).encode("utf-8"), "application/json")
+            }, allow_nan=False).encode("utf-8"), "application/json")
             return
         item_ids = _parse_item_ids((qs.get("item_ids") or [""])[0].strip())
         level = _parse_int((qs.get("level") or [""])[0].strip(),
@@ -382,8 +385,8 @@ def _serve_ds_sweep(h) -> None:
                 payload = dict(cached[1])
                 payload["cached"] = True
                 payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
+                body = json.dumps(payload, allow_nan=False).encode("utf-8")
+                h._send(200, body, "application/json")
                 return
 
         try:
@@ -394,22 +397,25 @@ def _serve_ds_sweep(h) -> None:
             h._send(503, json.dumps({
                 "ok":    False,
                 "error": "DS engine unavailable",
-            }).encode("utf-8"), "application/json")
+            }, allow_nan=False).encode("utf-8"), "application/json")
             return
         except Exception as exc:  # noqa: BLE001
             log.warning("api/ds-sweep compute: %s", exc)
             h._send(503, json.dumps({
                 "ok":    False,
                 "error": "DS engine compute failed",
-            }).encode("utf-8"), "application/json")
+            }, allow_nan=False).encode("utf-8"), "application/json")
             return
-
-        _cache_put(key, now, payload)
 
         payload["cached"] = False
         payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-        h._send(200, json.dumps(payload).encode("utf-8"),
-                "application/json")
+        # allow_nan=False (S144-R-37): a non-finite engine number raises here
+        # and becomes the fixed 500 below, never a 200 whose bare NaN token the
+        # browser's JSON.parse rejects. Serialise BEFORE caching, so only a
+        # payload that serialised is replayed for the TTL.
+        body = json.dumps(payload, allow_nan=False).encode("utf-8")
+        _cache_put(key, now, payload)
+        h._send(200, body, "application/json")
 
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause
