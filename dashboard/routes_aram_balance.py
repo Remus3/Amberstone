@@ -27,18 +27,19 @@ tests/test_routes_aram_balance_true_audit_s144.py):
       from a resolved map as the positive claim "no ARAM changes", so an
       empty grid is answered as unavailable (the panel shows its failure
       state and retries) rather than as "nothing changed". Every live
-      patch carries non-neutral champions (132 on 16.22.1). The grid is
-      built once at import of core.aram_balance_context, so a failed
-      load stays 503 until an RC restart; the route itself caches
-      nothing about the failure.
+      patch carries non-neutral champions (132 on 16.22.1).
+      core.aram_balance_context retries a failed load after a short
+      backoff, so the 503 heals without an RC restart; the warning here
+      is logged once per empty streak.
   500 {"ok": false, "error": "aram-balance failed - see logs"}
       Any other failure (RM-835: a fixed line, never exception text;
       dashboard._errors.send_error logs the cause scrubbed).
 
-The (patch, grid) pair is memoized at module scope only once BOTH are
-good: the grid is built once at import of core.aram_balance_context, so a
-process restart picks up a new patch. A failed or junk patch read and an
-empty grid are not memoized, so the next request reads again.
+Nothing is memoized here (S144-Q-236): every request reads the grid
+(core.aram_balance_context rebuilds it when current.txt names another
+patch) and the patch label. While a rebuild for a new patch fails, the
+core keeps serving the old grid and the label already names the new
+patch; the core retries after its backoff.
 
 The reply is written OUTSIDE the catch-all: a failure while writing it
 (the client went away) propagates to the dispatcher, which closes the
@@ -69,10 +70,7 @@ _PATCH_READ_CAP = 64
 _UNAVAILABLE = "aram-balance unavailable - see logs"
 _FAILED = "aram-balance failed - see logs"
 
-# The good (patch, grid) pair, or None until one has been read. Replaced
-# whole under the lock, never mutated; only this module reads it.
-_GRID = None
-_PATCH = None
+# Guards the empty-grid log-once flag; the route memoizes nothing else.
 _LOCK = threading.Lock()
 _EMPTY_LOGGED = False
 
@@ -104,31 +102,24 @@ def _read_patch() -> str:
 
 
 def _get_grid():
-    """(patch, champions map). Memoized once both are good; a "" patch or
-    an empty grid is returned but not memoized."""
-    global _GRID, _PATCH
-    with _LOCK:
-        if _GRID is not None:
-            return _PATCH, _GRID
-        from core.aram_balance_context import balance_grid_map
+    """(patch, champions map), read on every request (S144-Q-236): the
+    grid follows a patch flip in core.aram_balance_context, and the label
+    is current.txt as read for this reply. Nothing is memoized here."""
+    from core.aram_balance_context import balance_grid_map
 
-        patch = _read_patch()
-        grid = balance_grid_map()
-        if patch and grid:
-            _PATCH, _GRID = patch, grid
-        return patch, grid
+    grid = balance_grid_map()
+    return _read_patch(), grid
 
 
 def _reset_caches() -> None:
-    """Test-only: clear the memoized grid + patch and the log-once flag."""
-    global _GRID, _PATCH, _EMPTY_LOGGED
+    """Test-only: re-arm the empty-grid warning."""
+    global _EMPTY_LOGGED
     with _LOCK:
-        _GRID = None
-        _PATCH = None
         _EMPTY_LOGGED = False
 
 
 def _log_empty_once() -> None:
+    """Warn once per empty-grid streak; _grid_served ends the streak."""
     global _EMPTY_LOGGED
     with _LOCK:
         if _EMPTY_LOGGED:
@@ -139,11 +130,19 @@ def _log_empty_once() -> None:
                 "answering 503 until it does")
 
 
+def _grid_served() -> None:
+    """A non-empty grid ends an empty streak, so a later one warns again."""
+    global _EMPTY_LOGGED
+    with _LOCK:
+        _EMPTY_LOGGED = False
+
+
 def _serve_aram_balance(h) -> None:
     """GET /api/aram-balance -> {ok, patch, champions}."""
     try:
         patch, grid = _get_grid()
         if grid:
+            _grid_served()
             status = 200
             payload = {"ok": True, "patch": patch, "champions": grid}
         else:

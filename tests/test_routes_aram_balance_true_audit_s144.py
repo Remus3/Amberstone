@@ -102,13 +102,15 @@ def test_good_patch_forms_are_kept(ds_dir, raw):
     assert _serve()[1]["patch"] == raw.decode("ascii").strip()
 
 
-def test_good_result_is_memoized_per_process(ds_dir):
+def test_good_result_is_read_per_request(ds_dir):
     _write_patch(ds_dir, b"16.22.1")
     assert _serve()[1]["patch"] == "16.22.1"
-    # The grid is built once at import of core.aram_balance_context, so the
-    # label it is served under is pinned with it.
+    # S144-Q-236: core.aram_balance_context rebuilds its grid when
+    # current.txt names another patch, so the route memoizes neither the
+    # grid nor the label (the grid's own flip is pinned in
+    # tests/test_aram_balance_patch_flip_s144q236.py).
     _write_patch(ds_dir, b"16.23.1")
-    assert _serve()[1]["patch"] == "16.22.1"
+    assert _serve()[1]["patch"] == "16.23.1"
 
 
 # --------------------------------------------------------------------------

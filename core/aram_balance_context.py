@@ -13,8 +13,13 @@ it takes less (tankier). A neutral champion sits at (1.0, 1.0).
 
 The line is intentionally render-side: empty whenever no modifier
 applies (SR, unknown champion, exactly (1.0, 1.0)) so the coach prompt
-size is unchanged in the neutral case. Patch + snapshot are read once at
-module import; a restart picks up a new patch.
+size is unchanged in the neutral case. Patch + champions.json are read at
+module import, and the maps rebuild when current.txt names another patch
+(S144-Q-236), so a DS extract is seen without a restart. An unreadable,
+blank or refused pointer, or a failed rebuild for the new patch, keeps
+serving the maps already loaded; a failed read (at import or on a flip)
+is retried after a ``FailedLoadGate`` backoff and warns once per streak.
+Maps assigned from outside this module (the test seam) are served as set.
 
 CHAMPION NAMES (s144 true-audit cycle 115): the maps are keyed by the
 DDragon id ("MissFortune", "Kaisa", "Nunu"), but the ARAM coach passes
@@ -44,8 +49,11 @@ from __future__ import annotations
 import json
 import logging
 import math
+import threading
 from pathlib import Path
 from typing import Any, Dict
+
+from core.failed_load_gate import FailedLoadGate
 
 log = logging.getLogger(__name__)
 
@@ -258,35 +266,117 @@ def _aliases_from(data: Dict[str, Any]) -> Dict[str, str]:
     return aliases
 
 
-def _build_maps() -> tuple[Dict[str, tuple[float, float]],
-                           Dict[str, Dict[str, float]],
-                           Dict[str, str]]:
+_Maps = tuple[Dict[str, tuple[float, float]],
+              Dict[str, Dict[str, float]],
+              Dict[str, str]]
+
+
+def _maps_from(data: Dict[str, Any]) -> _Maps:
+    return _balance_from(data), _grid_from(data), _aliases_from(data)
+
+
+def _build_maps() -> _Maps:
     """One read of champions.json -> (balance map, grid map, alias map).
     A failed read logs ONE warning naming the failure class and returns
     three empty maps, so the coach line and the grid degrade together."""
     data, reason = _read_champion_data()
     if reason:
         log.warning("aram_balance_context: %s - ARAM balance line and grid "
-                    "are empty until a restart", reason)
+                    "are empty until a later read succeeds", reason)
         return {}, {}, {}
-    return _balance_from(data), _grid_from(data), _aliases_from(data)
+    return _maps_from(data)
 
 
+def _read_patch_token() -> str:
+    """The patch token current.txt names, or "" when it is unreadable,
+    blank or refused (a path segment). Never raises."""
+    try:
+        patch = (_DATA_DIR / "current.txt").read_text(
+            encoding="utf-8-sig").strip()
+    except (OSError, ValueError):
+        return ""
+    if any(bad in patch for bad in _PATCH_FORBIDDEN):
+        return ""
+    return patch
+
+
+# The three maps are replaced whole under _LOCK, never mutated. _BUILT is
+# (patch, balance, grid, aliases) of the last build, set with the maps; its
+# patch is "" when that build failed. A failed read is retried after the
+# gate's backoff and warns once per failure streak (S144-Q-236).
+_LOCK = threading.Lock()
+_GATE = FailedLoadGate()
 _BALANCE_MAP: Dict[str, tuple[float, float]]
 _BALANCE_GRID_MAP: Dict[str, Dict[str, float]]
 _ALIASES: Dict[str, str]
-_BALANCE_MAP, _BALANCE_GRID_MAP, _ALIASES = _build_maps()
+_BUILT: tuple[str, Dict[str, tuple[float, float]],
+              Dict[str, Dict[str, float]], Dict[str, str]]
 
 
-def _champion_id(champion: Any) -> str:
-    """Resolve an id or display name to the champion id, or "" when the
-    input is not a non-blank str or names no known champion."""
+def _initial_build() -> None:
+    """The import-time build: one read, one warning on failure."""
+    global _BALANCE_MAP, _BALANCE_GRID_MAP, _ALIASES, _BUILT
+    patch = _read_patch_token()
+    maps = _build_maps()
+    if not any(maps):
+        patch = ""
+        # _build_maps already warned: this opens the streak quietly.
+        _GATE.record_failure()
+    _BALANCE_MAP, _BALANCE_GRID_MAP, _ALIASES = maps
+    _BUILT = (patch, *maps)
+
+
+_initial_build()
+
+
+def _current_maps() -> _Maps:
+    """The maps to serve now, rebuilt first when current.txt names another
+    patch than the one they were built from (or the last build failed).
+
+    Maps assigned from outside this module (the test seam) are served as
+    set and the pointer is not read. An unreadable, blank or refused
+    pointer serves the loaded maps. A failed rebuild serves the loaded maps
+    too, backs off through _GATE and warns once per failure streak; the
+    warning never names the patch or a path.
+    """
+    global _BALANCE_MAP, _BALANCE_GRID_MAP, _ALIASES, _BUILT
+    with _LOCK:
+        maps = (_BALANCE_MAP, _BALANCE_GRID_MAP, _ALIASES)
+        built = _BUILT
+        if any(a is not b for a, b in zip(maps, built[1:])):
+            return maps
+        patch = _read_patch_token()
+        if not patch or patch == built[0]:
+            return maps
+        if not _GATE.should_attempt():
+            return maps
+        # The pointer is read before champions.json: should the extract
+        # flip it again in between, the next call sees a mismatch and
+        # rebuilds, so a stale record costs one extra read, never stale data.
+        data, reason = _read_champion_data()
+        if reason:
+            if _GATE.record_failure():
+                log.warning("aram_balance_context: %s - serving the ARAM "
+                            "balance data already loaded until a rebuild "
+                            "succeeds", reason)
+            return maps
+        _GATE.record_success()
+        maps = _maps_from(data)
+        _BALANCE_MAP, _BALANCE_GRID_MAP, _ALIASES = maps
+        _BUILT = (patch, *maps)
+        return maps
+
+
+def _champion_id(champion: Any, aliases: Dict[str, str]) -> str:
+    """Resolve an id or display name to the champion id through
+    ``aliases``, or "" when the input is not a non-blank str or names no
+    known champion."""
     if not isinstance(champion, str):
         return ""
     name = champion.strip()
     if not name:
         return ""
-    return _ALIASES.get(name) or _ALIASES.get(_norm(name), "")
+    return aliases.get(name) or aliases.get(_norm(name), "")
 
 
 def get_balance_mults(champion: str | None) -> tuple[float, float]:
@@ -298,10 +388,11 @@ def get_balance_mults(champion: str | None) -> tuple[float, float]:
     already know they are in ARAM; use ``aram_balance_line`` for the
     mode-gated prompt path.
     """
-    cid = _champion_id(champion)
+    balance, _grid, aliases = _current_maps()
+    cid = _champion_id(champion, aliases)
     if not cid:
         return _NEUTRAL
-    return _BALANCE_MAP.get(cid, _NEUTRAL)
+    return balance.get(cid, _NEUTRAL)
 
 
 def aram_balance_line(champion: str | None, mode: str | None) -> str:
@@ -345,10 +436,11 @@ def balance_grid_for(champion: str | None) -> Dict[str, float]:
     champion or a fully-neutral champion. Keys are the raw Riot field
     names (``aramDamageDealt`` etc.); values are the multipliers / flat AH.
     """
-    cid = _champion_id(champion)
+    _balance, grid, aliases = _current_maps()
+    cid = _champion_id(champion, aliases)
     if not cid:
         return {}
-    return dict(_BALANCE_GRID_MAP.get(cid, {}))
+    return dict(grid.get(cid, {}))
 
 
 def balance_grid_map() -> Dict[str, Dict[str, float]]:
@@ -357,7 +449,8 @@ def balance_grid_map() -> Dict[str, Dict[str, float]]:
     Fully-neutral champions are omitted. A copy (outer and inner dicts) is
     returned so a caller cannot mutate the module-level cache.
     """
-    return {cid: dict(fields) for cid, fields in _BALANCE_GRID_MAP.items()}
+    _balance, grid, _aliases = _current_maps()
+    return {cid: dict(fields) for cid, fields in grid.items()}
 
 
 __all__ = [
