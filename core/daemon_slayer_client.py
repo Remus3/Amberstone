@@ -2629,19 +2629,75 @@ _champ_attackrange_index: Optional[dict] = None
 _ATTACKRANGE_GATE = FailedLoadGate()
 _ABILITY_GATE = FailedLoadGate()
 _STALE_GATE = FailedLoadGate()
+# S144-Q-235: the patch each snapshot index was built from, paired with the
+# index object itself: name -> (patch, index). current.txt is rewritten by the
+# separate tools/daemon_slayer_extract.py, so an index whose build patch no
+# longer matches it is rebuilt on the next read instead of being served until
+# RC restarts. An index assigned from outside the loader (a test seam) has no
+# entry here and is served as set.
+_SNAPSHOT_BUILT: dict = {}
 
 
 def reset_snapshot_indexes() -> None:
-    """Drop the three local-snapshot indexes (attackrange, ability presence,
-    staleness report) AND their failure gates - tests / patch refresh. Setting
-    an index to None alone leaves a failure backoff in force."""
+    """Drop the three local-snapshot indexes and their failure gates.
+
+    The indexes are attackrange, ability presence and the staleness report.
+    A patch flip needs no reset (each index rebuilds when current.txt names
+    another patch); this is the test seam. Setting an index to None alone
+    leaves a failure backoff in force.
+    """
     global _champ_attackrange_index, _champ_ability_index, _champ_stale_index
     _champ_attackrange_index = None
     _champ_ability_index = None
     _champ_stale_index = None
+    _SNAPSHOT_BUILT.clear()
     _ATTACKRANGE_GATE.reset()
     _ABILITY_GATE.reset()
     _STALE_GATE.reset()
+
+
+def _current_ds_patch() -> str:
+    """Return the patch ``current.txt`` names, stripped; raises on a bad read."""
+    return (_DS_DATA_DIR / "current.txt").read_text(encoding="utf-8").strip()
+
+
+def _snapshot_index(
+    name: str,
+    index: Optional[dict],
+    gate: FailedLoadGate,
+    build: Callable[[str], dict],
+    what: str,
+) -> Optional[dict]:
+    """Return the snapshot index to serve: ``index``, a fresh build, or None.
+
+    Builds when ``index`` is None, or when this loader built it from a patch
+    other than the one ``current.txt`` names now (S144-Q-235). An unreadable
+    pointer keeps serving a loaded index. A failed build is never cached: it
+    warns once per streak, backs off through ``gate`` (RM-443) and answers the
+    index already loaded, so an extract in flight never blanks a working
+    index; with nothing loaded it answers None and the caller fails soft.
+    """
+    if index is not None:
+        built = _SNAPSHOT_BUILT.get(name)
+        if built is None or built[1] is not index:
+            return index
+        try:
+            if _current_ds_patch() == built[0]:
+                return index
+        except (OSError, ValueError):
+            return index
+    if not gate.should_attempt():
+        return index
+    try:
+        patch = _current_ds_patch()
+        fresh = build(patch)
+    except (OSError, ValueError, AttributeError) as exc:
+        if gate.record_failure():
+            logger.warning("DS %s load failed: %s", what, exc)
+        return index
+    gate.record_success()
+    _SNAPSHOT_BUILT[name] = (patch, fresh)
+    return fresh
 
 
 def _resolve_enemy_shares(
@@ -2750,35 +2806,32 @@ def champion_attackrange(champion: str) -> float:
     fail soft to melee so the carry gate never fires on a champ the
     snapshot cannot identify."""
     global _champ_attackrange_index
-    if _champ_attackrange_index is None:
-        if not _ATTACKRANGE_GATE.should_attempt():
-            return 0.0
-        index: dict = {}
+    index = _snapshot_index(
+        "attackrange", _champ_attackrange_index, _ATTACKRANGE_GATE,
+        _build_attackrange_index, "attackrange index",
+    )
+    if index is None:
+        return 0.0
+    _champ_attackrange_index = index
+    return float(index.get(_canon_champ_key(champion), 0.0))
+
+
+def _build_attackrange_index(patch: str) -> dict:
+    """Map normalized DDragon id and display name to base attackrange."""
+    index: dict = {}
+    raw = (_DS_DATA_DIR / patch / "champions.json").read_text(encoding="utf-8")
+    data = json.loads(raw).get("data") or {}
+    for cid, rec in data.items():
+        stats = (rec or {}).get("stats") or {}
         try:
-            patch = (_DS_DATA_DIR / "current.txt").read_text(
-                encoding="utf-8"
-            ).strip()
-            raw = (_DS_DATA_DIR / patch / "champions.json").read_text(
-                encoding="utf-8"
-            )
-            data = json.loads(raw).get("data") or {}
-            for cid, rec in data.items():
-                stats = (rec or {}).get("stats") or {}
-                try:
-                    rng = float(stats.get("attackrange") or 0.0)
-                except (TypeError, ValueError):
-                    continue
-                index[_norm_champ_key(cid)] = rng
-                name = (rec or {}).get("name")
-                if name:
-                    index[_norm_champ_key(str(name))] = rng
-        except (OSError, ValueError) as exc:
-            if _ATTACKRANGE_GATE.record_failure():
-                logger.warning("DS attackrange index load failed: %s", exc)
-            return 0.0
-        _ATTACKRANGE_GATE.record_success()
-        _champ_attackrange_index = index
-    return float(_champ_attackrange_index.get(_canon_champ_key(champion), 0.0))
+            rng = float(stats.get("attackrange") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        index[_norm_champ_key(cid)] = rng
+        name = (rec or {}).get("name")
+        if name:
+            index[_norm_champ_key(str(name))] = rng
+    return index
 
 
 _champ_ability_index: Optional[dict] = None
@@ -2803,30 +2856,29 @@ def champion_has_ability_data(champion: str) -> bool:
     champion, so a snapshot problem never spuriously flags the whole roster.
     """
     global _champ_ability_index
-    if _champ_ability_index is None:
-        if not _ABILITY_GATE.should_attempt():
-            return True
-        index: dict = {}
-        try:
-            patch = (_DS_DATA_DIR / "current.txt").read_text(
-                encoding="utf-8"
-            ).strip()
-            raw = (_DS_DATA_DIR / patch / "champion_abilities.json").read_text(
-                encoding="utf-8"
-            )
-            data = json.loads(raw)
-            data = data.get("data") if isinstance(data.get("data"), dict) else data
-            for cid in (data or {}):
-                index[_norm_champ_key(str(cid))] = True
-        except (OSError, ValueError, AttributeError) as exc:
-            if _ABILITY_GATE.record_failure():
-                logger.warning("DS ability-data index load failed: %s", exc)
-            return True
-        _ABILITY_GATE.record_success()
-        _champ_ability_index = index
-    if not _champ_ability_index:
+    index = _snapshot_index(
+        "ability", _champ_ability_index, _ABILITY_GATE,
+        _build_ability_index, "ability-data index",
+    )
+    if index is None:
         return True
-    return bool(_champ_ability_index.get(_canon_champ_key(champion), False))
+    _champ_ability_index = index
+    if not index:
+        return True
+    return bool(index.get(_canon_champ_key(champion), False))
+
+
+def _build_ability_index(patch: str) -> dict:
+    """Set of normalized champion ids present in ``champion_abilities.json``."""
+    index: dict = {}
+    raw = (_DS_DATA_DIR / patch / "champion_abilities.json").read_text(
+        encoding="utf-8"
+    )
+    data = json.loads(raw)
+    data = data.get("data") if isinstance(data.get("data"), dict) else data
+    for cid in (data or {}):
+        index[_norm_champ_key(str(cid))] = True
+    return index
 
 
 _champ_stale_index: Optional[dict] = None
@@ -2847,29 +2899,28 @@ def _champion_is_stale(champion: str) -> bool:
     staleness and a report problem must never flag the whole roster.
     """
     global _champ_stale_index
-    if _champ_stale_index is None:
-        if not _STALE_GATE.should_attempt():
-            return False
-        index: dict = {}
-        try:
-            patch = (_DS_DATA_DIR / "current.txt").read_text(
-                encoding="utf-8"
-            ).strip()
-            report = _DS_DATA_DIR / patch / "ability_staleness.json"
-            # An ABSENT report is a normal state (the wiki check is a separate
-            # optional tool) and caches as the empty index; only an unreadable
-            # or malformed report, or a missing patch pointer, is a failure.
-            if report.is_file():
-                raw = report.read_text(encoding="utf-8")
-                for cid in json.loads(raw).get("stale_champions") or []:
-                    index[_norm_champ_key(str(cid))] = True
-        except (OSError, ValueError, AttributeError) as exc:
-            if _STALE_GATE.record_failure():
-                logger.warning("DS staleness report load failed: %s", exc)
-            return False
-        _STALE_GATE.record_success()
-        _champ_stale_index = index
-    return bool(_champ_stale_index.get(_canon_champ_key(champion), False))
+    index = _snapshot_index(
+        "stale", _champ_stale_index, _STALE_GATE,
+        _build_stale_index, "staleness report",
+    )
+    if index is None:
+        return False
+    _champ_stale_index = index
+    return bool(index.get(_canon_champ_key(champion), False))
+
+
+def _build_stale_index(patch: str) -> dict:
+    """Set of normalized champion ids the wiki staleness report names."""
+    index: dict = {}
+    report = _DS_DATA_DIR / patch / "ability_staleness.json"
+    # An ABSENT report is a normal state (the wiki check is a separate
+    # optional tool) and caches as the empty index; only an unreadable or
+    # malformed report, or a missing patch pointer, is a failure.
+    if report.is_file():
+        raw = report.read_text(encoding="utf-8")
+        for cid in json.loads(raw).get("stale_champions") or []:
+            index[_norm_champ_key(str(cid))] = True
+    return index
 
 
 def champion_ability_data_status(champion: str) -> str:
