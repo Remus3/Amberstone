@@ -149,11 +149,12 @@ def _coerce_ap(ap: object) -> float:
 
     NaN already read 0.0 through the bare clamp (``max`` keeps its first
     argument); +-inf, None and a non-numeric value now do the same instead of
-    crediting an infinite AP-scaled grant or raising (S144-D-109).
+    crediting an infinite AP-scaled grant or raising (S144-D-109). An int past
+    the float range reads like +-inf (S144-D-592: it raised OverflowError).
     """
     try:
         value = float(ap)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
     if not math.isfinite(value):
         return 0.0

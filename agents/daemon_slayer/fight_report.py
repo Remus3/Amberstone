@@ -246,7 +246,8 @@ def compute_fight_report(
     for r in (runes or []):
         try:
             runes_list.append(int(r))
-        except (TypeError, ValueError):
+        # S144-D-594: an +-inf rune id is skipped like NaN (OverflowError).
+        except (TypeError, ValueError, OverflowError):
             continue
     seq: Tuple[str, ...] = (
         tuple(str(s) for s in sequence) if sequence else _DEFAULT_SEQUENCE

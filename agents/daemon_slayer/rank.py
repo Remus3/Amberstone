@@ -397,7 +397,7 @@ def _augment_forces_melee(augments: Optional[Iterable]) -> bool:
             try:
                 if int(entry.get("id")) in _MELEE_CONVERSION_AUGMENT_IDS:
                     return True
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):  # S144-D-594: +-inf
                 pass
             continue
         api = getattr(entry, "api_name", None)

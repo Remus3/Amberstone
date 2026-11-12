@@ -256,6 +256,13 @@ def _clamp01(value: float) -> float:
         number = float(value)
     except (TypeError, ValueError):
         return 0.0
+    except OverflowError:
+        # S144-D-592: an int past the float range clamps like the signed inf
+        # (it raised OverflowError out of resolve_kit_penetration).
+        try:
+            return 1.0 if value > 0 else 0.0
+        except Exception:  # noqa: BLE001 - an overflowing non-number is junk
+            return 0.0
     # S144-D-167: ``not >`` so NaN reads as 0.0; ``<=`` let it through, and a
     # NaN crit_chance read as full penetration (target armor 0.0).
     if not number > 0.0:

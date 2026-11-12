@@ -530,6 +530,13 @@ def _normalized_targets_override(value: Optional[float]) -> Optional[float]:
         raise ValueError(
             f"targets_per_proc_override must be a number, got {value!r}"
         ) from None
+    except OverflowError:
+        # S144-D-589: a number past the float range is the non-finite
+        # ValueError (it leaked OverflowError); the digits are not echoed.
+        raise ValueError(
+            "targets_per_proc_override must be finite, got a number too "
+            "large for a float"
+        ) from None
     if not math.isfinite(v):
         raise ValueError(
             f"targets_per_proc_override must be finite, got {value!r}"

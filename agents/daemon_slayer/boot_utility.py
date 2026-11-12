@@ -249,7 +249,11 @@ def comp_cc_signal(
     names = [str(c).strip() for c in enemy_champions if str(c).strip()]
     if not names:
         return None
-    ref = float(_CC_LOCKDOWN_REF if lockdown_ref is None else lockdown_ref)
+    try:
+        ref = float(_CC_LOCKDOWN_REF if lockdown_ref is None else lockdown_ref)
+    except OverflowError:
+        # S144-D-593: a ref past the float range reads like +-inf (None).
+        return None
     if not math.isfinite(ref) or ref <= 0.0:
         return None
     try:

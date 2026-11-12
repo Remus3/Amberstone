@@ -128,11 +128,13 @@ def _finite_float(value, default: float = 0.0) -> float:
     arithmetic), a NaN, or an inf for ``ap`` / ``ad``. Any of those would poison
     the effective magnitude - a NaN serializes to a bare ``NaN`` JSON token (which
     breaks the dashboard's ``JSON.parse``) and a ``None`` raises mid-tick. Guard at
-    the read so the scorer stays fail-soft (standing finding class 1/2).
+    the read so the scorer stays fail-soft (standing finding class 1/2). An
+    int past the float range reads like +-inf (S144-D-592: it raised
+    OverflowError).
     """
     try:
         out = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     return out if math.isfinite(out) else default
 

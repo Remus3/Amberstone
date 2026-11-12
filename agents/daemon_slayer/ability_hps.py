@@ -469,11 +469,13 @@ def _clamped_hp_fraction(value) -> float:
     S144-D-161: the resolved missing-HP units multiply this straight into a
     heal, so 5.0 credited five times the caster's max HP as missing, a negative
     value erased the heal and NaN poisoned the total. 0.0 is the no-assumption
-    default (full HP, nothing missing) every caller already passes.
+    default (full HP, nothing missing) every caller already passes. An int
+    past the float range reads like +-inf (S144-D-591: it raised
+    OverflowError).
     """
     try:
         out = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
     if not math.isfinite(out) or out <= 0.0:
         return 0.0
@@ -763,9 +765,10 @@ def compute_ability_hps(
     # in [0, 1] and every finite non-negative target_max_hp.
     caster_missing_hp_pct = _clamped_hp_fraction(caster_missing_hp_pct)
     target_missing_hp_pct = _clamped_hp_fraction(target_missing_hp_pct)
+    # S144-D-591: an int past the float range reads like inf (it raised).
     try:
         target_max_hp = float(target_max_hp)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         target_max_hp = 0.0
     if not math.isfinite(target_max_hp) or target_max_hp < 0.0:
         target_max_hp = 0.0

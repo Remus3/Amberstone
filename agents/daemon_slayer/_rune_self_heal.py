@@ -262,11 +262,13 @@ def _coerce_pool(max_health: object) -> float:
     Fail-soft on None / non-numeric input so the orchestrator's seam cannot be
     made to raise by a malformed caller. A non-finite pool is unusable too: an
     infinite pool would credit an infinite heal, or NaN (``inf * 0.0``) at a
-    zero missing share, so NaN and +/-inf all resolve to 0.0 (S144-D-93).
+    zero missing share, so NaN and +/-inf all resolve to 0.0 (S144-D-93). An
+    int past the float range reads like +/-inf (S144-D-590: it raised
+    OverflowError).
     """
     try:
         pool = float(max_health)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
     if not math.isfinite(pool):
         return 0.0
@@ -281,12 +283,18 @@ def _coerce_share(missing_hp_share: object) -> float:
     (+/-inf clamp like any other out-of-range value). NaN is unusable, like
     non-numeric input, and resolves to 0.0: ``min`` / ``max`` keep their first
     argument against NaN, so the bare clamp would have read it as the MAXIMUM
-    share 1.0 (S144-D-92).
+    share 1.0 (S144-D-92). An int past the float range clamps like the
+    signed inf (S144-D-590: it raised OverflowError).
     """
     try:
         share = float(missing_hp_share)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return 0.0
+    except OverflowError:
+        try:
+            return 1.0 if missing_hp_share > 0 else 0.0  # type: ignore[operator]
+        except Exception:  # noqa: BLE001 - an overflowing non-number is junk
+            return 0.0
     if math.isnan(share):
         return 0.0
     return max(0.0, min(1.0, share))
