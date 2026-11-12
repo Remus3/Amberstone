@@ -22,6 +22,7 @@ named-qualifier slot ``local_counts`` offers, so moving it would narrow it.
 
 from __future__ import annotations
 
+import ast
 import importlib
 from pathlib import Path
 
@@ -123,16 +124,139 @@ def test_each_guard_is_green_on_its_own_docstring(monkeypatch: pytest.MonkeyPatc
     assert _run_guard(monkeypatch, guard, "nothing countable") is None
 
 
+_HELPER_MODULE = "tests._census_doc_counts"
+
+
+def _helper_bindings(tree: ast.Module) -> tuple[bool, set[str], set[str]]:
+    """Return (imports the helper, local names bound to its COUNT, local names bound to the helper module)."""
+    imports, counts, modules = False, set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == _HELPER_MODULE:
+            imports = True
+            counts |= {"COUNT" if a.name == "*" else a.asname or a.name for a in node.names if a.name in ("COUNT", "*")}
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "tests":
+            for alias in node.names:
+                if alias.name == "_census_doc_counts":
+                    imports = True
+                    modules.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == _HELPER_MODULE:
+                    imports = True
+                    modules.add(alias.asname or _HELPER_MODULE)
+    return imports, counts, modules
+
+
+def _dotted(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        head = _dotted(node.value)
+        return None if head is None else f"{head}.{node.attr}"
+    return None
+
+
+def _count_use_lines(tree: ast.Module, counts: set[str], modules: set[str]) -> list[int]:
+    """Lines reading the helper's COUNT: by its bound name, as ``<module>.COUNT`` or ``getattr(<module>, "COUNT")``.
+
+    An f-string's ``{COUNT}`` is a Name node too, so concatenation, ``%`` and ``.format`` are read alike.
+    """
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in counts:
+            lines.append(node.lineno)
+        elif isinstance(node, ast.Attribute) and node.attr == "COUNT" and _dotted(node.value) in modules:
+            lines.append(node.lineno)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and len(node.args) >= 2
+            and _dotted(node.args[0]) in modules
+            and isinstance(node.args[1], ast.Constant)
+            and node.args[1].value == "COUNT"
+        ):
+            lines.append(node.lineno)
+    return sorted(lines)
+
+
+def _census_users(directory: Path) -> tuple[list[str], list[str]]:
+    """Return (every test module importing the helper, the ones among them reading its COUNT outside the helper).
+
+    A module is also counted as private when its text holds the literal ``{COUNT}`` (the S144-Q-196 predicate, kept
+    so this scan only widens it). A module whose text never names the helper is not parsed.
+    """
+    users, private = [], []
+    for path in sorted(directory.glob("test_*.py")):
+        text = path.read_text(encoding="utf-8")
+        if "_census_doc_counts" not in text:
+            continue
+        tree = ast.parse(text, filename=str(path))
+        imports, counts, modules = _helper_bindings(tree)
+        if not imports:
+            continue
+        users.append(path.name)
+        if "{COUNT}" in text or _count_use_lines(tree, counts, modules):
+            private.append(path.name)
+    return users, private
+
+
 def test_no_census_guard_keeps_a_private_count_regex() -> None:
     """Every test module using the shared detector reads its counts through it; p337's pool pin is the one kept.
 
-    This file is skipped: it spells both searched strings as literals.
+    S144-Q-199: the scan reads the AST, so a regex built as ``"..." + COUNT``, with ``%`` or ``.format``, under an
+    alias or as ``<module>.COUNT`` is caught, not only the literal ``{COUNT}``. This file imports nothing from the
+    helper, so it is not a user and needs no skip.
     """
-    users = sorted(
-        p.name
-        for p in _TESTS.glob("test_*.py")
-        if p.name != Path(__file__).name and "tests._census_doc_counts import" in p.read_text(encoding="utf-8")
-    )
+    users, private = _census_users(_TESTS)
     assert len(users) >= 30, f"too few census guards found, the scan is broken: {users}"
-    private = [name for name in users if "{COUNT}" in (_TESTS / name).read_text(encoding="utf-8")]
+    assert Path(__file__).name not in users
     assert private == [f"{_P337[0]}.py"], f"a census guard builds its own count regex (use local_counts): {private}"
+
+
+_IMPORT = "from tests._census_doc_counts import COUNT, local_counts\n"
+
+# Each passed the S144-Q-196 literal ``{COUNT}`` scan (measured 2026-11-11): none spells ``{COUNT}``.
+# Pairs of (name, source), not dicts: a module-level dict reads as a site container to the S144-Q-183 meta guard.
+_PRIVATE_FIXTURES = (
+    ("concat", _IMPORT + 'SHAPE = r"(?<!\\w)" + COUNT + r"\\s+pools"\n'),
+    ("percent", _IMPORT + 'SHAPE = r"%s\\s+pools" % COUNT\n'),
+    ("format", _IMPORT + 'SHAPE = r"{}\\s+pools".format(COUNT)\n'),
+    ("join", _IMPORT + 'SHAPE = "".join([COUNT, r"\\s+pools"])\n'),
+    ("rebound", _IMPORT + 'C = COUNT\nSHAPE = rf"{C}\\s+pools"\n'),
+    ("alias", 'from tests._census_doc_counts import COUNT as C\nSHAPE = rf"{C}\\s+pools"\n'),
+    ("star", 'from tests._census_doc_counts import *  # noqa: F403\nSHAPE = COUNT + "pools"\n'),
+    ("module", 'import tests._census_doc_counts as cdc\nSHAPE = cdc.COUNT + "pools"\n'),
+    ("dotted", 'import tests._census_doc_counts\nSHAPE = tests._census_doc_counts.COUNT + "pools"\n'),
+    ("from_tests", 'from tests import _census_doc_counts as h\nSHAPE = h.COUNT + "pools"\n'),
+    ("getattr", 'from tests import _census_doc_counts\nSHAPE = getattr(_census_doc_counts, "COUNT") + "pools"\n'),
+    ("in_function", "import re\n" + _IMPORT + 'def f(doc):\n    return re.findall(COUNT + "x", doc)\n'),
+)
+
+_CLEAN_FIXTURES = (
+    ("local_counts_only", "from tests._census_doc_counts import local_counts\nFOUND = local_counts('', ('pools',))\n"),
+    ("other_attr", 'import tests._census_doc_counts as cdc\nSHAPE = cdc.NOUNS + "x"\n'),
+    ("unused_import", _IMPORT + "FOUND = local_counts('', ('pools',))\n"),
+    ("prose_only", _IMPORT + '"""The shared ``COUNT`` reads it."""\nFOUND = local_counts("", ("pools",))\n'),
+)
+
+
+@pytest.mark.parametrize(("name", "source"), _PRIVATE_FIXTURES, ids=[name for name, _ in _PRIVATE_FIXTURES])
+def test_a_fixture_module_reading_count_turns_the_scan_red(tmp_path: Path, name: str, source: str) -> None:
+    assert "{COUNT}" not in source, "the fixture must pass the old literal scan"
+    (tmp_path / f"test_fixture_{name}.py").write_text(source, encoding="utf-8")
+    assert _census_users(tmp_path) == ([f"test_fixture_{name}.py"], [f"test_fixture_{name}.py"])
+
+
+@pytest.mark.parametrize(("name", "source"), _CLEAN_FIXTURES, ids=[name for name, _ in _CLEAN_FIXTURES])
+def test_a_fixture_module_not_reading_count_stays_clean(tmp_path: Path, name: str, source: str) -> None:
+    (tmp_path / f"test_fixture_{name}.py").write_text(source, encoding="utf-8")
+    assert _census_users(tmp_path) == ([f"test_fixture_{name}.py"], [])
+
+
+def test_the_old_literal_predicate_is_kept(tmp_path: Path) -> None:
+    (tmp_path / "test_fixture_literal.py").write_text(
+        'from tests._census_doc_counts import local_counts\nCOUNT = r"\\d+"\nSHAPE = rf"{COUNT} pools"\n',
+        encoding="utf-8",
+    )
+    assert _census_users(tmp_path)[1] == ["test_fixture_literal.py"]
