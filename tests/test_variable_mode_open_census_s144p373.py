@@ -24,7 +24,7 @@ import ast
 import re
 from pathlib import Path
 
-from tests._census_doc_counts import EMPTY_VERB, beyond_kept, local_counts, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, empty_pins, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "docs/_archive/", "agents/agent3_testing/suite/")
@@ -141,9 +141,13 @@ def test_the_docstring_restates_no_count_of_the_named_rows() -> None:
     it, so "the queue is empty" is prose, not a row count). S144-Q-201: the anchor also reads "they", "both" and
     "[named] row(s)" before "is / are empty", plus "no [named] row(s)" as p433 does. S144-Q-212: the verb is also
     was / were / remain(s) / stay(s) or the contraction 's / 're, with one optional now / all / still / already / also
-    before "empty"; "if it / they ..." is a condition, not a count, and "is not empty" is no zero count, so both stay
-    unread. Accepted unread forms (no measured docstring holds one): "the table is empty", "it became empty", "they
-    are entirely empty".
+    before "empty"; "is not empty" is no zero count and stays unread. S144-Q-213: the shared ``empty_pins`` reads the
+    anchor, so remained / stayed / has been / have been / had been are verbs too and "both" an adverb ("rows are
+    both empty"); a pin whose own clause holds if / when / whenever / unless / whether / until is a condition, not a
+    count, at any spacing and before any anchor, ``_NAMED`` included; "empty-handed" is a compound and unread.
+    Accepted unread forms (no measured docstring holds one): "the table is empty", "it became empty", "they are
+    entirely empty", and every form not read above. Reverses if: a measured docstring in tests/ restates a row
+    count of ``_NAMED`` in a form this guard leaves unread.
     """
     doc = __doc__ or ""
     assert "``_NAMED``" in doc, "the docstring must point at the dict that holds the named rows"
@@ -152,6 +156,6 @@ def test_the_docstring_restates_no_count_of_the_named_rows() -> None:
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
     local = local_counts(doc, ("rows?",), ("named", "such", "open-family", "production"))
-    local += re.findall(r"(?i)(?:``_NAMED``|\b_NAMED\b|(?<!\bif\s)\b(?:it|they|both|dicts?|rows?))" + EMPTY_VERB
-                        + r"|\bno\s+(?:named\s+)?rows?\b", doc)
+    local += empty_pins(doc, r"``_NAMED``|\b_NAMED\b|\b(?:it|they|both|dicts?|rows?)")
+    local += re.findall(r"(?i)\bno\s+(?:named\s+)?rows?\b", doc)
     assert not local, f"the docstring restates a row count _NAMED already holds: {local}"

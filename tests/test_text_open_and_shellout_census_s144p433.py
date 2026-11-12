@@ -32,7 +32,7 @@ from __future__ import annotations
 import ast
 import re
 
-from tests._census_doc_counts import EMPTY_VERB, beyond_kept, local_counts, running_counts, stale_counts
+from tests._census_doc_counts import beyond_kept, empty_pins, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "docs/_archive/")
@@ -238,9 +238,13 @@ def test_the_docstring_restates_no_count_of_the_baselines() -> None:
     "_OPEN_BASELINE holds one row" and "no rows" passed). S144-Q-201: the "is / are empty" anchor also reads both
     dict names (bare or as a code span), "it", "they", "both", "dict(s)" and "row(s)". S144-Q-212: the verb is also
     was / were / remain(s) / stay(s) or the contraction 's / 're, with one optional now / all / still / already / also
-    before "empty"; "if it / they ..." is a condition, not a count, and "is not empty" is no zero count, so both stay
-    unread. Accepted unread forms (no measured docstring holds one): "the table is empty", "it became empty", "they
-    are entirely empty".
+    before "empty"; "is not empty" is no zero count and stays unread. S144-Q-213: the shared ``empty_pins`` reads the
+    anchor, so remained / stayed / has been / have been / had been are verbs too and "both" an adverb ("rows are
+    both empty"); a pin whose own clause holds if / when / whenever / unless / whether / until is a condition, not a
+    count, at any spacing and before any anchor, both dict names included; "empty-handed" is a compound and unread.
+    Accepted unread forms (no measured docstring holds one): "the table is empty", "it became empty", "they are
+    entirely empty", and every form not read above. Reverses if: a measured docstring in tests/ restates the size
+    of either baseline in a form this guard leaves unread.
     """
     doc = __doc__ or ""
     for name in ("``_OPEN_BASELINE``", "``_SHELLOUT_BASELINE``"):
@@ -249,8 +253,11 @@ def test_the_docstring_restates_no_count_of_the_baselines() -> None:
     assert not stale, f"the docstring restates a count the baselines already hold (drop it, name the dict): {stale}"
     running = running_counts(doc)
     assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
-    local = re.findall(r"(?i)\bzero\b|\bno\s+(?:named\s+)?rows?\b"
-                       r"|(?:``_(?:OPEN|SHELLOUT)_BASELINE``|\b_(?:OPEN|SHELLOUT)_BASELINE\b"
-                       r"|(?<!\bif\s)\b(?:baselines?|it|they|both|dicts?|rows?))" + EMPTY_VERB, doc)
+    local = re.findall(r"(?i)\bzero\b|\bno\s+(?:named\s+)?rows?\b", doc)
+    local += empty_pins(
+        doc,
+        r"``_(?:OPEN|SHELLOUT)_BASELINE``|\b_(?:OPEN|SHELLOUT)_BASELINE\b"
+        r"|\b(?:baselines?|it|they|both|dicts?|rows?)",
+    )
     local += local_counts(doc, ("rows?",), ("named", "text-mode", "shell-out", "production"))
     assert not local, f"the docstring restates the size of the baselines: {local}"

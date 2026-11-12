@@ -79,6 +79,12 @@ no such guard.
   ``stale_counts`` is not read here (S144-Q-203: the twelve ratchet guards passed "seven test modules" until their
   ``local_counts`` calls took the same ``("production", "test")``; S144-Q-204 did the same for twelve census
   guards, and ``tests/test_local_count_qualifiers_s144q204.py`` now requires it of every guard).
+- ``empty_pins(doc, anchor)``: every "<anchor> <verb> [adverb] empty" pin, case-insensitive, verb tail
+  ``EMPTY_VERB``, for the two guards (p373, p433) that read a dict's size as "is empty". A pin whose own clause
+  (back to the last . ; : ! ? , or parenthesis) holds if / when / whenever / unless / whether / until is a condition
+  and not read (S144-Q-213: a fixed-width "if " lookbehind read "if  it is empty" and "when it is empty").
+  Reverses if: a guard docstring restates a dict's size inside a condition clause, as in "unless edited, it is
+  empty", and only a clause-aware reader can catch it.
 """
 
 from __future__ import annotations
@@ -97,9 +103,15 @@ SINGULAR = r"(?:site|file|call)"
 END = r"\b(?!`*[-:]\w)"
 NOT_AFTER_DIGIT_COMMA = r"(?<!\d,)"
 DEFAULT_QUALIFIERS = ("baseline", "named")
-# The verb tail of a local "<anchor> is empty" pin (S144-Q-212): is / are / was / were / remain(s) / stay(s) or the
-# contraction 's / 're, one optional adverb, then "empty". "is not empty" and "became empty" are not read.
-EMPTY_VERB = r"(?:\s+(?:is|are|was|were|remains?|stays?)|'s|'re)(?:\s+(?:now|all|still|already|also))?\s+empty\b"
+# The verb tail of a local "<anchor> is empty" pin (S144-Q-212, S144-Q-213): is / are / was / were / remain(s|ed) /
+# stay(s|ed) / has|have|had been or the contraction 's / 're, one optional adverb, then an "empty" that heads no
+# hyphen compound ("empty-handed"). "is not empty" and "became empty" are not read.
+EMPTY_VERB = (
+    r"(?:\s+(?:is|are|was|were|remain(?:s|ed)?|stay(?:s|ed)?|(?:has|have|had)\s+been)|'s|'re)"
+    r"(?:\s+(?:now|all|both|still|already|also))?\s+empty\b(?!-\w)"
+)
+_CONDITION = re.compile(r"\b(?:if|when|whenever|unless|whether|until)\b", re.IGNORECASE)
+_CLAUSE_BREAK = re.compile(r"[.;:!?,()]")
 _RUNNING = re.compile(r"\(\s*\d+\s+(?:since|with)\b")
 
 
@@ -132,6 +144,15 @@ def beyond_kept(found: list[str], kept: tuple[str, ...]) -> list[str]:
 def running_counts(doc: str) -> list[str]:
     """Return every "(<n> since" / "(<n> with" running-count parenthetical in DOC."""
     return _RUNNING.findall(doc)
+
+
+def empty_pins(doc: str, anchor: str) -> list[str]:
+    """Return every "<ANCHOR> <EMPTY_VERB>" pin in DOC, case-insensitive, unless its own clause is a condition."""
+    found = []
+    for match in re.finditer(rf"(?:{anchor}){EMPTY_VERB}", doc, flags=re.IGNORECASE):
+        if not _CONDITION.search(_CLAUSE_BREAK.split(doc[: match.start()])[-1]):
+            found.append(match.group(0))
+    return found
 
 
 def local_counts(
