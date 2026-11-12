@@ -31,7 +31,14 @@ hand list:
   * the "Quick health check" block tails both files and curls DS ``/health``
     on ``server.DEFAULT_HOST`` / ``server.DEFAULT_PORT``; the snippet compiles;
   * the DS restart paragraph names both files;
-  * no row or paragraph calls one file DS's "only" log (verifier round 1).
+  * no row or paragraph calls one file DS's "only" log (verifier round 1);
+  * the reaper's cap total sums the survivors' sizes after pass 1 and is
+    decremented by a deleted file's size (S144-D-507); its protected set is
+    this process's logging handlers only, and neither DS process imports it
+    (S144-D-508); main.py starts it once, on logs/, with every policy knob
+    at the default the row states (S144-D-509), and both sweep loops, run
+    for real, hand prune that policy and wait the hourly interval
+    (S144-D-510).
 
 ASCII only.
 """
@@ -456,6 +463,50 @@ def _prune_refused_unlink_handlers(tree: ast.Module) -> list[tuple[str, ast.Exce
     return out
 
 
+def _survivor_size_slot(tree: ast.Module) -> int:
+    """Index of ``st.st_size`` in every tuple prune appends to survivors (S144-D-507)."""
+    appends = [
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+        and n.func.attr == "append" and isinstance(n.func.value, ast.Name)
+        and n.func.value.id == "survivors"
+    ]
+    assert len(appends) == 2, f"want the refused-age and kept appends, got {len(appends)}"
+    slots = set()
+    for call in appends:
+        assert len(call.args) == 1 and not call.keywords, ast.dump(call)
+        item = call.args[0]
+        assert isinstance(item, ast.Tuple), ast.dump(item)
+        hits = [
+            i for i, e in enumerate(item.elts)
+            if isinstance(e, ast.Attribute) and e.attr == "st_size"
+            and isinstance(e.value, ast.Name) and e.value.id == "st"
+        ]
+        assert len(hits) == 1, f"a survivor tuple does not carry st.st_size once: {ast.dump(item)}"
+        slots.add(hits[0])
+    assert len(slots) == 1, f"survivor tuples put the size in different slots: {slots}"
+    return slots.pop()
+
+
+def _summed_slot(call: ast.Call) -> int | None:
+    """The tuple slot ``sum(x for ..., x, ... in survivors)`` adds up, else None."""
+    if len(call.args) != 1 or call.keywords:
+        return None
+    gen = call.args[0]
+    if not isinstance(gen, ast.GeneratorExp) or len(gen.generators) != 1:
+        return None
+    comp = gen.generators[0]
+    if comp.ifs or not isinstance(comp.iter, ast.Name) or comp.iter.id != "survivors":
+        return None
+    if not isinstance(gen.elt, ast.Name) or not isinstance(comp.target, ast.Tuple):
+        return None
+    hits = [
+        i for i, e in enumerate(comp.target.elts)
+        if isinstance(e, ast.Name) and e.id == gen.elt.id
+    ]
+    return hits[0] if len(hits) == 1 else None
+
+
 def test_engine_row_says_the_reaper_passes_reach_only_the_backups_while_ds_runs() -> None:
     # On Windows the open live file refuses the unlink; core/log_retention says
     # so itself, and its code keeps a refused file in the total (S144-D-506).
@@ -497,11 +548,69 @@ def test_engine_row_says_the_reaper_passes_reach_only_the_backups_while_ds_runs(
         if isinstance(n, ast.Assign) and outside[0] in n.targets
     ), None)
     assert init is not None, "total is first stored by something other than a plain assign"
-    assert any(
-        isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "sum"
-        and any(isinstance(a, ast.Name) and a.id == "survivors" for a in ast.walk(c))
-        for c in ast.walk(init.value)
-    ), "the cap total does not count the pass-1 survivors"
+    # S144-D-507 verifier round 1: the init is exactly pinned_bytes + one sum,
+    # so no factor, extra term or second sum can change what it counts.
+    value = init.value
+    assert isinstance(value, ast.BinOp) and isinstance(value.op, ast.Add), ast.dump(value)
+    operands = [value.left, value.right]
+    pinned = [o for o in operands if isinstance(o, ast.Name) and o.id == "pinned_bytes"]
+    sums = [
+        o for o in operands
+        if isinstance(o, ast.Call) and isinstance(o.func, ast.Name) and o.func.id == "sum"
+    ]
+    assert len(pinned) == 1 and len(sums) == 1, "the cap total is not pinned_bytes + sum(...)"
+    # S144-D-507 (1): "before the loop" means after pass 1 has filled survivors.
+    age_call = _unlink_calls(tree)[0]
+    age_loop = next(n for n in _ancestors(tree, age_call) if isinstance(n, ast.For))
+    assert init.lineno > age_loop.end_lineno, "total is summed before pass 1 ends"
+    # survivors is bound once, before pass 1, and only appended to and sorted:
+    # nothing between pass 1 and the sum can empty or replace it.
+    bound = [
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.Name) and n.id == "survivors" and isinstance(n.ctx, ast.Store)
+    ]
+    assert len(bound) == 1 and bound[0].lineno < age_loop.lineno, "survivors is rebound"
+    methods = {
+        n.func.attr for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+        and isinstance(n.func.value, ast.Name) and n.func.value.id == "survivors"
+    }
+    assert methods == {"append", "sort"}, methods
+    # S144-D-507 (2): every survivor carries its size, and the sum reads that slot.
+    slot = _survivor_size_slot(tree)
+    assert _summed_slot(sums[0]) == slot, "the cap total does not sum the survivors' sizes"
+    # Every other read of survivors is that sum or the size loop: a `del
+    # survivors[:]` or a slice store is no method call (S144-D-510 a).
+    for ref in ast.walk(tree):
+        if not (isinstance(ref, ast.Name) and ref.id == "survivors"):
+            continue
+        if isinstance(ref.ctx, ast.Store):
+            continue
+        parent = _ancestors(tree, ref)[0]
+        method = (
+            isinstance(parent, ast.Attribute) and parent.attr in {"append", "sort"}
+            and isinstance(_ancestors(tree, parent)[0], ast.Call)
+            and _ancestors(tree, parent)[0].func is parent
+        )
+        summed = isinstance(parent, ast.comprehension) and parent is sums[0].args[0].generators[0]
+        looped = parent is size_loop
+        assert method or summed or looped, f"survivors is read at line {ref.lineno}: {ast.dump(parent)}"
+    # A pinned file still counts toward the cap: pinned_bytes starts at 0 and
+    # only ever adds a protected file's size, inside pass 1 (S144-D-510 a).
+    pin_stores = [
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.Name) and n.id == "pinned_bytes" and isinstance(n.ctx, ast.Store)
+    ]
+    assert len(pin_stores) == 2, f"prune should store pinned_bytes twice, got {len(pin_stores)}"
+    pin_init, pin_add = (_ancestors(tree, n)[0] for n in sorted(pin_stores, key=lambda n: n.lineno))
+    assert isinstance(pin_init, ast.Assign) and ast.unparse(pin_init.value) == "0"
+    assert pin_init.lineno < age_loop.lineno
+    assert isinstance(pin_add, ast.AugAssign) and isinstance(pin_add.op, ast.Add)
+    assert ast.unparse(pin_add.value) == "st.st_size"
+    pin_if = _ancestors(tree, pin_add)[0]
+    assert isinstance(pin_if, ast.If) and pin_add in pin_if.body
+    assert ast.unparse(pin_if.test) == "_resolve(f) in protected"
+    assert age_loop in _ancestors(tree, pin_if)
     # The one store in the loop is an -= in the guarding try's body after the unlink.
     write = next((
         n for n in size_try.body
@@ -509,6 +618,19 @@ def test_engine_row_says_the_reaper_passes_reach_only_the_backups_while_ds_runs(
     ), None)
     assert write is not None, "total is not decremented in the guarding try's body"
     assert isinstance(write.op, ast.Sub)
+    # ... by the deleted file's size: the size loop's target slot, not a count.
+    target = size_loop.target
+    assert isinstance(target, ast.Tuple) and len(target.elts) > slot
+    size_name = target.elts[slot]
+    assert isinstance(size_name, ast.Name) and isinstance(write.value, ast.Name)
+    assert write.value.id == size_name.id, "total is not decremented by the file's size"
+    # ... and nothing in the loop rebinds that name (verifier round 1: sz = 1).
+    rebinds = [
+        n for n in ast.walk(size_loop)
+        if isinstance(n, ast.Name) and n.id == size_name.id
+        and isinstance(n.ctx, ast.Store) and n is not size_name
+    ]
+    assert not rebinds, "the size loop rebinds the file's size"
     body_stmts = size_try.body
     unlink_stmt = next(st for st in body_stmts if size_call in ast.walk(st))
     assert body_stmts.index(write) > body_stmts.index(unlink_stmt)
@@ -664,3 +786,417 @@ def test_prune_pass_reader_tells_the_passes_apart() -> None:
     assert _prune_unlink_passes(_prune_tree(age_only)) == ["age"]
     assert _prune_unlink_passes(_prune_tree(size_only)) == ["size"]
     assert _prune_unlink_passes(_prune_tree(stray)) == ["?"]
+
+
+# S144-D-508: the engine row says RC's reaper "protects only the handlers open
+# in RC's own process, not this one". Hold that from the code: the protected
+# set is read from this process's logging handlers alone, an open file that is
+# not one of them stays a candidate, and neither DS process runs a reaper.
+
+
+def _module_imports(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names.add(node.module)
+            names.update(f"{node.module}.{a.name}" for a in node.names)
+    return names
+
+
+def test_reaper_protects_only_its_own_process_handlers(tmp_path: Path) -> None:
+    import logging
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    ds_log = logs / Path(_default_rel()).name
+    own_log = logs / "rc_own.log"
+    # A plain open() handle stands in for the DS process's handler: RC's
+    # process holds the file, but no logging handler of RC's names it.
+    held = ds_log.open("a", encoding="utf-8")
+    handler = logging.FileHandler(own_log, encoding="utf-8")
+    logging.getLogger().addHandler(handler)
+    try:
+        protected = log_retention._protected_paths()
+        candidates = {p.resolve() for p in log_retention._candidates(logs)}
+        assert own_log.resolve() in protected, "positive control: own handler not protected"
+        assert ds_log.resolve() not in protected
+        assert ds_log.resolve() in candidates
+        # The set is exactly what this process's handlers hold, nothing named
+        # by hand: an added DS path (the real logs/daemon_slayer.log, or a
+        # glob of its backups) is protected only while a handler here holds
+        # it (S144-D-510 b, verifier round 1 of cycle 1047).
+        held_by_handlers = set()
+        loggers = [logging.getLogger(), *logging.Logger.manager.loggerDict.values()]
+        for lg in loggers:
+            for h in getattr(lg, "handlers", None) or ():
+                base = getattr(h, "baseFilename", None)
+                if base:
+                    held_by_handlers.add(Path(base).resolve())
+        assert protected == held_by_handlers, protected ^ held_by_handlers
+        real_ds_log = server._LOG_FILE.resolve()
+        assert (real_ds_log in protected) == (real_ds_log in held_by_handlers)
+    finally:
+        logging.getLogger().removeHandler(handler)
+        handler.close()
+        held.close()
+    # The equality above cannot see a path that does not exist in this
+    # checkout (a glob of logs/ in a worktree with no DS log), so hold the
+    # code too: the set grows only from a handler's baseFilename, is returned
+    # unchanged, and prune binds it once and reads it once.
+    pp_tree = ast.parse(textwrap.dedent(inspect.getsource(log_retention._protected_paths)))
+    refs = [n for n in ast.walk(pp_tree) if isinstance(n, ast.Name) and n.id == "protected"]
+    stores = [n for n in refs if isinstance(n.ctx, ast.Store)]
+    assert len(stores) == 1, f"_protected_paths stores protected {len(stores)} times"
+    assert ast.unparse(_ancestors(pp_tree, stores[0])[0]) == "protected: set[Path] = set()"
+    grows = [
+        ast.unparse(n) for n in ast.walk(pp_tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+        and isinstance(n.func.value, ast.Name) and n.func.value.id == "protected"
+    ]
+    assert grows == ["protected.add(Path(base).resolve())"], grows
+    returns = [ast.unparse(n) for n in ast.walk(pp_tree) if isinstance(n, ast.Return)]
+    assert returns == ["return protected"], returns
+    assert len(refs) == 3, f"protected is named {len(refs)} times in _protected_paths"
+    base_stores = [
+        n for n in ast.walk(pp_tree)
+        if isinstance(n, ast.Name) and n.id == "base" and isinstance(n.ctx, ast.Store)
+    ]
+    assert len(base_stores) == 1
+    assert (
+        ast.unparse(_ancestors(pp_tree, base_stores[0])[0])
+        == "base = getattr(handler, 'baseFilename', None)"
+    )
+    prune_tree = _prune_tree()
+    prune_refs = [
+        n for n in ast.walk(prune_tree)
+        if isinstance(n, ast.Name) and n.id == "protected"
+    ]
+    assert len(prune_refs) == 2, f"prune names protected {len(prune_refs)} times"
+    prune_store = [n for n in prune_refs if isinstance(n.ctx, ast.Store)]
+    assert len(prune_store) == 1
+    bind = _ancestors(prune_tree, prune_store[0])[0]
+    assert ast.unparse(bind) == "protected = _protected_paths()", ast.unparse(bind)
+    # Neither DS process imports the reaper, so none protects the DS log.
+    for path in (_ROOT / _SERVER_REL, _LAUNCHER):
+        imported = _module_imports(path)
+        assert "core.log_retention" not in imported, path
+        assert not any(n.startswith("core.log_retention.") for n in imported), path
+        assert "log_retention" not in path.read_text(encoding="utf-8"), path
+        # Verifier round 1: no dynamic import can name it by a built string.
+        dynamic = [
+            n for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            if (isinstance(n, ast.Name) and n.id in {"importlib", "__import__", "import_module"})
+            or (isinstance(n, ast.Attribute) and n.attr in {"import_module", "__import__"})
+        ]
+        assert not dynamic, f"{path.name} imports dynamically"
+        assert "importlib" not in imported, path
+    # Nor transitively: a fresh process that loads both never loads the reaper.
+    assert _ds_processes_load_the_reaper() is False
+    assert "protects only the handlers open in RC's own process, not this one" in _ds_row()
+
+
+def _aged(path: Path, size: int, age_s: float) -> Path:
+    import os
+    import time
+
+    path.write_bytes(b"x" * size)
+    stamp = time.time() - age_s
+    os.utime(path, (stamp, stamp))
+    return path
+
+
+def test_reaper_deletes_closed_ds_logs_like_any_other(tmp_path: Path) -> None:
+    # Verifier round 2 (S144-D-508): pin the row by running prune itself, so a
+    # name-based DS exemption in either pass cannot keep the claims true on
+    # paper. The files are closed here, as they are once DS has stopped.
+    name = Path(_default_rel()).name
+    days = log_retention._DEFAULT_MAX_AGE_DAYS
+    day = 86400.0
+    # Age pass: a closed DS log and backup past the cutoff go; a fresh dated log stays.
+    old_live = _aged(tmp_path / name, 1000, (days + 1) * day)
+    old_backup = _aged(tmp_path / f"{name}.1", 1000, (days + 2) * day)
+    fresh_daily = _aged(tmp_path / "2026-01-02.log", 1000, day)
+    deleted, _ = log_retention.prune(tmp_path, days, log_retention._DEFAULT_MAX_TOTAL_MB)
+    assert deleted == 2
+    assert not old_live.exists() and not old_backup.exists()
+    assert fresh_daily.exists()
+    # Size pass: over a 1 MiB cap, the DS backups go oldest first, before an
+    # OLDER dated daily log, and the sweep stops once under the cap.
+    size = 400_000
+    daily = _aged(tmp_path / "2026-01-01.log", size, 5 * day)
+    backup_2 = _aged(tmp_path / f"{name}.2", size, 3 * day)
+    backup_1 = _aged(tmp_path / f"{name}.1", size, 2 * day)
+    live = _aged(tmp_path / name, size, 3600)
+    fresh_daily.unlink()
+    deleted, _ = log_retention.prune(tmp_path, days, 1)
+    assert deleted == 2
+    assert not backup_2.exists() and not backup_1.exists()
+    assert live.exists() and daily.exists()
+    row = _ds_row()
+    assert f"the {days}-day age pass a backup older than that" in row
+    assert "the size pass the oldest non-dated file first while over the cap" in row
+
+
+_LOAD_PROBE = (
+    "import sys, importlib.util\n"
+    "import agents.daemon_slayer.server\n"
+    "spec = importlib.util.spec_from_file_location('_ds_launcher_probe', sys.argv[1])\n"
+    "mod = importlib.util.module_from_spec(spec)\n"
+    "spec.loader.exec_module(mod)\n"
+    "print('LOADED=%s' % ('core.log_retention' in sys.modules))\n"
+)
+
+
+def _ds_processes_load_the_reaper() -> bool:
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [sys.executable, "-c", _LOAD_PROBE, str(_LAUNCHER)],
+        cwd=_ROOT, capture_output=True, text=True, timeout=120,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("LOADED=")]
+    assert proc.returncode == 0 and len(lines) == 1, (proc.returncode, proc.stderr[-2000:])
+    return lines[0] == "LOADED=True"
+
+
+# S144-D-509: the engine row's "hourly", "14-day" and "100 MB cap" are the
+# reaper's module defaults; they describe what RC runs only while main.py
+# starts it with no policy override, and the DS log counts toward that cap only
+# while it sits in the one top-level directory the reaper sweeps.
+
+
+def _main_tree() -> ast.Module:
+    return ast.parse((_ROOT / "main.py").read_text(encoding="utf-8"))
+
+
+def _main_reaper_start(tree: ast.Module) -> ast.Call:
+    """The one live call main.py makes to core.log_retention.start."""
+    # Exactly one import names the reaper, and it binds start alone.
+    imports = [
+        node for node in ast.walk(tree)
+        if (isinstance(node, ast.ImportFrom) and (
+            "log_retention" in (node.module or "")
+            or any("log_retention" in a.name for a in node.names)))
+        or (isinstance(node, ast.Import)
+            and any("log_retention" in a.name for a in node.names))
+    ]
+    assert len(imports) == 1, f"main.py should import the reaper once, got {len(imports)}"
+    imp = imports[0]
+    assert isinstance(imp, ast.ImportFrom) and imp.module == "core.log_retention", ast.dump(imp)
+    assert [a.name for a in imp.names] == ["start"], ast.dump(imp)
+    alias = imp.names[0].asname or "start"
+    # No dynamic import can reach it by a built or literal name.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and (
+            (isinstance(node.func, ast.Name) and node.func.id in {"__import__", "import_module"})
+            or (isinstance(node.func, ast.Attribute) and node.func.attr in {"__import__", "import_module"})
+        ):
+            first = node.args[0] if node.args else None
+            assert isinstance(first, ast.Constant) and isinstance(first.value, str), ast.dump(node)
+            assert "log_retention" not in first.value, ast.dump(node)
+    # The alias is used exactly once, as the function of a call: never rebound
+    # (a partial, a wrapper), never passed on.
+    uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == alias]
+    assert len(uses) == 1 and isinstance(uses[0].ctx, ast.Load), f"{alias} is used {len(uses)} times"
+    calls = [
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and n.func is uses[0]
+    ]
+    assert len(calls) == 1, f"{alias} is referenced but not called"
+    call = calls[0]
+    # The call runs at import: its statement sits in module-level try bodies
+    # only, never under an if, a loop, a with, a def or an except handler.
+    chain = [call] + _ancestors(tree, call)
+    stmt = next(n for n in chain if isinstance(n, ast.stmt))
+    assert isinstance(stmt, ast.Expr) and stmt.value is call, ast.dump(stmt)
+    child: ast.AST = stmt
+    for parent in _ancestors(tree, stmt):
+        if isinstance(parent, ast.Module):
+            break
+        assert isinstance(parent, ast.Try) and child in parent.body, (
+            f"the reaper start sits under {type(parent).__name__}, not only module-level try bodies"
+        )
+        child = parent
+    return call
+
+
+def test_engine_row_reaper_policy_is_the_one_rc_starts() -> None:
+    main_tree = _main_tree()
+    call = _main_reaper_start(main_tree)
+    # One positional (the logs dir) and no keyword: every policy knob is the default.
+    assert len(call.args) == 1 and not call.keywords, ast.dump(call)
+    arg = call.args[0]
+    assert isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Div), ast.dump(arg)
+    assert isinstance(arg.left, ast.Name) and arg.left.id == "APP_DIR"
+    assert isinstance(arg.right, ast.Constant) and arg.right.value == "logs"
+    params = inspect.signature(log_retention.start).parameters
+    assert params["interval_s"].default == log_retention._DEFAULT_INTERVAL_S == 3600
+    assert params["max_age_days"].default == log_retention._DEFAULT_MAX_AGE_DAYS
+    assert params["max_total_mb"].default == log_retention._DEFAULT_MAX_TOTAL_MB
+    # start() hands those defaults on unchanged: it never rebinds a policy knob.
+    start_tree = ast.parse(textwrap.dedent(inspect.getsource(log_retention.start)))
+    knobs = {"interval_s", "max_age_days", "max_total_mb"}
+    assert not [
+        n.id for n in ast.walk(start_tree)
+        if isinstance(n, ast.Name) and n.id in knobs and isinstance(n.ctx, ast.Store)
+    ], "start() rebinds a policy knob"
+    loop_calls = [
+        n for n in ast.walk(start_tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+        and n.func.id in {"_loop_async", "Thread"}
+    ] + [
+        n for n in ast.walk(start_tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "Thread"
+    ]
+    assert len(loop_calls) == 2, "start() should hand the policy to the async and thread loops"
+    for loop_call in loop_calls:
+        # The forwarded values themselves, not names found anywhere inside
+        # them (verifier round 2: `max_total_mb // 2` passed a name walk).
+        if isinstance(loop_call.func, ast.Name) and loop_call.func.id == "_loop_async":
+            forwarded = loop_call.args
+        else:
+            arg_kw = [k.value for k in loop_call.keywords if k.arg == "args"]
+            assert len(arg_kw) == 1 and isinstance(arg_kw[0], ast.Tuple), ast.dump(loop_call)
+            forwarded = arg_kw[0].elts
+        assert len(forwarded) == 4, ast.dump(loop_call)
+        assert all(isinstance(a, ast.Name) for a in forwarded[1:]), ast.dump(loop_call)
+        assert [a.id for a in forwarded[1:]] == ["interval_s", "max_age_days", "max_total_mb"]
+    # APP_DIR is main.py's own directory, the repo root the DS default hangs off,
+    # and the sweep is not recursive: the DS log must sit directly in logs/.
+    # APP_DIR is stored once in main.py, by a top-level plain assign.
+    app_stores = [
+        n for n in ast.walk(main_tree)
+        if isinstance(n, ast.Name) and n.id == "APP_DIR" and isinstance(n.ctx, ast.Store)
+    ]
+    assert len(app_stores) == 1, f"main.py stores APP_DIR {len(app_stores)} times"
+    app_dirs = [
+        n.value for n in main_tree.body
+        if isinstance(n, ast.Assign) and n.targets == [app_stores[0]]
+    ]
+    assert len(app_dirs) == 1, "APP_DIR is not set by a top-level plain assign"
+    assert ast.unparse(app_dirs[0]) == "Path(__file__).parent.resolve()"
+    assert Path(_default_rel()).parent == Path("logs")
+    assert server._LOG_FILE.parent == (_ROOT / "logs").resolve()
+    row = _ds_row()
+    assert "RC's hourly reaper (`core/log_retention.py`)" in row
+    assert f"the {log_retention._DEFAULT_MAX_AGE_DAYS}-day age pass" in row
+    assert f"{log_retention._DEFAULT_MAX_TOTAL_MB} MB cap" in row
+
+
+# S144-D-510 (c), verifier round 3 of cycle 1046: the row's "14-day", "100 MB
+# cap" and "hourly" take effect only where the two sweep loops call prune and
+# wait. Run both loops: start() with the logs dir alone, as main.py calls it,
+# on the thread path and on the AppLoop path, and record what prune and the
+# wait really receive. Records are kept per thread so a leftover worker from
+# another test cannot answer for this one.
+
+_REAL_PRUNE = log_retention.prune
+_JOIN_S = 10.0
+
+
+class _OneSweepStop:
+    """Stands in for log_retention._stop: one sweep, then the wait ends the loop."""
+
+    def __init__(self) -> None:
+        self.flag = False
+        self.waits: list[tuple[int, object]] = []
+
+    def is_set(self) -> bool:
+        return self.flag
+
+    def set(self) -> None:
+        self.flag = True
+
+    def clear(self) -> None:
+        self.flag = False
+
+    def wait(self, timeout: object = None) -> bool:
+        import threading
+
+        self.waits.append((threading.get_ident(), timeout))
+        self.flag = True
+        return True
+
+
+class _FinishedTask:
+    def done(self) -> bool:
+        return True
+
+    def cancel(self) -> bool:
+        return False
+
+
+def _sweep_policy(args: tuple, kwargs: dict) -> dict:
+    bound = inspect.signature(_REAL_PRUNE).bind(*args, **kwargs)
+    bound.apply_defaults()
+    return dict(bound.arguments)
+
+
+def _assert_row_policy(policies: list[dict], log_dir: Path) -> None:
+    assert len(policies) == 1, f"want one sweep, got {policies}"
+    policy = policies[0]
+    assert Path(policy["log_dir"]) == log_dir
+    assert policy["max_age_days"] == log_retention._DEFAULT_MAX_AGE_DAYS == 14
+    assert policy["max_total_mb"] == log_retention._DEFAULT_MAX_TOTAL_MB == 100
+
+
+def test_reaper_sweeps_run_the_row_policy_hourly_on_both_paths(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import asyncio
+    import threading
+
+    from tests._module_view import bind_module_view
+
+    sweeps: list[tuple[int, dict]] = []
+
+    def _record(*args, **kwargs):
+        sweeps.append((threading.get_ident(), _sweep_policy(args, kwargs)))
+        return (0, 0)
+
+    stop = _OneSweepStop()
+    monkeypatch.setattr(log_retention, "_stop", stop)
+    monkeypatch.setattr(log_retention, "prune", _record)
+    monkeypatch.setattr(log_retention, "_thread", None)
+    monkeypatch.setattr(log_retention, "_task", None)
+
+    # Thread path. A str dir, as a caller may pass, still reaches prune as the dir.
+    monkeypatch.setattr(log_retention, "_use_app_loop", lambda: None)
+    log_retention.start(str(tmp_path))
+    worker = log_retention._thread
+    assert worker is not None, "start() spawned no sweep thread"
+    worker.join(_JOIN_S)
+    assert not worker.is_alive(), "the sweep thread did not end after one wait"
+    _assert_row_policy([p for t, p in sweeps if t == worker.ident], tmp_path)
+    assert [w for t, w in stop.waits if t == worker.ident] == [3600]
+
+    # AppLoop path: run the coroutine start() hands the scheduler.
+    sleeps: list[tuple[int, object]] = []
+
+    async def _sleep(delay, *args, **kwargs):
+        sleeps.append((threading.get_ident(), delay))
+        stop.set()
+
+    bind_module_view(monkeypatch, log_retention, "asyncio", sleep=_sleep)
+    spawned: list = []
+
+    class _Sched:
+        def spawn_task(self, coro):
+            spawned.append(coro)
+            return _FinishedTask()
+
+    monkeypatch.setattr(log_retention, "_use_app_loop", lambda: _Sched())
+    log_retention.start(tmp_path)
+    assert len(spawned) == 1, "start() did not hand the AppLoop one sweep coroutine"
+    here = threading.get_ident()
+    asyncio.run(spawned[0])
+    _assert_row_policy([p for t, p in sweeps if t == here], tmp_path)
+    assert [d for t, d in sleeps if t == here] == [3600]
+
+    assert log_retention._DEFAULT_INTERVAL_S == 3600
+    assert "RC's hourly reaper (`core/log_retention.py`)" in _ds_row()
