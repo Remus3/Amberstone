@@ -21,35 +21,65 @@ INPUT bubble shape (the ``cx`` / ``cy`` / ``r_frac`` / ``weight`` bubble rows ``
 This module SIGNS it: blue (ally) -> +weight source, red (enemy) -> -weight.
 
 DESIGN:
-  - 100% PURE + stateless plain python: NO numpy, NO I/O, fail-soft, NEVER
-    raises. Malformed bubbles are skipped; if either team is absent after
+  - 100% PURE plain python: NO numpy, NO I/O but one throttled WARNING (the
+    exception class only) when the never-raises fallback fires, fail-soft,
+    NEVER raises. Malformed bubbles are skipped (a non-number, bool, NaN, inf,
+    or a number too large for a float); if either team is absent after
     filtering, or the field never crosses zero, returns None.
   - Coords are BOX-FRACTION [0,1], origin top-left - the same basis as the
     bubbles / minimap dots.
   - Influence model: each source contributes weight / (1 + (d / sigma)^2) at a
     sample point distance d away (a smooth, bounded, radius-scaled kernel). The
     signed sum over all sources is the field; its zero contour is the DMZ.
+  - SCALE-INVARIANT (S144-T-1046): the zero contour and the field-relative
+    band do not depend on the overall weight scale, so the signed weights are
+    divided by the largest magnitude before sampling. The field is then bounded
+    by the source count: a huge weight can no longer overflow to inf / NaN and a
+    tiny one can no longer fall under the flat-gradient floor. Every output
+    number is finite (strict JSON).
+  - A sample within _ZERO_TOL (relative to the total normalised weight) of zero
+    IS zero (S144-T-1047): a field that cancels up to float rounding (0.1 + 0.2
+    against 0.3 at one spot) is the all-zero degenerate case, not a frontier
+    traced through rounding noise.
 
 ASCII only (repo hard rule). No em-dashes.
 """
 from __future__ import annotations
 
+import logging
 import math
+import time
+
+_log = logging.getLogger(__name__)
+
+#: Minimum seconds between two fallback WARNING lines (compute_zoi calls this
+#: every state tick; a persistent bug must not flood the log).
+_WARN_EVERY_S = 300.0
+_last_warn_at = None  # monotonic stamp of the last fallback WARNING
 
 # --- tunables -------------------------------------------------------------
 _GRID = 24              # sample resolution per axis (coarse, pure-python cost)
 _SIGMA_FLOOR = 0.08     # min kernel spread (box-fraction) so a tiny r stays smooth
 _SIGMA_FROM_R = 1.5     # kernel spread = _SIGMA_FROM_R * bubble r_frac (>= floor)
 _EPS = 1e-9
+_ZERO_TOL = 1e-9        # |sample| <= _ZERO_TOL * total |weight| reads as zero
+_BAND_DELTA = 0.03      # gradient probe half-step (box-fraction)
 
 
 def _num(v):
-    """Coerce to a finite float, or None if not a real number (bools rejected)."""
+    """Coerce to a finite float, or None if not a real number (bools rejected).
+
+    An int too large for a float (float() raises OverflowError) is not a real
+    number here either (S144-T-1045): before, the OverflowError escaped to the
+    fail-soft wrapper and one such field blanked the whole frontier."""
     if isinstance(v, bool):
         return None
     if not isinstance(v, (int, float)):
         return None
-    f = float(v)
+    try:
+        f = float(v)
+    except OverflowError:
+        return None
     if not math.isfinite(f):
         return None
     return f
@@ -109,12 +139,31 @@ def field_dmz(bubbles):
     """Extract the fluid DMZ frontier from signed influence bubbles.
 
     Returns {"path": [[x,y],...], "band_w_frac": float} or None (degenerate).
-    Pure + fail-soft: never raises on any input.
+    Fail-soft: never raises on any input. An unexpected failure is None plus
+    one throttled WARNING naming the exception class (S144-T-1049).
     """
     try:
         return _field_dmz_impl(bubbles)
-    except Exception:  # noqa: BLE001 - pure fail-soft, never raise
+    except Exception as exc:  # noqa: BLE001 - pure fail-soft, never raise
+        _warn_fallback(exc)
         return None
+
+
+def _warn_fallback(exc):
+    """Throttled WARNING for the never-raises None fallback (S144-T-1049).
+
+    Names the exception CLASS only - never its message, which could carry
+    payload text - and never raises."""
+    global _last_warn_at  # noqa: PLW0603 - the one throttle stamp
+    try:
+        now = time.monotonic()
+        if _last_warn_at is not None and now - _last_warn_at < _WARN_EVERY_S:
+            return
+        _last_warn_at = now
+        _log.warning("zoi dmz field failed (%s); dmz degraded to None",
+                     type(exc).__name__)
+    except Exception:  # noqa: BLE001, S110 - a log failure must not raise
+        pass
 
 
 def _field_dmz_impl(bubbles):
@@ -136,16 +185,26 @@ def _field_dmz_impl(bubbles):
     if not sources or not have_ally or not have_enemy:
         return None
 
+    # Normalise the signed weights by the largest magnitude (S144-T-1046):
+    # the zero contour and the field-relative band are scale-invariant, and a
+    # field bounded by the source count can never overflow to inf / NaN.
+    scale = max(abs(s["sw"]) for s in sources)
+    for s in sources:
+        s["sw"] = s["sw"] / scale
+    tol = _ZERO_TOL * sum(abs(s["sw"]) for s in sources)
+
     n = _GRID
     step = 1.0 / (n - 1)
-    # Sample the field on the grid once.
+    # Sample the field on the grid once; a rounding-noise sample is zero
+    # (S144-T-1047).
     grid = [[0.0] * n for _ in range(n)]
     for j in range(n):
         y = j * step
         row = grid[j]
         for i in range(n):
             x = i * step
-            row[i] = _field_at(x, y, sources)
+            v = _field_at(x, y, sources)
+            row[i] = 0.0 if abs(v) <= tol else v
 
     # Extract the zero-crossing frontier. For each grid ROW, find where the
     # field changes sign horizontally and interpolate the crossing x. This
@@ -165,7 +224,12 @@ def _field_dmz_impl(bubbles):
     # Round for a stable, compact payload (mirrors zoi_influence rounding).
     rpath = [[round(_clamp(x, 0.0, 1.0), 4), round(_clamp(y, 0.0, 1.0), 4)]
              for (x, y) in path]
-    return {"path": rpath, "band_w_frac": round(band, 4)}
+    out_band = round(band, 4)
+    # The payload is strict JSON: a non-finite number is never emitted.
+    if not math.isfinite(out_band) or not all(
+            math.isfinite(v) for p in rpath for v in p):
+        return None
+    return {"path": rpath, "band_w_frac": out_band}
 
 
 def _interp_zero(a, b):
@@ -219,19 +283,23 @@ def _band_width(path, sources):
     A shallow gradient near the frontier = a wide contested band; a steep one =
     a sharp line. We probe the field a small delta on each side of the mean
     frontier point, normal-ish to the sweep, and map the reciprocal gradient
-    magnitude to a bounded band width."""
+    magnitude to a bounded band width.
+
+    The difference quotient divides by the REAL probe span: a probe clamped at
+    the box edge spans less than 2 * delta, and dividing by 2 * delta there
+    halved the gradient and doubled the band (S144-T-1048)."""
     if not path:
         return 0.1
     mx = sum(p[0] for p in path) / len(path)
     my = sum(p[1] for p in path) / len(path)
-    delta = 0.03
+    delta = _BAND_DELTA
     # numeric gradient magnitude at the frontier centroid
-    fx1 = _field_at(_clamp(mx + delta, 0.0, 1.0), my, sources)
-    fx0 = _field_at(_clamp(mx - delta, 0.0, 1.0), my, sources)
-    fy1 = _field_at(mx, _clamp(my + delta, 0.0, 1.0), sources)
-    fy0 = _field_at(mx, _clamp(my - delta, 0.0, 1.0), sources)
-    gx = (fx1 - fx0) / (2.0 * delta)
-    gy = (fy1 - fy0) / (2.0 * delta)
+    x1 = _clamp(mx + delta, 0.0, 1.0)
+    x0 = _clamp(mx - delta, 0.0, 1.0)
+    y1 = _clamp(my + delta, 0.0, 1.0)
+    y0 = _clamp(my - delta, 0.0, 1.0)
+    gx = (_field_at(x1, my, sources) - _field_at(x0, my, sources)) / (x1 - x0)
+    gy = (_field_at(mx, y1, sources) - _field_at(mx, y0, sources)) / (y1 - y0)
     grad = (gx * gx + gy * gy) ** 0.5
     if grad < _EPS:
         return 0.5  # essentially flat -> a wide, ambiguous band
