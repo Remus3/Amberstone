@@ -495,7 +495,11 @@
  * Pin: tests/snapshot_panels/test_pgr_hero_champ_inert_affordance.py. */
 .lm-hero-champ[role="button"] { cursor: pointer; }
 .lm-hero-champ[role="button"]:hover { border-bottom-color: var(--text-dim); }
-.lm-hero-champ:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+/* S144-U-345: the armed name draws the RM-1210 house ring (2px solid
+ * --accent), not the 1px ring it carried; offset 2px + width 2px = 4px
+ * reach, inside the identity grid's 14px column gap.
+ * Pin: tests/snapshot_panels/test_pgr_hero_champ_focus_ring.py. */
+.lm-hero-champ[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* s-PGR-S2: mode tag dropped from hero section 1 - it duplicated the
  * meta strip ("<mode> . X ago . baseline"). Element + JS wiring kept
  * (visual-only removal) so a later slice can reinstate or relocate it. */
