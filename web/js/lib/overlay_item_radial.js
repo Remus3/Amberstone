@@ -177,23 +177,44 @@ function _ensureRadial() {
   // Outside-click dismiss (the radial itself stops its own clicks above).
   document.addEventListener("click", () => { if (_isOpen()) _close(false); });
   // One Escape closes the ring (the topmost open layer); dismiss() is the
-  // view-change close, which never moves focus.
+  // view-change close, which never moves focus. S144-U-363: the ring is on
+  // <html> and keeps its box on every view, so its anchor (the icon) is what
+  // tells a view change it was left behind.
   registerEscapeLayer({
     name: "item-radial",
     el: () => _radial,
     isOpen: _isOpen,
     close: () => _close(true),
     dismiss: () => _close(false),
+    anchor: _liveAnchor,
   });
   return _radial;
 }
 
 function _isOpen() { return !!_radial && _radial.style.visibility === "visible"; }
 
+// S144-U-363: the icon the open ring hangs off - the one that opened it
+// while it is in the page, else (a BUILD-pane repaint replaced it) the same
+// item's icon or the one now at its position, as restoreRadialFocus picks;
+// null when no radial icon is left. escape_layers.js reads it as the ring's
+// anchor(), so leaving Active Match (the icon loses its box) closes the ring
+// and a repaint on the same view does not.
+function _liveAnchor() {
+  if (_anchor && _anchor.isConnected) return _anchor;
+  if (!_anchorKey || typeof document === "undefined") return null;
+  const els = Array.from(document.querySelectorAll(_RADIAL_SEL));
+  const i = radialRestoreIndex(els.map((el) => el.getAttribute("data-radial-item")), _anchorKey);
+  return i >= 0 ? els[i] : null;
+}
+
 // Hide the ring. ``restore``: a ring opened from the keyboard hands focus
 // back to its icon - the same node when it is still in the page, else (a
 // wedge action rebuilt the row) the same item's icon or the one now at its
 // position. A right-click ring (``_kb`` false) never moves focus.
+// S144-U-363: focus left on a wedge of the hidden ring is dropped (blur, to
+// <body>; it is moved nowhere). A hidden wedge still has a box, so the view
+// change's stranded-focus blur (main.js _viewDropStrandedFocus) passed it by
+// and Enter still worked the ring over the next view.
 function _close(restore) {
   if (!_radial) return;
   const wasOpen = _isOpen();
@@ -203,6 +224,8 @@ function _close(restore) {
     if (_anchor && _anchor.isConnected) _anchor.focus({ preventScroll: true });
     else if (_anchorKey) restoreRadialFocus(document, _anchorKey);
   }
+  const ae = document.activeElement;
+  if (wasOpen && ae && _radial.contains(ae) && typeof ae.blur === "function") ae.blur();
   _kb = false;
   _anchor = null;
   _anchorKey = null;

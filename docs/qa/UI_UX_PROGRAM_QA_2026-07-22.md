@@ -3243,3 +3243,23 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
   - (1) WCAG 1.4.13 "hoverable": the card is `pointer-events: none` by the WP-D1 doctrine (it must never trap the cursor over the game), so a pointer moved onto the card loses it after the grace. A doctrine call for the operator, not a lane fix.
   - (2) A right-click ring leaves a pointer-shown card up under it. By the z order the ring paints over it and the first Escape closes the ring, the second the card (read from the z values, not measured).
   - (3) Escape pressed inside the 350 ms settle is not consumed and the card still appears after it (verifier round 2 advisory). A later slice could cancel a pending show on Escape.
+
+### S144-U-363 (s144 lane uiux, cycle 359): leaving Active Match closes the build-order ring and the item card
+
+- Picked: cycle 358's NEXT CANDIDATE, S144-U-361 FUTURE (3): the ring did not close when the view changed under it.
+- Defect (measured headless under `?ui_mock=1&mode=sr#active-match`, leaving by a hash change and by Back): the ring (`#rc-item-radial`, `web/js/lib/overlay_item_radial.js`) and the item card (`#rc-item-tip`, `web/js/lib/overlay_tooltip.js`) are singletons on `<html>`, outside every view. `applyView` (`web/js/main.js`) dismisses the layers a view change leaves with no box (RM-1368, `dismissStrandedLayers` in `web/js/lib/escape_layers.js`), but it asks the layer's own element, and both keep their box on every view.
+  - The ring stayed painted over Replay for good (still visible 1.5 s after the change, open again on return), acting on an item from a view nobody could see, and its icon kept `aria-expanded="true"`.
+  - A keyboard-opened ring kept focus on its EARLY wedge. A wedge has a box, so the RM-1367 stranded-focus blur passed it by.
+  - A card shown by the pointer stayed up over Replay, still named by its hidden icon's `aria-describedby`, until Chromium's boundary mouseleave plus the 500 ms hide grace took it down (visible at +100 ms, gone at +600 ms).
+- Ruling:
+  - An escape layer may name the control it hangs off with an optional `anchor()`. `strandedLayers` also strands an open layer whose anchor has no box; an anchor that is null or throws adds nothing, and the Escape pick (`openEntries`) ignores anchors.
+  - The ring's anchor is the icon that opened it, else (a BUILD-pane repaint replaced it) the same item's icon or the one now at its position, as `restoreRadialFocus` picks. A repaint on the same view leaves the ring open.
+  - The card's anchor is the icon it is shown for.
+  - When the ring closes and focus is still on one of its wedges, focus is dropped (blur, to `<body>`), never moved to another control. The keyboard close still hands focus back to the icon first.
+- Pin `tests/snapshot_panels/test_item_layers_close_on_view_change.py` (12 cases): the ring opened by keyboard and by right-click, left by hash and by Back (4); the card shown by pointer and by keyboard, left both ways (4); a card pending when the view changes never shows; a repaint under an open ring (keyboard and right-click) does not close it; an open ring on Active Match is left alone. Red 6/12 on the prior tree (the 4 ring cases and the 2 pointer-card cases); the keyboard card (its blur already hid it), the pending card and the controls passed there and are regression guards. With only the wedge blur removed, the 2 keyboard ring cases go red.
+- 3 node cases in `web/js/lib/escape_layers.test.mjs` pin the anchor rule.
+- 5-phase audit: nothing new renders; the change only closes two layers. STRUCTURE: after the change neither layer is visible and no icon claims an open ring or a shown card. TYPOGRAPHY, HIT-TARGETS and HIERARCHY are unchanged (no CSS or markup change). ASCII: 0 non-ASCII and 0 CR bytes in every touched file.
+- FUTURE (not this slice):
+  - (1) After a BUILD-pane repaint under an open ring, the new icon for the ring's item is built with `aria-expanded="false"` while the ring is still open (read from `installItemRadial`, not measured).
+  - (2) Pre-existing, not measured to bite here: a pending card show depends on Chromium's boundary mouseleave to cancel when its icon loses its box; `_arm` itself checks only `isConnected`.
+  - (3) Verifier round 1 (advisory, reproduced, same on the prior tree): if every radial icon is gone before the view changes (the BUILD pane emptied first), the ring's anchor reads null and the ring stays open over the new view; Escape or an outside click still closes it. Whether a game end orders the two updates that way is not measured.

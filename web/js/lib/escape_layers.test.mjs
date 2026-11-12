@@ -256,6 +256,40 @@ test("strandedLayers: no element means hasBox is never asked", () => {
   assert.strictEqual(asked, 0);
 });
 
+// S144-U-363: a layer mounted outside the views is stranded by its anchor.
+test("strandedLayers: a rendered layer whose anchor has no box is stranded", () => {
+  const boxes = new Set(["ring", "icon-shown"]);
+  const anchored = (name, anchor) => ({ ...lay(name, true, "ring"), anchor: () => anchor });
+  const got = strandedLayers(
+    [
+      anchored("left-behind", "icon-hidden"),
+      anchored("on-view", "icon-shown"),
+      anchored("no-anchor", null),
+      { ...lay("closed", false, "ring"), anchor: () => "icon-hidden" },
+    ],
+    (n) => boxes.has(n),
+  );
+  assert.deepStrictEqual(got.map((l) => l.name), ["left-behind"]);
+});
+
+test("strandedLayers: an anchor() that throws adds nothing; an unboxed el is enough", () => {
+  const boxes = new Set(["ring"]);
+  const bad = { ...lay("bad", true, "ring"), anchor: () => { throw new Error("x"); } };
+  let asked = 0;
+  const elGone = { ...lay("el-gone", true, "gone"), anchor: () => { asked += 1; return "ring"; } };
+  const got = strandedLayers([bad, elGone], (n) => boxes.has(n));
+  assert.deepStrictEqual(got.map((l) => l.name), ["el-gone"]);
+  assert.strictEqual(asked, 0);
+});
+
+test("openEntries: an anchor never drops a rendered layer from the Escape pick", () => {
+  const got = openEntries(
+    [{ ...lay("ring", true, "ring"), anchor: () => "icon-hidden" }],
+    (n) => n === "ring",
+  );
+  assert.deepStrictEqual(names(got), ["ring"]);
+});
+
 test("dismissStrandedLayers: no document (node) dismisses nothing and never throws", () => {
   assert.deepStrictEqual(dismissStrandedLayers(), []);
 });

@@ -76,6 +76,9 @@ function _ensureTip() {
     isOpen: () => !!_tip && _tip.style.visibility === "visible",
     close: _dismiss,
     dismiss: _dismiss,
+    // S144-U-363: the card is on <html> and keeps its box on every view; the
+    // icon it is shown for is what tells a view change it was left behind.
+    anchor: () => _shownFor,
   });
   return _tip;
 }

@@ -13,8 +13,10 @@
 // open the press passes through untouched.
 //
 // A layer: { name, el: () => Element|null, isOpen: () => bool, close(),
-// dismiss()?, modal? }. The optional dismiss() closes without moving focus; a
-// view change uses it (RM-1368, dismissStrandedLayers below). `modal: true`
+// dismiss()?, anchor()?, modal? }. The optional dismiss() closes without
+// moving focus; a view change uses it (RM-1368, dismissStrandedLayers
+// below), and the optional anchor() names the control a layer mounted
+// outside the views hangs off (S144-U-363, strandedLayers below). `modal: true`
 // marks a full-page scrim the page's shortcuts stand down behind (RM-1364,
 // modalLayerRendered below). The optional scrollAway() closes a layer that a
 // scroll carried out of sight (RM-1422, armScrollAway below).
@@ -227,6 +229,11 @@ export function openEntries(layers, hasBox) {
 // (isOpen() true; a throw reads as closed) with an element that has no box.
 // A layer whose el() gives no element is never stranded: nothing says it
 // is unrendered, so it is left alone.
+// S144-U-363: a layer mounted outside every view (the Daemon Slayer
+// build-order ring and item card live on <html>) keeps its box whatever
+// view shows, so it may name the control it hangs off with an optional
+// `anchor()`; an open layer whose anchor has no box is stranded too. An
+// anchor() that gives null, or throws, adds nothing.
 export function strandedLayers(layers, hasBox) {
   const out = [];
   for (const layer of layers) {
@@ -234,7 +241,10 @@ export function strandedLayers(layers, hasBox) {
     try { isOpen = !!layer.isOpen(); } catch (_) { isOpen = false; }
     if (!isOpen) continue;
     const node = layer.el();
-    if (node && !hasBox(node)) out.push(layer);
+    if (node && !hasBox(node)) { out.push(layer); continue; }
+    let anchor = null;
+    try { anchor = typeof layer.anchor === "function" ? layer.anchor() : null; } catch (_) { anchor = null; }
+    if (anchor && !hasBox(anchor)) out.push(layer);
   }
   return out;
 }
