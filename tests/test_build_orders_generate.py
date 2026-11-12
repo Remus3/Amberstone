@@ -283,8 +283,9 @@ class PatchResolveTests(unittest.TestCase):
     """resolve_patch + out_dir_for behave for present/absent current.txt."""
 
     def test_resolve_patch_fallback_on_missing(self):
+        from core.ds_patch_resolver import fallback_patch
         with mock.patch.object(gen, "_CURRENT_TXT", Path("/no/such/current.txt")):
-            self.assertEqual(gen.resolve_patch(), gen._FALLBACK_PATCH)
+            self.assertEqual(gen.resolve_patch(), fallback_patch(gen._DS_DIR))
 
     def test_out_dir_override_wins(self):
         d = gen.out_dir_for("16.11.1", "/override/whatever")

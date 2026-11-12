@@ -93,13 +93,11 @@ sys.path.insert(0, str(_ROOT))
 from agents.daemon_slayer.matchup import DataSnapshot, compute_matchup
 from agents.daemon_slayer.mode_variants import canonical_champions
 from core import polled_json
+from core.ds_patch_resolver import fallback_patch
 
 _DATA_DIR = _ROOT / "data"
 _DS_DIR = _DATA_DIR / "daemon_slayer"
 _CURRENT_TXT = _DS_DIR / "current.txt"
-
-# Patch fallback when current.txt is missing (guards a fresh checkout only).
-_FALLBACK_PATCH = "16.11.1"
 
 # v1 matchup parameters: itemless, representative mid-game level, Summoner's Rift.
 _LEVEL = 9
@@ -117,7 +115,11 @@ _PROGRESS_EVERY = 10
 
 
 def resolve_patch() -> str:
-    """Read the active patch from current.txt; fall back to _FALLBACK_PATCH."""
+    """Read the active patch from current.txt.
+
+    A missing or empty file falls back to the newest patch directory
+    (core.ds_patch_resolver).
+    """
     try:
         txt = _CURRENT_TXT.read_text(encoding="utf-8").strip()
         if txt:
@@ -125,9 +127,9 @@ def resolve_patch() -> str:
     except FileNotFoundError:
         pass
     except Exception as exc:  # noqa: BLE001 - fail-soft to fallback
-        print(f"WARN: current.txt read failed ({exc}); using {_FALLBACK_PATCH}",
+        print(f"WARN: current.txt read failed ({exc}); using {fallback_patch(_DS_DIR)}",
               file=sys.stderr)
-    return _FALLBACK_PATCH
+    return fallback_patch(_DS_DIR)
 
 
 def out_dir_for(patch: str, override: Optional[str]) -> Path:

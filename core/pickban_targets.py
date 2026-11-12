@@ -48,7 +48,8 @@ PATCH
     like a version (``16.22.1`` or ``16.22``); anything else - a separator,
     ``..``, a non-str - reads as no table. ``current.txt`` is read BOM-tolerant
     (first line only); when it is missing or not a version, the NEWEST patch
-    directory (numeric order) holding a table is used, then ``_FALLBACK_PATCH``.
+    directory (numeric order) holding a table is used, then the newest patch
+    directory of any kind (``core.ds_patch_resolver.fallback_patch``).
 
 FAIL-SOFT
     A missing / unreadable / malformed DB yields ``{}`` and every lookup
@@ -70,16 +71,14 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Optional
 
+from core.ds_patch_resolver import fallback_patch, newest_patch
+
 log = logging.getLogger(__name__)
 
 # Project root: core/ -> <repo>\
 _ROOT = Path(__file__).resolve().parent.parent
 _DS_DIR = _ROOT / "data" / "daemon_slayer"
 _CURRENT_TXT = _DS_DIR / "current.txt"
-
-# Last-resort patch when current.txt is unusable AND no patch directory holds
-# a table (a stripped checkout). Normally _newest_table_patch() answers first.
-_FALLBACK_PATCH = "16.11.1"
 
 _DB_NAME = "pickban_targets.json"
 
@@ -96,27 +95,16 @@ def _valid_patch(patch: object) -> bool:
     return isinstance(patch, str) and _PATCH_RE.fullmatch(patch) is not None
 
 
-def _patch_key(patch: str) -> tuple[int, ...]:
-    return tuple(int(p) for p in patch.split("."))
-
-
 def _newest_table_patch() -> Optional[str]:
     """Newest (numeric order) patch directory that holds a table, or None."""
-    try:
-        names = [p.name for p in _DS_DIR.iterdir()]
-    except OSError:
-        return None
-    best: Optional[str] = None
-    for name in names:
-        if not _valid_patch(name) or not (_DS_DIR / name / _DB_NAME).is_file():
-            continue
-        if best is None or _patch_key(name) > _patch_key(best):
-            best = name
-    return best
+    return newest_patch(_DS_DIR, require=_DB_NAME)
 
 
 def _resolve_patch() -> str:
-    """Active patch from current.txt, else the newest table, else fallback."""
+    """Active patch from current.txt, else the newest table, else fallback.
+
+    The last step is the newest patch directory (core.ds_patch_resolver).
+    """
     try:
         text = _CURRENT_TXT.read_text(encoding="utf-8-sig")
     except (OSError, ValueError):
@@ -125,7 +113,7 @@ def _resolve_patch() -> str:
     first = lines[0].strip() if lines else ""
     if _valid_patch(first):
         return first
-    return _newest_table_patch() or _FALLBACK_PATCH
+    return _newest_table_patch() or fallback_patch(_DS_DIR)
 
 
 def _db_path(patch: str) -> Path:

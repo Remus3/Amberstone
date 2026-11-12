@@ -54,6 +54,8 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
+from core.ds_patch_resolver import fallback_patch
+
 _ROOT = Path(__file__).resolve().parent.parent
 _DS_DATA_DIR = _ROOT / "data" / "daemon_slayer"
 
@@ -92,12 +94,17 @@ def _norm(s: str) -> str:
 
 
 def _current_patch() -> str:
+    """Active DS patch from current.txt.
+
+    A missing or empty file falls back to the newest patch directory
+    (core.ds_patch_resolver).
+    """
     try:
         return (_DS_DATA_DIR / "current.txt").read_text(
             encoding="utf-8"
-        ).strip() or "16.12.1"
+        ).strip() or fallback_patch(_DS_DATA_DIR)
     except OSError:
-        return "16.12.1"
+        return fallback_patch(_DS_DATA_DIR)
 
 
 _facts_cache: dict | None = None

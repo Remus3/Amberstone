@@ -140,6 +140,7 @@ from core.build_order import (
     plan_build_order,
 )
 from core import archetype_picks
+from core.ds_patch_resolver import fallback_patch
 from core.polled_json import atomic_write_text
 from agents.daemon_slayer.mode_variants import canonical_champions
 
@@ -152,9 +153,6 @@ _CURRENT_TXT = _DS_DIR / "current.txt"
 # NEW subdir (see module docstring) - keeps the comp-archetype table separate
 # from the item-265/266 flat damage-profile table.
 _OUT_SUBDIR = "build_orders"
-
-# Patch fallback when current.txt is missing (guards a fresh checkout only).
-_FALLBACK_PATCH = "16.11.1"
 
 # NOT bumped by the RM-164 ``archetype`` leaf key (2026-08-06), deliberately:
 #   * the addition is PURELY additive - no key removed, retyped, or revalued.
@@ -671,14 +669,18 @@ def generate_table(
 # Persist
 # --------------------------------------------------------------------------- #
 def resolve_patch() -> str:
-    """Read the active patch from current.txt; fall back to _FALLBACK_PATCH."""
+    """Read the active patch from current.txt.
+
+    A missing or empty file falls back to the newest patch directory
+    (core.ds_patch_resolver).
+    """
     try:
         txt = _CURRENT_TXT.read_text(encoding="utf-8").strip()
         if txt:
             return txt
     except Exception:  # noqa: BLE001 - fail-soft to fallback
         pass
-    return _FALLBACK_PATCH
+    return fallback_patch(_DS_DIR)
 
 
 def _now_iso() -> str:

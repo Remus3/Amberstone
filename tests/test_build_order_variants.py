@@ -407,12 +407,13 @@ class PatchAndPathTests(unittest.TestCase):
 
     def test_resolve_patch_fallback_on_missing(self):
         from unittest import mock
+        from core.ds_patch_resolver import fallback_patch
         # resolve_patch is imported from build_order_precompute and reads THAT
-        # module's _CURRENT_TXT / _FALLBACK_PATCH - patch the defining module,
-        # not bov's re-exported copies (the latter masked the fallback whenever
-        # the live current.txt happened to equal _FALLBACK_PATCH).
+        # module's _CURRENT_TXT / _DS_DIR - patch the defining module, not
+        # bov's re-exported copies (the latter masked the fallback whenever
+        # the live current.txt happened to equal the fallback patch).
         with mock.patch.object(bop, "_CURRENT_TXT", Path("/no/such/current.txt")):
-            self.assertEqual(bov.resolve_patch(), bop._FALLBACK_PATCH)
+            self.assertEqual(bov.resolve_patch(), fallback_patch(bop._DS_DIR))
 
     def test_db_path_uses_build_orders_subdir_distinct_file(self):
         p = bov._db_path("sr", "16.11.1")

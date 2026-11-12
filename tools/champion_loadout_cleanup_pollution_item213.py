@@ -68,10 +68,25 @@ from typing import Any
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+from core.ds_patch_resolver import fallback_patch  # noqa: E402
+
 _LOADOUTS_PATH = _ROOT / "data" / "champion_loadouts.json"
-_CURRENT_PATCH = (_ROOT / "data" / "daemon_slayer" / "current.txt").read_text(
-    encoding="utf-8"
-).strip() or "16.11.1"
+
+
+def _read_current_patch(ds_dir: Path) -> str:
+    """Active DS patch from ``ds_dir/current.txt``.
+
+    A missing or empty file falls back to the newest patch directory
+    (core.ds_patch_resolver).
+    """
+    try:
+        text = (ds_dir / "current.txt").read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        text = ""
+    return text or fallback_patch(ds_dir)
+
+
+_CURRENT_PATCH = _read_current_patch(_ROOT / "data" / "daemon_slayer")
 _ITEMS_PATH = _ROOT / "data" / "daemon_slayer" / _CURRENT_PATCH / "items.json"
 _CHAMPS_PATH = (
     _ROOT / "data" / "daemon_slayer" / _CURRENT_PATCH / "champions.json"

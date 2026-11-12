@@ -166,6 +166,7 @@ from agents.daemon_slayer.spike_markers import compute_spike_markers
 # per-cell recall/back-timing + spike-ETA economy block. Pure import (no cycle:
 # lead_projection imports nothing from core).
 from core import lead_projection as _lead
+from core.ds_patch_resolver import fallback_patch
 from core.failed_load_gate import FailedLoadGate
 from core.polled_json import atomic_write_text
 
@@ -174,9 +175,6 @@ _ROOT = Path(__file__).resolve().parent.parent
 _DS_DIR = _ROOT / "data" / "daemon_slayer"
 _CURRENT_TXT = _DS_DIR / "current.txt"
 _OUT_SUBDIR = "laning_scenarios"
-
-# Patch fallback when current.txt is missing (guards a fresh checkout only).
-_FALLBACK_PATCH = "16.11.1"
 
 # Representative level per lane phase. Keys are the lookup band labels; values
 # are the level fed to the engine. L2 = early skirmish, L6 = first ult spike,
@@ -970,14 +968,18 @@ def generate_table(
 # Persist
 # --------------------------------------------------------------------------- #
 def resolve_patch() -> str:
-    """Read the active patch from current.txt; fall back to _FALLBACK_PATCH."""
+    """Read the active patch from current.txt.
+
+    A missing or empty file falls back to the newest patch directory
+    (core.ds_patch_resolver).
+    """
     try:
         txt = _CURRENT_TXT.read_text(encoding="utf-8").strip()
         if txt:
             return txt
     except Exception:  # noqa: BLE001 - fail-soft to fallback
         pass
-    return _FALLBACK_PATCH
+    return fallback_patch(_DS_DIR)
 
 
 def _now_iso() -> str:

@@ -96,15 +96,12 @@ from core.build_order_precompute import (
     EXIT_NO_ROSTER,
     RosterUnavailableError,
 )
+from core.ds_patch_resolver import fallback_patch
 
 _DATA_DIR = _ROOT / "data"
 _DS_DIR = _DATA_DIR / "daemon_slayer"
 _CURRENT_TXT = _DS_DIR / "current.txt"
 _CHAMPS_PATH = _DATA_DIR / "meta" / "ddragon_champions.json"
-
-# Patch fallback when current.txt is missing. The live patch is read from
-# current.txt; this only guards a fresh checkout.
-_FALLBACK_PATCH = "16.11.1"
 
 MODES = ("sr", "aram", "arena")
 # DS server accepts uppercased mode strings.
@@ -138,7 +135,11 @@ _TIMEOUT = 15.0
 
 
 def resolve_patch() -> str:
-    """Read the active patch from current.txt; fall back to _FALLBACK_PATCH."""
+    """Read the active patch from current.txt.
+
+    A missing or empty file falls back to the newest patch directory
+    (core.ds_patch_resolver).
+    """
     try:
         txt = _CURRENT_TXT.read_text(encoding="utf-8").strip()
         if txt:
@@ -146,9 +147,9 @@ def resolve_patch() -> str:
     except FileNotFoundError:
         pass
     except Exception as exc:  # noqa: BLE001 - fail-soft to fallback
-        print(f"WARN: current.txt read failed ({exc}); using {_FALLBACK_PATCH}",
+        print(f"WARN: current.txt read failed ({exc}); using {fallback_patch(_DS_DIR)}",
               file=sys.stderr)
-    return _FALLBACK_PATCH
+    return fallback_patch(_DS_DIR)
 
 
 def out_dir_for(patch: str, override: Optional[str]) -> Path:

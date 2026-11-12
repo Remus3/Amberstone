@@ -407,8 +407,9 @@ class PatchAndPathTests(unittest.TestCase):
 
     def test_resolve_patch_fallback_on_missing(self):
         from unittest import mock
+        from core.ds_patch_resolver import fallback_patch
         with mock.patch.object(bop, "_CURRENT_TXT", Path("/no/such/current.txt")):
-            self.assertEqual(bop.resolve_patch(), bop._FALLBACK_PATCH)
+            self.assertEqual(bop.resolve_patch(), fallback_patch(bop._DS_DIR))
 
     def test_db_path_uses_build_orders_subdir(self):
         p = bop._db_path("sr", "16.11.1")
