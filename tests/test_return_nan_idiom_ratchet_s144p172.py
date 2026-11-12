@@ -12,8 +12,9 @@ taken - the ``AssertionError`` those helpers raise is a test FAILURE, ``TypeErro
   tests/test_rm838_reply_scrub_ds.py, tests/test_wr_denominator_consistency.py). Every operand is a float, so the
   two spellings agree.
 
-The run uses NO config (``--isolated``) so a per-file-ignore cannot hide a finding. The production-side findings of
-the same rules (ops/launcher, tft, tools) are out of this ratchet's scope.
+All were fixed, so ``_BASELINE`` holds no row and only shrinks. The run uses NO config (``--isolated``) so a
+per-file-ignore cannot hide a finding. The production-side findings of the same rules (ops/launcher, tft, tools) are
+out of this ratchet's scope.
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._census_doc_counts import beyond_kept, local_counts, running_counts, stale_counts
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 
 pytestmark = pytest.mark.skipif(
@@ -112,3 +114,29 @@ def test_probe_is_live():
     found = _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=bad)
     assert {d["code"] for d in found} == set(_RULES), found
     assert _ruff(["--stdin-filename", "probe_mod.py", "-"], stdin=good) == []
+
+
+# The rule codes are qualifiers too, so a count of one rule's findings is read.
+_DOC_QUALIFIERS = ("production", "test", "SIM103", "PLR0124")
+
+
+def test_the_docstring_restates_no_count_of_the_baseline() -> None:
+    """S144-Q-194 slice 8: the docstring names ``_BASELINE`` and restates no count of it.
+
+    The counts it keeps are dated: the 2026-11-05 measurement's "9 findings" in "8 modules", all fixed by RM-1689.
+    The rule codes are read as qualifiers, so "5 SIM103 findings" fails; the per-rule bullets give their counts in
+    parentheses, which no detector reads.
+    Read through the shared detector, and through ``local_counts`` for the ratchet's own nouns (findings, hits,
+    modules, rows), so any other count fails.
+    """
+    doc = __doc__ or ""
+    assert "``_BASELINE``" in doc, "the docstring must point at the dict that holds the baseline"
+    stale = beyond_kept(stale_counts(doc, qualifiers=_DOC_QUALIFIERS), ())
+    assert not stale, f"the docstring restates a count (drop it, name the dict): {stale}"
+    running = running_counts(doc)
+    assert not running, f"the docstring carries a running count parenthetical (drop it, name the dict): {running}"
+    local = beyond_kept(
+        local_counts(doc, ("findings?", "hits?", "modules?", "rows?"), _DOC_QUALIFIERS),
+        ("9 findings", "8 modules"),
+    )
+    assert not local, f"the docstring restates a count of findings, hits, modules or rows: {local}"

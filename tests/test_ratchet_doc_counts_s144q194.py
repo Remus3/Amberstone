@@ -1,4 +1,4 @@
-"""S144-Q-194 slices 1 to 7 - forty ratchet files get the docstring count guard the census files carry.
+"""S144-Q-194 slices 1 to 8 - forty-six ratchet files get the docstring count guard the census files carry.
 
 A ratchet file holds what is left of a rule in a module-level ``_BASELINE`` dict (rel path -> count, or rel path ->
 reason) or set (rel path) that only shrinks. A lane that shrinks it edits the dict and not the prose, so a
@@ -96,6 +96,17 @@ ten in seven modules and kept the launcher-owned PT013 in ``_BASELINE``, so the 
 with the total module count. p601 said "None of the three is selected" beside a ``_RULES`` of four (PLW0108 is held
 for its baseline row only). The checks below read the breakdown, the named modules and ``_RULES`` against ruff.toml,
 not the prose.
+
+Slice 8 takes six more (s144p167, p168, p169, p170, p172, p238); measured 2026-11-12 on 49a4282dc, none of them
+named ``_BASELINE``, and all six are byte-identical on ``lane/repo-backup-s158`` and on local ``main``. Each builds
+its ``_BASELINE`` by calling ``set()``, so the 2026-11-11 literal count above left them out; the call returns a set,
+so the isinstance check below reads it unchanged, and every one is empty under a title saying "held at zero". Five
+slice-8 docstrings said "the baseline is empty" (p167, p168, p169 and p170 "so the baseline is empty", p238 "The
+baseline is empty and only shrinks"), which carries no count word, and p172 did not mention a baseline at all; each
+now says ``_BASELINE`` holds no row. Every slice-8 guard reads its rule codes as qualifiers, as p130 does, so "5
+SIM103 findings" is read. Dated phrases kept by name: p167 "52 findings" and "28 modules", p168 "9 findings" and "7
+modules", p169 "8 findings" and "8 modules", p170 "6 findings" and "6 modules", p172 "9 findings" and "8 modules",
+p238 "7 findings" and "4 test modules".
 """
 
 from __future__ import annotations
@@ -163,7 +174,15 @@ _SLICE7 = (
     "test_pytest_idiom_ratchet_s144p171",
     "test_unclosed_open_read_ratchet_s144p594",
 )
-_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7
+_SLICE8 = (
+    "test_dict_items_test_code_ratchet_s144p169",
+    "test_first_element_slice_test_code_ratchet_s144p167",
+    "test_n805_first_arg_ratchet_s144p238",
+    "test_return_nan_idiom_ratchet_s144p172",
+    "test_sorted_first_min_test_code_ratchet_s144p168",
+    "test_useless_yield_fixture_ratchet_s144p170",
+)
+_SLICES = _SLICE1 + _SLICE2 + _SLICE3 + _SLICE4 + _SLICE5 + _SLICE6 + _SLICE7 + _SLICE8
 
 
 def _run_guard(monkeypatch: pytest.MonkeyPatch, stem: str, extra: str | None) -> AssertionError | None:
@@ -555,3 +574,68 @@ def test_s144q217_p601_names_every_rule_it_holds_as_unselected() -> None:
         select = tomllib.load(fh)["lint"]["select"]
     selected = [rule for rule in module._RULES if any(rule.startswith(prefix) for prefix in select)]
     assert not selected, f"ruff.toml selects {selected}, so the docstring's claim is false"
+
+
+@pytest.mark.parametrize(
+    ("stem", "stale"),
+    [
+        ("test_first_element_slice_test_code_ratchet_s144p167", "so the baseline is empty"),
+        ("test_sorted_first_min_test_code_ratchet_s144p168", "so the baseline is empty"),
+        ("test_dict_items_test_code_ratchet_s144p169", "so the baseline is empty"),
+        ("test_useless_yield_fixture_ratchet_s144p170", "so the baseline is empty"),
+        ("test_n805_first_arg_ratchet_s144p238", "The baseline is empty"),
+    ],
+)
+def test_a_slice8_docstring_no_longer_restates_its_baseline(stem: str, stale: str) -> None:
+    # "the baseline is empty" carries no count word, so no detector read it on the base; this pins it by text.
+    module = importlib.import_module(f"tests.{stem}")
+    assert stale not in " ".join((module.__doc__ or "").split()), f"{stem} still says {stale!r}"
+
+
+@pytest.mark.parametrize("stem", _SLICE8)
+def test_a_slice8_baseline_is_an_empty_set_built_by_a_call(stem: str) -> None:
+    # Slice 8 is the group whose ``_BASELINE`` is ``set()``, a call no literal census counts; the call still returns a
+    # set, so the isinstance check above reads it, and every one of them is empty (each title says "held at zero").
+    module = importlib.import_module(f"tests.{stem}")
+    assert type(module._BASELINE) is set, f"{stem} holds a {type(module._BASELINE).__name__}, not a set"
+    assert not module._BASELINE, f"{stem} holds {sorted(module._BASELINE)}, so its docstring's empty claim is stale"
+    assert "held at zero" in (module.__doc__ or "").strip().splitlines()[0], f"{stem} title stopped saying held at zero"
+
+
+@pytest.mark.parametrize(
+    ("stem", "phrase"),
+    [
+        ("test_first_element_slice_test_code_ratchet_s144p167", "2 RUF015 findings"),
+        ("test_sorted_first_min_test_code_ratchet_s144p168", "2 FURB192 findings"),
+        ("test_dict_items_test_code_ratchet_s144p169", "2 PLC0206 findings"),
+        ("test_useless_yield_fixture_ratchet_s144p170", "2 PT022 findings"),
+        ("test_return_nan_idiom_ratchet_s144p172", "5 SIM103 findings"),
+        ("test_return_nan_idiom_ratchet_s144p172", "4 PLR0124 findings"),
+        ("test_n805_first_arg_ratchet_s144p238", "7 N805 findings"),
+    ],
+)
+def test_a_slice8_rule_code_count_turns_its_guard_red(monkeypatch: pytest.MonkeyPatch, stem: str, phrase: str) -> None:
+    assert _run_guard(monkeypatch, stem, phrase) is not None, f"{stem} passed {phrase!r}"
+
+
+@pytest.mark.parametrize(
+    ("stem", "dated"),
+    [
+        ("test_first_element_slice_test_code_ratchet_s144p167", "52 findings"),
+        ("test_first_element_slice_test_code_ratchet_s144p167", "28 modules"),
+        ("test_sorted_first_min_test_code_ratchet_s144p168", "9 findings"),
+        ("test_sorted_first_min_test_code_ratchet_s144p168", "7 modules"),
+        ("test_dict_items_test_code_ratchet_s144p169", "8 findings"),
+        ("test_dict_items_test_code_ratchet_s144p169", "8 modules"),
+        ("test_useless_yield_fixture_ratchet_s144p170", "6 findings"),
+        ("test_useless_yield_fixture_ratchet_s144p170", "6 modules"),
+        ("test_return_nan_idiom_ratchet_s144p172", "9 findings"),
+        ("test_return_nan_idiom_ratchet_s144p172", "8 modules"),
+        ("test_n805_first_arg_ratchet_s144p238", "7 findings"),
+        ("test_n805_first_arg_ratchet_s144p238", "4 test modules"),
+    ],
+)
+def test_a_slice8_dated_phrase_is_kept_once_by_name(monkeypatch: pytest.MonkeyPatch, stem: str, dated: str) -> None:
+    module = importlib.import_module(f"tests.{stem}")
+    assert dated in " ".join((module.__doc__ or "").split()), f"{stem} no longer holds {dated!r}"
+    assert _run_guard(monkeypatch, stem, dated) is not None, f"{stem} read a second {dated!r} as kept"
