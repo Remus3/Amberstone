@@ -1,16 +1,32 @@
 """
 role_profiles.py
-Challenger-level coaching context for all roles, not just ADC.
-Used by coach_integration.py when the player's role is detected.
+Role-specific coaching context, keyed by champion and role.
+
+Live reader: ``coach_integration/_coach.py`` ``_run`` (via
+``coach_integration/_profiles.py``) asks ``get_role_profile`` for a champion
+that has no ``CHAMPION_PROFILES`` row, before the ``champion_profiles``
+fallback. ``aram_item_context`` and ``ARAM_ITEM_RULES`` are re-exported by
+``coach_integration/_profiles.py``.
 
 Covers:
   - Mid lane mages
   - Bot lane APC (mage ADC)
-  - Bot lane marksman (ADC - primary pool)
   - Bot lane support (tank + enchanter)
   - Vayne top lane
   - ARAM itemization by damage type / comp
+Bot lane marksmen are not here: they live in
+``coach_integration/_profiles.py`` ``CHAMPION_PROFILES``.
+
+Contract (s144 true-audit, S144-T-1024..1028): ``get_role_profile`` never
+raises and returns a str; a non-str champion or role reads as no match / the
+default role; the role is stripped and case-folded, and the Riot Live Client
+position spellings (MIDDLE, UTILITY, TOP, BOTTOM) map onto the same tables.
+``aram_item_context`` emits ASCII only, falls back to a neutral read only on
+the expected failures (advisor missing, profile shape wrong), and reads a
+junk number in the damage profile as that field's neutral default.
 """
+
+import math
 
 # -- Mid Lane Mages -------------------------------------------------------------
 MID_MAGE_PROFILES = {
@@ -277,9 +293,38 @@ GRIEVOUS WOUNDS PRIORITY:
 - Buy Lord Dominik's / Void Staff if enemy team has 3+ items of armor/MR each
 """
 
-def get_role_profile(champion: str, role: str = "bot") -> str:
-    """Return the best matching coaching profile string for a champion+role combo."""
-    role = (role or "bot").lower()
+# Role spellings a producer can hand us, folded onto the table keys. The Riot
+# Live Client ``position`` field uses TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY.
+# BOTTOM folds onto the default "bot", which has no table: the caller does not
+# know whether a bot-lane mage is an APC, so no APC read is invented for it.
+_ROLE_ALIASES = {
+    "middle": "mid",
+    "utility": "support",
+    "bottom": "bot",
+}
+_DEFAULT_ROLE = "bot"
+
+
+def _norm_role(role) -> str:
+    """Fold ``role`` onto a table key; a non-str or blank role is the default."""
+    if not isinstance(role, str):
+        return _DEFAULT_ROLE
+    key = role.strip().casefold()
+    if not key:
+        return _DEFAULT_ROLE
+    return _ROLE_ALIASES.get(key, key)
+
+
+def get_role_profile(champion: str, role: str = _DEFAULT_ROLE) -> str:
+    """Return the best matching coaching profile string for a champion+role combo.
+
+    Returns ``""`` when nothing matches (the caller then uses
+    ``champion_profiles``), including for a non-str champion. The champion
+    name is stripped but not case-folded (table keys are display names).
+    """
+    # A non-str champion is "" and matches no table key below.
+    champion = champion.strip() if isinstance(champion, str) else ""
+    role = _norm_role(role)
 
     # Vayne top is a special case
     if champion == "Vayne" and role == "top":
@@ -299,30 +344,71 @@ def get_role_profile(champion: str, role: str = "bot") -> str:
     # Fall through - caller will use champion_profiles.py
     return ""
 
+
+# Neutral read when the damage profile is unavailable or a field is junk.
+_NEUTRAL_PROFILE = {"ad": 0.5, "ap": 0.5, "tank_count": 0, "sustain_count": 0}
+
+
+def _finite(value):
+    """``value`` as a finite float, or None for a bool, non-number or NaN/inf."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        out = float(value)
+    except OverflowError:
+        return None
+    return out if math.isfinite(out) else None
+
+
+def _share(profile: dict, key: str) -> float:
+    """Read a damage share in [0, 1]; junk reads as the neutral default."""
+    val = _finite(profile.get(key))
+    if val is None:
+        return _NEUTRAL_PROFILE[key]
+    return min(1.0, max(0.0, val))
+
+
+def _count(profile: dict, key: str) -> int:
+    """Read a non-negative whole count; junk reads as the neutral default."""
+    val = _finite(profile.get(key))
+    if val is None:
+        return _NEUTRAL_PROFILE[key]
+    return max(0, round(val))
+
+
 def aram_item_context(enemy_champs: list, ally_champs: list, champion: str) -> str:
-    """Return ARAM-specific item guidance based on team compositions."""
+    """Return ARAM-specific item guidance based on team compositions.
+
+    ``ally_champs`` and ``champion`` are accepted for the caller's signature
+    and are not read yet. The text is ASCII only (it is prompt substrate).
+    """
     try:
         from composition_advisor import enemy_damage_profile
         profile = enemy_damage_profile(enemy_champs)
-        ad  = profile["ad"]
-        ap  = profile["ap"]
-        tanks = profile["tank_count"]
-        sustain = profile["sustain_count"]
-    except Exception:  # noqa: BLE001
-        ad, ap, tanks, sustain = 0.5, 0.5, 1, 0
+    except ImportError:
+        profile = None
+    if not isinstance(profile, dict):
+        profile = _NEUTRAL_PROFILE
+    ad = _share(profile, "ad")
+    ap = _share(profile, "ap")
+    tanks = _count(profile, "tank_count")
+    sustain = _count(profile, "sustain_count")
 
     lines = ["ARAM ITEM GUIDANCE:"]
     if ad >= 0.7:
-        lines.append(f"  Enemy {ad:.0%} AD \u2192 Plated Steelcaps + Randuin's/Frozen Heart")
+        lines.append(f"  Enemy {ad:.0%} AD -> Plated Steelcaps + Randuin's/Frozen Heart")
     elif ap >= 0.7:
-        lines.append(f"  Enemy {ap:.0%} AP \u2192 Mercury Treads + Force of Nature/Banshee's")
+        lines.append(f"  Enemy {ap:.0%} AP -> Mercury Treads + Force of Nature/Banshee's")
     else:
-        lines.append("  Mixed damage \u2192 versatile boots, favor whichever damage type leads")
+        lines.append("  Mixed damage -> versatile boots, favor whichever damage type leads")
 
     if tanks >= 3:
-        lines.append(f"  {tanks} tanks \u2192 Kraken Slayer (AD) / Void Staff (AP) mandatory")
+        lines.append(f"  {tanks} tanks -> Kraken Slayer (AD) / Void Staff (AP) mandatory")
     if sustain >= 2:
-        lines.append(f"  {sustain} healers \u2192 Grievous Wounds item early (Mortal Reminder / Shadowflame / Thornmail)")
+        lines.append(
+            f"  {sustain} healers -> Grievous Wounds item early "
+            "(Mortal Reminder / Shadowflame / Thornmail)"
+        )
 
     lines.append("  ARAM: always build 1 survival item (Shieldbow/Zhonya's/Sterak's) regardless of comp")
     return "\n".join(lines)
