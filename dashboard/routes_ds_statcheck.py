@@ -37,6 +37,11 @@ editable.  Making them editable would require an engine stat-injection argument
 that ``compute_dps`` does not expose, so champion-stat editing is out of scope
 for v1.  The sandbox knobs are the TARGET (enemy) stats only.
 
+Patch flips (S144-Q-236): the memoized DS snapshot is rebuilt when
+``data/daemon_slayer/current.txt`` names another patch, and the 300 s response
+cache is keyed by the patch the pointer named when the request began, so a DS
+extract is served without an RC restart.
+
 Fail-soft contract mirrors the sibling routes:
   * 400 when ``champion`` missing/blank
   * 200 ok=false when the champ name does not resolve (compute_dps raises
@@ -54,9 +59,12 @@ import logging
 import math
 import threading
 import time
+from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
+from core.ds_snapshot_cache import Built, still_current
+from core.failed_load_gate import FailedLoadGate
 from core.log_scrub import scrub_log
 
 log = logging.getLogger("rc.web_dashboard")
@@ -64,9 +72,26 @@ log = logging.getLogger("rc.web_dashboard")
 # ----------------------------------------------------------------------------
 # lazy engine handles (memoized; populated on first successful import)
 # ----------------------------------------------------------------------------
+# S144-Q-236: the snapshot memo records the patch it was built from and is
+# rebuilt when current.txt names another one (tools/daemon_slayer_extract.py
+# rewrites it from another process), so an extract is served without an RC
+# restart. The DS data root is the one DataSnapshot.load() defaults to.
+_DS_DIR = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer"
 _SNAPSHOT: Any = None
+_SNAPSHOT_BUILT: Built = None
+_SNAPSHOT_LOCK = threading.Lock()
+# Backs off a failing REBUILD (RM-443 shape); a first load is never gated.
+_SNAPSHOT_GATE = FailedLoadGate()
+# What a rebuild of a patch directory caught mid-extract can raise:
+# SnapshotNotFound is a FileNotFoundError, a torn JSON file a ValueError, a
+# wrong shape inside the canonicalizers a LookupError / TypeError.
+_REBUILD_ERRORS = (OSError, ValueError, LookupError, TypeError,
+                   AttributeError, RecursionError)
 _DPS_FN: Callable[..., Any] | None = None
 
+# Keyed by (patch, request fields): the patch current.txt named when the
+# request began (None when it is missing or blank), so an answer from
+# another patch is a miss (S144-Q-236).
 _CACHE: dict[tuple, tuple[float, dict]] = {}
 _CACHE_TTL_S = 300.0
 _CACHE_LOCK = threading.Lock()
@@ -81,12 +106,31 @@ _MAX_LEVEL = 18
 
 
 def _reset_caches() -> None:
-    """Test hook - clear memoized engine handles + response cache."""
-    global _SNAPSHOT, _DPS_FN
-    _SNAPSHOT = None
-    _DPS_FN = None
+    """Test hook - clear memoized engine handles, the snapshot's build
+    record and rebuild gate, and the response cache."""
+    global _SNAPSHOT, _SNAPSHOT_BUILT, _DPS_FN
+    with _SNAPSHOT_LOCK:
+        _SNAPSHOT = None
+        _SNAPSHOT_BUILT = None
+        _SNAPSHOT_GATE.reset()
+        _DPS_FN = None
     with _CACHE_LOCK:
         _CACHE.clear()
+
+
+def _read_ds_patch() -> str:
+    """The patch current.txt names, read the way DataSnapshot.load reads it."""
+    return (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
+
+
+def _cache_patch() -> str | None:
+    """The response-cache key's patch: what current.txt names now, or None
+    when the pointer cannot be read or is blank (answers cached then are
+    keyed None and miss once a patch is named)."""
+    try:
+        return _read_ds_patch() or None
+    except (OSError, ValueError):
+        return None
 
 
 def _cache_put(key: tuple, now: float, payload: dict) -> None:
@@ -104,15 +148,44 @@ def _cache_put(key: tuple, now: float, payload: dict) -> None:
 
 
 def _load_engine() -> tuple[Any, Callable[..., Any]]:
-    """Import + memoize the DS engine handles.  Raises on failure (-> 503)."""
-    global _SNAPSHOT, _DPS_FN
-    if _DPS_FN is None or _SNAPSHOT is None:
-        from agents.daemon_slayer.data_loader import DataSnapshot
-        from agents.daemon_slayer.dps import compute_dps
+    """Import + memoize the DS engine handles.  Raises on failure (-> 503).
 
-        _SNAPSHOT = DataSnapshot.load()
-        _DPS_FN = compute_dps
-    return _SNAPSHOT, _DPS_FN
+    A snapshot this loader built from another patch than current.txt names
+    now is rebuilt (S144-Q-236). While a rebuild fails the loaded snapshot
+    is served, the first failure of a streak is logged and the gate backs
+    off further attempts; an unreadable or blank pointer, or a snapshot
+    assigned to ``_SNAPSHOT`` from outside, is served as loaded. With
+    nothing loaded a failed load raises, as before (the route's 503).
+    """
+    global _SNAPSHOT, _SNAPSHOT_BUILT, _DPS_FN
+    with _SNAPSHOT_LOCK:
+        if _DPS_FN is None:
+            from agents.daemon_slayer.dps import compute_dps
+
+            _DPS_FN = compute_dps
+        loaded = _SNAPSHOT
+        if still_current(loaded, _SNAPSHOT_BUILT, _read_ds_patch):
+            return loaded, _DPS_FN
+        from agents.daemon_slayer.data_loader import DataSnapshot
+
+        if loaded is None:
+            snap = DataSnapshot.load(data_root=_DS_DIR)
+        else:
+            if not _SNAPSHOT_GATE.should_attempt():
+                return loaded, _DPS_FN
+            try:
+                snap = DataSnapshot.load(data_root=_DS_DIR)
+            except _REBUILD_ERRORS as exc:
+                if _SNAPSHOT_GATE.record_failure():
+                    log.warning("api/ds-statcheck: DS snapshot rebuild failed"
+                                " (%s: %s) - serving patch %s",
+                                type(exc).__name__, scrub_log(str(exc)),
+                                getattr(loaded, "patch", "?"))
+                return loaded, _DPS_FN
+        _SNAPSHOT_GATE.record_success()
+        _SNAPSHOT = snap
+        _SNAPSHOT_BUILT = (snap.patch, snap)
+        return snap, _DPS_FN
 
 
 def _first(qs: dict, key: str) -> str:
@@ -269,7 +342,10 @@ def _serve_ds_statcheck(handler: Any) -> None:
         hp = _as_float(_first(qs, "target_hp"))
         bonus_hp = _as_float(_first(qs, "target_bonus_hp"))
 
+        # The patch is read BEFORE the compute: an answer whose computation
+        # straddles a flip is keyed by the older patch and misses afterwards.
         ckey = (
+            _cache_patch(),
             champion.lower(),
             mode,
             tuple(sorted(items)),
