@@ -19,8 +19,8 @@ import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION, _resolveItemId, _resolveChampI
 import { makeStreamGate } from './lib/idempotent_render.js';
 import { applyTheme, resolveBootTheme } from './lib/theme.js';
 import {
-  armScrollAway, dismissStrandedLayers, modalClosing, modalLayerRendered,
-  modalOpened, registerEscapeLayer,
+  armScrollAway, dismissStrandedLayers, layerOpened, modalClosing,
+  modalLayerRendered, modalOpened, registerEscapeLayer,
 } from './lib/escape_layers.js';
 import { isSpaceActivated, isTypingTarget } from './panels/review_player_model.js';
 
@@ -1026,6 +1026,13 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       // getBoundingClientRect. Clear any stale inline coords from
       // earlier v3/v4 fixed-positioning attempts so they don't stick.
       m.style.top = ""; m.style.left = "";
+      // S144-U-379: announce the open (escape_layers.js layerOpened), so
+      // the Daemon Slayer item card (overlay_tooltip.js, painted over every
+      // layer) stands down: a shown card hides, a pending one is dropped
+      // and none shows while the menu is open, so it never covers the rows
+      // or takes the Escape meant for the menu. Pin:
+      // tests/snapshot_panels/test_item_tooltip_under_view_menu.py.
+      layerOpened("view-menu");
       // RM-1321: the menu is appended at the end of <body>, so Tab from
       // the trigger never reached it. A keyboard open moves into it; a pointer
       // open leaves focus on the trigger, and the trigger's keydown below
