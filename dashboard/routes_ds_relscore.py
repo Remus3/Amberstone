@@ -108,9 +108,12 @@ Don't-redo:
   * Trinkets + consumables are dropped from ``items`` before the cache key is
     built (s156, ``NON_INVENTORY_IDS`` in core/daemon_slayer_resolver.py). Callers pass the raw
     Live-Client inventory, which lists them inline with shop items.
-  * The DataSnapshot is loaded once + memoized at module scope (immutable
-    per patch). A patch bump re-points current.txt; call _reset_caches()
-    (test-only) or restart RC to pick up a new patch snapshot.
+  * The DataSnapshot is loaded once per patch + memoized at module scope.
+    When ``data/daemon_slayer/current.txt`` names another patch (a DS
+    extract re-points it from another process) the snapshot is rebuilt on
+    the next request, and the 300 s response cache is keyed by the patch
+    the pointer named when the request began, so an extract is served
+    without an RC restart (S144-Q-236).
 """
 from __future__ import annotations
 
@@ -119,8 +122,12 @@ import logging
 import math
 import threading
 import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from core.ds_snapshot_cache import Built, still_current
+from core.failed_load_gate import FailedLoadGate
+from core.log_scrub import scrub_log
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
 
@@ -128,6 +135,9 @@ log = logging.getLogger("rc.web_dashboard")
 
 # 5-min response TTL mirrors routes_ds_knobs / routes_cc_conditional_pressure.
 _CACHE_TTL_S = 300.0
+# Keyed by (patch, champion, mode, items, level): the patch current.txt named
+# when the request began (None when it is missing or blank), so an answer
+# from another patch is a miss (S144-Q-236).
 _CACHE: dict[tuple, tuple[float, dict]] = {}
 _CACHE_LOCK = threading.Lock()
 # RM-1329: the TTL was only checked on read and nothing bounded the size,
@@ -141,9 +151,22 @@ _CACHE_MAX = 256
 # from SR on all 173 champions). Same set as routes_ds_sweep (RM-1327).
 _SUPPORTED_MODES: tuple[str, ...] = ("SR", "ARAM", "ARENA", "BRAWL")
 
-# DataSnapshot is immutable per patch - load once + reuse across requests.
+# DataSnapshot is immutable per patch - load once per patch + reuse across
+# requests. S144-Q-236: the memo records the patch it was built from and is
+# rebuilt when current.txt names another one (tools/daemon_slayer_extract.py
+# rewrites it from another process). The DS data root is the one
+# DataSnapshot.load() defaults to.
+_DS_DIR = Path(__file__).resolve().parent.parent / "data" / "daemon_slayer"
 _SNAPSHOT = None
+_SNAPSHOT_BUILT: Built = None
 _SNAPSHOT_LOCK = threading.Lock()
+# Backs off a failing REBUILD (RM-443 shape); a first load is never gated.
+_SNAPSHOT_GATE = FailedLoadGate()
+# What a rebuild of a patch directory caught mid-extract can raise:
+# SnapshotNotFound is a FileNotFoundError, a torn JSON file a ValueError, a
+# wrong shape inside the canonicalizers a LookupError / TypeError.
+_REBUILD_ERRORS = (OSError, ValueError, LookupError, TypeError,
+                   AttributeError, RecursionError)
 
 # S144-T-680: the raw ``items`` list is capped before it reaches the cache
 # key. A Live Client inventory is at most seven rows (six slots plus the
@@ -170,14 +193,56 @@ class _ClientError(Exception):
         self.public = public
 
 
+def _read_ds_patch() -> str:
+    """The patch current.txt names, read the way DataSnapshot.load reads it."""
+    return (_DS_DIR / "current.txt").read_text(encoding="utf-8").strip()
+
+
+def _cache_patch() -> str | None:
+    """The response-cache key's patch: what current.txt names now, or None
+    when the pointer cannot be read or is blank (answers cached then are
+    keyed None and miss once a patch is named)."""
+    try:
+        return _read_ds_patch() or None
+    except (OSError, ValueError):
+        return None
+
+
 def _get_snapshot():
-    """Lazy-load + memoize the DS DataSnapshot (current.txt patch)."""
-    global _SNAPSHOT
+    """Lazy-load + memoize the DS DataSnapshot (current.txt patch).
+
+    A snapshot this loader built from another patch than current.txt names
+    now is rebuilt (S144-Q-236). While a rebuild fails the loaded snapshot
+    is served, the first failure of a streak is logged and the gate backs
+    off further attempts; an unreadable or blank pointer, or a snapshot
+    assigned to ``_SNAPSHOT`` from outside, is served as loaded. With
+    nothing loaded a failed load raises, as before (the route's 503).
+    """
+    global _SNAPSHOT, _SNAPSHOT_BUILT
     with _SNAPSHOT_LOCK:
-        if _SNAPSHOT is None:
-            from agents.daemon_slayer.data_loader import DataSnapshot
-            _SNAPSHOT = DataSnapshot.load()
-        return _SNAPSHOT
+        loaded = _SNAPSHOT
+        if still_current(loaded, _SNAPSHOT_BUILT, _read_ds_patch):
+            return loaded
+        from agents.daemon_slayer.data_loader import DataSnapshot
+
+        if loaded is None:
+            snap = DataSnapshot.load(data_root=_DS_DIR)
+        else:
+            if not _SNAPSHOT_GATE.should_attempt():
+                return loaded
+            try:
+                snap = DataSnapshot.load(data_root=_DS_DIR)
+            except _REBUILD_ERRORS as exc:
+                if _SNAPSHOT_GATE.record_failure():
+                    log.warning("api/ds-relscore: DS snapshot rebuild failed"
+                                " (%s: %s) - serving patch %s",
+                                type(exc).__name__, scrub_log(str(exc)),
+                                getattr(loaded, "patch", "?"))
+                return loaded
+        _SNAPSHOT_GATE.record_success()
+        _SNAPSHOT = snap
+        _SNAPSHOT_BUILT = (snap.patch, snap)
+        return snap
 
 
 def _parse_item_list(raw: str) -> list[str]:
@@ -395,7 +460,9 @@ def _serve_ds_relscore(h) -> None:
         items = _drop_non_inventory(raw_items)
         level = _parse_level((qs.get("level") or [""])[0].strip())
 
-        key = _cache_key(champion, mode, items, level)
+        # The patch is read BEFORE the compute: an answer whose computation
+        # straddles a flip is keyed by the older patch and misses afterwards.
+        key = (_cache_patch(),) + _cache_key(champion, mode, items, level)
         now = time.time()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)
@@ -457,12 +524,15 @@ def _dumps(body: dict) -> bytes:
 
 
 def _reset_caches() -> None:
-    """Test-only: clear response cache + memoized snapshot."""
-    global _SNAPSHOT
+    """Test-only: clear the response cache, the memoized snapshot, its
+    build record and its rebuild gate."""
+    global _SNAPSHOT, _SNAPSHOT_BUILT
     with _CACHE_LOCK:
         _CACHE.clear()
     with _SNAPSHOT_LOCK:
         _SNAPSHOT = None
+        _SNAPSHOT_BUILT = None
+        _SNAPSHOT_GATE.reset()
 
 
 GET_ROUTES = [
