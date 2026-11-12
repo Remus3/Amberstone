@@ -1,4 +1,5 @@
-"""
+"""The overlay STALE tag reaches WCAG AA on every widget that carries it, live and idle.
+
 tests/snapshot_panels/test_overlay_stale_tag_contrast.py
 
 S144-U-304 (s144 uiux cycle 296): the overlay STALE tag (overlay.css section
