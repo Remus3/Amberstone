@@ -3545,3 +3545,9 @@ DONE 2026-11-06 (s144 uiux cycle 167, S144-U-177, Tier-1 CSS + snapshot guard). 
 - Reverses if: the widget gains a visible "not available" or a visible clock label (then the hidden words go), or the vitals stop being label / value pairs.
 - FUTURE (not this slice): (1) the Board and Lobby HP widget heads (`.ovt-time`) read a bare "-" when the count or the as-of clock is unknown, and their counts ("7/7 - as of 17:27") are unlabelled; (2) the Board widget's empty board leaves an empty `list` in the tree beside "Board -"; (3) the vitals head title "TFT Vitals" repeats the group name a screen reader has just announced.
 
+### S144-U-387 (s144 lane uiux, cycle 381): the TFT Post Game Review merged-record module joins the theme-settle audit
+
+- Source: running `tests/snapshot_panels/test_theme_swap_reads_settled.py` as a covering file for S144-U-386: `test_inventory_covers_every_theme_swapping_reader` was red on lane/uiux (`new: ['test_tft_last_match_merged_view.py']`), left by S144-U-384, whose module boots `?theme=` and reads computed colours.
+- Ruling: the module joins the audit as S144-U-293's `test_tft_last_match_baseline_contrast` did: inventory, the contrast pin (no extra axis) and the sheeted list, with an audit row (boot-stamped, never swaps in-page, adds the transitions-off sheet before its one read). It gains `_measure(mock_server, pw_browser, theme)`, its 1920x920 render, which its own `_get` now calls and the pin runs through its probe. The registry counts move 86 -> 87, 44 -> 45, 37 -> 38.
+- Pin: the existing `test_theme_swap_reads_settled.py` cases, now 6 more for this module (one per theme), all green; the inventory case green again.
+- Reverses if: the module swaps the theme in-page or drops its sheet (the pin goes red and names it).

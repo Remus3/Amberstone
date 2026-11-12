@@ -475,7 +475,16 @@ lane/uiux with no row here (the inventory test below was red):
     Without its sheet only the app tooltip's opacity transition (shown by
     the hover) runs at its reads, which no read touches, so its sheet is
     belt and braces too.
-This module pins all eighty-six verdicts at runtime with each test's own opener,
+Audit (2026-11-12, s144 uiux cycle 381, S144-U-387, the same detector),
+the s144 uiux module of S144-U-384, landed on lane/uiux with no row here
+(the inventory test below was red):
+  - test_tft_last_match_merged_view: boot-stamped (?theme=, under
+    ?ui_mock=1&mode=tft_merged), never swaps in-page; it waits for the TFT
+    Post Game Review card's placement and lobby, adds the transitions-off
+    sheet, then reads every trait chip's ink, border and fill in one
+    evaluate. It joins the contrast pin below through its _measure (its
+    1920x920 render).
+This module pins all eighty-seven verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -564,7 +573,7 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The eighty-six modules audited above, keyed by file name.
+# The eighty-seven modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
@@ -636,6 +645,7 @@ _COVERED = {
     "test_tab_bars_selected_state.py",
     "test_tft_active_match_theme_contrast.py",
     "test_tft_last_match_baseline_contrast.py",
+    "test_tft_last_match_merged_view.py",
     "test_tft_strip_hp_band_colour.py",
     "test_theme_signal_prim_hue.py",
     "test_theme_soft_token_hue.py",
@@ -1460,10 +1470,10 @@ def test_lobby_mains_recent_cell_reads_are_settled(
     assert running == [], f"{theme} {tab}: {running}"
 
 
-# The forty-four contrast modules (S144-U-214, U-215, U-223, U-240, U-241,
+# The forty-five contrast modules (S144-U-214, U-215, U-223, U-240, U-241,
 # U-242, U-243, U-245, U-250, U-251, U-253, U-255, U-269, U-272, U-275,
 # U-277, U-278, U-279, U-280, U-281, U-288, U-293, U-295, U-296, U-297,
-# U-298, U-299, U-302, U-303, U-304):
+# U-298, U-299, U-302, U-303, U-304, U-384):
 # each one's _measure extra arguments after (mock_server, pw_browser, theme),
 # taken from its own constants (its first viewport, its first mode, the TFT
 # footer state, the mixed Session scenario, its first surface, its first size,
@@ -1508,13 +1518,14 @@ _CONTRAST = {
     "test_session_text_contrast": ("vp",),
     "test_tft_active_match_theme_contrast": ("mode",),
     "test_tft_last_match_baseline_contrast": (),
+    "test_tft_last_match_merged_view": (),
     "test_tft_strip_hp_band_colour": ("size",),
     "test_ui_mock_active_match_build_eyebrows": ("surface",),
     "test_ui_mock_active_match_complete": (),
     "test_user_builds_text_contrast": ("vp",),
     "test_zoi_debug_readout": ("vp",),
 }
-# The thirty-seven whose opener adds the sheet before its first interaction.
+# The thirty-eight whose opener adds the sheet before its first interaction.
 _CONTRAST_SHEETED = (
     "test_am_empty_line_contrast",
     "test_build_insights_chart_text_contrast",
@@ -1550,6 +1561,7 @@ _CONTRAST_SHEETED = (
     "test_session_hygiene_inert_contrast",
     "test_tft_active_match_theme_contrast",
     "test_tft_last_match_baseline_contrast",
+    "test_tft_last_match_merged_view",
     "test_tft_strip_hp_band_colour",
     "test_user_builds_text_contrast",
     "test_zoi_debug_readout",

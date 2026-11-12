@@ -176,10 +176,16 @@ def measured():
     return {}
 
 
+def _measure(mock_server, pw_browser, theme):
+    """The 1920x920 render at a boot-stamped theme; also the entry
+    tests/snapshot_panels/test_theme_swap_reads_settled.py runs through its
+    settle probe (S144-U-387)."""
+    return _render(mock_server, pw_browser, {"width": 1920, "height": 920}, theme)
+
+
 def _get(measured, mock_server, pw_browser, theme):
     if theme not in measured:
-        measured[theme] = _render(
-            mock_server, pw_browser, {"width": 1920, "height": 920}, theme)
+        measured[theme] = _measure(mock_server, pw_browser, theme)
     return measured[theme]
 
 
