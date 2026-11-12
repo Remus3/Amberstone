@@ -7,13 +7,14 @@
   <link rel="stylesheet" href="/css/dashboard.css?v=2026051125" />
   <!-- FOUC guard: stamp the theme BEFORE first paint. Plain script on purpose
        (type=module would defer past paint). MUST stay in sync with the THEMES
-       whitelist + precedence in web/js/lib/theme.js; main.js re-applies the
-       same value later, which is a no-op. -->
+       whitelist + precedence + ?theme= read in web/js/lib/theme.js (and its
+       copy in web/ops.html; web/js/lib/theme.test.mjs runs all three on one
+       corpus); main.js re-applies the same value later, which is a no-op. -->
   <script>
     (function () {
       var T = ["hextech","terminal","ember","bloodmoon","moonlit","arcane"];
-      var m = String(location.search || "").match(/[?&]theme=([A-Za-z]+)/);
-      var t = (m && T.indexOf(m[1]) >= 0) ? m[1] : null;
+      var q = null; try { q = new URLSearchParams(location.search).get("theme"); } catch (e) {}
+      var t = (T.indexOf(q) >= 0) ? q : null;
       if (!t) { try { var s = localStorage.getItem("rc-theme"); if (T.indexOf(s) >= 0) t = s; } catch (e) {} }
       if (!t) t = "arcane";
       if (t !== "hextech") document.documentElement.setAttribute("data-theme", t);

@@ -1,16 +1,25 @@
 // Theme resolution + apply - the single source of truth for the DS2 palette
-// swap (web/css/themes.css). Everything that reads or writes the theme goes
-// through here; applyTheme is the ONLY writer of
+// swap (web/css/themes.css). Every module that reads or writes the theme goes
+// through here; after boot, applyTheme is the only writer of
 // document.documentElement.dataset.theme.
 //
-// KEEP IN SYNC: the inline FOUC guard in web/index.html <head> duplicates the
-// THEMES whitelist + the precedence below so the first paint is already
-// themed. Changing THEMES here means changing that guard too (and the
-// <option> list in the DISPLAY settings-card).
+// KEEP IN SYNC: two inline pre-paint guards stamp data-theme BEFORE this
+// module loads, so the first paint is already themed - the <head> script of
+// web/index.html and its copy in web/ops.html. Each duplicates THEMES,
+// DEFAULT_THEME, THEME_KEY and the precedence below, and reads ?theme= with
+// the same `new URLSearchParams(location.search).get("theme")` expression.
+// Changing any of those here means changing both guards too (and the <option>
+// list in the DISPLAY settings-card). Pinned by web/js/lib/theme.test.mjs (it
+// runs both guards against this module on one corpus) and by the drift tests
+// in tests/snapshot_panels/test_settings_theme_picker.py and
+// tests/snapshot_panels/test_ops_page_state_text_contrast.py.
 
 // hextech FIRST: it is the base palette (base.css :root owns the gold Hextech
 // tokens) and is represented by the ABSENCE of the data-theme attribute.
+// Frozen: every check below is a membership test against this array, so an
+// importer that pushed onto it would silently widen the whitelist.
 export const THEMES = ["hextech", "terminal", "ember", "bloodmoon", "moonlit", "arcane"];
+Object.freeze(THEMES);
 
 // Operator-chosen default (2026-07-22).
 export const DEFAULT_THEME = "arcane";
@@ -50,11 +59,23 @@ export function saveTheme(name) {
   } catch (_) {}
 }
 
-/** Whitelisted ?theme= override, or null when absent / not whitelisted. */
+/**
+ * Whitelisted ?theme= override, or null when absent / not whitelisted.
+ *
+ * The WHOLE value of the first theme= parameter, percent-decoded, must be a
+ * whitelisted name: "?theme=terminal2" or "?theme=ember-old" is null, never
+ * the whitelisted prefix (the old letters-only regex read took "terminal" /
+ * "ember" out of them, S144-T-1266). A realm with no `location`
+ * reads as no override.
+ */
 export function queryTheme() {
-  const m = String(location.search || "").match(/[?&]theme=([A-Za-z]+)/);
-  if (!m) return null;
-  return THEMES.includes(m[1]) ? m[1] : null;
+  let v = null;
+  try {
+    v = new URLSearchParams(location.search).get("theme");
+  } catch (_) {
+    return null;
+  }
+  return THEMES.includes(v) ? v : null;
 }
 
 /** Precedence: ?theme= (session only) > stored preference > default. */
