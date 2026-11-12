@@ -81,12 +81,33 @@ _KEY_PREFIX = "RGAPI-"
 _KEY_LOCK = threading.Lock()
 _KEY_CACHE: Optional[str] = None
 _KEY_WARNED_MISSING = False
+# S144-Q-231 (S144-R-34 (c)): the failure kind last WARNED for each key file
+# ("main" / "tft" -> "read" / "prefix"). Only a good key is cached, so while a
+# file is unreadable or lacks the prefix EVERY Riot call re-enters the read;
+# without this each one logged the same WARNING again. A repeat of the same
+# kind is silent; a different kind, or `reload_api_key()`, warns again. The
+# missing-file path keeps its own `_KEY_WARNED_MISSING` flag; the two are
+# cleared against each other so every change of state is reported once.
+# Guarded by _KEY_LOCK (both resolvers write it under the lock).
+_KEY_WARN_STATE: dict[str, str] = {}
 
 # s134: TFT-entitled key (see the module docstring). Read lazily, cached like
 # the main key, cleared by `reload_api_key`. Never logged, never fingerprinted
 # anywhere but `_key_fingerprint` (which already truncates a sha256).
 _TFT_API_KEY_FILE = _PROJECT_ROOT / "API-Key-Riot-TFT.txt"
 _TFT_KEY_CACHE: Optional[str] = None
+
+
+def _warn_key_once(file_tag: str, kind: str, msg: str, *args: object) -> None:
+    """WARN `msg` unless `kind` is already the last warned kind for `file_tag`.
+
+    Caller holds `_KEY_LOCK`.
+    """
+    if _KEY_WARN_STATE.get(file_tag) == kind:
+        return
+    _KEY_WARN_STATE[file_tag] = kind
+    log.warning(msg, *args)
+
 
 # Per-THREAD key override set by `tft_key_scope()`. Thread-local for the same
 # reason `OutcomeScope` is: this module has concurrent callers (the team-context
@@ -106,7 +127,8 @@ def _get_api_key() -> Optional[str]:
 
     Returns the key string or None when:
       - file doesn't exist (logged once at WARNING)
-      - file exists but is empty / wrong format (logged + cache cleared)
+      - file can't be read, or is empty / wrong format (logged once per
+        change of failure kind, cache cleared; S144-Q-231)
 
     RM-512 (adjudicated 2026-10-03): the `RIOT_API_KEY` environment variable
     is DELIBERATELY NOT READ - neither first nor as a fallback - unlike the
@@ -135,19 +157,25 @@ def _get_api_key() -> Optional[str]:
                     _API_KEY_FILE,
                 )
                 _KEY_WARNED_MISSING = True
+            # A file that later reappears broken is a new state: report it.
+            _KEY_WARN_STATE.pop("main", None)
             return None
         try:
             raw = _API_KEY_FILE.read_text(encoding="utf-8").strip()
         # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
         except (OSError, UnicodeDecodeError) as exc:
-            log.warning("riot_api: read %s failed: %s", _API_KEY_FILE, exc)
+            _KEY_WARNED_MISSING = False
+            _warn_key_once("main", "read", "riot_api: read %s failed: %s",
+                           _API_KEY_FILE, exc)
             return None
         # Strip surrounding quotes operators sometimes paste in.
         if (raw.startswith('"') and raw.endswith('"')) or (
                 raw.startswith("'") and raw.endswith("'")):
             raw = raw[1:-1].strip()
         if not raw or not raw.startswith(_KEY_PREFIX):
-            log.warning(
+            _KEY_WARNED_MISSING = False
+            _warn_key_once(
+                "main", "prefix",
                 "riot_api: key file %s missing %s prefix; clearing cache.",
                 _API_KEY_FILE, _KEY_PREFIX,
             )
@@ -182,6 +210,7 @@ def reload_api_key() -> None:
         _KEY_CACHE = None
         _KEY_WARNED_MISSING = False
         _TFT_KEY_CACHE = None
+        _KEY_WARN_STATE.clear()
 
 
 def _get_tft_api_key() -> Optional[str]:
@@ -189,25 +218,29 @@ def _get_tft_api_key() -> Optional[str]:
 
     Same parse rules as `_get_api_key` (surrounding quotes stripped, `RGAPI-`
     prefix required). Absent is the NORMAL case today and is not logged:
-    `tft_key_scope` then leaves the main key active.
+    `tft_key_scope` then leaves the main key active. An unreadable or
+    unprefixed file warns once per change of failure kind (S144-Q-231).
     """
     global _TFT_KEY_CACHE
     with _KEY_LOCK:
         if _TFT_KEY_CACHE is not None:
             return _TFT_KEY_CACHE
         if not _TFT_API_KEY_FILE.exists():
+            _KEY_WARN_STATE.pop("tft", None)
             return None
         try:
             raw = _TFT_API_KEY_FILE.read_text(encoding="utf-8").strip()
         except (OSError, UnicodeDecodeError) as exc:
-            log.warning("riot_api: read %s failed: %s", _TFT_API_KEY_FILE.name, exc)
+            _warn_key_once("tft", "read", "riot_api: read %s failed: %s",
+                           _TFT_API_KEY_FILE.name, exc)
             return None
         if (raw.startswith('"') and raw.endswith('"')) or (
                 raw.startswith("'") and raw.endswith("'")):
             raw = raw[1:-1].strip()
         if not raw.startswith(_KEY_PREFIX):
-            log.warning("riot_api: %s missing %s prefix; ignored.",
-                        _TFT_API_KEY_FILE.name, _KEY_PREFIX)
+            _warn_key_once("tft", "prefix",
+                           "riot_api: %s missing %s prefix; ignored.",
+                           _TFT_API_KEY_FILE.name, _KEY_PREFIX)
             return None
         _TFT_KEY_CACHE = raw
         return raw

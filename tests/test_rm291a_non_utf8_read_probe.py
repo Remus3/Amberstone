@@ -262,6 +262,9 @@ def _drive_riot_api_key(tmp_path, mp):
     mp.setattr(m, "_API_KEY_FILE", _plant(tmp_path / "API-Key-Riot.txt"))
     mp.setattr(m, "_KEY_CACHE", None)
     mp.setattr(m, "_KEY_WARNED_MISSING", False)
+    # S144-Q-231: a fresh once-per-kind warn state, restored afterwards, so
+    # this probe's "read" warning never silences a later test's.
+    mp.setattr(m, "_KEY_WARN_STATE", {})
     m._get_api_key()
 
 

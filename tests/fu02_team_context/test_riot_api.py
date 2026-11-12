@@ -122,6 +122,7 @@ class TestKeyResolver(unittest.TestCase):
         # exactly once per case.
         RA._KEY_CACHE = None
         RA._KEY_WARNED_MISSING = False
+        RA._KEY_WARN_STATE.clear()  # S144-Q-231: once-per-kind warn state
         # Point the file path at a temp dir so we can flip presence.
         self._tmp = tempfile.TemporaryDirectory()
         self._stash_path = RA._API_KEY_FILE
@@ -131,6 +132,7 @@ class TestKeyResolver(unittest.TestCase):
         RA._API_KEY_FILE = self._stash_path
         RA._KEY_CACHE = None
         RA._KEY_WARNED_MISSING = False
+        RA._KEY_WARN_STATE.clear()
         self._tmp.cleanup()
 
     def test_missing_file_returns_none_and_warns_once(self):
