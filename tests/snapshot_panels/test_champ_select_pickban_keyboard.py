@@ -26,7 +26,8 @@ Contract pinned here:
     not re-send;
   - a keyboard-focused cell draws the one system ring INSET (the RM-971 /
     RM-1137 chooser precedent - the cell clips its own overflow), and a
-    chosen cell keeps its outer pick / ban ring under it;
+    chosen cell keeps its pick / ban ring under it, an inset 4 px ring
+    since S144-U-339 (an outer ring was cut by the card body's clip);
   - focus survives a champ select repaint (same champion, new node), and
     a repaint never steals focus that was elsewhere.
 """
@@ -292,7 +293,7 @@ def test_focused_cell_draws_the_inset_ring(mock_server, pw_browser):
         chosen = page.evaluate(_ACTIVE)
         good = page.evaluate(
             "() => { const p = document.createElement('div');"
-            " p.style.boxShadow = '0 0 0 2px var(--bad)';"
+            " p.style.boxShadow = 'inset 0 0 0 4px var(--bad)';"
             " document.body.appendChild(p);"
             " const s = getComputedStyle(p).boxShadow; p.remove(); return s; }"
         )

@@ -1020,16 +1020,23 @@
 .csv-pb168-cell.is-clickable:hover { transform: translateY(-1px); }
 .csv-pb168-cell.csv-pb168-pick.is-clickable:hover { border-color: var(--good); }
 .csv-pb168-cell.csv-pb168-ban.is-clickable:hover  { border-color: var(--bad); }
-.csv-pb168-cell.csv-pb168-pick.is-selected { border-color: var(--good); box-shadow: 0 0 0 2px var(--good); }
-.csv-pb168-cell.csv-pb168-ban.is-selected  { border-color: var(--bad); box-shadow: 0 0 0 2px var(--bad); }
+/* S144-U-339: the chosen ring is drawn INSET. The cells sit flush on an
+ * overflow clip (every pick cell's bottom, the first cell's left and the
+ * last cell's right in both rows), which cut an outer 2 px ring to two or
+ * three sides.
+ * Inside the cell's own border box nothing can clip it. Pinned by
+ * tests/snapshot_panels/test_champ_select_pickban_selected_ring.py. */
+.csv-pb168-cell.csv-pb168-pick.is-selected { border-color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
+.csv-pb168-cell.csv-pb168-ban.is-selected  { border-color: var(--bad); box-shadow: inset 0 0 0 2px var(--bad); }
 /* S144-U-320: a clickable cell is a keyboard button (role=button,
  * tabindex=0). Its focus ring is the one system ring drawn INSET (the
  * RM-971 / RM-1137 chooser precedent: the cell clips its own overflow),
- * and a chosen cell keeps its outer pick / ban ring under the focus ring.
+ * and a chosen cell keeps its pick / ban ring under the focus ring - an
+ * inset 4 px ring (S144-U-339), so 2 px of it shows inside the focus ring.
  * Pinned by tests/snapshot_panels/test_champ_select_pickban_keyboard.py. */
 .csv-pb168-cell.is-clickable:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
-.csv-pb168-cell.csv-pb168-pick.is-selected:focus-visible { box-shadow: inset var(--focus-ring), 0 0 0 2px var(--good); }
-.csv-pb168-cell.csv-pb168-ban.is-selected:focus-visible  { box-shadow: inset var(--focus-ring), 0 0 0 2px var(--bad); }
+.csv-pb168-cell.csv-pb168-pick.is-selected:focus-visible { box-shadow: inset var(--focus-ring), inset 0 0 0 4px var(--good); }
+.csv-pb168-cell.csv-pb168-ban.is-selected:focus-visible  { box-shadow: inset var(--focus-ring), inset 0 0 0 4px var(--bad); }
 /* Source-tag pill (TOP / #2 / #3 / LAST for picks; CTR / STRUGGLE for bans). */
 .csv-pb168-tag {
   position: absolute;
