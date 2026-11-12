@@ -6518,7 +6518,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           // so the tag is keyboard-reachable; the inner span carries the
           // ellipsis so the button can stay overflow:visible for its overlay.
           `<button type="button" class="lv-top8-cell lv-top8-tag" data-action="edit-tag" data-idx="${i}" title="Click to edit tag" aria-label="${escapeHtml(tagLabel)}"><span class="lv-top8-tag-text">${escapeHtml(tag)}</span></button>` +
-          `<span class="lv-top8-dot ${dotCls}" title="${dotTitle}"></span>` +
+          // S144-U-354: the dot is the row's only online / offline word, so
+          // it is a named image (the title alone left it out of the tree).
+          `<span class="lv-top8-dot ${dotCls}" role="img" aria-label="${dotTitle}" title="${dotTitle}"></span>` +
           `<button type="button" class="lv-member-action" data-action="invite" data-idx="${i}" title="Invite to lobby" aria-label="Invite ${escapeHtml(name)} to lobby">&#x2795;</button>` +
           '<span class="lv-top8-reorder">' +
             `<button type="button" class="lv-top8-reorder-btn" data-action="up"   data-idx="${i}" ${i === 0 ? "disabled" : ""} title="Move up" aria-label="Move ${escapeHtml(name)} up">&#x25B2;</button>` +
@@ -6534,7 +6536,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           '<span class="lv-top8-cell">-</span>' +
           '<span class="lv-top8-cell">-</span>' +
           '<span class="lv-top8-cell">-</span>' +
-          '<span class="lv-top8-dot lv-top8-dot-off" title="Empty slot"></span>' +
+          '<span class="lv-top8-dot lv-top8-dot-off" role="img" aria-label="Empty slot" title="Empty slot"></span>' +
           '<span class="lv-top8-spacer-reorder"></span>' +
           '<span class="lv-top8-spacer-reorder"></span>' +
           '<span class="lv-top8-spacer-remove"></span>'
