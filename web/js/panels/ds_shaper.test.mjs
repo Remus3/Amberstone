@@ -123,6 +123,7 @@ const {
   renderShaperStrip,
   resetShaper,
   computeShaperQuery,
+  shaperStepText,
   _shaperState,
 } = await import("./ds_shaper.js");
 
@@ -253,4 +254,31 @@ test("each stepper names its direction and its spelled-out axis (S144-U-348)", (
   );
   // The glyphs stay the visible text.
   assert.deepStrictEqual(btns.map((b) => b.textContent), ["-", "+", "-", "+", "-", "+"]);
+});
+
+test("shaperStepText: level, bound and stopped-press sentences (S144-U-358)", () => {
+  assert.strictEqual(shaperStepText("damage", 0, 1), "Damage 1");
+  assert.strictEqual(shaperStepText("damage", 1, 2), "Damage 2, maximum");
+  assert.strictEqual(shaperStepText("damage", 2, 2), "Damage already at maximum, 2");
+  assert.strictEqual(shaperStepText("utility", -1, -2), "Utility -2, minimum");
+  assert.strictEqual(shaperStepText("utility", -2, -2), "Utility already at minimum, -2");
+  assert.strictEqual(shaperStepText("survivability", 1, 0), "Survivability 0");
+});
+
+test("one status region per strip, empty at render, written per press (S144-U-358)", () => {
+  resetShaper();
+  const row = newRow();
+  renderShaperStrip(row, "Jinx", "sr");
+  const regions = row.querySelectorAll(".bm-shaper-status");
+  assert.strictEqual(regions.length, 1, "one region for the strip");
+  const st = regions[0];
+  assert.strictEqual(st.getAttribute("role"), "status");
+  assert.strictEqual(st.getAttribute("aria-live"), "polite");
+  assert.strictEqual(st.getAttribute("aria-atomic"), "true");
+  assert.strictEqual(st.textContent, "", "a render announces nothing");
+  const axes = row.querySelectorAll(".bm-shaper-axis");
+  axes[0].querySelectorAll(".bm-shaper-btn")[1].click();
+  assert.strictEqual(st.textContent, "Damage 1");
+  axes[2].querySelectorAll(".bm-shaper-btn")[0].click();
+  assert.strictEqual(st.textContent, "Utility -1");
 });

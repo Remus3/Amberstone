@@ -82,6 +82,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* S144-U-358: the strip's live region (role="status") is read, never seen -
+   a 1px clipped box out of flow, so it takes no flex slot and no gap. */
+.bm-shaper-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .bm-shaper-out {
   display: flex;
   flex-direction: column;

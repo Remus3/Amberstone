@@ -120,11 +120,27 @@ function _refresh(champion, mode, outEl) {
   }, _DEBOUNCE_MS);
 }
 
+// PURE. The sentence the strip's status region carries after one press
+// (S144-U-358). `before` / `after` are the knob values around the press. A
+// press that moves the level reads "<Axis> <n>", plus ", maximum" /
+// ", minimum" when it lands on the bound; a press the clamp stops reads
+// "<Axis> already at maximum, <n>" so the stopped press is not silent.
+export function shaperStepText(field, before, after) {
+  const f = String(field || '');
+  const axis = f.charAt(0).toUpperCase() + f.slice(1);
+  const bound = (after >= KNOB_MAX) ? 'maximum' : ((after <= KNOB_MIN) ? 'minimum' : '');
+  if (after === before) {
+    return bound ? axis + ' already at ' + bound + ', ' + after : axis + ' ' + after;
+  }
+  return axis + ' ' + after + (bound ? ', ' + bound : '');
+}
+
 // Build one axis block: label, minus button, value, plus button. Wires the
 // clamp + refresh handlers. stopPropagation mirrors the active_match.js meta
 // strip so the overlay ACTIVE-mode click/contextmenu dismiss handler does not
-// fire on a knob press.
-function _buildAxis(ax, champion, mode, outEl) {
+// fire on a knob press. statusEl is the strip's one live region (S144-U-358):
+// each press writes its sentence there, never into a per-axis region.
+function _buildAxis(ax, champion, mode, outEl, statusEl) {
   const wrap = document.createElement('div');
   wrap.className = 'bm-shaper-axis';
   wrap.dataset.axis = ax.field;
@@ -153,17 +169,20 @@ function _buildAxis(ax, champion, mode, outEl) {
   plus.textContent = '+';
   plus.setAttribute('aria-label', 'Increase ' + ax.field);
 
+  const step = (delta) => {
+    const before = _S[ax.field];
+    _S[ax.field] = _clampKnob(before + delta);
+    val.textContent = String(_S[ax.field]);
+    if (statusEl) statusEl.textContent = shaperStepText(ax.field, before, _S[ax.field]);
+    _refresh(champion, mode, outEl);
+  };
   minus.addEventListener('click', (e) => {
     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-    _S[ax.field] = _clampKnob(_S[ax.field] - 1);
-    val.textContent = String(_S[ax.field]);
-    _refresh(champion, mode, outEl);
+    step(-1);
   });
   plus.addEventListener('click', (e) => {
     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-    _S[ax.field] = _clampKnob(_S[ax.field] + 1);
-    val.textContent = String(_S[ax.field]);
-    _refresh(champion, mode, outEl);
+    step(1);
   });
 
   counter.appendChild(minus);
@@ -214,9 +233,19 @@ export function renderShaperStrip(rowEl, champion, mode) {
   const out = document.createElement('div');
   out.className = 'bm-shaper-out';
 
+  // S144-U-358: one polite, atomic, visually hidden status region for the
+  // whole strip. It starts empty, so a (re)render announces nothing; a press
+  // writes one sentence ("Damage 1"). The preview lines in `out` stay silent.
+  const status = document.createElement('span');
+  status.className = 'bm-shaper-status';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  status.setAttribute('aria-atomic', 'true');
+
   AXES.forEach((ax) => {
-    strip.appendChild(_buildAxis(ax, champion, mode, out));
+    strip.appendChild(_buildAxis(ax, champion, mode, out, status));
   });
+  strip.appendChild(status);
 
   rowEl.appendChild(strip);
   rowEl.appendChild(out);
