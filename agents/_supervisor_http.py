@@ -83,6 +83,10 @@ def public_last_error(raw: object) -> str | None:
 # must still go out (see _QuietHandler._send_error).
 _UNPRINTABLE_CAUSE = "<unprintable exception>"
 
+# S144-Q-225: the fixed reply for an exception a route lets out (the
+# ``_guarded_dispatch`` 500); the cause goes to the supervisor log only.
+_HANDLER_FAILED_ERROR = "internal error - see supervisor log"
+
 
 class _BadJsonBody(ValueError):
     """A request body the routes cannot use; ``public_msg`` is wire-safe."""
@@ -201,7 +205,69 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
                 return True
         return False
 
+    # S144-Q-225: set by send_response, so the dispatch guard can tell a route
+    # that failed BEFORE it replied (answer 500) from one that failed after its
+    # status line went out (write nothing: a second status line would corrupt
+    # the first reply). Reset at the start of every guarded dispatch because a
+    # keep-alive connection reuses this instance.
+    _reply_started = False
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        self._reply_started = True
+        super().send_response(code, message)
+
+    def _guarded_dispatch(self, route: Any) -> None:
+        """Run one request's routing; an exception it lets out never closes
+        the socket with no reply (S144-Q-225, S144-R-36).
+
+        Measured before: ``do_GET`` / ``do_POST`` had no try, so a raising
+        handler unwound into socketserver, whose default ``handle_error``
+        printed the traceback to stderr (nothing under pythonw, never the
+        supervisor log) and closed the connection with no HTTP reply - the
+        :8888 proxy then reported a dead supervisor. The :8888 twin is
+        ``dashboard._handler.Handler._guarded_dispatch`` (RM-1288).
+
+        The reply is ``_send_error``'s fixed 500 line; one warning names the
+        method, the path (no query) and the cause, scrubbed. A route that
+        already sent its status line gets nothing more. A client that went
+        away (``ConnectionError``) is not answered and logs at debug only.
+        The connection is closed after any failure: a route that died
+        part-way leaves the request stream in an unknown state.
+        """
+        self._reply_started = False
+        try:
+            route()
+        except Exception as exc:  # noqa: BLE001 - the dispatch boundary
+            self.close_connection = True
+            path = _scrub_log(str(self.path).split("?", 1)[0])
+            kind = _scrub_log(type(exc).__name__)
+            if isinstance(exc, ConnectionError):
+                log.debug("web %s %s: client went away: %s",
+                          self.command, path, kind)
+                return
+            try:
+                cause = f"{kind}: {_scrub_log(str(exc))}"
+            except Exception:  # noqa: BLE001 - never cost the reply
+                cause = f"{kind}: {_UNPRINTABLE_CAUSE}"
+            log.warning("web %s %s: uncaught handler failure peer=%s "
+                        "started=%s: %s", self.command, path,
+                        self.address_string(), self._reply_started, cause)
+            if not self._reply_started:
+                try:
+                    self._send_error(500, _HANDLER_FAILED_ERROR)
+                except Exception:  # noqa: BLE001 - the client may be gone
+                    pass
+
     def do_GET(self) -> None:
+        self._guarded_dispatch(self._route_get)
+
+    def do_HEAD(self) -> None:
+        self._guarded_dispatch(self._route_head)
+
+    def do_POST(self) -> None:
+        self._guarded_dispatch(self._route_post)
+
+    def _route_get(self) -> None:
         if self._is_forbidden(self.path):
             self.send_error(403, "Forbidden")
             return None
@@ -239,14 +305,14 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
             return self._handle_locked_champion()
         return super().do_GET()
 
-    def do_HEAD(self) -> None:
+    def _route_head(self) -> None:
         if self._is_forbidden(self.path):
             self.send_error(403, "Forbidden")
             return None
-        # Route /api/* HEAD through do_GET. Handlers check
+        # Route /api/* HEAD through the GET routing. Handlers check
         # ``self.command == "HEAD"`` and skip body writes per RFC 7231.
         if self.path.startswith("/api/"):
-            return self.do_GET()
+            return self._route_get()
         return super().do_HEAD()
 
     def _rejects_chunked(self) -> bool:
@@ -268,7 +334,7 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
         values = self.headers.get_all("Transfer-Encoding") or []
         return "chunked" in ",".join(values).lower()
 
-    def do_POST(self) -> None:
+    def _route_post(self) -> None:
         # RM-753: every POST here changes state (task dispatch, LLM spawn,
         # analysis, task completion), and a cross-site simple POST
         # (text/plain, no preflight) from any page open in a browser on this
