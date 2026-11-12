@@ -523,7 +523,11 @@ footer .prefs-chip:hover { color: var(--text); }
   position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
   background: var(--gold-soft); color: var(--clock);
   border: 1px solid var(--clock); border-radius: var(--radius-sm);
-  padding: 8px 14px; z-index: 9050;
+  /* S144-U-349: the banner is a .header-row-1 child, so that row's
+   * `> * { height: 43px }` pinned it shorter than its --hit-min buttons;
+   * height: auto + 4px vertical padding (was 8px) grows it 43px -> 52px. */
+  height: auto;
+  padding: 4px 14px; z-index: 9050;
   display: flex; align-items: center; gap: 12px;
   font-size: 14px; font-weight: 700;
   box-shadow: 0 4px 16px rgba(0,0,0,0.4);
@@ -536,10 +540,18 @@ footer .prefs-chip:hover { color: var(--text); }
   border: none; border-radius: 4px; padding: 4px 10px;
   font-size: 13px; font-weight: 800; letter-spacing: 0.06em;
   cursor: pointer; text-transform: uppercase;
+  min-height: var(--hit-min);
 }
 .view-banner-dismiss {
   background: transparent; border: none; color: var(--text-faint);
   font-size: 19px; cursor: pointer; padding: 0 4px;
+  min-width: var(--hit-min); min-height: var(--hit-min);
+}
+/* S144-U-349: the house focus ring (RM-1210), offset 1px so its 3px
+ * reach stays inside the banner's 4px padding and 12px button gap. */
+.view-banner-accept:focus-visible,
+.view-banner-dismiss:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
 }
 @keyframes bannerSlide {
   from { transform: translate(-50%, -20px); opacity: 0; }
