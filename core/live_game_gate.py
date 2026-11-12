@@ -16,20 +16,39 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+import time
 from pathlib import Path
 
 log = logging.getLogger("rc.live_game_gate")
 
-# Project root is one level above core/.
-_APP_DIR = Path(__file__).parent.parent
+_APP_DIR = Path(__file__).parent.parent  # the project root, one level above core/
 HEALTH_PATH: Path = _APP_DIR / "ops" / "runtime" / "health.json"
 
-# Any of these on health means a game is actually running. brawl_mode is
-# included even though resolve_mode_key does not test it: the brawl coach is
-# live-reachable (URF / ARURF / ONEFORALL / GAMEMODEX / NEXUSBLITZ route to
-# MODE_BRAWL in core/game_snapshot.py) and issues live Haiku calls.
+# Any of these on health means a game is actually running. brawl_mode is included even
+# though resolve_mode_key does not test it: the brawl coach is live-reachable (URF / ARURF /
+# ONEFORALL / GAMEMODEX / NEXUSBLITZ route to MODE_BRAWL in core/game_snapshot.py) and calls Haiku.
 LIVE_GAME_FLAGS = ("has_game", "aram_mode", "arena_mode", "tft_mode",
                    "brawl_mode")
+
+# A seam so tests can make the retry instant without faking ``time`` itself.
+_sleep = time.sleep
+
+# S144-T-1259: back-off before each re-read of health.json after a
+# PermissionError. On Windows a reader that opens the file while the health
+# writer os.replace()s it gets WinError 5 (measured; ops/rc_supervisor.py and
+# dashboard/_context.read_json_checked record the same window). Two retries,
+# 40 ms worst case, then the read counts as failed. Only PermissionError is
+# retried: a missing file is the normal "RC not running" state and must not
+# cost every caller a sleep.
+_RETRY_SLEEPS_S = (0.01, 0.03)
+
+# S144-T-1260: the failure kind (exception class name) last logged at
+# WARNING, or None after a good read. One WARNING per change of kind, DEBUG
+# for the repeats, so a voice path that asks per utterance cannot flood the
+# log while a broken gate is still visible in it.
+_last_failure: str | None = None
+_failure_lock = threading.Lock()
 
 
 def is_live_game(health: dict | None, preflip_active: bool = False) -> bool:
@@ -50,9 +69,33 @@ def is_live_game(health: dict | None, preflip_active: bool = False) -> bool:
     return any(bool(health.get(f)) for f in LIVE_GAME_FLAGS)
 
 
-def _read_health() -> dict | None:
-    """Read ops/runtime/health.json, or None when it is unreadable."""
-    return json.loads(HEALTH_PATH.read_text(encoding="utf-8"))
+def _read_bytes(path: Path) -> bytes:
+    """``path.read_bytes()``, re-tried on PermissionError (S144-T-1259)."""
+    for delay in _RETRY_SLEEPS_S:
+        try:
+            return path.read_bytes()
+        except PermissionError:
+            _sleep(delay)
+    return path.read_bytes()
+
+
+def _read_health() -> object:
+    """Parse ops/runtime/health.json and return whatever JSON it holds.
+
+    RAISES when the file cannot be read or parsed (OSError, ValueError -
+    which covers UnicodeDecodeError and JSONDecodeError - or RecursionError
+    for JSON nested past the stack); ``live_game_now`` owns the fail-safe.
+    A non-dict document is returned as is and ``is_live_game`` answers False
+    for it.
+
+    S144-T-1258: decoded as utf-8-sig, the same policy as the served
+    envelope's reader (dashboard._context.read_json, RM-1962). With plain
+    utf-8 a BOM-prefixed file raised here, so live_game_now answered "no
+    game" (voice spoke, the TFT engine advised) while the envelope read the
+    same file as live and suppressed - the two readers this module exists to
+    keep in step.
+    """
+    return json.loads(_read_bytes(HEALTH_PATH).decode("utf-8-sig"))
 
 
 def live_game_now() -> bool:
@@ -65,9 +108,29 @@ def live_game_now() -> bool:
     and post-game surfaces the first time the file went away. The compliance
     guarantee rests on the producer-side suppression, which reads the health
     dict it already holds.
+
+    Failing open is a real loss of the gate for these callers, so a failed
+    read is logged at WARNING once per failure kind (S144-T-1260; it was
+    DEBUG only, which RC's file log drops) and at DEBUG while it repeats.
+    The catch stays broad on purpose: ``speak()`` and the TFT route call
+    this unguarded and the contract is that it never raises.
     """
+    global _last_failure
     try:
-        return is_live_game(_read_health())
-    except Exception:
-        log.debug("live_game_now: health read failed", exc_info=True)
+        live = is_live_game(_read_health())
+    except Exception as exc:
+        kind = type(exc).__name__
+        with _failure_lock:
+            first = kind != _last_failure
+            _last_failure = kind
+        if first:
+            log.warning("live_game_now: health.json unreadable (%s); answering"
+                        " no game, so callers without an envelope are not"
+                        " gated until it reads again", kind, exc_info=True)
+        else:
+            log.debug("live_game_now: health read failed (%s)", kind,
+                      exc_info=True)
         return False
+    with _failure_lock:
+        _last_failure = None
+    return live
