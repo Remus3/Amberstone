@@ -92,9 +92,12 @@ DEFAULT_CRIT_BONUS = 0.75
 # the shared canonical split (``_melee_ranged.MELEE_RANGED_ATTACKRANGE_SPLIT``);
 # dps already carried the correct value (350) before RM-123 unified the four
 # sites onto it. Champions in the 250 < ar <= 350 band are Rakan (300, melee),
-# Lillia (325, melee), Urgot (350, ranged). Consumed only when
-# compute_dps(apply_melee_aa_gate=True); default-OFF the value is never read.
-# See ops/audit/ds_cross_eval/TIER2_REPORT.md (B1).
+# Lillia (325, melee), Urgot (350, ranged). compute_dps reads it on every call
+# to set CallContext.is_melee, but the result moves output only behind a
+# default-OFF flag: apply_melee_aa_gate (B1, the ranged_only proc skip),
+# assume_passive_reflect (G2-12, the reflect exposure factor) and
+# assume_takedown (RM-808 (a), Hubris Eminence's melee / ranged arm, which
+# reads this ceiling directly). See ops/audit/ds_cross_eval/TIER2_REPORT.md (B1).
 MELEE_RANGE_CEILING = MELEE_RANGED_ATTACKRANGE_SPLIT
 
 EARLY_LEVEL_MAX = 6

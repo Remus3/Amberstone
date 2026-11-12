@@ -138,11 +138,13 @@ class CallContext:
     target_current_hp_pct: float = 1.0
     # B1 (1.141.0): the wielder's auto-attack is MELEE (attackrange <
     # dps.MELEE_RANGE_CEILING). Engine-derived in compute_dps from the champion
-    # record's attackrange. Consumed by ``_periodic_proc_dps`` /
-    # ``_per_attack_proc_damage`` ONLY when ``apply_melee_aa_gate=True`` to skip
-    # a ``PeriodicProc.ranged_only`` proc (Runaan's bolts fire on ranged basics
-    # only). Default False -> the gate is a no-op and every existing caller is
-    # byte-identical. Appended at the END per the repo dataclass convention.
+    # record's attackrange. Consumed only behind a default-OFF compute_dps
+    # flag: by ``_periodic_proc_dps`` / ``_per_attack_proc_damage`` when
+    # ``apply_melee_aa_gate=True`` to skip a ``PeriodicProc.ranged_only`` proc
+    # (Runaan's bolts fire on ranged basics only), and by the G2-12 reflect
+    # exposure factor when ``assume_passive_reflect=True``. Both flags default
+    # False, so every existing caller is byte-identical. Appended at the END per
+    # the repo dataclass convention.
     is_melee: bool = False
 
 
