@@ -1596,6 +1596,17 @@ function _tftNum(v) {
   return (v === null || v === undefined || v === "") ? "-" : String(v);
 }
 
+// S144-U-381: "<name>, <n> unit(s), active|inactive" for a trait whose state
+// is known (t.active true / false); the visible name comes first. A unit
+// count that is absent or not a number is left out rather than read as "-".
+function _tftTraitLabel(t) {
+  const bits = [String(t.name || t.id || "?")];
+  const n = (t.units === null || t.units === undefined || t.units === "") ? NaN : Number(t.units);
+  if (Number.isFinite(n)) bits.push(`${n} ${n === 1 ? "unit" : "units"}`);
+  bits.push(t.active ? "active" : "inactive");
+  return bits.join(", ");
+}
+
 // RM-952: an eog-only record carries set_number null and set_core_name
 // "TFTSet18" (measured), so read the number out of the client token rather
 // than print it. A core name with no set number still shows as given.
@@ -1675,7 +1686,7 @@ function _renderTftLastMatch(data) {
     </section>
     <section class="lm-tft-section">
       <h3>${tiersKnown ? "Traits" : "Traits (unit counts)"}</h3>
-      <ul class="lm-tft-traits">${traitsHtml}</ul>
+      <ul class="lm-tft-traits" data-list="traits">${traitsHtml}</ul>
     </section>
     <section class="lm-tft-section">
       <h3>Augments</h3>
@@ -1689,6 +1700,18 @@ function _renderTftLastMatch(data) {
       <h3>Lobby</h3>
       <ul class="lm-tft-lobby">${lobbyRows || '<li class="lm-tft-note">no lobby recorded</li>'}</ul>
     </section>`;
+  // S144-U-381: a trait's active / inactive state is drawn only as style
+  // (accent border vs faint text), so a chip whose state is known names it
+  // in words, for a screen reader (aria-label) and on hover (title). Set on
+  // the DOM, so no attribute text passes through the markup template.
+  const chips = host.querySelectorAll('[data-list="traits"] > .lm-tft-trait');
+  chips.forEach((li, i) => {
+    const t = traits[i];
+    if (!t || (t.active !== true && t.active !== false)) return;
+    const label = _tftTraitLabel(t);
+    li.setAttribute("aria-label", label);
+    li.title = label;
+  });
 }
 
 function _setEmptyState(errMsg) {
