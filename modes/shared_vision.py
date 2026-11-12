@@ -440,7 +440,7 @@ class GameVisionReader:
                     )
             except Exception:  # noqa: BLE001
                 pass
-            raw = re.sub(r'^```(?:json)?', '', raw).strip().strip('`')
+            raw = re.sub(r"^```(?:json)?", "", raw).strip().strip("`")
             return json.loads(raw)
         except json.JSONDecodeError as exc:
             logger.warning("Vision JSON parse failed: %s", exc)

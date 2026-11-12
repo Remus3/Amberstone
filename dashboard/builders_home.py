@@ -453,7 +453,7 @@ def _home_tonight_pick(this_week: list) -> dict | None:
         "grade":    pick.get("best_grade"),
         "modes":    pick.get("modes") or [],
         "reason":   f"{pick.get('avg_kda', 0):.1f} KDA over {pick.get('games', 0)} game"
-                    + ("s" if (pick.get('games') or 0) != 1 else "")
+                    + ("s" if (pick.get("games") or 0) != 1 else "")
                     + " this week",
         "tips":     _home_pick_tips(pick),
     }

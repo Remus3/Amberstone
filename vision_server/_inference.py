@@ -331,7 +331,7 @@ def handle_vision(body: bytes) -> dict:
         _raw_txt = _first_text(resp)
         raw = _raw_txt.strip() if _raw_txt is not None else ""
         result = _parse_json(raw) if raw else None
-        tok = getattr(resp, 'usage', None)
+        tok = getattr(resp, "usage", None)
         tokens = (tok.input_tokens + tok.output_tokens) if tok else 0
         # AUDIT 2026-04-29 (gap B): feed cost_tracker.
         _record_to_cost_tracker(resp, model=model, purpose="vision_relay")
@@ -374,7 +374,7 @@ def handle_coach(body: bytes) -> dict:
             _record("coach", ms, ok=False)
             return {"error": "empty_response"}
         text = text.strip()
-        tok = getattr(resp, 'usage', None)
+        tok = getattr(resp, "usage", None)
         tokens = (tok.input_tokens + tok.output_tokens) if tok else 0
         # AUDIT 2026-04-29 (gap B): feed cost_tracker.
         _record_to_cost_tracker(resp, model=model, purpose="coach_relay")

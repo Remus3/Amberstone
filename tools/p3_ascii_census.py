@@ -25,18 +25,18 @@ import subprocess
 import sys
 
 ROOT = str(Path(__file__).absolute().parents[1])
-AUTH_EXT = {'.py', '.js', '.css', '.md', '.ps1', '.txt', '.xml', '.bat', '.cmd'}
-EXCL_PREFIX = ('docs/_archive/', 'data/',
-               'agents/agent6_auditor/reports/', 'agents/agent6_auditor/proposals/')
+AUTH_EXT = {".py", ".js", ".css", ".md", ".ps1", ".txt", ".xml", ".bat", ".cmd"}
+EXCL_PREFIX = ("docs/_archive/", "data/",
+               "agents/agent6_auditor/reports/", "agents/agent6_auditor/proposals/")
 
 
 def excluded(rel):
     fl = rel.lower()
     if fl.startswith(EXCL_PREFIX):
         return True
-    if '/_phase3_html/' in fl or fl.endswith('.log') or '.log.' in fl:
+    if "/_phase3_html/" in fl or fl.endswith(".log") or ".log." in fl:
         return True
-    return fl.endswith('api_surface.csv')
+    return fl.endswith("api_surface.csv")
 
 
 def tracked():
@@ -48,15 +48,15 @@ def tracked():
 
 def bucket_of(rel):
     fl = rel.lower()
-    if fl.startswith('agents/daemon_slayer/') and '/tests/' not in fl:
-        return 'ZZ_ds_engine(load-bearing-arrows)'
-    if fl.startswith(('agents/daemon_slayer/tests/', 'tests/')):
-        return 'ZZ_tests(swept_c16_c17)'
-    return fl.split('/')[0] if '/' in fl else 'ROOT'
+    if fl.startswith("agents/daemon_slayer/") and "/tests/" not in fl:
+        return "ZZ_ds_engine(load-bearing-arrows)"
+    if fl.startswith(("agents/daemon_slayer/tests/", "tests/")):
+        return "ZZ_tests(swept_c16_c17)"
+    return fl.split("/")[0] if "/" in fl else "ROOT"
 
 
 def main():
-    bom_only = '--bom' in sys.argv
+    bom_only = "--bom" in sys.argv
     files = tracked()
     buckets = collections.defaultdict(list)
     bom8, utf16, ps1_bom, ps1_nonascii = [], [], {}, set()
@@ -64,19 +64,19 @@ def main():
         ext = Path(rel).suffix.lower()
         if ext not in AUTH_EXT or excluded(rel):
             continue
-        with (Path(ROOT) / rel).open('rb') as fh:
+        with (Path(ROOT) / rel).open("rb") as fh:
             raw = fh.read()
-        if raw[:3] == b'\xef\xbb\xbf':
+        if raw[:3] == b"\xef\xbb\xbf":
             bom8.append(rel)
-        elif raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        elif raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
             utf16.append(rel)
         try:
-            txt = raw.decode('utf-8')
+            txt = raw.decode("utf-8")
         except UnicodeDecodeError:
-            txt = raw.decode('utf-8', 'replace')
-        cps = collections.Counter(f'U+{ord(c):04X}' for c in txt if ord(c) > 127)
-        if ext == '.ps1':
-            ps1_bom[rel] = raw[:3] == b'\xef\xbb\xbf'
+            txt = raw.decode("utf-8", "replace")
+        cps = collections.Counter(f"U+{ord(c):04X}" for c in txt if ord(c) > 127)
+        if ext == ".ps1":
+            ps1_bom[rel] = raw[:3] == b"\xef\xbb\xbf"
             if cps:
                 ps1_nonascii.add(rel)
         if cps:
@@ -85,7 +85,7 @@ def main():
     print("=== BOM markers ===")
     print("UTF-8 BOM:", len(bom8))
     for f in bom8:
-        tag = ' [.ps1 PROTECTIVE - keep]' if f.lower().endswith('.ps1') else ''
+        tag = " [.ps1 PROTECTIVE - keep]" if f.lower().endswith(".ps1") else ""
         print("  ", f, tag)
     print("UTF-16 (Task XML canonical - keep):", utf16)
     risk = sorted(f for f in ps1_nonascii if not ps1_bom.get(f))
@@ -96,7 +96,7 @@ def main():
     for grp in sorted(buckets):
         tot = sum(n for _, n, _ in buckets[grp])
         print(f"\n### {grp}  ({len(buckets[grp])} files, {tot} non-ASCII)")
-        if grp.startswith('ZZ_'):
+        if grp.startswith("ZZ_"):
             agg = collections.Counter()
             for _, _, cps in buckets[grp]:
                 agg.update(cps)

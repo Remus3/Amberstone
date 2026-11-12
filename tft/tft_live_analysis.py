@@ -204,7 +204,7 @@ def _ingested_names():
 _INGESTED_CHAMPIONS, _INGESTED_TRAITS = _ingested_names()
 _TFT_CHAMPIONS |= _INGESTED_CHAMPIONS
 _TFT_CHAMP_LOWER={c.lower() for c in _TFT_CHAMPIONS}
-_FAKE_AUGMENT_RE=re.compile(r'^augment\d*$',re.IGNORECASE)
+_FAKE_AUGMENT_RE=re.compile(r"^augment\d*$",re.IGNORECASE)
 _NOT_UNIT_LABELS={
     "reroll","buy xp","sell","level up","refresh","skip","lock","buy","xp","levelup",
     "longshot","quickstriker","vanquisher","disruptor","slayer","defender","demacia",
@@ -334,7 +334,7 @@ def _is_valid_unit(name):
     if not name or name=="empty": return False
     b=name.split()[0].lower()
     if b in _NOT_UNIT_LABELS: return False
-    if len(b)>1 and b[0]=='x' and b[1].isupper(): return False
+    if len(b)>1 and b[0]=="x" and b[1].isupper(): return False
     return len(b)>=2 and not (b.isupper() and len(b)>4)
 
 # NOT a cache_control candidate (item 286): static portion ~669 tok < the
@@ -753,7 +753,7 @@ class TftLiveAnalysis:
                 _araw=_first_text(_aresp)
             if not isinstance(_araw,str) or not _araw.strip():
                 logger.warning("Augment select: no usable text block in response"); return
-            raw=re.sub(r'\*{1,3}(.*?)\*{1,3}',r'\1',_araw)
+            raw=re.sub(r"\*{1,3}(.*?)\*{1,3}",r"\1",_araw)
             tk=_xf(raw,"Take"); why=_xf(raw,"Why"); plan=_xf(raw,"Gameplan")
             if not tk: tk=ch[0].get("name","") if isinstance(ch[0],dict) else str(ch[0])
             with _DATA_FILE_LOCK:  # RM-301: serialize the read-modify-write
@@ -811,13 +811,13 @@ def _fmt(lst):
     if not lst: return "none"
     return ", ".join(str(x) for x in lst if x and x!="empty") or "none"
 def _parse_analysis(text):
-    f={}; text=re.sub(r'\*{1,3}(.*?)\*{1,3}',r'\1',text); text=re.sub(r'^#+\s*','',text,flags=re.MULTILINE)
+    f={}; text=re.sub(r"\*{1,3}(.*?)\*{1,3}",r"\1",text); text=re.sub(r"^#+\s*","",text,flags=re.MULTILINE)
     for line in text.strip().splitlines():
         s=line.strip()
         if not s: continue
         for k in ["Comp","Build","Buy","Sell","Keep","AugmentPlay","Loss","UnitPlacement","UnitSwap"]:
             if s.lower().startswith(k.lower()+":"):
-                v=re.sub(r'\*{1,3}(.*?)\*{1,3}',r'\1',s[len(k)+1:].strip())
+                v=re.sub(r"\*{1,3}(.*?)\*{1,3}",r"\1",s[len(k)+1:].strip())
                 f[k.lower().replace(" ","")]=v[:200]; break
     return f
 def _xf(text,key):

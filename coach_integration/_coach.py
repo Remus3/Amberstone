@@ -577,7 +577,7 @@ class CoachIntegration:
             if not s:
                 continue
             s_clean = s.lstrip("*").rstrip("*")
-            s_clean = _re.sub(r'^\*{1,2}(.*?)\*{1,2}(:)', r'\1\2', s_clean)
+            s_clean = _re.sub(r"^\*{1,2}(.*?)\*{1,2}(:)", r"\1\2", s_clean)
             matched = False
             for prefix, key in field_map.items():
                 if s_clean.lower().startswith(prefix + ":"):
@@ -603,7 +603,7 @@ class CoachIntegration:
 
         if "action" in fields:
             import re as _re
-            plain = _re.sub(r'\[/?[AET]\]', '', fields["action"]).strip()
+            plain = _re.sub(r"\[/?[AET]\]", "", fields["action"]).strip()
             fields["action"] = plain.upper()
 
         # Passthrough for the optional native-emit `choices` JSON array.

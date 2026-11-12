@@ -185,21 +185,21 @@ def parse_fields(text: str, keys: list) -> dict:
     a total loss. Triggered only when the labeled pass returned 0 fields
     AND we have at least len(keys)//2 non-empty lines.
     """
-    text = re.sub(r'\*{1,3}(.*?)\*{1,3}', r'\1', text)
-    text = re.sub(r'^#+\s*', '', text, flags=re.MULTILINE)
+    text = re.sub(r"\*{1,3}(.*?)\*{1,3}", r"\1", text)
+    text = re.sub(r"^#+\s*", "", text, flags=re.MULTILINE)
     fields: dict = {}
     raw_lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
     for line in raw_lines:
         for key in keys:
             if line.lower().startswith(key + ":"):
-                val = re.sub(r'\*{1,3}(.*?)\*{1,3}', r'\1', line[len(key) + 1:].strip())
+                val = re.sub(r"\*{1,3}(.*?)\*{1,3}", r"\1", line[len(key) + 1:].strip())
                 fields[key] = _clip_field(key, val)
                 break
     if not fields and len(raw_lines) >= max(2, len(keys) // 2):
         # Positional fallback: map lines to keys in declared order.
         for key, line in zip(keys, raw_lines):
             fields[key] = _clip_field(
-                key, re.sub(r'\*{1,3}(.*?)\*{1,3}', r'\1', line))
+                key, re.sub(r"\*{1,3}(.*?)\*{1,3}", r"\1", line))
     return fields
 
 

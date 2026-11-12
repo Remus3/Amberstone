@@ -322,9 +322,9 @@ _TFT_LABEL_DUO={1:"1ST - won the lobby",2:"2ND - strong run",3:"3RD - board fell
 
 def _parse_tft_placement(s):
     if not s: return 0
-    s=str(s).lower().strip();m=re.search(r'(\d)[snrt][tdh]',s)
+    s=str(s).lower().strip();m=re.search(r"(\d)[snrt][tdh]",s)
     if m: return int(m.group(1))
-    m=re.search(r'(\d)',s)
+    m=re.search(r"(\d)",s)
     return int(m.group(1)) if m else 0
 def _identify_comp(traits,units):
     if traits:
@@ -951,7 +951,7 @@ def load_rating(sd,category=""):
     # JSONDecodeError, both ValueError subclasses; Path(sd) raises TypeError on
     # a non-path sd. _latest_rating_file already swallows its own OSError
     # (:131). Those are every raising statement in the try.
-    except (OSError, TypeError, ValueError) as _e: _log.debug("load_rating %s: %s", category or 'default', _e)  # QUAL-002
+    except (OSError, TypeError, ValueError) as _e: _log.debug("load_rating %s: %s", category or "default", _e)  # QUAL-002
     return None
 def load_all_ratings(sd):
     r={}

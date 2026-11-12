@@ -648,7 +648,7 @@ def _parse_response(text: str, *, gods: bool | None = None) -> dict:
     current_key = None
     current_val = []
 
-    text = re.sub(r'\*{1,3}(.*?)\*{1,3}', r'\1', text)
+    text = re.sub(r"\*{1,3}(.*?)\*{1,3}", r"\1", text)
 
     for line in text.strip().splitlines():
         s = line.strip()
@@ -676,7 +676,7 @@ def _parse_response(text: str, *, gods: bool | None = None) -> dict:
     for key, raw_val in list(fields.items()):
         if not raw_val:
             continue
-        val = re.sub(r'\*{1,3}(.*?)\*{1,3}', r'\1', raw_val)
+        val = re.sub(r"\*{1,3}(.*?)\*{1,3}", r"\1", raw_val)
         lower = val.lower()
         if lower.strip() in _BANNED:
             fields[key] = ""
@@ -691,7 +691,7 @@ def _parse_response(text: str, *, gods: bool | None = None) -> dict:
         fields[key] = val.strip()
 
     if "action" in fields:
-        fields["action"] = re.sub(r'[^A-Z0-9 /]', '',
+        fields["action"] = re.sub(r"[^A-Z0-9 /]", "",
                                    fields["action"].upper()).strip()
 
     # Strip "contested" from all fields
@@ -753,7 +753,7 @@ def _parse_response(text: str, *, gods: bool | None = None) -> dict:
         _fv = fields.get(_fk, "")
         if not _fv:
             continue
-        for _rm in _re.finditer(r'(\d)-(\d+)', _fv):
+        for _rm in _re.finditer(r"(\d)-(\d+)", _fv):
             _s, _r = int(_rm.group(1)), int(_rm.group(2))
             _mr = _max_rnd.get(_s, 5)
             if _r > _mr:

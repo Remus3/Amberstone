@@ -93,7 +93,7 @@ def _coach_board_to_placement(board_text):
     if not board_text or board_text == "\u2014":
         return ""
     import re as _re
-    if _re.search(r'[A-Z][a-z]+\s+[A-Da-d]\d', board_text):
+    if _re.search(r"[A-Z][a-z]+\s+[A-Da-d]\d", board_text):
         return board_text
     _skip = {"tank","carry","support","role","unit","unknown","left","right","center",
              "spread","wide","row","col","engage","mid","roles","or","the","and"}
@@ -102,11 +102,11 @@ def _coach_board_to_placement(board_text):
                "xerath","lux","syndra","orianna","vel'koz","seraphine","ziggs"}
     _mage = {"lissandra","anivia","swain","brand","cassiopeia","malzahar","ryze",
              "azir","viktor","heimerdinger","vex","karma","ahri","neeko","zilean"}
-    parts = _re.split(r'\|', board_text)
+    parts = _re.split(r"\|", board_text)
     all_names = []
     for raw_part in parts:
-        part = _re.sub(r'^(FRONT|BACK|MID)[:\s]*', '', raw_part.strip(), flags=_re.IGNORECASE)
-        for w in _re.split(r'\s+', part):
+        part = _re.sub(r"^(FRONT|BACK|MID)[:\s]*", "", raw_part.strip(), flags=_re.IGNORECASE)
+        for w in _re.split(r"\s+", part):
             name = w.strip(" [](),")
             if name and len(name) >= 3 and name[0].isupper() and name.lower() not in _skip:
                 all_names.append(name)
