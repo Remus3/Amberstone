@@ -65,6 +65,13 @@ FAIL-SOFT ON DATA, FAIL-LOUD ON EVERYTHING ELSE (s144 true-audit cycle 96)
       * an empty champion or item catalog is ``{"ok": False, "error": ...}``
         - an empty catalog would bucket every purchase as one fabricated
         shape, or drop every purchase.
+
+PATCH FLIPS (S144-Q-236)
+    ``champion_names_by_id`` records the DS patch its catalog was built from
+    and rebuilds it when ``current.txt`` names another patch
+    (``core/ds_snapshot_cache.py``), so a DS extract is seen without an RC
+    restart. An unreadable, blank or path-segment pointer, or a failed
+    rebuild for the new patch, keeps serving the catalog already loaded.
 """
 from __future__ import annotations
 
@@ -78,6 +85,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from core.aram_comp_verdict import compute_factors
+from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
 from core.item_wpa import _load_frames, load_legendary_ids
 from core.post_game_score import (
@@ -94,6 +102,8 @@ log = logging.getLogger("rc.aram_item_interaction")
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _DS_DIR = _PROJECT_ROOT / "data" / "daemon_slayer"
+# A current.txt token holding any of these would leave the DS data dir.
+_PATCH_FORBIDDEN = ("/", "\\", ":", "..")
 
 ARAM_MAP_ID = 12
 ARAM_QUEUE_ID = 450
@@ -130,6 +140,9 @@ _MATCH_DATA_ERRORS = (TypeError, ValueError, ArithmeticError)
 # so a concurrent caller never sees a half-filled catalog, and a failed load
 # is never cached (RM-439): it is retried after the gate's backoff.
 _CHAMP_NAMES: Optional[dict[int, str]] = None
+# (patch, catalog) the memo was built from; set with it under the lock, so a
+# patch flip rebuilds it (S144-Q-236).
+_CHAMP_NAMES_BUILT: Built = None
 _CHAMP_NAMES_LOCK = threading.Lock()
 _CHAMP_NAMES_GATE = FailedLoadGate()
 
@@ -158,20 +171,33 @@ def _strict_int(value: object) -> Optional[int]:
 
 
 def _resolve_patch() -> Optional[str]:
+    """The current DS patch token, or None.
+
+    utf-8-sig: a PowerShell 5.1 ``-Encoding UTF8`` write leaves a BOM that a
+    plain utf-8 read keeps inside the token. A token carrying a path
+    separator, a drive colon or ``..`` is refused: it would read a
+    champions.json outside the DS data dir.
+    """
     try:
-        return _DS_DIR.joinpath("current.txt").read_text(encoding="utf-8").strip() or None
+        patch = _DS_DIR.joinpath("current.txt").read_text(
+            encoding="utf-8-sig").strip()
     # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
     except (OSError, UnicodeDecodeError):
         return None
+    if not patch or any(bad in patch for bad in _PATCH_FORBIDDEN):
+        return None
+    return patch
 
 
-def _load_champion_names() -> tuple[Optional[dict[int, str]], str]:
-    """Read the catalog: ``(names, "")`` or ``(None, why)`` on any failure.
+def _load_champion_names(
+    patch: Optional[str],
+) -> tuple[Optional[dict[int, str]], str]:
+    """Read ``patch``'s catalog: ``(names, "")`` or ``(None, why)`` on any
+    failure.
 
     A catalog with no usable entry is a failure too - no real champion
     catalog is empty.
     """
-    patch = _resolve_patch()
     if not patch:
         return None, "no current patch"
     path = _DS_DIR / patch / "champions.json"
@@ -208,24 +234,30 @@ def champion_names_by_id() -> dict[int, str]:
     after the ``FailedLoadGate`` backoff and warns once per failure streak.
     An entry with a bool / fractional / non-numeric ``key`` or an empty name
     is skipped. The returned dict is shared: callers must not mutate it.
+
+    S144-Q-236: the memo records the patch it was built from and is rebuilt
+    when ``current.txt`` names another patch, with no reset call. While that
+    rebuild fails (or the pointer is unreadable) the loaded catalog is
+    served; a catalog assigned from outside the loader is served as set.
     """
-    global _CHAMP_NAMES
-    cached = _CHAMP_NAMES
-    if cached is not None:
-        return cached
+    global _CHAMP_NAMES, _CHAMP_NAMES_BUILT
     with _CHAMP_NAMES_LOCK:
-        if _CHAMP_NAMES is not None:
-            return _CHAMP_NAMES
+        loaded = _CHAMP_NAMES
+        if still_current(loaded, _CHAMP_NAMES_BUILT, _resolve_patch):
+            return loaded
+        fallback = loaded if loaded is not None else {}
         if not _CHAMP_NAMES_GATE.should_attempt():
-            return {}
-        names, why = _load_champion_names()
+            return fallback
+        patch = _resolve_patch()
+        names, why = _load_champion_names(patch)
         if names is None:
             if _CHAMP_NAMES_GATE.record_failure():
                 log.warning("champion_names_by_id: catalog unavailable (%s)"
                             " - will retry", why)
-            return {}
+            return fallback
         _CHAMP_NAMES_GATE.record_success()
         _CHAMP_NAMES = names
+        _CHAMP_NAMES_BUILT = (patch, names)
         return names
 
 

@@ -95,8 +95,10 @@ class _Proxy:
 
 @pytest.fixture
 def fresh_names(monkeypatch):
-    """Isolate the champion-name memo and its failed-load gate."""
+    """Isolate the champion-name memo, its build record and its failed-load
+    gate (the record pairs the memo with its patch, S144-Q-236)."""
     monkeypatch.setattr(aii, "_CHAMP_NAMES", None)
+    monkeypatch.setattr(aii, "_CHAMP_NAMES_BUILT", None)
     monkeypatch.setattr(aii, "_CHAMP_NAMES_GATE", FailedLoadGate())
 
 
