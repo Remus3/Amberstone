@@ -124,6 +124,8 @@ const {
   resetShaper,
   computeShaperQuery,
   shaperStepText,
+  shaperFocusKey,
+  restoreShaperFocus,
   _shaperState,
 } = await import("./ds_shaper.js");
 
@@ -281,4 +283,44 @@ test("one status region per strip, empty at render, written per press (S144-U-35
   assert.strictEqual(st.textContent, "Damage 1");
   axes[2].querySelectorAll(".bm-shaper-btn")[0].click();
   assert.strictEqual(st.textContent, "Utility -1");
+});
+
+// S144-U-359: focus carry across the BUILD pane rebuild. Hand-made stand-ins
+// (the FakeEl above has no classList / closest / focus).
+function focusable(classes, label, inStrip) {
+  const calls = [];
+  return {
+    calls,
+    classList: { contains: (c) => classes.indexOf(c) >= 0 },
+    closest: (sel) => (inStrip && sel === ".bm-shaper-strip" ? {} : null),
+    getAttribute: (n) => (n === "aria-label" ? label : null),
+    focus(opts) { calls.push(opts); },
+  };
+}
+
+test("shaperFocusKey: only a focused stepper in a strip yields its name (S144-U-359)", () => {
+  const step = focusable(["bm-shaper-btn"], "Increase damage", true);
+  assert.strictEqual(shaperFocusKey({ activeElement: step }), "Increase damage");
+  // A stepper-classed node outside a strip, another button, body, nothing.
+  assert.strictEqual(shaperFocusKey({ activeElement: focusable(["bm-shaper-btn"], "x", false) }), null);
+  assert.strictEqual(shaperFocusKey({ activeElement: focusable(["view-trigger"], "View", true) }), null);
+  assert.strictEqual(shaperFocusKey({ activeElement: { tagName: "BODY" } }), null);
+  assert.strictEqual(shaperFocusKey({ activeElement: null }), null);
+  assert.strictEqual(shaperFocusKey(null), null);
+});
+
+test("restoreShaperFocus: focuses the same-named stepper without scrolling (S144-U-359)", () => {
+  const a = focusable(["bm-shaper-btn"], "Decrease damage", true);
+  const b = focusable(["bm-shaper-btn"], "Increase damage", true);
+  let asked = "";
+  const root = { querySelectorAll: (sel) => { asked = sel; return [a, b]; } };
+  assert.strictEqual(restoreShaperFocus(root, "Increase damage"), true);
+  assert.strictEqual(asked, ".bm-shaper-strip .bm-shaper-btn");
+  assert.deepStrictEqual(b.calls, [{ preventScroll: true }]);
+  assert.deepStrictEqual(a.calls, []);
+  // No key, no match, no root: nothing is focused.
+  assert.strictEqual(restoreShaperFocus(root, ""), false);
+  assert.strictEqual(restoreShaperFocus(root, "Increase utility"), false);
+  assert.strictEqual(restoreShaperFocus(null, "Increase damage"), false);
+  assert.deepStrictEqual(b.calls, [{ preventScroll: true }]);
 });

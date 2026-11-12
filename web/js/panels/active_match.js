@@ -54,7 +54,7 @@ import {
 import {
   renderDsStatcheck, setDsStatcheckScheduler,
 } from './ds_statcheck.js';
-import { renderShaperStrip } from './ds_shaper.js';
+import { renderShaperStrip, shaperFocusKey, restoreShaperFocus } from './ds_shaper.js';
 import {
   fetchDsCombo, getCachedDsCombo, parseSeqInput, renderDsCombo,
 } from './ds_combo.js';
@@ -933,6 +933,13 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   if (build.dataset.amBuildSig === sig && build.innerHTML) return; // unchanged + intact - no flicker
   build.dataset.amBuildSig = sig;
 
+  // S144-U-359: a focused SHAPER stepper would be detached by the wipe below
+  // and focus would fall to <body> mid-game. Key it now (its accessible name),
+  // hand it back once the new strip is attached. Focus outside the pane, or
+  // on anything but a stepper, yields no key and is never moved.
+  const shaperFocus = (typeof document !== "undefined" && build.contains(document.activeElement))
+    ? shaperFocusKey(document) : null;
+
   build.innerHTML = "";
 
   // WP-D2: re-render hook for the right-click radial - clears the idempotency
@@ -1021,6 +1028,7 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
     mod.appendChild(shaperRow);
 
     build.appendChild(mod);
+    if (shaperFocus) restoreShaperFocus(shaperRow, shaperFocus);
   }
   // OWNED text row removed on the overlay (operator 2026-06-30: not needed -
   // the per-icon OWNED overlay badge + sort-left already convey ownership).

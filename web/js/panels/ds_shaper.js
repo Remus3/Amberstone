@@ -255,6 +255,39 @@ export function renderShaperStrip(rowEl, champion, mode) {
   return strip;
 }
 
+// S144-U-359: focus carry across a host rebuild. The Active Match BUILD pane
+// (active_match.js _renderAmBuildBody) wipes and rebuilds the whole pane, this
+// strip included, when its input signature changes (an item buy, a rerank), so
+// a focused stepper was detached and focus fell to <body> mid-game. The host
+// reads the key BEFORE its wipe and hands it back AFTER the new strip is
+// attached. The key is the stepper's accessible name ("Increase damage"): it
+// is unique in a strip and stable across renders. Focus that is not on a
+// stepper yields no key, so the host never moves focus it does not own.
+export function shaperFocusKey(doc) {
+  const a = doc && doc.activeElement;
+  if (!a || !a.classList || typeof a.closest !== 'function') return null;
+  if (!a.classList.contains('bm-shaper-btn') || !a.closest('.bm-shaper-strip')) return null;
+  return a.getAttribute('aria-label') || null;
+}
+
+// Focus the stepper named `key` under rootEl, without scrolling. Returns true
+// when a stepper took focus; false (and no focus change) when the key is empty
+// or the rebuilt pane holds no such stepper (no champion, no strip).
+export function restoreShaperFocus(rootEl, key) {
+  if (!rootEl || !key || typeof rootEl.querySelectorAll !== 'function') return false;
+  const btns = rootEl.querySelectorAll('.bm-shaper-strip .bm-shaper-btn');
+  for (const b of btns) {
+    if (b.getAttribute('aria-label') !== key) continue;
+    try {
+      b.focus({ preventScroll: true });
+    } catch (_e) {
+      b.focus();
+    }
+    return true;
+  }
+  return false;
+}
+
 // Test-only introspection of the non-persisting module state.
 export function _shaperState() {
   return { champion: _S.champion, damage: _S.damage, survivability: _S.survivability, utility: _S.utility };
