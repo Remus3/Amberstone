@@ -47,8 +47,9 @@ _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
 _RO_MARKERS = ("mode=ro", "_ro_uri(")
 
 # (file, scope) -> number of with-as calls. A ceiling: may only be lowered.
-_WITH_AS_CEILING = {
-    ("agents/agent4_coach_mentor/analyzer.py", "main"): 1,
+_WITH_AS_CEILING: dict[tuple[str, str], int] = {
+    # agents/agent4_coach_mentor/analyzer.py main: fixed by S144-T-1121
+    # (contextlib.closing), so its row is dropped.
 }
 
 _RO_OPEN = "read-only opener; the caller closes it"
@@ -198,6 +199,10 @@ def test_with_as_connections_never_grow_past_the_ceiling():
     for (rel, scope, kind, _access), n in rows.items():
         if kind == "with-as":
             found[(rel, scope)] = found.get((rel, scope), 0) + n
+    # S144-T-1121 fixed the last with-as site (analyzer.py main), so an
+    # empty ``found`` is the expected state now; the detector's own
+    # blindness check is test_the_detector_flags_each_shape, and the
+    # ``total`` floor above still refuses an empty walk.
     grew = sorted((k, _WITH_AS_CEILING.get(k, 0), n) for k, n in found.items() if n > _WITH_AS_CEILING.get(k, 0))
     assert not grew, (
         "a `with sqlite3.connect(...) as conn` only commits and never closes: use contextlib.closing "

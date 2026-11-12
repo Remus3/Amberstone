@@ -19,20 +19,33 @@ This module does not touch any propose-only surface. It reads ``matches``
 Axis: per-champion x per-mode. Matchup modifiers activate at
 ``MATCHUP_ACTIVATE_THRESHOLD`` samples (spec S8). Below threshold the
 modifier row exists but ``activated=0``.
+
+Every pass is a FULL recompute in one transaction: a bucket or matchup
+row the pass no longer produces is deleted, so the two tables always
+mirror the current ``matches`` rows (S144-T-1120).
+
+Results follow the RM-610 rule through ``core.resolved_wr.classify``
+(S144-T-1116): only a resolved game - a 0 / 1 result that is not a remake
+(under ``REMAKE_MAX_SECONDS``) - is a game, a win or a loss, in every
+aggregate here (buckets, recency, matchups, item rows, first-legendary).
+A remake's KDA is not a KDA sample; an unknown-result row (``win`` NULL
+pending reconcile) still is, as before.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import math
 import os
 import sqlite3
 import time
 import traceback
+from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 logger = logging.getLogger("agent4.analyzer")
 
@@ -44,6 +57,7 @@ DB_DIR = Path(os.environ.get("RC_PHASE3_DB_DIR") or (_PROJECT_ROOT / "data" / "d
 
 from lib.modes import PHASE3_MODES as SUPPORTED_MODES
 from core.log_scrub import scrub_log
+from core.resolved_wr import classify, is_remake
 
 # Spec S8: matchup modifier activates only at >=5 games sample size.
 MATCHUP_ACTIVATE_THRESHOLD = 5
@@ -63,47 +77,182 @@ ITEM_TOP_N = 5                 # top items per champion in aggregates_json
 ITEM_MIN_GOLD = 2200           # legendary/mythic filter; excludes consumables
 ITEM_MIN_DELTA = 0.10          # ignore items whose win-rate matches baseline
 
+# Upper bound for a per-game count (kills / deaths / assists) or a
+# duration in seconds. Anything above is junk, not a game.
+_MAX_COUNT = 1_000_000
+
+# Item ids and DDragon keys: plain ASCII digits, no sign, no separator.
+_MAX_ITEM_ID_DIGITS = 9
+
+
+def _count(value: Any) -> int | None:
+    """A non-negative whole number read from a stored column, else None.
+
+    SQLite converts numeric text in an INTEGER column on insert, so a str
+    or a blob that reaches here is junk; a bool is not a count; a float
+    counts only when integral and finite (S144-T-1119).
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        number = int(value)
+    else:
+        return None
+    return number if 0 <= number <= _MAX_COUNT else None
+
+
+def _item_id(value: Any) -> int | None:
+    """A positive item id from json_extract / a DDragon key, else None."""
+    if isinstance(value, str):
+        text = value
+        if not (0 < len(text) <= _MAX_ITEM_ID_DIGITS and text.isascii() and text.isdigit()):
+            return None
+        number = int(text)
+    else:
+        number = _count(value)
+        if number is None:
+            return None
+    return number if 0 < number < 10 ** _MAX_ITEM_ID_DIGITS else None
+
+
+def _version_key(name: str) -> tuple[int, ...] | None:
+    """``"16.22.1"`` -> (16, 22, 1); a name that is not a version -> None."""
+    parts = name.split(".")
+    if not 2 <= len(parts) <= 4:
+        return None
+    if not all(p and len(p) <= 6 and p.isascii() and p.isdigit() for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def _parse_item_json(data: Any) -> dict[int, dict] | None:
+    """{item_id: meta} from a DDragon item.json body; None when malformed."""
+    if not isinstance(data, dict):
+        return None
+    items = data.get("data")
+    if not isinstance(items, dict):
+        return None
+    out: dict[int, dict] = {}
+    for k, v in items.items():
+        iid = _item_id(k)
+        if iid is None or not isinstance(v, dict):
+            continue
+        gold = v.get("gold")
+        total = _count(gold.get("total")) if isinstance(gold, dict) else None
+        name = v.get("name")
+        maps = v.get("maps")
+        out[iid] = {
+            "name": name if isinstance(name, str) and name else str(iid),
+            "gold_total": total or 0,
+            "maps": maps if isinstance(maps, dict) else {},
+        }
+    return out
+
 
 def _load_item_metadata() -> dict[int, dict]:
     """Pull item names + gold cost from the newest cached DDragon bundle.
 
     Returns {item_id: {"name", "gold_total", "maps"}}. Empty dict if no
     cache - callers fall back to bare numeric item ids in that case.
+
+    "Newest" is NUMERIC version order over directories named like a
+    version (a name sort read 17.9.1 as newer than 17.10.1 and took any
+    other directory first); an unreadable or malformed item.json falls
+    through to the next older version (S144-T-1118).
     """
     ddragon_dir = _PROJECT_ROOT / "data" / "meta_build" / "ddragon"
-    if not ddragon_dir.exists():
+    try:
+        entries = [p for p in ddragon_dir.iterdir() if p.is_dir()]
+    except OSError:
         return {}
-    # Pick the newest versioned subdir that has item.json.
-    candidates = sorted(
-        (p for p in ddragon_dir.iterdir() if p.is_dir()),
-        key=lambda p: p.name, reverse=True,
-    )
-    for vdir in candidates:
+    versioned = [(k, p) for p in entries if (k := _version_key(p.name)) is not None]
+    versioned.sort(key=lambda kp: kp[0], reverse=True)
+    for _key, vdir in versioned:
         item_json = vdir / "item.json"
-        if not item_json.exists():
-            continue
         try:
-            data = json.loads(item_json.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+            data = json.loads(item_json.read_bytes().decode("utf-8"))
+        except (OSError, ValueError, RecursionError):
             continue
-        out: dict[int, dict] = {}
-        for k, v in (data.get("data") or {}).items():
-            try:
-                iid = int(k)
-            except (TypeError, ValueError):
-                continue
-            gold = ((v.get("gold") or {}).get("total")) or 0
-            out[iid] = {
-                "name": v.get("name") or str(iid),
-                "gold_total": int(gold or 0),
-                "maps": v.get("maps") or {},
-            }
-        return out
+        out = _parse_item_json(data)
+        if out is not None:
+            return out
     return {}
 
 
 def _iso_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _started_utc(value: Any) -> datetime | None:
+    """``matches.started_at`` as an aware UTC datetime, else None.
+
+    The column is ISO-8601 text; a naive stamp is read as UTC. Comparing
+    instants (not strings) windows an offset stamp correctly, and a
+    non-text value (a blob, a number) is never inside the window
+    (S144-T-1119).
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    try:
+        return parsed.astimezone(timezone.utc)
+    except (OverflowError, ValueError):
+        return None
+
+
+def _result(win: Any, duration_sec: Any) -> int | None:
+    """1 win, 0 loss, None for a remake or an unknown result (RM-610)."""
+    verdict = classify({"win": win, "duration_sec": duration_sec})
+    return {"win": 1, "loss": 0}.get(verdict)
+
+
+def _opponents(raw: Any, champion: str) -> list[str]:
+    """Distinct opponent names from ``enemy_champions``, in list order.
+
+    Only a JSON list counts (a JSON string used to be walked one character
+    at a time); one game is one sample per opponent however often the
+    list names it; an unparseable or too-deep body is no opponents
+    (S144-T-1117).
+    """
+    if not isinstance(raw, (str, bytes)):
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, RecursionError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    out: list[str] = []
+    for e in parsed:
+        if isinstance(e, str) and e and e != champion and e not in out:
+            out.append(e)
+    return out
+
+
+def _champion(value: Any) -> str:
+    return value if isinstance(value, str) and value else "Unknown"
+
+
+def _sqlite_uri(path: Path, mode: str) -> str | None:
+    """SQLite URI opening an EXISTING ``path`` (``mode`` rw or ro, never
+    create), or None for a UNC path, whose file: URI carries an authority
+    SQLite refuses - the caller then opens the plain path after its own
+    exists() check (the same rule as db_migrate_kda's opener).
+    Path.as_uri() percent-encodes '#', '?' and '%' in the path."""
+    unc = ("\\\\", "//")
+    if str(path).startswith(unc):
+        return None
+    resolved = Path(path).resolve()
+    if str(resolved).startswith(unc):
+        return None
+    return f"{resolved.as_uri()}?mode={mode}"
 
 
 @dataclass
@@ -141,17 +290,22 @@ class _ChampionStats:
         duration_sec: int | None,
         within_30d: bool = False,
     ) -> None:
-        if win is None:
-            return      # rows without a recorded outcome aren't useful
+        # Only a 0 / 1 result is a game: None (no recorded outcome) and
+        # any other value (2, -1, "x", 0.5) never read as a loss
+        # (S144-T-1116). The caller has already dropped remakes.
+        if isinstance(win, bool) or win not in (0, 1):
+            return
+        win = int(win)
         self.games += 1
         if win == 1:
             self.wins += 1
         else:
             self.losses += 1
-        if duration_sec is not None and duration_sec > 0:
-            self.duration_sum += int(duration_sec)
+        duration = _count(duration_sec)
+        if duration:
+            self.duration_sum += duration
             self.duration_count += 1
-        self.recent_results.append(int(win))
+        self.recent_results.append(win)
         if len(self.recent_results) > RECENT_N:
             self.recent_results = self.recent_results[-RECENT_N:]
         if within_30d:
@@ -165,9 +319,9 @@ class _ChampionStats:
         deaths: int | None,
         assists: int | None,
     ) -> None:
-        if kills is None or deaths is None or assists is None:
-            return
-        k, d, a = int(kills), int(deaths), int(assists)
+        k, d, a = _count(kills), _count(deaths), _count(assists)
+        if k is None or d is None or a is None:
+            return      # missing or junk (str, blob, negative, fraction)
         self.kda_games += 1
         self.kills_sum += k
         self.deaths_sum += d
@@ -271,12 +425,13 @@ class _Matchup:
             self.wins += 1
 
     def observe_kda(self, k: int | None, d: int | None, a: int | None) -> None:
+        k, d, a = _count(k), _count(d), _count(a)
         if k is None or d is None or a is None:
             return
         self.kda_sample += 1
-        self.kills_sum += int(k)
-        self.deaths_sum += int(d)
-        self.assists_sum += int(a)
+        self.kills_sum += k
+        self.deaths_sum += d
+        self.assists_sum += a
 
     @property
     def activated(self) -> int:
@@ -325,9 +480,15 @@ class Analyzer:
         if not self._db_path.exists():
             raise FileNotFoundError(f"mode DB missing: {self._db_path}")
 
-        conn = sqlite3.connect(self._db_path)
-        conn.row_factory = sqlite3.Row
+        # mode=rw never creates: a DB that vanishes after the check above
+        # raises instead of being re-created as an empty file (S144-T-1121).
+        uri = _sqlite_uri(self._db_path, "rw")
+        if uri is None:
+            conn = sqlite3.connect(self._db_path)
+        else:
+            conn = sqlite3.connect(uri, uri=True)
         try:
+            conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON")
             return self._run(conn)
         finally:
@@ -340,11 +501,8 @@ class Analyzer:
         matchups: dict[tuple[str, str], _Matchup] = {}
         item_meta = _load_item_metadata()
 
-        # Cutoff ISO string for the 30-day recency window. Pure string
-        # comparison works because started_at is ISO-8601 UTC.
-        from datetime import datetime, timezone, timedelta
-        cutoff = (datetime.now(timezone.utc)
-                  - timedelta(days=RECENCY_WINDOW_DAYS)).isoformat()
+        # Start of the 30-day recency window, compared as UTC instants.
+        cutoff = datetime.now(timezone.utc) - timedelta(days=RECENCY_WINDOW_DAYS)
 
         # KDA columns may not exist on very old DBs that haven't been
         # touched by db_migrate_kda yet. Probe once and pick the SELECT.
@@ -358,37 +516,35 @@ class Analyzer:
             SELECT champion, ally_champions, enemy_champions,
                    duration_sec, win, started_at{kda_cols}
             FROM matches
-            ORDER BY started_at
+            ORDER BY started_at, match_id
             """,
         )
         rows_scanned = 0
+        rows_resolved = 0
         for row in cur:
             rows_scanned += 1
-            champ = row["champion"] or "Unknown"
+            champ = _champion(row["champion"])
             stats = champ_stats.setdefault(champ, _ChampionStats(champion=champ))
-            started = row["started_at"] or ""
-            within_30d = started >= cutoff
-            stats.observe(row["win"], row["duration_sec"], within_30d=within_30d)
-            if has_kda:
+            started = _started_utc(row["started_at"])
+            within_30d = started is not None and started >= cutoff
+            result = _result(row["win"], row["duration_sec"])
+            stats.observe(result, row["duration_sec"], within_30d=within_30d)
+            remake = is_remake({"duration_sec": row["duration_sec"]})
+            if has_kda and not remake:
                 stats.observe_kda(row["kills"], row["deaths"], row["assists"])
 
-            # Matchup modifiers - only meaningful when we have a win signal.
-            if row["win"] is None:
+            # Matchup modifiers - only meaningful for a resolved game.
+            if result is None:
                 continue
-            try:
-                enemies = json.loads(row["enemy_champions"] or "[]")
-            except (json.JSONDecodeError, TypeError):
-                enemies = []
+            rows_resolved += 1
             # Row-level KDA for matchup aggregation (None if missing).
             row_k = row["kills"] if has_kda else None
             row_d = row["deaths"] if has_kda else None
             row_a = row["assists"] if has_kda else None
-            for e in enemies:
-                if not isinstance(e, str) or not e or e == champ:
-                    continue
+            for e in _opponents(row["enemy_champions"], champ):
                 key = (champ, e)
                 m = matchups.setdefault(key, _Matchup(champion=champ, opponent=e))
-                m.observe(int(row["win"]))
+                m.observe(result)
                 m.observe_kda(row_k, row_d, row_a)
 
         # ---- item-outcome aggregation (per champion x item_id) -----
@@ -400,34 +556,39 @@ class Analyzer:
         # vs the champion's baseline. Filter to legendary/mythic items
         # by gold cost when DDragon metadata is available.
         item_stats: dict[tuple[str, int], dict[str, int]] = {}
+        def _legendary(iid: int | None) -> bool:
+            if iid is None:
+                return False
+            if item_meta:
+                meta = item_meta.get(iid)
+                return meta is not None and meta["gold_total"] >= ITEM_MIN_GOLD
+            # No DDragon metadata - exclude consumables/wards by id range.
+            return iid >= 3000
+
         item_sql = """
-            SELECT m.champion, m.win,
-                   json_extract(e.state_json, '$.item_id') AS item_id,
+            SELECT m.champion, m.win, m.duration_sec,
+                   CASE WHEN json_valid(e.state_json)
+                        THEN json_extract(e.state_json, '$.item_id')
+                   END AS item_id,
                    e.match_id
             FROM match_events e
             JOIN matches m ON m.match_id = e.match_id
             WHERE e.event_type = 'ITEM_PURCHASED'
               AND m.win IS NOT NULL
-              AND json_extract(e.state_json, '$.item_id') IS NOT NULL
+              AND item_id IS NOT NULL
             GROUP BY m.champion, item_id, e.match_id
         """
         for r in conn.execute(item_sql):
-            try:
-                iid = int(r["item_id"])
-            except (TypeError, ValueError):
+            iid = _item_id(r["item_id"])
+            if not _legendary(iid):
                 continue
-            if item_meta:
-                meta = item_meta.get(iid)
-                if meta is None or meta["gold_total"] < ITEM_MIN_GOLD:
-                    continue
-            elif iid < 3000:
-                # No DDragon metadata - exclude consumables/wards by id range.
-                continue
-            champ = r["champion"] or "Unknown"
+            result = _result(r["win"], r["duration_sec"])
+            if result is None:
+                continue        # remake / unknown result (S144-T-1116)
+            champ = _champion(r["champion"])
             bucket = item_stats.setdefault((champ, iid), {"matches": 0, "wins": 0})
             bucket["matches"] += 1
-            if int(r["win"]) == 1:
-                bucket["wins"] += 1
+            bucket["wins"] += result
 
         # Attach per-champion top items to the aggregates_json dicts.
         items_per_champ: dict[str, list[dict]] = {}
@@ -461,44 +622,47 @@ class Analyzer:
         # timing. Surfaces as aggregates_json.first_legendary.
         first_leg_rows = conn.execute(
             """
-            SELECT m.match_id, m.champion, m.win,
-                   json_extract(e.state_json, '$.item_id') AS item_id,
+            SELECT m.match_id, m.champion, m.win, m.duration_sec,
+                   CASE WHEN json_valid(e.state_json)
+                        THEN json_extract(e.state_json, '$.item_id')
+                   END AS item_id,
                    e.ts_game_sec
             FROM match_events e
             JOIN matches m ON m.match_id = e.match_id
             WHERE e.event_type = 'ITEM_PURCHASED'
               AND m.win IS NOT NULL
-              AND json_extract(e.state_json, '$.item_id') IS NOT NULL
-            ORDER BY m.match_id, e.ts_game_sec
+              AND item_id IS NOT NULL
+            ORDER BY m.match_id, e.ts_game_sec, e.event_id
             """,
         )
         first_leg_seen: set[int] = set()          # match_ids with first-leg recorded
         first_leg_stats: dict[tuple[str, int], dict[str, float]] = {}
         for r in first_leg_rows:
-            mid = int(r["match_id"])
+            mid = r["match_id"]
             if mid in first_leg_seen:
                 continue
-            try:
-                iid = int(r["item_id"])
-            except (TypeError, ValueError):
+            result = _result(r["win"], r["duration_sec"])
+            if result is None:
+                # Remake / unknown result (S144-T-1116): the match never
+                # contributes, whichever purchase came first.
+                first_leg_seen.add(mid)
                 continue
-            # Legendary-only filter.
-            if item_meta:
-                meta = item_meta.get(iid)
-                if meta is None or meta["gold_total"] < ITEM_MIN_GOLD:
-                    continue
-            elif iid < 3000:
+            iid = _item_id(r["item_id"])
+            if not _legendary(iid):
                 continue
+            ts = r["ts_game_sec"]
+            if (isinstance(ts, bool) or not isinstance(ts, (int, float))
+                    or not math.isfinite(ts) or ts < 0):
+                continue        # an untimed purchase cannot be "first"
             first_leg_seen.add(mid)
-            champ = r["champion"] or "Unknown"
+            champ = _champion(r["champion"])
             key = (champ, iid)
             bucket = first_leg_stats.setdefault(key, {
                 "matches": 0, "wins": 0, "ts_sum": 0.0,
             })
             bucket["matches"] += 1
-            if int(r["win"]) == 1:
-                bucket["wins"] += 1
-            bucket["ts_sum"] += float(r["ts_game_sec"] or 0)
+            bucket["wins"] += result
+            bucket["ts_sum"] += float(ts)
 
         first_leg_per_champ: dict[str, list[dict]] = {}
         for (champ, iid), b in first_leg_stats.items():
@@ -612,6 +776,33 @@ class Analyzer:
             """,
             matchup_rows,
         )
+
+        # ---- drop rows this recompute no longer produces -------------
+        # Both tables are derived only here, from the rows read above, so
+        # a key the pass did not write is stale: a champion whose games
+        # are now all remakes / unknown, or an opponent that came from a
+        # malformed enemy list. Same transaction as the UPSERTs
+        # (S144-T-1120).
+        kept_buckets = {r[0] for r in bucket_rows}
+        stale_buckets = [
+            (c,) for (c,) in conn.execute(
+                "SELECT champion FROM adaptation_buckets").fetchall()
+            if c not in kept_buckets
+        ]
+        conn.executemany(
+            "DELETE FROM adaptation_buckets WHERE champion IS ?", stale_buckets)
+        kept_matchups = {(r[0], r[1]) for r in matchup_rows}
+        stale_matchups = [
+            (c, o) for (c, o) in conn.execute(
+                "SELECT champion, opponent_signature FROM matchup_modifiers"
+            ).fetchall()
+            if (c, o) not in kept_matchups
+        ]
+        conn.executemany(
+            "DELETE FROM matchup_modifiers WHERE champion IS ?"
+            " AND opponent_signature IS ?",
+            stale_matchups,
+        )
         conn.commit()
 
         elapsed = time.time() - t0
@@ -631,6 +822,12 @@ class Analyzer:
             "first_legendary_total": first_leg_total,
             "champions_with_kda": champions_with_kda,
             "elapsed_sec": round(elapsed, 2),
+            # Appended (S144-T-1116 / S144-T-1120): resolved = a 0 / 1
+            # result that is not a remake; removed = stale rows deleted.
+            "matches_resolved": rows_resolved,
+            "matches_unresolved": rows_scanned - rows_resolved,
+            "buckets_removed": len(stale_buckets),
+            "matchups_removed": len(stale_matchups),
         }
         logger.info("analyze %s: %s", self._mode, summary)
         return summary
@@ -684,7 +881,11 @@ def main(argv: Iterable[str] | None = None) -> int:
         db_path = DB_DIR / f"{mode}.db"
         if not db_path.exists():
             continue
-        with sqlite3.connect(db_path) as conn:
+        # closing(): ``with sqlite3.connect(...)`` only commits and never
+        # closes the handle (S144-T-1121).
+        uri = _sqlite_uri(db_path, "ro")
+        target, as_uri = (uri, True) if uri is not None else (str(db_path), False)
+        with closing(sqlite3.connect(target, uri=as_uri)) as conn:
             conn.row_factory = sqlite3.Row
             top = conn.execute(
                 """
@@ -699,16 +900,18 @@ def main(argv: Iterable[str] | None = None) -> int:
             continue
         print(f"\n  === {mode} top-{args.top} by games_played ===")
         for r in top:
-            aj = {}
             try:
                 aj = json.loads(r["aggregates_json"] or "{}")
-            except json.JSONDecodeError:
-                pass
-            recent = aj.get("recent_win_rate")
-            recent_str = f" recent {recent:.2f}" if recent is not None else ""
+            except (TypeError, ValueError, RecursionError):
+                aj = {}
+            recent = aj.get("recent_win_rate") if isinstance(aj, dict) else None
+            recent_str = (f" recent {recent:.2f}"
+                          if isinstance(recent, (int, float)) else "")
+            wr = r["avg_rating"]
+            wr_str = f"{wr:.3f}" if isinstance(wr, (int, float)) else "-"
             print(
-                f"    {r['champion']:<20} games={r['games_played']:>4} "
-                f"wr={r['avg_rating']:.3f}{recent_str}"
+                f"    {r['champion']!s:<20} games={r['games_played']!s:>4} "
+                f"wr={wr_str}{recent_str}"
             )
     return 0
 
