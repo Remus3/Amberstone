@@ -11,6 +11,8 @@ Ground truth grep-confirmed before scaffolding:
 - coach_integration/_sr_prompt.py:438-439 dynamic ward prompt line
 """
 
+from collections.abc import Mapping
+
 import pytest
 
 from core.game_snapshot import (
@@ -124,7 +126,8 @@ def test_table_keyed_by_canonical_constants():
         MODE_SR, MODE_ARAM, MODE_ARENA, MODE_BRAWL, MODE_TFT, MODE_JADE,
     }
     for caps in MODE_CAPABILITIES.values():
-        assert isinstance(caps, dict)
+        # Read-only MappingProxyType rows since S144-T-1051.
+        assert isinstance(caps, Mapping)
         assert isinstance(caps.get("has_wards"), bool)
 
 
