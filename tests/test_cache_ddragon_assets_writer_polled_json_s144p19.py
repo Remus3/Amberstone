@@ -53,8 +53,9 @@ class _Resp:
     def __init__(self, body: bytes) -> None:
         self._body = body
 
-    def read(self) -> bytes:
-        return self._body
+    def read(self, n: int = -1) -> bytes:
+        # S144-T-1253: fetch reads at most MAX_ICON_BYTES + 1.
+        return self._body if n is None or n < 0 else self._body[:n]
 
     def __enter__(self):
         return self
@@ -129,16 +130,19 @@ def test_the_body_lands_byte_for_byte_and_the_parent_is_created(tmp_path):
     assert target.read_bytes() == _BODY
 
 
-def test_an_existing_non_empty_icon_is_skipped(tmp_path, monkeypatch):
+def test_an_existing_icon_is_skipped(tmp_path, monkeypatch):
+    # S144-T-1252: "present" means present AS AN IMAGE; a non-image file at
+    # the icon path is re-fetched (tests/test_cache_ddragon_assets_fetch_
+    # hardening_s144t1252.py), so the kept file carries PNG magic.
     target = tmp_path / _NAME
-    target.write_bytes(b"kept")
+    target.write_bytes(b"\x89PNG\r\n\x1a\nkept")
 
     def boom(*a, **k):
         raise AssertionError("fetch must not download an icon already present")
 
     monkeypatch.setattr(CDA, "open_consented", boom)
     assert CDA.fetch("https://example.invalid/x.png", target) is False
-    assert target.read_bytes() == b"kept"
+    assert target.read_bytes() == b"\x89PNG\r\n\x1a\nkept"
 
 
 def test_the_writer_does_not_hand_roll_the_rename():
