@@ -38,10 +38,12 @@ Request shape:
            handing to compute_cc_pressure (which itself fail-softs on
            unknown champions, mirrors per-spell registry contract).
   enemy  : symmetric.
-  mode   : SR | ARAM | KIWI | ARENA | BRAWL. Defaults ARAM (the chip
-           mounts during champ-select and ARAM/Mayhem is where
-           aramTenacity actually shifts the post-tenacity conditional
-           contribution).
+  mode   : SR | ARAM | KIWI | ARENA | BRAWL, ASCII case-insensitive,
+           ASCII blanks stripped. Defaults ARAM (the chip mounts during
+           champ-select and ARAM/Mayhem is where aramTenacity actually
+           shifts the post-tenacity conditional contribution). Anything
+           else - a Unicode-blank-padded value, a non-ASCII spelling that
+           upper-cases into a mode - falls to ARAM (S144-T-1192).
 
 Response shape:
   {
@@ -53,24 +55,45 @@ Response shape:
     "tier":                     "good" | "warn" | "bad",
     "ally_total_cc_seconds":    <float>,  # summed across ally roster
     "enemy_total_cc_seconds":   <float>,  # summed across enemy roster
-    "elapsed_ms":               <int>,
+    "elapsed_ms":               <int>,   # perf_counter, never negative
     "cached":                   <bool>
   }
 
 Note: ``ally_conditional_cc_s`` + ``enemy_conditional_cc_s`` are
 averages (sum / count) to mirror routes_cc_blended_ehp_threat. The
 ``ally_total_cc_seconds`` + ``enemy_total_cc_seconds`` fields carry
-the summed values for tier-decision transparency.
+the summed values for tier-decision transparency. The SORTED cache key
+below is safe: the body is a sum and a mean per side, and sum() of floats
+is compensated (Python 3.12+), so a permuted roster computes the same
+body (characterized by the s144t370 true-audit tests).
 
-Failure modes:
+Failure modes (a raw exception string never reaches the client):
   - 400  ally OR enemy param literally missing (parse_qs returns no
-         key for it).
+         key for it), or a side longer than MAX_CHAMPION_LIST (RM-299b).
   - 200  ok=false reason="no_champions" when BOTH sides resolve to
          zero usable champions (blanks / empty inputs).
   - 200  ok=true ratio=1.0 tier="warn" when total_cc_seconds is 0.0
          on both sides (no registered conditional CC threat). The
          per-side averages are still 0.0 + surfaced for transparency.
-  - 503  cc_pressure import fails (DS engine unreachable).
+  - 503  cc_pressure import fails ("DS engine unavailable") or the
+         engine raises / returns a conditional_cc_seconds that is not a
+         finite non-negative real for ANY champion ("DS engine compute
+         failed"). Never cached. A failed champion used to be skipped,
+         so a side whose every champion failed read as "no conditional
+         CC" and the chip showed a confident FAVORABLE (ratio 1e9) or AT
+         RISK for an engine fault, cached for 5 min (S144-T-1193). The
+         cause is logged with its type name (and the traceback for a
+         compute fault; S144-T-1190).
+  - 500  any other fault, or a payload that is not strict JSON (NaN /
+         inf), is the fixed {"ok": false, "error":
+         "cc-conditional-pressure failed - see logs"} through
+         dashboard._errors.send_error; never cached (S144-T-1191).
+
+One answer per request: the reply is sent outside the error arm, so a
+client gone mid-response (an OSError from the socket) is logged at
+debug and dropped, never answered a second time on the same connection;
+a failure of the last-resort error reply is logged, never re-sent
+(S144-T-1189 / S144-T-1190).
 
 SYMMETRIC CONSTRUCTION (load-bearing semantic, mirrors item 140):
   - The ALLY side averages conditional_cc_seconds across each ALLY
@@ -102,6 +125,10 @@ sorted_enemy_tuple, mode), bounded at ``_CACHE_MAX``
 entries (expired entries dropped on write, RM-1329). Mode-aware so
 ARAM and SR don't share
 cache slots. Mirrors ``routes_cc_blended_ehp_threat`` discipline.
+Timed on time.monotonic: a wall-clock step never keeps an entry fresh
+and an entry stamped in the future is never served (S144-T-1187). A
+cache hit is written to the socket after the lock is released
+(S144-T-1188).
 
 Don't-redo:
   * SYMMETRIC CONSTRUCTION is load-bearing. ALLY side feeds the
@@ -123,18 +150,26 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
+from core.log_scrub import scrub_log
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
-
 from dashboard._get_caps import MAX_CHAMPION_LIST, reject_oversized
+
 log = logging.getLogger("rc.web_dashboard")
+
+_ROUTE = "api/cc-conditional-pressure"
+_PUBLIC_500 = "cc-conditional-pressure failed - see logs"
 
 # 5-min response TTL mirrors routes_cc_blended_ehp_threat exactly.
 _CACHE_TTL_S = 300.0
+# key -> (stamped at, on time.monotonic; strict-JSON payload without the
+# per-request cached / elapsed_ms overrides). Never mutated after insert,
+# so a reader may use an entry after releasing the lock.
 _CACHE: dict[tuple, tuple[float, dict]] = {}
 _CACHE_LOCK = threading.Lock()
 # RM-1329: the key carries caller champion strings, so bound the cache.
@@ -152,6 +187,19 @@ _TIER_BAD_THRESHOLD = 0.95
 # SR / Arena / Brawl still compute cleanly (identity tenacity).
 _DEFAULT_MODE = "ARAM"
 _VALID_MODES = frozenset(("SR", "ARAM", "KIWI", "ARENA", "BRAWL"))
+
+# S144-T-1192: str.strip() with no argument also strips Unicode blanks, and
+# str.upper() folds non-ASCII letters into ASCII ones (dotless i -> I).
+_ASCII_BLANKS = " \t\r\n\f\v"
+
+
+def _parse_mode(raw: str) -> str:
+    """ASCII case-insensitive mode; anything else falls to the default."""
+    value = raw.strip(_ASCII_BLANKS)
+    if not value or not value.isascii():
+        return _DEFAULT_MODE
+    value = value.upper()
+    return value if value in _VALID_MODES else _DEFAULT_MODE
 
 
 def _parse_champ_list(raw: str) -> list[str]:
@@ -189,18 +237,50 @@ def _cache_key(ally: list[str], enemy: list[str], mode: str) -> tuple:
     )
 
 
+def _fresh(ts: float, now: float) -> bool:
+    return 0.0 <= now - ts < _CACHE_TTL_S
+
+
+def _cache_get(key: tuple, now: float) -> dict | None:
+    with _CACHE_LOCK:
+        cached = _CACHE.get(key)
+    if cached is not None and _fresh(cached[0], now):
+        return cached[1]
+    return None
+
+
 def _cache_put(key: tuple, now: float, payload: dict) -> None:
     """Store ``payload`` under ``key``, then bound the cache (RM-1329,
-    the routes_ds_sweep RM-1327 discipline): drop every expired entry,
-    and past ``_CACHE_MAX`` drop the oldest."""
+    the routes_ds_sweep RM-1327 discipline): drop every entry that is not
+    fresh (expired, or stamped in the future), and past ``_CACHE_MAX``
+    drop the oldest."""
     with _CACHE_LOCK:
         _CACHE[key] = (now, dict(payload))
-        for k in [k for k, (ts, _) in _CACHE.items()
-                  if (now - ts) >= _CACHE_TTL_S]:
+        for k in [k for k, (ts, _) in _CACHE.items() if not _fresh(ts, now)]:
             _CACHE.pop(k, None)
         while len(_CACHE) > _CACHE_MAX:
             oldest = min(_CACHE, key=lambda k: _CACHE[k][0])
             _CACHE.pop(oldest, None)
+
+
+def _conditional_seconds(result) -> float:
+    """The engine's ``conditional_cc_seconds`` as a finite non-negative float.
+
+    A missing or None value is 0.0 (the empty-result contract). Anything
+    else that is not a finite non-negative int / float (a bool, a str, NaN,
+    inf, a negative) is an engine fault and raises ValueError, so the
+    request is the 503, never a silently wrong ratio (S144-T-1193).
+    """
+    value = getattr(result, "conditional_cc_seconds", 0.0)
+    if value is None:
+        return 0.0
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(
+            f"conditional_cc_seconds is {type(value).__name__}")
+    value = float(value)
+    if not math.isfinite(value) or value < 0.0:
+        raise ValueError("conditional_cc_seconds is not a finite >= 0 real")
+    return value
 
 
 def _side_conditional(roster: list[str], mode: str) -> tuple[float, float, int]:
@@ -208,9 +288,14 @@ def _side_conditional(roster: list[str], mode: str) -> tuple[float, float, int]:
 
     Each champion in ``roster`` is scored via
     ``compute_cc_pressure(champion, mode, include_conditional=True)``.
-    Unknown / blank entries silently contribute 0.0 (mirrors the
-    cc_pressure fail-soft contract; the empty result returns
+    Unknown / blank entries contribute 0.0 and still count in the average
+    (the cc_pressure fail-soft contract; the empty result returns
     ``conditional_cc_seconds=0.0``).
+
+    A champion whose score RAISES is not skipped: skipping dropped it from
+    the average, and a side whose every champion failed read as "no
+    conditional CC" - a confident good / bad tier for an engine fault
+    (S144-T-1193). The fault propagates to the handler's 503.
 
     Returns (avg, total, scored_count). When roster is empty, returns
     (0.0, 0.0, 0). When ALL entries score 0 (no registered conditional
@@ -221,23 +306,11 @@ def _side_conditional(roster: list[str], mode: str) -> tuple[float, float, int]:
         return (0.0, 0.0, 0)
     from agents.daemon_slayer.cc_pressure import compute_cc_pressure
 
-    values: list[float] = []
-    for champ in roster:
-        try:
-            r = compute_cc_pressure(champ, mode, include_conditional=True)
-        except Exception as exc:  # noqa: BLE001
-            # Defensive belt-and-braces - cc_pressure already fail-softs
-            # on unknown champions but a snapshot load failure would
-            # raise; log + skip silently per the route's contract.
-            log.debug(
-                "cc-conditional-pressure: compute_cc_pressure(%s, %s) "
-                "failed: %s", champ, mode, exc,
-            )
-            continue
-        values.append(float(getattr(r, "conditional_cc_seconds", 0.0) or 0.0))
-
-    if not values:
-        return (0.0, 0.0, 0)
+    values = [
+        _conditional_seconds(
+            compute_cc_pressure(champ, mode, include_conditional=True))
+        for champ in roster
+    ]
     total = sum(values)
     avg = total / len(values)
     return (avg, total, len(values))
@@ -300,94 +373,130 @@ def _compute(allies: list[str], enemies: list[str], mode: str) -> dict:
     }
 
 
+def _elapsed_ms(t0: float) -> int:
+    return max(0, int((time.perf_counter() - t0) * 1000))
+
+
+def _encode(payload: dict) -> bytes:
+    """Strict JSON; a NaN / inf raises ValueError (S144-T-1191)."""
+    return json.dumps(payload, allow_nan=False).encode("utf-8")
+
+
+class _Captured:
+    """A ``_send`` sink, so a shared helper's reply becomes this route's
+    one (status, body) instead of a write of its own (S144-T-1189)."""
+
+    def __init__(self) -> None:
+        self.sent: tuple[int, bytes] | None = None
+
+    def _send(self, status: int, body: bytes, _content_type: str) -> None:
+        self.sent = (status, body)
+
+
+def _build(h, t0: float) -> tuple[int, bytes]:
+    """(status, body) for one request; raises only on an unexpected fault."""
+    qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
+    # keep_blank_values=True so we can distinguish "param literally
+    # absent" (400) from "param present but empty" (200 ok=false
+    # reason=no_champions). Default parse_qs collapses empty-valued
+    # keys which would conflate the two cases.
+    if "ally" not in qs or "enemy" not in qs:
+        return (400, _encode({
+            "ok":    False,
+            "error": "ally and enemy params required",
+        }))
+
+    mode = _parse_mode((qs.get("mode") or [""])[0])
+    ally_ids = _parse_champ_list((qs.get("ally") or [""])[0].strip())
+    enemy_ids = _parse_champ_list((qs.get("enemy") or [""])[0].strip())
+
+    # RM-299b: _side_conditional scores per champion - cap the fan-out.
+    sink = _Captured()
+    if (reject_oversized(sink, MAX_CHAMPION_LIST, ally=ally_ids,
+                         enemy=enemy_ids) and sink.sent):
+        return sink.sent
+    # Both sides empty after parse -> no usable input.
+    if not ally_ids and not enemy_ids:
+        return (200, _encode({
+            "ok":         False,
+            "mode":       mode,
+            "reason":     "no_champions",
+            "elapsed_ms": _elapsed_ms(t0),
+            "cached":     False,
+        }))
+
+    key = _cache_key(ally_ids, enemy_ids, mode)
+    now = time.monotonic()
+    cached = _cache_get(key, now)
+    if cached is not None:
+        payload = dict(cached)
+        payload["cached"] = True
+        payload["elapsed_ms"] = _elapsed_ms(t0)
+        return (200, _encode(payload))
+
+    try:
+        payload = _compute(ally_ids, enemy_ids, mode)
+    except ImportError as exc:
+        log.warning("%s: DS engine import failed: %s: %s", _ROUTE,
+                    type(exc).__name__, scrub_log(str(exc)))
+        return (503, _encode({"ok": False, "error": "DS engine unavailable"}))
+    except Exception as exc:  # noqa: BLE001 - degraded 503, cause logged
+        log.warning("%s: DS engine compute failed: %s: %s", _ROUTE,
+                    type(exc).__name__, scrub_log(str(exc)), exc_info=exc)
+        return (503, _encode({"ok": False,
+                              "error": "DS engine compute failed"}))
+
+    cacheable = dict(payload)
+    payload["cached"] = False
+    payload["elapsed_ms"] = _elapsed_ms(t0)
+    # Encoded before anything is cached (S144-T-1191): a body that is not
+    # strict JSON raises into the fixed 500 and is never stored.
+    body = _encode(payload)
+    if payload.get("ok"):
+        _cache_put(key, now, cacheable)
+    return (200, body)
+
+
+def _reply(h, status: int, body: bytes) -> None:
+    """Send the ONE answer of a request.
+
+    An OSError here means the client went away mid-response; answering it
+    again would write a second status line onto the same dead connection,
+    so it is logged at debug and dropped (S144-T-1189).
+    """
+    try:
+        h._send(status, body, "application/json")
+    except OSError as exc:
+        log.debug("%s: client gone before %d was sent: %s",
+                  _ROUTE, status, type(exc).__name__)
+
+
+def _send_last_resort(h, exc: Exception) -> None:
+    """Fixed 500, cause logged once with its type name (RM-835).
+
+    send_error raises nothing before ``h._send`` for a real exception, so
+    a failure here came from the send itself; it is logged and never
+    re-sent, so a request is answered at most once (S144-T-1190).
+    """
+    try:
+        send_error(h, exc, public_msg=_PUBLIC_500, fields={"ok": False},
+                   log_traceback=True)
+    except Exception as err:  # noqa: BLE001 - logged, never a second answer
+        log.warning("%s: error reply not sent: %s", _ROUTE,
+                    type(err).__name__)
+
+
 def _serve_cc_conditional_pressure(h) -> None:
     """GET /api/cc-conditional-pressure handler."""
-    t0 = time.time()
+    t0 = time.perf_counter()
     try:
-        qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
-        # keep_blank_values=True so we can distinguish "param literally
-        # absent" (400) from "param present but empty" (200 ok=false
-        # reason=no_champions). Default parse_qs collapses empty-valued
-        # keys which would conflate the two cases.
-        if "ally" not in qs or "enemy" not in qs:
-            h._send(400, json.dumps({
-                "ok":    False,
-                "error": "ally and enemy params required",
-            }).encode("utf-8"), "application/json")
-            return
-
-        ally_raw = (qs.get("ally") or [""])[0].strip()
-        enemy_raw = (qs.get("enemy") or [""])[0].strip()
-        mode_raw = (qs.get("mode") or [_DEFAULT_MODE])[0].strip()
-        mode = mode_raw.upper() if mode_raw else _DEFAULT_MODE
-        if mode not in _VALID_MODES:
-            mode = _DEFAULT_MODE
-
-        ally_ids = _parse_champ_list(ally_raw)
-        enemy_ids = _parse_champ_list(enemy_raw)
-
-        # RM-299b: _side_conditional scores per champion - cap the fan-out.
-        if reject_oversized(h, MAX_CHAMPION_LIST, ally=ally_ids, enemy=enemy_ids):
-            return
-        # Both sides empty after parse -> no usable input.
-        if not ally_ids and not enemy_ids:
-            payload = {
-                "ok":         False,
-                "mode":       mode,
-                "reason":     "no_champions",
-                "elapsed_ms": int((time.time() - t0) * 1000),
-                "cached":     False,
-            }
-            h._send(200, json.dumps(payload).encode("utf-8"),
-                    "application/json")
-            return
-
-        key = _cache_key(ally_ids, enemy_ids, mode)
-        now = time.time()
-        with _CACHE_LOCK:
-            cached = _CACHE.get(key)
-            if cached and (now - cached[0]) < _CACHE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
-                return
-
-        try:
-            payload = _compute(ally_ids, enemy_ids, mode)
-        except ImportError as exc:
-            log.warning("api/cc-conditional-pressure import: %s", exc)
-            h._send(503, json.dumps({
-                "ok":    False,
-                "error": "DS engine unavailable",
-            }).encode("utf-8"), "application/json")
-            return
-        except Exception as exc:  # noqa: BLE001
-            log.warning("api/cc-conditional-pressure compute: %s", exc)
-            h._send(503, json.dumps({
-                "ok":    False,
-                "error": "DS engine compute failed",
-            }).encode("utf-8"), "application/json")
-            return
-
-        if payload.get("ok"):
-            _cache_put(key, now, payload)
-
-        payload["cached"] = False
-        payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-        h._send(200, json.dumps(payload).encode("utf-8"),
-                "application/json")
-
+        status, body = _build(h, t0)
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause
         # once, scrubbed, with its type name.
-        try:
-            send_error(h, exc,
-                       public_msg="cc-conditional-pressure failed - see logs",
-                       fields={"ok": False})
-        except Exception:  # noqa: BLE001
-            pass
+        _send_last_resort(h, exc)
+        return
+    _reply(h, status, body)
 
 
 def _reset_caches() -> None:
