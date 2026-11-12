@@ -183,7 +183,7 @@ def _render(pw_browser, mock_server, viewport) -> dict:
 
 
 _BAR = ("Jinx's swing 55%, favours Jinx. Jinx's combo removes 55% of"
-        " Kaisa's health; Kaisa's combo removes 30% of Jinx's health")
+        " Kai'Sa's health; Kai'Sa's combo removes 30% of Jinx's health")
 _ROW_WORDS = {
     "Teemo": "Jinx's swing 62%, favours Jinx",
     "Elise": "Jinx's swing 30%, favours Elise",
@@ -192,14 +192,14 @@ _ROW_WORDS = {
     "Blitzcrank": "Jinx's swing 51%, even",
 }
 _TREE = "\n".join([
-    "- text: DS matchup Jinx vs Kaisa BOT lane TRADE",
+    "- text: DS matchup Jinx vs Kai'Sa BOT lane TRADE",
     f'- img "{_BAR}"',
     "- text: Jinx lands full combo Enemy team - lane opponent marked",
     "- list:",
     f"  - listitem: TOP Teemo ALL IN {_ROW_WORDS['Teemo']}",
     f"  - listitem: JNG Elise BACK OFF {_ROW_WORDS['Elise']}",
     f"  - listitem: MID Ekko EVEN {_ROW_WORDS['Ekko']}",
-    f"  - listitem: BOT Kaisa TRADE {_ROW_WORDS['Kaisa']}",
+    f"  - listitem: BOT Kai'Sa TRADE {_ROW_WORDS['Kaisa']}",
     f"  - listitem: SUP Blitzcrank EVEN {_ROW_WORDS['Blitzcrank']}",
 ])
 
@@ -233,7 +233,8 @@ def test_the_swing_bar_is_one_named_image_over_its_hidden_drawing(
     assert (s["role"], s["label"], s["hidden"]) == ("img", _BAR, None), s
     assert s["kids"] and all(k == "true" for k in s["kids"]), s
     # The painted end labels are unchanged: name, then the removed figure.
-    assert s["ends"] == ["Jinx 55% removed", "30% removed Kaisa"], s
+    # S144-U-393: the display name, not the DDragon id "Kaisa".
+    assert s["ends"] == ["Jinx 55% removed", "30% removed Kai'Sa"], s
 
 
 def test_chromium_reads_no_bare_swing_or_removed_figure(

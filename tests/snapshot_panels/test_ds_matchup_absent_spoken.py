@@ -171,22 +171,24 @@ _ARENA = "\n".join([
     f"  - listitem: Lulu {_SR}",
     f"  - listitem: Yasuo {_SR}",
     f"  - listitem: Yone {_SR}",
-    f"  - listitem: DrMundo {_SR}",
+    f"  - listitem: Dr. Mundo {_SR}",
 ])
 # S144-U-392: a landed swing bar is one named image and a landed row says
 # whose swing its painted pct is (tests/snapshot_panels/
-# test_ds_matchup_swing_spoken.py pins those words).
+# test_ds_matchup_swing_spoken.py pins those words). S144-U-393: names are
+# display names ("Kai'Sa", "Dr. Mundo"), not DDragon ids
+# (test_ds_matchup_display_names.py).
 _EVEN = "Jinx's swing 50%, even"
 _SR_TREE = "\n".join([
-    "- text: DS matchup Jinx vs Kaisa BOT lane EVEN",
-    f"- img \"{_EVEN}. Jinx's combo removes 50% of Kaisa's health;"
-    " Kaisa's combo removes 50% of Jinx's health\"",
+    "- text: DS matchup Jinx vs Kai'Sa BOT lane EVEN",
+    f"- img \"{_EVEN}. Jinx's combo removes 50% of Kai'Sa's health;"
+    " Kai'Sa's combo removes 50% of Jinx's health\"",
     "- text: Enemy team - lane opponent marked",
     "- list:",
     "  - listitem: TOP Teemo ALL IN Jinx's swing 62%, favours Jinx",
     f"  - listitem: JNG Elise {_SR}",
     f"  - listitem: MID Ekko EVEN {_EVEN}",
-    f"  - listitem: BOT Kaisa EVEN {_EVEN}",
+    f"  - listitem: BOT Kai'Sa EVEN {_EVEN}",
     f"  - listitem: SUP Blitzcrank EVEN {_EVEN}",
 ])
 

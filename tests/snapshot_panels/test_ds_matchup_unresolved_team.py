@@ -28,7 +28,8 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 SR_FIXTURE = ROOT / "web" / "data" / "ui_mock" / "active_match_sr.json"
 
 _ORDER = ["Jax", "LeeSin", "Syndra", "Jinx", "Thresh"]
-_CHAOS = ["Teemo", "Elise", "Ekko", "Kaisa", "Blitzcrank"]
+# S144-U-393: the grid paints display names ("Kai'Sa"), not DDragon ids.
+_CHAOS = ["Teemo", "Elise", "Ekko", "Kai'Sa", "Blitzcrank"]
 
 
 def _fixture(unmatched: bool) -> dict:

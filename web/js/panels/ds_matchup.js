@@ -44,6 +44,8 @@
 // operator's own numeric LCU id); champ_b is drawn per enemy from
 // cs.their_team. Every id resolves to a DDragon slug via resolveChampNames
 // (imported from cc_conditional_pressure.js, exactly as ds_profile.js does).
+// S144-U-393: the slug is the KEY (fetch, cache, sig); every name a person
+// paints or hears goes through champDisplayName ("Kaisa" -> "Kai'Sa").
 //
 // Discipline: pure ESM, ASCII only, per-key cache + TTL, sig-dedup gate,
 // inflight guard, no DOM writes outside renderDsMatchup(). Fail-soft on
@@ -52,6 +54,7 @@
 
 import { resolveChampNames } from './cc_conditional_pressure.js';
 import { findLocalCell } from '../lib/local_cell.js';
+import { champDisplayName } from '../lib/items_index.js';
 
 const _DSM_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSM_INFLIGHT = Object.create(null);
@@ -67,6 +70,17 @@ const _EMPTY = "-";
 // (the U-383 wording). Painted nowhere: .dsm-sr is a 1px clipped box.
 const _SR_ABSENT = "not available";
 
+// S144-U-393: the name a person reads for a DDragon id ("Kaisa" -> "Kai'Sa",
+// "DrMundo" -> "Dr. Mundo", "MonkeyKing" -> "Wukong"), via champDisplayName
+// (S144-U-318, champions_index.json nameById). An id the index does not
+// hold keeps the id; empty and the "-" sentinel pass through. Idempotent:
+// no display name is another champion's id (measured over the index).
+function _display(slug) {
+  const t = String(slug == null ? "" : slug).trim();
+  if (!t || t === _EMPTY) return t;
+  return champDisplayName(t);
+}
+
 // S144-U-391: a champion name for the head or a grid row. A slug that has not
 // resolved off the CHAMPS index yet still paints the "-" sentinel, but hidden
 // from a screen reader, which hears "unknown champion" instead of a dash.
@@ -80,7 +94,7 @@ function _nameHtml(text) {
 // S144-U-392: a champion name inside spoken words (an aria-label or a .dsm-sr
 // sentence), never shortened and never the "-" sentinel.
 function _plainName(text) {
-  const t = String(text == null ? "" : text).trim();
+  const t = _display(text);
   return (t && t !== _EMPTY) ? t : "unknown champion";
 }
 
@@ -173,12 +187,32 @@ function _pctRemoved(frac) {
   return Math.round(n * 100);
 }
 
-// Short display name for the bar end labels - first token / trimmed slug.
-// Keeps the label compact so both ends fit the bar width. ASCII only.
+// Short display name for the bar end labels and the grid rows. Keeps the
+// label compact so both ends fit the bar width (and the grid's champion
+// column, test_ds_matchup_grid_fits.py) at 10 characters. S144-U-393: it
+// shortens the DISPLAY name, cutting on a word where one fits ("Twisted
+// Fate" -> "Twisted", "Nunu & Willump" -> "Nunu"), else at 10 characters
+// ("Mordekaiser" -> "Mordekaise"). ASCII only.
+const _SHORT_MAX = 10;
 function _shortName(name) {
-  const s = String(name == null ? "" : name).trim();
+  const s = _display(name);
   if (!s) return "-";
-  return s.length > 10 ? s.slice(0, 10) : s;
+  if (s.length <= _SHORT_MAX) return s;
+  const cut = s.lastIndexOf(" ", _SHORT_MAX);
+  const word = cut > 0 ? s.slice(0, cut).replace(/[^A-Za-z0-9.']+$/, "") : "";
+  return word.length >= 3 ? word : s.slice(0, _SHORT_MAX);
+}
+
+// S144-U-393: a short painted name a screen reader must not hear cut. A
+// name that fits paints and speaks once; a cut one paints the short form
+// aria-hidden and speaks the whole name in a .dsm-sr beside it.
+function _shortNameHtml(name) {
+  const full = _display(name);
+  if (!full || full === _EMPTY) return _nameHtml(full);
+  const short = _shortName(full);
+  if (short === full) return _esc(full);
+  return `<span aria-hidden="true">${_esc(short)}</span>`
+    + `<span class="dsm-sr">${_esc(full)}</span>`;
 }
 
 // --- F5 role matching -------------------------------------------------
@@ -361,8 +395,9 @@ function _esc(s) {
 // already says it, so a screen reader hears "full combo" once, not twice.
 function _notesHtml(payload) {
   const lines = [];
-  const aName = _shortName(payload.champ_a);
-  const bName = _shortName(payload.champ_b);
+  // S144-U-393: a sentence, so the whole display name (spoken and painted).
+  const aName = _plainName(payload.champ_a);
+  const bName = _plainName(payload.champ_b);
   const chip = `<span class="dsm-cast" aria-hidden="true">full combo</span>`;
   if (payload.a_can_full_combo) {
     lines.push(
@@ -409,7 +444,7 @@ function _gridHtml(grid) {
     const sev = _severity(p);
     const role = _roleShort(c && c.role);
     const lane = (roleMatched && c && c.isLane) ? " is-lane" : "";
-    const nm = _nameHtml(_shortName(c && c.champ));
+    const nm = _shortNameHtml(c && c.champ);
     const verdict = ok ? _esc(_verdictLabel(p.verdict)) : _EMPTY;
     const swingN = ok ? _clampSwing(p.swing_pct) : 50;
     const swing = ok ? `${swingN}%` : _EMPTY;
@@ -477,8 +512,9 @@ export function renderDsMatchup(blockEl, payload, grid) {
   const laneCell = cells.find((c) => c && c.isLane) || cells[0] || null;
   const champA = ok ? payload.champ_a : (laneCell && laneCell.champA);
   const champB = ok ? payload.champ_b : (laneCell && laneCell.champ);
-  const aName = _nameHtml(champA);
-  const bName = _nameHtml(champB);
+  const aName = _nameHtml(_display(champA));
+  const bName = _nameHtml(_display(champB));
+  // The end labels are aria-hidden drawing (the bar's own name speaks).
   const aShort = _esc(_shortName(champA));
   const bShort = _esc(_shortName(champB));
   const verdictCls = ok ? _verdictClass(payload.verdict) : "dsm-even is-empty";
@@ -614,6 +650,8 @@ export const __test = {
   _clampSwing,
   _pctRemoved,
   _shortName,
+  _shortNameHtml,
+  _display,
   _signature,
   _notesHtml,
   _esc,

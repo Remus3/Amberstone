@@ -22,8 +22,9 @@ Contract pinned here:
     under, so the 640 / 480 windows give a 544 / 384 px list, one line);
   - at every size, every cell of every row sits inside its row, and the
     role, the verdict ("BACK OFF" is the widest) and the swing are whole;
-  - the champion name (at most 10 characters, _shortName) is whole and on
-    one line, never broken mid-word;
+  - the champion name (at most 10 characters, _shortName; since S144-U-393
+    the display name, cut on a word where one fits) is whole and on one
+    line, never broken mid-word;
   - a row is the same height pending ("-" sentinels) and landed, at every
     size (no reflow on data arrival).
 
@@ -65,7 +66,12 @@ _MEASURE = """async (forcePageRender) => {
     const cell = (cls) => {
       const c = li.querySelector('.' + cls);
       const r = c.getBoundingClientRect();
-      return {text: c.textContent, left: r.left, right: r.right, top: r.top,
+      // S144-U-393: the PAINTED text; a cut name speaks its whole display
+      // name in a clipped .dsm-sr beside the painted short form.
+      const painted = [...c.childNodes].map((n) => (n.nodeType === 3
+        ? n.textContent : n.classList.contains('dsm-sr') ? '' : n.textContent))
+        .join('');
+      return {text: painted, left: r.left, right: r.right, top: r.top,
               h: r.height, scroll: c.scrollWidth, client: c.clientWidth,
               lineH: parseFloat(getComputedStyle(c).lineHeight)};
     };
@@ -100,7 +106,8 @@ _MEASURE = """async (forcePageRender) => {
 _SIZES = [(1920, 920), (1440, 900), (1199, 920), (1024, 768), (923, 1280),
           (768, 1024), (640, 900), (480, 800)]
 
-_CHAMPS = ["Kaisa", "Mordekaise", "TwistedFat", "LeeSin", "Thresh"]
+# S144-U-393: display names, cut on a word where one fits ("Twisted Fate").
+_CHAMPS = ["Kai'Sa", "Mordekaise", "Twisted", "Lee Sin", "Thresh"]
 _VERDICTS = ["ALL IN", "BACK OFF", "EVEN", "TRADE", "BACK OFF"]
 
 _CACHE: dict = {}

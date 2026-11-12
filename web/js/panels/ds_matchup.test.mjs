@@ -265,3 +265,36 @@ test("_gridHtml keeps every row it is handed", () => {
   const html = _gridHtml(fullRoster());
   assert.strictEqual(countCells(html), 5);
 });
+
+// S144-U-393: names are display names off CHAMPS.nameById; a cut name is cut
+// on a word, painted aria-hidden and spoken whole.
+test("the card names a champion by its display name, cut on a word", async () => {
+  const { CHAMPS } = await import("../lib/items_index.js");
+  const saved = CHAMPS.nameById;
+  CHAMPS.nameById = { Kaisa: "Kai'Sa", TwistedFate: "Twisted Fate", Nunu: "Nunu & Willump",
+                      Mordekaiser: "Mordekaiser", Fiddlesticks: "Fiddlesticks" };
+  try {
+    const { _display, _shortName, _shortNameHtml, _plainName, _notesHtml } = __test;
+    assert.equal(_display("Kaisa"), "Kai'Sa");
+    assert.equal(_display("Kai'Sa"), "Kai'Sa", "a display name maps to itself");
+    assert.equal(_display("Unknownid"), "Unknownid", "an id the index lacks keeps the id");
+    assert.equal(_display("-"), "-");
+    assert.equal(_display(null), "");
+    assert.equal(_plainName("Kaisa"), "Kai'Sa");
+    assert.equal(_shortName("TwistedFate"), "Twisted");
+    assert.equal(_shortName("Nunu"), "Nunu", "a trailing '&' is not a word");
+    assert.equal(_shortName("Mordekaiser"), "Mordekaise", "no space: a 10-character cut");
+    assert.equal(_shortName("Fiddlesticks"), "Fiddlestic");
+    assert.equal(_shortName(""), "-");
+    assert.equal(_shortNameHtml("Kaisa"), "Kai'Sa", "a name that fits paints and speaks once");
+    assert.equal(_shortNameHtml("TwistedFate"),
+      '<span aria-hidden="true">Twisted</span><span class="dsm-sr">Twisted Fate</span>');
+    assert.match(_shortNameHtml(""), /<span class="dsm-sr">unknown champion<\/span>/);
+    const notes = _notesHtml({ champ_a: "Nunu", champ_b: "Kaisa",
+                               a_can_full_combo: true, b_can_full_combo: true });
+    assert.match(notes, /<\/span> Nunu &amp; Willump lands full combo/);
+    assert.match(notes, /<\/span> Kai'Sa lands full combo/);
+  } finally {
+    CHAMPS.nameById = saved;
+  }
+});
