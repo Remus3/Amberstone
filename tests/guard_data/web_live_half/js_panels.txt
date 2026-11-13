@@ -119,7 +119,7 @@ f3587a627ebe71a69cf0cedd646c91da5de8441fa6820eccb59ab15f8828a3cb  web/js/panels/
 
 c0162c13c70053f57c038cad9b1f160aa2a1627d9a640a715d8595ff6be89be9  web/js/panels/session_hygiene.js
 
-c7ad9651f34b2daf3679dd1fdc0096f8f909a182839338d62d3843769b6343c5  web/js/panels/snowball_elasticity.js
+d4c0719cfcaa0631c719579023d28d5be87703238adfd81049a0f1f3b3224673  web/js/panels/snowball_elasticity.js
 
 1f3f4e4d2f4759ac15b093bae55e77a1db3f66f9cb238a6b0fdcfb0088a031d2  web/js/panels/spike_curve.js
 

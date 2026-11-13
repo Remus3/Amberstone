@@ -39,6 +39,7 @@ const _TTL_MS = 5 * 60 * 1000;
 const _SNOWBALL_HI = 20;
 const _SNOWBALL_LO = 8;
 const _CP_TITLE = { '10min': '10 min', '20min': '20 min' };
+const _CP_SPOKEN = { '10min': '10 minutes', '20min': '20 minutes' };
 const _BKT_LABEL = {
   behind_big: 'Behind 2.5k+',
   behind: 'Behind',
@@ -55,7 +56,8 @@ function _isMock() {
 
 function _esc(s) {
   return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function _url() {
@@ -67,6 +69,37 @@ function _clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+// S144-U-405: words a screen reader speaks beside a painted mark, never
+// painted (.se-sr is a 1px clipped absolute box).
+function _sr(text) {
+  return `<span class="se-sr">${_esc(text)}</span>`;
+}
+
+function _games(g) {
+  return `${g} game${g === 1 ? '' : 's'}`;
+}
+
+// The gold range a bucket covers, read from its own bounds (lo inclusive,
+// hi exclusive, null = open-ended; core/snowball_elasticity.py
+// DEFAULT_BUCKETS). null when the bounds do not make a range, so the
+// painted label is spoken as is.
+function _rangeWords(b) {
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v));
+  const lo = b && b.lo;
+  const hi = b && b.hi;
+  const loN = num(lo);
+  const hiN = num(hi);
+  if (!loN && lo !== null) return null;
+  if (!hiN && hi !== null) return null;
+  if (!loN && hiN) return hi <= 0 ? `behind by more than ${-hi} gold` : null;
+  if (loN && !hiN) return lo >= 0 ? `ahead by ${lo} gold or more` : null;
+  if (!loN || lo >= hi) return null;
+  if (lo < 0 && hi > 0 && lo === -hi) return `within ${hi} gold`;
+  if (lo >= 0) return `ahead by ${lo} to ${hi} gold`;
+  if (hi <= 0) return `behind by ${-hi} to ${-lo} gold`;
+  return null;
+}
+
 function _barRow(b) {
   const raw = (b && b.winrate);
   const sm = (b && b.winrate_smoothed);
@@ -75,22 +108,37 @@ function _barRow(b) {
   const pct = hasSm ? _clamp(Number(sm), 0, 100) : 0;
   let cls;
   let val;
+  let said;
   if (raw !== null && raw !== undefined) {
     cls = (Number(raw) >= 50) ? 'se-good' : 'se-bad';
     val = `${Number(raw).toFixed(1)}%`;
+    said = val;
   } else if (hasSm && g > 0) {
     cls = 'se-dim';
     val = `~${Math.round(Number(sm))}%`;
+    said = `about ${Math.round(Number(sm))}%`;
   } else {
     cls = 'se-dim';
     val = '-';
+    said = 'not available';
   }
   const label = _BKT_LABEL[b && b.label] || (b && b.label) || '';
+  // S144-U-405: the label ("Behind 2.5k+"), the value ("41.4%", "~40%",
+  // "-") and its "n=<games>" stay painted but aria-hidden. The label's
+  // gold range and ONE run for the value and count are spoken instead
+  // ("41.4%, 133 games"): one run, because Chromium reads an absolute
+  // box as a block and pads a split value with spaces.
+  const words = _rangeWords(b);
+  const lab = words
+    ? `<span aria-hidden="true">${_esc(label)}</span>${_sr(words)}`
+    : _esc(label);
   return (
-    `<div class="se-row">` +
-      `<div class="se-label">${_esc(label)}</div>` +
-      `<div class="se-track"><div class="se-fill ${cls}" style="width:${pct}%"></div></div>` +
-      `<div class="se-val ${cls}">${val}<span class="se-n">n=${g}</span></div>` +
+    `<div class="se-row" role="listitem">` +
+      `<div class="se-label">${lab}</div>` +
+      `<div class="se-track" aria-hidden="true"><div class="se-fill ${cls}" style="width:${pct}%"></div></div>` +
+      `<div class="se-val ${cls}"><span aria-hidden="true">${val}</span>` +
+        `<span class="se-n" aria-hidden="true">n=${g}</span>` +
+        `${_sr(`${said}, ${_games(g)}`)}</div>` +
     `</div>`
   );
 }
@@ -122,21 +170,35 @@ function _elasticity(buckets) {
   if (ahead.games === 0 || behind.games === 0) return null;
   if (ahead.mean === null || behind.mean === null) return null;
   const spread = ahead.mean - behind.mean;
-  if (spread >= _SNOWBALL_HI) return { label: 'snowball-prone', cls: 'se-good' };
-  if (spread <= _SNOWBALL_LO) return { label: 'comeback-prone', cls: 'se-dim' };
-  return { label: 'elastic', cls: 'se-dim' };
+  if (spread >= _SNOWBALL_HI) {
+    return { label: 'snowball-prone', cls: 'se-good',
+      means: 'you win far more of the games you lead than the games you trail' };
+  }
+  if (spread <= _SNOWBALL_LO) {
+    return { label: 'comeback-prone', cls: 'se-dim',
+      means: 'you win the games you trail nearly as often as the games you lead' };
+  }
+  return { label: 'elastic', cls: 'se-dim',
+    means: 'you win more of the games you lead than the games you trail, ' +
+      'and a deficit stays winnable' };
 }
 
+// S144-U-405: the painted word alone reached the tree as a bare
+// "snowball-prone" with its meaning only in title=. It stays painted,
+// aria-hidden, beside ONE hidden run that names the chip and says what
+// the word means; the title stays for the mouse.
 function _chip(buckets) {
   const e = _elasticity(buckets);
   if (!e) return '';
   return `<span class="se-chip ${e.cls}" title="gold-lead elasticity: ` +
     `ahead-bucket win% minus behind-bucket win% (smoothed) - a descriptive ` +
-    `lean, not a win probability">${e.label}</span>`;
+    `lean, not a win probability"><span aria-hidden="true">${e.label}</span>` +
+    `${_sr(`Gold lead elasticity: ${e.label}, ${e.means}`)}</span>`;
 }
 
 function _checkpointBlock(cp) {
   const title = _CP_TITLE[cp && cp.key] || (cp && cp.key) || '';
+  const spoken = _CP_SPOKEN[cp && cp.key] || title;
   const n = (cp && cp.n) | 0;
   const buckets = (cp && cp.buckets) || [];
   const rows = buckets.map(_barRow).join('');
@@ -145,9 +207,11 @@ function _checkpointBlock(cp) {
       `<div class="se-cp-head">` +
         `<div class="se-cp-title">${_esc(title)}</div>` +
         `${_chip(buckets)}` +
-        `<span class="se-n">n=${n}</span>` +
+        `<span class="se-n"><span aria-hidden="true">n=${n}</span>` +
+          `${_sr(_games(n))}</span>` +
       `</div>` +
-      `<div class="se-chart">${rows}</div>` +
+      `<div class="se-chart" role="list" ` +
+        `aria-label="Win % by team gold lead at ${_esc(spoken)}">${rows}</div>` +
     `</div>`
   );
 }
@@ -163,9 +227,11 @@ function _html(data) {
   return (
     blocks +
     `<div class="se-caption">Win % bucketed by your TEAM gold lead at 10 ` +
-    `and 20 min over your own SR games. Sparse buckets are shrunk (Laplace) ` +
-    `and shown as ~xx%; buckets under ${minN} games show "-" (too thin to ` +
-    `trust). The snowball chip is the ahead-vs-behind lean (ahead-bucket ` +
+    `and 20 min over your own SR games. Buckets under ${minN} games are too ` +
+    `thin to trust: their win % is shrunk (Laplace) and shown as ` +
+    `<span aria-hidden="true">~xx%;</span>${_sr('about xx%;')} an empty ` +
+    `bucket shows <span aria-hidden="true">"-".</span>${_sr('not available.')} ` +
+    `The snowball chip is the ahead-vs-behind lean (ahead-bucket ` +
     `win% minus behind-bucket win%) - a descriptive read of how your leads ` +
     `convert, not a win probability.</div>`
   );

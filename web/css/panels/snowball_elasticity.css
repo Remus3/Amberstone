@@ -41,8 +41,11 @@
   align-items: center;
   gap: var(--space-3, 12px);
 }
+/* S144-U-405: 104 px wrapped "Behind 2.5k+" (109 px at --fs-sm in the
+ * headless harness) onto two lines, so that one row stood 43 px against
+ * 24 px for the rest. 120 px holds the longest label on one line. */
 #bi-snowball-mount .se-label {
-  flex: 0 0 104px;
+  flex: 0 0 120px;
   font-size: var(--fs-sm, 18px);
   color: var(--text-faint, #9ca3af);
   text-align: right;
@@ -81,7 +84,22 @@
   font-size: var(--fs-xs, 16px);
   color: var(--text-faint, #9ca3af);
 }
-/* RM-1778: a row is label | bar | value with fixed 104 + 128 px side
+/* S144-U-405: words a screen reader speaks beside a painted mark (a bucket's
+ * lead range, its value and game count, the chip's meaning), drawn nowhere.
+ * Guard: tests/snapshot_panels/test_snowball_elasticity_spoken.py. */
+#bi-snowball-mount .se-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+/* RM-1778: a row is label | bar | value with fixed 104 (now 120) + 128 px side
  * columns, so from about 400 px down the bar shrank to a sliver (28 px at
  * 400, its 2 px border at 360 and 320) and the value ran past the pane
  * at 360 and 320. At 480 and under the label and
