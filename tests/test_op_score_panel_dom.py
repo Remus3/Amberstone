@@ -106,8 +106,10 @@ class JsContractTests(unittest.TestCase):
         self.assertIn("op-line-loss", self.text)
 
     def test_empty_state_dash_fallback(self) -> None:
-        # the no-curve empty state renders a bare "-" sentinel cell.
-        self.assertIn('op-empty">-<', self.text)
+        # the no-curve empty state renders a "-" sentinel cell; S144-U-396:
+        # the dash is hidden from a screen reader, which hears the words.
+        self.assertIn('op-empty"><span aria-hidden="true">-</span>', self.text)
+        self.assertIn('<span class="op-sr">not available</span>', self.text)
 
     def test_mock_short_circuit_present(self) -> None:
         self.assertIn("ui_mock", self.text)

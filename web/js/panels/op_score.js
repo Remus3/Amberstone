@@ -191,13 +191,20 @@ function _svg(minutes) {
 
 // One arc chip for a result bucket ("win" / "loss"); empty string when that
 // bucket's arc is null (too-thin series). title carries the plain-language read.
+// S144-U-396: each chip is a listitem of the named tag list (_arcHtml), so a
+// screen reader hears one tag per line. A listitem takes no name from its
+// content, so the title alone would become its name; the chip labels itself
+// (aria-labelledby its own id: name = the visible "Wins Snowball") and the
+// title is left as its description. One OP Score mount, so the ids are unique.
 function _arcChip(side, arc) {
   if (!_isObj(arc) || typeof arc.label !== 'string' || !arc.label.trim()) return '';
   const read = typeof arc.read === 'string' ? arc.read : '';
   const cls = side === 'win' ? 'op-win' : 'op-loss';
   const sideLabel = side === 'win' ? 'Wins' : 'Losses';
+  const id = `op-arc-${side}`;
   return (
-    `<span class="op-arc-chip ${cls}" title="${_esc(read)}">` +
+    `<span class="op-arc-chip ${cls}" id="${id}" role="listitem" ` +
+    `aria-labelledby="${id}" title="${_esc(read)}">` +
     `<span class="op-arc-side">${sideLabel}</span> ` +
     `<span class="op-arc-label">${_esc(arc.label)}</span></span>`
   );
@@ -205,12 +212,15 @@ function _arcChip(side, arc) {
 
 // The arc readout row: a short shape tag per line. Returns '' when neither
 // bucket has a readable arc (so the row is omitted entirely).
+// S144-U-396: a named list. A bare div is generic, which ARIA does not let
+// carry a name, so the old aria-label never reached a screen reader and the
+// two tags ran together as loose words.
 function _arcHtml(arc) {
   if (!arc) return '';
   const win = _arcChip('win', arc.win);
   const loss = _arcChip('loss', arc.loss);
   if (!win && !loss) return '';
-  return `<div class="op-arc" aria-label="line shape tags">${win}${loss}</div>`;
+  return `<div class="op-arc" role="list" aria-label="Line shape tags">${win}${loss}</div>`;
 }
 
 function _html(data) {
@@ -225,7 +235,11 @@ function _html(data) {
   }
   const svg = _svg(minutes);
   if (!svg) {
-    return _modeBar() + `<div class="op-empty">-</div>`;
+    // S144-U-396: every minute of both series was too thin to plot. The
+    // visible "-" is hidden from a screen reader, which hears the words.
+    return _modeBar() +
+      `<div class="op-empty"><span aria-hidden="true">-</span>` +
+      `<span class="op-sr">not available</span></div>`;
   }
   return (
     _modeBar() +

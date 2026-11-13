@@ -98,6 +98,20 @@
 }
 #bi-opscore-mount .op-legend-item.op-win::before  { background: var(--signal-good, #6ec977); }
 #bi-opscore-mount .op-legend-item.op-loss::before { background: var(--signal-bad, #ff5050); }
+/* S144-U-396: the "not available" words beside the no-line "-" sentinel,
+ * read by a screen reader, never painted (1px clipped absolute box). */
+#bi-opscore-mount .op-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 #bi-opscore-mount .op-arc {
   display: flex;
   flex-wrap: wrap;

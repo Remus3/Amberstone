@@ -75,7 +75,7 @@ ef77149fff6a74703ab1d50b6d61481b75394cfedf054b5d98a53553613a7357  web/css/panels
 
 93d4512916f085a4f72fa9c4a71d39e37d3143eba8fd7d3585eaeb4b2937179d  web/css/panels/objective_gauges.css
 
-e57f721159c4f6a306582364e3b158a03b072973b6ee1d7dcf664172a9dfe994  web/css/panels/op_score.css
+fd18e621e025d8e2d82a1720acda3ff39f3dfbefeefaf9fbfdf547b467c0f7cb  web/css/panels/op_score.css
 
 d76c3062504d3d09a25a845373a5cf86b102e4bbf85d9405719a171706008271  web/css/panels/ops_panels.css
 
