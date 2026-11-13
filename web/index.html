@@ -1421,62 +1421,65 @@
         <span class="view-section-sub">Selection-bias-corrected item + skill + rune + spell performance over your match history</span>
       </div>
       <div class="view-section-body">
-        <div class="bi-tabs" id="bi-tabs" role="tablist">
-          <button type="button" class="bi-tab is-active" data-bi-tab="items" role="tab" aria-selected="true">Items</button>
-          <button type="button" class="bi-tab" data-bi-tab="skills" role="tab" aria-selected="false">Skills</button>
-          <button type="button" class="bi-tab" data-bi-tab="runes" role="tab" aria-selected="false">Runes</button>
-          <button type="button" class="bi-tab" data-bi-tab="spells" role="tab" aria-selected="false">Spells</button>
-          <button type="button" class="bi-tab" data-bi-tab="duration" role="tab" aria-selected="false">Game Length</button>
-          <button type="button" class="bi-tab" data-bi-tab="snowball" role="tab" aria-selected="false">Snowball</button>
-          <button type="button" class="bi-tab" data-bi-tab="flow" role="tab" aria-selected="false">Game Flow</button>
-          <button type="button" class="bi-tab" data-bi-tab="opscore" role="tab" aria-selected="false">OP Score</button>
-          <button type="button" class="bi-tab" data-bi-tab="bench" role="tab" aria-selected="false">Benchmarks</button>
+        <!-- S144-U-403: tab <key> is #bi-tab-<key> and controls the
+             role=tabpanel #bi-pane-<key>; roving tabindex plus the arrow
+             keys live in build_insights.js (_syncTabs / _onTabKeydown). -->
+        <div class="bi-tabs" id="bi-tabs" role="tablist" aria-label="Build Insights">
+          <button type="button" class="bi-tab is-active" data-bi-tab="items" id="bi-tab-items" role="tab" aria-selected="true" aria-controls="bi-pane-items" tabindex="0">Items</button>
+          <button type="button" class="bi-tab" data-bi-tab="skills" id="bi-tab-skills" role="tab" aria-selected="false" aria-controls="bi-pane-skills" tabindex="-1">Skills</button>
+          <button type="button" class="bi-tab" data-bi-tab="runes" id="bi-tab-runes" role="tab" aria-selected="false" aria-controls="bi-pane-runes" tabindex="-1">Runes</button>
+          <button type="button" class="bi-tab" data-bi-tab="spells" id="bi-tab-spells" role="tab" aria-selected="false" aria-controls="bi-pane-spells" tabindex="-1">Spells</button>
+          <button type="button" class="bi-tab" data-bi-tab="duration" id="bi-tab-duration" role="tab" aria-selected="false" aria-controls="bi-pane-duration" tabindex="-1">Game Length</button>
+          <button type="button" class="bi-tab" data-bi-tab="snowball" id="bi-tab-snowball" role="tab" aria-selected="false" aria-controls="bi-pane-snowball" tabindex="-1">Snowball</button>
+          <button type="button" class="bi-tab" data-bi-tab="flow" id="bi-tab-flow" role="tab" aria-selected="false" aria-controls="bi-pane-flow" tabindex="-1">Game Flow</button>
+          <button type="button" class="bi-tab" data-bi-tab="opscore" id="bi-tab-opscore" role="tab" aria-selected="false" aria-controls="bi-pane-opscore" tabindex="-1">OP Score</button>
+          <button type="button" class="bi-tab" data-bi-tab="bench" id="bi-tab-bench" role="tab" aria-selected="false" aria-controls="bi-pane-bench" tabindex="-1">Benchmarks</button>
         </div>
         <div class="bi-controls">
           <label for="bi-min-n">Min buys</label>
           <input type="number" id="bi-min-n" min="1" step="1" value="20" />
         </div>
-        <div class="bi-tab-pane" data-bi-pane="items">
+        <div class="bi-tab-pane" data-bi-pane="items" id="bi-pane-items" role="tabpanel" aria-labelledby="bi-tab-items">
           <p class="bi-caption">Selection-bias-corrected item performance over your match history (Win Rate minus Expected WP). Descriptive personal-corpus lens, not a meta winrate - trust rows by the sample bar.</p>
           <div class="bi-pane-cols">
             <div id="bi-table-mount"></div>
             <aside class="bi-summary" id="bi-summary-items" aria-live="polite"></aside>
           </div>
         </div>
-        <div class="bi-tab-pane" data-bi-pane="skills" hidden>
+        <div class="bi-tab-pane" data-bi-pane="skills" id="bi-pane-skills" role="tabpanel" aria-labelledby="bi-tab-skills" hidden>
           <p class="bi-skill-caption">Skill-max performance: the win-rate residual for each champion's first-maxed basic (Q/W/E; the ult is excluded - it has no max-order decision). Skills are a WEAKER signal than items, so shrink + min_n are load-bearing - trust rows by the sample bar, not the raw number.</p>
           <div class="bi-pane-cols">
             <div id="bi-skill-table-mount"></div>
             <aside class="bi-summary" id="bi-summary-skills" aria-live="polite"></aside>
           </div>
         </div>
-        <div class="bi-tab-pane" data-bi-pane="runes" hidden>
+        <div class="bi-tab-pane" data-bi-pane="runes" id="bi-pane-runes" role="tabpanel" aria-labelledby="bi-tab-runes" hidden>
           <p class="bi-rune-caption">Rune performance: the win-rate residual for each keystone / minor rune you picked (stat shards excluded). A rune is a pre-game choice, so the baseline is the near-coinflip start frame; the residual is how much that rune correlates with winning beyond the lobby it was picked in. Runes are an even WEAKER per-choice signal than items (a keystone is largely champion-fixed), so shrink + min_n are load-bearing - trust rows by the sample bar.</p>
           <div class="bi-pane-cols">
             <div id="bi-rune-table-mount"></div>
             <aside class="bi-summary" id="bi-summary-runes" aria-live="polite"></aside>
           </div>
         </div>
-        <div class="bi-tab-pane" data-bi-pane="spells" hidden>
+        <div class="bi-tab-pane" data-bi-pane="spells" id="bi-pane-spells" role="tabpanel" aria-labelledby="bi-tab-spells" hidden>
           <p class="bi-spell-caption">Summoner-spell performance: the win-rate residual for each spell you picked. A spell is a pre-game choice, so the baseline is the near-coinflip start frame; the residual is how much that spell correlates with winning beyond the lobby it was picked in. Spells are an even WEAKER per-choice signal than items (Flash is near-universal; many modes force the second pick), so shrink + min_n are load-bearing - trust rows by the sample bar.</p>
           <div class="bi-pane-cols">
             <div id="bi-spell-table-mount"></div>
             <aside class="bi-summary" id="bi-summary-spells" aria-live="polite"></aside>
           </div>
         </div>
-        <div class="bi-tab-pane" data-bi-pane="duration" hidden>
+        <div class="bi-tab-pane" data-bi-pane="duration" id="bi-pane-duration" role="tabpanel" aria-labelledby="bi-tab-duration" hidden>
           <div id="bi-duration-mount"></div>
         </div>
-        <div class="bi-tab-pane" data-bi-pane="snowball" hidden>
+        <div class="bi-tab-pane" data-bi-pane="snowball" id="bi-pane-snowball" role="tabpanel" aria-labelledby="bi-tab-snowball" hidden>
           <div id="bi-snowball-mount"></div>
         </div>
-        <div class="bi-tab-pane" data-bi-pane="flow" hidden>
+        <div class="bi-tab-pane" data-bi-pane="flow" id="bi-pane-flow" role="tabpanel" aria-labelledby="bi-tab-flow" hidden>
           <div id="bi-flow-mount"></div>
         </div>
-        <div class="bi-tab-pane" data-bi-pane="opscore" hidden>
+        <div class="bi-tab-pane" data-bi-pane="opscore" id="bi-pane-opscore" role="tabpanel" aria-labelledby="bi-tab-opscore" hidden>
           <div id="bi-opscore-mount"></div>
         </div>
-        <div class="bi-tab-pane" data-bi-pane="bench" hidden>
+        <div class="bi-tab-pane" data-bi-pane="bench" id="bi-pane-bench" role="tabpanel" aria-labelledby="bi-tab-bench" hidden>
           <div id="bi-bench-mount"></div>
         </div>
       </div>

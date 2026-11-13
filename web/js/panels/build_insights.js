@@ -667,20 +667,48 @@ function _renderActive() {
   _ensureFetched(_tabByKey(_ST.active));
 }
 
-function _activateTab(key) {
-  _ST.active = key;
-  // Toggle tab-button active state + pane visibility.
+// Toggle tab-button active state + pane visibility. S144-U-403: roving
+// tabindex too - only the selected tab is in the Tab sequence (tabIndex 0),
+// the other eight are reached with the arrow keys (_onTabKeydown).
+function _syncTabs(key) {
   const btns = document.querySelectorAll('#bi-tabs .bi-tab');
   btns.forEach((b) => {
     const on = b.getAttribute('data-bi-tab') === key;
     b.classList.toggle('is-active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;
   });
   document.querySelectorAll('[data-bi-pane]').forEach((p) => {
     p.hidden = p.getAttribute('data-bi-pane') !== key;
   });
+}
+
+function _activateTab(key) {
+  _ST.active = key;
+  _syncTabs(key);
   _syncControls(key);
   _renderActive();
+}
+
+// S144-U-403: the arrow-key half of the roving tabindex. WAI-ARIA APG tabs,
+// horizontal, MANUAL activation (the web/js/main.js rune-tree tabs choice):
+// Left / Right move focus with wrap, Home / End jump to the ends, and Enter
+// or Space (the native button click) selects. Not automatic, because
+// selecting a tab fetches its route, so arrowing across the strip must not
+// fire a fetch per tab it passes. Modified keys and Up / Down are left to
+// the browser.
+function _onTabKeydown(e) {
+  const tabs = Array.from(e.currentTarget.querySelectorAll('.bi-tab'));
+  const at = tabs.indexOf(e.target);
+  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+  let next = -1;
+  if (e.key === 'ArrowRight') next = (at + 1) % tabs.length;
+  else if (e.key === 'ArrowLeft') next = (at - 1 + tabs.length) % tabs.length;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = tabs.length - 1;
+  if (next < 0) return;
+  e.preventDefault();
+  tabs[next].focus();
 }
 
 function _wireControlsOnce() {
@@ -715,6 +743,8 @@ function _wireControlsOnce() {
     const key = btn.getAttribute('data-bi-tab');
     if (key && key !== _ST.active) _activateTab(key);
   });
+  tabsEl.addEventListener('keydown', _onTabKeydown);
+  _syncTabs(_ST.active);
 }
 
 /** Render the Build Insights view. Idempotent - safe on every view switch. */
