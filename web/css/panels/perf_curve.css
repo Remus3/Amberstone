@@ -108,6 +108,22 @@
 }
 #bi-flow-mount .pf-legend-item.pf-win::before  { background: var(--signal-good, #6ec977); }
 #bi-flow-mount .pf-legend-item.pf-loss::before { background: var(--signal-bad, #ff5050); }
+/* S144-U-400: the spoken checkpoint list beside the chart and the caption's
+ * "(n=<games>)" in words, read by a screen reader, never painted (1px
+ * clipped absolute box). */
+#bi-flow-mount .pf-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  list-style: none;
+}
 #bi-flow-mount .pf-caption {
   margin-top: var(--space-4, 16px);
   font-size: var(--fs-xs, 16px);

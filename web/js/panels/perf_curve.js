@@ -72,6 +72,45 @@ function _fmtVal(v) {
   return String(Math.round(n));
 }
 
+// S144-U-400: words a screen reader speaks beside a painted mark, never
+// painted (.pf-sr is a 1px clipped absolute box).
+function _sr(text) {
+  return `<span class="pf-sr">${_esc(text)}</span>`;
+}
+
+function _unit() { return _metric === 'gold' ? 'gold' : 'creep score'; }
+
+function _minutesWords(m) {
+  return `${m} minute${m === 1 ? '' : 's'}`;
+}
+
+// A spoken amount: rounded, grouped ("21,255"), never the painted "21.3k".
+function _amount(v) {
+  return Math.round(Number(v) || 0).toLocaleString('en-US');
+}
+
+// The hidden list beside the chart: one row per checkpoint - every minute
+// divisible by 5, plus the last minute that draws a point - saying both
+// series in words. A series too thin at that minute (null) is "not
+// available". Empty string when no minute draws a point.
+function _srList(minutes) {
+  const drawn = minutes.filter((r) =>
+    (r.win_avg !== null && r.win_avg !== undefined) ||
+    (r.loss_avg !== null && r.loss_avg !== undefined));
+  if (!drawn.length) return '';
+  const last = drawn[drawn.length - 1].minute;
+  const unit = _unit();
+  const side = (v) => ((v === null || v === undefined)
+    ? 'not available' : `${_amount(v)} ${unit}`);
+  const rows = drawn
+    .filter((r) => (r.minute > 0 && r.minute % 5 === 0) || r.minute === last)
+    .map((r) => `<li>${_esc(`${_minutesWords(r.minute)}: wins ` +
+      `${side(r.win_avg)}, losses ${side(r.loss_avg)}`)}</li>`)
+    .join('');
+  return `<ul class="pf-sr pf-sr-list" role="list" ` +
+    `aria-label="Average ${_esc(unit)} by game minute">${rows}</ul>`;
+}
+
 function _modeBar() {
   const modeBtns = _MODES.map((m) =>
     `<button type="button" class="pf-mode-btn${m === _mode ? ' is-active' : ''}" ` +
@@ -121,19 +160,22 @@ function _svg(minutes) {
   const yTop = PAD_T;
   const yBot = PAD_T + PLOT_H;
   const yMid = PAD_T + PLOT_H / 2;
+  // The axis labels ("25.0k", "0:00") are painted only: the img's name
+  // carries the range and the hidden list the values (S144-U-400).
   return (
     `<svg class="pf-svg" viewBox="0 0 ${VB_W} ${VB_H}" preserveAspectRatio="none" ` +
-    `role="img" aria-label="average ${_esc(_metric)} per minute, wins vs losses">` +
+    `role="img" aria-label="Average ${_esc(_unit())} per minute, wins vs losses, ` +
+    `from ${Math.max(0, Math.floor(xMin))} to ${_esc(_minutesWords(Math.floor(xMax)))}">` +
     `<line class="pf-axis" x1="${PAD_L}" y1="${yTop}" x2="${PAD_L}" y2="${yBot}"></line>` +
     `<line class="pf-axis" x1="${PAD_L}" y1="${yBot}" x2="${PAD_L + PLOT_W}" y2="${yBot}"></line>` +
     `<line class="pf-grid" x1="${PAD_L}" y1="${yMid.toFixed(1)}" x2="${(PAD_L + PLOT_W).toFixed(1)}" y2="${yMid.toFixed(1)}"></line>` +
     (lossPts ? `<polyline class="pf-line pf-line-loss" points="${lossPts}"></polyline>` : '') +
     (winPts ? `<polyline class="pf-line pf-line-win" points="${winPts}"></polyline>` : '') +
-    `<text class="pf-ylab" x="4" y="${(yTop + 4).toFixed(0)}">${_esc(_fmtVal(yMax))}</text>` +
-    `<text class="pf-ylab" x="4" y="${(yMid + 4).toFixed(0)}">${_esc(_fmtVal(yMax / 2))}</text>` +
-    `<text class="pf-ylab" x="4" y="${yBot.toFixed(0)}">0</text>` +
-    `<text class="pf-xlab" x="${PAD_L}" y="${(VB_H - 8).toFixed(0)}">0:00</text>` +
-    `<text class="pf-xlab pf-xlab-end" x="${(PAD_L + PLOT_W).toFixed(0)}" y="${(VB_H - 8).toFixed(0)}">${_esc(_fmtMmSs(xMax))}</text>` +
+    `<text class="pf-ylab" aria-hidden="true" x="4" y="${(yTop + 4).toFixed(0)}">${_esc(_fmtVal(yMax))}</text>` +
+    `<text class="pf-ylab" aria-hidden="true" x="4" y="${(yMid + 4).toFixed(0)}">${_esc(_fmtVal(yMax / 2))}</text>` +
+    `<text class="pf-ylab" aria-hidden="true" x="4" y="${yBot.toFixed(0)}">0</text>` +
+    `<text class="pf-xlab" aria-hidden="true" x="${PAD_L}" y="${(VB_H - 8).toFixed(0)}">0:00</text>` +
+    `<text class="pf-xlab pf-xlab-end" aria-hidden="true" x="${(PAD_L + PLOT_W).toFixed(0)}" y="${(VB_H - 8).toFixed(0)}">${_esc(_fmtMmSs(xMax))}</text>` +
     `</svg>`
   );
 }
@@ -150,16 +192,20 @@ function _html(data) {
   if (!svg) {
     return _modeBar() + `<div class="pf-empty">No curve to draw yet.</div>`;
   }
-  const unit = _metric === 'gold' ? 'gold' : 'creep score';
+  const unit = _unit();
+  // The legend only maps colours to series; the hidden list names wins and
+  // losses itself, so the legend is not read (S144-U-400).
   return (
     _modeBar() +
     `<div class="pf-chart">${svg}</div>` +
-    `<div class="pf-legend">` +
+    _srList(minutes) +
+    `<div class="pf-legend" aria-hidden="true">` +
     `<span class="pf-legend-item pf-win">Wins</span>` +
     `<span class="pf-legend-item pf-loss">Losses</span>` +
     `</div>` +
     `<div class="pf-caption">Average cumulative ${_esc(unit)} per minute over your own ` +
-    `${_esc(_mode.toUpperCase())} games (n=${n}), split by result. A win line pulling ` +
+    `${_esc(_mode.toUpperCase())} games <span aria-hidden="true">(n=${n}),</span>` +
+    `${_sr(`(${n} games),`)} split by result. A win line pulling ` +
     `away early reads as snowballing your leads; a flat loss line reads as stalling there. ` +
     `Thin minutes (under ${(data && data.min_games_n) || 5} games) are dropped.</div>`
   );
@@ -226,4 +272,6 @@ export function renderPerfCurve() {
 }
 
 // --- test hooks -----------------------------------------------------
-export const __test = { _svg, _html, _poly, _fmtVal, _fmtMmSs, _esc, VB_W, VB_H };
+export const __test = {
+  _svg, _html, _poly, _fmtVal, _fmtMmSs, _esc, _srList, _amount, VB_W, VB_H,
+};
