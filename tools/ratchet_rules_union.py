@@ -311,6 +311,9 @@ class _Index:
     member_kinds: dict[tuple[int, str], str | None] = field(default_factory=dict)  # (id(class), name) -> its kind
     binders: dict[int, ast.AST] = field(default_factory=dict)  # node id -> innermost def / lambda / comprehension
     blocked: set[tuple[int, str]] = field(default_factory=set)  # (id(class), name) the body last bound opaquely
+    # id(class) -> (ids its walk checked, the guard set over them, its order); filled by _mro_walk (S144-Q-249)
+    mro_cache: dict[int, list[tuple[frozenset[int], frozenset[int], tuple[object, ...]]]] = field(
+        default_factory=dict)
 
 
 def _scope_id(node: ast.AST, owner: dict[int, ast.AST]) -> int:
@@ -521,20 +524,49 @@ def _mro(cls: ast.ClassDef, index: _Index, stack: frozenset[int] = frozenset()) 
     A base that is not a bare name of an in-file class (``unittest.TestCase``, an import) stands in as an opaque
     entry with no methods, so its place in the order is kept but nothing in the file is found through it. A cyclic
     or inconsistent hierarchy (which Python itself refuses) falls back to depth-first, left to right.
+
+    Memoised per index by `_mro_walk` (S144-Q-249), so a lattice whose classes share bases is walked once per
+    class instead of once per path (2**depth on a diamond chain). Returns a fresh list each call.
     """
+    return list(_mro_walk(cls, index, stack)[0])
+
+
+def _mro_walk(cls: ast.ClassDef, index: _Index,
+              stack: frozenset[int]) -> tuple[tuple[object, ...], frozenset[int]]:
+    """(CLS's order, the ids of every class this walk checked against STACK), cached in ``index.mro_cache``.
+
+    STACK is the cycle guard: a class already on it stands for itself and is not walked again. That makes the order
+    of a class inside a cyclic hierarchy depend on where the walk entered, so a cached order is reused only when
+    STACK holds exactly the same of the classes its walk checked as it did then. Every membership test the walk
+    makes is on one of those classes, so the reused walk could not have gone differently. In an acyclic hierarchy
+    STACK holds only classes below CLS and the walk checks only CLS and its bases, so that set is always empty and
+    each class is walked once per index.
+    """
+    for seen, hits, order in index.mro_cache.get(id(cls), ()):
+        if stack & seen == hits:
+            return order, seen
     if id(cls) in stack:
-        return [cls]
+        return (cls,), frozenset((id(cls),))
+    checked = {id(cls)}
     seqs: list[list[object]] = []
     bases: list[object] = []
     for base in cls.bases:
         found = _base_class(base.id, cls, index) if isinstance(base, ast.Name) else None
         entry: object = found if found is not None else ("opaque", id(base))
-        seqs.append(_mro(found, index, stack | {id(cls)}) if found is not None else [entry])
+        if found is not None:
+            sub, sub_seen = _mro_walk(found, index, stack | {id(cls)})
+            seqs.append(list(sub))
+            checked |= sub_seen
+        else:
+            seqs.append([entry])
         bases.append(entry)
     merged = _c3_merge([*seqs, bases])
     if merged is None:
         merged = [entry for seq in seqs for entry in seq]
-    return [cls, *merged]
+    order = (cls, *merged)
+    seen = frozenset(checked)
+    index.mro_cache.setdefault(id(cls), []).append((seen, stack & seen, order))
+    return order, seen
 
 
 def _member_key(cls: ast.ClassDef, name: str, index: _Index) -> tuple[int, str] | None:
