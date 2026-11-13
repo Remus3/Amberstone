@@ -42,6 +42,9 @@
 
 #bi-bench-mount .cb-table-wrap {
   overflow-x: auto;
+  /* S144-U-397: the containing block of the absolute .cb-sr words, so a
+   * narrow pane scrolls them with the table instead of the whole view. */
+  position: relative;
 }
 #bi-bench-mount .cb-table {
   width: 100%;
@@ -97,6 +100,20 @@
   display: block;
   font-size: var(--fs-xs, 16px);
   color: var(--text-faint, #9ca3af);
+}
+/* S144-U-397: the spoken words beside a painted "-" or "4-6" spread, read
+ * by a screen reader, never painted (1px clipped absolute box). */
+#bi-bench-mount .cb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 #bi-bench-mount .cb-stat.cb-dim {
   color: var(--signal-dim, #8a8e9c);

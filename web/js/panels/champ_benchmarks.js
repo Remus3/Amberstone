@@ -90,19 +90,34 @@ function _fmt(v) {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
+// S144-U-397: a cell is spoken in words. The absent "-" is aria-hidden beside
+// a visually hidden "not available" (.cb-sr); the painted spread "4-6" is
+// aria-hidden beside a hidden "spread 4 to 6" (a bare "4-6" reads "4 minus
+// 6"). The route serves a bad p25 / p75 as null beside a good p50, so a
+// spread missing a bound paints no range (never "--6") and its tooltip says
+// so. Guard: tests/snapshot_panels/test_champ_benchmarks_cell_spoken.py.
 function _statCell(stat) {
   if (!stat || stat.p50 === null || stat.p50 === undefined) {
-    return `<td class="cb-stat cb-dim">-</td>`;
+    return (
+      `<td class="cb-stat cb-dim"><span aria-hidden="true">-</span>` +
+      `<span class="cb-sr">not available</span></td>`
+    );
   }
   const p50 = _fmt(stat.p50);
   const p25 = _fmt(stat.p25);
   const p75 = _fmt(stat.p75);
   const nn = stat.n | 0;
-  const title = `p25 ${p25} - p75 ${p75}, n=${nn}`;
+  const spread = p25 !== '-' && p75 !== '-';
+  const title = spread ? `p25 ${p25} - p75 ${p75}, n=${nn}`
+                       : `spread not available, n=${nn}`;
+  const range = spread
+    ? `<span class="cb-range" aria-hidden="true">${_esc(p25)}-${_esc(p75)}</span>` +
+      `<span class="cb-sr">spread ${_esc(p25)} to ${_esc(p75)}</span>`
+    : '';
   return (
     `<td class="cb-stat" title="${_esc(title)}">` +
       `<span class="cb-p50">${_esc(p50)}</span>` +
-      `<span class="cb-range">${_esc(p25)}-${_esc(p75)}</span>` +
+      range +
     `</td>`
   );
 }
