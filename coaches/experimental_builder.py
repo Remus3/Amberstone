@@ -42,18 +42,32 @@ Public API:
     mark_active(champion, mode)        -> writes data/experimental_active.json
     consume_active()                   -> reads + deletes the marker
     clear(champion)                    -> wipe one champ's experimental data
+
+None of them raises on a junk store, a junk argument or a failed write: the
+store is hand-editable JSON and the caller is the post-game rating save.
+A blank or non-string champion or API key is treated as missing, so it never
+spends a Haiku call or writes a key. A failed store write is logged and
+reported (None / False / verdict "save_failed"), never raised.
+(s144 true-audit, S144-T-1313..1318.)
 """
 from __future__ import annotations
 
 import json
 import logging
+import math
 import re
+import threading
 import time
 from pathlib import Path
+from typing import Any
 
 from core.polled_json import atomic_write_json, atomic_write_text
 
 logger = logging.getLogger("rc.coaches.experimental")
+
+# Serialises every load-modify-save of the builds store inside this process.
+# Never held across the Haiku call: _create_iteration reloads after it.
+_STORE_LOCK = threading.RLock()
 
 _ROOT = Path(__file__).resolve().parent.parent
 _BUILDS_PATH = _ROOT / "data" / "experimental_builds.json"
@@ -70,6 +84,19 @@ _KEYSTONES = (
     "Glacial Augment", "Unsealed Spellbook", "First Strike",
 )
 _TREES = ("Precision", "Domination", "Sorcery", "Inspiration", "Resolve")
+# A keystone lives in exactly one tree, and that tree IS the page's primary
+# tree. The model's "Primary:" line is advisory; a Conqueror page on a Sorcery
+# primary cannot be built in the client.
+_KEYSTONE_TREE = {
+    "Press the Attack": "Precision", "Lethal Tempo": "Precision",
+    "Fleet Footwork": "Precision", "Conqueror": "Precision",
+    "Electrocute": "Domination", "Dark Harvest": "Domination",
+    "Hail of Blades": "Domination",
+    "Summon Aery": "Sorcery", "Arcane Comet": "Sorcery", "Phase Rush": "Sorcery",
+    "Grasp of the Undying": "Resolve", "Aftershock": "Resolve", "Guardian": "Resolve",
+    "Glacial Augment": "Inspiration", "Unsealed Spellbook": "Inspiration",
+    "First Strike": "Inspiration",
+}
 _SUMMONERS = {
     "flash": 4, "snowball": 32, "mark": 32, "heal": 7, "ignite": 14,
     "exhaust": 3, "cleanse": 1, "ghost": 6, "barrier": 21, "teleport": 12,
@@ -106,34 +133,98 @@ Summoners: <D, F - two names from: Flash, Snowball, Heal, Ignite, Exhaust, Clean
 Items: <6 item display names, comma-separated, in build order>"""
 
 
+def _clean_str(value: Any) -> str:
+    """A non-blank str, stripped; anything else (None, bytes, int) is ""."""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _as_iteration(value: Any) -> int:
+    """A stored iteration number, or 0 when it is not a positive int.
+    A bool is not a count, and a float / str / NaN came from a hand edit."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return 0
+    return value
+
+
+def _finite_or_zero(value: Any) -> float | int:
+    """A finite int / float as given, else 0 (bool, str, None, NaN, inf)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    if isinstance(value, float) and not math.isfinite(value):
+        return 0
+    return value
+
+
 def _load() -> dict:
-    if not _BUILDS_PATH.exists():
-        return {}
+    """The builds store as a dict; a missing, unreadable, non-JSON or
+    non-object file reads as {}. Only I/O, decode and nesting-depth errors
+    are swallowed."""
     try:
-        return json.loads(_BUILDS_PATH.read_text(encoding="utf-8")) or {}
-    except Exception as exc:  # noqa: BLE001
+        if not _BUILDS_PATH.exists():
+            return {}
+        data = json.loads(_BUILDS_PATH.read_text(encoding="utf-8"))
+    # ValueError covers JSON + UTF-8 decode; RecursionError is what json
+    # raises on a document nested a few thousand levels deep.
+    except (OSError, ValueError, RecursionError) as exc:
         logger.warning("experimental load failed: %s", exc)
         return {}
+    if not isinstance(data, dict):
+        logger.warning("experimental store is a %s, not an object - ignored",
+                       type(data).__name__)
+        return {}
+    return data
 
 
-def _save(data: dict) -> None:
-    """Atomic write - overlays may poll mid-write."""
-    atomic_write_json(_BUILDS_PATH, data)
+def _save(data: dict) -> bool:
+    """Atomic write - overlays may poll mid-write. False (logged) when the
+    write fails: a reader holding the file, a full disk, an unencodable value,
+    or a value nested deep enough to overflow the encoder (RecursionError)."""
+    try:
+        atomic_write_json(_BUILDS_PATH, data)
+    except (OSError, TypeError, ValueError, RecursionError) as exc:
+        logger.warning("experimental save failed: %s", exc)
+        return False
+    return True
+
+
+def _entry(data: dict, champion: str) -> dict | None:
+    """The champion's entry when it is a dict, else None (also for a
+    non-string champion, which may not even be hashable)."""
+    if not isinstance(champion, str):
+        return None
+    entry = data.get(champion)
+    return entry if isinstance(entry, dict) else None
+
+
+def _current_of(entry: dict | None) -> dict | None:
+    cur = entry.get("current") if entry else None
+    return cur if isinstance(cur, dict) and cur else None
+
+
+def _history_of(entry: dict | None) -> list[dict]:
+    hist = entry.get("history") if entry else None
+    if not isinstance(hist, list):
+        return []
+    return [h for h in hist if isinstance(h, dict)]
 
 
 def get_current(champion: str) -> dict | None:
-    return (_load().get(champion) or {}).get("current") or None
+    return _current_of(_entry(_load(), champion))
 
 
 def get_history(champion: str) -> list[dict]:
-    return (_load().get(champion) or {}).get("history") or []
+    return _history_of(_entry(_load(), champion))
 
 
 def _parse_haiku(raw: str) -> dict:
-    """Parse the 7-line output into a structured build dict."""
+    """Parse the 7-line output into a structured build dict.
+
+    The result is always buildable when a keystone parsed: the primary tree
+    is the keystone's own tree, the secondary differs from it, the two
+    summoners differ, and no item repeats."""
     fields = {"label": "", "rationale": "", "keystone": "",
               "primary": "", "secondary": "", "summoners": "", "items": ""}
-    for line in (raw or "").splitlines():
+    for line in (raw if isinstance(raw, str) else "").splitlines():
         s = line.strip()
         if not s or ":" not in s:
             continue
@@ -144,21 +235,28 @@ def _parse_haiku(raw: str) -> dict:
     # Keystone validation
     keystone = next((k for k in _KEYSTONES if k.lower() == fields["keystone"].lower()), "")
     primary = next((t for t in _TREES if t.lower() == fields["primary"].lower()), "")
+    if keystone:
+        primary = _KEYSTONE_TREE[keystone]
     secondary = next((t for t in _TREES if t.lower() == fields["secondary"].lower()), "")
-    if primary and secondary == primary:
-        secondary = next((t for t in _TREES if t != primary), "Resolve")
-    # Summoners
+    if primary and secondary in ("", primary):
+        secondary = next(t for t in _TREES if t != primary)
+    # Summoners: two DIFFERENT spells ("Mark" and "Snowball" are one spell).
     summ_ids: list[int] = []
     for tok in re.split(r"[,/+]", fields["summoners"]):
         nm = tok.strip().lower()
-        if nm in _SUMMONERS:
+        if nm in _SUMMONERS and _SUMMONERS[nm] not in summ_ids:
             summ_ids.append(_SUMMONERS[nm])
         if len(summ_ids) >= 2:
             break
     while len(summ_ids) < 2:
         summ_ids.append(4 if 4 not in summ_ids else 32)
-    # Items (split on comma)
-    items = [s.strip() for s in fields["items"].split(",") if s.strip()][:6]
+    # Items (split on comma), first occurrence of each kept.
+    items: list[str] = []
+    for tok in fields["items"].split(","):
+        name = tok.strip()
+        if name and name not in items:
+            items.append(name)
+    items = items[:6]
     return {
         "label":     fields["label"][:60] or "Experimental Build",
         "rationale": fields["rationale"][:240] or "(no rationale)",
@@ -173,12 +271,16 @@ def _build_history_block(history: list[dict]) -> str:
     if not history:
         return "  (none - this is the first attempt)"
     lines = []
-    for entry in history[-6:]:           # last 6 attempts is plenty of context
+    entries = [h for h in history if isinstance(h, dict)]
+    for entry in entries[-6:]:           # last 6 attempts is plenty of context
         it = entry.get("iteration", "?")
         label = entry.get("label", "?")
-        runes = entry.get("runes") or {}
-        items = entry.get("items") or []
-        result = entry.get("result") or {}
+        runes = entry.get("runes")
+        runes = runes if isinstance(runes, dict) else {}
+        items = entry.get("items")
+        items = [str(i) for i in items] if isinstance(items, list) else []
+        result = entry.get("result")
+        result = result if isinstance(result, dict) else {}
         grade = result.get("grade", "?")
         kda = result.get("kda_str", "?")
         kp = result.get("kp_pct", "?")
@@ -188,7 +290,18 @@ def _build_history_block(history: list[dict]) -> str:
             f"  it.{it} ({label}): {runes.get('keystone','?')}/{runes.get('primary','?')} "
             f"\u2192 {item_short} | grade={grade} kda={kda} kp={kp}% verdict={verdict}"
         )
-    return "\n".join(lines)
+    return "\n".join(lines) or "  (none - this is the first attempt)"
+
+
+def _reply_text(resp: Any) -> str:
+    """Join every text block. Reading content[0] alone missed a reply whose
+    first block is not text (a thinking block, for one)."""
+    parts = []
+    for block in getattr(resp, "content", None) or []:
+        text = getattr(block, "text", None)
+        if isinstance(text, str):
+            parts.append(text)
+    return "\n".join(parts)
 
 
 def _call_haiku(champion: str, history: list[dict], api_key: str) -> dict | None:
@@ -200,6 +313,7 @@ def _call_haiku(champion: str, history: list[dict], api_key: str) -> dict | None
             return None
     except Exception:  # noqa: BLE001
         pass
+    client = None
     try:
         import anthropic
         prompt = (
@@ -208,7 +322,10 @@ def _call_haiku(champion: str, history: list[dict], api_key: str) -> dict | None
             f"Prior attempts:\n{_build_history_block(history)}\n\n"
             f"Design the next experimental build."
         )
-        client = anthropic.Anthropic(api_key=api_key, base_url="https://api.anthropic.com")
+        # max_retries=0: the SDK default of 2 retries a timeout, so one call
+        # could block the post-game rating save for three 15 s timeouts plus
+        # backoff, and every retry is billed. The client is closed below.
+        client = anthropic.Anthropic(api_key=api_key, base_url="https://api.anthropic.com", max_retries=0)
         resp = client.messages.create(
             model=_MODEL, max_tokens=_MAX_TOKENS,
             system=[
@@ -224,7 +341,7 @@ def _call_haiku(champion: str, history: list[dict], api_key: str) -> dict | None
             record_anthropic_response(resp, model=_MODEL, purpose="experimental_builder")
         except Exception as exc:  # noqa: BLE001
             logger.debug("cost_tracker record: %s", exc)
-        raw = resp.content[0].text if resp.content else ""
+        raw = _reply_text(resp)
         parsed = _parse_haiku(raw)
         if not parsed["runes"]["keystone"] or not parsed["items"]:
             logger.warning("experimental: parse incomplete for %s: %s", champion, parsed)
@@ -234,23 +351,43 @@ def _call_haiku(champion: str, history: list[dict], api_key: str) -> dict | None
     except Exception as exc:  # noqa: BLE001
         logger.warning("experimental Haiku call failed for %s: %s", champion, exc)
         return None
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception as exc:  # noqa: BLE001 - a close failure must not mask the result
+                logger.debug("experimental: client close: %s", type(exc).__name__)
+
+
+def _call_args(champion: Any, api_key: Any, what: str) -> tuple[str, str] | None:
+    """(champion, key) stripped, or None (logged) when either is blank or not
+    a str - a None champion used to spend a call and write a "null" key."""
+    champ = _clean_str(champion)
+    key = _clean_str(api_key)
+    if not champ:
+        logger.info("experimental: no champion - skipping %s", what)
+        return None
+    if not key:
+        logger.info("experimental: no API key - skipping %s for %s", what, champ)
+        return None
+    return champ, key
 
 
 def generate(champion: str, api_key: str | None) -> dict | None:
     """Generate the FIRST experimental build for a champion. No history."""
-    if not api_key:
-        logger.info("experimental: no API key - skipping generation for %s", champion)
+    args = _call_args(champion, api_key, "generation")
+    if args is None:
         return None
-    return _create_iteration(champion, history=[], api_key=api_key, premise="initial")
+    return _create_iteration(args[0], history=[], api_key=args[1], premise="initial")
 
 
 def adapt(champion: str, api_key: str | None) -> dict | None:
     """Generate the NEXT iteration - Haiku considers full history."""
-    if not api_key:
-        logger.info("experimental: no API key - skipping adapt for %s", champion)
+    args = _call_args(champion, api_key, "adapt")
+    if args is None:
         return None
-    history = get_history(champion)
-    return _create_iteration(champion, history=history, api_key=api_key, premise="adapt")
+    history = get_history(args[0])
+    return _create_iteration(args[0], history=history, api_key=args[1], premise="adapt")
 
 
 def _create_iteration(champion: str, history: list[dict],
@@ -258,25 +395,39 @@ def _create_iteration(champion: str, history: list[dict],
     parsed = _call_haiku(champion, history, api_key)
     if not parsed:
         return None
-    data = _load()
-    champ_entry = data.setdefault(champion, {"current": None, "history": []})
-    next_iter = (champ_entry.get("current") or {}).get("iteration", 0) + 1
-    if not champ_entry.get("current"):
-        next_iter = max(1, len(champ_entry.get("history", [])) + 1)
-    parsed.update({
-        "iteration":  next_iter,
-        "created_at": time.time(),
-        "validated":  False,
-    })
-    champ_entry["current"] = parsed
-    _save(data)
+    with _STORE_LOCK:
+        data = _load()
+        champ_entry = _entry(data, champion)
+        if champ_entry is None:
+            champ_entry = {"current": None, "history": []}
+            data[champion] = champ_entry
+        hist = _history_of(champ_entry)
+        cur = _current_of(champ_entry)
+        # The next number follows the highest valid one seen; a junk stored
+        # iteration ("2", NaN, true) counts as none rather than raising.
+        # With no current build the history length is a floor too, as before
+        # (history rows written without an iteration still count).
+        seen = [_as_iteration(h.get("iteration")) for h in hist]
+        if cur is not None:
+            seen.append(_as_iteration(cur.get("iteration")))
+        else:
+            seen.append(len(hist))
+        next_iter = max(seen) + 1
+        parsed.update({
+            "iteration":  next_iter,
+            "created_at": time.time(),
+            "validated":  False,
+        })
+        champ_entry["current"] = parsed
+        if not _save(data):
+            return None
     logger.info("experimental: %s iteration %d created (%s)",
                 champion, next_iter, parsed["label"])
     return parsed
 
 
 def _grade_to_verdict(grade: str) -> str:
-    g = (grade or "").upper()
+    g = _clean_str(grade).upper()
     if g in ("S", "A"): return "validated"
     if g == "B":         return "tweak_items"
     if g in ("C", "D"):  return "regen"
@@ -290,35 +441,44 @@ def record_result(champion: str, grade: str, game_state: dict | None,
     decide whether to keep, tweak, or regenerate. If regen is warranted
     and api_key is provided, immediately produces the next iteration."""
     out = {"champion": champion, "verdict": "noop", "next_iteration": None}
-    data = _load()
-    champ_entry = data.get(champion)
-    if not champ_entry or not champ_entry.get("current"):
-        out["verdict"] = "no_current"
-        return out
-    cur = champ_entry["current"]
-    gs = game_state or {}
+    champ = _clean_str(champion)
+    gs = game_state if isinstance(game_state, dict) else {}
+    kda = gs.get("kda")
+    notes = gs.get("notes")
     result = {
-        "grade":        grade or "",
-        "kda_str":      gs.get("kda", "?"),
-        "kp_pct":       gs.get("kp_pct", 0),
-        "gold_per_min": gs.get("gold_per_min", 0),
-        "notes":        gs.get("notes", []),
+        "grade":        _clean_str(grade),
+        "kda_str":      kda if isinstance(kda, str) else "?",
+        "kp_pct":       _finite_or_zero(gs.get("kp_pct")),
+        "gold_per_min": _finite_or_zero(gs.get("gold_per_min")),
+        "notes":        [n for n in notes if isinstance(n, str)]
+                        if isinstance(notes, list) else [],
     }
     verdict = _grade_to_verdict(grade)
-    archived = dict(cur)
-    archived.update({"result": result, "verdict": verdict, "ended_at": time.time()})
-    champ_entry.setdefault("history", []).append(archived)
-
+    with _STORE_LOCK:
+        data = _load()
+        champ_entry = _entry(data, champ) if champ else None
+        cur = _current_of(champ_entry)
+        if cur is None:
+            out["verdict"] = "no_current"
+            return out
+        archived = dict(cur)
+        archived.update({"result": result, "verdict": verdict, "ended_at": time.time()})
+        # A non-list history (hand edit) is replaced, keeping its dict rows.
+        champ_entry["history"] = _history_of(champ_entry) + [archived]
+        if verdict == "validated":
+            # Lock the current build - don't touch it on next pickup
+            cur["validated"] = True
+        # Saved before any regen so the regen sees up-to-date history. A
+        # failed save stops here: regenerating would replace a current build
+        # whose result never reached disk.
+        if not _save(data):
+            out["verdict"] = "save_failed"
+            return out
     if verdict == "validated":
-        # Lock the current build - don't touch it on next pickup
-        champ_entry["current"]["validated"] = True
         out["verdict"] = "validated"
-        _save(data)
     else:
-        # Save first so the regen sees up-to-date history
-        _save(data)
         if api_key:
-            new = adapt(champion, api_key)
+            new = adapt(champ, api_key)
             if new:
                 out["next_iteration"] = new["iteration"]
                 out["verdict"] = verdict + "+regenerated"
@@ -330,37 +490,54 @@ def record_result(champion: str, grade: str, game_state: dict | None,
 
 
 def clear(champion: str) -> bool:
-    data = _load()
-    if champion in data:
+    """Wipe one champion's data. False when there was nothing to wipe or the
+    write failed (the entry is then still on disk)."""
+    with _STORE_LOCK:
+        data = _load()
+        if not isinstance(champion, str) or champion not in data:
+            return False
         del data[champion]
-        _save(data)
-        return True
-    return False
+        return _save(data)
 
 
 def mark_active(champion: str, mode: str) -> None:
     """Drop a marker that the user picked experimental for this game.
     Performance tracker reads + clears this on save_rating to attribute
-    the result back to this iteration."""
+    the result back to this iteration. A blank or non-string champion
+    writes nothing."""
+    champ = _clean_str(champion)
+    if not champ:
+        logger.info("mark_active: no champion - marker not written")
+        return
     try:
         atomic_write_text(_ACTIVE_PATH, json.dumps({
-            "champion": champion, "mode": mode, "marked_at": time.time(),
+            "champion": champ, "mode": mode if isinstance(mode, str) else "",
+            "marked_at": time.time(),
         }))
-    except Exception as exc:  # noqa: BLE001
+    except (OSError, TypeError, ValueError) as exc:
         logger.warning("mark_active failed: %s", exc)
 
 
 def consume_active() -> dict | None:
     """Read the active marker and delete it. Used by performance_tracker
-    after a rating is saved to figure out if the experimental was active."""
-    if not _ACTIVE_PATH.exists():
-        return None
+    after a rating is saved to figure out if the experimental was active.
+    Only an object naming a non-blank string champion is returned; any other
+    marker is deleted and reads as None."""
     try:
+        if not _ACTIVE_PATH.exists():
+            return None
         data = json.loads(_ACTIVE_PATH.read_text(encoding="utf-8"))
-        _ACTIVE_PATH.unlink(missing_ok=True)
-        return data
-    except Exception as exc:  # noqa: BLE001
+    # ValueError covers JSON + UTF-8 decode; RecursionError is what json
+    # raises on a document nested a few thousand levels deep.
+    except (OSError, ValueError, RecursionError) as exc:
         logger.warning("consume_active failed: %s", exc)
-        try: _ACTIVE_PATH.unlink(missing_ok=True)
-        except Exception: pass  # noqa: BLE001
+        data = None
+    try:
+        _ACTIVE_PATH.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("consume_active: marker not removed: %s", exc)
+    if not isinstance(data, dict) or not _clean_str(data.get("champion")):
+        if data is not None:
+            logger.warning("consume_active: junk marker ignored")
         return None
+    return data
