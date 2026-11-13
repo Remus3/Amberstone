@@ -458,6 +458,161 @@ def test_a_select_after_a_starred_argument_resolves_through_its_parameter():
     assert set(_groups_by_rule(source)) == {"F401"}
 
 
+def test_a_classmethod_skips_cls_on_a_class_qualified_and_a_self_call():
+    # S144-Q-244 (a): `T._run('F401')` against `@classmethod def _run(cls, rules)` passes cls implicitly. The old
+    # binder skipped nothing on a class-qualified call, so 'F401' went to cls and the `rules` select read as
+    # unresolved. The same root on a self. call: a classmethod whose first parameter is not named self / cls
+    # (`klass`) was not skipped either. A staticmethod skips nothing either way (positive control).
+    source = (
+        "import subprocess\n"
+        "class T:\n"
+        "    @classmethod\n"
+        "    def _run(cls, rules):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--select', rules, '.'])\n"
+        "    @classmethod\n"
+        "    def _k(klass, rules):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--select', rules, '.'])\n"
+        "    @staticmethod\n"
+        "    def _s(rules):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--select', rules, '.'])\n"
+        "    @staticmethod\n"
+        "    def _c(cls):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--select', cls, '.'])\n"
+        "    def test_a(self):\n"
+        "        T._run('F401')\n"
+        "        self._k('B')\n"
+        "        T._s('SIM300')\n"
+        "        self._s('PLW1514')\n"
+        "        self._c('RUF005')\n"
+    )
+    # _c's only parameter is NAMED cls but a staticmethod receives nothing implicitly, so 'RUF005' binds to it.
+    assert set(_groups_by_rule(source)) == {"F401", "B", "SIM300", "PLW1514", "RUF005"}
+
+
+def test_a_class_qualified_call_resolves_the_class_in_its_own_scope():
+    # S144-Q-244 (b): two test functions each define a class T. The old method index was keyed by the short class
+    # name, so both `T._run(...)` calls reached the LAST T and PLR0402 lost the --preview of the T beside it.
+    source = (
+        "import subprocess\n"
+        "def test_a():\n"
+        "    class T:\n"
+        "        def _run(self, args):\n"
+        "            return subprocess.run(['ruff', 'check', '--isolated', '--preview', *args])\n"
+        "    T._run(T(), ['--select', 'PLR0402'])\n"
+        "def test_b():\n"
+        "    class T:\n"
+        "        def _run(self, args):\n"
+        "            return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+        "    T._run(T(), ['--select', 'F401'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["PLR0402"] == {rru.Group(True, None, ())}
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+
+
+def test_self_calls_and_bare_names_resolve_in_their_own_scope():
+    # The same-root siblings of (b): `self._ruff` and a bare `run(...)` were looked up by short name over the whole
+    # file (last wins), so a second class's `_ruff` and a second test's nested `run` captured the first one's select.
+    source = (
+        "import subprocess\n"
+        "class TestA:\n"
+        "    def _ruff(self, args):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--preview', *args])\n"
+        "    def test_a(self):\n"
+        "        self._ruff(['--select', 'PLR0402'])\n"
+        "class TestB:\n"
+        "    def _ruff(self, args):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+        "    def test_b(self):\n"
+        "        self._ruff(['--select', 'F401'])\n"
+        "def test_c():\n"
+        "    def run(args):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--ignore', 'E501', *args])\n"
+        "    run(['--select', 'SIM300'])\n"
+        "def test_d():\n"
+        "    def run(args):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+        "    run(['--select', 'B'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["PLR0402"] == {rru.Group(True, None, ())}
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["SIM300"] == {rru.Group(False, None, ("E501",))}
+    assert by_rule["B"] == {rru.Group(False, None, ())}
+
+
+def test_a_self_call_of_an_inherited_method_still_resolves_by_name():
+    # Positive control for the scoped lookup: TestC inherits _ruff from an in-file base, so the enclosing class has
+    # no _ruff and the call falls back to the name lookup. Without that fallback F401 would take the file-wide OR
+    # (--preview from _wide) instead of Base._ruff's plain list.
+    source = (
+        "import subprocess\n"
+        "class Base:\n"
+        "    def _ruff(self, args):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+        "def _wide(args):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', '--preview', *args])\n"
+        "class TestC(Base):\n"
+        "    def test_c(self):\n"
+        "        self._ruff(['--select', 'F401'])\n"
+        "        _wide(['--select', 'B'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["B"] == {rru.Group(True, None, ())}
+
+
+@pytest.mark.parametrize("tail", [
+    "def _scan(args, key):\n"
+    "    d = {}\n"
+    "    d[key] = args\n"
+    "    _wide(key)\n"
+    "    return _ruff(d[key])\n"
+    "def test_a():\n"
+    "    _scan(['--select', 'F401'], 'k')\n"
+    "    _wide(['--select', 'B'])\n",
+    "class TestS:\n"
+    "    def _scan(self, args):\n"
+    "        self.cmd = args\n"
+    "        _wide(self.path)\n"
+    "        return _ruff(self.cmd)\n"
+    "    def test_a(self):\n"
+    "        self._scan(['--select', 'F401'])\n"
+    "        _wide(['--select', 'B'])\n",
+], ids=["subscript-index", "attribute-owner"])
+def test_wrapper_search_does_not_carry_a_subscript_index_or_a_sibling_attribute(tail):
+    # S144-Q-244 (c): `d[key] = args` puts the select in d, not in key, and `self.cmd = args` puts it in self.cmd,
+    # not in self.path. The old _derived_names carried every name inside the target (key; self), so the call of
+    # _wide "received" the select and F401 took _wide's --preview and ignore E501 on top of _ruff's plain list.
+    by_rule = _groups_by_rule(_PLAIN_AND_WIDE + tail)
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["B"] == {rru.Group(True, None, ("E501",))}
+
+
+def test_wrapper_search_follows_the_object_that_holds_a_carried_attribute():
+    # Positive control for (c): `opts.cmd = args` then `_ruff(opts)` passes the select inside opts, so the call is
+    # still followed (a whole-object pass of a carried attribute's owner) and F401 keeps _ruff's plain list instead
+    # of the file-wide OR.
+    source = (
+        "import subprocess\n"
+        "import types\n"
+        "def _ruff(o):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', *o.cmd])\n"
+        "def _wide(args):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', '--preview', *args])\n"
+        "def _scan(args):\n"
+        "    opts = types.SimpleNamespace()\n"
+        "    opts.cmd = args\n"
+        "    return _ruff(opts)\n"
+        "def test_a():\n"
+        "    _scan(['--select', 'F401'])\n"
+        "    _wide(['--select', 'B'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["B"] == {rru.Group(True, None, ())}
+
+
 def test_select_not_passed_to_a_known_helper_keeps_the_file_wide_flags():
     # No helper to follow (the list is bound to a name first): the file-wide OR / union stays the fallback.
     source = (

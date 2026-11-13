@@ -207,24 +207,22 @@ def _scope_env(env: dict[str, list[str]], fn: ast.AST | None,
 
 
 def _param_values(tree: ast.Module, env: dict[str, list[str]],
-                  owner: dict[int, ast.AST]) -> dict[tuple[int, str], list[str]]:
+                  index: _Index) -> dict[tuple[int, str], list[str]]:
     """For each (id of a function, parameter name), the strings the calls of that function pass.
 
     Followed through helper chains (``_counts(rules)`` calling ``_ruff(rules, ...)``) to a fixpoint. A call
     passing a value the reader cannot resolve (a ratchet's probe call passes its parametrize argument) is skipped;
     the key is absent only when no call resolves, and the caller reports that as unresolved.
     """
-    defs = {node.name: node for node in ast.walk(tree) if isinstance(node, _FUNCS)}
-    methods = _methods(tree)
     calls = [c for c in ast.walk(tree) if isinstance(c, ast.Call)]
     out: dict[tuple[int, str], list[str]] = {}
     for _ in range(6):
         changed = False
         for call in calls:
-            fn = _callee(call, defs, methods)
+            fn = _callee(call, index)
             if fn is None:
                 continue
-            local = _scope_env(env, owner.get(id(call)), out)
+            local = _scope_env(env, index.owner.get(id(call)), out)
             for param, value in _arg_slots(call, fn):
                 bucket = out.setdefault((id(fn), param), [])
                 for item in _strings(value, local) or []:
@@ -281,48 +279,114 @@ def _is_self_call(call: ast.Call) -> bool:
     return isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in _SELF_NAMES
 
 
-def _call_name(call: ast.Call) -> str | None:
-    """The in-file function name CALL can reach: a bare name or a ``self.`` / ``cls.`` method, else None.
+@dataclass
+class _Index:
+    """Where the in-file functions and classes of one ratchet source are defined, for resolving its calls.
 
-    Any other attribute call (``subprocess.run``, ``audit.run``) names another object's function, never the
-    file's own same-named one (S144-Q-242 (a)).
+    A scope is the id of the innermost function enclosing a definition, 0 for the module (a class body is not a
+    scope: its methods are reached through the class or self). Keyed by scope, so two tests that each define a
+    class ``T`` or a nested ``run`` no longer resolve to whichever came last in the file (S144-Q-244 (b)).
     """
-    if isinstance(call.func, ast.Name):
-        return call.func.id
-    return call.func.attr if _is_self_call(call) else None
+
+    owner: dict[int, ast.AST]
+    by_name: dict[str, ast.AST]                      # every def by short name, last wins: the inherited fallback
+    funcs: dict[tuple[int, str], ast.AST]            # (scope, name) -> a def outside any class body
+    methods: dict[tuple[int, str, str], ast.AST]     # (scope of the class, class name, method name) -> method
+    method_class: dict[int, tuple[int, str]]         # id(method) -> (scope of its class, class name)
 
 
-def _methods(tree: ast.Module) -> dict[tuple[str, str], ast.AST]:
-    """(class name, method name) -> the method, for every function defined directly in an in-file class body."""
-    return {(cls.name, fn.name): fn for cls in ast.walk(tree) if isinstance(cls, ast.ClassDef)
-            for fn in cls.body if isinstance(fn, _FUNCS)}
+def _scope_id(node: ast.AST, owner: dict[int, ast.AST]) -> int:
+    fn = owner.get(id(node))
+    return id(fn) if fn is not None else 0
 
 
-def _callee(call: ast.Call, defs: dict[str, ast.AST],
-            methods: dict[tuple[str, str], ast.AST]) -> ast.AST | None:
-    """The in-file function CALL reaches: ``Class.method(...)`` of an in-file class (S144-Q-243 (b)), else the
-    bare-name or ``self.`` / ``cls.`` function of ``_call_name``.
+def _scope_ids(node: ast.AST, owner: dict[int, ast.AST]) -> list[int]:
+    """The scopes NODE can see a name in, innermost first, ending with the module (0)."""
+    out: list[int] = []
+    fn = owner.get(id(node))
+    while fn is not None:
+        out.append(id(fn))
+        fn = owner.get(id(fn))
+    return [*out, 0]
 
-    A class-qualified call passes self explicitly, so ``_arg_slots`` skips no parameter for it.
+
+def _index(tree: ast.Module, owner: dict[int, ast.AST]) -> _Index:
+    methods: dict[tuple[int, str, str], ast.AST] = {}
+    method_class: dict[int, tuple[int, str]] = {}
+    for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+        scope = _scope_id(cls, owner)
+        for fn in (n for n in cls.body if isinstance(n, _FUNCS)):
+            methods[(scope, cls.name, fn.name)] = fn
+            method_class[id(fn)] = (scope, cls.name)
+    defs = [n for n in ast.walk(tree) if isinstance(n, _FUNCS)]
+    return _Index(owner, {fn.name: fn for fn in defs},
+                  {(_scope_id(fn, owner), fn.name): fn for fn in defs if id(fn) not in method_class},
+                  methods, method_class)
+
+
+def _enclosing_method(node: ast.AST, index: _Index) -> ast.AST | None:
+    fn = index.owner.get(id(node))
+    while fn is not None and id(fn) not in index.method_class:
+        fn = index.owner.get(id(fn))
+    return fn
+
+
+def _callee(call: ast.Call, index: _Index) -> ast.AST | None:
+    """The in-file function CALL reaches, resolved in the scopes the call can see (S144-Q-244 (b)).
+
+    - a bare name: the nearest enclosing def of that name outside a class body;
+    - ``self.`` / ``cls.``: the method of the class around the call, else the name lookup (an inherited method);
+    - ``Class.method(...)`` of an in-file class in a visible scope (S144-Q-243 (b)); any other attribute call names
+      another object's function, never the file's own same-named one (S144-Q-242 (a)).
     """
     func = call.func
-    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-        method = methods.get((func.value.id, func.attr))
+    scopes = _scope_ids(call, index.owner)
+    if isinstance(func, ast.Name):
+        return next((index.funcs[(s, func.id)] for s in scopes if (s, func.id) in index.funcs), None)
+    if not (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)):
+        return None
+    if _is_self_call(call):
+        method = _enclosing_method(call, index)
         if method is not None:
-            return method
-    return defs.get(_call_name(call) or "")
+            scope, cls_name = index.method_class[id(method)]
+            found = index.methods.get((scope, cls_name, func.attr))
+            if found is not None:
+                return found
+        return index.by_name.get(func.attr)
+    return next((index.methods[(s, func.value.id, func.attr)] for s in scopes
+                 if (s, func.value.id, func.attr) in index.methods), None)
+
+
+def _method_kind(fn: ast.AST) -> str | None:
+    """``"classmethod"`` or ``"staticmethod"`` when FN carries that decorator, else None."""
+    names = {d.id for d in fn.decorator_list if isinstance(d, ast.Name)}
+    return next((kind for kind in ("classmethod", "staticmethod") if kind in names), None)
+
+
+def _skips_first(call: ast.Call, fn: ast.AST, positional: list[str]) -> bool:
+    """Whether CALL passes FN's first positional parameter implicitly (S144-Q-244 (a)).
+
+    A ``self.`` / ``cls.`` call passes it unless FN is a staticmethod: always for a classmethod, otherwise when it is
+    named self / cls. ``Class.method(...)`` passes it only for a classmethod (cls); for a plain method the caller
+    passes self explicitly (S144-Q-243 (b)).
+    """
+    kind = _method_kind(fn)
+    if _is_self_call(call):
+        return kind == "classmethod" or (kind is None and positional[:1] in (["self"], ["cls"]))
+    return isinstance(call.func, ast.Attribute) and kind == "classmethod"
 
 
 def _arg_slots(call: ast.Call, fn: ast.AST) -> list[tuple[str, ast.AST]]:
     """(parameter name, argument expression) for each argument CALL binds to a parameter of FN.
 
-    A ``self.`` / ``cls.`` call skips FN's leading self / cls parameter. A star can expand to zero items, so a
-    starred argument, and every argument after one, may land in any parameter from the count of plain arguments
-    before it on, never only at its raw index (S144-Q-243 (c)); ``**mapping`` in any named parameter or ``**kwargs``.
+    A parameter the call passes implicitly (self / cls, see ``_skips_first``) is skipped. A star can expand to zero
+    items, so a starred argument, and every argument after one, may land in any parameter from the count of plain
+    arguments before it on, never only at its raw index (S144-Q-243 (c)); ``**mapping`` in any named parameter or
+    ``**kwargs``.
     """
     spec = fn.args
     positional = [a.arg for a in spec.posonlyargs + spec.args]
-    if _is_self_call(call) and positional[:1] in (["self"], ["cls"]):
+    if positional and _skips_first(call, fn, positional):
         positional = positional[1:]
     vararg = [spec.vararg.arg] if spec.vararg else []
     kwarg = [spec.kwarg.arg] if spec.kwarg else []
@@ -349,8 +413,50 @@ def _arg_slots(call: ast.Call, fn: ast.AST) -> list[tuple[str, ast.AST]]:
     return slots
 
 
+def _dotted(node: ast.AST) -> str | None:
+    """``a.b.c`` for an attribute chain on a plain name, else None."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        base = _dotted(node.value)
+        return f"{base}.{node.attr}" if base is not None else None
+    return None
+
+
 def _mentions(node: ast.AST, names: set[str]) -> bool:
-    return any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(node))
+    """Whether NODE reads a carried value. NAMES holds plain names and dotted attribute paths (``self.cmd``).
+
+    An attribute chain on a plain name hits when its root is a carried name or it is (or extends) a carried path,
+    so ``self.path`` does not read a carried ``self.cmd``; a bare name hits when it is carried or owns a carried
+    path (the whole object is passed on, S144-Q-244 (c)).
+    """
+    owners = {n.split(".", 1)[0] for n in names if "." in n}
+
+    def hit(n: ast.AST) -> bool:
+        if isinstance(n, ast.Name):
+            return n.id in names or n.id in owners
+        path = _dotted(n) if isinstance(n, ast.Attribute) else None
+        if path is not None:
+            return path.split(".", 1)[0] in names or any(path == c or path.startswith(c + ".") for c in names)
+        return any(hit(child) for child in ast.iter_child_nodes(n))
+
+    return hit(node)
+
+
+def _target_names(target: ast.AST) -> set[str]:
+    """What a binding TARGET stores into: a name, each element of a tuple / list / starred target, the dotted path
+    of an attribute (``self.cmd``, never the owner ``self`` alone) and the container of a subscript (``d`` for
+    ``d[key]``, never the index ``key``) (S144-Q-244 (c))."""
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return {name for elt in target.elts for name in _target_names(elt)}
+    if isinstance(target, ast.Starred):
+        return _target_names(target.value)
+    if isinstance(target, ast.Subscript):
+        return _target_names(target.value)
+    path = _dotted(target)
+    if path is not None:
+        return {path}
+    return _target_names(target.value) if isinstance(target, ast.Attribute) else set()
 
 
 def _bindings(fn: ast.AST) -> list[tuple[ast.AST, list[ast.AST]]]:
@@ -372,7 +478,7 @@ def _bindings(fn: ast.AST) -> list[tuple[ast.AST, list[ast.AST]]]:
 def _derived_names(fn: ast.AST, names: set[str]) -> set[str]:
     """NAMES plus every local FN binds from an expression mentioning one of them: an assignment
     (``cmd = [*args, 'tests']``), a ``for`` / comprehension target over one, or a ``with ... as`` target
-    (S144-Q-243 (a))."""
+    (S144-Q-243 (a)). A target adds what it stores into (``_target_names``), not every name inside it."""
     out = set(names)
     bindings = _bindings(fn)
     changed = True
@@ -381,15 +487,14 @@ def _derived_names(fn: ast.AST, names: set[str]) -> set[str]:
         for value, targets in bindings:
             if not _mentions(value, out):
                 continue
-            for name in (n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)):
+            for name in (name for t in targets for name in _target_names(t)):
                 if name not in out:
                     out.add(name)
                     changed = True
     return out
 
 
-def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST], defs: dict[str, ast.AST],
-                           methods: dict[tuple[str, str], ast.AST]) -> list[ast.AST]:
+def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST], index: _Index) -> list[ast.AST]:
     """The isolated command lists of the in-file helper NODE is passed to, or [] when there is none to follow.
 
     NODE must be a direct argument of the call (positional or keyword). A helper holding no isolated list itself
@@ -401,7 +506,7 @@ def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST], defs: dic
         parent = parents.get(id(parent))
     if not isinstance(parent, ast.Call) or node is parent.func:
         return []
-    fn = _callee(parent, defs, methods)
+    fn = _callee(parent, index)
     if fn is None:
         return []
     seen: set[tuple[int, frozenset[str]]] = set()
@@ -418,7 +523,7 @@ def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST], defs: dic
                 continue
             reach = _derived_names(current, set(carried))
             for call in (c for c in ast.walk(current) if isinstance(c, ast.Call)):
-                callee = _callee(call, defs, methods)
+                callee = _callee(call, index)
                 if callee is None:
                     continue
                 received = frozenset(name for name, arg in _arg_slots(call, callee) if _mentions(arg, reach))
@@ -442,10 +547,9 @@ def extract_source(source: str, codes: frozenset[str]) -> tuple[list[tuple[Group
         return [], []
     env = _assignments(tree)
     owner = _owners(tree)
-    params = _param_values(tree, env, owner)
+    index = _index(tree, owner)
+    params = _param_values(tree, env, index)
     parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
-    defs = {node.name: node for node in ast.walk(tree) if isinstance(node, _FUNCS)}
-    methods = _methods(tree)
     file_flags = _merged_flags(isolated, env)
     occurrences: list[tuple[Group, set[str]]] = []
     unresolved: list[str] = []
@@ -473,7 +577,7 @@ def extract_source(source: str, codes: frozenset[str]) -> tuple[list[tuple[Group
             if _is_isolated_list(node):
                 group = Group(own_preview, own_length, tuple(sorted(set(own_ignore))))
             else:
-                helper = _helper_isolated_lists(node, parents, defs, methods)
+                helper = _helper_isolated_lists(node, parents, index)
                 outer_preview, outer_length, outer_ignore = (
                     _merged_flags(helper, env) if helper else file_flags)
                 group = Group(own_preview or outer_preview, own_length if own_length is not None else outer_length,
