@@ -53,7 +53,7 @@ eba52bbd85e885940d71506b0d1495f46d1cf63a87bb976863e78944e8f36da0  web/css/panels
 
 c821d26812fc587f8f7552032be97a5bcbf8341fa412db19659ef80c5d8f07e2  web/css/panels/ds_sweep.css
 
-d9d3565c5af511fa7260b82b684af5a8d85d15a66ceb9a62995670010075a2b5  web/css/panels/duration_winrate.css
+c51863efd5758db9dc4f72a87f9fe10565329be6a125fa23c6a464971e008822  web/css/panels/duration_winrate.css
 
 aebe3d7919dff8433ae04568fe2d6cb650691f3fc60f452eeb183ba1c57b653e  web/css/panels/grid.css
 

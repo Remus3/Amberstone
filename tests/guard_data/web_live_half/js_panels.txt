@@ -51,7 +51,7 @@ bedaa1d91e30f1a8ac136dbb4fd83b36fc2bd46935702c4255434e3ec550f5da  web/js/panels/
 
 ac992935431a8e11dafc3f4a82d558809579d73e29df941f2db82e984c60ffff  web/js/panels/ds_sweep.js
 
-a2a349dc5faec89c7f80a70b42acb052af39f0cefe8029169f5e90a59d01acdf  web/js/panels/duration_winrate.js
+bea0f8e23f7f53ba04da6359bb73117139c81adb2d06fe2af2f5ee34433c5631  web/js/panels/duration_winrate.js
 
 fd11a5fce98b2e3c10733a0a167cc80769a9d860aa3d3705bddfb89aa2f16ece  web/js/panels/historical_pgr.js
 

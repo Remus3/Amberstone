@@ -89,17 +89,58 @@ function _resolveChamp(text) {
   return id ? { id, slug: String(slug) } : null;
 }
 
+// S144-U-398: words a screen reader speaks beside a painted mark, never
+// painted (.dw-sr is a 1px clipped absolute box).
+function _sr(text) {
+  return `<span class="dw-sr">${_esc(text)}</span>`;
+}
+
+function _minutes(m) {
+  return `${m} minute${m === 1 ? '' : 's'}`;
+}
+
+// The bucket's length in words from its own bounds (lo_s inclusive, hi_s
+// exclusive or null = open-ended; core/duration_winrate.py DEFAULT_BUCKETS),
+// so "<15m" reads "under 15 minutes", not "less than 15 m". null when the
+// bounds do not make a whole-minute length: the label is then spoken as is.
+function _lengthWords(b) {
+  const lo = b ? b.lo_s : null;
+  const hi = b ? b.hi_s : null;
+  const whole = (v) => typeof v === 'number' && Number.isFinite(v) &&
+    v >= 0 && v % 60 === 0;
+  if (!whole(lo)) return null;
+  if (hi === null || hi === undefined) {
+    return lo > 0 ? `${_minutes(lo / 60)} and longer` : null;
+  }
+  if (!whole(hi) || hi <= lo) return null;
+  if (lo === 0) return `under ${_minutes(hi / 60)}`;
+  return `${lo / 60} to ${_minutes(hi / 60)}`;
+}
+
 function _barRow(b) {
   const wr = b.winrate;
   const hasWr = (wr !== null && wr !== undefined);
   const pct = hasWr ? Math.max(0, Math.min(100, wr)) : 0;
   const cls = !hasWr ? 'dw-dim' : (wr >= 50 ? 'dw-good' : 'dw-bad');
-  const val = hasWr ? `${Number(wr).toFixed(1)}%` : '-';
+  const games = b.games | 0;
+  // The painted value ("56.2%" or the thin bucket's "-") and "n=<games>"
+  // stay drawn but aria-hidden; ONE hidden run speaks them ("56.2%, 379
+  // games", "not available, 3 games"). One run, because Chromium reads an
+  // absolute box as a block and pads it with spaces ("56.2% , 379 games").
+  const shown = hasWr ? `${Number(wr).toFixed(1)}%` : '-';
+  const said = `${hasWr ? shown : 'not available'}, ` +
+    `${games} game${games === 1 ? '' : 's'}`;
+  const words = _lengthWords(b);
+  const label = words
+    ? `<span aria-hidden="true">${_esc(b.label)}</span>${_sr(words)}`
+    : _esc(b.label);
   return (
-    `<div class="dw-row">` +
-      `<div class="dw-label">${_esc(b.label)}</div>` +
-      `<div class="dw-track"><div class="dw-fill ${cls}" style="width:${pct}%"></div></div>` +
-      `<div class="dw-val ${cls}">${val}<span class="dw-n">n=${b.games | 0}</span></div>` +
+    `<div class="dw-row" role="listitem">` +
+      `<div class="dw-label">${label}</div>` +
+      `<div class="dw-track" aria-hidden="true"><div class="dw-fill ${cls}" style="width:${pct}%"></div></div>` +
+      `<div class="dw-val ${cls}"><span aria-hidden="true">${shown}</span>` +
+        `<span class="dw-n" aria-hidden="true">n=${games}</span>` +
+        `${_sr(said)}</div>` +
     `</div>`
   );
 }
@@ -178,12 +219,13 @@ function _html(data) {
   const rows = buckets.map(_barRow).join('');
   return (
     _head(buckets) +
-    `<div class="dw-chart">${rows}</div>` +
+    `<div class="dw-chart" role="list" aria-label="Win % by game length">${rows}</div>` +
     `<div class="dw-caption">Win % by game length over your own ` +
     `${who}${_esc(_mode.toUpperCase())} games (n=${n}). The tendency chip is ` +
     `the n-weighted read of the slope: bars rising into longer games = ` +
     `late-leaning / scaling, falling = early-leaning / snowball (a lean ` +
-    `label, not a win probability). Buckets under ${minN} games show "-" ` +
+    `label, not a win probability). Buckets under ${minN} games show ` +
+    `<span aria-hidden="true">"-"</span>${_sr('not available')} ` +
     `(too thin to trust).</div>`
   );
 }

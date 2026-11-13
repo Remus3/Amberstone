@@ -96,6 +96,20 @@
   font-size: var(--fs-xs, 16px);
   color: var(--text-faint, #9ca3af);
 }
+/* S144-U-398: the spoken words beside a painted bucket label, "n=<games>"
+ * or "-", read by a screen reader, never painted (1px clipped absolute box). */
+#bi-duration-mount .dw-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 /* RM-1778: a row is label | bar | value with fixed 88 + 116 px side
  * columns, so from about 400 px down the bar shrank to a sliver (56 px at
  * 400, 16 at 360, its 2 px border at 320) and the value ran past the pane
