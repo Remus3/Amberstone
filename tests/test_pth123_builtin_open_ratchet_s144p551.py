@@ -61,7 +61,6 @@ _BASELINE: dict[str, int] = {
     "tools/ds_extendedduel_build.py": 2,
     "tools/ds_mobility_build.py": 2,
     "tools/ds_objdamage_build.py": 2,
-    "tools/ds_scaling_build.py": 2,
     "tools/ds_sustain_build.py": 2,
     "tools/ds_threatrange_build.py": 2,
     "tools/ds_waveclear_build.py": 2,
