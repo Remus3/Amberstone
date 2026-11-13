@@ -254,6 +254,96 @@ def test_select_reaching_its_isolated_list_through_a_wrapper_takes_the_inner_fla
     assert by_rule["B"] == {rru.Group(True, None, ("E501",))}
 
 
+def test_an_attribute_call_is_not_bound_to_a_same_named_in_file_function():
+    # S144-Q-242 (a): `audit.run(args)` is not the in-file `def run`. The old reader matched calls by bare name, so
+    # _scan followed audit.run into the wide `run` and F401 took --preview and ignore B008 on top of _ruff's plain list.
+    source = (
+        "import subprocess\n"
+        "def run(args):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', '--preview', '--ignore', 'B008', *args])\n"
+        "def _ruff(args):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+        "def _scan(args, audit):\n"
+        "    audit.run(args)\n"
+        "    return _ruff([*args, 'tests'])\n"
+        "def test_a(audit):\n"
+        "    _scan(['--select', 'F401'], audit)\n"
+        "    run(['--select', 'B'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["B"] == {rru.Group(True, None, ("B008",))}
+
+
+def test_a_self_method_helper_is_followed_with_self_skipped():
+    # A `self.` call is the one attribute form that names an in-file function; its first parameter is self, so the
+    # select binds to the parameter after it.
+    source = (
+        "import subprocess\n"
+        "class TestRatchet:\n"
+        "    def _ruff(self, args):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+        "    def _scan(self, args):\n"
+        "        return self._ruff([*args, 'tests'])\n"
+        "    def _wide(self, args):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--preview', *args])\n"
+        "    def test_a(self):\n"
+        "        self._scan(['--select', 'F401'])\n"
+        "        self._wide(['--select', 'B'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["B"] == {rru.Group(True, None, ())}
+
+
+def test_param_values_bind_past_self_and_ignore_other_objects_calls():
+    # The same-root sibling in _param_values: the old binder zipped `self` with a method call's first argument (so
+    # `rules` got nothing and the select read as unresolved) and bound `other._plain(...)` to the in-file `_plain`,
+    # adding SIM300 to a select its ratchet never passes.
+    source = (
+        "import subprocess\n"
+        "def _plain(rules):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', '--select', rules, '.'])\n"
+        "class TestRatchet:\n"
+        "    def ruff(self, rules):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--select', rules, '.'])\n"
+        "    def test_a(self, other):\n"
+        "        self.ruff('F401')\n"
+        "        _plain('B')\n"
+        "        other._plain('SIM300')\n"
+    )
+    assert set(_groups_by_rule(source)) == {"F401", "B"}
+
+
+def test_wrapper_search_follows_only_the_callee_that_receives_the_select():
+    # S144-Q-242 (b): _scan calls _setup (an unrelated isolated list, passed an argument but not the select) and
+    # _ruff (which gets the select). The old reader merged every callee at one depth, so F401 took _setup's
+    # --preview and ignore E501.
+    # _scan2 reaches _ruff through a local name, which must still be followed.
+    source = (
+        "import subprocess\n"
+        "def _ruff(args):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+        "def _setup(path):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', '--preview', '--ignore', 'E501', '--select', 'B',\n"
+        "                           path])\n"
+        "def _scan(args):\n"
+        "    _setup('.')\n"
+        "    return _ruff([*args, 'tests'])\n"
+        "def _scan2(args):\n"
+        "    _setup('.')\n"
+        "    cmd = [*args, 'tests']\n"
+        "    return _ruff(cmd)\n"
+        "def test_a():\n"
+        "    _scan(['--select', 'F401'])\n"
+        "    _scan2(['--select', 'SIM300'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["SIM300"] == {rru.Group(False, None, ())}
+    assert by_rule["B"] == {rru.Group(True, None, ("E501",))}
+
+
 def test_select_not_passed_to_a_known_helper_keeps_the_file_wide_flags():
     # No helper to follow (the list is bound to a name first): the file-wide OR / union stays the fallback.
     source = (

@@ -220,15 +220,11 @@ def _param_values(tree: ast.Module, env: dict[str, list[str]],
     for _ in range(6):
         changed = False
         for call in calls:
-            name = call.func.id if isinstance(call.func, ast.Name) else (
-                call.func.attr if isinstance(call.func, ast.Attribute) else None)
-            fn = defs.get(name or "")
+            fn = defs.get(_call_name(call) or "")
             if fn is None:
                 continue
             local = _scope_env(env, owner.get(id(call)), out)
-            passed: dict[str, ast.AST] = dict(zip([a.arg for a in fn.args.posonlyargs + fn.args.args], call.args))
-            passed.update({kw.arg: kw.value for kw in call.keywords if kw.arg})
-            for param, value in passed.items():
+            for param, value in _arg_slots(call, fn):
                 bucket = out.setdefault((id(fn), param), [])
                 for item in _strings(value, local) or []:
                     if item not in bucket:
@@ -276,10 +272,75 @@ def _merged_flags(lists: list[ast.AST], env: dict[str, list[str]]) -> tuple[bool
     return preview, line_length, ignore
 
 
+_SELF_NAMES = ("self", "cls")
+
+
+def _is_self_call(call: ast.Call) -> bool:
+    func = call.func
+    return isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in _SELF_NAMES
+
+
 def _call_name(call: ast.Call) -> str | None:
+    """The in-file function name CALL can reach: a bare name or a ``self.`` / ``cls.`` method, else None.
+
+    Any other attribute call (``subprocess.run``, ``audit.run``) names another object's function, never the
+    file's own same-named one (S144-Q-242 (a)).
+    """
     if isinstance(call.func, ast.Name):
         return call.func.id
-    return call.func.attr if isinstance(call.func, ast.Attribute) else None
+    return call.func.attr if _is_self_call(call) else None
+
+
+def _arg_slots(call: ast.Call, fn: ast.AST) -> list[tuple[str, ast.AST]]:
+    """(parameter name, argument expression) for each argument CALL binds to a parameter of FN.
+
+    A ``self.`` / ``cls.`` call skips FN's leading self / cls parameter. A starred argument may land in any
+    parameter from its position on; ``**mapping`` in any named parameter or ``**kwargs``.
+    """
+    spec = fn.args
+    positional = [a.arg for a in spec.posonlyargs + spec.args]
+    if _is_self_call(call) and positional[:1] in (["self"], ["cls"]):
+        positional = positional[1:]
+    vararg = [spec.vararg.arg] if spec.vararg else []
+    kwarg = [spec.kwarg.arg] if spec.kwarg else []
+    slots: list[tuple[str, ast.AST]] = []
+    for i, arg in enumerate(call.args):
+        if isinstance(arg, ast.Starred):
+            slots.extend((name, arg) for name in positional[i:] + vararg)
+        elif i < len(positional):
+            slots.append((positional[i], arg))
+        else:
+            slots.extend((name, arg) for name in vararg)
+    named = positional + [a.arg for a in spec.kwonlyargs]
+    for kw in call.keywords:
+        if kw.arg is None:
+            slots.extend((name, kw.value) for name in named + kwarg)
+        else:
+            slots.extend((name, kw.value) for name in ([kw.arg] if kw.arg in named else kwarg))
+    return slots
+
+
+def _mentions(node: ast.AST, names: set[str]) -> bool:
+    return any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(node))
+
+
+def _derived_names(fn: ast.AST, names: set[str]) -> set[str]:
+    """NAMES plus every local FN assigns from an expression mentioning one of them (``cmd = [*args, 'tests']``)."""
+    out = set(names)
+    assigns = [n for n in ast.walk(fn) if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr))
+               and n.value is not None]
+    changed = True
+    while changed:
+        changed = False
+        for node in assigns:
+            if not _mentions(node.value, out):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for name in (n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)):
+                if name not in out:
+                    out.add(name)
+                    changed = True
+    return out
 
 
 def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST],
@@ -287,7 +348,8 @@ def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST],
     """The isolated command lists of the in-file helper NODE is passed to, or [] when there is none to follow.
 
     NODE must be a direct argument of the call (positional or keyword). A helper holding no isolated list itself
-    is followed through the in-file functions it calls (``_scan(args)`` calling ``_ruff([*args, ...])``).
+    is followed through the in-file functions it calls (``_scan(args)`` calling ``_ruff([*args, ...])``), but only
+    the calls that pass on the parameter NODE bound to, or a local built from it (S144-Q-242 (b)).
     """
     parent = parents.get(id(node))
     if isinstance(parent, ast.keyword):
@@ -295,18 +357,28 @@ def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST],
     if not isinstance(parent, ast.Call) or node is parent.func:
         return []
     fn = defs.get(_call_name(parent) or "")
-    seen: set[int] = set()
-    frontier = [fn] if fn is not None else []
+    if fn is None:
+        return []
+    seen: set[tuple[int, frozenset[str]]] = set()
+    frontier = [(fn, frozenset(name for name, arg in _arg_slots(parent, fn) if arg is node))]
     while frontier:
         lists: list[ast.AST] = []
-        callees: list[ast.AST] = []
-        for current in frontier:
-            if id(current) in seen:
+        callees: list[tuple[ast.AST, frozenset[str]]] = []
+        for current, carried in frontier:
+            if (id(current), carried) in seen:
                 continue
-            seen.add(id(current))
+            seen.add((id(current), carried))
             lists.extend(n for n in ast.walk(current) if _is_isolated_list(n))
-            callees.extend(defs[name] for c in ast.walk(current) if isinstance(c, ast.Call)
-                           for name in [_call_name(c)] if name in defs)
+            if not carried:
+                continue
+            reach = _derived_names(current, set(carried))
+            for call in (c for c in ast.walk(current) if isinstance(c, ast.Call)):
+                callee = defs.get(_call_name(call) or "")
+                if callee is None:
+                    continue
+                received = frozenset(name for name, arg in _arg_slots(call, callee) if _mentions(arg, reach))
+                if received:
+                    callees.append((callee, received))
         if lists:
             return lists
         frontier = callees
