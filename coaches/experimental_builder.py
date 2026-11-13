@@ -476,16 +476,15 @@ def record_result(champion: str, grade: str, game_state: dict | None,
             return out
     if verdict == "validated":
         out["verdict"] = "validated"
-    else:
-        if api_key:
-            new = adapt(champ, api_key)
-            if new:
-                out["next_iteration"] = new["iteration"]
-                out["verdict"] = verdict + "+regenerated"
-            else:
-                out["verdict"] = verdict + "+regen_failed"
+    elif api_key:
+        new = adapt(champ, api_key)
+        if new:
+            out["next_iteration"] = new["iteration"]
+            out["verdict"] = verdict + "+regenerated"
         else:
-            out["verdict"] = verdict + "+queued"
+            out["verdict"] = verdict + "+regen_failed"
+    else:
+        out["verdict"] = verdict + "+queued"
     return out
 
 

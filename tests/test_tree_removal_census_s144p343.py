@@ -91,7 +91,8 @@ _UNLINK_CEILING = {
     "agents/_supervisor_common.py": 1,
     "agents/_supervisor_ephemeral.py": 1,
     "agents/agent4_coach_mentor/ui_applier.py": 1,
-    "coaches/experimental_builder.py": 2,
+    # 1 since S144-T-1313..1318: consume_active()'s two _ACTIVE_PATH unlinks became one
+    "coaches/experimental_builder.py": 1,
     "core/data_retention.py": 1,
     "core/highlight_reel.py": 1,
     "core/log_retention.py": 2,
