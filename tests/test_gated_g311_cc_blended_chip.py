@@ -352,12 +352,14 @@ def test_real_renderer_output_grades_pass(tmp_path, payload):
     assert res["verdict"] == "PASS", res
 
 
-def test_stale_signature_trap_still_exists(tmp_path):
-    # If this fails, the renderer now clears its signature on an external hide: the
-    # page-age window in grade() can then be relaxed (and this test with it).
+def test_stale_signature_trap_is_closed(tmp_path):
+    # S144-T-1342: the renderer re-checks the element's hidden flag against the
+    # signature, so a chip champ_select.js hid directly is repainted when the
+    # same payload returns. The page-age window in grade() predates this fix and
+    # is now only belt-and-braces (relaxing it is the gated lane's call).
     out = _node_render(tmp_path, ROUTE_BODY)
     assert out["first"]["hidden"] is False
-    assert out["after_gate_hide"]["hidden"] is True
+    assert out["after_gate_hide"]["hidden"] is False
 
 
 # --- CLI ----------------------------------------------------------------------------
