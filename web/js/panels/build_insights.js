@@ -209,18 +209,44 @@ function _signedPP(wpa) {
   return sign + pp.toFixed(2);
 }
 
+// S144-U-406: a visually hidden run (the .bi-sr clip box). The painted
+// figure beside it is aria-hidden, so a screen reader hears these words in
+// its place and a sighted reader sees the figure only.
+function _sr(words) {
+  return `<span class="bi-sr">${_esc(words)}</span>`;
+}
+
+// S144-U-406: the signed residual in words, read from the painted figure
+// itself so paint and speech never disagree: "+9.56" -> "plus 9.56
+// percentage points", "-7.56" -> "minus ...", "+0.00" / "-0.00" -> "0.00
+// percentage points", a non-number ("NaN") -> "not available".
+function _spokenPP(wpa) {
+  const shown = _signedPP(wpa);
+  const mag = shown.replace(/^[+-]/, '');
+  if (!isFinite(Number(mag))) return 'not available';
+  if (Number(mag) === 0) return mag + ' percentage points';
+  return (shown.charAt(0) === '-' ? 'minus ' : 'plus ') + mag +
+    ' percentage points';
+}
+
+// S144-U-406: the painted figure (with its CSS triangle) and the 5-segment
+// bar stay drawn but aria-hidden; ONE hidden run says the residual and the
+// sample confidence ("plus 9.56 percentage points, high confidence"). The
+// bar keeps its title for the mouse.
 function _confCellHtml(it) {
   const wpa = (it && it.wpa) || 0;
   const cls = wpa >= 0 ? 'bi-pos' : 'bi-neg';
-  const filled = _confSegments(it && it.n);
+  const n = (it && it.n) || 0;
+  const filled = _confSegments(n);
   let segs = '';
   for (let i = 0; i < 5; i++) {
     const on = i < filled ? ' is-on' : '';
     segs += `<span class="bi-seg ${cls}${on}"></span>`;
   }
   return (
-    `<span class="bi-wpa-val ${cls}">${_signedPP(wpa)}</span>` +
-    `<span class="bi-conf" title="sample confidence (${(it && it.n) || 0})">${segs}</span>`
+    `<span class="bi-wpa-val ${cls}" aria-hidden="true">${_signedPP(wpa)}</span>` +
+    `<span class="bi-conf" aria-hidden="true" title="sample confidence (${n})">${segs}</span>` +
+    _sr(`${_spokenPP(wpa)}, ${_confWord(n)} confidence`)
   );
 }
 
@@ -244,6 +270,7 @@ const _ITEMS_TAB = {
   emptyMsg: 'No item data yet - play a few games',
   failMsg: 'Item stats unavailable.',
   emptyUnit: 'buys per item',
+  tableName: 'Win probability added per item',
   headLabel: 'Item',
   nLabel: 'Buys',
   iconTag(it) { return _itemImgTag(it && it.item_id); },
@@ -269,6 +296,7 @@ const _SKILLS_TAB = {
   emptyMsg: 'No skill data yet - play a few games',
   failMsg: 'Skill stats unavailable.',
   emptyUnit: 'games per champion skill-max',
+  tableName: 'Win probability added per champion skill max',
   headLabel: 'Champion',
   extraHead: 'Skill',
   nLabel: 'Games',
@@ -290,11 +318,16 @@ const _SKILLS_TAB = {
 };
 
 // Slot-kind badge for a rune row: KEY (keystone) vs MIN (minor).
+// S144-U-406: the painted KEY / MIN is aria-hidden beside a hidden
+// "keystone" / "minor" (a screen reader spelled "K E Y" and read "MIN" as
+// "minute").
 function _slotBadgeHtml(it) {
   const kind = (it && it.slot_kind) || 'minor';
-  const label = kind === 'keystone' ? 'KEY' : 'MIN';
+  const key = kind === 'keystone';
   const k = _esc(kind);
-  return `<span class="bi-slot-badge bi-slot-${k}" title="${k}">${label}</span>`;
+  return `<span class="bi-slot-badge bi-slot-${k}" title="${k}">` +
+    `<span aria-hidden="true">${key ? 'KEY' : 'MIN'}</span>` +
+    `${_sr(key ? 'keystone' : 'minor')}</span>`;
 }
 
 const _RUNES_TAB = {
@@ -305,6 +338,7 @@ const _RUNES_TAB = {
   emptyMsg: 'No rune data yet - play a few games',
   failMsg: 'Rune stats unavailable.',
   emptyUnit: 'picks per rune',
+  tableName: 'Win probability added per rune',
   headLabel: 'Rune',
   extraHead: 'Slot',
   nLabel: 'Picks',
@@ -338,6 +372,7 @@ const _SPELLS_TAB = {
   emptyMsg: 'No spell data yet - play a few games',
   failMsg: 'Spell stats unavailable.',
   emptyUnit: 'picks per spell',
+  tableName: 'Win probability added per summoner spell',
   headLabel: 'Spell',
   nLabel: 'Picks',
   iconTag(it) { return _spellImgTag((it && it.icon) || ''); },
@@ -433,7 +468,9 @@ function _tableHtml(tab, st) {
     _sortHeadHtml(st, 'bi-c-wr', 'observed_winrate', 'Win Rate') +
     `</tr></thead>`;
   const body = '<tbody>' + st.items.map((it) => _rowHtml(tab, it)).join('') + '</tbody>';
-  return `<table class="bi-table">${head}${body}</table>`;
+  // S144-U-406: the table is named for its tab (it was an unnamed table).
+  return `<table class="bi-table" aria-label="${_esc(tab.tableName)}">` +
+    `${head}${body}</table>`;
 }
 
 // --- takeaway rail (confidence-weighted best/worst mover) -----------
@@ -478,7 +515,8 @@ function _moverBlock(tab, it, kind) {
     `<div class="bi-sum-name">${tab.iconTag(it)}` +
     `<span>${_esc(tab.label(it))}</span></div>` +
     `<div class="bi-sum-stat ${cls}">` +
-    `<span class="bi-sum-pp">${_signedPP(wpa)}pp</span>` +
+    `<span class="bi-sum-pp"><span aria-hidden="true">${_signedPP(wpa)}pp</span>` +
+    `${_sr(_spokenPP(wpa))}</span>` +
     `<span class="bi-sum-n">${n} ${unit}, ${_confWord(n)} confidence</span>` +
     '</div></div>'
   );
@@ -495,10 +533,19 @@ function _summaryHtml(tab, st) {
   return html;
 }
 
+// S144-U-406: the rail is aria-live="polite", and _render runs on every
+// sort, the loading pass and the rune-description re-stamp too. Rewriting
+// unchanged markup replaced its nodes, so each sort click re-read the same
+// takeaway. Write it only when its markup changes.
+const _SUM_HTML = new WeakMap();
+
 function _renderSummary(tab, st) {
   const sm = document.getElementById('bi-summary-' + tab.key);
   if (!sm) return;
-  sm.innerHTML = _summaryHtml(tab, st);
+  const html = _summaryHtml(tab, st);
+  if (_SUM_HTML.get(sm) === html) return;
+  _SUM_HTML.set(sm, html);
+  sm.innerHTML = html;
 }
 
 function _render(tab) {
@@ -763,6 +810,7 @@ export function renderBuildInsights() {
 export const __test = {
   _confSegments,
   _signedPP,
+  _spokenPP,
   _pct,
   _ST,
   _sortRows,

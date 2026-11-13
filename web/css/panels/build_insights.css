@@ -144,12 +144,16 @@
  * mount to the table, so max-width caps it at the pane; the table keeps
  * its own width whenever it fits. */
 .bi-pane-cols > [id$="table-mount"] {
+  /* S144-U-406: the containing block of the table's .bi-sr boxes, so a
+   * clipped box past the pane edge stays inside this scroll range. */
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
 }
 .bi-summary {
+  position: relative;
   flex: 0 0 320px;
   display: flex;
   flex-direction: column;
@@ -207,6 +211,21 @@
 .bi-sum-n {
   font-size: var(--fs-xs);
   color: var(--dim);
+}
+/* S144-U-406: the words a screen reader hears in place of a painted
+ * figure (WPA cell, rune slot badge, takeaway residual). A 1px clipped
+ * box: in the accessibility tree, drawn nowhere. */
+#view-build-insights .bi-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 @media (max-width: 1200px) {
