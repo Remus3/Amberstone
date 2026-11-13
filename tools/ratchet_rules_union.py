@@ -291,16 +291,26 @@ class _Index:
     own methods; a class defined directly in another class's body is not in ``classes`` at all, because Python never
     resolves its bare name from a function (a class body does not enclose its methods; S144-Q-246 (c)); it is in
     ``body_classes`` instead, where only a sibling class statement's base list looks it up.
+
+    A member is what the class body last binds a name to: a def, or an assignment the reader can follow
+    (``_ruff = staticmethod(_ruff)``, ``run = classmethod(_h)``, ``run = _helper``, ``alias = other``; S144-Q-248
+    (a)). An alias maps to the def it names and carries its own kind in ``member_kinds``; the def it names keeps its
+    own place (a module function stays in ``funcs`` and out of ``method_class``). A name the body last bound to
+    something the reader cannot follow (``_r = None``, an import, a nested class, an unpacking) is in ``blocked``:
+    it hides that name of every base and answers no lookup, as Python finds the opaque value first.
     """
 
     owner: dict[int, ast.AST]
     funcs: dict[tuple[int, str], ast.AST]            # (scope, name) -> a def outside any class body
     classes: dict[tuple[int, str], ast.ClassDef]     # (scope, name) -> a class whose bare name a function can see
-    methods: dict[tuple[int, str], ast.AST]          # (id(class), method name) -> method
-    method_class: dict[int, ast.ClassDef]            # id(method) -> its class
-    method_names: dict[str, list[ast.AST]] = field(default_factory=dict)  # method name -> every method so named
+    methods: dict[tuple[int, str], ast.AST]          # (id(class), member name) -> the def it reaches
+    method_class: dict[int, ast.ClassDef]            # id(def in a class body) -> its class
+    method_names: dict[str, list[ast.ClassDef]] = field(default_factory=dict)  # member name -> classes defining it
     class_containers: dict[int, ast.ClassDef] = field(default_factory=dict)  # id(class) -> class whose body holds it
     body_classes: dict[tuple[int, str], ast.ClassDef] = field(default_factory=dict)  # (id(container), name) -> class
+    member_kinds: dict[tuple[int, str], str | None] = field(default_factory=dict)  # (id(class), name) -> its kind
+    binders: dict[int, ast.AST] = field(default_factory=dict)  # node id -> innermost def / lambda / comprehension
+    blocked: set[tuple[int, str]] = field(default_factory=set)  # (id(class), name) the body last bound opaquely
 
 
 def _scope_id(node: ast.AST, owner: dict[int, ast.AST]) -> int:
@@ -338,26 +348,136 @@ def _class_containers(tree: ast.Module) -> dict[int, ast.ClassDef]:
     return out
 
 
+_COMPS = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
+
+
+def _binders(tree: ast.Module) -> dict[int, ast.AST]:
+    """Node id -> the innermost def, lambda or comprehension whose scope binds names it reads (S144-Q-248 (b)).
+
+    Python evaluates a comprehension's first iterable, and a def's or lambda's decorators, defaults and annotations,
+    in the enclosing scope, so each maps past that comprehension, def or lambda.
+    """
+    out: dict[int, ast.AST] = {}
+    outer: dict[int, ast.AST | None] = {}
+    stack: list[tuple[ast.AST, ast.AST | None]] = [(tree, None)]
+    while stack:
+        node, scope = stack.pop()
+        scope = outer.pop(id(node), scope)
+        if scope is not None:
+            out[id(node)] = scope
+        inner = node if isinstance(node, (*_FUNCS, ast.Lambda, *_COMPS)) else scope
+        if isinstance(node, _COMPS):
+            outer[id(node.generators[0].iter)] = scope
+        elif isinstance(node, (*_FUNCS, ast.Lambda)):
+            spec = node.args
+            params = [*spec.posonlyargs, *spec.args, *spec.kwonlyargs, spec.vararg, spec.kwarg]
+            evaluated = [*getattr(node, "decorator_list", []), *spec.defaults, *spec.kw_defaults,
+                         getattr(node, "returns", None), *(a.annotation for a in params if a is not None)]
+            outer.update((id(expr), scope) for expr in evaluated if expr is not None)
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+    return out
+
+
+_Member = tuple[ast.AST, "str | None"]   # (the def a class member reaches, its classmethod / staticmethod kind)
+
+
+def _builtin_name(node: ast.AST) -> str | None:
+    """``x`` for a bare name ``x`` or for ``builtins.x``, else None."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "builtins":
+        return node.attr
+    return None
+
+
+def _alias_member(value: ast.AST, local: dict[str, _Member | None], cls: ast.ClassDef,
+                  funcs: dict[tuple[int, str], ast.AST], owner: dict[int, ast.AST]) -> _Member | None:
+    """The member a class-body assignment of VALUE defines, or None when the reader cannot follow VALUE.
+
+    A one-argument call of a name is read as a decorator applied by hand (``_r = deco(_r)`` is ``@deco def _r``, which
+    the reader follows to the def): ``staticmethod(f)`` / ``classmethod(f)`` (bare or ``builtins.``) give that kind,
+    the outermost one winning, and any other wrapper keeps the kind of what it wraps; a bare ``f`` keeps the kind of
+    what it names. ``f`` is read as Python reads it in a class body: a name the body bound earlier (LOCAL, None when
+    that binding is opaque), else a def in the scopes the class statement can see. The kind is the decorator kind
+    only; ``_index`` adds the kind Python gives a member by its name (``__new__``).
+    """
+    kind = None
+    while (isinstance(value, ast.Call) and len(value.args) == 1 and not value.keywords
+           and not isinstance(value.args[0], ast.Starred)):
+        wrapper = _builtin_name(value.func)
+        if kind is None and wrapper in _METHOD_KINDS:
+            kind = wrapper
+        value = value.args[0]
+    if not isinstance(value, ast.Name):
+        return None
+    if value.id in local:
+        member = local[value.id]
+        return None if member is None else (member[0], kind or member[1])
+    fn = next((funcs[(s, value.id)] for s in _scope_ids(cls, owner) if (s, value.id) in funcs), None)
+    return None if fn is None else (fn, kind or _decorator_kind(fn))
+
+
+def _body_bindings(stmt: ast.stmt, local: dict[str, _Member | None], cls: ast.ClassDef,
+                   funcs: dict[tuple[int, str], ast.AST],
+                   owner: dict[int, ast.AST]) -> list[tuple[str, _Member | None]]:
+    """(name, member) for each name a statement directly in a class body binds; None for a binding the reader cannot
+    follow (a nested class, an import, an unknown value), which still replaces an earlier member of that name."""
+    if isinstance(stmt, _FUNCS):
+        return [(stmt.name, (stmt, _decorator_kind(stmt)))]
+    if isinstance(stmt, ast.ClassDef):
+        return [(stmt.name, None)]
+    if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+        return [((a.asname or a.name).split(".")[0], None) for a in stmt.names]
+    if isinstance(stmt, ast.Assign):
+        value, targets = stmt.value, stmt.targets
+    elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+        value, targets = stmt.value, [stmt.target]
+    elif isinstance(stmt, ast.AugAssign):
+        value, targets = None, [stmt.target]
+    else:
+        return []
+    member = _alias_member(value, local, cls, funcs, owner) if value is not None else None
+    out: list[tuple[str, _Member | None]] = []
+    for target in targets:
+        if isinstance(target, ast.Name):
+            out.append((target.id, member))
+        else:   # unpacking rebinds each plain name in it; ``x.attr = ...`` / ``d[k] = ...`` rebind nothing here
+            out.extend((n.id, None) for n in ast.walk(target)
+                       if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+    return out
+
+
 def _index(tree: ast.Module, owner: dict[int, ast.AST]) -> _Index:
     containers = _class_containers(tree)
+    all_classes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
+    method_class = {id(fn): cls for cls in all_classes for fn in cls.body if isinstance(fn, _FUNCS)}
+    defs = [n for n in ast.walk(tree) if isinstance(n, _FUNCS)]
+    funcs = {(_scope_id(fn, owner), fn.name): fn for fn in defs if id(fn) not in method_class}
     classes: dict[tuple[int, str], ast.ClassDef] = {}
     body_classes: dict[tuple[int, str], ast.ClassDef] = {}
     methods: dict[tuple[int, str], ast.AST] = {}
-    method_class: dict[int, ast.ClassDef] = {}
-    method_names: dict[str, list[ast.AST]] = {}
-    for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+    member_kinds: dict[tuple[int, str], str | None] = {}
+    method_names: dict[str, list[ast.ClassDef]] = {}
+    blocked: set[tuple[int, str]] = set()
+    for cls in all_classes:
         container = containers.get(id(cls))
         if container is None:
             classes[(_scope_id(cls, owner), cls.name)] = cls
         else:
             body_classes[(id(container), cls.name)] = cls
-        for fn in (n for n in cls.body if isinstance(n, _FUNCS)):
-            methods[(id(cls), fn.name)] = fn
-            method_class[id(fn)] = cls
-            method_names.setdefault(fn.name, []).append(fn)
-    defs = [n for n in ast.walk(tree) if isinstance(n, _FUNCS)]
-    return _Index(owner, {(_scope_id(fn, owner), fn.name): fn for fn in defs if id(fn) not in method_class},
-                  classes, methods, method_class, method_names, containers, body_classes)
+        local: dict[str, _Member | None] = {}
+        for stmt in cls.body:   # in order: each statement reads what the body bound before it
+            local.update(_body_bindings(stmt, local, cls, funcs, owner))
+        for name, member in local.items():
+            method_names.setdefault(name, []).append(cls)
+            if member is None:
+                blocked.add((id(cls), name))
+                continue
+            # Python wraps a plain function bound to __new__ / __init_subclass__ / __class_getitem__ by that NAME.
+            methods[(id(cls), name)] = member[0]
+            member_kinds[(id(cls), name)] = member[1] or _IMPLICIT_KINDS.get(name)
+    return _Index(owner, funcs, classes, methods, method_class, method_names, containers, body_classes,
+                  member_kinds, _binders(tree), blocked)
 
 
 def _enclosing_method(node: ast.AST, index: _Index) -> ast.AST | None:
@@ -417,12 +537,37 @@ def _mro(cls: ast.ClassDef, index: _Index, stack: frozenset[int] = frozenset()) 
     return [cls, *merged]
 
 
-def _class_method(cls: ast.ClassDef, name: str, index: _Index) -> ast.AST | None:
-    """Method NAME of CLS or of the first in-file class in its MRO that defines it (S144-Q-246 (d))."""
+def _member_key(cls: ast.ClassDef, name: str, index: _Index) -> tuple[int, str] | None:
+    """The member key of NAME on CLS or on the first in-file class in its MRO that binds it (S144-Q-246 (d)); a
+    blocked key when that class bound it opaquely (S144-Q-248 (a)), which the caller reads as unresolved."""
     for entry in _mro(cls, index):
-        if isinstance(entry, ast.ClassDef) and (id(entry), name) in index.methods:
-            return index.methods[(id(entry), name)]
+        if isinstance(entry, ast.ClassDef):
+            key = (id(entry), name)
+            if key in index.methods or key in index.blocked:
+                return key
     return None
+
+
+def _resolve(call: ast.Call, index: _Index) -> _Member | None:
+    """(the in-file def CALL reaches, the kind it is reached with), or None; see ``_callee``. Through a class member
+    the kind is the member's (an alias carries its own, S144-Q-248 (a)); for a bare call it is the def's."""
+    func = call.func
+    if isinstance(func, ast.Name):
+        scopes = _scope_ids(call, index.owner)
+        fn = next((index.funcs[(s, func.id)] for s in scopes if (s, func.id) in index.funcs), None)
+        return None if fn is None else (fn, _method_kind(fn))
+    if not (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)):
+        return None
+    if _is_self_call(call):
+        method = _enclosing_method(call, index)
+        key = _member_key(index.method_class[id(method)], func.attr, index) if method is not None else None
+        if key is None:
+            named = index.method_names.get(func.attr, [])
+            key = (id(named[0]), func.attr) if len(named) == 1 else None
+    else:
+        cls = _visible_class(func.value.id, call, index)
+        key = _member_key(cls, func.attr, index) if cls is not None else None
+    return None if key is None or key in index.blocked else (index.methods[key], index.member_kinds[key])
 
 
 def _callee(call: ast.Call, index: _Index) -> ast.AST | None:
@@ -434,23 +579,13 @@ def _callee(call: ast.Call, index: _Index) -> ast.AST | None:
       last same-named def in the file, and never a module-level function (S144-Q-246 (d));
     - ``Class.method(...)`` of an in-file class in a visible scope (S144-Q-243 (b)), through its in-file bases; any
       other attribute call names another object's function, never the file's own same-named one (S144-Q-242 (a)).
+
+    A class member is a def or a class-body alias of one (S144-Q-248 (a)); a name a class bound opaquely resolves
+    to nothing, never to a base's def or to another class's. The unique-name fallback counts the classes binding
+    that name (opaquely too), not the defs.
     """
-    func = call.func
-    if isinstance(func, ast.Name):
-        scopes = _scope_ids(call, index.owner)
-        return next((index.funcs[(s, func.id)] for s in scopes if (s, func.id) in index.funcs), None)
-    if not (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)):
-        return None
-    if _is_self_call(call):
-        method = _enclosing_method(call, index)
-        if method is not None:
-            found = _class_method(index.method_class[id(method)], func.attr, index)
-            if found is not None:
-                return found
-        named = index.method_names.get(func.attr, [])
-        return named[0] if len(named) == 1 else None
-    cls = _visible_class(func.value.id, call, index)
-    return _class_method(cls, func.attr, index) if cls is not None else None
+    hit = _resolve(call, index)
+    return None if hit is None else hit[0]
 
 
 _METHOD_KINDS = ("classmethod", "staticmethod")
@@ -461,20 +596,43 @@ _IMPLICIT_KINDS = {"__init_subclass__": "classmethod", "__class_getitem__": "cla
 def _method_kind(fn: ast.AST) -> str | None:
     """``"classmethod"`` or ``"staticmethod"`` when FN carries that decorator, bare or as ``builtins.<kind>``
     (S144-Q-246 (a)), or is one of the dunders Python makes one implicitly; else None."""
-    names = {d.id for d in fn.decorator_list if isinstance(d, ast.Name)}
-    names |= {d.attr for d in fn.decorator_list
-              if isinstance(d, ast.Attribute) and isinstance(d.value, ast.Name) and d.value.id == "builtins"}
-    return next((kind for kind in _METHOD_KINDS if kind in names), _IMPLICIT_KINDS.get(fn.name))
+    return _decorator_kind(fn) or _IMPLICIT_KINDS.get(fn.name)
+
+
+def _decorator_kind(fn: ast.AST) -> str | None:
+    """``"classmethod"`` or ``"staticmethod"`` when FN carries that decorator, bare or as ``builtins.<kind>``."""
+    names = {_builtin_name(d) for d in fn.decorator_list}
+    return next((kind for kind in _METHOD_KINDS if kind in names), None)
+
+
+def _def_kind(fn: ast.AST, index: _Index) -> str | None | bool:
+    """The kind a method def FN is called with: that of the members of its class reaching it (``_r =
+    classmethod(_r)`` makes the plain def a classmethod; S144-Q-248 (a)); its own when no member reaches it; False
+    when two members reach it with different kinds, so it is called both ways."""
+    cls = index.method_class[id(fn)]
+    kinds = {kind for key, kind in index.member_kinds.items() if key[0] == id(cls) and index.methods[key] is fn}
+    if not kinds:
+        return _method_kind(fn)
+    return kinds.pop() if len(kinds) == 1 else False
 
 
 def _receiver_kind(call: ast.Call, index: _Index) -> str | None:
     """``"class"`` or ``"instance"``: what the ``self`` / ``cls`` receiver of CALL is bound to, read from the nearest
-    enclosing def that binds that name. Known only when that def is a method taking the name as its first positional
-    parameter: a classmethod binds a class, a plain method an instance (a metaclass's ``cls`` too). None otherwise.
+    enclosing scope that binds that name. Known only when that scope is a method taking the name as its first
+    positional parameter: a classmethod binds a class, a plain method an instance (a metaclass's ``cls`` too). None
+    otherwise, including a lambda or comprehension rebinding the name inside the method (S144-Q-248 (b)).
     """
     name = call.func.value.id
-    fn = index.owner.get(id(call))
+    scopes = index.binders or index.owner
+    fn = scopes.get(id(call))
     while fn is not None:
+        if isinstance(fn, _COMPS):
+            # Only a stored name rebinds: ``for cls.x in ...`` / ``for d[cls] in ...`` read cls, they do not bind it.
+            if any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Store)
+                   for gen in fn.generators for n in ast.walk(gen.target)):
+                return None
+            fn = scopes.get(id(fn))
+            continue
         spec = fn.args
         positional = [a.arg for a in spec.posonlyargs + spec.args]
         bound = positional + [a.arg for a in spec.kwonlyargs]
@@ -482,9 +640,9 @@ def _receiver_kind(call: ast.Call, index: _Index) -> str | None:
         if name in bound:
             if id(fn) not in index.method_class or positional[:1] != [name]:
                 return None
-            kind = _method_kind(fn)
+            kind = _def_kind(fn, index)
             return "class" if kind == "classmethod" else "instance" if kind is None else None
-        fn = index.owner.get(id(fn))
+        fn = scopes.get(id(fn))
     return None
 
 
@@ -496,10 +654,13 @@ def _skips_first(call: ast.Call, fn: ast.AST, positional: list[str], index: _Ind
     (S144-Q-243 (b)). Through a ``self.`` / ``cls.`` receiver it gets the instance when the receiver is an instance
     and nothing when the receiver is a class (``cls`` in a classmethod; S144-Q-246 (b)); with the receiver unknown
     (no INDEX, or a name no enclosing method binds first), when its first parameter is named self / cls.
+
+    With an INDEX the kind is the one CALL reaches FN with (a class-body alias carries its own; S144-Q-248 (a)).
     """
-    kind = _method_kind(fn)
     if not isinstance(call.func, ast.Attribute):
         return False
+    hit = _resolve(call, index) if index is not None else None
+    kind = hit[1] if hit is not None and hit[0] is fn else _method_kind(fn)
     if kind is not None:
         return kind == "classmethod"
     if not _is_self_call(call):
