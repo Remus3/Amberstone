@@ -21,7 +21,7 @@ bcfab9680aca8aba7d57d5a6c32de1b8e001acb33115ef5334912566df299728  web/js/panels/
 
 d5247ab1b73693e40ee7f9a215ed31eb27d31b8e5e979b8a2d9f86cfa7657b92  web/js/panels/cc_conditional_pressure.js
 
-183280d9ca7fb69f526504d3e17abe37aff7860f800f976d5cd879265cb48590  web/js/panels/champ_benchmarks.js
+49f24e2cae44c82ac44bc07ab476ab0a977bf1f623f1a195cb57c3eb74393325  web/js/panels/champ_benchmarks.js
 
 c76dc6601357760a1819e2aa767b030d2bccc66a6e6131b1f1aeb79c689765d6  web/js/panels/coach_choices.js
 
@@ -51,7 +51,7 @@ bedaa1d91e30f1a8ac136dbb4fd83b36fc2bd46935702c4255434e3ec550f5da  web/js/panels/
 
 ac992935431a8e11dafc3f4a82d558809579d73e29df941f2db82e984c60ffff  web/js/panels/ds_sweep.js
 
-a3ae1b5d053475b3c93b0ff0ed60eabe9335ce04a629ee0dd209f8e1769bf0d3  web/js/panels/duration_winrate.js
+3764ad5b79fbf0f25e70e0bf785db4092f49edbfd297fe7ab86ab824149f3905  web/js/panels/duration_winrate.js
 
 fd11a5fce98b2e3c10733a0a167cc80769a9d860aa3d3705bddfb89aa2f16ece  web/js/panels/historical_pgr.js
 
@@ -83,7 +83,7 @@ fd11a5fce98b2e3c10733a0a167cc80769a9d860aa3d3705bddfb89aa2f16ece  web/js/panels/
 
 e45b071dd643a34b44460c7927c1b08526669c1b31014b821f5844d80a5e9b13  web/js/panels/patch_impact.js
 
-4985869a3d7747d7ea8ac198244035666a6879080106e15d4878e5bff66c05ee  web/js/panels/perf_curve.js
+324227390dba356e7b74b3c4a9e95a1478b842f6ec6e77fe6b75bf57b1c17714  web/js/panels/perf_curve.js
 
 3e2e91dacacf566af0370453fc3c6ef844d4f16c8b9e13f5eb1cdad2bbd70a7f  web/js/panels/personal_build.js
 

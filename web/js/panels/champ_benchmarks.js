@@ -24,6 +24,7 @@ import { CHAMPS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
 import { escHtml } from '../lib/helpers.js';
 
 const _MOUNT = 'bi-bench-mount';
+const _PANE = 'bi-bench';            // S144-U-404 mode tab / tabpanel ids
 const _MODES = ['sr', 'aram', 'arena'];
 const _CACHE = Object.create(null);     // mode -> response JSON
 const _INFLIGHT = Object.create(null);
@@ -136,11 +137,22 @@ function _row(r) {
 }
 
 function _modeBar() {
-  const btns = _MODES.map((m) =>
-    `<button type="button" class="cb-mode-btn${m === _mode ? ' is-active' : ''}" ` +
-    `data-cb-mode="${m}" role="tab" aria-selected="${m === _mode}">${m.toUpperCase()}</button>`
-  ).join('');
+  const btns = _MODES.map((m) => {
+    const on = m === _mode;
+    return `<button type="button" class="cb-mode-btn${on ? ' is-active' : ''}" ` +
+      `id="${_PANE}-tab-${m}" aria-controls="${_PANE}-panel" ` +
+      `tabindex="${on ? 0 : -1}" ` +
+      `data-cb-mode="${m}" role="tab" aria-selected="${on}">${m.toUpperCase()}</button>`;
+  }).join('');
   return `<div class="cb-modes" role="tablist" aria-label="Mode">${btns}</div>`;
+}
+
+// S144-U-404: the chart under the mode tablist is the one tabpanel its tabs
+// control, labelled by the selected tab (the tabs share it: a mode swaps the
+// panel's content, it does not show another panel).
+function _panel(inner) {
+  return `<div id="${_PANE}-panel" role="tabpanel" ` +
+    `aria-labelledby="${_PANE}-tab-${_mode}">${inner}</div>`;
 }
 
 function _html(data) {
@@ -148,8 +160,8 @@ function _html(data) {
   const n = (data && data.n) ? data.n : 0;
   if (!n) {
     return _modeBar() +
-      `<div class="cb-empty">No ${_esc(_mode.toUpperCase())} ` +
-      `benchmark data yet.</div>`;
+      _panel(`<div class="cb-empty">No ${_esc(_mode.toUpperCase())} ` +
+      `benchmark data yet.</div>`);
   }
   const head = _COLS.map(([, label]) =>
     `<th class="cb-h-stat">${_esc(label)}</th>`).join('');
@@ -157,6 +169,7 @@ function _html(data) {
   const minG = (data && data.min_games) || 3;
   return (
     _modeBar() +
+    _panel(
     `<div class="cb-table-wrap"><table class="cb-table">` +
       `<thead><tr>` +
         `<th class="cb-h-champ">Champion</th>` +
@@ -169,7 +182,7 @@ function _html(data) {
     `${_esc(_mode.toUpperCase())} baselines (median, with the p25-p75 spread). ` +
     `Descriptive personal-corpus - your own stat distribution, not a meta ` +
     `winrate. Each cell pairs with its Games sample; champions under ${minG} ` +
-    `games are hidden (too thin to trust).</div>`
+    `games are hidden (too thin to trust).</div>`)
   );
 }
 
@@ -183,6 +196,48 @@ function _wireModes(mount) {
     const m = btn.getAttribute('data-cb-mode');
     if (m && m !== _mode) { _mode = m; _sig = ''; renderChampBenchmarks(); }
   });
+  bar.addEventListener('keydown', _onModeKeydown);
+}
+
+// S144-U-404: the arrow-key half of the mode tablist's roving tabindex, the
+// S144-U-403 pattern (WAI-ARIA APG tabs, horizontal, MANUAL activation):
+// Left / Right move focus with wrap, Home / End jump to the ends, Enter or
+// Space (the native button click) selects. Not automatic, because selecting
+// a mode fetches its route. Modified keys and Up / Down go to the browser.
+function _onModeKeydown(e) {
+  const tabs = Array.from(e.currentTarget.querySelectorAll('.cb-mode-btn'));
+  const at = tabs.indexOf(e.target);
+  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+  let next = -1;
+  if (e.key === 'ArrowRight') next = (at + 1) % tabs.length;
+  else if (e.key === 'ArrowLeft') next = (at - 1 + tabs.length) % tabs.length;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = tabs.length - 1;
+  if (next < 0) return;
+  e.preventDefault();
+  tabs[next].focus();
+}
+
+// S144-U-404: every repaint swaps the mount with innerHTML, which destroys
+// the focused control, so a keyboard user who selected a mode landed on
+// <body>. Note which mount control held focus (by its stable data attribute)
+// and focus its rebuilt twin after the swap.
+function _focusSel(mount) {
+  const ae = document.activeElement;
+  if (!ae || ae === mount || !mount.contains(ae)) return '';
+  for (const a of ['data-cb-mode']) {
+    const v = ae.getAttribute(a);
+    if (v !== null) return `[${a}="${v}"]`;
+  }
+  return '';
+}
+
+function _swap(mount, html) {
+  const sel = _focusSel(mount);
+  mount.innerHTML = html;
+  _wireModes(mount);
+  const el = sel ? mount.querySelector(sel) : null;
+  if (el) el.focus({ preventScroll: true });
 }
 
 function _paint(data) {
@@ -191,16 +246,14 @@ function _paint(data) {
   const sig = _mode + '|' + JSON.stringify(data && data.rows) + '|' + (data && data.n);
   if (sig === _sig) return;
   _sig = sig;
-  mount.innerHTML = _html(data);
-  _wireModes(mount);
+  _swap(mount, _html(data));
 }
 
 function _degraded() {
   const mount = document.getElementById(_MOUNT);
   if (mount) {
-    mount.innerHTML = _modeBar() +
-      `<div class="cb-empty">Benchmark stats unavailable.</div>`;
-    _wireModes(mount);
+    _swap(mount, _modeBar() +
+      _panel(`<div class="cb-empty">Benchmark stats unavailable.</div>`));
   }
 }
 

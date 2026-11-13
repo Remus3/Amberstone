@@ -22,6 +22,7 @@
 import { escHtml } from '../lib/helpers.js';
 
 const _MOUNT = 'bi-flow-mount';
+const _PANE = 'bi-flow';             // S144-U-404 mode tab / tabpanel ids
 const _MODES = ['aram', 'sr', 'arena'];
 const _METRICS = [['gold', 'Gold'], ['cs', 'CS']];
 const _CACHE = Object.create(null);     // key -> response JSON
@@ -112,10 +113,13 @@ function _srList(minutes) {
 }
 
 function _modeBar() {
-  const modeBtns = _MODES.map((m) =>
-    `<button type="button" class="pf-mode-btn${m === _mode ? ' is-active' : ''}" ` +
-    `data-pf-mode="${m}" role="tab" aria-selected="${m === _mode}">${m.toUpperCase()}</button>`
-  ).join('');
+  const modeBtns = _MODES.map((m) => {
+    const on = m === _mode;
+    return `<button type="button" class="pf-mode-btn${on ? ' is-active' : ''}" ` +
+      `id="${_PANE}-tab-${m}" aria-controls="${_PANE}-panel" ` +
+      `tabindex="${on ? 0 : -1}" ` +
+      `data-pf-mode="${m}" role="tab" aria-selected="${on}">${m.toUpperCase()}</button>`;
+  }).join('');
   const metricBtns = _METRICS.map(([k, lbl]) =>
     `<button type="button" class="pf-metric-btn${k === _metric ? ' is-active' : ''}" ` +
     `data-pf-metric="${k}" aria-pressed="${k === _metric}">${_esc(lbl)}</button>`
@@ -126,6 +130,14 @@ function _modeBar() {
     `<div class="pf-metrics" role="group" aria-label="Metric">${metricBtns}</div>` +
     `</div>`
   );
+}
+
+// S144-U-404: the chart under the mode tablist is the one tabpanel its tabs
+// control, labelled by the selected tab (the tabs share it: a mode swaps the
+// panel's content, it does not show another panel).
+function _panel(inner) {
+  return `<div id="${_PANE}-panel" role="tabpanel" ` +
+    `aria-labelledby="${_PANE}-tab-${_mode}">${inner}</div>`;
 }
 
 // Build a polyline points string for one series over the shared scales,
@@ -185,18 +197,19 @@ function _html(data) {
   const n = (data && data.n_games) ? data.n_games : 0;
   if (!n || minutes.length < 2) {
     return _modeBar() +
-      `<div class="pf-empty">Not enough ${_esc(_mode.toUpperCase())} ` +
-      `games with timeline data tracked yet.</div>`;
+      _panel(`<div class="pf-empty">Not enough ${_esc(_mode.toUpperCase())} ` +
+      `games with timeline data tracked yet.</div>`);
   }
   const svg = _svg(minutes);
   if (!svg) {
-    return _modeBar() + `<div class="pf-empty">No curve to draw yet.</div>`;
+    return _modeBar() + _panel(`<div class="pf-empty">No curve to draw yet.</div>`);
   }
   const unit = _unit();
   // The legend only maps colours to series; the hidden list names wins and
   // losses itself, so the legend is not read (S144-U-400).
   return (
     _modeBar() +
+    _panel(
     `<div class="pf-chart">${svg}</div>` +
     _srList(minutes) +
     `<div class="pf-legend" aria-hidden="true">` +
@@ -207,7 +220,7 @@ function _html(data) {
     `${_esc(_mode.toUpperCase())} games <span aria-hidden="true">(n=${n}),</span>` +
     `${_sr(`(${n} games),`)} split by result. A win line pulling ` +
     `away early reads as snowballing your leads; a flat loss line reads as stalling there. ` +
-    `Thin minutes (under ${(data && data.min_games_n) || 5} games) are dropped.</div>`
+    `Thin minutes (under ${(data && data.min_games_n) || 5} games) are dropped.</div>`)
   );
 }
 
@@ -230,6 +243,49 @@ function _wire(mount) {
       if (k && k !== _metric) { _metric = k; _sig = ''; renderPerfCurve(); }
     }
   });
+  const bar = ctl.querySelector('.pf-modes');
+  if (bar) bar.addEventListener('keydown', _onModeKeydown);
+}
+
+// S144-U-404: the arrow-key half of the mode tablist's roving tabindex, the
+// S144-U-403 pattern (WAI-ARIA APG tabs, horizontal, MANUAL activation):
+// Left / Right move focus with wrap, Home / End jump to the ends, Enter or
+// Space (the native button click) selects. Not automatic, because selecting
+// a mode fetches its route. Modified keys and Up / Down go to the browser.
+function _onModeKeydown(e) {
+  const tabs = Array.from(e.currentTarget.querySelectorAll('.pf-mode-btn'));
+  const at = tabs.indexOf(e.target);
+  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+  let next = -1;
+  if (e.key === 'ArrowRight') next = (at + 1) % tabs.length;
+  else if (e.key === 'ArrowLeft') next = (at - 1 + tabs.length) % tabs.length;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = tabs.length - 1;
+  if (next < 0) return;
+  e.preventDefault();
+  tabs[next].focus();
+}
+
+// S144-U-404: every repaint swaps the mount with innerHTML, which destroys
+// the focused control, so a keyboard user who selected a mode landed on
+// <body>. Note which mount control held focus (by its stable data attribute)
+// and focus its rebuilt twin after the swap.
+function _focusSel(mount) {
+  const ae = document.activeElement;
+  if (!ae || ae === mount || !mount.contains(ae)) return '';
+  for (const a of ['data-pf-mode', 'data-pf-metric']) {
+    const v = ae.getAttribute(a);
+    if (v !== null) return `[${a}="${v}"]`;
+  }
+  return '';
+}
+
+function _swap(mount, html) {
+  const sel = _focusSel(mount);
+  mount.innerHTML = html;
+  _wire(mount);
+  const el = sel ? mount.querySelector(sel) : null;
+  if (el) el.focus({ preventScroll: true });
 }
 
 function _paint(data) {
@@ -238,15 +294,14 @@ function _paint(data) {
   const sig = _key() + '|' + JSON.stringify(data && data.minutes) + '|' + (data && data.n_games);
   if (sig === _sig) return;
   _sig = sig;
-  mount.innerHTML = _html(data);
-  _wire(mount);
+  _swap(mount, _html(data));
 }
 
 function _degraded() {
   const mount = document.getElementById(_MOUNT);
   if (mount) {
-    mount.innerHTML = _modeBar() + `<div class="pf-empty">Game-flow stats unavailable.</div>`;
-    _wire(mount);
+    _swap(mount, _modeBar() +
+      _panel(`<div class="pf-empty">Game-flow stats unavailable.</div>`));
   }
 }
 

@@ -34,6 +34,7 @@ import { CHAMPS } from '../lib/items_index.js';
 import { escHtml } from '../lib/helpers.js';
 
 const _MOUNT = 'bi-duration-mount';
+const _PANE = 'bi-duration';         // S144-U-404 mode tab / tabpanel ids
 const _MODES = ['aram', 'sr', 'arena'];
 const _CACHE = Object.create(null);     // `${mode}|${champ||'all'}` -> response JSON
 const _INFLIGHT = Object.create(null);
@@ -146,11 +147,22 @@ function _barRow(b) {
 }
 
 function _modeBar() {
-  const btns = _MODES.map((m) =>
-    `<button type="button" class="dw-mode-btn${m === _mode ? ' is-active' : ''}" ` +
-    `data-dw-mode="${m}" role="tab" aria-selected="${m === _mode}">${m.toUpperCase()}</button>`
-  ).join('');
+  const btns = _MODES.map((m) => {
+    const on = m === _mode;
+    return `<button type="button" class="dw-mode-btn${on ? ' is-active' : ''}" ` +
+      `id="${_PANE}-tab-${m}" aria-controls="${_PANE}-panel" ` +
+      `tabindex="${on ? 0 : -1}" ` +
+      `data-dw-mode="${m}" role="tab" aria-selected="${on}">${m.toUpperCase()}</button>`;
+  }).join('');
   return `<div class="dw-modes" role="tablist" aria-label="Mode">${btns}</div>`;
+}
+
+// S144-U-404: the chart under the mode tablist is the one tabpanel its tabs
+// control, labelled by the selected tab (the tabs share it: a mode swaps the
+// panel's content, it does not show another panel).
+function _panel(inner) {
+  return `<div id="${_PANE}-panel" role="tabpanel" ` +
+    `aria-labelledby="${_PANE}-tab-${_mode}">${inner}</div>`;
 }
 
 function _champPicker() {
@@ -225,13 +237,14 @@ function _html(data) {
   const who = _champName ? `${_esc(_champName)} ` : '';
   if (!n) {
     return _head(null) +
-      `<div class="dw-empty">Not enough ${who}${_esc(_mode.toUpperCase())} ` +
-      `games tracked yet.</div>`;
+      _panel(`<div class="dw-empty">Not enough ${who}${_esc(_mode.toUpperCase())} ` +
+      `games tracked yet.</div>`);
   }
   const minN = (data && data.min_bucket_n) || 5;
   const rows = buckets.map(_barRow).join('');
   return (
     _head(buckets) +
+    _panel(
     `<div class="dw-chart" role="list" aria-label="Win % by game length">${rows}</div>` +
     `<div class="dw-caption">Win % by game length over your own ` +
     `${who}${_esc(_mode.toUpperCase())} games ` +
@@ -241,7 +254,7 @@ function _html(data) {
     `late-leaning / scaling, falling = early-leaning / snowball (a lean ` +
     `label, not a win probability). Buckets under ${minN} games show ` +
     `<span aria-hidden="true">"-"</span>${_sr('not available')} ` +
-    `(too thin to trust).</div>`
+    `(too thin to trust).</div>`)
   );
 }
 
@@ -255,6 +268,7 @@ function _wire(mount) {
       const m = btn.getAttribute('data-dw-mode');
       if (m && m !== _mode) { _mode = m; _sig = ''; renderDurationWinrate(); }
     });
+    bar.addEventListener('keydown', _onModeKeydown);
   }
   const input = mount.querySelector('.dw-champ-input');
   if (input && !input._wired) {
@@ -275,6 +289,48 @@ function _wire(mount) {
   }
 }
 
+// S144-U-404: the arrow-key half of the mode tablist's roving tabindex, the
+// S144-U-403 pattern (WAI-ARIA APG tabs, horizontal, MANUAL activation):
+// Left / Right move focus with wrap, Home / End jump to the ends, Enter or
+// Space (the native button click) selects. Not automatic, because selecting
+// a mode fetches its route. Modified keys and Up / Down go to the browser.
+function _onModeKeydown(e) {
+  const tabs = Array.from(e.currentTarget.querySelectorAll('.dw-mode-btn'));
+  const at = tabs.indexOf(e.target);
+  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+  let next = -1;
+  if (e.key === 'ArrowRight') next = (at + 1) % tabs.length;
+  else if (e.key === 'ArrowLeft') next = (at - 1 + tabs.length) % tabs.length;
+  else if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = tabs.length - 1;
+  if (next < 0) return;
+  e.preventDefault();
+  tabs[next].focus();
+}
+
+// S144-U-404: every repaint swaps the mount with innerHTML, which destroys
+// the focused control, so a keyboard user who selected a mode landed on
+// <body>. Note which mount control held focus (by its stable data attribute)
+// and focus its rebuilt twin after the swap.
+function _focusSel(mount) {
+  const ae = document.activeElement;
+  if (!ae || ae === mount || !mount.contains(ae)) return '';
+  if (ae.classList.contains('dw-champ-input')) return '.dw-champ-input';
+  for (const a of ['data-dw-mode', 'data-dw-champ-clear']) {
+    const v = ae.getAttribute(a);
+    if (v !== null) return `[${a}="${v}"]`;
+  }
+  return '';
+}
+
+function _swap(mount, html) {
+  const sel = _focusSel(mount);
+  mount.innerHTML = html;
+  _wire(mount);
+  const el = sel ? mount.querySelector(sel) : null;
+  if (el) el.focus({ preventScroll: true });
+}
+
 function _setChamp(id, slug) {
   if (id === _champId && slug === _champName) return;
   _champId = id;
@@ -290,8 +346,7 @@ function _paint(data) {
     JSON.stringify(data && data.buckets) + '|' + (data && data.n);
   if (sig === _sig) return;
   _sig = sig;
-  mount.innerHTML = _html(data);
-  _wire(mount);
+  _swap(mount, _html(data));
 }
 
 function _degraded() {
@@ -301,9 +356,8 @@ function _degraded() {
     // payload matches the pre-failure sig early-returns in _paint and the
     // degraded text stays stuck on screen.
     _sig = '';
-    mount.innerHTML = _head(null) +
-      `<div class="dw-empty">Game-length stats unavailable.</div>`;
-    _wire(mount);
+    _swap(mount, _head(null) +
+      _panel(`<div class="dw-empty">Game-length stats unavailable.</div>`));
   }
 }
 
