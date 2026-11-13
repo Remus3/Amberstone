@@ -27,13 +27,16 @@ from __future__ import annotations
 
 import io
 import sys
-from pathlib import Path
-
-import pytest
+from typing import TYPE_CHECKING
 
 import agents.agent1_lead.scheduler as sched_mod
 import ops.phase3_file_audit as pfa
 from agents.agent1_lead import Scheduler, TaskStatus
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
 
 
 class _FakeTask:
