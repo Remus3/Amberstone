@@ -96,7 +96,7 @@ def is_cached(dest: Path) -> bool:
     """True only when ``dest`` is a readable file that starts with image
     magic. A missing path, a directory or a non-image file is not cached."""
     try:
-        with open(dest, "rb") as f:
+        with Path(dest).open("rb") as f:
             head = f.read(8)
     except OSError:
         return False
