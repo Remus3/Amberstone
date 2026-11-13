@@ -14,7 +14,7 @@ import { __test } from "./patch_impact.js";
 
 const {
   _fmtVal, _wrClass, _tip, _chips, _champRow, _head, patchImpactHtml,
-  _signature, _MAX_ROWS, _MAX_TIP,
+  _signature, _MAX_ROWS, _MAX_TIP, _rowWords,
 } = __test;
 
 const JINX = {
@@ -98,8 +98,45 @@ test("_champRow: games + winrate render, play share rides in the tooltip", () =>
 
 test("_champRow: a null winrate degrades to the dash, not NaN", () => {
   const html = _champRow({ ...QUIET, winrate: null });
-  assert.match(html, /pi-wr pi-dim">-</);
+  assert.match(html, /pi-wr pi-dim"[^>]*>-</);
   assert.doesNotMatch(html, /NaN/);
+});
+
+// S144-U-399: each row is a listitem whose painted cells are aria-hidden
+// beside ONE hidden spoken run.
+test("_rowWords: games, win rate and every moved section in words", () => {
+  assert.strictEqual(_rowWords(JINX, "65%"),
+    "Jinx, 81 games, 65% win rate, 1 stat change, 1 ability change, " +
+    "1 build change, 1 item change");
+  assert.strictEqual(_rowWords({ ...JINX, item_changes: [{}, {}] }, "65%"),
+    "Jinx, 81 games, 65% win rate, 1 stat change, 1 ability change, " +
+    "1 build change, 2 item changes");
+});
+
+test("_rowWords: nothing moved, no win rate, no name, one game", () => {
+  assert.strictEqual(_rowWords(QUIET, "71%"),
+    "Tristana, 61 games, 71% win rate, no changes");
+  assert.strictEqual(
+    _rowWords({ ...QUIET, name: null, champion: null, games: 1 }, null),
+    "unknown champion, 1 game, win rate not available, no changes");
+});
+
+test("_champRow: a listitem with one hidden run and aria-hidden cells", () => {
+  const html = _champRow(QUIET);
+  assert.match(html, /^<div class="pi-row" role="listitem"><span class="pi-sr">/);
+  assert.strictEqual((html.match(/class="pi-sr"/g) || []).length, 1);
+  assert.strictEqual((html.match(/aria-hidden="true"/g) || []).length, 3);
+});
+
+test("_head: an absent patch paints the dash and speaks not available", () => {
+  const html = _head({ old_patch: null, new_patch: null });
+  assert.match(html, /PATCH <span aria-hidden="true">-<\/span><span class="pi-sr">not available<\/span>/);
+  assert.match(html, /from <span aria-hidden="true">-<\/span>/);
+});
+
+test("patchImpactHtml: the rows are a named list", () => {
+  assert.match(patchImpactHtml(PAYLOAD),
+    /<div class="pi-rows" role="list" aria-label="Changes for your champions">/);
 });
 
 test("_head: names both patches", () => {

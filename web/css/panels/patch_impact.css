@@ -78,6 +78,21 @@
   color: var(--text-faint);
   line-height: 1.5;
 }
+/* S144-U-399: the words a screen reader speaks for a row and for a "-"
+ * sentinel; a 1px clipped absolute box, never painted and out of the row's
+ * flex flow (an absolute child is not a flex item, so it takes no gap). */
+#patch-impact-card .pi-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 #patch-impact-card .pi-empty {
   font-size: var(--fs-sm);
   color: var(--text-faint);

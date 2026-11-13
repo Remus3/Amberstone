@@ -96,25 +96,63 @@ function _chips(c) {
     `${n} ${_esc(kind)}</span>`).join('');
 }
 
+// S144-U-399: words a screen reader speaks in place of a painted mark,
+// never painted (.pi-sr is a 1px clipped absolute box).
+function _sr(text) {
+  return `<span class="pi-sr">${_esc(text)}</span>`;
+}
+
+// A painted "-" sentinel, aria-hidden, spoken "not available".
+function _dash() {
+  return `<span aria-hidden="true">-</span>${_sr('not available')}`;
+}
+
+function _plural(n, word) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+// The row as ONE spoken run: "Jinx, 81 games, 65% win rate, 1 stat change,
+// 2 item changes" / "Tristana, 61 games, 71% win rate, no changes". One run,
+// because Chromium pads an absolute box with spaces, so words split over
+// painted and hidden spans read "65% , win rate".
+function _rowWords(c, wrShown) {
+  const sections = [
+    ['stat', c.champion_changes], ['ability', c.ability_changes],
+    ['build', c.build_changes], ['item', c.item_changes],
+  ].filter(([, rows]) => rows && rows.length)
+    .map(([kind, rows]) => _plural(rows.length, `${kind} change`));
+  return [
+    c.name || c.champion || 'unknown champion',
+    _plural(c.games | 0, 'game'),
+    wrShown != null ? `${wrShown} win rate` : 'win rate not available',
+    sections.length ? sections.join(', ') : 'no changes',
+  ].join(', ');
+}
+
 function _champRow(c) {
   const chips = _chips(c);
   const cell = chips || '<span class="pi-none">-</span>';
-  const wr = c.winrate != null ? `${Number(c.winrate).toFixed(0)}%` : '-';
+  const wrShown = c.winrate != null ? `${Number(c.winrate).toFixed(0)}%` : null;
+  const wr = wrShown != null ? wrShown : '-';
   const share = c.play_share != null
     ? ` title="${_esc(`${c.play_share}% of your games this mode`)}"` : '';
+  // The painted cells (name + "81g" | "65%" | chips or the "-" sentinel)
+  // stay drawn but aria-hidden; the hidden run above speaks them.
   return (
-    `<div class="pi-row">` +
-      `<div class="pi-champ"${share}>${_esc(c.name || c.champion || '-')}` +
+    `<div class="pi-row" role="listitem">` +
+      _sr(_rowWords(c, wrShown)) +
+      `<div class="pi-champ" aria-hidden="true"${share}>` +
+        `${_esc(c.name || c.champion || '-')}` +
         `<span class="pi-games">${c.games | 0}g</span></div>` +
-      `<div class="pi-wr ${_wrClass(c.winrate)}">${wr}</div>` +
-      `<div class="pi-chips">${cell}</div>` +
+      `<div class="pi-wr ${_wrClass(c.winrate)}" aria-hidden="true">${wr}</div>` +
+      `<div class="pi-chips" aria-hidden="true">${cell}</div>` +
     `</div>`
   );
 }
 
 function _head(payload) {
-  const to = _esc(payload.new_patch || '-');
-  const from = _esc(payload.old_patch || '-');
+  const to = payload.new_patch ? _esc(payload.new_patch) : _dash();
+  const from = payload.old_patch ? _esc(payload.old_patch) : _dash();
   return `<div class="session-card-head">PATCH ${to}` +
     `<span class="pi-from">from ${from}</span></div>`;
 }
@@ -127,7 +165,9 @@ function patchImpactHtml(payload) {
   const champs = payload.champions || [];
   if (!champs.length) {
     const why = payload.reason
-      ? ` (${_esc(payload.reason)})` : ' - "-" until the corpus clears.';
+      ? ` (${_esc(payload.reason)})`
+      : ` - <span aria-hidden="true">"-"</span>${_sr('not available')} ` +
+        'until the corpus clears.';
     return _head(payload) +
       `<div class="pi-empty">No played champion has enough games yet${why}</div>`;
   }
@@ -138,7 +178,8 @@ function patchImpactHtml(payload) {
       `not shown</div>` : '';
   return (
     _head(payload) +
-    `<div class="pi-rows">${rows}</div>${more}` +
+    `<div class="pi-rows" role="list" aria-label="Changes for your champions">` +
+    `${rows}</div>${more}` +
     `<div class="pi-caption">Snapshot diff x your own ` +
     `${payload.n_matches | 0} ${_esc(payload.mode || '')} matches. ` +
     `${payload.changed_items | 0} items changed patch-wide; only the ones in ` +
@@ -196,5 +237,5 @@ export function _resetPatchImpact() {
 
 export const __test = {
   _fmtVal, _wrClass, _tip, _chips, _champRow, _head, patchImpactHtml,
-  _signature, _MAX_ROWS, _MAX_TIP, _esc,
+  _signature, _MAX_ROWS, _MAX_TIP, _esc, _rowWords,
 };
