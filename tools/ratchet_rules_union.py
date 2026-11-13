@@ -223,7 +223,7 @@ def _param_values(tree: ast.Module, env: dict[str, list[str]],
             if fn is None:
                 continue
             local = _scope_env(env, index.owner.get(id(call)), out)
-            for param, value in _arg_slots(call, fn):
+            for param, value in _arg_slots(call, fn, index):
                 bucket = out.setdefault((id(fn), param), [])
                 for item in _strings(value, local) or []:
                     if item not in bucket:
@@ -286,13 +286,21 @@ class _Index:
     A scope is the id of the innermost function enclosing a definition, 0 for the module (a class body is not a
     scope: its methods are reached through the class or self). Keyed by scope, so two tests that each define a
     class ``T`` or a nested ``run`` no longer resolve to whichever came last in the file (S144-Q-244 (b)).
+
+    Methods are keyed by their class NODE, not its short name, so two classes ``A.Meta`` and ``B.Meta`` keep their
+    own methods; a class defined directly in another class's body is not in ``classes`` at all, because Python never
+    resolves its bare name from a function (a class body does not enclose its methods; S144-Q-246 (c)); it is in
+    ``body_classes`` instead, where only a sibling class statement's base list looks it up.
     """
 
     owner: dict[int, ast.AST]
-    by_name: dict[str, ast.AST]                      # every def by short name, last wins: the inherited fallback
     funcs: dict[tuple[int, str], ast.AST]            # (scope, name) -> a def outside any class body
-    methods: dict[tuple[int, str, str], ast.AST]     # (scope of the class, class name, method name) -> method
-    method_class: dict[int, tuple[int, str]]         # id(method) -> (scope of its class, class name)
+    classes: dict[tuple[int, str], ast.ClassDef]     # (scope, name) -> a class whose bare name a function can see
+    methods: dict[tuple[int, str], ast.AST]          # (id(class), method name) -> method
+    method_class: dict[int, ast.ClassDef]            # id(method) -> its class
+    method_names: dict[str, list[ast.AST]] = field(default_factory=dict)  # method name -> every method so named
+    class_containers: dict[int, ast.ClassDef] = field(default_factory=dict)  # id(class) -> class whose body holds it
+    body_classes: dict[tuple[int, str], ast.ClassDef] = field(default_factory=dict)  # (id(container), name) -> class
 
 
 def _scope_id(node: ast.AST, owner: dict[int, ast.AST]) -> int:
@@ -310,18 +318,46 @@ def _scope_ids(node: ast.AST, owner: dict[int, ast.AST]) -> list[int]:
     return [*out, 0]
 
 
+def _class_containers(tree: ast.Module) -> dict[int, ast.ClassDef]:
+    """id(class) -> the class whose BODY defines it (at any depth of if / try / with inside that body), for every
+    class whose nearest enclosing def or class is a class."""
+    out: dict[int, ast.ClassDef] = {}
+
+    def walk(node: ast.AST, container: ast.ClassDef | None) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                if container is not None:
+                    out[id(child)] = container
+                walk(child, child)
+            elif isinstance(child, (*_FUNCS, ast.Lambda)):
+                walk(child, None)
+            else:
+                walk(child, container)
+
+    walk(tree, None)
+    return out
+
+
 def _index(tree: ast.Module, owner: dict[int, ast.AST]) -> _Index:
-    methods: dict[tuple[int, str, str], ast.AST] = {}
-    method_class: dict[int, tuple[int, str]] = {}
+    containers = _class_containers(tree)
+    classes: dict[tuple[int, str], ast.ClassDef] = {}
+    body_classes: dict[tuple[int, str], ast.ClassDef] = {}
+    methods: dict[tuple[int, str], ast.AST] = {}
+    method_class: dict[int, ast.ClassDef] = {}
+    method_names: dict[str, list[ast.AST]] = {}
     for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
-        scope = _scope_id(cls, owner)
+        container = containers.get(id(cls))
+        if container is None:
+            classes[(_scope_id(cls, owner), cls.name)] = cls
+        else:
+            body_classes[(id(container), cls.name)] = cls
         for fn in (n for n in cls.body if isinstance(n, _FUNCS)):
-            methods[(scope, cls.name, fn.name)] = fn
-            method_class[id(fn)] = (scope, cls.name)
+            methods[(id(cls), fn.name)] = fn
+            method_class[id(fn)] = cls
+            method_names.setdefault(fn.name, []).append(fn)
     defs = [n for n in ast.walk(tree) if isinstance(n, _FUNCS)]
-    return _Index(owner, {fn.name: fn for fn in defs},
-                  {(_scope_id(fn, owner), fn.name): fn for fn in defs if id(fn) not in method_class},
-                  methods, method_class)
+    return _Index(owner, {(_scope_id(fn, owner), fn.name): fn for fn in defs if id(fn) not in method_class},
+                  classes, methods, method_class, method_names, containers, body_classes)
 
 
 def _enclosing_method(node: ast.AST, index: _Index) -> ast.AST | None:
@@ -331,52 +367,150 @@ def _enclosing_method(node: ast.AST, index: _Index) -> ast.AST | None:
     return fn
 
 
+def _visible_class(name: str, node: ast.AST, index: _Index) -> ast.ClassDef | None:
+    """The in-file class the bare NAME means at NODE (nearest visible scope first), or None."""
+    return next((index.classes[(s, name)] for s in _scope_ids(node, index.owner) if (s, name) in index.classes),
+                None)
+
+
+def _base_class(name: str, cls: ast.ClassDef, index: _Index) -> ast.ClassDef | None:
+    """The in-file class the base NAME of CLS means. A class statement runs in the body that holds it, so a class
+    defined in a class body sees its sibling classes there first, then the scopes a function there would see."""
+    container = index.class_containers.get(id(cls))
+    if container is not None and (id(container), name) in index.body_classes:
+        return index.body_classes[(id(container), name)]
+    return _visible_class(name, cls, index)
+
+
+def _c3_merge(seqs: list[list[object]]) -> list[object] | None:
+    """Python's C3 merge; None when the bases admit no consistent order."""
+    seqs = [list(s) for s in seqs if s]
+    out: list[object] = []
+    while seqs:
+        head = next((s[0] for s in seqs if not any(s[0] in t[1:] for t in seqs)), None)
+        if head is None:
+            return None
+        out.append(head)
+        seqs = [rest for rest in (t[1:] if t[0] == head else t for t in seqs) if rest]
+    return out
+
+
+def _mro(cls: ast.ClassDef, index: _Index, stack: frozenset[int] = frozenset()) -> list[object]:
+    """CLS's method resolution order over its in-file bases (C3, as Python computes it).
+
+    A base that is not a bare name of an in-file class (``unittest.TestCase``, an import) stands in as an opaque
+    entry with no methods, so its place in the order is kept but nothing in the file is found through it. A cyclic
+    or inconsistent hierarchy (which Python itself refuses) falls back to depth-first, left to right.
+    """
+    if id(cls) in stack:
+        return [cls]
+    seqs: list[list[object]] = []
+    bases: list[object] = []
+    for base in cls.bases:
+        found = _base_class(base.id, cls, index) if isinstance(base, ast.Name) else None
+        entry: object = found if found is not None else ("opaque", id(base))
+        seqs.append(_mro(found, index, stack | {id(cls)}) if found is not None else [entry])
+        bases.append(entry)
+    merged = _c3_merge([*seqs, bases])
+    if merged is None:
+        merged = [entry for seq in seqs for entry in seq]
+    return [cls, *merged]
+
+
+def _class_method(cls: ast.ClassDef, name: str, index: _Index) -> ast.AST | None:
+    """Method NAME of CLS or of the first in-file class in its MRO that defines it (S144-Q-246 (d))."""
+    for entry in _mro(cls, index):
+        if isinstance(entry, ast.ClassDef) and (id(entry), name) in index.methods:
+            return index.methods[(id(entry), name)]
+    return None
+
+
 def _callee(call: ast.Call, index: _Index) -> ast.AST | None:
     """The in-file function CALL reaches, resolved in the scopes the call can see (S144-Q-244 (b)).
 
     - a bare name: the nearest enclosing def of that name outside a class body;
-    - ``self.`` / ``cls.``: the method of the class around the call, else the name lookup (an inherited method);
-    - ``Class.method(...)`` of an in-file class in a visible scope (S144-Q-243 (b)); any other attribute call names
-      another object's function, never the file's own same-named one (S144-Q-242 (a)).
+    - ``self.`` / ``cls.``: the method of the class around the call or of its in-file bases; failing that (a base
+      outside the file), the one in-file method of that name if exactly one class defines it, else None - never the
+      last same-named def in the file, and never a module-level function (S144-Q-246 (d));
+    - ``Class.method(...)`` of an in-file class in a visible scope (S144-Q-243 (b)), through its in-file bases; any
+      other attribute call names another object's function, never the file's own same-named one (S144-Q-242 (a)).
     """
     func = call.func
-    scopes = _scope_ids(call, index.owner)
     if isinstance(func, ast.Name):
+        scopes = _scope_ids(call, index.owner)
         return next((index.funcs[(s, func.id)] for s in scopes if (s, func.id) in index.funcs), None)
     if not (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)):
         return None
     if _is_self_call(call):
         method = _enclosing_method(call, index)
         if method is not None:
-            scope, cls_name = index.method_class[id(method)]
-            found = index.methods.get((scope, cls_name, func.attr))
+            found = _class_method(index.method_class[id(method)], func.attr, index)
             if found is not None:
                 return found
-        return index.by_name.get(func.attr)
-    return next((index.methods[(s, func.value.id, func.attr)] for s in scopes
-                 if (s, func.value.id, func.attr) in index.methods), None)
+        named = index.method_names.get(func.attr, [])
+        return named[0] if len(named) == 1 else None
+    cls = _visible_class(func.value.id, call, index)
+    return _class_method(cls, func.attr, index) if cls is not None else None
+
+
+_METHOD_KINDS = ("classmethod", "staticmethod")
+# Methods Python makes a classmethod / staticmethod without a decorator.
+_IMPLICIT_KINDS = {"__init_subclass__": "classmethod", "__class_getitem__": "classmethod", "__new__": "staticmethod"}
 
 
 def _method_kind(fn: ast.AST) -> str | None:
-    """``"classmethod"`` or ``"staticmethod"`` when FN carries that decorator, else None."""
+    """``"classmethod"`` or ``"staticmethod"`` when FN carries that decorator, bare or as ``builtins.<kind>``
+    (S144-Q-246 (a)), or is one of the dunders Python makes one implicitly; else None."""
     names = {d.id for d in fn.decorator_list if isinstance(d, ast.Name)}
-    return next((kind for kind in ("classmethod", "staticmethod") if kind in names), None)
+    names |= {d.attr for d in fn.decorator_list
+              if isinstance(d, ast.Attribute) and isinstance(d.value, ast.Name) and d.value.id == "builtins"}
+    return next((kind for kind in _METHOD_KINDS if kind in names), _IMPLICIT_KINDS.get(fn.name))
 
 
-def _skips_first(call: ast.Call, fn: ast.AST, positional: list[str]) -> bool:
+def _receiver_kind(call: ast.Call, index: _Index) -> str | None:
+    """``"class"`` or ``"instance"``: what the ``self`` / ``cls`` receiver of CALL is bound to, read from the nearest
+    enclosing def that binds that name. Known only when that def is a method taking the name as its first positional
+    parameter: a classmethod binds a class, a plain method an instance (a metaclass's ``cls`` too). None otherwise.
+    """
+    name = call.func.value.id
+    fn = index.owner.get(id(call))
+    while fn is not None:
+        spec = fn.args
+        positional = [a.arg for a in spec.posonlyargs + spec.args]
+        bound = positional + [a.arg for a in spec.kwonlyargs]
+        bound += [a.arg for a in (spec.vararg, spec.kwarg) if a is not None]
+        if name in bound:
+            if id(fn) not in index.method_class or positional[:1] != [name]:
+                return None
+            kind = _method_kind(fn)
+            return "class" if kind == "classmethod" else "instance" if kind is None else None
+        fn = index.owner.get(id(fn))
+    return None
+
+
+def _skips_first(call: ast.Call, fn: ast.AST, positional: list[str], index: _Index | None = None) -> bool:
     """Whether CALL passes FN's first positional parameter implicitly (S144-Q-244 (a)).
 
-    A ``self.`` / ``cls.`` call passes it unless FN is a staticmethod: always for a classmethod, otherwise when it is
-    named self / cls. ``Class.method(...)`` passes it only for a classmethod (cls); for a plain method the caller
-    passes self explicitly (S144-Q-243 (b)).
+    A classmethod's cls is passed on any attribute call (``self.``, ``cls.``, ``Class.``); a staticmethod receives
+    nothing. A plain method reached through ``Class.`` is a plain function: the caller passes self explicitly
+    (S144-Q-243 (b)). Through a ``self.`` / ``cls.`` receiver it gets the instance when the receiver is an instance
+    and nothing when the receiver is a class (``cls`` in a classmethod; S144-Q-246 (b)); with the receiver unknown
+    (no INDEX, or a name no enclosing method binds first), when its first parameter is named self / cls.
     """
     kind = _method_kind(fn)
-    if _is_self_call(call):
-        return kind == "classmethod" or (kind is None and positional[:1] in (["self"], ["cls"]))
-    return isinstance(call.func, ast.Attribute) and kind == "classmethod"
+    if not isinstance(call.func, ast.Attribute):
+        return False
+    if kind is not None:
+        return kind == "classmethod"
+    if not _is_self_call(call):
+        return False
+    receiver = _receiver_kind(call, index) if index is not None else None
+    if receiver is not None:
+        return receiver == "instance"
+    return positional[:1] in (["self"], ["cls"])
 
 
-def _arg_slots(call: ast.Call, fn: ast.AST) -> list[tuple[str, ast.AST]]:
+def _arg_slots(call: ast.Call, fn: ast.AST, index: _Index | None = None) -> list[tuple[str, ast.AST]]:
     """(parameter name, argument expression) for each argument CALL binds to a parameter of FN.
 
     A parameter the call passes implicitly (self / cls, see ``_skips_first``) is skipped. A star can expand to zero
@@ -386,7 +520,7 @@ def _arg_slots(call: ast.Call, fn: ast.AST) -> list[tuple[str, ast.AST]]:
     """
     spec = fn.args
     positional = [a.arg for a in spec.posonlyargs + spec.args]
-    if positional and _skips_first(call, fn, positional):
+    if positional and _skips_first(call, fn, positional, index):
         positional = positional[1:]
     vararg = [spec.vararg.arg] if spec.vararg else []
     kwarg = [spec.kwarg.arg] if spec.kwarg else []
@@ -510,7 +644,7 @@ def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST], index: _I
     if fn is None:
         return []
     seen: set[tuple[int, frozenset[str]]] = set()
-    frontier = [(fn, frozenset(name for name, arg in _arg_slots(parent, fn) if arg is node))]
+    frontier = [(fn, frozenset(name for name, arg in _arg_slots(parent, fn, index) if arg is node))]
     while frontier:
         lists: list[ast.AST] = []
         callees: list[tuple[ast.AST, frozenset[str]]] = []
@@ -526,7 +660,7 @@ def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST], index: _I
                 callee = _callee(call, index)
                 if callee is None:
                     continue
-                received = frozenset(name for name, arg in _arg_slots(call, callee) if _mentions(arg, reach))
+                received = frozenset(name for name, arg in _arg_slots(call, callee, index) if _mentions(arg, reach))
                 if received:
                     callees.append((callee, received))
         if lists:
