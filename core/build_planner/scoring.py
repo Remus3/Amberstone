@@ -39,10 +39,20 @@ CRITICAL boundaries (verified against THIS worktree):
     imported LAZILY inside score_build so this module's import stays light. It
     stays 0.0 when no ``enemy_profile`` is supplied (the stub-equivalent path).
 
+  * score_build is a TRUST BOUNDARY. plan_build pre-cleans its pool, but the
+    replan loop (``_seed_pool_rows`` in replan.py) passes the RAW ranked[]
+    dicts and the raw game clock. Junk never raises and never yields a
+    non-finite term (S144-T-1326..1331): a non-mapping row, a row without a
+    usable id or a non-list seed is skipped; a NaN / inf / bool / unparsable
+    number reads as the "no signal" 0; a junk clock / owned count reads as
+    the opening; an unknown stage label is derived from the clock.
+
 ASCII only - use " - " for a clause break (repo hard rule).
 """
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Optional
 
@@ -106,12 +116,34 @@ _DPS_NORM = 500.0
 _COHESION_NORM = 6.0
 
 
+def _clock(raw) -> float:
+    """A game clock -> finite float seconds, else 0.0 (S144-T-1329).
+
+    Mirrors plan_build: a bool, a non-number or a NaN / inf clock reads as the
+    opening, never a TypeError and never "late" (NaN compares False everywhere).
+    """
+    if (isinstance(raw, bool) or not isinstance(raw, (int, float))
+            or not math.isfinite(raw)):
+        return 0.0
+    return float(raw)
+
+
+def _owned(raw) -> int:
+    """An owned-item count -> int, else 0 (S144-T-1329; a bool is not a count)."""
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return 0
+    return raw
+
+
 def stage_for(clock_s: float, owned_count: int) -> str:
     """Return the stage label ('early'|'mid'|'late') for a game clock + owned.
 
     Stage advances on EITHER the clock OR the completed-item count crossing the
     boundary (whichever is further along) - a fed game powerspikes on items.
+    A junk clock or count reads as the opening (``_clock`` / ``_owned``).
     """
+    clock_s = _clock(clock_s)
+    owned_count = _owned(owned_count)
     by_clock = (
         "early" if clock_s < _EARLY_CLOCK_S
         else "mid" if clock_s < _LATE_CLOCK_S
@@ -152,41 +184,107 @@ class ScoreTerms:
         }
 
 
-def _row_index(seed_rows) -> dict[str, dict]:
-    """Map item_id (str) -> seed row dict for O(1) lookup."""
-    out: dict[str, dict] = {}
-    for r in seed_rows or ():
-        iid = r.get("item_id")
-        if iid is not None:
-            out[str(iid)] = r
+def _norm_id(raw) -> Optional[str]:
+    """Item id -> stripped non-blank str, or None (S144-T-1327 / 1328).
+
+    The same rule as plan_build's ``_norm_id``: only a str or a non-bool int
+    is an id, so an int and its str twin are one key; a bool, a float, a list
+    or a blank string is not an item.
+    """
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return str(raw)
+    if isinstance(raw, str):
+        return raw.strip() or None
+    return None
+
+
+def _entries(raw) -> list:
+    """An iterable of rows / ids -> a list, [] when unreadable.
+
+    A str, bytes or mapping is NOT a sequence of entries here (a str would be
+    read char by char, a mapping key by key); a non-iterable or an iterable
+    that raises mid-read is [].
+    """
+    if raw is None or isinstance(raw, (str, bytes, bytearray, Mapping)):
+        return []
+    try:
+        return list(raw)
+    except Exception:  # noqa: BLE001 - junk caller input never raises
+        return []
+
+
+def _build_ids(raw) -> list[str]:
+    """build_ids -> ordered list of normalized ids (S144-T-1328).
+
+    A bare str or int is ONE id; any other iterable is read entry by entry
+    with junk entries dropped (order and duplicates kept - a duplicate is a
+    real double buy the penalty term must see).
+    """
+    if isinstance(raw, (str, int)):
+        one = _norm_id(raw)
+        return [one] if one is not None else []
+    return [i for i in (_norm_id(e) for e in _entries(raw)) if i is not None]
+
+
+def _row_index(seed_rows) -> dict[str, Mapping]:
+    """Map item_id (str) -> seed row for O(1) lookup (S144-T-1327).
+
+    Only mapping rows with a usable id are indexed; the FIRST row of an id
+    wins (ranked[] order is DS's order - a later twin never overwrites it).
+    """
+    out: dict[str, Mapping] = {}
+    for r in _entries(seed_rows):
+        if not isinstance(r, Mapping):
+            continue
+        iid = _norm_id(r.get("item_id"))
+        if iid is not None and iid not in out:
+            out[iid] = r
     return out
 
 
-def _seed_delta(row: dict) -> float:
+def _finite(raw) -> float:
+    """A row number -> finite float, else 0.0 (S144-T-1326).
+
+    A non-bool int / float or a numeric str that is finite is kept; NaN, inf,
+    an overflowing literal, a bool, a list or an unparsable str is 0.0 - the
+    same "no signal" value a missing field reads as (plan_build's rule).
+    """
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        return 0.0
+    try:
+        val = float(raw)
+    except (ValueError, OverflowError):
+        return 0.0
+    return val if math.isfinite(val) else 0.0
+
+
+def _seed_delta(row: Mapping) -> float:
     """delta_dps from a seed row - tolerant of the thin ds-preview projection.
 
     The projection emits ``delta_dps``; the raw RankedItem also carries it
-    (``RankedItem.delta_dps`` in rank.py). Missing -> 0.0 (the item contributes no DPS signal).
+    (``RankedItem.delta_dps`` in rank.py). Missing or junk -> 0.0 (the item
+    contributes no DPS signal).
     """
-    try:
-        return float(row.get("delta_dps") or 0.0)
-    except (TypeError, ValueError):
-        return 0.0
+    return _finite(row.get("delta_dps"))
 
 
-def _seed_gold(row: dict) -> int:
-    try:
-        return int(row.get("gold") or 0)
-    except (TypeError, ValueError):
-        return 0
+def _seed_gold(row: Mapping) -> int:
+    """Gold from a seed row -> non-negative int; missing or junk -> 0."""
+    val = _finite(row.get("gold"))
+    return int(val) if val > 0 else 0
 
 
-def _seed_family(row: dict) -> str:
-    """Engine-supplied unique_passive_key - '' when the projection dropped it.
+def _seed_family(row: Mapping) -> str:
+    """Engine-supplied unique_passive_key - '' when absent (S144-T-1330).
 
     Never a planner-side literal (the no-double rule is engine-authoritative).
+    Only a non-blank str is a family: a bool / list / number is not an engine
+    key and must not cost a phantom collision penalty.
     """
-    return str(row.get("unique_passive_key") or "")
+    fam = row.get("unique_passive_key")
+    return fam.strip() if isinstance(fam, str) else ""
 
 
 def _dps_term(build_ids, rows_by_id) -> float:
@@ -195,24 +293,27 @@ def _dps_term(build_ids, rows_by_id) -> float:
     return total / _DPS_NORM
 
 
-def _cohesion_term(build_ids, champ, rows_by_id) -> float:
-    """Mean C1 kit-synergy over the build (reuses kit_synergy.synergy_score).
+def _cohesion_term(build_ids, champ) -> float:
+    """Summed C1 kit-synergy over the build, over ``_COHESION_NORM``.
 
-    Pass the SEED ROW DICT to synergy_score when available - kit_synergy
-    accepts either an id or an entry dict (``_resolve_item`` in kit_synergy.py); the live
-    items.json entry is resolved by id when the row is not itself an entry. The
-    cohesion is the average per-item fit so build length does not inflate it.
+    Reuses kit_synergy.synergy_score, called with the item ID: it resolves the
+    items.json entry itself (``_resolve_item`` in kit_synergy.py), and a seed
+    row is a ranker row, not an entry. The
+    divisor is the constant ``_COHESION_NORM`` (6, a full build), not the
+    build length - every beam depth compares partials of equal length, so the
+    ranking matches a per-item mean. A missing kit entry, a raise or a
+    non-finite result contributes 0 (S144-T-1331).
     """
     if not build_ids:
         return 0.0
     total = 0.0
     for iid in build_ids:
-        # synergy_score resolves the item from items.json by id; the seed row
-        # is NOT an items.json entry (it is a ranker row), so pass the id.
         try:
-            total += float(synergy_score(iid, champ))
+            val = float(synergy_score(iid, champ))
         except Exception:  # noqa: BLE001 - kit data missing -> 0 contribution
             continue
+        if math.isfinite(val):
+            total += val
     return total / _COHESION_NORM
 
 
@@ -275,8 +376,9 @@ _SNOWBALL_ITEM_IDS = frozenset({"3041", "1082"})
 def _gold_term(build_ids, rows_by_id) -> float:
     """Gold-efficiency proxy: delta_dps per 1k gold, averaged + normalized.
 
-    Uses the row's ``dps_per_1k_gold`` when present (``RankedItem.dps_per_1k_gold`` in rank.py); otherwise
-    derives it from delta_dps / gold. Normalized into the same ~0..1 band as
+    Uses the row's ``dps_per_1k_gold`` when it is a finite number
+    (``RankedItem.dps_per_1k_gold`` in rank.py); otherwise derives it from
+    delta_dps / gold. Normalized into the same ~0..1 band as
     the other terms. WHY a local heuristic (not a true gold-value table): the
     master plan defers the full EHP/pen gold formulas to WP-C3; here gold is
     only an ordinal tie-breaker favouring cost-effective rows.
@@ -295,13 +397,12 @@ def _gold_term(build_ids, rows_by_id) -> float:
         if row is None:
             continue
         per1k = row.get("dps_per_1k_gold")
-        if per1k is None:
+        if (isinstance(per1k, bool) or not isinstance(per1k, (int, float))
+                or not math.isfinite(per1k)):
+            # Absent or junk (S144-T-1326) -> derive from delta / gold.
             gold = _seed_gold(row)
             per1k = (_seed_delta(row) / (gold / 1000.0)) if gold > 0 else 0.0
-        try:
-            vals.append(float(per1k))
-        except (TypeError, ValueError):
-            continue
+        vals.append(float(per1k))
     if not vals:
         return 0.0
     # Median dps-per-1k is ~25-30 for a strong row; /30 normalizes to ~1.0.
@@ -346,15 +447,19 @@ def score_build(
     rows). ``champ`` is the champion display name (or id) - resolved by C1.
 
     Returns a ScoreTerms with every weighted term + the total, so the planner
-    can both rank by ``total`` and render the breakdown.
+    can both rank by ``total`` and render the breakdown. Junk input never
+    raises and every term is finite (the module docstring's trust boundary).
     """
-    ids = [str(i) for i in (build_ids or [])]
+    ids = _build_ids(build_ids)
     rows_by_id = _row_index(seed_rows)
-    stg = stage or stage_for(clock_s, owned_count)
-    w = _STAGE_WEIGHTS.get(stg, _STAGE_WEIGHTS["mid"])
+    # An unknown stage label is derived, so the reported stage is always the
+    # one whose weights were applied (S144-T-1329).
+    stg = (stage if isinstance(stage, str) and stage in _STAGE_WEIGHTS
+           else stage_for(clock_s, owned_count))
+    w = _STAGE_WEIGHTS[stg]
 
     dps = _dps_term(ids, rows_by_id)
-    cohesion = _cohesion_term(ids, champ, rows_by_id)
+    cohesion = _cohesion_term(ids, champ)
     spike = _spike_term(ids, rows_by_id, stg)
     gold = _gold_term(ids, rows_by_id)
     if enemy_profile is None:
@@ -364,6 +469,10 @@ def score_build(
         # item catalog on first use). WP-C3 counter-build fit.
         from core.build_planner.situational import situational_fit
         situational = situational_fit(ids, enemy_profile, ally_state, stage=stg)
+        if (isinstance(situational, bool)
+                or not isinstance(situational, (int, float))
+                or not math.isfinite(situational)):
+            situational = 0.0  # S144-T-1331: never a NaN or raising total.
     penalties = _penalty_term(ids, rows_by_id)
 
     total = (
