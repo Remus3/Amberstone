@@ -29,11 +29,23 @@ core/build_order.py module docstring) - a candidate
 whose family is already in the partial build is dropped, so the plan is
 unique-passive-safe by construction with no family literal here.
 
+Trust boundary (s144 true-audit, S144-T-1321..1325): the seed envelope is
+data RC did not author, so ``_candidate_pool`` is where its shape is asserted.
+A non-mapping seed, a non-list ranked[] / order[] and a non-dict row read as
+absent; an item id is a non-blank str or a non-bool int (normalized to a
+stripped str, so an int id and its str twin are ONE item); a junk or
+non-finite delta_dps / gold reads as 0.0 / 0 and a junk dps_per_1k_gold is
+dropped so the scorer derives it. Search knobs are the CALLER's: a junk
+beam_width / depth / top_k / prune_threshold is a ValueError, never a silent
+empty plan. Game inputs (owned / forced ids, clock_s) never raise.
+
 ASCII only - use " - " for a clause break (repo hard rule).
 """
 from __future__ import annotations
 
 import logging
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -145,6 +157,102 @@ def _clamp_width(beam_width: int) -> int:
     return max(_WIDTH_MIN, min(_WIDTH_MAX, int(beam_width)))
 
 
+def _int_knob(name: str, value) -> int:
+    """A caller-supplied integer search knob (S144-T-1324).
+
+    A non-bool int, or a finite integral float (6.0), is accepted; anything
+    else (NaN, inf, 6.5, a bool, a str, None) is a ValueError naming the knob,
+    never a bare conversion error or a silently-coerced value.
+    """
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be an int, got a bool")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return int(value)
+    raise ValueError(f"{name} must be an int, got {type(value).__name__}")
+
+
+def _threshold_knob(value) -> float:
+    """prune_threshold must be a finite number in (0, 1] (S144-T-1324).
+
+    WHY the band: tau * best (best >= 0) and best / tau (best < 0) are both
+    <= best only for 0 < tau <= 1, so the best offspring always survives the
+    relative prune. Outside it the prune culled EVERY survivor (an empty
+    plan) or divided by zero.
+    """
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) or not 0.0 < value <= 1.0):
+        raise ValueError("prune_threshold must be a finite number in (0, 1]")
+    return float(value)
+
+
+def _norm_id(raw) -> Optional[str]:
+    """Item id -> stripped non-blank str, or None (S144-T-1321).
+
+    Only a str or a non-bool int is an id. An int and its str twin normalize
+    to the SAME key, so one item can never sit in the pool twice; a bool, a
+    float, a list or a blank string is not an item.
+    """
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return str(raw)
+    if isinstance(raw, str):
+        return raw.strip() or None
+    return None
+
+
+def _id_list(raw, notes: list, label: str) -> list[str]:
+    """Owned / forced id input -> list of normalized ids (S144-T-1325).
+
+    None -> []. A bare str or int is ONE id (never read char by char). Any
+    other iterable is read entry by entry, junk entries dropped, order and
+    duplicates kept. A non-iterable or a raising iterable reads as [] with a
+    note naming only the type, never the value.
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, (str, int)):
+        one = _norm_id(raw)
+        return [one] if one is not None else []
+    try:
+        entries = list(raw)
+    except Exception as exc:  # noqa: BLE001 - junk game input never raises
+        notes.append(f"{label} unreadable ({type(exc).__name__}) - ignored")
+        return []
+    return [i for i in (_norm_id(e) for e in entries) if i is not None]
+
+
+def _finite_float(raw) -> float:
+    """A row number -> finite float, else 0.0 (S144-T-1323).
+
+    A non-bool int / float or a numeric str (the scorer's own tolerance) that
+    is finite is kept; NaN, inf, a bool, a list or an unparsable str is 0.0,
+    the same "no signal" value a missing field reads as.
+    """
+    if isinstance(raw, bool):
+        return 0.0
+    if isinstance(raw, (int, float, str)):
+        try:
+            val = float(raw)
+        except (ValueError, OverflowError):
+            return 0.0
+        return val if math.isfinite(val) else 0.0
+    return 0.0
+
+
+def _gold_int(raw) -> int:
+    """A row gold value -> non-negative int, else 0 (S144-T-1323)."""
+    val = _finite_float(raw)
+    return int(val) if val > 0 else 0
+
+
+def _as_rows(raw) -> list:
+    """ranked[] / order[] -> a list, or [] for any non-list shape."""
+    return list(raw) if isinstance(raw, (list, tuple)) else []
+
+
 def _candidate_pool(seed: dict, owned_ids, top_k: int) -> list[dict]:
     """Build the candidate row pool: top-K ranked[] UNION order[] warm start.
 
@@ -153,36 +261,48 @@ def _candidate_pool(seed: dict, owned_ids, top_k: int) -> list[dict]:
     excluded. Dedupe by item_id, preserving the ranked[] order then appending
     any order[] item not already present (the warm start seeds a known-good
     opening even if it sits outside the raw top-K).
+
+    Every pool row carries a normalized str ``item_id`` and a finite
+    ``delta_dps`` / non-negative int ``gold``; a non-finite or junk
+    ``dps_per_1k_gold`` is dropped (the scorer then derives it from delta and
+    gold). A non-dict row, or a row without a usable id, is skipped.
     """
-    owned = {str(i) for i in (owned_ids or ())}
+    owned = {i for i in (_norm_id(o) for o in (owned_ids or ())) if i}
     pool: list[dict] = []
     seen: set[str] = set()
 
-    for row in (seed.get("ranked") or [])[:top_k]:
-        iid = row.get("item_id")
-        if iid is None:
+    for row in _as_rows(seed.get("ranked"))[:top_k]:
+        if not isinstance(row, Mapping):
             continue
-        iid = str(iid)
-        if iid in owned or iid in seen:
+        iid = _norm_id(row.get("item_id"))
+        if iid is None or iid in owned or iid in seen:
             continue
         seen.add(iid)
-        pool.append(dict(row))
+        clean = dict(row)
+        clean["item_id"] = iid
+        clean["delta_dps"] = _finite_float(row.get("delta_dps"))
+        clean["gold"] = _gold_int(row.get("gold"))
+        if "dps_per_1k_gold" in clean:
+            per1k = clean["dps_per_1k_gold"]
+            if (isinstance(per1k, bool) or not isinstance(per1k, (int, float))
+                    or not math.isfinite(per1k)):
+                del clean["dps_per_1k_gold"]
+        pool.append(clean)
 
     # Warm start: build-order order[] (BuildStep.to_dict shape). Normalize the
     # 'delta' / 'locked_family' keys to the ranked-row keys the scorer reads.
-    for step in (seed.get("order") or []):
-        iid = step.get("item_id")
-        if iid is None:
+    for step in _as_rows(seed.get("order")):
+        if not isinstance(step, Mapping):
             continue
-        iid = str(iid)
-        if iid in owned or iid in seen:
+        iid = _norm_id(step.get("item_id"))
+        if iid is None or iid in owned or iid in seen:
             continue
         seen.add(iid)
         pool.append({
             "item_id": iid,
             "item_name": step.get("item_name", ""),
-            "delta_dps": float(step.get("delta", 0.0) or 0.0),
-            "gold": int(step.get("gold", 0) or 0),
+            "delta_dps": _finite_float(step.get("delta")),
+            "gold": _gold_int(step.get("gold")),
             "unique_passive_key": str(step.get("locked_family") or ""),
             "is_terminal": True,  # an order[] pick is a completed item.
         })
@@ -200,12 +320,11 @@ def _resolve_forced(forced_item_ids, owned, rows_by_id: dict, depth: int,
     is dropped (no-double-unique is engine-authoritative); the list is
     truncated to the planning depth.
     """
-    owned_set = {str(i) for i in (owned or ())}
+    owned_set = {i for i in (_norm_id(o) for o in (owned or ())) if i}
     kept: list[str] = []
     fams: dict[str, str] = {}
-    for raw in (forced_item_ids or ()):
-        iid = str(raw).strip()
-        if not iid or iid in kept or iid in owned_set:
+    for iid in _id_list(forced_item_ids, notes, "forced_item_ids"):
+        if iid in kept or iid in owned_set:
             continue
         row = rows_by_id.get(iid)
         if row is None:
@@ -230,8 +349,8 @@ def _to_planned(row: dict, terms: ScoreTerms) -> PlannedItem:
     return PlannedItem(
         item_id=str(row.get("item_id")),
         item_name=str(row.get("item_name", "")),
-        gold=int(row.get("gold", 0) or 0),
-        delta_dps=float(row.get("delta_dps", 0.0) or 0.0),
+        gold=_gold_int(row.get("gold")),
+        delta_dps=_finite_float(row.get("delta_dps")),
         unique_passive_key=str(row.get("unique_passive_key") or ""),
         terms=terms,
     )
@@ -267,29 +386,45 @@ def plan_build(
     The score is the multi-term ``scoring.score_build`` (DPS term READ from the
     seed deltas - never recomputed). The unique-passive no-double rule is
     inherited from each row's ``unique_passive_key``.
+
+    Raises ValueError ONLY for a junk caller knob (beam_width < 1 or not an
+    int, depth / top_k not an int, top_k < 0, prune_threshold outside
+    (0, 1]). Junk game data - the seed envelope, owned / forced ids, a
+    non-str champion, a non-finite clock_s - never raises (S144-T-1321..1325).
     """
+    beam_width = _int_knob("beam_width", beam_width)
     if beam_width < 1:
         raise ValueError(f"beam_width must be >= 1, got {beam_width}")
     width = _clamp_width(beam_width)
-    depth = max(0, int(depth))
+    depth = max(0, _int_knob("depth", depth))
+    top_k = _int_knob("top_k", top_k)
+    if top_k < 0:
+        raise ValueError(f"top_k must be >= 0, got {top_k}")
+    prune_threshold = _threshold_knob(prune_threshold)
 
-    plan = BuildPlan(champion=str(champion), beam_width=width, depth=depth)
+    champ = champion.strip() if isinstance(champion, str) else ""
+    plan = BuildPlan(champion=champ, beam_width=width, depth=depth)
 
-    # None-contract: no seed boundary, or blank champion -> seedless result.
-    if seed_fn is None or not str(champion).strip():
+    # None-contract: no seed boundary, or blank / non-str champion ->
+    # seedless result (a None champion used to reach DS as "None").
+    if seed_fn is None or not champ:
         plan.notes.append("seedless - no seed_fn or blank champion")
         return plan
 
-    owned = [str(i) for i in (owned_item_ids or ()) if str(i).strip()]
+    owned = _id_list(owned_item_ids, plan.notes, "owned_item_ids")
+    if (isinstance(clock_s, bool) or not isinstance(clock_s, (int, float))
+            or not math.isfinite(clock_s)):
+        clock_s = 0.0  # junk game clock reads as the opening, never raises.
     plan.stage = stage_for(clock_s, len(owned))
 
     try:
-        seed = seed_fn(str(champion), owned, mode=mode)
+        seed = seed_fn(champ, owned, mode=mode)
     except Exception as exc:  # noqa: BLE001 - boundary down -> seedless
-        logger.debug("plan_build: seed_fn raised: %s", exc)
+        logger.debug("plan_build: seed_fn raised %s", type(exc).__name__)
         plan.notes.append("seedless - seed_fn raised")
         return plan
-    if not seed or (not seed.get("ranked") and not seed.get("order")):
+    if not isinstance(seed, Mapping) or (
+            not _as_rows(seed.get("ranked")) and not _as_rows(seed.get("order"))):
         plan.notes.append("seedless - seed_fn returned no candidates")
         return plan
 
@@ -309,7 +444,7 @@ def plan_build(
 
     def _score(id_seq: list[str]) -> ScoreTerms:
         return score_build(
-            id_seq, str(champion), pool,
+            id_seq, champ, pool,
             clock_s=clock_s, owned_count=owned_count, stage=plan.stage,
         )
 
@@ -319,6 +454,7 @@ def plan_build(
     seen: set[frozenset] = {frozenset()}
     builds_evaluated = 0
     depth_reached = 0
+    nonfinite = 0
 
     for d in range(1, depth + 1):
         offspring: list[_Candidate] = []
@@ -354,6 +490,12 @@ def plan_build(
                 seen.add(key)
                 terms = _score(new_seq)
                 builds_evaluated += 1
+                if not math.isfinite(terms.total):
+                    # A non-finite total poisons max() and the prune floor
+                    # (NaN compares False, so EVERY offspring was culled and
+                    # the plan came back empty). Drop only that partial.
+                    nonfinite += 1
+                    continue
                 children_here += 1
                 new_items = (*parent.items, _to_planned(row, terms))
                 offspring.append(_Candidate(items=new_items, total=terms.total))
@@ -365,14 +507,21 @@ def plan_build(
         # the top ``width`` survivors. WHY this order: the threshold removes
         # clearly-dominated partials cheaply before the width sort.
         best = max(c.total for c in offspring)
-        # WHY abs(best): a negative best (penalty-dominated) inverts the
-        # multiply - guard by gating on the floor relative to best magnitude.
+        # WHY two forms: a negative best (penalty-dominated) would invert the
+        # multiply (tau * best > best), so the floor divides instead. With tau
+        # in (0, 1] (``_threshold_knob``) both forms are <= best, so the best
+        # offspring always survives.
         floor = prune_threshold * best if best >= 0 else best / prune_threshold
         kept = [c for c in offspring if c.total >= floor]
         kept.sort(key=lambda c: c.total, reverse=True)
         beams = kept[:width]
         depth_reached = d
 
+    if nonfinite:
+        plan.notes.append(f"{nonfinite} partial build(s) with a non-finite "
+                          "score dropped")
+        logger.warning("plan_build: dropped %d non-finite partial score(s)",
+                       nonfinite)
     plan.builds_evaluated = builds_evaluated
     plan.depth_reached = depth_reached
     plan.beam = sorted(beams, key=lambda c: c.total, reverse=True)

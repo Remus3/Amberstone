@@ -227,7 +227,7 @@ def test_keyerror_on_unprintable_key_still_replies(cap):
 def test_str_returning_non_text_still_replies():
     class _NonText(Exception):
         def __str__(self):
-            return 5  # str() raises TypeError on this
+            return 5  # noqa: PLE0307 - deliberate: str() raises TypeError on this
 
     h = _Handler()
     send_error(h, _NonText())

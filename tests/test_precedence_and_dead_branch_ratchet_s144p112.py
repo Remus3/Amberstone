@@ -95,9 +95,13 @@ def test_the_repo_review_depth_is_a_plain_constant():
 
 def test_the_planner_condition_keeps_its_meaning():
     """``not seed or (not ranked and not order)`` - the parenthesised form is the
-    parse the unparenthesised one always had."""
+    parse the unparenthesised one always had. The s144 true-audit
+    (S144-T-1322) kept the shape and narrowed ``not seed`` to a mapping check
+    and each side to a real list."""
     src = (REPO_ROOT / "core/build_planner/planner.py").read_text(encoding="ascii")
-    assert 'if not seed or (not seed.get("ranked") and not seed.get("order")):' in src
+    assert ('    if not isinstance(seed, Mapping) or (\n'
+            '            not _as_rows(seed.get("ranked")) and not '
+            '_as_rows(seed.get("order"))):\n') in src
 
 
 @pytest.mark.parametrize(
