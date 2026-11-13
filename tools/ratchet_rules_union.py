@@ -215,12 +215,13 @@ def _param_values(tree: ast.Module, env: dict[str, list[str]],
     the key is absent only when no call resolves, and the caller reports that as unresolved.
     """
     defs = {node.name: node for node in ast.walk(tree) if isinstance(node, _FUNCS)}
+    methods = _methods(tree)
     calls = [c for c in ast.walk(tree) if isinstance(c, ast.Call)]
     out: dict[tuple[int, str], list[str]] = {}
     for _ in range(6):
         changed = False
         for call in calls:
-            fn = defs.get(_call_name(call) or "")
+            fn = _callee(call, defs, methods)
             if fn is None:
                 continue
             local = _scope_env(env, owner.get(id(call)), out)
@@ -291,11 +292,33 @@ def _call_name(call: ast.Call) -> str | None:
     return call.func.attr if _is_self_call(call) else None
 
 
+def _methods(tree: ast.Module) -> dict[tuple[str, str], ast.AST]:
+    """(class name, method name) -> the method, for every function defined directly in an in-file class body."""
+    return {(cls.name, fn.name): fn for cls in ast.walk(tree) if isinstance(cls, ast.ClassDef)
+            for fn in cls.body if isinstance(fn, _FUNCS)}
+
+
+def _callee(call: ast.Call, defs: dict[str, ast.AST],
+            methods: dict[tuple[str, str], ast.AST]) -> ast.AST | None:
+    """The in-file function CALL reaches: ``Class.method(...)`` of an in-file class (S144-Q-243 (b)), else the
+    bare-name or ``self.`` / ``cls.`` function of ``_call_name``.
+
+    A class-qualified call passes self explicitly, so ``_arg_slots`` skips no parameter for it.
+    """
+    func = call.func
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        method = methods.get((func.value.id, func.attr))
+        if method is not None:
+            return method
+    return defs.get(_call_name(call) or "")
+
+
 def _arg_slots(call: ast.Call, fn: ast.AST) -> list[tuple[str, ast.AST]]:
     """(parameter name, argument expression) for each argument CALL binds to a parameter of FN.
 
-    A ``self.`` / ``cls.`` call skips FN's leading self / cls parameter. A starred argument may land in any
-    parameter from its position on; ``**mapping`` in any named parameter or ``**kwargs``.
+    A ``self.`` / ``cls.`` call skips FN's leading self / cls parameter. A star can expand to zero items, so a
+    starred argument, and every argument after one, may land in any parameter from the count of plain arguments
+    before it on, never only at its raw index (S144-Q-243 (c)); ``**mapping`` in any named parameter or ``**kwargs``.
     """
     spec = fn.args
     positional = [a.arg for a in spec.posonlyargs + spec.args]
@@ -304,13 +327,19 @@ def _arg_slots(call: ast.Call, fn: ast.AST) -> list[tuple[str, ast.AST]]:
     vararg = [spec.vararg.arg] if spec.vararg else []
     kwarg = [spec.kwarg.arg] if spec.kwarg else []
     slots: list[tuple[str, ast.AST]] = []
-    for i, arg in enumerate(call.args):
+    least, after_star = 0, False
+    for arg in call.args:
         if isinstance(arg, ast.Starred):
-            slots.extend((name, arg) for name in positional[i:] + vararg)
-        elif i < len(positional):
-            slots.append((positional[i], arg))
+            after_star = True
+            slots.extend((name, arg) for name in positional[least:] + vararg)
+            continue
+        if after_star:
+            slots.extend((name, arg) for name in positional[least:] + vararg)
+        elif least < len(positional):
+            slots.append((positional[least], arg))
         else:
             slots.extend((name, arg) for name in vararg)
+        least += 1
     named = positional + [a.arg for a in spec.kwonlyargs]
     for kw in call.keywords:
         if kw.arg is None:
@@ -324,18 +353,34 @@ def _mentions(node: ast.AST, names: set[str]) -> bool:
     return any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(node))
 
 
+def _bindings(fn: ast.AST) -> list[tuple[ast.AST, list[ast.AST]]]:
+    """(source expression, target nodes) for every name binding in FN: assignments, ``for`` and comprehension
+    targets (bound from the iterable) and ``with ... as`` targets (bound from the context expression)."""
+    out: list[tuple[ast.AST, list[ast.AST]]] = []
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Assign):
+            out.append((node.value, node.targets))
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node.value is not None:
+            out.append((node.value, [node.target]))
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            out.append((node.iter, [node.target]))
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            out.append((node.context_expr, [node.optional_vars]))
+    return out
+
+
 def _derived_names(fn: ast.AST, names: set[str]) -> set[str]:
-    """NAMES plus every local FN assigns from an expression mentioning one of them (``cmd = [*args, 'tests']``)."""
+    """NAMES plus every local FN binds from an expression mentioning one of them: an assignment
+    (``cmd = [*args, 'tests']``), a ``for`` / comprehension target over one, or a ``with ... as`` target
+    (S144-Q-243 (a))."""
     out = set(names)
-    assigns = [n for n in ast.walk(fn) if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr))
-               and n.value is not None]
+    bindings = _bindings(fn)
     changed = True
     while changed:
         changed = False
-        for node in assigns:
-            if not _mentions(node.value, out):
+        for value, targets in bindings:
+            if not _mentions(value, out):
                 continue
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for name in (n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)):
                 if name not in out:
                     out.add(name)
@@ -343,8 +388,8 @@ def _derived_names(fn: ast.AST, names: set[str]) -> set[str]:
     return out
 
 
-def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST],
-                           defs: dict[str, ast.AST]) -> list[ast.AST]:
+def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST], defs: dict[str, ast.AST],
+                           methods: dict[tuple[str, str], ast.AST]) -> list[ast.AST]:
     """The isolated command lists of the in-file helper NODE is passed to, or [] when there is none to follow.
 
     NODE must be a direct argument of the call (positional or keyword). A helper holding no isolated list itself
@@ -356,7 +401,7 @@ def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST],
         parent = parents.get(id(parent))
     if not isinstance(parent, ast.Call) or node is parent.func:
         return []
-    fn = defs.get(_call_name(parent) or "")
+    fn = _callee(parent, defs, methods)
     if fn is None:
         return []
     seen: set[tuple[int, frozenset[str]]] = set()
@@ -373,7 +418,7 @@ def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST],
                 continue
             reach = _derived_names(current, set(carried))
             for call in (c for c in ast.walk(current) if isinstance(c, ast.Call)):
-                callee = defs.get(_call_name(call) or "")
+                callee = _callee(call, defs, methods)
                 if callee is None:
                     continue
                 received = frozenset(name for name, arg in _arg_slots(call, callee) if _mentions(arg, reach))
@@ -400,6 +445,7 @@ def extract_source(source: str, codes: frozenset[str]) -> tuple[list[tuple[Group
     params = _param_values(tree, env, owner)
     parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     defs = {node.name: node for node in ast.walk(tree) if isinstance(node, _FUNCS)}
+    methods = _methods(tree)
     file_flags = _merged_flags(isolated, env)
     occurrences: list[tuple[Group, set[str]]] = []
     unresolved: list[str] = []
@@ -427,7 +473,7 @@ def extract_source(source: str, codes: frozenset[str]) -> tuple[list[tuple[Group
             if _is_isolated_list(node):
                 group = Group(own_preview, own_length, tuple(sorted(set(own_ignore))))
             else:
-                helper = _helper_isolated_lists(node, parents, defs)
+                helper = _helper_isolated_lists(node, parents, defs, methods)
                 outer_preview, outer_length, outer_ignore = (
                     _merged_flags(helper, env) if helper else file_flags)
                 group = Group(own_preview or outer_preview, own_length if own_length is not None else outer_length,

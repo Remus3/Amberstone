@@ -344,6 +344,120 @@ def test_wrapper_search_follows_only_the_callee_that_receives_the_select():
     assert by_rule["B"] == {rru.Group(True, None, ("E501",))}
 
 
+_PLAIN_AND_WIDE = (
+    "import contextlib\n"
+    "import subprocess\n"
+    "def _ruff(args):\n"
+    "    return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+    "def _wide(args):\n"
+    "    return subprocess.run(['ruff', 'check', '--isolated', '--preview', '--ignore', 'E501', *args])\n"
+)
+
+
+@pytest.mark.parametrize("wrapper", [
+    "def _scan(args):\n    for cmd in (args, [*args, '--fix']):\n        _ruff(cmd)\n",
+    "def _scan(args):\n    return [_ruff(cmd) for cmd in (args, [*args, '--fix'])]\n",
+    "def _scan(args):\n    with contextlib.nullcontext(args) as cmd:\n        return _ruff(cmd)\n",
+], ids=["for", "comprehension", "with-as"])
+def test_wrapper_search_follows_names_bound_by_for_comprehension_and_with(wrapper):
+    # S144-Q-243 (a): `cmd` is bound from the carried `args` by a for / comprehension / with-as target, not an
+    # assignment. The old _derived_names read assignments only, so _scan's call of _ruff did not "receive" the select,
+    # the search found no list and F401 fell back to the file-wide OR (--preview, ignore E501 from _wide).
+    source = _PLAIN_AND_WIDE + wrapper + (
+        "def test_a():\n"
+        "    _scan(['--select', 'F401'])\n"
+        "    _wide(['--select', 'B'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["B"] == {rru.Group(True, None, ("E501",))}
+
+
+def test_a_class_qualified_method_call_is_followed_with_self_passed_explicitly():
+    # S144-Q-243 (b): `TestRatchet._ruff(self, ...)` names the in-file class's method; self is an explicit argument,
+    # so the select binds to the parameter after it. The old reader resolved only bare and self. calls, so F401 fell
+    # back to the file-wide OR and the `rules` select (a value passed through TestRatchet.ruff) read as unresolved.
+    source = (
+        "import subprocess\n"
+        "class TestRatchet:\n"
+        "    def _ruff(self, args):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+        "    def ruff(self, rules):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--select', rules, '.'])\n"
+        "    def _scan(self, args):\n"
+        "        return TestRatchet._ruff(self, [*args, 'tests'])\n"
+        "    def _wide(self, args):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--preview', *args])\n"
+        "    def test_a(self):\n"
+        "        TestRatchet._ruff(self, ['--select', 'F401'])\n"
+        "        TestRatchet._scan(self, ['--select', 'SIM300'])\n"
+        "        TestRatchet.ruff(self, 'PLW1514')\n"
+        "        self._wide(['--select', 'B'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["SIM300"] == {rru.Group(False, None, ())}
+    assert by_rule["PLW1514"] == {rru.Group(False, None, ())}
+    assert by_rule["B"] == {rru.Group(True, None, ())}
+
+
+def test_a_qualified_call_of_a_name_that_is_not_an_in_file_class_stays_unbound():
+    # Positive control for (b): `other._ruff(...)` and `Unknown._ruff(...)` are not in-file class methods, so they
+    # still bind nothing (S144-Q-242 (a)) and the wide helper's flags reach no select through them.
+    source = (
+        "import subprocess\n"
+        "class TestRatchet:\n"
+        "    def _ruff(self, rules):\n"
+        "        return subprocess.run(['ruff', 'check', '--isolated', '--preview', '--select', rules, '.'])\n"
+        "    def test_a(self, other):\n"
+        "        self._ruff('F401')\n"
+        "        other._ruff('SIM300')\n"
+        "        Unknown._ruff(self, 'B')\n"
+    )
+    assert set(_groups_by_rule(source)) == {"F401"}
+
+
+def _slots(call_src: str, def_src: str) -> dict[str, set[str]]:
+    import ast
+
+    call = ast.parse(call_src, mode="eval").body
+    fn = ast.parse(def_src).body[0]
+    out: dict[str, set[str]] = {}
+    for name, arg in rru._arg_slots(call, fn):
+        out.setdefault(name, set()).add(ast.unparse(arg))
+    return out
+
+
+@pytest.mark.parametrize(("call_src", "expected"), [
+    # x may land in p, q or *r: *a can expand to nothing.
+    ("f(*a, x)", {"p": {"*a", "x"}, "q": {"*a", "x"}, "r": {"*a", "x"}}),
+    # *b may land in p as well when *a is empty.
+    ("f(*a, *b)", {"p": {"*a", "*b"}, "q": {"*a", "*b"}, "r": {"*a", "*b"}}),
+    # y follows one plain argument, so it can never land in p.
+    ("f(x, *a, y)", {"p": {"x"}, "q": {"*a", "y"}, "r": {"*a", "y"}}),
+    # Positive control: no star, raw index binding.
+    ("f(x, y, z)", {"p": {"x"}, "q": {"y"}, "r": {"z"}}),
+], ids=["plain-after-star", "star-after-star", "plain-star-plain", "no-star"])
+def test_arg_slots_after_a_starred_argument_bind_from_their_least_position(call_src, expected):
+    # S144-Q-243 (c): an argument after a starred one was bound by its raw index (x at index 1 went to q only), but a
+    # star can expand to zero items, so x can land in any parameter from the count of plain arguments before it.
+    assert _slots(call_src, "def f(p, q, *r):\n    pass\n") == expected
+
+
+def test_a_select_after_a_starred_argument_resolves_through_its_parameter():
+    # (c) end to end: `_run(*extra, 'F401')` against `def _run(rules, *more)`. The raw index (1) is past the one
+    # positional parameter, so the old binder sent 'F401' to *more only and the `rules` select read as unresolved.
+    source = (
+        "import subprocess\n"
+        "def _run(rules, *more):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', '--select', rules, *more, '.'])\n"
+        "def test_a():\n"
+        "    extra = []\n"
+        "    _run(*extra, 'F401')\n"
+    )
+    assert set(_groups_by_rule(source)) == {"F401"}
+
+
 def test_select_not_passed_to_a_known_helper_keeps_the_file_wide_flags():
     # No helper to follow (the list is bound to a name first): the file-wide OR / union stays the fallback.
     source = (
