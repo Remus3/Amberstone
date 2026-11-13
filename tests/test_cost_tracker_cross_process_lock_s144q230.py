@@ -139,7 +139,7 @@ def test_two_processes_lose_no_call(tmp_path):
              for _ in range(2)]
     try:
         time.sleep(0.5)  # let both children import and reach the barrier
-        go.write_text("go")
+        go.write_text("go", encoding="utf-8")
         results = [p.communicate(timeout=240) for p in procs]
     finally:
         for p in procs:
