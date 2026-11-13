@@ -193,8 +193,9 @@ def test_the_thin_bucket_still_paints_its_dash(mock_server, pw_browser):
     assert full["val"] == "56.2%n=379", full
     assert full["valHidden"] == ["56.2%", "n=379"], full
     assert full["valSr"] == ["56.2%, 379 games"], full
-    # Every hidden word is a 1px clipped absolute box: drawn nowhere.
-    assert len(r["srBoxes"]) == 2 * 5 + 1, r["srBoxes"]
+    # Every hidden word is a 1px clipped absolute box: drawn nowhere. Two per
+    # row, the caption's dash, and (S144-U-401) the caption's game count.
+    assert len(r["srBoxes"]) == 2 * 5 + 2, r["srBoxes"]
     for w, h, pos in r["srBoxes"]:
         assert w <= 1 and h <= 1 and pos == "absolute", r["srBoxes"]
     assert not errors, errors[:3]

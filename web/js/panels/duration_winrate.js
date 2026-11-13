@@ -163,6 +163,7 @@ function _champPicker() {
       `placeholder="All champions" aria-label="Champion filter" ` +
       `value="${_esc(_champName)}">` +
       `<button type="button" class="dw-champ-clear" data-dw-champ-clear="1" ` +
+      `aria-label="ALL champions, clear the champion filter" ` +
       `title="Clear champion filter">ALL</button>` +
       `<datalist id="dw-champ-list">${opts}</datalist>` +
     `</div>`
@@ -189,17 +190,29 @@ function _tendency(buckets) {
   const second = wmean(rows.slice(rows.length - half));
   if (first === null || second === null) return null;
   const delta = second - first;
-  if (delta >= _CHIP_DELTA) return { label: 'late-leaning', cls: 'dw-good' };
-  if (delta <= -_CHIP_DELTA) return { label: 'early-leaning', cls: 'dw-bad' };
-  return { label: 'flat', cls: 'dw-dim' };
+  if (delta >= _CHIP_DELTA) {
+    return { label: 'late-leaning', cls: 'dw-good',
+      means: 'your win % rises in longer games' };
+  }
+  if (delta <= -_CHIP_DELTA) {
+    return { label: 'early-leaning', cls: 'dw-bad',
+      means: 'your win % falls in longer games' };
+  }
+  return { label: 'flat', cls: 'dw-dim',
+    means: 'your win % holds level as games run longer' };
 }
 
+// S144-U-401: the painted word alone ("flat") reached the tree as a bare
+// word with its meaning only in title=. It stays painted, aria-hidden,
+// beside ONE hidden run that names the chip and says what the word means;
+// the title stays for the mouse.
 function _chip(buckets) {
   const t = _tendency(buckets);
   if (!t) return '';
   return `<span class="dw-chip ${t.cls}" title="n-weighted win% lean, ` +
     `longer-game buckets vs shorter - a tendency label, not a win ` +
-    `probability">${t.label}</span>`;
+    `probability"><span aria-hidden="true">${t.label}</span>` +
+    `${_sr(`Game length tendency: ${t.label}, ${t.means}`)}</span>`;
 }
 
 function _head(buckets) {
@@ -221,7 +234,9 @@ function _html(data) {
     _head(buckets) +
     `<div class="dw-chart" role="list" aria-label="Win % by game length">${rows}</div>` +
     `<div class="dw-caption">Win % by game length over your own ` +
-    `${who}${_esc(_mode.toUpperCase())} games (n=${n}). The tendency chip is ` +
+    `${who}${_esc(_mode.toUpperCase())} games ` +
+    `<span aria-hidden="true">(n=${n}).</span>` +
+    `${_sr(`(${n} game${n === 1 ? '' : 's'}).`)} The tendency chip is ` +
     `the n-weighted read of the slope: bars rising into longer games = ` +
     `late-leaning / scaling, falling = early-leaning / snowball (a lean ` +
     `label, not a win probability). Buckets under ${minN} games show ` +
