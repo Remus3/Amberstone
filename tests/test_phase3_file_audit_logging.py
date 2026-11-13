@@ -48,12 +48,15 @@ def _install_scheduler(
     filed_calls: list[dict] = []
 
     class _FakeScheduler:
-        def __init__(self) -> None:
+        def __init__(self, **_kwargs: object) -> None:
             if raises is not None:
                 raise raises
 
         def list_by_status(self, status: str) -> list[_FakeTask]:
             return by_status.get(status, [])
+
+        def snapshot(self) -> dict:
+            return {"by_status": {k: len(v) for k, v in by_status.items()}}
 
         def file_task(self, **kwargs: object) -> _FakeTask:
             filed_calls.append(dict(kwargs))
