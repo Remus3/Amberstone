@@ -11,6 +11,7 @@ here instead of silently dropping out of the union. The probe tests run the real
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -24,8 +25,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # A ruff command list in a ratchet test spells "--isolated" as a list element. An independent text read (not the
-# module's AST walk) so an extraction miss cannot hide by shrinking both sides.
-_ISOLATED_ELEMENT = re.compile(r'"--isolated"\s*,')
+# module's AST walk) so an extraction miss cannot hide by shrinking both sides. Either quote, and any position in the
+# list, the last included (S144-Q-240 (b): the old pattern needed a double quote and a following comma).
+_ISOLATED_ELEMENT = re.compile(r"""(["'])--isolated\1\s*[,\])]""")
+# This file's own synthetic ratchet sources are string constants, not command lists; they match the text read but
+# hold no rule, so the scan skips this file.
+_SELF = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
 
 # The six rules S144-Q-237 found escaped, each with a probe that trips it.
 _ESCAPED_PROBES = {
@@ -53,9 +58,24 @@ def table():
 def _texts_with_isolated_list() -> set[str]:
     found = set()
     for path in sorted((REPO_ROOT / "tests").glob("*.py")):
-        if _ISOLATED_ELEMENT.search(path.read_text(encoding="utf-8")):
-            found.add(path.relative_to(REPO_ROOT).as_posix())
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        if rel != _SELF and _ISOLATED_ELEMENT.search(path.read_text(encoding="utf-8")):
+            found.add(rel)
     return found
+
+
+@pytest.mark.parametrize(("text", "hit"), [
+    ('["ruff", "check", "--isolated", "--select", "F"]', True),
+    ("['ruff', 'check', '--isolated', '--select', 'F']", True),
+    ('["ruff", "check", "--select", "F", "--isolated"]', True),
+    ("('ruff', 'check', '--select', 'F', '--isolated')", True),
+    ('["ruff", "check", "--isolated" ,"--select", "F"]', True),
+    ('assert "--isolated" in cmd', False),
+    ("""["ruff", "--isolated']""", False),
+])
+def test_isolated_element_pattern_reads_both_quotes_and_last_position(text, hit):
+    # S144-Q-240 (b): the old r'"--isolated"\s*,' missed the single-quoted and last-in-list rows above.
+    assert bool(_ISOLATED_ELEMENT.search(text)) is hit
 
 
 def test_every_ratchet_file_contributes_rules(table):
@@ -175,6 +195,137 @@ def test_extract_reports_an_unresolvable_select():
     assert unresolved
 
 
+def _groups_by_rule(source: str) -> dict[str, set]:
+    occurrences, unresolved = rru.extract_source(source, rru.known_codes())
+    assert unresolved == []
+    by_rule: dict[str, set] = {}
+    for group, rules in occurrences:
+        for rule in rules:
+            by_rule.setdefault(rule, set()).add(group)
+    return by_rule
+
+
+def test_select_passed_to_a_helper_takes_that_helpers_flags():
+    # S144-Q-240 (c): two helpers, one with --preview / --line-length / --ignore and one plain. The old reader gave a
+    # select list outside the isolated list the file-wide OR / union, so F401 (passed to the plain helper) ran
+    # under --preview, line length 120 and ignore B008, flags its ratchet never passes.
+    source = (
+        "import subprocess\n"
+        "def _plain(args):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+        "def _wide(args):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', '--preview', '--line-length', '120',\n"
+        "                           '--ignore', 'B008', *args])\n"
+        "def test_a():\n"
+        "    _plain(['--select', 'F401', '.'])\n"
+        "    _wide(['--select', 'B', '.'])\n"
+        "    _plain(args=['--select=SIM300', '.'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["SIM300"] == {rru.Group(False, None, ())}
+    assert by_rule["B"] == {rru.Group(True, 120, ("B008",))}
+
+
+def test_select_reaching_its_isolated_list_through_a_wrapper_takes_the_inner_flags():
+    # The followed lists are PLAIN while another helper is wide, so the file-wide OR / union (--preview, ignore E501)
+    # cannot pass for them: F401 reaches the plain list one hop through _scan, PLW1514 two hops through _deep, so a
+    # reader that stops after one hop falls back to the OR for PLW1514 and fails.
+    source = (
+        "import subprocess\n"
+        "def _ruff(args):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', *args])\n"
+        "def _scan(args):\n"
+        "    return _ruff([*args, 'tests'])\n"
+        "def _mid(args):\n"
+        "    return _ruff(args)\n"
+        "def _deep(args):\n"
+        "    return _mid([*args, 'tests'])\n"
+        "def _wide(args):\n"
+        "    return subprocess.run(['ruff', 'check', '--isolated', '--preview', '--ignore', 'E501', *args])\n"
+        "def test_a():\n"
+        "    _scan(['--select', 'F401'])\n"
+        "    _deep(['--select', 'PLW1514'])\n"
+        "    _wide(['--select', 'B'])\n"
+    )
+    by_rule = _groups_by_rule(source)
+    assert by_rule["F401"] == {rru.Group(False, None, ())}
+    assert by_rule["PLW1514"] == {rru.Group(False, None, ())}
+    assert by_rule["B"] == {rru.Group(True, None, ("E501",))}
+
+
+def test_select_not_passed_to_a_known_helper_keeps_the_file_wide_flags():
+    # No helper to follow (the list is bound to a name first): the file-wide OR / union stays the fallback.
+    source = (
+        "import subprocess\n"
+        "def test_a():\n"
+        "    extra = ['--select', 'F401', '.']\n"
+        "    subprocess.run(['ruff', 'check', '--isolated', '--preview', *extra])\n"
+    )
+    assert _groups_by_rule(source)["F401"] == {rru.Group(True, None, ())}
+
+
+def _inert_rule() -> str:
+    """A rule the RUNNING ruff marks preview, so selecting it without --preview has no effect."""
+    preview = rru._rule_index()[1]
+    # Every ruff the tree has run (0.15.x, 0.17.x) marks rules preview; an empty set means the index read broke, so
+    # fail rather than skip (tests/test_skip_condition_hygiene.py: a skip must gate on an absent capability).
+    assert preview, "ruff rule --all listed no preview rule; the index read is broken"
+    return min(preview)
+
+
+def test_lint_source_surfaces_a_selection_ruff_ignored():
+    # S144-Q-240 (a): ruff prints "Selection `X` has no effect because preview is not enabled" on stderr and runs
+    # nothing for X; the old lint_source dropped stderr, so an inert rule read as "0 net-new".
+    rule = _inert_rule()
+    table = rru.Table(groups={rru.Group(False, None, ()): {rule: {"tests/x.py"}, "F401": {"tests/y.py"}}})
+    warnings: set[str] = set()
+    found = rru.lint_source("import os\n", "pkg/mod.py", table, REPO_ROOT, warnings=warnings)
+    assert "F401" in {f.code for f in found}
+    assert any(rule in w for w in warnings), warnings
+    assert rru.inert_rules(warnings) == {rule}
+
+
+def test_lint_source_with_preview_reports_no_inert_rule():
+    rule = _inert_rule()
+    table = rru.Table(groups={rru.Group(True, None, ()): {rule: {"tests/x.py"}}})
+    warnings: set[str] = set()
+    rru.lint_source("X = 1\n", "pkg/mod.py", table, REPO_ROOT, warnings=warnings)
+    assert rru.inert_rules(warnings) == set()
+
+
+def test_rule_index_skips_rules_ruff_lists_without_a_code(monkeypatch):
+    # S144-Q-240: ruff 0.17.2 `rule --all` carries two rows with "code": null; a None in known_codes() crashed
+    # _is_rule (None.startswith) and with it every extraction, lint and CLI run under the CI-pinned ruff line.
+    rows = [
+        {"code": "F401", "preview": False},
+        {"code": None, "name": "pytest-fixture-autouse", "preview": True},
+        {"code": "PLW1514", "preview": True},
+        {"name": "no-code-key", "preview": True},
+    ]
+    fake = subprocess.CompletedProcess([], 0, stdout=json.dumps(rows), stderr="")
+    monkeypatch.setattr(rru, "_run", lambda *a, **k: fake)
+    rru._rule_index.cache_clear()
+    try:
+        codes, preview = rru._rule_index()
+        assert codes == {"F401", "PLW1514"}
+        assert preview == {"PLW1514"}
+        for _ in range(3):
+            assert not rru._is_rule("ZZZ", codes)
+        assert rru._is_rule("F", codes)
+    finally:
+        rru._rule_index.cache_clear()
+
+
+def test_inert_rules_parses_ruff_warning_lines():
+    lines = {
+        "warning: Selection `PLE0304` has no effect because preview is not enabled.",
+        "warning: Selection `RUF036` has no effect because preview is not enabled.",
+        "warning: Rule `X999` is deprecated.",
+    }
+    assert rru.inert_rules(lines) == {"PLE0304", "RUF036"}
+
+
 def _git(repo: Path, *args: str, env: dict | None = None) -> str:
     # Never inherit a hook's GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE: they would point these calls at the real repo.
     clean = {k: v for k, v in (os.environ if env is None else env).items() if k not in rru._GIT_SCOPE_VARS}
@@ -231,6 +382,19 @@ def test_cli_explicit_path_and_all_mode(tmp_path, capsys):
     out = capsys.readouterr().out
     assert rc == 1
     assert "F401" in out
+
+
+def test_cli_prints_ruff_warnings_and_names_the_inert_rules(tmp_path, capsys, monkeypatch):
+    rule = _inert_rule()
+    table = rru.Table(groups={rru.Group(False, None, ()): {rule: {"tests/x.py"}, "F401": {"tests/y.py"}}})
+    monkeypatch.setattr(rru, "collect", lambda root=rru.ROOT, codes=None: table)
+    _commit_base(tmp_path, {"pkg/mod.py": "X = 1\n"})
+    (tmp_path / "pkg" / "mod.py").write_bytes(b"X = 2\n")
+    rc = rru.main(["--repo", str(tmp_path), "--base", "main"])
+    captured = capsys.readouterr()
+    assert rc == 0, captured.out
+    assert f"Selection `{rule}` has no effect" in captured.err
+    assert f"ruff ran 1 selected rule(s) as no-ops: {rule}" in captured.err
 
 
 def test_cli_unknown_base_is_a_usage_error(tmp_path, capsys):

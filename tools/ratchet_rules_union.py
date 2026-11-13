@@ -96,7 +96,9 @@ def _rule_index() -> tuple[frozenset[str], frozenset[str]]:
     proc = _run([sys.executable, "-m", "ruff", "rule", "--all", "--output-format", "json"], ROOT)
     if proc.returncode != 0:
         raise RuntimeError(f"ruff rule --all failed: {proc.stderr.strip()}")
-    rows = json.loads(proc.stdout)
+    # ruff 0.17 lists a few rules with "code": null (pytest-fixture-autouse, unnecessary-regular-expression-compile
+    # in 0.17.2); one None in the set crashed _is_rule's startswith scan (S144-Q-240).
+    rows = [r for r in json.loads(proc.stdout) if isinstance(r.get("code"), str) and r["code"]]
     return (frozenset(r["code"] for r in rows), frozenset(r["code"] for r in rows if r.get("preview")))
 
 
@@ -263,8 +265,60 @@ def _is_isolated_list(node: ast.AST) -> bool:
         isinstance(e, ast.Constant) and e.value == "--isolated" for e in node.elts)
 
 
+def _merged_flags(lists: list[ast.AST], env: dict[str, list[str]]) -> tuple[bool, int | None, list[str]]:
+    """The OR of --preview, the first --line-length and the union of --ignore over LISTS."""
+    preview, line_length, ignore = False, None, []
+    for node in lists:
+        p, length, ign = _flags(node.elts, env)
+        preview = preview or p
+        line_length = line_length if line_length is not None else length
+        ignore.extend(ign)
+    return preview, line_length, ignore
+
+
+def _call_name(call: ast.Call) -> str | None:
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    return call.func.attr if isinstance(call.func, ast.Attribute) else None
+
+
+def _helper_isolated_lists(node: ast.AST, parents: dict[int, ast.AST],
+                           defs: dict[str, ast.AST]) -> list[ast.AST]:
+    """The isolated command lists of the in-file helper NODE is passed to, or [] when there is none to follow.
+
+    NODE must be a direct argument of the call (positional or keyword). A helper holding no isolated list itself
+    is followed through the in-file functions it calls (``_scan(args)`` calling ``_ruff([*args, ...])``).
+    """
+    parent = parents.get(id(node))
+    if isinstance(parent, ast.keyword):
+        parent = parents.get(id(parent))
+    if not isinstance(parent, ast.Call) or node is parent.func:
+        return []
+    fn = defs.get(_call_name(parent) or "")
+    seen: set[int] = set()
+    frontier = [fn] if fn is not None else []
+    while frontier:
+        lists: list[ast.AST] = []
+        callees: list[ast.AST] = []
+        for current in frontier:
+            if id(current) in seen:
+                continue
+            seen.add(id(current))
+            lists.extend(n for n in ast.walk(current) if _is_isolated_list(n))
+            callees.extend(defs[name] for c in ast.walk(current) if isinstance(c, ast.Call)
+                           for name in [_call_name(c)] if name in defs)
+        if lists:
+            return lists
+        frontier = callees
+    return []
+
+
 def extract_source(source: str, codes: frozenset[str]) -> tuple[list[tuple[Group, set[str]]], list[str]]:
-    """Every ``--select`` in a ratchet test's source, as (group, rules), plus the ones it cannot resolve."""
+    """Every ``--select`` in a ratchet test's source, as (group, rules), plus the ones it cannot resolve.
+
+    A select outside an isolated command list takes the flags of the in-file helper it is passed to (S144-Q-240
+    (c)); only when there is no helper to follow does it take the file-wide OR / union of every isolated list.
+    """
     tree = ast.parse(source)
     isolated = [n for n in ast.walk(tree) if _is_isolated_list(n)]
     if not isolated:
@@ -272,14 +326,9 @@ def extract_source(source: str, codes: frozenset[str]) -> tuple[list[tuple[Group
     env = _assignments(tree)
     owner = _owners(tree)
     params = _param_values(tree, env, owner)
-    file_preview = False
-    file_length = None
-    file_ignore: list[str] = []
-    for node in isolated:
-        p, length, ign = _flags(node.elts, env)
-        file_preview = file_preview or p
-        file_length = file_length if file_length is not None else length
-        file_ignore.extend(ign)
+    parents = {id(child): parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    defs = {node.name: node for node in ast.walk(tree) if isinstance(node, _FUNCS)}
+    file_flags = _merged_flags(isolated, env)
     occurrences: list[tuple[Group, set[str]]] = []
     unresolved: list[str] = []
     for node in ast.walk(tree):
@@ -306,8 +355,11 @@ def extract_source(source: str, codes: frozenset[str]) -> tuple[list[tuple[Group
             if _is_isolated_list(node):
                 group = Group(own_preview, own_length, tuple(sorted(set(own_ignore))))
             else:
-                group = Group(own_preview or file_preview, own_length if own_length is not None else file_length,
-                              tuple(sorted(set(own_ignore) | set(file_ignore))))
+                helper = _helper_isolated_lists(node, parents, defs)
+                outer_preview, outer_length, outer_ignore = (
+                    _merged_flags(helper, env) if helper else file_flags)
+                group = Group(own_preview or outer_preview, own_length if own_length is not None else outer_length,
+                              tuple(sorted(set(own_ignore) | set(outer_ignore))))
             occurrences.append((group, rules))
     return occurrences, unresolved
 
@@ -344,8 +396,21 @@ def preview_only_rules(table: Table) -> set[str]:
             if r in preview_codes and r not in held_stable}
 
 
-def lint_source(source: str, filename: str, table: Table, root: Path = ROOT) -> list[Finding]:
-    """Every finding of the union over SOURCE, linted as FILENAME (repo-relative), one ruff pass per group."""
+_INERT_SELECTION = re.compile(r"Selection `([^`]+)` has no effect")
+
+
+def inert_rules(warnings: set[str]) -> set[str]:
+    """Rules ruff's WARNINGS say it selected but ran as no-ops (a preview rule selected without --preview)."""
+    return {m.group(1) for line in warnings for m in [_INERT_SELECTION.search(line)] if m}
+
+
+def lint_source(source: str, filename: str, table: Table, root: Path = ROOT,
+                warnings: set[str] | None = None) -> list[Finding]:
+    """Every finding of the union over SOURCE, linted as FILENAME (repo-relative), one ruff pass per group.
+
+    Each ``warning:`` line ruff prints on stderr is added to WARNINGS when given (S144-Q-240 (a)): a rule ruff
+    reports as having no effect fires nothing, so a clean result says nothing about it.
+    """
     seen: dict[tuple[int, int, str], Finding] = {}
     for group, rules in sorted(table.groups.items(), key=lambda kv: repr(kv[0])):
         cmd = [sys.executable, "-m", "ruff", "check", "--isolated", "--target-version", TARGET_VERSION,
@@ -360,6 +425,9 @@ def lint_source(source: str, filename: str, table: Table, root: Path = ROOT) -> 
         proc = _run(cmd, root, stdin=source)
         if proc.returncode not in (0, 1):
             raise RuntimeError(f"ruff failed on {filename}: {proc.stderr.strip()}")
+        if warnings is not None:
+            warnings.update(line.strip() for line in (proc.stderr or "").splitlines()
+                            if line.strip().lower().startswith("warning:"))
         for row in json.loads(proc.stdout or "[]"):
             code = row.get("code") or "invalid-syntax"
             loc = row.get("location") or {}
@@ -369,9 +437,10 @@ def lint_source(source: str, filename: str, table: Table, root: Path = ROOT) -> 
     return sorted(seen.values(), key=lambda f: (f.row, f.col, f.code))
 
 
-def net_new(current: str, base: str, filename: str, table: Table, root: Path = ROOT) -> list[Finding]:
+def net_new(current: str, base: str, filename: str, table: Table, root: Path = ROOT,
+            warnings: set[str] | None = None) -> list[Finding]:
     """Findings of every rule whose count in FILENAME rose from BASE to CURRENT."""
-    now = lint_source(current, filename, table, root)
+    now = lint_source(current, filename, table, root, warnings)
     before = Counter(f.code for f in lint_source(base, filename, table, root)) if base else Counter()
     risen = {code for code, n in Counter(f.code for f in now).items() if n > before[code]}
     return [f for f in now if f.code in risen]
@@ -427,6 +496,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     paths = [p.replace("\\", "/") for p in args.paths] or changed_files(repo, base_sha)
     findings: list[Finding] = []
+    warnings: set[str] = set()
     try:
         for rel in paths:
             target = repo / rel
@@ -435,12 +505,20 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             current = target.read_text(encoding="utf-8")
             if args.all:
-                findings.extend(lint_source(current, rel, table, repo))
+                findings.extend(lint_source(current, rel, table, repo, warnings))
             else:
-                findings.extend(net_new(current, _base_text(repo, base_sha, rel), rel, table, repo))
+                findings.extend(net_new(current, _base_text(repo, base_sha, rel), rel, table, repo, warnings))
     except RuntimeError as exc:
         print(f"ratchet-rules: {exc}", file=sys.stderr)
         return 2
+    for line in sorted(warnings):
+        print(f"ratchet-rules: ruff {line}", file=sys.stderr)
+    inert = sorted(inert_rules(warnings))
+    if inert:
+        # The ratchets holding these rules run the same ruff, so they are blind too; a clean result is not a pass.
+        print(f"ratchet-rules: ruff ran {len(inert)} selected rule(s) as no-ops: {','.join(inert)} "
+              f"(is the running ruff the CI pin? see tests/test_running_ruff_is_the_ci_pin_s144q239.py)",
+              file=sys.stderr)
     for f in findings:
         print(f"{f.path}:{f.row}:{f.col}: {f.code} {f.message} (held by {', '.join(f.holders) or 'no ratchet'})")
     holders = sorted({h for f in findings for h in f.holders})
