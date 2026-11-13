@@ -14,7 +14,8 @@ import { __test } from "./patch_impact.js";
 
 const {
   _fmtVal, _wrClass, _tip, _chips, _champRow, _head, patchImpactHtml,
-  _signature, _MAX_ROWS, _MAX_TIP, _rowWords,
+  _signature, _MAX_ROWS, _MAX_TIP, _rowWords, _shareWords, _sayVal,
+  _sayField, _detailLines, _detailList,
 } = __test;
 
 const JINX = {
@@ -106,18 +107,20 @@ test("_champRow: a null winrate degrades to the dash, not NaN", () => {
 // beside ONE hidden spoken run.
 test("_rowWords: games, win rate and every moved section in words", () => {
   assert.strictEqual(_rowWords(JINX, "65%"),
-    "Jinx, 81 games, 65% win rate, 1 stat change, 1 ability change, " +
-    "1 build change, 1 item change");
+    "Jinx, 81 games, 4% of your games this mode, 65% win rate, " +
+    "1 stat change, 1 ability change, 1 build change, 1 item change");
   assert.strictEqual(_rowWords({ ...JINX, item_changes: [{}, {}] }, "65%"),
-    "Jinx, 81 games, 65% win rate, 1 stat change, 1 ability change, " +
-    "1 build change, 2 item changes");
+    "Jinx, 81 games, 4% of your games this mode, 65% win rate, " +
+    "1 stat change, 1 ability change, 1 build change, 2 item changes");
 });
 
 test("_rowWords: nothing moved, no win rate, no name, one game", () => {
   assert.strictEqual(_rowWords(QUIET, "71%"),
-    "Tristana, 61 games, 71% win rate, no changes");
+    "Tristana, 61 games, 3% of your games this mode, 71% win rate, " +
+    "no changes");
   assert.strictEqual(
-    _rowWords({ ...QUIET, name: null, champion: null, games: 1 }, null),
+    _rowWords({ ...QUIET, name: null, champion: null, games: 1,
+      play_share: null }, null),
     "unknown champion, 1 game, win rate not available, no changes");
 });
 
@@ -126,6 +129,90 @@ test("_champRow: a listitem with one hidden run and aria-hidden cells", () => {
   assert.match(html, /^<div class="pi-row" role="listitem"><span class="pi-sr">/);
   assert.strictEqual((html.match(/class="pi-sr"/g) || []).length, 1);
   assert.strictEqual((html.match(/aria-hidden="true"/g) || []).length, 3);
+});
+
+// S144-U-402: the play share and the chip tooltips' change detail are
+// spoken, not left in title= only.
+test("_shareWords: the tooltip's words; absent or junk is left out", () => {
+  assert.strictEqual(_shareWords(JINX), "4% of your games this mode");
+  assert.strictEqual(_shareWords({ play_share: 4.5 }),
+    "4.5% of your games this mode");
+  assert.strictEqual(_shareWords({ play_share: null }), null);
+  assert.strictEqual(_shareWords({}), null);
+  assert.strictEqual(_shareWords({ play_share: "abc" }), null);
+});
+
+test("_sayVal: none, per-rank values, a counted list, a scalar", () => {
+  assert.strictEqual(_sayVal(null), "none");
+  assert.strictEqual(_sayVal(undefined), "none");
+  assert.strictEqual(_sayVal([0.9]), "0.9");
+  assert.strictEqual(_sayVal([80, 90, 100]), "80/90/100");
+  assert.strictEqual(_sayVal(["3153"]), "1 item");
+  assert.strictEqual(_sayVal(["3153", "3031"]), "2 items");
+  assert.strictEqual(_sayVal([]), "0 items");
+  assert.strictEqual(_sayVal(57), "57");
+  assert.strictEqual(_sayVal("added"), "added");
+});
+
+test("_sayField: dots and underscores are spaces, never 'dot'", () => {
+  assert.strictEqual(_sayField("stats.attackdamage"), "stats attackdamage");
+  assert.strictEqual(_sayField("base_damage.ap"), "base damage ap");
+  assert.strictEqual(_sayField(null), "value");
+});
+
+test("_detailLines: one spoken line per change, section by section", () => {
+  assert.deepStrictEqual(_detailLines(JINX), [
+    "stat: stats attackdamage from 59 to 57",
+    "ability: Q cooldown from 0.9 to 0.8",
+    "build: balanced from 2 items to 2 items",
+    "item: Blade of the Ruined King, gold total changed",
+  ]);
+  assert.deepStrictEqual(_detailLines(QUIET), []);
+});
+
+test("_detailLines: capped like the tooltip, the rest counted", () => {
+  const rows = Array.from({ length: _MAX_TIP + 3 }, (_v, i) =>
+    ({ field: `f${i}`, old: i, new: i + 1 }));
+  const lines = _detailLines({ ...QUIET, champion_changes: rows });
+  assert.strictEqual(lines.length, _MAX_TIP + 1);
+  assert.strictEqual(lines[lines.length - 1], "and 3 more stat changes");
+  const one = _detailLines({ ...QUIET,
+    champion_changes: rows.slice(0, _MAX_TIP + 1) });
+  assert.strictEqual(one[one.length - 1], "and 1 more stat change");
+});
+
+test("_detailLines: a junk change row never throws or says undefined", () => {
+  const lines = _detailLines({ ...QUIET,
+    champion_changes: [null], ability_changes: [{ field: "cooldown" }],
+    item_changes: [{ fields: null }] });
+  assert.deepStrictEqual(lines, [
+    "stat: value from none to none",
+    "ability: cooldown from none to none",
+    "item: unknown item, stats changed",
+  ]);
+});
+
+test("_detailList: a named hidden list, escaped; none for no changes", () => {
+  const html = _detailList(JINX);
+  assert.match(html,
+    /^<ul class="pi-sr pi-detail" role="list" aria-label="What changed for Jinx">/);
+  assert.strictEqual((html.match(/<li>/g) || []).length, 4);
+  assert.strictEqual(_detailList(QUIET), "");
+  const evil = _detailList({ ...JINX, name: "<b>x</b>" });
+  assert.doesNotMatch(evil, /<b>/);
+  assert.match(evil, /What changed for &lt;b&gt;x&lt;\/b&gt;/);
+});
+
+test("_champRow: a changed champion carries the run and the detail list", () => {
+  const html = _champRow(JINX);
+  assert.match(html, /<\/span><ul class="pi-sr pi-detail"/);
+  assert.strictEqual((html.match(/aria-hidden="true"/g) || []).length, 3);
+});
+
+test("patchImpactHtml: the caption's x is spoken 'crossed with'", () => {
+  const html = patchImpactHtml(PAYLOAD);
+  assert.match(html, /Snapshot diff <span aria-hidden="true">x<\/span>/);
+  assert.match(html, /<span class="pi-sr">crossed with<\/span> your own/);
 });
 
 test("_head: an absent patch paints the dash and speaks not available", () => {

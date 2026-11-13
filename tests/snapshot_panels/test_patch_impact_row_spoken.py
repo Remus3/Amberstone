@@ -152,15 +152,23 @@ def test_the_rows_are_a_named_list_of_champions(mock_server, pw_browser):
 
 
 def test_each_row_speaks_games_win_rate_and_changes(mock_server, pw_browser):
-    _, snap, errors = _read(mock_server, pw_browser, _PATCH)
-    items = [ln[len("- listitem: "):] for ln in _lines(snap)
-             if ln.startswith("- listitem: ")]
+    r, snap, errors = _read(mock_server, pw_browser, _PATCH)
+    # S144-U-402: each run also says the play share, and a changed row
+    # nests its hidden detail list, so the run is read from the row (its
+    # first hidden box) and found in the tree, not parsed from listitem
+    # lines (the detail lines are listitems too).
+    items = [x["sr"][0] for x in r["rows"]]
     assert items == [
-        "Jinx, 81 games, 65% win rate, 1 stat change, 1 ability change, "
-        "1 build change, 2 item changes",
-        "Tristana, 61 games, 71% win rate, no changes",
+        "Jinx, 81 games, 4% of your games this mode, 65% win rate, "
+        "1 stat change, 1 ability change, 1 build change, 2 item changes",
+        "Tristana, 61 games, 3% of your games this mode, 71% win rate, "
+        "no changes",
         "unknown champion, 1 game, win rate not available, no changes",
-    ], snap
+    ], r["rows"]
+    flat = _lines(snap)
+    assert f"- text: {items[0]}" in flat, snap
+    assert f"- listitem: {items[1]}" in flat, snap
+    assert f"- listitem: {items[2]}" in flat, snap
     # No bare dash and no "<n>g" games count reaches the tree from a row.
     assert not [i for i in items if "-" in i], items
     assert not [i for i in items if re.search(r"\d+g\b", i)], items
@@ -174,12 +182,14 @@ def test_the_rows_still_paint_their_sentinels(mock_server, pw_browser):
         "Tristana61g71%-",
         "-1g--",
     ], r["rows"]
-    # Every painted cell is hidden from the tree; ONE hidden run per row.
+    # Every painted cell is hidden from the tree; ONE hidden run per row,
+    # plus (S144-U-402) the hidden detail list on the one changed row.
     for x in r["rows"]:
         assert x["hidden"] == ["true", "true", "true"], x
-        assert len(x["sr"]) == 1, x
-    # Every hidden word is a 1px clipped absolute box: drawn nowhere.
-    assert len(r["srBoxes"]) == 3, r["srBoxes"]
+    assert [len(x["sr"]) for x in r["rows"]] == [2, 1, 1], r["rows"]
+    # Every hidden word is a 1px clipped absolute box: drawn nowhere
+    # (3 runs, 1 detail list, the caption's spoken "crossed with").
+    assert len(r["srBoxes"]) == 5, r["srBoxes"]
     for w, h, pos in r["srBoxes"]:
         assert w <= 1 and h <= 1 and pos == "absolute", r["srBoxes"]
     assert not errors, errors[:3]

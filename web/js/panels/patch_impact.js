@@ -111,8 +111,18 @@ function _plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
-// The row as ONE spoken run: "Jinx, 81 games, 65% win rate, 1 stat change,
-// 2 item changes" / "Tristana, 61 games, 71% win rate, no changes". One run,
+// S144-U-402: the play share in words, the same words the champion cell's
+// title= tooltip shows ("4% of your games this mode"); null when absent or
+// not a finite number (then the run leaves it out).
+function _shareWords(c) {
+  if (c.play_share == null) return null;
+  const n = Number(c.play_share);
+  return isFinite(n) ? `${n}% of your games this mode` : null;
+}
+
+// The row as ONE spoken run: "Jinx, 81 games, 4% of your games this mode,
+// 65% win rate, 1 stat change, 2 item changes" / "Tristana, 61 games, 3% of
+// your games this mode, 71% win rate, no changes". One run,
 // because Chromium pads an absolute box with spaces, so words split over
 // painted and hidden spans read "65% , win rate".
 function _rowWords(c, wrShown) {
@@ -121,12 +131,75 @@ function _rowWords(c, wrShown) {
     ['build', c.build_changes], ['item', c.item_changes],
   ].filter(([, rows]) => rows && rows.length)
     .map(([kind, rows]) => _plural(rows.length, `${kind} change`));
+  const share = _shareWords(c);
   return [
     c.name || c.champion || 'unknown champion',
     _plural(c.games | 0, 'game'),
+    ...(share ? [share] : []),
     wrShown != null ? `${wrShown} win rate` : 'win rate not available',
     sections.length ? sections.join(', ') : 'no changes',
   ].join(', ');
+}
+
+// S144-U-402: a spoken change value. The painted tooltip's "-" for an
+// absent value is "none"; a list of numbers (per-rank values) is said as
+// its values joined by "/"; any other list (a build order) is a counted
+// "2 items" with the right plural.
+function _sayVal(v) {
+  if (v == null) return 'none';
+  if (Array.isArray(v)) {
+    if (v.length && v.every((x) => typeof x === 'number' && isFinite(x))) {
+      return v.join('/');
+    }
+    return _plural(v.length, 'item');
+  }
+  return String(v);
+}
+
+// A diff field key in words: "stats.attackdamage" -> "stats attackdamage",
+// "base_damage" -> "base damage" (a screen reader says "." as "dot").
+function _sayField(f) {
+  return String(f == null ? '' : f).replace(/[._]+/g, ' ').trim() || 'value';
+}
+
+// S144-U-402: the per-section change detail the chips carry in title= only,
+// as spoken lines: "stat: stats attackdamage from 59 to 57", "ability: Q
+// cooldown from 0.9 to 0.8", "build: balanced from 2 items to 2 items",
+// "item: Blade of the Ruined King, gold total changed". Capped like the
+// tooltip, _MAX_TIP lines per section, then "and 3 more stat changes".
+function _detailLines(c) {
+  const sections = [
+    ['stat', c.champion_changes,
+      (r) => `${_sayField(r.field)} from ${_sayVal(r.old)} to ${_sayVal(r.new)}`],
+    ['ability', c.ability_changes,
+      (r) => `${r.key == null ? '' : `${r.key} `}${_sayField(r.field)} ` +
+        `from ${_sayVal(r.old)} to ${_sayVal(r.new)}`],
+    ['build', c.build_changes,
+      (r) => `${_sayField(r.archetype)} from ${_sayVal(r.old)} to ${_sayVal(r.new)}`],
+    ['item', c.item_changes,
+      (r) => `${r.name || 'unknown item'}, ` +
+        `${(r.fields || []).map((f) => _sayField(f.field)).join(', ') || 'stats'} changed`],
+  ];
+  const out = [];
+  sections.forEach(([kind, rows, say]) => {
+    if (!Array.isArray(rows) || !rows.length) return;
+    rows.slice(0, _MAX_TIP).forEach((r) => out.push(`${kind}: ${say(r || {})}`));
+    if (rows.length > _MAX_TIP) {
+      out.push(`and ${_plural(rows.length - _MAX_TIP, `more ${kind} change`)}`);
+    }
+  });
+  return out;
+}
+
+// The detail as a visually hidden list nested in the row's listitem, named
+// "What changed for Jinx"; empty string for a champion with no changes.
+function _detailList(c) {
+  const lines = _detailLines(c);
+  if (!lines.length) return '';
+  const who = c.name || c.champion || 'unknown champion';
+  return `<ul class="pi-sr pi-detail" role="list" ` +
+    `aria-label="${_esc(`What changed for ${who}`)}">` +
+    lines.map((l) => `<li>${_esc(l)}</li>`).join('') + '</ul>';
 }
 
 function _champRow(c) {
@@ -137,10 +210,12 @@ function _champRow(c) {
   const share = c.play_share != null
     ? ` title="${_esc(`${c.play_share}% of your games this mode`)}"` : '';
   // The painted cells (name + "81g" | "65%" | chips or the "-" sentinel)
-  // stay drawn but aria-hidden; the hidden run above speaks them.
+  // stay drawn but aria-hidden; the hidden run above speaks them, and the
+  // hidden detail list (S144-U-402) speaks what the chip tooltips hold.
   return (
     `<div class="pi-row" role="listitem">` +
       _sr(_rowWords(c, wrShown)) +
+      _detailList(c) +
       `<div class="pi-champ" aria-hidden="true"${share}>` +
         `${_esc(c.name || c.champion || '-')}` +
         `<span class="pi-games">${c.games | 0}g</span></div>` +
@@ -180,7 +255,9 @@ function patchImpactHtml(payload) {
     _head(payload) +
     `<div class="pi-rows" role="list" aria-label="Changes for your champions">` +
     `${rows}</div>${more}` +
-    `<div class="pi-caption">Snapshot diff x your own ` +
+    // S144-U-402: the painted "x" is said "crossed with", not the letter.
+    `<div class="pi-caption">Snapshot diff <span aria-hidden="true">x</span>` +
+    `${_sr('crossed with')} your own ` +
     `${payload.n_matches | 0} ${_esc(payload.mode || '')} matches. ` +
     `${payload.changed_items | 0} items changed patch-wide; only the ones in ` +
     `your build orders count here. Descriptive - it says what moved, not ` +
@@ -237,5 +314,6 @@ export function _resetPatchImpact() {
 
 export const __test = {
   _fmtVal, _wrClass, _tip, _chips, _champRow, _head, patchImpactHtml,
-  _signature, _MAX_ROWS, _MAX_TIP, _esc, _rowWords,
+  _signature, _MAX_ROWS, _MAX_TIP, _esc, _rowWords, _shareWords, _sayVal,
+  _sayField, _detailLines, _detailList,
 };
