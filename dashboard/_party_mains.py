@@ -35,6 +35,19 @@ boundary:
 - the TTL runs on the monotonic clock, a refresh started for an older lobby
   never overwrites a newer one's result, a thread that cannot start releases
   its in-flight key, and every caller gets its own copy of the cards.
+
+Party-row rank (S144-R-26 (a)): the same refresh also reads each eligible
+member's League-V4 solo/duo entry (``riot_api.get_summoner_rank``, 5-min TTL
+cache, ADR-006) with the PUUID the one Account-V1 lookup already resolved, so
+mastery and rank share a single Account-V1 call per member per refresh. The
+result is cached per normalised identity as ``{tier, division, lp}`` and
+``enrich_party_mains`` merges it into that member's ``lobby.members[]`` entry,
+the ``m.rank`` the party row in ``web/js/main.js`` (``_renderPartyMembers``)
+already renders. Only the RANKED_SOLO_5x5 entry counts: a member with no solo
+entry (unranked, or flex only) gets no ``rank`` key and keeps the row's
+"LVL n : Unranked" fallback; a rank is never fabricated. The self row is out
+of scope (own rank is the home header's, over the LCU, ADR-006 split). A rank
+lookup that fails or raises drops only that member's rank, never its card.
 """
 from __future__ import annotations
 
@@ -63,9 +76,20 @@ _MAX_CHAMPION_ID = 1_000_000
 _MAX_MASTERY_LEVEL = 10_000
 _MAX_MASTERY_POINTS = 1_000_000_000
 
+# League-V4 rank bounds: the ten tiers Riot ships, the four divisions, and an
+# LP ceiling far above any real ladder (Challenger LP runs to the low
+# thousands) that only rejects nonsense.
+_RANK_TIERS = frozenset((
+    "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD",
+    "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER",
+))
+_RANK_DIVISIONS = frozenset(("I", "II", "III", "IV"))
+_MAX_LP = 100_000
+_SOLO_QUEUE = "RANKED_SOLO_5X5"
+
 _lock = threading.Lock()
-_cache: dict = {"key": None, "data": [], "fetched_at": 0.0, "ttl": _TTL_S,
-                "gen": 0}
+_cache: dict = {"key": None, "data": [], "ranks": {}, "fetched_at": 0.0,
+                "ttl": _TTL_S, "gen": 0}
 _refreshing: set = set()
 _next_gen = 0
 
@@ -73,7 +97,8 @@ _next_gen = 0
 def _reset_cache_for_tests() -> None:
     global _next_gen
     with _lock:
-        _cache.update(key=None, data=[], fetched_at=0.0, ttl=_TTL_S, gen=0)
+        _cache.update(key=None, data=[], ranks={}, fetched_at=0.0, ttl=_TTL_S,
+                      gen=0)
         _refreshing.clear()
         _next_gen = 0
 
@@ -169,7 +194,53 @@ def _player_label(member: dict, ident: tuple[str, str]) -> str:
     return f"{ident[0]}#{ident[1]}"
 
 
-def _member_top_main(member: dict, *, region: str = _DEFAULT_REGION) -> dict | None:
+def _solo_rank(entries) -> dict | None:
+    """The RANKED_SOLO_5x5 entry of a League-V4 list as ``{tier, division,
+    lp}``, or None (no solo entry, or one whose tier is not a real tier).
+
+    A division outside I-IV and an LP that is not a bounded non-negative
+    integer read as None; the party row then omits that part.
+    """
+    if not isinstance(entries, list):
+        return None
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        queue = entry.get("queueType")
+        if not isinstance(queue, str) or queue.strip().upper() != _SOLO_QUEUE:
+            continue
+        tier = entry.get("tier")
+        tier = tier.strip().upper() if isinstance(tier, str) else ""
+        if tier not in _RANK_TIERS:
+            return None
+        division = entry.get("rank")
+        division = (division.strip().upper()
+                    if isinstance(division, str) else "")
+        return {
+            "tier":     tier,
+            "division": division if division in _RANK_DIVISIONS else None,
+            "lp":       _count(entry.get("leaguePoints"), _MAX_LP),
+        }
+    return None
+
+
+def _store_rank(riot_api, puuid: str, ident: tuple[str, str], region: str,
+                ranks: dict) -> None:
+    """Record this member's solo rank in ``ranks`` (keyed by normalised
+    identity) when League-V4 has one. Fail-soft: a raise drops only the
+    rank, logged by exception type."""
+    try:
+        rank = _solo_rank(riot_api.get_summoner_rank(puuid, region=region))
+    except Exception as exc:  # noqa: BLE001 - a rank miss must not drop the card
+        log.warning("party_mains: member rank lookup failed (%s)",
+                    type(exc).__name__)
+        return
+    if rank is not None:
+        ranks[_norm_identity(ident)] = rank
+
+
+def _member_top_main(member: dict, *, region: str = _DEFAULT_REGION,
+                     ranks: dict | None = None) -> dict | None:
     """One member -> the party_mains card shape, or None (fail-soft).
 
     Shape mirrors what ``web/js/main.js`` renders:
@@ -178,6 +249,11 @@ def _member_top_main(member: dict, *, region: str = _DEFAULT_REGION) -> dict | N
     not hold, so they degrade to "-" in the panel - the mastery core is what is
     available for an arbitrary other player. A raise (including an import
     failure) propagates to ``build_party_mains``, which drops only this member.
+
+    When ``ranks`` is a dict, the member's solo rank is read with the PUUID
+    this one Account-V1 lookup resolved and stored there BEFORE the mastery
+    read, so a mastery miss never costs the rank and the rank never costs a
+    second Account-V1 call.
     """
     ident = _identity(member)
     if ident is None:
@@ -190,6 +266,8 @@ def _member_top_main(member: dict, *, region: str = _DEFAULT_REGION) -> dict | N
     puuid = acct.get("puuid")
     if not isinstance(puuid, str) or not puuid.strip():
         return None
+    if isinstance(ranks, dict):
+        _store_rank(riot_api, puuid, ident, region, ranks)
     tops = riot_api.get_top_champion_masteries(puuid, count=1, region=region)
     if not isinstance(tops, list) or not tops or not isinstance(tops[0], dict):
         return None
@@ -208,15 +286,21 @@ def _member_top_main(member: dict, *, region: str = _DEFAULT_REGION) -> dict | N
     }
 
 
-def build_party_mains(members, *, region: str = _DEFAULT_REGION) -> list:
+def build_party_mains(members, *, region: str = _DEFAULT_REGION,
+                      ranks: dict | None = None) -> list:
     """Synchronous: top champion mastery card for each eligible non-self member.
     Fail-soft per member (a failed or raising lookup is dropped, the rest
     stand). No caching/threads - this is the pure compute used by the
-    background refresh and by tests."""
+    background refresh and by tests. A ``ranks`` dict, when given, is filled
+    with each member's solo rank keyed by normalised identity (see
+    ``_member_top_main``); without one no League-V4 call is made."""
     out: list = []
     for m in _eligible(members):
         try:
-            entry = _member_top_main(m, region=region)
+            if ranks is None:
+                entry = _member_top_main(m, region=region)
+            else:
+                entry = _member_top_main(m, region=region, ranks=ranks)
         except Exception as exc:  # noqa: BLE001 - one member must not drop the rest
             log.warning("party_mains: member lookup failed (%s)",
                         type(exc).__name__)
@@ -233,15 +317,17 @@ def _refresh(members, key, region, gen=None) -> None:
     path."""
     rate_limited = False
     scope = None
+    ranks: dict = {}
     try:
         try:
             from core import riot_api
             with riot_api.track_outcomes() as scope:
-                data = build_party_mains(members, region=region)
+                data = build_party_mains(members, region=region, ranks=ranks)
             rate_limited = scope.rate_limited
         except Exception as exc:  # noqa: BLE001 - a refresh must never kill its thread silently
             log.warning("party_mains refresh failed (%s)", type(exc).__name__)
             data = []
+            ranks = {}
         if rate_limited:
             # A throttled member was DROPPED, not absent. Holding the partial
             # result for the full 5-min TTL would hide that member's card for 5
@@ -253,8 +339,9 @@ def _refresh(members, key, region, gen=None) -> None:
                 log.debug("party_mains: dropped a superseded refresh")
                 return
             _cache.update(
-                key=key, data=data, fetched_at=time.monotonic(),
-                ttl=_TTL_S if (data and not rate_limited) else _EMPTY_RETRY_S,
+                key=key, data=data, ranks=ranks, fetched_at=time.monotonic(),
+                ttl=(_TTL_S if ((data or ranks) and not rate_limited)
+                     else _EMPTY_RETRY_S),
                 gen=_cache.get("gen", 0) if gen is None else gen)
     finally:
         with _lock:
@@ -292,6 +379,12 @@ def enrich_party_mains(lcu_snapshot, *, region: str = _DEFAULT_REGION):
     caller may mutate). No-op (snapshot returned unchanged) when there is no
     lobby, the party is solo, the snapshot is already enriched, or no member
     carries a riot-id. Never raises.
+
+    A cached solo rank is merged as ``rank`` into the matching non-self
+    member of ``lobby.members[]`` (matched by the same normalised identity
+    the cache keys on). The lobby dict, its members list and each member that
+    gains a rank are replaced by copies; the forwarded dicts are never
+    mutated.
     """
     if not isinstance(lcu_snapshot, dict) or lcu_snapshot.get("party_mains"):
         return lcu_snapshot
@@ -304,6 +397,27 @@ def enrich_party_mains(lcu_snapshot, *, region: str = _DEFAULT_REGION):
         return lcu_snapshot
     _maybe_trigger(members, key, region)
     with _lock:
-        if _cache["key"] == key and _cache["data"]:
-            lcu_snapshot["party_mains"] = [dict(c) for c in _cache["data"]]
+        fresh = _cache["key"] == key
+        cards = [dict(c) for c in _cache["data"]] if fresh else []
+        ranks = ({n: dict(r) for n, r in (_cache.get("ranks") or {}).items()}
+                 if fresh else {})
+    if cards:
+        lcu_snapshot["party_mains"] = cards
+    if ranks:
+        lcu_snapshot["lobby"] = {**lobby,
+                                 "members": _with_ranks(members, ranks)}
     return lcu_snapshot
+
+
+def _with_ranks(members: list, ranks: dict) -> list:
+    """Copies of ``members`` with each non-self member's cached rank set."""
+    out: list = []
+    for m in members:
+        if isinstance(m, dict) and not m.get("is_self"):
+            ident = _identity(m)
+            rank = ranks.get(_norm_identity(ident)) if ident else None
+            if rank is not None:
+                out.append({**m, "rank": rank})
+                continue
+        out.append(m)
+    return out

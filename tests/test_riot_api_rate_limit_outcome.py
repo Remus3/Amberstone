@@ -257,7 +257,7 @@ class TestPartyMainsConsumer(_Base):
         ok_member = {"game_name": "Ok", "tag_line": "NA1", "riot_id": "Ok#NA1"}
         rl_member = {"game_name": "Rl", "tag_line": "NA1", "riot_id": "Rl#NA1"}
 
-        def _fake_member(member, *, region):
+        def _fake_member(member, *, region, ranks=None):
             if member["game_name"] == "Rl":
                 with mock.patch.object(
                         RA, "_http_get",
@@ -275,7 +275,8 @@ class TestPartyMainsConsumer(_Base):
     def test_clean_refresh_keeps_long_ttl(self):
         ok_member = {"game_name": "Ok", "tag_line": "NA1", "riot_id": "Ok#NA1"}
         with mock.patch.object(PM, "_member_top_main",
-                               lambda m, *, region: {"name": "Ahri"}):
+                               lambda m, *, region, ranks=None:
+                               {"name": "Ahri"}):
             PM._refresh([ok_member], ("k",), "na1")
         self.assertEqual(PM._cache["ttl"], PM._TTL_S)
 
