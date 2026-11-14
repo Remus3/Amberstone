@@ -15,14 +15,26 @@ Resolution handling (the profile key is resolution + UI scale):
 - Any other aspect ratio has no profile: ``load_profile`` returns None and every
   field reads ``absent`` until a profile file for it exists.
 
-Box format everywhere is ``[left, top, right, bottom]`` in base pixels.
+Only files named ``<W>x<H>.json`` whose own ``base`` is that W x H are profiles.
+
+Box format everywhere is ``[left, top, right, bottom]`` in base pixels, and every
+box (fields, expanded group slots, panel probes) lies on the base canvas.
+
+Validation contract (lane 8 s144 cycle 411, S144-T-1416..1425): a document that
+``parse_profile`` accepts is one every frame can use - every number is finite,
+every count an integer, every box on the canvas - and ``parse_profile`` raises
+only ValueError. ``load_profile`` and ``load_client_profile`` never raise.
 """
 from __future__ import annotations
 
+import codecs
 import json
 import logging
+import math
+import numbers
 import os
 import re
+import reprlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -33,6 +45,11 @@ CONFIG_DIR = ROOT / "config" / "tft_regions"
 BASE_RESOLUTION = (2560, 1440)
 ASPECT_TOLERANCE = 0.01
 SCALED_CONF_FACTOR = 0.9
+# Largest client / frame side accepted (16K). A larger value is junk input, and
+# an unbounded one overflowed the float aspect ratio in ``fits``.
+MAX_DIM = 16384
+# Group slot count bound (odds 5, shop 5, scoreboard 7, traits 9 at authoring).
+MAX_GROUP_SLOTS = 16
 
 # The client's own settings file (P0 probe: FullscreenMode=1, 2560x1440). It
 # carries ResolutionSizeX / ResolutionSizeY; no UI-scale key was found in it
@@ -40,25 +57,75 @@ SCALED_CONF_FACTOR = 0.9
 CLIENT_INI_RELPATH = Path("TFT") / "Saved" / "Config" / "WindowsClient" / "GameUserSettings.ini"
 
 _SIMPLE_FIELDS = ("stage", "timer", "level", "xp", "gold", "streak", "streak_icon", "own_hp")
+_GROUP_FIELDS = ("odds", "shop", "scoreboard", "traits")
+_PROFILE_NAME = re.compile(r"^([0-9]+)x([0-9]+)\.json$", re.ASCII)
+
+_REPR = reprlib.Repr()
+_REPR.maxlevel = 3
+_REPR.maxlist = 6
+_REPR.maxtuple = 6
+_REPR.maxdict = 4
+_REPR.maxstring = 40
+_REPR.maxother = 40
+_REPR_CAP = 80
 
 
-def _num(v) -> float:
+def _short(v) -> str:
+    """Bounded repr for error and log text: depth-, length- and size-capped.
+
+    ``reprlib`` stops at ``maxlevel`` (a deep value cannot recurse) and renders
+    an int past the str digit limit as a placeholder instead of raising.
+    """
+    text = _REPR.repr(v)
+    return text if len(text) <= _REPR_CAP else text[: _REPR_CAP - 3] + "..."
+
+
+def _num(v, what: str = "value") -> float:
+    """A finite real number (bool and non-numbers rejected) as float; ValueError."""
     if isinstance(v, bool) or not isinstance(v, (int, float)):
-        raise ValueError(f"not a number: {v!r}")
-    return float(v)
+        raise ValueError(f"{what} is not a number: {_short(v)}")
+    try:
+        out = float(v)
+    except OverflowError:
+        raise ValueError(f"{what} is out of range: {_short(v)}") from None
+    if not math.isfinite(out):
+        raise ValueError(f"{what} is not finite: {_short(v)}")
+    return out
+
+
+def _int(v, what: str) -> int:
+    """An integer (an integral float such as 3.0 is accepted, bool is not); ValueError."""
+    out = _num(v, what)
+    if out != int(out):
+        raise ValueError(f"{what} must be an integer: {_short(v)}")
+    return int(out)
 
 
 def _box(v) -> tuple[float, float, float, float]:
     if not isinstance(v, (list, tuple)) or len(v) != 4:
-        raise ValueError(f"box must be [l, t, r, b]: {v!r}")
-    lft, top, rgt, bot = (_num(x) for x in v)
+        raise ValueError(f"box must be [l, t, r, b]: {_short(v)}")
+    lft, top, rgt, bot = (_num(x, "box coordinate") for x in v)
     if rgt <= lft or bot <= top:
-        raise ValueError(f"empty box: {v!r}")
+        raise ValueError(f"empty box: {_short(v)}")
     return (lft, top, rgt, bot)
+
+
+def _box_map(v, what: str) -> dict:
+    if not isinstance(v, dict) or not v:
+        raise ValueError(f"{what} must be a non-empty box map")
+    return {k: _box(b) for k, b in v.items()}
 
 
 def _shift(box, dx: float, dy: float):
     return (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
+
+
+def _frame_side(v, what: str) -> int:
+    if isinstance(v, bool) or not isinstance(v, numbers.Integral):
+        raise ValueError(f"{what} must be an int: {_short(v)}")
+    if v <= 0:
+        raise ValueError(f"{what} must be positive: {_short(v)}")
+    return int(v)
 
 
 @dataclass(frozen=True)
@@ -107,7 +174,13 @@ class Profile:
         return abs(frame_w / frame_h - self.aspect) <= ASPECT_TOLERANCE * self.aspect
 
     def scale(self, box, frame_w: int, frame_h: int) -> tuple[int, int, int, int]:
-        """Base-pixel box -> frame-pixel crop box (``_scale_bbox`` semantics, clamped)."""
+        """Base-pixel box -> frame-pixel crop box (``_scale_bbox`` semantics, clamped).
+
+        ``frame_w`` / ``frame_h`` must be positive ints (ValueError otherwise):
+        a zero-size frame has no crop, and the old clamp fabricated (0, 0, 1, 1).
+        """
+        frame_w = _frame_side(frame_w, "frame width")
+        frame_h = _frame_side(frame_h, "frame height")
         sx = frame_w / self.base_w
         sy = frame_h / self.base_h
         lft, top, rgt, bot = box
@@ -131,54 +204,61 @@ class Profile:
         return self.field_panel.get(field_name)
 
 
-def _expand_group(spec: dict) -> list[dict]:
+def _expand_group(spec) -> list[dict]:
     """``{"slots": [{box map}, ...]}`` (explicit) or ``{"first", "step", "count"}``."""
+    if not isinstance(spec, dict):
+        raise ValueError(f"group must be an object: {_short(spec)}")
     slots = spec.get("slots")
     if slots is not None:
-        if not isinstance(slots, list) or not 1 <= len(slots) <= 16:
-            raise ValueError("group 'slots' must be a list of 1..16 box maps")
-        out = []
-        for slot in slots:
-            if not isinstance(slot, dict) or not slot:
-                raise ValueError("each group slot must be a non-empty box map")
-            out.append({k: _box(v) for k, v in slot.items()})
-        return out
-    first = spec.get("first")
-    if not isinstance(first, dict) or not first:
-        raise ValueError("group needs a non-empty 'first' map of boxes")
+        if not isinstance(slots, list) or not 1 <= len(slots) <= MAX_GROUP_SLOTS:
+            raise ValueError(f"group 'slots' must be a list of 1..{MAX_GROUP_SLOTS} box maps")
+        return [_box_map(slot, "each group slot") for slot in slots]
+    base = _box_map(spec.get("first"), "group 'first'")
     step = spec.get("step", [0, 0])
     if not isinstance(step, (list, tuple)) or len(step) != 2:
         raise ValueError("group 'step' must be [dx, dy]")
-    dx, dy = _num(step[0]), _num(step[1])
+    dx, dy = _num(step[0], "group step"), _num(step[1], "group step")
     count = spec.get("count")
-    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 16:
-        raise ValueError("group 'count' must be an int 1..16")
-    base = {k: _box(v) for k, v in first.items()}
+    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MAX_GROUP_SLOTS:
+        raise ValueError(f"group 'count' must be an int 1..{MAX_GROUP_SLOTS}")
     return [{k: _shift(b, dx * i, dy * i) for k, b in base.items()} for i in range(count)]
 
 
 def _probe(v) -> Probe:
     if not isinstance(v, dict):
-        raise ValueError(f"probe must be an object: {v!r}")
+        raise ValueError(f"probe must be an object: {_short(v)}")
     rgb = v.get("rgb")
     if not isinstance(rgb, (list, tuple)) or len(rgb) != 3:
-        raise ValueError(f"probe rgb must be [r, g, b]: {v!r}")
+        raise ValueError(f"probe rgb must be [r, g, b]: {_short(v)}")
+    tol = _num(v.get("tol", 20), "probe tol")
+    if tol < 0:
+        raise ValueError(f"probe tol must be >= 0: {_short(tol)}")
     max_std = v.get("max_std")
+    if max_std is not None:
+        max_std = _num(max_std, "probe max_std")
+        if max_std < 0:
+            raise ValueError(f"probe max_std must be >= 0: {_short(max_std)}")
     return Probe(
         box=_box(v.get("box")),
-        rgb=tuple(_num(c) for c in rgb),
-        tol=_num(v.get("tol", 20)),
-        max_std=None if max_std is None else _num(max_std),
+        rgb=tuple(_num(c, "probe rgb") for c in rgb),
+        tol=tol,
+        max_std=max_std,
     )
+
+
+def _probe_list(v, what: str) -> tuple[Probe, ...]:
+    if not isinstance(v, (list, tuple)):
+        raise ValueError(f"panel {what!r} must be a list of probes: {_short(v)}")
+    return tuple(_probe(p) for p in v)
 
 
 def _panel(v) -> PanelSpec:
     if not isinstance(v, dict):
-        raise ValueError(f"panel must be an object: {v!r}")
-    probes = tuple(_probe(p) for p in v.get("probes", ()))
-    cover = tuple(_probe(p) for p in v.get("cover", ()))
-    min_match = int(v.get("min_match", len(probes)))
-    cover_min = int(v.get("cover_min", len(cover) and 1))
+        raise ValueError(f"panel must be an object: {_short(v)}")
+    probes = _probe_list(v.get("probes", ()), "probes")
+    cover = _probe_list(v.get("cover", ()), "cover")
+    min_match = _int(v.get("min_match", len(probes)), "panel min_match")
+    cover_min = _int(v.get("cover_min", len(cover) and 1), "panel cover_min")
     if probes and not 1 <= min_match <= len(probes):
         raise ValueError("panel min_match out of range")
     if cover and not 1 <= cover_min <= len(cover):
@@ -187,17 +267,29 @@ def _panel(v) -> PanelSpec:
                      cover=cover, cover_min=cover_min if cover else 0)
 
 
+def _on_canvas(box, bw: int, bh: int, what: str) -> None:
+    lft, top, rgt, bot = box
+    if lft < 0 or top < 0 or rgt > bw or bot > bh:
+        raise ValueError(f"{what} lies off the {bw}x{bh} base canvas: {_short(box)}")
+
+
 def parse_profile(data: dict, *, exact: bool = True, source: str = "") -> Profile:
-    """Validate a profile document and build a ``Profile``; raises ValueError."""
+    """Validate a profile document and build a ``Profile``; raises ValueError only.
+
+    Nothing here recurses into the document; a deeply nested value reaches an
+    error message only through the depth-capped ``_short``.
+    """
     if not isinstance(data, dict):
         raise ValueError("profile document must be an object")
     base = data.get("base")
     if not isinstance(base, (list, tuple)) or len(base) != 2:
         raise ValueError("profile 'base' must be [W, H]")
-    bw, bh = int(_num(base[0])), int(_num(base[1]))
-    if bw <= 0 or bh <= 0:
-        raise ValueError("profile base must be positive")
-    ui_scale = _num(data.get("ui_scale", 1.0))
+    bw, bh = _int(base[0], "profile base"), _int(base[1], "profile base")
+    if not (0 < bw <= MAX_DIM and 0 < bh <= MAX_DIM):
+        raise ValueError(f"profile base must be 1..{MAX_DIM}: {_short(base)}")
+    ui_scale = _num(data.get("ui_scale", 1.0), "profile ui_scale")
+    if ui_scale <= 0:
+        raise ValueError(f"profile ui_scale must be > 0: {_short(ui_scale)}")
     fields = data.get("fields")
     if not isinstance(fields, dict):
         raise ValueError("profile 'fields' must be an object")
@@ -206,18 +298,22 @@ def parse_profile(data: dict, *, exact: bool = True, source: str = "") -> Profil
     field_panel: dict = {}
     for name, spec in fields.items():
         if not isinstance(spec, dict):
-            raise ValueError(f"field {name!r} must be an object")
+            raise ValueError(f"field {_short(name)} must be an object")
+        if "box" in spec and "group" in spec:
+            raise ValueError(f"field {_short(name)} has both 'box' and 'group'")
         if "box" in spec:
             boxes[name] = _box(spec["box"])
         elif "group" in spec:
             groups[name] = _expand_group(spec["group"])
         else:
-            raise ValueError(f"field {name!r} needs 'box' or 'group'")
+            raise ValueError(f"field {_short(name)} needs 'box' or 'group'")
         panel = spec.get("panel")
         if panel is not None:
-            field_panel[name] = str(panel)
+            if not isinstance(panel, str) or not panel:
+                raise ValueError(f"field {_short(name)} panel must be a name: {_short(panel)}")
+            field_panel[name] = panel
     missing = [f for f in _SIMPLE_FIELDS if f not in boxes]
-    missing += [g for g in ("odds", "shop", "scoreboard", "traits") if g not in groups]
+    missing += [g for g in _GROUP_FIELDS if g not in groups]
     if missing:
         raise ValueError(f"profile is missing fields: {missing}")
     panels_raw = data.get("panels", {})
@@ -227,19 +323,56 @@ def parse_profile(data: dict, *, exact: bool = True, source: str = "") -> Profil
     unknown = sorted({p for p in field_panel.values() if p not in panels})
     if unknown:
         raise ValueError(f"fields name undeclared panels: {unknown}")
-    key = str(data.get("profile") or f"{bw}x{bh}@ui{ui_scale:g}")
+    for name, b in boxes.items():
+        _on_canvas(b, bw, bh, f"field {_short(name)}")
+    for name, slots in groups.items():
+        for i, slot in enumerate(slots):
+            for k, b in slot.items():
+                _on_canvas(b, bw, bh, f"group {_short(name)} slot {i} {_short(k)}")
+    for name, spec in panels.items():
+        for p in spec.probes + spec.cover:
+            _on_canvas(p.box, bw, bh, f"panel {_short(name)} probe")
+    key = data.get("profile")
+    if key is None or key == "":
+        key = f"{bw}x{bh}@ui{ui_scale:g}"
+    elif not isinstance(key, str):
+        raise ValueError(f"profile key must be a string: {_short(key)}")
     return Profile(key=key, base_w=bw, base_h=bh, ui_scale=ui_scale, exact=exact,
                    boxes=boxes, groups=groups, panels=panels,
                    field_panel=field_panel, source=source)
 
 
 def _read_doc(path: Path) -> dict | None:
+    # json.loads accepts NaN / Infinity tokens; _num rejects them at every
+    # numeric field, so a non-finite number still never loads.
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        _log.warning("TFT region profile %s unreadable: %s", path.name, exc)
+    except (OSError, ValueError, RecursionError) as exc:
+        _log.warning("TFT region profile %s unreadable: %s", path.name,
+                     str(exc)[:200] or type(exc).__name__)
         return None
     return data if isinstance(data, dict) else None
+
+
+def _resolution(resolution) -> tuple[int, int] | None:
+    """(W, H) as ints within 1..MAX_DIM, or None for any other input."""
+    if not isinstance(resolution, (list, tuple)) or len(resolution) != 2:
+        return None
+    out = []
+    for v in resolution:
+        try:
+            n = _int(v, "resolution")
+        except ValueError:
+            return None
+        if not 0 < n <= MAX_DIM:
+            return None
+        out.append(n)
+    return (out[0], out[1])
+
+
+def _profile_dims(path: Path) -> tuple[int, int] | None:
+    m = _PROFILE_NAME.match(path.name)
+    return (int(m.group(1)), int(m.group(2))) if m else None
 
 
 def load_profile(resolution=None, ui_scale: float = 1.0, *,
@@ -247,19 +380,27 @@ def load_profile(resolution=None, ui_scale: float = 1.0, *,
     """The profile for a client running at ``resolution`` (default 2560x1440).
 
     Exact file first, then a same-aspect profile (scaled, ``exact=False``),
-    else None (fields read absent). Never raises: a bad file logs and is skipped.
+    else None (fields read absent). Never raises: a bad file logs and is
+    skipped, and a junk ``resolution`` or ``ui_scale`` returns None.
     """
     d = Path(config_dir) if config_dir is not None else CONFIG_DIR
-    w, h = resolution if resolution is not None else BASE_RESOLUTION
-    w, h = int(w), int(h)
-    if w <= 0 or h <= 0:
+    res = _resolution(resolution if resolution is not None else BASE_RESOLUTION)
+    if res is None:
         return None
+    try:
+        # A non-positive scale needs no check here: parse_profile rejects
+        # ui_scale <= 0, so no loaded profile can match one.
+        want_scale = _num(ui_scale, "ui_scale")
+    except ValueError:
+        return None
+    w, h = res
     exact_path = d / f"{w}x{h}.json"
     candidates: list[tuple[Path, bool]] = []
     if exact_path.is_file():
         candidates.append((exact_path, True))
     try:
-        others = sorted(p for p in d.glob("*x*.json") if p != exact_path)
+        others = sorted(p for p in d.glob("*.json")
+                        if p.name != exact_path.name and _profile_dims(p) is not None)
     except OSError:
         others = []
     candidates.extend((p, False) for p in others)
@@ -272,26 +413,58 @@ def load_profile(resolution=None, ui_scale: float = 1.0, *,
         except ValueError as exc:
             _log.warning("TFT region profile %s invalid: %s", path.name, exc)
             continue
-        if abs(prof.ui_scale - float(ui_scale)) > 1e-6:
+        if (prof.base_w, prof.base_h) != _profile_dims(path):
+            _log.warning("TFT region profile %s invalid: base %dx%d disagrees with its name",
+                         path.name, prof.base_w, prof.base_h)
             continue
-        if exact and (prof.base_w, prof.base_h) == (w, h):
+        if abs(prof.ui_scale - want_scale) > 1e-6:
+            continue
+        if exact:
             return prof
-        if not exact and prof.fits(w, h):
+        if prof.fits(w, h):
             return prof
     return None
 
 
-_INI_KEY = re.compile(r"^\s*(ResolutionSizeX|ResolutionSizeY)\s*=\s*(\d+)\s*$", re.MULTILINE)
+_INI_KEY = re.compile(r"^\s*(ResolutionSizeX|ResolutionSizeY)\s*=\s*([0-9]+)\s*$", re.ASCII)
 
 
 def resolution_from_ini(text: str) -> tuple[int, int] | None:
-    """(W, H) from the client's GameUserSettings.ini text, or None."""
-    found = dict(_INI_KEY.findall(text or ""))
-    try:
-        w, h = int(found["ResolutionSizeX"]), int(found["ResolutionSizeY"])
-    except (KeyError, ValueError):
+    """(W, H) from the client's GameUserSettings.ini text, or None.
+
+    X and Y are paired from ONE section (the first that carries both keys; a
+    repeated key within it, last wins), digits are ASCII only, and each side
+    must be 1..MAX_DIM. Any other input reads None.
+    """
+    if not isinstance(text, str):
         return None
-    return (w, h) if w > 0 and h > 0 else None
+    sections: dict = {}
+    section = None
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            section = s
+            continue
+        m = _INI_KEY.match(line)
+        if m:
+            sections.setdefault(section, {})[m.group(1)] = m.group(2)
+    for found in sections.values():
+        if "ResolutionSizeX" in found and "ResolutionSizeY" in found:
+            try:
+                w, h = int(found["ResolutionSizeX"]), int(found["ResolutionSizeY"])
+            except ValueError:  # beyond the int digit limit
+                return None
+            return (w, h) if 0 < w <= MAX_DIM and 0 < h <= MAX_DIM else None
+    return None
+
+
+def _decode_ini(raw: bytes) -> str:
+    """Ini bytes -> text, honouring a UTF-16 / UTF-8 byte-order mark."""
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode("utf-16", errors="replace")
+    if raw.startswith(codecs.BOM_UTF8):
+        return raw.decode("utf-8-sig", errors="replace")
+    return raw.decode("utf-8", errors="replace")
 
 
 def client_ini_path() -> Path | None:
@@ -301,12 +474,16 @@ def client_ini_path() -> Path | None:
 
 def load_client_profile(ini_path: Path | None = None, *,
                         config_dir: Path | None = None) -> Profile | None:
-    """Profile for the resolution the local client is configured to (passive read)."""
+    """Profile for the resolution the local client is configured to (passive read).
+
+    An absent or unreadable ini, or one without a sane resolution, falls back
+    to the 2560x1440 default (``load_profile(None)``).
+    """
     path = ini_path if ini_path is not None else client_ini_path()
     res = None
     if path is not None:
         try:
-            res = resolution_from_ini(Path(path).read_text(encoding="utf-8", errors="replace"))
+            res = resolution_from_ini(_decode_ini(Path(path).read_bytes()))
         except OSError:
             res = None
     return load_profile(res, config_dir=config_dir)
