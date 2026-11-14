@@ -21,6 +21,21 @@ magnitudes):
 
 ``verify`` re-derives every disagreement from the raw parsed tables and lists
 any the build did not explain; the acceptance bar is zero.
+
+Fences (s144 true-audit, S144-T-1575..1577):
+
+- the roster is Data Dragon's, so ``reconcile`` raises ``BuildError`` when
+  that source is absent (excluded, refused, not requested) or its champion or
+  item table is empty or not a table. An empty roster used to build an EMPTY
+  patch whose verify report was clean, so the CLI exited 0 and replaced the
+  patch's outputs with empty files;
+- ``verify`` walks the roster as well as the build, so a roster entity
+  missing from the build, or a built one outside the roster, is unexplained;
+- ``diff_builds`` raises ``BuildFileError`` naming the file for a missing,
+  unreadable, non-JSON or wrongly shaped build file, and for a TORN build
+  directory (champions.json and items.json carrying different ``_meta``:
+  ``write_build`` replaces its four files one at a time, so a failure part
+  way through leaves files from two builds side by side).
 """
 from __future__ import annotations
 
@@ -35,6 +50,14 @@ if TYPE_CHECKING:
     from lib.game_data.fetch import Fetched
 
 ROSTER_SOURCE = "ddragon"
+
+
+class BuildError(ValueError):
+    """The fetched tables cannot make a build (no usable official roster)."""
+
+
+class BuildFileError(ValueError):
+    """A build directory's file is missing, unreadable, malformed or torn."""
 
 
 @dataclass(frozen=True)
@@ -114,7 +137,23 @@ def _resolve(values: dict, policy: FieldPolicy) -> tuple[str, str]:
     raise AssertionError("unreachable: values is non-empty")
 
 
+def _require_roster(fetched: Fetched) -> None:
+    """Refuse a build with no usable official roster (S144-T-1575)."""
+    roster = fetched.parsed.get(ROSTER_SOURCE)
+    if not isinstance(roster, dict):
+        why = fetched.excluded.get(ROSTER_SOURCE)
+        detail = f"excluded: {why}" if why else "not among the fetched sources"
+        raise BuildError(f"roster source {ROSTER_SOURCE} is absent ({detail}); nothing was built")
+    for kind, _label, _fields in _KINDS:
+        table = roster.get(kind)
+        if not isinstance(table, dict) or not table:
+            raise BuildError(
+                f"roster source {ROSTER_SOURCE} has no {kind} (an empty or missing table); nothing was built"
+            )
+
+
 def reconcile(fetched: Fetched) -> Build:
+    _require_roster(fetched)
     parsed = fetched.parsed
     b = Build(version=fetched.version, excluded=dict(fetched.excluded), sources=sorted(parsed))
     for src, why in sorted(fetched.excluded.items()):
@@ -165,7 +204,18 @@ def verify(b: Build, fetched: Fetched) -> dict:
     unexplained = []
     for kind, label, fields in _KINDS:
         built = b.champions if kind == "champions" else b.items
-        for eid, row in sorted(built.items()):
+        roster_ids = set((parsed.get(ROSTER_SOURCE) or {}).get(kind) or {})
+        # S144-T-1576: walk the roster too, so an entity the build dropped (or
+        # one it invented) cannot pass the acceptance bar by being absent.
+        for eid in sorted(roster_ids | set(built)):
+            row = built.get(eid)
+            if row is None:
+                unexplained.append({"entity": f"{label}:{eid}", "field": "*", "values_by_source": {},
+                                    "problem": "in the official roster but missing from the build"})
+                row = {}
+            elif eid not in roster_ids:
+                unexplained.append({"entity": f"{label}:{eid}", "field": "*", "values_by_source": {},
+                                    "problem": "in the build but not in the official roster"})
             for fname, policy in fields.items():
                 values = _values(parsed, kind, eid, fname, policy)
                 if values and _differ(values) and (f"{label}:{eid}", fname) not in explained:
@@ -220,13 +270,50 @@ def _diff_map(old: dict, new: dict) -> dict:
     return {"added": sorted(set(new) - set(old)), "removed": sorted(set(old) - set(new)), "changed": changed}
 
 
-def diff_builds(old_dir: Path, new_dir: Path) -> dict:
-    """What changed between two built patches (e.g. a new patch's report)."""
-    def load(d: Path, name: str) -> dict:
-        return json.loads((Path(d) / name).read_text(encoding="ascii"))
+def _load_table(d: Path, name: str, key: str) -> dict:
+    """One build file as written by write_build, or BuildFileError naming it."""
+    where = f"{d.name}/{name}"
+    try:
+        body = (d / name).read_bytes()
+    except OSError as exc:
+        raise BuildFileError(f"{where}: cannot be read ({exc.__class__.__name__})") from None
+    try:
+        doc = json.loads(body.decode("ascii"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise BuildFileError(f"{where}: not ASCII JSON ({exc.__class__.__name__})") from None
+    meta = doc.get("_meta") if isinstance(doc, dict) else None
+    if not (
+        isinstance(meta, dict)
+        and isinstance(meta.get("patch"), str)
+        and isinstance(meta.get("sources"), list)
+    ):
+        raise BuildFileError(f"{where}: no _meta with a patch string and a sources list")
+    table = doc.get(key)
+    if not isinstance(table, dict) or not all(isinstance(r, dict) for r in table.values()):
+        raise BuildFileError(f"{where}: {key} is not a table of rows")
+    return doc
 
-    oc, nc = load(old_dir, "champions.json"), load(new_dir, "champions.json")
-    oi, ni = load(old_dir, "items.json"), load(new_dir, "items.json")
+
+def _load_build(d: Path) -> tuple[dict, dict]:
+    champs = _load_table(d, "champions.json", "champions")
+    items = _load_table(d, "items.json", "items")
+    if champs["_meta"] != items["_meta"]:
+        raise BuildFileError(
+            f"{d.name}: torn build - champions.json and items.json carry different _meta "
+            f"(patch {champs['_meta']['patch']} vs {items['_meta']['patch']}); rebuild it"
+        )
+    return champs, items
+
+
+def diff_builds(old_dir: Path, new_dir: Path) -> dict:
+    """What changed between two built patches (e.g. a new patch's report).
+
+    Raises BuildFileError (S144-T-1577) naming the file when one is missing,
+    unreadable, not JSON or not the shape ``write_build`` writes, and when a
+    directory is torn (its champions.json and items.json ``_meta`` differ).
+    """
+    oc, oi = _load_build(Path(old_dir))
+    nc, ni = _load_build(Path(new_dir))
     # Two builds made from different source sets (an old patch keeps only the
     # era-addressable sources) differ by source mix as well as by patch; say so
     # rather than let a source change read as a balance change.

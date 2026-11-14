@@ -12,7 +12,8 @@ and the value chosen, ``report.json``), and prints the verification report.
 
 Exit codes: 0 = built, zero unexplained disagreements; 1 = built but the
 verify step found an unexplained disagreement; 2 = a required source could not
-be fetched or parsed (nothing is written).
+be fetched or parsed, or the official roster is absent or empty (nothing is
+written). ``diff`` exits 2 when a build file is missing, malformed or torn.
 
 Network etiquette: official API first, one in-process client (blocklist,
 1 request/second per host, environment proxies ignored), one request per
@@ -54,7 +55,13 @@ def cmd_build(args: argparse.Namespace, client=None) -> int:
     except gd_fetch.MissingSourceError as exc:
         print(f"FAILED: {exc}", file=sys.stderr)
         return 2
-    b = gd_build.reconcile(fetched)
+    try:
+        b = gd_build.reconcile(fetched)
+    except gd_build.BuildError as exc:
+        # S144-T-1575: no official roster, so nothing is written over the
+        # patch's previous outputs.
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 2
     gd_build.write_build(b, data_root / b.version)
     for line in _summary(b.report):
         print(line)
@@ -63,7 +70,11 @@ def cmd_build(args: argparse.Namespace, client=None) -> int:
 
 def cmd_diff(args: argparse.Namespace) -> int:
     data_root = Path(args.data_root)
-    d = gd_build.diff_builds(data_root / args.from_patch, data_root / args.to_patch)
+    try:
+        d = gd_build.diff_builds(data_root / args.from_patch, data_root / args.to_patch)
+    except gd_build.BuildFileError as exc:  # S144-T-1577: named, not a traceback
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(d, indent=1, sort_keys=True))
     return 0
 
