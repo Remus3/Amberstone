@@ -11,7 +11,7 @@ tests/test_vision_game_window_s156.py does).
 from __future__ import annotations
 
 from vision_server import _frame
-from vision_server import _game_window as gw
+from core import game_window as gw
 
 _ORIGINAL_SEAM = _frame._game_window
 

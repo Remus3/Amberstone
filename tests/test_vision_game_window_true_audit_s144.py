@@ -1,4 +1,7 @@
-"""s144 true-audit of ``vision_server/_game_window.py`` (S144-T-648..651).
+"""s144 true-audit of the game-window locator (S144-T-648..651).
+
+Audited as ``vision_server/_game_window.py``; S144-R-19 (a) moved it to
+``core/game_window.py``.
 
 Findings pinned here, each RED against the S156 S7 module:
 
@@ -30,7 +33,7 @@ import sys
 
 import pytest
 
-from vision_server import _game_window as gw
+from core import game_window as gw
 
 win32_only = pytest.mark.skipif(sys.platform != "win32", reason="Win32 path")
 

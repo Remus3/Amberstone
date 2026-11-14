@@ -55,6 +55,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | File | Role |
 |---|---|
 | `core/game_snapshot.py` | raw JSON -> snapshot dataclass [FROZEN] |
+| `core/game_window.py` | game window rect + client-area crop plan for the self-grab |
 | `core/hud_settings.py` | parse League game.cfg + PersistedSettings for OCR region + color hardening |
 | `core/screen_grab.py` | full-resolution screen grab for OCR + calibration (no downscale) |
 | `core/vision_profiles.py` | profile-based hot-reloadable OCR region + reference-frame store |
@@ -73,7 +74,6 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `vision_server/__init__.py` | vision_server package facade + entrypoint |
 | `vision_server/_config.py` | vision server config + Anthropic client |
 | `vision_server/_frame.py` | latest-frame cache + upload handler |
-| `vision_server/_game_window.py` | game window rect + client-area crop plan for the self-grab |
 | `vision_server/_http.py` | BaseHTTPRequestHandler routing for :8889 |
 | `vision_server/_inference.py` | Anthropic vision/coach + Tesseract OCR handlers |
 | `vision_server/_pool.py` | pre-started worker-pool HTTP server for :8889 (RM-735) |

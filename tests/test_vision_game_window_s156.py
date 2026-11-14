@@ -24,7 +24,7 @@ PIL = pytest.importorskip("PIL")
 from PIL import Image  # noqa: E402
 
 from vision_server import _frame  # noqa: E402
-from vision_server import _game_window as gw  # noqa: E402
+from core import game_window as gw  # noqa: E402
 from vision_server import _stats as stats_mod  # noqa: E402
 
 SCREEN = (0, 0, 2560, 1440)

@@ -36,7 +36,7 @@ The probes read only the foreground window's image name and whether the input
 desktop opens; nothing is injected (Vanguard).
 
 S156 S7 - WINDOWED clients: the GDI grab is cut to the game window's client
-area (``vision_server._game_window``; read-only Win32) when the League / TFT
+area (``core.game_window``; read-only Win32) when the League / TFT
 client runs windowed, so the frame is the game surface every OCR region is
 authored against and scaled to; a fullscreen client or no game window keeps
 the full primary-screen grab exactly as before (``last_capture_window()``).
@@ -280,10 +280,10 @@ _last_capture_window: dict = {"mode": None, "client": None, "visible": None,
 
 
 def _game_window():
-    """Seam: the game window (vision_server._game_window.find_game_window),
+    """Seam: the game window (core.game_window.find_game_window),
     or None. Read-only Win32; fail-soft."""
     try:
-        from ._game_window import find_game_window
+        from core.game_window import find_game_window
         return find_game_window()
     except Exception:  # noqa: BLE001
         return None
@@ -305,7 +305,7 @@ def _crop_to_game_window(img):
     try:
         win = _game_window()
         if isinstance(win, dict):
-            from ._game_window import crop_to_plan, plan_crop
+            from core.game_window import crop_to_plan, plan_crop
             screen = win.get("screen")
             plan = plan_crop(win.get("client"), screen)
             if plan is not None and plan["mode"] == "fullscreen":

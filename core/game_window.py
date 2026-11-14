@@ -35,6 +35,13 @@ the enumeration callback and that game window was silently skipped. Window
 handles are compared by ``_hwnd_key`` (their low 32 bits - the only
 significant ones on 64-bit Windows), because the callback and
 ``GetForegroundWindow`` can spell one handle two ways.
+
+S144-R-19 (a): moved here from the vision package, whose old
+``vision_server/_game_window.py`` path no longer exists (no re-export
+shim), so the RC process can read the client rect (TFT-HUD-02)
+without importing the ``vision_server`` package, whose ``__init__`` resolves
+the vision token at import. Keep this module's top-level imports to the
+standard library; ``ctypes`` stays lazy.
 """
 from __future__ import annotations
 

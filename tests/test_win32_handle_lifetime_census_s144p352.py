@@ -45,6 +45,9 @@ _CLOSER = "CloseHandle"
 
 # file -> number of opener calls (measured 2026-11-07).
 _SITES = {
+    # s156 S7: _image_of_pid's OpenProcess is closed in its finally (C9 review).
+    # S144-R-19 (a): moved from vision_server/_game_window.py.
+    "core/game_window.py": 1,
     "core/operator_notify.py": 1,
     "core/vision_profiles.py": 1,
     "dashboard/routes_moon_sync.py": 1,
@@ -63,8 +66,6 @@ _SITES = {
     "tools/moon_sync_poller.py": 2,
     "tools/rc_facts.py": 1,
     "tools/screen_agent.py": 1,
-    # s156 S7: _image_of_pid's OpenProcess is closed in its finally (C9 review).
-    "vision_server/_game_window.py": 1,
 }
 
 # (file, function) -> who closes the handle. Every row names a real owner.
