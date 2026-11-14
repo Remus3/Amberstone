@@ -1,8 +1,35 @@
 # No-LLM Precompute Plan - Client-Side Vision + Scenario DB
 
 Status: VISION / planning. Authored 2026-06-27 from an operator directive during
-the live-flip validation session. This is the next-session pickup doc; it bundles
-this session's pending work at the bottom.
+the live-flip validation session. It was that session's next-session pickup doc; it
+bundles that session's pending work at the bottom (the hand-off is now
+`RC-NEXT-SESSION.txt`, never this page).
+
+## Status (re-read against the tree 2026-11-14, S144-P-939)
+
+The page is a dated record, not a live plan. Read against the tree:
+
+- The shipped slices in the Progress log are real: `core/arena_deterministic_coach.py`
+  (`_ARENA_CHOICE_LABELS`), `core/arena_coach_shadow.py` (`_BLOCK_KEYS`),
+  `tools/aram_shadow_report.py`, `tools/arena_shadow_report.py`,
+  `core/vision_atlas_precompute.py` and its committed manifest
+  `data/daemon_slayer/vision_atlas_manifest.json` (227 icons). The manifest is still
+  stamped patch 16.13.1 as written 2026-07-14; it was not regenerated on later patches.
+- Pending item 1 (the DS seam flags are not passed across the /rank boundary) is
+  SUPERSEDED: `dispatch_for_coach` in `coach_integration/archetype_dispatch.py` now takes
+  the seam flags and forwards them when non-default. Every seam but `prefer_kit_axis_by_win`
+  (the C4 flip, default ON) is still DEFAULT-OFF; the rest of the flips stay live-gated.
+- Pending item 4 (Ctrl+Shift+A "not working", an Electron `globalShortcut` collision) is
+  SUPERSEDED: `rc-shell/src/main.js` no longer registers Ctrl+Shift+A through
+  `globalShortcut`; `tools/hotkey_listener.py` owns it and signals the shell through
+  `startActiveToggleWatch`. The `main.js:1063` / `:1081` cites below are dead lines.
+- Pending items 2, 3, 5 and 6 are not re-measured here.
+- The log entry dated 2026-07-14 says "gemini-loop cycle 19", and one entry says
+  `ds_share_sync --check`: the Gemini loop was deleted 2026-08-01
+  (`docs/ADJUDICATOR_SWAP.md`) and the Share mirror and its sync tool are gone.
+- Line cites in the log and below (`coaches/arena_coach.py:175/777/788`,
+  `coach_integration/_coach.py:370`, `main.js:1063`) are as of their dates; resolve by
+  symbol. `tests/test_no_llm_precompute_plan_doc_claims_s144p939.py` pins this section.
 
 ## Progress log
 
