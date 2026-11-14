@@ -126,3 +126,33 @@ recording disk and folder, the scene's capture source (WGC display or window cap
 capture), a locked resolution plus Borderless (the G6-03 scope fence), the record format
 (hybrid MP4 if chapters are wanted), a 1-2 s keyframe interval, and flipping `obs.record.enabled`.
 No session performs any of these.
+
+## Update 2026-11-14: what is built, and four sentences that no longer hold (S144-P-979)
+
+The Decision above is unchanged and the sections above are left as written (an ADR is dated). Read against the tree:
+
+- **A record call now exists.** The Context says "Production code has NO record call today". `core/obs_recorder.py`
+  sends `StartRecord` and `StopRecord` over its own request lane (RM-637), opt-in through `obs.record.enabled`, which
+  `config/coach_settings.example.json` ships as `false`. The disk guard (`core/disk_guard.py`), the alignment
+  (`core/vod_alignment.py`), the retention decision (`core/vod_retention.py`) and the recordings route
+  (`dashboard/routes_recordings.py`) are built too.
+- **The replay buffer is design only.** The Decision says the replay buffer "follows the same rule" and the disk guard
+  stops it for an RC-owned recording. No module sends `StartReplayBuffer`, `StopReplayBuffer` or `SaveReplayBuffer`:
+  `core/highlight_reel.py` only returns a `SaveReplayBuffer` descriptor and the `core/moment_marks.py` hook is a
+  no-op. The ownership rule binds the day a producer is built; until then nothing in RC touches the buffer.
+- **"N consecutive transport failures" is two counters.** `core/obs_recorder.py` defaults are 20 Live Client failures
+  (the cache polls every 0.5 s, so about 10 s) and 5 OBS failures (one request per 1 s tick), both overridable in the
+  `obs.record` block.
+- **"Behind the existing auth" is a token gate that is open when no token is set.** `routes_recordings._auth_ok`
+  compares `X-RC-Token` with `RC_DASH_TOKEN` and returns True when that variable is empty, so a tailnet reader needs
+  the token only on a box that has one configured.
+- **Retention is not wired to anything.** `core/vod_retention.py` is a pure decision plus a dry-run-by-default
+  `apply`; no non-test module imports it (its `python -m` entry point only prints a report), so the "dry-run stays ON"
+  default is also "nothing in RC calls `apply`".
+
+Known limit (from `core/obs_recorder.py`): the LCU bus is push-only, so an RC that starts mid-game never sees
+InProgress for that game and records nothing until the next transition.
+
+The numbers are read from code, not from this record: `core/disk_guard.py` holds the 20 GB floor, 2 GB finalize
+buffer, 8 GB start headroom, 60 GB cap, 5.0 MB/s fallback and 60 s check; `core/vod_retention.py` holds 14 days and
+60 GB. `tests/test_adr016_claims_s144p979.py` pins each of them, and every sentence of this Update, against the tree.
