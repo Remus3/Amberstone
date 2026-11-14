@@ -100,6 +100,29 @@ function _minutes(m) {
   return `${m} minute${m === 1 ? '' : 's'}`;
 }
 
+// S144-U-417: the route's numbers reach the page only through these readers,
+// never as the payload's own text. _finite is build_insights.js's reader: a
+// finite number or a numeric string, else null (a junk string, an object,
+// a JSON 1e400 read as Infinity). A count is a number >= 0 rounded down to
+// a whole number, else null.
+function _finite(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
+}
+
+function _count(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0) ? Math.floor(x) : null;
+}
+
+function _games(n) {
+  return `${n} game${n === 1 ? '' : 's'}`;
+}
+
 // The bucket's length in words from its own bounds (lo_s inclusive, hi_s
 // exclusive or null = open-ended; core/duration_winrate.py DEFAULT_BUCKETS),
 // so "<15m" reads "under 15 minutes", not "less than 15 m". null when the
@@ -119,18 +142,21 @@ function _lengthWords(b) {
 }
 
 function _barRow(b) {
-  const wr = b.winrate;
-  const hasWr = (wr !== null && wr !== undefined);
+  const wr = _finite(b.winrate);
+  const hasWr = wr !== null;
   const pct = hasWr ? Math.max(0, Math.min(100, wr)) : 0;
   const cls = !hasWr ? 'dw-dim' : (wr >= 50 ? 'dw-good' : 'dw-bad');
-  const games = b.games | 0;
+  // A winrate or games count that is not a number reads as not available
+  // (S144-U-417): no "NaN%", no bar of invalid width, no "n=0" for a count
+  // nobody made.
+  const games = _count(b.games);
   // The painted value ("56.2%" or the thin bucket's "-") and "n=<games>"
   // stay drawn but aria-hidden; ONE hidden run speaks them ("56.2%, 379
   // games", "not available, 3 games"). One run, because Chromium reads an
   // absolute box as a block and pads it with spaces ("56.2% , 379 games").
-  const shown = hasWr ? `${Number(wr).toFixed(1)}%` : '-';
+  const shown = hasWr ? `${wr.toFixed(1)}%` : '-';
   const said = `${hasWr ? shown : 'not available'}, ` +
-    `${games} game${games === 1 ? '' : 's'}`;
+    (games === null ? 'game count not available' : _games(games));
   const words = _lengthWords(b);
   const label = words
     ? `<span aria-hidden="true">${_esc(b.label)}</span>${_sr(words)}`
@@ -140,7 +166,7 @@ function _barRow(b) {
       `<div class="dw-label">${label}</div>` +
       `<div class="dw-track" aria-hidden="true"><div class="dw-fill ${cls}" style="width:${pct}%"></div></div>` +
       `<div class="dw-val ${cls}"><span aria-hidden="true">${shown}</span>` +
-        `<span class="dw-n" aria-hidden="true">n=${games}</span>` +
+        `<span class="dw-n" aria-hidden="true">n=${games === null ? '-' : games}</span>` +
         `${_sr(said)}</div>` +
     `</div>`
   );
@@ -186,15 +212,17 @@ function _champPicker() {
 // buckets into symmetric halves (odd counts drop the middle bucket) and
 // returns null (no chip) when either half has < 2 non-null buckets.
 function _tendency(buckets) {
+  // Only buckets with a readable winrate and games count lean the chip: a
+  // junk value averaged in made every lean NaN, read as "flat" (S144-U-417).
   const rows = (buckets || []).filter((b) =>
-    b && b.winrate !== null && b.winrate !== undefined);
+    b && _finite(b.winrate) !== null && _count(b.games) !== null);
   const half = Math.floor(rows.length / 2);
   if (half < 2) return null;
   const wmean = (rs) => {
     let w = 0, s = 0;
     rs.forEach((b) => {
-      const g = b.games | 0;
-      w += g; s += g * Number(b.winrate);
+      const g = _count(b.games);
+      w += g; s += g * _finite(b.winrate);
     });
     return w > 0 ? (s / w) : null;
   };
@@ -232,24 +260,30 @@ function _head(buckets) {
 }
 
 function _html(data) {
-  const buckets = (data && data.buckets) || [];
-  const n = (data && data.n) ? data.n : 0;
+  const raw = data && data.buckets;
+  const buckets = Array.isArray(raw) ? raw.filter((b) => b && typeof b === 'object') : [];
+  // An unreadable n drops the caption's count; the chart still draws when a
+  // bucket has games, instead of "not enough games" over hundreds of them.
+  const n = _count(data && data.n);
+  const anyGames = buckets.some((b) => (_count(b.games) || 0) > 0);
   const who = _champName ? `${_esc(_champName)} ` : '';
-  if (!n) {
+  if (n === 0 || (n === null && !anyGames)) {
     return _head(null) +
       _panel(`<div class="dw-empty">Not enough ${who}${_esc(_mode.toUpperCase())} ` +
       `games tracked yet.</div>`);
   }
-  const minN = (data && data.min_bucket_n) || 5;
+  // core/duration_winrate.py MIN_BUCKET_N is the route's default.
+  const minN = _count(data && data.min_bucket_n) || 5;
   const rows = buckets.map(_barRow).join('');
   return (
     _head(buckets) +
     _panel(
     `<div class="dw-chart" role="list" aria-label="Win % by game length">${rows}</div>` +
     `<div class="dw-caption">Win % by game length over your own ` +
-    `${who}${_esc(_mode.toUpperCase())} games ` +
-    `<span aria-hidden="true">(n=${n}).</span>` +
-    `${_sr(`(${n} game${n === 1 ? '' : 's'}).`)} The tendency chip is ` +
+    `${who}${_esc(_mode.toUpperCase())} games` +
+    (n === null ? '. ' : ` <span aria-hidden="true">(n=${n}).</span>` +
+      `${_sr(`(${_games(n)}).`)} `) +
+    `The tendency chip is ` +
     `the n-weighted read of the slope: bars rising into longer games = ` +
     `late-leaning / scaling, falling = early-leaning / snowball (a lean ` +
     `label, not a win probability). Buckets under ${minN} games show ` +
