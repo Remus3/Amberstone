@@ -22,7 +22,7 @@ What this pins:
   place for a smart quote to enter).
 
 Known blind spots, measured the same day: a path written WITHOUT backticks is not extracted (the three files only use
-backticks for paths, ``test_scanners_are_live`` pins the extraction floor so that stays true); a label named in
+backticks for paths, the path test pins an extraction floor of 8 so that stays true); a label named in
 front matter is not checked against the labels that exist on the hosted repo (not readable from a lane); the
 checklist prose is not compared to the rules it paraphrases beyond the two path anchors above. ``test_scanners_are_live``
 proves each scanner reports a bad probe, since an empty scan would pass for any reason.
