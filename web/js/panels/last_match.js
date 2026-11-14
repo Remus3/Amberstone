@@ -1672,6 +1672,34 @@ function _tftWhole(v, [lo, hi]) {
   return String(v);
 }
 
+// S144-U-450: a placement is a JSON whole number a TFT lobby can hold, 1..8
+// (tft/tft_placement.py _placement keeps it only there); a lobby size is one
+// in 2..8. Anything else - a numeric string, a bool, an object, a fraction,
+// an out-of-range number - is no placement (null), never a guessed ordinal.
+const _TFT_PLACE = [1, 8];
+const _TFT_LOBBY = [2, 8];
+const _TFT_TOP_DEFAULT_LOBBY = 8;
+
+function _tftWholeOrNull(v, [lo, hi]) {
+  return (typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi) ? v : null;
+}
+
+// "3rd of 8"; "3rd" alone when the lobby size is not honest or is below the
+// placement (the store counts lobby_size as the players it could parse);
+// "Placement unknown" with no top-four tint when the placement is not honest.
+// The tint keeps the 8-player top-four rule when the lobby size is unknown.
+function _tftPlacementView(placement, lobbySize) {
+  const place = _tftWholeOrNull(placement, _TFT_PLACE);
+  if (place === null) return { text: "Placement unknown", top: false };
+  let lobby = _tftWholeOrNull(lobbySize, _TFT_LOBBY);
+  if (lobby !== null && lobby < place) lobby = null;
+  const half = Math.floor((lobby === null ? _TFT_TOP_DEFAULT_LOBBY : lobby) / 2);
+  return {
+    text: lobby === null ? _ordinal(place) : `${_ordinal(place)} of ${lobby}`,
+    top: place <= half,
+  };
+}
+
 // S144-U-448: the round the game ended on for this player, named as the TFT
 // HUD names it ("6-3"), never the client's raw match-history round counter
 // (last_round 35). The counter is 1-based: stage 1 holds four rounds
@@ -1726,10 +1754,7 @@ function _renderTftLastMatch(data) {
   if (meta) meta.textContent = `TFT - ${_fmtAgo(m.timestamp)}`;
   const host = document.getElementById("lm-tft");
   if (!host) return;
-  const lobby = Number(m.lobby_size) || 8;
-  const place = Number(m.placement) || 0;
-  const top = place >= 1 && place <= Math.floor(lobby / 2);
-  const placeTxt = place ? `${_ordinal(place)} of ${lobby}` : "Placement unknown";
+  const { text: placeTxt, top } = _tftPlacementView(m.placement, m.lobby_size);
   const setTxt = _tftSetLabel(m);
   const facts = [
     ["Final HP", _tftWhole(m.hp_final, _TFT_HP)],
@@ -1775,7 +1800,9 @@ function _renderTftLastMatch(data) {
     // S144-U-449: no honest level (1..10, a whole number) leaves the clause out.
     const lvlTxt = _tftWhole(p.level, _TFT_LEVEL);
     const lvl = lvlTxt === "-" ? "" : ` - L${lvlTxt}`;
-    const pl = p.placement ? _ordinal(p.placement) : "?";
+    // S144-U-450: no honest placement (1..8, a whole number) reads "?".
+    const place = _tftWholeOrNull(p.placement, _TFT_PLACE);
+    const pl = place === null ? "?" : _ordinal(place);
     return `<li data-local="${p.is_local ? "1" : "0"}">${_escHtml(`${pl}${who}${lvl} - ${units || "no board"}`)}</li>`;
   }).join("");
   host.innerHTML = `
