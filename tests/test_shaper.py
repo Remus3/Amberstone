@@ -227,13 +227,13 @@ def test_all_zero_input_returns_unchanged(caplog):
     assert any("degenerate" in r.message.lower() for r in caplog.records)
 
 
-def test_all_identical_input_returns_unchanged():
+def test_all_identical_input_renormalizes_to_uniform():
     inp = {"damage_alpha": 0.33, "survivability_beta": 0.33, "utility_gamma": 0.33}
     out = apply_shaper(inp, ShaperState(0, 0, 0))
-    # All-identical baseline with zero knobs is degenerate per the
-    # spec's "all weights become identical" clause - guard fires and
-    # returns input unchanged.
-    assert out == inp
+    # S144-T-1401: identical weights are a valid (uniform) distribution,
+    # not a collapse - the old "all-identical" guard returned the
+    # baseline and threw away any knob press landing on uniform.
+    assert out == pytest.approx({k: 1.0 / 3.0 for k in inp})
 
 
 def test_empty_dict_no_crash():
