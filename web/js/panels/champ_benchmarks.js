@@ -70,9 +70,13 @@ function _ddragonVersion() {
 // already key on a DDragon champion id (e.g. "Vayne"), which IS the png slug, so
 // no byId lookup is needed here (unlike build_insights, which starts from a
 // numeric id). CHAMPS supplies the DDragon version for the mirror path.
+// S144-U-421: a plain slug only (build_insights.js _SAFE_SPELL_SLUG), so a
+// name holding a quote never breaks out of the src / onerror attributes.
+const _SAFE_SLUG = /^[A-Za-z0-9_]+$/;
+
 function _champImgTag(champ) {
-  const slug = String(champ || '');
-  if (!slug) return '';
+  if (typeof champ !== 'string' || !_SAFE_SLUG.test(champ)) return '';
+  const slug = champ;
   const ver = _ddragonVersion();
   const localUrl = `/data/ddragon/${ver}/img/champion/${slug}.png`;
   const cdnUrl = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/champion/${slug}.png`;
@@ -82,10 +86,35 @@ function _champImgTag(champ) {
   return `<img class="cb-champ-icon" src="${localUrl}" alt="" loading="lazy" onerror="${onErr}">`;
 }
 
+// S144-U-421: the route's numbers reach the page only through these
+// readers (the duration_winrate.js S144-U-417 pattern), never through
+// Number() coercion (true read 1, "" read 0) or `| 0` (1e10 wrapped to
+// 1410065408). _finite: a finite number or a numeric string, else null (a
+// junk string, an object, a JSON 1e400 read as Infinity). _count: a number
+// >= 0 rounded down to a whole number, else null.
+function _finite(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
+}
+
+function _count(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0) ? Math.floor(x) : null;
+}
+
+function _games(n) {
+  return `${n} game${n === 1 ? '' : 's'}`;
+}
+
+const _NA = `<span aria-hidden="true">-</span><span class="cb-sr">not available</span>`;
+
 function _fmt(v) {
-  if (v === null || v === undefined) return '-';
-  const n = Number(v);
-  if (!isFinite(n)) return '-';
+  const n = _finite(v);
+  if (n === null) return '-';
   // Whole-ish numbers (gold, level) read better without a trailing .0; sub-unit
   // metrics (CS@10, KP%) keep one decimal.
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
@@ -97,20 +126,20 @@ function _fmt(v) {
 // 6"). The route serves a bad p25 / p75 as null beside a good p50, so a
 // spread missing a bound paints no range (never "--6") and its tooltip says
 // so. Guard: tests/snapshot_panels/test_champ_benchmarks_cell_spoken.py.
+// S144-U-421: a median that is not a number is the "not available" cell,
+// and a stat n that is not a count leaves the tooltip's n out.
 function _statCell(stat) {
-  if (!stat || stat.p50 === null || stat.p50 === undefined) {
-    return (
-      `<td class="cb-stat cb-dim"><span aria-hidden="true">-</span>` +
-      `<span class="cb-sr">not available</span></td>`
-    );
+  if (!stat || typeof stat !== 'object' || _finite(stat.p50) === null) {
+    return `<td class="cb-stat cb-dim">${_NA}</td>`;
   }
   const p50 = _fmt(stat.p50);
   const p25 = _fmt(stat.p25);
   const p75 = _fmt(stat.p75);
-  const nn = stat.n | 0;
+  const nn = _count(stat.n);
   const spread = p25 !== '-' && p75 !== '-';
-  const title = spread ? `p25 ${p25} - p75 ${p75}, n=${nn}`
-                       : `spread not available, n=${nn}`;
+  const nTxt = nn === null ? '' : `, n=${nn}`;
+  const title = spread ? `p25 ${p25} - p75 ${p75}${nTxt}`
+                       : `spread not available${nTxt}`;
   const range = spread
     ? `<span class="cb-range" aria-hidden="true">${_esc(p25)}-${_esc(p75)}</span>` +
       `<span class="cb-sr">spread ${_esc(p25)} to ${_esc(p75)}</span>`
@@ -123,15 +152,23 @@ function _statCell(stat) {
   );
 }
 
+// S144-U-421: a champion that is not a non-empty string paints "-" beside
+// a hidden "champion not available" (never "[object Object]" or "null"),
+// and a games count that is not a count paints the "not available" "-".
 function _row(r) {
-  const stats = (r && r.stats) || {};
+  const stats = (r.stats && typeof r.stats === 'object') ? r.stats : {};
   const cells = _COLS.map(([key]) => _statCell(stats[key])).join('');
+  const champ = (typeof r.champion === 'string' && r.champion) ? r.champion : '';
+  const name = champ
+    ? _esc(champ)
+    : `<span aria-hidden="true">-</span><span class="cb-sr">champion not available</span>`;
+  const games = _count(r.games);
   return (
     `<tr>` +
-      `<td class="cb-c-champ"><span class="cb-champ">${_champImgTag(r.champion)}` +
-        `<span class="cb-champ-name">${_esc(r.champion)}</span></span></td>` +
+      `<td class="cb-c-champ"><span class="cb-champ">${_champImgTag(champ)}` +
+        `<span class="cb-champ-name">${name}</span></span></td>` +
       cells +
-      `<td class="cb-games">${r.games | 0}</td>` +
+      `<td class="cb-games">${games === null ? _NA : games}</td>` +
     `</tr>`
   );
 }
@@ -156,9 +193,13 @@ function _panel(inner) {
 }
 
 function _html(data) {
-  const rows = (data && data.rows) || [];
-  const n = (data && data.n) ? data.n : 0;
-  if (!n) {
+  // S144-U-421: a rows value that is not a list is no rows, a row that is
+  // not an object is skipped, and an unreadable n defers to the rows (a
+  // null n no longer hides a full table behind the empty state).
+  const raw = data && data.rows;
+  const rows = Array.isArray(raw) ? raw.filter((r) => r && typeof r === 'object') : [];
+  const n = _count(data && data.n);
+  if (n === 0 || !rows.length) {
     return _modeBar() +
       _panel(`<div class="cb-empty">No ${_esc(_mode.toUpperCase())} ` +
       `benchmark data yet.</div>`);
@@ -166,7 +207,13 @@ function _html(data) {
   const head = _COLS.map(([, label]) =>
     `<th class="cb-h-stat">${_esc(label)}</th>`).join('');
   const body = rows.map(_row).join('');
-  const minG = (data && data.min_games) || 3;
+  // dashboard/routes_champ_benchmarks.py MIN_GAMES is the route's default; a
+  // real 0 hides no champion, so the "hidden" clause is left out, and the
+  // value reaches the caption only as a count, never as payload text.
+  const rawMin = _count(data && data.min_games);
+  const minG = rawMin === null ? 3 : rawMin;
+  const hidden = minG > 0 ? `; champions under ${_games(minG)} ` +
+    `are hidden (too thin to trust).` : '.';
   return (
     _modeBar() +
     _panel(
@@ -181,8 +228,7 @@ function _html(data) {
     `<div class="cb-caption">Your own per-champion ` +
     `${_esc(_mode.toUpperCase())} baselines (median, with the p25-p75 spread). ` +
     `Descriptive personal-corpus - your own stat distribution, not a meta ` +
-    `winrate. Each cell pairs with its Games sample; champions under ${minG} ` +
-    `games are hidden (too thin to trust).</div>`)
+    `winrate. Each cell pairs with its Games sample${hidden}</div>`)
   );
 }
 
@@ -243,7 +289,10 @@ function _swap(mount, html) {
 function _paint(data) {
   const mount = document.getElementById(_MOUNT);
   if (!mount) return;
-  const sig = _mode + '|' + JSON.stringify(data && data.rows) + '|' + (data && data.n);
+  // min_games is painted in the caption, so it keys the repaint too
+  // (S144-U-421); n by JSON text, so "5" and 5 are not one signature.
+  const sig = _mode + '|' + JSON.stringify(data && data.rows) + '|' +
+    JSON.stringify(data && data.n) + '|' + JSON.stringify(data && data.min_games);
   if (sig === _sig) return;
   _sig = sig;
   _swap(mount, _html(data));
