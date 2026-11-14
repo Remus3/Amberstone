@@ -127,3 +127,7 @@ nor the overlay. Both callers now read one function,
 (`rel:int(mtime)`, sha1, 10 hex) is unchanged. Measured on Legion: 159 files,
 uncached hash median ~10.6 ms vs ~14.7 ms for the old lists, so the optional
 content-digest cache was not built. Guard: `tests/test_asset_fileset_y11.py`.
+
+## Update 2026-11-14 (S144-P-973)
+
+Three details above no longer match the tree; the decision (one shared fileset, one hash) stands. (1) The named root assets `js/dashboard.js`, `js/sim.js` and `js/ws_client.js` no longer exist (`dashboard.js` was quarantined, see CLAUDE.md Settled); the fileset is `dashboard._static.asset_fileset()` alone, and the `~30 panel files` figure is now more than sixty panel scripts under `web/js/panels/`. (2) The hash key is no longer `rel:int(mtime)`: `compute_asset_hash` keys each file on `rel:st_mtime_ns:st_size` (s144 true-audit cycle 175, F1), a file that vanishes between the walk and the stat hashes as `rel:0:0`, and a missing subtree simply contributes no rows (it is never recorded as `rel:0`). The 2 s cache is stamped with `time.monotonic()`. (3) The commits `1aba0da` and `876fd01` do not resolve in this clone (the 2026-06-21 partial filter-repo rewrite); verify the work by `asset_fileset` and `_serve_ui_version` delegating to `compute_asset_hash`. The page still polls `/api/ui-version` every 4 s from `web/js/main.js`. `tests/test_adr002_adr008_claims_s144p973.py` pins each fact.
