@@ -1,26 +1,39 @@
-# Pre-release name-scrub - HALF EXECUTED 2026-09-07
+# Pre-release name-scrub - EXECUTED 2026-09-07 (both halves), repo PUBLIC
 
-**STATUS AT WRAP: the FILE-CONTENT half is executed and pushed. The HISTORY half
-is NOT.** The rewrite ran clean in a mirror and was verified, then found one
-surviving case variant, so the rules were corrected and it must be re-run. The
-repo is still PRIVATE. Read `docs/PUBLIC_FLIP_GO_NO_GO.md` "State at wrap"
-before acting on anything below that reads as finished.
+**STATUS (corrected 2026-11-14): BOTH halves are executed and the repository is
+PUBLIC.** The file-content half ran and was pushed. The history half ran in a
+fresh mirror against the corrected rules, passed its acceptance sweep, and was
+published to a recreated repository the same day. The "HALF EXECUTED ... repo
+still PRIVATE" status this file carried between the mirror run and the publish
+described a state that ended on 2026-09-07. The measured account is
+`docs/PUBLIC_FLIP_GO_NO_GO.md` (the VERDICT line at its top, then "What was
+published" and "Final sweep, fully accounted"); the plan below is the record of
+what was scrubbed and why, not a to-do list. Re-running the history rewrite is
+not pending work: a history rewrite runs only on a MAIN ORDER (CLAUDE.md,
+FLEET-COMMON item 17), and the RM-846 ruling declines a further rewrite for the
+TFT meta history.
 
 Kept generic on purpose (categories, not an enumerated name list) so this plan
 does not itself become the leak it exists to remove.
 
 ## Status
 
-**HALF EXECUTED 2026-09-07.** The file-content half ran and is pushed. The
-history half - blob content and commit messages in one `git filter-repo` pass
-alongside the path purge - ran successfully in an isolated mirror and was
-verified there, but is NOT applied to `origin`, because verification found a
-surviving case variant and the rules were corrected afterwards.
+**EXECUTED 2026-09-07, both halves.** The file-content half ran and is pushed.
+The history half - blob content and commit messages in one `git filter-repo`
+pass alongside the path purge - ran in an isolated mirror, was verified there,
+and found one surviving case variant; it was re-run against the corrected rules
+from a fresh mirror, whose acceptance sweep failed again on two further defects
+(one in the verifier's pattern, one in the rename table) before a final
+corrected run passed and was published.
+Probed 2026-11-14, `gh repo view --json visibility` reads PUBLIC.
 
-**This paragraph previously read "EXECUTED ... Both halves ran", which was
-false when written.** It described the intended end state rather than the
-measured one. Same defect as the status line it corrects below, one revision
-later - which is why the rule is to write status from a probe, not from a plan.
+**This paragraph has been wrong twice, in opposite directions, and both are kept
+as the record.** It first read "EXECUTED ... Both halves ran", which was false
+when written: it described the intended end state rather than the measured one.
+It was then corrected to "HALF EXECUTED", which was true that day and went stale
+when the publish landed. Same defect each time - status written from a plan or a
+past probe instead of a present one - which is why the rule is to write status
+from a probe, and why a test now pins the claims above against the tree.
 
 **The pre-execution status line here was wrong on both halves and is corrected
 below, because the error is the reusable part.** It claimed the competitor
