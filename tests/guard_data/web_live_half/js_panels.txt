@@ -45,7 +45,7 @@ bedaa1d91e30f1a8ac136dbb4fd83b36fc2bd46935702c4255434e3ec550f5da  web/js/panels/
 
 311237ce9ae6cd5f206c280c477f05a2c7bf8ff8ac6a55cc3a27489ba500b22e  web/js/panels/ds_shaper.js
 
-8c5d4f304ed9f1c2adf4dbb622626fc655d1ea2ac121e6bf64cc1ea140635caa  web/js/panels/ds_skill_order.js
+0466e289f5272168c053e16d20108582a3f5b94298cd01ce6b72f26899612b62  web/js/panels/ds_skill_order.js
 
 2cb4c7e245b3ddd98aac7a85e243bb89eeab1b1ef3af1245bf85dafa804a2342  web/js/panels/ds_statcheck.js
 
