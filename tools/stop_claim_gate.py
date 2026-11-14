@@ -5341,7 +5341,21 @@ def _statement_bodies(statement):
     matching close (unless _CUT_BODIES is off), each once. The S144-Q-262
     bodies come LAST, so every body read before is still read, in the same
     order. S144-Q-270: after them (also only with _CUT_BODIES on), each
-    later prefix assignment's (_later_bodies)."""
+    later prefix assignment's (_later_bodies).
+
+    S144-Q-278 (decided, kept): the UNCUT body of a substitution that
+    closes before the statement ends (`r=$(echo $F) git status` reads
+    `echo $F) git status`) is not one command, but it is still read. It is
+    the only body the base walk of _bypass_targets_walk reads (the walk
+    before S144-Q-262, kept whole as the prefix), and replacing it by the
+    cut turns a fail-closed [None] answer into a miss (`r=$(echo a ; sudo
+    -u git git -C <rc> commit -n) y` behind another statement). Its cost
+    is an over-count: the outer words are glued onto the body's last
+    command (`r=$(git -C <rc> commit -m x) true -n` counts at RC; filed
+    S144-Q-279) and the walks after the base read it again (a duplicate
+    target only; _bypass_hits_rc reads any()). Reverses if: the cut walk
+    alone keeps those answers fail closed (tests/test_stop_claim_gate_
+    uncut_body_kept_s144q278.py)."""
     bodies = _assignment_commands(statement)
     subs, pipes = _ps_condition_scan(statement)
     cuts = (_assignment_cut_commands(statement) + _later_bodies(statement)
