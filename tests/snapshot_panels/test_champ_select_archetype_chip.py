@@ -15,6 +15,7 @@ spike_curve panel-test idiom.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -64,9 +65,15 @@ def test_chip_reuses_existing_badge_tints_no_orphan_css():
     # The chip only uses tint classes that already exist, so it needs zero new
     # CSS and introduces zero new UI-audit surface.
     css = _read(CS_VIEW_CSS)
-    for tint in ("crit", "ap", "tank", "lethality", "support", "default"):
+    for tint in ("onhit", "crit", "ap", "tank", "lethality", "support", "default"):
         assert f".csv-build-badge-{tint}" in css, f"missing tint .csv-build-badge-{tint}"
     assert ".csv-build-badge {" in css, "base pill rule (shape/font tokens) missing"
+    # Derived, not restated: every tint class the chip module can emit has a
+    # rule, so a new map entry can never ship an unstyled (orphan) class.
+    emitted = set(re.findall(r"csv-build-badge-[a-z]+", _read(CHIP_JS)))
+    assert emitted, "pattern found no tint classes in the chip module"
+    missing = sorted(t for t in emitted if not re.search(rf"\.{t}\s*\{{", css))
+    assert not missing, f"chip emits tint classes with no CSS rule: {missing}"
 
 
 def test_new_files_are_ascii():
