@@ -89,11 +89,12 @@ def _jsonable(value: object, depth: int = 0, seen: frozenset = frozenset()):
     """A detached strict-JSON copy of ``value``; what JSON cannot carry is None.
 
     None / bool / str pass; an int passes inside the signed 64-bit range; a
-    float passes only when finite (a str, int or float subclass reads as its
-    plain value, never through an override). A dict keeps its str keys; a list
-    or tuple becomes a list. An out-of-range int (JSON cannot always render
-    one, and no reader holds one exactly), a non-finite float, a cycle, a nest
-    past _MAX_DEPTH and every other type become None."""
+    float passes only when finite. A dict keeps its str keys; a list or tuple
+    becomes a list. A subclass of any of these is read by its stored value or
+    content through the base type, never through an override. An
+    out-of-range int (JSON cannot always render one, and no reader holds one
+    exactly), a non-finite float, a cycle, a nest past _MAX_DEPTH and every
+    other type become None."""
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, str):
@@ -108,10 +109,11 @@ def _jsonable(value: object, depth: int = 0, seen: frozenset = frozenset()):
     if isinstance(value, dict):
         inner = seen | {id(value)}
         return {str.__str__(k): _jsonable(v, depth + 1, inner)
-                for k, v in value.items() if isinstance(k, str)}
+                for k, v in dict.items(value) if isinstance(k, str)}
     if isinstance(value, (list, tuple)):
         inner = seen | {id(value)}
-        return [_jsonable(v, depth + 1, inner) for v in value]
+        base = list if isinstance(value, list) else tuple
+        return [_jsonable(v, depth + 1, inner) for v in base.__iter__(value)]
     return None
 
 

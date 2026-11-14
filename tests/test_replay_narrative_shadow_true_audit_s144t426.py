@@ -177,6 +177,35 @@ def test_f4_a_pathologically_deep_nest_does_not_lose_the_row(tmp_path):
     assert row["grade"]["role"] == "MID"
 
 
+def test_f4_container_subclasses_are_read_by_their_stored_content(tmp_path):
+    """S144-T-1490: a dict / list / tuple subclass whose items() or __iter__
+    raises (or lies) is read through the base type, like the scalar branches,
+    so it costs nothing instead of the whole row."""
+    class _BadDict(dict):
+        def items(self):
+            raise RuntimeError("override")
+
+        def __iter__(self):
+            raise RuntimeError("override")
+
+    class _BadList(list):
+        def __iter__(self):
+            raise RuntimeError("override")
+
+    class _LyingTuple(tuple):
+        def __iter__(self):
+            return iter(("lie",))
+
+    target = tmp_path / "s.jsonl"
+    narr = _narr(grade=_BadDict(role="MID", inner=_BadDict(k=1)),
+                 lessons=_BadList(["a", _LyingTuple(("b", "c"))]))
+    assert _log("NA1_1", narr, native=_BadDict(take="x"), path=target) is not None
+    (row,) = _strict_rows(target)
+    assert row["grade"] == {"role": "MID", "inner": {"k": 1}}
+    assert row["lessons"] == ["a", ["b", "c"]]
+    assert row["native"] == {"take": "x"}
+
+
 def test_f4_out_of_range_int_is_null_not_a_lost_row(tmp_path):
     target = tmp_path / "s.jsonl"
     huge = 10 ** 5000  # json.dumps cannot render this many digits
