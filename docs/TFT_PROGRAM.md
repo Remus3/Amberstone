@@ -101,7 +101,8 @@ Measured facts (sources cited; the recorder dir is gitignored):
    telemetry lines: parse by allowlist only.
 5. **Frames:** 2560x1440 native; the recorder kept 80 game frames at 1280x720
    (`ops/runtime/tft_qa/20261025-070350/frames/game_*.jpg`; vision relay downscale
-   `vision_server/_frame.py:71`). HUD inventory read off those frames is section 1.4.
+   `vision_server/_frame.py` `_SELF_GRAB_MAX_WIDTH`). HUD inventory read off those frames
+   is section 1.4.
    Observed occluders: collapsed shop, the unit inspect panel covering the scoreboard,
    a third-party media widget top-left.
 6. **OCR feasibility probe** (Tesseract 5.4, psm 7, digit whitelist, 4x upscale +
@@ -750,8 +751,9 @@ gitignored `hud_labels_s136_t16.csv`.
   untouched (append-only, not swept); the correction is recorded here only.
 - **Hard floor.**
   - Allowed inputs: screen pixels taken by OS desktop capture of the composited screen
-    (today GDI BitBlt, `vision_server/_frame.py:234`; the same class of capture as OBS or
-    Discord screen share), Riot's public APIs, and passive LCU GETs.
+    (today GDI BitBlt, `ImageGrab.grab()` in `vision_server/_frame.py`
+    `_fetch_frame_direct`; the same class of capture as OBS or Discord screen share),
+    Riot's public APIs, and passive LCU GETs.
   - Allowed only as cross-checks and test oracles, never as a dependency of the reader:
     the client's own passive files, which are already in use (`TFTEoGStats.json` and
     `TFT.log`, section 0 items 2 and 4).
@@ -821,8 +823,9 @@ gitignored `hud_labels_s136_t16.csv`.
 The chain from a HUD change to `/api/state` today:
 
 1. **Grab on demand.** A frame is grabbed only when the cached one is older than 1.0 s
-   (`vision_server/_frame.py:69`, `:482`). It is then downscaled to 1280 wide (`:71`),
-   JPEG-encoded at quality 85 (`:72`), sent as base64 over `:8889`, and decoded.
+   (`vision_server/_frame.py` `_SELF_GRAB_STALE_S`, read in `get_latest_frame`). It is then
+   downscaled to 1280 wide (`_SELF_GRAB_MAX_WIDTH`), JPEG-encoded at quality 85
+   (`_SELF_GRAB_JPEG_QUALITY`), sent as base64 over `:8889`, and decoded.
 2. **OCR thread.** The thread sleeps 2.0 s between reads (`TftStateReader._ocr_loop`,
    `tft/tft_state_reader.py:277`).
    Each Tesseract call costs about 137 ms.
@@ -865,9 +868,22 @@ The chain from a HUD change to `/api/state` today:
 - **Capture.** Each tick grabs only the named regions of interest (ROIs) at native
   resolution with ctypes GDI BitBlt (no new dependency): the stage bar, the HUD bar
   (level / XP / odds / gold / streak), the scoreboard column, the shop strip and the bench
-  row.
+  row. The ROIs are cut from the game's client rect, never from the screen: the live
+  TFT client was measured windowed (S7, LEDGER 2088), and a box scaled to the screen
+  reads the desktop. `core/game_window.py` is the locator: `find_game_window()` gives
+  the client and screen rects in physical pixels (foreground game window first), and
+  `plan_crop(client, screen)` gives the mode (`fullscreen` or `windowed`). Each ROI
+  rect is the client origin plus `profile.box(name, (client_w, client_h))`; a part past
+  a screen edge is clipped and padded, never shifted. When `find_game_window` or
+  `plan_crop` returns None the tick grabs nothing and records why. The reader imports the locator from `core`, never
+  from `vision_server` (that package's `__init__` loads the whole `:8889` server), and
+  uses the module's `_DPI_PER_MONITOR_AWARE_V2`, not a second DPI literal.
 - **Gates.** The same foreground and locked-desktop rules apply as in
-  `vision_server/_frame.py:104` and the lock check.
+  `vision_server/_frame.py`: the foreground gate `_gdi_gate` with its
+  `_FOREGROUND_GRACE_S` grace window, and the lock check
+  `core/screen_grab.input_desktop_locked`. The suite stubs the HUD locator seam to None,
+  as the autouse fixture `no_live_game_window` in `tests/conftest.py` does for the
+  self-grab's `_game_window` seam, so no suite run reads the live desktop.
 - **Change detection.** An 8 Hz tick takes a cheap 8x-downsampled hash per ROI. A ROI is
   classified only when its hash changed, and the result goes straight to an in-memory
   `tft_hud` block with its capture timestamp.
@@ -1037,9 +1053,9 @@ synthetic glyphs and synthetic event scripts.
 
 | Id | One-line acceptance | Files | Gate | Deps |
 |---|---|---|---|---|
-| TFT-HUD-00 | Replay harness prints per-field accuracy / coverage / lag and reproduces 10.2's OCR numbers within 1 point on both s136 runs; s136 labels imported as scrubbed TFT-06-schema fixtures (numbers and frame file names only); a native ROI corpus recorder (foreground-gated, no console window); skips cleanly without frames | `tools/tft_hud_replay.py`, `tools/tft_hud_capture.py`, `tests/test_tft_hud_replay.py`, `tests/fixtures/tft_cv/labels_20261025-153652.json`, `tests/fixtures/tft_cv/labels_20261025-162857.json` | OFFLINE (recorder: LIVE) | none |
+| TFT-HUD-00 | Replay harness prints per-field accuracy / coverage / lag and reproduces 10.2's OCR numbers within 1 point on both s136 runs; s136 labels imported as scrubbed TFT-06-schema fixtures (numbers and frame file names only); a native ROI corpus recorder (foreground-gated, no console window); skips cleanly without frames | `tools/tft_hud_replay.py`, `tools/tft_hud_capture.py`, `core/game_window.py` (read only: the recorder writes the client rect and `plan_crop` mode beside each ROI), `tests/test_tft_hud_replay.py`, `tests/fixtures/tft_cv/labels_20261025-153652.json`, `tests/fixtures/tft_cv/labels_20261025-162857.json` | OFFLINE (recorder: LIVE) | none |
 | TFT-HUD-01 | HUD scalars leave the coach file: an in-memory `tft_hud` block (value, conf, src, capture ts) attached to `/api/state` AFTER the cached build and pushed on change over the state stream. A failing test first proves the 55-vs-92 stale `health` case, then `coach.health` equals the fresher HP; replaying the s136 OCR log gives OCR to `/api/state.tft_hud` p95 <= 250 ms (fake clock); no LLM call on the path (guard) | `tft/hud/__init__.py`, `tft/hud/publish.py`, `core/tft_worker.py`, `dashboard/routes_state.py`, `dashboard/_state_builder.py`, `tests/test_tft_hud_publish.py` | OFFLINE | none |
-| TFT-HUD-02 | ROI capture + 8 Hz change-detect loop at native resolution, in-process, foreground and lock gated; LIVE: all-ROI grab p95 <= 25 ms, loop CPU <= 5% of one core (median), 0 grabs while TFT is not foreground; if the budget fails it drops to 4 Hz and records why | `tft/hud/capture.py`, `tft/hud/loop.py`, `tests/test_tft_hud_capture.py` | OFFLINE build, LIVE timing | HUD-01 |
+| TFT-HUD-02 | ROI capture + 8 Hz change-detect loop at native resolution, in-process, foreground and lock gated; LIVE: all-ROI grab p95 <= 25 ms, loop CPU <= 5% of one core (median), 0 grabs while TFT is not foreground; if the budget fails it drops to 4 Hz and records why | `tft/hud/capture.py`, `tft/hud/loop.py`, `core/game_window.py` (the client-rect locator, 10.5 Capture), `tests/test_tft_hud_capture.py` | OFFLINE build, LIVE timing | HUD-01 |
 | TFT-HUD-03 | Calibration tool builds the glyph classes `0-9 - / %` (at least 5 exemplars each) from the labelled frames into gitignored `data/tft/templates/<profile>/` with a sha256 index; held-out half >= 99.5% exact; guard: nothing under `data/tft/` is in the git index | `tools/tft_hud_calibrate.py`, `tft/hud/templates.py`, `tests/test_tft_hud_templates.py` | OFFLINE | HUD-00 |
 | TFT-HUD-04 | Template digit reader: gold, level, XP, stage (incl. stage 1), streak count, timer, odds each >= 99.5% exact on the 199 s136 frames + the 47 TFT-06 frames where visible; 0 values on hidden panels; <= 2 ms per field; no Tesseract call for these fields | `tft/hud/digits.py`, `config/tft_regions/2560x1440.json`, `tests/test_tft_hud_digits.py` | OFFLINE | HUD-03 |
 | TFT-HUD-05 | Scoreboard: local row found in any of 8 slots; own HP >= 99% exact on the 65 HP-labelled s136 frames (today 2/65); every row equals the EoG value at each rewrite >= 99%; LIVE: own HP in `tft_hud` <= 250 ms after the on-screen change (p95) | `tft/hud/scoreboard.py`, `config/tft_regions/2560x1440.json`, `tests/test_tft_hud_scoreboard.py` | OFFLINE, LIVE lag | HUD-03, HUD-04 (region file) |
