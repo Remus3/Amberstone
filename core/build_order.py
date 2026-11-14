@@ -176,10 +176,10 @@ _BOOTS_NAMES: dict[str, str] = {
 # they are never a _selection_ target.
 #
 # The :func:`_select_boots` SR-branch that applied this upgrade is also removed;
-# the ``if mode_up in _SR_MODES`` block is now a commented-out record of the
-# original tier-2 -> tier-3 mapping (preserved for patch-history reference).
-# Retention guard: if any caller still references _BOOTS_SR_UPGRADE, it will
-# get a dict and won't NameError - but it will find every tier-2 maps to itself.
+# only its docstring note and a tombstone comment remain there. The entries
+# commented out below record the original tier-2 -> tier-3 mapping (history).
+# Retention guard: a caller that still names _BOOTS_SR_UPGRADE gets an empty
+# dict (no NameError), so ``.get(t2, t2)`` keeps every tier-2 boot as itself.
 _BOOTS_SR_UPGRADE: dict[str, str] = {
     # "3006": "3172",  # Berserker's Greaves -> Gunmetal Greaves           (removed)
     # "3008": "3168",  # Gluttonous Greaves  -> Immortal Path              (removed)
@@ -190,8 +190,8 @@ _BOOTS_SR_UPGRADE: dict[str, str] = {
     # "3111": "3173",  # Mercury's Treads    -> Chainlaced Crushers        (removed)
     # "3158": "3171",  # Ionian Boots        -> Crimson Lucidity           (removed)
 }
-# Mode strings treated as Summoner's Rift. Read by no code since the SR
-# tier-3 boots upgrade was removed (2026-07-08; S144-Q-257): kept with it.
+# Mode strings the removed SR tier-3 boots upgrade applied to. Read by no code
+# since 2026-07-08; kept beside _BOOTS_SR_UPGRADE as its record (S144-Q-258).
 _SR_MODES: frozenset = frozenset({"SR", "CLASSIC"})
 # Arena (map 30) tier-2 boots mirror. The 3xxx tier-2 boots are map30=False
 # (illegal on the Arena map); Arena uses the 22-prefixed mirror ids (DDragon

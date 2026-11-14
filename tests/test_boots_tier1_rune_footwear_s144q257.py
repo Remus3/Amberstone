@@ -2,7 +2,7 @@
 
 Slightly Magical Footwear (2422) is what the Magical Footwear rune grants.
 In the catalog it is a tier-1 boot: tagged Boots, no ``from``, and its
-``into`` is gold-bought tier-2 boots, as for Boots (1001). Two
+``into`` is tier-2 boots (most gold-bought), as for Boots (1001). Two
 tier-1 lists named only 1001 / "Boots":
 
 - ``item_advisor.boots_phase`` read a Slightly Magical Footwear holder as

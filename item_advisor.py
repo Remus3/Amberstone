@@ -510,9 +510,9 @@ _BOOT_UPGRADES = {
     "Synchronized Souls":       "Forever Forward",
 }
 
-# Tier-1 boots: no recipe, and their next rung is a gold-bought tier-2 boot.
-# Slightly Magical Footwear is the Magical Footwear rune's grant and, like
-# Boots, builds into gold-bought tier-2 boots (S144-Q-257). Pinned against
+# Tier-1 boots: no recipe; next rung a tier-2 boot (most gold-bought; 3010 and
+# 3117 are not purchasable). Slightly Magical Footwear, the Magical Footwear
+# rune's grant, builds into tier-2 boots like Boots (S144-Q-257). Pinned against
 # the patch catalog by tests/test_boots_tier1_rune_footwear_s144q257.py.
 _TIER1_BOOTS = ("Boots", "Slightly Magical Footwear")
 
