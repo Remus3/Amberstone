@@ -1,1 +1,3 @@
-node_modules\n__pycache__\n*.pyc
+node_modules/
+__pycache__/
+*.pyc
