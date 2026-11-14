@@ -168,7 +168,13 @@ def _serve_user_builds_post(h, payload) -> None:
             if not build_id or not isinstance(patch, dict):
                 h._send(400, b'{"error":"id + patch required"}', "application/json")
                 return
-            ok = update(champion, build_id, patch)
+            try:
+                ok = update(champion, build_id, patch)
+            except ValueError as exc:
+                # S144-R-31 (a3): a blank or non-string patch label is the
+                # same RC-authored 400 the add branch answers.
+                _send_validation_error(h, exc, "api/sr-draft/user-builds update")
+                return
             if not ok:
                 h._send(404, b'{"error":"build not found"}', "application/json")
                 return

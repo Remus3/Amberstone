@@ -121,6 +121,18 @@ class BuildValidationError(ValueError):
         self.public_message = public_message
 
 
+def _require_label(value: Any) -> None:
+    """Refuse a label that is not a non-blank string.
+
+    S144-R-31 (a3): `add()` checked this but `update()` did not, so a patch of
+    `{"label": ""}` blanked a stored build's label. `add()` also read the label
+    as `(value or "").strip()`, which raised AttributeError (a 500 at the
+    route) on a truthy non-string. Both paths now share this one check.
+    """
+    if not isinstance(value, str) or not value.strip():
+        raise BuildValidationError("build.label required")
+
+
 # Module-level cache + lock. ThreadingHTTPServer serves multiple GETs
 # concurrently; the write path serializes via _STORE_LOCK.
 #
@@ -167,9 +179,7 @@ def add(champion: str, build: dict[str, Any]) -> str:
             f"champion name too long (max {MAX_CHAMPION_LEN})")
     if not isinstance(build, dict):
         raise BuildValidationError("build must be a dict")
-    label = (build.get("label") or "").strip()
-    if not label:
-        raise BuildValidationError("build.label required")
+    _require_label(build.get("label"))
 
     now = int(time.time())
 
@@ -197,9 +207,13 @@ def add(champion: str, build: dict[str, Any]) -> str:
 def update(champion: str, build_id: str, patch: dict[str, Any]) -> bool:
     """Merge `patch` fields into the build with `build_id`. Returns
     True if the build existed and was updated. The id, created_at,
-    and mode fields are immutable; updated_at is bumped automatically."""
+    and mode fields are immutable; updated_at is bumped automatically.
+    Raises BuildValidationError when the patch carries a `label` that is
+    not a non-blank string (a patch without `label` keeps the stored one)."""
     if not champion or not build_id or not isinstance(patch, dict):
         return False
+    if "label" in patch:
+        _require_label(patch["label"])
     now = int(time.time())
     with _STORE_LOCK:
         # W7: private copy - a failed _save must not leave the edit in memory.
