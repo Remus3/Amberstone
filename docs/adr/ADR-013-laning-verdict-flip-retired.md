@@ -287,3 +287,13 @@ question than this one and needs its own ADR.
   `finding: verdict_carries_signal` and says so in plain text if the world has
   changed, and `finding: label_not_learnable` if the ground-truth proxy has
   rotted. Attach that artifact to the re-open.
+
+## Update 2026-11-14 (S144-P-976)
+
+Read against the tree on 2026-11-14. The decision, the measurements and the guard are unchanged; the figures above are dated 2026-08-06 records and are not re-measured here. Four statements about the tree have drifted. `tests/test_adr012_adr013_claims_s144p976.py` pins each fact below.
+
+- **The patch gap is wider than "two patches".** The measurement condition names `_served_patch 16.13.1` against `_requested_patch 16.15.1`. No newer table has been generated since: `_latest_available_patch` still returns `16.13.1` for `sr`, `aram` and `arena`, while the live Daemon Slayer patch (`data/daemon_slayer/current.txt`) has moved to `16.22.1`. The fallback therefore serves tables nine patches old. Nothing in the finding changes (a regen has no headroom to recover, per the section above), but a re-measurement must read `_served_patch` rather than assume 16.13.1. The shipped files are still schema `laning_scenarios/v3`, still Git-LFS (`.gitattributes`), still about 66 MB each.
+- **"Zero `hz_choice_shadow` references in either replay tool" is now one reference.** `tools/replay_laning_verdict_validate.py` carries a single prose caveat naming `data/hz_choice_shadow.jsonl`, added with the decision text. The point of the claim holds: none of the three tools (`replay_laning_verdict_validate`, `replay_matchup_validate`, `laning_verdict_information_probe`) imports `core.hz_choice_shadow` or opens `SHADOW_PATH`.
+- **Who writes the shadow file.** `dashboard/_deterministic_coaching.shadow_log_precomputed_choices` lazily imports and calls `core.hz_choice_shadow.log_precomputed_choices`, which owns `SHADOW_PATH` (`data/hz_choice_shadow.jsonl`). The Decision's phrase "the shadow logging keeps writing" is true of that pair, not of the dashboard function alone.
+- **Only two modules import the precompute, and only one takes the verdict API.** AST-read, the non-test application modules importing `core.precomputed_laning_coach` are `core/laning_verdicts.py` (the single name `laning_trigger`) and `dashboard/_deterministic_coaching.py` (the shadow logger, lazily). `core/hz_choice_shadow.py` and `core/laning_cv_overrides.py` name the module in docstrings only. `RC_LANING_CV_SERVED` is still read with a default of off.
+- **Row status, not pinned:** the Decision says RM-158 and RM-172 are "both open against these tables". ROADMAP records RM-158's data half as closed 2026-08-06 with only the table regen deferred; read its row before citing it as open.

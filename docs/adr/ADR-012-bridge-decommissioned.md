@@ -42,3 +42,13 @@ Full removal of the bridge and the lessons cross-project sync subsystem.
 - Escalation is local-only (an operator-read file), not a cross-machine ping.
 - Do NOT re-pitch a bridge or a lessons-sync subsystem. ADR-004 is superseded;
   this is a deliberate, operator-directed removal.
+
+## Update 2026-11-14 (S144-P-976)
+
+Read against the tree on 2026-11-14. The decision stands and every deletion the Decision lists is still true; this Update adds what the record left implicit. `tests/test_adr012_adr013_claims_s144p976.py` pins each fact below.
+
+- **The deletion holds by family, not just by list.** No tracked file matches `core/bridge*`, `core/lessons_*`, `tools/bridge_*`, `tools/lessons_*`, `dashboard/routes_bridge*`, `dashboard/routes_health_peer.py`, `dashboard/routes_lessons.py` or `dashboard/_bridge_log.py`, and `docs/BRIDGE.md` and `ops/RC-BridgeWatcher.xml` are absent. `tests/test_bridge_decommissioned_oq2.py` guards a named path list; the family check also covers the lessons half, which that list does not name.
+- **The first sweep missed residue.** The OQ2 completeness sweep (2026-07-01) removed the `BridgeMetrics` Prometheus namespace, a panel-codegen import and an inert peer-health tooltip render. The sweep is recorded in that test, not in this ADR.
+- **Escalation is local-only, as Decision 3 says.** `tools/ci_watchdog.py` writes `ops/runtime/ci_watchdog/ESCALATION.md` (its `ESCALATION` constant). `tools/upstream_drift_check.py` still carries the NAMES `send_bridge_note` and `--bridge-note`, kept as a deprecated no-op that logs locally; it imports nothing from a bridge module.
+- **`/api/champions` lives in `dashboard/routes_champions.py`** and is registered through `dashboard/_dispatch.py`. The team-context POST is documented as having no auth in `dashboard/routes_team_context.py`.
+- **Not pinned:** the "~67 modules" count, the removal of the four scheduled tasks, and the memory-topic sweep. None can be read from the tree.
