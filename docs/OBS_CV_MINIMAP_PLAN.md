@@ -7,17 +7,55 @@ champion identity. ASCII-only, name-scrubbed (competitor techniques referenced
 generically). Nothing here ships blind headless - every coach-serving flip is
 live-gated (a wrong deterministic read is worse than an LLM call; do-not-flip-blind).
 
+## Status (re-read against the tree 2026-11-14, S144-P-946)
+
+The page is a dated plan (2026-07-05, two rows corrected 2026-07-28), not a description of the tree. Since it was
+written much of it was built behind default-OFF flags, so its "current state" and "real gaps" read backwards in places.
+Read against the tree:
+
+- **O1 is BUILT.** `core/obs_publisher.py` has `request_response` (awaits the `op=7` reply by request id) and
+  `grab_source_screenshot` (`GetSourceScreenshot`); section 1's "does NOT read frames" and O1's "add `_request`" are
+  history.
+- **O2 is BUILT as a default-OFF lane.** `core/obs_frame_source.py` `get_obs_frame` serves a frame the publisher keeps
+  warm; `vision_server/_frame.py` `_maybe_obs_frame` and `core/minimap_blob_detect.py` consume it when the `obs`
+  block's `frame_source` is true (template: `config/coach_settings.example.json`, `false`). The GDI BitBlt grab stays
+  the fallback. The row's ADR-011 correction still binds: the example config's `frame_source_name` default is the NAME
+  "Game Capture", not a source type, and RC does not check the source's type, so the operator's source must be a
+  Window or Display Capture one. Whether it is occlusion-proof under the live window mode is still unmeasured.
+- **O3 is PARTLY built, and not in the shape the row names.** `core/obs_recorder.py` (RM-637, ADR-016, default OFF)
+  owns `StartRecord` / `StopRecord` and never sends a `Set*` request, so `SetCurrentProgramScene` is NOT built.
+  `SaveReplayBuffer` is only a descriptor (`core/highlight_reel.py`) and a no-op hook (`core/moment_marks.py`).
+- **Minimap identity (section 4) is BUILT, default-safe.** `core/minimap_identity.py` `identify_dots` is called from
+  `core/minimap_blob_detect.py` and tags dots additively, roster-scoped (at most 16 champions). `opencv-python` is no
+  longer a "new dependency": it is pinned in `requirements.in` and imported lazily.
+- **The generic icon matcher exists but is not wired.** `core/vision_template_match.py` (rows #8 and #10's substrate)
+  is reached only by offline atlas and validator code, never by the live loop.
+- **Row #7's "ONLY cast signal" is out of date.** `core/self_cast_log.py` (RM-606) infers the player's own casts from
+  `:2999` resource deltas with no CV; the row's enemy / sweep reading is untouched.
+- **Row #3 is wired shadow-first.** `coaches/aram_coach.py` lists `ally_1_hp` .. `ally_4_hp` in both
+  `_ARAM_TIERED_FIELDS` and `_ARAM_SHADOW_FIELDS`. Rows #4 (no consumer), #8 and #9 (no region, no module), and the
+  `summ1_cd` / `recall_bar` / `self_ult` regions are not built: `data/vision_regions.json` carries none of them.
+- **Row #2 contradiction.** Row #2 is STRUCK, but the "Top 3 to ship first" and the phased roadmap still name
+  "#2 numerics" as the cheapest slice, and section 6 still wires "the numerics". The strike wins: nothing here asks for numerics OCR.
+- **Cites fixed this pass:** `dashboard/server.py` and `dashboard/_state_builder.py` line ranges, the ADR-011 line
+  range and three `history_notes.md` line numbers (the file grew; one of them landed on a blank line) are now named by
+  symbol or quoted text, and `screen_agent.py` is `tools/screen_agent.py`.
+
+Pinned by `tests/test_obs_cv_minimap_plan_doc_claims_s144p946.py`.
+
+---
+
 ## 1. Current state (verified, cited) - two assumptions corrected
 
 - **OBS is ALREADY integrated (text-push only).** `core/obs_publisher.py` is a complete
   OBS-WebSocket v5 client: Hello/Identify/Identified handshake with SHA256 auth, backoff
   reconnect, recv-queue drain (keepalive-flap fix), AppLoop-or-thread run path. Wired at
-  `dashboard/server.py:247-248` (`get_publisher().start_background()`), config-gated by
+  `dashboard/server.py` (the `get_publisher().start_background()` call in its startup block), config-gated by
   `config/coach_settings.json` -> `obs.enabled` (default false, port 4455). `websockets`
   is already in `requirements.txt` - NO new dependency for any OBS work. Its ONLY current
   capability is pushing a one-line RC-state string to a Text (GDI+) source (`_render_state`).
-  It does NOT read frames, control scenes, or manage recording. So OBS work = EXTEND this
-  foundation, not build from scratch.
+  As written 2026-07-05 it did NOT read frames, control scenes, or manage recording (SUPERSEDED: frame
+  grab and recording are built, see Status). So OBS work = EXTEND this foundation, not build from scratch.
 - **Deterministic-CV primitives are ALREADY built, mostly UNWIRED.** `core/vision_tesseract.py`
   already implements `_bar_fill_pct` (green/blue/red column fill %), `_ally_ults_strip` (4-slot
   ult-ready bools), `_ult_pct` (circular cooldown-sweep 0-100), `_ocr_cooldown` (spell/summ CD
@@ -35,7 +73,7 @@ live-gated (a wrong deterministic read is worse than an LLM call; do-not-flip-bl
   square at design px), `core/minimap_blob_detect.py` (saturation-gated team-color blob
   centroids, pure-numpy by deliberate design, NO opencv), native ~416px grab
   (`RC_ZOI_NATIVE_GRAB` default ON), `core/zoi_influence.py` (dots -> bubbles/map-control).
-  Wired at `dashboard/_state_builder.py:454-480` (sr/aram gated, TTL-cached, fail-soft).
+  Wired in `dashboard/_state_builder.py` (the `minimap_dots` block; sr/aram gated, TTL-cached, fail-soft).
 - **Runtime baseline:** DWM/GDI BitBlt + PIL ImageGrab capture (Vanguard-safe, no DXGI /
   injection). **STALE, corrected 2026-07-28: opencv IS installed** - `cv2` 5.0.0 and `scipy`
   both import in the Python314 runtime; what is genuinely ABSENT is `onnxruntime` and `torch`,
@@ -59,7 +97,7 @@ Vanguard-irrelevant throughout.
 - **O2 - frame-source swap into `:8889` (1-2 sessions).** **CORRECTED 2026-07-28 - this row
   named a BANNED mechanism and contradicted RC's own ADR.** OBS **Game** Capture is the source
   that injects `graphics-hook64.dll` into the game, which is exactly the technique Vanguard
-  bars - and `docs/adr/ADR-011-one-pc-consolidation.md:43-44` already decided this
+  bars - and `docs/adr/ADR-011-one-pc-consolidation.md` (decision 4) already decided this
   ("OBS records locally on Legion via Display Capture (WGC), not Game Capture (hook injection
   trips Vanguard)"). The occlusion-proof property is real but it belongs to **Window / Display
   Capture (the WGC-backed sources)**, not Game Capture. The conclusion this row wanted stands;
@@ -67,10 +105,13 @@ Vanguard-irrelevant throughout.
   directly** (e.g. `windows-capture`, MIT) and skip OBS for frames entirely - going through
   OBS buys nothing once the source has to be the WGC one anyway. **Blocking prerequisite,
   measured 2026-07-28:** `game.cfg` reads `WindowMode=2` at 2560x1440, and RC's own history
-  records that value as three different things (Windowed at `history_notes.md:15826`,
-  borderless at `:16484`, EXCLUSIVE fullscreen at `:21044`). The `:21044` incident - an
-  always-on-top overlay occluded in-game - is the strongest evidence it means exclusive
-  fullscreen, under which Microsoft does not guarantee WGC. Confirm the in-client Window Mode
+  records that value as three different things in `docs/history_notes.md` (Windowed, in
+  the "Re-verify the Window-Mode dropdown **in-client**" entry; borderless, in the "Verified
+  `WindowMode=2` (borderless)" entry; EXCLUSIVE fullscreen, in the "SIDE-NOTE (operator report
+  this session)" entry). The EXCLUSIVE incident - an always-on-top overlay occluded in-game - is
+  the strongest evidence it means exclusive fullscreen, under which Microsoft does not
+  guarantee WGC; a later entry there ("OVERLAY FIX") says the separate "overlay stays on the
+  dashboard" symptom was a view-router stall, not occlusion. Confirm the in-client Window Mode
   dropdown before building on this row. Original text follows: OBS Game Capture is
   OCCLUSION-PROOF (captures the game surface even when the RC overlay sits on top) - RC gets
   the per-window Windows.Graphics.Capture technique for free via OBS instead of vendoring a
@@ -78,7 +119,7 @@ Vanguard-irrelevant throughout.
   Add an alternate frame provider in `vision_server/_frame.py` / `_relay.py` that pulls
   `GetSourceScreenshot` when `obs.frame_source=true`, so `modes/shared_vision._capture_screen`
   (`:8889/latest-frame`) transparently gets OBS frames. Reuses the token-gated `:8889` cache,
-  one config flag, no extra process. Today's `screen_agent.py` GDI grab is full-desktop BitBlt
+  one config flag, no extra process. Today's GDI grab (`vision_server/_frame.py`, `tools/screen_agent.py`) is full-desktop BitBlt
   (grabs whatever is on screen incl the overlay); the OBS path is source-scoped + occlusion-proof.
   Keep the GDI grab as fallback.
 - **O3 - scene/source + replay control (1 session, optional).** Wrap `SetCurrentProgramScene`,
@@ -112,7 +153,7 @@ auto-serves OCR and escalates only misses. #7-10 need new small modules (a state
 tracker for casts; template-match for objective/recall/item). Per-champ templates are needed
 only for minimap identity (section 4) and item-completion (#10); everything else is generic
 bar-fill/OCR, resolution-scaled + champ-agnostic. Top 3 to ship first: #2 (numerics, pure
-wiring), #3 (ally HP, built + unconsumed), #4 (summoner CDs, highest tactical value, no current
+wiring - STRUCK, see Status), #3 (ally HP, built + unconsumed), #4 (summoner CDs, highest tactical value, no current
 source).
 
 ## 4. Minimap identity plan (presence -> champion identity)
@@ -142,7 +183,7 @@ source).
 | Capability | New dep | Vanguard | Effort | Risk |
 |---|---|---|---|---|
 | O1 OBS req/resp + screenshot | none (websockets present) | N/A (talks to OBS) | 1 sess | Low |
-| O2 OBS frame -> :8889 | none | **BANNED as written** - Game Capture injects a graphics hook (ADR-011:43). Use WGC Window/Display Capture, or `windows-capture` (MIT) direct | 1-2 sess | Low-Med |
+| O2 OBS frame -> :8889 | none | **BANNED as written** - Game Capture injects a graphics hook (ADR-011 decision 4). Use WGC Window/Display Capture, or `windows-capture` (MIT) direct | 1-2 sess | Low-Med |
 | O3 OBS scene/replay ctrl | none | N/A | 1 sess | Low |
 | CV wiring #1-6 (built parsers) | none (pytesseract present) | Safe (captured pixels) | 1-2 sess | Low |
 | CV new modules #7-10 | none (numpy/PIL) or opencv for template ones | Safe | 2-3 sess | Med (calibration) |
