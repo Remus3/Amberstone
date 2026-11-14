@@ -22,7 +22,24 @@ answers the second question - it diffs stored Meraki values against the live
 wiki and already lists stale champions.
 
 Read-only. Writes nothing back into `data/daemon_slayer/`; the optional JSON
-report goes wherever `--json` points, defaulting under `docs/_scratch/`.
+report goes wherever `--json` points.
+
+Snapshot files are read as untrusted input (S144-T-1391..1397):
+  * A section file that is unreadable, not UTF-8, not JSON, over-nested or not
+    a JSON object is THAT section's (or build mode's) "error" entry, exactly
+    like a missing file - it never aborts the other sections. A non-dict
+    registry entry, stats block, build table or damage block reads as absent,
+    and a non-str name falls back to the id.
+  * Two damage blocks in one form may share an `attribute` (25 forms in the
+    16.22.1 snapshot, e.g. Akali E "Magic Damage" twice). The first keeps the
+    bare label and the n-th is labelled "<attribute>#<n>", so neither shadows
+    the other.
+  * `--min-pct` must be a finite number >= 0. It applies to numbers and to
+    equal-length all-numeric lists (per-rank cooldowns and ratios), judged by
+    the largest per-rank move. Anything else - text, tags, a list whose length
+    changed, a NaN or infinite value - has no percent and is always kept.
+  * A NaN (which `json.loads` accepts) equals NaN, so an unchanged NaN value
+    is not reported as a change.
 
 Usage:
     python tools/ds_patch_diff.py 16.12.1 16.14.1
@@ -34,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -70,15 +88,75 @@ def _dig(obj: dict, dotted: str) -> Any:
     return cur
 
 
-def _pct_change(old: Any, new: Any) -> Optional[float]:
-    """Percent move between two numerics, or None if not comparable."""
-    if isinstance(old, bool) or isinstance(new, bool):
-        return None
-    if not isinstance(old, (int, float)) or not isinstance(new, (int, float)):
+def _is_finite_number(value: Any) -> bool:
+    """Say whether value is a finite int / float (bool is not a number here)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return not (isinstance(value, float) and not math.isfinite(value))
+
+
+def _scalar_pct(old: Any, new: Any) -> Optional[float]:
+    if not (_is_finite_number(old) and _is_finite_number(new)):
         return None
     if old == 0:
-        return None if new == 0 else float("inf")
-    return abs((new - old) / old) * 100.0
+        return None if new == 0 else math.inf
+    try:
+        return abs((new - old) / old) * 100.0
+    except OverflowError:  # int / int too large for a float
+        return math.inf
+
+
+def _pct_change(old: Any, new: Any) -> Optional[float]:
+    """Percent move between two numerics, or None if not comparable.
+
+    Two equal-length, non-empty, all-numeric lists (per-rank values) compare
+    by their largest per-rank move. A rank that went from 0 to non-zero is an
+    infinite move; a rank equal on both sides is no move.
+    """
+    if isinstance(old, list) and isinstance(new, list):
+        if not old or len(old) != len(new):
+            return None
+        moves = []
+        for o, n in zip(old, new, strict=True):
+            if not (_is_finite_number(o) and _is_finite_number(n)):
+                return None
+            pct = _scalar_pct(o, n)
+            moves.append(0.0 if pct is None else pct)
+        return max(moves)
+    return _scalar_pct(old, new)
+
+
+def _same(old: Any, new: Any) -> bool:
+    """Say whether two JSON values are equal, counting NaN as equal to NaN.
+
+    ``json.loads`` accepts ``NaN`` and ``nan != nan``, so a plain ``!=``
+    reported an unchanged NaN as a change on every run. Anything ``==``
+    calls equal is equal, exactly as before; only an unequal pair is walked
+    for NaN, with an explicit stack, so a deeply nested value (json.loads
+    accepts thousands of levels) cannot exhaust the Python call stack.
+    """
+    try:
+        if old == new:
+            return True
+    except RecursionError:  # nesting past the C compare's own limit
+        pass
+    stack = [(old, new)]
+    while stack:
+        o, n = stack.pop()
+        if isinstance(o, float) and isinstance(n, float):
+            if not (o == n or (math.isnan(o) and math.isnan(n))):
+                return False
+        elif isinstance(o, list) and isinstance(n, list):
+            if len(o) != len(n):
+                return False
+            stack.extend(zip(o, n, strict=True))
+        elif isinstance(o, dict) and isinstance(n, dict):
+            if o.keys() != n.keys():
+                return False
+            stack.extend((o[k], n[k]) for k in o)
+        elif o != n:
+            return False
+    return True
 
 
 def _keep(old: Any, new: Any, min_pct: float) -> bool:
@@ -94,6 +172,15 @@ def _keep(old: Any, new: Any, min_pct: float) -> bool:
     return pct >= min_pct
 
 
+def _as_dict(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _name(entry: Any, fallback: str) -> str:
+    name = _as_dict(entry).get("name")
+    return name if isinstance(name, str) else fallback
+
+
 def _compare_fields(
     old: dict,
     new: dict,
@@ -105,22 +192,20 @@ def _compare_fields(
     fields: dict[str, list] = {}
     for path in scalars + lists:
         o, n = _dig(old, path), _dig(new, path)
-        if o != n and _keep(o, n, min_pct):
+        if not _same(o, n) and _keep(o, n, min_pct):
             fields[path] = [o, n]
     if stats_key:
-        o_stats = old.get(stats_key) or {}
-        n_stats = new.get(stats_key) or {}
-        if isinstance(o_stats, dict) and isinstance(n_stats, dict):
-            for stat in sorted(set(o_stats) | set(n_stats)):
-                o, n = o_stats.get(stat), n_stats.get(stat)
-                if o != n and _keep(o, n, min_pct):
-                    fields[f"{stats_key}.{stat}"] = [o, n]
+        o_stats = _as_dict(old.get(stats_key))
+        n_stats = _as_dict(new.get(stats_key))
+        for stat in sorted(set(o_stats) | set(n_stats)):
+            o, n = o_stats.get(stat), n_stats.get(stat)
+            if not _same(o, n) and _keep(o, n, min_pct):
+                fields[f"{stats_key}.{stat}"] = [o, n]
     return fields
 
 
-def _registry(blob: dict) -> dict:
-    data = blob.get("data")
-    return data if isinstance(data, dict) else {}
+def _registry(blob: Any) -> dict:
+    return _as_dict(_as_dict(blob).get("data"))
 
 
 def _diff_registry(
@@ -132,19 +217,19 @@ def _diff_registry(
 ) -> dict:
     old, new = _registry(old_blob), _registry(new_blob)
     added = [
-        {"id": k, "name": (new[k] or {}).get("name", k)}
+        {"id": k, "name": _name(new[k], k)}
         for k in sorted(set(new) - set(old))
     ]
     removed = [
-        {"id": k, "name": (old[k] or {}).get("name", k)}
+        {"id": k, "name": _name(old[k], k)}
         for k in sorted(set(old) - set(new))
     ]
     changed = []
     for k in sorted(set(old) & set(new)):
-        o, n = old[k] or {}, new[k] or {}
+        o, n = _as_dict(old[k]), _as_dict(new[k])
         fields = _compare_fields(o, n, scalars, lists, "stats", min_pct)
         if fields:
-            changed.append({"id": k, "name": n.get("name", k), "fields": fields})
+            changed.append({"id": k, "name": _name(n, k), "fields": fields})
     return {
         "added": added,
         "removed": removed,
@@ -171,10 +256,26 @@ def _forms(entry: Any) -> list:
 
 
 def _blocks_by_attribute(form: dict) -> dict:
-    out = {}
-    for block in form.get("damage_blocks") or []:
-        if isinstance(block, dict) and block.get("attribute"):
-            out[block["attribute"]] = block
+    """Map a label to each damage block of one form.
+
+    The n-th block sharing an attribute is labelled "<attribute>#<n>", so a
+    duplicate never shadows an earlier one. A label already taken (a real
+    attribute literally named "<attribute>#<n>") bumps n until it is free.
+    """
+    out: dict[str, dict] = {}
+    seen: dict[str, int] = {}
+    blocks = form.get("damage_blocks")
+    for block in blocks if isinstance(blocks, list) else []:
+        attr = block.get("attribute") if isinstance(block, dict) else None
+        if not isinstance(attr, str) or not attr:
+            continue
+        n = seen.get(attr, 0) + 1
+        label = attr if n == 1 else f"{attr}#{n}"
+        while label in out:
+            n += 1
+            label = f"{attr}#{n}"
+        seen[attr] = n
+        out[label] = block
     return out
 
 
@@ -212,7 +313,7 @@ def diff_abilities(old_blob: dict, new_blob: dict, min_pct: float = 0.0) -> dict
                 fields: dict[str, list] = {}
                 for field in _ABILITY_FIELDS:
                     o, n = o_form.get(field), n_form.get(field)
-                    if o != n and _keep(o, n, min_pct):
+                    if not _same(o, n) and _keep(o, n, min_pct):
                         fields[field] = [o, n]
                 o_blocks = _blocks_by_attribute(o_form)
                 n_blocks = _blocks_by_attribute(n_form)
@@ -228,7 +329,7 @@ def diff_abilities(old_blob: dict, new_blob: dict, min_pct: float = 0.0) -> dict
                         if ratio in ("attribute", "attribute_kind"):
                             continue
                         o, n = ob.get(ratio), nb.get(ratio)
-                        if o != n and _keep(o, n, min_pct):
+                        if not _same(o, n) and _keep(o, n, min_pct):
                             fields[f"{attr}.{ratio}"] = [o, n]
                 if fields:
                     changed.append({**base, "fields": fields})
@@ -243,15 +344,20 @@ def diff_abilities(old_blob: dict, new_blob: dict, min_pct: float = 0.0) -> dict
 
 
 def diff_builds(old_blob: dict, new_blob: dict, min_pct: float = 0.0) -> dict:
-    old = old_blob.get("build_orders") or {}
-    new = new_blob.get("build_orders") or {}
+    """Report build-order churn per champion / archetype.
+
+    ``min_pct`` is accepted for a uniform signature and ignored: an item order
+    has no percent.
+    """
+    old = _as_dict(_as_dict(old_blob).get("build_orders"))
+    new = _as_dict(_as_dict(new_blob).get("build_orders"))
     changed = []
     for champ in sorted(set(old) & set(new)):
-        o_arch = old[champ] if isinstance(old[champ], dict) else {}
-        n_arch = new[champ] if isinstance(new[champ], dict) else {}
+        o_arch = _as_dict(old[champ])
+        n_arch = _as_dict(new[champ])
         for arch in sorted(set(o_arch) | set(n_arch)):
             o, n = o_arch.get(arch), n_arch.get(arch)
-            if o != n:
+            if not _same(o, n):
                 changed.append(
                     {"champion": champ, "archetype": arch, "items": [o, n]}
                 )
@@ -269,8 +375,64 @@ _SECTION_SPEC = {
 }
 
 
+class _Unreadable(Exception):
+    """A snapshot file exists but cannot be used as a JSON object."""
+
+
 def _load(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+    """Parse one snapshot file to a JSON object.
+
+    Raises ``_Unreadable`` (short reason, no file content) for an unreadable,
+    non-UTF-8, non-JSON, over-nested or non-object file, so the caller records
+    it as that section's error instead of aborting the report.
+    """
+    try:
+        blob = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        # ValueError covers JSONDecodeError and UnicodeDecodeError.
+        raise _Unreadable(f"unreadable {path.name}: {type(exc).__name__}") from exc
+    if not isinstance(blob, dict):
+        raise _Unreadable(
+            f"unreadable {path.name}: top level is {type(blob).__name__}, "
+            "not an object")
+    return blob
+
+
+def _shown(value: Any) -> str:
+    """Render a rejected argument for an error message, bounded in size."""
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and value.bit_length() > 64:
+        return f"an int of {value.bit_length()} bits"  # str() may refuse it
+    text = repr(value)
+    return text if len(text) <= 60 else text[:57] + "..."
+
+
+def _check_min_pct(min_pct: Any) -> Any:
+    """Validate ``min_pct`` and return it unchanged.
+
+    It must be a finite number >= 0 that fits a float; anything else raises
+    ValueError naming min_pct. An int stays an int in the report.
+    """
+    if not _is_finite_number(min_pct) or min_pct < 0:
+        raise ValueError(
+            f"min_pct must be a finite number >= 0, got {_shown(min_pct)}")
+    try:
+        float(min_pct)
+    except OverflowError:  # an int past the float range
+        raise ValueError(
+            f"min_pct must be a finite number >= 0, got {_shown(min_pct)}"
+        ) from None
+    return min_pct
+
+
+def _diff_files(o_path: Path, n_path: Path, fn, min_pct: float) -> dict:
+    if not (o_path.exists() and n_path.exists()):
+        return {"error": f"missing {o_path.name} in one or both snapshots"}
+    try:
+        old_blob, new_blob = _load(o_path), _load(n_path)
+    except _Unreadable as exc:
+        return {"error": str(exc)}
+    return fn(old_blob, new_blob, min_pct)
 
 
 def _resolve(patch: str | Path) -> Path:
@@ -284,6 +446,7 @@ def diff_snapshots(
     sections: Optional[list] = None,
     min_pct: float = 0.0,
 ) -> dict:
+    min_pct = _check_min_pct(min_pct)
     sections = list(sections) if sections else list(SECTIONS)
     unknown = [s for s in sections if s not in SECTIONS]
     if unknown:
@@ -305,22 +468,14 @@ def diff_snapshots(
             modes: dict[str, Any] = {}
             for mode in _BUILD_MODES:
                 name = f"build_orders_{mode}.json"
-                o_path, n_path = old_dir / name, new_dir / name
-                if not (o_path.exists() and n_path.exists()):
-                    modes[mode] = {"error": f"missing {name} in one or both snapshots"}
-                    continue
-                modes[mode] = diff_builds(_load(o_path), _load(n_path), min_pct)
+                modes[mode] = _diff_files(
+                    old_dir / name, new_dir / name, diff_builds, min_pct)
             report["sections"]["builds"] = modes
             continue
 
         filename, fn = _SECTION_SPEC[section]
-        o_path, n_path = old_dir / filename, new_dir / filename
-        if not (o_path.exists() and n_path.exists()):
-            report["sections"][section] = {
-                "error": f"missing {filename} in one or both snapshots"
-            }
-            continue
-        report["sections"][section] = fn(_load(o_path), _load(n_path), min_pct)
+        report["sections"][section] = _diff_files(
+            old_dir / filename, new_dir / filename, fn, min_pct)
     return report
 
 
