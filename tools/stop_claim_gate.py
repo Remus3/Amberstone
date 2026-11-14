@@ -4971,10 +4971,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     mode = _SEED_BODIES.get()
     later = _LATER_ASSIGN.get()
     held = _HELD_WORDS.get()
+    wrapped = _WRAPPED_HELD.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            mode if isinstance(mode, bool) else "recording",
            later if isinstance(later, bool) else "recording",
-           held if isinstance(held, bool) else "recording")
+           held if isinstance(held, bool) else "recording",
+           wrapped if isinstance(wrapped, bool) else "recording")
     if key not in memo:
         memo[key] = _has_bypass_walk(command, depth, extra, expand, late,
                                      seed)
@@ -5009,7 +5011,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             expanded = _held_words(bare, variables)
             if expanded != words and (
                     _held_bypass(words, expanded, functools.partial(
-                        _held_git_start, bare, variables, expanded))
+                        _held_git_start, bare, variables, expanded),
+                        functools.partial(_wrapped_git_start, expanded))
                     or any(_has_bypass(script, depth + 1, extra, late=late)
                            for script in _launcher_scripts(expanded, extra))):
                 return True
@@ -5123,7 +5126,65 @@ def _held_git_start(statement, variables, expanded):
     return start
 
 
-def _held_bypass(words, expanded, held_start=None):
+# S144-Q-275: whether _held_bypass also reads the git command a held
+# statement RUNS behind wrappers and prefix commands (`C='git -C <rc>
+# commit -n'; sudo $C`). True reads it; False never (the walk before
+# S144-Q-275); while _bypass_targets computes the answer before S144-Q-275
+# it holds a list instead: none is read, and "wrapped" is appended when
+# one would have flagged a statement, so the walk with them runs only for
+# a command that has one.
+_WRAPPED_HELD = contextvars.ContextVar("stop_claim_gate_wrapped_held",
+                                       default=True)
+
+
+def _wrapped_git_starts(expanded):
+    """S144-Q-275: the indexes of EXPANDED (a held statement's words after
+    _held_words) where a git word heads the command its leading wrappers
+    and prefix commands run: _unwrapped, in every reading _launcher_scripts
+    walks (each _UNWRAP_OPTION_PAIRS pair, and the PowerShell brace
+    reading), so the closed tables it reads (env, wsl, _PREFIX_COMMANDS
+    with each one's options, _PREFIX_NO_RUN) decide what runs. A command
+    that does not run its arguments (`sudo echo $m`) or runs none
+    (`command -v $C`) leaves no git head. Only a command left as a suffix
+    of EXPANDED is read (an `env -S` splice is not, and is "split")."""
+    starts = []
+    braced = len(_keyword_readings(expanded)) > 1
+    for braces in (False, True) if braced else (False,):
+        if not _wrapped_head(expanded, braces):
+            continue
+        for escapes, full in _UNWRAP_OPTION_PAIRS:
+            command, _moved = _unwrapped(expanded, escapes, full, braces)
+            # A word holding whitespace is no word bash splits an unquoted
+            # value into (`G="'a b'/git"; sudo $G` runs `'a`), as in
+            # _holds_git_word.
+            if (not command or _head_name(command[0]) != "git"
+                    or any(ch.isspace() for ch in command[0])):
+                continue
+            start = len(expanded) - len(command)
+            if (start > 0 and expanded[start + 1:] == command[1:]
+                    and start not in starts):
+                starts.append(start)
+    return starts
+
+
+def _wrapped_git_start(expanded):
+    """S144-Q-275: the first index of _wrapped_git_starts(EXPANDED) that
+    _git_bypass_at reads as a bypass, as _WRAPPED_HELD says: read (True),
+    never (False), or recorded as "wrapped" in its list and not read.
+    None for none."""
+    mode = _WRAPPED_HELD.get()
+    if mode is False:
+        return None
+    start = next((i for i in _wrapped_git_starts(expanded)
+                  if _git_bypass_at(expanded, i)), None)
+    if isinstance(mode, list):
+        if start is not None:
+            mode.append("wrapped")
+        return None
+    return start
+
+
+def _held_bypass(words, expanded, held_start=None, wrapped_start=None):
     """S144-Q-157: True when EXPANDED (a statement's words after
     _held_words; WORDS are its raw words) is a bypass the raw words hide.
     The git word must be the statement's own (in WORDS) or its expanded head
@@ -5136,7 +5197,12 @@ def _held_bypass(words, expanded, held_start=None):
     S144-Q-272: HELD_START (a zero-argument callable, _held_git_start)
     is asked only when the rule above finds none; a start it returns is
     a git word a variable holds whole, its own too, and returns "held"
-    (placed from that word: `G=git; sudo $G -C <rc> commit -n`)."""
+    (placed from that word: `G=git; sudo $G -C <rc> commit -n`).
+    S144-Q-275: WRAPPED_START (a zero-argument callable, _wrapped_git_start)
+    is asked only when all of the above find none; a start it returns is
+    the git word heading the command the statement's wrappers run, and
+    returns "wrapped" (placed from that word: `C='git -C <rc> commit -n';
+    sudo $C`)."""
     if not expanded or expanded == words:
         return ""
     own_git = (_head_name(expanded[0]) == "git"
@@ -5147,7 +5213,11 @@ def _held_bypass(words, expanded, held_start=None):
         return "git"
     if _env_split_bypass(expanded):
         return "split"
-    return "held" if held_start is not None and held_start() is not None else ""
+    if held_start is not None and held_start() is not None:
+        return "held"
+    if wrapped_start is not None and wrapped_start() is not None:
+        return "wrapped"
+    return ""
 
 
 def _raw_words_bypass(statement, words, depth, extra, expand, late=False):
@@ -5326,7 +5396,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 expanded = _held_words(statement, variables)
                 held_at = functools.partial(_held_git_start, statement,
                                             variables, expanded)
-                held = _held_bypass(raw_words, expanded, held_at)
+                wrapped_at = functools.partial(_wrapped_git_start, expanded)
+                held = _held_bypass(raw_words, expanded, held_at, wrapped_at)
                 split = held == "split"
                 if held == "held":
                     # S144-Q-272: placed from the held whole git word that
@@ -5335,6 +5406,12 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                     # returned with _HELD_WORDS True, so this second call
                     # records nothing.
                     git_at = (expanded, held_at())
+                elif held == "wrapped":
+                    # S144-Q-275: placed from the git word heading the
+                    # command the wrappers run (`C='git -C <rc> commit
+                    # -n'; sudo -u git $C` -> <rc>); only returned with
+                    # _WRAPPED_HELD True, so this call records nothing.
+                    git_at = (expanded, wrapped_at())
             bodies = () if legacy or not extra or hit else _statement_bodies(text)
             if hit and not legacy and extra:
                 # S144-Q-265: a flagged statement is still placed from its
@@ -5470,8 +5547,34 @@ def _bypass_targets(command, cwd):
     S144-Q-272: the same one layer further out for a git word a variable
     holds whole behind another word (_HELD_WORDS recording: the answer
     before S144-Q-272 exactly, then each target the walk with them places
-    that it does not name yet: `G=git; sudo $G -C <rc> commit -n`)."""
-    return _memo_scope(_bypass_targets_held, command, cwd)
+    that it does not name yet: `G=git; sudo $G -C <rc> commit -n`).
+
+    S144-Q-275: the same one layer further out for a held git command
+    run behind wrappers (_WRAPPED_HELD recording: the answer before
+    S144-Q-275 exactly, then each target the walk with them places that
+    it does not name yet: `C='git -C <rc> commit -n'; sudo $C`)."""
+    return _memo_scope(_bypass_targets_wrapped, command, cwd)
+
+
+def _bypass_targets_wrapped(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-275 there)."""
+    if _WRAPPED_HELD.get() is not True:
+        return _bypass_targets_held(command, cwd)
+    seen = []
+    token = _WRAPPED_HELD.set(seen)
+    try:
+        base = _bypass_targets_held(command, cwd)
+    finally:
+        _WRAPPED_HELD.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_held(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_held(command, cwd):

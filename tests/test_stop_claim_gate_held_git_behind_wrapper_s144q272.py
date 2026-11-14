@@ -125,9 +125,11 @@ def _names(targets):
 
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the held whole git words off: the walk before
-    this row."""
+    this row (S144-Q-275's wrapped held command, read later, off too: it
+    also reads `sudo $G ...` once G holds git)."""
     def run():
         gate._HELD_WORDS.set(False)
+        gate._WRAPPED_HELD.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 
@@ -220,12 +222,18 @@ def test_the_held_walk_is_skipped_with_no_held_git_word(
         return real(command, cwd)
 
     monkeypatch.setattr(gate, "_bypass_targets_later", later)
-    assert _names(gate._bypass_targets(
-        "G=git; $G -C ../rc commit -n", caller)) == ["rc"]
+
+    def targets(command):
+        # This layer alone: the S144-Q-275 layer outside it walks it again.
+        def run():
+            gate._WRAPPED_HELD.set(False)
+            return _names(gate._bypass_targets(command, caller))
+        return contextvars.copy_context().run(run)
+
+    assert targets("G=git; $G -C ../rc commit -n") == ["rc"]
     assert calls == ["recording"]
     calls.clear()
-    assert _names(gate._bypass_targets(
-        "G=git; sudo $G -C ../rc commit -n", caller)) == ["rc"]
+    assert targets("G=git; sudo $G -C ../rc commit -n") == ["rc"]
     assert calls == ["recording", True]
 
 
@@ -248,6 +256,7 @@ def test_the_memo_keeps_the_modes_apart(tmp_path):
     seen = []
 
     def run():
+        gate._WRAPPED_HELD.set(False)  # this row alone (S144-Q-275 off)
         gate._HELD_WORDS.set(seen)
         recording = gate._has_bypass(shape)
         gate._HELD_WORDS.set(True)
