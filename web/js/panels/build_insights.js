@@ -91,32 +91,106 @@ function _runeTitle(name, shortDesc) {
 // leaf runes' shortDesc into {rune_id -> stripped-text}. When it lands we
 // re-render the rune tab so the rows get their descriptive titles. Failure is
 // silent: the tooltip falls back to the rune NAME only.
-const _RUNE_DESC = { ready: false, loading: null, byId: {} };
+//
+// S144-U-445 (c): only a GOOD catalog is kept (for the page's life) and sets
+// ready. A failed one (non-2xx - the route answers 404 / 500 on a missing or
+// unreadable file -, a network error or a synchronous fetch throw, a body
+// that is not JSON or not a list holding at least one rune, or no answer
+// after _RUNE_DESC_TIMEOUT_MS, aborted) is NOT kept: titles stay name-only
+// and a visit to the Runes tab after _RUNE_DESC_FAIL_TTL_MS asks again
+// (_ensureFetched). It used to be marked ready with an empty map until a
+// page reload, a null tree / slot threw inside the fold and did the same,
+// and a request that never answered held the loader open with no re-ask.
+// A bad row is skipped. Only the request the slot still names may settle
+// it, so a late answer does not land. Errors are served no-store
+// (dashboard/_handler.py _send), so a force-cache retry still reaches the
+// route.
+const _RUNE_DESC_FAIL_TTL_MS = 30 * 1000;
+const _RUNE_DESC_TIMEOUT_MS = 15 * 1000;
+const _RUNE_DESC = { ready: false, req: null, failedAt: null, byId: {} };
+
+// runesReforged trees -> {rune_id: stripped shortDesc}, or null when the
+// body holds no rune with a readable id. Non-object trees, slots and runes
+// and a rune whose id is not text or a finite number are skipped.
+function _parseRuneDescs(trees) {
+  if (!Array.isArray(trees)) return null;
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const byId = {};
+  let n = 0;
+  for (const tree of trees) {
+    if (!isObj(tree) || !Array.isArray(tree.slots)) continue;
+    for (const slot of tree.slots) {
+      if (!isObj(slot) || !Array.isArray(slot.runes)) continue;
+      for (const rune of slot.runes) {
+        if (!isObj(rune)) continue;
+        const id = _text(rune.id);
+        if (id === null) continue;
+        byId[id] = typeof rune.shortDesc === 'string'
+          ? _stripHtml(rune.shortDesc) : '';
+        n += 1;
+      }
+    }
+  }
+  return n ? byId : null;
+}
 
 function _loadRuneDescs() {
-  if (_RUNE_DESC.ready) return Promise.resolve(_RUNE_DESC.byId);
-  if (_RUNE_DESC.loading) return _RUNE_DESC.loading;
-  _RUNE_DESC.loading = fetch("/api/dictionary/runes", { cache: "force-cache" })
+  const c = _RUNE_DESC;
+  if (c.ready) return Promise.resolve(c.byId);
+  if (c.req) return c.req.promise;
+  if (typeof c.failedAt === 'number'
+      && (Date.now() - c.failedAt) < _RUNE_DESC_FAIL_TTL_MS) {
+    return Promise.resolve(c.byId);
+  }
+  const ctl = (typeof AbortController === 'function')
+    ? new AbortController() : null;
+  let done = null;
+  const req = { timer: null, promise: new Promise((r) => { done = r; }) };
+  c.req = req;
+  // Once, for the request the slot still names.
+  const settle = (parsed) => {
+    if (c.req !== req) return;
+    c.req = null;
+    if (req.timer !== null) {
+      clearTimeout(req.timer);
+      req.timer = null;
+    }
+    if (!parsed) {
+      c.failedAt = Date.now();
+      done(c.byId);
+      return;
+    }
+    c.byId = parsed;
+    c.ready = true;
+    c.failedAt = null;
+    done(c.byId);
+    // Re-stamp the rune-tab titles now that descriptions are available (only
+    // if that tab has already loaded its rows; no-op otherwise).
+    if (_ST.runes && _ST.runes.loaded) _render(_RUNES_TAB);
+  };
+  req.timer = setTimeout(() => {
+    req.timer = null;
+    if (c.req !== req) return;
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _RUNE_DESC_TIMEOUT_MS);
+  const opts = { cache: 'force-cache', headers: { 'Accept': 'application/json' } };
+  if (ctl) opts.signal = ctl.signal;
+  let sent;
+  try {
+    sent = fetch('/api/dictionary/runes', opts);
+  } catch (err) {
+    sent = Promise.reject(err);
+  }
+  Promise.resolve(sent)
     .then((r) => (r && r.ok ? r.json() : null))
-    .then((trees) => {
-      const list = Array.isArray(trees) ? trees : [];
-      for (const tree of list) {
-        for (const slot of (tree.slots || [])) {
-          for (const rune of (slot.runes || [])) {
-            if (rune && rune.id != null) {
-              _RUNE_DESC.byId[String(rune.id)] = _stripHtml(rune.shortDesc);
-            }
-          }
-        }
-      }
-      _RUNE_DESC.ready = true;
-      // Re-stamp the rune-tab titles now that descriptions are available (only
-      // if that tab has already loaded its rows; no-op otherwise).
-      if (_ST.runes && _ST.runes.loaded) _render(_RUNES_TAB);
-      return _RUNE_DESC.byId;
-    })
-    .catch(() => { _RUNE_DESC.ready = true; return _RUNE_DESC.byId; });
-  return _RUNE_DESC.loading;
+    .then((j) => {
+      let parsed = null;
+      try { parsed = _parseRuneDescs(j); } catch (_) { parsed = null; }
+      settle(parsed);
+    }, () => settle(null))
+    .catch(() => settle(null));
+  return req.promise;
 }
 
 // S144-U-411: a payload identity value (a name, an id, a skill letter) as
@@ -825,7 +899,13 @@ function _syncControls(key) {
 function _ensureFetched(tab) {
   const st = _ST[tab.key];
   if (!st.loaded && !st.inFlight) _fetch(tab);
-  else _render(tab);
+  else {
+    // S144-U-445 (c): a visit to the Runes tab asks again for a rune
+    // catalog that failed (inside the back-off this is a no-op); it
+    // re-renders the tab on landing.
+    if (tab.key === 'runes') _loadRuneDescs();
+    _render(tab);
+  }
 }
 
 // S144-U-412: CHAMPS hydrates async (items_index.js, "rc:champs-ready"), and
@@ -967,4 +1047,5 @@ export const __test = {
   _spellImgTag,
   _stripHtml,
   _runeTitle,
+  _parseRuneDescs,
 };

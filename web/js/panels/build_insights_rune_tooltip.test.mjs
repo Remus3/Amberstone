@@ -89,3 +89,29 @@ test("_runeTitle is name-only when the description is missing / blank", () => {
   assert.strictEqual(_runeTitle("Electrocute", undefined), "Electrocute");
   assert.strictEqual(_runeTitle("Electrocute", "   "), "Electrocute");
 });
+
+// S144-U-445 (c): the catalog fold keeps the good runes, skips bad rows and
+// reads a body with no readable rune (or not a list) as a failure (null),
+// so the loader does not mark an empty map ready.
+const { _parseRuneDescs } = __test;
+
+test("_parseRuneDescs folds shortDesc by rune id and skips bad rows", () => {
+  const got = _parseRuneDescs([
+    null,
+    7,
+    { id: 8000, slots: null },
+    { id: 8100, slots: [null, { runes: null }, { runes: [
+      null, "x", { id: null, shortDesc: "orphan" }, { id: { a: 1 } },
+      { id: 8112, shortDesc: "Hit <b>3</b> times." },
+      { id: "8126", shortDesc: { a: 1 } },
+    ] }] },
+  ]);
+  assert.deepStrictEqual(got, { "8112": "Hit 3 times.", "8126": "" });
+});
+
+test("_parseRuneDescs reads a non-list or rune-less body as a failure", () => {
+  assert.strictEqual(_parseRuneDescs(null), null);
+  assert.strictEqual(_parseRuneDescs({ ok: true, trees: [] }), null);
+  assert.strictEqual(_parseRuneDescs([]), null);
+  assert.strictEqual(_parseRuneDescs([{ slots: [{ runes: [null] }] }]), null);
+});
