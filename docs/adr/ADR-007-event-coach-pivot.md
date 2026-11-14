@@ -146,3 +146,13 @@ calls (higher quality at the moment when it matters).
 
 Postmortem pipeline (`scripts/postmortem_analyze.py`) + prose-coach
 deprecation pass are deferred to s170+.
+
+## Update 2026-11-14 (S144-P-972)
+
+Read against the tree on 2026-11-14, five lines above no longer describe it. The record above is kept as the s169 decision; this section is the current state. `tests/test_adr007_claims_s144p972.py` pins every fact below.
+
+- **The detector roster is six, not "five shipped" plus five planned.** `DECISION_REGISTRY` holds `detect_objective_contest_with_missing`, `detect_low_hp_backable`, `detect_lane_roam_window`, `detect_postfight_objective`, `detect_jungler_gank_likely` and `detect_throwing_lead`. `kill_diff_objective`, named in the Context list, is a context key written by `detect_postfight_objective`, never a detector of its own. The Decision's other planned triggers (wave-freeze-window, augment-fit, end-game-plan-fork) were never built: no registered detector carries those names. The rate caps are unchanged (`_MAX_PER_GAME = 5`, `_MIN_GAP_S = 30.0`) although the roster grew from four to six, so the "revisit after 3 real games" watch item is still open.
+- **The `#trigger-pill` heartbeat surface is gone.** The pill was deleted with the dashboard header's second row; `trigger_pill.js` no longer exists and no `.html` or `.js` file under `web/` carries the id. The backend half was kept on purpose: `DecisionLoop.heartbeat()`, `read_heartbeat()` and `GET /api/decisions/heartbeat` remain, with no UI consumer, reachable by `curl` only.
+- **The postmortem pipeline is built, not deferred.** `scripts/postmortem_analyze.py` writes `data/coaching/death_patterns.json` (gitignored, a per-host artifact) and `core/death_patterns_loader.py` `personal_context_block()` injects the top-3 into the SR prompt (`coach_integration/_sr_prompt.py`) and the ARAM, Arena and Brawl coach prompts.
+- **The prose coaches were not trimmed.** ARAM, Arena and Brawl still run their `_DEBOUNCE_S` narration loops (12 s, 8 s and 7 s; `_base_coach.py` default 8 s). The "prose-coach deprecation pass" the Phase-1 section defers to s170+ has not landed; do not read the Decision's "tighten the existing narration coaches" as done.
+- **`tools/keybind_listener.py` is optional and unscheduled.** The rc-shell service host does not start it and `docs/ARCHITECTURE.md` lists it as an optional working feature; the dashboard banner buttons are the live path for answering a decision.
