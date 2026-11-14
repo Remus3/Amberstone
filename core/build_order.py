@@ -190,7 +190,8 @@ _BOOTS_SR_UPGRADE: dict[str, str] = {
     # "3111": "3173",  # Mercury's Treads    -> Chainlaced Crushers        (removed)
     # "3158": "3171",  # Ionian Boots        -> Crimson Lucidity           (removed)
 }
-# Mode strings treated as Summoner's Rift for the tier-3 boots upgrade.
+# Mode strings treated as Summoner's Rift. Read by no code since the SR
+# tier-3 boots upgrade was removed (2026-07-08; S144-Q-257): kept with it.
 _SR_MODES: frozenset = frozenset({"SR", "CLASSIC"})
 # Arena (map 30) tier-2 boots mirror. The 3xxx tier-2 boots are map30=False
 # (illegal on the Arena map); Arena uses the 22-prefixed mirror ids (DDragon
@@ -209,8 +210,9 @@ _BOOTS_ARENA_MIRROR: dict[str, str] = {
 # Mode strings treated as Arena (map 30) for the boots mirror remap.
 _ARENA_MODES: frozenset = frozenset({"ARENA", "CHERRY"})
 # Archetype/scorer -> default tier-2 boots family (fallback when enemy
-# AD/AP split is balanced); _select_boots upgrades to the tier-3 form on
-# SR. Carry/dps/marksman -> Berserker's; mage/burst -> Sorcerer's;
+# AD/AP split is balanced); every mode keeps this tier-2 boot (the SR
+# tier-3 upgrade was removed 2026-07-08, see _BOOTS_SR_UPGRADE; S144-Q-257).
+# Carry/dps/marksman -> Berserker's; mage/burst -> Sorcerer's;
 # tank/ehp/bruiser -> Steelcaps; assassin/enchanter/hps/ability -> Ionian.
 _DEFAULT_BOOTS_BY_ARCHETYPE: dict[str, str] = {
     "carry":     "3006",
@@ -314,7 +316,7 @@ def _select_boots(
     """Pick the appropriate boots family given the operator's archetype +
     enemy AD/AP comp signal. Returns ``(item_id, item_name)``.
 
-    Decision order (resolves a tier-2 family, then upgrades on SR):
+    Decision order (resolves a tier-2 family; no tier-3 upgrade):
       1. Strong AP/CC pressure (``target_mr >= 60``) -> Mercury's Treads
          (MR + tenacity). Exception: dps/carry/marksman archetypes keep
          Berserker's even vs heavy AP since the AS loss hurts more than

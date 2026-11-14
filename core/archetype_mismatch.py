@@ -81,7 +81,9 @@ logger = logging.getLogger("rc.core.archetype_mismatch")
 # Items that don't carry archetype signal. Operator buying these first
 # tells us nothing about whether their archetype pick was wrong.
 #
-# - Boots: tier-1 1001 plus EVERY id in core.build_order._BOOTS_IDS (tier-2,
+# - Boots: tier-1 1001 and the rune-granted tier-1 2422 (S144-Q-257;
+#   tests/test_boots_tier1_rune_footwear_s144q257.py) plus EVERY id in
+#   core.build_order._BOOTS_IDS (tier-2,
 #   rune-granted, detect-only, tier-3 and the 22-prefixed Arena mirrors),
 #   unioned in below so the two cannot drift (S144-Q-229: the hand-kept
 #   copy missed 3008, 3010, 3005, every tier-3 and every Arena mirror;
@@ -94,6 +96,7 @@ logger = logging.getLogger("rc.core.archetype_mismatch")
 _NON_SIGNAL_ITEM_IDS: frozenset[str] = frozenset({
     # Boots (tier-1; every other boots id comes from _BOOTS_IDS below)
     "1001",  # Boots
+    "2422",  # Slightly Magical Footwear (rune-granted tier-1, S144-Q-257)
     # Doran's
     "1054",  # Doran's Shield
     "1055",  # Doran's Blade

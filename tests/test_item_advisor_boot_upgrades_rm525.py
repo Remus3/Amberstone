@@ -128,9 +128,11 @@ def test_tier2_boots_are_not_upgraded(tree):
 def test_tier2_boots_get_no_gold_upgrade_advice(tree):
     """A tier-2 boot reads 'ok' whether or not the tree has a next rung.
 
-    S144-Q-256 narrowed this: a next rung above tier-2 is a lane-quest reward
-    costing 0 gold, never a buy, so 'upgrade' is tier-1 Boots only. The
-    catalog pin for that is tests/test_boots_phase_quest_rung_s144q256.py.
+    S144-Q-256 narrowed this: a next rung above tier-2 costs 0 gold, never a
+    buy (a tier-3 boot, Forever Forward included, is a lane-quest reward;
+    Symbiotic Soles transforms into Synchronized Souls on its own), so
+    'upgrade' is tier-1 boots only.
+    The catalog pin for that is tests/test_boots_phase_quest_rung_s144q256.py.
     """
     assert any(a == tree["names"][i] for a, _b in tree["edges"]
                for i in tree["tier2"]), "anchor: some tier-2 has a next rung"
@@ -149,12 +151,14 @@ def test_boot_sets_partition(tree):
     """The helper's own contract: base and upgraded are disjoint, upgradable
     is a subset of base, and base is exactly the tier-1 plus tier-2 names.
     boots_phase checks upgraded first, so an overlap is invisible through it.
+    Tier-1 includes the rune-granted Slightly Magical Footwear (S144-Q-257;
+    catalog pin tests/test_boots_tier1_rune_footwear_s144q257.py).
     """
     base, upgradable, upgraded = ia._boot_sets()
     assert not base & upgraded
     assert upgradable <= base
     tier2_lc = {tree["names"][i].lower() for i in tree["tier2"]}
-    assert base == tier2_lc | {"boots"}
+    assert base == tier2_lc | {"boots", "slightly magical footwear"}
 
 
 def test_non_item_echoing_flames_is_gone():

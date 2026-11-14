@@ -510,23 +510,31 @@ _BOOT_UPGRADES = {
     "Synchronized Souls":       "Forever Forward",
 }
 
+# Tier-1 boots: no recipe, and their next rung is a gold-bought tier-2 boot.
+# Slightly Magical Footwear is the Magical Footwear rune's grant and, like
+# Boots, builds into gold-bought tier-2 boots (S144-Q-257). Pinned against
+# the patch catalog by tests/test_boots_tier1_rune_footwear_s144q257.py.
+_TIER1_BOOTS = ("Boots", "Slightly Magical Footwear")
+
 
 def _boot_sets():
     """Return (base, upgradable, upgraded) lowercased boots name sets.
 
-    base holds every not-upgraded boot: tier-1 Boots, every boot name
+    base holds every not-upgraded boot: the tier-1 boots, every boot name
     core.build_order._BOOTS_NAMES holds (so a boot with no upgrade, such as
     Mobility Boots or Ghostcrawlers, still counts) and every map key.
-    upgradable is the subset whose next rung is bought with gold: tier-1
-    Boots only. S144-Q-256: every rung in _BOOT_UPGRADES costs 0 gold in the
-    catalog; tier-3 boots are lane-quest rewards (operator ruling 2026-07-08,
-    core/build_order.py near _BOOTS_SR_UPGRADE) and the Symbiotic Soles chain
-    transforms on its own, so none of them is a gold "upgrade".
+    upgradable is the subset whose next rung is bought with gold: the
+    _TIER1_BOOTS only (Boots and the rune-granted Slightly Magical Footwear,
+    S144-Q-257). S144-Q-256: every rung in _BOOT_UPGRADES costs 0 gold in
+    the catalog. The tier-3 rungs (Forever Forward included) are lane-quest
+    rewards (operator ruling 2026-07-08, core/build_order.py near
+    _BOOTS_SR_UPGRADE); Symbiotic Soles transforms into Synchronized Souls
+    on its own. None of them is a gold "upgrade".
     """
     from core.build_order import _BOOTS_NAMES
 
     upgraded = {_norm(u) for u in _BOOT_UPGRADES.values()}
-    upgradable = {"boots"}
+    upgradable = {_norm(n) for n in _TIER1_BOOTS}
     base = (upgradable | {_norm(n) for n in _BOOTS_NAMES.values()}) - upgraded
     return base, upgradable, upgraded
 
@@ -540,9 +548,11 @@ def boots_phase(level, gold, owned_count, owned_items=None,
             (level 1-2, gold < 300)
     - buy_basic: 300g basic Boots OR 1100g specialized boots fits the breakpoint
     - upgrade: level 11+ AND 750g+ AND the held boot's next rung is bought
-               with gold, which is tier-1 Boots only. A tier-2 boot reads
-               'ok': its tier-3 rung is a lane-quest reward, not a buy
-               (S144-Q-256)
+               with gold, which is a tier-1 boot only (Boots or Slightly
+               Magical Footwear, S144-Q-257). A tier-2 boot reads 'ok': its
+               tier-3 rung is a lane-quest reward, and Symbiotic Soles
+               transforms into Synchronized Souls on its own; neither is a
+               buy (S144-Q-256)
     - consider_sell: 6 items + boots filled, level 16+, late game - selling
                      boots for a 6th legendary often increases survivability
                      or DPS more
@@ -550,7 +560,15 @@ def boots_phase(level, gold, owned_count, owned_items=None,
                       still held beside the quest boots, so that bought pair
                       is redundant. The quest boots themselves are never
                       the ones to sell: with only them held the flag changes
-                      nothing (S144-Q-256).
+                      nothing (S144-Q-256). LATENT (S144-Q-257 (d)): no
+                      caller passes the flag today, and its one source
+                      (game_reader.snapshot_normalizer quest_boots_owned) is
+                      true only while a tier-3 boot is held, which cannot sit
+                      beside a second pair. Kept as a contract, not removed:
+                      dashboard/_liveclient.py and web/legacy_index.html still
+                      read the state. Reverses if: a caller passes a quest
+                      flag that can be true beside a bought pair, or both
+                      consumers drop the state (then remove it here).
 
     Note: TRINKET is never suggested for sale. Trinkets occupy a separate
     slot the game refuses to make purchasable; the inventory slot count
