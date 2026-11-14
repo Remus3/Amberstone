@@ -87,6 +87,12 @@ _UNPRINTABLE_CAUSE = "<unprintable exception>"
 # ``_guarded_dispatch`` 500); the cause goes to the supervisor log only.
 _HANDLER_FAILED_ERROR = "internal error - see supervisor log"
 
+# S144-R-31 (a2): the fixed 400 for a ``?since=`` value ``_parse_since``
+# refuses (a zero, negative or out-of-range Nh / Nd count). Never the value.
+_SINCE_INVALID_ERROR = (
+    "since must be today, a positive Nh or Nd count, or an ISO timestamp"
+)
+
 
 class _BadJsonBody(ValueError):
     """A request body the routes cannot use; ``public_msg`` is wire-safe."""
@@ -963,7 +969,12 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
             log.exception("session helper import failed: %s", e)
             self._send_error(500, "internal error - see supervisor log")
             return
-        self._send_json(200, session_summary(_parse_since(since_spec)))
+        try:
+            since = _parse_since(since_spec)
+        except ValueError:
+            self._send_error(400, _SINCE_INVALID_ERROR)
+            return
+        self._send_json(200, session_summary(since))
 
     def _handle_session_games(self) -> None:
         """GET /api/session-games[?since=today|24h|7d|<ISO>&limit=N].
@@ -987,7 +998,12 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
             log.exception("session_games import failed: %s", e)
             self._send_error(500, "internal error - see supervisor log")
             return
-        games = session_games(_parse_since(since_spec), limit=limit)
+        try:
+            since = _parse_since(since_spec)
+        except ValueError:
+            self._send_error(400, _SINCE_INVALID_ERROR)
+            return
+        games = session_games(since, limit=limit)
         self._send_json(200, {"since": since_spec, "games": games})
 
     def _handle_time_of_day(self) -> None:
@@ -1010,7 +1026,11 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
             log.exception("time_of_day import failed: %s", e)
             self._send_error(500, "internal error - see supervisor log")
             return
-        since = _parse_since(since_spec) if since_spec else None
+        try:
+            since = _parse_since(since_spec) if since_spec else None
+        except ValueError:
+            self._send_error(400, _SINCE_INVALID_ERROR)
+            return
         self._send_json(200, time_of_day_analysis(
             mode=mode, since_iso=since, min_games=min_games,
         ))
@@ -1031,7 +1051,11 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
             log.exception("day_of_week import failed: %s", e)
             self._send_error(500, "internal error - see supervisor log")
             return
-        since = _parse_since(since_spec) if since_spec else None
+        try:
+            since = _parse_since(since_spec) if since_spec else None
+        except ValueError:
+            self._send_error(400, _SINCE_INVALID_ERROR)
+            return
         self._send_json(200, day_of_week_analysis(
             mode=mode, since_iso=since, min_games=min_games,
         ))
@@ -1058,7 +1082,11 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
             log.exception("duration_analysis import failed: %s", e)
             self._send_error(500, "internal error - see supervisor log")
             return
-        since = _parse_since(since_spec) if since_spec else None
+        try:
+            since = _parse_since(since_spec) if since_spec else None
+        except ValueError:
+            self._send_error(400, _SINCE_INVALID_ERROR)
+            return
         self._send_json(200, duration_analysis(
             mode=mode, champion=champion, since_iso=since,
             min_games=min_games,
@@ -1085,7 +1113,11 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
             log.exception("coaching_digest import failed: %s", e)
             self._send_error(500, "internal error - see supervisor log")
             return
-        since = _parse_since(since_spec) if since_spec else None
+        try:
+            since = _parse_since(since_spec) if since_spec else None
+        except ValueError:
+            self._send_error(400, _SINCE_INVALID_ERROR)
+            return
         self._send_json(200, coaching_digest(
             mode=mode, since_iso=since, top_n=top_n,
         ))

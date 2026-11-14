@@ -27,28 +27,43 @@ from coaches.adaptation_hint_temporal import (
 )
 
 
+# S144-R-31 (a2): the one message for a refused Nh / Nd count. Fixed text,
+# never the spec: the :8890 routes reach this parser with a query value.
+_SINCE_COUNT_ERROR = (
+    "--since count must be a positive whole number of hours or days "
+    "within range (e.g. 24h, 7d)"
+)
+
+
 def _parse_since(spec: str) -> str:
     """Map --since CLI values to ISO strings.
 
-    Accepts: ``today`` (default), ``24h`` / ``48h`` / etc., ``Nh`` where
-    N is a positive int, or a full ISO-8601 string (passed through).
+    Accepts: ``today`` (default), ``24h`` / ``48h`` / etc., ``Nh`` / ``Nd``
+    where N is a positive int, or a full ISO-8601 string (passed through).
+
+    Raises ``ValueError`` (``_SINCE_COUNT_ERROR``) for an ``Nh`` / ``Nd``
+    count that is zero or negative (it used to become a FUTURE bound, so
+    every query answered silently empty) or too large for date arithmetic
+    (it used to raise ``OverflowError``) - S144-R-31 (a2).
     """
     from datetime import datetime, timedelta
     s = (spec or "today").strip().lower()
     if s in ("today", ""):
         return _start_of_today_iso()
-    if s.endswith("h"):
+    for suffix, unit in (("h", "hours"), ("d", "days")):
+        if not s.endswith(suffix):
+            continue
         try:
-            hours = int(s[:-1])
-            return (datetime.now().astimezone() - timedelta(hours=hours)).isoformat()
+            count = int(s[:-1])
         except ValueError:
-            pass
-    if s.endswith("d"):
+            break
+        if count <= 0:
+            raise ValueError(_SINCE_COUNT_ERROR)
         try:
-            days = int(s[:-1])
-            return (datetime.now().astimezone() - timedelta(days=days)).isoformat()
-        except ValueError:
-            pass
+            bound = datetime.now().astimezone() - timedelta(**{unit: count})
+        except OverflowError:
+            raise ValueError(_SINCE_COUNT_ERROR) from None
+        return bound.isoformat()
     # Fall through: assume ISO-8601 string the caller supplied.
     return spec
 
@@ -313,6 +328,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--top-n", type=int, default=3,
                    help="Top N for --trends (default: 3)")
     args = p.parse_args(argv)
+
+    # S144-R-31 (a2): refuse a bad --since before any query runs - one line
+    # on stderr, exit 2 (argparse's usage-error code).
+    try:
+        _parse_since(args.since)
+    except ValueError as exc:
+        import sys as _sys
+        print(f"adaptation_hint: {exc}", file=_sys.stderr)
+        return 2
 
     if args.trends:
         data = kda_trends(args.mode, n=args.top_n)
