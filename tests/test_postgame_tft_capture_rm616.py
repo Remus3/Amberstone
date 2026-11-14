@@ -830,3 +830,137 @@ def test_old_launch_lcu_eog_wins_and_the_per_round_path_does_not_run(pgc, riot_c
     c._idle_tick()
     assert reads == []
     assert tp.load(GID)["sources"] == ["eog", "history"]
+
+
+# -- S144-Q-259: the trigger deadline reads only a per-round file of THIS end --
+#
+# At the trigger deadline (_EOG_TIMEOUT_S 120 s) read_eog still serves a
+# per-round file up to EOG_MAX_AGE_S 300 s old, so before S144-Q-259 a final
+# file written up to ~180 s BEFORE the trigger (a TFT match that ended, then a
+# short SR / practice game) claimed the SR game's end and skipped its LoL
+# history fallback. The deadline path now counts the file only when it was
+# written no earlier than the trigger time minus _PER_ROUND_TRIGGER_SLACK_S.
+# The idle tick has no trigger and keeps its own freshness rule.
+
+def _trigger_cycle(pgc, trigger_at):
+    """A collector whose trigger fired at `trigger_at` (wall clock), with the
+    EOG wait already over and both history fallbacks recorded, not run."""
+    import threading
+    c = _collector(pgc, _riot_client_routes())
+    c._trigger_at = trigger_at
+    c._EOG_TIMEOUT_S = 0
+    c._stop = threading.Event()
+    fallback = []
+    c._capture_history_fallback = lambda mode: fallback.append(mode) or True
+    return c, fallback
+
+
+def _write_aged(riot_client_tft, mtime, **doc_kw):
+    import os
+    riot_client_tft.write(_per_round_doc(**doc_kw))
+    os.utime(riot_client_tft.path, (mtime, mtime))
+
+
+def test_trigger_slack_is_named_and_tighter_than_the_file_freshness():
+    """The slack is a named collector constant, positive, and tighter than
+    the window read_eog serves at the deadline (EOG_MAX_AGE_S minus the EOG
+    wait), or it would bound nothing."""
+    import lcu.lcu_postgame_collector as mod
+    from tft import tft_standalone as ts
+    slack = mod.PostgameCollector._PER_ROUND_TRIGGER_SLACK_S
+    assert slack == 90.0
+    assert 0 < slack < ts.EOG_MAX_AGE_S - mod.PostgameCollector._EOG_TIMEOUT_S
+
+
+def test_stored_tft_file_written_before_the_trigger_slack_keeps_the_classic_fallback(pgc, riot_client_tft):
+    """S144-Q-259 acceptance: G was stored from its per-round file (the idle
+    tick), then a short League game ended. The file is still fresh to
+    read_eog, but it was written before trigger - slack, so it does not name
+    the ended game: the CLASSIC trigger runs its LoL history fallback."""
+    import time as _t
+    now = _t.time()
+    _write_aged(riot_client_tft, now - 200)
+    c, fallback = _trigger_cycle(pgc, now - 100)     # file 100 s before the trigger
+    c._idle_tick()
+    assert tp.has_record(GID, tp.SOURCE_EOG)          # stored, as before
+    c._capture_after_trigger("CLASSIC")
+    assert fallback == ["CLASSIC"]
+
+
+def test_unstored_tft_file_before_the_trigger_slack_is_not_claimed_by_the_trigger(pgc, riot_client_tft):
+    """Same old file, not yet stored: the trigger path neither stores it nor
+    skips the fallback (the idle tick, which has no trigger, stores it)."""
+    import time as _t
+    now = _t.time()
+    _write_aged(riot_client_tft, now - 200)
+    c, fallback = _trigger_cycle(pgc, now - 100)
+    c._capture_after_trigger("CLASSIC")
+    assert fallback == ["CLASSIC"]
+    assert tp.has_record(GID) is False
+    c._idle_tick()
+    assert tp.has_record(GID, tp.SOURCE_EOG)
+
+
+@pytest.mark.parametrize("stored", [False, True])
+def test_tft_file_inside_the_trigger_slack_still_takes_no_lol_route(pgc, riot_client_tft, stored):
+    """The S144-R-21 case is kept: a final file written within the slack
+    before the trigger (the player left the end screen, then the feed's
+    game-end debounce) is the ended game - no fallback."""
+    import time as _t
+    now = _t.time()
+    _write_aged(riot_client_tft, now - 150)
+    c, fallback = _trigger_cycle(pgc, now - 150 + 89)  # file 89 s before
+    if stored:
+        c._idle_tick()
+        assert tp.has_record(GID, tp.SOURCE_EOG)
+    c._capture_after_trigger("CLASSIC")
+    assert fallback == []
+    assert tp.has_record(GID, tp.SOURCE_EOG)
+
+
+def test_trigger_slack_boundary(pgc, riot_client_tft):
+    """A file written exactly trigger - slack counts; one second earlier
+    does not."""
+    import time as _t
+    slack = pgc.PostgameCollector._PER_ROUND_TRIGGER_SLACK_S
+    now = float(int(_t.time()))
+    _write_aged(riot_client_tft, now - 200)
+    c, fallback = _trigger_cycle(pgc, now - 200 + slack)
+    c._capture_after_trigger("CLASSIC")
+    assert fallback == []
+    tp_dir = tp._STORE_DIR
+    for p in tp_dir.glob("*"):
+        p.unlink()
+    c, fallback = _trigger_cycle(pgc, now - 200 + slack + 1)
+    c._capture_after_trigger("CLASSIC")
+    assert fallback == ["CLASSIC"]
+
+
+def test_no_trigger_time_bounds_the_file_by_the_cycle_start(pgc, riot_client_tft):
+    """A cycle with no trigger time (the collector-without-__init__ idiom)
+    bounds the file by the cycle's own start: a file written 100 s earlier
+    is not this end."""
+    import time as _t
+    _write_aged(riot_client_tft, _t.time() - 100)
+    c, fallback = _trigger_cycle(pgc, None)
+    c._capture_after_trigger("CLASSIC")
+    assert fallback == ["CLASSIC"]
+    assert tp.has_record(GID) is False
+
+
+@pytest.mark.parametrize("mtime", [None, "x", float("nan"), True])
+def test_per_round_file_with_no_usable_write_time_never_names_the_trigger_game(pgc, riot_client_tft, monkeypatch, mtime):
+    """read_eog always stamps _mtime; a document without a usable one fails
+    CLOSED on the trigger path (the fallback runs) and stays readable to the
+    idle tick, which has no trigger bound."""
+    from tft import tft_standalone as ts
+    import time as _t
+    doc = _per_round_doc()
+    doc["_mtime"] = mtime
+    monkeypatch.setattr(ts, "read_eog", lambda *a, **k: dict(doc))
+    c, fallback = _trigger_cycle(pgc, _t.time())
+    c._capture_after_trigger("CLASSIC")
+    assert fallback == ["CLASSIC"]
+    assert tp.has_record(GID) is False
+    c._idle_tick()
+    assert tp.has_record(GID, tp.SOURCE_EOG)

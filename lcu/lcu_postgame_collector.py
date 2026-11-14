@@ -743,6 +743,19 @@ class PostgameCollector:
     # the real end by the load time; 300 s covers that. A previous game ended
     # at least one champ select + load + 3 min remake ago, so it stays out.
     _HISTORY_PIN_SLACK_S = 300.0
+    # S144-Q-259: at the trigger deadline a per-round file names the ended
+    # game only when it was written no earlier than (trigger time - this
+    # slack). read_eog alone still serves a file up to EOG_MAX_AGE_S 300 s
+    # old at the 120 s deadline, so a TFT match finished up to ~180 s before
+    # a short League game's trigger claimed that game's end and skipped its
+    # LoL history fallback. 90 s covers the end-screen dwell plus the feed's
+    # game-end debounce of a real Riot-Client TFT exit; an SR game ending
+    # inside it would need the TFT exit, a League launch, a load and the
+    # whole game in 90 s. Reverses if: a live Riot-Client TFT exit is
+    # measured with its final file written more than 90 s before the
+    # trigger (raise it), or an SR game is measured ending within 90 s of a
+    # TFT final write (lower it or add a second discriminator).
+    _PER_ROUND_TRIGGER_SLACK_S = 90.0
     # Poll interval while waiting for EOG phase
     _POLL_INTERVAL  = 3.0
     # Short delay after EOG phase detected before fetching (client needs moment to populate)
@@ -877,6 +890,10 @@ class PostgameCollector:
         """One trigger cycle: poll for EOG phase, capture when seen, fall
         back to match history if timeout. Shared by sync + async paths."""
         _log.info("PostgameCollector: waiting for EndOfGame phase (mode=%s)", game_mode)
+        # S144-Q-259: wall clock, as the per-round file's mtime is. A cycle
+        # with no trigger time (a collector built without trigger()) is
+        # bounded by its own start, a few ms after any trigger() would be.
+        trigger_at = getattr(self, "_trigger_at", None) or time.time()
         deadline = time.monotonic() + self._EOG_TIMEOUT_S
         captured = False
         seen_postgame = False
@@ -904,9 +921,13 @@ class PostgameCollector:
             # A FINISHED per-round file that is positively the game TFT.log
             # names says the ended game is that TFT game: store it (or find
             # it stored) and take no LoL route. Read only at the deadline,
-            # never mid-poll: by then a TFT file of an earlier match is
-            # stale (EOG_MAX_AGE_S), so it cannot claim an SR game's end.
-            if self._capture_tft_per_round(skip_stored=False):
+            # never mid-poll, and only a file written no earlier than
+            # trigger - _PER_ROUND_TRIGGER_SLACK_S (S144-Q-259): a TFT file
+            # of a match that ended before a short League game is still
+            # fresh to read_eog here, but it is not this end.
+            if self._capture_tft_per_round(
+                    skip_stored=False,
+                    not_before=trigger_at - self._PER_ROUND_TRIGGER_SLACK_S):
                 _log.info("PostgameCollector: no EOG document by the deadline; the TFT "
                           "client's per-round file records the ended game (hint %s), "
                           "no match history fallback", game_mode)
@@ -1029,7 +1050,8 @@ class PostgameCollector:
     # per-round file - never an LCU route, so its provenance stays honest.
     _PER_ROUND_ROUTE = "tft-client:TFTEoGStats.json"
 
-    def _capture_tft_per_round(self, *, skip_stored: bool = True) -> bool:
+    def _capture_tft_per_round(self, *, skip_stored: bool = True,
+                               not_before: Optional[float] = None) -> bool:
         """S144-R-21: the Riot-Client launch of TFT (measured live 2026-11-08,
         S7). The League client idles in phase "None" with no session for the
         whole match, so neither LCU EOG path ever runs and, without an eog
@@ -1048,7 +1070,10 @@ class PostgameCollector:
         stored. With `skip_stored` (the idle tick) a game whose eog record is
         already held returns False before the file is read; the trigger path
         passes False to learn whether the ended game is that stored TFT game.
-        Never raises."""
+        With `not_before` (the trigger path, S144-Q-259) a file whose write
+        time (read_eog's `_mtime`) is earlier, missing or not finite is not
+        that game's end: False, nothing stored (the idle tick, which passes
+        no bound, still stores a finished file). Never raises."""
         st = self._tft_state()
         try:
             from tft import tft_final_board as _fb
@@ -1064,6 +1089,10 @@ class PostgameCollector:
                 return False
             doc = _ts.eog_for_game(_ts.read_eog(), gid)
             if doc is None:
+                return False
+            if not_before is not None and not self._written_since(doc, not_before):
+                _log.debug("postgame: TFT per-round file of game %s predates this "
+                           "trigger - not this game end", gid)
                 return False
             sid, puuid = client.get("summoner_id"), None
             if not sid:
@@ -1087,6 +1116,21 @@ class PostgameCollector:
                 type(exc).__name__, exc)
             return False
         return self._store_tft_eog(rec, raw, "the TFT client's per-round file")
+
+    @staticmethod
+    def _written_since(doc: dict, not_before: float) -> bool:
+        """S144-Q-259: True only when the per-round document's write time
+        (read_eog stamps `_mtime`) is a finite number >= `not_before`. Fails
+        CLOSED: a missing, boolean, non-numeric or non-finite stamp (or a
+        non-finite bound) is False."""
+        mt = doc.get("_mtime")
+        if isinstance(mt, bool) or not isinstance(mt, (int, float)):
+            return False
+        try:
+            mt, bound = float(mt), float(not_before)
+        except (TypeError, ValueError, OverflowError):
+            return False
+        return math.isfinite(mt) and math.isfinite(bound) and mt >= bound
 
     def _tft_history_backfill(self, count: Optional[int] = None) -> Optional[int]:
         """Durable path: read the TFT match-history route (served in any
