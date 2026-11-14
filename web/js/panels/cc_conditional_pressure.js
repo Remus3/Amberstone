@@ -31,13 +31,20 @@
 // outside renderCcConditionalPressure(). Mirrors the item 140
 // cc_blended_ehp_threat.js pattern exactly so the two chips stay
 // visually + behaviourally coherent.
+//
+// S144-U-428: the response is read through one finite-number reader
+// (ccConditionalChains), and the badge, the tint and the verdict all come
+// from the two chain values the rows paint, so the chip never says
+// "AT RISK" over "You out-chain them".
 
 import { CHAMPS } from '../lib/items_index.js';
 
 const _CCP_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _CCP_INFLIGHT = Object.create(null);
 const _CCP_TS = Object.create(null);
-const _CCP_SIG = Object.create(null);
+// element -> last painted signature (S144-U-428: keyed on the element, not
+// its id).
+let _CCP_SIG = new WeakMap();
 const _CCP_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 
 function _cacheKey(allyNames, enemyNames, mode) {
@@ -101,24 +108,92 @@ export function getCcConditionalPressureCacheCount() {
   return Object.keys(_CCP_CACHE).length;
 }
 
-function _signature(payload) {
-  if (!payload || !payload.ok) {
-    return payload && payload.reason ? `_${payload.reason}` : "_empty";
+const _TIER_LABEL = Object.freeze({ good: "FAVORABLE", warn: "EVEN", bad: "AT RISK" });
+
+const _hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+// S144-U-428: only a plain object whose ok is the boolean true paints.
+// ok "true" (a string) or 1 used to paint the chip from whatever else the
+// body held.
+function _isOk(payload) {
+  return !!payload && typeof payload === "object" && !Array.isArray(payload)
+    && payload.ok === true;
+}
+
+function _isNum(v) {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+// S144-U-428: a finite, positive JSON number, else 0. A string used to
+// paint "NaNs", true "1.0s" and a negative "-1.5s".
+function _num(v) {
+  return (_isNum(v) && v > 0) ? v : 0;
+}
+
+// The two conditional chain values the chip paints, in seconds: the team
+// totals (seconds one team can chain on one target if its setup lands),
+// or, when the route sends no total at all, the per-champion averages.
+// The basis is chosen once for BOTH sides, so the two rows never compare
+// a total against an average. Exported so the TEAM ANALYSIS header verdict
+// in champ_select.js reads the same two numbers the chip shows.
+// null when the payload is not an ok response.
+export function ccConditionalChains(payload) {
+  if (!_isOk(payload)) return null;
+  const totals = _isNum(payload.ally_total_cc_seconds)
+              || _isNum(payload.enemy_total_cc_seconds);
+  if (totals) {
+    return {
+      ally: _num(payload.ally_total_cc_seconds),
+      enemy: _num(payload.enemy_total_cc_seconds),
+    };
   }
-  return [
-    payload.tier || "warn",
-    (+payload.ally_conditional_cc_s || 0).toFixed(1),
-    (+payload.enemy_conditional_cc_s || 0).toFixed(1),
-    (+payload.ally_total_cc_seconds || 0).toFixed(1),
-    (+payload.enemy_total_cc_seconds || 0).toFixed(1),
-    (+payload.ratio || 0).toFixed(2),
-  ].join(":");
+  return {
+    ally: _num(payload.ally_conditional_cc_s),
+    enemy: _num(payload.enemy_conditional_cc_s),
+  };
+}
+
+// S144-U-428: the badge, the tint and the verdict all come from the two
+// painted chain values with the verdict's own 0.3 s margin. The route's
+// `tier` is the ratio of PER-CHAMPION AVERAGES with a 5% band, so it
+// contradicted the rows: a full 5v5 at 3.0 s vs 3.2 s painted "AT RISK"
+// over "Even conditional CC", and a partial roster (5 allies, 2 enemies
+// picked) painted "AT RISK" over "You out-chain them 3.0s vs 2.0s".
+const _CHAIN_MARGIN_S = 0.3;
+function _chainTier(allyChain, enemyChain) {
+  const a = _num(allyChain);
+  const e = _num(enemyChain);
+  if (e > a + _CHAIN_MARGIN_S) return "bad";
+  if (a > e + _CHAIN_MARGIN_S) return "good";
+  return "warn";
+}
+
+// The normalized view of an ok payload: every painted value comes from
+// here, so the signature and the paint can never disagree.
+function _view(payload) {
+  const ch = ccConditionalChains(payload);
+  const tier = _chainTier(ch.ally, ch.enemy);
+  return {
+    tier,
+    label: _TIER_LABEL[tier],
+    allyCc: ch.ally.toFixed(1),
+    enemyCc: ch.enemy.toFixed(1),
+    verdict: _conditionalVerdict(ch.ally, ch.enemy),
+  };
+}
+
+function _signature(payload) {
+  if (!_isOk(payload)) {
+    const reason = (payload && typeof payload === "object") ? payload.reason : null;
+    return (typeof reason === "string" && reason) ? `_${reason}` : "_empty";
+  }
+  const v = _view(payload);
+  return [v.tier, v.enemyCc, v.allyCc, v.verdict].join("|");
 }
 
 function _tierLabel(tier) {
-  if (tier === "good") return "FAVORABLE";
-  if (tier === "bad")  return "AT RISK";
-  return "EVEN";
+  return (typeof tier === "string" && _hasOwn(_TIER_LABEL, tier))
+    ? _TIER_LABEL[tier] : _TIER_LABEL.warn;
 }
 
 // item 213 (2026-05-28): plain-language one-liner the operator can act
@@ -126,16 +201,16 @@ function _tierLabel(tier) {
 // team can land on a single target). enemyChain / allyChain are the
 // load-bearing numbers; conditional = "if the setup condition is met".
 function _conditionalVerdict(allyChain, enemyChain) {
-  const a = +allyChain || 0;
-  const e = +enemyChain || 0;
+  const a = _num(allyChain);
+  const e = _num(enemyChain);
   if (e <= 0.05 && a <= 0.05) {
     return "Neither team has conditional CC chains to set up.";
   }
-  if (e > a + 0.3) {
+  if (e > a + _CHAIN_MARGIN_S) {
     return `Enemy out-chains you ${e.toFixed(1)}s vs ${a.toFixed(1)}s of `
          + `conditional CC - consider Cleanse / QSS and do not group tight.`;
   }
-  if (a > e + 0.3) {
+  if (a > e + _CHAIN_MARGIN_S) {
     return `You out-chain them ${a.toFixed(1)}s vs ${e.toFixed(1)}s - `
          + `set up your conditional CC to lock a target in fights.`;
   }
@@ -146,59 +221,46 @@ function _conditionalVerdict(allyChain, enemyChain) {
 // payload is the backend response (may be null on cold-load).
 export function renderCcConditionalPressure(blockEl, payload) {
   if (!blockEl) return;
-  const sigKey = blockEl.id || "_ccp_default";
   const sig = _signature(payload);
   // S144-U-426: champ_select.js hides this chip itself while no ally or no
   // enemy is committed, without a render() call. Skip only when the chip
   // already shows what this payload paints, so the same rosters coming back
   // with the same cached payload bring the chip back.
-  const hide = !payload || !payload.ok;
-  if (_CCP_SIG[sigKey] === sig && blockEl.hidden === hide) return;
-  _CCP_SIG[sigKey] = sig;
+  // S144-U-428: the stamp is keyed on the element itself, so a re-mounted
+  // node that reuses the id is painted instead of left an empty box.
+  const hide = !_isOk(payload);
+  if (_CCP_SIG.get(blockEl) === sig && blockEl.hidden === hide) return;
+  _CCP_SIG.set(blockEl, sig);
 
-  if (!payload) {
-    // Cold load - keep hidden until the response lands.
+  if (hide) {
+    // Cold load (null), or no_champions / another non-ok response: keep
+    // the chip hidden until a usable response lands.
     blockEl.hidden = true;
     return;
   }
-
-  if (!payload.ok) {
-    // no_champions or other backend non-ok response. Hide the chip.
-    blockEl.hidden = true;
-    return;
-  }
-
-  const tier = payload.tier || "warn";
-  blockEl.hidden = false;
-  blockEl.dataset.ccCondTier = tier;
 
   // item 213: the CONDITIONAL chain totals are the actionable numbers -
   // "how many seconds of conditional CC can land on one target if the
-  // setup condition is met". Prefer the per-team chain seconds; fall
-  // back to the legacy per-champ avg fields if the route omits them.
-  const allyChain = (payload.ally_total_cc_seconds != null)
-    ? +payload.ally_total_cc_seconds
-    : +payload.ally_conditional_cc_s || 0;
-  const enemyChain = (payload.enemy_total_cc_seconds != null)
-    ? +payload.enemy_total_cc_seconds
-    : +payload.enemy_conditional_cc_s || 0;
-  const tierLabel = _tierLabel(tier);
-  const verdict = _conditionalVerdict(allyChain, enemyChain);
+  // setup condition is met". Every interpolated value below is a fixed
+  // label or a number from _view(), never raw payload text.
+  const v = _view(payload);
+  blockEl.hidden = false;
+  blockEl.dataset.ccCondTier = v.tier;
 
   blockEl.innerHTML = (
     `<div class="cc-conditional-pressure-head">`
-    + `<span class="cc-conditional-pressure-tier">${tierLabel}</span>`
+    + `<span class="cc-conditional-pressure-tier">${v.label}</span>`
     + `<span>Conditional CC (if setup lands)</span>`
     + `</div>`
     + `<div class="cc-conditional-pressure-row">`
     + `<span class="cc-conditional-pressure-row-label">Enemy can chain on one target</span>`
-    + `<span class="cc-conditional-pressure-row-value">${enemyChain.toFixed(1)}s</span>`
+    + `<span class="cc-conditional-pressure-row-value">${v.enemyCc}s</span>`
     + `</div>`
     + `<div class="cc-conditional-pressure-row">`
     + `<span class="cc-conditional-pressure-row-label">You can chain on one target</span>`
-    + `<span class="cc-conditional-pressure-row-value">${allyChain.toFixed(1)}s</span>`
+    + `<span class="cc-conditional-pressure-row-value">${v.allyCc}s</span>`
     + `</div>`
-    + `<div class="cc-conditional-pressure-verdict">${verdict}</div>`
+    + `<div class="cc-conditional-pressure-verdict">${v.verdict}</div>`
   );
 }
 
@@ -207,12 +269,14 @@ export function _resetCcConditionalPressure() {
   for (const k of Object.keys(_CCP_CACHE))    delete _CCP_CACHE[k];
   for (const k of Object.keys(_CCP_INFLIGHT)) delete _CCP_INFLIGHT[k];
   for (const k of Object.keys(_CCP_TS))       delete _CCP_TS[k];
-  for (const k of Object.keys(_CCP_SIG))      delete _CCP_SIG[k];
+  _CCP_SIG = new WeakMap();
 }
 
 export const __test = {
   _cacheKey,
   _signature,
   _tierLabel,
+  _chainTier,
+  _conditionalVerdict,
   _CCP_TTL_MS,
 };

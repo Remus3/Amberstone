@@ -21,7 +21,7 @@ import {
 import {
   fetchCcConditionalPressure, getCachedCcConditionalPressure,
   getCcConditionalPressureCacheCount,
-  renderCcConditionalPressure,
+  renderCcConditionalPressure, ccConditionalChains,
 } from './cc_conditional_pressure.js';
 // QA 2026-07-03 slice A (B19): the cooldown-watch card was removed from
 // champ select (the overlay surfaces it in-game when it matters; the
@@ -2163,11 +2163,13 @@ function _csvTeamAnalysisVerdict(cs) {
       return `EHP deficit - yours ${allyEhp} vs enemy ${enemyEhp} under CC`;
     }
   }
-  if (ccp && ccp.ok) {
-    const a = (ccp.ally_total_cc_seconds != null)
-      ? +ccp.ally_total_cc_seconds : (+ccp.ally_conditional_cc_s || 0);
-    const e = (ccp.enemy_total_cc_seconds != null)
-      ? +ccp.enemy_total_cc_seconds : (+ccp.enemy_conditional_cc_s || 0);
+  // S144-U-428: the same reader the Conditional CC chip paints from, so the
+  // header and the chip quote the same two numbers and a junk value reads
+  // 0 instead of NaN / true-as-1.
+  const ccpChains = ccConditionalChains(ccp);
+  if (ccpChains) {
+    const a = ccpChains.ally;
+    const e = ccpChains.enemy;
     if (e > a + 0.5) {
       return `Conditional-CC deficit - enemy setups land ${e.toFixed(1)}s vs your ${a.toFixed(1)}s`;
     }
