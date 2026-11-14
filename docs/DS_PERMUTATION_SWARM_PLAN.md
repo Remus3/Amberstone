@@ -6,6 +6,30 @@ correctness across EVERY context permutation: self runes + summoner spells + all
 findings to the smallest benefit. Outcome-anchored on `data/rewind_history.db` WIN data,
 never eyeballed. Many sessions; the gemini director picks ONE bounded session per cycle.
 
+## Status (re-read against the tree 2026-11-14; the sections below are the 2026-06-17 text, kept as written)
+
+This page is the plan for ONE swarm, and the swarm ran to its stop rule in June 2026. Read the rest of the page
+with these corrections:
+
+- Every bounded session landed. DSP1 (LEDGER 464) to DSP11 (LEDGER 476) are all DONE 2026-06-17, and DSP10 pass 2
+  (LEDGER 477) returned the loop-until-dry result, so the "Done / stop" rule below is met. Nothing here is a queue.
+- The two rows below marked NEW are not new any more. `agents/daemon_slayer/summoners.py` (DSP5, LEDGER 470) and
+  `agents/daemon_slayer/enemy_runes.py` (DSP6, LEDGER 471) exist, each with a `*_SEAM_IDS` marker and a DSP test;
+  DSP7 shipped the ally flat-HP grant (LEDGER 472) and DSP8 the `target_preset` argument (LEDGER 473). All of them
+  are DEFAULT-OFF and byte-identical to the previous engine when off. A seam that reads live data (summoner set,
+  enemy runes) is still a producer-orphan: its live flip is the G4 gated rows of `docs/LIVE_GAME_GATED_SYNC.md`,
+  not work for this page.
+- The "gemini director" is gone. The Gemini backend and its failover were deleted 2026-08-01
+  (`docs/ADJUDICATOR_SWAP.md`); a scope question is settled by a distinct Claude adjudicator agent.
+- Seam contract step 4 names machinery that no longer exists. `ds_share_sync.py` and the `Share/` mirror were
+  removed 2026-09-07 (commit `7c0ff1624`), and there is no `RC-DaemonSlayer` scheduled task since the 2026-10-31
+  launcher cutover. The DS restart is `taskkill /F /PID` of the `:8860` process; RC's DsWatchdog starts it again
+  (`docs/OPERATIONS.md`, restart section). The quoted-literal `ENGINE_VERSION` bump rule stands.
+- Counts are snapshots. "172 champs" and the 172 `ops/audit/ds_cross_eval/data/<Champ>.json` files are the
+  2026-06-16 baseline; the roster is 173 and the all-173 DS_SWEEP is closed (`CLAUDE.md`, Settled). The
+  `data/rewind_history.db` figure (about 2941 matches) is the 2026-06-17 reading of a gitignored 1.8 GB file that a
+  clean checkout does not have; re-measure before quoting it.
+
 ## Tractability (raw cross-product is astronomical - bucket, do not enumerate)
 
 172 champs x runes x summoners x ally-comp x enemy-comp is millions of cells. We do NOT
@@ -31,8 +55,8 @@ Buckets per dimension:
 | ability amp | HAVE | `dps.py` `assume_ability_amp` (DSV4) | reuse |
 | ally amp / aura | HAVE | `agents/daemon_slayer/allyamp.py` + `_passive_ally_grant_overrides.py` + Orianna-E external_resist (item316) | extend to aura buckets |
 | self runes (procs) | HAVE partial | `rune_procs` (test_rune_procs.py) + per_attack + keystones + `core/rune_wpa.py` | complete keystone+minor coverage |
-| summoner spells | NEW | none - build `agents/daemon_slayer/summoners.py` seam | default-OFF |
-| enemy runes (threat) | NEW | none - build enemy-rune threat modifiers on target/EHP presets | default-OFF |
+| summoner spells | HAVE (DSP5) | `agents/daemon_slayer/summoners.py` (was NEW: none at 2026-06-17) | default-OFF |
+| enemy runes (threat) | HAVE (DSP6) | `agents/daemon_slayer/enemy_runes.py` (was NEW: none at 2026-06-17) | default-OFF |
 
 ## The seam contract (every DSP engine session)
 
