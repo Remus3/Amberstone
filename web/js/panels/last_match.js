@@ -1653,10 +1653,6 @@ function _ordinal(n) {
   return `${v}${({ 1: "st", 2: "nd", 3: "rd" })[v % 10] || "th"}`;
 }
 
-function _tftNum(v) {
-  return (v === null || v === undefined || v === "") ? "-" : String(v);
-}
-
 // S144-U-449: a TFT vital painted only when it is a JSON number holding a
 // whole number inside the game's own bounds - HP 0..100 (tft_placement keeps
 // local_hp only there), level 1..10 (tft_state_reader / _known_vital), gold
@@ -1749,13 +1745,25 @@ function _tftText(v) {
   return (typeof v === "string" && v.trim()) ? v : "";
 }
 
+// S144-U-453: a trait's unit count is a JSON whole number 1..15 - at least
+// one unit carries a listed trait (0 is tft/tft_placement.py
+// _history_traits' "missing" filler) and no board holds more than 15 units
+// (level 10, the bound _TFT_LEVEL applies, plus every extra-slot effect).
+// Anything else is no count (null): the chip reads "-", the label leaves it
+// out. Chip text and label read the same count and the same name.
+const _TFT_TRAIT_UNITS = [1, 15];
+
+function _tftTraitName(t) {
+  return _tftText(t.name) || _tftText(t.id) || "?";
+}
+
 // S144-U-381: "<name>, <n> unit(s), active|inactive" for a trait whose state
 // is known (t.active true / false); the visible name comes first. A unit
-// count that is absent or not a number is left out rather than read as "-".
+// count that is not honest (S144-U-453) is left out rather than read as "-".
 function _tftTraitLabel(t) {
-  const bits = [String(t.name || t.id || "?")];
-  const n = (t.units === null || t.units === undefined || t.units === "") ? NaN : Number(t.units);
-  if (Number.isFinite(n)) bits.push(`${n} ${n === 1 ? "unit" : "units"}`);
+  const bits = [_tftTraitName(t)];
+  const n = _tftWholeOrNull(t.units, _TFT_TRAIT_UNITS);
+  if (n !== null) bits.push(`${n} ${n === 1 ? "unit" : "units"}`);
   bits.push(t.active ? "active" : "inactive");
   return bits.join(", ");
 }
@@ -1811,27 +1819,32 @@ function _renderTftLastMatch(data) {
         <span class="lm-tft-unit-items">${_escHtml(items || "no items")}</span>
       </li>`;
   }).join("") : `<li class="lm-tft-note">no board recorded</li>`;
-  const traits = Array.isArray(m.traits) ? m.traits : [];
+  // S144-U-453: trait rows, lobby rows and augments are read one at a time;
+  // one that is not a row (or not text) is skipped, never the end of the
+  // whole review.
+  const traits = (Array.isArray(m.traits) ? m.traits : []).filter(_tftIsRow);
   const tiersKnown = traits.some((t) => t.active === true || t.active === false);
   const traitsHtml = traits.length ? traits.map((t) => {
     const act = t.active === true ? "1" : (t.active === false ? "0" : "");
-    return `<li class="lm-tft-trait" data-active="${act}">${_escHtml(t.name || t.id || "?")} ${_escHtml(_tftNum(t.units))}</li>`;
+    const n = _tftWholeOrNull(t.units, _TFT_TRAIT_UNITS);
+    return `<li class="lm-tft-trait" data-active="${act}">${_escHtml(_tftTraitName(t))} ${_escHtml(n === null ? "-" : String(n))}</li>`;
   }).join("") : `<li class="lm-tft-note">no traits recorded</li>`;
-  const augs = Array.isArray(m.augments) ? m.augments : [];
+  const augs = (Array.isArray(m.augments) ? m.augments : []).map(_tftText).filter(Boolean);
   const augHtml = (m.augments_recorded && augs.length)
     ? `<ul class="lm-tft-traits">${augs.map((a) => `<li class="lm-tft-trait">${_escHtml(a)}</li>`).join("")}</ul>`
     : `<p class="lm-tft-note">Not recorded by the client for this game.</p>`;
-  const lobbyRows = (Array.isArray(m.lobby) ? m.lobby : []).map((p) => {
+  const lobbyRows = (Array.isArray(m.lobby) ? m.lobby : []).filter(_tftIsRow).map((p) => {
     const units = (Array.isArray(p.units) ? p.units : []).filter(_tftIsRow)
       .map((u) => _tftText(u.name)).filter(Boolean).join(", ");
-    const who = p.is_local ? " (you)" : "";
+    const isMe = p.is_local === true;
+    const who = isMe ? " (you)" : "";
     // S144-U-449: no honest level (1..10, a whole number) leaves the clause out.
     const lvlTxt = _tftWhole(p.level, _TFT_LEVEL);
     const lvl = lvlTxt === "-" ? "" : ` - L${lvlTxt}`;
     // S144-U-450: no honest placement (1..8, a whole number) reads "?".
     const place = _tftWholeOrNull(p.placement, _TFT_PLACE);
     const pl = place === null ? "?" : _ordinal(place);
-    return `<li data-local="${p.is_local ? "1" : "0"}">${_escHtml(`${pl}${who}${lvl} - ${units || "no board"}`)}</li>`;
+    return `<li data-local="${isMe ? "1" : "0"}">${_escHtml(`${pl}${who}${lvl} - ${units || "no board"}`)}</li>`;
   }).join("");
   host.innerHTML = `
     <div class="lm-tft-hero" data-top="${top ? "1" : "0"}">
