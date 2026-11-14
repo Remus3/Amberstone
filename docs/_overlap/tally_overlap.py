@@ -19,6 +19,13 @@ cite this script as the source of any 4.3 figure.
 FAILS LOUDLY. A row missing from any scorer's file, a field that does not parse,
 a duplicate id, an id-order mismatch between files, or a value outside the
 convention's declared vocabulary is counted and NAMED, never silently dropped.
+A "## chunk..." heading that is not a well-formed row id is named too (it used
+to end the rows silently, dropping that row), digits are ASCII 0-9 only (backslash-d
+accepted any Unicode digit, so a fullwidth fix_chain parsed as an integer), an
+unreadable or undecodable scorer file is a named failure rather than a raw
+traceback, a UTF-8 BOM is tolerated, and the ASCII output check runs BEFORE
+anything is printed. Exit status: 0 tallied, 2 TALLY FAILED (s144 true-audit,
+S144-T-1562..1565).
 
 Run:
     python docs/_overlap/tally_overlap.py
@@ -56,8 +63,13 @@ LEGAL_ORIGIN = {
     "INHERITED / OVER-GENERALISED",
 }
 
-ROW_HEADING = re.compile(r"^## (chunk\d+-\d+)\s*$")
+# ASCII digits only: `\d` matches every Unicode digit (U+0663, U+FF13, ...).
+ROW_HEADING = re.compile(r"^## (chunk[0-9]+-[0-9]+)[ \t]*$")
+# A heading that LOOKS like a row id but is not one is a named defect, never a
+# silently skipped non-row section.
+ROW_LIKE_HEADING = re.compile(r"^## [ \t]*chunk", re.IGNORECASE)
 FIELD = re.compile(r"^- `([a-z_]+)`: (.+?)\s*$")
+FIX_CHAIN = re.compile(r"[0-9]+")
 
 REQUIRED_FIELDS = ("prevention", "origin_time", "fix_chain")
 
@@ -73,7 +85,20 @@ def parse_scorer(path: Path) -> tuple[list[str], dict[str, dict[str, object]]]:
     rows: dict[str, dict[str, object]] = {}
     current: str | None = None
 
-    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    try:
+        # utf-8-sig: a BOM (PowerShell 5.1 Set-Content) would hide a first-line
+        # row heading.
+        text = path.read_bytes().decode("utf-8-sig")
+    except OSError as exc:
+        raise TallyError(
+            f"cannot read scorer file {path.name}: {type(exc).__name__}"
+        ) from exc
+    except UnicodeDecodeError as exc:
+        raise TallyError(
+            f"scorer file {path.name} is not valid UTF-8 (byte offset {exc.start})"
+        ) from exc
+
+    for lineno, raw in enumerate(text.splitlines(), 1):
         heading = ROW_HEADING.match(raw)
         if heading:
             current = heading.group(1)
@@ -83,6 +108,10 @@ def parse_scorer(path: Path) -> tuple[list[str], dict[str, dict[str, object]]]:
             order.append(current)
             continue
         if raw.startswith("## "):
+            if ROW_LIKE_HEADING.match(raw):
+                problems.append(
+                    f"{path.name}:{lineno} malformed row heading {raw[3:].strip()!a}"
+                )
             # A non-row section (for example "Ambiguities I resolved") ends rows.
             current = None
             continue
@@ -115,10 +144,10 @@ def parse_scorer(path: Path) -> tuple[list[str], dict[str, dict[str, object]]]:
                 )
             rows[current][name] = value
         elif name == "fix_chain":
-            if not re.fullmatch(r"\d+", value):
+            if not FIX_CHAIN.fullmatch(value):
                 problems.append(
-                    f"{path.name}:{lineno} {current} fix_chain '{value}' is not "
-                    f"a non-negative integer"
+                    f"{path.name}:{lineno} {current} fix_chain {value!a} is not "
+                    f"a non-negative ASCII integer"
                 )
                 rows[current][name] = None
             else:
@@ -152,12 +181,13 @@ def pct(num: int, den: int) -> float:
     return 100.0 * num / den
 
 
-def main() -> int:
+def main(base_dir: Path = HERE) -> int:
+    """Tally the scorer files in base_dir and print the report. Raises TallyError."""
     parsed = {}
     for s in SCORERS:
-        path = HERE / f"scores_{s}.md"
+        path = base_dir / f"scores_{s}.md"
         if not path.exists():
-            raise TallyError(f"missing scorer file {path}")
+            raise TallyError(f"missing scorer file {path.name}")
         parsed[s] = parse_scorer(path)
 
     orders = {s: parsed[s][0] for s in SCORERS}
@@ -276,16 +306,23 @@ def main() -> int:
     out.append(f"  total distinct rows with any SET disagreement: {len(union)}/{n}")
 
     text = "\n".join(out)
-    print(text)
-    nonascii = [c for c in text if ord(c) > 0x7E]
+    # Checked BEFORE printing: refused output must never reach stdout (and a
+    # non-ASCII character could crash print on a narrow console codepage).
+    nonascii = sorted({c for c in text if ord(c) > 0x7E})
     if nonascii:
-        raise TallyError(f"non-ASCII output characters: {sorted(set(nonascii))}")
+        raise TallyError(f"non-ASCII output characters: {ascii(nonascii)}")
+    print(text)
     return 0
 
 
-if __name__ == "__main__":
+def run(base_dir: Path = HERE) -> int:
+    """Script entry: 0 tallied, 2 on any TallyError (named on stderr)."""
     try:
-        sys.exit(main())
+        return main(base_dir)
     except TallyError as exc:
         print(f"TALLY FAILED: {exc}", file=sys.stderr)
-        sys.exit(2)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(run())
