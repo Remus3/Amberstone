@@ -5,8 +5,8 @@ All routes assume the dashboard is open in Chrome on Legion at
 `https://127.0.0.1:8888/` (loopback; the tailnet name is per-host config).
 
 For mock-data captures (when operator is between games): append
-`?ui_mock=1` to the URL, then add `&mode=<sr|aram|arena>` where the
-page splits per-mode. Hard-reload (Ctrl+Shift+R) to bypass the service
+`?ui_mock=1` to the URL, then add `&mode=<mode>` where the
+page splits per-mode (the modes each page serves are listed under it). Hard-reload (Ctrl+Shift+R) to bypass the service
 worker cache. Capture via Legion Windows-MCP `Screenshot` (the off-box MCP
 `capture_monitor` path is retired post-1PC; pick the dashboard monitor by
 resolution, max_width 1280, jpeg q75).
@@ -28,7 +28,7 @@ Capture step: navigate, hard-reload, then capture monitor 1.
 
 Live: requires the operator in an active game with LCU
 phase=InProgress. The view auto-promotes via `_viewAutoDerive`
-(`web/js/main.js:548`) once liveclient + LCU phase resolve. Capture
+(`_viewAutoDerive` in `web/js/main.js`) once liveclient + LCU phase resolve. Capture
 during the in-game window.
 
 Mock per mode (item 188):
@@ -40,6 +40,14 @@ Mock per mode (item 188):
 - TFT, live data:    `https://127.0.0.1:8888/?ui_mock=1&mode=tft_live#active-match`
 - TFT, round feed:   `https://127.0.0.1:8888/?ui_mock=1&mode=tft_round#active-match`
   (add `&overlay=1` for the in-game TFT widgets, lobby included)
+- ARAM Mayhem: `https://127.0.0.1:8888/?ui_mock=1&mode=mayhem#active-match`
+- SR, complete build: `https://127.0.0.1:8888/?ui_mock=1&mode=complete#active-match`
+
+The `?mode=` values are the keys of `AM_MOCK_FIXTURES` in
+`web/js/panels/active_match.js` (the one map); the Mayhem and complete-build
+modes were added for `tools/pseudo_screen_overlay.py`. The complete-build
+fixture has an empty `coach.item_build` too: it reproduces the finished-build
+empty state (DAEMON SLAYER / META BUILD headers with nothing under them).
 
 Fixtures:
 - `web/data/ui_mock/active_match_sr.json` (5v5 standard, coach
@@ -48,8 +56,14 @@ Fixtures:
   ARAM coach payload, dot overlay suppressed via
   `_AM_SHARED_VISION` set)
 - `web/data/ui_mock/active_match_arena.json` (6x2 = 12 players per
-  item 180 `_arena_teams()` distil; NOT 6x3 - that was a stale
-  c3a1e23 premise corrected at item 183)
+  item 180 Arena team distil, now `arena_teams` in
+  `lcu/champ_select_shape.py`; NOT 6x3 - that was a stale c3a1e23
+  premise corrected at item 183)
+- `web/data/ui_mock/active_match_aram_mayhem.json` (ARAM Mayhem, queue
+  2400 / gameMode KIWI, which RC maps to MODE_ARAM; `?mode=mayhem`)
+- `web/data/ui_mock/active_match_complete.json` (SR shape, full 6-item
+  inventory on the active player and an empty
+  `coach.daemon_slayer_picks`; `?mode=complete`)
 - `web/data/ui_mock/active_match_brawl.json` (RM-969: the SERVED
   brawl shape - the coaches/brawl_coach.py artifact keys plus the
   liveclient_summary() fields the state builder merges, game_time
