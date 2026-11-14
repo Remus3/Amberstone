@@ -29,7 +29,7 @@ Both coexist on Legion. Neither kills the other.
 | File | Contents |
 |---|---|
 | `lockfile` | PID lock - Phase 3 supervisor heartbeats every 5s; duplicate launches abort |
-| `task_queue.jsonl` | Append-only log of every task status transition (grows unbounded); Agent 1 replays on startup |
+| `task_queue.jsonl` | Append-only log of task status transitions; Agent 1 replays on startup and compacts it to the latest event per task once it passes 2 MB (hourly check) |
 | `resolved_decisions.json` | Locked topology decisions (phase3-1.1, Apr 22) |
 
 ## Architecture map
