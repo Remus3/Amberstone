@@ -99,3 +99,114 @@ test("_signature: stable on equal, changes when labels change", () => {
   assert.notStrictEqual(_signature(mut), s1);
   assert.strictEqual(_signature(null), "_empty");
 });
+
+// S144-U-423: every payload value goes through one reader, so a value that
+// is not a number or not text never paints NaN, "[object Object]", a false
+// count or a false win rate, and a null row never takes the card down.
+
+const ROW = (over) => Object.assign({
+  champion_id: 18, champion_name: "Tristana", games: 151, wins: 90, wr: 0.5948,
+  labels: [{ tag: "high-variance", verdict: "coinflip games - swings hard" }],
+}, over);
+
+test("U-423 _champRow: a junk win rate is the dim '-', never NaN% or a false %", () => {
+  for (const wr of ["abc", "", true, { x: 1 }, Infinity, -0.2, 1.5]) {
+    const html = _champRow(ROW({ wr }));
+    assert.doesNotMatch(html, /NaN|%/, `wr=${JSON.stringify(wr)}: ${html}`);
+    assert.match(html, /class="pl-wr pl-dim">-</, `wr=${JSON.stringify(wr)}`);
+  }
+  // A numeric string is still read.
+  assert.match(_champRow(ROW({ wr: "0.5948" })), /pl-wr pl-good">59%</);
+  assert.strictEqual(_wrClass(""), "pl-dim");
+  assert.strictEqual(_wrClass(true), "pl-dim");
+  assert.strictEqual(_wrClass(null), "pl-dim");
+});
+
+test("U-423 _champRow: a junk games count paints '-', never 0g / -3g / a wrapped int", () => {
+  for (const games of ["abc", -3, null, { x: 1 }]) {
+    const html = _champRow(ROW({ games }));
+    assert.match(html, /<span class="pl-games">-<\/span>/, `games=${JSON.stringify(games)}: ${html}`);
+  }
+  const big = _champRow(ROW({ games: 1e10 }));
+  assert.match(big, /10000000000g/);
+  assert.doesNotMatch(big, /1410065408/);
+});
+
+test("U-423 _champRow: a name that is not text never paints object text", () => {
+  const html = _champRow(ROW({ champion_name: { x: 1 }, champion_id: { y: 2 } }));
+  assert.doesNotMatch(html, /object Object|undefined|null/);
+  assert.match(html, /<div class="pl-champ">-</);
+  assert.match(_champRow(ROW({ champion_name: "", champion_id: 18 })), /pl-champ">18</);
+});
+
+test("U-423 labels: a junk or prototype-named tag never paints or leaks into class=", () => {
+  const html = _champRow(ROW({ labels: [
+    null, 7, { tag: { x: 1 }, verdict: "v" },
+    { tag: "constructor", verdict: { x: 1 } },
+    { tag: "__proto__" },
+    { tag: "death-prone", verdict: "dies more" },
+  ] }));
+  assert.doesNotMatch(html, /object Object|native code|function|undefined/, html);
+  assert.match(html, /class="pl-chip pl-dim">constructor</);
+  assert.match(html, /class="pl-chip pl-bad" title="dies more">death-prone</);
+  assert.strictEqual((html.match(/pl-chip /g) || []).length, 3, html);
+  assert.strictEqual(_tagTone("constructor"), "pl-dim");
+  assert.strictEqual(_tagTone("toString"), "pl-dim");
+});
+
+test("U-423 playstyleLabelsHtml: null / scalar rows and a non-list labels value are skipped, not thrown", () => {
+  const p = { ok: true, n: 9, baseline: PAYLOAD.baseline, champions: [
+    null, 7, "abc", ROW({ labels: "abc" }), ROW({ labels: [null] }),
+    ROW({ champion_name: "Ashe", games: 40 }),
+  ] };
+  let html;
+  assert.doesNotThrow(() => { html = playstyleLabelsHtml(p); });
+  assert.strictEqual((html.match(/class="pl-row"/g) || []).length, 1, html);
+  assert.match(html, /Ashe/);
+  assert.doesNotThrow(() => playstyleLabelsHtml({ ok: true, champions: { length: 2 } }));
+  assert.match(playstyleLabelsHtml({ ok: true, champions: "abc" }), /No champion stands out/);
+});
+
+test("U-423 playstyleLabelsHtml: junk baseline / n never paint NaN or a false count", () => {
+  const html = playstyleLabelsHtml({ ok: true, n: "<b>9</b>",
+    baseline: { kills: "abc", deaths: 9.7, assists: 18.4, kda_ratio: 3.41 },
+    champions: [ROW()] });
+  assert.doesNotMatch(html, /NaN|<b>|n=0/, html);
+  assert.doesNotMatch(html, /your norm/, html);
+  assert.match(html, /Self-relative labels over your own games - each champ/);
+  const ok = playstyleLabelsHtml({ ok: true, n: 1e10, baseline: PAYLOAD.baseline, champions: [ROW()] });
+  assert.match(ok, /\(n=10000000000\)/);
+  assert.match(ok, /your norm: 10\.7\/9\.7\/18\.4 \(3\.41 KDA\)/);
+  assert.doesNotMatch(playstyleLabelsHtml({ ok: true, baseline: "abc", champions: [] }), /your norm/);
+});
+
+test("U-423 playstyleLabelsHtml: one more champion is singular; junk games sort last", () => {
+  const many = { ok: true, n: 5000, champions: [] };
+  for (let i = 0; i < _MAX_ROWS + 1; i++) {
+    many.champions.push(ROW({ champion_id: i, champion_name: `C${i}`, games: 100 - i }));
+  }
+  many.champions.push(ROW({ champion_id: 99, champion_name: "Junk", games: "abc" }));
+  const html = playstyleLabelsHtml(many);
+  assert.match(html, /\+ 2 more labeled champions not shown/);
+  assert.doesNotMatch(html, /Junk/);
+  many.champions.pop();
+  assert.match(playstyleLabelsHtml(many), /\+ 1 more labeled champion not shown/);
+});
+
+test("U-423 _signature: a refetch that moves only a win rate, games, name or the norm repaints", () => {
+  const base = JSON.parse(JSON.stringify(PAYLOAD));
+  const s0 = _signature(base);
+  const mods = [
+    (p) => { p.champions[0].wr = 0.31; },
+    (p) => { p.champions[0].games = 152; },
+    (p) => { p.champions[0].champion_name = "Tristana2"; },
+    (p) => { p.baseline.kills = 12.1; },
+    (p) => { p.champions[0].labels[0].verdict = "other words"; },
+  ];
+  for (const m of mods) {
+    const p = JSON.parse(JSON.stringify(PAYLOAD));
+    m(p);
+    assert.notStrictEqual(_signature(p), s0, m.toString());
+  }
+  assert.doesNotThrow(() => _signature({ ok: true, champions: [null] }));
+});

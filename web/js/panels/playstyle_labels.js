@@ -52,51 +52,131 @@ function _esc(s) {
   return escHtml(s);
 }
 
+// S144-U-423: one reader per payload value (the patch_impact.js U-422
+// pattern), so a value that is not a number or not text paints no NaN, no
+// "[object Object]", no false 0 / 1 (Number("") / Number(true)) and no
+// count wrapped by "| 0" (1e10 read 1410065408).
+// _finite: a finite number or a numeric string, else null. _count: a number
+// >= 0, rounded down, else null. _text: a non-empty string, else null.
+// _list: an array, else empty (a string or an object has no rows).
+function _finite(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
+}
+
+function _count(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0) ? Math.floor(x) : null;
+}
+
+function _text(v) {
+  return (typeof v === 'string' && v.trim() !== '') ? v : null;
+}
+
+function _list(v) {
+  return Array.isArray(v) ? v : [];
+}
+
+function _isRow(r) {
+  return !!r && typeof r === 'object' && !Array.isArray(r);
+}
+
+function _plural(n, word) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+// The tone table is read by OWN key only: a tag "constructor" or
+// "toString" used to find the prototype's function and write its source
+// into the chip's class= (S144-U-423).
 function _tagTone(tag) {
-  return _TAG_TONE[String(tag || '')] || 'pl-dim';
+  const t = String(tag || '');
+  return Object.prototype.hasOwnProperty.call(_TAG_TONE, t)
+    ? _TAG_TONE[t] : 'pl-dim';
+}
+
+// The route's wr is a fraction 0..1 (core.playstyle_labels rounds
+// wins / games); anything else is not a win rate and reads null, so it is
+// the dim "-", never a "bad" 0% (Number("") is 0) or a "good" 100%
+// (Number(true) is 1).
+function _wr(v) {
+  const w = _finite(v);
+  return (w !== null && w >= 0 && w <= 1) ? w : null;
 }
 
 function _wrClass(wr) {
-  const w = Number(wr);
-  if (!isFinite(w)) return 'pl-dim';
-  if (w >= 0.5) return 'pl-good';
-  return 'pl-bad';
+  const w = _wr(wr);
+  if (w === null) return 'pl-dim';
+  return w >= 0.5 ? 'pl-good' : 'pl-bad';
+}
+
+// The labels that carry a word to paint: object rows with a text tag.
+function _labels(c) {
+  return _list(c.labels).filter((l) => _isRow(l) && _text(l.tag));
+}
+
+// The painted name: the champion name, else the id (text or a finite
+// number), else "-".
+function _who(c) {
+  if (_text(c.champion_name)) return c.champion_name;
+  if (_text(c.champion_id)) return c.champion_id;
+  const id = _finite(c.champion_id);
+  return (typeof c.champion_id === 'number' && id !== null) ? String(id) : '-';
 }
 
 function _labelChip(l) {
   const tag = _esc(l.tag);
-  const tip = l.verdict ? ` title="${_esc(l.verdict)}"` : '';
+  const verdict = _text(l.verdict);
+  const tip = verdict ? ` title="${_esc(verdict)}"` : '';
   return `<span class="pl-chip ${_tagTone(l.tag)}"${tip}>${tag}</span>`;
 }
 
 function _champRow(c) {
-  const chips = (c.labels || []).map(_labelChip).join('');
-  const wr = c.wr != null ? `${(Number(c.wr) * 100).toFixed(0)}%` : '-';
+  const chips = _labels(c).map(_labelChip).join('');
+  const w = _wr(c.wr);
+  const wr = w !== null ? `${(w * 100).toFixed(0)}%` : '-';
+  const games = _count(c.games);
   return (
     `<div class="pl-row">` +
-      `<div class="pl-champ">${_esc(c.champion_name || c.champion_id)}` +
-        `<span class="pl-games">${c.games | 0}g</span></div>` +
+      `<div class="pl-champ">${_esc(_who(c))}` +
+        `<span class="pl-games">${games !== null ? `${games}g` : '-'}</span></div>` +
       `<div class="pl-wr ${_wrClass(c.wr)}">${wr}</div>` +
       `<div class="pl-chips">${chips}</div>` +
     `</div>`
   );
 }
 
+// The norm chip shows only when all four averages read; one junk average
+// used to paint "your norm: NaN/9.7/18.4".
+function _baseChip(payload) {
+  const b = _isRow(payload.baseline) ? payload.baseline : {};
+  const vals = [b.kills, b.deaths, b.assists, b.kda_ratio].map(_finite);
+  if (vals.some((v) => v === null)) return '';
+  const [k, d, a, r] = vals;
+  return `<span class="pl-baseline" title="Your cross-champion averages - the ` +
+    `bar each label is measured against">your norm: ${k.toFixed(1)}/` +
+    `${d.toFixed(1)}/${a.toFixed(1)} (${r.toFixed(2)} KDA)</span>`;
+}
+
+// Only object rows with at least one paintable label, most games first; a
+// junk games count sorts last.
+function _labeled(payload) {
+  const rows = _list(payload.champions).filter(
+    (c) => _isRow(c) && _labels(c).length);
+  const key = (c) => { const g = _count(c.games); return g === null ? -1 : g; };
+  return rows.sort((a, b) => key(b) - key(a));
+}
+
 function playstyleLabelsHtml(payload) {
   if (!payload || payload.ok === false) {
     return '<div class="pl-empty">Playstyle labels unavailable.</div>';
   }
-  const labeled = (payload.champions || []).filter(
-    (c) => c.labels && c.labels.length);
-  labeled.sort((a, b) => (b.games | 0) - (a.games | 0));
+  const labeled = _labeled(payload);
   const shown = labeled.slice(0, _MAX_ROWS);
-  const b = payload.baseline || {};
-  const baseChip = (b.kda_ratio != null)
-    ? `<span class="pl-baseline" title="Your cross-champion averages - the ` +
-      `bar each label is measured against">your norm: ${(+b.kills).toFixed(1)}/` +
-      `${(+b.deaths).toFixed(1)}/${(+b.assists).toFixed(1)} ` +
-      `(${(+b.kda_ratio).toFixed(2)} KDA)</span>`
-    : '';
+  const baseChip = _baseChip(payload);
   if (!shown.length) {
     return `<div class="session-card-head">PLAYSTYLE ${baseChip}</div>` +
       `<div class="pl-empty">No champion stands out from your own norm yet ` +
@@ -104,25 +184,24 @@ function playstyleLabelsHtml(payload) {
   }
   const rows = shown.map(_champRow).join('');
   const more = labeled.length > shown.length
-    ? `<div class="pl-more">+ ${labeled.length - shown.length} more labeled ` +
-      `champions not shown</div>` : '';
+    ? `<div class="pl-more">+ ${_plural(labeled.length - shown.length,
+      'more labeled champion')} not shown</div>` : '';
+  const n = _count(payload.n);
   return (
     `<div class="session-card-head">PLAYSTYLE ${baseChip}</div>` +
     `<div class="pl-rows">${rows}</div>${more}` +
-    `<div class="pl-caption">Self-relative labels over your own games ` +
-    `(n=${payload.n | 0}) - each champ vs YOUR cross-champion norm, not the ` +
-    `global meta. An observation, not advice.</div>`
+    `<div class="pl-caption">Self-relative labels over your own games` +
+    `${n !== null ? ` (n=${n})` : ''} - each champ vs YOUR cross-champion ` +
+    `norm, not the global meta. An observation, not advice.</div>`
   );
 }
 
+// S144-U-423: the repaint key is the painted card, so a refetch that moves
+// only a win rate, a games count, a name, a verdict or the norm repaints
+// (the old key read n, ids and tags only, and kept the stale value).
 function _signature(payload) {
   if (!payload || payload.ok === false) return '_empty';
-  const labeled = (payload.champions || []).filter(
-    (c) => c.labels && c.labels.length);
-  const s = labeled.map((c) =>
-    `${c.champion_id}:${(c.labels || []).map((l) => l.tag).join(',')}`
-  ).join(';');
-  return `${payload.n | 0}:${labeled.length}:${s}`;
+  return playstyleLabelsHtml(payload);
 }
 
 export function renderPlaystyleLabels() {
@@ -167,5 +246,5 @@ export function _resetPlaystyleLabels() {
 
 export const __test = {
   _tagTone, _wrClass, _labelChip, _champRow, playstyleLabelsHtml, _signature,
-  _MAX_ROWS, _TAG_TONE, _esc,
+  _MAX_ROWS, _TAG_TONE, _esc, _finite, _count, _text, _list, _wr,
 };
