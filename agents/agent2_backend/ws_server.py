@@ -24,6 +24,10 @@ transport (lane 8 true-audit, session 124). ``stop()`` bounds websockets' own
 connection closes the same way (``STOP_CLOSE_TIMEOUT_SEC``), so one stalled
 subscriber cannot hang the supervisor's shutdown.
 
+Every /push frame is strict JSON: a NaN / Infinity value (an /ingest frame may
+carry the bare tokens) goes out as null, because a browser's JSON.parse rejects
+the tokens and the dashboard then drops the whole frame (S144-T-1470).
+
 Handshake policy (``handshake_refusal``; browsers always send ``Origin`` on a
 WebSocket handshake, and any web page can open ws://127.0.0.1):
   /ingest  - refused when the request carries ANY Origin (no browser client
@@ -56,7 +60,7 @@ import logging.handlers
 import os
 import sys
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -103,6 +107,30 @@ def _clip(value: Any) -> str:
     if len(text) > _LOG_FIELD_MAX:
         text = text[:_LOG_FIELD_MAX] + "...(clipped)"
     return text
+
+
+def _null_constant(_token: str) -> None:
+    """json parse_constant: the NaN / Infinity / -Infinity tokens read as null."""
+    return
+
+
+def _encode_strict(payload: Any) -> str:
+    """``payload`` as strict JSON text: a non-finite float goes out as null.
+
+    json.dumps' default allow_nan=True writes bare NaN / Infinity tokens,
+    which are not JSON: the dashboard's /push handler JSON.parse()s each frame
+    in a try and drops the whole frame on a throw (S144-T-1470). null is the
+    JSON.stringify convention. The fallback round-trips through the C encoder
+    and scanner rather than walking the payload in Python, so a frame nested
+    deeper than the Python recursion limit still encodes. A payload that is not
+    JSON-serialisable raises TypeError (or ValueError for a cycle), before any
+    send."""
+    try:
+        return json.dumps(payload, allow_nan=False)
+    except ValueError:
+        pass  # a non-finite float somewhere (or a cycle, which re-raises below)
+    finite = json.loads(json.dumps(payload), parse_constant=_null_constant)
+    return json.dumps(finite, allow_nan=False)
 
 
 def _utf8_len(raw: Any) -> int:
@@ -255,25 +283,46 @@ class WSServer:
         promise in resolved_decisions.json stays honoured. An evicted
         subscriber is also closed in the background (``_close_evicted``),
         so the fanout never waits on it.
+
+        ``payload`` must be a Mapping; anything else, or a payload that is
+        not JSON-serialisable, raises TypeError BEFORE any subscriber is sent
+        a byte (S144-T-1472: a list used to be fanned out and only then raise
+        AttributeError, so a caller that retries a raising broadcast delivered
+        it twice). The wire text is strict JSON (``_encode_strict``). A send
+        that fails in ANY websockets, runtime or OS way evicts that one
+        subscriber and is logged with its type (S144-T-1471: an InvalidState /
+        ProtocolError / OSError used to escape the gather, leave the subscriber
+        registered and make every later broadcast raise the same way).
         """
-        msg = json.dumps(payload)
+        if not isinstance(payload, Mapping):
+            raise TypeError(
+                f"broadcast_push payload must be a mapping, not {type(payload).__name__}"
+            )
+        msg = _encode_strict(payload)
         clients = list(self._push_clients)
 
-        async def _send_one(ws: ServerConnection) -> ServerConnection | None:
+        async def _send_one(ws: ServerConnection) -> tuple[ServerConnection, str] | None:
             try:
                 await asyncio.wait_for(ws.send(msg), timeout=PUSH_SEND_TIMEOUT_SEC)
                 return None
-            except (websockets.ConnectionClosed, RuntimeError,
-                    asyncio.TimeoutError):
-                return ws   # mark dead/stalled
+            except asyncio.TimeoutError:
+                return ws, "TimeoutError"   # stalled
+            except (websockets.WebSocketException, RuntimeError, OSError) as exc:
+                # ConnectionClosed is a WebSocketException; TimeoutError (an
+                # OSError) is caught above.
+                return ws, type(exc).__name__
 
         if clients:
             results = await asyncio.gather(
                 *(_send_one(ws) for ws in clients),
                 return_exceptions=False,
             )
-            for dead_ws in filter(None, results):
+            for dead in filter(None, results):
+                dead_ws, why = dead
                 self._push_clients.discard(dead_ws)
+                self._push_log.warning(
+                    "SEND evict peer=%s reason=%s", dead_ws.remote_address, why,
+                )
                 self._schedule_close(dead_ws)
 
         self._push_log.info(
@@ -349,7 +398,7 @@ class WSServer:
         # Send most recent frame on connect so UI paints immediately.
         if self._last_frame is not None:
             try:
-                await ws.send(json.dumps(self._last_frame))
+                await ws.send(_encode_strict(self._last_frame))
             except websockets.ConnectionClosed:
                 pass
         try:
