@@ -125,13 +125,18 @@ def test_tier2_boots_are_not_upgraded(tree):
     assert wrong == []
 
 
-def test_upgrade_advice_only_where_the_tree_has_a_next_rung(tree):
-    has_child = {a for a, _b in tree["edges"]}
+def test_tier2_boots_get_no_gold_upgrade_advice(tree):
+    """A tier-2 boot reads 'ok' whether or not the tree has a next rung.
+
+    S144-Q-256 narrowed this: a next rung above tier-2 is a lane-quest reward
+    costing 0 gold, never a buy, so 'upgrade' is tier-1 Boots only. The
+    catalog pin for that is tests/test_boots_phase_quest_rung_s144q256.py.
+    """
+    assert any(a == tree["names"][i] for a, _b in tree["edges"]
+               for i in tree["tier2"]), "anchor: some tier-2 has a next rung"
     for iid in tree["tier2"]:
         name = tree["names"][iid]
-        got = ia.boots_phase(11, 750, 3, [name])
-        want = "upgrade" if name in has_child else "ok"
-        assert got == want, name
+        assert ia.boots_phase(11, 750, 3, [name]) == "ok", name
 
 
 def test_tier1_boots_still_upgrade_and_no_boots_still_buys():

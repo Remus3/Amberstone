@@ -517,12 +517,16 @@ def _boot_sets():
     base holds every not-upgraded boot: tier-1 Boots, every boot name
     core.build_order._BOOTS_NAMES holds (so a boot with no upgrade, such as
     Mobility Boots or Ghostcrawlers, still counts) and every map key.
-    upgradable is the subset with a next rung on the recipe tree.
+    upgradable is the subset whose next rung is bought with gold: tier-1
+    Boots only. S144-Q-256: every rung in _BOOT_UPGRADES costs 0 gold in the
+    catalog; tier-3 boots are lane-quest rewards (operator ruling 2026-07-08,
+    core/build_order.py near _BOOTS_SR_UPGRADE) and the Symbiotic Soles chain
+    transforms on its own, so none of them is a gold "upgrade".
     """
     from core.build_order import _BOOTS_NAMES
 
     upgraded = {_norm(u) for u in _BOOT_UPGRADES.values()}
-    upgradable = ({_norm(b) for b in _BOOT_UPGRADES} | {"boots"}) - upgraded
+    upgradable = {"boots"}
     base = (upgradable | {_norm(n) for n in _BOOTS_NAMES.values()}) - upgraded
     return base, upgradable, upgraded
 
@@ -535,16 +539,18 @@ def boots_phase(level, gold, owned_count, owned_items=None,
     - skip: very early; would benefit more from a damage component
             (level 1-2, gold < 300)
     - buy_basic: 300g basic Boots OR 1100g specialized boots fits the breakpoint
-    - upgrade: level 11+ AND 750g+ AND the held boot has a next rung on the
-               recipe tree (tier-1 Boots, or a tier-2 with a next rung;
-               Mobility Boots and Ghostcrawlers have none, so they read 'ok')
+    - upgrade: level 11+ AND 750g+ AND the held boot's next rung is bought
+               with gold, which is tier-1 Boots only. A tier-2 boot reads
+               'ok': its tier-3 rung is a lane-quest reward, not a buy
+               (S144-Q-256)
     - consider_sell: 6 items + boots filled, level 16+, late game - selling
                      boots for a 6th legendary often increases survivability
                      or DPS more
-    - sell_for_quest: lane quest is complete -> invisible "quest boots" are
-                      active -> bought boots are now redundant. Sell them
-                      anytime; even before full build this frees a slot
-                      for a damage/defensive item without losing movement.
+    - sell_for_quest: lane quest is complete AND a not-upgraded boot is
+                      still held beside the quest boots, so that bought pair
+                      is redundant. The quest boots themselves are never
+                      the ones to sell: with only them held the flag changes
+                      nothing (S144-Q-256).
 
     Note: TRINKET is never suggested for sale. Trinkets occupy a separate
     slot the game refuses to make purchasable; the inventory slot count
@@ -554,13 +560,14 @@ def boots_phase(level, gold, owned_count, owned_items=None,
     base_boots, upgradable, upgrade_set = _boot_sets()
     boot_set = base_boots | upgrade_set
     has_boots = any(_norm(x) in boot_set for x in owned_items)
+    has_base = any(_norm(x) in base_boots for x in owned_items)
     has_upgraded = any(_norm(x) in upgrade_set for x in owned_items)
     can_upgrade = any(_norm(x) in upgradable for x in owned_items)
 
-    # Quest-completed: visible boots are obsolete because the invisible
-    # quest-boots already give the movement bonus. Sell the bought pair
-    # to free a slot regardless of game stage.
-    if quest_boots_owned and has_boots:
+    # Quest-completed: a bought, not-upgraded pair held beside the quest
+    # boots is redundant; sell it to free a slot regardless of game stage.
+    # The quest boots alone are not that pair (S144-Q-256).
+    if quest_boots_owned and has_base:
         return "sell_for_quest"
 
     if level <= 2 and gold < 300 and not has_boots:
