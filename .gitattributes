@@ -97,10 +97,12 @@ ops/fleet_kit/* text eol=lf
 ops/run_postmortem_hidden.vbs text eol=lf
 
 # DELIBERATELY NOT PINNED, each for its own reason - do not "finish the job".
-# .bat / .cmd  Windows shell scripts. The 15 tracked .bat are ALREADY LF and
-#              work; the 12 .cmd are CRLF. Pinning either way churns live
-#              launch/restart scripts to buy nothing - no size or digest check
-#              reads them.
+# .bat / .cmd  Windows shell scripts. Every tracked .bat and .cmd blob is ALREADY
+#              LF in the index (git ls-files --eol: i/lf) and they work; under
+#              core.autocrlf=true a Windows working tree shows them CRLF. Pinning
+#              either way churns live launch/restart scripts to buy nothing - no
+#              size or digest check reads them. Guarded by
+#              tests/test_gitattributes_prose_claims_s144p918.py.
 # .log         rotated logs are immutable history; CLAUDE.md exempts them from
 #              repo-wide sweeps for exactly this reason.
 # .jsonl       append-only ledgers, same exemption. Renormalising a file that is
