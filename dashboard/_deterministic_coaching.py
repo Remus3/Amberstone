@@ -432,6 +432,12 @@ _CACHE_TTL_S = 3.0
 _CACHE_MAX = 64
 # Module-level cache: sig -> (monotonic_ts, result_dict).
 _CACHE: dict[tuple, tuple[float, dict]] = {}
+# S144-R-32 (a2): guards _CACHE and _LAST_GOOD. Handler threads (the cold path)
+# and the _spawn_refresh thread both write them, and _evict_if_full iterates
+# _CACHE, so an unlocked insert mid-iteration raised "dictionary changed size
+# during iteration". Held only for dict reads and writes, never across
+# _compute_uncached. Not reentrant: _evict_if_full runs with it already held.
+_CACHE_LOCK = threading.Lock()
 
 _EMPTY_RESULT = {"choices": [], "callouts": [], "lead_projection": {}}
 
@@ -471,8 +477,9 @@ def _reset_caches_for_tests() -> None:
     """Test seam: clear ALL module caches (TTL cache + warm-path last-good +
     inflight markers + the stagnation state-stability memory) so cases stay
     hermetic under the warm-path policy."""
-    _CACHE.clear()
-    _LAST_GOOD.clear()
+    with _CACHE_LOCK:
+        _CACHE.clear()
+        _LAST_GOOD.clear()
     _STATE_SINCE.clear()
     with _REFRESH_LOCK:
         _REFRESH_INFLIGHT.clear()
@@ -796,7 +803,7 @@ def _cache_sig(gs: dict, mode_key: str) -> tuple:
 
 def _evict_if_full() -> None:
     """Drop the oldest cache entry when the cache exceeds _CACHE_MAX, so a long
-    session can't grow it unbounded."""
+    session can't grow it unbounded. The caller holds _CACHE_LOCK."""
     if len(_CACHE) <= _CACHE_MAX:
         return
     # Oldest by stored monotonic timestamp.
@@ -1012,13 +1019,13 @@ def compute_deterministic(coach: dict, lc: dict | None, mode_key: str,
         # objective playbook (in _compute_uncached) share one vision read.
         _stamp_vision_summary(gs)
         sig = _cache_sig(gs, mode_key)
-        now = time.monotonic()
-        hit = _CACHE.get(sig)
-        if hit is not None and (now - hit[0]) < _CACHE_TTL_S:
+        warm_key = (str(gs.get("my_champion") or ""), str(mode_key or ""))
+        with _CACHE_LOCK:
+            hit = _CACHE.get(sig)
+            last = _LAST_GOOD.get(warm_key)
+        if hit is not None and (time.monotonic() - hit[0]) < _CACHE_TTL_S:
             return hit[1]
 
-        warm_key = (str(gs.get("my_champion") or ""), str(mode_key or ""))
-        last = _LAST_GOOD.get(warm_key)
         if last is None:
             # Cold start for this champion/mode: pay the compute inline so
             # the first real tick carries a verdict (and single-call tests
@@ -1035,11 +1042,12 @@ def compute_deterministic(coach: dict, lc: dict | None, mode_key: str,
 
 
 def _store_result(sig: tuple, warm_key: tuple[str, str], result: dict) -> None:
-    _CACHE[sig] = (time.monotonic(), result)
-    _LAST_GOOD[warm_key] = result
-    if len(_LAST_GOOD) > _CACHE_MAX:
-        _LAST_GOOD.pop(next(iter(_LAST_GOOD)), None)
-    _evict_if_full()
+    with _CACHE_LOCK:
+        _CACHE[sig] = (time.monotonic(), result)
+        _LAST_GOOD[warm_key] = result
+        if len(_LAST_GOOD) > _CACHE_MAX:
+            _LAST_GOOD.pop(next(iter(_LAST_GOOD)), None)
+        _evict_if_full()
 
 
 def _spawn_refresh(sig: tuple, warm_key: tuple[str, str], gs: dict,
