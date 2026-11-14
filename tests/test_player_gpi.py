@@ -120,10 +120,16 @@ class GpiCoreTests(unittest.TestCase):
         self.assertGreater(agg["recent_value"], 0)
         self.assertIsNotNone(agg["baseline_p50"])
 
-    def test_weakest_axis_is_a_relative_skill_axis_with_tip(self):
-        self.assertIn(self.res["weakest_axis"], player_gpi._AXIS_TIPS)
-        self.assertEqual(self.res["tip"],
-                         player_gpi._AXIS_TIPS[self.res["weakest_axis"]])
+    def test_uniform_relative_axes_name_no_weakest_axis_or_tip(self):
+        # Every recent game tops every relative axis, so all six share one
+        # score; no axis trails, so no weakest call-out and no tip
+        # (S144-T-118: was the first axis by tuple order, "aggression").
+        rel = [a["score"] for a in self.res["axes"]
+               if a["key"] in player_gpi._AXIS_TIPS]
+        self.assertEqual(len(set(rel)), 1)
+        self.assertIsNone(self.res["weakest_axis"])
+        self.assertIsNone(self.res["strongest_axis"])
+        self.assertIsNone(self.res["tip"])
 
 
 class GpiTipTests(unittest.TestCase):
@@ -141,14 +147,19 @@ class GpiTipTests(unittest.TestCase):
         b.close()
 
     def test_shape_axes_never_selected_as_weakest(self):
-        # All-same champ (versatility=0) must NOT win the tip - shape axes are
-        # ineligible; a relative axis is always chosen.
+        # All-same champ (versatility=0) must NOT win the tip even though it
+        # scores below every relative axis - shape axes are ineligible; the
+        # lowest RELATIVE axis (vision, uniquely) is chosen.
         b = _Builder()
-        for _ in range(12):
-            b.add(champ=22)
-        res = player_gpi.compute_gpi(mode="sr", window=12, conn=b.conn)
-        self.assertNotIn(res["weakest_axis"], ("versatility", "consistency"))
-        self.assertIn(res["weakest_axis"], player_gpi._AXIS_TIPS)
+        for _ in range(10):
+            b.add(champ=22, vis=60)
+        for _ in range(10):
+            b.add(champ=22, vis=2)
+        res = player_gpi.compute_gpi(mode="sr", window=10, conn=b.conn)
+        by = {a["key"]: a["score"] for a in res["axes"]}
+        self.assertLess(by["versatility"], by["vision"])
+        self.assertEqual(res["weakest_axis"], "vision")
+        self.assertEqual(res["tip"], player_gpi._AXIS_TIPS["vision"])
         b.close()
 
     def test_insufficient_has_null_tip(self):

@@ -131,9 +131,14 @@ def test_full_profile_shape_and_score_bounds():
         assert 0.0 <= a["score"] <= 100.0, a
         assert a["scoring"] in ALLOWED_SCORING
     assert 0.0 <= out["overall"] <= 100.0
-    # weakest axis must be one of the relative skill axes (never a shape axis).
-    assert out["weakest_axis"] in player_gpi._AXIS_TIPS
-    assert out["tip"] == player_gpi._AXIS_TIPS[out["weakest_axis"]]
+    # weakest axis is the UNIQUE lowest relative skill axis (never a shape
+    # axis), or None when 2+ relative axes share the minimum (S144-T-118).
+    rel = {a["key"]: a["score"] for a in out["axes"]
+           if a["key"] in player_gpi._AXIS_TIPS}
+    low = [k for k, s in rel.items() if s == min(rel.values())]
+    want = low[0] if len(low) == 1 else None
+    assert out["weakest_axis"] == want
+    assert out["tip"] == (player_gpi._AXIS_TIPS[want] if want else None)
 
 
 # ---------------------------------------------------------------------------

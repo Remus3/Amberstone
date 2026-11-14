@@ -33,6 +33,11 @@ polygon). Not a global better-win-rate cohort: the local DB has no population
 to rank win rates over (see ``_reference_block``). None below
 MIN_REFERENCE_GAMES wins.
 
+Bad rows: a game whose stat cell is not a finite number (text, bytes, inf)
+is dropped and the drop logged, never raised - one corrupt row used to take
+both GPI cards down for as long as it existed (S144-T-1439). A NULL cell
+still reads as zero. A ``win`` that is not 0/1 reads as unknown.
+
 Public API:
     compute_gpi(mode="sr", window=20, champion=None) -> dict   # the contract
     list_champions(mode="sr") -> [{champion_id, n_games}, ...] # drilldown pool
@@ -41,6 +46,7 @@ The dict is the /api/player-profile + radar-panel contract; see _empty().
 from __future__ import annotations
 
 import bisect
+import logging
 import math
 import sqlite3
 from typing import Callable, Optional
@@ -48,6 +54,8 @@ from typing import Callable, Optional
 from core import draft_elo_db
 from core.corpus_hygiene import REMAKE_MAX_SECONDS
 from core.resolved_wr import classify, resolution_select, resolved_wr, wr_pct
+
+log = logging.getLogger(__name__)
 
 # Rift map ids. The operator plays mostly ARAM (map 12) but SR (map 11) is the
 # only mode where all 8 axes are individually meaningful (ARAM has no wards /
@@ -115,6 +123,34 @@ def _empty(mode: str, window: int, n_games: int, champion: Optional[int],
     }
 
 
+def _cell(value) -> Optional[float]:
+    """One stat cell as a float: NULL reads 0.0, a finite int / float is
+    itself, anything else (text, bytes, bool, inf, NaN) is None = unusable.
+
+    SQLite is dynamically typed, so an INTEGER column can hand back text,
+    and text even passes the ``game_duration_s >= ?`` floor (TEXT sorts
+    above every INTEGER).
+    """
+    if value is None:
+        return 0.0
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _win_value(value) -> Optional[int]:
+    """1 / 0 for a stored win / loss; None for NULL or any other value.
+
+    ``int(win)`` raised on text and turned 2 or -1 into a truthy "win".
+    """
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return int(value)
+    return None
+
+
 def _fetch_operator_games(conn: sqlite3.Connection, mode: str,
                           champion: Optional[int]) -> list[dict]:
     """Return the operator's per-game rows newest-first for ``mode``.
@@ -123,6 +159,10 @@ def _fetch_operator_games(conn: sqlite3.Connection, mode: str,
     matches the match's tracked_* keys. A handful of rows in the live DB
     multi-match that join (sentinel tracked ids), so we dedupe to one row per
     match_id keeping the first (newest) seen.
+
+    A game whose first row carries an unusable stat cell (see ``_cell``) is
+    dropped, counted, and logged once per call; a junk timestamp reads as
+    None (the game stays, outside any since_ts window).
     """
     map_id = MODE_MAPS.get(mode)
     params: list = []
@@ -158,6 +198,7 @@ def _fetch_operator_games(conn: sqlite3.Connection, mode: str,
         sql = sql.replace(" AS team_kills ", " AS team_kills" + extra + " ", 1)
     seen: set[str] = set()
     games: list[dict] = []
+    skipped = 0
     for row in conn.execute(sql, params):
         (mid, dur_s, ts, champ, minions, neutral, vis, gold, dmg, deaths,
          kills, assists, drag, baron, turret, inhib, win, team_kills) = row[:18]
@@ -165,28 +206,38 @@ def _fetch_operator_games(conn: sqlite3.Connection, mode: str,
         if mid in seen:
             continue
         seen.add(mid)
-        dur_min = max(float(dur_s or 0), 1.0) / 60.0
-        team_k = float(team_kills or 0)
+        cells = [_cell(v) for v in (dur_s, minions, neutral, vis, gold, dmg,
+                                    deaths, kills, assists, drag, baron,
+                                    turret, inhib)]
+        if any(c is None for c in cells):
+            skipped += 1
+            continue
+        (f_dur, f_minions, f_neutral, f_vis, f_gold, f_dmg, f_deaths, f_kills,
+         f_assists, f_drag, f_baron, f_turret, f_inhib) = cells
+        dur_min = max(f_dur, 1.0) / 60.0
+        team_k = _cell(team_kills) or 0.0
         games.append({
             "match_id": mid,
             "champion_id": champ,
-            "ts": ts,
-            "dpm": float(dmg or 0) / dur_min,
-            "cspm": float((minions or 0) + (neutral or 0)) / dur_min,
-            "vspm": float(vis or 0) / dur_min,
-            "obj": float((drag or 0) + (baron or 0) + (turret or 0)
-                         + (inhib or 0)),
-            "deaths_pm": float(deaths or 0) / dur_min,
-            "gpm": float(gold or 0) / dur_min,
-            "kda": (float(kills or 0) + float(assists or 0)) / max(1.0,
-                                                                   float(deaths or 0)),
+            "ts": ts if _cell(ts) else None,
+            "dpm": f_dmg / dur_min,
+            "cspm": (f_minions + f_neutral) / dur_min,
+            "vspm": f_vis / dur_min,
+            "obj": f_drag + f_baron + f_turret + f_inhib,
+            "deaths_pm": f_deaths / dur_min,
+            "gpm": f_gold / dur_min,
+            "kda": (f_kills + f_assists) / max(1.0, f_deaths),
             # RM-610: an unknown result stays None (was int(win or 0), which
-            # read every unknown game as a loss).
-            "win": None if win is None else int(win),
+            # read every unknown game as a loss); S144-T-1440: so does any
+            # value that is not 0 / 1.
+            "win": _win_value(win),
             "game_duration_s": dur_s,
             "game_ended_in_early_surrender": surrender,
-            "kp": (float(kills or 0) + float(assists or 0)) / team_k if team_k > 0 else 0.0,
+            "kp": (f_kills + f_assists) / team_k if team_k > 0 else 0.0,
         })
+    if skipped:
+        log.warning("player_gpi: skipped %d game(s) with a stat cell that is "
+                    "not a finite number", skipped)
     return games
 
 
@@ -352,9 +403,13 @@ def _reference_block(games: list[dict], window: int) -> Optional[dict]:
         artificially low - entropy saturates at log(pool) while the log(n)
         normalizer keeps growing.
 
+    A "win" is a RESOLVED win (core.resolved_wr.classify, RM-610), so an
+    early-surrender remake that cleared the 300 s floor is not one
+    (S144-T-1441).
+
     Returns None below MIN_REFERENCE_GAMES wins (never a partial polygon).
     """
-    wins = [g for g in games if g["win"]]
+    wins = [g for g in games if classify(g) == "win"]
     if len(wins) < MIN_REFERENCE_GAMES:
         return None
     recent = wins[:window]
@@ -371,6 +426,19 @@ def _reference_block(games: list[dict], window: int) -> Optional[dict]:
     }
 
 
+def _unique_extreme(axes: list[dict], pick) -> Optional[dict]:
+    """The one axis holding the ``pick`` (min / max) score, or None when
+    the axes are empty or 2+ share it (S144-T-118: the old tie-break named
+    the first tied axis by tuple order, so a flat profile read
+    "Aggressive" and got the aggression tip).
+    """
+    if not axes:
+        return None
+    best = pick(a["score"] for a in axes)
+    holders = [a for a in axes if a["score"] == best]
+    return holders[0] if len(holders) == 1 else None
+
+
 def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
                 champion: Optional[int] = None,
                 conn: Optional[sqlite3.Connection] = None,
@@ -385,6 +453,12 @@ def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
     baseline stays the full ``games`` history. When ``since_ts`` is None,
     behavior is byte-identical to the pre-window-filter code path
     (``games[:window]``).
+
+    ``confidence`` grades the SCORED set: "high" only when ``window_n`` (the
+    games the axes were scored over) reaches MIN_GAMES (S144-T-119; it used
+    to grade min(window, n_games), so a 1-game since_ts window read "high").
+    ``weakest_axis`` / ``tip`` / ``strongest_axis`` are None when the
+    extreme relative-axis score is shared (S144-T-118).
     """
     if mode not in MODE_MAPS:
         mode = "sr"
@@ -415,8 +489,7 @@ def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
     axes.append(_consistency_axis(games, window, recent))
 
     overall = round(sum(a["score"] for a in axes) / len(axes), 1)
-    eff_window = min(window, n_games)
-    confidence = "high" if eff_window >= 10 else "low"
+    confidence = "high" if len(recent) >= MIN_GAMES else "low"
     out = _empty(mode, window, n_games, champion, confidence)
     out["axes"] = axes
     out["overall"] = overall
@@ -425,9 +498,9 @@ def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
     out["reference"] = _reference_block(games, window)
 
     # Weakest-axis call-out drives the single improvement tip. Only the relative
-    # skill axes are eligible (see _AXIS_TIPS); ties break on axis order.
+    # skill axes are eligible (see _AXIS_TIPS); a shared minimum names none.
     tip_axes = [a for a in axes if a["key"] in _AXIS_TIPS]
-    weakest = min(tip_axes, key=lambda a: a["score"]) if tip_axes else None
+    weakest = _unique_extreme(tip_axes, min)
     out["weakest_axis"] = weakest["key"] if weakest else None
     out["tip"] = _AXIS_TIPS.get(weakest["key"]) if weakest else None
 
@@ -455,8 +528,7 @@ def compute_gpi(mode: str = "sr", window: int = DEFAULT_WINDOW,
     out["kda_mean"] = round(sum(g["kda"] for g in recent) / len(recent), 2) if recent else None
 
     # Strongest relative axis (symmetric to weakest_axis; relative axes only).
-    rel_axes = [a for a in axes if a["key"] in _AXIS_TIPS]
-    strongest = max(rel_axes, key=lambda a: a["score"]) if rel_axes else None
+    strongest = _unique_extreme(tip_axes, max)
     out["strongest_axis"] = strongest["key"] if strongest else None
     return out
 
@@ -470,7 +542,9 @@ def list_champions(mode: str = "sr",
     JOIN + has_stats / MIN_DURATION_S / map_id filter as ``_fetch_operator_games``
     grouped by champion; COUNT(DISTINCT match_id) mirrors that function's
     per-match dedupe (sentinel tracked ids can multi-match). Never raises on
-    empty/missing history - returns ``[]``.
+    empty/missing history - returns ``[]``. A champion id that is not an
+    integer (text, a fraction, a bool) is skipped, never raised on
+    (S144-T-1442).
     """
     if mode not in MODE_MAPS:
         mode = "sr"
@@ -499,5 +573,6 @@ def list_champions(mode: str = "sr",
                 conn.close()
             except Exception:  # noqa: BLE001
                 pass
-    return [{"champion_id": int(cid), "n_games": int(n)}
-            for cid, n in rows if cid is not None]
+    return [{"champion_id": cid, "n_games": int(n)}
+            for cid, n in rows
+            if isinstance(cid, int) and not isinstance(cid, bool)]
