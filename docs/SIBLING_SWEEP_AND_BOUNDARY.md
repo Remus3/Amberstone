@@ -1,7 +1,34 @@
 # Sibling-name sweep, the byte-leaves-tree boundary, and the headless-looping program
 
+## 0. Status (S144-P-962)
+
+Checked against the tree on 2026-11-14. Nothing below was deleted or softened; this section only dates the page and
+names what has moved since it was written (2026-10-01).
+- The demoted paragraph's original home is no longer a line: `CLAUDE.md` now carries the short form as the section
+  "Halt boundary and the headless-looping program" (rules) and the "Settled" block, so the old "`CLAUDE.md` line 240"
+  address below is history and is not to be searched for. Cite `CLAUDE.md` by section heading, never by line.
+- The pre-push hook order is now: the fleet identity gate FIRST (`ops/fleet_kit/fleet_identity.py pre-push`, kit v13),
+  then the sibling-name sweep (`tools/sibling_name_sweep.py --pre-push`), then the credential-history scan
+  (`tools/credential_history_scan.py --pre-push`, RM-492), then `git lfs pre-push` LAST. "AHEAD of the
+  preserved `git lfs pre-push`" below stays true; the sweep is no longer the first gate. Stdin is still captured once
+  and replayed to each consumer.
+- `KNOWN_EXCEPTIONS` in the tool is still `{}`, and the bypass (`RC_SIBLING_SWEEP_BYPASS`) and its log variable
+  (`RC_SIBLING_SWEEP_BYPASS_LOG`) are still the two names the tool reads.
+- `RC-InboxResponder` below "stays DISARMED until an expiring agreement record arms it" is the RULE. The operator
+  armed it on 2026-10-02 and it has been renewed on the same scope since; the current expiry is recorded in the
+  `CLAUDE.md` "Halt boundary" section and in the gitignored `ops/runtime/inbox_responder_agreement.json`, which no
+  tracked file may copy. Read the record, never this page, to learn whether it is armed today.
+- The responder runner this page calls built is still built, but a headless spawn now goes through the vendored fleet
+  kit's `spawn()` (see `docs/FLEET_KIT_ADOPTION.md`); only the DISARMED pre-v8 responder spawner
+  (`tools/inbox_responder_spawn.py`) stays off-kit.
+- The blind-spot paragraphs cite by SYMBOL (`NEEDLE`-arm docstring "Never matches a code on its own", `SEV_NAME`,
+  `SEV_RESOLUTION`); those symbols still exist in `tools/sibling_name_sweep.py`. The hashes the page quotes
+  (`f6cf005bb`, `3ca8be8ce`) are commits in this repository; `df0a7a40` is a content-digest prefix, not a commit.
+- Pinned against the tree by `tests/test_sibling_sweep_boundary_doc_claims_s144p962.py`; the escape-rate phrasing
+  has its own pin in `tests/test_sibling_sweep_config_fail_open_rm799.py`.
+
 **Demoted out of `CLAUDE.md` on 2026-10-01 to recover auto-load budget.** This file is the
-AUTHORITATIVE LONG FORM of what used to be a single 7514-byte paragraph on `CLAUDE.md` line 240.
+AUTHORITATIVE LONG FORM of what used to be a single 7514-byte paragraph on `CLAUDE.md` line 240 (at the time).
 `CLAUDE.md` now carries the SHORT FORM - the rules a session must have in context on every turn -
 and points here for the evidence, the dated supersession history and the blind-spot detail.
 
