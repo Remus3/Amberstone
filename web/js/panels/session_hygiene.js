@@ -48,21 +48,72 @@ function _esc(s) {
   return escHtml(s);
 }
 
+// S144-U-424: one reader per payload value (the playstyle_labels.js U-423
+// pattern), so a value that is not a number or not text paints no NaN, no
+// "[object Object]", no false 0 / 1 (Number("") / Number(true)), no count
+// wrapped by "| 0" (1e10 read 1410065408) and no prototype lookup.
+// _finite: a finite number or a numeric string, else null. _count: a number
+// >= 0, rounded down, else null. _text: a non-empty string, else null.
+// _list: an array, else empty. _isRow: a plain object. _wr: a win rate in
+// 0..1, else null. _score: a readiness in 0..100 (the route clamps it,
+// core/session_hygiene.py), else null.
+function _finite(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
+}
+function _count(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0) ? Math.floor(x) : null;
+}
+function _text(v) {
+  return (typeof v === 'string' && v.trim() !== '') ? v : null;
+}
+function _list(v) {
+  return Array.isArray(v) ? v : [];
+}
+function _isRow(r) {
+  return !!r && typeof r === 'object' && !Array.isArray(r);
+}
+function _wr(v) {
+  const w = _finite(v);
+  return (w !== null && w >= 0 && w <= 1) ? w : null;
+}
+function _score(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0 && x <= 100) ? x : null;
+}
+function _own(table, key) {
+  return (typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key))
+    ? table[key] : null;
+}
+
 // Readiness is 0-100 (higher = a better time to queue). >=55 favorable,
 // <=45 unfavorable, the middle reads neutral - a lean, not a guarantee.
 // Y-04: a null score is UNKNOWN, not 0 - Number(null) is 0 and isFinite(0)
-// is true, so null must be caught before the coercion.
+// is true, so null must be caught before the coercion (_score does).
 function _readinessClass(score) {
-  if (score == null) return 'sh-dim';
-  const s = Number(score);
-  if (!isFinite(s)) return 'sh-dim';
+  const s = _score(score);
+  if (s === null) return 'sh-dim';
   if (s >= 55) return 'sh-good';
   if (s <= 45) return 'sh-bad';
   return 'sh-even';
 }
 
+const _CONFS = ['HIGH', 'MED', 'LOW'];
+
+// The route sends HIGH / MED / LOW; anything else reads as the missing
+// default LOW, never as object text.
+function _conf(v) {
+  const c = _text(v) ? v.trim().toUpperCase() : '';
+  return _CONFS.includes(c) ? c : 'LOW';
+}
+
 function _confClass(conf) {
-  const c = String(conf || '').toUpperCase();
+  const c = _conf(conf);
   if (c === 'HIGH') return 'sh-conf-high';
   if (c === 'LOW') return 'sh-conf-low';
   return 'sh-conf-med';
@@ -71,48 +122,69 @@ function _confClass(conf) {
 // A signed win% nudge is colored good/bad only past a +/-2pt band; smaller
 // moves read neutral so noise near zero never looks decisive.
 function _deltaClass(pts) {
-  const d = Number(pts);
-  if (!isFinite(d)) return 'sh-dim';
+  const d = _finite(pts);
+  if (d === null) return 'sh-dim';
   if (d >= 2) return 'sh-good';
   if (d <= -2) return 'sh-bad';
   return 'sh-dim';
 }
 
+// Signed one decimal; a value that rounds to zero reads "+0.0", never
+// "-0.0"; an unreadable value is "-" (never a false "+0.0").
 function _fmtDelta(pts) {
-  const d = Number(pts) || 0;
-  return `${d >= 0 ? '+' : ''}${d.toFixed(1)}`;
+  const d = _finite(pts);
+  if (d === null) return '-';
+  const r = Number(d.toFixed(1));
+  return r === 0 ? '+0.0' : `${r > 0 ? '+' : ''}${r.toFixed(1)}`;
+}
+
+// A factor row needs a name: the label table by own key (a factor
+// "constructor" never reads the prototype), else the route's text. A row
+// with no name is skipped. A factor is live only when contributed is true.
+function _factorName(f) {
+  return _own(_FACTOR_LABEL, f.factor) || _text(f.factor);
 }
 
 function _factorRow(f) {
-  const name = _FACTOR_LABEL[f.factor] || f.factor;
-  const live = !!f.contributed;
+  const name = _factorName(f) || '-';
+  const live = f.contributed === true;
+  const delta = _fmtDelta(f.delta_pts);
   const cls = live ? _deltaClass(f.delta_pts) : 'sh-dim';
-  const val = live ? `${_fmtDelta(f.delta_pts)}pt` : '-';
-  const note = f.note ? ` <span class="sh-factor-note">${_esc(f.note)}</span>` : '';
+  const val = (live && delta !== '-') ? `${delta}pt` : '-';
+  const n = _count(f.n);
+  const note = _text(f.note) ? ` <span class="sh-factor-note">${_esc(f.note)}</span>` : '';
   return (
     `<div class="sh-factor${live ? '' : ' is-inert'}">` +
       `<div class="sh-factor-name">${_esc(name)}${note}</div>` +
       `<div class="sh-factor-val ${cls}">${val}` +
-        `<span class="sh-factor-n">${live ? `n=${f.n | 0}` : 'no data'}</span></div>` +
+        `<span class="sh-factor-n">${live ? `n=${n === null ? '-' : n}` : 'no data'}</span></div>` +
     `</div>`
   );
 }
 
+function _factorRows(rd) {
+  return _list(rd.factors).filter((f) => _isRow(f) && _factorName(f));
+}
+
 // Small WR-by-session-position tilt strip: does win-rate decay as a session
-// runs long? Bars are win% (0-100); the current session's next position is
-// highlighted when known.
+// runs long? Bars are win% (0-100); a win rate outside 0..1 or not a number
+// is the dim "-" with no bar. Non-object rows are skipped.
 function _tiltStrip(rows) {
-  const bars = (rows || []).map((r) => {
-    const wr = r.wr != null ? Number(r.wr) * 100 : null;
-    const has = wr != null && isFinite(wr);
-    const pct = has ? Math.max(0, Math.min(100, wr)) : 0;
-    const cls = !has ? 'sh-dim' : (wr >= 50 ? 'sh-good' : 'sh-bad');
-    const val = has ? `${wr.toFixed(0)}%` : '-';
+  const bars = _list(rows).filter(_isRow).map((r) => {
+    const w = _wr(r.wr);
+    const wr = w === null ? null : w * 100;
+    const cls = wr === null ? 'sh-dim' : (wr >= 50 ? 'sh-good' : 'sh-bad');
+    const val = wr === null ? '-' : `${wr.toFixed(0)}%`;
+    const pos = _finite(r.position);
+    const label = _text(r.label) || (pos === null ? '-' : String(pos));
+    const g = _count(r.games);
+    const games = g === null ? ', games not available'
+      : ` over ${g} game${g === 1 ? '' : 's'}`;
     return (
-      `<div class="sh-tilt-col" title="game #${_esc(r.label)}: ${val} over ${r.games | 0} games">` +
+      `<div class="sh-tilt-col" title="game #${_esc(label)}: ${val}${games}">` +
         `<div class="sh-tilt-track"><div class="sh-tilt-fill ${cls}" ` +
-          `style="height:${pct}%"></div></div>` +
-        `<div class="sh-tilt-label">${_esc(r.label)}</div>` +
+          `style="height:${wr === null ? 0 : wr}%"></div></div>` +
+        `<div class="sh-tilt-label">${_esc(label)}</div>` +
       `</div>`
     );
   }).join('');
@@ -128,19 +200,25 @@ const _STATE_LABEL = {
 };
 
 function _state(rd) {
-  const s = String((rd && rd.state) || '').toLowerCase();
+  const s = (_isRow(rd) && _text(rd.state)) ? rd.state.toLowerCase() : '';
   if (_STATES.includes(s)) return s;
-  if (!rd || rd.score == null || !isFinite(Number(rd.score))) return 'unknown';
-  return Number(rd.score) <= 45 ? 'yellow' : 'green';
+  const score = _isRow(rd) ? _score(rd.score) : null;
+  if (score === null) return 'unknown';
+  return score <= 45 ? 'yellow' : 'green';
 }
 
 // One flag line: odds-shift wording comes from the backend note verbatim
-// (escaped); an override flag is marked so it reads as the cap it is.
+// (escaped), else the flag key; an override flag is marked so it reads as
+// the cap it is. A flag with neither text is skipped.
+function _flagText(f) {
+  return _isRow(f) ? (_text(f.note) || _text(f.flag)) : null;
+}
+
 function _flagRow(f) {
-  const over = f && f.kind === 'override';
+  const over = _isRow(f) && f.kind === 'override';
   return (
     `<div class="sh-flag${over ? ' is-override' : ''}">` +
-      `${_esc((f && (f.note || f.flag)) || '')}</div>`
+      `${_esc(_flagText(f) || '')}</div>`
   );
 }
 
@@ -148,27 +226,27 @@ function sessionHygieneHtml(payload) {
   if (!payload || payload.ok === false) {
     return '<div class="sh-empty">Session readiness unavailable.</div>';
   }
-  const rd = payload.readiness || {};
+  const rd = _isRow(payload.readiness) ? payload.readiness : {};
   const state = _state(rd);
-  const unknown = state === 'unknown' || rd.score == null;
-  const score = unknown ? NaN : Number(rd.score);
+  const score = _score(rd.score);
+  const unknown = state === 'unknown' || score === null;
   const cls = unknown ? 'sh-dim' : _readinessClass(score);
-  const conf = String(rd.confidence || 'LOW').toUpperCase();
-  const factors = (rd.factors || []).map(_factorRow).join('');
+  const conf = _conf(rd.confidence);
+  const factors = _factorRows(rd).map(_factorRow).join('');
   const tilt = _tiltStrip(payload.wr_by_session_position);
-  const overall = payload.overall_wr != null
-    ? `${(Number(payload.overall_wr) * 100).toFixed(1)}%` : '-';
-  const basis = rd.basis
-    ? String(rd.basis)
-    : (unknown ? 'Unknown: not enough games in any context bucket yet.' : '');
-  const flagList = Array.isArray(rd.flags) ? rd.flags : [];
+  const ow = _wr(payload.overall_wr);
+  const overall = ow === null ? '' : ` ${(ow * 100).toFixed(1)}%`;
+  const n = _count(payload.n);
+  const basis = _text(rd.basis)
+    || (unknown ? 'Unknown: not enough games in any context bucket yet.' : '');
+  const flagList = _list(rd.flags).filter(_flagText);
   const flags = flagList.length
     ? flagList.map(_flagRow).join('')
     : '<div class="sh-flag is-none">No flags</div>';
   return (
     `<div class="session-card-head">SHOULD I QUEUE</div>` +
     `<div class="sh-head">` +
-      `<span class="sh-score ${cls}">${isFinite(score) ? score.toFixed(0) : '-'}` +
+      `<span class="sh-score ${cls}">${unknown ? '-' : score.toFixed(0)}` +
         `<span class="sh-score-max">/100</span></span>` +
       `<span class="sh-state sh-state-${state}" ` +
         `title="Readiness light: flags cap it; unknown means no read">` +
@@ -181,22 +259,18 @@ function sessionHygieneHtml(payload) {
     `<div class="sh-factors">${factors}</div>` +
     `<div class="sh-tilt-wrap"><div class="sh-tilt-head">Win % by game # in a ` +
       `session</div>${tilt}</div>` +
-    `<div class="sh-caption">Readiness is a signed nudge off your ${overall} ` +
-      `baseline over your own games (n=${payload.n | 0}) - a lean, not a ` +
-      `guarantee. Inert factors show "-" and drop out.</div>`
+    `<div class="sh-caption">Readiness is a signed nudge off your${overall} ` +
+      `baseline over your own games${n === null ? '' : ` (n=${n})`} - a lean, ` +
+      `not a guarantee. Inert factors show "-" and drop out.</div>`
   );
 }
 
+// S144-U-424: the repaint key is the painted card, so a refetch that moves
+// only a shown value (the baseline, a tilt bar, a note, the basis, a flag
+// line, a factor count) repaints instead of leaving the stale text up.
 function _signature(payload) {
   if (!payload || payload.ok === false) return '_empty';
-  const rd = payload.readiness || {};
-  const f = (rd.factors || []).map((x) =>
-    `${x.factor}:${x.contributed ? '1' : '0'}:${Number(x.delta_pts || 0).toFixed(1)}`
-  ).join(';');
-  // String(rd.score), not Number(): null must not collide with a real 0.
-  const score = rd.score == null ? 'null' : Number(rd.score).toFixed(0);
-  const fl = (Array.isArray(rd.flags) ? rd.flags : []).map((x) => x && x.flag).join(',');
-  return `${score}:${_state(rd)}:${fl}:${rd.confidence}:${f}:${payload.n | 0}`;
+  return sessionHygieneHtml(payload);
 }
 
 export function renderSessionHygiene() {
@@ -234,7 +308,7 @@ function _paint(mount, data) {
   if (sig === _sig) return;
   _sig = sig;
   mount.hidden = false;
-  mount.innerHTML = sessionHygieneHtml(data);
+  mount.innerHTML = sig;
 }
 
 function _degraded(mount) {
@@ -251,4 +325,5 @@ export function _resetSessionHygiene() {
 export const __test = {
   _readinessClass, _confClass, _deltaClass, _fmtDelta, _factorRow, _tiltStrip,
   sessionHygieneHtml, _signature, _FACTOR_LABEL, _state, _flagRow, _esc,
+  _finite, _count, _text, _list, _isRow, _wr, _score, _conf,
 };

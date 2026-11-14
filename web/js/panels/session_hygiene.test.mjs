@@ -194,3 +194,133 @@ test("_signature: stable on equal, changes when a factor flips inert", () => {
   assert.notStrictEqual(_signature(flip), s1);
   assert.strictEqual(_signature(null), "_empty");
 });
+
+// ---- S144-U-424: junk payload values paint no false value ------------------
+// Every value goes through one reader (_finite / _count / _text / _list /
+// _isRow / _wr / _score), the playstyle_labels.js U-423 pattern.
+
+const JUNK = {
+  ok: true, n: "<b>9</b>", overall_wr: "abc",
+  readiness: {
+    score: true, confidence: { x: 1 }, state: { x: 1 }, basis: { x: 1 },
+    factors: [
+      null, 7,
+      { factor: { x: 1 }, n: 5, delta_pts: 3, contributed: true },
+      { factor: "constructor", n: 1e10, delta_pts: "abc", contributed: true, note: { x: 1 } },
+      { factor: "rust", n: -3, delta_pts: -0.04, contributed: true, note: "0.4h since last game" },
+      { factor: "hour", n: "abc", delta_pts: 4, contributed: "false" },
+    ],
+    flags: [null, { note: { x: 1 }, flag: { x: 1 }, kind: "override" },
+            { flag: "loss_streak", kind: "override", note: { x: 1 } }],
+  },
+  wr_by_session_position: [
+    null, 3,
+    { position: 1, label: { x: 1 }, wr: true, games: 1e10 },
+    { position: 2, label: "2", wr: 5, games: "abc" },
+    { position: 3, label: "3", wr: "0.5", games: 1 },
+  ],
+};
+
+test("U-424: junk values never paint NaN, object text, wrapped counts or function source", () => {
+  const html = sessionHygieneHtml(JUNK);
+  for (const bad of ["NaN", "object Object", "OBJECT OBJECT", "1410065408",
+    "undefined", "null", "native code", "<b>", "abc", "Infinity"]) {
+    assert.ok(!html.includes(bad), `${bad} in ${html}`);
+  }
+});
+
+test("U-424: a score that is not a finite 0..100 number is unknown, never 1/100 or 0/100", () => {
+  for (const score of [true, "", "abc", 150, -1, { x: 1 }, Infinity]) {
+    const p = JSON.parse(JSON.stringify(PAYLOAD));
+    p.readiness.score = score;
+    const html = sessionHygieneHtml(p);
+    assert.match(html, /sh-score sh-dim">-<span class="sh-score-max">/, String(score));
+    assert.match(html, /sh-state-unknown/, String(score));
+  }
+  const s = JSON.parse(JSON.stringify(PAYLOAD));
+  s.readiness.score = "62";
+  assert.match(sessionHygieneHtml(s), /sh-score sh-good">62</);
+  assert.strictEqual(_readinessClass(true), "sh-dim");
+  assert.strictEqual(_readinessClass(""), "sh-dim");
+  assert.strictEqual(_readinessClass(150), "sh-dim");
+});
+
+test("U-424: unreadable confidence reads LOW, never object text", () => {
+  for (const c of [{ x: 1 }, "abc", 7]) {
+    const p = JSON.parse(JSON.stringify(PAYLOAD));
+    p.readiness.confidence = c;
+    assert.match(sessionHygieneHtml(p), /sh-conf sh-conf-low" [^>]*>LOW</, String(c));
+  }
+  const m = JSON.parse(JSON.stringify(PAYLOAD));
+  m.readiness.confidence = "med";
+  assert.match(sessionHygieneHtml(m), /sh-conf sh-conf-med" [^>]*>MED</);
+});
+
+test("U-424: factor rows - own-key label, nameless and non-object rows skipped, junk delta and n", () => {
+  const html = sessionHygieneHtml(JUNK);
+  const rows = html.match(/<div class="sh-factor[ "]/g) || [];
+  assert.strictEqual(rows.length, 3);       // constructor, rust, hour
+  assert.match(html, /sh-factor-name">constructor</);
+  // junk delta on a live row: "-" dim, no "pt", n read by _count (no | 0 wrap)
+  assert.match(html, /sh-factor-val sh-dim">-<span class="sh-factor-n">n=10000000000</);
+  // -0.04 rounds to zero: "+0.0pt", never "-0.0pt"; n=-3 is unreadable
+  assert.match(html, /sh-factor-val sh-dim">\+0\.0pt<span class="sh-factor-n">n=-</);
+  // contributed must be true, not a truthy string
+  assert.match(html, /sh-factor is-inert"><div class="sh-factor-name">Time of day/);
+  assert.strictEqual(_fmtDelta("abc"), "-");
+  assert.strictEqual(_fmtDelta(true), "-");
+  assert.strictEqual(_fmtDelta(-0.04), "+0.0");
+  assert.strictEqual(_deltaClass(true), "sh-dim");
+});
+
+test("U-424: tilt strip skips non-object rows, reads wr 0..1 only, counts games honestly", () => {
+  const html = _tiltStrip(JUNK.wr_by_session_position);
+  const cols = html.match(/class="sh-tilt-col"/g) || [];
+  assert.strictEqual(cols.length, 3);
+  assert.match(html, /title="game #1: - over 10000000000 games"/);
+  assert.match(html, /title="game #2: -, games not available"/);
+  assert.match(html, /title="game #3: 50% over 1 game"/);
+  assert.match(html, /sh-tilt-label">1</);
+  assert.doesNotMatch(html, /height:100%|height:500%/);
+  assert.strictEqual(_tiltStrip("abc"), _tiltStrip([]));
+  assert.strictEqual(_tiltStrip({ x: 1 }), _tiltStrip([]));
+});
+
+test("U-424: flags skip null and textless rows; caption drops unreadable baseline and n", () => {
+  const html = sessionHygieneHtml(JUNK);
+  const flags = html.match(/<div class="sh-flag[ "][^>]*>[^<]*</g) || [];
+  assert.deepStrictEqual(flags, ['<div class="sh-flag is-override">loss_streak<']);
+  assert.match(html, /signed nudge off your baseline over your own games - a lean/);
+  assert.match(html, /sh-basis">Unknown: not enough games/);
+  const none = JSON.parse(JSON.stringify(PAYLOAD));
+  none.readiness.flags = [null, { flag: { x: 1 } }];
+  assert.match(sessionHygieneHtml(none), /No flags/);
+  for (const v of ["abc", { x: 1 }]) {
+    const p = JSON.parse(JSON.stringify(PAYLOAD));
+    p.readiness.factors = v; p.wr_by_session_position = v; p.readiness.flags = v;
+    const h = sessionHygieneHtml(p);
+    assert.doesNotMatch(h, /class="sh-factor[ "]/);
+    assert.doesNotMatch(h, /class="sh-tilt-col"/);
+    assert.match(h, /No flags/);
+  }
+  assert.doesNotThrow(() => sessionHygieneHtml({ ok: true, readiness: "abc" }));
+});
+
+test("U-424: the repaint key is the painted card - a refetch moving only a shown value repaints", () => {
+  const s1 = _signature(FLAGGED);
+  const moves = [
+    (p) => { p.overall_wr = 0.53; },
+    (p) => { p.wr_by_session_position[0].wr = 0.6; },
+    (p) => { p.wr_by_session_position[1].games = 900; },
+    (p) => { p.readiness.factors[1].n = 101; },
+    (p) => { p.readiness.factors[1].note = "70.1h since last game"; },
+    (p) => { p.readiness.basis = "Based on 4 of 4 context factors."; },
+    (p) => { p.readiness.flags[0].note = "5 straight losses"; },
+  ];
+  for (const mv of moves) {
+    const p = JSON.parse(JSON.stringify(FLAGGED));
+    mv(p);
+    assert.notStrictEqual(_signature(p), s1, mv.toString());
+  }
+  assert.doesNotThrow(() => _signature(JUNK));
+});
