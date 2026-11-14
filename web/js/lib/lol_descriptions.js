@@ -23,8 +23,29 @@
 
 import { escHtml } from "./helpers.js";
 
-const _ITEMS_CACHE = { ready: false, loading: null, byId: {} };
-const _RUNES_CACHE = { ready: false, loading: null, byKey: {}, byId: {} };
+// S144-U-445: a GOOD dictionary is kept for the page's life. A failed one
+// (non-2xx - the routes answer 404 / 500 on a missing or unreadable file -,
+// a network error or a synchronous fetch throw, a body that is not JSON or
+// not the route's shape, a body that indexes no entry, or no answer after
+// _DICT_TIMEOUT_MS, aborted) is NOT kept: tooltips fall back to their title
+// text, calls inside _DICT_FAIL_TTL_MS do not re-request it, and the first
+// lookup or preload after that asks again. It used to leave its settled
+// promise in .loading for good, so a failed load was never asked again until
+// a page reload (champ select, Post Game Review and historical Post Game
+// Review item / keystone tooltips stayed plain), a null tree, slot, rune or
+// item row threw out of the loader into that same stuck state, and a request
+// that never answered held .loading forever. Calls while a request is open
+// share it; only the request its slot still names may settle it; the
+// rc:lol-descriptions-ready event fires only when a dictionary lands.
+const _DICT_FAIL_TTL_MS = 30 * 1000;
+const _DICT_TIMEOUT_MS = 15 * 1000;
+
+const _ITEMS_CACHE = { ready: false, req: null, failedAt: null, byId: {} };
+const _RUNES_CACHE = { ready: false, req: null, failedAt: null, byKey: {}, byId: {} };
+
+function _isPlainObject(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
 
 function _normKey(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -72,65 +93,134 @@ function _cleanLolHtml(raw) {
   return s.trim();
 }
 
-async function _loadItems() {
-  if (_ITEMS_CACHE.ready) return _ITEMS_CACHE.byId;
-  if (_ITEMS_CACHE.loading) return _ITEMS_CACHE.loading;
-  _ITEMS_CACHE.loading = (async () => {
-    try {
-      const r = await fetch("/api/dictionary/items", { cache: "force-cache" });
-      if (!r.ok) return _ITEMS_CACHE.byId;
-      const j = await r.json();
-      const data = (j && j.data) || j || {};
-      for (const [id, item] of Object.entries(data)) {
-        if (!item || typeof item !== "object") continue;
-        _ITEMS_CACHE.byId[String(id)] = {
-          name:        item.name || "",
-          plaintext:   item.plaintext || "",
-          description: _cleanLolHtml(item.description),
-          gold:        (item.gold && item.gold.total) || 0,
-        };
-      }
-      _ITEMS_CACHE.ready = true;
-      // s213: cache landed - let listeners (e.g. champ_select view)
-      // schedule a re-render so the next paint stamps data-tt-html
-      // on item icons.
-      document.dispatchEvent(new CustomEvent("rc:lol-descriptions-ready", { detail: { kind: "items" } }));
-    } catch (_) { /* swallow - tooltips fall back to title text */ }
-    return _ITEMS_CACHE.byId;
-  })();
-  return _ITEMS_CACHE.loading;
+// /api/dictionary/items is DDragon item.json: {..., data: {id: item}}. A
+// body with no "data" key is read as the table itself (the old reader did
+// the same). Null when the body is not that shape or indexes no item.
+function _parseItems(j) {
+  if (!_isPlainObject(j)) return null;
+  const data = Object.prototype.hasOwnProperty.call(j, "data") ? j.data : j;
+  if (!_isPlainObject(data)) return null;
+  const byId = {};
+  let n = 0;
+  for (const [id, item] of Object.entries(data)) {
+    if (!_isPlainObject(item)) continue;
+    byId[String(id)] = {
+      name:        item.name || "",
+      plaintext:   item.plaintext || "",
+      description: _cleanLolHtml(item.description),
+      gold:        (item.gold && item.gold.total) || 0,
+    };
+    n += 1;
+  }
+  return n ? { byId } : null;
 }
 
-async function _loadRunes() {
-  if (_RUNES_CACHE.ready) return _RUNES_CACHE.byKey;
-  if (_RUNES_CACHE.loading) return _RUNES_CACHE.loading;
-  _RUNES_CACHE.loading = (async () => {
-    try {
-      const r = await fetch("/api/dictionary/runes", { cache: "force-cache" });
-      if (!r.ok) return _RUNES_CACHE.byKey;
-      const trees = await r.json();
-      // runesReforged is a list of tree objects, each with .slots[].runes[].
-      const list = Array.isArray(trees) ? trees : [];
-      for (const tree of list) {
-        for (const slot of (tree.slots || [])) {
-          for (const rune of (slot.runes || [])) {
-            const entry = {
-              name:      rune.name || "",
-              tree:      tree.name || "",
-              shortDesc: _cleanLolHtml(rune.shortDesc),
-              longDesc:  _cleanLolHtml(rune.longDesc),
-            };
-            _RUNES_CACHE.byKey[_normKey(rune.name)] = entry;
-            _RUNES_CACHE.byId[String(rune.id || "")] = entry;
-          }
-        }
+// /api/dictionary/runes is runesReforged.json: a list of tree objects, each
+// with .slots[].runes[]. Null when the body is not a list or indexes no rune;
+// a tree, slot or rune that is not an object is skipped.
+function _parseRunes(trees) {
+  if (!Array.isArray(trees)) return null;
+  const byKey = {};
+  const byId = {};
+  let n = 0;
+  for (const tree of trees) {
+    if (!_isPlainObject(tree) || !Array.isArray(tree.slots)) continue;
+    for (const slot of tree.slots) {
+      if (!_isPlainObject(slot) || !Array.isArray(slot.runes)) continue;
+      for (const rune of slot.runes) {
+        if (!_isPlainObject(rune)) continue;
+        const entry = {
+          name:      rune.name || "",
+          tree:      tree.name || "",
+          shortDesc: _cleanLolHtml(rune.shortDesc),
+          longDesc:  _cleanLolHtml(rune.longDesc),
+        };
+        const key = _normKey(rune.name);
+        if (key) byKey[key] = entry;
+        if (rune.id != null && rune.id !== "") byId[String(rune.id)] = entry;
+        n += 1;
       }
-      _RUNES_CACHE.ready = true;
-      document.dispatchEvent(new CustomEvent("rc:lol-descriptions-ready", { detail: { kind: "runes" } }));
-    } catch (_) { /* swallow */ }
-    return _RUNES_CACHE.byKey;
-  })();
-  return _RUNES_CACHE.loading;
+    }
+  }
+  return n ? { byKey, byId } : null;
+}
+
+function _dispatchReady(kind) {
+  if (typeof document === "undefined" || !document
+      || typeof document.dispatchEvent !== "function"
+      || typeof CustomEvent !== "function") return;
+  document.dispatchEvent(new CustomEvent("rc:lol-descriptions-ready", { detail: { kind } }));
+}
+
+// Resolves to the cache's main map (empty while failed / backing off).
+// Never rejects.
+function _loadDict(c, url, parse, apply, kind, result) {
+  if (c.ready) return Promise.resolve(result());
+  if (c.req) return c.req.promise;
+  if (typeof c.failedAt === "number"
+      && (Date.now() - c.failedAt) < _DICT_FAIL_TTL_MS) {
+    return Promise.resolve(result());
+  }
+  const ctl = (typeof AbortController === "function") ? new AbortController() : null;
+  let done = null;
+  const req = { timer: null, promise: new Promise((r) => { done = r; }) };
+  c.req = req;
+  // Once, for the request the slot still names.
+  const settle = (parsed) => {
+    if (c.req !== req) return;
+    c.req = null;
+    if (req.timer !== null) {
+      clearTimeout(req.timer);
+      req.timer = null;
+    }
+    if (parsed) {
+      apply(parsed);
+      c.ready = true;
+      c.failedAt = null;
+    } else {
+      c.failedAt = Date.now();
+    }
+    done(result());
+    // s213: cache landed - let listeners (e.g. champ_select view) schedule
+    // a re-render so the next paint stamps data-tt-html on icons.
+    if (parsed) _dispatchReady(kind);
+  };
+  req.timer = setTimeout(() => {
+    req.timer = null;
+    if (c.req !== req) return;
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _DICT_TIMEOUT_MS);
+  // Errors are served no-store (dashboard/_handler.py _send), so a
+  // force-cache retry still reaches the route.
+  const opts = { cache: "force-cache" };
+  if (ctl) opts.signal = ctl.signal;
+  let sent;
+  try {
+    sent = fetch(url, opts);
+  } catch (err) {
+    sent = Promise.reject(err);
+  }
+  Promise.resolve(sent)
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((j) => {
+      let parsed = null;
+      try { parsed = parse(j); } catch (_) { parsed = null; }
+      settle(parsed);
+    }, () => settle(null))
+    .catch(() => settle(null));
+  return req.promise;
+}
+
+function _loadItems() {
+  return _loadDict(_ITEMS_CACHE, "/api/dictionary/items", _parseItems,
+    (p) => { _ITEMS_CACHE.byId = p.byId; }, "items", () => _ITEMS_CACHE.byId);
+}
+
+function _loadRunes() {
+  return _loadDict(_RUNES_CACHE, "/api/dictionary/runes", _parseRunes,
+    (p) => { _RUNES_CACHE.byKey = p.byKey; _RUNES_CACHE.byId = p.byId; },
+    "runes", () => _RUNES_CACHE.byKey);
 }
 
 // Title-row HTML for a DDragon name. Names are LoL HTML too: the Gangplank
@@ -150,11 +240,12 @@ function _titleHtml(raw) {
 }
 
 // Public - synchronous lookups. Kick off the lazy load on first call
-// so subsequent renders see the cache. Returns "" until data lands;
+// (and again after a failed load's back-off) so subsequent renders see the
+// cache. Returns "" until data lands;
 // the caller's `data-tt-html` attr will be missing on the first paint
 // and present on the next render after the cache resolves.
 export function itemTooltipHtml(itemId) {
-  if (!_ITEMS_CACHE.ready && !_ITEMS_CACHE.loading) { _loadItems(); }
+  if (!_ITEMS_CACHE.ready) { _loadItems(); }
   const item = _ITEMS_CACHE.byId[String(itemId)];
   if (!item) return "";
   // name / plaintext are LoL HTML too, so they go through the same cleaner as
@@ -166,7 +257,7 @@ export function itemTooltipHtml(itemId) {
 }
 
 export function keystoneTooltipHtml(keystoneName) {
-  if (!_RUNES_CACHE.ready && !_RUNES_CACHE.loading) { _loadRunes(); }
+  if (!_RUNES_CACHE.ready) { _loadRunes(); }
   const rune = _RUNES_CACHE.byKey[_normKey(keystoneName)];
   if (!rune) return "";
   const tree = rune.tree ? `<div class="lol-tt-tree">${_cleanLolHtml(rune.tree)}</div>` : "";
@@ -182,4 +273,4 @@ export function preloadLolDescriptions() {
 }
 
 // Test seam (web/js/panels/codeql_js_hardening.test.mjs).
-export const __test = { _cleanLolHtml, _titleHtml };
+export const __test = { _cleanLolHtml, _titleHtml, _DICT_FAIL_TTL_MS, _DICT_TIMEOUT_MS };

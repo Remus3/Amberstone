@@ -27,7 +27,7 @@ cd3f9ac11eb481a94a6e8ac321ca365799e465484315e37c5caa452c53c17588  web/js/lib/liv
 
 ea60ea339414020de42c364818f1d28000d4a32eca969942b9b0414fb16c2eab  web/js/lib/local_cell.js
 
-9a7d3e5682053e5ee5718ea6e06b5385e4b8a1c4adb80b732facc5da50389576  web/js/lib/lol_descriptions.js
+d4d831a3429556623053da4675db5f6f36e40b4f3425a4edfa728dc277988b4c  web/js/lib/lol_descriptions.js
 
 0bf6b850e377b08dd9d1835a190abe74262b5d4b3f03155e807df29dddbceb27  web/js/lib/next_buy_model.js
 
