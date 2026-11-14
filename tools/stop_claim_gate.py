@@ -4183,6 +4183,115 @@ def _later_bodies(statement):
     return bodies
 
 
+# S144-Q-274: whether _statement_bodies and _hit_bodies add the commands
+# of the substitutions in a statement's ARGUMENTS (_argument_bodies). True
+# adds them; False never (the walk before S144-Q-274); while
+# _bypass_targets computes the answer before S144-Q-274 it holds a list
+# instead: none is added, and "arg" is appended when one would have been,
+# so the walk with them runs only for a command that has one.
+_ARG_SUBS = contextvars.ContextVar("stop_claim_gate_arg_subs", default=True)
+# The openers _argument_substitution_commands reads outside quotes (inside
+# double quotes only `$(` and a backtick substitute).
+_ARG_SUB_OPENERS = ("$(", "<(", ">(")
+
+
+def _argument_substitution_commands(statement):
+    """S144-Q-274: the command of each substitution in a STATEMENT's (raw
+    text) words, in order, each once: a `$( ... )` or backtick anywhere
+    outside single quotes (inside double quotes too), and a `<( ... )` /
+    `>( ... )` outside quotes. Bash runs every one before the command
+    (`echo $(git commit -n)`), and PowerShell runs a `$( ... )` in an
+    argument the same way. Each is cut at its matching close
+    (_substitution_close / _sh_backtick_end); an unclosed one runs to the
+    end of the statement. A backslash escapes the next character, a
+    single-quoted span is literal, and an unquoted `#` that opens a word
+    starts a comment (nothing after it runs). A body's own nested
+    substitutions are read when the body is walked.
+
+    A backtick is PowerShell's escape character, so the twins earlier rows
+    keep as data stay data: a statement that opens with a PowerShell
+    assignment (`$r = "`...`"`, behind any keyword or brace head) is read
+    with PowerShell's rules (a backtick escapes the next character, a
+    backslash is literal, only `$( ... )` substitutes), and elsewhere an
+    UNCLOSED backtick escapes the next character too (`"a `$(x)"`, `b `}
+    until (..)`): bash rejects an unclosed backtick, so nothing it would
+    run is lost. Its cost is a miss: a backtick substitution split at a
+    `;` inside it (`echo `git commit -n; true``) is not read."""
+    powershell = any(
+        _PS_ASSIGN_HEAD.match(head.sub("", statement.strip()))
+        for head in (_SH_KEYWORD_HEAD_TEXT, _PS_BRACE_HEAD_TEXT))
+    escape = "`" if powershell else "\\"
+    openers = ("$(",) if powershell else _ARG_SUB_OPENERS
+    bodies = []
+    i, n, quoted = 0, len(statement), False
+    while i < n:
+        char = statement[i]
+        if char == escape or (char == "`" and _sh_backtick_end(
+                statement, i + 1) is None):
+            i += 2
+            continue
+        width = 0
+        if quoted:
+            if char == '"':
+                quoted = False
+            elif statement.startswith("$(", i):
+                width = 2
+            elif char == "`":
+                width = 1
+        elif char == "'":
+            end = statement.find("'", i + 1)
+            if end < 0:
+                break
+            i = end + 1
+            continue
+        elif char == '"':
+            quoted = True
+        elif char == "#" and (i == 0 or statement[i - 1].isspace()):
+            break
+        elif statement.startswith(openers, i):
+            width = 2
+        elif char == "`":
+            width = 1
+        if not width:
+            i += 1
+            continue
+        start = i + width
+        end = (_substitution_close(statement, start, powershell)
+               if width == 2 else _sh_backtick_end(statement, start))
+        body = statement[start:] if end is None else statement[start:end - 1]
+        if body.strip() and body not in bodies:
+            bodies.append(body)
+        if end is None:
+            break
+        i = end
+    return bodies
+
+
+def _argument_bodies(statement):
+    """S144-Q-274: _argument_substitution_commands(STATEMENT) as _ARG_SUBS
+    says, less each body an assignment reader or the PowerShell condition
+    scan already reads for STATEMENT (in any mode): all of them (True),
+    none (False), or none while recording "arg" in its list when there is
+    one."""
+    mode = _ARG_SUBS.get()
+    if mode is False:
+        return []
+    found = _argument_substitution_commands(statement)
+    if not found:
+        return []
+    known = set(_assignment_commands(statement))
+    known.update(_assignment_cut_commands(statement))
+    known.update(_later_assignment_commands(statement))
+    for part in _ps_condition_scan(statement):
+        known.update(part)
+    bodies = [body for body in found if body not in known]
+    if isinstance(mode, list):
+        if bodies:
+            mode.append("arg")
+        return []
+    return bodies
+
+
 # S144-Q-164 (read only when EXTRA is on): PowerShell evaluates the
 # condition of `if`, `elseif`, `while`, `foreach` (and `do { } while`), the
 # value of `switch [-option ...] (...)` and the init clause of `for (...;`,
@@ -5065,7 +5174,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     brace = _BRACE_KEEP.get()
     flags = _SEED_FLAGS.get()
     amp = _CALL_AMP.get()
+    arg = _ARG_SUBS.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           arg if isinstance(arg, bool) else "recording",
            amp if isinstance(amp, bool) else "recording",
            mode if isinstance(mode, bool) else "recording",
            later if isinstance(later, bool) else "recording",
@@ -5389,7 +5500,9 @@ def _statement_bodies(statement):
     matching close (unless _CUT_BODIES is off), each once. The S144-Q-262
     bodies come LAST, so every body read before is still read, in the same
     order. S144-Q-270: after them (also only with _CUT_BODIES on), each
-    later prefix assignment's (_later_bodies).
+    later prefix assignment's (_later_bodies). S144-Q-274: last (with
+    _CUT_BODIES on or off, as _ARG_SUBS says), each argument
+    substitution's (_argument_bodies).
 
     S144-Q-278 (decided, kept): the UNCUT body of a substitution that
     closes before the statement ends (`r=$(echo $F) git status` reads
@@ -5409,7 +5522,7 @@ def _statement_bodies(statement):
     cuts = (_assignment_cut_commands(statement) + _later_bodies(statement)
             if _CUT_BODIES.get() else [])
     seen = set(bodies)
-    for body in subs + pipes + cuts:
+    for body in subs + pipes + cuts + _argument_bodies(statement):
         if body not in seen:
             seen.add(body)
             bodies.append(body)
@@ -5469,7 +5582,9 @@ def _hit_bodies(statement):
             bodies.append(body)
     subs, pipes = _ps_condition_scan(statement)
     # S144-Q-270: then each later prefix assignment's (_later_bodies).
-    for body in subs + pipes + _later_bodies(statement):
+    # S144-Q-274: then each argument substitution's (_argument_bodies).
+    for body in subs + pipes + _later_bodies(statement) + _argument_bodies(
+            statement):
         if body not in bodies:
             bodies.append(body)
     return bodies
@@ -5729,8 +5844,34 @@ def _bypass_targets(command, cwd):
     operator right after a `(` (_CALL_AMP recording: the answer before
     S144-Q-273 exactly, then each target the walk with the call-operator
     reading places that it does not name yet: `if ($(& git -C <rc> commit
-    -n)) { x }`)."""
-    return _memo_scope(_bypass_targets_amp, command, cwd)
+    -n)) { x }`).
+
+    S144-Q-274: the same one layer further out for the substitutions in a
+    statement's arguments (_ARG_SUBS recording: the answer before
+    S144-Q-274 exactly, then each target the walk with them places that it
+    does not name yet: `echo $(git -C <rc> commit -n)`)."""
+    return _memo_scope(_bypass_targets_args, command, cwd)
+
+
+def _bypass_targets_args(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-274 there)."""
+    if _ARG_SUBS.get() is not True:
+        return _bypass_targets_amp(command, cwd)
+    seen = []
+    token = _ARG_SUBS.set(seen)
+    try:
+        base = _bypass_targets_amp(command, cwd)
+    finally:
+        _ARG_SUBS.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_amp(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_amp(command, cwd):

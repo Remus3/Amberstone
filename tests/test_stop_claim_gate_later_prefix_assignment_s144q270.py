@@ -139,9 +139,11 @@ def _names(targets):
 
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the later prefix assignments off: the walk before
-    this row."""
+    this row (S144-Q-274: with the argument substitutions off too, which
+    also read a later assignment's body inside the uncut first body)."""
     def run():
         gate._LATER_ASSIGN.set(False)
+        gate._ARG_SUBS.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 
