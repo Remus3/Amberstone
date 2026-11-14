@@ -502,3 +502,331 @@ def test_tft_capture_falls_back_to_the_gameclient_block(pgc, tmp_path):
 def test_run_loop_idle_wait_is_short():
     import lcu.lcu_postgame_collector as mod
     assert 0 < mod.PostgameCollector._IDLE_WAIT_S <= 10
+
+
+# -- S144-R-21: the Riot-Client launch (League idle, phase "None") ---------------
+#
+# Measured live 2026-11-08 (S7, tests/test_tft_standalone_client_log_s156.py):
+# the Riot Client launches the TFT client directly and the League client
+# idles in gameflow phase "None" with no session for the whole match. Neither
+# EOG path above ever sees a post-game phase, so before S144-R-21 no `eog`
+# record was written and no 900 s history window opened for that match. The
+# game's own record is the client's per-round file (TFTEoGStats.json); the
+# game it belongs to is the one TFT.log names (tft_standalone.client_log_state,
+# the one tail S7 already reads). A record is stored only from a file that is
+# POSITIVELY that game's (S136 T10) and records a FINISHED game for the local
+# player (tft_final_board.per_round_is_final): a mid-game standing is never a
+# placement.
+
+PER_ROUND_DOC = json.loads(
+    (FIX / "tft_eog_round_human_lobby_n13.json").read_text(encoding="utf-8"))
+LOCAL_PLAYER_ID = 900004         # the fixture's local entry (its _fixture_note)
+_PHASE = "/lol-gameflow/v1/gameflow-phase"
+_ME = "/lol-summoner/v1/current-summoner"
+
+
+def _per_round_doc(game_id=GID, final=True):
+    """The synthetic human-lobby per-round fixture as game `game_id` (None =
+    no gameId key). As captured it is a MID-GAME standing: the local entry
+    (standing 2, health 73) and the 1st-place entry are both alive. `final`
+    eliminates the local player, so standing 2 is its finished result."""
+    doc = json.loads(json.dumps(PER_ROUND_DOC))
+    doc.pop("_fixture_note", None)
+    if game_id is None:
+        doc.pop("gameId", None)
+    else:
+        doc["gameId"] = game_id
+    if final:
+        for p in doc["statsBlock"]["players"]:
+            if p["playerId"] == LOCAL_PLAYER_ID:
+                p["health"] = -5
+    return doc
+
+
+@pytest.fixture
+def riot_client_tft(tmp_path, monkeypatch):
+    """TFT.log says game GID ended (EndOfGameSummary, read to its end, local
+    player id from the gsm credentials); the per-round file lives at a tmp
+    path the test writes. tests/conftest.py already pins the relay LCU
+    snapshot to None and the process table to empty."""
+    from types import SimpleNamespace
+
+    from tft import tft_standalone as ts
+    path = tmp_path / "TFTEoGStats.json"
+    monkeypatch.setattr(ts, "eog_stats_path", lambda: path)
+    client = {"verdict": False, "lobby_state": "EndOfGameSummary",
+              "game_id": str(GID), "summoner_id": LOCAL_PLAYER_ID,
+              "caught_up": True, "fresh": True}
+    monkeypatch.setattr(ts, "client_log_state",
+                        lambda now=None, force=False: dict(client))
+
+    def write(doc):
+        path.write_text(json.dumps(doc), encoding="utf-8")
+    return SimpleNamespace(path=path, client=client, write=write)
+
+
+def _riot_client_routes(**extra):
+    routes = {_PHASE: "None", _ME: {"puuid": LOCAL_PUUID}}
+    routes.update(extra)
+    return routes
+
+
+def test_riot_client_launch_final_per_round_file_stores_the_eog_record(pgc, riot_client_tft):
+    """(a) League phase "None", no session, a final per-round file that is
+    positively game G: one idle tick stores G's eog record and arms its
+    history window."""
+    riot_client_tft.write(_per_round_doc())
+    c = _collector(pgc, _riot_client_routes())
+    c._idle_tick()
+    assert tp.has_record(GID, tp.SOURCE_EOG)
+    rec = tp.load(GID)
+    assert rec["local_placement"] == 2
+    # provenance: the client's own file, never an LCU route
+    assert rec["source_route"] == pgc.PostgameCollector._PER_ROUND_ROUTE
+    assert rec["source_route"] not in (tp.EOG_PATH, tp.GAMECLIENT_EOG_PATH)
+    assert GID in c._tft_state()["awaiting"]
+
+
+def test_riot_client_launch_local_entry_from_the_lcu_summoner_when_the_log_has_none(pgc, riot_client_tft):
+    """TFT.log carried no player id: the local entry is matched by the LCU
+    current-summoner id (S135 N13); without either, a human lobby (every
+    entry isInteractable) has no known local player, so nothing is final."""
+    riot_client_tft.client["summoner_id"] = None
+    riot_client_tft.write(_per_round_doc())
+    c = _collector(pgc, _riot_client_routes())       # current-summoner: puuid only
+    c._idle_tick()
+    assert tp.has_record(GID) is False
+    c = _collector(pgc, _riot_client_routes(**{
+        _ME: {"summonerId": LOCAL_PLAYER_ID, "puuid": LOCAL_PUUID}}))
+    c._idle_tick()
+    assert tp.has_record(GID, tp.SOURCE_EOG)
+    assert tp.load(GID)["local_placement"] == 2
+
+
+def test_riot_client_launch_retains_a_scrubbed_per_round_document(pgc, riot_client_tft, tmp_path):
+    import sqlite3
+
+    from core import raw_documents as rd
+    riot_client_tft.write(_per_round_doc())
+    c = _collector(pgc, _riot_client_routes())
+    c._idle_tick()
+    conn = sqlite3.connect(str(tmp_path / "pg.db"))
+    try:
+        kept = rd.load(conn, str(GID), "eog")
+    finally:
+        conn.close()
+    assert kept["statsBlock"]["players"]
+    assert "_mtime" not in kept                      # read_eog's stamp, not the client's
+    _assert_no_identity(kept)
+    assert "TestPlayer" not in json.dumps(kept)
+
+
+def test_riot_client_launch_mid_game_standing_is_never_a_placement(pgc, riot_client_tft):
+    """(b) A per-round write where the local player and another are alive is
+    a standing: nothing stored, nothing armed."""
+    riot_client_tft.write(_per_round_doc(final=False))
+    c = _collector(pgc, _riot_client_routes())
+    c._idle_tick()
+    assert tp.has_record(GID) is False
+    assert c._tft_state()["awaiting"] == {}
+
+
+@pytest.mark.parametrize("game_id", [GID + 1, None], ids=["another_game", "no_game_id"])
+def test_riot_client_launch_file_not_positively_the_game_is_ignored(pgc, riot_client_tft, game_id):
+    """(c) The T10 rule: another game's file, or one with no game id."""
+    riot_client_tft.write(_per_round_doc(game_id=game_id))
+    c = _collector(pgc, _riot_client_routes())
+    c._idle_tick()
+    assert not tp.has_record(GID) and not tp.has_record(GID + 1)
+    assert c._tft_state()["awaiting"] == {}
+
+
+def test_riot_client_launch_file_older_than_the_tft_process_is_ignored(pgc, riot_client_tft, monkeypatch):
+    """(c) The whole T10 gate (tft_standalone.eog_for_game), not just the id
+    compare: a file of game G written before the running TFT client started
+    is not positively this run's."""
+    import os
+
+    from tft import tft_standalone as ts
+    riot_client_tft.write(_per_round_doc())
+    mtime = os.stat(riot_client_tft.path).st_mtime
+    monkeypatch.setattr(ts, "_game_create_time", lambda: mtime + 10.0)
+    c = _collector(pgc, _riot_client_routes())
+    c._idle_tick()
+    assert tp.has_record(GID) is False
+
+
+def test_riot_client_launch_with_no_named_game_stores_nothing(pgc, riot_client_tft):
+    """(c) TFT.log names no game and nothing else does (conftest: no relay
+    LCU snapshot, no live game served): a final file of game G is not used."""
+    riot_client_tft.client["game_id"] = ""
+    riot_client_tft.write(_per_round_doc())
+    c = _collector(pgc, _riot_client_routes())
+    c._idle_tick()
+    assert tp.has_record(GID) is False
+
+
+def test_riot_client_launch_client_log_not_read_to_its_end_names_no_game(pgc, riot_client_tft):
+    """A TFT.log not yet read to its end is half a file: its game id is not
+    proof of the last match (the client_log_state caught_up contract)."""
+    riot_client_tft.client["caught_up"] = False
+    riot_client_tft.write(_per_round_doc())
+    c = _collector(pgc, _riot_client_routes())
+    c._idle_tick()
+    assert tp.has_record(GID) is False
+
+
+class _Clock:
+    """A fake `time` for the collector module only (the per-round file's
+    own freshness check in tft_standalone keeps the real clock)."""
+
+    def __init__(self):
+        import time as _t
+        self._t = _t
+        self.now = _t.time()
+
+    def time(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(self._t, name)
+
+
+def test_riot_client_launch_history_merge_retried_inside_the_window(pgc, riot_client_tft, monkeypatch):
+    """(d) History does not list G on the first read but does 60 s later:
+    G gets its history record inside the 900 s window, and nothing is read
+    after the merge."""
+    clock = _Clock()
+    monkeypatch.setattr(pgc, "time", clock)
+    listed = {"v": False}
+    riot_client_tft.write(_per_round_doc())
+    c = _collector(pgc, _riot_client_routes(**{
+        _history_route(): lambda: HIST_DOC if listed["v"] else {"games": []}}))
+
+    def history_reads():
+        return sum(p.startswith(_history_route()) for p in c._lcu_get.calls)
+    c._idle_tick()
+    assert tp.has_record(GID, tp.SOURCE_EOG) and not tp.has_record(GID, tp.SOURCE_HISTORY)
+    assert history_reads() == 1
+    clock.now += 30
+    c._idle_tick()
+    assert history_reads() == 1                     # throttled: 60 s retry
+    listed["v"] = True
+    clock.now += 30
+    c._idle_tick()
+    assert history_reads() == 2
+    assert tp.load(GID)["sources"] == ["eog", "history"]
+    assert c._tft_state()["awaiting"] == {}
+    for _ in range(20):
+        clock.now += 60
+        c._idle_tick()
+    assert history_reads() == 2                     # merged: never read again
+
+
+def test_riot_client_launch_history_window_closes_after_900_s(pgc, riot_client_tft, monkeypatch):
+    """(d) A game history never lists: retried every 60 s, then nothing is
+    read once the 900 s window has passed."""
+    clock = _Clock()
+    monkeypatch.setattr(pgc, "time", clock)
+    riot_client_tft.write(_per_round_doc())
+    c = _collector(pgc, _riot_client_routes(**{_history_route(): {"games": []}}))
+
+    def history_reads():
+        return sum(p.startswith(_history_route()) for p in c._lcu_get.calls)
+    c._idle_tick()
+    for _ in range(16):
+        clock.now += 60
+        c._idle_tick()
+    inside = history_reads()
+    assert inside >= 15
+    assert c._tft_state()["awaiting"] == {}
+    for _ in range(10):
+        clock.now += 60
+        c._idle_tick()
+    assert history_reads() == inside
+    assert not tp.has_record(GID, tp.SOURCE_HISTORY)
+
+
+def test_riot_client_launch_trigger_with_a_classic_hint_stores_tft_not_sr(pgc, riot_client_tft, monkeypatch):
+    """(e) on_game_end's default "CLASSIC" hint, League phase "None", a
+    final per-round file of G: the trigger cycle stores G's TFT eog record
+    and arms its window, and never saves an SR match (the N4 rule)."""
+    import threading
+    riot_client_tft.write(_per_round_doc())
+    c = _collector(pgc, _riot_client_routes())
+    c._EOG_TIMEOUT_S = 0
+    c._stop = threading.Event()
+    lol = []
+    c._capture_via_history = lambda mode: lol.append(mode) or True
+    monkeypatch.setattr(pgc, "_save_eog", lambda *a, **k: lol.append("save_eog"))
+    c._capture_after_trigger("CLASSIC")
+    assert lol == []
+    assert tp.has_record(GID, tp.SOURCE_EOG)
+    assert GID in c._tft_state()["awaiting"]
+
+
+def test_riot_client_launch_trigger_after_the_idle_tick_stored_it_takes_no_lol_route(pgc, riot_client_tft):
+    """(e) The idle tick stored G first (the local player was eliminated
+    before the game-end trigger): the trigger cycle still reads the ended
+    game as G's, not as an SR match to fetch from LoL history."""
+    import threading
+    riot_client_tft.write(_per_round_doc())
+    c = _collector(pgc, _riot_client_routes())
+    c._idle_tick()
+    assert tp.has_record(GID, tp.SOURCE_EOG)
+    c._EOG_TIMEOUT_S = 0
+    c._stop = threading.Event()
+    lol = []
+    c._capture_via_history = lambda mode: lol.append(mode) or True
+    c._capture_after_trigger("CLASSIC")
+    assert lol == []
+
+
+def test_trigger_with_a_mid_game_per_round_file_keeps_the_lol_fallback(pgc, riot_client_tft):
+    """A per-round write that is not a finished result says nothing about
+    which game ended: the CLASSIC trigger keeps its LoL history fallback."""
+    import threading
+    riot_client_tft.write(_per_round_doc(final=False))
+    c = _collector(pgc, _riot_client_routes())
+    c._EOG_TIMEOUT_S = 0
+    c._stop = threading.Event()
+    lol = []
+    c._capture_history_fallback = lambda mode: lol.append(mode) or True
+    c._capture_after_trigger("CLASSIC")
+    assert lol == ["CLASSIC"]
+    assert tp.has_record(GID) is False
+
+
+@pytest.mark.parametrize("phase", ["GameStart", "InProgress", "Reconnect", "WaitingForStats"])
+def test_old_launch_knocked_out_player_per_round_file_waits_for_the_lcu(pgc, riot_client_tft, phase):
+    """(f) League-client launch, the local player knocked out while the
+    League phase is still a game phase: the final per-round file is NOT
+    stored, so it cannot pre-empt the LCU EOG record at post-game (the store
+    is append-only)."""
+    riot_client_tft.write(_per_round_doc())
+    c = _collector(pgc, _riot_client_routes(**{_PHASE: phase}))
+    c._idle_tick()
+    assert tp.has_record(GID) is False
+
+
+def test_old_launch_lcu_eog_wins_and_the_per_round_path_does_not_run(pgc, riot_client_tft, monkeypatch):
+    """(f) League-client launch (phase PreEndOfGame): the LCU EOG path stores
+    the record, and once it has, the per-round file is never read."""
+    from tft import tft_standalone as ts
+    riot_client_tft.write(_per_round_doc())
+    reads = []
+    real = ts.read_eog
+    monkeypatch.setattr(ts, "read_eog", lambda *a, **k: reads.append(1) or real(*a, **k))
+    phase = {"v": "PreEndOfGame"}
+    c = _collector(pgc, {_PHASE: lambda: phase["v"],
+                         "/lol-gameflow/v1/session": SESSION_TFT,
+                         tp.EOG_PATH: EOG_DOC, _ME: {"puuid": LOCAL_PUUID},
+                         _history_route(): HIST_DOC})
+    c._idle_tick()
+    assert tp.load(GID)["source_route"] == tp.EOG_PATH
+    assert reads == []
+    phase["v"] = "Lobby"
+    c._idle_tick()
+    c._idle_tick()
+    assert reads == []
+    assert tp.load(GID)["sources"] == ["eog", "history"]

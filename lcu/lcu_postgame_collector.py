@@ -61,6 +61,9 @@ _GAMEFLOW_PHASE_PATH = "/lol-gameflow/v1/gameflow-phase"
 _GAMEFLOW_SESSION_PATH = "/lol-gameflow/v1/session"
 # Exact post-game phases (the TFT EOG document is served in both).
 _POSTGAME_PHASES = ("PreEndOfGame", "EndOfGame")
+# S144-R-21: League-client game phases, where the idle tick leaves the TFT
+# per-round file alone (the LCU EOG path owns a League-launched game).
+_LEAGUE_GAME_PHASES = ("GameStart", "InProgress", "Reconnect", "WaitingForStats")
 _DDRAGON_ITEMS = _ROOT / "data" / "meta" / "ddragon_items.json"
 _DDRAGON_RUNES = _ROOT / "data" / "meta" / "ddragon_runes.json"
 
@@ -895,6 +898,19 @@ class PostgameCollector:
                     break
             time.sleep(self._POLL_INTERVAL)
         if not captured:
+            # S144-R-21: in the Riot-Client launch of TFT the League phase
+            # stays "None", so no EOG phase is ever seen, and on_game_end's
+            # hint defaults to "CLASSIC" - whose fallback reads LoL history.
+            # A FINISHED per-round file that is positively the game TFT.log
+            # names says the ended game is that TFT game: store it (or find
+            # it stored) and take no LoL route. Read only at the deadline,
+            # never mid-poll: by then a TFT file of an earlier match is
+            # stale (EOG_MAX_AGE_S), so it cannot claim an SR game's end.
+            if self._capture_tft_per_round(skip_stored=False):
+                _log.info("PostgameCollector: no EOG document by the deadline; the TFT "
+                          "client's per-round file records the ended game (hint %s), "
+                          "no match history fallback", game_mode)
+                return
             _log.info("PostgameCollector: no EOG document by the deadline (post-game seen: %s), "
                       "trying match history fallback", seen_postgame)
             self._capture_history_fallback(game_mode)
@@ -979,13 +995,22 @@ class PostgameCollector:
             return False
         if not sid and require_session:
             return False
+        return self._store_tft_eog(rec, doc, "EOG")
+
+    def _store_tft_eog(self, rec: dict, doc, origin: str) -> bool:
+        """Persist one sanitised TFT eog record (append-only), retain its raw
+        document scrubbed, re-rate the game, and open its history window
+        while history lacks it. Shared by the LCU EOG path and the per-round
+        file path (S144-R-21). True when the game's EOG record is (now)
+        stored."""
+        gid = rec["game_id"]
         st = self._tft_state()
         try:
             if _tft_placement.persist(rec):
                 # RM-611 retention, scrubbed: no riot id / puuid reaches the db.
                 _save_raw_document(gid, "eog", _tft_placement.scrub_raw(doc))
-                _log.info("postgame: TFT game %s placement %s stored from EOG",
-                          gid, rec.get("local_placement"))
+                _log.info("postgame: TFT game %s placement %s stored from %s",
+                          gid, rec.get("local_placement"), origin)
                 _rate_tft_game(gid)
         except Exception as exc:  # noqa: BLE001 - one bad write costs one record
             # The idle tick retries every few seconds on the post-game screen:
@@ -999,6 +1024,69 @@ class PostgameCollector:
             st["awaiting"][gid] = time.time() + self._TFT_HISTORY_WINDOW_S
             st["history_next_at"] = 0.0
         return True
+
+    # S144-R-21: the source_route of a record read from the TFT client's own
+    # per-round file - never an LCU route, so its provenance stays honest.
+    _PER_ROUND_ROUTE = "tft-client:TFTEoGStats.json"
+
+    def _capture_tft_per_round(self, *, skip_stored: bool = True) -> bool:
+        """S144-R-21: the Riot-Client launch of TFT (measured live 2026-11-08,
+        S7). The League client idles in phase "None" with no session for the
+        whole match, so neither LCU EOG path ever runs and, without an eog
+        record, no history window opens. The game's own record is the TFT
+        client's per-round file (TFTEoGStats.json).
+
+        The game is the one TFT.log names (tft_standalone.client_log_state,
+        the one tail S7 already reads - never a second reader), and only from
+        a log read to its end. The file counts only when it is POSITIVELY that
+        game's (tft_standalone.eog_for_game, S136 T10) and records a FINISHED
+        game for the local player (tft_final_board.per_round_is_final): a
+        mid-game standing never becomes a placement. The local entry is
+        matched by the log's player id, else the LCU summoner (S135 N13).
+
+        True when such a file names the game and its eog record is (now)
+        stored. With `skip_stored` (the idle tick) a game whose eog record is
+        already held returns False before the file is read; the trigger path
+        passes False to learn whether the ended game is that stored TFT game.
+        Never raises."""
+        st = self._tft_state()
+        try:
+            from tft import tft_final_board as _fb
+            from tft import tft_standalone as _ts
+            client = _ts.client_log_state()
+            if not client.get("caught_up"):
+                return False
+            gid = str(client.get("game_id") or "")
+            if not gid:
+                return False
+            stored = _tft_placement.has_record(gid, _tft_placement.SOURCE_EOG)
+            if stored and skip_stored:
+                return False
+            doc = _ts.eog_for_game(_ts.read_eog(), gid)
+            if doc is None:
+                return False
+            sid, puuid = client.get("summoner_id"), None
+            if not sid:
+                me = self._lcu_get("/lol-summoner/v1/current-summoner")
+                me = me if isinstance(me, dict) else {}
+                sid, puuid = me.get("summonerId"), me.get("puuid")
+            if not _fb.per_round_is_final(doc, summoner_id=sid):
+                return False
+            if stored:
+                return True
+            raw = {k: v for k, v in doc.items() if k != "_mtime"}
+            rec = _tft_placement.parse_gameclient_eog(
+                raw, local_summoner_id=sid, local_puuid=puuid)
+            if rec is None or str(rec["game_id"]) != gid:
+                return False
+            rec["source_route"] = self._PER_ROUND_ROUTE
+        except Exception as exc:  # noqa: BLE001 - a bad file is "no file"
+            log = _log.debug if st.get("per_round_error_logged") else _log.warning
+            st["per_round_error_logged"] = True
+            log("postgame: TFT per-round file not usable: %s: %s",
+                type(exc).__name__, exc)
+            return False
+        return self._store_tft_eog(rec, raw, "the TFT client's per-round file")
 
     def _tft_history_backfill(self, count: Optional[int] = None) -> Optional[int]:
         """Durable path: read the TFT match-history route (served in any
@@ -1075,6 +1163,14 @@ class PostgameCollector:
                 st["postgame_done"] = True
             return
         st["postgame_done"] = False
+        # S144-R-21: outside a League game and post-game (the Riot-Client
+        # launch keeps the phase at "None"), a finished per-round file of the
+        # game TFT.log names stores its eog record and arms the history window
+        # below. Never during a League-client game: there the LCU EOG path
+        # above stores the richer record at post-game, and a knocked-out
+        # player's per-round record must not pre-empt it (append-only store).
+        if phase not in _LEAGUE_GAME_PHASES:
+            self._capture_tft_per_round()
         now = time.time()
         for gid, until in list(st["awaiting"].items()):
             if now > until:
