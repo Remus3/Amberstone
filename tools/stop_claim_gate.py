@@ -4916,14 +4916,35 @@ def _statement_bodies(statement):
 
 
 # S144-Q-265: whether _placed_reading also walks the bodies of a flagged
-# statement (a "hit") whose own words name no git word (_hit_bodies). True
-# walks them; False does not (the walk before S144-Q-265). While
+# statement (a "hit"). A hit is of KIND "own" when its own words name no
+# git word (S144-Q-265, _hit_bodies) and "later" when they name one after
+# the body (S144-Q-268, _hit_bodies_before_git). True walks both kinds;
+# False neither (the walk before S144-Q-265); a kind ("own" / "later")
+# walks that kind only ("own" is the walk of S144-Q-265 exactly). While
 # _bypass_targets_walk computes the answer before S144-Q-265 it holds a
-# list instead: such a statement is not walked, and True is appended to
-# the list when it has a hit body, so the walk that adds them runs only
-# for a command that has one.
+# list instead: no hit body is walked, and each kind seen with a body is
+# appended to the list, so a walk that adds a kind runs only for a command
+# that has one.
 _HIT_BODIES = contextvars.ContextVar("stop_claim_gate_hit_bodies",
                                      default=True)
+
+
+def _hit_walk_bodies(text, words, variables):
+    """The hit bodies _placed_reading walks for the flagged statement TEXT
+    (WORDS its expanded words, VARIABLES the walk's) under _HIT_BODIES, or
+    [] (recording the kind instead while _HIT_BODIES holds a list)."""
+    mode = _HIT_BODIES.get()
+    kind = "own" if _first_git_word(words) is None else "later"
+    recording = isinstance(mode, list)
+    if not (mode is True or mode == kind or (recording and kind not in mode)):
+        return []
+    found = (_hit_bodies(text) if kind == "own"
+             else _hit_bodies_before_git(text, variables))
+    if recording:
+        if found:
+            mode.append(kind)
+        return []
+    return found
 
 
 def _hit_bodies(statement):
@@ -4948,6 +4969,26 @@ def _hit_bodies(statement):
     subs, pipes = _ps_condition_scan(statement)
     for body in subs + pipes:
         if body not in bodies:
+            bodies.append(body)
+    return bodies
+
+
+def _hit_bodies_before_git(statement, variables):
+    """S144-Q-268: each of _hit_bodies(STATEMENT) whose text, read with
+    everything before it in STATEMENT (VARIABLES expanded), names no git
+    word: the git word the statement's own words place it from then lies
+    AFTER the body (`r=$(git -C <rc> push --no-verify) git status`), so the
+    own-words placement does not cover the command the body runs. A body
+    holding that git word (`$r = git -C <rc> commit -n`) is not returned:
+    the statement is already placed from it. A body not found as written
+    in STATEMENT is not returned either (the walk before this row)."""
+    bodies = []
+    for body in _hit_bodies(statement):
+        start = statement.find(body)
+        if start < 0:
+            continue
+        prefix = statement[:start + len(body)]
+        if _first_git_word(_tokens(_expand(prefix, variables))) is None:
             bodies.append(body)
     return bodies
 
@@ -5012,20 +5053,18 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 held = _held_bypass(raw_words, _held_words(statement, variables))
                 split = held == "split"
             bodies = () if legacy or not extra or hit else _statement_bodies(text)
-            if (hit and not legacy and extra
-                    and _first_git_word(words) is None):
+            if hit and not legacy and extra:
                 # S144-Q-265: a flagged statement is still placed from its
                 # own words below, but when they name no git word
                 # (`r=$(git -C <rc> push --no-verify)` glues it to the
                 # opener) that places it at HERE, so the command it runs
-                # inside itself is walked too (bounded: _hit_bodies). Only
-                # in _bypass_targets_walk's last walk, appended past the
-                # answer before S144-Q-265.
-                seen = _HIT_BODIES.get()
-                if seen is True:
-                    bodies = _hit_bodies(text)
-                elif isinstance(seen, list) and not seen and _hit_bodies(text):
-                    seen.append(True)
+                # inside itself is walked too (bounded: _hit_bodies).
+                # S144-Q-268: when they name a git word AFTER a body
+                # (`r=$(git -C <rc> push --no-verify) git status`), that
+                # body is walked too (_hit_bodies_before_git). Each kind
+                # only in its own walk of _bypass_targets_walk, appended
+                # past the answer before it.
+                bodies = _hit_walk_bodies(text, words, variables) or bodies
             hit = hit or bool(held)
         for body in bodies:
             # S144-Q-135: the command an assignment runs (S144-Q-164: or a
@@ -5152,7 +5191,14 @@ def _bypass_targets_walk(command, cwd):
     their answer is the answer before S144-Q-265 exactly. When it holds no
     None and a hit body was seen, the targets a third walk with the hit
     bodies (and the cut bodies) places beyond it are appended the same way
-    (`r=$(git -C <rc> push --no-verify)` from outside RC)."""
+    (`r=$(git -C <rc> push --no-verify)` from outside RC).
+
+    S144-Q-268: that third walk reads the "own" kind only (the S144-Q-265
+    answer exactly). When it holds no None and a "later" hit body was seen,
+    a fourth walk with both kinds (_HIT_BODIES as the caller set it) is
+    appended the same way (`r=$(git -C <rc> push --no-verify) git status`),
+    so the S144-Q-265 answer stays a prefix."""
+    outer = _HIT_BODIES.get()
     seen = []
     hit_token = _HIT_BODIES.set(seen)
     try:
@@ -5166,9 +5212,17 @@ def _bypass_targets_walk(command, cwd):
         targets = base
         if _CUT_CANDIDATE.search(command):
             targets = _appended(targets, _bypass_targets_once(command, cwd))
+        if "own" in seen and None not in targets:
+            mode = _HIT_BODIES.set(
+                "own" if outer is True or outer == "own" else False)
+            try:
+                targets = _appended(targets,
+                                    _bypass_targets_once(command, cwd))
+            finally:
+                _HIT_BODIES.reset(mode)
     finally:
         _HIT_BODIES.reset(hit_token)
-    if not seen or None in targets:
+    if "later" not in seen or None in targets:
         return targets
     return _appended(targets, _bypass_targets_once(command, cwd))
 

@@ -85,8 +85,10 @@ UNCHANGED = [
     ("r=$(git -C ../other commit -n) x; r=$(echo a ; sudo -u git git -C"
      " ../rc commit -n) y; sudo -u git git -C ../other commit -n", [None]),
 ]
-# Filed S144-Q-268: own words naming a LATER git word place the statement
-# from it, so a bypass in the leading substitution is still missed.
+# S144-Q-268 (filed here as a strict xfail, now shipped): own words naming
+# a LATER git word place the statement from it, so the bodies before that
+# word are walked too (tests/test_stop_claim_gate_hit_body_before_git_word_
+# s144q268.py holds its shapes).
 OWN_GIT_WORD_RESIDUAL = [
     "r=$(git -C ../rc push --no-verify) git status",
 ]
@@ -134,8 +136,6 @@ def test_the_old_answer_missed_rc(shape, tmp_path):
     assert _old(gate._bypass_hits_rc, shape, caller, rc_common) is False
 
 
-@pytest.mark.xfail(strict=True, reason="S144-Q-268: a later git word in "
-                   "the statement's own words places it")
 @pytest.mark.parametrize("shape", OWN_GIT_WORD_RESIDUAL)
 def test_a_substitution_before_a_git_command_counts(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
@@ -224,13 +224,17 @@ def test_hit_bodies(statement, expected):
 def test_the_hit_walk_runs_only_when_a_hit_body_is_seen(tmp_path, monkeypatch):
     """The walk with the hit bodies runs LAST and only for a command whose
     flagged statement has one; the walks before it are the walks before
-    this row exactly (the S144-Q-262 cut walk still runs on its own gate)."""
+    this row exactly (the S144-Q-262 cut walk still runs on its own gate).
+    S144-Q-268: this row's walk reads the "own" kind only, and a fourth
+    walk with both kinds (True) runs after it only for a "later" one."""
     caller, _rc_common = _repos(tmp_path)
     calls = []
     real = gate._bypass_targets_once
 
     def once(command, cwd):
-        calls.append((gate._CUT_BODIES.get(), gate._HIT_BODIES.get() is True))
+        mode = gate._HIT_BODIES.get()
+        calls.append((gate._CUT_BODIES.get(),
+                       mode is True or mode == "own"))
         return real(command, cwd)
 
     monkeypatch.setattr(gate, "_bypass_targets_once", once)
@@ -243,9 +247,12 @@ def test_the_hit_walk_runs_only_when_a_hit_body_is_seen(tmp_path, monkeypatch):
         ("r=$(git -C ../rc commit -n) true", [(False, False), (True, False)]),
         # A fail-closed base answer is final.
         ("$r = git -C ../rc commit --no-verify", [(False, False)]),
-        # Own words name a git word: no hit body is walked.
+        # Own words name a git word: no "own" hit body is walked; it lies
+        # after the body, so S144-Q-268's fourth walk runs.
         ("r=$(git -C ../rc status) git -C ../other push --no-verify",
-         [(False, False), (True, False)]),
+         [(False, False), (True, False), (True, True)]),
+        # Own words name a git word inside the body: nothing more is walked.
+        ("$r = git -C ../rc commit -n", [(False, False)]),
     ]
     for command, expected in cases:
         calls.clear()
