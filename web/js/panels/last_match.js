@@ -1771,11 +1771,31 @@ function _tftTraitLabel(t) {
 // RM-952: an eog-only record carries set_number null and set_core_name
 // "TFTSet18" (measured), so read the number out of the client token rather
 // than print it. A core name with no set number still shows as given.
+// S144-U-454: a set number is a JSON whole number 1..999 (the bound
+// tft/tft_set.py parse_set_id applies); anything else falls through to the
+// core name. The core name is read only when it is text: a "TFTSet<n>"
+// token names Set <n> only for n in 1..999 and is otherwise left out, other
+// text shows trimmed, and a core name that is not text is left out ("").
+const _TFT_SET = [1, 999];
+
 function _tftSetLabel(m) {
-  if (m.set_number) return `Set ${m.set_number}`;
-  const core = String(m.set_core_name || "");
+  const n = _tftWholeOrNull(m.set_number, _TFT_SET);
+  if (n !== null) return `Set ${n}`;
+  const core = typeof m.set_core_name === "string" ? m.set_core_name.trim() : "";
   const hit = /^TFTSet(\d+)/i.exec(core);
-  return hit ? `Set ${Number(hit[1])}` : core;
+  if (!hit) return core;
+  const fromCore = _tftWholeOrNull(Number(hit[1]), _TFT_SET);
+  return fromCore === null ? "" : `Set ${fromCore}`;
+}
+
+// S144-U-454: a game length is a JSON whole number of seconds 1..10800
+// (builders_last_match writes int(game_length_s), 0 when missing; no TFT
+// game runs three hours). Anything else is "-", never "0:01" from true,
+// "Infinity:NaN" or a numeric string passed as a length.
+const _TFT_DURATION = [1, 10800];
+
+function _tftDuration(s) {
+  return _tftWholeOrNull(s, _TFT_DURATION) === null ? "-" : _fmtDuration(s);
 }
 
 // Payload: /api/last-match kind "tft" (dashboard/builders_last_match.py
@@ -1795,7 +1815,7 @@ function _renderTftLastMatch(data) {
     ["Level", _tftWhole(m.level, _TFT_LEVEL)],
     ["Gold left", _tftWhole(m.gold_left, _TFT_GOLD)],
     ["Last round", _tftLastRound(m.last_round)],
-    ["Duration", _fmtDuration(m.duration_s)],
+    ["Duration", _tftDuration(m.duration_s)],
   ];
   // S144-U-382: a <dl> of term / value pairs, so a screen reader hears each
   // fact as one pair instead of a run of loose words. An unknown value ("-")
