@@ -1,13 +1,54 @@
 # arch: SR champion profile constants + GAME_SENSE_VOCAB | section=coaching | frozen=no
-"""Champion profiles, GENERIC_PROFILE, GAME_SENSE_VOCAB used by SR and non-SR coaches."""
+"""Champion profiles, GENERIC_PROFILE, GAME_SENSE_VOCAB used by SR and non-SR coaches.
+
+Readers: ``coach_integration/_coach.py`` (SR; ``CHAMPION_PROFILES``, then
+``get_role_profile``, then ``champion_profiles``, then ``GENERIC_PROFILE``)
+and the ARAM, Arena and Brawl coaches (``CHAMPION_PROFILES`` with
+``GENERIC_PROFILE`` as the default for every other champion).
+
+Contract (s144 true-audit, S144-T-1623..1626): the ``role_profiles`` import
+never raises (``main.py`` imports this package on RC's boot path), but it is
+never silent either - an absent module logs a WARNING, any other import-time
+failure logs an ERROR with its traceback, and ``ROLE_PROFILES_ERROR`` names
+the failure class ("" when the module loaded). The fallback stubs keep
+``role_profiles``'s exact signatures. ``GENERIC_PROFILE`` names no role,
+lane or mode, because every coach hands it to champions of any role.
+``GAME_SENSE_VOCAB`` is pinned against its two other copies (the words
+``core/aftergame_summary.py`` emits and ``web/js/panels/right_now.js``
+``GAME_SENSE_VALENCE``) by ``tests/test_coach_profiles_true_audit_s144t1623.py``.
+"""
+
+import logging
+
+logger = logging.getLogger("coach")
+
+ROLE_PROFILES_ERROR = ""
 
 try:
     from role_profiles import get_role_profile, aram_item_context, ARAM_ITEM_RULES
     HAS_ROLE_PROFILES = True
-except Exception:  # noqa: BLE001
+except Exception as _exc:  # noqa: BLE001 - boot-path guard: logged loudly below, never silent
     HAS_ROLE_PROFILES = False
-    def get_role_profile(champ, role="bot") -> str: return ""
-    def aram_item_context(e, a, c) -> str: return ""
+    ROLE_PROFILES_ERROR = type(_exc).__name__
+    if isinstance(_exc, ImportError):
+        logger.warning(
+            "role_profiles unavailable (%s); role profiles disabled", ROLE_PROFILES_ERROR,
+        )
+    else:
+        logger.error(
+            "role_profiles failed at import (%s); role profiles disabled",
+            ROLE_PROFILES_ERROR, exc_info=_exc,
+        )
+    del _exc
+
+    def get_role_profile(champion: str, role: str = "bot") -> str:
+        """Fallback when role_profiles is unavailable: no role profile."""
+        return ""
+
+    def aram_item_context(enemy_champs: list, ally_champs: list, champion: str) -> str:
+        """Fallback when role_profiles is unavailable: no ARAM item context."""
+        return ""
+
     ARAM_ITEM_RULES = ""
 
 CHAMPION_PROFILES = {
@@ -147,11 +188,12 @@ CHAMPION_PROFILES = {
     ),
 }
 
+# Role- and mode-neutral (S144-T-1625): the ARAM, Arena and Brawl coaches hand
+# this to every champion without a CHAMPION_PROFILES row, of any role.
 GENERIC_PROFILE = (
-    "ADC. Priorities: safe uptime, wave tempo, item spikes, objective windows. "
-    "Never die without purpose. Always know where the next wave crashes."
+    "Priorities: safe uptime, item spikes, objective and fight windows. "
+    "Never die without purpose. Know your next power spike and play toward it."
 )
-
 
 
 # -- Game Sense vocabulary -------------------------------------------------
