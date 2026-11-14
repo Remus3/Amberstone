@@ -3,7 +3,10 @@
 # Pages used to be the LEGACY branch build (main, /), which rebuilt the whole
 # tree with Jekyll on EVERY push (89 builds in 7 days). The only page anything
 # reads is atlas.html (README badge + links), so this workflow publishes just
-# that file, and only when it changes. Repository setting: Pages source =
+# that file plus riot.txt (the Riot developer-portal verification file, which
+# the legacy build served and this artifact would otherwise drop; S144-P-908,
+# pinned by tests/test_pages_publish_surface_s144p908.py), and only when
+# either changes. Repository setting: Pages source =
 # "GitHub Actions" (`gh api -X PUT repos/<owner>/<repo>/pages -f build_type=workflow`).
 
 name: pages
@@ -13,6 +16,7 @@ on:
     branches: [main]
     paths:
       - 'atlas.html'
+      - 'riot.txt'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -40,6 +44,7 @@ jobs:
         run: |
           mkdir -p _site
           cp atlas.html _site/atlas.html
+          cp riot.txt _site/riot.txt
           touch _site/.nojekyll
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
