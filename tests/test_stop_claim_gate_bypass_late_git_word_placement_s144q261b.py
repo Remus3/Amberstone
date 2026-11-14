@@ -90,9 +90,15 @@ def _repos(tmp_path):
 
 
 def _base(shape, caller, monkeypatch):
-    """The answer without the late pass (the pre-slice-(b) walk)."""
+    """The answer without the late pass (the pre-slice-(b) walk).
+
+    S144-Q-262: without its cut bodies too (that walk had none). The
+    answer with them keeps the answer without them whole as its prefix and
+    appends the rest, so with the cut bodies on here this base would hold
+    a cut target the full answer carries only after the late targets."""
     with monkeypatch.context() as patch:
         patch.setattr(gate, "_late_targets", lambda command, here: [])
+        patch.setattr(gate, "_assignment_cut_commands", lambda statement: [])
         return gate._bypass_targets(shape, caller)
 
 

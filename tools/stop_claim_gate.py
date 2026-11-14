@@ -3857,6 +3857,11 @@ def _unwrapped(words, escapes=False, full=False, braces=False):
 # single-quoted value is a literal in both shells, and bash `r=(...)` is an
 # array of words. Only a substitution that is the WHOLE value is read
 # (`x="a $(cmd) b"` is not, filed under S144-Q-127).
+# S144-Q-262: a value that OPENS with a substitution is also read to that
+# substitution's matching close (_assignment_cut_commands), so text after
+# it in the same statement - an assignment prefix before a command
+# (`r=$(git commit -n) true`), a suffix, a PowerShell expression (`$r =
+# (git commit -n) + 1`) - is no longer read as part of the body.
 # S144-Q-141: a PowerShell target may carry type literals (`[string]$r`,
 # `[List[string]]$r`, `[ValidateNotNull()][string]$r`), a scope or drive
 # (`$global:r`, `$env:R`), braces (`${r}`, `${my var}`), an index or a
@@ -3897,6 +3902,19 @@ def _assignment_command(statement, braces=False):
     S144-Q-153: read behind shell keyword heads (`then r=$(...)`).
     S144-Q-158: BRACES reads behind PowerShell brace heads instead
     (_PS_BRACE_HEAD_TEXT); see _assignment_commands."""
+    found = _assignment_value(statement, braces)
+    if found is None:
+        return None
+    value, powershell = found
+    body = _substituted(value, powershell=powershell)
+    if powershell and body is None and value and value[0] not in "'\"$":
+        body = value  # `$r = bash -c '...'`: PowerShell runs it
+    return body or None
+
+
+def _assignment_value(statement, braces=False):
+    """The (value, powershell) of an assignment STATEMENT (raw text), read
+    as _assignment_command reads it, or None when it is not one."""
     head_text = _PS_BRACE_HEAD_TEXT if braces else _SH_KEYWORD_HEAD_TEXT
     text = head_text.sub("", statement.strip())
     ps = _PS_ASSIGN_HEAD.match(text)
@@ -3904,13 +3922,10 @@ def _assignment_command(statement, braces=False):
         value = text[ps.end():].strip()
         while (chained := _PS_ASSIGN_HEAD.match(value)) is not None:
             value = value[chained.end():].strip()  # `$a = $b = cmd`
-        body = _substituted(value, powershell=True)
-        if body is None and value and value[0] not in "'\"$":
-            body = value  # `$r = bash -c '...'`: PowerShell runs it
-        return body or None
+        return value, True
     sh = _SH_ASSIGN_HEAD.match(text)
     if sh:
-        return _substituted(text[sh.end():].strip(), powershell=False) or None
+        return text[sh.end():].strip(), False
     return None
 
 
@@ -3923,6 +3938,102 @@ def _assignment_commands(statement):
     if braced not in bodies:
         bodies.append(braced)
     return [body for body in bodies if body is not None]
+
+
+# S144-Q-262: how deep _substitution_close follows a substitution opened
+# inside double quotes before it stops (no cut: the old body still reads).
+_SUB_CUT_MAX = 32
+# S144-Q-262: whether _statement_bodies adds the cut bodies. True except
+# while _bypass_targets_walk computes the answer without them (its base).
+_CUT_BODIES = contextvars.ContextVar("stop_claim_gate_cut_bodies",
+                                     default=True)
+# S144-Q-262: a command with no assignment whose value opens with a
+# substitution has no cut body, so _bypass_targets_walk skips its second
+# walk (its answer is the base answer exactly).
+_CUT_CANDIDATE = re.compile(r"=\s*\"?(?:[$@]?\(|`)")
+
+
+def _substitution_close(text, i, powershell, depth=0):
+    """S144-Q-262: the index after the `)` that closes the substitution or
+    group whose body starts at I in TEXT, or None when it does not close
+    (or nests past _SUB_CUT_MAX). Quote-aware: a single-quoted span is
+    literal, the escape character (a backslash in bash, a backtick in
+    PowerShell) skips the next one, and in double quotes only a `$(`
+    nests (followed whole); outside quotes every `(` nests."""
+    if depth > _SUB_CUT_MAX:
+        return None
+    escape = "`" if powershell else "\\"
+    level, quoted, n = 1, False, len(text)
+    while i < n:
+        char = text[i]
+        if char == escape:
+            i += 2
+            continue
+        if quoted:
+            if char == '"':
+                quoted = False
+            elif text.startswith("$(", i):
+                i = _substitution_close(text, i + 2, powershell, depth + 1)
+                if i is None:
+                    return None
+                continue
+            i += 1
+            continue
+        if char == "'":
+            end = text.find("'", i + 1)
+            if end < 0:
+                return None
+            i = end + 1
+            continue
+        if char == '"':
+            quoted = True
+        elif char == "(":
+            level += 1
+        elif char == ")":
+            level -= 1
+            if level == 0:
+                return i + 1
+        i += 1
+    return None
+
+
+def _cut_substitution(value, powershell):
+    """S144-Q-262: the command of the substitution a VALUE opens with, read
+    to its matching close (the openers _substituted reads), or None."""
+    start = 1 if value.startswith('"') else 0
+    opens = ("$(",)
+    if powershell and start == 0:
+        opens = ("$(", "@(", "(")
+    for opener in opens:
+        if value.startswith(opener, start):
+            body = start + len(opener)
+            end = _substitution_close(value, body, powershell)
+            return value[body:end - 1] if end is not None else None
+    if not powershell and value.startswith("`", start):
+        i = body = start + 1
+        while i < len(value):
+            if value[i] == "\\":
+                i += 2
+                continue
+            if value[i] == "`":
+                return value[body:i]
+            i += 1
+    return None
+
+
+def _assignment_cut_commands(statement):
+    """S144-Q-262: the command of the substitution an assignment STATEMENT's
+    value opens with, cut at its matching close, for each reading of
+    _assignment_commands, when it differs from every body that reads (an
+    added body: those are still walked, so nothing placed before is lost)."""
+    old = _assignment_commands(statement)
+    cuts = []
+    for braces in (False, True):
+        found = _assignment_value(statement, braces)
+        body = _cut_substitution(*found) if found is not None else None
+        if body and body not in old and body not in cuts:
+            cuts.append(body)
+    return cuts
 
 
 # S144-Q-164 (read only when EXTRA is on): PowerShell evaluates the
@@ -4703,7 +4814,7 @@ def _memo_scope(func, *args):
 
 def _memo_has_bypass(command, depth, extra, expand, late):
     memo = _BYPASS_MEMO.get()
-    key = (command, depth, extra, expand, late)
+    key = (command, depth, extra, expand, late, _CUT_BODIES.get())
     if key not in memo:
         memo[key] = _has_bypass_walk(command, depth, extra, expand, late)
     return memo[key]
@@ -4782,11 +4893,16 @@ def _statement_bodies(statement):
     walked like a launcher script: an assignment's (S144-Q-135,
     _assignment_commands), then each substitution in a PowerShell condition
     (S144-Q-164, _ps_condition_bodies), then each condition's own pipeline
-    and bare group (S144-Q-165, _ps_condition_pipelines), each once."""
+    and bare group (S144-Q-165, _ps_condition_pipelines), then (S144-Q-262,
+    _assignment_cut_commands) an assignment's substitution cut at its
+    matching close (unless _CUT_BODIES is off), each once. The S144-Q-262
+    bodies come LAST, so every body read before is still read, in the same
+    order."""
     bodies = _assignment_commands(statement)
     subs, pipes = _ps_condition_scan(statement)
+    cuts = _assignment_cut_commands(statement) if _CUT_BODIES.get() else []
     seen = set(bodies)
-    for body in subs + pipes:
+    for body in subs + pipes + cuts:
         if body not in seen:
             seen.add(body)
             bodies.append(body)
@@ -4964,7 +5080,35 @@ def _bypass_targets(command, cwd):
 
 
 def _bypass_targets_walk(command, cwd):
-    """_bypass_targets inside its memo scope."""
+    """_bypass_targets inside its memo scope.
+
+    S144-Q-262: the answer without the cut bodies (_CUT_BODIES off: the
+    walk before S144-Q-262, its base) is computed first and kept WHOLE as
+    the answer's prefix; when it holds no None and COMMAND may hold a cut
+    body (_CUT_CANDIDATE), the targets the walk with them places beyond
+    the base (a multiset difference) are appended. So _bypass_hits_rc can
+    only gain a count, and a fail-closed base `[None]` (S144-Q-261 (a)) is
+    never replaced by a placement a cut body allowed."""
+    token = _CUT_BODIES.set(False)
+    try:
+        base = _bypass_targets_once(command, cwd)
+    finally:
+        _CUT_BODIES.reset(token)
+    if None in base or not _CUT_CANDIDATE.search(command):
+        return base
+    unmatched = list(base)
+    targets = list(base)
+    for target in _bypass_targets_once(command, cwd):
+        if target in unmatched:
+            unmatched.remove(target)
+        else:
+            targets.append(target)
+    return targets
+
+
+def _bypass_targets_once(command, cwd):
+    """One _bypass_targets walk, with or without the S144-Q-262 cut
+    bodies as _CUT_BODIES says."""
     if len(command) > COMMAND_PARSE_MAX:
         return [None]
     if not _has_bypass(command):

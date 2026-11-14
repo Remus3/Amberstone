@@ -124,11 +124,15 @@ def test_targets_are_the_old_answer_or_a_fail_closed_none(shape, tmp_path,
     """A cap of one candidate IS the old first-word rule, so the old answer
     is measured by the same code with the cap set to 1. S144-Q-261 (b)
     APPENDS the later git words' targets, so the old answer is a prefix of
-    the new one, and is all of it when it holds a None."""
+    the new one, and is all of it when it holds a None.
+    S144-Q-262: the old answer is measured without the cut bodies too
+    (the old walk had none); the new answer keeps the answer without them
+    as its prefix and appends the cut targets after the late ones."""
     caller = (tmp_path / "caller").as_posix()
     new = gate._bypass_targets(shape, caller)
     counted = gate._has_bypass(shape)
     monkeypatch.setattr(gate, "GIT_WORD_CANDIDATES_MAX", 1)
+    monkeypatch.setattr(gate, "_assignment_cut_commands", lambda statement: [])
     old = gate._bypass_targets(shape, caller)
     assert gate._has_bypass(shape) is gate._has_bypass(shape, late=False)
     if old:
