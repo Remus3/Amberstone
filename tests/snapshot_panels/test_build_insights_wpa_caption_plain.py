@@ -33,6 +33,25 @@ Spells say "picked in your games" (cycle-413 verifier round 2).
 Drive path: the test_build_insights_wpa_spoken recipe (each tab opened
 through its real tab button), so the label read is the one the player sees
 on that tab.
+
+S144-U-416 (s144 uiux, cycle 414): the Skills, Runes and Spells captions
+say what the number compares in words, and the Items caption's two rules
+are two sentences. MEASURED on the prior tree (same drive path, 1920x920):
+Skills, Runes and Spells opened with "the win-rate residual" (a statistics
+term the page never defines - the S144-U-410 key defines WPA, not
+"residual"), and Runes and Spells said "the baseline is the near-coinflip
+start frame" (a code phrase: core/rune_wpa.py reads the expected win
+chance at the EARLIEST timeline frame, ~0.5 for an even lobby). Items ran
+"Not a meta win rate: rows with fewer buys ..." as one sentence, so the
+colon read as if the min-buys rule explained why it is not a meta rate.
+Fix: each of the three says "how much more or less often the <who>'s team
+won than expected", and when the expected chance is read (Skills: when that
+skill reached rank 5, core/skill_wpa.py; Runes / Spells: at the start of
+the game, before which the choice was made); Items says "Not a meta win
+rate." and starts the rules as their own sentence. No caption grows: each
+keeps its prior-tree line count at 1920x920 and 920x1280 (Skills drops "the
+ult is excluded - it has no max-order decision" for "the ult has no max
+order" and the duplicate ", not the raw number" to stay at 3 / 4 lines).
 """
 import re
 
@@ -49,7 +68,8 @@ _CAPTION_CLASS = {
 
 # Code identifiers and reviewer idiom no player-facing caption may carry.
 _JARGON = re.compile(
-    r"shrink|min_n|load-bearing|selection-bias|personal-corpus", re.I)
+    r"shrink|min_n|load-bearing|selection-bias|personal-corpus"
+    r"|residual|coin-?flip|start frame|baseline", re.I)
 
 # A first-person scope claim is false: every WPA model counts every
 # participant row of each stored match (core/item_wpa.py
@@ -66,6 +86,7 @@ _READ = """([key, cls]) => {
   const cr = cap.getBoundingClientRect();
   const rr = row.getBoundingClientRect();
   return {
+    lines: Math.round(cr.height / parseFloat(getComputedStyle(cap).lineHeight)),
     text: cap.textContent.replace(/\\s+/g, ' ').trim(),
     label: lbl ? lbl.textContent.trim() : null,
     labelShown: !!(lbl && lbl.offsetParent),
@@ -108,7 +129,9 @@ def test_the_caption_names_the_control_the_player_sees(mock_server,
     assert r["labelShown"] and label and label.startswith("Min "), r
     unit = label[len("Min "):]
     # The minimum rule, keyed to the visible control's own label.
-    assert f"rows with fewer {unit} than {label} are hidden" in r["text"], (
+    # The rule may open its own sentence ("Rows ..." on Items, S144-U-416).
+    assert re.search(rf"[Rr]ows with fewer {re.escape(unit)} than "
+                     rf"{re.escape(label)} are hidden", r["text"]), (
         label, r["text"])
     # The shrink rule, in words, and where it applies: it ranks the
     # takeaways; the numbers shown stay raw, so the words say "rank".
@@ -129,6 +152,58 @@ def test_the_items_pane_states_the_formula_once(mock_server, pw_browser):
     assert ("across every player in your games, corrected for how far "
             "ahead or behind the buyer's team was when each item was "
             "bought") in r["text"], r["text"]
+    assert not errors, errors[:3]
+
+
+# S144-U-416: what each pre-game / skill-max number compares, in words,
+# and when the expected chance is read (core/skill_wpa.py: the frame the
+# basic reached rank 5; core/rune_wpa.py and core/summoner_spell_wpa.py:
+# the earliest timeline frame, before which the choice was made).
+_COMPARES = {
+    "skills": ("how much more or less often the maxer's team won than "
+               "expected when that skill reached rank 5"),
+    "runes": ("how much more or less often the picker's team won than "
+              "expected. A rune is picked before the game, so the expected "
+              "chance is read at its start, when most games are close to "
+              "even"),
+    "spells": ("how much more or less often the picker's team won than "
+               "expected. A spell is picked before the game, so the "
+               "expected chance is read at its start, when most games are "
+               "close to even"),
+}
+
+
+@pytest.mark.parametrize("key", list(_COMPARES))
+def test_the_caption_says_what_the_number_compares(mock_server, pw_browser,
+                                                    key):
+    r, errors = _caption(mock_server, pw_browser, key)
+    assert _COMPARES[key] in r["text"], r["text"]
+    assert not errors, errors[:3]
+
+
+def test_the_items_caption_gives_each_rule_its_own_sentence(mock_server,
+                                                            pw_browser):
+    r, errors = _caption(mock_server, pw_browser, "items")
+    assert "Not a meta win rate. Rows with fewer buys" in r["text"], (
+        r["text"])
+    assert "win rate:" not in r["text"], r["text"]
+    assert not errors, errors[:3]
+
+
+# S144-U-416: the plain-words captions are no taller than the prior tree's
+# (measured on the prior tree, headless Chromium, line box height over the
+# computed line-height): {key: (lines at 1920x920, lines at 920x1280)}.
+_MAX_LINES = {"items": (3, 3), "skills": (3, 4), "runes": (4, 6),
+              "spells": (4, 6)}
+
+
+@pytest.mark.parametrize("size", [0, 1], ids=["desktop", "companion"])
+@pytest.mark.parametrize("key", list(_TABS))
+def test_the_caption_is_no_taller_than_before(mock_server, pw_browser, key,
+                                              size):
+    w, h = [(1920, 920), (920, 1280)][size]
+    r, errors = _caption(mock_server, pw_browser, key, w, h)
+    assert 1 <= r["lines"] <= _MAX_LINES[key][size], (r["lines"], r["text"])
     assert not errors, errors[:3]
 
 
