@@ -2764,9 +2764,15 @@ def _join(base, path):
 
 def _git_target(here, words):
     """The directory a `git ...` statement acts on, from HERE."""
-    start = next((i for i, word in enumerate(words)
-                  if re.split(r"[\\/]", word)[-1].lower() in ("git", "git.exe")), None)
-    return _git_target_at(here, words, start)
+    return _git_target_at(here, words, _first_git_word(words))
+
+
+def _first_git_word(words):
+    """The index of the first word of WORDS named `git` / `git.exe` (the
+    git word _git_target places from), or None."""
+    return next((i for i, word in enumerate(words)
+                 if re.split(r"[\\/]", word)[-1].lower() in ("git", "git.exe")),
+                None)
 
 
 def _git_target_at(here, words, start):
@@ -4909,6 +4915,43 @@ def _statement_bodies(statement):
     return bodies
 
 
+# S144-Q-265: whether _placed_reading also walks the bodies of a flagged
+# statement (a "hit") whose own words name no git word (_hit_bodies). True
+# walks them; False does not (the walk before S144-Q-265). While
+# _bypass_targets_walk computes the answer before S144-Q-265 it holds a
+# list instead: such a statement is not walked, and True is appended to
+# the list when it has a hit body, so the walk that adds them runs only
+# for a command that has one.
+_HIT_BODIES = contextvars.ContextVar("stop_claim_gate_hit_bodies",
+                                     default=True)
+
+
+def _hit_bodies(statement):
+    """S144-Q-265: the BOUNDED commands a flagged STATEMENT (raw text) runs
+    inside itself: for each reading of _assignment_value, the substitution
+    its value opens with cut at the matching close (_cut_substitution), or,
+    when there is no closed one, the body _assignment_command reads (an
+    unclosed substitution runs the rest of the statement; a PowerShell
+    value may run a bare command); then each PowerShell condition
+    substitution and pipeline (_ps_condition_scan). Never the uncut body
+    of a closed substitution, which carries the text after it
+    (`r=$(git -C <rc> status) git -C <other> push --no-verify`)."""
+    bodies = []
+    for braces in (False, True):
+        found = _assignment_value(statement, braces)
+        if found is None:
+            continue
+        body = (_cut_substitution(*found)
+                or _assignment_command(statement, braces))
+        if body and body not in bodies:
+            bodies.append(body)
+    subs, pipes = _ps_condition_scan(statement)
+    for body in subs + pipes:
+        if body not in bodies:
+            bodies.append(body)
+    return bodies
+
+
 def _placed(command, here, variables, depth, extra=True, expand=True,
             late=False):
     """The directory of each bypass-looking git statement in COMMAND, in
@@ -4969,6 +5012,20 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 held = _held_bypass(raw_words, _held_words(statement, variables))
                 split = held == "split"
             bodies = () if legacy or not extra or hit else _statement_bodies(text)
+            if (hit and not legacy and extra
+                    and _first_git_word(words) is None):
+                # S144-Q-265: a flagged statement is still placed from its
+                # own words below, but when they name no git word
+                # (`r=$(git -C <rc> push --no-verify)` glues it to the
+                # opener) that places it at HERE, so the command it runs
+                # inside itself is walked too (bounded: _hit_bodies). Only
+                # in _bypass_targets_walk's last walk, appended past the
+                # answer before S144-Q-265.
+                seen = _HIT_BODIES.get()
+                if seen is True:
+                    bodies = _hit_bodies(text)
+                elif isinstance(seen, list) and not seen and _hit_bodies(text):
+                    seen.append(True)
             hit = hit or bool(held)
         for body in bodies:
             # S144-Q-135: the command an assignment runs (S144-Q-164: or a
@@ -5088,22 +5145,45 @@ def _bypass_targets_walk(command, cwd):
     body (_CUT_CANDIDATE), the targets the walk with them places beyond
     the base (a multiset difference) are appended. So _bypass_hits_rc can
     only gain a count, and a fail-closed base `[None]` (S144-Q-261 (a)) is
-    never replaced by a placement a cut body allowed."""
-    token = _CUT_BODIES.set(False)
+    never replaced by a placement a cut body allowed.
+
+    S144-Q-265: both walks above run without the hit bodies (_HIT_BODIES
+    holds a list, which records whether a flagged statement has one), so
+    their answer is the answer before S144-Q-265 exactly. When it holds no
+    None and a hit body was seen, the targets a third walk with the hit
+    bodies (and the cut bodies) places beyond it are appended the same way
+    (`r=$(git -C <rc> push --no-verify)` from outside RC)."""
+    seen = []
+    hit_token = _HIT_BODIES.set(seen)
     try:
-        base = _bypass_targets_once(command, cwd)
+        token = _CUT_BODIES.set(False)
+        try:
+            base = _bypass_targets_once(command, cwd)
+        finally:
+            _CUT_BODIES.reset(token)
+        if None in base:
+            return base
+        targets = base
+        if _CUT_CANDIDATE.search(command):
+            targets = _appended(targets, _bypass_targets_once(command, cwd))
     finally:
-        _CUT_BODIES.reset(token)
-    if None in base or not _CUT_CANDIDATE.search(command):
-        return base
-    unmatched = list(base)
-    targets = list(base)
-    for target in _bypass_targets_once(command, cwd):
+        _HIT_BODIES.reset(hit_token)
+    if not seen or None in targets:
+        return targets
+    return _appended(targets, _bypass_targets_once(command, cwd))
+
+
+def _appended(targets, walked):
+    """TARGETS, then each target of WALKED beyond them (a multiset
+    difference), so TARGETS stays the answer's prefix."""
+    unmatched = list(targets)
+    answer = list(targets)
+    for target in walked:
         if target in unmatched:
             unmatched.remove(target)
         else:
-            targets.append(target)
-    return targets
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_once(command, cwd):

@@ -45,8 +45,8 @@ PLACED_AT_RC = [
     "$r = @(git -C ../rc commit -n) + 1",
 ]
 # A statement the raw text flags (`--no-verify`) is placed from its own
-# words, never its bodies, and `r=$(git` hides the `-C`: placed at the
-# caller before and after this fix (filed S144-Q-265, not this row).
+# words, and `r=$(git` hides the `-C`: placed at the caller before and
+# after this fix. S144-Q-265 walks its bounded bodies too, so it counts.
 PLACED_FROM_OWN_WORDS = [
     "r=$(git -C ../rc commit --no-verify -m x) true",
     "r=$(git -C ../rc commit --no-verify -m x)",
@@ -108,8 +108,6 @@ def test_a_cut_substitution_on_rc_is_placed_at_rc(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
-@pytest.mark.xfail(strict=True, reason="S144-Q-265: a flagged assignment is "
-                   "placed from its own words, not its body")
 @pytest.mark.parametrize("shape", PLACED_FROM_OWN_WORDS)
 def test_a_flagged_assignment_is_placed_from_its_body(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
