@@ -126,3 +126,30 @@
   color: rgba(255, 255, 255, 0.55);
   padding: 4px 0;
 }
+
+/* S144-U-435: a landed row whose score or gold was dropped as junk paints
+ * that cell's "-" sentinel at the muted tint, and a row with no score keeps
+ * an empty, lighter track, so a sentinel never reads as a reading. Tint-only:
+ * nothing here sets display, width, height or padding, so a dropped value
+ * occupies exactly the footprint a real one does. */
+.dsr-bar.is-empty {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.dsr-pct.is-empty {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+/* Spoken-only "not available" text beside an aria-hidden sentinel. */
+.ds-relscore .dsr-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

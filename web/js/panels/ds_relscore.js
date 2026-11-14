@@ -92,14 +92,104 @@ export function getDsRelscoreCacheCount() {
   return Object.keys(_DSR_CACHE).length;
 }
 
-function _signature(payload) {
-  if (!payload || !payload.ok) {
-    return payload && payload.reason ? `_${payload.reason}` : "_empty";
+// S144-U-435: every /api/ds-relscore value goes through one reader.
+// Before it, the card read `ok` truthily and coerced with `+v`: ok "false"
+// painted its rows, a null / "" / "abc" score_pct painted a real "0" with a
+// bar and true a "1", 150 a clamped full "100" bar, a real negative score
+// (an item that LOWERS DPS: the route sends delta / top * 100, never clamped)
+// a false "0", a null / "abc" gold "0g", true "1g", a non-text name
+// "[object Object]", a null row threw a TypeError out of renderDsRelscore
+// (and so out of active_match.js _amRenderDsCluster, which calls it
+// unguarded), a cached terminal ok:false (build_full / no_rows, served 200
+// and cached by the route) read "resolving relative power..." forever, and
+// a refetch that changed only a name or a gold figure never repainted.
+const _EMPTY = "-";
+const _SR_ABSENT = "not available";
+const _PCT_FLOOR = -99;     // the lowest rounded score the 3-char label holds
+const _GOLD_CEIL = 99999;   // no shop item costs more; above it is junk
+
+// Terminal ok:false states the route serves 200 (and so caches): reason text
+// -> the line the card paints. Read by own key only.
+const _DSR_REASONS = {
+  no_rows: "no items rank for this build",
+  build_full: "build full - no open slot to rank",
+};
+const _NOT_AVAILABLE = "relative power not available";
+const _RESOLVING = "resolving relative power...";
+
+function _finite(v) {
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
   }
-  const rows = Array.isArray(payload.rows) ? payload.rows : [];
-  return rows
-    .map((r) => `${r.item_id}:${Math.round(+r.score_pct || 0)}`)
-    .join("|") || "_norows";
+  return null;
+}
+
+function _isRow(r) {
+  return !!r && typeof r === "object" && !Array.isArray(r);
+}
+
+function _text(v) {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+function _own(map, key) {
+  return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
+}
+
+// Item id: non-empty text, or a whole number >= 0 (the route sends text).
+function _itemId(v) {
+  if (typeof v === "string") return v.trim();
+  if (typeof v === "number" && Number.isInteger(v) && v >= 0) return String(v);
+  return "";
+}
+
+// Exported reader. Returns null when the payload is not an object (the
+// caller paints "resolving" only while nothing has landed), else one of
+//   { state: "rows", rows: [{ id, name, pct, gold }] }
+//   { state: "<reason>" }   a known terminal ok:false reason
+//   { state: "absent" }     landed, but not ok === true and no known reason
+// A row is kept when it is an object with a text name or an item id. Its
+// pct is kept when finite and it rounds into _PCT_FLOOR..100 (else null, a
+// "-" sentinel); its gold when finite and 0.._GOLD_CEIL (else null).
+export function dsRelscoreView(payload) {
+  if (!_isRow(payload)) return null;
+  if (payload.ok !== true) {
+    const reason = payload.ok === false ? _text(payload.reason) : "";
+    return { state: _own(_DSR_REASONS, reason) !== null ? reason : "absent" };
+  }
+  const rows = [];
+  if (Array.isArray(payload.rows)) {
+    for (const r of payload.rows) {
+      if (!_isRow(r)) continue;
+      const id = _itemId(r.item_id);
+      const name = _text(r.name) || id;
+      if (!name) continue;
+      let pct = _finite(r.score_pct);
+      if (pct !== null) {
+        const shown = Math.round(pct);
+        if (shown > 100 || shown < _PCT_FLOOR) pct = null;
+      }
+      let gold = _finite(r.gold);
+      if (gold !== null && (gold < 0 || gold > _GOLD_CEIL)) gold = null;
+      rows.push({
+        id,
+        name,
+        pct,
+        gold: gold === null ? null : Math.round(gold),
+      });
+    }
+  }
+  return { state: "rows", rows };
+}
+
+// Signature for the sig-dedup gate: the painted view itself, so a refetch
+// that changes only values the card drops does not repaint and every change
+// the card would show (a name, a gold figure, a state) does.
+function _signature(payload) {
+  if (payload == null) return "_resolving";
+  return JSON.stringify(dsRelscoreView(payload));
 }
 
 // HTML-escape backend item names / champ slug before innerHTML
@@ -111,11 +201,13 @@ function _esc(s) {
     .replace(/>/g, "&gt;");
 }
 
+// Gold label for a kept (finite, 0.._GOLD_CEIL, whole) gold figure.
 function _goldLabel(g) {
   const n = +g || 0;
   return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 }
 
+// Bar width for a kept pct: a negative score fills nothing.
 function _clampPct(p) {
   const n = +p || 0;
   if (n < 0) return 0;
@@ -123,23 +215,46 @@ function _clampPct(p) {
   return n;
 }
 
+function _absent(cls, what) {
+  return (
+    `<span class="${cls} is-empty" aria-hidden="true">${_EMPTY}</span>`
+    + `<span class="dsr-sr">${what} ${_SR_ABSENT}</span>`
+  );
+}
+
+function _rowHtml(r) {
+  const pctHtml = r.pct === null
+    ? _absent("dsr-pct", "relative power")
+    : `<span class="dsr-pct">${String(Math.round(r.pct) || 0)}</span>`;
+  const barHtml = r.pct === null
+    ? `<span class="dsr-bar is-empty"></span>`
+    : `<span class="dsr-bar"><span class="dsr-bar-fill" style="width:${_clampPct(r.pct)}%"></span></span>`;
+  const goldHtml = r.gold === null
+    ? _absent("dsr-gold", "gold")
+    : `<span class="dsr-gold">${_goldLabel(r.gold)}g</span>`;
+  return (
+    `<div class="dsr-row">`
+    + `<span class="dsr-item">${_esc(r.name)}</span>`
+    + barHtml
+    + pctHtml
+    + goldHtml
+    + `</div>`
+  );
+}
+
 function _rowsHtml(payload) {
-  const rows = Array.isArray(payload.rows) ? payload.rows : [];
-  if (!rows.length) {
-    return `<div class="dsr-empty">no items rank for this build</div>`;
+  if (payload == null) return `<div class="dsr-empty">${_RESOLVING}</div>`;
+  const view = dsRelscoreView(payload);
+  if (!view || view.state === "absent") {
+    return `<div class="dsr-empty">${_NOT_AVAILABLE}</div>`;
   }
-  return rows.map((r) => {
-    const pct = _clampPct(r.score_pct);
-    const label = pct.toFixed(0);
-    return (
-      `<div class="dsr-row">`
-      + `<span class="dsr-item">${_esc(r.name || r.item_id || "")}</span>`
-      + `<span class="dsr-bar"><span class="dsr-bar-fill" style="width:${pct}%"></span></span>`
-      + `<span class="dsr-pct">${label}</span>`
-      + `<span class="dsr-gold">${_goldLabel(r.gold)}g</span>`
-      + `</div>`
-    );
-  }).join("");
+  if (view.state !== "rows") {
+    return `<div class="dsr-empty">${_own(_DSR_REASONS, view.state)}</div>`;
+  }
+  if (!view.rows.length) {
+    return `<div class="dsr-empty">${_DSR_REASONS.no_rows}</div>`;
+  }
+  return view.rows.map(_rowHtml).join("");
 }
 
 function _shellHtml(champ) {
@@ -196,10 +311,7 @@ export function renderDsRelscore(blockEl, cs) {
   _DSR_SIG[sigKey] = sig;
 
   const rowsEl = blockEl.querySelector("#dsr-rows");
-  if (rowsEl) {
-    rowsEl.innerHTML = payload && payload.ok ? _rowsHtml(payload)
-      : `<div class="dsr-empty">resolving relative power...</div>`;
-  }
+  if (rowsEl) rowsEl.innerHTML = _rowsHtml(payload);
 }
 
 // Reset helper for tests (clears in-memory cache + sig stamps).
@@ -212,6 +324,7 @@ export function _resetDsRelscore() {
 
 export const __test = {
   _cacheKey,
+  _rowsHtml,
   _signature,
   _modeForQueue,
   _goldLabel,
