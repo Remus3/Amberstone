@@ -217,3 +217,168 @@ def test_tail_cycles_takes_a_str_path_and_reads_the_same_records(tmp_path):
     assert BO.tail_cycles(str(p), tail_bytes=512) == BO.tail_cycles(p, tail_bytes=512)
     assert BO.tail_cycles(str(p))[-1]["cycle"] == 49
     assert BO.tail_cycles(str(tmp_path / "absent.jsonl")) == []
+
+
+# ------------------------------------------------------------------ s144t438 true-audit
+# S144-T lane 8 audit of ops/loop/lane_backoff.py. Each test names the defect it pins.
+
+_RECS3 = [_cyc(1), _cyc(2), _cyc(3)]
+
+
+@pytest.mark.parametrize("junk", [
+    {"skips": "many"}, {"skips": [1]}, {"skips": 1e309}, {"skips": "1.5"},
+    {"logged_at": "noon"}, {"logged_at": [0]}, {"logged_at": {"t": 1}},
+])
+def test_a_junk_state_field_never_raises_out_of_decide(junk):
+    """A hand-edited or mangled state file used to raise out of decide on EVERY check
+    (int("many"), float("noon")), so check() never rewrote it and the lane's back-off
+    stayed disabled for good. Junk now reads as the field's default."""
+    first = BO.decide(_RECS3, "f", {}, now=10.0)
+    state = {**first.state, **junk}
+    d = BO.decide(_RECS3, "f", state, now=20.0)
+    assert d.skip is True
+    assert isinstance(d.state["skips"], int) and d.state["skips"] >= 1
+    assert isinstance(d.state["logged_at"], float)
+
+
+@pytest.mark.parametrize("stamp", [float("nan"), float("inf"), "nan", "inf", True])
+def test_a_non_finite_logged_at_never_silences_the_hourly_relog(stamp):
+    """logged_at NaN or inf made `now - logged_at >= RELOG_S` False forever, so a long
+    skip episode never logged its count again. A non-finite stamp reads as never logged."""
+    first = BO.decide(_RECS3, "f", {}, now=10.0)
+    state = {**first.state, "logged_at": stamp}
+    d = BO.decide(_RECS3, "f", state, now=20.0)
+    assert d.skip is True and d.event == "skip"
+    assert d.state["logged_at"] == 20.0
+
+
+@pytest.mark.parametrize("count", [True, -7, 2.5])
+def test_a_junk_skip_count_restarts_at_one(count):
+    first = BO.decide(_RECS3, "f", {}, now=10.0)
+    d = BO.decide(_RECS3, "f", {**first.state, "skips": count}, now=20.0)
+    assert d.state["skips"] == 1
+
+
+def test_only_a_real_true_skipping_flag_is_a_skip_episode():
+    """A string "false" was truthy, so a stale state read as an open episode and the
+    next productive cycle wrote a resume line for a skip that never happened."""
+    stale = {"run_id": "x", "fingerprint": "f", "skipping": "false"}
+    d = BO.decide([_cyc(1, own=1)], "f", stale, now=1.0)
+    assert d.event is None and d.state == {}
+    real = {**stale, "skipping": True}
+    assert BO.decide([_cyc(1, own=1)], "f", real, now=1.0).event == "resume"
+
+
+def test_check_rewrites_a_junk_state_file_instead_of_raising(tmp_path):
+    cycles = _write_cycles(tmp_path / "c.jsonl", _RECS3)
+    state = tmp_path / "s.json"
+    fp = BO.lane_fingerprint(tmp_path, "ds", git_blobs=lambda *_a, **_k: {})
+    state.write_bytes(json.dumps({"run_id": _cyc(3)["run_id"], "fingerprint": fp,
+                                  "skipping": True, "skips": "x",
+                                  "logged_at": "y"}).encode("ascii"))
+    out = BO.check(tmp_path, "ds", cycles_path=cycles, state_path=state,
+                   ledger_path=tmp_path / "l.jsonl", now=5000.0,
+                   git_blobs=lambda *_a, **_k: {})
+    assert out["skip"] is True
+    doc = json.loads(state.read_text(encoding="ascii"))
+    assert isinstance(doc["skips"], int) and isinstance(doc["logged_at"], float)
+
+
+@pytest.mark.parametrize("n", [0, -1])
+def test_a_streak_length_below_one_is_never_a_streak(n):
+    """[-0:] is the WHOLE list, so n=0 called an empty history a streak and decide then
+    died on tail[-1] of an empty tail."""
+    assert BO.empty_streak([], n) is False
+    assert BO.empty_streak(_RECS3, n) is False
+    d = BO.decide([], "f", {}, now=1.0, n=n)
+    assert d.skip is False and d.event is None
+
+
+def test_tail_cycles_keeps_a_complete_first_record_at_the_window_edge(tmp_path):
+    """The first line of the window was always dropped as partial, even when the window
+    began exactly on a line boundary and the record was whole."""
+    lines = [json.dumps(_cyc(i)).encode("ascii") + b"\n" for i in range(1, 6)]
+    p = tmp_path / "c.jsonl"
+    p.write_bytes(b"".join(lines))
+    window = len(lines[-1]) + len(lines[-2])
+    got = BO.tail_cycles(p, tail_bytes=window)
+    assert [r["cycle"] for r in got] == [4, 5]
+    # one byte less: the first line in the window IS partial and is dropped
+    assert [r["cycle"] for r in BO.tail_cycles(p, tail_bytes=window - 1)] == [5]
+
+
+def test_tail_cycles_skips_a_deeply_nested_line(tmp_path):
+    """json.loads raises RecursionError (not ValueError) past the nesting limit, which
+    escaped tail_cycles and voided the back-off for every check while the line stayed
+    in the tail window."""
+    p = tmp_path / "c.jsonl"
+    deep = b"[" * 200000 + b"]" * 200000
+    p.write_bytes(b"".join(json.dumps(r).encode("ascii") + b"\n" for r in _RECS3)
+                  + deep + b"\n")
+    got = BO.tail_cycles(p, tail_bytes=1 << 20)
+    assert [r["cycle"] for r in got] == [1, 2, 3]
+
+
+def test_a_ledger_fault_persists_no_skip_state(tmp_path, monkeypatch):
+    """The state (skipping, logged_at=now) was written BEFORE the ledger line, so a ledger
+    fault raised (the driver fails open and launches) yet every later check skipped with
+    no ledger line for the episode. The line now goes first: a fault leaves no state."""
+    cycles = _write_cycles(tmp_path / "c.jsonl", _RECS3)
+    state = tmp_path / "s.json"
+    ledger = tmp_path / "l.jsonl"
+
+    def boom(_path, _line):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(BO, "append_line", boom)
+    with pytest.raises(OSError):
+        BO.check(tmp_path, "ds", cycles_path=cycles, state_path=state,
+                 ledger_path=ledger, now=10.0, git_blobs=lambda *_a, **_k: {})
+    assert not state.exists()
+    monkeypatch.undo()
+    out = BO.check(tmp_path, "ds", cycles_path=cycles, state_path=state,
+                   ledger_path=ledger, now=20.0, git_blobs=lambda *_a, **_k: {})
+    assert out["skip"] is True and out["event"] == "skip"
+    assert [r["event"] for r in _ledger(ledger)] == ["skip"]
+
+
+def test_a_ledger_fault_on_resume_keeps_the_state_for_a_retry(tmp_path, monkeypatch):
+    cycles = _write_cycles(tmp_path / "c.jsonl", _RECS3)
+    state = tmp_path / "s.json"
+    ledger = tmp_path / "l.jsonl"
+    kw = {"cycles_path": cycles, "state_path": state, "ledger_path": ledger,
+          "git_blobs": lambda *_a, **_k: {}}
+    assert BO.check(tmp_path, "ds", now=10.0, **kw)["skip"] is True
+    _write_cycles(cycles, [*_RECS3, _cyc(4, own=1)])
+    monkeypatch.setattr(BO, "append_line",
+                        lambda *_a: (_ for _ in ()).throw(OSError("locked")))
+    with pytest.raises(OSError):
+        BO.check(tmp_path, "ds", now=20.0, **kw)
+    assert state.exists()
+    monkeypatch.undo()
+    out = BO.check(tmp_path, "ds", now=30.0, **kw)
+    assert out["event"] == "resume" and not state.exists()
+    assert [r["event"] for r in _ledger(ledger)] == ["skip", "resume"]
+
+
+def test_a_state_drop_the_os_refuses_is_logged_not_raised(tmp_path, monkeypatch):
+    """A state file the OS will not unlink (a reader holding it on Windows) was swallowed
+    in silence; it now stays for the next check's retry and the refusal is logged."""
+    cycles = _write_cycles(tmp_path / "c.jsonl", _RECS3)
+    state = tmp_path / "s.json"
+    kw = {"cycles_path": cycles, "state_path": state, "ledger_path": tmp_path / "l.jsonl",
+          "git_blobs": lambda *_a, **_k: {}}
+    assert BO.check(tmp_path, "ds", now=10.0, **kw)["skip"] is True
+    _write_cycles(cycles, [*_RECS3, _cyc(4, own=1)])
+    real_unlink = Path.unlink
+
+    def refuse(self, *a, **k):
+        if self == state:
+            raise PermissionError("held")
+        return real_unlink(self, *a, **k)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    said = []
+    out = BO.check(tmp_path, "ds", now=20.0, log=said.append, **kw)
+    assert out["event"] == "resume" and state.exists()
+    assert any("could not drop s.json: PermissionError" in s for s in said)
