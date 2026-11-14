@@ -394,6 +394,21 @@
   color: rgba(255, 255, 255, 0.55);
 }
 
+/* S144-U-434: a LANDED pairing whose verdict, swing or one removed figure
+ * was dropped as junk paints that one cell's "-" sentinel at the same muted
+ * tint (and a placeholder marker), so a sentinel never reads as a reading.
+ * Same specificity as the .dsm-sev-* verdict tints above, so order wins. */
+.dsm-swing-marker.is-empty {
+  background: rgba(255, 255, 255, 0.25);
+  box-shadow: none;
+}
+
+.dsm-swing-pct.is-empty,
+.dsm-grid-verdict.is-empty,
+.dsm-grid-swing.is-empty {
+  color: rgba(255, 255, 255, 0.55);
+}
+
 /* Full-combo marker tag prefixing a note line. */
 .dsm-cast {
   display: inline-block;

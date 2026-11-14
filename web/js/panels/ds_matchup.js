@@ -98,31 +98,119 @@ function _plainName(text) {
   return (t && t !== _EMPTY) ? t : "unknown champion";
 }
 
+// S144-U-434: every /api/ds-matchup value goes through one reader,
+// dsMatchupView(). The prior card read `ok` truthily (ok "false" painted),
+// coerced swing_pct and the removed fractions with `+v` (null / "" / true
+// painted a real "0%" / "1%" swing or "0%" / "100% removed", 140 and 1.7 a
+// clamped "100%"), painted an unknown verdict as a real "EVEN", a truthy
+// non-true combo flag as "lands full combo", a non-text note or champion as
+// "[object Object]", read net_swing true as "favours A", and a notes- or
+// combo-only refetch never repainted (the signature ignored both).
+function _isRow(r) {
+  return !!r && typeof r === "object" && !Array.isArray(r);
+}
+
+// A finite number, or a finite numeric string (as the S144-U-430 / 432 / 433
+// readers do); anything else - null, "", a boolean, an object - is null.
+function _finite(v) {
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
+}
+
+function _text(v) {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+// The engine's four verdicts (routes_ds_matchup.py docstring), keyed by the
+// wire text. Anything else is no verdict, never a guessed "EVEN".
+const _VERDICT_LABELS = {
+  all_in: "ALL IN", trade: "TRADE", back_off: "BACK OFF", even: "EVEN",
+};
+
+function _verdictKey(verdict) {
+  const v = _text(verdict).toLowerCase();
+  return Object.prototype.hasOwnProperty.call(_VERDICT_LABELS, v) ? v : null;
+}
+
+// swing_pct: the route rounds (net_swing + 1) / 2 * 100 with net_swing in
+// -1..1, so a value that does not round into 0..100 is a transport fault -
+// dropped, never clamped onto an end of the bar.
+function _swingOf(pct) {
+  const n = _finite(pct);
+  if (n === null) return null;
+  const r = Math.round(n);
+  return (r < 0 || r > 100) ? null : r;
+}
+
+// pct_*_removed: a 0..1 fraction (matchup.py clamps with min(1.0, ...)), as
+// a whole percent; outside 0..100 after rounding is dropped.
+function _removedOf(frac) {
+  const n = _finite(frac);
+  if (n === null) return null;
+  const r = Math.round(n * 100);
+  return (r < 0 || r > 100) ? null : r;
+}
+
 // S144-U-392: which side a landed pairing favours - "A", "B" or "even". The
 // backend's own `favored` wins (routes_ds_matchup.py _favored: net_swing at
 // or past +-_FAVOR_BAND 0.05, so swing about 48-52 is "even"); a payload
 // without it falls back to the same band over net_swing, then to the side of
 // 50 the painted swing sits on. Mirrors the backend so the words never
-// contradict it (verifier round 1).
+// contradict it (verifier round 1). S144-U-434: favored is read only as
+// text, net_swing only as a finite number in -1..1 (true is not +1), and
+// with no swing either there is no side (null).
 const _FAVOR_BAND = 0.05;
 function _favouredSide(payload, swing) {
-  const f = String((payload && payload.favored) || "").toLowerCase();
+  const row = _isRow(payload) ? payload : {};
+  const f = _text(row.favored).toLowerCase();
   if (f === "a") return "A";
   if (f === "b") return "B";
   if (f === "even") return "even";
-  const ns = payload ? payload.net_swing : null;
-  if (ns != null && ns !== "" && isFinite(+ns)) {
-    if (+ns >= _FAVOR_BAND) return "A";
-    if (+ns <= -_FAVOR_BAND) return "B";
+  const ns = _finite(row.net_swing);
+  if (ns !== null && ns >= -1 && ns <= 1) {
+    if (ns >= _FAVOR_BAND) return "A";
+    if (ns <= -_FAVOR_BAND) return "B";
     return "even";
   }
+  if (swing == null) return null;
   return swing > 50 ? "A" : swing < 50 ? "B" : "even";
+}
+
+// The painted view of a payload, or null when it carries no reading: ok
+// must be exactly true and it must hold a known verdict or a swing (with
+// neither, the head is the same "-" scaffold as a pending pairing). Each
+// other value is kept only when honest: removed figures as whole percents
+// (null = the "-" sentinel), combo flags only when exactly true, notes only
+// as non-empty text, champions only as non-empty text ("" = the caller's
+// own cell name).
+export function dsMatchupView(payload) {
+  if (!_isRow(payload) || payload.ok !== true) return null;
+  const verdict = _verdictKey(payload.verdict);
+  const swing = _swingOf(payload.swing_pct);
+  if (verdict === null && swing === null) return null;
+  return {
+    champA: _text(payload.champ_a),
+    champB: _text(payload.champ_b),
+    verdict,
+    swing,
+    side: _favouredSide(payload, swing),
+    aRemoved: _removedOf(payload.pct_a_removed),
+    bRemoved: _removedOf(payload.pct_b_removed),
+    aFull: payload.a_can_full_combo === true,
+    bFull: payload.b_can_full_combo === true,
+    notes: Array.isArray(payload.notes)
+      ? payload.notes.map(_text).filter((t) => t !== "") : [],
+  };
 }
 
 // S144-U-392: whose swing a painted "62%" is. swing_pct is champ A's reading
 // on a 0-100 scale, 50 = even (routes_ds_matchup.py: positive net_swing =
 // A favored), so the words name A as the owner and say who it favours.
-// swing is the clamped integer the marker and the row paint; side is
+// swing is the integer the marker and the row paint; side is
 // _favouredSide's answer.
 function _swingWords(swing, champA, champB, side) {
   const a = _plainName(champA);
@@ -134,57 +222,37 @@ function _swingWords(swing, champA, champB, side) {
 // S144-U-392: the name of a landed swing bar - the swing, then whose health
 // each painted "removed" figure is. The figure under A's end label is
 // pct_b_removed (A's combo into B), the one under B's is pct_a_removed.
-function _swingBarLabel(payload) {
-  const a = _plainName(payload.champ_a);
-  const b = _plainName(payload.champ_b);
-  const swing = _clampSwing(payload.swing_pct);
-  return `${_swingWords(swing, a, b, _favouredSide(payload, swing))}.`
-    + ` ${a}'s combo removes ${_pctRemoved(payload.pct_b_removed)}% of ${b}'s health;`
-    + ` ${b}'s combo removes ${_pctRemoved(payload.pct_a_removed)}% of ${a}'s health`;
+// S144-U-434: takes a dsMatchupView() view; a dropped value is said to be
+// not available, never read as 0% or 100%. champA / champB override the
+// view's names (the caller's cell names when the payload's are not text).
+function _swingBarLabel(view, champA, champB) {
+  const a = _plainName(champA || view.champA);
+  const b = _plainName(champB || view.champB);
+  const head = view.swing === null
+    ? `${a}'s swing not available`
+    : _swingWords(view.swing, a, b, view.side);
+  const into = (who, whom, pct) => (pct === null
+    ? `${who}'s combo damage into ${whom} not available`
+    : `${who}'s combo removes ${pct}% of ${whom}'s health`);
+  return `${head}. ${into(a, b, view.bRemoved)}; ${into(b, a, view.aRemoved)}`;
 }
 
 function _cacheKey(champA, champB, mode) {
   return `${champA || ""}|${champB || ""}|${(mode || "SR").toUpperCase()}`;
 }
 
-// Map a verdict string onto its chip modifier class. Unknown / missing
-// verdicts fall back to the neutral "even" tint so a partial payload still
-// renders a chip.
+// Map a verdict onto its chip modifier class. S144-U-434: no known verdict
+// is the dimmed sentinel chip, not a neutral "even" one.
 function _verdictClass(verdict) {
-  const v = String(verdict || "").toLowerCase();
-  if (v === "all_in") return "dsm-all_in";
-  if (v === "trade") return "dsm-trade";
-  if (v === "back_off") return "dsm-back_off";
-  return "dsm-even";
+  const v = _verdictKey(verdict);
+  return v ? `dsm-${v}` : "dsm-even is-empty";
 }
 
-// Human label for the verdict chip. ASCII only (no arrows).
+// Human label for the verdict chip. ASCII only (no arrows). No known
+// verdict is the "-" sentinel.
 function _verdictLabel(verdict) {
-  const v = String(verdict || "").toLowerCase();
-  if (v === "all_in") return "ALL IN";
-  if (v === "trade") return "TRADE";
-  if (v === "back_off") return "BACK OFF";
-  return "EVEN";
-}
-
-// Clamp swing_pct into 0..100 so a stray out-of-range value never positions
-// the marker outside the bar. Non-numeric collapses to 50 (even / center).
-function _clampSwing(pct) {
-  const n = +pct;
-  if (!isFinite(n)) return 50;
-  if (n < 0) return 0;
-  if (n > 100) return 100;
-  return Math.round(n);
-}
-
-// Convert a 0..1 removed fraction into a clamped integer percent for the
-// end labels. Non-numeric collapses to 0 (fail-soft).
-function _pctRemoved(frac) {
-  const n = +frac;
-  if (!isFinite(n)) return 0;
-  if (n < 0) return 0;
-  if (n > 1) return 100;
-  return Math.round(n * 100);
+  const v = _verdictKey(verdict);
+  return v ? _VERDICT_LABELS[v] : _EMPTY;
 }
 
 // Short display name for the bar end labels and the grid rows. Keeps the
@@ -292,18 +360,23 @@ function _laneOpponentIdx(rows, myRole) {
 // --- F1 danger binning ------------------------------------------------
 //
 // verdict is the primary signal (it is the engine's own call); swing_pct only
-// breaks ties inside "even" so a lopsided-but-even cell still leans. Returns
-// a modifier suffix read red -> green from the OPERATOR's point of view.
-function _severity(payload) {
-  if (!payload || !payload.ok) return "unknown";
-  const v = String(payload.verdict || "").toLowerCase();
-  if (v === "all_in") return "good";
-  if (v === "trade") return "lean-good";
-  if (v === "back_off") return "bad";
-  const swing = _clampSwing(payload.swing_pct);
-  if (swing >= 58) return "lean-good";
-  if (swing <= 42) return "lean-bad";
+// breaks ties inside "even" so a lopsided-but-even cell still leans, and
+// (S144-U-434) stands in when the payload carried no readable verdict.
+// Returns a modifier suffix read red -> green from the OPERATOR's point of
+// view. Takes a dsMatchupView() view.
+function _severityOfView(view) {
+  if (!view) return "unknown";
+  if (view.verdict === "all_in") return "good";
+  if (view.verdict === "trade") return "lean-good";
+  if (view.verdict === "back_off") return "bad";
+  if (view.swing === null) return "even";
+  if (view.swing >= 58) return "lean-good";
+  if (view.swing <= 42) return "lean-bad";
   return "even";
+}
+
+function _severity(payload) {
+  return _severityOfView(dsMatchupView(payload));
 }
 
 // Fetch + memoize. Returns nothing - caller re-renders on next tick when the
@@ -342,38 +415,26 @@ export function getDsMatchupCacheCount() {
 }
 
 // Pure-function signature builder for the sig-dedup gate. Anything that
-// changes the rendered card (champs, verdict, swing, removed pcts) should
-// change the sig so an unchanged payload skips the innerHTML rebuild.
+// changes the rendered card should change the sig so an unchanged payload
+// skips the innerHTML rebuild. S144-U-434: the head is the painted view
+// itself, so a notes- or full-combo-only refetch repaints.
 function _signature(payload, grid) {
-  const head = (!payload || !payload.ok)
-    ? (payload && payload.reason ? `_${payload.reason}` : "_empty")
-    : [
-      payload.champ_a || "",
-      payload.champ_b || "",
-      String(payload.verdict || ""),
-      _clampSwing(payload.swing_pct),
-      _pctRemoved(payload.pct_a_removed),
-      _pctRemoved(payload.pct_b_removed),
-      // S144-U-392: the spoken side can move while the painted swing does not
-      // (backend band edge), so it rides the sig.
-      _favouredSide(payload, _clampSwing(payload.swing_pct)),
-    ].join("|");
+  const view = dsMatchupView(payload);
+  const reason = _isRow(payload) ? _text(payload.reason) : "";
+  const head = view ? JSON.stringify(view) : (reason ? `_${reason}` : "_empty");
   // The grid re-renders on any cell landing / changing, so its own shape has
   // to be part of the sig or a late-landing enemy fetch would be swallowed.
   // C-09: champA rides the tail because a pending headline draws its names off
   // the lane CELL, so a champ change while the fetch is still in flight has to
   // move the sig or the dedup gate would pin the stale pairing.
   const cells = Array.isArray(grid) ? grid : [];
-  const tail = cells.map((c) => [
-    c && c.champ ? c.champ : "",
-    c && c.champA ? c.champA : "",
-    c && c.role ? c.role : "",
-    c && c.isLane ? "L" : "",
-    _severity(c && c.payload),
-    (c && c.payload && c.payload.ok) ? _clampSwing(c.payload.swing_pct) : "-",
-    (c && c.payload && c.payload.ok)
-      ? _favouredSide(c.payload, _clampSwing(c.payload.swing_pct)) : "-",
-  ].join(":")).join(",");
+  const tail = JSON.stringify(cells.map((c) => [
+    c && c.champ ? String(c.champ) : "",
+    c && c.champA ? String(c.champA) : "",
+    c && c.role ? String(c.role) : "",
+    !!(c && c.isLane),
+    dsMatchupView(c && c.payload),
+  ]));
   return head + "#" + tail;
 }
 
@@ -393,30 +454,30 @@ function _esc(s) {
 // engine reports the champ can land its full combo. Returns an HTML string.
 // S144-U-392: the "full combo" chip is aria-hidden - the sentence beside it
 // already says it, so a screen reader hears "full combo" once, not twice.
-function _notesHtml(payload) {
+// S144-U-434: takes a dsMatchupView() view (flags exactly true, text notes);
+// champA / champB override the view's names.
+function _notesHtml(view, champA, champB) {
   const lines = [];
   // S144-U-393: a sentence, so the whole display name (spoken and painted).
-  const aName = _plainName(payload.champ_a);
-  const bName = _plainName(payload.champ_b);
+  const aName = _plainName(champA || view.champA);
+  const bName = _plainName(champB || view.champB);
   const chip = `<span class="dsm-cast" aria-hidden="true">full combo</span>`;
-  if (payload.a_can_full_combo) {
+  if (view.aFull) {
     lines.push(
       `<div class="dsm-note dsm-note-cast">`
       + `${chip} ${_esc(aName)} lands full combo`
       + `</div>`
     );
   }
-  if (payload.b_can_full_combo) {
+  if (view.bFull) {
     lines.push(
       `<div class="dsm-note dsm-note-cast">`
       + `${chip} ${_esc(bName)} lands full combo`
       + `</div>`
     );
   }
-  const notes = Array.isArray(payload.notes) ? payload.notes : [];
-  for (const n of notes) {
-    const t = _esc(n);
-    if (t) lines.push(`<div class="dsm-note">${t}</div>`);
+  for (const n of view.notes) {
+    lines.push(`<div class="dsm-note">${_esc(n)}</div>`);
   }
   return lines.join("");
 }
@@ -439,40 +500,51 @@ function _gridHtml(grid) {
   // flat threat list - no marker, no claim.
   const roleMatched = cells.some((c) => c && c.isLane && _normRole(c.role));
   const rows = cells.map((c) => {
-    const p = c && c.payload;
-    const ok = !!(p && p.ok);
-    const sev = _severity(p);
+    const view = dsMatchupView(c && c.payload);
+    const sev = _severityOfView(view);
     const role = _roleShort(c && c.role);
     const lane = (roleMatched && c && c.isLane) ? " is-lane" : "";
     const nm = _shortNameHtml(c && c.champ);
-    const verdict = ok ? _esc(_verdictLabel(p.verdict)) : _EMPTY;
-    const swingN = ok ? _clampSwing(p.swing_pct) : 50;
-    const swing = ok ? `${swingN}%` : _EMPTY;
-    const empty = ok ? "" : " is-empty";
-    // S144-U-391: a row whose pairing has not landed keeps its two painted
-    // "-" sentinels but hides them from a screen reader, which hears the
-    // champion followed by "not available" instead of "Garen - -".
-    const hide = ok ? "" : ` aria-hidden="true"`;
-    const sr = ok ? "" : `<span class="dsm-sr">${_SR_ABSENT}</span>`;
     // S144-U-394: the title promises "lane opponent marked"; the tint is the
     // mark a sighted user gets, this hidden word is the one a reader hears.
     const laneSr = lane ? `<span class="dsm-sr">lane opponent</span>` : "";
+    if (!view) {
+      // S144-U-391: a row whose pairing has not landed keeps its two painted
+      // "-" sentinels but hides them from a screen reader, which hears the
+      // champion followed by "not available" instead of "Garen - -".
+      return (
+        `<li class="dsm-grid-cell dsm-sev-${sev}${lane} is-empty">`
+        + `<span class="dsm-grid-role">${_esc(role)}</span>`
+        + `<span class="dsm-grid-champ">${nm}</span>`
+        + laneSr
+        + `<span class="dsm-sr">${_SR_ABSENT}</span>`
+        + `<span class="dsm-grid-verdict" aria-hidden="true">${_EMPTY}</span>`
+        + `<span class="dsm-grid-swing" aria-hidden="true">${_EMPTY}</span>`
+        + `</li>`
+      );
+    }
+    // S144-U-434: a landed row whose verdict or swing was dropped paints
+    // that cell's "-" sentinel (dimmed, hidden) and says it is not available.
+    const verdict = view.verdict !== null
+      ? `<span class="dsm-grid-verdict">${_esc(_verdictLabel(view.verdict))}</span>`
+      : `<span class="dsm-grid-verdict is-empty" aria-hidden="true">${_EMPTY}</span>`
+        + `<span class="dsm-sr">verdict not available</span>`;
     // S144-U-392: a landed row paints "62%" but says whose swing it is and
     // who it favours ("Jinx's swing 62%, favours Jinx"), once.
-    const swingSr = ok
-      ? `<span class="dsm-sr">${_esc(_swingWords(
-        swingN, (c && c.champA) || p.champ_a, (c && c.champ) || p.champ_b,
-        _favouredSide(p, swingN)))}</span>`
-      : "";
+    const swing = view.swing !== null
+      ? `<span class="dsm-grid-swing" aria-hidden="true">${view.swing}%</span>`
+        + `<span class="dsm-sr">${_esc(_swingWords(
+          view.swing, (c && c.champA) || view.champA,
+          (c && c.champ) || view.champB, view.side))}</span>`
+      : `<span class="dsm-grid-swing is-empty" aria-hidden="true">${_EMPTY}</span>`
+        + `<span class="dsm-sr">swing not available</span>`;
     return (
-      `<li class="dsm-grid-cell dsm-sev-${sev}${lane}${empty}">`
+      `<li class="dsm-grid-cell dsm-sev-${sev}${lane}">`
       + `<span class="dsm-grid-role">${_esc(role)}</span>`
       + `<span class="dsm-grid-champ">${nm}</span>`
       + laneSr
-      + sr
-      + `<span class="dsm-grid-verdict"${hide}>${verdict}</span>`
-      + `<span class="dsm-grid-swing" aria-hidden="true">${swing}</span>`
-      + swingSr
+      + verdict
+      + swing
       + `</li>`
     );
   }).join("");
@@ -493,13 +565,15 @@ function _gridHtml(grid) {
 
 // Render the matchup card into the provided element. payload is the backend
 // response for the LANE opponent (may be null on cold-load); grid is the
-// optional per-enemy severity list. Hides on null / not-ok payloads.
+// optional per-enemy severity list. Hides when dsMatchupView() keeps no
+// reading and there is no roster to scaffold.
 export function renderDsMatchup(blockEl, payload, grid) {
   if (!blockEl) return;
   const cells = Array.isArray(grid) ? grid : [];
   const sigKey = blockEl.id || "_dsm_default";
   const sig = _signature(payload, cells);
-  const ok = !!(payload && payload.ok);
+  const view = dsMatchupView(payload);
+  const ok = !!view;
   // C-09 no-reflow gate. Collapsing is correct ONLY for truly-no-data-anywhere
   // (no committed enemies at all, and the plain two-arg call every existing
   // caller still makes). A pending or dead HEADLINE over a populated roster is
@@ -521,22 +595,31 @@ export function renderDsMatchup(blockEl, payload, grid) {
   // Role of the pairing the swing bar describes, so the operator can see the
   // headline is their LANE and not just whoever picked first (F5). The cell
   // also carries the names, which is what lets the pending head still say
-  // WHICH pairing it is waiting on instead of going blank.
+  // WHICH pairing it is waiting on instead of going blank. S144-U-434: a
+  // landed payload whose names are not text falls back to the cell's too.
   const laneCell = cells.find((c) => c && c.isLane) || cells[0] || null;
-  const champA = ok ? payload.champ_a : (laneCell && laneCell.champA);
-  const champB = ok ? payload.champ_b : (laneCell && laneCell.champ);
+  const champA = (view && view.champA) || (laneCell && laneCell.champA) || "";
+  const champB = (view && view.champB) || (laneCell && laneCell.champ) || "";
   const aName = _nameHtml(_display(champA));
   const bName = _nameHtml(_display(champB));
   // The end labels are aria-hidden drawing (the bar's own name speaks).
   const aShort = _esc(_shortName(champA));
   const bShort = _esc(_shortName(champB));
-  const verdictCls = ok ? _verdictClass(payload.verdict) : "dsm-even is-empty";
-  const verdictLbl = ok ? _esc(_verdictLabel(payload.verdict)) : _EMPTY;
-  const swing = ok ? _clampSwing(payload.swing_pct) : 50;
+  const verdict = ok ? view.verdict : null;
+  const verdictCls = _verdictClass(verdict);
+  const verdictLbl = _esc(_verdictLabel(verdict));
+  const swingKnown = ok && view.swing !== null;
+  const swing = swingKnown ? view.swing : 50;
   const swingCls = ok ? "dsm-swing" : "dsm-swing is-empty";
-  const aRemoved = ok ? `${_pctRemoved(payload.pct_a_removed)}% removed` : _EMPTY;
-  const bRemoved = ok ? `${_pctRemoved(payload.pct_b_removed)}% removed` : _EMPTY;
-  const notes = ok ? _notesHtml(payload) : "";
+  const markerCls = (ok && !swingKnown)
+    ? "dsm-swing-marker is-empty" : "dsm-swing-marker";
+  // S144-U-434: a dropped removed figure paints the dimmed "-" sentinel.
+  const removed = (pct) => {
+    if (!ok) return `<span class="dsm-swing-pct">${_EMPTY}</span>`;
+    if (pct === null) return `<span class="dsm-swing-pct is-empty">${_EMPTY}</span>`;
+    return `<span class="dsm-swing-pct">${pct}% removed</span>`;
+  };
+  const notes = ok ? _notesHtml(view, champA, champB) : "";
   const gridHtml = _gridHtml(cells);
   const laneRole = _esc(_roleShort(laneCell && laneCell.role));
   const laneTag = laneRole
@@ -545,14 +628,19 @@ export function renderDsMatchup(blockEl, payload, grid) {
 
   // S144-U-391: a pending headline hides its "-" chip and its placeholder
   // swing bar (names and "-" pcts only, no reading) from a screen reader,
-  // which hears "DS matchup <a> vs <b> not available".
+  // which hears "DS matchup <a> vs <b> not available". S144-U-434: a landed
+  // headline with no readable verdict hides its "-" chip the same way and
+  // says "verdict not available".
   const hide = ok ? "" : ` aria-hidden="true"`;
-  const sr = ok ? "" : `<span class="dsm-sr">${_SR_ABSENT}</span>`;
+  const chipHide = verdict !== null ? "" : ` aria-hidden="true"`;
+  let sr = "";
+  if (!ok) sr = `<span class="dsm-sr">${_SR_ABSENT}</span>`;
+  else if (verdict === null) sr = `<span class="dsm-sr">verdict not available</span>`;
   // S144-U-392: a landed swing bar is one named image (the swing, then whose
   // health each "removed" figure is); its track and painted end labels are
   // drawing only, so a reader no longer hears two bare "% removed" figures.
   const bar = ok
-    ? ` role="img" aria-label="${_esc(_swingBarLabel(payload))}"`
+    ? ` role="img" aria-label="${_esc(_swingBarLabel(view, champA, champB))}"`
     : hide;
 
   blockEl.innerHTML = (
@@ -560,20 +648,20 @@ export function renderDsMatchup(blockEl, payload, grid) {
     + `<span class="dsm-head-title">DS matchup</span>`
     + `<span class="dsm-head-sub">${aName} vs ${bName}</span>`
     + laneTag
-    + `<span class="dsm-verdict ${verdictCls}"${hide}>${verdictLbl}</span>`
+    + `<span class="dsm-verdict ${verdictCls}"${chipHide}>${verdictLbl}</span>`
     + sr
     + `</div>`
     + `<div class="${swingCls}"${bar}>`
     + `<div class="dsm-swing-track" aria-hidden="true">`
     + `<span class="dsm-swing-mid"></span>`
-    + `<span class="dsm-swing-marker" style="--dsm-swing:${swing}%"></span>`
+    + `<span class="${markerCls}" style="--dsm-swing:${swing}%"></span>`
     + `</div>`
     + `<div class="dsm-swing-ends" aria-hidden="true">`
     + `<span class="dsm-swing-end dsm-swing-end-a">`
-    + `${aShort} <span class="dsm-swing-pct">${bRemoved}</span>`
+    + `${aShort} ${removed(ok ? view.bRemoved : null)}`
     + `</span>`
     + `<span class="dsm-swing-end dsm-swing-end-b">`
-    + `<span class="dsm-swing-pct">${aRemoved}</span> ${bShort}`
+    + `${removed(ok ? view.aRemoved : null)} ${bShort}`
     + `</span>`
     + `</div>`
     + `</div>`
@@ -660,8 +748,9 @@ export const __test = {
   _cacheKey,
   _verdictClass,
   _verdictLabel,
-  _clampSwing,
-  _pctRemoved,
+  _swingOf,
+  _removedOf,
+  _verdictKey,
   _shortName,
   _shortNameHtml,
   _display,
@@ -679,6 +768,7 @@ export const __test = {
   _enemyRows,
   _laneOpponentIdx,
   _severity,
+  _severityOfView,
   _gridHtml,
   _DSM_TTL_MS,
 };
