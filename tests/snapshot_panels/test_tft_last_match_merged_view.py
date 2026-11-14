@@ -56,7 +56,8 @@ _TRAITS = [
 ]
 _FACTS = [
     ["Final HP", "0"], ["Level", "9"], ["Gold left", "2"],
-    ["Rounds", "33"], ["Duration", "36:09"],
+    # S144-U-448: last_round 33 is the stage-round 6-1, not "33".
+    ["Last round", "6-1"], ["Duration", "36:09"],
 ]
 
 _READ = """async () => {

@@ -27,7 +27,8 @@ from tests.snapshot_panels.conftest import _WS_STUB
 _HEADINGS = ["Final board", "Traits (unit counts)", "Augments", "HP curve", "Lobby"]
 _FACTS = [
     ["Final HP", "0"], ["Level", "-"], ["Gold left", "-"],
-    ["Rounds", "-"], ["Duration", "36:09"],
+    # S144-U-448: the round fact names the stage-round it ended on.
+    ["Last round", "-"], ["Duration", "36:09"],
 ]
 
 _READ = """() => {

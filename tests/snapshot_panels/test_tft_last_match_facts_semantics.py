@@ -33,7 +33,8 @@ from tests.snapshot_panels.conftest import _WS_STUB
 
 _FIXTURE = Path(__file__).resolve().parents[2] / "web/data/ui_mock/last_match_tft.json"
 
-_LABELS = ["Final HP", "Level", "Gold left", "Rounds", "Duration"]
+# S144-U-448: "Rounds" became "Last round" (the stage-round it ended on).
+_LABELS = ["Final HP", "Level", "Gold left", "Last round", "Duration"]
 # Visible text of the stock (end-of-game-only) record: three facts unknown.
 _VISIBLE = ["0", "-", "-", "-", "36:09"]
 _SPOKEN = ["0", "not recorded", "not recorded", "not recorded", "36:09"]

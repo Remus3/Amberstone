@@ -1657,6 +1657,29 @@ function _tftNum(v) {
   return (v === null || v === undefined || v === "") ? "-" : String(v);
 }
 
+// S144-U-448: the round the game ended on for this player, named as the TFT
+// HUD names it ("6-3"), never the client's raw match-history round counter
+// (last_round 35). The counter is 1-based: stage 1 holds four rounds
+// (1-1..1-4), every later stage seven - the rule tft/tft_final_board.py
+// stage_from_last_round applies, measured on three recorded QA games
+// (33 = 6-1, 35 = 6-3, 41 = 7-2). A "S-R" string is kept as given. Anything
+// else - a counter that is not a whole number in 1..60 (through 9-7), a
+// numeric string, a bool, an object - is "-" (spoken "not recorded").
+const _TFT_LAST_ROUND_MAX = 60;
+const _TFT_STAGE_ROUND_RE = /^([1-9])-([1-7])$/;
+
+function _tftLastRound(v) {
+  if (typeof v === "string") {
+    const m = _TFT_STAGE_ROUND_RE.exec(v.trim());
+    if (!m || (m[1] === "1" && Number(m[2]) > 4)) return "-";
+    return `${m[1]}-${m[2]}`;
+  }
+  if (typeof v !== "number" || !Number.isInteger(v)
+      || v < 1 || v > _TFT_LAST_ROUND_MAX) return "-";
+  if (v <= 4) return `1-${v}`;
+  return `${2 + Math.floor((v - 5) / 7)}-${((v - 5) % 7) + 1}`;
+}
+
 // S144-U-381: "<name>, <n> unit(s), active|inactive" for a trait whose state
 // is known (t.active true / false); the visible name comes first. A unit
 // count that is absent or not a number is left out rather than read as "-".
@@ -1697,7 +1720,7 @@ function _renderTftLastMatch(data) {
     ["Final HP", _tftNum(m.hp_final)],
     ["Level", _tftNum(m.level)],
     ["Gold left", _tftNum(m.gold_left)],
-    ["Rounds", _tftNum(m.last_round)],
+    ["Last round", _tftLastRound(m.last_round)],
     ["Duration", _fmtDuration(m.duration_s)],
   ];
   // S144-U-382: a <dl> of term / value pairs, so a screen reader hears each
