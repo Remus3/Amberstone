@@ -1,0 +1,151 @@
+"""S144-P-898 - mypy.ini and the CI mypy step are pinned against each other and against the Python floor.
+
+No test read ``mypy.ini``'s settings before this one (``tests/test_config_file_script_cites_s144p290.py`` only knows
+the NAME as a config file; the two ratchets that mention mypy count ``type: ignore`` comments). The CI step is
+``mypy`` with no arguments, so ``mypy.ini`` is the ONLY statement of what is checked. Three silent failure modes:
+
+- ``files`` names a directory that was renamed or removed: mypy then checks nothing and the step still reads green
+  (it is ``continue-on-error`` by design, a gradual-typing signal, so a red would not be seen either);
+- ``python_version`` drifts from the floor ``requirements.in`` is resolved for (``--python-version 3.11``), so the
+  checker reasons about a Python the code is not written for;
+- someone adds a path argument to the CI step (``mypy core tools``), after which ``mypy.ini`` stops being the
+  authority and the ``files`` pin here would lie.
+
+Measured 2026-11-14: ``mypy.ini`` has one ``[mypy]`` section, ``python_version = 3.11``, ``files = core/``,
+``ignore_missing_imports``, ``follow_imports = skip`` and ``check_untyped_defs`` on, the two ``disallow_*`` keys
+off; ``ci.yml`` has exactly one ``run: mypy`` line; ``requirements.in`` is compiled twice with
+``--python-version 3.11`` (header and comment); ``mypy`` is in ``.github/ci/requirements-ci.in``; ``core/`` holds
+252 tracked ``.py`` files (recursive).
+
+Pinned: the section set, every ``files`` entry is a tracked directory holding Python, ``python_version`` equals
+the floor in ``requirements.in``, the CI step is bare ``mypy`` and stays ``continue-on-error`` (a flip to a hard
+gate is a decision, not a drive-by), mypy is a CI dependency, and the strictness keys keep their measured values
+(tightening ``disallow_untyped_defs`` would turn 100s of core functions red at once; that row is the operator's).
+``test_scanners_are_live`` runs each reader on bad probes and the scan floors, since an empty scan passes for any
+reason.
+"""
+from __future__ import annotations
+
+import configparser
+import re
+import subprocess
+
+from tests._repo_walk import REPO_ROOT
+
+_EXPECTED_KEYS = {
+    "python_version": "3.11",
+    "ignore_missing_imports": "True",
+    "follow_imports": "skip",
+    "check_untyped_defs": "True",
+    "disallow_untyped_defs": "False",
+    "disallow_incomplete_defs": "False",
+    "files": "core/",
+}
+_FLOOR = re.compile(r"--python-version\s+(\d+\.\d+)")
+_CI_MYPY_STEP = re.compile(r"^(?P<indent>\s*)- name: [^\n]*\n(?P<body>(?:(?P=indent)  [^\n]*\n)+)", re.MULTILINE)
+_RUN_MYPY = re.compile(r"^\s*run:\s*(mypy\b.*)$", re.MULTILINE)
+
+
+def _tracked() -> list[str]:
+    out = subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout
+    return out.splitlines()
+
+
+def parse_mypy_ini(text: str) -> dict[str, dict[str, str]]:
+    """Return the mypy.ini sections as ``{section: {key: value}}``."""
+    parser = configparser.ConfigParser()
+    parser.read_string(text)
+    return {name: dict(parser[name]) for name in parser.sections()}
+
+
+def files_entries(value: str) -> list[str]:
+    """Split a mypy ``files`` value (comma or newline separated) into its path entries."""
+    return [part.strip() for part in re.split(r"[,\n]", value) if part.strip()]
+
+
+def python_floors(text: str) -> set[str]:
+    """Return every ``--python-version X.Y`` named in a requirements header."""
+    return set(_FLOOR.findall(text))
+
+
+def ci_mypy_commands(text: str) -> list[str]:
+    """Return the full ``run:`` command of every CI line that starts with ``mypy``."""
+    return [m.group(1).strip() for m in _RUN_MYPY.finditer(text)]
+
+
+def ci_mypy_step_blocks(text: str) -> list[str]:
+    """Return the body of every workflow step whose ``run:`` is a mypy command."""
+    return [m.group("body") for m in _CI_MYPY_STEP.finditer(text) if _RUN_MYPY.search(m.group("body"))]
+
+
+def _ini() -> dict[str, dict[str, str]]:
+    return parse_mypy_ini((REPO_ROOT / "mypy.ini").read_text(encoding="utf-8"))
+
+
+def test_mypy_ini_has_one_section_with_the_measured_keys():
+    ini = _ini()
+    assert list(ini) == ["mypy"], f"mypy.ini sections changed: {list(ini)}"
+    assert ini["mypy"] == _EXPECTED_KEYS, (
+        "mypy.ini keys changed; if deliberate, update _EXPECTED_KEYS in the same commit and say why "
+        f"(measured now: {ini['mypy']})"
+    )
+
+
+def test_every_files_entry_is_a_tracked_directory_holding_python():
+    paths = _tracked()
+    entries = files_entries(_ini()["mypy"]["files"])
+    assert entries, "mypy.ini names no files: mypy would check nothing"
+    for entry in entries:
+        prefix = entry.rstrip("/") + "/"
+        held = [p for p in paths if p.startswith(prefix) and p.endswith(".py")]
+        assert held, f"mypy.ini files entry {entry!r} holds no tracked .py file (renamed or removed?)"
+
+
+def test_python_version_equals_the_requirements_floor():
+    floors = python_floors((REPO_ROOT / "requirements.in").read_text(encoding="utf-8"))
+    assert floors == {"3.11"}, f"requirements.in names floors {sorted(floors)}; expected exactly 3.11"
+    assert _ini()["mypy"]["python_version"] in floors
+
+
+def test_ci_mypy_step_is_bare_and_non_blocking():
+    text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert ci_mypy_commands(text) == ["mypy"], (
+        "ci.yml must run exactly one bare `mypy` (mypy.ini is the only statement of what is checked); "
+        f"found {ci_mypy_commands(text)}"
+    )
+    blocks = ci_mypy_step_blocks(text)
+    assert len(blocks) == 1
+    assert re.search(r"^\s*continue-on-error:\s*true\s*$", blocks[0], re.MULTILINE), (
+        "the mypy step is a gradual-typing signal; making it a hard gate is a decision, not a drive-by"
+    )
+
+
+def test_mypy_is_a_ci_dependency():
+    names = {
+        line.split("#")[0].strip().split("==")[0].lower()
+        for line in (REPO_ROOT / ".github" / "ci" / "requirements-ci.in").read_text(encoding="utf-8").splitlines()
+    }
+    assert "mypy" in names
+
+
+def test_scanners_are_live():
+    # scan floors: a non-empty real input
+    assert len([p for p in _tracked() if p.startswith("core/") and p.endswith(".py")]) >= 150
+    # parse_mypy_ini / files_entries
+    assert parse_mypy_ini("[mypy]\nfiles = core/\n[other]\nx = 1\n") == {"mypy": {"files": "core/"}, "other": {"x": "1"}}
+    assert files_entries("core/, tools/\n  app/") == ["core/", "tools/", "app/"]
+    assert files_entries("  \n ") == []
+    # python_floors
+    assert python_floors("a --python-version 3.11 b\n--python-version  3.12") == {"3.11", "3.12"}
+    assert python_floors("no floor here") == set()
+    # CI step readers: a path argument is visible, a non-mypy step is not
+    good = "    steps:\n      - name: mypy gradual typing\n        continue-on-error: true\n        run: mypy\n"
+    bad = "    steps:\n      - name: mypy\n        run: mypy core tools\n"
+    other = "    steps:\n      - name: tests\n        run: pytest -q\n"
+    assert ci_mypy_commands(good) == ["mypy"]
+    assert ci_mypy_commands(bad) == ["mypy core tools"]
+    assert ci_mypy_commands(other) == []
+    assert len(ci_mypy_step_blocks(good)) == 1
+    assert "continue-on-error: true" in ci_mypy_step_blocks(good)[0]
+    assert "continue-on-error" not in ci_mypy_step_blocks(bad)[0]
+    assert ci_mypy_step_blocks(other) == []
