@@ -85,6 +85,52 @@ function _minutesWords(m) {
   return `${m} minute${m === 1 ? '' : 's'}`;
 }
 
+function _games(n) {
+  return `${n} game${n === 1 ? '' : 's'}`;
+}
+
+// S144-U-418: the route's numbers reach the page only through these readers,
+// never as the payload's own text. _finite is the build_insights.js /
+// duration_winrate.js reader: a finite number or a numeric string, else null
+// (a junk string, an object, a JSON 1e400 read as Infinity). A count is a
+// number >= 0 rounded down to a whole number, else null.
+function _finite(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
+}
+
+function _count(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0) ? Math.floor(x) : null;
+}
+
+// Cumulative gold and CS never go negative, so an average below 0 is junk.
+function _avg(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0) ? x : null;
+}
+
+// The route's minute rows as the chart reads them: a row whose minute is not
+// a whole number >= 0 has no place on the axis and is dropped; a series
+// average that is not a finite amount >= 0 is null - a gap in its line and
+// "not available" in the hidden list, like a minute too thin to trust.
+// Rows are kept in minute order, so the lines never double back.
+function _rows(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  raw.forEach((r) => {
+    if (!r || typeof r !== 'object') return;
+    const m = _finite(r.minute);
+    if (m === null || m < 0 || !Number.isInteger(m)) return;
+    out.push({ minute: m, win_avg: _avg(r.win_avg), loss_avg: _avg(r.loss_avg) });
+  });
+  return out.sort((a, b) => a.minute - b.minute);
+}
+
 // A spoken amount: rounded, grouped ("21,255"), never the painted "21.3k".
 function _amount(v) {
   return Math.round(Number(v) || 0).toLocaleString('en-US');
@@ -193,9 +239,12 @@ function _svg(minutes) {
 }
 
 function _html(data) {
-  const minutes = (data && data.minutes) || [];
-  const n = (data && data.n_games) ? data.n_games : 0;
-  if (!n || minutes.length < 2) {
+  const minutes = _rows(data && data.minutes);
+  // An unreadable n_games drops the caption's count; the curve still draws
+  // when a minute has a point. A real 0 keeps the empty state (S144-U-418).
+  const n = _count(data && data.n_games);
+  const anyPoint = minutes.some((r) => r.win_avg !== null || r.loss_avg !== null);
+  if (n === 0 || (n === null && !anyPoint) || minutes.length < 2) {
     return _modeBar() +
       _panel(`<div class="pf-empty">Not enough ${_esc(_mode.toUpperCase())} ` +
       `games with timeline data tracked yet.</div>`);
@@ -205,6 +254,11 @@ function _html(data) {
     return _modeBar() + _panel(`<div class="pf-empty">No curve to draw yet.</div>`);
   }
   const unit = _unit();
+  // core/perf_curve.py MIN_GAMES_N is the route's default; a real 0 drops
+  // nothing, so the thin-minutes sentence is left out.
+  const rawMin = _count(data && data.min_games_n);
+  const minN = rawMin === null ? 5 : rawMin;
+  const thin = minN > 0 ? ` Thin minutes (under ${_games(minN)}) are dropped.` : '';
   // The legend only maps colours to series; the hidden list names wins and
   // losses itself, so the legend is not read (S144-U-400).
   return (
@@ -217,10 +271,12 @@ function _html(data) {
     `<span class="pf-legend-item pf-loss">Losses</span>` +
     `</div>` +
     `<div class="pf-caption">Average cumulative ${_esc(unit)} per minute over your own ` +
-    `${_esc(_mode.toUpperCase())} games <span aria-hidden="true">(n=${n}),</span>` +
-    `${_sr(`(${n} games),`)} split by result. A win line pulling ` +
-    `away early reads as snowballing your leads; a flat loss line reads as stalling there. ` +
-    `Thin minutes (under ${(data && data.min_games_n) || 5} games) are dropped.</div>`)
+    `${_esc(_mode.toUpperCase())} games` +
+    (n === null ? ', ' : ` <span aria-hidden="true">(n=${n}),</span>` +
+      `${_sr(`(${_games(n)}),`)} `) +
+    `split by result. A win line pulling ` +
+    `away early reads as snowballing your leads; a flat loss line reads as stalling there.` +
+    `${thin}</div>`)
   );
 }
 
@@ -291,7 +347,9 @@ function _swap(mount, html) {
 function _paint(data) {
   const mount = document.getElementById(_MOUNT);
   if (!mount) return;
-  const sig = _key() + '|' + JSON.stringify(data && data.minutes) + '|' + (data && data.n_games);
+  // min_games_n is painted in the caption, so it keys the repaint too.
+  const sig = _key() + '|' + JSON.stringify(data && data.minutes) + '|' +
+    JSON.stringify(data && data.n_games) + '|' + JSON.stringify(data && data.min_games_n);
   if (sig === _sig) return;
   _sig = sig;
   _swap(mount, _html(data));
@@ -328,5 +386,6 @@ export function renderPerfCurve() {
 
 // --- test hooks -----------------------------------------------------
 export const __test = {
-  _svg, _html, _poly, _fmtVal, _fmtMmSs, _esc, _srList, _amount, VB_W, VB_H,
+  _svg, _html, _poly, _fmtVal, _fmtMmSs, _esc, _srList, _amount, _rows, _finite,
+  VB_W, VB_H,
 };
