@@ -176,11 +176,16 @@ export function renderDsProfile(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || "_dsp_default";
   const sig = _signature(payload);
-  if (_DSP_SIG[sigKey] === sig) return;
+  const axes = payload && Array.isArray(payload.axes) ? payload.axes : null;
+  // S144-U-427: renderDsProfileForChampSelect() and active_match.js
+  // _amRenderDsCluster hide this card themselves, without a render() call.
+  // Skip only when the card already shows what this payload paints, so the
+  // same champion coming back with the same cached profile brings it back.
+  const hide = !payload || !payload.ok || !axes || axes.length === 0;
+  if (_DSP_SIG[sigKey] === sig && blockEl.hidden === hide) return;
   _DSP_SIG[sigKey] = sig;
 
-  const axes = payload && Array.isArray(payload.axes) ? payload.axes : null;
-  if (!payload || !payload.ok || !axes || axes.length === 0) {
+  if (hide) {
     blockEl.hidden = true;
     return;
   }

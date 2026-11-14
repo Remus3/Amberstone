@@ -479,8 +479,11 @@ def test_real_renderer_markup_grades_pass(tmp_path):
     assert res["cards"]["personal_build"]["verdict"] == "PASS", res
 
 
-def test_stale_signature_trap_still_exists(tmp_path):
-    # RM-1162. When the fix lands this goes red ON PURPOSE: the hidden-with-data
-    # FAIL in the grader then stops naming RM-1162 as the measured cause.
+def test_stale_signature_trap_is_fixed(tmp_path):
+    # RM-1162. This pinned the trap ([False, True, True, False, True]) until
+    # the fix landed: personal_build.js in S144-U-426 and ds_skill_order.js in
+    # S144-U-427 now repaint a card a caller hid when the same payload returns
+    # (the sig gate skips only when the card's hidden state is the one the
+    # payload paints). Lock, no pick, lock again: the card is shown again.
     seen = _node_run(tmp_path, "stale")
-    assert seen == [False, True, True, False, True]
+    assert seen == [False, True, False, False, False]

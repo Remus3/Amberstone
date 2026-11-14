@@ -138,15 +138,17 @@ export function renderDsSweep(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || "_dsw_default";
   const sig = _signature(payload);
-  if (_DSW_SIG[sigKey] === sig) return;
+  const points = payload && payload.ok && Array.isArray(payload.points)
+    ? payload.points : [];
+  // S144-U-427: renderDsSweepForChampSelect() and active_match.js
+  // _amRenderDsCluster hide this card themselves, without a render() call.
+  // Skip only when the card already shows what this payload paints, so the
+  // same champion coming back with the same cached sweep brings it back.
+  const hide = points.length < 2;
+  if (_DSW_SIG[sigKey] === sig && blockEl.hidden === hide) return;
   _DSW_SIG[sigKey] = sig;
 
-  if (!payload || !payload.ok) {
-    blockEl.hidden = true;
-    return;
-  }
-  const points = Array.isArray(payload.points) ? payload.points : [];
-  if (points.length < 2) {
+  if (hide) {
     blockEl.hidden = true;
     return;
   }

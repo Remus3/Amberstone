@@ -402,12 +402,17 @@ export function renderPlayerGpi(blockEl, payload, activeMode, activeChampion) {
   const mode = _mode(activeMode || (payload && payload.mode));
   const champ = (activeChampion == null ? "" : String(activeChampion));
   const sig = mode + "::" + champ + "::" + _signature(payload);
-  if (_GPI_SIG[sigKey] === sig) return;
-  _GPI_SIG[sigKey] = sig;
-
   // Cold load (no payload yet) keeps the panel hidden so it does not flash an
   // empty card before the first fetch lands.
-  if (!payload) {
+  const hide = !payload;
+  // S144-U-427: main.js's "View profile" click sets hidden = false on this
+  // host before showPlayerGpi(), without a render() call. Skip only when the
+  // panel already shows what this payload paints, so a click before the
+  // profile lands does not leave an empty visible box.
+  if (_GPI_SIG[sigKey] === sig && blockEl.hidden === hide) return;
+  _GPI_SIG[sigKey] = sig;
+
+  if (hide) {
     blockEl.hidden = true;
     return;
   }

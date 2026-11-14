@@ -499,15 +499,20 @@ export function renderDsMatchup(blockEl, payload, grid) {
   const cells = Array.isArray(grid) ? grid : [];
   const sigKey = blockEl.id || "_dsm_default";
   const sig = _signature(payload, cells);
-  if (_DSM_SIG[sigKey] === sig) return;
-  _DSM_SIG[sigKey] = sig;
-
   const ok = !!(payload && payload.ok);
   // C-09 no-reflow gate. Collapsing is correct ONLY for truly-no-data-anywhere
   // (no committed enemies at all, and the plain two-arg call every existing
   // caller still makes). A pending or dead HEADLINE over a populated roster is
   // a scaffold: it keeps its geometry and renders sentinels.
-  if (!ok && !cells.length) {
+  const collapse = !ok && !cells.length;
+  // S144-U-427: renderDsMatchupForChampSelect() and active_match.js
+  // _amRenderDsCluster hide this card themselves, without a render() call.
+  // Skip only when the card already shows what this payload paints, so the
+  // same pairing coming back with the same cached payload brings it back.
+  if (_DSM_SIG[sigKey] === sig && blockEl.hidden === collapse) return;
+  _DSM_SIG[sigKey] = sig;
+
+  if (collapse) {
     blockEl.hidden = true;
     return;
   }

@@ -101,12 +101,17 @@ export function renderDsSkillOrder(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || "_dsso_default";
   const sig = _signature(payload);
-  if (_DSSO_SIG[sigKey] === sig) return;
-  _DSSO_SIG[sigKey] = sig;
-
   const maxOrder = payload && Array.isArray(payload.max_order)
     ? payload.max_order : null;
-  if (!payload || !payload.ok || !maxOrder || maxOrder.length === 0) {
+  // S144-U-427: renderDsSkillOrderForChampSelect() hides this card itself
+  // while no champion is locked, without a render() call. Skip only when the
+  // card already shows what this payload paints, so the same champion
+  // locking again with the same cached order brings it back.
+  const hide = !payload || !payload.ok || !maxOrder || maxOrder.length === 0;
+  if (_DSSO_SIG[sigKey] === sig && blockEl.hidden === hide) return;
+  _DSSO_SIG[sigKey] = sig;
+
+  if (hide) {
     blockEl.hidden = true;
     return;
   }
