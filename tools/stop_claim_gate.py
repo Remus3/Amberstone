@@ -2766,6 +2766,12 @@ def _git_target(here, words):
     """The directory a `git ...` statement acts on, from HERE."""
     start = next((i for i, word in enumerate(words)
                   if re.split(r"[\\/]", word)[-1].lower() in ("git", "git.exe")), None)
+    return _git_target_at(here, words, start)
+
+
+def _git_target_at(here, words, start):
+    """_git_target with WORDS[START] read as the git word (START None: no
+    git word). S144-Q-261 (b) places a later git-named word with it."""
     if _wrapper_moves(words if start is None else words[:start]):
         return None  # S144-Q-136: `env -C dir git ...` runs elsewhere
     if start is None:
@@ -3125,7 +3131,9 @@ def _git_words_bypass(words, late=False):
     of the first GIT_WORD_CANDIDATES_MAX of them, so an option or assignment
     value ending in git (`sudo -u git git commit -n`, `GIT=/usr/bin/git git
     commit -n`) no longer hides the git command after it. LATE is for the
-    _has_bypass predicate only; placement keeps the first word."""
+    _has_bypass predicate only; placement keeps the first word, and the
+    separate S144-Q-261 (b) pass (_late_git_targets) appends the later
+    words' targets."""
     starts = _git_word_starts(words)
     return any(_git_bypass_at(words, start)
                for start in (starts if late else starts[:1]))
@@ -4785,60 +4793,78 @@ def _statement_bodies(statement):
     return bodies
 
 
-def _placed(command, here, variables, depth, extra=True, expand=True):
+def _placed(command, here, variables, depth, extra=True, expand=True,
+            late=False):
     """The directory of each bypass-looking git statement in COMMAND, in
     every reading (_readings), walking a launcher script with its own copy
     of HERE and VARIABLES. EXTRA=False is the RM-698 walk without the
     S144-Q-127 statements (_git_words_bypass); EXPAND=False is the walk
-    without the S144-Q-157 expanded-word statements."""
+    without the S144-Q-157 expanded-word statements. LATE is the separate
+    S144-Q-261 (b) pass (_late_targets)."""
     if depth > BYPASS_NEST_MAX:
         return [None]
     targets = []
     for text in _readings(command, extra, top=depth == 0):
         targets.extend(_placed_reading(text, here, dict(variables), depth,
-                                       extra=extra, expand=expand))
+                                       extra=extra, expand=expand, late=late))
     return targets
 
 
 def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
-                    expand=True):
+                    expand=True, late=False):
     """One reading of _placed. LEGACY is the pre-RM-698 walk exactly: no
-    assignment placement, no launcher scripts, no S144-Q-127 statements."""
+    assignment placement, no launcher scripts, no S144-Q-127 statements.
+
+    LATE (S144-Q-261 (b), EXTRA only) is a separate pass: the same walk
+    (directory, variables, launcher scripts, every statement's bodies),
+    but a statement contributes only the targets of its later git-named
+    words (_late_git_targets); it decides no first-word hit, so it never
+    changes what the first-word walk places."""
     targets = []
     for text in _statements(raw):
         statement = text.strip().lstrip("({").rstrip(")}").strip()
         if not statement:
             continue
         words = _tokens(_expand(statement, variables))
-        stripped = strip_command_noise(statement)
-        hit = bool(EV_BYPASS.search(stripped) and _BYPASS_GIT_WORD.search(stripped))
-        split = False
-        raw_words = _tokens(statement)
-        if not hit and not legacy and extra:
-            hit = _git_words_bypass(raw_words)
-            if not hit and _env_split_bypass(raw_words):
-                # S144-Q-143: a git command split out of `env -S "..."` is
-                # placed None (fail closed, the S144-Q-136 decision), never
-                # by a git word _git_target finds elsewhere in the statement.
-                hit = split = True
-        # S144-Q-157: a statement flagged only on its expanded words is a
-        # hit too; it never suppresses the assignment-body walk below, so
-        # a target the walk without expansion found is still found.
-        held = ""
-        if not hit and not legacy and extra and expand:
-            held = _held_bypass(raw_words, _held_words(statement, variables))
-            split = held == "split"
-        bodies = () if legacy or not extra or hit else _statement_bodies(text)
-        hit = hit or bool(held)
+        if late:
+            hit = split = False
+            lates = _late_git_targets(here, words)
+            bodies = _statement_bodies(text)
+        else:
+            lates = []
+            stripped = strip_command_noise(statement)
+            hit = bool(EV_BYPASS.search(stripped)
+                       and _BYPASS_GIT_WORD.search(stripped))
+            split = False
+            raw_words = _tokens(statement)
+            if not hit and not legacy and extra:
+                hit = _git_words_bypass(raw_words)
+                if not hit and _env_split_bypass(raw_words):
+                    # S144-Q-143: a git command split out of `env -S "..."`
+                    # is placed None (fail closed, the S144-Q-136 decision),
+                    # never by a git word _git_target finds elsewhere in the
+                    # statement.
+                    hit = split = True
+            # S144-Q-157: a statement flagged only on its expanded words is
+            # a hit too; it never suppresses the assignment-body walk below,
+            # so a target the walk without expansion found is still found.
+            held = ""
+            if not hit and not legacy and extra and expand:
+                held = _held_bypass(raw_words, _held_words(statement, variables))
+                split = held == "split"
+            bodies = () if legacy or not extra or hit else _statement_bodies(text)
+            hit = hit or bool(held)
         for body in bodies:
             # S144-Q-135: the command an assignment runs (S144-Q-164: or a
             # substitution in a PowerShell condition), walked like a
             # launcher script (its own copy of HERE and VARIABLES). A HIT
             # statement is already placed from its own words below.
             targets.extend(_placed(body, here, variables, depth + 1, extra=extra,
-                                   expand=expand))
+                                   expand=expand, late=late))
         if _assigned(statement, variables):
             # `$out = git push --no-verify` (PowerShell) RUNS what it assigns.
+            # S144-Q-261 (b): the late pass reaches the command an
+            # assignment runs through its bodies, walked above.
             if hit and not legacy:
                 targets.append(None if split else _git_target(here, words))
             continue
@@ -4860,8 +4886,9 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 # are still walked from HERE, as before.
                 for script in _launcher_scripts(words, extra):
                     targets.extend(_placed(script, here, variables, depth + 1,
-                                           extra=extra, expand=expand))
-            if hit:
+                                           extra=extra, expand=expand,
+                                           late=late))
+            if hit or lates:
                 targets.append(None)
             here = None
         elif head in _CD_WORDS:
@@ -4872,12 +4899,39 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         else:
             for script in () if legacy else _launcher_scripts(words, extra):
                 targets.extend(_placed(script, here, variables, depth + 1,
-                                       extra=extra, expand=expand))
+                                       extra=extra, expand=expand, late=late))
             if hit:
                 # An absolute `git -C` places the statement even when HERE
                 # is unknown; a relative one from an unknown HERE stays None.
                 targets.append(None if split else _git_target(here, words))
+            targets.extend(lates)
     return targets
+
+
+def _late_git_targets(here, words):
+    """S144-Q-261 (b): the directory of each git-named word of WORDS after
+    the first (among the first GIT_WORD_CANDIDATES_MAX, as the S144-Q-261
+    (a) predicate reads them) that _git_bypass_at reads as a bypass, placed
+    from that word (`sudo -u git git -C <rc> commit -n` -> <rc>); None
+    behind a wrapper that moves it or a git location assignment, as for
+    the first word."""
+    return [_git_target_at(here, words, start)
+            for start in _git_word_starts(words)[1:]
+            if _git_bypass_at(words, start)]
+
+
+# S144-Q-261 (b): the late pass runs only for a command that names git at
+# least twice (a statement needs two git-named words for a later one).
+_GIT_TWICE = re.compile(r"git.*git", re.IGNORECASE | re.DOTALL)
+
+
+def _late_targets(command, here):
+    """S144-Q-261 (b): the targets of the later git-named words of every
+    statement in COMMAND (_placed with LATE), [] for a command that does
+    not name git twice."""
+    if not _GIT_TWICE.search(command):
+        return []
+    return _placed(command, here, {}, 0, late=True)
 
 
 def _bypass_targets(command, cwd):
@@ -4885,6 +4939,9 @@ def _bypass_targets(command, cwd):
     for one that cannot be placed: [] when _has_bypass says COMMAND has none,
     [None] for a command too long to parse (fail closed), [None] too for a
     command only _has_bypass's later-git-word reading counts (S144-Q-261 (a)).
+    S144-Q-261 (b): when that answer holds no None, the targets of the
+    later git-named words (_late_targets) are APPENDED, so the answer
+    without them is a prefix of this one.
 
     A SUPERSET of the pre-RM-698 answer, so _bypass_hits_rc never drops a
     count it made: _placed's raw reading walks the same statements with the
@@ -4912,8 +4969,9 @@ def _bypass_targets_walk(command, cwd):
     if not _has_bypass(command, late=False):
         # S144-Q-261 (a): a command only the later-git-word reading counts
         # is placed None (fail closed): placement keeps the first word, so
-        # every command the first-word walk counts keeps exactly its old
-        # targets below, and a later git word never moves or drops one.
+        # every command the first-word walk counts keeps its old targets
+        # below as a prefix ((b) only appends), and a later git word never
+        # moves or drops one.
         # The LATE walk runs first: a command with no bypass costs one walk.
         return [None]
     here = _host_path(cwd) if cwd else None
@@ -4942,7 +5000,15 @@ def _bypass_targets_walk(command, cwd):
                 unmatched.remove(target)
             else:
                 targets.append(target)
-    return targets or [None]
+    targets = targets or [None]
+    if None not in targets:
+        # S144-Q-261 (b): a bypass at a later git-named word is placed
+        # there too (`git -C ../other commit -n; sudo -u git git -C <rc>
+        # commit -n` from outside RC). A separate pass, APPENDED: the
+        # targets above are a prefix of the answer, so _bypass_hits_rc can
+        # only gain a count. A None already counts every statement.
+        targets.extend(_late_targets(command, here))
+    return targets
 
 
 def _norm_dir(path):
