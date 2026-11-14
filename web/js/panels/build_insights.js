@@ -119,12 +119,50 @@ function _loadRuneDescs() {
   return _RUNE_DESC.loading;
 }
 
+// S144-U-411: a payload identity value (a name, an id, a skill letter) as
+// display text: a non-blank string (trimmed) or a finite number, else null.
+// An object name painted "[object Object]"; a missing one a dangling
+// "Rune " with nothing after it.
+function _text(v) {
+  if (typeof v === 'string') {
+    const t = v.trim();
+    return t ? t : null;
+  }
+  if (typeof v === 'number' && isFinite(v)) return String(v);
+  return null;
+}
+
+// S144-U-411: a row's display name: its name, else "<Kind> <id>", else
+// "Unknown <noun>" (the table's head says which kind of row it is).
+function _rowName(name, id, kind, noun) {
+  const n = _text(name);
+  if (n !== null) return n;
+  const i = _text(id);
+  return i !== null ? kind + ' ' + i : 'Unknown ' + noun;
+}
+
+// S144-U-411: an OWN key of a lookup map, else undefined. A payload id
+// such as "constructor" read the map's prototype (a function) as a value.
+function _own(map, key) {
+  return map && Object.prototype.hasOwnProperty.call(map, key)
+    ? map[key] : undefined;
+}
+
+// S144-U-411: the icon slugs and ids that may reach an <img> src and its
+// onerror JavaScript. Anything else draws no icon (the name stays the
+// legible fallback): a quote in a payload icon broke out of the attribute
+// and an object icon fetched ".../[object Object].png".
+const _SAFE_ITEM_ID = /^\d+$/;
+const _SAFE_SPELL_SLUG = /^[A-Za-z0-9_]+$/;
+const _SAFE_RUNE_PATH = /^[A-Za-z0-9_]+(?:[/.-][A-Za-z0-9_]+)*$/;
+
 // Item-icon URL: local DDragon mirror first (matches last_match.js +
 // item_build.js); the onerror handler falls back to the official CDN
 // at the same patch, then hides the broken <img> so the name text
 // remains the legible fallback.
-function _itemImgTag(iid) {
-  if (!iid && iid !== 0) return '';
+function _itemImgTag(id) {
+  const iid = _text(id);
+  if (iid === null || !_SAFE_ITEM_ID.test(iid)) return '';
   const ver = _ddragonVersion();
   const localUrl = `/data/ddragon/${ver}/img/item/${iid}.png`;
   const cdnUrl = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${iid}.png`;
@@ -141,8 +179,10 @@ function _itemImgTag(iid) {
 // slug is empty -> name-only render (documented fallback). Same local-then
 // -CDN onerror chain as the item icon.
 function _champImgTag(cid) {
-  const slug = (CHAMPS && CHAMPS.byId && CHAMPS.byId[String(cid)]) || '';
-  if (!slug) return '';
+  const id = _text(cid);
+  const slug = id === null ? undefined : _own(CHAMPS && CHAMPS.byId, id);
+  // S144-U-411: own keys and a plain slug only (see _SAFE_SPELL_SLUG).
+  if (typeof slug !== 'string' || !_SAFE_SPELL_SLUG.test(slug)) return '';
   const ver = (CHAMPS && CHAMPS.version) || _ddragonVersion();
   const localUrl = `/data/ddragon/${ver}/img/champion/${slug}.png`;
   const cdnUrl = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/champion/${slug}.png`;
@@ -159,7 +199,7 @@ function _champImgTag(cid) {
 // legible fallback. perk-images is patch-invariant (no version segment in
 // the relative path itself).
 function _runeImgTag(icon) {
-  if (!icon) return '';
+  if (typeof icon !== 'string' || !_SAFE_RUNE_PATH.test(icon)) return '';
   const ver = _ddragonVersion();
   const localUrl = `/data/ddragon/${ver}/img/${icon}`;
   const cdnUrl = `https://ddragon.leagueoflegends.com/cdn/img/${icon}`;
@@ -175,7 +215,7 @@ function _runeImgTag(icon) {
 // img/spell/<slug>.png at the current patch, then hides the broken <img>
 // so the name text remains the legible fallback.
 function _spellImgTag(icon) {
-  if (!icon) return '';
+  if (typeof icon !== 'string' || !_SAFE_SPELL_SLUG.test(icon)) return '';
   const ver = _ddragonVersion();
   const localUrl = `/icons/spells/${icon}.png`;
   const cdnUrl = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/spell/${icon}.png`;
@@ -318,14 +358,12 @@ const _ITEMS_TAB = {
   nLabel: 'Buys',
   iconTag(it) { return _itemImgTag(it && it.item_id); },
   label(it) {
-    const iid = it && (it.item_id != null ? it.item_id : '');
-    return (it && it.name) || ('Item ' + iid);
+    return _rowName(it && it.name, it && it.item_id, 'Item', 'item');
   },
   rowCells(it) {
-    const iid = it && (it.item_id != null ? it.item_id : '');
-    const name = (it && it.name) || ('Item ' + iid);
+    const name = this.label(it);
     return (
-      `<td class="bi-c-item"><span class="bi-item">${_itemImgTag(iid)}` +
+      `<td class="bi-c-item"><span class="bi-item">${this.iconTag(it)}` +
       `<span class="bi-item-name">${_esc(name)}</span></span></td>`
     );
   },
@@ -345,17 +383,21 @@ const _SKILLS_TAB = {
   nLabel: 'Games',
   iconTag(it) { return _champImgTag(it && it.champion_id); },
   label(it) {
-    const cid = it && (it.champion_id != null ? it.champion_id : '');
-    return (it && it.champion) || ('Champ ' + cid);
+    return _rowName(it && it.champion, it && it.champion_id, 'Champ',
+      'champion');
   },
   rowCells(it) {
-    const cid = it && (it.champion_id != null ? it.champion_id : '');
-    const name = (it && it.champion) || ('Champ ' + cid);
-    const skill = (it && it.skill) || '?';
+    const name = this.label(it);
+    // S144-U-411: a missing skill letter paints the "-" sentinel, not a
+    // "?" chip (spoken "question mark"); an object one painted
+    // "[object Object]".
+    const skill = _text(it && it.skill);
+    const badge = skill === null ? _naHtml()
+      : `<span class="bi-skill-badge">${_esc(skill)}</span>`;
     return (
-      `<td class="bi-c-champ"><span class="bi-champ">${_champImgTag(cid)}` +
+      `<td class="bi-c-champ"><span class="bi-champ">${this.iconTag(it)}` +
       `<span class="bi-champ-name">${_esc(name)}</span></span></td>` +
-      `<td class="bi-c-skill"><span class="bi-skill-badge">${_esc(skill)}</span></td>`
+      `<td class="bi-c-skill">${badge}</td>`
     );
   },
 };
@@ -364,10 +406,16 @@ const _SKILLS_TAB = {
 // S144-U-406: the painted KEY / MIN is aria-hidden beside a hidden
 // "keystone" / "minor" (a screen reader spelled "K E Y" and read "MIN" as
 // "minute").
+//
+// S144-U-411: a slot kind other than keystone / minor (core/rune_wpa.py
+// emits only those two) paints the "-" sentinel. A missing kind painted
+// "MIN" and SAID "minor", a claim the payload never made, and an unknown
+// kind became a CSS class.
 function _slotBadgeHtml(it) {
-  const kind = (it && it.slot_kind) || 'minor';
+  const kind = it && it.slot_kind;
+  if (kind !== 'keystone' && kind !== 'minor') return _naHtml();
   const key = kind === 'keystone';
-  const k = _esc(kind);
+  const k = kind;
   return `<span class="bi-slot-badge bi-slot-${k}" title="${k}">` +
     `<span aria-hidden="true">${key ? 'KEY' : 'MIN'}</span>` +
     `${_sr(key ? 'keystone' : 'minor')}</span>`;
@@ -385,22 +433,22 @@ const _RUNES_TAB = {
   headLabel: 'Rune',
   extraHead: 'Slot',
   nLabel: 'Picks',
-  iconTag(it) { return _runeImgTag((it && it.icon) || ''); },
+  iconTag(it) { return _runeImgTag(it && it.icon); },
   label(it) {
-    const rid = it && (it.rune_id != null ? it.rune_id : '');
-    return (it && it.name) || ('Rune ' + rid);
+    return _rowName(it && it.name, it && it.rune_id, 'Rune', 'rune');
   },
   rowCells(it) {
-    const rid = it && (it.rune_id != null ? it.rune_id : '');
-    const name = (it && it.name) || ('Rune ' + rid);
-    const icon = (it && it.icon) || '';
+    const rid = _text(it && it.rune_id);
+    const name = this.label(it);
     // Descriptive hover: "Name - effect". The desc comes from the lazy-loaded
     // DDragon catalog keyed by rune_id (empty until it lands -> name-only).
     // _esc() is mandatory: this value is interpolated into a title="" attr.
-    const desc = (rid !== '') ? (_RUNE_DESC.byId[String(rid)] || '') : '';
+    // S144-U-411: own keys only (a "constructor" id read the prototype).
+    const found = rid === null ? undefined : _own(_RUNE_DESC.byId, rid);
+    const desc = typeof found === 'string' ? found : '';
     const title = _esc(_runeTitle(name, desc));
     return (
-      `<td class="bi-c-rune"><span class="bi-rune" title="${title}">${_runeImgTag(icon)}` +
+      `<td class="bi-c-rune"><span class="bi-rune" title="${title}">${this.iconTag(it)}` +
       `<span class="bi-rune-name">${_esc(name)}</span></span></td>` +
       `<td class="bi-c-slot">${_slotBadgeHtml(it)}</td>`
     );
@@ -418,17 +466,14 @@ const _SPELLS_TAB = {
   tableName: 'Win probability added per summoner spell',
   headLabel: 'Spell',
   nLabel: 'Picks',
-  iconTag(it) { return _spellImgTag((it && it.icon) || ''); },
+  iconTag(it) { return _spellImgTag(it && it.icon); },
   label(it) {
-    const sid = it && (it.spell_id != null ? it.spell_id : '');
-    return (it && it.name) || ('Spell ' + sid);
+    return _rowName(it && it.name, it && it.spell_id, 'Spell', 'spell');
   },
   rowCells(it) {
-    const sid = it && (it.spell_id != null ? it.spell_id : '');
-    const name = (it && it.name) || ('Spell ' + sid);
-    const icon = (it && it.icon) || '';
+    const name = this.label(it);
     return (
-      `<td class="bi-c-spell"><span class="bi-spell">${_spellImgTag(icon)}` +
+      `<td class="bi-c-spell"><span class="bi-spell">${this.iconTag(it)}` +
       `<span class="bi-spell-name">${_esc(name)}</span></span></td>`
     );
   },
