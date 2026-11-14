@@ -5017,12 +5017,14 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     held = _HELD_WORDS.get()
     wrapped = _WRAPPED_HELD.get()
     brace = _BRACE_KEEP.get()
+    flags = _SEED_FLAGS.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            mode if isinstance(mode, bool) else "recording",
            later if isinstance(later, bool) else "recording",
            held if isinstance(held, bool) else "recording",
            wrapped if isinstance(wrapped, bool) else "recording",
-           brace if isinstance(brace, bool) else "recording")
+           brace if isinstance(brace, bool) else "recording",
+           flags if isinstance(flags, bool) else "recording")
     if key not in memo:
         memo[key] = _has_bypass_walk(command, depth, extra, expand, late,
                                      seed)
@@ -5100,8 +5102,11 @@ def _seeded_bodies_bypass(statement, variables, depth, extra, late):
     rule (_held_bypass), so a held string handed to another command
     (`m='git commit -n'; r=$(echo $m)`) is still data."""
     mode = _SEED_BODIES.get()
-    if mode is False or not extra or not _seed_names_git(_seed(variables)):
+    if mode is False or not extra:
         return False
+    seed = _seed(variables)
+    if not _seed_names_git(seed):
+        return _flag_seeded_bodies_bypass(statement, seed, depth, extra, late)
     bodies = [body for body in _statement_bodies(statement)
               if _VAR_USE.search(body)]
     if not bodies:
@@ -5109,7 +5114,54 @@ def _seeded_bodies_bypass(statement, variables, depth, extra, late):
     if isinstance(mode, list):
         mode.append("seed")
         return False
-    seed = _seed(variables)
+    return any(_has_bypass(body, depth + 1, extra, True, late, seed)
+               for body in bodies)
+
+
+# S144-Q-277: whether _seeded_bodies_bypass also walks, with the walk's
+# variables, a body that names a git word itself and reads a variable the
+# walk holds, when no variable holds a git word (`F=-n; r=$(git -C <rc>
+# commit $F)`: the held FLAG). True walks it; False never (the walk before
+# S144-Q-277); while _bypass_targets computes the answer before S144-Q-277
+# it holds a list instead: none is walked, and "flag" is appended when one
+# would have been, so the walk with them runs only for a command that has
+# one.
+_SEED_FLAGS = contextvars.ContextVar("stop_claim_gate_seed_flags",
+                                     default=True)
+
+
+def _body_reads_seed(body, seed):
+    """True when BODY names a git word and reads (outside single quotes) a
+    variable SEED holds a string for."""
+    if not _BYPASS_GIT_WORD.search(body):
+        return False
+    held = {name for name, value in seed if isinstance(value, str)}
+    return any((match.group(1) or match.group(2) or "").lower() in held
+               for match in _VAR_REF.finditer(body))
+
+
+def _flag_seeded_bodies_bypass(statement, seed, depth, extra, late):
+    """S144-Q-277: _seeded_bodies_bypass for a SEED that holds no git word:
+    True when a body of STATEMENT that names a git word itself and reads a
+    variable of SEED is a bypass once walked with SEED, as a substitution
+    runs in the same shell. The body is walked under the same held rule,
+    so a held flag handed to another command (`m=-n; r=$(echo git commit
+    $m)`) is read as the literal form is."""
+    flags = _SEED_FLAGS.get()
+    if flags is False or not (_BYPASS_GIT_WORD.search(statement)
+                              and _VAR_USE.search(statement)):
+        return False
+    bodies = [body for body in _statement_bodies(statement)
+              if _body_reads_seed(body, seed)]
+    if not bodies:
+        return False
+    if isinstance(flags, list):
+        flags.append("flag")
+        return False
+    mode = _SEED_BODIES.get()
+    if isinstance(mode, list):
+        mode.append("seed")
+        return False
     return any(_has_bypass(body, depth + 1, extra, True, late, seed)
                for body in bodies)
 
@@ -5603,8 +5655,35 @@ def _bypass_targets(command, cwd):
     S144-Q-276: the same one layer further out for a statement ending in a
     `${NAME}` reference (_BRACE_KEEP recording: the answer before
     S144-Q-276 exactly, then each target the walk with it places that it
-    does not name yet: `F=-n; git -C <rc> commit ${F}`)."""
-    return _memo_scope(_bypass_targets_braced, command, cwd)
+    does not name yet: `F=-n; git -C <rc> commit ${F}`).
+
+    S144-Q-277: the same one layer further out for a body that names a git
+    word and reads a held variable when none holds a git word (_SEED_FLAGS
+    recording: the answer before S144-Q-277 exactly, then each target the
+    walk with them places that it does not name yet: `F=-n; r=$(git -C
+    <rc> commit $F)`)."""
+    return _memo_scope(_bypass_targets_flagged, command, cwd)
+
+
+def _bypass_targets_flagged(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-277 there)."""
+    if _SEED_FLAGS.get() is not True:
+        return _bypass_targets_braced(command, cwd)
+    seen = []
+    token = _SEED_FLAGS.set(seen)
+    try:
+        base = _bypass_targets_braced(command, cwd)
+    finally:
+        _SEED_FLAGS.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_braced(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_braced(command, cwd):
