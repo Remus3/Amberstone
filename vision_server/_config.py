@@ -37,12 +37,55 @@ def _log_target() -> Path:
     return Path(override) if override else _LOG_PATH
 
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[logging.StreamHandler(sys.stdout),
-              LFFileHandler(str(_log_target()), encoding="utf-8")]
-)
+# S144-T-1566..1568: everything below runs at IMPORT inside the pythonw :8889
+# server, where a raised exception kills the whole process (the relays too)
+# with no console to show it. So no import-time step may raise on a path the
+# OS refuses: each refusal is appended here (fixed text, the error TYPE and a
+# file NAME only, never a machine path) and logged once logging is up.
+IMPORT_PROBLEMS: list[str] = []
+
+
+def _log_handlers() -> list[logging.Handler]:
+    """The root handlers for this process: stdout (when there is one) + the log file.
+
+    pythonw with no redirected handle leaves ``sys.stdout`` None, and a
+    StreamHandler built on it raises into handleError on every record, so it
+    is skipped. A log file the OS refuses (a missing directory, a directory
+    where the file should be, a denied path) is not fatal: the server logs
+    without a file and says why.
+    """
+    handlers: list[logging.Handler] = []
+    if sys.stdout is not None:
+        handlers.append(logging.StreamHandler(sys.stdout))
+    target = _log_target()
+    try:
+        handlers.append(LFFileHandler(str(target), encoding="utf-8"))
+    except OSError as exc:
+        source = LOG_PATH_ENV if target != _LOG_PATH else "default"
+        IMPORT_PROBLEMS.append(
+            f"log file {target.name!r} ({source}) could not be opened "
+            f"({type(exc).__name__}); logging without a file")
+    return handlers
+
+
+def _configure_logging() -> None:
+    """``basicConfig`` with ``_log_handlers()``, only on an unconfigured root.
+
+    basicConfig ignores its handlers when the root logger already has some,
+    and building them first would still open (create and hold) the log file
+    for a handler that is never attached. An importer that configured logging
+    itself keeps its own setup untouched.
+    """
+    if logging.getLogger().handlers:
+        return
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        handlers=_log_handlers(),
+    )
+
+
+_configure_logging()
 log = logging.getLogger("moon_vision")
 
 # -- Constants --------------------------------------------------------------
@@ -74,7 +117,18 @@ def _sync_target() -> Path:
 
 
 SYNC_DIR     = _sync_target()
-SYNC_DIR.mkdir(parents=True, exist_ok=True)
+try:
+    SYNC_DIR.mkdir(parents=True, exist_ok=True)
+except OSError as _exc:
+    # S144-T-1566: a path held by a file, or one the OS refuses. The /sync
+    # routes (vision_server/_http.py) already turn a missing inbox into a
+    # per-request OSError, so the relays keep serving.
+    IMPORT_PROBLEMS.append(
+        f"sync inbox {SYNC_DIR.name!r} could not be created "
+        f"({type(_exc).__name__}); /sync routes will fail until it exists")
+    del _exc
+for _problem in IMPORT_PROBLEMS:
+    log.warning("vision config: %s", _problem)
 _START_TIME  = time.monotonic()
 
 
@@ -101,14 +155,29 @@ _client = None
 _client_lock = threading.Lock()
 
 
+class NoApiKeyError(RuntimeError):
+    """No usable Anthropic key: no client is built (fixed text, never a key)."""
+
+
 def _get_client():
+    """The shared Anthropic client, built once on first use.
+
+    S144-T-1569: without a usable key it raises ``NoApiKeyError`` and caches
+    NOTHING, so the next call reads the key again. It used to build
+    ``Anthropic(api_key="")`` and cache it, and that dead client (every
+    request a TypeError) outlived a key that appeared later. Callers already
+    treat a raise as a failed call (``main`` warm-up, the /vision and /coach
+    handlers through the HTTP 500 net).
+    """
     global _client, _API_KEY
     if _client is None:
         with _client_lock:
             if _client is None:
-                import anthropic
                 if not _API_KEY:
                     _API_KEY = _load_key()
+                if not _API_KEY:
+                    raise NoApiKeyError("no usable Anthropic API key")
+                import anthropic
                 _client = anthropic.Anthropic(api_key=_API_KEY, base_url="https://api.anthropic.com")
     return _client
 
