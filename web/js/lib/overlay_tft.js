@@ -207,18 +207,22 @@ export function parseBoardStr(s) {
 
 // The structured board ([{name, star, items}] - tft_standalone._board, served
 // as liveclient.board and copied to coach.tft_board by the S134 P0-F
-// board-panel slice) wins over board_str.
+// board-panel slice) wins over board_str. S144-U-451: read row by row, as the
+// dashboard does (_amTftBoard) - a row that is not a plain object with a
+// printable name is skipped, never the whole board; the first source that
+// yields a unit wins, else board_str (as for an empty list). No row cap: a
+// board past BOARD_SLOTS paints the "+N more" slot (S144-U-389).
 function _boardUnits(lc, c) {
   for (const b of [lc.board, c.tft_board]) {
-    if (Array.isArray(b) && b.length && b.every((u) => u && typeof u === "object")) {
-      const units = [];
-      for (const u of b) {
-        const name = displayUnitName(u.name);
-        if (!name) continue;
-        units.push({ name, star: Math.min(intIn(u.star, 1, 4) || 1, 3) });
-      }
-      return units;
+    if (!Array.isArray(b)) continue;
+    const units = [];
+    for (const u of b) {
+      if (!u || typeof u !== "object" || Array.isArray(u)) continue;
+      const name = displayUnitName(u.name);
+      if (!name) continue;
+      units.push({ name, star: Math.min(intIn(u.star, 1, 4) || 1, 3) });
     }
+    if (units.length) return units;
   }
   return parseBoardStr(typeof lc.board_str === "string" ? lc.board_str : c.board_str);
 }

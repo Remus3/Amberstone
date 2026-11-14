@@ -45,7 +45,7 @@ b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/ove
 
 98befc8fca582cc6bcd506e23ee8d7d58db2c06dfaf997872bc5047baf5125fa  web/js/lib/overlay_settings.js
 
-90d689b33fb473d8847a1616253a8b3d8e0733b7310b4f64ec91bb14e43c95f8  web/js/lib/overlay_tft.js
+6a5ba457a0bd743edbd42abcc8e6093224d8e88cc998c8093b802056a97e3f3a  web/js/lib/overlay_tft.js
 
 5ab14e0d33220546c7cc321195fe92e34cb125307a0db22f2c659030f5c93469  web/js/lib/overlay_tooltip.js
 
