@@ -5,9 +5,10 @@ Per-key notes and history for `ops/loop/config.json`, moved out of the JSON on
 comments, so the notes had been stored as `_`-prefixed string keys - about 13 KB
 of the 19 KB file, loaded by every reader of the loop config and read by no
 consumer: every consumer reads its keys by exact name (`ops/loop/loop_controller.py`,
-`ops/loop/adjudicator.py`, `ops/loop/run_lane.ps1`, `tools/inbox_responder_runner.py`,
-`tools/inbox_responder_spawn.py`, `dashboard/routes_loop_monitor.py`,
-`dashboard/routes_loop_status.py`). The config now holds values plus one short
+`ops/loop/adjudicator.py`, `ops/loop/run_lane.ps1`, `ops/loop/launch_loop.ps1`,
+`tools/inbox_responder_runner.py`, `tools/inbox_responder_spawn.py`,
+`dashboard/routes_loop_monitor.py`, `dashboard/routes_loop_status.py`). The
+config now holds values plus one short
 `_notes` pointer to this file.
 
 Rules:
