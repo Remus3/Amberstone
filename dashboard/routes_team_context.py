@@ -713,7 +713,14 @@ def _default_dispatch_fanout(allies: list, enemies: list, queue_id: int) -> None
         )
         _WORKER = t
         _WORKER_SETTLED = False
-    t.start()
+        # Start inside the lock (S144-R-32 (a1)): a created but unstarted
+        # thread is not alive, so a second POST landing between the
+        # publish above and a start outside the lock passed the guard and
+        # spawned a second fan-out. start() returns once the thread is
+        # running; the worker takes _LOCK only after that, so no deadlock.
+        # A start that raises leaves an unstarted (not alive) _WORKER, so
+        # the next POST dispatches normally.
+        t.start()
 
 
 # Pluggable dispatcher - tests replace this to assert call shape without
