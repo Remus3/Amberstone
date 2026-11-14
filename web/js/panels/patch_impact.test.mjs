@@ -278,10 +278,13 @@ test("patchImpactHtml: champion names are escaped", () => {
   assert.match(html, /&lt;img/);
 });
 
-test("_signature: changes when a champion's change count moves", () => {
+// S144-U-422: the key is the painted card, and change_count is painted
+// nowhere; a moved change list (which moves change_count with it) repaints.
+test("_signature: changes when a champion's change list moves", () => {
   const a = _signature(PAYLOAD);
-  const b = _signature({ ...PAYLOAD,
-    champions: [{ ...JINX, change_count: 5 }, QUIET] });
+  const b = _signature({ ...PAYLOAD, champions: [{ ...JINX, change_count: 5,
+    build_changes: [...JINX.build_changes,
+      { archetype: "crit", old: ["3031"], new: ["3094"] }] }, QUIET] });
   assert.notStrictEqual(a, b);
 });
 
@@ -292,4 +295,140 @@ test("_signature: is stable across identical payloads (repaint dedup)", () => {
 test("_signature: changes when the patch pair moves", () => {
   assert.notStrictEqual(
     _signature(PAYLOAD), _signature({ ...PAYLOAD, new_patch: "16.15.1" }));
+});
+
+// S144-U-422: every payload value goes through one reader, so a value that
+// is not a number or not text paints no NaN, no "[object Object]", no
+// wrapped count and no markup, and a null row never takes the card down.
+const OBJ = { a: 1 };
+
+test("_champRow: a junk win rate is the dash, never NaN or a false number", () => {
+  for (const wr of ["abc", "", true, [5], OBJ, 1e400]) {
+    const html = _champRow({ ...QUIET, winrate: wr });
+    assert.match(html, /pi-wr pi-dim" aria-hidden="true">-</, String(wr));
+    assert.match(html, /win rate not available/, String(wr));
+    assert.doesNotMatch(html, /NaN|1%|0%|5%|Infinity/, String(wr));
+  }
+  assert.match(_champRow({ ...QUIET, winrate: "71.4" }), />71%</);
+});
+
+test("_champRow: a junk games count paints the dash, never 0 / -3 / a wrapped int", () => {
+  for (const g of ["abc", -3, 1e10 * 1e300, OBJ, null, true]) {
+    const html = _champRow({ ...QUIET, games: g });
+    assert.match(html, /<span class="pi-games">-<\/span>/, String(g));
+    assert.match(html, /Tristana, games not available,/, String(g));
+    assert.doesNotMatch(html, /0g|-3g|1g|1410065408/, String(g));
+  }
+  const big = _champRow({ ...QUIET, games: 1e10 });
+  assert.match(big, />10000000000g</);
+  assert.doesNotMatch(big, /1410065408/);
+  assert.match(_champRow({ ...QUIET, games: "12" }), />12g</);
+});
+
+test("_champRow: a junk play share leaves the tooltip and the words out", () => {
+  for (const s of ["abc", "", true, OBJ, -4, 140]) {
+    const html = _champRow({ ...QUIET, play_share: s });
+    assert.doesNotMatch(html, /of your games this mode/, String(s));
+  }
+});
+
+test("_champRow: a name that is not text is the dash / unknown champion", () => {
+  const html = _champRow({ ...QUIET, name: OBJ, champion: ["x"] });
+  assert.doesNotMatch(html, /object Object|>x</);
+  assert.match(html, /unknown champion, 61 games/);
+  assert.match(html, /<div class="pi-champ" aria-hidden="true"[^>]*>-<span/);
+  const fallback = _champRow({ ...QUIET, name: OBJ, champion: "Tristana" });
+  assert.match(fallback, /Tristana, 61 games/);
+});
+
+test("_chips: junk change rows and fields never throw or say undefined / null", () => {
+  const out = _chips({
+    champion_changes: [null, { field: OBJ, old: OBJ, new: NaN }],
+    ability_changes: [{ key: null, field: "cooldown", old: 1, new: 2 }],
+    build_changes: "abc",
+    item_changes: [{ name: OBJ, fields: "ad" }, 7],
+  });
+  assert.doesNotMatch(out, /undefined|null|object Object|NaN/);
+  assert.match(out, /2 stat</);
+  assert.match(out, /title="cooldown: 1 -&gt; 2"/);
+  assert.doesNotMatch(out, /build/);
+  assert.match(out, /unknown item: stats/);
+  assert.match(out, /2 item</);
+});
+
+test("_fmtVal / _sayVal: an object or NaN is not a value; one item is singular", () => {
+  assert.strictEqual(_fmtVal(OBJ), "-");
+  assert.strictEqual(_fmtVal(NaN), "-");
+  assert.strictEqual(_fmtVal(["a"]), "1 item");
+  assert.strictEqual(_sayVal(OBJ), "not available");
+  assert.strictEqual(_sayVal(NaN), "not available");
+  assert.strictEqual(_sayField(OBJ), "value");
+});
+
+test("_rowWords / _detailLines: a list that is not an array counts nothing", () => {
+  const c = { ...QUIET, champion_changes: "abc", item_changes: { length: 2 } };
+  assert.match(_rowWords(c, "71%"), /no changes$/);
+  assert.deepStrictEqual(_detailLines(c), []);
+  const lines = _detailLines({ ...QUIET,
+    ability_changes: [{ key: OBJ, field: "cooldown", old: 1, new: 2 }],
+    item_changes: [{ name: OBJ, fields: [{ field: OBJ }, null] }] });
+  assert.deepStrictEqual(lines, [
+    "ability: cooldown from 1 to 2",
+    "item: unknown item, value, value changed",
+  ]);
+});
+
+test("patchImpactHtml: a null or non-object champion row is skipped, never thrown", () => {
+  const html = patchImpactHtml({ ...PAYLOAD, champions: [null, 5, "x", JINX] });
+  assert.strictEqual((html.match(/class="pi-row"/g) || []).length, 1);
+  assert.match(html, /Jinx/);
+  const none = patchImpactHtml({ ...PAYLOAD, champions: "abc" });
+  assert.match(none, /No played champion has enough games yet/);
+  assert.doesNotMatch(none, /pi-row/);
+});
+
+test("patchImpactHtml: junk caption counts and mode never paint 0, a wrapped int or markup", () => {
+  const html = patchImpactHtml({ ...PAYLOAD, n_matches: "<b>9</b>",
+    changed_items: 1e10 * 1e300, mode: OBJ });
+  assert.doesNotMatch(html, /<b>|object Object|NaN|Infinity| 0 /);
+  assert.match(html, /your own matches\./);
+  assert.match(html, /Patch-wide item changes count here only when they are in your build orders\./);
+  const wrap = patchImpactHtml({ ...PAYLOAD, n_matches: 1e10 });
+  assert.match(wrap, /your own 10000000000 aram matches/);
+  const one = patchImpactHtml({ ...PAYLOAD, n_matches: 1, changed_items: 1 });
+  assert.match(one, /your own 1 aram match\./);
+  assert.match(one, /1 item changed patch-wide/);
+  const str = patchImpactHtml({ ...PAYLOAD, n_matches: "2044" });
+  assert.match(str, /your own 2044 aram matches/);
+});
+
+test("patchImpactHtml: a junk patch or reason paints no object text", () => {
+  const head = _head({ new_patch: OBJ, old_patch: ["16.1"] });
+  assert.doesNotMatch(head, /object Object|16\.1/);
+  assert.strictEqual((head.match(/not available/g) || []).length, 2);
+  const why = patchImpactHtml({ ...PAYLOAD, champions: [], reason: OBJ });
+  assert.doesNotMatch(why, /object Object/);
+  assert.match(why, /until the corpus clears/);
+});
+
+test("patchImpactHtml: one remaining champion is singular", () => {
+  const many = Array.from({ length: _MAX_ROWS + 1 }, (_v, i) =>
+    ({ ...QUIET, champion_id: i, name: `Champ${i}` }));
+  assert.match(patchImpactHtml({ ...PAYLOAD, champions: many }),
+    /\+ 1 more champion not shown/);
+});
+
+test("_signature: a refetch that changes only a painted value repaints", () => {
+  const base = _signature(PAYLOAD);
+  for (const p of [
+    { ...PAYLOAD, champions: [{ ...JINX, winrate: 40 }, QUIET] },
+    { ...PAYLOAD, champions: [{ ...JINX, name: "Jinx2" }, QUIET] },
+    { ...PAYLOAD, champions: [{ ...JINX, play_share: 9 }, QUIET] },
+    { ...PAYLOAD, mode: "sr" },
+    { ...PAYLOAD, changed_items: 9 },
+    { ...PAYLOAD, champions: [{ ...JINX,
+      champion_changes: [{ field: "stats.armor", old: 30, new: 31 }] }, QUIET] },
+  ]) {
+    assert.notStrictEqual(_signature(p), base);
+  }
 });

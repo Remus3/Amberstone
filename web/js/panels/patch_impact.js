@@ -43,19 +43,71 @@ function _esc(s) {
   return escHtml(s);
 }
 
-// A change value may be a number, a string, a list (build order), or null.
-function _fmtVal(v) {
-  if (v == null) return '-';
-  if (Array.isArray(v)) return `${v.length} items`;
-  return String(v);
+// S144-U-422: one reader per payload value (the champ_benchmarks.js U-421
+// pattern), so a value that is not a number or not text paints no NaN, no
+// "[object Object]", no false 0 / 1 (Number("") / Number(true)) and no
+// count wrapped by "| 0" (1e10 read 1410065408).
+// _finite: a finite number or a numeric string, else null. _count: a number
+// >= 0, rounded down, else null. _text: a non-empty string, else null.
+// _patch: a patch label, a non-empty string or a finite number, else null.
+// _list: an array, else empty (a string or an object has no rows).
+function _finite(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
 }
 
-// A missing winrate is dim, never "bad" - Number(null) is 0, so the null check
-// has to come before the numeric one or an absent value reads as a 0% champion.
+function _count(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0) ? Math.floor(x) : null;
+}
+
+function _text(v) {
+  return (typeof v === 'string' && v.trim() !== '') ? v : null;
+}
+
+function _patch(v) {
+  if (typeof v === 'number') return isFinite(v) ? String(v) : null;
+  return _text(v);
+}
+
+function _list(v) {
+  return Array.isArray(v) ? v : [];
+}
+
+function _isRow(r) {
+  return !!r && typeof r === 'object' && !Array.isArray(r);
+}
+
+// A change row as an object; a null or scalar row reads as an empty one.
+function _obj(r) {
+  return _isRow(r) ? r : {};
+}
+
+// The champion's painted / spoken name, or null.
+function _who(c) {
+  return _text(c.name) || _text(c.champion);
+}
+
+// A change value may be a number, a string, a list (build order), or null.
+// Anything else (an object, NaN) is not a value and paints the "-".
+function _fmtVal(v) {
+  if (v == null) return '-';
+  if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? '' : 's'}`;
+  if (typeof v === 'number') return isFinite(v) ? String(v) : '-';
+  if (typeof v === 'string' || typeof v === 'boolean') return String(v);
+  return '-';
+}
+
+// A missing winrate is dim, never "bad" - Number(null) is 0, so the reader
+// has to refuse null / "" / true before the threshold, or an absent value
+// reads as a 0% (or 1%) champion.
 function _wrClass(wr) {
-  if (wr == null) return 'pi-dim';
-  const w = Number(wr);
-  if (!isFinite(w)) return 'pi-dim';
+  const w = _finite(wr);
+  if (w === null) return 'pi-dim';
   return w >= 50 ? 'pi-good' : 'pi-bad';
 }
 
@@ -71,25 +123,31 @@ function _tip(lines) {
 // these say better or worse, only that the section moved.
 function _chips(c) {
   const out = [];
-  const stat = c.champion_changes || [];
+  // S144-U-422: a junk row reads as an empty one and a junk key / field /
+  // name as its fallback word, never "undefined", "null" or object text.
+  const field = (r) => _text(r.field) || 'value';
+  const stat = _list(c.champion_changes).map(_obj);
   if (stat.length) {
     out.push(['stat', stat.length, _tip(stat.map(
-      (r) => `${r.field}: ${_fmtVal(r.old)} -> ${_fmtVal(r.new)}`))]);
+      (r) => `${field(r)}: ${_fmtVal(r.old)} -> ${_fmtVal(r.new)}`))]);
   }
-  const abil = c.ability_changes || [];
+  const abil = _list(c.ability_changes).map(_obj);
   if (abil.length) {
     out.push(['ability', abil.length, _tip(abil.map(
-      (r) => `${r.key} ${r.field}: ${_fmtVal(r.old)} -> ${_fmtVal(r.new)}`))]);
+      (r) => `${_text(r.key) ? `${r.key} ` : ''}${field(r)}: ` +
+        `${_fmtVal(r.old)} -> ${_fmtVal(r.new)}`))]);
   }
-  const build = c.build_changes || [];
+  const build = _list(c.build_changes).map(_obj);
   if (build.length) {
     out.push(['build', build.length, _tip(build.map(
-      (r) => `${r.archetype}: ${_fmtVal(r.old)} -> ${_fmtVal(r.new)}`))]);
+      (r) => `${_text(r.archetype) || 'build'}: ` +
+        `${_fmtVal(r.old)} -> ${_fmtVal(r.new)}`))]);
   }
-  const items = c.item_changes || [];
+  const items = _list(c.item_changes).map(_obj);
   if (items.length) {
     out.push(['item', items.length, _tip(items.map(
-      (r) => `${r.name}: ${(r.fields || []).map((f) => f.field).join(', ')}`))]);
+      (r) => `${_text(r.name) || 'unknown item'}: ` +
+        `${_list(r.fields).map((f) => field(_obj(f))).join(', ') || 'stats'}`))]);
   }
   return out.map(([kind, n, tip]) =>
     `<span class="pi-chip pi-${kind}" title="${_esc(tip)}">` +
@@ -113,11 +171,13 @@ function _plural(n, word) {
 
 // S144-U-402: the play share in words, the same words the champion cell's
 // title= tooltip shows ("4% of your games this mode"); null when absent or
-// not a finite number (then the run leaves it out).
+// not a finite number (then the run leaves it out). S144-U-422: "" and
+// true are not a share (Number() read them 0 and 1), and a share is a
+// percent, so one outside 0..100 is left out too.
 function _shareWords(c) {
-  if (c.play_share == null) return null;
-  const n = Number(c.play_share);
-  return isFinite(n) ? `${n}% of your games this mode` : null;
+  const n = _finite(c.play_share);
+  return (n !== null && n >= 0 && n <= 100)
+    ? `${n}% of your games this mode` : null;
 }
 
 // The row as ONE spoken run: "Jinx, 81 games, 4% of your games this mode,
@@ -129,12 +189,14 @@ function _rowWords(c, wrShown) {
   const sections = [
     ['stat', c.champion_changes], ['ability', c.ability_changes],
     ['build', c.build_changes], ['item', c.item_changes],
-  ].filter(([, rows]) => rows && rows.length)
+  ].map(([kind, rows]) => [kind, _list(rows)])
+    .filter(([, rows]) => rows.length)
     .map(([kind, rows]) => _plural(rows.length, `${kind} change`));
   const share = _shareWords(c);
+  const games = _count(c.games);
   return [
-    c.name || c.champion || 'unknown champion',
-    _plural(c.games | 0, 'game'),
+    _who(c) || 'unknown champion',
+    games !== null ? _plural(games, 'game') : 'games not available',
     ...(share ? [share] : []),
     wrShown != null ? `${wrShown} win rate` : 'win rate not available',
     sections.length ? sections.join(', ') : 'no changes',
@@ -153,13 +215,17 @@ function _sayVal(v) {
     }
     return _plural(v.length, 'item');
   }
-  return String(v);
+  if (typeof v === 'number') return isFinite(v) ? String(v) : 'not available';
+  if (typeof v === 'string' || typeof v === 'boolean') return String(v);
+  return 'not available';
 }
 
 // A diff field key in words: "stats.attackdamage" -> "stats attackdamage",
-// "base_damage" -> "base damage" (a screen reader says "." as "dot").
+// "base_damage" -> "base damage" (a screen reader says "." as "dot"). A key
+// that is not text or a number is "value", never "[object Object]".
 function _sayField(f) {
-  return String(f == null ? '' : f).replace(/[._]+/g, ' ').trim() || 'value';
+  const t = (typeof f === 'string' || typeof f === 'number') ? String(f) : '';
+  return t.replace(/[._]+/g, ' ').trim() || 'value';
 }
 
 // S144-U-402: the per-section change detail the chips carry in title= only,
@@ -172,18 +238,18 @@ function _detailLines(c) {
     ['stat', c.champion_changes,
       (r) => `${_sayField(r.field)} from ${_sayVal(r.old)} to ${_sayVal(r.new)}`],
     ['ability', c.ability_changes,
-      (r) => `${r.key == null ? '' : `${r.key} `}${_sayField(r.field)} ` +
+      (r) => `${_text(r.key) ? `${r.key} ` : ''}${_sayField(r.field)} ` +
         `from ${_sayVal(r.old)} to ${_sayVal(r.new)}`],
     ['build', c.build_changes,
       (r) => `${_sayField(r.archetype)} from ${_sayVal(r.old)} to ${_sayVal(r.new)}`],
     ['item', c.item_changes,
-      (r) => `${r.name || 'unknown item'}, ` +
-        `${(r.fields || []).map((f) => _sayField(f.field)).join(', ') || 'stats'} changed`],
+      (r) => `${_text(r.name) || 'unknown item'}, ` +
+        `${_list(r.fields).map((f) => _sayField(_obj(f).field)).join(', ') || 'stats'} changed`],
   ];
   const out = [];
   sections.forEach(([kind, rows, say]) => {
     if (!Array.isArray(rows) || !rows.length) return;
-    rows.slice(0, _MAX_TIP).forEach((r) => out.push(`${kind}: ${say(r || {})}`));
+    rows.slice(0, _MAX_TIP).forEach((r) => out.push(`${kind}: ${say(_obj(r))}`));
     if (rows.length > _MAX_TIP) {
       out.push(`and ${_plural(rows.length - _MAX_TIP, `more ${kind} change`)}`);
     }
@@ -196,7 +262,7 @@ function _detailLines(c) {
 function _detailList(c) {
   const lines = _detailLines(c);
   if (!lines.length) return '';
-  const who = c.name || c.champion || 'unknown champion';
+  const who = _who(c) || 'unknown champion';
   return `<ul class="pi-sr pi-detail" role="list" ` +
     `aria-label="${_esc(`What changed for ${who}`)}">` +
     lines.map((l) => `<li>${_esc(l)}</li>`).join('') + '</ul>';
@@ -205,10 +271,15 @@ function _detailList(c) {
 function _champRow(c) {
   const chips = _chips(c);
   const cell = chips || '<span class="pi-none">-</span>';
-  const wrShown = c.winrate != null ? `${Number(c.winrate).toFixed(0)}%` : null;
+  // S144-U-422: a junk win rate is the dim "-" (was "NaN%", or "1%" for
+  // true); a junk games count paints "-" (was "0g" / "-3g" / a wrapped
+  // int); the tooltip shows the share only when the run can say it.
+  const w = _finite(c.winrate);
+  const wrShown = w !== null ? `${w.toFixed(0)}%` : null;
   const wr = wrShown != null ? wrShown : '-';
-  const share = c.play_share != null
-    ? ` title="${_esc(`${c.play_share}% of your games this mode`)}"` : '';
+  const shareWords = _shareWords(c);
+  const share = shareWords ? ` title="${_esc(shareWords)}"` : '';
+  const games = _count(c.games);
   // The painted cells (name + "81g" | "65%" | chips or the "-" sentinel)
   // stay drawn but aria-hidden; the hidden run above speaks them, and the
   // hidden detail list (S144-U-402) speaks what the chip tooltips hold.
@@ -217,8 +288,8 @@ function _champRow(c) {
       _sr(_rowWords(c, wrShown)) +
       _detailList(c) +
       `<div class="pi-champ" aria-hidden="true"${share}>` +
-        `${_esc(c.name || c.champion || '-')}` +
-        `<span class="pi-games">${c.games | 0}g</span></div>` +
+        `${_esc(_who(c) || '-')}` +
+        `<span class="pi-games">${games !== null ? `${games}g` : '-'}</span></div>` +
       `<div class="pi-wr ${_wrClass(c.winrate)}" aria-hidden="true">${wr}</div>` +
       `<div class="pi-chips" aria-hidden="true">${cell}</div>` +
     `</div>`
@@ -226,8 +297,10 @@ function _champRow(c) {
 }
 
 function _head(payload) {
-  const to = payload.new_patch ? _esc(payload.new_patch) : _dash();
-  const from = payload.old_patch ? _esc(payload.old_patch) : _dash();
+  const toP = _patch(payload.new_patch);
+  const fromP = _patch(payload.old_patch);
+  const to = toP ? _esc(toP) : _dash();
+  const from = fromP ? _esc(fromP) : _dash();
   return `<div class="session-card-head">PATCH ${to}` +
     `<span class="pi-from">from ${from}</span></div>`;
 }
@@ -237,10 +310,14 @@ function patchImpactHtml(payload) {
     return '<div class="session-card-head">PATCH</div>' +
       '<div class="pi-empty">Patch impact unavailable.</div>';
   }
-  const champs = payload.champions || [];
+  // S144-U-422: a null or non-object row carries nothing to paint and is
+  // skipped (it used to throw, and the card read "unavailable"); a
+  // champions value that is not a list is the empty state.
+  const champs = _list(payload.champions).filter(_isRow);
   if (!champs.length) {
-    const why = payload.reason
-      ? ` (${_esc(payload.reason)})`
+    const reason = _text(payload.reason);
+    const why = reason
+      ? ` (${_esc(reason)})`
       : ` - <span aria-hidden="true">"-"</span>${_sr('not available')} ` +
         'until the corpus clears.';
     return _head(payload) +
@@ -249,27 +326,40 @@ function patchImpactHtml(payload) {
   const shown = champs.slice(0, _MAX_ROWS);
   const rows = shown.map(_champRow).join('');
   const more = champs.length > shown.length
-    ? `<div class="pi-more">+ ${champs.length - shown.length} more champions ` +
-      `not shown</div>` : '';
+    ? `<div class="pi-more">+ ${_plural(champs.length - shown.length,
+      'more champion')} not shown</div>` : '';
+  // S144-U-422: an unreadable count or mode is left out of the caption
+  // instead of painted "0", wrapped (1e10 read 1410065408) or written as
+  // markup / object text; a count of one is singular.
+  const n = _count(payload.n_matches);
+  const mode = _text(payload.mode);
+  const corpus = [n !== null ? String(n) : null, mode ? _esc(mode) : null,
+    n === 1 ? 'match' : 'matches'].filter(Boolean).join(' ');
+  const ci = _count(payload.changed_items);
+  const changed = ci !== null
+    ? `${_plural(ci, 'item')} changed patch-wide; only the ones in your ` +
+      'build orders count here.'
+    : 'Patch-wide item changes count here only when they are in your ' +
+      'build orders.';
   return (
     _head(payload) +
     `<div class="pi-rows" role="list" aria-label="Changes for your champions">` +
     `${rows}</div>${more}` +
     // S144-U-402: the painted "x" is said "crossed with", not the letter.
     `<div class="pi-caption">Snapshot diff <span aria-hidden="true">x</span>` +
-    `${_sr('crossed with')} your own ` +
-    `${payload.n_matches | 0} ${_esc(payload.mode || '')} matches. ` +
-    `${payload.changed_items | 0} items changed patch-wide; only the ones in ` +
-    `your build orders count here. Descriptive - it says what moved, not ` +
+    `${_sr('crossed with')} your own ${corpus}. ${changed} ` +
+    `Descriptive - it says what moved, not ` +
     `whether the champion got better.</div>`
   );
 }
 
+// S144-U-422: the repaint key is what the card paints and speaks, so a
+// refetch that changes only a win rate, a name, a play share, the mode, a
+// count or a change line repaints instead of leaving the stale value on
+// screen (the old key read only champion_id, games and change_count; the
+// card paints change_count nowhere, the change lists themselves are keyed).
 function _signature(payload) {
-  if (!payload || payload.ok === false) return '_empty';
-  const s = (payload.champions || []).map(
-    (c) => `${c.champion_id}:${c.games | 0}:${c.change_count | 0}`).join(';');
-  return `${payload.old_patch}>${payload.new_patch}:${payload.n_matches | 0}:${s}`;
+  return patchImpactHtml(payload);
 }
 
 export function renderPatchImpact() {
