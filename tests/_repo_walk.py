@@ -26,8 +26,9 @@ Relative, never absolute
 Segment matching runs against the path RELATIVE to ``root``. Matching absolute
 parts is a live trap: when the checkout ITSELF lives under
 ``.claude/worktrees/<id>/`` every file has ``.claude`` in ``p.parts`` and the
-walker returns nothing - which reads exactly like a clean tree. The comment at
-``tests/test_target_state_caller_p1l4.py:198`` records that same trap.
+walker returns nothing - which reads exactly like a clean tree. The comment above the
+``_repo_walk.repo_files`` call in ``tests/test_target_state_caller_p1l4.py`` records
+that same trap.
 
 Empty is never clean
 --------------------
