@@ -828,6 +828,20 @@ function _ensureFetched(tab) {
   else _render(tab);
 }
 
+// S144-U-412: CHAMPS hydrates async (items_index.js, "rc:champs-ready"), and
+// the Skills rows and takeaway rail resolve their champion squares through
+// CHAMPS.byId at paint time. A Skills table painted before the index landed
+// stayed name-only until the user left the tab and came back. Repaint it once
+// the index lands - only when the table already holds rows, so the event
+// never fetches a tab the user has not opened; _render carries sort-header
+// focus across the rebuild.
+document.addEventListener('rc:champs-ready', () => {
+  const st = _ST.skills;
+  if (st.loaded && !st.inFlight && st.items && st.items.length) {
+    _render(_SKILLS_TAB);
+  }
+});
+
 // The five chart tabs (duration, snowball, bench, flow, opscore) are
 // self-contained panels, not sortable WPA tables - dispatch each to its own
 // module; the four table tabs flow through the shared table engine.
