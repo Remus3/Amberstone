@@ -4,6 +4,29 @@ Authored 2026-06-11 from the operator's overnight directive (verbatim intent, re
 This is the STANDING charter for the autonomous audit loop. Each cycle: read this file,
 read the synopsis for current phase state, execute the next bounded slice, log, hand off.
 
+## Status (re-read against the tree 2026-11-14; the sections below are the 2026-06-11 text, kept as written)
+
+This page is the record of ONE overnight directive, not a live rule set. Where it and `CLAUDE.md` disagree,
+`CLAUDE.md` wins. Read it with these corrections:
+
+- No loop config names it. Neither `ops/loop/config.json` nor any other `ops/loop/config*.json` carries it in a
+  `directive_suffix` today, so "config.json directive_suffix points HERE" (Loop mechanics) is no longer true; the
+  live suffix is in the config file the run was started with.
+- The adjudicator is Claude only. Every "Gemini" role (director, auditor, scope questions) is gone: the Gemini
+  backend and its failover were deleted 2026-08-01 (`docs/ADJUDICATOR_SWAP.md`). A scope question is settled by a
+  distinct adjudicator agent, not by a second vendor.
+- Authorization 1 (the frozen list is OPEN) is not a standing grant. `CLAUDE.md` "Frozen files" still requires
+  explicit approval for each of them, and a lane additionally needs an adjudicating agent that did not author the
+  change.
+- Authorization 2 (history may be modified, Share gist) is not standing either. A history rewrite runs only on
+  MAIN's ORDER through `fleet_rewrite.py`, and the TFT meta history is explicitly NOT rewritten (RM-846, MAIN
+  RULING 2026-10-25). The `Share/` package and its gist machinery were removed 2026-09-07 (commit `7c0ff1624`).
+- Push policy is no longer "push every cycle": `CLAUDE.md` "Push tier" allows one push at /done plus at most one
+  mid-session push per hour, and a headless lane commits locally and never pushes.
+- Authorization 5(b) stands as a fact, not as a finished sweep: there is one box (Legion, ADR-011), so "2-PC" and
+  "gamepc" name a retired topology. Tracked code and docs outside the archives still mention them, so a hit is stale
+  text to fix, never a second machine. The `RM-28` row in `ROADMAP.md` is the live state of the program, not this page.
+
 ## Mission
 
 An extremely professional, exacting, complete audit + refactor + optimization + cleanup of
