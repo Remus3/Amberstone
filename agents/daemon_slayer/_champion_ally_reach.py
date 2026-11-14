@@ -62,14 +62,41 @@ question this gate asks. An ally-shielding item does reach someone on both.
 from __future__ import annotations
 
 import json
-from functools import lru_cache
+import logging
+import re
 from pathlib import Path
 from typing import Optional
+
+_log = logging.getLogger(__name__)
 
 # Path convention mirrors ``hps.py`` / ``data_loader.py``: repo root resolved
 # from this file, patch resolved from the ``current.txt`` pointer.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_DATA_ROOT = _REPO_ROOT / "data" / "daemon_slayer"
+
+# A patch names exactly ONE directory under the data root (S144-T-1594). The
+# argument and the ``current.txt`` pointer were joined into the path
+# unvalidated, so ``"../x"``, ``"..\\x"`` or an absolute path read a file
+# outside ``data/daemon_slayer``. Every vendored dir (``16.22.1``) and every
+# name the tests use (``no-such-patch``) fits this shape; a separator, a drive
+# colon, whitespace, a NUL or a leading dot (so ``.`` / ``..``) does not.
+_PATCH_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+# Resolved patch -> folded champion set. Only SUCCESSFUL loads are cached
+# (S144-T-1592): the old ``lru_cache`` memoized the fail-soft EMPTY set, so one
+# transient failure (an empty pointer mid-rewrite, an abilities file not yet
+# vendored, a Windows sharing violation) held the gate False until a DS
+# restart. Keyed by the RESOLVED patch, not the argument (S144-T-1593): with
+# ``maxsize=1`` keyed on the argument, ``patch=None`` never saw a pointer
+# change and alternating ``None`` with the explicit patch re-parsed the 3 MB
+# abilities file on every call. Bounded by the vendored dirs, since only a
+# patch whose file loaded is ever stored.
+_index_cache: dict[str, frozenset[str]] = {}
+# Load-failure subjects already logged once; capped so a caller cycling
+# through junk patch names cannot grow it without bound.
+_warned_load_failures: set[str] = set()
+_WARNED_CAP = 64
+_EMPTY: frozenset[str] = frozenset()
 
 # Strict ally-facing token. Anything else ("allied turrets", "oathsworn ally",
 # "rakan") is deliberately NOT admitted, and admitting them would buy nothing:
@@ -155,31 +182,98 @@ def _norm_key(champion: object) -> str:
     return "".join(c for c in champion if c.isalnum()).lower()
 
 
-@lru_cache(maxsize=1)
+def _warn_load_failure(subject: str, exc_class: str) -> None:
+    """Log ONE warning per subject for a failed load.
+
+    Carries the subject (a validated patch name, or the fixed word for the
+    pointer) and the exception CLASS name only - never the exception text or
+    repr (an OSError's names the on-disk path) and never the pointer's raw
+    content (it may be a path).
+    """
+    if subject in _warned_load_failures or len(_warned_load_failures) >= _WARNED_CAP:
+        return
+    _warned_load_failures.add(subject)
+    _log.warning(
+        "ally-reach index for %s failed to load (%s); the team_blended ally "
+        "gate reads False until it loads",
+        subject,
+        exc_class,
+    )
+
+
+def _resolve_patch(patch: Optional[str]) -> Optional[str]:
+    """Return the validated patch name, or None when there is none to read.
+
+    ``None`` reads the ``current.txt`` pointer (stripped). An explicit patch is
+    taken verbatim. Either must be ONE plain path component (``_PATCH_RE``:
+    no separator, no drive colon, no leading dot, so never ``.`` or ``..``);
+    anything else names no snapshot and reads None.
+    """
+    from_pointer = patch is None
+    if from_pointer:
+        try:
+            patch = (_DEFAULT_DATA_ROOT / "current.txt").read_text(
+                encoding="utf-8"
+            ).strip()
+        except (OSError, ValueError) as exc:
+            _warn_load_failure("the current.txt pointer", type(exc).__name__)
+            return None
+    if not isinstance(patch, str) or _PATCH_RE.fullmatch(patch) is None:
+        if from_pointer:
+            _warn_load_failure("the current.txt pointer", "not a patch name")
+        return None
+    return patch
+
+
+def _clear_index_cache() -> None:
+    """Drop every cached index and re-arm the once-per-subject warning."""
+    _index_cache.clear()
+    _warned_load_failures.clear()
+
+
 def _ally_reach_index(patch: Optional[str] = None) -> frozenset[str]:
     """Build the folded-key set of champions whose kit reaches allies.
 
-    Fail-soft: any load or parse failure yields an EMPTY set, which makes every
-    gate call return False and the Term A seam inert - byte-identical, never a
-    crash. Cached; the underlying file is patch-static.
+    Fail-soft: a load or parse failure (an unreadable / missing / non-UTF-8 /
+    non-JSON / too-deep file, a non-object body, an unreadable or malformed
+    pointer, a patch that is not one plain path component) yields an EMPTY set,
+    which makes every gate call return False and the Term A seam inert. Only a
+    successful load is cached, keyed by the resolved patch, so a repaired file
+    or a moved pointer is picked up without a DS restart (S144-T-1592 /
+    S144-T-1593); a failure is logged once per patch, class name only. Any
+    OTHER exception is a programming error and is not swallowed.
+
+    ``_ally_reach_index.cache_clear()`` (the old ``lru_cache`` hook the tests
+    call) drops the cache and re-arms the warning.
     """
+    resolved = _resolve_patch(patch)
+    if resolved is None:
+        return _EMPTY
+    cached = _index_cache.get(resolved)
+    if cached is not None:
+        return cached
     try:
-        resolved = patch
-        if resolved is None:
-            resolved = (_DEFAULT_DATA_ROOT / "current.txt").read_text(
-                encoding="utf-8"
-            ).strip()
-        if not resolved:
-            return frozenset()
         raw = json.loads(
             (_DEFAULT_DATA_ROOT / resolved / "champion_abilities.json")
             .read_text(encoding="utf-8")
         )
-    except Exception:
-        return frozenset()
-    body = raw.get("data", raw) if isinstance(raw, dict) else {}
+    except (OSError, ValueError, RecursionError) as exc:
+        _warn_load_failure(f"patch {resolved}", type(exc).__name__)
+        return _EMPTY
+    body = raw.get("data", raw) if isinstance(raw, dict) else None
     if not isinstance(body, dict):
-        return frozenset()
+        _warn_load_failure(f"patch {resolved}", "no champion object")
+        return _EMPTY
+    index = _derive_index(body)
+    _index_cache[resolved] = index
+    return index
+
+
+_ally_reach_index.cache_clear = _clear_index_cache  # type: ignore[attr-defined]
+
+
+def _derive_index(body: dict) -> frozenset[str]:
+    """Fold the abilities body into the set of champions whose kit reaches allies."""
     reached: set[str] = set()
     for champion_id, spells in body.items():
         if champion_id in _ALLY_REACH_EXCLUDED or not isinstance(spells, dict):
