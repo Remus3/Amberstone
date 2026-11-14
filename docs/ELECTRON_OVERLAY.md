@@ -8,6 +8,20 @@ in-game product while development continues.
 This is topology-agnostic by design (see Principle 1). It does not depend on,
 and does not block, the Legion 1-PC consolidation (s169 option B).
 
+Status check (S144-P-965, 2026-11-14): sections 1-4 and 6-11 are the 2026-05-28
+design text and are left as authored; section 5 (the state machine) and its
+measured notes describe the shipped shell. Every `file:NNN` cite on this page
+had drifted (`overlay_state.js` and `main.js` have each grown by hundreds of
+lines), so they are cited by symbol now, and the in-game chord owner is the
+Win32 `WH_KEYBOARD_LL` hook in `tools/hotkey_listener.py`, not `RegisterHotKey`
+(its header records that RegisterHotKey accelerators are swallowed while League
+holds focus). The shell's window state persists in `rc-shell-state.json` under
+the Electron `userData` directory; the backend origin is not stored in the
+`config.json` that section 2 names (design-time text), the shell resolves it
+from the `RC_ORIGIN` environment variable, then the host-served origin, then
+that saved state. Pinned against the tree by
+`tests/test_electron_overlay_doc_claims_s144p965.py`.
+
 -------------------------------------------------------------------------------
 
 ## 1. Goal
@@ -34,7 +48,7 @@ Operator pain points this solves:
 
 The frontend is already origin-agnostic:
 - Every API call is relative: `fetch("/api/...")` (`web/js/main.js` throughout).
-- WebSocket derives host from the page: `location.hostname` (`web/js/main.js:128`).
+- WebSocket derives host from the page: `location.hostname` (`WS_HOST` in `web/js/main.js`).
 - Only DDragon image URLs are absolute, and those are the public CDN (correct).
 
 Therefore the backend origin is a single value the Electron shell decides at
@@ -99,7 +113,7 @@ the API for the client's origin (one header, see sec 6).
   full-screen-bounds over the primary monitor (the game monitor; pick by
   resolution per `reference_gamepc_monitor_index_volatility`, not index).
 - Loads `RC_ORIGIN/?overlay=1` - a compact panel subset, not the 1920 grid
-  (the viewport is hardcoded `width=1920` in `web/index.html:5`; the overlay
+  (the viewport is hardcoded `width=1920` in the `<meta name="viewport">` of `web/index.html`; the overlay
   needs its own layout - see sec 7).
 - Two interaction states:
   - PASSIVE: `setIgnoreMouseEvents(true, {forward:true})` - clicks pass through
@@ -161,23 +175,23 @@ Measured notes (these are the reasons the rows above read the way they do):
   LCU phase. RC pre-flips `mode_key` to the game mode during lobby / champ-select, so
   rows 2, 3 and 5 land on the companion because `liveGameFromState` is false (a
   missing / empty / null `liveclient` object), not because of any phase handling
-  (`overlay_state.js:87` `surfaceForMode(modeKey, inGame)` + `:111`
+  (`overlay_state.js` `surfaceForMode(modeKey, inGame)` +
   `liveGameFromState`). "in match" therefore means a game `mode_key` AND a
   non-empty `liveclient`; "post-game" is the same `mode_key` with `liveclient`
   gone. `GAME_MODES` also accepts a generic `game` alias beyond the five above.
-- **`show` never CREATES the companion.** `applySurface` (`main.js:982`) calls
+- **`show` never CREATES the companion.** `applySurface` (`main.js`) calls
   `showInactive()` on the existing window; a destroyed / never-built companion
   stays absent. That is what the old "show (if open)" cell meant.
 - **The in-match companion `hide` is the DEFAULT, not the only option.**
-  `keepCompanion` (`overlay_state.js:503`, default FALSE per operator
+  `keepCompanion` (`OVERLAY_SETTINGS_DEFAULTS` in `overlay_state.js`, default FALSE per operator
   2026-06-27) is an opt-in that keeps the dashboard shown BESIDE the HUD
-  (`windowActionsWithPolicy`, `overlay_state.js:293`). Flipping that default
+  (`windowActionsWithPolicy`, `overlay_state.js`). Flipping that default
   fails the contract test until this table is updated with it.
 - **`passive` = click-through.** `OVERLAY_DEFAULTS.clickThrough` is true
-  (`overlay_state.js:50`), so the HUD passes clicks to the game until the ACTIVE
+  (`overlay_state.js`), so the HUD passes clicks to the game until the ACTIVE
   hotkey flips it.
 - **There is no fade.** The old "fade out" cell was aspirational. Hiding either
-  surface is an immediate `BrowserWindow.hide()` (`main.js:994` / `:1011`);
+  surface is an immediate `BrowserWindow.hide()` (both branches of `applySurface` in `main.js`);
   `windowActions` only ever returns `show` / `hide`.
 - **Surface C is not an overlay state.** The old "hidden (or C panel)" cell
   conflated the deferred Pengu plugin (sec 4C, a separate process injecting into
@@ -194,14 +208,15 @@ Hotkeys override auto-behavior:
   the panel sets stopped gating visibility on 2026-06-28 (`web/css/overlay.css`
   section 4d). All it moves is which segment the `#ovset` selector lights.
 - `Alt+Shift+R` - reset the movable widget field to its default positions
-  (`OVERLAY_DEFAULTS.hotkeyReset`, `main.js:1234`)
+  (`OVERLAY_DEFAULTS.hotkeyReset`, registered in `main.js`)
 - `Ctrl+Shift+O` (in-game) - overlay content ON/OFF, the keyboard twin of the
   ON/OFF icon below. Acted on only while the in-game surface is up
   (`overlay_toggle.acceptsToggleInput`), because the Win32 hook also sees the
   chord out of a game, where VS Code / Chrome own it.
 - In-game vs out-of-game: the `Alt+Shift+*` binds use Electron `globalShortcut`,
   which does NOT deliver while League holds foreground focus. The `Ctrl+Shift+*`
-  binds are owned by the Win32 `tools/hotkey_listener.py` (RegisterHotKey), which
+  binds are owned by the Win32 `tools/hotkey_listener.py` (a `WH_KEYBOARD_LL`
+  low-level hook; RegisterHotKey accelerators are swallowed in game), which
   DOES deliver in-game; it stamps a signal file under `ops/runtime/` that the
   rc-shell main process polls (`startActiveToggleWatch` / `startPanelCycleWatch`).
   Every panel is reached from the launcher menu, not by a key. (The cycle key is B
