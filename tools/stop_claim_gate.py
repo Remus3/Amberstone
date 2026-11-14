@@ -4693,7 +4693,53 @@ def _readings(command, extra=False, top=False):
         broken = _brace_broken(text, trusted=top and text == command)
         if broken not in texts:
             texts.append(broken)
+    mode = _CALL_AMP.get()
+    if not extra or mode is False:
+        return texts
+    called = [amp for amp in (_call_amp_reading(text) for text in texts)
+              if amp not in texts]
+    if isinstance(mode, list):
+        if called:
+            mode.append("amp")
+        return texts
+    for amp in called:
+        if amp not in texts:
+            texts.append(amp)
     return texts
+
+
+# S144-Q-273: whether _readings (EXTRA only) adds, after every reading
+# before it, each reading with a PowerShell `&` call operator right after a
+# `(` blanked (_call_amp_reading). True adds it; False never (the readings
+# before S144-Q-273); while _bypass_targets computes the answer before
+# S144-Q-273 it holds a list instead: no reading is added, and "amp" is
+# appended when one would have been, so the walk with it runs only for a
+# command that has one.
+_CALL_AMP = contextvars.ContextVar("stop_claim_gate_call_amp", default=True)
+# An unquoted `&` (not `&&`, not a bash `&>` redirect) right after a `(` or
+# an `=`, spaces between: PowerShell's call operator (`if ($(& git ...))
+# { }`, `if (& git ...) { }`, `if ($($r = & git ...)) { }`).
+_CALL_AMP_AT = re.compile(r"[(=]\s*(&)(?![>&])")
+
+
+def _call_amp_reading(text):
+    """S144-Q-273: TEXT with each _CALL_AMP_AT `&` outside quotes blanked,
+    so _STATEMENT_BREAK does not split a PowerShell condition at its call
+    operator (`if ($(& git -C <rc> commit -n)) { x }` became ` if ($(` and
+    ` git -C <rc> commit -n)) { x }`, read by nothing). It is an extra
+    reading: the readings before it are still walked, so a bash `a & b` or
+    `a= & b` still splits there and keeps every count it made. Its cost is
+    an over-count only: after a `(` a bash `&` is a syntax error (nothing
+    runs), yet a bash script so written (`bash -c 'if ($(& git -C <rc>
+    commit -n)) ...'`) is counted, as PowerShell would run it."""
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    spots = [match.start(1) for match in _CALL_AMP_AT.finditer(masked)]
+    if not spots:
+        return text
+    chars = list(text)
+    for spot in spots:
+        chars[spot] = " "
+    return "".join(chars)
 
 
 # S144-Q-158: a `}` that closes a PowerShell block another block follows
@@ -5018,7 +5064,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     wrapped = _WRAPPED_HELD.get()
     brace = _BRACE_KEEP.get()
     flags = _SEED_FLAGS.get()
+    amp = _CALL_AMP.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           amp if isinstance(amp, bool) else "recording",
            mode if isinstance(mode, bool) else "recording",
            later if isinstance(later, bool) else "recording",
            held if isinstance(held, bool) else "recording",
@@ -5675,8 +5723,35 @@ def _bypass_targets(command, cwd):
     word and reads a held variable when none holds a git word (_SEED_FLAGS
     recording: the answer before S144-Q-277 exactly, then each target the
     walk with them places that it does not name yet: `F=-n; r=$(git -C
-    <rc> commit $F)`)."""
-    return _memo_scope(_bypass_targets_flagged, command, cwd)
+    <rc> commit $F)`).
+
+    S144-Q-273: the same one layer further out for a PowerShell `&` call
+    operator right after a `(` (_CALL_AMP recording: the answer before
+    S144-Q-273 exactly, then each target the walk with the call-operator
+    reading places that it does not name yet: `if ($(& git -C <rc> commit
+    -n)) { x }`)."""
+    return _memo_scope(_bypass_targets_amp, command, cwd)
+
+
+def _bypass_targets_amp(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-273 there)."""
+    if _CALL_AMP.get() is not True:
+        return _bypass_targets_flagged(command, cwd)
+    seen = []
+    token = _CALL_AMP.set(seen)
+    try:
+        base = _bypass_targets_flagged(command, cwd)
+    finally:
+        _CALL_AMP.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_flagged(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_flagged(command, cwd):
