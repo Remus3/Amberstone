@@ -38,6 +38,7 @@
 // arrows.
 
 import { resolveChampNames } from './cc_conditional_pressure.js';
+import { champDisplayName } from '../lib/items_index.js';
 
 const _DSP_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSP_INFLIGHT = Object.create(null);  // cacheKey -> the open request
@@ -281,7 +282,13 @@ export function renderDsProfile(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || "_dsp_default";
   const view = dsProfileView(payload);
-  const sig = _signature(view);
+  // S144-U-431: the header names the champion by its DDragon display name
+  // ("MonkeyKing" -> "Wukong"), the way the champ-select cards do
+  // (S144-U-318). The view keeps the slug (a key); the display name is read
+  // here and keys the repaint too, so a champion index that lands after the
+  // first paint replaces the slug.
+  const champName = view && view.champ ? champDisplayName(view.champ) : "";
+  const sig = `${_signature(view)}|${champName}`;
   // S144-U-427: renderDsProfileForChampSelect() and active_match.js
   // _amRenderDsCluster hide this card themselves, without a render() call.
   // Skip only when the card already shows what this payload paints, so the
@@ -299,7 +306,7 @@ export function renderDsProfile(blockEl, payload) {
   blockEl.innerHTML = (
     `<div class="dsp-head">`
     + `<span class="dsp-head-title">DS profile</span>`
-    + `<span class="dsp-head-sub">${_esc(view.champ)}</span>`
+    + `<span class="dsp-head-sub">${_esc(champName)}</span>`
     + `</div>`
     + view.rows.map(_axisRow).join("")
   );

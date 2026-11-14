@@ -26,6 +26,7 @@
 // null / empty points.
 
 import { resolveChampNames } from './cc_conditional_pressure.js';
+import { champDisplayName } from '../lib/items_index.js';
 
 const _DSW_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSW_INFLIGHT = Object.create(null);  // cacheKey -> the open request
@@ -243,8 +244,9 @@ function _polylinePoints(points, xFn, yFn) {
   return out.join(" ");
 }
 
-// HTML-escape the champion slug before it lands in the SVG <title> /
-// aria-label attribute. The slug is echoed back from the route; mirror the
+// HTML-escape the champion display name before it lands in the SVG <title> /
+// aria-label attribute. The slug is echoed back from the route and its
+// display name comes from the champion index ("Nunu & Willump"); mirror the
 // defensive escaping the sibling ds_profile.js applies to its champion name.
 function _esc(s) {
   return String(s == null ? "" : s)
@@ -260,7 +262,13 @@ export function renderDsSweep(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || "_dsw_default";
   const view = dsSweepView(payload);
-  const sig = _signature(view);
+  // S144-U-431: the tooltip names the champion by its DDragon display name
+  // ("MonkeyKing" -> "Wukong"), the way the champ-select cards do
+  // (S144-U-318). The view keeps the slug (a key); the display name is read
+  // here and keys the repaint too, so a champion index that lands after the
+  // first paint replaces the slug.
+  const champName = view && view.champ ? champDisplayName(view.champ) : "";
+  const sig = `${_signature(view)}|${champName}`;
   // S144-U-427: renderDsSweepForChampSelect() and active_match.js
   // _amRenderDsCluster hide this card themselves, without a render() call.
   // Skip only when the card already shows what this payload paints, so the
@@ -275,7 +283,7 @@ export function renderDsSweep(blockEl, payload) {
   }
   blockEl.hidden = false;
 
-  const { points, champ, axisName, xMin, xMax, firstDps, lastDps } = view;
+  const { points, axisName, xMin, xMax, firstDps, lastDps } = view;
 
   // Domains. X = swept-variable min..max from the kept points (ordered by
   // x). Y = 0..max DPS with a hair of headroom so the line does not clip the
@@ -300,7 +308,7 @@ export function renderDsSweep(blockEl, payload) {
   if (view.trend === "down") move = `${firstDps} down to ${lastDps}`;
   else if (view.trend === "up") move = `${firstDps} up to ${lastDps}`;
   else move = `flat at ${firstDps}`;
-  const who = champ ? `${_esc(champ)} DPS` : "DPS";
+  const who = champName ? `${_esc(champName)} DPS` : "DPS";
   const tip = `${who} vs ${axisName} ${range}: ${move}`;
 
   const svg = `
