@@ -85,6 +85,14 @@ let _ovdsDebounceTimer = null;
 // Latest envelope, so the debounced knob repaint re-renders with fresh
 // level/items instead of the ones captured when the strip was wired.
 const _OVDS_LAST = { p: null, ctx: null };
+// S144-U-438: the one repaint this pane hands the shared fetchDsKnobs. It
+// used to hand in a closure over the envelope of the tick that STARTED the
+// request, so an answer for an older build repainted the pane (and reset
+// _OVDS_LAST) with that build; one stable function also lets fetchDsKnobs
+// keep a single entry for this pane however many ticks ask while it is open.
+function _ovdsRepaint() {
+  renderOverlayDsControls(_OVDS_LAST.p || {}, _OVDS_LAST.ctx || {});
+}
 
 function _modeForCtx(mode) {
   return _OVDS_MODE_MAP[String(mode || "").toLowerCase()] || "SR";
@@ -554,9 +562,9 @@ export function renderOverlayDsControls(p, ctx) {
   const knobs = _knobsFor(champ);
 
   // Kick a (cached/deduped) fetch with the current knob state; the
-  // onLand re-render paints the rows when the response arrives.
-  fetchDsKnobs(champ, mode, items, knobs, level,
-    () => renderOverlayDsControls(p, ctx));
+  // onLand re-render paints the rows off the LATEST envelope when the
+  // response arrives (S144-U-438).
+  fetchDsKnobs(champ, mode, items, knobs, level, _ovdsRepaint);
   const payload = getCachedDsKnobs(champ, mode, items, knobs, level);
   const failed = dsKnobsFailed(champ, mode, items, knobs, level);
 

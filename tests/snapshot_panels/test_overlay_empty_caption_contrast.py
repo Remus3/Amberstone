@@ -39,13 +39,16 @@ _SHEET = "*, *::before, *::after { transition: none !important; }"
 # The surfaces measured, each (query, ready predicate, selectors read).
 # "ovds": the overlay-only fight-model pane under ?ui_mock=1. Its empty line
 # is the in-flight or the unrankable copy, so it is matched by class and its
-# string checked against the two overlay_ds_controls.js writes.
+# string checked against the overlay_ds_controls.js empty lines.
 # "dashboard" / "overlay": no mock and an empty state envelope, the screen
 # before the first tick. The call pane says "no in-game session", and the
 # static .am-empty placeholders (web/index.html) stay in the BUILD and MAP
 # panes; the overlay shell hides the MAP pane, so it shows the BUILD one only.
+# S144-U-438: the mock's generic {} answer lands as "fight model not
+# available" (KNOB_EMPTY_LINES.absent) once the pane is repainted on land.
 _OVDS_TEXTS = {"resolving fight model...",
-               "no items rank under this fight model"}
+               "no items rank under this fight model",
+               "fight model not available"}
 _EMPTY_EXPECT = {
     "dashboard": ["DS engine ranks", "Static mode map"],
     "overlay": ["DS engine ranks"],

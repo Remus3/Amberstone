@@ -56,6 +56,18 @@ const _DSK_DEBOUNCE_MS = 350;
 const _DSK_FAIL_TTL_MS = 30 * 1000;
 const _DSK_TIMEOUT_MS = 15 * 1000;
 
+// S144-U-438: who a settled request repaints. The in-flight slot used to
+// keep only the onLand of the FIRST caller for a key, so a second host
+// asking for the same key while it was open (the dashboard card and the
+// overlay pane share this fetch) was never repainted when it landed; and
+// renderDsKnobs handed in a closure over the cs of the render that STARTED
+// the request, so an answer for an older build repainted the card with
+// that build's rows over the current one. Now every distinct onLand handed
+// in while a key is open is called once on settle (a throwing one cannot
+// skip the rest), and each card hands in one stable repaint that reads its
+// LATEST cs (card -> { cs, repaint }).
+let _dskHosts = new WeakMap();
+
 // Per-champion operator knob state. Persists across re-renders so a state
 // tick does not wipe a knob the operator just set. null => use auto / no-cap
 // / no-reweight.
@@ -129,10 +141,18 @@ export function fetchDsKnobs(champ, mode, items, knobs, level, onLand) {
   const failedAt = _DSK_FAIL[key];
   const backingOff = typeof failedAt === "number"
                      && (now - failedAt) < _DSK_FAIL_TTL_MS;
-  if (fresh || backingOff || _DSK_INFLIGHT[key]) return;
+  const open = _DSK_INFLIGHT[key];
+  if (open) {
+    if (typeof onLand === "function" && !open.onLands.includes(onLand)) {
+      open.onLands.push(onLand);
+    }
+    return;
+  }
+  if (fresh || backingOff) return;
   const ctl = (typeof AbortController === "function")
     ? new AbortController() : null;
-  const req = { timer: null };
+  const req = { timer: null, onLands: [] };
+  if (typeof onLand === "function") req.onLands.push(onLand);
   _DSK_INFLIGHT[key] = req;
   // Runs once, for the request the in-flight slot still names.
   const settle = (data) => {
@@ -151,7 +171,17 @@ export function fetchDsKnobs(champ, mode, items, knobs, level, onLand) {
       // knobs, so its rows stay honest) and backs off.
       _DSK_FAIL[key] = Date.now();
     }
-    if (typeof onLand === "function") onLand();
+    // Every caller that asked while this request was open, once each; the
+    // first throw is re-raised only after the rest have repainted.
+    let thrown = null;
+    for (const fn of req.onLands) {
+      try {
+        fn();
+      } catch (e) {
+        if (thrown === null) thrown = e;
+      }
+    }
+    if (thrown !== null) throw thrown;
   };
   req.timer = setTimeout(() => {
     req.timer = null;
@@ -378,6 +408,15 @@ function _stripHtml(champ, knobs, resolved) {
 export function renderDsKnobs(blockEl, cs) {
   if (!blockEl) return;
   cs = cs || {};
+  // S144-U-438: remember this card's latest cs; its one repaint reads it.
+  let hostRec = _dskHosts.get(blockEl);
+  if (!hostRec) {
+    const rec = { cs, repaint: null };
+    rec.repaint = () => renderDsKnobs(blockEl, rec.cs);
+    _dskHosts.set(blockEl, rec);
+    hostRec = rec;
+  }
+  hostRec.cs = cs;
   const myId = (cs.my_champion | 0);
   if (myId <= 0) {
     blockEl.hidden = true;
@@ -396,9 +435,9 @@ export function renderDsKnobs(blockEl, cs) {
     .map((x) => String(x)).filter(Boolean);
   const knobs = _knobsFor(champ);
 
-  // Kick a fetch with the current knob state; re-render on land.
-  fetchDsKnobs(champ, mode, items, knobs, _DSK_LEVEL,
-    () => renderDsKnobs(blockEl, cs));
+  // Kick a fetch with the current knob state; re-render on land off this
+  // card's latest cs (S144-U-438), never the cs that started the request.
+  fetchDsKnobs(champ, mode, items, knobs, _DSK_LEVEL, hostRec.repaint);
   const payload = getCachedDsKnobs(champ, mode, items, knobs, _DSK_LEVEL);
   const failed = dsKnobsFailed(champ, mode, items, knobs, _DSK_LEVEL);
 
@@ -455,9 +494,12 @@ function _wireStrip(blockEl, cs, champ) {
     knobs.fight_length = f ? _numOrNull(f.value) : null;
     if (_dskDebounceTimer) clearTimeout(_dskDebounceTimer);
     _dskDebounceTimer = setTimeout(() => {
-      // Force a fresh rows paint after a knob change.
+      // Force a fresh rows paint after a knob change, off the card's LATEST
+      // cs (S144-U-438): the strip is wired once per champion, so the cs
+      // captured here is the build the champion was locked with.
       _DSK_SIG[blockEl.id || "_dsk_default"] = null;
-      renderDsKnobs(blockEl, cs);
+      const rec = _dskHosts.get(blockEl);
+      renderDsKnobs(blockEl, rec ? rec.cs : cs);
     }, _DSK_DEBOUNCE_MS);
   };
   ["dsk-armor", "dsk-mr", "dsk-budget", "dsk-fight-length"].forEach((id) => {
@@ -479,6 +521,9 @@ export function _resetDsKnobs() {
   for (const k of Object.keys(_DSK_SIG))      delete _DSK_SIG[k];
   for (const k of Object.keys(_DSK_KNOBS))    delete _DSK_KNOBS[k];
   _dskWired = false;
+  _dskHosts = new WeakMap();
+  if (_dskDebounceTimer) clearTimeout(_dskDebounceTimer);
+  _dskDebounceTimer = null;
 }
 
 export const __test = {

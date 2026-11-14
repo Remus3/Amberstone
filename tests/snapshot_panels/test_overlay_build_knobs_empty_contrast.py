@@ -160,8 +160,13 @@ def test_every_fight_model_empty_line_reaches_aa_live_and_idle(
 def test_the_recede_is_real_and_the_empty_line_reads_its_tier(
         theme, measured, mock_server, pw_browser):
     # The idle pair is honest only if the widget really recedes and the
-    # line has a backing to read against; the "resolving fight model..."
-    # line sits at the --fs-xs body size, with a real box.
+    # line has a backing to read against; the pane's empty line sits at the
+    # --fs-xs body size, with a real box. S144-U-438: the mock answers
+    # /api/ds-knobs with a generic {} (a landed answer that is not a fight
+    # model), so the pane reads "fight model not available"
+    # (KNOB_EMPTY_LINES.absent). It used to read "resolving fight model..."
+    # here only because the pane asked for a key the dashboard card already
+    # had open and was never repainted when it landed.
     got = _get(measured, mock_server, pw_browser, theme, "sr")
     live = {(x["id"], x["cls"]): x for x in got["live"]}
     idle = {(x["id"], x["cls"]): x for x in got["idle"]}
@@ -173,4 +178,4 @@ def test_the_recede_is_real_and_the_empty_line_reads_its_tier(
         assert x["size"] == 16.0, (key, x["size"])
         assert x["w"] > 0 and x["h"] > 0, (key, x)
     ovds = live[("w-ovds", "ovds-empty")]
-    assert ovds["text"] == "resolving fight model...", ovds["text"]
+    assert ovds["text"] == "fight model not available", ovds["text"]

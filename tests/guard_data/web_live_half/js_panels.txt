@@ -35,7 +35,7 @@ c9717ed6d39cb5defaf26fed9104c3d9181e81022ece02a6bcd720ab7c1564ea  web/js/panels/
 
 5bb27b2ad9792842ad4fbc79fb0881b1863998ba34333a0960fbf3f9d811eae9  web/js/panels/ds_combo.js
 
-7660a73b2cbf2d96c3a8351c7b289888940ba420aea8d49ad7dc044f7c9047a7  web/js/panels/ds_knobs.js
+c50cfbbff63cc877ef107cae38d47e11034f07f1c2bcbe2a58a411fcbfb6bc5b  web/js/panels/ds_knobs.js
 
 d98a0b5f2dbdc8d03deb6debf49ddfc7f7535cc619c8c529a6759ca9d234694f  web/js/panels/ds_matchup.js
 
@@ -77,7 +77,7 @@ fd11a5fce98b2e3c10733a0a167cc80769a9d860aa3d3705bddfb89aa2f16ece  web/js/panels/
 
 9fb593c8db0d3c5ce8da4fe0c9bbe2ecb16b44bdde1af40ee7bbb627abc815a7  web/js/panels/ops_panels.js
 
-a3af8be6a9a635b2321b1e828052256172e121e6b4c9e856b0ba27d148016ecd  web/js/panels/overlay_ds_controls.js
+76e01216797a06ab1d773c7e949d0889567f3ffcd41c4e1f00d18ffe4a27411e  web/js/panels/overlay_ds_controls.js
 
 09b4a458d74e9f346fa3855c7d6f01cda6726ac5356cd0b0c83b14701c952246  web/js/panels/panel_visibility.js
 
