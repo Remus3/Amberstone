@@ -3099,13 +3099,40 @@ def _long_abbrev_bypass(words, sub):
     return False
 
 
-def _git_words_bypass(words):
+# S144-Q-261 (a): the git-named words of one statement _has_bypass reads
+# (s144q363 measured an uncapped reading quadratic on the cost tests).
+GIT_WORD_CANDIDATES_MAX = 4
+
+
+def _git_word_starts(words):
+    """The indexes of the first GIT_WORD_CANDIDATES_MAX words of WORDS whose
+    basename is `git`."""
+    starts = []
+    for i, word in enumerate(words):
+        if len(starts) >= GIT_WORD_CANDIDATES_MAX:
+            break
+        if _head_name(word) == "git":
+            starts.append(i)
+    return starts
+
+
+def _git_words_bypass(words, late=False):
     """S144-Q-127: True when WORDS (one statement, quotes removed) hold a git
     word followed by an exact bypass flag that is not an option's value, or
-    are a `git commit` or (S144-Q-149) `git am` whose options include `-n`."""
-    start = next((i for i, word in enumerate(words) if _head_name(word) == "git"), None)
-    if start is None:
-        return False
+    are a `git commit` or (S144-Q-149) `git am` whose options include `-n`.
+
+    The git word is the FIRST git-named word, or (S144-Q-261 (a), LATE) any
+    of the first GIT_WORD_CANDIDATES_MAX of them, so an option or assignment
+    value ending in git (`sudo -u git git commit -n`, `GIT=/usr/bin/git git
+    commit -n`) no longer hides the git command after it. LATE is for the
+    _has_bypass predicate only; placement keeps the first word."""
+    starts = _git_word_starts(words)
+    return any(_git_bypass_at(words, start)
+               for start in (starts if late else starts[:1]))
+
+
+def _git_bypass_at(words, start):
+    """_git_words_bypass with WORDS[START] read as the git command."""
     rest = words[start + 1:]
     i = 0
     while i < len(rest) and rest[i].startswith("-"):
@@ -4618,7 +4645,7 @@ def _brace_broken(text, trusted=False):
 _VAR_USE = re.compile(r"\$(?:\{\w+\}|(?:env:)?\w+)", re.IGNORECASE)
 
 
-def _has_bypass(command, depth=0, extra=True, expand=True):
+def _has_bypass(command, depth=0, extra=True, expand=True, late=True):
     """True when COMMAND runs a hook-bypassing git statement (RM-698): the
     old whole-command rule, or a launcher script that passes this test, or
     (S144-Q-127, unless EXTRA is False) a statement _git_words_bypass flags.
@@ -4636,8 +4663,14 @@ def _has_bypass(command, depth=0, extra=True, expand=True):
     S144-Q-163: each (COMMAND, DEPTH, EXTRA, EXPAND) is walked once per
     top-level call (_memo_scope); the walk is a pure function of the four,
     so a repeat (a nested launcher's script, named by the raw walk and the
-    held walk at every level) returns what the walk would."""
-    return _memo_scope(_memo_has_bypass, command, depth, extra, expand)
+    held walk at every level) returns what the walk would.
+
+    S144-Q-261 (a): LATE (the default) reads each statement's own words
+    with _git_words_bypass(late=True), so `sudo -u git git commit -n` is
+    counted; LATE=False is the first-word walk _bypass_targets places by.
+    The held reading and the env -S split keep the first word either way,
+    so the LATE walk counts every command the first-word walk counts."""
+    return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late)
 
 
 # S144-Q-163: the _has_bypass answers of the running top-level call (a
@@ -4660,15 +4693,15 @@ def _memo_scope(func, *args):
         _BYPASS_MEMO.reset(token)
 
 
-def _memo_has_bypass(command, depth, extra, expand):
+def _memo_has_bypass(command, depth, extra, expand, late):
     memo = _BYPASS_MEMO.get()
-    key = (command, depth, extra, expand)
+    key = (command, depth, extra, expand, late)
     if key not in memo:
-        memo[key] = _has_bypass_walk(command, depth, extra, expand)
+        memo[key] = _has_bypass_walk(command, depth, extra, expand, late)
     return memo[key]
 
 
-def _has_bypass_walk(command, depth, extra, expand):
+def _has_bypass_walk(command, depth, extra, expand, late):
     """_has_bypass's walk, unmemoised at this level (see _has_bypass)."""
     if _bypass_in_text(command):
         return True
@@ -4687,14 +4720,15 @@ def _has_bypass_walk(command, depth, extra, expand):
         for statement in _statements(text):
             bare = statement.strip().lstrip("({").rstrip(")}").strip()
             words = _tokens(bare)
-            if parsed and _raw_words_bypass(statement, words, depth, extra, expand):
+            if parsed and _raw_words_bypass(statement, words, depth, extra, expand,
+                                            late):
                 return True
             if not held:
                 continue
             expanded = _held_words(bare, variables)
             if expanded != words and (
                     _held_bypass(words, expanded)
-                    or any(_has_bypass(script, depth + 1, extra)
+                    or any(_has_bypass(script, depth + 1, extra, late=late)
                            for script in _launcher_scripts(expanded, extra))):
                 return True
             _assigned(bare, variables)
@@ -4722,16 +4756,17 @@ def _held_bypass(words, expanded):
     return "split" if _env_split_bypass(expanded) else ""
 
 
-def _raw_words_bypass(statement, words, depth, extra, expand):
+def _raw_words_bypass(statement, words, depth, extra, expand, late=False):
     """One statement of _has_bypass's raw walk: its own words (EXTRA), the
     launcher scripts they name, and (EXTRA) the command an assignment runs."""
-    if extra and words and (_git_words_bypass(words) or _env_split_bypass(words)):
+    if extra and words and (_git_words_bypass(words, late=late)
+                            or _env_split_bypass(words)):
         return True
     for script in _launcher_scripts(words, extra) if words else ():
-        if _has_bypass(script, depth + 1, extra, expand):
+        if _has_bypass(script, depth + 1, extra, expand, late):
             return True
     bodies = _statement_bodies(statement) if extra else ()
-    return any(_has_bypass(body, depth + 1, extra, expand) for body in bodies)
+    return any(_has_bypass(body, depth + 1, extra, expand, late) for body in bodies)
 
 
 def _statement_bodies(statement):
@@ -4848,7 +4883,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
 def _bypass_targets(command, cwd):
     """The directory of each hook-bypassing git statement in COMMAND, None
     for one that cannot be placed: [] when _has_bypass says COMMAND has none,
-    [None] for a command too long to parse (fail closed).
+    [None] for a command too long to parse (fail closed), [None] too for a
+    command only _has_bypass's later-git-word reading counts (S144-Q-261 (a)).
 
     A SUPERSET of the pre-RM-698 answer, so _bypass_hits_rc never drops a
     count it made: _placed's raw reading walks the same statements with the
@@ -4873,16 +4909,24 @@ def _bypass_targets_walk(command, cwd):
         return [None]
     if not _has_bypass(command):
         return []
+    if not _has_bypass(command, late=False):
+        # S144-Q-261 (a): a command only the later-git-word reading counts
+        # is placed None (fail closed): placement keeps the first word, so
+        # every command the first-word walk counts keeps exactly its old
+        # targets below, and a later git word never moves or drops one.
+        # The LATE walk runs first: a command with no bypass costs one walk.
+        return [None]
     here = _host_path(cwd) if cwd else None
     # S144-Q-157: the expanded-word statements are placed only for a command
     # that the walk without them does not count, so every command counted
     # before keeps exactly the targets it had.
-    expand = not _has_bypass(command, expand=False)
+    expand = not _has_bypass(command, expand=False, late=False)
     targets = _placed(command, here, {}, 0, expand=expand)
     if _bypass_in_text(command) and not _placed_reading(
             _HEREDOC.sub(" ", command), here, {}, 0, legacy=True):
         targets.append(None)
-    if (targets and None not in targets and _has_bypass(command, extra=False)
+    if (targets and None not in targets
+            and _has_bypass(command, extra=False, late=False)
             and not _placed(command, here, {}, 0, extra=False)):
         targets.append(None)
     if not expand and targets and None not in targets:

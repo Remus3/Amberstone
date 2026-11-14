@@ -123,7 +123,7 @@ def test_the_memo_scope_closes_when_the_walk_raises(monkeypatch):
 def test_no_answer_is_carried_into_the_next_call(monkeypatch):
     command = "if ($x) { bash -c 'git status -n' }"
     first = gate._has_bypass(command)
-    monkeypatch.setattr(gate, "_git_words_bypass", lambda words: True)
+    monkeypatch.setattr(gate, "_git_words_bypass", lambda words, late=False: True)
     assert first is False
     assert gate._has_bypass(command) is True
 
