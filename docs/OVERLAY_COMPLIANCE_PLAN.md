@@ -1,11 +1,42 @@
 # Overlay Platform M submission compliance plan (drafted 2026-08-11)
 
-Status: PLAN ONLY. Nothing here is executed. Sources are the Overlay Platform M dev docs
-(`overlay platform M developer docs` Riot compliance + project roadmap + framework overview) and
-the app-proposal form itself, read 2026-08-11. Repo claims below carry file
-citations and were greped this session.
+Status: PLAN WITH THE REPO-SIDE WORK LANDED - see the Status section below for what is
+done and what is open. It was written as a pure plan on 2026-08-11 from the Overlay Platform M
+dev docs (`overlay platform M developer docs` Riot compliance + project roadmap + framework
+overview) and the app-proposal form itself; the repo claims in sections 2 to 6d were greped on
+the dates they carry and are cited by symbol, not by line.
 
 Packaged-app track (operator 2026-10-25: stock Electron, no Overlay Platform M dependency): see `docs/PACKAGING_PLAN.md`; the ow-electron verdict below applies only if this RM-189 submission is ever pursued.
+
+## Status (S144-P-955, measured 2026-11-14)
+
+This page opened "PLAN ONLY. Nothing here is executed". Read against the tree that was false
+for every repo-side row. Pinned by `tests/test_overlay_compliance_plan_claims_s144p955.py`;
+each checkable claim below is read from the tree by that test (dates and commit ids come from
+git and the ledger).
+
+- **Done and guarded (section 1b table):** B1, B2, B3, B5, B7 and B10. The section 2 table
+  keeps the rows AS FILED on 2026-08-11, so its B1, B2, B3 and B10 rows name files that are
+  deleted today (`web/js/panels/cd_ledger.js`, `core/summoner_cooldowns.py`,
+  `web/js/panels/spike_cue.js`, `dashboard/routes_cooldown_watch.py` and the rest); each is
+  pinned ABSENT. B6 was refuted, no action. B3 was closed for the live surface by B4-b (6c2).
+- **B4:** built through B4-e, only B4-f open - `docs/OVERLAY_B4_DESIGN.md` Status. The in-game
+  callout feed is blanked by `suppress_live_envelope` and the plates line quoted in 6c2 no
+  longer exists (plates are permanent since 26.1); the spike and objective lines remain and
+  are shown out of game only.
+- **B8 and B9 are still OPEN** (DevRel question; declare LCU in the Riot application). The
+  screen agent B8 names lives at `tools/screen_agent.py`, not the repo root.
+- **N1 rename: Tier 0 and Tier 1 LANDED** - `docs/RENAME_SWEEP_AMBERSTONE.md` Status (the
+  repo is `Amberstone`, the disclaimer is in `README.md`, `rc-shell` ships as "Amberstone
+  Shell"). The two HEXCORE pages N1 lists were deleted 2026-09-14 (`d3f49e945b`). Name lock:
+  6b2.9. N7's disclaimer is in `README.md`.
+- **N9 is ruled** (route b, no automated wiki access) and RM-1227's fail-closed refusal is in
+  `lib/wiki_consent.py`; no consent record exists.
+- **Dated figures are not re-measured:** the section 1b test counts and engine version, the
+  4163 "riot" occurrences in 6b2.9, and every domain / trademark probe in 6b to 6b2.9 are
+  2026-08-11 records, and availability rots.
+- **Section 6d's "trap" is history:** the CC seam shipped empty in engine 1.29.0 and has been
+  seeded since 1.30.0 (see 6d).
 
 ## 0. Framework verdict: ow-electron (not Overlay Platform M Native)
 
@@ -71,7 +102,7 @@ Each row is a measured surface, not a guess.
 | B6 | ~~TFT augment win/placement data~~ | TFT: no Legend win rates, no Augment win rates, no Augment average placements | **REFUTED 2026-08-11 - this row was WRONG when filed. Measured: `coaches/tft_coach.py` displays none of the three. Its `placement` hits are the operator's OWN board and unit placement. `core/augment_external_source.py` is an ARENA / Mayhem win-rate prior, and Riot's augment-stats ban is scoped to Teamfight Tactics, so it does not reach Arena. NO ACTION. Acting on the original row would have deleted a working Arena feature under a misapplied rule.** |
 | B7 | Riot "Brawl" mode + League Classic: no data aggregation or display | RC's `MODE_BRAWL` is a NAME COLLISION (it covers the ROTATING modes - URF / ARURF / ONEFORALL / GAMEMODEX / NEXUSBLITZ), NOT Riot's Brawl | **DONE 2026-08-11, and it was worse than a naming problem.** `mode_from_game_mode_string` matched none of its branches on `"BRAWL"`, so a real Brawl game fell through to the `MODE_SR` default and was coached as a normal game - a live routing bug. Meanwhile three OTHER sites matched substring `"BRAWL"` and therefore matched ONLY Riot Brawl, never RC's rotating modes. Fixed with `FORBIDDEN_GAME_MODES` + `is_forbidden_game_mode()` + `MODE_UNSUPPORTED` in `core/game_snapshot.py`, checked FIRST so nothing can reach the SR default; `MODE_UNSUPPORTED` is absent from `MODE_COACH_MAP` so no coach loads. Second fences at `core/archetype_mismatch.py`, `dashboard/routes_adaptive_summoners.py` (dropped the `"BRAWL": "brawl"` aggregation key) and `coaches/brawl_coach.py`. Prefix-matched, so `BRAWL_RANKED` is caught too. |
 | B10 | `dashboard/routes_cooldown_watch.py` + `agents/daemon_slayer/cooldown_watch.py` - `/api/cooldown-watch`, per-enemy "highest-threat hard-CC ability + its max-rank base cooldown" | "Tracking of enemy ability cooldowns" | **DONE 2026-08-11 - deleted, then REBUILT compliant.** Found while mapping B2; its frontend had already been deleted in 2026-07 (LEDGER 765) but the route and engine module survived. It also had a hidden second consumer: `core/laning_scenario_precompute.py` was joining enemy CC to enemy cooldowns into the precomputed laning tables, so the banned data was arriving by a second road. See section 6d for the replacement. |
-| B8 | `modes/shared_vision.py` + `screen_agent.py` + `:8889` frame relay (OCR / Sonnet vision on captured frames) | Not named in the Riot list, but it is out-of-band game capture that a reviewer will scrutinise, and Overlay Platform M expects capture through its own APIs | Re-route any retained capture to the Overlay Platform M capture API, or drop the in-game vision path and keep OCR for out-of-game surfaces only. Raise it with DevRel explicitly rather than shipping it silently. |
+| B8 | `modes/shared_vision.py` + `tools/screen_agent.py` + `:8889` frame relay (OCR / Sonnet vision on captured frames) | Not named in the Riot list, but it is out-of-band game capture that a reviewer will scrutinise, and Overlay Platform M expects capture through its own APIs | Re-route any retained capture to the Overlay Platform M capture API, or drop the in-game vision path and keep OCR for out-of-game surfaces only. Raise it with DevRel explicitly rather than shipping it silently. |
 | B9 | LCU lockfile client (`lcu/lcu_client.py`, RC-LCUAgent) | Not banned in the Overlay Platform M doc, but Riot's 3rd-party policy governs LCU use | Declare LCU usage in the Riot application. Do not assume tolerance. |
 
 ## 3. Monetization rework
@@ -123,7 +154,7 @@ Sourced from developer.riotgames.com/policies/general + the Legal Jibber Jabber 
 
 | # | Finding | Action |
 |---|---|---|
-| N1 | **The product name "Riot Commander" uses Riot's trademark.** Policy: no Riot logos or trademarks anywhere in the project, website, advertising or publications without a written license; no domain names or social accounts using them. | RENAME. Blocks the Riot application itself, so it is the first item, ahead of any code. Scope: repo dir, `rc-shell` productName + installer + updater feed, GitHub repo + release channels, cert CN / MagicDNS `rc-host`, docs, dashboard title, any future domain, and `docs/HEXCORE.html` + `docs/HEXCORE_offline.html` (Hextech / Hexcore is Riot IP from Arcane). Ties into memory `project_pre_release_name_scrub`. |
+| N1 | **The product name "Riot Commander" uses Riot's trademark.** Policy: no Riot logos or trademarks anywhere in the project, website, advertising or publications without a written license; no domain names or social accounts using them. | RENAME. Blocks the Riot application itself, so it is the first item, ahead of any code. Scope: repo dir, `rc-shell` productName + installer + updater feed, GitHub repo + release channels, cert CN / MagicDNS `rc-host`, docs, dashboard title, any future domain, and `docs/HEXCORE.html` + `docs/HEXCORE_offline.html` (Hextech / Hexcore is Riot IP from Arcane; both pages deleted 2026-09-14, so that item is closed). Ties into memory `project_pre_release_name_scrub`. |
 | N1a | **"Daemon Slayer" is NOT usable as the public product name.** `DEMON SLAYER KIMETSU NO YAIBA` is registered to Shueisha covering downloadable and recorded computer game software; "Daemon" is a homophone of "Demon" in the same goods class, and Aniplex/Shueisha enforce actively. | Keep Daemon Slayer as the INTERNAL engine codename only - it never appears on a store listing. Not a legal opinion; get one before betting the name. Domain probe 2026-08-11 (NS lookup): every single-word `.gg` is taken (sigil, familiar, grimoire, pact, conjure, auspex, pythia, cadence, coldiron). Available at probe time: `saltcircle.gg` + `.app`, `lanewarden.gg` + `.app`, `lanecommander.gg` + `.app`, `sidelane.gg`, `laneoracle.gg`, `laneaugur.gg`, `chalkline.gg`, `ironcircle.gg`, `reliquary.gg`. Availability rots - re-probe before committing. |
 | N2 | "Cannot replace official ranking systems (no MMR/ELO calculators)" | Audit `web/js/panels/draft_elo.js` and any RC-computed rating. A draft-strength heuristic is probably fine; anything presented as a player MMR/ELO is not. |
 | N3 | "Cannot de-anonymize players" | Audit player lookup / history surfaces for anything that links accounts or infers identity. |
@@ -486,8 +517,9 @@ religious referent and no game-industry owner. 3 syllables, spells itself from
 hearing, one pronunciation, no League vocabulary collision, `amberstone.gg` and
 `amberstone.app` both free at probe.
 
-Execution plan: **`docs/RENAME_SWEEP_AMBERSTONE.md`** (scoped, not executed).
-Headline from that scoping: only ~946 of the repo's **4163** "riot" occurrences
+Execution plan: **`docs/RENAME_SWEEP_AMBERSTONE.md`** (Tier 0 and Tier 1
+executed 2026-08-11; its Status section says what is left).
+Headline from that scoping (2026-08-11, not re-measured): only ~946 of the repo's **4163** "riot" occurrences
 are the product name - the other ~77 percent are NOMINATIVE (Riot Games, Riot
 API, Riot Live Client) and must survive. A blind find-replace would break the
 legally required disclaimer, which must literally read "isn't endorsed by
@@ -547,16 +579,17 @@ behind so re-adding it turns a test red. Nothing about that work was wrong.
 spike lines are generated server-side in `core/event_callouts.py` and shipped
 on the TOP-LEVEL `/api/state` key `callouts`, which feeds `#rn-callouts` - one
 of only three mounts the overlay shell keeps visible
-(`web/css/overlay.css:127`):
+(the `web/css/overlay.css` rule `body[data-shell="overlay"] #right-now .panel-body > *:not(#rn-lead):not(#rn-choices):not(#rn-callouts)`):
 
-- `core/event_callouts.py:119` "Your lvl-6 spike - look for all-in"
-- `core/event_callouts.py:127` "2-item spike - force fights now"
-- `core/event_callouts.py:126` "1-item spike - fight on cooldowns up"
+- `core/event_callouts.py` `_SPIKE_LEVEL_LINES`: "Your lvl-6 spike - look for all-in"
+- `core/event_callouts.py` `_SPIKE_ITEM_LINES`: "2-item spike - force fights now"
+- the same table: "1-item spike - fight on cooldowns up"
 
 Those are the B3 artefact ("notifications that alert players when a power spike
 hits") AND the B4 artefact (an imperative) in the same string. The same feed
-also carries objective imperatives - `:107` "Drake spawns 5:00 - set up vision",
-`:109` "Plates fall 14:00 - shove for gold".
+also carries objective imperatives - `_SR_OBJECTIVES` "Drake spawns 5:00 - set up
+vision" and, when this was filed, "Plates fall 14:00 - shove for gold" (since
+removed: plates are permanent since 26.1 and `_SR_OBJECTIVES` has no plates row).
 
 **Status now: closed for the live surface, by B4-b (`495c2b88`), not by B3.**
 `dashboard/_state_builder.suppress_live_envelope` blanks `callouts` and
@@ -647,13 +680,16 @@ Built TDD - `tests/test_cc_threat_cell_riot_compliance.py`, 10 cases red before
 implementation, green after. One case fails on ANY key matching `enemy_*_cd_s`,
 so the scalar cannot creep back under a new name.
 
-**Trap worth recording.** The obvious CC source, `agents/daemon_slayer/_per_spell_cc.py`,
-is EMPTY BY DESIGN at this engine version ("forward-marker: the registry is empty
-at 1.29.0 ... all calls return `()`"). Sourcing from it would have shipped a
-silent zero in every cell, degrading the block to `even` everywhere while every
-test and health signal stayed green. The live registry is
-`agents/daemon_slayer/ability_dps._PER_SPELL_CC_DURATIONS` (89 champions). The
-test asserting Leona's CC is `> 0` exists precisely to catch that substitution.
+**Trap worth recording (as of 2026-08-11; history now).** The obvious CC source,
+`agents/daemon_slayer/_per_spell_cc.py`, was EMPTY BY DESIGN at the engine version
+this was written against ("forward-marker: the registry is empty at 1.29.0 ... all
+calls return `()`"). Sourcing from it would have shipped a silent zero in every cell,
+degrading the block to `even` everywhere while every test and health signal stayed
+green. The live registry was `agents/daemon_slayer/ability_dps._PER_SPELL_CC_DURATIONS`.
+Measured 2026-11-14 the seam has been seeded since engine 1.30.0 and
+`ability_dps` re-exports the very same dict object (89 champions), so the two
+sources now agree; the module's own header keeps the 1.29.0 history. The test asserting
+Leona's CC is `> 0` stays: it still catches a silent-zero substitution.
 
 ## 7. Open questions for DevRel / Riot
 
