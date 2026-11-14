@@ -277,13 +277,6 @@ _KNOWN_BROKEN: tuple[tuple[str, str, str, str], ...] = (
         "that the file no longer exists.",
     ),
     (
-        "docs/CHERRY_AUGMENT_SCAFFOLD_NOTES.md",
-        "tools/gamepc_lcu_agent.py:1179",
-        "DELETED",
-        "Game-PC was retired from the pipeline (ADR-011) and the agent removed. "
-        "The notes describe a handler that lived on the retired box.",
-    ),
-    (
         "docs/COST_TRACE.md",
         "dashboard/_champ_select.py:92",
         "ROT",

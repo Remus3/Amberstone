@@ -44,8 +44,6 @@ _PLANNED_SPECS = frozenset({
 
 # (file, cited path) -> why it is not a dangling pointer. Only shrinks.
 _ALLOWED = {
-    # The note explains that the cited Game-PC agent copy is not in this tree.
-    ("docs/CHERRY_AUGMENT_SCAFFOLD_NOTES.md", "tools/gamepc_lcu_agent.py"),
     # A "landed this session" snapshot of the retired DS Share mirror sync (2026-09-07 removal).
     ("docs/OVERLAY_COMPLIANCE_PLAN.md", "tools/ds_share_sync.py"),
     # "Prior pin, kept for the audit trail" lines of the main-session-owned tracker (read-only here): dated history,
