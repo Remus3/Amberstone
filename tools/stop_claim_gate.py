@@ -3968,27 +3968,116 @@ _CUT_BODIES = contextvars.ContextVar("stop_claim_gate_cut_bodies",
 _CUT_CANDIDATE = re.compile(r"=\s*\"?(?:[$@]?\(|`)")
 
 
+# S144-Q-283 (b): the characters after which a `#` starts a word, so a
+# comment to the end of its line (bash and PowerShell; measured with GNU
+# bash 5.2: `$(echo a # )<NL>echo b)` runs both echoes).
+_COMMENT_AFTER = frozenset(" \t\r\n;&|()")
+# S144-Q-283 (b): a bash heredoc operator inside a substitution body
+# (`<<WORD`, `<<-WORD`, `<<'WORD'`, `<<"WORD"`), matched at the first `<`
+# of a run (_LT_RUN), which is skipped whole when it does not match, so a
+# `<<<` here-string is not read as one at its second `<`.
+_SUB_HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)(\w+)\2")
+_LT_RUN = re.compile(r"<+")
+
+
+def _heredoc_bodies_end(text, i, pending):
+    """S144-Q-283 (b): the index where the heredoc bodies PENDING (a list
+    of (word, tabs stripped)) end when the first starts at the line I in
+    TEXT, or None when a terminator line is missing. A terminator line is
+    the word alone (after its leading tabs for `<<-`); a word glued to a
+    `)` (`EOF)`) ends the body too, and the index is that `)`, since bash
+    closes the substitution there."""
+    n = len(text)
+    for word, tabs in pending:
+        while True:
+            if i >= n:
+                return None
+            stop = text.find("\n", i)
+            stop = n if stop < 0 else stop
+            line = text[i:stop].rstrip("\r")
+            if tabs:
+                line = line.lstrip("\t")
+            if line == word:
+                i = stop + 1
+                break
+            if line.startswith(word + ")"):
+                return text.index(")", i)
+            i = stop + 1
+    return min(i, n)
+
+
 def _substitution_close(text, i, powershell, depth=0):
     """S144-Q-262: the index after the `)` that closes the substitution or
     group whose body starts at I in TEXT, or None when it does not close
     (or nests past _SUB_CUT_MAX). Quote-aware: a single-quoted span is
     literal, the escape character (a backslash in bash, a backtick in
     PowerShell) skips the next one, and in double quotes only a `$(`
-    nests (followed whole); outside quotes every `(` nests."""
+    nests (followed whole); outside quotes every `(` nests. A `#` comment
+    or a heredoc body is NOT skipped: _substitution_close_aware reads
+    those, as an added reading only (S144-Q-283 (b))."""
+    return _substitution_scan(text, i, powershell, depth, False)
+
+
+def _substitution_close_aware(text, i, powershell):
+    """S144-Q-283 (b): _substitution_close with a `#` comment and a bash
+    heredoc body inside the substitution skipped (_substitution_scan
+    AWARE), so `cat <<EOF<NL>(<NL>EOF<NL>)` and `a # (<NL> b)` close at
+    their real `)`, or None when that reading does not close. Only
+    _argument_substitution_commands reads it, and only to ADD a body
+    (_SUB_AWARE): measured (verifier rounds 1-2), a close that replaced
+    the old one turned counts into misses, e.g. an unended comment, or a
+    glued `EOF)` closing before the old close."""
+    return _substitution_scan(text, i, powershell, 0, True)
+
+
+def _substitution_scan(text, i, powershell, depth, aware):
+    """_substitution_close's scan. S144-Q-283 (b), when AWARE: outside
+    quotes a `#` that starts a word (_COMMENT_AFTER before it, or the
+    text's first character) comments out the rest of its line, and in
+    bash a heredoc's body (_SUB_HEREDOC, read from the next line to its
+    terminator, _heredoc_bodies_end) is data, so neither a `(` nor a `)`
+    in them counts. A `<<` inside `(( ... ))` / `$(( ... ))` is a shift,
+    not a heredoc, and an unended comment or heredoc does not close.
+    Not AWARE, it is the scan before S144-Q-283 (b) exactly."""
     if depth > _SUB_CUT_MAX:
         return None
     escape = "`" if powershell else "\\"
     level, quoted, n = 1, False, len(text)
+    pending, arith = [], None
     while i < n:
         char = text[i]
         if char == escape:
             i += 2
             continue
+        if aware and not quoted:
+            if char == "#" and (i == 0 or text[i - 1] in _COMMENT_AFTER):
+                i = text.find("\n", i)
+                if i < 0:
+                    return None
+                continue
+            if char == "\n" and pending:
+                i = _heredoc_bodies_end(text, i + 1, pending)
+                if i is None:
+                    return None
+                pending = []
+                continue
+            if char == "<" and not powershell:
+                run = _LT_RUN.match(text, i).end() - i
+                heredoc = (_SUB_HEREDOC.match(text, i)
+                           if arith is None else None)
+                if heredoc:
+                    pending.append((heredoc.group(3),
+                                    bool(heredoc.group(1))))
+                    i = heredoc.end()
+                else:
+                    i += run
+                continue
         if quoted:
             if char == '"':
                 quoted = False
             elif text.startswith("$(", i):
-                i = _substitution_close(text, i + 2, powershell, depth + 1)
+                i = _substitution_scan(text, i + 2, powershell, depth + 1,
+                                       aware)
                 if i is None:
                     return None
                 continue
@@ -4003,9 +4092,14 @@ def _substitution_close(text, i, powershell, depth=0):
         if char == '"':
             quoted = True
         elif char == "(":
+            if arith is None and (text.startswith("((", i)
+                                  or (i and text[i - 1] == "(")):
+                arith = level if text.startswith("((", i) else level - 1
             level += 1
         elif char == ")":
             level -= 1
+            if arith is not None and level <= arith:
+                arith = None
             if level == 0:
                 return i + 1
         i += 1
@@ -4190,12 +4284,20 @@ def _later_bodies(statement):
 # instead: none is added, and "arg" is appended when one would have been,
 # so the walk with them runs only for a command that has one.
 _ARG_SUBS = contextvars.ContextVar("stop_claim_gate_arg_subs", default=True)
+# S144-Q-283 (b): whether _argument_bodies adds the bodies cut where
+# _substitution_close_aware closes them (a `#` comment and a heredoc body
+# skipped). True adds them; False never (the walk before S144-Q-283 (b));
+# while _bypass_targets computes the answer before S144-Q-283 (b) it holds
+# a list instead: none is added, and "aware" is appended when one would
+# have been, so the walk with them runs only for a command that has one.
+_SUB_AWARE = contextvars.ContextVar("stop_claim_gate_sub_aware",
+                                    default=True)
 # The openers _argument_substitution_commands reads outside quotes (inside
 # double quotes only `$(` and a backtick substitute).
 _ARG_SUB_OPENERS = ("$(", "<(", ">(")
 
 
-def _argument_substitution_commands(statement):
+def _argument_substitution_commands(statement, aware=False):
     """S144-Q-274: the command of each substitution in a STATEMENT's (raw
     text) words, in order, each once: a `$( ... )` or backtick anywhere
     outside single quotes (inside double quotes too), and a `<( ... )` /
@@ -4216,13 +4318,19 @@ def _argument_substitution_commands(statement):
     UNCLOSED backtick escapes the next character too (`"a `$(x)"`, `b `}
     until (..)`): bash rejects an unclosed backtick, so nothing it would
     run is lost. Its cost is a miss: a backtick substitution split at a
-    `;` inside it (`echo `git commit -n; true``) is not read."""
+    `;` inside it (`echo `git commit -n; true``) is not read.
+
+    S144-Q-283 (b): with AWARE, instead the ADDED bodies: each `$( ... )` /
+    `<( ... )` / `>( ... )` cut where _substitution_close_aware closes it
+    (a `#` comment and a heredoc body skipped) when that differs from the
+    close above, in order, each once, none already a body above (the scan
+    itself, and so the bodies above, are unchanged)."""
     powershell = any(
         _PS_ASSIGN_HEAD.match(head.sub("", statement.strip()))
         for head in (_SH_KEYWORD_HEAD_TEXT, _PS_BRACE_HEAD_TEXT))
     escape = "`" if powershell else "\\"
     openers = ("$(",) if powershell else _ARG_SUB_OPENERS
-    bodies = []
+    bodies, extra = [], []
     i, n, quoted = 0, len(statement), False
     while i < n:
         char = statement[i]
@@ -4261,9 +4369,16 @@ def _argument_substitution_commands(statement):
         body = statement[start:] if end is None else statement[start:end - 1]
         if body.strip() and body not in bodies:
             bodies.append(body)
+        if aware and width == 2:
+            alt = _substitution_close_aware(statement, start, powershell)
+            if alt is not None and alt != end:
+                extra.append(statement[start:alt - 1])
         if end is None:
             break
         i = end
+    if aware:
+        return [body for body in dict.fromkeys(extra)
+                if body.strip() and body not in bodies]
     return bodies
 
 
@@ -4272,7 +4387,12 @@ def _argument_bodies(statement):
     says, less each body an assignment reader or the PowerShell condition
     scan already reads for STATEMENT (in any mode): all of them (True),
     none (False), or none while recording "arg" in its list when there is
-    one."""
+    one.
+
+    S144-Q-283 (b): then, as _SUB_AWARE says, the bodies cut at the close
+    that skips comments and heredoc bodies (_argument_substitution_commands
+    AWARE) that are not read yet: all of them (True), none (False), or none
+    while recording "aware" in its list when there is one."""
     mode = _ARG_SUBS.get()
     if mode is False:
         return []
@@ -4285,6 +4405,15 @@ def _argument_bodies(statement):
     for part in _ps_condition_scan(statement):
         known.update(part)
     bodies = [body for body in found if body not in known]
+    aware = _SUB_AWARE.get()
+    if aware is not False:
+        added = [body for body in _argument_substitution_commands(
+            statement, aware=True) if body not in known and body not in bodies]
+        if isinstance(aware, list):
+            if added:
+                aware.append("aware")
+        else:
+            bodies.extend(added)
     if isinstance(mode, list):
         if bodies:
             mode.append("arg")
@@ -5175,7 +5304,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     flags = _SEED_FLAGS.get()
     amp = _CALL_AMP.get()
     arg = _ARG_SUBS.get()
+    aware = _SUB_AWARE.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           aware if isinstance(aware, bool) else "recording",
            arg if isinstance(arg, bool) else "recording",
            amp if isinstance(amp, bool) else "recording",
            mode if isinstance(mode, bool) else "recording",
@@ -5849,8 +5980,35 @@ def _bypass_targets(command, cwd):
     S144-Q-274: the same one layer further out for the substitutions in a
     statement's arguments (_ARG_SUBS recording: the answer before
     S144-Q-274 exactly, then each target the walk with them places that it
-    does not name yet: `echo $(git -C <rc> commit -n)`)."""
-    return _memo_scope(_bypass_targets_args, command, cwd)
+    does not name yet: `echo $(git -C <rc> commit -n)`).
+
+    S144-Q-283 (b): the same one layer further out for an argument body
+    cut where a `#` comment or a heredoc body no longer hides its close
+    (_SUB_AWARE recording: the answer before S144-Q-283 (b) exactly, then
+    each target the walk with them places that it does not name yet:
+    `echo "$(echo a # )<NL>git -C <rc> commit -n)" x`)."""
+    return _memo_scope(_bypass_targets_aware, command, cwd)
+
+
+def _bypass_targets_aware(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-283 (b) there)."""
+    if _SUB_AWARE.get() is not True:
+        return _bypass_targets_args(command, cwd)
+    seen = []
+    token = _SUB_AWARE.set(seen)
+    try:
+        base = _bypass_targets_args(command, cwd)
+    finally:
+        _SUB_AWARE.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_args(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_args(command, cwd):
