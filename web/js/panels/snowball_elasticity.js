@@ -79,6 +79,29 @@ function _games(g) {
   return `${g} game${g === 1 ? '' : 's'}`;
 }
 
+// S144-U-420: the route's numbers reach the page only through these readers,
+// never as the payload's own text (the duration_winrate.js S144-U-417
+// pattern). _finite: a finite number or a numeric string, else null (a junk
+// string, an object, a boolean, a JSON 1e400 read as Infinity). _count: a
+// number >= 0 rounded down to a whole number, else null.
+function _finite(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
+}
+
+function _count(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0) ? Math.floor(x) : null;
+}
+
+function _list(v) {
+  return Array.isArray(v) ? v : [];
+}
+
 // The gold range a bucket covers, read from its own bounds (lo inclusive,
 // hi exclusive, null = open-ended; core/snowball_elasticity.py
 // DEFAULT_BUCKETS). null when the bounds do not make a range, so the
@@ -101,22 +124,28 @@ function _rangeWords(b) {
 }
 
 function _barRow(b) {
-  const raw = (b && b.winrate);
-  const sm = (b && b.winrate_smoothed);
-  const g = (b && b.games) | 0;
-  const hasSm = (sm !== null && sm !== undefined);
-  const pct = hasSm ? _clamp(Number(sm), 0, 100) : 0;
+  // S144-U-420: a raw winrate that is not a number reads as the route's
+  // null (the smoothed "~xx%"); a smoothed one that is not a number is
+  // "-" / "not available"; a games count that is not one paints "n=-",
+  // never "n=0" or "n=-3". The bar falls back to a readable raw winrate
+  // when the smoothed one is junk, so it never gets "width:NaN%".
+  const raw = _finite(b && b.winrate);
+  const sm = _finite(b && b.winrate_smoothed);
+  const g = _count(b && b.games);
+  const hasSm = sm !== null;
+  const bar = hasSm ? sm : raw;
+  const pct = bar !== null ? _clamp(bar, 0, 100) : 0;
   let cls;
   let val;
   let said;
-  if (raw !== null && raw !== undefined) {
-    cls = (Number(raw) >= 50) ? 'se-good' : 'se-bad';
-    val = `${Number(raw).toFixed(1)}%`;
+  if (raw !== null) {
+    cls = (raw >= 50) ? 'se-good' : 'se-bad';
+    val = `${raw.toFixed(1)}%`;
     said = val;
-  } else if (hasSm && g > 0) {
+  } else if (hasSm && g !== 0) {
     cls = 'se-dim';
-    val = `~${Math.round(Number(sm))}%`;
-    said = `about ${Math.round(Number(sm))}%`;
+    val = `~${Math.round(sm)}%`;
+    said = `about ${Math.round(sm)}%`;
   } else {
     cls = 'se-dim';
     val = '-';
@@ -137,8 +166,8 @@ function _barRow(b) {
       `<div class="se-label">${lab}</div>` +
       `<div class="se-track" aria-hidden="true"><div class="se-fill ${cls}" style="width:${pct}%"></div></div>` +
       `<div class="se-val ${cls}"><span aria-hidden="true">${val}</span>` +
-        `<span class="se-n" aria-hidden="true">n=${g}</span>` +
-        `${_sr(`${said}, ${_games(g)}`)}</div>` +
+        `<span class="se-n" aria-hidden="true">n=${g === null ? '-' : g}</span>` +
+        `${_sr(`${said}, ${g === null ? 'game count not available' : _games(g)}`)}</div>` +
     `</div>`
   );
 }
@@ -150,13 +179,16 @@ function _weightedMean(buckets, labels) {
   const want = new Set(labels);
   let w = 0;
   let s = 0;
-  (buckets || []).forEach((b) => {
+  // Only rows with a readable smoothed winrate and games count lean the
+  // chip: a junk value averaged in made the lean NaN, read as "elastic"
+  // (S144-U-420).
+  _list(buckets).forEach((b) => {
     if (!b || !want.has(b.label)) return;
-    const g = b.games | 0;
-    const sm = b.winrate_smoothed;
-    if (g > 0 && sm !== null && sm !== undefined) {
+    const g = _count(b.games);
+    const sm = _finite(b.winrate_smoothed);
+    if (g !== null && g > 0 && sm !== null) {
       w += g;
-      s += g * Number(sm);
+      s += g * sm;
     }
   });
   return w > 0 ? { mean: s / w, games: w } : { mean: null, games: 0 };
@@ -199,16 +231,18 @@ function _chip(buckets) {
 function _checkpointBlock(cp) {
   const title = _CP_TITLE[cp && cp.key] || (cp && cp.key) || '';
   const spoken = _CP_SPOKEN[cp && cp.key] || title;
-  const n = (cp && cp.n) | 0;
-  const buckets = (cp && cp.buckets) || [];
+  // An unreadable n drops the head's count instead of painting "n=0".
+  const n = _count(cp && cp.n);
+  const buckets = _list(cp && cp.buckets);
   const rows = buckets.map(_barRow).join('');
   return (
     `<div class="se-cp">` +
       `<div class="se-cp-head">` +
         `<div class="se-cp-title">${_esc(title)}</div>` +
         `${_chip(buckets)}` +
-        `<span class="se-n"><span aria-hidden="true">n=${n}</span>` +
-          `${_sr(_games(n))}</span>` +
+        (n === null ? '' :
+          `<span class="se-n"><span aria-hidden="true">n=${n}</span>` +
+          `${_sr(_games(n))}</span>`) +
       `</div>` +
       `<div class="se-chart" role="list" ` +
         `aria-label="Win % by team gold lead at ${_esc(spoken)}">${rows}</div>` +
@@ -217,20 +251,35 @@ function _checkpointBlock(cp) {
 }
 
 function _html(data) {
-  const checkpoints = (data && data.checkpoints) || [];
-  const anyGames = checkpoints.some((cp) => (cp && cp.n) | 0);
+  const checkpoints = _list(data && data.checkpoints);
+  // A checkpoint counts as having games from its n, or (n unreadable) from
+  // any bucket's games, so an unreadable n never hides a populated chart.
+  const anyGames = checkpoints.some((cp) => {
+    const n = _count(cp && cp.n);
+    if (n !== null) return n > 0;
+    return _list(cp && cp.buckets).some((b) => (_count(b && b.games) || 0) > 0);
+  });
   if (checkpoints.length === 0 || !anyGames) {
     return `<div class="se-empty">Not enough SR games tracked yet.</div>`;
   }
-  const minN = (data && data.min_bucket_n) || 5;
+  // core/snowball_elasticity.py MIN_BUCKET_N is the route's default; a real
+  // 0 makes no bucket too thin, so the thin-bucket sentence is left out
+  // (S144-U-420, the duration_winrate.js U-419 pattern).
+  const rawMin = _count(data && data.min_bucket_n);
+  const minN = rawMin === null ? 5 : rawMin;
+  const empty = `bucket shows <span aria-hidden="true">"-".</span>` +
+    `${_sr('not available.')} `;
+  const thin = minN > 0
+    ? `Buckets under ${_games(minN)} are too ` +
+      `thin to trust: their win % is shrunk (Laplace) and shown as ` +
+      `<span aria-hidden="true">~xx%;</span>${_sr('about xx%;')} an empty ` +
+      empty
+    : `An empty ${empty}`;
   const blocks = checkpoints.map(_checkpointBlock).join('');
   return (
     blocks +
     `<div class="se-caption">Win % bucketed by your TEAM gold lead at 10 ` +
-    `and 20 min over your own SR games. Buckets under ${minN} games are too ` +
-    `thin to trust: their win % is shrunk (Laplace) and shown as ` +
-    `<span aria-hidden="true">~xx%;</span>${_sr('about xx%;')} an empty ` +
-    `bucket shows <span aria-hidden="true">"-".</span>${_sr('not available.')} ` +
+    `and 20 min over your own SR games. ${thin}` +
     `The snowball chip is the ahead-vs-behind lean (ahead-bucket ` +
     `win% minus behind-bucket win%) - a descriptive read of how your leads ` +
     `convert, not a win probability.</div>`
@@ -240,7 +289,9 @@ function _html(data) {
 function _paint(data) {
   const mount = document.getElementById(_MOUNT);
   if (!mount) return;
-  const sig = JSON.stringify(data && data.checkpoints);
+  // min_bucket_n is painted in the caption, so it keys the repaint too.
+  const sig = JSON.stringify(data && data.checkpoints) + '|' +
+    JSON.stringify(data && data.min_bucket_n);
   if (sig === _sig) return;
   _sig = sig;
   mount.innerHTML = _html(data);
