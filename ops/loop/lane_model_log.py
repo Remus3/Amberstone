@@ -29,6 +29,15 @@ research 2026-11-08T11:58:19 (usage ledger).
 
 Stdlib plus core/ (atomic write, append), ASCII only; imported by the gitignored driver as
 ops.loop.lane_model_log.
+
+JUNK INPUT (s144 true-audit, S144-T-1583..1591). The driver swallows every exception, so a
+raise here silently drops that cycle's change line or status stamp. So: a usage row whose
+ts does not parse, or parses to a naive time the platform cannot convert (Windows raises
+OSError before 1970 or in year 9999), is not a run and is skipped everywhere; the change
+date is the parsed ts's own date; check_cycle writes at most one line per (lane, ts), the
+same key backfill uses; a non-UTF-8 ledger line is dropped like a non-JSON one; a non-dict
+rec gives run_id None; stamp(last <= 0) merges no lines; and a log or usage path the OS
+cannot form (or an int, which builtin open treats as an fd) reads as nothing.
 """
 from __future__ import annotations
 
@@ -84,14 +93,14 @@ def append(ledger_path, rec: dict) -> None:
 
 def read_ledger(ledger_path) -> list:
     try:
-        text = Path(ledger_path).read_text(encoding="utf-8")
+        data = Path(ledger_path).read_bytes()
     except OSError:
         return []
     out = []
-    for ln in text.splitlines():
+    for raw in data.splitlines():
         try:
-            rec = json.loads(ln)
-        except ValueError:
+            rec = json.loads(raw.decode("utf-8"))
+        except ValueError:  # a non-JSON line, or a non-UTF-8 one (UnicodeDecodeError)
             continue
         if isinstance(rec, dict):
             out.append(rec)
@@ -107,11 +116,12 @@ def format_line(rec: dict) -> str:
 
 def start_line_models(log_path):
     """(model, kit_lane_model) from the runner's "lane start" line; (None, None) when
-    the log is absent or has no such line. The log is UTF-8 with a BOM, CRLF."""
+    the log is absent or has no such line. The log is UTF-8 with a BOM, CRLF. Path() and
+    not builtin open: an int log would make open() wrap, then CLOSE, a driver fd."""
     try:
         with Path(log_path).open("rb") as fh:
             head = fh.read(8192)
-    except (OSError, TypeError):
+    except (OSError, TypeError, ValueError):  # ValueError: an embedded NUL in the path
         return None, None
     for ln in head.decode("utf-8-sig", "replace").splitlines():
         m = _START_RE.match(ln.lstrip(chr(0xFEFF)))
@@ -128,11 +138,28 @@ def model_source(model, kit_model, override) -> str:
     return SRC_CONFIG
 
 
-def _ts(row) -> float | None:
+def _when(row) -> datetime.datetime | None:
     try:
-        return datetime.datetime.fromisoformat(str(row.get("ts"))).timestamp()
+        return datetime.datetime.fromisoformat(str(row.get("ts")))
     except (ValueError, TypeError):
         return None
+
+
+def _ts(row) -> float | None:
+    """The row's ts as epoch seconds, or None when it does not parse or the platform
+    cannot convert it (a naive time before 1970 raises OSError on Windows)."""
+    when = _when(row)
+    if when is None:
+        return None
+    try:
+        return when.timestamp()
+    except (OSError, OverflowError, ValueError):
+        return None
+
+
+def _day(row) -> str:
+    """The date of the row's ts in its own offset (call only when _ts(row) is not None)."""
+    return _when(row).date().isoformat()
 
 
 def usage_rows(usage_path, tail_bytes: int = USAGE_TAIL_BYTES) -> list:
@@ -142,7 +169,7 @@ def usage_rows(usage_path, tail_bytes: int = USAGE_TAIL_BYTES) -> list:
             size = fh.tell()
             fh.seek(max(0, size - tail_bytes))
             text = fh.read().decode("utf-8", "replace")
-    except OSError:
+    except (OSError, TypeError, ValueError):
         return []
     out = []
     for ln in text.splitlines():
@@ -186,12 +213,15 @@ def check_cycle(root, lane: str, rec: dict, row, *, usage_path=None, ledger_path
     if prev is None or not prev.get("model") or prev.get("model") == row.get("model"):
         return None
     ts = str(row.get("ts"))
-    day = ts[:10]
+    if any(r.get("lane") == lane and r.get("ts") == ts for r in read_ledger(ledger_path)):
+        return None
+    day = _day(row)
     reason = known_reason(lane, day, prev.get("model"), row.get("model")) or \
         f"picked by {source or 'unknown source'}"
     change = {"ts": ts, "date": day, "lane": lane, "old": prev.get("model"),
               "new": row.get("model"), "reason": reason, "source": source,
-              "run_id": (rec or {}).get("run_id"), "prev_ts": prev.get("ts")}
+              "run_id": rec.get("run_id") if isinstance(rec, dict) else None,
+              "prev_ts": prev.get("ts")}
     append(ledger_path, change)
     return change
 
@@ -204,7 +234,7 @@ def backfill(usage_path, ledger_path) -> list:
     wrote = []
     for row in usage_rows(usage_path):
         note = str(row.get("note") or "")
-        if not note.startswith(NOTE_PREFIX) or not row.get("model"):
+        if not note.startswith(NOTE_PREFIX) or not row.get("model") or _ts(row) is None:
             continue
         lane = note[len(NOTE_PREFIX):]
         old = prev.get(lane)
@@ -214,7 +244,7 @@ def backfill(usage_path, ledger_path) -> list:
         ts = str(row.get("ts"))
         if (lane, ts) in have:
             continue
-        day = ts[:10]
+        day = _day(row)
         change = {"ts": ts, "date": day, "lane": lane, "old": old.get("model"),
                   "new": row.get("model"),
                   "reason": known_reason(lane, day, old.get("model"), row.get("model"))
@@ -236,7 +266,8 @@ def stamp(root, *, status_path=None, ledger_path=None, last: int = 10) -> dict:
     doc = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(doc, dict):
         raise ValueError(f"status file is not an object: {path}")
-    rows = read_ledger(ledger_path)[-last:]
+    keep = max(0, int(last))
+    rows = read_ledger(ledger_path)[-keep:] if keep else []
     block = {"lines": [format_line(r) for r in rows], "count": len(rows),
              "ledger": str(LEDGER_REL).replace("\\", "/")}
     doc["model_changes"] = block
