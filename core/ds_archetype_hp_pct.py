@@ -19,10 +19,11 @@ maps a champion archetype to a conservative DEFAULT value for that fraction:
     is near FULL HP (the burst pattern is a single quick combo), so the current
     HP the proc keys off is ~= max HP -> 1.0.
 
-  * SUSTAINED / juggernaut archetypes (carry / adc / marksman / bruiser /
-    fighter / juggernaut / skirmisher): the fight grinds the target down over
-    many auto-attacks, so the AVERAGE current HP the %-current-HP proc sees
-    across the fight is well below full - a conservative ~50% -> 0.5.
+  * SUSTAINED / juggernaut archetypes (carry / dps / adc / marksman /
+    bruiser / fighter / juggernaut / skirmisher): the fight grinds the target
+    down over many auto-attacks, so the AVERAGE current HP the %-current-HP
+    proc sees across the fight is well below full - a conservative ~50% ->
+    0.5.
 
   * Non-damage / identity / unknown labels (tank / enchanter / support / "" /
     anything unrecognized): fall back to the seam's own identity default 1.0
@@ -52,16 +53,29 @@ _SUSTAINED = frozenset(
 )
 
 
-def archetype_target_current_hp_pct(archetype: str) -> float:
+def archetype_target_current_hp_pct(archetype: object) -> float:
     """Return the archetype-aware DEFAULT current-HP fraction for the seam.
 
     0.5 for a SUSTAINED / juggernaut archetype (target ground down over the
     fight); 1.0 otherwise - BURST archetypes (target near full when the proc
     lands) AND non-damage / identity / unknown labels (identity default,
-    byte-identical to not modeling the grind-down). Case-insensitive; a
-    ``None`` / empty / unrecognized string resolves to 1.0.
+    byte-identical to not modeling the grind-down). Case-insensitive and
+    whitespace-trimmed; ``None``, an empty or unrecognized string, and any
+    non-str value resolve to 1.0. Never raises for any argument value
+    (interpreter-level errors such as MemoryError aside).
+
+    A str subclass is read by VALUE: the label is normalised through the base
+    ``str.strip`` / ``str.lower`` descriptors, never through the argument's
+    own (possibly overridden) methods, and the lookup is on the plain str they
+    return. Those descriptors raise TypeError for anything whose real type is
+    not str - a spoofed ``__class__`` included - which is the non-str branch.
     """
-    arch = (archetype or "").strip().lower()
+    try:
+        arch = str.lower(str.strip(archetype))
+    except TypeError:
+        # Not a real str (None, a number, bytes, a container, a Mock, ...):
+        # the seam's identity default, as for any unrecognized label.
+        return 1.0
     if arch in _SUSTAINED:
         return 0.5
     return 1.0
