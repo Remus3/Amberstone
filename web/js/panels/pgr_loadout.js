@@ -39,7 +39,45 @@ function _runeLocalBase() {
 const _RUNE_CDN_BASE = 'https://ddragon.leagueoflegends.com/cdn/img/';
 
 // --- module-cached patch-stable dictionaries ------------------------
-const _DICT = { runeById: null, augById: null, promise: null };
+// S144-U-444: a GOOD dictionary is kept for the page's life. A failed one
+// (non-2xx - the routes answer 404 / 500 on a missing or unreadable file -,
+// a network error, a body that is not JSON or not the route's shape, or no
+// answer after _DICT_TIMEOUT_MS, aborted) is NOT kept: the card paints
+// without it (blank rune boxes, no augment row, the spell row as usual) and
+// a render after _DICT_FAIL_TTL_MS asks again. It used to be cached as an
+// empty dictionary until a page reload, and a request that never answered
+// held the whole card unpainted for good. Renders while a request is open
+// share it; only the request its slot still names may settle it.
+const _DICT_FAIL_TTL_MS = 30 * 1000;
+const _DICT_TIMEOUT_MS = 15 * 1000;
+
+function _isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+// /api/dictionary/runes is runesReforged.json: a list of style trees.
+function _parseRunes(trees) {
+  return Array.isArray(trees) ? _indexRunes(trees) : null;
+}
+
+// /api/dictionary/augments is {ok, augments: {id: {name, icon_url, rarity}}};
+// an empty table is a real answer (no augments on this patch).
+function _parseAugs(d) {
+  return _isPlainObject(d) && _isPlainObject(d.augments) ? d.augments : null;
+}
+
+function _newDicts() {
+  return {
+    runes: { url: '/api/dictionary/runes', parse: _parseRunes,
+             byId: null, failedAt: null, req: null },
+    augments: { url: '/api/dictionary/augments', parse: _parseAugs,
+                byId: null, failedAt: null, req: null },
+  };
+}
+
+let _DICTS = _newDicts();
+// The payload of the latest render: only its draw may paint the card.
+const _VIEW = { data: null };
 
 function _escHtml(s) {
   const div = document.createElement('div');
@@ -64,22 +102,71 @@ function _indexRunes(trees) {
   return by;
 }
 
+// Resolves to the dictionary, or null while it is failed / backing off.
+// Never rejects.
+function _loadDict(e) {
+  if (e.byId) return Promise.resolve(e.byId);
+  if (e.req) return e.req.promise;
+  if (typeof e.failedAt === 'number'
+      && (Date.now() - e.failedAt) < _DICT_FAIL_TTL_MS) {
+    return Promise.resolve(null);
+  }
+  const ctl = (typeof AbortController === 'function')
+    ? new AbortController() : null;
+  let done = null;
+  const req = { timer: null, promise: new Promise((r) => { done = r; }) };
+  e.req = req;
+  // Once, for the request the slot still names.
+  const settle = (byId) => {
+    if (e.req !== req) return;
+    e.req = null;
+    if (req.timer !== null) {
+      clearTimeout(req.timer);
+      req.timer = null;
+    }
+    if (byId) {
+      e.byId = byId;
+      e.failedAt = null;
+    } else {
+      e.failedAt = Date.now();
+    }
+    done(e.byId);
+  };
+  req.timer = setTimeout(() => {
+    req.timer = null;
+    if (e.req !== req) return;
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _DICT_TIMEOUT_MS);
+  // Errors are served no-store (dashboard/_handler.py _send), so a
+  // force-cache retry still reaches the route.
+  const opts = { cache: 'force-cache' };
+  if (ctl) opts.signal = ctl.signal;
+  let sent;
+  try {
+    sent = fetch(e.url, opts);
+  } catch (err) {
+    sent = Promise.reject(err);
+  }
+  Promise.resolve(sent)
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((d) => settle(e.parse(d)), () => settle(null))
+    .catch(() => settle(null));
+  return req.promise;
+}
+
 function _loadDicts() {
-  if (_DICT.promise) return _DICT.promise;
-  const runes = fetch('/api/dictionary/runes', { cache: 'force-cache' })
-    .then((r) => (r && r.ok ? r.json() : null))
-    .then((trees) => _indexRunes(trees))
-    .catch(() => ({}));
-  const augs = fetch('/api/dictionary/augments', { cache: 'force-cache' })
-    .then((r) => (r && r.ok ? r.json() : null))
-    .then((d) => (d && d.augments) || {})
-    .catch(() => ({}));
-  _DICT.promise = Promise.all([runes, augs]).then(([r, a]) => {
-    _DICT.runeById = r;
-    _DICT.augById = a;
-    return _DICT;
-  });
-  return _DICT.promise;
+  return Promise.all([_loadDict(_DICTS.runes), _loadDict(_DICTS.augments)])
+    .then(([r, a]) => ({ runeById: r || {}, augById: a || {} }));
+}
+
+// Test hook: forget both dictionaries, the open requests and the latest view.
+export function _resetPgrLoadoutDicts() {
+  for (const e of Object.values(_DICTS)) {
+    if (e.req && e.req.timer !== null) clearTimeout(e.req.timer);
+  }
+  _DICTS = _newDicts();
+  _VIEW.data = null;
 }
 
 // --- icon tag builders ----------------------------------------------
@@ -205,6 +292,7 @@ function _cardHtml(match, dicts) {
 export function renderPgrLoadout(data) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
+  _VIEW.data = data;
   if (!data || !data.found || !data.match) {
     mount.innerHTML = '';
     mount.hidden = true;
@@ -212,6 +300,9 @@ export function renderPgrLoadout(data) {
   }
   const match = data.match;
   const draw = (dicts) => {
+    // A newer render owns the card (an older match, or a hide, must not
+    // be painted back when this render's dictionaries land late).
+    if (_VIEW.data !== data) return;
     try {
       const html = _cardHtml(match, dicts || {});
       mount.innerHTML = html;
@@ -235,4 +326,8 @@ export const __test = {
   _spellRowHtml,
   _isAugmentMode,
   _cardHtml,
+  _parseRunes,
+  _parseAugs,
+  _DICT_FAIL_TTL_MS,
+  _DICT_TIMEOUT_MS,
 };
