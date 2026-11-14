@@ -20,8 +20,11 @@ concept, please describe it rather than attaching anything that would run.
 
 ## Supported versions
 
-Only the current `main` branch. There are no releases, no tags and no
-backports, so a fix lands as a commit on `main` and nothing else is patched.
+Only the current `main` branch. One tag, `v0.1.0`, and its GitHub release
+exist as a historical snapshot of a source release (notes in
+`docs/releases/v0.1.0.md`); neither is patched. There are no other releases
+and no backports, so a fix lands as a commit on `main` and nothing else is
+patched.
 
 ## What this project actually is, because it changes the threat model
 
