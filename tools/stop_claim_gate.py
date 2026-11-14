@@ -4042,6 +4042,138 @@ def _assignment_cut_commands(statement):
     return cuts
 
 
+# S144-Q-270: whether _statement_bodies (with the cut bodies) and
+# _hit_bodies add the bodies of a bash statement's LATER prefix
+# assignments (_later_assignment_commands). True adds them; False never
+# (the walk before S144-Q-270); while _bypass_targets computes the answer
+# before S144-Q-270 it holds a list instead: none is added, and "later" is
+# appended when one would have been, so the walk with them runs only for
+# a command that has one.
+_LATER_ASSIGN = contextvars.ContextVar("stop_claim_gate_later_assign",
+                                       default=True)
+# S144-Q-270: the next prefix assignment's name after a bash word. No cap
+# on how many are read: each step moves past one whole word (at least two
+# characters), so the scan is bounded by the statement (COMMAND_PARSE_MAX),
+# and a cap would leave a bypass past it uncounted (fail open).
+_SH_NEXT_ASSIGN = re.compile(r"\s+[A-Za-z_]\w*\+?=")
+
+
+def _sh_backtick_end(text, i):
+    """S144-Q-270: the index after the backtick closing the `` `...` ``
+    substitution whose body starts at I in TEXT, or None."""
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == "`":
+            return i + 1
+        i += 1
+    return None
+
+
+def _sh_word_end(text, i):
+    """S144-Q-270: the index where the bash word starting at I in TEXT
+    ends (unquoted whitespace or an operator character), or None when a
+    quote, substitution or group in it does not close. A backslash escapes
+    the next character, a single-quoted span is literal, a double-quoted
+    span ends at its unescaped `"` (a `$(` or backtick in it is followed
+    whole), and `$(` / `(` outside quotes reads to the matching close
+    (_substitution_close)."""
+    n = len(text)
+    while i < n:
+        char = text[i]
+        if char == "\\":
+            i += 2
+            continue
+        if char.isspace() or char in ";|&<>":
+            return i
+        if char == "'":
+            end = text.find("'", i + 1)
+            i = end + 1 if end >= 0 else None
+        elif char == '"':
+            i = _sh_quoted_end(text, i + 1)
+        elif char == "`":
+            i = _sh_backtick_end(text, i + 1)
+        elif char == "(":
+            i = _substitution_close(text, i + 1, False)
+        else:
+            i += 1
+        if i is None:
+            return None
+    return n
+
+
+def _sh_quoted_end(text, i):
+    """S144-Q-270: the index after the `"` closing the double-quoted span
+    whose text starts at I in TEXT, or None."""
+    n = len(text)
+    while i < n:
+        char = text[i]
+        if char == "\\":
+            i += 2
+            continue
+        if char == '"':
+            return i + 1
+        if text.startswith("$(", i):
+            i = _substitution_close(text, i + 2, False)
+        elif char == "`":
+            i = _sh_backtick_end(text, i + 1)
+        else:
+            i += 1
+        if i is None:
+            return None
+    return None
+
+
+def _later_assignment_commands(statement):
+    """S144-Q-270: the command of the substitution each LATER prefix
+    assignment of a bash STATEMENT (raw text) opens its value with, cut at
+    its matching close (_cut_substitution; an unclosed one runs the rest
+    of the statement, _substituted), in order, each once. Bash runs every
+    prefix assignment's substitution before the command (`a=1 r=$(git
+    commit -n) true`), and _assignment_value reads only the first. Read
+    for each reading of _assignment_value (keyword and brace heads); the
+    prefix ends at the first word that is not an assignment, or at a
+    first value that does not close. PowerShell has no prefix
+    assignments."""
+    bodies, seen = [], set()
+    for head_text in (_SH_KEYWORD_HEAD_TEXT, _PS_BRACE_HEAD_TEXT):
+        # A PowerShell assignment opens with `$` or a type literal, which
+        # _SH_ASSIGN_HEAD never matches.
+        head = _SH_ASSIGN_HEAD.match(head_text.sub("", statement.strip()))
+        if head is None:
+            continue
+        text, i = head.string, head.end()
+        while True:
+            end = _sh_word_end(text, i)
+            nxt = _SH_NEXT_ASSIGN.match(text, end) if end is not None else None
+            if nxt is None:
+                break
+            i = nxt.end()
+            value = text[i:]
+            body = (_cut_substitution(value, False)
+                    or _substituted(value, powershell=False))
+            if body and body not in seen:
+                seen.add(body)
+                bodies.append(body)
+    return bodies
+
+
+def _later_bodies(statement):
+    """S144-Q-270: _later_assignment_commands(STATEMENT) as _LATER_ASSIGN
+    says: all of them (True), none (False), or none while recording
+    "later" in its list when there is one."""
+    mode = _LATER_ASSIGN.get()
+    if mode is False:
+        return []
+    bodies = _later_assignment_commands(statement)
+    if isinstance(mode, list):
+        if bodies:
+            mode.append("later")
+        return []
+    return bodies
+
+
 # S144-Q-164 (read only when EXTRA is on): PowerShell evaluates the
 # condition of `if`, `elseif`, `while`, `foreach` (and `do { } while`), the
 # value of `switch [-option ...] (...)` and the init clause of `for (...;`,
@@ -4828,8 +4960,10 @@ def _memo_scope(func, *args):
 def _memo_has_bypass(command, depth, extra, expand, late, seed):
     memo = _BYPASS_MEMO.get()
     mode = _SEED_BODIES.get()
+    later = _LATER_ASSIGN.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
-           mode if isinstance(mode, bool) else "recording")
+           mode if isinstance(mode, bool) else "recording",
+           later if isinstance(later, bool) else "recording")
     if key not in memo:
         memo[key] = _has_bypass_walk(command, depth, extra, expand, late,
                                      seed)
@@ -4962,10 +5096,12 @@ def _statement_bodies(statement):
     _assignment_cut_commands) an assignment's substitution cut at its
     matching close (unless _CUT_BODIES is off), each once. The S144-Q-262
     bodies come LAST, so every body read before is still read, in the same
-    order."""
+    order. S144-Q-270: after them (also only with _CUT_BODIES on), each
+    later prefix assignment's (_later_bodies)."""
     bodies = _assignment_commands(statement)
     subs, pipes = _ps_condition_scan(statement)
-    cuts = _assignment_cut_commands(statement) if _CUT_BODIES.get() else []
+    cuts = (_assignment_cut_commands(statement) + _later_bodies(statement)
+            if _CUT_BODIES.get() else [])
     seen = set(bodies)
     for body in subs + pipes + cuts:
         if body not in seen:
@@ -5026,7 +5162,8 @@ def _hit_bodies(statement):
         if body and body not in bodies:
             bodies.append(body)
     subs, pipes = _ps_condition_scan(statement)
-    for body in subs + pipes:
+    # S144-Q-270: then each later prefix assignment's (_later_bodies).
+    for body in subs + pipes + _later_bodies(statement):
         if body not in bodies:
             bodies.append(body)
     return bodies
@@ -5236,8 +5373,28 @@ def _bypass_targets(command, cwd):
     recording: the answer before S144-Q-269 exactly) is computed first;
     when it holds no None and a seeded body was seen, the targets the walk
     with them places beyond it are appended (_appended), so it stays the
-    answer's prefix (`G=git; r=$($G -C <rc> commit -n)` from outside RC)."""
-    return _memo_scope(_bypass_targets_seeded, command, cwd)
+    answer's prefix (`G=git; r=$($G -C <rc> commit -n)` from outside RC).
+
+    S144-Q-270: the same one layer out for the later prefix assignments'
+    bodies (_LATER_ASSIGN recording: the answer before S144-Q-270 exactly,
+    then the walk with them appended beyond it when one was seen and that
+    answer holds no None: `a=1 r=$(git -C <rc> commit -n) true`)."""
+    return _memo_scope(_bypass_targets_later, command, cwd)
+
+
+def _bypass_targets_later(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-270 there)."""
+    if _LATER_ASSIGN.get() is not True:
+        return _bypass_targets_seeded(command, cwd)
+    seen = []
+    token = _LATER_ASSIGN.set(seen)
+    try:
+        base = _bypass_targets_seeded(command, cwd)
+    finally:
+        _LATER_ASSIGN.reset(token)
+    if not seen or None in base:
+        return base
+    return _appended(base, _bypass_targets_seeded(command, cwd))
 
 
 def _bypass_targets_seeded(command, cwd):
