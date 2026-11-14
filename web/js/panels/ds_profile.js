@@ -47,10 +47,36 @@ function _cacheKey(champion, mode) {
   return `${champion || ""}|${(mode || "SR").toUpperCase()}`;
 }
 
-// Map a tier string onto its row modifier class. Unknown / missing tiers fall
-// back to the neutral "med" tint so a partial payload still renders a bar.
+// S144-U-432: every /api/ds-profile value goes through one reader,
+// dsProfileView(). The prior card coerced with `+pct` and String(): a null
+// axis threw out of the render (active_match.js _amRenderDsCluster reaches
+// it unguarded), a null / "abc" / true pct painted a real "0" / "1" bar, a
+// pct of 150 painted a clamped "100", a truthy non-true `ok` or flag
+// painted, a non-text label / detail / champion painted "[object Object]",
+// a non-text trajectory read "flat", and a detail-only refetch never
+// repainted.
+function _isRow(r) {
+  return !!r && typeof r === "object" && !Array.isArray(r);
+}
+
+function _finite(v) {
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
+}
+
+function _text(v) {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+// Map a tier string onto its row modifier class. Only HIGH / MED / LOW text
+// (any case) is read; anything else falls back to the neutral "med" tint so
+// a partial payload still renders a bar.
 function _tierClass(tier) {
-  const t = String(tier || "").toUpperCase();
+  const t = _text(tier).toUpperCase();
   if (t === "HIGH") return "dsp-tier-high";
   if (t === "LOW") return "dsp-tier-low";
   return "dsp-tier-med";
@@ -58,21 +84,69 @@ function _tierClass(tier) {
 
 // ASCII trajectory marker for the scaling axis. The engine sends UP/EVEN/DOWN;
 // we render a short ASCII word (no unicode arrows - repo ASCII hard rule).
+// Anything else is no word at all, never a guessed "flat".
 function _trajWord(trajectory) {
-  const t = String(trajectory || "").toUpperCase();
+  const t = _text(trajectory).toUpperCase();
   if (t === "UP") return "up";
   if (t === "DOWN") return "down";
-  return "flat";
+  if (t === "EVEN") return "flat";
+  return null;
 }
 
-// Clamp a pct into 0..100 so a stray out-of-range score never overflows the
-// track width. Non-numeric collapses to 0 (fail-soft).
-function _clampPct(pct) {
-  const n = +pct;
-  if (!isFinite(n)) return 0;
-  if (n < 0) return 0;
-  if (n > 100) return 100;
-  return Math.round(n);
+// The bar value: a finite pct that rounds into 0..100, else null (the row
+// is dropped, never painted as a clamped or coerced bar).
+function _pct(pct) {
+  const n = _finite(pct);
+  if (n === null) return null;
+  const r = Math.round(n);
+  if (r < 0 || r > 100) return null;
+  return r;
+}
+
+// Per-axis marker: the flag must be exactly true.
+const _FLAG_MARKERS = {
+  waveclear: ["ranged_shove", "dsp-shove", "ranged"],
+  threatrange: ["is_artillery", "dsp-flag", "artillery"],
+  zonecontrol: ["controls_terrain", "dsp-flag", "terrain"],
+  objdamage: ["pressures_structures", "dsp-flag", "towers"],
+  extendedduel: ["ramps", "dsp-flag", "ramps"],
+};
+
+function _marker(axis, key) {
+  if (key === "scaling") {
+    const word = _trajWord(axis.trajectory);
+    return word ? { cls: "dsp-traj", word } : null;
+  }
+  if (!Object.prototype.hasOwnProperty.call(_FLAG_MARKERS, key)) return null;
+  const [flag, cls, word] = _FLAG_MARKERS[key];
+  return axis[flag] === true ? { cls, word } : null;
+}
+
+// The painted view of a payload, or null when there is nothing honest to
+// draw: ok must be exactly true, an axis is kept only when it is an object
+// with a non-empty text label and a pct that rounds into 0..100, and no
+// kept axis hides the card.
+export function dsProfileView(payload) {
+  if (!_isRow(payload) || payload.ok !== true) return null;
+  if (!Array.isArray(payload.axes)) return null;
+  const rows = [];
+  for (const a of payload.axes) {
+    if (!_isRow(a)) continue;
+    const label = _text(a.label);
+    const pct = _pct(a.pct);
+    if (!label || pct === null) continue;
+    const key = _text(a.key);
+    rows.push({
+      key,
+      label,
+      pct,
+      tierCls: _tierClass(a.tier),
+      detail: _text(a.detail),
+      marker: _marker(a, key),
+    });
+  }
+  if (!rows.length) return null;
+  return { champ: _text(payload.champion), rows };
 }
 
 // Fetch + memoize. Returns nothing - caller re-renders on next tick when the
@@ -109,18 +183,11 @@ export function getDsProfileCacheCount() {
   return Object.keys(_DSP_CACHE).length;
 }
 
-// Pure-function signature builder for the sig-dedup gate. Anything that
-// changes the rendered bars (champion, or any axis key/pct/tier) should change
-// the sig so an unchanged payload skips the innerHTML rebuild.
-function _signature(payload) {
-  if (!payload || !payload.ok) {
-    return payload && payload.reason ? `_${payload.reason}` : "_empty";
-  }
-  const axes = Array.isArray(payload.axes) ? payload.axes : [];
-  const body = axes
-    .map((a) => `${a.key || ""}:${_clampPct(a.pct)}:${String(a.tier || "")}`)
-    .join(",");
-  return `${payload.champion || ""}|${body}` || "_noaxes";
+// Signature for the sig-dedup gate: the painted view itself, so a refetch
+// that changes only values the card drops (score, slope) does not repaint
+// and every change the card would show (a detail, a marker) does.
+function _signature(view) {
+  return view ? JSON.stringify(view) : "_empty";
 }
 
 // HTML-escape the small free-form strings (champion display name, detail chip)
@@ -134,54 +201,37 @@ function _esc(s) {
     .replace(/"/g, "&quot;");
 }
 
-// Build a single axis row. Returns an HTML string. The fill width is the
-// clamped pct; the row carries the tier modifier class; scaling rows append a
-// trajectory word and waveclear rows a ranged-shove marker when flagged.
-function _axisRow(axis) {
-  const pct = _clampPct(axis && axis.pct);
-  const tierCls = _tierClass(axis && axis.tier);
-  const label = _esc(axis && axis.label);
-  const detail = _esc(axis && axis.detail);
-
-  let extra = "";
-  if (axis && axis.key === "scaling" && axis.trajectory != null) {
-    extra = `<span class="dsp-traj">${_esc(_trajWord(axis.trajectory))}</span>`;
-  } else if (axis && axis.key === "waveclear" && axis.ranged_shove) {
-    extra = `<span class="dsp-shove">ranged</span>`;
-  } else if (axis && axis.key === "threatrange" && axis.is_artillery) {
-    extra = `<span class="dsp-flag">artillery</span>`;
-  } else if (axis && axis.key === "zonecontrol" && axis.controls_terrain) {
-    extra = `<span class="dsp-flag">terrain</span>`;
-  } else if (axis && axis.key === "objdamage" && axis.pressures_structures) {
-    extra = `<span class="dsp-flag">towers</span>`;
-  } else if (axis && axis.key === "extendedduel" && axis.ramps) {
-    extra = `<span class="dsp-flag">ramps</span>`;
-  }
-
+// Build a single axis row from a kept view row. Returns an HTML string. The
+// fill width is the row's pct; the row carries the tier modifier class; the
+// marker word (trajectory or flag) follows the detail.
+function _axisRow(row) {
+  const extra = row.marker
+    ? `<span class="${row.marker.cls}">${_esc(row.marker.word)}</span>` : "";
   return (
-    `<div class="dsp-row ${tierCls}">`
-    + `<span class="dsp-label">${label}</span>`
+    `<div class="dsp-row ${row.tierCls}">`
+    + `<span class="dsp-label">${_esc(row.label)}</span>`
     + `<span class="dsp-track">`
-    + `<span class="dsp-fill" style="width:${pct}%"></span>`
+    + `<span class="dsp-fill" style="width:${row.pct}%"></span>`
     + `</span>`
-    + `<span class="dsp-val">${pct}</span>`
-    + `<span class="dsp-detail">${detail}${extra}</span>`
+    + `<span class="dsp-val">${row.pct}</span>`
+    + `<span class="dsp-detail">${_esc(row.detail)}${extra}</span>`
     + `</div>`
   );
 }
 
 // Render the profile card into the provided element. payload is the backend
-// response (may be null on cold-load). Hides on null / not-ok / empty axes.
+// response (may be null on cold-load). Hides when dsProfileView() keeps
+// nothing.
 export function renderDsProfile(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || "_dsp_default";
-  const sig = _signature(payload);
-  const axes = payload && Array.isArray(payload.axes) ? payload.axes : null;
+  const view = dsProfileView(payload);
+  const sig = _signature(view);
   // S144-U-427: renderDsProfileForChampSelect() and active_match.js
   // _amRenderDsCluster hide this card themselves, without a render() call.
   // Skip only when the card already shows what this payload paints, so the
   // same champion coming back with the same cached profile brings it back.
-  const hide = !payload || !payload.ok || !axes || axes.length === 0;
+  const hide = view === null;
   if (_DSP_SIG[sigKey] === sig && blockEl.hidden === hide) return;
   _DSP_SIG[sigKey] = sig;
 
@@ -191,15 +241,12 @@ export function renderDsProfile(blockEl, payload) {
   }
   blockEl.hidden = false;
 
-  const champ = _esc(payload.champion || "");
-  const rows = axes.map(_axisRow).join("");
-
   blockEl.innerHTML = (
     `<div class="dsp-head">`
     + `<span class="dsp-head-title">DS profile</span>`
-    + `<span class="dsp-head-sub">${champ}</span>`
+    + `<span class="dsp-head-sub">${_esc(view.champ)}</span>`
     + `</div>`
-    + rows
+    + view.rows.map(_axisRow).join("")
   );
 }
 
@@ -251,7 +298,7 @@ export const __test = {
   _cacheKey,
   _tierClass,
   _trajWord,
-  _clampPct,
+  _pct,
   _signature,
   _axisRow,
   _esc,
