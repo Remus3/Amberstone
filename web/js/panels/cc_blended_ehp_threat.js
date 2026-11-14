@@ -252,9 +252,9 @@ export function renderCcBlendedEhpThreat(blockEl, payload) {
   if (!blockEl) return;
   const sig = _signature(payload);
   const wantHidden = !_isOk(payload);
-  // S144-T-1342: skip only when this element already shows this signature
-  // AND its hidden flag still matches. champ_select.js hides the block
-  // directly on a roster gap without coming through here; trusting the
+  // S144-T-1342 / S144-U-426: skip only when this element already shows this
+  // signature AND its hidden flag still matches. champ_select.js hides the
+  // block directly on a roster gap without coming through here; trusting the
   // signature alone then left the chip hidden when the same payload came
   // back (the G3-11 "stale-signature trap").
   if (_CC_SIG.get(blockEl) === sig && blockEl.hidden === wantHidden) return;

@@ -254,9 +254,14 @@ export function renderDraftScore(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || '_ds_default';
   const sig = _signature(payload);
-  if (_DS_SIG[sigKey] === sig) return;
+  // S144-U-426: champ_select.js hides this card itself while fewer than 5
+  // allies are committed, without a render() call. Skip only when the card
+  // already shows what this payload paints, so the same 5 allies coming back
+  // with the same cached payload bring the card back.
+  const hide = !_isRow(payload) || payload.ok === false;
+  if (_DS_SIG[sigKey] === sig && blockEl.hidden === hide) return;
   _DS_SIG[sigKey] = sig;
-  if (!_isRow(payload) || payload.ok === false) {
+  if (hide) {
     blockEl.hidden = true;
     return;
   }

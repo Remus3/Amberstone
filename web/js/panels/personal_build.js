@@ -188,11 +188,16 @@ export function renderPersonalBuild(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || "_pbw_default";
   const sig = _signature(payload);
-  if (_PBW_SIG[sigKey] === sig) return;
+  const items = _items(payload);
+  // S144-U-426: champ_select.js hides this card itself while no champion is
+  // locked, without a render() call. Skip only when the card already shows
+  // what this payload paints, so the same champion locked again with the
+  // same cached payload brings the card back.
+  const hide = !payload || !items.length;
+  if (_PBW_SIG[sigKey] === sig && blockEl.hidden === hide) return;
   _PBW_SIG[sigKey] = sig;
 
-  const items = _items(payload);
-  if (!payload || !items.length) {
+  if (hide) {
     blockEl.hidden = true;
     return;
   }

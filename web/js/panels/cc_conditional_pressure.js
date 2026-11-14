@@ -148,7 +148,12 @@ export function renderCcConditionalPressure(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || "_ccp_default";
   const sig = _signature(payload);
-  if (_CCP_SIG[sigKey] === sig) return;
+  // S144-U-426: champ_select.js hides this chip itself while no ally or no
+  // enemy is committed, without a render() call. Skip only when the chip
+  // already shows what this payload paints, so the same rosters coming back
+  // with the same cached payload bring the chip back.
+  const hide = !payload || !payload.ok;
+  if (_CCP_SIG[sigKey] === sig && blockEl.hidden === hide) return;
   _CCP_SIG[sigKey] = sig;
 
   if (!payload) {
