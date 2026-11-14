@@ -28,12 +28,21 @@ Item classification is patch-stable by construction:
     roster matched on the RESOLVED catalog name - stable across the 4-digit and
     22-prefixed id keyspaces with no alias map.
 
+Junk input never raises and never leaks out of range (s144 true-audit cycle
+425, S144-T-1474..1480): every EnemyProfile field is read through ``_view``
+(finite, clamped to its documented range, a non-number reads 0), a str or
+scalar build is ONE id (never split per character), an id is normalised by
+``_id_key`` and one malformed catalog row is skipped instead of failing the
+whole catalog.
+
 ASCII only - use " - " for a clause break (repo hard rule).
 """
 from __future__ import annotations
 
 import json
 import logging
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -96,31 +105,116 @@ def _clamp01(x: float) -> float:
     return max(0.0, min(1.0, x))
 
 
+def _num(x, lo: float = 0.0, hi: float | None = None) -> float:
+    """A finite real number clamped to [lo, hi]; anything else reads ``lo``.
+
+    bool, str, None, nan, +-inf and an int too large for a float are not a
+    measurement, so they read as the field's "no signal" floor rather than
+    leaking NaN into the score or raising out of round() / int().
+    """
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return lo
+    try:
+        v = float(x)
+    except OverflowError:
+        return lo
+    if not math.isfinite(v) or v < lo:
+        return lo
+    if hi is not None and v > hi:
+        return hi
+    return v
+
+
+def _count(x) -> int:
+    """A non-negative int count; a bool, non-number or non-finite reads 0."""
+    return int(_num(x))
+
+
+def _flag(x) -> bool:
+    """True only for a real flag (bool True or a non-zero int), never a str."""
+    if isinstance(x, bool):
+        return x
+    return isinstance(x, int) and x != 0
+
+
+def _id_key(item_id) -> str | None:
+    """Normalise one item id to its catalog key, or None for a non-id.
+
+    int -> its decimal str; an integral finite float (3075.0) -> "3075"; a str
+    -> stripped (empty -> None). bool, bytes, None, a fractional or non-finite
+    float and every other type are not an item id.
+    """
+    if isinstance(item_id, bool):
+        return None
+    if isinstance(item_id, int):
+        return str(item_id)
+    if isinstance(item_id, float):
+        if math.isfinite(item_id) and item_id.is_integer():
+            return str(int(item_id))
+        return None
+    if isinstance(item_id, str):
+        return item_id.strip() or None
+    return None
+
+
+def _as_seq(x) -> list:
+    """The members of a build / plan / row argument as a list.
+
+    None -> []. A str / int / float is ONE member (a str used to be iterated
+    per character, an int raised TypeError). A Mapping, bytes or any
+    non-iterable reads []. Any other iterable is listed as before.
+    """
+    if x is None or isinstance(x, bool):
+        return []
+    if isinstance(x, (str, int, float)):
+        return [x]
+    if isinstance(x, (Mapping, bytes, bytearray)):
+        return []
+    try:
+        return list(x)
+    except TypeError:
+        return []
+
+
 def _load_catalog() -> dict:
     """Read ddragon_items.json ONCE -> {id_str: {"name", "tags": frozenset}}.
 
     Reuses the enemy_aware_stats file shape (items under the ``data`` key, both
-    keyspaces present). Any load failure degrades to an empty dict so every
-    classify_item returns an all-False / zero-float ItemProps (graceful).
+    keyspaces present). An unreadable file, malformed JSON or a wrong top-level
+    shape degrades to an empty dict (not cached; retried after the gate's
+    backoff) so every classify_item returns an all-False / zero-float ItemProps.
+    One malformed ROW is skipped instead (a non-dict entry; a non-str name reads
+    "", a non-list ``tags`` reads no tags and a non-str tag member is dropped),
+    so it can no longer fail the whole catalog or split a str per character.
     """
     global _CATALOG
     if _CATALOG is not None:
         return _CATALOG
     if not _CATALOG_GATE.should_attempt():
         return {}
-    out: dict = {}
     try:
         raw = json.loads(_ITEMS_PATH.read_text(encoding="utf-8"))
-        data = raw.get("data", raw)
-        for item_id, entry in data.items():
-            out[str(item_id)] = {
-                "name": entry.get("name", "") or "",
-                "tags": frozenset(entry.get("tags") or ()),
-            }
-    except Exception as exc:  # noqa: BLE001 - any load failure -> empty catalog
+    except (OSError, ValueError, RecursionError) as exc:
+        # ValueError covers JSONDecodeError and UnicodeDecodeError.
         if _CATALOG_GATE.record_failure():
             _log.warning("situational: item catalog load failed: %s", exc)
         return {}
+    data = raw.get("data", raw) if isinstance(raw, dict) else None
+    if not isinstance(data, dict):
+        if _CATALOG_GATE.record_failure():
+            _log.warning("situational: item catalog has no item mapping")
+        return {}
+    out: dict = {}
+    for item_id, entry in data.items():
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        tags = entry.get("tags")
+        out[str(item_id)] = {
+            "name": name if isinstance(name, str) else "",
+            "tags": (frozenset(t for t in tags if isinstance(t, str))
+                     if isinstance(tags, (list, tuple)) else frozenset()),
+        }
     _CATALOG_GATE.record_success()
     _CATALOG = out
     return out
@@ -170,6 +264,38 @@ class ReanchorResult:
     anchored_ids: tuple
 
 
+def _view(enemy_profile) -> EnemyProfile:
+    """A sanitized copy of ``enemy_profile`` - the ONLY way the scorers read it.
+
+    Shares and enemy_pen are clamped to [0, 1], cc_score / burst_threat /
+    tank_pressure to [0, 10], kill-target armor / MR to >= 0 and heal_sources
+    to a non-negative int; a non-number, nan or +-inf reads 0 (no signal) and
+    ``fed`` is True only for a real flag. A None or attribute-less profile
+    reads all-zero. The dataclass itself stays an unvalidated LOCKED surface.
+    """
+    def g(name):
+        return getattr(enemy_profile, name, None)
+
+    return EnemyProfile(
+        ad_share=_num(g("ad_share"), 0.0, 1.0),
+        ap_share=_num(g("ap_share"), 0.0, 1.0),
+        true_share=_num(g("true_share"), 0.0, 1.0),
+        kill_target_armor=_num(g("kill_target_armor")),
+        kill_target_mr=_num(g("kill_target_mr")),
+        enemy_pen=_num(g("enemy_pen"), 0.0, 1.0),
+        heal_sources=_count(g("heal_sources")),
+        cc_score=_num(g("cc_score"), 0.0, 10.0),
+        burst_threat=_num(g("burst_threat"), 0.0, 10.0),
+        tank_pressure=_num(g("tank_pressure"), 0.0, 10.0),
+        fed=_flag(g("fed")),
+    )
+
+
+def _ally_has_antiheal(ally_state) -> bool:
+    """An ally's antiheal flag; a None or junk ally_state reads False."""
+    return _flag(getattr(ally_state, "has_antiheal", False))
+
+
 # --------------------------------------------------------------------------- #
 # classify_item - patch-stable item -> ItemProps.
 # --------------------------------------------------------------------------- #
@@ -179,13 +305,19 @@ def classify_item(item_id) -> ItemProps:
     Stat floats come from the shared stat index (absent -> 0.0, correct).
     Categorical flags come from the full catalog: flats for resist/HP, tags for
     tenacity + pen-presence, curated NAME rosters for antiheal + the
-    lethality-vs-percent-armor-pen split. An unknown id -> all-False ItemProps.
+    lethality-vs-percent-armor-pen split. An unknown id -> all-False ItemProps,
+    and so is a non-id (``_id_key``: bool, None, bytes, a fractional float);
+    an integral float (3075.0) and a padded str (" 3075 ") read as "3075".
     """
-    iid = str(item_id)
-    stat = _load_stat_index().get(iid) or {}
-    armor = float(stat.get("armor", 0.0))
-    mr = float(stat.get("mr", 0.0))
-    hp = float(stat.get("hp", 0.0))
+    iid = _id_key(item_id)
+    if iid is None:
+        return ItemProps()
+    stat = _load_stat_index().get(iid)
+    if not isinstance(stat, dict):
+        stat = {}
+    armor = _num(stat.get("armor"))
+    mr = _num(stat.get("mr"))
+    hp = _num(stat.get("hp"))
 
     entry = _load_catalog().get(iid)
     if entry is None:
@@ -225,14 +357,17 @@ def situational_fit(build_ids, enemy_profile, ally_state=None, *, stage="mid") -
     """Score how well ``build_ids`` counters ``enemy_profile`` -> [0, 1).
 
     Sum of non-negative per-criterion reward terms, lightly stage-tilted, then
-    squashed by raw / (raw + SAT). raw == 0 -> EXACTLY 0.0 so an all-zero
-    EnemyProfile reproduces the old stub. The squash is monotone in raw so it
-    preserves every '>' acceptance comparison and never saturates a C-test.
+    squashed by raw / (raw + SAT). raw == 0 -> EXACTLY 0.0. An all-zero
+    EnemyProfile is NOT always 0.0: C5 reads an unknown (0) kill-target armor
+    as the squishy regime, so a build carrying lethality still earns W_PEN
+    (measured s144 cycle 425; filed, not changed here - a scorer change). The
+    squash is monotone in raw so it preserves every '>' acceptance comparison
+    and never saturates a C-test. The profile is read through ``_view``, so a
+    junk field reads as its no-signal floor and the result is always finite.
     """
-    ids = [str(i) for i in (build_ids or [])]
-    props = [classify_item(i) for i in ids]
-    ep = enemy_profile
-    a = AllyState() if ally_state is None else ally_state
+    props = [classify_item(i) for i in _as_seq(build_ids)]
+    ep = _view(enemy_profile)
+    ally_antiheal = _ally_has_antiheal(ally_state)
 
     # C1 resist vs enemy damage split. true_share rewards nothing (uncounterable
     # by resist). Mismatched resist self-zeroes via its share multiplier; both
@@ -252,7 +387,7 @@ def situational_fit(build_ids, enemy_profile, ally_state=None, *, stage="mid") -
     # ally already owns one; not warranted below the heal-source threshold.
     has_ah = any(p.is_antiheal for p in props)
     warranted = ep.heal_sources >= HEAL_THRESHOLD
-    r_antiheal = W_AH if (has_ah and warranted and not a.has_antiheal) else 0.0
+    r_antiheal = W_AH if (has_ah and warranted and not ally_antiheal) else 0.0
 
     # C3 fed override - ADDITIVE flat (not a multiplier), so the resist-build vs
     # no-resist margin is strictly wider when fed (resist gains W_FED, the
@@ -316,17 +451,23 @@ def reanchor_plan(planned_ids, observed_ids) -> ReanchorResult:
     ``deviated`` is True when ``observed`` is not an order-preserving prefix of
     ``planned``. ``anchored_ids`` keeps the observed purchases verbatim as the
     fixed prefix, then continues with the remaining planned items in plan order
-    (no id duplicated). int / str ids are coerced to str.
+    (no id duplicated: the tail skips any id already anchored, including a
+    second copy the plan itself repeats). int / str ids are normalised by
+    ``_id_key``; a non-id member is dropped, and a bare str / int is ONE id.
     """
-    planned = [str(i) for i in (planned_ids or [])]
-    observed = [str(i) for i in (observed_ids or [])]
+    planned = [k for k in map(_id_key, _as_seq(planned_ids)) if k is not None]
+    observed = [k for k in map(_id_key, _as_seq(observed_ids)) if k is not None]
     deviated = False
     for i, o in enumerate(observed):
         if i >= len(planned) or planned[i] != o:
             deviated = True
             break
-    owned = set(observed)
-    tail = [p for p in planned if p not in owned]
+    seen = set(observed)
+    tail = []
+    for p in planned:
+        if p not in seen:
+            seen.add(p)
+            tail.append(p)
     anchored = tuple(observed) + tuple(tail)
     return ReanchorResult(deviated=deviated, anchored_ids=anchored)
 
@@ -364,13 +505,15 @@ def counter_build_hints(build_ids, enemy_profile, ally_state=None, *, stage="mid
     constants). ``satisfied`` = the current build already owns the counter.
     Order: severity high first, then criterion order
     resist -> antiheal -> fed -> hp_vs_pen -> pen_type -> tenacity. An all-zero
-    EnemyProfile returns an EMPTY tuple (honest no-data). ``stage`` is accepted
-    for signature parity with situational_fit and does not change the hint set.
+    EnemyProfile (or a None profile) returns an EMPTY tuple (honest no-data).
+    ``stage`` is accepted for signature parity with situational_fit and does not
+    change the hint set. The profile is read through ``_view``, so a junk field
+    can neither raise out of round() / int() (which used to drop EVERY chip at
+    the route) nor print an out-of-range number in a chip's detail.
     """
-    ids = [str(i) for i in (build_ids or [])]
-    props = [classify_item(i) for i in ids]
-    ep = enemy_profile
-    a = AllyState() if ally_state is None else ally_state
+    props = [classify_item(i) for i in _as_seq(build_ids)]
+    ep = _view(enemy_profile)
+    ally_antiheal = _ally_has_antiheal(ally_state)
     _ = stage  # accepted for parity; the warranted hint set is stage-invariant.
 
     has_armor = any(p.is_armor for p in props)
@@ -407,7 +550,7 @@ def counter_build_hints(build_ids, enemy_profile, ally_state=None, *, stage="mid
 
     # C2 antiheal - warranted at/above the heal-source threshold and only when
     # no ally already owns a Grievous-Wounds item (de-dup mirrors the scalar).
-    if ep.heal_sources >= HEAL_THRESHOLD and not a.has_antiheal:
+    if ep.heal_sources >= HEAL_THRESHOLD and not ally_antiheal:
         hints.append(CounterHint(
             criterion="antiheal", satisfied=has_antiheal, severity="high",
             label="ANTIHEAL",
@@ -496,27 +639,34 @@ def build_enemy_profile(
     heal_sources / fed come from the caller (no live CC API exists). Network-free
     given a snapshot. With no enemy items supplied, enemy_pen / kill_target_*
     stay 0.0 (the champion-only path).
+
+    Every field is returned through ``_view``: a caller share is clamped to
+    [0, 1], a junk heal_sources / cc_score (nan, inf, str, None, negative)
+    reads 0 instead of raising, and ``fed`` is True only for a real flag (the
+    str "false" used to read True). A str champion list or a str per-player
+    item row is ONE entry, never split per character.
     """
     from core.defensive_picks import compute_threat_profile
     from core.enemy_aware_stats import compute_target_stats_from_items
 
-    champs = list(enemy_champions or [])
-    items = list(enemy_items_by_player or [])
+    champs = _as_seq(enemy_champions)
+    items = [_as_seq(row) for row in _as_seq(enemy_items_by_player)]
 
+    burst = 0.0
+    tank = 0.0
     if ad_share is None or ap_share is None:
         threat = compute_threat_profile(champs, items or None)
-        ad = float(threat.get("ad_threat", 0.0) or 0.0)
-        ap = float(threat.get("ap_threat", 0.0) or 0.0)
+        if not isinstance(threat, Mapping):
+            threat = {}
+        ad = _num(threat.get("ad_threat"))
+        ap = _num(threat.get("ap_threat"))
         denom = ad + ap
         if ad_share is None:
             ad_share = (ad / denom) if denom > 0 else 0.0
         if ap_share is None:
             ap_share = (ap / denom) if denom > 0 else 0.0
-        burst = float(threat.get("burst_threat", 0.0) or 0.0)
-        tank = float(threat.get("tank_pressure", 0.0) or 0.0)
-    else:
-        burst = 0.0
-        tank = 0.0
+        burst = threat.get("burst_threat")
+        tank = threat.get("tank_pressure")
 
     kt_armor = 0.0
     kt_mr = 0.0
@@ -525,8 +675,9 @@ def build_enemy_profile(
             items, aggregator="max",
             enemy_champions=champs or None, level=level,
         )
-        kt_armor = float(stats.get("target_armor", 0.0) or 0.0)
-        kt_mr = float(stats.get("target_mr", 0.0) or 0.0)
+        if isinstance(stats, Mapping):
+            kt_armor = stats.get("target_armor")
+            kt_mr = stats.get("target_mr")
 
     # enemy_pen (advisory) - count enemy penetration items (lethality OR
     # percent armor/magic pen) and saturate at PEN_SAT_ITEMS so >=2 clears
@@ -536,21 +687,21 @@ def build_enemy_profile(
     if items:
         pen_count = 0
         for player_items in items:
-            for iid in (player_items or []):
+            for iid in player_items:
                 p = classify_item(iid)
                 if p.is_lethality or p.is_percent_armor_pen or p.is_percent_magic_pen:
                     pen_count += 1
         enemy_pen = min(1.0, pen_count / PEN_SAT_ITEMS)
 
-    return EnemyProfile(
-        ad_share=float(ad_share),
-        ap_share=float(ap_share),
+    return _view(EnemyProfile(
+        ad_share=ad_share,
+        ap_share=ap_share,
         kill_target_armor=kt_armor,
         kill_target_mr=kt_mr,
-        enemy_pen=float(enemy_pen),
-        heal_sources=int(heal_sources),
-        cc_score=float(cc_score),
+        enemy_pen=enemy_pen,
+        heal_sources=heal_sources,
+        cc_score=cc_score,
         burst_threat=burst,
         tank_pressure=tank,
-        fed=bool(fed),
-    )
+        fed=fed,
+    ))
