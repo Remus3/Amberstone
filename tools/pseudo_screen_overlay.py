@@ -16,7 +16,18 @@ Requires a RUNNING local dashboard at https://127.0.0.1:8888 (RC supervisor).
 It does NOT need League, LCU, or a live game - the frame comes from the
 committed /data/ui_mock/active_match_<mode>.json fixtures.
 
-Out: tools/pseudo_screen_out/overlay_<mode>_2560.png
+Out: tools/pseudo_screen_out/overlay_<mode>_2560.png (written atomically, so a
+failed save keeps the previous capture).
+
+Exit codes: 0 every requested mode rendered ok; 1 at least one did not; 2 usage
+(no mode, an unknown mode or an extra argument - nothing is launched).
+
+A mode is ok only when it has no error, the overlay reached body.ovx-ready, it
+painted at least one visible .ovx-widget AND the capture is non-black. Luma alone
+proves nothing: the harness paints its own backdrop before the capture, and that
+backdrop by itself measures a mean luma of 9.28 in headless Chromium (s144t440),
+above the 8.0 non-black bar, so a page that painted no overlay at all still reads
+"non_black". mean_luma and non_black stay in the report as diagnostics.
 
 Rendering technique (mirrors the scratch ops/runtime/ui_recon/recon.py):
   - ignore_https_errors + --ignore-certificate-errors bypasses the mkcert
@@ -34,7 +45,24 @@ import time
 from pathlib import Path
 
 from PIL import Image
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.polled_json import atomic_write_bytes  # noqa: E402
+
+USAGE = "usage: python tools/pseudo_screen_overlay.py <sr|aram|mayhem|complete|all>"
+
+# Mean RGB byte value above which a capture counts as non-black. A diagnostic and
+# one of the four ok conditions, never the success test on its own (see the module
+# docstring: the harness backdrop alone measures 9.28).
+NON_BLACK_LUMA = 8.0
+
+# How long to poll for body.ovx-ready before recording ovx_ready False.
+READY_TIMEOUT_S = 12.0
 
 # Default target = the live RC dashboard. Override with RC_PSEUDO_BASE to point
 # at an alternate origin (e.g. a static server rooted at a worktree's web/ dir
@@ -94,27 +122,44 @@ INVENTORY_JS = r"""() => {
 }"""
 
 
-def _wait_for_ready(page, timeout_s=12.0):
-    """Poll for body.ovx-ready (overlay_layout marks it after first place)."""
+def _wait_for_ready(page, timeout_s=None):
+    """Poll for body.ovx-ready (overlay_layout marks it after first place).
+
+    A Playwright error (the page is mid-navigation, its execution context was
+    destroyed) is retried until the deadline; any other exception is a bug in the
+    harness and propagates rather than reading as "not ready yet".
+    """
+    if timeout_s is None:
+        timeout_s = READY_TIMEOUT_S
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         try:
             if page.evaluate("() => document.body.classList.contains('ovx-ready')"):
                 return True
-        except Exception:  # noqa: BLE001
+        except PlaywrightError:
             pass
         time.sleep(0.25)
     return False
 
 
-def render(mode, browser):
-    if mode not in MODES:
-        return {"mode": mode, "error": f"unknown mode (want one of {MODES})"}
-    ctx = browser.new_context(
-        ignore_https_errors=True,
-        viewport={"width": CANVAS_W, "height": CANVAS_H},
-        device_scale_factor=2,
-    )
+def _capture_png(page):
+    """Screenshot, Lanczos-downscale to the canvas and return (png_bytes, mean_luma)."""
+    raw = page.screenshot(type="png")
+    # deviceScaleFactor=2 gives a 5120x2880 buffer; Lanczos-downscale to the
+    # 2560x1440 target for crisp output.
+    with Image.open(io.BytesIO(raw)) as shot:
+        img = shot.convert("RGB")
+    if img.size != (CANVAS_W, CANVAS_H):
+        img = img.resize((CANVAS_W, CANVAS_H), Image.LANCZOS)
+    # Cheap non-black check: the mean over the RGB bytes of a 64x36 thumbnail.
+    buf = img.resize((64, 36), Image.BILINEAR).tobytes()
+    mean = sum(buf) / float(len(buf))
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    return out.getvalue(), mean
+
+
+def _render_page(mode, ctx):
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -130,9 +175,8 @@ def render(mode, browser):
     )
     try:
         page.goto(url, wait_until="domcontentloaded", timeout=25_000)
-    except Exception as e:  # noqa: BLE001
-        ctx.close()
-        return {"mode": mode, "error": f"goto: {e}"}
+    except PlaywrightError as e:
+        return {"mode": mode, "ok": False, "error": f"goto: {e}"}
 
     ok_ready = _wait_for_ready(page)
     # Short settle for the async fixture fetch + DS pane render after ready.
@@ -142,51 +186,73 @@ def render(mode, browser):
     try:
         page.add_style_tag(content=BACKDROP_CSS)
         page.evaluate(BACKDROP_JS)
-    except Exception as e:  # noqa: BLE001
+    except PlaywrightError as e:
         errors.append(f"backdrop: {e}")
     time.sleep(0.4)
 
-    inv = {}
     try:
         inv = page.evaluate(INVENTORY_JS)
-    except Exception as e:  # noqa: BLE001
+    except PlaywrightError as e:
         inv = {"inventory_error": str(e)}
+    if not isinstance(inv, dict):
+        inv = {"inventory_error": f"unexpected inventory {type(inv).__name__}"}
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
     out_path = OUT_DIR / f"overlay_{mode}_2560.png"
     try:
-        raw = page.screenshot(type="png")
-        # deviceScaleFactor=2 gives a 5120x2880 buffer; Lanczos-downscale to
-        # the 2560x1440 target for crisp output.
-        img = Image.open(io.BytesIO(raw)).convert("RGB")
-        if img.size != (CANVAS_W, CANVAS_H):
-            img = img.resize((CANVAS_W, CANVAS_H), Image.LANCZOS)
-        img.save(out_path, "PNG")
-        # Cheap non-black check: sample the mean luminance over RGB bytes.
-        small = img.resize((64, 36), Image.BILINEAR)
-        buf = small.tobytes()
-        mean = sum(buf) / float(len(buf))
-    except Exception as e:  # noqa: BLE001
-        ctx.close()
-        return {"mode": mode, "error": f"screenshot: {e}", "errors": errors[:3]}
+        png, mean = _capture_png(page)
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        atomic_write_bytes(out_path, png)
+    except (PlaywrightError, OSError, ValueError) as e:
+        return {"mode": mode, "ok": False, "error": f"screenshot: {e}", "errors": errors[:3]}
 
-    ctx.close()
+    widget_count = inv.get("widgetCount")
+    widgets_painted = (
+        isinstance(widget_count, int) and not isinstance(widget_count, bool) and widget_count > 0
+    )
+    non_black = mean > NON_BLACK_LUMA
     return {
         "mode": mode,
+        "ok": bool(ok_ready) and widgets_painted and non_black,
         "url": url,
         "out": str(out_path),
         "ovx_ready": ok_ready,
         "mean_luma": round(mean, 2),
-        "non_black": mean > 8.0,
+        "non_black": non_black,
         "inventory": inv,
         "errors": errors[:5],
     }
 
 
-def main():
-    arg = (sys.argv[1] if len(sys.argv) > 1 else "").lower()
-    if not arg:
-        print("usage: python tools/pseudo_screen_overlay.py <sr|aram|mayhem|complete|all>")
+def render(mode, browser):
+    """Render one mode in its own browser context; the context is closed on every path.
+
+    A Playwright or file-system failure becomes this mode's "error" (ok False) so
+    the remaining modes still render; anything else is a harness bug and raises.
+    """
+    if mode not in MODES:
+        return {"mode": mode, "ok": False, "error": f"unknown mode (want one of {MODES})"}
+    ctx = browser.new_context(
+        ignore_https_errors=True,
+        viewport={"width": CANVAS_W, "height": CANVAS_H},
+        device_scale_factor=2,
+    )
+    try:
+        return _render_page(mode, ctx)
+    except (PlaywrightError, OSError) as e:
+        return {"mode": mode, "ok": False, "error": f"render: {e}"}
+    finally:
+        ctx.close()
+
+
+def main(argv=None):
+    args = list(sys.argv if argv is None else argv)[1:]
+    if len(args) != 1:
+        print(USAGE)
+        return 2
+    arg = args[0].lower()
+    if arg != "all" and arg not in MODES:
+        print(f"unknown mode {args[0]!r}")
+        print(USAGE)
         return 2
     modes = list(MODES) if arg == "all" else [arg]
     with sync_playwright() as pw:
@@ -198,15 +264,16 @@ def main():
                 "--ignore-certificate-errors",
             ],
         )
-        results = [render(m, browser) for m in modes]
-        browser.close()
+        try:
+            results = [render(m, browser) for m in modes]
+        finally:
+            browser.close()
 
     for r in results:
         print("=" * 60)
         for k, v in r.items():
             print(f"  {k}: {v}")
-    any_ok = any(r.get("non_black") for r in results)
-    return 0 if any_ok else 1
+    return 0 if all(r.get("ok") for r in results) else 1
 
 
 if __name__ == "__main__":
