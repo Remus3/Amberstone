@@ -133,9 +133,7 @@ function _signature(payload) {
   const k = payload.knobs || {};
   const rows = Array.isArray(payload.rows) ? payload.rows : [];
   const head = `${k.target_armor || 0}/${k.target_mr || 0}/${k.budget || 0}`;
-  return head + "#" + (rows
-    .map((r) => `${r.item_id}:${Math.round(+r.delta_dps || 0)}`)
-    .join("|") || "_norows");
+  return head + "#" + knobRowsSig(rows);
 }
 
 function _goldLabel(g) {
@@ -198,6 +196,21 @@ export function knobRowParts(r) {
     gold: ok ? `${_goldLabel(g)}g` : "-",
     said: `, ${deltaSaid}, ${ok ? `${Math.round(g)} gold` : "gold not available"}`,
   };
+}
+
+// S144-U-414: the rows part of both fight-model cards' paint-skip
+// signature. It keys each row on what knobRowParts paints and speaks (name,
+// gain, gold and the spoken run), so a refreshed ranking that changes only a
+// row's name, its gold, or its gain from not-a-number to a number that
+// rounds to 0 repaints. The old key (item_id plus the rounded gain, with
+// null read as 0) skipped those and left the stale row on screen.
+export function knobRowsSig(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return "_norows";
+  return JSON.stringify(list.map((r) => {
+    const k = knobRowParts(r);
+    return [k.name, k.delta, k.gold, k.said];
+  }));
 }
 
 // S144-U-413: the rows box is a named list only while it holds rows; the

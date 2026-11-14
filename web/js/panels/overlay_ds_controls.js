@@ -28,7 +28,7 @@
 // ds_knobs.js patterns.
 
 import {
-  fetchDsKnobs, getCachedDsKnobs, knobRowParts, markKnobRowsList,
+  fetchDsKnobs, getCachedDsKnobs, knobRowParts, knobRowsSig, markKnobRowsList,
 } from './ds_knobs.js';
 import { CHAMPS, _resolveItemId } from '../lib/items_index.js';
 import {
@@ -136,10 +136,9 @@ function _signature(payload, knobs) {
   if (!payload || !payload.ok) {
     return head + "#" + (payload && payload.reason ? `_${payload.reason}` : "_empty");
   }
-  const rows = Array.isArray(payload.rows) ? payload.rows : [];
-  return head + "#" + (rows
-    .map((r) => `${r.item_id}:${Math.round(+r.delta_dps || 0)}`)
-    .join("|") || "_norows");
+  // S144-U-414: rows keyed on what they paint and speak (shared with the
+  // dashboard card), not on item_id plus the rounded gain alone.
+  return head + "#" + knobRowsSig(payload.rows);
 }
 
 function _goldLabel(g) {
