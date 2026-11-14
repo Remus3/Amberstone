@@ -154,18 +154,83 @@ function _esc(s) {
     .replace(/'/g, "&#39;");
 }
 
+// S144-U-413: a number field of a ranked row, or null when it is not a
+// finite number (null, "", "abc", an object, NaN). A numeric string still
+// reads, as the old unary + did; "" and null no longer read as 0.
+function _finite(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string" || !v.trim()) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+// The list name both fight-model cards give their ranked rows (S144-U-413).
+export const KNOB_ROWS_LABEL = "Items ranked by DPS gain for this fight model";
+
+// S144-U-413: one ranked row's painted and spoken parts, shared by this card
+// and the overlay fight-model pane (overlay_ds_controls.js) so the two never
+// drift. A value that is not a finite number paints "-" and is spoken "not
+// available" (it used to paint "+0" / "0g", a false zero gain or a free
+// item); a negative gain paints "-4", not "+-4"; a nameless row reads
+// "Item <id>" or "Unknown item", never a bare id or "[object Object]". The
+// spoken run carries the units the painted cells leave out ("plus 11 DPS",
+// "3333 gold" where the cell reads "3.3kg").
+export function knobRowParts(r) {
+  const row = r && typeof r === "object" ? r : {};
+  const id = typeof row.item_id === "string" ? row.item_id.trim()
+    : (typeof row.item_id === "number" && Number.isFinite(row.item_id)
+      ? String(row.item_id) : "");
+  const name = typeof row.name === "string" && row.name.trim()
+    ? row.name.trim() : (id ? `Item ${id}` : "Unknown item");
+  const d = _finite(row.delta_dps);
+  const n = d === null ? null : Math.round(d);
+  let delta = "-";
+  let deltaSaid = "DPS gain not available";
+  if (n !== null && n > 0) { delta = `+${n}`; deltaSaid = `plus ${n} DPS`; }
+  else if (n !== null && n < 0) { delta = `-${-n}`; deltaSaid = `minus ${-n} DPS`; }
+  else if (n !== null) { delta = "0"; deltaSaid = "no DPS gain"; }
+  const g = _finite(row.gold);
+  const ok = g !== null && g >= 0;
+  return {
+    name,
+    delta,
+    deltaNa: n === null,
+    gold: ok ? `${_goldLabel(g)}g` : "-",
+    said: `, ${deltaSaid}, ${ok ? `${Math.round(g)} gold` : "gold not available"}`,
+  };
+}
+
+// S144-U-413: the rows box is a named list only while it holds rows; the
+// empty / resolving message is not announced as a list.
+export function markKnobRowsList(el, hasRows) {
+  if (!el) return;
+  if (hasRows) {
+    el.setAttribute("role", "list");
+    el.setAttribute("aria-label", KNOB_ROWS_LABEL);
+  } else {
+    el.removeAttribute("role");
+    el.removeAttribute("aria-label");
+  }
+}
+
 function _rowsHtml(payload) {
   const rows = Array.isArray(payload.rows) ? payload.rows : [];
   if (!rows.length) {
     return `<div class="dsk-empty">no items rank under this fight model</div>`;
   }
-  return rows.map((r) => (
-    `<div class="dsk-row">`
-    + `<span class="dsk-item">${_esc(r.name || r.item_id || "")}</span>`
-    + `<span class="dsk-delta">+${Math.round(+r.delta_dps || 0)}</span>`
-    + `<span class="dsk-gold">${_goldLabel(r.gold)}g</span>`
-    + `</div>`
-  )).join("");
+  // S144-U-413: the painted delta and gold are aria-hidden; one visually
+  // hidden run speaks them in words after the item name.
+  return rows.map((r) => {
+    const k = knobRowParts(r);
+    return (
+      `<div class="dsk-row" role="listitem">`
+      + `<span class="dsk-item">${_esc(k.name)}</span>`
+      + `<span class="dsk-delta${k.deltaNa ? " is-na" : ""}" aria-hidden="true">${k.delta}</span>`
+      + `<span class="dsk-gold" aria-hidden="true">${k.gold}</span>`
+      + `<span class="dsk-sr">${_esc(k.said)}</span>`
+      + `</div>`
+    );
+  }).join("");
 }
 
 function _stripHtml(champ, knobs, resolved) {
@@ -254,6 +319,7 @@ export function renderDsKnobs(blockEl, cs) {
   if (rowsEl) {
     rowsEl.innerHTML = payload && payload.ok ? _rowsHtml(payload)
       : `<div class="dsk-empty">resolving fight model...</div>`;
+    markKnobRowsList(rowsEl, !!rowsEl.querySelector(".dsk-row"));
   }
   if (payload && payload.knobs) _refreshPlaceholders(blockEl, payload.knobs, knobs);
 }
@@ -309,6 +375,7 @@ export const __test = {
   _modeForQueue,
   _numOrNull,
   _goldLabel,
+  _finite,
   _buildUrl,
   _DSK_TTL_MS,
 };

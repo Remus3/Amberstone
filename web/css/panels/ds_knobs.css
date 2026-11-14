@@ -149,6 +149,29 @@
   color: var(--dim);
 }
 
+/* S144-U-413: an absent gain paints "-", not in the signal colour of a real
+ * one; --text-dim is the AA tier .dsk-empty uses on this card. */
+.dsk-delta.is-na {
+  color: var(--text-dim);
+}
+
+/* S144-U-413: the words a screen reader hears for a row's gain and gold
+ * (", plus 11 DPS, 3333 gold"), drawn nowhere: a 1px clipped absolute box,
+ * out of flow, so the row keeps its geometry. Guard:
+ * tests/snapshot_panels/test_ds_knob_rows_honest_and_spoken.py. */
+.dsk-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* S144-U-279: --faint read AA live on the overlay build widget but 3.81 -
  * 4.10:1 in its idle recede (widget opacity 0.85) in all six themes;
  * --text-dim is the S144-U-243 / S144-U-272 empty-state tier its twin

@@ -27,7 +27,9 @@
 // does not thrash the DOM, knob re-fetches debounced. Mirrors the
 // ds_knobs.js patterns.
 
-import { fetchDsKnobs, getCachedDsKnobs } from './ds_knobs.js';
+import {
+  fetchDsKnobs, getCachedDsKnobs, knobRowParts, markKnobRowsList,
+} from './ds_knobs.js';
 import { CHAMPS, _resolveItemId } from '../lib/items_index.js';
 import {
   readOverlaySettings, writeOverlaySettings, hydrateOverlaySettings, sendOverlayAction,
@@ -178,13 +180,21 @@ function _rowsHtml(payload) {
   if (!rows.length) {
     return `<div class="ovds-empty">no items rank under this fight model</div>`;
   }
-  return rows.slice(0, _OVDS_ROW_CAP).map((r) => (
-    `<div class="ovds-row">`
-    + `<span class="ovds-item" title="${_esc(r.name || r.item_id || "")}">${_esc(r.name || r.item_id || "")}</span>`
-    + `<span class="ovds-delta">+${Math.round(+r.delta_dps || 0)}</span>`
-    + `<span class="ovds-gold">${_goldLabel(r.gold)}g</span>`
-    + `</div>`
-  )).join("");
+  // S144-U-413: the shared ds_knobs.js formatter - no "+0" / "0g" for an
+  // absent value, no "+-4", no bare id or "[object Object]" for a nameless
+  // row; the painted delta and gold are aria-hidden and one visually hidden
+  // run speaks them in words after the item name.
+  return rows.slice(0, _OVDS_ROW_CAP).map((r) => {
+    const k = knobRowParts(r);
+    return (
+      `<div class="ovds-row" role="listitem">`
+      + `<span class="ovds-item" title="${_esc(k.name)}">${_esc(k.name)}</span>`
+      + `<span class="ovds-delta${k.deltaNa ? " is-na" : ""}" aria-hidden="true">${k.delta}</span>`
+      + `<span class="ovds-gold" aria-hidden="true">${k.gold}</span>`
+      + `<span class="ovds-sr">${_esc(k.said)}</span>`
+      + `</div>`
+    );
+  }).join("");
 }
 
 function _stripHtml(knobs, resolved) {
@@ -574,6 +584,7 @@ export function renderOverlayDsControls(p, ctx) {
     } else {
       rowsEl.innerHTML = `<div class="ovds-empty">resolving fight model...</div>`;
     }
+    markKnobRowsList(rowsEl, !!rowsEl.querySelector(".ovds-row"));
   }
   if (payload && payload.knobs) _refreshPlaceholders(body, payload.knobs, knobs);
 }

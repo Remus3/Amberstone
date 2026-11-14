@@ -37,7 +37,7 @@ b392fbf15143a94c6cd8b9e3f2a9a5c6908db5c3c1d6107573882e76dd575118  web/css/panels
 
 2e402cb2442a286fb61a29f29779bb7c1d38358ac6b430f4269b278d9f0ec7d5  web/css/panels/ds_combo.css
 
-e3b20925470f84d5b32a540b1e3b3207f8a6a23d44c11393b7386141453c68ba  web/css/panels/ds_knobs.css
+e3c668d8bcb0ea0ed81ec603e1a61c4847534dfaf3ebc6d102e82f7273022e1c  web/css/panels/ds_knobs.css
 
 20275e83090ba4c1b6c2a23edde2b97406d299f66c29452c6d83c8bbf7c74fcc  web/css/panels/ds_matchup.css
 
@@ -79,7 +79,7 @@ fd18e621e025d8e2d82a1720acda3ff39f3dfbefeefaf9fbfdf547b467c0f7cb  web/css/panels
 
 d76c3062504d3d09a25a845373a5cf86b102e4bbf85d9405719a171706008271  web/css/panels/ops_panels.css
 
-dabcce74efde6e7735a3e0de353c5d223797b4ae68e493d8d5e8c0ed9ef606f8  web/css/panels/overlay_ds_controls.css
+a136d69fc5bbde76a2e96fec1ec50b5860d27a537eccf654ce49996def134614  web/css/panels/overlay_ds_controls.css
 
 ad306d4a15fb282d9a9da006fb7ef0d9fede68fc44c5974c0c9a6fa7e004a948  web/css/panels/panel_visibility.css
 
