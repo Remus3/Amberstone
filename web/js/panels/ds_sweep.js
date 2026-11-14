@@ -11,6 +11,9 @@
 //     ok, champion, axis, mode, level, item_ids,
 //     points:[{x, dps, phase}], count, elapsed_ms, cached
 //   }
+//   Failure: ok=false (reason "no_points") or non-200 -> the card hides.
+//   A 400 / 503 / network failure / timeout backs off for _DSW_FAIL_TTL_MS
+//   instead of re-requesting on every render (S144-U-441).
 //
 // The locked champion is read from the champ-select state (cs.my_champion,
 // the operator's own numeric LCU id) and resolved to a DDragon slug via
@@ -25,10 +28,27 @@
 import { resolveChampNames } from './cc_conditional_pressure.js';
 
 const _DSW_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _DSW_INFLIGHT = Object.create(null);
+const _DSW_INFLIGHT = Object.create(null);  // cacheKey -> the open request
 const _DSW_TS = Object.create(null);
+const _DSW_FAIL = Object.create(null);      // cacheKey -> ts of last failure
 const _DSW_SIG = Object.create(null);       // mount-id -> last-rendered sig
 const _DSW_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
+// S144-U-441: the fetch half. The route answers 400 (champion missing or
+// unresolved, unsupported axis, unsupported mode) and 503 (DS engine
+// unavailable / compute failed) with an error status, and none of those was
+// remembered here: every render of the Active Match DS cluster re-requested
+// the failing sweep. A 200 whose JSON was an array or text was cached as an
+// answer. A request that never answered held the in-flight flag for good,
+// so the sweep was never asked for again and the card stayed hidden even
+// once the route recovered; a fetch that threw synchronously escaped the
+// whole card render with the flag set. Now a failure (non-2xx, a body that
+// is not JSON or not a JSON object, a network error, a synchronous throw,
+// or no answer after _DSW_TIMEOUT_MS, aborted) is remembered per sweep for
+// _DSW_FAIL_TTL_MS and keeps any last good answer of the same sweep, and
+// only the request the in-flight slot still names may settle it. Same
+// timings as the S144-U-436 / 437 / 439 / 440 DS cards.
+const _DSW_FAIL_TTL_MS = 30 * 1000;
+const _DSW_TIMEOUT_MS = 15 * 1000;
 
 // SVG layout - mirrors spike_curve.js (40px tall, full width, padded so
 // the line + axis labels do not clip).
@@ -42,30 +62,66 @@ function _cacheKey(champion, axis, mode) {
 }
 
 // Fetch + memoize. Returns nothing - caller re-renders on next tick when
-// the cache lands. ``onLand`` is an optional re-render callback.
+// the cache lands. ``onLand`` is an optional re-render callback, fired only
+// when an answer lands: a failed sweep paints exactly what a pending one
+// paints (the card stays hidden), so a failure (which keeps whatever the
+// cache already holds) changes nothing the card paints.
 export function fetchDsSweep(champion, axis, mode, onLand) {
   if (!champion) return;
   const key = _cacheKey(champion, axis, mode);
+  const now = Date.now();
   const fresh = _DSW_CACHE[key] && _DSW_TS[key]
-                && (Date.now() - _DSW_TS[key]) < _DSW_TTL_MS;
-  if (fresh || _DSW_INFLIGHT[key]) return;
-  _DSW_INFLIGHT[key] = true;
+                && (now - _DSW_TS[key]) < _DSW_TTL_MS;
+  const failedAt = _DSW_FAIL[key];
+  const backingOff = typeof failedAt === "number"
+                     && (now - failedAt) < _DSW_FAIL_TTL_MS;
+  if (fresh || backingOff || _DSW_INFLIGHT[key]) return;
+  const ctl = (typeof AbortController === "function")
+    ? new AbortController() : null;
+  const req = { timer: null };
+  _DSW_INFLIGHT[key] = req;
+  // Acts once, for the request the in-flight slot still names.
+  const settle = (data) => {
+    if (_DSW_INFLIGHT[key] !== req) return;
+    delete _DSW_INFLIGHT[key];
+    if (req.timer !== null) {
+      clearTimeout(req.timer);
+      req.timer = null;
+    }
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      _DSW_CACHE[key] = data;
+      _DSW_TS[key] = Date.now();
+      delete _DSW_FAIL[key];
+      if (typeof onLand === "function") onLand();
+    } else {
+      _DSW_FAIL[key] = Date.now();
+    }
+  };
+  req.timer = setTimeout(() => {
+    req.timer = null;
+    if (_DSW_INFLIGHT[key] !== req) return;
+    // Abort first: the rejection it causes lands after settle() below and
+    // finds the slot already cleared.
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _DSW_TIMEOUT_MS);
   const qs = new URLSearchParams({
     champion: String(champion),
     axis: String(axis || "armor"),
     mode: String(mode || "SR").toUpperCase(),
   });
-  fetch("/api/ds-sweep?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      _DSW_INFLIGHT[key] = false;
-      if (data) {
-        _DSW_CACHE[key] = data;
-        _DSW_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
-    })
-    .catch(() => { _DSW_INFLIGHT[key] = false; });
+  const opts = { cache: "no-store" };
+  if (ctl) opts.signal = ctl.signal;
+  let sent;
+  try {
+    sent = fetch("/api/ds-sweep?" + qs.toString(), opts);
+  } catch (_e) {
+    sent = Promise.reject(_e);
+  }
+  Promise.resolve(sent)
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((data) => settle(data), () => settle(null))
+    .catch(() => {});
 }
 
 export function getCachedDsSweep(champion, axis, mode) {
@@ -310,11 +366,17 @@ export function setDsSweepScheduler(fn) {
   _dswScheduleRender = (typeof fn === "function") ? fn : null;
 }
 
-// Reset helper for tests (clears in-memory cache + sig stamps).
+// Reset helper for tests (clears in-memory cache, open request timers,
+// failure back-offs + sig stamps).
 export function _resetDsSweep() {
   for (const k of Object.keys(_DSW_CACHE))    delete _DSW_CACHE[k];
-  for (const k of Object.keys(_DSW_INFLIGHT)) delete _DSW_INFLIGHT[k];
+  for (const k of Object.keys(_DSW_INFLIGHT)) {
+    const req = _DSW_INFLIGHT[k];
+    if (req && req.timer !== null) clearTimeout(req.timer);
+    delete _DSW_INFLIGHT[k];
+  }
   for (const k of Object.keys(_DSW_TS))       delete _DSW_TS[k];
+  for (const k of Object.keys(_DSW_FAIL))     delete _DSW_FAIL[k];
   for (const k of Object.keys(_DSW_SIG))      delete _DSW_SIG[k];
 }
 
@@ -328,4 +390,6 @@ export const __test = {
   _LINE_COLOR,
   _SVG_HEIGHT,
   _DSW_TTL_MS,
+  _DSW_FAIL_TTL_MS,
+  _DSW_TIMEOUT_MS,
 };
