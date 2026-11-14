@@ -4,10 +4,20 @@ Single source of cost truth: `core/cost_tracker.py::record_call(model, input_tok
 output_tokens, cache_read, cache_write, purpose)` -> atomic `data/spend/YYYY-MM-DD.json`
 (`total_usd`, `by_model`, `by_purpose`) + Prometheus (`rc_coach_calls_total`,
 `rc_coach_tokens_total`, `rc_coach_cost_usd_total`). The DASHBOARD TOTAL is exactly
-`get_tracker().daily_spend()["total_usd"]`, read by `dashboard/routes_metrics.py:85`,
-`dashboard/routes_coach.py:27`, `dashboard/routes_state.py:205`. Local pricing table:
-`core/cost_tracker.py` `MODEL_PRICING`, not restated here (the copy this line used to
-carry, haiku 0.80 / 4.00, was the stale price RM-2056 corrected to the 1.00 / 5.00 list).
+`get_tracker().daily_spend()["total_usd"]`, read by `dashboard/routes_metrics.py`
+`_refresh_spend_gauges`, `dashboard/routes_coach.py` `_serve_cost` and
+`dashboard/routes_state.py` (the health rollup's `cost.today_usd`). Local pricing
+table is `core/cost_tracker.py` `MODEL_PRICING` (USD / 1M tok in / out; cache write
+x1.25, cache read x0.10 except opus-5-5 x0.05): haiku-4-5 1.00 / 5.00; sonnet-5-5
+2.00 / 10.00 (sonnet-4-6 3.00 / 15.00 kept for old ledger lines); opus-5-5 4.00 / 20.00
+(opus-4-7 5.00 / 25.00 kept likewise); an unknown model prices at `DEFAULT_PRICING`
+3.00 / 15.00. This header read "sonnet 3.00 / 15.0; opus 15.0 / 75.0" until 2026-11-14;
+RM-516 had repriced the table and the page was never updated.
+
+**Status (2026-11-14, S144-P-949).** The matrix below is the 2026-05-19 audit with its
+retirements struck; its `path:N` cites are stale on purpose (see "DO NOT STRIP" below).
+Every cite OUTSIDE the matrix is by symbol and pinned by
+`tests/test_cost_trace_doc_claims_s144p949.py` against the tree.
 
 `core/moon_proxy.py` does NOT call Anthropic - it HTTP-forwards to the in-process
 vision server `:8889`, which calls Anthropic in `vision_server/_inference.py` and
@@ -98,19 +108,25 @@ for a struck row to explain.
 
 Tracked sites correctly extract `usage.input_tokens / output_tokens /
 cache_read_input_tokens / cache_creation_input_tokens` (see
-`coaches/_base_coach.py:506-518`); cache fields ARE wired - ledger
+`coaches/_base_coach.py` `_record_coach_call`); cache fields ARE wired - ledger
 `cache_in/cache_write = 0` means the recorded ARAM/SR window simply got no
 cache-read hits, not a plumbing gap.
 
 ## Opus / advisor path
 
-No `def advisor(` and no Opus `messages.create` exist at runtime. `claude-opus-4-7`
-appears ONLY in config/role tables: `ops/phase3_setup.py:77,80` (Agent-4 model_deep,
-Agent-6 auditor), `agents/_supervisor_common.py:46` (AGENT_MODELS["6"]),
-`core/cost_tracker.py` `MODEL_PRICING`. Agent-6 (Opus auditor) is the budget-limited
-Phase-3 cron; its spend would land in `record_call` only if the Phase-3 agent runtime
-issues the call with model=claude-opus-4-7. Every recent ledger shows ZERO opus -
-Opus is not a live billed path in the captured window.
+No `def advisor(` and no Opus `messages.create` exist at runtime. The Opus id is now
+`claude-opus-5-5` (this section named `claude-opus-4-7` until 2026-11-14) and appears
+ONLY in config/role tables: `ops/phase3_setup.py` (Agent-4 `model_deep`, Agent-6
+auditor), `agents/_supervisor_common.py` `AGENT_MODELS["6"]`, and
+`core/cost_tracker.py` `MODEL_PRICING` (which also keeps the legacy
+`claude-opus-4-7` price row for old ledger lines). Agent-6 (Opus auditor) is the
+budget-limited Phase-3 cron, and the Phase-3 agents do not call `messages.create`:
+`agents/_supervisor_ephemeral.py` spawns them through the fleet kit as a headless
+`claude` run and maps an "opus" model name to the kit's writes-code pick, so that
+spend is the kit's own usage line, never a `record_call`. None of the 88 local
+`data/spend/20*.json` day ledgers (gitignored, measured 2026-11-14; the latest is
+2026-10-25) names an opus model - Opus is not a live billed path in the captured
+window.
 
 ## Reconciliation: tracked ledger vs dashboard total
 
