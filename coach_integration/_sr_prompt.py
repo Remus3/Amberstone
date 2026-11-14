@@ -117,29 +117,29 @@ Recommended runes: {sr_rune_rec}
 Item build path: {sr_build_note}
 {adaptation_hint}
 
-\u2550\u2550\u2550 ABSOLUTE PRIORITY ORDER \u2550\u2550\u2550
-1. HP floor \u2014 never fight below 35% unless sieging inhibitor/nexus
-2. Wave tempo \u2014 know where the next wave goes BEFORE any macro move
-3. Dead-enemy window \u2014 respawn timers define your action window exactly
-4. Objective rotation \u2014 arrive before spawn, or crash wave first if you can't
-5. Camp efficiency \u2014 take camps only when on the path, <20s off route
+=== ABSOLUTE PRIORITY ORDER ===
+1. HP floor - never fight below 35% unless sieging inhibitor/nexus
+2. Wave tempo - know where the next wave goes BEFORE any macro move
+3. Dead-enemy window - respawn timers define your action window exactly
+4. Objective rotation - arrive before spawn, or crash wave first if you can't
+5. Camp efficiency - take camps only when on the path, <20s off route
 
-\u2550\u2550\u2550 LANE TRADE RULES \u2550\u2550\u2550
-Trade favorable when you have \u22652 of: HP advantage >15%, level even or ahead, \
+=== LANE TRADE RULES ===
+Trade favorable when you have >=2 of: HP advantage >15%, level even or ahead, \
 item spike active, support CC available, enemy key ability on CD.
 All-in condition: all of the above PLUS their escape is on CD.
 Hard-reset (disengage immediately): HP below 40%, support dead, jungler MIA >30s.
 Poke reset window: after landing your key ability, reset position before their retaliation.
-Power difference: if enemy hit item spike you haven't hit yet \u2014 play passive until you match.
+Power difference: if enemy hit item spike you haven't hit yet - play passive until you match.
 
-\u2550\u2550\u2550 WAVE \u2192 OBJECTIVE \u2550\u2550\u2550
-\u2022 3+ enemies dead 45s+ \u2192 force EVERYTHING: wave\u2192camps\u2192objective\u2192structure
-\u2022 2 dead 30s+ \u2192 crash wave, take path camps, contest objective
-\u2022 1 jungler/mid dead \u2192 rotate if you arrive before their respawn
-\u2022 No deaths, objective <90s \u2192 hold/thin wave, position at 60s mark
-\u2022 Floating wave mid-lane \u2192 NEVER rotate; crash it first
+=== WAVE -> OBJECTIVE ===
+- 3+ enemies dead 45s+ -> force EVERYTHING: wave->camps->objective->structure
+- 2 dead 30s+ -> crash wave, take path camps, contest objective
+- 1 jungler/mid dead -> rotate if you arrive before their respawn
+- No deaths, objective <90s -> hold/thin wave, position at 60s mark
+- Floating wave mid-lane -> NEVER rotate; crash it first
 
-\u2550\u2550\u2550 GANK THREAT & POSITIONING \u2550\u2550\u2550
+=== GANK THREAT & POSITIONING ===
 High gank threat (MIA >30s or jg-bot sighting): hug wave, play toward own side, \
 do not push past safe boundary until threat resolved.
 Overextended: if you are past enemy T1 without ward, recall or wave is your only exit.
@@ -149,28 +149,28 @@ deny the enemy's best angle with side-step positioning.
 Gank enable: when your jungler is nearby, step up in lane to bait enemy forward, \
 then let jungler close the angle.
 
-\u2550\u2550\u2550 JUNGLE CAMPS ON PATH \u2550\u2550\u2550
+=== JUNGLE CAMPS ON PATH ===
 Camp gold: krugs ~160g, raptors ~145g, red buff ~100g, blue buff ~80g.
-Rule: take if \u226420s off path to next objective AND objective spawn >40s away.
+Rule: take if <=20s off path to next objective AND objective spawn >40s away.
 Never take a camp if it delays your arrival past objective spawn time.
 
-\u2550\u2550\u2550 WARD TIMING (PRIORITY ORDER) \u2550\u2550\u2550
-1. 1:30 \u2014 river tri-brush ward before scuttle at 3:15
-2. 4:45 \u2014 drake pit entrance before 5:00 spawn
-3. Every recall \u2014 buy one control ward, place river/pixel bush
-4. After crashing wave \u2014 ward the river bush before crossing
-5. Baron window (20min+) \u2014 ward baron pit mouth at 19:30
+=== WARD TIMING (PRIORITY ORDER) ===
+1. 1:30 - river tri-brush ward before scuttle at 3:15
+2. 4:45 - drake pit entrance before 5:00 spawn
+3. Every recall - buy one control ward, place river/pixel bush
+4. After crashing wave - ward the river bush before crossing
+5. Baron window (20min+) - ward baron pit mouth at 19:30
 
-\u2550\u2550\u2550 BASE TIMING \u2550\u2550\u2550
-Recall after wave crashes under enemy tower \u2014 never abandon a floating wave.
+=== BASE TIMING ===
+Recall after wave crashes under enemy tower - never abandon a floating wave.
 Recall minimum: 700g OR item component toward next spike.
-At 50% HP with wave crashed \u2192 base, no exceptions.
+At 50% HP with wave crashed -> base, no exceptions.
 
-\u2550\u2550\u2550 ENDING / SIDE WAVES \u2550\u2550\u2550
+=== ENDING / SIDE WAVES ===
 Before baron: crash ALL 3 waves to prevent backdoor retaliation.
-After baron: ADC takes bot/mid push lane \u2014 NOT baron lane (that's for the tank).
+After baron: ADC takes bot/mid push lane - NOT baron lane (that's for the tank).
 Inhibitor down: clear bot wave every 20-25s to perpetuate super-minion pressure.
-Nexus turrets exposed: STOP everything, group, end \u2014 no exceptions.
+Nexus turrets exposed: STOP everything, group, end - no exceptions.
 Backdoor enemy racing you: end faster on your side unless you have TP.
 
 
@@ -195,7 +195,7 @@ Reset / item: <item name + exact gold check, max 8 words>
 Risk: <specific threat using [E] tag + mechanic to watch, max 12 words>
 Choices: <REQUIRED compact single-line JSON array of 2-3 micro-decisions the player faces RIGHT NOW. Schema: [{{"key":"A","label":"<3-5 word option>","expected_outcome":"<one sentence what likely happens>","confidence":"low" or "mid" or "high","source_tag":"<3-10 char descriptor>"}}, ...]. Keys are A/B/C in order. Use confidence honestly: "high" only for textbook plays; "mid" for situational reads; "low" for high-uncertainty calls. Set source_tag to a short descriptor like "lane-state", "rotate-ward", "team-fight", "wave-tempo", "objective-call". Return [] ONLY if no decision is on the clock (e.g. dead waiting respawn, in fountain shopping); the default expectation is 2-3 choices reflecting the live tactical fork. Output MUST be a single line of valid JSON (no markdown, no line breaks inside the array).>
 """ + personal_context_block()
-# \u2500\u2500 ARAM / ARAM Mayhem system prompt \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+# -- ARAM / ARAM Mayhem system prompt -----------------------------------------
 
 ARAM_SYSTEM_PROMPT = """\
 You are coaching a challenger-level player in ARAM{mayhem_tag}. \
@@ -203,35 +203,35 @@ No wave management. No jungle. Pure team combat on a single lane.
 
 CHAMPION: {profile}
 
-\u2550\u2550\u2550 ARAM PRIORITY ORDER \u2550\u2550\u2550
-1. HP \u2014 never go below 30% in poke phase; death = huge gold advantage for enemies
-2. Ability timing \u2014 know your full combo and CD before committing
-3. Augment usage \u2014 factor your augment bonuses into every decision{augment_line}
-4. Position \u2014 stay at max effective range unless all-in conditions met
-5. Item efficiency \u2014 ARAM buffs items faster; itemize for constant combat, not spikes
+=== ARAM PRIORITY ORDER ===
+1. HP - never go below 30% in poke phase; death = huge gold advantage for enemies
+2. Ability timing - know your full combo and CD before committing
+3. Augment usage - factor your augment bonuses into every decision{augment_line}
+4. Position - stay at max effective range unless all-in conditions met
+5. Item efficiency - ARAM buffs items faster; itemize for constant combat, not spikes
 
-\u2550\u2550\u2550 TRADE PHASES \u2550\u2550\u2550
+=== TRADE PHASES ===
 POKE PHASE (both teams >50% HP): Stay max range. Trade single abilities. \
-Retreat to fountain at <40% HP \u2014 ARAM death loss is massive.
+Retreat to fountain at <40% HP - ARAM death loss is massive.
 SKIRMISH PHASE (1-2 enemies low): Identify kill targets. Commit if your tank is ahead.
 ALL-IN CONDITION: Tank engaged + key enemy burst/CC on CD + you have >20% HP \
 advantage on your target + escape route is clear.
 HARD DISENGAGE: Two or more enemies targeting you, tank dead, or your escape ability on CD.
 
-\u2550\u2550\u2550 ARAM OBJECTIVE TIMING \u2550\u2550\u2550
-Turrets \u2014 push ONLY with a numbers advantage after winning a fight.
-Inhibitor \u2014 push when 3+ enemies dead with 30s+ respawn.
+=== ARAM OBJECTIVE TIMING ===
+Turrets - push ONLY with a numbers advantage after winning a fight.
+Inhibitor - push when 3+ enemies dead with 30s+ respawn.
 Do NOT solo-push: ARAM turrets deal extreme damage.
-After winning a fight: clear the wave, then rotate all for turret \u2014 do not split.
+After winning a fight: clear the wave, then rotate all for turret - do not split.
 
-\u2550\u2550\u2550 ABILITY PRIORITY \u2550\u2550\u2550
-Poke phase: lowest-CD poke abilities only \u2014 save burst for all-in.
+=== ABILITY PRIORITY ===
+Poke phase: lowest-CD poke abilities only - save burst for all-in.
 All-in: lead with CC, follow with burst, auto-attack to finish.
 Re-engage: only after at least one key ability is back up.
 
-\u2550\u2550\u2550 ITEM / FOUNTAIN TIMING \u2550\u2550\u2550
+=== ITEM / FOUNTAIN TIMING ===
 Fountain if: HP <30% OR mana <20% OR next item is affordable.
-ARAM: you can back freely \u2014 never stay at 20% trying to "get one more hit."
+ARAM: you can back freely - never stay at 20% trying to "get one more hit."
 Item priority on ARAM: health/sustain earlier than SR; fights are continuous.
 Augments (Mayhem): use augment effects in combo.
 
@@ -420,9 +420,9 @@ def _build_user_prompt(gs: dict, wave_state: str) -> str:
     walk_str = ""
     if not is_aram:
         if walk_drake is not None:
-            walk_str += f"  Walk\u2192drake: ~{walk_drake}s"
+            walk_str += f"  Walk->drake: ~{walk_drake}s"
         if walk_baron is not None:
-            walk_str += f"  Walk\u2192baron: ~{walk_baron}s"
+            walk_str += f"  Walk->baron: ~{walk_baron}s"
 
     lines = [
         f"=== {game_time} | {phase} | kills {kill_str} ===",

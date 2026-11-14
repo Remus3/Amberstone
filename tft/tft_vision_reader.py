@@ -68,7 +68,7 @@ right edge.
 Focus ONLY on what requires visual AI: unit names on cards, bench, and board.
 Numbers (round, HP, level, gold) are handled separately - skip them.
 
-\u2550\u2550\u2550 READ IN THIS ORDER \u2550\u2550\u2550
+=== READ IN THIS ORDER ===
 
 STEP 1 - TRAITS PANEL (STRIP 1):
 Read the vertical traits panel. Each row: trait icon, name, count (e.g. "N.O.V.A. 3").
@@ -89,12 +89,12 @@ Read your augment slots if visible. Full name required (e.g. "Vanguard Heart", "
 Never infer augments from trait counts. If unreadable return [].
 If augment SELECT screen visible: set is_augment_select=true, list choices in augment_choices.
 
-\u2550\u2550\u2550 CRITICAL RULES \u2550\u2550\u2550
+=== CRITICAL RULES ===
 - board_units MUST match traits. Never output trait names as unit names.
 - Shop: read the bold champion NAME, not the trait tags below it.
 - If spectating someone else's board: board_units=["SPECTATING"].
 
-\u2550\u2550\u2550 OUTPUT FORMAT \u2550\u2550\u2550
+=== OUTPUT FORMAT ===
 Return ONLY valid JSON, no markdown:
 {
   "traits_active":  ["N.O.V.A. 3", "Bastion 2"],

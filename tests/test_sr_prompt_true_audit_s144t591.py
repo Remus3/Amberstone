@@ -85,8 +85,8 @@ def test_valid_numbers_render_verbatim():
     assert "| mid | kills +4 (9v5) ===" in p
     assert _line(p, "HP:") == "HP: 62% (1100/1780)  Mana: 40.5%  Gold: 1350g"
     assert _line(p, "CS:") == "CS: 101 (8.1/min)  Lv: 11  KDA: 0/0/0"
-    arrow = chr(0x2192)
-    assert f"Walk{arrow}drake: ~22s" in p and f"Walk{arrow}baron: ~0s" in p
+    # S144-R-48: the walk-time arrow is ASCII "->" (was U+2192).
+    assert "Walk->drake: ~22s" in p and "Walk->baron: ~0s" in p
     assert "Lane quest boots NOT yet completed (level 11)" in p
 
 

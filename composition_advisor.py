@@ -349,7 +349,7 @@ def comp_context_str(champion: str, current_items: list,
     if warnings:
         lines.append("Build warnings:")
         for w in warnings[:2]:
-            lines.append(f"  \u2717 {w}")
+            lines.append(f"  x {w}")
 
     # Suggestions
     suggestions = suggest_items(champion, enemies, ally_champs,
@@ -357,6 +357,6 @@ def comp_context_str(champion: str, current_items: list,
     if suggestions:
         lines.append("Item priority:")
         for item, reason in suggestions[:2]:
-            lines.append(f"  \u2192 {item}: {reason}")
+            lines.append(f"  -> {item}: {reason}")
 
     return "\n".join(lines)
