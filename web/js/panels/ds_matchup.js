@@ -38,7 +38,10 @@
 //     a_can_full_combo(bool), b_can_full_combo(bool),
 //     notes(list[str]), elapsed_ms, cached
 //   }
-//   Failure: ok=false (reason "no_matchup") or non-200 -> panel hides.
+//   Failure: ok=false (reason "no_matchup") or non-200 -> that pairing
+//   paints the "-" sentinel (the card hides only with no roster at all).
+//   A 400 / 503 / network failure / timeout backs off for _DSM_FAIL_TTL_MS
+//   per pairing instead of re-requesting on every render (S144-U-440).
 //
 // champ_a is read from the champ-select-shaped state (cs.my_champion, the
 // operator's own numeric LCU id); champ_b is drawn per enemy from
@@ -57,10 +60,27 @@ import { findLocalCell } from '../lib/local_cell.js';
 import { champDisplayName } from '../lib/items_index.js';
 
 const _DSM_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _DSM_INFLIGHT = Object.create(null);
+const _DSM_INFLIGHT = Object.create(null);  // cacheKey -> the open request
 const _DSM_TS = Object.create(null);
+const _DSM_FAIL = Object.create(null);      // cacheKey -> ts of last failure
 const _DSM_SIG = Object.create(null);       // mount-id -> last-rendered sig
 const _DSM_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
+// S144-U-440: the fetch half. The route answers 400 (champ_a / champ_b
+// missing, unsupported mode) and 503 (DS engine unreachable / compute
+// failed) with an error status, and none of those was remembered here:
+// every render re-requested every failing pairing (up to five per render,
+// one per committed enemy). A 200 whose JSON was an array or text was cached
+// as an answer. A request that never answered held the in-flight flag for
+// good, so the pairing was never asked for again and its row kept the "-"
+// sentinel even once the route recovered; a fetch that threw synchronously
+// escaped the whole card render with the flag set. Now a failure (non-2xx,
+// a body that is not JSON or not a JSON object, a network error, a
+// synchronous throw, or no answer after _DSM_TIMEOUT_MS, aborted) is
+// remembered per pairing for _DSM_FAIL_TTL_MS and keeps any last good answer
+// of the same pairing, and only the request the in-flight slot still names
+// may settle it. Same timings as the S144-U-436 / 437 / 439 DS cards.
+const _DSM_FAIL_TTL_MS = 30 * 1000;
+const _DSM_TIMEOUT_MS = 15 * 1000;
 
 // The repo-wide no-data sentinel (CLAUDE.md: empty dashboard cells render
 // "-"). A single hyphen, never a double - the double reads as a truncation.
@@ -380,30 +400,66 @@ function _severity(payload) {
 }
 
 // Fetch + memoize. Returns nothing - caller re-renders on next tick when the
-// cache lands. ``onLand`` is an optional re-render callback.
+// cache lands. ``onLand`` is an optional re-render callback, fired only when
+// an answer lands: a failed pairing paints exactly what a pending one paints
+// (the "-" sentinel, spoken "not available"), so a failure (which keeps
+// whatever the cache already holds) changes nothing the card paints.
 export function fetchDsMatchup(champA, champB, mode, onLand) {
   if (!champA || !champB) return;
   const key = _cacheKey(champA, champB, mode);
+  const now = Date.now();
   const fresh = _DSM_CACHE[key] && _DSM_TS[key]
-                && (Date.now() - _DSM_TS[key]) < _DSM_TTL_MS;
-  if (fresh || _DSM_INFLIGHT[key]) return;
-  _DSM_INFLIGHT[key] = true;
+                && (now - _DSM_TS[key]) < _DSM_TTL_MS;
+  const failedAt = _DSM_FAIL[key];
+  const backingOff = typeof failedAt === "number"
+                     && (now - failedAt) < _DSM_FAIL_TTL_MS;
+  if (fresh || backingOff || _DSM_INFLIGHT[key]) return;
+  const ctl = (typeof AbortController === "function")
+    ? new AbortController() : null;
+  const req = { timer: null };
+  _DSM_INFLIGHT[key] = req;
+  // Acts once, for the request the in-flight slot still names.
+  const settle = (data) => {
+    if (_DSM_INFLIGHT[key] !== req) return;
+    delete _DSM_INFLIGHT[key];
+    if (req.timer !== null) {
+      clearTimeout(req.timer);
+      req.timer = null;
+    }
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      _DSM_CACHE[key] = data;
+      _DSM_TS[key] = Date.now();
+      delete _DSM_FAIL[key];
+      if (typeof onLand === "function") onLand();
+    } else {
+      _DSM_FAIL[key] = Date.now();
+    }
+  };
+  req.timer = setTimeout(() => {
+    req.timer = null;
+    if (_DSM_INFLIGHT[key] !== req) return;
+    // Abort first: the rejection it causes lands after settle() below and
+    // finds the slot already cleared.
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _DSM_TIMEOUT_MS);
   const qs = new URLSearchParams({
     champ_a: String(champA),
     champ_b: String(champB),
     mode: String(mode || "SR").toUpperCase(),
   });
-  fetch("/api/ds-matchup?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      _DSM_INFLIGHT[key] = false;
-      if (data) {
-        _DSM_CACHE[key] = data;
-        _DSM_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
-    })
-    .catch(() => { _DSM_INFLIGHT[key] = false; });
+  const opts = { cache: "no-store" };
+  if (ctl) opts.signal = ctl.signal;
+  let sent;
+  try {
+    sent = fetch("/api/ds-matchup?" + qs.toString(), opts);
+  } catch (_e) {
+    sent = Promise.reject(_e);
+  }
+  Promise.resolve(sent)
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((data) => settle(data), () => settle(null))
+    .catch(() => {});
 }
 
 export function getCachedDsMatchup(champA, champB, mode) {
@@ -736,11 +792,17 @@ export function setDsMatchupScheduler(fn) {
   _dsmScheduleRender = (typeof fn === "function") ? fn : null;
 }
 
-// Reset helper for tests (clears in-memory cache + sig stamps).
+// Reset helper for tests (clears in-memory cache, open request timers,
+// failure back-offs + sig stamps).
 export function _resetDsMatchup() {
   for (const k of Object.keys(_DSM_CACHE))    delete _DSM_CACHE[k];
-  for (const k of Object.keys(_DSM_INFLIGHT)) delete _DSM_INFLIGHT[k];
+  for (const k of Object.keys(_DSM_INFLIGHT)) {
+    const req = _DSM_INFLIGHT[k];
+    if (req && req.timer !== null) clearTimeout(req.timer);
+    delete _DSM_INFLIGHT[k];
+  }
   for (const k of Object.keys(_DSM_TS))       delete _DSM_TS[k];
+  for (const k of Object.keys(_DSM_FAIL))     delete _DSM_FAIL[k];
   for (const k of Object.keys(_DSM_SIG))      delete _DSM_SIG[k];
 }
 
@@ -771,4 +833,6 @@ export const __test = {
   _severityOfView,
   _gridHtml,
   _DSM_TTL_MS,
+  _DSM_FAIL_TTL_MS,
+  _DSM_TIMEOUT_MS,
 };

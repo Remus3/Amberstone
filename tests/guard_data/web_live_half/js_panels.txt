@@ -19,7 +19,7 @@ ff498be26ca49d4b58c9a0c88232c6739a16fe31fea89aee8037f60ca550f92c  web/js/panels/
 
 6ad2cb962e5c92e6681c332ecc1570d6610288d6db4b899c9b3c419dabb69d93  web/js/panels/cc_blended_ehp_threat.js
 
-285b0d2ffe112db97cbf17da21e9ba56178d2599814a86066bb456016f23f4da  web/js/panels/cc_conditional_pressure.js
+7cf8e75911dedc834a0dca4a0381820ad7e9aeec266dbee44edb76a8c44f2f1b  web/js/panels/cc_conditional_pressure.js
 
 217234e61e2679dc3cdb0fa790850bb7f36f98caa665ccbcc5d8e55cddeb8eaf  web/js/panels/champ_benchmarks.js
 
@@ -37,11 +37,11 @@ c9717ed6d39cb5defaf26fed9104c3d9181e81022ece02a6bcd720ab7c1564ea  web/js/panels/
 
 7660a73b2cbf2d96c3a8351c7b289888940ba420aea8d49ad7dc044f7c9047a7  web/js/panels/ds_knobs.js
 
-e65e5a1bd1edb791f3c3eca48274eed9de4c091a89ac0e8a864e8024b8cc274f  web/js/panels/ds_matchup.js
+d98a0b5f2dbdc8d03deb6debf49ddfc7f7535cc619c8c529a6759ca9d234694f  web/js/panels/ds_matchup.js
 
-289ce11ce208804d5099839176ac274c985691db7c572ff710d0c43bf28e063c  web/js/panels/ds_profile.js
+593dcafbb7a049b321d0fd92cdef1064f86df725d128a6946a2b192a27748022  web/js/panels/ds_profile.js
 
-bedaa1d91e30f1a8ac136dbb4fd83b36fc2bd46935702c4255434e3ec550f5da  web/js/panels/ds_relscore.js
+769214ddd759440d5914be9054b7b13c3431ba7a40b70de06c41e308aa94071e  web/js/panels/ds_relscore.js
 
 311237ce9ae6cd5f206c280c477f05a2c7bf8ff8ac6a55cc3a27489ba500b22e  web/js/panels/ds_shaper.js
 
@@ -49,7 +49,7 @@ bedaa1d91e30f1a8ac136dbb4fd83b36fc2bd46935702c4255434e3ec550f5da  web/js/panels/
 
 2cb4c7e245b3ddd98aac7a85e243bb89eeab1b1ef3af1245bf85dafa804a2342  web/js/panels/ds_statcheck.js
 
-ac992935431a8e11dafc3f4a82d558809579d73e29df941f2db82e984c60ffff  web/js/panels/ds_sweep.js
+a970332017af36ed7ee0dfcffd13d3e27a9b0deaef9f63709c925fc38f384094  web/js/panels/ds_sweep.js
 
 25503f68687b02334bb3463f14cd03c7570b52cf1d09eaed850b8af656b2b7a3  web/js/panels/duration_winrate.js
 
@@ -97,7 +97,7 @@ cad0aeff80bdbbe2df7d6a02a39540553593ec84f24c839270a687244df4a4be  web/js/panels/
 
 92a42e89c8020c12543ba5510358936e81d69a536deee01e83f55c4972823a79  web/js/panels/pgr_winprob.js
 
-3da2dfc493efe4ad088d7c9cd658ecd5c2d41df15e4a7e88ac3e732333fa4dac  web/js/panels/player_gpi.js
+1ce590b50ecd954674ec92f659b85be259d843be675abf514d2ff91ae4547202  web/js/panels/player_gpi.js
 
 948c7213e1c696eee1aa59050d4b93801096b3546f4e13daad91fa9437e72741  web/js/panels/player_snapshot.js
 
