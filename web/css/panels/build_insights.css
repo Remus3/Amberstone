@@ -461,6 +461,15 @@
 .bi-seg.is-on.bi-neg {
   background: var(--bad);
 }
+/* S144-U-408: a residual that is not a number paints the "-" sentinel in a
+ * neutral hue with no status triangle; its confidence bar still lights its
+ * count in the same neutral hue (not good / bad: nothing was measured). */
+.bi-wpa-val.bi-na {
+  color: var(--text-faint);
+}
+.bi-seg.is-on.bi-na {
+  background: var(--text-faint);
+}
 
 /* Empty + transient states reuse the shared hx-empty sigil treatment:
  * a dim, centered block with the four-pointed-star sigil (\2756) above

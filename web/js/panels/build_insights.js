@@ -197,9 +197,43 @@ function _confSegments(n) {
   return filled;
 }
 
+// S144-U-408: a payload value as a finite number, else null. A number or a
+// numeric string reads as itself; null, a missing key, "", a non-numeric
+// string, an object and a JSON 1e400 (Infinity) read as null, so no row
+// value paints "NaN", "Infinity" or a false 0.
+function _finite(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
+}
+
+// S144-U-408: the "-" no-data sentinel, aria-hidden beside a hidden
+// "not available" (a screen reader said "dash" for a bare "-").
+function _naHtml() {
+  return `<span aria-hidden="true">-</span>${_sr('not available')}`;
+}
+
 function _pct(frac) {
   // 0..1 fraction -> "NN.N%"
   return (Number(frac) * 100).toFixed(1) + '%';
+}
+
+// S144-U-408: a rate cell: "NN.N%", or the sentinel for a non-number (a
+// missing rate painted "NaN%" and a null one a false "0.0%").
+function _pctCellHtml(frac) {
+  const v = _finite(frac);
+  return v === null ? _naHtml() : _pct(v);
+}
+
+// S144-U-408: a sample count as a non-negative number, else null. The count
+// cell paints this number, never the payload's own text (a string count
+// was written into innerHTML raw and rendered as markup).
+function _count(n) {
+  const v = _finite(n);
+  return v === null || v < 0 ? null : v;
 }
 
 function _signedPP(wpa) {
@@ -233,10 +267,16 @@ function _spokenPP(wpa) {
 // bar stay drawn but aria-hidden; ONE hidden run says the residual and the
 // sample confidence ("plus 9.56 percentage points, high confidence"). The
 // bar keeps its title for the mouse.
+//
+// S144-U-408: a residual that is not a finite number paints the "-"
+// sentinel in the neutral bi-na class (no triangle, no good / bad hue) and
+// says "not available"; it painted "NaN" in red, "+Infinity", or a green
+// "+0.00" for a missing residual.
 function _confCellHtml(it) {
-  const wpa = (it && it.wpa) || 0;
-  const cls = wpa >= 0 ? 'bi-pos' : 'bi-neg';
-  const n = (it && it.n) || 0;
+  const wpa = _finite(it && it.wpa);
+  const cls = wpa === null ? 'bi-na' : (wpa >= 0 ? 'bi-pos' : 'bi-neg');
+  const count = _count(it && it.n);
+  const n = count === null ? 0 : count;
   const filled = _confSegments(n);
   let segs = '';
   for (let i = 0; i < 5; i++) {
@@ -244,9 +284,12 @@ function _confCellHtml(it) {
     segs += `<span class="bi-seg ${cls}${on}"></span>`;
   }
   return (
-    `<span class="bi-wpa-val ${cls}" aria-hidden="true">${_signedPP(wpa)}</span>` +
-    `<span class="bi-conf" aria-hidden="true" title="sample confidence (${n})">${segs}</span>` +
-    _sr(`${_spokenPP(wpa)}, ${_confWord(n)} confidence`)
+    `<span class="bi-wpa-val ${cls}" aria-hidden="true">` +
+    `${wpa === null ? '-' : _signedPP(wpa)}</span>` +
+    `<span class="bi-conf" aria-hidden="true" title="sample confidence ` +
+    `(${count === null ? 'no count' : count})">${segs}</span>` +
+    _sr(`${wpa === null ? 'not available' : _spokenPP(wpa)}, ` +
+        `${_confWord(n)} confidence`)
   );
 }
 
@@ -416,12 +459,17 @@ function _mockLoad(tab) {
   return _MOCK[tab.key];
 }
 
+// S144-U-408: a row whose sort key is not a number sorts LAST in both
+// directions (a junk residual read as 0 outranked every negative row).
 function _sortRows(st) {
   const key = st.sortKey;
   const dir = st.sortDir === 'asc' ? 1 : -1;
   st.items.sort((a, b) => {
-    const av = Number(a && a[key]) || 0;
-    const bv = Number(b && b[key]) || 0;
+    const av = _finite(a && a[key]);
+    const bv = _finite(b && b[key]);
+    if (av === null || bv === null) {
+      return (av === null ? 1 : 0) - (bv === null ? 1 : 0);
+    }
     if (av < bv) return -1 * dir;
     if (av > bv) return 1 * dir;
     return 0;
@@ -449,11 +497,12 @@ function _sortHeadHtml(st, cls, col, label) {
 }
 
 function _rowHtml(tab, it) {
+  const count = _count(it && it.n);
   return `<tr>${tab.rowCells(it)}` +
     `<td class="bi-c-wpa">${_confCellHtml(it)}</td>` +
-    `<td class="bi-c-n">${(it && it.n) || 0}</td>` +
-    `<td class="bi-c-exp">${_pct(it && it.expected_winrate)}</td>` +
-    `<td class="bi-c-wr">${_pct(it && it.observed_winrate)}</td>` +
+    `<td class="bi-c-n">${count === null ? _naHtml() : count}</td>` +
+    `<td class="bi-c-exp">${_pctCellHtml(it && it.expected_winrate)}</td>` +
+    `<td class="bi-c-wr">${_pctCellHtml(it && it.observed_winrate)}</td>` +
     `</tr>`;
 }
 
@@ -493,10 +542,14 @@ function _tableHtml(tab, st) {
 // the noisiest low-n row - exactly the "trust by the sample bar" caveat
 // the table sort ignores. Falls back to wpa * n/(n+5) if the field is
 // absent so the rail still ranks by confidence on any payload shape.
+// S144-U-408: a row with no finite residual scores null and is never a
+// mover (a junk row scored 0 and was crowned STRONGEST over negatives).
 function _shrunkScore(it) {
-  if (it && typeof it.wpa_shrunk === 'number') return it.wpa_shrunk;
-  const wpa = Number(it && it.wpa) || 0;
-  const n = Number(it && it.n) || 0;
+  const wpa = _finite(it && it.wpa);
+  if (wpa === null) return null;
+  const shrunk = _finite(it && it.wpa_shrunk);
+  if (shrunk !== null) return shrunk;
+  const n = _count(it && it.n) || 0;
   return n > 0 ? wpa * (n / (n + 5)) : wpa;
 }
 
@@ -505,6 +558,7 @@ function _bestWorst(items) {
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const s = _shrunkScore(it);
+    if (s === null) continue;
     if (best === null || s > _shrunkScore(best)) best = it;
     if (worst === null || s < _shrunkScore(worst)) worst = it;
   }
@@ -519,9 +573,9 @@ function _confWord(n) {
 
 function _moverBlock(tab, it, kind) {
   if (!it) return '';
-  const wpa = Number(it && it.wpa) || 0;
+  const wpa = _finite(it && it.wpa) || 0;
   const cls = wpa >= 0 ? 'bi-pos' : 'bi-neg';
-  const n = (it && it.n) || 0;
+  const n = _count(it && it.n) || 0;
   const unit = tab.nLabel ? tab.nLabel.toLowerCase() : 'samples';
   return (
     '<div class="bi-sum-block">' +
@@ -539,6 +593,8 @@ function _moverBlock(tab, it, kind) {
 function _summaryHtml(tab, st) {
   if (!st.items || st.items.length === 0) return '';
   const bw = _bestWorst(st.items);
+  // S144-U-408: no row has a finite residual, so there is no mover to show.
+  if (!bw.best) return '';
   let html = '<div class="bi-sum-head">TAKEAWAY</div>';
   html += _moverBlock(tab, bw.best, 'STRONGEST');
   if (bw.worst && bw.worst !== bw.best) {

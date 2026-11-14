@@ -11,7 +11,7 @@ a0f056ec3c8017d3cd7e4e5d2dc3cb236b8d4512015c8cad9dd9f653b199e1c0  web/css/panels
 
 a923d6de4797af53e3e3cdc90d985269bbfe6244c9e677348ee32f54fdc67234  web/css/panels/branch_review.css
 
-b63137721d55d71525d5f22dca33c402ec541b5dd9947906048ca4f29ec71b41  web/css/panels/build_insights.css
+ad223bdaabb9abd1b8b13709b3349152f9504ea02ec0bc1d417adb3ce6e6cf1e  web/css/panels/build_insights.css
 
 1cc264dafb81f6b4c7942078f38a31234b9b873ed627fda608d09a0c4d7cd8d6  web/css/panels/build_module.css
 

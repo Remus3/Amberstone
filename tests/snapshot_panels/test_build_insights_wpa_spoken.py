@@ -236,7 +236,8 @@ def test_a_non_number_residual_is_not_available(mock_server, pw_browser):
     ]}
     r, _, errors = _read(mock_server, pw_browser, body=body)
     srs = [x["wpaSr"] for x in r["rows"]]
-    # n=30 -> 4 segments -> "good"; the paint keeps its own "NaN" (FUTURE).
+    # n=30 -> 4 segments -> "good". S144-U-408: the paint is now the "-"
+    # sentinel (test_build_insights_junk_values.py), no longer "NaN".
     assert ["not available, good confidence"] in srs, srs
     assert not errors, errors[:3]
 
