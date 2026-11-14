@@ -94,3 +94,12 @@ operator wants item or skill detail.
   Personal-tier permitted per ADR-006). If revoked, the events
   ribbon falls back to "no data" - the rewind pipeline already
   caches results so historical matches keep working.
+
+## Update 2026-11-14 (S144-P-974)
+
+Read against the tree on 2026-11-14. The decision stands and the record above is kept as written; this section pins what can be checked and names what cannot. `tests/test_adr009_adr010_claims_s144p974.py` pins every fact below.
+
+- **The endpoint and its filter sets are as described.** `dashboard/routes_replay_events.py` serves `GET /api/replay/events` from `timeline_events` (a plain SELECT on `data/rewind_history.db`). The default "strong" set is exactly CHAMPION_KILL, BUILDING_KILL, ELITE_MONSTER_KILL and TURRET_PLATE_DESTROYED (`_STRONG_TYPES`); `include=items`, `skills` and `wards` widen it by the item, skill and ward groups, and `all` lifts the type filter. The route also reads a missing database as a retryable 503 and an unknown match as a 404, which the Trade-off paragraph does not mention.
+- **The video-capture deferral is discharged.** ADR-016 (accepted 2026-10-04) amends this record's "future operator-gated slice" clause; the Replay view stays timeline-driven.
+- **The `league_record` boundary is guarded in three places, none of them CLAUDE.md.** The Watch-for item asks the "Don't re-litigate" digest to name it; that digest does not. The boundary lives in this record, in the route module's docstring and in a `BACKLOG.md` research entry (GPLv3, cleanroom only, do not vendor). No tracked source file imports or vendors it.
+- **Not pinned, named so a gap is not read as covered:** the "~1M rows" and "1ms cold" figures (measurements of one operator database, gitignored and per host), the payload sizes, and the ARAM / KIWI empty-ribbon behaviour (it depends on which matches a given database holds).

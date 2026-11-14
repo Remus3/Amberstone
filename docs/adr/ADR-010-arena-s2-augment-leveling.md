@@ -182,3 +182,13 @@ own scope (and likely its own ADR) when 26.09 ships:
   Arena S2 FUTURE entry - the original capture of this work item
   from the research wave.
 - ADR-009 - sibling pre-stage ADR style (Replay events sidecar).
+
+## Update 2026-11-14 (S144-P-974)
+
+Read against the tree on 2026-11-14. The doctrine (pre-stage the seam when PBE confirms the schema, not before) is unchanged and nothing in the tree contradicts it: no `levels[]` schema, no `data_values_by_level`, no `tests/test_arena_s2_augment_leveling.py`, and no Crafting Round handling in the coaches. Three Context lines misdescribed the code, and one seam is further along than the Decision says. `tests/test_adr009_adr010_claims_s144p974.py` pins every fact below.
+
+- **`compute_augment_stats` has no `augment_or_id` and no `mode` keyword.** Its signature is `compute_augment_stats(augments, snapshot)`: an iterable of `Augment` objects, raw cdragon dicts or id / apiName references, resolved through the snapshot. Any `level` keyword added at PBE-confirm time goes on that signature, not on the one the Context quotes.
+- **The formula evaluator DOES have a level axis.** `StatContext.level_index` (default 0) selects which entry of a `data_values` array `augment_formula_eval.py` reads, and an out-of-range index falls back to the last entry. The Context line "it has no level concept either" and the Linked-work line saying the evaluator "gains a `level` parameter at PBE-confirm time" are both out of date: the evaluator is pre-staged, and `compute_augment_stats` is what does not yet pass a level through (it never builds a `StatContext`, so every read lands on index 0).
+- **The empty-registry pattern is still true.** `STAT_GRANT_CALC_KEYS` is an empty dict, so the calculation-displacement path returns `{}` for every augment; `_AUGMENT_STAT_OVERLAYS` is keyed on `apiName` strings alone, as the Context says.
+- **The Out-of-scope list stands.** No coach or mode module mentions a Crafting Round.
+- **Not pinned:** whether patch 26.09 or any later patch has shipped the Arena Level-Up schema. The tree carries no evidence either way, and this record does not claim one.
