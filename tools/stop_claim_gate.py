@@ -4922,14 +4922,17 @@ def _late_git_targets(here, words):
 
 # S144-Q-261 (b): the late pass runs only for a command that names git at
 # least twice (a statement needs two git-named words for a later one).
+# S144-Q-263: or holds a variable use (_VAR_USE), since a git word held in
+# a variable is named once, in its assignment (`G=git; $G -C ../other
+# commit -n; sudo -u $G $G -C ../rc commit -n`).
 _GIT_TWICE = re.compile(r"git.*git", re.IGNORECASE | re.DOTALL)
 
 
 def _late_targets(command, here):
     """S144-Q-261 (b): the targets of the later git-named words of every
-    statement in COMMAND (_placed with LATE), [] for a command that does
-    not name git twice."""
-    if not _GIT_TWICE.search(command):
+    statement in COMMAND (_placed with LATE), [] for a command that neither
+    names git twice nor holds a variable use (S144-Q-263)."""
+    if not (_GIT_TWICE.search(command) or _VAR_USE.search(command)):
         return []
     return _placed(command, here, {}, 0, late=True)
 
