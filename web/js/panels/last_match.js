@@ -1657,6 +1657,21 @@ function _tftNum(v) {
   return (v === null || v === undefined || v === "") ? "-" : String(v);
 }
 
+// S144-U-449: a TFT vital painted only when it is a JSON number holding a
+// whole number inside the game's own bounds - HP 0..100 (tft_placement keeps
+// local_hp only there), level 1..10 (tft_state_reader / _known_vital), gold
+// 0..999 (never negative; a ceiling no real game reaches). Anything else - a
+// numeric string, a bool, an object, a fraction, an out-of-range number - is
+// "-" (the fact row speaks it "not recorded"), never a false value.
+const _TFT_HP = [0, 100];
+const _TFT_LEVEL = [1, 10];
+const _TFT_GOLD = [0, 999];
+
+function _tftWhole(v, [lo, hi]) {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < lo || v > hi) return "-";
+  return String(v);
+}
+
 // S144-U-448: the round the game ended on for this player, named as the TFT
 // HUD names it ("6-3"), never the client's raw match-history round counter
 // (last_round 35). The counter is 1-based: stage 1 holds four rounds
@@ -1717,9 +1732,9 @@ function _renderTftLastMatch(data) {
   const placeTxt = place ? `${_ordinal(place)} of ${lobby}` : "Placement unknown";
   const setTxt = _tftSetLabel(m);
   const facts = [
-    ["Final HP", _tftNum(m.hp_final)],
-    ["Level", _tftNum(m.level)],
-    ["Gold left", _tftNum(m.gold_left)],
+    ["Final HP", _tftWhole(m.hp_final, _TFT_HP)],
+    ["Level", _tftWhole(m.level, _TFT_LEVEL)],
+    ["Gold left", _tftWhole(m.gold_left, _TFT_GOLD)],
     ["Last round", _tftLastRound(m.last_round)],
     ["Duration", _fmtDuration(m.duration_s)],
   ];
@@ -1757,7 +1772,9 @@ function _renderTftLastMatch(data) {
   const lobbyRows = (Array.isArray(m.lobby) ? m.lobby : []).map((p) => {
     const units = (Array.isArray(p.units) ? p.units : []).map((u) => u.name).filter(Boolean).join(", ");
     const who = p.is_local ? " (you)" : "";
-    const lvl = (p.level === null || p.level === undefined) ? "" : ` - L${p.level}`;
+    // S144-U-449: no honest level (1..10, a whole number) leaves the clause out.
+    const lvlTxt = _tftWhole(p.level, _TFT_LEVEL);
+    const lvl = lvlTxt === "-" ? "" : ` - L${lvlTxt}`;
     const pl = p.placement ? _ordinal(p.placement) : "?";
     return `<li data-local="${p.is_local ? "1" : "0"}">${_escHtml(`${pl}${who}${lvl} - ${units || "no board"}`)}</li>`;
   }).join("");
