@@ -682,6 +682,16 @@ function _setTakeaway(qr) {
 // rank-compare cache, _pgrInferMode, the team-totals mode gate and the
 // phase gate never call .toUpperCase() on a value that is not text.
 function _modeText(v) {
+  return _textOf(v);
+}
+
+// S144-U-460: the hero's stored champion name, KDA string and grade are TEXT
+// too, read through the same rule: a string with something in it after
+// trimming, painted trimmed, else "". So 5, true, a list or an object never
+// paints as a name, a KDA or a grade, the History link is armed only on a
+// real name, and a grade that is not text reads the no-data "-" instead of
+// throwing out of _setHero (which left the rest of the review stale).
+function _textOf(v) {
   return typeof v === "string" ? v.trim() : "";
 }
 
@@ -731,7 +741,8 @@ function _setHero(m, enriched) {
   const result = document.getElementById("lm-result-badge");
   const heroBox = document.querySelector(".lm-hero");
 
-  const champion = m.champion || "?";
+  const name = _textOf(m.champion);
+  const champion = name || "?";
   const champKey = _resolveChampKey(champion);
   if (portrait) {
     portrait.src = champKey ? `/icons/champions/${champKey}.png` : "";
@@ -739,15 +750,15 @@ function _setHero(m, enriched) {
   }
   if (champEl) {
     champEl.textContent = champion;
-    _setChampLink(champEl, m.champion || "");
+    _setChampLink(champEl, name);
   }
   if (modeTag) modeTag.textContent = _modeText(m.mode) || "-";
-  if (kdaText) kdaText.textContent = m.kda_str || "-/-/-";
+  if (kdaText) kdaText.textContent = _textOf(m.kda_str) || "-/-/-";
   if (kdaRatio) {
     const r = m.kda_ratio;
     kdaRatio.textContent = (typeof r === "number") ? `${r.toFixed(2)} KDA` : "-";
   }
-  const g = (m.grade || "-").toUpperCase().trim();
+  const g = _textOf(m.grade).toUpperCase();
   if (grade) {
     grade.textContent = g || "-";
     grade.dataset.grade = (g && g !== "-") ? g : "";

@@ -154,6 +154,16 @@ function _render(data) {
 // of a dangling "-", "5", "true" or "[object Object]", and the hero tag
 // paints the no-data "-".
 function _modeText(v) {
+  return _textOf(v);
+}
+
+// S144-U-460: the same reader as last_match.js _textOf, for the hero's
+// stored champion name, KDA string and grade: a string with something in it
+// after trimming, painted trimmed, else "". So 5, true, a list or an object
+// never paints as a name, a KDA or a grade, and a grade that is not text
+// reads the no-data "-" instead of throwing out of _setHero (which blanked
+// the review to "fetch failed").
+function _textOf(v) {
   return typeof v === "string" ? v.trim() : "";
 }
 
@@ -174,7 +184,7 @@ function _setHero(m, enriched) {
   const result = document.getElementById("hpgr-result-badge");
   const heroBox = document.getElementById("hpgr-hero");
 
-  const champion = m.champion || "?";
+  const champion = _textOf(m.champion) || "?";
   const champKey = _resolveChampKey(champion);
   if (portrait) {
     portrait.src = champKey ? `/icons/champions/${champKey}.png` : "";
@@ -182,12 +192,12 @@ function _setHero(m, enriched) {
   }
   if (champEl) champEl.textContent = champion;
   if (modeTag) modeTag.textContent = _modeText(m.mode) || "-";
-  if (kdaText) kdaText.textContent = m.kda_str || "-/-/-";
+  if (kdaText) kdaText.textContent = _textOf(m.kda_str) || "-/-/-";
   if (kdaRatio) {
     const r = m.kda_ratio;
     kdaRatio.textContent = (typeof r === "number") ? `${r.toFixed(2)} KDA` : "-";
   }
-  const g = (m.grade || "-").toUpperCase().trim();
+  const g = _textOf(m.grade).toUpperCase();
   if (grade) {
     grade.textContent = g || "-";
     grade.dataset.grade = (g && g !== "-") ? g : "";

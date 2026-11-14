@@ -53,11 +53,11 @@ c8e2b04dfc11ff238df913ff48357e11450e000eb37eb326bed75878f387a841  web/js/panels/
 
 25503f68687b02334bb3463f14cd03c7570b52cf1d09eaed850b8af656b2b7a3  web/js/panels/duration_winrate.js
 
-4bbebd6b1533349c97a96e98cbd9a1da6243e4d4ac2361b031692d7f724a8391  web/js/panels/historical_pgr.js
+d8c6c08bbae261178c9696f5d9dc2a2d5b18a1658f2879dd41a143cde0808e0a  web/js/panels/historical_pgr.js
 
 8a4801a4c631a750ae42682ca8632ee67bf726564ef149a662e2301220ee93fc  web/js/panels/item_build.js
 
-2fa575891d0d864a0d0ca3c3fe339188ae40b0a22fc364c2a1d856df56fb170f  web/js/panels/last_match.js
+9a08a0ad351483823c2270a6c6ecc956542b24d8fef00578740dc1227c9deb92  web/js/panels/last_match.js
 
 0bb7ed5f80c5996f8cabccfa5e78317d8b5393cccbfe896ad01bb3193063ea40  web/js/panels/lobby_duo_synergy.js
 
