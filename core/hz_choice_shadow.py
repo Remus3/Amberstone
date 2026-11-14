@@ -11,12 +11,22 @@ coach is flipped off its Haiku call. WITHOUT changing any live output.
 Mirrors core.det_coach_shadow / core.ds_coach_shadow: same fail-soft contract
 (never raises), same default-path-under-data layout, same engine-version stamp,
 same coarse-state dedup so the 2Hz /api/state poll does not flood the log.
+
+Every record line is strict JSON with LF endings (no bare NaN / Infinity
+token), and the freshness guard, the dedup check, the local run-id mint, the
+append and the state updates run under one lock (s144 true-audit, S144-T-1413):
+game_time_s / level / item_count outside their vocabulary are logged as null,
+a choice entry strict JSON cannot carry is dropped (not the whole record), a
+cv_override / verdict_blocks dict it cannot carry is null, text fields are
+stripped str or null, and game_id must be a positive Riot id.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import math
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -38,11 +48,137 @@ _LAST_GT: dict[str, float] = {}
 # B4-d (RM-189). Per-target (last_game_time_s, run_id) for the LOCAL fallback
 # match key, used when the LCU is unreachable so no Riot game_id is available.
 # Keyed by str(target_path) like _LAST_SIG so an explicit test path and the
-# live default never share a run.
-_RUN: dict[str, tuple[float, str]] = {}
+# live default never share a run. The clock is None when the run was minted
+# on a tick without a valid game_time_s.
+_RUN: dict[str, tuple[float | None, str]] = {}
+
+# Serializes the freshness guard, the dedup check, the run-id mint, the append
+# and the state updates. Concurrent /api/state builds both passed the unlocked
+# checks and both appended: measured at audit time, 12140 of 58808 live rows
+# repeated the previous row's sig, 12114 of them within 10 ms and 896 written
+# out of order (s144 true-audit F1).
+_LOCK = threading.Lock()
+
+# A backward game_time_s step larger than this is a NEW game. Measured on the
+# live file at audit time: of 443 backward steps, 213 were under 30 s (a tick
+# that arrived out of order, not a new game) and 206 were over 300 s; a strict
+# "any step back" rule split an id-less game into several runs (s144 F8).
+_NEW_GAME_DROP_S = 30.0
+
+# Field vocabularies (s144 true-audit), the same bounds as the sibling
+# core.det_coach_shadow. A live row has never exceeded 12 chars of champion,
+# 6 of a band / mana / cd label or 7 item slots.
+_MAX_CHAMPION_CHARS = 64
+_MAX_MODE_CHARS = 32
+_MAX_LABEL_CHARS = 32
+_MAX_GAME_ID_CHARS = 32
+_MIN_LEVEL = 1
+_MAX_LEVEL = 30
+_MAX_ITEMS = 100
+_MAX_GAME_TIME_S = 10 ** 6
 
 
-def _run_id_for(tkey: str, mode: str, game_time_s: float | None,
+def _label(value, max_chars: int) -> str | None:
+    """A stripped non-blank str of at most ``max_chars``, else None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > max_chars:
+        return None
+    return text
+
+
+def _prose(value) -> str | None:
+    """A non-blank str kept whole (the Haiku action prose), else None."""
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
+def _count(value, lo: int, hi: int) -> int | None:
+    """An int (not bool) or integral finite float in lo..hi, as an int."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        n = value
+    elif isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            return None
+        n = int(value)
+    else:
+        return None
+    return n if lo <= n <= hi else None
+
+
+def _clock(value) -> int | float | None:
+    """A game time in 0.._MAX_GAME_TIME_S seconds (int kept int), else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 0 <= value <= _MAX_GAME_TIME_S else None
+    # The range test also rejects NaN and +-inf (every comparison is False).
+    if isinstance(value, float) and 0.0 <= value <= _MAX_GAME_TIME_S:
+        return value + 0.0  # -0.0 -> 0.0
+    return None
+
+
+def _game_id(value) -> str | None:
+    """A positive Riot game id (int, or a str of ASCII digits), as a str.
+
+    The LCU reports "no game" as 0 / "0" (lcu/snapshot_shape.py shape_snapshot
+    drops both), so neither may become a match key."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        # Bounded BEFORE str(): a 5000-digit int raises ValueError there.
+        if 0 < value < 10 ** _MAX_GAME_ID_CHARS:
+            return str(value)
+        return None
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if (not text or len(text) > _MAX_GAME_ID_CHARS
+            or not (text.isascii() and text.isdigit()) or int(text) <= 0):
+        return None
+    return text
+
+
+_UNCARRIED = object()
+
+
+def _strict_copy(value):
+    """A detached strict-JSON copy of ``value``, or _UNCARRIED.
+
+    A NaN / inf, a set, an arbitrary object or a too-deep nest cannot ride a
+    strict JSON line; the round trip also detaches the copy from the caller's
+    containers, so the returned record never aliases them."""
+    try:
+        return json.loads(json.dumps(value, allow_nan=False))
+    except (TypeError, ValueError, RecursionError):
+        return _UNCARRIED
+
+
+def _clean_list(value) -> list:
+    """The strict-JSON entries of a list / tuple; anything else is []."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out = []
+    for entry in value:
+        copy = _strict_copy(entry)
+        if copy is not _UNCARRIED:
+            out.append(copy)
+    return out
+
+
+def _clean_dict_or_none(value) -> dict | None:
+    """A strict-JSON copy of a dict; a non-dict or uncarriable dict is None."""
+    if not isinstance(value, dict):
+        return None
+    copy = _strict_copy(value)
+    return copy if isinstance(copy, dict) else None
+
+
+def _run_id_for(tkey: str, mode: str | None, game_time_s: float | None,
                 ts: str) -> str:
     """Return a local match key that is stable for the duration of one game.
 
@@ -51,17 +187,24 @@ def _run_id_for(tkey: str, mode: str, game_time_s: float | None,
     so a later game would reuse an earlier game's id and a post-game reader
     would silently merge two matches into one series.
 
-    A game_time_s running BACKWARD is the new-game signal - the same signal
-    the freshness guard in ``log_precomputed_choices`` documents, since a new
-    game resets the clock below the previous game's frozen final value.
+    A game_time_s running BACKWARD by more than ``_NEW_GAME_DROP_S`` is the
+    new-game signal - the same signal the freshness guard in
+    ``log_precomputed_choices`` documents, since a new game resets the clock
+    below the previous game's frozen final value. A smaller step back is a
+    tick that arrived out of order and holds the run; so does a tick without a
+    valid clock, which carries no new-game evidence. Call under ``_LOCK``.
     """
     prev = _RUN.get(tkey)
-    gt = game_time_s if isinstance(game_time_s, (int, float)) else None
-    if prev is not None and gt is not None and gt >= prev[0]:
-        _RUN[tkey] = (gt, prev[1])
-        return prev[1]
-    run_id = f"local-{mode}-{ts}"
-    _RUN[tkey] = (gt if gt is not None else 0.0, run_id)
+    gt = _clock(game_time_s)
+    if prev is not None:
+        prev_gt, run_id = prev
+        if gt is None:
+            return run_id
+        if prev_gt is None or gt >= prev_gt - _NEW_GAME_DROP_S:
+            _RUN[tkey] = (gt, run_id)
+            return run_id
+    run_id = f"local-{mode or 'unknown'}-{ts}"
+    _RUN[tkey] = (gt, run_id)
     return run_id
 
 # RM-158 writer gate. The shipped laning_scenarios_arena.json is a byte copy of
@@ -151,103 +294,135 @@ def log_precomputed_choices(
     ``native_action`` / ``native_choices`` capture the LIVE coach output (the
     Haiku prose action + its native A/B choices) for the same tick, so the
     precompute can be compared against what Haiku actually said before any
-    flip - the comparison the do-not-flip-blind gate ultimately needs."""
+    flip - the comparison the do-not-flip-blind gate ultimately needs.
+
+    Field rules (s144 true-audit): ``my_champion`` stripped and 1..64 chars
+    (else a gate miss); ``enemy`` the same, else null; ``mode`` 1..32 chars and
+    ``band`` / ``mana_state`` / ``cd_state`` 1..32 chars stripped, else null;
+    ``native_action`` a non-blank str kept whole, else null; ``game_time_s`` a
+    number in 0..10**6, ``level`` 1..30 and ``item_count`` 0..100 (int or
+    integral float), else null; ``choices`` / ``native_choices`` keep the
+    entries of a list / tuple that strict JSON can carry (anything else is
+    []); ``cv_override`` / ``verdict_blocks`` a strict-JSON-carriable dict,
+    else null; ``game_id`` a positive Riot id (int or digit str), else null.
+    A non-str ``now_iso`` uses the real clock; ``path`` may be a str.
+    """
     try:
-        if not my_champion or not isinstance(my_champion, str):
+        champ = _label(my_champion, _MAX_CHAMPION_CHARS)
+        if champ is None:
             return None
 
-        choice_list = list(choices or [])
-        target = path if path is not None else SHADOW_PATH
+        mode_label = _label(mode, _MAX_MODE_CHARS)
+        enemy_name = _label(enemy, _MAX_CHAMPION_CHARS)
+        band_l = _label(band, _MAX_LABEL_CHARS)
+        mana_l = _label(mana_state, _MAX_LABEL_CHARS)
+        cd_l = _label(cd_state, _MAX_LABEL_CHARS)
+        action = _prose(native_action)
+        gt = _clock(game_time_s)
+        level_n = _count(level, _MIN_LEVEL, _MAX_LEVEL)
+        items_n = _count(item_count, 0, _MAX_ITEMS)
+        choice_list = _clean_list(choices)
+        native_list = _clean_list(native_choices)
+        cv = _clean_dict_or_none(cv_override)
+        blocks = _clean_dict_or_none(verdict_blocks)
+        gid = _game_id(game_id)
+        is_covered = bool(covered)
+
+        target = Path(path) if path is not None else SHADOW_PATH
         tkey = str(target)
 
-        # Stale-snapshot freshness guard: a post-game liveclient cache keeps
-        # serving the final snapshot at a FROZEN game_time_s (cycle 54 observed
-        # a ~22-min WAIT-RESPAWN tail at one identical game_time after a game
-        # ended). The coarse-state sig re-logs such a tick whenever an
-        # incidental field (item_count) drifts, bloating the jsonl + diluting
-        # the coverage/dedup denominator. Suppress a tick whose game_time_s is
-        # byte-identical to the last LOGGED tick for this target. Exact equality
-        # ONLY - a new game resets game_time below the frozen value, so a "<="
-        # test would wrongly suppress the entire opening of the next game.
-        if game_time_s is not None and _LAST_GT.get(tkey) == game_time_s:
-            return None
-
-        try:
-            gt_bucket = int((game_time_s or 0) // 5)
-        except (TypeError, ValueError):
-            gt_bucket = 0
+        gt_bucket = None if gt is None else int(gt // 5)
         # The CV override (enemy dead/missing, my low HP) flips intra-bucket
         # without any band/mana/cd change, so its kind is part of the coarse
         # sig - a CV transition (e.g. enemy laner dies) logs a fresh row rather
         # than being deduped away. None when CV adds nothing (RC2 P5.1).
-        cv_kind = cv_override.get("kind") if isinstance(cv_override, dict) else None
+        cv_kind = cv.get("kind") if cv is not None else None
         sig = str((
-            mode, my_champion, enemy, band, mana_state, cd_state,
-            level, item_count, gt_bucket, bool(covered), len(choice_list),
+            mode_label, champ, enemy_name, band_l, mana_l, cd_l,
+            level_n, items_n, gt_bucket, is_covered, len(choice_list),
             cv_kind,
         ))
-        if _LAST_SIG.get(tkey) == sig:
-            return None
+
+        # RM-158: stamp the provenance of the PRECOMPUTE column when the served
+        # table for this mode carries SR's economy. Only a record that actually
+        # HAS a precompute column can carry a poisoned one, so a coverage-miss
+        # record (empty choices - a pure native observation) is never tagged.
+        # Resolved outside the lock: it reads the mtime-cached table.
+        tag = precompute_source_tag(mode_label) if choice_list else None
 
         try:
             from agents.daemon_slayer import ENGINE_VERSION  # noqa: PLC0415
         except Exception:  # noqa: BLE001
             ENGINE_VERSION = "?"  # type: ignore[assignment]
 
-        ts = now_iso if now_iso is not None else datetime.now(timezone.utc).isoformat()
+        with _LOCK:
+            # Stale-snapshot freshness guard: a post-game liveclient cache
+            # keeps serving the final snapshot at a FROZEN game_time_s (cycle
+            # 54 observed a ~22-min WAIT-RESPAWN tail at one identical
+            # game_time after a game ended). The coarse-state sig re-logs such
+            # a tick whenever an incidental field (item_count) drifts, bloating
+            # the jsonl + diluting the coverage/dedup denominator. Suppress a
+            # tick whose game_time_s equals the last LOGGED tick for this
+            # target. Exact equality ONLY - a new game resets game_time below
+            # the frozen value, so a "<=" test would wrongly suppress the
+            # entire opening of the next game.
+            if gt is not None and _LAST_GT.get(tkey) == gt:
+                return None
+            if _LAST_SIG.get(tkey) == sig:
+                return None
 
-        record: dict = {
-            "ts": ts,
-            "mode": mode,
-            "my_champion": my_champion,
-            "enemy": enemy,
-            "band": band,
-            "mana_state": mana_state,
-            "cd_state": cd_state,
-            "covered": bool(covered),
-            "game_time_s": game_time_s,
-            "level": level,
-            "item_count": item_count,
-            "engine_version": ENGINE_VERSION,
-            "choices": choice_list,
-            "native_action": native_action,
-            "native_choices": list(native_choices or []),
-            # RC2 P5.1 CV override ({verdict,confidence,reason,kind}) or None.
-            # Shadow-only: hz_shadow_report re-measures agreement WITH this
-            # layer applied before any served flip (do-not-flip-blind).
-            "cv_override": cv_override if isinstance(cv_override, dict) else None,
-            # v4 (Lane A) cooldown_window + spike_timing blocks for the resolved
-            # cell ({cooldown_window:{...}, spike_timing:{...}}) or None when the
-            # cell is uncovered / v3. Shadow-only: lets a future hz_shadow_report
-            # pass measure cooldown-window / spike-timing agreement (spec 7.4)
-            # before any served flip (do-not-flip-blind).
-            "verdict_blocks": verdict_blocks if isinstance(verdict_blocks, dict) else None,
-            # B4-d (RM-189): bind this branch series to ONE match so the
-            # post-game review can replay it. Appended at the END - 68 MB of
-            # records already on disk carry the keys above, and a mid-schema
-            # insert breaks an ordered consumer. `game_id` is the canonical
-            # Riot id from the LCU gameflow session and is None when the LCU
-            # is unreachable; `game_run_id` is always present.
-            "game_id": str(game_id) if game_id else None,
-            "game_run_id": (str(game_id) if game_id
-                            else _run_id_for(tkey, mode, game_time_s, ts)),
-        }
+            if isinstance(now_iso, str):
+                ts = now_iso
+            else:
+                ts = datetime.now(timezone.utc).isoformat()
 
-        # RM-158: stamp the provenance of the PRECOMPUTE column when the served
-        # table for this mode carries SR's economy. Only a record that actually
-        # HAS a precompute column can carry a poisoned one, so a coverage-miss
-        # record (empty choices - a pure native observation) is never tagged.
-        if choice_list:
-            tag = precompute_source_tag(mode)
+            record: dict = {
+                "ts": ts,
+                "mode": mode_label,
+                "my_champion": champ,
+                "enemy": enemy_name,
+                "band": band_l,
+                "mana_state": mana_l,
+                "cd_state": cd_l,
+                "covered": is_covered,
+                "game_time_s": gt,
+                "level": level_n,
+                "item_count": items_n,
+                "engine_version": ENGINE_VERSION,
+                "choices": choice_list,
+                "native_action": action,
+                "native_choices": native_list,
+                # RC2 P5.1 CV override ({verdict,confidence,reason,kind}) or
+                # None. Shadow-only: hz_shadow_report re-measures agreement
+                # WITH this layer applied before any served flip.
+                "cv_override": cv,
+                # v4 (Lane A) cooldown_window + spike_timing blocks for the
+                # resolved cell ({cooldown_window:{...}, spike_timing:{...}})
+                # or None when the cell is uncovered / v3. Shadow-only: lets a
+                # future hz_shadow_report pass measure cooldown-window /
+                # spike-timing agreement (spec 7.4) before any served flip.
+                "verdict_blocks": blocks,
+                # B4-d (RM-189): bind this branch series to ONE match so the
+                # post-game review can replay it. Appended at the END - 68 MB
+                # of records already on disk carry the keys above, and a
+                # mid-schema insert breaks an ordered consumer. `game_id` is
+                # the canonical Riot id from the LCU gameflow session and is
+                # None when the LCU is unreachable; `game_run_id` is always
+                # present. Only an id-less row touches the local run state.
+                "game_id": gid,
+                "game_run_id": (gid if gid is not None
+                                else _run_id_for(tkey, mode_label, gt, ts)),
+            }
             if tag:
                 record[PRECOMPUTE_SOURCE_KEY] = tag
+            line = json.dumps(record, allow_nan=False)
 
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(record) + "\n")
-        _LAST_SIG[tkey] = sig
-        if game_time_s is not None:
-            _LAST_GT[tkey] = game_time_s
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("a", encoding="utf-8", newline="\n") as fh:
+                fh.write(line + "\n")
+            _LAST_SIG[tkey] = sig
+            if gt is not None:
+                _LAST_GT[tkey] = gt
 
         return record
 
