@@ -24,14 +24,14 @@ Request shape:
   axis     : armor | mr | level (also accepts target_armor / target_mr).
              Defaults armor. Unknown axis -> 400.
   item_ids : optional comma-separated item ids. When omitted/blank the route
-             resolves the champion's canonical archetype build (mirrors
-             routes_spike_curve._ARCHETYPE_BUILDS) so the curve is not zeroed
+             resolves the champion's canonical archetype build (the
+             routes_spike_curve._ARCHETYPE_BUILDS table) so the curve is not zeroed
              by an itemless body.
   mode     : SR | ARAM | ARENA | BRAWL (any case). Defaults SR. Any other
              mode -> 400 (RM-1327).
   level    : fixed champion level for the resist axes (default 11). Ignored by
              the level axis (it sweeps level). Clamped [1, 18].
-  max      : resist-axis sweep ceiling (default 300). Clamped [step, 1000].
+  max      : resist-axis sweep ceiling (default 300). Clamped [100, 1000].
              Ignored by the level axis.
   step     : resist-axis sweep step (default 25). Clamped [1, 100]. Ignored by
              the level axis.
@@ -96,6 +96,7 @@ from core.ds_snapshot_cache import Built, still_current
 from core.failed_load_gate import FailedLoadGate
 from dashboard._dispatch import equals
 from dashboard._errors import send_error
+from dashboard.routes_spike_curve import _ARCHETYPE_BUILDS, _FALLBACK_ARCHETYPE
 
 log = logging.getLogger("rc.web_dashboard")
 
@@ -133,19 +134,9 @@ _MAX_CEILING = 1000
 _MAX_STEP = 100
 _DEFAULT_LEVEL = 11
 
-# Canonical per-archetype 6-item builds used when the caller omits item_ids.
-# Kept in lockstep with routes_spike_curve._ARCHETYPE_BUILDS (stat-rich cores
-# so the curve is not artificially zeroed by a niche pick). All ids present in
-# the 16.x DS snapshot.
-_ARCHETYPE_BUILDS: dict[str, tuple[str, ...]] = {
-    "carry":     ("3094", "3031", "3072", "3036", "3046", "3026"),
-    "mage":      ("6655", "3157", "3020", "3089", "3135", "3116"),
-    "assassin":  ("6691", "3142", "3814", "3036", "3179", "3026"),
-    "tank":      ("3068", "3742", "3110", "3193", "3083", "3001"),
-    "bruiser":   ("6630", "3742", "3071", "3053", "3026", "3193"),
-    "enchanter": ("3504", "3011", "3107", "3222", "3050", "3001"),
-}
-_FALLBACK_ARCHETYPE = "carry"
+# Canonical per-archetype 6-item builds used when the caller omits item_ids:
+# routes_spike_curve's table, imported above, not a hand-synced copy
+# (S144-R-32 (c)).
 
 # Lazy snapshot + id->slug map, the routes_spike_curve shape. S144-Q-236:
 # the snapshot records the patch it was built from and is rebuilt when

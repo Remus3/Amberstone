@@ -115,15 +115,20 @@ _ITEM_COMPLETE_MINUTES: tuple[int, ...] = (8, 15, 22, 29, 35, 40)
 # the curve doesn't get artificially zeroed by a niche pick. These are
 # placeholder canonical builds; refinement to per-champion canonical
 # builds is a follow-on UX iteration (would compose on
-# ``coach_integration.archetype_dispatch``). All ids verified present in
-# the 16.10.1 DS snapshot.
+# ``coach_integration.archetype_dispatch``). This is the ONE copy:
+# routes_ds_sweep imports it. Every id must be SOLD on Summoner's Rift in
+# the current DS snapshot (``maps["11"]`` and ``gold.purchasable`` true), not
+# merely present: S144-R-32 (c) replaced seven removed items (Duskblade ->
+# Hubris, Gargoyle -> Unending Despair / Death's Dance, Evenshroud -> Force of
+# Nature / Locket, Goredrinker -> Sundered Sky, Chemtech -> Staff of Flowing
+# Water). Guard: tests/test_archetype_builds_sr_legal_s144r32c.py.
 _ARCHETYPE_BUILDS: dict[str, tuple[str, ...]] = {
     "carry":     ("3094", "3031", "3072", "3036", "3046", "3026"),
     "mage":      ("6655", "3157", "3020", "3089", "3135", "3116"),
-    "assassin":  ("6691", "3142", "3814", "3036", "3179", "3026"),
-    "tank":      ("3068", "3742", "3110", "3193", "3083", "3001"),
-    "bruiser":   ("6630", "3742", "3071", "3053", "3026", "3193"),
-    "enchanter": ("3504", "3011", "3107", "3222", "3050", "3001"),
+    "assassin":  ("6697", "3142", "3814", "3036", "3179", "3026"),
+    "tank":      ("3068", "3742", "3110", "2502", "3083", "4401"),
+    "bruiser":   ("6610", "3742", "3071", "3053", "3026", "6333"),
+    "enchanter": ("3504", "6616", "3107", "3222", "3050", "3190"),
 }
 _FALLBACK_ARCHETYPE = "carry"
 
