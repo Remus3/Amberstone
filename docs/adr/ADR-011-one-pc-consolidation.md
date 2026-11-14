@@ -116,3 +116,27 @@ Phase-11 cleanup landed:
   is now Legion-only.
 
 Game-PC is referenced below only as the retired 2-PC origin of record.
+
+## Update 2026-11-14: three sentences above no longer hold (S144-P-978)
+
+The sections above are the record of 2026-05-29 .. 2026-06-20 and are left as written. Read against the tree:
+
+- **The three agents are no longer scheduled tasks.** Decision 2 says `lcu_agent`, `liveclient_relay` and
+  `hotkey_listener` "now run on Legion as ONLOGON scheduled tasks (RC-LCUAgent, RC-LiveClientRelay,
+  RC-HotkeyListener)". The 2026-10-31 launcher cutover unregistered those tasks. The rc-shell service host starts all
+  three from `ops/launcher/services.json` (argv `tools/<name>.py`) when the app launches and stops them when it quits;
+  nothing starts them at boot. `docs/ARCHITECTURE.md` carries the live agent table.
+- **`GAME_HOST` has more readers than Decision 1 lists.** It names seven readers and "nine files". 13 non-test
+  modules import `core.game_host` today: `coaches/_base_coach.py`, `core/obs_recorder.py`, `dashboard/builders.py`,
+  `game_reader/poller.py`, `lcu/lcu_client.py`, `lcu/lcu_postgame_collector.py`, `lcu/lcu_pregame.py`,
+  `tft/assets/icon_cache.py`, `tft/tft_state_reader.py`, `tools/gated_g241_ocr_native.py`, `tools/hotkey_listener.py`,
+  `vision_server/_frame.py` and `vision_server/_relay.py`. The contract is unchanged (default 127.0.0.1, override by
+  `RC_GAME_HOST`); the module now also validates the value before use.
+- **The bridge is gone.** "Peer stays as the sole cross-Claude peer" and the "Peer bridge" were true on 2026-06-20;
+  the bridge is decommissioned (ADR-012).
+- **Still true, measured:** the relay self-heal numbers above (stale after 2 s, one :2999 attempt per 1.5 s, off when
+  `GAME_HOST` is remote) are the constants in `vision_server/_relay.py`. `phase_watcher.py` and `screen_agent.py` are
+  retired references (no task, not in the service manifest). The vision process has no task of its own either.
+
+Guarded by `tests/test_adr011_claims_s144p978.py`, which reads each fact from the code and fails when the importer
+census or the service manifest drifts from this section.
