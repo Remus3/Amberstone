@@ -11,6 +11,41 @@ VERBATIM from the `longDesc` field.
 **Machine guard:** `tests/test_rune_precision_offense_audit_r145.py`
 (16 tests / 24 subtests, mutation-checked).
 
+## Status (read 2026-11-14, S144-P-963)
+
+This page is the dated record of one audit, taken at engine 1.231.0. Read
+against the tree, its verdicts and its structural finding have moved; the
+record below is kept as written and this section says where.
+
+- **Recommendations #1 and #2 were built.** Conqueror 8010 shipped as R150
+  (`ENGINE_VERSION` 1.232.0 to 1.233.0, LEDGER 989) and Legend: Alacrity 9104
+  as R155 (1.235.0 to 1.236.0, LEDGER 995). The registry
+  `_RUNE_OFFENSE_GRANTS` in `agents/daemon_slayer/_rune_offense_grants.py` now
+  holds exactly 8010, 8233, 8236, 8316 and 9104; every other rune is an entry
+  of its `_ADJUDICATED_NON_GRANTS` with a reason. So the two
+  "UNCREDITED-REAL-GAP" rows (8010, 9104) read CREDITED in the stat-grant
+  seam, DEFAULT-OFF behind `apply_rune_offense_grants`.
+- **Recommendation #3 stays open, and is now named.** The Lethal Tempo 8008
+  attack-speed half is not credited; `_ADJUDICATED_NON_GRANTS` records it as
+  ROLE-BLOCKED (the seam takes no melee-or-ranged argument, and the same bonus
+  attack speed is an input to the on-attack damage term in `rune_procs.py`).
+- **Section 0 is stale in one place and right in two.** Stale: `dps.py`
+  (`compute_dps`) and `hybrid.py` (`compute_hybrid`, `rank_items_by_hybrid`)
+  now take `apply_rune_offense_grants`, so `burst.py` is no longer the ONLY
+  offensive rune consumer and not every flag riding `rune_ids` is defensive.
+  Still right: `rank.py` and `ability_dps.py` hold no "rune" at all, and
+  `burst.py` still skips a `proc_type == "adaptive"` proc, so the IDENTICAL
+  burst lines for 8010 and 9104 below hold for the BURST path (the credit
+  lives in the stat-grant seam, not in burst).
+- **Every `file:line` cite on this page is an engine 1.231.0 address** and is
+  not maintained (the page is in the `tools/citation_audit.py` exempt set on
+  purpose). Find a site by symbol. The feed the guard reads is the 16.14.1
+  one, named above; the page was not re-measured against a newer feed.
+
+Pinned against the tree by
+`tests/test_rune_precision_offense_audit_r145_status_s144p963.py`; the guard
+named above still pins the burst-path numbers.
+
 ---
 
 ## 0. The structural finding (read this first)
