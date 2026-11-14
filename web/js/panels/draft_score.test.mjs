@@ -63,7 +63,11 @@ test("_confClass: HIGH/MED/LOW map to distinct classes", () => {
   assert.strictEqual(_confClass("HIGH"), "ds-conf-high");
   assert.strictEqual(_confClass("MED"), "ds-conf-med");
   assert.strictEqual(_confClass("LOW"), "ds-conf-low");
-  assert.strictEqual(_confClass("garbage"), "ds-conf-med");
+  // S144-U-425: an unreadable confidence reads the missing-value default LOW,
+  // and the chip class follows the label it paints (it was MED-coloured
+  // while the label painted the raw "GARBAGE").
+  assert.strictEqual(_confClass("garbage"), "ds-conf-low");
+  assert.strictEqual(_confClass(" med "), "ds-conf-med");
 });
 
 test("_layerRow: a contributed layer shows its WR% + n + human label", () => {
@@ -120,4 +124,108 @@ test("_signature: stable for equal payloads, changes when a layer flips inert", 
 test("_signature: null / not-ok -> _empty", () => {
   assert.strictEqual(_signature(null), "_empty");
   assert.strictEqual(_signature({ ok: false }), "_empty");
+});
+
+// -- S144-U-425: junk payload values ------------------------------------------
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const BAD = ["NaN", "undefined", "[object", "[OBJECT", "function", "native code", "Infinity"];
+const noGarbage = (html) => {
+  for (const bad of BAD) assert.ok(!html.includes(bad), `${bad} in ${html}`);
+};
+
+test("U-425 readers: true / '' / objects are not numbers; counts never wrap", () => {
+  const { _finite, _count, _wr, _score, _conf, _band } = __test;
+  assert.strictEqual(_finite(true), null);
+  assert.strictEqual(_finite(""), null);
+  assert.strictEqual(_finite({}), null);
+  assert.strictEqual(_finite("54.4"), 54.4);
+  assert.strictEqual(_count(1e10), 1e10);
+  assert.strictEqual(_count(-3), null);
+  assert.strictEqual(_wr(1.5), null);
+  assert.strictEqual(_wr(true), null);
+  assert.strictEqual(_score(150), null);
+  assert.strictEqual(_conf({ x: 1 }), "LOW");
+  assert.deepStrictEqual(_band(["<b>9</b>", 58]), [42, 58]);
+  assert.deepStrictEqual(_band([58, 42]), [42, 58]);
+  assert.deepStrictEqual(_band([40, 60]), [40, 60]);
+});
+
+test("U-425 _layerRow: null, scalar and nameless rows are skipped, never thrown", () => {
+  assert.strictEqual(_layerRow(null), "");
+  assert.strictEqual(_layerRow(7), "");
+  assert.strictEqual(_layerRow({ name: { x: 1 }, contributed: true, sub_score: 0.5 }), "");
+});
+
+test("U-425 _layerRow: a 'constructor' name never paints function source", () => {
+  const html = _layerRow({ name: "constructor", weight: 0.1, sub_score: 0.5, n: 5, contributed: true });
+  noGarbage(html);
+  assert.match(html, /constructor/);
+});
+
+test("U-425 _layerRow: a sub_score that is not a 0..1 win rate is the dim '-' with no bar", () => {
+  for (const sub of [true, "abc", 5, -0.1, ""]) {
+    const html = _layerRow({ name: "matchup", weight: 0.3, sub_score: sub, n: 9, contributed: true });
+    noGarbage(html);
+    assert.match(html, /ds-layer-val ds-dim">-</, String(sub));
+    assert.match(html, /width:0%/, String(sub));
+    assert.doesNotMatch(html, /100\.0%/, String(sub));
+  }
+});
+
+test("U-425 _layerRow: only contributed === true is live; junk weight / n read '-'", () => {
+  const inert = _layerRow({ name: "scaling", weight: 0.1, sub_score: 0.9, n: 30, contributed: "false" });
+  assert.match(inert, /is-inert/);
+  assert.match(inert, /no data/);
+  assert.doesNotMatch(inert, /90\.0%/);
+  const junk = _layerRow({ name: "synergy", weight: true, sub_score: 0.5, n: -3, contributed: true });
+  assert.match(junk, /ds-layer-w">-</);
+  assert.match(junk, /n=-/);
+  assert.doesNotMatch(junk, /n=-3/);
+  const big = _layerRow({ name: "synergy", weight: 0.2, sub_score: 0.5, n: 1e10, contributed: true });
+  assert.match(big, /n=10000000000/);
+  assert.doesNotMatch(big, /1410065408/);
+});
+
+test("U-425 draftScoreHtml: a junk band is never markup; junk score / confidence read '-' / LOW", () => {
+  const p = clone(PAYLOAD);
+  p.band = ["<b>9</b>", 58];
+  p.score = 150;
+  p.confidence = { x: 1 };
+  const html = draftScoreHtml(p);
+  noGarbage(html);
+  assert.doesNotMatch(html, /<b>/);
+  assert.match(html, /Honest 42-58 band/);
+  assert.match(html, /ds-draft-score ds-dim">-</);
+  assert.match(html, /ds-conf-low"[^>]*>LOW</);
+  const t = clone(PAYLOAD);
+  t.score = true;
+  assert.match(draftScoreHtml(t), /ds-draft-score ds-dim">-</);
+});
+
+test("U-425 draftScoreHtml: null rows and a non-list layers never throw; caption counts painted rows", () => {
+  const p = clone(PAYLOAD);
+  p.layers = [null, 3, ...p.layers];
+  p.contributing = 1e10;
+  const html = draftScoreHtml(p);
+  noGarbage(html);
+  assert.match(html, /4 of 5 layers contributing/);
+  const q = clone(PAYLOAD);
+  q.layers = { x: 1 };
+  q.contributing = 0;
+  assert.match(draftScoreHtml(q), /0 of 0 layers contributing/);
+  const one = clone(PAYLOAD);
+  one.layers = [PAYLOAD.layers[0]];
+  one.contributing = 1;
+  assert.match(draftScoreHtml(one), /1 of 1 layer contributing/);
+  assert.match(draftScoreHtml("x"), /unavailable/);
+  assert.strictEqual(_signature([1, 2]), "_empty");
+});
+
+test("U-425 _signature: a refetch that moves only the band, a weight or a name repaints", () => {
+  const s1 = _signature(PAYLOAD);
+  const band = clone(PAYLOAD); band.band = [40, 60];
+  const weight = clone(PAYLOAD); weight.layers[0].weight = 0.35;
+  const n = clone(PAYLOAD); n.layers[0].n = 46;
+  for (const p of [band, weight, n]) assert.notStrictEqual(_signature(p), s1);
 });

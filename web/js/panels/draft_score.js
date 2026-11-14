@@ -21,6 +21,16 @@
 // ASCII only, per-key cache + TTL, inflight guard, sig-dedup so an unchanged
 // payload skips the rebuild, no DOM writes outside renderDraftScore(), degraded
 // text on error (never a raw error string - repo Error-Handling rule).
+//
+// S144-U-425: every payload value goes through one reader set (_finite /
+// _count / _text / _list / _isRow / _wr / _score / _conf / _band, plus an
+// own-key label lookup), the session_hygiene.js U-424 pattern. A score that is
+// not a finite 0..100 is the unknown "-"; an unreadable confidence reads LOW;
+// an unreadable band reads the 42-58 default and is never written as markup;
+// a layer is live only when contributed is true; a sub_score that is not a
+// 0..1 win rate is the dim "-" with no bar; counts never go through "| 0"; a
+// null, scalar or nameless layer row is skipped instead of throwing out of
+// the champ-select render; the painted card keys the repaint.
 
 const _DS_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DS_INFLIGHT = Object.create(null);
@@ -44,6 +54,60 @@ function _esc(s) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// -- payload readers (S144-U-425) ---------------------------------------------
+// A finite number, or a numeric string; true / "" / objects are null, never
+// the 1 / 0 Number() would make of them.
+function _finite(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
+  }
+  return null;
+}
+// A non-negative whole count (no "| 0": 1e10 would wrap to 1410065408).
+function _count(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0) ? Math.floor(x) : null;
+}
+function _text(v) {
+  return (typeof v === 'string' && v.trim() !== '') ? v : null;
+}
+function _list(v) {
+  return Array.isArray(v) ? v : [];
+}
+function _isRow(r) {
+  return !!r && typeof r === 'object' && !Array.isArray(r);
+}
+// A 0..1 fraction (sub_score win rate, layer weight), else null.
+function _wr(v) {
+  const w = _finite(v);
+  return (w !== null && w >= 0 && w <= 1) ? w : null;
+}
+// The headline score: a finite 0..100, else null (the route clamps to 42-58).
+function _score(v) {
+  const x = _finite(v);
+  return (x !== null && x >= 0 && x <= 100) ? x : null;
+}
+const _CONFS = ['HIGH', 'MED', 'LOW'];
+function _conf(v) {
+  const c = _text(v) ? v.trim().toUpperCase() : '';
+  return _CONFS.includes(c) ? c : 'LOW';
+}
+// [lo, hi] as two finite 0..100 numbers with lo < hi, else the route's
+// 42-58 default. Only numbers reach the caption, so it is never markup.
+const _BAND_DEFAULT = [42, 58];
+function _band(v) {
+  if (!Array.isArray(v) || v.length !== 2) return _BAND_DEFAULT;
+  const lo = _score(v[0]);
+  const hi = _score(v[1]);
+  return (lo !== null && hi !== null && lo < hi) ? [lo, hi] : _BAND_DEFAULT;
+}
+function _own(table, key) {
+  return (typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key))
+    ? table[key] : null;
+}
+
 function _cacheKey(allyIds, enemyIds, queueIds) {
   const a = (allyIds || []).slice().sort((x, y) => x - y).join(',');
   const e = (enemyIds && enemyIds.length)
@@ -52,31 +116,27 @@ function _cacheKey(allyIds, enemyIds, queueIds) {
   return `${a}|${e}|${q}`;
 }
 
-// Signature for the sig-dedup gate: score + confidence + each layer's live
-// sub_score/contributed so an unchanged payload never rebuilds the DOM.
+// Signature for the sig-dedup gate: the painted card itself (S144-U-425), so
+// a refetch that moves any painted value (a band, a weight, a layer name, a
+// count) repaints, and an unchanged payload never rebuilds the DOM.
 function _signature(payload) {
-  if (!payload || payload.ok === false) return '_empty';
-  const layers = (payload.layers || []).map((l) =>
-    `${l.name}:${l.contributed ? '1' : '0'}:` +
-    `${l.sub_score == null ? '-' : Number(l.sub_score).toFixed(3)}:${l.n | 0}`
-  ).join(';');
-  return `${Number(payload.score).toFixed(1)}:${payload.confidence}:` +
-    `${payload.contributing | 0}:${layers}`;
+  if (!_isRow(payload) || payload.ok === false) return '_empty';
+  return draftScoreHtml(payload);
 }
 
 // Score band -> class. The honest band is [42,58]; >52 leans favorable, <48
 // leans unfavorable, the middle reads even. A descriptive lean, not a win
 // probability.
 function _scoreClass(score) {
-  const s = Number(score);
-  if (!isFinite(s)) return 'ds-dim';
+  const s = _finite(score);
+  if (s === null) return 'ds-dim';
   if (s >= 52) return 'ds-good';
   if (s <= 48) return 'ds-bad';
   return 'ds-even';
 }
 
 function _confClass(conf) {
-  const c = String(conf || '').toUpperCase();
+  const c = _conf(conf);
   if (c === 'HIGH') return 'ds-conf-high';
   if (c === 'LOW') return 'ds-conf-low';
   return 'ds-conf-med';
@@ -85,19 +145,27 @@ function _confClass(conf) {
 // One layer row. A contributed layer shows its sub_score as a WR% (sub_score
 // is 0..1) with the sample n; an inert layer (contributed=false) shows the "-"
 // thin sentinel and is muted so the operator sees WHY the band is what it is.
+// A live layer whose sub_score is not a 0..1 win rate is the dim "-" with no
+// bar; an unreadable weight or n is "-". A row that is not an object or has
+// no text name returns '' (skipped).
 function _layerRow(layer) {
-  const name = _LAYER_LABEL[layer.name] || layer.name;
-  const wPct = Math.round((Number(layer.weight) || 0) * 100);
-  const live = !!layer.contributed && layer.sub_score != null;
-  const cls = live ? _scoreClass(Number(layer.sub_score) * 100) : 'ds-dim';
-  const val = live ? `${(Number(layer.sub_score) * 100).toFixed(1)}%` : '-';
-  const pct = live
-    ? Math.max(0, Math.min(100, Number(layer.sub_score) * 100)) : 0;
-  const nTxt = live ? `n=${layer.n | 0}` : 'no data';
+  if (!_isRow(layer)) return '';
+  const key = _text(layer.name);
+  if (key === null) return '';
+  const name = _own(_LAYER_LABEL, key) || key;
+  const w = _wr(layer.weight);
+  const wTxt = w === null ? '-' : `${Math.round(w * 100)}%`;
+  const live = layer.contributed === true;
+  const sub = live ? _wr(layer.sub_score) : null;
+  const cls = sub === null ? 'ds-dim' : _scoreClass(sub * 100);
+  const val = sub === null ? '-' : `${(sub * 100).toFixed(1)}%`;
+  const pct = sub === null ? 0 : sub * 100;
+  const n = _count(layer.n);
+  const nTxt = live ? `n=${n === null ? '-' : n}` : 'no data';
   return (
     `<div class="ds-layer${live ? '' : ' is-inert'}">` +
       `<div class="ds-layer-name">${_esc(name)}` +
-        `<span class="ds-layer-w">${wPct}%</span></div>` +
+        `<span class="ds-layer-w">${wTxt}</span></div>` +
       `<div class="ds-layer-track"><div class="ds-layer-fill ${cls}" ` +
         `style="width:${pct}%"></div></div>` +
       `<div class="ds-layer-val ${cls}">${val}` +
@@ -106,31 +174,38 @@ function _layerRow(layer) {
   );
 }
 
-// Full card HTML. payload is the backend response.
+// Full card HTML. payload is the backend response. The "N of M" caption
+// counts the rows actually painted: M = readable rows, N = the payload's
+// contributing when it is a readable count no larger than M, else the live
+// rows painted (core.draft_score counts exactly the contributed layers).
 function draftScoreHtml(payload) {
-  if (!payload || payload.ok === false) {
+  if (!_isRow(payload) || payload.ok === false) {
     return '<div class="ds-draft-empty">Draft score unavailable.</div>';
   }
-  const score = Number(payload.score);
-  const cls = _scoreClass(score);
-  const conf = String(payload.confidence || 'LOW').toUpperCase();
-  const band = Array.isArray(payload.band) ? payload.band : [42, 58];
-  const contributing = payload.contributing | 0;
-  const layers = (payload.layers || []).map(_layerRow).join('');
+  const score = _score(payload.score);
+  const cls = score === null ? 'ds-dim' : _scoreClass(score);
+  const conf = _conf(payload.confidence);
+  const band = _band(payload.band);
+  const layers = _list(payload.layers);
+  const rows = layers.map(_layerRow).filter((h) => h !== '');
+  const liveRows = layers.filter((l) => _isRow(l) && _text(l.name) !== null
+    && l.contributed === true).length;
+  const given = _count(payload.contributing);
+  const contributing = (given !== null && given <= rows.length) ? given : liveRows;
   return (
     `<div class="ds-draft-head">` +
       `<span class="ds-draft-title">DRAFT SCORE</span>` +
-      `<span class="ds-draft-score ${cls}">${isFinite(score) ? score.toFixed(1) : '-'}</span>` +
+      `<span class="ds-draft-score ${cls}">${score === null ? '-' : score.toFixed(1)}</span>` +
       `<span class="ds-draft-conf ${_confClass(conf)}" ` +
         `title="Confidence tier from the evidence weight behind the score">` +
-        `${_esc(conf)}</span>` +
+        `${conf}</span>` +
     `</div>` +
-    `<div class="ds-draft-layers">${layers}</div>` +
+    `<div class="ds-draft-layers">${rows.join('')}</div>` +
     `<div class="ds-draft-caption">` +
-      `${contributing} of ${(payload.layers || []).length} layers contributing ` +
-      `over your own game corpus. Honest ${band[0]}-${band[1]} band - a lean, ` +
-      `not a win probability; inert layers (e.g. no enemy comp) show "-" ` +
-      `and drop out of the blend.` +
+      `${contributing} of ${rows.length} layer${rows.length === 1 ? '' : 's'} ` +
+      `contributing over your own game corpus. Honest ${band[0]}-${band[1]} ` +
+      `band - a lean, not a win probability; inert layers (e.g. no enemy ` +
+      `comp) show "-" and drop out of the blend.` +
     `</div>`
   );
 }
@@ -181,7 +256,7 @@ export function renderDraftScore(blockEl, payload) {
   const sig = _signature(payload);
   if (_DS_SIG[sigKey] === sig) return;
   _DS_SIG[sigKey] = sig;
-  if (!payload || payload.ok === false) {
+  if (!_isRow(payload) || payload.ok === false) {
     blockEl.hidden = true;
     return;
   }
@@ -198,5 +273,5 @@ export function _resetDraftScore() {
 
 export const __test = {
   _cacheKey, _signature, _scoreClass, _confClass, _layerRow, draftScoreHtml,
-  _LAYER_LABEL,
+  _LAYER_LABEL, _finite, _count, _text, _wr, _score, _conf, _band,
 };
