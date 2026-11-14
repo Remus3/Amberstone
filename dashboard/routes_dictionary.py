@@ -165,20 +165,42 @@ def _damage_profile_tag(name, tags_raw, attack, magic) -> str:
     return "AD" if attack >= magic else "AP"
 
 
+# S144-R-32 (d1): the derived champion-tags body, memoised on the source
+# file's identity (path, st_mtime_ns, st_size) so a request against an
+# unchanged mirror neither re-reads nor re-parses it (the route is revalidated
+# every max-age=300, not daily). A DDragon refresh (an atomic replace or a
+# rewrite) changes the identity and re-parses. A failed read is never
+# memoised. The curated overrides are code constants, so a change to them
+# arrives with a restart, which drops this memo. One tuple swap: concurrent
+# first requests may each parse once, never see a torn value.
+_CHAMPION_TAGS_MEMO: tuple[tuple[str, int, int], bytes] | None = None
+
+
 def _serve_champion_tags(h) -> None:
-    if not _CHAMPS_PATH.is_file():
+    global _CHAMPION_TAGS_MEMO
+    path = _CHAMPS_PATH
+    if not path.is_file():
         h._send(404, b'{"error":"ddragon_champions.json missing"}', "application/json")
         return
+    memo = _CHAMPION_TAGS_MEMO
+    data = None
     try:
-        raw = _read_json(_CHAMPS_PATH)
-        if not isinstance(raw, dict):
-            raise ValueError("champions root is not an object")
-        data = raw.get("data", raw)
-        if not isinstance(data, dict):
-            raise ValueError("champions data is not an object")
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size)
+        if memo is None or memo[0] != key:
+            raw = _read_json(path)
+            if not isinstance(raw, dict):
+                raise ValueError("champions root is not an object")
+            data = raw.get("data", raw)
+            if not isinstance(data, dict):
+                raise ValueError("champions data is not an object")
     except _READ_ERRORS as exc:
         log.warning("dictionary champion-tags: %s", type(exc).__name__)
         h._send(500, b'{"error":"champion_tags_failed"}', "application/json")
+        return
+    if data is None:
+        h._send(200, memo[1], "application/json; charset=utf-8",
+                cache_control=_CHAMPION_TAGS_CACHE_CONTROL)
         return
     out: dict = {}
     for entry in data.values():
@@ -197,8 +219,9 @@ def _serve_champion_tags(h) -> None:
         slug = _text(entry.get("id")).strip()
         if slug:
             out[slug] = tags_entry
-    h._send(200, _json.dumps(out, allow_nan=False).encode("utf-8"),
-            "application/json; charset=utf-8",
+    body = _json.dumps(out, allow_nan=False).encode("utf-8")
+    _CHAMPION_TAGS_MEMO = (key, body)
+    h._send(200, body, "application/json; charset=utf-8",
             cache_control=_CHAMPION_TAGS_CACHE_CONTROL)
 
 
