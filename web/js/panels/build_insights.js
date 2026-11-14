@@ -517,6 +517,16 @@ function _abbrHtml(painted, title, spoken) {
     _sr(spoken);
 }
 
+// S144-U-410: a visible key above every WPA table. The header abbr titles
+// and the bar's title are mouse-hover only, so a keyboard or touch user saw
+// "WPA", "Expected WP" and an unlabelled bar with nothing defining them.
+// Plain visible text, drawn only with a table (the loading / empty / failed
+// states have no WPA column).
+const _WPA_LEGEND_HTML = '<p class="bi-legend">WPA = win probability ' +
+  'added: Win Rate minus Expected WP (expected win probability), in ' +
+  'percentage points. The bar beside each WPA value is its sample ' +
+  'confidence.</p>';
+
 function _tableHtml(tab, st) {
   _sortRows(st);
   const head =
@@ -532,7 +542,8 @@ function _tableHtml(tab, st) {
     `</tr></thead>`;
   const body = '<tbody>' + st.items.map((it) => _rowHtml(tab, it)).join('') + '</tbody>';
   // S144-U-406: the table is named for its tab (it was an unnamed table).
-  return `<table class="bi-table" aria-label="${_esc(tab.tableName)}">` +
+  return _WPA_LEGEND_HTML +
+    `<table class="bi-table" aria-label="${_esc(tab.tableName)}">` +
     `${head}${body}</table>`;
 }
 

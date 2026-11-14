@@ -152,6 +152,21 @@
   max-width: 100%;
   overflow-x: auto;
 }
+/* S144-U-410: the visible WPA key above each WPA table, dim like the tab
+ * captions. width 0 + min-width 100% gives it no intrinsic width, so it
+ * wraps instead of widening the shrink-wrapped mount past the table
+ * (RM-1777); sticky left 0 keeps it in view while the table scrolls
+ * sideways inside the mount. */
+.bi-legend {
+  position: sticky;
+  left: 0;
+  width: 0;
+  min-width: 100%;
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  line-height: 1.4;
+  margin: 0 0 var(--space-3);
+}
 .bi-summary {
   position: relative;
   flex: 0 0 320px;
