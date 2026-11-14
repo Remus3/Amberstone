@@ -85,6 +85,14 @@ function _escHtml(s) {
   return div.innerHTML;
 }
 
+// S144-U-458: the stored mode and champion are read only as honest text
+// (a trimmed string, else ''). String() let a list ["Arena"] or an object
+// whose toString says ARENA pass as an Arena match (the rune page vanished
+// on an SR match), and painted 5 / true / [object Object] as a champion.
+function _textOf(v) {
+  return typeof v === 'string' ? v.trim() : '';
+}
+
 function _indexRunes(trees) {
   const by = {};
   (Array.isArray(trees) ? trees : []).forEach((tree) => {
@@ -263,12 +271,12 @@ function _isAugmentMode(match) {
   const en = (match && match.enriched) || {};
   const augs = en.arena_augments;
   if (Array.isArray(augs) && augs.some((x) => Number(x) > 0)) return true;
-  return /CHERRY|ARENA/i.test(String(match && match.mode));
+  return /CHERRY|ARENA/i.test(_textOf(match && match.mode));
 }
 
 function _cardHtml(match, dicts) {
   const en = (match && match.enriched) || {};
-  const champ = (match && match.champion) || '';
+  const champ = _textOf(match && match.champion);
   const augMode = _isAugmentMode(match);
   const loadoutRow = augMode
     ? _augRowHtml(en.arena_augments, dicts.augById || {})
@@ -325,6 +333,7 @@ export const __test = {
   _augRowHtml,
   _spellRowHtml,
   _isAugmentMode,
+  _textOf,
   _cardHtml,
   _parseRunes,
   _parseAugs,
