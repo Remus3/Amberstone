@@ -1723,6 +1723,32 @@ function _tftLastRound(v) {
   return `${2 + Math.floor((v - 5) / 7)}-${((v - 5) % 7) + 1}`;
 }
 
+// S144-U-452: a board unit's star level and cost are named only when each is
+// a JSON whole number inside the game's bounds - star 1..4 (the bound the
+// dashboard board applies, active_match.js _amTftBoard), cost 1..5
+// (tft/tft_placement.py _history_unit keeps rarity 0..4; the recorded EOG
+// corpus measures price 1..5). Anything else is left out, never painted as
+// "true-star" or "12 cost"; with neither the meta reads "-".
+const _TFT_STAR = [1, 4];
+const _TFT_COST = [1, 5];
+
+function _tftUnitMeta(u) {
+  const star = _tftWholeOrNull(u.star, _TFT_STAR);
+  const cost = _tftWholeOrNull(u.cost, _TFT_COST);
+  return [star === null ? "" : `${star}-star`, cost === null ? "" : `${cost} cost`]
+    .filter(Boolean).join(" - ");
+}
+
+// A board / item / lobby-unit row is read only when it is a plain object.
+function _tftIsRow(r) {
+  return !!r && typeof r === "object" && !Array.isArray(r);
+}
+
+// A name is painted only when it is non-blank text.
+function _tftText(v) {
+  return (typeof v === "string" && v.trim()) ? v : "";
+}
+
 // S144-U-381: "<name>, <n> unit(s), active|inactive" for a trait whose state
 // is known (t.active true / false); the visible name comes first. A unit
 // count that is absent or not a number is left out rather than read as "-".
@@ -1771,15 +1797,16 @@ function _renderTftLastMatch(data) {
         <dt class="lm-tft-fact-label">${_escHtml(k)}</dt>
         <dd class="lm-tft-fact-value" data-empty="${empty ? "1" : ""}">${_escHtml(v)}</dd>
       </div>`).join("");
-  const board = Array.isArray(m.board) ? m.board : [];
+  // S144-U-452: the board is read one row at a time; a row that is not a
+  // unit is skipped, never the end of the whole review.
+  const board = (Array.isArray(m.board) ? m.board : []).filter(_tftIsRow);
   const boardHtml = board.length ? board.map((u) => {
-    const items = (Array.isArray(u.items) ? u.items : [])
-      .map((it) => it.name || it.name_id || "").filter(Boolean).join(", ");
-    const bits = [u.star ? `${u.star}-star` : "", u.cost ? `${u.cost} cost` : ""]
-      .filter(Boolean).join(" - ");
+    const items = (Array.isArray(u.items) ? u.items : []).filter(_tftIsRow)
+      .map((it) => _tftText(it.name) || _tftText(it.name_id)).filter(Boolean).join(", ");
+    const bits = _tftUnitMeta(u);
     return `
       <li class="lm-tft-unit">
-        <span class="lm-tft-unit-name">${_escHtml(u.name || u.character_id || "?")}</span>
+        <span class="lm-tft-unit-name">${_escHtml(_tftText(u.name) || _tftText(u.character_id) || "?")}</span>
         <span class="lm-tft-unit-meta">${_escHtml(bits || "-")}</span>
         <span class="lm-tft-unit-items">${_escHtml(items || "no items")}</span>
       </li>`;
@@ -1795,7 +1822,8 @@ function _renderTftLastMatch(data) {
     ? `<ul class="lm-tft-traits">${augs.map((a) => `<li class="lm-tft-trait">${_escHtml(a)}</li>`).join("")}</ul>`
     : `<p class="lm-tft-note">Not recorded by the client for this game.</p>`;
   const lobbyRows = (Array.isArray(m.lobby) ? m.lobby : []).map((p) => {
-    const units = (Array.isArray(p.units) ? p.units : []).map((u) => u.name).filter(Boolean).join(", ");
+    const units = (Array.isArray(p.units) ? p.units : []).filter(_tftIsRow)
+      .map((u) => _tftText(u.name)).filter(Boolean).join(", ");
     const who = p.is_local ? " (you)" : "";
     // S144-U-449: no honest level (1..10, a whole number) leaves the clause out.
     const lvlTxt = _tftWhole(p.level, _TFT_LEVEL);
