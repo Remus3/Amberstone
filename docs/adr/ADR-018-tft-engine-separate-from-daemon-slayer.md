@@ -55,3 +55,21 @@ the literal engine name appears outside its one constant (slice TFT-13 in
 `docs/TFT_PROGRAM.md`). If the operator renames Augur, change the constant; the only
 other edits are prose (this ADR, its README row, `docs/TFT_PROGRAM.md`), in the same
 commit.
+
+## Update 2026-11-14 (S144-P-980)
+
+The Decision above is unchanged and the sections above are left as written (an ADR is dated). Read against the tree:
+
+- **The guard the "Watch for" asked for exists.** `tests/test_tft_engine_guards.py` (slice TFT-13) fails if the engine name
+  appears in any source file but `tft/engine/__init__.py`, if a module of `tft/engine/` imports `agents.daemon_slayer` or
+  names the DS port, and also bans network, LLM, clock and random imports and any direct file I/O.
+- **The engine is pure functions, not "over a local SQLite store".** The package is five files (`__init__`, `comps`,
+  `compare`, `milestones`, `recommend`). `milestones.py` imports `sqlite3` only to name `sqlite3.Error` in its tolerated
+  store errors; no engine module opens a file or a connection. The store is `tft/rounds/store.py`
+  (`data/tft/tft_rounds.db`), read by `dashboard/routes_tft.py`, which hands the engine plain records.
+- **The engine is served.** `dashboard/routes_tft.py` registers `/api/tft/engine/recommend`, `/api/tft/engine/milestones`
+  and `/api/tft/engine/planner`; every payload carries `engine_meta()` (`engine` and `schema`).
+- **"Every UI label ... reads it from there" binds a panel that is not built.** No web file names an `api/tft/engine`
+  route today, so nothing in `web/` displays the name; the rule applies the day a panel does.
+
+`tests/test_adr017_adr018_claims_s144p980.py` pins each of these, and every sentence of this Update, against the tree.

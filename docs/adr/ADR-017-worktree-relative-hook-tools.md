@@ -64,3 +64,28 @@ read-only to them (then (a) becomes a real trust root and should be revisited),
 or a neutered-tool commit is measured surviving the merge-time guard run.
 `tests/test_hook_tool_resolution_adr017.py` pins the resolution this ADR
 describes, so a hook edit that changes it fails until this record is revised.
+
+## Update 2026-11-14 (S144-P-980)
+
+The Decision above is unchanged and the sections above are left as written (an ADR is dated). Read against the tree, the
+"Watch for" list is wrong in one name and short in several, and one exposure the Context does not mention exists:
+
+- **`tools/stop_claim_gate.py` is not a git-hook tool.** No file under `.githooks/` mentions it; it is a Claude Stop
+  hook, so a diff to it is not a commit-time gate change in the sense of this ADR.
+- **What the hooks DO call from the committing checkout, each through `"$ROOT/..."`:** `pre-commit` runs
+  `tools/precommit_gate.py`, `scripts/precommit_pycompile.py`, `tools/gen_archmap.py` and `tools/gen_state_schema.py`;
+  `commit-msg` runs `tools/precommit_gate.py` and `scripts/precommit_msg_check.py`; `pre-push` runs
+  `tools/sibling_name_sweep.py` and `tools/credential_history_scan.py`. A merger treats a diff to any of these seven as a
+  gate change. The `post-checkout`, `post-commit` and `post-merge` hooks call no tool.
+- **The kit identity gate is addressed by the working directory, not `$ROOT`.** `commit-msg` and `pre-push` run
+  `python "ops/fleet_kit/fleet_identity.py"` (the kit's wiring string verbatim; the hook runs at the top of the work
+  tree), the first gate in `pre-push` after the git-lfs presence check. It is still the committing checkout's own copy, but a vendored one: `ops/fleet_kit/MANIFEST.json`
+  pins its bytes, so a neutered copy fails the kit conformance test at merge rather than passing as an ordinary diff.
+- **The exposure includes deleting a gate.** `pre-push` wraps the sibling sweep and the credential scan in
+  `if [ -f "$ROOT/tools/<name>.py" ]; then`, so a checkout that lacks either file skips that gate silently (an absent
+  Python is a FAULT, exit 3; an absent file is a skip). `pre-commit` and `commit-msg` have no such guard: a missing
+  `tools/precommit_gate.py` fails the commit. The merge-time backstop in the third reason above covers a deletion the same
+  way it covers an edit.
+
+`tests/test_adr017_adr018_claims_s144p980.py` pins the per-hook script sets, the cwd-relative kit line, the `-f` guards and
+the absence of `stop_claim_gate` from every hook, against the tree.
