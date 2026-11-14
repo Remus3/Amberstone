@@ -13,10 +13,14 @@ The cross-Claude bridge (Legion <-> Peer; Game-PC retired from the pipeline 2026
 
 ## Decision
 
-All cross-machine HTTP calls use Tailscale MagicDNS hostnames. These are configured in `ops/local_paths.json` (gitignored, per-machine). Tailnet is `example-tailnet.ts.net`.
+All cross-machine HTTP calls use Tailscale MagicDNS hostnames. These are configured in the gitignored per-host `ops/local_hosts.json` (template `ops/local_hosts.example.json`, reader `core/local_hosts.py`). Tailnet is `example-tailnet.ts.net`.
 
 ## Consequences
 
 **Good:** Readable config, works from anywhere on the tailnet, no manual IP maintenance.  
 **Trade-off:** Renaming a node in the Tailscale admin instantly de-registers the old hostname - the tailnet IP is stable but the hostname is not. `tailscale status` is the authoritative source; `nslookup` can mislead (bypasses the Tailscale resolver).  
-**Watch for:** Any node rename in Tailscale admin must be followed by updating `ops/local_paths.json` on both live machines (Legion + Peer). See `CLAUDE.md` reference_tailscale_magicdns_rename memory.
+**Watch for:** Any node rename in Tailscale admin must be followed by updating `ops/local_hosts.json` on Legion (the only box since ADR-011). See `CLAUDE.md` reference_tailscale_magicdns_rename memory.
+
+## Update 2026-11-14 (S144-P-967)
+
+The Decision and Watch-for lines above named `ops/local_paths.json` as the hostname config and a rename as a two-machine update (Legion + Peer). Neither was true when re-read against the tree. `ops/local_paths.json` is the shared-secret file of the decommissioned cross-Claude bridge (ADR-012; its template says so). The per-host network identity (node name, tailnet name and addresses, LAN address, extra TLS SANs) is the gitignored `ops/local_hosts.json`, read by `core/local_hosts.py`, and Peer left the pipeline with ADR-011, so a rename touches one file on one machine. Both lines are corrected in place; `tests/test_adr005_adr006_claims_s144p967.py` pins them.
