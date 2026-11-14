@@ -38,8 +38,9 @@ Design notes:
 * **Item filter.** Boots, Doran's, trinkets, consumables, jungle pets,
   and SR starter quest items are not signal-bearing - operator buying
   Berserker's first tells us nothing about their archetype intent.
-  Hardcoded denylist of ~25 item IDs; new items added to the list as
-  Riot adds them.
+  ``_NON_SIGNAL_ITEM_IDS``: a hand-kept list of the non-boots ids (new
+  items added as Riot adds them) plus every boots id, unioned in from
+  ``core.build_order._BOOTS_IDS`` so the boots half cannot drift.
 
 State shape (module-level ``_NUDGE_STATE``)::
 
@@ -71,6 +72,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
+from core.build_order import _BOOTS_IDS
 from core.game_snapshot import is_forbidden_game_mode
 
 logger = logging.getLogger("rc.core.archetype_mismatch")
@@ -79,22 +81,19 @@ logger = logging.getLogger("rc.core.archetype_mismatch")
 # Items that don't carry archetype signal. Operator buying these first
 # tells us nothing about whether their archetype pick was wrong.
 #
-# - Boots (all variants incl. legacy ids)
+# - Boots: tier-1 1001 plus EVERY id in core.build_order._BOOTS_IDS (tier-2,
+#   rune-granted, detect-only, tier-3 and the 22-prefixed Arena mirrors),
+#   unioned in below so the two cannot drift (S144-Q-229: the hand-kept
+#   copy missed 3008, 3010, 3005, every tier-3 and every Arena mirror;
+#   tests/test_boots_lists_complete_s144q229.py)
 # - Doran's items
 # - Trinkets (yellow / red / blue)
 # - Consumables (potions, elixirs, control wards)
 # - Support starter quest items + completions
 # - Jungle pets / Smite upgrades
 _NON_SIGNAL_ITEM_IDS: frozenset[str] = frozenset({
-    # Boots
+    # Boots (tier-1; every other boots id comes from _BOOTS_IDS below)
     "1001",  # Boots
-    "3006",  # Berserker's Greaves
-    "3009",  # Boots of Swiftness
-    "3020",  # Sorcerer's Shoes
-    "3047",  # Plated Steelcaps
-    "3111",  # Mercury's Treads
-    "3117",  # Boots of Mobility
-    "3158",  # Ionian Boots of Lucidity
     # Doran's
     "1054",  # Doran's Shield
     "1055",  # Doran's Blade
@@ -133,7 +132,7 @@ _NON_SIGNAL_ITEM_IDS: frozenset[str] = frozenset({
     "1102",  # Mosstomper Smolder
     "1103",  # Gustwalker Hatchling
     "1104",  # Tracker (smite-tier upgrade)
-})
+}) | _BOOTS_IDS
 
 # How wide to cast the dispatcher net before declaring a mismatch. 15 is
 # generous: most archetypes have ~8 core items + ~7 situational; a real

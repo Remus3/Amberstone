@@ -43,8 +43,11 @@ if str(_ROOT) not in sys.path:
 
 _LOADOUTS = _ROOT / "data" / "champion_loadouts.json"
 
-# Display names that resolve to one of the 8 boots IDs in
-# ``core.build_order._BOOTS_IDS`` ({3006,3009,3010,3020,3047,3111,3117,3158}).
+# Display names of every tier-2 boot in ``core.build_order._BOOTS_NAMES``
+# (the ids in ``_BOOTS_IDS`` built directly from 1001: Berserker's, Swiftness,
+# Gluttonous, Ghostcrawlers, Sorcerer's, Steelcaps, Mercury's, Ionian,
+# Mobility, Symbiotic). S144-Q-229 added Gluttonous Greaves and Ghostcrawlers;
+# tests/test_boots_lists_complete_s144q229.py checks the set against the patch.
 # Kept as display-name strings because ``data/champion_loadouts.json``
 # build_paths use display names (per items 178/179 collapse). The list also
 # includes a few mythic-tier boot upgrades (Symbiotic Soles / Synchronized
@@ -53,6 +56,8 @@ _LOADOUTS = _ROOT / "data" / "champion_loadouts.json"
 _BOOTS_DISPLAY_NAMES: frozenset[str] = frozenset({
     "Berserker's Greaves",
     "Boots of Swiftness",
+    "Gluttonous Greaves",
+    "Ghostcrawlers",
     "Plated Steelcaps",
     "Mercury's Treads",
     "Sorcerer's Shoes",

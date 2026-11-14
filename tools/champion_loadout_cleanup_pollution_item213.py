@@ -148,11 +148,15 @@ _OFFCLASS_MELEE = {
     "umbral glaive",
 }
 
-# Boots display names that resolve to core.build_order._BOOTS_IDS.
-# Kept in lock-step with tests/test_champion_loadouts_meta_conformance.py.
+# Boots display names: every tier-2 boot in core.build_order._BOOTS_NAMES
+# plus a few upgrade names (S144-Q-229 added Gluttonous Greaves and
+# Ghostcrawlers). Kept in lock-step with
+# tests/test_champion_loadouts_meta_conformance.py.
 _BOOTS_NAMES = (
     "Berserker's Greaves",
     "Boots of Swiftness",
+    "Gluttonous Greaves",
+    "Ghostcrawlers",
     "Plated Steelcaps",
     "Mercury's Treads",
     "Sorcerer's Shoes",

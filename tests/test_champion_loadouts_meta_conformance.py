@@ -46,13 +46,16 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(s or "").lower())
 
 
-# Display names that resolve to one of the 8 IDs in
-# ``core.build_order._BOOTS_IDS``: {3006, 3009, 3010, 3020, 3047, 3111,
-# 3117, 3158}. Maintained in lock-step with the migration tool
+# Display names of every tier-2 boot in ``core.build_order._BOOTS_NAMES``
+# (S144-Q-229 added Gluttonous Greaves and Ghostcrawlers; checked against the
+# patch by tests/test_boots_lists_complete_s144q229.py), plus a few upgrade
+# names. Maintained in lock-step with the migration tool
 # ``tools/champion_loadout_validate_meta.py::_BOOTS_DISPLAY_NAMES``.
 _BOOTS_DISPLAY_NAMES: frozenset[str] = frozenset({
     "Berserker's Greaves",
     "Boots of Swiftness",
+    "Gluttonous Greaves",
+    "Ghostcrawlers",
     "Plated Steelcaps",
     "Mercury's Treads",
     "Sorcerer's Shoes",
