@@ -296,6 +296,13 @@
   outline: none;
   box-shadow: inset var(--focus-ring);
 }
+/* S144-U-407: an acronym header's <abbr> keeps its dotted underline, the
+ * cue that a hover expands it. The UA draws it only for abbr[title], and the
+ * app tooltip (main.js initTooltips) moves title to data-tt on the first
+ * hover, so without this rule the cue vanished after one look. */
+.bi-table thead abbr {
+  text-decoration: underline dotted;
+}
 .bi-table tbody td {
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border-soft);

@@ -15,6 +15,10 @@ the visible arrow is aria-hidden.
 
 Positive control: the non-sortable "Expected WP" header is a plain column
 header with no button and no aria-sort, before and after.
+
+S144-U-407: the WPA and Expected WP headers are named in words ("Win
+probability added (WPA)", "Expected win probability"); the names asserted
+here follow (test_build_insights_header_acronyms pins them).
 """
 import pytest
 
@@ -95,7 +99,7 @@ def test_sort_headers_are_column_headers_holding_a_button(mock_server, pw_browse
         # Accessibility tree: three column headers that each hold a button
         # named by the column alone (the arrow is aria-hidden).
         tbl = _table(page)
-        for name in ("WPA", "Win Rate"):
+        for name in ("Win probability added (WPA)", "Win Rate"):
             assert tbl.get_by_role("columnheader", name=name, exact=True).count() == 1
             assert tbl.get_by_role("button", name=name, exact=True).count() == 1
         assert tbl.get_by_role("button").count() == 3
@@ -154,7 +158,8 @@ def test_control_unsortable_header_stays_plain(mock_server, pw_browser):
         assert exp[0]["btn"] is False and exp[0]["ariaSort"] is None, exp
         assert exp[0]["role"] is None, exp
         assert _table(page).get_by_role(
-            "columnheader", name="Expected WP", exact=True).count() == 1
+            "columnheader", name="Expected win probability",
+            exact=True).count() == 1
         assert not errors, errors
     finally:
         ctx.close()

@@ -439,6 +439,7 @@ function _arrow(st, col) {
 // aria-sort sits on the sorted column only. The visible arrow is aria-hidden,
 // so the button is named by the column alone.
 function _sortHeadHtml(st, cls, col, label) {
+  // S144-U-407: label is a constant column word or an _abbrHtml() run.
   const sorted = st.sortKey === col;
   const aria = sorted
     ? ` aria-sort="${st.sortDir === 'asc' ? 'ascending' : 'descending'}"` : '';
@@ -456,15 +457,28 @@ function _rowHtml(tab, it) {
     `</tr>`;
 }
 
+// S144-U-407: an acronym header. The acronym stays painted as an
+// aria-hidden <abbr> whose title is the expansion (the mouse hover; the UA
+// dotted underline marks it) beside one hidden run, so a screen reader
+// hears words where it spelled "W P A" before every WPA cell. A sort
+// button's run keeps its visible label inside its name (WCAG 2.5.3), so a
+// speech user can still say "click WPA".
+function _abbrHtml(painted, title, spoken) {
+  return `<abbr title="${_esc(title)}" aria-hidden="true">${_esc(painted)}</abbr>` +
+    _sr(spoken);
+}
+
 function _tableHtml(tab, st) {
   _sortRows(st);
   const head =
     `<thead><tr>` +
     `<th class="bi-c-head">${tab.headLabel}</th>` +
     (tab.extraHead ? `<th class="bi-c-extra">${tab.extraHead}</th>` : '') +
-    _sortHeadHtml(st, 'bi-c-wpa', 'wpa', 'WPA') +
+    _sortHeadHtml(st, 'bi-c-wpa', 'wpa', _abbrHtml(
+      'WPA', 'Win probability added', 'Win probability added (WPA)')) +
     _sortHeadHtml(st, 'bi-c-n', 'n', tab.nLabel) +
-    `<th class="bi-c-exp">Expected WP</th>` +
+    `<th class="bi-c-exp">${_abbrHtml('Expected WP',
+      'Expected win probability', 'Expected win probability')}</th>` +
     _sortHeadHtml(st, 'bi-c-wr', 'observed_winrate', 'Win Rate') +
     `</tr></thead>`;
   const body = '<tbody>' + st.items.map((it) => _rowHtml(tab, it)).join('') + '</tbody>';

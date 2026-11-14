@@ -336,8 +336,9 @@ def test_the_hidden_words_paint_nothing(mock_server, pw_browser, width,
                                         height):
     r, _, errors = _read(mock_server, pw_browser, key="runes", width=width,
                          height=height)
-    # One per WPA cell, one per slot badge, one per rail figure.
-    assert len(r["srBoxes"]) == 2 * len(r["rows"]) + len(r["pps"]), r
+    # One per WPA cell, one per slot badge, one per rail figure, plus the
+    # two acronym headers (S144-U-407: WPA, Expected WP).
+    assert len(r["srBoxes"]) == 2 * len(r["rows"]) + len(r["pps"]) + 2, r
     for w, h, pos in r["srBoxes"]:
         assert w <= 1 and h <= 1 and pos == "absolute", r["srBoxes"]
     # A clipped box stays inside the table's own scroll range: neither the
