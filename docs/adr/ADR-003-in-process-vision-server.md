@@ -28,3 +28,7 @@ Live reality refined: the server runs as a SEPARATE pythonw child process, not a
 ## Update 2026-10-23 (re-measured, session 129)
 
 Still a separate `pythonw moon_vision_server.py` process. The one-shot startup probe is now the RM-735 `dashboard/_vision_watchdog.py` thread in RC (started by `dashboard/server.py`): `GET /health` every 15 s, spawn when nothing listens, kill + respawn a holder that stops answering. Consequence: an RC restart does NOT reload vision code; restart recipe in `docs/OPERATIONS.md` "Vision server".
+
+## Update 2026-11-14 (S144-P-970: the 701 LOC god module is gone)
+
+The Consequences above are a 2026-04 snapshot. Read against the tree: `moon_vision_server.py` is now a 22-line entrypoint shim that calls `vision_server.main`; the implementation was split into the `vision_server/` package (Phase 2.4, 2026-05-09: `_frame`, `_http`, `_inference`, `_pool`, `_reap`, `_relay`, `_stats` and others), so the "701 LOC (god module)" trade-off and "Phase 2.4 will split this into `vision/`" are both history (the package is `vision_server/`, not `vision/`). The Game-PC senders named in the Decision are retired (ADR-011); the magic-byte workaround for the JPEG / PNG mismatch is live in `vision_server/_frame.py` `handle_upload_frame`, which accepts both formats. Pinned by `tests/test_adr003_adr004_claims_s144p970.py`.
