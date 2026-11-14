@@ -96,9 +96,13 @@ def _names(targets):
 
 
 def _old(func, *args, **kwargs):
-    """FUNC(*ARGS) with the seeded bodies off: the walk before this row."""
+    """FUNC(*ARGS) with the seeded bodies off: the walk before this row.
+    S144-Q-272 (a later row) is off too: its held whole git word also
+    reads `r=$( $G ...)`, whose body opens with a space, from the
+    statement's own words."""
     def run():
         gate._SEED_BODIES.set(False)
+        gate._HELD_WORDS.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 

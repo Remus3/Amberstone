@@ -55,6 +55,7 @@ unmeasured under pythonw, so the reasoning stands.)
 import argparse
 import bisect
 import contextvars
+import functools
 import hashlib
 import itertools
 import json
@@ -2767,6 +2768,14 @@ def _git_target(here, words):
     return _git_target_at(here, words, _first_git_word(words))
 
 
+def _hit_target(here, words, git_at):
+    """_git_target, or (S144-Q-272) with GIT_AT (expanded words, index) set,
+    the directory of the held whole git word at that index."""
+    if git_at is None:
+        return _git_target(here, words)
+    return _git_target_at(here, *git_at)
+
+
 def _first_git_word(words):
     """The index of the first word of WORDS named `git` / `git.exe` (the
     git word _git_target places from), or None."""
@@ -4961,9 +4970,11 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     memo = _BYPASS_MEMO.get()
     mode = _SEED_BODIES.get()
     later = _LATER_ASSIGN.get()
+    held = _HELD_WORDS.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            mode if isinstance(mode, bool) else "recording",
-           later if isinstance(later, bool) else "recording")
+           later if isinstance(later, bool) else "recording",
+           held if isinstance(held, bool) else "recording")
     if key not in memo:
         memo[key] = _has_bypass_walk(command, depth, extra, expand, late,
                                      seed)
@@ -4997,7 +5008,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 continue
             expanded = _held_words(bare, variables)
             if expanded != words and (
-                    _held_bypass(words, expanded)
+                    _held_bypass(words, expanded, functools.partial(
+                        _held_git_start, bare, variables, expanded))
                     or any(_has_bypass(script, depth + 1, extra, late=late)
                            for script in _launcher_scripts(expanded, extra))):
                 return True
@@ -5053,7 +5065,65 @@ def _seeded_bodies_bypass(statement, variables, depth, extra, late):
                for body in bodies)
 
 
-def _held_bypass(words, expanded):
+# S144-Q-272: whether _held_bypass also reads a git word a variable holds
+# WHOLE (its value one git-named word) behind another word as the
+# statement's own (`G=git; sudo $G -C <rc> commit -n`). True reads it;
+# False never (the walk before S144-Q-272); while _bypass_targets computes
+# the answer before S144-Q-272 it holds a list instead: none is read, and
+# "held" is appended when one would have flagged a statement, so the walk
+# with them runs only for a command that has one.
+_HELD_WORDS = contextvars.ContextVar("stop_claim_gate_held_words",
+                                     default=True)
+# S144-Q-272: appended to a held whole git word's value so the expanded
+# word it becomes can be told apart (not whitespace, not a quote, never in
+# a _VAR_REF name, so the statement splits into the same words).
+_HELD_MARK = "\x01"
+
+
+def _holds_git_word(value):
+    """True when a variable's VALUE is exactly one git-named word."""
+    words = _tokens(value) if isinstance(value, str) else []
+    return (len(words) == 1 and not any(ch.isspace() for ch in words[0])
+            and _head_name(words[0]) == "git")
+
+
+def _held_git_starts(statement, variables, expanded):
+    """S144-Q-272: the indexes of EXPANDED (STATEMENT's _held_words under
+    VARIABLES) that a variable holding one git-named word became, so a git
+    word the statement names through a variable, wherever it stands; a
+    held whole command (`m='git commit -n'; echo $m`) is not one. The
+    first GIT_WORD_CANDIDATES_MAX, as _git_word_starts reads."""
+    marked = {name: value + _HELD_MARK
+              if name != _PS_HELD and _holds_git_word(value) else value
+              for name, value in variables.items()}
+    if marked == variables:
+        return []
+    tagged = _held_words(statement, marked)
+    if len(tagged) != len(expanded):
+        return []
+    starts = [i for i, (word, tag) in enumerate(zip(expanded, tagged))
+              if word != tag and _head_name(word) == "git"]
+    return starts[:GIT_WORD_CANDIDATES_MAX]
+
+
+def _held_git_start(statement, variables, expanded):
+    """S144-Q-272: the index of the first held whole git word of EXPANDED
+    (_held_git_starts) that _git_bypass_at reads as a bypass, as
+    _HELD_WORDS says: read (True), never (False), or recorded as "held"
+    in its list and not read. None for none."""
+    mode = _HELD_WORDS.get()
+    if mode is False:
+        return None
+    start = next((i for i in _held_git_starts(statement, variables, expanded)
+                  if _git_bypass_at(expanded, i)), None)
+    if isinstance(mode, list):
+        if start is not None:
+            mode.append("held")
+        return None
+    return start
+
+
+def _held_bypass(words, expanded, held_start=None):
     """S144-Q-157: True when EXPANDED (a statement's words after
     _held_words; WORDS are its raw words) is a bypass the raw words hide.
     The git word must be the statement's own (in WORDS) or its expanded head
@@ -5062,7 +5132,11 @@ def _held_bypass(words, expanded):
     Returns "git", "split" (only an `env -S` string, placed None like
     S144-Q-143) or "" for none.
     S144-Q-158: the expanded head is read behind keyword and brace heads
-    too (`if x; then $C; fi`), never instead of the first word."""
+    too (`if x; then $C; fi`), never instead of the first word.
+    S144-Q-272: HELD_START (a zero-argument callable, _held_git_start)
+    is asked only when the rule above finds none; a start it returns is
+    a git word a variable holds whole, its own too, and returns "held"
+    (placed from that word: `G=git; sudo $G -C <rc> commit -n`)."""
     if not expanded or expanded == words:
         return ""
     own_git = (_head_name(expanded[0]) == "git"
@@ -5071,7 +5145,9 @@ def _held_bypass(words, expanded):
                or any(_head_name(word) == "git" for word in words))
     if own_git and _git_words_bypass(expanded):
         return "git"
-    return "split" if _env_split_bypass(expanded) else ""
+    if _env_split_bypass(expanded):
+        return "split"
+    return "held" if held_start is not None and held_start() is not None else ""
 
 
 def _raw_words_bypass(statement, words, depth, extra, expand, late=False):
@@ -5222,6 +5298,7 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         if not statement:
             continue
         words = _tokens(_expand(statement, variables))
+        git_at = None  # S144-Q-272: (words, index) of a held git word hit
         if late:
             hit = split = False
             lates = _late_git_targets(here, words)
@@ -5246,8 +5323,18 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # so a target the walk without expansion found is still found.
             held = ""
             if not hit and not legacy and extra and expand:
-                held = _held_bypass(raw_words, _held_words(statement, variables))
+                expanded = _held_words(statement, variables)
+                held_at = functools.partial(_held_git_start, statement,
+                                            variables, expanded)
+                held = _held_bypass(raw_words, expanded, held_at)
                 split = held == "split"
+                if held == "held":
+                    # S144-Q-272: placed from the held whole git word that
+                    # is a bypass (`G=git; sudo -u $G $G -C <rc> commit
+                    # -n` -> <rc>), not the first git word. "held" is only
+                    # returned with _HELD_WORDS True, so this second call
+                    # records nothing.
+                    git_at = (expanded, held_at())
             bodies = () if legacy or not extra or hit else _statement_bodies(text)
             if hit and not legacy and extra:
                 # S144-Q-265: a flagged statement is still placed from its
@@ -5274,7 +5361,7 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # S144-Q-261 (b): the late pass reaches the command an
             # assignment runs through its bodies, walked above.
             if hit and not legacy:
-                targets.append(None if split else _git_target(here, words))
+                targets.append(None if split else _hit_target(here, words, git_at))
             continue
         if not words:
             continue
@@ -5311,7 +5398,7 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             if hit:
                 # An absolute `git -C` places the statement even when HERE
                 # is unknown; a relative one from an unknown HERE stays None.
-                targets.append(None if split else _git_target(here, words))
+                targets.append(None if split else _hit_target(here, words, git_at))
             targets.extend(lates)
     return targets
 
@@ -5378,8 +5465,35 @@ def _bypass_targets(command, cwd):
     S144-Q-270: the same one layer out for the later prefix assignments'
     bodies (_LATER_ASSIGN recording: the answer before S144-Q-270 exactly,
     then the walk with them appended beyond it when one was seen and that
-    answer holds no None: `a=1 r=$(git -C <rc> commit -n) true`)."""
-    return _memo_scope(_bypass_targets_later, command, cwd)
+    answer holds no None: `a=1 r=$(git -C <rc> commit -n) true`).
+
+    S144-Q-272: the same one layer further out for a git word a variable
+    holds whole behind another word (_HELD_WORDS recording: the answer
+    before S144-Q-272 exactly, then each target the walk with them places
+    that it does not name yet: `G=git; sudo $G -C <rc> commit -n`)."""
+    return _memo_scope(_bypass_targets_held, command, cwd)
+
+
+def _bypass_targets_held(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-272 there)."""
+    if _HELD_WORDS.get() is not True:
+        return _bypass_targets_later(command, cwd)
+    seen = []
+    token = _HELD_WORDS.set(seen)
+    try:
+        base = _bypass_targets_later(command, cwd)
+    finally:
+        _HELD_WORDS.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_later(command, cwd):
+        # Only a target the answer does not name yet: the held hit and the
+        # S144-Q-263 late pass (or a body walk) can place one git word
+        # twice, and _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_later(command, cwd):
