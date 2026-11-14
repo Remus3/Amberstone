@@ -5,6 +5,24 @@ build. Written to be **handed to a different machine with three different
 projects**, so nothing below names a project except in examples, and every
 project-specific value is a parameter.
 
+## Status (S144-P-959, read against the tree 2026-11-14)
+
+This page is a portable contract, written 2026-08-01 and revised 2026-09-06. Its rules are general and stand. Five
+statements about RC's own tree had drifted; each is corrected in place below and pinned by
+`tests/test_concurrent_headless_contract_doc_claims_s144p959.py`:
+
+- The governor's N is the config key `max_concurrent_lanes` (3 in `ops/loop/config.json`; the config files must
+  agree, `tests/test_loop_concurrency.py`). No `MAX_CONCURRENT_SLOTS` symbol exists anywhere in the tree;
+  `ops/loop/slots.py` `hold` takes `max_slots` as an argument and `ops/loop/loop_controller.py` passes it the key.
+- The byte-identity test is `test_shared_modules_are_byte_identical_to_the_carrier` (the `_to_lw` name is gone), and
+  `1c4f8af4...` is a SUPERSEDED pin. The live digests are `SHARED_SHA256` in `tests/test_loop_concurrency.py`.
+- Section 8 describes the Desktop hand-off. RC's hand-off moved to `RC-NEXT-SESSION.txt` in the REPO ROOT, tracked
+  (operator, 2026-09-06; `ops/loop/intents.py` `DEFAULT_NEXT_SESSION_PATH`). The Desktop keeps only a shortcut.
+  The prefix-enforcing resolver (rule 8.1) is unchanged and still the model for a project that keeps a shared surface.
+- The `.claude/` ignore rule moved lines. Cite it by pattern, not by line (it is in `.gitignore`, pattern `.claude/`).
+- Section 14 says the third loop "joins next". It has joined; the roster in the update below is the live one. The
+  three-way number is still reasoning, not a measurement.
+
 **ROSTER UPDATE 2026-09-06.** The "authored from" line above is left as written,
 because it records which build this document came out of and that does not
 change. The CURRENT trio does: Sibling-C is archived read-only at
@@ -12,7 +30,7 @@ change. The CURRENT trio does: Sibling-C is archived read-only at
 **Sibling-B takes the vacated slot** in the machine-wide concurrency
 governor. Its path is `C:\Sibling-B` - with a SPACE, not a hyphen.
 Participants are now RC, Sibling-A and Sibling-B. The count is
-unchanged at three, so `MAX_CONCURRENT_SLOTS` stays 3: the bucket models
+unchanged at three, so `max_concurrent_lanes` stays 3: the bucket models
 ANTHROPIC ACCOUNT concurrency, one rate-limit pool, and a pool does not shrink
 because a name changed. Source: `moon_sync_inbox/2026-09-06-1702-from-RM-
 archived-<Sibling-B>-takes-the-third-slot.md`, RM's final message - the topic
@@ -23,11 +41,11 @@ elided; resolve it from the gitignored `ops/moon_sync_repos.json`.
 message asked for `ops/loop/slots.py` line 5 to read "Sibling-B" where it
 read "Sibling-C". **Sibling-A authored those bytes and carried the red
 window**; RC discovered it the way the guard intends - not by reading the note,
-but by `test_shared_modules_are_byte_identical_to_lw` going red against LW's
+but by `test_shared_modules_are_byte_identical_to_the_carrier` (then named `..._to_lw`) going red against LW's
 live tree. RC then copied LW's file VERBATIM (a byte-level copy, never a text
 write: `write_text` turns LF into CRLF on Windows and the pin is on bytes),
 confirmed the ONLY delta was that one line, re-hashed from its OWN disk, and
-re-pinned `SHARED_SHA256` to `1c4f8af4...`. Do NOT edit a pin constant to make a
+re-pinned `SHARED_SHA256` to `1c4f8af4...` (since superseded; read the live digests from `SHARED_SHA256`). Do NOT edit a pin constant to make a
 local edit pass - re-sync the file, then let the digest follow.
 
 **Still outstanding, and it is not RC's to do:** Sibling-B vendors its copy
@@ -453,6 +471,10 @@ one. If a channel exists, use it.
 
 ## 8. The Desktop hand-off
 
+**RC no longer does this (2026-09-06).** RC's hand-off is the tracked `RC-NEXT-SESSION.txt` in the repo root, because
+a Desktop file is untracked and unversioned and went three days stale unnoticed. What follows is the original
+contract, kept as the model for a project that still writes to a shared surface.
+
 Each project ends a session by writing its next-session bootstrap prompt to one
 file on the shared Desktop:
 
@@ -559,7 +581,7 @@ variables between the machines - cwd AND CLI version (2.1.205 vs 2.1.220). Treat
 the cause as strongly-evidenced-but-unconfirmed-here.
 
 **What IS verified on Legion, and it is the consequential half.** RC's
-`.claude/` directory is gitignored (`.gitignore:116`) and untracked, so a git
+`.claude/` directory is gitignored (the `.claude/` pattern in `.gitignore`) and untracked, so a git
 worktree does not carry it. Checked directly: the main tree has
 `.claude/settings.json`; both live lane worktrees do NOT. **So every lane worker
 runs with zero agent hooks regardless of which cause is right** - and the reason
@@ -711,8 +733,9 @@ reporting GREEN makes a vacuous guard look proven.
 
 ## 14. What is NOT claimed here
 
-- **Three-way concurrency has not been measured.** Two loops have run
-  concurrently since 2026-07-26. The third joins next. Every three-way number in
+- **Three-way concurrency has not been measured.** Two loops had run
+  concurrently since 2026-07-26 when this was written; the third has since
+  joined (see the roster update). Every three-way number in
   this document, including N=3, is reasoning.
 - **This is Windows-shaped.** The named-mutex namespace, `CREATE_NO_WINDOW`, and
   `taskkill /F /PID` are all Windows specifics. The *structure* ports cleanly;
