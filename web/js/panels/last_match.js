@@ -144,19 +144,72 @@ let _lastData = null;
 // ARAM Mayhem (KIWI) / Arena (CHERRY) rosters carry non-zero ids;
 // SR roster augments are all 0 so nothing renders + the grid stays
 // the pre-S2 8-column layout (byte-identical).
+//
+// S144-U-445 (b): only a GOOD dictionary is kept (for the page's life) and
+// sets _augLoaded. A failed one (non-2xx - the route answers 404 / 500 on a
+// missing or unreadable file -, a network error or a synchronous fetch
+// throw, a body that is not JSON or not {augments: {...}}, or no answer
+// after _AUG_TIMEOUT_MS, aborted) is NOT kept: the roster keeps its plain
+// layout (no empty augment column) and a render after _AUG_FAIL_TTL_MS
+// asks again. It used to be kept as an empty "loaded" dictionary until a
+// page reload (no icons, an empty augment column), and a request that
+// never answered left it unloaded with no re-ask. Only the request the
+// slot still names may settle it, so a late answer does not land.
+const _AUG_FAIL_TTL_MS = 30 * 1000;
+const _AUG_TIMEOUT_MS = 15 * 1000;
 let _AUGMENTS = {};
 let _augLoaded = false;
+let _augFailedAt = null;
+let _augReq = null;
+
+function _parseAugments(d) {
+  const ok = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  return (ok(d) && ok(d.augments)) ? d.augments : null;
+}
 
 function _loadAugments() {
-  if (_augLoaded) return;
-  fetch("/api/dictionary/augments", { headers: { "Accept": "application/json" } })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((d) => {
-      _AUGMENTS = (d && d.augments) || {};
-      _augLoaded = true;
-      if (_lastData) renderLastMatch(_lastData);
-    })
-    .catch(() => { _augLoaded = true; });  // give up quietly; rows just omit augments
+  if (_augLoaded || _augReq) return;
+  if (typeof _augFailedAt === "number"
+      && (Date.now() - _augFailedAt) < _AUG_FAIL_TTL_MS) return;
+  const ctl = (typeof AbortController === "function")
+    ? new AbortController() : null;
+  const req = { timer: null };
+  _augReq = req;
+  // Once, for the request the slot still names.
+  const settle = (table) => {
+    if (_augReq !== req) return;
+    _augReq = null;
+    if (req.timer !== null) {
+      clearTimeout(req.timer);
+      req.timer = null;
+    }
+    if (!table) {
+      _augFailedAt = Date.now();
+      return;
+    }
+    _AUGMENTS = table;
+    _augLoaded = true;
+    _augFailedAt = null;
+    if (_lastData) renderLastMatch(_lastData);
+  };
+  req.timer = setTimeout(() => {
+    req.timer = null;
+    if (_augReq !== req) return;
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _AUG_TIMEOUT_MS);
+  const opts = { headers: { "Accept": "application/json" } };
+  if (ctl) opts.signal = ctl.signal;
+  let sent;
+  try {
+    sent = fetch("/api/dictionary/augments", opts);
+  } catch (err) {
+    sent = Promise.reject(err);
+  }
+  Promise.resolve(sent)
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((d) => settle(_parseAugments(d)), () => settle(null))
+    .catch(() => settle(null));
 }
 
 function _augRarityShort(rarity) {
@@ -747,8 +800,12 @@ function _setTeamComp(enriched) {
   // the dict is loaded AND someone actually has augments (Mayhem /
   // Arena). SR rosters (all-0 augments) keep the pre-S2 8-col layout
   // exactly - data-aug drives the CSS grid-template + the cell emit.
-  const hasAug = _augLoaded
-    && roster.some((r) => Array.isArray(r.augments) && r.augments.some((x) => Number(x) > 0));
+  // S144-U-445 (b): a roster with augments asks again for a dictionary
+  // that failed (inside the back-off this is a no-op); it re-renders on
+  // landing.
+  const rosterHasAug = roster.some((r) => Array.isArray(r.augments) && r.augments.some((x) => Number(x) > 0));
+  if (rosterHasAug && !_augLoaded) _loadAugments();
+  const hasAug = _augLoaded && rosterHasAug;
   table.dataset.aug = hasAug ? "1" : "";
 
   // Win/loss per team (enriched.teams is more reliable than per-row win).
