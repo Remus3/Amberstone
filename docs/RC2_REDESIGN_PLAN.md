@@ -4,6 +4,30 @@
 > `docs/OVERLAY_BUILD_MASTER_PLAN.md` (newer, more referenced). Retained as the 2026-06-22
 > redesign directive + page inventory. Open work is tracked in `ROADMAP.md` (RM-03), not here.
 
+## Status (s144, measured 2026-11-14)
+
+This page is the record of one 2026-06-22 directive, not a live plan. The redesign it
+describes finished the same day (see "REDESIGN COMPLETE" below), and what was read
+against the tree is corrected here; the 2026-06-22 body is otherwise kept as written.
+- The "Gemini-directed" director is gone. The Gemini backend and its failover were
+  deleted 2026-08-01 and the loop is claude-only; `docs/ADJUDICATOR_SWAP.md` is the
+  current account. `ops/loop/loop_controller.py` keeps only the `gemini.ready`
+  handshake filename; nothing behind it is Gemini.
+- The 12 page-commit abbreviations in "Priority order + status" were pre-rewrite shas
+  and did not resolve; they are repaired in place to the live commits (matched by
+  subject and the 2026-06-22 date, as `docs/SHA_CITATION_MAP.md` does for the history
+  files). The six feature-lift shas already resolved and are unchanged.
+- The palette hexes and the 13/15/18 type floors below are the 2026-06-22 directive,
+  not the live tokens: the type scale in `web/css/tokens.css` has since moved to
+  16/18/22 (`--fs-xs` / `--fs-sm` / `--fs-md`), and the palette is re-tinted per theme
+  in `web/css/themes.css`. Read those two files for a value, never this page.
+- Still true: the 8px spacing grid is in `web/css/tokens.css`, and `hx-card`,
+  `hx-chip`, `hx-bar` and `hx-empty` are defined in `web/css/hextech.css`.
+- Open work is `RM-03` in `ROADMAP.md`; the overlay build detail is in
+  `docs/OVERLAY_BUILD_MASTER_PLAN.md`.
+
+## Directive (2026-06-22)
+
 Operator directive 2026-06-22: redesign ALL pages (in-game + out-of-game), Gemini-directed,
 grounded in `docs/design/RC2_DESIGN.html` (greenlit Hextech) + `docs/_archive/2026-07-28-research-consolidation/RC2_RESEARCH_*`,
 using mocks + screen captures, looped exhaustively. The 2026-06-21 dashboard-retirement is
@@ -27,20 +51,20 @@ read page research + current DOM + RC2_DESIGN section -> mock (show_widget) -> g
 -> build agent implements -> 5-phase audit + Playwright snapshot -> capture -> commit + push.
 
 ## Priority order + status
-- 0. FOUNDATION (Hextech tokens + base palette cutover + component primitives) - DONE ce3149fc (196 tests)
+- 0. FOUNDATION (Hextech tokens + base palette cutover + component primitives) - DONE 6ed408273 (196 tests)
 - 1. in-game overlay - DONE (palette + eye-line layout #2 + per-widget hide + S0 pulse, 2026-06-22)
-- 2. champ-select - DONE d33f40a0 (Hextech reskin; P2 counter-hero + P8 AD/AP meter deferred)
-- 3. post-game-review (PGR) - DONE a5db9691 (score-hero gold reskin; decomposition/carry/@15 deferred)
-- (global) page titles -> Hextech gold - DONE f3ce6e40
-- 4. home - DONE 2b250b60 (Tonight's-pick teal-glow hero + form strip + main.js #home repaint fix)
-- 5. lobby - DONE 8069d0b9 (hx-card brackets + offline dim + 3 hit-target fixes)
-- 6. history - DONE 711fa3d7 (3-card view + W/L glyph + result tint hooks)
+- 2. champ-select - DONE 5d6524667 (Hextech reskin; P2 counter-hero + P8 AD/AP meter deferred)
+- 3. post-game-review (PGR) - DONE c17ea4597 (score-hero gold reskin; decomposition/carry/@15 deferred)
+- (global) page titles -> Hextech gold - DONE ba0c91682
+- 4. home - DONE fa4aea0cf (Tonight's-pick teal-glow hero + form strip + main.js #home repaint fix)
+- 5. lobby - DONE fc25adb7a (hx-card brackets + offline dim + 3 hit-target fixes)
+- 6. history - DONE 8bedcf40c (3-card view + W/L glyph + result tint hooks)
 - 7. historical-pgr - DONE (inherited via the last_match.css PGR reskin; verified by capture)
-- 8. session - DONE 4e29ac49 (aggregate stat-cards, --fs-stat datums)
-- 9. user-builds - DONE 591ff515 (active build card gold brackets)
-- 10. build-insights - DONE 247e8dff (tab strip + WPA tables; chart sub-panels token-consuming)
-- 11. replay - DONE 8ac8e8ff (scrub bar + event chips + E12-1 100vh->flex fix)
-- 12. settings - DONE 5719f823 (8px form grid + 44px targets + gold focus rings)
+- 8. session - DONE fdad1249a (aggregate stat-cards, --fs-stat datums)
+- 9. user-builds - DONE 298db30c8 (active build card gold brackets)
+- 10. build-insights - DONE 5a15efd65 (tab strip + WPA tables; chart sub-panels token-consuming)
+- 11. replay - DONE d3940b04c (scrub bar + event chips + E12-1 100vh->flex fix)
+- 12. settings - DONE 30204acde (8px form grid + 44px targets + gold focus rings)
 
 ## REDESIGN COMPLETE 2026-06-22
 All 12 pages + overlay reskinned onto the Hextech foundation; 15 commits, all pushed.
