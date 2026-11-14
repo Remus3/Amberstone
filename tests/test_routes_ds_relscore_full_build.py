@@ -22,8 +22,11 @@ opposite directions - which is why the log level alone was NOT the fix:
   2. EXPECTED STATE. Once the inventory is filtered, a genuine 6-item build is
      a normal terminal outcome, not an engine failure. It was surfacing as a
      503 + WARNING, which no cache would hold (the route caches only on
-     success, and the browser at web/js/panels/ds_relscore.js:75 discards a
-     non-ok response), so it recomputed and re-logged on every poll forever.
+     success, and the browser's ``fetchDsRelscore`` in
+     web/js/panels/ds_relscore.js caches no non-ok response; since
+     S144-U-436 it backs off for ``_DSR_FAIL_TTL_MS`` instead of
+     re-requesting on every render), so it recomputed and re-logged on every
+     poll forever.
 
 The fix routes the full build through the route's DOCUMENTED terminal shape
 (200 / ok=false / reason) so it flows through the EXISTING 300 s success

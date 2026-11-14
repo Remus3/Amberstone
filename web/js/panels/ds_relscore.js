@@ -30,10 +30,26 @@
 import { resolveChampNames } from './cc_conditional_pressure.js';
 
 const _DSR_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _DSR_INFLIGHT = Object.create(null);
+const _DSR_INFLIGHT = Object.create(null);  // cacheKey -> the open request
 const _DSR_TS = Object.create(null);
+const _DSR_FAIL = Object.create(null);      // cacheKey -> ts of last failure
 const _DSR_SIG = Object.create(null);
 const _DSR_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
+// S144-U-436: the fetch half. The route answers 400 (unknown champion or
+// item, bad mode) and 503 (DS engine unavailable / compute failed) with an
+// error status, and none of those was cached here: the card read
+// "resolving relative power..." for good, onLand never fired, and every
+// render re-requested the failing route. A request that never answered held
+// the in-flight flag for good (never retried, "resolving" forever). Now a
+// failure (non-2xx, a body that is not JSON or not a JSON object, a network
+// error, or no answer after _DSR_TIMEOUT_MS, aborted) is remembered for
+// _DSR_FAIL_TTL_MS, repaints the card, and only the request the in-flight
+// slot still names may settle it. The timeout is wider than the 8 s
+// personal-vs one (champ_select.js) because this is the heaviest DS rank
+// compute; the route caches its answer before it writes it, so a retry
+// after an aborted compute lands from the server cache.
+const _DSR_FAIL_TTL_MS = 30 * 1000;
+const _DSR_TIMEOUT_MS = 15 * 1000;
 
 // queue_id -> DS mode (mirrors ds_knobs.js _DSK_MODE_MAP).
 const _DSR_MODE_MAP = {
@@ -67,25 +83,65 @@ function _buildUrl(champ, mode, items, level) {
 export function fetchDsRelscore(champ, mode, items, level, onLand) {
   if (!champ) return;
   const key = _cacheKey(champ, mode, items, level);
+  const now = Date.now();
   const fresh = _DSR_CACHE[key] && _DSR_TS[key]
-                && (Date.now() - _DSR_TS[key]) < _DSR_TTL_MS;
-  if (fresh || _DSR_INFLIGHT[key]) return;
-  _DSR_INFLIGHT[key] = true;
-  fetch(_buildUrl(champ, mode, items, level), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      _DSR_INFLIGHT[key] = false;
-      if (data) {
-        _DSR_CACHE[key] = data;
-        _DSR_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
-    })
-    .catch(() => { _DSR_INFLIGHT[key] = false; });
+                && (now - _DSR_TS[key]) < _DSR_TTL_MS;
+  const failedAt = _DSR_FAIL[key];
+  const backingOff = typeof failedAt === "number"
+                     && (now - failedAt) < _DSR_FAIL_TTL_MS;
+  if (fresh || backingOff || _DSR_INFLIGHT[key]) return;
+  const ctl = (typeof AbortController === "function")
+    ? new AbortController() : null;
+  const req = { timer: null };
+  _DSR_INFLIGHT[key] = req;
+  // True once, for the request the in-flight slot still names.
+  const settle = (data) => {
+    if (_DSR_INFLIGHT[key] !== req) return;
+    delete _DSR_INFLIGHT[key];
+    if (req.timer !== null) {
+      clearTimeout(req.timer);
+      req.timer = null;
+    }
+    if (_isRow(data)) {
+      _DSR_CACHE[key] = data;
+      _DSR_TS[key] = Date.now();
+      delete _DSR_FAIL[key];
+    } else {
+      // A failure keeps any last good answer in _DSR_CACHE (same key, same
+      // inputs, so its rows stay honest) and backs off.
+      _DSR_FAIL[key] = Date.now();
+    }
+    if (typeof onLand === "function") onLand();
+  };
+  req.timer = setTimeout(() => {
+    req.timer = null;
+    if (_DSR_INFLIGHT[key] !== req) return;
+    // Abort first: the rejection it causes lands after settle() below and
+    // finds the slot already cleared, and a throwing onLand cannot skip it.
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _DSR_TIMEOUT_MS);
+  const opts = { cache: "no-store" };
+  if (ctl) opts.signal = ctl.signal;
+  let sent;
+  try {
+    sent = fetch(_buildUrl(champ, mode, items, level), opts);
+  } catch (_e) {
+    sent = Promise.reject(_e);
+  }
+  Promise.resolve(sent)
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((data) => settle(data), () => settle(null))
+    .catch(() => {});
 }
 
 export function getCachedDsRelscore(champ, mode, items, level) {
   return _DSR_CACHE[_cacheKey(champ, mode, items, level)] || null;
+}
+
+// True while the last request for this key failed and nothing newer landed.
+function _failedDsRelscore(champ, mode, items, level) {
+  return typeof _DSR_FAIL[_cacheKey(champ, mode, items, level)] === "number";
 }
 
 export function getDsRelscoreCacheCount() {
@@ -187,8 +243,8 @@ export function dsRelscoreView(payload) {
 // Signature for the sig-dedup gate: the painted view itself, so a refetch
 // that changes only values the card drops does not repaint and every change
 // the card would show (a name, a gold figure, a state) does.
-function _signature(payload) {
-  if (payload == null) return "_resolving";
+function _signature(payload, failed) {
+  if (payload == null) return failed ? "_failed" : "_resolving";
   return JSON.stringify(dsRelscoreView(payload));
 }
 
@@ -242,8 +298,12 @@ function _rowHtml(r) {
   );
 }
 
-function _rowsHtml(payload) {
-  if (payload == null) return `<div class="dsr-empty">${_RESOLVING}</div>`;
+function _rowsHtml(payload, failed) {
+  if (payload == null) {
+    // S144-U-436: a failed request with nothing good cached says so; a
+    // retry in flight keeps the line (no blink back to "resolving").
+    return `<div class="dsr-empty">${failed ? _NOT_AVAILABLE : _RESOLVING}</div>`;
+  }
   const view = dsRelscoreView(payload);
   if (!view || view.state === "absent") {
     return `<div class="dsr-empty">${_NOT_AVAILABLE}</div>`;
@@ -293,6 +353,8 @@ export function renderDsRelscore(blockEl, cs) {
   fetchDsRelscore(champ, mode, items, _DSR_LEVEL,
     () => renderDsRelscore(blockEl, cs));
   const payload = getCachedDsRelscore(champ, mode, items, _DSR_LEVEL);
+  const failed = payload == null
+    && _failedDsRelscore(champ, mode, items, _DSR_LEVEL);
 
   // Build the static shell once (or when the champion changes); rewiring
   // the header every tick would thrash the DOM.
@@ -306,19 +368,24 @@ export function renderDsRelscore(blockEl, cs) {
 
   // Sig-dedup the rows paint (the shell is static between champ changes).
   const sigKey = blockEl.id || "_dsr_default";
-  const sig = _signature(payload);
+  const sig = _signature(payload, failed);
   if (_DSR_SIG[sigKey] === sig) return;
   _DSR_SIG[sigKey] = sig;
 
   const rowsEl = blockEl.querySelector("#dsr-rows");
-  if (rowsEl) rowsEl.innerHTML = _rowsHtml(payload);
+  if (rowsEl) rowsEl.innerHTML = _rowsHtml(payload, failed);
 }
 
 // Reset helper for tests (clears in-memory cache + sig stamps).
 export function _resetDsRelscore() {
   for (const k of Object.keys(_DSR_CACHE))    delete _DSR_CACHE[k];
-  for (const k of Object.keys(_DSR_INFLIGHT)) delete _DSR_INFLIGHT[k];
+  for (const k of Object.keys(_DSR_INFLIGHT)) {
+    const req = _DSR_INFLIGHT[k];
+    if (req && req.timer !== null) clearTimeout(req.timer);
+    delete _DSR_INFLIGHT[k];
+  }
   for (const k of Object.keys(_DSR_TS))       delete _DSR_TS[k];
+  for (const k of Object.keys(_DSR_FAIL))     delete _DSR_FAIL[k];
   for (const k of Object.keys(_DSR_SIG))      delete _DSR_SIG[k];
 }
 
@@ -331,4 +398,6 @@ export const __test = {
   _clampPct,
   _buildUrl,
   _DSR_TTL_MS,
+  _DSR_FAIL_TTL_MS,
+  _DSR_TIMEOUT_MS,
 };
