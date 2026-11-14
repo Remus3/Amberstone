@@ -7,6 +7,39 @@ a live replay - the technique is measured, not inferred.** Results in section
 Companions: `docs/REPLAY_FRAME_ANALYSIS_SPEC.md` (acquisition),
 `docs/REPLAY_T2_PARSE_CRITERIA.md` (what the data tiers can and cannot answer).
 
+## Status (read 2026-11-14, S144-P-942)
+
+This page is the dated measurement record of a replay-only technique, and the
+two lines above are the page as first written. Read against the tree, three
+things have to be said first:
+
+- **No product code implements T4.** The only shipped half is the geometry,
+  `core/replay_camera.screen_to_map` with the `LEGION_2560x1440_FOV60`
+  intrinsics (a self-consistency of mean 19 and median 17 map units, recorded
+  in that module). No tracked module names a `/replay/render` entity-class
+  toggle (`minions`, `healthBarWards`), so the differential-render capture,
+  the connected-component pass and the two-time discriminator exist only as
+  the measurements below. Nothing here is a live feature.
+- **The first-run magnitudes were revised by the page's own later runs.** The
+  wave figure of 11694 px / 8 blobs and the ward figure of 13 blobs were
+  both taken without a warm-up (experiment 4 says so). Experiment 4b
+  re-measured the wave under it: 4787 px across 7 blobs, so read that number,
+  not the first. The ward re-run found 2 ward blobs in a different game and
+  framing, so it neither confirms nor refutes the 13: the two are not
+  comparable and the 13 stays unverified. The capability claims stand.
+- **The experiment numbers collide.** Section 0 uses "Experiment 4" for the
+  determinism check (section 6 item 4) and again for the buff-camp run and its
+  4b / 4c follow-ups; the section 6 list is the original plan, not a tally.
+  Measured since: section 6 items 1 to 5 ran (item 4 is the determinism check,
+  item 5 the capture geometry), and item 6 (unattended operation) is negative
+  by construction while the `PrintWindow` escape stays UNMEASURED. T4 is
+  attended and exclusive on the display (ROADMAP.md says the same).
+
+The vision routing section 5 leans on is the tiered OCR-then-Sonnet path
+described under Vision in CLAUDE.md. The claims on this page are pinned
+against the tree by
+`tests/test_replay_t4_frame_cv_doc_claims_s144p942.py`.
+
 ## 0. MEASURED RESULT - the go/no-go passed
 
 Run 2026-07-26 against a live replay paused at t=420.0, camera in fps mode at
@@ -366,7 +399,7 @@ can run unattended alongside other work).
 - `vision_server` at `:8889` already accepts frames and serves `/latest-frame`.
 - `modes/shared_vision._capture_screen()` is the existing capture path.
 - The tiered OCR-then-Sonnet routing already exists for text regions
-  (`reference_tiered_vision_routing`), which is the right tool for HUD numbers
+  (CLAUDE.md, Runtime reference, Vision), which is the right tool for HUD numbers
   (cooldowns, timers) that differential rendering cannot isolate.
 - OBS is installed on Legion if a video path is ever genuinely needed. It is
   not needed for paused sampling.
