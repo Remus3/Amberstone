@@ -59,7 +59,8 @@ Caching:
     bound the memory footprint.
   - Per-(sorted_ally_ids, sorted_enemy_ids, mode) full response cached
     5min in ``_RESPONSE_CACHE``. Survives multiple panel polls during a
-    single CS session.
+    single CS session. Each write drops expired entries and caps the cache
+    at ``_CACHE_MAX`` (256), oldest first (S144-R-32 (b1)).
   - S144-Q-236: both caches tag each entry with the DS patch it was
     computed from and serve it only while the snapshot is still that
     patch; the snapshot itself is rebuilt when ``current.txt`` names
@@ -144,6 +145,11 @@ _SCORERS: dict[str, str] = {
 # writes after the flip.
 _RESPONSE_CACHE: dict[str, tuple[float, dict, object]] = {}
 _RESPONSE_LOCK = threading.Lock()
+# S144-R-32 (b1): the TTL was only checked on read and nothing bounded the
+# size, and the key is any two valid 5-champion teams plus a mode, so every
+# distinct team pair stayed resident for the process lifetime. Bounded the
+# RM-1329 way (routes_ds_statcheck._cache_put) at its one write.
+_CACHE_MAX = 256
 
 _CHAMP_CURVE_CACHE: dict[str, tuple[float, tuple[float, ...], object]] = {}
 _CHAMP_CURVE_LOCK = threading.Lock()
@@ -539,6 +545,20 @@ def _response_cache_key(ally_ids: list[int], enemy_ids: list[int], mode: str) ->
     return hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
+def _response_cache_put(key: str, now: float, payload: dict, tag: object) -> None:
+    """Store ``payload`` under ``key``, then bound the cache (S144-R-32 (b1),
+    the RM-1329 discipline): drop every expired entry, and past
+    ``_CACHE_MAX`` drop the oldest."""
+    with _RESPONSE_LOCK:
+        _RESPONSE_CACHE[key] = (now, payload, tag)
+        for k in [k for k, (ts, _p, _t) in _RESPONSE_CACHE.items()
+                  if (now - ts) >= _RESPONSE_TTL_S]:
+            _RESPONSE_CACHE.pop(k, None)
+        while len(_RESPONSE_CACHE) > _CACHE_MAX:
+            oldest = min(_RESPONSE_CACHE, key=lambda k: _RESPONSE_CACHE[k][0])
+            _RESPONSE_CACHE.pop(oldest, None)
+
+
 def _serve_spike_curve(h) -> None:
     """GET /api/spike-curve - the route entry point."""
     t0 = time.time()
@@ -638,8 +658,7 @@ def _serve_spike_curve(h) -> None:
             "elapsed_ms": int((time.time() - t0) * 1000),
         }
 
-        with _RESPONSE_LOCK:
-            _RESPONSE_CACHE[cache_key] = (now, payload, tag)
+        _response_cache_put(cache_key, now, payload, tag)
 
         h._send(200, json.dumps(payload).encode("utf-8"), "application/json")
     except Exception as exc:  # noqa: BLE001

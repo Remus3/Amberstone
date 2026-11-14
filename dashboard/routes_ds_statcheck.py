@@ -44,6 +44,9 @@ extract is served without an RC restart.
 
 Fail-soft contract mirrors the sibling routes:
   * 400 when ``champion`` missing/blank
+  * 400 fixed ``"unsupported mode"`` plus the supported list when ``mode``
+        is not one of ``_SUPPORTED_MODES`` (blank or absent = SR; the
+        caller's value is never echoed, S144-R-32 (b2), the RM-1330 shape)
   * 200 ok=false when the champ name does not resolve (compute_dps raises
         KeyError "Unknown champion id" inside the engine)
   * 503 when the engine import/compute throws an unexpected error
@@ -99,6 +102,11 @@ _CACHE_LOCK = threading.Lock()
 # and the key carries the caller's champion and mode strings plus four caller
 # floats, so every distinct request stayed resident for the process lifetime.
 _CACHE_MAX = 256
+
+# S144-R-32 (b2): ``mode`` was any caller string - it reached the cache key,
+# compute_enemy_stats, the engine and the reply's ``inputs.mode``. Same list
+# as the RM-1330 sibling DS routes (routes_ds_knobs, routes_ds_combo, ...).
+_SUPPORTED_MODES: tuple[str, ...] = ("SR", "ARAM", "ARENA", "BRAWL")
 
 _DEFAULT_LEVEL = 11
 _MIN_LEVEL = 1
@@ -334,7 +342,16 @@ def _serve_ds_statcheck(handler: Any) -> None:
             _send(handler, 400, {"ok": False, "error": "champion required"})
             return
 
-        mode = (_first(qs, "mode") or "SR").upper()
+        mode = _first(qs, "mode").upper() or "SR"
+        if mode not in _SUPPORTED_MODES:
+            # RM-1330 shape: a fixed line, never the caller's value; the
+            # engine is not called and nothing is cached.
+            _send(handler, 400, {
+                "ok": False,
+                "error": "unsupported mode",
+                "supported": list(_SUPPORTED_MODES),
+            })
+            return
         level = _clamp_level(_first(qs, "level"))
         items = _parse_items(_first(qs, "items"))
         armor = _as_float(_first(qs, "target_armor"))
