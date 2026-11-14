@@ -4770,7 +4770,8 @@ def _brace_broken(text, trusted=False):
 _VAR_USE = re.compile(r"\$(?:\{\w+\}|(?:env:)?\w+)", re.IGNORECASE)
 
 
-def _has_bypass(command, depth=0, extra=True, expand=True, late=True):
+def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
+                seed=()):
     """True when COMMAND runs a hook-bypassing git statement (RM-698): the
     old whole-command rule, or a launcher script that passes this test, or
     (S144-Q-127, unless EXTRA is False) a statement _git_words_bypass flags.
@@ -4794,8 +4795,14 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True):
     with _git_words_bypass(late=True), so `sudo -u git git commit -n` is
     counted; LATE=False is the first-word walk _bypass_targets places by.
     The held reading and the env -S split keep the first word either way,
-    so the LATE walk counts every command the first-word walk counts."""
-    return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late)
+    so the LATE walk counts every command the first-word walk counts.
+
+    S144-Q-269: SEED (a tuple of a walk's variable items, _seed) starts
+    each reading's variables; only a statement body's walk passes one
+    (_seeded_bodies_bypass), since a substitution runs in the same shell.
+    A launcher script is still walked with none."""
+    return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
+                       seed)
 
 
 # S144-Q-163: the _has_bypass answers of the running top-level call (a
@@ -4818,15 +4825,18 @@ def _memo_scope(func, *args):
         _BYPASS_MEMO.reset(token)
 
 
-def _memo_has_bypass(command, depth, extra, expand, late):
+def _memo_has_bypass(command, depth, extra, expand, late, seed):
     memo = _BYPASS_MEMO.get()
-    key = (command, depth, extra, expand, late, _CUT_BODIES.get())
+    mode = _SEED_BODIES.get()
+    key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           mode if isinstance(mode, bool) else "recording")
     if key not in memo:
-        memo[key] = _has_bypass_walk(command, depth, extra, expand, late)
+        memo[key] = _has_bypass_walk(command, depth, extra, expand, late,
+                                     seed)
     return memo[key]
 
 
-def _has_bypass_walk(command, depth, extra, expand, late):
+def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
     """_has_bypass's walk, unmemoised at this level (see _has_bypass)."""
     if _bypass_in_text(command):
         return True
@@ -4835,13 +4845,14 @@ def _has_bypass_walk(command, depth, extra, expand, late):
     git_word = _BYPASS_GIT_WORD.search(command) or (
         extra and _ENV_SPLIT_GIT_WORD.search(command))
     parsed = bool(hinted and git_word)
-    held = bool(extra and expand and git_word and _VAR_USE.search(command))
+    held = bool(extra and expand and (git_word or _seed_names_git(seed))
+                and _VAR_USE.search(command))
     if len(command) > COMMAND_PARSE_MAX or not (parsed or held):
         return False
     if depth > BYPASS_NEST_MAX:
         return flagged  # fail closed: the raw script holds a flag and a git word
     for text in _readings(command, extra, top=depth == 0):
-        variables = {}
+        variables = dict(seed)
         for statement in _statements(text):
             bare = statement.strip().lstrip("({").rstrip(")}").strip()
             words = _tokens(bare)
@@ -4856,8 +4867,56 @@ def _has_bypass_walk(command, depth, extra, expand, late):
                     or any(_has_bypass(script, depth + 1, extra, late=late)
                            for script in _launcher_scripts(expanded, extra))):
                 return True
+            if _seeded_bodies_bypass(statement, variables, depth, extra, late):
+                return True
             _assigned(bare, variables)
     return False
+
+
+# S144-Q-269: whether _has_bypass walks a statement's bodies with the
+# walk's variables (_seeded_bodies_bypass). True walks them; False never
+# (the walk before S144-Q-269); while _bypass_targets computes the answer
+# before S144-Q-269 it holds a list instead: no seeded body is walked, and
+# "seed" is appended when one would have been, so the walk with them runs
+# only for a command that has one.
+_SEED_BODIES = contextvars.ContextVar("stop_claim_gate_seed_bodies",
+                                      default=True)
+
+
+def _seed(variables):
+    """VARIABLES as a SEED for _has_bypass: a hashable tuple of its items."""
+    return tuple(sorted(variables.items(), key=lambda item: item[0]))
+
+
+def _seed_names_git(seed):
+    """True when some variable of SEED holds a git word."""
+    return any(isinstance(value, str) and _BYPASS_GIT_WORD.search(value)
+               for _name, value in seed)
+
+
+def _seeded_bodies_bypass(statement, variables, depth, extra, late):
+    """S144-Q-269: True when a body of STATEMENT (_statement_bodies: the
+    command an assignment runs, a substitution, a PowerShell condition)
+    that uses a variable is a bypass once walked with VARIABLES, the walk's
+    variables before STATEMENT. A substitution runs in the same shell, so
+    `G=git; r=$($G -C <rc> commit -n)` runs `git -C <rc> commit -n`; the
+    raw walk reads the body with no variables, as it reads a launcher
+    script, and misses it. The body is walked under the S144-Q-157 held
+    rule (_held_bypass), so a held string handed to another command
+    (`m='git commit -n'; r=$(echo $m)`) is still data."""
+    mode = _SEED_BODIES.get()
+    if mode is False or not extra or not _seed_names_git(_seed(variables)):
+        return False
+    bodies = [body for body in _statement_bodies(statement)
+              if _VAR_USE.search(body)]
+    if not bodies:
+        return False
+    if isinstance(mode, list):
+        mode.append("seed")
+        return False
+    seed = _seed(variables)
+    return any(_has_bypass(body, depth + 1, extra, True, late, seed)
+               for body in bodies)
 
 
 def _held_bypass(words, expanded):
@@ -5171,8 +5230,29 @@ def _bypass_targets(command, cwd):
     fail-closed None stays, so a quoted-flag statement placed outside RC
     cannot hide a launcher-only bypass nothing could place.
 
-    S144-Q-163: its _has_bypass calls share one memo scope."""
-    return _memo_scope(_bypass_targets_walk, command, cwd)
+    S144-Q-163: its _has_bypass calls share one memo scope.
+
+    S144-Q-269: the answer without the seeded bodies (_SEED_BODIES
+    recording: the answer before S144-Q-269 exactly) is computed first;
+    when it holds no None and a seeded body was seen, the targets the walk
+    with them places beyond it are appended (_appended), so it stays the
+    answer's prefix (`G=git; r=$($G -C <rc> commit -n)` from outside RC)."""
+    return _memo_scope(_bypass_targets_seeded, command, cwd)
+
+
+def _bypass_targets_seeded(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-269 there)."""
+    if _SEED_BODIES.get() is not True:
+        return _bypass_targets_walk(command, cwd)
+    seen = []
+    token = _SEED_BODIES.set(seen)
+    try:
+        base = _bypass_targets_walk(command, cwd)
+    finally:
+        _SEED_BODIES.reset(token)
+    if not seen or None in base:
+        return base
+    return _appended(base, _bypass_targets_walk(command, cwd))
 
 
 def _bypass_targets_walk(command, cwd):
