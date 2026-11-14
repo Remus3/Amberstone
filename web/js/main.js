@@ -176,6 +176,22 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       .replace(/'/g, "&#39;");
   }
 
+  // S144-U-461: a stored champion name, game mode or grade is TEXT
+  // (match_history.db columns; core/post_game_rubric.py `_grade_bucket`
+  // grades S / A / B / C / D / F, "S+" reads S). `_textOf` keeps honest text
+  // (trimmed) and reads anything else - a number, true, a list, an object -
+  // as "", so 5 never paints "5" and ["Jinx"] never resolves to Jinx.
+  // `_gradeKey` is the one grade key for the Session / History rows, the
+  // History grade filter and the Home RECENT / THIS WEEK badges: the
+  // upper-cased first letter of honest text when it is a grade, else "-".
+  function _textOf(v) {
+    return typeof v === "string" ? v.trim() : "";
+  }
+  function _gradeKey(g) {
+    const c = _textOf(g).charAt(0).toUpperCase();
+    return (c && "SABCDF".indexOf(c) >= 0) ? c : "-";
+  }
+
   // -- LCU helper (s171 restore) --------------------------------------
   // ``lcuCmd`` / ``lcuPollResult`` were referenced 22 times in main.js
   // (Find Match / Cancel / Change Lobby Mode / queue switcher / etc.)
@@ -2068,9 +2084,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           (d.matches || []).forEach((m) => {
             const li = document.createElement("li");
             li.className = "history-match-row";
-            const grade = String(m.grade || "-")[0];
+            const grade = _gradeKey(m.grade);
             li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
-              `<span class="hmr-name">${escapeHtml(m.champion)} \u00B7 ${escapeHtml(m.mode)}</span>` +
+              `<span class="hmr-name">${escapeHtml(_textOf(m.champion) || "?")} \u00B7 ${escapeHtml(_textOf(m.mode) || "?")}</span>` +
               `<span class="dim hmr-kda">${escapeHtml(m.kda)}</span>` +
               `<span class="dim hmr-time">${escapeHtml(m.timestamp)}</span>`;
             // HIST1: clicking a Session match row opens its detached
@@ -2094,7 +2110,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // backend call; pure presentation over /api/session/summary data.
   const _GRADE_RANK = { S: 5, A: 4, B: 3, C: 2, D: 1, F: 0 };
   function _gradeLetter(g) {
-    return String(g || "").trim().toUpperCase().charAt(0);
+    return _textOf(g).toUpperCase().charAt(0);
   }
   function _gradeRank(g) {
     const k = _gradeLetter(g);
@@ -2476,13 +2492,15 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       : (res === "unknown")
         ? `<span class="hx-chip" title="Result unknown - not counted in W-L or win rate">?</span>`
         : "";
-    const grade = String(m.grade || "-")[0];
+    const grade = _gradeKey(m.grade);
+    const champT = _textOf(m.champion);
+    const modeT = _textOf(m.mode);
     // LIFT 4 filter keys (champion / mode / grade) live on the dataset.
-    li.dataset.champion = m.champion || "";
-    li.dataset.mode = m.mode || "";
+    li.dataset.champion = champT;
+    li.dataset.mode = modeT;
     li.dataset.grade = grade;
     li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
-      `<span class="hmr-name">${escapeHtml(m.champion)} \u00B7 ${escapeHtml(m.mode)}</span>` +
+      `<span class="hmr-name">${escapeHtml(champT || "?")} \u00B7 ${escapeHtml(modeT || "?")}</span>` +
       badge +
       `<span class="dim hmr-kda">${escapeHtml(m.kda)}</span>` +
       `<span class="dim hmr-time">${escapeHtml(m.timestamp)}</span>`;
@@ -2547,8 +2565,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (prev && sorted.indexOf(prev) >= 0) sel.value = prev;
       else sel.value = "";
     };
-    fill("history-filter-champion", _HISTORY.allMatches.map((m) => m.champion), "All champions");
-    fill("history-filter-mode",     _HISTORY.allMatches.map((m) => m.mode),     "All modes");
+    fill("history-filter-champion", _HISTORY.allMatches.map((m) => _textOf(m.champion)), "All champions");
+    fill("history-filter-mode",     _HISTORY.allMatches.map((m) => _textOf(m.mode)),     "All modes");
   }
 
   // LIFT 4: compute the filtered subset of _HISTORY.allMatches from the
@@ -2567,7 +2585,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       const res = _historyResult(m);
       if (res === "win") wins += 1;
       else if (res === "loss") losses += 1;
-      const champ = String(m.champion || "");
+      const champ = _textOf(m.champion);
       if (champ) champCount[champ] = (champCount[champ] || 0) + 1;
       const p = String(m.kda || "").split("/").map((x) => parseInt(x, 10));
       if (p.length === 3 && p.every((n) => !isNaN(n))) {
@@ -2635,11 +2653,11 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // deterministic regardless of source order.
     const subset = _HISTORY.allMatches
       .filter((m) => {
-        if (champ && String(m.champion || "") !== champ) return false;
-        if (mode && String(m.mode || "") !== mode) return false;
+        if (champ && _textOf(m.champion) !== champ) return false;
+        if (mode && _textOf(m.mode) !== mode) return false;
         if (result === "win" && _historyResult(m) !== "win") return false;
         if (result === "loss" && _historyResult(m) !== "loss") return false;
-        if (grades && grades.size && !grades.has(String(m.grade || "-")[0])) return false;
+        if (grades && grades.size && !grades.has(_gradeKey(m.grade))) return false;
         return true;
       })
       .slice()
@@ -3507,7 +3525,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       const card = document.createElement("div");
       card.className = "home-recent-card";
       card.dataset.matchId = m.match_id || "";
-      const gradeRaw = String(m.grade || "-").toUpperCase()[0] || "-";
+      const gradeRaw = _gradeKey(m.grade);
+      const champT = _textOf(m.champion);
       const stripeCls = (m.win === true) ? "win"
                       : (m.win === false) ? "loss"
                       : "neutral";
@@ -3523,8 +3542,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       // mode label. Pure passthrough for now since match_history.db
       // doesn't capture queue_id yet. TODO(s218-dummy-data): drop the
       // mode_subtype branch once ingest stops returning null.
-      const modeLabel = (m.mode_subtype && m.mode_subtype !== "")
-        ? `${m.mode} ${m.mode_subtype}` : (m.mode || "");
+      const modeLabel = [_textOf(m.mode), _textOf(m.mode_subtype)]
+        .filter(Boolean).join(" ");
       // CS rate chip - DB already carries cs + cs_per_min per match.
       const csChip = (m.cs != null && m.cs > 0)
         ? `${(m.cs_per_min || 0).toFixed(1)}/min`
@@ -3550,14 +3569,14 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       img.className = "home-recent-img";
       img.alt = "";
       img.loading = "lazy";
-      const cid = _resolveChampId(m.champion) || encodeURIComponent(m.champion || "");
+      const cid = _resolveChampId(champT) || encodeURIComponent(champT);
       img.src = `/data/ddragon/${ver}/img/champion/${cid}.png`;
       img.onerror = () => { img.style.visibility = "hidden"; };
       const main = document.createElement("div");
       main.className = "home-recent-main";
       const champ = document.createElement("span");
       champ.className = "home-recent-champ";
-      champ.textContent = m.champion || "?";
+      champ.textContent = champT || "?";
       const meta = document.createElement("span");
       meta.className = "home-recent-meta";
       meta.textContent = metaParts;
@@ -3653,7 +3672,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     for (const r of shown) {
       const row = document.createElement("div");
       row.className = "home-week-bar-row";
-      const gradeRaw = String(r.best_grade || "-").toUpperCase()[0] || "-";
+      const gradeRaw = _gradeKey(r.best_grade);
       // s218: hue tint by best grade - subtle spectrum from green (S/A)
       // through neutral (B/C) to red (D/F). Applied via class so the
       // tint colors live in CSS variables.
@@ -3663,7 +3682,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       const name = document.createElement("span");
       name.className = "home-week-bar-name";
       name.style.setProperty("--bar-pct", pct + "%");
-      name.textContent = r.champion || "?";
+      name.textContent = _textOf(r.champion) || "?";
 
       const games = document.createElement("span");
       games.className = "home-week-bar-games";
@@ -4254,10 +4273,10 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     if (!bg) return;
     let champ = null;
     const wk = (data && data.this_week) || [];
-    if (wk.length && wk[0].champion) champ = wk[0].champion;
+    if (wk.length && wk[0]) champ = _textOf(wk[0].champion);
     if (!champ) {
       const r = (data && data.recent) || [];
-      if (r.length && r[0].champion) champ = r[0].champion;
+      if (r.length && r[0]) champ = _textOf(r[0].champion);
     }
     if (!champ) return;
     const ver = (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version) ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
