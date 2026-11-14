@@ -1,38 +1,81 @@
 # B4 design - move coach imperatives off the live surface
 
-Status: DESIGN, not built. Filed 2026-08-12 under RM-189.
+Status: BUILT for B4-a through B4-e; only B4-f (the build-recommendation
+question) is open. Filed 2026-08-12 under RM-189; see the Status section below.
 Decision it implements: `docs/OVERLAY_COMPLIANCE_PLAN.md` section 6c
 (operator, 2026-08-11) - live coaching moves to pre-game and post-game; the
 retained in-game behaviour is SILENT capture of decision branch points.
 
-Every claim below is measured against the tree at 2026-08-12, cited file:line.
+The body below is the 2026-08-12 design as written, measured against the tree
+of that day. Its file:line cites went stale as the code moved, so they are now
+symbol and selector cites; the Status section is read against the tree.
 No part of this design was scaffolded against an assumed surface.
+
+## Status (re-read against the tree 2026-11-14, S144-P-947)
+
+The staging table in section 7 is built, not pending:
+
+- **B4-a producer suppression: BUILT.** `dashboard/_state_builder.py`
+  `LIVE_SUPPRESSED_FIELDS` (action, immediate, fight_rule, next, risk,
+  target_priority, round_strategy, choices) is applied by
+  `suppress_live_directives`, and `LIVE_SUPPRESSED_ENVELOPE_FIELDS` (callouts,
+  lead_projection) by `suppress_live_envelope`. Both return a COPY and act only
+  while `is_live_game` is true. Guard: `tests/test_b4_live_directive_suppression.py`.
+- **B4-b client gate: BUILT.** `web/js/lib/live_directive_gate.js` exports
+  `directivesAllowed` and is imported by `right_now.js`, `coach_choices.js` and
+  `branch_review.js`. Guard: `tests/test_b4_client_directive_gate.py`.
+- **B4-c voice gate: BUILT.** `coaches/voice_coach.py` `speak()` returns early on
+  `core.live_game_gate.live_game_now()`. Guard: `tests/test_b4_voice_coach_gate.py`.
+- **B4-d match key: BUILT, under a different name than section 2 proposed.** The
+  shadow record carries `game_id` (the LCU gameflow id, None when the LCU is
+  unreachable) and `game_run_id` (always present, a local run key when there is
+  no `game_id`), appended at the end of the record. No key is called `match_id`.
+  Guard: `tests/test_b4_shadow_match_id.py`.
+- **B4-e post-game review: BUILT.** `core/branch_review.py`
+  (`load_branch_series`, `list_recent_runs`, `DEFAULT_TAIL_BYTES`), the routes
+  `/api/branch-review` and `/api/branch-review/runs` in `dashboard/routes_coach.py`
+  and the `#lm-branch-review` card in `web/index.html`. Guards:
+  `tests/test_b4_branch_review_reader.py`, `_route.py` and `_panel_dom.py`.
+- **B4-f build-recommendation question: OPEN**, gated on DevRel (section 8).
+- **Section 9 is resolved.** `docs/OVERLAY_COMPLIANCE_PLAN.md` section 6b2.9
+  records the locked name Amberstone, so the Reliquary pick is no longer the
+  last word there.
+- **Correction 3's plates line is gone.** The "Plates fall 14:00" callout no
+  longer exists: `core/event_callouts.py` carries no plates row (plates are
+  permanent since 26.1). The other quoted callout lines still exist.
+- **The byte and row figures in section 2 and section 5** (68,555,143 bytes,
+  4633 legacy rows, the 4 MB tail) are 2026-08-12 measurements and are not
+  re-measured here; read `core/branch_review.py` `DEFAULT_TAIL_BYTES` for the
+  live bound.
+
+This page is pinned against the tree by
+`tests/test_overlay_b4_design_doc_claims_s144p947.py`.
 
 ## 1. Two corrections to the B4 row in the compliance plan
 
-The plan's B4 row (`OVERLAY_COMPLIANCE_PLAN.md:67`) names
+The plan's B4 row (`OVERLAY_COMPLIANCE_PLAN.md` section 2, row B4) names
 `web/js/panels/right_now.js`, `coach.action` / `coach.immediate` /
 `coach.fight_rule`, and `coaches/voice_coach.py`. Measurement changes the
 picture in both directions, so the row must not be actioned as written.
 
 **Correction 1 - the in-game overlay renders FEWER of those than the row
-implies.** `web/css/overlay.css:127` hides every direct child of
+implies.** the `web/css/overlay.css` rule below hides every direct child of
 `#right-now .panel-body` except three:
 
 ```
 body[data-shell="overlay"] #right-now .panel-body > *:not(#rn-lead):not(#rn-choices):not(#rn-callouts)
 ```
 
-`#rn-action` is a direct child (`web/index.html:482`), as are `#rn-immediate`
-(`:489`) and the `.kv` block carrying Fight/Base (`:502`). All are therefore
+`#rn-action` is a direct child (in `web/index.html`), as are `#rn-immediate`
+and the `.kv` block carrying Fight/Base. All are therefore
 ALREADY dark in the overlay shell. The live imperative surface is exactly
-`#rn-lead` (`:488`), `#rn-choices` (`:495`) and `#rn-callouts` (`:501`).
+`#rn-lead`, `#rn-choices` and `#rn-callouts`.
 
 **Correction 2 - the surface that survives is the WORST one.** `#rn-choices`
 is the A/B/C decision chip set rendered by `web/js/panels/coach_choices.js`
 from `state.coach.choices`. Each chip carries a `label`, a `trigger`, and a
 re-branch line rendered as `-> B if <condition>`
-(`coach_choices.js:86-89`). That is a notification dictating player action
+(`rebranchLine` in `coach_choices.js`). That is a notification dictating player action
 based on current game state, in the most literal possible form. It is the one
 right-now surface the overlay keeps.
 
@@ -44,18 +87,19 @@ and `#rn-lead` are fed by TOP-LEVEL `/api/state` keys (`callouts`,
 `lead_projection`), not by anything under `coach`, which is why the B4-a
 coach-field sweep did not reach them. Both are directive at the source:
 
-- `core/event_callouts.py:107` "Drake spawns 5:00 - set up vision"
-- `core/event_callouts.py:109` "Plates fall 14:00 - shove for gold"
-- `core/event_callouts.py:119` "Your lvl-6 spike - look for all-in"
-- `core/event_callouts.py:127` "2-item spike - force fights now"
-- `core/lead_projection.py:211` "Big lead: dive or roam, snowball it now."
+- `core/event_callouts.py` `_SR_OBJECTIVES`: "Drake spawns 5:00 - set up vision"
+- `core/event_callouts.py` (2026-08-12 only; the row is gone): "Plates fall 14:00 - shove for gold"
+- `core/event_callouts.py` `_SPIKE_LEVEL_LINES`: "Your lvl-6 spike - look for all-in"
+- `core/event_callouts.py` `_SPIKE_ITEM_LINES`: "2-item spike - force fights now"
+- `core/lead_projection.py` `_LINES`: "Big lead: dive or roam, snowball it now."
 
-`core/lead_projection.py:321` calls its own table a "per-mode directive
-table", and `core/event_callouts.py:133` describes the recall callout as "a
-correct-by-construction directive". The code says what it is.
+`core/lead_projection.py` calls its `_LINES_BY_MODE` a "per-mode directive
+table", and `core/event_callouts.py` describes the recall callout (the
+`_RECALL_KIND` comment) as "a correct-by-construction directive". The code
+says what it is.
 
 **This also means B3 is not actually done.** B3 is recorded as
-"power-spike cue - DONE, deleted" (`OVERLAY_COMPLIANCE_PLAN.md:41`), and it
+"power-spike cue - DONE, deleted" (`OVERLAY_COMPLIANCE_PLAN.md` section 1b, row B3), and it
 did delete `web/js/panels/spike_cue.js`. But the level and item spike lines
 above still fire live into `#rn-callouts`, which is one of the three mounts
 the overlay keeps. The banned artefact survived its own removal by living on a
@@ -69,7 +113,7 @@ moment DURING the game, write it to the match record, and render NOTHING
 live". The compute-and-write half is SHIPPED, as the Haiku-to-ZERO validation
 substrate:
 
-- `core/hz_choice_shadow.py:90` `log_precomputed_choices(...)` - fail-soft
+- `core/hz_choice_shadow.py` `log_precomputed_choices(...)` - fail-soft
   (never raises), coarse-state dedup so the 2Hz `/api/state` poll does not
   flood, engine-version stamped, exact-`game_time_s` freshness guard.
 - Sink: `data/hz_choice_shadow.jsonl` - 68,555,143 bytes on disk, newest
@@ -104,17 +148,17 @@ the cost path.
    dropped from the review copy. Recommend: drop the claim, review shows "here
    is the branch you were at and what each path was worth" only. Do not ship a
    review that asserts a choice RC did not observe.
-3. **Arena column is pre-flagged poison** (`hz_choice_shadow.py:38-45`, RM-158
-   writer gate). The post-game reader MUST honour that flag and exclude the
+3. **Arena column is pre-flagged poison** (`hz_choice_shadow.py`, the RM-158
+   writer gate comment block). The post-game reader MUST honour that flag and exclude the
    precompute column for arena records while keeping the native observation.
    A reader that ignores it will present SR content wearing an arena label.
 
 ## 3. The gate - suppress at the PRODUCER, not the renderer
 
 The plan says "the compliance boundary is the RENDERER"
-(`OVERLAY_COMPLIANCE_PLAN.md:147`). Implement it one layer lower anyway.
+(`OVERLAY_COMPLIANCE_PLAN.md` section 6c). Implement it one layer lower anyway.
 
-Today the overlay/dashboard split is enforced in CSS (`overlay.css:127`). CSS
+Today the overlay/dashboard split is enforced in CSS (the `overlay.css` rule above). CSS
 is a weak boundary for a compliance guarantee:
 
 - an undefined or renamed selector fails SILENTLY and inherits instead
@@ -126,9 +170,9 @@ is a weak boundary for a compliance guarantee:
 
 The plan already set the correct precedent twice: B5 obfuscates names "at the
 producer, not the renderer, so every consumer inherits it"
-(`OVERLAY_COMPLIANCE_PLAN.md:68`), and B2 leaves `summoner_cooldowns` on
+(`OVERLAY_COMPLIANCE_PLAN.md` section 2, row B5), and B2 leaves `summoner_cooldowns` on
 `/api/state` "as a permanent null so consumers degrade"
-(`:40`). B4 should follow both.
+(section 1b, row B2). B4 follows both.
 
 **Design:** in `dashboard/_state_builder.py`, while a game is live, emit the
 directive fields as null rather than populating them. Nothing to render
@@ -160,7 +204,7 @@ consumed by `right_now.js` and `coach_choices.js` so a stale cached payload
 cannot paint a directive either. It must not be the only gate.
 
 **Deliberately NOT decided here - build recommendations.** `coach.reset_item`
-(`right_now.js:549`) and the next-buy panel dictate purchases, not plays. The
+(`right_now.js` renders `p.reset_item`) and the next-buy panel dictate purchases, not plays. The
 Riot wording bans notifications that "dictate player action based on the
 current game state"; a shop recommendation is arguably outside it, and every
 approved competitor ships one. Flag to DevRel with B8/B9 rather than
@@ -205,11 +249,11 @@ the operator at that branch. Arena records honour the RM-158 flag (gap 3).
 This is a NEW view, not a re-skin of `#right-now`. It must not mount inside
 the overlay shell under any state, so it belongs on the dashboard's post-game
 route alongside the surviving `spike_curve` / `spike_markers` analysis that
-B3 kept for exactly this reason (`OVERLAY_COMPLIANCE_PLAN.md:66`).
+B3 kept for exactly this reason (`OVERLAY_COMPLIANCE_PLAN.md` section 1b, row B3).
 
 Reader tooling already exists to model against: `tools/hz_shadow_report.py`,
 which also documents a real corpus hazard - "~8.3k false comparable leaks +
-~20.8k mislabeled" (`hz_shadow_report.py:189`). Read that before trusting a
+~20.8k mislabeled" (the comment above the non-laning native-state filter in `hz_shadow_report.py`). Read that before trusting a
 naive filter over the corpus. That hazard is about scoring native-vs-precompute
 AGREEMENT, which the review does not do - it renders what was offered - so it
 does not constrain the reader, but a future scoring pass over the same corpus
@@ -250,7 +294,7 @@ rule of its own), and `branch_review.js` additionally refuses to render when
 
 Follow the B1-B3 precedent exactly: every removal leaves an INVERTED guard
 behind rather than a hole, so reinstating the surface turns a test red
-(`OVERLAY_COMPLIANCE_PLAN.md:50-52`). Model on the existing
+(`OVERLAY_COMPLIANCE_PLAN.md` section 1b). Model on the existing
 `tests/test_cc_threat_cell_riot_compliance.py`.
 
 1. Producer: with a live-game state, assert each field in the section-3 table
@@ -310,8 +354,9 @@ blocker on the code.
 
 ## 9. Doc drift found while measuring
 
-`OVERLAY_COMPLIANCE_PLAN.md:162` records the operator product-name pick as
-"Reliquary". The rename that actually shipped (RM-189 Tiers 0+1, LEDGER
+RESOLVED (see Status). `OVERLAY_COMPLIANCE_PLAN.md` section 6b2 recorded the
+operator product-name pick as "Reliquary"; its section 6b2.9 now locks the name
+as Amberstone. The rename that actually shipped (RM-189 Tiers 0+1, LEDGER
 1238/1239) is **Amberstone**, appId `com.amberstone.shell`, repo
 `Remus3/Amberstone`. Section 6b2 is stale and should be corrected to match the
 shipped name so a future reader does not re-open a settled decision. Tier-0
