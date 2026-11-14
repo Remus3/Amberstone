@@ -41,7 +41,8 @@ Logging split:
   logs/ws/push.log     - /push connect/disconnect/broadcast fanout
 A non-empty ``RC_WS_LOG_DIR`` replaces logs/ws/ as the root of both files; it
 is read when a ``WSServer`` is constructed (RM-776: the test suite points it
-at tmp_path, so a child process a test starts leaves the live logs alone).
+at tmp_path, so a child process a test starts leaves the live logs alone) -
+every construction, not only a process's first (S144-T-1473).
 
 Usage (standalone test):
   python -m agents.agent2_backend.ws_server --host 127.0.0.1 --port 8891
@@ -216,18 +217,44 @@ def _log_root() -> Path:
     return Path(override) if override else _LOG_ROOT
 
 
+# Marks the one file handler _build_logger attached to a logger, so a re-root
+# replaces only that handler and never one some other code attached.
+_OWNED_HANDLER_ATTR = "_rc_ws_server_owned"
+
+
 def _build_logger(name: str, path: Path) -> logging.Logger:
+    """The named logger, writing to ``path`` through one owned file handler.
+
+    Runs on every ``WSServer`` construction, so the log root is the one read
+    THEN (S144-T-1473): an owned handler already on ``path`` is reused (no
+    duplicate rows), an owned handler on any other path is removed and
+    closed (its file handle released) and a new one is attached. Handlers
+    other code attached are left alone and never stand in for the file log.
+    The two names are process-global, so every live WSServer in a process
+    writes under the root of the latest construction.
+    """
     lg = logging.getLogger(name)
-    if lg.handlers:
-        return lg
+    target = os.path.normcase(os.path.abspath(path))
+    keep = None
+    for h in list(lg.handlers):
+        if not getattr(h, _OWNED_HANDLER_ATTR, False):
+            continue
+        if keep is None and os.path.normcase(h.baseFilename) == target:
+            keep = h
+            continue
+        lg.removeHandler(h)
+        h.close()
     lg.setLevel(logging.INFO)
+    lg.propagate = False
+    if keep is not None:
+        return lg
     path.parent.mkdir(parents=True, exist_ok=True)
     # RM-481: LF rows, not the stdlib handler's CRLF-on-Windows (RM-1708).
     from core.log_rotation import LFRotatingFileHandler
     h = LFRotatingFileHandler(path, maxBytes=3 * 1024 * 1024, backupCount=3, encoding="utf-8")
     h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    setattr(h, _OWNED_HANDLER_ATTR, True)
     lg.addHandler(h)
-    lg.propagate = False
     return lg
 
 
