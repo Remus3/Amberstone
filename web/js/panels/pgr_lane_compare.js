@@ -33,6 +33,14 @@ const MOUNT_ID = "pgr-lane-compare-mount";
 // games only (CLASSIC / Ranked / Draft / Normal).
 const _LANE_MODE_RE = /CLASSIC|SR|RANKED|DRAFT|NORMAL/i;
 
+// S144-U-459: the stored mode is read only as honest text (a trimmed
+// string, else ''), the same reader as last_match.js _modeText. String()
+// let a list ["Ranked Solo"] pass the gate as SR and a list ["ARAM"] or 5
+// hide the card, while _setPhases read the same junk as no mode recorded.
+function _textOf(v) {
+  return typeof v === "string" ? v.trim() : "";
+}
+
 function _isMock() {
   return !!(document.body && document.body.dataset.uiMock === "1");
 }
@@ -213,7 +221,7 @@ export function renderPgrLaneCompare(data) {
         return;
       }
       const m = payload.match;
-      const mode = m.mode || "";
+      const mode = _textOf(m.mode);
       // Mode gate: only SR-shape modes pair lanes.
       if (mode && !_LANE_MODE_RE.test(mode)) {
         mount.innerHTML = "";
@@ -259,4 +267,5 @@ export const __test = {
   _cardHtml,
   _fmtThousands,
   _LANE_MODE_RE,
+  _textOf,
 };

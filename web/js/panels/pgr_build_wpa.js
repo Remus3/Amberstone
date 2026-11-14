@@ -37,6 +37,12 @@ function _escHtml(s) {
   div.textContent = String(s == null ? '' : s);
   return div.innerHTML;
 }
+// S144-U-459: the stored champion is read only as honest text (a trimmed
+// string, else ''). String() painted 5 / true / [object Object] as a
+// champion, and a blank name a dangling " . ". Mirrors pgr_loadout.js.
+function _textOf(v) {
+  return typeof v === 'string' ? v.trim() : '';
+}
 function _ddragonVersion() {
   return (ITEMS && ITEMS.version) || DDRAGON_FALLBACK_VERSION;
 }
@@ -157,7 +163,7 @@ function _strH(match, itemById, skillByChamp) {
     (iid) => iid && !_SKIP_ITEM_IDS.has(iid),
   );
   if (!items.length && en.champion_id == null) return '';
-  const champ = (match && match.champion) || '';
+  const champ = _textOf(match && match.champion);
   const itemCells = items.map((iid) => _itemCellHtml(iid, itemById)).join('');
   const skillRow = en.champion_id != null
     ? _skillRowHtml(en.champion_id, skillByChamp) : '';
@@ -216,5 +222,6 @@ export const __test = {
   _itemCellHtml,
   _skillRowHtml,
   _strH,
+  _textOf,
   _SKIP_ITEM_IDS,
 };

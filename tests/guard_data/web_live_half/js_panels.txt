@@ -89,9 +89,9 @@ cad0aeff80bdbbe2df7d6a02a39540553593ec84f24c839270a687244df4a4be  web/js/panels/
 
 737f8b528d5fc01aa59c112492405325a0874676636c21f4731a9947c66e667d  web/js/panels/personal_context.js
 
-70d8b6a39413a2c2b0dc5861b04f3e247c2696a9cea4a682d9ed0c094281ecaf  web/js/panels/pgr_build_wpa.js
+2c66fd4a8a04ccfe4ab9ebeae848ca198082e728b1adc9dcf8bc493f26a12775  web/js/panels/pgr_build_wpa.js
 
-6520c5d44696e9a847ed11f71d731b3de2208c0da788f43e24154f36ec20a0aa  web/js/panels/pgr_lane_compare.js
+9a570ed381a4b4c5ef768370a43f22f830ba64c637f014f7e2992676a73dbbc8  web/js/panels/pgr_lane_compare.js
 
 82b16e532d6a33f7be4bd990807f0ab96727972dfccaab3885e26ea941709518  web/js/panels/pgr_loadout.js
 
