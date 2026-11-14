@@ -63,6 +63,11 @@ class _FakeClock:
     def time(self) -> float:
         return self.now
 
+    def monotonic(self) -> float:
+        # The cache ages on time.monotonic() since S144-R-33 (b); one fake
+        # clock drives both so advance() keeps its meaning.
+        return self.now
+
     def advance(self, seconds: float) -> None:
         self.now += seconds
 

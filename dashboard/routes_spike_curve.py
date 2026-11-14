@@ -384,7 +384,9 @@ def _build_champ_curve(slug: str, archetype: str, mode: str) -> tuple[float, ...
     cache_key = _champ_curve_cache_key(slug, archetype, mode)
     snapshot = _load_snapshot()
     tag = _snapshot_tag(snapshot)
-    now = time.time()
+    # Monotonic (S144-R-33 (b)): a wall-clock step must neither pin nor
+    # flush a 24 h entry; the stamp never leaves the process.
+    now = time.monotonic()
     with _CHAMP_CURVE_LOCK:
         cached = _CHAMP_CURVE_CACHE.get(cache_key)
         if (cached and (now - cached[0]) < _CHAMP_CURVE_TTL_S
@@ -553,7 +555,8 @@ def _response_cache_key(ally_ids: list[int], enemy_ids: list[int], mode: str) ->
 def _response_cache_put(key: str, now: float, payload: dict, tag: object) -> None:
     """Store ``payload`` under ``key``, then bound the cache (S144-R-32 (b1),
     the RM-1329 discipline): drop every expired entry, and past
-    ``_CACHE_MAX`` drop the oldest."""
+    ``_CACHE_MAX`` drop the oldest. ``now`` is a ``time.monotonic()`` reading
+    (S144-R-33 (b)), the clock every stamp in this cache is aged on."""
     with _RESPONSE_LOCK:
         _RESPONSE_CACHE[key] = (now, payload, tag)
         for k in [k for k, (ts, _p, _t) in _RESPONSE_CACHE.items()
@@ -633,7 +636,7 @@ def _serve_spike_curve(h) -> None:
         # dict copy + freshen-timestamp - 100x faster than re-running
         # the 10 champ curves.
         cache_key = _response_cache_key(ally_ids, enemy_ids, mode)
-        now = time.time()
+        now = time.monotonic()  # S144-R-33 (b): ages the cache; t0 times the reply
         with _RESPONSE_LOCK:
             cached = _RESPONSE_CACHE.get(cache_key)
             if (cached and (now - cached[0]) < _RESPONSE_TTL_S

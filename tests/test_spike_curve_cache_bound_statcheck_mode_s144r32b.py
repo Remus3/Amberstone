@@ -121,7 +121,7 @@ def test_spike_curve_cache_never_exceeds_cap_and_keeps_newest(spike) -> None:
 
 
 def test_spike_curve_write_drops_expired_and_keeps_fresh(spike) -> None:
-    now = time.time()
+    now = time.monotonic()  # the cache ages on the monotonic clock (S144-R-33 (b))
     rsc._RESPONSE_CACHE["stale"] = (
         now - rsc._RESPONSE_TTL_S - 5.0, {"ok": True}, _TAG)
     rsc._RESPONSE_CACHE["fresh"] = (now - 1.0, {"ok": True}, _TAG)

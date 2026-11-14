@@ -143,7 +143,9 @@ def _serve_home_summary(h) -> None:
     route = "api/home/summary"
     try:
         mode = _parse_home_mode(h.path)
-        now = time.time()
+        # Monotonic (S144-R-33 (b)): the stamp never leaves the process, and
+        # a wall-clock step must neither pin nor flush the cache.
+        now = time.monotonic()
         with _CACHE_LOCK:
             cached = _CACHE.get(mode)
         if cached and (now - cached[0]) < _CACHE_TTL_S:
