@@ -39,7 +39,10 @@ retired - read before touching Lane A precompute or re-running its flip gate),
 trusting or regenerating any `laning_scenarios_*.json`).
 TFT: **018** (the TFT engine is separate from DS - read before putting any TFT
 logic in `agents/daemon_slayer/`).
-Data policy: **006** (Riot key), **009** (replay cleanroom). Frontend: **008**
+Data policy: **006** (Riot key), **009** (replay cleanroom), **016** (local match
+recording through OBS - read before touching the recording opt-in, ownership scope or
+retention). Git hooks: **017** (hooks run the committing checkout's own gate tools - read
+before changing how a hook resolves a tool). Frontend: **008**
 (asset hash). Test guards: **015** (repo-root enumeration - read before writing
 or converting any guard that sweeps the whole tree). Retired: **004** -> **012**
 (bridge).
