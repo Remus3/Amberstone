@@ -6,6 +6,37 @@ before it is built on. Nothing in this document is inferred from documentation.
 
 Companion: `docs/REPLAY_FRAME_ANALYSIS_SPEC.md` (acquisition + Layer-1/Layer-2).
 
+## Status (S144-P-943, read against the tree 2026-11-14)
+
+This page is a dated measurement record (2026-07-26, sections 4b-2 to 4b-4 and
+the survivorship sign correction 2026-07-28), not a build checklist, and it is
+pinned against the tree by `tests/test_replay_t2_parse_criteria_doc_claims_s144p943.py`.
+Read it with these four limits:
+
+- **Only part of section 5 is built.** The T2 criteria that run are the eleven
+  in the `CRITERIA` table of `core/event_patterns.py` (`death_cost`,
+  `shutdowns_given`, `early_deaths`, `solo_deaths`, `objective_participation`,
+  `kill_participation`, `plate_share`, `skill_order`, `skill_point_latency`,
+  `item_order`, `gold_deficit_profile`), mined by `tools/mine_event_patterns.py`
+  into the tracked summary `data/event_pattern_rates.json`. Every other
+  per-role row (the T3 rows, the roam, gank and peel rows) has no code, and
+  the BLOCKED rows in section 9.4 stay blocked.
+- **The `Finding` shape in section 6 is wider than the code.** The dataclass in
+  `core/event_patterns.py` carries `criterion`, `participant_id`, `role`,
+  `t_ms`, `magnitude_gold`, `value`, `detail`, `tier` and `source`. It has no
+  `sample_age_s` and no `confidence` field, so the rule that every Finding
+  carries its sampling error is met only through `tier` and `source`.
+- **Line cites were replaced by symbols.** The page used to cite
+  `core/event_patterns.py` and `tools/mine_event_patterns.py` by line; all four
+  had moved, so they now name the function or statement. The "REFUTED" verdict
+  on `objective_participation` is a not-promotable decision, not the miner's
+  holdout column: the shipped summary reads CONFIRMED for BOT and MID. It was
+  cited as LEDGER 1064, which records a different item; the entry that carries
+  it is LEDGER 1091.
+- **Counts and corpus sizes are dated.** The 25-minute event counts, the 3005
+  timelines and the per-role tables are what was measured on the stated day.
+  The tracked summary is re-derived by `tests/test_survivorship_deflates_separation.py`.
+
 ---
 
 ## 1. The measured substrate
@@ -65,7 +96,7 @@ Per-event payloads, verified:
     kills (12.44 pct) list at least one assistant whose participant id sits on
     the opposite side from `killerTeamId`. Reading the array as "my team
     helped" without filtering by team over-credits by about an eighth.
-    `core/event_patterns.py:143` `objective_participation` is safe only
+    `core/event_patterns.objective_participation` is safe only
     because it filters `killerTeamId == team` FIRST and then tests one fixed
     `pid`; a team-level assist count built the obvious way is not.
   - **`monsterSubType` is DRAGON-only.** Present on 10833 of 10833 `DRAGON`
@@ -328,7 +359,8 @@ That is backwards. Taking the loss mean over survivors DEFLATES the
 separation.** The direction follows from the mechanism plus one line of
 arithmetic, so it is worth writing out rather than asserting.
 
-The mechanism is `core/event_patterns.py:160` - `if not took: return []`. A
+The mechanism is the `if not took: return []` guard in
+`core/event_patterns.objective_participation`. A
 player whose team killed zero elite monsters emits no row at all, so the
 dropped rows are not a random slice of the loss side: they are exactly the
 players who participated in nothing. Their natural value is 0 - you cannot
@@ -349,8 +381,9 @@ imputed mean is `mean * n / 2094` on each side:
 > An earlier pass this same day produced larger factors (BOT 1.51x, MID 1.81x,
 > TOP 1.62x, SUPPORT 2.23x) by subtracting `absent_win` / `absent_loss` from
 > `n_win` / `n_loss`. Those are **two different populations**:
-> `absent_*` is counted over the WHOLE corpus (`tools/mine_event_patterns.py:296`)
-> while `n_*` is the TRAIN SPLIT (`:311`), so `1813 - 422` is not a quantity.
+> `absent_*` is counted over the WHOLE corpus (the `absences` tally in
+> `tools/mine_event_patterns.py`) while `n_*` is the TRAIN SPLIT (the `verdict`
+> call on `splits["train"]` there), so `1813 - 422` is not a quantity.
 > The table above uses the train population of 2094 per side, which is what
 > every criterion reporting `absent 0/0` shows, and is the correct convention.
 > **The conclusion is identical under either arithmetic - which is precisely
@@ -368,8 +401,9 @@ imputed mean is `mean * n / 2094` on each side:
 Every role deflates and JUNGLE inverts outright - it reads NO SEPARATION only
 because the exclusion is doing the work. Note the unit trap when reproducing
 this: `n_win`/`n_loss` in that file are TRAIN-split counts
-(`tools/mine_event_patterns.py:311`) while `absent_win`/`absent_loss` are
-counted over the WHOLE corpus (`:296`), so `absent_loss 422` must not be
+(the `verdict` call on `splits["train"]` in `tools/mine_event_patterns.py`)
+while `absent_win`/`absent_loss` are counted over the WHOLE corpus (its
+`absences` tally), so `absent_loss 422` must not be
 subtracted from `n_loss 1813` directly. Use the 2094 train population instead.
 The direction is the same either way; only the magnitudes move.
 
@@ -379,7 +413,7 @@ in the row's FAVOUR - the honest reading is that `objective_participation`
 separates somewhat better than the table shows and is still not worth
 promoting. Two reasons stand on their own:
 
-1. `objective_participation` is REFUTED (LEDGER 1064). That verdict was not
+1. `objective_participation` is REFUTED (LEDGER 1091). That verdict was not
    reached on the strength of this delta and does not move with it. Do not
    re-promote it.
 2. The structural defect is unchanged: a criterion that vanishes on teams that

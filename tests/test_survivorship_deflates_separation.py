@@ -5,8 +5,8 @@ BACKWARDS until 2026-07-28. It claimed that taking the loss mean over survivors
 would INFLATE the `objective_participation` rows, and used that to justify the
 "not promotable" call. The arithmetic runs the other way.
 
-`core/event_patterns.py:160` drops a player whose team took zero elite monsters
-(`if not took: return []`). The natural value for those players is 0 - you
+`core.event_patterns.objective_participation` drops a player whose team took zero
+elite monsters (`if not took: return []`). The natural value for those players is 0 - you
 cannot participate in a share of nothing - and 0 is the minimum of the range.
 Deleting minimum-valued rows RAISES the mean of the side they came from. They
 come overwhelmingly from the loss side, so the loss mean is held UP, and
