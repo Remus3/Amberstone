@@ -42,7 +42,7 @@
 // hand-back to the icon, or the next hover. Pin:
 // tests/snapshot_panels/test_item_tooltip_under_ring.py.
 
-import { ITEM_DETAILS, parseItemTooltip } from "./items_index.js";
+import { ITEM_DETAILS, ensureItemDict, parseItemTooltip } from "./items_index.js";
 import { isLayerOpen, onLayerOpen, registerEscapeLayer } from "./escape_layers.js";
 
 const SHOW_DELAY = 350;   // ms after the cursor settles on an icon (300-500 band)
@@ -212,6 +212,9 @@ function _arm(anchorEl, itemId, itemName) {
   _ensureTip();  // S144-U-365: the Escape listener is live while a show is pending
   _clearTimers();
   _owner = anchorEl;
+  // S144-U-446: a failed items dictionary is asked again (after its
+  // back-off) on the next arm, so the card regains its stats and passive.
+  if (!ITEM_DETAILS.ready) ensureItemDict();
   _showT = setTimeout(() => {
     _showT = 0;
     // The icon left the DOM mid-wait, or another icon took the card.

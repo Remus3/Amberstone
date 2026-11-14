@@ -178,30 +178,132 @@ export function _resolveSpell(name) {
 // (/api/dictionary/items) carries `from` (the recipe components), which
 // lol_descriptions.js strips. force-cache makes a 2nd hit a cache read, not a
 // network round-trip. Fail-soft - no recipes -> componentProgress returns 0/0.
-(async () => {
-  try {
-    const r = await fetch("/api/dictionary/items", { cache: "force-cache" });
-    if (!r.ok) return;
-    const j = await r.json();
-    const items = j.data || j;
-    for (const [id, it] of Object.entries(items)) {
-      if (!it || typeof it !== "object") continue;
-      ITEM_RECIPES.byId[String(id)] = {
-        from: Array.isArray(it.from) ? it.from.map(String) : [],
-        gold: (it.gold && it.gold.total) || 0,
-      };
-      // WP-D1: stash the name + raw description for the hover tooltip (parsed
-      // lazily on hover by parseItemTooltip, so the upfront pass stays cheap).
-      ITEM_DETAILS.byId[String(id)] = {
-        name: it.name || "",
-        description: it.description || "",
-      };
+//
+// S144-U-446: a GOOD dictionary is kept for the page's life. A failed one
+// (non-2xx - the route answers 404 / 500 on a missing or unreadable file -,
+// a network error or a synchronous fetch throw, a body that is not JSON or
+// not the route's shape, a body that indexes no item, or no answer after
+// _ITEM_DICT_TIMEOUT_MS, aborted) is NOT kept: readers (componentProgress,
+// the overlay item card, next-buy) call ensureItemDict, which does not
+// re-request inside _ITEM_DICT_FAIL_TTL_MS and asks again after it. The load
+// used to run once at module load, so a failed one was never asked again
+// until a page reload (no recipe pip, no hover-card stats), a wrong-shaped
+// body was kept as an empty ready dictionary, and a request that never
+// answered stayed open forever. Calls while a request is open share it; only
+// the request the slot still names may settle it; rc:recipes-ready fires
+// only when the dictionary lands. Same contract and figures as
+// lol_descriptions.js (S144-U-445).
+const _ITEM_DICT_URL = "/api/dictionary/items";
+const _ITEM_DICT_FAIL_TTL_MS = 30 * 1000;
+const _ITEM_DICT_TIMEOUT_MS = 15 * 1000;
+const _itemDict = { req: null, failedAt: null };
+
+function _isPlainObject(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+// DDragon item.json: {..., data: {id: item}}. A body with no "data" key is
+// read as the table itself (the old reader did the same). Null when the body
+// is not that shape or indexes no item; a row that is not an object is
+// skipped.
+function _parseItemDict(j) {
+  if (!_isPlainObject(j)) return null;
+  const data = Object.prototype.hasOwnProperty.call(j, "data") ? j.data : j;
+  if (!_isPlainObject(data)) return null;
+  const recipes = {};
+  const details = {};
+  let n = 0;
+  for (const [id, it] of Object.entries(data)) {
+    if (!_isPlainObject(it)) continue;
+    recipes[String(id)] = {
+      from: Array.isArray(it.from) ? it.from.map(String) : [],
+      gold: (it.gold && it.gold.total) || 0,
+    };
+    // WP-D1: stash the name + raw description for the hover tooltip (parsed
+    // lazily on hover by parseItemTooltip, so the upfront pass stays cheap).
+    details[String(id)] = {
+      name: it.name || "",
+      description: it.description || "",
+    };
+    n += 1;
+  }
+  return n ? { recipes, details } : null;
+}
+
+// Load (or re-ask for) the items dictionary behind ITEM_RECIPES and
+// ITEM_DETAILS. Resolves true once it has landed, false while it is failed or
+// backing off. Never rejects.
+export function ensureItemDict() {
+  if (ITEM_RECIPES.ready && ITEM_DETAILS.ready) return Promise.resolve(true);
+  if (_itemDict.req) return _itemDict.req.promise;
+  if (typeof _itemDict.failedAt === "number"
+      && (Date.now() - _itemDict.failedAt) < _ITEM_DICT_FAIL_TTL_MS) {
+    return Promise.resolve(false);
+  }
+  const ctl = (typeof AbortController === "function") ? new AbortController() : null;
+  let done = null;
+  const req = { timer: null, promise: new Promise((r) => { done = r; }) };
+  _itemDict.req = req;
+  // Once, for the request the slot still names.
+  const settle = (parsed) => {
+    if (_itemDict.req !== req) return;
+    _itemDict.req = null;
+    if (req.timer !== null) {
+      clearTimeout(req.timer);
+      req.timer = null;
     }
-    ITEM_RECIPES.ready = true;
-    ITEM_DETAILS.ready = true;
-    document.dispatchEvent(new CustomEvent("rc:recipes-ready"));
-  } catch (_) {}
-})();
+    if (parsed) {
+      ITEM_RECIPES.byId = parsed.recipes;
+      ITEM_DETAILS.byId = parsed.details;
+      ITEM_RECIPES.ready = true;
+      ITEM_DETAILS.ready = true;
+      _itemDict.failedAt = null;
+    } else {
+      _itemDict.failedAt = Date.now();
+    }
+    done(!!parsed);
+    if (parsed && typeof document !== "undefined" && document
+        && typeof document.dispatchEvent === "function"
+        && typeof CustomEvent === "function") {
+      document.dispatchEvent(new CustomEvent("rc:recipes-ready"));
+    }
+  };
+  req.timer = setTimeout(() => {
+    req.timer = null;
+    if (_itemDict.req !== req) return;
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _ITEM_DICT_TIMEOUT_MS);
+  // A pending timeout must not hold a node test process open.
+  if (req.timer && typeof req.timer.unref === "function") req.timer.unref();
+  // Errors are served no-store (dashboard/_handler.py _send), so a
+  // force-cache retry still reaches the route.
+  const opts = { cache: "force-cache" };
+  if (ctl) opts.signal = ctl.signal;
+  let sent;
+  try {
+    sent = fetch(_ITEM_DICT_URL, opts);
+  } catch (err) {
+    sent = Promise.reject(err);
+  }
+  Promise.resolve(sent)
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((j) => {
+      let parsed = null;
+      try { parsed = _parseItemDict(j); } catch (_) { parsed = null; }
+      settle(parsed);
+    }, () => settle(null))
+    .catch(() => settle(null));
+  return req.promise;
+}
+
+ensureItemDict();
+
+// Test seam (web/js/lib/items_index_dict.test.mjs).
+export const __itemDictTest = {
+  FAIL_TTL_MS: _ITEM_DICT_FAIL_TTL_MS,
+  TIMEOUT_MS: _ITEM_DICT_TIMEOUT_MS,
+};
 
 // Pure: how many of targetId's DIRECT recipe components are in ownedSet, and the
 // total component count. Drives the partial-component pip (owned/total) + the
@@ -210,6 +312,8 @@ export function _resolveSpell(name) {
 // (no pip/ring). ownedSet carries id strings (+ lowercased names); recipe `from`
 // are numeric id strings, so the id half matches.
 export function componentProgress(targetId, ownedSet) {
+  // S144-U-446: a failed dictionary is asked again (after its back-off).
+  if (!ITEM_RECIPES.ready) ensureItemDict();
   const e = ITEM_RECIPES.byId[String(targetId)];
   const from = (e && e.from) || [];
   if (!from.length) return { owned: 0, total: 0 };

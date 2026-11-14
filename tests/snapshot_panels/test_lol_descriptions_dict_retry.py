@@ -42,6 +42,30 @@ _ITEMS = json.dumps({"type": "item", "data": {
         "gold": {"total": 1000}}
     for i in _IDS}})
 
+# web/js/lib/items_index.js asks for the same route, and since S144-U-446 it
+# asks again (after its own back-off) from its readers, one of which, the
+# active-match build module, the ui_mock page renders on every state tick even
+# while the Post Game Review is the view. So requests are counted by the
+# module that made them: the fetch caller's frame in the call stack.
+_COUNT_CALLERS = """(() => {
+  const real = window.fetch.bind(window);
+  window.__dictItemCallers = [];
+  window.fetch = function (url, opts) {
+    if (String(url).includes('/api/dictionary/items')) {
+      const lines = String(new Error().stack || '').split(String.fromCharCode(10));
+      window.__dictItemCallers.push(lines[2] || '');
+    }
+    return real(url, opts);
+  };
+})();"""
+
+
+def _calls(page, module):
+    return page.evaluate(
+        "(m) => (window.__dictItemCallers || [])"
+        ".filter((s) => s.includes(m)).length", module)
+
+
 # Read the Post Game Review's team-composition item icons (last_match.js
 # _itemImgTag, the 10-player rows; they sit in a tab panel, so they are read
 # from the DOM, visible or not) and how many carry a rich tooltip.
@@ -81,6 +105,7 @@ def test_lol_descriptions_retries_a_failed_items_dictionary(mock_server,
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(_COUNT_CALLERS)
     errors: list[str] = []
     hits = {"items": 0}
     current = {"items": "fail"}
@@ -107,16 +132,13 @@ def test_lol_descriptions_retries_a_failed_items_dictionary(mock_server,
             timeout=10_000)
         page.wait_for_timeout(500)
         failed = page.evaluate(_READ)
-        # web/js/lib/items_index.js makes its own one-shot module-load fetch
-        # of the same route (filed S144-U-446), so this count is not only
-        # lol_descriptions.js's; items_index never asks again, so every delta
-        # below is lol_descriptions.js's own.
-        hits_after_fail = hits["items"]
+        # Requests made by lol_descriptions.js only (_COUNT_CALLERS).
+        hits_after_fail = _calls(page, "lol_descriptions.js")
 
         # Inside the back-off: five lookups, no new request.
         page.evaluate(_LOOKUP, [5, 0])
         backoff = page.evaluate(_READ)
-        hits_in_backoff = hits["items"]
+        hits_in_backoff = _calls(page, "lol_descriptions.js")
 
         # After the back-off: the route answers, the panel repaints with the
         # rich tooltips.
@@ -124,11 +146,11 @@ def test_lol_descriptions_retries_a_failed_items_dictionary(mock_server,
         page.evaluate(_LOOKUP, [1, _FAIL_TTL_MS + 1000])
         page.wait_for_timeout(300)
         landed = page.evaluate(_READ)
-        hits_after_retry = hits["items"]
+        hits_after_retry = _calls(page, "lol_descriptions.js")
 
         # Kept: later lookups do not ask again.
         page.evaluate(_LOOKUP, [3, 10 * _FAIL_TTL_MS])
-        hits_kept = hits["items"]
+        hits_kept = _calls(page, "lol_descriptions.js")
     finally:
         page.close()
         ctx.close()

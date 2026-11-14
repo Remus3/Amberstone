@@ -21,7 +21,7 @@ c8606a2e64f09eae7464ae5e6b751a1bf26ab96bae892ac4f1701135585e7490  web/js/lib/hel
 
 30f2d9a22fd441c608c990c1cb0d5abe94c112b0ea57c206de5fed0afa92321a  web/js/lib/item_value.js
 
-78f3d7feb8034be6d60f10396d6ca36fa665b0f9f1edcfc9e4835b415ad202ee  web/js/lib/items_index.js
+027a9ddfbebcef6e2e71cfc245373080ddd1df6aae883d3b1bce5c4c598a7d6b  web/js/lib/items_index.js
 
 cd3f9ac11eb481a94a6e8ac321ca365799e465484315e37c5caa452c53c17588  web/js/lib/live_directive_gate.js
 
@@ -47,7 +47,7 @@ b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/ove
 
 90d689b33fb473d8847a1616253a8b3d8e0733b7310b4f64ec91bb14e43c95f8  web/js/lib/overlay_tft.js
 
-231154b7179449fc353f1997e45d46fd75d1fb9b925bf179a745510e3135f2c4  web/js/lib/overlay_tooltip.js
+e1309c2bf97ff0c72ab2d79dc2cd39d968acc355734de95ce8a3bc87cd5e7079  web/js/lib/overlay_tooltip.js
 
 861f0c4213da0bd03046ad8fa6ad8b2cf4ca93d92e1d3d2da8267918101acafc  web/js/lib/scorer_units.js
 

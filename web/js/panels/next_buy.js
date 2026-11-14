@@ -15,9 +15,10 @@
 // Discipline mirrors objective_gauges.js / patch_impact.js: pure ESM, ASCII
 // only, sig-dedup so an unchanged tick skips the DOM write, no DOM writes
 // outside renderNextBuy(), self-gates on body[data-shell="overlay"] (a cheap
-// no-op on the 1920 dashboard). No fetch: every input rides /api/state.
+// no-op on the 1920 dashboard). No fetch of its own: every input rides
+// /api/state or an items_index.js table.
 
-import { ITEM_COSTS, ITEM_RECIPES, _resolveItemId } from '../lib/items_index.js';
+import { ITEM_COSTS, ITEM_RECIPES, _resolveItemId, ensureItemDict } from '../lib/items_index.js';
 import { computeNextBuy } from '../lib/next_buy_model.js';
 
 function _esc(s) {
@@ -71,6 +72,9 @@ function _wireDictReady() {
   const again = () => { _sig = null; renderNextBuy(_lastEnv); };
   document.addEventListener("rc:items-ready", again);
   document.addEventListener("rc:item-costs-ready", again);
+  // S144-U-446: the recipe table (component credit) lands async too, and a
+  // failed one is asked again from renderNextBuy after its back-off.
+  document.addEventListener("rc:recipes-ready", again);
 }
 
 // env = { liveclient } - threaded by main.js at both the ui_mock and live
@@ -84,6 +88,9 @@ export function renderNextBuy(env) {
     mount.hidden = true;
     return;
   }
+  // S144-U-446: on the overlay, where the widget paints, a failed recipe
+  // table is asked again after its back-off.
+  if (!ITEM_RECIPES.ready) ensureItemDict();
   const e = env && typeof env === "object" ? env : {};
   const model = computeNextBuy(e.liveclient, {
     costs: ITEM_COSTS,
