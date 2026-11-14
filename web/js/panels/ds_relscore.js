@@ -51,6 +51,20 @@ const _DSR_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 const _DSR_FAIL_TTL_MS = 30 * 1000;
 const _DSR_TIMEOUT_MS = 15 * 1000;
 
+// S144-U-443: who a settled request repaints. The in-flight slot used to
+// keep only the onLand of the FIRST caller for a key, so a second card
+// asking for the same key while it was open was never repainted when it
+// landed; and renderDsRelscore handed in a closure over the cs of the
+// render that STARTED the request. The owned items are part of the cache
+// key, so an answer (or a failure) for the build the player held before
+// buying an item, landing after the current build's answer, repainted the
+// card with that older build's rows (or "not available") over the current
+// ones. Now every distinct onLand handed in while a key is open is called
+// once on settle (a throwing one cannot skip the rest), and each card hands
+// in one stable repaint that reads its LATEST cs (card -> { cs, repaint }).
+// Same shape as fetchDsKnobs (S144-U-438).
+let _dsrHosts = new WeakMap();
+
 // queue_id -> DS mode (mirrors ds_knobs.js _DSK_MODE_MAP).
 const _DSR_MODE_MAP = {
   450: "ARAM", 920: "ARAM", 2400: "ARAM",
@@ -89,10 +103,18 @@ export function fetchDsRelscore(champ, mode, items, level, onLand) {
   const failedAt = _DSR_FAIL[key];
   const backingOff = typeof failedAt === "number"
                      && (now - failedAt) < _DSR_FAIL_TTL_MS;
-  if (fresh || backingOff || _DSR_INFLIGHT[key]) return;
+  const open = _DSR_INFLIGHT[key];
+  if (open) {
+    if (typeof onLand === "function" && !open.onLands.includes(onLand)) {
+      open.onLands.push(onLand);
+    }
+    return;
+  }
+  if (fresh || backingOff) return;
   const ctl = (typeof AbortController === "function")
     ? new AbortController() : null;
-  const req = { timer: null };
+  const req = { timer: null, onLands: [] };
+  if (typeof onLand === "function") req.onLands.push(onLand);
   _DSR_INFLIGHT[key] = req;
   // True once, for the request the in-flight slot still names.
   const settle = (data) => {
@@ -111,7 +133,17 @@ export function fetchDsRelscore(champ, mode, items, level, onLand) {
       // inputs, so its rows stay honest) and backs off.
       _DSR_FAIL[key] = Date.now();
     }
-    if (typeof onLand === "function") onLand();
+    // Every caller that asked while this request was open, once each; the
+    // first throw is re-raised only after the rest have repainted.
+    let thrown = null;
+    for (const fn of req.onLands) {
+      try {
+        fn();
+      } catch (e) {
+        if (thrown === null) thrown = e;
+      }
+    }
+    if (thrown !== null) throw thrown;
   };
   req.timer = setTimeout(() => {
     req.timer = null;
@@ -333,6 +365,15 @@ function _shellHtml(champ) {
 export function renderDsRelscore(blockEl, cs) {
   if (!blockEl) return;
   cs = cs || {};
+  // S144-U-443: remember this card's latest cs; its one repaint reads it.
+  let hostRec = _dsrHosts.get(blockEl);
+  if (!hostRec) {
+    const rec = { cs, repaint: null };
+    rec.repaint = () => renderDsRelscore(blockEl, rec.cs);
+    _dsrHosts.set(blockEl, rec);
+    hostRec = rec;
+  }
+  hostRec.cs = cs;
   const myId = (cs.my_champion | 0);
   if (myId <= 0) {
     blockEl.hidden = true;
@@ -349,9 +390,9 @@ export function renderDsRelscore(blockEl, cs) {
   const items = (cs.my_owned_items || cs.owned_items || [])
     .map((x) => String(x)).filter(Boolean);
 
-  // Kick a fetch; re-render on land.
-  fetchDsRelscore(champ, mode, items, _DSR_LEVEL,
-    () => renderDsRelscore(blockEl, cs));
+  // Kick a fetch; re-render on land off this card's latest cs
+  // (S144-U-443), never the cs that started the request.
+  fetchDsRelscore(champ, mode, items, _DSR_LEVEL, hostRec.repaint);
   const payload = getCachedDsRelscore(champ, mode, items, _DSR_LEVEL);
   const failed = payload == null
     && _failedDsRelscore(champ, mode, items, _DSR_LEVEL);
@@ -387,6 +428,7 @@ export function _resetDsRelscore() {
   for (const k of Object.keys(_DSR_TS))       delete _DSR_TS[k];
   for (const k of Object.keys(_DSR_FAIL))     delete _DSR_FAIL[k];
   for (const k of Object.keys(_DSR_SIG))      delete _DSR_SIG[k];
+  _dsrHosts = new WeakMap();
 }
 
 export const __test = {
