@@ -324,11 +324,81 @@ function _focusSel(mount) {
 }
 
 function _swap(mount, html) {
+  if (_swapKeepingControls(mount, html)) return;
   const sel = _focusSel(mount);
   mount.innerHTML = html;
   _wire(mount);
   const el = sel ? mount.querySelector(sel) : null;
   if (el) el.focus({ preventScroll: true });
+}
+
+// S144-U-409: the champion input applies a typed name on 'change', which
+// fires on blur, i.e. INSIDE the browser's focus move. When that filter was
+// cached, the repaint ran there and replaced the very controls focus was
+// moving between, so Tab / Shift+Tab out of the input landed on <body>, and
+// a mousedown on ALL lost its click (its button was gone by mouseup). So a
+// repaint with controls already on screen never replaces them: the mode tabs
+// and the champion picker are updated IN PLACE (same nodes, same listeners,
+// focus and pointer state untouched); only the chip and the tabpanel after
+// the head are rebuilt. false = no head yet (first paint): caller swaps.
+function _swapKeepingControls(mount, html) {
+  const head = mount.querySelector(':scope > .dw-head');
+  const bar = head && head.querySelector(':scope > .dw-modes');
+  const pick = head && head.querySelector(':scope > .dw-champ');
+  if (!bar || !pick) return false;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  // (':scope' matches nothing in a DocumentFragment, so walk its children.)
+  const nhead = Array.from(tpl.content.children)
+    .find((c) => c.classList.contains('dw-head'));
+  const nbar = nhead && nhead.querySelector(':scope > .dw-modes');
+  const npick = nhead && nhead.querySelector(':scope > .dw-champ');
+  if (!nbar || !npick || !_syncModes(bar, nbar)) return false;
+  _syncPicker(pick, npick);
+  for (const c of head.querySelectorAll(':scope > .dw-chip')) c.remove();
+  for (const c of nhead.querySelectorAll(':scope > .dw-chip')) head.appendChild(c);
+  while (head.nextSibling) head.nextSibling.remove();
+  nhead.remove();
+  mount.appendChild(tpl.content);
+  return true;
+}
+
+// Copy the selection state of each rebuilt mode tab onto its live twin.
+// false when the two bars do not hold the same tabs (caller swaps whole).
+function _syncModes(bar, nbar) {
+  const live = Array.from(bar.querySelectorAll('.dw-mode-btn'));
+  const neu = Array.from(nbar.querySelectorAll('.dw-mode-btn'));
+  const ids = (bs) => bs.map((b) => b.id).join('|');
+  if (!live.length || ids(live) !== ids(neu)) return false;
+  live.forEach((b, i) => {
+    const n = neu[i];
+    b.className = n.className;
+    b.tabIndex = n.tabIndex;
+    b.setAttribute('aria-selected', n.getAttribute('aria-selected'));
+  });
+  return true;
+}
+
+function _normName(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+// The live picker takes the rebuilt one's filtered state, value and options.
+// The value is never overwritten while the user is in the input, except to
+// spell the same name canonically ("ahri" + Enter -> "Ahri", as the old full
+// rebuild did), so a fetch landing mid-typing never eats keystrokes.
+function _syncPicker(pick, npick) {
+  pick.className = npick.className;
+  const inp = pick.querySelector('.dw-champ-input');
+  const ninp = npick.querySelector('.dw-champ-input');
+  if (inp && ninp && inp.value !== ninp.value &&
+      (document.activeElement !== inp ||
+       _normName(inp.value) === _normName(ninp.value))) {
+    inp.value = ninp.value;
+  }
+  const dl = pick.querySelector('datalist');
+  const ndl = npick.querySelector('datalist');
+  if (dl && ndl && dl.innerHTML !== ndl.innerHTML) dl.innerHTML = ndl.innerHTML;
 }
 
 function _setChamp(id, slug) {
