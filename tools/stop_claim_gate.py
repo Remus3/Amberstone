@@ -4619,6 +4619,50 @@ def _launcher_head_script(words, extra):
     return None
 
 
+# S144-Q-276: whether _bare keeps a statement's trailing `}` that closes a
+# `${` opened in it (`F=-n; git -C <rc> commit ${F}`). True keeps it; False
+# never (the strip before S144-Q-276, which ate it, so `${F` expanded to
+# nothing); while _bypass_targets computes the answer before S144-Q-276 it
+# holds a list instead: the old strip is returned, and "brace" is appended
+# when the two strips differ, so the walk with it runs only for a command
+# that has one.
+_BRACE_KEEP = contextvars.ContextVar("stop_claim_gate_brace_keep",
+                                     default=True)
+
+
+def _bare(statement):
+    """STATEMENT stripped of whitespace, its leading `(` / `{` group
+    openers and its trailing `)` / `}` closers, as _has_bypass_walk and
+    _placed_reading read it. S144-Q-276: a trailing `}` that closes a `${`
+    opened in STATEMENT is a parameter reference's, not a group's, so the
+    strip stops there (as _BRACE_KEEP says)."""
+    old = statement.strip().lstrip("({").rstrip(")}").strip()
+    mode = _BRACE_KEEP.get()
+    if mode is False:
+        return old
+    text = statement.strip().lstrip("({")
+    opens, closes = 0, set()
+    i = 0
+    while i < len(text):
+        if text.startswith("${", i):
+            opens += 1
+            i += 2
+            continue
+        if text[i] == "}" and opens:
+            opens -= 1
+            closes.add(i)
+        i += 1
+    end = len(text)
+    while end and text[end - 1] in ")}" and end - 1 not in closes:
+        end -= 1
+    new = text[:end].strip()
+    if isinstance(mode, list):
+        if new != old:
+            mode.append("brace")
+        return old
+    return new
+
+
 def _statements(raw):
     """RAW split at statement breaks outside quotes."""
     masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), raw)
@@ -4972,11 +5016,13 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     later = _LATER_ASSIGN.get()
     held = _HELD_WORDS.get()
     wrapped = _WRAPPED_HELD.get()
+    brace = _BRACE_KEEP.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            mode if isinstance(mode, bool) else "recording",
            later if isinstance(later, bool) else "recording",
            held if isinstance(held, bool) else "recording",
-           wrapped if isinstance(wrapped, bool) else "recording")
+           wrapped if isinstance(wrapped, bool) else "recording",
+           brace if isinstance(brace, bool) else "recording")
     if key not in memo:
         memo[key] = _has_bypass_walk(command, depth, extra, expand, late,
                                      seed)
@@ -5001,7 +5047,7 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
     for text in _readings(command, extra, top=depth == 0):
         variables = dict(seed)
         for statement in _statements(text):
-            bare = statement.strip().lstrip("({").rstrip(")}").strip()
+            bare = _bare(statement)
             words = _tokens(bare)
             if parsed and _raw_words_bypass(statement, words, depth, extra, expand,
                                             late):
@@ -5364,7 +5410,7 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     changes what the first-word walk places."""
     targets = []
     for text in _statements(raw):
-        statement = text.strip().lstrip("({").rstrip(")}").strip()
+        statement = _bare(text)
         if not statement:
             continue
         words = _tokens(_expand(statement, variables))
@@ -5552,8 +5598,34 @@ def _bypass_targets(command, cwd):
     S144-Q-275: the same one layer further out for a held git command
     run behind wrappers (_WRAPPED_HELD recording: the answer before
     S144-Q-275 exactly, then each target the walk with them places that
-    it does not name yet: `C='git -C <rc> commit -n'; sudo $C`)."""
-    return _memo_scope(_bypass_targets_wrapped, command, cwd)
+    it does not name yet: `C='git -C <rc> commit -n'; sudo $C`).
+
+    S144-Q-276: the same one layer further out for a statement ending in a
+    `${NAME}` reference (_BRACE_KEEP recording: the answer before
+    S144-Q-276 exactly, then each target the walk with it places that it
+    does not name yet: `F=-n; git -C <rc> commit ${F}`)."""
+    return _memo_scope(_bypass_targets_braced, command, cwd)
+
+
+def _bypass_targets_braced(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-276 there)."""
+    if _BRACE_KEEP.get() is not True:
+        return _bypass_targets_wrapped(command, cwd)
+    seen = []
+    token = _BRACE_KEEP.set(seen)
+    try:
+        base = _bypass_targets_wrapped(command, cwd)
+    finally:
+        _BRACE_KEEP.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_wrapped(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_wrapped(command, cwd):
