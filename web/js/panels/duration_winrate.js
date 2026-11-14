@@ -272,8 +272,14 @@ function _html(data) {
       _panel(`<div class="dw-empty">Not enough ${who}${_esc(_mode.toUpperCase())} ` +
       `games tracked yet.</div>`);
   }
-  // core/duration_winrate.py MIN_BUCKET_N is the route's default.
-  const minN = _count(data && data.min_bucket_n) || 5;
+  // core/duration_winrate.py MIN_BUCKET_N is the route's default; a real 0
+  // makes no bucket too thin, so the thin-bucket sentence is left out
+  // (S144-U-419, the perf_curve.js U-418 pattern).
+  const rawMin = _count(data && data.min_bucket_n);
+  const minN = rawMin === null ? 5 : rawMin;
+  const thin = minN > 0 ? ` Buckets under ${_games(minN)} show ` +
+    `<span aria-hidden="true">"-"</span>${_sr('not available')} ` +
+    `(too thin to trust).` : '';
   const rows = buckets.map(_barRow).join('');
   return (
     _head(buckets) +
@@ -286,9 +292,7 @@ function _html(data) {
     `The tendency chip is ` +
     `the n-weighted read of the slope: bars rising into longer games = ` +
     `late-leaning / scaling, falling = early-leaning / snowball (a lean ` +
-    `label, not a win probability). Buckets under ${minN} games show ` +
-    `<span aria-hidden="true">"-"</span>${_sr('not available')} ` +
-    `(too thin to trust).</div>`)
+    `label, not a win probability).${thin}</div>`)
   );
 }
 
@@ -446,8 +450,11 @@ function _setChamp(id, slug) {
 function _paint(data) {
   const mount = document.getElementById(_MOUNT);
   if (!mount) return;
+  // min_bucket_n is painted in the caption, so it keys the repaint too.
   const sig = _key(_mode, _champId) + '|' +
-    JSON.stringify(data && data.buckets) + '|' + (data && data.n);
+    JSON.stringify(data && data.buckets) + '|' +
+    JSON.stringify(data && data.n) + '|' +
+    JSON.stringify(data && data.min_bucket_n);
   if (sig === _sig) return;
   _sig = sig;
   _swap(mount, _html(data));
