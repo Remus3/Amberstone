@@ -39,7 +39,7 @@ c9717ed6d39cb5defaf26fed9104c3d9181e81022ece02a6bcd720ab7c1564ea  web/js/panels/
 
 d98a0b5f2dbdc8d03deb6debf49ddfc7f7535cc619c8c529a6759ca9d234694f  web/js/panels/ds_matchup.js
 
-593dcafbb7a049b321d0fd92cdef1064f86df725d128a6946a2b192a27748022  web/js/panels/ds_profile.js
+e25b128108f3d720ee541ade92267923822923db0317376204048ed0290d6d3c  web/js/panels/ds_profile.js
 
 769214ddd759440d5914be9054b7b13c3431ba7a40b70de06c41e308aa94071e  web/js/panels/ds_relscore.js
 

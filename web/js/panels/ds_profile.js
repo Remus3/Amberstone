@@ -15,6 +15,8 @@
 //     elapsed_ms, cached
 //   }
 //   Failure: ok=false (reason "no_profile" for unknown champ) -> panel hides.
+//   A 400 / 503 / network failure / timeout backs off for _DSP_FAIL_TTL_MS
+//   instead of re-requesting on every render (S144-U-442).
 //
 // Per-axis marker tags appended to the detail chip (all share the .dsp-flag
 // look alongside the legacy .dsp-traj / .dsp-shove markers):
@@ -38,10 +40,27 @@
 import { resolveChampNames } from './cc_conditional_pressure.js';
 
 const _DSP_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _DSP_INFLIGHT = Object.create(null);
+const _DSP_INFLIGHT = Object.create(null);  // cacheKey -> the open request
 const _DSP_TS = Object.create(null);
+const _DSP_FAIL = Object.create(null);      // cacheKey -> ts of last failure
 const _DSP_SIG = Object.create(null);       // mount-id -> last-rendered sig
 const _DSP_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
+// S144-U-442: the fetch half. The route answers 400 (champion missing or
+// unresolved, unsupported mode) and 503 (DS engine unavailable / compute
+// failed) with an error status, and none of those was remembered here:
+// every render of the Active Match DS cluster re-requested the failing
+// profile. A 200 whose JSON was an array or text was cached as an answer.
+// A request that never answered held the in-flight flag for good, so the
+// profile was never asked for again and the card stayed hidden even once
+// the route recovered; a fetch that threw synchronously escaped the whole
+// card render with the flag set. Now a failure (non-2xx, a body that is not
+// JSON or not a JSON object, a network error, a synchronous throw, or no
+// answer after _DSP_TIMEOUT_MS, aborted) is remembered per profile for
+// _DSP_FAIL_TTL_MS and keeps any last good answer of the same profile, and
+// only the request the in-flight slot still names may settle it. Same
+// timings as the S144-U-436 / 437 / 439 / 440 / 441 DS cards.
+const _DSP_FAIL_TTL_MS = 30 * 1000;
+const _DSP_TIMEOUT_MS = 15 * 1000;
 
 function _cacheKey(champion, mode) {
   return `${champion || ""}|${(mode || "SR").toUpperCase()}`;
@@ -149,30 +168,66 @@ export function dsProfileView(payload) {
   return { champ: _text(payload.champion), rows };
 }
 
-// Fetch + memoize. Returns nothing - caller re-renders on next tick when the
-// cache lands. ``onLand`` is an optional re-render callback.
+// Fetch + memoize. Returns nothing - caller re-renders on next tick when
+// the cache lands. ``onLand`` is an optional re-render callback, fired only
+// when an answer lands: a failed profile paints exactly what a pending one
+// paints (the card stays hidden), so a failure (which keeps whatever the
+// cache already holds) changes nothing the card paints.
 export function fetchDsProfile(champion, mode, onLand) {
   if (!champion) return;
   const key = _cacheKey(champion, mode);
+  const now = Date.now();
   const fresh = _DSP_CACHE[key] && _DSP_TS[key]
-                && (Date.now() - _DSP_TS[key]) < _DSP_TTL_MS;
-  if (fresh || _DSP_INFLIGHT[key]) return;
-  _DSP_INFLIGHT[key] = true;
+                && (now - _DSP_TS[key]) < _DSP_TTL_MS;
+  const failedAt = _DSP_FAIL[key];
+  const backingOff = typeof failedAt === "number"
+                     && (now - failedAt) < _DSP_FAIL_TTL_MS;
+  if (fresh || backingOff || _DSP_INFLIGHT[key]) return;
+  const ctl = (typeof AbortController === "function")
+    ? new AbortController() : null;
+  const req = { timer: null };
+  _DSP_INFLIGHT[key] = req;
+  // Acts once, for the request the in-flight slot still names.
+  const settle = (data) => {
+    if (_DSP_INFLIGHT[key] !== req) return;
+    delete _DSP_INFLIGHT[key];
+    if (req.timer !== null) {
+      clearTimeout(req.timer);
+      req.timer = null;
+    }
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      _DSP_CACHE[key] = data;
+      _DSP_TS[key] = Date.now();
+      delete _DSP_FAIL[key];
+      if (typeof onLand === "function") onLand();
+    } else {
+      _DSP_FAIL[key] = Date.now();
+    }
+  };
+  req.timer = setTimeout(() => {
+    req.timer = null;
+    if (_DSP_INFLIGHT[key] !== req) return;
+    // Abort first: the rejection it causes lands after settle() below and
+    // finds the slot already cleared.
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _DSP_TIMEOUT_MS);
   const qs = new URLSearchParams({
     champion: String(champion),
     mode: String(mode || "SR").toUpperCase(),
   });
-  fetch("/api/ds-profile?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      _DSP_INFLIGHT[key] = false;
-      if (data) {
-        _DSP_CACHE[key] = data;
-        _DSP_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
-    })
-    .catch(() => { _DSP_INFLIGHT[key] = false; });
+  const opts = { cache: "no-store" };
+  if (ctl) opts.signal = ctl.signal;
+  let sent;
+  try {
+    sent = fetch("/api/ds-profile?" + qs.toString(), opts);
+  } catch (_e) {
+    sent = Promise.reject(_e);
+  }
+  Promise.resolve(sent)
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((data) => settle(data), () => settle(null))
+    .catch(() => {});
 }
 
 export function getCachedDsProfile(champion, mode) {
@@ -286,11 +341,17 @@ export function setDsProfileScheduler(fn) {
   _dspScheduleRender = (typeof fn === "function") ? fn : null;
 }
 
-// Reset helper for tests (clears in-memory cache + sig stamps).
+// Reset helper for tests (clears in-memory cache, open request timers,
+// failure back-offs + sig stamps).
 export function _resetDsProfile() {
   for (const k of Object.keys(_DSP_CACHE))    delete _DSP_CACHE[k];
-  for (const k of Object.keys(_DSP_INFLIGHT)) delete _DSP_INFLIGHT[k];
+  for (const k of Object.keys(_DSP_INFLIGHT)) {
+    const req = _DSP_INFLIGHT[k];
+    if (req && req.timer !== null) clearTimeout(req.timer);
+    delete _DSP_INFLIGHT[k];
+  }
   for (const k of Object.keys(_DSP_TS))       delete _DSP_TS[k];
+  for (const k of Object.keys(_DSP_FAIL))     delete _DSP_FAIL[k];
   for (const k of Object.keys(_DSP_SIG))      delete _DSP_SIG[k];
 }
 
@@ -303,4 +364,6 @@ export const __test = {
   _axisRow,
   _esc,
   _DSP_TTL_MS,
+  _DSP_FAIL_TTL_MS,
+  _DSP_TIMEOUT_MS,
 };
