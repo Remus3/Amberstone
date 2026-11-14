@@ -76,17 +76,89 @@ export function getDsSweepCacheCount() {
   return Object.keys(_DSW_CACHE).length;
 }
 
-// Pure-function signature builder for the sig-dedup gate. Anything that
-// changes the rendered SVG should change the sig.
-function _signature(payload) {
-  if (!payload || !payload.ok) {
-    return payload && payload.reason ? `_${payload.reason}` : "_empty";
+// S144-U-430: every /api/ds-sweep value goes through this one reader. The
+// prior card coerced with `+p.x || 0`, so a null point threw out of the
+// render, a junk x / dps was plotted as a real point at 0, Infinity and a
+// negative dps reached the SVG and the headline, a truthy non-true `ok`
+// painted, a non-text champion painted "[object Object]", a rising curve
+// read "down to" and unsorted points zigzagged.
+function _finite(v) {
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const x = Number(v);
+    return isFinite(x) ? x : null;
   }
-  const pts = Array.isArray(payload.points) ? payload.points : [];
-  const body = pts
-    .map((p) => `${(+p.x || 0)}:${Math.round((+p.dps || 0) * 10) / 10}`)
-    .join(",");
-  return `${payload.champion || ""}|${payload.axis || ""}|${body}` || "_nopts";
+  return null;
+}
+
+function _isRow(r) {
+  return !!r && typeof r === "object" && !Array.isArray(r);
+}
+
+// Route axis (canonical or alias) -> x-axis label, read by own key so an
+// axis named "constructor" or a non-string never paints function source.
+const _AXIS_LABELS = {
+  target_armor: "enemy armor",
+  armor: "enemy armor",
+  target_mr: "enemy MR",
+  mr: "enemy MR",
+  level: "level",
+};
+
+function _axisLabel(axis) {
+  return (typeof axis === "string"
+          && Object.prototype.hasOwnProperty.call(_AXIS_LABELS, axis))
+    ? _AXIS_LABELS[axis] : "enemy armor";
+}
+
+// The painted view of a payload, or null when there is nothing honest to
+// draw: ok must be exactly true, a point is kept only when it is an object
+// with a finite x and a finite dps >= 0, kept points are ordered by x, and
+// fewer than two kept points hide the card.
+export function dsSweepView(payload) {
+  if (!_isRow(payload) || payload.ok !== true) return null;
+  if (!Array.isArray(payload.points)) return null;
+  const points = [];
+  for (const p of payload.points) {
+    if (!_isRow(p)) continue;
+    const x = _finite(p.x);
+    const dps = _finite(p.dps);
+    if (x === null || dps === null || dps < 0) continue;
+    points.push({ x, dps });
+  }
+  if (points.length < 2) return null;
+  points.sort((a, b) => a.x - b.x);
+  // A curve needs a finite, non-zero x span, and the y scale (max dps plus
+  // 5% headroom) must stay finite: two finite extremes (-1e308 .. 1e308) can
+  // still overflow to Infinity and put NaN into the SVG.
+  const span = points[points.length - 1].x - points[0].x;
+  if (!isFinite(span) || span <= 0) return null;
+  let yTop = 0;
+  for (const p of points) if (p.dps > yTop) yTop = p.dps;
+  if (!isFinite(yTop * 1.05)) return null;
+  const champ = (typeof payload.champion === "string")
+    ? payload.champion.trim() : "";
+  const firstDps = Math.round(points[0].dps);
+  const lastDps = Math.round(points[points.length - 1].dps);
+  const trend = lastDps < firstDps ? "down"
+    : (lastDps > firstDps ? "up" : "flat");
+  return {
+    champ,
+    axisName: _axisLabel(payload.axis),
+    points,
+    xMin: points[0].x,
+    xMax: points[points.length - 1].x,
+    firstDps,
+    lastDps,
+    trend,
+  };
+}
+
+// Signature for the sig-dedup gate: the painted view itself, so a refetch
+// that changes only values the card drops does not repaint and every
+// change the card would show does.
+function _signature(view) {
+  return view ? JSON.stringify(view) : "_empty";
 }
 
 // Linear scale builder. Maps a domain value into the pixel range. Defensive
@@ -102,13 +174,14 @@ function _scale(domainMin, domainMax, rangeMin, rangeMax) {
   return (v) => rangeMin + ((v - domainMin) / dExt) * rExt;
 }
 
-// Build a polyline 'points' attribute from a sweep point array + scale fns.
+// Build a polyline 'points' attribute from the view's kept points (finite
+// x, finite dps >= 0) + scale fns.
 function _polylinePoints(points, xFn, yFn) {
   if (!Array.isArray(points) || !points.length) return "";
   const out = [];
   for (const p of points) {
-    const x = xFn(+p.x || 0);
-    const y = yFn(+p.dps || 0);
+    const x = xFn(p.x);
+    const y = yFn(p.dps);
     out.push(`${x.toFixed(1)},${y.toFixed(1)}`);
   }
   return out.join(" ");
@@ -125,26 +198,18 @@ function _esc(s) {
     .replace(/"/g, "&quot;");
 }
 
-// X-axis label for the swept variable.
-function _axisLabel(axis) {
-  if (axis === "target_mr") return "enemy MR";
-  if (axis === "level") return "level";
-  return "enemy armor";
-}
-
 // Render the stat-sweep card into the provided element. payload is the
 // backend response (may be null on cold-load).
 export function renderDsSweep(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || "_dsw_default";
-  const sig = _signature(payload);
-  const points = payload && payload.ok && Array.isArray(payload.points)
-    ? payload.points : [];
+  const view = dsSweepView(payload);
+  const sig = _signature(view);
   // S144-U-427: renderDsSweepForChampSelect() and active_match.js
   // _amRenderDsCluster hide this card themselves, without a render() call.
   // Skip only when the card already shows what this payload paints, so the
   // same champion coming back with the same cached sweep brings it back.
-  const hide = points.length < 2;
+  const hide = view === null;
   if (_DSW_SIG[sigKey] === sig && blockEl.hidden === hide) return;
   _DSW_SIG[sigKey] = sig;
 
@@ -154,23 +219,15 @@ export function renderDsSweep(blockEl, payload) {
   }
   blockEl.hidden = false;
 
-  const axis = String(payload.axis || "target_armor");
-  const champ = String(payload.champion || "");
+  const { points, champ, axisName, xMin, xMax, firstDps, lastDps } = view;
 
-  // Domains. X = swept-variable min..max from the data. Y = 0..max DPS with
-  // a hair of headroom so the line does not clip the top.
-  let xMin = Infinity;
-  let xMax = -Infinity;
+  // Domains. X = swept-variable min..max from the kept points (ordered by
+  // x). Y = 0..max DPS with a hair of headroom so the line does not clip the
+  // top.
   let yMax = 0;
   for (const p of points) {
-    const x = +p.x || 0;
-    const y = +p.dps || 0;
-    if (x < xMin) xMin = x;
-    if (x > xMax) xMax = x;
-    if (y > yMax) yMax = y;
+    if (p.dps > yMax) yMax = p.dps;
   }
-  if (!isFinite(xMin)) xMin = 0;
-  if (!isFinite(xMax)) xMax = 1;
   if (yMax <= 0) yMax = 1;
 
   const widthPx = Math.max(40, blockEl.clientWidth | 0 || 320);
@@ -180,12 +237,15 @@ export function renderDsSweep(blockEl, payload) {
 
   const linePts = _polylinePoints(points, xFn, yFn);
 
-  // Headline read: DPS at the low end vs the high end of the swept axis.
-  const firstDps = Math.round(+points[0].dps || 0);
-  const lastDps = Math.round(+points[points.length - 1].dps || 0);
-  const axisName = _axisLabel(axis);
-  const tip = `${_esc(champ)} DPS vs ${axisName} ${Math.round(xMin)}-${Math.round(xMax)}:`
-            + ` ${firstDps} down to ${lastDps}`;
+  // Headline read: DPS at the low end vs the high end of the swept axis,
+  // worded by the direction the two painted ends move.
+  const range = `${Math.round(xMin)}-${Math.round(xMax)}`;
+  let move;
+  if (view.trend === "down") move = `${firstDps} down to ${lastDps}`;
+  else if (view.trend === "up") move = `${firstDps} up to ${lastDps}`;
+  else move = `flat at ${firstDps}`;
+  const who = champ ? `${_esc(champ)} DPS` : "DPS";
+  const tip = `${who} vs ${axisName} ${range}: ${move}`;
 
   const svg = `
     <svg class="dsw-svg" xmlns="http://www.w3.org/2000/svg"
@@ -202,7 +262,7 @@ export function renderDsSweep(blockEl, payload) {
   blockEl.innerHTML = (
     `<div class="dsw-head">`
     + `<span class="dsw-head-title">DPS scaling</span>`
-    + `<span class="dsw-head-sub">vs ${axisName} ${Math.round(xMin)}-${Math.round(xMax)}</span>`
+    + `<span class="dsw-head-sub">vs ${axisName} ${range}</span>`
     + `</div>`
     + `<div class="dsw-chart">${svg}</div>`
     + `<div class="dsw-foot">`
@@ -260,6 +320,7 @@ export function _resetDsSweep() {
 
 export const __test = {
   _cacheKey,
+  _finite,
   _signature,
   _scale,
   _polylinePoints,
