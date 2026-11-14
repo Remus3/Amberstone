@@ -88,10 +88,11 @@ degrading.
 
 Returning the default is not the same as reporting it, and the split is worth
 knowing before you rely on the logs. **Three of those five log a warning** to
-the `win32_atomic_io` logger: non-UTF-8 bytes (`_atomic.py:168`), malformed
-JSON (`:173`), and valid JSON that is not an object (`:176`). **Two are
-silent** - the missing file and the directory in the file's place, which share
-the one `except OSError` branch at `:160-162`.
+the `win32_atomic_io` logger: non-UTF-8 bytes (the `UnicodeDecodeError`
+handler), malformed JSON (the `(ValueError, RecursionError)` handler), and
+valid JSON that is not an object (the `isinstance` check after the parse).
+**Two are silent** - the missing file and the directory in the file's place,
+which share the one `except OSError` handler of `read_json_dict`.
 
 That branch is the operational blind spot, and it is wider than "absence is
 normal" suggests. Absence genuinely is normal for a polled file, which is why
@@ -131,8 +132,9 @@ correctly on POSIX, and the CRLF concern genuinely does not arise there. The
 name records where the sharp edges are, not where it runs.
 
 **The retry is not Windows-gated, though, and it is worth being precise about
-that rather than claiming it "never fires" off Windows.** `_atomic.py:51`
-catches a bare `PermissionError` and inspects neither `winerror` nor `errno`,
+that rather than claiming it "never fires" off Windows.** The
+`except PermissionError` in `_replace_with_retry` catches a bare
+`PermissionError` and inspects neither `winerror` nor `errno`,
 so any `PermissionError` from `os.replace` enters the backoff loop on every
 platform. On POSIX an `EACCES` or `EPERM` - a read-only parent directory, a
 sticky-bit directory owned by someone else, a mandatory-lock setup - raises
