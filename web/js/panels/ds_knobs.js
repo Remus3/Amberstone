@@ -32,11 +32,29 @@
 import { resolveChampNames } from './cc_conditional_pressure.js';
 
 const _DSK_CACHE = Object.create(null);     // cacheKey -> response JSON
-const _DSK_INFLIGHT = Object.create(null);
+const _DSK_INFLIGHT = Object.create(null);  // cacheKey -> the open request
 const _DSK_TS = Object.create(null);
+const _DSK_FAIL = Object.create(null);      // cacheKey -> ts of last failure
 const _DSK_SIG = Object.create(null);
 const _DSK_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 const _DSK_DEBOUNCE_MS = 350;
+
+// S144-U-437: the fetch half, shared by this card and the overlay
+// fight-model pane (overlay_ds_controls.js). The route answers 400 (champion
+// missing, unsupported mode) and 503 (DS engine unavailable / compute
+// failed) with an error status, and none of those was cached here: both
+// cards read "resolving fight model..." for good, onLand never fired, and
+// every render re-requested the failing route. A request that never
+// answered held the in-flight flag for good (never retried). Now a failure
+// (non-2xx, a body that is not JSON or not a JSON object, a network error
+// or a synchronous fetch throw, or no answer after _DSK_TIMEOUT_MS, aborted)
+// is remembered for _DSK_FAIL_TTL_MS, repaints the card, and only the
+// request the in-flight slot still names may settle it. The timeout matches
+// ds_relscore.js: both run the in-process rank_items compute, and the route
+// caches its answer before it writes it, so a retry after an aborted
+// compute lands from the server cache.
+const _DSK_FAIL_TTL_MS = 30 * 1000;
+const _DSK_TIMEOUT_MS = 15 * 1000;
 
 // Per-champion operator knob state. Persists across re-renders so a state
 // tick does not wipe a knob the operator just set. null => use auto / no-cap
@@ -98,38 +116,113 @@ function _buildUrl(champ, mode, items, knobs, level) {
   return "/api/ds-knobs?" + p.toString();
 }
 
+function _isPayload(data) {
+  return !!data && typeof data === "object" && !Array.isArray(data);
+}
+
 export function fetchDsKnobs(champ, mode, items, knobs, level, onLand) {
   if (!champ) return;
   const key = _cacheKey(champ, mode, items, knobs, level);
+  const now = Date.now();
   const fresh = _DSK_CACHE[key] && _DSK_TS[key]
-                && (Date.now() - _DSK_TS[key]) < _DSK_TTL_MS;
-  if (fresh || _DSK_INFLIGHT[key]) return;
-  _DSK_INFLIGHT[key] = true;
-  fetch(_buildUrl(champ, mode, items, knobs, level), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => {
-      _DSK_INFLIGHT[key] = false;
-      if (data) {
-        _DSK_CACHE[key] = data;
-        _DSK_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
-    })
-    .catch(() => { _DSK_INFLIGHT[key] = false; });
+                && (now - _DSK_TS[key]) < _DSK_TTL_MS;
+  const failedAt = _DSK_FAIL[key];
+  const backingOff = typeof failedAt === "number"
+                     && (now - failedAt) < _DSK_FAIL_TTL_MS;
+  if (fresh || backingOff || _DSK_INFLIGHT[key]) return;
+  const ctl = (typeof AbortController === "function")
+    ? new AbortController() : null;
+  const req = { timer: null };
+  _DSK_INFLIGHT[key] = req;
+  // Runs once, for the request the in-flight slot still names.
+  const settle = (data) => {
+    if (_DSK_INFLIGHT[key] !== req) return;
+    delete _DSK_INFLIGHT[key];
+    if (req.timer !== null) {
+      clearTimeout(req.timer);
+      req.timer = null;
+    }
+    if (_isPayload(data)) {
+      _DSK_CACHE[key] = data;
+      _DSK_TS[key] = Date.now();
+      delete _DSK_FAIL[key];
+    } else {
+      // A failure keeps any last good answer in _DSK_CACHE (same key, same
+      // knobs, so its rows stay honest) and backs off.
+      _DSK_FAIL[key] = Date.now();
+    }
+    if (typeof onLand === "function") onLand();
+  };
+  req.timer = setTimeout(() => {
+    req.timer = null;
+    if (_DSK_INFLIGHT[key] !== req) return;
+    // Abort first: the rejection it causes lands after settle() below and
+    // finds the slot already cleared, and a throwing onLand cannot skip it.
+    if (ctl) ctl.abort();
+    settle(null);
+  }, _DSK_TIMEOUT_MS);
+  const opts = { cache: "no-store" };
+  if (ctl) opts.signal = ctl.signal;
+  let sent;
+  try {
+    sent = fetch(_buildUrl(champ, mode, items, knobs, level), opts);
+  } catch (_e) {
+    sent = Promise.reject(_e);
+  }
+  Promise.resolve(sent)
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then((data) => settle(data), () => settle(null))
+    .catch(() => {});
 }
 
 export function getCachedDsKnobs(champ, mode, items, knobs, level) {
   return _DSK_CACHE[_cacheKey(champ, mode, items, knobs, level)] || null;
 }
 
+// True while the last request for this key failed and nothing newer landed.
+export function dsKnobsFailed(champ, mode, items, knobs, level) {
+  return typeof _DSK_FAIL[_cacheKey(champ, mode, items, knobs, level)]
+    === "number";
+}
+
+// S144-U-437: the one line both fight-model cards paint when they hold no
+// rows, by state. A landed ok:false answer used to read "resolving fight
+// model..." for its whole cache life (this card) or "no items rank under
+// this fight model" whatever its reason (the overlay pane); a failed route
+// read "resolving" for good on both.
+export const KNOB_EMPTY_LINES = Object.freeze({
+  resolving: "resolving fight model...",
+  failed: "fight model not available",
+  no_rows: "no items rank under this fight model",
+  build_complete: "build complete - no open slot to rank",
+  absent: "fight model not available",
+});
+
+// The rows state of a cached payload (or null) and the key's failure flag:
+// "rows" (ok === true with at least one row), "no_rows" (ok === true with
+// none, or the route's own no_rows reason), "build_complete", "absent" (any
+// other landed answer, a truthy non-true ok included), "failed" (nothing
+// landed and the last request failed) or "resolving".
+export function knobRowsState(payload, failed) {
+  if (!_isPayload(payload)) return failed ? "failed" : "resolving";
+  if (payload.ok === true) {
+    const rows = Array.isArray(payload.rows) ? payload.rows : [];
+    return rows.length ? "rows" : "no_rows";
+  }
+  if (payload.ok === false && payload.reason === "no_rows") return "no_rows";
+  if (payload.ok === false && payload.reason === "build_complete") {
+    return "build_complete";
+  }
+  return "absent";
+}
+
 export function getDsKnobsCacheCount() {
   return Object.keys(_DSK_CACHE).length;
 }
 
-function _signature(payload) {
-  if (!payload || !payload.ok) {
-    return payload && payload.reason ? `_${payload.reason}` : "_empty";
-  }
+function _signature(payload, failed) {
+  const state = knobRowsState(payload, failed);
+  if (state !== "rows") return `_${state}`;
   const k = payload.knobs || {};
   const rows = Array.isArray(payload.rows) ? payload.rows : [];
   const head = `${k.target_armor || 0}/${k.target_mr || 0}/${k.budget || 0}`;
@@ -226,11 +319,12 @@ export function markKnobRowsList(el, hasRows) {
   }
 }
 
-function _rowsHtml(payload) {
-  const rows = Array.isArray(payload.rows) ? payload.rows : [];
-  if (!rows.length) {
-    return `<div class="dsk-empty">no items rank under this fight model</div>`;
+function _rowsHtml(payload, failed) {
+  const state = knobRowsState(payload, failed);
+  if (state !== "rows") {
+    return `<div class="dsk-empty">${KNOB_EMPTY_LINES[state]}</div>`;
   }
+  const rows = payload.rows;
   // S144-U-413: the painted delta and gold are aria-hidden; one visually
   // hidden run speaks them in words after the item name.
   return rows.map((r) => {
@@ -306,6 +400,7 @@ export function renderDsKnobs(blockEl, cs) {
   fetchDsKnobs(champ, mode, items, knobs, _DSK_LEVEL,
     () => renderDsKnobs(blockEl, cs));
   const payload = getCachedDsKnobs(champ, mode, items, knobs, _DSK_LEVEL);
+  const failed = dsKnobsFailed(champ, mode, items, knobs, _DSK_LEVEL);
 
   // Build the control strip once (or when the champion changes); wiring
   // listeners every tick would stack handlers.
@@ -324,14 +419,13 @@ export function renderDsKnobs(blockEl, cs) {
   // Sig-dedup the rows paint only (the strip is static between champ
   // changes). Update auto placeholders if the resolved values arrived.
   const sigKey = blockEl.id || "_dsk_default";
-  const sig = _signature(payload);
+  const sig = _signature(payload, failed);
   if (_DSK_SIG[sigKey] === sig) return;
   _DSK_SIG[sigKey] = sig;
 
   const rowsEl = blockEl.querySelector("#dsk-rows");
   if (rowsEl) {
-    rowsEl.innerHTML = payload && payload.ok ? _rowsHtml(payload)
-      : `<div class="dsk-empty">resolving fight model...</div>`;
+    rowsEl.innerHTML = _rowsHtml(payload, failed);
     markKnobRowsList(rowsEl, !!rowsEl.querySelector(".dsk-row"));
   }
   if (payload && payload.knobs) _refreshPlaceholders(blockEl, payload.knobs, knobs);
@@ -375,8 +469,13 @@ function _wireStrip(blockEl, cs, champ) {
 // Reset helper for tests (clears in-memory cache + knob state + sig stamps).
 export function _resetDsKnobs() {
   for (const k of Object.keys(_DSK_CACHE))    delete _DSK_CACHE[k];
-  for (const k of Object.keys(_DSK_INFLIGHT)) delete _DSK_INFLIGHT[k];
+  for (const k of Object.keys(_DSK_INFLIGHT)) {
+    const req = _DSK_INFLIGHT[k];
+    if (req && req.timer !== null) clearTimeout(req.timer);
+    delete _DSK_INFLIGHT[k];
+  }
   for (const k of Object.keys(_DSK_TS))       delete _DSK_TS[k];
+  for (const k of Object.keys(_DSK_FAIL))     delete _DSK_FAIL[k];
   for (const k of Object.keys(_DSK_SIG))      delete _DSK_SIG[k];
   for (const k of Object.keys(_DSK_KNOBS))    delete _DSK_KNOBS[k];
   _dskWired = false;
@@ -391,4 +490,6 @@ export const __test = {
   _finite,
   _buildUrl,
   _DSK_TTL_MS,
+  _DSK_FAIL_TTL_MS,
+  _DSK_TIMEOUT_MS,
 };

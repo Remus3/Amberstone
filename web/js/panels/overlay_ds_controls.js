@@ -29,6 +29,7 @@
 
 import {
   fetchDsKnobs, getCachedDsKnobs, knobRowParts, knobRowsSig, markKnobRowsList,
+  dsKnobsFailed, knobRowsState, KNOB_EMPTY_LINES,
 } from './ds_knobs.js';
 import { CHAMPS, _resolveItemId } from '../lib/items_index.js';
 import {
@@ -129,13 +130,14 @@ function _numOrNull(raw) {
 
 // Signature over knobs + rows: knob edits and re-ranks repaint, an
 // unchanged payload on the next state tick does not.
-function _signature(payload, knobs) {
+function _signature(payload, knobs, failed) {
   const k = knobs || {};
   const head = [k.armor, k.mr, k.budget, k.fight_length]
     .map((v) => (v === null || v === undefined ? "" : v)).join("/");
-  if (!payload || !payload.ok) {
-    return head + "#" + (payload && payload.reason ? `_${payload.reason}` : "_empty");
-  }
+  // S144-U-437: the shared ds_knobs.js rows state, so a failed route and
+  // each terminal reason repaint their own line.
+  const state = knobRowsState(payload, failed);
+  if (state !== "rows") return head + "#_" + state;
   // S144-U-414: rows keyed on what they paint and speak (shared with the
   // dashboard card), not on item_id plus the rounded gain alone.
   return head + "#" + knobRowsSig(payload.rows);
@@ -556,6 +558,7 @@ export function renderOverlayDsControls(p, ctx) {
   fetchDsKnobs(champ, mode, items, knobs, level,
     () => renderOverlayDsControls(p, ctx));
   const payload = getCachedDsKnobs(champ, mode, items, knobs, level);
+  const failed = dsKnobsFailed(champ, mode, items, knobs, level);
 
   // Build the knob strip once per champion (data-ovds-champ guard); re-wiring
   // every tick would stack input handlers. It mounts into #ovds-knobwrap so the
@@ -568,20 +571,22 @@ export function renderOverlayDsControls(p, ctx) {
     _ovdsSig = null;  // force first rows paint for this champion
   }
 
-  const sig = _signature(payload, knobs);
+  const sig = _signature(payload, knobs, failed);
   if (_ovdsSig === sig) return;
   _ovdsSig = sig;
 
   const rowsEl = body.querySelector("#ovds-rows");
   if (rowsEl) {
-    if (payload && payload.ok) {
+    const state = knobRowsState(payload, failed);
+    if (state === "rows") {
       rowsEl.innerHTML = _rowsHtml(payload);
-    } else if (payload) {
-      // Landed but unrankable (ok=false, e.g. reason=no_rows). Friendly
-      // copy only - raw error strings never reach a coach panel.
-      rowsEl.innerHTML = `<div class="ovds-empty">no items rank under this fight model</div>`;
     } else {
-      rowsEl.innerHTML = `<div class="ovds-empty">resolving fight model...</div>`;
+      // S144-U-437: one friendly line per state (shared with the dashboard
+      // card) - "resolving fight model..." only while nothing has landed
+      // or failed, "fight model not available" for a failed route or an
+      // unknown answer, and the route's own terminal reasons by name. Raw
+      // error strings never reach a coach panel.
+      rowsEl.innerHTML = `<div class="ovds-empty">${KNOB_EMPTY_LINES[state]}</div>`;
     }
     markKnobRowsList(rowsEl, !!rowsEl.querySelector(".ovds-row"));
   }

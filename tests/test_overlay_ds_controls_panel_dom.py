@@ -116,8 +116,17 @@ class PanelJsTests(unittest.TestCase):
     def test_friendly_degraded_copy(self):
         # Repo Error Handling rule: never a raw error string in a
         # user-facing panel.
+        # S144-U-437: the pane paints the shared ds_knobs.js line for its
+        # rows state, so the copy lives in KNOB_EMPTY_LINES there.
         self.assertIn("no items rank under this fight model", self.js)
-        self.assertIn("resolving fight model...", self.js)
+        self.assertIn("KNOB_EMPTY_LINES[state]", self.js)
+        shared = (REPO / "web" / "js" / "panels" / "ds_knobs.js").read_text(
+            encoding="utf-8")
+        for line in ('resolving: "resolving fight model..."',
+                     'failed: "fight model not available"',
+                     'no_rows: "no items rank under this fight model"',
+                     'build_complete: "build complete - no open slot to rank"'):
+            self.assertIn(line, shared)
 
     def test_debounce_and_sig_dedup(self):
         # Knob edits debounce ~350ms; repaints dedup on a knobs+rows
