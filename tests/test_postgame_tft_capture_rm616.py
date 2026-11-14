@@ -964,3 +964,115 @@ def test_per_round_file_with_no_usable_write_time_never_names_the_trigger_game(p
     assert tp.has_record(GID) is False
     c._idle_tick()
     assert tp.has_record(GID, tp.SOURCE_EOG)
+
+
+# -- S144-Q-260: the per-round path with the League client fully closed -------
+#
+# The Riot Client launches TFT as its own product (LEDGER 2093: the
+# product-launcher route takes `teamfighttactics` beside
+# `league_of_legends`), so a match can run with the League client closed.
+# RC's LCU client then holds no credentials (lcu/lcu_client.py clears
+# _port / _auth when the lockfile goes and has none before the first
+# connect), the phase reads "", and the idle tick used to return before the
+# per-round path. The record needs no LCU when TFT.log carries the player id.
+# A transient LCU read failure while League runs keeps its credentials and
+# keeps the early return: the LCU EOG path owns a League-launched game.
+
+
+class _LcuCreds:
+    """The two attributes the collector reads off RC's LCU client."""
+
+    def __init__(self, port=None, auth=None):
+        self._port = port
+        self._auth = auth
+
+
+def _closed_league_collector(pgc, routes=None, lcu=None):
+    c = _collector(pgc, routes or {})                # no phase route: reads ""
+    c._lcu = _LcuCreds() if lcu is None else lcu
+    return c
+
+
+@pytest.mark.parametrize("lcu", [None, _LcuCreds(), _LcuCreds(port=50000),
+                                 _LcuCreds(auth="cmlvdDp4")],
+                         ids=["no_client", "no_creds", "port_only", "auth_only"])
+def test_league_client_closed_reads_the_lcu_credentials(pgc, lcu):
+    c = _collector(pgc, {})
+    c._lcu = lcu
+    assert c._league_client_closed() is True
+    c._lcu = _LcuCreds(port=50000, auth="cmlvdDp4")
+    assert c._league_client_closed() is False
+
+
+def test_league_client_closed_without_an_lcu_attribute_is_closed(pgc):
+    """The collector-without-__init__ idiom has no _lcu at all."""
+    c = _collector(pgc, {})
+    assert "_lcu" not in c.__dict__
+    assert c._league_client_closed() is True
+
+
+def test_league_closed_final_per_round_file_stores_the_eog_record(pgc, riot_client_tft):
+    """League client fully closed (phase "", no LCU credentials), TFT.log
+    names game G with the local player id, a final per-round file of G:
+    one idle tick stores G's eog record from the client's file and arms its
+    history window, with no LCU read beyond the phase."""
+    riot_client_tft.write(_per_round_doc())
+    c = _closed_league_collector(pgc)
+    c._idle_tick()
+    assert tp.has_record(GID, tp.SOURCE_EOG)
+    rec = tp.load(GID)
+    assert rec["local_placement"] == 2
+    assert rec["source_route"] == pgc.PostgameCollector._PER_ROUND_ROUTE
+    assert GID in c._tft_state()["awaiting"]
+    assert c._lcu_get.calls == [_PHASE]              # no history read: no LCU
+    n = len(c._lcu_get.calls)
+    c._idle_tick()                                   # stored: not re-stored
+    assert c._lcu_get.calls[n:] == [_PHASE]
+    assert tp.load(GID)["sources"] == ["eog"]
+
+
+def test_league_closed_mid_game_standing_is_never_a_placement(pgc, riot_client_tft):
+    riot_client_tft.write(_per_round_doc(final=False))
+    c = _closed_league_collector(pgc)
+    c._idle_tick()
+    assert tp.has_record(GID) is False
+    assert c._tft_state()["awaiting"] == {}
+
+
+def test_league_closed_log_without_a_player_id_stores_nothing(pgc, riot_client_tft):
+    """No player id in TFT.log and no LCU to ask: a human lobby (every entry
+    isInteractable) has no known local player, so nothing is final."""
+    riot_client_tft.client["summoner_id"] = None
+    riot_client_tft.write(_per_round_doc())
+    c = _closed_league_collector(pgc)
+    c._idle_tick()
+    assert tp.has_record(GID) is False
+
+
+def test_lcu_read_failure_while_league_runs_keeps_the_early_return(pgc, riot_client_tft):
+    """League runs (credentials held) but the phase read failed this tick:
+    the per-round path does not run, so a knocked-out player's per-round
+    record can never pre-empt a League-launched game's LCU EOG record."""
+    riot_client_tft.write(_per_round_doc())
+    c = _closed_league_collector(pgc, lcu=_LcuCreds(port=50000, auth="cmlvdDp4"))
+    c._idle_tick()
+    assert tp.has_record(GID) is False
+    assert c._lcu_get.calls == [_PHASE]
+
+
+def test_league_closed_record_merges_history_once_the_league_client_is_back(pgc, riot_client_tft, monkeypatch):
+    """Stored while League was closed; League opens inside the 900 s window
+    (phase "None"): the next tick reads history and merges G's record."""
+    clock = _Clock()
+    monkeypatch.setattr(pgc, "time", clock)
+    riot_client_tft.write(_per_round_doc())
+    routes = {}
+    c = _closed_league_collector(pgc, routes)
+    c._idle_tick()
+    assert tp.has_record(GID, tp.SOURCE_EOG) and not tp.has_record(GID, tp.SOURCE_HISTORY)
+    clock.now += 120
+    c._lcu = _LcuCreds(port=50000, auth="cmlvdDp4")
+    c._lcu_get.routes.update(_riot_client_routes(**{_history_route(): HIST_DOC}))
+    c._idle_tick()
+    assert tp.load(GID)["sources"] == ["eog", "history"]
+    assert c._tft_state()["awaiting"] == {}

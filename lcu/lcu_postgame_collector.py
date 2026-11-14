@@ -1183,10 +1183,20 @@ class PostgameCollector:
     def _idle_tick(self) -> None:
         """One RM-616 idle check. Post-game TFT: the EOG fast path, matched
         on the gameflow session. Elsewhere: one history backfill per process,
-        then only while an EOG-captured game still lacks its history record."""
+        then only while an EOG-captured game still lacks its history record.
+        With the League client fully closed, only the TFT per-round path."""
         phase = self._get_gameflow_phase()
         if not phase:
-            return                                  # LCU down / no client
+            # S144-Q-260: the Riot Client launches TFT as its own product, so
+            # a match can run with the League client closed. The per-round
+            # record needs no LCU when TFT.log carries the player id; history
+            # waits for the League client (the window armed here, or the
+            # one-per-process backfill). An unreadable phase while League
+            # runs (credentials held) is a failed read: the LCU EOG path
+            # owns that game, so nothing runs.
+            if self._league_client_closed():
+                self._capture_tft_per_round()
+            return
         st = self._tft_state()
         if phase in _POSTGAME_PHASES:
             # One decision per post-game screen: once the game is known to be
@@ -1228,6 +1238,15 @@ class PostgameCollector:
             st["history_next_at"] = now + self._TFT_HISTORY_RETRY_S
             if self._tft_history_backfill() is not None:
                 st["backfilled"] = True
+
+    def _league_client_closed(self) -> bool:
+        """S144-Q-260: True when RC's LCU client holds no credentials - the
+        League client is closed (lcu/lcu_client.py clears `_port` / `_auth`
+        when its lockfile goes) or was never seen. A failed GET while League
+        runs keeps both, so it is not "closed". A collector built without
+        __init__ (no `_lcu`) reads as closed."""
+        lcu = self.__dict__.get("_lcu")
+        return not (getattr(lcu, "_port", None) and getattr(lcu, "_auth", None))
 
     def _idle_tick_guarded(self) -> None:
         """The idle tick must never kill the collector loop. The first failure
