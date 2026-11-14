@@ -41,6 +41,17 @@
 // closes only a new trigger shows the card: the keyboard close's focus
 // hand-back to the icon, or the next hover. Pin:
 // tests/snapshot_panels/test_item_tooltip_under_ring.py.
+//
+// S144-U-447: a card already up when the items dictionary lands
+// (items_index.js rc:recipes-ready) repaints in place with its item's stats
+// and passive. The S144-U-446 retry request starts on the card's arm and
+// lands after the card is up, so the card in front of the user kept its
+// name-only body until the pointer left and came back. Only a VISIBLE card
+// whose icon is still in the page repaints, and only when the dictionary
+// now holds its item; a hidden or pending card is left alone (a pending one
+// reads the dictionary when it shows). The repaint keeps the card's icon,
+// its aria-describedby and its timers. Pin:
+// tests/snapshot_panels/test_item_card_repaint_on_dict_land.py.
 
 import { ITEM_DETAILS, ensureItemDict, parseItemTooltip } from "./items_index.js";
 import { isLayerOpen, onLayerOpen, registerEscapeLayer } from "./escape_layers.js";
@@ -54,6 +65,7 @@ let _showT = 0;           // pending show timer
 let _hideT = 0;           // pending hide timer
 let _owner = null;        // the icon whose card is shown or pending
 let _shownFor = null;     // the icon whose content the card holds while visible
+let _shownId = null;      // S144-U-447: the item id of that content
 let _kb = null;           // { el, id, name }: the icon holding keyboard focus
 const _over = new Set();  // S144-U-366: names of layers that announced an open
 
@@ -198,7 +210,24 @@ function _hideNow() {
   if (_tip) _tip.style.visibility = "hidden";
   if (_shownFor) _shownFor.removeAttribute("aria-describedby");
   _shownFor = null;
+  _shownId = null;
   _owner = null;
+}
+
+// S144-U-447: the items dictionary landed. Repaint a shown card whose item
+// it now holds, in place (same icon, same aria-describedby, same timers).
+function _onItemDictReady() {
+  if (!_tip || !_shownFor || _shownId == null) return;
+  if (_tip.style.visibility !== "visible" || !_shownFor.isConnected) return;
+  const detail = ITEM_DETAILS.byId && ITEM_DETAILS.byId[String(_shownId)];
+  if (!detail) return;
+  _renderInto(_tip, detail);
+  _place(_tip, _shownFor);
+}
+
+if (typeof document !== "undefined" && document
+    && typeof document.addEventListener === "function") {
+  document.addEventListener("rc:recipes-ready", _onItemDictReady);
 }
 
 function _dismiss() {
@@ -229,6 +258,7 @@ function _arm(anchorEl, itemId, itemName) {
     _place(tip, anchorEl);
     if (_shownFor && _shownFor !== anchorEl) _shownFor.removeAttribute("aria-describedby");
     _shownFor = anchorEl;
+    _shownId = itemId;
     anchorEl.setAttribute("aria-describedby", tip.id);
     tip.style.visibility = "visible";
   }, SHOW_DELAY);
