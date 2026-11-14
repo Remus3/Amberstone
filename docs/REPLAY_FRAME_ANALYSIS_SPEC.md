@@ -4,6 +4,29 @@ Authored 2026-07-26. Every number below is MEASURED on this machine against real
 bytes or a live API response. Projections are labelled PROJECTED. Things I could
 not measure are labelled UNMEASURED rather than estimated.
 
+## Status (re-read against the tree 2026-11-14, S144-P-941)
+
+The page is a dated MEASUREMENT RECORD (2026-07-26), not a live plan. Every count in it
+(1131 files, 271 of 302 accounts, 16 archived files) is a snapshot and is not
+re-derived here. Read against the tree:
+
+- `/replays` is entitled to the PRODUCT app key only (`get_replay_urls` in
+  `core/riot_api.py` says so); "works for ANY puuid" in section 1 holds for that key. A
+  key that gets 403 is a known state now: `tools/replay_roster_pull.py` prints a
+  `BLOCKED` line, counts `replays_forbidden`, and fails the run unless
+  `_blocked_acknowledged` finds the key's fingerprint in its gitignored ack file.
+- The only Layer-1 reader in the product is `extract_stats` in `core/rofl_archive.py`,
+  which finds the tail JSON through `_BLOB_ANCHOR`. The block-chain walk and the zstd
+  decode that sections 3 and 4 measure are NOT implemented: no tracked module outside
+  `tests/` imports a zstd decoder. They are findings, not shipped code.
+- Layer-2 stays out of scope: CLAUDE.md "Settled" still reads `.rofl` full parse out of
+  scope, and the BLOCKED rows are listed in `docs/REPLAY_T2_PARSE_CRITERIA.md`
+  (section 9.4). Re-opening the fence remains an operator decision.
+- B7's limiter is the module bucket `_BUCKET` in `core/riot_api.py` (100 per 120 s long
+  window), still as measured.
+- Line cites into code and ROADMAP were replaced with symbols (they had drifted); the
+  page's claims are pinned by `tests/test_replay_frame_analysis_spec_doc_claims_s144p941.py`.
+
 **Question asked:** can RC analyse `.rofl` frames rather than stat dumps -
 second-by-second lane trading, wave pressure as measured not theorized,
 objective and tank rotation as actually executed - over a population that
@@ -70,7 +93,7 @@ Two independent kills, either one sufficient:
 
 **There is no route to a chosen match.** `/matches/{matchId}/replays` -> 403.
 `matchId`, `count`, `start`, `startTime` query params all return the identical
-default 5 ids. `core/riot_api.get_replay_urls` (`riot_api.py:394`) takes only
+default 5 ids. `core/riot_api.get_replay_urls` takes only
 puuid + region; no matchId helper exists because no such route exists.
 
 Demonstrated live, not theorised: of three requested `OtherPlayer#NA1` matches,
@@ -174,12 +197,12 @@ file. Every reference is numeric.
 | B4 | A game not pulled during residency is lost forever | `NA1_5606819138` rotated out between the operator's request and the pull |
 | B5 | Layer-1 temporal floor 29.6 s | chunk cadence, 16/16 files |
 | B6 | Riot 429 at burst | 31 of 302 accounts on an unthrottled sweep |
-| B7 | RC's own limiter, 100 per 120 s | `riot_api.py:211`; 360 s for 311 calls |
+| B7 | RC's own limiter, 100 per 120 s | `_BUCKET` in `core/riot_api.py`; 360 s for 311 calls |
 | B8 | Stored db puuids are key-scoped and 400 | "Exception decrypting"; resolve fresh by Riot ID |
 | B9 | Sidecar `NAME` is empty; 5/24 matches 404 on Match-V5 | event queues; attribution needs the Match-V5 participant join |
 | B10 | Layer-2 has zero plaintext identifiers | 0/10 champion-name hits across 86 blocks |
 | B11 | Sub-patch build churn | `.5912` and `.9266` both inside 16.14 |
-| B12 | The RM-106b playback alternative needs a patch-matched client and is interactive-only | `ROADMAP.md:29` |
+| B12 | The RM-106b playback alternative needs a patch-matched client and is interactive-only | `RM-106b` in `ROADMAP.md` |
 | B13 | Riot acceptable-use for bulk third-party replay harvesting | UNMEASURED - clear this before any ladder-scale sweep |
 
 ## 6. Recommended sequencing
