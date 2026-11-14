@@ -157,7 +157,10 @@ def test_cited_b4_suppression_and_shadow_field_still_exist():
     assert 'LIVE_SUPPRESSED_ENVELOPE_FIELDS = ("callouts", "lead_projection")' in sb
     assert "det = suppress_live_envelope(det" in sb
     shadow = (ROOT / "core" / "det_coach_shadow.py").read_text(encoding="utf-8")
-    assert '"callouts": det.get("callouts") or []' in shadow
+    # The shadow row still records det["callouts"] (strict-JSON entries only
+    # since the s144 true-audit of core/det_coach_shadow.py).
+    assert 'callouts = _clean_list(det.get("callouts"))' in shadow
+    assert '"callouts": callouts,' in shadow
     dc = (ROOT / "dashboard" / "_deterministic_coaching.py").read_text(encoding="utf-8")
     assert 'os.environ.get("RC_WAVE_CALLOUT", "0") == "1"' in dc
 
