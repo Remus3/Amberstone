@@ -57,7 +57,7 @@ caa1e170901f6a91ca0ae454b17e379a7a77c4e30b88e134ad0bf4c83b80170c  web/js/lib/ove
 
 58f8c4fe363b134fe4bb96148e8b59dfdc2328138653d1cffeb616b3b6ff3d13  web/js/lib/status.js
 
-431807e2d51c92b0660459cc72e214332541a4e32ee2167c0a8f43d9f3d24b97  web/js/lib/summoner_spells.js
+30bba0d0fe12a02d17dec9ae4aa69d0bb288ccb210b67bf34c2f2b4129911690  web/js/lib/summoner_spells.js
 
 726d9122532432421e7c911e4e02c57e99c0dfb2c8c37784bd7650717d8939d6  web/js/lib/theme.js
 
