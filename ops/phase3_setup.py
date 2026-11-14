@@ -15,9 +15,20 @@ Idempotent - safe to re-run. Existing files are left untouched. The
 resolved_decisions.json register is rewritten to refresh the static blocks
 (topology/agents/panels/...) but PRESERVES any accreted `decisions` array +
 its version/locked_at stamps - a re-run never wipes locked decisions.
+
+An existing register that cannot be used - unreadable, not UTF-8, malformed
+JSON, not an object, a non-list `decisions` or a non-string stamp - is LEFT
+UNTOUCHED and reported, never replaced by the empty seed (S144-T-1557/1558:
+the error path used to reach the very wipe the 2026-06-28 fix closed). A
+UTF-8 BOM is tolerated and dropped by the rewrite. A folder whose path is
+held by a non-directory, or a stub file the OS refuses, is reported too and
+the rest of the scaffold still runs (S144-T-1561).
+
+Exit code: 0 when every step succeeded, 1 when anything was reported.
 """
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from pathlib import Path
@@ -204,10 +215,14 @@ def merge_resolved_decisions(existing: dict | None) -> dict:
     bug fixed 2026-06-28; the prior unconditional rewrite dropped every
     accreted decision). When no file exists yet (fresh `to restore` scaffold)
     we seed an empty register from the generator defaults.
+
+    The payload is a deep copy: it never shares a list or dict with
+    RESOLVED_DECISIONS or with ``existing`` (S144-T-1560 - on a fresh seed
+    the returned ``decisions`` WAS the module-level list).
     """
-    payload = dict(RESOLVED_DECISIONS)
+    payload = copy.deepcopy(RESOLVED_DECISIONS)
     if existing:
-        payload["decisions"] = existing.get("decisions", [])
+        payload["decisions"] = copy.deepcopy(existing.get("decisions", []))
         payload["version"] = existing.get("version", RESOLVED_DECISIONS["version"])
         payload["locked_at"] = existing.get(
             "locked_at", RESOLVED_DECISIONS["locked_at"]
@@ -217,66 +232,127 @@ def merge_resolved_decisions(existing: dict | None) -> dict:
     return payload
 
 
+class RegisterUnusable(Exception):
+    """The existing register cannot be read or trusted; it must not be rewritten."""
+
+
+def read_existing_register(path: Path) -> dict | None:
+    """Return the existing register, or None when no file exists.
+
+    Raises RegisterUnusable for every other failure, so the caller can leave
+    the file untouched instead of seeding over it. One read (no exists()
+    pre-check to race). ``utf-8-sig`` drops a leading BOM; undecodable bytes,
+    malformed or over-deep JSON, a non-object top level, a non-list
+    ``decisions`` and a non-string ``version`` / ``locked_at`` all refuse.
+    """
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise RegisterUnusable(f"cannot be read ({type(e).__name__})") from e
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as e:
+        raise RegisterUnusable("is not valid UTF-8") from e
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError) as e:
+        # JSONDecodeError is a ValueError; deep nesting exhausts the decoder.
+        raise RegisterUnusable(f"is malformed JSON ({type(e).__name__})") from e
+    if not isinstance(data, dict):
+        raise RegisterUnusable(
+            f"is not a JSON object (top level is {type(data).__name__})")
+    if "decisions" in data and not isinstance(data["decisions"], list):
+        raise RegisterUnusable("has a 'decisions' register that is not a list")
+    for key in ("version", "locked_at"):
+        if key in data and not isinstance(data[key], str):
+            raise RegisterUnusable(f"has a {key!r} stamp that is not a string")
+    return data
+
+
+def _ensure_dir(rel: str, created: list, skipped: list, problems: list) -> None:
+    p = ROOT / rel
+    if p.is_dir():
+        skipped.append(rel)
+        return
+    if p.exists():
+        problems.append(f"{rel}: the path is held by a non-directory")
+        return
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        problems.append(f"{rel}: cannot create the folder ({type(e).__name__})")
+        return
+    created.append(rel)
+
+
+def _touch_empty(rel: str, created: list, skipped: list, problems: list) -> None:
+    """Create an empty LF stub; an existing file is never truncated."""
+    p = ROOT / rel
+    if p.exists():
+        skipped.append(rel)
+        return
+    try:
+        p.write_text("", encoding="utf-8", newline="\n")
+    except OSError as e:
+        problems.append(f"{rel}: cannot create the file ({type(e).__name__})")
+        return
+    created.append(rel)
+
+
 def main() -> int:
-    created = []
-    skipped = []
+    created: list[str] = []
+    refreshed: list[str] = []
+    skipped: list[str] = []
+    problems: list[str] = []
     for rel in FOLDERS:
-        p = ROOT / rel
-        if p.exists():
-            skipped.append(rel)
-        else:
-            p.mkdir(parents=True, exist_ok=True)
-            created.append(rel)
+        _ensure_dir(rel, created, skipped, problems)
 
     # Empty state files - touch without truncation if already present.
-    state = ROOT / "agents" / "state"
     for name in ("task_queue.jsonl", "lockfile"):
-        f = state / name
-        if not f.exists():
-            f.write_text("", encoding="utf-8", newline="\n")
-            created.append(f"agents/state/{name}")
-        else:
-            skipped.append(f"agents/state/{name}")
+        _touch_empty(f"agents/state/{name}", created, skipped, problems)
 
     # Rewrite resolved_decisions.json, PRESERVING the accreted locked-decision
     # register if the file already exists (idempotent - never wipe decisions).
-    decisions_path = state / "resolved_decisions.json"
-    existing = None
-    if decisions_path.exists():
+    decisions_rel = "agents/state/resolved_decisions.json"
+    decisions_path = ROOT / decisions_rel
+    try:
+        existing = read_existing_register(decisions_path)
+    except RegisterUnusable as e:
+        problems.append(
+            f"{decisions_rel} {e} - left untouched; restore it (for example "
+            f"git checkout -- {decisions_rel}) and re-run")
+    else:
         try:
-            existing = json.loads(decisions_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            existing = None
-    atomic_write_json(decisions_path, merge_resolved_decisions(existing))
-    created.append("agents/state/resolved_decisions.json")
+            atomic_write_json(decisions_path, merge_resolved_decisions(existing))
+        except OSError as e:
+            problems.append(
+                f"{decisions_rel}: cannot be written ({type(e).__name__})")
+        else:
+            (created if existing is None else refreshed).append(decisions_rel)
 
     # Agent log stubs so RotatingFileHandler has a seed file.
     for i in range(8):
-        log = ROOT / "logs" / "agents" / f"agent{i}.log"
-        if not log.exists():
-            log.write_text("", encoding="utf-8", newline="\n")
-            created.append(f"logs/agents/agent{i}.log")
-
+        _touch_empty(f"logs/agents/agent{i}.log", created, skipped, problems)
     for name in ("site_b.log", "site_d.log"):
-        p = ROOT / "logs" / "scrapers" / name
-        if not p.exists():
-            p.write_text("", encoding="utf-8", newline="\n")
-            created.append(f"logs/scrapers/{name}")
-
+        _touch_empty(f"logs/scrapers/{name}", created, skipped, problems)
     for name in ("ingest.log", "push.log"):
-        p = ROOT / "logs" / "ws" / name
-        if not p.exists():
-            p.write_text("", encoding="utf-8", newline="\n")
-            created.append(f"logs/ws/{name}")
+        _touch_empty(f"logs/ws/{name}", created, skipped, problems)
 
-    print(f"[phase3_setup] created={len(created)} skipped={len(skipped)}")
+    print(f"[phase3_setup] created={len(created)} refreshed={len(refreshed)} "
+          f"skipped={len(skipped)} problems={len(problems)}")
     for c in created:
         print(f"  + {c}")
+    for r in refreshed:
+        print(f"  ~ {r}")
     for s in skipped[:5]:
         print(f"  = {s}")
     if len(skipped) > 5:
         print(f"  = ... and {len(skipped) - 5} more already present")
-    return 0
+    for msg in problems:
+        print(f"[phase3_setup] PROBLEM: {msg}", file=sys.stderr)
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
