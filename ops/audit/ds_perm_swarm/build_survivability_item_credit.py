@@ -39,7 +39,6 @@ Run:
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -47,9 +46,13 @@ _ROOT = Path(__file__).resolve().parents[3]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from core.polled_json import atomic_write_text  # noqa: E402
 from ops.audit.ds_perm_swarm.credit_table_check import (  # noqa: E402
     committed_matches,
+    read_items_index,
+    read_report_rows,
     render,
+    select_survivability_credit,
 )
 
 _REPORT = _ROOT / "ops" / "audit" / "ds_perm_swarm" / "report" / "dsp10_consolidated.json"
@@ -96,55 +99,25 @@ def _ds_patch() -> str:
 
 
 def _items_index() -> dict:
-    raw = json.loads((_DS_DIR / _ds_patch() / "items.json").read_text(encoding="utf-8"))
-    return raw.get("data", raw)
+    return read_items_index(_DS_DIR / _ds_patch() / "items.json")
 
 
-def _is_terminal(rec: dict) -> bool:
-    return not (rec.get("into") or [])
-
-
-def _is_boots(rec: dict) -> bool:
-    return "Boots" in (rec.get("tags") or [])
-
-
-def _report_rows() -> list[dict]:
-    raw = json.loads(_REPORT.read_text(encoding="utf-8"))
-    return list(raw.get("worst", []))
+def _report_rows() -> list:
+    return read_report_rows(_REPORT)
 
 
 def build() -> dict:
-    items = _items_index()
-    champs: dict[str, dict] = {}
-    for row in _report_rows():
-        if str(row.get("scorer") or "").strip().lower() != _SCORER:
-            continue
-        champ = str(row.get("champion") or "")
-        if not champ or champ in _EXCLUDE_CHAMPS:
-            continue
-        picked: list[dict] = []
-        for b in row.get("buried_winners", []) or []:
-            name = str(b.get("name") or "")
-            if name not in _SURVIVABILITY_NAMES:
-                continue
-            if int(b.get("n") or 0) < _MIN_N:
-                continue
-            if float(b.get("lift_over_baseline") or 0.0) <= _MIN_LIFT:
-                continue
-            iid = str(b.get("id"))
-            rec = items.get(iid)
-            if rec is None or not _is_terminal(rec) or _is_boots(rec):
-                continue
-            picked.append({
-                "id": iid,
-                "name": rec.get("name", iid),
-                "rewind_n": int(b.get("n") or 0),
-                "rewind_wr": float(b.get("wr") or 0.0),
-                "lift": round(float(b.get("lift_over_baseline") or 0.0), 1),
-            })
-        if picked:
-            picked.sort(key=lambda x: x["rewind_n"], reverse=True)
-            champs[champ] = {"axis": "survivability", "items": picked}
+    # S144-T-1492..1498: the selection rule is shared with RF2 / RF3 so a fix
+    # cannot reach one lane only; see credit_table_check.select_survivability_credit.
+    champs = select_survivability_credit(
+        _report_rows(),
+        _items_index(),
+        scorer=_SCORER,
+        exclude=_EXCLUDE_CHAMPS,
+        names=_SURVIVABILITY_NAMES,
+        min_n=_MIN_N,
+        min_lift=_MIN_LIFT,
+    )
     return {
         "_meta": {
             "source": "RF1 build_survivability_item_credit.py",
@@ -163,7 +136,13 @@ def main() -> int:
     ap.add_argument("--check", action="store_true",
                     help="verify the committed JSON matches a fresh build")
     args = ap.parse_args()
-    built = build()
+    try:
+        built = build()
+    except (OSError, ValueError) as exc:
+        # S144-T-1500: an absent or malformed report / catalog - one line,
+        # exit 3, nothing written (the S144-D-237 shape).
+        print(f"cannot build survivability_item_credit.json: {exc}", file=sys.stderr)
+        return 3
     if args.check:
         # S144-D-236: the committed _meta.ds_patch stamp is provenance, kept.
         if not committed_matches(_OUT, built):
@@ -171,7 +150,9 @@ def main() -> int:
             return 2
         print("survivability_item_credit.json in sync")
         return 0
-    _OUT.write_bytes(render(built).encode("utf-8"))
+    # S144-T-1499: the DS process reads this table; publish it whole or not
+    # at all (scratch file + rename, LF bytes).
+    atomic_write_text(_OUT, render(built))
     n_items = sum(len(v["items"]) for v in built["champions"].values())
     print(f"wrote {_OUT} - {len(built['champions'])} champs / {n_items} items")
     for champ, v in sorted(built["champions"].items()):
