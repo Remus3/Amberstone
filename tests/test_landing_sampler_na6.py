@@ -24,6 +24,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from tests._timing_budget import fleet_test_guard
 from tools import landing_sampler as ls
 
@@ -765,6 +767,226 @@ def test_source_never_uses_stop_process_or_detached_process():
     assert "Stop-Process" not in SRC
     assert "DETACHED_PROCESS" not in SRC
     assert "0x00000008" not in SRC
+
+
+# ---------------------------------------------------------------- S144-R-20: the launch line
+#
+# The standing launch ruling's line (s152 NA2 condition 2; at -n 4 the s159
+# adjudicator ruling 2, LEDGER 2101): available physical >= the line on TWO
+# reads 10 s apart, the second just before the launch. The value moves with
+# the ruling, so it is an argument, never a constant. N below is any value.
+
+N = 23100.0
+
+
+def _launch_line_run(tmp_path, physical_values, floor=N, names=list):
+    """run_sampler with the launch line, a recording sleep and a recording
+    launch; returns (rc, launched, sleeps, events)."""
+    events = []
+    sleeps = []
+    launched = []
+    it = iter(physical_values)
+
+    def physical():
+        value = next(it)
+        events.append(("physical", value))
+        return value
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        events.append(("sleep", seconds))
+
+    child = _FakeChild(exits_after=0, rc=0)
+
+    def launch(cmd):
+        events.append(("launch",))
+        launched.append(list(cmd))
+        return child
+
+    rc = ls.run_sampler(
+        ["python", "-c", "pass"],
+        tmp_path / "sampler",
+        launch=launch,
+        physical=physical,
+        commit=lambda: 30000.0,
+        names=names,
+        head=lambda: "abc123",
+        interval=0.0,
+        clock=lambda: "T",
+        min_launch_physical_mb=floor,
+        sleep=sleep,
+    )
+    return rc, launched, sleeps, events, child
+
+
+def _refused(tmp_path):
+    return json.loads((tmp_path / "sampler" / "REFUSED.json").read_text(encoding="ascii"))
+
+
+def test_launch_line_one_read_short_refuses_whichever_read_it_is(tmp_path):
+    for first, second in ((N - 1, N), (N, N - 1)):
+        out = tmp_path / f"{first:.0f}-{second:.0f}"
+        rc, launched, sleeps, _, child = _launch_line_run(out, [first, second])
+        assert rc == ls.EXIT_REFUSED == 91, (first, second)
+        assert launched == [], (first, second)
+        assert child.killed == 0, (first, second)
+        assert sleeps == [10.0], (first, second)
+        refused = _refused(out)
+        assert "launch line" in refused["reason"], refused
+        assert f"{N:.0f}" in refused["reason"], refused
+        assert f"{first:.0f}" in refused["reason"] and f"{second:.0f}" in refused["reason"], refused
+        assert refused["min_launch_physical_mb"] == N
+        assert refused["launch_reads_mb"] == [first, second]
+        assert not (out / "sampler" / "VOID.json").exists()
+        assert [r["phase"] for r in _samples(out)] == ["pre", "pre"]
+
+
+def test_launch_line_exactly_met_on_both_reads_launches(tmp_path):
+    rc, launched, sleeps, _, _ = _launch_line_run(tmp_path, [N, N])
+    assert rc == 0
+    assert launched == [["python", "-c", "pass"]]
+    assert sleeps == [10.0]
+    assert not (tmp_path / "sampler" / "REFUSED.json").exists()
+
+
+def test_launch_line_an_unreadable_read_refuses_fail_closed(tmp_path):
+    for values in ((None, N + 5000), (N + 5000, None)):
+        out = tmp_path / ("first" if values[0] is None else "second")
+        rc, launched, _, _, _ = _launch_line_run(out, list(values))
+        assert rc == ls.EXIT_REFUSED, values
+        assert launched == [], values
+        refused = _refused(out)
+        assert "unreadable" in refused["reason"], refused
+        assert refused["launch_reads_mb"] == list(values)
+
+
+def test_launch_line_a_nan_read_refuses_and_refused_json_stays_strict(tmp_path):
+    rc, launched, _, _, _ = _launch_line_run(tmp_path, [float("nan"), N + 5000])
+    assert rc == ls.EXIT_REFUSED
+    assert launched == []
+    raw = (tmp_path / "sampler" / "REFUSED.json").read_text(encoding="ascii")
+    assert "NaN" not in raw
+    refused = json.loads(raw)
+    assert refused["launch_reads_mb"] == [None, N + 5000]
+    assert "unreadable" in refused["reason"]
+
+
+def test_launch_line_a_failed_wait_between_the_reads_refuses(tmp_path):
+    launched = []
+    reads = []
+
+    def physical():
+        reads.append(1)
+        return N + 5000
+
+    def sleep(_seconds):
+        raise OSError(4, "Interrupted system call")
+
+    rc = ls.run_sampler(
+        ["x"],
+        tmp_path / "sampler",
+        launch=lambda c: launched.append(c) or _FakeChild(exits_after=0, rc=0),
+        physical=physical,
+        commit=None,
+        names=list,
+        interval=0.0,
+        clock=lambda: "T",
+        min_launch_physical_mb=N,
+        sleep=sleep,
+    )
+    assert rc == ls.EXIT_REFUSED
+    assert launched == []
+    assert len(reads) == 1
+    assert "launch line" in _refused(tmp_path)["reason"]
+
+
+def test_launch_line_reads_are_one_sleep_apart_and_the_second_is_last_before_launch(tmp_path):
+    rc, _, _, events, _ = _launch_line_run(tmp_path, [N + 1, N + 2])
+    assert rc == 0
+    assert events == [("physical", N + 1), ("sleep", 10.0), ("physical", N + 2), ("launch",)]
+    pre = [r for r in _samples(tmp_path) if r["phase"] == "pre"]
+    assert [r["physical_mb"] for r in pre] == [N + 1, N + 2]
+
+
+def test_launch_line_a_game_on_the_first_read_refuses_without_waiting(tmp_path):
+    rc, launched, sleeps, _, _ = _launch_line_run(tmp_path, [N + 1, N + 1], names=lambda: ["vgtray.exe"])
+    assert rc == ls.EXIT_REFUSED
+    assert launched == []
+    assert sleeps == []
+    assert "vgtray.exe" in _refused(tmp_path)["reason"]
+
+
+def test_launch_line_a_game_on_the_second_read_refuses(tmp_path):
+    rc, launched, sleeps, _, _ = _launch_line_run(tmp_path, [N + 1, N + 1], names=_seq([[], ["vgc.exe"]]))
+    assert rc == ls.EXIT_REFUSED
+    assert launched == []
+    assert sleeps == [10.0]
+    assert "vgc.exe" in _refused(tmp_path)["reason"]
+
+
+def test_no_launch_line_keeps_the_single_pre_read_and_never_sleeps(tmp_path):
+    sleeps = []
+    reads = []
+
+    def physical():
+        reads.append(1)
+        return 900.0
+
+    rc = ls.run_sampler(
+        ["x"],
+        tmp_path / "sampler",
+        launch=lambda c: _FakeChild(exits_after=0, rc=0),
+        physical=physical,
+        commit=None,
+        names=list,
+        interval=0.0,
+        clock=lambda: "T",
+        sleep=sleeps.append,
+    )
+    assert rc == 0
+    assert sleeps == []
+    assert [r["phase"] for r in _samples(tmp_path)][:2] == ["pre", "exit"]
+    assert len(reads) == 1
+
+
+def test_cli_passes_the_launch_line_through(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_run_sampler(cmd, out_dir, **kw):
+        seen.update(kw)
+        seen["cmd"] = cmd
+        return 0
+
+    monkeypatch.setattr(ls, "run_sampler", fake_run_sampler)
+    base = ["--dir", str(tmp_path / "s"), "--child-log", str(tmp_path / "c.txt")]
+    assert ls.main([*base, "--min-launch-physical-mb", "23100", "--", "x", "y"]) == 0
+    assert seen["min_launch_physical_mb"] == 23100.0
+    assert seen["cmd"] == ["x", "y"]
+    seen.clear()
+    assert ls.main([*base, "--", "x"]) == 0
+    assert seen["min_launch_physical_mb"] is None
+
+
+def test_cli_refuses_a_launch_line_that_is_not_positive(tmp_path, capsys):
+    base = ["--dir", str(tmp_path / "s"), "--child-log", str(tmp_path / "c.txt")]
+    for bad in ("0", "-5", "nan", "inf"):
+        with pytest.raises(SystemExit) as exc:
+            ls.main([*base, "--min-launch-physical-mb", bad, "--", "x"])
+        assert exc.value.code == 2, bad
+        assert "--min-launch-physical-mb must be a positive finite number" in capsys.readouterr().err, bad
+
+
+def test_the_launch_line_is_an_argument_never_a_constant():
+    for value in ("23100", "24800", "25135"):
+        assert value not in SRC, value
+
+
+def test_operations_launch_command_carries_the_launch_line():
+    ops = (Path(ls.__file__).resolve().parent.parent / "docs" / "OPERATIONS.md").read_text(encoding="ascii")
+    line = next(x for x in ops.splitlines() if "tools/landing_sampler.py" in x)
+    assert "--min-launch-physical-mb" in line
+    assert "launch line" in line.split("91 =", 1)[1].split("; 92 =", 1)[0]
+    assert "--min-launch-physical-mb" in ls.__doc__
 
 
 def test_launch_child_writes_the_childs_output_to_the_log(tmp_path):

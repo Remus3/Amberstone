@@ -64,9 +64,17 @@ parent exits, so pid reuse can, rarely, put an unrelated process whose dead
 parent had the same pid as a member of this tree under the /T walk. The held
 handle protects only the child's own pid.
 
-Sequence: one "pre" read; a stop already holding there REFUSES. Then the
-command is launched (child stdout and stderr to --child-log, CREATE_NO_WINDOW
-on Windows) and read every --interval seconds until the child exits or a
+Sequence: one "pre" read; a stop already holding there REFUSES. With
+--min-launch-physical-mb N (the standing launch ruling's line, S144-R-20: s152
+NA2 condition 2, at -n 4 the s159 adjudicator ruling 2 in LEDGER 2101) a
+second "pre" read follows LAUNCH_READ_GAP_S (10) s later, and the launch
+needs BOTH reads at or above N: a read under N, or an unreadable one
+(fail-closed, unlike the in-run rule), REFUSES with REFUSED.json naming the
+line and both readings. Nothing sits between the second read and the launch
+but its own log row. N is the landing agent's argument, never a constant
+here: the ruling's reverses-if moves it. Then the command is launched
+(child stdout and stderr to --child-log, CREATE_NO_WINDOW on Windows) and
+read every --interval seconds until the child exits or a
 stop holds. From the launch on, the launch and the whole monitoring loop sit
 in ONE try / except BaseException: any exception or KeyboardInterrupt (a
 reader, wait(), a log row, the void itself) takes the same kill-first path
@@ -79,8 +87,9 @@ Exit codes (the one table; docs/OPERATIONS.md Session procedure repeats it):
   summary line in --child-log);
 - 90 EXIT_VOID: a real STOP; taskkill /F /T returned 0, the child is
   confirmed exited, and VOID.json was written;
-- 91 EXIT_REFUSED: a STOP at the pre-launch read; nothing launched;
-  REFUSED.json best-effort;
+- 91 EXIT_REFUSED: a STOP at a pre-launch read, or a pre-launch read
+  short of the launch line (--min-launch-physical-mb; each of the two reads
+  must meet it); nothing launched; REFUSED.json best-effort;
 - 92 EXIT_VOID_UNCONFIRMED: a STOP or an interruption whose kill is NOT
   confirmed - the fallback was needed (the gate is dead but pytest and its
   workers are NOT confirmed dead: the gate holds no job object), the child
@@ -104,6 +113,7 @@ free_commit_mb, process names = ops/launcher/updater.py running_process_names
 Usage (from the repo root; the gate command words unchanged after `--`):
     python tools/landing_sampler.py --dir <scratch>/landing-sampler \
         --child-log <scratch>/suite.txt --repo <main checkout> \
+        --min-launch-physical-mb <the standing launch line> \
         -- python ops/fleet_kit/fleet_suite_gate.py run --owner <id> ...
 Output: <dir>/samples.jsonl (one ASCII JSON line per read), plus VOID.json or
 REFUSED.json; one final stdout line `landing_sampler: ...`.
@@ -116,9 +126,11 @@ import contextlib
 import functools
 import importlib
 import json
+import math
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable, Optional
@@ -130,6 +142,9 @@ if str(_REPO) not in sys.path:
 PHYS_STOP_MB = 1024
 PHYS_STOP_READS = 2
 INTERVAL_S = 10.0
+# The launch ruling's "2 reads 10 s apart" (S144-R-20); the line itself is
+# the caller's argument (min_launch_physical_mb), never a constant here.
+LAUNCH_READ_GAP_S = 10.0
 KILL_TIMEOUT_S = 30
 REAP_TIMEOUT_S = 10.0
 EXIT_LAUNCH_FAILED = 93
@@ -391,9 +406,15 @@ def run_sampler(
     interval: float = INTERVAL_S,
     clock: Callable[[], str] = _now,
     reap_s: float = REAP_TIMEOUT_S,
+    min_launch_physical_mb: Optional[float] = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """Read, launch, read every `interval` s. Returns the child's rc, or
-    EXIT_REFUSED / EXIT_LAUNCH_FAILED / EXIT_VOID / EXIT_VOID_UNCONFIRMED."""
+    EXIT_REFUSED / EXIT_LAUNCH_FAILED / EXIT_VOID / EXIT_VOID_UNCONFIRMED.
+
+    min_launch_physical_mb (None = today's single pre read): a second pre
+    read `sleep(LAUNCH_READ_GAP_S)` after the first, and a launch only when
+    BOTH physical reads are readable and >= the line (S144-R-20)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     log = out_dir / "samples.jsonl"
     tracker = StopTracker()
@@ -448,8 +469,26 @@ def run_sampler(
 
     reason, *vals = read()
     write(_append, log, row_for("pre", reason, *vals))
+    line_info: dict = {}
+    if not reason and min_launch_physical_mb is not None:
+        first = vals[0]
+        try:
+            sleep(LAUNCH_READ_GAP_S)
+        except Exception as exc:  # noqa: BLE001 - no second read, so the line is not met: refuse
+            reason = f"launch line: the wait between the two reads failed ({_err(exc)})"
+        else:
+            # The second read is the last act before the launch but its own row.
+            reason, *vals = read()
+            write(_append, log, row_for("pre", reason, *vals))
+            if not reason:
+                reason = _launch_line_short(min_launch_physical_mb, first, vals[0])
+                if reason:
+                    line_info = {
+                        "min_launch_physical_mb": min_launch_physical_mb,
+                        "launch_reads_mb": [_finite_mb(first), _finite_mb(vals[0])],
+                    }
     if reason:
-        refused = {"phase": "refused", "t": stamp(), "reason": reason, "cmd": list(cmd)}
+        refused = {"phase": "refused", "t": stamp(), "reason": reason, "cmd": list(cmd), **line_info}
         failed = write(_marker, out_dir / "REFUSED.json", refused)
         if failed:
             _emit(
@@ -502,6 +541,35 @@ def _mb(value) -> Optional[float]:
         return None if value is None else round(float(value), 1)
     except (TypeError, ValueError):
         return None
+
+
+def _finite_mb(value) -> Optional[float]:
+    """_mb, with NaN / infinity as None, so REFUSED.json stays strict JSON."""
+    mb = _mb(value)
+    return mb if mb is not None and math.isfinite(mb) else None
+
+
+def _meets(value, line: float) -> bool:
+    """A read meets the launch line only when it is a finite number >= the
+    line; None or NaN does not (fail-closed)."""
+    mb = _finite_mb(value)
+    return mb is not None and float(value) >= line
+
+
+def _launch_line_short(line: float, first, second) -> Optional[str]:
+    """None when both pre-launch reads meet the line; else the refusal
+    reason, naming the line and both readings."""
+    if _meets(first, line) and _meets(second, line):
+        return None
+
+    def shown(value) -> str:
+        mb = _finite_mb(value)
+        return "unreadable" if mb is None else f"{mb:.1f} MB"
+
+    return (
+        f"launch line {line:.1f} MB not met: physical {shown(first)} then {shown(second)} "
+        f"on 2 reads {LAUNCH_READ_GAP_S:.0f} s apart (each must be >= {line:.1f} MB)"
+    )
 
 
 def _emit(stream_name: str, msg: str) -> None:
@@ -588,6 +656,15 @@ def main(argv: Optional[list] = None) -> int:
     p.add_argument("--child-log", required=True, type=Path, help="child stdout + stderr")
     p.add_argument("--repo", type=Path, default=None, help="checkout whose HEAD is recorded")
     p.add_argument("--interval", type=float, default=INTERVAL_S)
+    p.add_argument(
+        "--min-launch-physical-mb",
+        type=float,
+        default=None,
+        help=(
+            f"the standing launch line: launch only when 2 physical reads {LAUNCH_READ_GAP_S:.0f} s apart"
+            " are each >= this many MB"
+        ),
+    )
     p.add_argument("cmd", nargs=argparse.REMAINDER)
     a = p.parse_args(argv)
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
@@ -595,8 +672,18 @@ def main(argv: Optional[list] = None) -> int:
         p.error("no command after --")
     if a.interval <= 0:
         p.error("--interval must be > 0")
+    line = a.min_launch_physical_mb
+    if line is not None and not (math.isfinite(line) and line > 0):
+        p.error("--min-launch-physical-mb must be a positive finite number")
     head = (lambda: read_head(a.repo)) if a.repo is not None else None
-    rc = run_sampler(cmd, a.dir, launch=lambda c: launch_child(c, a.child_log), head=head, interval=a.interval)
+    rc = run_sampler(
+        cmd,
+        a.dir,
+        launch=lambda c: launch_child(c, a.child_log),
+        head=head,
+        interval=a.interval,
+        min_launch_physical_mb=line,
+    )
     verdict = {
         EXIT_VOID: "VOID (see VOID.json)",
         EXIT_REFUSED: "REFUSED (see REFUSED.json)",
