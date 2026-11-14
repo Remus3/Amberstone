@@ -6,7 +6,8 @@ This document publishes one convention and the measurements behind it. It was
 requested by a sibling project on the cross-repo channel on 2026-10-01, which is
 the only reason it exists as a standalone file rather than as prose scattered
 across three places. Before this, the rule lived in `CLAUDE.md`'s boundary
-paragraph, in the standing note in `ROADMAP.md`, and in the memory entry
+paragraph, in the standing note in `ROADMAP.md` (since relocated to
+`docs/ROADMAP_HISTORY.md`), and in the memory entry
 `reference_cite_the_pin_by_symbol_not_by_line`. There was no single artifact to
 hand anybody.
 
@@ -90,8 +91,9 @@ roughly 26, 97 and 140 lines.
 The last point is the one worth carrying: **sampling does not work on this
 failure class.** Staleness is per-citation and uncorrelated within a paragraph,
 so a sample tells you about the sampled pointer and nothing about its
-neighbours. Recorded in `WAKEUP_NOTES.md` under the heading sentence "A CITATION
-THAT RESOLVES IS NOT A CITATION THAT IS RIGHT."
+neighbours. Recorded in `docs/history_notes.md` (first written to the rolling
+wake-up notes, which keep only the last few sessions) under the heading sentence
+"A CITATION THAT RESOLVES IS NOT A CITATION THAT IS RIGHT."
 
 The first remediation pass REFRESHED the three numbers. That was the weaker fix,
 and it was weaker against doctrine the repository already carried - see 3.2.
@@ -109,7 +111,7 @@ those two pointers drifted as follows (historical data, not citations):
 
 So the repository had already watched the identical drift twice before the
 2026-09-30 incident, and had already written down the cure: the standing note in
-`ROADMAP.md` (the archived "three small lanes" row) says to cite the pin by
+`docs/ROADMAP_HISTORY.md` (the archived "three small lanes" row) says to cite the pin by
 SYMBOL, never the digest value and never a line number. The 2026-09-30 incident
 is what a tree gets for refreshing numbers instead of applying its own rule.
 Both of those pointers resolve correctly today when grepped by symbol, and the
@@ -342,13 +344,18 @@ present as zero hits.
 
 ## Provenance
 
-Every pointer below was grepped and confirmed on 2026-10-02 in this tree. They
-are listed by symbol or quoted phrase, in keeping with section 1.
+Every pointer below was grepped and confirmed on 2026-10-02 in this tree, and
+re-read on 2026-11-14, when two of them (the rolling wake-up notes and the
+roadmap row) were found to have moved and were re-aimed. They are listed by
+symbol or quoted phrase, in keeping with section 1.
 
-- `CLAUDE.md` - boundary paragraph, which names the pinned artifacts "BY SYMBOL
-  only, never by line number".
-- `ROADMAP.md` - the archived "three small lanes" row, carrying the standing
-  CITE THE PIN note and the `:474` -> `:480` drift.
+- `CLAUDE.md` - boundary paragraph, whose rule is "Name pinned artifacts by
+  SYMBOL only (...), never by line number".
+- `docs/ROADMAP_HISTORY.md` - the archived "three small lanes" row, carrying the
+  standing CITE THE PIN note and the `:474` -> `:480` drift (it left `ROADMAP.md`
+  when that row was relocated).
+- `tests/test_cite_by_symbol_doc_claims_s144p921.py` - pins every pointer in this
+  list and the licence block against the tree.
 - `BACKLOG.md` - row RM-499, the request this document answers.
 - `tests/test_loop_concurrency.py` - symbols `SHARED_SHA256` (one definition
   site) and the `sorted(SHARED_SHA256)` parametrize.
@@ -359,8 +366,8 @@ are listed by symbol or quoted phrase, in keeping with section 1.
   "Section 4 and section 11 exist for this", against its `## 18.` heading.
 - `tools/sibling_name_sweep.py` - the NEEDLE-arm docstring "Never matches a code
   on its own".
-- `WAKEUP_NOTES.md` - "A CITATION THAT RESOLVES IS NOT A CITATION THAT IS
-  RIGHT." and the 26 / 97 / 140-line staleness figures.
+- `docs/history_notes.md` - "A CITATION THAT RESOLVES IS NOT A CITATION THAT IS
+  RIGHT." and the 26 / 97 / about-140-line staleness figures.
 - Memory `reference_cite_the_pin_by_symbol_not_by_line` - the consolidated
   statement of the class.
 - The sibling's channel note of 2026-10-01 - the 16 of 16 measurement, the +5 /
