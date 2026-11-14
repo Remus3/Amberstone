@@ -93,6 +93,7 @@ def test_script_exit_code_zero_on_real_files():
         creationflags=flags,
         cwd=str(REPO),
         env={**os.environ, "PYTHONIOENCODING": "ascii"},
+        check=False,
     )
     assert proc.returncode == 0, proc.stderr
     assert "VERDICT: CONFIRMED" in proc.stdout
@@ -214,6 +215,7 @@ def test_script_exits_2_on_tally_failure(tmp_path):
         text=True,
         timeout=120,
         creationflags=flags,
+        check=False,
     )
     assert proc.returncode == 2
     assert proc.stderr.startswith("TALLY FAILED: ")
