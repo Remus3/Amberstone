@@ -48,13 +48,33 @@ READY BOARDS RECORDED ONCE (RM-854)
     on a roster change), duplicating the deterministic-vs-Haiku sample with
     no new information. The marker lets the agreement report drop the
     re-logged row from its sample.
+
+ROW CONTRACT (s144 true-audit, S144-T-1601..1606; the family contract of
+core.hz_build_shadow / core.macro_response_shadow)
+    One writer at a time: the dedup check, the board read, the append and
+    the dedup update run under ``_LOCK``, so two /api/state builders on the
+    dashboard's ThreadingHTTPServer cannot both write one tick. The row is
+    strict JSON (``allow_nan=False``): a NaN or an unserialisable object in
+    a block column refuses the row with a WARNING, while one in the
+    shadow-only ``focus_board`` column turns that column into an ``error``
+    status and the row still lands. ``round`` is None, an int, a finite
+    float or a string; text columns, the champion and each enemy entry are
+    capped at ``_MAX_TEXT``, ``enemy_comp`` at ``_MAX_ENEMIES`` entries and
+    ``choices`` at ``_MAX_CHOICES``. Rows are LF-terminated bytes; a torn
+    tail is terminated before the next row. A failed write WARNs once per
+    ``_WARN_INTERVAL_S`` per target and does not advance the dedup. The
+    return value is the row as written (decoded back), never the caller's
+    objects.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import math
 import re
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -72,6 +92,23 @@ _LAST_SIG: dict[str, str] = {}
 # RM-854: the focus_board status of the row last written per target ("" when
 # the column was omitted), so a not-yet-ready row is re-logged once.
 _LAST_FB_STATUS: dict[str, str] = {}
+
+# S144-T-1601: one writer at a time, so the dedup check, the append and the
+# dedup update are one step for every thread of the dashboard process.
+_LOCK = threading.Lock()
+
+# S144-T-1606: the longest text value a row carries (a coach line is a
+# sentence or two; anything longer is upstream junk, kept as a prefix), and
+# the list caps (Arena carries the widest enemy roster; an A/B is a handful
+# of choices).
+_MAX_TEXT = 2000
+_MAX_ENEMIES = 16
+_MAX_CHOICES = 8
+
+# S144-T-1605: a failing write WARNs at most once per key per interval.
+_WARN_INTERVAL_S = 60.0
+_WARN_AT: dict[str, float] = {}
+_now = time.monotonic
 
 # Mirrors core.focus_board_live.TRANSIENT_STATUSES (kept literal so this module
 # never imports the adapter on its own import path; a test pins the two equal).
@@ -103,17 +140,84 @@ def _norm_block(block: object) -> dict:
     ``choices`` is the one list-typed column and keeps its list (a non-list /
     missing choices -> []). A malformed side still records a complete (empty)
     column rather than blocking the row. Only the known keys are kept (the live
-    artifact carries many more fields).
+    artifact carries many more fields). Text is capped at ``_MAX_TEXT`` and
+    ``choices`` at ``_MAX_CHOICES`` entries (a new list, never the caller's).
     """
     src = block if isinstance(block, dict) else {}
     out: dict = {}
     for key in _BLOCK_KEYS:
         val = src.get(key)
         if key == "choices":
-            out[key] = val if isinstance(val, list) else []
+            out[key] = val[:_MAX_CHOICES] if isinstance(val, list) else []
         else:
-            out[key] = val.strip() if isinstance(val, str) else ""
+            out[key] = val.strip()[:_MAX_TEXT] if isinstance(val, str) else ""
     return out
+
+
+def _round(value: object) -> int | float | str | None:
+    """The round label as a JSON-safe scalar: an int, a finite float or a
+    string capped at ``_MAX_TEXT``; None for anything else (bool, NaN,
+    +/-Infinity, bytes, a container, an arbitrary object)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        return value[:_MAX_TEXT]
+    return None
+
+
+def _enemy_comp(value: object) -> list[str]:
+    """Verbatim best-effort comp: callers pass either plain names or dict
+    entries; str() covers both (the agreement report normalizes downstream).
+    Falsy entries are skipped, and so is an entry whose truth test or str()
+    raises; each entry is capped at ``_MAX_TEXT``, the list at
+    ``_MAX_ENEMIES``. A non-list is []."""
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for entry in value:
+        if len(out) >= _MAX_ENEMIES:
+            break
+        try:
+            if entry:
+                out.append(str(entry)[:_MAX_TEXT])
+        except Exception:  # noqa: BLE001 - one junk entry never drops the row
+            continue
+    return out
+
+
+def _warn_once(key: str, what: str, exc: BaseException) -> None:
+    """WARNING once per key per ``_WARN_INTERVAL_S``, DEBUG otherwise. Never
+    raises; the message carries the exception class and text only."""
+    try:
+        now = _now()
+        last = _WARN_AT.get(key)
+        if last is not None and now - last < _WARN_INTERVAL_S:
+            log.debug("%s: %s: %s", what, type(exc).__name__, exc)
+            return
+        _WARN_AT[key] = now
+        log.warning("%s (%s: %s); rows are dropped until it recovers",
+                    what, type(exc).__name__, exc)
+    except Exception:  # noqa: BLE001 - logging must not break the hot path
+        return
+
+
+def _append_line(target: Path, line: bytes) -> None:
+    """Append one LF-terminated row as bytes. A file whose last byte is not
+    LF (a crash mid-append) is terminated first, so the torn row stays one
+    unreadable line instead of swallowing the new one. Raises OSError."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a+b") as fh:
+        fh.seek(0, 2)
+        end = fh.tell()
+        if end:
+            fh.seek(end - 1)
+            if fh.read(1) != b"\n":
+                line = b"\n" + line
+        fh.write(line)
 
 
 # RM-844: the rule's kill-order line is "Kill {name} first - ..." (both shapes
@@ -167,7 +271,7 @@ def _focus_board_column(det: dict, lc: dict, mode_key: str) -> dict | None:
         fb = {"status": "error", "notes": ["focus board returned no result"]}
 
     top = fb.get("top_kill") if isinstance(fb.get("top_kill"), dict) else {}
-    board_pick = str(top.get("champion_name") or "")
+    board_pick = str(top.get("champion_name") or "")[:_MAX_TEXT]
     rank = None
     if rule_pick:
         want = _name_key(rule_pick)
@@ -192,12 +296,19 @@ def _focus_board_column(det: dict, lc: dict, mode_key: str) -> dict | None:
 
 def _safe_focus_board_column(det: dict, lc: dict, mode_key: str) -> dict | None:
     """``_focus_board_column`` with its own guard: a failure is a status in
-    the column, never a dropped row."""
+    the column, never a dropped row. S144-T-1603: a column that is not strict
+    JSON (a NaN, an Infinity or an unserialisable value in the adapter's
+    answer) becomes an ``error`` column too, so the deterministic-vs-Haiku
+    sample still lands."""
     try:
-        return _focus_board_column(det, lc, mode_key)
+        column = _focus_board_column(det, lc, mode_key)
+        if column is not None:
+            json.dumps(column, allow_nan=False)
+        return column
     except Exception as exc:
         log.debug("arena_coach_shadow: focus board column failed", exc_info=True)
-        return {"rule_pick": "", "board_pick": "", "agree": None,
+        return {"rule_pick": _rule_pick(det.get("target_priority"))[:_MAX_TEXT],
+                "board_pick": "", "agree": None,
                 "rule_pick_board_rank": None, "status": "error",
                 "notes": [f"focus board column failed ({type(exc).__name__})"]}
 
@@ -259,18 +370,16 @@ def log_arena_coach(
         champ = lc.get("champion")
         if not champ or not isinstance(champ, str) or not champ.strip():
             return None
-        champ = champ.strip()
+        champ = champ.strip()[:_MAX_TEXT]
 
-        # Verbatim best-effort comp: callers pass either plain names or dict
-        # entries; str() covers both without blocking the row (the agreement
-        # report normalizes downstream). Mirrors aram_coach_shadow exactly.
-        enemy_raw = lc.get("enemy_team")
-        enemy_comp = (
-            [str(e) for e in enemy_raw if e] if isinstance(enemy_raw, list) else []
-        )
+        # Verbatim best-effort comp (S144-T-1606: capped, a junk entry
+        # skipped). Mirrors aram_coach_shadow.
+        enemy_comp = _enemy_comp(lc.get("enemy_team"))
 
         det = _norm_block(det_block)
         live = _norm_block(live_block)
+        rnd = _round(round_label)
+        mode_s = str(mode_key or "")[:_MAX_TEXT]
 
         target = path if path is not None else SHADOW_PATH
 
@@ -278,51 +387,69 @@ def log_arena_coach(
         # new round OR a deterministic action transition re-logs. The round is
         # in the sig because Arena repeats action labels across rounds and
         # each round's side-by-side is a distinct validation sample.
-        sig = str((mode_key, champ, str(round_label or ""), det["action"]))
+        sig = str((mode_s, champ, str(rnd or ""), det["action"]))
         tkey = str(target)
-        relog = False
-        if _LAST_SIG.get(tkey) == sig:
-            if _LAST_FB_STATUS.get(tkey, "") not in _TRANSIENT_FB:
-                _prefetch_board(lc, mode_key)
+
+        # S144-T-1601: the dedup check, the board read, the append and the
+        # dedup update are one step per process.
+        with _LOCK:
+            relog = False
+            if _LAST_SIG.get(tkey) == sig:
+                if _LAST_FB_STATUS.get(tkey, "") not in _TRANSIENT_FB:
+                    _prefetch_board(lc, mode_key)
+                    return None
+                # RM-854: this state's row went out before its board was
+                # ready. Write it again ONCE, on the first settled answer.
+                fb_col = _safe_focus_board_column(det, lc, mode_key)
+                status = _fb_status(fb_col)
+                if not status or status in _TRANSIENT_FB:
+                    return None
+                relog = True
+            else:
+                # RM-844 shadow column, AFTER the dedup check so the board is
+                # read once per written row (RM-854: a cached read, never a
+                # compute).
+                fb_col = _safe_focus_board_column(det, lc, mode_key)
+
+            ts = now_iso if now_iso is not None else datetime.now(timezone.utc).isoformat()
+
+            record: dict = {
+                "ts": str(ts)[:_MAX_TEXT],
+                "mode": mode_s,
+                "champ": champ,
+                "round": rnd,
+                "enemy_comp": enemy_comp,
+                "deterministic": det,
+                "live_haiku": live,
+            }
+            if fb_col is not None:
+                record["focus_board"] = fb_col
+            if relog:
+                record["focus_board_relog"] = True
+
+            try:
+                text = json.dumps(record, allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                # S144-T-1602: a NaN or an unserialisable object inside a
+                # block column is refused, never written as non-strict JSON.
+                _warn_once("encode", "arena coach shadow row refused", exc)
                 return None
-            # RM-854: this state's row went out before its board was ready.
-            # Write it again ONCE, on the first settled answer.
-            fb_col = _safe_focus_board_column(det, lc, mode_key)
-            status = _fb_status(fb_col)
-            if not status or status in _TRANSIENT_FB:
+
+            try:
+                _append_line(target, (text + "\n").encode("utf-8"))
+            except OSError as exc:
+                # S144-T-1605: visible, and the dedup stays open so the next
+                # tick retries.
+                _warn_once("write:" + tkey, "arena coach shadow write failed",
+                           exc)
                 return None
-            relog = True
-        else:
-            # RM-844 shadow column, AFTER the dedup check so the board is read
-            # once per written row (RM-854: a cached read, never a compute).
-            fb_col = _safe_focus_board_column(det, lc, mode_key)
+            _LAST_SIG[tkey] = sig
+            _LAST_FB_STATUS[tkey] = _fb_status(fb_col)
 
-        ts = now_iso if now_iso is not None else datetime.now(timezone.utc).isoformat()
+        return json.loads(text)
 
-        record: dict = {
-            "ts": ts,
-            "mode": str(mode_key or ""),
-            "champ": champ,
-            "round": round_label,
-            "enemy_comp": enemy_comp,
-            "deterministic": det,
-            "live_haiku": live,
-        }
-        if fb_col is not None:
-            record["focus_board"] = fb_col
-        if relog:
-            record["focus_board_relog"] = True
-
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(record) + "\n")
-        _LAST_SIG[tkey] = sig
-        _LAST_FB_STATUS[tkey] = _fb_status(fb_col)
-
-        return record
-
-    except Exception:
-        log.debug("arena_coach_shadow.log_arena_coach failed", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - fail-soft hot-path contract
+        _warn_once("unexpected", "arena coach shadow failed", exc)
         return None
 
 
