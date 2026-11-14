@@ -151,7 +151,7 @@ function _render(data) {
 function _setMeta(m) {
   const meta = document.getElementById("hpgr-meta");
   if (!meta) return;
-  const parts = [m.mode || "-", _fmtAgo(m.timestamp), "archived match"];
+  const parts = [m.mode || "-", _matchAgo(m.timestamp), "archived match"];
   meta.textContent = parts.filter(Boolean).join(" - ");
 }
 
@@ -459,11 +459,28 @@ function _fmtThousands(n) {
   return String(v);
 }
 
-function _fmtAgo(timestamp) {
-  if (!timestamp) return "-";
-  const t = Date.parse(String(timestamp).replace(" ", "T"));
-  if (isNaN(t)) return "-";
-  const delta = (Date.now() - t) / 1000;
+// S144-U-456: the same rule as last_match.js _matchAgo. match_history.db
+// rows are stamped "%Y-%m-%d %H:%M:%S" in local time (core/match_db.py). Only
+// a string of exactly that shape (or with a "T") whose fields round-trip as
+// a real local time, from 2009 on (League shipped in 2009), at most 300 s
+// ahead, says how long ago; anything else returns "" and the meta line
+// leaves the time out, never "just now" for a future or junk stamp.
+const _STAMP = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/;
+const _MATCH_FIRST_YEAR = 2009;
+const _CLOCK_SKEW_S = 300;
+
+function _matchAgo(ts) {
+  const hit = typeof ts === "string" ? _STAMP.exec(ts) : null;
+  if (!hit) return "";
+  const [y, mo, d, h, mi, s] = hit.slice(1).map(Number);
+  const when = new Date(y, mo - 1, d, h, mi, s);
+  if (when.getFullYear() !== y || when.getMonth() !== mo - 1
+      || when.getDate() !== d || when.getHours() !== h
+      || when.getMinutes() !== mi || when.getSeconds() !== s) return "";
+  if (y < _MATCH_FIRST_YEAR) return "";
+  const raw = (Date.now() - when.getTime()) / 1000;
+  if (raw < -_CLOCK_SKEW_S) return "";
+  const delta = Math.max(0, raw);
   if (delta < 60) return "just now";
   if (delta < 3600) return `${Math.floor(delta / 60)}m ago`;
   if (delta < 86400) return `${Math.floor(delta / 3600)}h ago`;

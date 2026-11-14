@@ -682,7 +682,7 @@ function _setMeta(m, historyCount, _enriched) {
   // SQL clause; once Settings ships a knob it'll propagate here).
   const meta = document.getElementById("lm-meta");
   if (!meta) return;
-  const parts = [m.mode || "-", _fmtAgo(m.timestamp)];
+  const parts = [m.mode || "-", _matchAgo(m.timestamp)];
   if (typeof historyCount === "number" && historyCount > 0) {
     parts.push(`baseline · ${historyCount} prior games`);
   }
@@ -1805,21 +1805,31 @@ function _tftDuration(s) {
 // 300 s in the future (clock skew reads "just now"). Anything else returns
 // "" and the meta line reads "TFT" alone, never "just now" for a future or
 // junk stamp, a roll-over day or the dangling "TFT - -".
-const _TFT_STAMP = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/;
+// S144-U-456: the same rule reads the LoL / ARAM / Arena / brawl meta line
+// (_matchAgo), with League's own first year.
 const _TFT_FIRST_YEAR = 2019;
-const _TFT_CLOCK_SKEW_S = 300;
 
 function _tftAgo(ts) {
-  const hit = typeof ts === "string" ? _TFT_STAMP.exec(ts) : null;
+  return _stampAgo(ts, _TFT_FIRST_YEAR);
+}
+
+// Shared by _tftAgo and _matchAgo: "" unless ts is a string of exactly the
+// "%Y-%m-%d %H:%M:%S" shape (or with a "T") whose fields round-trip as a
+// real local time, in firstYear or later, at most _CLOCK_SKEW_S ahead.
+const _STAMP = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/;
+const _CLOCK_SKEW_S = 300;
+
+function _stampAgo(ts, firstYear) {
+  const hit = typeof ts === "string" ? _STAMP.exec(ts) : null;
   if (!hit) return "";
   const [y, mo, d, h, mi, s] = hit.slice(1).map(Number);
   const when = new Date(y, mo - 1, d, h, mi, s);
   if (when.getFullYear() !== y || when.getMonth() !== mo - 1
       || when.getDate() !== d || when.getHours() !== h
       || when.getMinutes() !== mi || when.getSeconds() !== s) return "";
-  if (y < _TFT_FIRST_YEAR) return "";
+  if (y < firstYear) return "";
   const delta = (Date.now() - when.getTime()) / 1000;
-  if (delta < -_TFT_CLOCK_SKEW_S) return "";
+  if (delta < -_CLOCK_SKEW_S) return "";
   return _agoText(Math.max(0, delta));
 }
 
@@ -2020,15 +2030,19 @@ function _fmtGold(g) {
   return String(n);
 }
 
-function _fmtAgo(timestamp) {
-  if (!timestamp) return "-";
-  // match_history.db uses "YYYY-MM-DD HH:MM:SS" local time
-  const t = Date.parse(String(timestamp).replace(" ", "T"));
-  if (isNaN(t)) return "-";
-  return _agoText((Date.now() - t) / 1000);
+// S144-U-456: match_history.db rows are stamped by core/match_db.py
+// datetime.now().strftime("%Y-%m-%d %H:%M:%S") in local time (the ui_mock
+// fixtures carry the "T" form). The meta line says how long ago only for an
+// honest stamp from 2009 on (League shipped in 2009), at most 300 s ahead;
+// anything else returns "" and the meta line leaves the time out, never
+// "just now" for a future or junk stamp, a roll-over day or a dangling "-".
+const _MATCH_FIRST_YEAR = 2009;
+
+function _matchAgo(ts) {
+  return _stampAgo(ts, _MATCH_FIRST_YEAR);
 }
 
-// The shared "ago" thresholds; _fmtAgo and the TFT _tftAgo both read them.
+// The shared "ago" thresholds; _matchAgo and the TFT _tftAgo both read them.
 function _agoText(delta) {
   if (delta < 60) return "just now";
   if (delta < 3600) return `${Math.floor(delta / 60)}m ago`;
