@@ -533,7 +533,7 @@ function renderLastMatch(data) {
 
   // s219 v4: cache the current match's mode for the rank-compare
   // panel + re-render with the saved tier choice.
-  _lastMatchMode = m.mode || "";
+  _lastMatchMode = _modeText(m.mode);
   let savedTier = "";
   try { savedTier = localStorage.getItem(_RANK_LS_KEY) || ""; } catch (_) {}
   // s220: Settings is the canonical home for this knob (shared key).
@@ -673,6 +673,18 @@ function _setTakeaway(qr) {
   wrap.hidden = false;
 }
 
+// S144-U-457: every read of a stored game mode (m.mode, enriched.game_mode)
+// goes through this one reader. match_history.db keeps the mode as TEXT
+// ("Ranked Solo", "ARAM", ...); only a string with something in it after
+// trimming is a mode, painted trimmed. Anything else is "": the meta line
+// leaves the mode out instead of a dangling "-", "5", "true" or
+// "[object Object]", the hero tag paints the no-data "-", and the
+// rank-compare cache, _pgrInferMode, the team-totals mode gate and the
+// phase gate never call .toUpperCase() on a value that is not text.
+function _modeText(v) {
+  return typeof v === "string" ? v.trim() : "";
+}
+
 function _setMeta(m, historyCount, _enriched) {
   // s219 v4: trimmed to mode - "X ago" - baseline-count. Duration
   // already lives in the hero stats inline; the "LCU detail ingested"
@@ -682,7 +694,7 @@ function _setMeta(m, historyCount, _enriched) {
   // SQL clause; once Settings ships a knob it'll propagate here).
   const meta = document.getElementById("lm-meta");
   if (!meta) return;
-  const parts = [m.mode || "-", _matchAgo(m.timestamp)];
+  const parts = [_modeText(m.mode), _matchAgo(m.timestamp)];
   if (typeof historyCount === "number" && historyCount > 0) {
     parts.push(`baseline · ${historyCount} prior games`);
   }
@@ -729,7 +741,7 @@ function _setHero(m, enriched) {
     champEl.textContent = champion;
     _setChampLink(champEl, m.champion || "");
   }
-  if (modeTag) modeTag.textContent = m.mode || "-";
+  if (modeTag) modeTag.textContent = _modeText(m.mode) || "-";
   if (kdaText) kdaText.textContent = m.kda_str || "-/-/-";
   if (kdaRatio) {
     const r = m.kda_ratio;
@@ -1061,7 +1073,8 @@ function _pgrDialBand(value) {
 function _pgrInferMode(m) {
   const enriched = m && m.enriched;
   const queueId = (enriched && enriched.queue_id) || 0;
-  const gameMode = ((enriched && enriched.game_mode) || (m && m.mode) || "").toUpperCase();
+  const gameMode = (_modeText(enriched && enriched.game_mode)
+                    || _modeText(m && m.mode)).toUpperCase();
   const isAram = queueId === 450 || queueId === 2400 || gameMode === "ARAM" || gameMode === "KIWI";
   const isArena = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
   if (isAram) return "aram";
@@ -1414,7 +1427,7 @@ function _setChart(enriched) {
 
   // Build rows. Suppress mode-irrelevant rows.
   const queueId = enriched.queue_id || 0;
-  const gameMode = (enriched.game_mode || "").toUpperCase();
+  const gameMode = _modeText(enriched.game_mode).toUpperCase();
   const isAram   = queueId === 450 || queueId === 2400 || gameMode === "ARAM" || gameMode === "KIWI";
   const isArena  = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
   const isSr     = !isAram && !isArena;
@@ -1591,7 +1604,7 @@ function _setPhases(m, enriched) {
     operatorTeam = enriched.team_id;
   }
   // Skip non-SR modes - the WPA model is trained on SR timelines.
-  const mode = (m && m.mode) || "";
+  const mode = _modeText(m && m.mode);
   if (mode && !/CLASSIC|SR|RANKED|DRAFT|NORMAL/i.test(mode)) {
     clearPhases();
     try { clearWinprob(); } catch (_e) { /* PGR never errors on the graph */ }

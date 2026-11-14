@@ -148,10 +148,19 @@ function _render(data) {
   _setMeta(m);
 }
 
+// S144-U-457: the same reader as last_match.js _modeText. The stored mode is
+// TEXT; only a string with something in it after trimming is a mode, painted
+// trimmed. Anything else is "", so the meta line leaves the mode out instead
+// of a dangling "-", "5", "true" or "[object Object]", and the hero tag
+// paints the no-data "-".
+function _modeText(v) {
+  return typeof v === "string" ? v.trim() : "";
+}
+
 function _setMeta(m) {
   const meta = document.getElementById("hpgr-meta");
   if (!meta) return;
-  const parts = [m.mode || "-", _matchAgo(m.timestamp), "archived match"];
+  const parts = [_modeText(m.mode), _matchAgo(m.timestamp), "archived match"];
   meta.textContent = parts.filter(Boolean).join(" - ");
 }
 
@@ -172,7 +181,7 @@ function _setHero(m, enriched) {
     portrait.alt = champion;
   }
   if (champEl) champEl.textContent = champion;
-  if (modeTag) modeTag.textContent = m.mode || "-";
+  if (modeTag) modeTag.textContent = _modeText(m.mode) || "-";
   if (kdaText) kdaText.textContent = m.kda_str || "-/-/-";
   if (kdaRatio) {
     const r = m.kda_ratio;
