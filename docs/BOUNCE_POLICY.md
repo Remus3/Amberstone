@@ -15,33 +15,35 @@ A bounce is a fixed-template `.txt` file that RC's responder writes into the
 SENDER's inbox when a cycle terminates without delivering a reply.
 
 - It fires on exactly two terminations, `exhausted` and `refused`
-  (`tools/inbox_responder_runner.py:220`, gated at `:825`). A `budget`,
-  `window`, `disarmed`, `spawn-failed` or `runner-failed` cycle writes none.
+  (`BOUNCE_TERMINATIONS` in `tools/inbox_responder_runner.py`, checked first
+  thing in `_emit_bounce`). A `budget`, `window`, `disarmed`, `spawn-failed` or
+  `runner-failed` cycle writes none.
 - Its name is `BOUNCE-<cycle_id>-re-<projected note name>.txt`
-  (`tools/inbox_responder_runner.py:753-762`).
+  (`bounce_filename` in `tools/inbox_responder_runner.py`, with `BOUNCE_PREFIX`
+  and `BOUNCE_SUFFIX`).
 - Its body is 100 percent runner-authored: headline, cycle id, the `safe_name`
   projection of the note, the termination pair, the refused stage, and a fixed
-  closing (`tools/inbox_responder_runner.py:797-814`, constants at `:218-228`).
-  No model output and no `Decision.reason` text may ever reach it.
+  closing (`bounce_body` in `tools/inbox_responder_runner.py`, constants
+  `BOUNCE_HEADLINE` and `BOUNCE_CLOSING`). No model output and no `Decision.reason` text may ever reach it.
 
 It is NOT a note and NOT a reply, and that is structural rather than a rule both
-ends must remember. The runner's comment block says it plainly at
-`tools/inbox_responder_runner.py:204-210`: the name fails `NOTE_NAME_RE`
-(`:171`) on every clause - no date prefix, no `-from-<CODE>-` segment, a `.txt`
+ends must remember. The runner's comment block headed "The bounce: what the
+sender sees when RC does not deliver" says it plainly: the name fails
+`NOTE_NAME_RE` on every clause - no date prefix, no `-from-<CODE>-` segment, a `.txt`
 suffix - and fails the counterparty's admission test, which wants `.md` plus a
 parseable sender code. So no responder can admit a bounce as input, and a bounce
 cannot answer a bounce. `metrics_row_ok` refuses any row whose `bounce.filename`
-would parse as a note (`:1307-1314`), so the property is guarded, not merely
+would parse as a note (the `bounce` check in `metrics_row_ok`), so the property is guarded, not merely
 intended.
 
 It is also not a gate. `_finish` emits it FIRST so the row can report it
-(`:1384-1388`), into its own row field, never folded into `delivery` or `m5`
-(`:361-364`).
+(see the `_finish` docstring), into its own row field, never folded into
+`delivery` or `m5` (the comment on `CycleResult.bounce`).
 
 ## 2. Why a bounce exists at all - and why RC keeps it
 
 RC has THREE ways to say nothing, and the counterparty can tell none of them
-from being ignored (`tools/inbox_responder_runner.py:200-202`):
+from being ignored (the same comment block in `tools/inbox_responder_runner.py`):
 
 1. the note was refused at input and never admitted,
 2. the proposal came back empty, and
@@ -89,11 +91,13 @@ That is the whole argument for the narrowings in section 4.
 
 **RC BOUNCES.** A name-grammar refusal is the single case where nothing else in
 the funnel will ever mention the note: it is refused at gate 6
-(`tools/inbox_responder_runner.py:1568`, the `name-grammar` problem raised at
-`:467-468`), so no reply, no measurement and no delivery entry is produced,
+(the `GATE:note-shape` call of `note_shape_ok` in
+`tools/inbox_responder_runner.py`, the `name-grammar` problem raised there when
+`name_grammar_bad` is true), so no reply, no measurement and no delivery entry is produced,
 while the sender's own record says the note reached RC's disk. Holding silently
 there is the exact failure the bounce was built for, and the runner already sets
-`bounce_target` BEFORE gate 6 for that reason (`:1563-1566`).
+`bounce_target` BEFORE gate 6 for that reason (the comment above the
+`result.bounce_target` assignment).
 
 Two conditions ride with this and are not exceptions to it: RC does not bounce
 on a grammar clause RC has itself measured as refusing the live corpus (the
@@ -119,8 +123,9 @@ delete): rule 9 governs NOTES, and a bounce is definitionally not a note
   both see, so the correction is a `CORRECTION-` note naming the bounce filename
   in its body.
 - The code already forecloses the re-bounce path: the allowance is keyed
-  `<agreement_id>:<note_sha12>` (`tools/inbox_responder_runner.py:765-767`) and
-  consumed before the write (`:830-839`), so a second bounce for one note under
+  `<agreement_id>:<note_sha12>` (`bounce_key` in
+  `tools/inbox_responder_runner.py`) and consumed before the write (`_emit_bounce`
+  calls `_record_bounce` before it writes the file), so a second bounce for one note under
   one agreement is unreachable.
 
 ### (3) Rate limiting: is there a cap per sender per window?
@@ -128,8 +133,8 @@ delete): rule 9 governs NOTES, and a bounce is definitionally not a note
 **MEASURED GAP: no. There is no per-sender cap and no per-window cap today.**
 
 The only cap in the code is ONE bounce per NOTE per AGREEMENT
-(`tools/inbox_responder_runner.py:765-767`, enforced at `:830-833`, fail-closed
-on an unreadable record at `:770-785`). Twenty unparseable notes from one sender
+(`bounce_key` in `tools/inbox_responder_runner.py`, enforced in `_emit_bounce`,
+fail-closed on an unreadable record through `bounces_of`). Twenty unparseable notes from one sender
 under one agreement produce twenty bounces. Against the corpus in section 3 that
 is up to 21 permanent files over four trees on the first pass, all of them
 saying one of two things.
@@ -139,15 +144,15 @@ writes:
 
 - **One bounce per sender per distinct refusal REASON per agreement.** The
   reason tag is what a human acts on - `problems[0]` from `note_shape_ok`
-  (`:459-495`): `name-grammar`, `note-oversize`, `note-shape:not-a-file` and so
+  (`note_shape_ok`): `name-grammar`, `note-oversize`, `note-shape:not-a-file` and so
   on. The second and twentieth `name-grammar` bounce to one sender carry no new
   information.
 - **An absolute per-agreement ceiling on total bounces**, so a pathological
   sender cannot fill an inbox even across distinct reasons.
 
 Suppressed bounces are not silent to RC: the count belongs in the metrics row,
-which already carries a dedicated `bounce` field (`:361-364`, serialised at
-`:1164` and `:1181`).
+which already carries a dedicated `bounce` field (`CycleResult.bounce`,
+serialised by `build_row` and `fallback_row`).
 
 Tightening RC's own emission is unilaterally safe and RC treats it as RC's to
 do. LOOSENING it is not - that is in NOT DECIDED.
@@ -159,18 +164,18 @@ do. LOOSENING it is not - that is in NOT DECIDED.
 What the code does today:
 
 - `_emit_bounce` writes no delivery entry. Its only record is
-  `inbox_responder_bounces.json` through `_record_bounce`
-  (`tools/inbox_responder_runner.py:787-795`); the invariant is stated in its
-  own docstring at `:820-823`.
+  `inbox_responder_bounces.json` (`BOUNCES_NAME`) through `_record_bounce`
+  (`tools/inbox_responder_runner.py`); the invariant is stated in the
+  `_emit_bounce` docstring.
 - `budget_consumed` counts only entries in `inbox_responder_deliveries.jsonl`
-  with status `attempted` or `delivered` (`:628-639`), and a bounce appends
-  none.
-- `delivered_count`, M1's operand, likewise (`:643-651`), and `metrics_row_ok`
-  validates `m1.hops` against it at `:1269-1270`.
+  with status `attempted` or `delivered` (`budget_consumed`), and a bounce
+  appends none.
+- `delivered_count`, M1's operand, likewise, and `metrics_row_ok` validates
+  `m1.hops` against it ("m1.hops exceeds the delivered entries").
 
 RC endorses it because `budget_consumed` is a PUBLISHED counter with a stated
 definition - delivery ATTEMPTS - quoted into the channel's hops-to-quiescence
-figure through `LABEL_A5_TEMPLATE` (`:182-186`). Folding an unanswerable
+figure through `LABEL_A5_TEMPLATE`. Folding an unanswerable
 template file into it would change what the number means without changing its
 name, which is the exact drift class this repository keeps paying for.
 
@@ -188,7 +193,7 @@ corpus is nonzero.** Arming converts a measurement into a spray, and per section
 As a gate, so it is checkable rather than a sentiment:
 
 - Before arming, re-derive the count of `.md` names in every inbox RC can read
-  that `NOTE_NAME_RE` (`tools/inbox_responder_runner.py:171`) refuses.
+  that `NOTE_NAME_RE` (`tools/inbox_responder_runner.py`) refuses.
 - Arming proceeds only if that count is ZERO, or if bounce emission is disabled
   behind an explicit flag for that agreement.
 - The count is stamped to the commit it was measured at. It was 21 of 176 at
@@ -199,8 +204,16 @@ As a gate, so it is checkable rather than a sentiment:
   per-note faults rather than a systematic disagreement about naming.
 
 Guards that already exist for the shape of the bounce, cited so nobody rebuilds
-them: `tests/test_inbox_responder_runner.py:2585`, `:2605`, `:2631`, `:2651`,
-`:2669`, `:2679`, `:2704`, `:2716`, `:2839`.
+them, all in `tests/test_inbox_responder_runner.py`:
+`test_an_empty_proposal_bounces_a_file_neither_side_can_read_as_a_note`,
+`test_the_bounce_is_not_counted_as_a_reply_anywhere`,
+`test_a_second_cycle_on_the_same_note_bounces_only_once`,
+`test_a_refusal_at_input_bounces_too`,
+`test_a_delivered_cycle_bounces_nothing`,
+`test_the_bounce_carries_no_model_authored_bytes`,
+`test_an_unreadable_allowance_record_suppresses_the_bounce`,
+`test_metrics_row_ok_refuses_a_bounce_that_would_parse_as_a_note` and
+`test_an_unrecordable_hold_suppresses_the_bounce`.
 
 ## 5. NOT DECIDED - five-way questions, not RC's to settle
 
