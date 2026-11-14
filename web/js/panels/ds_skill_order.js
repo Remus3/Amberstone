@@ -12,6 +12,7 @@
 //     elapsed_ms, cached
 //   }
 //   Failure: ok=false (reason "no_skill_order" for unknown champ) -> panel hides.
+//   Every value is read through dsSkillOrderView() (S144-U-433).
 //
 // Priority is rendered with the ASCII '>' character - NO unicode arrows
 // (repo ASCII hard rule). The locked champion is read from the champ-select
@@ -71,17 +72,59 @@ export function getDsSkillOrderCacheCount() {
   return Object.keys(_DSSO_CACHE).length;
 }
 
-// Pure-function signature builder for the sig-dedup gate. Anything that changes
-// the rendered card (champion, max order, ult levels) changes the sig so an
-// unchanged payload skips the innerHTML rebuild.
-function _signature(payload) {
-  if (!payload || !payload.ok) {
-    return payload && payload.reason ? `_${payload.reason}` : "_empty";
+const _BASICS = new Set(["Q", "W", "E"]);
+
+// S144-U-433: the one reader of a /api/ds-skill-order payload. Returns null
+// (hide the card) or { champion, max, ult } holding only what the route
+// honestly says. routes_ds_skill_order._collapse always sends max_order =
+// the three basics Q / W / E, max_order_str = those three joined with " > ",
+// and ult_levels = the 1-based levels (1..18) holding "R", ascending.
+//   - only an object with ok === true paints (ok "false" is a truthy string);
+//   - max is max_order's own entries that are text naming a basic letter
+//     (trimmed, any case), each kept once at its first place; none kept
+//     hides the card. max_order_str is a derived echo of max_order and is
+//     NOT read: when the two disagree, the array is the route's own order;
+//   - ult is ult_levels' own entries that are whole numbers in 1..18 (a
+//     finite numeric string counts, as in the S144-U-424 / 425 / 430 / 432
+//     readers), ascending, each once; none kept paints no Ult line;
+//   - champion is non-empty text or "" (left out).
+export function dsSkillOrderView(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)
+      || payload.ok !== true) {
+    return null;
   }
-  const mo = Array.isArray(payload.max_order) ? payload.max_order.join(">") : "";
-  const ult = Array.isArray(payload.ult_levels)
-    ? payload.ult_levels.join("/") : "";
-  return `${payload.champion || ""}|${mo}|${ult}` || "_noorder";
+  const max = [];
+  if (Array.isArray(payload.max_order)) {
+    for (const v of payload.max_order) {
+      if (typeof v !== "string") continue;
+      const k = v.trim().toUpperCase();
+      if (_BASICS.has(k) && !max.includes(k)) max.push(k);
+    }
+  }
+  if (max.length === 0) return null;
+  const ult = [];
+  if (Array.isArray(payload.ult_levels)) {
+    for (const v of payload.ult_levels) {
+      let n = NaN;
+      if (typeof v === "number") n = v;
+      else if (typeof v === "string" && v.trim() !== "") n = Number(v);
+      if (Number.isInteger(n) && n >= 1 && n <= 18 && !ult.includes(n)) {
+        ult.push(n);
+      }
+    }
+  }
+  ult.sort((a, b) => a - b);
+  const c = payload.champion;
+  const champion = typeof c === "string" ? c.trim() : "";
+  return { champion, max, ult };
+}
+
+// Signature for the sig-dedup gate: the painted view, so a refetch that only
+// changes keys the card does not paint (elapsed_ms, cached) skips the
+// innerHTML rebuild, and any change in what paints repaints.
+function _signature(view) {
+  if (!view) return "_hidden";
+  return `${view.champion}|${view.max.join(">")}|${view.ult.join("/")}`;
 }
 
 // HTML-escape the small free-form strings (champion display name, max-order
@@ -96,18 +139,18 @@ function _esc(s) {
 }
 
 // Render the skill-order card into the provided element. payload is the backend
-// response (may be null on cold-load). Hides on null / not-ok / empty max_order.
+// response (may be null on cold-load). Hides when dsSkillOrderView() keeps no
+// max letter (null / not-ok / junk payload).
 export function renderDsSkillOrder(blockEl, payload) {
   if (!blockEl) return;
   const sigKey = blockEl.id || "_dsso_default";
-  const sig = _signature(payload);
-  const maxOrder = payload && Array.isArray(payload.max_order)
-    ? payload.max_order : null;
+  const view = dsSkillOrderView(payload);
+  const sig = _signature(view);
   // S144-U-427: renderDsSkillOrderForChampSelect() hides this card itself
   // while no champion is locked, without a render() call. Skip only when the
   // card already shows what this payload paints, so the same champion
   // locking again with the same cached order brings it back.
-  const hide = !payload || !payload.ok || !maxOrder || maxOrder.length === 0;
+  const hide = !view;
   if (_DSSO_SIG[sigKey] === sig && blockEl.hidden === hide) return;
   _DSSO_SIG[sigKey] = sig;
 
@@ -119,10 +162,10 @@ export function renderDsSkillOrder(blockEl, payload) {
 
   // S144-U-318 (c): payload.champion is the id the route echoes
   // (MonkeyKing); the subtitle names the display name (Wukong).
-  const champ = _esc(champDisplayName(payload.champion || ""));
-  const maxStr = _esc(payload.max_order_str || maxOrder.join(" > "));
-  const ult = Array.isArray(payload.ult_levels)
-    ? payload.ult_levels.join("/") : "";
+  const champ = view.champion ? _esc(champDisplayName(view.champion)) : "";
+  const maxStr = _esc(view.max.join(" > "));
+  const ultLine = view.ult.length
+    ? `<div class="dsso-ult">Ult: ${_esc(view.ult.join("/"))}</div>` : "";
 
   blockEl.innerHTML = (
     `<div class="dsso-head">`
@@ -130,7 +173,7 @@ export function renderDsSkillOrder(blockEl, payload) {
     + `<span class="dsso-head-sub">${champ}</span>`
     + `</div>`
     + `<div class="dsso-max">Max: ${maxStr}</div>`
-    + `<div class="dsso-ult">Ult: ${_esc(ult)}</div>`
+    + ultLine
   );
 }
 
@@ -181,6 +224,7 @@ export function _resetDsSkillOrder() {
 export const __test = {
   _cacheKey,
   _signature,
+  dsSkillOrderView,
   _esc,
   _DSSO_TTL_MS,
 };
