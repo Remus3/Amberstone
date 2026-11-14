@@ -490,16 +490,41 @@ def is_redundant(item_name, owned_items):
 # BOOTS LIFECYCLE  (early buy -> mid upgrade -> endgame sell-for-X)
 # =========================================================================
 
-# Boot upgrades (post 14.x). Maps base boots -> upgrade name.
+# Boot upgrades: every recipe-tree edge above tier-2, boot -> the boot it builds
+# into (the item's DDragon `into`). RM-525: the old map named upgrades that are
+# not the boot's child (Berserker's -> Symbiotic Soles, Sorcerer's -> "Echoing
+# Flames", an Urgot ability), so six of the eight tier-3 boots read as no boots.
+# The values are every upgraded boot: the tier-3 table
+# game_reader/snapshot_normalizer._TIER3_BOOTS pins, plus Synchronized Souls
+# (the non-leaf middle rung of the rune-granted Symbiotic Soles chain).
+# Pinned against the patch catalog by tests/test_item_advisor_boot_upgrades_rm525.py.
 _BOOT_UPGRADES = {
-    "Berserker's Greaves":     "Symbiotic Soles",
-    "Plated Steelcaps":        "Crimson Lucidity",
-    "Mercury's Treads":        "Forever Forward",
-    "Sorcerer's Shoes":        "Echoing Flames",
+    "Berserker's Greaves":      "Gunmetal Greaves",
+    "Plated Steelcaps":         "Armored Advance",
+    "Mercury's Treads":         "Chainlaced Crushers",
+    "Sorcerer's Shoes":         "Spellslinger's Shoes",
     "Ionian Boots of Lucidity": "Crimson Lucidity",
-    "Boots of Swiftness":      "Forever Forward",
-    "Mobility Boots":          "Forever Forward",
+    "Boots of Swiftness":       "Swiftmarch",
+    "Gluttonous Greaves":       "Immortal Path",
+    "Symbiotic Soles":          "Synchronized Souls",
+    "Synchronized Souls":       "Forever Forward",
 }
+
+
+def _boot_sets():
+    """Return (base, upgradable, upgraded) lowercased boots name sets.
+
+    base holds every not-upgraded boot: tier-1 Boots, every boot name
+    core.build_order._BOOTS_NAMES holds (so a boot with no upgrade, such as
+    Mobility Boots or Ghostcrawlers, still counts) and every map key.
+    upgradable is the subset with a next rung on the recipe tree.
+    """
+    from core.build_order import _BOOTS_NAMES
+
+    upgraded = {_norm(u) for u in _BOOT_UPGRADES.values()}
+    upgradable = ({_norm(b) for b in _BOOT_UPGRADES} | {"boots"}) - upgraded
+    base = (upgradable | {_norm(n) for n in _BOOTS_NAMES.values()}) - upgraded
+    return base, upgradable, upgraded
 
 
 def boots_phase(level, gold, owned_count, owned_items=None,
@@ -510,7 +535,9 @@ def boots_phase(level, gold, owned_count, owned_items=None,
     - skip: very early; would benefit more from a damage component
             (level 1-2, gold < 300)
     - buy_basic: 300g basic Boots OR 1100g specialized boots fits the breakpoint
-    - upgrade: level 11+ AND have ~3000g free for Symbiotic/Crimson/Forever
+    - upgrade: level 11+ AND 750g+ AND the held boot has a next rung on the
+               recipe tree (tier-1 Boots, or a tier-2 with a next rung;
+               Mobility Boots and Ghostcrawlers have none, so they read 'ok')
     - consider_sell: 6 items + boots filled, level 16+, late game - selling
                      boots for a 6th legendary often increases survivability
                      or DPS more
@@ -524,11 +551,11 @@ def boots_phase(level, gold, owned_count, owned_items=None,
     excludes the trinket.
     """
     owned_items = owned_items or []
-    base_boots = {_norm(b) for b in _BOOT_UPGRADES} | {"boots"}
-    upgrade_set = {_norm(u) for u in _BOOT_UPGRADES.values()}
+    base_boots, upgradable, upgrade_set = _boot_sets()
     boot_set = base_boots | upgrade_set
     has_boots = any(_norm(x) in boot_set for x in owned_items)
     has_upgraded = any(_norm(x) in upgrade_set for x in owned_items)
+    can_upgrade = any(_norm(x) in upgradable for x in owned_items)
 
     # Quest-completed: visible boots are obsolete because the invisible
     # quest-boots already give the movement bonus. Sell the bought pair
@@ -544,7 +571,7 @@ def boots_phase(level, gold, owned_count, owned_items=None,
         if owned_count >= 6 and level >= 16:
             return "consider_sell"
         return "ok"
-    if level >= 11 and gold >= 750 and not has_upgraded:
+    if level >= 11 and gold >= 750 and can_upgrade:
         return "upgrade"
     return "ok"
 
