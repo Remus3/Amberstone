@@ -19,9 +19,12 @@ both consumers read each champ's real damage type. Only champs whose DDragon zer
 produces a WRONG result are listed - pure-AD champs with a legit `magic=0`
 (Ambessa / Naafiri / Yunara) and pure-AP Lillia (`attack=0`) already classify
 correctly and are intentionally omitted. The overlay fills ONLY fields DDragon
-left zero/absent, so if Riot later populates a real value it wins.
+left zero/absent (or holding junk that is not a rating), so if Riot later
+populates a real value it wins.
 """
 from __future__ import annotations
+
+import math
 
 # Display-name -> curated info block. Values are DDragon-style 1-10 damage-profile
 # ratings chosen to match each champion's real identity (only the attack-vs-magic
@@ -35,19 +38,40 @@ CHAMPION_INFO_OVERRIDES: dict[str, dict[str, int]] = {
 }
 
 
+def _has_signal(value) -> bool:
+    """True when ``value`` is a real DDragon rating: a finite non-bool int or
+    float whose int() truncation is at least 1. Everything else - 0, None, a
+    bool, a str, NaN / inf, a negative or a sub-1 fraction - is not a usable
+    DDragon rating (DDragon ships ints 0-10): routes_dictionary._rating reads
+    it as 0, leaving the chip on its 0 / 0 fallback, while routes_pickban's
+    int() reads True / "8" / -3 as numbers and raises on NaN / inf. The curated
+    rating wins over all of it on purpose (S144-T-1468)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    if isinstance(value, float) and not math.isfinite(value):
+        return False
+    return int(value) >= 1
+
+
 def merged_info(name, raw_info):
     """Return `raw_info` overlaid with any curated override for `name`.
 
-    Fills ONLY the fields DDragon left zero or absent, so a future DDragon fix to
-    a real (non-zero) value is respected rather than clobbered. Qiyana keeps her
-    real DDragon `magic=4` while her missing `attack` fills to 8, which still
-    resolves AD (8 >= 4). A non-dict `raw_info` is treated as empty. Never
-    mutates the input; returns a new dict."""
+    Fills ONLY the fields where DDragon carries no real signal (see
+    `_has_signal`: zero, absent, or junk that is not a rating), so a
+    future DDragon fix to a real rating is respected rather than clobbered.
+    Qiyana keeps her real DDragon `magic=4` while her missing `attack` fills to
+    8, which still resolves AD (8 >= 4). A non-dict `raw_info` is treated as
+    empty. A non-str `name` (None, a number, an unhashable list out of a junk
+    DDragon row) gets no override and never raises; a str subclass is looked up
+    by its plain value (S144-T-1467). Never mutates the input; returns a new
+    dict."""
     base = dict(raw_info) if isinstance(raw_info, dict) else {}
-    override = CHAMPION_INFO_OVERRIDES.get(name)
+    if not isinstance(name, str):
+        return base
+    override = CHAMPION_INFO_OVERRIDES.get(str.__str__(name))
     if not override:
         return base
     for field, value in override.items():
-        if not base.get(field):  # 0 / None / missing -> DDragon has no signal
+        if not _has_signal(base.get(field)):
             base[field] = value
     return base
