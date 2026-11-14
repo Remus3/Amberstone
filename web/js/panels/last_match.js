@@ -1798,6 +1798,31 @@ function _tftDuration(s) {
   return _tftWholeOrNull(s, _TFT_DURATION) === null ? "-" : _fmtDuration(s);
 }
 
+// S144-U-455: the store writes ended_at_effective as tft/tft_placement.py
+// _TS_FMT "%Y-%m-%d %H:%M:%S" in local time. The meta line says how long ago
+// only for a string of exactly that shape (a "T" separator also reads) whose
+// fields name a real local time, from 2019 on (TFT shipped in 2019), at most
+// 300 s in the future (clock skew reads "just now"). Anything else returns
+// "" and the meta line reads "TFT" alone, never "just now" for a future or
+// junk stamp, a roll-over day or the dangling "TFT - -".
+const _TFT_STAMP = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/;
+const _TFT_FIRST_YEAR = 2019;
+const _TFT_CLOCK_SKEW_S = 300;
+
+function _tftAgo(ts) {
+  const hit = typeof ts === "string" ? _TFT_STAMP.exec(ts) : null;
+  if (!hit) return "";
+  const [y, mo, d, h, mi, s] = hit.slice(1).map(Number);
+  const when = new Date(y, mo - 1, d, h, mi, s);
+  if (when.getFullYear() !== y || when.getMonth() !== mo - 1
+      || when.getDate() !== d || when.getHours() !== h
+      || when.getMinutes() !== mi || when.getSeconds() !== s) return "";
+  if (y < _TFT_FIRST_YEAR) return "";
+  const delta = (Date.now() - when.getTime()) / 1000;
+  if (delta < -_TFT_CLOCK_SKEW_S) return "";
+  return _agoText(Math.max(0, delta));
+}
+
 // Payload: /api/last-match kind "tft" (dashboard/builders_last_match.py
 // _build_tft_last_match). Augments and the HP curve are not recorded by the
 // client (measured s134), so they say so instead of rendering empty.
@@ -1805,7 +1830,8 @@ function _renderTftLastMatch(data) {
   _showTftMount(true);
   const m = data.match || {};
   const meta = document.getElementById("lm-meta");
-  if (meta) meta.textContent = `TFT - ${_fmtAgo(m.timestamp)}`;
+  const ago = _tftAgo(m.timestamp);
+  if (meta) meta.textContent = ago ? `TFT - ${ago}` : "TFT";
   const host = document.getElementById("lm-tft");
   if (!host) return;
   const { text: placeTxt, top } = _tftPlacementView(m.placement, m.lobby_size);
@@ -1999,7 +2025,11 @@ function _fmtAgo(timestamp) {
   // match_history.db uses "YYYY-MM-DD HH:MM:SS" local time
   const t = Date.parse(String(timestamp).replace(" ", "T"));
   if (isNaN(t)) return "-";
-  const delta = (Date.now() - t) / 1000;
+  return _agoText((Date.now() - t) / 1000);
+}
+
+// The shared "ago" thresholds; _fmtAgo and the TFT _tftAgo both read them.
+function _agoText(delta) {
   if (delta < 60) return "just now";
   if (delta < 3600) return `${Math.floor(delta / 60)}m ago`;
   if (delta < 86400) return `${Math.floor(delta / 3600)}h ago`;
