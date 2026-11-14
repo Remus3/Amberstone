@@ -209,12 +209,21 @@ def test_every_download_method_validates_its_wire_supplied_icon():
     """
     import inspect
 
+    import re
+
     src = inspect.getsource(dl.IconDownloader)
     methods = [m for m in ("champions", "spells", "items", "runes")
                if f"def {m}(" in src]
     assert methods == ["champions", "spells", "items", "runes"]
     for name in methods:
         body = inspect.getsource(getattr(dl.IconDownloader, name))
+        # s144t448 folded champions / spells / items into one `_bundle`
+        # helper and the rune leaf into `_rune_icon`; follow ONE level of
+        # `self._helper(` delegation so the property still holds per method
+        # and a method that validates nowhere still fails.
+        for helper in re.findall(r"self\.(_[a-z_]+)\(", body):
+            if helper != "_download" and hasattr(dl.IconDownloader, helper):
+                body += inspect.getsource(getattr(dl.IconDownloader, helper))
         assert "_safe_basename(" in body or "_safe_relpath(" in body, (
             f"{name}() builds a path from a wire value without validating it"
         )
@@ -223,14 +232,20 @@ def test_every_download_method_validates_its_wire_supplied_icon():
 def test_safe_relpath_rejects_every_hostile_shape():
     """Unit-level contract for the ported validator itself.
 
-    ``" "`` is deliberately NOT in this list. It is accepted, because
-    `_safe_basename` accepts it and the live twin at
+    ``" "`` is deliberately NOT in this list. It was accepted, because
+    `_safe_basename` accepted it and the live twin at
     `tools/ddragon_mirror_refresh.py:217` therefore accepts it too. A
     single-space segment is contained - it names a file inside the rune
     directory and escapes nothing - and rejecting it here would open a fresh
     divergence between the two validators, which is the exact defect class
     RM-359 is about. This first draft did assert it and went red against a
     correct fix; the test was wrong, not the port.
+
+    s144t448 (S144-T-1629): `_safe_basename` now rejects a trailing space or
+    dot (Win32 strips it, so the name aliases another file), ':' and the
+    reserved DOS device stems, so ``" "`` is now rejected here. The twin is
+    stricter-pending, not divergent-by-design: porting the same rules into
+    `tools/ddragon_mirror_refresh.py` is filed as S144-T-1633.
     """
     for icon in HOSTILE:
         assert dl._safe_relpath(icon) is None, icon
