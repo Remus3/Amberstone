@@ -2,16 +2,20 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select E272`` over every tracked ``.py`` that
 is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 130
-findings in 28 files, and no test named the rule. It is preview-only: the stable rule set reports nothing, so this is the
+findings in 28 files, and no test named the rule. RE-MEASURED 2026-11-13 under ruff 0.15.22, which also counts the
+constants ``True`` (66), ``False`` (74) and ``None`` (17) as keywords: 287 findings in 58 files (the 130 above, all
+still present, plus 157 aligned ``True`` / ``False`` / ``None`` columns, mostly in tuple tables and route dicts); the
+pins below are the 287. It is preview-only: the stable rule set reports nothing, so this is the
 only place the sites are watched. Ruff anchors a finding on the run of spaces itself, all on one line. Every site is a
 column-alignment run of two or more spaces directly before a keyword, with a non-space character before the run: the
-keyword split is ``lambda`` (51), ``or`` (22), ``return`` (17), ``if`` (11), ``import`` (10), ``else`` (7), ``in`` (5),
-``is`` (2), ``not`` (2), ``for`` (2) and ``and`` (1). They are dict values lined up on a lambda, an aligned ``from .x
-import`` block, an aligned ``return`` and the like. Three of the files are frozen (app/__init__.py, app/_game_lifecycle.py
-and ops/rc_supervisor.py, 10 rows): counted, never edited, pinned by name.
+keyword split is ``False`` (74), ``True`` (66), ``lambda`` (51), ``or`` (22), ``return`` (17), ``None`` (17), ``if``
+(11), ``import`` (10), ``else`` (7), ``in`` (5), ``is`` (2), ``not`` (2), ``for`` (2) and ``and`` (1). They are dict
+values lined up on a lambda, an aligned ``from .x import`` block, an aligned ``return``, a ``True`` / ``False`` column
+and the like. Five of the files are frozen (app/__init__.py, app/_game_lifecycle.py, lcu/lcu_client.py,
+ops/rc_dev_runtime.py and ops/rc_supervisor.py, 18 rows): counted, never edited, pinned by name.
 
 The sites are counted, not rewritten, on purpose: ``a  or b`` and ``a or b`` parse identically, so the rewrite gains no
-behaviour, it would undo deliberate alignment in 28 files, and 3 of them are frozen. A NEW finding is a new aligned
+behaviour, it would undo deliberate alignment in 58 files, and 5 of them are frozen. A NEW finding is a new aligned
 keyword: either single-space it, or add a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -48,39 +52,75 @@ _CENSUS = {
     "app/__init__.py": 6,
     "app/_game_lifecycle.py": 1,
     "coach_integration/_sr_prompt.py": 3,
-    "coaches/aram_coach.py": 17,
-    "coaches/arena_coach.py": 15,
+    "coaches/aram_coach.py": 18,
+    "coaches/arena_coach.py": 19,
     "coaches/brawl_coach.py": 8,
-    "coaches/experimental_builder.py": 3,
+    "coaches/experimental_builder.py": 4,
     "coaches/loadout_resolver.py": 2,
-    "coaches/sr_user_builds.py": 4,
-    "core/aftergame_summary.py": 1,
+    "coaches/sr_user_builds.py": 5,
+    "core/aftergame_summary.py": 14,
+    "core/archetype_mismatch.py": 1,
+    "core/daemon_slayer_client.py": 7,
     "core/defensive_picks.py": 1,
+    "core/event_callouts.py": 3,
     "core/metrics_cache.py": 7,
+    "core/obs_publisher.py": 1,
+    "core/replay_history.py": 1,
     "core/smoothed_rates_101qq.py": 1,
     "core/tft_worker.py": 2,
     "core/vision_routing.py": 8,
-    "dashboard/_state_builder.py": 3,
-    "dashboard/builders_last_match.py": 2,
-    "dashboard/routes_adaptive_summoners.py": 4,
-    "dashboard/routes_replay_events.py": 2,
-    "dashboard/routes_sr_draft.py": 5,
-    "game_reader/snapshot_normalizer.py": 6,
+    "dashboard/_state_builder.py": 6,
+    "dashboard/builders_last_match.py": 3,
+    "dashboard/routes_adaptive_summoners.py": 6,
+    "dashboard/routes_archetype.py": 5,
+    "dashboard/routes_ban_suggest.py": 1,
+    "dashboard/routes_cc_blended_ehp_threat.py": 7,
+    "dashboard/routes_cc_conditional_pressure.py": 7,
+    "dashboard/routes_cc_pairing.py": 6,
+    "dashboard/routes_draft_elo.py": 1,
+    "dashboard/routes_ds_combo.py": 13,
+    "dashboard/routes_ds_knobs.py": 8,
+    "dashboard/routes_ds_relscore.py": 8,
+    "dashboard/routes_ds_shape.py": 1,
+    "dashboard/routes_ds_sweep.py": 8,
+    "dashboard/routes_duo_synergy.py": 2,
+    "dashboard/routes_loadout.py": 4,
+    "dashboard/routes_pickban.py": 3,
+    "dashboard/routes_replay_events.py": 4,
+    "dashboard/routes_spike_curve.py": 2,
+    "dashboard/routes_spike_markers.py": 8,
+    "dashboard/routes_sr_draft.py": 7,
+    "dashboard/routes_team_context.py": 1,
+    "dashboard/routes_ward_heat.py": 1,
+    "game_reader/snapshot_normalizer.py": 7,
+    "lcu/lcu_client.py": 1,
+    "lcu/lcu_rune_writer.py": 1,
     "lcu/snapshot_shape.py": 1,
     "modules/cache_engine.py": 8,
+    "ops/rc_dev_runtime.py": 6,
     "ops/rc_incident_log.py": 10,
-    "ops/rc_supervisor.py": 3,
+    "ops/rc_self_monitor.py": 5,
+    "ops/rc_state_validator.py": 1,
+    "ops/rc_supervisor.py": 4,
+    "tools/bootstrap_env_check.py": 6,
+    "tools/champion_loadout_autogen.py": 1,
     "tools/ds_matchdb_mcp_server.py": 1,
-    "tools/lcu_agent.py": 3,
+    "tools/lcu_agent.py": 8,
     "tools/run_phase2_perf.py": 3,
 }
 
 # The frozen files that carry a row: counted, never edited.
-_FROZEN_ROWS = {"app/__init__.py": 6, "app/_game_lifecycle.py": 1, "ops/rc_supervisor.py": 3}
+_FROZEN_ROWS = {
+    "app/__init__.py": 6,
+    "app/_game_lifecycle.py": 1,
+    "lcu/lcu_client.py": 1,
+    "ops/rc_dev_runtime.py": 6,
+    "ops/rc_supervisor.py": 4,
+}
 
 _KEYWORDS = {
-    "lambda": 51, "or": 22, "return": 17, "if": 11, "import": 10, "else": 7,
-    "in": 5, "is": 2, "not": 2, "for": 2, "and": 1,
+    "False": 74, "True": 66, "lambda": 51, "or": 22, "return": 17, "None": 17, "if": 11, "import": 10,
+    "else": 7, "in": 5, "is": 2, "not": 2, "for": 2, "and": 1,
 }
 _KEYWORD_AFTER = re.compile(r"[A-Za-z_]+")
 
@@ -153,24 +193,24 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 130
-    assert len(_CENSUS) == 28
-    assert sum(_KEYWORDS.values()) == 130
-    assert max(_CENSUS.values()) == _CENSUS["coaches/aram_coach.py"] == 17
+    assert sum(_CENSUS.values()) == 287
+    assert len(_CENSUS) == 58
+    assert sum(_KEYWORDS.values()) == 287
+    assert max(_CENSUS.values()) == _CENSUS["coaches/arena_coach.py"] == 19
     assert sum(1 for rel in _CENSUS if rel.startswith("coaches/")) == 6
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 3
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 5
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
 def test_frozen_rows_are_exactly_the_named_files():
-    """Counted, never edited: the frozen files that carry a row are exactly the three named here."""
+    """Counted, never edited: the frozen files that carry a row are exactly the five named here."""
     frozen = {
         "main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
         "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "app/__init__.py", "app/_loop.py", "app/_health_monitor.py",
         "app/_remediation.py", "app/_state_authority.py", "app/_overlay_manager.py", "app/_game_lifecycle.py",
     }
     assert {rel: n for rel, n in _CENSUS.items() if rel in frozen} == _FROZEN_ROWS
-    assert sum(_FROZEN_ROWS.values()) == 10
+    assert sum(_FROZEN_ROWS.values()) == 18
 
 
 def test_every_site_is_a_space_run_before_a_keyword():
