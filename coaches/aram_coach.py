@@ -1144,6 +1144,15 @@ class Coach(BaseCoach):
             except Exception:  # noqa: BLE001
                 pass
 
+        # S144-R-31 (a1): the owned-items string is joined ONCE from the
+        # state list and reused for the prompt fill, the dedup input and
+        # items_display. It used to be re-parsed from the rendered prompt
+        # (the LAST "Items:" in the user turn), so a later interpolated
+        # field carrying "Items:" (HUD augment OCR, matchup / DS / event
+        # text) hijacked both, and a template rewording emptied them.
+        _items_str = ", ".join(state.get("items", [])) or "none"
+        _items_display = _items_str.strip()
+
         user = _USER_TMPL.format(
             game_time   = state.get("game_time",  "0:00"),
             mayhem_tag  = mayhem,
@@ -1152,7 +1161,7 @@ class Coach(BaseCoach):
             gold        = state.get("gold",        0),
             lv          = state.get("level",       1),
             kda         = state.get("kda",         "0/0/0"),
-            items       = ", ".join(state.get("items", [])) or "none",
+            items       = _items_str,
             allies      = ", ".join(state.get("ally_comp",  [])) or "unknown",
             enemies     = ", ".join(state.get("enemy_comp", [])) or "unknown",
             enemy_items = state.get("enemy_items", "unknown"),
@@ -1327,7 +1336,7 @@ class Coach(BaseCoach):
         # the dashboard strip renders (see _split_item_build_like_ui).
         _item_build_str = _dedup_build_vs_owned(
             flds.get("item build", ""),
-            user.split("Items:")[-1].split("\n")[0].strip(),
+            _items_display,
         )
 
         cur = load_json(self._out)
@@ -1346,7 +1355,7 @@ class Coach(BaseCoach):
             "kda":           state.get("kda",           "0/0/0"),
             "champion":      _champ,
             "ally_spells":   _ally_spells,
-            "items_display": user.split("Items:")[-1].split("\n")[0].strip(),
+            "items_display": _items_display,
             "game_mode":     gm,
             "mayhem":        is_mayhem_mode,
             "my_team":       state.get("my_team", "ORDER"),
