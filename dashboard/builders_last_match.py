@@ -120,6 +120,36 @@ ARENA_TEAM_ROW = {
 }
 
 
+_ARENA_QUEUES = (1700, 1710, 1750)
+
+
+def _is_arena_game(enriched: dict | None, mode: str = "") -> bool:
+    """True for an Arena game: the store row's mode ARENA, or an Arena
+    queue / CHERRY game mode on whatever enrichment exists (S144-U-505:
+    an Arena game gets ARENA_TEAM_ROW with or without enrichment)."""
+    if (mode or "").upper() == "ARENA":
+        return True
+    if not isinstance(enriched, dict):
+        return False
+    return ((enriched.get("queue_id") or 0) in _ARENA_QUEUES
+            or (enriched.get("game_mode") or "").upper() == "CHERRY")
+
+
+# The "No team-level red flags" why lists only the checks the game's mode
+# bucket ran (S144-U-498): ARAM has no dragons, Barons or Heralds and no
+# tower-diff check, and a mode outside the SR / ARAM buckets (URF, One for
+# All and the other Brawl queues) runs first blood / first tower and the
+# roster gaps only. The SR line is the original wording.
+_NO_FLAGS_CHECKED = {
+    "sr":    ("no early-objective loss, tower diff <4, no soul/baron "
+              "giveaway, no major gold/kill gap"),
+    "aram":  ("no first blood or first tower lost, no towers lost "
+              "without one taken back, no major gold/kill gap"),
+    "other": ("no first blood or first tower lost, no major gold/kill "
+              "gap"),
+}
+
+
 def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a: int) -> list[dict]:
     """Team-level "what went wrong" signals derived from LCU enrichment.
 
@@ -143,8 +173,7 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a
 
     queue_id  = enriched.get("queue_id") or 0
     game_mode = (enriched.get("game_mode") or "").upper()
-    is_arena   = queue_id in (1700, 1710, 1750) or game_mode == "CHERRY"
-    if is_arena:
+    if _is_arena_game(enriched):
         # Arena has no single enemy team to compare against, so the
         # team-level heuristics below are not run; the right + chronic
         # sections still fire on operator-side stats. Checked BEFORE the
@@ -295,11 +324,11 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a
     # _isTakeawayPlaceholder) skips its lower-cased prefix so the takeaway
     # headline never lifts it (S144-U-504); keep them in step.
     if not out:
+        bucket = "sr" if is_sr else ("aram" if is_aram else "other")
         out.append({
             "text": "No team-level red flags this match",
             "why":  ("LCU enrichment surfaced team data but nothing tripped "
-                     "the heuristics (no early-objective loss, tower diff "
-                     "<4, no soul/baron giveaway, no major gold/kill gap)."),
+                     f"the heuristics ({_NO_FLAGS_CHECKED[bucket]})."),
         })
 
     return out
@@ -386,9 +415,15 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
     # (objectives lost, comp asymmetry, gold deficit). Falls back to
     # operator-side proxies (death spike + sub-1 KDA) when enrichment
     # is missing (e.g. agent hasn't pushed yet, or pre-s219 row).
+    # An Arena game gets the one ARENA_TEAM_ROW line with or without
+    # enrichment (S144-U-505): "Team data unavailable" would promise team
+    # signals that Arena never unlocks, and the same game's column would
+    # change from death / KDA proxies to the Arena line on ingest.
     enriched = current.get("enriched") if isinstance(current, dict) else None
     if isinstance(enriched, dict) and enriched.get("teams"):
         wrong_team.extend(_compute_wrong_team_from_enriched(enriched, k, d, a))
+    elif _is_arena_game(enriched, current.get("mode") or ""):
+        wrong_team.append(dict(ARENA_TEAM_ROW))
     else:
         wrong_team.append({
             "text": "Team data unavailable",

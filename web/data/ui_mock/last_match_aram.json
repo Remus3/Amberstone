@@ -108,7 +108,7 @@
       {"text": "Carry-tier kill output (12 kills, 4 deaths)", "why": "10+ kills with <=5 deaths is a snowball signal - you converted leads without giving them back."}
     ],
     "wrong_team": [
-      {"text": "No team-level red flags this match", "why": "LCU enrichment surfaced team data but nothing tripped the heuristics (no early-objective loss, tower diff <4, no soul/baron giveaway, no major gold/kill gap)."}
+      {"text": "No team-level red flags this match", "why": "LCU enrichment surfaced team data but nothing tripped the heuristics (no first blood or first tower lost, no towers lost without one taken back, no major gold/kill gap)."}
     ],
     "my_chronic": [
       {"text": "No chronic pattern detected (yet)", "why": "Not enough recent matches to compute baselines, or this match's stats are within +/-1 SD of your medians."}

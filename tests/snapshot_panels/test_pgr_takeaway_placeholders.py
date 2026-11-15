@@ -83,9 +83,18 @@ def test_the_producer_fillers_are_the_expected_lines():
     assert [i["text"] for i in f["arena"]] == [
         "Team checks do not apply in Arena"]
     # The ARAM mock is the producer's payload with both new fillers in it.
-    qr = _load("aram")["quick_review"]
+    # The no-flags why names the mode's own checks (S144-U-498), so the
+    # ARAM line is derived from the ARAM game, and shares the SR text.
+    from dashboard.builders_last_match import (
+        _compute_wrong_team_from_enriched)
+    aram = _load("aram")
+    qr = aram["quick_review"]
+    m = aram["match"]
     assert qr["my_chronic"] == f["chronic"]
-    assert qr["wrong_team"] == f["no_flags"]
+    assert qr["wrong_team"] == _compute_wrong_team_from_enriched(
+        m["enriched"], m["kills"], m["deaths"], m["assists"])
+    assert [i["text"] for i in qr["wrong_team"]] == [
+        i["text"] for i in f["no_flags"]]
 
 
 _READ = """() => {
