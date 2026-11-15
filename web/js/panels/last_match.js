@@ -628,14 +628,19 @@ function _renderRankCompare(tier) {
 // quick_review signal is lifted to a single line above the hero instead
 // of being buried in the AI Analysis tab's third column. Priority: a
 // recurring weakness (my_chronic) > a real this-match team issue
-// (wrong_team) > a standout positive (right). The placeholder rows the
-// builder emits when data is thin ("Team data unavailable" / "No standout
-// positives" / the Arena "Team checks do not apply" line, which is
-// dashboard/builders_last_match.py ARENA_TEAM_ROW) are skipped so the
-// headline never shows filler.
+// (wrong_team) > a standout positive (right). The filler rows
+// dashboard/builders_last_match.py emits when nothing trips are skipped so
+// the headline never shows filler: "No chronic pattern detected (yet)"
+// (my_chronic is never empty), "No team-level red flags this match",
+// "Team data unavailable", the Arena "Team checks do not apply" line
+// (ARENA_TEAM_ROW) and "No standout positives" (S144-U-504: the first two
+// were missing, so a clean game headlined "Fix next game: No chronic
+// pattern detected (yet)" as a warning).
 function _isTakeawayPlaceholder(text) {
   const t = (text || "").toLowerCase();
-  return t.startsWith("team data unavailable") ||
+  return t.startsWith("no chronic pattern detected") ||
+         t.startsWith("no team-level red flags") ||
+         t.startsWith("team data unavailable") ||
          t.startsWith("no standout positives") ||
          t.startsWith("team checks do not apply");
 }

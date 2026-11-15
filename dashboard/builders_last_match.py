@@ -291,6 +291,9 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a
                      f"death is gold + 30+s map pressure handed back."),
         })
 
+    # Filler line: the PGR view (web/js/panels/last_match.js
+    # _isTakeawayPlaceholder) skips its lower-cased prefix so the takeaway
+    # headline never lifts it (S144-U-504); keep them in step.
     if not out:
         out.append({
             "text": "No team-level red flags this match",
@@ -443,6 +446,9 @@ def _compute_quick_review(current: dict, history: list[dict]) -> dict:
                        f"weak-performance tier. Worth a focused review session.",
             })
 
+    # Filler line: the PGR view (web/js/panels/last_match.js
+    # _isTakeawayPlaceholder) skips its lower-cased prefix so the takeaway
+    # headline never lifts it (S144-U-504); keep them in step.
     if not my_chronic:
         my_chronic.append({
             "text": "No chronic pattern detected (yet)",
