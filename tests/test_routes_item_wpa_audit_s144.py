@@ -164,7 +164,12 @@ def test_f1_bad_queue_id_does_not_fall_back_to_the_whole_corpus(db):
     ("min_n=1&queue_id=420", 1, 420, None),
     ("min_n=1&queue_id=0", 0, 0, None),
     ("min_n=1&patch=15.13", 1, None, "15.13"),
-    ("min_n=1&patch=16.11.1", 0, None, "16.11.1"),
+    # S144-U-561: the store keeps "<major>.<minor>" (scripts/rewind_catchup.py
+    # derives it from game_version), so a build part or a leading zero is
+    # dropped to that grain and the filter matches the stored rows.
+    ("min_n=1&patch=15.13.1", 1, None, "15.13"),
+    ("min_n=1&patch=015.013", 1, None, "15.13"),
+    ("min_n=1&patch=16.11.1", 0, None, "16.11"),
     ("min_n=1&queue_id=&patch=", 2, None, None),
     ("min_n=000001", 2, None, None),
 ])

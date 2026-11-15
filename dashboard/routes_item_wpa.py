@@ -14,7 +14,9 @@ Query (each parameter at most once; an empty value is the same as absent):
     min_n     1-6 ASCII digits, default 20 (0 shows every item)
     queue_id  1-6 ASCII digits (0 = custom games), default no filter
     patch     "<major>.<minor>" or "<major>.<minor>.<build>" in ASCII
-              digits ("14.24", "16.11.1"), default no filter
+              digits ("14.24", "16.11.1"), default no filter; filtered
+              and echoed at the store's "<major>.<minor>" grain
+              ("16.11.1" and "016.011" both read "16.11")
 
 Response shape:
 
@@ -255,7 +257,14 @@ def _parse_query(path: str) -> tuple[tuple[int, int | None, str | None] | None,
         vals[key] = raw
     min_n = int(vals["min_n"]) if vals["min_n"] else _DEFAULT_MIN_N
     queue_id = int(vals["queue_id"]) if vals["queue_id"] else None
-    patch = vals["patch"] or None
+    # S144-U-561: rewind_history.db keeps matches.patch at "<major>.<minor>"
+    # (scripts/rewind_catchup.py derives it from game_version), so an exact
+    # "16.11.1" matched no row and served an ok=true empty table. The filter
+    # is cut to the store's grain, leading zeros dropped, and echoed as such.
+    patch = None
+    if vals["patch"]:
+        major, minor = vals["patch"].split(".")[:2]
+        patch = f"{int(major)}.{int(minor)}"
     return (min_n, queue_id, patch), None
 
 
