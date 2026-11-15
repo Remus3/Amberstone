@@ -25,6 +25,13 @@ measured clean in the same sweep.
 Drive path: /?ui_mock=1&mode=<m>&theme=<t>#last-match, the recipe and
 landing signal of test_pgr_review_r30._open_pgr; each tab opens through its
 real tab button.
+
+S144-U-529 (closes S144-U-528): the LANE MATCHUP card draws the page's own
+game since S144-U-521 and hides on Arena, and since S144-U-523 the SR mock's
+operator leads the lane opponent on every row. So the SR case swaps the two
+players' recorded CS in flight (198 <-> 190) to keep measuring the behind
+delta, and the Arena case asserts the card stays hidden instead of waiting
+for a delta it can no longer draw.
 """
 import json
 from pathlib import Path
@@ -82,6 +89,8 @@ _MARKS = """async () => {
     svp_crown: cs('.lm-tc-mvp[data-kind="svp"] .lm-tc-mvp-crown', 'fill'),
     svp_frame: cs('.lm-tc-mvp[data-kind="svp"]', 'borderLeftColor'),
     mvp: one('.lm-tc-mvp[data-kind="mvp"] .lm-tc-mvp-badge'),
+    mvp_side: (q('.lm-tc-mvp[data-kind="mvp"]') || {}).id || null,
+    svp_side: (q('.lm-tc-mvp[data-kind="svp"]') || {}).id || null,
     rank: one('.lm-tc-score[data-kind="rank"] .lm-tc-score-badge'),
     tok: {text: tok('--text'), dim: tok('--text-dim'), bad: tok('--bad'),
           sbad: tok('--signal-bad'), accent: tok('--accent'),
@@ -111,6 +120,41 @@ def _arena_bottom_half(route):
                   body=json.dumps(payload))
 
 
+# S144-U-529: the SR mock's operator (slot 3) leads the lane opponent (slot
+# 8) on Gold, CS, Damage and KP since S144-U-523, so the card draws no behind
+# delta. The SR case swaps the two players' recorded CS in flight, so the
+# operator trails by the same 8 CS it led by and the CS row reads behind.
+_SR = _ARENA.with_name("last_match_sr.json")
+
+
+def _lane_pair(payload):
+    roster = payload["match"]["enriched"]["roster"]
+    me = next(r for r in roster if r.get("is_me"))
+    pid = me["participant_id"]
+    opp_pid = pid + 5 if pid <= 5 else pid - 5
+    opp = next(r for r in roster if r["participant_id"] == opp_pid)
+    return me, opp
+
+
+def _sr_lane_cs_behind(route):
+    payload = json.loads(_SR.read_text(encoding="utf-8"))
+    me, opp = _lane_pair(payload)
+    me["cs"], opp["cs"] = opp["cs"], me["cs"]
+    route.fulfill(status=200, content_type="application/json",
+                  body=json.dumps(payload))
+
+
+def test_premise_the_sr_mock_operator_leads_every_lane_row():
+    payload = json.loads(_SR.read_text(encoding="utf-8"))
+    me, opp = _lane_pair(payload)
+    assert (me["participant_id"], opp["participant_id"]) == (3, 8)
+    for key in ("gold", "cs", "damage_to_champs", "kills"):
+        assert me[key] > opp[key], (key, me[key], opp[key])
+    # No @N snapshot rows: the CS swap is the only row that can trail.
+    assert me.get("gold_at_n") is None and opp.get("gold_at_n") is None
+    assert me["cs"] - opp["cs"] == 8
+
+
 def _measure(mock_server, pw_browser, theme, mode, vp):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(
@@ -122,6 +166,8 @@ def _measure(mock_server, pw_browser, theme, mode, vp):
     page.on("pageerror", lambda err: errors.append(str(err)))
     if mode == "arena":
         page.route("**/data/ui_mock/" + _ARENA.name + "*", _arena_bottom_half)
+    else:
+        page.route("**/data/ui_mock/" + _SR.name + "*", _sr_lane_cs_behind)
     got = {"tabs": {}}
     try:
         page.goto(
@@ -148,12 +194,20 @@ def _measure(mock_server, pw_browser, theme, mode, vp):
             page.click(f"#lm-tabbed-section .lm-tab[data-tab='{tab}']")
             if tab in land:
                 page.wait_for_selector(land[tab], timeout=10_000)
+            # The LANE MATCHUP card is SR-only (S144-U-521): SR waits for its
+            # delta, Arena for the tabbed section alone.
             page.wait_for_selector(
-                "#view-last-match .plc-delta" if tab == "build"
+                "#view-last-match .plc-delta"
+                if tab == "build" and mode == "sr"
                 else "#lm-tabbed-section", timeout=10_000)
             got["tabs"][tab] = page.evaluate(_ALL)
             if tab == "build":
                 got["marks"] = page.evaluate(_MARKS)
+                got["lane_card"] = page.evaluate(
+                    "(() => { const m = document.getElementById("
+                    "'pgr-lane-compare-mount'); return m ? {hidden: m.hidden,"
+                    " visible: m.checkVisibility(),"
+                    " html: m.innerHTML.length} : null; })()")
     finally:
         page.close()
         ctx.close()
@@ -194,12 +248,21 @@ def test_every_pgr_tab_text_line_reaches_its_floor(
             low[tab] = bad
     seen = {r["cls"] for rows in got["tabs"].values() for r in rows}
     # The fixed classes, and the SVG chart text, were all read.
-    for want in ("lm-tc-tag", "lm-tc-lvl", "lm-tc-cs", "lm-tc-score-badge",
-                 "lm-tc-mvp-badge", "lm-tc-group-result", "plc-behind"):
+    wants = ["lm-tc-tag", "lm-tc-lvl", "lm-tc-cs", "lm-tc-score-badge",
+             "lm-tc-mvp-badge", "lm-tc-group-result"]
+    if mode == "sr":
+        wants.append("plc-behind")
+    for want in wants:
         assert any(want in c for c in seen), (want, sorted(seen))
     if mode == "sr":
         assert "pwp-ylab" in seen, sorted(seen)
         assert any(r["svg"] for r in got["tabs"]["ai-analysis"]), "no SVG"
+        assert got["lane_card"]["visible"], got["lane_card"]
+    else:
+        # Arena has no lane slots: the card is hidden and empty (S144-U-521).
+        assert got["lane_card"] == {"hidden": True, "visible": False,
+                                    "html": 0}, got["lane_card"]
+        assert not any("plc-" in c for c in seen), sorted(seen)
     assert not low, f"{theme} {mode} {vp}: {low}"
 
 
@@ -210,11 +273,23 @@ def test_fixed_marks_keep_their_role_and_hue(
     m = _get(measured, mock_server, pw_browser, theme, mode,
              _VIEWPORTS[0])["marks"]
     t = m["tok"]
-    for key in ("tag", "name", "me_bg", "other_bg", "defeat", "behind",
-                "behind_bar", "svp", "svp_card", "svp_crown"):
+    for key in ("tag", "name", "me_bg", "other_bg", "defeat", "svp",
+                "svp_card", "svp_crown"):
         assert m[key] is not None, (key, m)
-    # The SR match has both cards; the Arena fixture has no MVP card.
-    assert (m["mvp"] is not None) == (mode == "sr"), (mode, m["mvp"])
+    # The behind delta and bar exist only on the SR lane card (S144-U-529).
+    for key in ("behind", "behind_bar"):
+        assert (m[key] is not None) == (mode == "sr"), (key, mode, m[key])
+    # Both matches draw both cards. Since S144-U-518 the Arena enemy side is
+    # the other teams in placement order, so with the operator's duo placed
+    # 5th the ally card is the SVP and the other teams' best player, on a
+    # top-half team, carries the MVP card.
+    assert m["mvp"] is not None, (mode, m["mvp"])
+    # The SR operator's team won (ally MVP); the Arena duo placed 5th (ally
+    # SVP).
+    sides = {"sr": ("lm-tc-ally-mvp", "lm-tc-enemy-mvp"),
+             "arena": ("lm-tc-enemy-mvp", "lm-tc-ally-mvp")}[mode]
+    assert (m["mvp_side"], m["svp_side"]) == sides, (mode, m["mvp_side"],
+                                                     m["svp_side"])
     # The self row is still marked: its own tint and the --accent frame.
     # (measured 20 or more on some channel in every theme at the half tint)
     assert max(abs(m["me_bg"][i] - m["other_bg"][i]) for i in range(3)) >= 12, (
@@ -227,8 +302,9 @@ def test_fixed_marks_keep_their_role_and_hue(
     # DEFEAT and the behind delta still read red; frame and bar stay bare.
     assert _red(m["defeat"]["fg"]) >= 60, m["defeat"]["fg"]
     assert _same(m["defeat_border"], t["bad"]), (m["defeat_border"], t["bad"])
-    assert _red(m["behind"]["fg"]) >= 60, m["behind"]["fg"]
-    assert _same(m["behind_bar"], t["sbad"]), (m["behind_bar"], t["sbad"])
+    if mode == "sr":
+        assert _red(m["behind"]["fg"]) >= 60, m["behind"]["fg"]
+        assert _same(m["behind_bar"], t["sbad"]), (m["behind_bar"], t["sbad"])
     # SVP text is its own mark: not the MVP gold, not a #rank grey, and the
     # SVP card's crown and frame keep bare --accent-2.
     for key in ("svp", "svp_card"):
