@@ -1,10 +1,12 @@
 """Boot launcher for the Daemon Slayer engine on :8860.
 
-Wrapper around ``agents.daemon_slayer.cli serve`` that pins ``cwd`` to the
-project root before importing - scheduled tasks invoke us with whatever
+Calls ``agents.daemon_slayer.server.serve_forever`` directly (the same
+call ``agents.daemon_slayer.cli serve`` makes at the default host, port,
+patch and data root; the CLI itself is never imported) after pinning
+``cwd`` to the project root - scheduled tasks invoke us with whatever
 working directory the scheduler hands over (``C:\\Windows\\System32`` for
 SYSTEM-context tasks), and ``data_loader`` resolves snapshots relative to
-``cwd`` if no ``--data-root`` is given.
+``cwd`` when no data root is given (S144-T-2043).
 
 Status (2026-10-31 launcher cutover): the ``RC-DaemonSlayer`` scheduled task
 that used to run this launcher is unregistered (docs/OPERATIONS.md, "Moved to
@@ -17,6 +19,14 @@ Port preflight (session 129, sibling of the RC-DS-MatchDB-MCP restart race):
 a start that finds :8860 bound WAITS for the holder to let go
 (``core/port_handoff.py``) and exits 0 only when a live DS engine still holds
 it after the window, never on the first sight of a bound port.
+
+No silent death (s144 true-audit, S144-T-703 and S144-T-2041): DsWatchdog
+starts us with stdout and stderr on DEVNULL, so the startup log is the only
+trace a failed start leaves. A server-module import failure (the import
+pulls in the whole DS engine, so one SyntaxError or import-time raise in any
+engine module is enough), a preflight that raises and a serve() that raises
+are each logged with their traceback and exit 1, and the logger itself never
+raises on a message utf-8 cannot encode.
 """
 from __future__ import annotations
 
@@ -34,11 +44,8 @@ import datetime
 import traceback
 from typing import Callable, Optional
 
-from agents.daemon_slayer.server import (  # noqa: E402
-    DEFAULT_HOST,
-    DEFAULT_PORT,
-    serve_forever,
-)
+# core.port_handoff is stdlib-only by design (its own docstring: import it
+# before a server's heavy imports), so it is imported unguarded.
 from core.port_handoff import (  # noqa: E402
     LIVE,
     POLL_S,
@@ -48,6 +55,31 @@ from core.port_handoff import (  # noqa: E402
     health_answers,
     json_check,
 )
+
+# Mirror agents.daemon_slayer.server.DEFAULT_HOST / DEFAULT_PORT (a test pins
+# the equality). Used only when that import fails, so the failure line names
+# the right port.
+_DEFAULT_HOST = "127.0.0.1"
+_DEFAULT_PORT = 8860
+
+# The server module imports the whole DS engine (abilities, dps, beam, ehp,
+# ...), so one ImportError, SyntaxError or import-time raise in any engine
+# module used to escape here, before any logger existed - with stderr on
+# DEVNULL, a death with no trace, and DsWatchdog respawned it into the same
+# one. Keep the traceback for main() to log instead (S144-T-2041). Exception,
+# not ImportError: a SyntaxError or a raise from a module body is the
+# realistic failure (BLE001 is waived for this file in ruff.toml).
+_SERVER_IMPORT_ERROR: str | None = None
+try:
+    from agents.daemon_slayer.server import (
+        DEFAULT_HOST,
+        DEFAULT_PORT,
+        serve_forever,
+    )
+except Exception:
+    _SERVER_IMPORT_ERROR = traceback.format_exc()
+    DEFAULT_HOST, DEFAULT_PORT = _DEFAULT_HOST, _DEFAULT_PORT
+    serve_forever = None
 
 _LOG_FILE = _PROJECT_ROOT / "logs" / "daemon_slayer_startup.log"
 # A registered RC-DaemonSlayer task (unregistered on this host since the
@@ -116,7 +148,7 @@ def holder_is_ds(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> bool:
 
 
 def main(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
-         serve: Callable[..., int] = serve_forever,
+         serve: Callable[..., int] | None = serve_forever,
          log: Optional[Callable[[str], object]] = None,
          window_s: float = WINDOW_S, poll_s: float = POLL_S,
          holder_live: Optional[Callable[[], bool]] = None) -> int:
@@ -129,8 +161,17 @@ def main(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
     from creating the bind-probe socket) is logged with its traceback and
     exits 1 without starting anything: under pythonw an exception that
     escapes ``main()`` leaves no trace at all (S144-T-703).
+
+    Also exit 1, traceback logged and nothing probed or started, when the
+    server module failed to import and the default ``serve`` needs it
+    (S144-T-2041). ``holder_is_ds`` needs only ``core.port_handoff``, so a
+    caller that injects its own ``serve`` still runs.
     """
     log = log or _log_startup
+    if serve is None and _SERVER_IMPORT_ERROR:
+        log(f"server module import failed - not started (exit 1):\n"
+            f"{_SERVER_IMPORT_ERROR}")
+        return 1
     live = holder_live or (lambda: holder_is_ds(host, port))
     try:
         h = await_port(host, port, holder_live=live, window_s=window_s,
