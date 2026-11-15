@@ -38,11 +38,14 @@ const _BUILD_SLOTS = 6;
 // HTML-escape free-form strings (item name, champion display name) before
 // they land in innerHTML / attribute context. Item names + champion names
 // can carry apostrophes ("Overlord's Bloodmail", Kai'Sa) and are not a
-// trusted-markup source. Mirrors the sibling pgr_loadout.js _escHtml.
+// trusted-markup source. The sibling pgr_loadout.js _escHtml, plus the quote.
+// S144-U-535: innerHTML escapes & < > but not the double quote, and the
+// result also lands in title="" / alt="" attributes, where a bare quote
+// cut the name short; it is escaped too.
 function _escHtml(s) {
   const div = document.createElement('div');
   div.textContent = String(s == null ? '' : s);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, '&quot;');
 }
 // S144-U-459: the stored champion is read only as honest text (a trimmed
 // string, else ''). String() painted 5 / true / [object Object] as a
@@ -53,7 +56,7 @@ function _textOf(v) {
 function _ddragonVersion() {
   return (ITEMS && ITEMS.version) || DDRAGON_FALLBACK_VERSION;
 }
-function _itemImgTag(iid) {
+function _itemImgTag(iid, name = '') {
   if (!iid && iid !== 0) return '';
   const ver = _ddragonVersion();
   const localUrl = `/data/ddragon/${ver}/img/item/${iid}.png`;
@@ -61,7 +64,7 @@ function _itemImgTag(iid) {
   const onErr =
     `if(this.dataset.cdn){this.style.display='none';}` +
     `else{this.dataset.cdn='1';this.src='${cdnUrl}';}`;
-  return `<img class="pbw-item-icon" src="${localUrl}" alt="" loading="lazy" onerror="${onErr}">`;
+  return `<img class="pbw-item-icon" src="${localUrl}" alt="${_escHtml(name)}" loading="lazy" onerror="${onErr}">`;
 }
 function _confSegments(n) {
   const nn = Number(n) || 0;
@@ -133,12 +136,24 @@ function _chipHtml(wpa, n) {
   );
 }
 
+// S144-U-535: a cell names its item from the career row, else from the
+// items index (ITEMS.byId, web/data/items_index.json). The career model is
+// built over Summoner's Rift legendaries only (core/item_wpa.py
+// load_legendary_ids, map_id 11), so an Arena build (22xxxx / 44xxxx ids),
+// a boot or a component has no career row and drew an anonymous icon over
+// "no data". An id neither source knows stays unnamed.
+function _itemName(iid, row) {
+  const own = row ? _textOf(row.name) : '';
+  if (own) return own;
+  return _textOf(ITEMS && ITEMS.byId ? ITEMS.byId[String(iid)] : '');
+}
+
 function _itemCellHtml(iid, itemById) {
   const row = itemById[iid];
-  const name = (row && row.name) || '';
+  const name = _itemName(iid, row);
   const chip = row ? _chipHtml(row.wpa, row.n) : '<span class="pbw-chip pbw-na">no data</span>';
   return (
-    `<div class="pbw-item" title="${_escHtml(name)}">${_itemImgTag(iid)}${chip}</div>`
+    `<div class="pbw-item" title="${_escHtml(name)}">${_itemImgTag(iid, name)}${chip}</div>`
   );
 }
 
@@ -188,9 +203,24 @@ function _strH(match, itemById, skillByChamp) {
 
 /** Render the build-WPA strip for the reviewed match. Idempotent.
  *  `data` is the /api/last-match payload (or its mock fixture). */
+// S144-U-535: the last payload drawn, so the strip can re-draw once the
+// items index lands (rc:items-ready) if it drew before ITEMS was ready.
+let _lastData = null;
+let _itemsWired = false;
+
+function _wireItemsReady() {
+  if (_itemsWired || typeof document === 'undefined') return;
+  _itemsWired = true;
+  document.addEventListener('rc:items-ready', () => {
+    if (_lastData) renderPgrBuildWpa(_lastData);
+  });
+}
+
 export function renderPgrBuildWpa(data) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
+  _lastData = data;
+  _wireItemsReady();
   if (!data || !data.found || !data.match) {
     mount.innerHTML = '';
     mount.hidden = true;
@@ -227,6 +257,7 @@ export const __test = {
   _indexItems,
   _indexSkills,
   _itemCellHtml,
+  _itemName,
   _skillRowHtml,
   _strH,
   _textOf,
