@@ -28,7 +28,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from tools import repair_spend_ledger as rsl  # noqa: E402
 
-_SYNTH_USD = 0.000088   # one 10-in / 20-out Haiku 4.5 call
+_SYNTH_USD = 0.00011    # one 10-in / 20-out Haiku 4.5 call at list (RM-2056)
 
 
 def _synth_bucket(n: int) -> dict:

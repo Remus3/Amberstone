@@ -59,7 +59,8 @@ class RecordAnthropicResponseTests(unittest.TestCase):
         out = cost_tracker.record_anthropic_response(
             resp, model="claude-haiku-4-5-20251001", purpose="test_lane")
         self.assertIsNotNone(out)
-        self.assertAlmostEqual(out["usd"], 0.0028, places=9)
+        # 1000 in @ 1.00 + 500 out @ 5.00 per MTok (RM-2056 list price)
+        self.assertAlmostEqual(out["usd"], 0.0035, places=9)
         ledger = self.tracker.daily_spend()
         self.assertEqual(ledger["calls"], 1)
         self.assertEqual(ledger["tokens_in"], 1000)

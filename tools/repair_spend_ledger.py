@@ -19,9 +19,13 @@ is only recoverable where its bucket is provably 100 percent synthetic. A
 
   * the purpose is one the leak could produce (`aram_coach` / `arena_coach`),
   * `tokens == calls * 30` EXACTLY (10 in + 20 out per call), and
-  * `usd == calls * 0.000088` EXACTLY - the Haiku 4.5 price of one 10/20 call,
-    computed from `core.cost_tracker.MODEL_PRICING` rather than hardcoded so a
-    price-table edit cannot silently change what this tool deletes.
+  * `usd == calls * P` EXACTLY, where P is the Haiku 4.5 price of one 10/20
+    call: either today's, computed from `core.cost_tracker.MODEL_PRICING`
+    (0.00011 at the 1.00 / 5.00 list price), or the price the leak buckets
+    were actually booked at, 0.000088 under the 0.80 / 4.00 row RM-2056
+    corrected (`LEGACY_SYNTH_PRICING`). A price-table edit therefore cannot
+    stop the tool recognising a bucket booked before it, and the subtraction
+    uses each dropped bucket's own recorded USD, never a recomputed one.
 
 A real coach call is ~1500-2500 input tokens, so any bucket carrying real
 spend fails the token test by three orders of magnitude. A bucket that mixes
@@ -87,12 +91,38 @@ _SYNTH_GATES = frozenset({"aram", "arena"})
 _MICRO = 1_000_000
 
 
+# RM-2056: the Haiku 4.5 row every leak bucket was booked under (the leak was
+# closed 2026-08-06, long before the price fix), so a bucket the backfill has
+# not re-priced still carries this fingerprint.
+LEGACY_SYNTH_PRICING = {"input": 0.80, "output": 4.00}
+
+
+def _usd_of_one_call(price) -> float:
+    return ((SYNTH_TOKENS_IN / 1_000_000) * price["input"]
+            + (SYNTH_TOKENS_OUT / 1_000_000) * price["output"])
+
+
 def synth_usd_per_call() -> float:
     """USD of one synthetic call, derived from the live pricing table."""
     from core.cost_tracker import DEFAULT_PRICING, MODEL_PRICING
-    price = MODEL_PRICING.get(SYNTH_MODEL, DEFAULT_PRICING)
-    return ((SYNTH_TOKENS_IN / 1_000_000) * price["input"]
-            + (SYNTH_TOKENS_OUT / 1_000_000) * price["output"])
+    return _usd_of_one_call(MODEL_PRICING.get(SYNTH_MODEL, DEFAULT_PRICING))
+
+
+def synth_usd_prices() -> tuple:
+    """Every per-call USD a synthetic bucket can carry: today's price first,
+    then the legacy one it was booked at (RM-2056). Deduplicated, so an
+    unchanged table yields one price."""
+    out = [synth_usd_per_call()]
+    legacy = _usd_of_one_call(LEGACY_SYNTH_PRICING)
+    if _micros(legacy) != _micros(out[0]):
+        out.append(legacy)
+    return tuple(out)
+
+
+def _price_list(usd_per_call) -> tuple:
+    if isinstance(usd_per_call, (int, float)):
+        return (float(usd_per_call),)
+    return tuple(float(p) for p in usd_per_call)
 
 
 def _micros(usd) -> int:
@@ -116,8 +146,11 @@ def _atomic_write_json(target: Path, doc: dict) -> None:
         target, json.dumps(doc, indent=1).encode("utf-8"))
 
 
-def classify_bucket(purpose: str, bucket, usd_per_call: float) -> str:
-    """`pure` (all synthetic), `mixed` (undecomposable), or `clean`."""
+def classify_bucket(purpose: str, bucket, usd_per_call) -> str:
+    """`pure` (all synthetic), `mixed` (undecomposable), or `clean`.
+
+    `usd_per_call` is one price or a sequence of them (`synth_usd_prices()`);
+    a bucket is `pure` when its USD matches ANY of them exactly."""
     if purpose not in SYNTH_PURPOSES or not isinstance(bucket, dict):
         return "clean"
     calls = int(bucket.get("calls", 0) or 0)
@@ -133,8 +166,9 @@ def classify_bucket(purpose: str, bucket, usd_per_call: float) -> str:
         return "clean"
     tokens = int(bucket.get("tokens", 0) or 0)
     per_call = SYNTH_TOKENS_IN + SYNTH_TOKENS_OUT
-    if (tokens == calls * per_call
-            and _micros(bucket.get("usd", 0.0)) == _micros(calls * usd_per_call)):
+    usd_micro = _micros(bucket.get("usd", 0.0))
+    if tokens == calls * per_call and any(
+            usd_micro == _micros(calls * p) for p in _price_list(usd_per_call)):
         return "pure"
     # Right purpose, wrong shape. A real coach call runs ~1500-2500 input
     # tokens, so a bucket of N synthetic plus even ONE real call lands above
@@ -148,9 +182,13 @@ def classify_bucket(purpose: str, bucket, usd_per_call: float) -> str:
     return "clean"
 
 
-def repair_doc(doc: dict, usd_per_call: float) -> dict:
+def repair_doc(doc: dict, usd_per_call) -> dict:
     """Return {'changed', 'dropped_calls', 'dropped_usd', 'purposes', 'mixed',
-    'doc', 'error'} for one day-ledger document. Does not touch disk."""
+    'doc', 'error'} for one day-ledger document. Does not touch disk.
+
+    `usd_per_call` is one price or a sequence (`synth_usd_prices()`). The USD
+    subtracted is the sum of the dropped buckets' OWN recorded USD, which a
+    `pure` verdict has already proven equal to calls x one of those prices."""
     out = {"changed": False, "dropped_calls": 0, "dropped_usd": 0.0,
            "purposes": {}, "mixed": [], "doc": doc, "error": None}
     by_purpose = doc.get("by_purpose")
@@ -158,6 +196,7 @@ def repair_doc(doc: dict, usd_per_call: float) -> dict:
         return out
 
     drop_calls = 0
+    drop_usd_micro = 0
     for purpose, bucket in list(by_purpose.items()):
         verdict = classify_bucket(purpose, bucket, usd_per_call)
         if verdict == "mixed":
@@ -166,10 +205,10 @@ def repair_doc(doc: dict, usd_per_call: float) -> dict:
             n = int(bucket.get("calls", 0) or 0)
             out["purposes"][purpose] = n
             drop_calls += n
+            drop_usd_micro += _micros(bucket.get("usd", 0.0))
     if not drop_calls:
         return out
 
-    drop_usd_micro = _micros(drop_calls * usd_per_call)
     drop_tin = drop_calls * SYNTH_TOKENS_IN
     drop_tout = drop_calls * SYNTH_TOKENS_OUT
 
@@ -299,11 +338,12 @@ def repair_match_sidecars(spend_dir: Path, dry_run: bool = True) -> dict:
 
 
 def repair_dir(spend_dir: Path, dry_run: bool = True) -> dict:
-    usd_per_call = synth_usd_per_call()
+    prices = synth_usd_prices()
     report = {
         "spend_dir": str(spend_dir),
         "dry_run": bool(dry_run),
-        "usd_per_synthetic_call": usd_per_call,
+        "usd_per_synthetic_call": prices[0],
+        "usd_per_synthetic_call_accepted": list(prices),
         "files_scanned": 0,
         "files_changed": 0,
         "dropped_calls": 0,
@@ -339,7 +379,7 @@ def repair_dir(spend_dir: Path, dry_run: bool = True) -> dict:
 
             before_calls = int(doc.get("calls", 0) or 0)
             before_usd = _micros(doc.get("total_usd", 0.0))
-            res = repair_doc(doc, usd_per_call)
+            res = repair_doc(doc, prices)
             if res["mixed"]:
                 report["mixed_buckets"].append(
                     {"file": path.name, "purposes": res["mixed"]})
@@ -394,8 +434,8 @@ def main(argv=None) -> int:
 
     mode = "DRY RUN" if report["dry_run"] else "APPLIED"
     print("repair_spend_ledger [" + mode + "] " + report["spend_dir"])
-    print("  synthetic call price: $" + format(
-        report["usd_per_synthetic_call"], ".8f"))
+    print("  synthetic call price: $" + " or $".join(
+        format(p, ".8f") for p in report["usd_per_synthetic_call_accepted"]))
     print("  files scanned: " + str(report["files_scanned"])
           + "  files changed: " + str(report["files_changed"]))
     for row in report["per_file"]:

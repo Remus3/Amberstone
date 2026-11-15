@@ -28,7 +28,9 @@ if str(_ROOT) not in sys.path:
 from core import polled_json  # noqa: E402
 from tools import repair_spend_ledger as rsl  # noqa: E402
 
-_SYNTH_USD = 0.000088   # one 10-in / 20-out Haiku 4.5 call
+# One 10-in / 20-out Haiku 4.5 call at the pre-RM-2056 price the leak buckets
+# were booked at; the tool still recognises that fingerprint.
+_SYNTH_USD = 0.000088
 
 
 def _mixed_day() -> dict:

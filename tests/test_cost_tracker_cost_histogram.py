@@ -44,8 +44,9 @@ class CostHistogramTests(unittest.TestCase):
         self.assertEqual(after[2], before_count + 1)
         # the observed value is the call's USD cost (sum delta == cost)
         self.assertAlmostEqual(after[1] - before_sum, out["usd"], places=9)
-        # haiku 1000 in @0.80/1M + 500 out @4.00/1M = 0.0008 + 0.002 = 0.0028
-        self.assertAlmostEqual(out["usd"], 0.0028, places=9)
+        # haiku 1000 in @1.00/1M + 500 out @5.00/1M = 0.001 + 0.0025 = 0.0035
+        # (RM-2056 list price)
+        self.assertAlmostEqual(out["usd"], 0.0035, places=9)
 
     def test_zero_cost_call_still_observed(self):
         # A 0-token call costs $0 but must still land in the histogram so

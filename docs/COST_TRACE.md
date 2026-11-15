@@ -5,8 +5,9 @@ output_tokens, cache_read, cache_write, purpose)` -> atomic `data/spend/YYYY-MM-
 (`total_usd`, `by_model`, `by_purpose`) + Prometheus (`rc_coach_calls_total`,
 `rc_coach_tokens_total`, `rc_coach_cost_usd_total`). The DASHBOARD TOTAL is exactly
 `get_tracker().daily_spend()["total_usd"]`, read by `dashboard/routes_metrics.py:85`,
-`dashboard/routes_coach.py:27`, `dashboard/routes_state.py:205`. Local pricing table
-(USD / 1M tok): haiku 0.80 in / 4.00 out; sonnet 3.00 / 15.0; opus 15.0 / 75.0.
+`dashboard/routes_coach.py:27`, `dashboard/routes_state.py:205`. Local pricing table:
+`core/cost_tracker.py` `MODEL_PRICING`, not restated here (the copy this line used to
+carry, haiku 0.80 / 4.00, was the stale price RM-2056 corrected to the 1.00 / 5.00 list).
 
 `core/moon_proxy.py` does NOT call Anthropic - it HTTP-forwards to the in-process
 vision server `:8889`, which calls Anthropic in `vision_server/_inference.py` and

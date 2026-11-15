@@ -81,8 +81,15 @@ _M_VISION_DEDUPE_MISSES = Counter(
 # only for the dashboard ledger - real billing is whatever Anthropic
 # charges. Update alongside model rollouts.
 MODEL_PRICING: Dict[str, Dict[str, float]] = {
+    # RM-2056: Haiku 4.5 lists at 1.00 / 5.00 (hit 0.10 = 0.10x); it was
+    # booked at 0.80 / 4.00, 20 pct low. The undated alias gets the same row
+    # so a call keyed by it no longer falls to DEFAULT_PRICING (3x over).
     "claude-haiku-4-5-20251001": {
-        "input": 0.80, "output": 4.00,
+        "input": 1.00, "output": 5.00,
+        "cache_write_mult": 1.25, "cache_read_mult": 0.10,
+    },
+    "claude-haiku-4-5": {
+        "input": 1.00, "output": 5.00,
         "cache_write_mult": 1.25, "cache_read_mult": 0.10,
     },
     # Previous-generation rows kept so ledger lines written under them
@@ -95,11 +102,12 @@ MODEL_PRICING: Dict[str, Dict[str, float]] = {
         "input": 5.00, "output": 25.0,
         "cache_write_mult": 1.25, "cache_read_mult": 0.10,
     },
-    # RM-516: current ids (claude-api model table 2026-09-25). Cache reads
-    # are 0.20 / MTok on both, so the read multiplier differs.
+    # RM-516: current ids. Cache reads list at 0.05x input on both
+    # (Sonnet 5.5 hit 0.10 / MTok, Opus 5.5 hit 0.20 / MTok; RM-2056
+    # corrected Sonnet 5.5 from 0.10x).
     "claude-sonnet-5-5": {
         "input": 2.00, "output": 10.0,
-        "cache_write_mult": 1.25, "cache_read_mult": 0.10,
+        "cache_write_mult": 1.25, "cache_read_mult": 0.05,
     },
     "claude-opus-5-5": {
         "input": 4.00, "output": 20.0,

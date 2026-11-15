@@ -50,8 +50,9 @@ _ROOT = Path(__file__).resolve().parent.parent
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\.json$")
 _MODEL = "claude-haiku-4-5-20251001"
-# 1000 haiku input tokens = 0.0008 USD, exact at the ledger's 6 places.
-_CALL_USD = 0.0008
+# 1000 haiku input tokens = 0.001 USD at the RM-2056 list price, exact at the
+# ledger's 6 places.
+_CALL_USD = 0.001
 
 # Each child waits for a shared "go" file so both start their loops
 # together, then books N calls and prints how many raised.
