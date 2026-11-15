@@ -2988,6 +2988,97 @@ def _keyword_assigned(statement, variables):
     return False
 
 
+# S144-Q-318: whether the walks also record an assignment-only statement
+# glued to a bash function head (_func_assign_rest), so the value the walk
+# holds is the one bash runs (`f(){ C='git -C <rc> commit -n'; }; f;
+# $C`). The body is read where it is DEFINED, as the walk already reads
+# the body's later statements (`f(){ D=1; C=...; }`): an uncalled body
+# is read as if it ran (fail closed). True records it; False never (the
+# walk before S144-Q-318); while _bypass_targets computes the answer
+# before S144-Q-318 it holds a list instead: nothing is recorded, and
+# "func" is appended when one would have been. Such a value can REPLACE a
+# counted one (`C=<git>; f(){ C=true; }; f; $C`), so both readers keep
+# the walk without it: a top-level _has_bypass is the walk without the
+# reading OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix.
+_FUNC_ASSIGN = contextvars.ContextVar("stop_claim_gate_func_assign",
+                                      default=True)
+# S144-Q-318: a bash function name: an unquoted, unescaped word with no
+# shell metacharacter, `$`, `=` or brace (Git Bash 5.2 runs `a-b(){` and
+# `a.b(){`; refuses `'f'(){` and `\f(){` as no valid identifier).
+_FUNC_NAME = r"[^\s'\"\\$`(){}<>|&;=]+"
+# S144-Q-318: a function head at the start of a _bare statement, its `{`
+# and the blank after it (measured with Git Bash 5.2: `f(){`, `f() {`,
+# `f ( ) {`, `function f {`, `function f() {`, `function f(){`, tabs for
+# blanks; `function f{` and `f(){C=` are syntax errors, and `Function`
+# names a command). Group 1 is a `function NAME` head's name, group 2 a
+# `NAME()` head's.
+_FUNC_HEAD = re.compile(
+    r"(?:function[ \t]+(" + _FUNC_NAME + r")(?:[ \t]+|[ \t]*\([ \t]*\)"
+    r"[ \t]*)|(" + _FUNC_NAME + r")[ \t]*\([ \t]*\)[ \t]*)\{[ \t]+(?=\S)")
+# S144-Q-318: words bash refuses as a `NAME()` head's name (`then(){` is a
+# syntax error, measured); a `function NAME` head takes them (`function
+# then {` defines `then`).
+_FUNC_RESERVED = frozenset({"if", "then", "else", "elif", "fi", "case",
+                            "esac", "for", "select", "while", "until", "do",
+                            "done", "in", "function", "time", "!", "[[",
+                            "]]", "coproc"})
+# S144-Q-318: a cheap precheck for a command that may hold a function head
+# (only a command holding one can read differently under _FUNC_ASSIGN).
+_FUNC_ASSIGN_HINT = re.compile(r"\([ \t]*\)|(?<![\w-])function(?![\w-])")
+
+
+def _func_assign_rest(statement):
+    """S144-Q-318: the text of STATEMENT (a _bare statement) past a
+    leading bash function head and its `{` (_FUNC_HEAD), or None when it
+    opens with none or holds nothing past it. A `NAME()` head named by a
+    reserved word (_FUNC_RESERVED) is none, and so is a body that opens
+    with a `$` word: PowerShell keeps a function's assignment in the
+    function's scope (`function f { $C = "x" }; f; "[$C]"` prints `[]`,
+    powershell.exe 5.1), and bash reads no `$NAME=` as an assignment.
+    Heads may nest and mix: function heads and the bash heads
+    _keyword_assign_rest strips are stripped in any order, so
+    `then f(){ C=x`, `time f(){ C=x`, `f(){ { C=x` and `f(){ g(){ C=x`
+    all read `C=x` (Git Bash 5.2 sets C once each is called); at least
+    one function head is required. Pure."""
+    if not _FUNC_ASSIGN_HINT.search(statement):
+        return None
+    text, found = statement, False
+    while True:
+        match = _FUNC_HEAD.match(text)
+        if match is not None and match.group(2) not in _FUNC_RESERVED:
+            text, found = text[match.end():], True
+            continue
+        rest = _keyword_assign_rest(text)
+        if rest is None or rest == text:
+            break
+        text = rest
+    if not found or text.startswith("$"):
+        return None
+    return text
+
+
+def _func_assigned(statement, variables):
+    """S144-Q-318: record the assignments of STATEMENT past its function
+    and keyword heads (_func_assign_rest) as _assigned reads them, as
+    _FUNC_ASSIGN says; True when it recorded one. Called only for a
+    statement neither _assigned nor _keyword_assigned recorded."""
+    mode = _FUNC_ASSIGN.get()
+    if mode is False:
+        return False
+    rest = _func_assign_rest(statement)
+    if rest is None:
+        return False
+    if mode is True:
+        return _assigned(rest, variables)
+    copy = dict(variables)
+    # As for S144-Q-317: a declaration holding a substitution records and
+    # returns False (_declare_assigned), so a changed copy counts too.
+    if _assigned(rest, copy) or copy != variables:
+        mode.append("func")
+    return False
+
+
 # S144-Q-315: whether _assigned also records the assignments of a bash
 # declaration builtin (`declare C='git -C <rc> commit -n'; $C`), so the
 # value the walk holds is the one bash runs. True records them; False
@@ -6898,7 +6989,24 @@ def _has_bypass_undeclared(command, extra, expand, late):
 
 def _has_bypass_unspaced(command, extra, expand, late):
     """_has_bypass_undeclared's walk under the _PS_SPACED_ASSIGN mode in
-    force."""
+    force. S144-Q-318: a COMMAND that may hold a bash function head
+    (_FUNC_ASSIGN_HINT) and an `=` is first walked with _FUNC_ASSIGN
+    False (the answer before S144-Q-318 exactly), and only when that does
+    not count it, again with it on, so it only adds."""
+    if (_FUNC_ASSIGN.get() is True and "=" in command
+            and _FUNC_ASSIGN_HINT.search(command)):
+        token = _FUNC_ASSIGN.set(False)
+        try:
+            found = _has_bypass_unfunc(command, extra, expand, late)
+        finally:
+            _FUNC_ASSIGN.reset(token)
+        if found:
+            return True
+    return _has_bypass_unfunc(command, extra, expand, late)
+
+
+def _has_bypass_unfunc(command, extra, expand, late):
+    """_has_bypass_unspaced's walk under the _FUNC_ASSIGN mode in force."""
     if "+=" in command and _APPEND_ASSIGN.get() is True:
         return _memo_scope(_has_bypass_appended, command, extra, expand,
                            late)
@@ -6998,6 +7106,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     declare_assign = _DECLARE_ASSIGN.get()
     # S144-Q-316: likewise.
     ps_spaced = _PS_SPACED_ASSIGN.get()
+    # S144-Q-318: likewise.
+    func_assign = _FUNC_ASSIGN.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            clobber is True,
            glue if isinstance(glue, bool) else "recording",
@@ -7028,6 +7138,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            declare_assign if isinstance(declare_assign, bool)
            else "recording",
            ps_spaced if isinstance(ps_spaced, bool) else "recording",
+           func_assign if isinstance(func_assign, bool) else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
     # S144-Q-266: a hit skips the walk that recorded a cut body, so the
@@ -7112,8 +7223,10 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             if _seeded_bodies_bypass(statement, variables, depth, extra, late):
                 return True
             if not _assigned(bare, variables):
-                # S144-Q-317: an assignment behind a bash keyword head.
-                _keyword_assigned(bare, variables)
+                # S144-Q-317: an assignment behind a bash keyword head;
+                # S144-Q-318: or glued to a bash function head.
+                if not _keyword_assigned(bare, variables):
+                    _func_assigned(bare, variables)
     return any(_split_walk(_has_bypass, body, depth + 1, extra, expand,
                            late, body_seed)
                for body, body_seed in split)
@@ -8433,8 +8546,10 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # S144-Q-317: an assignment behind a bash keyword head, recorded
             # after the statement is read (it changes only the statements
             # after it). _assigned has not recorded STATEMENT: it would
-            # have continued above.
-            _keyword_assigned(statement, variables)
+            # have continued above. S144-Q-318: or one glued to a bash
+            # function head, the same way.
+            if not _keyword_assigned(statement, variables):
+                _func_assigned(statement, variables)
     return targets
 
 
@@ -8713,7 +8828,14 @@ def _bypass_targets(command, cwd):
     +='n'`) records its value as its spaced twin does (_PS_SPACED_ASSIGN
     recording: the answer before S144-Q-316 exactly), then each target the walk with it
     places that it does not name yet: `$F= '-n'; git -C <rc> commit $F`
-    -> [<rc>]."""
+    -> [<rc>].
+
+    S144-Q-318: one layer inside that, an assignment-only statement glued
+    to a bash function head (`f(){`, `function f {`: _func_assign_rest)
+    updates the value the walk holds, the body read where it is defined
+    (_FUNC_ASSIGN recording: the answer before S144-Q-318 exactly), then
+    each target the walk with it places that it does not name yet:
+    `f(){ C='git -C <rc> commit -n'; }; f; $C` -> [<rc>]."""
     return _memo_scope(_bypass_targets_clobber, _comment_free(command), cwd)
 
 
@@ -8818,11 +8940,11 @@ def _bypass_targets_ps_spaced(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-316 there)."""
     if (_PS_SPACED_ASSIGN.get() is not True
             or not _PS_SPACED_ASSIGN_HINT.search(command)):
-        return _bypass_targets_launcher_redirect(command, cwd)
+        return _bypass_targets_func_assign(command, cwd)
     seen = []
     token = _PS_SPACED_ASSIGN.set(seen)
     try:
-        base = _bypass_targets_launcher_redirect(command, cwd)
+        base = _bypass_targets_func_assign(command, cwd)
     finally:
         _PS_SPACED_ASSIGN.reset(token)
     if not seen or None in base:
@@ -8831,6 +8953,34 @@ def _bypass_targets_ps_spaced(command, cwd):
     # S144-Q-315): a value that only drops a count would otherwise read
     # as a counted command the walk places nowhere ([None]).
     if not _has_bypass_unspaced(command, True, True, True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_assign(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_func_assign(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-318 there)."""
+    if (_FUNC_ASSIGN.get() is not True or "=" not in command
+            or not _FUNC_ASSIGN_HINT.search(command)):
+        return _bypass_targets_launcher_redirect(command, cwd)
+    seen = []
+    token = _FUNC_ASSIGN.set(seen)
+    try:
+        base = _bypass_targets_launcher_redirect(command, cwd)
+    finally:
+        _FUNC_ASSIGN.reset(token)
+    if not seen or None in base:
+        return base
+    # The walk with the reading ALONE must count COMMAND (as for
+    # S144-Q-315): a body value that only drops a count (`C=<git>;
+    # f(){ C=true; }; f; $C`) would otherwise read as a counted command
+    # the walk places nowhere ([None]).
+    if not _has_bypass_unfunc(command, True, True, True):
         return base
     answer = list(base)
     for target in _bypass_targets_launcher_redirect(command, cwd):
