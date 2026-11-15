@@ -68,7 +68,7 @@ _BASELINE = {
     "ops/rc_transactional_deploy.py": 1,
     "performance_tracker.py": 5,
     "scripts/build_spell_cast_rates.py": 1,
-    "scripts/champion_drift_alerts.py": 3,
+    "scripts/champion_drift_alerts.py": 1,
     "scripts/db_size_monitor.py": 1,
     "scripts/repair_tft_match_rows.py": 4,
     "tft/placement_aggregator.py": 1,

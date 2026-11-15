@@ -19,7 +19,11 @@ FIX-NOW covered here:
      strict `json.loads` rejects on the consumer side. The fix filters
      non-finite values in `_median` and skips a metric whose `recent_p50`
      or computed `pct_below` is non-finite, so the alerts payload is always
-     JSON-finite.
+     JSON-finite. (True-audit s144 cycle 483 moved these fixtures to the
+     REAL benchmark schema - "<Champion>|<mode>" -> metrics -> p50 - and the
+     one metric both sides carry, kp_pct vs kill_participation_pct; the old
+     fixtures used a schema the benchmark builder never wrote, so they passed
+     against a script that could never alert on real data.)
 
   2. friction #6 ASCII-only HARD RULE - scripts/validate_build_data.py emitted
      a U+2713 CHECK MARK in its "clean" line. Repo rule is 7-bit ASCII in all
@@ -57,17 +61,20 @@ class TestDriftNonFinite:
         monkeypatch.setattr(drift, "_recent_rows", lambda days, champ="": rows)
         monkeypatch.setattr(drift, "_bench", lambda: {"champions": bench})
 
+    @staticmethod
+    def _kp_bench(p50):
+        return {"Vayne|sr_ranked": {"metrics": {"kill_participation_pct": {"p50": p50}}}}
+
     def test_infinite_recent_value_is_dropped(self, drift, monkeypatch):
-        # 3 games (>= DEFAULT_MIN_GAMES) on Vayne, one with inf cs_per_min.
-        rows = [
-            {"champion": "Vayne", "cs_per_min": float("inf")},
-            {"champion": "Vayne", "cs_per_min": float("inf")},
-            {"champion": "Vayne", "cs_per_min": float("inf")},
-        ]
-        bench = {"Vayne": {"sr_ranked": {"cs_per_min": {"p50": 7.0}}}}
+        # 3 games (>= DEFAULT_MIN_GAMES) on Vayne plus inf kp_pct rows: the
+        # inf rows are dropped and the finite drift is still reported.
+        rows = [{"champion": "Vayne", "kp_pct": float("inf")}] * 3
+        rows += [{"champion": "Vayne", "kp_pct": 30.0}] * 3
+        bench = self._kp_bench(60.0)
         self._wire(drift, monkeypatch, rows, bench)
         alerts = drift.compute_drifts()
         # Every emitted number must be JSON-finite.
+        assert [a["samples"] for a in alerts] == [3]
         for a in alerts:
             assert math.isfinite(a["recent_p50"]), a
             assert math.isfinite(a["pct_below"]), a
@@ -76,30 +83,22 @@ class TestDriftNonFinite:
         assert "Infinity" not in blob and "NaN" not in blob
 
     def test_nan_recent_value_is_dropped(self, drift, monkeypatch):
-        rows = [
-            {"champion": "Vayne", "gold_per_min": float("nan")},
-            {"champion": "Vayne", "gold_per_min": float("nan")},
-            {"champion": "Vayne", "gold_per_min": float("nan")},
-        ]
-        bench = {"Vayne": {"sr_ranked": {"gold_per_min": {"p50": 400.0}}}}
+        rows = [{"champion": "Vayne", "kp_pct": float("nan")}] * 3
+        bench = self._kp_bench(60.0)
         self._wire(drift, monkeypatch, rows, bench)
         alerts = drift.compute_drifts()
         # NaN comparisons are always False, so a NaN recent_p50 must not slip
         # through pct_below >= drop_pct either way; assert it is simply absent.
-        assert all(math.isfinite(a["pct_below"]) for a in alerts)
+        assert alerts == []
         json.dumps({"alerts": alerts}, allow_nan=False)  # raises if a bare token leaked
 
     def test_finite_drift_still_reported(self, drift, monkeypatch):
         # Sanity: a genuine 20%-below drift on finite data is still flagged.
-        rows = [
-            {"champion": "Vayne", "cs_per_min": 5.6},
-            {"champion": "Vayne", "cs_per_min": 5.6},
-            {"champion": "Vayne", "cs_per_min": 5.6},
-        ]
-        bench = {"Vayne": {"sr_ranked": {"cs_per_min": {"p50": 7.0}}}}
+        rows = [{"champion": "Vayne", "kp_pct": 48.0}] * 3
+        bench = self._kp_bench(60.0)
         self._wire(drift, monkeypatch, rows, bench)
         alerts = drift.compute_drifts()
-        assert any(a["champion"] == "Vayne" and a["metric"] == "cs_per_min"
+        assert any(a["champion"] == "Vayne" and a["metric"] == "kill_participation_pct"
                    for a in alerts)
 
     def test_median_filters_non_finite(self, drift):
