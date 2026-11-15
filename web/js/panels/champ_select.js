@@ -664,6 +664,27 @@ function _csvArenaCellLocked(c, rows) {
   const p = rows.get(c.cellId);
   return !!p && _csvCellLocked(p) && _csvPosInt(p.championId) === cid;
 }
+// S144-U-476: an Arena enemy card's head names the sub-team the payload
+// names. lcu/champ_select_shape.py arena_teams sends {id, name, is_me,
+// cells}, `name` being the LCU subteam name or "Team <subteamId>"; the
+// card read `label`, which the shaper never sends, so every head was the
+// positional "TEAM <idx + 2>" ("TEAM 2" over the payload's "Team 1").
+// Read name, then the legacy label (a non-empty trimmed string; the
+// "Team None" a missing id produces names nothing), then "TEAM <id>" for
+// a positive integer id; the positional label only when nothing names it.
+const _CSV_ARENA_NAMELESS = /^team\s*(none|null|undefined)?$/i;
+function _csvArenaTeamLabel(t, idx) {
+  if (t && typeof t === "object") {
+    for (const v of [t.name, t.label]) {
+      if (typeof v !== "string") continue;
+      const s = v.trim();
+      if (s && !_CSV_ARENA_NAMELESS.test(s)) return s;
+    }
+    const id = _csvPosInt(t.id);
+    if (id) return `TEAM ${id}`;
+  }
+  return `TEAM ${idx + 2}`;
+}
 // The operator's summoner-spell pair: the shaper's own my_summoners, else
 // the operator's cell summoners, else the legacy spell1Id / spell2Id.
 function _csvMySummoners(cs, myCell) {
@@ -4225,7 +4246,8 @@ function _csvRenderEnemiesArena(cs, timerEndMs) {
   others.forEach((t, idx) => {
     const li = document.createElement("li");
     li.className = "csv-arena-team";
-    const label = escHtml((t && t.label) || `TEAM ${idx + 2}`);
+    // S144-U-476: the payload's sub-team name, not the card's position.
+    const label = escHtml(_csvArenaTeamLabel(t, idx));
     const cells = (t && Array.isArray(t.cells)) ? t.cells.slice(0, 3) : [];
     while (cells.length < 3) cells.push(null);
     const cellsHtml = cells.map((c) => {

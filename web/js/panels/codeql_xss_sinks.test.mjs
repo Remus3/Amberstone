@@ -132,7 +132,14 @@ function loadBuilders(byId) {
   // S144-U-370: since S144-U-334 every champion icon src comes from
   // _csChampImg, which reduces the index name and the version to an id token
   // (_csvIdToken), so both come from the source too.
+  // S144-U-475 / S144-U-476: both Arena builders read a cell's lock through
+  // _csvArenaRowsByCell / _csvArenaCellLocked (over _csvCellLocked and
+  // _csvPosInt), and the enemy card head through _csvArenaTeamLabel, so those
+  // come from the source too.
   const body = [constLine("_CSV_AUG_TIERS"), constLine("_CSV_ARENA_AUG_PICK"),
+    constLine("_CSV_ARENA_NAMELESS"), fnSpan("_csvPosInt"), fnSpan("_csvCellLocked"),
+    fnSpan("_csvArenaRowsByCell"), fnSpan("_csvArenaCellLocked"),
+    fnSpan("_csvArenaTeamLabel"),
     fnSpan("_csChampLabel"), fnSpan("_csChampImg"), fnSpan("_csvIdToken"),
     fnSpan("_csvAugRoundTier"), fnSpan("_csvBenchHtml"), fnSpan("_csvArenaPaneHtml"),
     fnSpan("_csvRenderEnemiesArena")].join("\n");
@@ -201,4 +208,18 @@ test("champ_select arena enemies escape the team label and champion name", () =>
   for (const li of list.children) assert.doesNotMatch(li.innerHTML, RAW, li.innerHTML);
   assert.ok(list.children[0].innerHTML.includes(`<div class="csv-arena-team-head">${XSS_ESC}</div>`));
   assert.ok(list.children[1].innerHTML.includes('<div class="csv-arena-team-head">TEAM 3</div>'));
+});
+
+// S144-U-476: the head now reads the shaper's `name` first, so that is the
+// sink a hostile LCU subteam name reaches.
+test("champ_select arena enemies escape the sub-team name", () => {
+  const b = loadBuilders({ 145: "Kaisa" });
+  const list = document.getElementById("csv-enemies-list");
+  // The stub's innerHTML = "" does not drop children; start empty.
+  list.children = [];
+  b._csvRenderEnemiesArena({ arena_teams: [{ is_me: false, id: 4, name: XSS,
+    cells: [{ cellId: 2, championId: 145 }] }] }, 0);
+  assert.strictEqual(list.children.length, 5);
+  for (const li of list.children) assert.doesNotMatch(li.innerHTML, RAW, li.innerHTML);
+  assert.ok(list.children[0].innerHTML.includes(`<div class="csv-arena-team-head">${XSS_ESC}</div>`));
 });
