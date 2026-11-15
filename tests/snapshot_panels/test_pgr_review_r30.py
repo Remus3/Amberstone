@@ -26,7 +26,8 @@ the hero. This slice:
 
 Drive path mirrors test_last_match_view.py: /?ui_mock=1&mode=sr#last-match.
 The SR fixture (web/data/ui_mock/last_match_sr.json) carries a populated
-quick_review (my_chronic[0] = "Ahri R often held too long pre-6 spikes") and
+quick_review (my_chronic[0] = "Recent grade slump (12/20 at D/F)", the
+builder's own text since S144-U-491) and
 NO enriched roster, so the takeaway + collapsed rank-compare + default-tab +
 card-radius assertions all stand on authored, deterministic data.
 """
@@ -34,7 +35,7 @@ from pathlib import Path
 
 SCREENSHOTS = Path(__file__).parent / "screenshots"
 
-_CHRONIC_TEXT = "Ahri R often held too long pre-6 spikes"
+_CHRONIC_TEXT = "Recent grade slump (12/20 at D/F)"
 
 
 def _open_pgr(pw_browser, mock_server, mode="sr", width=1920, height=1080):

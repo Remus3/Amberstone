@@ -16,8 +16,8 @@ _pgrInferMode, both of which call .toUpperCase() on it, so a mode that is
 not text threw a TypeError out of the render.
 
 Bound. match_history.db stores the mode as a TEXT column
-(dashboard/builders_last_match.py passes the row's mode on: "Ranked Solo",
-"ARAM", "Arena", ...). A mode is honest when it is a string with something
+(dashboard/builders_last_match.py passes the row's mode on: "SR",
+"ARAM", "ARENA", ...). A mode is honest when it is a string with something
 in it after trimming; it is painted trimmed. Anything else leaves the mode
 out of the meta line, paints the no-data "-" on the hero mode tag, and is
 read as "" by the rank-compare card, _pgrInferMode and the phase gate.
@@ -140,9 +140,9 @@ _JUNK_MODES = [None, "", "   ", "\t\n", 5, 0, True, False,
 
 
 def test_the_fixture_mode_is_named(mock_server, pw_browser):
-    out = _render_live(mock_server, pw_browser, _sr_with("Ranked Solo"))
-    assert out["meta"] == _live_meta("Ranked Solo"), out
-    assert out["tag"] == "Ranked Solo", out
+    out = _render_live(mock_server, pw_browser, _sr_with("SR"))
+    assert out["meta"] == _live_meta("SR"), out
+    assert out["tag"] == "SR", out
     assert not out["errors"], out["errors"][:3]
 
 

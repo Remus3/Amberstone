@@ -142,7 +142,7 @@ def _sr_with(ts):
 
 
 def _sr_meta(ago):
-    parts = ["Ranked Solo"] + ([ago] if ago else []) + ["baseline \u00b7 20 prior games"]
+    parts = ["SR"] + ([ago] if ago else []) + ["baseline \u00b7 20 prior games"]
     return _DOT.join(parts)
 
 

@@ -20,7 +20,7 @@ fixture instead of the live /api/last-match feed. The SR fixture +
 _lmMockUrl sr branch are new this session so SR (#14) has the same
 CI-durable coverage as ARAM (#15) / Arena (#16).
 
-_setHero stamps #lm-mode-tag from the fixture mode ("Ranked Solo" / "ARAM"
+_setHero stamps #lm-mode-tag from the fixture mode ("SR" / "ARAM"
 / "ARENA") - it starts as "-", so waiting for it to change is the
 landing signal AND the per-mode differentiator (mirroring C1's data-cs-mode
 and C2's draft-elo gate). Asserts per mode: the view mounts, the hero
@@ -68,7 +68,7 @@ _RUBRIC_PAYLOAD = {
 
 # The fixture mode string _setHero stamps into #lm-mode-tag (the per-mode
 # differentiator + the async-render landing signal; #lm-mode-tag starts "-").
-_MODE_TAG = {"sr": "Ranked Solo", "aram": "ARAM", "arena": "ARENA"}
+_MODE_TAG = {"sr": "SR", "aram": "ARAM", "arena": "ARENA"}
 
 
 def _open_last_match(pw_browser, mock_server, mode):
