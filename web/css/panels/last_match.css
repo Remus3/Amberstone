@@ -1838,9 +1838,13 @@
   cursor: help;
   line-height: 1.35;
 }
+/* S144-U-499: --text-dim, not --text-faint. The empty-column line is 22 px
+ * regular (not large text), so its floor is 4.5:1 on the column's
+ * --surface-2; --text-faint read 4.31-4.48 there in four themes. A real
+ * Arena game always shows it (the builder sends no wrong_team line). */
 .lm-qr-list li.lm-qr-empty {
   font-style: italic;
-  color: var(--text-faint);
+  color: var(--text-dim);
   cursor: default;
   background: transparent;
   border-color: transparent;

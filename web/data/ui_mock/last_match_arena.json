@@ -1,27 +1,26 @@
 {
   "mock": true,
-  "note": "Mock fixture for the Post Game Review (Last Match) view - Arena variant (item 183 page #16). Activated by ?ui_mock=1&mode=arena. Shape mirrors /api/last-match -> dashboard.builders_last_match._build_last_match output. Arena = queue_id 1750 (CHERRY live current post-item-180; 1700/1710 legacy classifier aliases), mapId 30, game_mode CHERRY. 6 subteams x 2 players = 12 total (matches item 181 champ_select_arena.json shape; live LCU _arena_teams() distil). Operator is participant 5 on subteam 3 (MY TEAM, teamId=300). subteamPlacement=2 (2nd of 6 final ranking). data-aug='1' so the row grid widens to a 9-col track + augment strip renders. 4 augments per player (kBronze/kSilver/kGold + occasional kPrismatic).",
+  "note": "Mock fixture for the Post Game Review (Last Match) view - Arena variant (item 183 page #16). Activated by ?ui_mock=1&mode=arena. Shape mirrors /api/last-match -> dashboard.builders_last_match._build_last_match output. Arena = queue_id 1750 (CHERRY live current post-item-180; 1700/1710 legacy classifier aliases), mapId 30, game_mode CHERRY. 6 subteams x 2 players = 12 total (matches item 181 champ_select_arena.json shape; live LCU _arena_teams() distil). Operator is participant 5 on subteam 3 (MY TEAM, teamId=300). subteamPlacement=2 (2nd of 6 final ranking). data-aug='1' so the row grid widens to a 9-col track + augment strip renders. 4 augments per player (kBronze/kSilver/kGold + occasional kPrismatic). S144-U-499: the top-level match row and quick_review are exactly _build_last_match() over this game stored the way performance_tracker.save_rating stores an Arena game (cs 0 like every ARENA row, the unspent end gold, KP and grade / label from calculate_arena_rating) with a real 20-game Quick Review baseline; an Arena game gets no wrong_team line. Pin: tests/snapshot_panels/test_ui_mock_arena_last_match_shape.py.",
   "found": true,
-  "history_count": 14,
   "match": {
     "id": 9002,
-    "timestamp": "2026-05-25T02:48:00",
+    "timestamp": "2026-05-25 02:48:00",
     "mode": "ARENA",
     "champion": "Jinx",
-    "grade": "S",
+    "grade": "B",
     "kda_str": "18/6/4",
     "kda_ratio": 3.67,
     "duration_s": 920,
     "kills": 18,
     "deaths": 6,
     "assists": 4,
-    "cs": 24,
-    "cs_per_min": 1.57,
-    "gold": 14800,
-    "gold_per_min": 965.2,
-    "kp_pct": null,
+    "cs": 0,
+    "cs_per_min": 0.0,
+    "gold": 390,
+    "gold_per_min": 25.0,
+    "kp_pct": 29.0,
     "gold_share_pct": 55.0,
-    "label": "Arena 2nd place - Crit augment scaling carried; Lulu shielded clean",
+    "label": "SOLID - on track, tighten fundamentals",
     "coach_action": "Stack on Crit augments + IE for Jinx; Lulu W bait the all-in.",
     "ds_picks": [],
     "lcu_ingested_at": "2026-05-25T02:49:14",
@@ -98,18 +97,44 @@
       "ended_in_surrender": false,
       "ended_in_early_surrender": false,
       "subteam_placement": 2
+    },
+    "dmg_share_pct": 63.8,
+    "carry_normalized": {
+      "bench_key": "CHERRY|short",
+      "kp_pct": {
+        "value": 29.0,
+        "p25": 41.1,
+        "p50": 56.5,
+        "p75": 76.5,
+        "n": 108,
+        "band": "low"
+      },
+      "gold_share_pct": {
+        "value": 55.0,
+        "p25": 19.1,
+        "p50": 24.7,
+        "p75": 25.4,
+        "n": 216,
+        "band": "high"
+      },
+      "dmg_share_pct": {
+        "value": 63.8,
+        "p25": 15.0,
+        "p50": 22.8,
+        "p75": 29.1,
+        "n": 216,
+        "band": "high"
+      }
     }
   },
+  "history_count": 20,
   "quick_review": {
     "right": [
-      {"text": "Carry-tier kill output (18 kills, 6 deaths)", "why": "18 kills with 6 deaths across the round set = solid Arena carry pattern. The Crit augment stack scaled into the final 2-team showdown."},
-      {"text": "Solid grade tier (S)", "why": "Match graded S - Arena grades reward placement + damage; a top-2 placement with 32k DMG to champs hits the high tier."}
+      {"text": "Excellent KDA (3.67)", "why": "18/6/4 = (K+A)/D = 3.67, well above the 3.0 threshold used as the strong-performance gate."}
     ],
-    "wrong_team": [
-      {"text": "No team-level red flags this match", "why": "Arena's 6-subteam structure does not fit a single ally / enemy frame - the wrong-team heuristics are deferred for CHERRY mode. The chronic + right sections still fire on operator-side stats."}
-    ],
+    "wrong_team": [],
     "my_chronic": [
-      {"text": "No chronic pattern detected (yet)", "why": "Not enough recent Arena matches to compute baselines, or this match's stats are within +/-1 SD of your medians."}
+      {"text": "Recent grade slump (9/20 at D/F)", "why": "9 of your last 20 games graded D or F - a third+ of recent matches in the weak-performance tier. Worth a focused review session."}
     ]
   }
 }
