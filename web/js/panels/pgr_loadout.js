@@ -79,10 +79,14 @@ let _DICTS = _newDicts();
 // The payload of the latest render: only its draw may paint the card.
 const _VIEW = { data: null };
 
+// S144-U-552: the output also lands inside double-quoted title="" / alt=""
+// / src="" / onerror="" attributes, and innerHTML of a text node leaves the
+// double quote raw, so a name holding one was cut short at it and the rest
+// spilled into stray attributes (the S144-U-535 pgr_build_wpa.js defect).
 function _escHtml(s) {
   const div = document.createElement('div');
   div.textContent = String(s == null ? '' : s);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, '&quot;');
 }
 
 // S144-U-458: the stored mode and champion are read only as honest text
@@ -189,12 +193,15 @@ function _runeIconTag(perkId, runeById, opts) {
   }
   const local = _runeLocalBase() + icon;
   const cdn = _RUNE_CDN_BASE + icon;
+  // The CDN path is a JSON string literal inside the handler, and the whole
+  // handler is attribute-escaped, so a quote of either kind in the icon
+  // path neither ends the attribute nor the script string.
   const onErr =
     `if(this.dataset.cdn){this.style.display='none';}` +
-    `else{this.dataset.cdn='1';this.src='${cdn}';}`;
+    `else{this.dataset.cdn='1';this.src=${JSON.stringify(cdn)};}`;
   return (
-    `<img class="${cls}" src="${local}" alt="${_escHtml(name)}"` +
-    ` title="${_escHtml(name)}" loading="lazy" onerror="${onErr}">`
+    `<img class="${cls}" src="${_escHtml(local)}" alt="${_escHtml(name)}"` +
+    ` title="${_escHtml(name)}" loading="lazy" onerror="${_escHtml(onErr)}">`
   );
 }
 
