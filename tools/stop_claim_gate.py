@@ -4468,6 +4468,81 @@ def _argument_bodies(statement):
     return bodies
 
 
+# S144-Q-286: whether _statement_bodies, _hit_bodies and _split_bodies also
+# return the un-escaped copy of each bash backtick body (_tick_bodies). True
+# returns them; False never (the walk before S144-Q-286); while
+# _bypass_targets computes the answer before S144-Q-286 it holds a list
+# instead: none is returned, and "unescape" is appended when one would have
+# been, so the walk with them runs only for a command that has one.
+_TICK_UNESCAPE = contextvars.ContextVar("stop_claim_gate_tick_unescape",
+                                        default=True)
+# S144-Q-286: the escapes bash drops from a backtick body before it runs
+# it; inside double quotes a `\"` too (measured with GNU bash: `echo "`printf
+# \"R%sN\" A`"` prints RAN).
+_TICK_ESCAPE = re.compile(r"\\([$`\\])")
+_TICK_ESCAPE_QUOTED = re.compile(r"\\([$`\\\"])")
+
+
+def _tick_unescape(body, quoted=False):
+    """S144-Q-286: BODY, the text of a bash backtick substitution, as bash
+    runs it: inside `` `...` `` a backslash keeps its literal meaning except
+    before `$`, a backtick or a backslash (and, with QUOTED, a span opened
+    inside double quotes, a `"`), where bash drops it. Read left to right,
+    so `\\\\\\`` is one backslash and a bare backtick."""
+    return (_TICK_ESCAPE_QUOTED if quoted else _TICK_ESCAPE).sub(r"\1", body)
+
+
+def _tick_mode_bodies(bodies):
+    """S144-Q-286: BODIES (un-escaped backtick bodies) as _TICK_UNESCAPE
+    says: all of them (True), none (False), or none while recording
+    "unescape" in its list, once, when there is one."""
+    mode = _TICK_UNESCAPE.get()
+    if mode is False:
+        return []
+    if isinstance(mode, list):
+        if bodies and "unescape" not in mode:
+            mode.append("unescape")
+        return []
+    return bodies
+
+
+def _tick_bodies(statement):
+    """S144-Q-286: the un-escaped copy (_tick_unescape) of each backtick
+    substitution body in a STATEMENT's (raw text) words, the scan of
+    _argument_substitution_commands (_substitution_spans), when it differs
+    from the raw body, in order, each once, as _TICK_UNESCAPE says.
+
+    Bash drops the backslash of a `\\``, `\\$` or `\\\\` in a backtick body
+    before it runs the body, so `echo `echo \\`git -C <rc> commit -n\\```
+    runs the commit (and `echo `echo \\$(git -C <rc> commit -n)`` too); the
+    raw body reads `\\`` as an escaped backtick (data) and was never
+    counted. The raw body is still walked (every reader before this row is
+    unchanged), so the costs, both decided: a raw reading's over-count stays
+    (`echo `echo \\\\$(git -C <rc> commit -n)`` runs nothing in bash, since
+    `\\\\` un-escapes to one backslash that then escapes the `$`, but the raw
+    body reads `\\\\` then `$(` and is counted, as before this row); and a
+    PowerShell statement that is not an assignment still has its backtick
+    pairs read as bash spans (S144-Q-274's decided twin), so an un-escaped
+    copy of such a pair's text may add a count. Reverses if: a transcript
+    shows a PowerShell command counted only through an un-escaped body.
+    A body _hit_bodies_before_git looks up as written in its statement is
+    never an un-escaped one (it is not found there; the walk before this
+    row)."""
+    if (_TICK_UNESCAPE.get() is False or "`" not in statement
+            or "\\" not in statement):
+        return []
+    bodies, quoted = [], set()
+    for start, end, width in _substitution_spans(statement, 0, None, None,
+                                                 quoted):
+        if width != 1 or end is None:
+            continue
+        body = statement[start:end - 1]
+        plain = _tick_unescape(body, start in quoted)
+        if plain != body and plain.strip() and plain not in bodies:
+            bodies.append(plain)
+    return _tick_mode_bodies(bodies)
+
+
 # S144-Q-280: whether _statement_bodies and _hit_bodies add the body of each
 # PowerShell argument-mode group in a statement's words (_ps_argument_bodies).
 # True adds them; False never (the walk before S144-Q-280); while
@@ -4723,6 +4798,9 @@ def _split_bodies(raw, begin, stop, reach=None):
     set of quoted backtick openers (_substitution_spans QUOTED_TICKS). While
     _SPLIT_TICKS records, a separate fresh scan (_split_ticks_seen) decides
     the record, so the reading itself runs exactly as before S144-Q-282.
+    S144-Q-286: after every raw body, the un-escaped copy of each such
+    backtick body that differs from it (_tick_unescape), as _TICK_UNESCAPE
+    says (_tick_mode_bodies): `echo `cd <rc>; echo \\`git commit -n\\`` x`.
 
     REACH (a list, the walk's) holds in item 0 the index after the furthest
     close returned so far in this reading of RAW: a piece starting before
@@ -4776,7 +4854,7 @@ def _split_bodies(raw, begin, stop, reach=None):
         reach[4] = set()
         reach[2] = _substitution_spans(raw, begin, piece, reach, reach[4])
         reach[3] = None
-    found = []
+    found, plains = [], []
     while True:
         span, reach[3] = reach[3], None
         if span is None:
@@ -4800,11 +4878,18 @@ def _split_bodies(raw, begin, stop, reach=None):
         reach[0] = max(reach[0], end)
         if body.strip() and body not in found:
             found.append(body)
+        if width == 1:
+            # S144-Q-286: and its un-escaped copy (_tick_unescape), after
+            # every raw body.
+            plain = _tick_unescape(body, start in reach[4])
+            if plain != body and plain.strip() and plain not in plains:
+                plains.append(plain)
     if isinstance(mode, list):
         if found:
             mode.append("split")
         return []
-    return found
+    return found + _tick_mode_bodies(
+        [plain for plain in plains if plain not in found])
 
 
 def _inside_split(begin, reach):
@@ -5717,7 +5802,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     resume = _SPLIT_RESUME.get()
     group = _PS_ARG_GROUPS.get()
     ticks = _SPLIT_TICKS.get()
+    unescape = _TICK_UNESCAPE.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           unescape if isinstance(unescape, bool) else "recording",
            ticks if isinstance(ticks, bool) else "recording",
            group if isinstance(group, bool) else "recording",
            aware if isinstance(aware, bool) else "recording",
@@ -6094,8 +6181,9 @@ def _statement_bodies(statement):
     cuts = (_assignment_cut_commands(statement) + _later_bodies(statement)
             if _CUT_BODIES.get() else [])
     seen = set(bodies)
+    # S144-Q-286: the un-escaped backtick bodies last (_tick_bodies).
     for body in (subs + pipes + cuts + _argument_bodies(statement)
-                 + _ps_argument_bodies(statement)):
+                 + _ps_argument_bodies(statement) + _tick_bodies(statement)):
         if body not in seen:
             seen.add(body)
             bodies.append(body)
@@ -6157,9 +6245,10 @@ def _hit_bodies(statement):
     # S144-Q-270: then each later prefix assignment's (_later_bodies).
     # S144-Q-274: then each argument substitution's (_argument_bodies).
     # S144-Q-280: then each PowerShell argument group's (_ps_argument_bodies).
+    # S144-Q-286: then each un-escaped backtick body (_tick_bodies).
     for body in (subs + pipes + _later_bodies(statement)
                  + _argument_bodies(statement)
-                 + _ps_argument_bodies(statement)):
+                 + _ps_argument_bodies(statement) + _tick_bodies(statement)):
         if body not in bodies:
             bodies.append(body)
     return bodies
@@ -6467,8 +6556,34 @@ def _bypass_targets(command, cwd):
     split at a statement break inside it (_SPLIT_TICKS recording: the
     answer before S144-Q-282 exactly, then each target the split walk with
     the whole backtick bodies places that it does not name yet: `echo `cd
-    <rc>; git commit -n` x`)."""
-    return _memo_scope(_bypass_targets_ticks, command, cwd)
+    <rc>; git commit -n` x`).
+
+    S144-Q-286: the same one layer further out for the un-escaped copy of a
+    backtick body (_TICK_UNESCAPE recording: the answer before S144-Q-286
+    exactly, then each target the walk with them places that it does not
+    name yet: `echo `echo \\`git -C <rc> commit -n\\```)."""
+    return _memo_scope(_bypass_targets_unescape, command, cwd)
+
+
+def _bypass_targets_unescape(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-286 there)."""
+    if _TICK_UNESCAPE.get() is not True:
+        return _bypass_targets_ticks(command, cwd)
+    seen = []
+    token = _TICK_UNESCAPE.set(seen)
+    try:
+        base = _bypass_targets_ticks(command, cwd)
+    finally:
+        _TICK_UNESCAPE.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ticks(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ticks(command, cwd):
