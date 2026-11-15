@@ -194,10 +194,22 @@ def test_the_old_rule_still_decides_first():
     assert _noted(command) == [command]
 
 
-def test_a_commit_n_past_the_nesting_cap_is_not_failed_closed():
-    """Past BYPASS_NEST_MAX only an EV_BYPASS flag fails closed: a bare `-n`
-    and a git word in raw text is too common (`echo -n`) to count blind."""
+def test_a_commit_n_past_the_nesting_cap_fails_closed():
+    """S144-Q-287 reverses this row's decision that past BYPASS_NEST_MAX
+    only an EV_BYPASS flag fails closed: bash runs the commit, so a git
+    statement whose own words carry `-n` is counted there too (read flat,
+    _capped_bypass). It is still not counted blind: see the next test."""
     command = "git commit -n -m x"
+    for _ in range(gate.BYPASS_NEST_MAX + 2):
+        command = "bash -c " + shlex.quote(command)
+    assert _noted(command) == [command]
+
+
+def test_an_echo_n_past_the_nesting_cap_is_not_counted_blind():
+    """A bare `-n` and a git word in raw text (`echo -n`) is too common to
+    count blind: past the cap only a git statement whose own words carry
+    the bypass counts (S144-Q-287)."""
+    command = "git status; echo -n x"
     for _ in range(gate.BYPASS_NEST_MAX + 2):
         command = "bash -c " + shlex.quote(command)
     assert _noted(command) == []

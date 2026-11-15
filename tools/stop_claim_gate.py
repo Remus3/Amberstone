@@ -2841,8 +2841,11 @@ def _git_target_at(here, words, start):
 # EV_BYPASS never spelled - a QUOTED flag (`git push '--no-verify'`,
 # `git -c 'core.hooksPath=/dev/null' commit`) and `git commit -n`. A quoted
 # flag that is the VALUE of a message / search option stays data. Past
-# BYPASS_NEST_MAX only an EV_BYPASS flag fails closed (a bare `-n` beside a
-# git word is too common to count blind). Part 2 (_launcher_script, EXTRA
+# BYPASS_NEST_MAX an EV_BYPASS flag fails closed, and (S144-Q-287, which
+# reversed "only an EV_BYPASS flag") so does a statement of the script read
+# flat that _git_words_bypass flags (_capped_bypass); a bare `-n` beside a
+# git word (`git status; echo -n x`) is still not counted blind. Part 2
+# (_launcher_script, EXTRA
 # only) reads more launchers: `env` / `wsl` wrappers, bash `--rcfile x` /
 # `--init-file x`, `cmd /c` and `iex` / `Invoke-Expression`. Still missed,
 # filed under the same id: a flag from a QUOTED assignment, a git call inside
@@ -2892,6 +2895,56 @@ def _git_target_at(here, words, start):
 # util-linux script (a permuted `-c string`; a login su is placed None;
 # BSD script runs the words after its file), and BSD xargs -J / -R / -S.
 BYPASS_NEST_MAX = 4
+# S144-Q-287: whether a script past BYPASS_NEST_MAX is also counted when a
+# statement of it, read flat (_nest_flat), is a git statement whose own
+# words carry a bypass (_capped_bypass). True counts it; False never (the
+# walk before S144-Q-287); while _bypass_targets computes the answer before
+# S144-Q-287 it holds a list instead: none is counted, and "cap" is
+# appended when one would have been, so the walk with it runs only for a
+# command that has one.
+_NEST_CAP = contextvars.ContextVar("stop_claim_gate_nest_cap", default=True)
+# S144-Q-287: what _nest_flat turns into a statement break (a substitution
+# or group opener or closer, a backtick, a backslash) and what it drops (a
+# quote character).
+_NEST_FLAT_BREAK = re.compile(r"\$\(|[`(){}\\]")
+_NEST_FLAT_QUOTE = re.compile(r"[\"']")
+
+
+def _nest_flat(script):
+    """S144-Q-287: SCRIPT read flat: each substitution or group opener and
+    closer, backtick and backslash a statement break, each quote character
+    dropped, so every command at any nesting depth is a statement of its
+    own (`r=$(x=$(git commit -n))` reads `r=`, `x=`, `git commit -n`)."""
+    return _NEST_FLAT_BREAK.sub(" ; ", _NEST_FLAT_QUOTE.sub("", script))
+
+
+def _capped_bypass(script, late):
+    """S144-Q-287: True when a statement of SCRIPT read flat (_nest_flat)
+    is a git statement _git_words_bypass (with LATE) flags, as _NEST_CAP
+    says: counted (True), never (False), or never while recording "cap" in
+    its list, once, when it would have been.
+
+    Past BYPASS_NEST_MAX the walk no longer reads a script's structure, so
+    only an EV_BYPASS flag failed closed there, and a `git commit -n` five
+    levels deep (`r=$(x=$(x=$(x=$(x=$(git -C <rc> commit -n)))))`, an
+    escaped backtick nest, a PowerShell `$(` nest) was never counted. The
+    flat reading is a fail-closed approximation, not a parse: a quoted git
+    command that deep (`echo 'git commit -n'`) is counted too (decided: a
+    false hit costs one advisory line, a false miss hides a hook bypass),
+    and a flag held in a variable (`$F`) is not expanded there. Reverses
+    if: a transcript shows a real command over-counted only through it."""
+    mode = _NEST_CAP.get()
+    if mode is False:
+        return False
+    hit = any(_git_words_bypass(_tokens(statement), late)
+              for statement in _statements(_nest_flat(script)))
+    if isinstance(mode, list):
+        if hit and "cap" not in mode:
+            mode.append("cap")
+        return False
+    return hit
+
+
 _SHELL_LAUNCHERS = frozenset({"bash", "sh", "zsh", "dash"})
 _PS_LAUNCHERS = frozenset({"pwsh", "powershell"})
 _SHELL_VALUE_OPTS = frozenset({"-o", "+o", "-O", "+O"})
@@ -5803,7 +5856,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     group = _PS_ARG_GROUPS.get()
     ticks = _SPLIT_TICKS.get()
     unescape = _TICK_UNESCAPE.get()
+    cap = _NEST_CAP.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           cap if isinstance(cap, bool) else "recording",
            unescape if isinstance(unescape, bool) else "recording",
            ticks if isinstance(ticks, bool) else "recording",
            group if isinstance(group, bool) else "recording",
@@ -5838,7 +5893,10 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
     if len(command) > COMMAND_PARSE_MAX or not (parsed or held):
         return False
     if depth > BYPASS_NEST_MAX:
-        return flagged  # fail closed: the raw script holds a flag and a git word
+        # Fail closed: the raw script holds a flag and a git word, or
+        # (S144-Q-287, EXTRA only) a flat statement of it is a bypassing
+        # git statement.
+        return flagged or bool(extra and _capped_bypass(command, late))
     split = []  # S144-Q-283 (a): (body, seed) of each split substitution
     for text in _readings(command, extra, top=depth == 0):
         variables = dict(seed)
@@ -6561,8 +6619,30 @@ def _bypass_targets(command, cwd):
     S144-Q-286: the same one layer further out for the un-escaped copy of a
     backtick body (_TICK_UNESCAPE recording: the answer before S144-Q-286
     exactly, then each target the walk with them places that it does not
-    name yet: `echo `echo \\`git -C <rc> commit -n\\```)."""
-    return _memo_scope(_bypass_targets_unescape, command, cwd)
+    name yet: `echo `echo \\`git -C <rc> commit -n\\```).
+
+    S144-Q-287: one layer further out, a bypassing git statement past
+    BYPASS_NEST_MAX (_capped_bypass; _NEST_CAP recording: the answer before
+    S144-Q-287 exactly) cannot be placed, so when one was seen, that answer
+    holds no None and _has_bypass with it counts COMMAND, a None is
+    appended (fail closed): `r=$(x=$(x=$(x=$(x=$(git -C <rc> commit
+    -n)))))`."""
+    return _memo_scope(_bypass_targets_capped, command, cwd)
+
+
+def _bypass_targets_capped(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-287 there)."""
+    if _NEST_CAP.get() is not True:
+        return _bypass_targets_unescape(command, cwd)
+    seen = []
+    token = _NEST_CAP.set(seen)
+    try:
+        base = _bypass_targets_unescape(command, cwd)
+    finally:
+        _NEST_CAP.reset(token)
+    if not seen or None in base or not _has_bypass(command):
+        return base
+    return [*base, None]
 
 
 def _bypass_targets_unescape(command, cwd):
