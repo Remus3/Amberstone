@@ -2655,16 +2655,44 @@ _BASH_PREFIX_ASSIGN = re.compile(r"([A-Za-z_]\w*)\+?=(.*)", re.DOTALL)
 
 def _prefix_assign(word):
     """S144-Q-305: the _BASH_ASSIGN-shaped match of WORD read as a bash
-    (or env / sudo) PREFIX assignment, `NAME=VALUE` or `NAME+=VALUE`, or
-    None. Group 1 is the name, group 2 the value. One predicate for every
-    place that strips or reads such a word in front of a command:
-    _unwrap_lead, _env_options, _prefix_unwrapped (`time` / `sudo`) and
-    _sets_git_location. It reads no mode contextvar (_lexical_memo
-    helpers reach it), so the walk before S144-Q-305 is _BASH_PREFIX_ASSIGN
-    set to _BASH_ASSIGN. An assignment-only STATEMENT is _assigned's,
-    which still records `=` only (an append to a variable is another
-    root)."""
+    PREFIX assignment, `NAME=VALUE` or `NAME+=VALUE`, or None. Group 1 is
+    the name, group 2 the value. One predicate for every place that
+    strips or reads such a word in front of a command: _unwrap_lead,
+    _prefix_unwrapped (`time`, and sudo past a `--`) and
+    _sets_git_location (S144-Q-309: env's and sudo's own words are
+    _env_assign's and _sudo_assign's). It reads no mode contextvar
+    (_lexical_memo helpers reach it), so the walk before S144-Q-305 is
+    _BASH_PREFIX_ASSIGN set to _BASH_ASSIGN. An assignment-only STATEMENT
+    is _assigned's, which still records `=` only (an append to a variable
+    is another root)."""
     return _BASH_PREFIX_ASSIGN.fullmatch(word)
+
+
+# S144-Q-309: `env` and `sudo` read their assignment words with their own
+# grammar, wider than bash's NAME+?=. GNU env 8.32 takes ANY word holding
+# `=` (measured with Git Bash: `env 'a b=1' cmd`, `env 1a=1 cmd`, `env =x
+# cmd` and `env -- =x cmd` all run cmd). sudo 1.9 (src/parse_args.c
+# `is_envar`) takes a word holding `=` that does not start with `/` or
+# `=`, and reads such words between its options until a `--` (`sudo a=1
+# -u root cmd`). Group 1 is the name, group 2 the value. The walk before
+# S144-Q-309 is both set to _BASH_PREFIX_ASSIGN and _SUDO_INTERLEAVE False.
+_ENV_ASSIGN = re.compile(r"([^=]*)=(.*)", re.DOTALL)
+_SUDO_ASSIGN = re.compile(r"([^/=][^=]*)=(.*)", re.DOTALL)
+_SUDO_INTERLEAVE = True
+
+
+def _env_assign(word):
+    """S144-Q-309: WORD read as a GNU `env` assignment word (_ENV_ASSIGN),
+    or None. Reads no mode contextvar (_lexical_memo helpers reach it)."""
+    return _ENV_ASSIGN.fullmatch(word)
+
+
+def _sudo_assign(word):
+    """S144-Q-309: WORD read as a sudo environment word (_SUDO_ASSIGN), or
+    None. Reads no mode contextvar (_lexical_memo helpers reach it)."""
+    return _SUDO_ASSIGN.fullmatch(word)
+
+
 _PS_ASSIGN = re.compile(r"\$(?:env:)?(\w+)(?:=(.*))?", re.DOTALL | re.IGNORECASE)
 _CD_WORDS = frozenset({"cd", "chdir", "pushd", "set-location", "sl", "push-location"})
 _GIT_PATH_OPTS = frozenset({"-C", "--git-dir", "--work-tree"})
@@ -3530,7 +3558,7 @@ def _env_options(rest, escapes=False):
             rest[i:i + step] = _tokens(value) if words is None else words
             continue
         i += step
-    while i < len(rest) and _prefix_assign(rest[i]):
+    while i < len(rest) and _env_assign(rest[i]):
         i += 1
     return rest[i:], dirs, split
 
@@ -3788,8 +3816,17 @@ def _prefix_unwrapped(name, rest, full=False):
     if full == FULL_BSD:
         short_values = short_values + _PREFIX_SHORT_MORE.get(name, "")
     seen, i = set(), 0
-    while i < len(rest) and rest[i].startswith("-") and rest[i] != "-":
+    interleave = name == "sudo" and _SUDO_INTERLEAVE
+    while i < len(rest):
         word = rest[i]
+        if not word.startswith("-") or word == "-":
+            if interleave and _sudo_assign(word):
+                # S144-Q-309: sudo takes its VAR=value words between its
+                # options (`sudo a=1 -u root cmd`) until a `--`; getopt
+                # reads an option word first (`--chdir=/tmp` is one).
+                i += 1
+                continue
+            break
         if word == "--":
             i += 1
             break
@@ -3832,6 +3869,10 @@ def _prefix_unwrapped(name, rest, full=False):
         # without -x, watch joins its words and runs them through sh -c
         return (["sh", "-c", " ".join(rest)] if rest else []), False
     if name in _PREFIX_ASSIGNS:
+        # S144-Q-309: sudo's own words were read with its options above,
+        # so for sudo this strip only acts past a `--`, where sudo takes
+        # no VAR=value word; the bash-grammar strip the walk before this
+        # row made there is kept (a conservative over-count).
         while len(rest) > 1 and _prefix_assign(rest[0]):
             rest = rest[1:]
     return rest, bool(seen & _PREFIX_MOVES.get(name, frozenset()))

@@ -153,13 +153,18 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with `NAME+=` prefixes not stripped: the walk before
     this row (_prefix_assign reads _BASH_ASSIGN; the gate's memo lives
-    for one top-level call, so the swap reaches the whole walk)."""
-    saved = gate._BASH_PREFIX_ASSIGN
-    gate._BASH_PREFIX_ASSIGN = gate._BASH_ASSIGN
+    for one top-level call, so the swap reaches the whole walk).
+    S144-Q-309 gave env and sudo their own predicates (_env_assign,
+    _sudo_assign), which that walk also read as _BASH_ASSIGN."""
+    saved = (gate._BASH_PREFIX_ASSIGN, gate._ENV_ASSIGN, gate._SUDO_ASSIGN,
+             gate._SUDO_INTERLEAVE)
+    gate._BASH_PREFIX_ASSIGN = gate._ENV_ASSIGN = gate._SUDO_ASSIGN = gate._BASH_ASSIGN
+    gate._SUDO_INTERLEAVE = False
     try:
         return func(*args, **kwargs)
     finally:
-        gate._BASH_PREFIX_ASSIGN = saved
+        (gate._BASH_PREFIX_ASSIGN, gate._ENV_ASSIGN, gate._SUDO_ASSIGN,
+         gate._SUDO_INTERLEAVE) = saved
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)
