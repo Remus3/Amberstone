@@ -25,6 +25,8 @@ c73a49612054f9299d45523e5605519d9e3d8ecfb42dad1e893f354d9473e06e  web/js/lib/ite
 
 bb22e7bbc4f32eac2405229a868ae3c5e5e85757799f3cbca58c9a4808b43246  web/js/lib/live_directive_gate.js
 
+ea60ea339414020de42c364818f1d28000d4a32eca969942b9b0414fb16c2eab  web/js/lib/local_cell.js
+
 9a7d3e5682053e5ee5718ea6e06b5385e4b8a1c4adb80b732facc5da50389576  web/js/lib/lol_descriptions.js
 
 6d71b67adc993f2c10e0483e20e887ab62f4e3684d49f2f47b537a3e5dd856a9  web/js/lib/next_buy_model.js

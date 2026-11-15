@@ -251,6 +251,21 @@ def test_530_non_int_local_cell_is_none(fake_lcu, cell, team_cell):
     assert cf._try_lcu_champ_select() is None
 
 
+@pytest.mark.parametrize("cell", [-1, -2])
+def test_s144t1714_negative_local_cell_never_matches_a_negative_cell(fake_lcu, cell):
+    # S144-T-1714 sibling: LCU's -1 "no local cell" value is an int, so the
+    # isinstance gate let it match a cellId -1 row as the local player.
+    fake_lcu.session = {"localPlayerCellId": cell,
+                        "myTeam": [{"cellId": cell, "championId": 222}]}
+    assert cf._try_lcu_champ_select() is None
+
+
+def test_s144t1714_cell_zero_still_matches(fake_lcu):
+    fake_lcu.session = {"localPlayerCellId": 0,
+                        "myTeam": [{"cellId": 0, "championId": 222}]}
+    assert cf._try_lcu_champ_select() == "Jinx"
+
+
 def test_531_id_resolved_from_ddragon_not_first_teammate(fake_lcu):
     fake_lcu.session = {
         "localPlayerCellId": 3,

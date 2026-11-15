@@ -51,6 +51,7 @@
 // ds_profile.js module shape. ASCII only - no unicode arrows / em-dashes.
 
 import { resolveChampNames } from './cc_conditional_pressure.js';
+import { findLocalCell } from '../lib/local_cell.js';
 
 const _DSM_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSM_INFLIGHT = Object.create(null);
@@ -153,8 +154,8 @@ function _myRole(cs) {
   if (!cs) return "";
   const direct = _normRole(cs.my_position);
   if (direct) return direct;
-  const mine = (Array.isArray(cs.my_team) ? cs.my_team : [])
-    .find((p) => p && p.cellId != null && p.cellId === cs.local_cell);
+  // S144-T-1714: the -1 "no local cell" sentinel matches no row.
+  const mine = findLocalCell(cs);
   return _normRole(mine && mine.assignedPosition);
 }
 

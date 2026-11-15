@@ -12,6 +12,7 @@ import { championTags, preloadChampionTags } from '../lib/champion_tags.js';
 import { fetchBuildOrder, getCachedBuildOrder } from './build_order.js';
 import { archetypeChipHtml } from './archetype_chip.js';
 import { dedupFetch } from '../lib/dedup_fetch.js';
+import { findLocalCell } from '../lib/local_cell.js';
 import {
   fetchCcBlendedEhpThreat, getCachedCcBlendedEhpThreat,
   getCcBlendedEhpThreatCacheCount,
@@ -4025,9 +4026,9 @@ function _csvResolveRole(cs) {
   if (cs.queue_id === 1700 || cs.queue_id === 1710 || cs.queue_id === 1750) return "ARENA";
   if (cs.queue_id === 450 || cs.queue_id === 920) return "ARAM";
   if (cs.queue_id === 2400) return "MAYHEM";
-  // SR: read assignedPosition from my local cell.
-  const myCell = cs.local_cell;
-  const me = (cs.my_team || []).find((p) => p && p.cellId === myCell);
+  // SR: read assignedPosition from my local cell. S144-T-1714: the -1
+  // "no local cell" sentinel (or an absent cell) matches no row.
+  const me = findLocalCell(cs);
   const pos = (me && me.assignedPosition) || "";
   return _ROLE_FROM_LCU[pos.toUpperCase()] || "-";
 }
@@ -4202,9 +4203,9 @@ function _csvRenderPickBan(cs, myCid) {
 
   // Item 168: operator's locked-in summoner-spell pair for the cleanse
   // advisory. Pull from the operator's own my_team cell. Default to
-  // empty array if the cell isn't resolvable yet.
-  const myCell = (cs.my_team || []).find(
-    (p) => p && p.cellId === cs.local_cell);
+  // empty array if the cell isn't resolvable yet (S144-T-1714: the -1
+  // sentinel is not resolvable).
+  const myCell = findLocalCell(cs);
   const mySumms = myCell
     ? [myCell.spell1Id, myCell.spell2Id].filter((x) => x > 0)
     : [];

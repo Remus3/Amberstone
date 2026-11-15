@@ -205,8 +205,10 @@ def _try_lcu_champ_select() -> str | None:
         return None
     local_cell = sess.get("localPlayerCellId")
     # None == None would match a teammate with no cellId, and True == 1
-    # would match cell 1: only a real int cell names the local player.
-    if isinstance(local_cell, bool) or not isinstance(local_cell, int):
+    # would match cell 1: only a real int cell names the local player. A
+    # negative id is LCU's "no local cell" value, never a real cell
+    # (S144-T-1714 sibling), so it matches no teammate either.
+    if isinstance(local_cell, bool) or not isinstance(local_cell, int) or local_cell < 0:
         return None
     team = sess.get("myTeam")
     if not isinstance(team, list):
