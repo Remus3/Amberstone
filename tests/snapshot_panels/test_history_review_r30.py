@@ -22,7 +22,8 @@ Ahri games" never answered "how do I perform on Ahri." This slice:
 Drive path: /?ui_mock=1#history -> _historyFetchAndRender renders the 14d
 scope of /data/ui_mock/history.json. The 14d scope has 14 matches; Jinx is
 3 games (2W/1L -> 66.7% WR, avg KDA 4.78), so filtering champion=Jinx gives
-deterministic filtered-aggregate values.
+deterministic filtered-aggregate values. SEASON STATS itself is the
+builder's one whole-store block (25 games, 60.0% WR; S144-U-467).
 """
 from pathlib import Path
 
@@ -44,7 +45,7 @@ def _open_history(pw_browser, mock_server, width=1920, height=1080):
     page.goto(url, wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
         "document.querySelector('#history-season-total') && "
-        "document.querySelector('#history-season-total').textContent.trim() === '14'",
+        "document.querySelector('#history-season-total').textContent.trim() === '25'",
         timeout=10_000,
     )
     return ctx, page, errors
@@ -82,7 +83,7 @@ def test_history_filtered_aggregate_updates_season_stats(mock_server, pw_browser
 
 def test_history_filter_clear_restores_season_stats(mock_server, pw_browser):
     """A: clearing the champion filter restores the whole-scope SEASON STATS
-    (14 games, 64.3% WR) and the 'SEASON STATS' header."""
+    (25 games, 60.0% WR) and the 'SEASON STATS' header."""
     ctx, page, errors = _open_history(pw_browser, mock_server)
     try:
         page.select_option("#history-filter-champion", label="Jinx")
@@ -93,13 +94,13 @@ def test_history_filter_clear_restores_season_stats(mock_server, pw_browser):
         # clear back to All champions (value "")
         page.select_option("#history-filter-champion", value="")
         page.wait_for_function(
-            "document.querySelector('#history-season-total').textContent.trim() === '14'",
+            "document.querySelector('#history-season-total').textContent.trim() === '25'",
             timeout=5_000,
         )
         head = (page.locator("#history-season-head").text_content() or "").strip()
         assert head.upper() == "SEASON STATS", f"head not restored: {head!r}"
         wr = (page.locator("#history-season-wr").text_content() or "").strip()
-        assert wr == "64.3%", f"restored win-rate {wr!r} != 64.3%"
+        assert wr == "60.0%", f"restored win-rate {wr!r} != 60.0%"
     finally:
         page.close()
         ctx.close()

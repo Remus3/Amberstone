@@ -149,7 +149,8 @@ def test_history_card_has_corner_brackets(mock_server, pw_browser):
 def test_history_season_win_rate(mock_server, pw_browser):
     """LIFT 4 (Part 1): the season-stats card surfaces the fixture
     win_rate as a percentage and the stale "(needs Riot key)" stub note
-    is gone. The 14d fixture win_rate is 64.3 (percent) -> "64.3%"."""
+    is gone. The fixture win_rate is 60.0 (percent) -> "60.0%" (one
+    whole-store block in every scope, as the builder sends it; S144-U-467)."""
     ctx, page, errors = _open_history(pw_browser, mock_server)
     try:
         page.wait_for_function(
@@ -159,7 +160,7 @@ def test_history_season_win_rate(mock_server, pw_browser):
             timeout=10_000,
         )
         wr = (page.locator("#history-season-wr").text_content() or "").strip()
-        assert wr == "64.3%", f"season WR {wr!r} != '64.3%'"
+        assert wr == "60.0%", f"season WR {wr!r} != '60.0%'"
         assert "needs Riot key" not in wr, (
             "stale '(needs Riot key)' note still present in season WR"
         )

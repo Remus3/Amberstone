@@ -187,6 +187,22 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   function _textOf(v) {
     return typeof v === "string" ? v.trim() : "";
   }
+  // S144-U-467: the one played-time label for the Session strip and the
+  // History session rows - "2h 3m" from an hour up, "28m" below one.
+  function _playedLabel(sec) {
+    const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60);
+    return hh > 0 ? `${hh}h ${mm}m` : `${mm}m`;
+  }
+  // S144-U-467: a History session row's played time. `_build_history` sends
+  // duration_label as whole minutes ("123m"); the row reads time_played_s
+  // (an honest whole number of seconds) the way the Session strip does, so
+  // the two views name the same session the same way, and falls back to
+  // the label text only when the seconds are missing or junk.
+  function _historySessionPlayed(s) {
+    const sec = s ? s.time_played_s : null;
+    if (Number.isInteger(sec) && sec >= 0) return _playedLabel(sec);
+    return _textOf(s ? s.duration_label : "");
+  }
   function _gradeKey(g) {
     const c = _textOf(g).charAt(0).toUpperCase();
     return (c && "SABCDF".indexOf(c) >= 0) ? c : "-";
@@ -2054,9 +2070,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         set("session-window", _textOf(d.window_label) || "-");
         set("session-games",
           (Number.isInteger(d.games) && d.games >= 0) ? String(d.games) : "0");
-        const sec = (d.time_played_s | 0);
-        const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60);
-        set("session-time", hh > 0 ? `${hh}h ${mm}m` : `${mm}m`);
+        set("session-time", _playedLabel(d.time_played_s | 0));
         set("session-start", _textOf(d.started_at) || "-");
         set("session-last", _textOf(d.last_at) || "-");
         set("session-kda", _textOf(d.total_kda) || "-");
@@ -2355,12 +2369,13 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             // OQ8: W-L chip (empty label when the session has no decided
             // matches - the span is simply omitted, no 0W-0L noise).
             const wl = _sessionWL(s);
+            const played = _historySessionPlayed(s);
             li.innerHTML = `<span style="flex:1">${escapeHtml(s.date)}</span>` +
               (wl.label
                 ? `<span class="hs-wl"><b class="hs-w">${wl.wins}W</b>-<b class="hs-l">${wl.losses}L</b></span>`
                 : "") +
               `<span class="dim">${escapeHtml(s.games)}g</span>` +
-              `<span class="dim" style="margin-left:8px">${escapeHtml(s.duration_label || "")}</span>`;
+              `<span class="dim" style="margin-left:8px">${escapeHtml(played)}</span>`;
             // S144-U-342: a session row is a keyboard control. It was a
             // click-only <li> (pointer cursor, hover border, no role, no
             // tabindex), so from the keyboard no session could be picked
@@ -2373,7 +2388,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             li.setAttribute("aria-label",
               `${String(s.date || "")}, ${wl.label ? wl.label + ", " : ""}` +
               `${nGames} ${nGames === "1" ? "game" : "games"}` +
-              `${s.duration_label ? ", " + String(s.duration_label) : ""} - show its matches`);
+              `${played ? ", " + played : ""} - show its matches`);
             const pick = () => {
               _HISTORY.selectedSession = idx;
               _historyMarkSessionRow(ul, idx);

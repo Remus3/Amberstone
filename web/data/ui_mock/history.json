@@ -1,353 +1,1822 @@
 {
   "mock": true,
-  "note": "Mock fixture for the History view (state-coverage check 5/7 per docs/UI_SCALE_SPEC_V2.md page #4, 2026-05-23; item 184 field-name realignment closing item 162 carry (g)). Activated by ?ui_mock=1 URL flag or Settings > Display > Dev UI mock data toggle. Top-level shape mirrors /api/history but keyed by scope (14d / season / prior_season / all) so the scope tabs render different slices under mock. Per-match keys match live /api/history payload: champion + mode (SR/ARAM/ARENA) + grade (S/A/B/C/D) + kda + timestamp (YYYY-MM-DD HH:MM:SS) + duration_s. The old queue/result/duration keys were a mock-only invention that the renderer never read - aligned 2026-05-25.",
+  "note": "Mock fixture for the History view, activated by ?ui_mock=1 or Settings > Display > Dev UI mock data. Keyed by scope (14d / season / prior_season / all); each scope slice is what dashboard/builders.py _build_history(scope) returns for one synthetic store (25 rows, newest 2026-05-22) read at 2026-05-23 00:00:00: sessions are _agg_session over _group_sessions of the scope's _load_match_rows rows plus date / duration_label, and season_stats / last20 are the same whole-store block in every scope, as the builder sends them. Values are synthetic (S144-U-467; pinned by tests/snapshot_panels/test_history_mock_fixture_builder_shape.py).",
+  "now": "2026-05-23 00:00:00",
   "scopes": {
     "14d": {
+      "scope": "14d",
       "sessions": [
         {
-          "date": "2026-05-22",
           "games": 4,
-          "duration_label": "2h 18m",
-          "matches": [
+          "started_at": "2026-05-22 19:14:00",
+          "last_at": "2026-05-22 22:14:00",
+          "time_played_s": 7382,
+          "total_kda": "30/20/28",
+          "avg_kda": 2.9,
+          "grades": {
+            "S": 1,
+            "C": 1,
+            "A": 1,
+            "B": 1
+          },
+          "modes": {
+            "SR": 4
+          },
+          "champions": [
             {
               "champion": "Jinx",
-              "mode": "SR",
-              "grade": "S",
-              "kda": "8/3/12",
-              "timestamp": "2026-05-22 22:14:00",
-              "duration_s": 1934,
-              "win": true
+              "games": 1,
+              "kda": "8/3/12"
             },
             {
               "champion": "Kai'Sa",
-              "mode": "SR",
-              "grade": "C",
-              "kda": "5/7/4",
-              "timestamp": "2026-05-22 21:14:00",
-              "duration_s": 1722,
-              "win": false
+              "games": 1,
+              "kda": "5/7/4"
             },
             {
               "champion": "Tristana",
-              "mode": "SR",
-              "grade": "A",
-              "kda": "11/2/9",
-              "timestamp": "2026-05-22 20:14:00",
-              "duration_s": 1615,
-              "win": true
+              "games": 1,
+              "kda": "11/2/9"
             },
             {
               "champion": "Caitlyn",
-              "mode": "SR",
-              "grade": "B",
-              "kda": "6/8/3",
-              "timestamp": "2026-05-22 19:14:00",
-              "duration_s": 2111,
-              "win": false
+              "games": 1,
+              "kda": "6/8/3"
             }
-          ]
-        },
-        {
-          "date": "2026-05-20",
-          "games": 3,
-          "duration_label": "1h 45m",
+          ],
           "matches": [
             {
-              "champion": "Jinx",
+              "timestamp": "2026-05-22 22:14:00",
               "mode": "SR",
+              "champion": "Jinx",
+              "grade": "S",
+              "kda": "8/3/12",
+              "duration_s": 1934,
+              "kills": 8,
+              "deaths": 3,
+              "assists": 12,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-22 21:14:00",
+              "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "C",
+              "kda": "5/7/4",
+              "duration_s": 1722,
+              "kills": 5,
+              "deaths": 7,
+              "assists": 4,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            },
+            {
+              "timestamp": "2026-05-22 20:14:00",
+              "mode": "SR",
+              "champion": "Tristana",
               "grade": "A",
-              "kda": "9/4/7",
-              "timestamp": "2026-05-20 21:30:00",
-              "duration_s": 1822,
-              "win": true
+              "kda": "11/2/9",
+              "duration_s": 1615,
+              "kills": 11,
+              "deaths": 2,
+              "assists": 9,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-22 19:14:00",
+              "mode": "SR",
+              "champion": "Caitlyn",
+              "grade": "B",
+              "kda": "6/8/3",
+              "duration_s": 2111,
+              "kills": 6,
+              "deaths": 8,
+              "assists": 3,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-05-22",
+          "duration_label": "123m"
+        },
+        {
+          "games": 3,
+          "started_at": "2026-05-20 19:30:00",
+          "last_at": "2026-05-20 21:30:00",
+          "time_played_s": 4132,
+          "total_kda": "12/11/37",
+          "avg_kda": 4.45,
+          "grades": {
+            "A": 2,
+            "C": 1
+          },
+          "modes": {
+            "SR": 2,
+            "ARENA": 1
+          },
+          "champions": [
+            {
+              "champion": "Jinx",
+              "games": 1,
+              "kda": "9/4/7"
             },
             {
               "champion": "Yuumi",
-              "mode": "SR",
-              "grade": "A",
-              "kda": "0/2/22",
-              "timestamp": "2026-05-20 20:30:00",
-              "duration_s": 1698,
-              "win": true
+              "games": 1,
+              "kda": "0/2/22"
             },
             {
-              "champion": "RenataGlasc",
-              "mode": "ARENA",
-              "grade": "C",
-              "kda": "3/5/8",
-              "timestamp": "2026-05-20 19:30:00",
-              "duration_s": 612,
-              "win": false
+              "champion": "Renata Glasc",
+              "games": 1,
+              "kda": "3/5/8"
             }
-          ]
-        },
-        {
-          "date": "2026-05-18",
-          "games": 5,
-          "duration_label": "3h 02m",
+          ],
           "matches": [
             {
-              "champion": "Kai'Sa",
+              "timestamp": "2026-05-20 21:30:00",
               "mode": "SR",
-              "grade": "S",
-              "kda": "12/1/8",
-              "timestamp": "2026-05-18 23:48:00",
-              "duration_s": 1908,
-              "win": true
+              "champion": "Jinx",
+              "grade": "A",
+              "kda": "9/4/7",
+              "duration_s": 1822,
+              "kills": 9,
+              "deaths": 4,
+              "assists": 7,
+              "label": "",
+              "win": true,
+              "result": "win"
             },
             {
-              "champion": "Kai'Sa",
+              "timestamp": "2026-05-20 20:30:00",
               "mode": "SR",
+              "champion": "Yuumi",
               "grade": "A",
-              "kda": "9/4/11",
-              "timestamp": "2026-05-18 22:48:00",
-              "duration_s": 1770,
-              "win": true
+              "kda": "0/2/22",
+              "duration_s": 1698,
+              "kills": 0,
+              "deaths": 2,
+              "assists": 22,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-20 19:30:00",
+              "mode": "ARENA",
+              "champion": "Renata Glasc",
+              "grade": "C",
+              "kda": "3/5/8",
+              "duration_s": 612,
+              "kills": 3,
+              "deaths": 5,
+              "assists": 8,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-05-20",
+          "duration_label": "68m"
+        },
+        {
+          "games": 5,
+          "started_at": "2026-05-18 19:48:00",
+          "last_at": "2026-05-18 23:48:00",
+          "time_played_s": 8228,
+          "total_kda": "53/23/47",
+          "avg_kda": 4.35,
+          "grades": {
+            "S": 1,
+            "A": 2,
+            "B": 1,
+            "C": 1
+          },
+          "modes": {
+            "SR": 3,
+            "ARAM": 2
+          },
+          "champions": [
+            {
+              "champion": "Kai'Sa",
+              "games": 2,
+              "kda": "21/5/19"
             },
             {
               "champion": "Jinx",
-              "mode": "ARAM",
-              "grade": "B",
-              "kda": "14/6/8",
-              "timestamp": "2026-05-18 21:48:00",
-              "duration_s": 1335,
-              "win": false
+              "games": 1,
+              "kda": "14/6/8"
             },
             {
               "champion": "Cho'Gath",
-              "mode": "SR",
-              "grade": "A",
-              "kda": "7/3/14",
-              "timestamp": "2026-05-18 20:48:00",
-              "duration_s": 2090,
-              "win": true
+              "games": 1,
+              "kda": "7/3/14"
             },
             {
-              "champion": "MissFortune",
+              "champion": "Miss Fortune",
+              "games": 1,
+              "kda": "11/9/6"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-18 23:48:00",
+              "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "S",
+              "kda": "12/1/8",
+              "duration_s": 1908,
+              "kills": 12,
+              "deaths": 1,
+              "assists": 8,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-18 22:48:00",
+              "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "A",
+              "kda": "9/4/11",
+              "duration_s": 1770,
+              "kills": 9,
+              "deaths": 4,
+              "assists": 11,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-18 21:48:00",
               "mode": "ARAM",
+              "champion": "Jinx",
+              "grade": "B",
+              "kda": "14/6/8",
+              "duration_s": 1335,
+              "kills": 14,
+              "deaths": 6,
+              "assists": 8,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            },
+            {
+              "timestamp": "2026-05-18 20:48:00",
+              "mode": "SR",
+              "champion": "Cho'Gath",
+              "grade": "A",
+              "kda": "7/3/14",
+              "duration_s": 2090,
+              "kills": 7,
+              "deaths": 3,
+              "assists": 14,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-18 19:48:00",
+              "mode": "ARAM",
+              "champion": "Miss Fortune",
               "grade": "C",
               "kda": "11/9/6",
-              "timestamp": "2026-05-18 19:48:00",
               "duration_s": 1125,
-              "win": false
+              "kills": 11,
+              "deaths": 9,
+              "assists": 6,
+              "label": "",
+              "win": false,
+              "result": "loss"
             }
-          ]
+          ],
+          "date": "2026-05-18",
+          "duration_label": "137m"
         },
         {
-          "date": "2026-05-15",
           "games": 1,
-          "duration_label": "0h 28m",
-          "matches": [
+          "started_at": "2026-05-15 22:11:00",
+          "last_at": "2026-05-15 22:11:00",
+          "time_played_s": 1691,
+          "total_kda": "10/2/8",
+          "avg_kda": 9.0,
+          "grades": {
+            "A": 1
+          },
+          "modes": {
+            "SR": 1
+          },
+          "champions": [
             {
               "champion": "Tristana",
-              "mode": "SR",
-              "grade": "A",
-              "kda": "10/2/8",
-              "timestamp": "2026-05-15 22:11:00",
-              "duration_s": 1691,
-              "win": true
+              "games": 1,
+              "kda": "10/2/8"
             }
-          ]
-        },
-        {
-          "date": "2026-05-12",
-          "games": 1,
-          "duration_label": "0h 12m",
+          ],
           "matches": [
             {
+              "timestamp": "2026-05-15 22:11:00",
+              "mode": "SR",
+              "champion": "Tristana",
+              "grade": "A",
+              "kda": "10/2/8",
+              "duration_s": 1691,
+              "kills": 10,
+              "deaths": 2,
+              "assists": 8,
+              "label": "",
+              "win": true,
+              "result": "win"
+            }
+          ],
+          "date": "2026-05-15",
+          "duration_label": "28m"
+        },
+        {
+          "games": 1,
+          "started_at": "2026-05-12 18:08:00",
+          "last_at": "2026-05-12 18:08:00",
+          "time_played_s": 728,
+          "total_kda": "0/4/3",
+          "avg_kda": 0.75,
+          "grades": {
+            "D": 1
+          },
+          "modes": {
+            "ARENA": 1
+          },
+          "champions": [
+            {
               "champion": "Yuumi",
+              "games": 1,
+              "kda": "0/4/3"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-12 18:08:00",
               "mode": "ARENA",
+              "champion": "Yuumi",
               "grade": "D",
               "kda": "0/4/3",
-              "timestamp": "2026-05-12 18:08:00",
               "duration_s": 728,
-              "win": false
+              "kills": 0,
+              "deaths": 4,
+              "assists": 3,
+              "label": "",
+              "win": false,
+              "result": "loss"
             }
-          ]
+          ],
+          "date": "2026-05-12",
+          "duration_label": "12m"
         }
       ],
       "season_stats": {
-        "total": 14,
-        "avg_kda": 3.42,
-        "favorite": "Kai'Sa",
-        "win_rate": 64.3
+        "total": 25,
+        "avg_kda": 5.44,
+        "favorite": "Jinx",
+        "wins": 15,
+        "losses": 10,
+        "win_rate": 60.0,
+        "win_rate_display": "60%"
+      },
+      "last20": {
+        "results": [
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W"
+        ],
+        "wins": 12,
+        "losses": 8,
+        "win_rate": 60.0
       }
     },
     "season": {
+      "scope": "season",
       "sessions": [
         {
-          "date": "2026-05-22",
           "games": 4,
-          "duration_label": "2h 18m",
-          "matches": [
+          "started_at": "2026-05-22 19:14:00",
+          "last_at": "2026-05-22 22:14:00",
+          "time_played_s": 7382,
+          "total_kda": "30/20/28",
+          "avg_kda": 2.9,
+          "grades": {
+            "S": 1,
+            "C": 1,
+            "A": 1,
+            "B": 1
+          },
+          "modes": {
+            "SR": 4
+          },
+          "champions": [
             {
               "champion": "Jinx",
-              "mode": "SR",
-              "grade": "S",
-              "kda": "8/3/12",
-              "timestamp": "2026-05-22 22:14:00",
-              "duration_s": 1934
+              "games": 1,
+              "kda": "8/3/12"
             },
             {
               "champion": "Kai'Sa",
-              "mode": "SR",
-              "grade": "C",
-              "kda": "5/7/4",
-              "timestamp": "2026-05-22 21:14:00",
-              "duration_s": 1722
+              "games": 1,
+              "kda": "5/7/4"
             },
             {
               "champion": "Tristana",
-              "mode": "SR",
-              "grade": "A",
-              "kda": "11/2/9",
-              "timestamp": "2026-05-22 20:14:00",
-              "duration_s": 1615
+              "games": 1,
+              "kda": "11/2/9"
             },
             {
               "champion": "Caitlyn",
-              "mode": "SR",
-              "grade": "B",
-              "kda": "6/8/3",
-              "timestamp": "2026-05-22 19:14:00",
-              "duration_s": 2111
+              "games": 1,
+              "kda": "6/8/3"
             }
-          ]
-        },
-        {
-          "date": "2026-05-08",
-          "games": 6,
-          "duration_label": "3h 42m",
+          ],
           "matches": [
             {
-              "champion": "Jinx",
+              "timestamp": "2026-05-22 22:14:00",
               "mode": "SR",
-              "grade": "A",
-              "kda": "9/3/8",
-              "timestamp": "2026-05-08 23:20:00",
-              "duration_s": 1880
+              "champion": "Jinx",
+              "grade": "S",
+              "kda": "8/3/12",
+              "duration_s": 1934,
+              "kills": 8,
+              "deaths": 3,
+              "assists": 12,
+              "label": "",
+              "win": true,
+              "result": "win"
             },
             {
-              "champion": "Jinx",
+              "timestamp": "2026-05-22 21:14:00",
               "mode": "SR",
-              "grade": "S",
-              "kda": "13/4/6",
-              "timestamp": "2026-05-08 22:20:00",
-              "duration_s": 1638
+              "champion": "Kai'Sa",
+              "grade": "C",
+              "kda": "5/7/4",
+              "duration_s": 1722,
+              "kills": 5,
+              "deaths": 7,
+              "assists": 4,
+              "label": "",
+              "win": false,
+              "result": "loss"
             },
+            {
+              "timestamp": "2026-05-22 20:14:00",
+              "mode": "SR",
+              "champion": "Tristana",
+              "grade": "A",
+              "kda": "11/2/9",
+              "duration_s": 1615,
+              "kills": 11,
+              "deaths": 2,
+              "assists": 9,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-22 19:14:00",
+              "mode": "SR",
+              "champion": "Caitlyn",
+              "grade": "B",
+              "kda": "6/8/3",
+              "duration_s": 2111,
+              "kills": 6,
+              "deaths": 8,
+              "assists": 3,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-05-22",
+          "duration_label": "123m"
+        },
+        {
+          "games": 3,
+          "started_at": "2026-05-20 19:30:00",
+          "last_at": "2026-05-20 21:30:00",
+          "time_played_s": 4132,
+          "total_kda": "12/11/37",
+          "avg_kda": 4.45,
+          "grades": {
+            "A": 2,
+            "C": 1
+          },
+          "modes": {
+            "SR": 2,
+            "ARENA": 1
+          },
+          "champions": [
+            {
+              "champion": "Jinx",
+              "games": 1,
+              "kda": "9/4/7"
+            },
+            {
+              "champion": "Yuumi",
+              "games": 1,
+              "kda": "0/2/22"
+            },
+            {
+              "champion": "Renata Glasc",
+              "games": 1,
+              "kda": "3/5/8"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-20 21:30:00",
+              "mode": "SR",
+              "champion": "Jinx",
+              "grade": "A",
+              "kda": "9/4/7",
+              "duration_s": 1822,
+              "kills": 9,
+              "deaths": 4,
+              "assists": 7,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-20 20:30:00",
+              "mode": "SR",
+              "champion": "Yuumi",
+              "grade": "A",
+              "kda": "0/2/22",
+              "duration_s": 1698,
+              "kills": 0,
+              "deaths": 2,
+              "assists": 22,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-20 19:30:00",
+              "mode": "ARENA",
+              "champion": "Renata Glasc",
+              "grade": "C",
+              "kda": "3/5/8",
+              "duration_s": 612,
+              "kills": 3,
+              "deaths": 5,
+              "assists": 8,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-05-20",
+          "duration_label": "68m"
+        },
+        {
+          "games": 5,
+          "started_at": "2026-05-18 19:48:00",
+          "last_at": "2026-05-18 23:48:00",
+          "time_played_s": 8228,
+          "total_kda": "53/23/47",
+          "avg_kda": 4.35,
+          "grades": {
+            "S": 1,
+            "A": 2,
+            "B": 1,
+            "C": 1
+          },
+          "modes": {
+            "SR": 3,
+            "ARAM": 2
+          },
+          "champions": [
             {
               "champion": "Kai'Sa",
-              "mode": "SR",
-              "grade": "C",
-              "kda": "4/9/3",
-              "timestamp": "2026-05-08 21:20:00",
-              "duration_s": 2335
+              "games": 2,
+              "kda": "21/5/19"
             },
             {
-              "champion": "Tristana",
-              "mode": "SR",
-              "grade": "A",
-              "kda": "10/3/10",
-              "timestamp": "2026-05-08 20:20:00",
-              "duration_s": 1770
-            },
-            {
-              "champion": "MissFortune",
-              "mode": "ARAM",
-              "grade": "B",
-              "kda": "8/8/4",
-              "timestamp": "2026-05-08 19:20:00",
-              "duration_s": 1274
+              "champion": "Jinx",
+              "games": 1,
+              "kda": "14/6/8"
             },
             {
               "champion": "Cho'Gath",
-              "mode": "SR",
-              "grade": "A",
-              "kda": "6/2/15",
-              "timestamp": "2026-05-08 18:20:00",
-              "duration_s": 2025
+              "games": 1,
+              "kda": "7/3/14"
+            },
+            {
+              "champion": "Miss Fortune",
+              "games": 1,
+              "kda": "11/9/6"
             }
-          ]
-        },
-        {
-          "date": "2026-04-28",
-          "games": 2,
-          "duration_label": "1h 04m",
+          ],
           "matches": [
             {
-              "champion": "Kai'Sa",
+              "timestamp": "2026-05-18 23:48:00",
               "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "S",
+              "kda": "12/1/8",
+              "duration_s": 1908,
+              "kills": 12,
+              "deaths": 1,
+              "assists": 8,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-18 22:48:00",
+              "mode": "SR",
+              "champion": "Kai'Sa",
               "grade": "A",
-              "kda": "8/2/9",
-              "timestamp": "2026-04-28 20:18:00",
-              "duration_s": 1818
+              "kda": "9/4/11",
+              "duration_s": 1770,
+              "kills": 9,
+              "deaths": 4,
+              "assists": 11,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-18 21:48:00",
+              "mode": "ARAM",
+              "champion": "Jinx",
+              "grade": "B",
+              "kda": "14/6/8",
+              "duration_s": 1335,
+              "kills": 14,
+              "deaths": 6,
+              "assists": 8,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            },
+            {
+              "timestamp": "2026-05-18 20:48:00",
+              "mode": "SR",
+              "champion": "Cho'Gath",
+              "grade": "A",
+              "kda": "7/3/14",
+              "duration_s": 2090,
+              "kills": 7,
+              "deaths": 3,
+              "assists": 14,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-18 19:48:00",
+              "mode": "ARAM",
+              "champion": "Miss Fortune",
+              "grade": "C",
+              "kda": "11/9/6",
+              "duration_s": 1125,
+              "kills": 11,
+              "deaths": 9,
+              "assists": 6,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-05-18",
+          "duration_label": "137m"
+        },
+        {
+          "games": 1,
+          "started_at": "2026-05-15 22:11:00",
+          "last_at": "2026-05-15 22:11:00",
+          "time_played_s": 1691,
+          "total_kda": "10/2/8",
+          "avg_kda": 9.0,
+          "grades": {
+            "A": 1
+          },
+          "modes": {
+            "SR": 1
+          },
+          "champions": [
+            {
+              "champion": "Tristana",
+              "games": 1,
+              "kda": "10/2/8"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-15 22:11:00",
+              "mode": "SR",
+              "champion": "Tristana",
+              "grade": "A",
+              "kda": "10/2/8",
+              "duration_s": 1691,
+              "kills": 10,
+              "deaths": 2,
+              "assists": 8,
+              "label": "",
+              "win": true,
+              "result": "win"
+            }
+          ],
+          "date": "2026-05-15",
+          "duration_label": "28m"
+        },
+        {
+          "games": 1,
+          "started_at": "2026-05-12 18:08:00",
+          "last_at": "2026-05-12 18:08:00",
+          "time_played_s": 728,
+          "total_kda": "0/4/3",
+          "avg_kda": 0.75,
+          "grades": {
+            "D": 1
+          },
+          "modes": {
+            "ARENA": 1
+          },
+          "champions": [
+            {
+              "champion": "Yuumi",
+              "games": 1,
+              "kda": "0/4/3"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-12 18:08:00",
+              "mode": "ARENA",
+              "champion": "Yuumi",
+              "grade": "D",
+              "kda": "0/4/3",
+              "duration_s": 728,
+              "kills": 0,
+              "deaths": 4,
+              "assists": 3,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-05-12",
+          "duration_label": "12m"
+        },
+        {
+          "games": 6,
+          "started_at": "2026-05-08 18:20:00",
+          "last_at": "2026-05-08 23:20:00",
+          "time_played_s": 10922,
+          "total_kda": "50/29/46",
+          "avg_kda": 3.31,
+          "grades": {
+            "A": 3,
+            "S": 1,
+            "C": 1,
+            "B": 1
+          },
+          "modes": {
+            "SR": 5,
+            "ARAM": 1
+          },
+          "champions": [
+            {
+              "champion": "Jinx",
+              "games": 2,
+              "kda": "22/7/14"
+            },
+            {
+              "champion": "Kai'Sa",
+              "games": 1,
+              "kda": "4/9/3"
+            },
+            {
+              "champion": "Tristana",
+              "games": 1,
+              "kda": "10/3/10"
+            },
+            {
+              "champion": "Miss Fortune",
+              "games": 1,
+              "kda": "8/8/4"
+            },
+            {
+              "champion": "Cho'Gath",
+              "games": 1,
+              "kda": "6/2/15"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-08 23:20:00",
+              "mode": "SR",
+              "champion": "Jinx",
+              "grade": "A",
+              "kda": "9/3/8",
+              "duration_s": 1880,
+              "kills": 9,
+              "deaths": 3,
+              "assists": 8,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-08 22:20:00",
+              "mode": "SR",
+              "champion": "Jinx",
+              "grade": "S",
+              "kda": "13/4/6",
+              "duration_s": 1638,
+              "kills": 13,
+              "deaths": 4,
+              "assists": 6,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-08 21:20:00",
+              "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "C",
+              "kda": "4/9/3",
+              "duration_s": 2335,
+              "kills": 4,
+              "deaths": 9,
+              "assists": 3,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            },
+            {
+              "timestamp": "2026-05-08 20:20:00",
+              "mode": "SR",
+              "champion": "Tristana",
+              "grade": "A",
+              "kda": "10/3/10",
+              "duration_s": 1770,
+              "kills": 10,
+              "deaths": 3,
+              "assists": 10,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-08 19:20:00",
+              "mode": "ARAM",
+              "champion": "Miss Fortune",
+              "grade": "B",
+              "kda": "8/8/4",
+              "duration_s": 1274,
+              "kills": 8,
+              "deaths": 8,
+              "assists": 4,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            },
+            {
+              "timestamp": "2026-05-08 18:20:00",
+              "mode": "SR",
+              "champion": "Cho'Gath",
+              "grade": "A",
+              "kda": "6/2/15",
+              "duration_s": 2025,
+              "kills": 6,
+              "deaths": 2,
+              "assists": 15,
+              "label": "",
+              "win": true,
+              "result": "win"
+            }
+          ],
+          "date": "2026-05-08",
+          "duration_label": "182m"
+        },
+        {
+          "games": 2,
+          "started_at": "2026-04-28 19:18:00",
+          "last_at": "2026-04-28 20:18:00",
+          "time_played_s": 3840,
+          "total_kda": "14/7/13",
+          "avg_kda": 3.86,
+          "grades": {
+            "A": 1,
+            "C": 1
+          },
+          "modes": {
+            "SR": 2
+          },
+          "champions": [
+            {
+              "champion": "Kai'Sa",
+              "games": 1,
+              "kda": "8/2/9"
             },
             {
               "champion": "Jinx",
+              "games": 1,
+              "kda": "6/5/4"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-04-28 20:18:00",
               "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "A",
+              "kda": "8/2/9",
+              "duration_s": 1818,
+              "kills": 8,
+              "deaths": 2,
+              "assists": 9,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-04-28 19:18:00",
+              "mode": "SR",
+              "champion": "Jinx",
               "grade": "C",
               "kda": "6/5/4",
-              "timestamp": "2026-04-28 19:18:00",
-              "duration_s": 2022
+              "duration_s": 2022,
+              "kills": 6,
+              "deaths": 5,
+              "assists": 4,
+              "label": "",
+              "win": false,
+              "result": "loss"
             }
-          ]
+          ],
+          "date": "2026-04-28",
+          "duration_label": "64m"
         }
       ],
       "season_stats": {
-        "total": 35,
-        "avg_kda": 3.18,
+        "total": 25,
+        "avg_kda": 5.44,
         "favorite": "Jinx",
-        "win_rate": 57.1
+        "wins": 15,
+        "losses": 10,
+        "win_rate": 60.0,
+        "win_rate_display": "60%"
+      },
+      "last20": {
+        "results": [
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W"
+        ],
+        "wins": 12,
+        "losses": 8,
+        "win_rate": 60.0
       }
     },
     "prior_season": {
+      "scope": "prior_season",
       "sessions": [
         {
-          "date": "2026-03-15",
           "games": 3,
-          "duration_label": "1h 38m",
-          "matches": [
+          "started_at": "2026-02-14 19:14:00",
+          "last_at": "2026-02-14 21:14:00",
+          "time_played_s": 5904,
+          "total_kda": "21/14/19",
+          "avg_kda": 2.86,
+          "grades": {
+            "A": 1,
+            "S": 1,
+            "C": 1
+          },
+          "modes": {
+            "SR": 3
+          },
+          "champions": [
             {
-              "champion": "MissFortune",
-              "mode": "SR",
-              "grade": "A",
-              "kda": "7/4/8",
-              "timestamp": "2026-03-15 21:14:00",
-              "duration_s": 1754
+              "champion": "Miss Fortune",
+              "games": 1,
+              "kda": "7/4/8"
             },
             {
               "champion": "Caitlyn",
-              "mode": "SR",
-              "grade": "S",
-              "kda": "9/2/5",
-              "timestamp": "2026-03-15 20:14:00",
-              "duration_s": 1908
+              "games": 1,
+              "kda": "9/2/5"
             },
             {
               "champion": "Jinx",
+              "games": 1,
+              "kda": "5/8/6"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-02-14 21:14:00",
               "mode": "SR",
+              "champion": "Miss Fortune",
+              "grade": "A",
+              "kda": "7/4/8",
+              "duration_s": 1754,
+              "kills": 7,
+              "deaths": 4,
+              "assists": 8,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-02-14 20:14:00",
+              "mode": "SR",
+              "champion": "Caitlyn",
+              "grade": "S",
+              "kda": "9/2/5",
+              "duration_s": 1908,
+              "kills": 9,
+              "deaths": 2,
+              "assists": 5,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-02-14 19:14:00",
+              "mode": "SR",
+              "champion": "Jinx",
               "grade": "C",
               "kda": "5/8/6",
-              "timestamp": "2026-03-15 19:14:00",
-              "duration_s": 2242
+              "duration_s": 2242,
+              "kills": 5,
+              "deaths": 8,
+              "assists": 6,
+              "label": "",
+              "win": false,
+              "result": "loss"
             }
-          ]
+          ],
+          "date": "2026-02-14",
+          "duration_label": "98m"
         }
       ],
       "season_stats": {
-        "total": 22,
-        "avg_kda": 2.94,
-        "favorite": "MissFortune",
-        "win_rate": 54.5
+        "total": 25,
+        "avg_kda": 5.44,
+        "favorite": "Jinx",
+        "wins": 15,
+        "losses": 10,
+        "win_rate": 60.0,
+        "win_rate_display": "60%"
+      },
+      "last20": {
+        "results": [
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W"
+        ],
+        "wins": 12,
+        "losses": 8,
+        "win_rate": 60.0
       }
     },
     "all": {
-      "sessions": [],
+      "scope": "all",
+      "sessions": [
+        {
+          "games": 4,
+          "started_at": "2026-05-22 19:14:00",
+          "last_at": "2026-05-22 22:14:00",
+          "time_played_s": 7382,
+          "total_kda": "30/20/28",
+          "avg_kda": 2.9,
+          "grades": {
+            "S": 1,
+            "C": 1,
+            "A": 1,
+            "B": 1
+          },
+          "modes": {
+            "SR": 4
+          },
+          "champions": [
+            {
+              "champion": "Jinx",
+              "games": 1,
+              "kda": "8/3/12"
+            },
+            {
+              "champion": "Kai'Sa",
+              "games": 1,
+              "kda": "5/7/4"
+            },
+            {
+              "champion": "Tristana",
+              "games": 1,
+              "kda": "11/2/9"
+            },
+            {
+              "champion": "Caitlyn",
+              "games": 1,
+              "kda": "6/8/3"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-22 22:14:00",
+              "mode": "SR",
+              "champion": "Jinx",
+              "grade": "S",
+              "kda": "8/3/12",
+              "duration_s": 1934,
+              "kills": 8,
+              "deaths": 3,
+              "assists": 12,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-22 21:14:00",
+              "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "C",
+              "kda": "5/7/4",
+              "duration_s": 1722,
+              "kills": 5,
+              "deaths": 7,
+              "assists": 4,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            },
+            {
+              "timestamp": "2026-05-22 20:14:00",
+              "mode": "SR",
+              "champion": "Tristana",
+              "grade": "A",
+              "kda": "11/2/9",
+              "duration_s": 1615,
+              "kills": 11,
+              "deaths": 2,
+              "assists": 9,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-22 19:14:00",
+              "mode": "SR",
+              "champion": "Caitlyn",
+              "grade": "B",
+              "kda": "6/8/3",
+              "duration_s": 2111,
+              "kills": 6,
+              "deaths": 8,
+              "assists": 3,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-05-22",
+          "duration_label": "123m"
+        },
+        {
+          "games": 3,
+          "started_at": "2026-05-20 19:30:00",
+          "last_at": "2026-05-20 21:30:00",
+          "time_played_s": 4132,
+          "total_kda": "12/11/37",
+          "avg_kda": 4.45,
+          "grades": {
+            "A": 2,
+            "C": 1
+          },
+          "modes": {
+            "SR": 2,
+            "ARENA": 1
+          },
+          "champions": [
+            {
+              "champion": "Jinx",
+              "games": 1,
+              "kda": "9/4/7"
+            },
+            {
+              "champion": "Yuumi",
+              "games": 1,
+              "kda": "0/2/22"
+            },
+            {
+              "champion": "Renata Glasc",
+              "games": 1,
+              "kda": "3/5/8"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-20 21:30:00",
+              "mode": "SR",
+              "champion": "Jinx",
+              "grade": "A",
+              "kda": "9/4/7",
+              "duration_s": 1822,
+              "kills": 9,
+              "deaths": 4,
+              "assists": 7,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-20 20:30:00",
+              "mode": "SR",
+              "champion": "Yuumi",
+              "grade": "A",
+              "kda": "0/2/22",
+              "duration_s": 1698,
+              "kills": 0,
+              "deaths": 2,
+              "assists": 22,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-20 19:30:00",
+              "mode": "ARENA",
+              "champion": "Renata Glasc",
+              "grade": "C",
+              "kda": "3/5/8",
+              "duration_s": 612,
+              "kills": 3,
+              "deaths": 5,
+              "assists": 8,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-05-20",
+          "duration_label": "68m"
+        },
+        {
+          "games": 5,
+          "started_at": "2026-05-18 19:48:00",
+          "last_at": "2026-05-18 23:48:00",
+          "time_played_s": 8228,
+          "total_kda": "53/23/47",
+          "avg_kda": 4.35,
+          "grades": {
+            "S": 1,
+            "A": 2,
+            "B": 1,
+            "C": 1
+          },
+          "modes": {
+            "SR": 3,
+            "ARAM": 2
+          },
+          "champions": [
+            {
+              "champion": "Kai'Sa",
+              "games": 2,
+              "kda": "21/5/19"
+            },
+            {
+              "champion": "Jinx",
+              "games": 1,
+              "kda": "14/6/8"
+            },
+            {
+              "champion": "Cho'Gath",
+              "games": 1,
+              "kda": "7/3/14"
+            },
+            {
+              "champion": "Miss Fortune",
+              "games": 1,
+              "kda": "11/9/6"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-18 23:48:00",
+              "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "S",
+              "kda": "12/1/8",
+              "duration_s": 1908,
+              "kills": 12,
+              "deaths": 1,
+              "assists": 8,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-18 22:48:00",
+              "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "A",
+              "kda": "9/4/11",
+              "duration_s": 1770,
+              "kills": 9,
+              "deaths": 4,
+              "assists": 11,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-18 21:48:00",
+              "mode": "ARAM",
+              "champion": "Jinx",
+              "grade": "B",
+              "kda": "14/6/8",
+              "duration_s": 1335,
+              "kills": 14,
+              "deaths": 6,
+              "assists": 8,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            },
+            {
+              "timestamp": "2026-05-18 20:48:00",
+              "mode": "SR",
+              "champion": "Cho'Gath",
+              "grade": "A",
+              "kda": "7/3/14",
+              "duration_s": 2090,
+              "kills": 7,
+              "deaths": 3,
+              "assists": 14,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-18 19:48:00",
+              "mode": "ARAM",
+              "champion": "Miss Fortune",
+              "grade": "C",
+              "kda": "11/9/6",
+              "duration_s": 1125,
+              "kills": 11,
+              "deaths": 9,
+              "assists": 6,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-05-18",
+          "duration_label": "137m"
+        },
+        {
+          "games": 1,
+          "started_at": "2026-05-15 22:11:00",
+          "last_at": "2026-05-15 22:11:00",
+          "time_played_s": 1691,
+          "total_kda": "10/2/8",
+          "avg_kda": 9.0,
+          "grades": {
+            "A": 1
+          },
+          "modes": {
+            "SR": 1
+          },
+          "champions": [
+            {
+              "champion": "Tristana",
+              "games": 1,
+              "kda": "10/2/8"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-15 22:11:00",
+              "mode": "SR",
+              "champion": "Tristana",
+              "grade": "A",
+              "kda": "10/2/8",
+              "duration_s": 1691,
+              "kills": 10,
+              "deaths": 2,
+              "assists": 8,
+              "label": "",
+              "win": true,
+              "result": "win"
+            }
+          ],
+          "date": "2026-05-15",
+          "duration_label": "28m"
+        },
+        {
+          "games": 1,
+          "started_at": "2026-05-12 18:08:00",
+          "last_at": "2026-05-12 18:08:00",
+          "time_played_s": 728,
+          "total_kda": "0/4/3",
+          "avg_kda": 0.75,
+          "grades": {
+            "D": 1
+          },
+          "modes": {
+            "ARENA": 1
+          },
+          "champions": [
+            {
+              "champion": "Yuumi",
+              "games": 1,
+              "kda": "0/4/3"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-12 18:08:00",
+              "mode": "ARENA",
+              "champion": "Yuumi",
+              "grade": "D",
+              "kda": "0/4/3",
+              "duration_s": 728,
+              "kills": 0,
+              "deaths": 4,
+              "assists": 3,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-05-12",
+          "duration_label": "12m"
+        },
+        {
+          "games": 6,
+          "started_at": "2026-05-08 18:20:00",
+          "last_at": "2026-05-08 23:20:00",
+          "time_played_s": 10922,
+          "total_kda": "50/29/46",
+          "avg_kda": 3.31,
+          "grades": {
+            "A": 3,
+            "S": 1,
+            "C": 1,
+            "B": 1
+          },
+          "modes": {
+            "SR": 5,
+            "ARAM": 1
+          },
+          "champions": [
+            {
+              "champion": "Jinx",
+              "games": 2,
+              "kda": "22/7/14"
+            },
+            {
+              "champion": "Kai'Sa",
+              "games": 1,
+              "kda": "4/9/3"
+            },
+            {
+              "champion": "Tristana",
+              "games": 1,
+              "kda": "10/3/10"
+            },
+            {
+              "champion": "Miss Fortune",
+              "games": 1,
+              "kda": "8/8/4"
+            },
+            {
+              "champion": "Cho'Gath",
+              "games": 1,
+              "kda": "6/2/15"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-05-08 23:20:00",
+              "mode": "SR",
+              "champion": "Jinx",
+              "grade": "A",
+              "kda": "9/3/8",
+              "duration_s": 1880,
+              "kills": 9,
+              "deaths": 3,
+              "assists": 8,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-08 22:20:00",
+              "mode": "SR",
+              "champion": "Jinx",
+              "grade": "S",
+              "kda": "13/4/6",
+              "duration_s": 1638,
+              "kills": 13,
+              "deaths": 4,
+              "assists": 6,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-08 21:20:00",
+              "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "C",
+              "kda": "4/9/3",
+              "duration_s": 2335,
+              "kills": 4,
+              "deaths": 9,
+              "assists": 3,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            },
+            {
+              "timestamp": "2026-05-08 20:20:00",
+              "mode": "SR",
+              "champion": "Tristana",
+              "grade": "A",
+              "kda": "10/3/10",
+              "duration_s": 1770,
+              "kills": 10,
+              "deaths": 3,
+              "assists": 10,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-05-08 19:20:00",
+              "mode": "ARAM",
+              "champion": "Miss Fortune",
+              "grade": "B",
+              "kda": "8/8/4",
+              "duration_s": 1274,
+              "kills": 8,
+              "deaths": 8,
+              "assists": 4,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            },
+            {
+              "timestamp": "2026-05-08 18:20:00",
+              "mode": "SR",
+              "champion": "Cho'Gath",
+              "grade": "A",
+              "kda": "6/2/15",
+              "duration_s": 2025,
+              "kills": 6,
+              "deaths": 2,
+              "assists": 15,
+              "label": "",
+              "win": true,
+              "result": "win"
+            }
+          ],
+          "date": "2026-05-08",
+          "duration_label": "182m"
+        },
+        {
+          "games": 2,
+          "started_at": "2026-04-28 19:18:00",
+          "last_at": "2026-04-28 20:18:00",
+          "time_played_s": 3840,
+          "total_kda": "14/7/13",
+          "avg_kda": 3.86,
+          "grades": {
+            "A": 1,
+            "C": 1
+          },
+          "modes": {
+            "SR": 2
+          },
+          "champions": [
+            {
+              "champion": "Kai'Sa",
+              "games": 1,
+              "kda": "8/2/9"
+            },
+            {
+              "champion": "Jinx",
+              "games": 1,
+              "kda": "6/5/4"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-04-28 20:18:00",
+              "mode": "SR",
+              "champion": "Kai'Sa",
+              "grade": "A",
+              "kda": "8/2/9",
+              "duration_s": 1818,
+              "kills": 8,
+              "deaths": 2,
+              "assists": 9,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-04-28 19:18:00",
+              "mode": "SR",
+              "champion": "Jinx",
+              "grade": "C",
+              "kda": "6/5/4",
+              "duration_s": 2022,
+              "kills": 6,
+              "deaths": 5,
+              "assists": 4,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-04-28",
+          "duration_label": "64m"
+        },
+        {
+          "games": 3,
+          "started_at": "2026-02-14 19:14:00",
+          "last_at": "2026-02-14 21:14:00",
+          "time_played_s": 5904,
+          "total_kda": "21/14/19",
+          "avg_kda": 2.86,
+          "grades": {
+            "A": 1,
+            "S": 1,
+            "C": 1
+          },
+          "modes": {
+            "SR": 3
+          },
+          "champions": [
+            {
+              "champion": "Miss Fortune",
+              "games": 1,
+              "kda": "7/4/8"
+            },
+            {
+              "champion": "Caitlyn",
+              "games": 1,
+              "kda": "9/2/5"
+            },
+            {
+              "champion": "Jinx",
+              "games": 1,
+              "kda": "5/8/6"
+            }
+          ],
+          "matches": [
+            {
+              "timestamp": "2026-02-14 21:14:00",
+              "mode": "SR",
+              "champion": "Miss Fortune",
+              "grade": "A",
+              "kda": "7/4/8",
+              "duration_s": 1754,
+              "kills": 7,
+              "deaths": 4,
+              "assists": 8,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-02-14 20:14:00",
+              "mode": "SR",
+              "champion": "Caitlyn",
+              "grade": "S",
+              "kda": "9/2/5",
+              "duration_s": 1908,
+              "kills": 9,
+              "deaths": 2,
+              "assists": 5,
+              "label": "",
+              "win": true,
+              "result": "win"
+            },
+            {
+              "timestamp": "2026-02-14 19:14:00",
+              "mode": "SR",
+              "champion": "Jinx",
+              "grade": "C",
+              "kda": "5/8/6",
+              "duration_s": 2242,
+              "kills": 5,
+              "deaths": 8,
+              "assists": 6,
+              "label": "",
+              "win": false,
+              "result": "loss"
+            }
+          ],
+          "date": "2026-02-14",
+          "duration_label": "98m"
+        }
+      ],
       "season_stats": {
-        "total": 100,
-        "avg_kda": 3.12,
+        "total": 25,
+        "avg_kda": 5.44,
         "favorite": "Jinx",
-        "win_rate": 57.8
+        "wins": 15,
+        "losses": 10,
+        "win_rate": 60.0,
+        "win_rate_display": "60%"
+      },
+      "last20": {
+        "results": [
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W",
+          "W",
+          "L",
+          "W",
+          "L",
+          "W"
+        ],
+        "wins": 12,
+        "losses": 8,
+        "win_rate": 60.0
       }
     }
   }

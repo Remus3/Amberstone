@@ -38,13 +38,14 @@ from tests.snapshot_panels.test_home_history_nav_focus_ring import (
 )
 
 ROWS = "#history-session-list .history-session-row"
-# web/data/ui_mock/history.json scopes["14d"]: date -> (games, duration).
+# web/data/ui_mock/history.json scopes["14d"]: date -> (games, played time
+# the row names from time_played_s, S144-U-467).
 SESSIONS = [
-    ("2026-05-22", 4, "2h 18m"),
-    ("2026-05-20", 3, "1h 45m"),
-    ("2026-05-18", 5, "3h 02m"),
-    ("2026-05-15", 1, "0h 28m"),
-    ("2026-05-12", 1, "0h 12m"),
+    ("2026-05-22", 4, "2h 3m"),
+    ("2026-05-20", 3, "1h 8m"),
+    ("2026-05-18", 5, "2h 17m"),
+    ("2026-05-15", 1, "28m"),
+    ("2026-05-12", 1, "12m"),
 ]
 _SHEET = "*, *::before, *::after { transition: none !important; animation: none !important; }"
 
