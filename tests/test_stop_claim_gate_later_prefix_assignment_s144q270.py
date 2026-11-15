@@ -114,7 +114,9 @@ UNCHANGED = [
     ("r=$(git -C ../rc commit -n)", ["rc"]),
     ("a=1 git -C ../rc commit -n", ["rc"]),
     ("G=git; r=$($G -C ../rc commit -n)", ["rc"]),
-    ("r=$(git -C ../rc push --no-verify) git status", ["caller", "rc"]),
+    # S144-Q-271 moved it from ["caller", "rc"]: the flag is only in the
+    # body, so the caller-side own-words target is dropped.
+    ("r=$(git -C ../rc push --no-verify) git status", ["rc"]),
     ("$r = (git -C ../rc commit -n) + 1", ["rc"]),
     # The S144-Q-261 (a) fail-closed base is kept whole.
     ("a=1 r=$(git -C ../other commit -n) y=$(sudo -u git git -C ../rc"

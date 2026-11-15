@@ -6600,6 +6600,96 @@ def _hit_bodies_before_git(statement, variables):
     return bodies
 
 
+# S144-Q-271: while _bypass_targets_walk's last walk runs it holds a list,
+# and each own-words target a flagged statement does not place there
+# (_flag_only_in_bodies) is recorded in it; None (no walk recording) skips
+# without a record.
+_SKIPPED_OWN = contextvars.ContextVar("stop_claim_gate_skipped_own",
+                                      default=None)
+# S144-Q-271: what is left of a substitution opener and its close once the
+# body between them is blanked (`r=$( ) git`, `` r=` ` git ``, `if ($( ))`).
+_EMPTY_OPENER = re.compile(r"\$\(\s*\)|`\s*`|\(\s*\)")
+# S144-Q-271: a prefix assignment that hands git an environment value which
+# can carry a hook bypass (`GIT_CONFIG_PARAMETERS=$(...) git commit`).
+_GIT_ENV_ASSIGN = re.compile(
+    r"\b(?:GIT_|HUSKY|PRE_COMMIT|SKIP)\w*\s*=", re.IGNORECASE)
+# S144-Q-271: git builtins a residual may name and still be read plainly;
+# any other word there may be an alias (`git ci` for `commit -n`).
+_PLAIN_GIT_SUBCOMMANDS = frozenset((
+    "add", "am", "apply", "bisect", "blame", "branch", "checkout",
+    "cherry-pick", "clean", "clone", "commit", "describe", "diff", "fetch",
+    "grep", "init", "log", "ls-files", "merge", "mv", "pull", "push",
+    "rebase", "remote", "reset", "restore", "rev-parse", "revert", "rm",
+    "shortlog", "show", "stash", "status", "switch", "tag", "version",
+))
+
+
+def _plain_git_words(words):
+    """S144-Q-271: True when WORDS (a residual's words) run their first
+    git-named word with only `-C <dir>` before a _PLAIN_GIT_SUBCOMMANDS
+    builtin (or none), and no word after that git word can still be a
+    hook bypass git reads: no `--no...` word (git takes `--no-ver` for
+    `--no-verify`) and no short-option cluster holding an `n` (`-an`)."""
+    start = _first_git_word(words)
+    if start is None:
+        return False
+    i = start + 1
+    while i < len(words) and words[i] == "-C" and i + 1 < len(words):
+        i += 2
+    if i < len(words) and words[i] not in _PLAIN_GIT_SUBCOMMANDS:
+        return False
+    for word in words[start + 1:]:
+        if word.lower().startswith("--no"):
+            return False
+        if (word.startswith("-") and not word.startswith("--")
+                and "n" in word[1:].lower()):
+            return False
+    return True
+
+
+def _flag_only_in_bodies(statement, bodies):
+    """S144-Q-271: True when the flagged STATEMENT (raw text), with each of
+    BODIES (its _hit_bodies_before_git) blanked out, is no bypass on its
+    own: the flag that made it a hit is inside a body the walk places
+    by itself (`r=$(git -C <other> push --no-verify) git -C <rc> status`),
+    so the statement's own git command bypasses nothing. In bash a
+    substitution in a prefix assignment is the assignment's value, never
+    an argument of the command after it; in PowerShell `r=$(...)` is the
+    command name, so the words after it are its arguments and no git
+    command runs. Any doubt reads False (the own words stay placed): a
+    body not found as written, a `$`, a backtick, a backslash, an `@` or a
+    `%` left (a variable, a substitution, an escape such as `\\-n` or a
+    splat can still supply a flag), a bypass flag left in the text
+    (`commit -m "--no-verify"` included), a git-environment prefix
+    assignment, a statement _git_words_bypass / _env_split_bypass counts
+    on its own (`git -C <rc> commit -n`), or own words that are not
+    plain (_plain_git_words: `--no-ver`, `-an`, `-c alias.c=commit c`)."""
+    residual = statement
+    for body in bodies:
+        start = residual.find(body)
+        if start < 0:
+            return False
+        residual = residual[:start] + " " + residual[start + len(body):]
+    residual = _EMPTY_OPENER.sub(" ", residual)
+    if any(char in residual for char in "$`\\@%"):
+        return False
+    if EV_BYPASS.search(residual) or _GIT_ENV_ASSIGN.search(residual):
+        return False
+    words = _tokens(_bare(residual))
+    return not (_git_words_bypass(words, late=True)
+                or _env_split_bypass(words)) and _plain_git_words(words)
+
+
+def _without(targets, removed):
+    """TARGETS less one occurrence of each of REMOVED it holds (a multiset
+    difference), in order."""
+    answer = list(targets)
+    for target in removed:
+        if target in answer:
+            answer.remove(target)
+    return answer
+
+
 def _placed(command, here, variables, depth, extra=True, expand=True,
             late=False):
     """The directory of each bypass-looking git statement in COMMAND, in
@@ -6656,6 +6746,7 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             continue
         words = _tokens(_expand(statement, variables))
         git_at = None  # S144-Q-272: (words, index) of a held git word hit
+        only = False  # S144-Q-271: its own-words target is dropped
         printed = plain and _prints(_tokens(statement))
         if late:
             hit = split = False
@@ -6713,8 +6804,16 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 # body is walked too (_hit_bodies_before_git). Each kind
                 # only in its own walk of _bypass_targets_walk, appended
                 # past the answer before it.
-                bodies = _hit_walk_bodies(text, words, variables) or bodies
+                walked = _hit_walk_bodies(text, words, variables)
+                # S144-Q-271: a "later" body whose blanking leaves no
+                # bypass carries the statement's only flag, so the body
+                # walked below places it, not its own words.
+                only = bool(walked and not split
+                            and _first_git_word(words) is not None
+                            and _flag_only_in_bodies(text, walked))
+                bodies = walked or bodies
             hit = hit or bool(held)
+        placed_before = len(targets)
         for body in bodies:
             # S144-Q-135: the command an assignment runs (S144-Q-164: or a
             # substitution in a PowerShell condition), walked like a
@@ -6722,12 +6821,17 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # statement is already placed from its own words below.
             targets.extend(_placed(body, here, variables, depth + 1, extra=extra,
                                    expand=expand, late=late))
+        # S144-Q-271: dropped only when its bodies placed something, so a
+        # body the walk cannot place (`r=$(echo --no-verify) git commit`)
+        # leaves the own-words target in place.
+        only = only and len(targets) > placed_before
         if _assigned(statement, variables):
             # `$out = git push --no-verify` (PowerShell) RUNS what it assigns.
             # S144-Q-261 (b): the late pass reaches the command an
             # assignment runs through its bodies, walked above.
             if hit and not legacy:
-                targets.append(None if split else _hit_target(here, words, git_at))
+                _own_target(targets, only, None if split
+                            else _hit_target(here, words, git_at))
             continue
         if not words:
             continue
@@ -6764,9 +6868,22 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             if hit:
                 # An absolute `git -C` places the statement even when HERE
                 # is unknown; a relative one from an unknown HERE stays None.
-                targets.append(None if split else _hit_target(here, words, git_at))
+                _own_target(targets, only, None if split
+                            else _hit_target(here, words, git_at))
             targets.extend(lates)
     return targets
+
+
+def _own_target(targets, only, target):
+    """Append a flagged statement's own-words TARGET to TARGETS, or, when
+    ONLY (S144-Q-271: its bodies placed the flag), record it in
+    _SKIPPED_OWN instead (when a walk records)."""
+    if not only:
+        targets.append(target)
+        return
+    skipped = _SKIPPED_OWN.get()
+    if skipped is not None:
+        skipped.append(target)
 
 
 def _late_git_targets(here, words):
@@ -7328,6 +7445,17 @@ def _bypass_targets_walk(command, cwd):
     appended the same way (`r=$(git -C <rc> push --no-verify) git status`),
     so the S144-Q-265 answer stays a prefix.
 
+    S144-Q-271 (ruling B, an over-count removal): in that fourth walk a
+    flagged statement whose flag lies only in a "later" body it walks
+    (_flag_only_in_bodies) is placed by the body alone, and its own-words
+    target is recorded (_SKIPPED_OWN) instead. One occurrence of each
+    recorded target is removed from the answer before the fourth walk, and
+    the fourth walk's targets are appended past what is left, so every
+    target the fourth walk places stays in the answer (the body's own
+    count at RC is never lost) and only the own-words target of such a
+    statement leaves it (`r=$(git -C <other> push --no-verify) git -C <rc>
+    status` -> [<other>]). A None before it still returns first.
+
     S144-Q-266: the base walk records (_CUT_SEEN) each statement it reads
     whose cut walk would read more (_cut_body_pending), and the cut walk
     runs only when one was: with none it reads the same bodies with no
@@ -7363,7 +7491,13 @@ def _bypass_targets_walk(command, cwd):
         _HIT_BODIES.reset(hit_token)
     if "later" not in seen or None in targets:
         return targets
-    return _appended(targets, _bypass_targets_once(command, cwd))
+    skipped = []
+    skip_token = _SKIPPED_OWN.set(skipped)
+    try:
+        walked = _bypass_targets_once(command, cwd)
+    finally:
+        _SKIPPED_OWN.reset(skip_token)
+    return _appended(_without(targets, skipped), walked)
 
 
 def _appended(targets, walked):

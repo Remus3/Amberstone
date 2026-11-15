@@ -49,10 +49,10 @@ NOT_AT_RC = [
      ["other", "other"]),
     ("r=$(git -C ../rc log --oneline) git -C ../other push --no-verify",
      ["other", "other"]),
-    ("r=$(git -C ../other push --no-verify) git status",
-     ["caller", "other"]),
-    ("if ($(git -C ../other push --no-verify)) { git status }",
-     ["caller", "other"]),
+    # S144-Q-271: the flag is only in the body, so the own-words target at
+    # the caller is dropped (it was ["caller", "other"]).
+    ("r=$(git -C ../other push --no-verify) git status", ["other"]),
+    ("if ($(git -C ../other push --no-verify)) { git status }", ["other"]),
 ]
 # Answers that must not move: a body holding the git word the own words
 # place from is not walked again (no duplicate target).
@@ -78,6 +78,25 @@ ORDERED = [
      " r=$(git -C ../rc push --no-verify)",
      ["caller", "caller", "caller", "rc", "other"]),
 ]
+# S144-Q-271 (ruling B, an over-count removal): each shape below has its
+# flag only in a body its own git word follows, so the own-words target
+# the answers before both rows placed first (named here) leaves the answer;
+# every other target of the old answer stays a prefix of the new one.
+Q271_DROPPED = {
+    "r=$(git -C ../rc push --no-verify) git status": "caller",
+    "r=$(git -C ../rc commit --no-verify -m x) git -C ../other status":
+        "other",
+    "r=`git -C ../rc push --no-verify` git status": "caller",
+    "r=$(git -C ../rc push --no-verify) sudo git status": "caller",
+    "local r=$(git -C ../rc push --no-verify) git": "caller",
+    "then r=$(git -C ../rc push --no-verify) git status": "caller",
+    "if ($(git -C ../rc push --no-verify)) { git status }": "caller",
+    "while (git -C ../rc push --no-verify) { git status }": "caller",
+    "r=$(git -C ../other push --no-verify) git status": "caller",
+    "if ($(git -C ../other push --no-verify)) { git status }": "caller",
+    "r=$(git -C ../rc push --no-verify) git status; git -C ../other push"
+    " --no-verify": "caller",
+}
 NO_BYPASS = [
     "r=$(git -C ../rc status) git log",
     "r='$(git -C ../rc push --no-verify)' git status",
@@ -205,11 +224,17 @@ def test_the_old_answer_is_a_prefix(shape, tmp_path):
     """Differential: the answer with the hit bodies off (the answer before
     S144-Q-265) and the answer with the S144-Q-265 bodies only (the answer
     before this row) are each a PREFIX of the new one, and an old count is
-    never lost."""
+    never lost. S144-Q-271: for a Q271_DROPPED shape, the old answer less
+    its one dropped own-words target is the prefix."""
     caller, rc_common = _repos(tmp_path)
     new = gate._bypass_targets(shape, caller)
     for before in (_old, _head):
         old = before(gate._bypass_targets, shape, caller)
+        if shape in Q271_DROPPED:
+            dropped = [t for t in old if t is not None
+                       and Path(t).name == Q271_DROPPED[shape]][:1]
+            assert dropped, (before.__name__, old)
+            old = gate._without(old, dropped)
         assert new[:len(old)] == old, (before.__name__, old, new)
         assert (gate._bypass_hits_rc(shape, caller, rc_common)
                 or not before(gate._bypass_hits_rc, shape, caller, rc_common))
