@@ -30,13 +30,22 @@ content-metadata.json in the source's own directory (the shape the cache
 keeps), else None; a version flag without its source is refused, because a
 fetched or cached directory carries its own metadata. Display use is pre-game or post-game only (RM-892).
 
+Malformed input (S144-T-1983..1987): a payload that is not UTF-8 JSON, or is
+nested past the parser's depth, is one error line naming the url or file and
+exit 1, nothing written. A refused (wiki-consent) or unreadable metadata hop
+reads version None; a refused payload GET is one error line. Only a payload
+that parsed to a JSON object is cached, and only metadata carrying a version
+string; a cached payload that does not parse to an object is a cache miss,
+re-fetched and overwritten. A compared value nested deeper than
+_MAX_VALUE_DEPTH makes the payload malformed (the reasoned empty delta), and
+an apiName that is not a string names nothing.
+
 Data terms: CommunityDragon, credited in NOTICE ("CommunityDragon (CDragon)");
 no third-party stat or patch-note site.
 """
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import sys
 from pathlib import Path
@@ -46,6 +55,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.polled_json import atomic_write_bytes  # noqa: E402
+from lib.wiki_consent import WikiFetchRefused  # noqa: E402
 from scripts import fetch_cdragon_tft as fct  # noqa: E402
 
 DEFAULT_MUTATOR = "TFTSet18"
@@ -61,6 +71,10 @@ _HASHED_KEY_RE = re.compile(r"\{[0-9a-f]{8}\}")
 _MUTATOR_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 # A stated content version: printable ASCII, no space, bounded.
 _VERSION_RE = re.compile(r"[!-~]{1,128}")
+# Game values are a number or a flat list of numbers; a compared value nested
+# deeper than this is malformed, so `_value` never recurses toward the
+# interpreter limit and the written delta never nests past it.
+_MAX_VALUE_DEPTH = 32
 _NOTE = ("Client-file delta between two CommunityDragon payloads, not patch "
          "notes: it lists what the game files changed (unit stats, costs and "
          "traits, trait breakpoints, augment and item effects and text), "
@@ -102,12 +116,15 @@ def default_out(mutator: str, old: str, new: str, root: Path = ROOT) -> Path:
             / f"{check_mutator(mutator)}_{check_directory(old)}_{check_directory(new)}.json")
 
 
-def _value(v):
-    """JSON-safe comparable form: nan / inf / bools-as-numbers never leak."""
+def _value(v, depth: int = 0):
+    """JSON-safe comparable form: nan / inf / bools-as-numbers never leak.
+    A list or object nested past _MAX_VALUE_DEPTH is a ValueError."""
+    if isinstance(v, (list, dict)) and depth >= _MAX_VALUE_DEPTH:
+        raise ValueError("value nested too deeply")
     if isinstance(v, list):
-        return [_value(x) for x in v]
+        return [_value(x, depth + 1) for x in v]
     if isinstance(v, dict):
-        return {str(k): _value(x) for k, x in v.items()}
+        return {str(k): _value(x, depth + 1) for k, x in v.items()}
     if isinstance(v, str):
         return fct._text(v)
     if v is None or isinstance(v, bool):
@@ -175,7 +192,10 @@ def _delta(old: dict, new: dict, resolved: dict | None = None) -> dict:
 def _by_api(rows) -> dict:
     out: dict = {}
     for r in _rows(rows):
-        api = fct._text(r.get("apiName"))
+        raw_api = r.get("apiName")
+        # A non-string apiName names nothing: str() of a number or an object
+        # would mint a junk key that reads as an added / removed row.
+        api = fct._text(raw_api) if isinstance(raw_api, str) else ""
         if api:
             out.setdefault(api, r)
     return out
@@ -347,44 +367,77 @@ def _write_bytes_atomic(path: Path, data: bytes) -> None:
     atomic_write_bytes(path, data)
 
 
-def _version(meta_bytes) -> str | None:
+def _parse(data: bytes, label: str):
+    """UTF-8 JSON bytes parsed; any failure (not UTF-8, not JSON, nested past
+    the parser's depth) is a ValueError naming `label` (a url or a file)."""
     try:
-        meta = json.loads(meta_bytes.decode("utf-8"))
-    except (AttributeError, ValueError):
+        return fct._load_json(data)
+    except ValueError as exc:
+        raise ValueError(f"{label}: {exc}") from exc
+
+
+def _version(meta_bytes) -> str | None:
+    """The version string of content-metadata bytes, else None (absent, not
+    JSON, too deep, not an object, no string version)."""
+    if meta_bytes is None:
         return None
-    v = meta.get("version") if isinstance(meta, dict) else None
-    return v if isinstance(v, str) else None
+    try:
+        return fct._version_of(fct._load_json(meta_bytes))
+    except ValueError:
+        return None
+
+
+def _cached_payload(raw_path: Path):
+    """The cached payload if it parses to a JSON object, else None (a miss).
+    A cache written before S144-T-1985 may hold a body that never parsed."""
+    try:
+        raw = fct._load_json(raw_path.read_bytes())
+    except ValueError:
+        return None
+    return raw if isinstance(raw, dict) else None
+
+
+def _cached_version(meta_path: Path) -> str | None:
+    try:
+        return _version(meta_path.read_bytes()) if meta_path.is_file() else None
+    except OSError:
+        return None
 
 
 def load_payload(directory: str, *, cache_dir: Path = DEFAULT_CACHE) -> tuple:
     """(raw payload, content version) for one directory; a numbered directory
-    is read from / written to the cache, a moving branch is always fetched."""
+    is read from / written to the cache, a moving branch is always fetched.
+    Only a payload that parsed to a JSON object is cached (and its metadata
+    only with a version string), so a bad body is never served again."""
     d = check_directory(directory)
     numbered = d not in BRANCHES
     cache = Path(cache_dir) / d
     raw_path, meta_path = cache / "en_us.json", cache / "content-metadata.json"
     if numbered and raw_path.is_file():
-        raw_bytes = raw_path.read_bytes()
-        meta_bytes = meta_path.read_bytes() if meta_path.is_file() else None
-    else:
-        raw_bytes = fct._http_get(patch_url(d))
-        try:
-            meta_bytes = fct._http_get(patch_metadata_url(d))
-        except (OSError, ValueError):
-            meta_bytes = None
-        if numbered:
-            cache.mkdir(parents=True, exist_ok=True)
-            _write_bytes_atomic(raw_path, raw_bytes)
-            if meta_bytes is not None:
-                _write_bytes_atomic(meta_path, meta_bytes)
-    return json.loads(raw_bytes.decode("utf-8")), _version(meta_bytes)
+        raw = _cached_payload(raw_path)
+        if raw is not None:
+            return raw, _cached_version(meta_path)
+    url = patch_url(d)
+    raw_bytes = fct._http_get(url)
+    raw = _parse(raw_bytes, url)
+    try:
+        meta_bytes = fct._http_get(patch_metadata_url(d))
+    except (OSError, ValueError, WikiFetchRefused):
+        meta_bytes = None
+    version = _version(meta_bytes)
+    if numbered and isinstance(raw, dict):
+        cache.mkdir(parents=True, exist_ok=True)
+        _write_bytes_atomic(raw_path, raw_bytes)
+        if version is not None:
+            _write_bytes_atomic(meta_path, meta_bytes)
+    return raw, version
 
 
 def load_source(source: Path, version=None) -> tuple:
     """(raw payload, content version) for a local en_us.json: the stated
     version, else a content-metadata.json beside it, else None."""
     source = Path(source)
-    raw = json.loads(source.read_bytes().decode("utf-8"))
+    raw = _parse(source.read_bytes(), str(source))
     if version is not None:
         return raw, check_version(version)
     return raw, fct.local_content_version(source)
@@ -427,7 +480,7 @@ def main(argv=None) -> int:
         target = args.out if args.out is not None else default_out(mutator, old, new)
         target.parent.mkdir(parents=True, exist_ok=True)
         fct.write_atomic(target, delta)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, WikiFetchRefused) as exc:
         print(f"tft_patch_delta: {exc}", file=sys.stderr)
         return 1
     c = delta["_counts"]
