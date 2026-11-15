@@ -255,10 +255,10 @@ def test_without_redirects(words, raw, own, expected):
         assert (kept, index) == expected
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "S144-Q-311: _bare strips a statement's leading `{`, so `{fd}>o5` "
-    "reaches the walk as `fd}>o5`, no redirection (another root)"))
 def test_a_statement_opening_with_a_named_fd_redirection(tmp_path):
+    """S144-Q-311 (shipped): _bare keeps a lead `{` that opens a named-fd
+    redirection word (tests/test_stop_claim_gate_named_fd_lead_s144q311.py
+    holds the row's own tests)."""
     caller, rc_common = _repos(tmp_path)
     assert gate._bypass_hits_rc(HELD + "{fd}>o5 $C", caller, rc_common)
 

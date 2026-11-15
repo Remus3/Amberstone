@@ -5711,6 +5711,35 @@ def _launcher_head_script(words, extra):
 # that has one.
 _BRACE_KEEP = contextvars.ContextVar("stop_claim_gate_brace_keep",
                                      default=True)
+# S144-Q-311: whether _bare keeps a statement's leading `{` that opens a
+# bash named-fd redirection word (`{fd}>o5`): bash reads `{` as a group
+# opener only as a word of its own, and `{NAME}` glued to a redirection
+# operator as the redirection's fd variable, so `C='git -C <rc> commit
+# -n'; {fd}>o5 $C` runs git (Git Bash, measured). True keeps it; False
+# never (the strip before S144-Q-311, which read `fd}>o5` as a command
+# name); while _bypass_targets computes the answer before S144-Q-311 it
+# holds a list instead: the old strip is returned, and "named_fd" is
+# appended when the two strips differ, so the walk with it runs only for
+# a command that has one. A top-level _has_bypass reads it off first and
+# only adds (_has_bypass_top).
+_NAMED_FD = contextvars.ContextVar("stop_claim_gate_named_fd", default=True)
+# S144-Q-311: a cheap precheck for a `{NAME}` glued to a redirection
+# operator anywhere in a command (only a command holding one can read
+# differently under _NAMED_FD).
+_NAMED_FD_WORD = re.compile(r"\{[A-Za-z_]\w*\}(?:[<>]|&>)")
+
+
+def _lead_stripped(statement, named):
+    """S144-Q-311: STATEMENT stripped of whitespace and its leading run of
+    `(` / `{` group openers; with NAMED the run stops at a `{` that opens a
+    bash named-fd redirection word (_REDIRECT_OPEN with its `{NAME}`)."""
+    text = statement.strip()
+    i = 0
+    while i < len(text) and text[i] in "({":
+        if named and text[i] == "{" and _REDIRECT_OPEN.match(text, i):
+            break
+        i += 1
+    return text[i:]
 
 
 def _bare(statement):
@@ -5718,12 +5747,23 @@ def _bare(statement):
     openers and its trailing `)` / `}` closers, as _has_bypass_walk and
     _placed_reading read it. S144-Q-276: a trailing `}` that closes a `${`
     opened in STATEMENT is a parameter reference's, not a group's, so the
-    strip stops there (as _BRACE_KEEP says)."""
-    old = statement.strip().lstrip("({").rstrip(")}").strip()
+    strip stops there (as _BRACE_KEEP says). S144-Q-311: a leading `{`
+    that opens a named-fd redirection word is no group opener, so the
+    strip stops there too (as _NAMED_FD says)."""
+    lead = _lead_stripped(statement, False)
+    named = _NAMED_FD.get()
+    if named is not False:
+        kept = _lead_stripped(statement, True)
+        if kept != lead:
+            if isinstance(named, list):
+                named.append("named_fd")
+            else:
+                lead = kept
+    old = lead.rstrip(")}").strip()
     mode = _BRACE_KEEP.get()
     if mode is False:
         return old
-    text = statement.strip().lstrip("({")
+    text = lead
     opens, closes = 0, set()
     i = 0
     while i < len(text):
@@ -6415,7 +6455,23 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
 
 def _has_bypass_top(command, extra, expand, late):
     """The top-level _has_bypass walk of COMMAND (comments removed) under
-    the _CLOBBER_SPLIT mode in force."""
+    the _CLOBBER_SPLIT mode in force. S144-Q-311: a COMMAND holding a
+    named-fd redirection word is first walked with _NAMED_FD False (the
+    answer before S144-Q-311 exactly), and only when that does not count
+    it, again with it on, so it only adds."""
+    if _NAMED_FD.get() is True and _NAMED_FD_WORD.search(command):
+        token = _NAMED_FD.set(False)
+        try:
+            found = _has_bypass_unnamed(command, extra, expand, late)
+        finally:
+            _NAMED_FD.reset(token)
+        if found:
+            return True
+    return _has_bypass_unnamed(command, extra, expand, late)
+
+
+def _has_bypass_unnamed(command, extra, expand, late):
+    """_has_bypass_top's walk under the _NAMED_FD mode in force."""
     if "+=" in command and _APPEND_ASSIGN.get() is True:
         return _memo_scope(_has_bypass_appended, command, extra, expand,
                            late)
@@ -6507,6 +6563,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     launcher_redirect = _LAUNCHER_REDIRECT.get()
     # S144-Q-312: the statement split itself differs by it (True / False).
     clobber = _CLOBBER_SPLIT.get()
+    # S144-Q-311: _bare's lead strip differs by it.
+    named_fd = _NAMED_FD.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            clobber is True,
            glue if isinstance(glue, bool) else "recording",
@@ -6531,6 +6589,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            launcher_redirect if isinstance(launcher_redirect, bool)
            else "recording",
            brace if isinstance(brace, bool) else "recording",
+           named_fd if isinstance(named_fd, bool) else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
     # S144-Q-266: a hit skips the walk that recorded a cut body, so the
@@ -8181,20 +8240,47 @@ def _bypass_targets(command, cwd):
     exactly, computed first), and for a COMMAND holding `>|` whose answer
     holds no None, each target the walk with it places that it does not
     name yet is appended: `C='git -C <rc> commit -n'; a=1 >|x $C` ->
-    [<rc>]."""
+    [<rc>].
+
+    S144-Q-311: one layer inside it, a statement's leading `{` that opens
+    a bash named-fd redirection word is kept by _bare (_NAMED_FD
+    recording: the answer before S144-Q-311 exactly), then each target
+    the walk with it places that it does not name yet:
+    `C='git -C <rc> commit -n'; {fd}>o5 $C` -> [<rc>]."""
     return _memo_scope(_bypass_targets_clobber, _comment_free(command), cwd)
 
 
 def _bypass_targets_clobber(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-312 there)."""
     if _CLOBBER_SPLIT.get() is not True:
-        return _bypass_targets_launcher_redirect(command, cwd)
+        return _bypass_targets_named_fd(command, cwd)
     token = _CLOBBER_SPLIT.set(False)
     try:
-        base = _bypass_targets_launcher_redirect(command, cwd)
+        base = _bypass_targets_named_fd(command, cwd)
     finally:
         _CLOBBER_SPLIT.reset(token)
     if ">|" not in command or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_named_fd(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_named_fd(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-311 there)."""
+    if _NAMED_FD.get() is not True or not _NAMED_FD_WORD.search(command):
+        return _bypass_targets_launcher_redirect(command, cwd)
+    seen = []
+    token = _NAMED_FD.set(seen)
+    try:
+        base = _bypass_targets_launcher_redirect(command, cwd)
+    finally:
+        _NAMED_FD.reset(token)
+    if not seen or None in base:
         return base
     answer = list(base)
     for target in _bypass_targets_launcher_redirect(command, cwd):
