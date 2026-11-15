@@ -21,31 +21,68 @@
     ]
   },
   "liveclient": {
-    "activePlayer": {
-      "summonerName": "SamplePlayer",
-      "riotIdGameName": "SamplePlayer",
-      "championStats": {
-        "currentHealth": 1385,
-        "maxHealth": 1710,
-        "resourceValue": 412,
-        "resourceMax": 640
-      }
-    },
-    "gameData": {
-      "gameTime": 587
-    },
+    "game_time_s": 587,
+    "game_time": "9:47",
+    "level": 13,
+    "ability_ranks": null,
+    "gold": 1240,
+    "hp": 1385,
+    "hp_max": 1710,
+    "mana": 412,
+    "mana_max": 640,
+    "stats": {"ability_haste": 20, "move_speed": 370, "armor": 72, "magic_resist": 46, "attack_damage": 91, "ability_power": 205, "resource_type": "MANA"},
+    "kda": "6/3/8",
+    "cs": 61,
+    "champion": "Ziggs",
+    "players": [
+      {"position": "", "team": "ORDER", "creep_score": 61, "is_active": true},
+      {"position": "", "team": "ORDER", "creep_score": 18, "is_active": false},
+      {"position": "", "team": "ORDER", "creep_score": 74, "is_active": false},
+      {"position": "", "team": "ORDER", "creep_score": 52, "is_active": false},
+      {"position": "", "team": "ORDER", "creep_score": 15, "is_active": false},
+      {"position": "", "team": "CHAOS", "creep_score": 49, "is_active": false},
+      {"position": "", "team": "CHAOS", "creep_score": 80, "is_active": false},
+      {"position": "", "team": "CHAOS", "creep_score": 47, "is_active": false},
+      {"position": "", "team": "CHAOS", "creep_score": 33, "is_active": false},
+      {"position": "", "team": "CHAOS", "creep_score": 41, "is_active": false}
+    ],
+    "kill_participation_pct": "88%",
+    "game_mode": "KIWI",
+    "owned_items": ["Luden's Companion", "Sorcerer's Shoes", "Shadowflame"],
+    "owned_item_ids": ["6655", "3020", "4645"],
+    "ward_cue": {"trinket_ready": false, "trinket_id": null, "control_ward": false, "control_ward_count": 0},
+    "enemy_team": ["Sett", "Jinx", "Brand", "Malphite", "Lux"],
+    "ally_team": ["Ziggs", "Braum", "Kayle", "Darius", "Nami"],
+    "enemy_item_ids": ["6630", "3047", "3053", "3031", "3006", "6653", "3020", "3068", "3047", "6655", "3020"],
+    "ally_item_ids": ["6655", "3020", "4645", "3190", "3047", "3115", "3006", "3085", "3071", "3047", "3504", "3107"],
     "allPlayers": [
-      {"summonerName": "SamplePlayer", "championName": "Ziggs", "rawChampionName": "Ziggs", "team": "ORDER", "items": [{"itemID": 6655, "slot": 0}, {"itemID": 3020, "slot": 1}, {"itemID": 4645, "slot": 2}]},
-      {"summonerName": "AllyOne", "championName": "Braum", "rawChampionName": "Braum", "team": "ORDER", "items": [{"itemID": 3190, "slot": 0}, {"itemID": 3047, "slot": 1}]},
-      {"summonerName": "AllyTwo", "championName": "Kayle", "rawChampionName": "Kayle", "team": "ORDER", "items": [{"itemID": 3115, "slot": 0}, {"itemID": 3006, "slot": 1}, {"itemID": 3085, "slot": 2}]},
-      {"summonerName": "AllyThree", "championName": "Sett", "rawChampionName": "Sett", "team": "ORDER", "items": [{"itemID": 3071, "slot": 0}, {"itemID": 3047, "slot": 1}]},
-      {"summonerName": "AllyFour", "championName": "Nami", "rawChampionName": "Nami", "team": "ORDER", "items": [{"itemID": 3504, "slot": 0}, {"itemID": 3107, "slot": 1}]},
-      {"summonerName": "EnemyOne", "championName": "Sett", "rawChampionName": "Sett", "team": "CHAOS", "items": [{"itemID": 6630, "slot": 0}, {"itemID": 3047, "slot": 1}, {"itemID": 3053, "slot": 2}]},
-      {"summonerName": "EnemyTwo", "championName": "Jinx", "rawChampionName": "Jinx", "team": "CHAOS", "items": [{"itemID": 3031, "slot": 0}, {"itemID": 3006, "slot": 1}]},
-      {"summonerName": "EnemyThree", "championName": "Brand", "rawChampionName": "Brand", "team": "CHAOS", "items": [{"itemID": 6653, "slot": 0}, {"itemID": 3020, "slot": 1}]},
-      {"summonerName": "EnemyFour", "championName": "Malphite", "rawChampionName": "Malphite", "team": "CHAOS", "items": [{"itemID": 3068, "slot": 0}, {"itemID": 3047, "slot": 1}]},
-      {"summonerName": "EnemyFive", "championName": "Lux", "rawChampionName": "Lux", "team": "CHAOS", "items": [{"itemID": 6655, "slot": 0}, {"itemID": 3020, "slot": 1}]}
-    ]
+      {"summonerName": "SamplePlayer", "riotIdGameName": "SamplePlayer", "championName": "Ziggs", "rawChampionName": "game_character_displayname_Ziggs", "team": "ORDER", "level": 13, "items": [{"itemID": 6655, "slot": 0}, {"itemID": 3020, "slot": 1}, {"itemID": 4645, "slot": 2}], "scores": {"kills": 6, "deaths": 3, "assists": 8}},
+      {"summonerName": "AllyOne", "riotIdGameName": "AllyOne", "championName": "Braum", "rawChampionName": "game_character_displayname_Braum", "team": "ORDER", "level": 12, "items": [{"itemID": 3190, "slot": 0}, {"itemID": 3047, "slot": 1}], "scores": {"kills": 0, "deaths": 4, "assists": 12}},
+      {"summonerName": "AllyTwo", "riotIdGameName": "AllyTwo", "championName": "Kayle", "rawChampionName": "game_character_displayname_Kayle", "team": "ORDER", "level": 13, "items": [{"itemID": 3115, "slot": 0}, {"itemID": 3006, "slot": 1}, {"itemID": 3085, "slot": 2}], "scores": {"kills": 5, "deaths": 3, "assists": 9}},
+      {"summonerName": "AllyThree", "riotIdGameName": "AllyThree", "championName": "Darius", "rawChampionName": "game_character_displayname_Darius", "team": "ORDER", "level": 13, "items": [{"itemID": 3071, "slot": 0}, {"itemID": 3047, "slot": 1}], "scores": {"kills": 4, "deaths": 5, "assists": 11}},
+      {"summonerName": "AllyFour", "riotIdGameName": "AllyFour", "championName": "Nami", "rawChampionName": "game_character_displayname_Nami", "team": "ORDER", "level": 12, "items": [{"itemID": 3504, "slot": 0}, {"itemID": 3107, "slot": 1}], "scores": {"kills": 1, "deaths": 3, "assists": 13}},
+      {"summonerName": "EnemyOne", "riotIdGameName": "EnemyOne", "championName": "Sett", "rawChampionName": "game_character_displayname_Sett", "team": "CHAOS", "level": 13, "items": [{"itemID": 6630, "slot": 0}, {"itemID": 3047, "slot": 1}, {"itemID": 3053, "slot": 2}], "scores": {"kills": 5, "deaths": 3, "assists": 10}},
+      {"summonerName": "EnemyTwo", "riotIdGameName": "EnemyTwo", "championName": "Jinx", "rawChampionName": "game_character_displayname_Jinx", "team": "CHAOS", "level": 13, "items": [{"itemID": 3031, "slot": 0}, {"itemID": 3006, "slot": 1}], "scores": {"kills": 6, "deaths": 4, "assists": 7}},
+      {"summonerName": "EnemyThree", "riotIdGameName": "EnemyThree", "championName": "Brand", "rawChampionName": "game_character_displayname_Brand", "team": "CHAOS", "level": 12, "items": [{"itemID": 6653, "slot": 0}, {"itemID": 3020, "slot": 1}], "scores": {"kills": 3, "deaths": 4, "assists": 12}},
+      {"summonerName": "EnemyFour", "riotIdGameName": "EnemyFour", "championName": "Malphite", "rawChampionName": "game_character_displayname_Malphite", "team": "CHAOS", "level": 12, "items": [{"itemID": 3068, "slot": 0}, {"itemID": 3047, "slot": 1}], "scores": {"kills": 1, "deaths": 2, "assists": 14}},
+      {"summonerName": "EnemyFive", "riotIdGameName": "EnemyFive", "championName": "Lux", "rawChampionName": "game_character_displayname_Lux", "team": "CHAOS", "level": 12, "items": [{"itemID": 6655, "slot": 0}, {"itemID": 3020, "slot": 1}], "scores": {"kills": 3, "deaths": 3, "assists": 13}}
+    ],
+    "activePlayer": {"summonerName": "SamplePlayer", "riotIdGameName": "SamplePlayer"},
+    "inhib_events": [],
+    "minion_events": [],
+    "turret_events": [],
+    "objective_events": [],
+    "minion_spawn_events": [],
+    "game_id": "",
+    "sr_items": [
+      {"name": "Luden's Companion", "owned": true, "next": false},
+      {"name": "Sorcerer's Shoes", "owned": true, "next": false},
+      {"name": "Shadowflame", "owned": true, "next": false},
+      {"name": "Liandry's Torment", "owned": false, "next": true},
+      {"name": "Blackfire Torch", "owned": false, "next": true},
+      {"name": "Rabadon's Deathcap", "owned": false, "next": true}
+    ],
+    "sr_boots_phase": "upgrade"
   },
   "summoner_cooldowns": [
     {"slot": "D", "name": "Flash", "remaining_s": 64, "rdy_at": "10:51", "tag": "ally-ziggs"},

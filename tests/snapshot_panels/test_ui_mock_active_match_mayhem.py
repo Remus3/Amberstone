@@ -30,7 +30,7 @@ import pytest
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _ENEMIES = ["Sett", "Jinx", "Brand", "Malphite", "Lux"]
-_ALLIES = ["Ziggs", "Braum", "Kayle", "Nami"]
+_ALLIES = ["Ziggs", "Braum", "Kayle", "Darius", "Nami"]
 
 # A Mayhem /api/vision-state at the fixture's 9:47, shaped like
 # core/vision_tracker.py state(): KIWI, no positions, one enemy dead.
