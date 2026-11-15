@@ -7110,6 +7110,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     func_assign = _FUNC_ASSIGN.get()
     # S144-Q-320: likewise.
     unset_drop = _UNSET_DROP.get()
+    # S144-Q-321: likewise.
+    git_redirect = _GIT_REDIRECT.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            clobber is True,
            glue if isinstance(glue, bool) else "recording",
@@ -7142,6 +7144,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            ps_spaced if isinstance(ps_spaced, bool) else "recording",
            func_assign if isinstance(func_assign, bool) else "recording",
            unset_drop if isinstance(unset_drop, bool) else "recording",
+           git_redirect if isinstance(git_redirect, bool) else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
     # S144-Q-266: a hit skips the walk that recorded a cut body, so the
@@ -7218,6 +7221,12 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                             _wrapped_git_start, expanded,
                             functools.partial(_held_raw, bare, variables),
                             functools.partial(_held_own, bare, variables)))
+                    # S144-Q-321: the expanded git command with its own
+                    # redirection words removed (`F=-n; git >x -C <rc>
+                    # commit $F`).
+                    or (extra and _redirected_git_bypass(
+                        expanded,
+                        functools.partial(_held_own, bare, variables)))
                     or any(_has_bypass(script, depth + 1, extra, late=late)
                            for script in _statement_launcher_scripts(
                                expanded, extra, functools.partial(
@@ -7951,6 +7960,123 @@ def _statement_launcher_scripts(words, extra, owns):
     return scripts
 
 
+# S144-Q-321: whether a statement's own git command is also read with its
+# bash redirection words removed (_redirected_git_reads): bash drops every
+# unquoted redirection from a simple command before it runs it, wherever
+# it stands, so `git >x -C <rc> commit -n` runs `git -C <rc> commit -n`
+# (Git Bash 5.2 and powershell.exe 5.1, measured). The git-word readers
+# read global options only while each word starts with `-`, so the
+# redirection word ended them and was read as the subcommand. True reads
+# it; False never (the walk before S144-Q-321); while _bypass_targets
+# computes the answer before S144-Q-321 it holds a list instead: nothing
+# it finds is used, and "git_redirect" is appended when it finds one the
+# reading without it does not, so the walk with it runs only for a
+# command that has one. EXTRA walks only.
+_GIT_REDIRECT = contextvars.ContextVar("stop_claim_gate_git_redirect",
+                                       default=True)
+
+
+def _redirected_git_reads(words, owns):
+    """S144-Q-321: (kept, at, start) for each git command bash runs in
+    WORDS (a statement's _tokens words) once their bash redirection words
+    are removed (_without_redirects): KEPT the words left, KEPT[AT] the
+    git word heading the command its keyword heads, wrappers and prefix
+    assignments run, START that word's index in WORDS. OWNS is as in
+    _redirected_launcher_scripts, so a quoted, escaped or held `>x` stays
+    a git argument (Git Bash: `git '>x' ...` exits `'>x' is not a git
+    command`).
+
+    The head is read as _redirected_git_starts reads it - a git word, or
+    behind wrappers (_wrapped_head) or whole prefix assignments
+    (_assigned_git_head) - so a command that only prints its arguments
+    stays one (`echo git >x -C <rc> commit -n` writes the words to x).
+    Keyword heads are read before the removal, and a keyword head a
+    removed word exposes ends the reading. A here-document is not read.
+    Reads no mode contextvar (_GIT_REDIRECT is its callers')."""
+    if not any("<" in word or ">" in word for word in words):
+        return []
+    pair = owns()
+    if pair is None or len(pair[0]) != len(words):
+        return []
+    raw, own = pair
+    reads = []
+    braced = len(_keyword_readings(words)) > 1
+    for braces in (False, True) if braced else (False,):
+        keyed = _keyword_unwrapped(words, braces)
+        offset = len(words) - len(keyed)
+        keyed_raw = list(raw[offset:])
+        if keyed and keyed[0] != words[offset]:
+            # _keyword_unwrapped dropped a subshell `(` or a brace head's
+            # glued `{` from this word (as in _redirected_git_starts).
+            keyed_raw[0] = keyed_raw[0][len(words[offset])
+                                        - len(keyed[0]):]
+        reduced = _without_redirects(keyed, keyed_raw, own[offset:])
+        if reduced is None or len(reduced[0]) == len(keyed):
+            continue
+        kept, kept_raw, index = reduced
+        if not kept or _keyword_unwrapped(kept, braces) != kept:
+            continue
+        if not (_head_name(kept[0]) == "git"
+                or _wrapped_head(kept, braces)
+                or _assigned_git_head(kept, braces, lambda r=kept_raw: r)):
+            continue
+        for escapes, full in _UNWRAP_OPTION_PAIRS:
+            command, _moved = _unwrapped(kept, escapes, full, braces)
+            if (not command or _head_name(command[0]) != "git"
+                    or any(ch.isspace() for ch in command[0])):
+                continue
+            at = len(kept) - len(command)
+            read = (kept, at, offset + index[at])
+            if kept[at + 1:] == command[1:] and read not in reads:
+                reads.append(read)
+    return reads
+
+
+def _redirected_git_found(found, label):
+    """S144-Q-321: FOUND (a reading only the removal makes) as
+    _GIT_REDIRECT says: True uses it; a list records LABEL when FOUND
+    and uses nothing; False uses nothing."""
+    mode = _GIT_REDIRECT.get()
+    if isinstance(mode, list):
+        if found:
+            mode.append(label)
+        return False
+    return mode is True and bool(found)
+
+
+def _redirected_git_bypass(words, owns):
+    """S144-Q-321: True when a git command _redirected_git_reads finds in
+    WORDS is a bypass (_git_bypass_at) that the same git word does not
+    read as one with the redirection words in place, as _GIT_REDIRECT
+    says (_redirected_git_found)."""
+    if _GIT_REDIRECT.get() is False:
+        return False
+    found = any(_git_bypass_at(kept, at) and not _git_bypass_at(words, start)
+                for kept, at, start in _redirected_git_reads(words, owns))
+    return _redirected_git_found(found, "git_redirect")
+
+
+def _redirected_git_targets(here, words, owns):
+    """S144-Q-321: the directory (_git_target_at, from HERE) of each git
+    command _redirected_git_reads finds in WORDS that is a bypass, where
+    the same git word with the redirection words in place is not one or
+    is placed elsewhere, as _GIT_REDIRECT says: used (True), never
+    (False), or recorded as "git_redirect" and not used (a list)."""
+    if _GIT_REDIRECT.get() is False:
+        return []
+    targets = []
+    for kept, at, start in _redirected_git_reads(words, owns):
+        if not _git_bypass_at(kept, at):
+            continue
+        target = _git_target_at(here, kept, at)
+        if (_git_bypass_at(words, start)
+                and _git_target_at(here, words, start) == target):
+            continue
+        if target not in targets:
+            targets.append(target)
+    return targets if _redirected_git_found(targets, "git_redirect") else []
+
+
 def _wrapped_git_start(expanded, raws=None, owns=None):
     """S144-Q-275: the first index of _wrapped_git_starts(EXPANDED, RAWS,
     OWNS) that _git_bypass_at reads as a bypass, as _WRAPPED_HELD says:
@@ -8007,11 +8133,15 @@ def _held_bypass(words, expanded, held_start=None, wrapped_start=None):
 def _raw_words_bypass(statement, words, depth, extra, expand, late=False):
     """One statement of _has_bypass's raw walk: its own words (EXTRA), the
     launcher scripts they name (S144-Q-313: also behind redirection
-    words), and (EXTRA) the command an assignment runs."""
+    words), and (EXTRA) the command an assignment runs. S144-Q-321 (EXTRA
+    only): its own git command read with its redirection words removed
+    (_redirected_git_bypass)."""
     if extra and words and (_git_words_bypass(words, late=late)
                             or _env_split_bypass(words)):
         return True
     owns = functools.partial(_own_words, _bare(statement))
+    if extra and words and _redirected_git_bypass(words, owns):
+        return True
     for script in _statement_launcher_scripts(words, extra, owns):
         if _has_bypass(script, depth + 1, extra, expand, late):
             return True
@@ -8637,6 +8767,11 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 _own_target(targets, only, None if split
                             else _hit_target(here, words, git_at))
             targets.extend(lates)
+            if extra and not legacy and not late:
+                # S144-Q-321: the git command bash runs once the
+                # statement's own redirection words are removed (`git >x
+                # -C <rc> commit -n` -> <rc>), only where it differs.
+                targets.extend(_redirected_git_targets(here, words, owns))
         if extra and not legacy:
             # S144-Q-317: an assignment behind a bash keyword head, recorded
             # after the statement is read (it changes only the statements
@@ -8938,8 +9073,39 @@ def _bypass_targets(command, cwd):
     recording: the answer before S144-Q-320 exactly), then each target
     the walk with it places that it does not name yet: `$R bash -c 'git
     -C <rc> commit -n'` -> [<rc>], `$R cd <rc>; git commit -n` ->
-    [<caller>, None]."""
-    return _memo_scope(_bypass_targets_clobber, _comment_free(command), cwd)
+    [<caller>, None].
+
+    S144-Q-321: the OUTERMOST layer, around every one above: a git
+    statement is also read with its own redirection words removed
+    (_redirected_git_reads), as bash removes them (_GIT_REDIRECT
+    recording: the answer before S144-Q-321 exactly), then each target
+    the walk with it places that it does not name yet: `git >x -C <rc>
+    commit -n` -> [<rc>], `git >x -C <rc> push --no-verify` ->
+    [<caller>, <rc>]."""
+    return _memo_scope(_bypass_targets_git_redirect, _comment_free(command),
+                       cwd)
+
+
+def _bypass_targets_git_redirect(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-321 there)."""
+    if (_GIT_REDIRECT.get() is not True
+            or ("<" not in command and ">" not in command)):
+        return _bypass_targets_clobber(command, cwd)
+    seen = []
+    token = _GIT_REDIRECT.set(seen)
+    try:
+        base = _bypass_targets_clobber(command, cwd)
+    finally:
+        _GIT_REDIRECT.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_clobber(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_clobber(command, cwd):
