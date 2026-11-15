@@ -2835,6 +2835,77 @@ def _assigned_append(statement, words, variables):
     return True
 
 
+# S144-Q-317: whether the walks also record an assignment-only statement
+# behind leading bash heads (_keyword_assign_rest), so the value the walk
+# holds is the one bash runs (`if true; then C='git -C <rc> commit -n';
+# fi; $C`). True records it; False never (the walk before S144-Q-317);
+# while _bypass_targets computes the answer before S144-Q-317 it holds a
+# list instead: nothing is recorded, and "keyword" is appended when one
+# would have been. A branch that may not run is read as if it ran (fail
+# closed), and its value can REPLACE a counted one (`C=<git>; if false;
+# then C=true; fi; $C`), so both readers keep the walk without it: a
+# top-level _has_bypass is the walk without the reading OR the walk with
+# it, and _bypass_targets keeps the answer without it as its prefix.
+_KEYWORD_ASSIGN = contextvars.ContextVar("stop_claim_gate_keyword_assign",
+                                         default=True)
+# S144-Q-317: the bash keyword words a statement's assignments run behind
+# in the current shell (measured with Git Bash: `then`, `else`, `do`,
+# `if`, `elif`, `while`, `until`, `!` and a `{` group). Exact, unquoted
+# words: bash reads keywords case-sensitively, and `'then'` names a
+# command. A `(` subshell is left out: bash keeps nothing it assigns.
+_KEYWORD_ASSIGN_HEADS = frozenset({"then", "do", "else", "elif", "if",
+                                   "while", "until", "!", "{"})
+# S144-Q-317: a cheap precheck for a command that may hold such a head
+# (only a command holding one can read differently under _KEYWORD_ASSIGN).
+_KEYWORD_ASSIGN_HINT = re.compile(
+    r"(?<![\w-])(?:then|do|else|elif|if|while|until|time)(?![\w-])|[!{)]")
+
+
+def _keyword_assign_rest(statement):
+    """S144-Q-317: the text of STATEMENT (a _bare statement) past its
+    leading bash heads - _KEYWORD_ASSIGN_HEADS words, `time` heads
+    (_time_heads_end) and a case arm's pattern (_case_arm_end, read only
+    where _case_arm_is_syntax says the close is bash's) - or None when it
+    opens with none, or holds nothing past them. Read on the RAW tokens,
+    so a quoted keyword (`'then'`) or arm close (`'x)'`) is no head.
+    Pure."""
+    found = list(_TOKEN.finditer(statement))
+    raw = [match.group(0) for match in found]
+    i = 0
+    while i < len(raw):
+        if raw[i] in _KEYWORD_ASSIGN_HEADS:
+            i += 1
+            continue
+        step = _time_heads_end(raw[i:])
+        if not step:
+            arm = _case_arm_end(raw[i:])
+            if arm and _case_arm_is_syntax(raw[i:], arm, arm, None,
+                                           raw[i:]):
+                step = arm
+        if not step:
+            break
+        i += step
+    if not i or i >= len(raw):
+        return None
+    return statement[found[i].start():]
+
+
+def _keyword_assigned(statement, variables):
+    """S144-Q-317: record the assignments of STATEMENT past its leading
+    bash heads (_keyword_assign_rest) as _assigned reads them, as
+    _KEYWORD_ASSIGN says; True when it recorded one. Called only for a
+    statement _assigned did not record."""
+    rest = _keyword_assign_rest(statement)
+    mode = _KEYWORD_ASSIGN.get()
+    if rest is None or mode is False:
+        return False
+    if mode is True:
+        return _assigned(rest, variables)
+    if _assigned(rest, dict(variables)):
+        mode.append("keyword")
+    return False
+
+
 # S144-Q-157: the names a PowerShell assignment set, kept in VARIABLES under
 # a key no `$NAME` can spell (_VAR_REF names are \w+, so _expand never reads
 # it). PowerShell passes a variable as ONE argument; bash splits an unquoted
@@ -6471,7 +6542,27 @@ def _has_bypass_top(command, extra, expand, late):
 
 
 def _has_bypass_unnamed(command, extra, expand, late):
-    """_has_bypass_top's walk under the _NAMED_FD mode in force."""
+    """_has_bypass_top's walk under the _NAMED_FD mode in force.
+    S144-Q-317: a COMMAND that may hold a bash keyword head
+    (_KEYWORD_ASSIGN_HINT) and an `=` is first walked with
+    _KEYWORD_ASSIGN False (the answer before S144-Q-317 exactly), and
+    only when that does not count it, again with it on, so it only
+    adds."""
+    if (_KEYWORD_ASSIGN.get() is True and "=" in command
+            and _KEYWORD_ASSIGN_HINT.search(command)):
+        token = _KEYWORD_ASSIGN.set(False)
+        try:
+            found = _has_bypass_unkeyed(command, extra, expand, late)
+        finally:
+            _KEYWORD_ASSIGN.reset(token)
+        if found:
+            return True
+    return _has_bypass_unkeyed(command, extra, expand, late)
+
+
+def _has_bypass_unkeyed(command, extra, expand, late):
+    """_has_bypass_unnamed's walk under the _KEYWORD_ASSIGN mode in
+    force."""
     if "+=" in command and _APPEND_ASSIGN.get() is True:
         return _memo_scope(_has_bypass_appended, command, extra, expand,
                            late)
@@ -6565,6 +6656,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     clobber = _CLOBBER_SPLIT.get()
     # S144-Q-311: _bare's lead strip differs by it.
     named_fd = _NAMED_FD.get()
+    # S144-Q-317: a recording run must not reuse an entry a True run made.
+    keyword_assign = _KEYWORD_ASSIGN.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            clobber is True,
            glue if isinstance(glue, bool) else "recording",
@@ -6590,6 +6683,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            else "recording",
            brace if isinstance(brace, bool) else "recording",
            named_fd if isinstance(named_fd, bool) else "recording",
+           keyword_assign if isinstance(keyword_assign, bool)
+           else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
     # S144-Q-266: a hit skips the walk that recorded a cut body, so the
@@ -6673,7 +6768,9 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 return True
             if _seeded_bodies_bypass(statement, variables, depth, extra, late):
                 return True
-            _assigned(bare, variables)
+            if not _assigned(bare, variables):
+                # S144-Q-317: an assignment behind a bash keyword head.
+                _keyword_assigned(bare, variables)
     return any(_split_walk(_has_bypass, body, depth + 1, extra, expand,
                            late, body_seed)
                for body, body_seed in split)
@@ -7989,6 +8086,12 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 _own_target(targets, only, None if split
                             else _hit_target(here, words, git_at))
             targets.extend(lates)
+        if extra and not legacy:
+            # S144-Q-317: an assignment behind a bash keyword head, recorded
+            # after the statement is read (it changes only the statements
+            # after it). _assigned has not recorded STATEMENT: it would
+            # have continued above.
+            _keyword_assigned(statement, variables)
     return targets
 
 
@@ -8246,7 +8349,14 @@ def _bypass_targets(command, cwd):
     a bash named-fd redirection word is kept by _bare (_NAMED_FD
     recording: the answer before S144-Q-311 exactly), then each target
     the walk with it places that it does not name yet:
-    `C='git -C <rc> commit -n'; {fd}>o5 $C` -> [<rc>]."""
+    `C='git -C <rc> commit -n'; {fd}>o5 $C` -> [<rc>].
+
+    S144-Q-317: one layer inside that, an assignment-only statement
+    behind leading bash heads (`then`, `!`, `time`, a case arm:
+    _keyword_assign_rest) updates the value the walk holds
+    (_KEYWORD_ASSIGN recording: the answer before S144-Q-317 exactly),
+    then each target the walk with it places that it does not name yet:
+    `if true; then C='git -C <rc> commit -n'; fi; $C` -> [<rc>]."""
     return _memo_scope(_bypass_targets_clobber, _comment_free(command), cwd)
 
 
@@ -8273,14 +8383,42 @@ def _bypass_targets_clobber(command, cwd):
 def _bypass_targets_named_fd(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-311 there)."""
     if _NAMED_FD.get() is not True or not _NAMED_FD_WORD.search(command):
-        return _bypass_targets_launcher_redirect(command, cwd)
+        return _bypass_targets_keyword_assign(command, cwd)
     seen = []
     token = _NAMED_FD.set(seen)
     try:
-        base = _bypass_targets_launcher_redirect(command, cwd)
+        base = _bypass_targets_keyword_assign(command, cwd)
     finally:
         _NAMED_FD.reset(token)
     if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_keyword_assign(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_keyword_assign(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-317 there)."""
+    if (_KEYWORD_ASSIGN.get() is not True or "=" not in command
+            or not _KEYWORD_ASSIGN_HINT.search(command)):
+        return _bypass_targets_launcher_redirect(command, cwd)
+    seen = []
+    token = _KEYWORD_ASSIGN.set(seen)
+    try:
+        base = _bypass_targets_launcher_redirect(command, cwd)
+    finally:
+        _KEYWORD_ASSIGN.reset(token)
+    if not seen or None in base:
+        return base
+    # The walk with the reading ALONE must count COMMAND: _has_bypass is
+    # the walk without it OR with it, so a branch value that only drops a
+    # count (`C=<git>; if false; then C=true; fi; $C`) would otherwise
+    # read as a counted command the walk places nowhere ([None]).
+    if not _has_bypass_unkeyed(command, True, True, True):
         return base
     answer = list(base)
     for target in _bypass_targets_launcher_redirect(command, cwd):
