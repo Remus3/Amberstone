@@ -4317,8 +4317,9 @@ def _argument_substitution_commands(statement, aware=False):
     backslash is literal, only `$( ... )` substitutes), and elsewhere an
     UNCLOSED backtick escapes the next character too (`"a `$(x)"`, `b `}
     until (..)`): bash rejects an unclosed backtick, so nothing it would
-    run is lost. Its cost is a miss: a backtick substitution split at a
-    `;` inside it (`echo `git commit -n; true``) is not read.
+    run is lost. Its cost was a miss: a backtick substitution split at a
+    `;` inside it (`echo `git commit -n; true``) is not read here;
+    S144-Q-282 walks it whole (_split_bodies, _SPLIT_TICKS).
 
     S144-Q-283 (b): with AWARE, instead the ADDED bodies: each `$( ... )` /
     `<( ... )` / `>( ... )` cut where _substitution_close_aware closes it
@@ -4350,7 +4351,7 @@ def _substitution_powershell(lead):
         for head in (_SH_KEYWORD_HEAD_TEXT, _PS_BRACE_HEAD_TEXT))
 
 
-def _substitution_spans(statement, i=0, lead=None, held=None):
+def _substitution_spans(statement, i=0, lead=None, held=None, quoted_ticks=None):
     """The scan of _argument_substitution_commands (see there), lazily:
     (START, END, WIDTH) for each substitution in STATEMENT's words from
     index I on, in order, START the index its body starts at, END the
@@ -4369,7 +4370,10 @@ def _substitution_spans(statement, i=0, lead=None, held=None):
     closes at its real `)`), and item 1 then turns True for the rest of
     the reading, so at most one plain scan per reading runs to the end
     (a later aware scan that runs to the end ends the reading: none closes
-    it, and bash rejects the command)."""
+    it, and bash rejects the command).
+
+    QUOTED_TICKS (S144-Q-282, _split_bodies's REACH item 4), a set, gets
+    the START of each backtick span opened inside double quotes."""
     lead = statement if lead is None else lead
     powershell = _substitution_powershell(lead)
     escape = "`" if powershell else "\\"
@@ -4409,6 +4413,8 @@ def _substitution_spans(statement, i=0, lead=None, held=None):
         start = i + width
         if width != 2:
             end = _sh_backtick_end(statement, start)
+            if quoted and quoted_ticks is not None:
+                quoted_ticks.add(start)
         elif held is not None and held[1]:
             end = _substitution_close_aware(statement, start, powershell)
         else:
@@ -4627,6 +4633,68 @@ _IN_SPLIT = contextvars.ContextVar("stop_claim_gate_in_split", default=False)
 # one.
 _SPLIT_RESUME = contextvars.ContextVar("stop_claim_gate_split_resume",
                                        default=True)
+# S144-Q-282: whether _split_bodies also returns the body of a backtick span
+# a statement piece opens and a statement break splits (`echo `cd <rc>; git
+# commit -n` x`). True returns them; False never (the walk before
+# S144-Q-282); while _bypass_targets computes the answer before S144-Q-282
+# it holds a list instead: none is returned, and "ticks" is appended when
+# one would have been, so the walk with them runs only for a command that
+# has one.
+_SPLIT_TICKS = contextvars.ContextVar("stop_claim_gate_split_ticks",
+                                      default=True)
+# S144-Q-282: the characters a split backtick span's opener may follow (a
+# word start), and the text its body must open with (a command word: a
+# letter, digit, `_`, `.`, `/`, `~`, or a `$` before a name or `{`).
+_TICK_WORD_START = frozenset(" \t\n=;|&(")
+_TICK_BODY_HEAD = re.compile(r"[A-Za-z0-9_./~]|\$[A-Za-z_{]")
+
+
+def _split_tick_opens(raw, start, quoted_ticks):
+    """S144-Q-282: True when the backtick span whose body starts at START
+    in RAW can only be a bash substitution: its opener is outside double
+    quotes (START not in QUOTED_TICKS), at a word start (the start of RAW,
+    or after a _TICK_WORD_START character), and its body opens with
+    _TICK_BODY_HEAD. A backtick is PowerShell's escape character, so the
+    twins stay data (decided): a quoted opener (`"a `$(x)"; "`b"`), a glued
+    one (`a`$(x); b``), an escaped `$(` (``$(x); b``) and an escaped `}`
+    (`b `} until (..); `x``). The costs, both decided: a bash miss, since
+    a split span whose opener is quoted or glued, or whose body opens with
+    any character _TICK_BODY_HEAD does not match (a space, `(`, `{`, `!`,
+    `-`, `:`, `@`, `$(`, a quote or a redirection), is not walked whole, so
+    a cd inside it never reaches the command after it (`echo `(cd <rc>; git
+    commit -n)``, `echo ` cd <rc>; git commit -n` x` stay uncounted; a git
+    word a piece reading places in the piece itself is still counted, as
+    before S144-Q-282: `echo ` git -C <rc> commit -n; true``); and a
+    PowerShell over-count, since an unquoted backtick before a letter at a
+    word start escapes that letter in PowerShell (`Write-Host `git -C <rc>
+    commit -n; true`` only prints) and is the filed bash shape character for
+    character, so it is counted. Reverses if: a transcript shows such a
+    missed span bypassing a hook in RC, or a PowerShell command counted this
+    way."""
+    if start in quoted_ticks:
+        return False
+    if start >= 2 and raw[start - 2] not in _TICK_WORD_START:
+        return False
+    return bool(_TICK_BODY_HEAD.match(raw, start))
+
+
+def _split_ticks_seen(raw, begin, stop):
+    """S144-Q-282: True when the statement piece RAW[BEGIN:STOP] opens a
+    backtick span _split_tick_opens reads whose closing backtick lies past
+    STOP. A fresh reading from BEGIN with no REACH, so the recording pass
+    leaves the split reading as it was before S144-Q-282."""
+    quoted = set()
+    piece = raw[begin:stop]
+    for start, end, width in _substitution_spans(raw, begin, piece, None,
+                                                 quoted):
+        if start - width >= stop:
+            return False
+        if (width == 1 and end is not None and end > stop
+                and _split_tick_opens(raw, start, quoted)):
+            return True
+        if end is None:
+            return False
+    return False
 
 
 def _split_bodies(raw, begin, stop, reach=None):
@@ -4645,9 +4713,16 @@ def _split_bodies(raw, begin, stop, reach=None):
     script in a subshell, so it is walked from the piece's directory and
     its cd never moves the pieces after the close. A substitution closed
     inside its piece is not returned (the assignment and argument readers
-    read it), nor an unclosed one (bash rejects it, nothing runs), nor a
-    backtick span (S144-Q-282: an unclosed backtick in a piece is an
-    escape there).
+    read it), nor an unclosed one (bash rejects it, nothing runs).
+
+    S144-Q-282: as _SPLIT_TICKS says, a backtick span the piece opens and
+    whose closing backtick lies past STOP is returned the same way, cut at
+    that backtick, when _split_tick_opens reads it as a bash substitution
+    (in a piece the unclosed backtick reads as an escape, so `echo `cd
+    <rc>; git commit -n` x` was never counted). REACH item 4 is the reading's
+    set of quoted backtick openers (_substitution_spans QUOTED_TICKS). While
+    _SPLIT_TICKS records, a separate fresh scan (_split_ticks_seen) decides
+    the record, so the reading itself runs exactly as before S144-Q-282.
 
     REACH (a list, the walk's) holds in item 0 the index after the furthest
     close returned so far in this reading of RAW: a piece starting before
@@ -4677,12 +4752,17 @@ def _split_bodies(raw, begin, stop, reach=None):
     It runs as _SPLIT_RESUME says (none resumed while recording "resume" in
     its list)."""
     mode = _SPLIT_SUBS.get()
+    ticks = _SPLIT_TICKS.get()
     piece = raw[begin:stop]
-    if mode is False or not _SPLIT_OPENER.search(piece):
+    if (isinstance(ticks, list) and mode is not False and "ticks" not in ticks
+            and "`" in piece and _split_ticks_seen(raw, begin, stop)):
+        ticks.append("ticks")
+    if mode is False or not (_SPLIT_OPENER.search(piece)
+                             or (ticks is True and "`" in piece)):
         return []
     if reach is None:
         reach = [0, False]
-    reach.extend([None] * (4 - len(reach)))
+    reach.extend([None] * (5 - len(reach)))
     if begin < reach[0]:
         resume = _SPLIT_RESUME.get()
         if reach[0] >= stop or reach[2] is None or resume is False:
@@ -4693,7 +4773,8 @@ def _split_bodies(raw, begin, stop, reach=None):
                 resume.append("resume")
             return []
     else:
-        reach[2] = _substitution_spans(raw, begin, piece, reach)
+        reach[4] = set()
+        reach[2] = _substitution_spans(raw, begin, piece, reach, reach[4])
         reach[3] = None
     found = []
     while True:
@@ -4710,7 +4791,10 @@ def _split_bodies(raw, begin, stop, reach=None):
         if width == 2 and end is None:
             reach[0] = len(raw)
             break
-        if width != 2 or end <= stop:
+        if width != 2 and not (ticks is True and end is not None
+                               and _split_tick_opens(raw, start, reach[4])):
+            continue
+        if end <= stop:
             continue
         body = raw[start:end - 1]
         reach[0] = max(reach[0], end)
@@ -5632,7 +5716,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     split = _SPLIT_SUBS.get()
     resume = _SPLIT_RESUME.get()
     group = _PS_ARG_GROUPS.get()
+    ticks = _SPLIT_TICKS.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           ticks if isinstance(ticks, bool) else "recording",
            group if isinstance(group, bool) else "recording",
            aware if isinstance(aware, bool) else "recording",
            split if isinstance(split, bool) else "recording", _IN_SPLIT.get(),
@@ -6375,8 +6461,38 @@ def _bypass_targets(command, cwd):
     S144-Q-280: the same one layer further out for a PowerShell argument
     group (_PS_ARG_GROUPS recording: the answer before S144-Q-280 exactly,
     then each target the walk with them places that it does not name yet:
-    `echo (git -C <rc> commit -n)`)."""
-    return _memo_scope(_bypass_targets_groups, command, cwd)
+    `echo (git -C <rc> commit -n)`).
+
+    S144-Q-282: the same one layer further out for a backtick substitution
+    split at a statement break inside it (_SPLIT_TICKS recording: the
+    answer before S144-Q-282 exactly, then each target the split walk with
+    the whole backtick bodies places that it does not name yet: `echo `cd
+    <rc>; git commit -n` x`)."""
+    return _memo_scope(_bypass_targets_ticks, command, cwd)
+
+
+def _bypass_targets_ticks(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-282 there)."""
+    if _SPLIT_TICKS.get() is not True:
+        return _bypass_targets_groups(command, cwd)
+    seen = []
+    token = _SPLIT_TICKS.set(seen)
+    try:
+        base = _bypass_targets_groups(command, cwd)
+    finally:
+        _SPLIT_TICKS.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    # The split walk with every reading on (as _bypass_targets_split): the
+    # base holds every other target already, and the pieces inside a split
+    # body are read only in that body (_IN_SPLIT).
+    for target in _split_walk(_bypass_targets_once, command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_groups(command, cwd):
