@@ -3439,12 +3439,38 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       notes:    (_ubEl("ub-f-notes").value || "").trim(),
     };
   }
+  // S144-U-581: the store keeps the first MAX_ITEMS items and cuts each
+  // name to MAX_ITEM_NAME_LEN characters (coaches/sr_user_builds.py
+  // _normalize_record), silently. The caps ride on #ub-f-items as
+  // data-max-items / data-max-item-len; a list over either is refused here
+  // so what is saved is what was typed. Characters are code points, as the
+  // store counts them (Python len), not UTF-16 units.
+  function _ubItemsCapError(items) {
+    const ta = _ubEl("ub-f-items");
+    if (!ta) return null;
+    const maxItems = parseInt(ta.dataset.maxItems, 10);
+    const maxLen   = parseInt(ta.dataset.maxItemLen, 10);
+    if (Number.isFinite(maxItems) && items.length > maxItems) {
+      return `Too many items: ${items.length} listed; a build keeps at most ${maxItems}.`;
+    }
+    if (Number.isFinite(maxLen)) {
+      for (let i = 0; i < items.length; i++) {
+        const n = Array.from(items[i]).length;
+        if (n > maxLen) {
+          return `Item ${i + 1} is ${n} characters; an item name keeps at most ${maxLen}.`;
+        }
+      }
+    }
+    return null;
+  }
   function _userBuildsSave() {
     if (_UB.saving) return;
     if (!_UB.champion) { _ubFormStatus("Pick a champion first.", "error"); return; }
     const build = _ubReadForm();
     if (!build.label) { _ubFormStatus("Label is required.", "error"); return; }
     if (!build.items.length) { _ubFormStatus("At least one item required.", "error"); return; }
+    const capErr = _ubItemsCapError(build.items);
+    if (capErr) { _ubFormStatus(capErr, "error"); return; }
     const action = _UB.editingId ? "update" : "add";
     const body   = { action, champion: _UB.champion };
     if (_UB.editingId) { body.id = _UB.editingId; body.patch = build; }

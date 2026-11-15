@@ -1397,9 +1397,13 @@
                   <div class="ub-rp-summary" id="ub-rp-summary"></div>
                 </div>
               </div>
+              <!-- S144-U-581: the items caps are the store's (coaches/sr_user_builds.py
+                   MAX_ITEMS 32, MAX_ITEM_NAME_LEN 64); Save refuses a list over
+                   either instead of the store dropping the rest. Pinned by
+                   tests/snapshot_panels/test_user_builds_items_cap_is_the_store_cap.py -->
               <label class="ub-field ub-field-wide">
-                <span>Items (one per line, in build order)</span>
-                <textarea id="ub-f-items" rows="6"
+                <span>Items (one per line, in build order, up to 32)</span>
+                <textarea id="ub-f-items" rows="6" data-max-items="32" data-max-item-len="64"
                           placeholder="Opportunity&#10;Edge of Night&#10;Voltaic Cyclosword&#10;Serylda's Grudge&#10;Ravenous Hydra&#10;Boots of Swiftness"></textarea>
               </label>
               <label class="ub-field ub-field-wide">
@@ -1407,7 +1411,7 @@
                 <input type="text" id="ub-f-notes" placeholder="lethality 3-item rush" maxlength="2000" />
               </label>
             </div>
-            <div class="ub-form-status" id="ub-form-status" hidden></div>
+            <div class="ub-form-status" id="ub-form-status" role="status" hidden></div>
             <div class="ub-form-actions">
               <button type="button" id="ub-form-cancel" class="ub-btn ub-btn-ghost">Cancel</button>
               <button type="button" id="ub-form-save"   class="ub-btn ub-btn-primary">Save</button>
