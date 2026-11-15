@@ -6288,9 +6288,14 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     escapes = _BASH_ESCAPES.get()
     glue = _GLUE_SPLIT.get()
     prefix = _SUB_PREFIX.get()
+    # S144-Q-303: never read by this walk, but an outer layer's second run
+    # must not reuse an entry its recording run made (whose inner layers'
+    # recordings it would then never see).
+    prefix_cd = _PREFIX_CD.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            glue if isinstance(glue, bool) else "recording",
            prefix if isinstance(prefix, bool) else "recording",
+           prefix_cd if isinstance(prefix_cd, bool) else "recording",
            escapes if isinstance(escapes, bool) else "recording",
            cap if isinstance(cap, bool) else "recording",
            unescape if isinstance(unescape, bool) else "recording",
@@ -6928,6 +6933,41 @@ def _without(targets, removed):
     return answer
 
 
+# S144-Q-303: whether _placed_reading (EXTRA only) reads a cd behind bash
+# prefix assignments (`r=x cd <rc>`) as a cd whose directory is unknown.
+# True reads it; False never (the walk before S144-Q-303); while
+# _bypass_targets computes the answer before S144-Q-303 it holds a list
+# instead: none is read, and "cd" is appended when one would have been,
+# so the walk with it runs only for a command that has one.
+_PREFIX_CD = contextvars.ContextVar("stop_claim_gate_prefix_cd",
+                                    default=True)
+_DIR_WORDS = _CD_WORDS | {"popd", "pop-location"}
+
+
+def _prefixed_cd(readings):
+    """S144-Q-303: True when one of READINGS (a statement's words after
+    their keyword heads, _keyword_readings) opens with at least one bash
+    prefix assignment (_prefix_assign, each a WHOLE word:
+    _whole_assign_word) followed by a cd, pushd or popd word.
+
+    Bash runs that cd with the assignments in its environment and the
+    directory changes (Git Bash: `r=x cd sub; pwd` prints `.../sub`);
+    Windows PowerShell 5.1 and PowerShell 7 read `r=x` as a command name,
+    fail with CommandNotFoundException and stay where they were. The
+    directory after it is therefore unknown, as after a cd behind a
+    keyword head (S144-Q-153). A split `r=$(echo` fragment is no whole
+    word; the S144-Q-300 `r=_` reading reads such a prefix. Reads no mode
+    contextvar."""
+    for words in readings:
+        i = 0
+        while (i < len(words) - 1 and _prefix_assign(words[i])
+               and _whole_assign_word(words[i])):
+            i += 1
+        if i and words[i].lower() in _DIR_WORDS:
+            return True
+    return False
+
+
 def _placed(command, here, variables, depth, extra=True, expand=True,
             late=False):
     """The directory of each bypass-looking git statement in COMMAND, in
@@ -7078,6 +7118,15 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         behind = [bare for bare in readings if bare != words and bare and (
             bare[0].lower() in _CD_WORDS
             or bare[0].lower() in ("popd", "pop-location"))]
+        if not behind and extra and not legacy and _prefixed_cd(readings):
+            # S144-Q-303: a cd behind prefix assignments (`r=x cd x`) runs
+            # in bash, not in PowerShell: the directory after it is
+            # unknown, read as a cd behind a keyword head below.
+            mode = _PREFIX_CD.get()
+            if mode is True:
+                behind = [None]
+            elif mode is not False:
+                mode.append("cd")
         if behind:
             # S144-Q-153: a cd behind a keyword head (`then cd x`) may not
             # run, so the directory after it is unknown (fail closed). A
@@ -7332,9 +7381,18 @@ def _bypass_targets(command, cwd):
     places that it does not name yet: `C='git -C <rc> commit -n'; r=$(echo
     a) sudo $C`, `r=$(echo a) bash -c 'git -C <rc> commit -n'`.
 
-    S144-Q-279 (ruling B, an over-count removal): outermost, see
-    _bypass_targets_glue."""
-    return _memo_scope(_bypass_targets_glue, _comment_free(command), cwd)
+    S144-Q-279 (ruling B, an over-count removal): one layer further out,
+    see _bypass_targets_glue.
+
+    S144-Q-303: outermost (outside the S144-Q-279 glue layer, so its
+    replaced answer is kept whole too), a cd behind bash prefix
+    assignments (_prefixed_cd: `r=x cd <rc>`, which bash runs and
+    PowerShell does not) leaves the directory unknown (_PREFIX_CD
+    recording: the answer before S144-Q-303 exactly), then each target
+    the walk with it places that it does not name yet: `r=x cd <rc>; git
+    commit -n` -> [<caller>, None]."""
+    return _memo_scope(_bypass_targets_cd_prefix, _comment_free(command),
+                       cwd)
 
 
 def _bypass_targets_glue(command, cwd):
@@ -7363,6 +7421,27 @@ def _bypass_targets_glue(command, cwd):
         return _bypass_targets_prefix(command, cwd)
     finally:
         _GLUE_SPLIT.reset(token)
+
+
+def _bypass_targets_cd_prefix(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-303 there)."""
+    if _PREFIX_CD.get() is not True:
+        return _bypass_targets_glue(command, cwd)
+    seen = []
+    token = _PREFIX_CD.set(seen)
+    try:
+        base = _bypass_targets_glue(command, cwd)
+    finally:
+        _PREFIX_CD.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_glue(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_prefix(command, cwd):
