@@ -2067,13 +2067,16 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           // 2+ times this session (the aggregate rows that aren't already 1:1
           // in the Matches list). The card hides when there are no repeats so
           // a varied session doesn't duplicate its own match log.
-          const replayed = (d.champions || []).filter((c) => (c.games | 0) >= 2);
+          // S144-U-462: the row paints the integer count the filter tested
+          // and the champion / KDA only as honest text.
+          const replayed = (Array.isArray(d.champions) ? d.champions : [])
+            .filter((c) => c && (c.games | 0) >= 2);
           replayed.forEach((c) => {
             const li = document.createElement("li");
             li.className = "history-match-row";
-            li.innerHTML = `<span style="flex:1">${escapeHtml(c.champion)}</span>` +
-              `<span class="dim">${escapeHtml(c.games)}g</span>` +
-              `<span style="margin-left:10px">${escapeHtml(c.kda || "-")}</span>`;
+            li.innerHTML = `<span style="flex:1">${escapeHtml(_textOf(c.champion) || "?")}</span>` +
+              `<span class="dim">${c.games | 0}g</span>` +
+              `<span style="margin-left:10px">${escapeHtml(_textOf(c.kda) || "-")}</span>`;
             champUl.appendChild(li);
           });
           if (champCard) champCard.hidden = replayed.length === 0;
@@ -2087,11 +2090,12 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
             const grade = _gradeKey(m.grade);
             li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
               `<span class="hmr-name">${escapeHtml(_textOf(m.champion) || "?")} \u00B7 ${escapeHtml(_textOf(m.mode) || "?")}</span>` +
-              `<span class="dim hmr-kda">${escapeHtml(m.kda)}</span>` +
-              `<span class="dim hmr-time">${escapeHtml(m.timestamp)}</span>`;
+              `<span class="dim hmr-kda">${escapeHtml(_textOf(m.kda))}</span>` +
+              `<span class="dim hmr-time">${escapeHtml(_textOf(m.timestamp))}</span>`;
             // HIST1: clicking a Session match row opens its detached
-            // historical PGR (keyed on the row timestamp).
-            _wireMatchRowToHistoricalPgr(li, m.timestamp);
+            // historical PGR (keyed on the row timestamp; S144-U-462: only
+            // an honest-text timestamp arms the link).
+            _wireMatchRowToHistoricalPgr(li, _textOf(m.timestamp));
             matchUl.appendChild(li);
           });
           if (!matchUl.children.length) matchUl.innerHTML = '<li class="home-empty">no matches in session</li>';
@@ -2502,11 +2506,12 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     li.innerHTML = `<span class="home-recent-grade ${grade}">${grade}</span>` +
       `<span class="hmr-name">${escapeHtml(champT || "?")} \u00B7 ${escapeHtml(modeT || "?")}</span>` +
       badge +
-      `<span class="dim hmr-kda">${escapeHtml(m.kda)}</span>` +
-      `<span class="dim hmr-time">${escapeHtml(m.timestamp)}</span>`;
+      `<span class="dim hmr-kda">${escapeHtml(_textOf(m.kda))}</span>` +
+      `<span class="dim hmr-time">${escapeHtml(_textOf(m.timestamp))}</span>`;
     // HIST1: clicking a History match row opens its detached historical
-    // PGR (keyed on the row timestamp).
-    _wireMatchRowToHistoricalPgr(li, m.timestamp);
+    // PGR (keyed on the row timestamp; S144-U-462: only an honest-text
+    // timestamp arms the link).
+    _wireMatchRowToHistoricalPgr(li, _textOf(m.timestamp));
     return li;
   }
   function _historyRenderMatches(session) {
@@ -3616,7 +3621,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       }
       const kda = document.createElement("span");
       kda.className = "home-recent-kda";
-      kda.textContent = m.kda || "-";
+      kda.textContent = _textOf(m.kda) || "-";
       const grade = document.createElement("span");
       grade.className = `home-recent-grade-badge ${gradeRaw}`;
       grade.textContent = gradeRaw;
@@ -4195,22 +4200,26 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const pickCard = document.getElementById("home-coach-pick");
     if (!combo || !pickCard) return;
     const ver = (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version) ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
-    // Tonight's pick
-    if (pick && pick.champion) {
+    // Tonight's pick. S144-U-462: the builder (dashboard/builders_home.py
+    // `_home_tonight_pick`) sends the champion, reason and grade as text and
+    // the modes as a list of names; the card shows only for an honest
+    // champion, and every other read keeps honest text only.
+    const pickChamp = pick ? _textOf(pick.champion) : "";
+    if (pickChamp) {
       pickCard.hidden = false;
       const img = document.getElementById("home-coach-pick-img");
       const champ = document.getElementById("home-coach-pick-champ");
       const reason = document.getElementById("home-coach-pick-reason");
       if (img) {
-        const pickCid = _resolveChampId(pick.champion) || encodeURIComponent(pick.champion);
+        const pickCid = _resolveChampId(pickChamp) || encodeURIComponent(pickChamp);
         img.src = `/data/ddragon/${ver}/img/champion/${pickCid}.png`;
-        img.alt = pick.champion;
+        img.alt = pickChamp;
         img.onerror = () => { img.style.visibility = "hidden"; };
       }
       if (champ) {
-        champ.textContent = pick.champion;
-        champ.dataset.champion = pick.champion;
-        champ.setAttribute("aria-label", `${pick.champion}, open in History`);
+        champ.textContent = pickChamp;
+        champ.dataset.champion = pickChamp;
+        champ.setAttribute("aria-label", `${pickChamp}, open in History`);
         // s218 v7: clicking the champion name jumps to History filtered
         // by this champion. RM-1545: the name is a <button>, wired ONCE
         // and reading the champion off data-champion, so the 20 s Home
@@ -4231,10 +4240,14 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         }
       }
       if (reason) {
-        const modeStr = (pick.modes || []).join("/");
-        reason.textContent = pick.reason
-          + (modeStr ? ` · ${modeStr}` : "")
-          + (pick.grade ? ` · best ${pick.grade}` : "");
+        // A grade is kept whole ("S+" stays "S+") when its first letter is
+        // a grade; a string mode list no longer throws out of the render.
+        const modeStr = (Array.isArray(pick.modes) ? pick.modes : [])
+          .map(_textOf).filter(Boolean).join("/");
+        const gradeT = _gradeKey(pick.grade) !== "-" ? _textOf(pick.grade) : "";
+        reason.textContent = [
+          _textOf(pick.reason), modeStr, gradeT ? `best ${gradeT}` : "",
+        ].filter(Boolean).join(" \u00B7 ") || "-";
       }
       // item 281: Good/Bad/Ugly tips wired from the this_week aggregate
       // (_home_pick_tips). The backend returns "" for a tip it suppressed
@@ -4247,10 +4260,12 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       const setTip = (id, val) => {
         const el = document.getElementById(id);
         if (!el) return;
-        const has = !!(val && String(val).trim() && val !== "-");
+        // S144-U-462: a tip is honest text or the "-" sentinel.
+        const tip = _textOf(val);
+        const has = !!tip && tip !== "-";
         const row = el.closest(".home-pick-tip-row");
         if (row) row.hidden = false;
-        el.textContent = has ? val : "-";
+        el.textContent = has ? tip : "-";
         el.classList.toggle("is-empty", !has);
       };
       setTip("home-pick-good", pick.tips && pick.tips.good);
