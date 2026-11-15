@@ -49,6 +49,11 @@ Coverage is classified, never silently skipped:
                     (Malignance Hatefog at 16.21.1): nothing to diff, listed;
                     an engine value on such an item is still REMOVED.
 
+Unparsed also covers input that would otherwise lose a value or crash (s144
+true-audit): a malformed number ("." / "1.2.3"), a non-object row, a
+non-string description, a line naming two pen axes, or one axis stated twice
+in an item's <stats> (every <stats> block is read, not just the first).
+
 ``PASSIVE_SOURCED`` lists (item, axis) pairs whose pen is a PASSIVE (not a
 ``<stats>`` magnitude), each with its reason. The exemption covers ONLY that
 axis of that item: drift on any other axis of the row is still reported
@@ -56,7 +61,9 @@ axis of that item: drift on any other axis of the row is still reported
 crediting, is a stale exemption and fails.
 
 Read-only. Exit 0 = in sync, 1 = drift / unparsed / stale exemption,
-2 = no item.json.
+2 = input error: no item.json, a catalog that cannot be read as one (not a
+file, not UTF-8 JSON, no ``data`` object), or a current.txt holding no
+dotted patch version. An input error is never reported as drift.
 
     python ops/audit/item_pen_drift_check.py [<ddragon item.json path>]
 """
@@ -79,6 +86,14 @@ REDUCTION_AXES = (
 )
 # Engine fields compared; armor_pen_flat has no DDragon axis.
 ENGINE_FIELDS = (*AXES, "armor_pen_flat", *REDUCTION_AXES)
+
+_PATCH_RE = re.compile(r"[0-9]+(?:\.[0-9]+)+")
+_NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+
+
+class CatalogError(ValueError):
+    """The DDragon input could not be read as a catalog (main exits 2)."""
+
 
 _STATS_BLOCK = re.compile(r"<stats>(.*?)</stats>", re.DOTALL)
 _LINE_SPLIT = re.compile(r"<br\s*/?>", re.IGNORECASE)
@@ -141,9 +156,40 @@ PASSIVE_SOURCED: dict[tuple[str, str], str] = {
 
 
 def _default_item_json() -> Path:
-    """The live-patch DDragon item.json, resolved from current.txt (never a literal)."""
-    patch = _CURRENT_TXT.read_text(encoding="utf-8").strip()
+    """The live-patch DDragon item.json, resolved from current.txt (never a literal).
+
+    The patch string must be a dotted version: an empty current.txt resolved
+    to ``ddragon/item.json`` and a ``..`` segment walked out of the catalog
+    tree, so anything else raises CatalogError (s144 true-audit).
+    """
+    try:
+        patch = _CURRENT_TXT.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CatalogError(f"cannot read {_CURRENT_TXT.name}: {exc}") from exc
+    if not _PATCH_RE.fullmatch(patch):
+        raise CatalogError(f"{_CURRENT_TXT.name} holds no dotted patch version: {patch!r}")
     return ROOT / "data" / "meta_build" / "ddragon" / patch / "item.json"
+
+
+def _num(text: str) -> float | None:
+    """A plain decimal number, or None for a malformed one ("." / "1.2.3")."""
+    return float(text) if _NUMBER.fullmatch(text) else None
+
+
+def _id_key(iid: str) -> tuple[int, int, str]:
+    """Numeric ids in numeric order, then any non-numeric id by text (never a crash)."""
+    return (0, int(iid), iid) if iid.isascii() and iid.isdigit() else (1, 0, iid)
+
+
+def _read_catalog(item_json: Path) -> dict:
+    """Read and parse the catalog ONCE; any unreadable shape is a CatalogError."""
+    try:
+        blob = json.loads(item_json.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CatalogError(f"cannot read DDragon item.json {item_json}: {exc}") from exc
+    if not isinstance(blob, dict) or not isinstance(blob.get("data"), dict):
+        raise CatalogError(f"DDragon item.json {item_json} has no `data` object")
+    return blob
 
 
 def _is_band(iid: str) -> bool:
@@ -176,20 +222,28 @@ class PenReport:
 
 
 def _parse_block(block: str) -> tuple[dict[str, float], bool]:
-    """(axis -> value, unparsed?) for one <stats> block."""
+    """(axis -> value, unparsed?) for an item's <stats> text.
+
+    A pen line must name exactly one pen stat and match exactly one axis with
+    a well-formed number, and no axis may be stated twice; anything else is
+    unparsed rather than a value silently dropped or overwritten.
+    """
     row: dict[str, float] = {}
     unparsed = False
     for line in _LINE_SPLIT.split(block):
-        if not _PEN_ANY.search(line):
+        mentions = len(_PEN_ANY.findall(line))
+        if not mentions:
             continue
-        for axis, rx in _AXIS_RE.items():
-            m = rx.search(line)
-            if m:
-                v = float(m.group(1))
-                row[axis] = v / 100.0 if axis.endswith("_pct") else v
-                break
-        else:
+        hits = [(axis, m) for axis, rx in _AXIS_RE.items() for m in rx.findall(line)]
+        if mentions != 1 or len(hits) != 1:
             unparsed = True
+            continue
+        axis, raw = hits[0]
+        v = _num(raw)
+        if v is None or axis in row:
+            unparsed = True
+            continue
+        row[axis] = v / 100.0 if axis.endswith("_pct") else v
     return row, unparsed
 
 
@@ -212,10 +266,17 @@ def _parse_reductions(body: str) -> tuple[dict[str, float], bool, bool]:
         pct = _REDUCE_PCT.match(body, start)
         flat = _REDUCE_FLAT.match(body, start)
         if pct:
-            hits = [(_REDUCTION_FIELD[(pct.group(1), "pct")], float(pct.group(2)) * k / 100.0)]
+            n = _num(pct.group(2))
+            if n is None:
+                unparsed = True
+            else:
+                hits = [(_REDUCTION_FIELD[(pct.group(1), "pct")], n * k / 100.0)]
         elif flat:
-            n = float(flat.group(1))
-            hits = [(_REDUCTION_FIELD[(r, "flat")], n * k) for r in _SCALE_TAG.findall(flat.group(2))]
+            n = _num(flat.group(1))
+            if n is None:
+                unparsed = True
+            else:
+                hits = [(_REDUCTION_FIELD[(r, "flat")], n * k) for r in _SCALE_TAG.findall(flat.group(2))]
         else:
             sent_end = _SENTENCE_END.search(section)
             sentence = section[:sent_end.start() if sent_end else len(section)]
@@ -230,34 +291,50 @@ def _parse_reductions(body: str) -> tuple[dict[str, float], bool, bool]:
     return row, unparsed, unstated
 
 
-def classify_ddragon(item_json: Path) -> PenClassification:
-    """Bucket every pen-bearing <stats> block and every resist-reduction
-    passive: buyable / ornn / band / unparsed / reduction_unstated."""
-    blob = json.loads(item_json.read_text(encoding="utf-8"))
+def _classify_blob(blob: dict) -> PenClassification:
     out = PenClassification()
     for iid, it in blob["data"].items():
-        desc = it.get("description", "") or ""
-        m = _STATS_BLOCK.search(desc)
-        stats_pen = bool(m and _PEN_ANY.search(m.group(1)))
+        iid = str(iid)
+        if not isinstance(it, dict):
+            out.unparsed.append(iid)
+            continue
+        desc = it.get("description")
+        if desc is None:
+            continue
+        if not isinstance(desc, str):
+            out.unparsed.append(iid)
+            continue
+        # Every <stats> block is read; a pen line in a second one was invisible.
+        stats = "<br>".join(_STATS_BLOCK.findall(desc))
+        stats_pen = bool(_PEN_ANY.search(stats))
         body = _STATS_BLOCK.sub("", desc)
         if not stats_pen and not _REDUCE_MENTION.search(body):
             continue
         if _is_band(iid):
             out.band_skipped.append(iid)
             continue
-        row, unparsed = _parse_block(m.group(1)) if stats_pen else ({}, False)
+        row, unparsed = _parse_block(stats) if stats_pen else ({}, False)
         red_row, red_unparsed, unstated = _parse_reductions(body)
-        row.update(red_row)
+        row.update(red_row)  # AXES and REDUCTION_AXES are disjoint
         if unparsed or red_unparsed:
             out.unparsed.append(iid)
         if unstated:
             out.reduction_unstated.append(iid)
         if row:
             (out.ornn if _ORNN_MARKER in desc else out.buyable)[iid] = row
-    out.band_skipped.sort(key=int)
-    out.unparsed.sort(key=int)
-    out.reduction_unstated.sort(key=int)
+    out.band_skipped.sort(key=_id_key)
+    out.unparsed.sort(key=_id_key)
+    out.reduction_unstated.sort(key=_id_key)
     return out
+
+
+def classify_ddragon(item_json: Path) -> PenClassification:
+    """Bucket every pen-bearing <stats> block and every resist-reduction
+    passive: buyable / ornn / band / unparsed / reduction_unstated.
+
+    Raises CatalogError when the file is not a readable catalog.
+    """
+    return _classify_blob(_read_catalog(item_json))
 
 
 def load_engine() -> dict[str, dict[str, float]]:
@@ -286,7 +363,7 @@ def diff(cls: PenClassification, engine: dict[str, dict[str, float]],
     stated: dict[str, dict[str, float]] = dict(cls.buyable)
     # Ornn masterworks are compared only where the engine already has a row.
     stated.update({i: r for i, r in cls.ornn.items() if i in engine})
-    for iid in sorted(set(stated) | set(engine), key=int):
+    for iid in sorted(set(stated) | set(engine), key=_id_key):
         dd, en = stated.get(iid, {}), engine.get(iid, {})
         for axis in sorted(set(dd) | set(en)):
             if (iid, axis) in allow:
@@ -298,20 +375,29 @@ def diff(cls: PenClassification, engine: dict[str, dict[str, float]],
                 rep.added.append((iid, axis))
             else:
                 rep.removed.append((iid, axis))
-    for iid, axis in sorted(allow, key=lambda k: (int(k[0]), k[1])):
+    for iid, axis in sorted(allow, key=lambda k: (_id_key(k[0]), k[1])):
         if axis in stated.get(iid, {}) or axis not in engine.get(iid, {}):
             rep.stale_allowlist.append((iid, axis))
     return rep
 
 
+def _name(row: object) -> str:
+    name = row.get("name", "?") if isinstance(row, dict) else "?"
+    return name if isinstance(name, str) else str(name)
+
+
 def main() -> int:
-    item_json = Path(sys.argv[1]) if len(sys.argv) > 1 else _default_item_json()
-    if not item_json.exists():
-        print(f"NO DDragon item.json at {item_json}", file=sys.stderr)
+    try:
+        item_json = Path(sys.argv[1]) if len(sys.argv) > 1 else _default_item_json()
+        if not item_json.exists():
+            print(f"NO DDragon item.json at {item_json}", file=sys.stderr)
+            return 2
+        blob = _read_catalog(item_json)
+    except CatalogError as exc:
+        print(f"INPUT ERROR: {exc}", file=sys.stderr)
         return 2
-    blob = json.loads(item_json.read_text(encoding="utf-8"))
-    names = {k: v.get("name", "?") for k, v in blob["data"].items()}
-    cls = classify_ddragon(item_json)
+    names = {str(k): _name(v) for k, v in blob["data"].items()}
+    cls = _classify_blob(blob)
     engine = load_engine()
     rep = diff(cls, engine)
 
@@ -326,7 +412,7 @@ def main() -> int:
           f"stale_exemptions={len(rep.stale_allowlist)}")
     if rep.changed:
         print("\n-- CHANGED (value drift: engine -> DDragon) --")
-        for (i, axis), (en, dd) in sorted(rep.changed.items(), key=lambda kv: int(kv[0][0])):
+        for (i, axis), (en, dd) in sorted(rep.changed.items(), key=lambda kv: (_id_key(kv[0][0]), kv[0][1])):
             print(f"  {i:>7} {names.get(i, '?'):32} {axis}: engine={en} -> DDragon={dd}")
     if rep.added:
         print("\n-- ADDED (DDragon <stats> / passive states it, engine credits nothing) --")
@@ -340,7 +426,7 @@ def main() -> int:
         print("\n-- STALE PASSIVE_SOURCED exemption (axis now stated by DDragon, or not credited) --")
         for i, axis in rep.stale_allowlist:
             print(f"  {i:>7} {names.get(i, '?'):32} {axis}")
-    excluded = sorted((i for i in cls.ornn if i not in engine), key=int)
+    excluded = sorted((i for i in cls.ornn if i not in engine), key=_id_key)
     if excluded:
         print("\n-- EXCLUDED BY DESIGN (Ornn masterwork, no engine row) --")
         for i in excluded:
