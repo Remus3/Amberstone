@@ -65,8 +65,13 @@ def _int_id(raw) -> int | None:
 
 
 def _cell_id(raw) -> int | None:
-    """A champ-select cell id: a real int (bool and float rejected), else None."""
-    if isinstance(raw, int) and not isinstance(raw, bool):
+    """A champ-select cell id: a real int >= 0 (bool and float rejected), else None.
+
+    A negative is the LCU's "no local cell" sentinel (-1), never a cell: a
+    -1 local cell used to match a cellId -1 myTeam row (S144-Q-292, same root
+    as S144-Q-290 lcu/local_cell.py). Strings stay rejected here (S144-T-646).
+    """
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
         return raw
     return None
 
@@ -177,8 +182,9 @@ def selected_skin_from_lcu(payload, *, cell_id=None) -> int | None:
     Accepts the session dict (``myTeam[].selectedSkinId``; ``cell_id`` picks
     the local player, else ``localPlayerCellId``) or a skin-carousel list
     (the entry flagged ``selected``). A zero / junk id is None, and so is a
-    missing or non-int cell id: it never falls through to another player's
-    row (``None == None`` used to match the first row without a cellId).
+    missing, negative or non-int cell id: it never falls through to another
+    player's row (``None == None`` used to match the first row without a
+    cellId, and ``-1 == -1`` a cellId -1 row).
     """
     if isinstance(payload, list):
         for it in payload:
