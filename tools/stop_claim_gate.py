@@ -6306,6 +6306,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     prefix_cd = _PREFIX_CD.get()
     # S144-Q-306: read only inside the layers above, as _ASSIGN_HEAD is.
     quoted_open = _QUOTED_OPEN.get()
+    # S144-Q-307: likewise.
+    lead_redirect = _LEAD_REDIRECT.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            glue if isinstance(glue, bool) else "recording",
            prefix if isinstance(prefix, bool) else "recording",
@@ -6324,7 +6326,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            later if isinstance(later, bool) else "recording",
            held if isinstance(held, bool) else "recording",
            wrapped if isinstance(wrapped, bool) else "recording",
-           assign_head, quoted_open,
+           assign_head, quoted_open, lead_redirect,
            brace if isinstance(brace, bool) else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
@@ -6400,7 +6402,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                         printed=printed),
                         functools.partial(
                             _wrapped_git_start, expanded,
-                            functools.partial(_held_raw, bare, variables)))
+                            functools.partial(_held_raw, bare, variables),
+                            functools.partial(_held_own, bare, variables)))
                     or any(_has_bypass(script, depth + 1, extra, late=late)
                            for script in _launcher_scripts(expanded, extra))):
                 return True
@@ -6596,6 +6599,89 @@ _ASSIGN_HEAD = contextvars.ContextVar("stop_claim_gate_assign_head",
 # keep the answer before it a prefix.
 _QUOTED_OPEN = contextvars.ContextVar("stop_claim_gate_quoted_open",
                                       default=True)
+# S144-Q-307: whether a held statement's head (_wrapped_git_starts) and a
+# cd behind prefix words (_prefixed_cd's caller) are also read with the
+# statement's redirection words removed (_without_redirects): bash drops
+# every unquoted redirection from a simple command before it runs it, so
+# `C='git -C <rc> commit -n'; a=1 >/dev/null $C` runs git. True reads
+# them; False never (the walk before S144-Q-307). It only adds a start or
+# a cd, and is read inside the S144-Q-275 and S144-Q-303 layers, whose
+# recordings keep the answer before it a prefix.
+_LEAD_REDIRECT = contextvars.ContextVar("stop_claim_gate_lead_redirect",
+                                        default=True)
+# S144-Q-307: one bash redirection operator opening a RAW _TOKEN word, with
+# its optional fd number or `{name}`; the rest of the word is its target.
+# `<<` (a here-document, whose body is later lines) is matched only to be
+# refused; `<(` / `>(` (a process substitution) is a word, never matched.
+_REDIRECT_OPEN = re.compile(
+    r"(?:[0-9]+|\{[A-Za-z_]\w*\})?(?>(&>>?|<<<|<<|<>|>>|>&|<&|>|<))(?!\()")
+# S144-Q-307: marks each word a variable's value became (_held_own).
+_OWN_MARK = "\x02"
+
+
+def _without_redirects(words, raw, own):
+    """S144-Q-307: WORDS (a statement's _tokens words) without its bash
+    redirection words, as (kept words, their raw words, each kept word's
+    index in WORDS), or None when they cannot be read. RAW is WORDS' raw
+    _TOKEN words and OWN whether each is the statement's own text, both
+    index for index.
+
+    A word is a redirection when its raw word OPENS with an unquoted
+    operator (_REDIRECT_OPEN) and it is the statement's own: bash parses
+    redirections before it expands, so `'>x'`, `\\>x` and a `>x` a
+    variable holds are command words (Git Bash: `>x: command not found`).
+    An operator alone takes the next word as its target. A here-document
+    (`<<EOF`) or an operator with no target left is None. A subshell `(`
+    glued on is the caller's to strip (_redirected_git_starts). Pure."""
+    kept, kept_raw, index = [], [], []
+    i = 0
+    while i < len(words):
+        match = _REDIRECT_OPEN.match(raw[i]) if own[i] else None
+        if match is None:
+            kept.append(words[i])
+            kept_raw.append(raw[i])
+            index.append(i)
+            i += 1
+            continue
+        if match.group(1) == "<<":
+            return None
+        if match.end() == len(raw[i]):
+            if i + 1 >= len(words):
+                return None
+            i += 1
+        i += 1
+    return kept, kept_raw, index
+
+
+def _tagged_values(variables):
+    """S144-Q-307: VARIABLES with every non-blank run of each value wrapped
+    in _OWN_MARK, so each word a value becomes carries it."""
+    return {name: re.sub(r"\S+", lambda m: _OWN_MARK + m.group(0) + _OWN_MARK,
+                         value) if isinstance(value, str) else value
+            for name, value in variables.items()}
+
+
+def _own_flags(text, words):
+    """S144-Q-307: for each _TOKEN word of TEXT (a statement expanded with
+    _tagged_values), whether it holds no _OWN_MARK, or None when TEXT
+    has not exactly as many words as WORDS (the untagged reading)."""
+    flags = [_OWN_MARK not in word for word in _TOKEN.findall(text)]
+    return flags if len(flags) == len(words) else None
+
+
+def _held_own(statement, variables):
+    """S144-Q-307: _held_raw(STATEMENT, VARIABLES) with whether each word
+    is STATEMENT's own text, not a variable's value: (raw, own) or None."""
+    raw = _held_raw(statement, variables)
+    own = _own_flags(_held_text(statement, _tagged_values(variables)), raw)
+    return None if own is None else (raw, own)
+
+
+def _expanded_own(statement, variables):
+    """S144-Q-307: as _held_own, for _expand's reading of STATEMENT."""
+    raw = _TOKEN.findall(_expand(statement, variables))
+    own = _own_flags(_expand(statement, _tagged_values(variables)), raw)
+    return None if own is None else (raw, own)
 
 
 def _assigned_git_head(words, braces=False, raws=None):
@@ -6692,7 +6778,7 @@ def _raw_whole_word(raw):
     return opens <= closes and ticks % 2 == 0
 
 
-def _wrapped_git_starts(expanded, raws=None):
+def _wrapped_git_starts(expanded, raws=None, owns=None):
     """S144-Q-275: the indexes of EXPANDED (a held statement's words after
     _held_words) where a git word heads the command its leading wrappers
     and prefix commands run: _unwrapped, in every reading _launcher_scripts
@@ -6704,7 +6790,10 @@ def _wrapped_git_starts(expanded, raws=None):
     of EXPANDED is read (an `env -S` splice is not, and is "split").
     S144-Q-304: a git head behind prefix assignments alone
     (_assigned_git_head: `C='git -C <rc> commit -n'; a=1 $C`) is read
-    the same way. S144-Q-306: RAWS is _assigned_git_head's."""
+    the same way. S144-Q-306: RAWS is _assigned_git_head's.
+    S144-Q-307: OWNS (a zero-argument callable, _held_own) is asked under
+    _LEAD_REDIRECT for the head behind redirection words
+    (_redirected_git_starts), appended after the starts above."""
     starts = []
     braced = len(_keyword_readings(expanded)) > 1
     for braces in (False, True) if braced else (False,):
@@ -6723,18 +6812,73 @@ def _wrapped_git_starts(expanded, raws=None):
             if (start > 0 and expanded[start + 1:] == command[1:]
                     and start not in starts):
                 starts.append(start)
+    if owns is not None and _LEAD_REDIRECT.get():
+        for start in _redirected_git_starts(expanded, owns):
+            if start not in starts:
+                starts.append(start)
     return starts
 
 
-def _wrapped_git_start(expanded, raws=None):
-    """S144-Q-275: the first index of _wrapped_git_starts(EXPANDED, RAWS) that
-    _git_bypass_at reads as a bypass, as _WRAPPED_HELD says: read (True),
-    never (False), or recorded as "wrapped" in its list and not read.
-    None for none."""
+def _redirected_git_starts(expanded, owns):
+    """S144-Q-307: the indexes of EXPANDED where a git word heads the
+    command bash runs once the statement's redirection words are removed
+    (_without_redirects; OWNS is a zero-argument callable giving the
+    (raw, own) pair of _held_own, or None): `a=1 >/dev/null $C`,
+    `>/dev/null $C`, `nohup >x $C`. The head is read as _wrapped_git_starts
+    reads it - behind wrappers (_wrapped_head), whole prefix assignments
+    (_assigned_git_head, so a split `r=$(echo` fragment is still no
+    prefix) or nothing at all - and only behind at least one removed word
+    (with none, _wrapped_git_starts already read it).
+    Keyword heads are read BEFORE the redirections are removed, and a
+    keyword a removed word exposes ends the reading: bash reads a keyword
+    only where a command starts (Git Bash: `>x ! $C` fails with `!:
+    command not found`, `>x if true; then ...` is a syntax error)."""
+    pair = owns()
+    if pair is None or len(pair[0]) != len(expanded):
+        return []
+    raw, own = pair
+    starts = []
+    braced = len(_keyword_readings(expanded)) > 1
+    for braces in (False, True) if braced else (False,):
+        keyed = _keyword_unwrapped(expanded, braces)
+        offset = len(expanded) - len(keyed)
+        keyed_raw = list(raw[offset:])
+        if keyed and keyed[0] != expanded[offset]:
+            # _keyword_unwrapped dropped a subshell `(` (`(>x $C)`) or a
+            # brace head's glued `{` from this word.
+            keyed_raw[0] = keyed_raw[0][len(expanded[offset])
+                                        - len(keyed[0]):]
+        reduced = _without_redirects(keyed, keyed_raw, own[offset:])
+        if reduced is None or len(reduced[0]) == len(keyed):
+            continue
+        kept, kept_raw, index = reduced
+        if not kept or _keyword_unwrapped(kept, braces) != kept:
+            continue
+        if not (_head_name(kept[0]) == "git" or _wrapped_head(kept, braces)
+                or _assigned_git_head(kept, braces, lambda r=kept_raw: r)):
+            continue
+        for escapes, full in _UNWRAP_OPTION_PAIRS:
+            command, _moved = _unwrapped(kept, escapes, full, braces)
+            if (not command or _head_name(command[0]) != "git"
+                    or any(ch.isspace() for ch in command[0])):
+                continue
+            at = len(kept) - len(command)
+            start = offset + index[at]
+            if (start > 0 and kept[at + 1:] == command[1:]
+                    and start not in starts):
+                starts.append(start)
+    return starts
+
+
+def _wrapped_git_start(expanded, raws=None, owns=None):
+    """S144-Q-275: the first index of _wrapped_git_starts(EXPANDED, RAWS,
+    OWNS) that _git_bypass_at reads as a bypass, as _WRAPPED_HELD says:
+    read (True), never (False), or recorded as "wrapped" in its list and
+    not read. None for none."""
     mode = _WRAPPED_HELD.get()
     if mode is False:
         return None
-    start = next((i for i in _wrapped_git_starts(expanded, raws)
+    start = next((i for i in _wrapped_git_starts(expanded, raws, owns)
                   if _git_bypass_at(expanded, i)), None)
     if isinstance(mode, list):
         if start is not None:
@@ -7030,7 +7174,7 @@ _PREFIX_CD = contextvars.ContextVar("stop_claim_gate_prefix_cd",
 _DIR_WORDS = _CD_WORDS | {"popd", "pop-location"}
 
 
-def _prefixed_cd(readings, raws=None):
+def _prefixed_cd(readings, raws=None, owns=None):
     """S144-Q-303: True when one of READINGS (a statement's words after
     their keyword heads, _keyword_readings) opens with at least one bash
     prefix assignment (_prefix_assign, each a WHOLE word:
@@ -7047,11 +7191,25 @@ def _prefixed_cd(readings, raws=None):
     S144-Q-306: RAWS (a zero-argument callable giving the raw _TOKEN
     words of the statement each reading is a suffix of, or None) is asked
     only when a prefix word is not whole as _tokens left it, so a quoted
-    or escaped opener (`b='$(x' cd x`) is whole."""
+    or escaped opener (`b='$(x' cd x`) is whole.
+    S144-Q-307: OWNS (a zero-argument callable giving the (raw, own) pair
+    of _expanded_own for that statement, or None) also lets bash
+    redirection words stand among the prefix words (`>x cd x`, `a=1 2>&1
+    cd x`; _redirect_width): bash moves, PowerShell reads `>x` as a
+    command name and stays."""
     raw = None
+    pair = []
     for words in readings:
         i = 0
-        while i < len(words) - 1 and _prefix_assign(words[i]):
+        while i < len(words) - 1:
+            if not _prefix_assign(words[i]):
+                if owns is not None and not pair:
+                    pair.append(owns())
+                width = _redirect_width(words, i, pair[0] if pair else None)
+                if not width:
+                    break
+                i += width
+                continue
             if not _whole_assign_word(words[i]):
                 if raw is None and raws is not None:
                     raw = raws()
@@ -7060,9 +7218,26 @@ def _prefixed_cd(readings, raws=None):
                 if at is None or not _whole_assign_word(words[i], raw[at]):
                     break
             i += 1
-        if i and words[i].lower() in _DIR_WORDS:
+        if i and i < len(words) and words[i].lower() in _DIR_WORDS:
             return True
     return False
+
+
+def _redirect_width(words, i, pair):
+    """S144-Q-307: how many of WORDS (a suffix of the statement's words)
+    the bash redirection at index I takes - 1 with its target glued on,
+    2 with the target in the next word - or 0 when WORDS[I] is none.
+    PAIR is the statement's (raw, own) pair (_expanded_own) or None; the
+    word's raw word must open with an unquoted operator and be the
+    statement's own text, as in _without_redirects. Pure."""
+    if pair is None or len(pair[0]) < len(words):
+        return 0
+    raw, own = pair
+    at = len(raw) - len(words) + i
+    match = _REDIRECT_OPEN.match(raw[at]) if own[at] else None
+    if match is None or match.group(1) == "<<":
+        return 0
+    return 1 if match.end() < len(raw[at]) else 2
 
 
 def _placed(command, here, variables, depth, extra=True, expand=True,
@@ -7153,7 +7328,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                                             printed=printed)
                 wrapped_at = functools.partial(
                     _wrapped_git_start, expanded,
-                    functools.partial(_held_raw, statement, variables))
+                    functools.partial(_held_raw, statement, variables),
+                    functools.partial(_held_own, statement, variables))
                 held = _held_bypass(raw_words, expanded, held_at, wrapped_at)
                 split = held == "split"
                 if held == "held":
@@ -7220,7 +7396,9 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         if not behind and extra and not legacy and _prefixed_cd(
                 readings, functools.partial(
                     _TOKEN.findall, _expand(statement, variables))
-                if _QUOTED_OPEN.get() else None):
+                if _QUOTED_OPEN.get() else None,
+                functools.partial(_expanded_own, statement, variables)
+                if _LEAD_REDIRECT.get() else None):
             # S144-Q-303: a cd behind prefix assignments (`r=x cd x`) runs
             # in bash, not in PowerShell: the directory after it is
             # unknown, read as a cd behind a keyword head below.
