@@ -223,3 +223,118 @@ test("NO email or uuid from the fixture ever appears in rendered output", () => 
   const desc = JSON.stringify(a.accountsFor({ text: stateText(), mtimeMs: NOW_MS, now: NOW, probeS: 300, roles: ROLES }));
   for (const bad of forbidden) assert.equal(desc.indexOf(bad), -1, "descriptor leaked " + bad);
 });
+
+// ------------------------------------------- S144-T-1923..1930 hardening ---
+
+test("S144-T-1923: a state file stamped well AHEAD of the clock is no signal, never live", () => {
+  // Clamping a future mtime's age to zero rendered the file's numbers as live
+  // until real time caught up - for a day-ahead stamp, a whole day of stale
+  // readings shown as current. Small skew (inside 2x the probe) is tolerated.
+  assert.deepEqual(texts(render({ mtimeMs: NOW_MS + 86400 * 1000 })), ["Accounts: no signal [?]"]);
+  assert.deepEqual(texts(render({ mtimeMs: NOW_MS + 601 * 1000 })), ["Accounts: no signal [?]"]);
+  assert.equal(render({ mtimeMs: NOW_MS + 600 * 1000 }).nosignal, false);
+  assert.equal(render({ mtimeMs: NOW_MS + 5 * 1000 }).nosignal, false);
+});
+
+test("S144-T-1924: a probe interval past MAX_PROBE_S cannot widen the freshness window", () => {
+  assert.equal(a.MAX_PROBE_S, 86400);
+  // A junk probe_s of 1e9 kept a two-day-old file "live" forever.
+  assert.equal(render({ mtimeMs: NOW_MS - 2 * 86400 * 1000, probeS: 1e9 }).nosignal, true);
+  assert.equal(render({ mtimeMs: NOW_MS - 11 * 60 * 1000, probeS: 86401 }).nosignal, true);
+  // The cap itself is still honoured.
+  assert.equal(render({ mtimeMs: NOW_MS - 86400 * 1000, probeS: 86400 }).nosignal, false);
+});
+
+test("S144-T-1925: a UTF-8 BOM before the JSON is read, not a permanent no signal", () => {
+  const view = render({ text: "\uFEFF" + stateText() });
+  assert.equal(view.nosignal, false);
+  assert.equal(view.lines[0].text, "Headless     5h 23% (resets 2h10m)   7d 7% (resets 3d4h)   allowed");
+  assert.equal(a.parseState("\uFEFF"), null);
+});
+
+test("S144-T-1926: a negative or absurd utilization reads '?', never '-50%' or an exponent", () => {
+  const q = Object.assign({}, LIVE_H, { unified5h: -0.5, unified7d: 1e20 });
+  const line = render({ text: stateText(q) }).lines[0].text;
+  assert.equal(line, "Headless     5h ?% (resets 2h10m)   7d ?% (resets 3d4h)   allowed");
+  // The descriptor carries null, not the junk number, at the source.
+  const desc = a.accountsFor({ text: stateText(q), mtimeMs: NOW_MS, now: NOW, probeS: 300, roles: ROLES });
+  assert.equal(desc.accounts[0].reading.fiveHPct, null);
+  assert.equal(desc.accounts[0].reading.sevenDPct, null);
+  // Real overage past the window (status limited) still reads as a number.
+  const over = Object.assign({}, LIVE_H, { unified5h: 1.5 });
+  assert.match(render({ text: stateText(over) }).lines[0].text, /5h 150% /);
+  const edge = Object.assign({}, LIVE_H, { unified5h: 10, unified7d: 10.01 });
+  assert.match(render({ text: stateText(edge) }).lines[0].text, /5h 1000% .* 7d \?% /);
+});
+
+test("S144-T-1927: an absurd span reads '?', never a 20000-day age or an exponent", () => {
+  assert.equal(a.formatDuration(1e300, "ceil"), "?");
+  assert.equal(a.formatDuration(10000 * 86400, "floor"), "?");
+  assert.equal(a.formatDuration(9999 * 86400, "floor"), "9999d");
+  assert.equal(a.formatDuration(Infinity, "ceil"), "?");
+  const q = Object.assign({}, LIVE_H, { unified7dReset: 1e300 });
+  assert.match(render({ text: stateText(q) }).lines[0].text, /7d 7% \(resets \?\)/);
+  // An epoch-zero mtime (a failed stat) has no honest age.
+  assert.deepEqual(texts(render({ mtimeMs: 0 })), ["Accounts: no signal [?]"]);
+});
+
+test("S144-T-1928: an account id differing only in case or padding still matches its role", () => {
+  const text = JSON.stringify({
+    quota: [
+      { accountUuid: "  " + UUID_H.toUpperCase() + " ", name: EMAIL_H, quota: LIVE_H },
+      { accountUuid: UUID_I, name: EMAIL_I, quota: quota() },
+    ],
+  });
+  assert.deepEqual(texts(render({ text })), [
+    "Headless     5h 23% (resets 2h10m)   7d 7% (resets 3d4h)   allowed",
+    "Interactive  no data - not signed in to the proxy",
+  ]);
+  // A roster id typed in upper case matches too.
+  const roles = [{ account_uuid: UUID_H.toUpperCase(), role: "Headless" }, ROLES[1]];
+  assert.equal(texts(render({ roles })).length, 2);
+});
+
+test("S144-T-1929: accountsLines is total on a descriptor it did not build", () => {
+  const desc = {
+    kind: "live",
+    accounts: [
+      { role: 5, reading: { fiveHPct: "x", fiveHResetS: -1, sevenDPct: NaN, sevenDResetS: null, status: undefined } },
+      { role: EMAIL_H, reading: null },
+      7,
+      { role: "Headless", reading: { fiveHPct: 23, fiveHResetS: 600, sevenDPct: 7, sevenDResetS: 60, status: UUID_H } },
+    ],
+  };
+  let view;
+  assert.doesNotThrow(() => {
+    view = a.accountsLines(desc);
+  });
+  const blob = JSON.stringify(view);
+  for (const bad of ["undefined", "NaN", "null", "[object", "@", UUID_H]) {
+    assert.equal(blob.indexOf(bad), -1, "rendered " + bad + " in " + blob);
+  }
+  assert.deepEqual(texts(view), [
+    "Account 1    5h ?% (resets ?)   7d ?% (resets ?)   ?",
+    "Account 2    no data - not signed in to the proxy",
+    "Account 3    no data - not signed in to the proxy",
+    "Headless     5h 23% (resets 10m)   7d 7% (resets 1m)   ?",
+  ]);
+  assert.ok(view.lines.every((l) => l.alarm === false), blob);
+  // An out-of-range percent on a hand-made reading is "?" too.
+  const range = a.accountsLines({
+    kind: "live",
+    accounts: [{ role: "Headless", reading: { fiveHPct: -50, sevenDPct: 1e22, status: "allowed" } }],
+  });
+  assert.equal(range.lines[0].text, "Headless     5h ?% (resets ?)   7d ?% (resets ?)   allowed");
+  // A non-array accounts list is no signal, as before.
+  assert.equal(a.accountsLines({ kind: "live", accounts: "x" }).nosignal, true);
+});
+
+test("S144-T-1930: an UNDASHED uuid is an identifier too, as a role or a status", () => {
+  const bare = UUID_H.replace(/-/g, "");
+  const view = render({ roles: [{ account_uuid: UUID_H, role: bare }, ROLES[1]] });
+  assert.match(view.lines[0].text, /^Account 1 /);
+  const q = Object.assign({}, LIVE_H, { unifiedStatus: "limited " + bare.toUpperCase() });
+  const line = render({ text: stateText(q) }).lines[0];
+  assert.match(line.text, /   \?$/);
+  assert.equal(JSON.stringify(line).toLowerCase().indexOf(bare), -1);
+});

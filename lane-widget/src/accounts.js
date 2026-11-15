@@ -29,11 +29,24 @@
  *   Accounts: no signal [<age>]
  *
  * NO SIGNAL is total: an absent file, unparseable JSON, a `quota` that is not
- * an array, or a file older than 2x the probe interval all render one
- * "Accounts: no signal" line - never the stale numbers the file still carries.
+ * an array, a file older than 2x the probe interval, or a file stamped more
+ * than that window AHEAD of the clock (skew or junk - a future stamp proves
+ * nothing about now, S144-T-1923) all render one "Accounts: no signal" line -
+ * never the stale numbers the file still carries. A probe interval past
+ * MAX_PROBE_S cannot widen that window (S144-T-1924); a leading UTF-8 BOM is
+ * accepted (S144-T-1925).
+ *
+ * Numbers are bounded where they are rendered: a utilization fraction outside
+ * [0, MAX_FRACTION] and a span past MAX_DAYS read "?" (S144-T-1926, -1927),
+ * never "-50%" or an exponent. Account ids match case- and padding-blind, as
+ * RFC 4122 reads a uuid (S144-T-1928). accountsLines re-checks every field of
+ * the descriptor it is handed, so it is total too (S144-T-1929).
  */
 
 const DEFAULT_PROBE_S = 300;
+const MAX_PROBE_S = 86400; // the sibling cap (inbox_status MAX_TICK_S)
+const MAX_FRACTION = 10; // 1000% - real overage reads; junk does not
+const MAX_DAYS = 9999;
 const LABEL_WIDTH = 11; // "Interactive" - the label column the addendum shows
 const MAX_ROLE_CHARS = 16;
 const MAX_STATUS_CHARS = 24;
@@ -54,13 +67,15 @@ function finiteOrNull(v) {
  * then "<d>d<h>h". A zero trailing part is dropped ("2h", "1d").
  *
  * mode "ceil" for a countdown (never understate what is left), "floor" for an
- * age. The unit is decided on the ROUNDED minute count. Absent, negative or
- * non-finite -> "?".
+ * age. The unit is decided on the ROUNDED minute count. Absent, negative,
+ * non-finite or past MAX_DAYS -> "?" (an epoch-zero mtime is not a 20000-day
+ * age, and 1e300 is not "6.9e+293d").
  */
 function formatDuration(seconds, mode) {
   const sec = finiteOrNull(seconds);
   if (sec === null || sec < 0) return UNKNOWN;
   const minutes = mode === "ceil" ? Math.ceil(sec / 60) : Math.floor(sec / 60);
+  if (minutes >= (MAX_DAYS + 1) * 24 * 60) return UNKNOWN;
   if (minutes < 120) return minutes + "m";
   if (minutes < 24 * 60) {
     const h = Math.floor(minutes / 60);
@@ -74,10 +89,12 @@ function formatDuration(seconds, mode) {
 
 /** The quota[] array, or null for every shape that is not one. */
 function parseState(text) {
-  if (typeof text !== "string" || text.trim() === "") return null;
+  if (typeof text !== "string") return null;
+  const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  if (body.trim() === "") return null;
   let blob;
   try {
-    blob = JSON.parse(text);
+    blob = JSON.parse(body);
   } catch (_err) {
     return null;
   }
@@ -85,9 +102,11 @@ function parseState(text) {
   return blob.quota;
 }
 
-// Anything shaped like an email or a uuid is an identifier, wherever it shows
-// up - including a role label typed into the roster by mistake.
-const IDENTIFIER_RE = /@|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+// Anything shaped like an email or a uuid - dashed or bare 32-hex - is an
+// identifier, wherever it shows up, including a role label typed into the
+// roster by mistake. A bare uuid used to pass and render its first 16 chars
+// as the label (S144-T-1930).
+const IDENTIFIER_RE = /@|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32}/i;
 
 /** A printable-ASCII role label, or null when it is junk or an identifier. */
 function cleanRole(v) {
@@ -104,12 +123,24 @@ function cleanStatus(v) {
   return ascii.slice(0, MAX_STATUS_CHARS);
 }
 
+/** A utilization fraction in [0, MAX_FRACTION], else null. */
+function fractionOrNull(v) {
+  const f = finiteOrNull(v);
+  return f === null || f < 0 || f > MAX_FRACTION ? null : f;
+}
+
+/** A rendered percent in [0, MAX_FRACTION * 100], else null. */
+function pctOrNull(v) {
+  const p = finiteOrNull(v);
+  return p === null || p < 0 || p > MAX_FRACTION * 100 ? null : p;
+}
+
 /** The numbers for one quota entry, or null when it carries no data at all. */
 function readingOf(entry, nowS) {
   const q = isObject(entry) && isObject(entry.quota) ? entry.quota : null;
   if (q === null) return null;
-  const fiveH = finiteOrNull(q.unified5h);
-  const sevenD = finiteOrNull(q.unified7d);
+  const fiveH = fractionOrNull(q.unified5h);
+  const sevenD = fractionOrNull(q.unified7d);
   const fiveHReset = finiteOrNull(q.unified5hReset);
   const sevenDReset = finiteOrNull(q.unified7dReset);
   const status = cleanStatus(q.unifiedStatus);
@@ -126,8 +157,14 @@ function readingOf(entry, nowS) {
   };
 }
 
+/** An account id compared case- and padding-blind; "" for a non-string. */
+function normId(v) {
+  return typeof v === "string" ? v.trim().toLowerCase() : "";
+}
+
 function matches(entry, key) {
-  return isObject(entry) && typeof key === "string" && key !== "" && entry.accountUuid === key;
+  const k = normId(key);
+  return isObject(entry) && k !== "" && normId(entry.accountUuid) === k;
 }
 
 /**
@@ -145,13 +182,19 @@ function accountsFor(opts) {
   const o = isObject(opts) ? opts : {};
   const now = finiteOrNull(o.now);
   const probeRaw = finiteOrNull(o.probeS);
-  const probeS = probeRaw === null || probeRaw <= 0 ? DEFAULT_PROBE_S : probeRaw;
+  const probeS = probeRaw === null || probeRaw <= 0 || probeRaw > MAX_PROBE_S ? DEFAULT_PROBE_S : probeRaw;
   const mtimeMs = finiteOrNull(o.mtimeMs);
-  const ageS = mtimeMs === null || now === null ? null : Math.max(0, now - mtimeMs / 1000);
+  let ageS = null;
+  if (mtimeMs !== null && now !== null) {
+    const raw = now - mtimeMs / 1000;
+    // Stamped more than the window AHEAD of the clock: skew or junk. Clamping
+    // its age to zero rendered it live until real time caught up. No honest
+    // age (S144-T-1923, the inbox_status S144-T-964 rule).
+    ageS = raw < -2 * probeS ? null : Math.max(0, raw);
+  }
 
   const quota = parseState(o.text);
-  if (quota === null) return { kind: "nosignal", ageS };
-  if (ageS === null || ageS > 2 * probeS) return { kind: "nosignal", ageS };
+  if (quota === null || ageS === null || ageS > 2 * probeS) return { kind: "nosignal", ageS };
 
   const roles = Array.isArray(o.roles) ? o.roles.filter(isObject) : [];
   const claimed = new Set();
@@ -176,6 +219,26 @@ function pct(v) {
 }
 
 /**
+ * One descriptor reading re-checked field by field, or null. accountsFor
+ * already builds it this way; a hand-made descriptor must not paint
+ * "undefined", "NaN" or an identifier, nor throw (S144-T-1929).
+ */
+function cleanReading(r) {
+  if (!isObject(r)) return null;
+  const span = (v) => {
+    const s = finiteOrNull(v);
+    return s === null || s < 0 ? null : s;
+  };
+  return {
+    fiveHPct: pctOrNull(r.fiveHPct),
+    fiveHResetS: span(r.fiveHResetS),
+    sevenDPct: pctOrNull(r.sevenDPct),
+    sevenDResetS: span(r.sevenDResetS),
+    status: cleanStatus(r.status),
+  };
+}
+
+/**
  * accountsLines(descriptor) -> { nosignal, lines: [ { text, alarm } ] }
  *
  * A non-"allowed" status is alarm-styled. A null status beside real numbers
@@ -191,11 +254,11 @@ function accountsLines(desc) {
       lines: [{ text: "Accounts: no signal [" + formatDuration(d.ageS, "floor") + "]", alarm: true }],
     };
   }
-  const labels = d.accounts.map((acc, i) => (acc && acc.role) || "Account " + (i + 1));
+  const labels = d.accounts.map((acc, i) => (isObject(acc) && cleanRole(acc.role)) || "Account " + (i + 1));
   const width = labels.reduce((w, l) => Math.max(w, l.length), LABEL_WIDTH);
   const lines = d.accounts.map((acc, i) => {
     const head = labels[i].padEnd(width) + "  ";
-    const r = acc && isObject(acc.reading) ? acc.reading : null;
+    const r = isObject(acc) ? cleanReading(acc.reading) : null;
     if (r === null) return { text: head + NO_DATA, alarm: false };
     const status = r.status === null ? UNKNOWN : r.status;
     return {
@@ -211,6 +274,7 @@ function accountsLines(desc) {
 
 module.exports = {
   DEFAULT_PROBE_S,
+  MAX_PROBE_S,
   NO_DATA,
   formatDuration,
   parseState,
