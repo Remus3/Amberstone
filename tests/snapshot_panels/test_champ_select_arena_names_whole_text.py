@@ -44,8 +44,16 @@ _FIXTURE = (Path(__file__).resolve().parents[2]
             / "web" / "data" / "ui_mock" / "champ_select_arena.json")
 
 
+_LOCKED: set[int] = set()
+
+
 def _cell(cid, cell_id, locked=False):
-    return {"cellId": cell_id, "championId": cid, "completed": locked}
+    # S144-U-475: a sub-team cell is what lcu/champ_select_shape.py
+    # arena_teams sends ({cellId, championId} only); its lock lives in the
+    # my_team / their_team row with the same cellId (_long_fixture).
+    if locked:
+        _LOCKED.add(cell_id)
+    return {"cellId": cell_id, "championId": cid}
 
 
 # Enemy sub-teams of the longest DDragon champion names; three are locked
@@ -111,14 +119,35 @@ _READ = """() => {
     duo: [...sec.querySelectorAll('.csv-duo-row .csv-duo-cell-name')]
       .map((n) => name(n, '.csv-duo-cell')),
     pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+    listBottom: box(document.getElementById('csv-enemies-list')).bottom,
+    vh: window.innerHeight,
   };
 }"""
 
 
 def _long_fixture():
     doc = json.loads(_FIXTURE.read_text(encoding="utf-8"))
-    doc["champ_select"]["arena_teams"] = _LONG_TEAMS
+    cs = doc["champ_select"]
+    cs["arena_teams"] = _LONG_TEAMS
+    # Each team row names its cell's champion, with the shaper's lock /
+    # hover keys (_team_picks: champion_locked 0 until the pick locks).
+    rows = {p["cellId"]: p for p in cs["my_team"] + cs["their_team"]}
+    for t in _LONG_TEAMS:
+        for c in t["cells"]:
+            p, cid = rows[c["cellId"]], c["championId"]
+            locked = c["cellId"] in _LOCKED
+            p["championId"] = cid
+            p["champion_locked"] = cid if locked else 0
+            p["champion_pick_intent"] = 0 if locked else cid
     return json.dumps(doc)
+
+
+def _served_locked_enemies():
+    cs = json.loads(_FIXTURE.read_text(encoding="utf-8"))["champ_select"]
+    rows = {p["cellId"]: p for p in cs["my_team"] + cs["their_team"]}
+    return sum(1 for t in cs["arena_teams"] if not t["is_me"]
+               for c in t["cells"]
+               if rows[c["cellId"]]["champion_locked"] == c["championId"])
 
 
 def _measure(mock_server, pw_browser, vp, state):
@@ -206,8 +235,13 @@ def test_arena_cell_name_takes_the_flexible_track(
         else:
             assert m["top"] >= -0.5, (vp, state, n)
         assert m["inR"] >= -0.5 and m["inB"] >= -0.5, (vp, state, n)
+    # S144-U-475: the served fixture's ten enemy picks are all locked in
+    # their their_team rows, so all ten draw the mark (0 before, when the
+    # lock was read from a `completed` key the shaper never sends there).
     marks = sum(1 for n in got["enemies"] if n["mark"])
-    assert marks == (3 if state == "long" else 0), got["enemies"]
+    want = 3 if state == "long" else _served_locked_enemies()
+    assert want == (3 if state == "long" else 10), want
+    assert marks == want, got["enemies"]
 
 
 @pytest.mark.parametrize("state", ["served", "long"])
@@ -217,7 +251,11 @@ def test_arena_cell_stays_dense(measured, mock_server, pw_browser, vp, state):
     # lines. Two lines fit beside the 32 px icon, so a sub-team row with no
     # dropped lock mark keeps its 42 px cells, as before; a row where a
     # locked cell's mark drops under its name grows by that one mark line
-    # (the row's cells share one height).
+    # (the row's cells share one height). S144-U-475: the served fixture's
+    # ten locked enemy picks now draw their marks, which drop under the
+    # name at 1366 / 1280 / 380 (one at 1920); the per-row cap above holds
+    # them, and at the 1920x920 baseline the whole enemy column still ends
+    # inside the viewport (measured 578 of 920 px).
     got = _get(measured, mock_server, pw_browser, vp, state)
     dropped = {n["team"] for n in got["enemies"]
                if n["mark"] and not n["mark"]["sameLine"]}
@@ -226,5 +264,5 @@ def test_arena_cell_stays_dense(measured, mock_server, pw_browser, vp, state):
         assert n["lines"] <= 2, (vp, state, n)
         cap = 42.5 + (20 if n["team"] in dropped else 0)
         assert n["cellH"] <= cap, (vp, state, n)
-    if state == "served":
-        assert not dropped, got["enemies"]
+    if vp == (1920, 920):
+        assert got["listBottom"] <= got["vh"], (state, got["listBottom"])

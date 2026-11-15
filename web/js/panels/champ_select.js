@@ -637,6 +637,33 @@ function _csvCellIntent(p) {
   if (!p || typeof p !== "object") return 0;
   return _csvPosInt(p.champion_pick_intent) || _csvPosInt(p.championPickIntent);
 }
+// S144-U-475: an Arena sub-team cell (cs.arena_teams[].cells, which
+// lcu/champ_select_shape.py arena_teams sends as {cellId, championId}
+// only) carries no lock key, so its lock is read from the my_team /
+// their_team row with the same integer cellId, and only when that row
+// names the same champion (a row locked on another champion is not this
+// cell's lock). The cell's own keys still win, so a payload that sends
+// champion_locked or the legacy completed per cell reads directly.
+function _csvArenaRowsByCell(cs) {
+  const rows = new Map();
+  [cs && cs.my_team, cs && cs.their_team].forEach((team) => {
+    (Array.isArray(team) ? team : []).forEach((p) => {
+      if (p && typeof p === "object" && Number.isInteger(p.cellId)
+          && !rows.has(p.cellId)) {
+        rows.set(p.cellId, p);
+      }
+    });
+  });
+  return rows;
+}
+function _csvArenaCellLocked(c, rows) {
+  if (!c || typeof c !== "object") return false;
+  if (_csvCellLocked(c)) return true;
+  const cid = _csvPosInt(c.championId);
+  if (!cid || !Number.isInteger(c.cellId) || !rows) return false;
+  const p = rows.get(c.cellId);
+  return !!p && _csvCellLocked(p) && _csvPosInt(p.championId) === cid;
+}
 // The operator's summoner-spell pair: the shaper's own my_summoners, else
 // the operator's cell summoners, else the legacy spell1Id / spell2Id.
 function _csvMySummoners(cs, myCell) {
@@ -4063,6 +4090,7 @@ function _csvArenaPaneHtml(cs, myCid, myName) {
   // teammates (was a single "partner" when Arena was 8x2).
   const partners = cells.filter((c) => c && c !== me).slice(0, 2);
   while (partners.length < 2) partners.push(null);
+  const rows = _csvArenaRowsByCell(cs);
   // Every interpolated LCU / augment field is escaped (CodeQL js/xss).
   const cellHtml = (c, isMe) => {
     if (!c || !c.championId) {
@@ -4077,7 +4105,7 @@ function _csvArenaPaneHtml(cs, myCid, myName) {
     const img = src
       ? `<img src="${src}" alt="${nm}" onerror="this.style.display='none'">`
       : "?";
-    const lockCls = c.completed ? "locked" : "hovering";
+    const lockCls = _csvArenaCellLocked(c, rows) ? "locked" : "hovering";
     return `<div class="csv-duo-cell ${lockCls}${isMe ? " is-me" : ""}">
       <div class="csv-duo-cell-icon">${img}</div>
       <div class="csv-duo-cell-tag">${isMe ? "ME" : "ALLY"}</div>
@@ -4191,6 +4219,7 @@ function _csvRenderEnemiesArena(cs, timerEndMs) {
   const teams = (cs && Array.isArray(cs.arena_teams)) ? cs.arena_teams : [];
   const others = teams.filter((t) => t && !t.is_me).slice(0, 5);
   while (others.length < 5) others.push(null);
+  const rows = _csvArenaRowsByCell(cs);
   // Team labels + champion names come off the LCU payload: escape them
   // (CodeQL js/xss).
   others.forEach((t, idx) => {
@@ -4221,10 +4250,12 @@ function _csvRenderEnemiesArena(cs, timerEndMs) {
       // beside the icon, name first, so the name takes the cell's free
       // width and the mark drops under it when both do not fit (it held
       // the 1fr track before, empty or not, and the name was cut).
-      const lockHtml = c.completed
+      // S144-U-475: the lock comes from the team row with this cellId.
+      const locked = _csvArenaCellLocked(c, rows);
+      const lockHtml = locked
         ? '<div class="csv-arena-cell-mark"><span class="csv-arena-cell-lock">[lock]</span></div>'
         : "";
-      const stateCls = c.completed ? "locked" : "hovering";
+      const stateCls = locked ? "locked" : "hovering";
       return `<div class="csv-arena-cell ${stateCls}">
         <div class="csv-arena-cell-icon">${img}</div>
         <div class="csv-arena-cell-body">
