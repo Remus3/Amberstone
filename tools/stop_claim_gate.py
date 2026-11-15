@@ -6256,6 +6256,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     later = _LATER_ASSIGN.get()
     held = _HELD_WORDS.get()
     wrapped = _WRAPPED_HELD.get()
+    assign_head = _ASSIGN_HEAD.get()
     brace = _BRACE_KEEP.get()
     flags = _SEED_FLAGS.get()
     amp = _CALL_AMP.get()
@@ -6287,6 +6288,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            later if isinstance(later, bool) else "recording",
            held if isinstance(held, bool) else "recording",
            wrapped if isinstance(wrapped, bool) else "recording",
+           assign_head,
            brace if isinstance(brace, bool) else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
@@ -6540,6 +6542,46 @@ def _held_git_start(statement, variables, expanded, printed=False):
 # a command that has one.
 _WRAPPED_HELD = contextvars.ContextVar("stop_claim_gate_wrapped_held",
                                        default=True)
+# S144-Q-304: whether _wrapped_git_starts also reads a git word heading a
+# held statement behind bash `NAME=VALUE` prefix assignments alone, with
+# no wrapper (`C='git -C <rc> commit -n'; a=1 $C`). True reads it; False
+# never (the walk before S144-Q-304). It is read only inside the
+# S144-Q-275 layer, whose recording keeps the answer before it a prefix.
+_ASSIGN_HEAD = contextvars.ContextVar("stop_claim_gate_assign_head",
+                                      default=True)
+
+
+def _assigned_git_head(words, braces=False):
+    """S144-Q-304: True (under _ASSIGN_HEAD) when WORDS, after their
+    keyword heads, open with at least one bash `NAME=VALUE` prefix
+    assignment that _unwrap_lead strips and a git word follows them: bash
+    runs that git command with the assignments in its environment. An
+    assignment-only statement keeps its last word (_unwrap_lead), so it
+    has no git head; `export a=1 $C` opens with export, not an
+    assignment. Every stripped word must be WHOLE (_whole_assign_word):
+    _tokens splits an unquoted `r=$(echo $C)` at its blanks, and the
+    fragment `r=$(echo` is no prefix assignment - its substitution's
+    body is not a command the statement runs (the S144-Q-300 reading
+    `r=_ ...` is the one that reads such a prefix)."""
+    if not _ASSIGN_HEAD.get():
+        return False
+    keyed = _keyword_unwrapped(words, braces)
+    lead = _unwrap_lead(words, braces)
+    stripped = keyed[:len(keyed) - len(lead)]
+    return (bool(lead) and bool(stripped) and _head_name(lead[0]) == "git"
+            and all(_whole_assign_word(word) for word in stripped))
+
+
+def _whole_assign_word(word):
+    """S144-Q-304: False when WORD (a _tokens word, quotes already
+    removed) opens a `$(` or backtick substitution it does not close:
+    more `(` than `)`, or an odd number of backticks. That is the first
+    fragment _tokens splits off an unquoted substitution (`r=$(echo`);
+    a word opening none is whole, so a paren that was quoted or escaped
+    data (`b=')'` reaches here as `b=)`) never rejects it."""
+    if "$(" not in word and "`" not in word:
+        return True
+    return word.count("(") <= word.count(")") and word.count("`") % 2 == 0
 
 
 def _wrapped_git_starts(expanded):
@@ -6551,11 +6593,15 @@ def _wrapped_git_starts(expanded):
     with each one's options, _PREFIX_NO_RUN) decide what runs. A command
     that does not run its arguments (`sudo echo $m`) or runs none
     (`command -v $C`) leaves no git head. Only a command left as a suffix
-    of EXPANDED is read (an `env -S` splice is not, and is "split")."""
+    of EXPANDED is read (an `env -S` splice is not, and is "split").
+    S144-Q-304: a git head behind prefix assignments alone
+    (_assigned_git_head: `C='git -C <rc> commit -n'; a=1 $C`) is read
+    the same way."""
     starts = []
     braced = len(_keyword_readings(expanded)) > 1
     for braces in (False, True) if braced else (False,):
-        if not _wrapped_head(expanded, braces):
+        if not (_wrapped_head(expanded, braces)
+                or _assigned_git_head(expanded, braces)):
             continue
         for escapes, full in _UNWRAP_OPTION_PAIRS:
             command, _moved = _unwrapped(expanded, escapes, full, braces)

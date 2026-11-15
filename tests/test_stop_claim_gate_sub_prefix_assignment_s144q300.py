@@ -61,8 +61,9 @@ NOW_AT_RC = [
 # S144-Q-304 (filed s144 queue cycle 401, a separate root): a held git
 # command at the head of a statement behind ANY prefix assignment is not
 # read (`C='git -C <rc> commit -n'; a=1 $C` -> [] before this row too),
-# so the collapsed reading of these (`r=_ $C`) is not read either. Strict:
-# it flips when S144-Q-304 lands.
+# so the collapsed reading of these (`r=_ $C`) was not read either. They
+# were strict xfails here; S144-Q-304 (_assigned_git_head) flipped them,
+# and tests/test_stop_claim_gate_assigned_held_head_s144q304.py pins it.
 KNOWN_MISS = [
     HELD + "a=1 $C",
     HELD + "r=$(echo a) $C",
@@ -150,10 +151,8 @@ def test_the_old_answer_missed_it(shape, tmp_path):
     assert _old(gate._bypass_hits_rc, shape, caller, rc_common) is False
 
 
-@pytest.mark.xfail(strict=True, reason="S144-Q-304: a held command behind "
-                   "a bare prefix assignment is not read")
 @pytest.mark.parametrize("shape", KNOWN_MISS)
-def test_a_held_head_behind_a_prefix_assignment_is_a_known_miss(
+def test_a_held_head_behind_a_prefix_assignment_counts_since_q304(
         shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
