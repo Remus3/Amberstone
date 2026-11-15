@@ -1,5 +1,5 @@
 {
- "note": "Synthetic Riot Match-V5 timeline for the SR Post Game Review ui_mock (web/data/ui_mock/last_match_sr.json, S144-U-531). Frame timestamps, curve shapes and event times are one recorded queue-420 patch-16.11 game of 1842 s in rewind_history.db, its winning side seated on participants 1-5 and its losing side on 6-10 in the same TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY slots. Each participant's totalGold above the 500 start, minions plus jungle minions and xp are scaled so the last frame lands on the fixture's own goldEarned, creep score and champLevel; level is read off the SR xp table; the last frame is stamped at the fixture's 30:32 game end (the recorded game ran 30:42). Events: the first CHAMPION_KILL only, every ELITE_MONSTER_KILL and BUILDING_KILL, except that the losing side's last tower is dropped and two of the three Void Grubs go to the ally jungler, so the ribbon agrees with the fixture's team rows. No real match id, puuid or Riot ID (RM-906).",
+ "note": "Synthetic Riot Match-V5 timeline for the SR Post Game Review ui_mock (web/data/ui_mock/last_match_sr.json, S144-U-531). Frame timestamps, curve shapes and event times are one recorded queue-420 patch-16.11 game of 1842 s in rewind_history.db, its winning side seated on participants 1-5 and its losing side on 6-10 in the same TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY slots. Each participant's totalGold above the 500 start, minions plus jungle minions and xp are scaled so the last frame lands on the fixture's own goldEarned, creep score and champLevel; level is read off the SR xp table; the last frame is stamped at the fixture's 30:32 game end (the recorded game ran 30:42). Events: the recorded CHAMPION_KILLs, re-seated with their assists and thinned evenly per side (every n/k-th kill in time order) so each side's kills land on the fixture's team kills, 32 / 20 (S144-U-571; per-player splits stay the recorded game's), every ELITE_MONSTER_KILL and BUILDING_KILL, except that the losing side's last tower is dropped and two of the three Void Grubs go to the ally jungler, so the ribbon agrees with the fixture's team rows. No real match id, puuid or Riot ID (RM-906).",
  "metadata": {
   "matchId": "NA1_9003",
   "participants": [
@@ -101,7 +101,33 @@
       "type": "CHAMPION_KILL",
       "timestamp": 188360,
       "killerId": 1,
-      "victimId": 6
+      "victimId": 6,
+      "assistingParticipantIds": []
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 203090,
+      "killerId": 7,
+      "victimId": 1,
+      "assistingParticipantIds": []
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 223999,
+      "killerId": 3,
+      "victimId": 7,
+      "assistingParticipantIds": [
+       2
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 224901,
+      "killerId": 6,
+      "victimId": 2,
+      "assistingParticipantIds": [
+       7
+      ]
      }
     ]
    },
@@ -119,7 +145,15 @@
      "9": {"participantId": 9, "level": 5, "totalGold": 1706, "xp": 2138, "minionsKilled": 30, "jungleMinionsKilled": 0},
      "10": {"participantId": 10, "level": 3, "totalGold": 1254, "xp": 964, "minionsKilled": 1, "jungleMinionsKilled": 0}
     },
-    "events": []
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 255965,
+      "killerId": 6,
+      "victimId": 1,
+      "assistingParticipantIds": []
+     }
+    ]
    },
    {
     "timestamp": 360124,
@@ -135,7 +169,15 @@
      "9": {"participantId": 9, "level": 6, "totalGold": 1903, "xp": 2489, "minionsKilled": 39, "jungleMinionsKilled": 0},
      "10": {"participantId": 10, "level": 4, "totalGold": 1471, "xp": 1344, "minionsKilled": 2, "jungleMinionsKilled": 0}
     },
-    "events": []
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 334504,
+      "killerId": 6,
+      "victimId": 1,
+      "assistingParticipantIds": []
+     }
+    ]
    },
    {
     "timestamp": 420155,
@@ -151,7 +193,33 @@
      "9": {"participantId": 9, "level": 6, "totalGold": 2175, "xp": 2985, "minionsKilled": 52, "jungleMinionsKilled": 0},
      "10": {"participantId": 10, "level": 5, "totalGold": 1633, "xp": 1722, "minionsKilled": 2, "jungleMinionsKilled": 0}
     },
-    "events": []
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 363803,
+      "killerId": 7,
+      "victimId": 3,
+      "assistingParticipantIds": [
+       8
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 367213,
+      "killerId": 3,
+      "victimId": 7,
+      "assistingParticipantIds": [
+       2
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 414450,
+      "killerId": 1,
+      "victimId": 6,
+      "assistingParticipantIds": []
+     }
+    ]
    },
    {
     "timestamp": 480181,
@@ -167,7 +235,27 @@
      "9": {"participantId": 9, "level": 7, "totalGold": 2716, "xp": 3672, "minionsKilled": 63, "jungleMinionsKilled": 0},
      "10": {"participantId": 10, "level": 5, "totalGold": 1888, "xp": 1885, "minionsKilled": 2, "jungleMinionsKilled": 0}
     },
-    "events": []
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 440897,
+      "killerId": 4,
+      "victimId": 10,
+      "assistingParticipantIds": [
+       5
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 444471,
+      "killerId": 9,
+      "victimId": 5,
+      "assistingParticipantIds": [
+       7,
+       10
+      ]
+     }
+    ]
    },
    {
     "timestamp": 540209,
@@ -184,6 +272,15 @@
      "10": {"participantId": 10, "level": 5, "totalGold": 2212, "xp": 2129, "minionsKilled": 2, "jungleMinionsKilled": 0}
     },
     "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 514503,
+      "killerId": 9,
+      "victimId": 2,
+      "assistingParticipantIds": [
+       10
+      ]
+     },
      {
       "type": "ELITE_MONSTER_KILL",
       "timestamp": 534623,
@@ -214,6 +311,13 @@
       "killerId": 2,
       "killerTeamId": 100,
       "monsterType": "HORDE"
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 548159,
+      "killerId": 1,
+      "victimId": 6,
+      "assistingParticipantIds": []
      },
      {
       "type": "ELITE_MONSTER_KILL",
@@ -254,7 +358,44 @@
      "9": {"participantId": 9, "level": 8, "totalGold": 3927, "xp": 4952, "minionsKilled": 89, "jungleMinionsKilled": 0},
      "10": {"participantId": 10, "level": 6, "totalGold": 2822, "xp": 3009, "minionsKilled": 4, "jungleMinionsKilled": 0}
     },
-    "events": []
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 673487,
+      "killerId": 2,
+      "victimId": 9,
+      "assistingParticipantIds": []
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 674189,
+      "killerId": 7,
+      "victimId": 2,
+      "assistingParticipantIds": [
+       9
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 685997,
+      "killerId": 5,
+      "victimId": 7,
+      "assistingParticipantIds": [
+       2,
+       4
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 699169,
+      "killerId": 3,
+      "victimId": 8,
+      "assistingParticipantIds": [
+       4,
+       5
+      ]
+     }
+    ]
    },
    {
     "timestamp": 780288,
@@ -294,6 +435,13 @@
       "killerTeamId": 200,
       "monsterType": "DRAGON",
       "monsterSubType": "FIRE_DRAGON"
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 785399,
+      "killerId": 3,
+      "victimId": 8,
+      "assistingParticipantIds": []
      }
     ]
    },
@@ -311,7 +459,27 @@
      "9": {"participantId": 9, "level": 10, "totalGold": 4779, "xp": 6158, "minionsKilled": 112, "jungleMinionsKilled": 0},
      "10": {"participantId": 10, "level": 7, "totalGold": 3309, "xp": 3668, "minionsKilled": 7, "jungleMinionsKilled": 0}
     },
-    "events": []
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 845097,
+      "killerId": 4,
+      "victimId": 9,
+      "assistingParticipantIds": [
+       2,
+       5
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 847002,
+      "killerId": 7,
+      "victimId": 1,
+      "assistingParticipantIds": [
+       6
+      ]
+     }
+    ]
    },
    {
     "timestamp": 960343,
@@ -327,7 +495,25 @@
      "9": {"participantId": 9, "level": 10, "totalGold": 4952, "xp": 6388, "minionsKilled": 115, "jungleMinionsKilled": 0},
      "10": {"participantId": 10, "level": 8, "totalGold": 3617, "xp": 4679, "minionsKilled": 8, "jungleMinionsKilled": 0}
     },
-    "events": []
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 903165,
+      "killerId": 4,
+      "victimId": 9,
+      "assistingParticipantIds": [
+       2,
+       5
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 947784,
+      "killerId": 1,
+      "victimId": 6,
+      "assistingParticipantIds": []
+     }
+    ]
    },
    {
     "timestamp": 1020365,
@@ -352,6 +538,24 @@
       "buildingType": "TOWER_BUILDING",
       "laneType": "TOP_LANE",
       "towerType": "OUTER_TURRET"
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 986996,
+      "killerId": 4,
+      "victimId": 9,
+      "assistingParticipantIds": [
+       5
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1002461,
+      "killerId": 7,
+      "victimId": 3,
+      "assistingParticipantIds": [
+       8
+      ]
      },
      {
       "type": "BUILDING_KILL",
@@ -385,6 +589,24 @@
       "killerId": 2,
       "killerTeamId": 100,
       "monsterType": "RIFTHERALD"
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1046479,
+      "killerId": 2,
+      "victimId": 7,
+      "assistingParticipantIds": [
+       1
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1072479,
+      "killerId": 3,
+      "victimId": 9,
+      "assistingParticipantIds": [
+       4
+      ]
      }
     ]
    },
@@ -410,6 +632,13 @@
       "killerTeamId": 100,
       "monsterType": "DRAGON",
       "monsterSubType": "WATER_DRAGON"
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1130330,
+      "killerId": 1,
+      "victimId": 6,
+      "assistingParticipantIds": []
      }
     ]
    },
@@ -428,6 +657,13 @@
      "10": {"participantId": 10, "level": 9, "totalGold": 4554, "xp": 5780, "minionsKilled": 10, "jungleMinionsKilled": 0}
     },
     "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1165686,
+      "killerId": 3,
+      "victimId": 10,
+      "assistingParticipantIds": []
+     },
      {
       "type": "BUILDING_KILL",
       "timestamp": 1175547,
@@ -454,6 +690,33 @@
      "10": {"participantId": 10, "level": 10, "totalGold": 4851, "xp": 6173, "minionsKilled": 11, "jungleMinionsKilled": 0}
     },
     "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1236988,
+      "killerId": 7,
+      "victimId": 4,
+      "assistingParticipantIds": [
+       9,
+       10
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1241932,
+      "killerId": 1,
+      "victimId": 8,
+      "assistingParticipantIds": []
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1248565,
+      "killerId": 9,
+      "victimId": 5,
+      "assistingParticipantIds": [
+       7,
+       10
+      ]
+     },
      {
       "type": "BUILDING_KILL",
       "timestamp": 1252974,
@@ -505,7 +768,31 @@
      "9": {"participantId": 9, "level": 13, "totalGold": 7530, "xp": 10716, "minionsKilled": 177, "jungleMinionsKilled": 5},
      "10": {"participantId": 10, "level": 10, "totalGold": 5287, "xp": 6812, "minionsKilled": 13, "jungleMinionsKilled": 0}
     },
-    "events": []
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1344588,
+      "killerId": 4,
+      "victimId": 8,
+      "assistingParticipantIds": []
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1345369,
+      "killerId": 6,
+      "victimId": 4,
+      "assistingParticipantIds": [
+       8
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1363310,
+      "killerId": 2,
+      "victimId": 7,
+      "assistingParticipantIds": []
+     }
+    ]
    },
    {
     "timestamp": 1440539,
@@ -564,7 +851,35 @@
      "9": {"participantId": 9, "level": 13, "totalGold": 8136, "xp": 11288, "minionsKilled": 180, "jungleMinionsKilled": 5},
      "10": {"participantId": 10, "level": 11, "totalGold": 5750, "xp": 7487, "minionsKilled": 16, "jungleMinionsKilled": 0}
     },
-    "events": []
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1462389,
+      "killerId": 1,
+      "victimId": 7,
+      "assistingParticipantIds": [
+       3,
+       4,
+       5
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1462757,
+      "killerId": 9,
+      "victimId": 4,
+      "assistingParticipantIds": [
+       7
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1483369,
+      "killerId": 1,
+      "victimId": 8,
+      "assistingParticipantIds": []
+     }
+    ]
    },
    {
     "timestamp": 1560572,
@@ -580,7 +895,34 @@
      "9": {"participantId": 9, "level": 14, "totalGold": 8782, "xp": 12408, "minionsKilled": 187, "jungleMinionsKilled": 5},
      "10": {"participantId": 10, "level": 11, "totalGold": 5957, "xp": 8138, "minionsKilled": 18, "jungleMinionsKilled": 0}
     },
-    "events": []
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1527906,
+      "killerId": 3,
+      "victimId": 10,
+      "assistingParticipantIds": []
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1532683,
+      "killerId": 9,
+      "victimId": 3,
+      "assistingParticipantIds": [
+       7
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1554493,
+      "killerId": 4,
+      "victimId": 9,
+      "assistingParticipantIds": [
+       1,
+       5
+      ]
+     }
+    ]
    },
    {
     "timestamp": 1620600,
@@ -614,11 +956,49 @@
     },
     "events": [
      {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1620695,
+      "killerId": 7,
+      "victimId": 3,
+      "assistingParticipantIds": []
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1625974,
+      "killerId": 6,
+      "victimId": 4,
+      "assistingParticipantIds": [
+       7,
+       9,
+       10
+      ]
+     },
+     {
       "type": "ELITE_MONSTER_KILL",
       "timestamp": 1629059,
       "killerId": 2,
       "killerTeamId": 100,
       "monsterType": "BARON_NASHOR"
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1629492,
+      "killerId": 9,
+      "victimId": 1,
+      "assistingParticipantIds": [
+       6,
+       7,
+       10
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1631744,
+      "killerId": 2,
+      "victimId": 6,
+      "assistingParticipantIds": [
+       1
+      ]
      },
      {
       "type": "BUILDING_KILL",
@@ -646,6 +1026,34 @@
      "10": {"participantId": 10, "level": 13, "totalGold": 7112, "xp": 10116, "minionsKilled": 28, "jungleMinionsKilled": 0}
     },
     "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1683353,
+      "killerId": 3,
+      "victimId": 10,
+      "assistingParticipantIds": [
+       4,
+       5
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1705198,
+      "killerId": 4,
+      "victimId": 8,
+      "assistingParticipantIds": [
+       3
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1714911,
+      "killerId": 6,
+      "victimId": 3,
+      "assistingParticipantIds": [
+       8
+      ]
+     },
      {
       "type": "BUILDING_KILL",
       "timestamp": 1729859,
@@ -679,6 +1087,35 @@
       "killerTeamId": 100,
       "monsterType": "DRAGON",
       "monsterSubType": "CHEMTECH_DRAGON"
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1766131,
+      "killerId": 2,
+      "victimId": 7,
+      "assistingParticipantIds": [
+       4,
+       5
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1772539,
+      "killerId": 4,
+      "victimId": 9,
+      "assistingParticipantIds": [
+       2,
+       5
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1796860,
+      "killerId": 1,
+      "victimId": 10,
+      "assistingParticipantIds": [
+       5
+      ]
      }
     ]
    },
@@ -722,6 +1159,25 @@
       "buildingType": "TOWER_BUILDING",
       "laneType": "MID_LANE",
       "towerType": "NEXUS_TURRET"
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1823234,
+      "killerId": 7,
+      "victimId": 2,
+      "assistingParticipantIds": [
+       8
+      ]
+     },
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 1824670,
+      "killerId": 3,
+      "victimId": 7,
+      "assistingParticipantIds": [
+       1,
+       4
+      ]
      },
      {
       "type": "BUILDING_KILL",
