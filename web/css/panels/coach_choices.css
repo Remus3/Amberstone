@@ -163,6 +163,12 @@
   transform: translateY(0);
 }
 
+/* The pick did not reach the decision log (coach_choices.js _ackBubble):
+   same bubble, the bad-signal token instead of the good one. */
+.rc-ack-bubble.rc-ack-fail {
+  background: var(--signal-bad);
+}
+
 .rc-band {
   display: inline-flex;
   align-items: center;

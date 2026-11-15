@@ -13,10 +13,20 @@
 // - source-tag pill (synth / archetype_sim / winrate_hist / etc)
 // On click OR Alt+1/Alt+2/Alt+3 hotkey: POST /api/coach-choice with the
 // selection + a tiny game context snapshot, log-only on the server; chip
-// visually marks selected with a green ring + brief "ACK" toast.
+// visually marks selected with a green ring + a brief "PICKED" toast once
+// the server took it. A pick the server did not take (non-2xx, network
+// error, no answer within POST_TIMEOUT_MS) shows "NOT SAVED" instead and
+// drops the selection, so the same key can be sent again.
 //
 // When state.coach.choices is empty or absent, the mount is hidden + no
 // DOM is generated. The hotkey handler is a NO-OP when no chips exist.
+//
+// Input shape (s144 true-audit): this render runs inside main.js's
+// envelope handler ahead of renderLead / renderCallouts / renderItemBuild,
+// so it must never throw. Entries that are not plain objects are skipped,
+// every field is coerced to display text (_text), at most MAX_CHIPS chips
+// paint (the A/B/C <-> Alt+1/2/3 map), and a key already painted is
+// skipped (first wins) so one hotkey can never name two chips.
 
 import { stripCoachTags } from '../lib/helpers.js';
 
@@ -31,10 +41,62 @@ let _lastSig = "";
 let _lastSelectedKey = null;
 let _latestState = null;
 let _chipByKey = {};
+// Bumped on every activation and repaint, so a late POST failure can tell
+// whether its pick is still the current one before it drops the selection.
+let _pickSeq = 0;
 
+// core/coach_choices.py _MAX_CHOICES; also the A/B/C <-> Alt+1/2/3 range.
+const MAX_CHIPS = 3;
+
+// A POST with no answer by then counts as not saved (the route only appends
+// one log line, so a healthy answer is milliseconds).
+const POST_TIMEOUT_MS = 5000;
+
+// dashboard/routes_coach_choice.py _MAX_CTX_STR / _MAX_CTX_NUM: the bounds
+// the route keeps of game_context, so the client never sends more.
+const CTX_STR_MAX = 40;
+const CTX_NUM_MAX = 1000000;
+
+// A choice field as display text: a string as-is, a finite number as its
+// decimal text, anything else (null, object, array, boolean, NaN) as "".
+function _text(v) {
+  if (typeof v === "string") return v;
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  return "";
+}
+
+// The renderable chips: plain-object entries only, at most MAX_CHIPS, one
+// per chip key (first wins), every field as display text. Idempotent, so a
+// normalized list normalizes to itself.
+function _normalizeChoices(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const c of raw) {
+    if (out.length >= MAX_CHIPS) break;
+    if (!c || typeof c !== "object" || Array.isArray(c)) continue;
+    const key = (_text(c.key) || "?").slice(0, 1).toUpperCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key,
+      label: _text(c.label),
+      expected_outcome: _text(c.expected_outcome),
+      confidence: _text(c.confidence),
+      source_tag: _text(c.source_tag),
+      trigger: _text(c.trigger),
+      rebranch_when: _text(c.rebranch_when),
+      rebranch_to: _text(c.rebranch_to),
+    });
+  }
+  return out;
+}
+
+// The repaint key: every painted field (expected_outcome is the chip
+// tooltip), JSON-encoded so no field text can impersonate a delimiter.
 function _chipsSignature(choices) {
-  if (!Array.isArray(choices) || choices.length === 0) return "";
-  return choices.map((c) => `${c.key}:${c.label}:${c.confidence}:${c.source_tag || ""}:${c.trigger || ""}:${c.rebranch_when || ""}:${c.rebranch_to || ""}`).join("|");
+  const list = _normalizeChoices(choices);
+  return list.length === 0 ? "" : JSON.stringify(list);
 }
 
 function _bandDots(band) {
@@ -68,17 +130,19 @@ function _esc(s) {
     .replace(/"/g, "&quot;");
 }
 
-function _chipHtml(c) {
-  const k = (c.key || "?").slice(0, 1).toUpperCase();
+function _chipHtml(raw) {
+  const c = _normalizeChoices([raw])[0];
+  if (!c) return "";
+  const k = c.key;
   // Strip the coach bracket-timer tags BEFORE the length slice (these raw
   // fields bypass safe(), so they would otherwise render literal [t]..[/t]).
-  const label = stripCoachTags(c.label || "").slice(0, 80);
-  const outcome = stripCoachTags(c.expected_outcome || "").slice(0, 160);
-  const src = (c.source_tag || "").slice(0, 32);
-  const trigger = stripCoachTags(c.trigger || "").slice(0, 120);
-  const rebranchWhen = stripCoachTags(c.rebranch_when || "").slice(0, 120);
-  const rebranchTo = (c.rebranch_to || "").slice(0, 1).toUpperCase();
-  const confidence = String(c.confidence == null ? "" : c.confidence);
+  const label = stripCoachTags(c.label).slice(0, 80);
+  const outcome = stripCoachTags(c.expected_outcome).slice(0, 160);
+  const src = c.source_tag.slice(0, 32);
+  const trigger = stripCoachTags(c.trigger).slice(0, 120);
+  const rebranchWhen = stripCoachTags(c.rebranch_when).slice(0, 120);
+  const rebranchTo = c.rebranch_to.slice(0, 1).toUpperCase();
+  const confidence = c.confidence;
   const srcPill = src ? `<span class="rc-src">${_esc(src)}</span>` : "";
   const digit = _KEY_TO_DIGIT[k] || "";
   const hotkeyPill = digit
@@ -110,20 +174,63 @@ function _chipHtml(c) {
     </button>`;
 }
 
+// The first usable value, in source-priority order: a non-empty string
+// capped at CTX_STR_MAX, or a finite number in (0, CTX_NUM_MAX]. The || chain
+// this replaces skipped "" and 0 the same way, but passed objects, NaN,
+// Infinity, negatives and megabyte strings straight into the POST body.
+function _ctxStr(...vals) {
+  for (const v of vals) {
+    if (typeof v === "string" && v) return v.slice(0, CTX_STR_MAX);
+  }
+  return "";
+}
+
+function _ctxNum(...vals) {
+  for (const v of vals) {
+    if (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= CTX_NUM_MAX) return v;
+  }
+  return 0;
+}
+
+function _obj(v) {
+  return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+}
+
 function _gameContextSnapshot(state) {
-  const coach = (state && state.coach) || {};
-  const lc = (state && state.liveclient) || {};
+  const s = _obj(state);
+  const coach = _obj(s.coach);
+  const lc = _obj(s.liveclient);
   return {
-    mode_key:     state ? state.mode_key : "",
-    champion:     coach.champion || lc.champion || "",
-    level:        lc.level || coach.level || 0,
-    game_time_s:  lc.game_time_s || coach.game_time_s || 0,
-    kda:          coach.kda || lc.kda || "",
-    cs:           coach.cs || lc.cs || 0,
+    mode_key:     _ctxStr(s.mode_key),
+    champion:     _ctxStr(coach.champion, lc.champion),
+    level:        _ctxNum(lc.level, coach.level),
+    game_time_s:  _ctxNum(lc.game_time_s, coach.game_time_s),
+    kda:          _ctxStr(coach.kda, lc.kda),
+    cs:           _ctxNum(coach.cs, lc.cs),
   };
 }
 
-async function _postSelection(chip, state) {
+// The stored dashboard token, "" when there is none or storage is off
+// (a sandboxed or storage-disabled page throws on the localStorage read;
+// that must cost the header, never the POST - the shell injects it anyway).
+function _storedToken(name) {
+  try {
+    const ls = globalThis.localStorage;
+    const v = ls && typeof ls.getItem === "function" ? ls.getItem(name) : null;
+    return typeof v === "string" ? v : "";
+  } catch (_e) {
+    return "";
+  }
+}
+
+/**
+ * POST one pick to /api/coach-choice.
+ *
+ * @returns {Promise<boolean>} true only when the server answered 2xx; a
+ *   non-2xx, a network error or no answer within timeoutMs is false (and
+ *   logged to the console), never a throw.
+ */
+async function _postSelection(chip, state, timeoutMs = POST_TIMEOUT_MS) {
   const body = {
     choice_key:    chip.dataset.key,
     choice_label:  chip.dataset.label,
@@ -131,38 +238,68 @@ async function _postSelection(chip, state) {
     source_tag:    chip.dataset.source,
     game_context:  _gameContextSnapshot(state),
   };
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
   try {
     // PKG-6 WA7: a control endpoint behind the RC_DASH_TOKEN gate - send the
     // token like every other gated caller (the shell also injects it).
+    const token = _storedToken("rc_dash_token");
     const r = await fetch("/api/coach-choice", {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...(localStorage.getItem("rc_dash_token") ? {"X-RC-Token": localStorage.getItem("rc_dash_token")} : {}) },
+      headers: { "Content-Type": "application/json", ...(token ? { "X-RC-Token": token } : {}) },
       body: JSON.stringify(body),
+      ...(ctl ? { signal: ctl.signal } : {}),
     });
-    if (!r.ok) {
-      console.warn("coach-choice POST failed:", r.status);
+    if (!r || !r.ok) {
+      console.warn("coach-choice POST failed:", r ? r.status : "no response");
+      return false;
     }
+    return true;
   } catch (e) {
     console.warn("coach-choice POST error:", e);
+    return false;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
   }
+}
+
+function _markSelected(mount) {
+  if (!mount || typeof mount.querySelectorAll !== "function") return;
+  mount.querySelectorAll(".rc-chip").forEach((c) => c.classList.toggle(
+    "rc-selected", c.dataset.key === _lastSelectedKey));
+}
+
+// Brief bubble over the chip so a hotkey-driven pick (no mouse cursor near
+// the chip) still shows whether the choice was logged.
+function _ackBubble(chip, saved) {
+  if (typeof document === "undefined" || !chip || typeof chip.appendChild !== "function") return;
+  const bubble = document.createElement("span");
+  bubble.className = saved ? "rc-ack-bubble" : "rc-ack-bubble rc-ack-fail";
+  bubble.textContent = saved ? "PICKED" : "NOT SAVED";
+  chip.appendChild(bubble);
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => bubble.classList.add("show"));
+  } else {
+    bubble.classList.add("show");
+  }
+  setTimeout(() => bubble.remove(), 900);
 }
 
 function _activateChip(mount, chip, state) {
   if (!chip) return;
-  if (_lastSelectedKey === chip.dataset.key) return;
-  _lastSelectedKey = chip.dataset.key;
-  mount.querySelectorAll(".rc-chip").forEach((c) => c.classList.toggle(
-    "rc-selected", c.dataset.key === _lastSelectedKey));
-  _postSelection(chip, state).then(() => {
-    // ACK toast: brief "PICKED" bubble over the chip so a hotkey-driven
-    // selection (no mouse cursor near the chip) still has visible
-    // feedback that the choice was logged.
-    const bubble = document.createElement("span");
-    bubble.className = "rc-ack-bubble";
-    bubble.textContent = "PICKED";
-    chip.appendChild(bubble);
-    requestAnimationFrame(() => bubble.classList.add("show"));
-    setTimeout(() => bubble.remove(), 900);
+  const key = chip.dataset.key;
+  if (_lastSelectedKey === key) return;
+  _lastSelectedKey = key;
+  const seq = ++_pickSeq;
+  _markSelected(mount);
+  _postSelection(chip, state).then((saved) => {
+    // Not logged: drop the selection so the same key can be sent again -
+    // unless a newer pick (or a repaint) has superseded this one.
+    if (!saved && seq === _pickSeq && _lastSelectedKey === key) {
+      _lastSelectedKey = null;
+      _markSelected(mount);
+    }
+    _ackBubble(chip, saved);
   }).catch(() => {});
 }
 
@@ -208,9 +345,8 @@ export function renderCoachChoices(state) {
   // keeps visible. Coercing to [] here reuses the existing clear-and-hide
   // branch below rather than adding a second teardown path. The server has
   // already blanked coach.choices; this catches a replayed cached tick.
-  const choices = (directivesAllowed(state) && Array.isArray(coach.choices))
-    ? coach.choices
-    : [];
+  const choices = _normalizeChoices(
+    (directivesAllowed(state) && Array.isArray(coach.choices)) ? coach.choices : []);
   const sig = _chipsSignature(choices);
   if (choices.length === 0) {
     if (_lastSig !== "") {
@@ -218,6 +354,7 @@ export function renderCoachChoices(state) {
       mount.hidden = true;
       _lastSig = "";
       _lastSelectedKey = null;
+      _pickSeq += 1;
       _chipByKey = {};
     }
     return;
@@ -225,6 +362,7 @@ export function renderCoachChoices(state) {
   if (sig === _lastSig) return;
   _lastSig = sig;
   _lastSelectedKey = null;
+  _pickSeq += 1;
   mount.hidden = false;
   mount.innerHTML = choices.map(_chipHtml).join("");
   _chipByKey = {};
@@ -236,6 +374,12 @@ export function renderCoachChoices(state) {
 
 // Test seam.
 export const _internals = {
+  _text,
+  _normalizeChoices,
+  _postSelection,
+  _storedToken,
+  POST_TIMEOUT_MS,
+  MAX_CHIPS,
   _chipsSignature,
   _bandDots,
   _chipHtml,
