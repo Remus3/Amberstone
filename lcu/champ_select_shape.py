@@ -124,6 +124,29 @@ def _as_int(value, default: int) -> int:
         return default
 
 
+def _is_local(cell_id, local_cell) -> bool:
+    """True when ``cell_id`` names the local player's cell.
+
+    Both sides go through ``_as_int`` (s144 true-audit F3 / F4: the bare
+    ``int()`` this replaced raised OverflowError on an Infinity cell, which
+    cost the whole payload, and read a bool True as cell 1). A negative local
+    cell is the "no local player" sentinel - ``shape_champ_select`` defaults
+    an absent ``localPlayerCellId`` to -1 - and matches NOTHING, as
+    ``arena_teams`` already rules with its ``local_cell >= 0`` gate (F7: a
+    cell -1 row was adopted as the player's own pick, lock state and "You").
+    """
+    local = _as_int(local_cell, -1)
+    if local < 0:
+        return False
+    return _as_int(cell_id, None) == local
+
+
+def _spells(p: dict) -> list[int]:
+    """``[spell1Id, spell2Id]`` coerced, 0 when unset (F6: a present-null or
+    string-typed spell id was forwarded raw)."""
+    return [_as_int(p.get("spell1Id"), 0), _as_int(p.get("spell2Id"), 0)]
+
+
 def active_round(sess: dict) -> dict | None:
     """Derive the active pick/ban round from ``session.actions``.
 
@@ -250,11 +273,8 @@ def _obfuscated_name(index: int, cell_id, local_cell) -> str:
     surfaces are exempt and are unaffected by this helper.
     See docs/OVERLAY_COMPLIANCE_PLAN.md.
     """
-    try:
-        if local_cell is not None and cell_id is not None and int(cell_id) == int(local_cell):
-            return "You"
-    except (TypeError, ValueError):
-        pass
+    if _is_local(cell_id, local_cell):
+        return "You"
     return f"Ally {index + 1}"
 
 
@@ -314,8 +334,7 @@ def _team_picks(team_arr, local_cell=None) -> list[dict]:
             # s166 Phase 3 step 4: per-player summoner-spell ids
             # so the Loading view can render the D/F icons next
             # to each summoner. 0/0 when not yet picked.
-            "summoners":   [p.get("spell1Id", 0),
-                            p.get("spell2Id", 0)],
+            "summoners":   _spells(p),
         })
     return out
 
@@ -336,15 +355,7 @@ def _local_pick_completed(sess: dict, local_cell) -> bool:
                 continue
             if action.get("type") != "pick":
                 continue
-            try:
-                actor = int(action.get("actorCellId", -2))
-            except (TypeError, ValueError):
-                continue
-            try:
-                local = int(local_cell) if local_cell is not None else -1
-            except (TypeError, ValueError):
-                local = -1
-            if actor != local:
+            if not _is_local(action.get("actorCellId"), local_cell):
                 continue
             if action.get("completed"):
                 return True
@@ -392,10 +403,16 @@ def shape_champ_select(
     # applied to the agent's lock_pick handler and never to the shaper.
     # Normalize once, then compare like against like.
     local_cell = _as_int(sess.get("localPlayerCellId", -1), -1)
-    my_pick = next((p for p in _as_list(sess.get("myTeam"))
-                    if isinstance(p, dict)
-                    and _as_int(p.get("cellId"), -2) == local_cell), None)
-    queue_id = _q.get("id", 0) or 0
+    my_pick = _as_dict(next((p for p in _as_list(sess.get("myTeam"))
+                             if isinstance(p, dict)
+                             and _is_local(p.get("cellId"), local_cell)),
+                            None))
+    # s144 true-audit F1: the queue id goes through _as_int like every other
+    # id here. Read raw, a list / dict id RAISED at the frozenset membership
+    # below, a string "450" read is_aram False and skipped the Arena roster,
+    # and a string "0" is truthy, so the s154 fallback below never ran.
+    # cs_debug.queue_obj above stays RAW on purpose: it records the live shape.
+    queue_id = _as_int(_q.get("id"), 0)
     # 2026-05-09 (s154): /lol-champ-select/v1/session frequently omits
     # gameData during BAN_PICK, leaving queue_id=0. The dashboard's
     # sr_draft gate (is_sr_draft_queue) then evaluates False and the
@@ -404,16 +421,19 @@ def shape_champ_select(
     # carries gameData.queue.id reliably from queue-pop onward.
     if not queue_id:
         gf, _ = request("GET", "/lol-gameflow/v1/session")
-        queue_id = _as_dict(
+        queue_id = _as_int(_as_dict(
             _as_dict(_as_dict(gf).get("gameData")).get("queue")
-        ).get("id", 0) or 0
+        ).get("id"), 0)
 
     # s171 hover fix: my_champion = locked OR hovered. The lock
     # button visibility on the dashboard depends on this - if
     # the operator is hovering Vayne, my_champion should be 67
     # so the lock button activates.
-    _my_locked = (my_pick or {}).get("championId", 0) or 0
-    _my_intent = (my_pick or {}).get("championPickIntent", 0) or 0
+    # s144 true-audit F2: coerced exactly as _team_picks coerces the same
+    # row (RM-313). Read raw, a string "0" lock is truthy, so the ``or``
+    # below kept it and the hovered champion was dropped.
+    _my_locked = _as_int(my_pick.get("championId"), 0)
+    _my_intent = _as_int(my_pick.get("championPickIntent"), 0)
     champ_select = {
         "queue_id":     queue_id,
         "is_aram":      queue_id in ARAM_QUEUE_IDS,
@@ -426,13 +446,15 @@ def shape_champ_select(
         "my_champion_locked":  _my_locked,
         "my_champion_intent":  _my_intent,
         "my_completed": _local_pick_completed(sess, local_cell),
-        "my_summoners": [
-            (my_pick or {}).get("spell1Id", 0),
-            (my_pick or {}).get("spell2Id", 0),
-        ],
-        "bench": [c.get("championId")
-                  for c in _as_list(sess.get("benchChampions"))
-                  if isinstance(c, dict)],
+        "my_summoners": _spells(my_pick),
+        # s144 true-audit F5: coerced; an entry whose id does not coerce is
+        # DROPPED (a null / bool / string id reached champ_select.js, which
+        # keys CHAMPS.byId and its render-dedupe key off these).
+        # cs_debug.bench_len above still counts the raw entries.
+        "bench": [cid for cid in (_as_int(c.get("championId"), None)
+                                  for c in _as_list(sess.get("benchChampions"))
+                                  if isinstance(c, dict))
+                  if cid is not None],
         "phase": _as_dict(sess.get("timer")).get("phase"),
         "my_team":     _team_picks(sess.get("myTeam"), local_cell),
         "their_team":  _team_picks(sess.get("theirTeam"), local_cell),
