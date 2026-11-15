@@ -41,6 +41,25 @@ function _textOf(v) {
   return typeof v === "string" ? v.trim() : "";
 }
 
+// S144-U-521: an ARAM or Arena game has no lane slots whatever the stored
+// mode text says. The store row's mode (ARAM / ARENA) already hides the
+// card; with no mode text the enriched queue, game mode or map does it, so
+// a payload without one never pairs pid +/- 5 on an ARAM or Arena roster
+// (Arena team_id is a 100 / 200 half of the lobby, so its KP would be over
+// half a lobby). Queues: 450 ARAM, 2400 ARAM Mayhem, 1700 / 1710 / 1750
+// Arena; maps: 12 Howling Abyss, 30 Arena.
+const _NO_LANE_QUEUES = Object.freeze([450, 2400, 1700, 1710, 1750]);
+const _NO_LANE_GAME_MODES = Object.freeze(["ARAM", "KIWI", "CHERRY"]);
+const _NO_LANE_MAPS = Object.freeze([12, 30]);
+
+function _noLaneGame(enriched) {
+  const e = enriched || {};
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return _NO_LANE_QUEUES.includes(num(e.queue_id))
+    || _NO_LANE_MAPS.includes(num(e.map_id))
+    || _NO_LANE_GAME_MODES.includes(_textOf(e.game_mode).toUpperCase());
+}
+
 function _isMock() {
   return !!(document.body && document.body.dataset.uiMock === "1");
 }
@@ -229,6 +248,11 @@ export function renderPgrLaneCompare(data) {
         return;
       }
       const enriched = m.enriched || {};
+      if (_noLaneGame(enriched)) {
+        mount.innerHTML = "";
+        mount.hidden = true;
+        return;
+      }
       const roster = enriched.roster || [];
       const me = roster.find((p) => p && p.is_me);
       const opp = _laneOpponent(roster);
@@ -245,9 +269,12 @@ export function renderPgrLaneCompare(data) {
       mount.hidden = true;
     }
   };
-  // Under ?ui_mock=1 the audit capture renders the local fixture so the
-  // panel stands even when the live last-match is ARAM/Arena (no lanes).
-  if (_isMock()) {
+  // Under ?ui_mock=1 the card draws the payload the PGR draws (the
+  // ?mode=<m> fixture), so an ARAM / Arena / Brawl mock hides it and the SR
+  // mock pairs its own roster (S144-U-521). Only a payload with no found
+  // match falls back to the local lane fixture, so the audit capture still
+  // has a card with no mode fixture and no live game.
+  if (_isMock() && !(data && data.found && data.match)) {
     fetch("/data/ui_mock/pgr_lane_compare.json", { cache: "no-store" })
       .then((r) => (r && r.ok ? r.json() : null))
       .then((mock) => draw(mock || data))
@@ -268,4 +295,5 @@ export const __test = {
   _fmtThousands,
   _LANE_MODE_RE,
   _textOf,
+  _noLaneGame,
 };
