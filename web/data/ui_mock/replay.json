@@ -144,16 +144,16 @@
           "timestamp_ms": 300104,
           "minute": 5,
           "entries": [
-            {"participant_id": 1, "level": 5, "total_gold": 4200, "cs": 0, "items": [3742, 3107]},
-            {"participant_id": 2, "level": 5, "total_gold": 4400, "cs": 0, "items": [3094, 1042]}
+            {"participant_id": 1, "level": 5, "total_gold": 4200, "cs": 0, "items": [223742, 223107]},
+            {"participant_id": 2, "level": 5, "total_gold": 4400, "cs": 0, "items": [223094, 223006]}
           ]
         },
         {
           "timestamp_ms": 600215,
           "minute": 10,
           "entries": [
-            {"participant_id": 1, "level": 10, "total_gold": 8400, "cs": 0, "items": [3742, 3107, 3504, 3001]},
-            {"participant_id": 2, "level": 10, "total_gold": 8800, "cs": 0, "items": [3094, 6675, 3046, 1037]}
+            {"participant_id": 1, "level": 10, "total_gold": 8400, "cs": 0, "items": [223742, 223107, 223504, 223158]},
+            {"participant_id": 2, "level": 10, "total_gold": 8800, "cs": 0, "items": [223094, 226675, 223046, 223006]}
           ]
         }
       ],
