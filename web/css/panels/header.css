@@ -3122,6 +3122,7 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 }
 .ub-form-head {
   display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-3);                    /* S144-U-582: title / close gap */
   font-size: var(--fs-xs);                /* was 11px -> 16px              */
   font-weight: 800; letter-spacing: 0.18em;
   text-transform: uppercase; color: var(--label);
@@ -3129,6 +3130,20 @@ body:not([data-view="home"]) #home-overlay { display: none; }
   border-bottom: 1px solid var(--border-soft);
   padding-bottom: var(--space-2);         /* was 5px  -> 8px               */
 }
+/* S144-U-582: the title ("Edit build: <label>", a label up to 120 chars)
+ * is clamped to two lines. Upper case at 0.18em tracking, a cap-length
+ * label wrapped it to about 11 lines (211 px) at 320 and pushed the form
+ * below the fold; the whole label is the Label field right under the head,
+ * and textContent (the accessible name) keeps every character. The close
+ * button keeps its 42 px box. Guard:
+ * tests/snapshot_panels/test_user_builds_editor_title_clamp.py. */
+#ub-form-title {
+  flex: 1 1 auto; min-width: 0;
+  display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.ub-form-head > #ub-form-close { flex: 0 0 auto; }
 .ub-form-grid {
   /* S144-U-196: minmax(0, 1fr), not 1fr - a bare 1fr track's minimum is
    * its field's min-content, so two 264 px inputs held the form at 586 px
