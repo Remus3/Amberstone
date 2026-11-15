@@ -81,3 +81,85 @@ test("teamItemValueDiff null (bar hides) on missing inputs", () => {
   assert.strictEqual(teamItemValueDiff(lc("Me", []), COSTS), null);               // empty roster
   assert.strictEqual(teamItemValueDiff(lc("Ghost", players), COSTS), null);       // team unresolvable
 });
+
+// S144-T-1917 (true-audit): the resolver mirrors core.enemy_aware_stats
+// active_player_team - an EXACT full Riot ID match wins first; a game name
+// shared by players on BOTH teams (different tags) is ambiguous and reads
+// null, never the first row found (that flipped the bar's sign).
+test("_resolveMyTeam: exact Riot ID beats a shared game name on the other team", () => {
+  const players = [
+    { summonerName: "Alpha#EUW", riotId: "Alpha#EUW", riotIdGameName: "Alpha", team: "CHAOS" },
+    { summonerName: "Alpha#NA1", riotId: "Alpha#NA1", riotIdGameName: "Alpha", team: "ORDER" },
+  ];
+  const lcx = { activePlayer: { summonerName: "Alpha#NA1", riotId: "Alpha#NA1", riotIdGameName: "Alpha" }, allPlayers: players };
+  assert.strictEqual(_resolveMyTeam(lcx), "ORDER");
+});
+
+test("_resolveMyTeam: a game-name-only match on both teams is ambiguous (null)", () => {
+  const players = [
+    { riotIdGameName: "Alpha", team: "CHAOS" },
+    { riotIdGameName: "Alpha", team: "ORDER" },
+  ];
+  assert.strictEqual(_resolveMyTeam({ activePlayer: { riotIdGameName: "Alpha#NA1" }, allPlayers: players }), null);
+  // Both matches on ONE team still resolve.
+  const same = [{ riotIdGameName: "Alpha", team: "ORDER" }, { riotIdGameName: "Alpha", team: "ORDER" }];
+  assert.strictEqual(_resolveMyTeam({ activePlayer: { riotIdGameName: "Alpha#NA1" }, allPlayers: same }), "ORDER");
+});
+
+// S144-T-1918: junk shapes from a malformed :2999 envelope read null, never
+// throw out of map_state.renderMinimap (a throw there skips renderZonePill).
+test("_resolveMyTeam / teamItemValueDiff never throw on junk name or roster shapes", () => {
+  const players = [{ summonerName: "Me", team: "ORDER", items: [] }];
+  for (const name of [5, {}, ["Me"], true]) {
+    const lcx = { activePlayer: { summonerName: name }, allPlayers: players };
+    assert.strictEqual(_resolveMyTeam(lcx), null);
+    assert.strictEqual(teamItemValueDiff(lcx, COSTS), null);
+  }
+  for (const roster of [{ a: 1 }, 7, "Me"]) {
+    assert.strictEqual(_resolveMyTeam({ activePlayer: { summonerName: "Me" }, allPlayers: roster }), null);
+  }
+  assert.strictEqual(_resolveMyTeam({ activePlayer: "Me", allPlayers: players }), null);
+  // A roster row whose name is not a string never matches.
+  assert.strictEqual(_resolveMyTeam({ activePlayer: { summonerName: "5" }, allPlayers: [{ summonerName: 5, team: "ORDER" }] }), null);
+});
+
+// S144-T-1919: my team must be a non-empty string, and a row with no known
+// team is neither ally nor enemy (it used to be summed as ENEMY value).
+test("teamItemValueDiff: a row with a blank / missing / non-string team counts for neither side", () => {
+  const players = [
+    { summonerName: "Me", team: "ORDER", items: [{ itemID: 3006 }] },        // ally 1100
+    { summonerName: "Foe", team: "CHAOS", items: [{ itemID: 1055 }] },       // enemy 1200
+    { summonerName: "Ghost1", items: [{ itemID: 3031 }] },                   // no team
+    { summonerName: "Ghost2", team: "", items: [{ itemID: 3031 }] },         // blank team
+    { summonerName: "Ghost3", team: 7, items: [{ itemID: 3031 }] },          // junk team
+  ];
+  assert.strictEqual(teamItemValueDiff(lc("Me", players), COSTS), -100);
+  assert.strictEqual(_resolveMyTeam(lc("Ghost3", players)), null);
+  assert.strictEqual(_resolveMyTeam(lc("Ghost2", players)), null);
+});
+
+// S144-T-1920: a non-finite cost (JSON.parse("1e400") is Infinity) or an
+// overflowing sum never reaches the bar - it painted "NaN" or a fabricated
+// "+10,000" before.
+test("teamItemValueDiff: non-finite costs or sums read null, never NaN / Infinity", () => {
+  const players = [
+    { summonerName: "Me", team: "ORDER", items: [{ itemID: 3031 }] },
+    { summonerName: "Foe", team: "CHAOS", items: [{ itemID: 9999 }] },
+  ];
+  const inf = { ready: true, byId: { "3031": 3400, "9999": JSON.parse("1e400") } };
+  assert.strictEqual(_playerItemValue(players[1], inf), 0);
+  assert.strictEqual(teamItemValueDiff(lc("Me", players), inf), 3400);
+  const nan = { ready: true, byId: { "3031": NaN } };
+  assert.strictEqual(_playerItemValue(players[0], nan), 0);
+  const huge = { ready: true, byId: { "3031": 1.7e308 } };
+  const big = [
+    { summonerName: "Me", team: "ORDER", items: [{ itemID: 3031 }, { itemID: 3031 }] },
+    { summonerName: "Foe", team: "CHAOS", items: [] },
+  ];
+  assert.strictEqual(teamItemValueDiff(lc("Me", big), huge), null);
+  const both = [
+    { summonerName: "Me", team: "ORDER", items: [{ itemID: 3031 }, { itemID: 3031 }] },
+    { summonerName: "Foe", team: "CHAOS", items: [{ itemID: 3031 }, { itemID: 3031 }] },
+  ];
+  assert.strictEqual(teamItemValueDiff(lc("Me", both), huge), null);
+});
