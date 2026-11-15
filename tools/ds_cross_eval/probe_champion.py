@@ -16,14 +16,23 @@ Gate (Gemini-locked 2026-06-16):
 Read-only. No engine change. ASCII only.
 
 Usage: python tools/ds_cross_eval/probe_champion.py <Champion> [--out DIR]
-Writes <out>/data/<canon>.json. Prints the JSON path.
+Writes <out>/data/<canon>.json. Prints the JSON path. Exit 1 with one stderr
+line and NO record written (a prior record is kept) when the probe cannot
+produce real data: a canonical id that is not ASCII letters and digits (it is
+the record's file name), a missing or unreadable rewind DB (opened read-only,
+never created), or any comp-grid cell the DS ranker did not answer (an outage
+must not be recorded as a comp-blind scorer). Every numeric field written is
+a finite number, so the record is strict JSON.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
+import re
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,26 +61,69 @@ GRID = [
 ]
 LEVEL = 13
 
+# A DDragon patch string ("16.12.1"); the DS patch text becomes a path
+# component, so anything else ("../..", a separator) reads as no patch.
+_PATCH_RE = re.compile(r"[0-9]+(?:\.[0-9]+){1,3}")
+# A canonical DDragon champion id ("MonkeyKing", "Kaisa"); it is the record's
+# file name, so a separator, a dot or a drive colon can never reach the path.
+_CANON_RE = re.compile(r"[A-Za-z0-9]+")
+_FALLBACK_PATCH = "16.12.1"
+
+
+class ProbeError(RuntimeError):
+    """The probe cannot produce a real record; main prints it and exits 1."""
+
 
 def _ds_patch() -> str:
     try:
-        return DS_PATCH_FILE.read_text(encoding="utf-8").strip()
-    except Exception:
+        text = DS_PATCH_FILE.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
         return ""
+    return text if _PATCH_RE.fullmatch(text) else ""
 
 
 def _item_names() -> dict:
     patch = _ds_patch()
-    for p in (
-        ROOT / "data" / "meta_build" / "ddragon" / patch / "item.json",
-        ROOT / "data" / "meta_build" / "ddragon" / "16.12.1" / "item.json",
-    ):
+    patches = [p for p in (patch, _FALLBACK_PATCH) if p]
+    for name in dict.fromkeys(patches):
+        p = ROOT / "data" / "meta_build" / "ddragon" / name / "item.json"
         try:
             j = json.loads(p.read_text(encoding="utf-8"))
-            return {k: v.get("name", k) for k, v in j.get("data", {}).items()}
-        except Exception:
+        except (OSError, ValueError, RecursionError):
             continue
+        data = j.get("data") if isinstance(j, dict) else None
+        if not isinstance(data, dict):
+            continue
+        out = {}
+        for k, v in data.items():
+            nm = v.get("name") if isinstance(v, dict) else None
+            out[k] = nm if isinstance(nm, str) else k
+        return out
     return {}
+
+
+def _finite(v) -> float | None:
+    """v as a finite float, or None (bool, NaN, Infinity, a string, junk)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        f = float(v)
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _item_id(v) -> int | None:
+    """A rewind item cell as a positive int, or None (empty, junk text)."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v if v > 0 else None
+    if isinstance(v, float):
+        return int(v) if math.isfinite(v) and v.is_integer() and v > 0 else None
+    if isinstance(v, str) and v.isascii() and v.isdigit():
+        return int(v) or None
+    return None
 
 
 def _resolve_db_name(canon: str, db_names: set) -> str:
@@ -82,14 +134,18 @@ def _resolve_db_name(canon: str, db_names: set) -> str:
 
 
 def _score_field(row: dict) -> float:
+    """The first of the score keys holding a finite number, else 0.0."""
     for k in ("hybrid_delta_pct", "delta", "delta_dps"):
-        if k in row and row[k] is not None:
-            return float(row[k])
+        f = _finite(row.get(k))
+        if f is not None:
+            return f
     return 0.0
 
 
 def _rank_cell(canon: str, archetype: str, mode: str, ad: float, ap: float,
-               prof: dict) -> list:
+               prof: dict) -> tuple[list, str | None]:
+    """One comp-grid cell. Raises ProbeError when the DS ranker gives no
+    ok answer (down, refused, junk), so an outage never reads as data."""
     r = rank_for_primary_archetype(
         canon, archetype, level=LEVEL, item_ids=[], mode=mode,
         target_armor=prof["armor"], target_mr=prof["mr"],
@@ -97,20 +153,29 @@ def _rank_cell(canon: str, archetype: str, mode: str, ad: float, ap: float,
         target_current_hp_pct=1.0,
         enemy_ad_share=ad, enemy_ap_share=ap, top=40,
     )
-    if not r or not r.get("ok"):
-        return [], None
+    if not isinstance(r, dict) or r.get("ok") is not True:
+        raise ProbeError("no DS ranking")
+    ranked = r.get("ranked")
+    rows = [row for row in (ranked if isinstance(ranked, list) else [])
+            if isinstance(row, dict)]
     out = []
-    for i, row in enumerate(r.get("ranked", [])):
+    for i, row in enumerate(rows):
+        gold = row.get("gold")
+        if isinstance(gold, float):
+            gold = _finite(gold)
+        elif isinstance(gold, bool) or not isinstance(gold, int):
+            gold = None
         out.append({
             "rank": i + 1,
             "id": row.get("item_id"),
             "name": row.get("item_name"),
             "score": round(_score_field(row), 4),
-            "d_ehp": round(float(row.get("delta_ehp", 0.0) or 0.0), 1),
-            "d_dps": round(float(row.get("delta_dps", 0.0) or 0.0), 1),
-            "gold": row.get("gold"),
+            "d_ehp": round(_finite(row.get("delta_ehp")) or 0.0, 1),
+            "d_dps": round(_finite(row.get("delta_dps")) or 0.0, 1),
+            "gold": gold,
         })
-    return out, r.get("scorer")
+    scorer = r.get("scorer")
+    return out, scorer if isinstance(scorer, str) else None
 
 
 def _responsiveness(cell_ad: list, cell_ap: list) -> dict:
@@ -118,6 +183,8 @@ def _responsiveness(cell_ad: list, cell_ap: list) -> dict:
 
     Positive shift = item rose as AP share rose (MR-like). If the top mover's
     shift is small the scorer is comp-blind for this champ (the seed concern).
+    With no item ranked in both cells there is no evidence either way, so
+    comp_blind is None, never True.
     """
     rank_ad = {c["name"]: c["rank"] for c in cell_ad}
     rank_ap = {c["name"]: c["rank"] for c in cell_ap}
@@ -133,7 +200,8 @@ def _responsiveness(cell_ad: list, cell_ap: list) -> dict:
         "max_positive_shift": max_shift,
         "top_risers_when_ap": risers,
         "top_fallers_when_ap": list(reversed(fallers)),
-        "comp_blind": max_shift < 3,  # heuristic flag for the judge
+        # heuristic flag for the judge; None = no common item, no evidence
+        "comp_blind": (max_shift < 3) if shifts else None,
     }
 
 
@@ -143,7 +211,8 @@ def _empirical(db: sqlite3.Connection, db_name: str, names: dict) -> dict:
     for smode, gmode in MODE_DB.items():
         modeblk = {}
         for scope in ("self", "all"):
-            where = "p.champion_name=? AND m.game_mode=?"
+            # win is a nullable column: a row with no outcome is no evidence
+            where = "p.champion_name=? AND m.game_mode=? AND p.win IS NOT NULL"
             params = [db_name, gmode]
             if scope == "self":
                 where += " AND p.riot_id_game_name=?"
@@ -168,10 +237,11 @@ def _empirical(db: sqlite3.Connection, db_name: str, names: dict) -> dict:
                 ).fetchall()
                 agg = {}
                 for r in rows:
-                    win = r[6]
+                    win = 1 if r[6] else 0
                     seen = set()
-                    for it in r[:6]:
-                        if it and it not in seen and int(it) > 0:
+                    for cell in r[:6]:
+                        it = _item_id(cell)
+                        if it is not None and it not in seen:
                             seen.add(it)
                             a = agg.setdefault(str(it), [0, 0])
                             a[0] += 1
@@ -202,30 +272,57 @@ def _evidence_tier(emp: dict) -> dict:
     return tiers
 
 
+def _read_rewind(canon: str, names: dict) -> tuple[str, dict]:
+    """(db_name, empirical) from the rewind DB, opened READ-ONLY: a missing
+    DB is never created, and the handle is closed on every path."""
+    uri = DB.resolve().as_uri() + "?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            db_names = {r[0] for r in db.execute(
+                "SELECT DISTINCT champion_name FROM participants")
+                if isinstance(r[0], str)}
+            db_name = _resolve_db_name(canon, db_names)
+            return db_name, _empirical(db, db_name, names)
+    except sqlite3.Error as exc:
+        raise ProbeError(
+            f"rewind DB {DB.name} unreadable ({type(exc).__name__}: {exc})"
+        ) from exc
+
+
 def probe(champion: str) -> dict:
     canon = canonical_champion_id(champion) or champion
-    arch = get_archetype_for(canon) or {}
-    primary = arch.get("primary", "carry")
+    if not isinstance(canon, str) or not _CANON_RE.fullmatch(canon):
+        raise ProbeError(
+            f"champion {ascii(champion)} is not a canonical id (ASCII letters and "
+            "digits only)")
+    arch = get_archetype_for(canon)
+    if not isinstance(arch, dict):
+        arch = {}
+    primary = arch.get("primary") or "carry"
     secondary = arch.get("secondary")
     names = _item_names()
-    db = sqlite3.connect(str(DB))
-    db_names = {r[0] for r in db.execute(
-        "SELECT DISTINCT champion_name FROM participants")}
-    db_name = _resolve_db_name(canon, db_names)
-    emp = _empirical(db, db_name, names)
+    db_name, emp = _read_rewind(canon, names)
     tiers = _evidence_tier(emp)
-    db.close()
 
     # comp grid on PRIMARY archetype, mode-matched to the richer anchor mode
     anchor_mode = "ARAM" if tiers.get("ARAM") != "synthetic" else "SR"
     grid_full = {}
     grid = {}
     scorer_name = None
+    failed = []
     for label, ad, ap, prof in GRID:
-        cell, sc = _rank_cell(canon, primary, anchor_mode, ad, ap, prof)
+        try:
+            cell, sc = _rank_cell(canon, primary, anchor_mode, ad, ap, prof)
+        except ProbeError:
+            failed.append(label)
+            continue
         scorer_name = sc or scorer_name
         grid_full[label] = cell          # full 40-deep (seed: movement at 14-60)
         grid[label] = cell[:12]          # display payload
+    if failed:
+        raise ProbeError(
+            f"{canon}: no DS ranking for grid cell(s) {', '.join(failed)} "
+            f"(archetype {primary}, mode {anchor_mode}); is DS :8860 up?")
 
     # comp axis depends on the scorer. EHP-bearing scorers (tank=ehp,
     # bruiser=hybrid) SHOULD respond to enemy DAMAGE TYPE. DPS/burst scorers
@@ -265,8 +362,11 @@ def probe(champion: str) -> dict:
 def _write_probe(fp: Path, data: dict) -> None:
     """Write one per-champion record atomically (RM-258). Same text as before:
     json.dumps(indent=2), ASCII-escaped, no trailing newline; atomic_write_text
-    encodes the UTF-8 bytes itself, so there is no CRLF on Windows."""
-    polled_json.atomic_write_text(fp, json.dumps(data, indent=2))
+    encodes the UTF-8 bytes itself, so there is no CRLF on Windows.
+    allow_nan=False: a NaN / Infinity raises ValueError before any byte is
+    written, so a record is always strict JSON."""
+    polled_json.atomic_write_text(fp, json.dumps(data, indent=2,
+                                                 allow_nan=False))
 
 
 def main() -> int:
@@ -274,11 +374,20 @@ def main() -> int:
     ap.add_argument("champion")
     ap.add_argument("--out", default=str(ROOT / "ops" / "audit" / "ds_cross_eval"))
     a = ap.parse_args()
-    data = probe(a.champion)
+    try:
+        data = probe(a.champion)
+    except ProbeError as exc:
+        print(f"probe_champion: FAILED: {exc}", file=sys.stderr)
+        return 1
     outdir = Path(a.out) / "data"
-    outdir.mkdir(parents=True, exist_ok=True)
     fp = outdir / (data["champion"] + ".json")
-    _write_probe(fp, data)
+    try:
+        outdir.mkdir(parents=True, exist_ok=True)
+        _write_probe(fp, data)
+    except (OSError, ValueError) as exc:
+        print(f"probe_champion: WRITE FAILED: {type(exc).__name__}: "
+              f"{ascii(str(exc))}", file=sys.stderr)
+        return 1
     print(str(fp))
     return 0
 
