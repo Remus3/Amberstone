@@ -2736,6 +2736,66 @@ def _tokens(text):
             for token in _TOKEN.findall(text)]
 
 
+# S144-Q-316: whether _assigned reads the PowerShell assignments whose
+# operator is glued to ONE side only as their spaced twins (`$F = '-n'`,
+# `$F += 'n'`) are read: `$F= '-n'` (the value is the NEXT word),
+# `$F ='-n'` and `$F +='n'` (the value is glued to the operator); one
+# value word recorded, more than one _UNSET. All measured with
+# powershell.exe 5.1. True reads them; False never (the walk before
+# S144-Q-316, which held "" for `$F= '-n'` and read no assignment in the
+# other two); while _bypass_targets computes the answer before S144-Q-316
+# it holds a list instead: the old reading is kept, and "ps-spaced" is
+# appended when the new one would have applied. The value REPLACES what
+# the walk held before, which can change an old answer, so both readers
+# keep the walk without it: a top-level _has_bypass is the walk without
+# the reading OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix.
+_PS_SPACED_ASSIGN = contextvars.ContextVar("stop_claim_gate_ps_spaced_assign",
+                                           default=True)
+# S144-Q-316: a cheap precheck for a command that may hold such a statement
+# (only a command holding one can read differently under _PS_SPACED_ASSIGN).
+_PS_SPACED_ASSIGN_HINT = re.compile(r"\$(?:env:)?\w+(?:=\s|\s+\+?=[^\s=])",
+                                    re.IGNORECASE)
+
+
+def _ps_spaced_on():
+    """S144-Q-316: True when _PS_SPACED_ASSIGN reads a one-side-glued
+    PowerShell assignment; a recording run notes that it would have."""
+    mode = _PS_SPACED_ASSIGN.get()
+    if mode is True:
+        return True
+    if mode is not False:
+        mode.append("ps-spaced")
+    return False
+
+
+def _ps_spaced_value(words, old):
+    """S144-Q-316: the value _assigned records for a PowerShell statement
+    `$NAME= VALUE...` (its _tokens WORDS, the first `$NAME=`), as
+    _PS_SPACED_ASSIGN says; OLD is the value read before S144-Q-316."""
+    if not _ps_spaced_on():
+        return old
+    return words[1] if len(words) == 2 else _UNSET
+
+
+def _ps_glued_value(statement, words, op):
+    """S144-Q-316: the value of a PowerShell statement `$NAME OPVALUE...`
+    (STATEMENT raw, WORDS its _tokens words with an `export` dropped, OP
+    "=" or "+="): WORDS[1] opens with an UNQUOTED OP glued to a value
+    (`$F ='-n'`); one value word, more than one _UNSET. None when WORDS[1]
+    is no such word (`=` alone is the spaced form; `==` is no operator).
+    Reads no mode contextvar."""
+    if len(words) < 2:
+        return None
+    raw = _TOKEN.findall(statement)
+    raw = raw[len(raw) - len(words):]
+    token = raw[1]
+    if (not token.startswith(op) or len(token) == len(op)
+            or token[len(op)] == "="):
+        return None
+    return words[1][len(op):] if len(words) == 2 else _UNSET
+
+
 def _assigned(statement, variables):
     """Record a statement that only assigns shell variables; True if it did."""
     words = _tokens(statement)
@@ -2747,9 +2807,19 @@ def _assigned(statement, variables):
     if ps and (ps.group(2) is not None or (len(words) >= 2 and words[1] == "=")):
         value = ps.group(2) if ps.group(2) is not None else (
             words[2] if len(words) == 3 else _UNSET)
+        if ps.group(2) == "" and len(words) >= 2:
+            # S144-Q-316: `$F= '-n'`, the value in the next word.
+            value = _ps_spaced_value(words, value)
         variables[ps.group(1).lower()] = _expand(value, variables)
         _held_kind(variables, ps.group(1).lower(), powershell=True)
         return True
+    if ps and ps.group(2) is None:
+        # S144-Q-316: `$F ='-n'`, the value glued to the `=`.
+        glued = _ps_glued_value(statement, words, "=")
+        if glued is not None and _ps_spaced_on():
+            variables[ps.group(1).lower()] = _expand(glued, variables)
+            _held_kind(variables, ps.group(1).lower(), powershell=True)
+            return True
     pairs = [_BASH_ASSIGN.fullmatch(word) for word in words]
     if not all(pairs):
         if _append_reads(statement, words):
@@ -2804,6 +2874,11 @@ def _append_reads(statement, words):
     if ps and len(words) >= 2 and words[1] == "+=":
         value = words[2] if len(words) == 3 else _UNSET
         return [(ps.group(1).lower(), value, True, True)]
+    if ps and ps.group(2) is None:
+        # S144-Q-316: `$F +='n'`, the value glued to the `+=`.
+        glued = _ps_glued_value(statement, words, "+=")
+        if glued is not None and _ps_spaced_on():
+            return [(ps.group(1).lower(), glued, True, True)]
     raw = _TOKEN.findall(statement)
     raw = raw[len(raw) - len(words):]
     found = []
@@ -6803,6 +6878,26 @@ def _has_bypass_unkeyed(command, extra, expand, late):
 
 def _has_bypass_undeclared(command, extra, expand, late):
     """_has_bypass_unkeyed's walk under the _DECLARE_ASSIGN mode in
+    force. S144-Q-316: a COMMAND that may hold a one-side-glued PowerShell
+    assignment (`$F= '-n'`, `$F ='-n'`, `$F +='n'`:
+    _PS_SPACED_ASSIGN_HINT) is first walked with
+    _PS_SPACED_ASSIGN False (the answer before S144-Q-316 exactly), and
+    only when that does not count it, again with it on, so it only
+    adds."""
+    if (_PS_SPACED_ASSIGN.get() is True
+            and _PS_SPACED_ASSIGN_HINT.search(command)):
+        token = _PS_SPACED_ASSIGN.set(False)
+        try:
+            found = _has_bypass_unspaced(command, extra, expand, late)
+        finally:
+            _PS_SPACED_ASSIGN.reset(token)
+        if found:
+            return True
+    return _has_bypass_unspaced(command, extra, expand, late)
+
+
+def _has_bypass_unspaced(command, extra, expand, late):
+    """_has_bypass_undeclared's walk under the _PS_SPACED_ASSIGN mode in
     force."""
     if "+=" in command and _APPEND_ASSIGN.get() is True:
         return _memo_scope(_has_bypass_appended, command, extra, expand,
@@ -6901,6 +6996,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     keyword_assign = _KEYWORD_ASSIGN.get()
     # S144-Q-315: likewise.
     declare_assign = _DECLARE_ASSIGN.get()
+    # S144-Q-316: likewise.
+    ps_spaced = _PS_SPACED_ASSIGN.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            clobber is True,
            glue if isinstance(glue, bool) else "recording",
@@ -6930,6 +7027,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            else "recording",
            declare_assign if isinstance(declare_assign, bool)
            else "recording",
+           ps_spaced if isinstance(ps_spaced, bool) else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
     # S144-Q-266: a hit skips the walk that recorded a cut body, so the
@@ -8608,7 +8706,14 @@ def _bypass_targets(command, cwd):
     with options: _declare_reads) update the value the walk holds
     (_DECLARE_ASSIGN recording: the answer before S144-Q-315 exactly),
     then each target the walk with it places that it does not name yet:
-    `declare C='git -C <rc> commit -n'; $C` -> [<rc>]."""
+    `declare C='git -C <rc> commit -n'; $C` -> [<rc>].
+
+    S144-Q-316: one layer inside that, a PowerShell assignment whose
+    operator is glued to one side only (`$F= '-n'`, `$F ='-n'`, `$F
+    +='n'`) records its value as its spaced twin does (_PS_SPACED_ASSIGN
+    recording: the answer before S144-Q-316 exactly), then each target the walk with it
+    places that it does not name yet: `$F= '-n'; git -C <rc> commit $F`
+    -> [<rc>]."""
     return _memo_scope(_bypass_targets_clobber, _comment_free(command), cwd)
 
 
@@ -8685,11 +8790,11 @@ def _bypass_targets_declare_assign(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-315 there)."""
     if (_DECLARE_ASSIGN.get() is not True or "=" not in command
             or not _DECLARE_ASSIGN_HINT.search(command)):
-        return _bypass_targets_launcher_redirect(command, cwd)
+        return _bypass_targets_ps_spaced(command, cwd)
     seen = []
     token = _DECLARE_ASSIGN.set(seen)
     try:
-        base = _bypass_targets_launcher_redirect(command, cwd)
+        base = _bypass_targets_ps_spaced(command, cwd)
     finally:
         _DECLARE_ASSIGN.reset(token)
     if not seen or None in base:
@@ -8699,6 +8804,33 @@ def _bypass_targets_declare_assign(command, cwd):
     # declare C=true; $C`) would otherwise read as a counted command the
     # walk places nowhere ([None]).
     if not _has_bypass_undeclared(command, True, True, True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_spaced(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_ps_spaced(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-316 there)."""
+    if (_PS_SPACED_ASSIGN.get() is not True
+            or not _PS_SPACED_ASSIGN_HINT.search(command)):
+        return _bypass_targets_launcher_redirect(command, cwd)
+    seen = []
+    token = _PS_SPACED_ASSIGN.set(seen)
+    try:
+        base = _bypass_targets_launcher_redirect(command, cwd)
+    finally:
+        _PS_SPACED_ASSIGN.reset(token)
+    if not seen or None in base:
+        return base
+    # The walk with the reading ALONE must count COMMAND (as for
+    # S144-Q-315): a value that only drops a count would otherwise read
+    # as a counted command the walk places nowhere ([None]).
+    if not _has_bypass_unspaced(command, True, True, True):
         return base
     answer = list(base)
     for target in _bypass_targets_launcher_redirect(command, cwd):
