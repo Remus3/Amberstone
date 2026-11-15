@@ -8,58 +8,102 @@
 // pins/shifts as constraints, refines Defer-Once "re-enters after one full item"
 // timing, excludes silenced items from swap suggestions, and wires the reset
 // control. Entry shape: { shift:int, deferred:bool, keep:bool, silenced:bool }.
+//
+// Keys (s144 true-audit, S144-T-1950..1954): the store has a null prototype
+// and every read is own-property only, so an id spelled "__proto__" or
+// "constructor" is an ordinary key instead of Object.prototype / the Object
+// function. An id is a positive safe integer or a non-blank string; anything
+// else (undefined, null, 0, a boolean, an object) is ignored instead of
+// minting an "undefined" / "null" / "" entry. A row's key is its first valid
+// id of r.id then r.item_id, the same pick as active_match.js _dsIcon
+// (r.id || r.item_id), so the radial and the reorder agree on one key. An
+// entry is read field by field (finite shift, deferred / keep / silenced only
+// when === true), so a hand-written malformed entry cannot corrupt the sort.
 
-export const ITEM_OVERRIDES = {};
+export const ITEM_OVERRIDES = Object.create(null);
 
-function _ent(id) {
-  const k = String(id);
-  if (!ITEM_OVERRIDES[k]) {
-    ITEM_OVERRIDES[k] = { shift: 0, deferred: false, keep: false, silenced: false };
+const _hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+// The store key for an id, or null when the id is not one.
+function _key(id) {
+  if (typeof id === "number") {
+    return Number.isSafeInteger(id) && id > 0 ? String(id) : null;
   }
-  return ITEM_OVERRIDES[k];
+  if (typeof id === "string") return id.trim() ? id : null;
+  return null;
+}
+
+function _rowKey(r) {
+  if (!r || typeof r !== "object") return null;
+  const k = _key(r.id);
+  return k !== null ? k : _key(r.item_id);
+}
+
+function _shiftOf(e) {
+  return e && typeof e.shift === "number" && Number.isFinite(e.shift) ? e.shift : 0;
+}
+
+function _flag(e, name) { return !!e && typeof e === "object" && e[name] === true; }
+
+// The entry for a key, or undefined. Own-property only.
+function _get(k) { return k !== null && _hasOwn(ITEM_OVERRIDES, k) ? ITEM_OVERRIDES[k] : undefined; }
+
+// The entry for an id, created (or repaired from a malformed one) on demand;
+// null when the id is not one.
+function _ent(id) {
+  const k = _key(id);
+  if (k === null) return null;
+  const old = _get(k);
+  const e = {
+    shift: _shiftOf(old), deferred: _flag(old, "deferred"),
+    keep: _flag(old, "keep"), silenced: _flag(old, "silenced"),
+  };
+  ITEM_OVERRIDES[k] = e;
+  return e;
 }
 
 // N - Build-Earlier: shift one slot toward the front (overtakes the nearest
 // neighbor); repeated presses accumulate.
-export function buildEarlier(id) { _ent(id).shift -= 1; }
+export function buildEarlier(id) { const e = _ent(id); if (e) e.shift -= 1; }
 
 // E - Build-Later: shift one slot toward the back.
-export function buildLater(id) { _ent(id).shift += 1; }
+export function buildLater(id) { const e = _ent(id); if (e) e.shift += 1; }
 
 // S - Defer-Once: sink the item to the back of the visible plan. D3 turns this
 // into the "re-enters after exactly one full item completes" timing; client-side
 // it just orders the deferred item last so the next buy is surfaced.
-export function deferItem(id) { _ent(id).deferred = true; }
+export function deferItem(id) { const e = _ent(id); if (e) e.deferred = true; }
 
 // W - Keep: lock the pick (toggle). D3 makes replan stop re-ranking a kept item.
-export function keepItem(id) { const e = _ent(id); e.keep = !e.keep; }
+export function keepItem(id) { const e = _ent(id); if (e) e.keep = !e.keep; }
 
 // Center - Silence: stop suggesting changes to this item (toggle). D3 excludes
 // silenced items from swap suggestions + logs the action.
-export function silenceItem(id) { const e = _ent(id); e.silenced = !e.silenced; }
+export function silenceItem(id) { const e = _ent(id); if (e) e.silenced = !e.silenced; }
 
-export function isKept(id) { const e = ITEM_OVERRIDES[String(id)]; return !!(e && e.keep); }
-export function isSilenced(id) { const e = ITEM_OVERRIDES[String(id)]; return !!(e && e.silenced); }
+export function isKept(id) { return _flag(_get(_key(id)), "keep"); }
+export function isSilenced(id) { return _flag(_get(_key(id)), "silenced"); }
 
 // Clear every override (D3 reset control + the game-end hook).
 export function clearItemOverrides() {
-  for (const k in ITEM_OVERRIDES) delete ITEM_OVERRIDES[k];
+  for (const k of Object.keys(ITEM_OVERRIDES)) delete ITEM_OVERRIDES[k];
 }
 
 // Pure: reorder a rows array by the stored shifts (deferred items sink last),
 // stable on ties so unoverridden plan order is preserved. Each row carries an id
-// at r.id or r.item_id. Returns a NEW array; the input is not mutated.
+// at r.id or r.item_id. Returns a NEW array (also for 0 or 1 rows); the input is
+// not mutated. A non-array is returned as is.
 export function applyItemOverrides(rows) {
-  if (!Array.isArray(rows) || rows.length < 2) return rows;
+  if (!Array.isArray(rows)) return rows;
   const keyed = rows.map((r, i) => {
-    const id = String((r && (r.id != null ? r.id : r.item_id)) || "");
-    const ov = ITEM_OVERRIDES[id] || {};
-    const sh = ov.shift || 0;
+    const ov = _get(_rowKey(r));
+    const sh = _shiftOf(ov);
     // Half-step nudge in the shift direction so a single Build-Earlier (shift -1)
     // sorts STRICTLY ahead of the neighbor it overtakes (an integer shift would
     // tie, and the stable tie-break would leave it in place). Defer sinks last.
+    // Same formula as core/build_planner/replan.py ItemOverrideStore.apply_ordering.
     const nudge = sh < 0 ? -0.5 : (sh > 0 ? 0.5 : 0);
-    const deferBias = ov.deferred ? 1000 : 0;
+    const deferBias = _flag(ov, "deferred") ? 1000 : 0;
     return { r, i, eff: i + sh + nudge + deferBias };
   });
   keyed.sort((a, b) => (a.eff - b.eff) || (a.i - b.i));
@@ -71,10 +115,8 @@ export function applyItemOverrides(rows) {
 // Pure: drops rows whose id is silenced; returns a NEW array, input unmutated.
 // Applied to the LIVE row only - the static META / Ultimate reference rows keep
 // the full canonical order. Un-mute = clearItemOverrides (the reset control).
+// A row with no valid id is never silenced.
 export function filterSilenced(rows) {
   if (!Array.isArray(rows)) return rows;
-  return rows.filter((r) => {
-    const id = String((r && (r.id != null ? r.id : r.item_id)) || "");
-    return !isSilenced(id);
-  });
+  return rows.filter((r) => !_flag(_get(_rowKey(r)), "silenced"));
 }
