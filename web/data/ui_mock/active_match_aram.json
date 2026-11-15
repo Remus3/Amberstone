@@ -1,56 +1,518 @@
 {
   "mock": true,
-  "note": "Active Match ARAM mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #12 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=aram URL flags. ARAM 5v5 shared-vision shape; ctx.mode=aram drives _AM_SHARED_VISION suppression of the dot overlay. Coach payload mirrors data/aram_coaching_data.json shape.",
+  "note": "Active Match ARAM mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #12 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=aram URL flags. ARAM 5v5 shared-vision shape; ctx.mode=aram drives _AM_SHARED_VISION suppression of the dot overlay. Coach payload mirrors data/aram_coaching_data.json shape. The liveclient block is dashboard/_liveclient.py liveclient_summary() output (the derived shape /api/state sends) over a synthetic Live Client envelope that keeps this fixture's champions, items, clock, HP and mana; levels, scores, creep scores and gold are one real ARAM game's at 12:18, no ids copied (S144-U-488); coach.level follows it (13; level 9 is not a real ARAM level at 12:18).",
   "mode": "aram",
   "phase": "InProgress",
   "coach": {
     "champion": "Senna",
     "game_time": "12:18",
-    "level": 9,
-    "items": ["Mortal Reminder", "Plated Steelcaps", "Black Cleaver"],
+    "level": 13,
+    "items": [
+      "Mortal Reminder",
+      "Plated Steelcaps",
+      "Black Cleaver"
+    ],
     "action": "Stay back and farm souls - poke with Q at max range",
     "immediate": "Save Q for Yasuo all-in attempt",
     "next": "Wait for Ashe ult to land before committing to fight",
     "objective": "First Mountain Soul team wins - track at 14:30",
     "daemon_slayer_picks": [
-      {"name": "Lord Dominik's Regards", "item_id": 3036, "scorer": "carry", "delta_dps": 124},
-      {"name": "Infinity Edge", "item_id": 3031, "scorer": "carry", "delta_dps": 87},
-      {"name": "Phantom Dancer", "item_id": 3046, "scorer": "carry", "delta_dps": 72},
-      {"name": "Bloodthirster", "item_id": 3072, "scorer": "carry", "delta_dps": 58},
-      {"name": "Runaan's Hurricane", "item_id": 3085, "scorer": "carry", "delta_dps": 49}
+      {
+        "name": "Lord Dominik's Regards",
+        "item_id": 3036,
+        "scorer": "carry",
+        "delta_dps": 124
+      },
+      {
+        "name": "Infinity Edge",
+        "item_id": 3031,
+        "scorer": "carry",
+        "delta_dps": 87
+      },
+      {
+        "name": "Phantom Dancer",
+        "item_id": 3046,
+        "scorer": "carry",
+        "delta_dps": 72
+      },
+      {
+        "name": "Bloodthirster",
+        "item_id": 3072,
+        "scorer": "carry",
+        "delta_dps": 58
+      },
+      {
+        "name": "Runaan's Hurricane",
+        "item_id": 3085,
+        "scorer": "carry",
+        "delta_dps": 49
+      }
     ]
   },
   "liveclient": {
+    "game_time_s": 738,
+    "game_time": "12:18",
+    "level": 13,
+    "ability_ranks": null,
+    "gold": 171,
+    "hp": 1240,
+    "hp_max": 1620,
+    "mana": 198,
+    "mana_max": 380,
+    "stats": {
+      "ability_haste": 0,
+      "move_speed": 0,
+      "armor": 0,
+      "magic_resist": 0,
+      "attack_damage": 0,
+      "ability_power": 0,
+      "resource_type": "MANA"
+    },
+    "kda": "12/10/16",
+    "cs": 61,
+    "champion": "Senna",
+    "players": [
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 61,
+        "is_active": true
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 12,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 23,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 34,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 22,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 34,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 29,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 7,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 19,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 19,
+        "is_active": false
+      }
+    ],
+    "kill_participation_pct": "74%",
+    "game_mode": "ARAM",
+    "owned_items": [
+      "Mortal Reminder",
+      "Plated Steelcaps",
+      "Black Cleaver"
+    ],
+    "owned_item_ids": [
+      "3033",
+      "3047",
+      "3071"
+    ],
+    "ward_cue": {
+      "trinket_ready": false,
+      "trinket_id": null,
+      "control_ward": false,
+      "control_ward_count": 0
+    },
+    "enemy_team": [
+      "Yasuo",
+      "Ashe",
+      "Annie",
+      "Mundo",
+      "Janna"
+    ],
+    "ally_team": [
+      "Senna",
+      "Lulu",
+      "Karthus",
+      "Garen",
+      "Sona"
+    ],
+    "enemy_item_ids": [
+      "6673",
+      "3006",
+      "3046",
+      "3085",
+      "3006",
+      "6653",
+      "3020",
+      "3084",
+      "3047",
+      "3504",
+      "3107"
+    ],
+    "ally_item_ids": [
+      "3033",
+      "3047",
+      "3071",
+      "3504",
+      "3158",
+      "6655",
+      "3020",
+      "3157",
+      "3071",
+      "3047",
+      "3504",
+      "3107"
+    ],
+    "allPlayers": [
+      {
+        "summonerName": "SamplePlayer",
+        "riotIdGameName": "SamplePlayer",
+        "championName": "Senna",
+        "rawChampionName": "game_character_displayname_Senna",
+        "team": "ORDER",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 3033,
+            "slot": 0
+          },
+          {
+            "itemID": 3047,
+            "slot": 1
+          },
+          {
+            "itemID": 3071,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 12,
+          "deaths": 10,
+          "assists": 16
+        }
+      },
+      {
+        "summonerName": "AllyOne",
+        "riotIdGameName": "AllyOne",
+        "championName": "Lulu",
+        "rawChampionName": "game_character_displayname_Lulu",
+        "team": "ORDER",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 3504,
+            "slot": 0
+          },
+          {
+            "itemID": 3158,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 12,
+          "deaths": 8,
+          "assists": 13
+        }
+      },
+      {
+        "summonerName": "AllyTwo",
+        "riotIdGameName": "AllyTwo",
+        "championName": "Karthus",
+        "rawChampionName": "game_character_displayname_Karthus",
+        "team": "ORDER",
+        "level": 14,
+        "items": [
+          {
+            "itemID": 6655,
+            "slot": 0
+          },
+          {
+            "itemID": 3020,
+            "slot": 1
+          },
+          {
+            "itemID": 3157,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 6,
+          "deaths": 5,
+          "assists": 24
+        }
+      },
+      {
+        "summonerName": "AllyThree",
+        "riotIdGameName": "AllyThree",
+        "championName": "Garen",
+        "rawChampionName": "game_character_displayname_Garen",
+        "team": "ORDER",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 3071,
+            "slot": 0
+          },
+          {
+            "itemID": 3047,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 3,
+          "deaths": 7,
+          "assists": 20
+        }
+      },
+      {
+        "summonerName": "AllyFour",
+        "riotIdGameName": "AllyFour",
+        "championName": "Sona",
+        "rawChampionName": "game_character_displayname_Sona",
+        "team": "ORDER",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 3504,
+            "slot": 0
+          },
+          {
+            "itemID": 3107,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 5,
+          "deaths": 8,
+          "assists": 15
+        }
+      },
+      {
+        "summonerName": "EnemyOne",
+        "riotIdGameName": "EnemyOne",
+        "championName": "Yasuo",
+        "rawChampionName": "game_character_displayname_Yasuo",
+        "team": "CHAOS",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 6673,
+            "slot": 0
+          },
+          {
+            "itemID": 3006,
+            "slot": 1
+          },
+          {
+            "itemID": 3046,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 12,
+          "deaths": 9,
+          "assists": 15
+        }
+      },
+      {
+        "summonerName": "EnemyTwo",
+        "riotIdGameName": "EnemyTwo",
+        "championName": "Ashe",
+        "rawChampionName": "game_character_displayname_Ashe",
+        "team": "CHAOS",
+        "level": 14,
+        "items": [
+          {
+            "itemID": 3085,
+            "slot": 0
+          },
+          {
+            "itemID": 3006,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 9,
+          "deaths": 3,
+          "assists": 17
+        }
+      },
+      {
+        "summonerName": "EnemyThree",
+        "riotIdGameName": "EnemyThree",
+        "championName": "Annie",
+        "rawChampionName": "game_character_displayname_Annie",
+        "team": "CHAOS",
+        "level": 11,
+        "items": [
+          {
+            "itemID": 6653,
+            "slot": 0
+          },
+          {
+            "itemID": 3020,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 3,
+          "deaths": 10,
+          "assists": 7
+        }
+      },
+      {
+        "summonerName": "EnemyFour",
+        "riotIdGameName": "EnemyFour",
+        "championName": "Mundo",
+        "rawChampionName": "game_character_displayname_DrMundo",
+        "team": "CHAOS",
+        "level": 14,
+        "items": [
+          {
+            "itemID": 3084,
+            "slot": 0
+          },
+          {
+            "itemID": 3047,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 8,
+          "deaths": 8,
+          "assists": 17
+        }
+      },
+      {
+        "summonerName": "EnemyFive",
+        "riotIdGameName": "EnemyFive",
+        "championName": "Janna",
+        "rawChampionName": "game_character_displayname_Janna",
+        "team": "CHAOS",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 3504,
+            "slot": 0
+          },
+          {
+            "itemID": 3107,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 6,
+          "deaths": 8,
+          "assists": 9
+        }
+      }
+    ],
     "activePlayer": {
       "summonerName": "SamplePlayer",
-      "riotIdGameName": "SamplePlayer",
-      "championStats": {
-        "currentHealth": 1240,
-        "maxHealth": 1620,
-        "resourceValue": 198,
-        "resourceMax": 380
+      "riotIdGameName": "SamplePlayer"
+    },
+    "inhib_events": [],
+    "minion_events": [],
+    "turret_events": [],
+    "objective_events": [],
+    "minion_spawn_events": [],
+    "game_id": "",
+    "sr_items": [
+      {
+        "name": "Mortal Reminder",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Plated Steelcaps",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Black Cleaver",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Blade of The Ruined King",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Runaan's Hurricane",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Kraken Slayer",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Infinity Edge",
+        "owned": false,
+        "next": true
       }
-    },
-    "gameData": {
-      "gameTime": 738
-    },
-    "allPlayers": [
-      {"summonerName": "SamplePlayer", "championName": "Senna", "rawChampionName": "Senna", "team": "ORDER", "items": [{"itemID": 3033, "slot": 0}, {"itemID": 3047, "slot": 1}, {"itemID": 3071, "slot": 2}]},
-      {"summonerName": "AllyOne", "championName": "Lulu", "rawChampionName": "Lulu", "team": "ORDER", "items": [{"itemID": 3504, "slot": 0}, {"itemID": 3158, "slot": 1}]},
-      {"summonerName": "AllyTwo", "championName": "Karthus", "rawChampionName": "Karthus", "team": "ORDER", "items": [{"itemID": 6655, "slot": 0}, {"itemID": 3020, "slot": 1}, {"itemID": 3157, "slot": 2}]},
-      {"summonerName": "AllyThree", "championName": "Garen", "rawChampionName": "Garen", "team": "ORDER", "items": [{"itemID": 3071, "slot": 0}, {"itemID": 3047, "slot": 1}]},
-      {"summonerName": "AllyFour", "championName": "Sona", "rawChampionName": "Sona", "team": "ORDER", "items": [{"itemID": 3504, "slot": 0}, {"itemID": 3107, "slot": 1}]},
-      {"summonerName": "EnemyOne", "championName": "Yasuo", "rawChampionName": "Yasuo", "team": "CHAOS", "items": [{"itemID": 6673, "slot": 0}, {"itemID": 3006, "slot": 1}, {"itemID": 3046, "slot": 2}]},
-      {"summonerName": "EnemyTwo", "championName": "Ashe", "rawChampionName": "Ashe", "team": "CHAOS", "items": [{"itemID": 3085, "slot": 0}, {"itemID": 3006, "slot": 1}]},
-      {"summonerName": "EnemyThree", "championName": "Annie", "rawChampionName": "Annie", "team": "CHAOS", "items": [{"itemID": 6653, "slot": 0}, {"itemID": 3020, "slot": 1}]},
-      {"summonerName": "EnemyFour", "championName": "Mundo", "rawChampionName": "DrMundo", "team": "CHAOS", "items": [{"itemID": 3084, "slot": 0}, {"itemID": 3047, "slot": 1}]},
-      {"summonerName": "EnemyFive", "championName": "Janna", "rawChampionName": "Janna", "team": "CHAOS", "items": [{"itemID": 3504, "slot": 0}, {"itemID": 3107, "slot": 1}]}
-    ]
+    ],
+    "sr_boots_phase": "ok"
   },
   "summoner_cooldowns": [
-    {"slot": "D", "name": "Flash", "remaining_s": 88, "rdy_at": "13:46", "tag": "ally-senna"},
-    {"slot": "F", "name": "Mark", "remaining_s": 12, "rdy_at": "12:30", "tag": "ally-senna"},
-    {"slot": "D", "name": "Flash", "remaining_s": 245, "rdy_at": "16:23", "tag": "enemy-yasuo"},
-    {"slot": "F", "name": "Mark", "remaining_s": 4, "rdy_at": "12:22", "tag": "enemy-yasuo"}
+    {
+      "slot": "D",
+      "name": "Flash",
+      "remaining_s": 88,
+      "rdy_at": "13:46",
+      "tag": "ally-senna"
+    },
+    {
+      "slot": "F",
+      "name": "Mark",
+      "remaining_s": 12,
+      "rdy_at": "12:30",
+      "tag": "ally-senna"
+    },
+    {
+      "slot": "D",
+      "name": "Flash",
+      "remaining_s": 245,
+      "rdy_at": "16:23",
+      "tag": "enemy-yasuo"
+    },
+    {
+      "slot": "F",
+      "name": "Mark",
+      "remaining_s": 4,
+      "rdy_at": "12:22",
+      "tag": "enemy-yasuo"
+    }
   ]
 }
