@@ -34,23 +34,36 @@
 // `liveclient` stayed {} for the whole match and the arm above never fired; the
 // dashboard painted SR callouts ("Drake spawns 5:00 - set up vision") through
 // the game. Outside the :2999 feed modes the LCU gameflow phase is the live
-// signal: `lcu.phase === "InProgress"` is never champ select. The feed modes
-// keep the liveclient contract, so their loading screen (LCU already
-// InProgress, liveclient not answering yet) stays coached exactly as before.
+// signal: an in-match phase is never champ select. The feed modes keep the
+// liveclient contract, so their loading screen (LCU already InProgress,
+// liveclient not answering yet) stays coached exactly as before.
+//
+// S144-T-1668 - "Reconnect" is in-match too: the game is still running and the
+// client is reconnecting to it. Every other in-game predicate in the tree says
+// so (web/js/lib/overlay_phase.js _GAME, tft/tft_standalone.py IN_GAME_PHASES,
+// core/hot_reload.py IN_GAME_PHASES); accepting only "InProgress" opened this
+// gate for a TFT match in Reconnect. "GameStart" (the loading screen) stays
+// out on purpose, for the same reason the feed modes' loading screen does.
+//
+// The exported lists are frozen (S144-T-1670): every importer shares them, so
+// a push or splice by one consumer would re-shape this gate for all of them.
 
-const GAME_MODE_KEYS = ["sr", "aram", "arena", "tft", "brawl"];
+const GAME_MODE_KEYS = Object.freeze(["sr", "aram", "arena", "tft", "brawl"]);
 
 // Modes whose live state arrives through the League :2999 Live Client API.
-const FEED_MODE_KEYS = ["sr", "aram", "arena", "brawl"];
+const FEED_MODE_KEYS = Object.freeze(["sr", "aram", "arena", "brawl"]);
+
+// LCU gameflow phases during which a match is being played (exact strings).
+const _IN_MATCH_PHASES = Object.freeze(["InProgress", "Reconnect"]);
 
 function _isNonEmptyObject(v) {
   return !!v && typeof v === "object" && Object.keys(v).length > 0;
 }
 
-function _lcuInProgress(state) {
+function _lcuInMatch(state) {
   const lcu = state.lcu;
   return !!lcu && typeof lcu === "object" && !Array.isArray(lcu)
-    && lcu.phase === "InProgress";
+    && _IN_MATCH_PHASES.indexOf(lcu.phase) !== -1;
 }
 
 /**
@@ -65,32 +78,41 @@ function isLiveGame(state) {
   if (GAME_MODE_KEYS.indexOf(state.mode_key) !== -1
       && _isNonEmptyObject(state.liveclient)) return true;
   // No :2999 feed (TFT, or a live game whose mode RC has not resolved).
-  return FEED_MODE_KEYS.indexOf(state.mode_key) === -1 && _lcuInProgress(state);
+  return FEED_MODE_KEYS.indexOf(state.mode_key) === -1 && _lcuInMatch(state);
 }
 
 // The coach fields the server blanks while a game is live - a mirror of
 // LIVE_SUPPRESSED_FIELDS in dashboard/_state_builder.py, pinned equal by
 // tests/test_b4_client_directive_gate.py.
-const LIVE_SUPPRESSED_FIELDS = [
+const LIVE_SUPPRESSED_FIELDS = Object.freeze([
   "action", "immediate", "fight_rule", "next", "risk",
   "target_priority", "round_strategy", "choices",
-];
+]);
 
 /**
- * A copy of a coach payload with every LIVE_SUPPRESSED_FIELDS key blanked
- * ("" - or [] for choices, as the server does). For renderers that read the
- * coach payload directly instead of a feed this module already gates; the
- * input is never mutated (it is the replayed state.latest cache). Absent
- * fields stay absent; a non-object passes through unchanged.
+ * A copy of a coach payload with every LIVE_SUPPRESSED_FIELDS key blanked:
+ * [] for choices (as the server does - coach_choices.js Array.isArray-tests
+ * it) and "" for the rest (the server sends null; both are falsy to every
+ * renderer). For renderers that read the coach payload directly instead of a
+ * feed this module already gates; the input is never mutated (it is the
+ * replayed state.latest cache). Absent fields stay absent; a non-object
+ * passes through unchanged.
+ *
+ * S144-T-1669 - the copy is made with object spread, which DEFINES each own
+ * key. Object.assign SETS them instead, so a "__proto__" key (an ordinary own
+ * property after JSON.parse) re-prototyped the copy: the key vanished and its
+ * value's fields read off the copy through inheritance.
  *
  * @param {object} coach - the coach payload (/api/state.coach).
  * @returns {object}
  */
 function withoutLiveDirectives(coach) {
   if (!coach || typeof coach !== "object" || Array.isArray(coach)) return coach;
-  const out = Object.assign({}, coach);
+  const out = { ...coach };
   for (const f of LIVE_SUPPRESSED_FIELDS) {
-    if (f in out) out[f] = (f === "choices") ? [] : "";
+    if (Object.prototype.hasOwnProperty.call(out, f)) {
+      out[f] = (f === "choices") ? [] : "";
+    }
   }
   return out;
 }
