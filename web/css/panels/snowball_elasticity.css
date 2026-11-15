@@ -117,6 +117,16 @@
   #bi-snowball-mount .se-label { grid-area: label; text-align: left; }
   #bi-snowball-mount .se-val { grid-area: val; text-align: right; }
   #bi-snowball-mount .se-track { grid-area: track; }
+  /* S144-U-565: with the measured 20 min corpus "Behind 2.5k+" (109 px at
+   * --fs-sm) sits beside "11.0% n=164" (94 px) in a 204 px row at 320, so
+   * the label wrapped onto two lines. Here the label drops to --fs-xs
+   * (97 px; the value keeps --fs-sm and stays the brightest, largest
+   * figure) and the two gaps to --space-1, so a four-digit count, or
+   * "100.0%" beside a two-digit one, still fits one line.
+   * Guard: tests/snapshot_panels/test_build_insights_snowball_measured.py. */
+  #bi-snowball-mount .se-row { column-gap: var(--space-1, 4px); }
+  #bi-snowball-mount .se-label { font-size: var(--fs-xs, 16px); }
+  #bi-snowball-mount .se-n { margin-left: var(--space-1, 4px); }
 }
 #bi-snowball-mount .se-caption {
   margin-top: var(--space-4, 16px);

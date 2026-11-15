@@ -1,4 +1,6 @@
 {
+  "mock": true,
+  "note": "Mock fixture for the Build Insights Snowball tab (?ui_mock=1#build-insights, Snowball). Shape is GET /api/snowball-elasticity, the request web/js/panels/snowball_elasticity.js really sends (no parameter; the surface is SR-only). ROOTED IN REAL MATCH DATA: every checkpoint is core.snowball_elasticity.compute_snowball_elasticity over data/rewind_history.db, measured 2026-11-15 (S144-U-565); the route adds cached / elapsed_ms. Buckets are the tracked team's gold lead at the timeline frame nearest 10 / 20 minutes, behind -> ahead.",
   "ok": true,
   "mode": "sr",
   "min_bucket_n": 5,
@@ -6,28 +8,28 @@
     {
       "key": "10min",
       "target_ms": 600000,
-      "n": 630,
+      "n": 632,
       "buckets": [
         {"label": "behind_big", "lo": null, "hi": -2500, "wins": 10, "games": 87, "winrate": 11.5, "winrate_smoothed": 12.4},
-        {"label": "behind", "lo": -2500, "hi": -800, "wins": 55, "games": 133, "winrate": 41.4, "winrate_smoothed": 41.5},
-        {"label": "even", "lo": -800, "hi": 800, "wins": 90, "games": 178, "winrate": 50.6, "winrate_smoothed": 50.6},
-        {"label": "ahead", "lo": 800, "hi": 2500, "wins": 104, "games": 148, "winrate": 70.3, "winrate_smoothed": 70.0},
-        {"label": "ahead_big", "lo": 2500, "hi": null, "wins": 74, "games": 84, "winrate": 88.1, "winrate_smoothed": 87.2}
+        {"label": "behind", "lo": -2500, "hi": -800, "wins": 52, "games": 126, "winrate": 41.3, "winrate_smoothed": 41.4},
+        {"label": "even", "lo": -800, "hi": 800, "wins": 90, "games": 180, "winrate": 50.0, "winrate_smoothed": 50.0},
+        {"label": "ahead", "lo": 800, "hi": 2500, "wins": 99, "games": 141, "winrate": 70.2, "winrate_smoothed": 69.9},
+        {"label": "ahead_big", "lo": 2500, "hi": null, "wins": 86, "games": 98, "winrate": 87.8, "winrate_smoothed": 87.0}
       ]
     },
     {
       "key": "20min",
       "target_ms": 1200000,
-      "n": 539,
+      "n": 541,
       "buckets": [
-        {"label": "behind_big", "lo": null, "hi": -2500, "wins": 9, "games": 82, "winrate": 11.0, "winrate_smoothed": 11.9},
-        {"label": "behind", "lo": -2500, "hi": -800, "wins": 49, "games": 118, "winrate": 41.5, "winrate_smoothed": 41.7},
-        {"label": "even", "lo": -800, "hi": 800, "wins": 75, "games": 118, "winrate": 63.6, "winrate_smoothed": 63.3},
-        {"label": "ahead", "lo": 800, "hi": 2500, "wins": 96, "games": 143, "winrate": 67.1, "winrate_smoothed": 66.9},
-        {"label": "ahead_big", "lo": 2500, "hi": null, "wins": 68, "games": 78, "winrate": 87.2, "winrate_smoothed": 86.2}
+        {"label": "behind_big", "lo": null, "hi": -2500, "wins": 18, "games": 164, "winrate": 11.0, "winrate_smoothed": 11.4},
+        {"label": "behind", "lo": -2500, "hi": -800, "wins": 26, "games": 63, "winrate": 41.3, "winrate_smoothed": 41.5},
+        {"label": "even", "lo": -800, "hi": 800, "wins": 35, "games": 55, "winrate": 63.6, "winrate_smoothed": 63.2},
+        {"label": "ahead", "lo": 800, "hi": 2500, "wins": 47, "games": 70, "winrate": 67.1, "winrate_smoothed": 66.7},
+        {"label": "ahead_big", "lo": 2500, "hi": null, "wins": 164, "games": 189, "winrate": 86.8, "winrate_smoothed": 86.4}
       ]
     }
   ],
   "cached": false,
-  "elapsed_ms": 2
+  "elapsed_ms": 221
 }

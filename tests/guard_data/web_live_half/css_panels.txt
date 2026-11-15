@@ -115,7 +115,7 @@ be0085f4552fabac1f772b510ddf636a3b1b974b2ed52b3ac6fc3c309d0e19ea  web/css/panels
 
 6a7cc638f092a599087c86662c3a68bb31ffc99ac8ca7b695a4977e617f4e295  web/css/panels/session_hygiene.css
 
-89f648a8d051ce05506a47a2ab56d50bc19f2244cbd71bc3fddcb77e1f718a57  web/css/panels/snowball_elasticity.css
+e1650e39982db629b48bf96d3d5a5872ef0d58da267b7cb8ae045ea813b219a3  web/css/panels/snowball_elasticity.css
 
 9f6104935f34c114c1ff0eac53a43abd68f7cf36d90116641ee4889aebf7cd11  web/css/panels/spike_curve.css
 
