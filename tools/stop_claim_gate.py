@@ -5649,7 +5649,93 @@ def _readings(command, extra=False, top=False):
             for amp in called:
                 if amp not in texts:
                     texts.append(amp)
+    mode = _SUB_PREFIX.get()
+    if mode is not False:
+        prefixed = [alt for alt in (_sub_prefix_reading(text) for text in texts)
+                    if alt not in texts]
+        if isinstance(mode, list):
+            if prefixed and "prefix" not in mode:
+                mode.append("prefix")
+        else:
+            for alt in prefixed:
+                if alt not in texts:
+                    texts.append(alt)
     return _escape_readings(texts)
+
+
+# S144-Q-300: whether _readings (EXTRA only) adds, after every reading
+# before it, each reading with a statement's split substitution prefix
+# values collapsed (_sub_prefix_reading). True adds it; False never (the
+# readings before S144-Q-300); while _bypass_targets computes the answer
+# before S144-Q-300 it holds a list instead: no reading is added, and
+# "prefix" is appended when one would have been, so the walk with it runs
+# only for a command that has one.
+_SUB_PREFIX = contextvars.ContextVar("stop_claim_gate_sub_prefix",
+                                     default=True)
+# A bash assignment word's name and `=` (no export / declare head: that is
+# a builtin's argument, not a prefix assignment of a command it runs).
+_SH_ASSIGN_WORD = re.compile(r"[A-Za-z_]\w*\+?=")
+
+
+def _sub_prefix_reading(text):
+    """S144-Q-300: TEXT with the value of each leading bash assignment of a
+    statement written `_` when _tokens splits that assignment word (an
+    unquoted substitution with a blank in it: `r=$(echo a)`, `r=`echo
+    a``), but only for a statement that goes on to a command after its
+    assignments. TEXT itself when it has none.
+
+    Bash reads such an assignment as ONE word (its value is never split)
+    and runs the command after it, but _tokens split it at the blank, so
+    `a)` was read as the statement's command and the wrappers, launcher
+    and held git command after it were never read
+    (`C='git -C <rc> commit -n'; r=$(echo a) sudo $C`). Its value is the
+    substitution's output, unknown from the text, so `_` stands for it;
+    the substitution's body is still walked in the reading as written. A
+    statement of assignments only is left as written, so _assigned records
+    the same variables in every reading. A word ends where bash ends it
+    (_sh_word_end), so a statement break inside the substitution
+    (`r=$(cd x; echo a) sudo $C`) is inside the collapsed value; a value
+    that does not close is left as written (bash runs nothing then). It
+    is an extra reading: the readings before it are still walked, so its
+    cost is an over-count only."""
+    if "$(" not in text and "`" not in text:
+        return text
+    out, last, skip = [], 0, 0
+    for begin, _stop in _statement_spans(text):
+        if begin < skip:
+            continue  # inside a value collapsed already
+        i = begin
+        while i < len(text) and text[i] in " \t":
+            i += 1
+        head = _SH_KEYWORD_HEAD_TEXT.match(text[i:])
+        i += head.end() if head else 0
+        values, command = [], False
+        while (word := _SH_ASSIGN_WORD.match(text, i)) is not None:
+            end = _sh_word_end(text, word.end())
+            if end is None:
+                values = []
+                break
+            if len(_tokens(text[i:end])) != 1:
+                values.append((word.end(), end))
+            j = end
+            while j < len(text) and text[j] in " \t":
+                j += 1
+            if j == end:
+                break  # an operator or the end follows: no command
+            i = j
+        else:
+            command = i < len(text) and text[i] not in ";|&\n)}"
+        if not (values and command):
+            continue
+        for start, end in values:
+            out.append(text[last:start])
+            out.append("_")
+            last = end
+        skip = values[-1][1]
+    if not out:
+        return text
+    out.append(text[last:])
+    return "".join(out)
 
 
 # S144-Q-288: whether _readings (EXTRA only) adds, after every reading
@@ -6183,8 +6269,10 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     cap = _NEST_CAP.get()
     escapes = _BASH_ESCAPES.get()
     glue = _GLUE_SPLIT.get()
+    prefix = _SUB_PREFIX.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            glue if isinstance(glue, bool) else "recording",
+           prefix if isinstance(prefix, bool) else "recording",
            escapes if isinstance(escapes, bool) else "recording",
            cap if isinstance(cap, bool) else "recording",
            unescape if isinstance(unescape, bool) else "recording",
@@ -7174,6 +7262,13 @@ def _bypass_targets(command, cwd):
     comment names is placed nowhere (`echo a # git -C <rc> commit -n` ->
     []); a command without one keeps its answer exactly.
 
+    S144-Q-300: one layer further out (inside the S144-Q-279 glue layer),
+    the reading of each text with a statement's split substitution prefix
+    values collapsed (_sub_prefix_reading; _SUB_PREFIX recording: the
+    answer before S144-Q-300 exactly), then each target the walk with it
+    places that it does not name yet: `C='git -C <rc> commit -n'; r=$(echo
+    a) sudo $C`, `r=$(echo a) bash -c 'git -C <rc> commit -n'`.
+
     S144-Q-279 (ruling B, an over-count removal): outermost, see
     _bypass_targets_glue."""
     return _memo_scope(_bypass_targets_glue, _comment_free(command), cwd)
@@ -7191,20 +7286,41 @@ def _bypass_targets_glue(command, cwd):
     shell gives it (`r=$(git -C <rc> commit -m x) -n` -> []). A nested
     call (a split already on or recording) is the walk as it is."""
     if _GLUE_SPLIT.get() is not False:
-        return _bypass_targets_escapes(command, cwd)
+        return _bypass_targets_prefix(command, cwd)
     seen = []
     token = _GLUE_SPLIT.set(seen)
     try:
-        base = _bypass_targets_escapes(command, cwd)
+        base = _bypass_targets_prefix(command, cwd)
     finally:
         _GLUE_SPLIT.reset(token)
     if not seen or None in base:
         return base
     token = _GLUE_SPLIT.set(True)
     try:
-        return _bypass_targets_escapes(command, cwd)
+        return _bypass_targets_prefix(command, cwd)
     finally:
         _GLUE_SPLIT.reset(token)
+
+
+def _bypass_targets_prefix(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-300 there)."""
+    if _SUB_PREFIX.get() is not True:
+        return _bypass_targets_escapes(command, cwd)
+    seen = []
+    token = _SUB_PREFIX.set(seen)
+    try:
+        base = _bypass_targets_escapes(command, cwd)
+    finally:
+        _SUB_PREFIX.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_escapes(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_escapes(command, cwd):

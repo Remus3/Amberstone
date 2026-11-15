@@ -162,7 +162,9 @@ def test_the_cut_walk_is_skipped_with_no_candidate(tmp_path, monkeypatch):
     assert calls == [False]
     calls.clear()
     gate._bypass_targets("r=$(git -C ../rc commit -n) true", caller)
-    assert calls == [False, True]
+    # S144-Q-300: a split substitution prefix value before a command, so
+    # the same walks run again with it collapsed (_bypass_targets_prefix).
+    assert calls == [False, True] * 2
 
 
 @pytest.mark.parametrize(("shape", "expected"), UNCHANGED)

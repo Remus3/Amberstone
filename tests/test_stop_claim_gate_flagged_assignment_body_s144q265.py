@@ -250,15 +250,21 @@ def test_the_hit_walk_runs_only_when_a_hit_body_is_seen(tmp_path, monkeypatch):
          [(False, False), (True, True)]),
         ("while (git -C ../rc push --no-verify) { break }",
          [(False, False), (True, True)]),
-        ("r=$(git -C ../rc commit -n) true", [(False, False), (True, False)]),
+        # S144-Q-300: a split substitution prefix value before a command,
+        # so the same walks run again with it collapsed
+        # (_bypass_targets_prefix).
+        ("r=$(git -C ../rc commit -n) true",
+         [(False, False), (True, False)] * 2),
         # A fail-closed base answer is final.
         ("$r = git -C ../rc commit --no-verify", [(False, False)]),
         # Own words name a git word: no "own" hit body is walked; it lies
         # after the body, so S144-Q-268's fourth walk runs. S144-Q-279: a
         # plain glued uncut body, so the same walks run again with it
-        # split (the outermost layer, _bypass_targets_glue).
+        # split (the outermost layer, _bypass_targets_glue). S144-Q-300:
+        # and each of those twice, the split prefix value collapsed in the
+        # second (_bypass_targets_prefix, inside the glue layer).
         ("r=$(git -C ../rc status) git -C ../other push --no-verify",
-         [(False, False), (True, False), (True, True)] * 2),
+         [(False, False), (True, False), (True, True)] * 4),
         # Own words name a git word inside the body: nothing more is walked.
         ("$r = git -C ../rc commit -n", [(False, False)]),
     ]

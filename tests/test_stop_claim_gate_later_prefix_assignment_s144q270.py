@@ -257,10 +257,13 @@ def test_the_later_walk_is_skipped_with_no_later_assignment(
     monkeypatch.setattr(gate, "_bypass_targets_seeded", seeded)
     assert _names(gate._bypass_targets(
         "r=$(git -C ../rc commit -n) true", caller)) == ["rc"]
-    assert calls == ["recording"]
+    # S144-Q-300: each has a split substitution prefix value before a
+    # command, so the same walks run again with it collapsed
+    # (_bypass_targets_prefix, an outer layer).
+    assert calls == ["recording"] * 2
     calls.clear()
     gate._bypass_targets("a=1 r=$(git -C ../rc commit -n) true", caller)
-    assert calls == ["recording", True]
+    assert calls == ["recording", True] * 2
 
 
 @pytest.mark.parametrize(
