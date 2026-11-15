@@ -7,7 +7,7 @@
 
 585286fd4b8abc832d122cd09c2beabbe40b2320b5d52e044a7007ac522e8466  web/js/panels/archetype_chip.js
 
-3b27ded5df1438dcd4e47f43eee877d4cbbc56ecf59a84a75526a163a8418a92  web/js/panels/augment_reco.js
+a6270ae38d6fe609dc52efdf3638b8a4e4e0b5dd676a07f85d2ea561e095af1b  web/js/panels/augment_reco.js
 
 bcfab9680aca8aba7d57d5a6c32de1b8e001acb33115ef5334912566df299728  web/js/panels/branch_review.js
 

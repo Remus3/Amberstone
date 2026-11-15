@@ -73,8 +73,11 @@ function _hide() {
 // audit). Plain tokens (the snapshot fixtures) map too. kEventChoice is not
 // a power tier (augment slot / anvil / "Abstain From ..." event cards), so
 // it gets its own "event" class rather than a tier colour it does not have.
-// A null rarity (id missing from the meta table) renders no pip; an unknown
-// future token keeps the neutral grey pip (tests pin every emitted token).
+// A null rarity (id missing from the meta table) renders no pip. An unknown
+// future token keeps the neutral grey pip: the bare .ar-rar rule with NO
+// extra class, so a payload token can never land as class names of its own
+// ("is-top hidden" used to become two classes; S144-T-1873). Tests pin every
+// emitted token.
 const _RARITY_CLASS = {
   ksilver: "silver", silver: "silver",
   kgold: "gold", gold: "gold",
@@ -83,46 +86,129 @@ const _RARITY_CLASS = {
   keventchoice: "event", eventchoice: "event", event: "event",
 };
 
+// null / "" -> no pip; an unknown token -> "" (the neutral pip); a known
+// token -> its tier class.
 function _rarityClass(v) {
-  const k = String(v || "").toLowerCase();
-  return Object.hasOwn(_RARITY_CLASS, k) ? _RARITY_CLASS[k] : k;
+  if (v == null || v === "") return null;
+  const k = typeof v === "string" ? v.toLowerCase() : "";
+  return Object.hasOwn(_RARITY_CLASS, k) ? _RARITY_CLASS[k] : "";
+}
+
+// Payload numbers arrive over the WebSocket, so only a real finite number
+// counts: a bool, a numeric string, an object or NaN / Infinity is junk
+// (S144-T-1870), never coerced into "100%", "NaN%" or "[object Object]".
+function _num(v) {
+  return (typeof v === "number" && Number.isFinite(v)) ? v : null;
+}
+
+// A rate on the 0..1 scale (win-rate, confidence); anything outside is junk.
+function _rate(v) {
+  const n = _num(v);
+  return (n != null && n >= 0 && n <= 1) ? n : null;
+}
+
+// A non-negative whole count (sample size, matches scanned, stage).
+function _count(v) {
+  const n = _num(v);
+  return (n != null && n >= 0 && Number.isInteger(n)) ? n : null;
 }
 
 function _pct(v) {
-  return (v == null || Number.isNaN(v)) ? "-" : `${Math.round(v * 100)}%`;
+  const n = _rate(v);
+  return n == null ? "-" : `${Math.round(n * 100)}%`;
 }
 
 // Synergy is a shrunk (pair_wr - own_wr) delta on the win-rate scale -
 // small, signed, and 0 until something has been picked this game. Render
 // as signed percentage points; blank when neutral so the column doesn't
-// add noise on the first pick.
+// add noise on the first pick. A delta that rounds to 0.0 is neutral too:
+// it used to print "+0.0" / "-0.0" in a signed colour (S144-T-1871).
 function _syn(v) {
-  if (!v) return "";
-  const pp = (v * 100).toFixed(1);
-  return v > 0 ? `+${pp}` : `${pp}`;
+  const n = _num(v);
+  if (n == null) return "";
+  const pp = (n * 100).toFixed(1);
+  if (Number(pp) === 0) return "";
+  return n > 0 ? `+${pp}` : `${pp}`;
 }
+
+function _str(v) {
+  return (typeof v === "string" && v.trim()) ? v.trim() : "";
+}
+
+// Display name: the payload name, else the id, else "?" - never a coerced
+// object or array (S144-T-1872).
+function _name(r) {
+  const s = _str(r.name);
+  if (s) return s;
+  if (_num(r.id) != null) return String(r.id);
+  return _str(r.id) || "?";
+}
+
+// One payload row -> the plain values its line renders. Anything that is
+// not a plain object is not a row (S144-T-1868): a null in the list used to
+// throw out of the signature map and abort the rest of main.js's state tick.
+function _row(r) {
+  if (!r || typeof r !== "object" || Array.isArray(r)) return null;
+  const syn = _syn(r.syn);
+  return {
+    name: _name(r),
+    rar: _rarityClass(r.rarity),
+    score: _num(r.score),
+    nOwn: _count(r.n_own),
+    own: _pct(r.own_wr),
+    ext: _pct(r.ext_wr),
+    syn,
+    synPos: syn !== "" && r.syn > 0,
+  };
+}
+
+function _rowHtml(v, i) {
+  const rk = i + 1;
+  const name = _esc(v.name);
+  const pip = v.rar == null ? "" : `<i class="ar-rar${v.rar ? ` ${_esc(v.rar)}` : ""}"></i>`;
+  const synCell = v.syn
+    ? `<span class="ar-syn ${v.synPos ? "pos" : "neg"}">${_esc(v.syn)}</span>`
+    : `<span class="ar-syn"></span>`;
+  return (
+    `<div class="ar-row${rk === 1 ? " is-top" : ""}">` +
+      `<span class="ar-rank">${rk}</span>` +
+      `<span class="ar-name" title="${name}">` + pip + name + `</span>` +
+      // Every interpolated value came off the WebSocket payload, so it is
+      // escaped even though only finite numbers survive _row (CodeQL js/xss).
+      `<span class="ar-score" title="Blended marginal + synergy score">${_esc(v.score == null ? "-" : v.score)}</span>` +
+      `<span class="ar-wr" title="Your win-rate (n=${_esc(v.nOwn == null ? "?" : v.nOwn)}) / external Mayhem prior">` +
+        `${v.own}<span class="ar-sep">/</span>${v.ext}</span>` +
+      synCell +
+    `</div>`
+  );
+}
+
+// Meta-line separator: a middle dot written as an escape, so this source
+// stays 7-bit ASCII (S144-T-1874); the rendered text is unchanged.
+const _SEP = " \u00b7 ";
 
 export function renderAugmentReco(p) {
   if (!AR.block) return;
-  const reco = (p && Array.isArray(p.aug_reco)) ? p.aug_reco : [];
-  if (!reco.length) { _hide(); return; }
+  const raw = (p && Array.isArray(p.aug_reco)) ? p.aug_reco : [];
+  const shown = raw.map(_row).filter(Boolean).slice(0, 5);
+  if (!shown.length) { _hide(); return; }
 
   const active   = p.augment_select === true;
-  const topName  = p.aug_reco_top || (reco[0] && reco[0].name) || "-";
-  const conf     = Math.round((p.aug_reco_conf || 0) * 100);
-  const mode     = p.aug_reco_mode || "?";
-  const stage    = p.aug_reco_stage;
-  const nMatches = p.aug_reco_n_matches || 0;
+  const topName  = _str(p.aug_reco_top) || shown[0].name;
+  const confN    = _rate(p.aug_reco_conf);
+  const conf     = confN == null ? "-" : `${Math.round(confN * 100)}%`;
+  const mode     = _str(p.aug_reco_mode) || "?";
+  const stage    = _count(p.aug_reco_stage) || null;
+  const nMatches = _count(p.aug_reco_n_matches);
   const ext      = p.aug_reco_external === true;
 
   // Idempotency - the block lives on the 2s state cadence; without a
   // signature guard the rows would tear down + rebuild every tick (the
-  // dashboard-render-idempotency rule).
-  const sig = [
-    active ? "A" : "_",
-    topName, conf, mode, stage, nMatches, ext ? "x" : "o",
-    reco.map(r => `${r.id}:${r.score}:${r.syn || 0}`).join(","),
-  ].join("|");
+  // dashboard-render-idempotency rule). The signature covers EVERY value the
+  // block renders: it once carried only id / score / syn per row, so a new
+  // win-rate, sample size, rarity or row name kept the stale row on screen
+  // (S144-T-1869).
+  const sig = JSON.stringify([active, topName, conf, mode, stage, nMatches, ext, shown]);
   if (sig === _lastSig && !AR.block.hidden) {
     AR.block.classList.toggle("is-active", active);
     return;
@@ -130,46 +216,27 @@ export function renderAugmentReco(p) {
   _lastSig = sig;
 
   // Top pick - the headline. "PICK NOW" only while the augment panel is
-  // genuinely open; otherwise it's the standing recommendation.
-  AR.top.innerHTML =
-    `<span class="ar-top-cue">${active ? "PICK NOW" : "TOP PICK"}</span>` +
-    `<span class="ar-top-name">${_esc(topName)}</span>` +
-    `<span class="ar-top-conf" title="Confidence = blend weight: how much your own history is trusted vs the external Mayhem prior. Low early by design.">conf ${conf}%</span>`;
+  // genuinely open; otherwise it's the standing recommendation. A junk
+  // confidence reads "conf -", never "conf NaN%" or "conf 350%".
+  if (AR.top) {
+    AR.top.innerHTML =
+      `<span class="ar-top-cue">${active ? "PICK NOW" : "TOP PICK"}</span>` +
+      `<span class="ar-top-name">${_esc(topName)}</span>` +
+      `<span class="ar-top-conf" title="Confidence = blend weight: how much your own history is trusted vs the external Mayhem prior. Low early by design.">conf ${conf}</span>`;
+  }
 
   // Ranked rows - rank, name, score, own/ext WR, synergy, sample size.
-  const anySyn = reco.some(r => r.syn);
-  AR.list.innerHTML = reco.slice(0, 5).map((r, i) => {
-    const rk   = i + 1;
-    const name = _esc(r.name || String(r.id || "?"));
-    const rar  = _esc(_rarityClass(r.rarity));
-    const own  = _pct(r.own_wr);
-    const exv  = (r.ext_wr == null) ? "-" : _pct(r.ext_wr);
-    const synV = anySyn ? _syn(r.syn) : "";
-    const synCell = synV
-      ? `<span class="ar-syn ${r.syn > 0 ? "pos" : "neg"}">${synV}</span>`
-      : `<span class="ar-syn"></span>`;
-    return (
-      `<div class="ar-row${rk === 1 ? " is-top" : ""}">` +
-        `<span class="ar-rank">${rk}</span>` +
-        `<span class="ar-name" title="${name}">` +
-          (rar ? `<i class="ar-rar ${rar}"></i>` : "") + name +
-        `</span>` +
-        // score / n_own are numbers on the wire, but they arrive from the
-        // WebSocket payload like every other field, so escape them too
-        // (CodeQL js/xss); a number renders unchanged.
-        `<span class="ar-score" title="Blended marginal + synergy score">${_esc(r.score != null ? r.score : 0)}</span>` +
-        `<span class="ar-wr" title="Your win-rate (n=${_esc(r.n_own || 0)}) / external Mayhem prior">` +
-          `${own}<span class="ar-sep">/</span>${exv}</span>` +
-        synCell +
-      `</div>`
-    );
-  }).join("");
+  if (AR.list) AR.list.innerHTML = shown.map(_rowHtml).join("");
 
-  const parts = [mode];
-  if (stage) parts.push(`stage ${stage}`);
-  parts.push(`${nMatches} own game${nMatches === 1 ? "" : "s"}`);
-  parts.push(ext ? "external prior" : "own-only");
-  AR.meta.textContent = parts.join(" · ");
+  // A junk stage or match count is dropped rather than printed as
+  // "stage [object Object]" or "-2 own games" (S144-T-1870).
+  if (AR.meta) {
+    const parts = [mode];
+    if (stage) parts.push(`stage ${stage}`);
+    if (nMatches != null) parts.push(`${nMatches} own game${nMatches === 1 ? "" : "s"}`);
+    parts.push(ext ? "external prior" : "own-only");
+    AR.meta.textContent = parts.join(_SEP);
+  }
 
   AR.block.classList.toggle("is-active", active);
   AR.block.hidden = false;

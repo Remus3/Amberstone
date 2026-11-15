@@ -110,8 +110,10 @@ class PanelJsTests(unittest.TestCase):
 
     def test_presence_is_the_mode_gate(self) -> None:
         # Empty/absent aug_reco must hide the block (the recommender only
-        # emits it for Arena/Mayhem - presence IS the gate).
-        self.assertIn("if (!reco.length)", self.text)
+        # emits it for Arena/Mayhem - presence IS the gate). Since S144-T-1868
+        # the gate counts the well-formed rows, so an all-junk list hides too
+        # (behaviour pinned in web/js/panels/augment_reco.test.mjs).
+        self.assertIn("if (!shown.length)", self.text)
 
 
 class MainJsWiringTests(unittest.TestCase):

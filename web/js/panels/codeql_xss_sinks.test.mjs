@@ -55,7 +55,11 @@ test("augment_reco escapes the score and sample-size fields", () => {
     own_wr: 0.5, ext_wr: 0.4, syn: 0 }] });
   const html = document.getElementById("ib-aug-reco-list").innerHTML;
   assert.doesNotMatch(html, RAW, html);
-  assert.ok(html.includes(XSS_ESC), html);
+  // Since S144-T-1870 a non-number score / sample size is junk and never
+  // rendered at all (score "-", n=?), which is stricter than escaping it.
+  assert.ok(!html.includes(XSS_ESC), html);
+  assert.ok(html.includes('synergy score">-</span>'), html);
+  assert.ok(html.includes("(n=?)"), html);
 });
 
 test("augment_reco renders well-formed numbers exactly as before", () => {

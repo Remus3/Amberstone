@@ -82,7 +82,8 @@ _BASELINE: dict[str, tuple[str, ...]] = {
         "U+00B7", "U+00D7", "U+1F507", "U+1F50A", "U+2190", "U+2191", "U+2192",
         "U+2193", "U+22EF", "U+25B2", "U+25B6", "U+25BA", "U+25BC", "U+2605",
         "U+2665", "U+26A0", "U+2713", "U+2715", "U+2795", "U+2B06", "U+FE0F"),
-    "web/js/panels/augment_reco.js": ("U+00B7",),
+    # web/js/panels/augment_reco.js left the baseline (S144-T-1874): its meta
+    # separator is a U+00B7 escape now (rendered text unchanged).
     "web/js/panels/item_build.js": ("U+00B7", "U+2192", "U+2713"),
     "web/js/panels/last_match.js": ("U+00B7",),
     # web/js/panels/map_state.js left the baseline (S144-U-256): its last
