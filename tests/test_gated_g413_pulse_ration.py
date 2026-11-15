@@ -80,11 +80,14 @@ def test_glow_missing_when_armed_without_ov_pulse():
 
 
 def test_throttled_armed_stamp_is_not_missing():
-    rows = [_stamp(0, "fight", "0"), _stamp(1.0, "lethal", "1"), _glow(1.01),
-            _stamp(2.0, "urgent_headline", "1", raw="Flash away")]
+    # objective_steal -> lethal is an escalation inside the emergency tier, so
+    # the second stamp arms (a lethal -> urgent_headline de-escalation does not,
+    # S144-T-1821).
+    rows = [_stamp(0, "fight", "0"), _stamp(1.0, "objective_steal", "1"), _glow(1.01),
+            _stamp(2.0, "lethal", "1", raw="Flash away")]
     r = _grade(rows)
     assert r["verdict"] == "RATIONED"
-    assert [x["cue"] for x in r["throttled"]] == ["urgent_headline"]
+    assert [x["cue"] for x in r["throttled"]] == ["lethal"]
 
 
 def test_only_a_recent_call_pane_glow_excuses_a_dark_armed_stamp():
@@ -98,8 +101,8 @@ def test_only_a_recent_call_pane_glow_excuses_a_dark_armed_stamp():
 def test_all_throttled_armed_stamps_credit_no_glow():
     # The only glow precedes the first graded stamp (the baseline's): nothing
     # graded glowed on its own, so the Emergency half is still unanswered.
-    rows = [_stamp(0, "lethal", "1"), _glow(0.01),
-            _stamp(1.0, "urgent_headline", "1", raw="Flash away")]
+    rows = [_stamp(0, "objective_steal", "1"), _glow(0.01),
+            _stamp(1.0, "lethal", "1", raw="Flash away")]
     r = _grade(rows)
     assert r["verdict"] == "NO_ARMED"
     assert r["armed_but_throttled"] == 1
@@ -193,16 +196,22 @@ def _js(rel):
 
 def test_pin_cue_tier_table_matches_overlay_priority():
     src = _js("web/js/lib/overlay_priority.js")
-    block = re.search(r"const _CUE_TIER = \{(.*?)\};", src, re.S)
+    block = re.search(r"const _CUE_TIER = Object\.freeze\(\{(.*?)\}\);", src, re.S)
     assert block, "_CUE_TIER block moved"
     pairs = dict(re.findall(r"(\w+):\s*'(\w+)'", block.group(1)))
     assert pairs == g.CUE_TIER
+    prio = re.search(r"const PRIORITY = Object\.freeze\(\{(.*?)\}\);", src, re.S)
+    assert prio, "PRIORITY block moved"
+    ranks = {k: int(v) for k, v in re.findall(r"(\w+):\s*(\d+)", prio.group(1))}
+    assert ranks == g.PRIORITY
     should = re.search(r"function shouldPulse\(prevCue, sel\) \{(.*?)\n\}", src, re.S)
     assert should, "shouldPulse moved"
     body = should.group(1)
-    assert "sel.cue === 'spike' || sel.cue === 'choices'" in body
-    assert "sel.tier === 'emergency' || oneShot" in body
-    assert "eligible && prevCue !== sel.cue" in body
+    # The behaviour is pinned pair-by-pair against the running JS in
+    # tests/test_overlay_priority_true_audit_s144.py; these pin the shape.
+    assert "if (cue === 'spike') return true;" in body
+    assert "if (tier !== 'emergency' && cue !== 'choices') return false;" in body
+    assert "return PRIORITY[prev] < PRIORITY[cue];" in body
 
 
 def test_pin_overlay_pulse_targets_throttle_and_gate():

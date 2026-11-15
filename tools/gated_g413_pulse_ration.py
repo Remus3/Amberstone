@@ -95,6 +95,11 @@ CUE_TIER = {"lethal": "emergency", "objective_steal": "emergency",
             "urgent_headline": "emergency", "choices": "urgent", "spike": "urgent",
             "fight": "urgent", "good": "ambient", "none": "empty"}
 ONE_SHOT = ("spike", "choices")
+# Mirrors PRIORITY in web/js/lib/overlay_priority.js (shouldPulse ranks by it;
+# tests/test_overlay_priority_true_audit_s144.py pins expected_pulse to the
+# shipped shouldPulse over every cue pair).
+PRIORITY = {"lethal": 100, "objective_steal": 90, "urgent_headline": 85, "choices": 80,
+            "spike": 70, "fight": 60, "good": 40, "none": 0}
 # Mirrors overlay_pulse.js THROTTLE_MS and its TARGETS containers (pinned).
 THROTTLE_S = 1.5
 GLOW_TARGETS = (".am-pane-call", ".am-pane-build", "#rn-lead", "#rn-choices",
@@ -156,9 +161,22 @@ DUMP_SNIPPET = r"""(() => {
 
 
 def expected_pulse(prev_cue: str, cue: str) -> bool:
-    """The shipped shouldPulse(prevCue, sel) for a stamped cue."""
-    eligible = CUE_TIER.get(cue) == "emergency" or cue in ONE_SHOT
-    return eligible and prev_cue != cue
+    """The shipped shouldPulse(prevCue, sel) for a stamped cue.
+
+    An emergency cue or choices pulses only when it outranks the previous cue
+    (entry or escalation, never a de-escalation); spike pulses whenever the
+    previous cue was not spike; an unknown previous cue reads as "none".
+    """
+    if cue not in CUE_TIER:
+        return False
+    prev = prev_cue if prev_cue in PRIORITY else "none"
+    if prev == cue:
+        return False
+    if cue == "spike":
+        return True
+    if CUE_TIER[cue] != "emergency" and cue != "choices":
+        return False
+    return PRIORITY[prev] < PRIORITY[cue]
 
 
 def _records(log: dict, kind: str) -> list:

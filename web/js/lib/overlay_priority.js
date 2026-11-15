@@ -2,7 +2,8 @@
 //
 // Spec: docs/_archive/2026-07-28-research-consolidation/RC2_OVERLAY_CONDENSATION_SPEC.md sections 4
 // (primary-slot arbitration) and 5 (motion rationing). Pure vanilla JS,
-// no deps; consumed by right_now.js / callouts.js as an ES module.
+// no deps; imported by right_now.js `renderRightNow` (LIVE since 2026-06-22;
+// see the note above shouldPulse for the readers of its stamp and its mirror).
 //
 // PROBLEM it solves: the 460px overlay dock rendered every live cue at
 // flat priority and pulsed the headline on every text re-emit. This module
@@ -36,15 +37,15 @@
 // classifyAction band -> tier (spec section 1). right_now.js `renderRightNow` produces
 // the band; this is the single source for the band->tier mapping the
 // consumers share.
-const BAND_TIER = {
+const BAND_TIER = Object.freeze({
   urgent: 'emergency',
   fight: 'urgent',
   good: 'ambient',
   empty: 'empty',
-};
+});
 
 // cue -> S0 priority. Higher wins. These are the section-4 ladder rungs.
-const PRIORITY = {
+const PRIORITY = Object.freeze({
   lethal: 100,
   objective_steal: 90,
   urgent_headline: 85,
@@ -53,12 +54,12 @@ const PRIORITY = {
   fight: 60,
   good: 40,
   none: 0,
-};
+});
 
 // cue -> tier. Most rungs are not band-derived (an A+B decision or a spike
 // cross is Urgent regardless of the headline band), so tier is pinned per
 // cue rather than looked up via BAND_TIER.
-const _CUE_TIER = {
+const _CUE_TIER = Object.freeze({
   lethal: 'emergency',
   objective_steal: 'emergency',
   urgent_headline: 'emergency',
@@ -67,7 +68,7 @@ const _CUE_TIER = {
   fight: 'urgent',
   good: 'ambient',
   none: 'empty',
-};
+});
 
 function _sel(cue) {
   return { cue: cue, tier: _CUE_TIER[cue], priority: PRIORITY[cue] };
@@ -100,25 +101,47 @@ function selectPrimary(state) {
 /**
  * Decide whether the change-pulse may fire for this S0 selection.
  *
- * Rations motion to two cases (spec section 5 / acceptance A5):
- *   - the EMERGENCY tier on an entry/escalation edge (the cue is new), and
- *   - a one-shot URGENT cue (spike crossed / choices appeared) on its fresh
- *     cross.
- * A sustained same-cue selection never re-pulses (kills alarm fatigue), and
- * the steady Urgent (band=="fight") + Ambient (band=="good") tiers update
- * silently - color/glyph change without motion.
- *
+ * Rations motion to the edges spec section 5 / acceptance A5 names ("fire
+ * only on an into-EMERGENCY or one-shot-URGENT edge"): an EMERGENCY cue or
+ * choices that OUTRANKS the previous cue (entry, or escalation), and a spike
+ * cross. A de-escalation, a sustained same cue and the steady fight / good
+ * tiers never pulse. Readers: right_now.js stamps data-s0-pulse, which
+ * overlay_pulse.js consumes; tools/gated_g413_pulse_ration.py
+ * `expected_pulse` mirrors this rule for the G4-13 grade.
  * @param {string} prevCue - the cue selected on the previous tick.
- * @param {{cue:string, tier:string}} sel - the current selectPrimary result.
+ * @param {{cue:string}} sel - the current selectPrimary result.
  * @returns {boolean} true iff the pulse may fire on this tick.
  */
 function shouldPulse(prevCue, sel) {
-  if (!sel) return false;
-  const oneShot = sel.cue === 'spike' || sel.cue === 'choices';
-  const eligible = sel.tier === 'emergency' || oneShot;
-  // Key off a CUE CROSS (false->true of the entry predicate), not text
-  // inequality - a persisting cue holds steady without re-firing.
-  return eligible && prevCue !== sel.cue;
+  // The tier and rank come from the CUE (S144-T-1822), never from sel.tier /
+  // sel.priority, so a hand-built sel cannot buy a pulse and an unknown cue
+  // never pulses. A prevCue that is not a known cue (first tick, junk, an
+  // inherited key) reads as "none".
+  //
+  // De-escalation (S144-T-1821): lethal -> urgent_headline or lethal ->
+  // choices only means the higher cue ended; the lower cue's predicate held
+  // all along under it, so there is no cross to announce. spike_crossed is a
+  // one-tick signal, so a spike selection is always a fresh cross and pulses
+  // whenever the previous cue was not spike.
+  if (!sel || typeof sel !== 'object') return false;
+  const cue = sel.cue;
+  const tier = _own(_CUE_TIER, cue);
+  if (tier === undefined) return false;
+  const prev = _own(PRIORITY, prevCue) === undefined ? 'none' : prevCue;
+  if (prev === cue) return false;
+  if (cue === 'spike') return true;
+  if (tier !== 'emergency' && cue !== 'choices') return false;
+  return PRIORITY[prev] < PRIORITY[cue];
+}
+
+// Every table in this module is frozen (S144-T-1820): they are exported or read
+// on every tick, so one consumer's write would re-rank the ladder for all of
+// them. Every lookup keyed by a caller value goes through _own (S144-T-1819 /
+// S144-T-1822): a plain-object index reads inherited keys, so "constructor" or
+// "toString" would otherwise answer as a known band or cue.
+function _own(table, key) {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key)
+    ? table[key] : undefined;
 }
 
 // Q2 lethal-incoming predicate (spec section 9 Q2 + the S0 ladder rung
@@ -137,19 +160,18 @@ function shouldPulse(prevCue, sel) {
 // shouldPulse() still edge-gates the motion, so a sustained low-HP fight pulses
 // once on entry, not every tick (A5 - no alarm fatigue).
 const LETHAL_HP_PCT = 25; // conservative emergency floor (percent), tunable.
-const _COMBAT_BANDS = { fight: true, urgent: true };
+const _COMBAT_BANDS = Object.freeze({ fight: true, urgent: true });
 
 function _isLethalAtFight(band, hpPct) {
-  if (!_COMBAT_BANDS[band]) return false;
+  if (_own(_COMBAT_BANDS, band) !== true) return false;
   return Number.isFinite(hpPct) && hpPct > 0 && hpPct <= LETHAL_HP_PCT;
 }
 
 /**
  * Normalize a live coach state envelope into the selectPrimary() signal
- * object. This is the single mapping point the shadow consumer
- * (right_now.js, RC2 P3.3) and the eventual operator-gated live flip share,
- * so flipping from shadow to authoritative is a one-line swap (consume the
- * sel/pulse result instead of stamping it).
+ * object. This is the single mapping point between the coach payload and the
+ * S0 arbitration (right_now.js `renderRightNow`, RC2 P3.3, live since the
+ * 2026-06-22 flip).
  *
  * @param {object|null} p - the coach payload (state.coach). null/garbage is
  *   safe (reads as empty).
