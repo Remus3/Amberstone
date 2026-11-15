@@ -943,6 +943,8 @@ _CE_DROPPED: int   = 0
 # Max filled item slots = a complete build (mirrors agents.daemon_slayer.rank
 # DEFAULT_SLOT_COUNT=6). Hardcoded, NOT imported: routes_state.py must not pull
 # the in-process DS engine (split-brain guard vs the live :8860 server).
+# Also the /api/build-order slots cap and default (S144-T-1704); the mirror is
+# checked in tests/test_build_order_slot_cap_s144t1704.py.
 _MAX_BUILD_SLOTS = 6
 
 # A1 (QA 2026-07-03 champ-select QA): tolerated aliases -> canonical mode.
@@ -1575,7 +1577,11 @@ def _serve_build_order_post(h, payload) -> None:
         mode = str(payload.get("mode") or "SR").upper()
         level = _payload_int(payload, "level", 11, 1, 18)  # RM-1328
         items = [str(i) for i in _as_list(payload.get("items")) if i]  # RM-1372
-        slots = _payload_int(payload, "slots", 6, 1, 6)
+        # S144-T-1704: a full build is _MAX_BUILD_SLOTS (6). The 7th inventory
+        # slot is the Bot lane quest's boots slot, not a 7th purchasable item,
+        # so a 7 from the panel plans 6 (tests/test_build_order_slot_cap_s144t1704.py).
+        slots = _payload_int(payload, "slots", _MAX_BUILD_SLOTS, 1,
+                             _MAX_BUILD_SLOTS)
         # Incumbent-hysteresis opt-in (2026-07-06): the panel may echo the build
         # it is CURRENTLY displaying (item_ids in order) so the planner keeps a
         # shown pick unless a challenger beats it by the margin - damps the
