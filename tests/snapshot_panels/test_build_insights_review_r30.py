@@ -60,9 +60,10 @@ def test_bi_takeaway_strongest_weakest(mock_server, pw_browser):
         up = txt.upper()
         assert "STRONGEST" in up, f"no STRONGEST block: {txt!r}"
         assert "WEAKEST" in up, f"no WEAKEST block: {txt!r}"
-        # wpa_shrunk ranking: Experimental Hexplate best, Edge of Night worst.
-        assert "Experimental Hexplate" in txt, f"strongest item missing: {txt!r}"
-        assert "Edge of Night" in txt, f"weakest item missing: {txt!r}"
+        # wpa_shrunk ranking (S144-U-563, the measured item payload):
+        # Overlord's Bloodmail best, Chempunk Chainsword worst.
+        assert "Overlord's Bloodmail" in txt, f"strongest item missing: {txt!r}"
+        assert "Chempunk Chainsword" in txt, f"weakest item missing: {txt!r}"
     finally:
         page.close()
         ctx.close()

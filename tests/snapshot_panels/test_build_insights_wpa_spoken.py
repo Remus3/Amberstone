@@ -244,7 +244,9 @@ def test_a_non_number_residual_is_not_available(mock_server, pw_browser):
 
 def test_every_tab_speaks_its_stock_rows(mock_server, pw_browser):
     first = {
-        "items": "plus 9.56 percentage points, high confidence",
+        # S144-U-563: the measured item payload's top WPA row (Hexoptics
+        # C44, n 42).
+        "items": "plus 9.40 percentage points, good confidence",
         "skills": "plus 18.82 percentage points, good confidence",
         # S144-U-562: the measured rune payload's top WPA row (Time Warp
         # Tonic, n 110).
@@ -281,13 +283,15 @@ def test_a_rune_slot_badge_says_keystone_or_minor(mock_server, pw_browser):
 
 def test_the_takeaway_rail_speaks_its_residual(mock_server, pw_browser):
     r, snap, errors = _read(mock_server, pw_browser)
-    assert [p["vis"] for p in r["pps"]] == ["+9.56pp", "-7.56pp"], r["pps"]
-    assert [p["hidden"] for p in r["pps"]] == [["+9.56pp"], ["-7.56pp"]]
+    # S144-U-563: the measured item payload's shrunk-strongest (Overlord's
+    # Bloodmail) and shrunk-weakest (Chempunk Chainsword) rows.
+    assert [p["vis"] for p in r["pps"]] == ["+9.17pp", "-8.11pp"], r["pps"]
+    assert [p["hidden"] for p in r["pps"]] == [["+9.17pp"], ["-8.11pp"]]
     assert [p["sr"] for p in r["pps"]] == [
-        ["plus 9.56 percentage points"], ["minus 7.56 percentage points"]]
+        ["plus 9.17 percentage points"], ["minus 8.11 percentage points"]]
     flat = " ".join(_lines(snap))
-    assert "plus 9.56 percentage points" in flat, snap
-    assert "+9.56pp" not in flat, snap
+    assert "plus 9.17 percentage points" in flat, snap
+    assert "+9.17pp" not in flat, snap
     assert not errors, errors[:3]
 
 

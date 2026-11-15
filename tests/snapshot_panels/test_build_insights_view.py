@@ -29,8 +29,8 @@ through `function _ensureFetched` into _fetch, and under ui_mock
 `mockUrl: '/data/ui_mock/build_insights.json'` instead of the live
 /api/item-wpa feed.
 
-The fixture's items array (11 rows) paints a .bi-table into
-#bi-table-mount (a populated array skips the .bi-empty state). Waiting for
+The fixture's items array (98 measured rows, S144-U-563) paints a
+.bi-table into #bi-table-mount (a populated array skips the .bi-empty state). Waiting for
 that .bi-table to mount is the async-render landing signal AND the
 rendered-structure assertion.
 
@@ -101,7 +101,7 @@ def test_build_insights_view_renders(mock_server, pw_browser):
 
 def test_build_insights_item_rows(mock_server, pw_browser):
     """The default Items tab mounts at least one row from the fixture
-    items (11 items), proving renderBuildInsights landed the WPA table."""
+    items (98 items), proving renderBuildInsights landed the WPA table."""
     ctx, page, errors = _open_build_insights(pw_browser, mock_server)
     try:
         page.wait_for_function(
