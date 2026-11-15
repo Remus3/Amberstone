@@ -7334,31 +7334,118 @@ def _prefixed_cd(readings, raws=None, owns=None):
     of _expanded_own for that statement, or None) also lets bash
     redirection words stand among the prefix words (`>x cd x`, `a=1 2>&1
     cd x`; _redirect_width): bash moves, PowerShell reads `>x` as a
-    command name and stays."""
-    raw = None
+    command name and stays.
+    S144-Q-310: also a cd bash runs in the current shell behind a case
+    arm (_case_arm_end), the `time` keyword (_time_heads_end, before the
+    prefix words) or the `builtin` / `command` builtins (_builtin_heads_end,
+    after them), each read with bash's own options and case-sensitively
+    (Git Bash: `time -p cd sub`, `r=x builtin cd sub`, `command -p -- cd
+    sub`, `case x in x) cd sub;; esac` move; `command -v cd`, `builtin r=x
+    cd sub`, `r=x time cd sub`, `TIME cd sub` do not). PowerShell runs
+    none of these heads (an unknown command, or a case ParserError), and a
+    case arm runs only when its pattern matches: unknown, as above."""
+    raw = []
     pair = []
-    for words in readings:
-        i = 0
+
+    def whole(words, i):
+        if _whole_assign_word(words[i]):
+            return True
+        if not raw and raws is not None:
+            raw.append(raws())
+        line = raw[0] if raw else None
+        at = (len(line) - len(words) + i
+              if line is not None and len(line) >= len(words) else None)
+        return at is not None and _whole_assign_word(words[i], line[at])
+
+    def redirect(words, i):
+        if owns is not None and not pair:
+            pair.append(owns())
+        return _redirect_width(words, i, pair[0] if pair else None)
+
+    for reading in readings:
+        arm = _case_arm_end(reading)
+        # The arm's own keyword heads (`x) { cd y`); a suffix of READING,
+        # so the raw / own index arithmetic above still holds.
+        words = _keyword_unwrapped(reading[arm:]) if arm else reading
+        i = _time_heads_end(words)
         while i < len(words) - 1:
             if not _prefix_assign(words[i]):
-                if owns is not None and not pair:
-                    pair.append(owns())
-                width = _redirect_width(words, i, pair[0] if pair else None)
+                width = redirect(words, i)
                 if not width:
                     break
                 i += width
                 continue
-            if not _whole_assign_word(words[i]):
-                if raw is None and raws is not None:
-                    raw = raws()
-                at = (len(raw) - len(words) + i
-                      if raw is not None and len(raw) >= len(words) else None)
-                if at is None or not _whole_assign_word(words[i], raw[at]):
-                    break
+            if not whole(words, i):
+                break
             i += 1
-        if i and i < len(words) and words[i].lower() in _DIR_WORDS:
+        i = _builtin_heads_end(words, i, redirect)
+        if (i or arm) and i < len(words) and words[i].lower() in _DIR_WORDS:
             return True
     return False
+
+
+def _case_arm_end(words):
+    """S144-Q-310: the index in WORDS (a statement's words after their
+    keyword heads) just past a bash case arm's pattern - `case W in P)`,
+    or `P)` / `P )` opening a later arm (after `;;`, a newline or a `|`
+    split) - or 0 when WORDS open with none. Exact `case` / `in` words
+    (bash reads them case-sensitively). Pure."""
+    i = 3 if len(words) > 3 and words[0] == "case" and words[2] == "in" else 0
+    if i < len(words) and len(words[i]) > 1 and words[i].endswith(")"):
+        return i + 1
+    if i + 1 < len(words) and words[i + 1] == ")":
+        return i + 2
+    return 0
+
+
+def _time_heads_end(words):
+    """S144-Q-310: the index in WORDS just past leading bash `time`
+    keywords, each with at most one `-p`, then at most one `--`, then any
+    `!` (measured in Git Bash: `time -p -- cd sub` and `time ! cd sub`
+    move; `time -p -p cd sub`, `time -- -p cd sub` and `time -v cd sub`
+    run a command named by the option word and stay). Pure."""
+    i = 0
+    while i < len(words) - 1 and words[i] == "time":
+        i += 1
+        for option in ("-p", "--"):
+            if i < len(words) and words[i] == option:
+                i += 1
+        while i < len(words) and words[i] == "!":
+            i += 1
+    return i
+
+
+# S144-Q-310: a bash `command` option word that only sets -p (`-p`, `-pp`).
+_COMMAND_P_OPTION = re.compile(r"-p+")
+
+
+def _builtin_heads_end(words, i, redirect):
+    """S144-Q-310: the index in WORDS just past bash `builtin [--]` and
+    `command [-p | -pp...]... [--]` heads from index I on, in any order and
+    with bash redirections between them (REDIRECT(words, i): their width,
+    or 0) once one is read; I when WORDS[I] is none. A `command -v` / `-V`
+    (or any other option) prints or fails and runs no cd, so it ends the
+    heads at that option word (measured in Git Bash: `command -p -p -- cd
+    sub`, `command -pp cd sub`, `builtin >/dev/null cd sub` move; `command
+    -pv cd`, `command -p- cd sub`, `builtin -p cd sub`, `builtin -- -- cd
+    sub` stay)."""
+    start = i
+    while i < len(words):
+        if words[i] == "builtin":
+            i += 1
+            if i < len(words) and words[i] == "--":
+                i += 1
+        elif words[i] == "command":
+            i += 1
+            while i < len(words) and _COMMAND_P_OPTION.fullmatch(words[i]):
+                i += 1
+            if i < len(words) and words[i] == "--":
+                i += 1
+        elif i > start and (width := redirect(words, i)):
+            i += width
+        else:
+            break
+    return i
 
 
 def _redirect_width(words, i, pair):
