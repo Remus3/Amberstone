@@ -4,7 +4,8 @@
 // Healing / Shielding / Tenacity / AttackSpeed multipliers + the additive
 // aramAbilityHaste) that RC already loads into the DS snapshot but never
 // displayed. Renders SELF always (from the coach payload's champion) plus
-// ally + enemy rows when the liveclient roster is present.
+// ally + enemy rows when the liveclient roster is present (a player whose
+// side cannot be resolved reads PLAYER, never a guessed side).
 //
 // Render contract (mirrors active_match.js dispatch): renderAramBalance(p,
 // ctx) where p is the live coach payload (p.champion is the operator's
@@ -29,16 +30,35 @@ const _AB_CONTAINER_ID = "aram-balance-panel";
 // the last failed attempt and is what separates "not yet" from "tried and
 // could not" - a failure must never masquerade as a resolved empty map, or
 // every row renders the positive claim "no ARAM changes" off a dead route.
+// `attempt` numbers each fetch so a superseded one (timed out) can never
+// write state when it finally settles. `lastArgs` is the (p, ctx) of the
+// most recent render: a landing fetch repaints with THOSE, never with the
+// arguments captured when it started, or a fetch landing after the mode
+// left ARAM would re-show the panel with a stale roster (S144-T-1839).
 const _AB = {
   champions: null,
   patch: "",
   fetching: false,
   failedAt: 0,
+  attempt: 0,
+  lastArgs: null,
 };
 
 // Cooldown between failed attempts. The render tick runs ~every 2s, so an
 // ungated retry would turn one dead route into a fetch storm.
 const _AB_RETRY_MS = 30000;
+
+// A fetch that never settles must not pin the panel on "loading..." with
+// the retry disarmed: it is aborted and counted as a failure after this
+// long (S144-T-1840). Mutable only so tests can shorten it.
+const _AB_CFG = { fetchTimeoutMs: 10000 };
+
+// The /api/aram-balance reply is accepted only as {ok: true, champions:
+// <plain object>}. An array is not a champion map: every lookup into it
+// misses, so it would paint "no ARAM changes" on every row (S144-T-1841).
+function _abIsMap(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
 
 // Field -> short label + whether it is a flat-additive (AH) vs multiplier.
 // Order here is the render order within a row.
@@ -67,28 +87,56 @@ function _abIsAram(ctx) {
 // tick picks up the populated cache. Re-fetches if a prior attempt failed
 // (champions stays null) once the retry cooldown has expired and none is in
 // flight. Every terminal branch calls onLand so the panel repaints - the
-// failure branch has a state of its own to show.
+// failure branch has a state of its own to show. Exactly one terminal
+// branch runs per attempt: the timeout aborts the request and supersedes
+// the attempt, so its late answer is dropped. A fetch that throws
+// synchronously is a failure too, never a pinned `fetching` flag or an
+// exception out of the render tick; the caller paints that failure itself.
 function _abEnsureFetched(onLand) {
   if (_AB.champions !== null || _AB.fetching) return;
   if (_AB.failedAt && (Date.now() - _AB.failedAt) < _AB_RETRY_MS) return;
+  const attempt = ++_AB.attempt;
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer = null;
+  const finish = (ok) => {
+    if (attempt !== _AB.attempt || !_AB.fetching) return false;
+    if (timer !== null) clearTimeout(timer);
+    _AB.fetching = false;
+    if (!ok) _AB.failedAt = Date.now();
+    return true;
+  };
+  const land = () => { if (typeof onLand === "function") onLand(); };
   _AB.fetching = true;
-  fetch("/api/aram-balance", { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
+  let req;
+  try {
+    req = fetch("/api/aram-balance",
+      ctrl ? { cache: "no-store", signal: ctrl.signal } : { cache: "no-store" });
+  } catch (_e) {
+    finish(false);
+    return;
+  }
+  timer = setTimeout(() => {
+    if (finish(false)) {
+      if (ctrl) ctrl.abort();
+      land();
+    }
+  }, _AB_CFG.fetchTimeoutMs);
+  Promise.resolve(req)
+    .then((r) => (r && r.ok ? r.json() : null))
     .then((j) => {
-      _AB.fetching = false;
-      if (j && j.ok && j.champions && typeof j.champions === "object") {
+      if (attempt !== _AB.attempt || !_AB.fetching) return;
+      const good = !!j && j.ok === true && _abIsMap(j.champions);
+      if (good) {
         _AB.champions = j.champions;
-        _AB.patch = String(j.patch || "");
+        // A non-string patch (an object, a number that lost its build
+        // digit) never reaches the caption as "[object Object]".
+        _AB.patch = typeof j.patch === "string" ? j.patch : "";
         _AB.failedAt = 0;
-      } else {
-        _AB.failedAt = Date.now();
       }
-      if (typeof onLand === "function") onLand();
+      if (finish(good)) land();
     })
     .catch(() => {
-      _AB.fetching = false;
-      _AB.failedAt = Date.now();
-      if (typeof onLand === "function") onLand();
+      if (finish(false)) land();
     });
 }
 
@@ -122,8 +170,21 @@ function _abCanonicalId(name) {
   }
   // A champion legitimately ABSENT from the balance map (no ARAM changes
   // this patch) still resolves here, so it keeps its row; only a name that
-  // resolves to nothing at all returns "" and is dropped.
-  return _resolveChampId(nm) || "";
+  // resolves to nothing at all returns "" and is dropped. The resolver
+  // indexes a plain object, so a name like "constructor" hits an INHERITED
+  // function: only a non-empty string is a champion id (S144-T-1844).
+  const id = _resolveChampId(nm);
+  return (typeof id === "string" && id) ? id : "";
+}
+
+// The modifier record for a champion id, read as an OWN property of the
+// resolved map only - never an inherited key - and only when it is a plain
+// object; anything else reads as "no modifiers".
+function _abFieldsFor(id) {
+  const m = _AB.champions;
+  if (!_abIsMap(m) || !Object.prototype.hasOwnProperty.call(m, id)) return {};
+  const f = m[id];
+  return _abIsMap(f) ? f : {};
 }
 
 // Build the ordered row set: SELF first, then allies, then enemies.
@@ -152,8 +213,13 @@ function _abBuildRows(p, ctx) {
       // preference.
       const nm = pl.championName || pl.rawChampionName || "";
       if (!nm) continue;
-      // Unknown team -> treat as ally (no worse than mislabeling enemy).
-      const kind = (myTeam && pl.team && pl.team !== myTeam) ? "enemy" : "ally";
+      // A side is claimed only when both teams are known. An unknown team
+      // (ours or theirs) reads as a neutral "player": calling all nine
+      // others ALLY when the operator's own row cannot be matched put
+      // every enemy under the wrong label (S144-T-1845).
+      const team = typeof pl.team === "string" ? pl.team : "";
+      let kind = "player";
+      if (myTeam && team) kind = team === myTeam ? "ally" : "enemy";
       push(nm, kind);
     }
   }
@@ -161,31 +227,52 @@ function _abBuildRows(p, ctx) {
 }
 
 // Local copy of active_match.js _resolveMyTeam (kept self-contained so the
-// panel has no cross-panel import coupling).
+// panel has no cross-panel import coupling). Names are read as strings
+// only: a numeric or object name from a malformed payload made
+// `me.startsWith` raise out of the whole render (S144-T-1843). An empty
+// player name never matches.
+function _abStr(v) {
+  return typeof v === "string" ? v : "";
+}
+
 function _abResolveMyTeam(lc) {
   if (!lc || typeof lc !== "object") return null;
-  const ap = lc.activePlayer || {};
-  const me = ap.summonerName || ap.riotIdGameName || "";
+  const ap = (lc.activePlayer && typeof lc.activePlayer === "object") ? lc.activePlayer : {};
+  const me = _abStr(ap.summonerName) || _abStr(ap.riotIdGameName);
   if (!me) return null;
-  for (const pl of (lc.allPlayers || [])) {
+  const players = Array.isArray(lc.allPlayers) ? lc.allPlayers : [];
+  for (const pl of players) {
     if (!pl || typeof pl !== "object") continue;
-    const rid = pl.riotIdGameName || pl.summonerName || "";
+    const rid = _abStr(pl.riotIdGameName) || _abStr(pl.summonerName);
+    if (!rid) continue;
     if (rid === me || me.startsWith(rid + "#") || rid === me.split("#", 1)[0]) {
-      return pl.team || null;
+      return _abStr(pl.team) || null;
     }
   }
   return null;
 }
 
-// Signed-percent for a multiplier (1.05 -> "+5%"); signed flat for AH
-// (3 -> "+3 AH"). Returns { text, dir } where dir is +1 / -1 / 0.
+// Signed-percent for a multiplier (1.05 -> "+5%", 1.025 -> "+2.5%");
+// signed flat for AH (3 -> "+3 AH"). Returns { text, dir } where dir is
+// +1 / -1 / 0. Rounded to ONE decimal: Riot ships 1.025 attack-speed
+// multipliers (7 champions on 16.22.1), and whole-percent rounding of the
+// float 2.4999... printed "+2%" (S144-T-1838). Anything but a finite
+// number - a string, a boolean, an object, an overflow - reads "?" with no
+// buff / nerf colour, never NaN% / Infinity% / a coerced "+0%"
+// (S144-T-1842).
+function _abSigned(n, suffix) {
+  if (!Number.isFinite(n)) return { text: "?", dir: 0 };
+  const r = Math.round(n * 10) / 10;
+  if (!Number.isFinite(r)) return { text: "?", dir: 0 };
+  // A -0 prints as "+0" (String(-0) is "0" and -0 >= 0) and its
+  // Math.sign is -0, which === 0, so it carries no buff / nerf colour.
+  return { text: (r >= 0 ? "+" : "") + r + suffix, dir: Math.sign(r) };
+}
+
 function _abDelta(field, value) {
-  if (field.flat) {
-    const n = Math.round(value);
-    return { text: (n >= 0 ? "+" : "") + n + " AH", dir: Math.sign(n) };
-  }
-  const pct = Math.round((value - 1.0) * 100);
-  return { text: (pct >= 0 ? "+" : "") + pct + "%", dir: Math.sign(pct) };
+  if (typeof value !== "number") return { text: "?", dir: 0 };
+  if (field.flat) return _abSigned(value, " AH");
+  return _abSigned((value - 1.0) * 100, "%");
 }
 
 // A buff vs nerf reads off the field's goodWhenUp + the signed direction.
@@ -201,7 +288,7 @@ function _abStatusClass(field, dir) {
 function _abSignature(rows) {
   const parts = [];
   for (const row of rows) {
-    const fields = (_AB.champions && _AB.champions[row.id]) || {};
+    const fields = _abFieldsFor(row.id);
     const fieldSig = _AB_FIELDS
       .filter((f) => fields[f.key] != null)
       .map((f) => f.key + ":" + fields[f.key])
@@ -214,12 +301,14 @@ function _abSignature(rows) {
 function _abKindLabel(kind) {
   if (kind === "self") return "YOU";
   if (kind === "enemy") return "ENEMY";
-  return "ALLY";
+  if (kind === "ally") return "ALLY";
+  return "PLAYER";
 }
 
 export function renderAramBalance(p, ctx) {
   const host = _abContainer();
   if (!host) return;  // older HTML cache - no container
+  _AB.lastArgs = [p, ctx];
 
   // Mode gate: hide + clear when not ARAM (idempotent).
   if (!_abIsAram(ctx)) {
@@ -235,7 +324,14 @@ export function renderAramBalance(p, ctx) {
   host.dataset.abState = "live";
 
   // Fetch the map once; replay this render when it lands.
-  _abEnsureFetched(() => renderAramBalance(p, ctx));
+  // The landing repaint uses the LATEST render's arguments (_AB.lastArgs,
+  // recorded above the mode gate), so a fetch that lands after the mode
+  // left ARAM stays hidden and one that lands mid-game paints the current
+  // roster (S144-T-1839).
+  _abEnsureFetched(() => {
+    const last = _AB.lastArgs || [p, ctx];
+    renderAramBalance(last[0], last[1]);
+  });
   if (_AB.champions === null) {
     // Unresolved splits two ways and the operator must be able to tell them
     // apart: still landing, versus tried and could not. Neither may render a
@@ -305,7 +401,7 @@ function _abRow(row) {
   name.textContent = row.id;
   el.appendChild(name);
 
-  const fields = (_AB.champions && _AB.champions[row.id]) || {};
+  const fields = _abFieldsFor(row.id);
   const deltas = document.createElement("span");
   deltas.className = "ab-deltas";
 
@@ -344,4 +440,4 @@ function _abRow(row) {
 // Test seam: the fetch state machine is driven directly by
 // tests/test_aram_balance_fetch_failure.py with a stubbed globalThis.fetch,
 // so the failure branches are exercised rather than read.
-export const __test = { _AB, _AB_RETRY_MS, _abEnsureFetched };
+export const __test = { _AB, _AB_RETRY_MS, _AB_CFG, _abEnsureFetched };
