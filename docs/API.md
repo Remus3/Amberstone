@@ -189,7 +189,8 @@ they are reachable on `:8888` - they are not.
 `:8895` is a JSON API and nothing else. The Mission Control web UI (`web/mc/`)
 was removed on 2026-09-20: `mc/handler.py` has no `WEB_DIR`, no static
 handler and no document root, so a GET that matches no route in the table
-above is a JSON 404 (`mc/handler.py:85`). There is no page to load.
+above is a JSON 404 (the final `self._send_json(404, ...)` of `do_GET` in
+`mc/handler.py`). There is no page to load.
 
 **`/api/loop-control` actions and the arm-then-confirm gate.** The nine side
 -effect actions are `stop`, `resume`, `set_directive`, `clear_directive`,
@@ -197,7 +198,7 @@ above is a JSON 404 (`mc/handler.py:85`). There is no page to load.
 Three of them are IRREVERSIBLE and are gated server-side by
 `dashboard/_arm_confirm.py`, enforced at the route layer in
 `dashboard/routes_loop_control.route_action`: `fire_lane`, `queue_intent` and
-`interrupt` (`dashboard/_arm_confirm.py:78`). The gate used to live in the
+`interrupt` (the `GATED_ACTIONS` tuple in `dashboard/_arm_confirm.py`). The gate used to live in the
 deleted page's JavaScript; it is now on the server, so a `curl` cannot skip
 it. Two further actions drive it:
 
