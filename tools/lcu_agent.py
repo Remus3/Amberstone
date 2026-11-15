@@ -71,6 +71,8 @@ from lcu.snapshot_shape import (  # noqa: E402,F401
     shape_snapshot,
 )
 from lcu.lcu_rune_writer import is_rc_owned_page  # noqa: E402
+from lcu.local_cell import local_cell as _local_cell  # noqa: E402
+from lcu.local_cell import cell_index as _cell_index  # noqa: E402
 from core import auto_accept_pref  # noqa: E402
 from core.queue_modes import is_tft_context  # noqa: E402
 from core.log_rotation import (  # noqa: E402
@@ -390,11 +392,8 @@ def _local_in_progress_action(sess: dict, action_type: str) -> dict | None:
     PATCH this same action with ``completed: false`` so the in-game UI
     reflects the dashboard pick/ban hover (no actual lock).
     """
-    try:
-        local_cell = int(sess.get("localPlayerCellId", -1))
-    except (TypeError, ValueError):
-        return None
-    if local_cell < 0:
+    local_cell = _local_cell(sess)
+    if local_cell is None:
         return None
     for group in sess.get("actions") or []:
         if not isinstance(group, list):
@@ -840,10 +839,15 @@ def execute_command(cmd: dict) -> dict:
         sess, _ = lcu_request("GET", "/lol-champ-select/v1/session")
         if not isinstance(sess, dict):
             return {"ok": False, "err": "no session"}
-        my_cell = sess.get("localPlayerCellId", -1)
+        # S144-Q-290: with no resolvable local cell the partner slot is
+        # unknown, and a cell -1 row is a stranger's pair: write nothing.
+        my_cell = _local_cell(sess)
+        if my_cell is None:
+            return {"ok": False, "err": "no local cell"}
         cur_d, cur_f = 0, 0
         for player in (sess.get("myTeam") or []):
-            if isinstance(player, dict) and player.get("cellId") == my_cell:
+            if (isinstance(player, dict)
+                    and _cell_index(player.get("cellId")) == my_cell):
                 cur_d = int(player.get("spell1Id", 0) or 0)
                 cur_f = int(player.get("spell2Id", 0) or 0)
                 break
@@ -1080,10 +1084,11 @@ def execute_command(cmd: dict) -> dict:
         # 2026-05-09 (s155): cast to int explicitly - some LCU builds emit
         # actorCellId / localPlayerCellId as JSON strings depending on the
         # patch, which made the equality check silently miss.
-        try:
-            local_cell = int(sess.get("localPlayerCellId", -1))
-        except (TypeError, ValueError):
-            local_cell = -1
+        # S144-Q-290: the old -1 fallback matched an actorCellId -1 action
+        # and locked it; no resolvable local cell = nothing to lock.
+        local_cell = _local_cell(sess)
+        if local_cell is None:
+            return {"ok": False, "err": "no local cell"}
         # Walk every pick action for the local cell. Track BOTH the pending
         # action id (the one we'd PATCH) AND whether the user is already
         # locked on the requested champion - the dashboard lock button can
@@ -1285,9 +1290,12 @@ def auto_features() -> None:
         # then comes from the gameflow fallback in champ_select_shape).
         if (isinstance(sess, dict) and not _session_is_tft(sess)
                 and not _session_state.get("live_tft")):
-            local_cell = sess.get("localPlayerCellId", -1)
-            my_pick = next((p for p in sess.get("myTeam", [])
-                            if p.get("cellId") == local_cell), None)
+            # S144-Q-290: no resolvable local cell = no row of mine.
+            local_cell = _local_cell(sess)
+            my_pick = None if local_cell is None else next(
+                (p for p in sess.get("myTeam", [])
+                 if isinstance(p, dict)
+                 and _cell_index(p.get("cellId")) == local_cell), None)
             if my_pick:
                 cur_d = my_pick.get("spell1Id")
                 cur_f = my_pick.get("spell2Id")

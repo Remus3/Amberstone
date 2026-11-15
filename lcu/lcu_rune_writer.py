@@ -22,6 +22,8 @@ from typing import Any, Optional
 
 from core.polled_json import atomic_write_json, read_json_dict
 from core.queue_modes import is_tft_context
+from lcu.local_cell import cell_index as _cell_index
+from lcu.local_cell import local_cell as _local_cell
 
 _log = logging.getLogger("rc.lcu.runes")
 
@@ -1105,10 +1107,15 @@ class RuneWriter:
         if not session or not isinstance(session, dict):
             return False
         try:
-            my_cell = session.get("localPlayerCellId", -1)
+            # S144-Q-290: an unresolvable local cell (-1, null, absent) is
+            # "no cell", never a value to match a cell -1 row with.
+            my_cell = _local_cell(session)
+            if my_cell is None:
+                return False
             my_pick = None
             for player in session.get("myTeam", []) or []:
-                if isinstance(player, dict) and player.get("cellId") == my_cell:
+                if (isinstance(player, dict)
+                        and _cell_index(player.get("cellId")) == my_cell):
                     my_pick = player
                     break
             if my_pick is None:
@@ -1254,13 +1261,16 @@ class RuneWriter:
         Prefers locked champion (championId) over intent (championPickIntent).
         """
         try:
-            my_cell = session.get("localPlayerCellId", -1)
+            # S144-Q-290: no resolvable local cell = no champion of mine.
+            my_cell = _local_cell(session)
+            if my_cell is None:
+                return ""
             my_team = session.get("myTeam", [])
 
             for player in my_team:
                 if not isinstance(player, dict):
                     continue
-                if player.get("cellId") != my_cell:
+                if _cell_index(player.get("cellId")) != my_cell:
                     continue
 
                 # Locked champion takes priority
