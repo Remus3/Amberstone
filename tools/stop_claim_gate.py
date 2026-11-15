@@ -6499,6 +6499,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     quoted_open = _QUOTED_OPEN.get()
     # S144-Q-307: likewise.
     lead_redirect = _LEAD_REDIRECT.get()
+    # S144-Q-314: likewise.
+    case_arm = _CASE_ARM_HEAD.get()
     # S144-Q-308: a recording run must not reuse an entry a True run made.
     append = _APPEND_ASSIGN.get()
     # S144-Q-313: likewise.
@@ -6524,7 +6526,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            later if isinstance(later, bool) else "recording",
            held if isinstance(held, bool) else "recording",
            wrapped if isinstance(wrapped, bool) else "recording",
-           assign_head, quoted_open, lead_redirect,
+           assign_head, quoted_open, lead_redirect, case_arm,
            append if isinstance(append, bool) else "recording",
            launcher_redirect if isinstance(launcher_redirect, bool)
            else "recording",
@@ -6812,6 +6814,15 @@ _QUOTED_OPEN = contextvars.ContextVar("stop_claim_gate_quoted_open",
 # recordings keep the answer before it a prefix.
 _LEAD_REDIRECT = contextvars.ContextVar("stop_claim_gate_lead_redirect",
                                         default=True)
+# S144-Q-314: whether a held statement's head (_wrapped_git_starts) is also
+# read just past a bash case arm's pattern (_case_arm_git_starts): bash
+# runs the command after `case W in P)` (or a later arm's `P)`), so
+# `C='git -C <rc> commit -n'; case x in x) $C;; esac` runs git. True
+# reads it; False never (the walk before S144-Q-314). It only adds a
+# start, and is read inside the S144-Q-275 layer, whose recording keeps
+# the answer before it a prefix.
+_CASE_ARM_HEAD = contextvars.ContextVar("stop_claim_gate_case_arm_head",
+                                        default=True)
 # S144-Q-307: one bash redirection operator opening a RAW _TOKEN word, with
 # its optional fd number or `{name}`; the rest of the word is its target.
 # `<<` (a here-document, whose body is later lines) is matched only to be
@@ -6983,7 +6994,7 @@ def _raw_whole_word(raw):
     return opens <= closes and ticks % 2 == 0
 
 
-def _wrapped_git_starts(expanded, raws=None, owns=None):
+def _wrapped_git_starts(expanded, raws=None, owns=None, arms=True):
     """S144-Q-275: the indexes of EXPANDED (a held statement's words after
     _held_words) where a git word heads the command its leading wrappers
     and prefix commands run: _unwrapped, in every reading _launcher_scripts
@@ -6998,7 +7009,9 @@ def _wrapped_git_starts(expanded, raws=None, owns=None):
     the same way. S144-Q-306: RAWS is _assigned_git_head's.
     S144-Q-307: OWNS (a zero-argument callable, _held_own) is asked under
     _LEAD_REDIRECT for the head behind redirection words
-    (_redirected_git_starts), appended after the starts above."""
+    (_redirected_git_starts), appended after the starts above.
+    S144-Q-314: ARMS (under _CASE_ARM_HEAD) appends, last, the starts
+    just past a bash case arm's pattern (_case_arm_git_starts)."""
     starts = []
     braced = len(_keyword_readings(expanded)) > 1
     for braces in (False, True) if braced else (False,):
@@ -7021,7 +7034,103 @@ def _wrapped_git_starts(expanded, raws=None, owns=None):
         for start in _redirected_git_starts(expanded, owns):
             if start not in starts:
                 starts.append(start)
+    if arms and _CASE_ARM_HEAD.get():
+        for start in _case_arm_git_starts(expanded, raws, owns):
+            if start not in starts:
+                starts.append(start)
     return starts
+
+
+# S144-Q-314: the most case arms _case_arm_git_starts reads in one
+# statement (a nested `case` opens one more; bash rejects a second
+# pattern behind an arm, `x) y) $C`, as a syntax error).
+_CASE_ARMS_MAX = 8
+
+
+def _case_arm_git_starts(expanded, raws=None, owns=None):
+    """S144-Q-314: the indexes of EXPANDED (a held statement's words after
+    _held_words) where a git word heads the command bash runs just past a
+    case arm's pattern (_case_arm_end, read behind keyword heads):
+    directly or behind its own keyword heads (`case x in x) $C`, `x) {
+    $C`, `x) ! $C`), or behind wrappers, prefix assignments or
+    redirections (_wrapped_git_starts on the words after the pattern:
+    `x) a=1 $C`, `x) nohup $C`, `x) >o $C`). A nested `case` arm is read
+    the same way, up to _CASE_ARMS_MAX arms. Measured with Git Bash (a
+    `touch RAN` twin): each of those, `(x)`, `x )`, a later arm (`y)
+    true;; x) $C`, `x|y) $C`), `;&` / `;;&`, a quoted pattern and
+    `$(true)x)` ran it; `case $C in x)` (the case word), `x) echo $C`,
+    `x) command -v $C` and the non-arms `$(echo x) $C`, `'x)' $C`,
+    `A='x)'; $A $C` did not.
+
+    An arm is read only where its words are bash's syntax: every word up
+    to the pattern is the statement's own (OWNS, _held_own, when it can
+    tell), the close is no quoted or escaped `)` (RAWS, _held_raw, when it
+    can tell), and the close is no substitution's (`$(true) $C`, `$(true
+    ) $C` are no arms). Kept as decided (fail closed): an arm runs only
+    when its pattern matches, and a stray `x) $C`, `(x) $C` or `x) then
+    $C` is a bash syntax error that runs nothing, yet each is counted.
+    PowerShell rejects a case arm (a ParserError); a PowerShell-held `$C`
+    stays one word (_held_text) and heads no git command here. Reverses
+    if: such a shape is measured hiding a real bypass the count would
+    have reported, or crowding one out."""
+    pair = owns() if owns is not None else None
+    own = (pair[1] if pair is not None and len(pair[1]) == len(expanded)
+           else None)
+    raw = raws() if raws is not None else None
+    if raw is not None and len(raw) != len(expanded):
+        raw = None
+    starts = []
+    pending, seen = [0], set()
+    while pending and len(seen) < _CASE_ARMS_MAX:
+        base = pending.pop(0)
+        for reading in _keyword_readings(expanded[base:]):
+            arm = _case_arm_end(reading)
+            offset = len(expanded) - len(reading) + arm
+            if (not arm or offset in seen
+                    or not _case_arm_is_syntax(reading, arm, offset, own,
+                                               raw)):
+                continue
+            seen.add(offset)
+            pending.append(offset)
+            suffix = expanded[offset:]
+            found = []
+            for lead in _keyword_readings(suffix):
+                if (lead and _head_name(lead[0]) == "git"
+                        and not any(ch.isspace() for ch in lead[0])):
+                    found.append(len(expanded) - len(lead))
+            sub_raws = (None if raw is None
+                        else lambda part=raw[offset:]: part)
+            sub_owns = (None if own is None
+                        else lambda part=(pair[0][offset:], own[offset:]):
+                        part)
+            found.extend(offset + start for start in _wrapped_git_starts(
+                suffix, sub_raws, sub_owns, arms=False))
+            for start in found:
+                if start not in starts:
+                    starts.append(start)
+    return starts
+
+
+def _case_arm_is_syntax(reading, arm, offset, own, raw):
+    """S144-Q-314: True when the case arm _case_arm_end found in READING
+    (ending at ARM; OFFSET is that end's index in the statement's words)
+    is bash syntax: every word before OFFSET is the statement's own (OWN,
+    or None when it cannot tell), the close word's RAW token (or None)
+    ends with an unquoted, unescaped `)`, and that `)` closes no `(` its
+    pattern word opened (`$(true)` is a substitution; one leading `(` is
+    the arm's own optional paren). Pure."""
+    if own is not None and not all(own[:offset]):
+        return False
+    if raw is not None:
+        close = raw[offset - 1]
+        if not close.endswith(")") or close.endswith("\\)"):
+            return False
+    # The pattern text before the close: the word before a lone `)`, else
+    # the close word without its last `)`.
+    pattern = (reading[arm - 2] if reading[arm - 1] == ")"
+               else reading[arm - 1][:-1])
+    pattern = pattern[1:] if pattern.startswith("(") else pattern
+    return pattern.count("(") <= pattern.count(")")
 
 
 def _redirected_git_starts(expanded, owns):
