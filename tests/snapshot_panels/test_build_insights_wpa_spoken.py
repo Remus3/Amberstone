@@ -246,7 +246,9 @@ def test_every_tab_speaks_its_stock_rows(mock_server, pw_browser):
     first = {
         "items": "plus 9.56 percentage points, high confidence",
         "skills": "plus 18.82 percentage points, good confidence",
-        "runes": "plus 9.26 percentage points, high confidence",
+        # S144-U-562: the measured rune payload's top WPA row (Time Warp
+        # Tonic, n 110).
+        "runes": "plus 8.76 percentage points, high confidence",
         "spells": "plus 4.43 percentage points, high confidence",
     }
     for key, want in first.items():
@@ -259,8 +261,13 @@ def test_every_tab_speaks_its_stock_rows(mock_server, pw_browser):
 def test_a_rune_slot_badge_says_keystone_or_minor(mock_server, pw_browser):
     r, snap, errors = _read(mock_server, pw_browser, key="runes")
     slots = [x["slot"] for x in r["rows"]]
-    assert slots[0] == {"vis": "KEY", "sr": ["keystone"], "hidden": ["KEY"],
-                        "title": "keystone"}, slots[0]
+    # S144-U-562: the measured payload's top row is a minor rune, so the
+    # keystone half is read off every KEY row, like the minor half.
+    keys = [s for s in slots if s["vis"] == "KEY"]
+    assert keys, slots
+    for s in keys:
+        assert s == {"vis": "KEY", "sr": ["keystone"], "hidden": ["KEY"],
+                     "title": "keystone"}, s
     minor = [s for s in slots if s["vis"] == "MIN"]
     assert minor, slots
     for s in minor:
