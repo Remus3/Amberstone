@@ -21,7 +21,7 @@ c8606a2e64f09eae7464ae5e6b751a1bf26ab96bae892ac4f1701135585e7490  web/js/lib/hel
 
 30f2d9a22fd441c608c990c1cb0d5abe94c112b0ea57c206de5fed0afa92321a  web/js/lib/item_value.js
 
-027a9ddfbebcef6e2e71cfc245373080ddd1df6aae883d3b1bce5c4c598a7d6b  web/js/lib/items_index.js
+39be4ea7e524d50cf0bd087cf17691bd62532a79ed58ebb8d1feaf27540bba99  web/js/lib/items_index.js
 
 cd3f9ac11eb481a94a6e8ac321ca365799e465484315e37c5caa452c53c17588  web/js/lib/live_directive_gate.js
 

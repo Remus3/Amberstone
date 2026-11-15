@@ -29,28 +29,37 @@ export function _normItemName(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-// Tiered resolver: (1) exact, (2) prefix match (shortest wins), (3) 6-char stem.
-// Handles casual names like "Rabadon's" -> Rabadon's Deathcap.
+// Tiered resolver over normalised names, first tier with a hit wins:
+// (1) exact; (2) a key the query is a prefix of, shortest wins - casual
+// names like "Rabadon's" -> Rabadon's Deathcap; (3) a key ENDING with the
+// query (query >= 5 chars), shortest wins - "Boots of Lucidity" -> Ionian
+// Boots of Lucidity, "Deathcap"; (4) a key the query starts with, LONGEST
+// wins - the most specific item the query names ("Boots of Swiftness x2"
+// -> Boots of Swiftness, not Boots); (5) the 6-char stem (query >= 5
+// chars), shortest wins. S144-U-551: tiers 3 and 4 used to be one
+// shortest-wins pass with tier 2, so "Boots of Lucidity" drew plain Boots.
+// Pinned by web/js/lib/items_resolve.test.mjs.
+function _bestItemKey(pred, longest) {
+  let best = null;
+  for (const k in ITEMS.byName) {
+    if (!pred(k)) continue;
+    if (!best || (longest ? k.length > best.length : k.length < best.length)) best = k;
+  }
+  return best;
+}
+
 export function _resolveItemId(name) {
   const n = _normItemName(name);
   if (!n) return null;
   if (_itemResolveCache.has(n)) return _itemResolveCache.get(n);
   let id = ITEMS.byName[n] || null;
   if (!id) {
-    let best = null;
-    for (const k in ITEMS.byName) {
-      if (k === n) { best = k; break; }
-      if (k.startsWith(n) || n.startsWith(k)) {
-        if (!best || k.length < best.length) best = k;
-      }
-    }
+    let best = _bestItemKey((k) => k.startsWith(n), false);
+    if (!best && n.length >= 5) best = _bestItemKey((k) => k.endsWith(n), false);
+    if (!best) best = _bestItemKey((k) => n.startsWith(k), true);
     if (!best && n.length >= 5) {
-      const stem = n.slice(0, Math.min(n.length, 6));
-      for (const k in ITEMS.byName) {
-        if (k.startsWith(stem)) {
-          if (!best || k.length < best.length) best = k;
-        }
-      }
+      const stem = n.slice(0, 6);
+      best = _bestItemKey((k) => k.startsWith(stem), false);
     }
     if (best) id = ITEMS.byName[best];
   }
