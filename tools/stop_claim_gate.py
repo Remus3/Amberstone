@@ -2961,12 +2961,58 @@ _BYPASS_GIT_WORD = re.compile(r"\bgit\b")
 _ENV_SPLIT_GIT_WORD = re.compile(r"(?<=\\_)git\b")
 
 
+# S144-Q-289 (a): a _lexical_memo key opens with its wrapper, so no
+# _memo_has_bypass key (a command first) in the shared _BYPASS_MEMO dict
+# can equal one. _LISTED marks a key whose list arguments were keyed by
+# their contents, so it never equals the key of a call passing tuples;
+# _UNREAD is the miss value.
+_LISTED = object()
+_UNREAD = object()
+
+
+def _lexical_memo(func):
+    """FUNC, whose answer is a function of its arguments alone (it reads
+    no contextvar and records nothing), answered once per argument tuple
+    inside a _BYPASS_MEMO scope (S144-Q-289 (a)): the walks of one
+    top-level call re-read the same statements under every mode, and a
+    repeated statement is read again by each. Outside a scope every call
+    runs FUNC, and the scope closes with its top-level call, so a test
+    that patches a helper between two calls sees its patch. The wrapper
+    calls its own `__wrapped__` (looked up per call, so a test can count
+    the reads) and hands out a copy of a list answer, so a caller that
+    extends one cannot change the next. A list argument (a statement's
+    words) is keyed by its contents at the call; an argument that cannot
+    be keyed is read without the memo."""
+    @functools.wraps(func)
+    def memoized(*args, **kwargs):
+        memo = _BYPASS_MEMO.get()
+        if memo is None:
+            return memoized.__wrapped__(*args, **kwargs)
+        key = (memoized, args, tuple(kwargs.items()))
+        try:
+            found = memo.get(key, _UNREAD)
+        except TypeError:
+            key = (memoized, _LISTED,
+                   tuple(tuple(arg) if isinstance(arg, list) else arg
+                         for arg in args), key[2])
+            try:
+                found = memo.get(key, _UNREAD)
+            except TypeError:
+                return memoized.__wrapped__(*args, **kwargs)
+        if found is _UNREAD:
+            found = memo[key] = memoized.__wrapped__(*args, **kwargs)
+        return list(found) if type(found) is list else found
+    memoized.lexical_memo = True
+    return memoized
+
+
 def _bypass_in_text(text):
     """The pre-RM-698 rule: a bypass flag and a git word anywhere in TEXT."""
     stripped = strip_command_noise(text)
     return bool(EV_BYPASS.search(stripped) and _BYPASS_GIT_WORD.search(stripped))
 
 
+@_lexical_memo
 def _head_name(word):
     """WORD as a command name: basename, lower case, no `.exe`."""
     head = re.split(r"[\\/]", word)[-1].lower()
@@ -3466,6 +3512,7 @@ def _env_split_words(words):
     return found
 
 
+@_lexical_memo
 def _env_split_bypass(words):
     """S144-Q-143: True when a git command that an `env -S` string in WORDS
     (one statement, quotes removed) splits out carries a bypass
@@ -3945,6 +3992,7 @@ _SH_ASSIGN_HEAD = re.compile(
     r"(?:(?:export|local|readonly|declare|typeset)(?:\s+-\w+)*\s+)?[A-Za-z_]\w*\+?=")
 
 
+@_lexical_memo
 def _substituted(value, powershell):
     """The command of a VALUE that is one command substitution, or None."""
     if value.startswith('"'):
@@ -3964,6 +4012,7 @@ def _substituted(value, powershell):
     return None
 
 
+@_lexical_memo
 def _assignment_command(statement, braces=False):
     """S144-Q-135: the command an assignment STATEMENT (raw text) runs, or
     None when it is not an assignment or its value runs nothing.
@@ -3980,6 +4029,7 @@ def _assignment_command(statement, braces=False):
     return body or None
 
 
+@_lexical_memo
 def _assignment_value(statement, braces=False):
     """The (value, powershell) of an assignment STATEMENT (raw text), read
     as _assignment_command reads it, or None when it is not one."""
@@ -3997,6 +4047,7 @@ def _assignment_value(statement, braces=False):
     return None
 
 
+@_lexical_memo
 def _assignment_commands(statement):
     """S144-Q-158: _assignment_command's body, then its BRACES body when it
     differs (`if ($x) { $r = bash -c '...'`); both are walked, so the
@@ -4102,6 +4153,7 @@ def _substitution_close_aware(text, i, powershell):
     return _substitution_scan(text, i, powershell, 0, True)
 
 
+@_lexical_memo
 def _substitution_scan(text, i, powershell, depth, aware):
     """_substitution_close's scan. S144-Q-283 (b), when AWARE: outside
     quotes a `#` that starts a word (_COMMENT_AFTER before it, or the
@@ -4202,6 +4254,7 @@ def _cut_substitution(value, powershell):
     return None
 
 
+@_lexical_memo
 def _assignment_cut_commands(statement):
     """S144-Q-262: the command of the substitution an assignment STATEMENT's
     value opens with, cut at its matching close, for each reading of
@@ -4300,6 +4353,7 @@ def _sh_quoted_end(text, i):
     return None
 
 
+@_lexical_memo
 def _later_assignment_commands(statement):
     """S144-Q-270: the command of the substitution each LATER prefix
     assignment of a bash STATEMENT (raw text) opens its value with, cut at
@@ -4369,6 +4423,7 @@ _SUB_AWARE = contextvars.ContextVar("stop_claim_gate_sub_aware",
 _ARG_SUB_OPENERS = ("$(", "<(", ">(")
 
 
+@_lexical_memo
 def _argument_substitution_commands(statement, aware=False):
     """S144-Q-274: the command of each substitution in a STATEMENT's (raw
     text) words, in order, each once: a `$( ... )` or backtick anywhere
@@ -4633,6 +4688,7 @@ _PS_ARG_GROUP_SKIP = frozenset(
     ("case", "for", "select", "function", "filter", "workflow"))
 
 
+@_lexical_memo
 def _ps_argument_groups(statement):
     """S144-Q-280: the body of each `( ... )` / `@( ... )` that opens an
     argument word of STATEMENT (raw text), in order, each once. PowerShell
@@ -5343,6 +5399,7 @@ _UNWRAP_OPTION_PAIRS = ((False, False), (True, False), (False, True),
                         (True, True), (False, FULL_BSD), (True, FULL_BSD))
 
 
+@_lexical_memo
 def _launcher_scripts(words, extra=True):
     """S144-Q-145: _launcher_script's script, plus with EXTRA the one read
     with env's `-S` escapes (`env -S 'bash\\_-c\\_"..."'`) and (S144-Q-150)
