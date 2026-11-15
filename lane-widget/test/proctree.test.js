@@ -192,3 +192,114 @@ test("descendants does not mutate the snapshot it is handed", () => {
   countByRoot(SNAP, [100]);
   assert.equal(JSON.stringify(SNAP), before);
 });
+
+// ---------------------------------------------------------------------------
+// True-audit s144 cycle 507 (S144-T-1933..1936).
+
+test("S144-T-1933: a row that STARTED BEFORE its parent is a stale orphan, not a child (Windows pid reuse)", () => {
+  // Windows never re-parents an orphan: a process whose parent exited keeps the
+  // dead parent's pid as its ParentProcessId. When the OS reissues that pid to
+  // a NEW process (our lane worker), the old orphan reads as its child. A real
+  // child can never have started before its parent.
+  const reused = [
+    { pid: 100, ppid: 4, name: "worker.exe", startMs: 5000 },
+    { pid: 200, ppid: 100, name: "old-orphan.exe", startMs: 1000 },
+    { pid: 201, ppid: 100, name: "real-child.exe", startMs: 6000 },
+    { pid: 300, ppid: 200, name: "orphan-kid.exe", startMs: 1500 },
+  ];
+  assert.deepEqual(pidsOf(descendants(reused, [100])), [201]);
+  assert.equal(countByRoot(reused, [100]).get(100), 1);
+});
+
+test("S144-T-1933: the start-order check applies at every depth", () => {
+  const deep = [
+    { pid: 100, ppid: 4, startMs: 1000 },
+    { pid: 200, ppid: 100, startMs: 2000 },
+    { pid: 300, ppid: 200, startMs: 1500 }, // older than its parent 200
+    { pid: 301, ppid: 200, startMs: 2500 },
+  ];
+  assert.deepEqual(pidsOf(descendants(deep, [100])), [200, 301]);
+});
+
+test("S144-T-1933: a child started in the same ms as its parent is kept", () => {
+  const same = [
+    { pid: 100, ppid: 4, startMs: 1000 },
+    { pid: 200, ppid: 100, startMs: 1000 },
+  ];
+  assert.deepEqual(pidsOf(descendants(same, [100])), [200]);
+});
+
+test("S144-T-1933: an UNKNOWN start (missing, null, 0 or negative) never drops a row", () => {
+  // poll.js normalizeSnapshotRows writes startMs 0 when CreationDate is unreadable.
+  for (const unknown of [undefined, null, 0, -5, NaN]) {
+    const parentUnknown = [
+      { pid: 100, ppid: 4, startMs: unknown },
+      { pid: 200, ppid: 100, startMs: 10 },
+    ];
+    assert.deepEqual(pidsOf(descendants(parentUnknown, [100])), [200], `parent=${String(unknown)}`);
+    const kidUnknown = [
+      { pid: 100, ppid: 4, startMs: 5000 },
+      { pid: 200, ppid: 100, startMs: unknown },
+    ];
+    assert.deepEqual(pidsOf(descendants(kidUnknown, [100])), [200], `kid=${String(unknown)}`);
+  }
+});
+
+test("S144-T-1933: a root absent from the snapshot keeps its orphans (start unknown)", () => {
+  const noRoot = [{ pid: 200, ppid: 100, startMs: 1 }];
+  assert.deepEqual(pidsOf(descendants(noRoot, [100])), [200]);
+});
+
+test("S144-T-1933: a pid listed twice with different starts is ambiguous and filters nothing", () => {
+  const dupParent = [
+    { pid: 100, ppid: 4, startMs: 9000 },
+    { pid: 100, ppid: 4, startMs: 1000 },
+    { pid: 200, ppid: 100, startMs: 2000 },
+  ];
+  assert.deepEqual(pidsOf(descendants(dupParent, [100])), [200]);
+});
+
+test("S144-T-1934: a pid string must be plain decimal digits", () => {
+  for (const junk of ["0x10", "1e2", " 16 ", "16.0", "+16", "", "  "]) {
+    const out = descendants([{ pid: junk, ppid: 1 }, { pid: 2, ppid: junk }], [1, 16, 100]);
+    assert.deepEqual(pidsOf(out), [], `pid=${JSON.stringify(junk)}`);
+    assert.deepEqual([...countByRoot([], [junk]).keys()], [], `root=${JSON.stringify(junk)}`);
+  }
+  assert.deepEqual(pidsOf(descendants([{ pid: "16", ppid: "1" }], ["1"])), [16]);
+});
+
+test("S144-T-1934: a pid above the 32-bit range is junk", () => {
+  const big = 2 ** 32;
+  assert.deepEqual(pidsOf(descendants([{ pid: big, ppid: 1 }], [1])), []);
+  assert.deepEqual(pidsOf(descendants([{ pid: 2, ppid: big }], [big])), []);
+  assert.deepEqual(pidsOf(descendants([{ pid: 2 ** 32 - 1, ppid: 1 }], [1])), [2 ** 32 - 1]);
+  assert.deepEqual([...countByRoot([], [1e300, "99999999999999999999"]).keys()], []);
+});
+
+test("S144-T-1935: a blank or junk maxDepth string falls back to the default, never to 0", () => {
+  const chain = [];
+  for (let i = 2; i <= 40; i += 1) chain.push({ pid: i, ppid: i - 1 });
+  for (const md of ["", "  ", "abc", "0x3", "1e1", true, false, [], {}]) {
+    assert.equal(descendants(chain, [1], { maxDepth: md }).length, 8, `md=${JSON.stringify(md)}`);
+  }
+  assert.equal(descendants(chain, [1], { maxDepth: "3" }).length, 3);
+  assert.equal(descendants(chain, [1], { maxDepth: "0" }).length, 0);
+});
+
+test("S144-T-1936: countByRoot reads the snapshot ONCE however many roots it walks", () => {
+  let reads = 0;
+  class CountingArray extends Array {
+    [Symbol.iterator]() {
+      reads += 1;
+      return super[Symbol.iterator]();
+    }
+  }
+  const snap = CountingArray.from(SNAP);
+  reads = 0;
+  const m = countByRoot(snap, [100, 200, 999, 300]);
+  assert.equal(m.get(100), 3);
+  assert.equal(m.get(200), 1);
+  assert.equal(m.get(999), 1);
+  assert.equal(m.get(300), 0);
+  assert.equal(reads, 1);
+});
