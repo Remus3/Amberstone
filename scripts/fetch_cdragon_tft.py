@@ -39,6 +39,18 @@ wiki socket opens unless a consent record exists (ruling 51, RM-1441). A
 refusal is never retried: a refused payload is main's error line and exit 1
 with nothing written; a refused content-metadata hop leaves
 `_content_version` None, like any other metadata failure.
+
+The payload is untrusted bytes (S144-T-1975..1981): a top level that is not a
+JSON object, or one nested past the parser's depth, is a ValueError (main's
+error line, exit 1, nothing written); a list field of the wrong type holds no
+rows, a bare string is never iterated as its characters, a non-string entry
+in a name list is dropped, a cost / breakpoint that is not a finite number and
+a role that is not a string read None, `isAugment` must be the JSON `true`,
+and `_content_version` is a string or None on both the network and local
+paths. The writer refuses NaN / Infinity, so the extract is always strict
+JSON. A read cut short (IncompleteRead, a reset, a timeout) is retried like a
+URLError and, once the retries are spent, raised as an OSError (ConnectionError)
+that names the url and the exception type, never the partial body.
 Superseded one-off: scripts/fetch_cdragon_pbe.py (Set 17 only).
 """
 from __future__ import annotations
@@ -46,6 +58,7 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import decimal
+import http.client
 import json
 import math
 import re
@@ -84,27 +97,58 @@ def default_out(set_number: int, root: Path = ROOT) -> Path:
     return Path(root) / "data" / "meta" / f"tft_set{int(set_number)}_cdragon.json"
 
 
+# A read cut short mid-body: http.client raises IncompleteRead (an
+# HTTPException, not an OSError) for a short Content-Length or chunked body,
+# and the socket a reset or a timeout. All transient, so retried.
+_BROKEN_READ = (urllib_error.URLError, http.client.HTTPException,
+                ConnectionError, TimeoutError)
+
+
 def _http_get(url: str, *, timeout: float = DEFAULT_TIMEOUT) -> bytes:
-    """GET with the retry idiom of tools/upstream_drift_check.py._http_get."""
+    """GET with the retry idiom of tools/upstream_drift_check.py._http_get.
+
+    Raises an OSError (HTTPError, URLError, ConnectionError, TimeoutError) or
+    WikiFetchRefused; an http.client.HTTPException that outlives the retries is
+    re-raised as a ConnectionError naming the url and the exception type only
+    (an IncompleteRead's text carries the partial body)."""
     headers = {"User-Agent": USER_AGENT}
-    for attempt in range(len(RETRY_BACKOFFS) + 1):
+    last = len(RETRY_BACKOFFS)
+    for attempt in range(last + 1):
         req = urllib_request.Request(url, headers=headers, method="GET")
         try:
             # RM-1441: every hop is consent-checked; a WikiFetchRefused is a
-            # RuntimeError, so neither handler below retries it.
+            # RuntimeError, so no handler below retries it.
             with open_consented(req, timeout=timeout) as r:
                 return r.read()
         except urllib_error.HTTPError as e:
-            if e.code in TRANSIENT_HTTP_CODES and attempt < len(RETRY_BACKOFFS):
+            if e.code in TRANSIENT_HTTP_CODES and attempt < last:
                 time.sleep(RETRY_BACKOFFS[attempt])
                 continue
             raise
-        except urllib_error.URLError:
-            if attempt < len(RETRY_BACKOFFS):
+        except _BROKEN_READ as e:
+            if attempt < last:
                 time.sleep(RETRY_BACKOFFS[attempt])
                 continue
+            if isinstance(e, http.client.HTTPException):
+                raise ConnectionError(
+                    f"{url}: read failed ({type(e).__name__})") from e
             raise
     raise RuntimeError("unreachable")
+
+
+def _load_json(data: bytes):
+    """Parse UTF-8 JSON bytes; any failure, a nesting deeper than the parser's
+    recursion limit included, is a ValueError (RecursionError is not one)."""
+    try:
+        return json.loads(data.decode("utf-8"))
+    except RecursionError as exc:
+        raise ValueError("JSON nested too deeply to parse") from exc
+
+
+def _version_of(meta) -> str | None:
+    """The `version` string of a content-metadata object, else None."""
+    version = meta.get("version") if isinstance(meta, dict) else None
+    return version if isinstance(version, str) else None
 
 
 # No whitespace inside: a stray single `@` in prose must not pair with the next
@@ -238,7 +282,7 @@ def _trait_effects(trait: dict, tally: dict) -> list:
     """Per-breakpoint variables; a hashed key is named only by its own desc."""
     names = [m.partition("*")[0] for m in _PLACEHOLDER_RE.findall(_text(trait.get("desc")))]
     by_hash = {bin_hash(n): n for n in names if n}
-    rows = [e for e in trait.get("effects") or [] if isinstance(e, dict)]
+    rows = _dicts(trait.get("effects"))
     keys = set()  # keys holding a usable value at one breakpoint at least
     out = []
     for e in rows:
@@ -260,6 +304,29 @@ def _text(value) -> str:
     return str(value or "").translate(_STRIP_CHARS).strip()
 
 
+def _dicts(value) -> list:
+    """The object rows of a payload list. Anything else - a dict, a string or a
+    number standing where a list belongs - holds no rows."""
+    return [r for r in value if isinstance(r, dict)] if isinstance(value, list) else []
+
+
+def _strings(value) -> list:
+    """The string entries of a payload list, as written (an apiName is matched
+    verbatim). A bare string is not a list of its characters."""
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def _names(value) -> list:
+    """Display names from a payload list: string entries, cleaned, non-blank,
+    in payload order (a repeated component stays repeated)."""
+    return [t for t in (_text(v) for v in _strings(value)) if t]
+
+
+def _role(value) -> str | None:
+    """A unit role is a string label or None (never an object or a number)."""
+    return (_text(value) or None) if isinstance(value, str) else None
+
+
 def _unique(seq) -> list:
     seen, out = set(), []
     for v in seq:
@@ -270,12 +337,12 @@ def _unique(seq) -> list:
 
 
 def _base_set_row(raw: dict, n: int) -> dict:
-    rows = [r for r in raw.get("setData") or [] if isinstance(r, dict)]
+    rows = _dicts(raw.get("setData"))
     for r in rows:
         if r.get("mutator") == f"TFTSet{n}":
             return r
     for r in rows:
-        if r.get("number") == n:
+        if _number(r.get("number")) == n:
             return r
     return {}
 
@@ -283,20 +350,24 @@ def _base_set_row(raw: dict, n: int) -> dict:
 def build_extract(raw: dict, set_number: int, *, branch: str,
                   content_version: str | None, fetched: str) -> dict:
     n = int(set_number)
-    s = (raw.get("sets") or {}).get(str(n))
+    if not isinstance(raw, dict):
+        raise ValueError(
+            f"CDragon payload is not a JSON object (got {type(raw).__name__})")
+    sets = raw.get("sets") if isinstance(raw.get("sets"), dict) else {}
+    s = sets.get(str(n))
     if not isinstance(s, dict):
-        have = sorted((raw.get("sets") or {}), key=lambda k: (len(k), k))
+        have = sorted(sets, key=lambda k: (len(k), k))
         raise ValueError(f"set {n} not in CDragon payload (sets: {have})")
 
-    champs = [c for c in s.get("champions") or [] if isinstance(c, dict)]
+    champs = _dicts(s.get("champions"))
     units = sorted(
         ({"apiName": _text(c.get("apiName")), "name": _text(c.get("name")),
-          "cost": c.get("cost"),
-          "traits": [_text(t) for t in c.get("traits") or []],
-          "role": c.get("role"),
+          "cost": _number(c.get("cost")),
+          "traits": _names(c.get("traits")),
+          "role": _role(c.get("role")),
           "stats": _stats(c.get("stats")),
           "ability": _ability(c.get("ability"))}
-         for c in champs if c.get("traits")),
+         for c in champs if _names(c.get("traits"))),
         key=lambda u: (u["cost"] if isinstance(u["cost"], int) else 99,
                        u["name"], u["apiName"]),
     )
@@ -313,32 +384,33 @@ def build_extract(raw: dict, set_number: int, *, branch: str,
     tallies = {k: {"total": 0, "resolved": 0} for k in ("augments", "items", "traits")}
     traits = sorted(
         ({"apiName": _text(t.get("apiName")), "name": _text(t.get("name")),
-          "breakpoints": [e.get("minUnits") for e in t.get("effects") or []
-                          if isinstance(e, dict)],
+          "breakpoints": [_number(e.get("minUnits")) for e in _dicts(t.get("effects"))],
           "desc": _text(t.get("desc")),
           "effects": _trait_effects(t, tallies["traits"])}
-         for t in s.get("traits") or [] if isinstance(t, dict)),
+         for t in _dicts(s.get("traits"))),
         key=lambda t: (t["name"], t["apiName"]),
     )
 
     row = _base_set_row(raw, n)
-    by_api = {i.get("apiName"): i for i in raw.get("items") or []
-              if isinstance(i, dict) and i.get("apiName")}
+    by_api = {i["apiName"]: i for i in _dicts(raw.get("items"))
+              if isinstance(i.get("apiName"), str) and i["apiName"]}
 
     def _entries(api_names, want_augment):
         out = []
-        for api in sorted(set(api_names or [])):
+        for api in sorted(set(_strings(api_names))):
             it = by_api.get(api)
-            if not it or bool(it.get("isAugment")) != want_augment:
+            # isAugment must be the JSON true: a truthy string such as
+            # "false" is not an augment.
+            if not it or (it.get("isAugment") is True) != want_augment:
                 continue
             effects = it.get("effects") if isinstance(it.get("effects"), dict) else {}
             tally = tallies["augments" if want_augment else "items"]
             e = {"apiName": _text(api), "name": _text(it.get("name")),
                  "desc": _resolve(_text(it.get("desc")), effects, tally)}
             if want_augment:
-                e["associatedTraits"] = [_text(t) for t in it.get("associatedTraits") or []]
+                e["associatedTraits"] = _names(it.get("associatedTraits"))
             else:
-                e["composition"] = [_text(c) for c in it.get("composition") or []]
+                e["composition"] = _names(it.get("composition"))
             out.append(e)
         return out
 
@@ -383,22 +455,24 @@ def write_atomic(path: Path, obj: dict) -> None:
     (tft/tft_set.py load_cdragon) while it is up, so the swap goes through
     core.polled_json - a per-writer scratch, fsync, a bounded WinError 5
     retry and no scratch left behind (RM-1126)."""
-    data = (json.dumps(obj, indent=1, ensure_ascii=True) + "\n").encode("ascii")
+    # allow_nan=False: a NaN / Infinity is a ValueError here, never a
+    # non-JSON token in a file strict readers refuse.
+    data = (json.dumps(obj, indent=1, ensure_ascii=True, allow_nan=False)
+            + "\n").encode("ascii")
     atomic_write_bytes(Path(path), data)
 
 
 def local_content_version(source: Path) -> str | None:
     """The `version` of a content-metadata.json beside a local en_us.json, or
-    None when there is none or it is not a JSON object with a string version."""
+    None when there is none, it cannot be read, or it is not a JSON object with
+    a string version - like a failed network metadata hop."""
     meta_path = Path(source).parent / "content-metadata.json"
     if not meta_path.is_file():
         return None
     try:
-        meta = json.loads(meta_path.read_bytes().decode("utf-8"))
-    except ValueError:
+        return _version_of(_load_json(meta_path.read_bytes()))
+    except (OSError, ValueError):
         return None
-    version = meta.get("version") if isinstance(meta, dict) else None
-    return version if isinstance(version, str) else None
 
 
 def fetch_set(set_number: int, *, branch: str = "latest", out: Path | None = None,
@@ -406,13 +480,12 @@ def fetch_set(set_number: int, *, branch: str = "latest", out: Path | None = Non
     if branch not in BRANCHES:
         raise ValueError(f"branch must be one of {BRANCHES}, got {branch!r}")
     if source is not None:
-        raw = json.loads(Path(source).read_bytes().decode("utf-8"))
+        raw = _load_json(Path(source).read_bytes())
         version = local_content_version(source)
     else:
-        raw = json.loads(_http_get(tft_url(branch)).decode("utf-8"))
+        raw = _load_json(_http_get(tft_url(branch)))
         try:
-            meta = json.loads(_http_get(metadata_url(branch)).decode("utf-8"))
-            version = meta.get("version") if isinstance(meta, dict) else None
+            version = _version_of(_load_json(_http_get(metadata_url(branch))))
         except (OSError, ValueError, WikiFetchRefused):
             version = None
     fetched = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
