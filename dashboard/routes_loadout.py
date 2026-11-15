@@ -91,8 +91,9 @@ _LCU_ALLOWED_CMDS = {
     "change_queue_type",
     # Phase B champ-select commands (s166): hover intents + lane / pick
     # order swaps + Arena augment selection. Wired in
-    # ``tools/lcu_agent.py`` (set_*_intent at L908, *_swap at
-    # L932/L961, set_augment_intent at L988) but historically missing
+    # ``tools/lcu_agent.py`` (the ``execute_command`` branches for
+    # set_pick_intent / set_ban_intent, request_position_swap,
+    # request_pick_order_swap and set_augment_intent) but historically missing
     # here, so every click on a P&B recommendation card or swap chip in
     # the new champ-select view was rejected with 400 at the dashboard
     # edge and never reached the LCU.
@@ -110,19 +111,18 @@ _LCU_ALLOWED_CMDS = {
 
 
 # RM-296a: per-verb payload schema for /api/lcu-cmd. Each verb's keys and
-# kinds are DERIVED from the `execute_command` branch in tools/lcu_agent.py
-# that consumes them (line numbers as of 2026-10-03), never guessed:
-#   set_config L429-433 (loop over the four keys), apply_item_set L443-462,
-#   apply_item_sets_batch L486, delete_stale_rc_item_sets L554-555,
-#   apply_runes L602-605, bench_swap L664, set_summoners L669,
-#   set_summoner_spell L680/L684, set_ban/pick_intent L716,
-#   request_position_swap L740, request_pick_order_swap L767,
-#   set_augment_intent L815-816, trade_request L842, accept_trade L868,
-#   decline_trade L891, change_queue_type L921, lock_pick L927,
-#   lobby.set_position_prefs L985-986, lobby.set_party_type L996,
-#   lobby.invite_player L1008-1010, lobby.promote_leader L1026-1027,
-#   lobby.kick_member L1058-1059; no keys read by reroll, accept_ready,
-#   start_matchmaking, cancel_matchmaking, lobby.create_practice_tool.
+# kinds are DERIVED from the `execute_command` branch (`if name == "<verb>"`)
+# in tools/lcu_agent.py that consumes them, never guessed. Cite the branch by
+# its verb, not by line number: the file moves every cycle and the line cites
+# this block once carried (dated 2026-10-03) were all stale (S144-P-982). The keys each branch reads: set_config (the four config keys),
+# apply_item_set, apply_item_sets_batch, delete_stale_rc_item_sets,
+# apply_runes, bench_swap, set_summoners, set_summoner_spell,
+# set_ban_intent / set_pick_intent, request_position_swap,
+# request_pick_order_swap, set_augment_intent, trade_request, accept_trade,
+# decline_trade, change_queue_type, lock_pick, lobby.set_position_prefs,
+# lobby.set_party_type, lobby.invite_player, lobby.promote_leader,
+# lobby.kick_member; no keys read by reroll, accept_ready, start_matchmaking,
+# cancel_matchmaking, lobby.create_practice_tool.
 # Kinds (a "?" suffix also accepts JSON null, used only where the agent reads
 # the key through an `or default`):
 #   int   - a JSON integer (not bool), an integral float, or a decimal-digit

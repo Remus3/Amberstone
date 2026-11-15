@@ -1,7 +1,8 @@
 """Drift guards + offline-stub tests for the Cherry set_augment_intent handler.
 
 Item 188 Slice C: replaces item 187 Slice E's no-op stub with a real PATCH
-chain at ``tools/lcu_agent.py:1179``. The endpoint chain is research-
+chain in the ``set_augment_intent`` branch of ``tools/lcu_agent.py``
+``execute_command``. The endpoint chain is research-
 grade (Cherry's REST surface is undocumented) so this suite covers the
 request-shape contract + the slot-range guard + the error-envelope shape +
 the 4-endpoint fallback priority order. Any live-LCU test is gated on
