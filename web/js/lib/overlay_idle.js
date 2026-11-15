@@ -1,25 +1,48 @@
 // overlay_idle.js - RC2 Phase 4.2 overlay auto-hide (idle recede).
 //
 // The non-intrusive overlay should stop competing with the game when nothing
-// is happening. After no coach-content change AND no pointer activity for
-// ~IDLE_DELAY_MS the renderer stamps data-rc-idle="1" on the body and
-// overlay.css eases the dock to a gentle 0.85 opacity (s136-T12: was 0.12, which
-// left a quiet TFT HUD near-invisible); the next coach change or a mouse
-// move over the HUD snaps it back to full. This is an OPACITY recede, not
+// is happening. After no coach-content change AND no pointer activity over the
+// HUD for ~IDLE_DELAY_MS the renderer stamps data-rc-idle="1" on the body and
+// overlay.css eases the widgets to a gentle 0.85 opacity (s136-T12: was 0.12,
+// which left a quiet TFT HUD near-invisible); the next coach change or a mouse
+// move over a widget snaps it back to full. This is an OPACITY recede, not
 // display:none - a hard hide mid-game would remove coaching the operator may
 // need at a glance.
+//
+// What counts as "something happening" (S144-T-1901..1905, true-audit s144):
+//   - a change in a watched mount's rendered TEXT (text nodes plus each item
+//     icon's alt), not a DOM mutation. The
+//     #am-call-body live render clears and re-appends its lines on every state
+//     tick, so counting mutations kept the HUD awake for the whole game and the
+//     recede never happened in-game;
+//   - the layout's own chrome (overlay_layout.js re-appends its drag handle and
+//     hotkey hint INTO the rn-* mounts after a renderer rebuild drops them) is
+//     not content and is left out of the text signature;
+//   - pointer MOVES only over an .ovx-widget. The overlay window spans the whole
+//     display with mouse moves forwarded ({forward:true}), so every cursor move
+//     over the game reached this page and woke the HUD. A pointerdown still
+//     wakes it anywhere (it only reaches the page while the overlay is
+//     interactive, which is overlay activity by definition).
+//
+// The quiet window is timed on a MONOTONIC clock (performance.now) so a wall-
+// clock step neither freezes nor fires the recede; a clock that does step back
+// (an injected or fallback clock) restarts the window instead of holding the
+// HUD awake for the length of the step.
 //
 // Overlay-scoped + additive: initOverlayIdle is a no-op outside
 // body[data-shell="overlay"] (and main.js only calls it on the overlay route),
 // it touches only a body data attribute (the live .ov-pulse change-glow path is
-// untouched), and the dim is pure CSS. The pure decision (isIdle / planIdle)
-// and the DOM apply (applyIdleAttr) are split out so the node test can drive
-// them with no jsdom (mirrors condense.js / overlay_priority.js).
+// untouched), and the dim is pure CSS. A second init returns the live handle
+// instead of wiring a second interval / observer set; stop() releases every
+// observer, listener and timer and clears the attribute. The pure decisions
+// (isIdle / planIdle / contentSig / isHudPointerEvent) and the DOM apply
+// (applyIdleAttr) are split out so node tests drive them with no jsdom
+// (tests/test_overlay_idle_rc2.py, web/js/lib/overlay_idle.test.mjs).
 
 // Body attribute the CSS idle rule keys on (overlay.css section 6).
 const IDLE_ATTR = "data-rc-idle";
 // Quiet-time before the HUD recedes. 8s: long enough that a steadily-updating
-// coach (1Hz state ticks that change content) never dims, short enough that a
+// coach (state ticks that change content) never dims, short enough that a
 // genuinely idle lane recedes within a few seconds.
 const IDLE_DELAY_MS = 8000;
 // How often the idle check loop runs (cheap; just a time compare + maybe one
@@ -35,6 +58,29 @@ const IDLE_MOUNT_IDS = [
   "rn-choices",
   "rn-callouts",
 ];
+// Layout chrome overlay_layout.js injects into widget mounts (_makeHandle,
+// _makeHotkeyHint) - never rendered coach content (same set as overlay_pulse).
+const CHROME_SEL = ".ovx-handle, .ovx-hotkey-hint";
+// The HUD element the idle dim applies to (overlay.css section 6).
+const HUD_SEL = ".ovx-widget";
+
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+const CDATA_SECTION_NODE = 4;
+
+/**
+ * Milliseconds on a monotonic clock. performance.now() never steps with the
+ * system clock; Date.now() is only the fallback for a host without it.
+ * @returns {number}
+ */
+function monotonicNowMs() {
+  const perf = globalThis.performance;
+  if (perf && typeof perf.now === "function") {
+    const t = perf.now();
+    if (Number.isFinite(t)) return t;
+  }
+  return Date.now();
+}
 
 /**
  * Has the overlay been quiet (no activity) for at least delayMs?
@@ -80,30 +126,94 @@ function applyIdleAttr(body, idle) {
   }
   if (idle) {
     body.setAttribute(IDLE_ATTR, "1");
-  } else {
+  } else if (typeof body.removeAttribute === "function") {
     body.removeAttribute(IDLE_ATTR);
   }
   return !!idle;
 }
 
+function _isChrome(node) {
+  return node.nodeType === ELEMENT_NODE &&
+    typeof node.matches === "function" && node.matches(CHROME_SEL);
+}
+
+/**
+ * The rendered text of a mount, in document order, with layout chrome left
+ * out. Two renders that paint the same words have the same signature however
+ * many nodes they replaced. Pure over any {nodeType, data, childNodes} tree.
+ * @param {Node|null} mount
+ * @returns {string}
+ */
+function contentSig(mount) {
+  if (!mount || typeof mount !== "object") return "";
+  let out = "";
+  const stack = [mount];
+  while (stack.length) {
+    const n = stack.pop();
+    if (!n || typeof n !== "object") continue;
+    if (n.nodeType === TEXT_NODE || n.nodeType === CDATA_SECTION_NODE) {
+      out += typeof n.data === "string" ? n.data : "";
+      continue;
+    }
+    if (n !== mount && _isChrome(n)) continue;
+    // An item icon carries its meaning in alt, not in a text node (the DS
+    // build rows are <img alt=name> only), so a build swap must still read as
+    // a change. alt, not src: the DDragon CDN retry rewrites src, not meaning.
+    if (n.nodeType === ELEMENT_NODE && typeof n.tagName === "string" &&
+        n.tagName.toUpperCase() === "IMG") {
+      out += "[img " + (typeof n.alt === "string" ? n.alt : "") + "]";
+    }
+    const kids = n.childNodes;
+    if (!kids || typeof kids.length !== "number") continue;
+    for (let i = kids.length - 1; i >= 0; i -= 1) stack.push(kids[i]);
+  }
+  return out;
+}
+
+/**
+ * Is this pointer event over the HUD (an .ovx-widget or inside one)? A move
+ * over the bare overlay page is a move over the GAME underneath it.
+ * @param {Event|null} e
+ * @returns {boolean}
+ */
+function isHudPointerEvent(e) {
+  const t = e && typeof e === "object" ? e.target : null;
+  if (!t || t.nodeType !== ELEMENT_NODE || typeof t.closest !== "function") {
+    return false;
+  }
+  return !!t.closest(HUD_SEL);
+}
+
+// Live handle per body, so a repeat init never stacks a second interval,
+// observer set or listener pair on the same page.
+const _handles = new WeakMap();
+
 /**
  * Wire the idle recede on the overlay shell. No-op (returns 0) outside the
- * overlay surface or with no DOM. Returns a small handle for teardown / tests.
- * Glue only - the testable logic is isIdle / planIdle / applyIdleAttr above.
+ * overlay surface or with no DOM. Returns the live handle
+ * {wired, timer, tick, bump, stop, state}; a repeat call returns the same one.
+ * opts (tests): {doc, win, now, delayMs}.
  */
 function initOverlayIdle(opts) {
   const o = opts && typeof opts === "object" ? opts : {};
   const doc = o.doc || (typeof document !== "undefined" ? document : null);
   const win = o.win || (typeof window !== "undefined" ? window : null);
-  if (!doc || !doc.body || doc.body.dataset.shell !== "overlay") {
+  const body = doc ? doc.body : null;
+  if (!body || !body.dataset || body.dataset.shell !== "overlay") {
     return 0;
   }
-  const now = typeof o.now === "function" ? o.now : Date.now;
+  const live = _handles.get(body);
+  if (live) return live;
+
+  const now = typeof o.now === "function" ? o.now : monotonicNowMs;
   const delayMs = Number.isFinite(o.delayMs) && o.delayMs > 0 ? o.delayMs : IDLE_DELAY_MS;
-  const body = doc.body;
   const st = { lastActivityMs: now(), idle: false };
+  let stopped = false;
+  // A stale attribute (an earlier init on this body) must not start the HUD dim.
+  applyIdleAttr(body, false);
 
   function bump() {
+    if (stopped) return;
     st.lastActivityMs = now();
     if (st.idle) {
       st.idle = false;
@@ -111,31 +221,63 @@ function initOverlayIdle(opts) {
     }
   }
 
-  let wired = 0;
-  if (typeof MutationObserver !== "undefined") {
+  const observers = [];
+  if (typeof MutationObserver === "function") {
     for (const id of IDLE_MOUNT_IDS) {
       const mount = doc.getElementById(id);
       if (!mount) continue;
-      const obs = new MutationObserver(bump);
+      let lastSig = contentSig(mount);
+      const obs = new MutationObserver(() => {
+        const sig = contentSig(mount);
+        if (sig === lastSig) return; // same words repainted: not activity
+        lastSig = sig;
+        bump();
+      });
       obs.observe(mount, { childList: true, subtree: true, characterData: true });
-      wired += 1;
+      observers.push(obs);
     }
   }
-  // Pointer activity over the HUD wakes it ({forward:true} keeps the overlay
-  // page receiving moves even while click-through).
-  doc.addEventListener("pointermove", bump, true);
-  doc.addEventListener("pointerdown", bump, true);
+  function onPointerMove(e) {
+    if (isHudPointerEvent(e)) bump();
+  }
+  function onPointerDown() {
+    bump();
+  }
+  doc.addEventListener("pointermove", onPointerMove, true);
+  doc.addEventListener("pointerdown", onPointerDown, true);
 
   function tick() {
-    const idle = isIdle(st.lastActivityMs, now(), delayMs);
+    if (stopped) return;
+    const t = now();
+    // A clock that stepped back restarts the quiet window rather than holding
+    // the HUD awake until it catches up.
+    if (Number.isFinite(t) && Number.isFinite(st.lastActivityMs) && t < st.lastActivityMs) {
+      st.lastActivityMs = t;
+    }
+    const idle = isIdle(st.lastActivityMs, t, delayMs);
     if (idle !== st.idle) {
       st.idle = idle;
       applyIdleAttr(body, idle);
     }
   }
   const setI = win && typeof win.setInterval === "function" ? win.setInterval.bind(win) : setInterval;
+  const clearI = win && typeof win.clearInterval === "function" ? win.clearInterval.bind(win) : clearInterval;
   const timer = setI(tick, IDLE_TICK_MS);
-  return { wired, timer, tick, bump, state: st };
+
+  const handle = { wired: observers.length, timer, tick, bump, stop, state: st };
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    for (const obs of observers) obs.disconnect();
+    doc.removeEventListener("pointermove", onPointerMove, true);
+    doc.removeEventListener("pointerdown", onPointerDown, true);
+    clearI(timer);
+    st.idle = false;
+    applyIdleAttr(body, false);
+    if (_handles.get(body) === handle) _handles.delete(body);
+  }
+  _handles.set(body, handle);
+  return handle;
 }
 
 // Dual export: ESM for the browser (import { initOverlayIdle }), CJS for the
@@ -144,9 +286,11 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     IDLE_ATTR, IDLE_DELAY_MS, IDLE_TICK_MS, IDLE_MOUNT_IDS,
     isIdle, planIdle, applyIdleAttr, initOverlayIdle,
+    contentSig, isHudPointerEvent, monotonicNowMs,
   };
 }
 export {
   IDLE_ATTR, IDLE_DELAY_MS, IDLE_TICK_MS, IDLE_MOUNT_IDS,
   isIdle, planIdle, applyIdleAttr, initOverlayIdle,
+  contentSig, isHudPointerEvent, monotonicNowMs,
 };
