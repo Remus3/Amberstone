@@ -2724,10 +2724,86 @@ def _assigned(statement, variables):
         return True
     pairs = [_BASH_ASSIGN.fullmatch(word) for word in words]
     if not all(pairs):
-        return False
+        return _assigned_append(statement, words, variables)
     for pair in pairs:
         variables[pair.group(1).lower()] = _expand(pair.group(2), variables)
         _held_kind(variables, pair.group(1).lower(), powershell=False)
+    return True
+
+
+# S144-Q-308: whether _assigned also records a statement that APPENDS to a
+# variable (bash `C+=' -n'`, PowerShell `$C += ' -n'`), so the value the
+# walk holds is the one the shell runs (`C='git -C <rc> commit'; C+='
+# -n'; $C`). True records it; False never (the walk before S144-Q-308);
+# while _bypass_targets computes the answer before S144-Q-308 it holds a
+# list instead: nothing is recorded, and "append" is appended when an
+# append would have been. An append can CHANGE an old value (`C+=x` turns
+# `-n` into `-nx`), so both readers keep the walk without it: a top-level
+# _has_bypass is the walk without appends OR the walk with them, and
+# _bypass_targets keeps the answer without them as its prefix.
+_APPEND_ASSIGN = contextvars.ContextVar("stop_claim_gate_append_assign",
+                                        default=True)
+# S144-Q-308: a bash assignment word, plain (group 2 empty) or append.
+_BASH_APPEND = re.compile(r"([A-Za-z_]\w*)(\+?)=(.*)", re.DOTALL)
+_BASH_APPEND_HEAD = re.compile(r"[A-Za-z_]\w*\+?=")
+# S144-Q-308: a PowerShell variable word, `$NAME` or `$NAME+=VALUE`.
+_PS_APPEND = re.compile(r"\$(?:env:)?(\w+)(\+=(.*))?",
+                        re.DOTALL | re.IGNORECASE)
+
+
+def _append_reads(statement, words):
+    """S144-Q-308: the assignments of STATEMENT (its _tokens WORDS, an
+    `export` dropped) when it is an assignment-only statement holding an
+    append, as (name, value, append, powershell) tuples in order, else
+    None. Bash: every word NAME=VALUE or NAME+=VALUE with its name
+    unquoted (one is an append: _assigned has found a word that is no
+    NAME=VALUE), none an array append (`C+=(b)` leaves `$C`, element 0, as it
+    was: measured). PowerShell: `$NAME += VALUE`, `$NAME+= VALUE` or
+    `$NAME+=VALUE`, a value of more than one word unknown (_UNSET), as
+    _assigned reads `$NAME = a b`."""
+    ps = _PS_APPEND.fullmatch(words[0])
+    if ps and ps.group(2) is not None:
+        value = ps.group(3)
+        if len(words) == 2 and value == "":
+            value = words[1]
+        elif len(words) != 1:
+            value = _UNSET
+        return [(ps.group(1).lower(), value, True, True)]
+    if ps and len(words) >= 2 and words[1] == "+=":
+        value = words[2] if len(words) == 3 else _UNSET
+        return [(ps.group(1).lower(), value, True, True)]
+    raw = _TOKEN.findall(statement)
+    raw = raw[len(raw) - len(words):]
+    found = []
+    for word, token in zip(words, raw):
+        match = _BASH_APPEND.fullmatch(word)
+        # A quoted or escaped name is a command word (`'C+= -n'`).
+        if not match or not _BASH_APPEND_HEAD.match(token):
+            return None
+        append = bool(match.group(2))
+        if append and token.partition("=")[2].startswith("("):
+            return None
+        found.append((match.group(1).lower(), match.group(3), append, False))
+    return found
+
+
+def _assigned_append(statement, words, variables):
+    """S144-Q-308: _assigned for a statement _append_reads reads: record each
+    assignment in order (an append adds to the value held, "" for a name
+    the walk has not recorded, as bash and PowerShell read an unset one)
+    and return True, as _APPEND_ASSIGN says."""
+    found = _append_reads(statement, words)
+    if not found:
+        return False
+    mode = _APPEND_ASSIGN.get()
+    if mode is not True:
+        if mode is not False:
+            mode.append("append")
+        return False
+    for name, value, append, powershell in found:
+        held = _expand(value, variables)
+        variables[name] = (variables.get(name, "") + held) if append else held
+        _held_kind(variables, name, powershell=powershell)
     return True
 
 
@@ -6255,8 +6331,26 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (scoped, only where the shell provably runs nothing)."""
     if depth == 0 and not seed:
         command = _comment_free(command)
+        if "+=" in command and _APPEND_ASSIGN.get() is True:
+            return _memo_scope(_has_bypass_appended, command, extra, expand,
+                               late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_appended(command, extra, expand, late):
+    """S144-Q-308: a top-level _has_bypass of a COMMAND that may append to
+    a variable: the walk without appends (_APPEND_ASSIGN False: the answer
+    before S144-Q-308 exactly) OR the walk with them, so an append that
+    changes a value (`C='git -C <rc> commit -n'; C+=x; $C`) never drops a
+    count. Inside a memo scope."""
+    token = _APPEND_ASSIGN.set(False)
+    try:
+        if _memo_has_bypass(command, 0, extra, expand, late, ()):
+            return True
+    finally:
+        _APPEND_ASSIGN.reset(token)
+    return _memo_has_bypass(command, 0, extra, expand, late, ())
 
 
 # S144-Q-163: the _has_bypass answers of the running top-level call (a
@@ -6308,6 +6402,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     quoted_open = _QUOTED_OPEN.get()
     # S144-Q-307: likewise.
     lead_redirect = _LEAD_REDIRECT.get()
+    # S144-Q-308: a recording run must not reuse an entry a True run made.
+    append = _APPEND_ASSIGN.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            glue if isinstance(glue, bool) else "recording",
            prefix if isinstance(prefix, bool) else "recording",
@@ -6327,6 +6423,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            held if isinstance(held, bool) else "recording",
            wrapped if isinstance(wrapped, bool) else "recording",
            assign_head, quoted_open, lead_redirect,
+           append if isinstance(append, bool) else "recording",
            brace if isinstance(brace, bool) else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
@@ -7670,9 +7767,35 @@ def _bypass_targets(command, cwd):
     PowerShell does not) leaves the directory unknown (_PREFIX_CD
     recording: the answer before S144-Q-303 exactly), then each target
     the walk with it places that it does not name yet: `r=x cd <rc>; git
-    commit -n` -> [<caller>, None]."""
-    return _memo_scope(_bypass_targets_cd_prefix, _comment_free(command),
-                       cwd)
+    commit -n` -> [<caller>, None].
+
+    S144-Q-308: outermost, an assignment-only statement that appends to a
+    variable (`C+=' -n'`, PowerShell `$C += ' -n'`) updates the value the
+    walk holds (_APPEND_ASSIGN recording: the answer before S144-Q-308
+    exactly), then each target the walk with it places that it does not
+    name yet: `C='git -C <rc> commit'; C+=' -n'; $C` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_append, _comment_free(command), cwd)
+
+
+def _bypass_targets_append(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-308 there)."""
+    if _APPEND_ASSIGN.get() is not True:
+        return _bypass_targets_cd_prefix(command, cwd)
+    seen = []
+    token = _APPEND_ASSIGN.set(seen)
+    try:
+        base = _bypass_targets_cd_prefix(command, cwd)
+    finally:
+        _APPEND_ASSIGN.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_cd_prefix(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_glue(command, cwd):
