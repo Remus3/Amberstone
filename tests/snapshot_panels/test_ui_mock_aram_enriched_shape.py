@@ -42,6 +42,11 @@ four-part synthetic build. No real game id, puuid or Riot ID (RM-906). The
 top-level row and the Quick Review stay what
 tests/snapshot_panels/test_ui_mock_aram_last_match_shape.py's producer pin
 re-derives (KP 34 of 40, gold and damage shares do not move).
+
+S144-U-541: eight build slots held ids no ARAM game can carry (3194 in no
+DDragon; 3001 / 3193 on no map; 3026 on map 11 only). They now carry the
+recorded queue-450 values that
+tests/snapshot_panels/test_ui_mock_aram_item_legality.py derives and pins.
 """
 import json
 from datetime import datetime, timezone
@@ -62,25 +67,25 @@ PORO_SNAX = 2052
 #  dmg_to_champs, dmg_taken, level, items0-5)
 PLAYERS = [
     (1, 100, 222, "SamplePlayer", "Trist", 12, 4, 22, 56, 13420,
-     38420, 18620, 18, [3094, 3006, 3046, 6675, 3072, 3026]),
+     38420, 18620, 18, [3094, 3006, 3046, 6675, 3072, 3031]),
     (2, 100, 117, "LuluFan", "NA1", 4, 6, 28, 32, 9800,
      12400, 14200, 17, [3504, 3047, 2065, 3107, 3050, 3158]),
     (3, 100, 412, "HookKing", "NA1", 6, 5, 26, 22, 10100,
-     14800, 26400, 17, [3107, 3047, 3001, 3050, 3194, 3193]),
+     14800, 26400, 17, [3107, 3047, 3121, 3050, 3084, 2502]),
     (4, 100, 99, "MidLazer", "NA1", 10, 5, 18, 48, 12100,
      32100, 16800, 18, [3115, 6655, 3020, 3157, 3089, 3135]),
     (5, 100, 64, "InsecMain", "NA1", 8, 6, 24, 38, 11200,
-     24800, 22000, 17, [3074, 3047, 3071, 3053, 3193, 3742]),
+     24800, 22000, 17, [3074, 3047, 3071, 3053, 6692, 3742]),
     (6, 200, 17, "BlindEnjoyer", "NA1", 5, 7, 12, 24, 8400,
      17200, 19800, 16, [3115, 3020, 3116, 3157, 3089, 0]),
     (7, 200, 53, "GrabBot", "NA1", 3, 8, 14, 18, 7200,
-     9800, 24600, 15, [3068, 3110, 3193, 3001, 3050, 0]),
+     9800, 24600, 15, [3068, 3110, 3121, 3083, 3050, 0]),
     (8, 200, 145, "BotDC", "NA1", 7, 9, 9, 42, 11400,
      26400, 18200, 17, [3094, 3006, 6672, 3031, 6675, 0]),
     (9, 200, 134, "MidLane99", "NA1", 6, 7, 11, 38, 9800,
      22400, 14200, 16, [3115, 3020, 3157, 3089, 3135, 0]),
     (10, 200, 111, "AnchorDrop", "NA1", 4, 9, 13, 20, 8200,
-     12800, 22800, 15, [3107, 3047, 3001, 3050, 0, 0]),
+     12800, 22800, 15, [3107, 3047, 3084, 3050, 0, 0]),
 ]
 
 # The operator's own stat keys beyond the roster columns.

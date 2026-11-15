@@ -41,7 +41,10 @@ from tests.snapshot_panels.test_pgr_team_comp_arena_subteam import (
 _ROOT = Path(__file__).resolve().parent.parent.parent
 _INDEX = _ROOT / "web" / "data" / "items_index.json"
 BRAWL = MOCK / "last_match_brawl.json"
-_FIXTURES = {"sr": SR, "arena": ARENA, "brawl": BRAWL}
+# ARAM joined in S144-U-541: its mock carried 3194, an id no DDragon or the
+# index knows, until the build slots were re-rooted on recorded values.
+ARAM = MOCK / "last_match_aram.json"
+_FIXTURES = {"sr": SR, "arena": ARENA, "brawl": BRAWL, "aram": ARAM}
 _VIEWPORTS = [(1920, 1080), (1920, 920)]
 
 
