@@ -3,22 +3,30 @@
 
 // 12-hour clock. Accepts a Date or "HH:MM"/"HH:MM:SS" string.
 // Duration formats (game time, cooldowns) stay as-is - only wall-clock.
+// An invalid Date (the WS heartbeat builds one from a server field) renders
+// "" rather than "NaN:NaN:NaN AM"; a string that is not a real clock time
+// (out of range, signed, padded or trailing junk: "25:99", "-1:30",
+// "12:3x") is returned unchanged rather than formatted into a bogus clock
+// (S144-T-1651). Any other type renders "".
+const _CLOCK_RE = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/;
+
 export function _to12(input) {
   let h, m, s = null;
   if (input instanceof Date) {
     h = input.getHours(); m = input.getMinutes(); s = input.getSeconds();
+    if (Number.isNaN(h)) return "";
   } else if (typeof input === "string") {
-    const parts = input.split(":");
-    if (parts.length < 2) return input;
-    h = parseInt(parts[0], 10);
-    m = parseInt(parts[1], 10);
-    if (parts.length >= 3) s = parseInt(parts[2], 10);
-    if (Number.isNaN(h) || Number.isNaN(m)) return input;
+    const hit = _CLOCK_RE.exec(input);
+    if (!hit) return input;
+    h = Number(hit[1]);
+    m = Number(hit[2]);
+    if (hit[3] !== undefined) s = Number(hit[3]);
+    if (h > 23 || m > 59 || (s !== null && s > 59)) return input;
   } else { return ""; }
   const ampm = h >= 12 ? "PM" : "AM";
   let h12 = h % 12; if (h12 === 0) h12 = 12;
   const mm = String(m).padStart(2, "0");
-  if (s !== null && !Number.isNaN(s)) {
+  if (s !== null) {
     return `${h12}:${mm}:${String(s).padStart(2, "0")} ${ampm}`;
   }
   return `${h12}:${mm} ${ampm}`;
@@ -26,12 +34,6 @@ export function _to12(input) {
 
 // Convenience wrapper for document.getElementById.
 export const el = (id) => document.getElementById(id);
-
-// Join an array or coerce a scalar to string.
-export function fmtList(v) {
-  if (Array.isArray(v)) return v.filter(Boolean).join(", ");
-  return (v == null ? "" : String(v));
-}
 
 // Strip the coach inline bracket-markup tags - timer tags like [t]14s[/t]
 // and sibling single-letter tags [x]...[/x] - that are an internal authoring
@@ -122,12 +124,17 @@ export function htmlToText(s) {
 // references decoded (any other named entity stays literal - no producer
 // emits one). Nothing in the attribute can execute, whoever wrote it, and the
 // producers' markup rebuilds exactly.
-const _TT_TAGS = { div: "div", span: "span", b: "b", i: "i", br: "br" };
-const _TT_VOID = { br: true };
-const _TT_SKIP = { script: true, style: true, template: true, textarea: true, title: true,
-  iframe: true, noscript: true, noembed: true, noframes: true, object: true, xmp: true };
+// The tables are frozen NULL-PROTOTYPE maps (S144-T-1650): a tag name is
+// payload text, and a plain object literal answers _TT_SKIP["constructor"]
+// with the inherited Object function, so a <constructor> tag used to open a
+// raw-text skip and drop the rest of the tooltip.
+const _nullMap = (o) => Object.freeze(Object.assign(Object.create(null), o));
+const _TT_TAGS = _nullMap({ div: "div", span: "span", b: "b", i: "i", br: "br" });
+const _TT_VOID = _nullMap({ br: true });
+const _TT_SKIP = _nullMap({ script: true, style: true, template: true, textarea: true, title: true,
+  iframe: true, noscript: true, noembed: true, noframes: true, object: true, xmp: true });
 // nbsp built from its code point (160) so the source carries no glyph escape.
-const _TT_ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: String.fromCharCode(160) };
+const _TT_ENT = _nullMap({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: String.fromCharCode(160) });
 
 function _ttDecode(s) {
   return s.replace(/&(#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z]+);/g, (m, e) => {
@@ -185,30 +192,6 @@ export function renderTooltipHtml(target, html) {
   addText(src.slice(last));
 }
 
-// Shrink font-size until content fits the element. <=0.5ms per call.
-// Idempotent: skips if text + params haven't changed since last call.
-export function fitText(elm, text, { max = 48, min = 16, step = 2, lines = null } = {}) {
-  if (!elm) return;
-  const fitKey = text + "|" + max + "|" + min + "|" + (lines ?? "");
-  if (elm.dataset.fitKey === fitKey) return;
-  elm.dataset.fitKey = fitKey;
-  elm.textContent = text;
-  if (!text || text === "-") return;
-  elm.style.fontSize = max + "px";
-  let size = max;
-  const budget = () => lines
-    ? Math.ceil(lines * size * 1.15)
-    : elm.clientHeight + 1;
-  while (size > min && elm.scrollHeight > budget()) {
-    size -= step;
-    elm.style.fontSize = size + "px";
-  }
-  while (size > min && elm.scrollWidth > elm.clientWidth + 1) {
-    size -= step;
-    elm.style.fontSize = size + "px";
-  }
-}
-
 // No-op stub kept so call-sites compile after the Event Log panel was removed.
 export function logLine(_src, _body, _cls) {}
 
@@ -223,8 +206,10 @@ export function isArenaPayload(p) {
 }
 
 // Map the action headline to a CSS class: "urgent" | "fight" | "good".
+// A non-string (a malformed payload field) is the neutral "fight" band, never
+// a TypeError out of the RIGHT NOW render (S144-T-1653).
 export function classifyAction(text) {
-  const t = (text || "").toUpperCase();
+  const t = (typeof text === "string" ? text : "").toUpperCase();
   if (/\b(DEAD|DANGER|DISENGAGE|FLEE|RECALL|RETREAT|BACK|BAIT|SURRENDER|GANK|COLLAPSE|DIVE|BOXED|CAUGHT|TRAPPED|RUN|ABORT|EMERGENCY|LOW HP|LOW MANA)\b/.test(t)
       || /^(BACK|FLEE|RECALL|DEAD|RUN|ABORT|GANK|DISENGAGE)/.test(t)) return "urgent";
   if (/\b(SAFE|WON|PUSH|CLEAR|OBJECTIVE|SECURED|FREE|SOUL|ACED|DOUBLE|TRIPLE|QUADRA|PENTA)\b/.test(t)) return "good";
@@ -246,12 +231,19 @@ export function _opGlyph(op) {
   return "•";
 }
 
-// Human-readable relative age from a Unix timestamp (seconds).
+// Human-readable relative age from a Unix timestamp (seconds). A number or a
+// numeric string is read; anything else, and any non-finite or non-positive
+// stamp, is the no-data dash instead of "NaNd ago" (S144-T-1652). Each unit
+// is chosen on the ROUNDED value, so 59.6 s reads "1m ago", never "60s ago"
+// (likewise 60m and 24.0h roll over). A future stamp clamps to "0s ago".
 export function _formatRelativeAge(unixSec) {
-  if (!unixSec) return "-";
-  const ageS = Math.max(0, (Date.now() / 1000) - unixSec);
-  if (ageS < 60)    return `${Math.round(ageS)}s ago`;
-  if (ageS < 3600)  return `${Math.round(ageS / 60)}m ago`;
-  if (ageS < 86400) return `${(ageS / 3600).toFixed(1)}h ago`;
-  return `${Math.round(ageS / 86400)}d ago`;
+  const t = (typeof unixSec === "number" || typeof unixSec === "string") && unixSec !== ""
+    ? Number(unixSec) : NaN;
+  if (!Number.isFinite(t) || t <= 0) return "-";
+  const ageS = Math.max(0, (Date.now() / 1000) - t);
+  if (Math.round(ageS) < 60)          return `${Math.round(ageS)}s ago`;
+  if (Math.round(ageS / 60) < 60)     return `${Math.round(ageS / 60)}m ago`;
+  const h = (ageS / 3600).toFixed(1);
+  if (Number(h) < 24)                 return `${h}h ago`;
+  return `${Math.max(1, Math.round(ageS / 86400))}d ago`;
 }
