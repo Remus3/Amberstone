@@ -55,6 +55,13 @@ paired Ahri with the enemy top laner Darius. The operator's team now runs
 Aatrox, Lee Sin, Ahri, Caitlyn, Thresh on slots 1-5: the operator sits on
 slot 3 and meets the enemy mid laner Zed on slot 8. Only the slot numbers
 of the operator's team moved; every stat line is unchanged.
+
+S144-U-531 (closes S144-U-509): the block is now the WHOLE producer path,
+_enrich_from_lcu and then _attach_match_timeline with Match-V5 answering
+from tests/fixtures/match_v5_timeline_sr_ui_mock.json, so it carries
+enriched.timeline and the @10 fold on every roster row; the enemy team takes
+the first dragon, as the recorded game the timeline is rooted on did. The
+timeline's own invariants are pinned in test_ui_mock_sr_timeline.py.
 """
 import json
 from datetime import datetime, timezone
@@ -124,10 +131,12 @@ ME_EXTRA = {
 
 # (teamId, win, firstBlood, firstTower, firstBaron, firstDargon,
 #  firstInhibitor, baron, dragon, tower, inhib, herald, horde, bans)
+# S144-U-531: the enemy team takes the first dragon (13:05), as the recorded
+# game the timeline's event times come from did.
 TEAMS = [
-    (100, "Win", True, True, True, True, True, 1, 3, 9, 1, 1, 2,
+    (100, "Win", True, True, True, False, True, 1, 3, 9, 1, 1, 2,
      [157, 875, 234, 246, 91]),
-    (200, "Fail", False, False, False, False, False, 0, 1, 3, 0, 0, 1,
+    (200, "Fail", False, False, False, True, False, 0, 1, 3, 0, 0, 1,
      [11, 33, 526, 89, 50]),
 ]
 
@@ -194,10 +203,35 @@ def _fixture():
     return json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 
-def test_the_enriched_block_is_the_enricher_output():
-    from dashboard.builders_lcu_enrich import _enrich_from_lcu
+# S144-U-531: the synthetic Match-V5 timeline the producer attaches.
+TIMELINE = (ROOT / "tests" / "fixtures"
+            / "match_v5_timeline_sr_ui_mock.json")
 
-    want = _enrich_from_lcu(_detail(), TRACKED)
+
+def _produce(monkeypatch):
+    """The producer path: _enrich_from_lcu, then _attach_match_timeline with
+    Match-V5 answering from the committed synthetic timeline."""
+    from core import riot_api
+    from dashboard.builders_lcu_enrich import (_attach_match_timeline,
+                                               _enrich_from_lcu)
+
+    timeline = json.loads(TIMELINE.read_text(encoding="utf-8"))
+    calls = []
+
+    def _fake(match_id, region=None):
+        calls.append((match_id, region))
+        return timeline
+
+    monkeypatch.setattr(riot_api, "get_match_timeline", _fake)
+    detail = _detail()
+    enriched = _enrich_from_lcu(detail, TRACKED)
+    _attach_match_timeline(enriched, detail)
+    assert calls == [("NA1_9003", "americas")]
+    return enriched
+
+
+def test_the_enriched_block_is_the_enricher_output(monkeypatch):
+    want = _produce(monkeypatch)
     got = _fixture()["match"]["enriched"]
     # json.dumps keeps key order, so order drift fails too.
     assert json.dumps(got) == json.dumps(want), (

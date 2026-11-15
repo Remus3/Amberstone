@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Mock fixture for the Post Game Review (Last Match) view - Summoner's Rift / Ranked Solo variant (C3 page #14). Activated by ?ui_mock=1&mode=sr. Shape mirrors /api/last-match -> dashboard.builders_last_match._build_last_match output: {found, match, history_count, quick_review}. SR exercises the role/lane surfaces ARAM+Arena lack (CS matters, baron/dragon/herald objectives, full 5v5 roles). queue_id 420 = Ranked Solo, mapId 11, game_mode CLASSIC. data-aug='0' (no augments on SR). The top-level match row and quick_review are what _build_last_match returns for this game stored the way performance_tracker.save_rating stores it (mode SR, grade / label from calculate_rating, KP from the roster's team kills, the store's unspent end gold), with one real run of 20 non-TFT games from match_history.db as the Quick Review baseline (S144-U-491; pinned by tests/snapshot_panels/test_ui_mock_sr_last_match_shape.py). match.enriched is what dashboard/builders_lcu_enrich.py _enrich_from_lcu returns for a synthetic LCU match detail of the recorded SR details' shape (team kills equal the opposing deaths, 3 Void Grubs and 1 Herald in total on a 16.x game, bans as championId / pickTurn dicts with no rostered champion banned, the creation stamp the store row's game end minus the duration; S144-U-508, pinned by tests/snapshot_panels/test_ui_mock_sr_enriched_shape.py).",
+  "note": "Mock fixture for the Post Game Review (Last Match) view - Summoner's Rift / Ranked Solo variant (C3 page #14). Activated by ?ui_mock=1&mode=sr. Shape mirrors /api/last-match -> dashboard.builders_last_match._build_last_match output: {found, match, history_count, quick_review}. SR exercises the role/lane surfaces ARAM+Arena lack (CS matters, baron/dragon/herald objectives, full 5v5 roles). queue_id 420 = Ranked Solo, mapId 11, game_mode CLASSIC. data-aug='0' (no augments on SR). The top-level match row and quick_review are what _build_last_match returns for this game stored the way performance_tracker.save_rating stores it (mode SR, grade / label from calculate_rating, KP from the roster's team kills, the store's unspent end gold), with one real run of 20 non-TFT games from match_history.db as the Quick Review baseline (S144-U-491; pinned by tests/snapshot_panels/test_ui_mock_sr_last_match_shape.py). match.enriched is what dashboard/builders_lcu_enrich.py _enrich_from_lcu returns for a synthetic LCU match detail of the recorded SR details' shape (team kills equal the opposing deaths, 3 Void Grubs and 1 Herald in total on a 16.x game, bans as championId / pickTurn dicts with no rostered champion banned, the creation stamp the store row's game end minus the duration; S144-U-508, pinned by tests/snapshot_panels/test_ui_mock_sr_enriched_shape.py). match.enriched.timeline, and the gold_at_n / cs_at_n / at_n_minute the producer folds onto every roster row, are what _attach_match_timeline attaches when Match-V5 answers with tests/fixtures/match_v5_timeline_sr_ui_mock.json, a synthetic timeline rooted on one recorded queue-420 game's frames and event times; the enemy takes the first dragon as in that game (S144-U-531, pinned by tests/snapshot_panels/test_ui_mock_sr_timeline.py).",
   "found": true,
   "match": {
     "id": 9003,
@@ -64,20 +64,20 @@
         "control_wards": 4
       },
       "roster": [
-        {"participant_id": 1, "team_id": 100, "champion_id": 266, "game_name": "TopDiff",    "tag_line": "NA1", "is_me": false, "kills": 5,  "deaths": 5, "assists": 6,  "cs": 182, "gold": 11200, "damage_to_champs": 18600, "damage_taken": 28400, "vision_score": 18, "champ_level": 15, "items": [6630, 3047, 3053, 3071, 3065, 0,    3340], "summoner1": 4, "summoner2": 12, "augments": [0, 0, 0, 0, 0, 0], "win": true, "subteam_id": 0, "subteam_placement": 0},
-        {"participant_id": 2, "team_id": 100, "champion_id": 64,  "game_name": "WardWalker", "tag_line": "NA1", "is_me": false, "kills": 6,  "deaths": 5, "assists": 12, "cs": 142, "gold": 10800, "damage_to_champs": 16400, "damage_taken": 22000, "vision_score": 28, "champ_level": 15, "items": [3071, 3047, 6333, 3074, 0,    0,    3340], "summoner1": 4, "summoner2": 11, "augments": [0, 0, 0, 0, 0, 0], "win": true, "subteam_id": 0, "subteam_placement": 0},
-        {"participant_id": 3, "team_id": 100, "champion_id": 103, "game_name": "SamplePlayer", "tag_line": "Trist", "is_me": true,  "kills": 9,  "deaths": 3, "assists": 11, "cs": 198, "gold": 13100, "damage_to_champs": 28400, "damage_taken": 14200, "vision_score": 22, "champ_level": 16, "items": [6655, 3020, 3157, 3135, 3089, 3165, 3340], "summoner1": 4, "summoner2": 14, "augments": [0, 0, 0, 0, 0, 0], "win": true, "subteam_id": 0, "subteam_placement": 0},
-        {"participant_id": 4, "team_id": 100, "champion_id": 51,  "game_name": "CritQueen",  "tag_line": "NA1", "is_me": false, "kills": 11, "deaths": 2, "assists": 7,  "cs": 224, "gold": 14200, "damage_to_champs": 31200, "damage_taken": 9800,  "vision_score": 16, "champ_level": 16, "items": [6672, 3006, 3094, 6675, 3036, 0,    3340], "summoner1": 4, "summoner2": 7,  "augments": [0, 0, 0, 0, 0, 0], "win": true, "subteam_id": 0, "subteam_placement": 0},
-        {"participant_id": 5, "team_id": 100, "champion_id": 412, "game_name": "HookOclock",  "tag_line": "NA1", "is_me": false, "kills": 1,  "deaths": 5, "assists": 24, "cs": 38,  "gold": 8600,  "damage_to_champs": 8200,  "damage_taken": 16800, "vision_score": 64, "champ_level": 13, "items": [3190, 3047, 3158, 3107, 0,    0,    3364], "summoner1": 4, "summoner2": 14, "augments": [0, 0, 0, 0, 0, 0], "win": true, "subteam_id": 0, "subteam_placement": 0},
-        {"participant_id": 6, "team_id": 200, "champion_id": 122, "game_name": "NocheNoir",  "tag_line": "NA1", "is_me": false, "kills": 4,  "deaths": 5, "assists": 3,  "cs": 168, "gold": 10400, "damage_to_champs": 16200, "damage_taken": 24800, "vision_score": 14, "champ_level": 15, "items": [6630, 3047, 3742, 3053, 0,    0,    3340], "summoner1": 4, "summoner2": 6,  "augments": [0, 0, 0, 0, 0, 0], "win": false, "subteam_id": 0, "subteam_placement": 0},
-        {"participant_id": 7, "team_id": 200, "champion_id": 121, "game_name": "BugSplat",   "tag_line": "NA1", "is_me": false, "kills": 5,  "deaths": 6, "assists": 4,  "cs": 138, "gold": 9600,  "damage_to_champs": 14800, "damage_taken": 18200, "vision_score": 12, "champ_level": 14, "items": [6691, 3047, 3814, 6694, 0,    0,    3340], "summoner1": 4, "summoner2": 11, "augments": [0, 0, 0, 0, 0, 0], "win": false, "subteam_id": 0, "subteam_placement": 0},
-        {"participant_id": 8, "team_id": 200, "champion_id": 238, "game_name": "ShadowStep", "tag_line": "NA1", "is_me": false, "kills": 6,  "deaths": 6, "assists": 5,  "cs": 190, "gold": 11000, "damage_to_champs": 22400, "damage_taken": 13600, "vision_score": 13, "champ_level": 16, "items": [3142, 3814, 3047, 6694, 3071, 0,    3340], "summoner1": 4, "summoner2": 14, "augments": [0, 0, 0, 0, 0, 0], "win": false, "subteam_id": 0, "subteam_placement": 0},
-        {"participant_id": 9, "team_id": 200, "champion_id": 202, "game_name": "FourShots",  "tag_line": "NA1", "is_me": false, "kills": 5,  "deaths": 7, "assists": 6,  "cs": 210, "gold": 11800, "damage_to_champs": 24600, "damage_taken": 12400, "vision_score": 11, "champ_level": 16, "items": [3031, 3006, 3094, 6676, 3036, 0,    3340], "summoner1": 4, "summoner2": 7,  "augments": [0, 0, 0, 0, 0, 0], "win": false, "subteam_id": 0, "subteam_placement": 0},
-        {"participant_id":10, "team_id": 200, "champion_id": 117, "game_name": "PixDust",    "tag_line": "NA1", "is_me": false, "kills": 0,  "deaths": 8, "assists": 14, "cs": 30,  "gold": 7800,  "damage_to_champs": 7600,  "damage_taken": 15400, "vision_score": 58, "champ_level": 13, "items": [3853, 3047, 3158, 6617, 0,    0,    3364], "summoner1": 4, "summoner2": 14, "augments": [0, 0, 0, 0, 0, 0], "win": false, "subteam_id": 0, "subteam_placement": 0}
+        {"participant_id": 1, "team_id": 100, "champion_id": 266, "game_name": "TopDiff",    "tag_line": "NA1", "is_me": false, "kills": 5,  "deaths": 5, "assists": 6,  "cs": 182, "gold": 11200, "damage_to_champs": 18600, "damage_taken": 28400, "vision_score": 18, "champ_level": 15, "items": [6630, 3047, 3053, 3071, 3065, 0,    3340], "summoner1": 4, "summoner2": 12, "augments": [0, 0, 0, 0, 0, 0], "win": true, "subteam_id": 0, "subteam_placement": 0, "gold_at_n": 2812, "cs_at_n": 46, "at_n_minute": 10},
+        {"participant_id": 2, "team_id": 100, "champion_id": 64,  "game_name": "WardWalker", "tag_line": "NA1", "is_me": false, "kills": 6,  "deaths": 5, "assists": 12, "cs": 142, "gold": 10800, "damage_to_champs": 16400, "damage_taken": 22000, "vision_score": 28, "champ_level": 15, "items": [3071, 3047, 6333, 3074, 0,    0,    3340], "summoner1": 4, "summoner2": 11, "augments": [0, 0, 0, 0, 0, 0], "win": true, "subteam_id": 0, "subteam_placement": 0, "gold_at_n": 2855, "cs_at_n": 41, "at_n_minute": 10},
+        {"participant_id": 3, "team_id": 100, "champion_id": 103, "game_name": "SamplePlayer", "tag_line": "Trist", "is_me": true,  "kills": 9,  "deaths": 3, "assists": 11, "cs": 198, "gold": 13100, "damage_to_champs": 28400, "damage_taken": 14200, "vision_score": 22, "champ_level": 16, "items": [6655, 3020, 3157, 3135, 3089, 3165, 3340], "summoner1": 4, "summoner2": 14, "augments": [0, 0, 0, 0, 0, 0], "win": true, "subteam_id": 0, "subteam_placement": 0, "gold_at_n": 3618, "cs_at_n": 67, "at_n_minute": 10},
+        {"participant_id": 4, "team_id": 100, "champion_id": 51,  "game_name": "CritQueen",  "tag_line": "NA1", "is_me": false, "kills": 11, "deaths": 2, "assists": 7,  "cs": 224, "gold": 14200, "damage_to_champs": 31200, "damage_taken": 9800,  "vision_score": 16, "champ_level": 16, "items": [6672, 3006, 3094, 6675, 3036, 0,    3340], "summoner1": 4, "summoner2": 7,  "augments": [0, 0, 0, 0, 0, 0], "win": true, "subteam_id": 0, "subteam_placement": 0, "gold_at_n": 3510, "cs_at_n": 86, "at_n_minute": 10},
+        {"participant_id": 5, "team_id": 100, "champion_id": 412, "game_name": "HookOclock",  "tag_line": "NA1", "is_me": false, "kills": 1,  "deaths": 5, "assists": 24, "cs": 38,  "gold": 8600,  "damage_to_champs": 8200,  "damage_taken": 16800, "vision_score": 64, "champ_level": 13, "items": [3190, 3047, 3158, 3107, 0,    0,    3364], "summoner1": 4, "summoner2": 14, "augments": [0, 0, 0, 0, 0, 0], "win": true, "subteam_id": 0, "subteam_placement": 0, "gold_at_n": 2319, "cs_at_n": 18, "at_n_minute": 10},
+        {"participant_id": 6, "team_id": 200, "champion_id": 122, "game_name": "NocheNoir",  "tag_line": "NA1", "is_me": false, "kills": 4,  "deaths": 5, "assists": 3,  "cs": 168, "gold": 10400, "damage_to_champs": 16200, "damage_taken": 24800, "vision_score": 14, "champ_level": 15, "items": [6630, 3047, 3742, 3053, 0,    0,    3340], "summoner1": 4, "summoner2": 6,  "augments": [0, 0, 0, 0, 0, 0], "win": false, "subteam_id": 0, "subteam_placement": 0, "gold_at_n": 3250, "cs_at_n": 45, "at_n_minute": 10},
+        {"participant_id": 7, "team_id": 200, "champion_id": 121, "game_name": "BugSplat",   "tag_line": "NA1", "is_me": false, "kills": 5,  "deaths": 6, "assists": 4,  "cs": 138, "gold": 9600,  "damage_to_champs": 14800, "damage_taken": 18200, "vision_score": 12, "champ_level": 14, "items": [6691, 3047, 3814, 6694, 0,    0,    3340], "summoner1": 4, "summoner2": 11, "augments": [0, 0, 0, 0, 0, 0], "win": false, "subteam_id": 0, "subteam_placement": 0, "gold_at_n": 2848, "cs_at_n": 50, "at_n_minute": 10},
+        {"participant_id": 8, "team_id": 200, "champion_id": 238, "game_name": "ShadowStep", "tag_line": "NA1", "is_me": false, "kills": 6,  "deaths": 6, "assists": 5,  "cs": 190, "gold": 11000, "damage_to_champs": 22400, "damage_taken": 13600, "vision_score": 13, "champ_level": 16, "items": [3142, 3814, 3047, 6694, 3071, 0,    3340], "summoner1": 4, "summoner2": 14, "augments": [0, 0, 0, 0, 0, 0], "win": false, "subteam_id": 0, "subteam_placement": 0, "gold_at_n": 3439, "cs_at_n": 82, "at_n_minute": 10},
+        {"participant_id": 9, "team_id": 200, "champion_id": 202, "game_name": "FourShots",  "tag_line": "NA1", "is_me": false, "kills": 5,  "deaths": 7, "assists": 6,  "cs": 210, "gold": 11800, "damage_to_champs": 24600, "damage_taken": 12400, "vision_score": 11, "champ_level": 16, "items": [3031, 3006, 3094, 6676, 3036, 0,    3340], "summoner1": 4, "summoner2": 7,  "augments": [0, 0, 0, 0, 0, 0], "win": false, "subteam_id": 0, "subteam_placement": 0, "gold_at_n": 3412, "cs_at_n": 74, "at_n_minute": 10},
+        {"participant_id":10, "team_id": 200, "champion_id": 117, "game_name": "PixDust",    "tag_line": "NA1", "is_me": false, "kills": 0,  "deaths": 8, "assists": 14, "cs": 30,  "gold": 7800,  "damage_to_champs": 7600,  "damage_taken": 15400, "vision_score": 58, "champ_level": 13, "items": [3853, 3047, 3158, 6617, 0,    0,    3364], "summoner1": 4, "summoner2": 14, "augments": [0, 0, 0, 0, 0, 0], "win": false, "subteam_id": 0, "subteam_placement": 0, "gold_at_n": 2370, "cs_at_n": 3, "at_n_minute": 10}
       ],
       "teams": [
-        {"team_id": 100, "win": true,  "first_blood": true,  "first_tower": true,  "first_baron": true,  "first_dragon": true,  "first_inhibitor": true,  "baron_kills": 1, "dragon_kills": 3, "tower_kills": 9, "inhibitor_kills": 1, "rift_herald_kills": 1, "horde_kills": 2, "bans": [{"championId": 157, "pickTurn": 1}, {"championId": 875, "pickTurn": 2}, {"championId": 234, "pickTurn": 3}, {"championId": 246, "pickTurn": 4}, {"championId": 91, "pickTurn": 5}]},
-        {"team_id": 200, "win": false, "first_blood": false, "first_tower": false, "first_baron": false, "first_dragon": false, "first_inhibitor": false, "baron_kills": 0, "dragon_kills": 1, "tower_kills": 3, "inhibitor_kills": 0, "rift_herald_kills": 0, "horde_kills": 1, "bans": [{"championId": 11, "pickTurn": 6}, {"championId": 33, "pickTurn": 7}, {"championId": 526, "pickTurn": 8}, {"championId": 89, "pickTurn": 9}, {"championId": 50, "pickTurn": 10}]}
+        {"team_id": 100, "win": true,  "first_blood": true,  "first_tower": true,  "first_baron": true,  "first_dragon": false, "first_inhibitor": true,  "baron_kills": 1, "dragon_kills": 3, "tower_kills": 9, "inhibitor_kills": 1, "rift_herald_kills": 1, "horde_kills": 2, "bans": [{"championId": 157, "pickTurn": 1}, {"championId": 875, "pickTurn": 2}, {"championId": 234, "pickTurn": 3}, {"championId": 246, "pickTurn": 4}, {"championId": 91, "pickTurn": 5}]},
+        {"team_id": 200, "win": false, "first_blood": false, "first_tower": false, "first_baron": false, "first_dragon": true,  "first_inhibitor": false, "baron_kills": 0, "dragon_kills": 1, "tower_kills": 3, "inhibitor_kills": 0, "rift_herald_kills": 0, "horde_kills": 1, "bans": [{"championId": 11, "pickTurn": 6}, {"championId": 33, "pickTurn": 7}, {"championId": 526, "pickTurn": 8}, {"championId": 89, "pickTurn": 9}, {"championId": 50, "pickTurn": 10}]}
       ],
       "game_id": 9003,
       "game_mode": "CLASSIC",
@@ -89,7 +89,55 @@
       "game_version": "16.10.715.4372",
       "end_of_game_result": "GameComplete",
       "ended_in_surrender": false,
-      "ended_in_early_surrender": false
+      "ended_in_early_surrender": false,
+      "timeline": {
+        "frame_interval_ms": 60000,
+        "duration_s": 1832,
+        "minutes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+        "series": {
+          "gold": [0, 31, -180, -55, -17, -852, -1197, -536, -896, -1041, -205, -288, 561, 810, 1034, 1115, 1841, 3066, 3608, 4264, 4816, 4516, 4204, 3857, 4187, 5181, 5065, 5266, 2397, 4663, 6050, 7300],
+          "xp": [0, 0, -771, -428, -1091, -1798, -2593, -2463, -2786, -2792, -2380, -3100, -2076, -2404, -2015, -2544, -2439, -2019, -1807, -1013, -1366, -814, -2725, -2316, -2219, -1140, -2142, -2808, -4436, -1090, 970, 1630],
+          "cs": [0, 1, -12, 1, -6, -9, -14, -4, -7, 2, 4, 3, 19, 14, 16, 8, 17, 24, 19, 24, 15, 35, 11, 29, 27, 29, 31, 16, 5, 24, 33, 48]
+        },
+        "final": {"gold": 7300, "xp": 1630, "cs": 48},
+        "at_n": {"target_minute": 10, "minute": 10, "by_pid": {
+          "1": {"gold": 2812, "cs": 46},
+          "2": {"gold": 2855, "cs": 41},
+          "3": {"gold": 3618, "cs": 67},
+          "4": {"gold": 3510, "cs": 86},
+          "5": {"gold": 2319, "cs": 18},
+          "6": {"gold": 3250, "cs": 45},
+          "7": {"gold": 2848, "cs": 50},
+          "8": {"gold": 3439, "cs": 82},
+          "9": {"gold": 3412, "cs": 74},
+          "10": {"gold": 2370, "cs": 3}
+        }},
+        "events": [
+          {"t_s": 188, "clock": "3:08", "kind": "first_blood", "team": "ally", "label": "First Blood"},
+          {"t_s": 534, "clock": "8:54", "kind": "grubs", "team": "enemy", "label": "Void Grubs"},
+          {"t_s": 544, "clock": "9:04", "kind": "grubs", "team": "ally", "label": "Void Grubs"},
+          {"t_s": 554, "clock": "9:14", "kind": "grubs", "team": "ally", "label": "Void Grubs"},
+          {"t_s": 785, "clock": "13:05", "kind": "dragon", "team": "enemy", "label": "Fire Dragon"},
+          {"t_s": 967, "clock": "16:07", "kind": "tower", "team": "ally", "label": "Tower"},
+          {"t_s": 1018, "clock": "16:58", "kind": "tower", "team": "ally", "label": "Tower"},
+          {"t_s": 1022, "clock": "17:02", "kind": "herald", "team": "ally", "label": "Rift Herald"},
+          {"t_s": 1108, "clock": "18:28", "kind": "dragon", "team": "ally", "label": "Water Dragon"},
+          {"t_s": 1175, "clock": "19:35", "kind": "tower", "team": "ally", "label": "Tower"},
+          {"t_s": 1252, "clock": "20:52", "kind": "tower", "team": "ally", "label": "Tower"},
+          {"t_s": 1301, "clock": "21:41", "kind": "tower", "team": "enemy", "label": "Tower"},
+          {"t_s": 1397, "clock": "23:17", "kind": "tower", "team": "ally", "label": "Tower"},
+          {"t_s": 1401, "clock": "23:21", "kind": "tower", "team": "enemy", "label": "Tower"},
+          {"t_s": 1429, "clock": "23:49", "kind": "dragon", "team": "ally", "label": "Chemtech Dragon"},
+          {"t_s": 1629, "clock": "27:09", "kind": "baron", "team": "ally", "label": "Baron"},
+          {"t_s": 1647, "clock": "27:27", "kind": "tower", "team": "enemy", "label": "Tower"},
+          {"t_s": 1729, "clock": "28:49", "kind": "tower", "team": "ally", "label": "Tower"},
+          {"t_s": 1747, "clock": "29:07", "kind": "dragon", "team": "ally", "label": "Chemtech Dragon"},
+          {"t_s": 1805, "clock": "30:05", "kind": "tower", "team": "ally", "label": "Tower"},
+          {"t_s": 1811, "clock": "30:11", "kind": "inhibitor", "team": "ally", "label": "Inhibitor"},
+          {"t_s": 1821, "clock": "30:21", "kind": "tower", "team": "ally", "label": "Tower"},
+          {"t_s": 1827, "clock": "30:27", "kind": "tower", "team": "ally", "label": "Tower"}
+        ]
+      }
     },
     "dmg_share_pct": 27.6,
     "carry_normalized": {

@@ -1,0 +1,739 @@
+{
+ "note": "Synthetic Riot Match-V5 timeline for the SR Post Game Review ui_mock (web/data/ui_mock/last_match_sr.json, S144-U-531). Frame timestamps, curve shapes and event times are one recorded queue-420 patch-16.11 game of 1842 s in rewind_history.db, its winning side seated on participants 1-5 and its losing side on 6-10 in the same TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY slots. Each participant's totalGold above the 500 start, minions plus jungle minions and xp are scaled so the last frame lands on the fixture's own goldEarned, creep score and champLevel; level is read off the SR xp table; the last frame is stamped at the fixture's 30:32 game end (the recorded game ran 30:42). Events: the first CHAMPION_KILL only, every ELITE_MONSTER_KILL and BUILDING_KILL, except that the losing side's last tower is dropped and two of the three Void Grubs go to the ally jungler, so the ribbon agrees with the fixture's team rows. No real match id, puuid or Riot ID (RM-906).",
+ "metadata": {
+  "matchId": "NA1_9003",
+  "participants": [
+   "synthetic-player-1",
+   "synthetic-player-2",
+   "synthetic-tracked-player",
+   "synthetic-player-4",
+   "synthetic-player-5",
+   "synthetic-player-6",
+   "synthetic-player-7",
+   "synthetic-player-8",
+   "synthetic-player-9",
+   "synthetic-player-10"
+  ]
+ },
+ "info": {
+  "frameInterval": 60000,
+  "frames": [
+   {
+    "timestamp": 0,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "3": {"participantId": 3, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "8": {"participantId": 8, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 60003,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 1, "totalGold": 502, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "3": {"participantId": 3, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 1, "totalGold": 504, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 1, "totalGold": 525, "xp": 0, "minionsKilled": 1, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "8": {"participantId": 8, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 1, "totalGold": 500, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 120012,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 1, "totalGold": 575, "xp": 116, "minionsKilled": 0, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 2, "totalGold": 748, "xp": 468, "minionsKilled": 0, "jungleMinionsKilled": 6},
+     "3": {"participantId": 3, "level": 2, "totalGold": 685, "xp": 526, "minionsKilled": 5, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 2, "totalGold": 694, "xp": 321, "minionsKilled": 7, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 1, "totalGold": 647, "xp": 260, "minionsKilled": 2, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 2, "totalGold": 713, "xp": 532, "minionsKilled": 8, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 2, "totalGold": 686, "xp": 411, "minionsKilled": 0, "jungleMinionsKilled": 7},
+     "8": {"participantId": 8, "level": 3, "totalGold": 794, "xp": 665, "minionsKilled": 9, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 2, "totalGold": 683, "xp": 485, "minionsKilled": 8, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 2, "totalGold": 653, "xp": 369, "minionsKilled": 0, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 180077,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 2, "totalGold": 777, "xp": 645, "minionsKilled": 8, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 3, "totalGold": 1002, "xp": 838, "minionsKilled": 0, "jungleMinionsKilled": 13},
+     "3": {"participantId": 3, "level": 3, "totalGold": 947, "xp": 1093, "minionsKilled": 13, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 3, "totalGold": 1038, "xp": 793, "minionsKilled": 23, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 2, "totalGold": 804, "xp": 591, "minionsKilled": 5, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 3, "totalGold": 1016, "xp": 857, "minionsKilled": 13, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 3, "totalGold": 884, "xp": 767, "minionsKilled": 0, "jungleMinionsKilled": 15},
+     "8": {"participantId": 8, "level": 4, "totalGold": 1061, "xp": 1245, "minionsKilled": 17, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 3, "totalGold": 882, "xp": 976, "minionsKilled": 15, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 2, "totalGold": 780, "xp": 543, "minionsKilled": 1, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 240098,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 3, "totalGold": 1147, "xp": 889, "minionsKilled": 10, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 3, "totalGold": 1283, "xp": 1026, "minionsKilled": 0, "jungleMinionsKilled": 17},
+     "3": {"participantId": 3, "level": 4, "totalGold": 1397, "xp": 1352, "minionsKilled": 14, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 3, "totalGold": 1314, "xp": 1123, "minionsKilled": 33, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 3, "totalGold": 979, "xp": 908, "minionsKilled": 8, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 3, "totalGold": 1417, "xp": 1023, "minionsKilled": 16, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 3, "totalGold": 1321, "xp": 1125, "minionsKilled": 3, "jungleMinionsKilled": 18},
+     "8": {"participantId": 8, "level": 5, "totalGold": 1385, "xp": 1858, "minionsKilled": 25, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 4, "totalGold": 1105, "xp": 1499, "minionsKilled": 25, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 3, "totalGold": 909, "xp": 884, "minionsKilled": 1, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "CHAMPION_KILL",
+      "timestamp": 188360,
+      "killerId": 1,
+      "victimId": 6
+     }
+    ]
+   },
+   {
+    "timestamp": 300112,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 4, "totalGold": 1308, "xp": 1198, "minionsKilled": 15, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 4, "totalGold": 1501, "xp": 1326, "minionsKilled": 0, "jungleMinionsKilled": 22},
+     "3": {"participantId": 3, "level": 5, "totalGold": 1652, "xp": 1907, "minionsKilled": 25, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 4, "totalGold": 1687, "xp": 1273, "minionsKilled": 33, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 4, "totalGold": 1242, "xp": 1154, "minionsKilled": 9, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 4, "totalGold": 1946, "xp": 1652, "minionsKilled": 23, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 4, "totalGold": 1638, "xp": 1346, "minionsKilled": 3, "jungleMinionsKilled": 21},
+     "8": {"participantId": 8, "level": 6, "totalGold": 1698, "xp": 2556, "minionsKilled": 35, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 5, "totalGold": 1706, "xp": 2138, "minionsKilled": 30, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 3, "totalGold": 1254, "xp": 964, "minionsKilled": 1, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 360124,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 4, "totalGold": 1473, "xp": 1419, "minionsKilled": 20, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 4, "totalGold": 1675, "xp": 1610, "minionsKilled": 0, "jungleMinionsKilled": 26},
+     "3": {"participantId": 3, "level": 5, "totalGold": 1954, "xp": 2386, "minionsKilled": 36, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 5, "totalGold": 1956, "xp": 1753, "minionsKilled": 42, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 4, "totalGold": 1404, "xp": 1382, "minionsKilled": 11, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 5, "totalGold": 2379, "xp": 2306, "minionsKilled": 30, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 5, "totalGold": 1868, "xp": 1839, "minionsKilled": 4, "jungleMinionsKilled": 29},
+     "8": {"participantId": 8, "level": 6, "totalGold": 2038, "xp": 3165, "minionsKilled": 45, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 6, "totalGold": 1903, "xp": 2489, "minionsKilled": 39, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 4, "totalGold": 1471, "xp": 1344, "minionsKilled": 2, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 420155,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 5, "totalGold": 1993, "xp": 1966, "minionsKilled": 29, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 5, "totalGold": 2168, "xp": 1977, "minionsKilled": 2, "jungleMinionsKilled": 28},
+     "3": {"participantId": 3, "level": 6, "totalGold": 2601, "xp": 2789, "minionsKilled": 42, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 5, "totalGold": 2252, "xp": 2199, "minionsKilled": 54, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 4, "totalGold": 1572, "xp": 1568, "minionsKilled": 12, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 6, "totalGold": 2767, "xp": 2706, "minionsKilled": 34, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 5, "totalGold": 2173, "xp": 2092, "minionsKilled": 4, "jungleMinionsKilled": 32},
+     "8": {"participantId": 8, "level": 7, "totalGold": 2374, "xp": 3457, "minionsKilled": 47, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 6, "totalGold": 2175, "xp": 2985, "minionsKilled": 52, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 5, "totalGold": 1633, "xp": 1722, "minionsKilled": 2, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 480181,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 5, "totalGold": 2098, "xp": 2082, "minionsKilled": 31, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 6, "totalGold": 2434, "xp": 2421, "minionsKilled": 2, "jungleMinionsKilled": 35},
+     "3": {"participantId": 3, "level": 7, "totalGold": 2857, "xp": 3402, "minionsKilled": 52, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 6, "totalGold": 2660, "xp": 2447, "minionsKilled": 60, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 5, "totalGold": 1826, "xp": 1769, "minionsKilled": 13, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 6, "totalGold": 2909, "xp": 2875, "minionsKilled": 38, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 5, "totalGold": 2549, "xp": 2386, "minionsKilled": 4, "jungleMinionsKilled": 35},
+     "8": {"participantId": 8, "level": 8, "totalGold": 2709, "xp": 4089, "minionsKilled": 58, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 7, "totalGold": 2716, "xp": 3672, "minionsKilled": 63, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 5, "totalGold": 1888, "xp": 1885, "minionsKilled": 2, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 540209,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 6, "totalGold": 2308, "xp": 2573, "minionsKilled": 41, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 6, "totalGold": 2570, "xp": 2572, "minionsKilled": 2, "jungleMinionsKilled": 37},
+     "3": {"participantId": 3, "level": 7, "totalGold": 3141, "xp": 3911, "minionsKilled": 62, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 6, "totalGold": 3162, "xp": 2993, "minionsKilled": 71, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 5, "totalGold": 2150, "xp": 2125, "minionsKilled": 18, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 7, "totalGold": 3140, "xp": 3321, "minionsKilled": 45, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 6, "totalGold": 2744, "xp": 2811, "minionsKilled": 4, "jungleMinionsKilled": 43},
+     "8": {"participantId": 8, "level": 8, "totalGold": 3110, "xp": 4783, "minionsKilled": 71, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 7, "totalGold": 3166, "xp": 3922, "minionsKilled": 64, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 5, "totalGold": 2212, "xp": 2129, "minionsKilled": 2, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "ELITE_MONSTER_KILL",
+      "timestamp": 534623,
+      "killerId": 7,
+      "killerTeamId": 200,
+      "monsterType": "HORDE"
+     }
+    ]
+   },
+   {
+    "timestamp": 600241,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 6, "totalGold": 2812, "xp": 3068, "minionsKilled": 46, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 6, "totalGold": 2855, "xp": 2840, "minionsKilled": 2, "jungleMinionsKilled": 39},
+     "3": {"participantId": 3, "level": 8, "totalGold": 3618, "xp": 4235, "minionsKilled": 67, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 7, "totalGold": 3510, "xp": 3542, "minionsKilled": 86, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 5, "totalGold": 2319, "xp": 2294, "minionsKilled": 18, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 7, "totalGold": 3250, "xp": 3394, "minionsKilled": 45, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 6, "totalGold": 2848, "xp": 2907, "minionsKilled": 4, "jungleMinionsKilled": 46},
+     "8": {"participantId": 8, "level": 9, "totalGold": 3439, "xp": 5382, "minionsKilled": 82, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 8, "totalGold": 3412, "xp": 4272, "minionsKilled": 74, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 6, "totalGold": 2370, "xp": 2404, "minionsKilled": 3, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "ELITE_MONSTER_KILL",
+      "timestamp": 544819,
+      "killerId": 2,
+      "killerTeamId": 100,
+      "monsterType": "HORDE"
+     },
+     {
+      "type": "ELITE_MONSTER_KILL",
+      "timestamp": 554906,
+      "killerId": 2,
+      "killerTeamId": 100,
+      "monsterType": "HORDE"
+     }
+    ]
+   },
+   {
+    "timestamp": 660261,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 7, "totalGold": 3036, "xp": 3435, "minionsKilled": 56, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 7, "totalGold": 3049, "xp": 3186, "minionsKilled": 2, "jungleMinionsKilled": 43},
+     "3": {"participantId": 3, "level": 8, "totalGold": 3916, "xp": 4727, "minionsKilled": 80, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 7, "totalGold": 3759, "xp": 3897, "minionsKilled": 96, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 6, "totalGold": 2525, "xp": 2505, "minionsKilled": 20, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 7, "totalGold": 3433, "xp": 3854, "minionsKilled": 51, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 7, "totalGold": 3073, "xp": 3454, "minionsKilled": 4, "jungleMinionsKilled": 54},
+     "8": {"participantId": 8, "level": 9, "totalGold": 3834, "xp": 6095, "minionsKilled": 94, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 8, "totalGold": 3686, "xp": 4710, "minionsKilled": 88, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 6, "totalGold": 2547, "xp": 2737, "minionsKilled": 3, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 720278,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 7, "totalGold": 3265, "xp": 3830, "minionsKilled": 64, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 7, "totalGold": 3390, "xp": 3473, "minionsKilled": 2, "jungleMinionsKilled": 43},
+     "3": {"participantId": 3, "level": 9, "totalGold": 4790, "xp": 5439, "minionsKilled": 92, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 8, "totalGold": 4098, "xp": 4386, "minionsKilled": 100, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 6, "totalGold": 3112, "xp": 2934, "minionsKilled": 20, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 8, "totalGold": 3654, "xp": 4251, "minionsKilled": 57, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 7, "totalGold": 3373, "xp": 3613, "minionsKilled": 4, "jungleMinionsKilled": 54},
+     "8": {"participantId": 8, "level": 10, "totalGold": 4318, "xp": 6313, "minionsKilled": 94, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 8, "totalGold": 3927, "xp": 4952, "minionsKilled": 89, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 6, "totalGold": 2822, "xp": 3009, "minionsKilled": 4, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 780288,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 8, "totalGold": 3806, "xp": 4933, "minionsKilled": 75, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 7, "totalGold": 3669, "xp": 3936, "minionsKilled": 2, "jungleMinionsKilled": 50},
+     "3": {"participantId": 3, "level": 9, "totalGold": 5013, "xp": 5644, "minionsKilled": 94, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 8, "totalGold": 4633, "xp": 4778, "minionsKilled": 110, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 7, "totalGold": 3340, "xp": 3250, "minionsKilled": 24, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 9, "totalGold": 3952, "xp": 5125, "minionsKilled": 65, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 8, "totalGold": 3620, "xp": 4119, "minionsKilled": 4, "jungleMinionsKilled": 63},
+     "8": {"participantId": 8, "level": 10, "totalGold": 4864, "xp": 6915, "minionsKilled": 103, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 9, "totalGold": 4226, "xp": 5566, "minionsKilled": 102, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 7, "totalGold": 2989, "xp": 3220, "minionsKilled": 4, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 840297,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 9, "totalGold": 3993, "xp": 5319, "minionsKilled": 82, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 8, "totalGold": 3936, "xp": 4418, "minionsKilled": 2, "jungleMinionsKilled": 56},
+     "3": {"participantId": 3, "level": 10, "totalGold": 5528, "xp": 6667, "minionsKilled": 101, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 9, "totalGold": 4954, "xp": 5119, "minionsKilled": 123, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 7, "totalGold": 3544, "xp": 3552, "minionsKilled": 26, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 9, "totalGold": 4187, "xp": 5609, "minionsKilled": 73, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 8, "totalGold": 3883, "xp": 4757, "minionsKilled": 8, "jungleMinionsKilled": 72},
+     "8": {"participantId": 8, "level": 10, "totalGold": 5029, "xp": 7115, "minionsKilled": 105, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 9, "totalGold": 4656, "xp": 6009, "minionsKilled": 109, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 7, "totalGold": 3166, "xp": 3600, "minionsKilled": 7, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "ELITE_MONSTER_KILL",
+      "timestamp": 785232,
+      "killerId": 7,
+      "killerTeamId": 200,
+      "monsterType": "DRAGON",
+      "monsterSubType": "FIRE_DRAGON"
+     }
+    ]
+   },
+   {
+    "timestamp": 900322,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 9, "totalGold": 4091, "xp": 5362, "minionsKilled": 84, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 8, "totalGold": 4357, "xp": 4759, "minionsKilled": 5, "jungleMinionsKilled": 56},
+     "3": {"participantId": 3, "level": 11, "totalGold": 5943, "xp": 7422, "minionsKilled": 117, "jungleMinionsKilled": 0},
+     "4": {"participantId": 4, "level": 9, "totalGold": 5535, "xp": 5547, "minionsKilled": 126, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 7, "totalGold": 3790, "xp": 3838, "minionsKilled": 26, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 10, "totalGold": 4684, "xp": 6447, "minionsKilled": 84, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 9, "totalGold": 4310, "xp": 5258, "minionsKilled": 9, "jungleMinionsKilled": 75},
+     "8": {"participantId": 8, "level": 11, "totalGold": 5519, "xp": 7941, "minionsKilled": 119, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 10, "totalGold": 4779, "xp": 6158, "minionsKilled": 112, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 7, "totalGold": 3309, "xp": 3668, "minionsKilled": 7, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 960343,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 10, "totalGold": 4674, "xp": 6395, "minionsKilled": 95, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 8, "totalGold": 4513, "xp": 4898, "minionsKilled": 6, "jungleMinionsKilled": 56},
+     "3": {"participantId": 3, "level": 11, "totalGold": 6494, "xp": 8484, "minionsKilled": 124, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 9, "totalGold": 6101, "xp": 5819, "minionsKilled": 132, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 7, "totalGold": 4038, "xp": 4059, "minionsKilled": 26, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 10, "totalGold": 4836, "xp": 6834, "minionsKilled": 88, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 9, "totalGold": 4642, "xp": 5606, "minionsKilled": 9, "jungleMinionsKilled": 76},
+     "8": {"participantId": 8, "level": 12, "totalGold": 5932, "xp": 8587, "minionsKilled": 128, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 10, "totalGold": 4952, "xp": 6388, "minionsKilled": 115, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 8, "totalGold": 3617, "xp": 4679, "minionsKilled": 8, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 1020365,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 10, "totalGold": 5129, "xp": 6588, "minionsKilled": 100, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 9, "totalGold": 4790, "xp": 5245, "minionsKilled": 6, "jungleMinionsKilled": 60},
+     "3": {"participantId": 3, "level": 12, "totalGold": 6964, "xp": 9023, "minionsKilled": 135, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 10, "totalGold": 7457, "xp": 6707, "minionsKilled": 145, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 8, "totalGold": 4518, "xp": 4790, "minionsKilled": 26, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 10, "totalGold": 4993, "xp": 7114, "minionsKilled": 91, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 10, "totalGold": 5368, "xp": 6198, "minionsKilled": 9, "jungleMinionsKilled": 82},
+     "8": {"participantId": 8, "level": 12, "totalGold": 6583, "xp": 9714, "minionsKilled": 143, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 10, "totalGold": 5088, "xp": 6611, "minionsKilled": 117, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 8, "totalGold": 3760, "xp": 4735, "minionsKilled": 8, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 967105,
+      "killerId": 1,
+      "teamId": 200,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "TOP_LANE",
+      "towerType": "OUTER_TURRET"
+     },
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1018738,
+      "killerId": 4,
+      "teamId": 200,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "BOT_LANE",
+      "towerType": "OUTER_TURRET"
+     }
+    ]
+   },
+   {
+    "timestamp": 1080397,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 11, "totalGold": 5647, "xp": 7628, "minionsKilled": 112, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 10, "totalGold": 5591, "xp": 6427, "minionsKilled": 8, "jungleMinionsKilled": 67},
+     "3": {"participantId": 3, "level": 12, "totalGold": 7348, "xp": 9245, "minionsKilled": 135, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 11, "totalGold": 7858, "xp": 7342, "minionsKilled": 151, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 8, "totalGold": 4679, "xp": 4956, "minionsKilled": 27, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 11, "totalGold": 5265, "xp": 7463, "minionsKilled": 98, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 10, "totalGold": 5436, "xp": 6198, "minionsKilled": 9, "jungleMinionsKilled": 82},
+     "8": {"participantId": 8, "level": 13, "totalGold": 6859, "xp": 10227, "minionsKilled": 150, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 11, "totalGold": 5703, "xp": 7978, "minionsKilled": 134, "jungleMinionsKilled": 0},
+     "10": {"participantId": 10, "level": 9, "totalGold": 4252, "xp": 5539, "minionsKilled": 10, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "ELITE_MONSTER_KILL",
+      "timestamp": 1022909,
+      "killerId": 2,
+      "killerTeamId": 100,
+      "monsterType": "RIFTHERALD"
+     }
+    ]
+   },
+   {
+    "timestamp": 1140426,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 12, "totalGold": 6210, "xp": 8642, "minionsKilled": 125, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 10, "totalGold": 5807, "xp": 6676, "minionsKilled": 9, "jungleMinionsKilled": 69},
+     "3": {"participantId": 3, "level": 12, "totalGold": 7652, "xp": 9646, "minionsKilled": 140, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 11, "totalGold": 8276, "xp": 7895, "minionsKilled": 158, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 8, "totalGold": 4857, "xp": 5031, "minionsKilled": 28, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 11, "totalGold": 5579, "xp": 8065, "minionsKilled": 110, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 10, "totalGold": 5586, "xp": 6394, "minionsKilled": 9, "jungleMinionsKilled": 85},
+     "8": {"participantId": 8, "level": 13, "totalGold": 7106, "xp": 10755, "minionsKilled": 154, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 11, "totalGold": 5873, "xp": 8150, "minionsKilled": 134, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 9, "totalGold": 4394, "xp": 5539, "minionsKilled": 10, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "ELITE_MONSTER_KILL",
+      "timestamp": 1108363,
+      "killerId": 2,
+      "killerTeamId": 100,
+      "monsterType": "DRAGON",
+      "monsterSubType": "WATER_DRAGON"
+     }
+    ]
+   },
+   {
+    "timestamp": 1200446,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 12, "totalGold": 6620, "xp": 8835, "minionsKilled": 130, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 11, "totalGold": 6249, "xp": 7465, "minionsKilled": 9, "jungleMinionsKilled": 80},
+     "3": {"participantId": 3, "level": 13, "totalGold": 8029, "xp": 10073, "minionsKilled": 144, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 11, "totalGold": 8620, "xp": 8347, "minionsKilled": 166, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 9, "totalGold": 5120, "xp": 5308, "minionsKilled": 31, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 11, "totalGold": 5760, "xp": 8388, "minionsKilled": 116, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 10, "totalGold": 5772, "xp": 6824, "minionsKilled": 9, "jungleMinionsKilled": 91},
+     "8": {"participantId": 8, "level": 14, "totalGold": 7465, "xp": 11516, "minionsKilled": 164, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 12, "totalGold": 6271, "xp": 8886, "minionsKilled": 152, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 9, "totalGold": 4554, "xp": 5780, "minionsKilled": 10, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1175547,
+      "killerId": 4,
+      "teamId": 200,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "MID_LANE",
+      "towerType": "OUTER_TURRET"
+     }
+    ]
+   },
+   {
+    "timestamp": 1260456,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 12, "totalGold": 7198, "xp": 9734, "minionsKilled": 142, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 11, "totalGold": 6499, "xp": 8018, "minionsKilled": 14, "jungleMinionsKilled": 82},
+     "3": {"participantId": 3, "level": 13, "totalGold": 8449, "xp": 10903, "minionsKilled": 161, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 12, "totalGold": 8974, "xp": 8842, "minionsKilled": 173, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 9, "totalGold": 5333, "xp": 5523, "minionsKilled": 31, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 12, "totalGold": 6028, "xp": 8883, "minionsKilled": 125, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 10, "totalGold": 6413, "xp": 7277, "minionsKilled": 9, "jungleMinionsKilled": 93},
+     "8": {"participantId": 8, "level": 14, "totalGold": 7666, "xp": 11815, "minionsKilled": 168, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 12, "totalGold": 6979, "xp": 9686, "minionsKilled": 159, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 10, "totalGold": 4851, "xp": 6173, "minionsKilled": 11, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1252974,
+      "killerId": 1,
+      "teamId": 200,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "TOP_LANE",
+      "towerType": "INNER_TURRET"
+     }
+    ]
+   },
+   {
+    "timestamp": 1320488,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 12, "totalGold": 7277, "xp": 9734, "minionsKilled": 142, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 12, "totalGold": 7167, "xp": 8715, "minionsKilled": 14, "jungleMinionsKilled": 88},
+     "3": {"participantId": 3, "level": 13, "totalGold": 9080, "xp": 11375, "minionsKilled": 165, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 12, "totalGold": 9188, "xp": 9072, "minionsKilled": 178, "jungleMinionsKilled": 0},
+     "5": {"participantId": 5, "level": 9, "totalGold": 5511, "xp": 5523, "minionsKilled": 32, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 13, "totalGold": 7039, "xp": 10255, "minionsKilled": 139, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 11, "totalGold": 6565, "xp": 7934, "minionsKilled": 14, "jungleMinionsKilled": 93},
+     "8": {"participantId": 8, "level": 14, "totalGold": 7962, "xp": 12162, "minionsKilled": 171, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 13, "totalGold": 7411, "xp": 10620, "minionsKilled": 176, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 10, "totalGold": 5042, "xp": 6173, "minionsKilled": 12, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1301995,
+      "killerId": 6,
+      "teamId": 100,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "TOP_LANE",
+      "towerType": "OUTER_TURRET"
+     }
+    ]
+   },
+   {
+    "timestamp": 1380509,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 13, "totalGold": 7603, "xp": 10524, "minionsKilled": 156, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 12, "totalGold": 7704, "xp": 9456, "minionsKilled": 20, "jungleMinionsKilled": 90},
+     "3": {"participantId": 3, "level": 14, "totalGold": 9268, "xp": 11872, "minionsKilled": 171, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 12, "totalGold": 9741, "xp": 9713, "minionsKilled": 178, "jungleMinionsKilled": 5},
+     "5": {"participantId": 5, "level": 9, "totalGold": 5695, "xp": 5832, "minionsKilled": 34, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 13, "totalGold": 8171, "xp": 11191, "minionsKilled": 148, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 11, "totalGold": 6763, "xp": 8262, "minionsKilled": 14, "jungleMinionsKilled": 99},
+     "8": {"participantId": 8, "level": 14, "totalGold": 8403, "xp": 12732, "minionsKilled": 171, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 13, "totalGold": 7530, "xp": 10716, "minionsKilled": 177, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 10, "totalGold": 5287, "xp": 6812, "minionsKilled": 13, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 1440539,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 13, "totalGold": 8118, "xp": 10838, "minionsKilled": 161, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 13, "totalGold": 8006, "xp": 9967, "minionsKilled": 22, "jungleMinionsKilled": 94},
+     "3": {"participantId": 3, "level": 14, "totalGold": 9524, "xp": 12172, "minionsKilled": 180, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 12, "totalGold": 9900, "xp": 9932, "minionsKilled": 180, "jungleMinionsKilled": 5},
+     "5": {"participantId": 5, "level": 10, "totalGold": 6178, "xp": 6465, "minionsKilled": 37, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 14, "totalGold": 8539, "xp": 11443, "minionsKilled": 153, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 11, "totalGold": 6915, "xp": 8396, "minionsKilled": 18, "jungleMinionsKilled": 99},
+     "8": {"participantId": 8, "level": 15, "totalGold": 8814, "xp": 13550, "minionsKilled": 184, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 13, "totalGold": 7712, "xp": 10886, "minionsKilled": 180, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 11, "totalGold": 5559, "xp": 7318, "minionsKilled": 15, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1397891,
+      "killerId": 5,
+      "teamId": 200,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "MID_LANE",
+      "towerType": "INNER_TURRET"
+     },
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1401282,
+      "killerId": 6,
+      "teamId": 100,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "BOT_LANE",
+      "towerType": "OUTER_TURRET"
+     },
+     {
+      "type": "ELITE_MONSTER_KILL",
+      "timestamp": 1429922,
+      "killerId": 2,
+      "killerTeamId": 100,
+      "monsterType": "DRAGON",
+      "monsterSubType": "CHEMTECH_DRAGON"
+     }
+    ]
+   },
+   {
+    "timestamp": 1500558,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 13, "totalGold": 8863, "xp": 11325, "minionsKilled": 166, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 13, "totalGold": 8241, "xp": 10418, "minionsKilled": 22, "jungleMinionsKilled": 99},
+     "3": {"participantId": 3, "level": 14, "totalGold": 10156, "xp": 12488, "minionsKilled": 183, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 13, "totalGold": 10260, "xp": 10429, "minionsKilled": 182, "jungleMinionsKilled": 5},
+     "5": {"participantId": 5, "level": 11, "totalGold": 6434, "xp": 7315, "minionsKilled": 37, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 14, "totalGold": 8748, "xp": 11831, "minionsKilled": 159, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 12, "totalGold": 7191, "xp": 8959, "minionsKilled": 18, "jungleMinionsKilled": 105},
+     "8": {"participantId": 8, "level": 15, "totalGold": 8948, "xp": 13550, "minionsKilled": 184, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 13, "totalGold": 8136, "xp": 11288, "minionsKilled": 180, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 11, "totalGold": 5750, "xp": 7487, "minionsKilled": 16, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 1560572,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 13, "totalGold": 9015, "xp": 11430, "minionsKilled": 166, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 14, "totalGold": 8743, "xp": 11503, "minionsKilled": 24, "jungleMinionsKilled": 103},
+     "3": {"participantId": 3, "level": 14, "totalGold": 10473, "xp": 12659, "minionsKilled": 183, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 13, "totalGold": 10810, "xp": 10793, "minionsKilled": 182, "jungleMinionsKilled": 9},
+     "5": {"participantId": 5, "level": 11, "totalGold": 6691, "xp": 7494, "minionsKilled": 38, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 14, "totalGold": 8894, "xp": 12187, "minionsKilled": 159, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 12, "totalGold": 7877, "xp": 9451, "minionsKilled": 18, "jungleMinionsKilled": 105},
+     "8": {"participantId": 8, "level": 15, "totalGold": 9157, "xp": 13837, "minionsKilled": 184, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 14, "totalGold": 8782, "xp": 12408, "minionsKilled": 187, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 11, "totalGold": 5957, "xp": 8138, "minionsKilled": 18, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 1620600,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 14, "totalGold": 9533, "xp": 11643, "minionsKilled": 166, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 14, "totalGold": 8822, "xp": 11503, "minionsKilled": 24, "jungleMinionsKilled": 103},
+     "3": {"participantId": 3, "level": 14, "totalGold": 10595, "xp": 12659, "minionsKilled": 184, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 13, "totalGold": 11087, "xp": 11125, "minionsKilled": 187, "jungleMinionsKilled": 9},
+     "5": {"participantId": 5, "level": 11, "totalGold": 6905, "xp": 7804, "minionsKilled": 38, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 14, "totalGold": 9173, "xp": 12692, "minionsKilled": 168, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 12, "totalGold": 8080, "xp": 9841, "minionsKilled": 18, "jungleMinionsKilled": 110},
+     "8": {"participantId": 8, "level": 15, "totalGold": 9290, "xp": 13837, "minionsKilled": 184, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 14, "totalGold": 8904, "xp": 12408, "minionsKilled": 188, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 12, "totalGold": 6229, "xp": 8764, "minionsKilled": 24, "jungleMinionsKilled": 0}
+    },
+    "events": []
+   },
+   {
+    "timestamp": 1680624,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 14, "totalGold": 9856, "xp": 12305, "minionsKilled": 166, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 14, "totalGold": 9360, "xp": 12203, "minionsKilled": 24, "jungleMinionsKilled": 105},
+     "3": {"participantId": 3, "level": 15, "totalGold": 10877, "xp": 13378, "minionsKilled": 187, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 14, "totalGold": 11423, "xp": 12276, "minionsKilled": 190, "jungleMinionsKilled": 9},
+     "5": {"participantId": 5, "level": 11, "totalGold": 7180, "xp": 8419, "minionsKilled": 38, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 15, "totalGold": 9708, "xp": 13314, "minionsKilled": 168, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 14, "totalGold": 8904, "xp": 11638, "minionsKilled": 19, "jungleMinionsKilled": 116},
+     "8": {"participantId": 8, "level": 15, "totalGold": 10026, "xp": 14345, "minionsKilled": 188, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 15, "totalGold": 10797, "xp": 13874, "minionsKilled": 195, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 12, "totalGold": 6864, "xp": 9846, "minionsKilled": 25, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "ELITE_MONSTER_KILL",
+      "timestamp": 1629059,
+      "killerId": 2,
+      "killerTeamId": 100,
+      "monsterType": "BARON_NASHOR"
+     },
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1647271,
+      "killerId": 8,
+      "teamId": 100,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "MID_LANE",
+      "towerType": "OUTER_TURRET"
+     }
+    ]
+   },
+   {
+    "timestamp": 1740652,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 14, "totalGold": 10438, "xp": 12730, "minionsKilled": 175, "jungleMinionsKilled": 0},
+     "2": {"participantId": 2, "level": 14, "totalGold": 9663, "xp": 12736, "minionsKilled": 24, "jungleMinionsKilled": 112},
+     "3": {"participantId": 3, "level": 15, "totalGold": 11568, "xp": 14415, "minionsKilled": 187, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 15, "totalGold": 12696, "xp": 13788, "minionsKilled": 203, "jungleMinionsKilled": 9},
+     "5": {"participantId": 5, "level": 12, "totalGold": 7884, "xp": 9738, "minionsKilled": 38, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 15, "totalGold": 10067, "xp": 13680, "minionsKilled": 168, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 14, "totalGold": 8979, "xp": 11661, "minionsKilled": 20, "jungleMinionsKilled": 116},
+     "8": {"participantId": 8, "level": 16, "totalGold": 10439, "xp": 14888, "minionsKilled": 190, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 15, "totalGold": 10989, "xp": 14152, "minionsKilled": 199, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 13, "totalGold": 7112, "xp": 10116, "minionsKilled": 28, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1729859,
+      "killerId": 5,
+      "teamId": 200,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "BOT_LANE",
+      "towerType": "INNER_TURRET"
+     }
+    ]
+   },
+   {
+    "timestamp": 1800664,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 15, "totalGold": 10863, "xp": 13347, "minionsKilled": 176, "jungleMinionsKilled": 2},
+     "2": {"participantId": 2, "level": 15, "totalGold": 10472, "xp": 13366, "minionsKilled": 24, "jungleMinionsKilled": 116},
+     "3": {"participantId": 3, "level": 16, "totalGold": 11794, "xp": 14715, "minionsKilled": 192, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 16, "totalGold": 13510, "xp": 14721, "minionsKilled": 204, "jungleMinionsKilled": 14},
+     "5": {"participantId": 5, "level": 13, "totalGold": 8391, "xp": 10700, "minionsKilled": 38, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 15, "totalGold": 10334, "xp": 13860, "minionsKilled": 168, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 14, "totalGold": 9070, "xp": 11682, "minionsKilled": 20, "jungleMinionsKilled": 117},
+     "8": {"participantId": 8, "level": 16, "totalGold": 10676, "xp": 15186, "minionsKilled": 190, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 15, "totalGold": 11200, "xp": 14451, "minionsKilled": 205, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 13, "totalGold": 7700, "xp": 10700, "minionsKilled": 30, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "ELITE_MONSTER_KILL",
+      "timestamp": 1747897,
+      "killerId": 2,
+      "killerTeamId": 100,
+      "monsterType": "DRAGON",
+      "monsterSubType": "CHEMTECH_DRAGON"
+     }
+    ]
+   },
+   {
+    "timestamp": 1832000,
+    "participantFrames": {
+     "1": {"participantId": 1, "level": 15, "totalGold": 11200, "xp": 13860, "minionsKilled": 180, "jungleMinionsKilled": 2},
+     "2": {"participantId": 2, "level": 15, "totalGold": 10800, "xp": 13860, "minionsKilled": 26, "jungleMinionsKilled": 116},
+     "3": {"participantId": 3, "level": 16, "totalGold": 13100, "xp": 15590, "minionsKilled": 196, "jungleMinionsKilled": 2},
+     "4": {"participantId": 4, "level": 16, "totalGold": 14200, "xp": 15590, "minionsKilled": 210, "jungleMinionsKilled": 14},
+     "5": {"participantId": 5, "level": 13, "totalGold": 8600, "xp": 10700, "minionsKilled": 38, "jungleMinionsKilled": 0},
+     "6": {"participantId": 6, "level": 15, "totalGold": 10400, "xp": 13860, "minionsKilled": 168, "jungleMinionsKilled": 0},
+     "7": {"participantId": 7, "level": 14, "totalGold": 9600, "xp": 12230, "minionsKilled": 21, "jungleMinionsKilled": 117},
+     "8": {"participantId": 8, "level": 16, "totalGold": 11000, "xp": 15590, "minionsKilled": 190, "jungleMinionsKilled": 0},
+     "9": {"participantId": 9, "level": 16, "totalGold": 11800, "xp": 15590, "minionsKilled": 205, "jungleMinionsKilled": 5},
+     "10": {"participantId": 10, "level": 13, "totalGold": 7800, "xp": 10700, "minionsKilled": 30, "jungleMinionsKilled": 0}
+    },
+    "events": [
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1805485,
+      "killerId": 1,
+      "teamId": 200,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "MID_LANE",
+      "towerType": "BASE_TURRET"
+     },
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1811067,
+      "killerId": 1,
+      "teamId": 200,
+      "buildingType": "INHIBITOR_BUILDING",
+      "laneType": "MID_LANE"
+     },
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1821764,
+      "killerId": 2,
+      "teamId": 200,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "MID_LANE",
+      "towerType": "NEXUS_TURRET"
+     },
+     {
+      "type": "BUILDING_KILL",
+      "timestamp": 1827892,
+      "killerId": 4,
+      "teamId": 200,
+      "buildingType": "TOWER_BUILDING",
+      "laneType": "MID_LANE",
+      "towerType": "NEXUS_TURRET"
+     }
+    ]
+   }
+  ]
+ }
+}

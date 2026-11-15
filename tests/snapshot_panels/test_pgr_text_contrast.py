@@ -32,6 +32,12 @@ operator leads the lane opponent on every row. So the SR case swaps the two
 players' recorded CS in flight (198 <-> 190) to keep measuring the behind
 delta, and the Arena case asserts the card stays hidden instead of waiting
 for a delta it can no longer draw.
+
+S144-U-531: the SR mock carries a Match-V5 timeline, so the Graph tab draws
+its sparklines and objective ribbon (measured here for the first time: the
+ribbon's "Enemy" side label, bare --bad, read 3.89-4.45:1 in five themes)
+and the lane card leads with the @10 rows; the operator trails on CS @10,
+so the CS swap is gone.
 """
 import json
 from pathlib import Path
@@ -121,9 +127,11 @@ def _arena_bottom_half(route):
 
 
 # S144-U-529: the SR mock's operator (slot 3) leads the lane opponent (slot
-# 8) on Gold, CS, Damage and KP since S144-U-523, so the card draws no behind
-# delta. The SR case swaps the two players' recorded CS in flight, so the
-# operator trails by the same 8 CS it led by and the CS row reads behind.
+# 8) on Gold, CS, Damage and KP since S144-U-523. S144-U-531: the mock now
+# carries the producer's Match-V5 timeline, whose @10 snapshot (folded onto
+# the roster) has the operator trailing on CS @10 (67 vs 82), so the card
+# draws its behind delta from the page's own game and the S144-U-529 CS swap
+# is dropped (that ruling's reversal condition).
 _SR = _ARENA.with_name("last_match_sr.json")
 
 
@@ -136,23 +144,19 @@ def _lane_pair(payload):
     return me, opp
 
 
-def _sr_lane_cs_behind(route):
-    payload = json.loads(_SR.read_text(encoding="utf-8"))
-    me, opp = _lane_pair(payload)
-    me["cs"], opp["cs"] = opp["cs"], me["cs"]
-    route.fulfill(status=200, content_type="application/json",
-                  body=json.dumps(payload))
-
-
-def test_premise_the_sr_mock_operator_leads_every_lane_row():
+def test_premise_the_sr_mock_operator_trails_only_cs_at_10():
     payload = json.loads(_SR.read_text(encoding="utf-8"))
     me, opp = _lane_pair(payload)
     assert (me["participant_id"], opp["participant_id"]) == (3, 8)
-    for key in ("gold", "cs", "damage_to_champs", "kills"):
+    for key in ("gold", "cs", "damage_to_champs", "kills", "gold_at_n"):
         assert me[key] > opp[key], (key, me[key], opp[key])
-    # No @N snapshot rows: the CS swap is the only row that can trail.
-    assert me.get("gold_at_n") is None and opp.get("gold_at_n") is None
-    assert me["cs"] - opp["cs"] == 8
+    # The one row that trails: the recorded @10 creep score.
+    assert (me["at_n_minute"], opp["at_n_minute"]) == (10, 10)
+    assert (me["cs_at_n"], opp["cs_at_n"]) == (67, 82)
+    # The ribbon draws both sides (the enemy side label is measured).
+    teams = {e["team"] for e in payload["match"]["enriched"]["timeline"][
+        "events"]}
+    assert teams == {"ally", "enemy"}, teams
 
 
 def _measure(mock_server, pw_browser, theme, mode, vp):
@@ -166,8 +170,6 @@ def _measure(mock_server, pw_browser, theme, mode, vp):
     page.on("pageerror", lambda err: errors.append(str(err)))
     if mode == "arena":
         page.route("**/data/ui_mock/" + _ARENA.name + "*", _arena_bottom_half)
-    else:
-        page.route("**/data/ui_mock/" + _SR.name + "*", _sr_lane_cs_behind)
     got = {"tabs": {}}
     try:
         page.goto(
@@ -251,7 +253,9 @@ def test_every_pgr_tab_text_line_reaches_its_floor(
     wants = ["lm-tc-tag", "lm-tc-lvl", "lm-tc-cs", "lm-tc-score-badge",
              "lm-tc-mvp-badge", "lm-tc-group-result"]
     if mode == "sr":
-        wants.append("plc-behind")
+        # S144-U-531: the Graph tab's timeline charts and ribbon (both sides).
+        wants += ["plc-behind", "lm-tl-chart-final", "lm-tl-ev-label",
+                  "lm-tl-ev-side"]
     for want in wants:
         assert any(want in c for c in seen), (want, sorted(seen))
     if mode == "sr":

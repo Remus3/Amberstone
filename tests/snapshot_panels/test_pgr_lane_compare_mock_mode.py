@@ -189,8 +189,11 @@ def test_sr_mock_card_draws_the_pages_own_game(
     assert card["names"] == ["SamplePlayer", "ShadowStep"], card
     assert card["kda"] == ["9/3/11", "6/6/5"], card
     # Kill participation over each player's own team: (9 + 11) / 32 and
-    # (6 + 5) / 20.
+    # (6 + 5) / 20. S144-U-531: the mock carries the producer's Match-V5
+    # timeline, so the card leads with the @10 snapshot folded onto the
+    # roster (the operator trails on CS @10).
     assert card["rows"] == [
+        ["Gold @10", "3,618", "3,439"], ["CS @10", "67", "82"],
         ["Gold", "13,100", "11,000"], ["CS", "198", "190"],
         ["Damage", "28,400", "22,400"], ["Kill part.", "63%", "55%"],
     ], card

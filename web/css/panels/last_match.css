@@ -1202,7 +1202,12 @@
   color: var(--text-faint);
 }
 .lm-tl-ev[data-team="ally"]  .lm-tl-ev-side { color: var(--good); }
-.lm-tl-ev[data-team="enemy"] .lm-tl-ev-side { color: var(--bad); }
+/* S144-U-531: bare --bad read 3.89-4.45:1 on --surface-2 in five themes at
+   16px; the 70 percent --bad / --text mix is the repo's red-text recipe
+   (.plc-behind, .csv-enemy-wr-slot.is-bad, .lv-mc-result-loss). */
+.lm-tl-ev[data-team="enemy"] .lm-tl-ev-side {
+  color: color-mix(in oklab, var(--bad) 70%, var(--text));
+}
 .lm-tl-ev-empty {
   font-size: var(--fs-xs); font-style: italic;   /* item 182 v2.1: 16 -> 16 (token swap; empty state) */
   color: var(--text-faint);
