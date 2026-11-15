@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
 import tools.citation_audit as ca  # noqa: E402
 
 DOC = "docs/RC2_QA_CONSOLIDATED.md"
-NOW_CONFIRMED = {"overlay_priority.js:113": "shouldPulse",
+NOW_CONFIRMED = {"overlay_priority.js:115": "shouldPulse",
                  "status.js:43": "statusFor"}
 
 

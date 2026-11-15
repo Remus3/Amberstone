@@ -177,9 +177,9 @@ Full per-item audit trail with evidence citations: **Appendix** below.
 |---|---|---|---|---|
 | 1 | Trinket/vision-ready single-pulse cue | NEW | OPEN | no ward-ready cue; overlay_pulse.js glow only |
 | 2 | Dashboard stays w/ overlay active | P3.4 | SHIPPED | ffedbd2b; overlay_settings.js keepCompanion |
-| 3 | Ration motion/pulse to urgent | NEW | SHIPPED | overlay_priority.js:113 `shouldPulse` |
+| 3 | Ration motion/pulse to urgent | NEW | SHIPPED | overlay_priority.js:115 `shouldPulse` |
 | 4 | Minimap-anchored objective/camp timers | NEW | OPEN | am-pane-map glow only; no timer chips |
-| 5 | DPI/scaleFactor overlay sizing | P4.1 | SHIPPED | 1822e22f; overlay_state.js:356 `normScaleFactor` |
+| 5 | DPI/scaleFactor overlay sizing | P4.1 | SHIPPED | 1822e22f; overlay_state.js:399 `normScaleFactor` |
 | 6 | Fullscreen "go Borderless" hint | NEW | OPEN | comment only; no HWND/WS_POPUP read |
 | 7 | Tiered spike-crossed "do now" cue | NEW | GATED-LIVE | arbitration shipped; producer unwired |
 | 8 | Settings without hotkeys | P3.5/4.4 | SHIPPED | overlay_settings.js sendOverlayAction |
@@ -192,32 +192,32 @@ Full per-item audit trail with evidence citations: **Appendix** below.
 | 15 | W/L pip strip + season WR | NEW | OPEN | season_stats exists; no pips/WR% |
 | 16 | Score decomposition sub-bars | NEW | OPEN | composite grade chip only |
 | 17 | Weekly summary digest card | NEW | OPEN | digest icon != 7-day synthesis card |
-| 18 | Rank/tier/LP identity header | GATED | SHIPPED | E9 lcu_ranked.py + main.js:2963 |
-| 19 | Champ-pool per-champ trend arrow | NEW | SHIPPED | main.js:1600 recent-vs-baseline arrow |
+| 18 | Rank/tier/LP identity header | GATED | SHIPPED | E9 lcu_ranked.py + web/js/main.js:3769 `_homeRenderRank` |
+| 19 | Champ-pool per-champ trend arrow | NEW | SHIPPED | web/js/main.js:1847 `renderAdaptation` recent-vs-baseline arrow |
 | 20 | GPI single-match dot on radar | NEW | OPEN | longitudinal polygon only |
 | 21 | Last-session recap on lobby | NEW | OPEN | today-hero streak only |
-| 22 | Finish ready-check auto-accept | NEW | SHIPPED | E6 main.js:5344 `_syncAutoAccept` |
+| 22 | Finish ready-check auto-accept | NEW | SHIPPED | E6 web/js/main.js:6601 `_syncAutoAcceptUI` |
 | 23 | Duo synergy at the lobby | NEW | OPEN | champ-select-only today |
 | 24 | Party/Top8 recent-form chips | NEW | OPEN | Top8 hue-highlight only |
-| 25 | Counter-picks vs live enemy comp | NEW | SHIPPED | E4 routes_pickban.py:1231 `_serve_counter_picks` |
+| 25 | Counter-picks vs live enemy comp | NEW | SHIPPED | E4 routes_pickban.py:1279 `_serve_counter_picks` |
 | 26 | Ban reason labels + ally AD/AP | NEW | OPEN | pick reasons ship; ban/profile do not |
-| 27 | Enemy/ally scouting table | GATED | SHIPPED | E9 routes_scouting.py:1 |
+| 27 | Enemy/ally scouting table | GATED | SHIPPED | E9 routes_scouting.py:378 `_serve_scouting` |
 | 28 | Arena augment tier ratings | GATED | SHIPPED | augment_recommender.py (live OCR still gated) |
 | 29 | Live per-pick draft win-% | GATED | SHIPPED | draft_elo.py + routes_draft_elo.py |
-| 30 | RuneWriter game-2 fix + auto-toggle | NEW | SHIPPED | lcu_rune_writer.py:581 re-arm |
+| 30 | RuneWriter game-2 fix + auto-toggle | NEW | SHIPPED | lcu_rune_writer.py:882 `_last_applied_champion` re-arm |
 | 31 | Normalized carry-metrics bundle | NEW | OPEN | raw team-sum bars only |
 | 32 | aggregator-G-style PGR reframe (s220) | GATED | GATED-LIVE | LIVE_GAME_GATED_SYNC PGR S3/4/5 |
 | 33 | Timeline OP-Score trajectory | NEW | SHIPPED | op_score.js GET /api/op-score-curve |
 | 34 | carry-efficiency grade default-ON | FLIP | GATED-LIVE | re-grades historic rows |
-| 35 | Result-first win-colored history row | NEW | SHIPPED | main.js:1930 + 8150670d |
+| 35 | Result-first win-colored history row | NEW | SHIPPED | web/js/main.js:2388 `_historyMatchRowEl` + 8150670d |
 | 36 | History champ/queue/result filters | NEW | OPEN | scope tabs only |
 | 37 | Per-session W-L header | NEW | OPEN | _agg_session emits no W-L |
 | 38 | Richer row + expand accordion | NEW | OPEN | routes to PGR, no accordion |
 | 39 | Gold-diff chart + event ribbon + story | NEW | OPEN | ribbon ships; chart/story absent |
 | 40 | Lane @10/@15 breakpoints + bands | NEW | OPEN | single @N row only |
 | 41 | Kill-clustering ribbon + death heatmap | NEW | OPEN | no kill_pos plot |
-| 42 | prefers-reduced-motion replacement | NEW | SHIPPED | tokens.css:169 (E8 eff7ca7c) |
-| 43 | Redundant status glyphs | NEW | SHIPPED | tokens.css:152 triangle glyphs (E8) |
+| 42 | prefers-reduced-motion replacement | NEW | SHIPPED | web/css/tokens.css:260 `prefers-reduced-motion` (E8 eff7ca7c) |
+| 43 | Redundant status glyphs | NEW | SHIPPED | web/css/tokens.css:243 `status-good` triangle glyphs (E8) |
 | 44 | Threshold status helper `statusFor()` | NEW | SHIPPED | status.js:43 (E8) |
 | 45 | Quiet-by-default motion sweep | NEW | OPEN | ~9 infinite loops live |
 | 46 | Two-tier design tokens | NEW | OPEN | --signal-good still literal |
@@ -231,13 +231,13 @@ Full per-item audit trail with evidence citations: **Appendix** below.
 | 54 | State-debounce default-ON flip | FLIP | GATED-LIVE | RC_*_STATE_DEBOUNCE OFF |
 | 55 | Champ-select brief flip | GATED | GATED | shadow-log review first |
 | 56 | Replay-narrative flip | GATED | GATED | served path dormant |
-| 57 | Antiheal callout membership review | NEW | SHIPPED | heal_threat.py:187 (product residual) |
+| 57 | Antiheal callout membership review | NEW | SHIPPED | heal_threat.py:176 `_matched_sustain_champs` (product residual) |
 | 58 | RuneWriter poll 2.0s->1.0s | P6.2 | SHIPPED | POLL_INTERVAL <=1.0s |
 | 59 | Cache CS gameMode (L2) | NEW | OPEN | live-reads lobby per tick |
 | 60 | SSE tick + build TTL ->0.5s (L4) | P6.3 | SHIPPED | 4f19d305 _STATE_CADENCE_S |
 | 61 | Pooled keep-alive LCU conn (L6) | GATED | GATED-LIVE | lcu_pool.py OFF; E7 |
 | 62 | Single CS reader on 1-PC (L3) | NEW | OPEN | research-only docs/_archive/2026-07-28-research-consolidation/RC2_RESEARCH_io_timing_map.md:174 |
-| 63 | Min-interval guard + 1.5s :2999 floor | NEW | SHIPPED | lcu_pool.py:198 `MinIntervalGuard` |
+| 63 | Min-interval guard + 1.5s :2999 floor | NEW | SHIPPED | lcu_pool.py:409 `MinIntervalGuard` |
 | 64 | Port/CPU regression verify | P6.4/6.6 | SHIPPED | df4a2b0c footprint guard |
 | 65 | 11 flag-ready re-rank seams flip | FLIP | GATED-LIVE | =E2; live_flip_eyeball.py |
 | 66 | Wire DSP4-7 + antitank producers | GATED | GATED | live call-site wiring |
