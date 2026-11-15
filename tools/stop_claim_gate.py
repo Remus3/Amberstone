@@ -4480,6 +4480,15 @@ _SPLIT_OPENER = re.compile(r"[$<>]\(")
 # top-level walk, whatever the nesting; the top-level walk (False) walks
 # every piece as before, so the answer it gave is kept.
 _IN_SPLIT = contextvars.ContextVar("stop_claim_gate_in_split", default=False)
+# S144-Q-283 (c): whether _split_bodies resumes a reading in a piece that
+# starts inside a split body it already returned (REACH items 2 and 3).
+# True resumes it; False never (the walk before S144-Q-283 (c)); while
+# _bypass_targets computes the answer before S144-Q-283 (c) it holds a list
+# instead: none is resumed, and "resume" is appended when such a piece holds
+# an opener past REACH, so the walk with it runs only for a command that has
+# one.
+_SPLIT_RESUME = contextvars.ContextVar("stop_claim_gate_split_resume",
+                                       default=True)
 
 
 def _split_bodies(raw, begin, stop, reach=None):
@@ -4502,7 +4511,7 @@ def _split_bodies(raw, begin, stop, reach=None):
     backtick span (S144-Q-282: an unclosed backtick in a piece is an
     escape there).
 
-    REACH (a one-item list, the walk's) holds the index after the furthest
+    REACH (a list, the walk's) holds in item 0 the index after the furthest
     close returned so far in this reading of RAW: a piece starting before
     it lies inside a body already walked whole (from the directory the
     body reaches it with), so it returns none, and each returned close
@@ -4515,17 +4524,50 @@ def _split_bodies(raw, begin, stop, reach=None):
     aware way, so only one plain scan runs to the end. An opener neither
     reading closes moves REACH to the end of RAW: bash rejects the whole
     command, and each later piece would otherwise scan to the end again
-    (quadratic)."""
+    (quadratic).
+
+    S144-Q-283 (c): REACH items 2 and 3 keep the reading itself, the
+    _substitution_spans generator of the piece that started it and the
+    span it stopped at (past that piece's STOP). A piece starting inside a
+    body already walked returned none, so an opener after that body's close
+    was never scanned (`echo $(a; b) $(cd ../rc; git commit -n)`: the piece
+    ` b) $(cd ../rc` starts inside `$(a; b)`). Such a piece now resumes the
+    reading when REACH ends inside it, so the later opener is read with the
+    quoting the reading tracks (a scan started at the close would read the
+    quotes around it wrongly). Each span is still read once, so the cost
+    stays linear; a piece starting at or past REACH starts a new reading.
+    It runs as _SPLIT_RESUME says (none resumed while recording "resume" in
+    its list)."""
     mode = _SPLIT_SUBS.get()
     piece = raw[begin:stop]
-    if (mode is False or not _SPLIT_OPENER.search(piece)
-            or (reach is not None and begin < reach[0])):
+    if mode is False or not _SPLIT_OPENER.search(piece):
         return []
-    found = []
     if reach is None:
         reach = [0, False]
-    for start, end, width in _substitution_spans(raw, begin, piece, reach):
+    reach.extend([None] * (4 - len(reach)))
+    if begin < reach[0]:
+        resume = _SPLIT_RESUME.get()
+        if reach[0] >= stop or reach[2] is None or resume is False:
+            return []
+        if resume is not True:
+            if ("resume" not in resume
+                    and _SPLIT_OPENER.search(raw, reach[0], stop)):
+                resume.append("resume")
+            return []
+    else:
+        reach[2] = _substitution_spans(raw, begin, piece, reach)
+        reach[3] = None
+    found = []
+    while True:
+        span, reach[3] = reach[3], None
+        if span is None:
+            span = next(reach[2], None)
+            if span is None:
+                reach[2] = None
+                break
+        start, end, width = span
         if start - width >= stop:
+            reach[3] = span
             break
         if width == 2 and end is None:
             reach[0] = len(raw)
@@ -5450,9 +5492,11 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     arg = _ARG_SUBS.get()
     aware = _SUB_AWARE.get()
     split = _SPLIT_SUBS.get()
+    resume = _SPLIT_RESUME.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            aware if isinstance(aware, bool) else "recording",
            split if isinstance(split, bool) else "recording", _IN_SPLIT.get(),
+           resume if isinstance(resume, bool) else "recording",
            arg if isinstance(arg, bool) else "recording",
            amp if isinstance(amp, bool) else "recording",
            mode if isinstance(mode, bool) else "recording",
@@ -5487,7 +5531,20 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         variables = dict(seed)
         reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
         for begin, stop in _statement_spans(text):
-            if _inside_split(begin, reach):
+            inside = _inside_split(begin, reach)
+            # S144-Q-283 (a): a substitution this piece opens and a statement
+            # break splits runs whole (in a subshell that sees the walk's
+            # variables): `echo $(cd x; git commit -n) y`. Walked after
+            # every reading (below): the answer is the same, and a command
+            # its pieces already count never walks the body again.
+            # S144-Q-283 (c): read before a split walk skips the piece, so a
+            # piece inside a deeper split body still yields the bodies it
+            # opens after that body's close.
+            if extra:
+                for body in _split_bodies(text, begin, stop, reach):
+                    if (body, _seed(variables)) not in split:
+                        split.append((body, _seed(variables)))
+            if inside:
                 continue
             statement = text[begin:stop]
             bare = _bare(statement)
@@ -5495,15 +5552,6 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             if parsed and _raw_words_bypass(statement, words, depth, extra, expand,
                                             late):
                 return True
-            # S144-Q-283 (a): a substitution this piece opens and a statement
-            # break splits runs whole (in a subshell that sees the walk's
-            # variables): `echo $(cd x; git commit -n) y`. Walked after
-            # every reading (below): the answer is the same, and a command
-            # its pieces already count never walks the body again.
-            if extra:
-                for body in _split_bodies(text, begin, stop, reach):
-                    if (body, _seed(variables)) not in split:
-                        split.append((body, _seed(variables)))
             if not held:
                 continue
             expanded = _held_words(bare, variables)
@@ -5936,17 +5984,19 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     targets = []
     reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
     for begin, stop in _statement_spans(raw):
-        if _inside_split(begin, reach):
-            continue
+        inside = _inside_split(begin, reach)
         text = raw[begin:stop]
         if extra and not legacy:
             # S144-Q-283 (a): a substitution this piece opens and a statement
             # break splits is walked whole from HERE (a subshell: its cd
-            # never moves the pieces after its close).
+            # never moves the pieces after its close). S144-Q-283 (c): read
+            # before a split walk skips the piece (see _has_bypass_walk).
             for body in _split_bodies(raw, begin, stop, reach):
                 targets.extend(_split_walk(
                     _placed, body, here, variables, depth + 1, extra=extra,
                     expand=expand, late=late))
+        if inside:
+            continue
         statement = _bare(text)
         if not statement:
             continue
@@ -6169,8 +6219,37 @@ def _bypass_targets(command, cwd):
     at a statement break inside it (_SPLIT_SUBS recording: the answer
     before S144-Q-283 (a) exactly, then each target the walk with the
     whole bodies places that it does not name yet: `r=$(cd <rc>; git
-    commit -n)`)."""
-    return _memo_scope(_bypass_targets_split, command, cwd)
+    commit -n)`).
+
+    S144-Q-283 (c): the same one layer further out for a split reading
+    resumed in a piece that starts inside a split body (_SPLIT_RESUME
+    recording: the answer before S144-Q-283 (c) exactly, then each target
+    the split walk with it places that it does not name yet: `echo $(a; b)
+    $(cd <rc>; git commit -n)`)."""
+    return _memo_scope(_bypass_targets_resume, command, cwd)
+
+
+def _bypass_targets_resume(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-283 (c) there)."""
+    if _SPLIT_RESUME.get() is not True:
+        return _bypass_targets_split(command, cwd)
+    seen = []
+    token = _SPLIT_RESUME.set(seen)
+    try:
+        base = _bypass_targets_split(command, cwd)
+    finally:
+        _SPLIT_RESUME.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    # The split walk with the reading resumed (as in _bypass_targets_split):
+    # the base holds every other target already. A split walk the base ran
+    # without it may have placed nothing and kept a fail-closed None; that
+    # None stays, since the base is kept whole.
+    for target in _split_walk(_bypass_targets_once, command, cwd):
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_split(command, cwd):
