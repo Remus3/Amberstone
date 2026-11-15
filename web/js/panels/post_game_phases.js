@@ -19,6 +19,18 @@
  *
  * Actor-team -> "ally"/"enemy" mapping is derived from the operator's
  * team in /api/last-match (data.match.tracked_side is 100 or 200).
+ *
+ * Junk-input contract (s144 lane-8 true audit, S144-T-1830..1835; pinned
+ * by post_game_phases.test.mjs):
+ *   - a number is read only when it is finite or a non-blank numeric
+ *     string (_num); null, "", a boolean, NaN or Infinity is unknown and
+ *     prints "-" (clock) or "?" (probability, wpa, counts), never 0%,
+ *     "NaN%" or "Infinity:NaN";
+ *   - a probability is clamped into 0..100%;
+ *   - a team is 100 or 200 or unknown; an unknown actor or operator team
+ *     reads neutral, never "Enemy";
+ *   - a non-array top_phases hides the panel, a non-object row is skipped;
+ *   - a superseded, cleared or non-2xx fetch never redraws the panel.
  */
 
 function _escHtml(s) {
@@ -27,54 +39,107 @@ function _escHtml(s) {
   return div.innerHTML;
 }
 
+/** Finite number, or a non-blank numeric string; anything else is null. */
+function _num(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+/** A non-negative whole number, or null. */
+function _count(v) {
+  const n = _num(v);
+  return n !== null && n >= 0 && Number.isInteger(n) ? n : null;
+}
+
+/** 100 or 200, else 0 (unknown). Accepts the numeric string form. */
+function _team(v) {
+  const n = _num(v);
+  return n === 100 || n === 200 ? n : 0;
+}
+
 function _fmtMmSs(seconds) {
-  const n = Math.max(0, Math.floor(Number(seconds) || 0));
+  const v = _num(seconds);
+  if (v === null) return "-";
+  const n = Math.max(0, Math.floor(v));
   const m = Math.floor(n / 60);
   const s = n % 60;
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
 function _fmtPct(p) {
-  const n = Math.round(Number(p) * 100);
-  return `${n}%`;
+  const v = _num(p);
+  if (v === null) return "?";
+  return `${Math.round(Math.min(1, Math.max(0, v)) * 100)}%`;
 }
 
-function _fmtWpa(wpa) {
-  const n = Number(wpa) || 0;
-  const sign = n > 0 ? "+" : (n < 0 ? "-" : "");
-  const abs = Math.abs(n) * 100;
-  // One decimal for sub-percent precision; >=10% drops the decimal.
-  if (abs >= 10) return `${sign}${Math.round(abs)}%`;
-  return `${sign}${abs.toFixed(1)}%`;
+/**
+ * WPA text plus its sign ("pos" / "neg" / "zero"), both taken from the
+ * value as DISPLAYED: one decimal below 10%, none at or above it (a value
+ * that rounds up to 10.0 drops the decimal too), and a value that rounds
+ * to 0.0 prints "0.0%" with no sign and the zero tint.
+ */
+function _wpa(wpa) {
+  const v = _num(wpa);
+  if (v === null) return { text: "?", sign: "zero" };
+  const abs = Math.abs(v) * 100;
+  const tenth = Math.round(abs * 10) / 10;
+  if (tenth === 0) return { text: "0.0%", sign: "zero" };
+  const sign = v > 0 ? "pos" : "neg";
+  const mark = v > 0 ? "+" : "-";
+  const body = tenth >= 10 ? String(Math.round(abs)) : tenth.toFixed(1);
+  return { text: `${mark}${body}%`, sign };
 }
 
 function _typeLabel(t, subtype) {
+  const sub = typeof subtype === "string" ? subtype.toUpperCase() : "";
   switch (t) {
     case "CHAMPION_KILL":     return "Kill";
-    case "BUILDING_KILL": {
-      if (subtype && /INHIB/i.test(subtype)) return "Inhibitor";
-      return "Tower";
-    }
+    case "BUILDING_KILL":
+      return sub.includes("INHIB") ? "Inhibitor" : "Tower";
     case "ELITE_MONSTER_KILL": {
-      if (!subtype) return "Objective";
-      const s = String(subtype).toUpperCase();
-      if (s.includes("BARON"))    return "Baron";
-      if (s.includes("HERALD"))   return "Herald";
-      if (s.includes("HORDE"))    return "Grubs";
-      if (s.includes("DRAGON"))   return "Dragon";
+      if (sub.includes("BARON"))    return "Baron";
+      if (sub.includes("HERALD"))   return "Herald";
+      if (sub.includes("HORDE"))    return "Grubs";
+      if (sub.includes("ATAKHAN"))  return "Atakhan";
+      if (sub.includes("DRAGON"))   return "Dragon";
       return "Objective";
     }
-    default: return String(t || "Event");
+    default:
+      return typeof t === "string" && t ? t : "Event";
   }
 }
 
 /**
  * Map actor team (100/200) to "ally" / "enemy" relative to the
- * operator's side. Returns "neutral" when either side is unknown.
+ * operator's side. Returns "neutral" when either side is unknown
+ * (anything but 100 or 200).
  */
 function _teamSide(actorTeam, operatorTeam) {
-  if (!actorTeam || !operatorTeam) return "neutral";
-  return Number(actorTeam) === Number(operatorTeam) ? "ally" : "enemy";
+  const actor = _team(actorTeam);
+  const me = _team(operatorTeam);
+  if (!actor || !me) return "neutral";
+  return actor === me ? "ally" : "enemy";
+}
+
+function _isRow(p) {
+  return p !== null && typeof p === "object" && !Array.isArray(p);
+}
+
+function _footText(payload) {
+  let evCount = _count(payload.event_count);
+  if (evCount === null && Array.isArray(payload.events)) evCount = payload.events.length;
+  let modelTag = "fallback estimator";
+  if (payload.model === "trained") {
+    const version = _count(payload.model_version);
+    const n = _count(payload.n_samples);
+    modelTag = `model v${version === null ? "?" : version}`
+      + (n === null ? "" : ` (n=${n})`);
+  }
+  return `${evCount === null ? "?" : evCount} events analyzed - ${modelTag}`;
 }
 
 /**
@@ -87,69 +152,78 @@ export function renderPhases(payload, operatorTeam) {
   const foot = document.getElementById("lm-wpa-foot");
   if (!wrap || !list) return;
 
-  const ok = payload && payload.ok;
-  const phases = (payload && payload.top_phases) || [];
-  if (!ok || !phases.length) {
+  const ok = _isRow(payload) && payload.ok === true;
+  const phases = ok && Array.isArray(payload.top_phases)
+    ? payload.top_phases.filter(_isRow)
+    : [];
+  if (!phases.length) {
     wrap.hidden = true;
     list.innerHTML = "";
     if (foot) foot.textContent = "";
     return;
   }
-  wrap.hidden = false;
 
+  // Sign is from the team-100 perspective. When the operator was on
+  // team 200, flip the visual so green/red still mean "good for us".
+  const flip = _team(operatorTeam) === 200;
   const rows = phases.map((p, idx) => {
     const rank      = idx + 1;
     const clock     = _fmtMmSs(p.game_time);
     const label     = _typeLabel(p.type, p.subtype);
-    const wpaStr    = _fmtWpa(p.wpa);
+    const wpa       = _wpa(p.wpa);
     const probLine  = `${_fmtPct(p.prob_before)} -> ${_fmtPct(p.prob_after)}`;
     const side      = _teamSide(p.actor_team, operatorTeam);
     const sideLabel = side === "ally" ? "Ally"
                     : (side === "enemy" ? "Enemy" : "");
-    const sign      = (p.wpa || 0) > 0 ? "pos"
-                    : ((p.wpa || 0) < 0 ? "neg" : "zero");
-    // Sign is from the team-100 perspective. When the operator was on
-    // team 200, flip the visual so green/red still mean "good for us".
-    let visualSign = sign;
-    if (operatorTeam && Number(operatorTeam) === 200 && sign !== "zero") {
-      visualSign = sign === "pos" ? "neg" : "pos";
+    let visualSign = wpa.sign;
+    if (flip && visualSign !== "zero") {
+      visualSign = visualSign === "pos" ? "neg" : "pos";
     }
     return `<li class="lm-wpa-row" data-side="${side}" data-sign="${visualSign}">
       <span class="lm-wpa-rank">#${rank}</span>
       <span class="lm-wpa-clock">${_escHtml(clock)}</span>
       <span class="lm-wpa-label">${_escHtml(label)}</span>
-      <span class="lm-wpa-wpa">${_escHtml(wpaStr)}</span>
+      <span class="lm-wpa-wpa">${_escHtml(wpa.text)}</span>
       <span class="lm-wpa-prob">${_escHtml(probLine)}</span>
       <span class="lm-wpa-side">${_escHtml(sideLabel)}</span>
     </li>`;
   }).join("");
   list.innerHTML = rows;
+  wrap.hidden = false;
 
-  if (foot) {
-    const modelTag = (payload.model === "trained")
-      ? `model v${payload.model_version || "?"} (n=${(payload.n_samples != null ? payload.n_samples : "?")})`
-      : "fallback estimator";
-    const evCount = payload.event_count != null ? payload.event_count : "?";
-    foot.textContent = `${evCount} events analyzed - ${modelTag}`;
-  }
+  if (foot) foot.textContent = _footText(payload);
 }
+
+// Request generation: every fetch, clear or empty-id call bumps it, and a
+// fetch only renders (or hides on failure) while it is still the newest.
+let _gen = 0;
 
 /**
  * Fetch /api/post-game-wpa for the given match id and render. The
  * operatorTeam (100 or 200) lets the panel label phases ally/enemy.
  * Caller is expected to know operatorTeam from the /api/last-match
- * response (data.match.tracked_side).
+ * response (data.match.tracked_side). A non-2xx answer is a failure
+ * (panel hidden); a fetch superseded by a newer call or by clearPhases()
+ * is dropped.
  */
 export function fetchAndRenderPhases(matchId, operatorTeam) {
+  const gen = ++_gen;
   if (!matchId) {
     renderPhases({ ok: false }, operatorTeam);
     return;
   }
   const url = `/api/post-game-wpa?match_id=${encodeURIComponent(matchId)}`;
   fetch(url, { headers: { "Accept": "application/json" } })
-    .then((r) => r.json())
-    .then((data) => renderPhases(data, operatorTeam))
+    .then((r) => {
+      if (!r || !r.ok) throw new Error(`HTTP ${r ? r.status : "?"}`);
+      return r.json();
+    })
+    .then((data) => {
+      if (gen !== _gen) return;
+      renderPhases(data, operatorTeam);
+    })
     .catch((err) => {
+      if (gen !== _gen) return;
       try { console.warn("[post-game-phases] fetch failed:", err); } catch (_) {}
       renderPhases({ ok: false }, operatorTeam);
     });
@@ -157,8 +231,9 @@ export function fetchAndRenderPhases(matchId, operatorTeam) {
 
 /**
  * Hide the panel. Used when the operator switches to a non-SR match
- * (TFT / Arena) where WPA is not meaningful.
+ * (TFT / Arena) where WPA is not meaningful. Voids any fetch in flight.
  */
 export function clearPhases() {
+  _gen += 1;
   renderPhases({ ok: false });
 }
