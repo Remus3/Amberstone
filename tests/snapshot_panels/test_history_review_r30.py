@@ -82,8 +82,8 @@ def test_history_filtered_aggregate_updates_season_stats(mock_server, pw_browser
 
 
 def test_history_filter_clear_restores_season_stats(mock_server, pw_browser):
-    """A: clearing the champion filter restores the whole-scope SEASON STATS
-    (25 games, 60.0% WR) and the 'SEASON STATS' header."""
+    """A: clearing the champion filter restores the whole-store stats block
+    (25 games, 60.0% WR) and its 'ALL GAMES' header (S144-U-468)."""
     ctx, page, errors = _open_history(pw_browser, mock_server)
     try:
         page.select_option("#history-filter-champion", label="Jinx")
@@ -98,7 +98,7 @@ def test_history_filter_clear_restores_season_stats(mock_server, pw_browser):
             timeout=5_000,
         )
         head = (page.locator("#history-season-head").text_content() or "").strip()
-        assert head.upper() == "SEASON STATS", f"head not restored: {head!r}"
+        assert head.upper() == "ALL GAMES", f"head not restored: {head!r}"
         wr = (page.locator("#history-season-wr").text_content() or "").strip()
         assert wr == "60.0%", f"restored win-rate {wr!r} != 60.0%"
     finally:

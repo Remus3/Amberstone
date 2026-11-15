@@ -2653,8 +2653,11 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       favorite,
     };
   }
-  // R30 page-5: paint the SEASON STATS card from a stats object. isFiltered
-  // retitles the head to the filtered view (label) instead of "SEASON STATS".
+  // R30 page-5: paint the stats card from a stats object. isFiltered
+  // retitles the head to the filtered view (label). S144-U-468: unfiltered,
+  // the card is builders.py _build_history's season_stats, one whole-store
+  // (rewind) block sent alike on every scope tab, so the head names that
+  // window "ALL GAMES" instead of "SEASON STATS" under a 14 Days tab.
   function _historySetSeasonStats(stats, isFiltered, label) {
     const s = stats || {};
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
@@ -2663,7 +2666,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     set("history-season-fav", s.favorite || "-");
     set("history-season-wr", s.win_rate != null ? Number(s.win_rate).toFixed(1) + "%" : "-");
     const head = document.getElementById("history-season-head");
-    if (head) head.textContent = isFiltered ? (label || "FILTERED STATS") : "SEASON STATS";
+    if (head) head.textContent = isFiltered ? (label || "FILTERED STATS") : "ALL GAMES";
   }
   // session's matches (or the click-a-session placeholder).
   function _historyApplyFilters() {
