@@ -142,6 +142,58 @@ function _marker(axis, key) {
   return axis[flag] === true ? { cls, word } : null;
 }
 
+// S144-U-574: the route's detail is the engine's own token (measured over
+// all 173 champions: every Waveclear detail upper-case snake, MULTI_HIT /
+// FULL_AOE / ...; every Objective detail lower-case snake, sustained_dps /
+// monster_bonus / ...), and the card painted it verbatim. A detail that is
+// one token (letters and underscores, with an underscore or all upper case,
+// or one of the run-together words below) reads as words: the measured
+// tokens the plain rule gets wrong come from this map, any other token is
+// lower-cased with its underscores as spaces. Free text (a space, a digit,
+// a single ordinary word) is drawn as sent.
+const _DETAIL_WORDS = {
+  ms_steroid: "move speed boost",
+  untarget_reposition: "untargetable reposition",
+  spellvamp: "spell vamp",
+  lifesteal: "life steal",
+  duelheal: "duel heal",
+  multi_hit: "multi-hit",
+  full_aoe: "full AoE",
+  aoe_dot: "AoE over time",
+  cleave_aa: "cleave autos",
+  sustained_dps: "sustained DPS",
+  summon_dps: "summon DPS",
+};
+
+function _detailText(v) {
+  const t = _text(v);
+  if (!/^[A-Za-z]+(?:_[A-Za-z]+)*$/.test(t)) return t;
+  const low = t.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(_DETAIL_WORDS, low)) {
+    return _DETAIL_WORDS[low];
+  }
+  if (t.indexOf("_") < 0 && (t.length < 2 || t !== t.toUpperCase())) return t;
+  return low.replace(/_/g, " ");
+}
+
+// S144-U-574: a marker that restates its detail is not drawn: a flag
+// ("artillery" + ARTILLERY on 43 champions, "terrain" + TERRAIN on 10,
+// "ramp" + RAMPS on 55), and the scaling trajectory under the route's own
+// phrase for that same trajectory (routes_ds_profile._scaling_phrase:
+// "scales up" + UP, "falls off" + DOWN, "even" + FLAT on all 171 profiles).
+// A marker that adds something ("long" + ARTILLERY) is drawn.
+const _TRAJ_PHRASE = { "scales up": "up", "falls off": "down", even: "flat" };
+
+function _restates(marker, detail) {
+  if (!marker) return false;
+  const d = detail.toLowerCase();
+  if (marker.cls === "dsp-traj") {
+    return Object.prototype.hasOwnProperty.call(_TRAJ_PHRASE, d)
+      && _TRAJ_PHRASE[d] === marker.word;
+  }
+  return d === marker.word || `${d}s` === marker.word;
+}
+
 // The painted view of a payload, or null when there is nothing honest to
 // draw: ok must be exactly true, an axis is kept only when it is an object
 // with a non-empty text label and a pct that rounds into 0..100, and no
@@ -156,13 +208,15 @@ export function dsProfileView(payload) {
     const pct = _pct(a.pct);
     if (!label || pct === null) continue;
     const key = _text(a.key);
+    const detail = _detailText(a.detail);
+    const marker = _marker(a, key);
     rows.push({
       key,
       label,
       pct,
       tierCls: _tierClass(a.tier),
-      detail: _text(a.detail),
-      marker: _marker(a, key),
+      detail,
+      marker: _restates(marker, detail) ? null : marker,
     });
   }
   if (!rows.length) return null;

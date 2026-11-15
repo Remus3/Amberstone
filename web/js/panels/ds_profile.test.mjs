@@ -205,3 +205,50 @@ test("the ui_mock fixture paints all eight axes with its markers", () => {
   assert.strictEqual(rows(b), 8);
   assert.strictEqual(b.hidden, false);
 });
+
+// S144-U-574: the route's detail is the engine's token; it reads as words,
+// and a flag marker that restates its detail is not drawn.
+test("an engine token detail reads as words, free text as sent", () => {
+  const read = (detail) =>
+    dsProfileView(prof([ax({ detail })])).rows[0].detail;
+  assert.strictEqual(read("FULL_AOE"), "full AoE");
+  assert.strictEqual(read("SINGLE_TARGET"), "single target");
+  assert.strictEqual(read("ms_steroid"), "move speed boost");
+  assert.strictEqual(read("sustained_dps"), "sustained DPS");
+  assert.strictEqual(read("duelheal"), "duel heal");
+  assert.strictEqual(read("NEW_KIND"), "new kind");
+  assert.strictEqual(read("dash"), "dash");
+  assert.strictEqual(read("Q tumble"), "Q tumble");
+  assert.strictEqual(read("1 dash"), "1 dash");
+  assert.strictEqual(read("Hextech"), "Hextech");
+  assert.strictEqual(read("-"), "-");
+});
+
+test("a flag marker that restates its detail is not drawn", () => {
+  const mk = (key, detail, flag) => {
+    const v = dsProfileView(prof([ax({ key, detail, [flag]: true })]));
+    return v.rows[0].marker ? v.rows[0].marker.word : null;
+  };
+  assert.strictEqual(mk("threatrange", "artillery", "is_artillery"), null);
+  assert.strictEqual(mk("zonecontrol", "terrain", "controls_terrain"), null);
+  assert.strictEqual(mk("extendedduel", "ramp", "ramps"), null);
+  assert.strictEqual(mk("threatrange", "long", "is_artillery"), "artillery");
+  assert.strictEqual(mk("waveclear", "FULL_AOE", "ranged_shove"), "ranged");
+  const b = paint(prof([ax({ key: "threatrange", label: "Range",
+                             detail: "artillery", is_artillery: true })]));
+  assert.strictEqual(text(b), "DS profile Vayne Range 25 artillery");
+});
+
+test("the scaling trajectory under the route's own phrase is not drawn",
+  () => {
+    const tw = (detail, trajectory) => {
+      const v = dsProfileView(prof([ax({ key: "scaling", label: "Scaling",
+                                         detail, trajectory })]));
+      return v.rows[0].marker ? v.rows[0].marker.word : null;
+    };
+    assert.strictEqual(tw("scales up", "UP"), null);
+    assert.strictEqual(tw("falls off", "DOWN"), null);
+    assert.strictEqual(tw("even", "EVEN"), null);
+    assert.strictEqual(tw("scales up", "DOWN"), "down");
+    assert.strictEqual(tw("late spike", "UP"), "up");
+  });

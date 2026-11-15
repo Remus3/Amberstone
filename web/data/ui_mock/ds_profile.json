@@ -1,80 +1,80 @@
 {
   "ok": true,
-  "champion": "Vayne",
+  "champion": "Jinx",
   "mode": "SR",
   "axes": [
     {
       "key": "mobility",
       "label": "Mobility",
-      "score": 2.4,
-      "pct": 25,
+      "score": 2.17,
+      "pct": 29,
       "tier": "LOW",
-      "detail": "Q tumble only, no gap-close"
+      "detail": "ms_steroid"
     },
     {
       "key": "sustain",
       "label": "Sustain",
-      "score": 1.8,
-      "pct": 30,
+      "score": 0.0,
+      "pct": 0,
       "tier": "LOW",
-      "detail": "lifesteal items, no kit heal"
+      "detail": "-"
     },
     {
       "key": "scaling",
       "label": "Scaling",
-      "score": 9.1,
-      "pct": 90,
-      "tier": "HIGH",
-      "detail": "true-dmg W melts tanks late",
-      "slope": 0.42,
+      "score": 0.72,
+      "pct": 39,
+      "tier": "MED",
+      "detail": "scales up",
+      "slope": 0.72,
       "trajectory": "UP"
     },
     {
       "key": "waveclear",
       "label": "Waveclear",
-      "score": 3.6,
-      "pct": 40,
+      "score": 0.89,
+      "pct": 42,
       "tier": "MED",
-      "detail": "auto-reliant, slow early shove",
-      "ranged_shove": false
+      "detail": "FULL_AOE",
+      "ranged_shove": true
     },
     {
       "key": "threatrange",
       "label": "Range",
-      "score": 7.8,
-      "pct": 78,
+      "score": 2.38,
+      "pct": 100,
       "tier": "HIGH",
-      "detail": "long-range artillery poke",
+      "detail": "artillery",
       "is_artillery": true
     },
     {
       "key": "zonecontrol",
       "label": "Zone",
-      "score": 2.2,
-      "pct": 22,
+      "score": 0.32,
+      "pct": 24,
       "tier": "LOW",
-      "detail": "no terrain or wall control",
+      "detail": "trap",
       "controls_terrain": false
     },
     {
       "key": "objdamage",
       "label": "Objective",
-      "score": 4.5,
-      "pct": 50,
+      "score": 0.66,
+      "pct": 52,
       "tier": "MED",
-      "detail": "moderate structure pressure",
-      "pressures_structures": false
+      "detail": "sustained_dps",
+      "pressures_structures": true
     },
     {
       "key": "extendedduel",
       "label": "Duel",
-      "score": 8.3,
-      "pct": 83,
-      "tier": "HIGH",
-      "detail": "ramps hard in a long duel",
-      "ramps": true
+      "score": 0.0,
+      "pct": 0,
+      "tier": "LOW",
+      "detail": "-",
+      "ramps": false
     }
   ],
-  "elapsed_ms": 7,
-  "cached": false
+  "cached": false,
+  "elapsed_ms": 0
 }
