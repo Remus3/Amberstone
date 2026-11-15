@@ -69,7 +69,7 @@ fd11a5fce98b2e3c10733a0a167cc80769a9d860aa3d3705bddfb89aa2f16ece  web/js/panels/
 
 7596db5a77709dab113efde56462634bcb66b237da4374027f628febb693bafd  web/js/panels/next_buy.js
 
-a5c03c160aa9ce1b00f5dbcab81d3d1caac9b615ec3c3189c1c3d93ac5962d2b  web/js/panels/objective_chips.js
+4fcecc306701625d8b5f5dc1ef649236efa3c58493c3538b6ab8eb443aa423e0  web/js/panels/objective_chips.js
 
 82eac81f868b798d73d8132827bc34b15efa64ca981abd10c8e86444c437eef0  web/js/panels/objective_gauges.js
 

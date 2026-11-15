@@ -320,18 +320,19 @@ _CHIP_EVENTS = {
         {"name": "herald", "killer_team": "enemy", "down_at_s": 100},
     ],
 }
-# OBJ_CYCLE baron 360 / dragon 300 / herald 360, OBJ_ORDER baron, dragon,
-# herald; ETA = down_at_s + cycle - game_time_s.
+# OBJ_CYCLE baron 360 / dragon 300, baron first; ETA = down_at_s + cycle -
+# game_time_s. The herald take paints no chip (S144-T-1852: Rift Herald
+# spawns once and never respawns), so it stays in the fixture as the proof.
 _CHIP_TEXT = {
-    "pending": ["BARON", "4:20", "DRAKE", "1:40", "HERALD", "2:40"],
-    "up": ["BARON", "UP", "DRAKE", "UP", "HERALD", "UP"],
+    "pending": ["BARON", "4:20", "DRAKE", "1:40"],
+    "up": ["BARON", "UP", "DRAKE", "UP"],
 }
 # The ink each chip keeps (overlay.css re-points the --signal-* tokens to
-# the --ovx-* palette): the hue still tells the three apart, and an up chip
+# the --ovx-* palette): the hue still tells the two apart, and an up chip
 # is the good green whatever the objective.
 _CHIP_INK = {
-    "pending": [[10, 200, 185, 1], [200, 170, 110, 1], [255, 255, 255, 0.55]],
-    "up": [[55, 208, 138, 1]] * 3,
+    "pending": [[10, 200, 185, 1], [200, 170, 110, 1]],
+    "up": [[55, 208, 138, 1]] * 2,
 }
 
 
@@ -404,7 +405,7 @@ def test_the_call_objective_chips_reach_aa_live_and_idle(
     for mode in ("live", "idle"):
         lines = got[mode].get("w-call", [])
         chips = _chip_lines(lines)
-        # Anchor: the six chip lines, in render order, or the loop is empty.
+        # Anchor: the four chip lines, in render order, or the loop is empty.
         assert [ln["text"] for ln in chips] == _CHIP_TEXT[state], (mode, chips)
         if mode == "idle":
             assert all(0 < ln["wop"] < 1.0 for ln in chips), chips
@@ -428,7 +429,7 @@ def test_the_chips_sit_on_the_nested_overlay_backing_and_keep_their_hue(
     # the hue rides the ink (and the border), one per objective.
     got = _get_chips(chips_measured, mock_server, pw_browser, "arcane", state)
     chips = _chip_lines(got["live"]["w-call"])
-    assert len(chips) == 6, chips
+    assert len(chips) == 4, chips
     for i, ln in enumerate(chips):
         back = ln["layers"][0]
         assert back[:3] == [10, 14, 20], ln
