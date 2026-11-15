@@ -1405,7 +1405,8 @@ function _setStatsGrid(m, enriched) {
 // + enriched.teams (tower/dragon/baron/inhibitor kills). Each row is
 // a pair of bars normalized to the larger value so the visual diff
 // reads instantly. Pit objectives (Dragons / Barons / Heralds / Void Grubs) follow
-// the MAP (_LM_MAP_PIT_ROWS); tower kills + vision show in all 5v5 modes.
+// the MAP (_LM_MAP_PIT_ROWS); tower kills show in all 5v5 modes, vision
+// wherever it is non-zero or a ward can be placed (_LM_NO_WARD_MAPS).
 //
 // RM-976: the pit rows used to follow isSr (= not ARAM, not Arena), so a
 // Nexus Blitz game (mapId 21, a Brawl mode) drew "Dragons 0 vs 0" and
@@ -1423,6 +1424,15 @@ const _LM_MAP_PIT_ROWS = Object.freeze({
   11: Object.freeze(["dragon", "baron", "herald", "grubs"]),
   21: Object.freeze(["herald"]),
 });
+
+// S144-U-513: no ward can be placed on the Howling Abyss (map 12) or in
+// Arena (map 30): 0 of 20804 map-12 and 0 of 2414 map-30 rows in
+// data/rewind_history.db place one, and most of those games score 0 vision
+// on every player, so the chart drew "Vision 0 vs 0". On these maps the
+// Vision row is dropped when both totals are 0; a non-zero total still
+// draws (a few recorded games score vision there). With no map_id the
+// ARAM / Arena queue or game mode stands in for the map.
+const _LM_NO_WARD_MAPS = Object.freeze([12, 30]);
 
 function _setChart(enriched) {
   const wrap = document.getElementById("lm-chart-wrap");
@@ -1460,12 +1470,14 @@ function _setChart(enriched) {
     { label: "Damage",  ally: sum(ally, r => r.damage_to_champs), enemy: sum(enemy, r => r.damage_to_champs), fmt: _fmtThousands },
     { label: "Damage Tkn", ally: sum(ally, r => r.damage_taken), enemy: sum(enemy, r => r.damage_taken), fmt: _fmtThousands },
     { label: "Gold",    ally: sum(ally, r => r.gold), enemy: sum(enemy, r => r.gold), fmt: _fmtThousands },
-    { label: "Vision",  ally: sum(ally, r => r.vision_score), enemy: sum(enemy, r => r.vision_score) },
   ];
+  const mapId = Number(enriched.map_id) || 0;
+  const noWards = mapId > 0 ? _LM_NO_WARD_MAPS.includes(mapId) : !isSr;
+  const vision = { label: "Vision",  ally: sum(ally, r => r.vision_score), enemy: sum(enemy, r => r.vision_score) };
+  if (!noWards || vision.ally > 0 || vision.enemy > 0) rows.push(vision);
   if (myTeam.tower_kills != null || enemyTeam.tower_kills != null) {
     rows.push({ label: "Towers", ally: myTeam.tower_kills || 0, enemy: enemyTeam.tower_kills || 0 });
   }
-  const mapId = Number(enriched.map_id) || 0;
   const pits = mapId > 0
     ? (_LM_MAP_PIT_ROWS[mapId] || [])
     : (isSr ? _LM_MAP_PIT_ROWS[11] : []);
