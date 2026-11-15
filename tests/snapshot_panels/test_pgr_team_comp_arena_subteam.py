@@ -36,7 +36,11 @@ Rule pinned here, for both views:
   VICTORY / DEFEAT heads.
 
 Drive path: the SR / Arena ui_mock fixtures, rewritten in flight where a
-case needs the recorded live shape; the live view by
+case needs another shape (S144-U-526: the Arena fixture itself now carries
+the recorded team shape - team_id halves, subteam_id / subteam_placement
+on every row - so the pre-S144-U-515 payload, one team_id per duo and no
+row subteam fields, is the in-flight rewrite that keeps the team_id
+fallback measured); the live view by
 /?ui_mock=1&mode=<m>#last-match, the archive view by the
 test_pgr_roster_reflow._open_archive recipe (History, first session, first
 match) with /api/last-match answered by the edited fixture. Synthetic names
@@ -55,9 +59,9 @@ MOCK = ROOT / "web" / "data" / "ui_mock"
 SR = MOCK / "last_match_sr.json"
 ARENA = MOCK / "last_match_arena.json"
 
-# Synthetic placements for the mock's six duos (team_id 100..600); the
-# operator's duo (300) keeps the fixture's own placement 2.
-_PLACE = {100: 4, 200: 1, 300: 2, 400: 3, 500: 6, 600: 5}
+# The fixture's placements for its six duos (subteam_id 1..6); the
+# operator's duo (3) placed 2.
+_PLACE = {1: 4, 2: 1, 3: 2, 4: 3, 5: 6, 6: 5}
 
 _READ = """(p) => {
   const names = (id) => Array.from(
@@ -95,22 +99,24 @@ def _identity(payload):
 
 
 def _live_arena_shape(payload):
-    """Rewrite the Arena mock into the recorded live shape: team_id becomes
-    the win / loss half (placements 1..3 -> 100, 4..6 -> 200), the duo id
-    moves to subteam_id with its placement, the roster interleaves the duos
-    (first players, then second players) and the top-level placement the
-    enricher never sends is dropped."""
+    """The Arena mock already carries the recorded team shape (S144-U-526);
+    the recorded detail also interleaves the subteams, so the roster runs
+    first players, then second players."""
+    e = payload["match"]["enriched"]
+    e["roster"] = e["roster"][0::2] + e["roster"][1::2]
+    return payload
+
+
+def _pre_subteam_shape(payload):
+    """The pre-S144-U-515 payload: one team_id per duo (100..600), no row
+    subteam fields, the operator's placement only at the top level."""
     e = payload["match"]["enriched"]
     for r in e["roster"]:
-        duo = r["team_id"]
-        r["subteam_id"] = duo // 100
-        r["subteam_placement"] = _PLACE[duo]
-        r["team_id"] = 100 if _PLACE[duo] <= 3 else 200
-    e["roster"] = e["roster"][0::2] + e["roster"][1::2]
-    e["team_id"] = 100
-    e.pop("subteam_placement", None)
-    e["teams"] = [dict(e["teams"][0], team_id=100, win=True),
-                  dict(e["teams"][1], team_id=0, win=False)]
+        r["team_id"] = r.pop("subteam_id") * 100
+        r.pop("subteam_placement")
+    me = next(r for r in e["roster"] if r["is_me"])
+    e["team_id"] = me["team_id"]
+    e["subteam_placement"] = _PLACE[me["team_id"] // 100]
     return payload
 
 
@@ -118,8 +124,9 @@ def _names_by_duo():
     e = json.loads(ARENA.read_text(encoding="utf-8"))["match"]["enriched"]
     out = {}
     for r in e["roster"]:
-        out.setdefault(r["team_id"], []).append(r["game_name"])
-    return out, e["team_id"]
+        out.setdefault(r["subteam_id"], []).append(r["game_name"])
+    me = next(r for r in e["roster"] if r["is_me"])
+    return out, me["subteam_id"]
 
 
 def _open(page, url, view, mode, fixture, body):
@@ -172,17 +179,28 @@ def _team_comp(mock_server, pw_browser, view, mode, fixture, edit,
 
 def test_fixture_premises():
     by_duo, me = _names_by_duo()
-    assert me == 300 and sorted(by_duo) == sorted(_PLACE)
+    assert me == 3 and sorted(by_duo) == sorted(_PLACE)
     assert all(len(v) == 2 for v in by_duo.values())
     e = json.loads(ARENA.read_text(encoding="utf-8"))["match"]["enriched"]
-    assert e["queue_id"] == 1750 and e["subteam_placement"] == _PLACE[me]
-    assert all(r.get("subteam_id") is None for r in e["roster"])
-    # The live-shape rewrite really interleaves the duos and halves the lobby.
+    assert e["queue_id"] == 1750 and "subteam_placement" not in e
+    # The fixture carries the recorded team shape: the placement half as
+    # team_id, the duo's own placement on every row.
+    for r in e["roster"]:
+        assert r["subteam_placement"] == _PLACE[r["subteam_id"]]
+        assert r["team_id"] == (100 if _PLACE[r["subteam_id"]] <= 3
+                                else 200)
+    assert sum(r["team_id"] == 100 for r in e["roster"]) == 6
+    # The live-shape rewrite really interleaves the duos.
     live = _live_arena_shape(json.loads(ARENA.read_text(encoding="utf-8")))
-    roster = live["match"]["enriched"]["roster"]
-    subs = [r["subteam_id"] for r in roster]
+    subs = [r["subteam_id"] for r in live["match"]["enriched"]["roster"]]
     assert subs[0] != subs[1]
-    assert sum(r["team_id"] == 100 for r in roster) == 6
+    # The pre-subteam rewrite puts each duo on its own team_id.
+    old = _pre_subteam_shape(json.loads(ARENA.read_text(encoding="utf-8")))
+    oe = old["match"]["enriched"]
+    assert oe["team_id"] == 300 and oe["subteam_placement"] == 2
+    assert {r["team_id"] for r in oe["roster"]} == {
+        100, 200, 300, 400, 500, 600}
+    assert all("subteam_id" not in r for r in oe["roster"])
 
 
 @pytest.mark.parametrize("view", ["live", "archive"])
@@ -212,6 +230,21 @@ def test_live_arena_shape_lists_the_duo_and_the_teams_in_placement_order(
 def test_arena_mock_heads_read_the_placement(mock_server, pw_browser, view):
     out = _team_comp(mock_server, pw_browser, view, "arena", ARENA,
                      _identity)
+    by_duo, me = _names_by_duo()
+    assert sorted(out["ally"]) == sorted(by_duo[me])
+    # The rows carry their placement: the other duos in placement order.
+    order = sorted((d for d in by_duo if d != me), key=_PLACE.get)
+    assert out["enemy"] == [n for d in order for n in by_duo[d]]
+    assert out["allyHead"] == ["#2 OF 6", "win"]
+    assert out["enemyHead"] == ["5 TEAMS", ""]
+    assert out["allyBadges"] == ["mvp"]
+
+
+@pytest.mark.parametrize("view", ["live", "archive"])
+def test_pre_subteam_payload_falls_back_to_team_id(mock_server, pw_browser,
+                                                   view):
+    out = _team_comp(mock_server, pw_browser, view, "arena", ARENA,
+                     _pre_subteam_shape)
     by_duo, me = _names_by_duo()
     assert sorted(out["ally"]) == sorted(by_duo[me])
     # No placement on the rows: the other duos keep their roster order.

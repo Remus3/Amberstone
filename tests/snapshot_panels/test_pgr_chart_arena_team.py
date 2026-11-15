@@ -132,16 +132,15 @@ def _sr_detail():
                                              {"teamId": 200}]}
 
 
-def _live_arena_shape(payload):
-    """Rewrite the Arena mock's roster into the recorded live shape: team_id
-    becomes the 100 / 200 half, the duo id moves to subteam_id."""
+def _pre_subteam_shape(payload):
+    """The pre-S144-U-515 payload: one team_id per duo (100..600) and no row
+    subteam fields. Since S144-U-526 the Arena mock itself carries the
+    recorded live shape (team_id halves, subteam_id on every row)."""
     e = payload["match"]["enriched"]
     for r in e["roster"]:
-        sub = r["team_id"] // 100
-        r["subteam_id"] = sub
-        r["subteam_placement"] = 0
-        r["team_id"] = 100 if sub <= 3 else 200
-    e["team_id"] = 100
+        r["team_id"] = r.pop("subteam_id") * 100
+        r.pop("subteam_placement")
+    e["team_id"] = next(r for r in e["roster"] if r["is_me"])["team_id"]
     return payload
 
 
@@ -194,12 +193,12 @@ def _chart(mock_server, pw_browser, mode, fixture, edit, viewport):
 def _arena_expected():
     """Ally sums and per-team enemy averages, derived from the fixture."""
     e = json.loads(ARENA.read_text(encoding="utf-8"))["match"]["enriched"]
-    me = e["team_id"]
-    others = sorted({r["team_id"] for r in e["roster"]} - {me})
+    me = next(r for r in e["roster"] if r["is_me"])["subteam_id"]
+    others = sorted({r["subteam_id"] for r in e["roster"]} - {me})
     out = {}
     for key in ("kills", "deaths", "assists"):
-        ally = sum(r[key] for r in e["roster"] if r["team_id"] == me)
-        rest = sum(r[key] for r in e["roster"] if r["team_id"] != me)
+        ally = sum(r[key] for r in e["roster"] if r["subteam_id"] == me)
+        rest = sum(r[key] for r in e["roster"] if r["subteam_id"] != me)
         out[key] = (str(ally), str(int(rest / len(others) + 0.5)))
     return out, len(others)
 
@@ -235,8 +234,11 @@ def test_fixture_premises():
     e = json.loads(ARENA.read_text(encoding="utf-8"))["match"]["enriched"]
     assert e["map_id"] == 30 and e["queue_id"] == 1750
     assert all(t["tower_kills"] == 0 for t in e["teams"])
-    me = e["team_id"]
-    assert sum(r["team_id"] == me for r in e["roster"]) == 2
+    me = next(r for r in e["roster"] if r["is_me"])
+    assert sum(r["subteam_id"] == me["subteam_id"] for r in e["roster"]) == 2
+    # The recorded live shape: team_id is the 100 / 200 half (S144-U-526).
+    assert {r["team_id"] for r in e["roster"]} == {100, 200}
+    assert sum(r["team_id"] == me["team_id"] for r in e["roster"]) == 6
     _, n = _arena_expected()
     assert n == 5
     for f in (SR, ARAM):
@@ -268,9 +270,10 @@ def test_arena_mock_compares_the_team_with_the_lobby_average(
         assert box["vsFont"] == box["labelFont"] >= 16, box
 
 
-def test_arena_live_shape_groups_by_subteam(mock_server, pw_browser):
+def test_arena_pre_subteam_payload_groups_by_team_id(mock_server,
+                                                    pw_browser):
     chart, labels = _chart(mock_server, pw_browser, "arena", ARENA,
-                           _live_arena_shape, _VIEWPORTS[0])
+                           _pre_subteam_shape, _VIEWPORTS[0])
     exp, n = _arena_expected()
     assert "Towers" not in labels, labels
     assert chart["Kills"][:2] == exp["kills"]

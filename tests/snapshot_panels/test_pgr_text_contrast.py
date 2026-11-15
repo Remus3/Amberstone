@@ -93,14 +93,20 @@ _MARKS = """async () => {
 # fixture's duo placed 2 of 6 (a top-half finish: "#2 OF 6", its best player
 # the MVP). The Arena case places it 5 of 6 in flight, so it still measures
 # the state it was written for: the self row as its side's SVP and a loss
-# head ("#5 OF 6", the DEFEAT styling).
+# head ("#5 OF 6", the DEFEAT styling). Since S144-U-526 every roster row
+# carries its duo's placement, so the operator's duo trades placements with
+# the duo placed 5th.
 _ARENA = (Path(__file__).resolve().parent.parent.parent / "web" / "data"
           / "ui_mock" / "last_match_arena.json")
 
 
 def _arena_bottom_half(route):
     payload = json.loads(_ARENA.read_text(encoding="utf-8"))
-    payload["match"]["enriched"]["subteam_placement"] = 5
+    for r in payload["match"]["enriched"]["roster"]:
+        if r["subteam_placement"] == 2:
+            r["subteam_placement"] = 5
+        elif r["subteam_placement"] == 5:
+            r["subteam_placement"] = 2
     route.fulfill(status=200, content_type="application/json",
                   body=json.dumps(payload))
 
