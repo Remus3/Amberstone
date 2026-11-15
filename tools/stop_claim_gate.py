@@ -2648,6 +2648,23 @@ _VAR_REF = re.compile(r"'[^']*'|\$\{(\w+)\}|\$(?:env:)?(\w+)", re.IGNORECASE)
 _TOKEN = re.compile(r"""(?:'[^']*'|"[^"]*"|[^\s'"])+""")
 _QUOTE_PART = re.compile(r"""'([^']*)'|"([^"]*)\"""")
 _BASH_ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)", re.DOTALL)
+# S144-Q-305: a bash PREFIX assignment may append (`r+=x sudo $C` runs
+# `sudo $C` with r appended to in its environment).
+_BASH_PREFIX_ASSIGN = re.compile(r"([A-Za-z_]\w*)\+?=(.*)", re.DOTALL)
+
+
+def _prefix_assign(word):
+    """S144-Q-305: the _BASH_ASSIGN-shaped match of WORD read as a bash
+    (or env / sudo) PREFIX assignment, `NAME=VALUE` or `NAME+=VALUE`, or
+    None. Group 1 is the name, group 2 the value. One predicate for every
+    place that strips or reads such a word in front of a command:
+    _unwrap_lead, _env_options, _prefix_unwrapped (`time` / `sudo`) and
+    _sets_git_location. It reads no mode contextvar (_lexical_memo
+    helpers reach it), so the walk before S144-Q-305 is _BASH_PREFIX_ASSIGN
+    set to _BASH_ASSIGN. An assignment-only STATEMENT is _assigned's,
+    which still records `=` only (an append to a variable is another
+    root)."""
+    return _BASH_PREFIX_ASSIGN.fullmatch(word)
 _PS_ASSIGN = re.compile(r"\$(?:env:)?(\w+)(?:=(.*))?", re.DOTALL | re.IGNORECASE)
 _CD_WORDS = frozenset({"cd", "chdir", "pushd", "set-location", "sl", "push-location"})
 _GIT_PATH_OPTS = frozenset({"-C", "--git-dir", "--work-tree"})
@@ -3425,7 +3442,7 @@ def _env_options(rest, escapes=False):
             rest[i:i + step] = _tokens(value) if words is None else words
             continue
         i += step
-    while i < len(rest) and _BASH_ASSIGN.fullmatch(rest[i]):
+    while i < len(rest) and _prefix_assign(rest[i]):
         i += 1
     return rest[i:], dirs, split
 
@@ -3446,7 +3463,7 @@ def _sets_git_location(words):
     """True when a NAME=VALUE word in WORDS sets a _GIT_LOCATION_VARS name
     (upper-cased: Windows environment names are case-insensitive)."""
     return any(match.group(1).upper() in _GIT_LOCATION_VARS
-               for match in map(_BASH_ASSIGN.fullmatch, words) if match)
+               for match in map(_prefix_assign, words) if match)
 
 
 # A command word as a wrapper name: basename, lower case, no `.exe`, and
@@ -3727,7 +3744,7 @@ def _prefix_unwrapped(name, rest, full=False):
         # without -x, watch joins its words and runs them through sh -c
         return (["sh", "-c", " ".join(rest)] if rest else []), False
     if name in _PREFIX_ASSIGNS:
-        while len(rest) > 1 and _BASH_ASSIGN.fullmatch(rest[0]):
+        while len(rest) > 1 and _prefix_assign(rest[0]):
             rest = rest[1:]
     return rest, bool(seen & _PREFIX_MOVES.get(name, frozenset()))
 
@@ -3923,7 +3940,7 @@ def _unwrap_lead(words, braces=False):
     """_unwrapped's first steps: WORDS without keyword heads
     (_keyword_unwrapped) and then bash `NAME=VALUE` prefixes."""
     words = _keyword_unwrapped(words, braces)
-    while words and len(words) > 1 and _BASH_ASSIGN.fullmatch(words[0]):
+    while words and len(words) > 1 and _prefix_assign(words[0]):
         words = words[1:]
     return words
 

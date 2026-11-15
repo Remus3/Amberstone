@@ -107,10 +107,11 @@ UNCHANGED = [
     (HELD + "($C)", ["rc"]),
     ("C='git commit -n'; GIT_DIR=x sudo $C", [None]),
 ]
-# S144-Q-305 (filed s144 queue cycle 401, a separate root): a `NAME+=`
-# prefix is not stripped by _BASH_ASSIGN, so a held head behind one is
-# still not read. Strict: it flips when S144-Q-305 lands.
-KNOWN_MISS = [
+# S144-Q-305 (a separate root, shipped s144 queue cycle 403): a `NAME+=`
+# prefix is stripped too (_prefix_assign), so a held head behind one is
+# read. Its own file pins the shape and its siblings; here it is kept as
+# the former strict KNOWN_MISS, now a plain assertion.
+APPEND_PREFIX = [
     HELD + "a+=1 $C",
 ]
 
@@ -181,18 +182,15 @@ def test_the_old_answer_already_held_these(shape, expected, tmp_path):
     assert _names(_old(gate._bypass_targets, shape, caller)) == expected
 
 
-@pytest.mark.xfail(strict=True, reason="S144-Q-305: a `+=` prefix "
-                   "assignment is not stripped")
-@pytest.mark.parametrize("shape", KNOWN_MISS)
-def test_a_held_head_behind_an_append_prefix_is_a_known_miss(
-        shape, tmp_path):
+@pytest.mark.parametrize("shape", APPEND_PREFIX)
+def test_a_held_head_behind_an_append_prefix_counts_at_rc(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
 @pytest.mark.parametrize(
     "shape",
-    NOW_AT_RC + NO_BYPASS + OTHER_ONLY + KNOWN_MISS
+    NOW_AT_RC + NO_BYPASS + OTHER_ONLY + APPEND_PREFIX
     + [shape for shape, _expected in EXACT + UNCHANGED],
 )
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
@@ -223,7 +221,8 @@ def test_the_old_answer_is_a_prefix(shape, tmp_path):
     (["a=git"], False),
     # Not a prefix assignment.
     (["export", "a=1", "git"], False),
-    (["a+=1", "git", "commit"], False),
+    # S144-Q-305: an append prefix is stripped too.
+    (["a+=1", "git", "commit"], True),
     ([], False),
     # A fragment split off an unquoted substitution is no assignment.
     (["r=$(echo", "git", "-n)"], False),
