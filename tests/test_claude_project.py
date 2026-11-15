@@ -4,18 +4,20 @@ The module resolves Claude Code's per-project directory at run time so no
 tracked file bakes in a checkout-path slug. Its three public functions are
 pinned here against the behaviour their docstrings promise:
 
-* ``project_slug`` (core/claude_project.py:29) - every character outside
-  [A-Za-z0-9] becomes one ``-`` (``_NON_ALNUM``, line 26), length preserved.
-* ``main_checkout`` (line 34) - a linked worktree's ``.git`` FILE
-  (``gitdir: <main>/.git/worktrees/<name>``, lines 46-61) resolves to the main
+* ``project_slug`` - every character in the Basic Multilingual Plane outside
+  [A-Za-z0-9] becomes one ``-``, length preserved up to Claude Code's
+  200-unit cap (the cap, the hash suffix and astral characters are pinned in
+  tests/test_claude_project_true_audit_s144t472.py).
+* ``main_checkout`` - a linked worktree's ``.git`` FILE
+  (``gitdir: <main>/.git/worktrees/<name>``) resolves to the main
   checkout; a ``.git`` directory, a missing ``.git``, a link that cannot be
-  read or is not UTF-8 (line 50), a link without the ``gitdir:`` prefix
-  (line 54) or one that does not point into ``.git/worktrees`` (line 59, e.g.
-  a submodule) returns the root unchanged and never raises - its callers
-  resolve at import time with no handler (dashboard/routes_loop_monitor.py:55,
-  tools/drift_guard.py:79, tools/perseus_sync.py:62); a relative ``gitdir``
-  resolves against the root (lines 57-58).
-* ``project_dir`` (line 64) - ``<home>/.claude/projects/<slug of the main
+  read or is not UTF-8, a link without the ``gitdir:`` prefix or one that
+  does not point into ``.git/worktrees`` (e.g. a submodule) returns the root
+  unchanged and never raises - its callers resolve at import time with no
+  handler (``DEFAULT_TRANSCRIPT_DIR`` in dashboard/routes_loop_monitor.py,
+  ``MEMORY_DIR`` in tools/drift_guard.py, ``MEMDIR`` in tools/perseus_sync.py);
+  a relative ``gitdir`` resolves against the root.
+* ``project_dir`` - ``<home>/.claude/projects/<slug of the main
   checkout>``, with ``home`` defaulting to ``Path.home()``.
 
 Every case builds its own tree under tmp_path; nothing here reads or writes
