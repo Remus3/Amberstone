@@ -2046,19 +2046,33 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       .then((d) => {
         if (!d) return;
         const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-        set("session-window", d.window_label || "-");
-        set("session-games", d.games || "0");
+        // S144-U-463: dashboard/builders.py `_agg_session` sends the labels
+        // and KDA as text, games as an integer, avg_kda as a number and the
+        // grade / mode tallies as an object of name -> integer count. Junk
+        // paints what a missing value paints, and a non-number avg_kda no
+        // longer throws out of the render (the rows below never ran).
+        set("session-window", _textOf(d.window_label) || "-");
+        set("session-games",
+          (Number.isInteger(d.games) && d.games >= 0) ? String(d.games) : "0");
         const sec = (d.time_played_s | 0);
         const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60);
         set("session-time", hh > 0 ? `${hh}h ${mm}m` : `${mm}m`);
-        set("session-start", d.started_at || "-");
-        set("session-last", d.last_at || "-");
-        set("session-kda", d.total_kda || "-");
-        set("session-avg", d.avg_kda != null ? d.avg_kda.toFixed(2) : "-");
-        set("session-grades",
-          d.grades ? Object.entries(d.grades).map(([g,n]) => `${g}×${n}`).join(" ") : "-");
-        set("session-modes",
-          d.modes ? Object.entries(d.modes).map(([m,n]) => `${m} ${n}`).join(" · ") : "-");
+        set("session-start", _textOf(d.started_at) || "-");
+        set("session-last", _textOf(d.last_at) || "-");
+        set("session-kda", _textOf(d.total_kda) || "-");
+        set("session-avg", (typeof d.avg_kda === "number" && Number.isFinite(d.avg_kda))
+          ? d.avg_kda.toFixed(2) : "-");
+        const tally = (o, fmt, sep) => {
+          if (!o || typeof o !== "object" || Array.isArray(o)) return "-";
+          const parts = [];
+          for (const [k, n] of Object.entries(o)) {
+            const name = _textOf(k);
+            if (name && Number.isInteger(n) && n > 0) parts.push(fmt(name, n));
+          }
+          return parts.length ? parts.join(sep) : "-";
+        };
+        set("session-grades", tally(d.grades, (g, n) => `${g}\u00D7${n}`, " "));
+        set("session-modes", tally(d.modes, (m, n) => `${m} ${n}`, " \u00B7 "));
         const champUl = document.getElementById("session-champs");
         const champCard = document.getElementById("session-champs-card");
         if (champUl) {
@@ -2479,8 +2493,11 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     li.className = "history-match-row";
     // s218 v6: stamp timestamp on the row so the Recent-5 deep-link
     // (sessionStorage "rc-history-focus-ts") can scroll + highlight
-    // the matching row after the session is selected.
-    if (m.timestamp) li.dataset.matchTs = m.timestamp;
+    // the matching row after the session is selected. S144-U-463: only an
+    // honest-text timestamp (trimmed, the same key the Home card stores
+    // and the row link opens) keys the row; 5 or an object keys nothing.
+    const matchTs = _textOf(m.timestamp);
+    if (matchTs) li.dataset.matchTs = matchTs;
     // WIN-CAPTURE keystone (item 77): expose the loaded win/loss as a
     // data-result attr + result-win/result-loss class so the
     // result-first row + the later Hextech tint can key off it. win is
@@ -2666,7 +2683,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         return true;
       })
       .slice()
-      .sort((a, b) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")));
+      .sort((a, b) => _textOf(b.timestamp).localeCompare(_textOf(a.timestamp)));
 
     ul.innerHTML = "";
     subset.forEach((m) => { ul.appendChild(_historyMatchRowEl(m)); });
@@ -3541,7 +3558,10 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       const dur = m.duration_s
         ? `${Math.floor(m.duration_s / 60)}m`
         : "";
-      const tsShort = _to12((m.timestamp || "").split(" ")[1]?.slice(0,5) || "");
+      // S144-U-463: the timestamp is honest text or nothing; a number,
+      // list or object threw here and skipped the rest of the Home render.
+      const ts = _textOf(m.timestamp);
+      const tsShort = _to12(ts.split(" ")[1]?.slice(0,5) || "");
       // s218: mode subtype hook - when backend supplies mode_subtype
       // (e.g. "Classic" / "Mayhem" for ARAM 450/920), join it to the
       // mode label. Pure passthrough for now since match_history.db
@@ -3639,11 +3659,13 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       // stays inert. Guard: tests/snapshot_panels/test_home_recent_card_keyboard.py.
       // S144-U-316: home.css gives only [role="button"] cards the pointer
       // cursor and hover lift, so no inline cursor here.
-      if (m.timestamp) {
+      // S144-U-463: only an honest-text timestamp arms the card, and the
+      // trimmed text is the stored key (the History row's data-match-ts).
+      if (ts) {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
         const open = () => {
-          try { sessionStorage.setItem("rc-history-focus-ts", m.timestamp); } catch (_) {}
+          try { sessionStorage.setItem("rc-history-focus-ts", ts); } catch (_) {}
           if (typeof _viewSaveManual === "function") _viewSaveManual("history");
           try { location.hash = "#history"; } catch (_) {}
           if (typeof _viewResolveAndApply === "function") _viewResolveAndApply();

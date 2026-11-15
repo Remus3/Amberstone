@@ -81,9 +81,10 @@ _BASELINE: dict[str, tuple[str, ...]] = {
         "U+2697", "U+26A0", "U+2726"),
     "web/js/lib/items_index.js": ("U+2192",),
     # web/js/main.js lost U+25B2, U+25BC, U+2715, U+2795 and U+2B06 when the
-    # lobby party / Top 8 row actions took entities (S144-U-352).
+    # lobby party / Top 8 row actions took entities (S144-U-352), and U+00D7
+    # when the Session grade tally took the \u00D7 escape (S144-U-463).
     "web/js/main.js": (
-        "U+00B7", "U+00D7", "U+1F507", "U+1F50A", "U+2190", "U+2191", "U+2192",
+        "U+00B7", "U+1F507", "U+1F50A", "U+2190", "U+2191", "U+2192",
         "U+2193", "U+22EF", "U+25B6", "U+25BA", "U+2605",
         "U+2665", "U+26A0", "U+2713", "U+FE0F"),
     # web/js/panels/augment_reco.js left the baseline (S144-T-1874): its meta
