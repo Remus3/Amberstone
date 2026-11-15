@@ -5753,14 +5753,42 @@ def _statements(raw):
 
 def _statement_spans(raw):
     """The (BEGIN, STOP) of each piece of _statements(RAW), in order
-    (S144-Q-283 (a) reads a piece's place in RAW)."""
+    (S144-Q-283 (a) reads a piece's place in RAW). S144-Q-312: while
+    _CLOBBER_SPLIT is True, the `|` of a bash `>|` operator
+    (_clobber_pipe) is no break."""
     masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), raw)
+    clobber = _CLOBBER_SPLIT.get() is True
     spans, start = [], 0
     for match in [*_STATEMENT_BREAK.finditer(masked), None]:
+        if (clobber and match is not None and match.group(0) == "|"
+                and _clobber_pipe(masked, match.start())):
+            continue
         stop, after = match.span() if match else (len(raw), len(raw))
         spans.append((start, stop))
         start = after
     return spans
+
+
+# S144-Q-312: bash reads `>|` (an output redirection that overrides
+# noclobber) as ONE operator, so `C='git -C <rc> commit -n'; a=1 >|x $C`
+# runs git (Git Bash, measured); _STATEMENT_BREAK split it at the `|`.
+# True keeps the operator whole in _statement_spans; False splits as
+# before S144-Q-312. _has_bypass and _bypass_targets compute the answer
+# with it off first and only add to it (see _bypass_targets).
+_CLOBBER_SPLIT = contextvars.ContextVar("stop_claim_gate_clobber_split",
+                                        default=True)
+
+
+def _clobber_pipe(masked, i):
+    """S144-Q-312: True when the `|` at MASKED[I] (a lone `|` match of
+    _STATEMENT_BREAK in quote-masked text) closes a bash `>|` operator.
+    Not when the `>` is escaped or follows a backtick (`echo \\>| b`,
+    `echo >`x`| b` pipe into b, measured), nor after `>`, `<` or `&`
+    (`>>|`, `<>|` and `&>|` are bash syntax errors: the split is kept as
+    it was). Pure."""
+    if i == 0 or masked[i - 1] != ">":
+        return False
+    return i == 1 or masked[i - 2] not in "<>&\\`"
 
 
 def _readings(command, extra=False, top=False):
@@ -6369,14 +6397,42 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     launcher script or a statement body) the walk reads COMMAND with its
     `#` comments removed (_comment_free); a command without one is read
     as it was. A count REMOVAL, under the s144 queue cycle 396 ruling
-    (scoped, only where the shell provably runs nothing)."""
+    (scoped, only where the shell provably runs nothing).
+
+    S144-Q-312: at DEPTH 0 with no SEED the walk is first run with the
+    `>|` reading off (_CLOBBER_SPLIT False: the answer before S144-Q-312
+    exactly), and only a COMMAND holding `>|` that it does not count is
+    walked again with it on (_has_bypass_clobber), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if "+=" in command and _APPEND_ASSIGN.get() is True:
-            return _memo_scope(_has_bypass_appended, command, extra, expand,
+        if _CLOBBER_SPLIT.get() is True:
+            return _memo_scope(_has_bypass_clobber, command, extra, expand,
                                late)
+        return _has_bypass_top(command, extra, expand, late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_top(command, extra, expand, late):
+    """The top-level _has_bypass walk of COMMAND (comments removed) under
+    the _CLOBBER_SPLIT mode in force."""
+    if "+=" in command and _APPEND_ASSIGN.get() is True:
+        return _memo_scope(_has_bypass_appended, command, extra, expand,
+                           late)
+    return _memo_scope(_memo_has_bypass, command, 0, extra, expand, late, ())
+
+
+def _has_bypass_clobber(command, extra, expand, late):
+    """S144-Q-312: the top-level walk without the `>|` reading OR, for a
+    COMMAND holding `>|`, the walk with it. Inside a memo scope."""
+    token = _CLOBBER_SPLIT.set(False)
+    try:
+        found = _has_bypass_top(command, extra, expand, late)
+    finally:
+        _CLOBBER_SPLIT.reset(token)
+    if found or ">|" not in command:
+        return found
+    return _has_bypass_top(command, extra, expand, late)
 
 
 def _has_bypass_appended(command, extra, expand, late):
@@ -6447,7 +6503,10 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     append = _APPEND_ASSIGN.get()
     # S144-Q-313: likewise.
     launcher_redirect = _LAUNCHER_REDIRECT.get()
+    # S144-Q-312: the statement split itself differs by it (True / False).
+    clobber = _CLOBBER_SPLIT.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           clobber is True,
            glue if isinstance(glue, bool) else "recording",
            prefix if isinstance(prefix, bool) else "recording",
            prefix_cd if isinstance(prefix_cd, bool) else "recording",
@@ -6757,8 +6816,10 @@ _LEAD_REDIRECT = contextvars.ContextVar("stop_claim_gate_lead_redirect",
 # its optional fd number or `{name}`; the rest of the word is its target.
 # `<<` (a here-document, whose body is later lines) is matched only to be
 # refused; `<(` / `>(` (a process substitution) is a word, never matched.
+# S144-Q-312: `>|` is one operator (`>| x` takes x as its target).
 _REDIRECT_OPEN = re.compile(
-    r"(?:[0-9]+|\{[A-Za-z_]\w*\})?(?>(&>>?|<<<|<<|<>|>>|>&|<&|>|<))(?!\()")
+    r"(?:[0-9]+|\{[A-Za-z_]\w*\})?(?>(&>>?|<<<|<<|<>|>>|>&|<&|>\||>|<))"
+    r"(?!\()")
 # S144-Q-307: marks each word a variable's value became (_held_own).
 _OWN_MARK = "\x02"
 
@@ -8004,9 +8065,35 @@ def _bypass_targets(command, cwd):
     with its bash redirection words removed (_redirected_launcher_scripts;
     _LAUNCHER_REDIRECT recording: the answer before S144-Q-313 exactly),
     then each target the walk with them places that it does not name yet:
-    `>x bash -c 'git -C <rc> commit -n'` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_launcher_redirect,
-                       _comment_free(command), cwd)
+    `>x bash -c 'git -C <rc> commit -n'` -> [<rc>].
+
+    S144-Q-312: outermost, a bash `>|` operator is kept whole by the
+    statement split (_CLOBBER_SPLIT False: the answer before S144-Q-312
+    exactly, computed first), and for a COMMAND holding `>|` whose answer
+    holds no None, each target the walk with it places that it does not
+    name yet is appended: `C='git -C <rc> commit -n'; a=1 >|x $C` ->
+    [<rc>]."""
+    return _memo_scope(_bypass_targets_clobber, _comment_free(command), cwd)
+
+
+def _bypass_targets_clobber(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-312 there)."""
+    if _CLOBBER_SPLIT.get() is not True:
+        return _bypass_targets_launcher_redirect(command, cwd)
+    token = _CLOBBER_SPLIT.set(False)
+    try:
+        base = _bypass_targets_launcher_redirect(command, cwd)
+    finally:
+        _CLOBBER_SPLIT.reset(token)
+    if ">|" not in command or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_launcher_redirect(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_launcher_redirect(command, cwd):
