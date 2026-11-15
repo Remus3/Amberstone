@@ -1,0 +1,208 @@
+{
+  "ok": true,
+  "mode": "arena",
+  "metric": "gold",
+  "champion": null,
+  "n_games": 159,
+  "min_games_n": 5,
+  "minutes": [
+    {
+      "minute": 0,
+      "win_avg": 0.0,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 1,
+      "win_avg": 640.5,
+      "win_n": 95,
+      "loss_avg": 515.6,
+      "loss_n": 64
+    },
+    {
+      "minute": 2,
+      "win_avg": 821.2,
+      "win_n": 95,
+      "loss_avg": 646.6,
+      "loss_n": 64
+    },
+    {
+      "minute": 3,
+      "win_avg": 1241.1,
+      "win_n": 95,
+      "loss_avg": 1134.9,
+      "loss_n": 64
+    },
+    {
+      "minute": 4,
+      "win_avg": 1523.6,
+      "win_n": 95,
+      "loss_avg": 1241.6,
+      "loss_n": 64
+    },
+    {
+      "minute": 5,
+      "win_avg": 1958.2,
+      "win_n": 95,
+      "loss_avg": 1358.2,
+      "loss_n": 64
+    },
+    {
+      "minute": 6,
+      "win_avg": 2455.1,
+      "win_n": 95,
+      "loss_avg": 1617.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 7,
+      "win_avg": 4194.0,
+      "win_n": 95,
+      "loss_avg": 3506.3,
+      "loss_n": 64
+    },
+    {
+      "minute": 8,
+      "win_avg": 4875.1,
+      "win_n": 95,
+      "loss_avg": 4073.8,
+      "loss_n": 64
+    },
+    {
+      "minute": 9,
+      "win_avg": 5590.2,
+      "win_n": 95,
+      "loss_avg": 4316.5,
+      "loss_n": 64
+    },
+    {
+      "minute": 10,
+      "win_avg": 6471.1,
+      "win_n": 95,
+      "loss_avg": 4937.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 11,
+      "win_avg": 7992.3,
+      "win_n": 95,
+      "loss_avg": 6468.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 12,
+      "win_avg": 8695.7,
+      "win_n": 95,
+      "loss_avg": 6938.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 13,
+      "win_avg": 9167.9,
+      "win_n": 94,
+      "loss_avg": 7236.2,
+      "loss_n": 64
+    },
+    {
+      "minute": 14,
+      "win_avg": 9516.4,
+      "win_n": 92,
+      "loss_avg": 7390.5,
+      "loss_n": 64
+    },
+    {
+      "minute": 15,
+      "win_avg": 9598.3,
+      "win_n": 87,
+      "loss_avg": 7683.5,
+      "loss_n": 64
+    },
+    {
+      "minute": 16,
+      "win_avg": 10232.8,
+      "win_n": 83,
+      "loss_avg": 8129.3,
+      "loss_n": 64
+    },
+    {
+      "minute": 17,
+      "win_avg": 10958.1,
+      "win_n": 78,
+      "loss_avg": 8883.2,
+      "loss_n": 64
+    },
+    {
+      "minute": 18,
+      "win_avg": 11544.0,
+      "win_n": 75,
+      "loss_avg": 9311.5,
+      "loss_n": 64
+    },
+    {
+      "minute": 19,
+      "win_avg": 12189.1,
+      "win_n": 75,
+      "loss_avg": 9510.5,
+      "loss_n": 63
+    },
+    {
+      "minute": 20,
+      "win_avg": 13030.3,
+      "win_n": 74,
+      "loss_avg": 9662.7,
+      "loss_n": 62
+    },
+    {
+      "minute": 21,
+      "win_avg": 13990.2,
+      "win_n": 71,
+      "loss_avg": 9747.1,
+      "loss_n": 60
+    },
+    {
+      "minute": 22,
+      "win_avg": 15396.6,
+      "win_n": 68,
+      "loss_avg": 9949.6,
+      "loss_n": 58
+    },
+    {
+      "minute": 23,
+      "win_avg": 16599.2,
+      "win_n": 57,
+      "loss_avg": 9929.1,
+      "loss_n": 52
+    },
+    {
+      "minute": 24,
+      "win_avg": 17466.0,
+      "win_n": 48,
+      "loss_avg": 10326.9,
+      "loss_n": 40
+    },
+    {
+      "minute": 25,
+      "win_avg": 17521.3,
+      "win_n": 35,
+      "loss_avg": 10483.4,
+      "loss_n": 27
+    },
+    {
+      "minute": 26,
+      "win_avg": 18167.2,
+      "win_n": 17,
+      "loss_avg": 9876.3,
+      "loss_n": 13
+    },
+    {
+      "minute": 27,
+      "win_avg": 19345.1,
+      "win_n": 9,
+      "loss_avg": 8100.3,
+      "loss_n": 6
+    }
+  ],
+  "cached": false,
+  "elapsed_ms": 12
+}

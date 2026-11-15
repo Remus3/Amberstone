@@ -187,8 +187,11 @@ def test_a_hidden_named_list_speaks_each_checkpoint(mock_server, pw_browser):
 
 
 def test_the_cs_metric_speaks_creep_score(mock_server, pw_browser):
+    # S144-U-566: under ?ui_mock=1 the CS metric reads its own measured
+    # fixture (it used to speak the ARAM gold fixture as creep score).
     r, snap, errors = _read(mock_server, pw_browser, metric="cs")
-    body = json.loads(_FIXTURE.read_text(encoding="utf-8"))
+    body = json.loads((_FIXTURE.parent / "perf_curve_aram_cs.json")
+                      .read_text(encoding="utf-8"))
     assert r["svgName"] == (
         "Average creep score per minute, wins vs losses, from 0 to 34 minutes"), r
     assert r["listName"] == "Average creep score by game minute", r

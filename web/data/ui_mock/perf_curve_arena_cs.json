@@ -1,0 +1,208 @@
+{
+  "ok": true,
+  "mode": "arena",
+  "metric": "cs",
+  "champion": null,
+  "n_games": 159,
+  "min_games_n": 5,
+  "minutes": [
+    {
+      "minute": 0,
+      "win_avg": 0.0,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 1,
+      "win_avg": 0.0,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 2,
+      "win_avg": 0.0,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 3,
+      "win_avg": 0.0,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 4,
+      "win_avg": 0.0,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 5,
+      "win_avg": 0.1,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 6,
+      "win_avg": 0.1,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 7,
+      "win_avg": 0.2,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 8,
+      "win_avg": 0.2,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 9,
+      "win_avg": 0.2,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 10,
+      "win_avg": 0.3,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 11,
+      "win_avg": 0.3,
+      "win_n": 95,
+      "loss_avg": 0.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 12,
+      "win_avg": 0.4,
+      "win_n": 95,
+      "loss_avg": 0.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 13,
+      "win_avg": 0.4,
+      "win_n": 94,
+      "loss_avg": 0.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 14,
+      "win_avg": 0.4,
+      "win_n": 92,
+      "loss_avg": 0.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 15,
+      "win_avg": 0.4,
+      "win_n": 87,
+      "loss_avg": 0.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 16,
+      "win_avg": 0.4,
+      "win_n": 83,
+      "loss_avg": 0.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 17,
+      "win_avg": 0.4,
+      "win_n": 78,
+      "loss_avg": 0.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 18,
+      "win_avg": 0.4,
+      "win_n": 75,
+      "loss_avg": 0.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 19,
+      "win_avg": 0.4,
+      "win_n": 75,
+      "loss_avg": 0.1,
+      "loss_n": 63
+    },
+    {
+      "minute": 20,
+      "win_avg": 0.4,
+      "win_n": 74,
+      "loss_avg": 0.1,
+      "loss_n": 62
+    },
+    {
+      "minute": 21,
+      "win_avg": 0.4,
+      "win_n": 71,
+      "loss_avg": 0.1,
+      "loss_n": 60
+    },
+    {
+      "minute": 22,
+      "win_avg": 0.4,
+      "win_n": 68,
+      "loss_avg": 0.1,
+      "loss_n": 58
+    },
+    {
+      "minute": 23,
+      "win_avg": 0.5,
+      "win_n": 57,
+      "loss_avg": 0.1,
+      "loss_n": 52
+    },
+    {
+      "minute": 24,
+      "win_avg": 0.5,
+      "win_n": 48,
+      "loss_avg": 0.1,
+      "loss_n": 40
+    },
+    {
+      "minute": 25,
+      "win_avg": 0.5,
+      "win_n": 35,
+      "loss_avg": 0.1,
+      "loss_n": 27
+    },
+    {
+      "minute": 26,
+      "win_avg": 0.5,
+      "win_n": 17,
+      "loss_avg": 0.0,
+      "loss_n": 13
+    },
+    {
+      "minute": 27,
+      "win_avg": 0.9,
+      "win_n": 9,
+      "loss_avg": 0.0,
+      "loss_n": 6
+    }
+  ],
+  "cached": false,
+  "elapsed_ms": 11
+}

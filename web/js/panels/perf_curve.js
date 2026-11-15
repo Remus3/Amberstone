@@ -12,8 +12,10 @@
 //     minutes: [{minute, win_avg|null, win_n, loss_avg|null, loss_n}, ...] }
 //   A minute with a series below min_games_n returns that series null (too thin
 //   to trust) and is dropped from that line.
-//   ?ui_mock=1 -> /data/ui_mock/perf_curve.json fixture (renders without a
-//   populated rewind DB; mirrors duration_winrate.js).
+//   ?ui_mock=1 -> the selected mode and metric's own fixture: ARAM gold is
+//   /data/ui_mock/perf_curve.json, every other pair
+//   /data/ui_mock/perf_curve_<mode>_<metric>.json, each the measured payload
+//   (renders without a populated rewind DB; S144-U-566).
 //
 // Discipline mirrors duration_winrate.js: pure ESM, ASCII only, per-key cache +
 // TTL, inflight guard, sig-dedup, no DOM writes outside renderPerfCurve(),
@@ -57,9 +59,16 @@ function _esc(s) {
 
 function _key() { return _mode + '|' + _metric; }
 
+// S144-U-566: under ?ui_mock=1 each mode and metric reads its own measured
+// fixture; one ARAM-gold file for every pair painted ARAM's games under an
+// SR caption and spoke ARAM gold as creep score.
 function _url() {
-  return _isMock() ? '/data/ui_mock/perf_curve.json'
-    : `/api/perf-curve?mode=${encodeURIComponent(_mode)}&metric=${encodeURIComponent(_metric)}`;
+  if (_isMock()) {
+    return (_mode === 'aram' && _metric === 'gold')
+      ? '/data/ui_mock/perf_curve.json'
+      : `/data/ui_mock/perf_curve_${_mode}_${_metric}.json`;
+  }
+  return `/api/perf-curve?mode=${encodeURIComponent(_mode)}&metric=${encodeURIComponent(_metric)}`;
 }
 
 function _fmtMmSs(minute) {
@@ -67,9 +76,17 @@ function _fmtMmSs(minute) {
   return `${m}:00`;
 }
 
+// S144-U-566: a value under 10 keeps one decimal. Arena's CS curve peaks at
+// 0.9 (no minions), and whole numbers read its axis "1 / 0 / 0" and spoke a
+// 0.4-to-0.1 gap as "0" and "0".
+function _small(n) {
+  return String(Math.round(n * 10) / 10);
+}
+
 function _fmtVal(v) {
   const n = Number(v) || 0;
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  if (n < 10) return _small(n);
   return String(Math.round(n));
 }
 
@@ -131,9 +148,12 @@ function _rows(raw) {
   return out.sort((a, b) => a.minute - b.minute);
 }
 
-// A spoken amount: rounded, grouped ("21,255"), never the painted "21.3k".
+// A spoken amount: rounded, grouped ("21,255"), never the painted "21.3k";
+// under 10 it keeps one decimal, like the axis (S144-U-566).
 function _amount(v) {
-  return Math.round(Number(v) || 0).toLocaleString('en-US');
+  const n = Number(v) || 0;
+  if (n < 10) return _small(n);
+  return Math.round(n).toLocaleString('en-US');
 }
 
 // The hidden list beside the chart: one row per checkpoint - every minute

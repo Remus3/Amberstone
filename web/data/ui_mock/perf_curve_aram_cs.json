@@ -1,0 +1,257 @@
+{
+  "ok": true,
+  "mode": "aram",
+  "metric": "cs",
+  "champion": null,
+  "n_games": 2004,
+  "min_games_n": 5,
+  "minutes": [
+    {
+      "minute": 0,
+      "win_avg": 0.0,
+      "win_n": 1028,
+      "loss_avg": 0.0,
+      "loss_n": 976
+    },
+    {
+      "minute": 1,
+      "win_avg": 0.0,
+      "win_n": 1028,
+      "loss_avg": 0.0,
+      "loss_n": 976
+    },
+    {
+      "minute": 2,
+      "win_avg": 3.1,
+      "win_n": 1028,
+      "loss_avg": 2.7,
+      "loss_n": 976
+    },
+    {
+      "minute": 3,
+      "win_avg": 6.8,
+      "win_n": 1028,
+      "loss_avg": 6.0,
+      "loss_n": 976
+    },
+    {
+      "minute": 4,
+      "win_avg": 10.0,
+      "win_n": 1028,
+      "loss_avg": 8.9,
+      "loss_n": 976
+    },
+    {
+      "minute": 5,
+      "win_avg": 13.7,
+      "win_n": 1028,
+      "loss_avg": 12.1,
+      "loss_n": 976
+    },
+    {
+      "minute": 6,
+      "win_avg": 16.9,
+      "win_n": 1027,
+      "loss_avg": 15.0,
+      "loss_n": 975
+    },
+    {
+      "minute": 7,
+      "win_avg": 20.4,
+      "win_n": 1027,
+      "loss_avg": 17.9,
+      "loss_n": 975
+    },
+    {
+      "minute": 8,
+      "win_avg": 23.8,
+      "win_n": 1027,
+      "loss_avg": 21.0,
+      "loss_n": 975
+    },
+    {
+      "minute": 9,
+      "win_avg": 27.3,
+      "win_n": 1008,
+      "loss_avg": 23.8,
+      "loss_n": 958
+    },
+    {
+      "minute": 10,
+      "win_avg": 30.8,
+      "win_n": 986,
+      "loss_avg": 26.9,
+      "loss_n": 950
+    },
+    {
+      "minute": 11,
+      "win_avg": 34.2,
+      "win_n": 976,
+      "loss_avg": 29.7,
+      "loss_n": 939
+    },
+    {
+      "minute": 12,
+      "win_avg": 37.4,
+      "win_n": 946,
+      "loss_avg": 32.9,
+      "loss_n": 923
+    },
+    {
+      "minute": 13,
+      "win_avg": 40.6,
+      "win_n": 915,
+      "loss_avg": 36.0,
+      "loss_n": 900
+    },
+    {
+      "minute": 14,
+      "win_avg": 43.8,
+      "win_n": 872,
+      "loss_avg": 39.3,
+      "loss_n": 854
+    },
+    {
+      "minute": 15,
+      "win_avg": 46.9,
+      "win_n": 821,
+      "loss_avg": 42.2,
+      "loss_n": 812
+    },
+    {
+      "minute": 16,
+      "win_avg": 50.0,
+      "win_n": 750,
+      "loss_avg": 45.8,
+      "loss_n": 750
+    },
+    {
+      "minute": 17,
+      "win_avg": 53.6,
+      "win_n": 670,
+      "loss_avg": 49.4,
+      "loss_n": 671
+    },
+    {
+      "minute": 18,
+      "win_avg": 56.1,
+      "win_n": 562,
+      "loss_avg": 52.6,
+      "loss_n": 589
+    },
+    {
+      "minute": 19,
+      "win_avg": 59.1,
+      "win_n": 469,
+      "loss_avg": 55.9,
+      "loss_n": 506
+    },
+    {
+      "minute": 20,
+      "win_avg": 62.1,
+      "win_n": 396,
+      "loss_avg": 58.7,
+      "loss_n": 411
+    },
+    {
+      "minute": 21,
+      "win_avg": 64.9,
+      "win_n": 327,
+      "loss_avg": 62.2,
+      "loss_n": 343
+    },
+    {
+      "minute": 22,
+      "win_avg": 67.3,
+      "win_n": 244,
+      "loss_avg": 66.7,
+      "loss_n": 271
+    },
+    {
+      "minute": 23,
+      "win_avg": 69.3,
+      "win_n": 189,
+      "loss_avg": 70.2,
+      "loss_n": 210
+    },
+    {
+      "minute": 24,
+      "win_avg": 74.4,
+      "win_n": 156,
+      "loss_avg": 71.5,
+      "loss_n": 162
+    },
+    {
+      "minute": 25,
+      "win_avg": 74.8,
+      "win_n": 116,
+      "loss_avg": 76.0,
+      "loss_n": 122
+    },
+    {
+      "minute": 26,
+      "win_avg": 80.5,
+      "win_n": 92,
+      "loss_avg": 77.9,
+      "loss_n": 89
+    },
+    {
+      "minute": 27,
+      "win_avg": 88.2,
+      "win_n": 66,
+      "loss_avg": 85.8,
+      "loss_n": 62
+    },
+    {
+      "minute": 28,
+      "win_avg": 95.8,
+      "win_n": 48,
+      "loss_avg": 89.5,
+      "loss_n": 45
+    },
+    {
+      "minute": 29,
+      "win_avg": 98.4,
+      "win_n": 28,
+      "loss_avg": 87.5,
+      "loss_n": 35
+    },
+    {
+      "minute": 30,
+      "win_avg": 106.4,
+      "win_n": 22,
+      "loss_avg": 85.1,
+      "loss_n": 20
+    },
+    {
+      "minute": 31,
+      "win_avg": 113.1,
+      "win_n": 18,
+      "loss_avg": 87.6,
+      "loss_n": 13
+    },
+    {
+      "minute": 32,
+      "win_avg": 131.3,
+      "win_n": 14,
+      "loss_avg": 79.5,
+      "loss_n": 8
+    },
+    {
+      "minute": 33,
+      "win_avg": 144.1,
+      "win_n": 8,
+      "loss_avg": null,
+      "loss_n": 4
+    },
+    {
+      "minute": 34,
+      "win_avg": 170.8,
+      "win_n": 6,
+      "loss_avg": null,
+      "loss_n": 3
+    }
+  ],
+  "cached": false,
+  "elapsed_ms": 103
+}

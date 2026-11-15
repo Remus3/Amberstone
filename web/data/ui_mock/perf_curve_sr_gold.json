@@ -1,0 +1,334 @@
+{
+  "ok": true,
+  "mode": "sr",
+  "metric": "gold",
+  "champion": null,
+  "n_games": 634,
+  "min_games_n": 5,
+  "minutes": [
+    {
+      "minute": 0,
+      "win_avg": 502.7,
+      "win_n": 338,
+      "loss_avg": 516.7,
+      "loss_n": 296
+    },
+    {
+      "minute": 1,
+      "win_avg": 514.7,
+      "win_n": 338,
+      "loss_avg": 523.9,
+      "loss_n": 296
+    },
+    {
+      "minute": 2,
+      "win_avg": 657.0,
+      "win_n": 338,
+      "loss_avg": 666.0,
+      "loss_n": 296
+    },
+    {
+      "minute": 3,
+      "win_avg": 1042.3,
+      "win_n": 338,
+      "loss_avg": 1032.2,
+      "loss_n": 296
+    },
+    {
+      "minute": 4,
+      "win_avg": 1458.0,
+      "win_n": 338,
+      "loss_avg": 1411.9,
+      "loss_n": 296
+    },
+    {
+      "minute": 5,
+      "win_avg": 1850.9,
+      "win_n": 338,
+      "loss_avg": 1788.8,
+      "loss_n": 296
+    },
+    {
+      "minute": 6,
+      "win_avg": 2240.9,
+      "win_n": 338,
+      "loss_avg": 2153.1,
+      "loss_n": 296
+    },
+    {
+      "minute": 7,
+      "win_avg": 2665.0,
+      "win_n": 338,
+      "loss_avg": 2547.0,
+      "loss_n": 295
+    },
+    {
+      "minute": 8,
+      "win_avg": 3089.2,
+      "win_n": 337,
+      "loss_avg": 2945.6,
+      "loss_n": 295
+    },
+    {
+      "minute": 9,
+      "win_avg": 3538.0,
+      "win_n": 337,
+      "loss_avg": 3335.6,
+      "loss_n": 295
+    },
+    {
+      "minute": 10,
+      "win_avg": 3977.3,
+      "win_n": 337,
+      "loss_avg": 3755.6,
+      "loss_n": 295
+    },
+    {
+      "minute": 11,
+      "win_avg": 4441.7,
+      "win_n": 335,
+      "loss_avg": 4153.9,
+      "loss_n": 294
+    },
+    {
+      "minute": 12,
+      "win_avg": 4926.9,
+      "win_n": 334,
+      "loss_avg": 4575.5,
+      "loss_n": 294
+    },
+    {
+      "minute": 13,
+      "win_avg": 5432.2,
+      "win_n": 333,
+      "loss_avg": 4959.4,
+      "loss_n": 292
+    },
+    {
+      "minute": 14,
+      "win_avg": 5969.5,
+      "win_n": 332,
+      "loss_avg": 5401.9,
+      "loss_n": 291
+    },
+    {
+      "minute": 15,
+      "win_avg": 6408.3,
+      "win_n": 328,
+      "loss_avg": 5797.9,
+      "loss_n": 286
+    },
+    {
+      "minute": 16,
+      "win_avg": 6917.6,
+      "win_n": 309,
+      "loss_avg": 6267.6,
+      "loss_n": 265
+    },
+    {
+      "minute": 17,
+      "win_avg": 7455.7,
+      "win_n": 303,
+      "loss_avg": 6687.9,
+      "loss_n": 258
+    },
+    {
+      "minute": 18,
+      "win_avg": 7956.9,
+      "win_n": 298,
+      "loss_avg": 7106.0,
+      "loss_n": 254
+    },
+    {
+      "minute": 19,
+      "win_avg": 8409.5,
+      "win_n": 284,
+      "loss_avg": 7465.7,
+      "loss_n": 248
+    },
+    {
+      "minute": 20,
+      "win_avg": 8818.9,
+      "win_n": 271,
+      "loss_avg": 7915.8,
+      "loss_n": 241
+    },
+    {
+      "minute": 21,
+      "win_avg": 9268.0,
+      "win_n": 264,
+      "loss_avg": 8395.3,
+      "loss_n": 230
+    },
+    {
+      "minute": 22,
+      "win_avg": 9808.1,
+      "win_n": 254,
+      "loss_avg": 8838.8,
+      "loss_n": 213
+    },
+    {
+      "minute": 23,
+      "win_avg": 10218.5,
+      "win_n": 237,
+      "loss_avg": 9192.0,
+      "loss_n": 203
+    },
+    {
+      "minute": 24,
+      "win_avg": 10661.6,
+      "win_n": 220,
+      "loss_avg": 9650.8,
+      "loss_n": 186
+    },
+    {
+      "minute": 25,
+      "win_avg": 11173.3,
+      "win_n": 203,
+      "loss_avg": 10063.3,
+      "loss_n": 174
+    },
+    {
+      "minute": 26,
+      "win_avg": 11494.6,
+      "win_n": 186,
+      "loss_avg": 10573.3,
+      "loss_n": 160
+    },
+    {
+      "minute": 27,
+      "win_avg": 11858.5,
+      "win_n": 169,
+      "loss_avg": 11108.2,
+      "loss_n": 142
+    },
+    {
+      "minute": 28,
+      "win_avg": 12230.8,
+      "win_n": 154,
+      "loss_avg": 11626.6,
+      "loss_n": 131
+    },
+    {
+      "minute": 29,
+      "win_avg": 12634.0,
+      "win_n": 129,
+      "loss_avg": 12230.9,
+      "loss_n": 116
+    },
+    {
+      "minute": 30,
+      "win_avg": 13055.4,
+      "win_n": 104,
+      "loss_avg": 12604.2,
+      "loss_n": 100
+    },
+    {
+      "minute": 31,
+      "win_avg": 13555.1,
+      "win_n": 87,
+      "loss_avg": 13101.8,
+      "loss_n": 87
+    },
+    {
+      "minute": 32,
+      "win_avg": 13954.6,
+      "win_n": 71,
+      "loss_avg": 13524.3,
+      "loss_n": 82
+    },
+    {
+      "minute": 33,
+      "win_avg": 14646.8,
+      "win_n": 58,
+      "loss_avg": 13911.2,
+      "loss_n": 72
+    },
+    {
+      "minute": 34,
+      "win_avg": 14702.2,
+      "win_n": 44,
+      "loss_avg": 14386.3,
+      "loss_n": 60
+    },
+    {
+      "minute": 35,
+      "win_avg": 15211.2,
+      "win_n": 32,
+      "loss_avg": 14634.3,
+      "loss_n": 49
+    },
+    {
+      "minute": 36,
+      "win_avg": 15670.1,
+      "win_n": 26,
+      "loss_avg": 15690.6,
+      "loss_n": 34
+    },
+    {
+      "minute": 37,
+      "win_avg": 15903.3,
+      "win_n": 21,
+      "loss_avg": 16326.6,
+      "loss_n": 31
+    },
+    {
+      "minute": 38,
+      "win_avg": 16876.1,
+      "win_n": 19,
+      "loss_avg": 16497.3,
+      "loss_n": 22
+    },
+    {
+      "minute": 39,
+      "win_avg": 16725.9,
+      "win_n": 16,
+      "loss_avg": 17178.8,
+      "loss_n": 15
+    },
+    {
+      "minute": 40,
+      "win_avg": 17381.8,
+      "win_n": 11,
+      "loss_avg": 17766.1,
+      "loss_n": 11
+    },
+    {
+      "minute": 41,
+      "win_avg": 17290.3,
+      "win_n": 7,
+      "loss_avg": 18288.2,
+      "loss_n": 9
+    },
+    {
+      "minute": 42,
+      "win_avg": 17977.9,
+      "win_n": 7,
+      "loss_avg": 18768.0,
+      "loss_n": 7
+    },
+    {
+      "minute": 43,
+      "win_avg": 18666.3,
+      "win_n": 6,
+      "loss_avg": 20749.4,
+      "loss_n": 5
+    },
+    {
+      "minute": 44,
+      "win_avg": 19215.3,
+      "win_n": 6,
+      "loss_avg": null,
+      "loss_n": 4
+    },
+    {
+      "minute": 45,
+      "win_avg": 20122.8,
+      "win_n": 5,
+      "loss_avg": null,
+      "loss_n": 1
+    }
+  ],
+  "cached": false,
+  "elapsed_ms": 62
+}
