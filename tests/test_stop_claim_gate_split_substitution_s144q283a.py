@@ -90,9 +90,11 @@ EXACT = [
     ("r=$(cd ../rc; git status) && git -C ../other commit -n", ["other"]),
     ("(cd ../rc; git commit -n)", ["rc"]),
     ('echo "$(cd ../rc; git commit -n)"', ["rc"]),
-    ("echo x # $(cd ../rc; git commit -n)", ["caller"]),
+    # S144-Q-284: a git word only a `#` comment names is placed nowhere
+    # (it was ["caller"], an over-count: bash runs no commit here).
+    ("echo x # $(cd ../rc; git commit -n)", []),
     # A `#` right after a break opens a word: a comment too.
-    ("true;# $(cd ../rc; git commit -n)", ["caller"]),
+    ("true;# $(cd ../rc; git commit -n)", []),
     # An unclosed substitution (a bash syntax error) is not walked whole;
     # its piece keeps the answer it had.
     ("echo $(cd ../rc; git commit -n x", ["caller"]),

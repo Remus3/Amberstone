@@ -5962,6 +5962,62 @@ def _brace_broken(text, trusted=False):
 _VAR_USE = re.compile(r"\$(?:\{\w+\}|(?:env:)?\w+)", re.IGNORECASE)
 
 
+# S144-Q-284: text in which a word-start `#` may not be a comment to both
+# bash and PowerShell, or whose quoting this flat reader does not model,
+# so _comment_free reads it unchanged (measured with GNU bash 5.2): an
+# escape (`\ #x` is one word; `$'a\' # x'` one string), a carriage return
+# (bash reads it as a word character), a heredoc (its body pairs no
+# quotes), arithmetic (`(( 1 # 2 ))`, `$[ ]`, a `[ ]` subscript) and
+# `${ }` (no comment inside them), a backtick, a PowerShell block
+# comment, here-string or stop-parsing token.
+_COMMENT_UNREAD = re.compile(r"[\\`\r\[]|<<|<#|@[\"']|\(\(|\$\{|--%")
+# S144-Q-284: the characters after which _comment_free reads a `#` as a
+# comment: _COMMENT_AFTER less `\r` (refused above) and `)`. After the
+# close of a substitution a `#` is inside the word (bash runs both in
+# `echo $(echo a)#$(echo b)` and `echo <(true)#x` is one word), so only a
+# reading that knows which `(` a `)` closes may cut there.
+_COMMENT_START = frozenset(" \t\n;&|(")
+
+
+def _comment_free(command):
+    """S144-Q-284: COMMAND with each `#` comment removed, up to (not
+    including) its line end, or COMMAND itself when it has none or holds
+    text _COMMENT_UNREAD names, a `$(` inside double quotes (a new quoting
+    context), or a quote that does not close.
+
+    A `#` outside quotes that starts the text or follows a _COMMENT_START
+    character opens a comment in bash and PowerShell alike, and nothing
+    after it on its line runs: `echo a # git -C <rc> commit -n` runs no
+    commit, yet the walk read the comment as words and counted it. Only
+    the outermost _has_bypass / _bypass_targets call reads this text, so
+    every command without such a comment keeps its answer exactly. A
+    launcher script's own comment (`bash -c 'echo a # git ...'`) is not
+    read: it stays counted (fail closed)."""
+    if "#" not in command or _COMMENT_UNREAD.search(command):
+        return command
+    out, quote, cut = [], None, False
+    i, size = 0, len(command)
+    while i < size:
+        char = command[i]
+        if quote is not None:
+            if quote == '"' and command.startswith("$(", i):
+                return command
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (i == 0 or command[i - 1] in _COMMENT_START):
+            end = command.find("\n", i)
+            i = size if end < 0 else end
+            cut = True
+            continue
+        out.append(char)
+        i += 1
+    if quote is not None or not cut:
+        return command
+    return "".join(out)
+
+
 def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
                 seed=()):
     """True when COMMAND runs a hook-bypassing git statement (RM-698): the
@@ -5992,7 +6048,15 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     S144-Q-269: SEED (a tuple of a walk's variable items, _seed) starts
     each reading's variables; only a statement body's walk passes one
     (_seeded_bodies_bypass), since a substitution runs in the same shell.
-    A launcher script is still walked with none."""
+    A launcher script is still walked with none.
+
+    S144-Q-284: at DEPTH 0 with no SEED (the whole command, never a
+    launcher script or a statement body) the walk reads COMMAND with its
+    `#` comments removed (_comment_free); a command without one is read
+    as it was. A count REMOVAL, under the s144 queue cycle 396 ruling
+    (scoped, only where the shell provably runs nothing)."""
+    if depth == 0 and not seed:
+        command = _comment_free(command)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
 
@@ -6826,8 +6890,13 @@ def _bypass_targets(command, cwd):
     bash quote and blank escapes written as quote pairs (_escape_reading;
     _BASH_ESCAPES recording: the answer before S144-Q-288 exactly), then
     each target the walk with it places that it does not name yet: `bash
-    -c 'bash -c '\\''git -C <rc> commit -n'\\'''`."""
-    return _memo_scope(_bypass_targets_escapes, command, cwd)
+    -c 'bash -c '\\''git -C <rc> commit -n'\\'''`.
+
+    S144-Q-284: before every layer, COMMAND is read with its `#` comments
+    removed (_comment_free), as _has_bypass reads it, so a git word only a
+    comment names is placed nowhere (`echo a # git -C <rc> commit -n` ->
+    []); a command without one keeps its answer exactly."""
+    return _memo_scope(_bypass_targets_escapes, _comment_free(command), cwd)
 
 
 def _bypass_targets_escapes(command, cwd):

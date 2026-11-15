@@ -75,9 +75,11 @@ EXACT = [
     # The subshell's cd never moves the statements after its close.
     ("echo $(a; b) $(cd ../rc; git status) && git commit -n", ["caller"]),
     ("echo $(a; b) $(cd ../rc; true); git commit -n", ["caller"]),
-    # A comment after the first close hides the second opener.
-    ("echo $(a; b) x # $(cd ../rc; git commit -n)", ["caller"]),
-    ("echo $(a; b) #$(cd ../rc; git commit -n)", ["caller"]),
+    # A comment after the first close hides the second opener, and
+    # (S144-Q-284) its git word is placed nowhere (it was ["caller"], an
+    # over-count: bash runs no commit here).
+    ("echo $(a; b) x # $(cd ../rc; git commit -n)", []),
+    ("echo $(a; b) #$(cd ../rc; git commit -n)", []),
     # The second opener in double quotes still runs; the quotes mask its
     # breaks, so it is closed in its piece and the argument reader reads it.
     ('echo $(a; b) "$(cd ../rc; git commit -n)"', ["rc"]),
