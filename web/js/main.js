@@ -3555,8 +3555,15 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       // HOME round-2 (M4): compact 3-part meta - mode, short "14m"
       // duration, CS rate. The dropped detail (time-of-day, total CS)
       // moves onto the card title (hover) below.
-      const dur = m.duration_s
-        ? `${Math.floor(m.duration_s / 60)}m`
+      // S144-U-464: the length, CS total and CS rate are read only when each
+      // is an honest number (dashboard/builders_home.py writes int / int /
+      // float). A string rate threw here; "900" painted "15m"; a 0 rate
+      // beside a real total painted a made-up "0.0/min" (0 = not recorded).
+      // Guard: tests/snapshot_panels/test_home_recent_card_numbers_honest.py.
+      const durS = m.duration_s;
+      const dur = (typeof durS === "number" && Number.isFinite(durS)
+                   && durS > 0)
+        ? `${Math.floor(durS / 60)}m`
         : "";
       // S144-U-463: the timestamp is honest text or nothing; a number,
       // list or object threw here and skipped the rest of the Home render.
@@ -3570,16 +3577,18 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       const modeLabel = [_textOf(m.mode), _textOf(m.mode_subtype)]
         .filter(Boolean).join(" ");
       // CS rate chip - DB already carries cs + cs_per_min per match.
-      const csChip = (m.cs != null && m.cs > 0)
-        ? `${(m.cs_per_min || 0).toFixed(1)}/min`
+      const csN = (Number.isInteger(m.cs) && m.cs > 0) ? m.cs : 0;
+      const rate = m.cs_per_min;
+      const csChip = (csN && typeof rate === "number"
+                      && Number.isFinite(rate) && rate > 0)
+        ? `${rate.toFixed(1)}/min`
         : "";
       const metaParts = [modeLabel, dur, csChip].filter(Boolean).join(" · ");
       // Full meta string (adds time-of-day + total CS) rides the card
       // tooltip so the compact row loses no information.
       const fullMeta = [modeLabel, tsShort, dur,
-        (m.cs != null && m.cs > 0)
-          ? `${m.cs} CS · ${(m.cs_per_min || 0).toFixed(1)}/min`
-          : ""].filter(Boolean).join(" · ");
+        csN ? [`${csN} CS`, csChip].filter(Boolean).join(" \u00b7 ") : ""]
+        .filter(Boolean).join(" \u00b7 ");
       card.title = fullMeta;
 
       const stripe = document.createElement("div");
