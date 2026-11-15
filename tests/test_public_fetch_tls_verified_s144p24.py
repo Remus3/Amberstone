@@ -40,8 +40,12 @@ _NOVERIFY_ALLOWED = {
 }
 
 
-class _Stop(Exception):
-    """Raised by the fake urlopen once it has recorded the context."""
+class _Stop(OSError):
+    """Raised by the fake urlopen once it has recorded the context.
+
+    An OSError, the class a refused network call really raises: the TFT meta
+    fetch now catches only the expected fetch errors and lets any other
+    exception raise (S144-T-2004)."""
 
 
 def _assert_verified(ctx) -> None:

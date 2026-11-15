@@ -249,8 +249,13 @@ def test_a_refused_url_does_not_stop_the_next_one(net, origin, configure, capsys
 
 
 def test_the_script_opens_through_the_consent_opener():
-    """Source pin: both loops open through open_consented, no urlopen is left."""
+    """Source pin: both loops open through open_consented, no urlopen is left.
+
+    S144-T-1997..2006: both loops now share one opener call in _fetch_json
+    (scheme check, bounded read, strict parse), so the pin is one
+    open_consented call reached by both loops."""
     assert FM.open_consented is wiki_consent.open_consented
     src = _SRC.read_text(encoding="utf-8")
     assert "urlopen" not in src
-    assert src.count("open_consented(") == 2
+    assert src.count("open_consented(") == 1
+    assert src.count("= _fetch_json(req, timeout=") == 2
