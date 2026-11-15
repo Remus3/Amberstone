@@ -4462,6 +4462,144 @@ def _argument_bodies(statement):
     return bodies
 
 
+# S144-Q-280: whether _statement_bodies and _hit_bodies add the body of each
+# PowerShell argument-mode group in a statement's words (_ps_argument_bodies).
+# True adds them; False never (the walk before S144-Q-280); while
+# _bypass_targets computes the answer before S144-Q-280 it holds a list
+# instead: none is added, and "group" is appended when one would have been,
+# so the walk with them runs only for a command that has one.
+_PS_ARG_GROUPS = contextvars.ContextVar("stop_claim_gate_ps_arg_groups",
+                                        default=True)
+
+
+# S144-Q-280: the first words whose statement _ps_argument_groups does not
+# read: a bash `case` pattern (`case x in (a)`), a `for` / `select` list and
+# a function head are no command's argument groups (decided; PowerShell
+# rejects `for x in (..)` and a `function f (..)` with no body).
+_PS_ARG_GROUP_SKIP = frozenset(
+    ("case", "for", "select", "function", "filter", "workflow"))
+
+
+def _ps_argument_groups(statement):
+    """S144-Q-280: the body of each `( ... )` / `@( ... )` that opens an
+    argument word of STATEMENT (raw text), in order, each once. PowerShell
+    runs such a group before the command (`echo (git commit -n)`,
+    `Write-Output @(git commit -n)`); bash rejects a bare one, and runs one
+    after `time` / `coproc`. The statement is read behind a bash keyword
+    head and behind a PowerShell brace head (`if ($x) { echo (..) }`), and
+    only when what follows opens with a command name (_ps_pipeline_mode
+    "command"): a leading group is the walk's subshell or an expression,
+    and a statement whose first word is in _PS_ARG_GROUP_SKIP is not read.
+
+    A group is read only at a WORD START (after a space or tab that is not
+    escaped), so a `(`
+    glued to the word before it is not: a bash array value (`a=(..)`,
+    `declare -a a=(..)`, `arr+=(..)`) is data, as bash keeps it (decided,
+    S144-Q-280). Every other group or block (`$( )`, `<( )`, `x(..)`,
+    `{ .. }`) is skipped whole: a substitution body is read when it is
+    walked (S144-Q-274), and a block is a value or a definition. A
+    single-quoted or double-quoted span is data, a backslash or backtick
+    escapes the next character, an unquoted `#` that opens a word starts
+    a comment. An unmatched `)` or `}`, escaped or not, ends the scan (the
+    S144-Q-170 / S144-Q-174 twins stay data), and so does an empty `( )`
+    (a bash function head `f () (..)`, a PowerShell parse error). A `( ... )` that does not close is a parse error and is not
+    read; an unclosed `@( ... )` (it holds statements, so a `;` inside it
+    splits the statement) runs to the end of STATEMENT. The cost of the
+    word-start rule is a PowerShell miss: a glued member or array paren
+    (`a.b(..)`, `a,(..)`) and a group inside a scriptblock argument
+    (`Invoke-Command { (..) }`) stay unread, and so does a group after an
+    escaped close (`echo `} (..)`). Reverses if: a PowerShell
+    transcript shows one of those shapes bypassing a hook in RC."""
+    bodies = []
+    text = statement.strip()
+    rests = []
+    for head in (_SH_KEYWORD_HEAD_TEXT, _PS_BRACE_HEAD_TEXT):
+        rest = head.sub("", text, count=1)
+        first = rest.split(None, 1)[0].lower() if rest.strip() else ""
+        if (rest not in rests and first not in _PS_ARG_GROUP_SKIP
+                and _ps_pipeline_mode(rest, 0) == "command"):
+            rests.append(rest)
+    for rest in rests:
+        for body in _ps_argument_group_scan(rest):
+            if body.strip() and body not in bodies:
+                bodies.append(body)
+    return bodies
+
+
+def _ps_argument_group_scan(text):
+    """The scan of _ps_argument_groups over TEXT (a statement from its
+    command word on): each word-start group body, in order."""
+    bodies = []
+    i, n, quoted, escaped = 0, len(text), False, -1
+    while i < n:
+        char = text[i]
+        if char in "`\\":
+            if not quoted and text[i + 1:i + 2] in (")", "}"):
+                break  # an escaped close is a twin's close too (below)
+            i += 2
+            escaped = i  # the character before I is escaped
+            continue
+        if quoted:
+            if char == '"':
+                quoted = False
+            i += 1
+            continue
+        if char == '"':
+            quoted = True
+        elif char == "'":
+            end = text.find("'", i + 1)
+            if end < 0:
+                break
+            i = end + 1
+            continue
+        elif char == "#" and (i == 0 or text[i - 1] in " \t"):
+            break
+        elif char in ")}":
+            # An unmatched close ends the group or block an earlier piece or
+            # a head opened (`(a) (b)`, `$x = { a; b } until (..)`): what
+            # follows it is no argument of this command, and the S144-Q-170 /
+            # S144-Q-174 twins (`b } until (..)`, `b `} until (..)`) stay data.
+            break
+        elif char in "({@":
+            at = char == "@"
+            if at and not text.startswith("(", i + 1):
+                i += 1
+                continue
+            word = (i > 0 and text[i - 1] in " \t" and escaped != i
+                    and char != "{")
+            start = i + (2 if at else 1)
+            end = _ps_group(text, start, "}" if char == "{" else ")", [], 1)
+            if (char == "(" and end is not None and not text[start:end - 1].strip()
+                    and text[i - 1:i] not in ("$", "<", ">")):
+                # an empty `( )`: a bash function head (`f () (..)`), a
+                # PowerShell parse error
+                break
+            if word and (end is not None or at):
+                bodies.append(text[start:] if end is None
+                              else text[start:end - 1])
+            if end is None:
+                break
+            i = end
+            continue
+        i += 1
+    return bodies
+
+
+def _ps_argument_bodies(statement):
+    """S144-Q-280: _ps_argument_groups(STATEMENT) as _PS_ARG_GROUPS says:
+    all of them (True), none (False), or none while recording "group" in
+    its list when there is one."""
+    mode = _PS_ARG_GROUPS.get()
+    if mode is False:
+        return []
+    found = _ps_argument_groups(statement)
+    if isinstance(mode, list):
+        if found:
+            mode.append("group")
+        return []
+    return found
+
+
 # S144-Q-283 (a): whether the walks (_has_bypass_walk, _placed_reading; EXTRA
 # only) also walk each substitution a statement piece opens and a statement
 # break splits (_split_bodies). True walks them; False never (the walks
@@ -5493,7 +5631,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     aware = _SUB_AWARE.get()
     split = _SPLIT_SUBS.get()
     resume = _SPLIT_RESUME.get()
+    group = _PS_ARG_GROUPS.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           group if isinstance(group, bool) else "recording",
            aware if isinstance(aware, bool) else "recording",
            split if isinstance(split, bool) else "recording", _IN_SPLIT.get(),
            resume if isinstance(resume, bool) else "recording",
@@ -5843,7 +5983,9 @@ def _statement_bodies(statement):
     order. S144-Q-270: after them (also only with _CUT_BODIES on), each
     later prefix assignment's (_later_bodies). S144-Q-274: last (with
     _CUT_BODIES on or off, as _ARG_SUBS says), each argument
-    substitution's (_argument_bodies).
+    substitution's (_argument_bodies). S144-Q-280: after them (as
+    _PS_ARG_GROUPS says), each PowerShell argument group's
+    (_ps_argument_bodies).
 
     S144-Q-278 (decided, kept): the UNCUT body of a substitution that
     closes before the statement ends (`r=$(echo $F) git status` reads
@@ -5866,7 +6008,8 @@ def _statement_bodies(statement):
     cuts = (_assignment_cut_commands(statement) + _later_bodies(statement)
             if _CUT_BODIES.get() else [])
     seen = set(bodies)
-    for body in subs + pipes + cuts + _argument_bodies(statement):
+    for body in (subs + pipes + cuts + _argument_bodies(statement)
+                 + _ps_argument_bodies(statement)):
         if body not in seen:
             seen.add(body)
             bodies.append(body)
@@ -5927,8 +6070,10 @@ def _hit_bodies(statement):
     subs, pipes = _ps_condition_scan(statement)
     # S144-Q-270: then each later prefix assignment's (_later_bodies).
     # S144-Q-274: then each argument substitution's (_argument_bodies).
-    for body in subs + pipes + _later_bodies(statement) + _argument_bodies(
-            statement):
+    # S144-Q-280: then each PowerShell argument group's (_ps_argument_bodies).
+    for body in (subs + pipes + _later_bodies(statement)
+                 + _argument_bodies(statement)
+                 + _ps_argument_bodies(statement)):
         if body not in bodies:
             bodies.append(body)
     return bodies
@@ -6225,8 +6370,34 @@ def _bypass_targets(command, cwd):
     resumed in a piece that starts inside a split body (_SPLIT_RESUME
     recording: the answer before S144-Q-283 (c) exactly, then each target
     the split walk with it places that it does not name yet: `echo $(a; b)
-    $(cd <rc>; git commit -n)`)."""
-    return _memo_scope(_bypass_targets_resume, command, cwd)
+    $(cd <rc>; git commit -n)`).
+
+    S144-Q-280: the same one layer further out for a PowerShell argument
+    group (_PS_ARG_GROUPS recording: the answer before S144-Q-280 exactly,
+    then each target the walk with them places that it does not name yet:
+    `echo (git -C <rc> commit -n)`)."""
+    return _memo_scope(_bypass_targets_groups, command, cwd)
+
+
+def _bypass_targets_groups(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-280 there)."""
+    if _PS_ARG_GROUPS.get() is not True:
+        return _bypass_targets_resume(command, cwd)
+    seen = []
+    token = _PS_ARG_GROUPS.set(seen)
+    try:
+        base = _bypass_targets_resume(command, cwd)
+    finally:
+        _PS_ARG_GROUPS.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_resume(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_resume(command, cwd):
