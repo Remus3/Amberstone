@@ -23,8 +23,12 @@ import { teamItemValueDiff } from '../lib/item_value.js';
 // STATS groups (web/css/panels/map_state.css). S144-U-254: the match-phase
 // strip and its marker that this also drove are retired - they sat in the
 // #minimap panel, which renders in no view (S144-U-246).
+// S144-T-1958: a non-finite game time (NaN, +/-Infinity) leaves the phase
+// as it was instead of stamping "late", and _fmtMMSS prints the "-" no-data
+// sentinel instead of "NaN:NaN" / "Infinity:NaN" in the header clock.
 let _lastPhase = null;
 function _applyGamePhase(gtS) {
+  if (!Number.isFinite(gtS)) return;
   const phase = gtS < 900 ? "early" : gtS < 1500 ? "mid" : "late";
   if (phase !== _lastPhase) {
     _lastPhase = phase;
@@ -32,22 +36,25 @@ function _applyGamePhase(gtS) {
   }
 }
 function _fmtMMSS(s) {
+  if (typeof s !== "number" || !Number.isFinite(s)) return "-";
   s = Math.max(0, Math.round(s));
   const m = Math.floor(s / 60), ss = s % 60;
   return `${m}:${ss.toString().padStart(2, "0")}`;
 }
 // Tick every second - pull current cd from state.spellCds and update
-// each header self-spell cell's display.
+// each header self-spell cell's display. S144-T-1961: a cell that comes
+// off cooldown drops its " - Ns" title suffix too.
 function _tickSpellCooldowns() {
   if (document.hidden) return;
   document.querySelectorAll(".self-spell[data-cd-key]").forEach(cell => {
     const key = cell.dataset.cdKey;
     const rem = _currentSpellCd(key);
     const label = cell.querySelector(".cd-label");
+    const baseTitle = String(cell.title || "").split(" - ")[0];
     if (rem > 0) {
       cell.classList.add("on-cd");
-      if (label) label.textContent = rem >= 60 ? Math.round(rem/60) + "m" : rem;
-      cell.title = (cell.title.split(" - ")[0]) + ` - ${rem}s`;
+      if (label) label.textContent = rem >= 60 ? Math.round(rem / 60) + "m" : String(rem);
+      cell.title = baseTitle + ` - ${rem}s`;
     } else {
       // If the cell was on cooldown last tick, briefly flash "ready".
       if (cell.classList.contains("on-cd")) {
@@ -56,6 +63,7 @@ function _tickSpellCooldowns() {
       }
       cell.classList.remove("on-cd");
       if (label) label.textContent = "";
+      if (cell.title !== baseTitle) cell.title = baseTitle;
     }
   });
 }
@@ -73,27 +81,32 @@ setInterval(_tickSpellCooldowns, 1000);
 //   contribution = (1 - d^2)^2   when d < R,   else 0
 // Same-team champs in proximity stack (sum); the opposing team subtracts.
 // Re-runs on every state envelope.
+// S144-T-1962: a tunable is taken only when it is a finite number in range
+// (radius > 0, deadband and baseline >= 0); zoi-R=0 divided by zero, a
+// negative deadband inverted the pill and "Infinity" parsed as a number.
 const ZOI = (() => {
   const q = new URLSearchParams(location.search);
-  const pf = (k, d) => {
+  const pf = (k, d, minExclusive) => {
     const v = parseFloat(q.get(k));
-    return isNaN(v) ? d : v;
+    if (!Number.isFinite(v)) return d;
+    return (minExclusive ? v > 0 : v >= 0) ? v : d;
   };
   return {
     // Each champion influences within ~0.35 of map width. Tunable.
-    radius: pf("zoi-R", 0.32),
+    radius: pf("zoi-R", 0.32, true),
     // Deadband around net=0 reads as the DMZ on the zone pill.
-    deadband: pf("zoi-DB", 0.10),
+    deadband: pf("zoi-DB", 0.10, false),
     // Baseline diagonal bias - top-left to bottom-right split (SR map).
     // Blue base is bot-left, red base is top-right. Champion pressure
     // warps this default. Keep weak so ganks + split-push still read.
-    baselineStrength: pf("zoi-BL", 0.55),
+    baselineStrength: pf("zoi-BL", 0.55, false),
   };
 })();
 // Phase-aware radius - early game champs are lane-contained, late game
 // they rotate freely. Called with game_time_s from the state envelope.
+// S144-T-1958: a non-finite clock takes the default radius, not the 30-min one.
 function _zoiRadius(gtS) {
-  if (typeof gtS !== "number") return ZOI.radius;
+  if (!Number.isFinite(gtS)) return ZOI.radius;
   if (gtS < 600)  return 0.22;   // <10:00 - tight lanes
   if (gtS < 1200) return 0.28;   // 10-20 - grouping phase
   if (gtS < 1800) return 0.34;   // 20-30 - rotations
@@ -132,31 +145,56 @@ function _clearZone() {
 // the never-rendered minimap canvas stack this used to draw into;
 // S144-U-289 renamed it from its canvas-era name to what it still does.
 // Guard: tests/snapshot_panels/test_minimap_canvas_stack_retired.py.
+function _isPlainObj(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+// S144-T-1960: a position is usable only with finite numeric x and y. A
+// Live Client role string ("MIDDLE"), a non-finite or string coordinate
+// became NaN pressure and painted a confident "DMZ" call.
+function _isPos(v) {
+  return _isPlainObj(v)
+    && typeof v.x === "number" && Number.isFinite(v.x)
+    && typeof v.y === "number" && Number.isFinite(v.y);
+}
+// S144-T-1959: my_team arrives as the Live Client team name ("ORDER" /
+// "CHAOS", measured in data/aram_coaching_data.json) as well as "blue" /
+// "red". Only "red" flipped the baseline, so a CHAOS player in their own
+// base read "DEEP ENEMY"; a non-string value threw. Anything else is blue,
+// the previous default.
+function _teamSide(t) {
+  const s = typeof t === "string" ? t.trim().toLowerCase() : "";
+  return (s === "red" || s === "chaos") ? "red" : "blue";
+}
+function _deadSet(respawns) {
+  if (!_isPlainObj(respawns)) return new Set();
+  return new Set(Object.entries(respawns)
+    .filter(([, s]) => typeof s === "number" && s > 0)
+    .map(([n]) => n));
+}
+function _livePositions(map, dead) {
+  if (!_isPlainObj(map)) return {};
+  return Object.fromEntries(
+    Object.entries(map).filter(([n, v]) => !dead.has(n) && _isPos(v)));
+}
+
 function renderZonePill(p) {
-  if (!p.positions || (!p.positions.allies && !p.positions.enemies)) {
+  const pos = _isPlainObj(p) ? p.positions : null;
+  if (!_isPlainObj(pos) || (!pos.allies && !pos.enemies)) {
     _clearZone();
     return;
   }
-  const myTeam = (p.my_team || "blue").toLowerCase();
+  const myTeam = _teamSide(p.my_team);
   document.body.dataset.myteam = myTeam;
 
   // Drop positions for dead champions - they're not exerting pressure.
   // *_respawns keys -> remaining seconds; >0 = dead, skip contribution.
-  const deadE = new Set(Object.entries(p.enemy_respawns || {})
-      .filter(([, s]) => typeof s === "number" && s > 0)
-      .map(([n]) => n));
-  const deadA = new Set(Object.entries(p.ally_respawns || {})
-      .filter(([, s]) => typeof s === "number" && s > 0)
-      .map(([n]) => n));
-  const allies = Object.fromEntries(
-    Object.entries(p.positions.allies || {}).filter(([n]) => !deadA.has(n)));
-  const enemies = Object.fromEntries(
-    Object.entries(p.positions.enemies || {}).filter(([n]) => !deadE.has(n)));
+  const allies = _livePositions(pos.allies, _deadSet(p.ally_respawns));
+  const enemies = _livePositions(pos.enemies, _deadSet(p.enemy_respawns));
 
   const selfKey = _champKey(p.champion);
   let selfPos = null;
   for (const name of Object.keys(allies)) {
-    if (allies[name] && _champKey(name) === selfKey) selfPos = allies[name];
+    if (_champKey(name) === selfKey) selfPos = allies[name];
   }
   _updateZone(p, allies, enemies, myTeam, selfKey, selfPos);
 }
@@ -263,7 +301,10 @@ function renderItemValueDiff(p) {
 }
 
 function renderMinimap(p) {
-  if (typeof p.game_time_s === "number") _applyGamePhase(p.game_time_s);
+  // S144-T-1957: a junk envelope is skipped instead of throwing out of the
+  // caller's envelope dispatch (main.js runs the Active Match feed after it).
+  if (!p || typeof p !== "object") return;
+  _applyGamePhase(p.game_time_s);
   // S144-U-262: the Dragon / Baron / Herald rows of this panel, their 1 s
   // countdown tick and the per-envelope raw-text writes that fed it are
   // retired: the panel renders in no view (S144-U-246), so the tick
@@ -300,29 +341,52 @@ function renderMinimap(p) {
 function _spellKey(champ, spell) {
   return (champ || "") + "|" + (spell || "");
 }
+// A timer above an hour is junk (summoner spells top out at minutes); it is
+// capped so the label never reads "16666667m".
+const MAX_SPELL_CD_S = 3600;
+// S144-T-1956: a non-finite or negative timer reads as ready (0). NaN was
+// stored as is and then never replaced (NaN never compares > 2), so the
+// cell read ready for the page's life; Infinity painted "Infinitym".
+function _cleanCd(v) {
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return 0;
+  return Math.min(v, MAX_SPELL_CD_S);
+}
+function _ownRecord(key) {
+  const cds = state.spellCds;
+  if (!cds || typeof key !== "string"
+      || !Object.prototype.hasOwnProperty.call(cds, key)) return null;
+  const rec = cds[key];
+  return _isPlainObj(rec) ? rec : null;
+}
 function _snapshotSpells(spellsMap) {
   // Merge fresh spell cooldowns from the state payload.
   // Only overwrite when the incoming timer is meaningfully different
-  // to avoid resetting a smooth tick on every 3s re-emit.
+  // (more than 2 s off the current decayed value) to avoid resetting a
+  // smooth tick on every 3s re-emit. S144-T-1955: the gate compared the
+  // stored record with ITSELF, so a fresh cooldown that arrived within 2 s
+  // of the last anchor was dropped and the cell read ready.
+  // S144-T-1957: a junk shape (non-object map, non-array slot list, null
+  // or non-object slot, blank or non-string spell) is skipped, not thrown.
+  if (!_isPlainObj(spellsMap) || !_isPlainObj(state.spellCds)) return;
   const now = Date.now();
-  for (const champ of Object.keys(spellsMap || {})) {
-    const slots = spellsMap[champ] || [];
-    slots.forEach(s => {
-      if (typeof s !== "object" || !s.spell) return;
+  for (const champ of Object.keys(spellsMap)) {
+    const slots = spellsMap[champ];
+    if (!Array.isArray(slots)) continue;
+    for (const s of slots) {
+      if (!_isPlainObj(s) || typeof s.spell !== "string" || !s.spell.trim()) continue;
       const key = _spellKey(champ, s.spell);
-      const incoming = typeof s.cd_remaining_s === "number" ? s.cd_remaining_s : 0;
-      const prev = state.spellCds[key];
-      if (!prev || Math.abs(prev.remaining - _currentSpellCd(key)) > 2) {
+      const incoming = _cleanCd(s.cd_remaining_s);
+      if (!_ownRecord(key) || Math.abs(incoming - _currentSpellCd(key)) > 2) {
         state.spellCds[key] = { remaining: incoming, anchor: now };
       }
-    });
+    }
   }
 }
 function _currentSpellCd(key) {
-  const rec = state.spellCds[key];
-  if (!rec) return 0;
+  const rec = _ownRecord(key);
+  if (!rec || !Number.isFinite(rec.remaining) || !Number.isFinite(rec.anchor)) return 0;
   const elapsed = (Date.now() - rec.anchor) / 1000;
-  return Math.max(0, Math.round(rec.remaining - elapsed));
+  return Math.max(0, Math.round(Math.min(rec.remaining, MAX_SPELL_CD_S) - elapsed));
 }
 
 
