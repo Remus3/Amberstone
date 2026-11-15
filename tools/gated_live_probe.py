@@ -35,9 +35,17 @@ USAGE
     python tools/gated_live_probe.py --json      # machine-readable JSON
     python tools/gated_live_probe.py --base URL  # non-default dashboard base
 
-Fail-soft: any probe that cannot reach its endpoint yields a null section and a
-noted reason, never an exception. Non-zero exit means "could not reach RC", which
-is itself a useful answer (RC down, or no game host).
+Fail-soft: any probe that cannot reach its endpoint, or gets a body of the
+wrong shape, yields a null section and a noted reason, never an exception.
+Non-zero exit means "could not read RC's state" (RC down, no game host, or a
+/api/state body that is not a JSON object), which is itself a useful answer.
+Exit 2 is argparse refusing a --base / --relay that is not an http(s) URL.
+
+The vision-relay token is sent ONLY to the --relay base, never to --base: the
+dashboard's /api/state needs no token, and --base may name another host
+(s144 true-audit, S144-T-1810). Every body is read with a byte cap and every
+nested payload is scanned to a bounded depth, so a hostile or broken endpoint
+yields a noted error rather than unbounded memory or a RecursionError.
 """
 from __future__ import annotations
 
@@ -45,6 +53,7 @@ import argparse
 import json
 import ssl
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -92,6 +101,15 @@ def _relay_token() -> str:
         return ""
 _TIMEOUT = 3.0
 
+# Byte cap on every response body. A real /latest-frame JSON envelope is a few
+# hundred KB (243396 bytes measured 2026-08-02); /api/state is far smaller.
+_MAX_BYTES = 32 * 1024 * 1024
+
+# Depth cap for the serving-surface key scan. Real /api/state keys of interest
+# sit within a handful of levels; this only stops a pathological payload from
+# raising RecursionError (measured: depth 2000 raised on the old scan).
+_MAX_SCAN_DEPTH = 32
+
 # The dashboard cert is mkcert self-signed; skip verification like every other
 # local RC probe (rc_facts.py, live_flip_watcher.py).
 _SSL = ssl.create_default_context()
@@ -119,13 +137,30 @@ def _request(url: str, token: str | None) -> urllib.request.Request:
     return urllib.request.Request(url, headers=headers)
 
 
-def _get_json(url: str, token: str | None = _SENTINEL) -> tuple[dict | None, str | None]:
+class _BodyTooLarge(ValueError):
+    """A response body exceeded ``_MAX_BYTES``."""
+
+
+def _read_capped(url: str, token: str | None) -> bytes:
+    """GET ``url`` and return its body, refusing one over ``_MAX_BYTES``."""
+    with urllib.request.urlopen(_request(url, token), timeout=_TIMEOUT,
+                                context=_SSL) as r:
+        body = r.read(_MAX_BYTES + 1)
+    if len(body) > _MAX_BYTES:
+        raise _BodyTooLarge(f"body over {_MAX_BYTES} bytes")
+    return body
+
+
+def _get_json(url: str, token: str | None = _SENTINEL) -> tuple[object, str | None]:
+    """Parsed JSON body (any JSON type; callers check the shape) or a noted error.
+
+    The default token is the vision-relay one, so a caller reaching the
+    DASHBOARD must pass ``token=None`` explicitly (S144-T-1810).
+    """
     if token is _SENTINEL:
         token = _relay_token()
     try:
-        with urllib.request.urlopen(_request(url, token), timeout=_TIMEOUT,
-                                    context=_SSL) as r:
-            return json.loads(r.read().decode("utf-8")), None
+        return json.loads(_read_capped(url, token).decode("utf-8")), None
     except Exception as exc:  # noqa: BLE001 - fail-soft probe
         return None, f"{type(exc).__name__}: {exc}"
 
@@ -134,9 +169,7 @@ def _get_nbytes(url: str, token: str | None = _SENTINEL) -> tuple[int | None, st
     if token is _SENTINEL:
         token = _relay_token()
     try:
-        with urllib.request.urlopen(_request(url, token), timeout=_TIMEOUT,
-                                    context=_SSL) as r:
-            return len(r.read()), None
+        return len(_read_capped(url, token)), None
     except Exception as exc:  # noqa: BLE001 - fail-soft probe
         return None, f"{type(exc).__name__}: {exc}"
 
@@ -149,17 +182,24 @@ def _is_cc_key(key: str) -> bool:
     return k == "cc" or k.startswith("cc_") or k.endswith("_cc") or "_cc_" in k
 
 
-def _scan_keys(obj: object, pred, path: str = "") -> list[str]:
+def _scan_keys(obj: object, pred, path: str = "", _depth: int = 0) -> list[str]:
+    """Paths of every dict key matching ``pred``; lists are sampled (first 3).
+
+    Stops descending past ``_MAX_SCAN_DEPTH`` so a pathological payload cannot
+    raise RecursionError (S144-T-1812).
+    """
     hits: list[str] = []
+    if _depth > _MAX_SCAN_DEPTH:
+        return hits
     if isinstance(obj, dict):
         for k, v in obj.items():
             p = f"{path}/{k}"
             if pred(k):
                 hits.append(p)
-            hits.extend(_scan_keys(v, pred, p))
+            hits.extend(_scan_keys(v, pred, p, _depth + 1))
     elif isinstance(obj, list):
         for i, v in enumerate(obj[:3]):
-            hits.extend(_scan_keys(v, pred, f"{path}[{i}]"))
+            hits.extend(_scan_keys(v, pred, f"{path}[{i}]", _depth + 1))
     return hits
 
 
@@ -168,10 +208,34 @@ def _is_adapt_key(key: str) -> bool:
     return k.startswith(("st_", "st-")) or "adapt" in k
 
 
+def _json_kind(value: object) -> str:
+    """JSON type name of a parsed value (bool before int: bool is an int)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    return "object" if isinstance(value, dict) else type(value).__name__
+
+
 def collect(dash_base: str, relay_base: str) -> dict:
-    state, state_err = _get_json(f"{dash_base}/api/state")
+    dash_base = dash_base.rstrip("/")
+    relay_base = relay_base.rstrip("/")
+    # The dashboard gets NO token: the relay secret is for --relay only.
+    state, state_err = _get_json(f"{dash_base}/api/state", token=None)
+    if state_err is None and not isinstance(state, dict):
+        state_err = f"/api/state body is not a JSON object (got JSON {_json_kind(state)})"
+        state = None
     frame_bytes, frame_err = _get_nbytes(f"{relay_base}/latest-frame")
     relay, relay_err = _get_json(f"{relay_base}/latest-liveclient")
+    # vision_server/_http.py serves /latest-liveclient as 404 unless the
+    # snapshot carries `data`, so a 200 without it is not a present relay.
+    relay_present = isinstance(relay, dict) and bool(relay.get("data"))
 
     out: dict = {
         "reachable": state is not None,
@@ -180,7 +244,7 @@ def collect(dash_base: str, relay_base: str) -> dict:
             "frame_bytes": frame_bytes,
             "frame_error": frame_err,
             "frame_dead": (frame_bytes == 0) or (frame_bytes is None),
-            "relay_present": relay is not None,
+            "relay_present": relay_present,
             "relay_error": relay_err,
         },
     }
@@ -188,11 +252,14 @@ def collect(dash_base: str, relay_base: str) -> dict:
         out["in_game"] = False
         return out
 
-    lc = state.get("liveclient") or {}
-    coach = state.get("coach") or {}
+    lc = state.get("liveclient")
+    lc = lc if isinstance(lc, dict) else {}
+    coach = state.get("coach")
+    coach = coach if isinstance(coach, dict) else {}
     mode_key = state.get("mode_key")
-    lc_nonempty = isinstance(lc, dict) and len(lc) > 0
-    in_game = mode_key in _IN_GAME_MODES and lc_nonempty
+    # isinstance first: a list / dict mode_key is unhashable for the set test.
+    in_game = isinstance(mode_key, str) and mode_key in _IN_GAME_MODES and len(lc) > 0
+    dots = state.get("minimap_dots")
 
     immediate = str(coach.get("immediate") or "")
     # degraded-mode string is friendly by design (Error Handling rule); never a
@@ -224,7 +291,7 @@ def collect(dash_base: str, relay_base: str) -> dict:
                 "cc_panel_in_state": _scan_keys(state, _is_cc_key),
                 "adapt_fields_in_state": _scan_keys(state, _is_adapt_key),
             },
-            "minimap_dot_count": len(state.get("minimap_dots") or []),
+            "minimap_dot_count": len(dots) if isinstance(dots, list) else 0,
             "zoi_present": bool(state.get("zoi")),
         }
     )
@@ -268,18 +335,45 @@ def _render(facts: dict) -> str:
     return "\n".join(lines)
 
 
+def _http_base(value: str) -> str:
+    """argparse type: an http(s) URL with a host. urlopen would otherwise also
+    honour file:// (a local file read) and friends (S144-T-1814)."""
+    parts = urllib.parse.urlsplit(value)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise argparse.ArgumentTypeError(f"not an http(s) base URL: {value!r}")
+    return value.rstrip("/")
+
+
+def _emit(text: str) -> None:
+    """Print without dying on a stdout codec that cannot encode the payload.
+
+    A legacy-codepage console or pipe (cp1252) raised UnicodeEncodeError on any
+    non-encodable string RC served (S144-T-1813); backslash-escape instead.
+    """
+    enc = getattr(sys.stdout, "encoding", None) or "ascii"
+    try:
+        text.encode(enc)
+    except LookupError:
+        text = text.encode("ascii", "backslashreplace").decode("ascii")
+    except UnicodeEncodeError:
+        text = text.encode(enc, "backslashreplace").decode(enc)
+    print(text)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="one-shot live-game evidence probe for the gated-drain lane")
     ap.add_argument("--json", action="store_true", help="machine-readable JSON instead of markdown")
-    ap.add_argument("--base", default=_DASH_BASE, help="dashboard base URL (default %(default)s)")
-    ap.add_argument("--relay", default=_RELAY_BASE, help="vision relay base URL (default %(default)s)")
+    ap.add_argument("--base", default=_DASH_BASE, type=_http_base,
+                    help="dashboard base URL (default %(default)s)")
+    ap.add_argument("--relay", default=_RELAY_BASE, type=_http_base,
+                    help="vision relay base URL (default %(default)s)")
     args = ap.parse_args(argv)
 
     facts = collect(args.base, args.relay)
     if args.json:
-        print(json.dumps(facts, indent=2))
+        _emit(json.dumps(facts, indent=2))
     else:
-        print(_render(facts))
+        _emit(_render(facts))
     return 0 if facts.get("reachable") else 1
 
 

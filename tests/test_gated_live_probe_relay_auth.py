@@ -68,7 +68,7 @@ def relay():
     srv.server_close()
 
 
-def test_script_entrypoint_does_not_crash():
+def test_script_entrypoint_does_not_crash(relay):
     """The regression my package-import tests could not see.
 
     Every other test here does `from tools import gated_live_probe`, which runs
@@ -77,13 +77,19 @@ def test_script_entrypoint_does_not_crash():
     of the `core.vision_token` import raised ModuleNotFoundError and killed the
     tool, violating its own documented "never an exception" contract. Exercise
     the actual entry point as a subprocess.
+
+    Both bases point at the stub: run with the defaults this test reached the
+    LIVE :8888 dashboard and :8889 relay, the hermeticity breach the
+    collect() test below already avoids (s144 true-audit, S144-T-1817).
     """
     import subprocess
 
     root = Path(__file__).resolve().parent.parent
     r = subprocess.run(
-        [sys.executable, str(root / "tools" / "gated_live_probe.py"), "--json"],
+        [sys.executable, str(root / "tools" / "gated_live_probe.py"), "--json",
+         "--base", relay, "--relay", relay],
         capture_output=True, text=True, timeout=120, cwd=str(root),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
     assert "ModuleNotFoundError" not in r.stderr
