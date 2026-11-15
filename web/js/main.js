@@ -887,19 +887,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // Item 188: kick the Active Match mock dispatcher on view-change so
     // navigating to #active-match with ?ui_mock=1&mode=<X> renders even
     // before the next state envelope tick fires.
+    // S144-U-484: the same nine-renderer list as the envelope branch.
     if (viewId === "active-match" && _amIsMock() && _amMockUrl()) {
-      if (_amMockData) {
-        renderActiveMatch(_amMockData.coach || {}, {
-          mode: _amMockData.mode || "sr",
-          lcuPhase: _amMockData.phase || "InProgress",
-          liveclient: _amMockData.liveclient || null,
-        });
-        // HZ-D1 Phase 4: same mock envelope feeds the overlay-only DS
-        // fight-model pane (no-op unless body[data-shell="overlay"]).
-        renderOverlayDsControls(_amMockData.coach || {}, { mode: _amMockData.mode || "sr" });
-      } else {
-        _amMockLoad();
-      }
+      if (!_amMockDispatch()) _amMockLoad();
     }
     if (viewId === "session")     { _sessionFetchAndRender(); renderSessionHygiene(); renderPlaystyleLabels(); renderPatchImpact(); }
     if (viewId === "history")     { _historyWireOnce(); _historyFetchAndRender(); }
@@ -1662,39 +1652,10 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // captures stand on authored coach + liveclient + cooldowns data
     // even when the operator is between games.
     if (_amIsMock() && _amMockUrl()) {
-      if (_amMockData) {
-        renderActiveMatch(_amMockData.coach || {}, {
-          mode: _amMockData.mode || "sr",
-          lcuPhase: _amMockData.phase || "InProgress",
-          liveclient: _amMockData.liveclient || null,
-        });
-        // HZ-D1 Phase 4: overlay-only DS fight-model pane rides the
-        // same dispatch (self-gated on body[data-shell="overlay"]).
-        renderOverlayDsControls(_amMockData.coach || {}, { mode: _amMockData.mode || "sr" });
-        renderStatsPanel(_amMockData.liveclient || null, { mode: _amMockData.mode || "sr" });
-        renderMinimapRect(_amMockData.minimap_rect || null);
-        renderMinimapZoi(_amMockData.zoi || null);
-        renderObjectiveChips(_amMockData.liveclient || null);
-        // OQ16: objective gauge cluster rides the ui_mock dispatch too. The
-        // mock fixture's liveclient carries no game_time_s, so the widget
-        // honestly stays hidden there (SR-live-only by construction).
-        renderObjectiveGauges({
-          mode: _amMockData.mode || "sr",
-          liveclient: _amMockData.liveclient || null,
-        });
-        // NEXT BUY rule lines ride the ui_mock dispatch too; the widget
-        // self-hides when the mock liveclient carries no sr_items / gold.
-        renderNextBuy({ liveclient: _amMockData.liveclient || null });
-        // ARAM balance grid rides the ui_mock dispatch too, so the
-        // documented ?ui_mock=1&mode=aram#active-match audit/preview path
-        // renders it (the live branch below wires it for real games). Mode
-        // + roster come from the mock fixture; the panel self-gates on ARAM.
-        renderAramBalance(_amMockData.coach || {}, {
-          mode: _amMockData.mode || "sr",
-          liveclient: _amMockData.liveclient || null,
-        });
-      } else {
-        _amMockLoad();  // .then re-fires render on landing
+      // S144-U-484: one renderer list (_amMockDispatch) for this branch, the
+      // fixture landing re-fire and the #active-match view-change kick.
+      if (!_amMockDispatch()) {
+        _amMockLoad();  // .then re-fires the dispatch on landing
         renderActiveMatch({}, { mode: "", lcuPhase: "", liveclient: null });
       }
     } else {
@@ -4821,6 +4782,42 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   function _amMockUrl() {
     return amMockFixtureUrl(window.location.search || "");
   }
+  // S144-U-484: the ONE list of renderers the Active Match ui_mock fixture
+  // feeds. The state-envelope branch of onState, the _amMockLoad landing
+  // re-fire and the #active-match view-change kick all call it, so a widget
+  // added to the mock path cannot paint from one site and wait at another.
+  // Every renderer self-gates (shell, mode, mount, data), as on the live
+  // path. Returns false, rendering nothing, until the fixture has landed.
+  function _amMockDispatch() {
+    const d = _amMockData;
+    if (!d) return false;
+    const coach = d.coach || {};
+    const mode = d.mode || "sr";
+    const lc = d.liveclient || null;
+    renderActiveMatch(coach, {
+      mode: mode,
+      lcuPhase: d.phase || "InProgress",
+      liveclient: lc,
+    });
+    // HZ-D1 Phase 4: overlay-only DS fight-model pane (self-gated on
+    // body[data-shell="overlay"]).
+    renderOverlayDsControls(coach, { mode: mode });
+    renderStatsPanel(lc, { mode: mode });
+    // ZOI w-mmrect (item 567): the settings-driven minimap outline and its
+    // influence shading (no-op off the overlay shell / when absent).
+    renderMinimapRect(d.minimap_rect || null);
+    renderMinimapZoi(d.zoi || null);
+    renderObjectiveChips(lc);
+    // OQ16: the objective gauge cluster; it stays hidden without a
+    // game_time_s in the fixture's liveclient (SR-live-only by construction).
+    renderObjectiveGauges({ mode: mode, liveclient: lc });
+    // NEXT BUY rule lines; self-hide without sr_items / gold.
+    renderNextBuy({ liveclient: lc });
+    // ARAM balance grid, so the documented ?ui_mock=1&mode=aram#active-match
+    // audit / preview path renders it; the panel self-gates on ARAM.
+    renderAramBalance(coach, { mode: mode, liveclient: lc });
+    return true;
+  }
   function _amMockLoad() {
     if (_amMockPromise) return _amMockPromise;
     const url = _amMockUrl();
@@ -4843,26 +4840,14 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           setMode("tft");
           renderTftOverlay(_amMockTftState());  // RM-941; no-op off the overlay shell
         }
-        // Re-fire active-match render on landing so the placeholder
-        // render that fired before fetch resolved gets replaced.
+        // Re-fire the whole mock dispatch on landing so the placeholder
+        // render that fired before fetch resolved gets replaced, and every
+        // widget the envelope branch paints is up now, not at the next
+        // envelope (S144-U-484: the stats panel, objective chips / gauges,
+        // next-buy and ARAM balance used to wait about 5 s for the poll).
         if (_VIEW && _VIEW.current === "active-match" && _amMockData) {
           try {
-            renderActiveMatch(_amMockData.coach || {}, {
-              mode: _amMockData.mode || "sr",
-              lcuPhase: _amMockData.phase || "InProgress",
-              liveclient: _amMockData.liveclient || null,
-            });
-            // HZ-D1 Phase 4: keep the overlay DS pane in step with the
-            // mock landing re-fire (no-op outside the overlay shell).
-            renderOverlayDsControls(_amMockData.coach || {}, { mode: _amMockData.mode || "sr" });
-            // w-mmrect (ZOI foundation): paint the settings-driven minimap
-            // outline as soon as the fixture lands (no-op off the overlay
-            // shell / when minimap_rect is absent).
-            renderMinimapRect(_amMockData.minimap_rect || null);
-            // ZOI w-mmrect fill (item 567 slice 3): paint the influence shading
-            // as soon as the fixture lands (no-op off the overlay shell / when
-            // zoi is absent).
-            renderMinimapZoi(_amMockData.zoi || null);
+            _amMockDispatch();
           } catch (_) {}
         }
         return _amMockData;

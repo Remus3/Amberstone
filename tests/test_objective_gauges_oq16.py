@@ -152,11 +152,24 @@ class WiringTests(unittest.TestCase):
         # both sites). The summoner_cooldowns thread was dropped 2026-08-11
         # (Riot compliance - the cooldown ledger is gone).
         js = _read(MAIN_JS)
+        # S144-U-484: the ui_mock site is the one _amMockDispatch helper
+        # (shared by the envelope branch, the fixture landing and the
+        # view-change kick), so the two sites are told apart by what they
+        # read, not by their order in the file.
         self.assertEqual(js.count("renderObjectiveGauges({"), 2)
-        live = js[js.rindex("renderObjectiveGauges({"):]
-        live = live[:live.index(");")]
-        self.assertIn("state.latest.liveclient", live)
-        self.assertIn("state.mode", live)
+        calls = []
+        idx = js.find("renderObjectiveGauges({")
+        while idx >= 0:
+            calls.append(js[idx:js.index(");", idx)])
+            idx = js.find("renderObjectiveGauges({", idx + 1)
+        live = [c for c in calls if "state.latest.liveclient" in c]
+        self.assertEqual(len(live), 1, calls)
+        self.assertIn("state.mode", live[0])
+        helper = js[js.index("function _amMockDispatch()"):]
+        helper = helper[:helper.index("\n  }\n")]
+        self.assertIn("renderObjectiveGauges({ mode: mode, liveclient: lc })",
+                      helper)
+        self.assertIn("const lc = d.liveclient || null;", helper)
 
     def test_index_html_mount_is_am_grid_child(self):
         html = _read(INDEX_HTML)
