@@ -44,6 +44,8 @@ def test_hashable_non_str_name_gets_no_override(name):
 
 
 class _HashBomb(str):
+    __slots__ = ()
+
     def __hash__(self):
         raise RuntimeError("hash called")
 
@@ -53,6 +55,8 @@ class _HashBomb(str):
 
 class _Liar(str):
     """Hashes / compares as a different champion than its value."""
+
+    __slots__ = ()
 
     def __hash__(self):
         return hash("Akshan")

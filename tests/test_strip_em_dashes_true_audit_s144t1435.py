@@ -220,7 +220,7 @@ def test_symlink_is_neither_read_nor_replaced(tree, tmp_path, monkeypatch,
     outside.write_bytes(_DIRTY)
     link = root / "link.md"
     try:
-        os.symlink(outside, link)
+        link.symlink_to(outside)
     except (OSError, NotImplementedError):
         pytest.skip("symlinks not creatable here")
     try:

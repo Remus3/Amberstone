@@ -81,6 +81,8 @@ def test_matched_keys_are_canonical() -> None:
 # --- S144-T-1644: never raises, bounded name length ------------------------
 
 class _RaisingStr(str):
+    __slots__ = ()
+
     def lower(self):  # noqa: D401 - test double
         raise RuntimeError("lower")
 

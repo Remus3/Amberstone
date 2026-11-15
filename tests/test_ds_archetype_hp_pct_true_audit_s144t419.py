@@ -101,6 +101,8 @@ def test_class_spoofing_str_resolves_to_one():
 
 def test_str_subclass_strip_override_cannot_flip_the_answer():
     class Lying(str):
+        __slots__ = ()
+
         def strip(self, *args):
             return "carry"
 
@@ -110,6 +112,8 @@ def test_str_subclass_strip_override_cannot_flip_the_answer():
 
 def test_str_subclass_raising_overrides_do_not_escape():
     class Hostile(str):
+        __slots__ = ()
+
         def strip(self, *args):
             raise RuntimeError("strip")
 
@@ -125,6 +129,8 @@ def test_str_subclass_raising_overrides_do_not_escape():
 
 def test_str_subclass_hash_and_eq_overrides_are_not_consulted():
     class Weird(str):
+        __slots__ = ()
+
         def __hash__(self):
             raise RuntimeError("hash")
 

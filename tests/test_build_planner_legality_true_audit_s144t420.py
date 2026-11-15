@@ -59,6 +59,8 @@ class _RaisingStr:
 
 
 class _HostileStr(str):
+    __slots__ = ()
+
     def __str__(self):
         raise RuntimeError("hostile str subclass __str__")
 
@@ -81,6 +83,8 @@ class _HostileInt(int):
 
 
 class _HostileModeStr(str):
+    __slots__ = ()
+
     def upper(self):
         raise RuntimeError("hostile mode upper")
 

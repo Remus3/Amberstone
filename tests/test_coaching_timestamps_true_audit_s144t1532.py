@@ -196,6 +196,8 @@ def test_default_runtime_dir_is_read_at_call_time(tmp_path, monkeypatch):
 # -- S144-T-1535: str subclasses are read through the base type ------------
 
 class _RaisingLower(str):
+    __slots__ = ()
+
     def lower(self):
         raise RuntimeError("subclass lower")
 
@@ -204,6 +206,8 @@ class _RaisingLower(str):
 
 
 class _ListLower(str):
+    __slots__ = ()
+
     def lower(self):
         return ["sr"]
 

@@ -36,19 +36,15 @@ def _same(a: str, b: Path) -> bool:
 
 
 @pytest.fixture
-def logger_name(request):
+def logger_name():
     name = f"s144t1473.{uuid.uuid4().hex}"
-
-    def _cleanup():
-        lg = logging.Logger.manager.loggerDict.get(name)
-        if isinstance(lg, logging.Logger):
-            for h in list(lg.handlers):
-                lg.removeHandler(h)
-                h.close()
-        logging.Logger.manager.loggerDict.pop(name, None)
-
-    request.addfinalizer(_cleanup)
-    return name
+    yield name
+    lg = logging.Logger.manager.loggerDict.get(name)
+    if isinstance(lg, logging.Logger):
+        for h in list(lg.handlers):
+            lg.removeHandler(h)
+            h.close()
+    logging.Logger.manager.loggerDict.pop(name, None)
 
 
 def test_second_build_with_a_new_root_writes_under_the_new_root(tmp_path, logger_name):

@@ -225,6 +225,8 @@ def test_f4_non_str_dict_keys_are_dropped_not_fatal(tmp_path):
 
 def test_f4_subclass_values_are_read_by_value_not_through_overrides(tmp_path):
     class _Loud(str):
+        __slots__ = ()
+
         def __str__(self):
             return "OVERRIDDEN"
 
@@ -296,7 +298,7 @@ def test_f6_padded_match_id_is_stripped_and_dedups(tmp_path):
 
 def test_f6_str_subclass_match_id_is_written_as_plain_str(tmp_path):
     class _Id(str):
-        pass
+        __slots__ = ()
 
     rec = _log(_Id("NA1_5"), _narr(), path=tmp_path / "s.jsonl")
     assert type(rec["match_id"]) is str
