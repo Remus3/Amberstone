@@ -119,8 +119,9 @@ UNCHANGED = [
     ("if ($(git -C ../rc commit -n)) { x }", ["rc"]),
     ("git -C ../other push --no-verify", ["other"]),
     ("git -C ../rc commit -n", ["rc"]),
-    # Counted before this row and not by it (a spaced array value reads as
-    # a `( git ...` subshell head; filed as its own row).
+    # Counted before this row and not by it. A true count, not an
+    # over-count: PowerShell runs the group (S144-Q-285, closed and pinned
+    # in tests/test_stop_claim_gate_spaced_array_kept_s144q285.py).
     ("a=( git -C ../rc commit -n )", ["rc"]),
 ]
 
