@@ -6445,6 +6445,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     lead_redirect = _LEAD_REDIRECT.get()
     # S144-Q-308: a recording run must not reuse an entry a True run made.
     append = _APPEND_ASSIGN.get()
+    # S144-Q-313: likewise.
+    launcher_redirect = _LAUNCHER_REDIRECT.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            glue if isinstance(glue, bool) else "recording",
            prefix if isinstance(prefix, bool) else "recording",
@@ -6465,6 +6467,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            wrapped if isinstance(wrapped, bool) else "recording",
            assign_head, quoted_open, lead_redirect,
            append if isinstance(append, bool) else "recording",
+           launcher_redirect if isinstance(launcher_redirect, bool)
+           else "recording",
            brace if isinstance(brace, bool) else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
@@ -6543,7 +6547,9 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                             functools.partial(_held_raw, bare, variables),
                             functools.partial(_held_own, bare, variables)))
                     or any(_has_bypass(script, depth + 1, extra, late=late)
-                           for script in _launcher_scripts(expanded, extra))):
+                           for script in _statement_launcher_scripts(
+                               expanded, extra, functools.partial(
+                                   _held_own, bare, variables)))):
                 return True
             if _seeded_bodies_bypass(statement, variables, depth, extra, late):
                 return True
@@ -7008,6 +7014,90 @@ def _redirected_git_starts(expanded, owns):
     return starts
 
 
+# S144-Q-313: whether a statement's launcher scripts (_launcher_scripts)
+# are also read with its bash redirection words removed
+# (_redirected_launcher_scripts): bash drops every unquoted redirection
+# from a simple command before it runs it, so `>x bash -c 'git -C <rc>
+# commit -n'` runs the script (Git Bash, measured). True reads them; False
+# never (the walk before S144-Q-313); while _bypass_targets computes the
+# answer before S144-Q-313 it holds a list instead: none is read, and
+# "redirect" is appended when one would have been, so the walk with them
+# runs only for a command that has one. EXTRA walks only.
+_LAUNCHER_REDIRECT = contextvars.ContextVar(
+    "stop_claim_gate_launcher_redirect", default=True)
+
+
+def _own_words(statement):
+    """S144-Q-313: the (raw, own) pair of _held_own for STATEMENT read
+    with no variables: its _TOKEN words, every one its own text."""
+    raw = _TOKEN.findall(statement)
+    return raw, [True] * len(raw)
+
+
+def _redirected_launcher_scripts(words, owns, have):
+    """S144-Q-313: the scripts _launcher_scripts reads in WORDS (a
+    statement's _tokens words) once their bash redirection words are
+    removed (_without_redirects), other than those in HAVE (the scripts it
+    reads in WORDS as they are). OWNS is a zero-argument callable giving
+    WORDS' (raw, own) pair (_own_words, _held_own or _expanded_own), so a
+    quoted or escaped `'>x'` and a `>x` a variable holds stay command
+    words (Git Bash: `'>x' bash -c '...'` runs no bash).
+
+    The reading follows _redirected_git_starts: keyword heads are read
+    BEFORE the redirections are removed (`! >x bash -c '...'` and `then
+    >x bash -c '...'` run the script), and a keyword head a removed word
+    exposes ends the reading (Git Bash: `>x ! bash -c '...'` runs
+    nothing). A redirection anywhere in the command is removed (`bash >x
+    -c '...'`, `bash -c >x '...'` and `a=1 >x bash -c '...'` run the
+    script; PowerShell runs `cmd >x /c '...'` too). A command that does
+    not run its arguments stays one (`>x echo bash -c '...'` prints).
+    A here-document (`<<EOF`) is not read (_without_redirects). Reads no
+    mode contextvar."""
+    if not any("<" in word or ">" in word for word in words):
+        return []
+    pair = owns()
+    if pair is None or len(pair[0]) != len(words):
+        return []
+    raw, own = pair
+    scripts = []
+    braced = len(_keyword_readings(words)) > 1
+    for braces in (False, True) if braced else (False,):
+        keyed = _keyword_unwrapped(words, braces)
+        offset = len(words) - len(keyed)
+        keyed_raw = list(raw[offset:])
+        if keyed and keyed[0] != words[offset]:
+            # _keyword_unwrapped dropped a subshell `(` or a brace head's
+            # glued `{` from this word (as in _redirected_git_starts).
+            keyed_raw[0] = keyed_raw[0][len(words[offset]) - len(keyed[0]):]
+        reduced = _without_redirects(keyed, keyed_raw, own[offset:])
+        if reduced is None or len(reduced[0]) == len(keyed):
+            continue
+        kept = reduced[0]
+        if not kept or _keyword_unwrapped(kept, braces) != kept:
+            continue
+        for script in _launcher_scripts(kept):
+            if script not in have and script not in scripts:
+                scripts.append(script)
+    return scripts
+
+
+def _statement_launcher_scripts(words, extra, owns):
+    """_launcher_scripts(WORDS, EXTRA), then (S144-Q-313, EXTRA only, as
+    _LAUNCHER_REDIRECT says) the scripts read once WORDS' redirection
+    words are removed (_redirected_launcher_scripts; OWNS as there)."""
+    scripts = _launcher_scripts(words, extra) if words else []
+    mode = _LAUNCHER_REDIRECT.get()
+    if not extra or not words or mode is False:
+        return scripts
+    more = _redirected_launcher_scripts(words, owns, scripts)
+    if not more:
+        return scripts
+    if mode is True:
+        return scripts + more
+    mode.append("redirect")
+    return scripts
+
+
 def _wrapped_git_start(expanded, raws=None, owns=None):
     """S144-Q-275: the first index of _wrapped_git_starts(EXPANDED, RAWS,
     OWNS) that _git_bypass_at reads as a bypass, as _WRAPPED_HELD says:
@@ -7063,11 +7153,13 @@ def _held_bypass(words, expanded, held_start=None, wrapped_start=None):
 
 def _raw_words_bypass(statement, words, depth, extra, expand, late=False):
     """One statement of _has_bypass's raw walk: its own words (EXTRA), the
-    launcher scripts they name, and (EXTRA) the command an assignment runs."""
+    launcher scripts they name (S144-Q-313: also behind redirection
+    words), and (EXTRA) the command an assignment runs."""
     if extra and words and (_git_words_bypass(words, late=late)
                             or _env_split_bypass(words)):
         return True
-    for script in _launcher_scripts(words, extra) if words else ():
+    owns = functools.partial(_own_words, _bare(statement))
+    for script in _statement_launcher_scripts(words, extra, owns):
         if _has_bypass(script, depth + 1, extra, expand, late):
             return True
     bodies = _statement_bodies(statement) if extra else ()
@@ -7520,6 +7612,9 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         if not statement:
             continue
         words = _tokens(_expand(statement, variables))
+        # S144-Q-313: WORDS' (raw, own) pair, for the launcher scripts
+        # behind redirection words (_statement_launcher_scripts).
+        owns = functools.partial(_expanded_own, statement, variables)
         git_at = None  # S144-Q-272: (words, index) of a held git word hit
         only = False  # S144-Q-271: its own-words target is dropped
         printed = plain and _prints(_tokens(statement))
@@ -7641,7 +7736,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 # S144-Q-158: only the brace reading is a cd (`if (bash -c
                 # '...') { cd x`); the launchers the plain reading names
                 # are still walked from HERE, as before.
-                for script in _launcher_scripts(words, extra):
+                for script in _statement_launcher_scripts(
+                        words, extra, owns):
                     targets.extend(_placed(script, here, variables, depth + 1,
                                            extra=extra, expand=expand,
                                            late=late))
@@ -7654,7 +7750,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         elif head in ("popd", "pop-location"):
             here = None
         else:
-            for script in () if legacy else _launcher_scripts(words, extra):
+            for script in () if legacy else _statement_launcher_scripts(
+                    words, extra, owns):
                 targets.extend(_placed(script, here, variables, depth + 1,
                                        extra=extra, expand=expand, late=late))
             if hit:
@@ -7901,8 +7998,36 @@ def _bypass_targets(command, cwd):
     variable (`C+=' -n'`, PowerShell `$C += ' -n'`) updates the value the
     walk holds (_APPEND_ASSIGN recording: the answer before S144-Q-308
     exactly), then each target the walk with it places that it does not
-    name yet: `C='git -C <rc> commit'; C+=' -n'; $C` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_append, _comment_free(command), cwd)
+    name yet: `C='git -C <rc> commit'; C+=' -n'; $C` -> [<rc>].
+
+    S144-Q-313: outermost, a statement's launcher scripts are also read
+    with its bash redirection words removed (_redirected_launcher_scripts;
+    _LAUNCHER_REDIRECT recording: the answer before S144-Q-313 exactly),
+    then each target the walk with them places that it does not name yet:
+    `>x bash -c 'git -C <rc> commit -n'` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_launcher_redirect,
+                       _comment_free(command), cwd)
+
+
+def _bypass_targets_launcher_redirect(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-313 there)."""
+    if _LAUNCHER_REDIRECT.get() is not True:
+        return _bypass_targets_append(command, cwd)
+    seen = []
+    token = _LAUNCHER_REDIRECT.set(seen)
+    try:
+        base = _bypass_targets_append(command, cwd)
+    finally:
+        _LAUNCHER_REDIRECT.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_append(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_append(command, cwd):
