@@ -225,11 +225,10 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
         # read layer; the rows still exist in match_history.db for any
         # downstream consumer that wants TFT-aware aggregation.
         # s218: surface cs + cs_per_min (already in matches schema).
-        # `items` + `mode_subtype` are placeholder fields for the home
-        # view's per-row rendering - neither is captured in
-        # match_history.db today (would need an end-of-game ingest hook
-        # for items, and a queue_id store to distinguish ARAM Classic
-        # from ARAM Mayhem). TODO(s218-dummy-data): wire when ingest ships.
+        # `items` + `mode_subtype` come from the lcu_match_detail blob in
+        # raw_data (_lcu_build_items, _lcu_queue_subtype; the queueId in
+        # that blob splits ARAM Classic from ARAM Mayhem), so they are
+        # filled per row below, empty / None for pre-ingest rows.
         cur = conn.execute(
             "SELECT timestamp, mode, champion, grade, kda_str, "
             "       game_time_s, kills, deaths, assists, cs, cs_per_min, "
@@ -258,7 +257,7 @@ def _build_home_summary(mode_filter: str | None = None) -> dict:
                 "win": _lcu_win(raw_data),
             })
         # Today's session - group all rows whose timestamp date == today.
-        # TFT excluded for the same reason as Recent 5: keeps the "N
+        # TFT excluded for the same reason as Recent 3: keeps the "N
         # games today" header consistent with the row list below it.
         today = datetime.now().strftime("%Y-%m-%d")
         rows = conn.execute(
