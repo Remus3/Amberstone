@@ -1,20 +1,29 @@
 {
-  "ok": true,
   "champion": "Tristana",
-  "mock": true,
   "builds": [
     {
-      "id": "ub_mock_001",
+      "id": "3fa81c02",
       "label": "lethality 3-item rush",
+      "mode": "sr",
       "role": "BOTTOM",
       "runes": {
         "keystone": "Hail of Blades",
         "primary": "Domination",
         "secondary": "Precision",
-        "minor_primary": ["Cheap Shot", "Sixth Sense", "Ultimate Hunter"],
-        "minor_secondary": ["Triumph", "Coup de Grace"]
+        "minor_primary": [
+          "Cheap Shot",
+          "Sixth Sense",
+          "Ultimate Hunter"
+        ],
+        "minor_secondary": [
+          "Triumph",
+          "Coup de Grace"
+        ]
       },
-      "summoner_spells": [4, 7],
+      "summoner_spells": [
+        4,
+        7
+      ],
       "items": [
         "Opportunity",
         "Edge of Night",
@@ -23,18 +32,26 @@
         "Ravenous Hydra",
         "Boots of Swiftness"
       ],
-      "notes": "lethality 3-item rush vs squishy front"
+      "notes": "lethality 3-item rush vs squishy front",
+      "created_at": 1762700000,
+      "updated_at": 1762700000
     },
     {
-      "id": "ub_mock_002",
+      "id": "9d40e7b5",
       "label": "AS bruiser into tanks",
+      "mode": "sr",
       "role": "BOTTOM",
       "runes": {
         "keystone": "Lethal Tempo",
         "primary": "Precision",
-        "secondary": "Domination"
+        "secondary": "Domination",
+        "minor_primary": [],
+        "minor_secondary": []
       },
-      "summoner_spells": [4, 14],
+      "summoner_spells": [
+        4,
+        14
+      ],
       "items": [
         "Kraken Slayer",
         "Berserker's Greaves",
@@ -43,18 +60,26 @@
         "Blade of the Ruined King",
         "Phantom Dancer"
       ],
-      "notes": "AS-heavy split-and-shred build for tank-heavy enemy comps"
+      "notes": "AS-heavy split-and-shred build for tank-heavy enemy comps",
+      "created_at": 1762786400,
+      "updated_at": 1762786400
     },
     {
-      "id": "ub_mock_003",
+      "id": "c27b5a19",
       "label": "burst rocket - W max",
+      "mode": "sr",
       "role": "MIDDLE",
       "runes": {
         "keystone": "Electrocute",
         "primary": "Domination",
-        "secondary": "Sorcery"
+        "secondary": "Sorcery",
+        "minor_primary": [],
+        "minor_secondary": []
       },
-      "summoner_spells": [4, 14],
+      "summoner_spells": [
+        4,
+        14
+      ],
       "items": [
         "Statikk Shiv",
         "Boots of Lucidity",
@@ -63,40 +88,58 @@
         "Rabadon's Deathcap",
         "Void Staff"
       ],
-      "notes": "mid lane Trist with W-max for early burst trades"
+      "notes": "mid lane Trist with W-max for early burst trades",
+      "created_at": 1762872800,
+      "updated_at": 1762872800
     },
     {
-      "id": "ub_mock_004_long_label_overflow_check_to_validate_text_truncation_behavior",
+      "id": "64e0d3af",
       "label": "extremely long build label to exercise the overflow ellipsis on .ub-build-label",
+      "mode": "sr",
       "role": "TOP",
       "runes": {
         "keystone": "Press the Attack",
         "primary": "Precision",
-        "secondary": "Resolve"
+        "secondary": "Resolve",
+        "minor_primary": [],
+        "minor_secondary": []
       },
-      "summoner_spells": [4, 12],
+      "summoner_spells": [
+        4,
+        12
+      ],
       "items": [
         "Doran's Blade",
         "Plated Steelcaps",
         "Vampiric Scepter",
         "Cloak of Agility"
       ],
-      "notes": "overflow check"
+      "notes": "overflow check",
+      "created_at": 1762959200,
+      "updated_at": 1762959200
     },
     {
-      "id": "ub_mock_005",
+      "id": "b85f1e70",
       "label": "minimal",
+      "mode": "sr",
       "role": null,
       "runes": {
         "keystone": "",
         "primary": "",
-        "secondary": ""
+        "secondary": "",
+        "minor_primary": [],
+        "minor_secondary": []
       },
-      "summoner_spells": [4, 4],
+      "summoner_spells": [
+        4,
+        14
+      ],
       "items": [
         "Doran's Blade"
       ],
-      "notes": ""
+      "notes": "",
+      "created_at": 1763045600,
+      "updated_at": 1763045600
     }
   ]
 }

@@ -3360,7 +3360,15 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     }
     pane.hidden = false;
     _UB.editingId = (buildOrNull && buildOrNull.id) || null;
-    if (title) title.textContent = _UB.editingId ? `Edit build (${_UB.editingId.slice(0,6)}...)` : "Add build";
+    // S144-U-577: the title names the build by its label. The store id is
+    // an internal token the operator never sees (coaches/sr_user_builds.py
+    // _gen_id), so "Edit build (3fa81c...)" named nothing a player knows.
+    if (title) {
+      const lab = (buildOrNull && typeof buildOrNull.label === "string")
+        ? buildOrNull.label.trim() : "";
+      title.textContent = !_UB.editingId ? "Add build"
+        : (lab ? `Edit build: ${lab}` : "Edit build");
+    }
 
     const b = buildOrNull || {};
     const sp = b.summoner_spells || [4, 14];
