@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "mode": "arena",
+  "champion": null,
+  "n": 161,
+  "min_bucket_n": 5,
+  "buckets": [
+    {"label": "<15m", "lo_s": 0, "hi_s": 900, "wins": 9, "games": 9, "winrate": 100.0},
+    {"label": "15-20m", "lo_s": 900, "hi_s": 1200, "wins": 13, "games": 15, "winrate": 86.7},
+    {"label": "20-25m", "lo_s": 1200, "hi_s": 1500, "wins": 40, "games": 75, "winrate": 53.3},
+    {"label": "25-30m", "lo_s": 1500, "hi_s": 1800, "wins": 35, "games": 62, "winrate": 56.5},
+    {"label": "30-35m", "lo_s": 1800, "hi_s": 2100, "wins": 0, "games": 0, "winrate": null},
+    {"label": "35m+", "lo_s": 2100, "hi_s": null, "wins": 0, "games": 0, "winrate": null}
+  ]
+}

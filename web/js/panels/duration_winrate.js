@@ -11,8 +11,12 @@
 //     buckets: [{label, lo_s, hi_s, wins, games, winrate|null}, ...] }
 //   A bucket with games < min_bucket_n returns winrate null -> a muted "-" with
 //   no bar (too thin to trust).
-//   ?ui_mock=1 -> /data/ui_mock/duration_winrate.json fixture (renders without a
-//   populated rewind DB; mirrors build_insights.js).
+//   ?ui_mock=1 -> the selected mode's fixture: ARAM is
+//   /data/ui_mock/duration_winrate.json, SR / ARENA
+//   /data/ui_mock/duration_winrate_<mode>.json, each the measured payload
+//   (renders without a populated rewind DB; mirrors build_insights.js).
+//   A payload naming another mode or champion than the one asked for is not
+//   drawn (S144-U-567).
 //
 // Champion picker: CHAMPS.byId (async-hydrated by items_index.js) maps numeric
 // riot id -> DDragon slug string; byName maps normalized lowercase -> slug. The
@@ -65,8 +69,17 @@ function _key(mode, champ) {
   return `${mode}|${champ || 'all'}`;
 }
 
+// S144-U-567: under ?ui_mock=1 each mode reads its own measured fixture
+// (ARAM duration_winrate.json, SR / ARENA duration_winrate_<mode>.json); one
+// ARAM file for every mode captioned ARAM's games as SR and ARENA ones. The
+// mock carries no per-champion payload: a champion filter gets the mode's
+// all-champion fixture, which _forRequest() refuses to draw.
 function _url(mode, champ) {
-  if (_isMock()) return '/data/ui_mock/duration_winrate.json';
+  if (_isMock()) {
+    return mode === 'aram'
+      ? '/data/ui_mock/duration_winrate.json'
+      : `/data/ui_mock/duration_winrate_${mode}.json`;
+  }
   const base = `/api/duration-winrate?mode=${encodeURIComponent(mode)}`;
   return champ ? `${base}&champion=${encodeURIComponent(champ)}` : base;
 }
@@ -259,7 +272,28 @@ function _head(buckets) {
   return `<div class="dw-head">${_modeBar()}${_champPicker()}${_chip(buckets)}</div>`;
 }
 
+// S144-U-567: the route echoes the mode and champion it computed for. A
+// payload naming another mode or champion than the panel asked for is not
+// drawn: the caption would name the asked-for one over another's games. A
+// payload that leaves either key out is taken as is (older payloads).
+function _forRequest(data) {
+  if (!data || typeof data !== 'object') return true;
+  if (Object.prototype.hasOwnProperty.call(data, 'mode') &&
+      data.mode !== _mode) return false;
+  if (Object.prototype.hasOwnProperty.call(data, 'champion')) {
+    const c = data.champion === null ? null : _finite(data.champion);
+    if (c !== _champId) return false;
+  }
+  return true;
+}
+
+function _unavailable() {
+  return _head(null) +
+    _panel(`<div class="dw-empty">Game-length stats unavailable.</div>`);
+}
+
 function _html(data) {
+  if (!_forRequest(data)) return _unavailable();
   const raw = data && data.buckets;
   const buckets = Array.isArray(raw) ? raw.filter((b) => b && typeof b === 'object') : [];
   // An unreadable n drops the caption's count; the chart still draws when a
@@ -467,8 +501,7 @@ function _degraded() {
     // payload matches the pre-failure sig early-returns in _paint and the
     // degraded text stays stuck on screen.
     _sig = '';
-    _swap(mount, _head(null) +
-      _panel(`<div class="dw-empty">Game-length stats unavailable.</div>`));
+    _swap(mount, _unavailable());
   }
 }
 
