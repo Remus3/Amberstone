@@ -9,7 +9,7 @@ export const state = {
     right_now: 0,
     item_build: 0,
   },
-  latest: {},          // mode -> latest coaching payload cache
+  latest: Object.create(null), // mode -> latest coaching payload cache
   lastSseTs: 0,        // ms timestamp of last SSE event (dedup vs. HTTP fallback)
   // /api/state.mode_key is the canonical preflip/in-game resolver
   // (resolve_mode_key + cs_retention). onState records it here so
@@ -17,7 +17,7 @@ export const state = {
   // its own health source isn't preflip-mirrored. See onHealth in main.js.
   lastStateMode: "",   // last env.mode (mode_key) seen by onState
   lastStateModeTs: 0,  // ms timestamp of that observation
-  spellCds: {},        // champion|spell -> {remaining, anchor} cooldown state
+  spellCds: Object.create(null), // champion|spell -> {remaining, anchor}
 };
 
 // Staleness thresholds per panel (seconds from spec S5).
@@ -53,10 +53,34 @@ export const VIEW_LABELS = {
   "settings": "Settings",
 };
 
+// S144-T-1971: state.latest and state.spellCds are keyed by strings this
+// module does not author (main.js onState writes state.latest[env.mode]
+// straight off the SSE JSON), so both carry NO prototype: a "__proto__"
+// mode is an ordinary slot instead of re-prototyping the cache onto its
+// payload (every absent slot - lcu, liveclient, coach, mode_key - then read
+// the payload's field through inheritance), and an Object.prototype key
+// never reads as a cached slot. Object.values / JSON.stringify are
+// unaffected; nothing calls a method on either object.
+//
+// S144-T-1972 / S144-T-1973: the registries below are shared by every
+// importer and read on every view change and staleness sweep, so they are
+// frozen. VIEW_IDS is the only gate applyView and _viewFromHash check an
+// id against; a push would have registered a mountless view at runtime,
+// past the RM-340 static guard. VIEW_LABELS and CADENCE also lose their
+// prototype, so a lookup of an inherited name ("constructor",
+// "__proto__") is undefined and falls back instead of handing back the
+// Object function or Object.prototype (a .toUpperCase() on it threw). The
+// literals above stay plain so the Python registry parsers still read them.
+Object.freeze(VIEW_IDS);
+Object.freeze(Object.setPrototypeOf(VIEW_LABELS, null));
+for (const row of Object.values(CADENCE)) Object.freeze(row);
+Object.freeze(Object.setPrototypeOf(CADENCE, null));
+
 // View-router mutable state (current + manual override + banner tracking).
 //
 // s171 added ``gameStarted`` - a sticky "highest game-state we've seen
-// this session" flag (champ-select | game-start | in-progress | null).
+// this session" flag (champ-select | in-progress | null). Phase GameStart
+// records "in-progress"; no code writes a "game-start" value (S144-T-1974).
 // Used by _viewAutoDerive to ride through transient LCU phase=null /
 // phase=Lobby blips during the CS->loading->game flip without flushing
 // the view back to home/lobby. Cleared on stable post-game phases.
