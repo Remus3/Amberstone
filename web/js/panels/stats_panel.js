@@ -166,6 +166,17 @@ function _fmt(v) {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
+// The KDA row is a RATIO, so both of its cells always carry one decimal: an
+// integral ratio ((5 + 1) / 3 live, or a seed avg authored 2.0, which JSON
+// parses to the integer 2) would otherwise print "2" beside a "2.5" (S144-U-530).
+// LVL / CS / KP stay on _fmt: they are whole numbers on both sides.
+function _fmtRatio(v) {
+  if (v === null || v === undefined) return "-";
+  const n = Number(v);
+  if (!isFinite(n)) return "-";
+  return n.toFixed(1);
+}
+
 // (Re)build the row scaffold for a mode's metric set. Guarded on the mode key so
 // a per-tick repaint of the SAME mode never churns the DOM; a mode whose row set
 // differs (Arena drops CS) rebuilds once.
@@ -237,7 +248,7 @@ function _paintBench(mount, benchMode, tier) {
   keys.forEach((k) => {
     if (!_BENCH_METRICS[k]) { _setCell(mount, "sp-bench-cell", k, "-"); return; }
     const cell = stats[k] || {};
-    _setCell(mount, "sp-bench-cell", k, _fmt(cell.avg));
+    _setCell(mount, "sp-bench-cell", k, k === "kda" ? _fmtRatio(cell.avg) : _fmt(cell.avg));
   });
   _paintBadge(mount, benchMode, tier, data);
 }
@@ -326,7 +337,7 @@ export function renderStatsPanel(lc, opts) {
   const keys = _ROWS_BY_MODE[benchMode] || _ROWS_BY_MODE.SR;
   if (keys.indexOf("lvl") >= 0) _setCell(mount, "sp-you", "lvl", lc.level == null ? "-" : String(lc.level));
   if (keys.indexOf("cs") >= 0) _setCell(mount, "sp-you", "cs", lc.cs == null ? "-" : String(lc.cs));
-  if (keys.indexOf("kda") >= 0) _setCell(mount, "sp-you", "kda", _fmt(_kdaRatio(lc.kda)));
+  if (keys.indexOf("kda") >= 0) _setCell(mount, "sp-you", "kda", _fmtRatio(_kdaRatio(lc.kda)));
   if (keys.indexOf("kp") >= 0) _setCell(mount, "sp-you", "kp", _fmt(_kpPct(lc.kill_participation_pct)));
   // Benchmark side - cached rank-tier averages for the selected tier.
   const tier = readBenchmarkRankTier();

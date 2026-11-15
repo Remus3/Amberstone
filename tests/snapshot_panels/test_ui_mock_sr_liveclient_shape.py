@@ -231,9 +231,9 @@ def test_overlay_stats_panel_reads_the_producer_values(
             "(() => { const m = document.getElementById('am-statspanel');"
             " return !!m && !m.hidden; })()", timeout=10_000)
         got = page.evaluate(_PANEL_JS)
-        # kda ratio (5 + 1) / 3 = 2.0; kp 6 of 19 team kills = 32 percent.
+        # kda ratio (5 + 1) / 3 = 2.0, one decimal (S144-U-530); kp 6 of 19 team kills = 32 percent.
         assert got == {"hidden": False, "shown": True, "lvl": "11",
-                       "cs": "136", "kda": "2", "kp": "32"}, got
+                       "cs": "136", "kda": "2.0", "kp": "32"}, got
     finally:
         page.close()
         ctx.close()

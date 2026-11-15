@@ -104,7 +104,7 @@ def test_brawl_game_says_no_benchmark_and_never_fetches_sr(mock_server, pw_brows
     assert res["calls"] == [], (
         f"a Brawl game requested a rank-tier benchmark: {res['calls']}")
     assert res["metrics"] == ["LVL", "CS", "KDA", "KP"], res
-    assert res["you"] == ["9", "61", "5", "55"], res
+    assert res["you"] == ["9", "61", "5.0", "55"], res
     assert res["bench"] == ["-", "-", "-", "-"], res
     assert not errors, errors
 
