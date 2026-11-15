@@ -3519,6 +3519,24 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
                 || lcu.phase === "GameStart")) return false;
     return true;
   }
+  // S144-U-547: a RECENT card item icon names its item from the items index
+  // (ITEMS.byId, web/data/items_index.json) on alt and title, set as text;
+  // an id the index does not know stays unnamed (alt "", no title). Icons
+  // drawn before the index landed are named IN PLACE on rc:items-ready, so
+  // the cards are not rebuilt and a focused card keeps its focus.
+  // Guard: tests/snapshot_panels/test_home_recent_item_names.py.
+  function _homeNameItemIcon(img) {
+    const n = (ITEMS && ITEMS.byId) ? ITEMS.byId[img.dataset.itemId] : "";
+    const name = (typeof n === "string") ? n.trim() : "";
+    img.alt = name;
+    if (name) img.title = name;
+    else { img.removeAttribute("title"); img.removeAttribute("data-tt"); }
+  }
+  document.addEventListener("rc:items-ready", () => {
+    document.querySelectorAll(
+      "#home-recent-list .home-recent-item-icon[data-item-id]")
+      .forEach(_homeNameItemIcon);
+  });
   function _homeRenderRecent(rows) {
     const ul = document.getElementById("home-recent-list");
     if (!ul) return;
@@ -3634,7 +3652,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           const ii = document.createElement("img");
           ii.className = "home-recent-item-icon";
           ii.src = `/data/ddragon/${ver}/img/item/${iid}.png`;
-          ii.alt = "";
+          ii.dataset.itemId = String(iid);
+          _homeNameItemIcon(ii);
           ii.loading = "lazy";
           ii.onerror = () => {
             if (!ii.dataset.cdnRetry) {
