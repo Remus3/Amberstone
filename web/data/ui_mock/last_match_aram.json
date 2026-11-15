@@ -1,14 +1,13 @@
 {
   "mock": true,
-  "note": "Mock fixture for the Post Game Review (Last Match) view - ARAM variant (item 183 page #15). Activated by ?ui_mock=1&mode=aram. Shape mirrors /api/last-match -> dashboard.builders_last_match._build_last_match output: {found, match, history_count, quick_review}. ARAM has data-aug='0' (no augments in standard Howling Abyss); ARAM Mayhem (queue 2400) variant would set data-aug='1'. queue_id 450 = ARAM Howling Abyss, mapId 12.",
+  "note": "Mock fixture for the Post Game Review (Last Match) view - ARAM variant (item 183 page #15). Activated by ?ui_mock=1&mode=aram. Shape mirrors /api/last-match -> dashboard.builders_last_match._build_last_match output: {found, match, history_count, quick_review}. ARAM has data-aug='0' (no augments in standard Howling Abyss); ARAM Mayhem (queue 2400) variant would set data-aug='1'. queue_id 450 = ARAM Howling Abyss, mapId 12. The top-level match row and quick_review are what _build_last_match returns for this game stored the way performance_tracker.save_rating stores it (mode ARAM, KP from the roster's team kills, the store's unspent end gold 717 = the median of the non-zero ARAM rows, gold per minute and grade / label from calculate_aram_rating) with one real run of 20 ARAM games from match_history.db as the Quick Review baseline; enriched.game_mode is ARAM, as every queue-450 game reports (S144-U-496, pinned by tests/snapshot_panels/test_ui_mock_aram_last_match_shape.py).",
   "found": true,
-  "history_count": 18,
   "match": {
     "id": 9001,
-    "timestamp": "2026-05-25T01:34:00",
+    "timestamp": "2026-05-25 01:34:00",
     "mode": "ARAM",
     "champion": "Jinx",
-    "grade": "A",
+    "grade": "S",
     "kda_str": "12/4/22",
     "kda_ratio": 8.5,
     "duration_s": 1124,
@@ -16,12 +15,12 @@
     "deaths": 4,
     "assists": 22,
     "cs": 56,
-    "cs_per_min": 2.99,
-    "gold": 13420,
-    "gold_per_min": 716.5,
-    "kp_pct": 89.4,
+    "cs_per_min": 3.0,
+    "gold": 717,
+    "gold_per_min": 38.0,
+    "kp_pct": 85.0,
     "gold_share_pct": 23.7,
-    "label": "ARAM carry sweep - 12k DMG before 15min mark",
+    "label": "DOMINANT - elite across all metrics",
     "coach_action": "Permaspam Q autos vs the squishy enemy backline; rotate W to peel from poke.",
     "ds_picks": [],
     "lcu_ingested_at": "2026-05-25T01:35:12",
@@ -81,7 +80,7 @@
         {"team_id": 200, "win": false, "first_blood": false, "first_tower": false, "first_baron": false, "first_dragon": false, "first_inhibitor": false, "baron_kills": 0, "dragon_kills": 0, "tower_kills": 3,  "inhibitor_kills": 0, "rift_herald_kills": 0, "horde_kills": 0, "bans": []}
       ],
       "game_id": 9001,
-      "game_mode": "CLASSIC",
+      "game_mode": "ARAM",
       "queue_id": 450,
       "map_id": 12,
       "game_duration_s": 1124,
@@ -91,16 +90,25 @@
       "end_of_game_result": "GameComplete",
       "ended_in_surrender": false,
       "ended_in_early_surrender": false
+    },
+    "dmg_share_pct": 31.4,
+    "carry_normalized": {
+      "bench_key": "ARAM|short",
+      "kp_pct": {"value": 85.0, "p25": 60.5, "p50": 68.8, "p75": 77.1, "n": 12274, "band": "high"},
+      "gold_share_pct": {"value": 23.7, "p25": 18.4, "p50": 19.8, "p75": 21.3, "n": 12274, "band": "high"},
+      "dmg_share_pct": {"value": 31.4, "p25": 15.7, "p50": 19.7, "p75": 24.1, "n": 12274, "band": "high"}
     }
   },
+  "history_count": 20,
   "quick_review": {
     "right": [
-      {"text": "Solid grade tier (A)", "why": "Match graded A - strong KDA + KP combined. ARAM grade thresholds skew higher than SR because teamfight participation is mandatory."},
-      {"text": "High team-fight participation (89% KP)", "why": "You took part in 89% of team kills - dominant ARAM presence; the fight cadence was yours to set."},
-      {"text": "Carry-tier kill output (12 kills, 4 deaths)", "why": "12+ kills with under 5 deaths in 18min = snowball signal. You converted leads without giving them back."}
+      {"text": "Top-tier performance (S)", "why": "Match graded S - operator scored in the top tier on the per-mode rubric used by the Home page Recent 5."},
+      {"text": "Excellent KDA (8.5)", "why": "12/4/22 = (K+A)/D = 8.5, well above the 3.0 threshold used as the strong-performance gate."},
+      {"text": "High team-fight participation (85% KP)", "why": "You took part in 85% of team kills - strong presence in skirmishes / objective fights."},
+      {"text": "Carry-tier kill output (12 kills, 4 deaths)", "why": "10+ kills with <=5 deaths is a snowball signal - you converted leads without giving them back."}
     ],
     "wrong_team": [
-      {"text": "No team-level red flags this match", "why": "LCU enrichment surfaced team data but nothing tripped the heuristics (no early-objective loss on rift, tower diff favorable, no major kill gap)."}
+      {"text": "No team-level red flags this match", "why": "LCU enrichment surfaced team data but nothing tripped the heuristics (no early-objective loss, tower diff <4, no soul/baron giveaway, no major gold/kill gap)."}
     ],
     "my_chronic": [
       {"text": "No chronic pattern detected (yet)", "why": "Not enough recent matches to compute baselines, or this match's stats are within +/-1 SD of your medians."}
