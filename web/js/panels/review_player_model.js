@@ -34,18 +34,33 @@ const COST_MIN_DROP = 0.02;
 
 // Icon priority, first match wins. Ordered by what a reviewer jumps to first:
 // their own death, then an epic objective, then a takedown, then structures.
+// Each row is frozen too (S144-T-1675): freezing only the array left a
+// row's test writable, so one assignment changed every lane's icons.
 export const ICON_PRIORITY = Object.freeze([
   { icon: "death", test: (m) => m.own_death === true },
   { icon: "objective", test: (m) => /^(BaronKill|DragonKill|HeraldKill|HordeKill|AtakhanKill)$/.test(m.name || "") },
   { icon: "kill", test: (m) => /^(ChampionKill|Multikill|Ace|FirstBlood)$/.test(m.name || "") },
   { icon: "structure", test: (m) => /^(TurretKilled|InhibKilled|FirstBrick)$/.test(m.name || "") },
   { icon: "event", test: () => true },
-]);
+].map((row) => Object.freeze(row)));
 
+// A plain decimal number, optionally signed, with an optional exponent.
+const _DECIMAL_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+// Reads a finite number from a number or a decimal string, else null
+// (S144-T-1671). Number() alone read [] and "  " as 0, [7] as 7 and "0x1A"
+// as 26, so a junk sidecar or WPA field placed a phantom marker at 0:00 or
+// shifted the open time instead of reading as no data.
 function _num(v) {
-  if (v === null || v === undefined || typeof v === "boolean" || v === "") return null;
-  const n = Number(v);
+  let n;
+  if (typeof v === "number") n = v;
+  else if (typeof v === "string" && _DECIMAL_RE.test(v.trim())) n = Number(v);
+  else return null;
   return Number.isFinite(n) ? n : null;
+}
+
+function _list(v) {
+  return Array.isArray(v) ? v : [];
 }
 
 export function markerX(t, durationS, widthPx) {
@@ -68,19 +83,25 @@ export function pickIcon(members) {
 // marker, and a later marker joins only while it is within radiusPx of that
 // origin. Measuring from the last member instead would let a dense run of
 // evenly spaced markers chain into one cluster of unbounded width.
+// S144-T-1672: a cluster's t is the number the filter validated, never the raw
+// field, and a radius that is not a finite non-negative number uses the
+// default (a NaN radius made every marker its own overlapping button).
 export function clusterMarkers(markers, durationS, widthPx, radiusPx = CLUSTER_RADIUS_PX) {
-  const pts = (Array.isArray(markers) ? markers : [])
-    .filter((m) => m && _num(m.t) !== null)
-    .map((m) => ({ m, x: markerX(m.t, durationS, widthPx) }))
-    .sort((a, b) => a.m.t - b.m.t);
+  const r = _num(radiusPx);
+  const radius = r !== null && r >= 0 ? r : CLUSTER_RADIUS_PX;
+  const pts = _list(markers)
+    .map((m) => ({ m, t: m ? _num(m.t) : null }))
+    .filter((p) => p.t !== null)
+    .map((p) => ({ ...p, x: markerX(p.t, durationS, widthPx) }))
+    .sort((a, b) => a.t - b.t);
   const out = [];
   let cur = null;
   for (const p of pts) {
-    if (cur && p.x - cur.x <= radiusPx) {
+    if (cur && p.x - cur.x <= radius) {
       cur.members.push(p.m);
       continue;
     }
-    cur = { x: p.x, t: p.m.t, members: [p.m] };
+    cur = { x: p.x, t: p.t, members: [p.m] };
     out.push(cur);
   }
   for (const c of out) c.icon = pickIcon(c.members);
@@ -203,8 +224,9 @@ function _prev(times, cur) {
 export function seekTarget(action, state) {
   if (!action || !state) return null;
   const cur = _num(state.current) ?? 0;
-  const markers = (state.markers || []).map(_num).filter((t) => t !== null);
-  const deaths = (state.deaths || []).map(_num).filter((t) => t !== null);
+  // S144-T-1674: a list that is not an array reads as empty, never a TypeError.
+  const markers = _list(state.markers).map(_num).filter((t) => t !== null);
+  const deaths = _list(state.deaths).map(_num).filter((t) => t !== null);
   switch (action.type) {
     case "next-marker": return _next(markers, cur);
     case "prev-marker": return _prev(markers, cur);
@@ -216,20 +238,24 @@ export function seekTarget(action, state) {
 
 // PGR cost moments from GET /api/post-game-wpa events (wpa is signed for
 // team 100, core/post_game_score.py:6). A cost is a drop for trackedTeam.
+// S144-T-1673: a cost is a STRICT drop - a non-positive minDrop no longer
+// admits a zero swing or a gain as a "cost" (rendered "--10% win chance") -
+// and a null opts reads as the defaults instead of throwing.
 export function costMoments(events, trackedTeam, opts = {}) {
   const team = _num(trackedTeam);
   if (team !== 100 && team !== 200) return [];
-  const limit = _num(opts.limit) ?? COST_LIMIT;
-  const minDrop = _num(opts.minDrop) ?? COST_MIN_DROP;
+  const o = opts && typeof opts === "object" ? opts : {};
+  const limit = _num(o.limit) ?? COST_LIMIT;
+  const minDrop = _num(o.minDrop) ?? COST_MIN_DROP;
   const sign = team === 100 ? 1 : -1;
   const rows = [];
-  for (const e of Array.isArray(events) ? events : []) {
+  for (const e of _list(events)) {
     if (!e) continue;
     const w = _num(e.wpa);
     const gt = _num(e.game_time);
     if (w === null || gt === null) continue;
     const signed = sign * w;
-    if (signed <= -minDrop) rows.push({ game_time: gt, cost: -signed, type: String(e.type || "") });
+    if (signed < 0 && signed <= -minDrop) rows.push({ game_time: gt, cost: -signed, type: String(e.type || "") });
   }
   rows.sort((a, b) => b.cost - a.cost);
   return rows.slice(0, Math.max(0, limit)).sort((a, b) => a.game_time - b.game_time);

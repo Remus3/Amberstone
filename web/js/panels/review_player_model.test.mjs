@@ -321,3 +321,60 @@ test("costMoments: limit keeps the biggest costs, unknown team yields nothing", 
   assert.deepStrictEqual(costMoments(WPA_EVENTS, null), []);
   assert.deepStrictEqual(costMoments(null, 100), []);
 });
+
+// ---- true-audit S144-T-1671..1675: hostile input never moves a marker -------
+
+test("S144-T-1671: a number field reads only a number or a decimal string", () => {
+  // Number([]) is 0, Number([7]) is 7, Number("  ") is 0 and Number("0x1A")
+  // is 26: each used to place a phantom marker or shift the open time.
+  const ms = markersFromSidecar({ bookmarks: [
+    { name: "A", video_time: [] }, { name: "B", video_time: [7] },
+    { name: "C", video_time: "  " }, { name: "D", video_time: "0x1A" },
+    { name: "E", video_time: "0b11" }, { name: "F", video_time: {} },
+    { name: "G", video_time: " 12.5 " }, { name: "H", video_time: "-3" },
+    { name: "I", video_time: "1e2" },
+  ] });
+  assert.deepStrictEqual(ms.map((m) => [m.name, m.t]), [["H", 0], ["G", 12.5], ["I", 100]]);
+  assert.strictEqual(openTimeS({ game_time_offset_s: [30] }), 0);
+  assert.strictEqual(openTimeS({ game_time_offset_s: "   " }), 0);
+  assert.strictEqual(openTimeS({ game_time_offset_s: "30" }), 28);
+  assert.strictEqual(videoTimeFor([5], 0), null);
+  assert.strictEqual(videoTimeFor("5", "0x10"), 5);
+  assert.strictEqual(markerX([50], 100, 200), 0);
+  assert.deepStrictEqual(costMoments([{ wpa: -0.5, game_time: [] },
+                                      { wpa: [-0.5], game_time: 10 }], 100), []);
+  assert.strictEqual(seekTarget({ type: "prev-marker" }, { markers: [0, [5], "0x9"], current: 20 }), 0);
+});
+
+test("S144-T-1672: a cluster's t is the validated number, and junk radius falls back", () => {
+  const cl = clusterMarkers([{ t: "12" }, { t: "3" }, { t: [1] }], 100, 100);
+  assert.deepStrictEqual(cl.map((c) => [c.t, typeof c.t, c.members.length]), [[3, "number", 2]]);
+  // A NaN / negative / non-numeric radius made every marker its own button,
+  // so 24 px buttons overlapped; it now uses the default radius.
+  const two = [{ t: 0 }, { t: 5 }];
+  for (const r of [NaN, -1, "abc", Infinity]) {
+    assert.strictEqual(clusterMarkers(two, 100, 100, r).length, 1, String(r));
+  }
+  assert.strictEqual(clusterMarkers(two, 100, 100, 0).length, 2);
+  assert.strictEqual(clusterMarkers(two, 100, 100, 2).length, 2);
+});
+
+test("S144-T-1673: a cost is a strict drop, and null opts never throw", () => {
+  assert.deepStrictEqual(costMoments(WPA_EVENTS, 100, null).map((c) => c.game_time), [100, 400]);
+  assert.deepStrictEqual(costMoments([{ wpa: 0, game_time: 5 }], 100, { minDrop: 0 }), []);
+  assert.deepStrictEqual(costMoments([{ wpa: 0.1, game_time: 5 }], 100, { minDrop: -0.5 }), []);
+  for (const c of costMoments(WPA_EVENTS, 100, { minDrop: -1 })) assert.ok(c.cost > 0);
+});
+
+test("S144-T-1674: seekTarget never throws on a non-array list", () => {
+  for (const bad of ["abc", { a: 1 }, 7, true]) {
+    assert.strictEqual(seekTarget({ type: "next-marker" }, { markers: bad, current: 0 }), null);
+    assert.strictEqual(seekTarget({ type: "next-death" }, { deaths: bad, current: 0 }), null);
+  }
+});
+
+test("S144-T-1675: the icon priority rows are frozen", () => {
+  for (const row of ICON_PRIORITY) assert.ok(Object.isFrozen(row));
+  assert.throws(() => { "use strict"; ICON_PRIORITY[0].test = () => false; }, TypeError);
+  assert.strictEqual(pickIcon([{ own_death: true }]), "death");
+});
