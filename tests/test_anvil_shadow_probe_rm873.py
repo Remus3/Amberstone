@@ -92,12 +92,17 @@ def test_empty_file_is_a_fail_line_not_an_index_error(tmp_path):
     assert line == "FAIL: data/anvil_shadow.jsonl has no rows"
 
 
-def test_unparseable_row_is_a_fail_line_naming_the_line(tmp_path):
+def test_unparseable_row_is_skipped_and_named_not_a_fail(tmp_path):
+    # s144 true-audit cycle 518: a bad line no longer FAILs the probe. The
+    # writer closes a torn tail and keeps appending, so a crash fragment is a
+    # normal survivable state its own reader skips; the probe now summarises
+    # the last readable row and names the skipped line instead.
     path = tmp_path / "anvil_shadow.jsonl"
     path.write_bytes(json.dumps(_ROW).encode() + b"\n{not json\n")
     code, line = probe.probe(path, label="data/anvil_shadow.jsonl")
-    assert code == 1
-    assert line == "FAIL: data/anvil_shadow.jsonl line 2 is not a JSON object"
+    assert code == 0
+    assert line.startswith("1 ")
+    assert line.endswith(" (skipped 1 bad line; first at line 2)")
 
 
 def test_row_without_a_native_block_prints_none_for_the_take(tmp_path):
