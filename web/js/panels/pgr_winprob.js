@@ -86,23 +86,65 @@ function _typeLabel(t, subtype) {
 }
 
 /**
+ * S144-T-1824 / 1825: a payload number, or null. Only a finite number or a
+ * non-blank numeric string counts. `Number("")`, `Number(" ")`,
+ * `Number(null)` and `Number(false)` are all 0 and `Number(true)` is 1, so a
+ * bare Number() read a blank prob_after as a 0% win chance; a non-numeric or
+ * infinite game_time turned every curve coordinate into NaN.
+ */
+function _num(v) {
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+/**
+ * S144-T-1827: the operator's side as 100 / 200, or 0 when unknown. Every
+ * consumer (curve mirror, dot sign, header label, chart class) reads this
+ * ONE value, so a string "200" can no longer mirror the curve while the
+ * header still says "team-100 win probability".
+ */
+function _side(operatorTeam) {
+  const n = _num(operatorTeam);
+  return n === 100 || n === 200 ? n : 0;
+}
+
+/**
  * Map an event's actor team to "ally" / "enemy" relative to the operator.
  * Returns "neutral" when either side is unknown.
  */
 function _eventSide(actorTeam, operatorTeam) {
-  if (!actorTeam || !operatorTeam) return "neutral";
-  return Number(actorTeam) === Number(operatorTeam) ? "ally" : "enemy";
+  const me = _side(operatorTeam);
+  const actor = _side(actorTeam);
+  if (!actor || !me) return "neutral";
+  return actor === me ? "ally" : "enemy";
 }
 
 /**
  * Convert the model's team-100 win-prob into the operator's "MY win prob".
- * When the operator is on team 200 the value is mirrored about 0.5.
+ * When the operator is on team 200 the value is mirrored about 0.5. An
+ * absent or non-numeric probability reads as unknown (0.5), never as 0.
  */
 function _myWinProb(prob100, operatorTeam) {
-  const p = Number(prob100);
-  if (!isFinite(p)) return 0.5;
-  if (Number(operatorTeam) === 200) return 1 - p;
+  const p = _num(prob100);
+  if (p === null) return 0.5;
+  if (_side(operatorTeam) === 200) return 1 - p;
   return p;
+}
+
+/**
+ * Normalize one event / phase row for plotting: {row, t, p}, or null when
+ * its game_time or prob_after is not a finite number (S144-T-1824 / 1825).
+ */
+function _plottable(row) {
+  if (!row || typeof row !== "object") return null;
+  const t = _num(row.game_time);
+  const p = _num(row.prob_after);
+  if (t === null || p === null) return null;
+  return { row, t, p };
 }
 
 /** Build the {x,y} pixel point for a (game_time, win_prob) pair. */
@@ -147,21 +189,20 @@ function _flagMarksHtml(flags, tMin, tMax, tSpan) {
 }
 
 function _svgHtml(events, topPhases, operatorTeam, flags) {
-  const evs = (events || [])
-    .filter((e) => e && e.game_time != null && e.prob_after != null)
-    .slice()
-    .sort((a, b) => Number(a.game_time) - Number(b.game_time));
+  const side = _side(operatorTeam);
+  const evs = (Array.isArray(events) ? events : [])
+    .map(_plottable)
+    .filter(Boolean)
+    .sort((a, b) => a.t - b.t);
   if (evs.length < 2) return "";
 
-  const times = evs.map((e) => Number(e.game_time));
+  const times = evs.map((e) => e.t);
   const tMin = Math.min(...times, 0);
   const tMax = Math.max(...times);
   const tSpan = tMax - tMin || 1;
 
   // Curve points (operator-perspective win prob over time).
-  const pts = evs.map((e) =>
-    _point(Number(e.game_time), _myWinProb(e.prob_after, operatorTeam), tMin, tSpan),
-  );
+  const pts = evs.map((e) => _point(e.t, _myWinProb(e.p, side), tMin, tSpan));
   const polyPts = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
 
   // 50% baseline.
@@ -172,7 +213,7 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
   // approximate with one filled area to the baseline tinted by the final
   // value, plus the midline; a precise crossing-split is overkill for the
   // single-match read.
-  const lastProb = _myWinProb(evs[evs.length - 1].prob_after, operatorTeam);
+  const lastProb = _myWinProb(evs[evs.length - 1].p, side);
   const areaCls = lastProb >= 0.5 ? "pwp-area-ally" : "pwp-area-enemy";
   const areaPts =
     `${PAD_L},${yMid.toFixed(1)} ` +
@@ -180,40 +221,40 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
     ` ${(PAD_L + PLOT_W).toFixed(1)},${yMid.toFixed(1)}`;
 
   // Swing dots: top_phases first, then any extra big swing not already in.
+  // A phase row is plotted only with a finite game_time AND prob_after
+  // (S144-T-1824 / 1825: a missing prob_after drew the dot at 0%), clamped
+  // into the plotted time range, and de-duplicated on the NUMERIC time so
+  // 300 and "300" are one swing, not two stacked dots.
   const dotSrc = [];
   const seen = new Set();
-  (topPhases || []).forEach((p) => {
-    if (p && p.game_time != null) {
-      dotSrc.push(p);
-      seen.add(p.game_time);
-    }
+  (Array.isArray(topPhases) ? topPhases : []).forEach((raw) => {
+    const d = _plottable(raw);
+    if (!d || seen.has(d.t)) return;
+    dotSrc.push(d);
+    seen.add(d.t);
   });
   evs.forEach((e) => {
     if (dotSrc.length >= _MAX_DOTS) return;
-    if (seen.has(e.game_time)) return;
-    if (Math.abs(Number(e.wpa) || 0) >= _DOT_ABS_WPA) {
+    if (seen.has(e.t)) return;
+    if (Math.abs(_num(e.row.wpa) || 0) >= _DOT_ABS_WPA) {
       dotSrc.push(e);
-      seen.add(e.game_time);
+      seen.add(e.t);
     }
   });
 
   const dots = dotSrc
     .slice(0, _MAX_DOTS)
-    .map((e) => {
-      const p = _point(
-        Number(e.game_time),
-        _myWinProb(e.prob_after, operatorTeam),
-        tMin,
-        tSpan,
-      );
-      const side = _eventSide(e.actor_team, operatorTeam);
+    .map((d) => {
+      const e = d.row;
+      const t = Math.max(tMin, Math.min(tMax, d.t));
+      const p = _point(t, _myWinProb(d.p, side), tMin, tSpan);
       // good for us when our prob rose: ally-killed or enemy-objective
       // is already encoded in the wpa sign from team-100 perspective.
-      const wpaMine =
-        Number(operatorTeam) === 200 ? -(Number(e.wpa) || 0) : Number(e.wpa) || 0;
+      const wpa = _num(e.wpa) || 0;
+      const wpaMine = side === 200 ? -wpa : wpa;
       const sign = wpaMine > 0 ? "pos" : wpaMine < 0 ? "neg" : "zero";
       const label = _typeLabel(e.type, e.subtype);
-      const title = `${label} ${_fmtMmSs(e.game_time)} ${_fmtSignedPP(wpaMine)}`;
+      const title = `${label} ${_fmtMmSs(d.t)} ${_fmtSignedPP(wpaMine)}`;
       return (
         `<circle class="pwp-dot pwp-dot-${sign}" cx="${p.x.toFixed(1)}" ` +
         `cy="${p.y.toFixed(1)}" r="4"><title>${_escHtml(title)}</title></circle>`
@@ -258,10 +299,11 @@ function _svgHtml(events, topPhases, operatorTeam, flags) {
 }
 
 function _cardHtml(payload, operatorTeam) {
-  const events = (payload && payload.events) || [];
-  const topPhases = (payload && payload.top_phases) || [];
+  const events = Array.isArray(payload && payload.events) ? payload.events : [];
+  const topPhases = Array.isArray(payload && payload.top_phases) ? payload.top_phases : [];
   const flags = Array.isArray(payload && payload.you_flagged) ? payload.you_flagged : [];
-  const svg = _svgHtml(events, topPhases, operatorTeam, flags);
+  const side = _side(operatorTeam);
+  const svg = _svgHtml(events, topPhases, side, flags);
   if (!svg) return "";
   const flagHint = flags.length
     ? `<span class="pwp-legend-hint">dashed marker = ${FLAG_LABEL} (${flags.length})</span>`
@@ -270,18 +312,21 @@ function _cardHtml(payload, operatorTeam) {
     payload.model === "trained"
       ? `model v${payload.model_version || "?"}`
       : "fallback estimator";
-  const evCount = payload.event_count != null ? payload.event_count : events.length;
-  const sideNote =
-    operatorTeam === 100 || operatorTeam === 200
-      ? "your win probability"
-      : "team-100 win probability";
+  // S144-T-1826: event_count reached innerHTML raw. Only a non-negative
+  // whole number is shown; anything else falls back to the events length.
+  const rawCount = _num(payload.event_count);
+  const evCount =
+    rawCount !== null && rawCount >= 0 && Number.isInteger(rawCount)
+      ? rawCount
+      : events.length;
+  const sideNote = side ? "your win probability" : "team-100 win probability";
   return (
     `<div class="pwp-card">` +
     `<div class="pwp-head">` +
     `<span class="pwp-title">WIN PROBABILITY - PHASES THAT MATTERED</span>` +
-    `<span class="pwp-sub">${_escHtml(sideNote)} over the match . ${evCount} events . ${_escHtml(modelTag)}</span>` +
+    `<span class="pwp-sub">${_escHtml(sideNote)} over the match . ${_escHtml(evCount)} events . ${_escHtml(modelTag)}</span>` +
     `</div>` +
-    `<div class="pwp-chart pwp-${operatorTeam === 100 || operatorTeam === 200 ? "sided" : "neutral"}">` +
+    `<div class="pwp-chart pwp-${side ? "sided" : "neutral"}">` +
     svg +
     `</div>` +
     `<div class="pwp-legend">` +
@@ -302,7 +347,7 @@ export function renderWinprob(payload, operatorTeam) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
   const ok = payload && payload.ok;
-  const events = (payload && payload.events) || [];
+  const events = Array.isArray(payload && payload.events) ? payload.events : [];
   if (!ok || events.length < 2) {
     mount.innerHTML = "";
     mount.hidden = true;
@@ -325,14 +370,24 @@ export function renderWinprob(payload, operatorTeam) {
  * the curve read as "MY win prob"; caller derives it from the
  * /api/last-match enriched.team_id (the reliable operator-side source).
  */
+// S144-T-1828: request generation. Every renderPgrWinprob() / clearWinprob()
+// call takes a new one, and a fetch only renders while its generation is still
+// the latest, so a slow answer for an earlier match (or one that lands after
+// a mode switch cleared the panel) never redraws or hides the newer state.
+let _gen = 0;
+
 export function renderPgrWinprob(matchId, operatorTeam) {
   const mount = document.getElementById(MOUNT_ID);
   if (!mount) return;
+  const gen = ++_gen;
+  const renderIfCurrent = (data) => {
+    if (gen === _gen) renderWinprob(data, operatorTeam);
+  };
   if (_isMock()) {
     fetch("/data/ui_mock/pgr_winprob.json", { cache: "no-store" })
       .then((r) => (r && r.ok ? r.json() : null))
-      .then((data) => renderWinprob(data || { ok: false }, operatorTeam))
-      .catch(() => renderWinprob({ ok: false }, operatorTeam));
+      .then((data) => renderIfCurrent(data || { ok: false }))
+      .catch(() => renderIfCurrent({ ok: false }));
     return;
   }
   if (!matchId) {
@@ -341,9 +396,11 @@ export function renderPgrWinprob(matchId, operatorTeam) {
   }
   const url = `/api/post-game-wpa?match_id=${encodeURIComponent(matchId)}`;
   fetch(url, { headers: { Accept: "application/json" } })
-    .then((r) => r.json())
-    .then((data) => renderWinprob(data, operatorTeam))
+    // S144-T-1829: a non-2xx answer is a failure, never a payload to draw.
+    .then((r) => (r && r.ok ? r.json() : { ok: false }))
+    .then((data) => renderIfCurrent(data))
     .catch((err) => {
+      if (gen !== _gen) return;
       try {
         console.warn("[pgr-winprob] fetch failed:", err);
       } catch (_) {}
@@ -351,13 +408,17 @@ export function renderPgrWinprob(matchId, operatorTeam) {
     });
 }
 
-/** Hide the panel (non-SR modes / no timeline). */
+/** Hide the panel (non-SR modes / no timeline) and void any in-flight fetch. */
 export function clearWinprob() {
+  _gen += 1;
   renderWinprob({ ok: false }, 0);
 }
 
 // --- test hooks -----------------------------------------------------
 export const __test = {
+  _num,
+  _side,
+  _plottable,
   _myWinProb,
   _eventSide,
   _point,
