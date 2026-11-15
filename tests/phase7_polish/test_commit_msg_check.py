@@ -155,24 +155,32 @@ class TestReadSubject(unittest.TestCase):
         import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_skips_leading_comments_and_blanks(self):
+    def test_skips_leading_blanks_and_comments_under_the_subject(self):
         self.msg.write_text(
-            "# comment line\n"
             "\n"
             "feat(scope): real subject\n"
+            "# comment line\n"
             "\n"
             "body line\n",
             encoding="utf-8",
         )
         self.assertEqual(CM._read_subject(self.msg), "feat(scope): real subject")
 
+    def test_leading_comment_line_is_the_subject(self):
+        # S144-T true-audit: `git commit -F` keeps a leading `#` line as the
+        # recorded subject, so the hook reads it (and validate refuses it).
+        self.msg.write_text(
+            "# comment line\n\nfeat(scope): real subject\n", encoding="utf-8"
+        )
+        self.assertEqual(CM._read_subject(self.msg), "# comment line")
+
     def test_empty_file_returns_empty(self):
         self.msg.write_text("", encoding="utf-8")
         self.assertEqual(CM._read_subject(self.msg), "")
 
-    def test_only_comments_returns_empty(self):
+    def test_only_comments_is_refused(self):
         self.msg.write_text("# a\n# b\n", encoding="utf-8")
-        self.assertEqual(CM._read_subject(self.msg), "")
+        self.assertFalse(CM.validate(CM._read_subject(self.msg))[0])
 
 
 class TestMainMergeHint(unittest.TestCase):

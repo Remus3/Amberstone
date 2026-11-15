@@ -8,9 +8,22 @@ shape: `<type>(<scope>)?!?: <description>`. The repo already follows this
 convention by hand (see `git log` - every commit since s125 matches);
 this hook prevents drift.
 
-The hook only inspects the SUBJECT line. Body and trailers are unrestricted.
+The hook only inspects the SUBJECT. Body and trailers are unrestricted.
 Auto-generated subjects (Merge / Revert / fixup! / squash! / Reapply / amend!)
 are skipped, with one exception below.
+
+The subject is the one GIT RECORDS (`git log --format=%s`), measured against
+real git (S144-T true-audit, tests/test_precommit_msg_check_true_audit_s144.py):
+lines split on LF only; a line is blank when nothing but ASCII space, tab or
+CR is left (git keeps a form-feed or a U+00A0 line as text); leading blank
+lines are dropped; the subject is the whole first paragraph joined with
+single spaces.
+A `#` line is the one thing the hook cannot read for certain: git drops it as
+a comment when an editor is used, but `git commit -F` (every RC commit) cleans
+up in `whitespace` mode and KEEPS it. So a first line starting with `#` is
+refused - it would be the recorded subject under `-F` - while a `#` line under
+a valid first line is dropped as an editor comment (the subject's start, and so
+the type check, is the same in both modes).
 
 Merge template (MAIN PUBREPO order 1b, 2026-10-15): a merge commit's subject
 reads `merge: <topic>` (an item id may sit in the scope, `merge(RM-123): ...`)
@@ -69,6 +82,11 @@ AGENT_MERGE_ERROR = (
     f"see {MERGE_TEMPLATE_DOC} (Commit messages)"
 )
 
+COMMENT_FIRST_ERROR = (
+    "the first line starts with '#': `git commit -F` keeps it as the subject "
+    "(an editor would drop it as a comment); put the subject on the first line"
+)
+
 SKIP_PREFIXES = (
     "Merge ",
     "Revert ",
@@ -85,6 +103,8 @@ def validate(subject: str) -> tuple[bool, str | None]:
     """Return (ok, error_message). error_message is None on success."""
     if not subject.strip():
         return False, "empty subject line"
+    if subject.startswith("#"):
+        return False, COMMENT_FIRST_ERROR
     if MERGE_SUBJECT_RE.match(subject) and AGENT_BRANCH_RE.search(subject):
         return False, AGENT_MERGE_ERROR
     if any(subject.startswith(p) for p in SKIP_PREFIXES):
@@ -94,15 +114,36 @@ def validate(subject: str) -> tuple[bool, str | None]:
     return True, None
 
 
-def _read_subject(msg_file: Path) -> str:
-    raw = msg_file.read_text(encoding="utf-8", errors="replace")
-    for line in raw.splitlines():
+# git trims only these at a line end (its own isspace: no form feed, no
+# vertical tab, no U+00A0 - unlike str.strip()).
+_GIT_TRAILING_SPACE = " \t\r"
+
+
+def subject_of(text: str) -> str:
+    """Return the subject git records for message `text` (see the module doc).
+
+    A first line starting with `#` is returned as is, so validate() refuses
+    it; a `#` line inside the paragraph below it is dropped as a comment.
+    """
+    lines = [line.rstrip(_GIT_TRAILING_SPACE) for line in text.split("\n")]
+    start = 0
+    while start < len(lines) and not lines[start]:
+        start += 1
+    if start == len(lines):
+        return ""
+    paragraph = [lines[start]]
+    for line in lines[start + 1 :]:
+        if not line:
+            break
         if line.startswith("#"):
             continue
-        if not line.strip():
-            continue
-        return line.rstrip()
-    return ""
+        paragraph.append(line)
+    return " ".join(paragraph)
+
+
+def _read_subject(msg_file: Path) -> str:
+    raw = msg_file.read_text(encoding="utf-8", errors="replace")
+    return subject_of(raw)
 
 
 def main() -> int:
@@ -110,11 +151,18 @@ def main() -> int:
         print("commit-msg: missing path argument", file=sys.stderr)
         return 1
     msg_file = Path(sys.argv[1])
-    if not msg_file.exists():
+    try:
+        subject = _read_subject(msg_file)
+    except FileNotFoundError:
         print(f"commit-msg: file not found: {msg_file}", file=sys.stderr)
         return 1
-
-    subject = _read_subject(msg_file)
+    except OSError as exc:
+        # A directory or an unreadable file: one clean line, never a traceback.
+        print(
+            f"commit-msg: cannot read {msg_file}: {exc.strerror or type(exc).__name__}",
+            file=sys.stderr,
+        )
+        return 1
     ok, err = validate(subject)
     if not ok:
         example = (
