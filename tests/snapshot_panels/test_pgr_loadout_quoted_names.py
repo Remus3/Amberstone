@@ -54,10 +54,10 @@ _TREES = json.dumps([
                            "icon": "perk-images/h.png"}]}]},
 ])
 _AUGS = json.dumps({"ok": True, "augments": {
-    "1156": {"name": _Q_AUG, "icon_url": _Q_AUG_ICON, "rarity": "kGold"},
-    "1018": {"name": "Aug B", "icon_url": "/x/b.png", "rarity": "kSilver"},
-    "1062": {"name": "Aug C", "icon_url": "/x/c.png", "rarity": "kGold"},
-    "1308": {"name": "Aug D", "icon_url": "/x/d.png", "rarity": "kPrism"},
+    "51": {"name": _Q_AUG, "icon_url": _Q_AUG_ICON, "rarity": "kGold"},
+    "150": {"name": "Aug B", "icon_url": "/x/b.png", "rarity": "kSilver"},
+    "170": {"name": "Aug C", "icon_url": "/x/c.png", "rarity": "kGold"},
+    "250": {"name": "Aug D", "icon_url": "/x/d.png", "rarity": "kPrism"},
 }})
 
 _READ = """(id) => {

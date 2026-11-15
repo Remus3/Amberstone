@@ -37,10 +37,10 @@ _TREES = (
 )
 _AUGS = (
     '{"ok": true, "augments": {'
-    '"1156": {"name": "Aug A", "icon_url": "/x/a.png", "rarity": "kGold"},'
-    '"1018": {"name": "Aug B", "icon_url": "/x/b.png", "rarity": "kSilver"},'
-    '"1062": {"name": "Aug C", "icon_url": "/x/c.png", "rarity": "kGold"},'
-    '"1308": {"name": "Aug D", "icon_url": "/x/d.png", "rarity": "kPrism"}'
+    '"51": {"name": "Aug A", "icon_url": "/x/a.png", "rarity": "kGold"},'
+    '"150": {"name": "Aug B", "icon_url": "/x/b.png", "rarity": "kSilver"},'
+    '"170": {"name": "Aug C", "icon_url": "/x/c.png", "rarity": "kGold"},'
+    '"250": {"name": "Aug D", "icon_url": "/x/d.png", "rarity": "kPrism"}'
     '}}'
 )
 
