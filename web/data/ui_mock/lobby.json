@@ -5,52 +5,86 @@
   "lobby": {
     "queue_id": 420,
     "queue_name": "Ranked Solo/Duo",
-    "party_size": 3,
-    "max_party_size": 5,
-    "is_leader": true,
-    "can_search": true,
-    "search_state": "Idle",
+    "is_custom": false,
+    "game_mode": "CLASSIC",
+    "map_id": 11,
+    "party_id": "",
     "party_type": "open",
+    "can_search": true,
+    "is_leader": true,
+    "search_state": "Idle",
+    "members": [
+      {
+        "puuid": "",
+        "summoner_id": 1001,
+        "summoner_name": "SamplePlayer",
+        "game_name": "SamplePlayer",
+        "tag_line": "Trist",
+        "riot_id": "SamplePlayer#Trist",
+        "is_leader": true,
+        "is_self": true,
+        "is_owner": true,
+        "summoner_level": 372,
+        "ready": true,
+        "position_preferences": {
+          "first_preference": "MIDDLE",
+          "second_preference": "BOTTOM"
+        }
+      },
+      {
+        "puuid": "",
+        "summoner_id": 1002,
+        "summoner_name": "Brawler",
+        "game_name": "Brawler",
+        "tag_line": "NA1",
+        "riot_id": "Brawler#NA1",
+        "is_leader": false,
+        "is_self": false,
+        "is_owner": false,
+        "summoner_level": 218,
+        "ready": true,
+        "position_preferences": {
+          "first_preference": "JUNGLE",
+          "second_preference": "TOP"
+        }
+      },
+      {
+        "puuid": "",
+        "summoner_id": 1003,
+        "summoner_name": "WardBot",
+        "game_name": "WardBot",
+        "tag_line": "SUP",
+        "riot_id": "WardBot#SUP",
+        "is_leader": false,
+        "is_self": false,
+        "is_owner": false,
+        "summoner_level": 156,
+        "ready": true,
+        "position_preferences": {
+          "first_preference": "UTILITY",
+          "second_preference": "FILL"
+        }
+      }
+    ],
     "local_member": {
-      "is_self": true,
+      "puuid": "",
+      "summoner_id": 1001,
+      "summoner_name": "SamplePlayer",
+      "game_name": "SamplePlayer",
+      "tag_line": "Trist",
+      "riot_id": "SamplePlayer#Trist",
       "is_leader": true,
+      "is_self": true,
+      "is_owner": true,
+      "summoner_level": 372,
+      "ready": true,
       "position_preferences": {
         "first_preference": "MIDDLE",
         "second_preference": "BOTTOM"
       }
     },
-    "members": [
-      {
-        "riot_id": "SamplePlayer#Trist",
-        "summoner_name": "SamplePlayer",
-        "is_self": true,
-        "is_leader": true,
-        "summoner_level": 372,
-        "rank": {"tier": "DIAMOND", "division": "IV", "lp": 47},
-        "position_preferences": {"first_preference": "MIDDLE", "second_preference": "BOTTOM"},
-        "top_champs": ["Jinx", "Kai'Sa"]
-      },
-      {
-        "riot_id": "Brawler#NA1",
-        "summoner_name": "Brawler",
-        "is_self": false,
-        "is_leader": false,
-        "summoner_level": 218,
-        "rank": {"tier": "PLATINUM", "division": "II", "lp": 64},
-        "position_preferences": {"first_preference": "JUNGLE", "second_preference": "TOP"},
-        "top_champs": ["Lee Sin", "Viego"]
-      },
-      {
-        "riot_id": "WardBot#SUP",
-        "summoner_name": "WardBot",
-        "is_self": false,
-        "is_leader": false,
-        "summoner_level": 156,
-        "rank": {"tier": "GOLD", "division": "I", "lp": 88},
-        "position_preferences": {"first_preference": "UTILITY", "second_preference": "FILL"},
-        "top_champs": ["Thresh", "Pyke"]
-      }
-    ]
+    "party_size": 3,
+    "max_party_size": 5
   },
   "config": {
     "auto_accept": true

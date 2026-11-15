@@ -5351,6 +5351,35 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
                    prefs.second, prefs.secondary),
     };
   }
+  // S144-U-471: the party row's rank cell says only what the payload
+  // says. lcu/snapshot_shape.py _slim_lobby_member (the only producer of
+  // lobby.members[]) sends NO rank at all and summoner_level 0 when the
+  // level is unknown, so the old "LVL <n> : Unranked" fallback claimed
+  // Unranked over every live teammate (Diamond players included) and
+  // "LVL 0" over a missing level. Now:
+  //   - a non-empty tier (not NONE / UNRANKED) paints the rank pip;
+  //   - a rank object with no tier (the producer said: no tier) reads
+  //     "LVL <n> : Unranked";
+  //   - no rank object reads "LVL <n>", no rank claim;
+  //   - <n> is a positive whole level, else the cell reads "-".
+  // Returns {pip, tier, division, lp} or {pip: false, text}.
+  function _lvMemberRankCell(m) {
+    const rank = (m && m.rank && typeof m.rank === "object" && !Array.isArray(m.rank))
+      ? m.rank : null;
+    const tier = (rank && typeof rank.tier === "string") ? rank.tier.trim().toUpperCase() : "";
+    if (tier && tier !== "NONE" && tier !== "UNRANKED") {
+      const division = (typeof rank.division === "string") ? rank.division.trim() : "";
+      const lp = (typeof rank.lp === "number" && Number.isFinite(rank.lp) && rank.lp >= 0)
+        ? Math.floor(rank.lp) : null;
+      return { pip: true, tier, division, lp };
+    }
+    const lvlOf = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 1)
+      ? Math.floor(v) : null;
+    const lvl = lvlOf(m && m.summoner_level) || lvlOf(m && m.level);
+    const head = lvl ? "LVL " + lvl : "";
+    const text = rank ? (head ? head + " : Unranked" : "Unranked") : (head || "-");
+    return { pip: false, text };
+  }
   // Signature over every field _renderPartyMembers reads. Covers the
   // conflict pre-pass too - it derives purely from the prefs + is_self
   // values already included here.
@@ -5553,20 +5582,20 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           prefIcon("Primary", pPrimary, true) + prefIcon("Secondary", pSecondary, false) +
         '</span>';
       // Section 2: current rank / div / LP - shown in BOTH solo and
-      // party 2+. Falls back to "LVL NNN : Unranked" when the member
-      // has no ranked tier (s162 v10: was "Level NNN").
+      // party 2+. S144-U-471: _lvMemberRankCell decides; without a
+      // sent rank the cell reads "LVL NNN" and claims no rank.
       let section2;
-      if (m.rank && m.rank.tier) {
-        const rankCls = _rankClass(m.rank.tier);
-        const div = m.rank.division ? " " + m.rank.division : "";
-        const lp = (m.rank.lp != null) ? ` ${m.rank.lp} LP` : "";
+      const rankCell = _lvMemberRankCell(m);
+      if (rankCell.pip) {
+        const rankCls = _rankClass(rankCell.tier);
+        const div = rankCell.division ? " " + rankCell.division : "";
+        const lp = (rankCell.lp != null) ? ` ${rankCell.lp} LP` : "";
         section2 =
           '<span class="lv-party-section-rank">' +
-            `<span class="lobby-member-pip lobby-member-pip-rank ${rankCls}">${m.rank.tier}${div}${lp}</span>` +
+            `<span class="lobby-member-pip lobby-member-pip-rank ${escapeHtml(rankCls)}">${escapeHtml(rankCell.tier + div + lp)}</span>` +
           '</span>';
       } else {
-        const lvl = (m.summoner_level != null) ? m.summoner_level : (m.level != null ? m.level : "-");
-        section2 = `<span class="lv-party-section-rank"><span class="lv-party-empty">LVL ${lvl} : Unranked</span></span>`;
+        section2 = `<span class="lv-party-section-rank"><span class="lv-party-empty">${escapeHtml(rankCell.text)}</span></span>`;
       }
       // s162 v4: Section 3 - preferred role pip (was peak rank). Based
       // on match history; LCU agent + rewind_history.db will populate
