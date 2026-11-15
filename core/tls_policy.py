@@ -1,7 +1,22 @@
-"""One TLS protocol floor for every ssl.SSLContext RC builds itself (RM-752).
+"""One TLS protocol floor for the ssl.SSLContext objects RC builds (RM-752).
 
-Every server or client context RC constructs comes from a factory here, so
-the floor is one constant instead of a per-site default.
+What is enforced, and where (re-measured 2026-11-14, S144-T-1769):
+
+* Every bare ``ssl.SSLContext(...)`` construction in production code comes
+  from a factory here, so its floor is one constant instead of a per-site
+  default. ``tests/test_tls_floor_rm752.py`` pins that census and its three
+  recorded exemptions (``tools/phase_watcher.py`` sets the same floor inline;
+  ``tools/liveclient_relay.py`` and ``tools/gated_tls_2999_probe.py`` keep a
+  TLSv1 floor for Riot's :2999 by the RM-752 KEEP decision).
+* Sites that call ``ssl.create_default_context()`` themselves (the LCU and
+  Live Client readers, ``lib/http/client.py``) do NOT go through this module:
+  they sit at TLSv1_2 because the interpreter puts it there, so they do not
+  follow a change to ``TLS_MIN_VERSION``.
+* No production statement may lower a context below this floor (a low
+  ``minimum_version`` / ``maximum_version``, a ``set_ciphers`` call, a legacy
+  ``PROTOCOL_*`` constant) outside the named list in
+  ``tests/test_tls_policy_true_audit_s144t1769.py``: the relay, its probe, and
+  ``tools/lcu_agent.py`` (``@SECLEVEL=0`` ciphers on the LCU context).
 
 Why TLSv1_2 and not TLSv1_3-only (measured 2026-10-20, session 125; decision
 recorded in docs/OPERATIONS.md "TLS protocol floor (RM-752)"):
