@@ -7108,6 +7108,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     ps_spaced = _PS_SPACED_ASSIGN.get()
     # S144-Q-318: likewise.
     func_assign = _FUNC_ASSIGN.get()
+    # S144-Q-320: likewise.
+    unset_drop = _UNSET_DROP.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            clobber is True,
            glue if isinstance(glue, bool) else "recording",
@@ -7139,6 +7141,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            else "recording",
            ps_spaced if isinstance(ps_spaced, bool) else "recording",
            func_assign if isinstance(func_assign, bool) else "recording",
+           unset_drop if isinstance(unset_drop, bool) else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
     # S144-Q-266: a hit skips the walk that recorded a cut body, so the
@@ -7445,9 +7448,57 @@ _REDIRECT_OPEN = re.compile(
     r"(?!\()")
 # S144-Q-307: marks each word a variable's value became (_held_own).
 _OWN_MARK = "\x02"
+# S144-Q-320: whether a word that is only unquoted unset expansions
+# (_unset_word: `$R`, `${R}`, `$R$S`, R never assigned in the command or
+# assigned an unknown value) is removed wherever bash redirection words
+# are (_without_redirects, _redirect_width): bash removes such a word
+# before it runs the statement, so `$R bash -c 'git -C <rc> commit -n'`
+# runs the script, `C=<git>; $R $C` runs C and `$R cd x` moves (Git Bash,
+# measured). The removal is a SECOND reading beside the one without it
+# (removing a word can also take a reading away: `>x sudo -u $R $C` reads
+# `-u git`), so it only adds a launcher script, a held head or an unknown
+# directory. True reads it; False never (the walk before S144-Q-320);
+# while _bypass_targets computes the answer before S144-Q-320 it holds a
+# list instead: nothing it finds is used, and "unset" is appended when it
+# finds one the reading without it does not, so the walk with it runs
+# only for a command that has one.
+_UNSET_DROP = contextvars.ContextVar("stop_claim_gate_unset_drop",
+                                     default=True)
+# S144-Q-320: a raw _TOKEN word that is one or more unset expansions and
+# nothing else (no quote, backslash or other character around them).
+_UNSET_RUN = re.compile("(?:" + re.escape(_UNSET) + ")+")
 
 
-def _without_redirects(words, raw, own):
+def _unset_word(raw):
+    """S144-Q-320: True when RAW (a raw _TOKEN word, quotes in place) is
+    only unquoted unset expansions, the word bash removes (`$R`, `$R$S`);
+    a quoted one (`"$R"`) is an empty word bash keeps (Git Bash: `: command
+    not found`), and an escaped or glued one (`\\$R`, `$R{x}`) is text.
+    Reads no mode contextvar."""
+    return bool(_UNSET_RUN.fullmatch(raw))
+
+
+def _unset_passes(raw):
+    """S144-Q-320: the readings of a statement whose raw _TOKEN words are
+    RAW: (False,) - without the removal - plus True when _UNSET_DROP is
+    not False and a word of RAW is an _unset_word."""
+    if _UNSET_DROP.get() is False or not any(map(_unset_word, raw)):
+        return (False,)
+    return (False, True)
+
+
+def _unset_found():
+    """S144-Q-320: whether a script, head or cd that only the removal
+    reading finds is used, as _UNSET_DROP says: True yes; a list records
+    "unset" and says no; False no."""
+    mode = _UNSET_DROP.get()
+    if isinstance(mode, list):
+        mode.append("unset")
+        return False
+    return mode is True
+
+
+def _without_redirects(words, raw, own, unset=False):
     """S144-Q-307: WORDS (a statement's _tokens words) without its bash
     redirection words, as (kept words, their raw words, each kept word's
     index in WORDS), or None when they cannot be read. RAW is WORDS' raw
@@ -7460,10 +7511,15 @@ def _without_redirects(words, raw, own):
     variable holds are command words (Git Bash: `>x: command not found`).
     An operator alone takes the next word as its target. A here-document
     (`<<EOF`) or an operator with no target left is None. A subshell `(`
-    glued on is the caller's to strip (_redirected_git_starts). Pure."""
+    glued on is the caller's to strip (_redirected_git_starts).
+    S144-Q-320: with UNSET, an _unset_word (the statement's own or a
+    value's) is removed too. Pure."""
     kept, kept_raw, index = [], [], []
     i = 0
     while i < len(words):
+        if unset and _unset_word(raw[i]):
+            i += 1
+            continue
         match = _REDIRECT_OPEN.match(raw[i]) if own[i] else None
         if match is None:
             kept.append(words[i])
@@ -7765,34 +7821,41 @@ def _redirected_git_starts(expanded, owns):
     raw, own = pair
     starts = []
     braced = len(_keyword_readings(expanded)) > 1
-    for braces in (False, True) if braced else (False,):
-        keyed = _keyword_unwrapped(expanded, braces)
-        offset = len(expanded) - len(keyed)
-        keyed_raw = list(raw[offset:])
-        if keyed and keyed[0] != expanded[offset]:
-            # _keyword_unwrapped dropped a subshell `(` (`(>x $C)`) or a
-            # brace head's glued `{` from this word.
-            keyed_raw[0] = keyed_raw[0][len(expanded[offset])
-                                        - len(keyed[0]):]
-        reduced = _without_redirects(keyed, keyed_raw, own[offset:])
-        if reduced is None or len(reduced[0]) == len(keyed):
-            continue
-        kept, kept_raw, index = reduced
-        if not kept or _keyword_unwrapped(kept, braces) != kept:
-            continue
-        if not (_head_name(kept[0]) == "git" or _wrapped_head(kept, braces)
-                or _assigned_git_head(kept, braces, lambda r=kept_raw: r)):
-            continue
-        for escapes, full in _UNWRAP_OPTION_PAIRS:
-            command, _moved = _unwrapped(kept, escapes, full, braces)
-            if (not command or _head_name(command[0]) != "git"
-                    or any(ch.isspace() for ch in command[0])):
+    # S144-Q-320: a second pass also removes unset words (`$R $C`), its
+    # new starts used as _unset_found says.
+    for unset in _unset_passes(raw):
+        for braces in (False, True) if braced else (False,):
+            keyed = _keyword_unwrapped(expanded, braces)
+            offset = len(expanded) - len(keyed)
+            keyed_raw = list(raw[offset:])
+            if keyed and keyed[0] != expanded[offset]:
+                # _keyword_unwrapped dropped a subshell `(` (`(>x $C)`) or
+                # a brace head's glued `{` from this word.
+                keyed_raw[0] = keyed_raw[0][len(expanded[offset])
+                                            - len(keyed[0]):]
+            reduced = _without_redirects(keyed, keyed_raw, own[offset:],
+                                         unset)
+            if reduced is None or len(reduced[0]) == len(keyed):
                 continue
-            at = len(kept) - len(command)
-            start = offset + index[at]
-            if (start > 0 and kept[at + 1:] == command[1:]
-                    and start not in starts):
-                starts.append(start)
+            kept, kept_raw, index = reduced
+            if not kept or _keyword_unwrapped(kept, braces) != kept:
+                continue
+            if not (_head_name(kept[0]) == "git"
+                    or _wrapped_head(kept, braces)
+                    or _assigned_git_head(kept, braces,
+                                          lambda r=kept_raw: r)):
+                continue
+            for escapes, full in _UNWRAP_OPTION_PAIRS:
+                command, _moved = _unwrapped(kept, escapes, full, braces)
+                if (not command or _head_name(command[0]) != "git"
+                        or any(ch.isspace() for ch in command[0])):
+                    continue
+                at = len(kept) - len(command)
+                start = offset + index[at]
+                if (start > 0 and kept[at + 1:] == command[1:]
+                        and start not in starts
+                        and (not unset or _unset_found())):
+                    starts.append(start)
     return starts
 
 
@@ -7834,8 +7897,11 @@ def _redirected_launcher_scripts(words, owns, have):
     script; PowerShell runs `cmd >x /c '...'` too). A command that does
     not run its arguments stays one (`>x echo bash -c '...'` prints).
     A here-document (`<<EOF`) is not read (_without_redirects). Reads no
-    mode contextvar."""
-    if not any("<" in word or ">" in word for word in words):
+    mode contextvar but _UNSET_DROP (S144-Q-320: a second pass also
+    removes unset words - `$R bash -c '...'`, `bash $R -c '...'`, `>x $R
+    bash -c '...'` - its new scripts used as _unset_found says)."""
+    if not any("<" in word or ">" in word or _UNSET in word
+               for word in words):
         return []
     pair = owns()
     if pair is None or len(pair[0]) != len(words):
@@ -7843,23 +7909,28 @@ def _redirected_launcher_scripts(words, owns, have):
     raw, own = pair
     scripts = []
     braced = len(_keyword_readings(words)) > 1
-    for braces in (False, True) if braced else (False,):
-        keyed = _keyword_unwrapped(words, braces)
-        offset = len(words) - len(keyed)
-        keyed_raw = list(raw[offset:])
-        if keyed and keyed[0] != words[offset]:
-            # _keyword_unwrapped dropped a subshell `(` or a brace head's
-            # glued `{` from this word (as in _redirected_git_starts).
-            keyed_raw[0] = keyed_raw[0][len(words[offset]) - len(keyed[0]):]
-        reduced = _without_redirects(keyed, keyed_raw, own[offset:])
-        if reduced is None or len(reduced[0]) == len(keyed):
-            continue
-        kept = reduced[0]
-        if not kept or _keyword_unwrapped(kept, braces) != kept:
-            continue
-        for script in _launcher_scripts(kept):
-            if script not in have and script not in scripts:
-                scripts.append(script)
+    for unset in _unset_passes(raw):
+        for braces in (False, True) if braced else (False,):
+            keyed = _keyword_unwrapped(words, braces)
+            offset = len(words) - len(keyed)
+            keyed_raw = list(raw[offset:])
+            if keyed and keyed[0] != words[offset]:
+                # _keyword_unwrapped dropped a subshell `(` or a brace
+                # head's glued `{` from this word (as in
+                # _redirected_git_starts).
+                keyed_raw[0] = keyed_raw[0][len(words[offset])
+                                            - len(keyed[0]):]
+            reduced = _without_redirects(keyed, keyed_raw, own[offset:],
+                                         unset)
+            if reduced is None or len(reduced[0]) == len(keyed):
+                continue
+            kept = reduced[0]
+            if not kept or _keyword_unwrapped(kept, braces) != kept:
+                continue
+            for script in _launcher_scripts(kept):
+                if (script not in have and script not in scripts
+                        and (not unset or _unset_found())):
+                    scripts.append(script)
     return scripts
 
 
@@ -8199,7 +8270,7 @@ def _prefixed_cd(readings, raws=None, owns=None):
     directory after it is therefore unknown, as after a cd behind a
     keyword head (S144-Q-153). A split `r=$(echo` fragment is no whole
     word; the S144-Q-300 `r=_` reading reads such a prefix. Reads no mode
-    contextvar.
+    contextvar but _UNSET_DROP (S144-Q-320, below).
     S144-Q-306: RAWS (a zero-argument callable giving the raw _TOKEN
     words of the statement each reading is a suffix of, or None) is asked
     only when a prefix word is not whole as _tokens left it, so a quoted
@@ -8217,7 +8288,10 @@ def _prefixed_cd(readings, raws=None, owns=None):
     sub`, `case x in x) cd sub;; esac` move; `command -v cd`, `builtin r=x
     cd sub`, `r=x time cd sub`, `TIME cd sub` do not). PowerShell runs
     none of these heads (an unknown command, or a case ParserError), and a
-    case arm runs only when its pattern matches: unknown, as above."""
+    case arm runs only when its pattern matches: unknown, as above.
+    S144-Q-320: a second pass, under _UNSET_DROP, also takes an unset
+    word (_unset_word) as a prefix word: Git Bash moves for `$R cd sub`,
+    `$R pushd sub` and `a=1 $R cd sub`, not for `"$R" cd sub`."""
     raw = []
     pair = []
 
@@ -8231,31 +8305,49 @@ def _prefixed_cd(readings, raws=None, owns=None):
               if line is not None and len(line) >= len(words) else None)
         return at is not None and _whole_assign_word(words[i], line[at])
 
+    unset = [False]
+
     def redirect(words, i):
         if owns is not None and not pair:
             pair.append(owns())
-        return _redirect_width(words, i, pair[0] if pair else None)
+        return _redirect_width(words, i, pair[0] if pair else None,
+                               unset[0])
 
-    for reading in readings:
-        arm = _case_arm_end(reading)
-        # The arm's own keyword heads (`x) { cd y`); a suffix of READING,
-        # so the raw / own index arithmetic above still holds.
-        words = _keyword_unwrapped(reading[arm:]) if arm else reading
-        i = _time_heads_end(words)
-        while i < len(words) - 1:
-            if not _prefix_assign(words[i]):
-                width = redirect(words, i)
-                if not width:
+    def scan():
+        for reading in readings:
+            arm = _case_arm_end(reading)
+            # The arm's own keyword heads (`x) { cd y`); a suffix of
+            # READING, so the raw / own index arithmetic above still holds.
+            words = _keyword_unwrapped(reading[arm:]) if arm else reading
+            i = _time_heads_end(words)
+            while i < len(words) - 1:
+                if not _prefix_assign(words[i]):
+                    width = redirect(words, i)
+                    if not width:
+                        break
+                    i += width
+                    continue
+                if not whole(words, i):
                     break
-                i += width
-                continue
-            if not whole(words, i):
-                break
-            i += 1
-        i = _builtin_heads_end(words, i, redirect)
-        if (i or arm) and i < len(words) and words[i].lower() in _DIR_WORDS:
-            return True
-    return False
+                i += 1
+            i = _builtin_heads_end(words, i, redirect)
+            if ((i or arm) and i < len(words)
+                    and words[i].lower() in _DIR_WORDS):
+                return True
+        return False
+
+    if scan():
+        return True
+    # S144-Q-320: a second pass also takes an unset word as a prefix word
+    # (`$R cd x`: bash removes it and moves), used as _unset_found says.
+    if owns is None:
+        return False
+    if not pair:
+        pair.append(owns())
+    if pair[0] is None or _unset_passes(pair[0][0]) == (False,):
+        return False
+    unset[0] = True
+    return scan() and _unset_found()
 
 
 def _case_arm_end(words):
@@ -8322,17 +8414,20 @@ def _builtin_heads_end(words, i, redirect):
     return i
 
 
-def _redirect_width(words, i, pair):
+def _redirect_width(words, i, pair, unset=False):
     """S144-Q-307: how many of WORDS (a suffix of the statement's words)
     the bash redirection at index I takes - 1 with its target glued on,
     2 with the target in the next word - or 0 when WORDS[I] is none.
     PAIR is the statement's (raw, own) pair (_expanded_own) or None; the
     word's raw word must open with an unquoted operator and be the
-    statement's own text, as in _without_redirects. Pure."""
+    statement's own text, as in _without_redirects. S144-Q-320: with
+    UNSET, an _unset_word takes 1. Pure."""
     if pair is None or len(pair[0]) < len(words):
         return 0
     raw, own = pair
     at = len(raw) - len(words) + i
+    if unset and _unset_word(raw[at]):
+        return 1
     match = _REDIRECT_OPEN.match(raw[at]) if own[at] else None
     if match is None or match.group(1) == "<<":
         return 0
@@ -8835,7 +8930,15 @@ def _bypass_targets(command, cwd):
     updates the value the walk holds, the body read where it is defined
     (_FUNC_ASSIGN recording: the answer before S144-Q-318 exactly), then
     each target the walk with it places that it does not name yet:
-    `f(){ C='git -C <rc> commit -n'; }; f; $C` -> [<rc>]."""
+    `f(){ C='git -C <rc> commit -n'; }; f; $C` -> [<rc>].
+
+    S144-Q-320: one layer inside that, a word that is only unquoted unset
+    expansions (_unset_word) is removed where bash redirection words are
+    (_without_redirects, _redirect_width), as bash removes it (_UNSET_DROP
+    recording: the answer before S144-Q-320 exactly), then each target
+    the walk with it places that it does not name yet: `$R bash -c 'git
+    -C <rc> commit -n'` -> [<rc>], `$R cd <rc>; git commit -n` ->
+    [<caller>, None]."""
     return _memo_scope(_bypass_targets_clobber, _comment_free(command), cwd)
 
 
@@ -8967,11 +9070,11 @@ def _bypass_targets_func_assign(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-318 there)."""
     if (_FUNC_ASSIGN.get() is not True or "=" not in command
             or not _FUNC_ASSIGN_HINT.search(command)):
-        return _bypass_targets_launcher_redirect(command, cwd)
+        return _bypass_targets_unset(command, cwd)
     seen = []
     token = _FUNC_ASSIGN.set(seen)
     try:
-        base = _bypass_targets_launcher_redirect(command, cwd)
+        base = _bypass_targets_unset(command, cwd)
     finally:
         _FUNC_ASSIGN.reset(token)
     if not seen or None in base:
@@ -8981,6 +9084,27 @@ def _bypass_targets_func_assign(command, cwd):
     # f(){ C=true; }; f; $C`) would otherwise read as a counted command
     # the walk places nowhere ([None]).
     if not _has_bypass_unfunc(command, True, True, True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_unset(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_unset(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-320 there)."""
+    if _UNSET_DROP.get() is not True or "$" not in command:
+        return _bypass_targets_launcher_redirect(command, cwd)
+    seen = []
+    token = _UNSET_DROP.set(seen)
+    try:
+        base = _bypass_targets_launcher_redirect(command, cwd)
+    finally:
+        _UNSET_DROP.reset(token)
+    if not seen or None in base:
         return base
     answer = list(base)
     for target in _bypass_targets_launcher_redirect(command, cwd):
