@@ -219,11 +219,12 @@ def test_conflicted_primary_lane_keeps_the_ring(mock_server, pw_browser):
     toggles is-conflict on #lv-lane-primary. The red border still carries the conflict."""
     lcu = copy.deepcopy(_POLL_LCU)
     # Self's primary comes from lobby.local_member (main.js the lane-pref
-    # seed); the other member's from its own position_preferences.first.
+    # seed); the other member's from its own
+    # position_preferences.first_preference (S144-U-470: the shaper's key).
     lcu["lobby"]["local_member"] = {"position_preferences": {
         "first_preference": "MIDDLE", "second_preference": "TOP"}}
     lcu["lobby"]["members"][1]["position_preferences"] = {
-        "first": "MIDDLE", "second": "TOP"}
+        "first_preference": "MIDDLE", "second_preference": "TOP"}
     ctx, page, errors = _open(pw_browser, mock_server, lcu)
     try:
         page.wait_for_function(

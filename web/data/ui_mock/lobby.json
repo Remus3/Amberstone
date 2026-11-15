@@ -27,7 +27,7 @@
         "is_leader": true,
         "summoner_level": 372,
         "rank": {"tier": "DIAMOND", "division": "IV", "lp": 47},
-        "position_preferences": {"first": "MIDDLE", "second": "BOTTOM"},
+        "position_preferences": {"first_preference": "MIDDLE", "second_preference": "BOTTOM"},
         "top_champs": ["Jinx", "Kai'Sa"]
       },
       {
@@ -37,7 +37,7 @@
         "is_leader": false,
         "summoner_level": 218,
         "rank": {"tier": "PLATINUM", "division": "II", "lp": 64},
-        "position_preferences": {"first": "JUNGLE", "second": "TOP"},
+        "position_preferences": {"first_preference": "JUNGLE", "second_preference": "TOP"},
         "top_champs": ["Lee Sin", "Viego"]
       },
       {
@@ -47,7 +47,7 @@
         "is_leader": false,
         "summoner_level": 156,
         "rank": {"tier": "GOLD", "division": "I", "lp": 88},
-        "position_preferences": {"first": "UTILITY", "second": "FILL"},
+        "position_preferences": {"first_preference": "UTILITY", "second_preference": "FILL"},
         "top_champs": ["Thresh", "Pyke"]
       }
     ]

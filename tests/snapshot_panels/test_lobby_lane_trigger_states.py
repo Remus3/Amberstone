@@ -51,7 +51,8 @@ def _doc(first, second, mate_first=None):
     }
     if mate_first is not None:
         mate = next(m for m in doc["lobby"]["members"] if not m.get("is_self"))
-        mate["position_preferences"]["first"] = mate_first
+        # S144-U-470: the key lcu/snapshot_shape._slim_lobby_member sends.
+        mate["position_preferences"]["first_preference"] = mate_first
     return doc
 
 

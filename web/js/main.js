@@ -5327,6 +5327,30 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     }
     return _LV.duo;
   }
+  // S144-U-470: a party member's two lanes, read from the keys the LCU
+  // shaper really sends. lcu/snapshot_shape.py _slim_lobby_member (the
+  // only producer of lobby.members[]) emits position_preferences =
+  // {first_preference, second_preference}; this file read prefs.first /
+  // prefs.primary, so every live teammate painted "-" and a shared
+  // primary never raised the conflict. camelCase (the raw LCU spelling)
+  // and the legacy first / primary keys stay as fallbacks. A lane is an
+  // upper-cased string or null.
+  function _lvMemberLanes(m) {
+    const prefs = (m && (m.position_preferences || m.positionPreferences)) || null;
+    const pick = (...vals) => {
+      for (const v of vals) {
+        if (typeof v === "string" && v) return v.toUpperCase();
+      }
+      return null;
+    };
+    if (!prefs || typeof prefs !== "object") return { first: null, second: null };
+    return {
+      first:  pick(prefs.first_preference, prefs.firstPreference,
+                   prefs.first, prefs.primary),
+      second: pick(prefs.second_preference, prefs.secondPreference,
+                   prefs.second, prefs.secondary),
+    };
+  }
   // Signature over every field _renderPartyMembers reads. Covers the
   // conflict pre-pass too - it derives purely from the prefs + is_self
   // values already included here.
@@ -5339,15 +5363,15 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       "N" + members.length,
     ];
     members.forEach((m) => {
-      const prefs = m.position_preferences || m.positionPreferences || {};
+      const lanes = _lvMemberLanes(m);
       const rank = m.rank || {};
       const key = m.riot_id || m.summoner_name || "";
       parts.push([
         m.riot_id || "", m.game_name || "", m.tag_line || "",
         m.summoner_name || "",
         m.is_self ? 1 : 0, m.is_leader ? 1 : 0,
-        prefs.first || prefs.primary || "",
-        prefs.second || prefs.secondary || "",
+        lanes.first || "",
+        lanes.second || "",
         rank.tier || "", rank.division || "",
         rank.lp == null ? "" : rank.lp,
         m.summoner_level == null ? "" : m.summoner_level,
@@ -5410,8 +5434,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         const key = m.riot_id || m.summoner_name || ("idx-" + probe.length);
         const primary = m.is_self
           ? _LV.prefPrimary
-          : ((m.position_preferences || m.positionPreferences || {}).first ||
-             (m.position_preferences || m.positionPreferences || {}).primary || null);
+          : _lvMemberLanes(m).first;
         probe.push({ key, primary, isSelf: !!m.is_self });
       });
       for (let i = 0; i < probe.length; i++) {
@@ -5501,9 +5524,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         pPrimary   = _LV.prefPrimary;
         pSecondary = _LV.prefSecondary;
       } else {
-        const prefs = m.position_preferences || m.positionPreferences || null;
-        pPrimary   = prefs ? (prefs.first  || prefs.primary  || null) : null;
-        pSecondary = prefs ? (prefs.second || prefs.secondary || null) : null;
+        const lanes = _lvMemberLanes(m);
+        pPrimary   = lanes.first;
+        pSecondary = lanes.second;
       }
       // s162 v15: conflict check populated by the outer-loop pre-pass
       // (computed once per render, not per row). conflictMap keys are
