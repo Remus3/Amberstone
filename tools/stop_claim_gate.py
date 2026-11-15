@@ -2948,11 +2948,20 @@ def _keyword_assign_rest(statement):
     opens with none, or holds nothing past them. Read on the RAW tokens,
     so a quoted keyword (`'then'`) or arm close (`'x)'`) is no head.
     Pure."""
+    return _keyword_assign_split(statement)[0]
+
+
+def _keyword_assign_split(statement):
+    """_keyword_assign_rest(STATEMENT) and, S144-Q-326, whether one of the
+    heads it strips opens a body bash may not run (_BRANCH_HEADS, or a
+    case arm's pattern): (rest, conditional). Pure."""
     found = list(_TOKEN.finditer(statement))
     raw = [match.group(0) for match in found]
     i = 0
+    conditional = False
     while i < len(raw):
         if raw[i] in _KEYWORD_ASSIGN_HEADS:
+            conditional = conditional or raw[i] in _BRANCH_HEADS
             i += 1
             continue
         step = _time_heads_end(raw[i:])
@@ -2961,12 +2970,13 @@ def _keyword_assign_rest(statement):
             if arm and _case_arm_is_syntax(raw[i:], arm, arm, None,
                                            raw[i:]):
                 step = arm
+                conditional = True
         if not step:
             break
         i += step
     if not i or i >= len(raw):
-        return None
-    return statement[found[i].start():]
+        return None, False
+    return statement[found[i].start():], conditional
 
 
 def _keyword_assigned(statement, variables):
@@ -2974,18 +2984,85 @@ def _keyword_assigned(statement, variables):
     bash heads (_keyword_assign_rest) as _assigned reads them, as
     _KEYWORD_ASSIGN says; True when it recorded one. Called only for a
     statement _assigned did not record."""
-    rest = _keyword_assign_rest(statement)
+    rest, conditional = _keyword_assign_split(statement)
     mode = _KEYWORD_ASSIGN.get()
     if rest is None or mode is False:
         return False
-    if mode is True:
+    branch = _BRANCH_FINAL.get()
+    if (isinstance(branch, str) and conditional and rest != branch
+            and _keyword_assign_names(rest) & _keyword_assign_names(branch)):
+        # S144-Q-326: another alternative's body, not run on this walk.
+        return False
+    if mode is True and not isinstance(branch, list):
         return _assigned(rest, variables)
     copy = dict(variables)
     # S144-Q-315: a declaration holding a substitution records and
     # returns False (_declare_assigned), so a changed copy counts too.
-    if _assigned(rest, copy) or copy != variables:
+    found = _assigned(rest, copy)
+    changed = found or copy != variables
+    if changed and isinstance(branch, list):
+        branch.append((rest, conditional))
+    if mode is True:
+        variables.clear()
+        variables.update(copy)
+        return found
+    if changed:
         mode.append("keyword")
     return False
+
+
+# S144-Q-326: whether a top-level walk also reads each alternative branch
+# as the one that ran. The walk holds one value per name and the last
+# assignment wins, so `if c; then C=<rc git>; else C=<other git>; fi; $C`
+# held only the else value and `case x in x) C=<rc git>;; *) C=true;;
+# esac; $C` held only `true`, though bash runs the first branch there
+# (measured with Git Bash). True (the default) lets the top-level readers
+# walk the command once more per recorded keyword-head assignment (a
+# _keyword_assign_rest text): a str names that FINAL assignment, and
+# every OTHER one behind a head that opens a body bash may not run
+# (`then`, `else`, `elif`, `do`, a case arm: _keyword_assign_split) that
+# sets one of the same names is skipped, as if its body did not run. An
+# assignment no head makes conditional (`{`, `!`, `time`, `if C=..`,
+# `while C=..`) and a plain one are never skipped: bash always runs
+# them. False never (the walk before S144-Q-326); a list records the
+# (rest, conditional) pairs the walk records and skips nothing.
+_BRANCH_FINAL = contextvars.ContextVar("stop_claim_gate_branch_final",
+                                       default=True)
+# S144-Q-326: the keyword heads that open a body bash may not run.
+_BRANCH_HEADS = frozenset({"then", "else", "elif", "do"})
+# S144-Q-326: at most this many alternative walks per top-level reader
+# (each is a whole walk); a command with more alternatives is read for
+# the first ones only.
+_BRANCH_FINAL_MAX = 16
+
+
+def _keyword_assign_names(rest):
+    """S144-Q-326: the variable names the assignment-only text REST (a
+    _keyword_assign_rest result) sets, as _assigned records them."""
+    copy = {}
+    _assigned(rest, copy)
+    return frozenset(name for name in copy if name != _PS_HELD)
+
+
+def _branch_final_alternatives(seen):
+    """S144-Q-326: the distinct rest texts in SEEN (the (rest,
+    conditional) pairs a _BRANCH_FINAL recording walk noted) that a walk
+    reading each as FINAL can read differently: those sharing a name with
+    another, conditional, one. At most _BRANCH_FINAL_MAX, in walk
+    order."""
+    pairs = list(dict.fromkeys(seen))
+    named = [(rest, conditional, _keyword_assign_names(rest))
+             for rest, conditional in pairs]
+    found = []
+    for rest, _conditional, names in named:
+        if rest in found:
+            continue
+        if any(other != rest and maybe and names & other_names
+               for other, maybe, other_names in named):
+            found.append(rest)
+            if len(found) >= _BRANCH_FINAL_MAX:
+                break
+    return found
 
 
 # S144-Q-318: whether the walks also record an assignment-only statement
@@ -6945,7 +7022,34 @@ def _has_bypass_unnamed(command, extra, expand, late):
             _KEYWORD_ASSIGN.reset(token)
         if found:
             return True
+        return _has_bypass_branches(command, extra, expand, late)
     return _has_bypass_unkeyed(command, extra, expand, late)
+
+
+def _has_bypass_branches(command, extra, expand, late):
+    """_has_bypass_unnamed's walk with the keyword reading on. S144-Q-326:
+    first with _BRANCH_FINAL recording (the answer before S144-Q-326
+    exactly), and only when that does not count COMMAND, once more per
+    alternative it noted (_branch_final_alternatives) with that one read
+    as the branch that ran, so it only adds."""
+    if _BRANCH_FINAL.get() is not True:
+        return _has_bypass_unkeyed(command, extra, expand, late)
+    seen = []
+    token = _BRANCH_FINAL.set(seen)
+    try:
+        found = _has_bypass_unkeyed(command, extra, expand, late)
+    finally:
+        _BRANCH_FINAL.reset(token)
+    if found:
+        return True
+    for rest in _branch_final_alternatives(seen):
+        token = _BRANCH_FINAL.set(rest)
+        try:
+            if _has_bypass_unkeyed(command, extra, expand, late):
+                return True
+        finally:
+            _BRANCH_FINAL.reset(token)
+    return False
 
 
 def _has_bypass_unkeyed(command, extra, expand, late):
@@ -7114,7 +7218,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     git_redirect = _GIT_REDIRECT.get()
     # S144-Q-323: likewise.
     case_launcher = _CASE_ARM_LAUNCHER.get()
+    # S144-Q-326: a str names the walk's final alternative; a recording
+    # run must not reuse an entry another run made.
+    branch_final = _BRANCH_FINAL.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           branch_final if isinstance(branch_final, (bool, str))
+           else "recording",
            clobber is True,
            glue if isinstance(glue, bool) else "recording",
            prefix if isinstance(prefix, bool) else "recording",
@@ -9181,6 +9290,14 @@ def _bypass_targets(command, cwd):
     then each target the walk with it places that it does not name yet:
     `if true; then C='git -C <rc> commit -n'; fi; $C` -> [<rc>].
 
+    S144-Q-326: one layer outside that, each recorded keyword-head
+    assignment is also read as the branch that ran, the other conditional
+    ones setting its names skipped (_BRANCH_FINAL recording: the answer
+    before S144-Q-326 exactly), then each target a walk that counts
+    COMMAND with one of them final places that the answer does not name
+    yet: `if c; then C='git -C <rc> commit -n'; else C='git -C <other>
+    commit -n'; fi; $C` -> [<other>, <rc>].
+
     S144-Q-315: one layer inside that, the assignments of a bash
     declaration builtin (`declare`, `typeset`, `readonly`, an `export`
     with options: _declare_reads) update the value the walk holds
@@ -9294,21 +9411,55 @@ def _bypass_targets_clobber(command, cwd):
 def _bypass_targets_named_fd(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-311 there)."""
     if _NAMED_FD.get() is not True or not _NAMED_FD_WORD.search(command):
-        return _bypass_targets_keyword_assign(command, cwd)
+        return _bypass_targets_branches(command, cwd)
     seen = []
     token = _NAMED_FD.set(seen)
     try:
-        base = _bypass_targets_keyword_assign(command, cwd)
+        base = _bypass_targets_branches(command, cwd)
     finally:
         _NAMED_FD.reset(token)
     if not seen or None in base:
         return base
     answer = list(base)
-    for target in _bypass_targets_keyword_assign(command, cwd):
+    for target in _bypass_targets_branches(command, cwd):
         # Only a target the answer does not name yet (as for S144-Q-272):
         # _bypass_hits_rc reads the targets as a set.
         if target not in answer:
             answer.append(target)
+    return answer
+
+
+def _bypass_targets_branches(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-326 there)."""
+    if (_BRANCH_FINAL.get() is not True or _KEYWORD_ASSIGN.get() is not True
+            or "=" not in command
+            or not _KEYWORD_ASSIGN_HINT.search(command)):
+        return _bypass_targets_keyword_assign(command, cwd)
+    seen = []
+    token = _BRANCH_FINAL.set(seen)
+    try:
+        # Its _KEYWORD_ASSIGN recording walk records into SEEN too.
+        base = _bypass_targets_keyword_assign(command, cwd)
+    finally:
+        _BRANCH_FINAL.reset(token)
+    if None in base:
+        return base
+    answer = list(base)
+    for rest in _branch_final_alternatives(seen):
+        token = _BRANCH_FINAL.set(rest)
+        try:
+            # The walk with this alternative ALONE must count COMMAND, as
+            # for S144-Q-317: one that only drops a count would otherwise
+            # add a fail-closed None the walk places nowhere.
+            if not _has_bypass_unkeyed(command, True, True, True):
+                continue
+            for target in _bypass_targets_declare_assign(command, cwd):
+                # Only a target the answer does not name yet (as for
+                # S144-Q-272): _bypass_hits_rc reads the targets as a set.
+                if target not in answer:
+                    answer.append(target)
+        finally:
+            _BRANCH_FINAL.reset(token)
     return answer
 
 
