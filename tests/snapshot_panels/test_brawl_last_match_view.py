@@ -25,6 +25,7 @@ What the render must show for a Brawl game:
 Drive path mirrors test_last_match_view.py: /?ui_mock=1&mode=brawl#last-match
 with an empty /api/state; #lm-mode-tag leaving "-" is the landing signal.
 """
+import json
 from pathlib import Path
 
 import pytest
@@ -179,7 +180,12 @@ def test_brawl_quick_review_carries_the_builder_text(brawl_pgr):
         "Lost first blood", "Lost first tower", "Team kill deficit (20-53)",
     ]
     assert len(r["qrWrong"]) == 5
-    assert r["qrChronic"] == ["Recent grade slump (15/20 at D/F)"]
+    # S144-U-502: the chronic line is the builder's over the fixture's own
+    # baseline run (test_ui_mock_brawl_last_match_shape.py pins the
+    # producer), read from the fixture rather than restated here.
+    chronic = json.loads(FIXTURE.read_text(encoding="utf-8"))[
+        "quick_review"]["my_chronic"]
+    assert chronic and r["qrChronic"] == [i["text"] for i in chronic]
 
 
 def test_brawl_gold_deficit_tooltip_names_legendary_items(brawl_pgr):

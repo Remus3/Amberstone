@@ -675,7 +675,9 @@ function _setTakeaway(qr) {
 
 // S144-U-457: every read of a stored game mode (m.mode, enriched.game_mode)
 // goes through this one reader. match_history.db keeps the mode as TEXT
-// ("Ranked Solo", "ARAM", ...); only a string with something in it after
+// (performance_tracker's category: "SR", "ARAM", "ARENA", "BRAWL"; the
+// enriched block carries the LCU gameMode, "CLASSIC", "URF", ...); only a
+// string with something in it after
 // trimming is a mode, painted trimmed. Anything else is "": the meta line
 // leaves the mode out instead of a dangling "-", "5", "true" or
 // "[object Object]", the hero tag paints the no-data "-", and the
@@ -2055,8 +2057,9 @@ function _fmtGold(g) {
 }
 
 // S144-U-456: match_history.db rows are stamped by core/match_db.py
-// datetime.now().strftime("%Y-%m-%d %H:%M:%S") in local time (the ui_mock
-// fixtures carry the "T" form). The meta line says how long ago only for an
+// datetime.now().strftime("%Y-%m-%d %H:%M:%S") in local time, and so do the
+// last_match_*.json ui_mock fixtures (S144-U-491 / -496 / -499 / -502); a
+// "T" separator still reads. The meta line says how long ago only for an
 // honest stamp from 2009 on (League shipped in 2009), at most 300 s ahead;
 // anything else returns "" and the meta line leaves the time out, never
 // "just now" for a future or junk stamp, a roll-over day or a dangling "-".
