@@ -1331,9 +1331,13 @@
               <button type="button" id="ub-form-close" class="ub-btn ub-btn-ghost" aria-label="Close build form">&#x2715;</button>
             </header>
             <div class="ub-form-grid">
+              <!-- S144-U-578: the label and notes maxlength are the store's caps
+                   (coaches/sr_user_builds.py MAX_LABEL_LEN 120, MAX_NOTES_LEN
+                   2000), so a saved build retypes to itself. Pinned by
+                   tests/snapshot_panels/test_user_builds_form_caps_are_the_store_caps.py -->
               <label class="ub-field ub-field-wide">
                 <span>Label *</span>
-                <input type="text" id="ub-f-label" placeholder="e.g. lethality rush" maxlength="64" />
+                <input type="text" id="ub-f-label" placeholder="e.g. lethality rush" maxlength="120" />
               </label>
               <label class="ub-field">
                 <span>Role</span>
@@ -1400,7 +1404,7 @@
               </label>
               <label class="ub-field ub-field-wide">
                 <span>Notes</span>
-                <input type="text" id="ub-f-notes" placeholder="lethality 3-item rush" maxlength="200" />
+                <input type="text" id="ub-f-notes" placeholder="lethality 3-item rush" maxlength="2000" />
               </label>
             </div>
             <div class="ub-form-status" id="ub-form-status" hidden></div>
