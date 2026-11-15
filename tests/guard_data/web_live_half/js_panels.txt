@@ -131,5 +131,5 @@ dd9759bad1ae54830d0882c41c47e087ac2322e662dd72ead84e34e3be8482fe  web/js/panels/
 
 7c04d56f4a758f18ff785b0c7a870e822f2b4ed0a897db44af96ef6bf5d2ea20  web/js/panels/threat_donut.js
 
-6202ef2f8af3121b15af5dbb334a22379d71f1186d8ff80da2f1534668d6bdb6  web/js/panels/ward_heat.js
+5587126a562745cce529dad3ba245c4b4863f62b95d2b2231a9be731310992ba  web/js/panels/ward_heat.js
 

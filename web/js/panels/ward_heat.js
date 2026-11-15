@@ -19,13 +19,46 @@
 // reserves the strip's height instead of jumping the layout.
 //
 // Discipline: pure render module, sig-dedup gate, ASCII only.
-
-const _WH_CACHE = { ts: 0, payload: null };
-const _WH_INFLIGHT = { busy: false };
-const _WH_SIG = Object.create(null);
+//
+// Hardening (s144 true-audit, S144-T-1847..1851):
+// - A body is a ward-heat payload only when ok === true and counts.ally /
+//   counts.enemy are objects (_isPayload); anything else is never cached and
+//   renders the placeholder, never a confident all-zero strip.
+// - A lane count is a finite number in 0..999, floored; anything else reads 0
+//   (``| 0`` used to print 1e10 as 1410065408 wards). The uncovered lists keep
+//   only known lanes, once each, in lane order; a non-array never raises out
+//   of the render (which would end the whole Active Match tick). The repaint
+//   signature is built from exactly those values, so it changes iff the
+//   strip's markup does.
+// - A fetch is aborted into a failure after _FETCH_TIMEOUT_MS; a late answer,
+//   or one landing after _resetWardHeat, is dropped; a fetch that throws
+//   synchronously never pins the in-flight flag or raises.
+// - Any attempt, failed or not, holds the next one off for the poll interval,
+//   and a payload older than _STALE_MS is no longer served, so a dead route
+//   cannot freeze old (or the last game's) counts on the strip. Ages are read
+//   off a monotonic clock.
 
 const _FETCH_INTERVAL_MS = 4000;   // server already caches 2s; client polls 4s
+const _FETCH_TIMEOUT_MS = 8000;
+const _STALE_MS = 15000;           // about three missed polls
 const _WINDOW_S = 90;
+const _MAX_COUNT = 999;
+
+// Mutable so the node tests can shorten the waits; production never writes it.
+const _WH_CFG = {
+  intervalMs: _FETCH_INTERVAL_MS,
+  timeoutMs: _FETCH_TIMEOUT_MS,
+  staleMs: _STALE_MS,
+};
+const _clock = {
+  now: () => (globalThis.performance && typeof globalThis.performance.now === "function"
+    ? globalThis.performance.now()
+    : Date.now()),
+};
+
+const _WH_CACHE = { ts: 0, payload: null };
+const _WH_INFLIGHT = { busy: false, attempt: 0, attemptTs: null, ctrl: null, timer: null };
+const _WH_SIG = Object.create(null);
 
 // Color ramp - low count = faint, high count = bright. The bases are the
 // Y-07 data-viz tier tokens (web/css/tokens.css --data-*, rgb parts), so the
@@ -36,6 +69,31 @@ const _ENEMY_BASE = "--data-enemy";
 const _UNCOVERED = "#ff3030";
 
 const _LANES = ["top", "jg", "mid", "bot"];
+
+function _isObj(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function _isPayload(d) {
+  return _isObj(d) && d.ok === true && _isObj(d.counts)
+    && _isObj(d.counts.ally) && _isObj(d.counts.enemy);
+}
+
+// One lane's ward count: a finite number in 0.._MAX_COUNT, floored, read off
+// an OWN key only; anything else (a string, a bool, NaN, a negative, 1e10)
+// reads 0, the same as a missing lane.
+function _laneCount(counts, lane) {
+  if (!_isObj(counts) || !Object.prototype.hasOwnProperty.call(counts, lane)) return 0;
+  const v = counts[lane];
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > _MAX_COUNT) return 0;
+  return Math.floor(v);
+}
+
+// The known lanes named in an uncovered list, once each, in lane order.
+function _uncovered(list) {
+  if (!Array.isArray(list)) return [];
+  return _LANES.filter((lane) => list.includes(lane));
+}
 
 function _intensity(n) {
   // 0 wards -> 0.10 (faint), 1 -> 0.35, 2 -> 0.55, 3+ -> 0.85.
@@ -49,15 +107,16 @@ function _rgba(token, alpha) {
   return `rgba(var(${token}), ${alpha.toFixed(2)})`;
 }
 
-// Build a single side row's HTML. ``uncovered`` is a Set of lanes with
-// zero recent friendly wards (rendered with a 2px red bottom rule).
+// Build a single side row's HTML. ``uncoveredSet`` is a Set of lanes with
+// zero recent wards on that side (rendered with a 2px red bottom rule).
+// Every interpolated value is a constant or a bounded integer.
 function _renderRow(sideKey, counts, uncoveredSet) {
   const base = sideKey === "ally" ? _ALLY_BASE : _ENEMY_BASE;
   const label = sideKey === "ally" ? "ally" : "enemy";
   const cells = _LANES.map((lane) => {
-    const n = (counts && counts[lane]) | 0;
+    const n = _laneCount(counts, lane);
     const fill = _rgba(base, _intensity(n));
-    const uncov = uncoveredSet && uncoveredSet.has(lane);
+    const uncov = !!(uncoveredSet && uncoveredSet.has(lane));
     const borderRule = uncov
       ? `border-bottom: 2px solid ${_UNCOVERED};`
       : "border-bottom: 1px solid rgba(255,255,255,0.06);";
@@ -81,49 +140,91 @@ function _renderRow(sideKey, counts, uncoveredSet) {
   );
 }
 
+// Repaint signature over exactly the values the strip paints (buffer_size is
+// a debug field the strip never shows, so it no longer forces a repaint).
 function _signature(payload) {
-  const counts = payload && payload.counts || {};
-  const a = counts.ally || {};
-  const e = counts.enemy || {};
-  const ua = (payload && payload.lanes_uncovered_ally || []).join(",");
-  const ue = (payload && payload.lanes_uncovered_enemy || []).join(",");
+  if (!_isPayload(payload)) return "_empty";
+  const { ally, enemy } = payload.counts;
   return [
-    a.top|0, a.jg|0, a.mid|0, a.bot|0,
-    e.top|0, e.jg|0, e.mid|0, e.bot|0,
-    ua, ue, payload && payload.buffer_size | 0,
+    ..._LANES.map((lane) => _laneCount(ally, lane)),
+    ..._LANES.map((lane) => _laneCount(enemy, lane)),
+    _uncovered(payload.lanes_uncovered_ally).join(","),
+    _uncovered(payload.lanes_uncovered_enemy).join(","),
   ].join("|");
 }
 
+function _freshPayload(now) {
+  if (_WH_CACHE.payload === null) return null;
+  const age = now - _WH_CACHE.ts;
+  return age >= 0 && age < _WH_CFG.staleMs ? _WH_CACHE.payload : null;
+}
+
+// Background refresh. Returns immediately; the caller renders whatever
+// getCachedWardHeat() holds. onLand runs with the payload when a fresh cached
+// one is reused or a new valid one lands, never on a failure.
 export function fetchWardHeat(onLand) {
-  const now = Date.now();
+  const now = _clock.now();
   if (_WH_INFLIGHT.busy) return;
-  if (_WH_CACHE.payload && (now - _WH_CACHE.ts) < _FETCH_INTERVAL_MS) {
-    if (typeof onLand === "function") onLand(_WH_CACHE.payload);
+  const fresh = _freshPayload(now);
+  if (fresh && (now - _WH_CACHE.ts) < _WH_CFG.intervalMs) {
+    if (typeof onLand === "function") onLand(fresh);
     return;
   }
+  if (_WH_INFLIGHT.attemptTs !== null) {
+    const since = now - _WH_INFLIGHT.attemptTs;
+    if (since >= 0 && since < _WH_CFG.intervalMs) return;
+  }
+  const attempt = ++_WH_INFLIGHT.attempt;
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer = null;
+  // Exactly one terminal branch per attempt: whichever of the answer, the
+  // error and the timeout comes first; a superseded attempt is a no-op.
+  const finish = () => {
+    if (attempt !== _WH_INFLIGHT.attempt || !_WH_INFLIGHT.busy) return false;
+    if (timer !== null) clearTimeout(timer);
+    _WH_INFLIGHT.busy = false;
+    _WH_INFLIGHT.ctrl = null;
+    _WH_INFLIGHT.timer = null;
+    return true;
+  };
   _WH_INFLIGHT.busy = true;
-  fetch(`/api/ward-heat?window_s=${_WINDOW_S}`, { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
+  _WH_INFLIGHT.attemptTs = now;
+  _WH_INFLIGHT.ctrl = ctrl;
+  let req;
+  try {
+    req = fetch(`/api/ward-heat?window_s=${_WINDOW_S}`,
+      ctrl ? { cache: "no-store", signal: ctrl.signal } : { cache: "no-store" });
+  } catch (_e) {
+    finish();
+    return;
+  }
+  timer = setTimeout(() => {
+    if (finish() && ctrl) ctrl.abort();
+  }, _WH_CFG.timeoutMs);
+  _WH_INFLIGHT.timer = timer;
+  Promise.resolve(req)
+    .then((r) => (r && r.ok ? r.json() : null))
     .then((data) => {
-      _WH_INFLIGHT.busy = false;
-      if (data && data.ok) {
+      if (!finish()) return;
+      if (_isPayload(data)) {
         _WH_CACHE.payload = data;
         _WH_CACHE.ts = now;
         if (typeof onLand === "function") onLand(data);
       }
     })
-    .catch(() => { _WH_INFLIGHT.busy = false; });
+    .catch(() => { finish(); });
 }
 
+// The last valid payload, or null once it is older than the stale window.
 export function getCachedWardHeat() {
-  return _WH_CACHE.payload;
+  return _freshPayload(_clock.now());
 }
 
 export function renderWardHeat(parentEl, payload) {
   if (!parentEl) return;
   const sigKey = parentEl.id || "_wh_default";
 
-  if (!payload || !payload.ok) {
+  if (!_isPayload(payload)) {
     if (_WH_SIG[sigKey] !== "_empty") {
       _WH_SIG[sigKey] = "_empty";
       parentEl.dataset.whState = "empty";
@@ -136,21 +237,27 @@ export function renderWardHeat(parentEl, payload) {
   if (_WH_SIG[sigKey] === sig) return;
   _WH_SIG[sigKey] = sig;
 
-  const counts = payload.counts || {};
-  const allyUncov = new Set(payload.lanes_uncovered_ally || []);
-  const enemyUncov = new Set(payload.lanes_uncovered_enemy || []);
+  const allyUncov = new Set(_uncovered(payload.lanes_uncovered_ally));
+  const enemyUncov = new Set(_uncovered(payload.lanes_uncovered_enemy));
 
   parentEl.dataset.whState = "ready";
   parentEl.innerHTML =
-    _renderRow("ally",  counts.ally  || {}, allyUncov)
-    + _renderRow("enemy", counts.enemy || {}, enemyUncov);
+    _renderRow("ally",  payload.counts.ally, allyUncov)
+    + _renderRow("enemy", payload.counts.enemy, enemyUncov);
 }
 
-// Test / diagnostic helper - clear cache + sig state.
+// Test / diagnostic helper - clear cache + sig state, and supersede (and
+// abort) any fetch in flight so its late answer is dropped.
 export function _resetWardHeat() {
+  const ctrl = _WH_INFLIGHT.ctrl;
+  if (_WH_INFLIGHT.timer !== null) clearTimeout(_WH_INFLIGHT.timer);
+  _WH_INFLIGHT.timer = null;
+  _WH_INFLIGHT.busy = false;
+  _WH_INFLIGHT.attemptTs = null;
+  _WH_INFLIGHT.ctrl = null;
+  if (ctrl) ctrl.abort();
   _WH_CACHE.ts = 0;
   _WH_CACHE.payload = null;
-  _WH_INFLIGHT.busy = false;
   for (const k of Object.keys(_WH_SIG)) delete _WH_SIG[k];
 }
 
@@ -160,10 +267,18 @@ export const __test = {
   _rgba,
   _signature,
   _renderRow,
+  _isPayload,
+  _laneCount,
+  _uncovered,
   _ALLY_BASE,
   _ENEMY_BASE,
   _UNCOVERED,
   _LANES,
   _WINDOW_S,
   _FETCH_INTERVAL_MS,
+  _FETCH_TIMEOUT_MS,
+  _STALE_MS,
+  _MAX_COUNT,
+  _WH_CFG,
+  _clock,
 };
