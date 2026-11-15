@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Active Match brawl mock fixture (RM-969, session 144 lane uiux). Activated via ?ui_mock=1&mode=brawl. Brawl is live-reachable (URF / ARURF / ONEFORALL / GAMEMODEX / NEXUSBLITZ route to MODE_BRAWL) but had no out-of-game audit path. The coach block is the SERVED shape: the coaches/brawl_coach.py artifact key set (_blank_artifact_data plus the tick update plus mirror_live_stats) with the dashboard/_liveclient.py liveclient_summary() fields dashboard/_state_builder.py merges into blank coach keys (game_time, hp / hp_max, mana / mana_max, owned_items / owned_item_ids, enemy_team / ally_team); the brawl artifact itself carries game_time_s only, so a fixture without the merged game_time would show the clock as a dash where a live game shows it. Values are rooted in a recorded URF (queue 900, patch 15.24) match in data/rewind_history.db at its 11:00 timeline frame: the ten champions, teams, levels, cs, kills / deaths / assists and the tracked Smolder's inventory are the recorded ones; summoner names are synthetic, the coach prose is authored against that state, and currentHealth / maxHealth are derived (the timeline frame carries no HP). daemon_slayer_picks is empty: no DS rank was recorded for this state, so none is invented.",
+  "note": "Active Match brawl mock fixture (RM-969, session 144 lane uiux). Activated via ?ui_mock=1&mode=brawl. Brawl is live-reachable (URF / ARURF / ONEFORALL / GAMEMODEX / NEXUSBLITZ route to MODE_BRAWL) but had no out-of-game audit path. The coach block is the SERVED shape: the coaches/brawl_coach.py artifact key set (_blank_artifact_data plus the tick update plus mirror_live_stats) with the dashboard/_liveclient.py liveclient_summary() fields dashboard/_state_builder.py merges into blank coach keys (game_time, hp / hp_max, mana / mana_max, owned_items / owned_item_ids, enemy_team / ally_team); the brawl artifact itself carries game_time_s only, so a fixture without the merged game_time would show the clock as a dash where a live game shows it. Values are rooted in a recorded URF (queue 900, patch 15.24) match in data/rewind_history.db at its 11:00 timeline frame: the ten champions, teams, levels, cs, kills / deaths / assists and the tracked Smolder's inventory are the recorded ones; summoner names are synthetic, the coach prose is authored against that state, and currentHealth / maxHealth are derived (the timeline frame carries no HP). daemon_slayer_picks is empty: no DS rank was recorded for this state, so none is invented. The liveclient block is exactly what dashboard/_liveclient.py liveclient_summary() sends for a synthetic :2999 envelope carrying those values (derived scalars, the lean allPlayers roster, a two-key activePlayer; never gameData or championStats), so derived-shape readers such as the overlay stats panel render as in a live brawl game (S144-U-485; pinned by tests/snapshot_panels/test_ui_mock_brawl_liveclient_shape.py).",
   "mode": "brawl",
   "phase": "InProgress",
   "coach": {
@@ -100,207 +100,340 @@
     "log": []
   },
   "liveclient": {
-    "activePlayer": {
-      "summonerName": "SamplePlayer",
-      "riotIdGameName": "SamplePlayer",
-      "level": 10,
-      "currentGold": 123,
-      "championStats": {
-        "currentHealth": 1301,
-        "maxHealth": 1858,
-        "resourceValue": 0,
-        "resourceMax": 0
+    "game_time_s": 660,
+    "game_time": "11:00",
+    "level": 10,
+    "ability_ranks": null,
+    "gold": 123,
+    "hp": 1301,
+    "hp_max": 1858,
+    "mana": 0,
+    "mana_max": 0,
+    "stats": {
+      "ability_haste": 0,
+      "move_speed": 0,
+      "armor": 0,
+      "magic_resist": 0,
+      "attack_damage": 0,
+      "ability_power": 0,
+      "resource_type": ""
+    },
+    "kda": "1/4/3",
+    "cs": 32,
+    "champion": "Smolder",
+    "players": [
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 71,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 34,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 71,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 57,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "ORDER",
+        "creep_score": 114,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 69,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 55,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 60,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 52,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "CHAOS",
+        "creep_score": 32,
+        "is_active": true
       }
+    ],
+    "kill_participation_pct": "29%",
+    "game_mode": "URF",
+    "owned_items": [
+      "Doran's Blade",
+      "Trinity Force",
+      "Boots of Swiftness",
+      "Pickaxe",
+      "Ruby Crystal",
+      "Stealth Ward"
+    ],
+    "owned_item_ids": [
+      "1055",
+      "3078",
+      "3009",
+      "1037",
+      "1028"
+    ],
+    "ward_cue": {
+      "trinket_ready": false,
+      "trinket_id": 3340,
+      "control_ward": false,
+      "control_ward_count": 0
     },
-    "gameData": {
-      "gameMode": "URF",
-      "gameTime": 660.3,
-      "mapNumber": 11
-    },
+    "enemy_team": [
+      "Rumble",
+      "Vayne",
+      "Zyra",
+      "Veigar",
+      "Malphite"
+    ],
+    "ally_team": [
+      "Zed",
+      "Singed",
+      "Zilean",
+      "Mel",
+      "Smolder"
+    ],
+    "enemy_item_ids": [],
+    "ally_item_ids": [
+      "1055",
+      "3078",
+      "3009",
+      "1037",
+      "1028",
+      "3340"
+    ],
     "allPlayers": [
       {
         "summonerName": "SampleOrderA",
+        "riotIdGameName": "SampleOrderA",
         "championName": "Rumble",
-        "rawChampionName": "Rumble",
+        "rawChampionName": "game_character_displayname_Rumble",
         "team": "ORDER",
         "level": 11,
-        "isDead": false,
+        "items": [],
         "scores": {
           "kills": 2,
           "deaths": 3,
-          "assists": 1,
-          "creepScore": 71
-        },
-        "items": []
+          "assists": 1
+        }
       },
       {
         "summonerName": "SampleOrderB",
+        "riotIdGameName": "SampleOrderB",
         "championName": "Vayne",
-        "rawChampionName": "Vayne",
+        "rawChampionName": "game_character_displayname_Vayne",
         "team": "ORDER",
         "level": 10,
-        "isDead": false,
+        "items": [],
         "scores": {
           "kills": 2,
           "deaths": 5,
-          "assists": 0,
-          "creepScore": 34
-        },
-        "items": []
+          "assists": 0
+        }
       },
       {
         "summonerName": "SampleOrderC",
+        "riotIdGameName": "SampleOrderC",
         "championName": "Zyra",
-        "rawChampionName": "Zyra",
+        "rawChampionName": "game_character_displayname_Zyra",
         "team": "ORDER",
         "level": 11,
-        "isDead": false,
+        "items": [],
         "scores": {
           "kills": 1,
           "deaths": 2,
-          "assists": 3,
-          "creepScore": 71
-        },
-        "items": []
+          "assists": 3
+        }
       },
       {
         "summonerName": "SampleOrderD",
+        "riotIdGameName": "SampleOrderD",
         "championName": "Veigar",
-        "rawChampionName": "Veigar",
+        "rawChampionName": "game_character_displayname_Veigar",
         "team": "ORDER",
         "level": 11,
-        "isDead": false,
+        "items": [],
         "scores": {
           "kills": 1,
           "deaths": 3,
-          "assists": 2,
-          "creepScore": 57
-        },
-        "items": []
+          "assists": 2
+        }
       },
       {
         "summonerName": "SampleOrderE",
+        "riotIdGameName": "SampleOrderE",
         "championName": "Malphite",
-        "rawChampionName": "Malphite",
+        "rawChampionName": "game_character_displayname_Malphite",
         "team": "ORDER",
         "level": 13,
-        "isDead": false,
+        "items": [],
         "scores": {
           "kills": 10,
           "deaths": 1,
-          "assists": 1,
-          "creepScore": 114
-        },
-        "items": []
+          "assists": 1
+        }
       },
       {
         "summonerName": "SampleChaosA",
+        "riotIdGameName": "SampleChaosA",
         "championName": "Zed",
-        "rawChampionName": "Zed",
+        "rawChampionName": "game_character_displayname_Zed",
         "team": "CHAOS",
         "level": 12,
-        "isDead": false,
+        "items": [],
         "scores": {
           "kills": 6,
           "deaths": 4,
-          "assists": 4,
-          "creepScore": 69
-        },
-        "items": []
+          "assists": 4
+        }
       },
       {
         "summonerName": "SampleChaosB",
+        "riotIdGameName": "SampleChaosB",
         "championName": "Singed",
-        "rawChampionName": "Singed",
+        "rawChampionName": "game_character_displayname_Singed",
         "team": "CHAOS",
         "level": 11,
-        "isDead": false,
+        "items": [],
         "scores": {
           "kills": 2,
           "deaths": 5,
-          "assists": 2,
-          "creepScore": 55
-        },
-        "items": []
+          "assists": 2
+        }
       },
       {
         "summonerName": "SampleChaosC",
+        "riotIdGameName": "SampleChaosC",
         "championName": "Zilean",
-        "rawChampionName": "Zilean",
+        "rawChampionName": "game_character_displayname_Zilean",
         "team": "CHAOS",
         "level": 11,
-        "isDead": false,
+        "items": [],
         "scores": {
           "kills": 0,
           "deaths": 1,
-          "assists": 6,
-          "creepScore": 60
-        },
-        "items": []
+          "assists": 6
+        }
       },
       {
         "summonerName": "SampleChaosD",
+        "riotIdGameName": "SampleChaosD",
         "championName": "Mel",
-        "rawChampionName": "Mel",
+        "rawChampionName": "game_character_displayname_Mel",
         "team": "CHAOS",
         "level": 11,
-        "isDead": false,
+        "items": [],
         "scores": {
           "kills": 5,
           "deaths": 2,
-          "assists": 1,
-          "creepScore": 52
-        },
-        "items": []
+          "assists": 1
+        }
       },
       {
         "summonerName": "SamplePlayer",
         "riotIdGameName": "SamplePlayer",
         "championName": "Smolder",
-        "rawChampionName": "Smolder",
+        "rawChampionName": "game_character_displayname_Smolder",
         "team": "CHAOS",
         "level": 10,
-        "isDead": false,
-        "scores": {
-          "kills": 1,
-          "deaths": 4,
-          "assists": 3,
-          "creepScore": 32
-        },
         "items": [
           {
             "itemID": 1055,
-            "slot": 0,
-            "displayName": "Doran's Blade"
+            "slot": 0
           },
           {
             "itemID": 3078,
-            "slot": 1,
-            "displayName": "Trinity Force"
+            "slot": 1
           },
           {
             "itemID": 3009,
-            "slot": 2,
-            "displayName": "Boots of Swiftness"
+            "slot": 2
           },
           {
             "itemID": 1037,
-            "slot": 3,
-            "displayName": "Pickaxe"
+            "slot": 3
           },
           {
             "itemID": 1028,
-            "slot": 4,
-            "displayName": "Ruby Crystal"
+            "slot": 4
           },
           {
             "itemID": 3340,
-            "slot": 6,
-            "displayName": "Stealth Ward"
+            "slot": 6
           }
-        ]
+        ],
+        "scores": {
+          "kills": 1,
+          "deaths": 4,
+          "assists": 3
+        }
       }
-    ]
+    ],
+    "activePlayer": {
+      "summonerName": "SamplePlayer",
+      "riotIdGameName": "SamplePlayer"
+    },
+    "inhib_events": [],
+    "minion_events": [],
+    "turret_events": [],
+    "objective_events": [],
+    "minion_spawn_events": [],
+    "game_id": "",
+    "sr_items": [
+      {
+        "name": "Doran's Blade",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Trinity Force",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Boots of Swiftness",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Pickaxe",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Ruby Crystal",
+        "owned": true,
+        "next": false
+      }
+    ],
+    "sr_boots_phase": "ok"
   },
   "summoner_cooldowns": []
 }

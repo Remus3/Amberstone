@@ -434,18 +434,25 @@ class BrawlFixtureTests(unittest.TestCase):
         # only, so the served value is the liveclient_summary() merge.
         mm, ss = divmod(int(self.coach["game_time_s"]), 60)
         self.assertEqual(self.coach["game_time"], f"{mm}:{ss:02d}")
-        gt = int(self.data["liveclient"]["gameData"]["gameTime"])
-        self.assertEqual(gt, int(self.coach["game_time_s"]))
+        # The liveclient block is the derived liveclient_summary() shape
+        # (S144-U-485): the clock is game_time_s, never gameData.gameTime.
+        lc = self.data["liveclient"]
+        self.assertNotIn("gameData", lc)
+        self.assertEqual(lc["game_time_s"], self.coach["game_time_s"])
+        self.assertEqual(lc["game_time"], self.coach["game_time"])
 
     def test_coach_and_liveclient_agree_on_the_active_player(self) -> None:
         lc = self.data["liveclient"]
         me = lc["activePlayer"]["summonerName"]
         rows = [p for p in lc["allPlayers"] if p["summonerName"] == me]
         self.assertEqual(len(rows), 1)
+        # The lean roster row carries kills / deaths / assists only; cs is the
+        # derived liveclient_summary() scalar (S144-U-485).
         s = rows[0]["scores"]
         self.assertEqual(
             self.coach["kda"], f'{s["kills"]}/{s["deaths"]}/{s["assists"]}')
-        self.assertEqual(self.coach["cs"], s["creepScore"])
+        self.assertEqual(self.coach["kda"], lc["kda"])
+        self.assertEqual(self.coach["cs"], lc["cs"])
         self.assertEqual(self.coach["champion"], rows[0]["championName"])
         enemies = [p["championName"] for p in lc["allPlayers"]
                    if p["team"] != rows[0]["team"]]
