@@ -18,7 +18,7 @@ Two zones:
   or is one inline, whose keys are all string constants and none is ``creationflags``
   (S144-P-335: tools/ci_impact_selector.py splatted ``_PATH_TEXT``, text / encoding / errors
   only, and was trusted as flagged until that rule; its three spawns now pass the flag). The
-  one trusted splat left is tools/console_flash_control.py:80, a real parameter dict.
+  one trusted splat left is tools/console_flash_control.py run(), a real parameter dict.
 - OPERATOR CLI (``tools/``, ``scripts/``, ``ops/audit/``, ``ops/migrate/``): a developer runs
   these from a console, where a child inherits that console and nothing flashes. They are held
   in ``_BASELINE`` (file -> unflagged-spawn count), which only shrinks: a new file, or a file
