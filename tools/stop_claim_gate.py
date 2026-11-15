@@ -6151,6 +6151,9 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         # git statement.
         return flagged or bool(extra and _capped_bypass(command, late))
     split = []  # S144-Q-283 (a): (body, seed) of each split substitution
+    # S144-Q-264: the whole command's echo / printf statements only print.
+    plain = (depth == 0 and not seed and extra
+             and _print_only_command(command))
     for text in _readings(command, extra, top=depth == 0):
         variables = dict(seed)
         reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
@@ -6173,15 +6176,17 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             statement = text[begin:stop]
             bare = _bare(statement)
             words = _tokens(bare)
+            printed = plain and _prints(words)
             if parsed and _raw_words_bypass(statement, words, depth, extra, expand,
-                                            late):
+                                            late and not printed):
                 return True
             if not held:
                 continue
             expanded = _held_words(bare, variables)
             if expanded != words and (
                     _held_bypass(words, expanded, functools.partial(
-                        _held_git_start, bare, variables, expanded),
+                        _held_git_start, bare, variables, expanded,
+                        printed=printed),
                         functools.partial(_wrapped_git_start, expanded))
                     or any(_has_bypass(script, depth + 1, extra, late=late)
                            for script in _launcher_scripts(expanded, extra))):
@@ -6331,16 +6336,21 @@ def _held_git_starts(statement, variables, expanded):
     return starts[:GIT_WORD_CANDIDATES_MAX]
 
 
-def _held_git_start(statement, variables, expanded):
+def _held_git_start(statement, variables, expanded, printed=False):
     """S144-Q-272: the index of the first held whole git word of EXPANDED
     (_held_git_starts) that _git_bypass_at reads as a bypass, as
     _HELD_WORDS says: read (True), never (False), or recorded as "held"
-    in its list and not read. None for none."""
+    in its list and not read. None for none.
+    S144-Q-264: PRINTED (an echo / printf statement of a
+    _print_only_command) reads only the statement's first git-named word,
+    never a later one the command only prints."""
     mode = _HELD_WORDS.get()
     if mode is False:
         return None
-    start = next((i for i in _held_git_starts(statement, variables, expanded)
-                  if _git_bypass_at(expanded, i)), None)
+    starts = _held_git_starts(statement, variables, expanded)
+    if printed:
+        starts = [i for i in starts if i in _git_word_starts(expanded)[:1]]
+    start = next((i for i in starts if _git_bypass_at(expanded, i)), None)
     if isinstance(mode, list):
         if start is not None:
             mode.append("held")
@@ -6601,14 +6611,17 @@ def _placed(command, here, variables, depth, extra=True, expand=True,
     if depth > BYPASS_NEST_MAX:
         return [None]
     targets = []
+    # S144-Q-264: the whole command's echo / printf statements only print.
+    plain = depth == 0 and extra and _print_only_command(command)
     for text in _readings(command, extra, top=depth == 0):
         targets.extend(_placed_reading(text, here, dict(variables), depth,
-                                       extra=extra, expand=expand, late=late))
+                                       extra=extra, expand=expand, late=late,
+                                       plain=plain))
     return targets
 
 
 def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
-                    expand=True, late=False):
+                    expand=True, late=False, plain=False):
     """One reading of _placed. LEGACY is the pre-RM-698 walk exactly: no
     assignment placement, no launcher scripts, no S144-Q-127 statements.
 
@@ -6616,7 +6629,12 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     (directory, variables, launcher scripts, every statement's bodies),
     but a statement contributes only the targets of its later git-named
     words (_late_git_targets); it decides no first-word hit, so it never
-    changes what the first-word walk places."""
+    changes what the first-word walk places.
+
+    S144-Q-264: PLAIN (the walk's top-level COMMAND is a
+    _print_only_command) places no later git-named word of an echo /
+    printf statement: the late pass skips the statement, and the held
+    reading keeps its first git-named word only."""
     targets = []
     reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
     for begin, stop in _statement_spans(raw):
@@ -6638,9 +6656,10 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             continue
         words = _tokens(_expand(statement, variables))
         git_at = None  # S144-Q-272: (words, index) of a held git word hit
+        printed = plain and _prints(_tokens(statement))
         if late:
             hit = split = False
-            lates = _late_git_targets(here, words)
+            lates = [] if printed else _late_git_targets(here, words)
             bodies = _statement_bodies(text)
         else:
             lates = []
@@ -6664,7 +6683,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             if not hit and not legacy and extra and expand:
                 expanded = _held_words(statement, variables)
                 held_at = functools.partial(_held_git_start, statement,
-                                            variables, expanded)
+                                            variables, expanded,
+                                            printed=printed)
                 wrapped_at = functools.partial(_wrapped_git_start, expanded)
                 held = _held_bypass(raw_words, expanded, held_at, wrapped_at)
                 split = held == "split"
@@ -6759,6 +6779,59 @@ def _late_git_targets(here, words):
     return [_git_target_at(here, words, start)
             for start in _git_word_starts(words)[1:]
             if _git_bypass_at(words, start)]
+
+
+# S144-Q-264: a count REMOVAL under the s144 queue cycle 396 ruling (B),
+# only where the shell provably runs nothing. An echo / printf statement
+# prints its arguments (measured live in bash, Windows PowerShell 5.1 and
+# PowerShell 7: tests/test_stop_claim_gate_printed_git_word_s144q264.py),
+# so a later git-named word in them runs nothing - but only while no part
+# of the command can run, capture, pipe, redirect or re-read that text.
+# _PRINT_UNSAFE refuses every substitution or group opener and closer, a
+# pipe, a redirect or heredoc, `&` (background, `&&`, the PowerShell call
+# operator), a brace, a backslash before a newline or a quote (bash and
+# PowerShell end a quoted string or a statement at different places
+# there), a backtick (a PowerShell escape) and any byte outside printable
+# ASCII, tab and newline (a CR ends a PowerShell statement).
+_PRINT_UNSAFE = re.compile(r"[()`<>|&{}]|\\(?=[\n'\"])|[^\x20-\x7e\t\n]")
+_PRINT_HEADS = frozenset(("echo", "printf"))
+# The heads every statement of such a command must have (exact words, no
+# path, so `./echo` is a script): none of them runs or reads text an echo
+# printed.
+_PRINT_PLAIN_HEADS = _PRINT_HEADS | {"git", "cd", "pwd", "true", "false",
+                                     ":"}
+
+
+def _prints(words):
+    """S144-Q-264: True when WORDS (a statement's raw words) are headed by
+    an echo / printf word."""
+    return bool(words) and words[0].lower() in _PRINT_HEADS
+
+
+def _print_only_command(command):
+    """S144-Q-264: True when COMMAND (a whole top-level command, comments
+    removed) holds nothing _PRINT_UNSAFE names and each statement is bare
+    `NAME=VALUE` assignments or headed by a _PRINT_PLAIN_HEADS word, with
+    no `printf -v` (it assigns what it formats, for a later `$c` to run).
+    Then an echo / printf statement in it only prints: its later git
+    words are not read (S144-Q-264), and every other command keeps its
+    answer exactly. A `$E` / `./echo` / `command echo` / `then echo` head
+    is not plain, so its command stays counted (fail closed)."""
+    if _PRINT_UNSAFE.search(command):
+        return False
+    for begin, stop in _statement_spans(command):
+        # No _bare: a command with a group opener or closer is refused
+        # above, so a strip reads the same words in every mode.
+        words = _tokens(command[begin:stop].strip())
+        if not words or all(_BASH_ASSIGN.fullmatch(word) for word in words):
+            continue
+        head = words[0].lower()
+        if head not in _PRINT_PLAIN_HEADS:
+            return False
+        if head == "printf" and any(word.startswith("-v")
+                                    for word in words[1:]):
+            return False
+    return True
 
 
 # S144-Q-261 (b): the late pass runs only for a command that names git at
