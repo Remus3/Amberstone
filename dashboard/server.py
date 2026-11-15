@@ -4,10 +4,13 @@ Slice 2D (2026-05-01): extracts _DualProtocolHTTPServer + cert lookup
 + start_dashboard from web_dashboard.py.
 
 Owns the HTTP/TLS multiplexing socket layer (the 2026-04-28 Game-PC fix
-for plain-HTTP clients hanging on a TLS-only listen socket), the cert
-lookup at ops/tls/rc.pem + rc-key.pem, and the daemon-thread bootstrap
-that spins up the vision_tracker and obs_publisher loops alongside
-the server. (decision_detector moved to agents/supervisor.py - T3 #15.)
+for plain-HTTP clients hanging on a TLS-only listen socket), the bind
+host and control-peer policy (PKG-5), the cert lookup at ops/tls/rc.pem +
+rc-key.pem, and the start-up that runs the server on a daemon thread and
+then starts, each fail-soft: the :8889 vision watchdog, the Daemon Slayer
+:8860 ensure-running check, the TFT scouting watcher, the vision_tracker
+and the obs_publisher. (decision_detector moved to agents/supervisor.py -
+T3 #15.)
 
 Tier 2 #7 (2026-05-01): `Handler` was extracted out of web_dashboard.py
 into `dashboard/_handler.py`. We import it directly here. The
@@ -176,10 +179,19 @@ def control_peer_allowed(peer, local=None, environ=None) -> bool:
     return bool(raw) and any(ip in net for net in _extra_control_nets(raw))
 
 
+# S144-T-1795: Windows-only; None elsewhere, where SO_REUSEADDR never lets a
+# second socket bind a LIVE listener's address and the stdlib default stays.
+_EXCLUSIVE_ADDR = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+
+
 class _DualStackMixin:
     """Bind AF_INET6 with IPV6_V6ONLY disabled so a single listener accepts both
     IPv6 and IPv4 (v4-mapped) connections. Must set the sockopt before bind, so
     we hook server_bind (the socket already exists, unbound, at this point).
+
+    On Windows the bind is EXCLUSIVE (SO_EXCLUSIVEADDRUSE, no SO_REUSEADDR;
+    S144-T-1795): a second listener on a live port fails to bind instead of
+    sharing its connections.
 
     PKG-5: an IPv4-literal host (the packaged ``LOOPBACK_BIND``) gets an
     AF_INET socket instead - an AF_INET6 socket cannot bind 127.0.0.1. Set
@@ -193,6 +205,22 @@ class _DualStackMixin:
         super().__init__(server_address, *args, **kwargs)
 
     def server_bind(self) -> None:
+        if _EXCLUSIVE_ADDR is not None:
+            # S144-T-1795: on Windows the stdlib's SO_REUSEADDR lets a second
+            # socket that also sets it bind this address while we listen
+            # (measured: a second dashboard server co-bound a live port), so
+            # two RC instances silently split :8888's connections. Bind
+            # exclusively instead; a restart still rebinds once the old
+            # listener is closed (TIME_WAIT does not block it, measured).
+            # The two options together are WSAEINVAL, so reuse goes first.
+            self.allow_reuse_address = False
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, _EXCLUSIVE_ADDR, 1)
+            except OSError as exc:
+                # Without SO_REUSEADDR the default bind already refuses a
+                # same-user co-bind (measured); exclusivity only hardens it.
+                _log.warning("dashboard listener: SO_EXCLUSIVEADDRUSE "
+                             "refused (%s) - binding without it", exc)
         if self.address_family == socket.AF_INET6:
             try:
                 self.socket.setsockopt(socket.IPPROTO_IPV6,
@@ -574,10 +602,14 @@ def _build_server(app_dir: Path, handler_class, *, host: str | None = None,
 
     If ops/tls/rc.pem + rc-key.pem exist (mkcert-issued), a
     _DualProtocolHTTPServer (HTTP requests get a 301 to HTTPS on the same
-    port); otherwise, or when TLS setup fails, plain HTTP. Returns
-    ``(server, scheme)``, or ``(None, scheme)`` when the port cannot be
-    bound. Split out of start_dashboard so a test can bind it on an
-    ephemeral port without the start-up side effects.
+    port); otherwise, or when the TLS CONTEXT cannot be built (bad cert or
+    key), plain HTTP. Returns ``(server, scheme)``, or ``(None, scheme)``
+    when the port cannot be bound - and a TLS listener that cannot bind is
+    ``(None, "https")``, never a plain-HTTP retry on the same port
+    (S144-T-1796: that retry was a silent TLS downgrade whenever the port
+    freed in between, and it logged a bind failure as a TLS failure). Split
+    out of start_dashboard so a test can bind it on an ephemeral port
+    without the start-up side effects.
     """
     host = bind_host() if host is None else host
     cert_path = Path(app_dir) / "ops" / "tls" / "rc.pem"
@@ -585,10 +617,16 @@ def _build_server(app_dir: Path, handler_class, *, host: str | None = None,
     if cert_path.exists() and key_path.exists():
         try:
             ctx = _tls_context(cert_path, key_path)
-            return (_DualProtocolHTTPServer((host, port), handler_class,
-                                            ssl_ctx=ctx), "https")
         except Exception as exc:  # noqa: BLE001
             _log.warning("TLS setup failed, falling back to HTTP: %s", exc)
+        else:
+            try:
+                return (_DualProtocolHTTPServer((host, port), handler_class,
+                                                ssl_ctx=ctx), "https")
+            except OSError as exc:
+                _log.warning("Dashboard port %d on %s unavailable: %s",
+                             port, host, exc)
+                return None, "https"
     try:
         return _DualStackHTTPServer((host, port), handler_class), "http"
     except OSError as exc:
@@ -597,9 +635,13 @@ def _build_server(app_dir: Path, handler_class, *, host: str | None = None,
 
 
 def start_dashboard(app_dir: Path) -> None:
-    """Launch the dashboard HTTP(S) server in a daemon thread. Idempotent-ish.
+    """Launch the dashboard HTTP(S) server in a daemon thread.
+
     The listener (TLS when the mkcert pair exists, else plain HTTP) and its
-    bind host come from _build_server."""
+    bind host come from _build_server. When the port cannot be bound - a
+    second call in this process, or another listener on :8888 (exclusive on
+    Windows, S144-T-1795) - it logs a warning and returns WITHOUT starting
+    the watchdog, DS check, scouting watcher, tracker or publisher."""
     import web_dashboard
     from dashboard._handler import Handler
     app_dir = Path(app_dir)
