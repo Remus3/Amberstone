@@ -25,7 +25,7 @@ d5247ab1b73693e40ee7f9a215ed31eb27d31b8e5e979b8a2d9f86cfa7657b92  web/js/panels/
 
 f41861da536c4bf13ffca118dab04e833a61636c7d983029d41cbf1a019fc297  web/js/panels/coach_choices.js
 
-d864ad293a48f36278f999c6bfa6abe3311778dd23a4d164691cc5213ee9d7fa  web/js/panels/coach_decisions.js
+7e433c7c74fb0389958c524ca7b4f6d3ad6a9a6748dc68c988e59576e763b2fe  web/js/panels/coach_decisions.js
 
 45663b44548d37b6d694a16fe7b068aa01ad8ef1ec1860970eb88d555c95bad2  web/js/panels/dev.js
 
