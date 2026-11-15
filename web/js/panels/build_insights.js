@@ -529,6 +529,26 @@ const _RUNES_TAB = {
   },
 };
 
+// S144-U-560: the Spells request sends no queue, so the table pools every
+// recorded mode, and DDragon names a mode-only spell after the spell it
+// mirrors: Arena's Flash (2202) is a second "Flash" beside id 4, and the
+// Ultimate Spellbook's unpicked slots are "Placeholder". A spell DDragon
+// summoner.json lists for exactly ONE of these modes carries that mode
+// after its name. Pinned to DDragon by
+// tests/snapshot_panels/test_build_insights_spell_mode_label.py.
+const _SPELL_MODE_ONLY = {
+  30: 'Poro King', 31: 'Poro King',
+  54: 'Ultimate Spellbook', 55: 'Ultimate Spellbook',
+  2201: 'Arena', 2202: 'Arena',
+};
+
+function _spellLabel(it) {
+  const name = _rowName(it && it.name, it && it.spell_id, 'Spell', 'spell');
+  const id = _text(it && it.spell_id);
+  const mode = id === null ? undefined : _own(_SPELL_MODE_ONLY, id);
+  return typeof mode === 'string' ? `${name} (${mode})` : name;
+}
+
 const _SPELLS_TAB = {
   key: 'spells',
   mountId: SPELL_MOUNT_ID,
@@ -541,9 +561,7 @@ const _SPELLS_TAB = {
   headLabel: 'Spell',
   nLabel: 'Picks',
   iconTag(it) { return _spellImgTag(it && it.icon); },
-  label(it) {
-    return _rowName(it && it.name, it && it.spell_id, 'Spell', 'spell');
-  },
+  label(it) { return _spellLabel(it); },
   rowCells(it) {
     const name = this.label(it);
     return (

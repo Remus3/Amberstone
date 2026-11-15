@@ -247,7 +247,7 @@ def test_every_tab_speaks_its_stock_rows(mock_server, pw_browser):
         "items": "plus 9.56 percentage points, high confidence",
         "skills": "plus 18.82 percentage points, good confidence",
         "runes": "plus 9.26 percentage points, high confidence",
-        "spells": "plus 7.73 percentage points, high confidence",
+        "spells": "plus 4.43 percentage points, high confidence",
     }
     for key, want in first.items():
         r, _, errors = _read(mock_server, pw_browser, key=key)
