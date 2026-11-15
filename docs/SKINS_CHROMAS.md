@@ -20,7 +20,7 @@ Missing data degrades to empty lists / None; nothing raises on data problems.
 
 ## Route
 
-`GET /api/skins?champion=<Slug>[&skin=<id>]` (`dashboard/routes_skins.py`): always 200, `{champion, count, skins[], chromas[]}`. Names and numeric ids only.
+`GET /api/skins?champion=<Slug>[&skin=<id>]` (`dashboard/routes_skins.py`): always 200, `{champion, count, skins[], chromas[]}`. Names and numeric ids only. `champion` echoes the slug only when it is a valid slug (else ""), and `chromas` is filled only when `skin` is the plain decimal id of a skin in that champion's `skins[]`.
 
 ## Licence note
 
