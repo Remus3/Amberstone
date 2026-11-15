@@ -2752,7 +2752,11 @@ def _assigned(statement, variables):
         return True
     pairs = [_BASH_ASSIGN.fullmatch(word) for word in words]
     if not all(pairs):
-        return _assigned_append(statement, words, variables)
+        if _append_reads(statement, words):
+            # S144-Q-308's reading owns it, in every _APPEND_ASSIGN mode.
+            return _assigned_append(statement, words, variables)
+        # S144-Q-315: a bash declaration builtin (`declare C=...`).
+        return _declare_assigned(statement, variables)
     for pair in pairs:
         variables[pair.group(1).lower()] = _expand(pair.group(2), variables)
         _held_kind(variables, pair.group(1).lower(), powershell=False)
@@ -2901,9 +2905,227 @@ def _keyword_assigned(statement, variables):
         return False
     if mode is True:
         return _assigned(rest, variables)
-    if _assigned(rest, dict(variables)):
+    copy = dict(variables)
+    # S144-Q-315: a declaration holding a substitution records and
+    # returns False (_declare_assigned), so a changed copy counts too.
+    if _assigned(rest, copy) or copy != variables:
         mode.append("keyword")
     return False
+
+
+# S144-Q-315: whether _assigned also records the assignments of a bash
+# declaration builtin (`declare C='git -C <rc> commit -n'; $C`), so the
+# value the walk holds is the one bash runs. True records them; False
+# never (the walk before S144-Q-315); while _bypass_targets computes the
+# answer before S144-Q-315 it holds a list instead: nothing is recorded,
+# and "declare" is appended when one would have been. Such a value can
+# REPLACE a counted one (`C=<git>; declare C=true; $C`), so both readers
+# keep the walk without it: a top-level _has_bypass is the walk without
+# the reading OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix.
+_DECLARE_ASSIGN = contextvars.ContextVar("stop_claim_gate_declare_assign",
+                                         default=True)
+# S144-Q-315: each declaration builtin bash 5.2 sets a variable through,
+# with the option letters it takes (any other letter refuses the whole
+# command: measured `declare -q`, `readonly -x`, `export -x`). `local` is
+# left out: bash refuses it outside a function ("can only be used in a
+# function", measured), and a function body's scope is S144-Q-318's.
+_DECLARE_OPTIONS = {"declare": frozenset("aAfFgiIlnrtuxp"),
+                    "typeset": frozenset("aAfFgiIlnrtuxp"),
+                    "readonly": frozenset("aAfp"),
+                    "export": frozenset("fnp")}
+# S144-Q-315: a cheap precheck for a command that may hold one (only such
+# a command can read differently under _DECLARE_ASSIGN).
+_DECLARE_ASSIGN_HINT = re.compile(
+    r"(?<![\w-])(?:declare|typeset|readonly|export)(?![\w-])")
+_SH_NAME = re.compile(r"[A-Za-z_]\w*")
+
+
+def _declare_reads(statement):
+    """S144-Q-315: the assignments bash makes running STATEMENT when it is
+    a declaration builtin command, as (attributes, [(name, value, append),
+    ...], whole) with each name lower-cased and its value as written
+    (quotes removed, unexpanded), else None. Pure. A word split inside a
+    `$(...)` or backtick substitution is no operand
+    (_substitution_marks); an operand holding one has the value None
+    (unknown), and WHOLE is False when any word holds or sits inside one.
+    Nothing but such values: None (`export r=$(git ...)` stays placed as
+    before).
+
+    Grammar, each part measured with Git Bash 5.2 (`declare -p C` after):
+    leading prefix assignments (`D=1 declare C=x`); `builtin [--]` and
+    `command [-p] [--]` leads; the builtin name read after quote and
+    backslash removal (`'declare'`, `\\declare` run it); option words until
+    the first other word or `--`, each letter one the builtin takes (any
+    other refuses the whole command); then operands, each `NAME=VALUE` or
+    `NAME+=VALUE` read after quote removal (`declare 'C=x'` sets C), any
+    other operand refused alone (`declare C=x -n` still sets C).
+    Nothing is set by `declare -p` / `typeset -p` (either sign: print
+    mode), by a `-f` / `-F` (functions), or by `-n` with `-i`. A value
+    whose raw text opens with `(` (an array literal; also a quoted one
+    under `-a` / `-A`) is not read. ATTRIBUTES holds the declare /
+    typeset option letters given with `-` and never with `+` (bash: a
+    `+` removes one in either order, `-l +l` and `+l -l` both leave the
+    value as written); empty for export and readonly, whose letters
+    change no value (`export -n` unexports)."""
+    raw = _TOKEN.findall(statement)
+    words = _tokens(statement)
+    i = 0
+    while (i < len(raw) and _BASH_APPEND_HEAD.match(raw[i])
+           and _prefix_assign(words[i])):
+        i += 1
+    while i < len(words):
+        lead = words[i].replace("\\", "")
+        if lead == "builtin":
+            i += 1
+            i += i < len(words) and words[i] == "--"
+        elif lead == "command":
+            i += 1
+            i += i < len(words) and words[i] == "-p"
+            i += i < len(words) and words[i] == "--"
+        else:
+            break
+    if i >= len(words):
+        return None
+    valid = _DECLARE_OPTIONS.get(words[i].replace("\\", ""))
+    if valid is None:
+        return None
+    builtin = words[i].replace("\\", "")
+    i += 1
+    minus, plus = set(), set()
+    while i < len(words) and len(words[i]) > 1 and words[i][0] in "-+":
+        if words[i] == "--":
+            i += 1
+            break
+        letters = set(words[i][1:])
+        if not letters <= valid:
+            return None
+        (minus if words[i][0] == "-" else plus).update(letters)
+        i += 1
+    if builtin in ("declare", "typeset") and "p" in minus | plus:
+        return None
+    if minus & {"f", "F"}:
+        return None
+    letters = minus - plus
+    # Only declare / typeset letters change a value (`export -n` unexports).
+    attributes = frozenset(letters if builtin in ("declare", "typeset")
+                           else ())
+    if {"n", "i"} <= attributes:
+        return None
+    marks = _substitution_marks(raw[i:])
+    found = []
+    for word, token, mark in zip(words[i:], raw[i:], marks):
+        if mark == "inside":
+            # A word split inside a substitution is no operand.
+            continue
+        match = _BASH_APPEND.fullmatch(word)
+        if not match or token.partition("=")[2].startswith("("):
+            continue
+        if letters & {"a", "A"} and match.group(3).startswith("("):
+            # `declare -a C='(a b)'` is an array literal too (measured).
+            continue
+        found.append((match.group(1).lower(),
+                      None if mark == "opens" else match.group(3),
+                      bool(match.group(2))))
+    if all(value is None for _name, value, _append in found):
+        # Nothing but substituted values (`export r=$(git -C <rc>
+        # commit)`): not read, as before (S144-Q-265 places it).
+        return None
+    return attributes, found, all(mark == "plain" for mark in marks)
+
+
+def _substitution_marks(raw):
+    """S144-Q-315: for each of the _TOKEN words RAW, "inside" when it
+    starts inside a `$(...)` or backtick substitution an earlier word
+    opened, "opens" when it holds one (opened, and maybe closed, in it),
+    else "plain". Single-quoted text (outside double quotes) opens
+    nothing. Pure."""
+    marks = []
+    depth = 0
+    tick = False
+    for token in raw:
+        inside = bool(depth or tick)
+        opened = False
+        single = double = False
+        j = 0
+        while j < len(token):
+            ch = token[j]
+            if single:
+                single = ch != "'"
+            elif ch == "\\":
+                j += 1
+            elif ch == "'" and not double:
+                single = True
+            elif ch == '"':
+                double = not double
+            elif ch == "`":
+                tick = not tick
+                opened = True
+            elif token.startswith("$(", j):
+                depth += 1
+                opened = True
+                j += 1
+            elif ch == "(" and depth:
+                depth += 1
+            elif ch == ")" and depth:
+                depth -= 1
+            j += 1
+        marks.append("inside" if inside else "opens" if opened else "plain")
+    return marks
+
+
+def _declare_value(value, append, attributes, name, variables):
+    """S144-Q-315: the value bash holds in NAME after a declaration builtin
+    assigns VALUE (as written; APPEND for `+=`) with ATTRIBUTES, or None
+    when it sets nothing. `-n`: a reference, read as the value its target
+    holds now (a target that is no name sets nothing). `-i`: arithmetic,
+    an integer or an error that ends the script (no git word either way):
+    _UNSET. Exactly one of `-l` / `-u` / `-c` lower-, upper-cases or
+    capitalizes it; two or more leave it as written (measured). A VALUE
+    of None (a substitution's output) is unknown: _UNSET."""
+    if value is None:
+        return _UNSET
+    if "n" in attributes:
+        if not _SH_NAME.fullmatch(value):
+            return None
+        return variables.get(value.lower(), _UNSET)
+    if "i" in attributes:
+        return _UNSET
+    held = _expand(value, variables)
+    if append:
+        held = variables.get(name, "") + held
+    case = attributes & {"l", "u", "c"}
+    if case == {"l"}:
+        held = held.lower()
+    elif case == {"u"}:
+        held = held.upper()
+    elif case == {"c"}:
+        held = held.capitalize()
+    return held
+
+
+def _declare_assigned(statement, variables):
+    """S144-Q-315: record the assignments of STATEMENT when it is a bash
+    declaration builtin command (_declare_reads), as _DECLARE_ASSIGN
+    says. True when it recorded them and the statement holds no
+    substitution; one that does is still placed as a command (its
+    bodies walked, as before), so it records and returns False. Called
+    by _assigned only for a statement no other reading of it records."""
+    read = _declare_reads(statement)
+    mode = _DECLARE_ASSIGN.get()
+    if read is None or mode is False:
+        return False
+    if mode is not True:
+        mode.append("declare")
+        return False
+    attributes, found, whole = read
+    for name, value, append in found:
+        held = _declare_value(value, append, attributes, name, variables)
+        if held is None:
+            continue
+        variables[name] = held
+        _held_kind(variables, name, powershell=False)
+    return whole
 
 
 # S144-Q-157: the names a PowerShell assignment set, kept in VARIABLES under
@@ -6562,6 +6784,25 @@ def _has_bypass_unnamed(command, extra, expand, late):
 
 def _has_bypass_unkeyed(command, extra, expand, late):
     """_has_bypass_unnamed's walk under the _KEYWORD_ASSIGN mode in
+    force. S144-Q-315: a COMMAND that may hold a bash declaration builtin
+    (_DECLARE_ASSIGN_HINT) and an `=` is first walked with
+    _DECLARE_ASSIGN False (the answer before S144-Q-315 exactly), and
+    only when that does not count it, again with it on, so it only
+    adds."""
+    if (_DECLARE_ASSIGN.get() is True and "=" in command
+            and _DECLARE_ASSIGN_HINT.search(command)):
+        token = _DECLARE_ASSIGN.set(False)
+        try:
+            found = _has_bypass_undeclared(command, extra, expand, late)
+        finally:
+            _DECLARE_ASSIGN.reset(token)
+        if found:
+            return True
+    return _has_bypass_undeclared(command, extra, expand, late)
+
+
+def _has_bypass_undeclared(command, extra, expand, late):
+    """_has_bypass_unkeyed's walk under the _DECLARE_ASSIGN mode in
     force."""
     if "+=" in command and _APPEND_ASSIGN.get() is True:
         return _memo_scope(_has_bypass_appended, command, extra, expand,
@@ -6658,6 +6899,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     named_fd = _NAMED_FD.get()
     # S144-Q-317: a recording run must not reuse an entry a True run made.
     keyword_assign = _KEYWORD_ASSIGN.get()
+    # S144-Q-315: likewise.
+    declare_assign = _DECLARE_ASSIGN.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            clobber is True,
            glue if isinstance(glue, bool) else "recording",
@@ -6684,6 +6927,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            brace if isinstance(brace, bool) else "recording",
            named_fd if isinstance(named_fd, bool) else "recording",
            keyword_assign if isinstance(keyword_assign, bool)
+           else "recording",
+           declare_assign if isinstance(declare_assign, bool)
            else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
@@ -8356,7 +8601,14 @@ def _bypass_targets(command, cwd):
     _keyword_assign_rest) updates the value the walk holds
     (_KEYWORD_ASSIGN recording: the answer before S144-Q-317 exactly),
     then each target the walk with it places that it does not name yet:
-    `if true; then C='git -C <rc> commit -n'; fi; $C` -> [<rc>]."""
+    `if true; then C='git -C <rc> commit -n'; fi; $C` -> [<rc>].
+
+    S144-Q-315: one layer inside that, the assignments of a bash
+    declaration builtin (`declare`, `typeset`, `readonly`, an `export`
+    with options: _declare_reads) update the value the walk holds
+    (_DECLARE_ASSIGN recording: the answer before S144-Q-315 exactly),
+    then each target the walk with it places that it does not name yet:
+    `declare C='git -C <rc> commit -n'; $C` -> [<rc>]."""
     return _memo_scope(_bypass_targets_clobber, _comment_free(command), cwd)
 
 
@@ -8405,11 +8657,11 @@ def _bypass_targets_keyword_assign(command, cwd):
     """_bypass_targets inside its memo scope (see S144-Q-317 there)."""
     if (_KEYWORD_ASSIGN.get() is not True or "=" not in command
             or not _KEYWORD_ASSIGN_HINT.search(command)):
-        return _bypass_targets_launcher_redirect(command, cwd)
+        return _bypass_targets_declare_assign(command, cwd)
     seen = []
     token = _KEYWORD_ASSIGN.set(seen)
     try:
-        base = _bypass_targets_launcher_redirect(command, cwd)
+        base = _bypass_targets_declare_assign(command, cwd)
     finally:
         _KEYWORD_ASSIGN.reset(token)
     if not seen or None in base:
@@ -8419,6 +8671,34 @@ def _bypass_targets_keyword_assign(command, cwd):
     # count (`C=<git>; if false; then C=true; fi; $C`) would otherwise
     # read as a counted command the walk places nowhere ([None]).
     if not _has_bypass_unkeyed(command, True, True, True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_declare_assign(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_declare_assign(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-315 there)."""
+    if (_DECLARE_ASSIGN.get() is not True or "=" not in command
+            or not _DECLARE_ASSIGN_HINT.search(command)):
+        return _bypass_targets_launcher_redirect(command, cwd)
+    seen = []
+    token = _DECLARE_ASSIGN.set(seen)
+    try:
+        base = _bypass_targets_launcher_redirect(command, cwd)
+    finally:
+        _DECLARE_ASSIGN.reset(token)
+    if not seen or None in base:
+        return base
+    # The walk with the reading ALONE must count COMMAND (as for
+    # S144-Q-317): a declared value that only drops a count (`C=<git>;
+    # declare C=true; $C`) would otherwise read as a counted command the
+    # walk places nowhere ([None]).
+    if not _has_bypass_undeclared(command, True, True, True):
         return base
     answer = list(base)
     for target in _bypass_targets_launcher_redirect(command, cwd):
