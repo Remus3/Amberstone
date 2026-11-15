@@ -35,7 +35,12 @@
 // write serializes only the five current contexts).
 // Fail-OPEN everywhere: a missing / corrupt / partial blob, an unknown id, or
 // a non-boolean value all resolve to VISIBLE - a bad pref must never strand a
-// panel hidden. Hiding uses a dedicated data-pv-hidden attribute (NOT [hidden],
+// panel hidden. Stored contexts and prefs are read own-property only, so a
+// polluted Object.prototype key is never a pref (S144-T-1969). When the
+// browser refuses the localStorage write or read (quota, private mode,
+// SecurityError), the last blob this page wrote is kept in memory and read
+// back instead, so a toggle still applies for the rest of the session
+// (S144-T-1966). Hiding uses a dedicated data-pv-hidden attribute (NOT [hidden],
 // which the per-panel renderers own) so we never fight a renderer.
 
 // -- PURE CORE ----------------------------------------------------------------
@@ -97,7 +102,20 @@ const MODE_CONTEXTS = Object.freeze({
 
 // Game-mode tags that mean a live match is in progress (kept for back-compat;
 // mirrors the dashboard's own in-game gate, state.mode !== "client").
-const GAME_MODE_TAGS = Object.freeze(new Set(Object.keys(MODE_CONTEXTS)));
+// S144-T-1968: Object.freeze does not freeze a Set's entries, so add /
+// delete / clear are replaced on the instance with a TypeError (what a write
+// to a frozen object raises in a module) and the set stays a real Set.
+function _readOnlySet(values) {
+  const set = new Set(values);
+  const refuse = () => {
+    throw new TypeError("GAME_MODE_TAGS is read-only");
+  };
+  for (const name of ["add", "delete", "clear"]) {
+    Object.defineProperty(set, name, { value: refuse });
+  }
+  return Object.freeze(set);
+}
+const GAME_MODE_TAGS = _readOnlySet(Object.keys(MODE_CONTEXTS));
 
 // localStorage key for the persisted visibility blob (unchanged from RC2 E1).
 const STORAGE_KEY = "rc-panel-visibility";
@@ -138,6 +156,11 @@ function normalizeTab(raw, fallback) {
   return CONTEXTS.includes(t) ? t : fb;
 }
 
+// obj[key] when obj OWNS key, else undefined (no prototype-chain read).
+function _own(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+}
+
 // A fresh all-visible map: every panel visible in every context.
 function defaultVisibility() {
   const out = {};
@@ -157,9 +180,10 @@ function _foldContext(base, ctx, src) {
     return;
   }
   for (const id of PANEL_IDS) {
-    if (src[id] === false) {
+    const v = _own(src, id);
+    if (v === false) {
       base[ctx][id] = false;
-    } else if (src[id] === true) {
+    } else if (v === true) {
       base[ctx][id] = true;
     }
   }
@@ -176,14 +200,14 @@ function normalizeVisibility(parsed) {
     return base;
   }
   // migration first, so explicit per-mode prefs win below
-  const legacy = parsed[LEGACY_IN_GAME_KEY];
+  const legacy = _own(parsed, LEGACY_IN_GAME_KEY);
   if (legacy && typeof legacy === "object" && !Array.isArray(legacy)) {
     for (const ctx of IN_GAME_CONTEXTS) {
       _foldContext(base, ctx, legacy);
     }
   }
   for (const ctx of CONTEXTS) {
-    _foldContext(base, ctx, parsed[ctx]);
+    _foldContext(base, ctx, _own(parsed, ctx));
   }
   return base;
 }
@@ -232,8 +256,18 @@ function isPanelVisible(blobStr, context, panelId) {
 
 // -- DOM WRAPPER (browser glue; DOM touched only at call time) -----------------
 
-// Read the persisted blob string from localStorage (null-safe).
+// S144-T-1966: the last blob this page could NOT persist, or null. While it
+// is set it is the page's truth: applyPanelVisibility and the rows read it
+// back, so a toggle still applies this session when the browser refuses
+// storage. A later write that lands clears it, and storage is read again.
+let _unsavedBlob = null;
+
+// Read the persisted blob string (null-safe): the unsaved in-memory blob
+// first, else localStorage.
 function _loadBlob() {
+  if (_unsavedBlob !== null) {
+    return _unsavedBlob;
+  }
   try {
     return localStorage.getItem(STORAGE_KEY) || "";
   } catch (_e) {
@@ -241,12 +275,15 @@ function _loadBlob() {
   }
 }
 
-// Persist a blob string to localStorage (best-effort; never throws).
+// Persist a blob string to localStorage (best-effort; never throws). On a
+// refused write (private mode / quota / SecurityError) the blob is kept in
+// memory so the toggle still applies for the rest of the session.
 function _saveBlob(blobStr) {
   try {
     localStorage.setItem(STORAGE_KEY, blobStr);
+    _unsavedBlob = null;
   } catch (_e) {
-    // private-mode / quota: the in-DOM state still applied this session.
+    _unsavedBlob = blobStr;
   }
 }
 
@@ -335,7 +372,9 @@ function _renderRows(host, context) {
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.checked = (map[context] || {})[panel.id] !== false;
-    cb.setAttribute("aria-label", `${panel.label} - ${context}`);
+    // S144-T-1970: the accessible name carries the tab's label ("SR"), not
+    // the raw context id ("in-game-sr"); data-pv-context keeps the id.
+    cb.setAttribute("aria-label", `${panel.label} - ${_tabLabel(context)}`);
     cb.dataset.pvContext = context;
     cb.dataset.pvPanel = panel.id;
     cb.addEventListener("change", () => {
@@ -366,6 +405,12 @@ function _selectTab(card, context) {
 
 function _tabId(context) {
   return `pv-tab-${context}`;
+}
+
+// The settings-tab label for a context ("in-game-sr" -> "SR").
+function _tabLabel(context) {
+  const tab = TABS.find((t) => t.context === context);
+  return tab ? tab.label : String(context);
 }
 
 // RM-1081: arrow-key half of the roving tabindex _selectTab sets up.
@@ -461,12 +506,20 @@ function buildPanelVisibilitySettings() {
 // re-apply path is setMode() in main.js calling applyPanelVisibility on each
 // real mode change (the mode tag now resolves per-mode in-game-* contexts as
 // matches start / end / switch queue).
+// Visibility is a nicety; neither step may break the dashboard boot. They are
+// isolated (S144-T-1967): a settings-card build that throws must not skip
+// the apply, or every hidden pref is ignored until the next mode change.
+// A failure is logged to the console instead of being swallowed silently.
 function initPanelVisibility() {
   try {
     buildPanelVisibilitySettings();
+  } catch (e) {
+    console.warn("panel visibility: settings card build failed:", e);
+  }
+  try {
     applyPanelVisibility();
-  } catch (_e) {
-    // visibility is a nicety; never let it break the dashboard boot.
+  } catch (e) {
+    console.warn("panel visibility: apply failed:", e);
   }
 }
 
