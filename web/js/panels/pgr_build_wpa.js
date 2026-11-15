@@ -26,6 +26,13 @@ const MOUNT_ID = 'pgr-build-wpa-mount';
 // final inventory: trinkets + the empty slot. Components / boots simply
 // have no item-WPA entry and fall through to "no chip".
 const _SKIP_ITEM_IDS = new Set([0, 3340, 3363, 3364, 3330]);
+// S144-U-534: the strip grades the build slots item0..item5 only. The
+// producer (builders_lcu_enrich.py) writes item0..item6 in order and item6
+// is the trinket slot in every mode: Arcane Sweeper 3348 in Arena, Poro-Snax
+// 2052 in ARAM, ids the SR set above never held, so they drew a seventh
+// "no data" cell. The slot is read by position; the id set still drops an
+// SR trinket wherever it sits.
+const _BUILD_SLOTS = 6;
 
 // --- icon + format helpers (mirror build_insights.js) ---------------
 // HTML-escape free-form strings (item name, champion display name) before
@@ -159,9 +166,9 @@ function _skillRowHtml(champId, skillByChamp) {
 
 function _strH(match, itemById, skillByChamp) {
   const en = (match && match.enriched) || {};
-  const items = (en.items || []).filter(
-    (iid) => iid && !_SKIP_ITEM_IDS.has(iid),
-  );
+  const items = (Array.isArray(en.items) ? en.items : [])
+    .slice(0, _BUILD_SLOTS)
+    .filter((iid) => iid && !_SKIP_ITEM_IDS.has(iid));
   if (!items.length && en.champion_id == null) return '';
   const champ = _textOf(match && match.champion);
   const itemCells = items.map((iid) => _itemCellHtml(iid, itemById)).join('');
@@ -224,4 +231,5 @@ export const __test = {
   _strH,
   _textOf,
   _SKIP_ITEM_IDS,
+  _BUILD_SLOTS,
 };
