@@ -91,7 +91,7 @@ cad0aeff80bdbbe2df7d6a02a39540553593ec84f24c839270a687244df4a4be  web/js/panels/
 
 7219b2cf66b9dc9d2cabf054e8dd20fa5893210d408350ac8249605814489f91  web/js/panels/pgr_build_wpa.js
 
-567d9dfc611dce9683d38ec834040861621fbe12bb4de1ed28ff8ed9926df7cf  web/js/panels/pgr_lane_compare.js
+39cbf19b7a77c38fea90583c8421657267f8c5d78deeba7d3e483683a822e901  web/js/panels/pgr_lane_compare.js
 
 d71f88b934a3ae3951d790d941aa99b480caee13109ac244fa63ccf31434c15e  web/js/panels/pgr_loadout.js
 
@@ -105,7 +105,7 @@ d6a3dd611a000378fede5bea949b56495ae6c15b0d22c75b19e8c1cb3cd10b2f  web/js/panels/
 
 559c8877be0fffa7ab28a0c1e0a885ac2ac580fecf8b50c4bab2b4ac94f1525d  web/js/panels/post_game_phases.js
 
-cb3c5d0bf79dec79bff834e7f27b51ccd5b45edff58350360d4ae0b7ee28b4a6  web/js/panels/replay_events.js
+2222b615f834e866f4573856bbf4bbbabd0fb0311206240c6b2fc6e8ba08e34f  web/js/panels/replay_events.js
 
 cf4f3c22892a463a559036eb4f7c3d56c991e8d06feb7f5c727dd1bd4cc2db7f  web/js/panels/replay_minimap.js
 

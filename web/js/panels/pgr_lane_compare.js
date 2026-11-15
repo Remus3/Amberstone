@@ -64,10 +64,13 @@ function _isMock() {
   return !!(document.body && document.body.dataset.uiMock === "1");
 }
 
+// S144-U-554: the output lands inside double-quoted attributes (the icon
+// alt / src / onerror), so the double quote is escaped too (the
+// pgr_build_wpa.js / pgr_loadout.js form); text content renders the same.
 function _escHtml(s) {
   const div = document.createElement("div");
   div.textContent = String(s == null ? "" : s);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;");
 }
 
 function _ddragonVer() {
@@ -84,10 +87,16 @@ function _champIconTag(cid) {
   const ver = _ddragonVer();
   const local = `/data/ddragon/${ver}/img/champion/${key}.png`;
   const cdn = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/champion/${key}.png`;
+  // The CDN path is a JSON string literal inside the handler, and the whole
+  // handler is attribute-escaped, so a quote of either kind in the key
+  // neither ends the attribute nor the script string (S144-U-554).
   const onErr =
     `if(this.dataset.cdn){this.style.display='none';}` +
-    `else{this.dataset.cdn='1';this.src='${cdn}';}`;
-  return `<img class="plc-champ-icon" src="${local}" alt="${_escHtml(key)}" loading="lazy" onerror="${onErr}">`;
+    `else{this.dataset.cdn='1';this.src=${JSON.stringify(cdn)};}`;
+  return (
+    `<img class="plc-champ-icon" src="${_escHtml(local)}" alt="${_escHtml(key)}"` +
+    ` loading="lazy" onerror="${_escHtml(onErr)}">`
+  );
 }
 
 function _fmtThousands(n) {

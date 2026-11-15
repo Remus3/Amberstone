@@ -88,10 +88,13 @@ function _replayEventsIsMock() {
   return document.body && document.body.dataset.uiMock === "1";
 }
 
+// S144-U-554: the output lands inside double-quoted attributes (the chip
+// title "<name> (P<pid>)", the portrait src), so the double quote is
+// escaped too (the pgr_build_wpa.js / pgr_loadout.js form).
 function _escHtml(s) {
   const div = document.createElement("div");
   div.textContent = String(s == null ? "" : s);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;");
 }
 
 function _fmtMmSs(seconds) {
