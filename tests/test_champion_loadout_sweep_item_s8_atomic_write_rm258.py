@@ -67,8 +67,9 @@ def test_refused_swap_keeps_the_prior_file_and_leaves_no_scratch(
         raise PermissionError(5, "Access is denied")
 
     monkeypatch.setattr(polled_json, "_replace_with_retry", _refuse)
-    with pytest.raises(PermissionError):
-        sw.main(["--no-backup"])
+    # S144-T-2025: a refused swap is exit 3 (one stderr line), not a
+    # traceback; the prior file and the no-scratch contract are unchanged.
+    assert sw.main(["--no-backup"]) == sw.EXIT_WRITE
     assert len(fired) == 1
     assert target.read_bytes() == prior
     assert sorted(p.name for p in tmp_path.iterdir()) == [target.name]
