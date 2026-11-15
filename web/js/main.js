@@ -2062,17 +2062,30 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         set("session-kda", _textOf(d.total_kda) || "-");
         set("session-avg", (typeof d.avg_kda === "number" && Number.isFinite(d.avg_kda))
           ? d.avg_kda.toFixed(2) : "-");
-        const tally = (o, fmt, sep) => {
+        // S144-U-466: `_agg_session` keys each tally in the order a name
+        // first appears in the newest-first rows, so the live strip read
+        // "B x1 A x3 S x2" and "ARENA 1 . ARAM 3 . SR 2". The
+        // grade line now reads best grade first (S A B C D F, then any other
+        // honest name) and the mode line most-played first; ties keep the
+        // builder's order.
+        const tally = (o, fmt, sep, order) => {
           if (!o || typeof o !== "object" || Array.isArray(o)) return "-";
           const parts = [];
           for (const [k, n] of Object.entries(o)) {
             const name = _textOf(k);
-            if (name && Number.isInteger(n) && n > 0) parts.push(fmt(name, n));
+            if (name && Number.isInteger(n) && n > 0) parts.push([name, n]);
           }
-          return parts.length ? parts.join(sep) : "-";
+          parts.sort(order);
+          return parts.length ? parts.map(([k, n]) => fmt(k, n)).join(sep) : "-";
         };
-        set("session-grades", tally(d.grades, (g, n) => `${g}\u00D7${n}`, " "));
-        set("session-modes", tally(d.modes, (m, n) => `${m} ${n}`, " \u00B7 "));
+        const gradeOrder = (g) => {
+          const i = "SABCDF".indexOf(_gradeKey(g));
+          return i < 0 ? 6 : i;
+        };
+        set("session-grades", tally(d.grades, (g, n) => `${g}\u00D7${n}`, " ",
+          (a, b) => gradeOrder(a[0]) - gradeOrder(b[0])));
+        set("session-modes", tally(d.modes, (m, n) => `${m} ${n}`, " \u00B7 ",
+          (a, b) => b[1] - a[1]));
         const champUl = document.getElementById("session-champs");
         const champCard = document.getElementById("session-champs-card");
         if (champUl) {

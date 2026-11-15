@@ -241,8 +241,9 @@ def test_session_strip_shipped_fixture_paints_as_before(
     assert got["games"] == "6" and got["avg"] == "4.79", got
     assert got["kda"] == "47/24/68", got
     assert got["grades"] == f"S{TIMES}2 A{TIMES}3 B{TIMES}1", got
-    assert got["modes"] == (
-        f"ARAM 3 {DOT} Ranked Solo 2 {DOT} Arena 1"), got
+    # S144-U-466: the fixture carries the store's modes (SR / ARAM / ARENA)
+    # and the strip reads the most-played mode first.
+    assert got["modes"] == f"ARAM 3 {DOT} SR 2 {DOT} ARENA 1", got
     assert got["rows"] == n, got
 
 

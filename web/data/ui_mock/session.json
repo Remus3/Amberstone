@@ -1,37 +1,37 @@
 {
   "mock": true,
-  "note": "Mock fixture for the Session view (state-coverage check 5/7 per docs/UI_SCALE_SPEC_V2.md page #5, 2026-05-23). Activated by ?ui_mock=1 URL flag or Settings > Display > Dev UI mock data toggle.",
-  "window_label": "session 2026-05-23 (started 11:42 AM, 4h 18m)",
+  "note": "Mock fixture for the Session view (state-coverage check 5/7 per docs/UI_SCALE_SPEC_V2.md page #5, 2026-05-23). Activated by ?ui_mock=1 URL flag or Settings > Display > Dev UI mock data toggle. S144-U-466: the summary and match rows carry the shapes dashboard/builders.py sends (_load_match_rows rows, _agg_session summary, _build_session_summary window_label in its ASCII form) with the match store's value shapes (timestamp YYYY-MM-DD HH:MM:SS, mode SR / ARAM / ARENA, one-letter grade, champion display name); the summary is what _agg_session computes from these rows (pinned by tests/snapshot_panels/test_session_mock_fixture_builder_shape.py). Values are synthetic.",
+  "window_label": "current session - 2026-05-23 11:42:07 -> 2026-05-23 14:38:02",
   "games": 6,
-  "time_played_s": 12420,
-  "started_at": "11:42 AM",
-  "last_at": "3:58 PM",
+  "time_played_s": 9808,
+  "started_at": "2026-05-23 11:42:07",
+  "last_at": "2026-05-23 14:38:02",
   "total_kda": "47/24/68",
   "avg_kda": 4.79,
   "grades": {
-    "S": 2,
+    "B": 1,
     "A": 3,
-    "B": 1
+    "S": 2
   },
   "modes": {
+    "ARENA": 1,
     "ARAM": 3,
-    "Ranked Solo": 2,
-    "Arena": 1
+    "SR": 2
   },
   "champions": [
-    {"champion": "Jinx",        "games": 2, "kda": "18/6/14"},
-    {"champion": "Kai'Sa",      "games": 1, "kda": "9/4/11"},
-    {"champion": "Tristana",    "games": 1, "kda": "11/3/8"},
-    {"champion": "Senna",       "games": 1, "kda": "5/8/22"},
-    {"champion": "RenataGlasc", "games": 1, "kda": "4/3/13"}
+    {"champion": "Jinx",         "games": 2, "kda": "18/6/14"},
+    {"champion": "Renata Glasc", "games": 1, "kda": "4/3/13"},
+    {"champion": "Senna",        "games": 1, "kda": "5/8/22"},
+    {"champion": "Tristana",     "games": 1, "kda": "11/3/8"},
+    {"champion": "Kai'Sa",       "games": 1, "kda": "9/4/11"}
   ],
   "matches": [
-    {"champion": "RenataGlasc", "mode": "Arena",       "kda": "4/3/13",  "grade": "B+", "timestamp": "3:58 PM"},
-    {"champion": "Senna",       "mode": "ARAM",        "kda": "5/8/22",  "grade": "A",  "timestamp": "3:14 PM"},
-    {"champion": "Jinx",        "mode": "Ranked Solo", "kda": "11/2/8",  "grade": "S",  "timestamp": "2:32 PM"},
-    {"champion": "Tristana",    "mode": "ARAM",        "kda": "11/3/8",  "grade": "A",  "timestamp": "1:48 PM"},
-    {"champion": "Kai'Sa",      "mode": "Ranked Solo", "kda": "9/4/11",  "grade": "A-", "timestamp": "12:55 PM"},
-    {"champion": "Jinx",        "mode": "ARAM",        "kda": "7/4/6",   "grade": "S-", "timestamp": "12:02 PM"}
+    {"timestamp": "2026-05-23 14:38:02", "mode": "ARENA", "champion": "Renata Glasc", "grade": "B", "kda": "4/3/13",  "duration_s": 1262, "kills": 4,  "deaths": 3, "assists": 13, "label": "SOLID - on track, tighten fundamentals",      "win": false, "result": "loss"},
+    {"timestamp": "2026-05-23 14:08:20", "mode": "ARAM",  "champion": "Senna",        "grade": "A", "kda": "5/8/22",  "duration_s": 1391, "kills": 5,  "deaths": 8, "assists": 22, "label": "GREAT - above baseline, one area to sharpen", "win": true,  "result": "win"},
+    {"timestamp": "2026-05-23 13:22:48", "mode": "SR",    "champion": "Jinx",         "grade": "S", "kda": "11/2/8",  "duration_s": 2287, "kills": 11, "deaths": 2, "assists": 8,  "label": "DOMINANT - elite across all metrics",         "win": true,  "result": "win"},
+    {"timestamp": "2026-05-23 12:53:15", "mode": "ARAM",  "champion": "Tristana",     "grade": "A", "kda": "11/3/8",  "duration_s": 1344, "kills": 11, "deaths": 3, "assists": 8,  "label": "GREAT - above baseline, one area to sharpen", "win": true,  "result": "win"},
+    {"timestamp": "2026-05-23 12:09:31", "mode": "SR",    "champion": "Kai'Sa",       "grade": "A", "kda": "9/4/11",  "duration_s": 2219, "kills": 9,  "deaths": 4, "assists": 11, "label": "GREAT - above baseline, one area to sharpen", "win": false, "result": "loss"},
+    {"timestamp": "2026-05-23 11:42:07", "mode": "ARAM",  "champion": "Jinx",         "grade": "S", "kda": "7/4/6",   "duration_s": 1305, "kills": 7,  "deaths": 4, "assists": 6,  "label": "DOMINANT - elite across all metrics",         "win": true,  "result": "win"}
   ],
   "session_hygiene": {
     "ok": true,
