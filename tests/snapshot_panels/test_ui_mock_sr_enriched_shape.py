@@ -62,6 +62,14 @@ from tests/fixtures/match_v5_timeline_sr_ui_mock.json, so it carries
 enriched.timeline and the @10 fold on every roster row; the enemy team takes
 the first dragon, as the recorded game the timeline is rooted on did. The
 timeline's own invariants are pinned in test_ui_mock_sr_timeline.py.
+
+S144-U-555 (the last_match_sr.json half of S144-U-544): four roster rows
+held items no SR game can hold (6630 Goredrinker on Aatrox and Darius, 6691
+Duskblade on Kha'Zix, 3853 Shard of True Ice on Lulu). PLAYERS moves with
+the fixture to the recorded values (6692 Eclipse, 6631 Stridebreaker, 3142
+Youmuu's Ghostblade, 3870 Dream Maker); the rule and the counts are in
+test_ui_mock_sr_last_match_item_legality.py. The Match-V5 timeline fixture
+names no item, so it does not move.
 """
 import json
 from datetime import datetime, timezone
@@ -92,7 +100,7 @@ CHAMP_ROLE = {
 #  dmg_to_champs, dmg_taken, vision, level, items, spell1, spell2)
 PLAYERS = [
     (1, 100, 266, "TopDiff", "NA1", 5, 5, 6, 174, 8, 11200,
-     18600, 28400, 18, 15, [6630, 3047, 3053, 3071, 3065, 0, 3340], 4, 12),
+     18600, 28400, 18, 15, [6692, 3047, 3053, 3071, 3065, 0, 3340], 4, 12),
     (2, 100, 64, "WardWalker", "NA1", 6, 5, 12, 22, 120, 10800,
      16400, 22000, 28, 15, [3071, 3047, 6333, 3074, 0, 0, 3340], 4, 11),
     (3, 100, 103, "SamplePlayer", "Trist", 9, 3, 11, 190, 8, 13100,
@@ -102,15 +110,15 @@ PLAYERS = [
     (5, 100, 412, "HookOclock", "NA1", 1, 5, 24, 38, 0, 8600,
      8200, 16800, 64, 13, [3190, 3047, 3158, 3107, 0, 0, 3364], 4, 14),
     (6, 200, 122, "NocheNoir", "NA1", 4, 5, 3, 160, 8, 10400,
-     16200, 24800, 14, 15, [6630, 3047, 3742, 3053, 0, 0, 3340], 4, 6),
+     16200, 24800, 14, 15, [6631, 3047, 3742, 3053, 0, 0, 3340], 4, 6),
     (7, 200, 121, "BugSplat", "NA1", 5, 6, 4, 18, 120, 9600,
-     14800, 18200, 12, 14, [6691, 3047, 3814, 6694, 0, 0, 3340], 4, 11),
+     14800, 18200, 12, 14, [3142, 3047, 3814, 6694, 0, 0, 3340], 4, 11),
     (8, 200, 238, "ShadowStep", "NA1", 6, 6, 5, 182, 8, 11000,
      22400, 13600, 13, 16, [3142, 3814, 3047, 6694, 3071, 0, 3340], 4, 14),
     (9, 200, 202, "FourShots", "NA1", 5, 7, 6, 200, 10, 11800,
      24600, 12400, 11, 16, [3031, 3006, 3094, 6676, 3036, 0, 3340], 4, 7),
     (10, 200, 117, "PixDust", "NA1", 0, 8, 14, 30, 0, 7800,
-     7600, 15400, 58, 13, [3853, 3047, 3158, 6617, 0, 0, 3364], 4, 14),
+     7600, 15400, 58, 13, [3870, 3047, 3158, 6617, 0, 0, 3364], 4, 14),
 ]
 
 # The operator's own stat keys beyond the roster columns.
