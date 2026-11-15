@@ -14,8 +14,10 @@ champ_id=gamecharacterdisplaynameKaisa (the route cannot resolve it, answers
 400, the donut draws its grey "?" ring). Five enemies, five empty circles.
 
 The ui_mock fixture never showed it: web/data/ui_mock/active_match_sr.json
-sets rawChampionName equal to the DDragon id. This module serves that same
-fixture with the live name shape instead (display championName + the
+set rawChampionName equal to the DDragon id (since S144-U-487 it carries the
+localization key, but championName is still the DDragon id). This module
+serves that same fixture with the live name shape instead (display
+championName + the
 localization key, one enemy swapped to Wukong, whose display name is not its
 DDragon id MonkeyKing), and stands in for the two server answers the way the
 real ones behave:
@@ -54,7 +56,10 @@ def _live_shaped_fixture() -> tuple[dict, list]:
     data = json.loads(SR_FIXTURE.read_text(encoding="utf-8"))
     enemies = []
     for pl in data["liveclient"]["allPlayers"]:
-        slug = _SWAP.get(pl["rawChampionName"], pl["rawChampionName"])
+        # S144-U-487: the fixture's rawChampionName already carries the
+        # localization prefix (it is liveclient_summary() output now).
+        base = pl["rawChampionName"].removeprefix(_RAW_PREFIX)
+        slug = _SWAP.get(base, base)
         pl["championName"] = _DISPLAY.get(slug, slug)
         pl["rawChampionName"] = _RAW_PREFIX + slug
         if pl["team"] == "CHAOS":

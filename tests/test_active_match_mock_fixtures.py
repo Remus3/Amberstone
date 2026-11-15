@@ -170,6 +170,13 @@ class LiveClientShapeTests(unittest.TestCase):
                 ap.get("summonerName"),
                 f"{name}: liveclient.activePlayer.summonerName empty",
             )
+            if "gameData" not in lc:
+                # The derived liveclient_summary() shape (S144-U-487 for
+                # SR): HP rides hp / hp_max, never activePlayer.championStats.
+                self.assertIsInstance(lc.get("hp"), int, f"{name}: HP missing")
+                self.assertIsInstance(
+                    lc.get("hp_max"), int, f"{name}: max HP missing")
+                continue
             stats = ap.get("championStats") or {}
             self.assertIn("currentHealth", stats, f"{name}: HP missing")
             self.assertIn("maxHealth", stats, f"{name}: max HP missing")

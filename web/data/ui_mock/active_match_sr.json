@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Active Match SR mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #11 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=sr URL flags. Renders into #view-active-match via main.js renderActiveMatch dispatcher. Coach payload mirrors data/sr_coaching_data.json shape; ctx.lcuPhase forced to InProgress so the isLive freshness gate passes. The top-level capability_gap block seeds the active-match capability-gap chip (am-sugg-capability-gap) for the visual-audit ritual; the live path reads the same field off /api/ds-preview behind the default-OFF RC_CAPGAP_SURFACE flag.",
+  "note": "Active Match SR mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #11 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=sr URL flags. Renders into #view-active-match via main.js renderActiveMatch dispatcher. Coach payload mirrors data/sr_coaching_data.json shape; ctx.lcuPhase forced to InProgress so the isLive freshness gate passes. The top-level capability_gap block seeds the active-match capability-gap chip (am-sugg-capability-gap) for the visual-audit ritual; the live path reads the same field off /api/ds-preview behind the default-OFF RC_CAPGAP_SURFACE flag. The liveclient block is what /api/state really sends: dashboard/_liveclient.py liveclient_summary() over a synthetic :2999-shaped envelope with the fixture's own champions, items, clock and HP plus one real ranked SR game's levels, scores, creep scores and gold at 18:42 (no ids copied; S144-U-487, pin tests/snapshot_panels/test_ui_mock_sr_liveclient_shape.py).",
   "mode": "sr",
   "phase": "InProgress",
   "coach": {
@@ -31,43 +31,445 @@
     ]
   },
   "liveclient": {
+    "game_time_s": 1122,
+    "game_time": "18:42",
+    "level": 11,
+    "ability_ranks": null,
+    "gold": 695,
+    "hp": 1843,
+    "hp_max": 1950,
+    "mana": 287,
+    "mana_max": 410,
+    "stats": {
+      "ability_haste": 0,
+      "move_speed": 0,
+      "armor": 0,
+      "magic_resist": 0,
+      "attack_damage": 0,
+      "ability_power": 0,
+      "resource_type": "MANA"
+    },
+    "kda": "5/3/1",
+    "cs": 136,
+    "champion": "Jinx",
+    "players": [
+      {
+        "position": "TOP",
+        "team": "ORDER",
+        "creep_score": 124,
+        "is_active": false
+      },
+      {
+        "position": "JUNGLE",
+        "team": "ORDER",
+        "creep_score": 105,
+        "is_active": false
+      },
+      {
+        "position": "MIDDLE",
+        "team": "ORDER",
+        "creep_score": 67,
+        "is_active": false
+      },
+      {
+        "position": "BOTTOM",
+        "team": "ORDER",
+        "creep_score": 136,
+        "is_active": true
+      },
+      {
+        "position": "UTILITY",
+        "team": "ORDER",
+        "creep_score": 7,
+        "is_active": false
+      },
+      {
+        "position": "TOP",
+        "team": "CHAOS",
+        "creep_score": 133,
+        "is_active": false
+      },
+      {
+        "position": "JUNGLE",
+        "team": "CHAOS",
+        "creep_score": 112,
+        "is_active": false
+      },
+      {
+        "position": "MIDDLE",
+        "team": "CHAOS",
+        "creep_score": 134,
+        "is_active": false
+      },
+      {
+        "position": "BOTTOM",
+        "team": "CHAOS",
+        "creep_score": 109,
+        "is_active": false
+      },
+      {
+        "position": "UTILITY",
+        "team": "CHAOS",
+        "creep_score": 15,
+        "is_active": false
+      }
+    ],
+    "kill_participation_pct": "32%",
+    "game_mode": "CLASSIC",
+    "owned_items": [
+      "Berserker's Greaves",
+      "Statikk Shiv",
+      "Runaan's Hurricane"
+    ],
+    "owned_item_ids": [
+      "3006",
+      "3087",
+      "3085"
+    ],
+    "ward_cue": {
+      "trinket_ready": false,
+      "trinket_id": null,
+      "control_ward": false,
+      "control_ward_count": 0
+    },
+    "enemy_team": [
+      "Teemo",
+      "Elise",
+      "Ekko",
+      "Kaisa",
+      "Blitzcrank"
+    ],
+    "ally_team": [
+      "Jax",
+      "LeeSin",
+      "Syndra",
+      "Jinx",
+      "Thresh"
+    ],
+    "enemy_item_ids": [
+      "3115",
+      "3020",
+      "3157",
+      "3742",
+      "3111",
+      "6653",
+      "3020",
+      "6671",
+      "3006",
+      "3190",
+      "3047"
+    ],
+    "ally_item_ids": [
+      "3074",
+      "3047",
+      "3133",
+      "6701",
+      "3158",
+      "6655",
+      "3020",
+      "3006",
+      "3087",
+      "3085",
+      "3190",
+      "3158"
+    ],
+    "allPlayers": [
+      {
+        "summonerName": "TopGapper",
+        "riotIdGameName": "TopGapper",
+        "championName": "Jax",
+        "rawChampionName": "game_character_displayname_Jax",
+        "team": "ORDER",
+        "level": 13,
+        "items": [
+          {
+            "itemID": 3074,
+            "slot": 0
+          },
+          {
+            "itemID": 3047,
+            "slot": 1
+          },
+          {
+            "itemID": 3133,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 7,
+          "deaths": 4,
+          "assists": 0
+        }
+      },
+      {
+        "summonerName": "JgUnit",
+        "riotIdGameName": "JgUnit",
+        "championName": "LeeSin",
+        "rawChampionName": "game_character_displayname_LeeSin",
+        "team": "ORDER",
+        "level": 10,
+        "items": [
+          {
+            "itemID": 6701,
+            "slot": 0
+          },
+          {
+            "itemID": 3158,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 1,
+          "deaths": 2,
+          "assists": 5
+        }
+      },
+      {
+        "summonerName": "MidCarry",
+        "riotIdGameName": "MidCarry",
+        "championName": "Syndra",
+        "rawChampionName": "game_character_displayname_Syndra",
+        "team": "ORDER",
+        "level": 10,
+        "items": [
+          {
+            "itemID": 6655,
+            "slot": 0
+          },
+          {
+            "itemID": 3020,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 5,
+          "deaths": 4,
+          "assists": 1
+        }
+      },
+      {
+        "summonerName": "SamplePlayer",
+        "riotIdGameName": "SamplePlayer",
+        "championName": "Jinx",
+        "rawChampionName": "game_character_displayname_Jinx",
+        "team": "ORDER",
+        "level": 11,
+        "items": [
+          {
+            "itemID": 3006,
+            "slot": 0
+          },
+          {
+            "itemID": 3087,
+            "slot": 1
+          },
+          {
+            "itemID": 3085,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 5,
+          "deaths": 3,
+          "assists": 1
+        }
+      },
+      {
+        "summonerName": "HookKing",
+        "riotIdGameName": "HookKing",
+        "championName": "Thresh",
+        "rawChampionName": "game_character_displayname_Thresh",
+        "team": "ORDER",
+        "level": 8,
+        "items": [
+          {
+            "itemID": 3190,
+            "slot": 0
+          },
+          {
+            "itemID": 3158,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 1,
+          "deaths": 2,
+          "assists": 7
+        }
+      },
+      {
+        "summonerName": "BlindPick99",
+        "riotIdGameName": "BlindPick99",
+        "championName": "Teemo",
+        "rawChampionName": "game_character_displayname_Teemo",
+        "team": "CHAOS",
+        "level": 12,
+        "items": [
+          {
+            "itemID": 3115,
+            "slot": 0
+          },
+          {
+            "itemID": 3020,
+            "slot": 1
+          },
+          {
+            "itemID": 3157,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 4,
+          "deaths": 7,
+          "assists": 0
+        }
+      },
+      {
+        "summonerName": "SpiderMain",
+        "riotIdGameName": "SpiderMain",
+        "championName": "Elise",
+        "rawChampionName": "game_character_displayname_Elise",
+        "team": "CHAOS",
+        "level": 11,
+        "items": [
+          {
+            "itemID": 3742,
+            "slot": 0
+          },
+          {
+            "itemID": 3111,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 3,
+          "deaths": 3,
+          "assists": 2
+        }
+      },
+      {
+        "summonerName": "TimeWarp",
+        "riotIdGameName": "TimeWarp",
+        "championName": "Ekko",
+        "rawChampionName": "game_character_displayname_Ekko",
+        "team": "CHAOS",
+        "level": 12,
+        "items": [
+          {
+            "itemID": 6653,
+            "slot": 0
+          },
+          {
+            "itemID": 3020,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 5,
+          "deaths": 3,
+          "assists": 1
+        }
+      },
+      {
+        "summonerName": "BotDC",
+        "riotIdGameName": "BotDC",
+        "championName": "Kaisa",
+        "rawChampionName": "game_character_displayname_Kaisa",
+        "team": "CHAOS",
+        "level": 10,
+        "items": [
+          {
+            "itemID": 6671,
+            "slot": 0
+          },
+          {
+            "itemID": 3006,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 2,
+          "deaths": 3,
+          "assists": 3
+        }
+      },
+      {
+        "summonerName": "GrabBag",
+        "riotIdGameName": "GrabBag",
+        "championName": "Blitzcrank",
+        "rawChampionName": "game_character_displayname_Blitzcrank",
+        "team": "CHAOS",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 3190,
+            "slot": 0
+          },
+          {
+            "itemID": 3047,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 1,
+          "deaths": 3,
+          "assists": 7
+        }
+      }
+    ],
     "activePlayer": {
       "summonerName": "SamplePlayer",
-      "riotIdGameName": "SamplePlayer",
-      "championStats": {
-        "currentHealth": 1843,
-        "maxHealth": 1950,
-        "resourceValue": 287,
-        "resourceMax": 410
+      "riotIdGameName": "SamplePlayer"
+    },
+    "inhib_events": [],
+    "minion_events": [],
+    "turret_events": [],
+    "objective_events": [],
+    "minion_spawn_events": [],
+    "game_id": "",
+    "sr_items": [
+      {
+        "name": "Berserker's Greaves",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Statikk Shiv",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Runaan's Hurricane",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Yun Tal Wildarrows",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Infinity Edge",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Lord Dominik's Regards",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Immortal Shieldbow",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Bloodthirster",
+        "owned": false,
+        "next": true
       }
-    },
-    "gameData": {
-      "gameTime": 1122
-    },
-    "allPlayers": [
-      {"summonerName": "TopGapper", "championName": "Jax", "rawChampionName": "Jax", "team": "ORDER", "items": [{"itemID": 3074, "slot": 0}, {"itemID": 3047, "slot": 1}, {"itemID": 3133, "slot": 2}]},
-      {"summonerName": "JgUnit", "championName": "LeeSin", "rawChampionName": "LeeSin", "team": "ORDER", "items": [{"itemID": 6701, "slot": 0}, {"itemID": 3158, "slot": 1}]},
-      {"summonerName": "MidCarry", "championName": "Syndra", "rawChampionName": "Syndra", "team": "ORDER", "items": [{"itemID": 6655, "slot": 0}, {"itemID": 3020, "slot": 1}]},
-      {"summonerName": "SamplePlayer", "championName": "Jinx", "rawChampionName": "Jinx", "team": "ORDER", "items": [{"itemID": 3006, "slot": 0}, {"itemID": 3087, "slot": 1}, {"itemID": 3085, "slot": 2}]},
-      {"summonerName": "HookKing", "championName": "Thresh", "rawChampionName": "Thresh", "team": "ORDER", "items": [{"itemID": 3190, "slot": 0}, {"itemID": 3158, "slot": 1}]},
-      {"summonerName": "BlindPick99", "championName": "Teemo", "rawChampionName": "Teemo", "team": "CHAOS", "items": [{"itemID": 3115, "slot": 0}, {"itemID": 3020, "slot": 1}, {"itemID": 3157, "slot": 2}]},
-      {"summonerName": "SpiderMain", "championName": "Elise", "rawChampionName": "Elise", "team": "CHAOS", "items": [{"itemID": 3742, "slot": 0}, {"itemID": 3111, "slot": 1}]},
-      {"summonerName": "TimeWarp", "championName": "Ekko", "rawChampionName": "Ekko", "team": "CHAOS", "items": [{"itemID": 6653, "slot": 0}, {"itemID": 3020, "slot": 1}]},
-      {"summonerName": "BotDC", "championName": "Kaisa", "rawChampionName": "Kaisa", "team": "CHAOS", "items": [{"itemID": 6671, "slot": 0}, {"itemID": 3006, "slot": 1}]},
-      {"summonerName": "GrabBag", "championName": "Blitzcrank", "rawChampionName": "Blitzcrank", "team": "CHAOS", "items": [{"itemID": 3190, "slot": 0}, {"itemID": 3047, "slot": 1}]}
     ],
-    "players": [
-      {"position": "TOP", "team": "ORDER", "creep_score": 148, "is_active": false},
-      {"position": "JUNGLE", "team": "ORDER", "creep_score": 96, "is_active": false},
-      {"position": "MIDDLE", "team": "ORDER", "creep_score": 171, "is_active": false},
-      {"position": "BOTTOM", "team": "ORDER", "creep_score": 183, "is_active": true},
-      {"position": "UTILITY", "team": "ORDER", "creep_score": 24, "is_active": false},
-      {"position": "TOP", "team": "CHAOS", "creep_score": 152, "is_active": false},
-      {"position": "JUNGLE", "team": "CHAOS", "creep_score": 88, "is_active": false},
-      {"position": "MIDDLE", "team": "CHAOS", "creep_score": 165, "is_active": false},
-      {"position": "BOTTOM", "team": "CHAOS", "creep_score": 178, "is_active": false},
-      {"position": "UTILITY", "team": "CHAOS", "creep_score": 19, "is_active": false}
-    ]
+    "sr_boots_phase": "ok"
   },
   "minimap_rect": {"x": 1600, "y": 760, "w": 312, "h": 312, "flip": false, "source": "settings", "native_w": 2560, "native_h": 1440},
   "minimap_dots": [
