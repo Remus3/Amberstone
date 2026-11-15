@@ -96,6 +96,67 @@ test("post-game holds across an LCU blink while the feed still answers", () => {
   assert.strictEqual(nextOverlayPhase("", blink), "in-game");
 });
 
+// s144 true-audit (S144-T-1882..1885): the branches below shipped unpinned - each
+// assertion was mutation-tested against overlay_phase.js and goes red when its
+// line is broken.
+
+test("unknown: an unmodelled phase string with no feed is no claim (S144-T-1882)", () => {
+  // Only "None" reads lobby without a feed; any other unmodelled phase string
+  // (FailedToLaunch, a spectate phase, a phase Riot adds later) gates nothing.
+  for (const p of ["FailedToLaunch", "WatchInProgress", "SomeFuturePhase", "none", " None"]) {
+    assert.strictEqual(overlayPhaseFromState(st(p, {})), PHASE_UNKNOWN, p);
+    assert.strictEqual(overlayPhaseFromState(st(p, null)), PHASE_UNKNOWN, p + " null feed");
+  }
+});
+
+test("in-game: a game phase in a mode RC has not resolved never waits for a feed (S144-T-1883)", () => {
+  // FEED_MODE_KEYS is the only list that turns a feedless InProgress into the
+  // loading screen; an unresolved, blank or non-string mode_key fails open.
+  // (st() defaults an undefined mode_key to "sr", so the absent key is its own row.)
+  assert.strictEqual(overlayPhaseFromState({ lcu: { phase: "InProgress" }, liveclient: {} }), "in-game");
+  for (const mode of [null, "", "client", "SR", 7, ["sr"]]) {
+    for (const p of ["InProgress", "Reconnect"]) {
+      assert.strictEqual(overlayPhaseFromState(st(p, {}, mode)), "in-game", p + " " + String(mode));
+    }
+    // GameStart is the loading screen whatever the mode says.
+    assert.strictEqual(overlayPhaseFromState(st("GameStart", {}, mode)), "loading", String(mode));
+  }
+});
+
+test("post-game: only a BLANK phase holds; any phase string releases it (S144-T-1884)", () => {
+  // The hold bridges the lcu_summary blink alone. "None" and an unmodelled
+  // string are not definite phases, but holding on them would gate a feed-backed
+  // field on uncertainty, so they release to in-game (fail open).
+  assert.strictEqual(nextOverlayPhase("post-game", st("None", FEED)), "in-game");
+  assert.strictEqual(nextOverlayPhase("post-game", st("WatchInProgress", FEED)), "in-game");
+  assert.strictEqual(nextOverlayPhase("post-game", st("Reconnect", FEED)), "in-game");
+  // Blank in every shape the envelope can carry holds.
+  for (const blank of [{ lcu: {} }, { lcu: null }, {}, { lcu: { phase: null } },
+    { lcu: { phase: "" } }, { lcu: { phase: 12 } }]) {
+    const s = Object.assign({ mode_key: "sr", liveclient: FEED }, blank);
+    assert.strictEqual(nextOverlayPhase("post-game", s), "post-game", JSON.stringify(blank));
+  }
+  // A definite post-game phase stays post-game whatever came before.
+  assert.strictEqual(nextOverlayPhase("in-game", st("EndOfGame", FEED)), "post-game");
+});
+
+test("stampOverlayPhase: the hold reads the previous stamp off the body (S144-T-1885)", () => {
+  const doc = { body: { dataset: { shell: "overlay" } } };
+  assert.strictEqual(stampOverlayPhase(doc, st("EndOfGame", FEED)), true);
+  assert.strictEqual(doc.body.dataset.ovxPhase, "post-game");
+  // The LCU blinks while :2999 still answers: the stamp must not flip to in-game.
+  const blink = { mode_key: "sr", lcu: {}, liveclient: FEED };
+  assert.strictEqual(stampOverlayPhase(doc, blink), false);
+  assert.strictEqual(doc.body.dataset.ovxPhase, "post-game");
+  // The feed going away releases it, and the change is reported.
+  assert.strictEqual(stampOverlayPhase(doc, { mode_key: "sr", lcu: {}, liveclient: {} }), true);
+  assert.strictEqual(doc.body.dataset.ovxPhase, PHASE_UNKNOWN);
+  // Without a prior post-game stamp the same blink is the game.
+  const fresh = { body: { dataset: { shell: "overlay" } } };
+  assert.strictEqual(stampOverlayPhase(fresh, blink), true);
+  assert.strictEqual(fresh.body.dataset.ovxPhase, "in-game");
+});
+
 test("unknown: no phase and no feed, and garbage never throws", () => {
   for (const bad of [null, undefined, 7, "x", [], {}, { lcu: "x", liveclient: "y" },
     { lcu: { phase: 12 }, liveclient: [] }, { lcu: {}, liveclient: {} }]) {

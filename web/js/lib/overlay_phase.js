@@ -94,7 +94,12 @@ export function overlayPhaseFromState(state) {
 /**
  * The next stamped phase. Post-game holds across an LCU blink while :2999 still
  * answers: the blank tick alone would read in-game and flash the HUD back over the
- * end-of-game screen. A definite phase or the feed going away releases it.
+ * end-of-game screen. ONLY a blank phase holds: any phase string releases it,
+ * "None" and an unmodelled one included (neither is a definite phase, but holding
+ * on them would gate a feed-backed field on uncertainty, so the field fails open),
+ * and so does the feed going away. The previous stamp is read off
+ * body[data-ovx-phase], so a page reload mid-blink starts from "" and drops the
+ * hold for that tick.
  */
 export function nextOverlayPhase(prev, state) {
   const next = overlayPhaseFromState(state);
