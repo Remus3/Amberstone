@@ -42,6 +42,19 @@ synthetic build version. No real game id, puuid or Riot ID (RM-906). The
 top-level row and the Quick Review are re-derived by
 tests/snapshot_panels/test_ui_mock_sr_last_match_shape.py's producer pin
 (the operator's line, KP and grade do not move).
+
+S144-U-523 (closes S144-U-522): ROLE-SLOT ORDER. The Post Game Review lane
+card (web/js/panels/pgr_lane_compare.js _laneOpponent) pairs the operator
+with the enemy on participant slot pid +/- 5, assuming slots 1-5 and 6-10
+each run TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY. Measured read-only over
+rewind_history.db: 602 of the 676 map-11 games with ten rows and every
+team_position set follow that order exactly (463 / 515 queue 420, 125 / 140
+queue 400). The fixture put the operator's Ahri (a mid laner, timeline lane
+MIDDLE) on slot 1 while the enemy team ran TOP .. UTILITY, so the mock card
+paired Ahri with the enemy top laner Darius. The operator's team now runs
+Aatrox, Lee Sin, Ahri, Caitlyn, Thresh on slots 1-5: the operator sits on
+slot 3 and meets the enemy mid laner Zed on slot 8. Only the slot numbers
+of the operator's team moved; every stat line is unchanged.
 """
 import json
 from datetime import datetime, timezone
@@ -56,16 +69,27 @@ FIXTURE = ROOT / "web" / "data" / "ui_mock" / "last_match_sr.json"
 
 TRACKED = "synthetic-tracked-player"
 
+# The operator's participant slot: MIDDLE, the third role slot.
+ME_PID = 3
+
+ROLE_ORDER = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"]
+
+# The lane each fixture champion plays in this game.
+CHAMP_ROLE = {
+    266: "TOP", 64: "JUNGLE", 103: "MIDDLE", 51: "BOTTOM", 412: "UTILITY",
+    122: "TOP", 121: "JUNGLE", 238: "MIDDLE", 202: "BOTTOM", 117: "UTILITY",
+}
+
 # One row per participant, in participant order:
 # (pid, team, champ, name, tag, k, d, a, minions, neutral, gold_earned,
 #  dmg_to_champs, dmg_taken, vision, level, items, spell1, spell2)
 PLAYERS = [
-    (1, 100, 103, "SamplePlayer", "Trist", 9, 3, 11, 190, 8, 13100,
-     28400, 14200, 22, 16, [6655, 3020, 3157, 3135, 3089, 3165, 3340], 4, 14),
-    (2, 100, 266, "TopDiff", "NA1", 5, 5, 6, 174, 8, 11200,
+    (1, 100, 266, "TopDiff", "NA1", 5, 5, 6, 174, 8, 11200,
      18600, 28400, 18, 15, [6630, 3047, 3053, 3071, 3065, 0, 3340], 4, 12),
-    (3, 100, 64, "WardWalker", "NA1", 6, 5, 12, 22, 120, 10800,
+    (2, 100, 64, "WardWalker", "NA1", 6, 5, 12, 22, 120, 10800,
      16400, 22000, 28, 15, [3071, 3047, 6333, 3074, 0, 0, 3340], 4, 11),
+    (3, 100, 103, "SamplePlayer", "Trist", 9, 3, 11, 190, 8, 13100,
+     28400, 14200, 22, 16, [6655, 3020, 3157, 3135, 3089, 3165, 3340], 4, 14),
     (4, 100, 51, "CritQueen", "NA1", 11, 2, 7, 214, 10, 14200,
      31200, 9800, 16, 16, [6672, 3006, 3094, 6675, 3036, 0, 3340], 4, 7),
     (5, 100, 412, "HookOclock", "NA1", 1, 5, 24, 38, 0, 8600,
@@ -124,7 +148,7 @@ def _detail():
          taken, vis, lvl, items, s1, s2) in PLAYERS:
         idents.append({"participantId": pid, "player": {
             "gameName": name, "tagLine": tag, "summonerName": "",
-            "puuid": TRACKED if pid == 1 else f"synthetic-player-{pid}",
+            "puuid": TRACKED if pid == ME_PID else f"synthetic-player-{pid}",
             "platformId": "NA1"}})
         stats = {"participantId": pid, "win": team == 100,
                  "champLevel": lvl, "kills": k, "deaths": d, "assists": a,
@@ -134,13 +158,14 @@ def _detail():
         stats.update({f"item{i}": v for i, v in enumerate(items)})
         stats.update({f"playerAugment{i}": 0 for i in range(1, 7)})
         stats.update({"playerSubteamId": 0, "subteamPlacement": 0})
-        if pid == 1:
+        if pid == ME_PID:
             stats.update(ME_EXTRA)
         parts.append({"participantId": pid, "teamId": team,
                       "championId": champ, "spell1Id": s1, "spell2Id": s2,
                       "stats": stats,
-                      "timeline": {"lane": "MIDDLE" if pid == 1 else "NONE",
-                                   "role": "SOLO" if pid == 1 else "NONE"}})
+                      "timeline": {
+                          "lane": "MIDDLE" if pid == ME_PID else "NONE",
+                          "role": "SOLO" if pid == ME_PID else "NONE"}})
     teams = []
     for (tid, win, fb, ft, fbar, fdr, finh, bar, dr, tw, inh, her, hor,
          bans) in TEAMS:
@@ -232,6 +257,29 @@ def test_the_roster_agrees_with_the_operator_row_and_team_results():
     wins = {t["team_id"]: t["win"] for t in e["teams"]}
     for r in e["roster"]:
         assert r["win"] == wins[r["team_id"]], r["participant_id"]
+
+
+def test_the_roster_runs_in_role_slot_order():
+    # S144-U-523: each team's slots 1-5 / 6-10 run TOP .. UTILITY, the order
+    # pgr_lane_compare.js pairs lanes by (pid +/- 5).
+    e = _fixture()["match"]["enriched"]
+    roster = sorted(e["roster"], key=lambda r: r["participant_id"])
+    assert [r["participant_id"] for r in roster] == list(range(1, 11))
+    for team, rows in ((100, roster[:5]), (200, roster[5:])):
+        assert {r["team_id"] for r in rows} == {team}
+        assert [CHAMP_ROLE[r["champion_id"]] for r in rows] == ROLE_ORDER
+
+
+def test_the_operator_meets_the_enemy_mid_laner():
+    e = _fixture()["match"]["enriched"]
+    me = next(r for r in e["roster"] if r["is_me"])
+    assert me["participant_id"] == ME_PID
+    assert CHAMP_ROLE[me["champion_id"]] == "MIDDLE"
+    opp = next(r for r in e["roster"]
+               if r["participant_id"] == me["participant_id"] + 5)
+    assert opp["team_id"] != me["team_id"]
+    assert CHAMP_ROLE[opp["champion_id"]] == "MIDDLE"
+    assert (opp["champion_id"], opp["game_name"]) == (238, "ShadowStep")
 
 
 _CHART = """() => Array.from(

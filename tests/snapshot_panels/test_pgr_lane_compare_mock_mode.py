@@ -180,17 +180,19 @@ def test_sr_mock_card_draws_the_pages_own_game(
         page.close()
         ctx.close()
     assert not errors, errors[:3]
-    # The fixture the page draws (Ahri, pid 1 vs pid 6), not the lane
-    # fixture's Ashe game.
+    # The fixture the page draws, not the lane fixture's Ashe game. S144-U-523
+    # (closes S144-U-522): the SR mock roster follows the role-slot order the
+    # pairing assumes, so the operator's Ahri (pid 3, MIDDLE) meets the enemy
+    # mid laner Zed (pid 8), not the top laner Darius on pid 6.
     assert fetches == [], fetches
     assert card["hidden"] is False, card
-    assert card["names"] == ["SamplePlayer", "NocheNoir"], card
-    assert card["kda"] == ["9/3/11", "4/5/3"], card
+    assert card["names"] == ["SamplePlayer", "ShadowStep"], card
+    assert card["kda"] == ["9/3/11", "6/6/5"], card
     # Kill participation over each player's own team: (9 + 11) / 32 and
-    # (4 + 3) / 20.
+    # (6 + 5) / 20.
     assert card["rows"] == [
-        ["Gold", "13,100", "10,400"], ["CS", "198", "168"],
-        ["Damage", "28,400", "16,200"], ["Kill part.", "63%", "35%"],
+        ["Gold", "13,100", "11,000"], ["CS", "198", "190"],
+        ["Damage", "28,400", "22,400"], ["Kill part.", "63%", "55%"],
     ], card
     assert audit["page"] <= 0, audit
     assert audit["card"] <= 0 and max(audit["rows"]) <= 0, audit
