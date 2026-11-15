@@ -2,8 +2,8 @@
 // Slice A - locks.js. THE correctness property of this build:
 // liveness is decided by a PID PROBE and never by file existence.
 //
-// Mirrors ops/loop/lanes.py:271-312 (lane_state) and :186-242
-// (_holder_is_a_stranger). Fixtures are invented; no real sibling path appears.
+// Mirrors `repo_lane_state` and `holder_is_a_stranger` in
+// ops/fleet_kit/fleet_lanes.py (ops/loop/lanes.py re-exports both). Fixtures are invented; no real sibling path appears.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -44,9 +44,9 @@ test("the three state strings are exactly the python ones", () => {
 });
 
 test("tolerances mirror lanes.py, not the spec prose", () => {
-  // ops/loop/lanes.py:225 _PID_IDENTITY_EPS_S = 1.0 (the spec said 2).
+  // `PID_IDENTITY_EPS_S = 1.0` in ops/fleet_kit/fleet_lanes.py (the spec said 2).
   assert.equal(L.START_TOLERANCE_S, 1.0);
-  // ops/loop/lanes.py:150 WRITE_GRACE_S = 30.0
+  // `WRITE_GRACE_S = 30.0` in ops/fleet_kit/fleet_lanes.py
   assert.equal(L.WRITE_GRACE_S, 30.0);
 });
 
@@ -89,7 +89,7 @@ test("parseLock never throws on a non-string argument", () => {
 
 // -------------------------------------------------------------- effectivePid
 test("effectivePid prefers `pid` - claimed_by_pid is the HISTORICAL claimer", () => {
-  // ops/loop/lanes.py:441-443 sets rec["pid"] = worker pid and
+  // `repoint_lane_pid` in ops/fleet_kit/fleet_lanes.py sets rec["pid"] = worker pid and
   // rec["claimed_by_pid"] = the long-lived RC server that claimed the lane.
   // Probing claimed_by_pid would read RUNNING forever after the worker died.
   assert.equal(L.effectivePid({ pid: 7676, claimed_by_pid: 9932 }), 7676);
@@ -206,8 +206,8 @@ test("STRANGER GUARD: a live pid with a MISMATCHED pid_started is RECLAIMABLE", 
 });
 
 test("STRANGER GUARD: an UNKNOWN (null) procStarted is NOT a stranger", () => {
-  // ops/loop/lanes.py:232-240 - every uncertain case answers False. Freeing a
-  // lane on a guess double-books a running worker.
+  // `holder_is_a_stranger` in ops/fleet_kit/fleet_lanes.py - every uncertain
+  // case answers False. A lane freed on a guess double-books a running worker.
   const r = L.classify({
     payload: payload({ pid: LIVE, pid_started: 900 }),
     now: 2000,
@@ -276,7 +276,7 @@ test("STRANGER GUARD: the dead-pid probe wins before the guard is consulted", ()
   assert.equal(asked, false);
 });
 
-// ---- the WRITE_GRACE window (lanes.py:296-300) ----
+// ---- the WRITE_GRACE window (`_lane_row` in fleet_lanes.py) ----
 test("a present lock with no readable pid is presumed live inside the grace window", () => {
   const r = L.classify({
     payload: { lane: "ds", ts: 1990 },
@@ -359,7 +359,7 @@ test("classify tolerates a pidAlive that throws", () => {
     },
     procStarted: noStart,
   });
-  // Unqueryable is treated as ALIVE - ops/loop/slots.py:55-57.
+  // Unqueryable is treated as ALIVE - `pid_alive` in ops/loop/slots.py.
   assert.equal(r.state, "RUNNING");
 });
 

@@ -1,12 +1,12 @@
 "use strict";
 // Slice A - heartbeat.js. Newest lane log per lane, plus a stall flag.
 //
-// The filename grammar mirrors dashboard/routes_loop_status.py:99-102:
+// The filename grammar mirrors `_LANE_LOG_RE` in dashboard/routes_loop_status.py:
 // lane_<lane>_<run_id>.log, where the LANE MAY CONTAIN A HYPHEN
 // ("true-audit"), so run_id is the LAST underscore-separated segment.
 //
 // We only ever stat these files. The logs are legitimately mixed UTF-8 /
-// UTF-16LE (routes_loop_status.py:118-162) and nothing here decodes them.
+// UTF-16LE (the `_decode_lane_log` docstring in routes_loop_status.py) and nothing here decodes them.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");

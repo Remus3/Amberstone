@@ -3,7 +3,7 @@
  * Arcane-themed translucent panel for the lane / worker widget.
  *
  * PALETTE PROVENANCE: these tokens are a TRANSCRIPTION of RC's own Arcane theme
- * (web/css/themes.css:401-472). The widget is a standalone Electron app and
+ * (the `:root[data-theme="arcane"]` block of web/css/themes.css). The widget is a standalone Electron app and
  * cannot import RC's stylesheets, so the values are copied rather than shared.
  * They are copies of RC's own code - nothing here is lifted from any external
  * repo, template or asset pack. Each token is authored hex-first with the
@@ -38,7 +38,7 @@
  * other non-text ink; text that used to use it now uses --dim.
  *
  * OPACITY: panel translucency is owned by MAIN, not by this stylesheet.
- * src/main.js:272 and :308 call mainWindow.setOpacity(state.opacity) from the
+ * the `setOpacity` calls in src/main.js apply mainWindow.setOpacity(...) from the
  * persisted setting, so re-applying the same number to the panel background
  * here would dim it twice. The alpha values below are the panel's own acrylic
  * tint and are constant; the persisted setting rides on top of them.

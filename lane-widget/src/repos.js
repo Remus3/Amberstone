@@ -9,8 +9,8 @@
  * runtime from the gitignored ops/moon_sync_repos.json and rendered as the
  * participant CODE only. A checkout directory BASENAME is itself a sibling
  * name, so an unmapped root gets a POSITIONAL placeholder instead - see
- * `codeFor`. Mirrors the intent of tools/moon_sync_poller.py:206-217, whose own
- * comment says "The leaf name is NEVER used".
+ * `codeFor`. Mirrors the intent of `code_for` in tools/moon_sync_poller.py,
+ * whose own comment says "leaf name is NEVER used".
  *
  * Schema, from tracked ops/moon_sync_repos.example.json:
  *   { repos: ["<abs path>", ...], participants: { "<CODE>": "<abs path>" },
@@ -18,13 +18,14 @@
  * `roster` is optional and additive - `participants` keeps its code->path
  * string shape because the inbox responder reads it too.
  * RC_MOON_SYNC_REPOS (os.pathsep separated) OVERRIDES the file -
- * tools/moon_sync_poller.py:158-165.
+ * `_load_repo_roots` in tools/moon_sync_poller.py.
  */
 
 // <rcRoot>/ops/moon_sync_repos.json
 const REPO_CONFIG_REL = ["ops", "moon_sync_repos.json"];
 
-// os.pathsep on win32. tools/moon_sync_poller.py:161 splits on os.pathsep.
+// os.pathsep on win32. `_load_repo_roots` in tools/moon_sync_poller.py splits
+// on os.pathsep.
 const PATH_DELIM = ";";
 
 const SELF_CODE = "RC";
@@ -49,7 +50,7 @@ function joinPath(root, ...parts) {
 /**
  * The comparison form of a repo root. Case and separators differ freely between
  * the config, an env override and a Path round trip - mirrors
- * tools/moon_sync_poller.py:174-178 `_norm_root`.
+ * `_norm_root` in tools/moon_sync_poller.py.
  */
 function normRoot(path) {
   if (typeof path !== "string") return "";

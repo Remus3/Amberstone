@@ -5,9 +5,11 @@
  * THE correctness property of this widget: liveness is decided by a PID PROBE
  * and NEVER by file existence. RC carries stale lane locks on disk whose pids
  * are long dead; a classifier that trusts the file renders phantom RUNNING
- * lanes. Mirrors ops/loop/lanes.py:271-312 (`lane_state`) and :225-242
- * (`_holder_is_a_stranger`), and dashboard/routes_loop_status.py:401-444 for
- * the controller lock, which applies the identical rule.
+ * lanes. Mirrors `repo_lane_state` in ops/fleet_kit/fleet_lanes.py (what
+ * `lane_state` in ops/loop/lanes.py reads through) and its
+ * `holder_is_a_stranger` (lanes.py re-exports it as `_holder_is_a_stranger`),
+ * and `_probe_controller_lock` in dashboard/routes_loop_status.py for the
+ * controller lock, which applies the same PID-probe rule.
  *
  * READ-ONLY OBSERVER. Nothing here writes, locks, unlinks or reaps. Clearing a
  * RECLAIMABLE lock is `try_acquire_lane`'s job in the owning repo, never ours.
@@ -23,16 +25,17 @@ const LANE_CAP = 3;
 const LANE_LOCK_RELS = [0, 1, 2].map((i) => ["ops", "loop", "control", "lanes", `${i}.lock`]);
 // Lane 0 alias, kept for callers written against the single-lane layout.
 const LANE_LOCK_REL = LANE_LOCK_RELS[0];
-// dashboard/routes_loop_status.py:322 CONTROLLER_LOCK_NAME = "RUNNING.lock".
+// `CONTROLLER_LOCK_NAME = "RUNNING.lock"` in dashboard/routes_loop_status.py.
 const CTRL_LOCK_REL = ["ops", "loop", "control", "RUNNING.lock"];
 
-// ops/loop/lanes.py:143-145
+// `FREE` / `RUNNING` / `RECLAIMABLE` in ops/loop/lanes.py (the kit's
+// ops/fleet_kit/fleet_lanes.py defines them).
 const FREE = "FREE";
 const RUNNING = "RUNNING";
 const RECLAIMABLE = "RECLAIMABLE";
 
 /**
- * ops/loop/lanes.py:225 `_PID_IDENTITY_EPS_S = 1.0`.
+ * `PID_IDENTITY_EPS_S = 1.0` in ops/fleet_kit/fleet_lanes.py.
  *
  * SOURCE WINS: the build spec said 2. This is a guard against clock
  * representation drift, not a tolerance to tune - a real pid reuse is
@@ -41,7 +44,8 @@ const RECLAIMABLE = "RECLAIMABLE";
 const START_TOLERANCE_S = 1.0;
 
 /**
- * ops/loop/lanes.py:150 `WRITE_GRACE_S = 30.0`. A lock is created empty by
+ * `WRITE_GRACE_S = 30.0` in ops/fleet_kit/fleet_lanes.py (ops/loop/lanes.py
+ * re-exports it). A lock is created empty by
  * O_EXCL and filled a moment later; inside that window an unparseable lock is
  * presumed live, past it nothing about it can be proven alive.
  */
@@ -65,8 +69,8 @@ function pidOrZero(v) {
 
 /**
  * parseLock(text) -> payload object, or null for null / empty / invalid JSON /
- * non-object. Mirrors ops/loop/lanes.py:250-262 `_read_payload`, which returns
- * {} for exactly these shapes.
+ * non-object. Mirrors `_read_payload` in ops/loop/lanes.py, which returns {}
+ * for exactly these shapes.
  */
 function parseLock(text) {
   if (typeof text !== "string" || text.trim() === "") return null;
@@ -83,10 +87,11 @@ function parseLock(text) {
  * The pid to PROBE.
  *
  * SOURCE WINS, and this one matters. The build spec said
- * `claimed_by_pid ?? pid`. That is INVERTED. ops/loop/lanes.py:441-443
- * (`repoint_lane_pid`) sets `rec["pid"]` to the WORKER and
- * `rec["claimed_by_pid"]` to the long-lived RC server that claimed the lane,
- * and `lane_state` (:286) probes `rec.get("pid")` alone. Probing
+ * `claimed_by_pid ?? pid`. That is INVERTED.
+ * `repoint_lane_pid` in ops/fleet_kit/fleet_lanes.py sets `rec["pid"]` to the
+ * WORKER and `rec["claimed_by_pid"]` to the long-lived RC server that claimed
+ * the lane, and `repo_lane_state` (via `_lane_row`) probes `rec.get("pid")`
+ * alone. Probing
  * claimed_by_pid would hit a process that is ALWAYS alive, so every repointed
  * lock - which is every real lane fire - would read RUNNING forever after its
  * worker died. That is precisely the stale-lock failure the three states exist
@@ -124,11 +129,12 @@ function safeCall(fn, arg, fallback) {
 /**
  * True only when the live pid is PROVABLY not the process that claimed it.
  *
- * Mirrors ops/loop/lanes.py:228-242. EVERY uncertain case answers false: no
- * recorded value, an unparseable one, or no readable start time for the live
- * pid. Its docstring is the reason - "Freeing a lane on a guess double-books a
- * running worker, which is strictly worse than the wedge this function exists
- * to prevent."
+ * Mirrors `holder_is_a_stranger` in ops/fleet_kit/fleet_lanes.py. EVERY
+ * uncertain case answers false: no recorded value, an unparseable one, or no
+ * readable start time for the live pid. Its docstring is the contract - "True
+ * only when the live pid is PROVABLY not the recorded process." Freeing a lane
+ * on a guess would double-book a running worker, which is strictly worse than
+ * the wedge this check exists to prevent.
  */
 function isStranger(pid, recorded, procStarted) {
   const want = finiteOrNull(recorded);
@@ -145,8 +151,9 @@ function isStranger(pid, recorded, procStarted) {
  *   lockExists:  optional. Defaults to "the payload parsed", which is what a
  *                caller that only has the text can say. Pass it explicitly to
  *                distinguish an ABSENT lock from a present-but-unparseable one
- *                - ops/loop/lanes.py:280 keys FREE on `lock.exists()`, not on
- *                the payload parsing.
+ *                - `_lane_row` in ops/fleet_kit/fleet_lanes.py keys FREE on
+ *                a missing lock file (`raw is None`), not on the payload
+ *                parsing.
  * -> { state, pid, reason }
  *
  * Total: every junk shape returns one of the three states rather than throwing.
@@ -156,14 +163,14 @@ function classify(opts) {
   const payload = isObject(o.payload) ? o.payload : null;
   const exists = o.lockExists === undefined ? payload !== null : Boolean(o.lockExists);
 
-  // ops/loop/lanes.py:280-282 - no lock file at all is the only FREE.
+  // `_lane_row` in ops/fleet_kit/fleet_lanes.py - no lock file at all is the only FREE.
   if (!exists) return { state: FREE, pid: 0, reason: "no_lock" };
 
   const pid = effectivePid(payload);
   const age = ageS(payload, o.now);
 
   if (pid <= 0) {
-    // ops/loop/lanes.py:294-300 - no readable holder. Presumed live inside the
+    // `_lane_row` in ops/fleet_kit/fleet_lanes.py - no readable holder. Presumed live inside the
     // write-grace window; past it nothing about it can be proven alive. An
     // undatable lock stays RUNNING, exactly as lane_state does.
     if (age !== null && age > WRITE_GRACE_S) {
@@ -172,7 +179,7 @@ function classify(opts) {
     return { state: RUNNING, pid: 0, reason: "no_pid_within_write_grace" };
   }
 
-  // ops/loop/slots.py:55-57 - a pid we cannot query is treated as ALIVE
+  // `pid_alive` in ops/loop/slots.py - a pid we cannot query is treated as ALIVE
   // (conservative: rather wait than double-book a slot). So an absent or
   // throwing probe must NOT free the lane.
   const alive = safeCall(o.pidAlive, pid, true);
@@ -183,7 +190,8 @@ function classify(opts) {
 
   if (payload !== null && isStranger(pid, payload.pid_started, o.procStarted)) {
     // Alive, but not the same process: the holder died and the OS reissued its
-    // pid. ops/loop/lanes.py:186-206 records the measured incident.
+    // pid. The `proc_started` / `_holder_is_a_stranger` comment in ops/loop/lanes.py
+    // records the measured incident (the 2026-08-02 pid-reuse wedge).
     if (holderLive(payload, o)) return { state: RUNNING, pid, reason: "holder_alive" };
     return { state: RECLAIMABLE, pid, reason: "pid_reuse_stranger" };
   }

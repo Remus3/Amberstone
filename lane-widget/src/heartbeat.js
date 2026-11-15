@@ -6,7 +6,8 @@
  * an injected clock. No directory walk, no recursion, no decode.
  *
  * WE ONLY STAT THESE FILES. Lane logs are legitimately MIXED UTF-8 / UTF-16LE -
- * measured and documented at dashboard/routes_loop_status.py:118-162, where a
+ * measured and documented in
+ * the `_decode_lane_log` docstring in dashboard/routes_loop_status.py, where a
  * 4298-byte log was UTF-8 for 119 bytes and UTF-16LE for the rest. Nothing here
  * reads a byte of content, so that trap is sidestepped rather than handled. Do
  * not add log tailing to this module.
@@ -22,7 +23,7 @@
  * The lane id MAY CONTAIN A HYPHEN ("true-audit"), so the run id is the LAST
  * underscore-separated segment, not the second. The leading group is greedy
  * for exactly that reason. Byte-for-byte the same grammar as
- * dashboard/routes_loop_status.py:99-102 `_LANE_LOG_RE`.
+ * `_LANE_LOG_RE` in dashboard/routes_loop_status.py.
  */
 const LOG_RE = /^lane_(.+)_([^_]+)\.log$/;
 

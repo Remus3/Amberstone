@@ -40,7 +40,7 @@ $RepoRoot   = Split-Path -Parent $PSScriptRoot
 $WidgetDir  = Join-Path $RepoRoot "lane-widget"
 # The rc-shell Electron binary. lane-widget adds no second Electron install -
 # it runs on the one rc-shell already vendors, which is the exact path
-# tools/legion_on.ps1:81-89 already launches for the rc-shell overlay.
+# the `$electron` launch in tools/legion_on.ps1 already uses for the rc-shell overlay.
 $Electron   = Join-Path $RepoRoot "rc-shell\node_modules\electron\dist\electron.exe"
 $LinkName   = "Lane Monitor.lnk"
 

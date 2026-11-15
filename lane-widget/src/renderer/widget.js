@@ -19,7 +19,8 @@
 // identical key set, so the empty state occupies the same box as a populated
 // one and the shim never adds or removes a container.
 //
-// Model shape consumed here is the real one from src/model.js:99-113, not a
+// Model shape consumed here is the real one from
+// `makeRow` and `makeRepoRow` in src/model.js, not a
 // paraphrase: { key, repoCode, kind, label, state, lane, runId, ageS, children,
 // logAgeS, stalled, worktreeTail } with summary
 // { repos, running, reclaimable, free, children, stalled }, plus repoRows -
@@ -28,7 +29,7 @@
 
 "use strict";
 
-// ops/loop/lanes.py:143-145, mirrored in src/locks.js:25-27.
+// `FREE` / `RUNNING` / `RECLAIMABLE` in src/locks.js (mirroring ops/loop/lanes.py).
 var STATE_FREE = "FREE";
 var STATE_RUNNING = "RUNNING";
 var STATE_RECLAIMABLE = "RECLAIMABLE";
@@ -41,7 +42,8 @@ var TAB_ALL_LABEL = "All";
 var LAYOUT_CARDS = "cards";
 var LAYOUT_ROWS = "rows";
 
-// RC is always roster index 0 (src/repos.js contract, src/model.js:138).
+// RC is always roster index 0 (src/repos.js contract; `buildModel` in src/model.js
+// falls back to the code "RC" for index 0).
 var RC_CODE = "RC";
 
 // The empty state and a small populated state must occupy the same box.
@@ -50,7 +52,7 @@ var MIN_CARD_SLOTS = 3;
 // Shown wherever a value is genuinely absent. RC renders absence as "-".
 var NO_DATA = "-";
 
-// The card region's element id (index.html:84). Every tab's aria-controls points
+// The card region's element id (`id="cards"` in src/renderer/index.html). Every tab's aria-controls points
 // here and the region points back at the active tab with aria-labelledby, which
 // is the half of the tab pattern that only DOM ids can express.
 var CARDS_ID = "cards";
@@ -95,7 +97,7 @@ function stateKeyFor(state) {
  * The hero value - the one thing readable from across the room.
  * RUNNING -> the lane name. RECLAIMABLE -> "stale". FREE -> "idle".
  *
- * Deliberately NOT row.label: src/model.js:85-89 returns the lane name for a
+ * Deliberately NOT row.label: `labelFor` in src/model.js returns the lane name for a
  * RECLAIMABLE lane row too, and a stale lane that renders its lane name as the
  * hero is indistinguishable from a running one at a glance. The build contract
  * (spec 4b) asks for "stale", so the hero is computed here.

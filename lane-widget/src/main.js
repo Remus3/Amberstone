@@ -126,7 +126,7 @@ function saveState(next) {
 
 // --- persistence ------------------------------------------------------------
 // Debounced writer so a drag (many move events) does not hammer the disk. Same
-// 400 ms discipline as rc-shell/src/main.js:124-149.
+// 400 ms discipline as `persistWindowState` in rc-shell/src/main.js.
 
 let saveTimer = null;
 
@@ -429,7 +429,8 @@ function buildWindowMenu() {
 //     "The screen coordinates the context menu was triggered at") is by
 //     definition the cursor position at that instant;
 //   - the lane-widget:win:menu IPC from a DOM contextmenu in a no-drag control
-//     area, which carries no point at all (preload.js:46 sends none).
+//     area, which carries no point at all (`openWindowMenu` in src/preload.js
+//     sends none).
 // Deferring to the default removes the coordinate math, the frame-of-reference
 // question and the whole class of error with it.
 function popupWindowMenu() {
@@ -560,7 +561,8 @@ function createWindow() {
 
   mainWindow = new BrowserWindow(opts);
   // screen-saver level keeps a frameless widget above a borderless fullscreen
-  // app, which plain alwaysOnTop does not (rc-shell/src/main.js:631).
+  // app, which plain alwaysOnTop does not
+  // (`overlayWindow.setAlwaysOnTop(true, "screen-saver")` in rc-shell/src/main.js).
   mainWindow.setAlwaysOnTop(!!state.alwaysOnTop, "screen-saver");
   mainWindow.setOpacity(state.opacity);
 
