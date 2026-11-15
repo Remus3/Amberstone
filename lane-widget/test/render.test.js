@@ -6,7 +6,7 @@
 // widget.js is written as pure functions over the model that return a plain
 // DESCRIPTION of what to render, plus a DOM shim dumb enough to need no test.
 // Everything below tests the pure half against the real model shape from
-// src/model.js:99-113 - not a paraphrase of it.
+// `makeRow` in src/model.js - not a paraphrase of it.
 //
 // FIXTURES USE INVENTED REPO CODES ("AAA", "BBB"). No sibling repo name, path
 // or slug appears here, and no fixture carries a filesystem path at all.
@@ -18,7 +18,7 @@ const assert = require("node:assert/strict");
 
 const w = require("../src/renderer/widget.js");
 
-// A row exactly as src/model.js:99-113 emits one.
+// A row exactly as `makeRow` in src/model.js emits one.
 function row(over) {
   return Object.assign(
     {
@@ -106,7 +106,7 @@ test("a padded empty view marks its slots as placeholders", () => {
 // ---------------------------------------------------------------- state -----
 
 test("a RECLAIMABLE row is labelled stale and never running", () => {
-  // model.js:85-89 hands back the LANE NAME as `label` for a reclaimable lane.
+  // `labelFor` in src/model.js hands back the LANE NAME as `label` for a reclaimable lane.
   // The hero must not echo that, or a dead lane reads like a live one.
   const r = row({ state: "RECLAIMABLE", lane: "ds", label: "ds" });
   const view = w.buildView(model([r]), {});
@@ -231,7 +231,7 @@ test("the log age is never printed - age does that job (operator order)", () => 
 // ------------------------------------------------------------------ tabs ----
 
 test("the tab list is All first, then RC, then each other repo code once", () => {
-  // Rows arrive STATE-sorted (model.js:153-161), so a busy sibling can precede
+  // Rows arrive STATE-sorted (the `STATE_ORDER` sort in `buildModel`, src/model.js), so a busy sibling can precede
   // RC. The tab strip must still put RC first.
   const tabs = w.buildTabs(
     model([
@@ -284,7 +284,7 @@ test("a six-participant roster yields seven tabs, uncapped and in roster order",
 });
 
 test("a participant with only FREE rows still gets its own tab", () => {
-  // buildTabs runs on the UNFILTERED rows (src/renderer/widget.js:304-307), so
+  // buildTabs runs on the UNFILTERED rows (`buildView` in src/renderer/widget.js), so
   // a freshly joined participant that has never run is still selectable even
   // with "show free repos" turned off. Keyed off the tab strip rather than the
   // grid on purpose: losing the pill would hide the repo entirely.
@@ -825,7 +825,7 @@ test("tabDomId never collapses two different repo codes onto one id", () => {
 
 test("every tab carries a stable dom id and points at the card region", () => {
   const { root, cards } = strip(twoRepos);
-  assert.equal(w.CARDS_ID, "cards", "aria-controls target must match index.html:84");
+  assert.equal(w.CARDS_ID, "cards", "aria-controls target must match `id=\"cards\"` in src/renderer/index.html");
 
   const ids = root.childNodes.map((n) => n.getAttribute("id"));
   assert.deepEqual(ids, ["tab-ALL", "tab-RC", "tab-AAA"]);

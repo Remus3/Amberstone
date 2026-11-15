@@ -34,6 +34,7 @@ FIXED = (
     "lane-widget/src/renderer/widget.css",
     "lane-widget/test/locks.test.js",
     "lane-widget/test/heartbeat.test.js",
+    "lane-widget/test/render.test.js",
     "tools/install_lane_widget_shortcut.ps1",
 )
 
@@ -44,7 +45,6 @@ _PENDING = {
     "lane-widget/src/poll.js": "lane/true-audit carries unlanded edits to it",
     "lane-widget/test/model.test.js": "its subject module is pending",
     "lane-widget/test/poll.test.js": "its subject module is pending",
-    "lane-widget/test/render.test.js": "next slice",
 }
 
 # (file, prose it must still carry)
@@ -73,6 +73,11 @@ NEW_PROSE = (
     ("lane-widget/src/renderer/widget.js", "`labelFor` in src/model.js"),
     ("lane-widget/src/renderer/widget.js", "`id=\"cards\"` in src/renderer/index.html"),
     ("tools/install_lane_widget_shortcut.ps1", "`$electron` launch in tools/legion_on.ps1"),
+    ("lane-widget/test/render.test.js", "`makeRow` in src/model.js"),
+    ("lane-widget/test/render.test.js", "`labelFor` in src/model.js"),
+    ("lane-widget/test/render.test.js", "the `STATE_ORDER` sort in `buildModel`, src/model.js"),
+    ("lane-widget/test/render.test.js", "`buildView` in src/renderer/widget.js"),
+    ("lane-widget/test/render.test.js", "`id=\\\"cards\\\"` in src/renderer/index.html"),
 )
 
 # (file the anchor must be IN, anchor text) - the replacement still resolves.
@@ -100,6 +105,10 @@ ANCHORS = (
     ("lane-widget/src/model.js", "function makeRow("),
     ("lane-widget/src/model.js", "function makeRepoRow("),
     ("lane-widget/src/model.js", "function labelFor("),
+    ("lane-widget/src/model.js", "const STATE_ORDER = {"),
+    ("lane-widget/src/model.js", "function buildModel("),
+    ("lane-widget/src/renderer/widget.js", "function buildView("),
+    ("lane-widget/src/renderer/widget.js", "var CARDS_ID = \"cards\";"),
     ("lane-widget/src/renderer/index.html", 'id="cards"'),
     ("web/css/themes.css", ':root[data-theme="arcane"] {'),
     ("tools/legion_on.ps1", "$electron = Join-Path $rcShellDir"),
