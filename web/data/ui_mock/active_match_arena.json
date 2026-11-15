@@ -1,56 +1,606 @@
 {
   "mock": true,
-  "note": "Active Match Arena mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #13 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=arena URL flags. Arena 6x2=12 player CHERRY shape per item 180 _arena_teams() distil at tools/gamepc_lcu_agent.py:536 (NOT 6x3 per item 183 carry correction). Coach payload mirrors data/arena_coaching_data.json shape; augments not surfaced in active_match.js render (BUILD pane uses items only).",
+  "note": "Active Match Arena mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #13 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=arena URL flags. Arena 6x2=12 player CHERRY shape per item 180 _arena_teams() distil at tools/gamepc_lcu_agent.py:536 (NOT 6x3 per item 183 carry correction). Coach payload mirrors data/arena_coaching_data.json shape; augments not surfaced in active_match.js render (BUILD pane uses items only). The liveclient block is dashboard/_liveclient.py liveclient_summary() output (the derived shape /api/state sends) over a synthetic Live Client envelope that keeps this fixture's champions, teams, items, clock, HP and mana; levels, scores, creep scores and gold are one real two-player Arena game's at 7:24 (its tracked sub-team and the next five, kills counted inside those twelve), no ids copied (S144-U-489); coach.level follows it (9; level 12 is not a usual Arena level at 7:24).",
   "mode": "arena",
   "phase": "InProgress",
   "coach": {
     "champion": "Jinx",
     "game_time": "07:24",
-    "level": 12,
-    "items": ["Berserker's Greaves", "Statikk Shiv", "Stormrazor", "Infinity Edge"],
+    "level": 9,
+    "items": [
+      "Berserker's Greaves",
+      "Statikk Shiv",
+      "Stormrazor",
+      "Infinity Edge"
+    ],
     "action": "Stay back of duo - poke rocket form before committing",
     "immediate": "Round 4 starts in 12s - move to NE corner",
     "next": "Round 5 = First Augment - prefer Crit-stacking augment",
     "objective": "Stay top 4 - avoid full HP commits without ult charged",
     "daemon_slayer_picks": [
-      {"name": "Lord Dominik's Regards", "item_id": 3036, "scorer": "carry", "delta_dps": 156},
-      {"name": "Rapid Firecannon", "item_id": 3094, "scorer": "carry", "delta_dps": 102},
-      {"name": "Bloodthirster", "item_id": 3072, "scorer": "carry", "delta_dps": 78},
-      {"name": "Mortal Reminder", "item_id": 3033, "scorer": "carry", "delta_dps": 64},
-      {"name": "Phantom Dancer", "item_id": 3046, "scorer": "carry", "delta_dps": 56}
+      {
+        "name": "Lord Dominik's Regards",
+        "item_id": 3036,
+        "scorer": "carry",
+        "delta_dps": 156
+      },
+      {
+        "name": "Rapid Firecannon",
+        "item_id": 3094,
+        "scorer": "carry",
+        "delta_dps": 102
+      },
+      {
+        "name": "Bloodthirster",
+        "item_id": 3072,
+        "scorer": "carry",
+        "delta_dps": 78
+      },
+      {
+        "name": "Mortal Reminder",
+        "item_id": 3033,
+        "scorer": "carry",
+        "delta_dps": 64
+      },
+      {
+        "name": "Phantom Dancer",
+        "item_id": 3046,
+        "scorer": "carry",
+        "delta_dps": 56
+      }
     ]
   },
   "liveclient": {
+    "game_time_s": 444,
+    "game_time": "7:24",
+    "level": 9,
+    "ability_ranks": null,
+    "gold": 250,
+    "hp": 2450,
+    "hp_max": 2680,
+    "mana": 312,
+    "mana_max": 420,
+    "stats": {
+      "ability_haste": 0,
+      "move_speed": 0,
+      "armor": 0,
+      "magic_resist": 0,
+      "attack_damage": 0,
+      "ability_power": 0,
+      "resource_type": "MANA"
+    },
+    "kda": "1/4/0",
+    "cs": 0,
+    "champion": "Jinx",
+    "players": [
+      {
+        "position": "",
+        "team": "100",
+        "creep_score": 0,
+        "is_active": true
+      },
+      {
+        "position": "",
+        "team": "100",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "200",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "200",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "300",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "300",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "400",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "400",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "500",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "500",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "600",
+        "creep_score": 0,
+        "is_active": false
+      },
+      {
+        "position": "",
+        "team": "600",
+        "creep_score": 0,
+        "is_active": false
+      }
+    ],
+    "kill_participation_pct": "100%",
+    "game_mode": "CHERRY",
+    "owned_items": [
+      "Berserker's Greaves",
+      "Statikk Shiv",
+      "Stormrazor",
+      "Infinity Edge"
+    ],
+    "owned_item_ids": [
+      "3006",
+      "3087",
+      "3095",
+      "3031"
+    ],
+    "ward_cue": {
+      "trinket_ready": false,
+      "trinket_id": null,
+      "control_ward": false,
+      "control_ward_count": 0
+    },
+    "enemy_team": [
+      "Garen",
+      "Lulu",
+      "Yasuo",
+      "Yone",
+      "Mundo",
+      "Soraka",
+      "Zed",
+      "Akali",
+      "Vayne",
+      "Thresh"
+    ],
+    "ally_team": [
+      "Jinx",
+      "Karma"
+    ],
+    "enemy_item_ids": [
+      "6630",
+      "3047",
+      "3071",
+      "3504",
+      "3107",
+      "6673",
+      "3006",
+      "3046",
+      "6673",
+      "3006",
+      "3084",
+      "3047",
+      "3193",
+      "3504",
+      "3107",
+      "6701",
+      "3158",
+      "3142",
+      "6653",
+      "3020",
+      "3124",
+      "3006",
+      "3085",
+      "3190",
+      "3047"
+    ],
+    "ally_item_ids": [
+      "3006",
+      "3087",
+      "3095",
+      "3031",
+      "3504",
+      "3107",
+      "3158"
+    ],
+    "allPlayers": [
+      {
+        "summonerName": "SamplePlayer",
+        "riotIdGameName": "SamplePlayer",
+        "championName": "Jinx",
+        "rawChampionName": "game_character_displayname_Jinx",
+        "team": "100",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 3006,
+            "slot": 0
+          },
+          {
+            "itemID": 3087,
+            "slot": 1
+          },
+          {
+            "itemID": 3095,
+            "slot": 2
+          },
+          {
+            "itemID": 3031,
+            "slot": 3
+          }
+        ],
+        "scores": {
+          "kills": 1,
+          "deaths": 4,
+          "assists": 0
+        }
+      },
+      {
+        "summonerName": "MyDuo",
+        "riotIdGameName": "MyDuo",
+        "championName": "Karma",
+        "rawChampionName": "game_character_displayname_Karma",
+        "team": "100",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 3504,
+            "slot": 0
+          },
+          {
+            "itemID": 3107,
+            "slot": 1
+          },
+          {
+            "itemID": 3158,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 0,
+          "deaths": 4,
+          "assists": 1
+        }
+      },
+      {
+        "summonerName": "FoeOneA",
+        "riotIdGameName": "FoeOneA",
+        "championName": "Garen",
+        "rawChampionName": "game_character_displayname_Garen",
+        "team": "200",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 6630,
+            "slot": 0
+          },
+          {
+            "itemID": 3047,
+            "slot": 1
+          },
+          {
+            "itemID": 3071,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 0,
+          "deaths": 1,
+          "assists": 4
+        }
+      },
+      {
+        "summonerName": "FoeOneB",
+        "riotIdGameName": "FoeOneB",
+        "championName": "Lulu",
+        "rawChampionName": "game_character_displayname_Lulu",
+        "team": "200",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 3504,
+            "slot": 0
+          },
+          {
+            "itemID": 3107,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 4,
+          "deaths": 2,
+          "assists": 0
+        }
+      },
+      {
+        "summonerName": "FoeTwoA",
+        "riotIdGameName": "FoeTwoA",
+        "championName": "Yasuo",
+        "rawChampionName": "game_character_displayname_Yasuo",
+        "team": "300",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 6673,
+            "slot": 0
+          },
+          {
+            "itemID": 3006,
+            "slot": 1
+          },
+          {
+            "itemID": 3046,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 0,
+          "deaths": 3,
+          "assists": 2
+        }
+      },
+      {
+        "summonerName": "FoeTwoB",
+        "riotIdGameName": "FoeTwoB",
+        "championName": "Yone",
+        "rawChampionName": "game_character_displayname_Yone",
+        "team": "300",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 6673,
+            "slot": 0
+          },
+          {
+            "itemID": 3006,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 2,
+          "deaths": 2,
+          "assists": 0
+        }
+      },
+      {
+        "summonerName": "FoeThreeA",
+        "riotIdGameName": "FoeThreeA",
+        "championName": "Mundo",
+        "rawChampionName": "game_character_displayname_DrMundo",
+        "team": "400",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 3084,
+            "slot": 0
+          },
+          {
+            "itemID": 3047,
+            "slot": 1
+          },
+          {
+            "itemID": 3193,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 2,
+          "deaths": 0,
+          "assists": 2
+        }
+      },
+      {
+        "summonerName": "FoeThreeB",
+        "riotIdGameName": "FoeThreeB",
+        "championName": "Soraka",
+        "rawChampionName": "game_character_displayname_Soraka",
+        "team": "400",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 3504,
+            "slot": 0
+          },
+          {
+            "itemID": 3107,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 2,
+          "deaths": 0,
+          "assists": 2
+        }
+      },
+      {
+        "summonerName": "FoeFourA",
+        "riotIdGameName": "FoeFourA",
+        "championName": "Zed",
+        "rawChampionName": "game_character_displayname_Zed",
+        "team": "500",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 6701,
+            "slot": 0
+          },
+          {
+            "itemID": 3158,
+            "slot": 1
+          },
+          {
+            "itemID": 3142,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 3,
+          "deaths": 2,
+          "assists": 0
+        }
+      },
+      {
+        "summonerName": "FoeFourB",
+        "riotIdGameName": "FoeFourB",
+        "championName": "Akali",
+        "rawChampionName": "game_character_displayname_Akali",
+        "team": "500",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 6653,
+            "slot": 0
+          },
+          {
+            "itemID": 3020,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 0,
+          "deaths": 2,
+          "assists": 3
+        }
+      },
+      {
+        "summonerName": "FoeFiveA",
+        "riotIdGameName": "FoeFiveA",
+        "championName": "Vayne",
+        "rawChampionName": "game_character_displayname_Vayne",
+        "team": "600",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 3124,
+            "slot": 0
+          },
+          {
+            "itemID": 3006,
+            "slot": 1
+          },
+          {
+            "itemID": 3085,
+            "slot": 2
+          }
+        ],
+        "scores": {
+          "kills": 5,
+          "deaths": 0,
+          "assists": 1
+        }
+      },
+      {
+        "summonerName": "FoeFiveB",
+        "riotIdGameName": "FoeFiveB",
+        "championName": "Thresh",
+        "rawChampionName": "game_character_displayname_Thresh",
+        "team": "600",
+        "level": 9,
+        "items": [
+          {
+            "itemID": 3190,
+            "slot": 0
+          },
+          {
+            "itemID": 3047,
+            "slot": 1
+          }
+        ],
+        "scores": {
+          "kills": 1,
+          "deaths": 0,
+          "assists": 5
+        }
+      }
+    ],
     "activePlayer": {
       "summonerName": "SamplePlayer",
-      "riotIdGameName": "SamplePlayer",
-      "championStats": {
-        "currentHealth": 2450,
-        "maxHealth": 2680,
-        "resourceValue": 312,
-        "resourceMax": 420
+      "riotIdGameName": "SamplePlayer"
+    },
+    "inhib_events": [],
+    "minion_events": [],
+    "turret_events": [],
+    "objective_events": [],
+    "minion_spawn_events": [],
+    "game_id": "",
+    "sr_items": [
+      {
+        "name": "Berserker's Greaves",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Statikk Shiv",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Stormrazor",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Infinity Edge",
+        "owned": true,
+        "next": false
+      },
+      {
+        "name": "Yun Tal Wildarrows",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Runaan's Hurricane",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Mortal Reminder",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Immortal Shieldbow",
+        "owned": false,
+        "next": true
+      },
+      {
+        "name": "Bloodthirster",
+        "owned": false,
+        "next": true
       }
-    },
-    "gameData": {
-      "gameTime": 444
-    },
-    "allPlayers": [
-      {"summonerName": "SamplePlayer", "championName": "Jinx", "rawChampionName": "Jinx", "team": "100", "items": [{"itemID": 3006, "slot": 0}, {"itemID": 3087, "slot": 1}, {"itemID": 3095, "slot": 2}, {"itemID": 3031, "slot": 3}]},
-      {"summonerName": "MyDuo", "championName": "Karma", "rawChampionName": "Karma", "team": "100", "items": [{"itemID": 3504, "slot": 0}, {"itemID": 3107, "slot": 1}, {"itemID": 3158, "slot": 2}]},
-      {"summonerName": "FoeOneA", "championName": "Garen", "rawChampionName": "Garen", "team": "200", "items": [{"itemID": 6630, "slot": 0}, {"itemID": 3047, "slot": 1}, {"itemID": 3071, "slot": 2}]},
-      {"summonerName": "FoeOneB", "championName": "Lulu", "rawChampionName": "Lulu", "team": "200", "items": [{"itemID": 3504, "slot": 0}, {"itemID": 3107, "slot": 1}]},
-      {"summonerName": "FoeTwoA", "championName": "Yasuo", "rawChampionName": "Yasuo", "team": "300", "items": [{"itemID": 6673, "slot": 0}, {"itemID": 3006, "slot": 1}, {"itemID": 3046, "slot": 2}]},
-      {"summonerName": "FoeTwoB", "championName": "Yone", "rawChampionName": "Yone", "team": "300", "items": [{"itemID": 6673, "slot": 0}, {"itemID": 3006, "slot": 1}]},
-      {"summonerName": "FoeThreeA", "championName": "Mundo", "rawChampionName": "DrMundo", "team": "400", "items": [{"itemID": 3084, "slot": 0}, {"itemID": 3047, "slot": 1}, {"itemID": 3193, "slot": 2}]},
-      {"summonerName": "FoeThreeB", "championName": "Soraka", "rawChampionName": "Soraka", "team": "400", "items": [{"itemID": 3504, "slot": 0}, {"itemID": 3107, "slot": 1}]},
-      {"summonerName": "FoeFourA", "championName": "Zed", "rawChampionName": "Zed", "team": "500", "items": [{"itemID": 6701, "slot": 0}, {"itemID": 3158, "slot": 1}, {"itemID": 3142, "slot": 2}]},
-      {"summonerName": "FoeFourB", "championName": "Akali", "rawChampionName": "Akali", "team": "500", "items": [{"itemID": 6653, "slot": 0}, {"itemID": 3020, "slot": 1}]},
-      {"summonerName": "FoeFiveA", "championName": "Vayne", "rawChampionName": "Vayne", "team": "600", "items": [{"itemID": 3124, "slot": 0}, {"itemID": 3006, "slot": 1}, {"itemID": 3085, "slot": 2}]},
-      {"summonerName": "FoeFiveB", "championName": "Thresh", "rawChampionName": "Thresh", "team": "600", "items": [{"itemID": 3190, "slot": 0}, {"itemID": 3047, "slot": 1}]}
-    ]
+    ],
+    "sr_boots_phase": "ok"
   },
   "summoner_cooldowns": [
-    {"slot": "D", "name": "Flash", "remaining_s": 64, "rdy_at": "08:28", "tag": "ally-jinx"},
-    {"slot": "F", "name": "Heal", "remaining_s": 22, "rdy_at": "07:46", "tag": "ally-jinx"}
+    {
+      "slot": "D",
+      "name": "Flash",
+      "remaining_s": 64,
+      "rdy_at": "08:28",
+      "tag": "ally-jinx"
+    },
+    {
+      "slot": "F",
+      "name": "Heal",
+      "remaining_s": 22,
+      "rdy_at": "07:46",
+      "tag": "ally-jinx"
+    }
   ]
 }
