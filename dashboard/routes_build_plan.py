@@ -17,7 +17,8 @@ HTTP boundary (they POST to core.daemon_slayer_client :8860), so composing them
 introduces no second engine. The factory is swappable (``_seed_fn_factory``)
 so the contract test injects a fake without a live :8860 or a live game.
 
-P1L4 (tests/test_target_state_caller_p1l4.py:178): live target-stats is routed
+P1L4 (``test_live_items_path_only_wired_to_ds_preview`` in
+tests/test_target_state_caller_p1l4.py): live target-stats is routed
 THROUGH the module (the seed envelope's ``target_stats``, computed by the
 ds-preview handler), so THIS file contains no ``compute_target_stats_from_items``
 needle - the guard's expected caller list stays {situational.py,

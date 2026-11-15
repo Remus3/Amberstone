@@ -18,6 +18,10 @@ last one was found by the ratchet itself):
   PREMISE-CHECK line.
 - ops/loop/queue_loop.py cited .github/workflows/ci.yml:38-40; it names the
   concurrency block.
+- dashboard/routes_build_plan.py (added S144-P-987, the last _BASELINE entry that
+  was neither frozen nor a quoted pattern) cited
+  tests/test_target_state_caller_p1l4.py:178; the test it means is at :182 and
+  the cite had drifted, so it names ``test_live_items_path_only_wired_to_ds_preview``.
 
 This pins (a) none of the six cites by line again, (b) each still names its
 replacement, (c) a tree-wide ratchet: any other tracked non-test .py outside
@@ -41,6 +45,7 @@ FIXED = (
     "tools/drift_guard.py",
     "ops/loop/executor.py",
     "ops/loop/queue_loop.py",
+    "dashboard/routes_build_plan.py",
 )
 
 # (module, prose it must still carry)
@@ -54,6 +59,7 @@ NEW_PROSE = (
     ("tools/drift_guard.py", "reported a line of ``docs/OVERLAY_COMPLIANCE_PLAN.md``"),
     ("ops/loop/executor.py", "off the PREMISE-CHECK line of control/directive.md"),
     ("ops/loop/queue_loop.py", "`concurrency:` block of `.github/workflows/ci.yml`"),
+    ("dashboard/routes_build_plan.py", "``test_live_items_path_only_wired_to_ds_preview``"),
 )
 
 # (file the anchor must be IN, anchor text) - the replacement still resolves.
@@ -65,6 +71,7 @@ ANCHORS = (
     ("tools/drift_guard.py", "as of <YYYY-MM-DD>"),
     ("ops/loop/executor.py", "PREMISE-CHECK: [from-digest] LAST AUDIT"),
     (".github/workflows/ci.yml", "cancel-in-progress: true"),
+    ("tests/test_target_state_caller_p1l4.py", "def test_live_items_path_only_wired_to_ds_preview"),
 )
 
 # A file cited by position: "x.py:12", "x.md:12-15", "x.js:7506+", "x.toml:27".
@@ -79,7 +86,6 @@ _BASELINE = {
     "app/_game_lifecycle.py": "frozen",
     "tools/citation_audit.py": "cites are the tool's subject",
     "tools/stop_claim_gate.py": "quotes a cite as the pattern it detects",
-    "dashboard/routes_build_plan.py": "another lane branch changed it",
 }
 
 
