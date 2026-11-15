@@ -5477,19 +5477,120 @@ def _readings(command, extra=False, top=False):
         broken = _brace_broken(text, trusted=top and text == command)
         if broken not in texts:
             texts.append(broken)
+    if not extra:
+        return texts
     mode = _CALL_AMP.get()
-    if not extra or mode is False:
+    if mode is not False:
+        called = [amp for amp in (_call_amp_reading(text) for text in texts)
+                  if amp not in texts]
+        if isinstance(mode, list):
+            if called:
+                mode.append("amp")
+        else:
+            for amp in called:
+                if amp not in texts:
+                    texts.append(amp)
+    return _escape_readings(texts)
+
+
+# S144-Q-288: whether _readings (EXTRA only) adds, after every reading
+# before it, each reading with its bash quote and blank escapes written as
+# quote pairs (_escape_reading). True adds it; False never (the readings
+# before S144-Q-288); while _bypass_targets computes the answer before
+# S144-Q-288 it holds a list instead: no reading is added, and "escape" is
+# appended when one would have been, so the walk with it runs only for a
+# command that has one.
+_BASH_ESCAPES = contextvars.ContextVar("stop_claim_gate_bash_escapes",
+                                       default=True)
+
+
+def _escape_readings(texts):
+    """S144-Q-288: TEXTS (a list _readings built) plus, as _BASH_ESCAPES
+    says, the _escape_reading of each that differs from every text."""
+    mode = _BASH_ESCAPES.get()
+    if mode is False:
         return texts
-    called = [amp for amp in (_call_amp_reading(text) for text in texts)
-              if amp not in texts]
+    escaped = [text for text in (_escape_reading(text) for text in texts)
+               if text not in texts]
     if isinstance(mode, list):
-        if called:
-            mode.append("amp")
+        if escaped and "escape" not in mode:
+            mode.append("escape")
         return texts
-    for amp in called:
-        if amp not in texts:
-            texts.append(amp)
+    for text in escaped:
+        if text not in texts:
+            texts.append(text)
     return texts
+
+
+def _escape_reading(text):
+    """S144-Q-288: TEXT with each bash backslash escape that quotes a quote
+    or a blank written as the quote pair _tokens already reads: outside
+    quotes `\\'` as `"'"`, `\\"` as `'"'` and `\\ ` (or a tab) as `' '`;
+    inside double quotes `\\"` as `"'"'"` (close, a quoted `"`, reopen)
+    and `\\\\` as one backslash, as bash reads them. TEXT itself when it
+    has none, or when its quotes do not close (bash runs nothing then).
+
+    _tokens pairs quote characters only, so in the `'\\''` close-escape-
+    reopen idiom (`bash -c 'bash -c '\\''git -C <rc> commit -n'\\'''`) it
+    paired the `''` after the backslash and read the launcher script as
+    `bash -c \\git`: a nested commit bash runs was never counted (nor
+    `bash -c "bash -c \\"git ...\\""`, nor `bash -c git\\ commit\\ -n`).
+    Any other escape (`\\\\` and `\\$` outside or inside double quotes
+    but the two above, a Windows path's `\\x`, a line continuation) is
+    copied as written, so a command with none of these keeps one reading.
+    A `#` that starts a word outside quotes (_COMMENT_AFTER before it, as
+    _substitution_close_aware reads one) opens a comment, copied to its
+    line end. It is an extra reading (the readings before it are still
+    walked), so its cost is an over-count only: PowerShell reads a
+    backslash literally, yet a PowerShell command so written is read as
+    bash would read it. Reverses if: a transcript shows a PowerShell
+    command counted only through this reading."""
+    out, quote, changed = [], None, False
+    i, size = 0, len(text)
+    while i < size:
+        char = text[i]
+        pair = text[i:i + 2]
+        if quote == "'":
+            quote = None if char == "'" else quote
+            out.append(char)
+            i += 1
+        elif quote == '"':
+            if pair == '\\"':
+                out.append('"\'"\'"')
+                changed = True
+            elif pair == "\\\\":
+                out.append("\\")
+            elif char == "\\":
+                out.append(pair)
+            else:
+                quote = None if char == '"' else quote
+                out.append(char)
+                i += 1
+                continue
+            i += 2
+        elif char == "\\":
+            follow = pair[1:]
+            if follow == "'":
+                out.append('"\'"')
+            elif follow and follow in "\" \t":
+                out.append("'" + follow + "'")
+            else:
+                out.append(pair)
+            changed = changed or (follow != "" and follow in "'\" \t")
+            i += 2
+        elif char == "#" and (i == 0 or text[i - 1] in _COMMENT_AFTER):
+            end = text.find("\n", i)
+            end = size if end < 0 else end
+            out.append(text[i:end])
+            i = end
+        else:
+            if char in "'\"":
+                quote = char
+            out.append(char)
+            i += 1
+    if quote is not None or not changed:
+        return text
+    return "".join(out)
 
 
 # S144-Q-273: whether _readings (EXTRA only) adds, after every reading
@@ -5857,7 +5958,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     ticks = _SPLIT_TICKS.get()
     unescape = _TICK_UNESCAPE.get()
     cap = _NEST_CAP.get()
+    escapes = _BASH_ESCAPES.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           escapes if isinstance(escapes, bool) else "recording",
            cap if isinstance(cap, bool) else "recording",
            unescape if isinstance(unescape, bool) else "recording",
            ticks if isinstance(ticks, bool) else "recording",
@@ -6626,8 +6729,35 @@ def _bypass_targets(command, cwd):
     S144-Q-287 exactly) cannot be placed, so when one was seen, that answer
     holds no None and _has_bypass with it counts COMMAND, a None is
     appended (fail closed): `r=$(x=$(x=$(x=$(x=$(git -C <rc> commit
-    -n)))))`."""
-    return _memo_scope(_bypass_targets_capped, command, cwd)
+    -n)))))`.
+
+    S144-Q-288: one layer further out, the reading of each text with its
+    bash quote and blank escapes written as quote pairs (_escape_reading;
+    _BASH_ESCAPES recording: the answer before S144-Q-288 exactly), then
+    each target the walk with it places that it does not name yet: `bash
+    -c 'bash -c '\\''git -C <rc> commit -n'\\'''`."""
+    return _memo_scope(_bypass_targets_escapes, command, cwd)
+
+
+def _bypass_targets_escapes(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-288 there)."""
+    if _BASH_ESCAPES.get() is not True:
+        return _bypass_targets_capped(command, cwd)
+    seen = []
+    token = _BASH_ESCAPES.set(seen)
+    try:
+        base = _bypass_targets_capped(command, cwd)
+    finally:
+        _BASH_ESCAPES.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_capped(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_capped(command, cwd):
