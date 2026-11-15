@@ -44,11 +44,14 @@ NOW_AT_RC = [
     "while (git -C ../rc push --no-verify) { git status }",
 ]
 # The new walk reads only the body; a later command is not read into it.
+# S144-Q-279 (a multiplicity only): a plain glued uncut body is read split
+# at its close, so the own words are not read a second time through it
+# (the first two were ["other", "other"]; ORDERED below lost one too).
 NOT_AT_RC = [
     ("r=$(git -C ../rc status) git -C ../other push --no-verify",
-     ["other", "other"]),
+     ["other"]),
     ("r=$(git -C ../rc log --oneline) git -C ../other push --no-verify",
-     ["other", "other"]),
+     ["other"]),
     # S144-Q-271: the flag is only in the body, so the own-words target at
     # the caller is dropped (it was ["caller", "other"]).
     ("r=$(git -C ../other push --no-verify) git status", ["other"]),
@@ -73,10 +76,10 @@ UNCHANGED = [
 ORDERED = [
     ("r=$(git -C ../rc commit -n) git -C ../other push --no-verify;"
      " r=$(git -C ../other push --no-verify)",
-     ["other", "caller", "other", "other", "rc"]),
+     ["other", "caller", "other", "rc"]),
     ("r=$(git -C ../other commit -n) git status --no-verify;"
      " r=$(git -C ../rc push --no-verify)",
-     ["caller", "caller", "caller", "rc", "other"]),
+     ["caller", "caller", "rc", "other"]),
 ]
 # S144-Q-271 (ruling B, an over-count removal): each shape below has its
 # flag only in a body its own git word follows, so the own-words target

@@ -10,13 +10,16 @@ Measured (2026-11-14, 2227 command strings from tests/test_stop_claim_
 gate*.py): replacing the uncut body by the cut everywhere moves 25
 answers; 22 change only a multiplicity or an order, 1 adds a target, and
 2 lose their fail-closed [None] answer (_bypass_hits_rc True -> False, a
-miss). So it stays: it keeps those answers fail closed. Its cost is an
-over-count, pinned below as a strict xfail and filed as S144-Q-279: the
-outer statement's words are glued onto the body's last command.
+miss). So it stays: it keeps those answers fail closed. Its cost was an
+over-count, filed as S144-Q-279: the outer statement's words are glued
+onto the body's last command. S144-Q-279 removed it for a plain glued
+body (_glue_split, tests/test_stop_claim_gate_glued_outer_words_
+s144q279.py) without dropping the uncut body: the answer before it is
+kept whenever it holds None, so both FAIL_CLOSED answers below stand.
 
 Reverses if: test_dropping_the_uncut_body_loses_a_fail_closed_answer
 fails (the cut walk alone keeps the answer fail closed); then the uncut
-body may be dropped and the S144-Q-279 xfails re-measured.
+body may be dropped and the S144-Q-279 pins re-measured.
 """
 from __future__ import annotations
 
@@ -36,6 +39,8 @@ FAIL_CLOSED = [
 ]
 # bash runs the commit WITHOUT -n here: the -n is an argument of the outer
 # command (`true -n`, or a command named `-n`), which runs after it.
+# Counted at RC before S144-Q-279; the first two not since, the `$F` one
+# still (an outer variable is not split: S144-Q-299).
 GLUED_OVER_COUNT = [
     "r=$(git -C ../rc commit -m x) -n",
     "r=$(git -C ../rc commit -m x) true -n",
@@ -118,17 +123,29 @@ def test_dropping_the_uncut_body_loses_a_fail_closed_answer(
 @pytest.mark.parametrize("shape", GLUED_OVER_COUNT)
 def test_the_glued_over_count_is_the_uncut_body(shape, tmp_path,
                                                  monkeypatch):
-    """The over-count comes from the uncut body alone: with only the cut
-    body the commit is not counted."""
+    """The over-count came from the uncut body alone: in the walk before
+    S144-Q-279 (its glue layer off) the commit is counted, and with only
+    the cut body it is not."""
     caller, rc_common = _repos(tmp_path)
+    monkeypatch.setattr(gate, "_bypass_targets_glue",
+                        gate._bypass_targets_escapes)
     assert _fresh(gate._bypass_hits_rc, shape, caller, rc_common) is True
     monkeypatch.setattr(gate, "_assignment_commands", _cut_only)
     assert _fresh(gate._bypass_hits_rc, shape, caller, rc_common) is False
 
 
-@pytest.mark.xfail(strict=True, reason="S144-Q-279: the uncut body glues "
-                   "the outer words onto the body's last command")
-@pytest.mark.parametrize("shape", GLUED_OVER_COUNT)
+@pytest.mark.parametrize("shape", GLUED_OVER_COUNT[:2])
 def test_outer_words_are_not_read_as_the_body_command(shape, tmp_path):
+    """S144-Q-279 (was a strict xfail): the outer words are no longer
+    glued onto the body's last command."""
+    caller, rc_common = _repos(tmp_path)
+    assert _fresh(gate._bypass_hits_rc, shape, caller, rc_common) is False
+
+
+@pytest.mark.xfail(strict=True, reason="S144-Q-299: an outer `$F` is not "
+                   "split (its value is not known from the text), so the "
+                   "glued reading still counts it")
+@pytest.mark.parametrize("shape", GLUED_OVER_COUNT[2:])
+def test_an_outer_variable_is_not_read_as_the_body_command(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
     assert _fresh(gate._bypass_hits_rc, shape, caller, rc_common) is False

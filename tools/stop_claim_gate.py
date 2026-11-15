@@ -4270,6 +4270,89 @@ def _assignment_cut_commands(statement):
     return cuts
 
 
+# S144-Q-279 (ruling B, an over-count removal): whether _statement_bodies
+# reads a plain glued uncut body (_glue_split) with a statement break at
+# its close. False (the default, and every read outside _bypass_targets,
+# so _has_bypass alone is unchanged) never; True does; while
+# _bypass_targets_glue computes the answer before S144-Q-279 it holds a
+# list instead: no body is split, and "glue" is appended for each
+# statement that has one, so the walk with the split runs only for a
+# command that has one.
+_GLUE_SPLIT = contextvars.ContextVar("stop_claim_gate_glue_split",
+                                     default=False)
+# S144-Q-279: a byte that makes a glued value not plain: a quote, an escape
+# (a backslash; a backtick is checked apart), a comment, a redirection or
+# heredoc, a brace (`${F}`, a PowerShell block), or a control byte. The
+# outer words may not hold a `$` either (_glue_split): a variable's value
+# is not known from the text (an exported one, a prefix assignment or a
+# conditional one).
+_GLUE_UNPLAIN = re.compile(r"[^\x20-\x7e]|[\"'\\#<>{}]")
+# S144-Q-279: an outer word that could glue a flag onto the body's last
+# command: one that starts with `-` (`-n`, glued `)-n` too).
+_GLUE_FLAG_WORD = re.compile(r"(?:^|\s)-")
+
+
+@_lexical_memo
+def _glue_split(statement, body):
+    """S144-Q-279: BODY, an uncut assignment body of STATEMENT (raw text)
+    that holds outer words past the substitution's close, with that close
+    written as ` ; ` (a statement break), or None when BODY is not a PLAIN
+    glued one.
+
+    BODY reads as one command, so the outer words are glued onto its last
+    command (`r=$(git -C <rc> commit -m x) -n` reads `git -C <rc> commit
+    -m x) -n`). No shell gives them to it (measured: bash runs the body
+    with its own words, then the outer words as a command of their own;
+    Windows PowerShell 5.1 and PowerShell 7 never run `r=$(...)` and refuse
+    `$r = $(...) -n` at parse time). The split ends the body's last command
+    at the close and reads the outer words as the command bash runs them
+    as (`r=$(x) git -C <rc> commit -n` still reads the outer commit), and
+    keeps every other word. Plain, so the close the scan finds is the
+    shell's: the value opens with `$(` / `(` / `@(` and holds no other
+    paren, or is a backtick pair with no paren and no third backtick, and
+    holds nothing _GLUE_UNPLAIN names; and the outer words hold no `$` and
+    one could glue a flag (_GLUE_FLAG_WORD). Anything else (ambiguous) is
+    not split, so it stays
+    counted (fail closed): `F=-n; r=$(git -C <rc> commit -m x) $F` among
+    them, since F may hold anything when the command runs."""
+    for braces in (False, True):
+        if _assignment_command(statement, braces) != body:
+            continue
+        found = _assignment_value(statement, braces)
+        value, powershell = found
+        cut = _cut_substitution(value, powershell)
+        if not cut or not body.startswith(cut) or len(body) <= len(cut):
+            continue
+        close, tail = body[len(cut)], body[len(cut) + 1:]
+        if (_GLUE_UNPLAIN.search(value) or "$" in tail
+                or not _GLUE_FLAG_WORD.search(tail)):
+            continue
+        if close == "`":
+            plain = value.count("`") == 2 and not set(value) & set("()")
+        else:
+            plain = (close == ")" and "`" not in value
+                     and value.count("(") == 1 and value.count(")") == 1)
+        if plain:
+            return cut + " ; " + tail
+    return None
+
+
+def _glued_bodies(statement, bodies):
+    """S144-Q-279: BODIES (STATEMENT's _assignment_commands) as
+    _GLUE_SPLIT says: as they are (False, or a list, which records "glue"
+    when one is a plain glued body), or each plain glued one split
+    (True)."""
+    mode = _GLUE_SPLIT.get()
+    if mode is False:
+        return bodies
+    split = [_glue_split(statement, body) for body in bodies]
+    if isinstance(mode, list):
+        if any(split):
+            mode.append("glue")
+        return bodies
+    return [new or body for new, body in zip(split, bodies, strict=True)]
+
+
 # S144-Q-270: whether _statement_bodies (with the cut bodies) and
 # _hit_bodies add the bodies of a bash statement's LATER prefix
 # assignments (_later_assignment_commands). True adds them; False never
@@ -6099,7 +6182,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     unescape = _TICK_UNESCAPE.get()
     cap = _NEST_CAP.get()
     escapes = _BASH_ESCAPES.get()
+    glue = _GLUE_SPLIT.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           glue if isinstance(glue, bool) else "recording",
            escapes if isinstance(escapes, bool) else "recording",
            cap if isinstance(cap, bool) else "recording",
            unescape if isinstance(unescape, bool) else "recording",
@@ -6492,12 +6577,14 @@ def _statement_bodies(statement):
     whole split substitution, but the PowerShell `$r = (echo a; ...) + 1`
     twin still needs the uncut body). Its cost
     is an over-count: the outer words are glued onto the body's last
-    command (`r=$(git -C <rc> commit -m x) true -n` counts at RC; filed
-    S144-Q-279) and the walks after the base read it again (a duplicate
+    command (`r=$(git -C <rc> commit -m x) true -n` counted at RC; removed
+    by S144-Q-279 for a plain glued body, below) and the walks after the base read it again (a duplicate
     target only; _bypass_hits_rc reads any()). Reverses if: the cut walk
     alone keeps those answers fail closed (tests/test_stop_claim_gate_
-    uncut_body_kept_s144q278.py)."""
-    bodies = _assignment_commands(statement)
+    uncut_body_kept_s144q278.py). S144-Q-279: a plain glued uncut body is
+    read split at its close while _GLUE_SPLIT is True (_glued_bodies), so
+    the outer words no longer glue onto its last command."""
+    bodies = _glued_bodies(statement, _assignment_commands(statement))
     subs, pipes = _ps_condition_scan(statement)
     cuts = (_assignment_cut_commands(statement) + _later_bodies(statement)
             if _CUT_BODIES.get() else [])
@@ -7085,8 +7172,39 @@ def _bypass_targets(command, cwd):
     S144-Q-284: before every layer, COMMAND is read with its `#` comments
     removed (_comment_free), as _has_bypass reads it, so a git word only a
     comment names is placed nowhere (`echo a # git -C <rc> commit -n` ->
-    []); a command without one keeps its answer exactly."""
-    return _memo_scope(_bypass_targets_escapes, _comment_free(command), cwd)
+    []); a command without one keeps its answer exactly.
+
+    S144-Q-279 (ruling B, an over-count removal): outermost, see
+    _bypass_targets_glue."""
+    return _memo_scope(_bypass_targets_glue, _comment_free(command), cwd)
+
+
+def _bypass_targets_glue(command, cwd):
+    """_bypass_targets inside its memo scope. S144-Q-279: the answer
+    without the glue split (_GLUE_SPLIT recording: the answer before
+    S144-Q-279 exactly) is computed first and returned as it is when it
+    holds None (fail closed first: both S144-Q-278 FAIL_CLOSED answers)
+    or no plain glued body was seen (_glued_bodies). Otherwise the answer
+    is the walk with every plain glued body split at its close
+    (_glue_split), which REPLACES it: the only count it can drop is an
+    outer word glued as an argument onto a body's last command, which no
+    shell gives it (`r=$(git -C <rc> commit -m x) -n` -> []). A nested
+    call (a split already on or recording) is the walk as it is."""
+    if _GLUE_SPLIT.get() is not False:
+        return _bypass_targets_escapes(command, cwd)
+    seen = []
+    token = _GLUE_SPLIT.set(seen)
+    try:
+        base = _bypass_targets_escapes(command, cwd)
+    finally:
+        _GLUE_SPLIT.reset(token)
+    if not seen or None in base:
+        return base
+    token = _GLUE_SPLIT.set(True)
+    try:
+        return _bypass_targets_escapes(command, cwd)
+    finally:
+        _GLUE_SPLIT.reset(token)
 
 
 def _bypass_targets_escapes(command, cwd):

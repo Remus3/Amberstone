@@ -77,14 +77,18 @@ BODY_AT_RC = [
      ["rc"]),
 ]
 # Unchanged answers (measured on the base): the own words carry a flag or
-# can, or the body places nothing.
+# can, or the body places nothing. S144-Q-279 (a multiplicity only): a
+# plain glued uncut body is read split at its close, so the own words are
+# no longer read a second time through it (["rc", "rc", ...] -> ["rc",
+# ...]; not for `$(echo -n)`, whose second paren is not plain, nor for an
+# outer `$F`, whose value is not known from the text).
 KEPT = [
     ("r=$(git -C ../other push --no-verify) git -C ../rc commit -n",
-     ["rc", "rc", "other"]),
+     ["rc", "other"]),
     ("r=$(git -C ../other push --no-verify) git -C ../rc commit --no-verify",
-     ["rc", "rc", "other"]),
+     ["rc", "other"]),
     ("r=$(git -C ../other push --no-verify) git -C ../rc -c"
-     " core.hooksPath=/dev/null commit", ["rc", "rc", "other"]),
+     " core.hooksPath=/dev/null commit", ["rc", "other"]),
     ('r=$(git -C ../other push --no-verify) git -C ../rc commit -m'
      ' "--no-verify"', ["rc", "other"]),
     ("r=$(git -C ../other push --no-verify) git -C ../rc commit $F",
@@ -101,9 +105,9 @@ KEPT = [
      [None]),
     ("r=$(echo --no-verify) git -C ../rc commit", ["rc"]),
     ("r=$(git -C ../other status) git -C ../rc push --no-verify",
-     ["rc", "rc"]),
+     ["rc"]),
     ("r=$(git -C ../other push --no-verify) git -C ../rc commit -n;"
-     " git -C ../rc status", ["rc", "rc", "other"]),
+     " git -C ../rc status", ["rc", "other"]),
     ("git -C ../rc push --no-verify", ["rc"]),
     # Verifier round 1: own words the gate does not read as a bypass on
     # their own, but git or the shell can (an abbreviated long flag, an
@@ -120,9 +124,9 @@ KEPT = [
     ("r=$(git -C ../other push --no-verify) git -C ../rc -c alias.c=commit"
      " c -n", ["rc", "other"]),
     ("r=$(git -C ../other push --no-verify) git -C ../rc commit -an",
-     ["rc", "rc", "other"]),
+     ["rc", "other"]),
     ("r=$(git -C ../other push --no-verify) git -C ../rc commit -nm x",
-     ["rc", "rc", "other"]),
+     ["rc", "other"]),
     ("r=$(git -C ../other push --no-verify) git -C ../rc commit @a",
      ["rc", "other"]),
     ("r=$(git -C ../other push --no-verify) git -C ../rc ci",

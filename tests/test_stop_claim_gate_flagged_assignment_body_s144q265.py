@@ -57,8 +57,10 @@ NOW_AT_RC = [
 # A statement after the substitution is NOT read into the body: the
 # substitution here bypasses nothing, the bypass is at ../other.
 NOT_AT_RC = [
+    # S144-Q-279 (a multiplicity only; was ["other", "other"]): the plain
+    # glued uncut body is read split at its close.
     ("r=$(git -C ../rc status) git -C ../other push --no-verify",
-     ["other", "other"]),
+     ["other"]),
     ("r=$(git -C ../other push --no-verify) true", ["caller", "other"]),
     ("r=$(git -C ../other push --no-verify)", ["caller", "other"]),
     ("r=$(git -C ../rc log --oneline) true; git -C ../other push --no-verify",
@@ -252,9 +254,11 @@ def test_the_hit_walk_runs_only_when_a_hit_body_is_seen(tmp_path, monkeypatch):
         # A fail-closed base answer is final.
         ("$r = git -C ../rc commit --no-verify", [(False, False)]),
         # Own words name a git word: no "own" hit body is walked; it lies
-        # after the body, so S144-Q-268's fourth walk runs.
+        # after the body, so S144-Q-268's fourth walk runs. S144-Q-279: a
+        # plain glued uncut body, so the same walks run again with it
+        # split (the outermost layer, _bypass_targets_glue).
         ("r=$(git -C ../rc status) git -C ../other push --no-verify",
-         [(False, False), (True, False), (True, True)]),
+         [(False, False), (True, False), (True, True)] * 2),
         # Own words name a git word inside the body: nothing more is walked.
         ("$r = git -C ../rc commit -n", [(False, False)]),
     ]

@@ -31,6 +31,7 @@ MEMOIZED = (
     "_assignment_cut_commands",
     "_assignment_value",
     "_env_split_bypass",
+    "_glue_split",
     "_head_name",
     "_later_assignment_commands",
     "_launcher_scripts",
