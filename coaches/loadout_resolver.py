@@ -45,6 +45,8 @@ _DDRAGON_CHAMPS = _ROOT / "data" / "meta" / "ddragon_champions.json"
 
 _loadouts_cache: dict | None = None
 _items_by_name_cache: dict[str, str] | None = None
+# norm name -> [(id, frozenset of map ids where DDragon maps[<map>] is true)]
+_item_ids_by_name_cache: dict[str, list[tuple[str, frozenset[str]]]] | None = None
 _champ_id_by_name_cache: dict[str, int] | None = None
 _champ_range_by_name_cache: dict[str, float] | None = None
 
@@ -60,6 +62,13 @@ _RANGED_ONLY_ITEM_IDS: frozenset[str] = frozenset({
     "3085",     # Runaan's Hurricane - canonical (SR / ARAM / Brawl)
     "223085",   # Runaan's Hurricane - Arena-mirror alias (map 30)
 })
+
+# Variant mode key -> DDragon map id (the agents/daemon_slayer/rank.py
+# MODE_MAP_ID values, local copy for the same independence reason as above).
+# A base item and its mode mirrors share one display name (Trinity Force is
+# 3078 on maps 11 / 12 and 223078 on map 30) and only the id carries legality
+# (LEDGER item-951), so a name resolves to an id per mode. S144-U-585.
+_MODE_MAP_ID: dict[str, str] = {"sr": "11", "aram": "12", "arena": "30"}
 
 
 def _norm(name: str) -> str:
@@ -108,6 +117,48 @@ def _load_items_by_name() -> dict[str, str]:
         return out
     _items_by_name_cache = out
     return out
+
+
+def _load_item_ids_by_name() -> dict[str, list[tuple[str, frozenset[str]]]]:
+    """Map each norm name to every DDragon id carrying it, with its legal maps.
+
+    Same file and same no-poison-on-failure rule as _load_items_by_name.
+    """
+    global _item_ids_by_name_cache
+    if _item_ids_by_name_cache is not None:
+        return _item_ids_by_name_cache
+    out: dict[str, list[tuple[str, frozenset[str]]]] = {}
+    try:
+        d = json.loads(_DDRAGON_ITEMS.read_text(encoding="utf-8"))
+        for item_id, info in (d.get("data") or {}).items():
+            nm = info.get("name") or ""
+            if not nm:
+                continue
+            maps = info.get("maps") or {}
+            legal = frozenset(str(k) for k, v in maps.items() if v is True)
+            out.setdefault(_norm(nm), []).append((str(item_id), legal))
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("ddragon items (by map) load failed: %s", exc)
+        return out
+    _item_ids_by_name_cache = out
+    return out
+
+
+def _pick_id_for_mode(norm_name: str, blind_id: str, mode_key: str) -> str:
+    """Pick the id a resolved item name takes in a mode.
+
+    An id legal on the mode's map, shortest first (the DS keep-shortest-id
+    canonical), else the mode-blind id, so a build never loses a slot. A mode
+    with no map id (tft, empty) keeps the blind id.
+    """
+    map_id = _MODE_MAP_ID.get(mode_key or "")
+    if not map_id:
+        return blind_id
+    legal = [i for i, maps in _load_item_ids_by_name().get(norm_name, []) if map_id in maps]
+    if not legal:
+        return blind_id
+    legal.sort(key=lambda i: (len(i), i))
+    return legal[0]
 
 
 def _load_champ_id_by_name() -> dict[str, int]:
@@ -307,7 +358,7 @@ def list_variants(champion: str, mode: str) -> list[dict]:
                 "key":        p.get("key") or "",
                 "label":      p.get("label") or "Variant",
                 "items":      p_items,
-                "item_ids":   _resolve_item_ids(p_items),
+                "item_ids":   _resolve_item_ids(p_items, mode_key),
                 "keystone":   p_runes.get("keystone") or runes.get("keystone") or "",
                 "primary":    p_runes.get("primary") or runes.get("primary") or "",
                 "secondary":  p_runes.get("secondary") or runes.get("secondary") or "",
@@ -324,7 +375,7 @@ def list_variants(champion: str, mode: str) -> list[dict]:
             "secondary":   runes.get("secondary") or runes.get("secondary_tree") or "",
             "summoners":   [d_id, f_id],
             "item_names":  items,
-            "item_ids":    _resolve_item_ids(items),
+            "item_ids":    _resolve_item_ids(items, mode_key),
             "build_paths": build_paths_out,
             "_collapsed":  bool(v.get("_collapsed")),
             # The keystone the auto-writer applies (display-match source).
@@ -473,7 +524,7 @@ def resolve(champion: str, variant: str, mode: str) -> dict:
             }
 
     # Items ----------------------------------------------------------------
-    item_ids = _resolve_item_ids(out["raw_items"])
+    item_ids = _resolve_item_ids(out["raw_items"], mode_key)
     if item_ids:
         champ_id = _load_champ_id_by_name().get(champion, 0)
         out["item_cmd"] = {
@@ -501,10 +552,13 @@ def resolve(champion: str, variant: str, mode: str) -> dict:
     return out
 
 
-def _resolve_item_ids(names: list[str]) -> list[str]:
+def _resolve_item_ids(names: list[str], mode_key: str = "") -> list[str]:
     """Resolve display names to ddragon item IDs. Drops names that miss
     after both exact-fuzzy AND substring fallback (handles abbreviations
-    like 'Deathcap' -> 'Rabadon's Deathcap' that LLMs sometimes produce)."""
+    like 'Deathcap' -> 'Rabadon's Deathcap' that LLMs sometimes produce).
+
+    With a ``mode_key`` (sr / aram / arena) each name resolves to an id legal
+    on that mode's map when one carries the name (_pick_id_for_mode)."""
     by_name = _load_items_by_name()
     # Build inverted lookup: list of (norm_name, id) tuples for substring search
     norm_pairs = [(n, i) for n, i in by_name.items()]
@@ -512,15 +566,16 @@ def _resolve_item_ids(names: list[str]) -> list[str]:
     for nm in names or []:
         n = _norm(nm)
         rid = by_name.get(n)
+        hit = n
         if not rid and len(n) >= 5:
             # Substring fallback - find a ddragon name that CONTAINS this token.
             # Bias toward shortest match (most specific).
-            candidates = [(len(full), iid) for full, iid in norm_pairs if n in full]
+            candidates = [(len(full), iid, full) for full, iid in norm_pairs if n in full]
             if candidates:
                 candidates.sort()
-                rid = candidates[0][1]
+                rid, hit = candidates[0][1], candidates[0][2]
         if rid:
-            out.append(rid)
+            out.append(_pick_id_for_mode(hit, rid, mode_key))
         else:
             _log.debug("loadout: item resolve miss: %s", nm)
     return out
