@@ -2725,7 +2725,8 @@ def _expand(text, variables):
         name = match.group(1) or match.group(2)
         if name is None:
             return match.group(0)
-        return variables.get(name.lower(), _UNSET)
+        # S144-Q-327: read through a `declare -n` reference (_nameref).
+        return _nameref_get(variables, name.lower())
     return _VAR_REF.sub(sub, text)
 
 
@@ -2828,8 +2829,12 @@ def _assigned(statement, variables):
         # S144-Q-315: a bash declaration builtin (`declare C=...`).
         return _declare_assigned(statement, variables)
     for pair in pairs:
-        variables[pair.group(1).lower()] = _expand(pair.group(2), variables)
-        _held_kind(variables, pair.group(1).lower(), powershell=False)
+        # S144-Q-327: an assignment through a reference sets its target.
+        name = _nameref(variables, pair.group(1).lower())
+        if name is None:
+            continue
+        variables[name] = _expand(pair.group(2), variables)
+        _held_kind(variables, name, powershell=False)
     return True
 
 
@@ -2907,8 +2912,13 @@ def _assigned_append(statement, words, variables):
         if mode is not False:
             mode.append("append")
         return False
-    for name, value, append, powershell in found:
+    for written, value, append, powershell in found:
         held = _expand(value, variables)
+        # S144-Q-327: a bash append through a reference adds to its
+        # target (PowerShell has no reference).
+        name = written if powershell else _nameref(variables, written)
+        if name is None:
+            continue
         variables[name] = (variables.get(name, "") + held) if append else held
         _held_kind(variables, name, powershell=powershell)
     return True
@@ -3182,6 +3192,71 @@ _DECLARE_OPTIONS = {"declare": frozenset("aAfFgiIlnrtuxp"),
 _DECLARE_ASSIGN_HINT = re.compile(
     r"(?<![\w-])(?:declare|typeset|readonly|export)(?![\w-])")
 _SH_NAME = re.compile(r"[A-Za-z_]\w*")
+# S144-Q-327: whether a `declare -n D=C` reference is read at USE (True:
+# recorded in the walk's variables under _NAMEREF, every read and bash
+# write resolved through it, _nameref), so a target set after the
+# declaration is the one bash runs (`declare -n D=C; C='git -C <rc>
+# commit -n'; $D`). False reads it at the declaration (the walk before
+# S144-Q-327, _declare_value); while _bypass_targets computes the answer
+# before S144-Q-327 it holds a list instead: no reference is recorded,
+# and "nameref" is appended where one would have been. A live read can
+# REPLACE a counted value (`C=<git>; declare -n D=C; C=true; $D`), so
+# both readers keep the walk without it, as for S144-Q-315.
+_NAMEREF_LIVE = contextvars.ContextVar("stop_claim_gate_nameref_live",
+                                       default=True)
+# S144-Q-327: the references, kept in VARIABLES under a key no `$NAME`
+# can spell (as _PS_HELD): a sorted tuple of (name, target) pairs, so a
+# _seed stays hashable and a dict(variables) copy shares nothing mutable.
+_NAMEREF = "\x00nameref\x00"
+# S144-Q-327: the longest chain followed; a longer one reads as circular.
+_NAMEREF_DEPTH = 16
+# S144-Q-327: only declare / typeset take `-n` as a reference
+# (`export -n` unexports; readonly takes no `n`).
+_NAMEREF_HINT = re.compile(r"(?<![\w-])(?:declare|typeset)(?![\w-])")
+
+
+def _nameref(variables, name):
+    """S144-Q-327: the name bash reads or sets for NAME (lower-cased)
+    through the references VARIABLES holds (_NAMEREF), followed to the
+    end of the chain; NAME itself when it is none, None for a circular
+    chain or one longer than _NAMEREF_DEPTH (bash: `warning: A: circular
+    name reference`, nothing read). Pure."""
+    refs = variables.get(_NAMEREF)
+    if not refs:
+        return name
+    refs = dict(refs)
+    seen = {name}
+    while name in refs:
+        name = refs[name]
+        if name in seen or len(seen) > _NAMEREF_DEPTH:
+            return None
+        seen.add(name)
+    return name
+
+
+def _nameref_get(variables, name, default=_UNSET):
+    """S144-Q-327: the value NAME (lower-cased) reads in VARIABLES through
+    its references (_nameref), DEFAULT when unset or circular."""
+    target = _nameref(variables, name)
+    if target is None:
+        return default
+    return variables.get(target, default)
+
+
+def _nameref_set(variables, name, target):
+    """S144-Q-327: record NAME as a reference to TARGET (both lower-cased),
+    or drop NAME's reference when TARGET is None. A self reference is
+    refused and the old one kept (bash: `nameref variable self references
+    not allowed`); one closing a circle is recorded (bash warns; reads of
+    it find nothing)."""
+    if target == name:
+        return
+    refs = dict(variables.get(_NAMEREF, ()))
+    if target is None:
+        refs.pop(name, None)
+    else:
+        refs[name] = target
+    variables[_NAMEREF] = tuple(sorted(refs.items()))
 
 
 def _declare_reads(statement):
@@ -3362,10 +3437,27 @@ def _declare_assigned(statement, variables):
         mode.append("declare")
         return False
     attributes, found, whole = read
-    for name, value, append in found:
+    live = _NAMEREF_LIVE.get()
+    for written, value, append in found:
+        # S144-Q-327: a value declared through a reference sets its
+        # target (`declare -n D=C; declare D=x` sets C); `-n` sets the
+        # name itself (`declare -n D=E` re-points D).
+        name = (written if "n" in attributes
+                else _nameref(variables, written))
+        if name is None:
+            continue
         held = _declare_value(value, append, attributes, name, variables)
         if held is None:
             continue
+        if "n" in attributes and live is True:
+            # S144-Q-327: a reference, read at use (_nameref); a
+            # substituted target drops it (nothing known to read). A self
+            # reference is refused there; the value written below is
+            # then NAME's own, unchanged.
+            _nameref_set(variables, name,
+                         None if value is None else value.lower())
+        elif "n" in attributes and live is not False:
+            live.append("nameref")
         variables[name] = held
         _held_kind(variables, name, powershell=False)
     return whole
@@ -3410,7 +3502,8 @@ def _held_text(statement, variables):
         name = match.group(1) or match.group(2)
         if name is None:
             return match.group(0)
-        value = variables.get(name.lower(), _UNSET)
+        # S144-Q-327: read through a `declare -n` reference (_nameref).
+        value = _nameref_get(variables, name.lower())
         if name.lower() in powershell and _HELD_SPLIT.search(value):
             # Quoted so _tokens keeps it one word; a value with no space or
             # quote is one word as it is (also inside "..." in PowerShell).
@@ -7068,6 +7161,24 @@ def _has_bypass_unkeyed(command, extra, expand, late):
             _DECLARE_ASSIGN.reset(token)
         if found:
             return True
+    return _has_bypass_declared(command, extra, expand, late)
+
+
+def _has_bypass_declared(command, extra, expand, late):
+    """_has_bypass_unkeyed's walk with the _DECLARE_ASSIGN reading on.
+    S144-Q-327: a COMMAND that may hold a declare / typeset reference
+    (_NAMEREF_HINT) and an `=` is first walked with _NAMEREF_LIVE False
+    (the answer before S144-Q-327 exactly), and only when that does not
+    count it, again with it on, so it only adds."""
+    if (_NAMEREF_LIVE.get() is True and _DECLARE_ASSIGN.get() is True
+            and "=" in command and _NAMEREF_HINT.search(command)):
+        token = _NAMEREF_LIVE.set(False)
+        try:
+            found = _has_bypass_undeclared(command, extra, expand, late)
+        finally:
+            _NAMEREF_LIVE.reset(token)
+        if found:
+            return True
     return _has_bypass_undeclared(command, extra, expand, late)
 
 
@@ -7208,6 +7319,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     keyword_assign = _KEYWORD_ASSIGN.get()
     # S144-Q-315: likewise.
     declare_assign = _DECLARE_ASSIGN.get()
+    # S144-Q-327: likewise.
+    nameref_live = _NAMEREF_LIVE.get()
     # S144-Q-316: likewise.
     ps_spaced = _PS_SPACED_ASSIGN.get()
     # S144-Q-318: likewise.
@@ -7252,6 +7365,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            else "recording",
            declare_assign if isinstance(declare_assign, bool)
            else "recording",
+           nameref_live if isinstance(nameref_live, bool) else "recording",
            ps_spaced if isinstance(ps_spaced, bool) else "recording",
            func_assign if isinstance(func_assign, bool) else "recording",
            unset_drop if isinstance(unset_drop, bool) else "recording",
@@ -9305,6 +9419,13 @@ def _bypass_targets(command, cwd):
     then each target the walk with it places that it does not name yet:
     `declare C='git -C <rc> commit -n'; $C` -> [<rc>].
 
+    S144-Q-327: one layer inside that, a `declare -n` / `typeset -n`
+    reference is read at use, its target set later included, and a bash
+    assignment through it sets its target (_NAMEREF_LIVE recording: the
+    answer before S144-Q-327 exactly, read at the declaration), then each
+    target the walk with it places that it does not name yet: `declare -n
+    D=C; C='git -C <rc> commit -n'; $D` -> [<rc>].
+
     S144-Q-316: one layer inside that, a PowerShell assignment whose
     operator is glued to one side only (`$F= '-n'`, `$F ='-n'`, `$F
     +='n'`) records its value as its spaced twin does (_PS_SPACED_ASSIGN
@@ -9507,7 +9628,53 @@ def _bypass_targets_declare_assign(command, cwd):
     # The walk with the reading ALONE must count COMMAND (as for
     # S144-Q-317): a declared value that only drops a count (`C=<git>;
     # declare C=true; $C`) would otherwise read as a counted command the
-    # walk places nowhere ([None]).
+    # walk places nowhere ([None]). S144-Q-327: each reading of a
+    # reference gated on its own walk: the declaration-time one (the
+    # answer before S144-Q-327 exactly) gives the answer of
+    # _bypass_targets_nameref, which keeps it as its prefix; when only
+    # the live one counts COMMAND, that walk's targets alone (the
+    # declaration-time walk's own fail-closed None would otherwise be
+    # appended for a command it never counted).
+    live = (_NAMEREF_LIVE.get() is True
+            and _NAMEREF_HINT.search(command) is not None)
+    token = _NAMEREF_LIVE.set(False) if live else None
+    try:
+        counted = _has_bypass_undeclared(command, True, True, True)
+    finally:
+        if token is not None:
+            _NAMEREF_LIVE.reset(token)
+    if counted:
+        targets = _bypass_targets_nameref(command, cwd)
+    elif live and _has_bypass_undeclared(command, True, True, True):
+        targets = _bypass_targets_ps_spaced(command, cwd)
+    else:
+        return base
+    answer = list(base)
+    for target in targets:
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _bypass_targets_nameref(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-327 there)."""
+    if (_NAMEREF_LIVE.get() is not True or _DECLARE_ASSIGN.get() is not True
+            or "=" not in command or not _NAMEREF_HINT.search(command)):
+        return _bypass_targets_ps_spaced(command, cwd)
+    seen = []
+    token = _NAMEREF_LIVE.set(seen)
+    try:
+        base = _bypass_targets_ps_spaced(command, cwd)
+    finally:
+        _NAMEREF_LIVE.reset(token)
+    if not seen or None in base:
+        return base
+    # The walk with the live reading ALONE must count COMMAND (as for
+    # S144-Q-315): a live value that only drops a count (`C=<git>;
+    # declare -n D=C; C=true; $D`) would otherwise read as a counted
+    # command the walk places nowhere ([None]).
     if not _has_bypass_undeclared(command, True, True, True):
         return base
     answer = list(base)
