@@ -108,19 +108,29 @@ function _onErrCdnFallback(ver, kind, id) {
 export function _itemIconUrl(iid) {
   return iid ? `/data/ddragon/${_ddragonVersion()}/img/item/${iid}.png` : "";
 }
+// S144-U-539: an icon names its item from the items index (ITEMS.byId,
+// web/data/items_index.json) on alt and title, escaped, so a roster row is
+// never seven anonymous icons while /api/dictionary/items is absent. An
+// explicit title wins; an id the index does not know stays unnamed.
+function _itemName(iid) {
+  const n = ITEMS && ITEMS.byId ? ITEMS.byId[String(iid)] : "";
+  return typeof n === "string" ? n.trim() : "";
+}
 function _itemImgTag(iid, cls = "", title = "") {
   if (!iid) return "";
   const ver = _ddragonVersion();
   const localUrl = `/data/ddragon/${ver}/img/item/${iid}.png`;
   const onErr = _onErrCdnFallback(ver, "item", iid);
-  const safeTitle = title ? `title="${String(title).replace(/"/g, "&quot;")}"` : "";
+  const name = (title ? String(title) : "") || _itemName(iid);
+  const safeName = name ? _escHtml(name) : "";
+  const safeTitle = safeName ? `title="${safeName}"` : "";
   // Item C (s220): rich DDragon tooltip via the app-wide data-tt-html
   // plumbing (mirrors champ_select.js). itemTooltipHtml() returns ""
   // until /api/dictionary/items lands; the rc:lol-descriptions-ready
   // listener triggers a re-render so icons pick up the attr next paint.
   const lolHtml = itemTooltipHtml(iid);
   const ttAttr = lolHtml ? ` data-tt-html="${lolHtml.replace(/"/g, "&quot;")}"` : "";
-  return `<img class="${cls}" src="${localUrl}" alt="" ${safeTitle}${ttAttr} loading="lazy" onerror="${onErr}">`;
+  return `<img class="${cls}" src="${localUrl}" alt="${safeName}" ${safeTitle}${ttAttr} loading="lazy" onerror="${onErr}">`;
 }
 
 function _summonerIconUrl(sid) {
@@ -2255,6 +2265,11 @@ function _escHtml(s) {
 // Module scope mirrors champ_select.js's rc:lol-descriptions-ready
 // handler - fires at most twice (items + runes), idempotent renders.
 document.addEventListener("rc:lol-descriptions-ready", () => {
+  if (_lastData) renderLastMatch(_lastData);
+});
+// S144-U-539: the same re-render once the items index lands, so a roster
+// drawn before ITEMS.byId was ready picks up its item names.
+document.addEventListener("rc:items-ready", () => {
   if (_lastData) renderLastMatch(_lastData);
 });
 

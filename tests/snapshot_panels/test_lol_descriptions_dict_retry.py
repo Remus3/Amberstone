@@ -31,10 +31,10 @@ from tests.snapshot_panels.conftest import _WS_STUB
 
 _FAIL_TTL_MS = 30_000
 # Every item id of the fixture's ten item rows.
-_IDS = ("2065", "3001", "3006", "3020", "3026", "3031", "3046", "3047",
+_IDS = ("2052", "2065", "3001", "3006", "3020", "3026", "3031", "3046", "3047",
         "3050", "3053", "3068", "3071", "3072", "3074", "3089", "3094",
         "3107", "3110", "3115", "3116", "3135", "3157", "3158", "3193",
-        "3194", "3340", "3504", "3742", "6655", "6672", "6675")
+        "3194", "3504", "3742", "6655", "6672", "6675")
 _ITEMS = json.dumps({"type": "item", "data": {
     i: {"name": f"Item {i}", "plaintext": "Synthetic test item",
         "description": f"<mainText><stats><attention>{i}</attention>"

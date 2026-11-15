@@ -51,14 +51,24 @@ function _onErrCdnFallback(ver, kind, id) {
   );
 }
 
+// S144-U-539: an icon names its item from the items index (ITEMS.byId) on
+// alt and title, escaped (mirrors last_match.js); an unknown id stays unnamed.
+function _itemName(iid) {
+  const n = ITEMS && ITEMS.byId ? ITEMS.byId[String(iid)] : "";
+  return typeof n === "string" ? n.trim() : "";
+}
+
 function _itemImgTag(iid, cls = "") {
   if (!iid) return "";
   const ver = _ddragonVersion();
   const localUrl = `/data/ddragon/${ver}/img/item/${iid}.png`;
   const onErr = _onErrCdnFallback(ver, "item", iid);
+  const name = _itemName(iid);
+  const safeName = name ? _escHtml(name) : "";
+  const titleAttr = safeName ? ` title="${safeName}"` : "";
   const lolHtml = itemTooltipHtml(iid);
   const ttAttr = lolHtml ? ` data-tt-html="${lolHtml.replace(/"/g, "&quot;")}"` : "";
-  return `<img class="${cls}" src="${localUrl}" alt=""${ttAttr} loading="lazy" onerror="${onErr}">`;
+  return `<img class="${cls}" src="${localUrl}" alt="${safeName}"${titleAttr}${ttAttr} loading="lazy" onerror="${onErr}">`;
 }
 
 function _summonerImgTag(sid, cls = "") {
@@ -610,6 +620,10 @@ function _escHtml(s) {
 // Re-render once the DDragon item-description cache lands so item icons
 // pick up their rich tooltip. Mirrors last_match.js; idempotent.
 document.addEventListener("rc:lol-descriptions-ready", () => {
+  if (_lastData) _render(_lastData);
+});
+// S144-U-539: and once the items index lands, for the item names.
+document.addEventListener("rc:items-ready", () => {
   if (_lastData) _render(_lastData);
 });
 
