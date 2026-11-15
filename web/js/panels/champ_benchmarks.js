@@ -12,15 +12,16 @@
 //   Response: { ok, mode, n, min_games, metrics:[...5 keys...],
 //     rows:[{champion, games, stats:{<metric>:{p50,p25,p75,avg,n}}}, ...] }
 //   A mode with no rows returns n:0 -> the same empty state as duration_winrate.
-//   ?ui_mock=1 -> /data/ui_mock/champ_benchmarks.json fixture (renders without a
-//   populated benchmark file; mirrors build_insights.js).
+//   ?ui_mock=1 -> /data/ui_mock/champ_benchmarks.json for SR and
+//   champ_benchmarks_<mode>.json for ARAM / ARENA, each the route's measured
+//   payload for that mode (S144-U-570).
 //
 // Discipline mirrors duration_winrate.js: pure ESM, ASCII only, per-mode cache +
 // TTL, inflight guard, sig-dedup so an unchanged payload skips the rebuild, no
 // DOM writes outside renderChampBenchmarks(), degraded-mode text on error (never
 // a raw error string - repo Error-Handling rule).
 
-import { CHAMPS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
+import { CHAMPS, DDRAGON_FALLBACK_VERSION, champDisplayName } from '../lib/items_index.js';
 import { escHtml } from '../lib/helpers.js';
 
 const _MOUNT = 'bi-bench-mount';
@@ -33,14 +34,17 @@ const _TTL_MS = 5 * 60 * 1000;
 let _sig = '';
 let _mode = 'sr';
 
-// Column metric key -> short header label. Order is the column order; it mirrors
-// the route's COLUMN_METRICS so the header set always matches the data.
+// Column metric key -> short header label -> whole. Order is the column order;
+// it mirrors the route's COLUMN_METRICS so the header set always matches the
+// data. S144-U-570: a gold median or quartile arrives fractional (7200.5, the
+// median of an even count; 4250.75, an interpolated quartile) and gold reads
+// as whole gold, so the two gold columns round; the rest keep one decimal.
 const _COLS = [
-  ['cs_at_10', 'CS@10'],
-  ['gold_at_10', 'Gold@10'],
-  ['gold_at_15', 'Gold@15'],
-  ['kill_participation_pct', 'KP%'],
-  ['level_at_10', 'Lvl@10'],
+  ['cs_at_10', 'CS@10', false],
+  ['gold_at_10', 'Gold@10', true],
+  ['gold_at_15', 'Gold@15', true],
+  ['kill_participation_pct', 'KP%', false],
+  ['level_at_10', 'Lvl@10', false],
 ];
 
 function _isMock() {
@@ -56,9 +60,13 @@ function _esc(s) {
   return escHtml(s);
 }
 
+// S144-U-570: under ?ui_mock=1 each mode reads its own measured payload
+// (SR keeps champ_benchmarks.json), never SR's rows captioned as ARAM's.
 function _url(mode) {
-  return _isMock() ? '/data/ui_mock/champ_benchmarks.json'
-                   : `/api/champ-benchmarks?mode=${encodeURIComponent(mode)}`;
+  if (!_isMock()) return `/api/champ-benchmarks?mode=${encodeURIComponent(mode)}`;
+  return (mode !== 'sr' && _MODES.includes(mode))
+    ? `/data/ui_mock/champ_benchmarks_${mode}.json`
+    : '/data/ui_mock/champ_benchmarks.json';
 }
 
 function _ddragonVersion() {
@@ -112,11 +120,12 @@ function _games(n) {
 
 const _NA = `<span aria-hidden="true">-</span><span class="cb-sr">not available</span>`;
 
-function _fmt(v) {
+function _fmt(v, whole) {
   const n = _finite(v);
   if (n === null) return '-';
-  // Whole-ish numbers (gold, level) read better without a trailing .0; sub-unit
-  // metrics (CS@10, KP%) keep one decimal.
+  // A whole column (gold) rounds to the unit; elsewhere an integral value
+  // reads without a trailing .0 and any other keeps one decimal.
+  if (whole) return String(Math.round(n));
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
@@ -128,13 +137,13 @@ function _fmt(v) {
 // so. Guard: tests/snapshot_panels/test_champ_benchmarks_cell_spoken.py.
 // S144-U-421: a median that is not a number is the "not available" cell,
 // and a stat n that is not a count leaves the tooltip's n out.
-function _statCell(stat) {
+function _statCell(stat, whole) {
   if (!stat || typeof stat !== 'object' || _finite(stat.p50) === null) {
     return `<td class="cb-stat cb-dim">${_NA}</td>`;
   }
-  const p50 = _fmt(stat.p50);
-  const p25 = _fmt(stat.p25);
-  const p75 = _fmt(stat.p75);
+  const p50 = _fmt(stat.p50, whole);
+  const p25 = _fmt(stat.p25, whole);
+  const p75 = _fmt(stat.p75, whole);
   const nn = _count(stat.n);
   const spread = p25 !== '-' && p75 !== '-';
   const nTxt = nn === null ? '' : `, n=${nn}`;
@@ -155,12 +164,15 @@ function _statCell(stat) {
 // S144-U-421: a champion that is not a non-empty string paints "-" beside
 // a hidden "champion not available" (never "[object Object]" or "null"),
 // and a games count that is not a count paints the "not available" "-".
+// S144-U-570: the row key is a DDragon id ("KSante"); the text a person
+// reads is its display name ("K'Sante", champDisplayName, which falls back
+// to the id before the index lands); the icon keeps the id.
 function _row(r) {
   const stats = (r.stats && typeof r.stats === 'object') ? r.stats : {};
-  const cells = _COLS.map(([key]) => _statCell(stats[key])).join('');
+  const cells = _COLS.map(([key, , whole]) => _statCell(stats[key], whole)).join('');
   const champ = (typeof r.champion === 'string' && r.champion) ? r.champion : '';
   const name = champ
-    ? _esc(champ)
+    ? _esc(champDisplayName(champ))
     : `<span aria-hidden="true">-</span><span class="cb-sr">champion not available</span>`;
   const games = _count(r.games);
   return (
@@ -214,9 +226,16 @@ function _html(data) {
   const minG = rawMin === null ? 3 : rawMin;
   const hidden = minG > 0 ? `; champions under ${_games(minG)} ` +
     `are hidden (too thin to trust).` : '.';
+  // S144-U-570: the caption says how to read every cell, so it heads the
+  // table: under the measured 104 SR rows it sat about 6300 px down, past
+  // the fold of every viewport, after the rows it explains.
   return (
     _modeBar() +
     _panel(
+    `<div class="cb-caption">Your own per-champion ` +
+    `${_esc(_mode.toUpperCase())} baselines (median, with the p25-p75 spread). ` +
+    `Descriptive personal-corpus - your own stat distribution, not a meta ` +
+    `winrate. Each cell pairs with its Games sample${hidden}</div>` +
     `<div class="cb-table-wrap"><table class="cb-table">` +
       `<thead><tr>` +
         `<th class="cb-h-champ">Champion</th>` +
@@ -224,11 +243,7 @@ function _html(data) {
         `<th class="cb-h-games">Games</th>` +
       `</tr></thead>` +
       `<tbody>${body}</tbody>` +
-    `</table></div>` +
-    `<div class="cb-caption">Your own per-champion ` +
-    `${_esc(_mode.toUpperCase())} baselines (median, with the p25-p75 spread). ` +
-    `Descriptive personal-corpus - your own stat distribution, not a meta ` +
-    `winrate. Each cell pairs with its Games sample${hidden}</div>`)
+    `</table></div>`)
   );
 }
 
@@ -305,6 +320,15 @@ function _degraded() {
       _panel(`<div class="cb-empty">Benchmark stats unavailable.</div>`));
   }
 }
+
+// S144-U-570: CHAMPS hydrates async (items_index.js, "rc:champs-ready"); a
+// table painted before the index landed named its rows by DDragon id. Repaint
+// once the index lands - only when the mount already holds content, so the
+// event never fetches a tab the user has not opened; _swap carries focus.
+document.addEventListener('rc:champs-ready', () => {
+  const mount = document.getElementById(_MOUNT);
+  if (mount && mount.firstChild) { _sig = ''; renderChampBenchmarks(); }
+});
 
 /** Render the Benchmarks tab. Idempotent - safe on every tab activation. */
 export function renderChampBenchmarks() {

@@ -123,8 +123,10 @@
   color: var(--text-dim, #c5c8d3);
 }
 
+/* S144-U-570: the caption heads the table (how to read a cell comes before
+ * 104 rows of cells), so its gap sits below it. */
 #bi-bench-mount .cb-caption {
-  margin-top: var(--space-4, 16px);
+  margin-bottom: var(--space-4, 16px);
   font-size: var(--fs-xs, 16px);
   color: var(--text-faint, #9ca3af);
   line-height: 1.5;

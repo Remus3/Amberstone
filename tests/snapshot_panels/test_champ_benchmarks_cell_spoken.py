@@ -6,7 +6,7 @@ spread is "spread 4 to 6", not "4-6"; and a stat whose spread is missing
 one bound paints no broken range.
 
 WHY. web/js/panels/champ_benchmarks.js _statCell painted an absent stat
-(the stock ui_mock row Brand has no gold_at_15) as a bare "-" in its cell,
+(the shape body's row Brand has no gold_at_15) as a bare "-" in its cell,
 read as "dash" or skipped. MEASURED on the prior tree (Playwright aria
 snapshot, /?ui_mock=1#build-insights, Benchmarks tab, 1920x920): the cell
 read `cell "-"`. A present stat painted its median over the p25-p75 spread
@@ -32,8 +32,12 @@ import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB
 
+# S144-U-570: the ?ui_mock=1 fixture is now the measured route payload
+# (104 SR rows, every stat present), so the shapes these cases speak about
+# (an absent stat, whole-number spreads) come from a test-owned body that
+# every page here is served, never from the stock mock.
 _FIXTURE = (Path(__file__).resolve().parents[2]
-            / "web/data/ui_mock/champ_benchmarks.json")
+            / "tests/fixtures/champ_benchmarks_shapes.json")
 _VIEWPORTS = [(1920, 920), (923, 1280)]
 _IDS = [f"{w}x{h}" for w, h in _VIEWPORTS]
 
@@ -78,6 +82,8 @@ def _open(mock_server, pw_browser, body=None, width=1920, height=920):
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
+    if body is None:
+        body = json.loads(_FIXTURE.read_text(encoding="utf-8"))
     if body is not None:
         page.route(
             "**/data/ui_mock/champ_benchmarks.json",

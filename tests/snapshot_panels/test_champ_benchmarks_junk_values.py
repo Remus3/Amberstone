@@ -52,8 +52,10 @@ from pathlib import Path
 
 from tests.snapshot_panels.conftest import _WS_STUB
 
+# S144-U-570: a test-owned shape body (the retired hand-written mock), not
+# the measured ?ui_mock=1 fixture, so these cases keep their five rows.
 _FIXTURE = (Path(__file__).resolve().parents[2]
-            / "web/data/ui_mock/champ_benchmarks.json")
+            / "tests/fixtures/champ_benchmarks_shapes.json")
 _REAL = json.loads(_FIXTURE.read_text(encoding="utf-8"))
 
 _READ = """() => {

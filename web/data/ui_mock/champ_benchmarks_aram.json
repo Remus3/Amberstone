@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "mode": "aram",
+  "n": 0,
+  "min_games": 3,
+  "metrics": [
+    "cs_at_10",
+    "gold_at_10",
+    "gold_at_15",
+    "kill_participation_pct",
+    "level_at_10"
+  ],
+  "rows": [],
+  "cached": false,
+  "elapsed_ms": 0
+}

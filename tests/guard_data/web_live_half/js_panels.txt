@@ -21,7 +21,7 @@ d42903455c257442c7aea3f1ab7046a89b0ef196fdbaa450bfcc41cbb99ef1f7  web/js/panels/
 
 7cf8e75911dedc834a0dca4a0381820ad7e9aeec266dbee44edb76a8c44f2f1b  web/js/panels/cc_conditional_pressure.js
 
-217234e61e2679dc3cdb0fa790850bb7f36f98caa665ccbcc5d8e55cddeb8eaf  web/js/panels/champ_benchmarks.js
+3ac9f9dd24cddd9f134d4e684f68f39bac4832a8f1f538df7ad5900bfe3046fe  web/js/panels/champ_benchmarks.js
 
 c76dc6601357760a1819e2aa767b030d2bccc66a6e6131b1f1aeb79c689765d6  web/js/panels/coach_choices.js
 
