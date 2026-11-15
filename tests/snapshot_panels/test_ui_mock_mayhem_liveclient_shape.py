@@ -53,7 +53,7 @@ _ROWS = [
     ("AllyTwo", "Kayle", "ORDER", 13, (5, 3, 9, 74), [3115, 3006, 3085]),
     ("AllyThree", "Darius", "ORDER", 13, (4, 5, 11, 52), [3071, 3047]),
     ("AllyFour", "Nami", "ORDER", 12, (1, 3, 13, 15), [3504, 3107]),
-    ("EnemyOne", "Sett", "CHAOS", 13, (5, 3, 10, 49), [6630, 3047, 3053]),
+    ("EnemyOne", "Sett", "CHAOS", 13, (5, 3, 10, 49), [3084, 3047, 3053]),
     ("EnemyTwo", "Jinx", "CHAOS", 13, (6, 4, 7, 80), [3031, 3006]),
     ("EnemyThree", "Brand", "CHAOS", 12, (3, 4, 12, 47), [6653, 3020]),
     ("EnemyFour", "Malphite", "CHAOS", 12, (1, 2, 14, 33), [3068, 3047]),

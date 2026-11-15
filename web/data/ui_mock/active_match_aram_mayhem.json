@@ -53,7 +53,7 @@
     "ward_cue": {"trinket_ready": false, "trinket_id": null, "control_ward": false, "control_ward_count": 0},
     "enemy_team": ["Sett", "Jinx", "Brand", "Malphite", "Lux"],
     "ally_team": ["Ziggs", "Braum", "Kayle", "Darius", "Nami"],
-    "enemy_item_ids": ["6630", "3047", "3053", "3031", "3006", "6653", "3020", "3068", "3047", "6655", "3020"],
+    "enemy_item_ids": ["3084", "3047", "3053", "3031", "3006", "6653", "3020", "3068", "3047", "6655", "3020"],
     "ally_item_ids": ["6655", "3020", "4645", "3190", "3047", "3115", "3006", "3085", "3071", "3047", "3504", "3107"],
     "allPlayers": [
       {"summonerName": "SamplePlayer", "riotIdGameName": "SamplePlayer", "championName": "Ziggs", "rawChampionName": "game_character_displayname_Ziggs", "team": "ORDER", "level": 13, "items": [{"itemID": 6655, "slot": 0}, {"itemID": 3020, "slot": 1}, {"itemID": 4645, "slot": 2}], "scores": {"kills": 6, "deaths": 3, "assists": 8}},
@@ -61,7 +61,7 @@
       {"summonerName": "AllyTwo", "riotIdGameName": "AllyTwo", "championName": "Kayle", "rawChampionName": "game_character_displayname_Kayle", "team": "ORDER", "level": 13, "items": [{"itemID": 3115, "slot": 0}, {"itemID": 3006, "slot": 1}, {"itemID": 3085, "slot": 2}], "scores": {"kills": 5, "deaths": 3, "assists": 9}},
       {"summonerName": "AllyThree", "riotIdGameName": "AllyThree", "championName": "Darius", "rawChampionName": "game_character_displayname_Darius", "team": "ORDER", "level": 13, "items": [{"itemID": 3071, "slot": 0}, {"itemID": 3047, "slot": 1}], "scores": {"kills": 4, "deaths": 5, "assists": 11}},
       {"summonerName": "AllyFour", "riotIdGameName": "AllyFour", "championName": "Nami", "rawChampionName": "game_character_displayname_Nami", "team": "ORDER", "level": 12, "items": [{"itemID": 3504, "slot": 0}, {"itemID": 3107, "slot": 1}], "scores": {"kills": 1, "deaths": 3, "assists": 13}},
-      {"summonerName": "EnemyOne", "riotIdGameName": "EnemyOne", "championName": "Sett", "rawChampionName": "game_character_displayname_Sett", "team": "CHAOS", "level": 13, "items": [{"itemID": 6630, "slot": 0}, {"itemID": 3047, "slot": 1}, {"itemID": 3053, "slot": 2}], "scores": {"kills": 5, "deaths": 3, "assists": 10}},
+      {"summonerName": "EnemyOne", "riotIdGameName": "EnemyOne", "championName": "Sett", "rawChampionName": "game_character_displayname_Sett", "team": "CHAOS", "level": 13, "items": [{"itemID": 3084, "slot": 0}, {"itemID": 3047, "slot": 1}, {"itemID": 3053, "slot": 2}], "scores": {"kills": 5, "deaths": 3, "assists": 10}},
       {"summonerName": "EnemyTwo", "riotIdGameName": "EnemyTwo", "championName": "Jinx", "rawChampionName": "game_character_displayname_Jinx", "team": "CHAOS", "level": 13, "items": [{"itemID": 3031, "slot": 0}, {"itemID": 3006, "slot": 1}], "scores": {"kills": 6, "deaths": 4, "assists": 7}},
       {"summonerName": "EnemyThree", "riotIdGameName": "EnemyThree", "championName": "Brand", "rawChampionName": "game_character_displayname_Brand", "team": "CHAOS", "level": 12, "items": [{"itemID": 6653, "slot": 0}, {"itemID": 3020, "slot": 1}], "scores": {"kills": 3, "deaths": 4, "assists": 12}},
       {"summonerName": "EnemyFour", "riotIdGameName": "EnemyFour", "championName": "Malphite", "rawChampionName": "game_character_displayname_Malphite", "team": "CHAOS", "level": 12, "items": [{"itemID": 3068, "slot": 0}, {"itemID": 3047, "slot": 1}], "scores": {"kills": 1, "deaths": 2, "assists": 14}},

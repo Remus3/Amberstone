@@ -80,7 +80,7 @@ _ITEMS = {
     "BlindPick99": [3115, 3020, 3157],
     "SpiderMain": [3742, 3111],
     "TimeWarp": [6653, 3020],
-    "BotDC": [6671, 3006],
+    "BotDC": [3124, 3006],
     "GrabBag": [3190, 3047],
 }
 _MY_NAMES = ["Berserker's Greaves", "Statikk Shiv", "Runaan's Hurricane"]
