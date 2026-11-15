@@ -1,11 +1,12 @@
 # arch: data layer for the three ops dashboard panels | section=core | frozen=no
-"""Backing data for ADDENDUM A concepts 3, 4 and 5.
+"""Backing data for ADDENDUM A concepts 3, 4 and 5, plus the Y-08 ingest card.
 
-Three read-only computations, no new state and no engine math:
+Four read-only computations, no new state and no engine math:
 
 - ``compute_seam_map``    - DS route seams against the THREE gates.
 - ``compute_drift_strip`` - one freshness pill per fact that has burned a session.
 - ``compute_gated_queue`` - the live-gated checklist as a per-mode countdown.
+- ``compute_ingest_freshness`` - did the last game reach the rewind DB (below).
 
 **Why the seam map re-derives instead of importing.** The authoritative scan
 lives in ``agents/daemon_slayer/tests/test_stranded_hsp_seam_r197.py``, and a
@@ -28,12 +29,25 @@ R194 measured a parse-side drop, a key read and then never forwarded, which
 made a live re-rank read as inert. That is why transport and route are separate
 columns rather than one "wired" boolean.
 
-Everything here fails soft: a missing file yields ``ok: False`` with a reason,
-never an exception into the request path.
+Everything here fails soft: a missing OR unreadable file (an OSError, a
+directory at the path, bytes that are not the expected text) yields ``ok:
+False`` - or one ``unknown`` / ``amber`` pill or row - with a reason, never an
+exception into the request path. That matters because
+``dashboard/routes_ops_panels.py`` turns any exception into "panel computation
+failed" for the WHOLE card, blanking every pill or row beside the bad one.
+Reasons carry an exception's TYPE name only, never its message (which holds a
+machine path).
 
-A fourth, later card (Y-08, external reference M) lives at the bottom:
-``compute_ingest_freshness`` - did the last game reach the rewind DB. It is
-read-only like the others and opens sqlite in ``mode=ro`` only.
+The fourth card (Y-08, external reference M) lives at the bottom:
+``compute_ingest_freshness``. It is read-only like the others and opens sqlite
+in ``mode=ro`` only.
+
+s144 true-audit (tests/test_ops_panels_true_audit_s144t479.py, S144-T-1786..1793):
+the rewind DB opens over a UNC path; ``current.txt`` in another encoding, with
+a BOM or holding no patch version is one amber pill; ENGINE_VERSION is read
+with ``ast``; an unreadable source is a reason, never a raise, and never reads
+as an absent one; ``attempts`` is a non-negative int; gate modes match whole
+words.
 """
 from __future__ import annotations
 
@@ -43,8 +57,9 @@ import math
 import re
 import sqlite3
 import time
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -54,6 +69,20 @@ DS_LEDGER = (ROOT / "agents" / "daemon_slayer" / "tests"
 DS_PATCH_FILE = ROOT / "data" / "daemon_slayer" / "current.txt"
 DS_INIT = ROOT / "agents" / "daemon_slayer" / "__init__.py"
 GATED_DOC = ROOT / "docs" / "LIVE_GAME_GATED_SYNC.md"
+
+
+def _read_source(path: Path) -> tuple[str | None, str]:
+    """``(text, "")``, ``(None, "missing")`` or ``(None, "unreadable (<Type>)")``.
+
+    Decoded with ``errors="replace"``: the seam map and gated queue scan for
+    ASCII tokens, so a stray byte must not cost the whole file.
+    """
+    try:
+        return path.read_text(encoding="utf-8", errors="replace"), ""
+    except FileNotFoundError:
+        return None, "missing"
+    except OSError as exc:
+        return None, f"unreadable ({type(exc).__name__})"
 
 
 # ---------------------------------------------------------------------------
@@ -120,16 +149,23 @@ def _parse_stranded_ledger(src: str) -> dict[str, str]:
 
 
 def compute_seam_map() -> dict:
-    """Every known DS seam against the three gates."""
-    if not DS_SERVER.exists():
-        return {"ok": False, "reason": "ds server source not found",
+    """Every known DS seam against the three gates.
+
+    An absent stranded ledger is an empty one (no reasons to show); an
+    UNREADABLE one fails the card, since its rows would silently lose them.
+    """
+    src, problem = _read_source(DS_SERVER)
+    if src is None:
+        reason = ("ds server source not found" if problem == "missing"
+                  else f"ds server source {problem}")
+        return {"ok": False, "reason": reason, "seams": [], "inert_count": 0}
+    ledger_src, ledger_problem = _read_source(DS_LEDGER)
+    if ledger_src is None and ledger_problem != "missing":
+        return {"ok": False, "reason": f"stranded ledger {ledger_problem}",
                 "seams": [], "inert_count": 0}
 
-    src = DS_SERVER.read_text(encoding="utf-8", errors="replace")
     parsed, passed = _parsed_keys(src), _passed_kwargs(src)
-    ledger = _parse_stranded_ledger(
-        DS_LEDGER.read_text(encoding="utf-8", errors="replace")
-        if DS_LEDGER.exists() else "")
+    ledger = _parse_stranded_ledger(ledger_src or "")
 
     rows = []
     for name in sorted(parsed | set(ledger)):
@@ -168,23 +204,87 @@ def _agreement_state(values: list[str]) -> str:
 
 
 def _engine_version(path: Path) -> str:
-    if not path.exists():
+    """The string the module's last top-level ``ENGINE_VERSION`` assignment binds.
+
+    Read with ``ast``, so a commented-out or docstring mention of an older
+    version cannot win, an annotated or single-quoted assignment is read, and
+    a non-string value is ``""`` - the same answer importing the module gives.
+    """
+    src, _problem = _read_source(path)
+    if src is None:
         return ""
-    m = re.search(r'ENGINE_VERSION\s*=\s*"([^"]+)"',
-                  path.read_text(encoding="utf-8", errors="replace"))
-    return m.group(1) if m else ""
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        return ""
+    found = ""
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == "ENGINE_VERSION" for t in targets):
+            found = (value.value if isinstance(value, ast.Constant)
+                     and isinstance(value.value, str) else "")
+    return found
+
+
+# A patch version as the DS data directories name it (``16.22.1``). ASCII
+# digits only: ``\d`` would also accept other scripts' digits.
+_PATCH_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+
+
+def _read_ds_patch(path: Path) -> tuple[str, str, str]:
+    """``(patch, state, reason)`` for ``current.txt``; ``patch`` is "" unless clean.
+
+    The DS readers take ``read_text(encoding="utf-8").strip()`` verbatim, so a
+    BOM or any text that is not one patch version would break them too: that
+    is an ``amber`` pill naming the escaped content, never an ``ok`` one.
+    """
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return "", "unknown", "data/daemon_slayer/current.txt missing"
+    except OSError as exc:
+        return "", "unknown", f"current.txt unreadable ({type(exc).__name__})"
+    try:
+        text = raw.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return "", "amber", "current.txt is not UTF-8 text"
+    if not _PATCH_RE.fullmatch(text):
+        return "", "amber", f"current.txt holds {ascii(text[:40])}, not a patch version"
+    return text, "ok", ""
+
+
+def _newest_patch_dir(data_dir: Path) -> tuple[str, str]:
+    """``(newest patch dir name or "", reason when the listing failed)``."""
+    try:
+        names = [p.name for p in data_dir.iterdir()
+                 if _PATCH_RE.fullmatch(p.name) and p.is_dir()]
+    except FileNotFoundError:
+        return "", ""
+    except OSError as exc:
+        return "", f"data dir unreadable ({type(exc).__name__})"
+    if not names:
+        return "", ""
+    return max(names, key=lambda s: [int(x) for x in s.split(".")]), ""
 
 
 def compute_drift_strip() -> dict:
-    """One pill per freshness fact, amber the moment two sources disagree."""
+    """One pill per freshness fact, amber the moment two sources disagree.
+
+    ``patch data`` is ``ok`` only when BOTH sides were read and agree; with a
+    side missing nothing was compared, so it is ``unknown``.
+    """
     pills: list[dict] = []
 
-    ds_patch = (DS_PATCH_FILE.read_text(encoding="utf-8").strip()
-                if DS_PATCH_FILE.exists() else "")
+    ds_patch, patch_state, patch_reason = _read_ds_patch(DS_PATCH_FILE)
     pills.append({
-        "key": "ds_patch", "label": "DS patch", "value": ds_patch or "-",
-        "state": "ok" if ds_patch else "unknown",
-        "reason": "" if ds_patch else "data/daemon_slayer/current.txt missing",
+        "key": "ds_patch", "label": "DS patch",
+        "value": ds_patch or ("invalid" if patch_state == "amber" else "-"),
+        "state": patch_state, "reason": patch_reason,
     })
 
     engine = _engine_version(DS_INIT)
@@ -195,19 +295,20 @@ def compute_drift_strip() -> dict:
     })
 
     # Patch-keyed data directories: the newest one should be the live patch.
-    data_dir = ROOT / "data" / "daemon_slayer"
-    patch_dirs = sorted(
-        (p.name for p in data_dir.iterdir()
-         if p.is_dir() and re.fullmatch(r"\d+\.\d+\.\d+", p.name)),
-        key=lambda s: [int(x) for x in s.split(".")],
-    ) if data_dir.exists() else []
-    newest = patch_dirs[-1] if patch_dirs else ""
-    dir_state = _agreement_state([ds_patch, newest])
+    newest, dir_problem = _newest_patch_dir(ROOT / "data" / "daemon_slayer")
+    if ds_patch and newest:
+        dir_state = _agreement_state([ds_patch, newest])
+    else:
+        dir_state = "unknown"
+    if dir_state == "ok":
+        dir_reason = ""
+    elif dir_problem:
+        dir_reason = dir_problem
+    else:
+        dir_reason = f"newest data dir {newest or '-'} against patch {ds_patch or '-'}"
     pills.append({
         "key": "patch_data", "label": "patch data", "value": newest or "-",
-        "state": dir_state,
-        "reason": ("" if dir_state == "ok"
-                   else f"newest data dir {newest or '-'} against patch {ds_patch or '-'}"),
+        "state": dir_state, "reason": dir_reason,
     })
 
     return {
@@ -239,15 +340,17 @@ def compute_gated_queue(path: Path | None = None) -> dict:
     """The live-gated checklist as a per-mode countdown.
 
     Buckets come from the document's own ``## GATE n - NAME`` headings, so a
-    new gate appears without a code change. Rows are checklist items inside
-    each bucket; an unchecked box is open work.
+    new gate appears without a code change. Rows are the ``- **G<n>-<nn>**``
+    bullets inside each bucket (not checkboxes; see ``_ROW_RE``). A row is
+    open unless the bullet or its continuation lines carry an explicit
+    ``_DONE_RE`` marker.
     """
-    doc = path or GATED_DOC
-    if not doc.exists():
-        return {"ok": False, "reason": f"{doc.name} not found",
-                "buckets": [], "total_open": 0}
-
-    text = doc.read_text(encoding="utf-8", errors="replace")
+    doc = Path(path) if path is not None else GATED_DOC
+    text, problem = _read_source(doc)
+    if text is None:
+        reason = (f"{doc.name} not found" if problem == "missing"
+                  else f"{doc.name} {problem}")
+        return {"ok": False, "reason": reason, "buckets": [], "total_open": 0}
     heads = list(_GATE_RE.finditer(text))
     if not heads:
         return {"ok": False, "reason": "no '## GATE n - ' headings found",
@@ -293,19 +396,23 @@ def compute_gated_queue(path: Path | None = None) -> dict:
     }
 
 
+# First match wins, in this order (a "PRACTICE TOOL SR" gate is PRACTICE).
+# Whole words only: a substring test read "PARAMETERS" as ARAM and "USRS" as SR.
+_MODE_WORDS = (
+    ("ARAM", re.compile(r"\bARAM\b")),
+    ("ARENA", re.compile(r"\bARENA\b")),
+    ("PRACTICE", re.compile(r"\bPRACTICE\b")),
+    ("CHAMP-SEL", re.compile(r"\bCHAMP-SELECT\b|\bLOBBY\b")),
+    ("SR", re.compile(r"\bSR\b")),
+)
+
+
 def _mode_for(label: str) -> str:
     """Short mode token for the panel's left column."""
     up = label.upper()
-    if "ARAM" in up:
-        return "ARAM"
-    if "ARENA" in up:
-        return "ARENA"
-    if "PRACTICE" in up:
-        return "PRACTICE"
-    if "CHAMP-SELECT" in up or "LOBBY" in up:
-        return "CHAMP-SEL"
-    if "SR" in up:
-        return "SR"
+    for mode, word in _MODE_WORDS:
+        if word.search(up):
+            return mode
     return "ANY"
 
 
@@ -359,39 +466,78 @@ def _num(x: Any) -> float | None:
     return f if math.isfinite(f) else None
 
 
+def _ro_uri(abs_path: PurePath) -> str:
+    """Percent-encoded read-only sqlite URI for an ABSOLUTE path (S144-T-1786).
+
+    Not ``Path.as_uri()``: for a UNC path (or a mapped drive ``resolve()``
+    turns into one) that yields ``file://host/share/...``, which sqlite reads
+    as a URI authority and refuses ("unable to open database file"); the
+    four-slash ``file:////host/share/...`` form opens. A drive path gives
+    ``file:///C:/...``. ``?``, ``#`` and ``%`` in a name are encoded, so they
+    can neither end the path nor be decoded into another one.
+    """
+    quoted = quote(abs_path.as_posix(), safe="/:")
+    if not quoted.startswith("/"):
+        quoted = "/" + quoted
+    return f"file://{quoted}?mode=ro"
+
+
 def _ro_conn(db_path: Path) -> sqlite3.Connection | None:
     """mode=ro connection, or None when the DB is absent. Never creates it."""
     if not db_path.is_file():
         return None
-    return sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True,
-                           timeout=2.0)
+    return sqlite3.connect(_ro_uri(db_path.resolve()), uri=True, timeout=2.0)
 
 
-def _read_pin(pin_path: Path) -> dict | None:
-    """Game id / queue / mode / time from the Y-01 pin. Riot ID never read out."""
+def _load_json(path: Path) -> tuple[Any, str]:
+    """``(data, "")``, ``(None, "missing")`` or ``(None, "unreadable (<Type>)")``.
+
+    Missing and unreadable are different answers: a permission or sharing
+    violation, a directory at the path, bytes that are not JSON or absurdly
+    nested JSON (RecursionError) mean the file EXISTS, so the card must not
+    say the thing it records never happened. A UTF-8 BOM is accepted.
+    """
     try:
-        data = json.loads(pin_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+        raw = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return None, "missing"
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, f"unreadable ({type(exc).__name__})"
+    try:
+        return json.loads(raw), ""
+    except (ValueError, RecursionError) as exc:
+        return None, f"unreadable ({type(exc).__name__})"
+
+
+def _read_pin(pin_path: Path) -> tuple[dict | None, str]:
+    """Game id / queue / mode / time from the Y-01 pin. Riot ID never read out.
+
+    ``(pin, "")``; ``(None, "missing")`` when no game has ended yet; else
+    ``(None, reason)`` - the writer (``rewind_live_writer``) never writes a
+    pin without a digit game id, so one without it is corrupt, not absent.
+    """
+    data, problem = _load_json(pin_path)
+    if problem:
+        return None, problem
     if not isinstance(data, dict):
-        return None
+        return None, f"unreadable (JSON {type(data).__name__}, not an object)"
     gid = str(data.get("game_id") or "").strip()
     if not gid.isdigit() or not gid.isascii():
-        return None
+        return None, "carries no valid game id"
     qid = data.get("queue_id")
     return {
         "game_id": gid,
         "queue_id": qid if isinstance(qid, int) and not isinstance(qid, bool) else None,
         "game_mode": str(data.get("game_mode") or "").strip().upper()[:16],
         "written_at": _num(data.get("written_at")),
-    }
+    }, ""
 
 
 def _ingest_lag(pin_path: Path, db_path: Path, now: float) -> dict:
     out: dict[str, Any] = {"state": "no_pin", "last_eog_target": None,
                            "newest_match_id": None, "newest_end_ts": None,
                            "behind_s": None, "reason": ""}
-    pin = _read_pin(pin_path)
+    pin, pin_problem = _read_pin(pin_path)
     try:
         conn = _ro_conn(db_path)
     except sqlite3.Error as exc:
@@ -422,6 +568,9 @@ def _ingest_lag(pin_path: Path, db_path: Path, now: float) -> dict:
         out["newest_match_id"] = newest[0]
         out["newest_end_ts"] = _num(newest[1])
     if pin is None:
+        if pin_problem != "missing":
+            out["state"] = "unknown"
+            out["reason"] = f"game-end pin {pin_problem}"
         return out
     if out["last_eog_target"] is None:
         from core import operator_identity
@@ -448,14 +597,10 @@ def _ingest_lag(pin_path: Path, db_path: Path, now: float) -> dict:
 def _catchup_state(state_path: Path) -> dict:
     out: dict[str, Any] = {"state": "missing", "last_run_outcome": None,
                            "last_run_at": None, "last_run_rc": None}
-    try:
-        data = json.loads(state_path.read_text(encoding="utf-8"))
-    except OSError:
+    data, problem = _load_json(state_path)
+    if problem == "missing":
         return out
-    except ValueError:
-        out["state"] = "unreadable"
-        return out
-    if not isinstance(data, dict):
+    if not isinstance(data, dict):           # unreadable (data is None) or not an object
         out["state"] = "unreadable"
         return out
     at = data.get("last_run_at")
@@ -540,12 +685,14 @@ def compute_ingest_freshness(
         r = receipts[-1]
         ts = _num(r.get("ts"))
         target = r.get("target")
+        attempts = r.get("attempts")
         last = {
             "target": target if isinstance(target, str) else None,
             "status": r["status"],
             "class": ir.classify(r["status"]),
             "success": ir.is_success(r["status"]),
-            "attempts": r.get("attempts") if isinstance(r.get("attempts"), int) else None,
+            # type() not isinstance(): a JSON true is an int to isinstance.
+            "attempts": attempts if type(attempts) is int and attempts >= 0 else None,
             "elapsed_s": _num(r.get("elapsed_s")),
             "parked": r.get("parked") is True,
             "ts": ts,
