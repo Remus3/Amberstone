@@ -84,7 +84,8 @@ _BASELINE: dict[str, tuple[str, ...]] = {
         "U+2665", "U+26A0", "U+2713", "U+2715", "U+2795", "U+2B06", "U+FE0F"),
     # web/js/panels/augment_reco.js left the baseline (S144-T-1874): its meta
     # separator is a U+00B7 escape now (rendered text unchanged).
-    "web/js/panels/item_build.js": ("U+00B7", "U+2192", "U+2713"),
+    # web/js/panels/item_build.js left the baseline (S144-T-1880): its middle
+    # dot, arrow and check mark are escapes now (rendered text unchanged).
     "web/js/panels/last_match.js": ("U+00B7",),
     # web/js/panels/map_state.js left the baseline (S144-U-256): its last
     # two middle dots went with the retired MAP STATE heartbeat line.

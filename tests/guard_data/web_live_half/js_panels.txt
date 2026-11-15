@@ -55,7 +55,7 @@ a2a349dc5faec89c7f80a70b42acb052af39f0cefe8029169f5e90a59d01acdf  web/js/panels/
 
 fd11a5fce98b2e3c10733a0a167cc80769a9d860aa3d3705bddfb89aa2f16ece  web/js/panels/historical_pgr.js
 
-1515670f62f8306d930c6c57d82aca9f1d20bd7ddefaa6227fb04bb9e1480e33  web/js/panels/item_build.js
+8a4801a4c631a750ae42682ca8632ee67bf726564ef149a662e2301220ee93fc  web/js/panels/item_build.js
 
 0400592f999febbb3d03718a94ac255539cf3d52c39f33820003ae421e186fc9  web/js/panels/last_match.js
 

@@ -92,12 +92,17 @@ class WiredSitesGrepTests(unittest.TestCase):
         src = self._read("web/js/panels/item_build.js")
         self.assertIn("import { dedupFetch } from '../lib/dedup_fetch.js'",
                       src)
-        # item_build.js has TWO call sites - both must consume dedupFetch.
-        count = src.count('dedupFetch("/api/loadout/list"')
+        # item_build.js has TWO callers (header label + build chooser).
+        # S144-T-1876 routed both through ONE helper, _listFetch, which is
+        # the module's only /api/loadout/list request and goes through
+        # dedupFetch - so both callers still coalesce.
+        self.assertEqual(src.count('"/api/loadout/list"'), 1)
+        self.assertIn('return _withTimeout(dedupFetch("/api/loadout/list"', src)
+        callers = re.findall(r"(?<!function )\b_listFetch\(", src)
         self.assertGreaterEqual(
-            count, 2,
-            f"item_build.js should call dedupFetch twice for "
-            f"/api/loadout/list (label + builds); got {count}",
+            len(callers), 2,
+            f"item_build.js should fetch /api/loadout/list through "
+            f"_listFetch from the label and the builds path; got {len(callers)}",
         )
 
 
