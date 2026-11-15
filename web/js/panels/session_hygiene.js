@@ -145,19 +145,37 @@ function _factorName(f) {
   return _own(_FACTOR_LABEL, f.factor) || _text(f.factor);
 }
 
-function _factorRow(f) {
+// S144-U-469: the route's trust floor (min_games, core/session_hygiene.py
+// MIN_GAMES = 5) only when it is an honest whole number 1..1000, else null.
+function _minGames(v) {
+  return (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 1000)
+    ? v : null;
+}
+
+// S144-U-469: `_readiness` leaves a factor out (contributed=false) whenever
+// its bucket holds fewer than min_games games, so an inert row with games in
+// its bucket names them and the floor ("n=3, need 5"); with no floor to name,
+// or a count at or past it, it reads "not counted". Only an empty or
+// unreadable count is "no data" - before, a 3-game bucket read "no data".
+function _inertCount(n, min) {
+  if (n === null || n === 0) return 'no data';
+  return (min !== null && n < min) ? `n=${n}, need ${min}` : `n=${n}, not counted`;
+}
+
+function _factorRow(f, minGames = null) {
   const name = _factorName(f) || '-';
   const live = f.contributed === true;
   const delta = _fmtDelta(f.delta_pts);
   const cls = live ? _deltaClass(f.delta_pts) : 'sh-dim';
   const val = (live && delta !== '-') ? `${delta}pt` : '-';
   const n = _count(f.n);
+  const count = live ? `n=${n === null ? '-' : n}` : _inertCount(n, _minGames(minGames));
   const note = _text(f.note) ? ` <span class="sh-factor-note">${_esc(f.note)}</span>` : '';
   return (
     `<div class="sh-factor${live ? '' : ' is-inert'}">` +
       `<div class="sh-factor-name">${_esc(name)}${note}</div>` +
       `<div class="sh-factor-val ${cls}">${val}` +
-        `<span class="sh-factor-n">${live ? `n=${n === null ? '-' : n}` : 'no data'}</span></div>` +
+        `<span class="sh-factor-n">${count}</span></div>` +
     `</div>`
   );
 }
@@ -232,7 +250,8 @@ function sessionHygieneHtml(payload) {
   const unknown = state === 'unknown' || score === null;
   const cls = unknown ? 'sh-dim' : _readinessClass(score);
   const conf = _conf(rd.confidence);
-  const factors = _factorRows(rd).map(_factorRow).join('');
+  const minGames = payload.min_games;
+  const factors = _factorRows(rd).map((f) => _factorRow(f, minGames)).join('');
   const tilt = _tiltStrip(payload.wr_by_session_position);
   const ow = _wr(payload.overall_wr);
   const overall = ow === null ? '' : ` ${(ow * 100).toFixed(1)}%`;
@@ -280,9 +299,10 @@ export function renderSessionHygiene() {
   if (_cache && (now - _ts) < _TTL_MS) { _paint(mount, _cache); return; }
   if (_inflight) return;
   _inflight = true;
-  // ?ui_mock=1 audit path: the Session view's mock fixture carries an
-  // UNKNOWN-state readiness payload under `session_hygiene` (Y-04), so the
-  // hardest-to-reach-live branch is reviewable.
+  // ?ui_mock=1 audit path: the Session view's mock fixture carries, under
+  // `session_hygiene`, what core.session_hygiene computes for the fixture's
+  // own six games (S144-U-469); the UNKNOWN branch (Y-04) is driven by the
+  // snapshot tests that route their own payload.
   const mock = !!(document.body && document.body.dataset.uiMock === '1');
   const req = mock
     ? fetch('/data/ui_mock/session.json', { cache: 'no-store' })

@@ -70,7 +70,47 @@ test("_factorRow: contributed shows signed pt + n; inert shows '-' + no data", (
   const inert = _factorRow(PAYLOAD.readiness.factors[3]);   // weekday, contributed=false
   assert.match(inert, /is-inert/);
   assert.match(inert, />-</);
-  assert.match(inert, /no data/);
+  // S144-U-469: a bucket that holds games is never "no data"; with no
+  // trust floor to name (or a count at or past it) it reads "not counted".
+  assert.match(inert, />n=26, not counted</);
+  assert.doesNotMatch(inert, /no data/);
+});
+
+// S144-U-469: core/session_hygiene.py `_readiness` leaves a factor out
+// (contributed=false) whenever its bucket holds fewer than min_games (5)
+// games, so an inert row with games in its bucket names the count and the
+// floor; only an empty or unreadable count reads "no data".
+test("_factorRow: inert names its games and the floor, never a false no data", () => {
+  const f = (n) => ({ factor: "rust", n, delta_pts: 0.0, contributed: false, note: "0.4h since last game" });
+  assert.match(_factorRow(f(3), 5), /<span class="sh-factor-n">n=3, need 5<\/span>/);
+  assert.match(_factorRow(f(1), 5), />n=1, need 5</);
+  assert.match(_factorRow(f(0), 5), />no data</);
+  assert.match(_factorRow(f(null), 5), />no data</);
+  assert.match(_factorRow(f("x"), 5), />no data</);
+  assert.match(_factorRow(f(3), null), />n=3, not counted</);
+  assert.match(_factorRow(f(7), 5), />n=7, not counted</);
+  for (const n of [3, 1]) assert.doesNotMatch(_factorRow(f(n), 5), /no data/);
+});
+
+test("sessionHygieneHtml: the inert floor is the payload's min_games", () => {
+  const p = {
+    ok: true, n: 6, overall_wr: 0.625, min_games: 5,
+    readiness: { score: 50.0, confidence: "MED", state: "green", flags: [],
+      factors: [
+        { factor: "rust", n: 3, delta_pts: 0.0, contributed: false, note: "0.4h since last game" },
+        { factor: "hour", n: 0, delta_pts: 0.0, contributed: false, note: "local hour 15" },
+        { factor: "weekday", n: 6, delta_pts: 0.0, contributed: true, note: "Sat" },
+      ] },
+    wr_by_session_position: [],
+  };
+  const html = sessionHygieneHtml(p);
+  assert.match(html, />n=3, need 5</);
+  assert.match(html, />no data</);
+  assert.match(html, />\+0\.0pt<span class="sh-factor-n">n=6</);
+  for (const junk of [null, "5", 0, -1, 2.5, true, {}, 1e9]) {
+    const h = sessionHygieneHtml({ ...p, min_games: junk });
+    assert.match(h, />n=3, not counted</, String(junk));
+  }
 });
 
 test("_tiltStrip: renders a column per position with win% + label", () => {
@@ -168,15 +208,26 @@ test("sessionHygieneHtml: legacy payload without state still renders a light", (
   assert.match(html, /sh-state sh-state-green/);
 });
 
-test("ui_mock session.json carries an unknown-state payload that renders '-'", () => {
+// S144-U-469: the fixture carries the route's read of its own six games
+// (pinned against core.session_hygiene by
+// tests/snapshot_panels/test_session_hygiene_mock_fixture_shape.py), so the
+// unknown branch is driven here by nulling its score and state.
+test("ui_mock session.json: the six-game read renders, and its unknown twin renders '-'", () => {
   const p = fileURLToPath(new URL("../../data/ui_mock/session.json", import.meta.url));
   const mock = JSON.parse(readFileSync(p, "utf8")).session_hygiene;
   assert.ok(mock, "session.json must carry a session_hygiene payload");
-  assert.strictEqual(mock.readiness.score, null);
-  assert.strictEqual(mock.readiness.state, "unknown");
+  assert.strictEqual(mock.n, 6);
+  assert.strictEqual(mock.readiness.context.next_position, 7);
   const html = sessionHygieneHtml(mock);
-  assert.match(html, /sh-state-unknown/);
-  assert.match(html, /sh-score sh-dim">-</);
+  assert.match(html, /sh-score sh-even">50</);
+  assert.match(html, /sh-state-green/);
+  assert.match(html, />n=3, need 5</);
+  const twin = JSON.parse(JSON.stringify(mock));
+  twin.readiness.score = null;
+  twin.readiness.state = "unknown";
+  const unk = sessionHygieneHtml(twin);
+  assert.match(unk, /sh-state-unknown/);
+  assert.match(unk, /sh-score sh-dim">-</);
 });
 
 test("_signature: null score and state participate (unknown != 0)", () => {

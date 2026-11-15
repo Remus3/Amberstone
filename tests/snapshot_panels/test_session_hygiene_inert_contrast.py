@@ -63,12 +63,14 @@ _FACTORS = [
 
 
 # Each scenario overrides the shipped fixture's readiness block. "mixed" is
-# the factor list above with the shipped unknown head; the three verdict
-# scenarios paint the score, light, confidence and flag states the shipped
-# fixture never reaches (it is unknown / LOW / no flags), so their colours
-# are read too. Synthetic values only (RM-906).
+# the factor list above under the unknown head (S144-U-469: the shipped
+# fixture now carries the route's GREEN / MED read of its own six games, so
+# the unknown head is set here, not inherited); the three verdict scenarios
+# paint the score, light, confidence and flag states, so their colours are
+# read too. Synthetic values only (RM-906).
 _SCENARIOS = {
-    "mixed": {},
+    "mixed": {"score": None, "state": "unknown", "confidence": "LOW",
+              "flags": []},
     "red": {"score": 31, "state": "red", "confidence": "HIGH",
             "flags": [{"kind": "override", "flag": "tilt",
                        "note": "3 losses in a row - the light is capped"},
@@ -191,7 +193,10 @@ def test_both_row_kinds_render(theme, vp, measured, mock_server, pw_browser):
     for r in rows:
         texts = {ln["text"] for ln in r["lines"]}
         if r["inert"]:
-            assert {"-", "no data"} <= texts, r
+            # S144-U-469: an inert bucket with games names them and the
+            # route's floor (min_games 5) instead of "no data".
+            assert "-" in texts, r
+            assert texts & {"n=1, need 5", "n=3, need 5"}, r
         else:
             assert any(t.startswith("n=") for t in texts), r
 
