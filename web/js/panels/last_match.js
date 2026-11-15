@@ -808,6 +808,53 @@ function _setHero(m, enriched) {
   }
 }
 
+// S144-U-518: Arena's real team is the roster's subteam_id. team_id is only
+// the 100 / 200 half of the lobby (every map-30 game in
+// data/rewind_history.db and the recorded Arena LCU detail), so a team_id
+// split listed a whole half as "allies". With no subteam sent (the ui_mock)
+// team_id stands in. place maps each team to its placement (the roster's
+// subteam_placement, else the operator's enriched.subteam_placement); a team
+// placed in the top half of the lobby won (all 2414 recorded map-30 rows).
+// Returns null outside Arena. historical_pgr.js carries the same helper.
+function _tcArenaSides(enriched, roster) {
+  const queueId = enriched.queue_id || 0;
+  const gameMode = _modeText(enriched.game_mode).toUpperCase();
+  const isArena = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
+  if (!isArena) return null;
+  const me = roster.find((r) => r && r.is_me) || null;
+  const mySub = me ? (Number(me.subteam_id) || 0) : 0;
+  const sideOf = mySub > 0
+    ? (r) => Number(r.subteam_id) || 0
+    : (r) => r.team_id;
+  const mySide = mySub > 0 ? mySub : enriched.team_id;
+  const place = {};
+  roster.forEach((r) => {
+    const p = Number(r.subteam_placement) || 0;
+    if (p > 0 && !place[sideOf(r)]) place[sideOf(r)] = p;
+  });
+  if (!place[mySide]) {
+    const p = Number(enriched.subteam_placement) || 0;
+    if (p > 0) place[mySide] = p;
+  }
+  const nTeams = new Set(roster.map(sideOf)).size;
+  const won = (r) => {
+    const p = place[sideOf(r)] || 0;
+    return p > 0 && p <= nTeams / 2;
+  };
+  // The other teams team by team, in placement order (first appearance
+  // when unplaced), so a duo / trio sits together in the list.
+  const order = (list) => {
+    const first = new Map();
+    list.forEach((r, i) => { if (!first.has(sideOf(r))) first.set(sideOf(r), i); });
+    const key = (r) => place[sideOf(r)] || 99;
+    return list.map((r, i) => ({ r, i }))
+      .sort((a, b) => key(a.r) - key(b.r)
+        || first.get(sideOf(a.r)) - first.get(sideOf(b.r)) || a.i - b.i)
+      .map((x) => x.r);
+  };
+  return { sideOf, mySide, place, nTeams, won, order };
+}
+
 function _setTeamComp(enriched) {
   const table = document.getElementById("lm-tc-table");
   const allyList = document.getElementById("lm-tc-ally-list");
@@ -826,8 +873,12 @@ function _setTeamComp(enriched) {
 
   const myTeamId = enriched.team_id;
   const roster = enriched.roster || [];
-  const ally  = roster.filter((r) => r.team_id === myTeamId);
-  const enemy = roster.filter((r) => r.team_id !== myTeamId);
+  const arena = _tcArenaSides(enriched, roster);
+  const sideOf = arena ? arena.sideOf : (r) => r.team_id;
+  const mySide = arena ? arena.mySide : myTeamId;
+  const ally  = roster.filter((r) => sideOf(r) === mySide);
+  const enemyAll = roster.filter((r) => sideOf(r) !== mySide);
+  const enemy = arena ? arena.order(enemyAll) : enemyAll;
 
   // s-PGR-S2 (#9): only widen the row grid to an augments column when
   // the dict is loaded AND someone actually has augments (Mayhem /
@@ -850,14 +901,16 @@ function _setTeamComp(enriched) {
   // the rest show #2..#N. Ranking is per-side, not lobby-wide, so the
   // visible numbers stay contiguous (no gaps where the badge slots are).
   const scores = _rosterScores(roster);
+  // In Arena a side's MVP / SVP follows its best player's team placement.
   const rankSide = (list, won) => {
     const sorted = [...list].sort((a, b) =>
       (scores[b.participant_id] || 0) - (scores[a.participant_id] || 0));
+    const topWon = arena ? (sorted.length > 0 && arena.won(sorted[0])) : won;
     const meta = {};
     sorted.forEach((r, i) => {
       const sc = scores[r.participant_id] || 0;
       meta[r.participant_id] = (i === 0)
-        ? { badge: won ? "MVP" : "SVP", rank: 1, score: sc }
+        ? { badge: topWon ? "MVP" : "SVP", rank: 1, score: sc }
         : { badge: "", rank: i + 1, score: sc };
     });
     // s220 PGR S3: surface the top entry so _renderMvpCard can paint
@@ -870,7 +923,7 @@ function _setTeamComp(enriched) {
   const allyMeta  = allySide.meta;
   const enemyMeta = enemySide.meta;
   const metaFor = (r) =>
-    ((r.team_id === myTeamId ? allyMeta : enemyMeta)[r.participant_id])
+    ((sideOf(r) === mySide ? allyMeta : enemyMeta)[r.participant_id])
     || { badge: "", rank: 0, score: 0 };
   allyList.innerHTML  = ally.map((r)  => _renderTcRow(r, metaFor(r), hasAug)).join("")  || `<li class="lm-tc-empty">-</li>`;
   enemyList.innerHTML = enemy.map((r) => _renderTcRow(r, metaFor(r), hasAug)).join("") || `<li class="lm-tc-empty">-</li>`;
@@ -880,6 +933,21 @@ function _setTeamComp(enriched) {
   _renderMvpCard("lm-tc-enemy-mvp", enemySide.top,
     enemySide.top ? enemyMeta[enemySide.top.participant_id] : null);
 
+  // Arena: the ally head reads the placement, the enemy head how many teams
+  // it lists (one VICTORY / DEFEAT cannot speak for several teams).
+  if (arena) {
+    const p = arena.place[mySide] || 0;
+    if (allyResult) {
+      allyResult.textContent = p > 0 ? `#${p} OF ${arena.nTeams}` : "-";
+      allyResult.dataset.result = p > 0 ? (p <= arena.nTeams / 2 ? "win" : "loss") : "";
+    }
+    if (enemyResult) {
+      const n = arena.nTeams - 1;
+      enemyResult.textContent = n > 0 ? `${n} TEAM${n === 1 ? "" : "S"}` : "-";
+      enemyResult.dataset.result = "";
+    }
+    return;
+  }
   const myWin = teamWin[myTeamId];
   if (myWin != null && allyResult) {
     allyResult.textContent = myWin ? "VICTORY" : "DEFEAT";

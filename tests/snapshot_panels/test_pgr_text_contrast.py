@@ -4,7 +4,8 @@ S144-U-206 (s144 uiux): every text line on every Post Game Review tab
 (AI Analysis, Graph, Build), HTML and SVG, reaches its WCAG contrast floor
 on its resolved surface, in every theme, at the 1920x920 baseline and the
 923x1280 companion window, for an SR match and an Arena match (the Arena
-fixture's own player is the losing side's SVP, so the self row carries the
+fixture, placed 5 of 6 in flight since S144-U-518, makes the operator's duo
+a losing side whose best player is the operator, so the self row carries the
 SVP badge).
 
 Found by a sweep of all three tabs; every defect sat on the Build tab:
@@ -25,6 +26,9 @@ Drive path: /?ui_mock=1&mode=<m>&theme=<t>#last-match, the recipe and
 landing signal of test_pgr_review_r30._open_pgr; each tab opens through its
 real tab button.
 """
+import json
+from pathlib import Path
+
 import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB
@@ -85,6 +89,21 @@ _MARKS = """async () => {
   };
 }"""
 
+# S144-U-518: the Arena Team Comp head reads the duo's placement, and the
+# fixture's duo placed 2 of 6 (a top-half finish: "#2 OF 6", its best player
+# the MVP). The Arena case places it 5 of 6 in flight, so it still measures
+# the state it was written for: the self row as its side's SVP and a loss
+# head ("#5 OF 6", the DEFEAT styling).
+_ARENA = (Path(__file__).resolve().parent.parent.parent / "web" / "data"
+          / "ui_mock" / "last_match_arena.json")
+
+
+def _arena_bottom_half(route):
+    payload = json.loads(_ARENA.read_text(encoding="utf-8"))
+    payload["match"]["enriched"]["subteam_placement"] = 5
+    route.fulfill(status=200, content_type="application/json",
+                  body=json.dumps(payload))
+
 
 def _measure(mock_server, pw_browser, theme, mode, vp):
     mock_server._store["data"] = {}
@@ -95,6 +114,8 @@ def _measure(mock_server, pw_browser, theme, mode, vp):
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
+    if mode == "arena":
+        page.route("**/data/ui_mock/" + _ARENA.name + "*", _arena_bottom_half)
     got = {"tabs": {}}
     try:
         page.goto(

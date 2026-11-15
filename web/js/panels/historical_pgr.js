@@ -309,6 +309,47 @@ function _setHeroScore(enriched) {
   wrap.hidden = false;
 }
 
+// S144-U-518: the same Arena grouping as last_match.js _tcArenaSides (see
+// there for the measurement): the real team is subteam_id, team_id only a
+// 100 / 200 half of the lobby; team_id stands in when no subteam is sent.
+// Returns null outside Arena.
+function _tcArenaSides(enriched, roster) {
+  const queueId = enriched.queue_id || 0;
+  const gameMode = _modeText(enriched.game_mode).toUpperCase();
+  const isArena = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
+  if (!isArena) return null;
+  const me = roster.find((r) => r && r.is_me) || null;
+  const mySub = me ? (Number(me.subteam_id) || 0) : 0;
+  const sideOf = mySub > 0
+    ? (r) => Number(r.subteam_id) || 0
+    : (r) => r.team_id;
+  const mySide = mySub > 0 ? mySub : enriched.team_id;
+  const place = {};
+  roster.forEach((r) => {
+    const p = Number(r.subteam_placement) || 0;
+    if (p > 0 && !place[sideOf(r)]) place[sideOf(r)] = p;
+  });
+  if (!place[mySide]) {
+    const p = Number(enriched.subteam_placement) || 0;
+    if (p > 0) place[mySide] = p;
+  }
+  const nTeams = new Set(roster.map(sideOf)).size;
+  const won = (r) => {
+    const p = place[sideOf(r)] || 0;
+    return p > 0 && p <= nTeams / 2;
+  };
+  const order = (list) => {
+    const first = new Map();
+    list.forEach((r, i) => { if (!first.has(sideOf(r))) first.set(sideOf(r), i); });
+    const key = (r) => place[sideOf(r)] || 99;
+    return list.map((r, i) => ({ r, i }))
+      .sort((a, b) => key(a.r) - key(b.r)
+        || first.get(sideOf(a.r)) - first.get(sideOf(b.r)) || a.i - b.i)
+      .map((x) => x.r);
+  };
+  return { sideOf, mySide, place, nTeams, won, order };
+}
+
 function _setTeamComp(enriched) {
   const table = document.getElementById("hpgr-tc-table");
   const allyList = document.getElementById("hpgr-tc-ally-list");
@@ -327,21 +368,27 @@ function _setTeamComp(enriched) {
 
   const myTeamId = enriched.team_id;
   const roster = enriched.roster || [];
-  const ally  = roster.filter((r) => r.team_id === myTeamId);
-  const enemy = roster.filter((r) => r.team_id !== myTeamId);
+  const arena = _tcArenaSides(enriched, roster);
+  const sideOf = arena ? arena.sideOf : (r) => r.team_id;
+  const mySide = arena ? arena.mySide : myTeamId;
+  const ally  = roster.filter((r) => sideOf(r) === mySide);
+  const enemyAll = roster.filter((r) => sideOf(r) !== mySide);
+  const enemy = arena ? arena.order(enemyAll) : enemyAll;
 
   const teamWin = {};
   (enriched.teams || []).forEach((t) => { teamWin[t.team_id] = !!t.win; });
 
   const scores = _rosterScores(roster);
+  // In Arena a side's MVP / SVP follows its best player's team placement.
   const rankSide = (list, won) => {
     const sorted = [...list].sort((a, b) =>
       (scores[b.participant_id] || 0) - (scores[a.participant_id] || 0));
+    const topWon = arena ? (sorted.length > 0 && arena.won(sorted[0])) : won;
     const meta = {};
     sorted.forEach((r, i) => {
       const sc = scores[r.participant_id] || 0;
       meta[r.participant_id] = (i === 0)
-        ? { badge: won ? "MVP" : "SVP", rank: 1, score: sc }
+        ? { badge: topWon ? "MVP" : "SVP", rank: 1, score: sc }
         : { badge: "", rank: i + 1, score: sc };
     });
     return meta;
@@ -350,12 +397,27 @@ function _setTeamComp(enriched) {
   const allyMeta  = rankSide(ally,  !!teamWin[myTeamId]);
   const enemyMeta = rankSide(enemy, enemyTid != null ? !!teamWin[enemyTid] : false);
   const metaFor = (r) =>
-    ((r.team_id === myTeamId ? allyMeta : enemyMeta)[r.participant_id])
+    ((sideOf(r) === mySide ? allyMeta : enemyMeta)[r.participant_id])
     || { badge: "", rank: 0, score: 0 };
 
   allyList.innerHTML  = ally.map((r)  => _renderTcRow(r, metaFor(r))).join("")  || `<li class="lm-tc-empty">-</li>`;
   enemyList.innerHTML = enemy.map((r) => _renderTcRow(r, metaFor(r))).join("") || `<li class="lm-tc-empty">-</li>`;
 
+  // Arena: the ally head reads the placement, the enemy head how many teams
+  // it lists (one VICTORY / DEFEAT cannot speak for several teams).
+  if (arena) {
+    const p = arena.place[mySide] || 0;
+    if (allyResult) {
+      allyResult.textContent = p > 0 ? `#${p} OF ${arena.nTeams}` : "-";
+      allyResult.dataset.result = p > 0 ? (p <= arena.nTeams / 2 ? "win" : "loss") : "";
+    }
+    if (enemyResult) {
+      const n = arena.nTeams - 1;
+      enemyResult.textContent = n > 0 ? `${n} TEAM${n === 1 ? "" : "S"}` : "-";
+      enemyResult.dataset.result = "";
+    }
+    return;
+  }
   const myWin = teamWin[myTeamId];
   if (myWin != null && allyResult) {
     allyResult.textContent = myWin ? "VICTORY" : "DEFEAT";
