@@ -28,7 +28,7 @@ fixture's synthetic ids stay.
 
 RM-977 (s144 uiux cycle 9) adds the Void Grubs row on the same map gate.
 dashboard/builders_lcu_enrich.py emits teams[].horde_kills (LCU hordeKills)
-and the fixtures carry it (SR 4 vs 2, the URF game 0 vs 3), but _setChart
+and the fixtures carry it (SR 2 vs 1, the URF game 0 vs 3), but _setChart
 never drew it, so the one early-game Rift objective was missing from the
 team compare. Measured over rewind_history (read-only): 3244 grub kills on
 the 1432 map-11 team rows, 0 on every map-12 / 21 / 30 row. Rule: the row
@@ -167,9 +167,10 @@ def test_rift_brawl_keeps_every_pit_row(mock_server, pw_browser):
 
 
 def test_rift_ranked_game_shows_the_void_grubs_row(mock_server, pw_browser):
-    # The SR fixture's operator team (100) took 4 grubs to the enemy's 2.
+    # The SR fixture's operator team (100) took 2 grubs to the enemy's 1
+    # (3 in total, the only non-zero total on patch 16, S144-U-508).
     chart, labels = _chart(mock_server, pw_browser, "sr", SR, lambda p: p)
-    assert chart["Void Grubs"] == ("4", "2"), labels
+    assert chart["Void Grubs"] == ("2", "1"), labels
     assert labels[-1] == "Void Grubs"
 
 
@@ -179,7 +180,7 @@ def test_payload_without_horde_kills_draws_no_void_grubs_row(
     chart, labels = _chart(mock_server, pw_browser, "sr", SR,
                            _drop_horde_kills)
     assert "Void Grubs" not in chart, labels
-    assert chart["Heralds"] == ("1", "1")
+    assert chart["Heralds"] == ("1", "0")
 
 
 def test_payload_without_map_id_keeps_the_rift_default(
@@ -188,4 +189,4 @@ def test_payload_without_map_id_keeps_the_rift_default(
     chart, labels = _chart(mock_server, pw_browser, "sr", SR, _drop_map_id)
     for row in _PIT_ROWS:
         assert row in chart, labels
-    assert chart["Void Grubs"] == ("4", "2")
+    assert chart["Void Grubs"] == ("2", "1")
