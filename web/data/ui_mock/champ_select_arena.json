@@ -9,7 +9,13 @@
   "sr_draft": false,
   "my_cell_id": 4,
   "my_champion": 222,
+  "my_champion_locked": 0,
+  "my_champion_intent": 222,
   "my_completed": false,
+  "my_summoners": [
+   4,
+   7
+  ],
   "timer": {
    "remaining_ms": 24000
   },
@@ -18,104 +24,184 @@
    {
     "cellId": 4,
     "championId": 222,
+    "champion_pick_intent": 222,
+    "champion_locked": 0,
+    "summonerId": 1001,
     "summonerName": "You",
-    "assignedPosition": "",
+    "puuid": "",
     "completed": false,
-    "championPickIntent": 222,
-    "spell1Id": 4,
-    "spell2Id": 7
+    "assignedPosition": "",
+    "summoners": [
+     4,
+     7
+    ]
    },
    {
     "cellId": 5,
     "championId": 117,
+    "champion_pick_intent": 117,
+    "champion_locked": 117,
+    "summonerId": 1002,
     "summonerName": "Ally 2",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 117,
-    "spell1Id": 4,
-    "spell2Id": 7
+    "summoners": [
+     4,
+     7
+    ]
    }
   ],
   "their_team": [
    {
     "cellId": 0,
     "championId": 86,
+    "champion_pick_intent": 0,
+    "champion_locked": 86,
+    "summonerId": 0,
     "summonerName": "Ally 1",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 86
+    "summoners": [
+     0,
+     0
+    ]
    },
    {
     "cellId": 1,
     "championId": 64,
+    "champion_pick_intent": 0,
+    "champion_locked": 64,
+    "summonerId": 0,
     "summonerName": "Ally 2",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 64
+    "summoners": [
+     0,
+     0
+    ]
    },
    {
     "cellId": 2,
     "championId": 122,
+    "champion_pick_intent": 0,
+    "champion_locked": 122,
+    "summonerId": 0,
     "summonerName": "Ally 3",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 122
+    "summoners": [
+     0,
+     0
+    ]
    },
    {
     "cellId": 3,
     "championId": 99,
+    "champion_pick_intent": 0,
+    "champion_locked": 99,
+    "summonerId": 0,
     "summonerName": "Ally 4",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 99
+    "summoners": [
+     0,
+     0
+    ]
    },
    {
     "cellId": 6,
     "championId": 121,
+    "champion_pick_intent": 0,
+    "champion_locked": 121,
+    "summonerId": 0,
     "summonerName": "Ally 5",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 121
+    "summoners": [
+     0,
+     0
+    ]
    },
    {
     "cellId": 7,
     "championId": 157,
+    "champion_pick_intent": 0,
+    "champion_locked": 157,
+    "summonerId": 0,
     "summonerName": "Ally 6",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 157
+    "summoners": [
+     0,
+     0
+    ]
    },
    {
     "cellId": 8,
     "championId": 145,
+    "champion_pick_intent": 0,
+    "champion_locked": 145,
+    "summonerId": 0,
     "summonerName": "Ally 7",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 145
+    "summoners": [
+     0,
+     0
+    ]
    },
    {
     "cellId": 9,
     "championId": 412,
+    "champion_pick_intent": 0,
+    "champion_locked": 412,
+    "summonerId": 0,
     "summonerName": "Ally 8",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 412
+    "summoners": [
+     0,
+     0
+    ]
    },
    {
     "cellId": 10,
     "championId": 53,
+    "champion_pick_intent": 0,
+    "champion_locked": 53,
+    "summonerId": 0,
     "summonerName": "Ally 9",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 53
+    "summoners": [
+     0,
+     0
+    ]
    },
    {
     "cellId": 11,
     "championId": 36,
+    "champion_pick_intent": 0,
+    "champion_locked": 36,
+    "summonerId": 0,
     "summonerName": "Ally 10",
+    "puuid": "",
+    "completed": false,
     "assignedPosition": "",
-    "completed": true,
-    "championPickIntent": 36
+    "summoners": [
+     0,
+     0
+    ]
    }
   ],
   "arena_teams": [

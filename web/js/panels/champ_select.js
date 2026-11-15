@@ -618,6 +618,38 @@ function _csvWrSlotFetch(champId, champNm, el) {
     .catch(() => settle(null, true));
 }
 
+// S144-U-473: a champ-select cell is read from the keys the LCU shaper
+// really sends. lcu/champ_select_shape.py _team_picks (the only producer of
+// cs.my_team[] / cs.their_team[]) sends champion_locked (the raw championId,
+// 0 until the pick is locked), champion_pick_intent (the hover) and
+// summoners [spell1, spell2]; its `completed` is always false, because the
+// raw myTeam / theirTeam rows carry no such field. The legacy camelCase /
+// `completed` / spell1Id keys are kept as fallbacks for older payloads.
+function _csvPosInt(v) {
+  return (typeof v === "number" && Number.isInteger(v) && v > 0) ? v : 0;
+}
+function _csvCellLocked(p) {
+  if (!p || typeof p !== "object") return false;
+  if (_csvPosInt(p.champion_locked)) return true;
+  return p.completed === true;
+}
+function _csvCellIntent(p) {
+  if (!p || typeof p !== "object") return 0;
+  return _csvPosInt(p.champion_pick_intent) || _csvPosInt(p.championPickIntent);
+}
+// The operator's summoner-spell pair: the shaper's own my_summoners, else
+// the operator's cell summoners, else the legacy spell1Id / spell2Id.
+function _csvMySummoners(cs, myCell) {
+  const pick = (arr) => (Array.isArray(arr) ? arr : [])
+    .slice(0, 2).map(_csvPosInt).filter((x) => x > 0);
+  const top = pick(cs && cs.my_summoners);
+  if (top.length) return top;
+  if (!myCell || typeof myCell !== "object") return [];
+  const cell = pick(myCell.summoners);
+  if (cell.length) return cell;
+  return pick([myCell.spell1Id, myCell.spell2Id]);
+}
+
 function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
   const list = document.getElementById(listId);
   if (!list) return;
@@ -635,7 +667,7 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
     const champLabel = _csChampLabel(cid) || champNm;
     const summ = (p && p.summonerName) || "";
     const pos = (p && p.assignedPosition) || "";
-    const stateCls = !cid ? "empty" : ((p && p.completed) ? "locked" : "hovering");
+    const stateCls = !cid ? "empty" : (_csvCellLocked(p) ? "locked" : "hovering");
     const url = _csChampImg(cid);
 
     // s213 v2: lock icon ([lock]) removed per operator. The cell's overall
@@ -1639,7 +1671,7 @@ function _csvBansSig(bans) {
 function _csvComputeSig(cs, mode, myCid, myName) {
   const teamSig = (t) => (t || []).map((p) => {
     if (!p) return "_";
-    return `${p.cellId|0}:${p.championId|0}:${p.championPickIntent|0}`;
+    return `${p.cellId|0}:${p.championId|0}:${_csvCellIntent(p)}:${_csvCellLocked(p) ? 1 : 0}`;
   }).join(",");
   // DS cache key folds in the resolved archetype primary alongside mode
   // so the sig tracks the server-default scorer. The operator archetype
@@ -4514,10 +4546,10 @@ function _csvRenderPickBan(cs, myCid) {
   }
   collectIds(cs.my_team).forEach((x) => baseExclude.add(x));
   collectIds(cs.their_team).forEach((x) => baseExclude.add(x));
-  // Also exclude championPickIntent (hover state, not yet locked).
+  // Also exclude the hover (champion_pick_intent; not yet locked).
   (cs.my_team || []).concat(cs.their_team || []).forEach((p) => {
-    const intent = p && p.championPickIntent;
-    if (intent && intent > 0) baseExclude.add(intent | 0);
+    const intent = _csvCellIntent(p);
+    if (intent) baseExclude.add(intent);
   });
 
   // Item 168: operator's locked-in summoner-spell pair for the cleanse
@@ -4525,16 +4557,14 @@ function _csvRenderPickBan(cs, myCid) {
   // empty array if the cell isn't resolvable yet (S144-T-1714: the -1
   // sentinel is not resolvable).
   const myCell = findLocalCell(cs);
-  const mySumms = myCell
-    ? [myCell.spell1Id, myCell.spell2Id].filter((x) => x > 0)
-    : [];
+  const mySumms = _csvMySummoners(cs, myCell);
 
   // Enemy ids (LOCKED only) feed the cleanse-advisory composer.
   // QA 2026-07-03 slice A (A4): the lifetime-record fetch + YOUR RECORD
   // block are gone; the enemy WR slots self-fetch via /api/personal-vs
   // in _csvRenderTeam.
   const enemyIds = (cs.their_team || [])
-    .filter((p) => p && p.completed && p.championId)
+    .filter((p) => _csvCellLocked(p) && p.championId)
     .map((p) => p.championId | 0)
     .filter((x) => x > 0);
 

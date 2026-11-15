@@ -156,12 +156,17 @@ def _draft_open_fixture():
     for side in ("my_team", "their_team"):
         for p in cs.get(side, []):
             p["championId"] = 0
-            if "championPickIntent" in p:
-                p["championPickIntent"] = 0
+            # S144-U-473: the shaper's own hover / lock keys, and the
+            # legacy camelCase hover key, all read 0 at draft open.
+            for k in ("championPickIntent", "champion_pick_intent",
+                      "champion_locked"):
+                if k in p:
+                    p[k] = 0
             for k in ("championName", "champion_name", "champion"):
                 if k in p:
                     p[k] = ""
-    for k in ("my_champion", "my_champion_id"):
+    for k in ("my_champion", "my_champion_id", "my_champion_locked",
+              "my_champion_intent"):
         if k in cs:
             cs[k] = 0
     return d
