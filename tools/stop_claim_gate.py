@@ -7112,6 +7112,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     unset_drop = _UNSET_DROP.get()
     # S144-Q-321: likewise.
     git_redirect = _GIT_REDIRECT.get()
+    # S144-Q-323: likewise.
+    case_launcher = _CASE_ARM_LAUNCHER.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            clobber is True,
            glue if isinstance(glue, bool) else "recording",
@@ -7145,6 +7147,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            func_assign if isinstance(func_assign, bool) else "recording",
            unset_drop if isinstance(unset_drop, bool) else "recording",
            git_redirect if isinstance(git_redirect, bool) else "recording",
+           case_launcher if isinstance(case_launcher, bool)
+           else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
     # S144-Q-266: a hit skips the walk that recorded a cut body, so the
@@ -7946,10 +7950,33 @@ def _redirected_launcher_scripts(words, owns, have):
 def _statement_launcher_scripts(words, extra, owns):
     """_launcher_scripts(WORDS, EXTRA), then (S144-Q-313, EXTRA only, as
     _LAUNCHER_REDIRECT says) the scripts read once WORDS' redirection
-    words are removed (_redirected_launcher_scripts; OWNS as there)."""
+    words are removed (_redirected_launcher_scripts; OWNS as there).
+    S144-Q-323 (EXTRA only, as _CASE_ARM_LAUNCHER says): then the scripts
+    read just past a bash case arm's pattern (_case_arm_launcher_scripts)."""
     scripts = _launcher_scripts(words, extra) if words else []
+    if not extra or not words:
+        return scripts
+    scripts = _redirect_mode_scripts(words, owns, scripts)
+    mode = _CASE_ARM_LAUNCHER.get()
+    if mode is False:
+        return scripts
+    more = _case_arm_launcher_scripts(words, owns, scripts)
+    if not more:
+        return scripts
+    if mode is True:
+        return scripts + more
+    mode.append("case_launcher")
+    return scripts
+
+
+def _redirect_mode_scripts(words, owns, scripts):
+    """S144-Q-313: SCRIPTS (the scripts _launcher_scripts reads in WORDS),
+    then the ones read once WORDS' redirection words are removed
+    (_redirected_launcher_scripts; OWNS as there), as _LAUNCHER_REDIRECT
+    says: True appends them; a list records "redirect" and appends none;
+    False reads none."""
     mode = _LAUNCHER_REDIRECT.get()
-    if not extra or not words or mode is False:
+    if mode is False:
         return scripts
     more = _redirected_launcher_scripts(words, owns, scripts)
     if not more:
@@ -7958,6 +7985,86 @@ def _statement_launcher_scripts(words, extra, owns):
         return scripts + more
     mode.append("redirect")
     return scripts
+
+
+# S144-Q-323: whether a statement's launcher scripts are also read just
+# past a bash case arm's pattern (_case_arm_launcher_scripts): bash runs
+# the command after `case W in P)` (or a later arm's `P)`), so `case x in
+# x) bash -c 'git -C <rc> commit -n';; esac` runs the script (Git Bash,
+# measured). The S144-Q-314 arm reading reads a held git head only. True
+# reads them; False never (the walk before S144-Q-323); while
+# _bypass_targets computes the answer before S144-Q-323 it holds a list
+# instead: none is read, and "case_launcher" is appended when one would
+# have been, so the walk with them runs only for a command that has one.
+# EXTRA walks only.
+_CASE_ARM_LAUNCHER = contextvars.ContextVar(
+    "stop_claim_gate_case_arm_launcher", default=True)
+
+
+def _case_arm_launcher_scripts(words, owns, have):
+    """S144-Q-323: the launcher scripts bash runs just past a case arm's
+    pattern in WORDS (a statement's _tokens words, or a held statement's
+    expanded words), other than those in HAVE. The arms are found as
+    _case_arm_git_starts finds them: _case_arm_end behind keyword heads,
+    a nested `case` arm too, up to _CASE_ARMS_MAX arms, each only where
+    _case_arm_is_syntax says its words are bash's (OWNS, a zero-argument
+    callable giving WORDS' (raw, own) pair, tells a quoted, escaped or
+    held `x)` from the statement's own; when it cannot tell, the arm is
+    read). The words past each pattern are read as a statement's are:
+    _launcher_scripts (keyword heads, wrappers, prefix assignments and
+    prefix commands: `x) { bash -c`, `x) ! bash -c`, `x) env bash -c`,
+    `x) a=1 bash -c`), then the redirection reading as _LAUNCHER_REDIRECT
+    says (`x) >o bash -c`, `x) $R bash -c`).
+
+    Measured with Git Bash (a `touch RAN` script, each in an empty
+    directory): `case x in x) bash -c`, `(x)`, a later arm (`y) true;; x)
+    bash -c`), a nested case, `x) >o`, `x) env`, `x) {`, `x) !`, `x)
+    a=1`, `x) nohup`, `x) time`, `x) $R`, `x) sh -c`, `x) eval` and `x)
+    cmd //c` all ran it; `x) echo bash -c`, `case bash in -c)` (the case
+    WORD), `'x)' bash -c` and `A='x)'; $A bash -c` did not. Kept as
+    decided by S144-Q-314 (fail closed, counted): an arm whose pattern
+    may not match, and a stray `x) bash -c` outside a case, a bash syntax
+    error that runs nothing. Reads no mode contextvar but
+    _LAUNCHER_REDIRECT."""
+    if not any(word.endswith(")") for word in words):
+        return []
+    pair = owns() if owns is not None else None
+    if pair is not None and len(pair[0]) != len(words):
+        pair = None
+    raw, own = pair if pair is not None else (None, None)
+    scripts = []
+    for offset in _case_arm_offsets(words, raw, own):
+        suffix = words[offset:]
+        part = None if pair is None else (raw[offset:], own[offset:])
+        for script in _redirect_mode_scripts(
+                suffix, lambda part=part: part, _launcher_scripts(suffix)):
+            if script not in have and script not in scripts:
+                scripts.append(script)
+    return scripts
+
+
+def _case_arm_offsets(words, raw, own):
+    """S144-Q-323: the index in WORDS just past each bash case arm's
+    pattern that leaves words after it, found as _case_arm_git_starts
+    finds them (_case_arm_end behind keyword heads, a nested arm too, at
+    most _CASE_ARMS_MAX arms, each only where _case_arm_is_syntax says;
+    RAW and OWN as there, each None when it cannot tell). Pure."""
+    offsets = []
+    pending, seen = [0], set()
+    while pending and len(seen) < _CASE_ARMS_MAX:
+        base = pending.pop(0)
+        for reading in _keyword_readings(words[base:]):
+            arm = _case_arm_end(reading)
+            offset = len(words) - len(reading) + arm
+            if (not arm or offset in seen
+                    or not _case_arm_is_syntax(reading, arm, offset, own,
+                                               raw)):
+                continue
+            seen.add(offset)
+            pending.append(offset)
+            if offset < len(words):
+                offsets.append(offset)
+    return offsets
 
 
 # S144-Q-321: whether a statement's own git command is also read with its
@@ -7992,13 +8099,41 @@ def _redirected_git_reads(words, owns):
     stays one (`echo git >x -C <rc> commit -n` writes the words to x).
     Keyword heads are read before the removal, and a keyword head a
     removed word exposes ends the reading. A here-document is not read.
-    Reads no mode contextvar (_GIT_REDIRECT is its callers')."""
+    Reads no mode contextvar (_GIT_REDIRECT is its callers') but
+    _CASE_ARM_LAUNCHER (S144-Q-323: the words past each case arm's
+    pattern, _case_arm_offsets, are read the same way: `case x in x) git
+    >x -C <rc> commit -n` runs git in <rc>, Git Bash measured; True
+    appends those reads, a list records "case_launcher" for them and
+    appends none, False reads none)."""
     if not any("<" in word or ">" in word for word in words):
         return []
     pair = owns()
     if pair is None or len(pair[0]) != len(words):
         return []
     raw, own = pair
+    reads = _redirected_git_reads_in(words, raw, own)
+    mode = _CASE_ARM_LAUNCHER.get()
+    if mode is False or not any(word.endswith(")") for word in words):
+        return reads
+    more = []
+    for offset in _case_arm_offsets(words, raw, own):
+        for kept, at, start in _redirected_git_reads_in(
+                words[offset:], raw[offset:], own[offset:]):
+            read = (kept, at, offset + start)
+            if read not in reads and read not in more:
+                more.append(read)
+    if not more:
+        return reads
+    if mode is True:
+        return reads + more
+    mode.append("case_launcher")
+    return reads
+
+
+def _redirected_git_reads_in(words, raw, own):
+    """S144-Q-321: _redirected_git_reads for WORDS whose raw _TOKEN words
+    are RAW and own flags OWN (each index for index with WORDS), read
+    from WORDS' first word only. Pure."""
     reads = []
     braced = len(_keyword_readings(words)) > 1
     for braces in (False, True) if braced else (False,):
@@ -9075,15 +9210,43 @@ def _bypass_targets(command, cwd):
     -C <rc> commit -n'` -> [<rc>], `$R cd <rc>; git commit -n` ->
     [<caller>, None].
 
-    S144-Q-321: the OUTERMOST layer, around every one above: a git
-    statement is also read with its own redirection words removed
+    S144-Q-321: one layer out, around every one above: a git statement is
+    also read with its own redirection words removed
     (_redirected_git_reads), as bash removes them (_GIT_REDIRECT
     recording: the answer before S144-Q-321 exactly), then each target
     the walk with it places that it does not name yet: `git >x -C <rc>
     commit -n` -> [<rc>], `git >x -C <rc> push --no-verify` ->
-    [<caller>, <rc>]."""
-    return _memo_scope(_bypass_targets_git_redirect, _comment_free(command),
+    [<caller>, <rc>].
+
+    S144-Q-323: the OUTERMOST layer, around every one above: a launcher
+    script is also read just past a bash case arm's pattern
+    (_case_arm_launcher_scripts), as bash runs it (_CASE_ARM_LAUNCHER
+    recording: the answer before S144-Q-323 exactly), then each target
+    the walk with it places that it does not name yet: `case x in x)
+    bash -c 'git -C <rc> commit -n';; esac` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_case_launcher, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_case_launcher(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-323 there)."""
+    if _CASE_ARM_LAUNCHER.get() is not True or ")" not in command:
+        return _bypass_targets_git_redirect(command, cwd)
+    seen = []
+    token = _CASE_ARM_LAUNCHER.set(seen)
+    try:
+        base = _bypass_targets_git_redirect(command, cwd)
+    finally:
+        _CASE_ARM_LAUNCHER.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_git_redirect(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_git_redirect(command, cwd):
