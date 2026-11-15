@@ -2966,6 +2966,30 @@ function _amDrawDots(vs) {
   }
 }
 
+// S144-U-479: the spike-curve "now" marker minute. /api/state.liveclient is
+// dashboard/_liveclient.py liveclient_summary(), which sends the game clock
+// as game_time_s (whole seconds, 0.._MAX_GAME_S) and never a gameData block;
+// only the ?ui_mock=1 Active Match fixtures carry the raw Live Client
+// envelope (gameData.gameTime). Reading gameData alone pinned the live marker
+// at minute 0 for the whole game. The summary key wins, the raw envelope is
+// the fallback, and an absent or junk clock is null (no marker) - never a
+// fabricated minute 0. The minute is clamped to the 0..40 axis.
+function _amLiveNowMinute(lc) {
+  if (!lc || typeof lc !== "object" || Array.isArray(lc)) return null;
+  const ok = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  let secs = null;
+  if (ok(lc.game_time_s)) {
+    secs = lc.game_time_s;
+  } else {
+    const gd = lc.gameData;
+    if (gd && typeof gd === "object" && !Array.isArray(gd) && ok(gd.gameTime)) {
+      secs = gd.gameTime;
+    }
+  }
+  if (secs === null) return null;
+  return Math.min(40, Math.round(secs / 60));
+}
+
 // Spike-curve sparkline render helper (UX win 2026-05-20). Pulls 5+5
 // champion ids from liveclient allPlayers, splits by team-of-active-
 // player, looks up each champ's DDragon `key` integer via the champ
@@ -3040,13 +3064,10 @@ function _renderSpikeCurveFromCtx(ctx) {
     return;
   }
 
-  // Live game time in seconds -> minutes (rounded). The liveclient
-  // gameData.gameTime field is the canonical clock. Falls back to 0
-  // (sparkline still renders the curves; just no "now" marker).
-  let nowMinute = 0;
-  if (lc.gameData && typeof lc.gameData.gameTime === "number") {
-    nowMinute = Math.min(40, Math.max(0, Math.round(lc.gameData.gameTime / 60)));
-  }
+  // Live game time -> minutes (rounded): the summary's game_time_s, else the
+  // raw envelope's gameData.gameTime (S144-U-479). null = no "now" marker
+  // (the sparkline still renders the curves).
+  const nowMinute = _amLiveNowMinute(lc);
 
   // Cache-or-fetch. fetchSpikeCurve memoizes; the next state tick will
   // see the lookup populated.
@@ -3659,4 +3680,6 @@ export const __test = {
   _resolveMyTeam,
   _threatRow,
   _renderSpikeMarkersFromCtx,
+  _renderSpikeCurveFromCtx,
+  _amLiveNowMinute,
 };

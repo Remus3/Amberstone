@@ -11,7 +11,7 @@
 // game_time. This v1 renders the discrete markers + the "next spike"
 // highlight keyed to the operator's live level + finished-item count. The
 // cursor is wired when a real in-game session proves the visual (the
-// active_match panel feeds ctx.liveclient with gameData.gameTime).
+// active_match panel feeds ctx.liveclient, clock game_time_s; S144-U-479).
 //
 // Backend wire:
 //   GET /api/spike-markers?champion=<id>&level=<n>&items=<id,id>&mode=SR
