@@ -31,9 +31,15 @@ gold, damage, level, items, augments, spells, the operator's damage and
 rune lines) on the recorded team shape, with the duo placements the S144-U-518
 live-shape pin already used (duo 2 first, the operator's duo 3 second, 4
 third, 1 fourth, 6 fifth, 5 sixth). Synthetic names, puuids and game id
-only (RM-906). The Arena VALUE re-root (no runes, Arena spells 2201 / 2202,
-22xxxx / 44xxxx item ids, Arena augment ids, an 8-duo lobby) is the
-separate row S144-U-527.
+only (RM-906). The Arena VALUE re-root (22xxxx / 44xxxx item ids, Arena
+augment ids, an 8-duo lobby) is the separate row S144-U-527.
+
+S144-U-533 (the spell and rune half of S144-U-527): every recorded map-30
+participant in rewind_history.db (2414 rows, read-only) casts 2201 (Flee) and
+2202 (Flash), 2202 first in 1293 rows and 2201 first in 1121, and carries
+keystone, both styles and every perk 0. The detail below now does the same:
+odd participants 2202 / 2201, even 2201 / 2202, the operator's perks 0. The
+render half is pinned by test_pgr_arena_summoner_spells.py.
 """
 import json
 from datetime import datetime, timezone
@@ -79,11 +85,12 @@ PLAYERS = [
 ]
 
 # The operator's own stat keys beyond the roster columns (the fixture's
-# lines; perk4 / perk5 are the two secondary runes the enricher sends).
+# lines; perk4 / perk5 are the two secondary runes the enricher sends). An
+# Arena game sends no runes: every perk and both styles 0, as recorded.
 ME_EXTRA = {
-    "perk0": 8005, "perk1": 9111, "perk2": 9104, "perk3": 8014,
-    "perk4": 8226, "perk5": 8237, "perkPrimaryStyle": 8000,
-    "perkSubStyle": 8200,
+    "perk0": 0, "perk1": 0, "perk2": 0, "perk3": 0,
+    "perk4": 0, "perk5": 0, "perkPrimaryStyle": 0,
+    "perkSubStyle": 0,
     "physicalDamageDealtToChampions": 28200,
     "magicDamageDealtToChampions": 2400,
     "trueDamageDealtToChampions": 1800,
@@ -94,6 +101,12 @@ ME_EXTRA = {
     "visionWardsBoughtInGame": 0,
     "gameEndedInSurrender": False, "gameEndedInEarlySurrender": False,
 }
+
+# The two CHERRY summoner spells in both recorded orders: 2202 (Flash)
+# then 2201 (Flee) on odd participants, the other order on even ones.
+def _spells(pid):
+    return (2202, 2201) if pid % 2 else (2201, 2202)
+
 
 # The recorded detail's first twelve ban champion ids (one per player).
 BANS = [63, 35, 50, 27, 223, 25, 50, 805, 800, 897, 12, 29]
@@ -134,7 +147,8 @@ def _detail():
         if pid == ME_PID:
             stats.update(ME_EXTRA)
         parts.append({"participantId": pid, "teamId": _half(duo),
-                      "championId": champ, "spell1Id": 4, "spell2Id": 7,
+                      "championId": champ, "spell1Id": _spells(pid)[0],
+                      "spell2Id": _spells(pid)[1],
                       "stats": stats,
                       "timeline": {"lane": "NONE", "role": "NONE"}})
     base = {"firstTower": False, "firstBaron": False, "firstDargon": False,

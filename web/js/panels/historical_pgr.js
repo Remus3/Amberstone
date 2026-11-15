@@ -25,7 +25,8 @@
 import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
 import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
 
-// Numeric summoner-spell id -> DDragon filename (SR + ARAM common set).
+// Numeric summoner-spell id -> DDragon filename (SR + ARAM common set and
+// the Arena pair; S144-U-533 pins every entry to DDragon summoner.json).
 // Mirrors the last_match.js map; kept local to avoid an export churn.
 const SUMMONER_SPELL_BY_ID = {
   1: "SummonerBoost", 3: "SummonerExhaust", 4: "SummonerFlash",
@@ -33,7 +34,8 @@ const SUMMONER_SPELL_BY_ID = {
   12: "SummonerTeleport", 13: "SummonerMana", 14: "SummonerDot",
   21: "SummonerBarrier", 30: "SummonerPoroRecall", 31: "SummonerPoroThrow",
   32: "SummonerSnowball", 39: "SummonerSnowURFSnowball_Mark",
-  54: "Summoner_UltBookPlaceholder", 55: "SummonerSmiteSweep",
+  54: "Summoner_UltBookPlaceholder", 55: "Summoner_UltBookSmitePlaceholder",
+  2201: "SummonerCherryHold", 2202: "SummonerCherryFlash",
 };
 
 function _ddragonVersion() {

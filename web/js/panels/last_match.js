@@ -55,8 +55,10 @@ import { renderPgrLoadout } from './pgr_loadout.js';
 import { renderPlayerSnapshot } from './player_snapshot.js';
 
 // Numeric summoner-spell id -> DDragon filename. Covers SR + ARAM common
-// set; Arena (CHERRY) spell ids are not in this map and fall back to a
-// blank slot. Source: DDragon summoner.json. Extend if a new spell ships.
+// set and the Arena (CHERRY) pair. Source: DDragon summoner.json
+// (data/meta/ddragon_summoner_spells.json); every entry is pinned to it by
+// tests/snapshot_panels/test_pgr_arena_summoner_spells.py (S144-U-533).
+// Extend if a new spell ships.
 const SUMMONER_SPELL_BY_ID = {
   1:  "SummonerBoost",           // Cleanse
   3:  "SummonerExhaust",
@@ -73,7 +75,9 @@ const SUMMONER_SPELL_BY_ID = {
   32: "SummonerSnowball",        // legacy ARAM Mark
   39: "SummonerSnowURFSnowball_Mark", // current ARAM Mark
   54: "Summoner_UltBookPlaceholder",
-  55: "SummonerSmiteSweep",      // ult-book smite
+  55: "Summoner_UltBookSmitePlaceholder", // ult-book smite
+  2201: "SummonerCherryHold",    // Flee (Arena)
+  2202: "SummonerCherryFlash",   // Flash (Arena)
 };
 
 function _ddragonVersion() {
