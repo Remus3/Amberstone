@@ -3546,7 +3546,12 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     for (const m of rows.slice(0, 3)) {
       const card = document.createElement("div");
       card.className = "home-recent-card";
-      card.dataset.matchId = m.match_id || "";
+      // S144-U-465: the builder writes no match_id; a stored one is kept
+      // only as honest text or a positive integer ("[object Object]" was
+      // stamped here). Guard: test_home_recent_card_items_honest.py.
+      const midV = m.match_id;
+      card.dataset.matchId = (Number.isSafeInteger(midV) && midV > 0)
+        ? String(midV) : _textOf(midV);
       const gradeRaw = _gradeKey(m.grade);
       const champT = _textOf(m.champion);
       const stripeCls = (m.win === true) ? "win"
@@ -3623,12 +3628,17 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       // live patch - mirrors the active_match / last_match convention.
       const itemStrip = document.createElement("div");
       itemStrip.className = "home-recent-items";
-      const slotCount = (m.items && m.items.length) ? m.items.length : 6;
+      // S144-U-465: items are read only from a real list (builders_home.py
+      // `_lcu_build_items` writes six ints, 0 = empty, or []), and an icon
+      // paints only for a positive integer id. A string "3031" painted four
+      // one-character icons; an object with a length painted its values.
+      const itemsL = Array.isArray(m.items) ? m.items : [];
+      const slotCount = itemsL.length ? itemsL.length : 6;
       for (let i = 0; i < Math.min(slotCount, 6); i++) {
         const slot = document.createElement("span");
         slot.className = "home-recent-item-slot";
-        if (m.items && m.items[i]) {
-          const iid = m.items[i];
+        const iid = itemsL[i];
+        if (Number.isSafeInteger(iid) && iid > 0) {
           const ii = document.createElement("img");
           ii.className = "home-recent-item-icon";
           ii.src = `/data/ddragon/${ver}/img/item/${iid}.png`;
