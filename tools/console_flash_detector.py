@@ -15,9 +15,24 @@ WHAT IT PROVES ABOUT ITSELF. Absence of events is only evidence if the detector
 was alive, and on 2026-09-14 a 63-byte sampler log with no END was read as a
 quiet machine. So this one writes START, a HEARTBEAT every 30 s carrying the
 message-pump counter and the measured pumps per second, ``HOOK LOST`` if
-SetWinEventHook returns 0 or the pump stalls between heartbeats, and END. The
-attributor turns a heartbeat gap over 90 s into a DEAD-WINDOW span rather than
-into silence.
+SetWinEventHook returns 0, if a heartbeat lands a full period late (the pump
+thread was blocked, so events were not being delivered), or if the event
+callback raised, and END. The attributor turns a heartbeat gap over 90 s into a
+DEAD-WINDOW span rather than into silence, and lists every HOOK LOST line.
+
+A CALLBACK ERROR IS NEVER SWALLOWED. ctypes catches an exception that escapes a
+WINFUNCTYPE callback and hands it to sys.unraisablehook, which under pythonw
+writes to a None stderr: the event would vanish with nothing in the log. So the
+callback counts every error, writes the first one as ``HOOK LOST
+reason=callback-error`` (exception TYPE only, never its message), and HEARTBEAT
+and END carry ``errors=<n>``; END is preceded by a summary HOOK LOST line when
+there was more than one.
+
+A BAD DURATION IS REFUSED, NOT RUN. ``--seconds nan`` or a negative value used
+to write START and END with rc 0 and no capture window - the exact shape of a
+watched quiet machine - and ``inf`` never ended. A duration that is not a finite
+number >= 0 now returns 2 before the log is opened or the hook installed. 0 is
+kept as a hook-install probe (START, END, no window).
 
 EXPECT TWO EVENTS PER CONSOLE SPAWN, not one. Measured 2026-09-15: one
 unflagged cmd.exe produced EVENT_OBJECT_CREATE against the conhost pid and
@@ -28,7 +43,9 @@ higher resolution, not two sources - do not read the count as a flash rate.
 The log is an APPEND STREAM, deliberately not an atomic whole-file write: a
 capture that is killed mid-run must still carry everything it saw up to the
 kill, and a session-launched capture dies with the session (measured, run 3 on
-2026-09-14). Output lands under the gitignored ops/runtime/console_flash/
+2026-09-14). A kill can cut the last line short, so a stream opened on a file
+whose last byte is not LF writes one LF first; otherwise the next START would
+be glued onto the cut line and the attributor would never see it. Output lands under the gitignored ops/runtime/console_flash/
 (.gitignore:178) and carries basenames only - never a command line, which would
 publish the account home directory and neighbouring project names.
 
@@ -40,6 +57,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import math
 import os
 import sys
 import time
@@ -71,6 +89,23 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def _ends_mid_line(path: Path) -> bool:
+    """True when `path` is non-empty and its last byte is not LF."""
+    with path.open("rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        if fh.tell() == 0:
+            return False
+        fh.seek(-1, os.SEEK_END)
+        return fh.read(1) != b"\n"
+
+
+def _valid_seconds(seconds: object) -> bool:
+    """A capture duration is a finite real number >= 0 (bool is not a number here)."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        return False
+    return math.isfinite(seconds) and seconds >= 0
+
+
 class _Stream:
     """Append-only line writer. Flushed per line so a kill loses nothing."""
 
@@ -78,6 +113,15 @@ class _Stream:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._path = path
         self._fh = path.open("a", encoding="ascii", errors="replace", newline="\n")
+        try:
+            if _ends_mid_line(path):
+                # A previous capture was killed mid-line; close that line so this
+                # run's START starts a line of its own.
+                self._fh.write("\n")
+                self._fh.flush()
+        except BaseException:
+            self._fh.close()
+            raise
 
     def write(self, line: str) -> None:
         self._fh.write(line.rstrip("\n") + "\n")
@@ -148,14 +192,26 @@ _WINEVENTPROC = ctypes.WINFUNCTYPE(
 ) if sys.platform == "win32" else None
 
 
+def _say(text: str) -> None:
+    """Print to stderr when there is one (pythonw has none)."""
+    if sys.stderr is not None:
+        sys.stderr.write(text + "\n")
+
+
 def run(seconds: float, out_path: Path) -> int:
     """Capture for `seconds`, writing the event stream to `out_path`.
 
     The log stream is opened here and closed here, whatever `_capture` does:
     a raise from the Win32 binding, the hook install or any log write used to
-    strand the open handle (S144-P-356)."""
+    strand the open handle (S144-P-356).
+
+    Returns 2, having written nothing, for a non-Windows host or a duration
+    that is not a finite number >= 0 (S144-T-1730)."""
     if sys.platform != "win32":
-        sys.stderr.write("console_flash_detector runs on Windows only\n")
+        _say("console_flash_detector runs on Windows only")
+        return 2
+    if not _valid_seconds(seconds):
+        _say(f"console_flash_detector: --seconds must be a finite number >= 0, got {seconds!r}")
         return 2
 
     stream = _Stream(out_path)
@@ -168,18 +224,13 @@ def run(seconds: float, out_path: Path) -> int:
 def _capture(seconds: float, out_path: Path, stream: _Stream) -> int:
     """The hook, the message pump and the log lines; the caller owns `stream`."""
     api = _Win32()
-    counters = {"events": 0, "pumps": 0}
+    counters = {"events": 0, "pumps": 0, "errors": 0}
 
-    def _on_event(_hook, event, hwnd, id_object, _id_child, _thread, _ms):
-        # STAMP FIRST. Everything below this line is a lookup that can be slow.
-        stamp = _now()
+    def _record(stamp, event, hwnd, id_object):
         if id_object != OBJID_WINDOW or not hwnd:
             return
         handle = int(hwnd)
-        try:
-            cls = api.class_name(handle)
-        except OSError:
-            return
+        cls = api.class_name(handle)
         if cls not in CONSOLE_CLASSES:
             return
         pid = api.pid_of(handle)
@@ -187,6 +238,18 @@ def _capture(seconds: float, out_path: Path, stream: _Stream) -> int:
         counters["events"] += 1
         stream.write(
             f"EVENT ts={stamp} event=0x{event:04x} hwnd=0x{handle:08x} pid={pid} exe={exe} cls={cls}")
+
+    def _on_event(_hook, event, hwnd, id_object, _id_child, _thread, _ms):
+        try:
+            # STAMP FIRST. Everything after this line is a lookup that can be slow.
+            stamp = _now()
+            _record(stamp, event, hwnd, id_object)
+        except Exception as exc:  # noqa: BLE001 - ctypes swallows anything that escapes a callback
+            counters["errors"] += 1
+            if counters["errors"] == 1:
+                _write_quietly(
+                    stream,
+                    f"HOOK LOST ts={_now()} reason=callback-error type={type(exc).__name__} errors=1")
 
     callback = _WINEVENTPROC(_on_event)
     # START goes out BEFORE the hook is installed: a failing log write must not
@@ -199,7 +262,7 @@ def _capture(seconds: float, out_path: Path, stream: _Stream) -> int:
 
     if not hook:
         stream.write(f"HOOK LOST ts={_now()} reason=SetWinEventHook-returned-0")
-        stream.write(f"END ts={_now()} events=0 pumps=0")
+        stream.write(f"END ts={_now()} events=0 pumps=0 errors=0")
         return 1
 
     msg = wintypes.MSG()
@@ -220,11 +283,17 @@ def _capture(seconds: float, out_path: Path, stream: _Stream) -> int:
                 turned = counters["pumps"] - last_beat_pumps
                 rate = turned / max(now - last_beat_at, 1e-6)
                 stream.write(
-                    "HEARTBEAT ts={} pumps={} pumps_per_second={:.1f} events={}".format(
-                        _now(), counters["pumps"], rate, counters["events"]))
-                if turned == 0:
+                    "HEARTBEAT ts={} pumps={} pumps_per_second={:.1f} events={} errors={}".format(
+                        _now(), counters["pumps"], rate, counters["events"], counters["errors"]))
+                # The heartbeat runs on the pump thread, so it can never see a
+                # pump count of zero (the old `turned == 0` test was dead): a
+                # stall shows as a heartbeat that is LATE. A full period late
+                # means no message was pumped - no event delivered - for that
+                # long (S144-T-1731).
+                late = now - next_beat
+                if late >= HEARTBEAT_SECONDS:
                     stream.write(
-                        f"HOOK LOST ts={_now()} reason=message-pump-stalled")
+                        f"HOOK LOST ts={_now()} reason=message-pump-stalled late_s={late:.1f}")
                 last_beat_at = now
                 last_beat_pumps = counters["pumps"]
                 next_beat = now + HEARTBEAT_SECONDS
@@ -232,9 +301,20 @@ def _capture(seconds: float, out_path: Path, stream: _Stream) -> int:
         stream.write(f"HOOK LOST ts={_now()} reason=interrupted")
     finally:
         api.user32.UnhookWinEvent(hook)
-        stream.write("END ts={} events={} pumps={}".format(
-            _now(), counters["events"], counters["pumps"]))
+        if counters["errors"] > 1:
+            stream.write(
+                f"HOOK LOST ts={_now()} reason=callback-error errors={counters['errors']}")
+        stream.write("END ts={} events={} pumps={} errors={}".format(
+            _now(), counters["events"], counters["pumps"], counters["errors"]))
     return 0
+
+
+def _write_quietly(stream: _Stream, line: str) -> None:
+    """Best-effort write from inside the WinEvent callback, where a raise is lost anyway."""
+    try:
+        stream.write(line)
+    except (OSError, ValueError):
+        pass
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

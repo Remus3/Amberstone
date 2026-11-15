@@ -28,6 +28,8 @@ On 2026-11-14 (s165 C10) the MAIN ORDER 2026-11-14 O2/O3 commit 5393cac6a8 added
 binary-or-text reads, each a ``with`` item closed on every path (ops/loop/lane_backoff.py
 ``tail_cycles``, ops/loop/lane_model_log.py ``start_line_models`` and ``usage_rows``,
 ops/loop/usage_cause.py ``_events``).
+The s181 re-land of the true-audit tail (RM-2131) added tools/console_flash_detector.py
+``_ends_mid_line`` (S144-T-1733), a ``with`` item.
 The kinds seen:
 builtin ``open``, ``io.open``, ``codecs`` / ``gzip`` / ``bz2`` / ``lzma`` / ``tarfile`` ``.open``,
 ``os.fdopen`` and ``zipfile.ZipFile``, plus a ``<receiver>.open(`` method call (``Path.open``)
@@ -53,7 +55,7 @@ _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "do
 _OPEN_MODULES = {"io", "codecs", "gzip", "bz2", "lzma", "tarfile"}
 _MODE = re.compile(r"^[rwaxbt+U]{1,4}$")
 
-_MEASURED_TOTAL = 220
+_MEASURED_TOTAL = 221
 _MEASURED_NOT_WITH = 17
 
 _SINK = ("a process-lifetime --log-file sink for a one-shot CLI: it replaces sys.stdout and "
