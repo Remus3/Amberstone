@@ -247,7 +247,9 @@ def test_every_tab_speaks_its_stock_rows(mock_server, pw_browser):
         # S144-U-563: the measured item payload's top WPA row (Hexoptics
         # C44, n 42).
         "items": "plus 9.40 percentage points, good confidence",
-        "skills": "plus 18.82 percentage points, good confidence",
+        # S144-U-564: the measured skill payload's top WPA row (Renata
+        # Glasc W, n 29).
+        "skills": "plus 17.05 percentage points, good confidence",
         # S144-U-562: the measured rune payload's top WPA row (Time Warp
         # Tonic, n 110).
         "runes": "plus 8.76 percentage points, high confidence",

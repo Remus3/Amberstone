@@ -474,6 +474,18 @@ const _SKILLS_TAB = {
       `<td class="bi-c-skill">${badge}</td>`
     );
   },
+  // S144-U-564: one champion can max different basics first in different
+  // games (the measured /api/skill-wpa payload carries 56 such champions),
+  // so a takeaway mover named by its champion alone ("Sona +16.09pp") did
+  // not say which row it was. The rail draws the table's own skill badge
+  // beside the name and says "maxed first" to a screen reader. A missing
+  // letter adds nothing (the name stays, as before).
+  railTag(it) {
+    const skill = _text(it && it.skill);
+    if (skill === null) return '';
+    return `<span class="bi-skill-badge">${_esc(skill)}</span>` +
+      _sr('maxed first');
+  },
 };
 
 // Slot-kind badge for a rune row: KEY (keystone) vs MIN (minor).
@@ -729,7 +741,8 @@ function _moverBlock(tab, it, kind) {
     '<div class="bi-sum-block">' +
     `<div class="bi-sum-kind">${kind}</div>` +
     `<div class="bi-sum-name">${tab.iconTag(it)}` +
-    `<span>${_esc(tab.label(it))}</span></div>` +
+    `<span>${_esc(tab.label(it))}</span>` +
+    `${tab.railTag ? tab.railTag(it) : ''}</div>` +
     `<div class="bi-sum-stat ${cls}">` +
     `<span class="bi-sum-pp"><span aria-hidden="true">${_signedPP(wpa)}pp</span>` +
     `${_sr(_spokenPP(wpa))}</span>` +

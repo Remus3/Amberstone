@@ -71,10 +71,13 @@ def test_bi_takeaway_strongest_weakest(mock_server, pw_browser):
 
 
 def test_bi_takeaway_confidence_weighted(mock_server, pw_browser):
-    """1+2: the WEAKEST is chosen by wpa_shrunk, not raw wpa. On the Skills
-    fixture the raw-worst is Corki (-0.1362, n=25) but the shrink-adjusted
-    worst is Kog'Maw (-0.1167, n=39) - the rail must surface the trustworthy
-    one (Kog'Maw), proving the confidence weighting is live."""
+    """1+2: STRONGEST and WEAKEST are chosen by wpa_shrunk, not raw wpa.
+    On the Skills fixture (S144-U-564, the measured payload) the raw-best
+    is Renata Glasc W (+0.1705, n=29) but the shrink-adjusted best is Sona
+    W (+0.1518 shrunk, n=83), and the raw-worst is Corki E (-0.1362, n=25)
+    but the shrink-adjusted worst is Kog'Maw E (-0.1167, n=39) - the rail
+    must surface the trustworthy ones, proving the confidence weighting is
+    live at both ends."""
     ctx, page, errors = _open_bi(pw_browser, mock_server)
     try:
         page.click("#bi-tabs .bi-tab[data-bi-tab='skills']")
@@ -84,7 +87,10 @@ def test_bi_takeaway_confidence_weighted(mock_server, pw_browser):
             timeout=10_000,
         )
         txt = page.inner_text("#bi-summary-skills")
-        assert "Renata Glasc" in txt, f"shrunk-strongest skill missing: {txt!r}"
+        assert "Sona" in txt, f"shrunk-strongest skill missing: {txt!r}"
+        assert "Renata Glasc" not in txt, (
+            f"raw-best Renata Glasc must NOT be the strongest: {txt!r}"
+        )
         assert "Kog'Maw" in txt, (
             f"expected shrunk-worst Kog'Maw (not raw-worst Corki): {txt!r}"
         )

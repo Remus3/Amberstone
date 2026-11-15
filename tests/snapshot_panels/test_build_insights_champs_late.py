@@ -24,7 +24,8 @@ Contract pinned here:
   - the event never fetches a tab the user has not opened.
 
 Drive path: /?ui_mock=1#build-insights, fixture
-web/data/ui_mock/build_insights_skill.json (9 rows).
+web/data/ui_mock/build_insights_skill.json (231 rows since S144-U-564, the
+measured /api/skill-wpa payload).
 """
 import pytest
 
@@ -32,7 +33,7 @@ from tests.snapshot_panels.conftest import _WS_STUB
 
 VIEWPORT = {"width": 1920, "height": 920}
 _SKILL_MOCK = "/data/ui_mock/build_insights_skill.json"
-_ROWS = 9
+_ROWS = 231
 
 _COUNT = """() => {
   const m = document.getElementById('bi-skill-table-mount');
