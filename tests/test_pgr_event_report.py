@@ -140,8 +140,12 @@ def test_decision_lines_never_claim_the_decision_was_correct():
 
 def test_decision_lines_are_chronological_not_gold_ranked():
     lines = pgr.decision_pattern(_match(), _busy_timeline(7), 7)
-    times = [ln["t_ms"] for ln in lines]
-    assert times == sorted(times)
+    # Timed lines ascend; a whole-match aggregate (skill_order here) carries
+    # t_ms None and trails them (S144-T-1665).
+    times = [ln["t_ms"] for ln in lines if ln["t_ms"] is not None]
+    assert times and times == sorted(times)
+    assert [ln["t_ms"] for ln in lines][len(times):] == \
+        [None] * (len(lines) - len(times))
 
 
 # ------------------------------------------------------ cohort context

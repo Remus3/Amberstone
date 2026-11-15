@@ -2,7 +2,7 @@
  "_note": "RM-611 golden: synthetic name-scrubbed raw docs -> PGR extractor output, keyed by DERIVE_VERSION. Regenerate only together with a DERIVE_VERSION bump: python tests/test_pgr_derive_golden_rm611.py --regen",
  "extractors": {
   "pgr_event_report": {
-   "derive_version": 2,
+   "derive_version": 3,
    "output": {
     "2": {
      "cohort": {
@@ -123,7 +123,7 @@
         "team_kills": 2
        },
        "promotion": "observed, not validated - promotion to a coaching rule requires a measured win-vs-loss rate difference across the corpus (tools/mine_event_patterns.py)",
-       "t_ms": 0,
+       "t_ms": null,
        "tier": "T2",
        "validated": false,
        "value": 0.5
@@ -135,7 +135,7 @@
         "team_plates": 0
        },
        "promotion": "observed, not validated - promotion to a coaching rule requires a measured win-vs-loss rate difference across the corpus (tools/mine_event_patterns.py)",
-       "t_ms": 0,
+       "t_ms": null,
        "tier": "T2",
        "validated": false,
        "value": 0.0
@@ -149,7 +149,7 @@
         "signature": "2"
        },
        "promotion": "observed, not validated - promotion to a coaching rule requires a measured win-vs-loss rate difference across the corpus (tools/mine_event_patterns.py)",
-       "t_ms": 0,
+       "t_ms": null,
        "tier": "T2",
        "validated": false,
        "value": 0.0

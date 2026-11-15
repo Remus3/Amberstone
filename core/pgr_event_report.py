@@ -32,6 +32,14 @@ TWO CONSTRUCTION DETAILS THAT ARE NOT COSMETIC:
    metric its cohort has no table for, and rendering that as an average
    invents a comparison the corpus never made. Those metrics land in
    `unavailable` by name.
+
+INPUT CONTRACT (s144 lane 8): the match and timeline are untrusted JSON. Every
+read of them goes through core.event_patterns' strict readers, so a malformed
+blob (not a dict, a junk participant entry, an unhashable teamPosition, a bool
+or out-of-range seat) reads as "no data" here exactly as it does in every
+criterion, and render() never raises on it. The participant, the role and the
+win flag all come from that ONE seat reader, so a report can never pair one
+seat's cohort with another seat's lines.
 """
 from __future__ import annotations
 
@@ -49,6 +57,15 @@ DECISION_CRITERIA = ("skill_order", "objective_participation",
                      # RM-603: how long level-up points sat unspent.
                      "skill_point_latency")
 
+# Decision criteria that summarise the WHOLE match and carry no time of their
+# own (their Finding leaves t_ms at the dataclass default 0). Their lines get
+# t_ms None and trail the timed lines, because dating them 0:00 printed a
+# match aggregate as a game-start event and let a highlight window at game
+# start claim it (S144-T-1665). skill_point_latency is timed: its t_ms is the
+# level-up of the longest-held point.
+UNTIMED_CRITERIA = ("skill_order", "objective_participation",
+                    "kill_participation", "plate_share")
+
 # RM-611 (external reference E): version of the render() extractor. Bump it
 # whenever render()'s output for the same match + timeline changes;
 # tests/test_pgr_derive_golden_rm611.py fails until the bump lands with a
@@ -56,7 +73,10 @@ DECISION_CRITERIA = ("skill_order", "objective_participation",
 # v2 (s144 lane 8): core.event_patterns.skill_order skips EVOLVE skill-ups,
 # so a Viktor / Kha'Zix / Kai'Sa build signature changes (94 of 30050
 # corpus players, all Viktor); the synthetic golden output is unchanged.
-DERIVE_VERSION = 2
+# v3 (s144 lane 8, S144-T-1665): a whole-match aggregate decision line
+# (UNTIMED_CRITERIA) carries t_ms None and trails the timed lines instead of
+# reading as a 0:00 event; the cost view is unchanged.
+DERIVE_VERSION = 3
 
 PROMOTION_NOTE = ("observed, not validated - promotion to a coaching rule "
                   "requires a measured win-vs-loss rate difference across the "
@@ -70,23 +90,26 @@ def _by_criterion(match, timeline, pid) -> dict:
     return out
 
 
+def _purchases(by: dict) -> list:
+    """(t_ms, item_id) for every undo-corrected purchase, in event order."""
+    return [(int(t_ms), int(item_id))
+            for f in by.get("item_order", [])
+            for t_ms, item_id in f.detail.get("purchases", [])]
+
+
 def _decision_history(by: dict) -> list:
     """Every timestamped decision the player made, ascending.
 
-    Purchases come from `item_order`, which is undo-corrected, so a bought and
-    immediately undone item is not offered as an explanation for anything.
+    Purchases are the only timestamped decision: they come from `item_order`,
+    which is undo-corrected, so a bought and immediately undone item is not
+    offered as an explanation for anything. Skill points are NOT here -
+    `skill_order` records the first six slots with no time, and an undated
+    decision cannot precede anything (the old skill entries were built with
+    t_ms None and then filtered out every time, S144-T-1667).
     """
-    hist = []
-    for f in by.get("item_order", []):
-        for t_ms, item_id in f.detail.get("purchases", []):
-            hist.append({"decision": "item_purchased", "t_ms": int(t_ms),
-                         "item_id": int(item_id)})
-    for f in by.get("skill_order", []):
-        for i, slot in enumerate(f.detail.get("order", [])):
-            hist.append({"decision": "skill_level_up", "t_ms": None,
-                         "skill_slot": int(slot), "point": i + 1})
-    return sorted([h for h in hist if h["t_ms"] is not None],
-                  key=lambda h: h["t_ms"])
+    hist = [{"decision": "item_purchased", "t_ms": t_ms, "item_id": item_id}
+            for t_ms, item_id in _purchases(by)]
+    return sorted(hist, key=lambda h: h["t_ms"])
 
 
 def _attribute(history: list, t_ms: int):
@@ -107,7 +130,10 @@ def _attribute(history: list, t_ms: int):
 
 def cost_attribution(match, timeline, pid) -> list:
     """Ordered list of what cost the most, each attributed to a decision."""
-    by = _by_criterion(match, timeline, pid)
+    return _cost_lines(_by_criterion(match, timeline, pid))
+
+
+def _cost_lines(by: dict) -> list:
     history = _decision_history(by)
     tags: dict = {}
     for name in DEATH_SUBSETS:
@@ -133,8 +159,15 @@ def cost_attribution(match, timeline, pid) -> list:
 # ------------------------------------------------------------ win side
 
 def decision_pattern(match, timeline, pid) -> list:
-    """What the player did, in order, with no correctness claim attached."""
-    by = _by_criterion(match, timeline, pid)
+    """What the player did, in order, with no correctness claim attached.
+
+    Timed lines come first, ascending; whole-match aggregates
+    (UNTIMED_CRITERIA) follow with t_ms None, ordered by name.
+    """
+    return _decision_lines(_by_criterion(match, timeline, pid))
+
+
+def _decision_lines(by: dict) -> list:
     lines = []
     for f in by.get("item_order", []):
         for t_ms, item_id in f.detail.get("purchases", []):
@@ -143,9 +176,11 @@ def decision_pattern(match, timeline, pid) -> list:
                           "tier": f.tier})
     for name in DECISION_CRITERIA:
         for f in by.get(name, []):
-            lines.append({"criterion": name, "t_ms": f.t_ms, "value": f.value,
+            t_ms = None if name in UNTIMED_CRITERIA else f.t_ms
+            lines.append({"criterion": name, "t_ms": t_ms, "value": f.value,
                           "detail": dict(f.detail), "tier": f.tier})
-    lines.sort(key=lambda ln: (ln["t_ms"], ln["criterion"]))
+    lines.sort(key=lambda ln: (ln["t_ms"] is None, ln["t_ms"] or 0,
+                               ln["criterion"]))
     for ln in lines:
         ln["validated"] = False
         ln["promotion"] = PROMOTION_NOTE
@@ -154,23 +189,21 @@ def decision_pattern(match, timeline, pid) -> list:
 
 # ------------------------------------------------------- cohort context
 
-def _participant(match, pid):
-    for p in (match.get("info") or {}).get("participants") or []:
-        if p.get("participantId") == pid:
-            return p
-    return None
-
-
 def cohort_context(match, pid, baselines) -> dict:
     """Percentile bands for this player's outcome metrics vs their role cohort.
 
     `unavailable` names every metric the cohort had no table for, so a missing
     comparison is visible instead of silently reading as average.
+
+    The participant and the role come from core.event_patterns' strict seat
+    reader (S144-T-1663 / S144-T-1664): a malformed match, a junk participant
+    entry or a non-seat pid (a bool, 0, 11+, a string) finds no participant
+    instead of raising or, for True, borrowing seat 1.
     """
-    participant = _participant(match, pid)
+    participant = ep._participant(match, pid)
     if not participant:
         return {"ranked": [], "unavailable": [], "role": ""}
-    role = ep.POSITION_TO_ROLE.get(participant.get("teamPosition") or "", "")
+    role = ep.role_of(match, pid)
     metrics = cb.participant_metrics(participant)
     ranked, unavailable = [], []
     for name in sorted(metrics):
@@ -184,9 +217,10 @@ def cohort_context(match, pid, baselines) -> dict:
 def render(match, timeline, pid, baselines=None) -> dict:
     """One player's PGR. The outcome selects the VIEW, never a sign."""
     win = ep.won(match, pid)
+    # One analyse() pass feeds both the view and the gold profile
+    # (S144-T-1666: it used to run twice per player).
     by = _by_criterion(match, timeline, pid)
-    lines = (decision_pattern(match, timeline, pid) if win
-             else cost_attribution(match, timeline, pid))
+    lines = _decision_lines(by) if win else _cost_lines(by)
     gold = by.get("gold_deficit_profile") or []
     return {
         "participant_id": pid,
@@ -208,8 +242,15 @@ def _fmt_attr(attr) -> str:
     if attr["decision"] == "item_purchased":
         what = f"bought {attr['item_id']}"
     else:
-        what = f"skill {attr.get('skill_slot')}"
+        what = str(attr["decision"])
     return f"{what} {attr['gap_ms'] // 1000}s earlier"
+
+
+def _fmt_time(t_ms) -> str:
+    """m:ss as `12m05s`, or `whole match` for an untimed aggregate line."""
+    if t_ms is None:
+        return "whole match"
+    return f"{t_ms // 60000:>2}m{t_ms // 1000 % 60:02d}s"
 
 
 def render_text(report: dict) -> str:
@@ -224,7 +265,7 @@ def render_text(report: dict) -> str:
         for ln in report["lines"]:
             tags = (" [" + ",".join(ln["tags"]) + "]") if ln["tags"] else ""
             out.append(f"  {ln['magnitude_gold']:>6}g  "
-                       f"{ln['t_ms'] // 60000:>2}m{ln['t_ms'] // 1000 % 60:02d}s"
+                       f"{_fmt_time(ln['t_ms'])}"
                        f"  {ln['criterion']}{tags}  "
                        f"after {_fmt_attr(ln['attributed_to'])}")
         if not report["lines"]:
@@ -232,8 +273,7 @@ def render_text(report: dict) -> str:
     else:
         out.append("decisions in order (NOT validated as correct):")
         for ln in report["lines"]:
-            out.append(f"  {ln['t_ms'] // 60000:>2}m"
-                       f"{ln['t_ms'] // 1000 % 60:02d}s  {ln['criterion']}  "
+            out.append(f"  {_fmt_time(ln['t_ms'])}  {ln['criterion']}  "
                        f"{ln['detail']}")
     cohort = report["cohort"]
     if cohort["ranked"]:
