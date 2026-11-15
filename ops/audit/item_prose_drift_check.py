@@ -29,7 +29,11 @@ It detects MOVES between snapshots; it does not judge whether a number the
 engine models is right at a single patch.
 
 Read-only. Exit 0 = in sync, 1 = drift / stale review, 2 = no current or no
-previous snapshot.
+previous snapshot, or an input error (``CatalogError``: a ``current.txt`` that
+is not a dotted patch version or not UTF-8; a snapshot that is unreadable,
+not UTF-8, not JSON or has no ``data`` object; an engine row that is not an
+object or whose description is not a string; a previous snapshot holding none
+of the engine rows). An input error is never reported as drift or as in sync.
 
     python ops/audit/item_prose_drift_check.py [--data-root <data/daemon_slayer>]
 """
@@ -84,6 +88,10 @@ _NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 _PATCH_RE = re.compile(r"^\d+(?:\.\d+)+$")
 
 
+class CatalogError(ValueError):
+    """A snapshot, ``current.txt`` or engine row this tool cannot read honestly."""
+
+
 def prose_numbers(description: Optional[str]) -> tuple[str, ...]:
     """Ordered numbers of the passive prose (``<stats>`` block removed, tags stripped)."""
     body = _STATS_RE.sub(" ", description or "")
@@ -92,6 +100,13 @@ def prose_numbers(description: Optional[str]) -> tuple[str, ...]:
 
 def patch_key(patch: str) -> tuple[int, ...]:
     return tuple(int(p) for p in patch.split("."))
+
+
+def _require_patch(patch: str) -> str:
+    """A dotted patch version, or CatalogError (no path segment, no ``..``)."""
+    if not _PATCH_RE.match(patch):
+        raise CatalogError(f"current {patch!r} is not a dotted patch version")
+    return patch
 
 
 def list_patches(data_root: Path) -> list[str]:
@@ -111,11 +126,18 @@ def previous_patch(data_root: Path, current: str) -> Optional[str]:
 
 
 def current_patch(data_root: Path) -> Optional[str]:
+    """The patch ``current.txt`` names; None when it is absent or blank.
+
+    Raises CatalogError when it is not UTF-8 or not a dotted patch version.
+    """
+    path = data_root / "current.txt"
     try:
-        text = (data_root / "current.txt").read_text(encoding="utf-8").strip()
+        text = path.read_bytes().decode("utf-8").strip()
     except OSError:
         return None
-    return text or None
+    except UnicodeDecodeError as exc:
+        raise CatalogError(f"{path} is not UTF-8: {exc}") from exc
+    return _require_patch(text) if text else None
 
 
 def load_engine_ids() -> set[str]:
@@ -125,9 +147,38 @@ def load_engine_ids() -> set[str]:
 
 
 def _load_items(data_root: Path, patch: str) -> dict:
-    blob = json.loads((data_root / patch / "items.json").read_text(encoding="utf-8"))
+    """The ``data`` object of one snapshot, or CatalogError.
+
+    A missing ``data`` object is an error, never ``{}``: an empty previous
+    snapshot read as "nothing moved" (IN SYNC) and an empty current one as
+    "every engine row dropped".
+    """
+    path = data_root / patch / "items.json"
+    try:
+        blob = json.loads(path.read_bytes().decode("utf-8"))
+    except OSError as exc:
+        raise CatalogError(f"{patch} items.json is unreadable: {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise CatalogError(f"{patch} items.json is not UTF-8: {exc}") from exc
+    except ValueError as exc:
+        raise CatalogError(f"{patch} items.json is not JSON: {exc}") from exc
     data = blob.get("data") if isinstance(blob, dict) else None
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        raise CatalogError(f"{patch} items.json has no `data` object")
+    return data
+
+
+def _row(items: dict, patch: str, iid: str) -> tuple[str, Optional[str]]:
+    """(name, description) of an engine row, or CatalogError naming it."""
+    row = items[iid]
+    if not isinstance(row, dict):
+        raise CatalogError(f"{patch} item {iid} is not an object: {type(row).__name__}")
+    desc = row.get("description")
+    if desc is not None and not isinstance(desc, str):
+        raise CatalogError(
+            f"{patch} item {iid} description is not a string: {type(desc).__name__}"
+        )
+    return str(row.get("name", "?")), desc
 
 
 @dataclass
@@ -158,9 +209,13 @@ def check(
     engine_ids: Optional[Iterable[str]] = None,
     reviewed: Optional[dict[str, dict[str, Optional[tuple[str, ...]]]]] = None,
 ) -> ProseReport:
-    """Diff every engine row's passive-prose numbers, previous snapshot -> current."""
+    """Diff every engine row's passive-prose numbers, previous snapshot -> current.
+
+    Raises CatalogError on an input this tool cannot read honestly (see the
+    module docstring); a missing snapshot is ``missing_snapshot``, not an error.
+    """
     rep = ProseReport()
-    cur = current or current_patch(data_root)
+    cur = _require_patch(current) if current else current_patch(data_root)
     if cur is None or not (data_root / cur / "items.json").is_file():
         return rep
     rep.current = cur
@@ -171,13 +226,19 @@ def check(
     ids = {str(i) for i in (load_engine_ids() if engine_ids is None else engine_ids)}
     table = (REVIEWED if reviewed is None else reviewed).get(cur, {})
     old_items, new_items = _load_items(data_root, prev), _load_items(data_root, cur)
+    if ids and not ids.intersection(old_items):
+        raise CatalogError(
+            f"{prev} items.json holds none of the {len(ids)} engine rows: no baseline"
+        )
     moved: set[str] = set()
+    live_nums: dict[str, tuple[str, ...]] = {}
     for iid in sorted(ids, key=lambda s: (len(s), s)):
         if iid not in old_items:
             continue
-        old_nums = prose_numbers(old_items[iid].get("description"))
+        old_name, old_desc = _row(old_items, prev, iid)
+        old_nums = prose_numbers(old_desc)
         if iid not in new_items:
-            rep.names[iid] = str(old_items[iid].get("name", "?"))
+            rep.names[iid] = old_name
             moved.add(iid)
             if iid in table and table[iid] is None:
                 rep.reviewed_ok.append(iid)
@@ -185,8 +246,9 @@ def check(
                 rep.removed.append(iid)
             continue
         rep.compared += 1
-        rep.names[iid] = str(new_items[iid].get("name", "?"))
-        new_nums = prose_numbers(new_items[iid].get("description"))
+        new_name, new_desc = _row(new_items, cur, iid)
+        rep.names[iid] = new_name
+        new_nums = live_nums[iid] = prose_numbers(new_desc)
         if new_nums == old_nums:
             continue
         moved.add(iid)
@@ -198,8 +260,7 @@ def check(
         if iid not in moved:
             rep.stale_reviews[iid] = (nums, None)
         elif iid not in rep.reviewed_ok:
-            live = prose_numbers(new_items[iid].get("description")) if iid in new_items else None
-            rep.stale_reviews[iid] = (nums, live)
+            rep.stale_reviews[iid] = (nums, live_nums.get(iid))
     return rep
 
 
@@ -207,7 +268,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data-root", type=Path, default=DATA_ROOT)
     args = ap.parse_args(argv)
-    rep = check(data_root=args.data_root)
+    try:
+        rep = check(data_root=args.data_root)
+    except CatalogError as exc:
+        print(f"INPUT ERROR under {args.data_root}: {exc}", file=sys.stderr)
+        return 2
     if rep.missing_snapshot:
         print(
             f"NO SNAPSHOT PAIR under {args.data_root}: current={rep.current} "
