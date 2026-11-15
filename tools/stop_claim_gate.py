@@ -4325,13 +4325,56 @@ def _argument_substitution_commands(statement, aware=False):
     (a `#` comment and a heredoc body skipped) when that differs from the
     close above, in order, each once, none already a body above (the scan
     itself, and so the bodies above, are unchanged)."""
-    powershell = any(
-        _PS_ASSIGN_HEAD.match(head.sub("", statement.strip()))
+    powershell = _substitution_powershell(statement)
+    bodies, extra = [], []
+    for start, end, width in _substitution_spans(statement):
+        body = statement[start:] if end is None else statement[start:end - 1]
+        if body.strip() and body not in bodies:
+            bodies.append(body)
+        if aware and width == 2:
+            alt = _substitution_close_aware(statement, start, powershell)
+            if alt is not None and alt != end:
+                extra.append(statement[start:alt - 1])
+    if aware:
+        return [body for body in dict.fromkeys(extra)
+                if body.strip() and body not in bodies]
+    return bodies
+
+
+def _substitution_powershell(lead):
+    """True when LEAD (a statement's text) opens with a PowerShell
+    assignment, behind any keyword or brace head: its substitutions are
+    read with PowerShell's rules (see _argument_substitution_commands)."""
+    return any(
+        _PS_ASSIGN_HEAD.match(head.sub("", lead.strip()))
         for head in (_SH_KEYWORD_HEAD_TEXT, _PS_BRACE_HEAD_TEXT))
+
+
+def _substitution_spans(statement, i=0, lead=None, held=None):
+    """The scan of _argument_substitution_commands (see there), lazily:
+    (START, END, WIDTH) for each substitution in STATEMENT's words from
+    index I on, in order, START the index its body starts at, END the
+    index after its matching close or None when it does not close (the
+    last span then), WIDTH 2 for a `$(` / `<(` / `>(` opener and 1 for a
+    backtick. LEAD (default STATEMENT) is the text whose head decides
+    PowerShell's rules. S144-Q-283 (a) reads it lazily from a statement
+    piece's start in the whole command (LEAD the piece), so it stops at
+    the first span past that piece.
+
+    HELD (S144-Q-283 (a), _split_bodies's REACH) is a list whose item 1
+    says whether this reading closes a `$(` / `<(` / `>(` with
+    _substitution_close_aware (True) instead of _substitution_close: an
+    opener the plain close leaves unclosed is closed the aware way (a `#`
+    comment and a heredoc body skipped: `echo $(cat <<EOF<NL>(<NL>EOF<NL>)`
+    closes at its real `)`), and item 1 then turns True for the rest of
+    the reading, so at most one plain scan per reading runs to the end
+    (a later aware scan that runs to the end ends the reading: none closes
+    it, and bash rejects the command)."""
+    lead = statement if lead is None else lead
+    powershell = _substitution_powershell(lead)
     escape = "`" if powershell else "\\"
     openers = ("$(",) if powershell else _ARG_SUB_OPENERS
-    bodies, extra = [], []
-    i, n, quoted = 0, len(statement), False
+    first, n, quoted = i, len(statement), False
     while i < n:
         char = statement[i]
         if char == escape or (char == "`" and _sh_backtick_end(
@@ -4354,7 +4397,7 @@ def _argument_substitution_commands(statement, aware=False):
             continue
         elif char == '"':
             quoted = True
-        elif char == "#" and (i == 0 or statement[i - 1].isspace()):
+        elif char == "#" and (i == first or statement[i - 1].isspace()):
             break
         elif statement.startswith(openers, i):
             width = 2
@@ -4364,22 +4407,20 @@ def _argument_substitution_commands(statement, aware=False):
             i += 1
             continue
         start = i + width
-        end = (_substitution_close(statement, start, powershell)
-               if width == 2 else _sh_backtick_end(statement, start))
-        body = statement[start:] if end is None else statement[start:end - 1]
-        if body.strip() and body not in bodies:
-            bodies.append(body)
-        if aware and width == 2:
-            alt = _substitution_close_aware(statement, start, powershell)
-            if alt is not None and alt != end:
-                extra.append(statement[start:alt - 1])
+        if width != 2:
+            end = _sh_backtick_end(statement, start)
+        elif held is not None and held[1]:
+            end = _substitution_close_aware(statement, start, powershell)
+        else:
+            end = _substitution_close(statement, start, powershell)
+            if end is None and held is not None:
+                held[1] = True
+                end = _substitution_close_aware(statement, start,
+                                                powershell)
+        yield start, end, width
         if end is None:
             break
         i = end
-    if aware:
-        return [body for body in dict.fromkeys(extra)
-                if body.strip() and body not in bodies]
-    return bodies
 
 
 def _argument_bodies(statement):
@@ -4419,6 +4460,103 @@ def _argument_bodies(statement):
             mode.append("arg")
         return []
     return bodies
+
+
+# S144-Q-283 (a): whether the walks (_has_bypass_walk, _placed_reading; EXTRA
+# only) also walk each substitution a statement piece opens and a statement
+# break splits (_split_bodies). True walks them; False never (the walks
+# before S144-Q-283 (a)); while _bypass_targets computes the answer before
+# S144-Q-283 (a) it holds a list instead: none is walked, and "split" is
+# appended when one would have been, so the walk with them runs only for a
+# command that has one.
+_SPLIT_SUBS = contextvars.ContextVar("stop_claim_gate_split_subs",
+                                     default=True)
+# A `$(` / `<(` / `>(` opener (_ARG_SUB_OPENERS): a piece with none splits
+# no substitution, so _split_bodies does not scan it.
+_SPLIT_OPENER = re.compile(r"[$<>]\(")
+# S144-Q-283 (a): True while a split body is walked (_split_walk). Such a walk
+# skips each piece that lies inside a deeper split body it walks whole
+# (_inside_split), so each character is walked at most once below the
+# top-level walk, whatever the nesting; the top-level walk (False) walks
+# every piece as before, so the answer it gave is kept.
+_IN_SPLIT = contextvars.ContextVar("stop_claim_gate_in_split", default=False)
+
+
+def _split_bodies(raw, begin, stop, reach=None):
+    """S144-Q-283 (a): the body of each `$( ... )` / `<( ... )` / `>( ... )`
+    that the statement piece RAW[BEGIN:STOP] (one of _statement_spans(RAW))
+    opens and whose matching close lies past STOP, cut at that close
+    (_substitution_spans over RAW from BEGIN), each once, as _SPLIT_SUBS
+    says (none while recording "split" in its list).
+
+    _STATEMENT_BREAK splits inside a substitution (only quotes are
+    masked), so `r=$(cd ../rc; git commit -n)` reads as `r=$(cd ../rc`
+    and `git commit -n)`: the cd, walked inside the first piece's body
+    with its own directory, never moved the commit, and the words after
+    the close glue onto the last inner command (`echo $(cd x; git commit
+    -n) y` reads `git commit -n) y`, no bypass). The whole body runs as one
+    script in a subshell, so it is walked from the piece's directory and
+    its cd never moves the pieces after the close. A substitution closed
+    inside its piece is not returned (the assignment and argument readers
+    read it), nor an unclosed one (bash rejects it, nothing runs), nor a
+    backtick span (S144-Q-282: an unclosed backtick in a piece is an
+    escape there).
+
+    REACH (a one-item list, the walk's) holds the index after the furthest
+    close returned so far in this reading of RAW: a piece starting before
+    it lies inside a body already walked whole (from the directory the
+    body reaches it with), so it returns none, and each returned close
+    moves REACH. Without it every piece of `echo $(a; echo $(a; ...))`
+    would walk its own body again at every level (exponential). REACH's
+    item 1 is _substitution_spans's HELD: an opener the plain close leaves
+    unclosed is closed the aware way (a `(` in a heredoc body or a `#`
+    comment no longer hides a valid substitution's close, so the split
+    body after it is still read), and the rest of the reading closes the
+    aware way, so only one plain scan runs to the end. An opener neither
+    reading closes moves REACH to the end of RAW: bash rejects the whole
+    command, and each later piece would otherwise scan to the end again
+    (quadratic)."""
+    mode = _SPLIT_SUBS.get()
+    piece = raw[begin:stop]
+    if (mode is False or not _SPLIT_OPENER.search(piece)
+            or (reach is not None and begin < reach[0])):
+        return []
+    found = []
+    if reach is None:
+        reach = [0, False]
+    for start, end, width in _substitution_spans(raw, begin, piece, reach):
+        if start - width >= stop:
+            break
+        if width == 2 and end is None:
+            reach[0] = len(raw)
+            break
+        if width != 2 or end <= stop:
+            continue
+        body = raw[start:end - 1]
+        reach[0] = max(reach[0], end)
+        if body.strip() and body not in found:
+            found.append(body)
+    if isinstance(mode, list):
+        if found:
+            mode.append("split")
+        return []
+    return found
+
+
+def _inside_split(begin, reach):
+    """S144-Q-283 (a): True when the piece at BEGIN lies inside a split body
+    REACH says was walked whole, and this walk is itself a split body's
+    (_IN_SPLIT): it skips the piece (see _IN_SPLIT)."""
+    return _IN_SPLIT.get() and begin < reach[0]
+
+
+def _split_walk(func, *args, **kwargs):
+    """FUNC(*ARGS, **KWARGS) with _IN_SPLIT on: a split body's walk."""
+    token = _IN_SPLIT.set(True)
+    try:
+        return func(*args, **kwargs)
+    finally:
+        _IN_SPLIT.reset(token)
 
 
 # S144-Q-164 (read only when EXTRA is on): PowerShell evaluates the
@@ -4903,13 +5041,19 @@ def _bare(statement):
 
 def _statements(raw):
     """RAW split at statement breaks outside quotes."""
+    return [raw[begin:stop] for begin, stop in _statement_spans(raw)]
+
+
+def _statement_spans(raw):
+    """The (BEGIN, STOP) of each piece of _statements(RAW), in order
+    (S144-Q-283 (a) reads a piece's place in RAW)."""
     masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), raw)
-    parts, start = [], 0
+    spans, start = [], 0
     for match in [*_STATEMENT_BREAK.finditer(masked), None]:
         stop, after = match.span() if match else (len(raw), len(raw))
-        parts.append(raw[start:stop])
+        spans.append((start, stop))
         start = after
-    return parts
+    return spans
 
 
 def _readings(command, extra=False, top=False):
@@ -5305,8 +5449,10 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     amp = _CALL_AMP.get()
     arg = _ARG_SUBS.get()
     aware = _SUB_AWARE.get()
+    split = _SPLIT_SUBS.get()
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            aware if isinstance(aware, bool) else "recording",
+           split if isinstance(split, bool) else "recording", _IN_SPLIT.get(),
            arg if isinstance(arg, bool) else "recording",
            amp if isinstance(amp, bool) else "recording",
            mode if isinstance(mode, bool) else "recording",
@@ -5336,14 +5482,28 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         return False
     if depth > BYPASS_NEST_MAX:
         return flagged  # fail closed: the raw script holds a flag and a git word
+    split = []  # S144-Q-283 (a): (body, seed) of each split substitution
     for text in _readings(command, extra, top=depth == 0):
         variables = dict(seed)
-        for statement in _statements(text):
+        reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
+        for begin, stop in _statement_spans(text):
+            if _inside_split(begin, reach):
+                continue
+            statement = text[begin:stop]
             bare = _bare(statement)
             words = _tokens(bare)
             if parsed and _raw_words_bypass(statement, words, depth, extra, expand,
                                             late):
                 return True
+            # S144-Q-283 (a): a substitution this piece opens and a statement
+            # break splits runs whole (in a subshell that sees the walk's
+            # variables): `echo $(cd x; git commit -n) y`. Walked after
+            # every reading (below): the answer is the same, and a command
+            # its pieces already count never walks the body again.
+            if extra:
+                for body in _split_bodies(text, begin, stop, reach):
+                    if (body, _seed(variables)) not in split:
+                        split.append((body, _seed(variables)))
             if not held:
                 continue
             expanded = _held_words(bare, variables)
@@ -5357,7 +5517,9 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             if _seeded_bodies_bypass(statement, variables, depth, extra, late):
                 return True
             _assigned(bare, variables)
-    return False
+    return any(_split_walk(_has_bypass, body, depth + 1, extra, expand,
+                           late, body_seed)
+               for body, body_seed in split)
 
 
 # S144-Q-269: whether _has_bypass walks a statement's bodies with the
@@ -5641,7 +5803,10 @@ def _statement_bodies(statement):
     the only body the base walk of _bypass_targets_walk reads (the walk
     before S144-Q-262, kept whole as the prefix), and replacing it by the
     cut turns a fail-closed [None] answer into a miss (`r=$(echo a ; sudo
-    -u git git -C <rc> commit -n) y` behind another statement). Its cost
+    -u git git -C <rc> commit -n) y` behind another statement; since
+    S144-Q-283 (a) that bash shape's commit is also placed at RC from the
+    whole split substitution, but the PowerShell `$r = (echo a; ...) + 1`
+    twin still needs the uncut body). Its cost
     is an over-count: the outer words are glued onto the body's last
     command (`r=$(git -C <rc> commit -m x) true -n` counts at RC; filed
     S144-Q-279) and the walks after the base read it again (a duplicate
@@ -5769,7 +5934,19 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     words (_late_git_targets); it decides no first-word hit, so it never
     changes what the first-word walk places."""
     targets = []
-    for text in _statements(raw):
+    reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
+    for begin, stop in _statement_spans(raw):
+        if _inside_split(begin, reach):
+            continue
+        text = raw[begin:stop]
+        if extra and not legacy:
+            # S144-Q-283 (a): a substitution this piece opens and a statement
+            # break splits is walked whole from HERE (a subshell: its cd
+            # never moves the pieces after its close).
+            for body in _split_bodies(raw, begin, stop, reach):
+                targets.extend(_split_walk(
+                    _placed, body, here, variables, depth + 1, extra=extra,
+                    expand=expand, late=late))
         statement = _bare(text)
         if not statement:
             continue
@@ -5986,8 +6163,43 @@ def _bypass_targets(command, cwd):
     cut where a `#` comment or a heredoc body no longer hides its close
     (_SUB_AWARE recording: the answer before S144-Q-283 (b) exactly, then
     each target the walk with them places that it does not name yet:
-    `echo "$(echo a # )<NL>git -C <rc> commit -n)" x`)."""
-    return _memo_scope(_bypass_targets_aware, command, cwd)
+    `echo "$(echo a # )<NL>git -C <rc> commit -n)" x`).
+
+    S144-Q-283 (a): the same one layer further out for a substitution split
+    at a statement break inside it (_SPLIT_SUBS recording: the answer
+    before S144-Q-283 (a) exactly, then each target the walk with the
+    whole bodies places that it does not name yet: `r=$(cd <rc>; git
+    commit -n)`)."""
+    return _memo_scope(_bypass_targets_split, command, cwd)
+
+
+def _bypass_targets_split(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-283 (a) there)."""
+    if _SPLIT_SUBS.get() is not True:
+        return _bypass_targets_aware(command, cwd)
+    seen = []
+    token = _SPLIT_SUBS.set(seen)
+    try:
+        base = _bypass_targets_aware(command, cwd)
+    finally:
+        _SPLIT_SUBS.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    # One walk with every reading on (as the caller set them), not the
+    # layered walk again: the base already holds the layered answer whole,
+    # so this walk only has to add what the whole bodies place, and the
+    # layered one would cost every layer's passes twice (measured 2.3 s
+    # against 0.9 s for a counted 20000-character `echo $(a; ...)`). It is
+    # a split walk (_IN_SPLIT): the pieces inside a split body are read
+    # only in that body, so they are walked once, and their glued pieces
+    # (`git commit -m x) -n`), which the base already read, add nothing.
+    for target in _split_walk(_bypass_targets_once, command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_aware(command, cwd):

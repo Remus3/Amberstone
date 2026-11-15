@@ -112,9 +112,11 @@ def _names(targets):
 
 def _old(func, *args):
     """FUNC(*ARGS) with the S144-Q-265 hit bodies off: the walk before this
-    row exactly (its last walk then adds nothing)."""
+    row exactly (its last walk then adds nothing; it had no S144-Q-283 (a)
+    split bodies either)."""
     def run():
         gate._HIT_BODIES.set(False)
+        gate._SPLIT_SUBS.set(False)
         return func(*args)
     return contextvars.copy_context().run(run)
 

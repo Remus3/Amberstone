@@ -106,9 +106,11 @@ def _names(targets):
 
 
 def _old(func, *args, **kwargs):
-    """FUNC(*ARGS) with the argument bodies off: the walk before this row."""
+    """FUNC(*ARGS) with the argument bodies off: the walk before this row
+    (which had no S144-Q-283 (a) split bodies either)."""
     def run():
         gate._ARG_SUBS.set(False)
+        gate._SPLIT_SUBS.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 

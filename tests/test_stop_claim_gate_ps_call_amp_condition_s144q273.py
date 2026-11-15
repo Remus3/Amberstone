@@ -87,9 +87,11 @@ def _names(targets):
 
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the call-operator reading off: the walk before
-    this row."""
+    this row (which had no S144-Q-283 (a) split bodies either: a `&` is a
+    statement break, so they read `$(& git ...)` whole)."""
     def run():
         gate._CALL_AMP.set(False)
+        gate._SPLIT_SUBS.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 

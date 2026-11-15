@@ -104,9 +104,13 @@ def test_the_uncut_body_keeps_the_answer_fail_closed(shape, tmp_path):
 def test_dropping_the_uncut_body_loses_a_fail_closed_answer(
         shape, tmp_path, monkeypatch):
     """Why it is kept: with only the cut body the answer is placed off RC,
-    so _bypass_hits_rc misses the `-C <rc> commit -n`."""
+    so _bypass_hits_rc misses the `-C <rc> commit -n`. Measured on the
+    walk this decision was taken on: S144-Q-283 (a)'s split bodies (off here)
+    now place the bash shape's commit at RC from the whole substitution."""
     caller, rc_common = _repos(tmp_path)
     monkeypatch.setattr(gate, "_assignment_commands", _cut_only)
+    monkeypatch.setattr(gate, "_SPLIT_SUBS",
+                        contextvars.ContextVar("split_off", default=False))
     assert None not in _fresh(gate._bypass_targets, shape, caller)
     assert _fresh(gate._bypass_hits_rc, shape, caller, rc_common) is False
 
