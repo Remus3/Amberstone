@@ -79,11 +79,7 @@ _BASELINE = {
     "app/_game_lifecycle.py": "frozen",
     "tools/citation_audit.py": "cites are the tool's subject",
     "tools/stop_claim_gate.py": "quotes a cite as the pattern it detects",
-    "dashboard/routes_loop_control.py": "another lane branch changed it",
-    "dashboard/routes_state.py": "another lane branch changed it",
     "dashboard/routes_build_plan.py": "another lane branch changed it",
-    "dashboard/routes_coach.py": "another lane branch changed it",
-    "dashboard/routes_sr_user_builds.py": "another lane branch changed it",
 }
 
 

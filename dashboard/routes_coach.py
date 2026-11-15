@@ -272,7 +272,7 @@ def _serve_champ_select_coach_post(h, payload) -> None:
         # coaching went silently off with a valid key in the environment.
         # Delegating to the shared reader gives the whole process ONE order
         # (env first, file fallback) instead of a seventh local variant;
-        # dashboard/_screen_read.py:89 already imports this same helper, so
+        # dashboard/_screen_read.py already imports this same helper, so
         # no new package edge. read_api_key never raises, so the route keeps
         # its fail-soft posture - "" reaches coach_pick's own missing-key
         # guard and answers 200 with "(API key missing - coach disabled)".

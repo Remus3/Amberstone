@@ -17,7 +17,7 @@ steps (consecutive appends yielded deltas of 0 or ~1,000,000 ns). Two writes
 inside the same millisecond therefore share an mtime. Both of the file's
 mutation paths change its size - appends grow it, and
 `agents.agent1_lead.scheduler.Scheduler.compact` only rewrites when the line
-count strictly drops (scheduler.py:315-321) - so size is the discriminator
+count strictly drops (`Scheduler.compact`) - so size is the discriminator
 that mtime granularity cannot provide. `test_size_change_invalidates_even_when_mtime_is_identical`
 pins exactly that.
 """

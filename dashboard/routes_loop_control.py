@@ -7,12 +7,13 @@ directive override for the next cycle - all from the phone over Tailscale
 (https://rc-host:8888 -> Settings) without shelling into Legion.
 
 Trust model (re-measured lane 8 cycle 21 - the previous wording described the
-:8888 surface this route no longer sits on). mc/routes.py:16 is the ONLY
+:8888 surface this route no longer sits on). mc/routes.py is the ONLY
 production importer, so the perimeter is Mission Control's, not the dashboard's:
-mc/server.py:39 binds 127.0.0.1 + the Tailscale address ONLY (never a wildcard,
-never the LAN address), mc/server.py:62-66 refuses to start without TLS, and
-mc/handler.py:92 gates every POST on a bearer token that fails CLOSED
-(mc/auth.py:48-61 - 503 when unconfigured, 401 on absent/mismatched). That is a
+mc/server.py `bind_addresses` binds 127.0.0.1 + the Tailscale address ONLY
+(never a wildcard, never the LAN address), mc/server.py refuses to start
+without the TLS cert and key files (it loads them through `_ssl_context`), and
+mc/handler.py `do_POST` gates every POST on a bearer token that fails CLOSED
+(mc/auth.py `check` - 503 when unconfigured, 401 on absent/mismatched). That is a
 STRONGER perimeter than the old paragraph claimed, not a weaker one; do not
 relax this route on the belief that it is only as guarded as /api/command.
 
@@ -159,10 +160,11 @@ _IDEMPOTENT_ACTIONS = ("fire_lane", "queue_intent", "steer", "interrupt")
 # SHORT ON PURPOSE, and the first version of this comment had the reasoning
 # backwards. It claimed the guarded side effects were "a lane launch and a
 # taskkill - none of them slow" and set a 10 s ceiling meant to outlast them.
-# Both halves were wrong. ops/loop/interrupt.py:297-298 kills victims SERIALLY
-# and :235-236 gives each taskkill `timeout=20`, so an interrupt over N victims
+# Both halves were wrong. ops/loop/interrupt.py kills victims SERIALLY (the
+# `for victim in order` loop of its confirm path) and `_taskkill` gives each
+# taskkill `timeout=20`, so an interrupt over N victims
 # runs to 20N seconds; _fire_lane -> launch_lane -> ensure_worktree
-# (ops/loop/lane_launcher.py:185-191) shells out to `git worktree add` on a
+# (ops/loop/lane_launcher.py `ensure_worktree`) shells out to `git worktree add` on a
 # lane's first fire. No wait this route can afford outlasts either, so a
 # ceiling sized to try is a ceiling that expires DURING normal operation and
 # then reports a false failure.
@@ -446,7 +448,7 @@ def _steer(body: dict, key: str) -> tuple[int, dict]:
                       "written, see logs",
                       log_as="write failed")
     except RuntimeError as exc:
-        # ops/loop/steer.py:146 serializes the append on a Win32 named mutex and
+        # ops/loop/steer.py `record` (which `append` calls) serializes the write on a Win32 named mutex and
         # raises winmutex.MutexTimeout (a RuntimeError, NOT an OSError) after
         # 5 s. Only ValueError/OSError were caught, so losing the lock race
         # returned a 500 "internal error" for what is simply "busy, retry".

@@ -112,7 +112,7 @@ def _serve_user_builds_post(h, payload) -> None:
         # payload.get(), so a JSON list, string, number or null raised
         # AttributeError and the blanket handler below answered 500 - a server
         # error for what is plainly a client one, plus a log line per request.
-        # dashboard/routes_coach.py:214 already guards its body this way.
+        # dashboard/routes_coach.py `_pick_view` already guards its body this way.
         if not isinstance(payload, dict):
             h._send(400, b'{"error":"JSON object body required"}',
                     "application/json")

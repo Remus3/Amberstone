@@ -21,7 +21,7 @@ this was not a localhost-only surface.
 CLAUDE.md "Error Handling": never surface a raw error string in a user-facing
 dashboard panel - log it to `logs/`, render a friendly degraded message.
 
-No consumer reads any of these fields: `web/js/main.js:7506+` is the only
+No consumer reads any of these fields: the `fetch("/api/health/all")` in `web/js/main.js` is the only
 fetcher of `/api/health/all` and reads `alive`, `uptime_s`, `engine_version`,
 `items`, `champions`, `status`, `cost.banner`, `supervisor.run_id` and
 `rc_version` - never `error` and never `last_error`. The keys are kept so the

@@ -46,7 +46,7 @@ from dashboard._writers import (
 # here: measured on both the repo and temp volumes, mtime advances in ~1 ms steps,
 # so two writes in the same millisecond share a timestamp. Every mutation path
 # changes the size - appends grow it, and Scheduler.compact rewrites only when the
-# line count strictly drops (agents/agent1_lead/scheduler.py:315-321).
+# line count strictly drops (agents/agent1_lead/scheduler.py `Scheduler.compact`).
 _A6_MEMO: tuple | None = None
 
 
@@ -135,7 +135,7 @@ def _agent6_audit_outcomes_ex(max_count: int = 3) -> tuple[list, bool]:
             # reachable off-loopback the same day. CLAUDE.md "Error Handling":
             # log the raw text, serve a friendly degraded line. The key is kept
             # (str or None, same as before) so the served shape is unchanged -
-            # no consumer reads it (web/js/main.js:7506+ is the only fetcher).
+            # no consumer reads it (the `fetch("/api/health/all")` in web/js/main.js is the only fetcher).
             raw_err = task.get("last_error")
             if raw_err:
                 log.warning("agent6 task %s last_error: %s",
