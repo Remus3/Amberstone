@@ -17,13 +17,38 @@ GATE (item-386 lesson): logs ONLY a real in-game tick - lc["champion"] present.
 The stale coach artifact keeps `champion` after a game ends, so we key the gate
 on the LIVECLIENT champion (populated only during a live game), never logging a
 lobby / idle / Champ0 row.
+
+ROW CONTRACT (s144 true-audit, S144-T-1656..1662; the family contract of
+core.arena_coach_shadow, S144-T-1601..1606)
+    One writer at a time: the dedup check, the row build, the append and the
+    dedup update run under ``_LOCK``, so two /api/state builders on the
+    dashboard's ThreadingHTTPServer cannot both write one tick. The live Haiku
+    column comes from ``json.loads`` of an artifact (which accepts ``NaN`` /
+    ``Infinity`` tokens), so every block value is copied into a detached
+    strict-JSON shape VALUE BY VALUE: a non-finite float, an int outside
+    int64, or a value JSON cannot carry becomes null in place, a non-str dict
+    key is dropped, and a str / int / float / dict / list subclass is read by
+    its stored value, never through an overriding method - one junk value
+    never loses the row and no bare ``NaN`` token is ever written. Text is
+    capped at ``_MAX_TEXT``, containers at ``_MAX_ITEMS`` entries and
+    ``_MAX_DEPTH`` levels, ``choices`` at ``_MAX_CHOICES``, ``enemy_comp`` at
+    ``_MAX_ENEMIES`` (an entry whose truth test or str() raises is skipped).
+    The three rule-input numbers are null when they cannot be read as a finite
+    float (an int too big for a float included). Rows are LF-terminated
+    bytes; a torn tail is terminated before the next row. A failed write
+    WARNs once per ``_WARN_INTERVAL_S`` per target and does not advance the
+    dedup. The return value is the row as written (decoded back), never the
+    caller's objects.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import math
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,6 +62,29 @@ SHADOW_PATH: Path = _APP_DIR / "data" / "aram_coach_shadow.jsonl"
 # live default each dedup independently. The dashboard polls /api/state every
 # ~500ms; without this the same coarse state would be logged ~2x/sec.
 _LAST_SIG: dict[str, str] = {}
+
+# S144-T-1656: one writer at a time, so the dedup check, the append and the
+# dedup update are one step for every thread of the dashboard process.
+_LOCK = threading.Lock()
+
+# S144-T-1661: the longest text value a row carries (a coach line is a sentence
+# or two; anything longer is upstream junk, kept as a prefix), the entries per
+# container and the nesting a block value may carry, the A/B choices (a
+# handful) and the enemy roster (ARAM fields five; the cap leaves headroom).
+_MAX_TEXT = 2000
+_MAX_ITEMS = 64
+_MAX_DEPTH = 8
+_MAX_CHOICES = 8
+_MAX_ENEMIES = 16
+
+# S144-T-1657: an int outside int64 is not carried (a JSON reader in another
+# language would round or reject it).
+_INT_BOUND = 2 ** 63
+
+# S144-T-1660: a failing write WARNs at most once per key per interval.
+_WARN_INTERVAL_S = 60.0
+_WARN_AT: dict[str, float] = {}
+_now = time.monotonic
 
 # The deterministic / live-Haiku fields captured per side, in artifact order.
 # Used to normalize BOTH blocks so a partial dict still records every column
@@ -56,23 +104,66 @@ _BLOCK_KEYS = (
 )
 
 
+def _jsonable(value: object, depth: int = 0) -> object:
+    """A detached strict-JSON copy of ``value``. Never raises on a value.
+
+    None / bool pass through; a str is capped at ``_MAX_TEXT``; an int is kept
+    inside int64 and a float only when finite, else None; a dict keeps its
+    str keys (at most ``_MAX_ITEMS``), a list or tuple becomes a list of at
+    most ``_MAX_ITEMS`` entries, and a container below ``_MAX_DEPTH`` levels
+    is None. Subclasses are read through the base type (``str.__str__``,
+    ``int.__index__``, ``float.__float__``, ``dict.items``, ``list.__iter__``),
+    so an overriding method is never called. Anything else is None.
+    """
+    if value is None or value is True or value is False:
+        return value
+    if isinstance(value, str):
+        return str.__str__(value)[:_MAX_TEXT]
+    if isinstance(value, int):
+        num = int.__index__(value)
+        return num if -_INT_BOUND <= num < _INT_BOUND else None
+    if isinstance(value, float):
+        flt = float.__float__(value)
+        return flt if math.isfinite(flt) else None
+    if depth >= _MAX_DEPTH:
+        return None
+    if isinstance(value, dict):
+        out: dict = {}
+        for key, item in dict.items(value):
+            if len(out) >= _MAX_ITEMS:
+                break
+            if isinstance(key, str):
+                out[str.__str__(key)[:_MAX_TEXT]] = _jsonable(item, depth + 1)
+        return out
+    if isinstance(value, (list, tuple)):
+        items = (list.__iter__(value) if isinstance(value, list)
+                 else tuple.__iter__(value))
+        return [_jsonable(item, depth + 1)
+                for item in itertools.islice(items, _MAX_ITEMS)]
+    return None
+
+
 def _norm_block(block: object) -> dict:
-    """Return the normalized block as a plain dict, fail-soft.
+    """Return the normalized block as a plain, detached, strict-JSON dict.
 
     A non-dict input coerces to all-empty fields so a malformed side still
     records a complete (empty) column rather than blocking the row. Only the
     known _BLOCK_KEYS are kept (the live artifact carries many more fields).
+    A text column keeps a non-str value verbatim (what Haiku really wrote),
+    through ``_jsonable``; None reads "". ``item_build_reasons`` is a dict or
+    {}, ``choices`` a list (at most ``_MAX_CHOICES``) or [].
     """
     src = block if isinstance(block, dict) else {}
     out: dict = {}
     for key in _BLOCK_KEYS:
-        val = src.get(key)
+        val = dict.get(src, key)
         if key == "item_build_reasons":
-            out[key] = val if isinstance(val, dict) else {}
+            out[key] = _jsonable(val) if isinstance(val, dict) else {}
         elif key == "choices":
-            out[key] = val if isinstance(val, list) else []
+            out[key] = (_jsonable(val)[:_MAX_CHOICES]
+                        if isinstance(val, list) else [])
         else:
-            out[key] = val if isinstance(val, str) else ("" if val is None else val)
+            out[key] = "" if val is None else _jsonable(val)
     return out
 
 
@@ -84,11 +175,21 @@ def _norm_number(value: object) -> float | None:
     it is an int in Python and would turn a flag into a measurement, and a
     non-finite float is rejected because json.dumps writes NaN / Infinity as
     bare tokens that are not valid JSON - one garbage tick would otherwise
-    poison the whole corpus for every reader but json.loads.
+    poison the whole corpus for every reader but json.loads. S144-T-1658: an
+    int too big for a float is None (it raised OverflowError and lost the
+    row), and a subclass is read by its stored value.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool):
         return None
-    out = float(value)
+    try:
+        if isinstance(value, int):
+            out = float(int.__index__(value))
+        elif isinstance(value, float):
+            out = float.__float__(value)
+        else:
+            return None
+    except (OverflowError, ValueError, TypeError):
+        return None
     return out if math.isfinite(out) else None
 
 
@@ -109,12 +210,65 @@ def _lc_hp_pct(lc: dict) -> float | None:
     under the name of the value the rule actually consumed would silently
     manufacture the attribution this instrumentation exists to make honest.
     """
-    cur = _norm_number(lc.get("hp"))
-    mx = _norm_number(lc.get("hp_max"))
+    cur = _norm_number(dict.get(lc, "hp"))
+    mx = _norm_number(dict.get(lc, "hp_max"))
     if mx is None or mx <= 0 or cur is None:
         return None
     pct = 100.0 * cur / mx
     return pct if 0.0 <= pct <= 150.0 else None
+
+
+def _enemy_comp(value: object) -> list[str]:
+    """Verbatim best-effort comp: callers pass plain names or dict entries;
+    str() covers both (the agreement report normalizes downstream). Falsy
+    entries are skipped, and so is an entry whose truth test or str() raises;
+    a str is read by value; each entry is capped at ``_MAX_TEXT``, the list
+    at ``_MAX_ENEMIES``. A non-list is []."""
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for entry in list.__iter__(value):
+        if len(out) >= _MAX_ENEMIES:
+            break
+        try:
+            text = (str.__str__(entry) if isinstance(entry, str)
+                    else (str(entry) if entry else ""))
+        except Exception:  # noqa: BLE001 - one junk entry never drops the row
+            continue
+        if text:
+            out.append(text[:_MAX_TEXT])
+    return out
+
+
+def _warn_once(key: str, what: str, exc: BaseException) -> None:
+    """WARNING once per key per ``_WARN_INTERVAL_S``, DEBUG otherwise. Never
+    raises; the message carries the exception class and text only."""
+    try:
+        now = _now()
+        last = _WARN_AT.get(key)
+        if last is not None and now - last < _WARN_INTERVAL_S:
+            log.debug("%s: %s: %s", what, type(exc).__name__, exc)
+            return
+        _WARN_AT[key] = now
+        log.warning("%s (%s: %s); rows are dropped until it recovers",
+                    what, type(exc).__name__, exc)
+    except Exception:  # noqa: BLE001 - logging must not break the hot path
+        return
+
+
+def _append_line(target: Path, line: bytes) -> None:
+    """Append one LF-terminated row as bytes. A file whose last byte is not
+    LF (a crash mid-append) is terminated first, so the torn row stays one
+    unreadable line instead of swallowing the new one. Raises OSError."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a+b") as fh:
+        fh.seek(0, 2)
+        end = fh.tell()
+        if end:
+            fh.seek(end - 1)
+            if fh.read(1) != b"\n":
+                line = b"\n" + line
+        fh.write(line)
 
 
 def log_aram_coach(
@@ -163,20 +317,21 @@ def log_aram_coach(
         # ends, so champion presence on the coach side is NOT sufficient.
         if not isinstance(lc, dict):
             return None
-        champ = lc.get("champion")
-        if not champ or not isinstance(champ, str) or not champ.strip():
+        champ = dict.get(lc, "champion")
+        if not isinstance(champ, str):
             return None
-        champ = champ.strip()
+        champ = str.strip(champ)[:_MAX_TEXT]
+        if not champ:
+            return None
 
-        enemy_raw = lc.get("enemy_team")
-        enemy_comp = (
-            [str(e) for e in enemy_raw if e] if isinstance(enemy_raw, list) else []
-        )
+        enemy_comp = _enemy_comp(dict.get(lc, "enemy_team"))
 
         det = _norm_block(det_block)
         live = _norm_block(live_block)
+        mode_s = str(mode_key or "")[:_MAX_TEXT]
 
         target = path if path is not None else SHADOW_PATH
+        tkey = str(target)
 
         # Coarse-state dedup: champ + enemy comp + the deterministic action
         # (the field the operator watches transition). Idle ticks dedup; a real
@@ -184,34 +339,52 @@ def log_aram_coach(
         # det_coach_shadow coarse-sig approach (no game_time bucket here - the
         # ARAM block has no reliable server-side game-time, and action change is
         # the meaningful signal).
-        sig = str((mode_key, champ, tuple(enemy_comp), det.get("action", "")))
-        if _LAST_SIG.get(str(target)) == sig:
-            return None
+        sig = str((mode_s, champ, tuple(enemy_comp), det["action"]))
 
-        ts = now_iso if now_iso is not None else datetime.now(timezone.utc).isoformat()
+        # S144-T-1656: the dedup check, the row build, the append and the
+        # dedup update are one step per process.
+        with _LOCK:
+            if _LAST_SIG.get(tkey) == sig:
+                return None
 
-        record: dict = {
-            "ts": ts,
-            "mode": str(mode_key or ""),
-            "champ": champ,
-            "enemy_comp": enemy_comp,
-            "deterministic": det,
-            "live_haiku": live,
-            "hp_pct": _norm_number(hp_pct),
-            "wave_pct": _norm_number(wave_pct),
-            "low_enemy_count": _norm_count(low_enemy_count),
-            "lc_hp_pct": _lc_hp_pct(lc),
-        }
+            ts = now_iso if now_iso is not None else datetime.now(timezone.utc).isoformat()
 
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(record) + "\n")
-        _LAST_SIG[str(target)] = sig
+            record: dict = {
+                "ts": str(ts)[:_MAX_TEXT],
+                "mode": mode_s,
+                "champ": champ,
+                "enemy_comp": enemy_comp,
+                "deterministic": det,
+                "live_haiku": live,
+                "hp_pct": _norm_number(hp_pct),
+                "wave_pct": _norm_number(wave_pct),
+                "low_enemy_count": _norm_count(low_enemy_count),
+                "lc_hp_pct": _lc_hp_pct(lc),
+            }
 
-        return record
+            try:
+                text = json.dumps(record, allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                # Unreachable after _jsonable; kept so a future column that
+                # skips it is refused, never written as non-strict JSON.
+                _warn_once("encode", "aram coach shadow row refused", exc)
+                return None
 
-    except Exception:
-        log.debug("aram_coach_shadow.log_aram_coach failed", exc_info=True)
+            try:
+                _append_line(target, (text + "\n").encode("utf-8"))
+            except OSError as exc:
+                # S144-T-1660: visible, and the dedup stays open so the next
+                # tick retries.
+                _warn_once("write:" + tkey, "aram coach shadow write failed",
+                           exc)
+                return None
+            _LAST_SIG[tkey] = sig
+
+        # S144-T-1662: the row as written, never the caller's objects.
+        return json.loads(text)
+
+    except Exception as exc:  # noqa: BLE001 - fail-soft hot-path contract
+        _warn_once("unexpected", "aram coach shadow failed", exc)
         return None
 
 
