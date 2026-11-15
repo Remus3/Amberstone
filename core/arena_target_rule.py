@@ -15,12 +15,36 @@ Output shapes:
         "Kill {first} first - no squishy target"
     * nothing usable -> ""
 
+Name hygiene (true-audit s144t471). The names are Live Client
+``championName`` strings, i.e. bytes RC did not author, and the line is
+read back by ``core/arena_coach_shadow.py`` ``_rule_pick``
+(``^Kill (.+?) first``), so every name - opponent AND frontline - passes
+through ONE cleaner, ``_clean_name``:
+
+    * a non-printable character (a control character, a line break, a
+      tab) becomes a space, and whitespace runs collapse to one space, so
+      no line break can split the overlay line or blank the rule pick;
+    * the name keeps at most ``_MAX_NAME_WORDS`` words and
+      ``_MAX_NAME_CHARS`` characters, so the NAME is trimmed and the
+      template ("first - ...") always survives - the whole line is at
+      most 12 words (5 name words + 7 template words) and bounded in
+      characters even for a single huge token.
+
+Frontline matching compares ``_name_key`` (the cleaned name, casefolded)
+on both sides, so a padded or differently-cased classification still
+marks the tank. The output keeps the opponent's cleaned spelling.
+
 Fail-soft (this function NEVER raises): non-str / blank entries are
-skipped, a malformed frontline collection degrades to an empty set, and
-the output is clamped to <=12 words so multi-word display names cannot
-overflow the overlay line.
+skipped, and a malformed frontline collection - a bare str or bytes, a
+non-iterable, or one whose iteration raises - degrades to an empty set.
 """
 from __future__ import annotations
+
+# A real champion display name is at most 3 words ("Nunu & Willump") and
+# 14 characters; the caps leave headroom and still bound the line.
+_MAX_NAME_WORDS = 5
+_MAX_NAME_CHARS = 32
+_MAX_LINE_WORDS = 12
 
 
 def _clamp_words(text: str, max_words: int) -> str:
@@ -29,6 +53,34 @@ def _clamp_words(text: str, max_words: int) -> str:
     if len(words) <= max_words:
         return text
     return " ".join(words[:max_words])
+
+
+def _clean_name(raw: str) -> str:
+    """One printable, single-spaced, bounded display name ("" when blank)."""
+    printable = "".join(ch if ch.isprintable() else " " for ch in raw)
+    name = " ".join(printable.split()[:_MAX_NAME_WORDS])
+    if len(name) > _MAX_NAME_CHARS:
+        name = name[:_MAX_NAME_CHARS].rstrip()
+    return name
+
+
+def _name_key(name: str) -> str:
+    """The frontline-match key of an already-cleaned name."""
+    return name.casefold()
+
+
+def _frontline_keys(frontline_names) -> set[str]:
+    """Match keys of the frontline classification; empty when malformed."""
+    # A bare str / bytes would iterate characters / ints, not names.
+    if isinstance(frontline_names, (str, bytes, bytearray)):
+        return set()
+    try:
+        cleaned = (
+            _clean_name(n) for n in frontline_names if isinstance(n, str)
+        )
+        return {_name_key(n) for n in cleaned if n}
+    except Exception:  # noqa: BLE001 - malformed classification -> none
+        return set()
 
 
 def target_priority(alive_opponents, frontline_names) -> str:
@@ -43,23 +95,22 @@ def target_priority(alive_opponents, frontline_names) -> str:
         # would iterate characters, so it is malformed here.
         if not isinstance(alive_opponents, (list, tuple)):
             return ""
-        names = [
-            n.strip() for n in alive_opponents if isinstance(n, str) and n.strip()
-        ]
+        cleaned = (_clean_name(n) for n in alive_opponents if isinstance(n, str))
+        names = [n for n in cleaned if n]
         if not names:
             return ""
-        try:
-            frontline = {n for n in frontline_names if isinstance(n, str)}
-        except Exception:  # noqa: BLE001 - malformed classification -> none
-            frontline = set()
+        frontline = _frontline_keys(frontline_names)
         for name in names:
-            if name not in frontline:
+            if _name_key(name) not in frontline:
                 return _clamp_words(
-                    f"Kill {name} first - squishy threat; tanks last", 12
+                    f"Kill {name} first - squishy threat; tanks last",
+                    _MAX_LINE_WORDS,
                 )
         # No squishy alive: still name a target (the first) so the line
         # never goes silent mid-round.
-        return _clamp_words(f"Kill {names[0]} first - no squishy target", 12)
+        return _clamp_words(
+            f"Kill {names[0]} first - no squishy target", _MAX_LINE_WORDS
+        )
     except Exception:  # noqa: BLE001 - hard fail-soft contract
         return ""
 
