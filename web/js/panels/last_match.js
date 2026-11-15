@@ -1434,6 +1434,14 @@ const _LM_MAP_PIT_ROWS = Object.freeze({
 // ARAM / Arena queue or game mode stands in for the map.
 const _LM_NO_WARD_MAPS = Object.freeze([12, 30]);
 
+// S144-U-515: Arena (map 30) has no tower: 0 of the 322 map-30 team rows
+// in data/rewind_history.db record a tower kill, so the chart drew
+// "Towers 0 vs 0". Arena's real team is the roster's subteam_id (team_id is
+// only a 100 / 200 half of the lobby in every recorded game), and the
+// enemy bar is the per-team average of the other teams, marked "vs avg",
+// so two players are not compared with the rest of the lobby summed.
+const _LM_NO_TOWER_MAPS = Object.freeze([30]);
+
 function _setChart(enriched) {
   const wrap = document.getElementById("lm-chart-wrap");
   const list = document.getElementById("lm-chart-list");
@@ -1447,15 +1455,6 @@ function _setChart(enriched) {
   wrap.hidden = false;
   if (pending) pending.hidden = true;
 
-  const myTid = enriched.team_id;
-  const ally  = (enriched.roster || []).filter((r) => r.team_id === myTid);
-  const enemy = (enriched.roster || []).filter((r) => r.team_id !== myTid);
-  const teams = enriched.teams || [];
-  const myTeam = teams.find((t) => t.team_id === myTid) || {};
-  const enemyTeam = teams.find((t) => t.team_id !== myTid) || {};
-
-  const sum = (arr, fn) => arr.reduce((a, r) => a + (Number(fn(r)) || 0), 0);
-
   // Build rows. Suppress mode-irrelevant rows.
   const queueId = enriched.queue_id || 0;
   const gameMode = _modeText(enriched.game_mode).toUpperCase();
@@ -1463,19 +1462,42 @@ function _setChart(enriched) {
   const isArena  = queueId === 1700 || queueId === 1710 || queueId === 1750 || gameMode === "CHERRY";
   const isSr     = !isAram && !isArena;
 
+  const myTid = enriched.team_id;
+  const roster = enriched.roster || [];
+  const meRow = roster.find((r) => r && r.is_me) || null;
+  const mySub = isArena && meRow ? (Number(meRow.subteam_id) || 0) : 0;
+  const sideOf = mySub > 0
+    ? (r) => Number(r.subteam_id) || 0
+    : (r) => r.team_id;
+  const mySide = mySub > 0 ? mySub : myTid;
+  const ally  = roster.filter((r) => sideOf(r) === mySide);
+  const enemy = roster.filter((r) => sideOf(r) !== mySide);
+  const teams = enriched.teams || [];
+  const myTeam = teams.find((t) => t.team_id === myTid) || {};
+  const enemyTeam = teams.find((t) => t.team_id !== myTid) || {};
+
+  // Arena: the enemy bar is the average of the other teams (S144-U-515).
+  const otherTeams = isArena ? new Set(enemy.map(sideOf)).size : 0;
+  const avgOthers = otherTeams > 1;
+  const enemyDiv = avgOthers ? otherTeams : 1;
+
+  const sum = (arr, fn) => arr.reduce((a, r) => a + (Number(fn(r)) || 0), 0);
+  const enemySum = (fn) => Math.round(sum(enemy, fn) / enemyDiv);
+
   const rows = [
-    { label: "Kills",   ally: sum(ally, r => r.kills),   enemy: sum(enemy, r => r.kills) },
-    { label: "Deaths",  ally: sum(ally, r => r.deaths),  enemy: sum(enemy, r => r.deaths) },
-    { label: "Assists", ally: sum(ally, r => r.assists), enemy: sum(enemy, r => r.assists) },
-    { label: "Damage",  ally: sum(ally, r => r.damage_to_champs), enemy: sum(enemy, r => r.damage_to_champs), fmt: _fmtThousands },
-    { label: "Damage Tkn", ally: sum(ally, r => r.damage_taken), enemy: sum(enemy, r => r.damage_taken), fmt: _fmtThousands },
-    { label: "Gold",    ally: sum(ally, r => r.gold), enemy: sum(enemy, r => r.gold), fmt: _fmtThousands },
+    { label: "Kills",   ally: sum(ally, r => r.kills),   enemy: enemySum(r => r.kills) },
+    { label: "Deaths",  ally: sum(ally, r => r.deaths),  enemy: enemySum(r => r.deaths) },
+    { label: "Assists", ally: sum(ally, r => r.assists), enemy: enemySum(r => r.assists) },
+    { label: "Damage",  ally: sum(ally, r => r.damage_to_champs), enemy: enemySum(r => r.damage_to_champs), fmt: _fmtThousands },
+    { label: "Damage Tkn", ally: sum(ally, r => r.damage_taken), enemy: enemySum(r => r.damage_taken), fmt: _fmtThousands },
+    { label: "Gold",    ally: sum(ally, r => r.gold), enemy: enemySum(r => r.gold), fmt: _fmtThousands },
   ];
   const mapId = Number(enriched.map_id) || 0;
   const noWards = mapId > 0 ? _LM_NO_WARD_MAPS.includes(mapId) : !isSr;
-  const vision = { label: "Vision",  ally: sum(ally, r => r.vision_score), enemy: sum(enemy, r => r.vision_score) };
+  const vision = { label: "Vision",  ally: sum(ally, r => r.vision_score), enemy: enemySum(r => r.vision_score) };
   if (!noWards || vision.ally > 0 || vision.enemy > 0) rows.push(vision);
-  if (myTeam.tower_kills != null || enemyTeam.tower_kills != null) {
+  const noTowers = mapId > 0 ? _LM_NO_TOWER_MAPS.includes(mapId) : isArena;
+  if (!noTowers && (myTeam.tower_kills != null || enemyTeam.tower_kills != null)) {
     rows.push({ label: "Towers", ally: myTeam.tower_kills || 0, enemy: enemyTeam.tower_kills || 0 });
   }
   const pits = mapId > 0
@@ -1494,6 +1516,9 @@ function _setChart(enriched) {
     rows.push({ label: "Void Grubs", ally: myTeam.horde_kills || 0, enemy: enemyTeam.horde_kills || 0 });
   }
 
+  const vsCell = avgOthers
+    ? `<div class="lm-chart-vs" title="Your team vs the average of the other ${otherTeams} teams">vs avg</div>`
+    : `<div class="lm-chart-vs">vs</div>`;
   list.innerHTML = rows.map((r) => {
     const max = Math.max(r.ally, r.enemy, 1);
     const allyPct  = Math.round((r.ally  / max) * 100);
@@ -1505,7 +1530,7 @@ function _setChart(enriched) {
         <span class="lm-chart-bar-fill" style="width:${allyPct}%"></span>
         <span class="lm-chart-bar-value">${_escHtml(fmtFn(r.ally))}</span>
       </div>
-      <div class="lm-chart-vs">vs</div>
+      ${vsCell}
       <div class="lm-chart-bar lm-chart-bar-enemy">
         <span class="lm-chart-bar-fill" style="width:${enemyPct}%"></span>
         <span class="lm-chart-bar-value">${_escHtml(fmtFn(r.enemy))}</span>

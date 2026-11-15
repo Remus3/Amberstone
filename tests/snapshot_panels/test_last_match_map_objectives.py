@@ -151,7 +151,11 @@ def test_another_known_map_draws_no_pit_objective_row(
     chart, labels = _chart(mock_server, pw_browser, "brawl", BRAWL,
                            _map(map_id))
     assert not [r for r in _PIT_ROWS if r in chart], labels
-    assert chart["Towers"] == ("3", "11")
+    if map_id == 30:
+        # Arena has no tower (S144-U-515): the map drops the row too.
+        assert "Towers" not in chart, labels
+    else:
+        assert chart["Towers"] == ("3", "11")
 
 
 def test_rift_brawl_keeps_every_pit_row(mock_server, pw_browser):

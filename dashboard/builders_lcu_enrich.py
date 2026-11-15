@@ -233,6 +233,11 @@ def _enrich_from_lcu(lcu_detail: dict, tracked_puuid: str) -> dict:
             "augments":          [_as_int(s2.get(f"playerAugment{i}"))
                                    for i in range(1, 7)],
             "win":               bool(s2.get("win")),
+            # S144-U-515: Arena's real team is stats.playerSubteamId
+            # (teamId is only a 100 / 200 half of the lobby); 0 outside
+            # Arena. Appended last so the roster keeps one shape.
+            "subteam_id":        _as_int(s2.get("playerSubteamId")),
+            "subteam_placement": _as_int(s2.get("subteamPlacement")),
         })
     out["roster"] = roster
 
