@@ -2829,6 +2829,71 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     if (/^\d+$/.test(s)) return s;            // already a ddragon id
     return _resolveItemId(s);                 // resolve an item name -> id
   }
+  // S144-U-549: a build-row item icon names its item from the items index
+  // (ITEMS.byId) on alt and title, set as text; when the index does not
+  // know the id, a build stored by NAME keeps that stored name, and an id
+  // the index does not know stays unnamed (alt "", no title).
+  function _ubNameItemIcon(img, stored) {
+    const n = (ITEMS && ITEMS.byId) ? ITEMS.byId[img.dataset.itemId] : "";
+    let name = (typeof n === "string") ? n.trim() : "";
+    if (!name && typeof stored === "string" && !/^\d+$/.test(stored.trim())) {
+      name = stored.trim();
+    }
+    img.alt = name;
+    if (name) img.title = name;
+    else img.removeAttribute("title");
+  }
+  // R30 page-7: item icons - read the build's items at a glance, not just
+  // the "N items" count. Names resolve to ids via _resolveItemId
+  // (unresolved skipped); local mirror src + CDN onerror fallback,
+  // mirroring the last_match / home item-icon convention. Returns the
+  // strip, or null when no item resolves to an icon.
+  function _ubItemStrip(b) {
+    const items = (b && Array.isArray(b.items)) ? b.items : [];
+    if (!items.length) return null;
+    const ver = (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version)
+      ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
+    const icons = document.createElement("div");
+    icons.className = "ub-build-items";
+    for (const it of items.slice(0, 7)) {
+      const iid = _ubItemIconId(it);
+      if (!iid) continue;
+      const im = document.createElement("img");
+      im.className = "ub-build-item-icon";
+      im.loading = "lazy";
+      im.dataset.itemId = String(iid);
+      _ubNameItemIcon(im, it);
+      im.src = `/data/ddragon/${ver}/img/item/${iid}.png`;
+      im.onerror = () => {
+        if (!im.dataset.cdnRetry) {
+          im.dataset.cdnRetry = "1";
+          im.src = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${iid}.png`;
+        } else {
+          im.style.visibility = "hidden";
+        }
+      };
+      icons.appendChild(im);
+    }
+    return icons.children.length ? icons : null;
+  }
+  // S144-U-549: rows drawn before the items index landed could not resolve
+  // a NAME-stored item (no icon) nor name an id. On rc:items-ready each
+  // row's icon strip alone is re-drawn in place; the row, its label and its
+  // Edit / Delete buttons are kept, so keyboard focus is not dropped.
+  // Guard: tests/snapshot_panels/test_user_builds_item_names.py.
+  document.addEventListener("rc:items-ready", () => {
+    document.querySelectorAll("#ub-build-list .ub-build-row[data-ub-index]")
+      .forEach((li) => {
+        const b = _UB.builds[Number(li.dataset.ubIndex)];
+        const meta = li.querySelector(".ub-build-meta");
+        if (!b || !meta) return;
+        const old = meta.querySelector(".ub-build-items");
+        const strip = _ubItemStrip(b);
+        if (old && strip) old.replaceWith(strip);
+        else if (old) old.remove();
+        else if (strip) meta.appendChild(strip);
+      });
+  });
   function _userBuildsFetchAndRender() {
     const champ = _UB.champion;
     const list  = _ubEl("ub-build-list");
@@ -2874,9 +2939,10 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           list.innerHTML = '<li class="home-empty">no builds yet - click + Add build above.</li>';
           return;
         }
-        for (const b of builds) {
+        builds.forEach((b, idx) => {
           const li = document.createElement("li");
           li.className = "ub-build-row";
+          li.dataset.ubIndex = String(idx);
           if (_UB.editingId === b.id) li.classList.add("editing");
 
           const meta = document.createElement("div");
@@ -2889,37 +2955,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           sub.textContent = _ubFormatSubLine(b);
           meta.appendChild(lab);
           meta.appendChild(sub);
-          // R30 page-7: item icons - read the build's items at a glance, not
-          // just the "N items" count. Names resolve to ids via _resolveItemId
-          // (unresolved skipped); local mirror src + CDN onerror fallback,
-          // mirroring the last_match / home item-icon convention.
-          const items = Array.isArray(b.items) ? b.items : [];
-          if (items.length) {
-            const ver = (typeof CHAMPS !== "undefined" && CHAMPS && CHAMPS.version)
-              ? CHAMPS.version : DDRAGON_FALLBACK_VERSION;
-            const icons = document.createElement("div");
-            icons.className = "ub-build-items";
-            for (const it of items.slice(0, 7)) {
-              const iid = _ubItemIconId(it);
-              if (!iid) continue;
-              const im = document.createElement("img");
-              im.className = "ub-build-item-icon";
-              im.alt = "";
-              im.loading = "lazy";
-              im.title = (typeof it === "string") ? it : "";
-              im.src = `/data/ddragon/${ver}/img/item/${iid}.png`;
-              im.onerror = () => {
-                if (!im.dataset.cdnRetry) {
-                  im.dataset.cdnRetry = "1";
-                  im.src = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${iid}.png`;
-                } else {
-                  im.style.visibility = "hidden";
-                }
-              };
-              icons.appendChild(im);
-            }
-            if (icons.children.length) meta.appendChild(icons);
-          }
+          const strip = _ubItemStrip(b);
+          if (strip) meta.appendChild(strip);
 
           const editBtn = document.createElement("button");
           editBtn.type = "button";
@@ -2937,7 +2974,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           li.appendChild(editBtn);
           li.appendChild(delBtn);
           list.appendChild(li);
-        }
+        });
       })
       .catch(() => {
         list.innerHTML = '<li class="home-empty">failed to load builds.</li>';
