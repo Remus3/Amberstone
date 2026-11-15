@@ -242,8 +242,10 @@ def test_the_hit_walk_runs_only_when_a_hit_body_is_seen(tmp_path, monkeypatch):
     monkeypatch.setattr(gate, "_bypass_targets_once", once)
     cases = [
         ("git -C ../rc push --no-verify", [(False, False)]),
+        # S144-Q-266: the substitution closes at the statement's end, so
+        # it has no cut body and the S144-Q-262 cut walk is skipped.
         ("r=$(git -C ../rc push --no-verify)",
-         [(False, False), (True, False), (True, True)]),
+         [(False, False), (True, True)]),
         ("while (git -C ../rc push --no-verify) { break }",
          [(False, False), (True, True)]),
         ("r=$(git -C ../rc commit -n) true", [(False, False), (True, False)]),

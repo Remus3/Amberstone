@@ -4019,6 +4019,25 @@ _CUT_BODIES = contextvars.ContextVar("stop_claim_gate_cut_bodies",
 # substitution has no cut body, so _bypass_targets_walk skips its second
 # walk (its answer is the base answer exactly).
 _CUT_CANDIDATE = re.compile(r"=\s*\"?(?:[$@]?\(|`)")
+# S144-Q-266: while _bypass_targets_walk computes its base (_CUT_BODIES
+# False) this holds a list, and _statement_bodies appends "cut" for each
+# statement whose cut walk would read more than the base reads
+# (_cut_body_pending); None otherwise. The cut walk runs only when one
+# was appended: with none, it is the base walk again (the same bodies,
+# no other side effect), so its answer adds nothing.
+_CUT_SEEN = contextvars.ContextVar("stop_claim_gate_cut_seen", default=None)
+
+
+def _cut_body_pending(statement):
+    """S144-Q-266: True when _statement_bodies(STATEMENT) with the cut
+    bodies on reads anything the base does not: an _assignment_cut_commands
+    body, or an S144-Q-270 later prefix assignment's (as a body, or as the
+    "later" recording _later_bodies makes; neither while _LATER_ASSIGN is
+    False). Pure: it records nothing."""
+    if _assignment_cut_commands(statement):
+        return True
+    return (_LATER_ASSIGN.get() is not False
+            and bool(_later_assignment_commands(statement)))
 
 
 # S144-Q-283 (b): the characters after which a `#` starts a word, so a
@@ -5975,11 +5994,21 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            held if isinstance(held, bool) else "recording",
            wrapped if isinstance(wrapped, bool) else "recording",
            brace if isinstance(brace, bool) else "recording",
-           flags if isinstance(flags, bool) else "recording")
+           flags if isinstance(flags, bool) else "recording",
+           _CUT_SEEN.get() is not None)
+    # S144-Q-266: a hit skips the walk that recorded a cut body, so the
+    # entry keeps whether it did and a hit records it again.
+    cut_seen = _CUT_SEEN.get()
     if key not in memo:
-        memo[key] = _has_bypass_walk(command, depth, extra, expand, late,
-                                     seed)
-    return memo[key]
+        before = len(cut_seen) if cut_seen is not None else 0
+        found = _has_bypass_walk(command, depth, extra, expand, late, seed)
+        memo[key] = (found,
+                     cut_seen is not None and len(cut_seen) > before)
+    found, recorded = memo[key]
+    if recorded and cut_seen is not None:
+        # Always, so an enclosing walk's entry measures its own record.
+        cut_seen.append("cut")
+    return found
 
 
 def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
@@ -6341,6 +6370,11 @@ def _statement_bodies(statement):
     subs, pipes = _ps_condition_scan(statement)
     cuts = (_assignment_cut_commands(statement) + _later_bodies(statement)
             if _CUT_BODIES.get() else [])
+    recording = _CUT_SEEN.get()
+    # S144-Q-266: the base walk records a statement the cut walk reads more of.
+    if (isinstance(recording, list) and not _CUT_BODIES.get()
+            and _cut_body_pending(statement)):
+        recording.append("cut")
     seen = set(bodies)
     # S144-Q-286: the un-escaped backtick bodies last (_tick_bodies).
     for body in (subs + pipes + cuts + _argument_bodies(statement)
@@ -7093,20 +7127,30 @@ def _bypass_targets_walk(command, cwd):
     answer exactly). When it holds no None and a "later" hit body was seen,
     a fourth walk with both kinds (_HIT_BODIES as the caller set it) is
     appended the same way (`r=$(git -C <rc> push --no-verify) git status`),
-    so the S144-Q-265 answer stays a prefix."""
+    so the S144-Q-265 answer stays a prefix.
+
+    S144-Q-266: the base walk records (_CUT_SEEN) each statement it reads
+    whose cut walk would read more (_cut_body_pending), and the cut walk
+    runs only when one was: with none it reads the same bodies with no
+    other side effect, so it is the base walk again and _appended adds
+    nothing. Every answer is unchanged; a command whose substitutions all
+    close at their statement's end pays for one walk, not two."""
     outer = _HIT_BODIES.get()
     seen = []
     hit_token = _HIT_BODIES.set(seen)
     try:
+        cut_seen = []
         token = _CUT_BODIES.set(False)
+        seen_token = _CUT_SEEN.set(cut_seen)
         try:
             base = _bypass_targets_once(command, cwd)
         finally:
+            _CUT_SEEN.reset(seen_token)
             _CUT_BODIES.reset(token)
         if None in base:
             return base
         targets = base
-        if _CUT_CANDIDATE.search(command):
+        if cut_seen and _CUT_CANDIDATE.search(command):
             targets = _appended(targets, _bypass_targets_once(command, cwd))
         if "own" in seen and None not in targets:
             mode = _HIT_BODIES.set(
