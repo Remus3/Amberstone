@@ -51,8 +51,26 @@ Pinned here:
   - under ?ui_mock=1&mode=arena#last-match the KP / Gold% / Damage
     benchmark sub-lines are shown with the producer's band and p50, the
     hero reads the store's mode, grade, KP and CS/min, and the three Quick
-    Review columns carry the producer's text (the empty team column reads
-    the view's own "no signal"), at 1920x1080 and 1920x920.
+    Review columns carry the producer's text, at 1920x1080 and 1920x920.
+
+S144-U-501 (session 144, lane uiux). _compute_wrong_team_from_enriched
+returned NO line for an Arena game, before its own "No team-level red
+flags" fallback, so every Arena PGR's team column read the view's bare
+"no signal" and nothing said why. It also ran the Arena test only after
+the ally / enemy team lookup, so a real Arena detail whose operator team
+id is not in enriched.teams (the recorded queue-1750 detail sends teams
+[100, 0] with players on teamId 100 / 200) returned before reaching it.
+The Arena test now runs first and the builder sends one line in Arena
+terms (ARENA_TEAM_ROW), and the PGR takeaway headline skips that line like
+the other placeholder rows, so it never reads "This game: Team checks do
+not apply in Arena". Pinned below:
+  - the builder's Arena line for queue 1700 / 1710 / 1750 and a CHERRY
+    game mode, with or without the operator's team in enriched.teams, and
+    the SR heuristics still firing on the same team block (control);
+  - the fixture's team column is that line, and the page shows its text
+    (not "no signal") with its why as the hover tooltip;
+  - with no chronic or positive line, the takeaway headline stays hidden
+    instead of lifting the Arena line.
 """
 import copy
 import json
@@ -232,8 +250,9 @@ def test_the_match_scalars_carry_the_store_value_shapes():
     for metric in ("kp_pct", "gold_share_pct", "dmg_share_pct"):
         assert cn[metric]["value"] == m[metric]
         assert cn[metric]["p50"] is not None and cn[metric]["band"]
-    # An Arena game gets no team-level line from the builder.
-    assert _fixture()["quick_review"]["wrong_team"] == []
+    # An Arena game gets the builder's one Arena line (S144-U-501).
+    from dashboard.builders_last_match import ARENA_TEAM_ROW
+    assert _fixture()["quick_review"]["wrong_team"] == [ARENA_TEAM_ROW]
 
 
 _READ = """() => {
@@ -258,6 +277,13 @@ _READ = """() => {
     dmgBench: bench("lm-dmg-bench"),
     qrRight: qr("lm-qr-right"),
     qrWrong: qr("lm-qr-wrong"),
+    qrWrongTip: Array.from(document.querySelectorAll("#lm-qr-wrong > li"))
+      .map((li) => li.getAttribute("data-tt-html")),
+    takeaway: (() => {
+      const w = document.getElementById("lm-takeaway");
+      return w ? {hidden: w.hidden, label: txt("lm-takeaway-label"),
+                  text: txt("lm-takeaway-text")} : null;
+    })(),
     qrChronic: qr("lm-qr-chronic"),
     pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
   };
@@ -307,6 +333,113 @@ def test_the_arena_mock_shows_the_benchmarks_and_producer_text(
         assert r[key]["text"] == _bench_text(cn[metric]), (key, r[key])
     qr = fx["quick_review"]
     assert r["qrRight"] == [i["text"] for i in qr["right"]], r
-    assert r["qrWrong"] == ["no signal"], r
+    assert r["qrWrong"] == [i["text"] for i in qr["wrong_team"]], r
+    assert r["qrWrong"] == ["Team checks do not apply in Arena"], r
+    assert r["qrWrongTip"] == [i["why"] for i in qr["wrong_team"]], r
     assert r["qrChronic"] == [i["text"] for i in qr["my_chronic"]], r
     assert r["pageOverflow"] <= 0, r
+
+
+# -- S144-U-501: the Arena team column says why it is empty ------------------
+
+def _arena_enriched(queue_id=1750, game_mode="CHERRY", team_id=300,
+                    team_ids=(100, 200, 300, 400, 500, 600)):
+    teams = [{"team_id": t, "win": False, "first_blood": t == 100,
+              "first_tower": t == 100, "tower_kills": 9 if t == 100 else 0,
+              "dragon_kills": 4 if t == 100 else 0,
+              "baron_kills": 1 if t == 100 else 0}
+             for t in team_ids]
+    return {"queue_id": queue_id, "game_mode": game_mode,
+            "team_id": team_id, "teams": teams, "roster": []}
+
+
+@pytest.mark.parametrize("queue_id,game_mode", [
+    (1750, "CHERRY"), (1700, "CHERRY"), (1710, "CHERRY"), (1750, ""),
+    (0, "CHERRY"), (0, "cherry")])
+def test_the_builder_sends_one_arena_line(queue_id, game_mode):
+    from dashboard.builders_last_match import (
+        ARENA_TEAM_ROW, _compute_wrong_team_from_enriched)
+
+    out = _compute_wrong_team_from_enriched(
+        _arena_enriched(queue_id, game_mode), 18, 12, 4)
+    assert out == [ARENA_TEAM_ROW], out
+    assert ARENA_TEAM_ROW["text"] == "Team checks do not apply in Arena"
+    why = ARENA_TEAM_ROW["why"]
+    assert "two-player team" in why, why
+    assert "Summoner's Rift and ARAM" in why, why
+    assert why.isascii() and ARENA_TEAM_ROW["text"].isascii()
+
+
+def test_the_arena_line_comes_before_the_team_lookup():
+    """The recorded queue-1750 LCU detail sends teams [100, 0] with players
+    on teamId 100 / 200, so the operator's team can be absent from
+    enriched.teams; the Arena line must not depend on finding it."""
+    from dashboard.builders_last_match import (
+        ARENA_TEAM_ROW, _compute_wrong_team_from_enriched)
+
+    for team_id in (200, None):
+        out = _compute_wrong_team_from_enriched(
+            _arena_enriched(team_id=team_id, team_ids=(100, 0)), 2, 9, 3)
+        assert out == [ARENA_TEAM_ROW], (team_id, out)
+
+
+def test_the_arena_line_is_a_fresh_copy():
+    from dashboard.builders_last_match import (
+        ARENA_TEAM_ROW, _compute_wrong_team_from_enriched)
+
+    out = _compute_wrong_team_from_enriched(_arena_enriched(), 1, 1, 1)
+    out[0]["text"] = "mutated"
+    assert ARENA_TEAM_ROW["text"] == "Team checks do not apply in Arena"
+
+
+def test_non_arena_games_keep_their_team_heuristics():
+    """Positive control: the same team block on an SR game still trips the
+    SR heuristics, so the Arena branch is what changes the output."""
+    from dashboard.builders_last_match import (
+        ARENA_TEAM_ROW, _compute_wrong_team_from_enriched)
+
+    out = _compute_wrong_team_from_enriched(
+        _arena_enriched(420, "CLASSIC", team_id=200, team_ids=(100, 200)),
+        2, 9, 3)
+    texts = [r["text"] for r in out]
+    assert ARENA_TEAM_ROW not in out
+    assert "Lost first blood" in texts and "Lost first tower" in texts, texts
+
+
+def test_the_takeaway_never_lifts_the_arena_line(mock_server, pw_browser):
+    """With no chronic and no positive line, the takeaway headline would
+    otherwise read "This game: Team checks do not apply in Arena"."""
+    fx = _fixture()
+    fx["quick_review"]["right"] = []
+    fx["quick_review"]["my_chronic"] = []
+    body = json.dumps(fx)
+    mock_server._store["data"] = {}
+    ctx = pw_browser.new_context(
+        ignore_https_errors=True, viewport={"width": 1920, "height": 920})
+    page = ctx.new_page()
+    page.add_init_script(_WS_STUB)
+    page.route("**/data/ui_mock/last_match_arena.json*",
+               lambda route: route.fulfill(
+                   status=200, content_type="application/json", body=body))
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    try:
+        page.goto(mock_server.url + "/?ui_mock=1&mode=arena#last-match",
+                  wait_until="domcontentloaded", timeout=15_000)
+        page.wait_for_function(
+            "(() => { const t = document.getElementById('lm-mode-tag');"
+            " const v = t ? t.textContent.trim() : '';"
+            " return v !== '' && v !== '-'; })()",
+            timeout=10_000,
+        )
+        r = page.evaluate(_READ)
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, errors[:3]
+    # The served body really is the edited one (positive control).
+    assert r["qrRight"] == ["no signal"], r
+    assert r["qrChronic"] == ["no signal"], r
+    assert r["qrWrong"] == ["Team checks do not apply in Arena"], r
+    assert r["takeaway"] is not None, r
+    assert r["takeaway"]["hidden"] is True, r

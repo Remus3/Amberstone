@@ -106,6 +106,20 @@ def _carry_normalized(match_row: dict, enriched, lcu_detail) -> dict:
                 **{m: _null_metric(v) for m, v in values.items()}}
 
 
+# The one team-column line an Arena game gets (S144-U-501). The PGR view
+# (web/js/panels/last_match.js _isTakeawayPlaceholder) matches the text's
+# lower-cased prefix so the takeaway headline never lifts it: keep them in
+# step.
+ARENA_TEAM_ROW = {
+    "text": "Team checks do not apply in Arena",
+    "why":  ("Arena has no single enemy team: you play in a two-player "
+             "team against the other teams, with no towers, dragons or "
+             "barons, so the first-blood, tower, objective and gold-gap "
+             "checks used for Summoner's Rift and ARAM are not run. The "
+             "other two columns still read your own game."),
+}
+
+
 def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a: int) -> list[dict]:
     """Team-level "what went wrong" signals derived from LCU enrichment.
 
@@ -119,12 +133,24 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a
       - ARAM / Mayhem (queueId 450 / 2400 / KIWI mode):
           tower diff + KDA disparity (only rift to push on)
       - Arena (queueId 1750 live, 1700/1710 legacy / CHERRY mode):
-          deferred - 4 subteam paradigm doesn't fit win/loss heuristics
+          no team heuristics (two-player teams, no single enemy team);
+          one ARENA_TEAM_ROW line says so instead of an empty column
       - Other: degrade gracefully to operator-side death/KDA proxies.
 
     Each emitted item is {text, why} - `why` backs the tooltip on hover.
     """
     out: list[dict] = []
+
+    queue_id  = enriched.get("queue_id") or 0
+    game_mode = (enriched.get("game_mode") or "").upper()
+    is_arena   = queue_id in (1700, 1710, 1750) or game_mode == "CHERRY"
+    if is_arena:
+        # Arena has no single enemy team to compare against, so the
+        # team-level heuristics below are not run; the right + chronic
+        # sections still fire on operator-side stats. Checked BEFORE the
+        # ally / enemy lookup: a real Arena LCU detail can send teams
+        # [100, 0] with the operator on teamId 200 (S144-U-501).
+        return [dict(ARENA_TEAM_ROW)]
 
     teams = enriched.get("teams") or []
     if len(teams) < 2:
@@ -135,19 +161,10 @@ def _compute_wrong_team_from_enriched(enriched: dict, op_k: int, op_d: int, op_a
     if not me or not opp:
         return out
 
-    queue_id  = enriched.get("queue_id") or 0
-    game_mode = (enriched.get("game_mode") or "").upper()
-    is_arena   = queue_id in (1700, 1710, 1750) or game_mode == "CHERRY"
     is_aram    = (queue_id in (450, 2400)
                   or game_mode in ("ARAM", "KIWI"))
     is_sr      = (queue_id in (400, 420, 430, 440)
                   or (game_mode == "CLASSIC" and not is_aram))
-
-    if is_arena:
-        # Arena's 4-team structure doesn't fit a single ally/enemy frame
-        # cleanly. Skip team-level heuristics; the chronic + right
-        # sections still fire on operator-side stats.
-        return out
 
     # -- First-objective losses (works in SR + ARAM) --------------------
     if opp.get("first_blood") and not me.get("first_blood"):

@@ -630,11 +630,14 @@ function _renderRankCompare(tier) {
 // recurring weakness (my_chronic) > a real this-match team issue
 // (wrong_team) > a standout positive (right). The placeholder rows the
 // builder emits when data is thin ("Team data unavailable" / "No standout
-// positives") are skipped so the headline never shows filler.
+// positives" / the Arena "Team checks do not apply" line, which is
+// dashboard/builders_last_match.py ARENA_TEAM_ROW) are skipped so the
+// headline never shows filler.
 function _isTakeawayPlaceholder(text) {
   const t = (text || "").toLowerCase();
   return t.startsWith("team data unavailable") ||
-         t.startsWith("no standout positives");
+         t.startsWith("no standout positives") ||
+         t.startsWith("team checks do not apply");
 }
 function _firstRealTakeaway(items) {
   if (!Array.isArray(items)) return null;
