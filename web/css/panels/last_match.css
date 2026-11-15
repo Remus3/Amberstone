@@ -1793,6 +1793,31 @@
   padding: 4px 0;
 }
 
+/* S144-U-532: an Arena enemy list holds every other team, so each team's
+ * rows open on a label row ("#2 OF 6", or "TEAM 3" with no placement sent)
+ * written by last_match.js / historical_pgr.js _tcArenaSides withLabels.
+ * A plain line on the group fill (--surface-2), no frame, so it never reads
+ * as a player row. Win / loss take the group result pill's hues and shape
+ * glyphs (CSS escapes, ASCII source); the loss word the RM-1550 red-text
+ * lift. Guard: tests/snapshot_panels/test_pgr_team_comp_arena_team_labels.py,
+ * contrast in every theme: tests/snapshot_panels/test_pgr_text_contrast.py. */
+.lm-tc-team-label {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  padding: 2px 2px 0;
+}
+.lm-tc-team-label:not(:first-child) { margin-top: 6px; }
+.lm-tc-team-label[data-result="win"] { color: var(--good); }
+.lm-tc-team-label[data-result="win"]::before { content: "\25B2 "; }
+.lm-tc-team-label[data-result="loss"] {
+  color: color-mix(in oklab, var(--bad) 70%, var(--text));
+}
+.lm-tc-team-label[data-result="loss"]::before { content: "\25BC "; }
+
 /* -- Quick Review - 3 columns -------------------------------------- */
 .lm-qr-cols {
   display: grid;

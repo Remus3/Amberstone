@@ -347,7 +347,24 @@ function _tcArenaSides(enriched, roster) {
         || first.get(sideOf(a.r)) - first.get(sideOf(b.r)) || a.i - b.i)
       .map((x) => x.r);
   };
-  return { sideOf, mySide, place, nTeams, won, order };
+  // S144-U-532: each team's rows open on a label row (see last_match.js).
+  const withLabels = (list, rowHtml) => {
+    let prev = null;
+    let k = 0;
+    return list.map((r) => {
+      let head = "";
+      if (sideOf(r) !== prev) {
+        prev = sideOf(r);
+        k += 1;
+        const p = place[prev] || 0;
+        const res = p > 0 ? (p <= nTeams / 2 ? "win" : "loss") : "";
+        head = `<li class="lm-tc-team-label" data-result="${res}">`
+          + (p > 0 ? `#${p} OF ${nTeams}` : `TEAM ${k}`) + "</li>";
+      }
+      return head + rowHtml(r);
+    }).join("");
+  };
+  return { sideOf, mySide, place, nTeams, won, order, withLabels };
 }
 
 function _setTeamComp(enriched) {
@@ -400,8 +417,10 @@ function _setTeamComp(enriched) {
     ((sideOf(r) === mySide ? allyMeta : enemyMeta)[r.participant_id])
     || { badge: "", rank: 0, score: 0 };
 
-  allyList.innerHTML  = ally.map((r)  => _renderTcRow(r, metaFor(r))).join("")  || `<li class="lm-tc-empty">-</li>`;
-  enemyList.innerHTML = enemy.map((r) => _renderTcRow(r, metaFor(r))).join("") || `<li class="lm-tc-empty">-</li>`;
+  const tcRow = (r) => _renderTcRow(r, metaFor(r));
+  allyList.innerHTML  = ally.map(tcRow).join("")  || `<li class="lm-tc-empty">-</li>`;
+  enemyList.innerHTML = (arena ? arena.withLabels(enemy, tcRow) : enemy.map(tcRow).join(""))
+    || `<li class="lm-tc-empty">-</li>`;
 
   // Arena: the ally head reads the placement, the enemy head how many teams
   // it lists (one VICTORY / DEFEAT cannot speak for several teams).

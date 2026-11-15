@@ -811,8 +811,8 @@ function _setHero(m, enriched) {
 // S144-U-518: Arena's real team is the roster's subteam_id. team_id is only
 // the 100 / 200 half of the lobby (every map-30 game in
 // data/rewind_history.db and the recorded Arena LCU detail), so a team_id
-// split listed a whole half as "allies". With no subteam sent (the ui_mock)
-// team_id stands in. place maps each team to its placement (the roster's
+// split listed a whole half as "allies". With no subteam sent (a payload
+// from before S144-U-515) team_id stands in. place maps each team to its placement (the roster's
 // subteam_placement, else the operator's enriched.subteam_placement); a team
 // placed in the top half of the lobby won (all 2414 recorded map-30 rows).
 // Returns null outside Arena. historical_pgr.js carries the same helper.
@@ -852,7 +852,26 @@ function _tcArenaSides(enriched, roster) {
         || first.get(sideOf(a.r)) - first.get(sideOf(b.r)) || a.i - b.i)
       .map((x) => x.r);
   };
-  return { sideOf, mySide, place, nTeams, won, order };
+  // S144-U-532: in the ordered list each team's rows open on a label row,
+  // "#<p> OF <n>" (win in the top half, loss below, the ally head's rule)
+  // or "TEAM <k>" (k its place in the list) when no placement is sent.
+  const withLabels = (list, rowHtml) => {
+    let prev = null;
+    let k = 0;
+    return list.map((r) => {
+      let head = "";
+      if (sideOf(r) !== prev) {
+        prev = sideOf(r);
+        k += 1;
+        const p = place[prev] || 0;
+        const res = p > 0 ? (p <= nTeams / 2 ? "win" : "loss") : "";
+        head = `<li class="lm-tc-team-label" data-result="${res}">`
+          + (p > 0 ? `#${p} OF ${nTeams}` : `TEAM ${k}`) + "</li>";
+      }
+      return head + rowHtml(r);
+    }).join("");
+  };
+  return { sideOf, mySide, place, nTeams, won, order, withLabels };
 }
 
 function _setTeamComp(enriched) {
@@ -925,8 +944,10 @@ function _setTeamComp(enriched) {
   const metaFor = (r) =>
     ((sideOf(r) === mySide ? allyMeta : enemyMeta)[r.participant_id])
     || { badge: "", rank: 0, score: 0 };
-  allyList.innerHTML  = ally.map((r)  => _renderTcRow(r, metaFor(r), hasAug)).join("")  || `<li class="lm-tc-empty">-</li>`;
-  enemyList.innerHTML = enemy.map((r) => _renderTcRow(r, metaFor(r), hasAug)).join("") || `<li class="lm-tc-empty">-</li>`;
+  const tcRow = (r) => _renderTcRow(r, metaFor(r), hasAug);
+  allyList.innerHTML  = ally.map(tcRow).join("")  || `<li class="lm-tc-empty">-</li>`;
+  enemyList.innerHTML = (arena ? arena.withLabels(enemy, tcRow) : enemy.map(tcRow).join(""))
+    || `<li class="lm-tc-empty">-</li>`;
   // s220 PGR S3: per-side MVP / SVP card above each roster.
   _renderMvpCard("lm-tc-ally-mvp",  allySide.top,
     allySide.top  ? allyMeta[allySide.top.participant_id]   : null);
