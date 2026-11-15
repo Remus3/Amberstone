@@ -25,6 +25,7 @@ import { readFileSync } from "node:fs";
 import {
   deathTimerS, haloUnits, monogram, mapKindForQueue, buildModel, stateAt,
   worldToCanvas, HALO_MAX_UNITS, HALO_BY_AGE, FOUNTAIN_FALLBACK, _validPos,
+  mapArtUrls,
 } from "./replay_minimap.js";
 
 const DT_TABLE = JSON.parse(readFileSync(
@@ -317,4 +318,131 @@ test("worldToCanvas flips y (game origin bottom-left)", () => {
   const [x2, y2] = worldToCanvas([14800, 14800], "sr", 100, 100);
   assert.strictEqual(x2, 100);
   assert.strictEqual(y2, 0);
+});
+
+// --- S144-T-1676..1680 (true-audit s144 cycle 457): a malformed match body ---
+// never throws out of buildModel (which would abort the whole replay match
+// load in dev.js) and never draws a champion at a place or time it was not.
+
+function oneSeat(teamId) {
+  return {
+    queue_id: 420,
+    participants: [
+      { participant_id: 1, team_id: 100, champion_name: "Annie" },
+      { participant_id: 2, team_id: teamId, champion_name: "Garen" },
+    ],
+    snapshots: [
+      frame(0,     [[1, 1, F100], [2, 1, [2000, 2000]]]),
+      frame(60000, [[1, 3, [4000, 4000]], [2, 3, [5000, 5000]]]),
+    ],
+    kills: [
+      { timestamp_ms: 30000, killer_id: 1, victim_id: 2, assists: [], pos: [3000, 3000] },
+      { timestamp_ms: 50000, killer_id: 2, victim_id: 1, assists: [], pos: [3100, 3100] },
+    ],
+  };
+}
+
+test("S144-T-1676: a victim whose team has no fountain gets no respawn sample, and buildModel does not throw", () => {
+  for (const team of [null, undefined, 300, "x", "__proto__", "constructor", [100], true, { 100: 1 }]) {
+    const m = buildModel(oneSeat(team));
+    assert.strictEqual(m.hidden, false, String(team));
+    // Hidden for its whole death window (level 1 -> 10 s).
+    assert.strictEqual(stateAt(m, 2, 35000).dead, true, String(team));
+    // After the window there is no known position until its next frame:
+    // no respawn badge at an invented spot.
+    const after = stateAt(m, 2, 45000);
+    assert.strictEqual(after.visible, false, String(team));
+    assert.ok(!(m.samples.get(2) || []).some((s) => s.src === "respawn"), String(team));
+    assert.strictEqual(stateAt(m, 2, 61000).visible, true, String(team));
+    // The team-100 victim in the same match still respawns at its fountain.
+    const s1 = stateAt(m, 1, 50000 + deathTimerS(1, 50000) * 1000);
+    assert.deepStrictEqual(s1.pos, F100, String(team));
+    assert.strictEqual(s1.src, "respawn", String(team));
+  }
+  // A string team id that names a real team still finds its fountain.
+  const m = buildModel(oneSeat("200"));
+  assert.strictEqual(stateAt(m, 2, 45000).src, "respawn");
+});
+
+test("S144-T-1677: a null row or a non-array list in the match body is skipped, never thrown on", () => {
+  const good = syntheticMatch();
+  const bodies = [
+    { ...good, participants: [null, ...good.participants, 7, "x", [1]] },
+    { ...good, snapshots: [null, ...good.snapshots, 3, "frame"] },
+    { ...good, kills: [null, ...good.kills, false, []] },
+    { ...good, snapshots: good.snapshots.map((s) => ({ ...s, entries: [null, ...s.entries, 0] })) },
+  ];
+  const ref = buildModel(good);
+  for (const b of bodies) {
+    const m = buildModel(b);
+    assert.strictEqual(m.hidden, false);
+    for (const pid of [1, 2, 6, 7]) {
+      for (const t of [0, 65000, 101000, 150000, 205000, 240000]) {
+        assert.deepStrictEqual(stateAt(m, pid, t), stateAt(ref, pid, t), `pid ${pid} t ${t}`);
+      }
+    }
+  }
+  for (const junk of [{}, "abc", 5, true]) {
+    for (const key of ["participants", "snapshots", "kills"]) {
+      const m = buildModel({ ...good, [key]: junk });
+      assert.ok(m && typeof m.hidden === "boolean", key + " " + String(junk));
+    }
+  }
+  for (const match of [null, undefined, "str", 7, [], [good]]) {
+    assert.strictEqual(buildModel(match).hidden, true, String(match));
+  }
+});
+
+test("S144-T-1678: a frame or kill with a missing / non-numeric timestamp is dropped, not read as 0:00 or left to corrupt the sort", () => {
+  const P = [{ participant_id: 1, team_id: 100 }];
+  const fr = (t, pos) => ({ timestamp_ms: t, entries: [{ participant_id: 1, level: 3, pos }] });
+  // One junk-stamped frame used to leave the frame list unsorted (a NaN
+  // comparator), so stateAt's early break missed the real 60 s sample.
+  for (const junk of [NaN, "x", null, undefined, "", [], {}, true, Infinity, "9".repeat(400)]) {
+    const m = buildModel({ queue_id: 420, participants: P, kills: [],
+      snapshots: [fr(120000, [2000, 2000]), fr(junk, [9000, 9000]), fr(60000, [1000, 1000])] });
+    const s = stateAt(m, 1, 90000);
+    assert.strictEqual(s.visible, true, String(junk));
+    assert.strictEqual(s.sampleT, 60000, String(junk));
+    assert.deepStrictEqual(s.pos, [1000, 1000], String(junk));
+    assert.ok(m.samples.get(1).every((x) => Number.isFinite(x.t)), String(junk));
+    // A null-stamped frame is not a spawn frame either.
+    assert.deepStrictEqual(m.fountains[100], FOUNTAIN_FALLBACK.sr[100], String(junk));
+  }
+  // A decimal-string stamp is a real time (the route emits integers; a string
+  // copy of one is still read).
+  const ms = buildModel({ queue_id: 420, participants: P, kills: [],
+    snapshots: [fr("60000", [1000, 1000])] });
+  assert.strictEqual(stateAt(ms, 1, 61000).sampleT, 60000);
+  // A kill with no time is not a death at 0:00.
+  for (const junk of [null, undefined, "", "soon", NaN]) {
+    const m = buildModel({ queue_id: 420, participants: P,
+      snapshots: [fr(0, F100), fr(60000, [5000, 5000])],
+      kills: [{ timestamp_ms: junk, killer_id: 0, victim_id: 1, pos: [400, 400] }] });
+    assert.strictEqual((m.windows.get(1) || []).length, 0, String(junk));
+    assert.strictEqual(stateAt(m, 1, 2000).dead, false, String(junk));
+    assert.strictEqual(stateAt(m, 1, 2000).visible, true, String(junk));
+  }
+});
+
+test("S144-T-1679: stateAt at a non-numeric moment draws nothing, never the last sample with a zero halo", () => {
+  const m = buildModel(syntheticMatch());
+  for (const t of [NaN, undefined, null, "", "abc", {}, [], Infinity, -Infinity, true]) {
+    assert.deepStrictEqual(stateAt(m, 1, t), { visible: false, dead: false }, String(t));
+  }
+  assert.strictEqual(stateAt(m, 1, "65000").visible, true);
+  assert.deepStrictEqual(stateAt(m, 1, "65000"), stateAt(m, 1, 65000));
+});
+
+test("S144-T-1680: mapArtUrls puts only a plain dotted version into the DDragon path", () => {
+  assert.deepStrictEqual(mapArtUrls("sr", "16.22.1"),
+    ["/data/ddragon/16.22.1/img/map/map11.png", "/data/icons/sr-minimap.svg"]);
+  assert.deepStrictEqual(mapArtUrls("aram", "lolpatch_3.7"),
+    ["/data/ddragon/lolpatch_3.7/img/map/map12.png", "/data/icons/aram-minimap.svg"]);
+  for (const v of ["../../x", "16.22.1/../..", "16..22", ".16", "16.", "a b", "16.22.1?x=1",
+                   {}, ["16.22.1"], 16.22, true, "", null, undefined]) {
+    assert.deepStrictEqual(mapArtUrls("sr", v), ["/data/icons/sr-minimap.svg"], String(v));
+  }
+  assert.deepStrictEqual(mapArtUrls("arena", "16.22.1"), []);
+  assert.deepStrictEqual(mapArtUrls("__proto__", "16.22.1"), []);
 });

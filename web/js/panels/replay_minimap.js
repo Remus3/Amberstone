@@ -104,11 +104,20 @@ function mapKindForQueue(queueId) {
   return ARAM_QUEUES.has(q) ? "aram" : "sr";
 }
 
+// A DDragon version is dot-separated word segments ("16.22.1", the ancient
+// "lolpatch_3.7"). Anything else - a "/" or ".." path piece, a query string,
+// an empty segment, a non-string - is not put into the URL path; the tracked
+// SVG still draws the map (S144-T-1680).
+const DDRAGON_VERSION_RE = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/;
+
 function mapArtUrls(kind, ddragonVersion) {
+  // Own keys only: "__proto__" / "constructor" are not map kinds.
+  if (typeof kind !== "string" || !Object.hasOwn(MAP_ART, kind)) return [];
   const a = MAP_ART[kind];
-  if (!a) return [];
   const out = [];
-  if (ddragonVersion) out.push("/data/ddragon/" + ddragonVersion + "/img/map/" + a.ddragon);
+  if (typeof ddragonVersion === "string" && DDRAGON_VERSION_RE.test(ddragonVersion)) {
+    out.push("/data/ddragon/" + ddragonVersion + "/img/map/" + a.ddragon);
+  }
   out.push(a.svg);
   return out;
 }
@@ -153,6 +162,39 @@ function _validPos(p) {
     && Number.isFinite(p[0]) && Number.isFinite(p[1]);
 }
 
+// A time (a timestamp_ms field, or the moment stateAt is asked about) is a
+// finite number or a plain decimal string ("60000"); anything else is null.
+// Number() coercion is refused for the same reason as in _validPos: null, ""
+// and [] are 0, so a missing stamp would read as 0:00 (a spawn frame, or a
+// death at game start), and a NaN stamp makes the sort comparator
+// inconsistent, which leaves a list unsorted and breaks every early `break`
+// below (S144-T-1678, S144-T-1679).
+const DECIMAL_RE = /^-?\d+(\.\d+)?$/;
+function _time(v) {
+  let n = null;
+  if (typeof v === "number") n = v;
+  else if (typeof v === "string" && DECIMAL_RE.test(v)) n = Number(v);
+  return n !== null && Number.isFinite(n) ? n : null;
+}
+
+// The object rows of a list field. A non-array field reads as empty and a
+// null / scalar / array row is skipped, so one junk row never throws out of
+// buildModel - a throw there aborts the whole replay match load in dev.js
+// (S144-T-1677).
+function _rows(v) {
+  if (!Array.isArray(v)) return [];
+  return v.filter((r) => r !== null && typeof r === "object" && !Array.isArray(r));
+}
+
+// The team key (100 / 200) a participant's team_id names, else null. A string
+// "100" is the same team; null, 300, "__proto__" and the rest name no fountain
+// (S144-T-1676).
+function _teamKey(team) {
+  if (typeof team !== "number" && typeof team !== "string") return null;
+  const k = String(team);
+  return k === "100" || k === "200" ? k : null;
+}
+
 function _median(xs) {
   const s = xs.slice().sort((a, b) => a - b);
   const n = s.length;
@@ -174,16 +216,18 @@ function buildModel(match) {
   if (!kind) return empty;
 
   const teamOf = new Map();
-  for (const p of d.participants || []) teamOf.set(p.participant_id, p.team_id);
+  for (const p of _rows(d.participants)) teamOf.set(p.participant_id, p.team_id);
 
-  // Per-pid frames, sorted by time: {t, level, pos|null}.
+  // Per-pid frames, sorted by time: {t, level, pos|null}. A frame with no
+  // usable time is dropped (S144-T-1678).
   const frames = new Map();
   let anyPos = false;
-  const snaps = (d.snapshots || []).slice()
-    .sort((a, b) => Number(a.timestamp_ms) - Number(b.timestamp_ms));
-  for (const s of snaps) {
-    const t = Number(s.timestamp_ms);
-    for (const e of s.entries || []) {
+  const snaps = _rows(d.snapshots)
+    .map((s) => ({ t: _time(s.timestamp_ms), s }))
+    .filter((x) => x.t !== null)
+    .sort((a, b) => a.t - b.t);
+  for (const { t, s } of snaps) {
+    for (const e of _rows(s.entries)) {
       const pos = _validPos(e.pos) ? [Number(e.pos[0]), Number(e.pos[1])] : null;
       if (pos) anyPos = true;
       if (!frames.has(e.participant_id)) frames.set(e.participant_id, []);
@@ -202,15 +246,23 @@ function buildModel(match) {
     }
     fountains[team] = xs.length ? [_median(xs), _median(ys)] : FOUNTAIN_FALLBACK[kind][team].slice();
   }
+  // A participant whose team_id names no team (null, 300, "__proto__") has no
+  // fountain: no early-respawn test and no respawn sample (S144-T-1676).
+  const fountainOf = (pid) => {
+    const k = _teamKey(teamOf.get(pid));
+    return k === null ? null : fountains[k];
+  };
 
-  // Death windows from kill events.
-  const kills = (d.kills || []).slice()
-    .sort((a, b) => Number(a.timestamp_ms) - Number(b.timestamp_ms));
+  // Death windows from kill events. A kill with no usable time is dropped,
+  // never read as a death at 0:00 (S144-T-1678).
+  const kills = _rows(d.kills)
+    .map((k) => ({ t: _time(k.timestamp_ms), k }))
+    .filter((x) => x.t !== null)
+    .sort((a, b) => a.t - b.t);
   const windows = new Map();
-  for (const k of kills) {
+  for (const { t, k } of kills) {
     const v = k.victim_id;
     if (!teamOf.has(v)) continue;
-    const t = Number(k.timestamp_ms);
     let level = null;
     for (const f of frames.get(v) || []) {
       if (f.t > t) break;
@@ -232,7 +284,7 @@ function buildModel(match) {
   // (revive). Flags are surfaced, never silently resolved.
   const flags = [];
   for (const [pid, ws] of windows) {
-    const fountain = fountains[teamOf.get(pid)];
+    const fountain = fountainOf(pid);
     for (let i = 0; i < ws.length; i++) {
       const w = ws[i];
       const next = ws[i + 1];
@@ -271,8 +323,7 @@ function buildModel(match) {
       push(pid, { t: f.t, pos: f.pos, src: "frame" });
     }
   }
-  for (const k of kills) {
-    const t = Number(k.timestamp_ms);
+  for (const { t, k } of kills) {
     if (!_validPos(k.pos)) continue;
     const pos = [Number(k.pos[0]), Number(k.pos[1])];
     // Killer id 0 = an execute (tower / minion / monster). A posthumous kill
@@ -286,7 +337,10 @@ function buildModel(match) {
       if (w.revived) {
         if (w.killPos) push(pid, { t: w.start, pos: w.killPos, src: "revive" });
       } else {
-        push(pid, { t: w.end, pos: fountains[teamOf.get(pid)].slice(), src: "respawn" });
+        // No fountain, no invented respawn spot: the champion is unknown
+        // from the window's end until its next frame (S144-T-1676).
+        const fountain = fountainOf(pid);
+        if (fountain) push(pid, { t: w.end, pos: fountain.slice(), src: "respawn" });
       }
     }
   }
@@ -303,8 +357,12 @@ function buildModel(match) {
 //   dead:    {visible: false, dead: true, deathPos, respawnInS}
 //   unknown: {visible: false, dead: false}
 //   alive:   {visible: true, pos, src, sampleT, ageS, haloUnits, revive}
+// A moment that is not a time (NaN, null, "abc") draws nothing: under a NaN
+// every comparison is false, so the last sample came back as visible with a
+// NaN age and a zero halo - a confident position at no moment (S144-T-1679).
 function stateAt(model, pid, tMs) {
-  const t = Number(tMs);
+  const t = _time(tMs);
+  if (t === null) return { visible: false, dead: false };
   const ws = (model && model.windows && model.windows.get(pid)) || [];
   let floor = -Infinity;
   for (const w of ws) {
