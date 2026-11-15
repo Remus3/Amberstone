@@ -121,8 +121,14 @@ function _cleanMinutes(raw) {
 function _key() { return _mode; }
 
 function _url() {
-  return _isMock() ? '/data/ui_mock/op_score.json'
-    : `/api/op-score-curve?mode=${encodeURIComponent(_mode)}`;
+  // S144-U-568: under ?ui_mock=1 each mode reads its own measured fixture
+  // (ARAM op_score.json, SR / ARENA op_score_<mode>.json); one ARAM file for
+  // every mode captioned ARAM's games as SR and ARENA ones.
+  if (_isMock()) {
+    return _mode === 'aram' ? '/data/ui_mock/op_score.json'
+      : `/data/ui_mock/op_score_${_mode}.json`;
+  }
+  return `/api/op-score-curve?mode=${encodeURIComponent(_mode)}`;
 }
 
 function _fmtMmSs(minute) {

@@ -1,0 +1,358 @@
+{
+  "ok": true,
+  "mode": "sr",
+  "metric": "opscore",
+  "champion": null,
+  "n_games": 634,
+  "min_games_n": 5,
+  "weights": {
+    "gold": 0.35,
+    "xp": 0.2,
+    "cs": 0.2,
+    "combat": 0.25
+  },
+  "minutes": [
+    {
+      "minute": 0,
+      "win_avg": 18.5,
+      "win_n": 338,
+      "loss_avg": 19.2,
+      "loss_n": 296
+    },
+    {
+      "minute": 1,
+      "win_avg": 14.8,
+      "win_n": 338,
+      "loss_avg": 15.5,
+      "loss_n": 296
+    },
+    {
+      "minute": 2,
+      "win_avg": 28.8,
+      "win_n": 338,
+      "loss_avg": 29.3,
+      "loss_n": 296
+    },
+    {
+      "minute": 3,
+      "win_avg": 38.6,
+      "win_n": 338,
+      "loss_avg": 38.2,
+      "loss_n": 296
+    },
+    {
+      "minute": 4,
+      "win_avg": 42.4,
+      "win_n": 338,
+      "loss_avg": 41.6,
+      "loss_n": 296
+    },
+    {
+      "minute": 5,
+      "win_avg": 42.4,
+      "win_n": 338,
+      "loss_avg": 41.7,
+      "loss_n": 296
+    },
+    {
+      "minute": 6,
+      "win_avg": 42.6,
+      "win_n": 338,
+      "loss_avg": 41.8,
+      "loss_n": 296
+    },
+    {
+      "minute": 7,
+      "win_avg": 44.5,
+      "win_n": 338,
+      "loss_avg": 43.6,
+      "loss_n": 295
+    },
+    {
+      "minute": 8,
+      "win_avg": 44.3,
+      "win_n": 337,
+      "loss_avg": 43.0,
+      "loss_n": 295
+    },
+    {
+      "minute": 9,
+      "win_avg": 44.8,
+      "win_n": 337,
+      "loss_avg": 42.9,
+      "loss_n": 295
+    },
+    {
+      "minute": 10,
+      "win_avg": 44.8,
+      "win_n": 337,
+      "loss_avg": 43.0,
+      "loss_n": 295
+    },
+    {
+      "minute": 11,
+      "win_avg": 41.7,
+      "win_n": 335,
+      "loss_avg": 39.5,
+      "loss_n": 294
+    },
+    {
+      "minute": 12,
+      "win_avg": 43.0,
+      "win_n": 334,
+      "loss_avg": 40.5,
+      "loss_n": 294
+    },
+    {
+      "minute": 13,
+      "win_avg": 43.5,
+      "win_n": 333,
+      "loss_avg": 40.6,
+      "loss_n": 292
+    },
+    {
+      "minute": 14,
+      "win_avg": 41.9,
+      "win_n": 332,
+      "loss_avg": 38.8,
+      "loss_n": 291
+    },
+    {
+      "minute": 15,
+      "win_avg": 42.4,
+      "win_n": 328,
+      "loss_avg": 39.3,
+      "loss_n": 286
+    },
+    {
+      "minute": 16,
+      "win_avg": 40.9,
+      "win_n": 309,
+      "loss_avg": 38.1,
+      "loss_n": 265
+    },
+    {
+      "minute": 17,
+      "win_avg": 39.6,
+      "win_n": 303,
+      "loss_avg": 36.6,
+      "loss_n": 258
+    },
+    {
+      "minute": 18,
+      "win_avg": 39.3,
+      "win_n": 298,
+      "loss_avg": 36.3,
+      "loss_n": 254
+    },
+    {
+      "minute": 19,
+      "win_avg": 37.8,
+      "win_n": 284,
+      "loss_avg": 34.8,
+      "loss_n": 248
+    },
+    {
+      "minute": 20,
+      "win_avg": 42.7,
+      "win_n": 271,
+      "loss_avg": 39.3,
+      "loss_n": 241
+    },
+    {
+      "minute": 21,
+      "win_avg": 43.1,
+      "win_n": 264,
+      "loss_avg": 39.9,
+      "loss_n": 230
+    },
+    {
+      "minute": 22,
+      "win_avg": 42.2,
+      "win_n": 254,
+      "loss_avg": 39.0,
+      "loss_n": 213
+    },
+    {
+      "minute": 23,
+      "win_avg": 44.8,
+      "win_n": 237,
+      "loss_avg": 41.3,
+      "loss_n": 203
+    },
+    {
+      "minute": 24,
+      "win_avg": 45.7,
+      "win_n": 220,
+      "loss_avg": 42.4,
+      "loss_n": 186
+    },
+    {
+      "minute": 25,
+      "win_avg": 44.6,
+      "win_n": 203,
+      "loss_avg": 41.2,
+      "loss_n": 174
+    },
+    {
+      "minute": 26,
+      "win_avg": 44.3,
+      "win_n": 186,
+      "loss_avg": 42.1,
+      "loss_n": 160
+    },
+    {
+      "minute": 27,
+      "win_avg": 42.3,
+      "win_n": 169,
+      "loss_avg": 41.0,
+      "loss_n": 142
+    },
+    {
+      "minute": 28,
+      "win_avg": 52.2,
+      "win_n": 154,
+      "loss_avg": 51.4,
+      "loss_n": 131
+    },
+    {
+      "minute": 29,
+      "win_avg": 51.9,
+      "win_n": 129,
+      "loss_avg": 52.2,
+      "loss_n": 116
+    },
+    {
+      "minute": 30,
+      "win_avg": 57.3,
+      "win_n": 104,
+      "loss_avg": 56.6,
+      "loss_n": 100
+    },
+    {
+      "minute": 31,
+      "win_avg": 57.6,
+      "win_n": 87,
+      "loss_avg": 56.7,
+      "loss_n": 87
+    },
+    {
+      "minute": 32,
+      "win_avg": 58.9,
+      "win_n": 71,
+      "loss_avg": 57.7,
+      "loss_n": 82
+    },
+    {
+      "minute": 33,
+      "win_avg": 59.3,
+      "win_n": 58,
+      "loss_avg": 57.1,
+      "loss_n": 72
+    },
+    {
+      "minute": 34,
+      "win_avg": 59.0,
+      "win_n": 44,
+      "loss_avg": 59.0,
+      "loss_n": 60
+    },
+    {
+      "minute": 35,
+      "win_avg": 58.8,
+      "win_n": 32,
+      "loss_avg": 57.2,
+      "loss_n": 49
+    },
+    {
+      "minute": 36,
+      "win_avg": 57.8,
+      "win_n": 26,
+      "loss_avg": 58.8,
+      "loss_n": 34
+    },
+    {
+      "minute": 37,
+      "win_avg": 54.4,
+      "win_n": 21,
+      "loss_avg": 57.3,
+      "loss_n": 31
+    },
+    {
+      "minute": 38,
+      "win_avg": 64.0,
+      "win_n": 19,
+      "loss_avg": 64.1,
+      "loss_n": 22
+    },
+    {
+      "minute": 39,
+      "win_avg": 61.3,
+      "win_n": 16,
+      "loss_avg": 65.8,
+      "loss_n": 15
+    },
+    {
+      "minute": 40,
+      "win_avg": 64.0,
+      "win_n": 11,
+      "loss_avg": 66.7,
+      "loss_n": 11
+    },
+    {
+      "minute": 41,
+      "win_avg": 66.5,
+      "win_n": 7,
+      "loss_avg": 72.8,
+      "loss_n": 9
+    },
+    {
+      "minute": 42,
+      "win_avg": 69.6,
+      "win_n": 7,
+      "loss_avg": 74.4,
+      "loss_n": 7
+    },
+    {
+      "minute": 43,
+      "win_avg": 70.1,
+      "win_n": 6,
+      "loss_avg": 79.0,
+      "loss_n": 5
+    },
+    {
+      "minute": 44,
+      "win_avg": 71.6,
+      "win_n": 6,
+      "loss_avg": null,
+      "loss_n": 4
+    },
+    {
+      "minute": 45,
+      "win_avg": 72.1,
+      "win_n": 5,
+      "loss_avg": null,
+      "loss_n": 1
+    }
+  ],
+  "arc": {
+    "win": {
+      "label": "Ramping",
+      "read": "Grew into the game; strongest in the later frames.",
+      "start": 38.4,
+      "end": 63.0,
+      "trend": 24.6,
+      "volatility": 2.3
+    },
+    "loss": {
+      "label": "Ramping",
+      "read": "Grew into the game; strongest in the later frames.",
+      "start": 37.2,
+      "end": 63.1,
+      "trend": 25.9,
+      "volatility": 2.4
+    }
+  },
+  "cached": false,
+  "elapsed_ms": 251
+}

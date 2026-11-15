@@ -1,0 +1,232 @@
+{
+  "ok": true,
+  "mode": "arena",
+  "metric": "opscore",
+  "champion": null,
+  "n_games": 159,
+  "min_games_n": 5,
+  "weights": {
+    "gold": 0.35,
+    "xp": 0.2,
+    "cs": 0.2,
+    "combat": 0.25
+  },
+  "minutes": [
+    {
+      "minute": 0,
+      "win_avg": 20.0,
+      "win_n": 95,
+      "loss_avg": 20.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 1,
+      "win_avg": 37.9,
+      "win_n": 95,
+      "loss_avg": 33.1,
+      "loss_n": 64
+    },
+    {
+      "minute": 2,
+      "win_avg": 38.0,
+      "win_n": 95,
+      "loss_avg": 32.3,
+      "loss_n": 64
+    },
+    {
+      "minute": 3,
+      "win_avg": 38.5,
+      "win_n": 95,
+      "loss_avg": 35.7,
+      "loss_n": 64
+    },
+    {
+      "minute": 4,
+      "win_avg": 37.1,
+      "win_n": 95,
+      "loss_avg": 32.4,
+      "loss_n": 64
+    },
+    {
+      "minute": 5,
+      "win_avg": 38.1,
+      "win_n": 95,
+      "loss_avg": 32.6,
+      "loss_n": 64
+    },
+    {
+      "minute": 6,
+      "win_avg": 36.0,
+      "win_n": 95,
+      "loss_avg": 29.0,
+      "loss_n": 64
+    },
+    {
+      "minute": 7,
+      "win_avg": 47.6,
+      "win_n": 95,
+      "loss_avg": 41.5,
+      "loss_n": 64
+    },
+    {
+      "minute": 8,
+      "win_avg": 41.2,
+      "win_n": 95,
+      "loss_avg": 35.8,
+      "loss_n": 64
+    },
+    {
+      "minute": 9,
+      "win_avg": 36.6,
+      "win_n": 95,
+      "loss_avg": 30.8,
+      "loss_n": 64
+    },
+    {
+      "minute": 10,
+      "win_avg": 38.0,
+      "win_n": 95,
+      "loss_avg": 31.6,
+      "loss_n": 64
+    },
+    {
+      "minute": 11,
+      "win_avg": 39.3,
+      "win_n": 95,
+      "loss_avg": 33.5,
+      "loss_n": 64
+    },
+    {
+      "minute": 12,
+      "win_avg": 35.6,
+      "win_n": 95,
+      "loss_avg": 30.3,
+      "loss_n": 64
+    },
+    {
+      "minute": 13,
+      "win_avg": 38.6,
+      "win_n": 94,
+      "loss_avg": 32.6,
+      "loss_n": 64
+    },
+    {
+      "minute": 14,
+      "win_avg": 38.3,
+      "win_n": 92,
+      "loss_avg": 31.5,
+      "loss_n": 64
+    },
+    {
+      "minute": 15,
+      "win_avg": 36.0,
+      "win_n": 87,
+      "loss_avg": 29.8,
+      "loss_n": 64
+    },
+    {
+      "minute": 16,
+      "win_avg": 37.4,
+      "win_n": 83,
+      "loss_avg": 30.4,
+      "loss_n": 64
+    },
+    {
+      "minute": 17,
+      "win_avg": 37.9,
+      "win_n": 78,
+      "loss_avg": 30.8,
+      "loss_n": 64
+    },
+    {
+      "minute": 18,
+      "win_avg": 46.3,
+      "win_n": 75,
+      "loss_avg": 36.4,
+      "loss_n": 64
+    },
+    {
+      "minute": 19,
+      "win_avg": 46.3,
+      "win_n": 75,
+      "loss_avg": 35.5,
+      "loss_n": 63
+    },
+    {
+      "minute": 20,
+      "win_avg": 45.9,
+      "win_n": 74,
+      "loss_avg": 33.8,
+      "loss_n": 62
+    },
+    {
+      "minute": 21,
+      "win_avg": 46.3,
+      "win_n": 71,
+      "loss_avg": 32.5,
+      "loss_n": 60
+    },
+    {
+      "minute": 22,
+      "win_avg": 46.0,
+      "win_n": 68,
+      "loss_avg": 30.6,
+      "loss_n": 58
+    },
+    {
+      "minute": 23,
+      "win_avg": 50.0,
+      "win_n": 57,
+      "loss_avg": 30.2,
+      "loss_n": 52
+    },
+    {
+      "minute": 24,
+      "win_avg": 50.6,
+      "win_n": 48,
+      "loss_avg": 30.6,
+      "loss_n": 40
+    },
+    {
+      "minute": 25,
+      "win_avg": 54.0,
+      "win_n": 35,
+      "loss_avg": 32.5,
+      "loss_n": 27
+    },
+    {
+      "minute": 26,
+      "win_avg": 54.3,
+      "win_n": 17,
+      "loss_avg": 29.4,
+      "loss_n": 13
+    },
+    {
+      "minute": 27,
+      "win_avg": 66.4,
+      "win_n": 9,
+      "loss_avg": 29.4,
+      "loss_n": 6
+    }
+  ],
+  "arc": {
+    "win": {
+      "label": "Ramping",
+      "read": "Grew into the game; strongest in the later frames.",
+      "start": 37.2,
+      "end": 51.1,
+      "trend": 13.9,
+      "volatility": 3.3
+    },
+    "loss": {
+      "label": "Behind",
+      "read": "Stayed on the back foot for most of the game.",
+      "start": 32.5,
+      "end": 31.6,
+      "trend": -0.9,
+      "volatility": 2.8
+    }
+  },
+  "cached": false,
+  "elapsed_ms": 51
+}

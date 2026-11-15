@@ -126,12 +126,14 @@ def test_the_shape_tags_are_a_named_list(stock):
     assert r["role"] == "list", r
     assert r["name"] == "Line shape tags", r
     assert [c["role"] for c in r["chips"]] == ["listitem", "listitem"], r
-    assert [c["text"] for c in r["chips"]] == ["Wins Snowball", "Losses Ramping"]
+    # S144-U-568: the stock ARAM mock is the measured payload, both lines
+    # Ramping (was the invented Snowball / Ramping).
+    assert [c["text"] for c in r["chips"]] == ["Wins Ramping", "Losses Ramping"]
     # Each chip labels itself; the read stays on the chip as its tooltip.
     assert [c["id"] for c in r["chips"]] == ["op-arc-win", "op-arc-loss"], r
     assert [c["labelledby"] for c in r["chips"]] == ["op-arc-win", "op-arc-loss"]
     assert [c["title"] for c in r["chips"]] == [
-        "Started ahead and pulled further in front.",
+        "Grew into the game; strongest in the later frames.",
         "Grew into the game; strongest in the later frames.",
     ]
     assert page.evaluate(
@@ -146,7 +148,7 @@ def test_the_accessibility_tree_holds_one_item_per_tag(stock):
     lines = [ln.strip() for ln in snap.splitlines()]
     assert lines == [
         '- list "Line shape tags":',
-        '- listitem "Wins Snowball"',
+        '- listitem "Wins Ramping"',
         '- listitem "Losses Ramping"',
     ], snap
 
@@ -169,7 +171,7 @@ def test_chromium_reads_each_tag_with_its_plain_language_read(stock):
              if val(n, "role") == "listitem" and not n.get("ignored")
              and (val(n, "name") or "").startswith(("Wins ", "Losses "))]
     assert items == [
-        ("Wins Snowball", "Started ahead and pulled further in front."),
+        ("Wins Ramping", "Grew into the game; strongest in the later frames."),
         ("Losses Ramping", "Grew into the game; strongest in the later frames."),
     ], items
 
@@ -248,6 +250,6 @@ def test_one_readable_line_is_a_list_of_one(mock_server, pw_browser):
         ctx.close()
     assert [ln.strip() for ln in snap.splitlines()] == [
         '- list "Line shape tags":',
-        '- listitem "Wins Snowball"',
+        '- listitem "Wins Ramping"',
     ], snap
     assert not errors, errors[:3]
