@@ -24,8 +24,8 @@ KIT = ROOT / "ops" / "fleet_kit"
 # Kit v32 (MAIN 2026-11-16 1947 ORDER, cumulative) superseded v31 in the same
 # landing commit (manifest 6359f695...899a3829d, block 6205943c...bedea5ee); the
 # pins below now hold the v32 bytes (25 files, FLEET-COMMON items 17 and 18 changed).
-V31_MANIFEST_SHA256 = "cede0b7c8a80ca6ece410c07b572e4ac9dabe0bf7769d9c82d692bb1858c757d"
-V31_COMMON_BLOCK_SHA256 = "0dbee15df74d42c2b50747c8194c9afd0d09c8ac7e03659515b9b3df7eca40a1"
+V31_MANIFEST_SHA256 = "c096f7b0c015792cd32a9ec7acb815b84293bdeef152d0c3b0fb45304c9d5129"
+V31_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
 BEGIN, END = "<!-- FLEET-COMMON BEGIN -->\n", "<!-- FLEET-COMMON END -->"
 ARCHIVE_AUTO = "python ops/fleet_kit/fleet_done.py archive --auto"
 
@@ -54,10 +54,10 @@ def test_the_vendored_kit_is_the_v31_order_bytes_and_conforms():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V31_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 32 and len(man["files"]) == 25
+    assert man["version"] == 33 and len(man["files"]) == 25
     assert man["common_block_sha256"] == V31_COMMON_BLOCK_SHA256
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (32, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (33, 0)
     for name, want in man["files"].items():
         assert hashlib.sha256((KIT / name).read_bytes()).hexdigest() == want, name
     assert fh.conformance(ROOT) == []

@@ -26,9 +26,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "ops" / "fleet_kit"
 WORKFLOW = ROOT / ".github" / "workflows" / "fleet-identity-guard.yml"
-V32_MANIFEST_SHA256 = "cede0b7c8a80ca6ece410c07b572e4ac9dabe0bf7769d9c82d692bb1858c757d"
-V32_COMMON_BLOCK_SHA256 = "0dbee15df74d42c2b50747c8194c9afd0d09c8ac7e03659515b9b3df7eca40a1"
-V32_GUARD_YML_SHA256 = "262be842e373a3888295751fbeeff8f5b34a76addbd6fc3847997577d56f72ef"
+V32_MANIFEST_SHA256 = "c096f7b0c015792cd32a9ec7acb815b84293bdeef152d0c3b0fb45304c9d5129"
+V32_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
+V32_GUARD_YML_SHA256 = "a8660e387be2def80472c142330877ce83a5923a05058e2f04399b6697da677f"
 BEGIN, END = "<!-- FLEET-COMMON BEGIN -->\n", "<!-- FLEET-COMMON END -->"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -55,12 +55,12 @@ def test_the_vendored_kit_is_the_v32_order_bytes_and_conforms():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V32_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 32 and len(man["files"]) == 25
+    assert man["version"] == 33 and len(man["files"]) == 25
     assert "fleet_identity_guard.yml" in man["files"]
     assert man["files"]["fleet_identity_guard.yml"] == V32_GUARD_YML_SHA256
     assert man["common_block_sha256"] == V32_COMMON_BLOCK_SHA256
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (32, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (33, 0)
     for name, want in man["files"].items():
         assert hashlib.sha256((KIT / name).read_bytes()).hexdigest() == want, name
     assert fh.conformance(ROOT) == []

@@ -72,12 +72,12 @@ def test_the_helpers_are_the_vendored_kit():
     # Kit v31 (MAIN 2026-11-14 0936, cumulative): write_progress unchanged.
     # Kit v32 (MAIN 2026-11-16 1947, cumulative): adds fleet_identity_guard.yml
     # (25 files), write_progress unchanged.
-    assert lp.fleet_headless.KIT_VERSION == 32
+    assert lp.fleet_headless.KIT_VERSION == 33
 
 
 def test_the_vendored_kit_is_v15_with_its_twenty_two_file_set():
     man = json.loads((ROOT / "ops/fleet_kit/MANIFEST.json").read_text(encoding="ascii"))
-    assert man["version"] == 32
+    assert man["version"] == 33
     assert sorted(man["files"]) == sorted([
         "FLEET-COMMON.md", "LICENSE", "NOTICE", "cli_display.json", "fleet_board.py",
         "fleet_checklist.py", "fleet_claims.py", "fleet_done.py",

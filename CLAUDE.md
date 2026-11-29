@@ -181,6 +181,12 @@ edit. Tree-specific rules go BELOW this block, never inside it.
        (the claims hook's own id, `<session_id>.main` in the main thread;
        per-tree lock, stale break once and logged, leftover index.lock
        cleared safely, staged paths claimed by another live agent refused).
+       The message goes in a file unique to the agent
+       (`commitmsg-<session_id>.<agent_id>-<task>.txt`, never a shared
+       name), written fresh in its own call and read back - its first line
+       and `git diff --cached --stat` - right before `git commit -F <file>`.
+       Why: sub-agents of one session share a scratchpad, and a shared
+       message file put one agent's commit under another's message.
     b. `fleet_claims.py hook` (PreToolUse) claims each file an agent edits and
        denies another live agent's edit, redirect or `git add` of it, and a
        bare commit, push or whole suite; SubagentStop releases the claims.
@@ -263,6 +269,8 @@ RC channel code: `RC`. Kit conformance: `tests/test_fleet_kit_conformance.py`. E
 **KIT v31 (MAIN 2026-11-14 0936, cumulative).** A failed run's usage row gains `cause`; its `error` reads `<cause>; rc <n>[; <detail>]`. `/done` runs `fleet_done.py archive --auto` pre-commit. `fleet_headless.py agents` warns MF-4. Guard `tests/test_fleet_kit_v31.py`.
 
 **KIT v32 (MAIN 2026-11-16 1947, cumulative).** The board is OPT-IN (`"opt_in": true` in tracked `ops/status_board.json`); RC is OUT (render is a silent no-op). `.github/workflows/fleet-identity-guard.yml` is the kit's `fleet_identity_guard.yml` byte for byte (check `fleet-identity-guard`, `fleet_identity.py ci-check`). Guard `tests/test_fleet_kit_v32.py`.
+
+**KIT v33 (MAIN 2026-11-27 1618, cumulative).** note_pause stores its epoch unrounded; FLEET-COMMON 16a carries the per-agent commit-message file rule (RC keeps its RM-2118 line); `fleet_inbox` v5 adds `forbids_reply()` and a trailing `HOP: <n>` read; headless scratch goes under `$FLEET_SCRATCH` or `$TEMP`; the guard workflow filters push at the trigger (no job-level `if`). Guard `tests/test_fleet_kit_v33.py`.
 
 **AGENT PINS (MAIN ORDER 2026-11-14 0930 O4).** Every Agent spawn names model and effort; `.claude/agents/*.md` frontmatter pins both (verifier: sonnet, medium); `tools/done.md` carries them outside its byte-pinned blocks.
 

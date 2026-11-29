@@ -53,13 +53,31 @@ _WINDOW = 4  # the rule may wrap onto the next lines of the same paragraph
 _MIN_SITES = 12  # measured 13 at RM-2118; an empty enumeration must not pass
 
 
+# Kit v33 (RM-2121) put the same rule in FLEET-COMMON 16a, which is byte-pinned
+# by conformance() and may not carry RC prose; its lines are checked for the
+# kit's own wording instead (test_the_fleet_common_block_carries_the_kit_rule).
+_BLOCK_BEGIN = "<!-- FLEET-COMMON BEGIN -->"
+_BLOCK_END = "<!-- FLEET-COMMON END -->"
+_KIT_TMPFILE = "commitmsg-<session_id>.<agent_id>-<task>.txt"
+
+
+def _block_span(lines):
+    try:
+        return lines.index(_BLOCK_BEGIN), lines.index(_BLOCK_END)
+    except ValueError:
+        return -1, -1
+
+
 def _commit_f_sites():
     sites = []
     for pattern in _CARRIER_GLOBS:
         for path in sorted(ROOT.glob(pattern)):
             lines = path.read_text(encoding="utf-8").splitlines()
+            lo, hi = _block_span(lines)
             for i, line in enumerate(lines):
                 if "commit -F" not in line or line.startswith(_PINNED_PREFIX):
+                    continue
+                if lo < i < hi:
                     continue
                 window = " ".join(lines[i:i + _WINDOW + 1])
                 sites.append((path.relative_to(ROOT).as_posix(), i + 1, window))
@@ -78,6 +96,15 @@ def test_the_enumeration_is_anchored():
 def test_every_commit_f_site_carries_the_unique_tmpfile_rule():
     missing = [f"{f}:{n}" for f, n, w in _commit_f_sites() if "RM-2118" not in w]
     assert not missing, "commit -F without the RM-2118 unique-tmpfile rule: " + ", ".join(missing)
+
+
+def test_the_fleet_common_block_carries_the_kit_rule():
+    lines = (ROOT / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
+    lo, hi = _block_span(lines)
+    assert 0 <= lo < hi, "CLAUDE.md lacks the FLEET-COMMON markers"
+    block = " ".join(lines[lo:hi])
+    assert "commit -F" in block and _KIT_TMPFILE in block
+    assert "git diff --cached --stat" in block
 
 
 def test_claude_md_states_the_whole_rule():
