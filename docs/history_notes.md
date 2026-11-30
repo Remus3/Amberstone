@@ -41,6 +41,16 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-11-26 - session 171: s170 ci red reverted (RM-2126 route B), dependabot #34, RM-2125 / RM-2119 shipped (LEDGER 2115)
+
+- Shipped (pushed at /done): `849c912387` revert of `ad15cedf11` (the DDragon 16.23.1 refresh failed 172 live_rows setup errors without the DS bump), `8d6ae99667` dependabot #34 re-applied, `06e35ae4de` RM-2125 gc.collect(1), `13d87fbb03` + `d345d5aed5` RM-2119, `c20fd7314c`, BACKLOG flips.
+- Gated dual suite green at `28868207cf` (-n 2, 88947 passed). RM-2105 closed (no defect); RM-2127 filed. Recycle Bin purge unattributable (closed).
+- What's next: RM-2126 (DDragon 16.23.1 refresh + DS bump 16.22.1 -> 16.23.1 together as ONE batch, template `a14fc853ea`); read the push ci first.
+- Do NOT redo: the revert (never merge a patch-day-ddragon-sync 16.23.1 proposal alone), the RM-2125 daemon-thread variant (refuted), the Recycle Bin hunt.
+- Open: docs/_archive is gitignored (.gitignore:23) vs CLAUDE.md "tracked copy of an outbound note goes to docs/_archive"; redundant FIX note 6f5a180f.
+
+---
+
 # 2026-11-26 - session 170: nightly red fixed forward, CodeQL #109/#110, DDragon 16.23.1, CLI pin (LEDGER 2114)
 
 - Shipped (local, pushed at /done): `a28fbe9cdd` CLI pin 2.1.332, `ad15cedf11` DDragon 16.22.1 -> 16.23.1, `c69edc2d83` ReDoS CodeQL #109/#110, `bea359b213` watchdog-wake test measures loop exit not shutdown (nightly 45781089416 red = gc.collect tail).

@@ -6,6 +6,17 @@
 
 ---
 
+# 2026-11-29 - session 174: nightly 3-in-a-row met, kit v33 checked (suite reaped), push HELD (LEDGER 2118)
+
+- Kit v33 landed by MAIN's rollout as `e8b8522139` (local only). Manifest sha + 26 section-1 byte matches + identity-guard workflow equal; Tier-1 kit tests 746 passed rc 0.
+- Gated whole suite (-n 4) reaped for low memory at ~95% (84662 passed, 0 F/E): NOT a pass. Push HELD until a green rerun (operator go).
+- 2005 ORDER nightly 3-in-a-row MET (46241336148, 46124518188, 45963773855).
+- G3-FIX adjudicated PROCEED (run after the push; recipe in LEDGER 2118); ONE ANSWER to MAIN owed after that.
+- What's next: on the operator's go, rerun the gated suite -> push -> G3-FIX -> ONE ANSWER + mark_work_done.
+- Do NOT redo: the v33 byte checks, the nightly read, the G3 adjudication.
+
+---
+
 # 2026-11-27 - session 173: s172 push runs green, DS 1.292.0 live-verified, RM-2113 closed (LEDGER 2117)
 
 - No code commit. ci push 45932675641 (mode=full) + nightly 45963773855 green on cd5f376d44; DS :8860 /health ENGINE 1.292.0 / patch 16.23.1 (standalone start, pid stopped).
@@ -21,13 +32,3 @@
 - What's next: read `gh run list --branch main --limit 8` (a green run restarts the 2005 ORDER streak; red = fix forward first); when RC is up, restart DS :8860 and verify ENGINE 1.292.0 / patch 16.23.1 via /health.
 - Do NOT redo: RM-2126, the ci-red root cause (not live_rows), the CLAUDE_CONFIG_DIR strip (deliberate, kit v30). Lesson: after a ruff-driven reshape run every tests/*ratchet* file.
 - Open: SIM102 `_rune_health_grants.py:370` (ruff 0.17.6), Kalista ARAM wiki cross-check, Turbo Chemtank 16 percent heal unmodelled.
-
----
-
-# 2026-11-26 - session 171: s170 ci red reverted (RM-2126 route B), dependabot #34, RM-2125 / RM-2119 shipped (LEDGER 2115)
-
-- Shipped (pushed at /done): `849c912387` revert of `ad15cedf11` (the DDragon 16.23.1 refresh failed 172 live_rows setup errors without the DS bump), `8d6ae99667` dependabot #34 re-applied, `06e35ae4de` RM-2125 gc.collect(1), `13d87fbb03` + `d345d5aed5` RM-2119, `c20fd7314c`, BACKLOG flips.
-- Gated dual suite green at `28868207cf` (-n 2, 88947 passed). RM-2105 closed (no defect); RM-2127 filed. Recycle Bin purge unattributable (closed).
-- What's next: RM-2126 (DDragon 16.23.1 refresh + DS bump 16.22.1 -> 16.23.1 together as ONE batch, template `a14fc853ea`); read the push ci first.
-- Do NOT redo: the revert (never merge a patch-day-ddragon-sync 16.23.1 proposal alone), the RM-2125 daemon-thread variant (refuted), the Recycle Bin hunt.
-- Open: docs/_archive is gitignored (.gitignore:23) vs CLAUDE.md "tracked copy of an outbound note goes to docs/_archive"; redundant FIX note 6f5a180f.

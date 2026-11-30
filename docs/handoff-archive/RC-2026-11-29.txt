@@ -1,0 +1,43 @@
+# archived from RC-NEXT-SESSION.txt on 2026-11-29 (s174 /done; the 30720 B cap)
+# Block 1 is the "CARRIED OPEN ITEMS" section of the s173 hand-off (SESSION: 174), byte-for-byte as committed in
+# c79bfd2526. Every item in it is still OPEN and is carried in the s174 hand-off by a pointer line (A1129 block 1).
+====================
+BLOCK 1 - CARRIED OPEN ITEMS OF THE s173 HAND-OFF, VERBATIM (all still open)
+====================
+CARRIED OPEN ITEMS (full text VERBATIM in A1107 block 1 and A1106 block 3)
+- MAIN ORDER 2215 CLOSED s153 (do NOT re-run the scratchpad deliver.py). Residue: RM-1271 SHIPPED s161 (no kit
+  row to mark_work_done); RM-1270 PARTIAL; RM-1272 PARTIAL (RM-1384 keeps item 9 open).
+  RC-OWES d: `gh api` alerts route denied in the drive, push line reads alert 144, package unread; 7 = MAIN writes
+  the 700 USD ceiling from FLEET-5a.
+- L9: read back s158 C7 except L9-t100. 5657fedc4 KEPT as d21c1db2c (RM-1324; reverses if a suite or CI reds it).
+  Never push a lane. Stash s144-leftover-s144q080-497994 (queue RM-1148): KEPT.
+- MAIN's residue of the ORDER 1547 reboot hold: ~/.fleet/lanes.json lane_cap_max is MAIN's to restore, RC never
+  writes it; MAIN-RebootRestore (ruling step 6) not registered at s149.
+- Landing carry: g051 the :8889 token in a verifier's tool output (rotation is the main session's call; a restart
+  does not rotate it); g053 League WindowMode=0 hides the overlay, unverified live; memory
+  reference_prom_metrics.md names the removed acquire_vision_token.
+- RM-1659 (lib/http/client.py redirect sibling) OPEN. RM-1384 OPEN, live gated (operator 2026-11-05: "RM-1384 - NOT
+  SURE - WAIT FOR LIVE GATED"; BACKLOG + GATE 2 in docs/LIVE_GAME_GATED_SYNC.md).
+- Autonomous rows: RM-1230..RM-1232; RM-1226 (certifi -> truststore); RM-1228 (updater ships requirements without its
+  embed); the L8 filings RM-1243, -1244, -1245, -1250, -1254, -1258..-1262 OPEN, RM-1257 PARTIAL (read the row before
+  working one).
+- Reads owed (BACKLOG "Session 148 filings"): RM-1268 SWAPPED (LEDGER 2022), median read about 14 days after the
+  rotator restart (restarted 2026-11-08; 11-09 21:02; 11-10 21:38; 11-11 07:38; 11-13 13:24; 11-14 11:28). RM-1266 DST
+  row (NEXT ACTION 13). The 500 runs gate, the lanes.py log (RM-1270); the RC-4 daily block, not read back.
+- OPERATOR ASK RM-1658: the hidden #advisory-badge leaves advisories with no visible surface: restore one, or keep
+  it hidden? OPERATOR ASK 45: the rc-shell autostart at logon, yes or no? OPERATOR ASK 53 (frozen):
+  ops/rc_supervisor.py:393 `schtasks /Run RC-Phase3-Supervisor`, log noise only: approve the edit? (A1101 block 9.)
+- s149: slot bucket 1.lock DEAD_PID pid 21696 (absent at the s149 /done). s148: FLEET-3b accept unlikely (4 to 4.5
+  percent per run, said to MAIN); RC-5: MAIN's failed count must exempt the -designed-negative-rc1 suffix; the radial
+  row's 5 picks are inferred, not reproduced.
+- s147: worktree-agent-aad42dcb1fbdf23a3 KEEP (ADJ-F, 3 commits not on main by patch, bundle s147-s146a-slices).
+  Watch test_lobby_duo_synergy_rm881.py 15 s Page.goto timeout under load. rc-shell npm audit: 15 moderate stay,
+  alert 144 declined (489d6e71f). s146: ASKS 45 residue ops/runtime/pip_freeze_pre_s146_r48.txt.
+- s145: RM-1225 OPEN (low): 7 of the 14 RM-1222 agent tests call the pref sync helper directly; cover them through
+  loop() / the tick. L7 OPEN / PARTIAL (BACKLOG "Session 145 L7 landing filings"): RM-1158..-1160, -1162..-1171,
+  -1189, -1191, -1193, -1203, -1212, -1220, -1221, -1224; PARTIAL -1117, -1179. Stash s144-preL6-ds awaits a ruling
+  (rename its guard `_ag_` if applied). Watch test_champ_select_arena_augment_options.py
+  ::test_enter_and_space_pick_exactly_one_option (failed once under --dist load). s145-l7-land2, s145-prefold-main
+  (eef5d6ff1): keep. RM-1222 legacy-state read untested live.
+- s155: C10's unnamed F at 23 percent (reaped -n 6 run): inferred load flake; act only if a suite reds that region.
+
