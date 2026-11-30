@@ -316,9 +316,9 @@ def test_agent6_failure_stub_still_written() -> None:
     rec = _Recorder(returncode=1, stdout="", stderr=_SIG_OAUTH)
     with _claude_on_path(), \
          _spawn_run(rec), \
-         patch("agents._supervisor_ephemeral._write_agent6_failure_stub") as stub:
-        with pytest.raises(EphemeralSpawnFailed):
-            spawn_ephemeral_llm("6", "t-authenv-stub", "demo", {})
+         patch("agents._supervisor_ephemeral._write_agent6_failure_stub") as stub, \
+         pytest.raises(EphemeralSpawnFailed):
+        spawn_ephemeral_llm("6", "t-authenv-stub", "demo", {})
     assert stub.call_count == 1
 
 
@@ -334,7 +334,7 @@ def test_happy_path_envelope_and_timeout_preserved(monkeypatch: pytest.MonkeyPat
         assert "ANTHROPIC_API_KEY" not in kwargs["env"]
         raise subprocess.TimeoutExpired(cmd, 900)
 
-    with _claude_on_path(), _spawn_run(_boom):
-        with pytest.raises(EphemeralSpawnFailed) as ei:
-            spawn_ephemeral_llm(_AGENT, "t-authenv-timeout", "demo", {})
+    with _claude_on_path(), _spawn_run(_boom), \
+         pytest.raises(EphemeralSpawnFailed) as ei:
+        spawn_ephemeral_llm(_AGENT, "t-authenv-timeout", "demo", {})
     assert "timed out" in str(ei.value)
