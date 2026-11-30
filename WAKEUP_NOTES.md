@@ -6,6 +6,14 @@
 
 ---
 
+# 2026-11-30 - session 175: gated suite green, push landed, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119)
+
+- Operator "go A0": gated dual suite on 3cf418cf26 exit 0 (88995 passed); pushed to b4022896de (K `06422032d2` CLAUDE.md 56093 -> 54555 B; J-SIM117 `b4022896de`). C2 protection edits applied, the /done push landed under them. C3 ONE ANSWER to MAIN sent (1/1, sha bda38b56...).
+- What's next: read ci 46386074831 (push slice), dispatch 46386143622 (full), fleet-identity-guard on b4022896de; MAIN's reply to the ANSWER; then carried items (lanes halted).
+- Do NOT redo: the A0 suite, the G3-FIX read-back, the K trim.
+
+---
+
 # 2026-11-29 - session 174: nightly 3-in-a-row met, kit v33 checked (suite reaped), push HELD (LEDGER 2118)
 
 - Kit v33 landed by MAIN's rollout as `e8b8522139` (local only). Manifest sha + 26 section-1 byte matches + identity-guard workflow equal; Tier-1 kit tests 746 passed rc 0.
@@ -23,12 +31,3 @@
 - Decisions: RM-2113 closed (two green Py3.12 full runs), RM-2114 kept open (recurred on an s172 PR run); 2005 streak counts the push run, reads 2 of 3 (one tree); J SIM102 local-only, retired.
 - What's next: read the next nightly (third green full run); rest of the hand-off carried.
 - Do NOT redo: the CI read, the DS live verify, the SIM102 re-measure.
-
----
-
-# 2026-11-26 - session 172: RM-2126 landed (DS 16.23.1, ENGINE 1.292.0), s171 ci reds + suite reds fixed (LEDGER 2116)
-
-- Shipped: `2ce7851bed` RM-2126 (DDragon mirror, patch bump, extractor fix for minified enum refs), `f03883b2aa` ci-red fixes (Dependabot #34 Playwright / ruff regressions), `bb3818ac72` game_ingest SIM114 + hermetic CLAUDE_CONFIG_DIR test. Gated suite (-n 2) green except 2 reds, both fixed in `bb3818ac72`.
-- What's next: read `gh run list --branch main --limit 8` (a green run restarts the 2005 ORDER streak; red = fix forward first); when RC is up, restart DS :8860 and verify ENGINE 1.292.0 / patch 16.23.1 via /health.
-- Do NOT redo: RM-2126, the ci-red root cause (not live_rows), the CLAUDE_CONFIG_DIR strip (deliberate, kit v30). Lesson: after a ruff-driven reshape run every tests/*ratchet* file.
-- Open: SIM102 `_rune_health_grants.py:370` (ruff 0.17.6), Kalista ARAM wiki cross-check, Turbo Chemtank 16 percent heal unmodelled.

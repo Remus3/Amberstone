@@ -41,6 +41,15 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-11-26 - session 172: RM-2126 landed (DS 16.23.1, ENGINE 1.292.0), s171 ci reds + suite reds fixed (LEDGER 2116)
+
+- Shipped: `2ce7851bed` RM-2126 (DDragon mirror, patch bump, extractor fix for minified enum refs), `f03883b2aa` ci-red fixes (Dependabot #34 Playwright / ruff regressions), `bb3818ac72` game_ingest SIM114 + hermetic CLAUDE_CONFIG_DIR test. Gated suite (-n 2) green except 2 reds, both fixed in `bb3818ac72`.
+- What's next: read `gh run list --branch main --limit 8` (a green run restarts the 2005 ORDER streak; red = fix forward first); when RC is up, restart DS :8860 and verify ENGINE 1.292.0 / patch 16.23.1 via /health.
+- Do NOT redo: RM-2126, the ci-red root cause (not live_rows), the CLAUDE_CONFIG_DIR strip (deliberate, kit v30). Lesson: after a ruff-driven reshape run every tests/*ratchet* file.
+- Open: SIM102 `_rune_health_grants.py:370` (ruff 0.17.6), Kalista ARAM wiki cross-check, Turbo Chemtank 16 percent heal unmodelled.
+
+---
+
 # 2026-11-26 - session 171: s170 ci red reverted (RM-2126 route B), dependabot #34, RM-2125 / RM-2119 shipped (LEDGER 2115)
 
 - Shipped (pushed at /done): `849c912387` revert of `ad15cedf11` (the DDragon 16.23.1 refresh failed 172 live_rows setup errors without the DS bump), `8d6ae99667` dependabot #34 re-applied, `06e35ae4de` RM-2125 gc.collect(1), `13d87fbb03` + `d345d5aed5` RM-2119, `c20fd7314c`, BACKLOG flips.
