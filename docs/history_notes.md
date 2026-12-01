@@ -41,6 +41,15 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-11-27 - session 173: s172 push runs green, DS 1.292.0 live-verified, RM-2113 closed (LEDGER 2117)
+
+- No code commit. ci push 45932675641 (mode=full) + nightly 45963773855 green on cd5f376d44; DS :8860 /health ENGINE 1.292.0 / patch 16.23.1 (standalone start, pid stopped).
+- Decisions: RM-2113 closed (two green Py3.12 full runs), RM-2114 kept open (recurred on an s172 PR run); 2005 streak counts the push run, reads 2 of 3 (one tree); J SIM102 local-only, retired.
+- What's next: read the next nightly (third green full run); rest of the hand-off carried.
+- Do NOT redo: the CI read, the DS live verify, the SIM102 re-measure.
+
+---
+
 # 2026-11-26 - session 172: RM-2126 landed (DS 16.23.1, ENGINE 1.292.0), s171 ci reds + suite reds fixed (LEDGER 2116)
 
 - Shipped: `2ce7851bed` RM-2126 (DDragon mirror, patch bump, extractor fix for minified enum refs), `f03883b2aa` ci-red fixes (Dependabot #34 Playwright / ruff regressions), `bb3818ac72` game_ingest SIM114 + hermetic CLAUDE_CONFIG_DIR test. Gated suite (-n 2) green except 2 reds, both fixed in `bb3818ac72`.

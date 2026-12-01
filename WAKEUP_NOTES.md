@@ -6,6 +6,15 @@
 
 ---
 
+# 2026-11-30 - session 176: kit v34 landed (df22ad0456), s175 CI read green, CLI pin repin blocked (LEDGER 2120)
+
+- Kit v34 landed (MAIN ORDER 2026-11-29-1808): `e59359f71f` (hand-off drive-root path fix) + `df22ad0456`; gated suite 89001 passed, 1 failed = CLI pin 2.1.332 vs installed 2.1.333 (env, pre-existing). ANSWER sent (reached 1/1); v33 ORDER row stays pending.
+- Repin (`python tools/repin_subagent_cli.py`) failed 3x at the canary: upstream HTTP 429 (proxy, pinned account unavailable). Evidence ops/runtime/repin_cli/20261201T021639Z.
+- What's next: check proxy / pinned-account health, then the repin; confirm the nightly and the push CI.
+- Do NOT redo: the v34 byte checks, the suite run at df22ad0456, the s175 CI read.
+
+---
+
 # 2026-11-30 - session 175: gated suite green, push landed, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119)
 
 - Operator "go A0": gated dual suite on 3cf418cf26 exit 0 (88995 passed); pushed to b4022896de (K `06422032d2` CLAUDE.md 56093 -> 54555 B; J-SIM117 `b4022896de`). C2 protection edits applied, the /done push landed under them. C3 ONE ANSWER to MAIN sent (1/1, sha bda38b56...).
@@ -22,12 +31,3 @@
 - G3-FIX adjudicated PROCEED (run after the push; recipe in LEDGER 2118); ONE ANSWER to MAIN owed after that.
 - What's next: on the operator's go, rerun the gated suite -> push -> G3-FIX -> ONE ANSWER + mark_work_done.
 - Do NOT redo: the v33 byte checks, the nightly read, the G3 adjudication.
-
----
-
-# 2026-11-27 - session 173: s172 push runs green, DS 1.292.0 live-verified, RM-2113 closed (LEDGER 2117)
-
-- No code commit. ci push 45932675641 (mode=full) + nightly 45963773855 green on cd5f376d44; DS :8860 /health ENGINE 1.292.0 / patch 16.23.1 (standalone start, pid stopped).
-- Decisions: RM-2113 closed (two green Py3.12 full runs), RM-2114 kept open (recurred on an s172 PR run); 2005 streak counts the push run, reads 2 of 3 (one tree); J SIM102 local-only, retired.
-- What's next: read the next nightly (third green full run); rest of the hand-off carried.
-- Do NOT redo: the CI read, the DS live verify, the SIM102 re-measure.

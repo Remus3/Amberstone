@@ -1,10 +1,10 @@
 NEXT SESSION
 ------------
-SESSION: 176
+SESSION: 177
 The SESSION 175 hand-off (written at the s174 /done) is VERBATIM at `git show 3cf418cf26:RC-NEXT-SESSION.txt`; s174 c79bfd2526; s173 bbb0544bc0; older ones: s172 cd5f376d44, s171 cf215e572d, s170 3cd97d8cc9, s169 d5976ec80e,
 s168 a82eaea7de, s166 5a88fcd5b7, s165 b962442693, s164 97ffb3a1b, s162 bbd3113ed, s161 247325fa4; older still: ARCHIVES below; closed history and the s133-s150 DO NOT
 RE-LITIGATE entries are VERBATIM in A1106 block 3.
-SESSION NUMBER: s175 = gated suite green, push b4022896de, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119); s174 = nightly 3-in-a-row MET + kit v33 checked, suite reaped, push HELD (LEDGER 2118); s173 = CI read green + DS live verify + RM-2113 closed (LEDGER 2117); s172 = RM-2126 landed + s171 ci / suite reds fixed (LEDGER 2116); s171 = LEDGER 2115; s170 = 2114; s169 = 2113; s168 = 2112.
+SESSION NUMBER: s176 = kit v34 landed df22ad0456 + ANSWER sent, CLI repin blocked by upstream 429 (LEDGER 2120); s175 = gated suite green, push b4022896de, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119); s174 = nightly 3-in-a-row MET + kit v33 checked, suite reaped, push HELD (LEDGER 2118); s173 = CI read green + DS live verify + RM-2113 closed (LEDGER 2117); s172 = RM-2126 landed + s171 ci / suite reds fixed (LEDGER 2116); s171 = LEDGER 2115; s170 = 2114; s169 = 2113; s168 = 2112.
 OPERATOR SCOPE (chat s150, VERBATIM; stands until the operator changes it): "continue headlessly - all driver lanes -
 operator away ; full access approved".
 OPERATOR WORDS: s159 "-n 4 standing" (landings at -n 4 until the operator or MAIN changes it; over MAIN 2045's -n 8; 8aa74df1b; told to MAIN in a66309aa3); s161 "self-adjudicate" (D1-D3 bind,
@@ -59,21 +59,18 @@ STANDING RULES
 - ARCHIVES (docs/handoff-archive/): A25 RC-2026-10-25, A26 -10-26, A27 -10-27, A31 -10-31, A1101 RC-2026-11-01 (block 9 ASKS 53, 10 rotator ops, 12 old do-not-redo, 13 hashes / closed asks /
   lane follow-ups), A1106 RC-2026-11-06 (block 1 s144 items, 2 s133-s143 items, 3 the s150 hand-off; its lines 19-26 map every older block), A1107 RC-2026-11-07 (block 1 the s153
   hand-off); the s154 hand-off = `git show 47075c685:RC-NEXT-SESSION.txt`.
-NEXT ACTION (s175 /done)
-N1. READ the s175 push CI: ci 46386074831 (push slice, b4022896de), the section-2c full dispatch 46386143622 (headSha b4022896de), fleet-identity-guard 46386074893, codeql, docs-guards
-   (record green / red / pending; a RED run = fix forward as the first act, re-run a red module locally under Py3.12 first). The s175 /done docs commit (LEDGER 2119, WAKEUP, this hand-off) is
-   LOCAL, NOT pushed (md-only; ONE push per /done: it goes with the next push). origin/main = b4022896de.
-N2. C3 follow-up: ORDER row FLEET-KIT-v33-cumulative-ONE-ANSWER (2026-11-27-1618) stays PENDING (do NOT call mark_work_done; MAIN's reply or acknowledgement decides). The ANSWER (sha256
-   bda38b564da6af459eee694128be421ef4f93d342093a178af04580cb1201da7, HOP 2, reached 1/1) stated C2 e as PENDING; C2 e is now DONE (the /done push b4022896de landed with no GH006; GitHub
-   printed "Bypassed rule violations ... fleet-identity-guard is expected" = admin push allowed). Never answer an answer; only fold this into the next note owed to MAIN (RC item 6 read-back
-   of the v33 sweep) if one is due.
-N3. G3 read-back after C2: protection is now enforce_admins false, required_status_checks strict false contexts [fleet-identity-guard], force-push + deletion blocked. Rollback snapshot:
-   <sidecar>\RC\Scratch\s175\protection-before.json (outside the repo, never commit). Re-read with `gh api repos/Remus3/Amberstone/branches/main/protection` if a push is ever refused (GH006).
-   LEDGER 2118 holds the decision, LEDGER 2119 the read-back.
-N4. WATCH: free RAM fell to ~3.85 GB of 31.6 near the end of the s175 whole suite (near the reaper level); check free memory + gate holders before the next whole suite, `-n 2` as a recorded
-   departure if short.
-N5. The C3 outbound note file 2026-11-30-0256-from-RC-ANSWER-to-MAIN-*.md sits in RC's own moon_sync_inbox (the session authored it there; inbox_tick.send_note only reads and delivers). Left in
-   place (FLEET item 9); `rc_facts.py --mark-inbox-seen` was run (644 seen).
+NEXT ACTION (s176 /done)
+C4. FIRST: repin the subagent CLI to 2.1.333 with `python tools/repin_subagent_cli.py` (installed CLI auto-updated 2.1.332 -> 2.1.333). 3 attempts in s176 failed at the canary: upstream HTTP 429
+   "Server is temporarily limiting requests (not your usage limit) ... Pinned account is unavailable" (proxy cause; limit_probe not-exhausted; no reset time; evidence ops/runtime/repin_cli/20261201T021639Z).
+   Check proxy / pinned-account health first. Until the pin moves the whole suite has exactly 1 red: tests/test_subagent_prompt_flag.py::test_cli_version_still_matches_the_pin. RC headless runs used s176: 6 of cap.
+N1. READ the s176 push CI (the ONE /done push b4022896de..<HEAD>; the push is md + kit v34 files, ci may run the full dual suite: expect that one red until C4). Record green / red / pending;
+   a red OTHER than the CLI pin = fix forward first. Kit v34 (df22ad0456, MAIN ORDER 2026-11-29-1808) is LANDED and ANSWERED (note 2026-11-30-2015 ... TERMINAL, reached 1/1, sha 9f298003, HOP 2); never answer an answer.
+N2. v33 ORDER row FLEET-KIT-v33-cumulative-ONE-ANSWER (2026-11-27-1618) stays PENDING (do NOT mark_work_done; MAIN decides). The v34 ANSWER already folded in the v33 C2 e fact.
+N3. G3 protection (read back s175): enforce_admins false, required_status_checks strict false contexts [fleet-identity-guard], force-push + deletion blocked. Rollback snapshot:
+   <sidecar>\RC\Scratch\s175\protection-before.json (outside the repo, never commit; never write a drive-root path in this file, tests/ no-drive-root sweep reads it). Re-read with
+   `gh api repos/Remus3/Amberstone/branches/main/protection` if a push is refused (GH006). LEDGER 2118 / 2119.
+N4. WATCH: free RAM fell to ~3.85 GB late in the s175 suite; s176's suite at -n 4 started at 23256 MB free and was fine. Check free memory + gate holders before the next whole suite, -n 2 as a recorded departure if short.
+N5. The ANSWER note files (s175 0256 and s176 2015) sit in RC's own moon_sync_inbox / docs/_archive/2026-11 (gitignored; open item F). Left in place (FLEET item 9).
 A. CLOSED s174: 2005 ORDER nightly 3-in-a-row MET. CLOSED s175: A0 (gated suite 88995 passed exit 0 on 3cf418cf26), A0b (push + ci / identity-guard green), K (CLAUDE.md 54555 B, 88.8 percent;
    `06422032d2`), J-SIM117 (`b4022896de`), C1 (kit v33 section 5 complete), C2 a-e, C3 sent. Do not redo (LEDGER 2119).
 B. CLOSED s173: DS :8860 /health = ENGINE 1.292.0, patch 16.23.1, 173 champions, 699 items (standalone start, pid 776 stopped; do not redo). RM-2126 SHIPPED `2ce7851bed`, `f03883b2aa`, `bb3818ac72` (LEDGER 2116).
@@ -83,12 +80,11 @@ J. OPEN: (SIM102 at agents/daemon_slayer/_rune_health_grants.py:370 RETIRED s173
    `test_sr_canvas_draws_last_known_dots[frozen]` and `test_vision_server_pool_rm735`; upgrading the local Playwright / ruff to CI's pins is an operator choice; (SIM117 at
    tests/test_supervisor_ephemeral_auth_env.py FIXED s175 b4022896de); that file's fake sk-ant- literals carry no allow-fixture pragma (harmless while the push scan reads added
    lines only); Kalista ARAM allowlist rows (2) need a wiki cross-check once the RM-1227 consent exists; Turbo Chemtank Arena 443079 canister heal 20 -> 16 percent at 16.23.1 is NOT
-   modelled; startup anomaly: slot bucket 0.lock DEAD_PID 7552, and health.json said alive=true for dead pid 6360. LESSON (memory feedback_ruff_reshape_run_ratchets): after a ruff bump or
+   modelled; startup anomaly 0.lock DEAD_PID 7552 CLEARED s176 (absent); health.json once said alive=true for dead pid 6360. LESSON (memory feedback_ruff_reshape_run_ratchets): after a ruff bump or
    any ruff-driven reshape run every tests/test_*ratchet*.py, not only `ruff check`. The CLAUDE_CONFIG_DIR strip in the supervisor spawn is deliberate kit v30 (fleet_headless.py:643-644).
 B2. s171 PUSH ITEM CLOSED: RM-2125 / RM-2119 / RM-2105 SHIPPED / CLOSED (do not redo). RM-2127 (optional near-tie hysteresis, a product choice) filed.
 D. RM-925 / RM-2069 (Set 18 refresh) still BLOCKED on the licence ruling (item D's data gate only cleared the 18.6-era data).
-E. WORKTREES (s175 reap: 0 removed, 8 kept, 2 listed; agent-a7ab1837df26214bb, branch worktree-agent-a7ab1837df26214bb, is fully merged but its owner pid was alive at /done: remove it next
-   reap): s174 reap kept 7 lanes + agent-afb3a3ed214b0dc92 (owner pid alive at /done, landed as 2ce7851bed) and listed agent-a0b2d535c77f34922 (kit v31 KEEP) and agent-a9c5f5e90007897b9 (O3d hold 6e384504e KEEP); branch worktree-agent-ac83cbc83e14c2cd7 kept (cherry-picked, `-d` refuses). Branch worktree-agent-a53664625a6ceced2
+E. WORKTREES (s176 reap: agent-a7ab1837df26214bb removed, 7 lanes kept, 2 listed (agent-a0b2d535c77f34922, agent-a9c5f5e90007897b9)): s174 reap kept 7 lanes + agent-afb3a3ed214b0dc92 (owner pid alive at /done, landed as 2ce7851bed) and listed agent-a0b2d535c77f34922 (kit v31 KEEP) and agent-a9c5f5e90007897b9 (O3d hold 6e384504e KEEP); branch worktree-agent-ac83cbc83e14c2cd7 kept (cherry-picked, `-d` refuses). Branch worktree-agent-a53664625a6ceced2
    holds fbda0c7f40 (s158 C9 lane kill job) NOT on main: decide keep / land / delete (operator decision still open). Kept branches (worktrees removed s171):
    worktree-agent-a6151dbdd48913b79 c1bf22c076, worktree-agent-a721bfdc17db9ea4d 95fd70c340, worktree-agent-a74eeca3565e814f9 f6912fc16b.
 F. docs/_archive is GITIGNORED (.gitignore:23 `_archive/`, `git check-ignore -v` exit 0) yet CLAUDE.md says a tracked copy of an outbound note goes to docs/_archive/<yyyy-mm>/:
@@ -149,7 +145,7 @@ FIRST (each session): CPU / FREE RAM glance; `python ops/loop/inbox_tick.py --pe
 --branch main --limit 6`; git fetch + origin/main still an ancestor of main; lane progress files (0 workers = the
 suite line's lane half); vgtray.exe / Riot Client absent (D1).
 
-IN-FLIGHT: none (no agent or monitor armed; CI runs 46386074831 and 46386143622 are on GitHub, see N1); lanes halted (see 0; driver ops/loop/control/lane_prompts/s144_lane_driver.py, gitignored;
+IN-FLIGHT: none (no agent or monitor armed); lanes halted (see 0; driver ops/loop/control/lane_prompts/s144_lane_driver.py, gitignored;
 status files, stops, PARKED, leak alarm, budget reset: A1101 block 10). RC app DOWN at the s165 read (no autostart, ASK 45;
 launch via WMI only if a read-back needs it). A CS tree session may hold the suite gate (C3: wait).
 
@@ -189,7 +185,7 @@ OPEN - WORK ITEMS (bodies + acceptance in BACKLOG; detail VERBATIM in A31 block 
 - RM-681 PARTIAL: one attended live call per path (truststore MET s133 c6). Origin
   c1/deps-pip-anthropic1-measure was deleted under MAIN 0909; 24c54ec39 stays in the kit bundle.
 - Rows: the s139 open-row index (100+ ids) is VERBATIM in A26, each row in BACKLOG / ROADMAP; next free RM-2128 (pin
-  docs/DS_SWEEP_TRACKER.md); next LEDGER 2120 (2119 = s175). ROADMAP top open: PKG (WA9-WA14, WA17), the PKG-6c
+  docs/DS_SWEEP_TRACKER.md); next LEDGER 2121 (2120 = s176). ROADMAP top open: PKG (WA9-WA14, WA17), the PKG-6c
   residue, RM-488, RM-596, RM-597, the RM-681.. rows, the RM-985..RM-2044 lane index, the s154-s165 filings;
   EXTERNAL-LIFT Band 2 / 4 stay in BACKLOG.
 - Y-45 phone push needs ntfy (host local-only). Operator APPROVED Y-44 (frozen lcu_client.py) + Y-45 2026-10-03 (EXTERNAL-LIFT-DIRECTIVE.md / -2.md; -2 ingested as RM-526..RM-594).
@@ -232,6 +228,7 @@ OPEN - WATCH AND DATA (act only when seen; detail VERBATIM in A27 block 2)
 ====================
 DO NOT RE-LITIGATE (each with Reverses if:)
 ====================
+- s176 (LEDGER 2120): kit v34 landed df22ad0456 (MANIFEST 25/25, verifier 7/7), ANSWER sent; commit over the env-only CLI-pin red (reverses if a hosted run reds df22ad0456 for another reason, or MAIN rejects the ANSWER).
 - s175 (LEDGER 2119): A0 suite green on 3cf418cf26 and pushed; K trim 06422032d2; G3-FIX a-e done and read back; ONE ANSWER sent (reverses if a hosted run reds b4022896de, a later protection
   read shows another field changed, or MAIN rejects the ANSWER).
 - s174 (LEDGER 2118): nightly 3-in-a-row met; v33 byte checks + 746 Tier-1 pass; G3-FIX PROCEED ruling (executed s175; the rest reverses if a hosted run reds e8b8522139).
@@ -258,16 +255,15 @@ tests/*ratchet* and tests/*census* file (memory feedback_new_test_files_meet_rep
 ====================
 STATUS, CONTEXT, ACCEPTANCE
 ====================
-Status (s175 /done): pushed 3cf418cf26..b4022896de (gitlock, hooks clean; origin/main read back b4022896de); earlier in s175 c79bfd2526..3cf418cf26 (ci + identity-guard success). Gate: ruff
-clean; hygiene trio 14 passed; drift_guard 0 breaches; bot_merge_check clean (4 scanned). Whole suite this session: A0 on 3cf418cf26, 88995 passed exit 0. Full suite (2c): HEAD adds a .py test
-change over the graded run, so ONE dispatch: run 46386143622 (headSha b4022896de), pending at /done; push ci 46386074831 pending. CI result: pending (read it, N1). RC app DOWN (expected, no
-autostart; api/state no answer; restart_trigger.txt holds "postmortem-analyze refresh"). Reap s175: 0 removed, 8 kept, 2 listed (agent-a0b2d535c77f34922, agent-a9c5f5e90007897b9). Session file
-size not measured (small). The s175 /done docs commit is local and unpushed (N1).
+Status (s176 /done): local commits f8376b316b, e59359f71f, df22ad0456 + the /done docs commit pushed ONCE (range recorded below after the push). Gate: ruff clean; hygiene trio 14 passed;
+drift_guard 0 breaches. Whole suite s176: df22ad0456 gated -n 4: 1 failed, 89001 passed, 202 skipped, 5 xfailed, exit 1 (the CLI-pin red, C4); log <sidecar>\RC\Scratch\s176-kitv34-suite.txt. Full suite (2c): covered by
+the graded local run at df22ad0456 (docs + hand-off only after). Kit v34 verifier 7/7. Reap s176: 1 removed, 7 kept, 2 listed. RC app DOWN (expected). Session file size not measured.
+PUSH / CI: see the PUSH line appended below.
 
 Context: tools/done.md TIER TABLE; tools/landing_sampler.py; .github/workflows/ci.yml; tools/ci_impact_selector.py;
 BACKLOG "S153" .. "S165 filings"; ops/loop/control/lane_prompts/; ops/loop/run_lane.ps1 + fleet_route.py (RM-2116);
 ops/loop/lane_run_ledger.py; docs/LIVE_GAME_GATED_SYNC.md; inbox via ops/loop/inbox_tick.py --pending.
 
-Acceptance: s175 CI runs read green (N1); ORDER row closed only on MAIN's word (N2); RM-2114 root-caused or kept open; RM-2120 / RM-2121 / RM-2122 carried; O3d split after lane/uiux; lanes re-armed only on the operator's word; INBOX-AGREE renewed by 2026-12-31.
+Acceptance: repin done and the suite 0 red (C4); s176 push CI read (N1); v33 ORDER row closed only on MAIN's word (N2); RM-2114 root-caused or kept open; RM-2120 / RM-2121 / RM-2122 carried; O3d split after lane/uiux; lanes re-armed only on the operator's word; INBOX-AGREE renewed by 2026-12-31.
 
 Start with: read this file first, then CLAUDE.md + MEMORY.md + WAKEUP_NOTES + git log.
