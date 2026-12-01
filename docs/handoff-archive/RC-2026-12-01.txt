@@ -1,0 +1,42 @@
+s176 /done: items 1-14 (the s166 list) moved VERBATIM from RC-NEXT-SESSION.txt; all still carried (OPEN unless a line says CLOSED).
+====================
+(items 1-14 below are the s166 list)
+1. CI RED: the s171 reds are FIXED (s172 `f03883b2aa`, `bb3818ac72`, NEXT ACTION A reads the new runs); RM-2113 closed s173, RM-2114 open.
+2. MAIN 0930 ORDER follow-through (TERMINAL): effort-measure re-run DONE s170 (research during 41 runs $1.66/run $1.36/commit vs before $3.57/$6.01; ds
+   during 4 runs 0 commits, too few to judge; MAIN reads effort results). O3d: land lane/uiux first, re-run the QA split on the merged file (ref
+   hold/s164-o3d-qa-split = 6e384504e, sha256 025e76561776..., NEVER delete it; worktree agent-a9c5f5e90007897b9 holds it), retarget
+   .claude/commands/headless-uiux.md (:55, :247) + ops/loop/control/lane_prompts/s144-uiux.tmpl (:16) (RM-2117).
+3. S165 FOLLOW-UPS (BACKLOG "S165 filings"): RM-2119 SHIPPED s171; RM-2120 live read-back of RM-2116 (first lane run writing lane_*.stream.jsonl must show a NAMED
+   last tool in ops/loop/control/headless_usage.jsonl; blocked on a lane run); RM-2121 kit gap OPEN at MAIN (RACE GUARDS block shows bare `-F <tmpfile>`; delivered s169);
+   RM-2122 stale census docstring headcounts, DEFERRED to the lane landing; RM-2123 STALE.
+4. LANES WATCH (HALTED s167, see 0): back-off ledger ops/loop/control/lanes/backoff.jsonl; note_pause at budget 400 and the
+   job-object timeout kill not exercised; RM-2104, RM-2115. Repo lane on sonnet is INTENTIONAL
+   (ops/loop/lane_run_ledger.py:94 MODEL_TRIAL repo=sonnet through 2026-12-08, LEDGER 2010 / 2077).
+5. NEXT LANDING (land_due in progress/s144-lanes.json at the s165 /done): repo 240, uiux 164, true-audit 154, queue
+   135 due; research 82, ds 57, gated 20. Gate: an exclusive -n 4 suite (PhysicalAvailable >= 23100 MB, 0 lane
+   workers, gate free, no Riot / Vanguard). Rules (A1107 block 1): fold a fake-key pragma into the introducing
+   commit; sweep dry run + each commit alone (RM-2044); touched tests + every tests/*ratchet* and tests/*census* file
+   (ruff0173 env) on the merged tree; gated -n 4; lane/<x> fixups end `Lane: <x>` (RM-1271); RM-2123 conflict.
+6. QUEUE: stash s144-leftover-s144q228-a3df7e stays until S144-Q-174 (b) (c); stash estate review RM-2109.
+7. L9-t100 stays gated (a replay playing). RM-2094 CLOSED s163; its residue RM-2106 / RM-2107 CLOSED s165.
+8. ability_staleness regen once a wiki consent record exists (RM-1227 gate; RM-2079). Mayhem Draw Your Sword 1134
+   (RM-2080, optional).
+9. RM-722 (c) (S2-owned DS test split); RM-2029 (gitignored live rotator driver); RM-2055 (minimatch #145 FIXED
+   s169 8fcc0e14ad); RM-713 (a) PARTIAL. `pip check`: pyinstxtractor-ng 2026.4.7 wants
+   xdis==6.3.0, have 6.1.7 (old, unrelated).
+10. Dependabot #32: DECIDED s158 (accept; already landed as 0a2879497; e14a5e432). Still OPEN at the s165 read:
+   it should close itself on a later Dependabot run; a manual close is an operator remote act (GATED, bot-PR rule).
+   Never take a bot lock. NEW s175: Dependabot #36 (pip group bump; its ci and fleet-identity-guard runs FAILED) and #35 (github-actions group bump) are OPEN: never merge on GitHub (bot-PR
+   rule; lanes halted); re-apply an accepted bump locally as an operator commit, or widen the .github/dependabot.yml ignore, then close the PR with a one-line comment (operator remote act).
+11. Live-gated from S7 (RM-2070): a standalone TFT match end to end, a windowed self-grab, the RiotWindowClass read.
+12. Filings left: s153 RM-2038 sampler interrupt windows, RM-2039 stop-claim gate reads an RM id as a count, RM-2040 inbox_status runs_cap 120 vs 500, RM-2042 callouts probe browser
+   outlives a timeout, RM-2043 sqlite leaker on an xdist worker, RM-2044 per-commit sweep (never soften "ARMED WITH A MEASURED ESCAPE RATE ABOVE ZERO"); s154 RM-2045..RM-2048; s155
+   RM-2049, RM-2050; s156 RM-2052, RM-2054, RM-2056..RM-2073, RM-2075..RM-2080; s158 RM-2083; s159 RM-2084..RM-2088; s160 RM-2090; s161 RM-2095..RM-2100; s162 RM-2103; s163 RM-2104,
+   RM-2105, RM-2108..RM-2115; s164 RM-2117; s165 RM-2119..RM-2123; s168 RM-2124; s170 RM-2125; s171 RM-2126 (SHIPPED s172), RM-2127 (next free RM-2128).
+13. Dated: INBOX-AGREE expires 2026-12-31 00:00 (renewed s163; renew before it); RM-1267 re-read 2026-12-08 (repo lane on sonnet); MAIN reads agent pins 11-28, repo sonnet trial 12-08;
+   RM-1269 OPEN until RM-1266 ships (two DST reds in tests/test_last_match_ingest_gameid.py) or MAIN accepts the s155 read.
+14. Notes: s156 C9 killed tail.exe 32108, 21968, 53468 unconfirmed as its own (record only). Lanes on route entry 1 (account 1); fallback armed; budget reset 11-08 20:09:31 (cap 500);
+   daily_usd_ceiling $1000. s158: empty folder .claude/worktrees/agent-a53664625a6ceced2 held open (branch kept for a patch-checked delete); stray gitignored .claude/worktrees/v2.txt.
+   Commit-message slips (cannot amend): s159 480e7a833, 6ae94b0c2, 7cba5420d, 191ff42e8; s160 a1366cf85, 9affe2d6f. s161 drift RECORDED ONLY: RC-DDragonMirrorRefresh fires 02:30 (doc
+   03:30), logon S4U. s163: slot 0.lock DEAD_PID 19268 (RM-2108).
+
