@@ -88,7 +88,7 @@ import sys
 import time
 from pathlib import Path
 
-INBOX_VERSION = 5  # v33 SS-FIX-1959: forbids_reply(), trailing HOP read
+INBOX_VERSION = 6  # v34 KIT-DEFECT-ESCALATE: a defect report is WORK (AL 2026-11-29)
 OUTBOUND_CAP = 12  # v20.1: was 6 (operator order 2026-10-18)
 MAX_HOPS = 2
 EXEMPT = ("ORDER", "FIX", "RULING")
@@ -98,6 +98,11 @@ ANSWER_CLASSES = ("ANSWER", "ACK", "RECEIVED", "POLL-ANSWER", "INFORMATION",
                   "CORRECTION-ACCEPTED", "RESPONDER", "REPLY", "AUTO-REPLY")
 TRIAGE_SPAWN = {"model": "sonnet", "effort": "low", "timeout": 300}
 SKIP, ACK, WORK, TRIAGE = "skip", "ack", "work", "triage"
+# v34 KIT-DEFECT-ESCALATE: the reply classes a defect marker never lifts to WORK
+# (an ANSWER that mentions defects is still an answer).
+REPLY_CLASSES = ("ANSWER", "ACK", "RECEIVED", "POLL-ANSWER", "CORRECTION-ACCEPTED",
+                 "RESPONDER", "REPLY", "AUTO-REPLY")
+_FIX_HEADING = re.compile(r"^\s*#{1,6}\s.*\((?:KIT-)?(?:FIX|DEFECT)\)\s*$", re.I)
 VERDICTS = ("NOREPLY", "ACK", "ANSWER")
 KINDS = ("build", "inbox", "triage", "order", "report", "probe", "unattributed")  # v30
 SEEN_REL = Path("ops/loop/control/inbox_seen.jsonl")
@@ -271,6 +276,19 @@ def forbids_reply(name, head=""):
     return any(_NO_REPLY_PROSE.search(line) for line in _own_lines(head))
 
 
+def defect_report(name, cls, head=""):
+    """v34 KIT-DEFECT-ESCALATE (AL REPORT 2026-11-29-1752: six FIX items filed
+    as a REPORT were only acked): True when a non-reply note names a defect -
+    a DEFECT / DEFECTS word in its name, or a heading of its own (outside
+    quotes and fences) ending in `(FIX)`, `(KIT-FIX)` or `(DEFECT)`."""
+    if cls in REPLY_CLASSES:
+        return False
+    toks = _tokens(_base(name))
+    if "DEFECT" in toks or "DEFECTS" in toks:
+        return True
+    return any(_FIX_HEADING.match(line) for line in _own_lines(head))
+
+
 def classify(name, own_code, head=""):
     """Zero-cost first pass. ORDER/FIX/RULING -> WORK (never damped); own note or
     TERMINAL/no-reply -> SKIP; an ACK-family or ANSWER class -> ACK (mechanical,
@@ -285,6 +303,9 @@ def classify(name, own_code, head=""):
         return Decision(SKIP, cls, snd, f"addressed to {to}", h)
     if cls in EXEMPT:
         return Decision(WORK, cls, snd, f"class {cls} escalates", h)
+    if defect_report(name, cls, head):
+        # v34: before the TERMINAL test - "no reply needed" still owes the fix
+        return Decision(WORK, cls, snd, "defect report escalates", h)
     if _terminal(name, head):
         return Decision(SKIP, cls, snd, "terminal", h)
     if cls in ACK_CLASSES:

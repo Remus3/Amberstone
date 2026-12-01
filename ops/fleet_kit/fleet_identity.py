@@ -75,8 +75,9 @@ check --history [--by-class] [REF] (v14, ruling 2026-10-09): the survey over
   present; ride-along classes print as RECORD. Never a name or an address.
   Tiers:  TRIGGER    ai-or-bot-author, non-operator-author,
                      ai-or-bot-committer, trailer
-          RIDE-ALONG claude-trailer, session-url, generated-line,
-                     web-merge-committer, non-operator-committer
+          RIDE-ALONG claude-trailer, by-trailer (v34), session-url,
+                     generated-line, web-merge-committer,
+                     non-operator-committer
   web-merge-committer (v14) = the committer GitHub's web UI writes on a UI
   merge (name GitHub, its noreply address); checked before
   non-operator-committer. Forbidden going forward like any non-operator
@@ -118,6 +119,8 @@ BOT_RX = re.compile(r"\[bot\]|dependabot|github-actions|renovate|copilot|"
                     r"(?:^|[\s<._+-])bot(?:$|[\s>@._+-])", re.I)
 # Forbidden attribution lines in a commit message or PR body.
 _TRAILER = re.compile(r"^\s*(?:co-authored-by|signed-off-by|co-developed-by)\s*:\s*(.*)$", re.I)
+# v34 (AL item 4): any `<Key>-by:` trailer (Reviewed-by, Tested-by, Helped-by ...)
+_BY_TRAILER = re.compile(r"^\s*[A-Za-z][A-Za-z0-9-]*-by\s*:\s*(.*)$", re.I)
 _CLAUDE_TRAILER = re.compile(r"^\s*claude-[a-z0-9-]+\s*:", re.I)
 _GENERATED = re.compile(r"generated\s+(?:with|by)\s+\[?" + "cla" + r"ude(?:\s+code)?\]?", re.I)
 _SESSION_URL = re.compile(r"^\s*<?https?://claude\.ai/code/\S*>?\s*$", re.I)
@@ -134,6 +137,9 @@ def forbidden_line(line):
     m = _TRAILER.match(line)
     if m and is_ai_or_bot(m.group(1)):
         return "trailer"
+    m = _BY_TRAILER.match(line)
+    if m and is_ai_or_bot(m.group(1)):
+        return "by-trailer"
     if _CLAUDE_TRAILER.match(line):
         return "claude-trailer"
     if _GENERATED.search(line):
@@ -159,7 +165,7 @@ def strip_message(text):
 # v14 tiers (ruling 2026-10-09). TRIGGER classes may start an approved rewrite;
 # RIDE-ALONG classes are fixed only inside one already triggered.
 TRIGGER = ("ai-or-bot-author", "non-operator-author", "ai-or-bot-committer", "trailer")
-RIDE_ALONG = ("claude-trailer", "session-url", "generated-line", "web-merge-committer",
+RIDE_ALONG = ("claude-trailer", "by-trailer", "session-url", "generated-line", "web-merge-committer",
               "non-operator-committer")
 WEB_MERGE_NAME = "github"
 WEB_MERGE_ADDR = "noreply" + "@" + "github.com"

@@ -272,6 +272,8 @@ RC channel code: `RC`. Kit conformance: `tests/test_fleet_kit_conformance.py`. E
 
 **KIT v33 (MAIN 2026-11-27 1618, cumulative).** note_pause epoch unrounded; FLEET-COMMON 16a holds the per-agent commit-message rule (RC keeps RM-2118); `fleet_inbox` v5 `forbids_reply()` + trailing `HOP: <n>`; headless scratch under `$FLEET_SCRATCH` / `$TEMP`; guard workflow filters push at the trigger. Guard `tests/test_fleet_kit_v33.py`.
 
+**KIT v34 (MAIN 2026-11-29 1808, cumulative).** Suite gate: one suite per tree (`tree_clash()`), same-tree FIFO, one read per ticket; `fleet_identity` `by-trailer` (any `<Key>-by:` naming an AI or bot); `fleet_claims` reads a Windows backslash as a separator; `fleet_inbox` v6: a defect report is WORK. Guard `tests/test_fleet_kit_v34.py`.
+
 **AGENT PINS (MAIN ORDER 2026-11-14 0930 O4).** Every Agent spawn names model and effort; `.claude/agents/*.md` frontmatter pins both (verifier: sonnet, medium); `tools/done.md` carries them outside its byte-pinned blocks.
 
 **PYTEST BASETEMP (MAIN FIX TEMP-1, 2026-10-09).** No `--basetemp` inside a session scratchpad: default tmp_path, or if truly needed the ONE fixed `<scratchpad>/pytest-basetemp` (rootdir `conftest.py` refuses any other); binds every session, lane and loop prompt. Guard `tests/test_pytest_basetemp_scratchpad_temp1.py`.

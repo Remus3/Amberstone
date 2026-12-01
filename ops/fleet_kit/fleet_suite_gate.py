@@ -398,6 +398,28 @@ def try_lane(d, n, pid=None, alive=None, started=None, clock=time.time, ticket=N
     return k, raw
 
 
+def tree_clash(d, k, raw, tree, alive=None, started=None):
+    """v34 (AL items 2 and 8): True when this taker of slot k must give it back
+    because another live slot holds the same tree. The busy check and the take
+    are not one step, so two same-tree waiters can both pass the check; each
+    re-reads the holders after its take and the LATER one by (start, pid)
+    yields, so the earlier one keeps its slot even if it never saw the other."""
+    if not tree:
+        return False
+    try:
+        me = json.loads(raw)
+    except ValueError:
+        return False
+    mine = (float(me.get("start") or 0.0), int(me.get("pid") or 0))
+    for j, r in holder_records(d, alive, started):
+        if j == k or r.get("tree") != tree:
+            continue
+        theirs = (float(r.get("start") or 0.0), int(r.get("pid") or 0))
+        if theirs <= mine:
+            return True
+    return False
+
+
 def release(d, k, raw):
     p = _slot(d, k)
     with contextlib.suppress(OSError):
@@ -560,14 +582,17 @@ def tickets_ahead(d, ticket, alive=None, started=None, clock=time.time):
     except OSError:
         return []
     now, cap = clock(), bypass_max_s()
+    mine = (_rec(Path(ticket)) or {}).get("tree")
     ahead = []
     for name in names:
         if name >= Path(ticket).name:
             break
         if slot_live(q / name, alive, started):
             doc = _rec(q / name) or {}
-            if doc.get("tree_busy") is True:
-                continue  # v21: waits on its own tree's running suite; passable
+            # v21: a waiter on its own tree's running suite is passable; v34 (AL
+            # item 7): by OTHER trees only - the oldest ticket of a tree goes first
+            if doc.get("tree_busy") is True and not (mine and doc.get("tree") == mine):
+                continue
             if not ticket_short(q / name):
                 ahead.append(q / name)
             else:
@@ -669,7 +694,7 @@ def acquire(d, n, timeout=WAIT_S, clock=time.time, sleep=time.sleep, alive=None,
                                 return got
                             release(d, *got)  # a lane taker raced in: wait again
                     why = "an empty gate (exclusive)"
-                elif any(_rec(a) and _rec(a).get("exclusive") for a in ahead):
+                elif any((_rec(a) or {}).get("exclusive") for a in ahead):  # v34 AL item 1
                     why = "an exclusive run ahead"
                 else:
                     # v20 (LW 1120): with mixed slot counts the waiter plays by
@@ -677,14 +702,24 @@ def acquire(d, n, timeout=WAIT_S, clock=time.time, sleep=time.sleep, alive=None,
                     # not pass, so a wider newcomer never takes a narrower one's slot.
                     m = min([n] + [ticket_n(t) for t in ahead])
                     free = m - len(held(d, alive, started, upto=m))
+                    busy_why = f"the {tree} suite already running (one per tree)"
                     if free > 0 and len(ahead) < free:
                         got = try_slot(d, m, pid=pid, alive=alive, started=started,
                                        clock=clock, who=who, extra=extra, **kw)
+                        if got and tree_clash(d, *got, tree, alive, started):
+                            release(d, *got)  # v34: a same-tree taker raced in
+                            got, why = None, busy_why
                         if got:
                             return got
-                    if lane:
+                    # v34 (AL item 7): the lane never passes an older same-tree ticket
+                    elder = bool(tree) and any((_rec(a) or {}).get("tree") == tree
+                                               for a in ahead)
+                    if lane and not why and not elder:
                         got = try_lane(d, n, pid=pid, alive=alive, started=started,
                                        clock=clock, ticket=ticket, who=who, extra=extra)
+                        if got and tree_clash(d, *got, tree, alive, started):
+                            release(d, *got)
+                            got, why = None, busy_why
                         if got:
                             return got
             now = clock()

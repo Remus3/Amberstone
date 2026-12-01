@@ -543,7 +543,13 @@ def _unquote(s):
     return s[1:-1] if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'" else s
 
 
+_BS_PATH = re.compile(r"\\(?=[A-Za-z0-9_.~-])")
+
+
 def _words(segment):
+    # v34 (AL item 5): a Windows path backslash (PowerShell `cd <drive>:\x\y`) is a
+    # separator, not a POSIX escape; shlex would drop it.
+    segment = _BS_PATH.sub("/", segment)
     try:
         return shlex.split(segment, posix=True)
     except ValueError:
