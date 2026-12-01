@@ -4,7 +4,7 @@ SESSION: 177
 The SESSION 175 hand-off (written at the s174 /done) is VERBATIM at `git show 3cf418cf26:RC-NEXT-SESSION.txt`; s174 c79bfd2526; s173 bbb0544bc0; older ones: s172 cd5f376d44, s171 cf215e572d, s170 3cd97d8cc9, s169 d5976ec80e,
 s168 a82eaea7de, s166 5a88fcd5b7, s165 b962442693, s164 97ffb3a1b, s162 bbd3113ed, s161 247325fa4; older still: ARCHIVES below; closed history and the s133-s150 DO NOT
 RE-LITIGATE entries are VERBATIM in A1106 block 3.
-SESSION NUMBER: s176 = kit v34 landed df22ad0456 + ANSWER sent, CLI repin blocked by upstream 429 (LEDGER 2120); s175 = gated suite green, push b4022896de, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119); s174 = nightly 3-in-a-row MET + kit v33 checked, suite reaped, push HELD (LEDGER 2118); s173 = CI read green + DS live verify + RM-2113 closed (LEDGER 2117); s172 = RM-2126 landed + s171 ci / suite reds fixed (LEDGER 2116); s171 = LEDGER 2115; s170 = 2114; s169 = 2113; s168 = 2112.
+SESSION NUMBER: s176 = kit v34 landed df22ad0456 + ANSWER sent, CLI repin blocked by upstream 429 (LEDGER 2120); s175 = gated suite green, push b4022896de, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119); s174 = LEDGER 2118; s173 = 2117; s172 = 2116; s171 = 2115; s170 = 2114; s169 = 2113; s168 = 2112.
 OPERATOR SCOPE (chat s150, VERBATIM; stands until the operator changes it): "continue headlessly - all driver lanes -
 operator away ; full access approved".
 OPERATOR WORDS: s159 "-n 4 standing" (landings at -n 4 until the operator or MAIN changes it; over MAIN 2045's -n 8; 8aa74df1b; told to MAIN in a66309aa3); s161 "self-adjudicate" (D1-D3 bind,
@@ -60,6 +60,9 @@ STANDING RULES
   lane follow-ups), A1106 RC-2026-11-06 (block 1 s144 items, 2 s133-s143 items, 3 the s150 hand-off; its lines 19-26 map every older block), A1107 RC-2026-11-07 (block 1 the s153
   hand-off); the s154 hand-off = `git show 47075c685:RC-NEXT-SESSION.txt`.
 NEXT ACTION (s176 /done)
+P0. PUSH HALTED, NOTHING PUSHED: the pre-push sibling sweep refused origin/main..HEAD (4 local commits: f8376b316b, e59359f71f, df22ad0456, the s176 /done docs commit) with one STRUCT_DRIVE_ROOT finding
+   (RC-NEXT-SESSION.txt line 71 as ADDED by f8376b316b; e59359f71f already removed it from the tip). Needs the operator: a one-time RC_SIBLING_SWEEP_BYPASS=1 push (judge: the literal is a scratch
+   path, no sibling name), or a local rewrite of the 4 unpushed commits to drop that line. Ask in ONE line, then push once. Local main is ahead of origin by those 4; ci / 2c cover nothing until pushed.
 C4. FIRST: repin the subagent CLI to 2.1.333 with `python tools/repin_subagent_cli.py` (installed CLI auto-updated 2.1.332 -> 2.1.333). 3 attempts in s176 failed at the canary: upstream HTTP 429
    "Server is temporarily limiting requests (not your usage limit) ... Pinned account is unavailable" (proxy cause; limit_probe not-exhausted; no reset time; evidence ops/runtime/repin_cli/20261201T021639Z).
    Check proxy / pinned-account health first. Until the pin moves the whole suite has exactly 1 red: tests/test_subagent_prompt_flag.py::test_cli_version_still_matches_the_pin. RC headless runs used s176: 6 of cap.
@@ -69,8 +72,7 @@ N2. v33 ORDER row FLEET-KIT-v33-cumulative-ONE-ANSWER (2026-11-27-1618) stays PE
 N3. G3 protection (read back s175): enforce_admins false, required_status_checks strict false contexts [fleet-identity-guard], force-push + deletion blocked. Rollback snapshot:
    <sidecar>\RC\Scratch\s175\protection-before.json (outside the repo, never commit; never write a drive-root path in this file, tests/ no-drive-root sweep reads it). Re-read with
    `gh api repos/Remus3/Amberstone/branches/main/protection` if a push is refused (GH006). LEDGER 2118 / 2119.
-N4. WATCH: free RAM fell to ~3.85 GB late in the s175 suite; s176's suite at -n 4 started at 23256 MB free and was fine. Check free memory + gate holders before the next whole suite, -n 2 as a recorded departure if short.
-N5. The ANSWER note files (s175 0256 and s176 2015) sit in RC's own moon_sync_inbox / docs/_archive/2026-11 (gitignored; open item F). Left in place (FLEET item 9).
+N4. WATCH: check free memory + gate holders before the next whole suite (s175 low ~3.85 GB; s176 -n 4 fine at 23256 MB); -n 2 as a recorded departure if short.
 A. CLOSED s174: 2005 ORDER nightly 3-in-a-row MET. CLOSED s175: A0 (gated suite 88995 passed exit 0 on 3cf418cf26), A0b (push + ci / identity-guard green), K (CLAUDE.md 54555 B, 88.8 percent;
    `06422032d2`), J-SIM117 (`b4022896de`), C1 (kit v33 section 5 complete), C2 a-e, C3 sent. Do not redo (LEDGER 2119).
 B. CLOSED s173: DS :8860 /health = ENGINE 1.292.0, patch 16.23.1, 173 champions, 699 items (standalone start, pid 776 stopped; do not redo). RM-2126 SHIPPED `2ce7851bed`, `f03883b2aa`, `bb3818ac72` (LEDGER 2116).
