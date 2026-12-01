@@ -6,12 +6,12 @@
 
 ---
 
-# 2026-11-30 - session 176: kit v34 landed (df22ad0456), s175 CI read green, CLI pin repin blocked (LEDGER 2120)
+# 2026-11-30 - session 176: kit v34 landed (50f803e824), s175 CI read green, CLI pin repin blocked (LEDGER 2120)
 
-- Kit v34 landed (MAIN ORDER 2026-11-29-1808): `e59359f71f` (hand-off drive-root path fix) + `df22ad0456`; gated suite 89001 passed, 1 failed = CLI pin 2.1.332 vs installed 2.1.333 (env, pre-existing). ANSWER sent (reached 1/1); v33 ORDER row stays pending.
+- Kit v34 landed (MAIN ORDER 2026-11-29-1808): hand-off drive-root path fix (folded into `fd50f9c5d3` by the 2026-12-01 local rewrite) + `50f803e824`; gated suite 89001 passed, 1 failed = CLI pin 2.1.332 vs installed 2.1.333 (env, pre-existing). ANSWER sent (reached 1/1); v33 ORDER row stays pending.
 - Repin (`python tools/repin_subagent_cli.py`) failed 3x at the canary: upstream HTTP 429 (proxy, pinned account unavailable). Evidence ops/runtime/repin_cli/20261201T021639Z.
 - What's next: check proxy / pinned-account health, then the repin; confirm the nightly and the push CI.
-- Do NOT redo: the v34 byte checks, the suite run at df22ad0456, the s175 CI read.
+- Do NOT redo: the v34 byte checks, the suite run at 50f803e824, the s175 CI read.
 
 ---
 

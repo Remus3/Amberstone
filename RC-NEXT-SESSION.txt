@@ -4,7 +4,7 @@ SESSION: 177
 The SESSION 175 hand-off (written at the s174 /done) is VERBATIM at `git show 3cf418cf26:RC-NEXT-SESSION.txt`; s174 c79bfd2526; s173 bbb0544bc0; older ones: s172 cd5f376d44, s171 cf215e572d, s170 3cd97d8cc9, s169 d5976ec80e,
 s168 a82eaea7de, s166 5a88fcd5b7, s165 b962442693, s164 97ffb3a1b, s162 bbd3113ed, s161 247325fa4; older still: ARCHIVES below; closed history and the s133-s150 DO NOT
 RE-LITIGATE entries are VERBATIM in A1106 block 3.
-SESSION NUMBER: s176 = kit v34 landed df22ad0456 + ANSWER sent, CLI repin blocked by upstream 429 (LEDGER 2120); s175 = gated suite green, push b4022896de, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119); s174 = LEDGER 2118; s173 = 2117; s172 = 2116; s171 = 2115; s170 = 2114; s169 = 2113; s168 = 2112.
+SESSION NUMBER: s176 = kit v34 landed 50f803e824 + ANSWER sent, CLI repin blocked by upstream 429 (LEDGER 2120); s175 = gated suite green, push b4022896de, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119); s174 = LEDGER 2118; s173 = 2117; s172 = 2116; s171 = 2115; s170 = 2114; s169 = 2113; s168 = 2112.
 OPERATOR SCOPE (chat s150, VERBATIM; stands until the operator changes it): "continue headlessly - all driver lanes -
 operator away ; full access approved".
 OPERATOR WORDS: s159 "-n 4 standing" (landings at -n 4 until the operator or MAIN changes it; over MAIN 2045's -n 8; 8aa74df1b; told to MAIN in a66309aa3); s161 "self-adjudicate" (D1-D3 bind,
@@ -60,14 +60,13 @@ STANDING RULES
   lane follow-ups), A1106 RC-2026-11-06 (block 1 s144 items, 2 s133-s143 items, 3 the s150 hand-off; its lines 19-26 map every older block), A1107 RC-2026-11-07 (block 1 the s153
   hand-off); the s154 hand-off = `git show 47075c685:RC-NEXT-SESSION.txt`.
 NEXT ACTION (s176 /done)
-P0. PUSH HALTED, NOTHING PUSHED: the pre-push sibling sweep refused origin/main..HEAD (4 local commits: f8376b316b, e59359f71f, df22ad0456, the s176 /done docs commit) with one STRUCT_DRIVE_ROOT finding
-   (RC-NEXT-SESSION.txt line 71 as ADDED by f8376b316b; e59359f71f already removed it from the tip). Needs the operator: a one-time RC_SIBLING_SWEEP_BYPASS=1 push (judge: the literal is a scratch
-   path, no sibling name), or a local rewrite of the 4 unpushed commits to drop that line. Ask in ONE line, then push once. Local main is ahead of origin by those 4; ci / 2c cover nothing until pushed.
+P0. PUSH PENDING /done RESUME: the s176 sweep halt (one STRUCT_DRIVE_ROOT in the pre-rewrite s175 wrap) is cleared by the local rewrite (Rewrite line under Status); b4022896de..HEAD
+   re-swept 0 findings. Push ONCE at the next /done; never push backup/s176-pre-rewrite. ci / 2c cover nothing until pushed.
 C4. FIRST: repin the subagent CLI to 2.1.333 with `python tools/repin_subagent_cli.py` (installed CLI auto-updated 2.1.332 -> 2.1.333). 3 attempts in s176 failed at the canary: upstream HTTP 429
    "Server is temporarily limiting requests (not your usage limit) ... Pinned account is unavailable" (proxy cause; limit_probe not-exhausted; no reset time; evidence ops/runtime/repin_cli/20261201T021639Z).
    Check proxy / pinned-account health first. Until the pin moves the whole suite has exactly 1 red: tests/test_subagent_prompt_flag.py::test_cli_version_still_matches_the_pin. RC headless runs used s176: 6 of cap.
 N1. READ the s176 push CI (the ONE /done push b4022896de..<HEAD>; the push is md + kit v34 files, ci may run the full dual suite: expect that one red until C4). Record green / red / pending;
-   a red OTHER than the CLI pin = fix forward first. Kit v34 (df22ad0456, MAIN ORDER 2026-11-29-1808) is LANDED and ANSWERED (note 2026-11-30-2015 ... TERMINAL, reached 1/1, sha 9f298003, HOP 2); never answer an answer.
+   a red OTHER than the CLI pin = fix forward first. Kit v34 (50f803e824, MAIN ORDER 2026-11-29-1808) is LANDED and ANSWERED (note 2026-11-30-2015 ... TERMINAL, reached 1/1, sha 9f298003, HOP 2); never answer an answer.
 N2. v33 ORDER row FLEET-KIT-v33-cumulative-ONE-ANSWER (2026-11-27-1618) stays PENDING (do NOT mark_work_done; MAIN decides). The v34 ANSWER already folded in the v33 C2 e fact.
 N3. G3 protection (read back s175): enforce_admins false, required_status_checks strict false contexts [fleet-identity-guard], force-push + deletion blocked. Rollback snapshot:
    <sidecar>\RC\Scratch\s175\protection-before.json (outside the repo, never commit; never write a drive-root path in this file, tests/ no-drive-root sweep reads it). Re-read with
@@ -230,7 +229,7 @@ OPEN - WATCH AND DATA (act only when seen; detail VERBATIM in A27 block 2)
 ====================
 DO NOT RE-LITIGATE (each with Reverses if:)
 ====================
-- s176 (LEDGER 2120): kit v34 landed df22ad0456 (MANIFEST 25/25, verifier 7/7), ANSWER sent; commit over the env-only CLI-pin red (reverses if a hosted run reds df22ad0456 for another reason, or MAIN rejects the ANSWER).
+- s176 (LEDGER 2120): kit v34 landed 50f803e824 (MANIFEST 25/25, verifier 7/7), ANSWER sent; commit over the env-only CLI-pin red (reverses if a hosted run reds 50f803e824 for another reason, or MAIN rejects the ANSWER).
 - s175 (LEDGER 2119): A0 suite green on 3cf418cf26 and pushed; K trim 06422032d2; G3-FIX a-e done and read back; ONE ANSWER sent (reverses if a hosted run reds b4022896de, a later protection
   read shows another field changed, or MAIN rejects the ANSWER).
 - s174 (LEDGER 2118): nightly 3-in-a-row met; v33 byte checks + 746 Tier-1 pass; G3-FIX PROCEED ruling (executed s175; the rest reverses if a hosted run reds e8b8522139).
@@ -257,9 +256,11 @@ tests/*ratchet* and tests/*census* file (memory feedback_new_test_files_meet_rep
 ====================
 STATUS, CONTEXT, ACCEPTANCE
 ====================
-Status (s176 /done): local commits f8376b316b, e59359f71f, df22ad0456 + the /done docs commit pushed ONCE (range recorded below after the push). Gate: ruff clean; hygiene trio 14 passed;
-drift_guard 0 breaches. Whole suite s176: df22ad0456 gated -n 4: 1 failed, 89001 passed, 202 skipped, 5 xfailed, exit 1 (the CLI-pin red, C4); log <sidecar>\RC\Scratch\s176-kitv34-suite.txt. Full suite (2c): covered by
-the graded local run at df22ad0456 (docs + hand-off only after). Kit v34 verifier 7/7. Reap s176: 1 removed, 7 kept, 2 listed. RC app DOWN (expected). Session file size not measured.
+Status (s176 /done): local commits fd50f9c5d3, 50f803e824, fc47b3fbb3, e5949d4ce7 NOT pushed (P0). Gate: ruff clean; hygiene trio 14 passed;
+drift_guard 0 breaches. Whole suite s176: 50f803e824 gated -n 4: 1 failed, 89001 passed, 202 skipped, 5 xfailed, exit 1 (the CLI-pin red, C4); log <sidecar>\RC\Scratch\s176-kitv34-suite.txt. Full suite (2c): covered by
+the graded local run at 50f803e824 (docs + hand-off only after). Kit v34 verifier 7/7. Reap s176: 1 removed, 7 kept, 2 listed. RC app DOWN (expected). Session file size not measured.
+Rewrite (operator "rewrite" 2026-12-01): unpushed range folded e59359f71f into s175 wrap; SHA map old->new: f8376b316b->fd50f9c5d3, e59359f71f->folded into fd50f9c5d3, df22ad0456->50f803e824,
+e9cb5b87f7->fc47b3fbb3, 8176f0d0b2->e5949d4ce7 (trees identical); MAIN's delivered v34 ANSWER cites old df22ad0456 = new 50f803e824; fold this map into the next note owed to MAIN (never answer an answer).
 PUSH / CI: see the PUSH line appended below.
 
 Context: tools/done.md TIER TABLE; tools/landing_sampler.py; .github/workflows/ci.yml; tools/ci_impact_selector.py;
