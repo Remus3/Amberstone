@@ -220,9 +220,10 @@ tests/*ratchet* and tests/*census* file (memory feedback_new_test_files_meet_rep
 ====================
 STATUS, CONTEXT, ACCEPTANCE
 ====================
-Status (s177 /done): PUSH_PLACEHOLDER
+Status (s177 /done): PUSHED ffe51b8ce9..a9ed93e505 main -> main (read back: origin/main == a9ed93e505; the sweep clean, identity ok; GitHub printed the admin-bypass notice for fleet-identity-guard, expected with enforce_admins false). Range = 001a9894c8, cf3d343bad, c3d40281d1, a9ed93e505. The hand-off-status commit after it is local and rides the next push. bot_merge_check clean (4 scanned since ffe51b8ce9). PRs #35 and #36 each closed with a one-line comment (no merge); `gh pr list` after: 0 open.
+CI (s177 push a9ed93e505): runs ci 46793160724, fleet-identity-guard 46793160893, docs-guards 46793160701, codeql 46793160742 all pending at /done (first act: `gh run view <id>`). Full suite (2c): the push ESCALATED to the full dual suite (ci_impact_selector mode=full: .github/ci/requirements-ci.txt), so ci 46793160724 IS the full run; no dispatch (also covered locally, tree equal to c3d40281d1 outside docs).
 Gate: ruff clean; hygiene trio 14 passed; drift_guard 0 breaches; RM-id registry tests 27 passed. Whole suite s177 (gated -n 4 --dist loadfile --timeout=600, one-run departure after run 1 VOID by an xdist hang): 1 failed, 89001 passed, 202 skipped, 5 xfailed, 21456 subtests passed in 1731.77s, EXIT=1;
-the only red = the CLI-pin test (C4); logs <sidecar>\RC\Scratch\m1-suite2.txt, m1-junit.xml. Full suite (2c): covered by that graded local run (same .py tree as the push head; docs + hand-off differ only). Reap s177: 1 removed, 7 kept, 2 listed. RC app DOWN (expected). Session file size not measured.
+the only red = the CLI-pin test (C4); logs <sidecar>\RC\Scratch\m1-suite2.txt, m1-junit.xml. Reap s177: 1 removed, 7 kept, 2 listed. RC app DOWN (expected). Session file size not measured.
 OWED to MAIN (ONE note, needs the operator's OK or the account back): (a) the s176 SHA map old->new: f8376b316b->fd50f9c5d3, e59359f71f->folded into fd50f9c5d3, df22ad0456->50f803e824, e9cb5b87f7->fc47b3fbb3, 8176f0d0b2->e5949d4ce7 (trees identical; MAIN's delivered v34 ANSWER cites old df22ad0456 = new 50f803e824);
 (b) the pinned headless account outage (C4); (c) RM-2121. Never answer an answer.
 CI (s176 push ffe51b8ce9, READ s177): fleet-identity-guard 46645328677 green, docs-guards 46645328614 green, codeql 46645328593 green, ci 46645328620 red on ONE test (Q003 ratchet), fixed cf3d343bad.
