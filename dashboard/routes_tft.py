@@ -841,17 +841,41 @@ def engine_model(n: int, now: Optional[float] = None) -> Optional[dict]:
     """The last built model for set n (None while warming). Never blocks: a
     stale or missing model triggers one background refresh."""
     now = time.time() if now is None else now
+    claimed = None
     with _ENGINE_LOCK:
         model = _ENGINE_MODELS.get(n)
         t = _ENGINE_THREADS.get(n)
         due = now - _ENGINE_CHECKED.get(n, -1e18) >= ENGINE_RECHECK_S
-        if (t is None or not t.is_alive()) and (model is None or due):
+        if not _thread_busy(t) and (model is None or due):
             _ENGINE_CHECKED[n] = now
-            t = threading.Thread(target=_engine_refresh, args=(n,), daemon=True,
-                                 name="tft-engine-refresh")
-            _ENGINE_THREADS[n] = t
-            t.start()
+            claimed = threading.Thread(target=_engine_refresh, args=(n,), daemon=True,
+                                       name="tft-engine-refresh")
+            _ENGINE_THREADS[n] = claimed
+    if claimed is not None:
+        # RM-2128: start() OUTSIDE _ENGINE_LOCK (_engine_refresh re-takes it).
+        try:
+            claimed.start()
+        except BaseException:
+            with _ENGINE_LOCK:
+                if _ENGINE_THREADS.get(n) is claimed:
+                    del _ENGINE_THREADS[n]
+            raise
     return model
+
+
+def _thread_busy(t: Any) -> bool:
+    """RM-2128: a claimed thread is busy from the moment it is stored, not
+    from start(). The claim is made under the lock and start() runs after it
+    is released, so a created-but-not-started thread (ident None) must
+    already block a second claim."""
+    return t is not None and (t.ident is None or t.is_alive())
+
+
+def _join_started(t: Any, timeout: float) -> None:
+    """Test seam helper: join `t` unless it was never started (a claim
+    whose start() is still pending or failed cannot be joined)."""
+    if t is not None and t.ident is not None:
+        t.join(timeout)
 
 
 def _engine_join(timeout: float = 10.0) -> None:
@@ -859,7 +883,7 @@ def _engine_join(timeout: float = 10.0) -> None:
     with _ENGINE_LOCK:
         threads = list(_ENGINE_THREADS.values())
     for t in threads:
-        t.join(timeout)
+        _join_started(t, timeout)
 
 
 def _engine_meta() -> dict:
@@ -1092,13 +1116,25 @@ def _post_store_newest(now: float) -> tuple:
         marker = None
     with _CTX_LOCK:
         t = _POST_STORE["thread"]
-        if marker != _POST_STORE["marker"] and (t is None or not t.is_alive()):
+        claimed = marker != _POST_STORE["marker"] and not _thread_busy(t)
+        if claimed:
             _POST_STORE["marker"] = marker
             t = threading.Thread(target=_post_store_refresh, daemon=True,
                                  name="tft-context-post-store")
             _POST_STORE["thread"] = t
+        cached = (_POST_STORE["ended"], _POST_STORE["queue_id"])
+    if claimed:
+        # RM-2128: start() OUTSIDE _CTX_LOCK. tft_context takes the lock on
+        # every /api/state build; holding it across start() made every build
+        # wait out thread creation and the child's first GIL slice.
+        try:
             t.start()
-        return _POST_STORE["ended"], _POST_STORE["queue_id"]
+        except BaseException:
+            with _CTX_LOCK:
+                if _POST_STORE["thread"] is t:
+                    _POST_STORE.update(thread=None, marker=object())
+            raise
+    return cached
 
 
 def tft_context(mode_key: Any, preflip_active: bool, lcu_snapshot: Any, lc: Any = None,
@@ -1149,8 +1185,7 @@ def _reset_for_tests() -> None:
     _engine_join(5.0)
     with _CTX_LOCK:
         t = _POST_STORE["thread"]
-    if t is not None:
-        t.join(5.0)
+    _join_started(t, 5.0)
     with _CTX_LOCK:
         _LATCH.update(mode=None, at=0.0, queue_id=None, source=None)
         _POST_STORE.update(checked=-1e18, marker=object(), ended=None, queue_id=None,

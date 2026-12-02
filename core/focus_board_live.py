@@ -359,23 +359,35 @@ def _engine(wait: bool) -> tuple[Optional[tuple], str]:
     """``(engine, status)``. Without ``wait`` it never blocks: a cold engine
     starts the daemon warm thread and reports ``warming``."""
     global _WARM_THREAD
+    claimed = None
     with _ENGINE_LOCK:
         if _ENGINE is not None:
             return _ENGINE, STATUS_OK
         thread = _WARM_THREAD
-        warming = thread is not None and thread.is_alive()
+        # A claimed thread is warming from the moment it is stored (ident
+        # None = start() still pending outside the lock, RM-2128).
+        warming = thread is not None and (thread.ident is None or thread.is_alive())
         if not warming:
             if not _ENGINE_GATE.should_attempt():
                 return None, STATUS_UNAVAILABLE
             if not wait:
-                _WARM_THREAD = threading.Thread(
+                claimed = _WARM_THREAD = threading.Thread(
                     target=_warm, name="rc-focus-board-warm", daemon=True,
                 )
-                _WARM_THREAD.start()
-                return None, STATUS_WARMING
+    if claimed is not None:
+        # RM-2128: start() OUTSIDE _ENGINE_LOCK (_warm re-takes it, and every
+        # board_for_lc tick reads it).
+        try:
+            claimed.start()
+        except BaseException:
+            with _ENGINE_LOCK:
+                if _WARM_THREAD is claimed:
+                    _WARM_THREAD = None
+            raise
+        return None, STATUS_WARMING
     if not wait:
         return None, STATUS_WARMING
-    if warming and thread is not None:
+    if warming and thread is not None and thread.ident is not None:
         thread.join()
     else:
         _warm()
@@ -695,7 +707,7 @@ def _set_engine_for_tests(engine: Optional[tuple], *,
 
 def _join_warm_for_tests(timeout: float) -> None:
     thread = _WARM_THREAD
-    if thread is not None:
+    if thread is not None and thread.ident is not None:   # never-started claim
         thread.join(timeout)
 
 
