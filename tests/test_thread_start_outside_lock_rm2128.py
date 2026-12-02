@@ -131,8 +131,12 @@ def test_tft_context_reader_is_not_blocked_by_a_held_post_store_start(ctx_site):
 
 def test_no_duplicate_post_store_thread_in_the_start_gap(ctx_site):
     later = T + rt.POST_STORE_CHECK_S * 2      # due again, new store marker
-    _held_start_scenario(ctx_site, lambda: rt._post_store_newest(T),
-                         lambda: rt._post_store_newest(later))
+    finished = _held_start_scenario(ctx_site, lambda: rt._post_store_newest(T),
+                                    lambda: rt._post_store_newest(later))
+    # Both halves bite: the second caller must RETURN while the first start()
+    # is still gated (not queue behind the lock and run after it opens), and
+    # in that gap it must see the claim as busy and create no second thread.
+    assert finished, "second _post_store_newest blocked while start() was held"
     assert ctx_site.created == 1
 
 
