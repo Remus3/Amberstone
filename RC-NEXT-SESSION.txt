@@ -1,16 +1,17 @@
 NEXT SESSION
 ------------
-SESSION: 178
-The SESSION 176 hand-off (written at the s176 /done) is VERBATIM at `git show 001a9894c8:RC-NEXT-SESSION.txt`; s175 3cf418cf26; s174 c79bfd2526; s173 bbb0544bc0; older ones: s172 cd5f376d44, s171 cf215e572d, s170 3cd97d8cc9, s169 d5976ec80e,
+SESSION: 179
+The SESSION 177 hand-off (written at the s177 /done) is VERBATIM at `git show 1ef38af8d0:RC-NEXT-SESSION.txt`; s176 001a9894c8; s175 3cf418cf26; s174 c79bfd2526; s173 bbb0544bc0; older ones: s172 cd5f376d44, s171 cf215e572d, s170 3cd97d8cc9, s169 d5976ec80e,
 s168 a82eaea7de, s166 5a88fcd5b7, s165 b962442693, s164 97ffb3a1b, s162 bbd3113ed, s161 247325fa4; older still: ARCHIVES below; closed history and the s133-s150 DO NOT
 RE-LITIGATE entries are VERBATIM in A1106 block 3.
-SESSION NUMBER: s177 = s176 CI red fixed cf3d343bad, bot PRs #35/#36 re-applied c3d40281d1, suite 1 red (CLI pin), repin 429 again, RM-2128 filed (LEDGER 2121); s176 = kit v34 landed 50f803e824 + ANSWER sent, CLI repin blocked by upstream 429 (LEDGER 2120); s175 = gated suite green, push b4022896de, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119); s174 = LEDGER 2118; s173 = 2117; s172 = 2116; s171 = 2115; s170 = 2114; s169 = 2113; s168 = 2112.
+SESSION NUMBER: s178 = s177 push CI green, RM-2128 FIXED (5f57b86b43), repin blocked by expired proxy OAuth (LEDGER 2122); s177 = s176 CI red fixed cf3d343bad, bot PRs #35/#36 re-applied c3d40281d1, suite 1 red (CLI pin), repin 429 again, RM-2128 filed (LEDGER 2121); s176 = kit v34 landed 50f803e824 + ANSWER sent, CLI repin blocked by upstream 429 (LEDGER 2120); s175 = gated suite green, push b4022896de, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119); s174 = LEDGER 2118; s173 = 2117; s172 = 2116; s171 = 2115; s170 = 2114; s169 = 2113; s168 = 2112.
 OPERATOR SCOPE (chat s150, VERBATIM; stands until the operator changes it): "continue headlessly - all driver lanes -
 operator away ; full access approved".
 OPERATOR WORDS: s159 "-n 4 standing" (landings at -n 4 until the operator or MAIN changes it; over MAIN 2045's -n 8; 8aa74df1b; told to MAIN in a66309aa3); s161 "self-adjudicate" (D1-D3 bind,
 LEDGER 2105); s163 "Continue" + "there was work in another session that was on account 2 unfinished;" (acted on); s167 "when the lanes finish their current task halt them and push commit done"
 (acted on: lanes halted); s169: status board only when asked (SKIP the render), G3 branch protection APPROVED, lanes "not yet; I'll mention it when it is time" (ruff reinstall + stash-bundle
 recycle done). s164-s166, s168, s170-s172: operator only "continue" / away. s174: "Headless - Operator Is Away". s175: "go A0" (acted on: suite rerun approved and done).
+s178: "logged into claude on both accounts. check again if needed" (repin retried, still failed: the proxy holds separate credentials) and "try the proxy again or guide me EXACTLY with what i need to do" (answered with the C4 steps).
 
 STANDING RULES
 - REWRITE 2026-11-01 (LEDGER 2009, A1101): doc hashes older than origin 8d8c321b7 are PRE-REWRITE: map via
@@ -59,21 +60,18 @@ STANDING RULES
 - ARCHIVES (docs/handoff-archive/): A25 RC-2026-10-25, A26 -10-26, A27 -10-27, A31 -10-31, A1101 RC-2026-11-01 (block 9 ASKS 53, 10 rotator ops, 12 old do-not-redo, 13 hashes / closed asks /
   lane follow-ups), A1106 RC-2026-11-06 (block 1 s144 items, 2 s133-s143 items, 3 the s150 hand-off; its lines 19-26 map every older block), A1107 RC-2026-11-07 (block 1 the s153
   hand-off); the s154 hand-off = `git show 47075c685:RC-NEXT-SESSION.txt`.
-NEXT ACTION (s177 /done)
-C4. FIRST: check the pinned headless account (proxy / account health), then repin the subagent CLI to whatever is INSTALLED then (2.1.334 at the s177 /done; it auto-updates) with `python tools/repin_subagent_cli.py`.
-   Failed at the canary 5 times across s176 (3) and s177 (2: 2026-12-02T00:26:56Z, 00:35:50Z): upstream HTTP 429 "Server is temporarily limiting requests (not your usage limit) ... Pinned account is unavailable";
-   evidence ops/runtime/repin_cli/20261201T021639Z, 20261202T002656Z, 20261202T003550Z. Needs the OPERATOR to check the pinned account, or the operator's OK to send MAIN ONE note (account outage + the s176 SHA map, see Status).
-   Until the pin moves the whole suite has exactly 1 red: tests/test_subagent_prompt_flag.py::test_cli_version_still_matches_the_pin (CI does NOT fail it). ~4 headless runs used s177.
-N1. READ the s177 push CI (pushed range in Status; runs listed there). Expect ALL green incl. ci (the s176 Q003 red is fixed; CI does not fail the pin test). A red = fix forward first, record the job.
-   Kit v34 (50f803e824) is LANDED and ANSWERED (note 2026-11-30-2015 ... TERMINAL, reached 1/1, sha 9f298003, HOP 2); never answer an answer.
+NEXT ACTION (s178 /done)
+C4. FIRST (operator OAuth act pending): `teamclaude status` must show no error on both accounts; if the operator has re-logged the proxy (`teamclaude login`, choose 1 Claude subscription, sign in as account 2 then account 1; expect `Updated account ...` / `Reloaded running server`; a private window if the browser is on the other account) and says "retry repin", run `python tools/repin_subagent_cli.py` ONCE (repins to the INSTALLED CLI, 2.1.334 at the s178 /done; it auto-updates). If the operator has not, do not retry: the repin cannot work.
+   ROOT CAUSE (s178 read-only probe; NOT a rate limit): the shared headless proxy (teamclaude 1.1.11, npm global @karpeleslab/teamclaude, 127.0.0.1:3456, relaunched by a machine-wide supervisor bat in the user profile, config / state / log under %USERPROFILE%\.config	eamclaude*) holds its OWN OAuth credentials; both accounts' refresh tokens expired (log `Token refresh failed (400): invalid_grant`, then `needs re-login - run: teamclaude login`); GET /teamclaude/status: both status=error, rateLimitedUntil=null; the route pins account 2, the interactive Claude Code account is account 1. package server.js:597-611 emits the 429 text "Pinned account is unavailable" once the pinned account failed in that request; `teamclaude login` updates by id and reloads the running server (no restart). Never write machine paths, account ids or emails into this tracked public file.
+   Evidence: ops/runtime/repin_cli/20261202T022048Z, 20261202T023303Z (s178), 20261201T021639Z, 20261202T002656Z, 20261202T003550Z (s176-s177). Until the pin moves the whole suite has exactly 1 red: tests/test_subagent_prompt_flag.py::test_cli_version_still_matches_the_pin (CI does NOT fail it).
+N1. CLOSED s178: s177 push CI all green (ci 46793160724 full dual suite, docs-guards 46793160701, fleet-identity-guard 46793160893, codeql 46793160742); caveat: the sibling-sweep real-name arm did not run (RC_MOON_SYNC_REPOS secret unset), so that green is structural + fabricated controls only. Kit v34 LANDED and ANSWERED (TERMINAL, never answer an answer).
 N2. v33 ORDER row FLEET-KIT-v33-cumulative-ONE-ANSWER (2026-11-27-1618) stays PENDING (do NOT mark_work_done; MAIN decides). The v34 ANSWER already folded in the v33 C2 e fact.
 N3. G3 protection (read back s175): enforce_admins false, required_status_checks strict false contexts [fleet-identity-guard], force-push + deletion blocked. Rollback snapshot:
    <sidecar>\RC\Scratch\s175\protection-before.json (outside the repo, never commit; never write a drive-root path in this file, tests/ no-drive-root sweep reads it). Re-read with
    `gh api repos/Remus3/Amberstone/branches/main/protection` if a push is refused (GH006). LEDGER 2118 / 2119.
 N4. WATCH: check free memory + gate holders before the next whole suite (s175 low ~3.85 GB; s176 / s177 -n 4 fine at 23 GB). s177 run 1 VOID = xdist hang at 99% for ~45 min (RM-2128 below); a hung run needs py-spy, not a wait; `--timeout=600` was a recorded one-run departure.
-N5. RM-2128 (FILED s177, OPEN, root-cause first, NOT fixed; ROADMAP row + BACKLOG "S177 filings"): dashboard/routes_tft.py `_post_store_newest` calls `Thread.start()` INSIDE `with _CTX_LOCK:` (~:1093-1100) and `tft_context` takes the same non-reentrant lock at :1121;
-   py-spy at the s177 hang: test_tft_payload_unknown_vitals_s136.py::test_api_state_coach_carries_null_vitals blocked at :1121 while a streaming-handler thread held the lock stuck in thread.start() at :1100. Intermittent under xdist load. Fix direction in the BACKLOG body.
-A. CLOSED s177: B1 (backup/s176-pre-rewrite bundled to ops/runtime/branch_bundles/backup-s176-pre-rewrite-8176f0d0b2.bundle, verified, branch deleted locally; never push the bundle), s176 CI read (ci red = Q003 only, fixed cf3d343bad), D1 (Dependabot #35/#36 re-applied c3d40281d1, PRs closed). Do not redo (LEDGER 2121). CLOSED s174: 2005 ORDER nightly 3-in-a-row MET. CLOSED s175: A0 (gated suite 88995 passed exit 0 on 3cf418cf26), A0b (push + ci / identity-guard green), K (CLAUDE.md 54555 B, 88.8 percent;
+N5. CLOSED s178: RM-2128 FIXED (5f57b86b43 fix, 7698373474 test, ff4f0623a3 BACKLOG; LEDGER 2122). Residual: the original ~45-minute block inside start() is unexplained by RC code; py-spy dump if an xdist hang recurs (N4).
+A. CLOSED s178: N1, N5, M1 (gated suite at ff4f0623a3: 1 failed = the pin test, 89011 passed; exit 1 INFERRED, run launched detached), proxy root-cause probe; do not redo (LEDGER 2122). CLOSED s177: B1 (backup/s176-pre-rewrite bundled to ops/runtime/branch_bundles/backup-s176-pre-rewrite-8176f0d0b2.bundle, verified, branch deleted locally; never push the bundle), s176 CI read (ci red = Q003 only, fixed cf3d343bad), D1 (Dependabot #35/#36 re-applied c3d40281d1, PRs closed). Do not redo (LEDGER 2121). CLOSED s174: 2005 ORDER nightly 3-in-a-row MET. CLOSED s175: A0 (gated suite 88995 passed exit 0 on 3cf418cf26), A0b (push + ci / identity-guard green), K (CLAUDE.md 54555 B, 88.8 percent;
    `06422032d2`), J-SIM117 (`b4022896de`), C1 (kit v33 section 5 complete), C2 a-e, C3 sent. Do not redo (LEDGER 2119).
 B. CLOSED s173: DS :8860 /health = ENGINE 1.292.0, patch 16.23.1, 173 champions, 699 items (standalone start, pid 776 stopped; do not redo). RM-2126 SHIPPED `2ce7851bed`, `f03883b2aa`, `bb3818ac72` (LEDGER 2116).
    Landed by cherry-pick (`branch -d` refuses): 2d1ff12d4c -> 2ce7851bed, e86fc9b59d -> f03883b2aa. RM-2113 CLOSED s173 (two green Py3.12 full runs; Reverses if the bloodmoon-923x1280 case reds on a hosted run).
@@ -149,7 +147,7 @@ OPEN - WORK ITEMS (bodies + acceptance in BACKLOG; detail VERBATIM in A31 block 
 - RM-681 PARTIAL: one attended live call per path (truststore MET s133 c6). Origin
   c1/deps-pip-anthropic1-measure was deleted under MAIN 0909; 24c54ec39 stays in the kit bundle.
 - Rows: the s139 open-row index (100+ ids) is VERBATIM in A26, each row in BACKLOG / ROADMAP; next free RM-2129 (pin
-  docs/DS_SWEEP_TRACKER.md); next LEDGER 2122 (2121 = s177). ROADMAP top open: PKG (WA9-WA14, WA17), the PKG-6c
+  docs/DS_SWEEP_TRACKER.md); next LEDGER 2123 (2122 = s178). ROADMAP top open: PKG (WA9-WA14, WA17), the PKG-6c
   residue, RM-488, RM-596, RM-597, the RM-681.. rows, the RM-985..RM-2044 lane index, the s154-s165 filings;
   EXTERNAL-LIFT Band 2 / 4 stay in BACKLOG.
 - Y-45 phone push needs ntfy (host local-only). Operator APPROVED Y-44 (frozen lcu_client.py) + Y-45 2026-10-03 (EXTERNAL-LIFT-DIRECTIVE.md / -2.md; -2 ingested as RM-526..RM-594).
@@ -192,6 +190,7 @@ OPEN - WATCH AND DATA (act only when seen; detail VERBATIM in A27 block 2)
 ====================
 DO NOT RE-LITIGATE (each with Reverses if:)
 ====================
+- s178 (LEDGER 2122): RM-2128 fixed 5f57b86b43 / 7698373474 (reverses if an xdist hang recurs in routes_tft / focus_board_live, or a verifier refutes the fix); proxy credentials root cause (expired refresh tokens, not a rate limit; reverses if `teamclaude status` shows no error and the canary still 429s); push over the pin red (see Status).
 - s177 (LEDGER 2121): Q003 fix cf3d343bad; bot PRs #35/#36 re-applied as c3d40281d1 (numpy hash trace complete; no release notes read); suite run 2 graded (reverses if a hosted run reds cf3d343bad / c3d40281d1 for a reason other than the CLI pin, or a hosted install fails on a numpy hash).
 - s176 (LEDGER 2120): kit v34 landed 50f803e824 (MANIFEST 25/25, verifier 7/7), ANSWER sent; commit over the env-only CLI-pin red (reverses if a hosted run reds 50f803e824 for another reason, or MAIN rejects the ANSWER).
 - s175 (LEDGER 2119): A0 suite green on 3cf418cf26 and pushed; K trim 06422032d2; G3-FIX a-e done and read back; ONE ANSWER sent (reverses if a hosted run reds b4022896de, a later protection
@@ -220,18 +219,16 @@ tests/*ratchet* and tests/*census* file (memory feedback_new_test_files_meet_rep
 ====================
 STATUS, CONTEXT, ACCEPTANCE
 ====================
-Status (s177 /done): PUSHED ffe51b8ce9..a9ed93e505 main -> main (read back: origin/main == a9ed93e505; the sweep clean, identity ok; GitHub printed the admin-bypass notice for fleet-identity-guard, expected with enforce_admins false). Range = 001a9894c8, cf3d343bad, c3d40281d1, a9ed93e505. The hand-off-status commit after it is local and rides the next push. bot_merge_check clean (4 scanned since ffe51b8ce9). PRs #35 and #36 each closed with a one-line comment (no merge); `gh pr list` after: 0 open.
-CI (s177 push a9ed93e505): runs ci 46793160724, fleet-identity-guard 46793160893, docs-guards 46793160701, codeql 46793160742 all pending at /done (first act: `gh run view <id>`). Full suite (2c): the push ESCALATED to the full dual suite (ci_impact_selector mode=full: .github/ci/requirements-ci.txt), so ci 46793160724 IS the full run; no dispatch (also covered locally, tree equal to c3d40281d1 outside docs).
-Gate: ruff clean; hygiene trio 14 passed; drift_guard 0 breaches; RM-id registry tests 27 passed. Whole suite s177 (gated -n 4 --dist loadfile --timeout=600, one-run departure after run 1 VOID by an xdist hang): 1 failed, 89001 passed, 202 skipped, 5 xfailed, 21456 subtests passed in 1731.77s, EXIT=1;
-the only red = the CLI-pin test (C4); logs <sidecar>\RC\Scratch\m1-suite2.txt, m1-junit.xml. Reap s177: 1 removed, 7 kept, 2 listed. RC app DOWN (expected). Session file size not measured.
+Status (s178 /done): ONE push at this /done from origin a9ed93e505 (DECISION, adjudicated by the main session on the s177 precedent LEDGER 2121; alternative rejected: hold the push until C4 lands, blocked on an out-of-tree operator OAuth act, the red is pre-existing and CI does not fail it; Reverses if: any failure other than test_cli_version_still_matches_the_pin appears in the gate or CI). Read the landed range with `git log origin/main --oneline -8`. Range: 5f57b86b43 (RM-2128 fix), 7698373474 (test), ff4f0623a3 (BACKLOG) + the /done docs commit(s).
+CI (s178 push): pending at /done; FIRST act next session: `gh run list --branch main --limit 6`, then `gh run view <id>` per run. Expect green (CI does not fail the pin test). Full suite (2c): covered by the graded local gated run at ff4f0623a3 (tree equal outside docs).
+Gate (s178): ruff clean; hygiene trio 14 passed; drift_guard 0 breaches. Whole suite at ff4f0623a3 (gated -n 4 --dist loadfile): 1 failed, 89011 passed, 202 skipped, 5 xfailed, 21456 subtests passed in 1918.19s; the only red = the CLI-pin test (C4); exit 1 INFERRED (launched detached, RM-736). Reap s178: 1 removed (agent-a57d1ee3ba2bc5af0), 7 kept, 2 listed. RC app DOWN (expected). Session file size not measured.
 OWED to MAIN (ONE note, needs the operator's OK or the account back): (a) the s176 SHA map old->new: f8376b316b->fd50f9c5d3, e59359f71f->folded into fd50f9c5d3, df22ad0456->50f803e824, e9cb5b87f7->fc47b3fbb3, 8176f0d0b2->e5949d4ce7 (trees identical; MAIN's delivered v34 ANSWER cites old df22ad0456 = new 50f803e824);
 (b) the pinned headless account outage (C4); (c) RM-2121. Never answer an answer.
-CI (s176 push ffe51b8ce9, READ s177): fleet-identity-guard 46645328677 green, docs-guards 46645328614 green, codeql 46645328593 green, ci 46645328620 red on ONE test (Q003 ratchet), fixed cf3d343bad.
 
 Context: tools/done.md TIER TABLE; tools/landing_sampler.py; .github/workflows/ci.yml; tools/ci_impact_selector.py;
 BACKLOG "S153" .. "S165 filings"; ops/loop/control/lane_prompts/; ops/loop/run_lane.ps1 + fleet_route.py (RM-2116);
 ops/loop/lane_run_ledger.py; docs/LIVE_GAME_GATED_SYNC.md; inbox via ops/loop/inbox_tick.py --pending.
 
-Acceptance: repin done and the suite 0 red (C4); s177 push CI read (N1); RM-2128 root-caused (N5); v33 ORDER row closed only on MAIN's word (N2); RM-2114 root-caused or kept open; RM-2120 / RM-2121 / RM-2122 carried; O3d split after lane/uiux; lanes re-armed only on the operator's word; INBOX-AGREE renewed by 2026-12-31.
+Acceptance: repin done and the suite 0 red (C4); s178 push CI read; v33 ORDER row closed only on MAIN's word (N2); RM-2114 root-caused or kept open; RM-2120 / RM-2121 / RM-2122 carried; O3d split after lane/uiux; lanes re-armed only on the operator's word; INBOX-AGREE renewed by 2026-12-31.
 
 Start with: read this file first, then CLAUDE.md + MEMORY.md + WAKEUP_NOTES + git log.

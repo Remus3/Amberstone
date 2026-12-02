@@ -6,6 +6,16 @@
 
 ---
 
+# 2026-12-02 - session 178: s177 push CI green, RM-2128 fixed, CLI repin blocked by proxy credentials (LEDGER 2122)
+
+- s177 push CI on a9ed93e505: ci, docs-guards, fleet-identity-guard, codeql all green (sibling-sweep real-name arm did not run: RC_MOON_SYNC_REPOS secret unset).
+- RM-2128 fixed (5f57b86b43 fix, 7698373474 test, ff4f0623a3 BACKLOG): threads claimed under the lock but started after release. Gated suite at ff4f0623a3: 1 failed (CLI pin), 89011 passed.
+- C4 repin failed twice more (429 "Pinned account is unavailable"): root cause is NOT a rate limit; the shared proxy's own OAuth refresh tokens expired (invalid_grant). Fix = operator runs `teamclaude login` for both accounts, then says "retry repin".
+- What's next: C4 repin (after the operator's proxy re-login), then carried items.
+- Do NOT redo: the proxy root-cause probe, the RM-2128 fix, the s177 CI read.
+
+---
+
 # 2026-12-01 - session 177: s176 CI red fixed (cf3d343bad), Dependabot #35/#36 re-applied (c3d40281d1), suite 1 red = CLI pin, repin blocked (LEDGER 2121)
 
 - s176 push CI: ci red on ONE test (Q003 ratchet, 2 escaped quotes in tests/test_fleet_kit_v34.py), fixed `cf3d343bad`. Bot PRs #35/#36 accepted, operator re-apply `c3d40281d1`; PRs closed after the push read back.
@@ -22,11 +32,3 @@
 - Repin (`python tools/repin_subagent_cli.py`) failed 3x at the canary: upstream HTTP 429 (proxy, pinned account unavailable). Evidence ops/runtime/repin_cli/20261201T021639Z.
 - What's next: check proxy / pinned-account health, then the repin; confirm the nightly and the push CI.
 - Do NOT redo: the v34 byte checks, the suite run at 50f803e824, the s175 CI read.
-
----
-
-# 2026-11-30 - session 175: gated suite green, push landed, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119)
-
-- Operator "go A0": gated dual suite on 3cf418cf26 exit 0 (88995 passed); pushed to b4022896de (K `06422032d2` CLAUDE.md 56093 -> 54555 B; J-SIM117 `b4022896de`). C2 protection edits applied, the /done push landed under them. C3 ONE ANSWER to MAIN sent (1/1, sha bda38b56...).
-- What's next: read ci 46386074831 (push slice), dispatch 46386143622 (full), fleet-identity-guard on b4022896de; MAIN's reply to the ANSWER; then carried items (lanes halted).
-- Do NOT redo: the A0 suite, the G3-FIX read-back, the K trim.
