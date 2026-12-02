@@ -86,10 +86,10 @@ def test_suite_gate_reads_each_ahead_ticket_once_and_keeps_same_tree_fifo():
     sg = _load("fleet_suite_gate")
     acq = inspect.getsource(sg.acquire)
     assert "_rec(a) and _rec(a).get(" not in acq
-    assert "(_rec(a) or {}).get(\"exclusive\")" in acq
+    assert '(_rec(a) or {}).get("exclusive")' in acq
     assert acq.count("tree_clash(") == 2
     ahead = inspect.getsource(sg.tickets_ahead)
-    assert "doc.get(\"tree\") == mine" in ahead
+    assert 'doc.get("tree") == mine' in ahead
 
 
 def test_identity_by_trailer_class_names_an_ai_or_bot_only():
