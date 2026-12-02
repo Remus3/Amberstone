@@ -21,7 +21,7 @@
 # their headers, or ci.yml's "hashed CI install sets agree" step goes red.
 
 anthropic==1.11.0
-certifi==2026.10.23
+certifi==2026.11.20
 json5==0.15.0
 opencv-python==5.1.0.95
 Pillow==13.0.0
