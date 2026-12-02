@@ -6,6 +6,16 @@
 
 ---
 
+# 2026-12-01 - session 177: s176 CI red fixed (cf3d343bad), Dependabot #35/#36 re-applied (c3d40281d1), suite 1 red = CLI pin, repin blocked (LEDGER 2121)
+
+- s176 push CI: ci red on ONE test (Q003 ratchet, 2 escaped quotes in tests/test_fleet_kit_v34.py), fixed `cf3d343bad`. Bot PRs #35/#36 accepted, operator re-apply `c3d40281d1`; PRs closed after the push read back.
+- Gated suite run 2 (--timeout=600): 89001 passed, 1 failed (CLI pin 2.1.334 vs 2.1.332 pin). Run 1 VOID: xdist hang from a `_CTX_LOCK` / `Thread.start()` deadlock in dashboard/routes_tft.py (RM-2128, filed, not fixed).
+- Repin (`python tools/repin_subagent_cli.py`) blocked again: upstream 429 at the canary (evidence ops/runtime/repin_cli/20261202T002656Z, 20261202T003550Z).
+- What's next: C4 (account health, then repin to the then-installed CLI), then read the s177 push CI; RM-2128 root cause.
+- Do NOT redo: the Q003 fix, the numpy hash trace, the suite run 2, the s176 bundle (ops/runtime/branch_bundles, never pushed).
+
+---
+
 # 2026-11-30 - session 176: kit v34 landed (50f803e824), s175 CI read green, CLI pin repin blocked (LEDGER 2120)
 
 - Kit v34 landed (MAIN ORDER 2026-11-29-1808): hand-off drive-root path fix (folded into `fd50f9c5d3` by the 2026-12-01 local rewrite) + `50f803e824`; gated suite 89001 passed, 1 failed = CLI pin 2.1.332 vs installed 2.1.333 (env, pre-existing). ANSWER sent (reached 1/1); v33 ORDER row stays pending.
@@ -20,14 +30,3 @@
 - Operator "go A0": gated dual suite on 3cf418cf26 exit 0 (88995 passed); pushed to b4022896de (K `06422032d2` CLAUDE.md 56093 -> 54555 B; J-SIM117 `b4022896de`). C2 protection edits applied, the /done push landed under them. C3 ONE ANSWER to MAIN sent (1/1, sha bda38b56...).
 - What's next: read ci 46386074831 (push slice), dispatch 46386143622 (full), fleet-identity-guard on b4022896de; MAIN's reply to the ANSWER; then carried items (lanes halted).
 - Do NOT redo: the A0 suite, the G3-FIX read-back, the K trim.
-
----
-
-# 2026-11-29 - session 174: nightly 3-in-a-row met, kit v33 checked (suite reaped), push HELD (LEDGER 2118)
-
-- Kit v33 landed by MAIN's rollout as `e8b8522139` (local only). Manifest sha + 26 section-1 byte matches + identity-guard workflow equal; Tier-1 kit tests 746 passed rc 0.
-- Gated whole suite (-n 4) reaped for low memory at ~95% (84662 passed, 0 F/E): NOT a pass. Push HELD until a green rerun (operator go).
-- 2005 ORDER nightly 3-in-a-row MET (46241336148, 46124518188, 45963773855).
-- G3-FIX adjudicated PROCEED (run after the push; recipe in LEDGER 2118); ONE ANSWER to MAIN owed after that.
-- What's next: on the operator's go, rerun the gated suite -> push -> G3-FIX -> ONE ANSWER + mark_work_done.
-- Do NOT redo: the v33 byte checks, the nightly read, the G3 adjudication.
