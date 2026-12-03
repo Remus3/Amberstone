@@ -1,30 +1,34 @@
 """RM-292 (d): the TFT coaching artifact's declared shape agrees with its
 live writer, and the in-tree default sites seed from that one declaration.
 
-Ground truth this module is built on (cited file:line, measured at
-4023fa2a3 before the fix):
+Ground truth this module is built on (measured at 4023fa2a3 before the
+fix; named by symbol, never by line, because a line number drifts with every
+edit above it):
 
-  core/coaching_payload.py:163 ``TftPayload`` declared ``stage: str`` and
-      ``round: str`` (:173-174); ``validate_coaching_payload`` (:191)
-      dispatches on ``mode`` and logs one WARNING per field error.
-  tft/tft_state_reader.py:213 the producer emits ``stage`` / ``round`` as
-      INTS (``_estimate_round`` or the OCR ``int()`` at :170).
-  tft/tft_coach_engine.py:791 ``_write_fields`` copies them through as ints
-      (:819-820) beside 11 keys TftPayload never declared; ``reset_state``
-      (:712) writes int ``stage`` / ``round`` too; ``_write_status`` (:859)
+  core/coaching_payload.py ``TftPayload`` declared ``stage: str`` and
+      ``round: str``; ``validate_coaching_payload`` dispatches on ``mode``
+      and logs one WARNING per field error.
+  tft/tft_state_reader.py ``TftStateReader._parse`` the producer emits
+      ``stage`` / ``round`` as INTS (``_estimate_round`` or the OCR ``int()``
+      of the ``stage_round`` string).
+  tft/tft_coach_engine.py ``TftCoachEngine._write_fields`` copies them
+      through as ints beside 11 keys TftPayload never declared;
+      ``reset_state`` writes int ``stage`` / ``round`` too; ``_write_status``
       wrote only the advice strings although its docstring said its keys
       "mirror the reset payload".
-  dashboard/_state_builder.py:548 validates the coach file on EVERY
-      /api/state build, so each poll after an engine write logged two
+  dashboard/_state_builder.py ``build_state`` validates the coach file on
+      EVERY /api/state build, so each poll after an engine write logged two
       WARNINGs ("stage: Input should be a valid string", "round: ...").
-  dashboard/_state_builder.py:570-573 fills a coach key from the Live
-      Client summary only while the coach value is in (None, "", 0);
-      web/js/main.js:1107 renders the top-bar level from ``p.level``. So a
-      blank seed carrying ``level: 1`` would shadow the live level.
-  core/feature_policy.py:435 ``write_disabled_placeholder(mode, feature,
+  dashboard/_state_builder.py ``build_state``: the ``if lc:`` overlay loop of
+      ``build_state`` fills a coach key from the Live Client summary only
+      while the coach value is in (None, "", 0); web/js/main.js renders the
+      top-bar level from ``p.level`` (the ``lvl-pill`` branch). So a blank
+      seed carrying ``level: 1`` would shadow the live level.
+  core/feature_policy.py ``write_disabled_placeholder(mode, feature,
       artifact_root)`` writes the disabled TFT artifact.
-  performance_tracker.py:333 / :339 / :357 read ``variant``,
-      ``alive_others`` and the ``stage`` fallback off the coaching file.
+  performance_tracker.py ``save_tft_rating`` / ``_tft_rating_record`` read
+      ``variant``, ``alive_others`` and the ``stage`` fallback off the
+      coaching file.
 """
 from __future__ import annotations
 
@@ -38,7 +42,7 @@ from unittest.mock import patch
 from core.coaching_payload import validate_coaching_payload
 from tft.tft_coach_engine import TftCoachEngine
 
-# A state dict shaped like tft/tft_state_reader.py:204-221 `_parse` output.
+# A state dict shaped like the tft/tft_state_reader.py ``TftStateReader._parse`` output.
 _LIVE_STATE = {
     "game_mode": "TFT", "game_time_s": 912.4, "level": 6, "gold": 34,
     "health": 61, "is_dead": False, "interest": 0, "streak": -1,
@@ -53,10 +57,10 @@ _LIVE_STATE = {
 
 _ADVICE = "Action: ROLL\nBoard: Jinx D7\nEcon: hold 50\n"
 
-# The overlay-fill rule at dashboard/_state_builder.py:572.
+# The overlay-fill rule of dashboard/_state_builder.py ``build_state``.
 _OVERLAY_BLANK = (None, "", 0)
 # Live Client summary keys a TFT coach file could shadow
-# (dashboard/_liveclient.py:211-230).
+# (dashboard/_liveclient.py ``liveclient_summary``).
 _LIVE_OVERLAY_KEYS = ("game_time_s", "level", "gold", "hp", "mana")
 
 
@@ -128,7 +132,8 @@ class TestEngineArtifactsValidate(_Tmp):
 
 class TestBlankSeedsDoNotShadowLiveFields(_Tmp):
     """A degraded or disabled write mid-game must not pin a live overlay key
-    (dashboard/_state_builder.py:572) to a seed value."""
+    (the ``if lc:`` overlay loop of dashboard/_state_builder.py ``build_state``)
+    to a seed value."""
 
     def _assert_no_shadow(self, out: dict):
         for k in _LIVE_OVERLAY_KEYS:
@@ -265,7 +270,8 @@ _PRE_DISABLED = dict(_PRE_STATUS, action="COACHING DISABLED", risk="")
 
 class TestPerformanceTrackerReadsAreUnchanged(_Tmp):
     """performance_tracker.save_tft_rating reads variant / alive_others /
-    stage / level / game_time_s off the coaching file (:333-:360)."""
+    stage / level / game_time_s off the coaching file (``save_tft_rating``
+    and ``_tft_rating_record``)."""
 
     def setUp(self):
         super().setUp()
