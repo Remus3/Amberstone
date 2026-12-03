@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import glob
 import logging
+import numbers
 import os
 import secrets
 import time
@@ -76,7 +77,19 @@ _RETRY_AFTER_S = 60.0
 PathLike = Union[str, os.PathLike]
 
 
+def _require_int(name: str, value: object) -> None:
+    """S144-T-2070 / -2071. A cap or a backup count is a whole int, never a
+    bool, a float or a string. A NaN cap compared False both ways (a one-shot
+    writer rotated on every run, a handler never rolled over); inf never rolled
+    over; a float backup count reached range() only after try_rotate had staged
+    the live log aside, so the TypeError stranded it under a scratch name."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+        raise TypeError(
+            f"{name} must be an int, got {type(value).__name__} {value!r}")
+
+
 def _validate_backups(backup_count: int) -> None:
+    _require_int("backup_count", backup_count)
     if backup_count < 1:
         raise ValueError(
             f"backup_count must be >= 1, got {backup_count!r} - zero backups "
@@ -85,6 +98,7 @@ def _validate_backups(backup_count: int) -> None:
 
 
 def _validate(max_bytes: int, backup_count: int) -> None:
+    _require_int("max_bytes", max_bytes)
     if max_bytes <= 0:
         raise ValueError(
             f"max_bytes must be >= 1, got {max_bytes!r} - a non-positive cap "
@@ -98,10 +112,15 @@ def _backup(path: Path, i: int) -> Path:
 
 
 def refusal_note(path: PathLike, err: BaseException) -> str:
-    """The one line a writer appends to its own log when a rotation is refused."""
+    """The one line a writer appends to its own log when a rotation is refused.
+
+    ASCII only (S144-T-2073): a log name or an error text outside ASCII is
+    backslash-escaped, so the note fits any handler encoding and never costs
+    the record that triggered the rollover."""
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-    return (f"{stamp} WARNING log rotation refused for {Path(path).name} "
+    note = (f"{stamp} WARNING log rotation refused for {Path(path).name} "
             f"({type(err).__name__}: {err}) - appending to the oversize file\n")
+    return note.encode("ascii", "backslashreplace").decode("ascii")
 
 
 def _token() -> str:
@@ -337,13 +356,26 @@ class SafeRotatingFileHandler(LFRotatingFileHandler):
     BEFORE anything else happens and a re-entrancy guard blocks a nested
     rollover, so nothing reached from inside doRollover can recurse into it.
     `refused_rollovers` counts the current streak of refusals (a success
-    resets it); the first refusal of a streak is noted in the file itself.
+    resets it); the first refusal of a streak is noted in the file itself,
+    best effort - a note that cannot be written never costs the record.
+
+    The stdlib signature, with this module's defaults and validation
+    (S144-T-2072): constructed directly, as tools/lcu_agent.py does, the
+    stdlib defaults (maxBytes=0, backupCount=0) never rotate, and a zero
+    backupCount raised ValueError out of every rollover, dropping a record per
+    retry window while the file grew. Both are refused before the file opens.
     """
 
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
+    def __init__(self, filename: PathLike, mode: str = "a",
+                 maxBytes: int = DEFAULT_MAX_BYTES,
+                 backupCount: int = DEFAULT_BACKUP_COUNT,
+                 encoding: Optional[str] = None, delay: bool = False,
+                 errors: Optional[str] = None) -> None:
+        _validate(maxBytes, backupCount)
+        super().__init__(filename, mode, maxBytes, backupCount, encoding,
+                         delay, errors)
         # Handler open: recover what a writer that died mid-rotation left.
-        recover_orphans(Path(self.baseFilename), max(1, self.backupCount))
+        recover_orphans(Path(self.baseFilename), self.backupCount)
         self._retry_at = 0.0
         self._in_rollover = False
         self.refused_rollovers = 0
@@ -376,9 +408,13 @@ class SafeRotatingFileHandler(LFRotatingFileHandler):
             if self.refused_rollovers == 1:
                 if self.stream is None:
                     self.stream = self._open()
-                # Straight into the file, never through logging.
-                self.stream.write(refusal_note(self.baseFilename, err))
-                self.stream.flush()
+                # Straight into the file, never through logging. Best effort:
+                # a failed note must not drop the record being emitted.
+                try:
+                    self.stream.write(refusal_note(self.baseFilename, err))
+                    self.stream.flush()
+                except (OSError, ValueError):
+                    pass
         finally:
             self._in_rollover = False
 
