@@ -6304,6 +6304,30 @@ waits on the RM-875 wiring.)
   `["Draw Your Sword"]`, `["drawyoursword"]`, `None`, `[]` read False, so the display-form risk
   stands. The tooltip CHECK, its predicate and the CANDIDATE are unchanged. Nothing ticked; no count
   moved.
+  **AGE RE-CHECK 2026-12-03 (lane 9 s144 cycle 243, S144-G-171, read at local main `141fd0b1b` +
+  this lane; no game up, RC :8888 and Live Client :2999 both unanswered (curl 000) at 01:19 local;
+  NOT a tick).** The S144-G-167 block above said "DS is still at 16.22.1"; that is now STALE. DS
+  moved to **16.23.1** in `2ce7851be` (RM-2126, ENGINE 1.292.0; `data/daemon_slayer/current.txt`).
+  The verdict HOLDS at 16.23.1: read-only parsed-dict equality of the 16.22.1 and 16.23.1 records
+  is True for all four - DDragon 444644 (maps.30 only, 2750 g, "90%", "1.25 seconds", the malformed
+  "(0s)"), Meraki 444644 ("50%", "lingering for 3 seconds"), DDragon 664644 (maps.11, 2500 g, 40% /
+  3 s) and DDragon 3869 Celestial Opposition (maps 11 / 453, no Arena mirror). The manifest's
+  `meraki_items.content_patch` is still 25.15 (the Meraki file is tagged 16.23.1), so the 90 / 50
+  conflict, the name correction and the CANDIDATE stand; the CANDIDATE's "current DS patch" now
+  means 16.23. RM-871 is still `[ ]` in ROADMAP NOW. Re-measured in-process, read-only:
+  `item_general_dr_multiplier` with the flag on and `is_melee` both ways gives 1.0 for
+  `["444644"]`, `"444644"` and `444644`, and 0.84 for `["664644"]` and `["444644", "664644"]`
+  (flag off: 1.0 for all), so the exclusion holds and Crown on an Arena page is still not
+  backfilled from the SR row. The only commit since `a0d77b57e` to the five cited files is
+  `2ce7851be`, which touched `_effects_data.py` alone: the 444644 entry moved from `:3297-3306` to
+  `:3301-3310` (line number only; its `note` still says "90% until first champion damage taken").
+  `_item_general_dr.py:142` / `:143`, `rank.py:362` / `:365` / `:368` / `:409` and
+  `test_r144_mirror_slice_b.py:255` hold; that file passed this cycle (15 passed, 185 subtests,
+  reading the CURRENT patch, so the disagreement is re-derived at 16.23.1). `coaches/arena_coach.py`
+  has no commit since `a0d77b57e`, and the G5-09 gate re-measures the same eight forms (`[134]`,
+  `["134"]`, `["DrawYourSword"]`, `[{"id": 134}]` True; `["Draw Your Sword"]`, `["drawyoursword"]`,
+  `None`, `[]` False). The tooltip CHECK and its predicate are unchanged. Nothing ticked; no count
+  moved.
 - **G5-09** DS ranged-only Runaan's melee-gate made augment-aware for "Draw Your Sword" (augment id
   134, ranged->melee; `38b5e1eb`, LEDGER 856) - **PARTIAL 2026-07-18.** SETTLED HEADLESS: the gate is
   exact and does not over-filter. On **all 8** corpus champions that actually took augment 134
