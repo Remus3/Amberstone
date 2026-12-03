@@ -257,7 +257,11 @@ class TestSidecarsWellFormed(_Base):
                 # builder locals: champ / source|spell / kind
                 local = {"champion": "champ", "source": "source",
                          "spell": "spell", "kind": "kind"}
-                self.assertEqual(names, tuple(local[k] for k in key_fields))
+                # a builder keys on its local, or on the row subscript the
+                # true-audit rewrite of ds_scaling_build / ds_waveclear_build uses
+                self.assertEqual(len(names), len(key_fields))
+                for name, k in zip(names, key_fields):
+                    self.assertIn(name, (local[k], f'row["{k}"]'))
 
     def test_checker_catches_planted_defects(self) -> None:
         roster = frozenset({"Aatrox", "Ahri"})
