@@ -41,6 +41,16 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-12-01 - session 177: s176 CI red fixed (cf3d343bad), Dependabot #35/#36 re-applied (c3d40281d1), suite 1 red = CLI pin, repin blocked (LEDGER 2121)
+
+- s176 push CI: ci red on ONE test (Q003 ratchet, 2 escaped quotes in tests/test_fleet_kit_v34.py), fixed `cf3d343bad`. Bot PRs #35/#36 accepted, operator re-apply `c3d40281d1`; PRs closed after the push read back.
+- Gated suite run 2 (--timeout=600): 89001 passed, 1 failed (CLI pin 2.1.334 vs 2.1.332 pin). Run 1 VOID: xdist hang from a `_CTX_LOCK` / `Thread.start()` deadlock in dashboard/routes_tft.py (RM-2128, filed, not fixed).
+- Repin (`python tools/repin_subagent_cli.py`) blocked again: upstream 429 at the canary (evidence ops/runtime/repin_cli/20261202T002656Z, 20261202T003550Z).
+- What's next: C4 (account health, then repin to the then-installed CLI), then read the s177 push CI; RM-2128 root cause.
+- Do NOT redo: the Q003 fix, the numpy hash trace, the suite run 2, the s176 bundle (ops/runtime/branch_bundles, never pushed).
+
+---
+
 # 2026-11-30 - session 176: kit v34 landed (50f803e824), s175 CI read green, CLI pin repin blocked (LEDGER 2120)
 
 - Kit v34 landed (MAIN ORDER 2026-11-29-1808): hand-off drive-root path fix (folded into `fd50f9c5d3` by the 2026-12-01 local rewrite) + `50f803e824`; gated suite 89001 passed, 1 failed = CLI pin 2.1.332 vs installed 2.1.333 (env, pre-existing). ANSWER sent (reached 1/1); v33 ORDER row stays pending.
