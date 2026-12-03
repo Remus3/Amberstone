@@ -38,7 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core import polled_json  # noqa: E402
+from core import ds_patch_resolver, polled_json  # noqa: E402
 from core.archetype_picks import canonical_champion_id, get_archetype_for  # noqa: E402
 from core.daemon_slayer_client import rank_for_primary_archetype  # noqa: E402
 
@@ -67,7 +67,6 @@ _PATCH_RE = re.compile(r"[0-9]+(?:\.[0-9]+){1,3}")
 # A canonical DDragon champion id ("MonkeyKing", "Kaisa"); it is the record's
 # file name, so a separator, a dot or a drive colon can never reach the path.
 _CANON_RE = re.compile(r"[A-Za-z0-9]+")
-_FALLBACK_PATCH = "16.12.1"
 
 
 class ProbeError(RuntimeError):
@@ -82,9 +81,23 @@ def _ds_patch() -> str:
     return text if _PATCH_RE.fullmatch(text) else ""
 
 
+# The fallback when the DS patch's own item.json is missing or junk; the
+# order comes from core.ds_patch_resolver, never from a patch literal.
+def _ddragon_patches() -> list[str]:
+    """DDragon patch dirs holding item.json, newest first (numeric order)."""
+    base = ROOT / "data" / "meta_build" / "ddragon"
+    try:
+        names = [d.name for d in base.iterdir()]
+    except OSError:
+        return []
+    found = [n for n in names if ds_patch_resolver.is_patch_name(n)
+             and (base / n / "item.json").is_file()]
+    return sorted(found, key=ds_patch_resolver.patch_key, reverse=True)
+
+
 def _item_names() -> dict:
     patch = _ds_patch()
-    patches = [p for p in (patch, _FALLBACK_PATCH) if p]
+    patches = [p for p in (patch, *_ddragon_patches()) if p]
     for name in dict.fromkeys(patches):
         p = ROOT / "data" / "meta_build" / "ddragon" / name / "item.json"
         try:

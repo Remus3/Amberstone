@@ -104,8 +104,8 @@ function mapKindForQueue(queueId) {
   return ARAM_QUEUES.has(q) ? "aram" : "sr";
 }
 
-// A DDragon version is dot-separated word segments ("16.22.1", the ancient
-// "lolpatch_3.7"). Anything else - a "/" or ".." path piece, a query string,
+// A DDragon version is dot-separated word segments (16.22.1, the ancient
+// lolpatch_3.7). Anything else - a "/" or ".." path piece, a query string,
 // an empty segment, a non-string - is not put into the URL path; the tracked
 // SVG still draws the map (S144-T-1680).
 const DDRAGON_VERSION_RE = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/;

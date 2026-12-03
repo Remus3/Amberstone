@@ -207,7 +207,7 @@ export function getCachedSpikeCurve(allyIds, enemyIds, mode) {
 
 // Pure-function signature builder for the sig-dedup gate. Anything that
 // changes the rendered markup should change the sig. Takes CLEANED inputs
-// (see renderSpikeCurve); ``strip`` is the phase-strip markup.
+// (see renderSpikeCurve); ``strip`` is the phase-strength strip markup (_phaseStrip).
 function _signature(ally, enemy, peaks, nowMinute, itemMinutes, strip) {
   const pt = (e) => `${e.minute}:${Math.round(e.power * 100) / 100}`;
   const a = (ally || []).map(pt).join(",");
