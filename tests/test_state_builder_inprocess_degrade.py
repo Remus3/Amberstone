@@ -22,7 +22,8 @@ trace at all. Two concrete classes RM-312 provably cannot cover:
     import, a failure inside ``lcu.snapshot_shape`` at module load), the
     module never loads, so RM-312's ``_log_degrade`` does not exist to run;
   * a fault RE-RAISED past ``lcu_summary_inprocess``'s own guard - it catches
-    with ``except Exception`` at ``dashboard/_lcu_inprocess.py:340``, so
+    with ``except Exception`` (the final handler of ``lcu_summary_inprocess`` in
+    ``dashboard/_lcu_inprocess.py``, which calls ``_log_degrade``), so
     anything that escapes that clause (including a fault raised from inside
     the except body itself) surfaces one frame up, here.
 
@@ -45,7 +46,7 @@ This guard pins the caller-seam signal without touching the contract:
   * exactly ONE WARNING per distinct fault signature, then at most one per
     ``_CALLER_DEGRADE_LOG_THROTTLE_S``. ``build_state()`` runs at
     ``RC_STATE_CADENCE_SEC``, default 0.5 s with a 0.1 floor
-    (``dashboard/routes_state.py:167-178``), i.e. about 2 Hz, so an
+    (``_state_cadence_s`` in ``dashboard/routes_state.py``), i.e. about 2 Hz, so an
     unthrottled persistent fault is on the order of 7000 lines an hour. The
     count arm drives 200 identical faults and asserts exactly 1 record;
   * the line NEVER carries ``str(exc)``. An LCU payload carries PUUIDs and
@@ -68,18 +69,18 @@ signal arms confirmed RED.
 Spies here are RECORDING, never raising: an ``AssertionError`` IS an
 ``Exception`` and would be swallowed by the very ``except`` under test.
 
-API surface, RE-DERIVED from disk AFTER this slice's own edit landed. RM-405
-inserted 83 lines near the top of ``dashboard/_state_builder.py``, so every
-number this block first carried was staled by the very change it documents
-(``feedback_your_own_edit_staled_the_citation``):
-  * ``_log_inprocess_caller_degrade``     dashboard/_state_builder.py:108
-  * ``_read_lcu_snapshot``                dashboard/_state_builder.py:155
-  * the ``RC_LCU_INPROCESS`` gate         dashboard/_state_builder.py:173
-  * the lazy import line                  dashboard/_state_builder.py:175
-  * the caller-seam ``except``            dashboard/_state_builder.py:177
-  * ``lcu_summary`` (module ref)          dashboard/_state_builder.py:37
-  * logger name "rc.web_dashboard"        dashboard/_state_builder.py:42,
-                                          dashboard/_lcu_inprocess.py:78
+API surface, named by symbol (a source line number goes stale with the next
+insert: RM-405 added 83 lines near the top of ``dashboard/_state_builder.py``
+and staled every number this block first carried):
+  * ``_log_inprocess_caller_degrade``     dashboard/_state_builder.py (module-level def)
+  * ``_read_lcu_snapshot``                dashboard/_state_builder.py (module-level def)
+  * the ``RC_LCU_INPROCESS`` gate         dashboard/_state_builder.py (``_read_lcu_snapshot``, the ``os.environ.get`` test)
+  * the lazy import line                  dashboard/_state_builder.py (``_read_lcu_snapshot``, inside the ``try``)
+  * the caller-seam ``except``            dashboard/_state_builder.py (``_read_lcu_snapshot``, the ``except Exception`` that calls
+                                          ``_log_inprocess_caller_degrade``)
+  * ``lcu_summary`` (module ref)          dashboard/_state_builder.py (module-level import from ``dashboard._liveclient``)
+  * logger name "rc.web_dashboard"        dashboard/_state_builder.py (module-level ``log``),
+                                          dashboard/_lcu_inprocess.py (module-level ``log``)
 
 All authored content here is 7-bit ASCII.
 """
