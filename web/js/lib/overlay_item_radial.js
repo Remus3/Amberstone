@@ -84,6 +84,15 @@ function _bodyZoom() {
   return Number.isFinite(z) && z > 0 ? z : 1;
 }
 
+// S144-U-600: the ring's label size. --fs-ov-chip (13px) is set only under
+// the overlay shell (RM-139), so on the dashboard the labels fall back to the
+// --fs-xs floor token, not to a literal 13px under it. The ring box and the
+// hub are max(<px floor>, <em>) of that size: at the overlay's 13px every
+// max() resolves to its px floor (210x160 ring, 44px hub, unchanged), at the
+// dashboard's 16px the ring is 224x176 with a 54px hub so "MUTE" fits it.
+const _FS = "var(--fs-ov-chip,var(--fs-xs,16px))";
+const _HUB = "max(44px,3.375em)";
+
 function _wedgeCss(pos, center) {
   const base = [
     "position:absolute", pos,
@@ -98,10 +107,12 @@ function _wedgeCss(pos, center) {
     // the ~68px cardinal wedges so it never overlaps KEEP (left) / LATE (right).
     // Reads as the ring hub; the >=44px diameter still clears the touch/flick
     // target floor. Round-border + centered glyph, no min-width/padding growth.
+    // S144-U-600: 44px is the floor; at the dashboard's 16px labels the hub is
+    // 3.375em (54px) so "MUTE" fits inside the circle.
     base.push(
-      "width:44px", "height:44px", "padding:0", "box-sizing:border-box",
+      `width:${_HUB}`, `height:${_HUB}`, "padding:0", "box-sizing:border-box",
       "display:flex", "align-items:center", "justify-content:center",
-      "border-radius:50%", "font-size:var(--fs-ov-chip,13px)",
+      "border-radius:50%", `font-size:${_FS}`,
     );
   } else {
     // Cardinal wedges: flex-center the label in a >=44px-tall pill so each clears
@@ -110,7 +121,7 @@ function _wedgeCss(pos, center) {
     base.push(
       "min-width:52px", "min-height:44px", "padding:4px 9px", "box-sizing:border-box",
       "display:flex", "align-items:center", "justify-content:center",
-      "font-size:var(--fs-ov-chip,13px)",
+      `font-size:${_FS}`,
     );
   }
   return base.join(";") + ";";
@@ -129,9 +140,11 @@ function _ensureRadial() {
   // KEEP/MUTE/LATE), and taller so the now-44px-tall EARLY/MUTE/DEFER wedges keep
   // an 8px vertical gap on the N/S axis. _open() render-then-measures
   // box.width/height, so the viewport clamp + _bodyZoom() adapt to the new size
-  // with no other change.
+  // with no other change. S144-U-600: the box grows with the label size
+  // from that 210x160 floor (see _FS).
   _radial.style.cssText = [
-    "position:fixed", "z-index:2147483601", "width:210px", "height:160px",
+    "position:fixed", "z-index:2147483601", `font-size:${_FS}`,
+    "width:max(210px,14em)", "height:max(160px,11em)",
     "visibility:hidden", "left:0", "top:0",
   ].join(";") + ";";
   // S144-U-361: a menu of five menuitems, named per item at open time.
