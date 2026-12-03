@@ -37,18 +37,26 @@ restart, no click, no capture):
       a scratch file outside the tracked tree.
   diff BEFORE [--state PATH] [--game league|tft|all] [--width W --height H] [--json]
       Compare BEFORE (a snap) with the current file. Per registry widget: MOVED,
-      UNMOVED, HIDDEN_CHANGED, SCALE_CHANGED, NEW_ENTRY, NOT_STORED. Verdict:
+      UNMOVED, HIDDEN_CHANGED, SCALE_CHANGED, NEW_ENTRY, NOT_STORED,
+      ENTRY_DROPPED, COORDS_DROPPED (both coordinates gone: not a drop, since a
+      drop always stores both). Verdict:
       PERSISTED (exit 0) when at least one widget MOVED and none is off-clamp;
       CLAMP_BREACH (exit 3) when any stored x or y is below 0, or a MOVED widget
       sits past the given --width / --height minus 48; NO_EVIDENCE
-      (exit 4) when nothing moved. Exit 2 = unreadable input.
+      (exit 4) when nothing moved. Exit 2 = unreadable input (a missing or
+      malformed file, a registry that names no widget, an empty --state, or a
+      --width / --height that is not a positive pair).
 
-Prints no path, game id or player id (ids here are widget ids only).
+BEFORE is read through the same sanitizer as the state file, so a hand-edited
+or junk snap compares like for like. Prints no path, game id or player id (ids
+here are widget ids only; an error names the input, BEFORE, state or registry,
+and the exception type, never its text).
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -99,14 +107,35 @@ def default_state_path() -> Path | None:
     return Path(appdata) / product_name(pkg) / STATE_NAME
 
 
-def layout_from_state(state: object) -> dict[str, dict]:
-    """Mirror of overlay_state.js widgetLayoutFrom + sanitizeWidgetLayout."""
-    if not isinstance(state, dict):
-        return {}
-    overlay = state.get("overlay")
-    if not isinstance(overlay, dict):
-        return {}
-    raw = overlay.get("widgetLayout")
+def _finite(v: object) -> float | None:
+    """JS ``Number.isFinite`` on a parsed JSON value: the float, or None.
+
+    Python's json accepts NaN / Infinity / -Infinity and keeps an integer past
+    the double range exact; JSON.parse turns both overflow cases into Infinity,
+    which Number.isFinite rejects. A bool is not a number in JS JSON either.
+    """
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        f = float(v)
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _js_round(f: float) -> int:
+    """JS ``Math.round``: half rounds toward +infinity (2.5 -> 3, -2.5 -> -2).
+
+    Python's ``round`` is half-to-even (2.5 -> 2). ``floor(f + 0.5)`` is wrong
+    for 0.49999999999999994, whose sum rounds up to 1.0 in binary64; the
+    fractional part f - floor(f) is exact, so compare that instead.
+    """
+    r = math.floor(f)
+    return r + 1 if f - r >= 0.5 else r
+
+
+def sanitize_layout(raw: object) -> dict[str, dict]:
+    """Mirror of overlay_state.js sanitizeWidgetLayout (keeps x, y, hidden, scale)."""
     if not isinstance(raw, dict):
         return {}
     out: dict[str, dict] = {}
@@ -115,26 +144,35 @@ def layout_from_state(state: object) -> dict[str, dict]:
             continue
         clean: dict = {}
         for k in ("x", "y"):
-            v = e.get(k)
-            if isinstance(v, (int, float)) and not isinstance(v, bool):
-                clean[k] = round(v)
+            f = _finite(e.get(k))
+            if f is not None:
+                clean[k] = _js_round(f)
         if isinstance(e.get("hidden"), bool):
             clean["hidden"] = e["hidden"]
-        s = e.get("scale")
-        if isinstance(s, (int, float)) and not isinstance(s, bool):
-            clean["scale"] = s
+        s = _finite(e.get("scale"))
+        if s is not None:
+            clean["scale"] = e["scale"]
         out[str(wid)] = clean
     return out
+
+
+def layout_from_state(state: object) -> dict[str, dict]:
+    """Mirror of overlay_state.js widgetLayoutFrom + sanitizeWidgetLayout."""
+    if not isinstance(state, dict):
+        return {}
+    overlay = state.get("overlay")
+    if not isinstance(overlay, dict):
+        return {}
+    return sanitize_layout(overlay.get("widgetLayout"))
 
 
 def clamp_problem(entry: dict, width: int | None, height: int | None) -> str | None:
     """Why a stored position breaks _clampXY semantics, or None."""
     x, y = entry.get("x"), entry.get("y")
-    if x is None or y is None:
-        return None
-    if x < 0 or y < 0:
+    if (x is not None and x < 0) or (y is not None and y < 0):
         return "below 0"
-    if width and height and (x > max(0, width - MIN_VISIBLE) or y > max(0, height - MIN_VISIBLE)):
+    if width and height and ((x is not None and x > max(0, width - MIN_VISIBLE))
+                             or (y is not None and y > max(0, height - MIN_VISIBLE))):
         return f"past {width}x{height} minus {MIN_VISIBLE}"
     return None
 
@@ -145,7 +183,11 @@ def classify(before: dict | None, after: dict | None) -> list[str]:
     if before is None:
         return ["NEW_ENTRY", "MOVED"] if "x" in after or "y" in after else ["NEW_ENTRY"]
     tags = []
-    if (before.get("x"), before.get("y")) != (after.get("x"), after.get("y")):
+    had = "x" in before or "y" in before
+    has = "x" in after or "y" in after
+    if had and not has:
+        tags.append("COORDS_DROPPED")
+    elif (before.get("x"), before.get("y")) != (after.get("x"), after.get("y")):
         tags.append("MOVED")
     if before.get("hidden", False) != after.get("hidden", False):
         tags.append("HIDDEN_CHANGED")
@@ -191,8 +233,38 @@ def diff(before_layout: dict, after_layout: dict, reg: dict[str, str], game: str
             "upper_bound_checked": bool(width and height)}
 
 
-def _load_json(path: Path) -> object:
-    return json.loads(path.read_text(encoding="utf-8"))
+class InputError(Exception):
+    """An input the reader cannot use; the message is path-free by construction."""
+
+
+def _load_json(path: Path, label: str) -> object:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        # Type name only: an OSError's text carries the full path (and with it
+        # the account name under APPDATA), which this reader never prints.
+        raise InputError(f"{label} unreadable: {type(exc).__name__}") from None
+
+
+def _state_path(args: argparse.Namespace) -> Path:
+    if args.state is not None:
+        # An explicit --state is used as given, even when empty: it never falls
+        # back to the APPDATA default (an empty path is no file, so exit 2).
+        path = Path(args.state)
+    else:
+        path = default_state_path()
+        if path is None:
+            raise InputError("state not found: APPDATA unset")
+    if not path.is_file():
+        raise InputError("state file not found")
+    return path
+
+
+def _mtime(path: Path, label: str) -> str:
+    try:
+        return _iso(path.stat().st_mtime)
+    except OSError as exc:
+        raise InputError(f"{label} unreadable: {type(exc).__name__}") from None
 
 
 def _iso(ts: float) -> str:
@@ -200,42 +272,47 @@ def _iso(ts: float) -> str:
 
 
 def cmd_snap(args: argparse.Namespace) -> int:
-    path = Path(args.state) if args.state else default_state_path()
-    if path is None or not path.is_file():
-        print("state file not found", file=sys.stderr)
-        return EXIT_BAD_INPUT
     try:
-        state = _load_json(path)
-        mtime = path.stat().st_mtime
-    except (OSError, ValueError) as exc:
-        print(f"state file unreadable: {type(exc).__name__}", file=sys.stderr)
+        path = _state_path(args)
+        layout = layout_from_state(_load_json(path, "state"))
+        mtime = _mtime(path, "state")
+    except InputError as exc:
+        print(str(exc), file=sys.stderr)
         return EXIT_BAD_INPUT
     snap = {"read_at": _iso(datetime.now(timezone.utc).timestamp()),
-            "state_mtime": _iso(mtime), "widgetLayout": layout_from_state(state)}
-    print(json.dumps(snap, indent=1, sort_keys=True))
+            "state_mtime": mtime, "widgetLayout": layout}
+    print(json.dumps(snap, indent=1, sort_keys=True, allow_nan=False))
     return EXIT_OK
 
 
 def cmd_diff(args: argparse.Namespace) -> int:
-    path = Path(args.state) if args.state else default_state_path()
     try:
-        before = _load_json(Path(args.before))
-        before_layout = before.get("widgetLayout") if isinstance(before, dict) else None
-        if not isinstance(before_layout, dict):
-            raise ValueError("no widgetLayout in BEFORE")
-        if path is None or not path.is_file():
-            raise OSError("state file not found")
-        after_layout = layout_from_state(_load_json(path))
-        mtime = _iso(path.stat().st_mtime)
-        reg = registry(LAYOUT_JS.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        print(f"unreadable input: {exc}", file=sys.stderr)
+        before = _load_json(Path(args.before), "BEFORE")
+        raw_before = before.get("widgetLayout") if isinstance(before, dict) else None
+        if not isinstance(raw_before, dict):
+            raise InputError("BEFORE unreadable: no widgetLayout")
+        before_layout = sanitize_layout(raw_before)
+        path = _state_path(args)
+        after_layout = layout_from_state(_load_json(path, "state"))
+        mtime = _mtime(path, "state")
+        try:
+            reg = registry(LAYOUT_JS.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise InputError(f"registry unreadable: {type(exc).__name__}") from None
+        if not reg:
+            # A source-format drift would otherwise skip every widget and read
+            # as NO_EVIDENCE, hiding a real move behind "nothing moved".
+            raise InputError("registry unreadable: no widget entry matched")
+    except InputError as exc:
+        print(str(exc), file=sys.stderr)
         return EXIT_BAD_INPUT
     res = diff(before_layout, after_layout, reg, args.game, args.width, args.height)
-    res["before_state_mtime"] = before.get("state_mtime")
+    # BEFORE is any JSON object; echo its stamp only when it is a string.
+    stamp = before.get("state_mtime")
+    res["before_state_mtime"] = stamp if isinstance(stamp, str) else None
     res["after_state_mtime"] = mtime
     if args.json:
-        print(json.dumps(res, indent=1, sort_keys=True))
+        print(json.dumps(res, indent=1, sort_keys=True, allow_nan=False))
     else:
         print(f"verdict {res['verdict']}  moved {len(res['moved'])}  "
               f"state_mtime {res['before_state_mtime']} -> {mtime}")
@@ -255,6 +332,16 @@ def cmd_diff(args: argparse.Namespace) -> int:
     return {"PERSISTED": EXIT_OK, "CLAMP_BREACH": EXIT_BREACH}.get(res["verdict"], EXIT_NO_EVIDENCE)
 
 
+def _positive_int(text: str) -> int:
+    try:
+        n = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("not an integer") from None
+    if n <= 0:
+        raise argparse.ArgumentTypeError("must be positive")
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -264,10 +351,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("before")
     d.add_argument("--state")
     d.add_argument("--game", choices=("league", "tft", "all"), default="league")
-    d.add_argument("--width", type=int)
-    d.add_argument("--height", type=int)
+    d.add_argument("--width", type=_positive_int)
+    d.add_argument("--height", type=_positive_int)
     d.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    if args.cmd == "diff" and (args.width is None) != (args.height is None):
+        ap.error("--width and --height go together")
     return cmd_snap(args) if args.cmd == "snap" else cmd_diff(args)
 
 
