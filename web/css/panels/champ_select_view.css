@@ -1557,6 +1557,11 @@
     max-width: 100%;
   }
   #view-champ-select .csv-mypick-text { align-items: center; }
+  #view-champ-select .csv-build-path-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
   #view-champ-select .csv-build-path-row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 4px;
@@ -2437,14 +2442,25 @@
   color: var(--text-dim);
   letter-spacing: 0.02em;
 }
+/* S144-U-591: the path list is a two-track grid and each path row spans it
+ * as a subgrid, so the label column is as wide as the widest label in the
+ * list (never under 110px) and the six icon columns line up across rows.
+ * The old fixed 110px column cut served labels such as "Assassin (flav)"
+ * (144px) and "Shadow (Blue)" with an ellipsis. At 480px and under the rows
+ * stack and the list is a plain column again (media rule above). The track
+ * floor is the 110px chip plus the row's 6px left padding and 1px border,
+ * which a subgrid adds to its edge track. Pinned by
+ * tests/snapshot_panels/test_champ_select_path_label_whole.py. */
 .csv-build-path-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: minmax(calc(110px + 7px), max-content) minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 3px;
 }
 .csv-build-path-row {
   display: grid;
-  grid-template-columns: 110px 1fr;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
   gap: 8px;
   min-height: var(--hit-min, 42px);

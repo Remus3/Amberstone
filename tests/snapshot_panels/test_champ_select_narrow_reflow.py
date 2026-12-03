@@ -115,8 +115,14 @@ _READ = """(rows) => {
             h: r.height};
   };
   const all = (s) => Array.from(sec.querySelectorAll(s)).filter(shown);
-  const tracks = (e) => getComputedStyle(e).gridTemplateColumns.split(" ")
-    .filter(Boolean).length;
+  // S144-U-591: a build path row is a subgrid of its list above 480 px; its
+  // computed value reads "subgrid [] [] []", so count the tracks it adopts
+  // (it spans every track of its parent grid) instead of the line names.
+  const tracks = (e) => {
+    const v = getComputedStyle(e).gridTemplateColumns;
+    if (v.startsWith("subgrid")) return tracks(e.parentElement);
+    return v.split(" ").filter(Boolean).length;
+  };
   const cards = all(".csv-card").map((c) => {
     const cr = c.getBoundingClientRect();
     const past = [];
