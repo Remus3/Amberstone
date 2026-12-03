@@ -870,7 +870,7 @@ _KNOWN_BROKEN: tuple[tuple[str, str, str, str], ...] = (
         ("docs/RM125_web_live_glyph_adjudication.md", "web/js/panels/next.js:173"),
     )
 ) + tuple(
-    # S144-R-19 (a) (lane queue, 7fadbe3f99) moved vision_server/_game_window.py
+    # S144-R-19 (a) (lane queue, d3ce82f4c8) moved vision_server/_game_window.py
     # to core/game_window.py with no re-export shim; the old path no longer exists. These BACKLOG.md research
     # cites are dated reads of the file at its old path (the cycle 123 / 245
     # blocks and the swallow census); the research lane owns that prose, so a
