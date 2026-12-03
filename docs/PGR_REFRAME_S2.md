@@ -60,7 +60,7 @@ and bought Item X (career +3.1pp)".
 
 ## Staging
 
-- S2 SHIPPED (item 275, `77c3cc3`): hero band 0-100 (`_setHeroScore`) +
+- S2 SHIPPED (item 275, `35384df261`): hero band 0-100 (`_setHeroScore`) +
   phases-that-mattered cards (`post_game_phases.js`) were already present from
   s220; the genuinely-missing piece was the "your build, graded by your career"
   WPA strip - `web/js/panels/pgr_build_wpa.js` composing career item-WPA +
@@ -83,11 +83,12 @@ and bought Item X (career +3.1pp)".
   Arena (no lane pairing). Mounts in the Build tab; `?ui_mock=1` ->
   `web/data/ui_mock/pgr_lane_compare.json`.
 - S5 augment loadout variant SHIPPED (`web/js/panels/pgr_loadout.js`, wired
-  last_match.js:50/442, mount index.html:1753): mode-aware descriptive loadout
+  in `last_match.js` by `renderPgrLoadout`, mounted at `pgr-loadout-mount` in
+  `web/index.html`): mode-aware descriptive loadout
   strip - SR/ARAM show the rune page, Arena shows the 6 picked augments instead
-  of runes (spec line 85). Descriptive only, no WPA. `?ui_mock=1` fixtures per
+  of runes (Proposed S2 layout, build strip). Descriptive only, no WPA. `?ui_mock=1` fixtures per
   mode.
-- S5 per-player @N SHIPPED (PGR1, commit b9c926d0): `_enrich_match_timeline`
+- S5 per-player @N SHIPPED (PGR1, commit `5f25977f9f`): `_enrich_match_timeline`
   now emits an `at_n` per-participant snapshot (gold + cs from the Match-V5
   timeline frame nearest 10 min; sub-10-min games fall back to the last frame)
   and `_fold_at_n_into_roster` copies gold_at_n/cs_at_n/at_n_minute onto each
