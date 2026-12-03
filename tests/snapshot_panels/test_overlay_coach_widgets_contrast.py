@@ -105,8 +105,10 @@ _READ_W = _READ.replace(
     "size: parseFloat(cs.fontSize), weight: parseFloat(cs.fontWeight)}")
 assert _READ_W != _READ, "the weight read did not splice into _READ"
 
-# RM-2129: inject the sheet, render, place the field and read the live and the
-# idle state in ONE synchronous turn. Every module loads first, so nothing
+# RM-2129: render, place the field and read the live and the idle state in ONE
+# synchronous turn (the transitions-off sheet is added before it, in _measure,
+# so the sheet guard in test_theme_swap_reads_settled still sees it). Every
+# module loads first, so nothing
 # awaits between the render and the reads. The app's own fallback poll
 # (main.js setupHttpFallback: every 2 s once the frames are over 4 s old,
 # which the _WS_STUB guarantees) runs onState -> renderLead, and callouts.js
@@ -119,9 +121,6 @@ _MEASURE_ONE_TURN = """async (arg) => {
   const K = await import('/js/panels/coach_choices.js');
   const L = await import('/js/lib/overlay_layout.js');
   const read = """ + _READ_W + """;
-  const sheet = document.createElement('style');
-  sheet.textContent = arg.sheet;
-  document.head.appendChild(sheet);
   const st = {mode_key: 'sr', lead_projection: arg.lead,
               callouts: arg.callouts, coach: {choices: arg.choices}};
   C.renderLead(st);
@@ -138,7 +137,7 @@ _MEASURE_ONE_TURN = """async (arg) => {
 
 def _arg(lead):
     return {"lead": _LEAD[lead], "callouts": _CALLOUTS, "choices": _CHOICES,
-            "selected": lead == "ahead", "sheet": _SHEET}
+            "selected": lead == "ahead"}
 
 
 @pytest.fixture(scope="module")
@@ -174,6 +173,9 @@ def _boot(mock_server, pw_browser, theme):
 def _measure(mock_server, pw_browser, theme, lead):
     ctx, page, errors = _boot(mock_server, pw_browser, theme)
     try:
+        # The sheet goes in before the render (the app tick cannot undo it);
+        # the render and both reads then run in one turn.
+        page.add_style_tag(content=_SHEET)
         got = page.evaluate(_MEASURE_ONE_TURN, _arg(lead))
         got["theme"] = page.evaluate(
             "() => document.documentElement.dataset.theme || 'hextech'")
@@ -268,25 +270,35 @@ _LEAD_STATE = """() => {
 }"""
 
 
+_LEAD_GONE = """() => {
+  const el = document.querySelector('#rn-lead');
+  return !el || el.hidden || !el.textContent.trim();
+}"""
+
+
 def test_the_split_shape_loses_the_lead_to_the_app_tick_one_turn_does_not(
         mock_server, pw_browser):
     # RM-2129 positive control. The OLD shape (render in one evaluate, read in
-    # another) is driven with a forced 7 s gap, standing in for nightly load:
-    # the app's own fallback poll must repaint the lead pill empty in it,
-    # which proves the race is real. The single-turn measure, run after the
-    # same gap, must still read all three widgets.
+    # another) is driven with a gap that ends only when the app's own fallback
+    # poll has repainted the lead pill empty (a deterministic wait, bounded at
+    # 15 s, standing in for nightly load), which proves the race is real. The
+    # single-turn measure, run after the same gap, must still read all three
+    # widgets.
     ctx, page, errors = _boot(mock_server, pw_browser, "hextech")
     try:
         page.evaluate(_RENDER, _arg("behind"))
         painted = page.evaluate(_LEAD_STATE)
         assert not painted["hidden"] and painted["text"], painted
-        page.wait_for_timeout(7000)
+        # Wait for the app's own repaint to empty the pill (no fixed sleep:
+        # a timeout here means the app never cleared it, so the control fails).
+        page.wait_for_function(_LEAD_GONE, timeout=15_000)
         gone = page.evaluate(_LEAD_STATE)
         assert gone["hidden"] or not gone["text"], (
-            "the app tick did not clear #rn-lead in 7 s, so this control "
+            "the app tick did not clear #rn-lead, so this control "
             "cannot show the split shape racing it", gone)
         late = page.evaluate(_READ_W, 0)
         assert not late.get("w-lead"), late.get("w-lead")
+        page.add_style_tag(content=_SHEET)
         got = page.evaluate(_MEASURE_ONE_TURN, _arg("behind"))
     finally:
         page.close()
