@@ -3653,6 +3653,29 @@ survivability flips below cannot roll otherwise.
   `dispatch_for_coach` flips G3-05 / G3-06 / G3-07 together, and the `/api/ds-preview` opt-in
   (`dashboard/routes_state.py:969` `_DS_PREVIEW_SEAM_BOOLS`, forwarded at `:1053`) has no `web/`
   sender. Idle this cycle: `:8888` and `:2999` curl status `000` at 2026-11-09 10:14 local; no game.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 245, S144-G-173, read at `191ba446d`;
+  NOT a tick).** The cycle-139 block above says "DS snapshot `16.22.1`"; DS has since moved to
+  `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The measurement and the REMAINS line HOLD. (1) RE-MEASURED in-process (compute half only, the same
+  headless class as the 2026-07-18 close, not live evidence): `DataSnapshot.load()` -> patch
+  `16.23.1`; `hps.rank_items_by_hps` at the row's own inputs (items `[3853,3504,6617]`, L13, mode
+  ARAM, top_n 200) evaluates **pool=8** OFF for all six champions; Rakan DIFFERS (ON evaluates 11 =
+  pool + 3 injected, top-3 `2051` / `3083` / `3084`); Soraka / Janna / Lulu / Nami / Karma
+  byte-identical (ON evaluates 8). Depth `[]`: pool=10 OFF, Rakan ON 13, same partition and the same
+  three floats. Rakan's three floats hold at L6 and L18. `3121` Fimbulwinter is surfaced neither OFF
+  nor ON at either depth. (2) STILL DEFAULT-OFF (`inspect.signature`): `dispatch_for_coach` (23
+  params), `rank_for_primary_archetype` (47), `rank_enchanter_for` (16), `rank_items_by_hps` (20)
+  all default `prefer_survivability_by_win=False`; `git grep` finds the key under no file in
+  `coaches/` or `web/`, so the flip has NOT landed. (3) CITES moved by line only:
+  `rank_for_primary_archetype` `:2995` -> `:3001` (param `:3037` -> `:3043`, enchanter branch
+  `:3354` -> `:3360`), `rank_enchanter_for` `:2353` -> `:2358` (param `:2368` -> `:2373`, body key
+  `:2401-2402` -> `:2406-2407`), `/rank-enchanter` `server.py:3246` -> `:3251`,
+  `_route_rank_enchanter` `:3063` -> `:3068` (parsed `:3097` -> `:3102`, kwarg `:3115` -> `:3120`),
+  `hps.rank_items_by_hps` `:904` -> `:936` (param `:921` -> `:953`, resolve `:1012-1015` ->
+  `:1046-1049`, the inject note `hps.py:1008-1018` -> `:1041-1052`),
+  `dashboard/routes_state.py` `_DS_PREVIEW_SEAM_BOOLS` `:969` -> `:976` (forwarded `:1053` ->
+  `:1060-1062`); `aram_coach.py:1112` and `archetype_dispatch.py:289` / `:313` / `:441-442`
+  unchanged. Idle this cycle: `:8888` and `:2999` curl 000 at 2026-12-03T04:57-06:00; no game.
 - **G3-07** (was C7) RF3+RF6 tank survivability flip - **EYEBALL CLOSED 2026-07-18, on the EMPTY-DEPTH
   run and ONLY on that run.** THE RUN THAT CLOSES THIS ROW: depth `[]`, **pool=121**, KSante ON top-6 =
   `['6662','3075','3143','3083','6665','2504']` - Iceborn Gauntlet 6662 **and** Thornmail 3075 - so the
