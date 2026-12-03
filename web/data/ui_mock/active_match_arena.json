@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Active Match Arena mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #13 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=arena URL flags. Arena 6x2=12 player CHERRY shape per item 180 _arena_teams() distil at tools/gamepc_lcu_agent.py:536 (NOT 6x3 per item 183 carry correction). Coach payload mirrors data/arena_coaching_data.json shape; augments not surfaced in active_match.js render (BUILD pane uses items only). The liveclient block is dashboard/_liveclient.py liveclient_summary() output (the derived shape /api/state sends) over a synthetic Live Client envelope that keeps this fixture's champions, teams, items, clock, HP and mana; levels, scores, creep scores and gold are one real two-player Arena game's at 7:24 (its tracked sub-team and the next five, kills counted inside those twelve), no ids copied (S144-U-489); coach.level follows it (9; level 12 is not a usual Arena level at 7:24).",
+  "note": "Active Match Arena mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #13 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=arena URL flags. Arena 6x2=12 player CHERRY shape per item 180 _arena_teams() distil at tools/gamepc_lcu_agent.py:536 (NOT 6x3 per item 183 carry correction). Coach payload mirrors data/arena_coaching_data.json shape; augments not surfaced in active_match.js render (BUILD pane uses items only). The liveclient block is dashboard/_liveclient.py liveclient_summary() output (the derived shape /api/state sends) over a synthetic Live Client envelope that keeps this fixture's champions, teams, items, clock, HP and mana; levels, scores, creep scores and gold are one real two-player Arena game's at 7:24 (its tracked sub-team and the next five, kills counted inside those twelve), no ids copied (S144-U-489); coach.level follows it (9; level 12 is not a usual Arena level at 7:24). coach.daemon_slayer_picks name the map-30 legal 22-prefixed mirror ids with scorer dps, the id family and scorer recorded Arena Daemon Slayer ticks carry (S144-U-592).",
   "mode": "arena",
   "phase": "InProgress",
   "coach": {
@@ -20,32 +20,32 @@
     "daemon_slayer_picks": [
       {
         "name": "Lord Dominik's Regards",
-        "item_id": 3036,
-        "scorer": "carry",
+        "item_id": 223036,
+        "scorer": "dps",
         "delta_dps": 156
       },
       {
         "name": "Rapid Firecannon",
-        "item_id": 3094,
-        "scorer": "carry",
+        "item_id": 223094,
+        "scorer": "dps",
         "delta_dps": 102
       },
       {
         "name": "Bloodthirster",
-        "item_id": 3072,
-        "scorer": "carry",
+        "item_id": 223072,
+        "scorer": "dps",
         "delta_dps": 78
       },
       {
         "name": "Mortal Reminder",
-        "item_id": 3033,
-        "scorer": "carry",
+        "item_id": 223033,
+        "scorer": "dps",
         "delta_dps": 64
       },
       {
         "name": "Phantom Dancer",
-        "item_id": 3046,
-        "scorer": "carry",
+        "item_id": 223046,
+        "scorer": "dps",
         "delta_dps": 56
       }
     ]
