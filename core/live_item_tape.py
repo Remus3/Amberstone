@@ -77,11 +77,23 @@ Known blind spots (under-count, never invent)
     game's match_id.
   * ``fold(events)`` reproduces the LAST GOOD snapshot exactly; a player whose
     ``items`` field is missing in a torn payload is skipped, not emptied.
+
+Junk input (S144-T-2049..2051)
+------------------------------
+``core.liveclient_cache`` parses with ``json.loads``, which accepts ``NaN`` and
+``Infinity``. A non-finite or bool game time is refused (the tick is a no-op and
+the rewind detector keeps its last good time), an item id that is not a whole
+number (bool, fractional, non-finite, garbled) is skipped, and a tick that
+raises part-way changes nothing (state is committed only after every player
+diffed). A malformed catalog row loses only its own bad fields, never the
+catalog; a missing or junk ``gold.base`` is UNKNOWN (None), never 0, because 0
+marks a zero-cost upgrade and would invent an ITEM_TRANSFORMED.
 """
 from __future__ import annotations
 
 import json
 import logging
+import math
 import threading
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -127,6 +139,40 @@ _DEFAULT_ITEMS_JSON = (Path(__file__).resolve().parent.parent
                        / "data" / "meta" / "ddragon_items.json")
 
 
+def _whole_int(value: Any) -> Optional[int]:
+    """``value`` as an int when it is a whole number, else None.
+
+    Accepts an int (never a bool), an integral finite float and an ASCII
+    decimal string (surrounding spaces allowed). Refuses everything else - a
+    fractional or non-finite float, a non-ASCII digit, a container - instead
+    of truncating it into a real id or raising (S144-T-2050 / S144-T-2051).
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if math.isfinite(value) and value.is_integer():
+            return int(value)
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        digits = text[1:] if text[:1] in "+-" else text
+        if digits and digits.isascii() and digits.isdigit():
+            try:
+                return int(text)
+            except ValueError:      # past sys.get_int_max_str_digits()
+                return None
+    return None
+
+
+def _str_tags(tags: Any) -> frozenset:
+    """DDragon ``tags`` as a frozenset of strings; anything else is no tags."""
+    if not isinstance(tags, (list, tuple)):
+        return frozenset()
+    return frozenset(t for t in tags if isinstance(t, str))
+
+
 # --------------------------------------------------------------------------
 # Catalog
 # --------------------------------------------------------------------------
@@ -148,23 +194,27 @@ class ItemCatalog:
                 continue
             if not isinstance(entry, dict):
                 continue
+            raw_from = entry.get("from")
+            if not isinstance(raw_from, (list, tuple)):
+                raw_from = ()               # a string is not a recipe list
             comps = []
-            for c in entry.get("from") or ():
-                try:
-                    comps.append(int(c))
-                except (TypeError, ValueError):
-                    continue
+            for c in raw_from:
+                comp = _whole_int(c)
+                if comp is not None and comp > 0:
+                    comps.append(comp)
             self._from[iid] = tuple(comps)
-            sr = entry.get("specialRecipe")
-            if isinstance(sr, (int, str)) and str(sr).isdigit() and int(sr):
-                self._special[iid] = int(sr)
-            gold = entry.get("gold") if isinstance(entry.get("gold"), dict) else {}
-            try:
-                self._base_gold[iid] = int(gold.get("base") or 0)
-            except (TypeError, ValueError):
-                self._base_gold[iid] = 0
-            self._tags[iid] = frozenset(entry.get("tags") or ())
-            self._desc[iid] = str(entry.get("description") or "")
+            sr = _whole_int(entry.get("specialRecipe"))
+            if sr is not None and sr > 0:
+                self._special[iid] = sr
+            gold = entry.get("gold")
+            base = _whole_int(gold.get("base")) if isinstance(gold, dict) else None
+            if base is not None and base >= 0:
+                # A missing / junk base stays UNKNOWN: 0 would read as a
+                # zero-cost upgrade and invent a transform (S144-T-2051).
+                self._base_gold[iid] = base
+            self._tags[iid] = _str_tags(entry.get("tags"))
+            desc = entry.get("description")
+            self._desc[iid] = desc if isinstance(desc, str) else ""
             self._req_champ[iid] = bool(entry.get("requiredChampion"))
 
     @classmethod
@@ -225,7 +275,7 @@ def load_default_catalog(path: Path | None = None) -> ItemCatalog:
     p = path or _DEFAULT_ITEMS_JSON
     try:
         cat = ItemCatalog.from_ddragon(json.loads(p.read_text(encoding="utf-8")))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         _log.warning("live_item_tape: catalog load failed (%s): %s", p, exc)
         return ItemCatalog()
     if path is None:
@@ -303,11 +353,8 @@ def _inventory(items: Any) -> Optional[tuple[Counter, set[int], set[int]]]:
     for it in items:
         if not isinstance(it, dict):
             continue
-        try:
-            iid = int(it.get("itemID"))
-        except (TypeError, ValueError):
-            continue
-        if iid <= 0:
+        iid = _whole_int(it.get("itemID"))
+        if iid is None or iid <= 0:
             continue
         cnt = it.get("count")
         cnt = cnt if isinstance(cnt, int) and not isinstance(cnt, bool) and cnt > 0 else 1
@@ -374,27 +421,22 @@ class LiveItemTape:
 
     def ingest(self, all_players: Any, game_time_s: float) -> list[TapeEvent]:
         """Diff one snapshot against the previous one; return NEW events."""
-        if not isinstance(all_players, list):
+        if not isinstance(all_players, list) or isinstance(game_time_s, bool):
             return []
         try:
             gt = float(game_time_s)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            return []
+        if not math.isfinite(gt):
+            # NaN would blind the rewind check for good; +inf would make the
+            # next real tick read as a rewind (S144-T-2049).
             return []
         new: list[TapeEvent] = []
-        if self._last_time is not None and gt < self._last_time - _NEW_GAME_REWIND_S:
-            # Clock went back: a NEW game whose predecessor was never drained
-            # (a missed game end). DISCARD the earlier game's events - they
-            # have no match_id to belong to, and draining them later would
-            # file game A's items under game B's id (verifier finding). The
-            # tape under-counts a lost game rather than mislabel it.
-            if self.events:
-                _log.info("live_item_tape: new game detected; discarding %d "
-                          "undrained events from segment %d",
-                          len(self.events), self.segment)
-            self.events = []
-            self._state = {}
-            self.segment += 1
-        self._last_time = gt
+        # Work on locals; commit only once every player diffed, so a tick
+        # that raises part-way changes nothing (S144-T-2050).
+        rewind = (self._last_time is not None
+                  and gt < self._last_time - _NEW_GAME_REWIND_S)
+        state = {} if rewind else dict(self._state)
 
         seen: dict[tuple[str, str], Any] = {}
         dup: set[tuple[str, str]] = set()
@@ -413,14 +455,28 @@ class LiveItemTape:
             if parsed is None:
                 continue
             curr, slot6, flagged = parsed
-            prev = self._state.get(key)
+            prev = state.get(key)
             if prev is None:
                 new.extend(TapeEvent(gt, key[0], key[1], EV_BASELINE, iid, n)
                            for iid, n in sorted(curr.items()))
             else:
                 new.extend(self._diff(key, gt, prev[0], curr, prev[1] | slot6,
                                       flagged))
-            self._state[key] = (curr, slot6)
+            state[key] = (curr, slot6)
+        if rewind:
+            # Clock went back: a NEW game whose predecessor was never drained
+            # (a missed game end). DISCARD the earlier game's events - they
+            # have no match_id to belong to, and draining them later would
+            # file game A's items under game B's id (verifier finding). The
+            # tape under-counts a lost game rather than mislabel it.
+            if self.events:
+                _log.info("live_item_tape: new game detected; discarding %d "
+                          "undrained events from segment %d",
+                          len(self.events), self.segment)
+            self.events = []
+            self.segment += 1
+        self._state = state
+        self._last_time = gt
         new = [replace(e, segment=self.segment) for e in new]
         self.events.extend(new)
         return new
@@ -552,7 +608,9 @@ def tick_from_snapshot(snap: object) -> int:
             or isinstance(gt, bool):
         return 0
     with _TAPE_LOCK:
-        return len(_tape().ingest(players, float(gt)))
+        # ingest() owns the time check: a non-finite or overflowing time is a
+        # no-op there (S144-T-2049).
+        return len(_tape().ingest(players, gt))
 
 
 def drain_tape() -> list[TapeEvent]:
@@ -593,7 +651,9 @@ def install_liveclient_listener() -> bool:
     try:
         from core import liveclient_cache
         liveclient_cache.add_listener(tick_from_snapshot)
-    except Exception:  # noqa: BLE001 - fail-soft like ward_producer
+    except Exception as exc:  # noqa: BLE001 - fail-soft like ward_producer
+        # Never silent: a failed install leaves the tape off (S144-T-2052).
+        _log.warning("live_item_tape: listener install failed: %r", exc)
         return False
     _LISTENER_INSTALLED = True
     return True
