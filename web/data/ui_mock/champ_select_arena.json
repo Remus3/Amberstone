@@ -1,6 +1,6 @@
 {
  "mock": true,
- "note": "Arena (CHERRY / queue 1750) variant of the champ-select mock per docs/UI_SCALE_SPEC_V2.md page #10 (2026-05-25). Arena is 6 sub-teams x 2 players = 12 players total (the post-2v2v2v2 retirement state from s234/#89; the JS render at champ_select.js:2725 uses slice(0,3) so the cell layout can accommodate up to 3 per team for future flexibility, but live Arena ships 2 per team). Operator is at cell 4 (subteam 3 MY TEAM with 1 partner). Activated by ?ui_mock=1&mode=arena + #champ-select. Arena keeps [4,7] = Flash+Heal (revive frame; per item 169 don't-redo). Augments are empty scaffolds (champ-select pre-augment; augment_intent set later).",
+ "note": "Arena (CHERRY / queue 1750) variant of the champ-select mock per docs/UI_SCALE_SPEC_V2.md page #10 (2026-05-25). Arena is 6 sub-teams x 2 players = 12 players total (the post-2v2v2v2 retirement state from s234/#89; the JS render at champ_select.js:2725 uses slice(0,3) so the cell layout can accommodate up to 3 per team for future flexibility, but live Arena ships 2 per team). Operator is at cell 4 (subteam 3 MY TEAM with 1 partner). Activated by ?ui_mock=1&mode=arena + #champ-select. Arena keeps [4,7] = Flash+Heal (revive frame; per item 169 don't-redo). Augments are empty scaffolds (champ-select pre-augment; augment_intent set later). build_variants[\"Jinx|arena\"] is the row coaches/loadout_resolver.list_variants(\"Jinx\", \"arena\") serves over the committed loadouts and DDragon 16.22.1 (map-30 ids, S144-U-589).",
  "phase": "ChampSelect",
  "champ_select": {
   "queue_id": 1750,
@@ -327,7 +327,7 @@
    {
     "key": "arena-collapsed",
     "label": "Builds for Jinx",
-    "_collapsed": true,
+    "is_default": true,
     "keystone": "Lethal Tempo",
     "primary": "Precision",
     "secondary": "Domination",
@@ -335,43 +335,115 @@
      4,
      7
     ],
+    "item_names": [
+     "Void Immolation",
+     "Statikk Shiv",
+     "Hamstringer",
+     "Kraken Slayer",
+     "Essence Reaver",
+     "Infinity Edge"
+    ],
     "item_ids": [
-     3094,
-     3153,
-     3031,
-     3036,
-     3072,
-     3026
+     "223069",
+     "223087",
+     "443069",
+     "226672",
+     "223508",
+     "223031"
     ],
     "build_paths": [
      {
-      "key": "crit",
-      "label": "Crit",
-      "_archetype": "carry",
-      "_is_primary": true,
+      "key": "arena-carry",
+      "label": "Carry",
+      "items": [
+       "Void Immolation",
+       "Statikk Shiv",
+       "Hamstringer",
+       "Kraken Slayer",
+       "Essence Reaver",
+       "Infinity Edge"
+      ],
       "item_ids": [
-       3094,
-       3153,
-       3031,
-       3036,
-       3072,
-       3026
-      ]
+       "223069",
+       "223087",
+       "443069",
+       "226672",
+       "223508",
+       "223031"
+      ],
+      "keystone": "Lethal Tempo",
+      "primary": "Precision",
+      "secondary": "Domination",
+      "summoners": [
+       4,
+       7
+      ],
+      "_archetype": "",
+      "_is_primary": true
      },
      {
-      "key": "on-hit",
-      "label": "On-Hit",
-      "_archetype": "carry",
+      "key": "auto-arena-flavor-assassin",
+      "label": "Assassin (flav)",
+      "items": [
+       "Divine Sunderer",
+       "Wooglet's Witchcap",
+       "Twilight's Edge",
+       "Sundered Sky",
+       "Galeforce",
+       "Hamstringer"
+      ],
       "item_ids": [
-       3094,
-       3115,
-       3091,
-       3153,
-       3036,
-       3072
-      ]
+       "446632",
+       "228002",
+       "447121",
+       "226610",
+       "446671",
+       "443069"
+      ],
+      "keystone": "Electrocute",
+      "primary": "Domination",
+      "secondary": "Precision",
+      "summoners": [
+       4,
+       7
+      ],
+      "_archetype": "assassin",
+      "_is_primary": false
+     },
+     {
+      "key": "auto-arena-secondary-bruiser",
+      "label": "Bruiser (sec)",
+      "items": [
+       "Void Immolation",
+       "Divine Sunderer",
+       "Heartsteel",
+       "Hamstringer",
+       "Warmog's Armor",
+       "Black Cleaver"
+      ],
+      "item_ids": [
+       "223069",
+       "446632",
+       "223084",
+       "443069",
+       "443083",
+       "223071"
+      ],
+      "keystone": "Conqueror",
+      "primary": "Precision",
+      "secondary": "Resolve",
+      "summoners": [
+       4,
+       7
+      ],
+      "_archetype": "bruiser",
+      "_is_primary": false
      }
-    ]
+    ],
+    "_collapsed": true,
+    "auto_keystone": "Lethal Tempo",
+    "auto_primary": "Precision",
+    "auto_secondary": "Sorcery"
    }
   ]
  }
