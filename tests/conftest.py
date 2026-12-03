@@ -422,7 +422,7 @@ def _disabled_hot_reload_watcher(project_root):
     `web_dashboard` - which several test modules do at collection - starts a
     daemon thread that polls every non-frozen `.py` in the repo every 2
     seconds and, on any change, writes `restart_trigger.txt`
-    (`core/hot_reload.py:176`). That file is the supervisor's reload signal -
+    (`HotReloadWatcher` in `core/hot_reload.py`, via `atomic_write_text(self.trigger, ...)`). That file is the supervisor's reload signal -
     writing it is how an operator asks for a restart - so the suite hands the
     live stack a restart request as a side effect. It fired for real during
     the 2026-09-11 baseline run: 15 bytes, credited to
@@ -612,7 +612,7 @@ def reset_idempotency_table_between_tests():
     under two seconds by running those two files in one process.
 
     Isolating here rather than per-file on purpose: the correct fixture already
-    existed in test_loop_control_idempotency.py:56 and had done since S2, which
+    existed as the autouse `clean_table` fixture of test_loop_control_idempotency.py and had done since S2, which
     is precisely why the class stayed open - a guard that one file opts into
     does not cover the file that has not been written yet."""
     try:
@@ -760,17 +760,17 @@ def redirect_prod_write_paths_to_tmp(monkeypatch, tmp_path_factory):
 # Each row below was traced to a real leak in the 2026-09-11 census, with the
 # producing line cited so a future reader can re-derive it rather than trust
 # this comment:
-#   core/coaching_timestamps.py:33  _RUNTIME_DIR  -> ops/runtime/coaching_ts_<mode>.json
+#   core/coaching_timestamps.py     _RUNTIME_DIR  -> ops/runtime/coaching_ts_<mode>.json
 #                                   (aram 9 tests, arena 9, tft 6)
-#   core/feature_policy.py:59       _DATA_DIR     -> data/tft_{coaching,live}_data.json
-#                                   via write_disabled_placeholder(:422-425)
-#   tft/placement_aggregator.py:20  _RATINGS_DIR  -> mkdir target of update_heatmap(:111)
-#   tft/placement_aggregator.py:21  _HEATMAP_FILE -> data/placement_heatmap.json (9 tests)
-#   app/_game_lifecycle.py:34       SCRIPT_DIR    -> data/tft_live_data.json +
+#   core/feature_policy.py          _DATA_DIR     -> data/tft_{coaching,live}_data.json
+#                                   via write_disabled_placeholder
+#   tft/placement_aggregator.py     _RATINGS_DIR  -> mkdir target of update_heatmap
+#   tft/placement_aggregator.py     _HEATMAP_FILE -> data/placement_heatmap.json (9 tests)
+#   app/_game_lifecycle.py          SCRIPT_DIR    -> data/tft_live_data.json +
 #                                   data/tft_coaching_data.json, reached through
-#                                   `data_dir=SCRIPT_DIR / "data"` (:112) handed to
-#                                   TftWorker, which writes both at
-#                                   core/tft_worker.py:157-158
+#                                   `data_dir=SCRIPT_DIR / "data"` handed to
+#                                   TftWorker, which writes both through
+#                                   `tft_data_file` / `live_data_file` in core/tft_worker.py
 #
 # `app/_game_lifecycle.py` is on the FROZEN list. Nothing here edits it - this
 # rebinds a module ATTRIBUTE at runtime, exactly as the existing SHADOW_PATH
@@ -851,8 +851,8 @@ def redirect_prod_path_globals_to_tmp(monkeypatch, _live_state_base):
 
     `coaches._base_coach._APP_DIR` deserves its own note, because redirecting
     it changes more than one line. Besides `data/coach_tick_trace.jsonl`
-    (:660, the measured leak) it also feeds `read_api_key(_APP_DIR)` (:362)
-    and `data/force_scan.json` (:488). The api-key read is the only one with
+    (`_trace_coach_tick`, the measured leak) it also feeds `read_api_key(_APP_DIR)`
+    (in `__init__`) and `data/force_scan.json` (the `_force_file` read). The api-key read is the only one with
     behavioural weight: under the redirect the file is absent, so the key
     falls back to `ANTHROPIC_API_KEY` and `self._client` stays None. That is
     not a new state - it is EXACTLY what every CI runner already does, since
@@ -879,9 +879,9 @@ def redirect_prod_path_globals_to_tmp(monkeypatch, _live_state_base):
 def redirect_performance_tracker_ratings_to_tmp(monkeypatch, _live_state_base):
     """`performance_tracker` takes its root as an ARGUMENT, so wrap, not patch.
 
-    `_ratings_dir(sd)` (performance_tracker.py:191) builds
+    `_ratings_dir(sd)` (performance_tracker.py) builds
     `Path(sd) / RATINGS_DIR`, and `save_tft_rating` / `save_rating` receive
-    `sd` from their caller - `app/_game_lifecycle.py:178` passes the live
+    `sd` from their caller - the `save_tft_rating(SCRIPT_DIR, ...)` call in `app/_game_lifecycle.py` passes the live
     `SCRIPT_DIR`. There is no module global to move, and rebinding
     `RATINGS_DIR` to an absolute tmp path would break the legitimate seam:
     pathlib lets an absolute right-hand operand win, so every test that
@@ -1016,11 +1016,11 @@ def redirect_spec_loaded_tool_logs_to_tmp():
 def redirect_cost_tracker_spend_dir_to_tmp(monkeypatch, tmp_path_factory):
     """S5: no test may book synthetic spend into the operator's real ledger.
 
-    `core/cost_tracker.py:120` resolves `_SPEND_DIR` to `data/spend/` at
-    import time, and `get_tracker()` (:543) memoizes ONE process-global
+    `core/cost_tracker.py` resolves `_SPEND_DIR` to `data/spend/` at
+    import time, and `get_tracker()` memoizes ONE process-global
     `CostTracker` bound to it. Every coach reaches that singleton through
-    `coaches/_base_coach.py:713 _record_coach_call` and every non-coach call
-    site through `core.cost_tracker.record_anthropic_response` (:563), so any
+    `coaches/_base_coach.py` `_record_coach_call` and every non-coach call
+    site through `core.cost_tracker.record_anthropic_response`, so any
     test that drives a real coach with a mocked Anthropic client writes real
     financial telemetry. MEASURED 2026-08-06 by instrumenting `record_call`
     over the whole `tests/` suite: 32 leaked calls per run, all 10-in / 20-out
@@ -1030,18 +1030,18 @@ def redirect_cost_tracker_spend_dir_to_tmp(monkeypatch, tmp_path_factory):
     worth $1.156408, plus a phantom `1970-01-12.json` minted by the debounce
     ceiling test patching `time.time` (which `date.today()` reads through).
     A SECOND, DISTINCT write reached the per-match sidecars rather than a
-    day-file, and its producer is UNIDENTIFIED. `core/match_db.py:177` fires
+    day-file, and its producer is UNIDENTIFIED. `MatchDB._note_match_boundary` in `core/match_db.py` fires
     `get_tracker().note_match_boundary()` on every saved match, which is the
     only route to those files, and the production ledger held two all-zero
     `by_gate` records 41 MILLISECONDS apart at 2026-08-04 22:16:28 - not two
     real matches. Ruled out, each by probe rather than by reading: no test in
     `tests/` calls `save_match` at all (the only match in
-    `test_last_match_ingest_gameid.py` is a line-5 docstring mention; the file
+    `test_last_match_ingest_gameid.py` is a module-docstring mention; the file
     does raw sqlite3 INSERTs, and an instrumented run records zero
     `note_match_boundary` calls); `test_spend_gates_cutoff.py` calls it four
-    times but always on a `CostTracker(spend_dir=tmp_path)` (:20-25); nothing
+    times but always on a `CostTracker(spend_dir=tmp_path)` (the `_tracker` helper); nothing
     under `agents/`, `scripts/`, `ops/` or `tools/` calls either function; and
-    the live RC process is excluded because `core/match_db.py:170` logs "Match
+    the live RC process is excluded because `MatchDB.save_match` in `core/match_db.py` logs "Match
     saved" at INFO on every save and `logs/2026-08-04.log` has no such line -
     at 22:16:28 it shows a 57-second heartbeat-only gap with "LCU lockfile not
     found" either side, so no game was running. That leaves an out-of-process
@@ -1338,7 +1338,7 @@ def _no_live_tft_ocr():
     fixtures build their objects, so any reader constructed in a broader-scoped
     fixture slipped straight past it. Session scope closes that window.
 
-    ``tft/tft_state_reader.py:60-68`` starts a daemon thread in
+    the `TftOcr` thread start in `tft/tft_state_reader.py` starts a daemon thread in
     ``TftStateReader.__init__`` whenever ``TftOcrReader().available`` is true,
     and that thread does REAL screen capture plus REAL HTTP to ``:8889`` every
     2 seconds, forever - nothing joins it, so it outlives the test that made
