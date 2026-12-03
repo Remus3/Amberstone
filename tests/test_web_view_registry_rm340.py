@@ -40,8 +40,8 @@ THREE DIRECTIONS ARE CHECKED, AND EACH CATCHES A DIFFERENT DEFECT:
      a view that does not exist.
 
 EXEMPTIONS ASSERT, THEY DO NOT SKIP. ``home`` has no ``section#view-home``; it
-mounts as ``div#home-overlay`` (``web/index.html:119``) and is special-cased at
-``web/js/main.js:796``. It is therefore recorded as a REDIRECTED mount, not as
+mounts as ``div#home-overlay`` (declared in ``web/index.html``) and is
+special-cased in ``applyView`` of ``web/js/main.js``. It is therefore recorded as a REDIRECTED mount, not as
 a waiver: the guard still proves ``#home-overlay`` exists, and
 ``test_mount_exceptions_are_live_and_reasoned`` fails if the redirect ever
 becomes unnecessary. An exemption that asserts nothing is how this class comes
@@ -78,7 +78,8 @@ MOUNT_ID_TEMPLATE = "view-{view_id}"
 # ------------------------------------------------------------------ exemptions
 # A REDIRECTED mount, not a waiver. The guard still resolves the id against the
 # DOM - it just resolves it somewhere other than section#view-<id>. Every entry
-# carries the file:line that makes the redirect real, and
+# names, by symbol, the code that makes the redirect real (the *_EVIDENCE table
+# below pins each name against its file), and
 # test_mount_exceptions_are_live_and_reasoned fails if the default mount ever
 # appears (which would make the entry obsolete) or if the redirect target is
 # missing (which would make it a lie).
@@ -86,8 +87,8 @@ MOUNT_EXCEPTIONS: dict[str, tuple[str, str]] = {
     "home": (
         "home-overlay",
         "home does not mount as section#view-home. It mounts as the "
-        "full-bleed div#home-overlay declared at web/index.html:119, and "
-        'web/js/main.js:796 special-cases `if (viewId === "home")` inside '
+        "full-bleed div#home-overlay declared in web/index.html, and "
+        'web/js/main.js special-cases `if (viewId === "home")` inside '
         "applyView to re-fetch and repaint that overlay on activation. The "
         "overlay predates the section-per-view layout. This entry redirects "
         "the resolution; it does not skip it - #home-overlay is still asserted "
@@ -102,8 +103,9 @@ MOUNT_EXCEPTIONS: dict[str, tuple[str, str]] = {
 MENU_SENTINELS: dict[str, str] = {
     "auto": (
         "Not a view. It is the `(R) Auto (clear manual)` control at "
-        'web/index.html:73, consumed by the dedicated `if (v === "auto")` '
-        "branch at web/js/main.js:926, which clears the rc-view-manual sticky "
+        'data-view="auto" button of web/index.html, consumed by the dedicated '
+        '`if (v === "auto")` branch of the .view-menu-item click handler in '
+        "web/js/main.js, which clears the rc-view-manual sticky "
         "and empties location.hash so the auto-derive router takes over. It "
         "must never resolve to a view id."
     ),
@@ -151,12 +153,52 @@ def _html_ids(root: Path) -> dict[str, str]:
         )
     return found
 
+# The code each exemption points at, by symbol: (file, text that must be in it).
+# A reason names a file and a symbol, never a line number (a line cite drifts
+# with every edit above it); this table is what proves the named code is still
+# there, so the reason cannot go stale unnoticed.
+MAIN_JS = Path("web/js/main.js")
+MOUNT_EXCEPTION_EVIDENCE: dict[str, tuple[tuple[Path, str], ...]] = {
+    "home": (
+        (INDEX_HTML, 'id="home-overlay"'),
+        (MAIN_JS, 'if (viewId === "home")'),
+    ),
+}
+MENU_SENTINEL_EVIDENCE: dict[str, tuple[tuple[Path, str], ...]] = {
+    "auto": (
+        (INDEX_HTML, 'data-view="auto"'),
+        (MAIN_JS, 'if (v === "auto")'),
+    ),
+}
+# A name, a colon and a line number - what a reason must not carry.
+_POSITION_CITE = re.compile(r"\.(?:js|mjs|html|py|css):\d+")
+
+
+def _assert_reason_names_live_code(
+    key: str, reason: str, evidence: tuple[tuple[Path, str], ...], table: str
+) -> None:
+    """The reason names each evidence file, carries no line cite, and every
+    evidence text is still in its file."""
+    assert evidence, f"{table} has no evidence row for {key!r}"
+    assert not _POSITION_CITE.search(reason), (
+        f"{table} reason for {key!r} cites a line position; name the symbol"
+    )
+    for path, needle in evidence:
+        assert path.as_posix() in reason, (
+            f"{table} reason for {key!r} does not name {path.as_posix()}. An "
+            "exemption has to point at the evidence that makes it deliberate."
+        )
+        assert needle in _read(ROOT, path), (
+            f"{table} evidence for {key!r}: {needle!r} is gone from "
+            f"{path.as_posix()} - the exemption no longer matches the code"
+        )
+
 
 def _menu_views(root: Path) -> dict[str, str]:
     """{data-view value: site} for every .view-menu-item button in the page.
 
     Scoped to the BUTTON TAG, not the line, so attribute order cannot change
-    the answer - and so `<body data-view="home">` at web/index.html:36, which
+    the answer - and so `<body data-view="home">` in web/index.html, which
     is the cold-load pre-stamp rather than a menu item, is never counted.
     """
     text = _read(root, INDEX_HTML)
@@ -212,9 +254,8 @@ def test_every_view_id_has_a_real_mount():
     """A registered view with no mount is a reachable blank dashboard.
 
     RM-340: `dev` was exactly this. applyView accepts any id in VIEW_IDS
-    (web/js/main.js:776), _viewFromHash accepts it from the URL
-    (web/js/main.js:611) and _viewFromStorage replays it from localStorage
-    (web/js/main.js:614), so a mountless id is navigable and silent.
+    (web/js/main.js), _viewFromHash accepts it from the URL
+    and _viewFromStorage replays it from localStorage (both web/js/main.js), so a mountless id is navigable and silent.
     """
     mountless = _mountless(ROOT)
     report = "\n".join(
@@ -228,7 +269,7 @@ def test_every_view_id_has_a_real_mount():
         "source: add the mount, drop the id from VIEW_IDS (and its "
         "VIEW_LABELS entry), or - if the view genuinely mounts somewhere other "
         "than section#view-<id> - add it to MOUNT_EXCEPTIONS above WITH the "
-        "file:line that makes the redirect real.\n" + report
+        "symbol that makes the redirect real.\n" + report
     )
 
 
@@ -259,9 +300,11 @@ def test_mount_exceptions_are_live_and_reasoned():
             f"MOUNT_EXCEPTIONS carries {view_id!r} but #{default} now exists "
             f"at {html_ids.get(default)} - the redirect is obsolete, delete it"
         )
-        assert re.search(r"\.(?:js|mjs|html):\d+", reason), (
-            f"MOUNT_EXCEPTIONS reason for {view_id!r} cites no file:line. An "
-            "exemption has to point at the evidence that makes it deliberate."
+        _assert_reason_names_live_code(
+            view_id,
+            reason,
+            MOUNT_EXCEPTION_EVIDENCE.get(view_id, ()),
+            "MOUNT_EXCEPTIONS",
         )
         assert len(reason) > 80, (
             f"MOUNT_EXCEPTIONS reason for {view_id!r} is too thin to audit"
@@ -304,7 +347,7 @@ def test_no_view_id_is_registered_twice():
 def test_every_menu_item_points_at_a_known_view():
     """The mirror defect of direction 1: a button that goes nowhere.
 
-    The .view-menu-item click handler (web/js/main.js:922) reads
+    The .view-menu-item click handler (web/js/main.js) reads
     btn.dataset.view and hands it straight to location.hash, where
     _viewFromHash rejects anything outside VIEW_IDS and applyView falls back to
     home. A menu item naming a nonexistent view is therefore a control that
@@ -318,7 +361,7 @@ def test_every_menu_item_points_at_a_known_view():
         f"{len(unknown)} menu item(s) carry a data-view that is not in "
         "VIEW_IDS. Fix at the source: correct the attribute, register the "
         "view, or - if the value is a control sentinel rather than a view - "
-        "add it to MENU_SENTINELS above WITH the file:line that consumes "
+        "add it to MENU_SENTINELS above WITH the symbol that consumes "
         "it.\n" + report
     )
 
@@ -341,8 +384,11 @@ def test_menu_sentinels_are_live_and_reasoned():
             f"MENU_SENTINELS carries {value!r} but it is now a real view id - "
             "the exemption hides it from the menu guard, delete it"
         )
-        assert re.search(r"\.(?:js|mjs|html):\d+", reason), (
-            f"MENU_SENTINELS reason for {value!r} cites no file:line"
+        _assert_reason_names_live_code(
+            value,
+            reason,
+            MENU_SENTINEL_EVIDENCE.get(value, ()),
+            "MENU_SENTINELS",
         )
         assert len(reason) > 80, (
             f"MENU_SENTINELS reason for {value!r} is too thin to audit"
@@ -487,7 +533,7 @@ def test_parsed_registry_is_populated():
 
 
 def test_body_pre_stamp_is_not_read_as_a_menu_item():
-    """web/index.html:36 is `<body data-view="home">`, the s209 cold-load
+    """The `<body data-view="home">` tag of web/index.html is the s209 cold-load
     pre-stamp. A line-scoped scanner would count it as a menu item; the
     tag-scoped one must not, or the menu census is wrong by one."""
     text = _read(ROOT, INDEX_HTML)
