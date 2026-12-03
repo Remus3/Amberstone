@@ -11,20 +11,21 @@ normal, queue 1090, placement 1 at 100 HP):
       measured passively in Lobby the same day (the EOG route 404s there).
 
 Shape traps pinned here (QA_REPORT.md section 4 and LCU_TFT_INVENTORY.md
-section 2, both gitignored under ops/runtime/tft_qa/), cited by fixture line:
+section 2, both gitignored under ops/runtime/tft_qa/), cited by fixture key
+(never by fixture line: a re-sanitised fixture shifts every line):
 
-  - EOG placement is `ffaStanding` (eog :298 localPlayer, :609 players[0]);
-    there is no `placement` key. History: `placement` (hist :30).
-  - EOG `setCoreName` is "" on localPlayer (eog :313) but "TFTSet18" on the
-    players[] entry whose isLocalPlayer is true (eog :613, :624).
+  - EOG placement is `ffaStanding` (on localPlayer and on players[0]);
+    there is no `placement` key. History: `placement` on the participant.
+  - EOG `setCoreName` is "" on localPlayer but "TFTSet18" on the
+    players[] entry whose isLocalPlayer is true.
   - EOG `items[].id` is 0 for every item: items are keyed by `nameId`.
-  - EOG `health` is HP for the local player only (eog :299 = 100); the other
-    players read 247 / 247 / 238 / 239 / 253 / 0 / 252 (eog :851 .. :2108).
-  - `augments` is [] for all eight EOG players (eog :12, :323 ...) and the
+  - EOG `health` is HP for the local player only (localPlayer.health = 100);
+    the other players read 247 / 247 / 238 / 239 / 253 / 0 / 252.
+  - `augments` is [] for all eight EOG players (localPlayer and each players[] entry) and the
     history participant has no `augments` key at all.
   - non-local players carry riot ids in both documents (placeholders
-    `playerN` / `TAG` here); history zeroes non-local puuids (hist :248) and
-    keeps the local one (hist :32). Nothing identifying may be stored.
+    `playerN` / `TAG` here); history zeroes non-local puuids (all-zero
+    `puuid`) and keeps the local one. Nothing identifying may be stored.
   - EOG unit `traits[]` omit emblem-granted traits. The QA HUD read at 6-1
     (QA_REPORT.md section 5) was Flora Fatalis 2, Spellweaver 3, Blossom 3,
     Lunar 2, Juggernaut 2, Vanguard 2, Bounty Seeker 1, Emerald Aspect 1 -
@@ -46,7 +47,7 @@ from tft import tft_placement as tp
 FIX = Path(__file__).resolve().parent / "fixtures"
 EOG_FIXTURE = FIX / "tft_eog_stats_set18.json"
 HIST_FIXTURE = FIX / "tft_match_history_set18.json"
-LOCAL_PUUID = "11111111-1111-1111-1111-111111111111"   # hist :32 placeholder
+LOCAL_PUUID = "11111111-1111-1111-1111-111111111111"   # history participant `puuid`
 
 # The QA HUD active-trait read at 6-1 (QA_REPORT.md section 5).
 HUD_ACTIVE = {"Flora Fatalis": 2, "Bounty Seeker": 1, "Emerald Aspect": 1,
@@ -132,11 +133,11 @@ def test_eog_header():
     rec = tp.parse_eog(_eog(), now=1_800_000_000.0)
     assert rec["schema"] == tp.SCHEMA_VERSION
     assert rec["source"] == tp.SOURCE_EOG
-    assert rec["game_id"] == 1000000001          # eog :8
-    assert rec["game_length_s"] == 2097          # eog :9
-    assert rec["queue_id"] == 1090               # eog :2127
+    assert rec["game_id"] == 1000000001          # eog `gameId`
+    assert rec["game_length_s"] == 2097          # eog `gameLength`
+    assert rec["queue_id"] == 1090               # eog `queueId`
     assert rec["queue_type"] == "NORMAL_TFT"
-    assert rec["is_ranked"] is False             # eog :10
+    assert rec["is_ranked"] is False             # eog `isRanked`
     assert rec["captured_at_unix"] == 1_800_000_000.0
     assert len(rec["captured_at"]) == 19         # "YYYY-MM-DD HH:MM:SS"
     assert rec["ended_at"] is None               # EOG carries no clock
@@ -144,14 +145,14 @@ def test_eog_header():
 
 def test_eog_set_core_name_from_the_local_players_entry():
     d = _eog()
-    assert d["localPlayer"]["setCoreName"] == ""  # the trap (eog :313)
-    assert tp.parse_eog(d)["set_core_name"] == "TFTSet18"   # eog :624
+    assert d["localPlayer"]["setCoreName"] == ""  # the trap
+    assert tp.parse_eog(d)["set_core_name"] == "TFTSet18"   # the isLocalPlayer entry
 
 
 def test_eog_local_placement_and_hp():
     rec = tp.parse_eog(_eog())
-    assert rec["local_placement"] == 1            # eog :298 / :609
-    assert rec["local_hp"] == 100                 # eog :299
+    assert rec["local_placement"] == 1            # eog `ffaStanding`
+    assert rec["local_hp"] == 100                 # localPlayer `health`
     assert rec["lobby_size"] == 8
 
 
@@ -230,18 +231,19 @@ def test_history_header_and_local_player():
     assert len(recs) == 1
     rec = recs[0]
     assert rec["source"] == tp.SOURCE_HISTORY
-    assert rec["game_id"] == 1000000001           # hist :11
-    assert rec["game_length_s"] == 2097           # hist :12
-    assert rec["queue_id"] == 1090                # hist :1367
-    assert rec["set_core_name"] == "TFTSet18"     # hist :1369
+    assert rec["game_id"] == 1000000001           # history `game_id`
+    assert rec["game_length_s"] == 2097           # history `game_length`
+    assert rec["queue_id"] == 1090                # history `queue_id`
+    assert rec["set_core_name"] == "TFTSet18"     # history `tft_set_core_name`
     assert rec["set_number"] == 18
-    assert rec["ended_at_unix"] == 1700002099.924  # hist :10 game_datetime ms
+    assert rec["ended_at_unix"] == 1700002099.924  # history `game_datetime` ms
     assert rec["local_placement"] == 1
     assert rec["local_hp"] is None
     me = rec["players"][0]
     assert me["is_local"] is True
-    assert (me["level"], me["gold_left"], me["last_round"]) == (9, 32, 33)  # hist :24-26
-    assert me["time_eliminated_s"] == 2096        # hist :35
+    # history participant keys `level`, `gold_left`, `last_round`
+    assert (me["level"], me["gold_left"], me["last_round"]) == (9, 32, 33)
+    assert me["time_eliminated_s"] == 2096        # history `time_eliminated`
     assert [p["level"] for p in rec["players"]] == [9, 6, 6, 6, 6, 6, 6, 5]
     assert [p["last_round"] for p in rec["players"]] == [33, 33, 33, 31, 30, 27, 24, 21]
 
