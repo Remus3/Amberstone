@@ -3775,6 +3775,24 @@ survivability flips below cannot roll otherwise.
   3500 / 99999), so quote the champion with the count. "No ARAM mega-item" still holds for the SHOP
   pool. The row stays CLOSED-STALE-PREMISE with NO LIVE RESIDUAL. Idle: `/api/state` `mode_key`
   `client`, `liveclient` `{}`, `:2999` curl status `000` at 2026-11-09 22:21 local; no game.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 247, S144-G-175, read at `28b753c86`;
+  NOT a tick).** The cycle-141 block above says "DS snapshot `16.22.1`"; DS has since moved to
+  `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The verdict, the replacement control and the sweep HOLD. (1) RE-MEASURED in-process (compute half
+  only), same call shape (`"Malphite"`, L13, `current_item_ids=[]`, `only_item_ids=[<id>]`, top_n 200):
+  the 223069 and 226668 records are parsed-dict equal across `16.22.1` and `16.23.1` `items.json`
+  (6000g, `purchasable: True`; 223069 maps `12` + `30`, 226668 maps `12` only); both return **0 rows**
+  in ARAM, ARENA and SR on `rank_items_by_hybrid` AND `rank_items_by_ehp`. (2) REPLACEMENT CONTROL
+  reproduces: with `rank._ARAM_EXCLUDED_ITEM_IDS` and `rank._ARENA_EXCLUDED_ITEM_IDS` emptied
+  in-process, 223069 returns **1 row** in ARAM and ARENA on both scorers (0 in SR), 226668 **1 row** in
+  ARAM only (0 in ARENA and SR, maps `30` False). The sets still hold `{223069, 226668}` and `{223069}`.
+  (3) CEILING SWEEP unchanged, `rank_items_by_hybrid` ARAM L13 depth `[]` `cost_ceiling=` 1000 / 2500 /
+  3500 / 99999 / None: Malphite 15 / 34 / 121 / 121 / 121, Lux 15 / 34 / 122 / 122 / 122; the Malphite
+  pool still tops out at 3500g (3089 / 3031). (4) CITES moved by line only: `_ARAM_EXCLUDED_ITEM_IDS`
+  `rank.py:267` -> `:268` (entries `:269-270`), gate `:811` -> `:812`; `_ARENA_EXCLUDED_ITEM_IDS`
+  `:278` -> `:279`, gate `:814` -> `:815`; both guard files still under `agents/daemon_slayer/tests/`.
+  Still CLOSED-STALE-PREMISE, NO LIVE RESIDUAL. Idle: `:8888` and `:2999` curl status `000` at
+  2026-12-03T06:03-06:00; no game.
 - **G3-09** (was C9) T1-F3 enemy-pen-aware effective-resist EHP flip (opt-in
   `enemy_lethality`/`enemy_*_pen` on compute_ehp) - **RE-FILE source: GATE 3; destination: headless
   CODE task.** SETTLED HEADLESS: (1) the row's blocker was binary - "bots do not build pen items" - and
@@ -3811,6 +3829,25 @@ survivability flips below cannot roll otherwise.
   -- BACKLOG.md`: last change `03ac01b4a`, "mdclean C3"); the shipped seam is LEDGER item 371.
   Still NO LIVE RESIDUAL until `/ehp` (or an RC caller) passes the pen kwargs. Idle: `/api/state`
   `mode_key` `client`, `liveclient` empty, LCU phase None at 2026-11-09 23:20 local; no game.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 247, S144-G-176, read at `28b753c86`;
+  NOT a tick).** The cycle-142 block above says "DS snapshot `16.22.1`"; DS has since moved to
+  `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The verdict HOLDS. (1) STILL UNREACHABLE: `git grep enemy_lethality` outside docs hits only
+  `agents/daemon_slayer/ehp.py`, three DS test files (`test_ehp_enemy_pen.py`,
+  `test_ehp_gold_efficiency_t1f4.py`, `test_ehp_invariants_rm176.py`) and `tests/test_ds_parity_map.py:90`,
+  whose `/ehp` `_UNREACHABLE_OK` entry still lists `enemy_lethality`, `enemy_armor_pen_pct`,
+  `enemy_magic_pen_flat`, `enemy_magic_pen_pct` and `enemy_shred_pct`; zero hits in
+  `agents/daemon_slayer/server.py`, `core/daemon_slayer_client.py` or `coaches/`. (2) SHAPE
+  RE-MEASURED in-process (compute half only), same call shape `compute_ehp(snap, "Aatrox", level=L)`
+  vs the same plus `enemy_lethality=20.0, enemy_armor_pen_pct=0.35`: byte-identical to the cycle-142
+  numbers - L11 physical 2972.6 -> 2179.7 (-26.7%), magical 2475.3 -> 2475.3 (+0.0%), blended
+  2724.0 -> 2327.5 (-14.6%); L18 physical 5683.2 -> 4082.3 (-28.2%), magical 4318.1 -> 4318.1
+  (+0.0%), blended 5000.7 -> 4200.2 (-16.0%). (3) CITES: the eight `ehp.py` hits moved by line only
+  (`:1407` -> `:1416`, `:1667` -> `:1676`, `:2311` -> `:2323`, `:2725` -> `:2738`, `:2729` -> `:2742`,
+  `:2835` -> `:2848`, `:2898` -> `:2911`, `:2910` -> `:2923`); `situational.py` `enemy_pen` `:139`,
+  `:535-543` and `:477` are unchanged; BACKLOG.md still has no `T1-F3`. Still NO LIVE RESIDUAL until
+  `/ehp` (or an RC caller) passes the pen kwargs. Idle: `:8888` and `:2999` curl status `000` at
+  2026-12-03T06:03-06:00; no game.
 - **G3-10** (was C10) R41 `assume_ally_detonation` (Leona P Sunlight) - **PARTIAL 2026-07-18.**
   SETTLED HEADLESS: the math is byte-exact and the scope is tiny. The override entry reproduces
   byte-for-byte - `AllyDetonationEntry(source_key='P', kind='FLAT_MAGIC', flat_lo=32.0, flat_hi=151.0,
