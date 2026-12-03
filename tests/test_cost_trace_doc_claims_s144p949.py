@@ -84,11 +84,12 @@ def test_the_header_prices_are_the_model_pricing_table():
         assert want in head, f"the header does not carry {want!r} for {key}"
     dflt = ct.DEFAULT_PRICING
     assert f"`DEFAULT_PRICING` {_fmt(dflt['input'])} / {_fmt(dflt['output'])}" in head
-    # The cache multipliers the header states: write x1.25 everywhere, read x0.10 except opus-5-5 x0.05.
+    # The cache multipliers the header states: write x1.25 everywhere, read x0.10 except sonnet-5-5 and opus-5-5 x0.05 (RM-2056).
     assert {p["cache_write_mult"] for p in ct.MODEL_PRICING.values()} == {1.25}
     reads = {k: p["cache_read_mult"] for k, p in ct.MODEL_PRICING.items()}
-    assert reads.pop("claude-opus-5-5") == 0.05 and set(reads.values()) == {0.10}
-    assert "cache write x1.25, cache read x0.10 except opus-5-5 x0.05" in head
+    assert reads.pop("claude-opus-5-5") == 0.05 and reads.pop("claude-sonnet-5-5") == 0.05
+    assert set(reads.values()) == {0.10}
+    assert "cache write x1.25, cache read x0.10 except sonnet-5-5 and opus-5-5 x0.05" in head
     assert "opus 15.0 / 75.0" not in head.split("This header read")[0]
 
 

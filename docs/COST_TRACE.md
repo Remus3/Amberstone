@@ -8,7 +8,7 @@ output_tokens, cache_read, cache_write, purpose)` -> atomic `data/spend/YYYY-MM-
 `_refresh_spend_gauges`, `dashboard/routes_coach.py` `_serve_cost` and
 `dashboard/routes_state.py` (the health rollup's `cost.today_usd`). Local pricing
 table is `core/cost_tracker.py` `MODEL_PRICING` (USD / 1M tok in / out; cache write
-x1.25, cache read x0.10 except opus-5-5 x0.05): haiku-4-5 1.00 / 5.00; sonnet-5-5
+x1.25, cache read x0.10 except sonnet-5-5 and opus-5-5 x0.05): haiku-4-5 1.00 / 5.00; sonnet-5-5
 2.00 / 10.00 (sonnet-4-6 3.00 / 15.00 kept for old ledger lines); opus-5-5 4.00 / 20.00
 (opus-4-7 5.00 / 25.00 kept likewise); an unknown model prices at `DEFAULT_PRICING`
 3.00 / 15.00. This header read "sonnet 3.00 / 15.0; opus 15.0 / 75.0" until 2026-11-14;
