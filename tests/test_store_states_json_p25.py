@@ -6,16 +6,16 @@ asserted to round-trip (write, re-read, the key lands) starting from every
 state. States are declared once per store via tests/_store_states.py; every
 file lives under tmp_path.
 
-Symbols used (file:line at time of writing):
-  core/polled_json.py:113 atomic_write_json, :148 read_json_dict,
-  core/cost_tracker.py:121 _COACH_CFG, :126 _RC_CFG, :183 _today_str,
-    :187 _empty_ledger, :201 _read_config, :209 CostTracker, :241 record_call,
-    :311 daily_spend, :336 allow_call, :342 banner_state, :423 coach_disabled,
-    :427 set_coach_disabled, :452 note_match_boundary, :514 recent_match_avg
-  core/augment_external_source.py:53 _DS_DATA_DIR, :115 has_data, :119 count,
-    :150 _current_patch, :219 _http_get, :262 _http_get_json, :270 _normalize,
-    :343 refresh_cache, :408 _load_degraded, :523 count (meta), :555 _build_meta,
-    :639 _load_degraded_meta, :657 refresh_meta_cache, :754 reset_cache
+Symbols used (named by symbol; a line number rots, the name does not):
+  core/polled_json.py: atomic_write_json, read_json_dict
+  core/cost_tracker.py: _COACH_CFG, _RC_CFG, _today_str, _empty_ledger,
+    _read_config, CostTracker, record_call, daily_spend, allow_call,
+    banner_state, coach_disabled, set_coach_disabled, note_match_boundary,
+    recent_match_avg
+  core/augment_external_source.py: _DS_DATA_DIR, has_data, count,
+    _current_patch, _http_get, _http_get_json, _normalize, refresh_cache,
+    _load_degraded, count (meta), _build_meta, _load_degraded_meta,
+    refresh_meta_cache, reset_cache
 """
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ POLLED = json_store("polled_json", "runtime/state.json",
 _DEFAULT = {"mode": "client", "log": []}
 
 # What read_json_dict returns per state. EMPTY is a VALID dict, so it comes
-# back verbatim - the default is for missing/corrupt files only (:148 doc).
+# back verbatim - the default is for missing/corrupt files only (the read_json_dict docstring).
 _POLLED_READ = {
     ABSENT: _DEFAULT,
     EMPTY: {},

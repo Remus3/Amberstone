@@ -7,16 +7,16 @@ For each reader the READ result is asserted per state, and a WRITE is asserted
 to round-trip (write, re-read, the row lands) from every state. States are
 declared once per store via tests/_store_states.py; every file is in tmp_path.
 
-Symbols used (file:line at time of writing):
-  core/match_db.py:84 _SCHEMA, :134 MatchDB, :204 save_match, :280 get_recent,
-    :340 get_tft_streak, :360 get_mode_stats, :379 close
-  core/augment_recommender.py:138 _scan_own_history_checked, :220 _lcu_row_count,
-    :248 load_own_history (OwnHistory.n_matches :82, .games :76), :394 reset_cache
-  core/draft_elo_db.py:55 _resolve_db_path (RC_REWIND_DB), :68 open_ro,
-    :91 solo_winrate, :122 pair_winrate
-  core/patch_impact.py:41 _REWIND_DB, :54 _open_ro, :113 _played_champions,
-    :202 compute_patch_impact, :313 _empty
-  scripts/rewind_scraper.py:104 SCHEMA (the production rewind_history.db DDL)
+Symbols used (named by symbol; a line number rots, the name does not):
+  core/match_db.py: _SCHEMA, MatchDB, save_match, get_recent, get_tft_streak,
+    get_mode_stats, close
+  core/augment_recommender.py: _scan_own_history_checked, load_own_history
+    (OwnHistory.n_matches and .games), reset_cache
+  core/draft_elo_db.py: _resolve_db_path (RC_REWIND_DB), open_ro,
+    solo_winrate, pair_winrate
+  core/patch_impact.py: _REWIND_DB, _open_ro, _played_champions,
+    compute_patch_impact, _empty
+  scripts/rewind_scraper.py: SCHEMA (the production rewind_history.db DDL)
 """
 from __future__ import annotations
 
