@@ -18,13 +18,13 @@ and re-fired inside one process.
 TWO LIMITS THIS CONTROL DOES NOT AND CANNOT CLAIM AWAY
 ------------------------------------------------------
 1. SUBPROCESSES ARE INVISIBLE. The tracer wraps four names in ONE interpreter
-   (`tools/live_write_tracer.py:60-66`). A test that shells out - subprocess,
+   (the STATED LIMIT section of the `tools/live_write_tracer.py` module docstring). A test that shells out - subprocess,
    os.system, a spawned supervisor, an AHK or PowerShell call - can write
    anywhere in the live tree and neither the tracer nor this control will see
    it. Green here means "the in-process routes fire", never "nothing wrote".
 2. A CONTROL PROVES THE ROUTES FIRE, NEVER THAT THE WATCH SET IS COMPLETE.
    Every positive arm below plants into a path this control itself chose to be
-   inside `_WATCH_SUBTREES` (`tools/live_write_tracer.py:111`). Nothing here
+   inside `_WATCH_SUBTREES` (a tuple in `tools/live_write_tracer.py`). Nothing here
    tests whether that watch set names every subtree holding operator state, and
    a path the watch set omits is invisible to the instrument AND to this test.
 
@@ -42,7 +42,7 @@ removes its own tree in a `finally`.
 WHY NOT A pytest tmp_path
 -------------------------
 `key_for` excludes the system temp dir and any path carrying the `pytest-of-`
-segment (`tools/live_write_tracer.py:172-177`), on purpose. A specimen planted
+segment (`_Tracer.key_for` in `tools/live_write_tracer.py`), on purpose. A specimen planted
 in `tmp_path` would be discarded by the instrument for reasons that have
 nothing to do with whether the routes fire, and the control would read as a
 false negative - the exact failure a sibling repo's first run hit on Windows
@@ -74,7 +74,7 @@ _NODEID_PATHLIB = "selftest::pathlib_io_open_route"
 _NODEID_NEGATIVE = "selftest::negative_control"
 
 # ASCII, and deliberately NEWLINE-FREE. A text handle is measured in CHARACTERS
-# (`tools/live_write_tracer.py:40-49`) while the rename path is measured in
+# (the `wrote_units` paragraph of the `tools/live_write_tracer.py` module docstring) while the rename path is measured in
 # on-disk BYTES, and on Windows a text handle turns each "\n" into CRLF. With no
 # newline in the payload the two units coincide, so every assertion below can be
 # an exact equality instead of a lower bound.
@@ -94,7 +94,7 @@ class _StubConfig:
     """Stand-in for a pytest Config - the tracer reads exactly one option.
 
     `pytest_configure` consults `numprocesses` through `_is_xdist_controller`
-    (`tools/live_write_tracer.py:410-418`) and touches nothing else on config;
+    (`_is_xdist_controller` in `tools/live_write_tracer.py`) and touches nothing else on config;
     `pytest_unconfigure` ignores it entirely.
     """
 
@@ -148,7 +148,7 @@ def _plant_and_report(base, monkeypatch):
     monkeypatch.setenv("RC_TRACER_ROOT", str(root))
     monkeypatch.setenv("RC_TRACER_REPORT", str(report_path))
     # Without this the report path is suffixed per worker
-    # (`tools/live_write_tracer.py:486-490`) and this control would read a file
+    # (the `worker` suffix in `pytest_configure` of `tools/live_write_tracer.py`) and this control would read a file
     # that was never written, which presents as a clean zero.
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
 
@@ -188,7 +188,7 @@ def _plant_and_report(base, monkeypatch):
         os.replace(atomic_tmp, atomic_dst)
 
         # POSITIVE arm 3 - pathlib, which reaches io.open rather than
-        # builtins.open (`tools/live_write_tracer.py:504-510`).
+        # builtins.open (the `io.open = traced_open` patch in `pytest_configure` of `tools/live_write_tracer.py`).
         tracer.nodeid = _NODEID_PATHLIB
         pathlib_path.write_text(_PATHLIB_PAYLOAD, encoding="ascii")
 
@@ -203,7 +203,7 @@ def _plant_and_report(base, monkeypatch):
         evidence["atomic_tmp_consumed"] = not atomic_tmp.exists()
 
         # SCRUB before the report is built. The report is assembled from
-        # in-memory state (`tools/live_write_tracer.py:351-377`), so removing
+        # in-memory state (`_build_report` in `tools/live_write_tracer.py`), so removing
         # the specimens first costs nothing - and skipping it would leave a
         # manufactured finding in every tree this control ever runs in.
         shutil.rmtree(root)
@@ -262,7 +262,7 @@ def test_open_append_route_fires(control):
     assert report["wrote_units"].get(_APPEND_KEY) == len(_APPEND_PAYLOAD)
     assert report["written_by"].get(_APPEND_KEY) == [_NODEID_APPEND]
     # Data reached the path, so it must NOT be filed as an empty open
-    # (`tools/live_write_tracer.py:353-360`).
+    # (the `opened_only` loop of `_build_report` in `tools/live_write_tracer.py`).
     assert _APPEND_KEY not in report["opened_for_write_only"]
 
 
@@ -282,7 +282,7 @@ def test_os_replace_route_fires_and_tmp_is_reported_separately(control):
 def test_pathlib_route_is_covered_by_the_io_open_patch(control):
     """The pathlib route reaches io.open, a separate binding from builtins.open.
 
-    Deleting `io.open = traced_open` at `tools/live_write_tracer.py:510` reds
+    Deleting `io.open = traced_open` in `pytest_configure` of `tools/live_write_tracer.py` reds
     exactly this arm - that mutation is what promotes the patch's presence from
     an assumption to a measurement.
     """
