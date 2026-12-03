@@ -29,6 +29,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from core import riot_api as RA  # noqa: E402
 from dashboard import routes_team_context as RTC  # noqa: E402
+from tests._timing_budget import fleet_test_guard  # noqa: E402
 
 _FANOUT_NAME = "rc-team-context-fanout"
 _WAIT_S = 5.0
@@ -82,7 +83,7 @@ class FanoutStartRaceTest(unittest.TestCase):
                 daemon=True,
             )
             first.start()
-            self.assertTrue(in_first_start.wait(_WAIT_S),
+            self.assertTrue(in_first_start.wait(fleet_test_guard.budget(_WAIT_S)),
                             "first dispatch never reached start()")
             second = threading.Thread(
                 target=second_dispatch, name="s144r32a1-second", daemon=True,
@@ -93,13 +94,13 @@ class FanoutStartRaceTest(unittest.TestCase):
             # it a bounded window, then let the first start go.
             second_done.wait(0.5)
             start_gate.set()
-            first.join(_WAIT_S)
-            second.join(_WAIT_S)
+            first.join(fleet_test_guard.budget(_WAIT_S))
+            second.join(fleet_test_guard.budget(_WAIT_S))
             self.assertFalse(first.is_alive())
             self.assertFalse(second.is_alive())
             worker_release.set()
             for t in fanout_threads:
-                t.join(_WAIT_S)
+                t.join(fleet_test_guard.budget(_WAIT_S))
                 self.assertFalse(t.is_alive())
         return calls, fanout_threads
 

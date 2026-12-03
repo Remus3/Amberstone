@@ -56,6 +56,7 @@ from pathlib import Path
 
 from agents.daemon_slayer import server
 from core import log_retention, log_rotation
+from tests._timing_budget import fleet_test_guard
 
 _ROOT = Path(__file__).resolve().parent.parent
 _DOC = _ROOT / "docs" / "OPERATIONS.md"
@@ -1282,9 +1283,9 @@ def _assert_row_policy(policies: list[dict], log_dir: Path) -> None:
 def test_reaper_sweeps_run_the_row_policy_hourly_on_both_paths(
     tmp_path: Path, monkeypatch
 ) -> None:
-    import asyncio
     import threading
 
+    from tests._asyncio_isolation import run_coro_capturing_thread
     from tests._module_view import bind_module_view
 
     sweeps: list[tuple[int, dict]] = []
@@ -1304,7 +1305,7 @@ def test_reaper_sweeps_run_the_row_policy_hourly_on_both_paths(
     log_retention.start(str(tmp_path))
     worker = log_retention._thread
     assert worker is not None, "start() spawned no sweep thread"
-    worker.join(_JOIN_S)
+    worker.join(fleet_test_guard.budget(_JOIN_S))
     assert not worker.is_alive(), "the sweep thread did not end after one wait"
     _assert_row_policy([p for t, p in sweeps if t == worker.ident], tmp_path)
     assert [w for t, w in stop.waits if t == worker.ident] == [3600]
@@ -1327,8 +1328,11 @@ def test_reaper_sweeps_run_the_row_policy_hourly_on_both_paths(
     monkeypatch.setattr(log_retention, "_use_app_loop", lambda: _Sched())
     log_retention.start(tmp_path)
     assert len(spawned) == 1, "start() did not hand the AppLoop one sweep coroutine"
-    here = threading.get_ident()
-    asyncio.run(spawned[0])
+    # A fresh loop on its own thread (tests/_asyncio_isolation.py): a bare
+    # asyncio.run() fails in any worker a snapshot_panels test ran in first.
+    ran: dict = {}
+    run_coro_capturing_thread(spawned[0], ran)
+    here = ran["loop_thread"]
     _assert_row_policy([p for t, p in sweeps if t == here], tmp_path)
     assert [d for t, d in sleeps if t == here] == [3600]
 

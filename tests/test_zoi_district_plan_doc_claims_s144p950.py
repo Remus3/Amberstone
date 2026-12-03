@@ -2,13 +2,13 @@
 
 The page is a dated build plan (2026-07-05). Read against the tree (2026-11-14) every wave it dispatches is built, so
 its "GREEN-FIELD ... do not exist yet" list read backwards, section 9 called ``RC_ZOI_IDENTITY`` OFF when the code
-defaults it ON, and about ninety ``file:line`` cites had drifted. Only ``core/zoi_mia.py`` was never authored (the plan's
+defaults it ON, and about ninety ``file:line`` cites had drifted. Only ``core/zoi_mia.py`` never existed (the plan's
 decision 1 chose one ``zoi.mia`` producer, ``core/mia_reachability.py``).
 
 Pinned here, every value read from the code and never from the page:
   * the page carries no ``file:NNN`` line cite and no bare ``:NNN`` line reference (4-digit ports are not cites);
   * the Status section exists, names this id and this file;
-  * every backticked repo path resolves, apart from ``core/zoi_mia.py`` (named as never built) and the gitignored
+  * every backticked repo path resolves, apart from ``core/zoi_mia.py`` (it never existed) and the gitignored
     per-host ``config/coach_settings.json``;
   * each BUILT claim in the Status is a real symbol, and the NOT-built claims hold: no ``core/zoi_mia.py``, the macro
     registry is SR-only with empty ``aram`` / ``arena``, ``compute_zoi`` adds ``dmz`` only when a roster is given and

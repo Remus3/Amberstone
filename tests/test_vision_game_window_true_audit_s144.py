@@ -1,7 +1,7 @@
 """s144 true-audit of the game-window locator (S144-T-648..651).
 
 Audited as ``vision_server/_game_window.py``; S144-R-19 (a) moved it to
-``core/game_window.py``.
+``core/game_window.py`` and the old path no longer exists.
 
 Findings pinned here, each RED against the S156 S7 module:
 

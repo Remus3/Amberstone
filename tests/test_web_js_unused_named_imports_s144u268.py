@@ -128,7 +128,10 @@ def test_main_js_still_loads_item_build():
 
 def test_spell_cds_is_created_once_by_lib_state_only():
     state_js = (WEB_JS / "lib" / "state.js").read_text(encoding="utf-8")
-    assert re.search(r"^\s+spellCds: \{\},", state_js, re.M)
+    # S144-T-1971 (lane true-audit) made the cache prototype-free, and
+    # tests/test_state_registry_true_audit_s144.py pins that, so the one
+    # creation site is spelled Object.create(null), not a {} literal.
+    assert re.search(r"^\s+spellCds: Object\.create\(null\),", state_js, re.M)
     for p in _modules():
         live = _blank_comments(p.read_text(encoding="utf-8"))
         assert not re.search(r"\bstate\.spellCds\s*=[^=]", live), p

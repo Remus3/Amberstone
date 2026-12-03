@@ -1,7 +1,7 @@
 """S144-R-19 (a): the game-window locator lives in ``core/game_window.py``.
 
 S156 S7 added the read-only Win32 locator as ``vision_server/_game_window.py``
-for the vision self-grab. TFT-HUD-02 needs the same client rect from inside the
+(removed by this move) for the vision self-grab. TFT-HUD-02 needs the same client rect from inside the
 RC process, and RC cannot import anything under ``vision_server``: the package
 ``__init__`` imports ``_config``, which resolves the vision token at import and
 raises without one, and with one it loads the whole :8889 server package
