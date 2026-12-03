@@ -1,26 +1,30 @@
 """RM-845: the TFT coach system prompt is built per resolved set from ingested data.
 
-Measured before the fix (origin/main 4b0bc3ce4):
-  tft/tft_coach_engine.py:22-75 TFT_SYSTEM_PROMPT - 3471 chars of hand-written
+Measured before the fix (origin/main 4b0bc3ce4), named by symbol (a line number
+drifts the moment the file above it is edited):
+  tft/tft_coach_engine.py `TFT_SYSTEM_PROMPT` - 3471 chars of hand-written
       Set 17 "Space Gods" copy (Realm of Gods round structure, nine gods with
       S/A/B boon tiers) sent as the system block on EVERY call, while
-      tft/tft_set.py:140 resolve_set() defaults to the newest ingested set,
+      tft/tft_set.py `resolve_set` defaults to the newest ingested set,
       Set 18.
-  tft/tft_pbe_engine.py (removed, RM-292 b):24-177 TFT_PBE_SYSTEM_PROMPT - 9821 chars: patch 17.3
-      notes and a "META S-TIER COMPS" list (tier claims no data backs).
-  tft/tft_coach_engine.py:505-512 rewrote every "carousel" in the model's
-      answer to "God boon" whatever set was running.
+  tft/tft_pbe_engine.py (removed, RM-292 b) `TFT_PBE_SYSTEM_PROMPT` - 9821
+      chars: patch 17.3 notes and a "META S-TIER COMPS" list (tier claims no
+      data backs).
+  tft/tft_coach_engine.py `_parse_response` rewrote every "carousel" in the
+      model's answer to "God boon" whatever set was running (the replace
+      block, now gated on the resolved set having gods).
 
-Every name used below, cited:
-  tft/tft_set.py:38 ROOT, :43 ENV_PIN, :101 note_live_set, :110
-      clear_live_set, :140 resolve_set, :192 comp_state (patched so the
-      gitignored live data/comp_state.json never steers a test)
+Every name used below, by symbol:
+  tft/tft_set.py `ROOT`, `ENV_PIN`, `note_live_set`, `clear_live_set`,
+      `resolve_set`, `comp_state` (patched so the gitignored live
+      data/comp_state.json never steers a test)
   data/meta/tft_set18_cdragon.json: traits[].name / .breakpoints,
       unit_costs, augments[].desc, _content_version
   data/meta/tft_set17_meta.json: all_traits, unit_costs, set_mechanics
   data/meta/tft_set18_meta.json: _note ("SKELETON - UNVERIFIED"), comps
-  tft/tft_coach_engine.py:77 FIELD_MAP, :445 _parse_response, :564
-      TftCoachEngine, :746 _run (system=... at :771), :789 _write_fields
+  tft/tft_coach_engine.py `FIELD_MAP`, `_parse_response`, `TftCoachEngine`,
+      its `_run` (the `system=` block is built there by `_system_prompt`) and
+      `_write_fields`
   (tft/tft_pbe_engine.py and coaches/tft_pbe_coach.py, the PBE twins this
       file also drove, were deleted by RM-292 (b) - unreachable; pinned by
       tests/test_rm292b_pbe_coach_retired.py)
@@ -301,9 +305,9 @@ def test_pbe_data_keeps_only_consumed_tables_and_no_tier_or_comp_calls():
     """tft/tft_pbe_data.py carried guide-style Set 17 tables with NO reader
     anywhere in the tree (measured: no import, getattr or star import of any
     of them) - comp tiers, item tiers, god "strategy" advice. What stays is
-    what something reads: the roll constants (tft/tft_roll_odds.py:93
-    load_constants), the Realm of the Gods schedule and the tempo notes
-    (tft/tft_state_reader.py:164; the PBE coach and engine that also read
+    what something reads: the roll constants (tft/tft_roll_odds.py
+    `load_constants`), the Realm of the Gods schedule and the tempo notes
+    (tft/tft_state_reader.py `round_schedule`; the PBE coach and engine that also read
     them were deleted by RM-292 (b)).
     """
     from tft import tft_pbe_data as d
