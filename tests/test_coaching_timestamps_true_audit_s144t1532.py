@@ -1,4 +1,4 @@
-"""tests/test_coaching_timestamps_true_audit_s144t1532.py
+"""tests/test_coaching_timestamps_true_audit_s144t1532.py.
 
 True-audit lane, s144 cycle 431 (S144-T-1532..1537): core/coaching_timestamps.py
 write_coaching_ts, the per-mode "last successful coaching" stamp that

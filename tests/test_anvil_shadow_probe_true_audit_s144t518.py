@@ -99,7 +99,7 @@ def test_crash_fragment_the_writer_closed_does_not_fail_every_later_probe(tmp_pa
 
 def test_only_bad_lines_is_a_fail_line_counting_them(tmp_path):
     path = tmp_path / "anvil_shadow.jsonl"
-    path.write_bytes(b"{not json\n[1, 2]\n\n\"str\"\n")
+    path.write_bytes(b'{not json\n[1, 2]\n\n"str"\n')
     code, line = probe.probe(path, label="data/anvil_shadow.jsonl")
     assert code == 1
     assert line == ("FAIL: data/anvil_shadow.jsonl has no readable rows"

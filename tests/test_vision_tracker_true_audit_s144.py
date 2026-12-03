@@ -40,7 +40,6 @@ Findings pinned here (each red against the pre-fix module):
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 
@@ -48,6 +47,7 @@ import pytest
 
 from core import vision_tracker as vt_mod
 from core.vision_tracker import VisionTracker
+from tests._asyncio_isolation import run_coro
 
 ME = {"championName": "Lux", "team": "ORDER", "riotIdGameName": "Me",
       "position": "MIDDLE"}
@@ -371,7 +371,7 @@ def test_async_loop_failure_logs_one_warning(vt, caplog):
     vt._poll_s = 0.0
     vt._fetch_snapshot = _raising_fetch(vt, 3)
     with caplog.at_level(logging.DEBUG, logger="rc.vision_tracker"):
-        asyncio.run(vt._loop_async())
+        run_coro(vt._loop_async())
     warns = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warns) == 1
     assert "RuntimeError" in warns[0].getMessage()

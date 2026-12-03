@@ -27,7 +27,7 @@ f17a75edbf48a36b44fc4754ef9f68c95c2a3e5e987efb48f0a35c2f0344e2e8  web/css/panels
 
 492106802f20ee57498f44b8faa6c581e6dac17615be8e20e22ce21609e08c6b  web/css/panels/champ_benchmarks.css
 
-4b6656bf0b091637cb0b1d42f5cfa844ecafa3831a7f812bc50c645d919f70bf  web/css/panels/coach_choices.css
+b901a052f22faaf5e72d20353cd665f60112adf1958fa5587ce8a1f3a1a4ecc8  web/css/panels/coach_choices.css
 
 bed4ba6303f933d09792663308bb8b6bf0714aa2e4aeb9995ede41668da74df2  web/css/panels/coach_decisions.css
 

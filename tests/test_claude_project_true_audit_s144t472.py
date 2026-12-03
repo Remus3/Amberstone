@@ -126,7 +126,7 @@ def test_project_dir_uses_the_capped_slug(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------
 
 def test_astral_character_maps_to_two_dashes() -> None:
-    assert cp.project_slug("/tmp/caf\u00e9/" + _EMOJI + "x") == "-tmp-caf----x"
+    assert cp.project_slug("/srv/caf\u00e9/" + _EMOJI + "x") == "-srv-caf----x"
 
 
 def test_astral_characters_count_twice_toward_the_cap() -> None:

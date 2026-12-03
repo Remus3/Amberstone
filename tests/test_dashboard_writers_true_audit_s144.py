@@ -176,7 +176,7 @@ if os.name == "nt":
     _ESCAPES += ["C:/fake/outside.json", "/outside.json", "\\outside.json",
                  "C:outside.json", "..\\outside.json"]
 else:
-    _ESCAPES += ["/tmp/outside.json"]
+    _ESCAPES += ["/srv/outside.json"]
 
 
 @pytest.mark.parametrize("rel", _ESCAPES)
@@ -243,7 +243,7 @@ def test_set_pregame_refuses_a_non_str_before_touching_the_file(
 
 def test_set_pregame_str_subclass_and_empty_still_write(root):
     class _S(str):
-        pass
+        __slots__ = ()
 
     _writers.set_pregame(_S("x"))
     assert _strict_load(root / "coaching_data.json") == {"pregame": "x"}

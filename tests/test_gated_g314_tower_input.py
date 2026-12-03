@@ -79,7 +79,7 @@ def test_shadow_record_carries_ts_mode_enemy_comp():
     src = (ROOT / "core" / "aram_coach_shadow.py").read_text(encoding="utf-8")
     rec = src[src.index("record: dict = {"):]
     rec = rec[:rec.index("}")]
-    for key in ('"ts": ts', '"mode": str(mode_key or "")', '"enemy_comp": enemy_comp'):
+    for key in ('"ts": str(ts)[:_MAX_TEXT]', '"mode": mode_s', '"enemy_comp": enemy_comp'):
         assert key in rec
 
 

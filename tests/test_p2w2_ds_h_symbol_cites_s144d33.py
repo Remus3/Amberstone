@@ -164,7 +164,7 @@ def test_spawn_failure_message_redacts_stderr():
     raise_at = body.find('f"claude exit {proc.returncode} for task')
     assert raise_at != -1
     assert "raise EphemeralSpawnFailed(" in body[raise_at - 60:raise_at]
-    assert "_redact_secrets(proc.stderr" in body[raise_at:raise_at + 200]
+    assert "_redact_secrets(stderr" in body[raise_at:raise_at + 200]
 
 
 def test_lock_writers_go_through_the_atomic_writer():

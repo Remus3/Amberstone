@@ -42,7 +42,7 @@ NODE = shutil.which("node")
 
 
 def _run_node(program: str) -> str:
-    proc = subprocess.run([NODE, "-e", program], capture_output=True,
+    proc = subprocess.run([NODE, "-e", program], check=False, capture_output=True,
                           text=True, timeout=60)
     if proc.returncode != 0:
         raise AssertionError(

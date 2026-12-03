@@ -124,6 +124,7 @@ _UNLINK_CEILING = {
     "tools/bootstrap_env_check.py": 1,
     "tools/build_python_embed.py": 1,
     "tools/bytecode_hygiene.py": 1,  # RM-705: --apply removes the regenerable .pyc residue the dry run listed
+    "tools/champion_loadout_sweep_item_s8.py": 1,  # S144-T-1214: a failed exclusive create removes the torn file it just made
     "tools/ci_watchdog.py": 1,  # RM-718 (c): prune_attempts drops dead <run_id>.txt attempt counters it wrote
     "tools/dev_cli.py": 1,
     "tools/inbox_responder_runner.py": 5,
@@ -133,6 +134,7 @@ _UNLINK_CEILING = {
     "tools/phase_watcher.py": 1,
     "tools/progress_watch.py": 2,
     "tools/rc_facts.py": 1,  # RM-718 (e): sweep_stale_scratch drops this module's own aged scratch files
+    "tools/regen_ranged_marksman_builds_item213.py": 1,  # S144-T-521: a failed exclusive create removes the torn file it just made
     "tools/repin_subagent_cli.py": 1,
     "tools/rofl_dedupe.py": 1,
     "tools/shadow_archive_split.py": 1,

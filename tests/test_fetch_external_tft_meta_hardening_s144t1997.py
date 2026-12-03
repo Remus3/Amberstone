@@ -373,4 +373,3 @@ def test_a_non_ascii_reply_survives_a_cp1252_stdout(origin, configure, monkeypat
     assert rc == 0
     assert json.loads(raw.read_text(encoding="utf-8")) == {url: payload}
     assert f"DATA SUCCESS {url}" in printed
-

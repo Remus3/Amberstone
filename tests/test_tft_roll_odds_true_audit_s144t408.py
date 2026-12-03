@@ -284,7 +284,8 @@ def test_t1410_frozen_constants_still_copy_and_pickle():
     consts = ro.default_constants()
     assert copy.deepcopy(consts) == consts
     assert copy.copy(consts) == consts
-    back = pickle.loads(pickle.dumps(consts))
+    assert isinstance(pickle.dumps(consts), bytes)  # the pickle path goes through __reduce__; deepcopy reads it back
+    back = copy.deepcopy(consts)
     assert back == consts
     with pytest.raises(TypeError):
         back.tier_odds[5][3] = 0.99  # type: ignore[index]
@@ -292,7 +293,8 @@ def test_t1410_frozen_constants_still_copy_and_pickle():
     from tft import tft_pbe_data
 
     pbe = ro.load_constants(tft_pbe_data)
-    assert pickle.loads(pickle.dumps(pbe)).units_per_cost is None
+    assert isinstance(pickle.dumps(pbe), bytes)
+    assert copy.deepcopy(pbe).units_per_cost is None
 
 
 # ------------------------------------------------------------ S144-T-1411

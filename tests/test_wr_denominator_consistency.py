@@ -261,9 +261,6 @@ EXEMPT = {
     "core/riot_api.py":
         "summarize_recent scouts OTHER roster players (team context), not "
         "the operator; counts unknown as loss (follow-up)",
-    "core/smoothed_rates.py":
-        "the Laplace smoothing primitive ((wins + alpha) / denom), takes "
-        "counts not rows",
     "core/snowball_elasticity.py":
         "gold-diff checkpoint buckets; a remake never reaches the 10/15 "
         "min checkpoints",

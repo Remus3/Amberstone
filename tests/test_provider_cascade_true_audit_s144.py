@@ -177,7 +177,7 @@ class TestStampDoesNotMutate:
         cascade = pc.ProviderCascade([pc.Provider("seed", "Seed", lambda: _SEED)])
         result = cascade.resolve()
         assert result.value["source"] == "seed"
-        assert _SEED == before, "the provider's own constant gained a source key"
+        assert before == _SEED, "the provider's own constant gained a source key"
         assert result.value is not _SEED
 
     def test_one_seed_served_by_two_cascades_is_attributed_per_cascade(self):

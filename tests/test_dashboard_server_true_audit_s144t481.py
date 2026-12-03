@@ -53,8 +53,7 @@ def test_a_second_dashboard_server_cannot_bind_a_live_port(host):
     try:
         port = first.server_address[1]
         with pytest.raises(OSError):
-            second = _bind_plain(host, port)
-            second.server_close()
+            _bind_plain(host, port).server_close()
     finally:
         first.server_close()
 
@@ -89,7 +88,7 @@ def test_build_server_returns_none_while_a_previous_dashboard_holds_the_port(
         previous.server_close()
 
 
-@pytest.mark.skipif(not hasattr(socket, "SO_EXCLUSIVEADDRUSE"),
+@pytest.mark.skipif(sys.platform != "win32",
                     reason="SO_EXCLUSIVEADDRUSE is Windows-only")
 @pytest.mark.parametrize("host", ["127.0.0.1", "::"])
 def test_windows_listener_is_exclusive_and_not_reuse(host):

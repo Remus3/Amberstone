@@ -32,7 +32,7 @@ def _owned(lg: logging.Logger) -> list[logging.Handler]:
 
 
 def _same(a: str, b: Path) -> bool:
-    return os.path.normcase(a) == os.path.normcase(os.path.abspath(b))
+    return os.path.normcase(a) == os.path.normcase(os.path.normpath(Path(b).absolute()))
 
 
 @pytest.fixture

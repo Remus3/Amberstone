@@ -132,7 +132,7 @@ def test_each_route_handler_serves_its_own_compute(monkeypatch):
         "_serve_gated_queue": "compute_gated_queue",
         "_serve_ingest_freshness": "compute_ingest_freshness",
     }
-    for handler_name, compute_name in names.items():
+    for compute_name in names.values():
         monkeypatch.setattr(r.ops_panels, compute_name, lambda n=compute_name: {"ok": True, "src": n})
     for handler_name, compute_name in names.items():
         h = _H()

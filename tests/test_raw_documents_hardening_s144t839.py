@@ -199,7 +199,7 @@ class _RacingConn:
                 (rd.encode({"other": 1}), params[0], params[1]))
 
             class _Cur:
-                def fetchone(self_inner):
+                def fetchone(self):
                     return row
             return _Cur()
         return self._real.execute(sql, params)

@@ -33,7 +33,6 @@ _PROBE = (
 def _load(monkeypatch, calls):
     def _recorder(*args, **kwargs):
         calls.append((args, kwargs))
-        return None
 
     monkeypatch.setattr(ds_client, "rank_for_primary_archetype", _recorder)
     spec = importlib.util.spec_from_file_location("g5_live_rank_probe_under_test", _PROBE)
@@ -110,8 +109,8 @@ def test_first_occurrence_rank_wins_for_a_repeated_name(probe, capsys):
         return _ok(_rows(["Filler", "Hubris", "Hubris"]))
 
     probe.main(rank=rank)
-    line = [ln for ln in capsys.readouterr().out.splitlines()
-            if "Hubris" in ln and "->" in ln][0]
+    line = next(ln for ln in capsys.readouterr().out.splitlines()
+            if "Hubris" in ln and "->" in ln)
     assert "rank #2" in line
 
 

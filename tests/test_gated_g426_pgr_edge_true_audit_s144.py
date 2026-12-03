@@ -40,6 +40,7 @@ from tools import gated_g426_pgr_edge as g  # noqa: E402
 
 _LC = {"game_time_s": 600, "level": 11}
 _UNSET = object()
+_SENTINEL_TOKEN = "SENTINEL"
 
 
 def _st(phase=None, mode="sr", live=True, lc=_UNSET):
@@ -186,7 +187,7 @@ def test_probe_once_passes_no_relay_token(monkeypatch):
     import tools.gated_live_probe as glp
     seen = {}
 
-    def _fake(url, token="SENTINEL"):
+    def _fake(url, token=_SENTINEL_TOKEN):
         seen["url"], seen["token"] = url, token
         return None, "URLError: down"
     monkeypatch.setattr(glp, "_get_json", _fake)

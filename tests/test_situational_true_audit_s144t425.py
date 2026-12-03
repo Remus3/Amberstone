@@ -56,7 +56,7 @@ def _in_band(x) -> bool:
 # --------------------------------------------------------------------------- #
 # F1 - catalog rows
 # --------------------------------------------------------------------------- #
-@pytest.fixture()
+@pytest.fixture
 def fresh_catalog(monkeypatch, tmp_path):
     path = tmp_path / "ddragon_items.json"
     monkeypatch.setattr(sit, "_ITEMS_PATH", path)

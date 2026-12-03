@@ -36,6 +36,7 @@ import types
 import pytest
 
 import coaches.experimental_builder as eb
+from tests._timing_budget import fleet_test_guard
 
 _GOOD_REPLY = (
     "Label: On-Hit Bruiser\n"
@@ -407,11 +408,11 @@ def test_clear_racing_record_result_is_not_undone(iso, monkeypatch):
     rec = threading.Thread(target=eb.record_result, args=("Lulu", "A", {}), name="rec")
     clr = threading.Thread(target=eb.clear, args=("Lulu",), name="clr")
     rec.start()
-    assert a_inside.wait(5)
+    assert a_inside.wait(fleet_test_guard.budget(5))
     clr.start()
     time.sleep(0.3)
     gate.set()
-    rec.join(5)
-    clr.join(5)
+    rec.join(fleet_test_guard.budget(5))
+    clr.join(fleet_test_guard.budget(5))
     assert not rec.is_alive() and not clr.is_alive()
     assert "Lulu" not in _read_store(iso)

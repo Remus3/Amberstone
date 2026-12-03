@@ -239,7 +239,7 @@ def test_scorer_lane_match_is_trimmed_and_case_blind(label, monkeypatch):
 @pytest.mark.parametrize("label", _LABELS)
 def test_axis_gate_reads_the_catalog_name_not_the_report_label(label, monkeypatch):
     mod = _MODS[label]
-    on_axis_label = sorted(mod._SURVIVABILITY_NAMES)[0]
+    on_axis_label = min(mod._SURVIVABILITY_NAMES)
     rows = [
         # Off-axis id under an on-axis label: NOT tabled.
         _row(mod, "Garen", bws=[_bw(mod, _OFF, name=on_axis_label)]),

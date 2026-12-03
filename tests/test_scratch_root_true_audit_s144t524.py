@@ -45,8 +45,8 @@ def _mod():
 
 
 def _drive() -> str:
-    """This host's drive of tmp, e.g. 'X:' + backslash, built from parts."""
-    return os.path.splitdrive(os.path.abspath(os.sep))[0] + BS
+    """The host's drive of tmp, e.g. 'X:' + backslash, built from parts."""
+    return os.path.splitdrive(os.path.normpath(Path(os.sep).absolute()))[0] + BS
 
 
 # --------------------------------------------------------------------------- characterization
@@ -118,7 +118,7 @@ def test_refusal_message_does_not_echo_the_value(tmp_path):
 
 
 # --------------------------------------------------------------------------- S144-T-2047
-@pytest.fixture()
+@pytest.fixture
 def fallback_only(monkeypatch, tmp_path):
     """Force the file-location fallback: the package import is blocked (None
     in sys.modules makes import_module raise ImportError) and _HERE points at
@@ -220,7 +220,7 @@ def _run_cli(env_extra: dict, encoding: str | None = None):
         env["PYTHONIOENCODING"] = encoding
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     return subprocess.run(
-        [sys.executable, str(SCRIPT)], env=env, capture_output=True,
+        [sys.executable, str(SCRIPT)], check=False, env=env, capture_output=True,
         timeout=60, creationflags=flags, cwd=str(REPO_ROOT))
 
 

@@ -31,6 +31,7 @@ import pytest
 
 import core.daemon_slayer_client as client
 from core import polled_json
+from tests._module_view import this_thread_only
 from tools import regen_ranged_marksman_builds_item213 as tool
 
 _TRINITY = "Trinity Force"
@@ -174,7 +175,8 @@ def fake_server(monkeypatch):
 
 def test_stop_restores_the_client_and_closes_the_server(fake_server, monkeypatch):
     import urllib.request
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _Resp())
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        this_thread_only(lambda *a, **k: _Resp(), urllib.request.urlopen))
     handle = tool._start_worktree_engine(18893)
     assert client.DEFAULT_PORT == 18893
     assert client.DEFAULT_TIMEOUT == 15.0
@@ -191,7 +193,8 @@ def test_health_never_up_closes_the_server_and_restores_the_client(
     def _refused(*a, **k):
         raise ConnectionRefusedError(10061, "refused")
 
-    monkeypatch.setattr(urllib.request, "urlopen", _refused)
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        this_thread_only(_refused, urllib.request.urlopen))
     with pytest.raises(RuntimeError):
         tool._start_worktree_engine(18893)
     assert client.DEFAULT_PORT == 8860
@@ -205,7 +208,8 @@ def test_health_wait_does_not_swallow_a_programming_error(fake_server, monkeypat
     def _bug(*a, **k):
         raise TypeError("bug")
 
-    monkeypatch.setattr(urllib.request, "urlopen", _bug)
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        this_thread_only(_bug, urllib.request.urlopen))
     with pytest.raises(TypeError):
         tool._start_worktree_engine(18893)
     assert client.DEFAULT_PORT == 8860

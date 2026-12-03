@@ -201,8 +201,8 @@ def _old_blend(own, prior, weight):
 
 def test_laplace_rate_parity_on_valid_counts():
     for alpha in (0.5, 1.0, 2.0, 7.5):
-        for games in range(0, 60):
-            for wins in range(0, games + 1):
+        for games in range(60):
+            for wins in range(games + 1):
                 assert S.laplace_rate(wins, games, alpha) == _old_laplace(wins, games, alpha)
         for games in (0.25, 3.7, 1234.5):
             for frac in (0.0, 0.3, 1.0):
@@ -212,7 +212,7 @@ def test_laplace_rate_parity_on_valid_counts():
 
 def test_shrink_parity_on_valid_counts():
     for k in (0.5, 1.0, 5.0, 20.0):
-        for n in list(range(0, 200)) + [0.5, 3.25, 1e6, 2 ** 52]:
+        for n in list(range(200)) + [0.5, 3.25, 1e6, 2 ** 52]:
             assert S.shrink(n, k) == _old_shrink(n, k)
 
 

@@ -193,6 +193,8 @@ class ItemIdsShapeTests(unittest.TestCase):
                 raise RuntimeError("hostile list __bool__")
 
         class HostileTuple(tuple):
+            __slots__ = ()
+
             def __iter__(self):
                 raise RuntimeError("hostile tuple __iter__")
 

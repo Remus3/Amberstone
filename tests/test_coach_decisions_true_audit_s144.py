@@ -146,7 +146,7 @@ def _run(body: str, *, recent: bool = False) -> dict:
     )
     proc = subprocess.run(
         [_node(), "--input-type=module", "-e", script],
-        capture_output=True, text=True, timeout=60, cwd=str(REPO),
+        check=False, capture_output=True, text=True, timeout=60, cwd=str(REPO),
     )
     assert proc.returncode == 0, proc.stderr
     data = json.loads(proc.stdout)

@@ -76,8 +76,8 @@ const out = (v) => process.stdout.write(JSON.stringify(v));
 def _js(body: str, timeout: float = 30.0):
     """Run ``body`` (inside an async IIFE, after the prelude) and return the
     JSON it printed with ``out(...)``."""
-    script = _PRELUDE + "(async () => {\n" + body + "\n})().catch(e => {" \
-        " process.stderr.write(String(e && e.stack)); process.exit(3); });"
+    script = (_PRELUDE + "(async () => {\n" + body + "\n})().catch(e => {"
+              " process.stderr.write(String(e && e.stack)); process.exit(3); });")
     proc = subprocess.run(
         [NODE, "-e", script, str(USAGE_JS)], capture_output=True, text=True,
         encoding="utf-8", timeout=timeout, cwd=str(ROOT), check=False,

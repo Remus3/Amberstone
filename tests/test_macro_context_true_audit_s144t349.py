@@ -124,7 +124,7 @@ def test_oversize_clock_keeps_enemies_and_lead():
     assert ctx.lead_state == "behind"
 
 
-@pytest.fixture()
+@pytest.fixture
 def broken_phase(monkeypatch):
     def _raise(_gt):
         raise RuntimeError("payload-text-must-not-be-logged")

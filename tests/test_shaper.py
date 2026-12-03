@@ -233,7 +233,7 @@ def test_all_identical_input_renormalizes_to_uniform():
     # S144-T-1401: identical weights are a valid (uniform) distribution,
     # not a collapse - the old "all-identical" guard returned the
     # baseline and threw away any knob press landing on uniform.
-    assert out == pytest.approx({k: 1.0 / 3.0 for k in inp})
+    assert out == pytest.approx(dict.fromkeys(inp, 1.0 / 3.0))
 
 
 def test_empty_dict_no_crash():

@@ -5,7 +5,7 @@
 
 76651c6a10cb412835d9460c9091bacf39e419c580b57963313499631eb12ebb  web/js/panels/aram_balance.js
 
-585286fd4b8abc832d122cd09c2beabbe40b2320b5d52e044a7007ac522e8466  web/js/panels/archetype_chip.js
+36da33634e8b2b3127336c0acc86c52cd6004575a93c5d3919031384760952b6  web/js/panels/archetype_chip.js
 
 a6270ae38d6fe609dc52efdf3638b8a4e4e0b5dd676a07f85d2ea561e095af1b  web/js/panels/augment_reco.js
 
@@ -13,17 +13,17 @@ bcfab9680aca8aba7d57d5a6c32de1b8e001acb33115ef5334912566df299728  web/js/panels/
 
 1e4eadd05e0defffe5a56ec00151d68a6078a84a2394eb41e250bae3c6efd02e  web/js/panels/build_insights.js
 
-736286f8f5bdb3e5363a98972644eca2e60a8a6d0a913afc158e5a31cc30bd78  web/js/panels/build_order.js
+34f4538902f09bec2a90bfc620d282aef5b005b984fb6f2b5d90a8093bb54b18  web/js/panels/build_order.js
 
 7f51e6601ff5208d099c8437bb38e2768608a243a8acb29a1392702c2c121225  web/js/panels/callouts.js
 
-491c493c296e5f1e452333ebfa8726cca15e8f30b80e8d93f724823e6d400295  web/js/panels/cc_blended_ehp_threat.js
+6ad2cb962e5c92e6681c332ecc1570d6610288d6db4b899c9b3c419dabb69d93  web/js/panels/cc_blended_ehp_threat.js
 
 d5247ab1b73693e40ee7f9a215ed31eb27d31b8e5e979b8a2d9f86cfa7657b92  web/js/panels/cc_conditional_pressure.js
 
 8b644bc7dab25ffcdaa71bb4e8601b1e894aedc7098de8710607ed64ad12cef6  web/js/panels/champ_benchmarks.js
 
-f41861da536c4bf13ffca118dab04e833a61636c7d983029d41cbf1a019fc297  web/js/panels/coach_choices.js
+c76dc6601357760a1819e2aa767b030d2bccc66a6e6131b1f1aeb79c689765d6  web/js/panels/coach_choices.js
 
 7e433c7c74fb0389958c524ca7b4f6d3ad6a9a6748dc68c988e59576e763b2fe  web/js/panels/coach_decisions.js
 
@@ -107,11 +107,11 @@ cbf54d38530c10d1022b898ac3b059c0ee150b0a3432cf9eb41d33bec2d71a75  web/js/panels/
 
 cb3c5d0bf79dec79bff834e7f27b51ccd5b45edff58350360d4ae0b7ee28b4a6  web/js/panels/replay_events.js
 
-4376b53463ac26cafc489fb8fbffe350cbe015e985be0f1d9bddc9d0d51c57e4  web/js/panels/replay_minimap.js
+cf4f3c22892a463a559036eb4f7c3d56c991e8d06feb7f5c727dd1bd4cc2db7f  web/js/panels/replay_minimap.js
 
 f3587a627ebe71a69cf0cedd646c91da5de8441fa6820eccb59ab15f8828a3cb  web/js/panels/review_player.js
 
-39c791ee5589d59710e88889571b66f2c052a798becdee117ba580abb9183fb9  web/js/panels/review_player_model.js
+1d01e40c6df79378cc62131190d80e6cae53c52a7905eefaedfff670109a0ecb  web/js/panels/review_player_model.js
 
 9e8a0300e30c32e8c6f6d43076261cab8dacdc3a7244fc2bb414ec979df9a814  web/js/panels/right_now.js
 

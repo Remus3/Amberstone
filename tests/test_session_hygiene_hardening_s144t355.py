@@ -277,7 +277,8 @@ def _route_cache():
     route._reset_caches()
 
 
-def test_f3_route_never_caches_a_degraded_payload(monkeypatch, _route_cache):
+@pytest.mark.usefixtures("_route_cache")
+def test_f3_route_never_caches_a_degraded_payload(monkeypatch):
     calls = []
 
     def fake(queue_ids=None):
@@ -299,7 +300,8 @@ def test_f3_route_never_caches_a_degraded_payload(monkeypatch, _route_cache):
     assert body["cached"] is False
 
 
-def test_f3_route_still_caches_an_ok_payload(monkeypatch, _route_cache):
+@pytest.mark.usefixtures("_route_cache")
+def test_f3_route_still_caches_an_ok_payload(monkeypatch):
     calls = []
 
     def fake(queue_ids=None):

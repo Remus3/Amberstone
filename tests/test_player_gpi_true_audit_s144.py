@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -262,6 +263,6 @@ def test_list_champions_skips_non_integer_champion_id():
 
 
 def test_module_stays_ascii_lf():
-    raw = open(player_gpi.__file__, "rb").read()
+    raw = Path(player_gpi.__file__).read_bytes()
     assert raw.decode("ascii")
     assert b"\r\n" not in raw

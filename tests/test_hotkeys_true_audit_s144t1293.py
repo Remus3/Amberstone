@@ -47,6 +47,7 @@ from pathlib import Path
 import pytest
 
 from core import hotkeys
+from tests._timing_budget import fleet_test_guard
 
 _REPO = Path(__file__).resolve().parent.parent
 
@@ -88,18 +89,9 @@ def _run_loop_sync(monkeypatch, clock):
     """Run hotkeys._listen_loop in this thread until ``clock`` stops it."""
     ev = threading.Event()
 
-    def _stop():
-        ev.set()
-        if hasattr(hotkeys, "_running"):
-            hotkeys._running = False
-
-    clock.stop = _stop
+    clock.stop = ev.set
     monkeypatch.setattr(hotkeys, "time", clock)
-    if inspect.signature(hotkeys._listen_loop).parameters:
-        hotkeys._listen_loop(ev)
-    else:  # pre-fix shape: a no-arg loop reading the module flag
-        monkeypatch.setattr(hotkeys, "_running", True, raising=False)
-        hotkeys._listen_loop()
+    hotkeys._listen_loop(ev)
 
 
 def _listeners():
@@ -155,9 +147,8 @@ def _shipped_start_callers():
 def test_docstring_says_the_listener_is_not_started_while_nothing_starts_it():
     callers = _shipped_start_callers()
     doc = " ".join((hotkeys.__doc__ or "").split())
-    if callers:
-        pytest.skip(f"start() has shipped callers now: {callers}")
-    assert "No shipped code calls start()" in doc, doc
+    says_nothing_starts_it = "No shipped code calls start()" in doc
+    assert says_nothing_starts_it == (not callers), (callers, doc)
 
 
 # --------------------------------------------------------------------------
@@ -393,7 +384,7 @@ def test_register_racing_unregister_is_not_lost(monkeypatch):
 
     monkeypatch.setattr(hotkeys, "_coaches", _HookList([a, b]))
     hotkeys.unregister_coach(a)
-    worker["t"].join(5)
+    worker["t"].join(fleet_test_guard.budget(5))
     assert not worker["t"].is_alive()
     assert c in list(list.__iter__(hotkeys._coaches))
     assert a not in list(list.__iter__(hotkeys._coaches))

@@ -355,7 +355,7 @@ class TestF7NameValidation:
         old = pm.Histogram("t_f7k", "help", buckets=(1.0,))
         with pytest.raises(ValueError):
             pm.Histogram("t_f7k", "help", buckets=(math.nan,))
-        assert pm._REGISTRY == [old]
+        assert [old] == pm._REGISTRY
 
 
 # -- F8: unknown label kwarg -------------------------------------------------------

@@ -21,6 +21,7 @@ Playwright objects (no browser, no dashboard):
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -124,9 +125,11 @@ class FakePW:
         self.chromium = _Chromium()
 
     def __enter__(self):
+        """Enter the fake playwright context."""
         return self
 
     def __exit__(self, *_exc):
+        """Leave the fake context without swallowing an error."""
         return False
 
 
@@ -309,7 +312,7 @@ def test_failed_save_keeps_the_previous_png(monkeypatch, tmp_path):
 
     def torn_save(self, fp, format=None, **kw):
         if isinstance(fp, (str, bytes)) or hasattr(fp, "__fspath__"):
-            with open(fp, "wb") as fh:
+            with Path(fp).open("wb") as fh:
                 fh.write(b"TORN")
         else:
             fp.write(b"TORN")

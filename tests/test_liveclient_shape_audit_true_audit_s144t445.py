@@ -187,8 +187,8 @@ def test_1613_long_scalar_example_is_truncated():
     pl = _payload()
     pl["gameData"]["mapNumber"] = "z" * 5000
     rep = audit_tool.audit([pl])
-    row = [r for r in rep["type_mismatches"]
-           if r.startswith("gameData.mapNumber:")][0]
+    row = next(r for r in rep["type_mismatches"]
+           if r.startswith("gameData.mapNumber:"))
     assert len(row) < 160
     assert row.split(" (e.g. ")[0] == "gameData.mapNumber: expected int, got str"
 

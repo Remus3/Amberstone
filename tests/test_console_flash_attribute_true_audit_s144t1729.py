@@ -180,7 +180,7 @@ def test_control_without_a_trace_is_not_reported_no_event() -> None:
         "CONTROL ts=2026-09-15T22:29:10.000000Z seq=1 flagged=0 name=cmd.exe pid=41412\n"
     ) + _EVENT + _DETECTOR_TAIL
     rendered = cfa.render(_attribute(text))
-    line = [ln for ln in rendered.splitlines() if "seq=1" in ln][0]
+    line = next(ln for ln in rendered.splitlines() if "seq=1" in ln)
     assert not line.endswith("no event"), line
     assert cfa.TRACE_UNAVAILABLE in line
 
@@ -198,7 +198,7 @@ def test_control_with_a_refused_event_is_not_reported_no_event() -> None:
     outcome = report.controls[0]
     assert outcome.events == []
     assert len(outcome.unjoined) == 1
-    line = [ln for ln in cfa.render(report).splitlines() if "seq=1" in ln][0]
+    line = next(ln for ln in cfa.render(report).splitlines() if "seq=1" in ln)
     assert cfa.UNATTRIBUTED in line and not line.endswith("no event"), line
 
 
@@ -206,7 +206,7 @@ def test_control_with_no_window_still_reads_no_event() -> None:
     text = _DETECTOR_HEAD + _TRACE_OK + (
         "CONTROL ts=2026-09-15T22:29:10.000000Z seq=1 flagged=1 name=cmd.exe pid=41499\n"
     ) + _DETECTOR_TAIL
-    line = [ln for ln in cfa.render(_attribute(text)).splitlines() if "seq=1" in ln][0]
+    line = next(ln for ln in cfa.render(_attribute(text)).splitlines() if "seq=1" in ln)
     assert line.endswith("-> no event"), line
 
 

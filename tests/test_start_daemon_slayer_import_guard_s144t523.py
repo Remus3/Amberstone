@@ -70,7 +70,6 @@ class _RaisingFinder(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname == _SRV:
             raise self.exc
-        return None
 
 
 @pytest.fixture
@@ -104,10 +103,10 @@ def test_non_import_error_at_engine_import_is_kept_too(monkeypatch):
     # The realistic failure is not a missing module but an engine module
     # that raises while importing: a SyntaxError from a half-made edit.
     mod = _load_with_raising_import(
-        monkeypatch, SyntaxError("invalid syntax (dps.py, line 12)"))
+        monkeypatch, SyntaxError("invalid syntax (broken_mod.py, line 12)"))
     assert mod.serve_forever is None
     assert "SyntaxError" in mod._SERVER_IMPORT_ERROR
-    assert "dps.py, line 12" in mod._SERVER_IMPORT_ERROR
+    assert "broken_mod.py, line 12" in mod._SERVER_IMPORT_ERROR
 
 
 def test_runtime_error_at_engine_import_is_kept(monkeypatch):

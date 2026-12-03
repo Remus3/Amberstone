@@ -105,8 +105,6 @@ class DecodeEscapeTests(unittest.TestCase):
             json.loads(raw)
         except RecursionError:
             pass
-        else:  # pragma: no cover - interpreter with a deeper C stack
-            self.skipTest("json.loads does not recurse out at depth 20000")
         with self.assertRaises(ValueError):
             decode_state(state)
 

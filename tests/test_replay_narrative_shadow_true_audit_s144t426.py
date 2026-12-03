@@ -193,6 +193,8 @@ def test_f4_container_subclasses_are_read_by_their_stored_content(tmp_path):
             raise RuntimeError("override")
 
     class _LyingTuple(tuple):
+        __slots__ = ()
+
         def __iter__(self):
             return iter(("lie",))
 

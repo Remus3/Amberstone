@@ -132,6 +132,8 @@ _SITES = {
         "a regex PATTERN the portable-build scanner uses to REFUSE a payload carrying a task; executes nothing",
     ("tools/build_portable.py", "str:schtasks", "module"):
         "regex patterns and an allow-list the portable-build scanner uses to REFUSE a payload carrying a task; executes nothing",
+    ("tools/console_flash_control.py", "call:kill", "_reap"):
+        "kills the one control child that outlived its bound, then waits a bounded time for it (console-flash control tool)",
     ("tools/credential_history_scan.py", "call:kill", "_read_blobs"):
         "kills the `git cat-file --batch` child this scan started, in a finally",
     ("tools/inbox_responder_procs.py", "call:kill", "popen_capture"):

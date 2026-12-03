@@ -145,7 +145,7 @@ def test_chunked_post_lcu_cmd_is_411_and_queues_nothing(server):
     resp = _raw(server,
                 b"POST /lcu-cmd HTTP/1.1\r\nHost: 127.0.0.1\r\n" + _TOK
                 + b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
-                b"10\r\n{\"cmd\": \"x\"}   \r\n0\r\n\r\n")
+                b'10\r\n{"cmd": "x"}   \r\n0\r\n\r\n')
     assert _status(resp) == 411
     assert json.loads(_body(resp)) == {"error": "length required"}
     assert len(_relay._lcu_cmd_queue) == 0

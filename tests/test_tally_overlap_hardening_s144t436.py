@@ -40,7 +40,7 @@ def _load():
     return mod
 
 
-@pytest.fixture()
+@pytest.fixture
 def tally():
     return _load()
 

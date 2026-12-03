@@ -349,7 +349,7 @@ def test_long_rule_name_is_clipped(monkeypatch, caplog) -> None:
     _with_first_rule(monkeypatch, MacroRule("r" * 500, boom, boom))
     caplog.set_level(logging.WARNING, logger=_LOGGER)
     evaluate(_gank_ctx())
-    msg = [r.getMessage() for r in caplog.records if r.name == _LOGGER][0]
+    msg = next(r.getMessage() for r in caplog.records if r.name == _LOGGER)
     assert "r" * 80 in msg
     assert "r" * 81 not in msg
 

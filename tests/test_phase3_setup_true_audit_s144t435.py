@@ -185,7 +185,7 @@ def test_fresh_payload_does_not_alias_the_generator() -> None:
     out["decisions"].append({"id": "poison"})
     out["topology"]["runtime_hosts"].append("poison")
     out["agents"]["7"]["model"] = "poison"
-    assert RESOLVED_DECISIONS == before
+    assert before == RESOLVED_DECISIONS
 
 
 def test_merged_payload_does_not_alias_the_generator_or_the_input() -> None:
@@ -194,7 +194,7 @@ def test_merged_payload_does_not_alias_the_generator_or_the_input() -> None:
     out = merge_resolved_decisions(existing)
     out["decisions"][0]["id"] = "poison"
     out["panels"]["roster"].append("poison")
-    assert RESOLVED_DECISIONS == before
+    assert before == RESOLVED_DECISIONS
     assert existing == _REGISTER
 
 

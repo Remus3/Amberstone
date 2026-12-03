@@ -13,13 +13,13 @@ f0d9986a667148cd4d3ff1b54c89bea4679237950af82becb5d8df5ad2b3488b  web/js/lib/ded
 
 5368a4afde582965c1cf511bc20660907bba28d1211e5b282b1a7a426630a456  web/js/lib/escape_layers.js
 
-bee7e41b84c09e82470ac95e20fc78ce8e024029aef36865fb1db2a601f55bb4  web/js/lib/helpers.js
+c8606a2e64f09eae7464ae5e6b751a1bf26ab96bae892ac4f1701135585e7490  web/js/lib/helpers.js
 
 9e891a159e740ac55b60bc5a6ab7be9c7c97b5e3ecb6cd0ddeb63e42ffbfdba4  web/js/lib/idempotent_render.js
 
 3ad33575c4cbd33ac1822fe1288a298bab144b49d861ac133944b1328f99841c  web/js/lib/item_overrides.js
 
-6c24c0c0b723ee8572132ec95dfa67b8379cdfbdaf0e2df6a41df6d97fbfc6d1  web/js/lib/item_value.js
+30f2d9a22fd441c608c990c1cb0d5abe94c112b0ea57c206de5fed0afa92321a  web/js/lib/item_value.js
 
 5b9785de59d1528c3b48542c3b4a72cb72385b9d72524b6ac73a7dceda11dcb3  web/js/lib/items_index.js
 
@@ -33,7 +33,7 @@ ea60ea339414020de42c364818f1d28000d4a32eca969942b9b0414fb16c2eab  web/js/lib/loc
 
 ef3eb959549dcbb92370d17fb72ffd8c5d84ced9d5874ec4430668ceabe77cff  web/js/lib/overlay_hotkeys.js
 
-e45c455a7f7db8c7f9aa5b76a32e995ed96bde1df0ea5c6d836fd5344a8c0663  web/js/lib/overlay_idle.js
+3918861b9d9723fc1a45d4371c72e9cc15c981284f645b8de7c602776182ff1a  web/js/lib/overlay_idle.js
 
 35b5e792d021c2287f1834bb3ca84722601e5c30bc4af69d9b6095204bbdd195  web/js/lib/overlay_item_radial.js
 
@@ -59,5 +59,5 @@ caa1e170901f6a91ca0ae454b17e379a7a77c4e30b88e134ad0bf4c83b80170c  web/js/lib/ove
 
 30bba0d0fe12a02d17dec9ae4aa69d0bb288ccb210b67bf34c2f2b4129911690  web/js/lib/summoner_spells.js
 
-726d9122532432421e7c911e4e02c57e99c0dfb2c8c37784bd7650717d8939d6  web/js/lib/theme.js
+5eaa4ed6713f0e46a1daf5a11fdd4f0386649a66773a41a10850730656b21358  web/js/lib/theme.js
 

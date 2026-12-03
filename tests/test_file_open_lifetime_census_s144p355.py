@@ -53,8 +53,8 @@ _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "do
 _OPEN_MODULES = {"io", "codecs", "gzip", "bz2", "lzma", "tarfile"}
 _MODE = re.compile(r"^[rwaxbt+U]{1,4}$")
 
-_MEASURED_TOTAL = 218
-_MEASURED_NOT_WITH = 16
+_MEASURED_TOTAL = 220
+_MEASURED_NOT_WITH = 17
 
 _SINK = ("a process-lifetime --log-file sink for a one-shot CLI: it replaces sys.stdout and "
          "sys.stderr for the whole run and is released at interpreter exit, so no function "

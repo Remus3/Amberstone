@@ -48,8 +48,8 @@ _PRELUDE = (
     "const settle=(ms=40)=>new Promise(r=>setTimeout(r,ms));"
     "const out=(o)=>process.stdout.write(JSON.stringify(o));"
     "const cells=()=>[...host.innerHTML.matchAll("
-    "/data-lane=\"(\\w+)\" data-uncov=\"(\\d)\"[^>]*title=\"([^\"]*)\">"
-    "<span class=\"wh-lane\">\\w+<\\/span><span class=\"wh-count\">([^<]*)</g)]"
+    '/data-lane="(\\w+)" data-uncov="(\\d)"[^>]*title="([^"]*)">'
+    '<span class="wh-lane">\\w+<\\/span><span class="wh-count">([^<]*)</g)]'
     ".map(m=>({lane:m[1],uncov:m[2],tip:m[3],count:m[4]}));"
     "const good=(over)=>Object.assign({ok:true,window_s:90,"
     "counts:{ally:{top:1,jg:0,mid:2,bot:0},enemy:{top:0,jg:0,mid:0,bot:3}},"

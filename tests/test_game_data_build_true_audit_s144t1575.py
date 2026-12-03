@@ -141,7 +141,7 @@ def test_diff_refuses_a_torn_build_directory(tmp_path):
 
 def test_diff_names_a_missing_build_file(tmp_path):
     a, _b = _two_builds(tmp_path)
-    with pytest.raises(gd_build.BuildFileError, match="champions.json"):
+    with pytest.raises(gd_build.BuildFileError, match=r"champions\.json"):
         gd_build.diff_builds(a, tmp_path / "absent")
 
 

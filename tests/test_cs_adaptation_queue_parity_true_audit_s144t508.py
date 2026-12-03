@@ -66,7 +66,7 @@ def test_every_core_sr_aram_arena_queue_is_mapped_except_the_rotating_modes():
     js = _js_map()
     want = {q for q, t in QUEUE_ID_TO_MODE_KEY.items() if t in ADAPT_TAGS}
     # The exemption set must name real core sr ids, or it silently exempts nothing.
-    assert ROTATING_UNMAPPED <= want, ROTATING_UNMAPPED - want
+    assert want >= ROTATING_UNMAPPED, ROTATING_UNMAPPED - want
     assert all(QUEUE_ID_TO_MODE_KEY[q] == "sr" for q in ROTATING_UNMAPPED)
     missing = sorted(want - ROTATING_UNMAPPED - set(js))
     assert missing == [], f"core sr/aram/arena queue ids absent from CS_ADAPT_MODE: {missing}"

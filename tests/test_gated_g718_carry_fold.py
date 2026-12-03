@@ -22,8 +22,8 @@ ME, ALLY, FOE = "puuid-me", "puuid-ally", "puuid-foe"
 
 
 def _route_stats_keys() -> list[str]:
-    """Keys of the `stats = {...}` literal inside _serve_post_game_rubric."""
-    tree = ast.parse(inspect.getsource(route._serve_post_game_rubric))
+    """Keys of the `stats = {...}` literal inside route._build (moved out of the handler, S144-T-1204)."""
+    tree = ast.parse(inspect.getsource(route._build))
     for node in ast.walk(tree):
         if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict)
                 and any(isinstance(t, ast.Name) and t.id == "stats" for t in node.targets)):
