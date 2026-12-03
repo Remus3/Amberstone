@@ -20,10 +20,10 @@ them and the guard invents false positives, which is how a guard gets reverted:
   1. ``id="..."`` in an HTML document under web/. 654 ids today.
   2. ``id="..."`` inside an HTML fragment built as a TEMPLATE STRING in a .js
      file. This is common here and is the easy one to miss. It is not
-     hypothetical: #csv-sugg-capability-gap is read at
-     web/js/panels/champ_select.js:2055 and is declared nowhere in any HTML
-     document - its only declaration is the template string at
-     web/js/panels/champ_select.js:984.
+     hypothetical: #csv-sugg-capability-gap is read by the capability-gap
+     renderer of web/js/panels/champ_select.js and is declared nowhere in any
+     HTML document - its only declaration is the panel template string in that
+     same file.
      test_an_id_defined_only_in_a_js_template_string_is_not_flagged pins it.
   3. Imperative creation: ``el.id = "..."`` and ``setAttribute("id", "...")``.
      Measured 2026-09-04: no id currently depends on population 3 ALONE (every
@@ -33,8 +33,8 @@ them and the guard invents false positives, which is how a guard gets reverted:
 
 WHAT THE SCANNER DELIBERATELY DOES NOT MATCH. Three near-misses would each
 create a phantom definition and hide a real defect:
-  - ``const id = "lane:" + lane`` (web/mc/mc.js:248, since deleted) was a JS local variable.
-  - ``data-ovx-id="w-mmrect"`` (web/index.html:2266 and web/css/overlay.css)
+  - ``const id = "lane:" + lane`` (in web/mc/mc.js, since deleted) was a JS local variable.
+  - ``data-ovx-id="w-mmrect"`` (web/index.html and web/css/overlay.css)
     is a widget key on a data- attribute, not an element id.
   - ``var``/``let`` forms of the first case.
 The id-attribute pattern therefore refuses a preceding word char or hyphen and
@@ -49,8 +49,9 @@ of every document - a whole-tree question. An inline <script> inside a
 self-contained page is a per-document question with a different answer, and
 folding the two together would report a page-local miss as a tree-wide one.
 That boundary is not a silent drop: web/legacy_index.html carries exactly one
-such page-local dangling reference (#gl-bld, read at line 2323, declared
-nowhere in that file - only the CSS class .gl-bld at line 344 exists), and
+such page-local dangling reference (#gl-bld, read by renderItemBuildStrip in
+that page's inline script, declared nowhere in that file - only the CSS class
+.gl-bld exists), and
 test_inline_page_script_residue_is_pinned holds it to exactly that one so the
 quarantined page cannot quietly grow more.
 
@@ -92,10 +93,10 @@ _SET_ATTR = re.compile(
 # a literal suffix, e.g. `id="${sigKey}-input"`. _ID_ATTR deliberately refuses
 # these (its value class excludes $ and {) because the id is not knowable from
 # source - but refusing them entirely reports a WORKING panel as dangling. The
-# measured case: web/js/panels/ds_combo.js:309 emits id="${sigKey}-input" where
-# :296 sets sigKey = blockEl.id, and the block is #csv-sugg-ds-combo
-# (web/index.html:2323), so the live element is #csv-sugg-ds-combo-input, read
-# at web/js/panels/active_match.js:1489.
+# measured case: the combo-input builder of web/js/panels/ds_combo.js emits
+# id="${sigKey}-input" where sigKey = blockEl.id, and the block is
+# #csv-sugg-ds-combo (declared in web/index.html), so the live element is
+# #csv-sugg-ds-combo-input, read by web/js/panels/active_match.js.
 #
 # We therefore harvest the literal SUFFIX and treat any referenced id ending in
 # it as creatable. That is deliberately CONSERVATIVE - it can mask a genuine
@@ -109,40 +110,45 @@ _ID_ATTR_INTERP = re.compile(
 
 
 # ------------------------------------------------------------------ allowlist
-# EVERY ENTRY CARRIES A REASON, and the reason must cite the file:line that
-# makes the absence deliberate. A bare id with no obligation attached is how an
-# exemption outlives the decision behind it; test_allowlist_entries_are_live
-# enforces both halves and deletes nothing on its own.
+# EVERY ENTRY CARRIES A REASON, and the reason must name the file AND the
+# symbol that makes the absence deliberate (never a line number: a position
+# cite goes stale on the next edit above it). A bare id with no obligation
+# attached is how an exemption outlives the decision behind it;
+# test_allowlist_entries_are_live enforces both halves against ALLOWLIST_EVIDENCE
+# and deletes nothing on its own.
 ALLOWLIST: dict[str, str] = {
     "lv-queue-sub": (
         "Optional write target BY DESIGN, not a dangling reference. "
-        "web/js/main.js:201-207 documents _lvQueueChangeError as writing into "
+        "_lvQueueChangeError in web/js/main.js documents itself as writing into "
         "the #lv-queue-sub line IF PRESENT and console.warn-ing regardless, so "
         "the guarded `if (sub)` write is the designed quiet path. Delete this "
         "entry the moment that guard goes away or the element is mounted."
     ),
     "lm-tl-pending": (
         "Optional write target BY DESIGN. Superseded by #lm-chart-pending in "
-        "afbb4822d (s220 S4, 4 tabs to 3). web/index.html:2047-2049 states in "
-        "place that _setTimeline still references lm-tl-pending by id and the "
-        "lookup just no-ops when absent, so the guard at "
-        "web/js/panels/last_match.js:1360 is intentional. Delete this entry if "
-        "that guard goes away or the element is mounted."
+        "afbb4822d (s220 S4, 4 tabs to 3). The comment above #lm-chart-pending "
+        "in web/index.html states in place that _setTimeline still references "
+        "lm-tl-pending by id and the lookup just no-ops when absent, so the "
+        "`if (pending)` guard in _setTimeline of web/js/panels/last_match.js is "
+        "intentional. Delete this entry if that guard goes away or the element "
+        "is mounted."
     ),
     "set-force-scan-btn": (
         "Deliberate visual-only removal per ee2db2ffb, which states the "
         "/api/command force_vision route and its dev.js binder stay for a "
         "possible future re-surfacing. PINNED IN BOTH DIRECTIONS by "
-        "tests/test_settings_force_scan_dom.py:42-43 (asserts the id is ABSENT "
-        "from web/index.html) and :56 (asserts the binder is PRESENT in "
-        "web/js/panels/dev.js), so a restore AND a removal both go red there. "
-        "The guarded read is web/js/panels/dev.js:128."
+        "tests/test_settings_force_scan_dom.py (its assertNotIn asserts the id "
+        "is ABSENT from web/index.html and its assertIn asserts the binder is "
+        "PRESENT in web/js/panels/dev.js), so a restore AND a removal both go "
+        "red there. The guarded read is the `if (fsBtn)` binder in "
+        "web/js/panels/dev.js."
     ),
     "set-force-scan-status": (
         "Same decision and the same both-directions pin as set-force-scan-btn: "
         "ee2db2ffb preserved the binder deliberately, and "
-        "tests/test_settings_force_scan_dom.py:42-43,56 fails on either a "
-        "restore or a removal. The guarded write is web/js/panels/dev.js:129. "
+        "tests/test_settings_force_scan_dom.py fails on either a restore or a "
+        "removal. The guarded write is the fsStatus line of the same binder in "
+        "web/js/panels/dev.js. "
         "Delete both entries together if that decision is reversed."
     ),
 }
@@ -162,12 +168,66 @@ KNOWN_OPEN: dict[str, str] = {}
 # the set cannot grow unobserved.
 INLINE_PAGE_RESIDUE: dict[str, str] = {
     "gl-bld": (
-        "web/legacy_index.html:2323 reads #gl-bld from that page's own inline "
-        "script; the page declares only the CSS class .gl-bld at line 344. "
+        "renderItemBuildStrip in web/legacy_index.html reads #gl-bld from that "
+        "page's own inline script; the page declares only the CSS class "
+        ".gl-bld. "
         "legacy_index.html is the quarantined pre-ADR-008 snapshot and is not "
         "served (only /js/main.js loads), so this is recorded, not fixed here."
     ),
 }
+
+# What each reason above rests on: (repo-relative file, text that must still be
+# in that file). A reason names the file and the symbol; this table proves the
+# symbol is still there, so a reason cannot outlive the code it describes.
+ALLOWLIST_EVIDENCE: dict[str, tuple[tuple[str, str], ...]] = {
+    "lv-queue-sub": (
+        ("web/js/main.js", "function _lvQueueChangeError("),
+        ("web/js/main.js", 'getElementById("lv-queue-sub")'),
+    ),
+    "lm-tl-pending": (
+        ("web/index.html", "_setTimeline still references lm-tl-pending"),
+        ("web/js/panels/last_match.js", "function _setTimeline("),
+        ("web/js/panels/last_match.js", 'getElementById("lm-tl-pending")'),
+    ),
+    "set-force-scan-btn": (
+        ("web/js/panels/dev.js", "if (fsBtn)"),
+        ("web/js/panels/dev.js", 'getElementById("set-force-scan-btn")'),
+        ("tests/test_settings_force_scan_dom.py", "set-force-scan-btn"),
+    ),
+    "set-force-scan-status": (
+        ("web/js/panels/dev.js", 'getElementById("set-force-scan-status")'),
+        ("tests/test_settings_force_scan_dom.py", "set-force-scan-status"),
+    ),
+}
+INLINE_PAGE_RESIDUE_EVIDENCE: dict[str, tuple[tuple[str, str], ...]] = {
+    "gl-bld": (
+        ("web/legacy_index.html", "function renderItemBuildStrip("),
+        ("web/legacy_index.html", "getElementById('gl-bld')"),
+        ("web/legacy_index.html", ".gl-bld {"),
+    ),
+}
+
+# A source-file name, a colon and a line number: a position cite.
+_POSITION_CITE = re.compile(r"\b[\w./-]+\.(?:js|mjs|html|py|css|json):\d+")
+
+
+def _assert_reason_names_live_evidence(table, name, reason, evidence):
+    """The reason carries no position cite, names each evidence file, and the
+    evidence text is still in that file."""
+    assert evidence, f"{table} entry {name!r} has no evidence rows"
+    assert not _POSITION_CITE.search(reason), (
+        f"{table} reason for {name!r} cites a line number; name the symbol"
+    )
+    for rel, needle in evidence:
+        assert rel in reason, (
+            f"{table} reason for {name!r} does not name {rel}. An exemption "
+            "has to point at the evidence that makes the absence deliberate."
+        )
+        text = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
+        assert needle in text, (
+            f"{table} reason for {name!r} rests on {needle!r} in {rel}, which "
+            "is gone - re-derive the reason or delete the entry"
+        )
 
 
 # ------------------------------------------------------------------- scanner
@@ -280,7 +340,7 @@ def test_every_getelementbyid_literal_resolves_to_a_real_id():
         "that never renders and never complains. Fix each one at its source: "
         "restore the missing mount in markup, delete the dead reader, or - if "
         "the write is deliberately optional - add the id to ALLOWLIST above "
-        "WITH a reason citing the file:line that makes it optional.\n"
+        "WITH a reason naming the file and symbol that make it optional.\n"
         + _report(flagged)
     )
 
@@ -292,8 +352,8 @@ def test_allowlist_entries_are_live():
     Both halves matter. An entry whose call site is gone is dead weight that
     silently pre-approves the id if it ever comes back; an entry whose element
     now exists is an exemption for a problem that no longer exists; and a
-    reason with no file:line in it is the failure mode where one word waives
-    the only artifact the guard was built to catch.
+    reason that names no file and symbol is the failure mode where one word
+    waives the only artifact the guard was built to catch.
     """
     refs = _references(WEB)
     unresolved = _unresolved(WEB)
@@ -306,9 +366,8 @@ def test_allowlist_entries_are_live():
             f"ALLOWLIST carries {name!r} but the id now resolves (declared at "
             "a real site) - the exemption is obsolete, delete it"
         )
-        assert re.search(r"\.(?:js|mjs|html):\d+", reason), (
-            f"ALLOWLIST reason for {name!r} cites no file:line. An exemption "
-            "has to point at the evidence that makes the absence deliberate."
+        _assert_reason_names_live_evidence(
+            "ALLOWLIST", name, reason, ALLOWLIST_EVIDENCE.get(name, ())
         )
         assert len(reason) > 80, f"ALLOWLIST reason for {name!r} is too thin to audit"
 
@@ -495,14 +554,20 @@ def test_inline_page_script_residue_is_pinned():
         "INLINE_PAGE_RESIDUE, and a fixed one must be removed from it.\n"
         + _report(found)
     )
+    for name, reason in INLINE_PAGE_RESIDUE.items():
+        _assert_reason_names_live_evidence(
+            "INLINE_PAGE_RESIDUE", name, reason, INLINE_PAGE_RESIDUE_EVIDENCE.get(name, ())
+        )
+
+
 def test_an_id_assembled_from_an_interpolated_suffix_is_not_flagged():
     """Population 4, pinned on the real in-repo case rather than a fixture.
 
-    ``web/js/panels/ds_combo.js:296`` sets ``sigKey = blockEl.id`` and ``:309``
-    emits ``id="${sigKey}-input"``. The block is ``#csv-sugg-ds-combo``
-    (``web/index.html:2323``), so the live element is
+    ``web/js/panels/ds_combo.js`` sets ``sigKey = blockEl.id`` and then emits
+    ``id="${sigKey}-input"``. The block is ``#csv-sugg-ds-combo`` (declared in
+    ``web/index.html``), so the live element is
     ``#csv-sugg-ds-combo-input``, which
-    ``web/js/panels/active_match.js:1489`` reads. A scanner that sees only
+    ``web/js/panels/active_match.js`` reads. A scanner that sees only
     literal ``id=`` attributes reports that WORKING panel as dangling - this
     test is the standing proof that it does not.
     """
@@ -515,8 +580,8 @@ def test_an_id_assembled_from_an_interpolated_suffix_is_not_flagged():
     )
     unresolved = _unresolved(web_root)
     assert "csv-sugg-ds-combo-input" not in unresolved, (
-        "csv-sugg-ds-combo-input is created at runtime by ds_combo.js:309 and "
-        "must not be reported as dangling"
+        "csv-sugg-ds-combo-input is created at runtime by the combo-input "
+        "builder of ds_combo.js and must not be reported as dangling"
     )
     # And the reference really exists, so this is not vacuous.
     assert "csv-sugg-ds-combo-input" in _references(web_root)
