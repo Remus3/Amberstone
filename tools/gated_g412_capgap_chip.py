@@ -10,13 +10,17 @@ flag ``RC_CAPGAP_SURFACE``, default ON; computed by
 
 Facts measured at source (s144 lane gated c72) that shape the check:
 
-- The CLIENT builds the roster it posts: every ``liveclient.allPlayers`` row whose
-  ``team`` differs from the team ``_resolveMyTeam`` finds. When that resolve
-  returns null (no activePlayer name match) the skip never fires, so all 10
-  players, me and my allies included, are posted as "enemies". The server has its
-  own rule (``dashboard/_liveclient.py``: ``enemy_team`` by ``summonerName``
-  equality). A roster the two rules disagree on is a live-only defect class this
-  grader names (ROSTER_BAD) before it grades any content.
+- The CLIENT builds the roster it posts (``_amCapgapEnemyNames`` over
+  ``_amThreatEnemies``, S144-U-219): every ``liveclient.allPlayers`` row on a
+  KNOWN (truthy) team other than the one active_match.js's LOCAL
+  ``_resolveMyTeam`` finds. That local resolver is the old first-row-naming-me
+  rule (the first row whose name matches wins, its team or null), NOT the
+  hardened ``web/js/lib/item_value.js`` export (exact Riot ID first, an ambiguous
+  game name reads null); the grader ports what the client DOES, and the drift is
+  filed (S144-T-2064). When the resolve is null the client posts NOTHING and
+  hides the chip. The server has its own rule (``dashboard/_liveclient.py``:
+  ``enemy_team``). A roster the two rules disagree on is a live-only defect class
+  this grader names (ROSTER_BAD) before it grades any content.
 - The client posts ``{champion, enemies, mode, level: 6, items: []}`` and caches
   the answer per champion + roster + mode key for the life of the page, so one
   roster is fetched once. ``champion`` is ``/api/state`` ``coach.champion``
@@ -29,7 +33,9 @@ Facts measured at source (s144 lane gated c72) that shape the check:
   while ``_amDsSyntheticCs`` resolves the coach champion to a numeric id:
   ``renderActiveMatch`` and ``_amRenderDsCluster`` both return before the chip
   call otherwise, so the chip keeps its LAST paint (a post-game page can still
-  show the previous game's gap). Only a capture inside a live game counts.
+  show the previous game's gap). Only a capture inside a live game counts, and
+  live is ``/api/state`` ``lcu.phase == "InProgress"`` exactly: the client reads
+  a missing or blank phase as "-", which is not live (S144-T-2066).
 
 Sub-commands (READ-ONLY: reads the files named; no network, no write, no tick):
 
@@ -43,13 +49,15 @@ Sub-commands (READ-ONLY: reads the files named; no network, no write, no tick):
       the output says so). Verdicts and exit codes:
         RENDER_MATCH (0)      chip visible, axis label and verdict text equal the
                               expected payload; the operator eyeball is STILL owed
-        ROSTER_BAD (3)        team unresolved, enemy count not 5, the posted coach
-                              champion missing or not my row's champion, or the
-                              client and server rules disagree
+        ROSTER_BAD (3)        team unresolved (the client posts no roster), enemy
+                              count not 5, the posted coach champion missing or
+                              not my row's champion, or the client and server
+                              rules disagree
         CHIP_ABSENT (3)       the mount is not in the captured DOM
         RENDER_MISMATCH (3)   visibility, axis or verdict differs from expected
         NO_GAME (4)           liveclient empty, no roster, mode_key not sr, or an
-                              LCU phase other than InProgress (EndOfGame etc.)
+                              LCU phase other than InProgress (EndOfGame, a
+                              missing or blank phase, etc.)
         STALE_DOM (4)         DOM and state captures more than MAX_SKEW_S apart
         NO_GAP_CONSISTENT (4) no gap expected and the chip is hidden: consistent,
                               but it proves no content (the row needs a gap comp)
@@ -57,7 +65,9 @@ Sub-commands (READ-ONLY: reads the files named; no network, no write, no tick):
 RENDER_MATCH never ticks G4-12: render == compute is the SUBSTITUTION half. Only
 the operator's yes / no that the named gap is real for the comp on screen, written
 with the values this tool prints, answers the row. Prints champion names only, no
-player name, game id or player id.
+player name, game id or player id. A file that is not a JSON object, cannot be
+read or decoded, or nests too deep is REFUSED (exit 2, one stderr line); a
+non-finite --state-ts is an argparse usage error (exit 2).
 """
 from __future__ import annotations
 
@@ -125,30 +135,53 @@ def _is_me(pl: dict, me: str) -> bool:
     return rid == me or me.startswith(rid + "#") or rid == me.split("#", 1)[0]
 
 
+def _players(lc: dict) -> list:
+    """``liveclient.allPlayers`` rows; anything but a list is no roster."""
+    rows = lc.get("allPlayers")
+    return [pl for pl in rows if isinstance(pl, dict)] if isinstance(rows, list) else []
+
+
+def _js_truthy(v: Any) -> bool:
+    """JavaScript truthiness of a JSON value (an empty object or array is truthy)."""
+    if v is None or isinstance(v, bool):
+        return bool(v)
+    if isinstance(v, (int, float)):
+        return v != 0 and not (isinstance(v, float) and math.isnan(v))
+    if isinstance(v, str):
+        return v != ""
+    return True
+
+
 def _me_row(lc: dict) -> Optional[dict]:
-    """Port of active_match.js _resolveMyTeam's match: the first row naming me."""
+    """Port of active_match.js's LOCAL _resolveMyTeam match: the first row naming
+    me (not the item_value.js exact-first rule; see S144-T-2064)."""
     me = _me_name(lc)
     if not me:
         return None
-    for pl in lc.get("allPlayers") or []:
-        if isinstance(pl, dict) and _is_me(pl, me):
+    for pl in _players(lc):
+        if _is_me(pl, me):
             return pl
     return None
 
 
 def client_roster(lc: dict) -> dict:
-    """The champion + enemy list the client would post, with its team read."""
+    """The champion + enemy list the client would post, with its team read.
+
+    Ports active_match.js ``_amCapgapEnemyNames`` over ``_amThreatEnemies``: the
+    team is the first row naming me (``pl.team || null``); with no team the client
+    posts NO roster (and hides the chip); otherwise every row on a truthy team other
+    than mine, its ``championName || rawChampionName``.
+    """
     row = _me_row(lc)
-    team = (row or {}).get("team") or None
+    team = row.get("team") if row is not None and _js_truthy(row.get("team")) else None
     enemies = []
-    for pl in lc.get("allPlayers") or []:
-        if not isinstance(pl, dict):
-            continue
-        if team and pl.get("team") == team:
-            continue
-        name = str(pl.get("championName") or pl.get("rawChampionName") or "")
-        if name:
-            enemies.append(name)
+    if team is not None:
+        for pl in _players(lc):
+            if not _js_truthy(pl.get("team")) or pl.get("team") == team:
+                continue
+            name = str(pl.get("championName") or pl.get("rawChampionName") or "")
+            if name:
+                enemies.append(name)
     return {"team": team, "my_champion": str((row or {}).get("championName") or ""),
             "enemies": enemies}
 
@@ -171,8 +204,8 @@ def roster_problems(lc: dict, roster: dict, posted: str = "") -> list:
         out.append("no coach champion: the client never fetches the chip")
     elif _key(posted) != _key(roster["my_champion"]):
         out.append("posted coach champion != my roster row champion")
-    if not roster["team"]:
-        out.append("team unresolved: the client would post all players")
+    if roster["team"] is None:
+        out.append("team unresolved: the client posts no roster and hides the chip")
     if len(roster["enemies"]) != SR_ENEMIES:
         out.append(f"enemy count {len(roster['enemies'])} != {SR_ENEMIES}")
     served_me = str(lc.get("champion") or "")
@@ -224,11 +257,12 @@ def grade(state: dict, dom: dict, state_ts: float,
 
     lcu = state.get("lcu") if isinstance(state.get("lcu"), dict) else {}
     ctx["lcu_phase"] = lcu.get("phase")
-    # The client repaints the chip only in a live game; an end-of-game screen
-    # with a not-yet-stale feed can still carry the last paint.
-    if lcu.get("phase") not in (None, "", "InProgress"):
+    # The client repaints the chip only in a live game (renderActiveMatch:
+    # isLive = phase === "InProgress", a missing phase reading "-"); an
+    # end-of-game screen with a not-yet-stale feed can still carry the last paint.
+    if lcu.get("phase") != "InProgress":
         return out("NO_GAME")
-    if not lc or not lc.get("allPlayers") or str(state.get("mode_key") or "") != "sr":
+    if not lc or not _players(lc) or str(state.get("mode_key") or "") != "sr":
         return out("NO_GAME")
     if not _finite(dom.get("ts")) or not _finite(state_ts) \
             or abs(float(dom["ts"]) - float(state_ts)) > MAX_SKEW_S:
@@ -251,8 +285,10 @@ def grade(state: dict, dom: dict, state_ts: float,
             if visible else out("NO_GAP_CONSISTENT")
     want_label = axis_label(exp.get("top_gap"))
     want_verdict = _norm(exp.get("verdict"))
-    ctx.update(top_gap=exp.get("top_gap"), axis_label=want_label,
-               verdict_text=want_verdict, gaps=[g.get("axis") for g in exp.get("gaps") or []])
+    gaps = exp.get("gaps")
+    ctx.update(top_gap=exp.get("top_gap"), axis_label=want_label, verdict_text=want_verdict,
+               gaps=[g.get("axis") for g in gaps if isinstance(g, dict)]
+               if isinstance(gaps, list) else [])
     probs = []
     if not visible:
         probs.append("gap expected but chip not visible")
@@ -275,6 +311,17 @@ def _load(path: str) -> dict:
     return data
 
 
+def _finite_float(text: str) -> float:
+    """argparse type: a finite float (a NaN or inf epoch only ever read STALE_DOM)."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError(f"must be finite: {text!r}")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=TOOL, description=__doc__.split("\n", 1)[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -283,7 +330,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--state", required=True)
     g.add_argument("--dom", required=True)
     g.add_argument("--preview")
-    g.add_argument("--state-ts", type=float)
+    g.add_argument("--state-ts", type=_finite_float)
     g.add_argument("--json", action="store_true")
     return p
 
@@ -312,8 +359,11 @@ def main(argv: Optional[list] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return run(args)
-    except (ValueError, KeyError, TypeError, OSError) as exc:
-        print(f"REFUSED: {type(exc).__name__}: {exc}", file=sys.stderr)
+    except (ValueError, KeyError, TypeError, OSError, RecursionError) as exc:
+        # RecursionError: json.loads on a too-deep file. ASCII so a cp1252
+        # stderr cannot turn the refusal into a UnicodeEncodeError traceback.
+        msg = f"REFUSED: {type(exc).__name__}: {exc}"
+        print(msg.encode("ascii", "backslashreplace").decode("ascii"), file=sys.stderr)
         return 2
 
 

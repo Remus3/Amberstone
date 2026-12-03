@@ -31,7 +31,9 @@ def _lc(me: str = "PlayerOne", enemy_team=None, champion: str = "Jinx") -> dict:
 
 def _state(lc=None, mode_key: str = "sr", coach_champ: str = "Jinx") -> dict:
     # The real /api/state has no top-level "mode"; the client reads mode_key.
+    # Only lcu.phase == "InProgress" repaints the chip (S144-T-2066).
     return {"mode_key": mode_key, "coach": {"champion": coach_champ},
+            "lcu": {"phase": "InProgress"},
             "liveclient": _lc() if lc is None else lc}
 
 
@@ -90,13 +92,15 @@ def test_stale_dom_when_captures_too_far_apart_or_untimed():
     assert g.grade(_state(), _dom(ts=T0 - 4.9), T0, _fn(GAP))["verdict"] == "RENDER_MATCH"
 
 
-def test_unresolved_team_is_roster_bad_because_the_client_posts_all_ten():
+def test_unresolved_team_is_roster_bad_because_the_client_posts_no_roster():
+    # S144-U-219 / S144-T-2065: _amThreatEnemies returns [] with no team, so the
+    # client never fetches and hides the chip (it used to post all ten).
     fn = _fn(GAP)
     r = g.grade(_state(lc=_lc(me="Nobody")), _dom(), T0, fn)
     assert r["verdict"] == "ROSTER_BAD" and fn.seen == []
-    assert len(r["enemies"]) == 10
+    assert r["enemies"] == []
     assert any("team unresolved" in p for p in r["problems"])
-    assert any("enemy count 10" in p for p in r["problems"])
+    assert any("enemy count 0" in p for p in r["problems"])
 
 
 def test_client_and_server_roster_disagreement_is_roster_bad():
@@ -279,8 +283,9 @@ def test_render_markup_and_client_team_skip_match_the_grader():
     js = _read("web/js/panels/active_match.js")
     assert 'class="capability-gap-axis"' in js and 'class="capability-gap-verdict"' in js
     assert "block.dataset.capgapAxis = axis" in js
-    # A null team never skips a row: the fact ROSTER_BAD "team unresolved" rests on.
-    assert "if (myTeam && pl.team === myTeam) continue;" in js
+    # The unresolved-team and known-team facts are pinned on the capgap path's
+    # own functions in tests/test_gated_g412_capgap_chip_true_audit_s144t529.py
+    # (S144-T-2068); the old bare-substring pin here matched other panels' loops.
     assert "champion: myChamp, enemies: enemyNames, mode, level: 6, items: []" in js
     assert f'id="{g.MOUNT_ID}"' in _read("web/index.html")
     assert 'block.dataset.capgapAxis = axis || "none";' in js
