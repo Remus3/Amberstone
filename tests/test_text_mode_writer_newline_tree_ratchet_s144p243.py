@@ -16,6 +16,12 @@ Cycle 462 widened the shapes to ``gzip`` / ``bz2`` / ``lzma`` ``.open(p, "wt")``
 handlers (``FileHandler`` and its rotating siblings, which take no ``newline``): measured over the same tree,
 zero production calls of either shape, so the baseline did not move.
 
+S144-P-1021 closed the computed-mode blind spot: ``open(p, mode_var)`` (builtin ``open``, ``io.open``,
+``os.fdopen``, the tempfile constructors) with a mode the scan cannot read and no ``newline=`` is now a hit.
+Measured 2026-12-03 over the same tree: zero production calls of that shape, so the baseline did not move.
+PowerShell ``Set-Content`` / ``Add-Content`` / ``Out-File`` write CRLF by design and are not a Python writer shape
+(filed, not scanned here).
+
 A scan is a claim about its own pattern, so ``test_scanner_is_live`` proves each shape is reported and each LF-safe
 spelling is quiet. ``tools/run_phase2_smoke.py`` wraps ``sys.stdout.buffer`` in ``io.TextIOWrapper`` (console, not a
 file) and is deliberately not a writer shape here.
@@ -90,12 +96,37 @@ def scan_source(src: str) -> list[tuple[int, str]]:
                         and fn.value.id in _COMPRESSION_MODULES and "t" not in mode):
                     continue  # gzip / bz2 / lzma "w" / "a" are BINARY there; only "wt" / "at" translate
                 hits.append((node.lineno, f"{name} {mode}"))
+            elif mode is None and _has_computed_mode(node, fn, name, kws) and "newline" not in kws:
+                # A mode the scan cannot read (a variable or a conditional) may be text-mode write: flag it.
+                hits.append((node.lineno, f"{name} <computed mode>"))
             continue
         if (name in ("writer", "DictWriter") and isinstance(fn, ast.Attribute)
                 and isinstance(fn.value, ast.Name) and fn.value.id == "csv"
                 and "lineterminator" not in kws):
             hits.append((node.lineno, f"csv.{name}"))
     return hits
+
+
+def _has_computed_mode(node: ast.Call, fn: ast.AST, name: str, kws: dict) -> bool:
+    """True when a file-opening call passes a mode that is not a string literal.
+
+    Only receivers that are certainly a file open count: builtin ``open``, ``io.open``, ``os.fdopen`` and the
+    tempfile constructors. ``Path.open`` / ``opener.open(req)`` / ``Image.open(x)`` / ``os.open(p, flags)`` take a
+    non-mode second argument or no receiver certainty, and stay quiet (measured 2026-12-03: zero production
+    computed-mode text opens in the tree, so this widening moves no baseline)."""
+    if name in _MODE_FIRST:
+        pos = 0
+    elif name == "fdopen" and isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == "os":
+        pos = 1
+    elif name == "open" and (isinstance(fn, ast.Name)
+                             or (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name)
+                                 and fn.value.id == "io")):
+        pos = 1
+    else:
+        return False
+    if "mode" in kws:
+        return _const_str(kws["mode"]) is None
+    return len(node.args) > pos and _const_str(node.args[pos]) is None
 
 
 def _is_module_name(node: ast.AST) -> bool:
@@ -150,6 +181,11 @@ def test_scanner_is_live():
         "gzip.open wt": "import gzip\ngzip.open(p, 'wt')",
         "bz2.open at": "import bz2\nbz2.open(p, mode='at')",
         "lzma.open wt": "import lzma\nlzma.open(p, 'wt')",
+        "builtin open, computed mode": "open(p, mode_var)",
+        "builtin open, computed mode kw": "open(p, mode=m)",
+        "io.open, computed mode": "import io\nio.open(p, 'w' if x else 'a')",
+        "fdopen, computed mode": "import os\nos.fdopen(fd, m)",
+        "NamedTemporaryFile, computed mode": "import tempfile\ntempfile.NamedTemporaryFile(mode=m)",
         "logging.FileHandler": "import logging\nlogging.FileHandler(p)",
         "RotatingFileHandler": "from logging.handlers import RotatingFileHandler\nRotatingFileHandler(p)",
         "TimedRotatingFileHandler": "import logging.handlers as h\nh.TimedRotatingFileHandler(p)",
@@ -174,6 +210,12 @@ def test_scanner_is_live():
         "import bz2\nbz2.open(p, mode='a')",
         "import gzip\ngzip.open(p, 'rt')",
         "import gzip\ngzip.open(p, 'wt', newline='\\n')",
+        "open(p, mode_var, newline='\\n')",
+        "opener.open(req, timeout=3)",
+        "Image.open(io.BytesIO(raw))",
+        "zf.open(info)",
+        "RoundStore.open(path, readonly=True)",
+        "os.open(p, os.O_WRONLY | os.O_CREAT)",
         "from core.log_rotation import LFRotatingFileHandler\nLFRotatingFileHandler(p)",
         "from core.log_rotation import LFFileHandler\nLFFileHandler(p)",
     ]
