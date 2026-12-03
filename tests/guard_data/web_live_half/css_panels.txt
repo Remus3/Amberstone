@@ -13,7 +13,7 @@ a923d6de4797af53e3e3cdc90d985269bbfe6244c9e677348ee32f54fdc67234  web/css/panels
 
 e752469ae20b14847318f9bf70e92d4044fa54a5f7b2852099b130ef80971b20  web/css/panels/build_insights.css
 
-1cc264dafb81f6b4c7942078f38a31234b9b873ed627fda608d09a0c4d7cd8d6  web/css/panels/build_module.css
+bf2fc3991075c6fc89665bec3114e091ea54acc90a8bed60d689d9142a65af56  web/css/panels/build_module.css
 
 c76dada2f4f9d6d9b458adafe00575cd9b1a62f3999748f88fc7f416d23e7fee  web/css/panels/build_order.css
 

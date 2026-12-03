@@ -3581,9 +3581,19 @@ function _dsIcon(r, ownedSet, planState, opts) {
 // visually distinguish from the offensive DS strip.
 function _defIcon(rec, ownedSet) {
   const wrap = document.createElement("div");
-  wrap.style.cssText = "position:relative;width:62px;text-align:center;";
+  // S144-U-597: at least the old 62px, growing to its category caption.
+  wrap.style.cssText = "position:relative;min-width:62px;text-align:center;";
   const name = rec.name || "?";
   const id = rec.item_id || 0;
+  // S144-U-597: a defensive pick carries no delta, so the icon AND its
+  // fallback tile are titled by the pick's reason (the fallback said
+  // "<name> (+0dps)").
+  const title = `${name} - ${rec.reason || rec.category || ""}`;
+  const fallback = () => {
+    const tile = _dsIconFallback(name, id, 0);
+    tile.title = title;
+    return tile;
+  };
   // ownedSet carries id strings AND lowercased names (2026-06-10).
   const owned = ownedSet && (ownedSet.has(String(id))
                              || ownedSet.has(String(name).toLowerCase()));
@@ -3592,19 +3602,19 @@ function _defIcon(rec, ownedSet) {
     const img = document.createElement("img");
     img.src = `/data/ddragon/${ver}/img/item/${id}.png`;
     img.alt = name;
-    img.title = `${name} - ${rec.reason || rec.category || ""}`;
+    img.title = title;
     img.style.cssText = "width:44px;height:44px;border-radius:6px;border:2px solid #f59e0b;display:block;margin:0 auto;";
     img.onerror = () => {
       if (!img.dataset.cdnRetry) {
         img.dataset.cdnRetry = "1";
         img.src = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${id}.png`;
       } else {
-        img.replaceWith(_dsIconFallback(name, id, 0));
+        img.replaceWith(fallback());
       }
     };
     wrap.appendChild(img);
   } else {
-    wrap.appendChild(_dsIconFallback(name, id, 0));
+    wrap.appendChild(fallback());
   }
   if (owned) {
     const ow = document.createElement("div");
@@ -3612,9 +3622,11 @@ function _defIcon(rec, ownedSet) {
     ow.style.cssText = "position:absolute;left:0;right:0;top:14px;text-align:center;font-size:9px;font-weight:700;letter-spacing:0.08em;background:rgba(0,0,0,0.7);color:#5dd47e;padding:2px 0;pointer-events:none;";
     wrap.appendChild(ow);
   }
+  // S144-U-597: the category caption is styled by .bm-def-cap
+  // (build_module.css) at the --fs-xs floor; it was an inline 10px.
   const cap = document.createElement("div");
+  cap.className = "bm-def-cap";
   cap.textContent = rec.category || "";
-  cap.style.cssText = "font-size:10px;font-weight:600;color:#f59e0b;margin-top:2px;text-transform:uppercase;letter-spacing:0.4px;";
   wrap.appendChild(cap);
   return wrap;
 }
