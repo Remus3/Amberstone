@@ -38,6 +38,20 @@ import pytest
 from core.item_wpa import load_legendary_ids
 from tests.snapshot_panels.conftest import _WS_STUB
 
+# s172 (tests/test_wait_for_function_sync_predicate_s172.py): wait_for_function
+# never awaits a Promise the predicate returns, so the items index module is
+# imported once and a SYNC predicate polls its live ITEMS.ready flag.
+_ITEMS_IMPORT = """async () => {
+  window.__rcItems = (await import('/js/lib/items_index.js')).ITEMS;
+}"""
+_ITEMS_READY = "() => !!(window.__rcItems && window.__rcItems.ready)"
+
+
+def _wait_items_ready(page):
+    page.evaluate(_ITEMS_IMPORT)
+    page.wait_for_function(_ITEMS_READY, timeout=10_000)
+
+
 _ROOT = Path(__file__).resolve().parents[2]
 _MOCK = _ROOT / "web" / "data" / "ui_mock"
 _DDRAGON_ITEMS = _ROOT / "data" / "meta" / "ddragon_items.json"
@@ -222,9 +236,7 @@ def test_the_name_rule_in_page(mock_server, pw_browser):
     try:
         page.goto(mock_server.url + "/?ui_mock=1&mode=arena#last-match",
                   wait_until="domcontentloaded", timeout=15_000)
-        page.wait_for_function(
-            "async () => (await import('/js/lib/items_index.js')).ITEMS.ready",
-            timeout=10_000)
+        _wait_items_ready(page)
         out = page.evaluate(_UNIT)
     finally:
         page.close()
@@ -271,9 +283,7 @@ def test_the_strip_redraws_when_the_items_index_lands(
     try:
         page.goto(mock_server.url + "/?ui_mock=1&mode=arena#last-match",
                   wait_until="domcontentloaded", timeout=15_000)
-        page.wait_for_function(
-            "async () => (await import('/js/lib/items_index.js')).ITEMS.ready",
-            timeout=10_000)
+        _wait_items_ready(page)
         out = page.evaluate(_LATE, _WPA)
     finally:
         page.close()

@@ -29,6 +29,7 @@ no longer claims to be loading).
 """
 import pytest
 
+from tests.snapshot_panels._champ_names import wait_for_champ_names
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _NA = "fight model not available"
@@ -95,14 +96,7 @@ def _dashboard(mock_server, pw_browser, answer, calls):
     ctx, page, errors = _open(mock_server, pw_browser,
                               "/?ui_mock=1&mode=sr#active-match", answer,
                               calls)
-    page.wait_for_function(
-        """async () => {
-          try {
-            const m = await import('/js/panels/cc_conditional_pressure.js');
-            const n = m.resolveChampNames ? m.resolveChampNames([222]) : [];
-            return !!(n && n.length && n[0]);
-          } catch (e) { return false; }
-        }""", timeout=10_000)
+    wait_for_champ_names(page, [222])
     page.evaluate(_MOUNT)
     return ctx, page, errors
 

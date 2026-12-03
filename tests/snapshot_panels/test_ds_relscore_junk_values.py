@@ -25,6 +25,7 @@ values only: no game, match or player id.
 import json
 from urllib.parse import parse_qs, urlparse
 
+from tests.snapshot_panels._champ_names import wait_for_champ_names
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOUNT = "csv-ds-relscore"
@@ -135,12 +136,7 @@ def test_ds_relscore_card_paints_only_the_honest_values(
         page.goto(mock_server.url + "/?ui_mock=1&mode=sr#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
         # The champion index must resolve id 51 (the card hides until then).
-        page.wait_for_function(
-            """async () => {
-              const m = await import('/js/panels/cc_conditional_pressure.js');
-              const n = m.resolveChampNames([51]);
-              return !!(n && n.length && n[0]);
-            }""", timeout=10_000)
+        wait_for_champ_names(page, [51])
         got = page.evaluate(_RENDER, [_MOUNT, _CS, ""])
         full = page.evaluate(
             _RENDER, [_MOUNT, dict(_CS, my_owned_items=_SIX), "build full"])

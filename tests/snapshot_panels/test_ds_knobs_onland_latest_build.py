@@ -23,6 +23,7 @@ TYPOGRAPHY (the row text keeps the card's own computed size, at least 16 px,
 same on both cards), HIT-TARGETS (no control added to the rows), HIERARCHY
 (the card names the current build's best item, not a stale one).
 """
+from tests.snapshot_panels._champ_names import wait_for_champ_names
 from tests.snapshot_panels.conftest import _WS_STUB
 
 # Real /api/ds-knobs shape (ok / champion / knobs / rows / count), synthetic
@@ -110,14 +111,7 @@ def _open(mock_server, pw_browser):
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.goto(mock_server.url + "/?ui_mock=1&mode=sr#active-match",
               wait_until="domcontentloaded", timeout=15_000)
-    page.wait_for_function(
-        """async () => {
-          try {
-            const m = await import('/js/panels/cc_conditional_pressure.js');
-            const n = m.resolveChampNames ? m.resolveChampNames([222]) : [];
-            return !!(n && n.length && n[0]);
-          } catch (e) { return false; }
-        }""", timeout=10_000)
+    wait_for_champ_names(page, [222])
     page.evaluate(_SETUP)
     return ctx, page, errors
 

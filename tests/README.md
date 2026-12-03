@@ -48,6 +48,8 @@ that does not exist.
   path-traversal hardening (cycle 8).
 - `test_p2w1_dash_b.py` - the `/api/state` hot-path pipeline: the
   adaptation latch no-raise contract (cycle 8).
+- `test_p2w1_dash_b_cites_s144p1005.py` - symbol-cite guard for
+  `test_p2w1_dash_b.py` (S144-P-1005).
 - `test_p2w1_dash_c.py` - champ-select and lobby routes (`routes_pickban`)
   (cycle 8).
 - `test_p2w1_dash_d.py` - the Daemon Slayer dashboard routes, one test class

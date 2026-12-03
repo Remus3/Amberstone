@@ -70,7 +70,10 @@ def _fulfill_json(body):
     return lambda route: route.fulfill(status=200, content_type="application/json", body=body)
 
 
-def _open(mock_server, pw_browser, mode, routes, ready):
+def _open(mock_server, pw_browser, mode, install_routes, ready):
+    """`install_routes(page)` registers the test's routes. Each caller writes
+    its page.route call with a literal pattern, so the RM-1506 matcher guard
+    can read the pattern at the call site."""
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
@@ -78,8 +81,7 @@ def _open(mock_server, pw_browser, mode, routes, ready):
     page.add_init_script(_NO_MOTION)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
-    for pattern, body in routes:
-        page.route(pattern, _fulfill_json(body))
+    install_routes(page)
     page.goto(
         mock_server.url + f"/?ui_mock=1&mode={mode}#champ-select",
         wait_until="domcontentloaded",
@@ -106,7 +108,7 @@ def test_champion_icon_src_is_an_id_token(mock_server, pw_browser, mode, version
         mock_server,
         pw_browser,
         mode,
-        [("**/data/champions_index.json*", _index(served))],
+        lambda page: page.route("**/data/champions_index.json*", _fulfill_json(_index(served))),
         f"!!document.querySelector({json.dumps(_HOSTILE_CELL_IMG[mode])})"
         f" || document.querySelectorAll('{_VIEW} .inj').length > 0",
     )
@@ -165,7 +167,7 @@ def test_enemy_tag_chips_render_served_tags_as_text(mock_server, pw_browser):
         mock_server,
         pw_browser,
         "sr",
-        [("**/api/dictionary/champion-tags*", _TAGS)],
+        lambda page: page.route("**/api/dictionary/champion-tags*", _fulfill_json(_TAGS)),
         "document.querySelectorAll('#csv-enemies-list .csv-team-cell-tag').length > 0"
         " || document.querySelectorAll('#csv-enemies-list .inj').length > 0",
     )

@@ -38,6 +38,19 @@ from tests.snapshot_panels.test_pgr_team_comp_arena_subteam import (
     ARENA, MOCK, SR, _open,
 )
 
+# s172 (tests/test_wait_for_function_sync_predicate_s172.py): wait_for_function
+# never awaits a Promise the predicate returns, so the items index module is
+# imported once and a SYNC predicate polls its live ITEMS.ready flag.
+_ITEMS_IMPORT = """async () => {
+  window.__rcItems = (await import('/js/lib/items_index.js')).ITEMS;
+}"""
+_ITEMS_READY = "() => !!(window.__rcItems && window.__rcItems.ready)"
+
+
+def _wait_items_ready(page):
+    page.evaluate(_ITEMS_IMPORT)
+    page.wait_for_function(_ITEMS_READY, timeout=10_000)
+
 _ROOT = Path(__file__).resolve().parent.parent.parent
 _INDEX = _ROOT / "web" / "data" / "items_index.json"
 BRAWL = MOCK / "last_match_brawl.json"
@@ -98,9 +111,7 @@ def _read(mock_server, pw_browser, view, mode, viewport=_VIEWPORTS[0]):
     page.on("pageerror", lambda err: errors.append(str(err)))
     try:
         prefix = _open(page, mock_server.url, view, mode, fixture, body)
-        page.wait_for_function(
-            "async () => (await import('/js/lib/items_index.js')).ITEMS.ready",
-            timeout=10_000)
+        _wait_items_ready(page)
         out = page.evaluate(_READ, prefix)
     finally:
         page.close()
@@ -176,9 +187,7 @@ def test_unknown_id_stays_unnamed_and_a_quoted_name_survives(
     try:
         page.goto(mock_server.url + "/?ui_mock=1&mode=sr#last-match",
                   wait_until="domcontentloaded", timeout=15_000)
-        page.wait_for_function(
-            "async () => (await import('/js/lib/items_index.js')).ITEMS.ready",
-            timeout=10_000)
+        _wait_items_ready(page)
         out = page.evaluate(_UNIT)
     finally:
         page.close()
@@ -218,9 +227,7 @@ def test_the_roster_redraws_when_the_items_index_lands(
     page.add_init_script(_WS_STUB)
     try:
         prefix = _open(page, mock_server.url, view, "arena", fixture, body)
-        page.wait_for_function(
-            "async () => (await import('/js/lib/items_index.js')).ITEMS.ready",
-            timeout=10_000)
+        _wait_items_ready(page)
         out = page.evaluate(_LATE, prefix)
     finally:
         page.close()

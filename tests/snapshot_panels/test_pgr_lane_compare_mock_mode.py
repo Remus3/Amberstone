@@ -144,10 +144,12 @@ def _open(mock_server, pw_browser, mode, viewport=(1920, 920)):
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.on("request", lambda req: lane_fetches.append(req.url)
             if _LANE_FIXTURE in req.url else None)
-    for route in ("**/api/item-wpa*", "**/api/skill-wpa*"):
-        page.route(route, lambda r: r.fulfill(
-            status=200, content_type="application/json",
-            body='{"ok": true, "items": []}'))
+    def _empty_wpa(r):
+        r.fulfill(status=200, content_type="application/json",
+                  body='{"ok": true, "items": []}')
+
+    page.route("**/api/item-wpa*", _empty_wpa)
+    page.route("**/api/skill-wpa*", _empty_wpa)
     page.route("**/data/ddragon/**", lambda r: r.fulfill(status=404, body=""))
     page.route("https://ddragon.leagueoflegends.com/**",
                lambda r: r.fulfill(status=404, body=""))

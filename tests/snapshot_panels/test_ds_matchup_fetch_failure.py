@@ -27,6 +27,7 @@ Synthetic values only: no game, match or player id.
 """
 import json
 
+from tests.snapshot_panels._champ_names import wait_for_champ_names
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOUNT = "csv-sugg-ds-matchup"
@@ -117,12 +118,7 @@ def test_ds_matchup_card_backs_off_a_failed_route(mock_server, pw_browser):
                                timeout=10_000)
         # The champion index must resolve every id (the card hides until
         # the operator's champion resolves; a row waits for its own).
-        page.wait_for_function(
-            """async () => {
-              const m = await import('/js/panels/cc_conditional_pressure.js');
-              const n = m.resolveChampNames([222, 122, 64, 103, 51]);
-              return !!(n && n.length === 5 && n.every((x) => !!x));
-            }""", timeout=10_000)
+        wait_for_champ_names(page, [222, 122, 64, 103, 51])
         for kind in _ANSWERS:
             current["kind"] = kind
             hits.clear()

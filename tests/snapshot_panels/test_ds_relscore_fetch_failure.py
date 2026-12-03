@@ -20,6 +20,7 @@ covers the 5-phase audit numbers for the failure line: page overflow, the
 card's own sideways overflow, computed font size and tint, controls.
 Synthetic values only: no game, match or player id.
 """
+from tests.snapshot_panels._champ_names import wait_for_champ_names
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOUNT = "csv-ds-relscore"
@@ -102,12 +103,7 @@ def test_ds_relscore_card_reads_not_available_on_a_failed_route(
         page.goto(mock_server.url + "/?ui_mock=1&mode=sr#active-match",
                   wait_until="domcontentloaded", timeout=15_000)
         # The champion index must resolve id 51 (the card hides until then).
-        page.wait_for_function(
-            """async () => {
-              const m = await import('/js/panels/cc_conditional_pressure.js');
-              const n = m.resolveChampNames([51]);
-              return !!(n && n.length && n[0]);
-            }""", timeout=10_000)
+        wait_for_champ_names(page, [51])
         for kind in _ANSWERS:
             current["kind"] = kind
             hits.clear()

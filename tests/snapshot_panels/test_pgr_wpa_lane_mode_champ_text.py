@@ -112,10 +112,12 @@ def _render(mock_server, pw_browser):
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
-    for route in ("**/api/item-wpa*", "**/api/skill-wpa*"):
-        page.route(route, lambda r: r.fulfill(
-            status=200, content_type="application/json",
-            body='{"ok": true, "items": []}'))
+    def _empty_wpa(r):
+        r.fulfill(status=200, content_type="application/json",
+                  body='{"ok": true, "items": []}')
+
+    page.route("**/api/item-wpa*", _empty_wpa)
+    page.route("**/api/skill-wpa*", _empty_wpa)
     page.route("**/data/ddragon/**", lambda r: r.fulfill(status=404, body=""))
     page.route("https://ddragon.leagueoflegends.com/**",
                lambda r: r.fulfill(status=404, body=""))
