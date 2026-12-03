@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_pgr_team_comp_item_names.py
+tests/snapshot_panels/test_pgr_team_comp_item_names.py.
 
 Every item icon on the Post Game Review Team Comp roster names its item
 (session 144, lane uiux, S144-U-539, closes S144-U-537).

@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_ui_mock_aram_item_legality.py
+tests/snapshot_panels/test_ui_mock_aram_item_legality.py.
 
 Every item the ARAM Post Game Review ui_mock fixture builds is an item an
 ARAM game can hold (session 144, lane uiux, S144-U-541, closes S144-U-540).

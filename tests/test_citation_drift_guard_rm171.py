@@ -777,14 +777,6 @@ _KNOWN_BROKEN: tuple[tuple[str, str, str, str], ...] = (
         "measured at 35c6730f; the module is 464 lines after S144-U-258 and "
         "carries no live glyph since S144-U-256.",
     ),
-    (
-        "BACKLOG.md",
-        "main.js:8390-8405",
-        "HISTORICAL",
-        "The RM-1658 row's main.js cite is 'file:line as read at b0eb6698b'; "
-        "main.js is 8400 lines after S144-U-258 removed two dead blocks, so "
-        "the sha-qualified range runs past the end of today's file.",
-    ),
 ) + tuple(
     # 2026-11-09, S144-U-260 (session 144 uiux lane). The never-rendered
     # WHAT WENT view was retired, so right_now.js shrank from 577 lines to
@@ -884,20 +876,6 @@ _KNOWN_BROKEN: tuple[tuple[str, str, str, str], ...] = (
         ("docs/RM125_web_live_glyph_adjudication.md", "web/js/panels/next.js:151"),
         ("docs/RM125_web_live_glyph_adjudication.md", "web/js/panels/next.js:173"),
     )
-) + (
-    # Same cut: web/index.html shrank from 2481 lines to 2469, so the
-    # BACKLOG.md RM-1658 row's badge cite ("file:line as read at
-    # b0eb6698b") now runs past the end. It is a sha-qualified read like
-    # the main.js:8390-8405 entry above; BACKLOG.md is the research
-    # lane's in s144, so a lane does not re-word it.
-    (
-        "BACKLOG.md",
-        "web/index.html:2475",
-        "HISTORICAL",
-        "The RM-1658 row's #advisory-badge cite is 'file:line as read at "
-        "b0eb6698b'; web/index.html is 2469 lines after S144-U-265 retired "
-        "the NEXT panel markup, so the sha-qualified line runs past the end.",
-    ),
 ) + tuple(
     # S144-R-19 (a) (lane queue, 7fadbe3f99) moved vision_server/_game_window.py
     # to core/game_window.py with no re-export shim. These BACKLOG.md research

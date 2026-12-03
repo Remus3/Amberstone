@@ -215,7 +215,7 @@ def test_the_no_line_sentinel_is_spoken_not_available(mock_server, pw_browser,
     assert e["sr"] == "not available", e
     assert e["srPos"] == "absolute", e
     assert e["srBox"][0] <= 1 and e["srBox"][1] <= 1, e
-    assert "not available" in snap and "- text: \"-\"" not in snap, snap
+    assert "not available" in snap and '- text: "-"' not in snap, snap
     assert r["overflow"] == 0
     assert not errors, errors[:3]
 

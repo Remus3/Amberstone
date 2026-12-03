@@ -29,7 +29,7 @@ import coaches.loadout_resolver as lr
 _MAP = {"sr": "11", "aram": "12", "arena": "30"}
 
 
-@pytest.fixture()
+@pytest.fixture
 def synthetic_items(tmp_path, monkeypatch):
     # Ids in the order that made the mode-blind index pick the mirror (last
     # wins); maps copied from DDragon 16.22.1 for these exact ids.
@@ -95,8 +95,9 @@ def test_served_builds_hold_only_map_legal_ids(mode):
     ARAM build paths naming Gargoyle Stoneplate, on no map-12 id), so a
     served id illegal on its map is a defect whether or not a twin exists.
     """
-    if not lr._DDRAGON_ITEMS.exists() or not lr._LOADOUTS_PATH.exists():
-        pytest.skip("committed DDragon items or loadouts absent")
+    # Both files are tracked in git, so an absent one is a defect, not a skip.
+    assert lr._DDRAGON_ITEMS.exists() and lr._LOADOUTS_PATH.exists(), (
+        "committed DDragon items or loadouts absent")
     lr._items_by_name_cache = None
     if hasattr(lr, "_item_ids_by_name_cache"):
         lr._item_ids_by_name_cache = None
@@ -120,8 +121,9 @@ def test_served_builds_hold_only_map_legal_ids(mode):
 
 @pytest.mark.parametrize("champ,mode", [("Jinx", "arena"), ("Jinx", "aram"), ("Jinx", "sr")])
 def test_lcu_item_set_push_holds_map_legal_ids(champ, mode):
-    if not lr._DDRAGON_ITEMS.exists() or not lr._LOADOUTS_PATH.exists():
-        pytest.skip("committed DDragon items or loadouts absent")
+    # Both files are tracked in git, so an absent one is a defect, not a skip.
+    assert lr._DDRAGON_ITEMS.exists() and lr._LOADOUTS_PATH.exists(), (
+        "committed DDragon items or loadouts absent")
     data = _ddragon()
     map_id = _MAP[mode]
     rows = lr.list_variants(champ, mode)

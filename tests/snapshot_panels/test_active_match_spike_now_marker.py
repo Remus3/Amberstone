@@ -1,4 +1,4 @@
-"""tests/snapshot_panels/test_active_match_spike_now_marker.py
+"""tests/snapshot_panels/test_active_match_spike_now_marker.py.
 
 S144-U-479 (s144 uiux cycle 474) - the Active Match spike-curve "now"
 marker sits at the live game minute, not at minute 0.
@@ -103,7 +103,7 @@ _SPIKE_BODY = {
 }
 
 
-@pytest.fixture()
+@pytest.fixture
 def page(mock_server, pw_browser):
     import json as _json
 

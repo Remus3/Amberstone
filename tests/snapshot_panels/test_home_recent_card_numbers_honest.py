@@ -135,10 +135,9 @@ def test_home_recent_card_numbers_read_only_when_honest(
             row = dict(body["recent"][0])
             row.update({"mode": "SR", "timestamp": TS})
             row.pop("mode_subtype", None)
-            for key, val in (("duration_s", dur), ("cs", cs),
-                             ("cs_per_min", rate)):
-                if val is not _MISSING:
-                    row[key] = val
+            row.update({key: val for key, val in (("duration_s", dur), ("cs", cs),
+                                                  ("cs_per_min", rate))
+                        if val is not _MISSING})
             rows.append(row)
         body["recent"] = rows
         got = _load(mock_server, pw_browser, body)

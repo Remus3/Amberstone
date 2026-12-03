@@ -45,7 +45,7 @@ _REC = {
 }
 
 
-@pytest.fixture()
+@pytest.fixture
 def synthetic_items(tmp_path, monkeypatch):
     # Ids in the order that made the mode-blind index pick the mirror (last
     # wins); maps copied from DDragon 16.22.1 for these exact ids.

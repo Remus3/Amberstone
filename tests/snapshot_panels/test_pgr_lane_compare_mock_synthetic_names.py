@@ -109,10 +109,11 @@ def _stored_names(path):
     try:
         out = set()
         for col in ("riot_id_game_name", "summoner_name"):
-            for (v,) in con.execute(
+            out.update(
+                str(v).strip().lower()
+                for (v,) in con.execute(
                     f"SELECT DISTINCT {col} FROM participants"
-                    f" WHERE {col} IS NOT NULL AND {col} <> ''"):
-                out.add(str(v).strip().lower())
+                    f" WHERE {col} IS NOT NULL AND {col} <> ''"))
         return out
     finally:
         con.close()

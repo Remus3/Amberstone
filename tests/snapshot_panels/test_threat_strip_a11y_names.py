@@ -287,7 +287,7 @@ def test_every_donut_tile_is_28px_and_keeps_its_sigil(
     assert len(got["rows"]) == len(rows), got["rows"]
     for row, (_champ, donut) in zip(got["rows"], rows):
         assert (row["w"], row["h"]) == (28, 28), row
-        if donut == "Damage mix: no items yet" or donut == "Damage mix: unavailable":
+        if donut in ("Damage mix: no items yet", "Damage mix: unavailable"):
             assert row["sigil"] == "?" and row["sigilShown"], row
         elif donut == "Damage mix: computing":
             assert row["sigil"] == "." and row["sigilShown"], row

@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_pgr_team_comp_arena_team_labels.py
+tests/snapshot_panels/test_pgr_team_comp_arena_team_labels.py.
 
 The Post Game Review Team Comp tab heads every other Arena team in the
 enemy list with its own label (session 144, lane uiux, S144-U-532, closes

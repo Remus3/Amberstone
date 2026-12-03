@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_ui_mock_active_match_ds_pick_keys.py
+tests/snapshot_panels/test_ui_mock_active_match_ds_pick_keys.py.
 
 The SR, ARAM, ARAM Mayhem and Arena Active Match audit pages carry their
 Daemon Slayer picks in the key shape the producer sends (session 144, lane

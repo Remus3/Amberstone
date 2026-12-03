@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_user_builds_editor_title_clamp.py
+tests/snapshot_panels/test_user_builds_editor_title_clamp.py.
 
 The User Builds editor title is at most two lines tall at every width
 (session 144, lane uiux, S144-U-582; closes S144-U-579).

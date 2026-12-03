@@ -208,7 +208,7 @@ def test_enter_and_space_select_and_focus_survives_the_repaint(chart):
 def test_a_mouse_selected_mode_keeps_focus_after_the_repaint(chart):
     key, page = chart
     modes, dflt = _CHARTS[key][2], _CHARTS[key][3]
-    target = [m for m in modes if m != dflt][0]
+    target = next(m for m in modes if m != dflt)
     page.click(_tab(key, target))
     _wait_selected(page, key, target)
     s = _state(page, key)

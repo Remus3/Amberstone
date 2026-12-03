@@ -260,7 +260,7 @@ class ConsumerPinTests(unittest.TestCase):
         self.assertEqual(self._const_modes(code), ["_modeForQueue(cs.queue_id)"])
         self.assertEqual(
             self._calls(code, "fetchDsRelscore"),
-            ["champ,mode,items,_DSR_LEVEL,()=>renderDsRelscore(blockEl,cs)"],
+            ["champ,mode,items,_DSR_LEVEL,hostRec.repaint"]  # S144-U-443,
         )
 
     def test_skill_order_render_sends_literal_sr(self) -> None:

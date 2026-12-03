@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_ui_mock_sr_aram_item_legality.py
+tests/snapshot_panels/test_ui_mock_sr_aram_item_legality.py.
 
 Every item id the Summoner's Rift and ARAM ui_mock fixtures name is an item
 their mode's map can hold (session 144, lane uiux, S144-U-543, the SR / ARAM

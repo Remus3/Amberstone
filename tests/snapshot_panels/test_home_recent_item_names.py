@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_home_recent_item_names.py
+tests/snapshot_panels/test_home_recent_item_names.py.
 
 Every item icon on a Home RECENT card names its item (session 144, lane
 uiux, S144-U-547, closes S144-U-546).

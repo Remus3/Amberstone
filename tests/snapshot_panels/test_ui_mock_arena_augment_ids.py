@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_ui_mock_arena_augment_ids.py
+tests/snapshot_panels/test_ui_mock_arena_augment_ids.py.
 
 The Arena Post Game Review mock carries the augment ids an Arena game
 reports (session 144, lane uiux, S144-U-558, the augment half of
@@ -101,8 +101,11 @@ def test_premise_fixture_is_the_arena_game_and_both_dictionaries_exist():
     assert en["map_id"] == 30 and en["queue_id"] == 1750, en["queue_id"]
     assert str(en["game_version"]).startswith("16.10."), en["game_version"]
     assert DICT_MOCK_PATCH.is_file() and DICT_CURRENT.is_file()
-    assert (ROOT / "data" / "daemon_slayer" / "current.txt").read_text(
-        encoding="utf-8").strip() == "16.22.1"
+    # The live patch moved on (16.23.1 at the s180 landing); the 16.22.1 table the
+    # fixture is pinned to ships alongside it, so "current" is "at or past 16.22.1".
+    live = (ROOT / "data" / "daemon_slayer" / "current.txt").read_text(
+        encoding="utf-8").strip()
+    assert tuple(int(x) for x in live.split(".")) >= (16, 22, 1), live
     assert sorted(r["participant_id"] for r in _rows()) == sorted(WANT)
 
 
@@ -117,9 +120,9 @@ def test_every_roster_augment_is_named_with_an_icon_in_both_dictionaries():
                 row = table.get(str(a)) or {}
                 if not row.get("name") or not row.get("icon"):
                     missing.append((r["participant_id"], a, label))
-            if str(a) in old and str(a) in cur:
-                if old[str(a)].get("name") != cur[str(a)].get("name"):
-                    missing.append((r["participant_id"], a, "renamed"))
+            if (str(a) in old and str(a) in cur
+                    and old[str(a)].get("name") != cur[str(a)].get("name")):
+                missing.append((r["participant_id"], a, "renamed"))
     assert not missing, missing
 
 

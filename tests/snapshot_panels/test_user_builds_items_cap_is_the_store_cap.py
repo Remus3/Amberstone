@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_user_builds_items_cap_is_the_store_cap.py
+tests/snapshot_panels/test_user_builds_items_cap_is_the_store_cap.py.
 
 The User Builds editor says what the store will keep of the items list
 (session 144, lane uiux, S144-U-581, closes S144-U-580).

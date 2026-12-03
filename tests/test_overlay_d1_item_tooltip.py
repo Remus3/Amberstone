@@ -163,9 +163,11 @@ class BlastRadius(unittest.TestCase):
         self.js = ACTIVE_MATCH_JS.read_text(encoding="utf-8")
 
     def test_deficon_keeps_title_reason(self):
+        # S144-U-598: a DEFENSE tile now installs the item card too, and the
+        # pick's reason rides on it as the card's note (it is still the title).
         sl = _deficon_slice(self.js)
         self.assertIn("rec.reason", sl)
-        self.assertNotIn("installItemTooltip", sl)
+        self.assertIn("installItemTooltip", sl)
 
 
 class AsciiHygiene(unittest.TestCase):

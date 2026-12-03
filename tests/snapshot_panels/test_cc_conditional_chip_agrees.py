@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_cc_conditional_chip_agrees.py
+tests/snapshot_panels/test_cc_conditional_chip_agrees.py.
 
 S144-U-428: the champ-select Conditional CC chip never contradicts itself and
 never paints a false number, on the real page in headless Chromium.

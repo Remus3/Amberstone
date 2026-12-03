@@ -92,7 +92,7 @@ def _with(ts):
 
 
 def test_the_frozen_clock_is_the_one_the_cases_are_built_on():
-    assert _NOW_MS == int((_NOW - datetime(1970, 1, 1)).total_seconds() * 1000)
+    assert int((_NOW - datetime(1970, 1, 1)).total_seconds() * 1000) == _NOW_MS
 
 
 @pytest.mark.parametrize(("fixture", "mode", "want"), [

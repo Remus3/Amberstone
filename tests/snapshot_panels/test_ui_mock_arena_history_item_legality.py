@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_ui_mock_arena_history_item_legality.py
+tests/snapshot_panels/test_ui_mock_arena_history_item_legality.py.
 
 The Arena history mocks (the Replay match and the Home recent row) name
 only items an Arena game can hold, by the ids an Arena game reports

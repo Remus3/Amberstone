@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_ui_mock_arena_ds_picks_item_legality.py
+tests/snapshot_panels/test_ui_mock_arena_ds_picks_item_legality.py.
 
 The Arena Active Match audit page draws Daemon Slayer picks an Arena game
 can hold, by the ids the Arena coach's Daemon Slayer call reports

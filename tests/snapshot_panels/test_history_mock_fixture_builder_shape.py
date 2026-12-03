@@ -113,7 +113,7 @@ def test_history_fixture_rows_carry_the_store_shapes():
 
 
 def test_history_fixture_scopes_are_what_the_builder_returns(monkeypatch):
-    import dashboard.builders as builders
+    from dashboard import builders
 
     body = _body()
     now = _dt.datetime.strptime(body["now"], "%Y-%m-%d %H:%M:%S")
@@ -122,6 +122,7 @@ def test_history_fixture_scopes_are_what_the_builder_returns(monkeypatch):
     class _Frozen(real_dt):
         @classmethod
         def now(cls, tz=None):
+            del tz
             return now
 
     rows = _all_rows(body)

@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_ui_mock_replay_sr_item_legality.py
+tests/snapshot_panels/test_ui_mock_replay_sr_item_legality.py.
 
 Every item id the Replay ui_mock fixture's Summoner's Rift matches name is an
 item a Summoner's Rift game can hold, and the Replay scrubber names every

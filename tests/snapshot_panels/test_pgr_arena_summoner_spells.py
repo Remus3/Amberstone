@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_pgr_arena_summoner_spells.py
+tests/snapshot_panels/test_pgr_arena_summoner_spells.py.
 
 The Post Game Review draws an Arena game's summoner spells (session 144,
 lane uiux, S144-U-533; the spell and rune half of S144-U-527).
@@ -77,11 +77,29 @@ def _js_map(text, name):
     return {int(k): v for k, v in pairs}
 
 
+def _lib_rows(text):
+    """The lib's (id -> slug, id -> name) maps; reads the one-row-per-spell table.
+
+    Main's summoner_spells.js keeps one `[id, "Slug", "Name"]` row per spell in
+    `_SPELLS` (SUM_SPELLS / SUM_NAMES are derived from it); the older shape was
+    two literal maps, still read here when present.
+    """
+    m = re.search(r"const\s+_SPELLS\s*=\s*\[(.*?)\n\];", text, re.S)
+    if m is None:
+        return _js_map(text, "SUM_SPELLS"), _js_map(text, "SUM_NAMES")
+    body = re.sub(r"//[^\n]*", "", m.group(1))
+    rows = re.findall(r"\[\s*(\d+)\s*,\s*\"([^\"]*)\"\s*,\s*\"([^\"]*)\"\s*\]", body)
+    assert rows, "_SPELLS"
+    return ({int(i): slug for i, slug, _n in rows},
+            {int(i): name for i, _s, name in rows})
+
+
 def test_every_spell_map_entry_is_the_ddragon_key():
     dd = _ddragon()
     assert dd[2201] == CHERRY[2201] and dd[2202] == CHERRY[2202]
     lib = LIB.read_text(encoding="utf-8")
-    maps = {"SUM_SPELLS": _js_map(lib, "SUM_SPELLS")}
+    lib_spells, names = _lib_rows(lib)
+    maps = {"SUM_SPELLS": lib_spells}
     for path in PANELS:
         maps[path.name] = _js_map(path.read_text(encoding="utf-8"),
                                   "SUMMONER_SPELL_BY_ID")
@@ -89,14 +107,17 @@ def test_every_spell_map_entry_is_the_ddragon_key():
         for sid, key in mp.items():
             assert sid in dd and dd[sid][0] == key, (label, sid, key)
         assert {2201, 2202} <= set(mp), label
-    names = _js_map(lib, "SUM_NAMES")
     assert set(names) == set(maps["SUM_SPELLS"])
     for sid, name in names.items():
+        if sid in (54, 55):
+            # DDragon names the Ultimate Spellbook slots "Placeholder"; the lib
+            # renames them on purpose (see its _SPELLS comment).
+            continue
         assert dd[sid][1] == name, (sid, name)
 
 
 def test_every_loadout_spell_slug_ships_its_icon():
-    slugs = _js_map(LIB.read_text(encoding="utf-8"), "SUM_SPELLS").values()
+    slugs = _lib_rows(LIB.read_text(encoding="utf-8"))[0].values()
     for slug in slugs:
         assert (SPELL_ICONS / f"{slug}.png").is_file(), slug
 
@@ -109,7 +130,7 @@ def test_arena_mock_carries_the_recorded_spells_and_no_runes():
     # Both recorded orders appear in the lobby (1293 / 1121 recorded).
     assert {(r["summoner1"], r["summoner2"])
             for r in e["roster"]} == RECORDED_ORDERS
-    me = [r for r in e["roster"] if r["is_me"]][0]
+    me = next(r for r in e["roster"] if r["is_me"])
     assert (me["summoner1"], me["summoner2"]) == (e["spell1_id"],
                                                   e["spell2_id"])
     runes = e["runes"]

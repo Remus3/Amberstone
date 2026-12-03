@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_ui_mock_active_match_ds_scorers.py
+tests/snapshot_panels/test_ui_mock_active_match_ds_scorers.py.
 
 The SR, ARAM and ARAM Mayhem Active Match audit pages draw Daemon Slayer
 picks under the scorer the producer reports for the mock's champion, and a

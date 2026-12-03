@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_pgr_chart_arena_team.py
+tests/snapshot_panels/test_pgr_chart_arena_team.py.
 
 The Post Game Review team chart compares the operator's Arena team with the
 average of the other teams, and draws no Towers row in Arena (session 144,

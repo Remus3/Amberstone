@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_user_builds_mock_is_the_store_payload.py
+tests/snapshot_panels/test_user_builds_mock_is_the_store_payload.py.
 
 The Builds page user-build mock is what GET /api/sr-draft/user-builds
 returns, and the editor title names the build by its label (session 144,

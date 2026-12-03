@@ -187,12 +187,14 @@ def test_enemy_tag_chips_render_served_tags_as_text(mock_server, pw_browser):
     assert got["injected"] == 0, got
     # Every enemy cell renders, the ones after a junk-tag cell included.
     assert len(got["names"]) == 5 and all(n and n != "-" for n in got["names"]), got
-    darius = got["chips"]["122"]
-    assert [t for t, _ in darius] == _HOSTILE_TAGS, got
-    for _, cls in darius:
-        assert re.fullmatch(r"csv-team-cell-tag( csv-team-cell-tag--[a-z0-9-]+)?", cls), got
+    # S144-T-1214..1220 (champion_tags.js, the trust boundary): an entry holding a
+    # markup-bearing, non-string or blank tag is dropped whole before it reaches
+    # championTags(), so the hostile Darius entry and the junk Yasuo entry draw no
+    # chip at all, and chip.textContent / the class token (S144-U-334) stay the
+    # second line behind it. A clean entry still renders as plain text chips.
+    assert got["chips"]["122"] == [], got
     assert got["chips"]["121"] == [], got
-    assert got["chips"]["157"] == [["CC", "csv-team-cell-tag csv-team-cell-tag--cc"]], got
+    assert got["chips"]["157"] == [], got
     assert got["chips"]["145"] == [
         ["AD", "csv-team-cell-tag csv-team-cell-tag--ad"],
         ["ADC", "csv-team-cell-tag csv-team-cell-tag--adc"],

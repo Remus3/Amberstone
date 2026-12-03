@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_user_builds_item_names.py
+tests/snapshot_panels/test_user_builds_item_names.py.
 
 Every item icon on a Builds page user-build row names its item (session
 144, lane uiux, S144-U-549, closes S144-U-548).
@@ -165,7 +165,7 @@ def test_ids_names_unknowns_and_quoted_text(mock_server, pw_browser):
     index = _index()
     index["byId"] = dict(index["byId"], **{"3006": 'Quote "and" <tag>'})
     # a stored name the index resolves to an id it cannot name
-    index["byName"] = dict(index["byName"], **{"syntheticrelic": "990003"})
+    index["byName"] = dict(index["byName"], syntheticrelic="990003")
     builds = [
         {"id": "ub_t1", "label": "ids", "items": [
             3006, "3094", 990002, " Rabadon's Deathcap ",

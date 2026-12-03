@@ -108,6 +108,9 @@
       "flags": [],
       "basis": "Based on 1 of 4 context factors with >= 5 games."
     },
+    "source": "db",
+    "unresolved": 0,
+    "rows_skipped": 0,
     "cached": false,
     "elapsed_ms": 4
   }

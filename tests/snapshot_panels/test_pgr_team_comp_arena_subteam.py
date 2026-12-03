@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_pgr_team_comp_arena_subteam.py
+tests/snapshot_panels/test_pgr_team_comp_arena_subteam.py.
 
 The Post Game Review Team Comp tab groups an Arena roster by its real team
 (session 144, lane uiux, S144-U-518, closes S144-U-516).

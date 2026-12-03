@@ -403,10 +403,10 @@ def test_tool_is_read_only_and_offline():
 
 def test_tier_labels_match_the_renderer():
     src = RENDERER.read_text(encoding="utf-8")
-    body = src[src.index("function _tierLabel"):src.index("function _conditionalVerdict")]
-    assert 'tier === "good") return "FAVORABLE"' in body
-    assert 'tier === "bad")  return "AT RISK"' in body
-    assert 'return "EVEN"' in body
+    # S144-U-428: the labels live in one frozen table (_TIER_LABEL) that both
+    # _view() and _tierLabel() read.
+    assert 'Object.freeze({ good: "FAVORABLE", warn: "EVEN", bad: "AT RISK" })' in src
+    assert "function _tierLabel" in src
     assert g.TIER_LABELS == {"good": "FAVORABLE", "warn": "EVEN", "bad": "AT RISK"}
 
 
@@ -418,7 +418,7 @@ def test_renderer_markup_matches_the_snippet_selectors():
         assert f'class="{cls}"' in src, cls
         assert f".{cls}" in g.SNIPPET, cls
     assert g.ENEMY_ROW_LABEL in src and g.ALLY_ROW_LABEL in src
-    assert "blockEl.dataset.ccCondTier = tier;" in src
+    assert "blockEl.dataset.ccCondTier = v.tier;" in src
 
 
 def test_index_html_nesting_and_static_default():
@@ -562,10 +562,10 @@ def test_real_renderer_output_grades_pass(tmp_path, payload):
     assert re.match(r"^\d+\.\ds$", p.rows[0]["value"])
 
 
-def test_stale_signature_trap_still_exists(tmp_path):
-    # If this starts failing, the renderer now clears its signature on an external
-    # hide: the page-age window in grade() can then be relaxed (and this test with it).
+def test_stale_signature_trap_is_closed(tmp_path):
+    # S144-U-426 / S144-T-1342: the renderer now compares the card's hidden flag as
+    # well as its signature, so a caller-side hide no longer strands the chip.
     out = _node_render(tmp_path, {"ok": True, "tier": "good", "ally_total_cc_seconds": 3.2,
                                   "enemy_total_cc_seconds": 1.1, "ratio": 2.9})
     assert out["first"]["hidden"] is False
-    assert out["after_gate_hide"]["hidden"] is True
+    assert out["after_gate_hide"]["hidden"] is False

@@ -43,7 +43,7 @@ _SHEET = ("*, *::before, *::after { transition: none !important;"
 _TWO_ROW_BELOW = 760
 
 _HOME = json.loads((Path(__file__).resolve().parents[2]
-                    / "web" / "data" / "ui_mock" / "home.json").read_text())
+                    / "web" / "data" / "ui_mock" / "home.json").read_text(encoding="utf-8"))
 _LONG = dict(_HOME)
 _LONG["recent"] = [
     {"champion": "Nunu & Willump", "mode": "ARAM", "mode_subtype": "Mayhem",

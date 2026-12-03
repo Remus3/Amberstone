@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_user_builds_form_caps_are_the_store_caps.py
+tests/snapshot_panels/test_user_builds_form_caps_are_the_store_caps.py.
 
 The User Builds editor lets the operator type exactly what the store keeps
 (session 144, lane uiux, S144-U-578).

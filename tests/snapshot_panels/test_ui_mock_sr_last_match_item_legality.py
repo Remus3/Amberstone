@@ -1,5 +1,5 @@
 """
-tests/snapshot_panels/test_ui_mock_sr_last_match_item_legality.py
+tests/snapshot_panels/test_ui_mock_sr_last_match_item_legality.py.
 
 Every item id the SR Post Game Review ui_mock fixture names is an item a
 Summoner's Rift game can hold (session 144, lane uiux, S144-U-555, the
