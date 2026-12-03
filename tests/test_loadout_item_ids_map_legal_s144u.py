@@ -91,8 +91,9 @@ def _legal_alternative_exists(data, iid, map_id):
 def test_served_builds_hold_only_map_legal_ids(mode):
     """Pin every served id (row and build paths) legal on the mode's map.
 
-    The one exception is a name no legal id carries (a data question for the
-    loadout file, not the resolver).
+    No exception: S144-U-586 replaced the last name no legal id carried (17
+    ARAM build paths naming Gargoyle Stoneplate, on no map-12 id), so a
+    served id illegal on its map is a defect whether or not a twin exists.
     """
     if not lr._DDRAGON_ITEMS.exists() or not lr._LOADOUTS_PATH.exists():
         pytest.skip("committed DDragon items or loadouts absent")
@@ -111,10 +112,10 @@ def test_served_builds_hold_only_map_legal_ids(mode):
                 for iid in ids:
                     served += 1
                     legal = (data.get(iid, {}).get("maps") or {}).get(map_id)
-                    if not legal and _legal_alternative_exists(data, iid, map_id):
+                    if not legal:
                         bad.append(f"{champ}:{row['key']}:{iid}")
     assert served > 1000, f"{mode}: only {served} ids served - enumeration not anchored"
-    assert bad == [], f"{mode}: {len(bad)} served ids have a map-{map_id} legal twin: {bad[:10]}"
+    assert bad == [], f"{mode}: {len(bad)} served ids are illegal on map {map_id}: {bad[:10]}"
 
 
 @pytest.mark.parametrize("champ,mode", [("Jinx", "arena"), ("Jinx", "aram"), ("Jinx", "sr")])
