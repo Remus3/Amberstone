@@ -2,10 +2,11 @@
 
 ``dashboard/_lcu_inprocess.lcu_summary_inprocess`` wraps the whole
 ``shape_snapshot`` assembly in ``try: ... except Exception: return None``
-(``dashboard/_lcu_inprocess.py:182-191`` as filed 2026-08-31; the same three
-lines are :255-257 after the RM-312 fix and :340-342 after s144 true-audit
-cycle 70). Returning ``None`` IS the contract -
-``dashboard/_state_builder._read_lcu_snapshot`` (:80-100) falls back to the
+(the final handler of ``lcu_summary_inprocess`` in
+``dashboard/_lcu_inprocess.py``, which now calls ``_log_degrade``; it moved
+three times since it was filed 2026-08-31, so it is named by function, not
+line). Returning ``None`` IS the contract -
+``dashboard/_state_builder._read_lcu_snapshot`` falls back to the
 relay ``lcu_summary()`` on it - but before RM-312
 that path emitted nothing, so a real shaping fault was indistinguishable from
 the ordinary, expected "League is not running" case. RC would pay the relay
@@ -21,18 +22,19 @@ This guard pins the SIGNAL without touching the contract:
   * the ordinary not-connected path (``client._port`` falsy) logs NOTHING on
     ``rc.web_dashboard``, which is the assertion that matters most: a line on
     the expected path is worse than no line at all. Scoped to that logger on
-    purpose - the frozen ``lcu/lcu_client.py:110`` already emits its own
-    first-miss INFO on ``rc.lcu`` when the lockfile is absent, and that is
+    purpose - the frozen ``LcuClient.connect`` in ``lcu/lcu_client.py`` already
+    emits its own first-miss INFO on ``rc.lcu`` when the lockfile is absent, and that is
     pre-existing, deliberate and not RM-312's to change;
   * the throttle holds - ``build_state()`` runs on the SSE/TTL cadence
-    (``dashboard/routes_state.py:210-230`` + :378-390), so a persistent fault
+    (``_timed_build_state``, ``_serve_state`` and ``_serve_state_stream`` in
+    ``dashboard/routes_state.py``), so a persistent fault
     must not flood the log. Cadence is ``RC_STATE_CADENCE_SEC``, default 0.5 s
-    with a 0.1 floor (``dashboard/routes_state.py:167-178``), i.e. about 2 Hz -
-    NOT the 1.0 s the TTL comment at :210 states, which is stale prose this
-    test deliberately does not repeat. At 2 Hz an unthrottled persistent fault
+    with a 0.1 floor (``_state_cadence_s`` in ``dashboard/routes_state.py``),
+    i.e. about 2 Hz - NOT the 1.0 s an older TTL comment there stated, which
+    was stale prose this test deliberately does not repeat. At 2 Hz an unthrottled persistent fault
     is on the order of 7000 WARNING lines an hour.
-    Note the call itself is DARK today: ``_state_builder.py:173`` gates it on
-    ``RC_LCU_INPROCESS == "1"`` and that variable is unset, so this is the
+    Note the call itself is DARK today: ``_read_lcu_snapshot`` in ``dashboard/_state_builder.py`` gates it
+    on ``RC_LCU_INPROCESS == "1"`` and that variable is unset, so this is the
     cadence the path assumes WHEN FLIPPED, not traffic it carries now.
 
 ANTI-VACUITY (CLAUDE.md "Testing Discipline"): an empty or no-op run would
@@ -46,24 +48,22 @@ Spies here are RECORDING, never raising: an ``AssertionError`` IS an
 ``Exception`` and would be swallowed by the very ``except`` under test
 (``reference_raise_based_spy_is_vacuous_under_fail_soft``).
 
-API surface, RE-DERIVED after the RM-312 edit landed - the fix moved every
-offset in this module, so the pre-edit numbers this block first carried were
-all stale (``feedback_your_own_edit_staled_the_citation``). RE-DERIVED AGAIN
-under RM-405, which added 5 comment lines to ``_lcu_inprocess`` at :110 and 83
-lines to ``_state_builder`` near its top - the same failure class arriving a
-second time from a NEIGHBOURING slice rather than from this file's own edit.
-RE-DERIVED a third time under s144 true-audit cycle 70 (+ budget, ticket and
-port-capture code above and inside ``lcu_summary_inprocess``):
-  * ``lcu_summary_inprocess``        dashboard/_lcu_inprocess.py:289
-  * ``_log_degrade``                 dashboard/_lcu_inprocess.py:168
-  * ``_get_client``                  dashboard/_lcu_inprocess.py:199
-  * ``shape_snapshot`` (module ref)  dashboard/_lcu_inprocess.py:76
-  * ``_read_relay_snapshot``         dashboard/_lcu_inprocess.py:242
-  * ``_reset_client_for_tests``      dashboard/_lcu_inprocess.py:345
-  * ``_expire_degrade_log_for_tests`` dashboard/_lcu_inprocess.py:384
-  * ``client._port`` read            dashboard/_lcu_inprocess.py:219, :320, :335
-  * logger name "rc.web_dashboard"   dashboard/_lcu_inprocess.py:78,
-                                     dashboard/_state_builder.py:42
+API surface, named by symbol. This block was re-derived by line number three
+times (after the RM-312 edit, under RM-405, and under s144 true-audit cycle 70)
+and went stale each time a neighbouring slice moved a line, so S144-P-1008
+replaced every position with the function name; the names are pinned against
+the AST of the real sources by tests/test_lcu_inprocess_degrade_log_cites_s144p1008.py:
+  * ``lcu_summary_inprocess``        dashboard/_lcu_inprocess.py (module-level def)
+  * ``_log_degrade``                 dashboard/_lcu_inprocess.py (module-level def)
+  * ``_get_client``                  dashboard/_lcu_inprocess.py (module-level def)
+  * ``shape_snapshot`` (module ref)  dashboard/_lcu_inprocess.py (module-level import)
+  * ``_read_relay_snapshot``         dashboard/_lcu_inprocess.py (module-level def)
+  * ``_reset_client_for_tests``      dashboard/_lcu_inprocess.py (module-level def)
+  * ``_expire_degrade_log_for_tests`` dashboard/_lcu_inprocess.py (module-level def)
+  * ``client._port`` read            dashboard/_lcu_inprocess.py (``_get_client``
+                                     and ``lcu_summary_inprocess``)
+  * logger name "rc.web_dashboard"   dashboard/_lcu_inprocess.py (module-level ``log``),
+                                     dashboard/_state_builder.py (module-level ``log``)
 
 All authored content here is 7-bit ASCII.
 """
@@ -92,7 +92,7 @@ def _raise_from_named_helper(*_args, **_kwargs):
 class _StubClient:
     """Stand-in LcuClient exposing only what the reader touches.
 
-    Mirrors tests/rc2_l3/test_lcu_inprocess_l3.py:37. These are ordinary
+    Mirrors ``_StubClient`` in tests/rc2_l3/test_lcu_inprocess_l3.py. These are ordinary
     instance methods, not class-accessed stubs, so no @staticmethod wrapping
     applies here.
     """
