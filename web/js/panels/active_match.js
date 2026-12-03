@@ -3498,12 +3498,12 @@ function _dsIcon(r, ownedSet, planState, opts) {
         img.dataset.cdnRetry = "1";
         img.src = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${id}.png`;
       } else {
-        img.replaceWith(_dsIconFallback(name, id, delta));
+        img.replaceWith(_dsIconFallback(name, id, delta, unit));
       }
     };
     wrap.appendChild(img);
   } else {
-    wrap.appendChild(_dsIconFallback(name, id, delta));
+    wrap.appendChild(_dsIconFallback(name, id, delta, unit));
   }
   if (badge) {
     const pip = document.createElement("div");
@@ -3646,10 +3646,13 @@ function _counterChip(h) {
   return chip;
 }
 
-function _dsIconFallback(name, id, delta) {
+// S144-U-594: the tile names the scorer's unit, the one the icon it replaces
+// titles (an "ability" pick reads +Nadps either way); a caller with no
+// scorer (the defensive row, delta 0) keeps "dps".
+function _dsIconFallback(name, id, delta, unit) {
   const tile = document.createElement("div");
   tile.style.cssText = "width:44px;height:44px;border-radius:6px;border:1px solid var(--border, #303040);background:var(--surface-2, #1d1d28);display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--text-faint);text-align:center;line-height:1.1;padding:2px;box-sizing:border-box;";
-  tile.title = `${name} (+${(delta || 0).toFixed(0)}dps)`;
+  tile.title = `${name} (+${(delta || 0).toFixed(0)}${unit || "dps"})`;
   tile.textContent = String(name).slice(0, 8);
   return tile;
 }

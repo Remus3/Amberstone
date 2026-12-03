@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Active Match ARAM Mayhem mock fixture (pseudo-screen overlay, 2026-07-22). Activated via ?ui_mock=1&mode=mayhem URL flags (tools/pseudo_screen_overlay.py + _amMockUrl in web/js/main.js). ARAM Mayhem is queue 2400 / gameMode KIWI, which RC maps to MODE_ARAM (game_snapshot); the canonical RC mode string is therefore \"aram\", which both the active-match ARAM render path and the aram_balance panel gate (_AB_ARAM_MODES = {aram, kiwi}) accept. Mayhem-representative state lives in the CONTENT (fast souls-brawl tempo, high level for game_time, 5v5 Howling Abyss roster). Coach payload mirrors data/aram_coaching_data.json shape.",
+  "note": "Active Match ARAM Mayhem mock fixture (pseudo-screen overlay, 2026-07-22). Activated via ?ui_mock=1&mode=mayhem URL flags (tools/pseudo_screen_overlay.py + _amMockUrl in web/js/main.js). ARAM Mayhem is queue 2400 / gameMode KIWI, which RC maps to MODE_ARAM (game_snapshot); the canonical RC mode string is therefore \"aram\", which both the active-match ARAM render path and the aram_balance panel gate (_AB_ARAM_MODES = {aram, kiwi}) accept. Mayhem-representative state lives in the CONTENT (fast souls-brawl tempo, high level for game_time, 5v5 Howling Abyss roster). Coach payload mirrors data/aram_coaching_data.json shape. coach.daemon_slayer_picks carry scorer ability (unit adps), the scorer the producer routes Ziggs (archetype mage) to and the one recorded ARAM mage Daemon Slayer ticks carry; \"mage\" is an archetype name, not a scorer (S144-U-594).",
   "mode": "aram",
   "phase": "InProgress",
   "coach": {
@@ -13,11 +13,11 @@
     "next": "Group at 10:30 - Mayhem gold rush lets enemies 3-item spike early",
     "objective": "First tower falls fast in Mayhem - deny the enemy dive at 11:00",
     "daemon_slayer_picks": [
-      {"name": "Rabadon's Deathcap", "item_id": 3089, "scorer": "mage", "delta_dps": 168},
-      {"name": "Void Staff", "item_id": 3135, "scorer": "mage", "delta_dps": 121},
-      {"name": "Zhonya's Hourglass", "item_id": 3157, "scorer": "mage", "delta_dps": 74},
-      {"name": "Cryptbloom", "item_id": 3137, "scorer": "mage", "delta_dps": 66},
-      {"name": "Morellonomicon", "item_id": 3165, "scorer": "mage", "delta_dps": 52}
+      {"name": "Rabadon's Deathcap", "item_id": 3089, "scorer": "ability", "delta_dps": 168},
+      {"name": "Void Staff", "item_id": 3135, "scorer": "ability", "delta_dps": 121},
+      {"name": "Zhonya's Hourglass", "item_id": 3157, "scorer": "ability", "delta_dps": 74},
+      {"name": "Cryptbloom", "item_id": 3137, "scorer": "ability", "delta_dps": 66},
+      {"name": "Morellonomicon", "item_id": 3165, "scorer": "ability", "delta_dps": 52}
     ]
   },
   "liveclient": {

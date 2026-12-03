@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Active Match SR mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #11 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=sr URL flags. Renders into #view-active-match via main.js renderActiveMatch dispatcher. Coach payload mirrors data/sr_coaching_data.json shape; ctx.lcuPhase forced to InProgress so the isLive freshness gate passes. The top-level capability_gap block seeds the active-match capability-gap chip (am-sugg-capability-gap) for the visual-audit ritual; the live path reads the same field off /api/ds-preview behind the default-OFF RC_CAPGAP_SURFACE flag. The liveclient block is what /api/state really sends: dashboard/_liveclient.py liveclient_summary() over a synthetic :2999-shaped envelope with the fixture's own champions, items, clock and HP plus one real ranked SR game's levels, scores, creep scores and gold at 18:42 (no ids copied; S144-U-487, pin tests/snapshot_panels/test_ui_mock_sr_liveclient_shape.py).",
+  "note": "Active Match SR mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #11 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=sr URL flags. Renders into #view-active-match via main.js renderActiveMatch dispatcher. Coach payload mirrors data/sr_coaching_data.json shape; ctx.lcuPhase forced to InProgress so the isLive freshness gate passes. The top-level capability_gap block seeds the active-match capability-gap chip (am-sugg-capability-gap) for the visual-audit ritual; the live path reads the same field off /api/ds-preview behind the default-OFF RC_CAPGAP_SURFACE flag. The liveclient block is what /api/state really sends: dashboard/_liveclient.py liveclient_summary() over a synthetic :2999-shaped envelope with the fixture's own champions, items, clock and HP plus one real ranked SR game's levels, scores, creep scores and gold at 18:42 (no ids copied; S144-U-487, pin tests/snapshot_panels/test_ui_mock_sr_liveclient_shape.py). coach.daemon_slayer_picks carry scorer dps, the scorer the producer routes Jinx (archetype carry) to and the one recorded SR Jinx Daemon Slayer ticks carry; \"carry\" is an archetype name, not a scorer (S144-U-594).",
   "mode": "sr",
   "phase": "InProgress",
   "coach": {
@@ -13,11 +13,11 @@
     "next": "Mid plate window opens at 19:30 - take 2 plates with Karma",
     "objective": "Dragon spawns 22:15 - establish bot vision by 21:00",
     "daemon_slayer_picks": [
-      {"name": "Infinity Edge", "item_id": 3031, "scorer": "carry", "delta_dps": 142},
-      {"name": "Phantom Dancer", "item_id": 3046, "scorer": "carry", "delta_dps": 98},
-      {"name": "Lord Dominik's Regards", "item_id": 3036, "scorer": "carry", "delta_dps": 76},
-      {"name": "Bloodthirster", "item_id": 3072, "scorer": "carry", "delta_dps": 64},
-      {"name": "Rapid Firecannon", "item_id": 3094, "scorer": "carry", "delta_dps": 51}
+      {"name": "Infinity Edge", "item_id": 3031, "scorer": "dps", "delta_dps": 142},
+      {"name": "Phantom Dancer", "item_id": 3046, "scorer": "dps", "delta_dps": 98},
+      {"name": "Lord Dominik's Regards", "item_id": 3036, "scorer": "dps", "delta_dps": 76},
+      {"name": "Bloodthirster", "item_id": 3072, "scorer": "dps", "delta_dps": 64},
+      {"name": "Rapid Firecannon", "item_id": 3094, "scorer": "dps", "delta_dps": 51}
     ]
   },
   "capability_gap": {
