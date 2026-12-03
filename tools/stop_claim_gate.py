@@ -7858,6 +7858,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     git_redirect = _GIT_REDIRECT.get()
     # S144-Q-323: likewise.
     case_launcher = _CASE_ARM_LAUNCHER.get()
+    # S144-Q-333: likewise.
+    git_unset = _GIT_UNSET.get()
     # S144-Q-326: a str names the walk's final alternative; a recording
     # run must not reuse an entry another run made.
     branch_final = _BRANCH_FINAL.get()
@@ -7908,6 +7910,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            git_redirect if isinstance(git_redirect, bool) else "recording",
            case_launcher if isinstance(case_launcher, bool)
            else "recording",
+           git_unset if isinstance(git_unset, bool) else "recording",
            flags if isinstance(flags, bool) else "recording",
            _CUT_SEEN.get() is not None)
     # S144-Q-266: a hit skips the walk that recorded a cut body, so the
@@ -8854,6 +8857,43 @@ def _case_arm_offsets(words, raw, own):
 # command that has one. EXTRA walks only.
 _GIT_REDIRECT = contextvars.ContextVar("stop_claim_gate_git_redirect",
                                        default=True)
+# S144-Q-333: whether that reading (_redirected_git_reads) also removes the
+# statement's unset words (_unset_word: `$R`, `${R}`, `$R$S`, R unknown to
+# the walk), as S144-Q-320 removes them in front of a launcher, a held
+# head and a cd: bash removes such a word wherever it stands, so `git $R
+# -C <rc> commit -n`, `git -C <rc> $R commit -n` and `git -C $R <rc>
+# commit -n` all run `git -C <rc> commit -n` (Git Bash 5.2, measured; a
+# quoted `"$R"` is an empty argument bash keeps, read by git as the
+# subcommand). True reads it; False never (the walk before S144-Q-333);
+# while _bypass_targets computes the answer before S144-Q-333 it holds a
+# list instead: nothing the removal alone finds is used, and "git_unset"
+# is appended when it finds one, so the walk with it runs only for a
+# command that has one. It is the OUTERMOST layer of _bypass_targets; the
+# reading only adds to _has_bypass (both readers OR it in), so that one
+# needs no layer.
+_GIT_UNSET = contextvars.ContextVar("stop_claim_gate_git_unset",
+                                    default=True)
+
+
+def _git_unset_passes(raw):
+    """S144-Q-333: the readings _redirected_git_reads_in makes of a
+    statement whose raw _TOKEN words are RAW: (False,) - redirection words
+    removed only - plus True when _GIT_UNSET is not False and a word of
+    RAW is an _unset_word."""
+    if _GIT_UNSET.get() is False or not any(map(_unset_word, raw)):
+        return (False,)
+    return (False, True)
+
+
+def _git_unset_found():
+    """S144-Q-333: whether a git reading only the unset removal makes is
+    used, as _GIT_UNSET says: True yes; a list records "git_unset" and
+    says no; False no."""
+    mode = _GIT_UNSET.get()
+    if isinstance(mode, list):
+        mode.append("git_unset")
+        return False
+    return mode is True
 
 
 def _redirected_git_reads(words, owns):
@@ -8877,8 +8917,12 @@ def _redirected_git_reads(words, owns):
     pattern, _case_arm_offsets, are read the same way: `case x in x) git
     >x -C <rc> commit -n` runs git in <rc>, Git Bash measured; True
     appends those reads, a list records "case_launcher" for them and
-    appends none, False reads none)."""
-    if not any("<" in word or ">" in word for word in words):
+    appends none, False reads none) and _GIT_UNSET (S144-Q-333: an unset
+    word is removed too, `git $R -C <rc> commit -n`, in a second pass
+    whose new reads are used as _git_unset_found says)."""
+    if not any("<" in word or ">" in word for word in words) and (
+            _GIT_UNSET.get() is False
+            or not any(_UNSET in word for word in words)):
         return []
     pair = owns()
     if pair is None or len(pair[0]) != len(words):
@@ -8906,37 +8950,44 @@ def _redirected_git_reads(words, owns):
 def _redirected_git_reads_in(words, raw, own):
     """S144-Q-321: _redirected_git_reads for WORDS whose raw _TOKEN words
     are RAW and own flags OWN (each index for index with WORDS), read
-    from WORDS' first word only. Pure."""
+    from WORDS' first word only. Reads no mode contextvar but _GIT_UNSET
+    (S144-Q-333: a second pass also removes unset words, its new reads
+    used as _git_unset_found says)."""
     reads = []
     braced = len(_keyword_readings(words)) > 1
-    for braces in (False, True) if braced else (False,):
-        keyed = _keyword_unwrapped(words, braces)
-        offset = len(words) - len(keyed)
-        keyed_raw = list(raw[offset:])
-        if keyed and keyed[0] != words[offset]:
-            # _keyword_unwrapped dropped a subshell `(` or a brace head's
-            # glued `{` from this word (as in _redirected_git_starts).
-            keyed_raw[0] = keyed_raw[0][len(words[offset])
-                                        - len(keyed[0]):]
-        reduced = _without_redirects(keyed, keyed_raw, own[offset:])
-        if reduced is None or len(reduced[0]) == len(keyed):
-            continue
-        kept, kept_raw, index = reduced
-        if not kept or _keyword_unwrapped(kept, braces) != kept:
-            continue
-        if not (_head_name(kept[0]) == "git"
-                or _wrapped_head(kept, braces)
-                or _assigned_git_head(kept, braces, lambda r=kept_raw: r)):
-            continue
-        for escapes, full in _UNWRAP_OPTION_PAIRS:
-            command, _moved = _unwrapped(kept, escapes, full, braces)
-            if (not command or _head_name(command[0]) != "git"
-                    or any(ch.isspace() for ch in command[0])):
+    for unset in _git_unset_passes(raw):
+        for braces in (False, True) if braced else (False,):
+            keyed = _keyword_unwrapped(words, braces)
+            offset = len(words) - len(keyed)
+            keyed_raw = list(raw[offset:])
+            if keyed and keyed[0] != words[offset]:
+                # _keyword_unwrapped dropped a subshell `(` or a brace
+                # head's glued `{` from this word (as in
+                # _redirected_git_starts).
+                keyed_raw[0] = keyed_raw[0][len(words[offset])
+                                            - len(keyed[0]):]
+            reduced = _without_redirects(keyed, keyed_raw, own[offset:],
+                                         unset)
+            if reduced is None or len(reduced[0]) == len(keyed):
                 continue
-            at = len(kept) - len(command)
-            read = (kept, at, offset + index[at])
-            if kept[at + 1:] == command[1:] and read not in reads:
-                reads.append(read)
+            kept, kept_raw, index = reduced
+            if not kept or _keyword_unwrapped(kept, braces) != kept:
+                continue
+            if not (_head_name(kept[0]) == "git"
+                    or _wrapped_head(kept, braces)
+                    or _assigned_git_head(kept, braces,
+                                          lambda r=kept_raw: r)):
+                continue
+            for escapes, full in _UNWRAP_OPTION_PAIRS:
+                command, _moved = _unwrapped(kept, escapes, full, braces)
+                if (not command or _head_name(command[0]) != "git"
+                        or any(ch.isspace() for ch in command[0])):
+                    continue
+                at = len(kept) - len(command)
+                read = (kept, at, offset + index[at])
+                if (kept[at + 1:] == command[1:] and read not in reads
+                        and (not unset or _git_unset_found())):
+                    reads.append(read)
     return reads
 
 
@@ -10056,9 +10107,37 @@ def _bypass_targets(command, cwd):
     (_FUNC_CALL False: the answer before S144-Q-330 exactly), then, for a
     COMMAND _func_call_hint names that the walk with the replay counts,
     each target that walk places that it does not name yet: `f(){ C='git
-    -C <rc> commit -n'; }; C=x; f; $C` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_func_call, _comment_free(command),
+    -C <rc> commit -n'; }; C=x; f; $C` -> [<rc>].
+
+    S144-Q-333: the OUTERMOST layer, around every one above: a git
+    statement is also read with its own unset words removed
+    (_redirected_git_reads under _GIT_UNSET recording: the answer before
+    S144-Q-333 exactly), then each target the walk with it places that
+    it does not name yet: `git $R -C <rc> commit -n` -> [<rc>], `git $R
+    -C <rc> commit --no-verify` -> [<caller>, <rc>]."""
+    return _memo_scope(_bypass_targets_git_unset, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_git_unset(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-333 there)."""
+    if _GIT_UNSET.get() is not True or "$" not in command:
+        return _bypass_targets_func_call(command, cwd)
+    seen = []
+    token = _GIT_UNSET.set(seen)
+    try:
+        base = _bypass_targets_func_call(command, cwd)
+    finally:
+        _GIT_UNSET.reset(token)
+    if not seen or None in base:
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_call(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_call(command, cwd):
