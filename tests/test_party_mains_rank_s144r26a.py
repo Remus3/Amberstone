@@ -113,16 +113,28 @@ def test_ranked_member_gets_rank_and_no_solo_member_gets_none(monkeypatch):
     rows = _by_name(_enriched(_lobby()))
     assert rows["RankedMate"]["rank"] == {
         "tier": "DIAMOND", "division": "IV", "lp": 47}
-    # Flex only is not a solo rank: the row keeps "LVL n : Unranked".
-    assert "rank" not in rows["FlexMate"]
+    # Flex only is not a solo rank: the tierless rank the row reads as
+    # "LVL n : Unranked" (S144-U-471 claims Unranked only on the producer's word).
+    assert rows["FlexMate"]["rank"] == PM.UNRANKED_RANK
     # The self row is out of scope (own rank is the home header's).
     assert "rank" not in rows["SampleSelf"]
 
 
-def test_unranked_member_gets_no_rank(monkeypatch):
+def test_unranked_member_gets_the_tierless_rank(monkeypatch):
     _Riot(monkeypatch, ranks={"P-RankedMate": _SOLO_DIAMOND, "P-FlexMate": []})
     rows = _by_name(_enriched(_lobby()))
     assert "rank" in rows["RankedMate"]
+    assert rows["FlexMate"]["rank"] == {"tier": None, "division": None, "lp": None}
+
+
+def test_no_answer_or_junk_solo_tier_claims_no_rank(monkeypatch):
+    # A None answer (a League-V4 failure) or a solo entry with no real tier is
+    # not the producer saying "unranked": no rank key, so no Unranked claim.
+    _Riot(monkeypatch, ranks={
+        "P-RankedMate": [{"queueType": "RANKED_SOLO_5x5", "tier": "BOGUS"}],
+        "P-FlexMate": None})
+    rows = _by_name(_enriched(_lobby()))
+    assert "rank" not in rows["RankedMate"]
     assert "rank" not in rows["FlexMate"]
 
 

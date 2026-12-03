@@ -3,10 +3,11 @@ tests/snapshot_panels/test_lobby_party_rank_s144r26a.py
 S144-R-26 (a): the live Pre-Game Lobby party row shows a partner's solo rank.
 
 The party row (web/js/main.js _renderPartyMembers, its "Section 2") renders
-"<TIER> <DIV> <LP> LP" when the member carries m.rank.tier and
-"LVL n : Unranked" otherwise. Live, no member ever carried a rank, so every
-partner read Unranked (LOBBY_QA_2026-07-04 G3). dashboard/_party_mains.py now
-merges each partner's League-V4 solo entry into lobby.members[].
+"<TIER> <DIV> <LP> LP" when the member carries m.rank.tier, "LVL n : Unranked"
+for a tierless rank object and "LVL n" with no rank object (S144-U-471). Live,
+no member ever carried a rank, so every partner read Unranked (LOBBY_QA_2026-07-04
+G3). dashboard/_party_mains.py now merges each partner's League-V4 solo entry
+into lobby.members[], and the tierless UNRANKED_RANK when League-V4 holds none.
 
 Drive path: the lcu block is produced by the REAL backend
 (dashboard._party_mains refresh + enrich_party_mains, Riot calls stubbed),
@@ -99,5 +100,6 @@ def test_party_row_renders_partner_rank_and_unranked_fallback(
     assert not errors, errors[:3]
     assert rows.get("RankedMate") == "DIAMOND IV 47 LP", rows
     assert rows.get("FlexMate") == "LVL 55 : Unranked", rows
-    # The self row keeps today's rendering (own rank is the home header's).
-    assert rows.get("SampleSelf") == "LVL 372 : Unranked", rows
+    # The self row is out of scope (own rank is the home header's): it carries
+    # no rank object, so S144-U-471's row makes no rank claim for it.
+    assert rows.get("SampleSelf") == "LVL 372", rows

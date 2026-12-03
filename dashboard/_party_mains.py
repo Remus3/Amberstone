@@ -43,11 +43,15 @@ mastery and rank share a single Account-V1 call per member per refresh. The
 result is cached per normalised identity as ``{tier, division, lp}`` and
 ``enrich_party_mains`` merges it into that member's ``lobby.members[]`` entry,
 the ``m.rank`` the party row in ``web/js/main.js`` (``_renderPartyMembers``)
-already renders. Only the RANKED_SOLO_5x5 entry counts: a member with no solo
-entry (unranked, or flex only) gets no ``rank`` key and keeps the row's
-"LVL n : Unranked" fallback; a rank is never fabricated. The self row is out
-of scope (own rank is the home header's, over the LCU, ADR-006 split). A rank
-lookup that fails or raises drops only that member's rank, never its card.
+already renders. Only the RANKED_SOLO_5x5 entry counts: a member whose
+League-V4 answer holds no solo entry (unranked, or flex only) gets the
+tierless ``UNRANKED_RANK`` ``{tier: None, division: None, lp: None}``, which
+the row reads as "LVL n : Unranked" (S144-U-471: the row claims Unranked only
+when the producer said so; a member with no ``rank`` key reads "LVL n"). A
+rank is never fabricated. The self row is out of scope (own rank is the home
+header's, over the LCU, ADR-006 split). A rank lookup that fails, raises or
+answers a solo entry with no real tier drops only that member's rank (no
+``rank`` key, no Unranked claim), never its card.
 """
 from __future__ import annotations
 
@@ -86,6 +90,9 @@ _RANK_TIERS = frozenset((
 _RANK_DIVISIONS = frozenset(("I", "II", "III", "IV"))
 _MAX_LP = 100_000
 _SOLO_QUEUE = "RANKED_SOLO_5X5"
+# League-V4 answered for this member and holds no solo entry: the producer's
+# "no tier", which the party row reads as "LVL n : Unranked" (S144-U-471).
+UNRANKED_RANK = {"tier": None, "division": None, "lp": None}
 
 _lock = threading.Lock()
 _cache: dict = {"key": None, "data": [], "ranks": {}, "fetched_at": 0.0,
@@ -224,17 +231,31 @@ def _solo_rank(entries) -> dict | None:
     return None
 
 
+def _has_solo_entry(entries: list) -> bool:
+    """Return True when a League-V4 list carries a RANKED_SOLO_5x5 entry at all."""
+    for entry in entries:
+        queue = entry.get("queueType") if isinstance(entry, dict) else None
+        if isinstance(queue, str) and queue.strip().upper() == _SOLO_QUEUE:
+            return True
+    return False
+
+
 def _store_rank(riot_api, puuid: str, ident: tuple[str, str], region: str,
                 ranks: dict) -> None:
     """Record this member's solo rank in ``ranks`` (keyed by normalised
-    identity) when League-V4 has one. Fail-soft: a raise drops only the
-    rank, logged by exception type."""
+    identity): the ``{tier, division, lp}`` League-V4 has, or
+    ``UNRANKED_RANK`` when its answer is a list with no solo entry.
+    Fail-soft: a raise, a non-list answer or a junk solo tier drops only
+    the rank, logged by exception type on a raise."""
     try:
-        rank = _solo_rank(riot_api.get_summoner_rank(puuid, region=region))
+        entries = riot_api.get_summoner_rank(puuid, region=region)
     except Exception as exc:  # noqa: BLE001 - a rank miss must not drop the card
         log.warning("party_mains: member rank lookup failed (%s)",
                     type(exc).__name__)
         return
+    rank = _solo_rank(entries)
+    if rank is None and isinstance(entries, list) and not _has_solo_entry(entries):
+        rank = dict(UNRANKED_RANK)
     if rank is not None:
         ranks[_norm_identity(ident)] = rank
 
