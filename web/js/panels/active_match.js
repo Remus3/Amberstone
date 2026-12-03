@@ -3553,21 +3553,16 @@ function _dsIcon(r, ownedSet, planState, opts) {
     wrap.appendChild(pip);
   }
   if (owned) {
-    if (opts.bm) {
-      // WP-B3: greyed rows use a compact check glyph (the redundant owned
-      // channel), not the full OWNED badge. String.fromCharCode keeps the source
-      // 7-bit ASCII while rendering the check (repo no-unicode-literal rule).
-      const ck = document.createElement("div");
-      ck.className = "bm-check";
-      ck.setAttribute("aria-label", "owned");
-      ck.textContent = String.fromCharCode(0x2713);
-      wrap.appendChild(ck);
-    } else {
-      const ow = document.createElement("div");
-      ow.textContent = "OWNED";
-      ow.style.cssText = "position:absolute;left:0;right:0;top:14px;text-align:center;font-size:9px;font-weight:700;letter-spacing:0.08em;background:rgba(0,0,0,0.7);color:#5dd47e;padding:2px 0;pointer-events:none;";
-      wrap.appendChild(ow);
-    }
+    // WP-B3: greyed rows use a compact check glyph (the redundant owned
+    // channel), not the full OWNED badge. String.fromCharCode keeps the source
+    // 7-bit ASCII while rendering the check (repo no-unicode-literal rule).
+    // S144-U-601: the one caller (the build rows) always passes opts.bm, so
+    // the inline 9px OWNED band a non-bm caller drew is gone.
+    const ck = document.createElement("div");
+    ck.className = "bm-check";
+    ck.setAttribute("aria-label", "owned");
+    ck.textContent = String.fromCharCode(0x2713);
+    wrap.appendChild(ck);
   }
   // WP-B3: partial-component pip + fractional ring - when an unowned planned item
   // already has some of its recipe components owned (componentProgress reads the
@@ -3658,9 +3653,11 @@ function _defIcon(rec, ownedSet) {
     wrap.appendChild(fallback());
   }
   if (owned) {
+    // S144-U-601: the band is styled by .bm-own-badge (build_module.css) at
+    // the --fs-xs floor, centred on the icon; it was an inline 9px.
     const ow = document.createElement("div");
+    ow.className = "bm-own-badge";
     ow.textContent = "OWNED";
-    ow.style.cssText = "position:absolute;left:0;right:0;top:14px;text-align:center;font-size:9px;font-weight:700;letter-spacing:0.08em;background:rgba(0,0,0,0.7);color:#5dd47e;padding:2px 0;pointer-events:none;";
     wrap.appendChild(ow);
   }
   // S144-U-597: the category caption is styled by .bm-def-cap

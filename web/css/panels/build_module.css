@@ -102,6 +102,30 @@
   white-space: nowrap;
 }
 
+/* S144-U-601: the OWNED band across a DEFENSE tile whose pick you already own
+ * (the window between a purchase and the next /api/ds-preview answer; the
+ * producer skips owned items). It was an inline 9px under the --fs-xs floor.
+ * The band spans the tile (at least 62px, S144-U-597), so "OWNED" at 16px
+ * fits on one line; it is centred on the 44px icon (top = (44 - 24) / 2:
+ * line 20px + 2px padding each side). The 0.7 black backing holds the green
+ * ink at 4.5:1 or better over any icon pixel. */
+.bm-own-badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 20px;
+  letter-spacing: 0.04em;
+  background: rgba(0, 0, 0, 0.7);
+  color: #5dd47e;
+  padding: 2px 0;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* S144-U-598: a DEFENSE tile is a Tab stop (its reason shows in the item
  * card on focus). Keyboard focus draws the house ring round the whole tile
  * (icon + caption), as the LIVE icons do (S144-U-361); outline is cleared so
