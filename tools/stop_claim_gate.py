@@ -3721,6 +3721,48 @@ _BYPASS_GIT_WORD = re.compile(r"\bgit\b")
 # S144-Q-145 (EXTRA only): a git word behind an `env -S` separator escape
 # (`env\_-S\_git\\_commit`, `FOO=1\_git`), where `\b` sees no boundary.
 _ENV_SPLIT_GIT_WORD = re.compile(r"(?<=\\_)git\b")
+# S144-Q-328: whether the walk's git-word prechecks (_git_word_in,
+# _env_split_git_word_in) match a git word in ANY case (True), as
+# _head_name already compares a command head (lower-cased), or in lower
+# case only (False: the prechecks before S144-Q-328). Measured with Git
+# Bash 5.2 and PowerShell 5.1 on Windows: `GIT --version`, `Git.exe
+# --version`, `G=GIT; $G --version` and `declare -l G=GIT; $G --version`
+# all run git (the file system finds git.exe in any case), so a head in
+# another case, or a git word only a `declare -l` / `-u` case attribute
+# forms, never reached the walk: a miss, fail open. Both readers keep
+# the answer before S144-Q-328 (_has_bypass_git_case,
+# _bypass_targets_git_case), so this only adds.
+_GIT_WORD_ANY_CASE = contextvars.ContextVar(
+    "stop_claim_gate_git_word_any_case", default=True)
+_BYPASS_GIT_WORD_ANY_CASE = re.compile(r"\bgit\b", re.IGNORECASE)
+_ENV_SPLIT_GIT_WORD_ANY_CASE = re.compile(r"(?<=\\_)git\b", re.IGNORECASE)
+
+
+def _git_word_in(text):
+    """S144-Q-328: the first git word in TEXT, in the case
+    _GIT_WORD_ANY_CASE reads (None when it has none)."""
+    if _GIT_WORD_ANY_CASE.get() is True:
+        return _BYPASS_GIT_WORD_ANY_CASE.search(text)
+    return _BYPASS_GIT_WORD.search(text)
+
+
+def _env_split_git_word_in(text):
+    """S144-Q-328: _git_word_in for _ENV_SPLIT_GIT_WORD."""
+    if _GIT_WORD_ANY_CASE.get() is True:
+        return _ENV_SPLIT_GIT_WORD_ANY_CASE.search(text)
+    return _ENV_SPLIT_GIT_WORD.search(text)
+
+
+def _git_case_hint(command):
+    """S144-Q-328: True when the any-case reading can read COMMAND
+    differently from the lower-case one: COMMAND names a git word in
+    another case (`GIT`, `Git`, `\\_GIT`), or holds a declare / typeset
+    builtin (_NAMEREF_HINT) whose `-l` / `-u` attribute can form one."""
+    for pattern in (_BYPASS_GIT_WORD_ANY_CASE, _ENV_SPLIT_GIT_WORD_ANY_CASE):
+        if any(match.group(0) != "git"
+               for match in pattern.finditer(command)):
+            return True
+    return bool(_NAMEREF_HINT.search(command))
 
 
 # S144-Q-289 (a): a _lexical_memo key opens with its wrapper, so no
@@ -3771,7 +3813,7 @@ def _lexical_memo(func):
 def _bypass_in_text(text):
     """The pre-RM-698 rule: a bypass flag and a git word anywhere in TEXT."""
     stripped = strip_command_noise(text)
-    return bool(EV_BYPASS.search(stripped) and _BYPASS_GIT_WORD.search(stripped))
+    return bool(EV_BYPASS.search(stripped) and _git_word_in(stripped))
 
 
 @_lexical_memo
@@ -7071,15 +7113,43 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     S144-Q-312: at DEPTH 0 with no SEED the walk is first run with the
     `>|` reading off (_CLOBBER_SPLIT False: the answer before S144-Q-312
     exactly), and only a COMMAND holding `>|` that it does not count is
-    walked again with it on (_has_bypass_clobber), so it only adds."""
+    walked again with it on (_has_bypass_clobber), so it only adds.
+
+    S144-Q-328: around that, at DEPTH 0 with no SEED the walk is first
+    run with the lower-case git-word prechecks (_GIT_WORD_ANY_CASE False:
+    the answer before S144-Q-328 exactly), and only a COMMAND
+    _git_case_hint names that it does not count is walked again with the
+    any-case prechecks on (_has_bypass_git_case), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _CLOBBER_SPLIT.get() is True:
-            return _memo_scope(_has_bypass_clobber, command, extra, expand,
+        if _GIT_WORD_ANY_CASE.get() is True:
+            return _memo_scope(_has_bypass_git_case, command, extra, expand,
                                late)
-        return _has_bypass_top(command, extra, expand, late)
+        return _has_bypass_cased(command, extra, expand, late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_git_case(command, extra, expand, late):
+    """S144-Q-328: the top-level walk with the lower-case git-word
+    prechecks OR, for a COMMAND _git_case_hint names, the walk with the
+    any-case ones. Inside a memo scope."""
+    token = _GIT_WORD_ANY_CASE.set(False)
+    try:
+        found = _has_bypass_cased(command, extra, expand, late)
+    finally:
+        _GIT_WORD_ANY_CASE.reset(token)
+    if found or not _git_case_hint(command):
+        return found
+    return _has_bypass_cased(command, extra, expand, late)
+
+
+def _has_bypass_cased(command, extra, expand, late):
+    """The top-level _has_bypass walk of COMMAND (comments removed) under
+    the _GIT_WORD_ANY_CASE mode in force (S144-Q-312 inside it)."""
+    if _CLOBBER_SPLIT.get() is True:
+        return _memo_scope(_has_bypass_clobber, command, extra, expand, late)
+    return _has_bypass_top(command, extra, expand, late)
 
 
 def _has_bypass_top(command, extra, expand, late):
@@ -7334,7 +7404,10 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-326: a str names the walk's final alternative; a recording
     # run must not reuse an entry another run made.
     branch_final = _BRANCH_FINAL.get()
+    # S144-Q-328: the walk's git-word prechecks differ by it.
+    git_case = _GIT_WORD_ANY_CASE.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           git_case,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -7395,8 +7468,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         return True
     flagged = bool(EV_BYPASS.search(command))
     hinted = flagged or (extra and bool(_PARSE_HINT.search(command)))
-    git_word = _BYPASS_GIT_WORD.search(command) or (
-        extra and _ENV_SPLIT_GIT_WORD.search(command))
+    git_word = _git_word_in(command) or (
+        extra and _env_split_git_word_in(command))
     parsed = bool(hinted and git_word)
     held = bool(extra and expand and (git_word or _seed_names_git(seed))
                 and _VAR_USE.search(command))
@@ -7488,7 +7561,7 @@ def _seed(variables):
 
 def _seed_names_git(seed):
     """True when some variable of SEED holds a git word."""
-    return any(isinstance(value, str) and _BYPASS_GIT_WORD.search(value)
+    return any(isinstance(value, str) and _git_word_in(value)
                for _name, value in seed)
 
 
@@ -7534,7 +7607,7 @@ _SEED_FLAGS = contextvars.ContextVar("stop_claim_gate_seed_flags",
 def _body_reads_seed(body, seed):
     """True when BODY names a git word and reads (outside single quotes) a
     variable SEED holds a string for."""
-    if not _BYPASS_GIT_WORD.search(body):
+    if not _git_word_in(body):
         return False
     held = {name for name, value in seed if isinstance(value, str)}
     return any((match.group(1) or match.group(2) or "").lower() in held
@@ -7549,7 +7622,7 @@ def _flag_seeded_bodies_bypass(statement, seed, depth, extra, late):
     so a held flag handed to another command (`m=-n; r=$(echo git commit
     $m)`) is read as the literal form is."""
     flags = _SEED_FLAGS.get()
-    if flags is False or not (_BYPASS_GIT_WORD.search(statement)
+    if flags is False or not (_git_word_in(statement)
                               and _VAR_USE.search(statement)):
         return False
     bodies = [body for body in _statement_bodies(statement)
@@ -8991,7 +9064,7 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             lates = []
             stripped = strip_command_noise(statement)
             hit = bool(EV_BYPASS.search(stripped)
-                       and _BYPASS_GIT_WORD.search(stripped))
+                       and _git_word_in(stripped))
             split = False
             raw_words = _tokens(statement)
             if not hit and not legacy and extra:
@@ -9456,14 +9529,40 @@ def _bypass_targets(command, cwd):
     commit -n` -> [<rc>], `git >x -C <rc> push --no-verify` ->
     [<caller>, <rc>].
 
-    S144-Q-323: the OUTERMOST layer, around every one above: a launcher
+    S144-Q-323: one layer out, around every one above: a launcher
     script is also read just past a bash case arm's pattern
     (_case_arm_launcher_scripts), as bash runs it (_CASE_ARM_LAUNCHER
     recording: the answer before S144-Q-323 exactly), then each target
     the walk with it places that it does not name yet: `case x in x)
-    bash -c 'git -C <rc> commit -n';; esac` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_case_launcher, _comment_free(command),
-                       cwd)
+    bash -c 'git -C <rc> commit -n';; esac` -> [<rc>].
+
+    S144-Q-328: the OUTERMOST layer, around every one above: the walk's
+    git-word prechecks match a git word in any case (_GIT_WORD_ANY_CASE
+    False: the answer before S144-Q-328 exactly), then, for a COMMAND
+    _git_case_hint names, each target the walk with them places that it
+    does not name yet: `GIT -C <rc> commit -n` -> [<rc>], `declare -l
+    G=GIT; $G -C <rc> commit -n` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_git_case, _comment_free(command), cwd)
+
+
+def _bypass_targets_git_case(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-328 there)."""
+    if _GIT_WORD_ANY_CASE.get() is not True:
+        return _bypass_targets_case_launcher(command, cwd)
+    token = _GIT_WORD_ANY_CASE.set(False)
+    try:
+        base = _bypass_targets_case_launcher(command, cwd)
+    finally:
+        _GIT_WORD_ANY_CASE.reset(token)
+    if None in base or not _git_case_hint(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_case_launcher(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_case_launcher(command, cwd):
