@@ -4,35 +4,36 @@ Covers the /api/state hot-path pipeline fixes:
 
   1. _adaptation_latch.compute() no-raise contract: a malformed opponent
      creep_score (None / non-numeric) must not raise out of compute() -
-     it is called UNWRAPPED at dashboard/_state_builder.py:263, so a
-     raise 500s /api/state at the 15:00 latch tick.
-     (API: dashboard/_adaptation_latch.py:47 reset, :109 compute)
+     it is called UNWRAPPED in dashboard/_state_builder.py build_state (the
+     `for k, v in _latch_compute(lc).items()` loop), so a raise 500s
+     /api/state at the 15:00 latch tick.
+     (API: dashboard/_adaptation_latch.py reset and compute)
 
   2. _screen_read.trigger_screen_read() inflight wedge: if the pending
      _write raises (os.replace WinError 5 flake is a known Windows
      reality), _inflight stayed True forever and every later SCREEN READ
      click silently no-opped until restart.
-     (API: dashboard/_screen_read.py:157 trigger_screen_read,
-      :177 _reset_inflight_for_test, :134 _write)
+     (API: dashboard/_screen_read.py trigger_screen_read,
+      _reset_inflight_for_test and _write)
 
   3. routes_state SSE build dedupe: _serve_state_stream re-built state
      per subscriber per 1s tick, bypassing the 1s TTL payload cache
      _serve_state uses - N tabs = N duplicate full builds/sec. Both
      paths now share _state_payload_cached().
-     (API: dashboard/routes_state.py:63 _STATE_CACHE_PAYLOAD,
-      :74 _timed_build_state, :89 _serve_state, :119 _serve_state_stream)
+     (API: dashboard/routes_state.py _STATE_CACHE_PAYLOAD,
+      _timed_build_state, _serve_state, _serve_state_stream)
 
   4. routes_coach query-param hardening: GET /api/coach/trace?limit=abc
      and /api/replay/matches?limit=abc 500ed (raw ValueError leak)
      instead of degrading to the documented defaults.
-     (API: dashboard/routes_coach.py:40 _serve_coach_trace,
-      :56 _serve_replay_matches; core/coach_trace.py:114 read_recent,
-      core/replay_history.py:91 list_matches)
+     (API: dashboard/routes_coach.py _serve_coach_trace and
+      _serve_replay_matches; core/coach_trace.py read_recent,
+      core/replay_history.py list_matches)
 
   5. raw error-string cap: handler except branches sent unbounded
      str(exc) to the UI; capped to 200 chars matching the sibling
      [:200] pattern. Representative: _serve_analyze_post
-     (dashboard/routes_state.py:697).
+     (dashboard/routes_state.py).
 
 No asyncio anywhere (suite rule: never asyncio.run on the main thread).
 """
@@ -50,7 +51,8 @@ class FakeHandler:
     """Minimal stand-in for the BaseHTTPRequestHandler the routes take.
 
     Routes only use h.path and h._send(code, body, ctype) (see
-    dashboard/routes_coach.py:44-49, routes_state.py:99).
+    dashboard/_handler.py _send, as called by dashboard/routes_coach.py
+    _send_json and dashboard/routes_state.py _serve_state).
     """
 
     def __init__(self, path: str = "/"):
@@ -94,7 +96,7 @@ class LatchMalformedOpponentTests(unittest.TestCase):
 
     def test_none_opponent_creep_score_does_not_raise(self):
         # Pre-fix: int(None) -> TypeError escaped compute() and 500ed
-        # /api/state (called unwrapped at _state_builder.py:263).
+        # /api/state (called unwrapped in _state_builder.py build_state).
         out = self.latch.compute(self._summary(None))
         self.assertEqual(out.get("cs_at_10"), 50)
         self.assertNotIn("csd_at_15", out)
@@ -244,7 +246,7 @@ class ErrorStringCapTests(unittest.TestCase):
         from dashboard import routes_state as rs
         h = FakeHandler("/api/analyze")
         # _serve_analyze_post imports urllib.request INSIDE the function
-        # (dashboard/routes_state.py:1373), so no module-local name exists:
+        # (dashboard/routes_state.py _serve_analyze_post), so no module-local name exists:
         # this thread only, every thread already alive keeps the real (RM-801).
         boom = mock.MagicMock(side_effect=Exception("x" * 1000))
         with mock.patch.object(ur, "urlopen", this_thread_only(boom, ur.urlopen)):
