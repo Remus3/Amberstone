@@ -3201,7 +3201,8 @@ _DECLARE_ASSIGN = contextvars.ContextVar("stop_claim_gate_declare_assign",
 # with the option letters it takes (any other letter refuses the whole
 # command: measured `declare -q`, `readonly -x`, `export -x`). `local` is
 # left out: bash refuses it outside a function ("can only be used in a
-# function", measured), and a function body's scope is S144-Q-318's.
+# function", measured); S144-Q-331 reads it inside a function body
+# (_LOCAL_ASSIGN), with declare's letters.
 _DECLARE_OPTIONS = {"declare": frozenset("aAfFgiIlnrtuxp"),
                     "typeset": frozenset("aAfFgiIlnrtuxp"),
                     "readonly": frozenset("aAfp"),
@@ -3232,6 +3233,113 @@ _NAMEREF_DEPTH = 16
 # S144-Q-327: only declare / typeset take `-n` as a reference
 # (`export -n` unexports; readonly takes no `n`).
 _NAMEREF_HINT = re.compile(r"(?<![\w-])(?:declare|typeset)(?![\w-])")
+# S144-Q-331: whether the walks also read a bash `local` declaration in a
+# statement inside a function body (_func_frames) as `declare` is read
+# (_declare_reads), so the value the walk holds is the one bash runs
+# (`f(){ local C='git -C <rc> commit -n'; $C; }; f`; bash's help: "OPTION
+# can be any option accepted by declare"). Outside a function body bash
+# refuses `local` and sets nothing (measured), so it is never read there.
+# A body's local stays held after the body closes, as a body `declare`
+# (function-local in bash too) does: an over-count, fail closed. True
+# reads it; False never (the walk before S144-Q-331). It is the OUTERMOST
+# layer of both readers, so it needs no recording run (as S144-Q-329's
+# _PS_SCOPED_ASSIGN). Such a value can REPLACE a counted one (`C=<git>;
+# f(){ local C=true; }; f; $C`, which bash runs), so a top-level
+# _has_bypass of a command _local_hint names is the walk without the
+# reading OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix.
+_LOCAL_ASSIGN = contextvars.ContextVar("stop_claim_gate_local_assign",
+                                       default=True)
+# S144-Q-331: True while the walk records the assignments of a statement
+# inside a function body under _LOCAL_ASSIGN (_in_local_scope); read only
+# by _declare_assigned.
+_LOCAL_SCOPE = contextvars.ContextVar("stop_claim_gate_local_scope",
+                                      default=False)
+_LOCAL_HINT = re.compile(r"(?<![\w-])local(?![\w-])")
+# S144-Q-331: a function head and its `{` at the start of a statement, the
+# `{` followed by a blank or the end (`f()` then `{` on the next line is
+# _FUNC_LONE then _GROUP_OPEN). Groups as _FUNC_HEAD's.
+_FUNC_OPEN = re.compile(
+    r"(?:function[ \t]+(" + _FUNC_NAME + r")(?:[ \t]+|[ \t]*\([ \t]*\)"
+    r"[ \t]*)|(" + _FUNC_NAME + r")[ \t]*\([ \t]*\)[ \t]*)\{(?:[ \t]+|$)")
+# S144-Q-331: a whole statement that is a function head with no `{` yet
+# (measured: `f()` or `function f` on one line and `{` on the next defines
+# f). Groups as _FUNC_HEAD's.
+_FUNC_LONE = re.compile(
+    r"(?:function[ \t]+(" + _FUNC_NAME + r")(?:[ \t]*\([ \t]*\))?|("
+    + _FUNC_NAME + r")[ \t]*\([ \t]*\))[ \t]*")
+# S144-Q-331: a `{` group opener at the start of a statement.
+_GROUP_OPEN = re.compile(r"\{(?:[ \t]+|$)")
+# S144-Q-331: a statement-leading `}` that closes a group or a body.
+_BODY_CLOSE = re.compile(r"\}(?=[\s;&|)<>]|$)")
+# S144-Q-331: the frame a lone function head leaves for the next `{`.
+_HEAD_PENDING = "head"
+
+
+def _local_hint(command):
+    """S144-Q-331: True when COMMAND may hold a `local` assignment inside
+    a function body (only such a command can read differently under
+    _LOCAL_ASSIGN). Pure."""
+    return bool("=" in command and _LOCAL_HINT.search(command)
+                and _FUNC_ASSIGN_HINT.search(command))
+
+
+def _func_frames(frames, statement):
+    """S144-Q-331: update FRAMES (a list the walk keeps per reading: True
+    for a function body's `{`, False for a group's, _HEAD_PENDING last
+    for a lone function head) for STATEMENT, the raw text of the walk's
+    next statement, and return whether its text past its heads sits
+    inside a function body. A statement-leading `}` closes the innermost
+    frame; then function heads (_FUNC_OPEN, a `NAME()` head never named
+    by a reserved word), `{` group openers (a function body when a lone
+    head came just before: empty statements between keep it) and bash
+    keyword heads (_keyword_assign_rest) are read in any order, each `{`
+    opening a frame. Only `{` bodies: a subshell body (`f() ( ... )`) is
+    none."""
+    pending = bool(frames) and frames[-1] == _HEAD_PENDING
+    if pending:
+        frames.pop()
+    text = statement.strip()
+    if not text:
+        if pending:
+            frames.append(_HEAD_PENDING)
+        return any(frame is True for frame in frames)
+    close = _BODY_CLOSE.match(text)
+    if close is not None:
+        if frames:
+            frames.pop()
+        text = text[close.end():].strip()
+    while text:
+        match = _FUNC_OPEN.match(text)
+        if match is not None and match.group(2) not in _FUNC_RESERVED:
+            frames.append(True)
+            text, pending = text[match.end():], False
+            continue
+        match = _GROUP_OPEN.match(text)
+        if match is not None:
+            frames.append(pending)
+            text, pending = text[match.end():], False
+            continue
+        rest = _keyword_assign_rest(text)
+        if rest is None or rest == text:
+            break
+        text, pending = rest, False
+    lone = _FUNC_LONE.fullmatch(text) if text else None
+    if lone is not None and lone.group(2) not in _FUNC_RESERVED:
+        frames.append(_HEAD_PENDING)
+    return any(frame is True for frame in frames)
+
+
+def _in_local_scope(scope, func, *args):
+    """S144-Q-331: FUNC(*ARGS) with _LOCAL_SCOPE True when SCOPE (the
+    statement sits inside a function body, _func_frames), else as is."""
+    if not scope:
+        return func(*args)
+    token = _LOCAL_SCOPE.set(True)
+    try:
+        return func(*args)
+    finally:
+        _LOCAL_SCOPE.reset(token)
 
 
 def _nameref(variables, name):
@@ -3278,7 +3386,7 @@ def _nameref_set(variables, name, target):
     variables[_NAMEREF] = tuple(sorted(refs.items()))
 
 
-def _declare_reads(statement):
+def _declare_reads(statement, local=False):
     """S144-Q-315: the assignments bash makes running STATEMENT when it is
     a declaration builtin command, as (attributes, [(name, value, append),
     ...], whole) with each name lower-cased and its value as written
@@ -3304,7 +3412,11 @@ def _declare_reads(statement):
     typeset option letters given with `-` and never with `+` (bash: a
     `+` removes one in either order, `-l +l` and `+l -l` both leave the
     value as written); empty for export and readonly, whose letters
-    change no value (`export -n` unexports)."""
+    change no value (`export -n` unexports).
+
+    S144-Q-331: LOCAL (the statement sits inside a function body) also
+    reads a `local` builtin, exactly as `declare` (measured with Git Bash
+    5.2: the same letters, `-p` / `-f` / `-i` / `-q` as declare's)."""
     raw = _TOKEN.findall(statement)
     words = _tokens(statement)
     i = 0
@@ -3324,10 +3436,12 @@ def _declare_reads(statement):
             break
     if i >= len(words):
         return None
-    valid = _DECLARE_OPTIONS.get(words[i].replace("\\", ""))
+    builtin = words[i].replace("\\", "")
+    if local and builtin == "local":
+        builtin = "declare"
+    valid = _DECLARE_OPTIONS.get(builtin)
     if valid is None:
         return None
-    builtin = words[i].replace("\\", "")
     i += 1
     minus, plus = set(), set()
     while i < len(words) and len(words[i]) > 1 and words[i][0] in "-+":
@@ -3448,7 +3562,8 @@ def _declare_assigned(statement, variables):
     substitution; one that does is still placed as a command (its
     bodies walked, as before), so it records and returns False. Called
     by _assigned only for a statement no other reading of it records."""
-    read = _declare_reads(statement)
+    # S144-Q-331: a `local` too, inside a function body (_LOCAL_SCOPE).
+    read = _declare_reads(statement, local=_LOCAL_SCOPE.get() is True)
     mode = _DECLARE_ASSIGN.get()
     if read is None or mode is False:
         return False
@@ -7209,15 +7324,44 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     run with the scoped PowerShell reading off (_PS_SCOPED_ASSIGN False:
     the answer before S144-Q-329 exactly), and only a COMMAND
     _PS_SCOPED_HINT names that it does not count is walked again with it
-    on (_has_bypass_ps_scoped), so it only adds."""
+    on (_has_bypass_ps_scoped), so it only adds.
+
+    S144-Q-331: around that, at DEPTH 0 with no SEED the walk is first
+    run with the function-body `local` reading off (_LOCAL_ASSIGN False:
+    the answer before S144-Q-331 exactly), and only a COMMAND _local_hint
+    names that it does not count is walked again with it on
+    (_has_bypass_local), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _PS_SCOPED_ASSIGN.get() is True:
-            return _memo_scope(_has_bypass_ps_scoped, command, extra, expand,
+        if _LOCAL_ASSIGN.get() is True:
+            return _memo_scope(_has_bypass_local, command, extra, expand,
                                late)
-        return _has_bypass_ps_scoped_walk(command, extra, expand, late)
+        return _has_bypass_local_walk(command, extra, expand, late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_local(command, extra, expand, late):
+    """S144-Q-331: the top-level walk without the function-body `local`
+    reading OR, for a COMMAND _local_hint names, the walk with it. Inside
+    a memo scope."""
+    token = _LOCAL_ASSIGN.set(False)
+    try:
+        found = _has_bypass_local_walk(command, extra, expand, late)
+    finally:
+        _LOCAL_ASSIGN.reset(token)
+    if found or not _local_hint(command):
+        return found
+    return _has_bypass_local_walk(command, extra, expand, late)
+
+
+def _has_bypass_local_walk(command, extra, expand, late):
+    """The top-level _has_bypass walk of COMMAND (comments removed) under
+    the _LOCAL_ASSIGN mode in force (S144-Q-329 inside it)."""
+    if _PS_SCOPED_ASSIGN.get() is True:
+        return _memo_scope(_has_bypass_ps_scoped, command, extra, expand,
+                           late)
+    return _has_bypass_ps_scoped_walk(command, extra, expand, late)
 
 
 def _has_bypass_ps_scoped(command, extra, expand, late):
@@ -7521,8 +7665,10 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     git_case = _GIT_WORD_ANY_CASE.get() is True
     # S144-Q-329: the walk's assignments and references differ by it.
     ps_scoped = _PS_SCOPED_ASSIGN.get() is True
+    # S144-Q-331: the walk's assignments differ by it.
+    local_assign = _LOCAL_ASSIGN.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
-           git_case, ps_scoped,
+           git_case, ps_scoped, local_assign,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -7602,6 +7748,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
     for text in _readings(command, extra, top=depth == 0):
         variables = dict(seed)
         reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
+        # S144-Q-331: the function-body frames (_func_frames), when read.
+        frames = [] if _LOCAL_ASSIGN.get() is True else None
         for begin, stop in _statement_spans(text):
             inside = _inside_split(begin, reach)
             # S144-Q-283 (a): a substitution this piece opens and a statement
@@ -7619,6 +7767,7 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             if inside:
                 continue
             statement = text[begin:stop]
+            scope = frames is not None and _func_frames(frames, statement)
             bare = _bare(statement)
             words = _tokens(bare)
             printed = plain and _prints(words)
@@ -7649,11 +7798,13 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 return True
             if _seeded_bodies_bypass(statement, variables, depth, extra, late):
                 return True
-            if not _assigned(bare, variables):
+            # S144-Q-331: a `local` is read inside a function body.
+            if not _in_local_scope(scope, _assigned, bare, variables):
                 # S144-Q-317: an assignment behind a bash keyword head;
                 # S144-Q-318: or glued to a bash function head.
-                if not _keyword_assigned(bare, variables):
-                    _func_assigned(bare, variables)
+                if not _in_local_scope(scope, _keyword_assigned, bare,
+                                       variables):
+                    _in_local_scope(scope, _func_assigned, bare, variables)
     return any(_split_walk(_has_bypass, body, depth + 1, extra, expand,
                            late, body_seed)
                for body, body_seed in split)
@@ -9147,6 +9298,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     reading keeps its first git-named word only."""
     targets = []
     reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
+    # S144-Q-331: the function-body frames (_func_frames), when read.
+    frames = [] if _LOCAL_ASSIGN.get() is True else None
     for begin, stop in _statement_spans(raw):
         inside = _inside_split(begin, reach)
         text = raw[begin:stop]
@@ -9161,6 +9314,7 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                     expand=expand, late=late))
         if inside:
             continue
+        scope = frames is not None and _func_frames(frames, text)
         statement = _bare(text)
         if not statement:
             continue
@@ -9251,7 +9405,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         # body the walk cannot place (`r=$(echo --no-verify) git commit`)
         # leaves the own-words target in place.
         only = only and len(targets) > placed_before
-        if _assigned(statement, variables):
+        # S144-Q-331: a `local` is read inside a function body.
+        if _in_local_scope(scope, _assigned, statement, variables):
             # `$out = git push --no-verify` (PowerShell) RUNS what it assigns.
             # S144-Q-261 (b): the late pass reaches the command an
             # assignment runs through its bodies, walked above.
@@ -9323,9 +9478,11 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # after the statement is read (it changes only the statements
             # after it). _assigned has not recorded STATEMENT: it would
             # have continued above. S144-Q-318: or one glued to a bash
-            # function head, the same way.
-            if not _keyword_assigned(statement, variables):
-                _func_assigned(statement, variables)
+            # function head, the same way. S144-Q-331: a `local` is read
+            # inside a function body.
+            if not _in_local_scope(scope, _keyword_assigned, statement,
+                                   variables):
+                _in_local_scope(scope, _func_assigned, statement, variables)
     return targets
 
 
@@ -9665,8 +9822,41 @@ def _bypass_targets(command, cwd):
     _PS_SCOPED_HINT names that the walk with the reading counts, each
     target that walk places that it does not name yet: `$global:F='-n';
     git -C <rc> commit $global:F` -> [<rc>], `[string]$F='-n'; git -C
-    <rc> commit $F` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ps_scoped, _comment_free(command), cwd)
+    <rc> commit $F` -> [<rc>].
+
+    S144-Q-331: the OUTERMOST layer, around every one above: a bash
+    `local` inside a function body records its value as `declare` does
+    (_LOCAL_ASSIGN False: the answer before S144-Q-331 exactly), then,
+    for a COMMAND _local_hint names that the walk with the reading
+    counts, each target that walk places that it does not name yet:
+    `f(){ local C='git -C <rc> commit -n'; $C; }; f` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_local, _comment_free(command), cwd)
+
+
+def _bypass_targets_local(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-331 there)."""
+    if _LOCAL_ASSIGN.get() is not True:
+        return _bypass_targets_ps_scoped(command, cwd)
+    token = _LOCAL_ASSIGN.set(False)
+    try:
+        base = _bypass_targets_ps_scoped(command, cwd)
+    finally:
+        _LOCAL_ASSIGN.reset(token)
+    if None in base or not _local_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-329): a
+    # value that only drops a count (`C=<git>; f(){ local C=true; }; f;
+    # $C`) would otherwise read as a counted command the walk places
+    # nowhere.
+    if not _has_bypass_local_walk(command, True, True, True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_scoped(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ps_scoped(command, cwd):
