@@ -3601,6 +3601,24 @@ survivability flips below cannot roll otherwise.
   2026-10-31 launcher cutover means an rc-shell relaunch (no task starts RC); the DS `:8860` restart
   is owed only if the flip is made in the engine defaults instead. Idle this cycle: `:8888` curl
   empty at 2026-11-09 09:43 local; no game.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 244, S144-G-172, read at `fb38f6407`;
+  NOT a tick).** The cycle-138 block above says "DS snapshot `16.22.1`"; DS has since moved to
+  `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The measurement and the REMAINS line HOLD. (1) RE-MEASURED in-process (compute half only, the same
+  headless class as the 2026-07-18 close, not live evidence): `DataSnapshot.load()` -> patch
+  `16.23.1`; `hybrid.rank_items_by_hybrid` at the row's own inputs (items `[3078,3053,3742]`, L13,
+  mode ARAM, top_n 200) returns **pool=111** ON and OFF for all nine champions; Yasuo DIFFERS (ON
+  top-10 gains `6665` + `3091`), Darius DIFFERS (`6631`, `6333`, `4401`), Udyr DIFFERS (`6665` rank 8
+  -> 1, `3065` 11 -> 2, `3075` 26 -> 3); Sett / Illaoi / Aatrox / Garen / Olaf / Trundle
+  byte-identical. Depth attack at `[]`: pool=121, same partition, the filed floated ids again (Darius also gains
+  `3053`, which the filed depth already owns). (2) STILL
+  DEFAULT-OFF (`inspect.signature`): `dispatch_for_coach` (23 params), `rank_for_primary_archetype`
+  (47), `rank_bruiser_for` (52), `rank_items_by_hybrid` (57) all default
+  `prefer_survivability_by_win=False`; `git grep` finds the key under no file in `coaches/`, so the
+  flip has NOT landed. (3) CITES moved by line only: `rank_bruiser_for` `:1514` -> `:1516`,
+  `rank_for_primary_archetype` `:2995` -> `:3001`, `_route_rank_bruiser` `:1651` -> `:1656`;
+  `aram_coach.py:1112`, `archetype_dispatch.py:289` and `hybrid.py:938` unchanged. Idle this cycle:
+  `:8888` and `:2999` curl 000 at 2026-12-03T03:57-06:00; no game.
 - **G3-06** (was C6) RF2 enchanter survivability flip - **EYEBALL CLOSED 2026-07-18.** MEASURED at
   `[3853,3504,6617]`, L13, **pool=8 exact**, and all three of the row's own predictions reproduce
   INCLUDING the negative: **Rakan DIFFERS** - ON floats `2051` Guardian's Horn + `3083` Warmog's Armor
