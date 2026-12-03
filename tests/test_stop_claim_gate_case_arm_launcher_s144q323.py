@@ -59,9 +59,9 @@ NOW_COUNTED = [
     "case x in x) nohup bash -c " + SCRIPT + ";; esac",
     # Every launcher kind.
     "case x in x) sh -c " + SCRIPT + ";; esac",
-    "case x in x) bash -c \"git -C ../rc commit -n\";; esac",
+    'case x in x) bash -c "git -C ../rc commit -n";; esac',
     "case x in x) eval " + SCRIPT + ";; esac",
-    "case x in x) cmd /c \"git -C ../rc commit -n\";; esac",
+    'case x in x) cmd /c "git -C ../rc commit -n";; esac',
     "case x in x) powershell -Command " + SCRIPT + ";; esac",
     "case x in x) bash -c 'git -C ../rc push --no-verify';; esac",
     "case x in x) bash -c 'cd ../rc && git commit -n';; esac",

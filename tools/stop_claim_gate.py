@@ -3660,9 +3660,9 @@ def _func_replay(state, name, variables, depth=0):
             read = _declare_reads(rest, local=True)
             if read is not None and "g" not in read[0]:
                 continue
-        if not _assigned(bare, variables):
-            if not _keyword_assigned(bare, variables):
-                _func_assigned(bare, variables)
+        if (not _assigned(bare, variables)
+                and not _keyword_assigned(bare, variables)):
+            _func_assigned(bare, variables)
 
 
 def _nameref(variables, name):
@@ -7224,7 +7224,7 @@ def _escape_reading(text):
             follow = pair[1:]
             if follow == "'":
                 out.append('"\'"')
-            elif follow and follow in "\" \t":
+            elif follow and follow in '" \t':
                 out.append("'" + follow + "'")
             else:
                 out.append(pair)
@@ -8195,12 +8195,12 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             if _seeded_bodies_bypass(statement, variables, depth, extra, late):
                 return True
             # S144-Q-331: a `local` is read inside a function body.
-            if not _in_local_scope(scope, _assigned, bare, variables):
-                # S144-Q-317: an assignment behind a bash keyword head;
-                # S144-Q-318: or glued to a bash function head.
-                if not _in_local_scope(scope, _keyword_assigned, bare,
-                                       variables):
-                    _in_local_scope(scope, _func_assigned, bare, variables)
+            # S144-Q-317: an assignment behind a bash keyword head;
+            # S144-Q-318: or glued to a bash function head.
+            if (not _in_local_scope(scope, _assigned, bare, variables)
+                    and not _in_local_scope(scope, _keyword_assigned, bare,
+                                            variables)):
+                _in_local_scope(scope, _func_assigned, bare, variables)
     return any(_split_walk(_has_bypass, body, depth + 1, extra, expand,
                            late, body_seed)
                for body, body_seed in split)
@@ -8768,7 +8768,7 @@ def _case_arm_is_syntax(reading, arm, offset, own, raw):
     # the close word without its last `)`.
     pattern = (reading[arm - 2] if reading[arm - 1] == ")"
                else reading[arm - 1][:-1])
-    pattern = pattern[1:] if pattern.startswith("(") else pattern
+    pattern = pattern.removeprefix("(")
     return pattern.count("(") <= pattern.count(")")
 
 
@@ -9926,16 +9926,16 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 # statement's own redirection words are removed (`git >x
                 # -C <rc> commit -n` -> <rc>), only where it differs.
                 targets.extend(_redirected_git_targets(here, words, owns))
-        if extra and not legacy:
-            # S144-Q-317: an assignment behind a bash keyword head, recorded
-            # after the statement is read (it changes only the statements
-            # after it). _assigned has not recorded STATEMENT: it would
-            # have continued above. S144-Q-318: or one glued to a bash
-            # function head, the same way. S144-Q-331: a `local` is read
-            # inside a function body.
-            if not _in_local_scope(scope, _keyword_assigned, statement,
-                                   variables):
-                _in_local_scope(scope, _func_assigned, statement, variables)
+        # S144-Q-317: an assignment behind a bash keyword head, recorded
+        # after the statement is read (it changes only the statements
+        # after it). _assigned has not recorded STATEMENT: it would
+        # have continued above. S144-Q-318: or one glued to a bash
+        # function head, the same way. S144-Q-331: a `local` is read
+        # inside a function body.
+        if (extra and not legacy
+                and not _in_local_scope(scope, _keyword_assigned, statement,
+                                        variables)):
+            _in_local_scope(scope, _func_assigned, statement, variables)
     return targets
 
 

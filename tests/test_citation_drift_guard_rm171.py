@@ -898,6 +898,22 @@ _KNOWN_BROKEN: tuple[tuple[str, str, str, str], ...] = (
         "b0eb6698b'; web/index.html is 2469 lines after S144-U-265 retired "
         "the NEXT panel markup, so the sha-qualified line runs past the end.",
     ),
+) + tuple(
+    # S144-R-19 (a) (lane queue, 7fadbe3f99) moved vision_server/_game_window.py
+    # to core/game_window.py with no re-export shim. These BACKLOG.md research
+    # cites are dated reads of the file at its old path (the cycle 123 / 245
+    # blocks and the swallow census); the research lane owns that prose, so a
+    # lane does not re-word it. The code is unchanged at the new path.
+    (doc, raw, "HISTORICAL",
+     "A dated BACKLOG research read of vision_server/_game_window.py at its "
+     "old path; S144-R-19 (a) moved the file to core/game_window.py with no "
+     "shim, so the old path no longer resolves.")
+    for doc, raw in (
+        ("BACKLOG.md", "vision_server/_game_window.py:61"),
+        ("BACKLOG.md", "vision_server/_game_window.py:134-169"),
+        ("BACKLOG.md", "_game_window.py:188"),
+        ("BACKLOG.md", "_game_window.py:292"),
+    )
 )
 
 _REASON_FAMILIES = frozenset({"EXTERNAL", "DELETED", "HISTORICAL", "ROT"})

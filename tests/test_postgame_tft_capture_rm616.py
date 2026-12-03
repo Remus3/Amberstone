@@ -645,11 +645,9 @@ def test_riot_client_launch_file_older_than_the_tft_process_is_ignored(pgc, riot
     """(c) The whole T10 gate (tft_standalone.eog_for_game), not just the id
     compare: a file of game G written before the running TFT client started
     is not positively this run's."""
-    import os
-
     from tft import tft_standalone as ts
     riot_client_tft.write(_per_round_doc())
-    mtime = os.stat(riot_client_tft.path).st_mtime
+    mtime = riot_client_tft.path.stat().st_mtime
     monkeypatch.setattr(ts, "_game_create_time", lambda: mtime + 10.0)
     c = _collector(pgc, _riot_client_routes())
     c._idle_tick()

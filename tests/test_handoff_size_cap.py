@@ -33,7 +33,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "ops" / "fleet_kit"
 HANDOFF = "RC-NEXT-SESSION.txt"
-TRIM = ("trim it per tools/done.md section 0 (\"Pre-flight: hand-off size\"): "
+TRIM = ('trim it per tools/done.md section 0 ("Pre-flight: hand-off size"): '
         "`python ops/fleet_kit/fleet_done.py archive` then `archive --apply` "
         "for framed CLOSED blocks, history VERBATIM to docs/handoff-archive/, "
         "duplicates to pointers, every unacted item still carried")

@@ -637,7 +637,7 @@ def _decorator_kind(fn: ast.AST) -> str | None:
     return next((kind for kind in _METHOD_KINDS if kind in names), None)
 
 
-def _def_kind(fn: ast.AST, index: _Index) -> str | None | bool:
+def _def_kind(fn: ast.AST, index: _Index) -> str | bool | None:
     """The kind a method def FN is called with: that of the members of its class reaching it (``_r =
     classmethod(_r)`` makes the plain def a classmethod; S144-Q-248 (a)); its own when no member reaches it; False
     when two members reach it with different kinds, so it is called both ways."""

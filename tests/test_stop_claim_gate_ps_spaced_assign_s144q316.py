@@ -50,7 +50,7 @@ NOW_AT_RC = [
     # The filed shape (q407 FILINGS).
     "$F= '-n'; git -C ../rc commit $F",
     # Every quoting and blank the measurement printed `[-n]` for.
-    "$F= \"-n\"; git -C ../rc commit $F",
+    '$F= "-n"; git -C ../rc commit $F',
     "$F=\t'-n'; git -C ../rc commit $F",
     "$F=  '-n'; git -C ../rc commit $F",
     "$F= '-n' ; git -C ../rc commit $F",
@@ -66,7 +66,7 @@ NOW_AT_RC = [
     # Same root, the other side glued (sibling sweep): `$F ='-n'` and the
     # append `$F +='n'` (measured: both print `[-n]`).
     "$F ='-n'; git -C ../rc commit $F",
-    "$F =\"-n\"; git -C ../rc commit $F",
+    '$F ="-n"; git -C ../rc commit $F',
     "$env:F ='-n'; git -C ../rc commit $env:F",
     "$F ='--no-verify'; git -C ../rc push $F",
     "$F='-'; $F +='n'; git -C ../rc commit $F",
@@ -210,7 +210,7 @@ def test_the_mode_records_a_skipped_reading():
 
 @pytest.mark.parametrize(("statement", "value"), [
     ("$F= '-n'", "-n"),
-    ("$F= \"-n\"", "-n"),
+    ('$F= "-n"', "-n"),
     ("$env:F= '-n'", "-n"),
     ("$F= 'a' 'b'", gate._UNSET),
     ("$F='-n'", "-n"),

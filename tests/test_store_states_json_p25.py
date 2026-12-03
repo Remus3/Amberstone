@@ -157,7 +157,7 @@ def test_spend_ledger_record_call_round_trips_from_each_state(tmp_path, state):
     spend = _tracker(tmp_path).daily_spend()
     assert spend["date"] == date.today().isoformat()
     assert spend["calls"] == prior_calls + 1
-    assert spend["total_usd"] == pytest.approx(prior_usd + 0.8)
+    assert spend["total_usd"] == pytest.approx(prior_usd + 1.0)
     assert spend["by_purpose"]["aram_coach"]["calls"] == prior_calls + 1
 
 

@@ -258,7 +258,7 @@ def test_an_append_to_an_unrecorded_name_reads_as_its_plain_twin(
     ("export C+=x", {}, {"c": "x"}),
     ("a=1 C+=x", {"c": "y"}, {"a": "1", "c": "yx"}),
     ("C+=x C+=y", {}, {"c": "xy"}),
-    ("C+=\"$C\"", {"c": "a"}, {"c": "aa"}),
+    ('C+="$C"', {"c": "a"}, {"c": "aa"}),
     ("C+=$D", {"c": "a"}, {"c": "a" + gate._UNSET}),
     ("$F+='n'", {"f": "-"}, {"f": "-n"}),
     ("$F += 'n'", {"f": "-"}, {"f": "-n"}),

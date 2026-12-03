@@ -1,4 +1,6 @@
-"""S144-Q-320: an unquoted word that is only unset variable expansions
+"""S144-Q-320: a word of only unset variable expansions is removed by bash.
+
+An unquoted word that is only unset variable expansions
 (`$R`, `${R}`, `$R$S`, R never assigned in the command, or assigned a
 value the walk holds as unknown) is removed by bash before it runs the
 statement, so `$R bash -c 'git -C <rc> commit -n'` runs the script and is
@@ -116,7 +118,7 @@ NOT_COUNTED = [
     f"$R echo bash -c {GIT}",
     "$R bash -c 'echo hi'",
     "$R bash -c 'git -C ../rc commit -m x'",
-    f"C={GIT}; \"$R\" $C",
+    f'C={GIT}; "$R" $C',
     f"C={GIT}; echo $R $C",
 ]
 

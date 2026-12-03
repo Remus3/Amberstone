@@ -44,6 +44,7 @@ _GUARD_PREFIX = "test_the_docstring_restates_no_count"
 _NOT_A_SITE_CENSUS = {
     "test_census_doc_counts_s144q183.py": "this meta guard over the census guards; its one dict is this exemption list",
     "test_logger_leak_census.py": "positive / negative controls for tools/logger_leak_census.py, not a site list",
+    "test_gated_g704_st_census.py": "tests of tools/gated_g704_st_census.py; its one dict is a synthetic ROWS fixture, not a site list",
 }
 
 

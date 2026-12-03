@@ -195,7 +195,7 @@ def test_statements_keep_a_clobber_operator_whole(raw, expected):
 @pytest.mark.parametrize("raw", ["a >|x b", "a >| x | b", "a | b",
                                  "a 2>|x; b"])
 def test_statements_without_the_reading_split_as_before(raw):
-    old = [piece for piece in _pieces(raw, False)]
+    old = list(_pieces(raw, False))
     masked = gate._QUOTED.sub(lambda m: "x" * len(m.group(0)), raw)
     spans, start = [], 0
     for match in [*gate._STATEMENT_BREAK.finditer(masked), None]:

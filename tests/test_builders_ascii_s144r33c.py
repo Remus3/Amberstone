@@ -69,7 +69,7 @@ def test_diagnostics_details_are_ascii(monkeypatch, tmp_path, health, want):
     bind_urlopen(monkeypatch, builders, _refuse)
     out = builders._build_diagnostics()
     conns = out["connections"]
-    assert [c["name"] for c in conns][0] == "RC supervisor"
+    assert next(c["name"] for c in conns) == "RC supervisor"
     assert conns[0]["detail"] == want
     for c in conns:
         assert c["detail"].isascii(), (c["name"], c["detail"])
