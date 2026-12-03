@@ -20,58 +20,65 @@ from tools.lcu_push_watcher import classify_events, render_verdict_md
 
 
 # --- synthetic log-line builders (mirror the real day-log format) -------------
-# Real format (logs/2026-07-10.log:1265):
-#   "23:50:37.210 INFO     rc.lcu   [lcu_client.py:77] LCU connected: port 53521 (from ...)"
-# classify_events matches by substring/regex, so the prefix is cosmetic here.
-def _line(file_line: str, msg: str, level: str = "INFO",
+# Real format: "<time> <LEVEL> <logger> [<source file>:<line>] <message>", for
+# example a connect line whose message reads "LCU connected: port 53521 (from
+# ...)". classify_events matches the MESSAGE by regex, so the prefix, including
+# the source line number, is cosmetic here. The number is a synthetic constant
+# (_SYNTH_LINENO) rather than a copy of any producer's current line: a copied
+# number goes stale on the next edit above the producer. What each message
+# depends on is pinned by symbol and text in _ANCHORS near the end of this file.
+_SYNTH_LINENO = 1
+
+
+def _line(src_file: str, msg: str, level: str = "INFO",
           logger: str = "rc.lcu.runes", t: str = "23:50:37.210") -> str:
-    return f"{t} {level:<8} {logger:<20} [{file_line}] {msg}"
+    return f"{t} {level:<8} {logger:<20} [{src_file}:{_SYNTH_LINENO}] {msg}"
 
 
-def CONNECT(port: int) -> str:  # lcu_client.py:77
-    return _line("lcu_client.py:77",
+def CONNECT(port: int) -> str:  # producer: lcu/lcu_client.py
+    return _line("lcu_client.py",
                  f"LCU connected: port {port} (from C:\\Riot Games\\lockfile)",
                  logger="rc.lcu")
 
 
-def RECONNECT_ROTATED(port: int) -> str:  # lcu_client.py:117
-    return _line("lcu_client.py:117",
+def RECONNECT_ROTATED(port: int) -> str:  # producer: lcu/lcu_client.py
+    return _line("lcu_client.py",
                  f"LCU reconnected: port {port} (lockfile rotated, from C:\\lockfile)",
                  logger="rc.lcu")
 
 
-def LOCKFILE_GAP() -> str:  # lcu_client.py:81
-    return _line("lcu_client.py:81",
+def LOCKFILE_GAP() -> str:  # producer: lcu/lcu_client.py
+    return _line("lcu_client.py",
                  "LCU lockfile not found - client may not be running",
                  logger="rc.lcu")
 
 
-def CS_ENTER() -> str:  # lcu_rune_writer.py:639
-    return _line("lcu_rune_writer.py:639", "RuneWriter: champ select entered")
+def CS_ENTER() -> str:  # producer: lcu/lcu_rune_writer.py
+    return _line("lcu_rune_writer.py", "RuneWriter: champ select entered")
 
 
-def CS_END() -> str:  # lcu_rune_writer.py:624
-    return _line("lcu_rune_writer.py:624",
+def CS_END() -> str:  # producer: lcu/lcu_rune_writer.py
+    return _line("lcu_rune_writer.py",
                  "RuneWriter: champ select ended - re-armed for next pick")
 
 
-def APPLYING(champ: str, mode: str) -> str:  # lcu_rune_writer.py:665
-    return _line("lcu_rune_writer.py:665",
+def APPLYING(champ: str, mode: str) -> str:  # producer: lcu/lcu_rune_writer.py
+    return _line("lcu_rune_writer.py",
                  f"RuneWriter: champion={champ} mode={mode} - applying runes")
 
 
-def WROTE(name: str) -> str:  # lcu_rune_writer.py:1023
-    return _line("lcu_rune_writer.py:1023",
+def WROTE(name: str) -> str:  # producer: lcu/lcu_rune_writer.py
+    return _line("lcu_rune_writer.py",
                  f"RuneWriter: wrote [{name}] id=42  perks=[8010, 9111]")
 
 
-def FAIL(champ: str, mode: str) -> str:  # lcu_rune_writer.py:671
-    return _line("lcu_rune_writer.py:671",
+def FAIL(champ: str, mode: str) -> str:  # producer: lcu/lcu_rune_writer.py
+    return _line("lcu_rune_writer.py",
                  f"RuneWriter: rune write failed for {champ}/{mode}", level="WARNING")
 
 
-def GAVEUP(n: int) -> str:  # lcu_rune_writer.py:1036
-    return _line("lcu_rune_writer.py:1036",
+def GAVEUP(n: int) -> str:  # producer: lcu/lcu_rune_writer.py
+    return _line("lcu_rune_writer.py",
                  f"RuneWriter: gave up after {n} attempts for [Ahri Aram]: timeout",
                  level="WARNING")
 
@@ -281,8 +288,8 @@ def test_open_shared_closes_a_handle_whose_seek_fails(tmp_path, monkeypatch, pla
 
 
 # --- RM-1311: the log anchors are cited by symbol, and still emitted -------
-# The module docstring cited its anchors as lcu_client.py:77 ... (13 file:line
-# cites, every one drifted). A line number goes stale on the next edit above it,
+# The module docstring cited its anchors by source line (13 file:line cites,
+# every one drifted). A line number goes stale on the next edit above it,
 # and nothing noticed. What the watcher really depends on is the MESSAGE TEXT,
 # so pin that instead: each regex still matches a message rendered from the
 # producer's format string, and the producer source still carries that format
