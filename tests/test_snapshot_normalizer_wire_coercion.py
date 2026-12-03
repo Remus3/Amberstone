@@ -1,23 +1,23 @@
 # arch: regression - Live Client wire numerics must not crash or poison the snapshot | section=vision | frozen=no
 """Lane 8 cycle 17 - `game_reader/snapshot_normalizer.py` numeric hardening.
 
-`_coerce_num` (snapshot_normalizer.py:90) exists because `json.loads` accepts
+`_coerce_num` (game_reader/snapshot_normalizer.py) exists because `json.loads` accepts
 the NaN / Infinity / -Infinity literals as a CPython extension, so a poisoned
 numeric survives the `:2999` boundary. Its own docstring records that the
-primary relay read path (`game_reader/poller.py:155`) calls `_process_game`
+primary relay read path (`read_game` in game_reader/poller.py) calls `_process_game`
 UNWRAPPED, so an exception raised in normalization crashes the poll tick.
 
 That hardening was applied to exactly ONE field - `currentGold`
-(snapshot_normalizer.py:298) - and never to its siblings. Measured before the
+(the `my_gold` read in `_process_game`) - and never to its siblings. Measured before the
 fix, against the real `_process_game`:
 
   * `scores.creepScore` = "50"  -> TypeError: unsupported operand type(s)
-    for /: 'str' and 'float'   (the cs_per_min division, :457)
+    for /: 'str' and 'float'   (the cs_per_min division in `_process_game`)
   * `scores.creepScore` = None  -> TypeError, same site
   * `scores.creepScore` = NaN   -> cs_per_min = nan in the state dict
 
 The CRASH is the severe half, and its consequence is worse than a lost tick:
-the raise escapes `_process_game` into `core/sr_aram_worker.py:204`, whose
+the raise escapes `_process_game` into `SrAramWorker._run` (core/sr_aram_worker.py), whose
 `except Exception` logs at DEBUG only. `none_streak` lives in the `else`
 branch and so never increments, the game-end signal never fires, and the
 dashboard keeps rendering the last good state AS IF LIVE, indefinitely, with
@@ -27,15 +27,15 @@ The NaN half is DELIBERATELY NOT claimed to break the dashboard. That
 framing was tested and REFUTED: `json.dumps` does emit the bare literal
 `{"cs_per_min": NaN}` (invalid JSON), but `cs_per_min` does not reach
 `/api/state` as a raw number - its only route into `app.data` is
-`StateAuthority.calc_win_pct`, and `app/_state_authority.py:79` computes
+`StateAuthority.calc_win_pct`, and `StateAuthority.calc_win_pct` computes
 `min(10, max(-10, ...))`, where `max(-10, nan)` returns `-10` (measured).
 NaN is clamped away before the browser sees anything. The real residual is
 narrower: a NaN reaches the Haiku prompt as the literal `nan`
-(`coach_integration/_sr_prompt.py:318`). These tests still pin the state
+(the `cs_pm` read in coach_integration/_sr_prompt.py). These tests still pin the state
 dict as finite and JSON-serializable, because that is the module's contract
 regardless of which consumer currently launders it.
 
-The same class reaches `_respawn_secs` (:779), whose `_RESPAWN_BASE` lookup is
+The same class reaches `_respawn_secs`, whose `_RESPAWN_BASE` lookup is
 `[min(level, 18)]` - clamped at the TOP only. Measured before the fix:
 
   * level = -1  -> 54, the LEVEL-18 value, because a negative index wraps to
@@ -43,7 +43,7 @@ The same class reaches `_respawn_secs` (:779), whose `_RESPAWN_BASE` lookup is
   * level = 13.0 (float) -> TypeError: list indices must be integers
   * level = "13" / None  -> TypeError on the `min()` comparison
 
-Both enemy (:795) and ally (:810) respawn paths read `level` straight off the
+Both enemy (`_dead_respawn_str`) and ally (`_ally_status_str`) respawn paths read `level` straight off the
 wire, so both crash the poll tick.
 
 These tests pin the boundary contract: a hostile or merely wrong wire value
@@ -61,8 +61,8 @@ from game_reader.snapshot_normalizer import _NormalizerMixin
 
 
 class _Host(_NormalizerMixin):
-    """Minimal mixin host - mirrors the pattern in
-    tests/test_silent_except_liveclient_subresource.py:35."""
+    """Minimal mixin host - mirrors the `_Faulted` class
+    in tests/test_silent_except_liveclient_subresource.py."""
 
     def __init__(self):
         self._enemy_last_seen: dict = {}
@@ -152,7 +152,7 @@ def test_normal_envelope_state_is_json_serializable():
 
 
 # ----------------------------------------------------------------------
-# creepScore - the division at :457
+# creepScore - the cs_per_min division in `_process_game`
 # ----------------------------------------------------------------------
 
 @pytest.mark.parametrize("bad", ["50", None, "", [], {}, "abc"])
@@ -196,8 +196,8 @@ def test_numeric_string_creepscore_is_coerced_not_dropped():
 
 @pytest.mark.parametrize("bad", ["3", None, [], {}])
 def test_non_numeric_kills_does_not_raise(bad):
-    """`_safe_kills` (:404) and `_derive_map._kills` (:735) do `total +=
-    sc.get("kills", 0)`. They guard that `scores` is a dict but NOT that
+    """`_safe_kills` (nested in `_process_game`) and `_derive_map._kills` do
+    `total += sc.get("kills", 0)`. They guard that `scores` is a dict but NOT that
     `kills` is numeric, despite the name."""
     state = _Host()._process_game(_envelope(kills=bad))
     assert isinstance(state["kills"], int)
@@ -258,21 +258,21 @@ def test_respawn_secs_float_level_matches_its_int():
 
 @pytest.mark.parametrize("level", [13.0, "13", None, -1])
 def test_dead_enemy_bad_level_does_not_crash_process_game(level):
-    """`_dead_respawn_str` (:795) reads enemy level straight off the wire."""
+    """`_dead_respawn_str` reads enemy level straight off the wire."""
     state = _Host()._process_game(_envelope(enemy_level=level, enemy_dead=True))
     assert isinstance(state, dict)
 
 
 @pytest.mark.parametrize("level", [13.0, "13", None, -1])
 def test_dead_ally_bad_level_does_not_crash_process_game(level):
-    """`_ally_status_str` (:810) is the sibling site - same defect, same fix."""
+    """`_ally_status_str` is the sibling site - same defect, same fix."""
     state = _Host()._process_game(_envelope(ally_level=level, ally_dead=True))
     assert isinstance(state, dict)
 
 
 @pytest.mark.parametrize("level", [13.0, "13", None])
 def test_bad_enemy_level_does_not_crash_threat_derivation(level):
-    """`_derive_risk` (:727) compares `elv >= my_lv + 2` on raw wire values."""
+    """`_derive_risk` compares `elv >= my_lv + 2` on raw wire values."""
     state = _Host()._process_game(_envelope(enemy_level=level))
     assert isinstance(state, dict)
 
@@ -390,8 +390,9 @@ def test_enemy_seen_in_the_future_reports_no_negative_gank_window():
 # NEITHER key exists in the Live Client eventdata schema - repo-wide,
 # "TowerTeam" appears on that one line and nowhere else. The real event
 # carries the STRUCTURE NAME, which is how the rest of the tree already
-# parses it (`dashboard/_liveclient.py:348-350`). The side token convention
-# is authoritative at `core/district_fusion.py:85`:
+# parses it (the `TurretKilled` branch of `liveclient_summary` in
+# dashboard/_liveclient.py). The side token convention is authoritative at
+# `_SIDE_BY_TOKEN` in core/district_fusion.py:
 # `_SIDE_BY_TOKEN = {"T1": "ORDER", "T2": "CHAOS"}`, and names whose
 # structure DIED. So `team` was always "" and BOTH the `elif CHAOS` and the
 # `else` incremented the same counter: `_order_towers_down` was structurally
