@@ -54,8 +54,9 @@ The three defect families, each labelled in the individual test docstrings:
        mutated that same field under the lock. The two reads were not one
        another's snapshot, so a concurrent `_on_success` landing between them
        turned `now - st.opened_at` into `now - None` - a `TypeError` escaping a
-       method whose declared failure mode is `CircuitOpen`. Fixed: client.py
-       :391-410 now does all of it under `st.lock`.
+       method whose declared failure mode is `CircuitOpen`. Fixed:
+       `HttpClient._check_breaker` (lib/http/client.py) now does all of it
+       under `st.lock`.
        NOTE against the brief that commissioned this file: pre-fix
        `_check_breaker` did NOT read `st.failures` - only `opened_at`. That
        half of the D1 description is refuted; the lock-audit test records the
@@ -63,20 +64,23 @@ The three defect families, each labelled in the individual test docstrings:
 
   D2 - NO ONE-PROBE CONTRACT. Pinned four ways: sequentially, concurrently (8
        threads off a barrier), through the failed-probe path, and through a
-       second cooldown cycle. Fixed: `probe_in_flight` on `_HostState` (:182,
-       :190) plus the `elif was_probe` branch in `_on_failure` (:430-434).
+       second cooldown cycle. Fixed: `probe_in_flight` on `_HostState` (its
+       __slots__ and __init__) plus the `elif was_probe` branch in
+       `_on_failure`.
 
   D3 - LOCK HELD ACROSS A SLEEP. Pre-fix `_rate_gate` held `st.lock` while it
        slept up to `MIN_INTERVAL_SEC`, and that was the SAME lock the breaker
        bookkeeping needs, so a thread waiting out the rate limit stalled
        another thread's `_on_failure` on that host for up to a second. Fixed:
-       a separate `st.rate_lock` (:182, :186, :445).
+       a separate `st.rate_lock` (declared on `_HostState`, taken in
+       `_rate_gate`).
 
 THE PROBE SLOT IS A RESOURCE, and the fix created a way to leak it that did
 not exist before. Worth stating plainly because it is the one hazard the fix
 ADDED rather than removed: the slot is released on every path `request()`
-names - `Blocked` from the redirect handler (client.py:500-504), 4xx/5xx
-(:506-517), URLError/TimeoutError/OSError (:518-521), success (:523-525) - and
+names - the `except Blocked` branch (the redirect handler's refusal), the
+`except urllib_error.HTTPError` branch (4xx/5xx), the
+`except (URLError, TimeoutError, OSError)` branch and the success exit - and
 an exception it does NOT name would escape with `probe_in_flight` still True
 while `opened_at` is still set. From that moment every caller for that host
 gets "probe already in flight" FOREVER: the cooldown cannot rescue it, because
@@ -86,7 +90,7 @@ through, this stops all of it permanently. It is reachable: `resp.read()` runs
 inside the try block and raises `http.client.IncompleteRead` on a truncated
 response, which is an `HTTPException` and therefore neither `OSError` nor
 `URLError`. The merger closed it with the `finally: if not settled` at
-client.py:526-528; the two `ProbeSlotLifetimeTests` hold it closed, and each
+the end of `HttpClient.request`; the two `ProbeSlotLifetimeTests` hold it closed, and each
 was confirmed to kill its own mutant.
 
 CLOCK AND SLEEP DISCIPLINE (asked for explicitly - the choice and the reason).
@@ -355,7 +359,7 @@ class _BreakerTestBase(unittest.TestCase):
             st.last_call = time.monotonic() - 3600.0
 
     def _patch_opener(self, **kwargs):
-        """Patch the seam `request()` actually calls (client.py:496).
+        """Patch the seam `request()` actually calls (`self._opener.open` in `HttpClient.request`).
 
         Guarantees offline: nothing below ever resolves a hostname.
         """
@@ -368,7 +372,7 @@ class BreakerCharacterizationTests(_BreakerTestBase):
     def test_breaker_opens_at_exactly_the_threshold_and_not_before(self):
         """CHARACTERIZATION (green pre-fix and post-fix). Pins the first half of
         the module-docstring claim - "opens after 5 consecutive failures".
-        Guards `st.failures >= BREAKER_THRESHOLD` (client.py:427) against an
+        Guards `st.failures >= BREAKER_THRESHOLD` (in `_on_failure`) against an
         off-by-one in either direction."""
         st = self._state()
         for i in range(BREAKER_THRESHOLD - 1):
@@ -455,7 +459,7 @@ class BreakerCharacterizationTests(_BreakerTestBase):
         claim - after the cooldown, an admitted probe that succeeds resets the
         breaker and normal traffic resumes. It also pins the fix: the
         `probe_in_flight` marker MUST be cleared by `_on_success`
-        (client.py:419), or the final `_check_breaker` here starts failing with
+        (`st.probe_in_flight = False`), or the final `_check_breaker` here starts failing with
         "probe already in flight"."""
         st = self._open_breaker_seconds_ago(BREAKER_COOLDOWN_SEC + 1.0)
         self.client._check_breaker(HOST, time.monotonic())  # probe admitted
@@ -473,7 +477,7 @@ class RequestPathCharacterizationTests(_BreakerTestBase):
 
     def test_five_5xx_responses_open_the_breaker(self):
         """CHARACTERIZATION (green pre-fix and post-fix). A 5xx is a failure for
-        breaker purposes (client.py:511-512) and five of them open it. Runs the
+        breaker purposes (the `500 <= e.code < 600` branch of `request()`) and five of them open it. Runs the
         real `request()` with the opener patched to raise HTTPError; the rate
         gate is defused before each call so no real second is slept."""
         st = self._state()
@@ -488,8 +492,8 @@ class RequestPathCharacterizationTests(_BreakerTestBase):
 
     def test_a_4xx_response_resets_the_failure_count_by_design(self):
         """CHARACTERIZATION (green pre-fix and post-fix) of DELIBERATE
-        behaviour, recorded so a later reader does not "fix" it: client.py
-        :513-515 treats a 4xx as proof the remote is WORKING and calls
+        behaviour, recorded so a later reader does not "fix" it: the
+        `else` arm after the 5xx check in `request()` treats a 4xx as proof the remote is WORKING and calls
         `_on_success`, which wipes an in-progress failure run. Intended - a 404
         means the server answered."""
         st = self._state()
@@ -507,7 +511,7 @@ class RequestPathCharacterizationTests(_BreakerTestBase):
     def test_a_transport_error_is_wrapped_and_counted_as_a_failure(self):
         """CHARACTERIZATION (green pre-fix and post-fix). A URLError becomes
         `HttpError` - no raw urllib type leaks to callers - and increments the
-        failure count (client.py:518-521)."""
+        failure count (the `except (URLError, TimeoutError, OSError)` branch)."""
         st = self._state()
         with self._patch_opener(
             side_effect=_raiser(lambda: urllib_error.URLError("no route to host"))
@@ -520,7 +524,7 @@ class RequestPathCharacterizationTests(_BreakerTestBase):
 
     def test_a_2xx_response_clears_the_breaker_state(self):
         """CHARACTERIZATION (green pre-fix and post-fix). The happy path calls
-        `_on_success` (client.py:523), so a recovered host is un-gated at once."""
+        `_on_success` (the trailing call in `request()`), so a recovered host is un-gated at once."""
         st = self._state()
         for _ in range(BREAKER_THRESHOLD - 1):
             self.client._on_failure(HOST, RuntimeError("boom"))
@@ -616,7 +620,7 @@ class HalfOpenProbeContractTests(_BreakerTestBase):
         moment the breaker admitted every call forever against a host still
         down - it degraded to a no-op instead of re-opening. Pre-fix this failed
         on the assertRaises: the follow-up call returned None because
-        `now - opened_at` was still 61s. Post-fix, client.py:430-434."""
+        `now - opened_at` was still 61s. Post-fix, the `elif was_probe` branch of `_on_failure`."""
         self._open_breaker_seconds_ago(BREAKER_COOLDOWN_SEC + 1.0)
         self.client._check_breaker(HOST, time.monotonic())  # probe admitted
         self.client._on_failure(HOST, RuntimeError("the probe failed too"))
@@ -650,7 +654,7 @@ class ProbeSlotLifetimeTests(_BreakerTestBase):
         `request()` admits the probe, then the redirect handler can raise
         `Blocked` for a redirect target. That is not a network failure, so it
         scores neither success nor failure - which means nothing would release
-        the probe slot without the explicit `_clear_probe` at client.py:500-504.
+        the probe slot without the explicit `_clear_probe` in the `except Blocked` branch of `request()`.
         Without it the host is refused forever with "probe already in flight"."""
         self._open_breaker_seconds_ago(BREAKER_COOLDOWN_SEC + 1.0)
         self._defuse_rate_gate()
@@ -671,8 +675,9 @@ class ProbeSlotLifetimeTests(_BreakerTestBase):
         """REGRESSION (green post-fix) on the hazard the FIX ITSELF introduced.
 
         `request()` releases the probe slot on every exit it NAMES: `Blocked`
-        (client.py:500), 4xx/5xx (:506), URLError/TimeoutError/OSError (:518),
-        success (:523). It names nothing else. `resp.read()` runs INSIDE that
+        (the `except Blocked` branch), 4xx/5xx (the HTTPError branch),
+        URLError/TimeoutError/OSError (the network branch), success (the
+        trailing `_on_success`). It names nothing else. `resp.read()` runs INSIDE that
         try block and raises `http.client.IncompleteRead` on a truncated
         response - an `HTTPException`, which is NOT an `OSError` and NOT a
         `URLError`, so without a catch-all it escapes with `probe_in_flight`
@@ -685,7 +690,7 @@ class ProbeSlotLifetimeTests(_BreakerTestBase):
         is NEW, and it is strictly worse than the D2 defect it replaces - D2 let
         too much traffic through, this stops all of it permanently. The merger
         closed it with `finally: if not settled: self._clear_probe(host)`
-        (:526-528). Confirmed load-bearing by mutation: emptying that `finally`
+        (the last statement of `request()`). Confirmed load-bearing by mutation: emptying that `finally`
         fails this test and only this test, on `self.fail` in the except."""
         self._open_breaker_seconds_ago(BREAKER_COOLDOWN_SEC + 1.0)
         self._defuse_rate_gate()
@@ -715,7 +720,7 @@ class BreakerLockDisciplineTests(_BreakerTestBase):
         """CHARACTERIZATION (green pre-fix and post-fix). The writer half of the
         class always had correct discipline: every read and write of
         `failures`/`opened_at`/`probe_in_flight` inside `_on_failure`
-        (client.py:421-434) and `_on_success` (:412-419) happens with `st.lock`
+        (the whole method) and `_on_success` (the whole method) happens with `st.lock`
         held, including the read-modify-write `st.failures += 1` and the log
         line's reads. Pinned so no future edit loosens it."""
         audited = _LockAuditHostState()
@@ -736,7 +741,7 @@ class BreakerLockDisciplineTests(_BreakerTestBase):
         neither, while the two writers above held it for every touch.
         Structural proof: the instrumented state records lock-held at the
         instant of each access. Pre-fix this failed with two unsynchronized
-        ('read', 'opened_at') events; post-fix client.py:400 wraps the lot.
+        ('read', 'opened_at') events; post-fix the `with st.lock:` block of `_check_breaker` wraps the lot.
 
         This proves the access sits inside the critical section. It does NOT
         prove a race occurs in production, and passing is NOT evidence that one
@@ -807,7 +812,7 @@ class RateGateLockTests(_BreakerTestBase):
         no real second is slept.
 
         Pre-fix this failed on the final assertFalse. Post-fix the rate limiter
-        has its own `st.rate_lock` (client.py:445), which it is free to hold
+        has its own `st.rate_lock` (taken in `_rate_gate`), which it is free to hold
         across the sleep - that is asserted too, so a future edit cannot make
         this pass by deleting the rate limiter's mutual exclusion outright.
         What this proves is the structure of the critical section, not that a
