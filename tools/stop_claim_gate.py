@@ -2727,7 +2727,8 @@ def _expand(text, variables):
             return match.group(0)
         # S144-Q-327: read through a `declare -n` reference (_nameref).
         return _nameref_get(variables, name.lower())
-    return _VAR_REF.sub(sub, text)
+    # S144-Q-329: a scoped reference too (`$global:F`, _var_ref).
+    return _var_ref().sub(sub, text)
 
 
 def _tokens(text):
@@ -2799,6 +2800,18 @@ def _ps_glued_value(statement, words, op):
 
 def _assigned(statement, variables):
     """Record a statement that only assigns shell variables; True if it did."""
+    if _PS_SCOPED_ASSIGN.get() is True:
+        # S144-Q-329: a scoped, braced or typed PowerShell target
+        # (`$global:F='-n'`, `${F}='-n'`, `[string]$F='-n'`), read as its
+        # plain `$F` twin is; one that is no assignment reads as before,
+        # and so does one whose value runs a command (`$global:out = git
+        # ...`): the walk before S144-Q-329 read it as a command and walks
+        # its body (S144-Q-141), and recording it would only add the
+        # plain twin's fail-closed None.
+        scoped = _ps_scoped_statement(statement)
+        if (scoped is not None and _assignment_command(scoped) is None
+                and _assigned(scoped, variables)):
+            return True
     words = _tokens(statement)
     if words and words[0] == "export":
         words = words[1:]
@@ -3156,6 +3169,12 @@ def _func_assigned(statement, variables):
     rest = _func_assign_rest(statement)
     if rest is None:
         return False
+    if (_PS_SCOPED_ASSIGN.get() is True
+            and _ps_scoped_statement(rest) is not None):
+        # S144-Q-329: a typed PowerShell target (`function f { [string]$F
+        # = '-n' }`) stays in the function's scope, as a `$` one does
+        # (_func_assign_rest; measured: `$F` prints empty after `f`).
+        return False
     if mode is True:
         return _assigned(rest, variables)
     copy = dict(variables)
@@ -3509,7 +3528,8 @@ def _held_text(statement, variables):
             # quote is one word as it is (also inside "..." in PowerShell).
             return "'" + value.replace("'", "") + "'"
         return value
-    return _VAR_REF.sub(sub, statement)
+    # S144-Q-329: a scoped reference too (`$global:F`, _var_ref).
+    return _var_ref().sub(sub, statement)
 
 
 def _join(base, path):
@@ -4807,6 +4827,70 @@ _PS_ASSIGN_HEAD = re.compile(
     re.IGNORECASE)
 _SH_ASSIGN_HEAD = re.compile(
     r"(?:(?:export|local|readonly|declare|typeset)(?:\s+-\w+)*\s+)?[A-Za-z_]\w*\+?=")
+
+# S144-Q-329: whether _assigned also records a PowerShell assignment whose
+# target carries a scope or drive (`$global:F`, `$script:F`, `$local:F`,
+# `$private:F`, `$variable:F`), braces (`${F}`, `${global:F}`,
+# `${env:F}`) or type literals (`[string]$F`, `[string] $F`), as its plain
+# `$F` twin is read, and whether _expand, _held_text and _body_reads_seed
+# read a scoped reference (`$global:F`, `${global:F}`, `${env:F}`) as the
+# variable it names; all measured with powershell.exe 5.1 (`$function:F`
+# defines a function and `$using:F` is a parse error, so neither is read).
+# True reads them; False never (the walk before S144-Q-329, which read such
+# a target as a command and `$global:F` as `$global` then `:F`). A value
+# recorded this way REPLACES what the walk held before, which can change
+# an old answer, so both readers keep the walk without it: a top-level
+# _has_bypass is the walk without the reading OR, for a COMMAND
+# _PS_SCOPED_HINT names, the walk with it, and _bypass_targets keeps the
+# answer without it as its prefix.
+_PS_SCOPED_ASSIGN = contextvars.ContextVar("stop_claim_gate_ps_scoped_assign",
+                                           default=True)
+_PS_SCOPE = r"(?:global|local|script|private|variable)"
+# S144-Q-329: a cheap precheck for a command that may hold a scoped,
+# braced or typed target or a scoped reference (a plain `${NAME}`
+# reference reads the same either way, so it alone is no hint).
+_PS_SCOPED_HINT = re.compile(
+    rf"\$\{{(?:{_PS_SCOPE}|env):|\$\{{\w+\}}\s*\+?=|\${_PS_SCOPE}:|\]\s*\$",
+    re.IGNORECASE)
+# S144-Q-329: _VAR_REF and _VAR_USE with a scope or drive read.
+_VAR_REF_SCOPED = re.compile(
+    rf"'[^']*'|\$\{{(?:(?:{_PS_SCOPE}|env):)?(\w+)\}}"
+    rf"|\$(?:(?:{_PS_SCOPE}|env):)?(\w+)", re.IGNORECASE)
+_VAR_USE_SCOPED = re.compile(
+    rf"\$(?:\{{(?:(?:{_PS_SCOPE}|env):)?\w+\}}|(?:env:)?\w+)", re.IGNORECASE)
+# S144-Q-329: an assignment target (type literals, then a scoped, braced or
+# plain name) ending the name: no member, index or longer name follows.
+_PS_SCOPED_TARGET = re.compile(
+    rf"((?:{_PS_TYPE}\s*)*)\$(?:\{{(?:(?:{_PS_SCOPE}|env):)?(\w+)\}}"
+    rf"|(?:({_PS_SCOPE}|env):)?(\w+))(?![\w:.\[{{])", re.IGNORECASE)
+
+
+def _var_ref():
+    """S144-Q-329: the variable-reference pattern the walk reads, as
+    _PS_SCOPED_ASSIGN says (same groups either way)."""
+    return _VAR_REF_SCOPED if _PS_SCOPED_ASSIGN.get() is True else _VAR_REF
+
+
+def _var_use():
+    """S144-Q-329: the variable-use precheck the walk reads, as
+    _PS_SCOPED_ASSIGN says."""
+    return _VAR_USE_SCOPED if _PS_SCOPED_ASSIGN.get() is True else _VAR_USE
+
+
+def _ps_scoped_statement(statement):
+    """S144-Q-329: STATEMENT with a scoped, braced or typed PowerShell
+    target at its head rewritten as the plain `$NAME` (`[string]$global:F
+    = '-n'` -> `$F = '-n'`), or None when its head is no such target (a
+    plain `$NAME` needs none; `$env:NAME` is rewritten, as _assigned reads
+    both as one name). Reads no mode contextvar."""
+    text = statement.strip()
+    match = _PS_SCOPED_TARGET.match(text)
+    if match is None:
+        return None
+    types, braced, scope, plain = match.groups()
+    if not types and braced is None and scope is None:
+        return None
+    return "$" + (braced if braced is not None else plain) + text[match.end():]
 
 
 @_lexical_memo
@@ -7119,15 +7203,44 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     run with the lower-case git-word prechecks (_GIT_WORD_ANY_CASE False:
     the answer before S144-Q-328 exactly), and only a COMMAND
     _git_case_hint names that it does not count is walked again with the
-    any-case prechecks on (_has_bypass_git_case), so it only adds."""
+    any-case prechecks on (_has_bypass_git_case), so it only adds.
+
+    S144-Q-329: around that, at DEPTH 0 with no SEED the walk is first
+    run with the scoped PowerShell reading off (_PS_SCOPED_ASSIGN False:
+    the answer before S144-Q-329 exactly), and only a COMMAND
+    _PS_SCOPED_HINT names that it does not count is walked again with it
+    on (_has_bypass_ps_scoped), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _GIT_WORD_ANY_CASE.get() is True:
-            return _memo_scope(_has_bypass_git_case, command, extra, expand,
+        if _PS_SCOPED_ASSIGN.get() is True:
+            return _memo_scope(_has_bypass_ps_scoped, command, extra, expand,
                                late)
-        return _has_bypass_cased(command, extra, expand, late)
+        return _has_bypass_ps_scoped_walk(command, extra, expand, late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ps_scoped(command, extra, expand, late):
+    """S144-Q-329: the top-level walk without the scoped PowerShell
+    reading OR, for a COMMAND _PS_SCOPED_HINT names, the walk with it.
+    Inside a memo scope."""
+    token = _PS_SCOPED_ASSIGN.set(False)
+    try:
+        found = _has_bypass_ps_scoped_walk(command, extra, expand, late)
+    finally:
+        _PS_SCOPED_ASSIGN.reset(token)
+    if found or not _PS_SCOPED_HINT.search(command):
+        return found
+    return _has_bypass_ps_scoped_walk(command, extra, expand, late)
+
+
+def _has_bypass_ps_scoped_walk(command, extra, expand, late):
+    """The top-level _has_bypass walk of COMMAND (comments removed) under
+    the _PS_SCOPED_ASSIGN mode in force (S144-Q-328 inside it)."""
+    if _GIT_WORD_ANY_CASE.get() is True:
+        return _memo_scope(_has_bypass_git_case, command, extra, expand,
+                           late)
+    return _has_bypass_cased(command, extra, expand, late)
 
 
 def _has_bypass_git_case(command, extra, expand, late):
@@ -7406,8 +7519,10 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     branch_final = _BRANCH_FINAL.get()
     # S144-Q-328: the walk's git-word prechecks differ by it.
     git_case = _GIT_WORD_ANY_CASE.get() is True
+    # S144-Q-329: the walk's assignments and references differ by it.
+    ps_scoped = _PS_SCOPED_ASSIGN.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
-           git_case,
+           git_case, ps_scoped,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -7472,7 +7587,7 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         extra and _env_split_git_word_in(command))
     parsed = bool(hinted and git_word)
     held = bool(extra and expand and (git_word or _seed_names_git(seed))
-                and _VAR_USE.search(command))
+                and _var_use().search(command))
     if len(command) > COMMAND_PARSE_MAX or not (parsed or held):
         return False
     if depth > BYPASS_NEST_MAX:
@@ -7582,7 +7697,7 @@ def _seeded_bodies_bypass(statement, variables, depth, extra, late):
     if not _seed_names_git(seed):
         return _flag_seeded_bodies_bypass(statement, seed, depth, extra, late)
     bodies = [body for body in _statement_bodies(statement)
-              if _VAR_USE.search(body)]
+              if _var_use().search(body)]
     if not bodies:
         return False
     if isinstance(mode, list):
@@ -7611,7 +7726,7 @@ def _body_reads_seed(body, seed):
         return False
     held = {name for name, value in seed if isinstance(value, str)}
     return any((match.group(1) or match.group(2) or "").lower() in held
-               for match in _VAR_REF.finditer(body))
+               for match in _var_ref().finditer(body))
 
 
 def _flag_seeded_bodies_bypass(statement, seed, depth, extra, late):
@@ -7623,7 +7738,7 @@ def _flag_seeded_bodies_bypass(statement, seed, depth, extra, late):
     $m)`) is read as the literal form is."""
     flags = _SEED_FLAGS.get()
     if flags is False or not (_git_word_in(statement)
-                              and _VAR_USE.search(statement)):
+                              and _var_use().search(statement)):
         return False
     bodies = [body for body in _statement_bodies(statement)
               if _body_reads_seed(body, seed)]
@@ -9303,7 +9418,7 @@ def _late_targets(command, here):
     """S144-Q-261 (b): the targets of the later git-named words of every
     statement in COMMAND (_placed with LATE), [] for a command that neither
     names git twice nor holds a variable use (S144-Q-263)."""
-    if not (_GIT_TWICE.search(command) or _VAR_USE.search(command)):
+    if not (_GIT_TWICE.search(command) or _var_use().search(command)):
         return []
     return _placed(command, here, {}, 0, late=True)
 
@@ -9541,8 +9656,43 @@ def _bypass_targets(command, cwd):
     False: the answer before S144-Q-328 exactly), then, for a COMMAND
     _git_case_hint names, each target the walk with them places that it
     does not name yet: `GIT -C <rc> commit -n` -> [<rc>], `declare -l
-    G=GIT; $G -C <rc> commit -n` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_git_case, _comment_free(command), cwd)
+    G=GIT; $G -C <rc> commit -n` -> [<rc>].
+
+    S144-Q-329: the OUTERMOST layer, around every one above: a scoped,
+    braced or typed PowerShell target records its value and a scoped
+    reference reads the variable it names (_PS_SCOPED_ASSIGN False: the
+    answer before S144-Q-329 exactly), then, for a COMMAND
+    _PS_SCOPED_HINT names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `$global:F='-n';
+    git -C <rc> commit $global:F` -> [<rc>], `[string]$F='-n'; git -C
+    <rc> commit $F` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ps_scoped, _comment_free(command), cwd)
+
+
+def _bypass_targets_ps_scoped(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-329 there)."""
+    if _PS_SCOPED_ASSIGN.get() is not True:
+        return _bypass_targets_git_case(command, cwd)
+    token = _PS_SCOPED_ASSIGN.set(False)
+    try:
+        base = _bypass_targets_git_case(command, cwd)
+    finally:
+        _PS_SCOPED_ASSIGN.reset(token)
+    if None in base or not _PS_SCOPED_HINT.search(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-315): a
+    # value that only drops a count (`$F='-n'; $global:F='x'; git -C <rc>
+    # commit $F`) would otherwise read as a counted command the walk
+    # places nowhere.
+    if not _has_bypass_ps_scoped_walk(command, True, True, True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_git_case(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_git_case(command, cwd):
