@@ -48,7 +48,12 @@ carry a post-game phase (the cached liveclient stays non-empty up to 5 s after
 in-game sample is the one just before it. An edge BEFORE the end run fired on a
 stale mid-game phase, or ended an EARLIER game in a window that spans two (only
 the last game is graded); it never counts as the end edge and is reported as
-``mid_game_edges``. The replay keeps the last in-game ``mode_key`` (``onState``
+``mid_game_edges``. When the game did NOT end in the window, the trailing run is
+not an end run: an edge there is reported as ``unended_tail_edges`` and every
+end-edge field (``edge_phase``, ``last_in_game_to_edge_s``,
+``pre_fix_would_fire``, ``fix_path_exercised``) stays empty. Sample times come
+from the monotonic clock, so a wall-clock step cannot fake or hide an end. The
+replay keeps the last in-game ``mode_key`` (``onState``
 calls ``setMode`` only for an in-game tag); a health-envelope change of the page
 mode is not visible from /api/state.
 
@@ -75,6 +80,7 @@ if str(_ROOT) not in sys.path:
 from dashboard.view_router_state import (  # noqa: E402
     _POSTGAME_PHASES as POSTGAME_PHASES,
     IN_GAME_MODES,
+    _js_falsy,
     derive_view,
     is_postgame_pgr_edge,
     update_game_started,
@@ -82,6 +88,10 @@ from dashboard.view_router_state import (  # noqa: E402
 
 TOOL = "gated_g426_pgr_edge"
 MAX_SAMPLES = 3600
+# Upper bound on --interval (S144-T-2085). A game end needs about 1 s samples;
+# an unbounded finite value passed validation and then raised OverflowError out
+# of time.sleep (a traceback) or slept for days with the window still open.
+MAX_INTERVAL_S = 60.0
 # A non-live tail must run this long after the last live sample to count as a
 # game end: /api/state.liveclient reads {} on any >5 s stale cache, so a few
 # empty samples are a blip, not an end.
@@ -97,24 +107,49 @@ def _finite(value: Any) -> bool:
         return False
 
 
+def _sample_phase(phase: Any) -> Optional[str]:
+    """``lcu.phase`` as the page tests it, in a JSON-safe, hashable form.
+
+    main.js reads ``const phase = lcu && lcu.phase`` and tests ``!phase`` and
+    ``phase === "<name>"``. A JS-falsy value (null, false, "", 0, NaN) is a null
+    phase; a string is kept verbatim; a truthy non-string (number, true, array,
+    object) is truthy but equal to no phase name, so it becomes ``"<type>"``:
+    never null (it must not arm the null-phase in-game promotion the page skips,
+    S144-T-2082) and never a phase literal.
+    """
+    if _js_falsy(phase):
+        return None
+    if isinstance(phase, str):
+        return phase
+    return f"<{type(phase).__name__}>"
+
+
+def _js_live(lc: Any) -> bool:
+    """main.js ``!!(lc && Object.keys(lc).length)`` for a JSON-decoded value.
+
+    An object, array or string has one key per entry / index / character; a
+    number or boolean has none (S144-T-2082).
+    """
+    return isinstance(lc, (dict, list, str)) and len(lc) > 0
+
+
 def sample_from_state(state: Any, state_err: Optional[str], now: float) -> dict:
     """One sample: the two inputs the page's ``_viewAutoDerive`` reads, plus live.
 
     ``live`` mirrors main.js: ``Object.keys(liveclient).length`` > 0, so the TFT
-    standalone fill-in counts as live there and here.
+    standalone fill-in counts as live there and here. ``phase`` keeps the page's
+    JavaScript truthiness (``_sample_phase``).
     """
     if not isinstance(state, dict):
         return {"t": now, "dash_down": True, "phase": None, "mode": None,
                 "live": False, "lcu_keys": None}
     lcu = state.get("lcu")
     lcu = lcu if isinstance(lcu, dict) else {}
-    phase = lcu.get("phase")
-    lc = state.get("liveclient")
     mode = state.get("mode_key")
     return {"t": now, "dash_down": False,
-            "phase": phase if isinstance(phase, str) and phase else None,
+            "phase": _sample_phase(lcu.get("phase")),
             "mode": mode if isinstance(mode, str) else None,
-            "live": isinstance(lc, dict) and len(lc) > 0,
+            "live": _js_live(state.get("liveclient")),
             "lcu_keys": len(lcu)}
 
 
@@ -185,9 +220,17 @@ def grade_stream(samples: list) -> dict:
     # an EARLIER game in a window that spans two (only the last game is graded).
     in_game = _last_in_game(samples)
     run_start = in_game + 1 if in_game is not None else 0
+    mid_game = sum(1 for i in edges if i < run_start)
     end_edges = [i for i in edges if i >= run_start]
-    edge = end_edges[0] if end_edges else None
     pre_fix_end = [i for i in pre_fix if i >= run_start]
+    # The trailing run is an END run only when the game ended in the window. On
+    # an unended window (a stale post-game phase on the last samples, or a tail
+    # shorter than END_SPAN_S) its edge is not a game-end edge, so the end-edge
+    # fields stay empty and it is counted apart (S144-T-2083).
+    unended_tail = 0 if ended else len(end_edges)
+    if not ended:
+        end_edges, pre_fix_end = [], []
+    edge = end_edges[0] if end_edges else None
     miss_cause = None
     if edge is not None and ended:
         verdict = "EDGE_DELIVERED"
@@ -216,7 +259,8 @@ def grade_stream(samples: list) -> dict:
             "miss_cause": miss_cause,
             "edge_phase": samples[edge]["phase"] if edge is not None else None,
             "last_in_game_to_edge_s": end_to_edge,
-            "mid_game_edges": len(edges) - len(end_edges),
+            "mid_game_edges": mid_game,
+            "unended_tail_edges": unended_tail,
             "pre_fix_would_fire": bool(pre_fix_end),
             "fix_path_exercised": edge is not None and not pre_fix_end,
             "note": "not a tick: the input reached /api/state only; the companion "
@@ -226,7 +270,10 @@ def grade_stream(samples: list) -> dict:
 def _probe_once() -> dict:
     from tools.gated_live_probe import _DASH_BASE, _get_json
     state, err = _get_json(f"{_DASH_BASE}/api/state", None)
-    return sample_from_state(state, err, time.time())
+    # Monotonic, not wall clock: END_SPAN_S and last_in_game_to_edge_s are
+    # spans, and a clock step inside the window (a time sync) moved them, so a
+    # forward step read a liveclient blip as a game end (S144-T-2084).
+    return sample_from_state(state, err, time.monotonic())
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -241,8 +288,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def run(args: argparse.Namespace, probe=_probe_once, sleep=time.sleep) -> int:
     if not 1 <= args.samples <= MAX_SAMPLES or not _finite(args.interval) \
-            or args.interval < 0:
-        raise ValueError("samples must be 1..3600 and interval a finite >= 0")
+            or not 0 <= args.interval <= MAX_INTERVAL_S:
+        raise ValueError(f"samples must be 1..{MAX_SAMPLES} and interval "
+                         f"0..{MAX_INTERVAL_S:g} s")
     samples = []
     for i in range(args.samples):
         if i:
@@ -258,9 +306,12 @@ def run(args: argparse.Namespace, probe=_probe_once, sleep=time.sleep) -> int:
 
 def main(argv: Optional[list] = None) -> int:
     args = build_parser().parse_args(argv)
+    # Only a refused argument (ValueError) or a failed stream write (OSError) is
+    # a REFUSED exit 2; a KeyError / TypeError is a programming error and
+    # raises, never read as a usage refusal (S144-T-2085).
     try:
         return run(args)
-    except (ValueError, KeyError, TypeError, OSError) as exc:
+    except (ValueError, OSError) as exc:
         print(f"REFUSED: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 
