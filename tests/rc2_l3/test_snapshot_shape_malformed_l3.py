@@ -22,25 +22,29 @@ WHOLE snapshot rather than the one bad field:
 Blast radius, measured at both call sites and corrected by an adversarial
 review that found the first wording both overstated and understated:
 
-  * LIVE path. ``tools/lcu_agent._state_push_loop`` wraps at :1611 and
-    catches at :1641, so the ENTIRE ``/upload-lcu`` post at :1614 is skipped
-    for that tick, and so are all three edge-fires below it - team-context
-    (:1624), last-match ingest (:1631) and the Arena augment force-scan
-    (:1638). It does log ``[state loop err]`` at :1642, but it does NOT bump
-    ``consecutive_fail``, so the loop never backs off. At ``INTERVAL = 1.0s``
-    a persistently mistyped field freezes the dashboard's LCU panel while
-    re-failing once a second.
+  * LIVE path. ``tools/lcu_agent._state_push_loop`` wraps its whole body in
+    one try and catches in its outermost ``except`` (``[state loop err]``), so
+    the ENTIRE ``/upload-lcu`` ``post`` is skipped for that tick, and so are
+    all three edge-fires below it - team-context
+    (``_maybe_refresh_team_context``), last-match ingest
+    (``_maybe_ingest_last_match``) and the Arena augment force-scan
+    (``_maybe_force_augment_scan``). It does log ``[state loop err]``, but it
+    does NOT bump ``consecutive_fail``, so the loop never backs off. At
+    ``INTERVAL = 1.0s`` a persistently mistyped field freezes the dashboard's
+    LCU panel while re-failing once a second. (Positions are deliberately not
+    cited here: a line number drifts the moment the file above it is edited.)
   * DORMANT path. ``dashboard/_lcu_inprocess.lcu_summary_inprocess`` calls
-    ``shape_snapshot`` at :329 and catches at :340, returning None so the
+    ``shape_snapshot`` inside a guard and catches there, returning None so the
     caller falls back to the :8889 relay. The SILENCE half of this bullet is
     HISTORY as of 2026-09-11 and is kept only so the original radius reads
     straight: RM-312 added a throttled WARN inside the module
-    (``_log_degrade``, ``dashboard/_lcu_inprocess.py:168``) and RM-405 added a
+    (``_log_degrade`` in ``dashboard/_lcu_inprocess.py``) and RM-405 added a
     deliberately DISTINCT one at the caller seam one frame up
-    (``dashboard/_state_builder.py:177``), so the degrade is now traced at
-    both layers. The RETURN contract is unchanged. This half is gated on
-    ``RC_LCU_INPROCESS == "1"`` (``_state_builder.py:173``) and landed DARK,
-    so it is a latent radius, not a live one.
+    (``_log_inprocess_caller_degrade`` in ``dashboard/_state_builder.py``), so
+    the degrade is now traced at both layers. The RETURN contract is
+    unchanged. This half is gated on ``RC_LCU_INPROCESS == "1"`` (read in
+    ``_read_lcu_snapshot`` of ``dashboard/_state_builder.py``) and landed
+    DARK, so it is a latent radius, not a live one.
 
 All authored content here is 7-bit ASCII.
 """
@@ -328,7 +332,8 @@ class SnapshotShapeMalformedTest(unittest.TestCase):
         (TypeError, ValueError) does not stop it. This is reachable, not
         theoretical: json.loads accepts the non-standard `Infinity` literal
         unless parse_constant is supplied, and neither transport supplies
-        one (tools/lcu_agent.py:222, lcu/lcu_client.py:197).
+        one (``tools/lcu_agent.py`` ``lcu_request``, ``lcu/lcu_client.py``
+        ``LcuClient._request``).
         """
         request = _fake_request({
             _PHASE: "Lobby",
@@ -353,10 +358,11 @@ class SnapshotShapeMalformedTest(unittest.TestCase):
         """The traversal containment must be intrinsic, not accidental.
 
         `_lookup_summoner_by_id` interpolates sid into a request path, and
-        `tools/lcu_agent.py:254` re-exports it with an UNENFORCED `sid: int`
-        annotation and no coercion. That re-export has no non-test callers
-        today, so the old containment held only by luck. Assert the helper
-        refuses a traversal string on its own.
+        `tools/lcu_agent.py` used to re-export it with an UNENFORCED `sid: int`
+        annotation and no coercion. That re-export had no non-test callers, so
+        the old containment held only by luck; that zero-caller re-export was
+        deleted (RM-293(c)), and the helper's own coercion is the guard. Assert
+        the helper refuses a traversal string on its own.
         """
         seen = []
 
