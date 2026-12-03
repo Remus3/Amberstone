@@ -114,7 +114,7 @@ def snapshot_fractions(timeline: Any) -> list[float]:
 
 def kill_window_samples(timeline: Any, windows: Iterable[float]) -> dict[str, Any]:
     """Victim HP fraction at the last frame before each kill, bucketed by window."""
-    ws = sorted(set(float(w) for w in windows))
+    ws = sorted({float(w) for w in windows})
     samples: dict[float, list[float]] = {w: [] for w in ws}
     counts = {"kills": 0, "no_prior_frame": 0, "no_hp": 0, "dead_at_frame": 0}
     frames = _frames(timeline)
@@ -184,7 +184,7 @@ def iter_cached_timelines(db_path: Path, stats: dict[str, int]) -> Iterator[dict
 
 def build_report(timelines: Iterable[dict], windows: Iterable[float],
                  fight_length: float | None = None) -> dict[str, Any]:
-    ws = sorted(set(float(w) for w in windows) | ({float(fight_length)} if fight_length else set()))
+    ws = sorted({float(w) for w in windows} | ({float(fight_length)} if fight_length else set()))
     pooled: dict[float, list[float]] = {w: [] for w in ws}
     counts = {"timelines": 0, "kills": 0, "no_prior_frame": 0, "no_hp": 0, "dead_at_frame": 0}
     intervals: dict[str, int] = {}

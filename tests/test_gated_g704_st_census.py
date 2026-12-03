@@ -53,7 +53,7 @@ def test_placeholder_rule_is_still_the_shipped_js():
     # _levelBreakdowns returns "at level" for a null xp, which _STAT_EMPTY does not hide.
     assert 'if (xpNeeded == null || xpNeeded <= 0) {\n    return { lane: "at level", jungle: "at level" };' in JS
     assert 'const _STAT_EMPTY = new Set(["", "-", "- / -"]);' in JS
-    assert g.EMPTY_TEXT == frozenset({"", "-", "- / -"})
+    assert frozenset({"", "-", "- / -"}) == g.EMPTY_TEXT
     assert set(g.PLACEHOLDER_ROWS) <= set(g.stat_rows(JS))
 
 

@@ -56,6 +56,7 @@ _CENSUS: dict[str, tuple[int, str]] = {
     "tools/gated_g313_mayhem_aug.py": (2, "loopback :8888 mkcert dashboard"),
     "tools/gated_g314_tower_input.py": (2, "loopback :8888 mkcert dashboard"),
     "tools/gated_g506_debounce_lag.py": (2, "loopback :8888 mkcert dashboard"),
+    "tools/gated_g704_st_census.py": (2, "loopback :8888 mkcert dashboard"),
     "tools/gated_live_probe.py": (2, "loopback :8888 mkcert dashboard"),
     "tools/gated_lx01_draft_check.py": (2, "loopback :8888 mkcert dashboard"),
     "tools/gated_lx06_events_check.py": (2, "loopback :8888 dashboard and Riot :2999"),

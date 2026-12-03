@@ -114,7 +114,7 @@ def _dist(values: list[float]) -> dict[str, Any]:
     s = sorted(values)
     out: dict[str, Any] = {"n": len(s), "mean": round(statistics.fmean(s), 4)}
     for p in PERCENTILES:
-        out[f"p{int(round(p * 100))}"] = round(s[int(p * (len(s) - 1))], 4)
+        out[f"p{round(p * 100)}"] = round(s[int(p * (len(s) - 1))], 4)
     return out
 
 

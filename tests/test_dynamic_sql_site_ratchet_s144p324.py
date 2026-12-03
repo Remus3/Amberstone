@@ -72,6 +72,7 @@ _DYNAMIC_SITES = {
     "tft/rounds/store.py": 7,
     "tools/backup_irreplaceable.py": 1,
     "tools/ds_cross_eval/probe_champion.py": 2,
+    "tools/gated_g718_carry_fold.py": 1,
     "tools/gated_lx05_tape_check.py": 4,
 }
 
