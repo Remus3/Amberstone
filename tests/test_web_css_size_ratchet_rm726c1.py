@@ -1,0 +1,184 @@
+"""RM-726 (c1): a shrink-only size ratchet over every tracked web stylesheet.
+
+Row (BACKLOG RM-726 (c), re-probed 2026-11-08): "no panel CSS over 60 KB".
+docs/WEB_CSS_SPLIT_PLAN.md plans the cut of header.css and
+champ_select_view.css, and tests/test_web_css_split_plan_rm726.py caps the
+PIECES that plan produces. Nothing capped a whole FILE, so a stylesheet could
+grow past the row's cap with no test noticing: last_match.css first went over
+at 61,538 bytes on 2026-11-06 and the plan did not know, and header.css grew
+27 KB after the plan was written.
+
+This file is that ratchet (acceptance (c1)):
+
+- a tracked stylesheet over 61,440 bytes (60 KB) fails unless BASELINE lists
+  it;
+- a listed stylesheet fails once it grows past its baseline: raising a number
+  is a visible diff in the same commit, which is the point;
+- a listed stylesheet that fell to the cap or under fails until its row is
+  dropped, so the table only shrinks;
+- the plan either carries the file as a split source or names it as not yet
+  planned, so its "every other file is under 60 KB" claim cannot go stale
+  again;
+- the enumeration cannot be empty and the table must hold the files
+  measured when it was written.
+
+It covers web/css as a whole, not only web/css/panels/: overlay.css is over
+the cap too and sat outside the row's wording. Splitting a file is the plan's
+job (RM-726 (c2), (c3)); when a slice lands and a file drops under the cap its
+row is removed here.
+
+Baselines are bytes, measured 2026-12-03 with `git ls-files` + `stat`.
+"""
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PLAN = ROOT / "docs" / "WEB_CSS_SPLIT_PLAN.md"
+
+CAP_BYTES = 60 * 1024
+
+# Stylesheet (repo-relative, posix) -> its byte size when pinned. Only ever
+# lower a number or drop a row; a higher number is a decision to be reviewed.
+BASELINE = {
+    "web/css/overlay.css": 62470,
+    "web/css/panels/champ_select_view.css": 104163,
+    "web/css/panels/header.css": 178653,
+    "web/css/panels/last_match.css": 66993,
+}
+
+MIN_STYLESHEETS = 60  # 69 tracked when written; an empty walk cannot pass
+
+
+def _tracked_stylesheets():
+    out = subprocess.run(
+        ["git", "ls-files", "-z", "--", "web/css"],
+        cwd=ROOT, capture_output=True, check=True,
+    ).stdout.decode("utf-8")
+    return sorted(p for p in out.split("\0") if p.endswith(".css"))
+
+
+def _sizes():
+    return {rel: (ROOT / rel).stat().st_size for rel in _tracked_stylesheets()}
+
+
+def _violations(sizes, baseline, cap):
+    """Every way `sizes` breaks the ratchet, as readable messages."""
+    bad = []
+    for rel, n in sorted(sizes.items()):
+        if n > cap and rel not in baseline:
+            bad.append(
+                f"{rel} is {n} bytes, over the {cap} cap, and has no BASELINE "
+                "row: split it (docs/WEB_CSS_SPLIT_PLAN.md) or, if it must "
+                "stay whole for now, add a row with this size and name the "
+                "file in the plan"
+            )
+    for rel, base in sorted(baseline.items()):
+        n = sizes.get(rel)
+        if n is None:
+            bad.append(f"BASELINE row {rel} is not a tracked stylesheet: drop it")
+        elif n <= cap:
+            bad.append(
+                f"BASELINE row {rel} is {n} bytes, at or under the {cap} cap: "
+                "drop the row so the table only shrinks"
+            )
+        elif n > base:
+            bad.append(
+                f"{rel} grew to {n} bytes, past its baseline {base}: shrink "
+                "it, or raise the baseline in this commit with the reason"
+            )
+    return bad
+
+
+def _plan_text():
+    return PLAN.read_text(encoding="utf-8")
+
+
+def _plan_sources(text):
+    return set(re.findall(r"^- File: `([^`]+)`", text, re.MULTILINE))
+
+
+def test_the_walk_is_not_empty_and_the_table_holds_what_was_measured():
+    sizes = _sizes()
+    assert len(sizes) >= MIN_STYLESHEETS, (
+        f"only {len(sizes)} tracked stylesheets under web/css; the walk broke"
+    )
+    for rel in (
+        "web/css/panels/header.css",
+        "web/css/panels/champ_select_view.css",
+        "web/css/panels/last_match.css",
+    ):
+        assert rel in BASELINE, f"the measured over-cap file {rel} has no row"
+
+
+def test_no_stylesheet_is_over_the_cap_without_a_baseline_row_or_past_it():
+    bad = _violations(_sizes(), BASELINE, CAP_BYTES)
+    assert not bad, "\n".join(bad)
+
+
+def test_the_plan_names_every_over_cap_stylesheet():
+    text = _plan_text()
+    sources = _plan_sources(text)
+    missing = []
+    for rel in sorted(BASELINE):
+        if rel in sources:
+            continue
+        if f"`{rel}`" not in text:
+            missing.append(rel)
+    assert not missing, (
+        "docs/WEB_CSS_SPLIT_PLAN.md neither plans a split of nor names these "
+        f"over-cap stylesheets (in backticks): {missing}"
+    )
+
+
+def test_the_plan_no_longer_claims_every_other_panel_file_is_under_the_cap():
+    text = _plan_text()
+    assert not re.search(r"Every other file under `web/css/panels/` is under 60 KB", text), (
+        "the plan's size claim was false once last_match.css passed 60 KB"
+    )
+
+
+def test_a_plan_source_over_the_cap_has_a_baseline_row():
+    for rel in _plan_sources(_plan_text()):
+        n = (ROOT / rel).stat().st_size
+        if n > CAP_BYTES:
+            assert rel in BASELINE, f"plan source {rel} ({n} bytes) has no row"
+
+
+# -- positive controls: the rule itself, on synthetic sizes -----------------
+
+CAP = 100
+
+
+def test_control_new_over_cap_file_without_row_fails():
+    assert _violations({"a.css": 101}, {}, CAP)
+
+
+def test_control_file_at_the_cap_passes_without_a_row():
+    assert not _violations({"a.css": 100}, {}, CAP)
+
+
+def test_control_listed_file_at_or_below_baseline_passes():
+    assert not _violations({"a.css": 150}, {"a.css": 150}, CAP)
+    assert not _violations({"a.css": 120}, {"a.css": 150}, CAP)
+
+
+def test_control_listed_file_past_baseline_fails():
+    bad = _violations({"a.css": 151}, {"a.css": 150}, CAP)
+    assert bad and "past its baseline" in bad[0]
+
+
+def test_control_listed_file_that_fell_to_the_cap_must_drop_its_row():
+    bad = _violations({"a.css": 100}, {"a.css": 150}, CAP)
+    assert bad and "drop the row" in bad[0]
+
+
+def test_control_listed_file_that_is_gone_must_drop_its_row():
+    bad = _violations({}, {"a.css": 150}, CAP)
+    assert bad and "not a tracked stylesheet" in bad[0]
+
+
+def test_control_ascii_and_lf():
+    raw = Path(__file__).read_bytes()
+    assert b"\r" not in raw
+    raw.decode("ascii")

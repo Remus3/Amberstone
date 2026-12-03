@@ -30,7 +30,13 @@ Measured at `fc123ec87`:
 - `web/css/panels/header.css`: 150,410 bytes, 3,763 lines. The filed size
   was 135 KB.
 - `web/css/panels/champ_select_view.css`: 94,487 bytes, 2,778 lines.
-- Every other file under `web/css/panels/` is under 60 KB.
+- That list was complete when written and is not now. Two more tracked
+  stylesheets are over 60 KB and this plan does NOT cover them yet:
+  `web/css/panels/last_match.css` (first over the cap on 2026-11-06) and
+  `web/css/overlay.css`. Extending the plan to them is RM-726 (c2). Until
+  then `tests/test_web_css_size_ratchet_rm726c1.py` (RM-726 (c1)) caps every
+  over-cap stylesheet at its pinned size, and it fails when a file is over the
+  cap with no row, so the next one cannot slip past unseen.
 
 The split is for review and ownership, the same reason as the script split
 in `docs/WEB_JS_SPLIT_PLAN.md`. `header.css` is not only the header: it holds
