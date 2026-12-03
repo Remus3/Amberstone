@@ -121,6 +121,23 @@ _SHOWN = {
 }
 
 
+# The overlay is up and the launcher reminder is attached (the SR wait).
+_BOOTED_JS = ("document.body.dataset.shell === 'overlay'"
+              " && !!document.querySelector('#w-launcher > .ovx-hotkey-hint')")
+# RM-2129: the TFT field is only the TFT field once the ui_mock fixture has
+# landed and stamped the mode (main.js _amMockLoad: setMode("tft") plus
+# renderTftOverlay). The launcher hint is attached before that, and until the
+# stamp the League w-build reminder is visible, which put {'w-build',
+# 'w-launcher'} where {'w-launcher'} was expected (the 11-30 nightly red).
+_TFT_STAMPED_JS = ("document.body.dataset.mode === 'tft'"
+                   " && document.body.dataset.ovxGame === 'tft'")
+
+
+def _ready_js(mode):
+    js = _BOOTED_JS + (f" && {_TFT_STAMPED_JS}" if mode == "tft" else "")
+    return f"() => {js}"
+
+
 def _lum(c):
     def ch(v):
         v /= 255
@@ -171,10 +188,7 @@ def _measure(mock_server, pw_browser, theme, mode):
         page.goto(mock_server.url
                   + f"/?ui_mock=1&mode={mode}&overlay=1&theme={theme}",
                   wait_until="domcontentloaded", timeout=15_000)
-        page.wait_for_function(
-            "() => document.body.dataset.shell === 'overlay'"
-            " && !!document.querySelector('#w-launcher > .ovx-hotkey-hint')",
-            timeout=10_000)
+        page.wait_for_function(_ready_js(mode), timeout=10_000)
         page.wait_for_function(_SHOWN_JS, arg=_SHOWN[mode], timeout=10_000)
         page.add_style_tag(content=_SHEET)
         got = page.evaluate(_READ_PAIR, mode != "tft")
@@ -193,6 +207,48 @@ def _get(measured, mock_server, pw_browser, theme, mode):
     if key not in measured:
         measured[key] = _measure(mock_server, pw_browser, theme, mode)
     return measured[key]
+
+
+def test_the_tft_wait_needs_the_mode_stamp_not_just_the_launcher_hint(
+        mock_server, pw_browser):
+    # RM-2129 positive control. The ui_mock TFT fixture is held in the browser
+    # (a slow fixture stands in for nightly load; releasing it by hand makes
+    # the order deterministic where a timed delay is not). With the fixture
+    # held the OLD wait (shell + launcher hint) passes while the body is
+    # still the League field, and the read sees the League w-build reminder
+    # beside the launcher's. The new wait must NOT pass until the fixture has
+    # landed and stamped tft, and then the read is the launcher alone.
+    mock_server._store["data"] = {}
+    ctx = pw_browser.new_context(
+        ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
+    page = ctx.new_page()
+    page.add_init_script(_WS_STUB)
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    held: list = []
+    page.route("**/data/ui_mock/active_match_tft.json",
+               lambda route: held.append(route))
+    try:
+        page.goto(mock_server.url
+                  + "/?ui_mock=1&mode=tft&overlay=1&theme=hextech",
+                  wait_until="domcontentloaded", timeout=15_000)
+        page.wait_for_function(f"() => {_BOOTED_JS}", timeout=10_000)
+        page.wait_for_function(_SHOWN_JS, arg=_SHOWN["tft"], timeout=10_000)
+        assert held, "the TFT fixture request never reached the held route"
+        assert not page.evaluate(_ready_js("tft")), (
+            "the new wait passed before the mode stamp")
+        old = page.evaluate(_READ_PAIR, False)
+        assert {h["id"] for h in old["live"]} == {"w-build", "w-launcher"}, (
+            "the old launcher-only wait did not read the League field, so "
+            "this control cannot show the race", old["live"])
+        held[0].continue_()
+        page.wait_for_function(_ready_js("tft"), timeout=10_000)
+        new = page.evaluate(_READ_PAIR, False)
+        assert {h["id"] for h in new["live"]} == _EXPECT["tft"], new["live"]
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, errors[:3]
 
 
 @pytest.mark.parametrize("mode", _MODES)

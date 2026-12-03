@@ -82,8 +82,9 @@ _CHOICES = [
     {"key": "C", "label": "Roam mid", "confidence": "low"},
 ]
 
-# Render with a no-feed state (no liveclient, so directivesAllowed is true),
-# place the field, then read both idle states in one synchronous pass.
+# Render with a no-feed state (no liveclient, so directivesAllowed is true)
+# and place the field. This is the OLD split shape (render here, reads in
+# later evaluates); it is kept only as the RM-2129 positive control below.
 _RENDER = """async (arg) => {
   const C = await import('/js/panels/callouts.js');
   const K = await import('/js/panels/coach_choices.js');
@@ -104,13 +105,49 @@ _READ_W = _READ.replace(
     "size: parseFloat(cs.fontSize), weight: parseFloat(cs.fontWeight)}")
 assert _READ_W != _READ, "the weight read did not splice into _READ"
 
+# RM-2129: inject the sheet, render, place the field and read the live and the
+# idle state in ONE synchronous turn. Every module loads first, so nothing
+# awaits between the render and the reads. The app's own fallback poll
+# (main.js setupHttpFallback: every 2 s once the frames are over 4 s old,
+# which the _WS_STUB guarantees) runs onState -> renderLead, and callouts.js
+# clears and hides #rn-lead on an empty signature. Between a render and a
+# later read that was enough to lose the pill under nightly load ("live:
+# w-lead read no text", then KeyError 'w-lead' off the cached measure). Same
+# shape as _READ_PAIR in test_overlay_hotkey_hint_contrast.py (s172).
+_MEASURE_ONE_TURN = """async (arg) => {
+  const C = await import('/js/panels/callouts.js');
+  const K = await import('/js/panels/coach_choices.js');
+  const L = await import('/js/lib/overlay_layout.js');
+  const read = """ + _READ_W + """;
+  const sheet = document.createElement('style');
+  sheet.textContent = arg.sheet;
+  document.head.appendChild(sheet);
+  const st = {mode_key: 'sr', lead_projection: arg.lead,
+              callouts: arg.callouts, coach: {choices: arg.choices}};
+  C.renderLead(st);
+  C.renderCallouts(st);
+  K.renderCoachChoices(st);
+  if (arg.selected) {
+    const chip = document.querySelector('#rn-choices .rc-chip');
+    if (chip) chip.classList.add('rc-selected');
+  }
+  L.placeOverlayField();
+  return {live: read(0), idle: read(1)};
+}"""
+
+
+def _arg(lead):
+    return {"lead": _LEAD[lead], "callouts": _CALLOUTS, "choices": _CHOICES,
+            "selected": lead == "ahead", "sheet": _SHEET}
+
 
 @pytest.fixture(scope="module")
 def measured():
     return {}
 
 
-def _measure(mock_server, pw_browser, theme, lead):
+def _boot(mock_server, pw_browser, theme):
+    """Open the no-feed ?ui_mock=1 SR overlay, ready for a render."""
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
@@ -127,12 +164,17 @@ def _measure(mock_server, pw_browser, theme, lead):
         page.wait_for_selector(
             '.ovx-widget[data-ovx-id="w-call"] #am-call-body > div',
             state="visible", timeout=10_000)
-        page.evaluate(_RENDER, {"lead": _LEAD[lead], "callouts": _CALLOUTS,
-                                "choices": _CHOICES,
-                                "selected": lead == "ahead"})
-        page.add_style_tag(content=_SHEET)
-        got = {"live": page.evaluate(_READ_W, 0),
-               "idle": page.evaluate(_READ_W, 1)}
+    except BaseException:
+        page.close()
+        ctx.close()
+        raise
+    return ctx, page, errors
+
+
+def _measure(mock_server, pw_browser, theme, lead):
+    ctx, page, errors = _boot(mock_server, pw_browser, theme)
+    try:
+        got = page.evaluate(_MEASURE_ONE_TURN, _arg(lead))
         got["theme"] = page.evaluate(
             "() => document.documentElement.dataset.theme || 'hextech'")
     finally:
@@ -218,3 +260,38 @@ def test_the_eta_and_pick_key_chips_sit_on_the_nested_backing(
     tag = by_cls["rc-lead-tag"][0]
     assert tag["color"][:3] == [255, 255, 255], tag
     assert abs(tag["color"][3] - 0.70) < 0.01, tag
+
+
+_LEAD_STATE = """() => {
+  const m = document.getElementById('rn-lead');
+  return {hidden: !m || m.hidden, text: m ? m.textContent.trim() : ''};
+}"""
+
+
+def test_the_split_shape_loses_the_lead_to_the_app_tick_one_turn_does_not(
+        mock_server, pw_browser):
+    # RM-2129 positive control. The OLD shape (render in one evaluate, read in
+    # another) is driven with a forced 7 s gap, standing in for nightly load:
+    # the app's own fallback poll must repaint the lead pill empty in it,
+    # which proves the race is real. The single-turn measure, run after the
+    # same gap, must still read all three widgets.
+    ctx, page, errors = _boot(mock_server, pw_browser, "hextech")
+    try:
+        page.evaluate(_RENDER, _arg("behind"))
+        painted = page.evaluate(_LEAD_STATE)
+        assert not painted["hidden"] and painted["text"], painted
+        page.wait_for_timeout(7000)
+        gone = page.evaluate(_LEAD_STATE)
+        assert gone["hidden"] or not gone["text"], (
+            "the app tick did not clear #rn-lead in 7 s, so this control "
+            "cannot show the split shape racing it", gone)
+        late = page.evaluate(_READ_W, 0)
+        assert not late.get("w-lead"), late.get("w-lead")
+        got = page.evaluate(_MEASURE_ONE_TURN, _arg("behind"))
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, errors[:3]
+    for state in ("live", "idle"):
+        for wid in _COACH:
+            assert got[state].get(wid), f"{state}: {wid} read no text"
