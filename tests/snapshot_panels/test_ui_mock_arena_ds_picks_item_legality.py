@@ -32,8 +32,10 @@ THE FIX. Values only, the S144-U-557 rule: each pick's base id becomes its
 22-prefixed mirror (same item, same name, map-30 legal in DDragon 16.10.1
 and 16.22.1, named by the items index) - 223036, 223094, 223072, 223033,
 223046 - and each scorer becomes "dps", the recorded marksman scorer. The
-pick order, names and delta_dps values stay. The keys stay item_id /
-name / scorer / delta_dps (the renderer reads id or item_id); the other
+pick order, names and delta_dps values stay. The keys stayed item_id /
+name / scorer / delta_dps here (the renderer reads id or item_id); since
+S144-U-595 they are the producer's id / name / delta_dps / gold / delta /
+scorer. The other
 three active_match mocks' scorer values are filed S144-U-593. Rejected:
 re-rooting the picks on a recorded tick (no Jinx tick is recorded, and it
 moves the mock's chosen build); the producer's id-string key shape (a
@@ -110,8 +112,9 @@ def test_every_pick_id_is_map_30_legal(dd):
     data = _dd(dd)
     bad = []
     for p in _picks():
-        i = p["item_id"]
-        assert isinstance(i, int) and not isinstance(i, bool), p
+        # S144-U-595: the producer's id is a digit string.
+        assert isinstance(p["id"], str) and p["id"].isdigit(), p
+        i = int(p["id"])
         entry = data.get(str(i))
         if entry is None or entry.get("maps", {}).get(ARENA) is not True:
             bad.append(i)
@@ -121,14 +124,17 @@ def test_every_pick_id_is_map_30_legal(dd):
 def test_every_pick_is_named_by_the_index_with_its_own_name():
     by_id = _load(INDEX)["byId"]
     for p in _picks():
-        assert by_id.get(str(p["item_id"])) == p["name"], p
+        assert by_id.get(p["id"]) == p["name"], p
 
 
 def test_the_picks_carry_the_recorded_values():
-    got = [(p["item_id"], p["name"], p["delta_dps"]) for p in _picks()]
+    got = [(int(p["id"]), p["name"], p["delta_dps"]) for p in _picks()]
     assert got == RECORDED
     assert {p["scorer"] for p in _picks()} == {"dps"}
-    assert all(set(p) == {"item_id", "name", "scorer", "delta_dps"}
+    # S144-U-595: the producer's key shape (pinned whole in
+    # test_ui_mock_active_match_ds_pick_keys.py).
+    assert all(set(p) == {"id", "name", "delta_dps", "gold", "delta",
+                          "scorer"}
                for p in _picks())
 
 

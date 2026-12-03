@@ -1,6 +1,6 @@
 {
   "mock": true,
-  "note": "Active Match ARAM mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #12 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=aram URL flags. ARAM 5v5 shared-vision shape; ctx.mode=aram drives _AM_SHARED_VISION suppression of the dot overlay. Coach payload mirrors data/aram_coaching_data.json shape. The liveclient block is dashboard/_liveclient.py liveclient_summary() output (the derived shape /api/state sends) over a synthetic Live Client envelope that keeps this fixture's champions, items, clock, HP and mana; levels, scores, creep scores and gold are one real ARAM game's at 12:18, no ids copied (S144-U-488); coach.level follows it (13; level 9 is not a real ARAM level at 12:18). coach.daemon_slayer_picks carry scorer dps, the scorer the producer routes Senna (archetype carry) to and the one recorded ARAM Senna Daemon Slayer ticks carry; \"carry\" is an archetype name, not a scorer (S144-U-594).",
+  "note": "Active Match ARAM mock fixture (item 188, 2026-05-25). Authored for the UI scale v2.1 page #12 audit ritual + Live UI capture. Activated via ?ui_mock=1&mode=aram URL flags. ARAM 5v5 shared-vision shape; ctx.mode=aram drives _AM_SHARED_VISION suppression of the dot overlay. Coach payload mirrors data/aram_coaching_data.json shape. The liveclient block is dashboard/_liveclient.py liveclient_summary() output (the derived shape /api/state sends) over a synthetic Live Client envelope that keeps this fixture's champions, items, clock, HP and mana; levels, scores, creep scores and gold are one real ARAM game's at 12:18, no ids copied (S144-U-488); coach.level follows it (13; level 9 is not a real ARAM level at 12:18). coach.daemon_slayer_picks carry scorer dps, the scorer the producer routes Senna (archetype carry) to and the one recorded ARAM Senna Daemon Slayer ticks carry; \"carry\" is an archetype name, not a scorer (S144-U-594). Each pick row is the row the producer sends (coach_integration/archetype_dispatch._build_display_rows: id as a string, name, delta_dps, gold = DDragon gold.total, delta, scorer), the shape the recorded coaching file carries (S144-U-595).",
   "mode": "aram",
   "phase": "InProgress",
   "coach": {
@@ -18,34 +18,44 @@
     "objective": "First Mountain Soul team wins - track at 14:30",
     "daemon_slayer_picks": [
       {
+        "id": "3036",
         "name": "Lord Dominik's Regards",
-        "item_id": 3036,
-        "scorer": "dps",
-        "delta_dps": 124
+        "delta_dps": 124.0,
+        "gold": 3300,
+        "delta": 124.0,
+        "scorer": "dps"
       },
       {
+        "id": "3031",
         "name": "Infinity Edge",
-        "item_id": 3031,
-        "scorer": "dps",
-        "delta_dps": 87
+        "delta_dps": 87.0,
+        "gold": 3500,
+        "delta": 87.0,
+        "scorer": "dps"
       },
       {
+        "id": "3046",
         "name": "Phantom Dancer",
-        "item_id": 3046,
-        "scorer": "dps",
-        "delta_dps": 72
+        "delta_dps": 72.0,
+        "gold": 2650,
+        "delta": 72.0,
+        "scorer": "dps"
       },
       {
+        "id": "3072",
         "name": "Bloodthirster",
-        "item_id": 3072,
-        "scorer": "dps",
-        "delta_dps": 58
+        "delta_dps": 58.0,
+        "gold": 3400,
+        "delta": 58.0,
+        "scorer": "dps"
       },
       {
+        "id": "3085",
         "name": "Runaan's Hurricane",
-        "item_id": 3085,
-        "scorer": "dps",
-        "delta_dps": 49
+        "delta_dps": 49.0,
+        "gold": 2650,
+        "delta": 49.0,
+        "scorer": "dps"
       }
     ]
   },

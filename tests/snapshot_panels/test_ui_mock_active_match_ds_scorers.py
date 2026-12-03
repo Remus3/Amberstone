@@ -106,9 +106,12 @@ def test_every_pick_carries_the_producer_scorer(mode):
 
 @pytest.mark.parametrize("mode", sorted(CASES))
 def test_ids_names_and_deltas_are_unchanged(mode):
-    got = [(p["item_id"], p["name"], p["delta_dps"]) for p in _picks(mode)]
+    # S144-U-595: the rows carry the producer's key shape (id as a string,
+    # gold, delta); test_ui_mock_active_match_ds_pick_keys.py pins it.
+    got = [(int(p["id"]), p["name"], p["delta_dps"]) for p in _picks(mode)]
     assert got == CASES[mode][4]
-    assert all(set(p) == {"item_id", "name", "scorer", "delta_dps"}
+    assert all(set(p) == {"id", "name", "delta_dps", "gold", "delta",
+                          "scorer"}
                for p in _picks(mode))
 
 

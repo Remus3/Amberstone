@@ -86,7 +86,10 @@ def _as_id(v):
 def _collect(o, where, out):
     if isinstance(o, dict):
         for k, v in o.items():
-            if k in SCALAR_KEYS:
+            # S144-U-595: a Daemon Slayer pick row names its item by the
+            # producer's "id" key (a digit string); "id" counts only there.
+            if k in SCALAR_KEYS or (
+                    k == "id" and ".daemon_slayer_picks[" in where):
                 out.append((f"{where}.{k}", _as_id(v)))
             elif k in LIST_KEYS:
                 out.extend((f"{where}.{k}[{i}]", _as_id(x))
