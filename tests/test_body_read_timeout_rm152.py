@@ -49,6 +49,7 @@ import http.client
 import http.server
 import io
 import socket
+import sys
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -122,16 +123,75 @@ class _RawClient:
             s.close()
 
 
+def _read_state_stream(port: int, min_span: float) -> bytes:
+    """Open /api/state-stream, read past ``min_span`` until a frame lands
+    (hard cap 15s so a loaded box's slow state build is not a failure),
+    then close the client side."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=10)
+    try:
+        s.sendall(b"GET /api/state-stream HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        s.settimeout(3.0)
+        buf = b""
+        start = time.time()
+        while time.time() - start < 15.0:
+            try:
+                chunk = s.recv(65536)
+            except socket.timeout:
+                if time.time() - start >= min_span:
+                    break
+                continue
+            if not chunk:
+                break
+            buf += chunk
+            if b"data: " in buf and time.time() - start >= min_span:
+                break
+    finally:
+        s.close()
+    return buf
+
+
+def _state_stream_threads() -> list[threading.Thread]:
+    """Live threads currently inside ``routes_state._serve_state_stream``."""
+    frames = sys._current_frames()
+    out = []
+    for t in threading.enumerate():
+        f = frames.get(t.ident)
+        while f is not None:
+            if f.f_code.co_name == "_serve_state_stream":
+                out.append(t)
+                break
+            f = f.f_back
+    return out
+
+
+class _TrackingServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that remembers every handler thread and its socket,
+    so teardown can wait them out. With ``daemon_threads`` the stdlib tracks
+    neither, and ``shutdown()`` stops only the accept loop (RM-2130)."""
+
+    daemon_threads = True
+
+    def __init__(self, *a: object, **kw: object) -> None:
+        super().__init__(*a, **kw)
+        self.handlers: list[tuple[threading.Thread, socket.socket]] = []
+
+    def process_request(self, request, client_address) -> None:
+        t = threading.Thread(target=self.process_request_thread,
+                             args=(request, client_address), daemon=True)
+        self.handlers.append((t, request))
+        t.start()
+
+
 class _Live:
     """A real handler class on a real ephemeral socket - no mocks in the path,
-    and never a port RC actually uses."""
+    and never a port RC actually uses. Exit waits out every handler thread,
+    so no request outlives the block and runs under the next test."""
 
     def __init__(self, handler_cls) -> None:
         self.handler_cls = handler_cls
 
     def __enter__(self) -> _RawClient:
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), self.handler_cls)
-        self.srv.daemon_threads = True
+        self.srv = _TrackingServer(("127.0.0.1", 0), self.handler_cls)
         self.thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
         self.thread.start()
         return _RawClient(self.srv.server_address[1])
@@ -140,6 +200,32 @@ class _Live:
         self.srv.shutdown()
         self.srv.server_close()
         self.thread.join(timeout=5)
+        self._drain_handlers()
+
+    def _drain_handlers(self) -> None:
+        """An SSE handler notices a gone client only on a write, and writes
+        only on a payload change or the heartbeat. Drop the heartbeat to zero
+        so its next tick writes, and shut the server side of each socket so
+        that write fails at once; restore the heartbeat after the join."""
+        from dashboard import routes_state
+
+        saved = routes_state._SSE_HEARTBEAT_S
+        routes_state._SSE_HEARTBEAT_S = 0.0
+        try:
+            for _t, request in self.srv.handlers:
+                try:
+                    request.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            deadline = time.monotonic() + fleet_test_guard.budget(15.0)
+            for t, _request in self.srv.handlers:
+                t.join(max(0.0, deadline - time.monotonic()))
+        finally:
+            routes_state._SSE_HEARTBEAT_S = saved
+        alive = [t for t, _request in self.srv.handlers if t.is_alive()]
+        assert not alive, (
+            f"{len(alive)} handler thread(s) outlived the live server "
+            "(RM-2130) - they would run under the next test")
 
 
 @pytest.fixture
@@ -323,30 +409,7 @@ class TestLegitimateDashboardClientsSurvive:
         the measurement note on the slow-request-line test.
         """
         with _Live(Handler) as c:
-            s = socket.create_connection(("127.0.0.1", c.port), timeout=10)
-            try:
-                s.sendall(b"GET /api/state-stream HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-                s.settimeout(3.0)
-                buf = b""
-                start = time.time()
-                # Stay past several deadline windows, then stop as soon as
-                # the stream has proven itself. The hard cap keeps a loaded
-                # box from turning a slow state build into a failure.
-                min_span = short_dash_deadline * 3
-                while time.time() - start < 15.0:
-                    try:
-                        chunk = s.recv(65536)
-                    except socket.timeout:
-                        if time.time() - start >= min_span:
-                            break
-                        continue
-                    if not chunk:
-                        break
-                    buf += chunk
-                    if b"data: " in buf and time.time() - start >= min_span:
-                        break
-            finally:
-                s.close()
+            buf = _read_state_stream(c.port, short_dash_deadline * 3)
         assert b"200" in buf.split(b"\r\n", 1)[0], \
             f"SSE never opened: {buf[:120]!r}"
         assert b"text/event-stream" in buf, "SSE content type missing"
@@ -355,6 +418,28 @@ class TestLegitimateDashboardClientsSurvive:
         assert b"data: " in buf, (
             "no SSE frame arrived while the body deadline was armed - the "
             "deadline is killing long-lived responses")
+
+    def test_no_state_stream_thread_outlives_the_live_server(
+            self, short_dash_deadline: float) -> None:
+        """RM-2130. ``ThreadingHTTPServer.shutdown()`` stops the accept loop
+        only; a ``daemon_threads`` handler thread is never joined. The SSE
+        handler learns its client is gone only on a WRITE, and it writes only
+        on a payload change or the 15s heartbeat, so after the client closed
+        it kept calling the REAL ``routes_state._state_payload_cached`` -
+        a ~1s ``build_state`` under ``_STATE_BUILD_LOCK`` every tick - for
+        ~27s (measured 2026-12-03). Any later test on the same worker that
+        drives that cache then raced it: the gated s179 run failed
+        ``test_module_stamp_monotonic_s144p371`` with 1 build of 2 and a
+        ``state-build slow: 1015ms`` line from the leaked thread in its
+        captured log."""
+        with _Live(Handler) as c:
+            buf = _read_state_stream(c.port, short_dash_deadline * 3)
+        assert b"data: " in buf, f"the stream never produced a frame: {buf[:120]!r}"
+        leaked = _state_stream_threads()
+        assert not leaked, (
+            f"{len(leaked)} /api/state-stream handler thread(s) still running "
+            "after the server exited - they keep rebuilding the shared state "
+            "cache under the next test")
 
 
 # ------------------------------------------------------- daemon slayer
