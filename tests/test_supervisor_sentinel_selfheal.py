@@ -4,14 +4,16 @@ THE DEFECT (measured live on Legion, 2026-08-06). The Phase 3 supervisor
 singleton lock is two files:
 
 * ``agents/state/lockfile``           - human/watcher-readable JSON metadata,
-  re-stamped every 5s by ``refresh_lock`` (agents/_supervisor_common.py:405).
+  re-stamped every 5s by ``refresh_lock`` (agents/_supervisor_common.py).
 * ``agents/state/lockfile.sentinel``  - the ACTUAL atomic claim. Created with
   ``os.open(..., O_CREAT|O_EXCL|O_WRONLY)`` in ``acquire_lock``
-  (agents/_supervisor_common.py:328 and the reclaim retry at :353), holding a
+  (agents/_supervisor_common.py acquire_lock: the first exclusive create and the
+  reclaim retry after a stale sentinel is removed), holding a
   BARE ASCII DECIMAL pid with no newline and no JSON.
 
 Only the first of those was re-asserted by the heartbeat. ``Supervisor.stop``
-removes BOTH (agents/supervisor.py:400-404) - which is CORRECT release
+removes BOTH (agents/supervisor.py Supervisor.stop, through
+``release_lock_ownership`` then ``release_lock_files``) - which is CORRECT release
 semantics and is NOT the bug - but so does any other path that clears state
 under a live daemon. When that happened the sentinel was simply gone from
 02:54 to 20:44 while pid 17836 heartbeated normally and every health signal
@@ -22,7 +24,7 @@ missing AND this process is the one that won the lock.
 
 THE SHARP EDGE, and why these tests pin BOTH directions. The failure modes are
 asymmetric. A DEAD pid in the sentinel is no worse than an absent one - the
-next boot reclaims it either way (``acquire_lock`` :342-358). But a LIVE pid
+next boot reclaims it either way (the stale-sentinel branch of ``acquire_lock``). But a LIVE pid
 belonging to some OTHER process is far WORSE than absent: reclaim only fires
 when the recorded owner is dead, so a wrongly-written live pid wedges every
 future legitimate start permanently. The self-heal therefore must never be
@@ -30,13 +32,14 @@ able to write a pid that is not this process's own, and must never overwrite
 a sentinel it did not create.
 
 Symbols grep-confirmed against the live tree before use:
-  _supervisor_common.STATE_DIR                  (_supervisor_common.py:50)
-  _supervisor_common.LOCKFILE                   (_supervisor_common.py:51)
-  _supervisor_common.acquire_lock               (_supervisor_common.py:307)
-  _supervisor_common.refresh_lock               (_supervisor_common.py:405)
-  _supervisor_common._pid_alive                 (_supervisor_common.py:264)
-  _supervisor_common._atomic_write_json         (_supervisor_common.py:229)
-  agents.supervisor.Supervisor.stop unlink pair (supervisor.py:400-404)
+  _supervisor_common.STATE_DIR                  (module-level assignment)
+  _supervisor_common.LOCKFILE                   (module-level assignment)
+  _supervisor_common.acquire_lock               (function)
+  _supervisor_common.refresh_lock               (function)
+  _supervisor_common._pid_alive                 (function)
+  _supervisor_common._atomic_write_json         (function)
+  agents.supervisor.Supervisor.stop release pair (release_lock_ownership,
+                                                release_lock_files)
 
 ISOLATION. Every fixture writes to a pytest ``tmp_path``. Nothing here may
 touch the real ``agents/state/`` - a live supervisor owns it. ``STATE_DIR``
