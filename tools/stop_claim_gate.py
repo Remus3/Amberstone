@@ -3342,6 +3342,178 @@ def _in_local_scope(scope, func, *args):
         _LOCAL_SCOPE.reset(token)
 
 
+# S144-Q-330: whether the walks also replay, at a bash function call, the
+# assignments of the `{ ... }` body it calls (_func_calls, _func_replay),
+# so the value the walk holds is the one bash runs (`f(){ C='git -C <rc>
+# commit -n'; }; C=x; f; $C`). The body is still read where it is
+# defined (S144-Q-318: an uncalled body is read as if it ran); a call
+# records its assignments again, in order, once the call statement is
+# read. True replays; False never (the walk before S144-Q-330). It is
+# the OUTERMOST layer of both readers, so it needs no recording run (as
+# S144-Q-331's _LOCAL_ASSIGN). A replayed value can REPLACE a counted
+# one (`f(){ D=1; C=true; }; C=<git>; f; $C`), so a top-level
+# _has_bypass of a command _func_call_hint names is the walk without the
+# replay OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix.
+_FUNC_CALL = contextvars.ContextVar("stop_claim_gate_func_call",
+                                    default=True)
+# S144-Q-330: the deepest call chain replayed (a body calling a function
+# whose body calls another ...); a deeper call replays nothing.
+_FUNC_CALL_DEPTH = 8
+# S144-Q-330: a redirection word (`>x`, `2>&1`, `&>x`, `{fd}>x`); group 1
+# is its target, empty when the target is the next word (`> x`).
+_CALL_REDIRECT = re.compile(
+    r"(?:\d*|\{[A-Za-z_]\w*\})(?:&>>?|[<>]&|>>|>\||<<<|<<-?|<>|[<>])(.*)")
+# S144-Q-330: the declaration builtins bash makes function-local inside a
+# body unless given `-g` (measured: `f(){ declare C=x; }; C=y; f` keeps
+# C=y); export and readonly set the global (measured).
+_FUNC_LOCAL_DECLARE = re.compile(r"(?<![\w-])(?:declare|typeset|local)"
+                                 r"(?![\w-])")
+
+
+def _func_call_hint(command):
+    """S144-Q-330: True when COMMAND may replay a body assignment at a
+    call (only such a command can read differently under _FUNC_CALL): it
+    holds a function head and an `=`. Pure."""
+    return bool("=" in command and _FUNC_ASSIGN_HINT.search(command))
+
+
+def _func_call_state():
+    """S144-Q-330: a fresh _func_calls state for one reading: the open
+    frames (("func", name, statements), ("group", None, None), or
+    ("head", name, None) for a lone head awaiting its `{`) and the
+    bodies defined so far, by name."""
+    return {"frames": [], "defs": {}}
+
+
+def _past_heads(text):
+    """S144-Q-330: TEXT (a stripped statement) past its leading function
+    heads (_FUNC_OPEN), `{` group openers and bash keyword heads
+    (_keyword_assign_rest), and the (kind, name) of each frame opened on
+    the way, in order. Pure."""
+    opened = []
+    while text:
+        match = _FUNC_OPEN.match(text)
+        if match is not None and match.group(2) not in _FUNC_RESERVED:
+            opened.append(("func", match.group(1) or match.group(2)))
+            text = text[match.end():]
+            continue
+        match = _GROUP_OPEN.match(text)
+        if match is not None:
+            opened.append(("group", None))
+            text = text[match.end():]
+            continue
+        rest = _keyword_assign_rest(text)
+        if rest is None or rest == text:
+            break
+        text = rest
+    return text, opened
+
+
+def _call_name(text):
+    """S144-Q-330: the function name bash looks up for TEXT (a statement
+    past its heads, _past_heads), or None: its first word past prefix
+    assignments and redirection words, quotes and backslashes removed
+    (measured: `'f'` and `\\f` call f). A parenthesized statement (a
+    subshell: `(f)` sets nothing here) names none. Pure."""
+    if text.startswith("("):
+        return None
+    raw = _TOKEN.findall(text)
+    words = _tokens(text)
+    i = 0
+    while i < len(raw):
+        if _BASH_APPEND_HEAD.match(raw[i]) and _prefix_assign(words[i]):
+            i += 1
+            continue
+        match = _CALL_REDIRECT.fullmatch(raw[i])
+        if match is not None:
+            i += 1 if match.group(1) else 2
+            continue
+        break
+    if i >= len(words):
+        return None
+    name = words[i].replace("\\", "")
+    return name or None
+
+
+def _func_calls(state, statement):
+    """S144-Q-330: update STATE (_func_call_state) for STATEMENT, the raw
+    text of the walk's next statement, and return the name of the
+    defined function it calls, or None. As _func_frames: a
+    statement-leading `}` closes the innermost frame (a closed function
+    body is DEFINED under its name, replacing an earlier one); function
+    heads, `{` group openers (a function body when a lone head came just
+    before) and keyword heads open frames in any order; a lone head waits
+    for its `{`. The statement is kept, whole, in the innermost open
+    function body (_bare at replay), so a body's own nested definition
+    stays out of the body that defines it. Only `{` bodies: a subshell
+    body (`f() ( ... )`) is none."""
+    frames = state["frames"]
+    pending = None
+    if frames and frames[-1][0] == "head":
+        pending = frames.pop()[1]
+    text = statement.strip()
+    if not text:
+        if pending is not None:
+            frames.append(("head", pending, None))
+        return None
+    close = _BODY_CLOSE.match(text)
+    if close is not None:
+        if frames:
+            kind, name, body = frames.pop()
+            if kind == "func":
+                state["defs"][name] = tuple(body)
+        text = text[close.end():].strip()
+    text, opened = _past_heads(text)
+    for opened_kind, opened_name in opened:
+        kind, name = opened_kind, opened_name
+        if kind == "group" and pending is not None:
+            kind, name = "func", pending
+        pending = None
+        frames.append((kind, name, [] if kind == "func" else None))
+    lone = _FUNC_LONE.fullmatch(text) if text else None
+    if lone is not None and lone.group(2) not in _FUNC_RESERVED:
+        frames.append(("head", lone.group(1) or lone.group(2), None))
+        return None
+    if not text:
+        return None
+    for kind, _name, body in reversed(frames):
+        if kind == "func":
+            body.append(statement)
+            break
+    name = _call_name(text)
+    return name if name in state["defs"] else None
+
+
+def _func_replay(state, name, variables, depth=0):
+    """S144-Q-330: record into VARIABLES, in order, the assignments of the
+    body STATE defines for NAME, as the walk records a statement's
+    (_assigned, then a keyword head, then a function head); a call in it
+    replays its own body. A function-local declaration (`local`, and
+    `declare` / `typeset` without `-g`: _FUNC_LOCAL_DECLARE) is not
+    replayed. Nothing past _FUNC_CALL_DEPTH."""
+    if depth >= _FUNC_CALL_DEPTH:
+        return
+    for statement in state["defs"].get(name, ()):
+        bare = _bare(statement)
+        if not bare:
+            continue
+        # Its text past every head is NAME's own: a nested body's
+        # statements are kept in that body only (_func_calls).
+        rest, _opened = _past_heads(bare)
+        called = _call_name(rest)
+        if called in state["defs"]:
+            _func_replay(state, called, variables, depth + 1)
+            continue
+        if _FUNC_LOCAL_DECLARE.search(rest):
+            read = _declare_reads(rest, local=True)
+            if read is not None and "g" not in read[0]:
+                continue
+        if not _assigned(bare, variables):
+            if not _keyword_assigned(bare, variables):
+                _func_assigned(bare, variables)
+
+
 def _nameref(variables, name):
     """S144-Q-327: the name bash reads or sets for NAME (lower-cased)
     through the references VARIABLES holds (_NAMEREF), followed to the
@@ -7330,15 +7502,43 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     run with the function-body `local` reading off (_LOCAL_ASSIGN False:
     the answer before S144-Q-331 exactly), and only a COMMAND _local_hint
     names that it does not count is walked again with it on
-    (_has_bypass_local), so it only adds."""
+    (_has_bypass_local), so it only adds.
+
+    S144-Q-330: around that, at DEPTH 0 with no SEED the walk is first
+    run with the function-call replay off (_FUNC_CALL False: the answer
+    before S144-Q-330 exactly), and only a COMMAND _func_call_hint names
+    that it does not count is walked again with it on
+    (_has_bypass_func_call), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _LOCAL_ASSIGN.get() is True:
-            return _memo_scope(_has_bypass_local, command, extra, expand,
+        if _FUNC_CALL.get() is True:
+            return _memo_scope(_has_bypass_func_call, command, extra, expand,
                                late)
-        return _has_bypass_local_walk(command, extra, expand, late)
+        return _has_bypass_func_call_walk(command, extra, expand, late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_func_call(command, extra, expand, late):
+    """S144-Q-330: the top-level walk without the function-call replay
+    OR, for a COMMAND _func_call_hint names, the walk with it. Inside a
+    memo scope."""
+    token = _FUNC_CALL.set(False)
+    try:
+        found = _has_bypass_func_call_walk(command, extra, expand, late)
+    finally:
+        _FUNC_CALL.reset(token)
+    if found or not _func_call_hint(command):
+        return found
+    return _has_bypass_func_call_walk(command, extra, expand, late)
+
+
+def _has_bypass_func_call_walk(command, extra, expand, late):
+    """The top-level _has_bypass walk of COMMAND (comments removed) under
+    the _FUNC_CALL mode in force (S144-Q-331 inside it)."""
+    if _LOCAL_ASSIGN.get() is True:
+        return _memo_scope(_has_bypass_local, command, extra, expand, late)
+    return _has_bypass_local_walk(command, extra, expand, late)
 
 
 def _has_bypass_local(command, extra, expand, late):
@@ -7667,8 +7867,10 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     ps_scoped = _PS_SCOPED_ASSIGN.get() is True
     # S144-Q-331: the walk's assignments differ by it.
     local_assign = _LOCAL_ASSIGN.get() is True
+    # S144-Q-330: likewise.
+    func_call = _FUNC_CALL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
-           git_case, ps_scoped, local_assign,
+           git_case, ps_scoped, local_assign, func_call,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -7750,7 +7952,14 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
         # S144-Q-331: the function-body frames (_func_frames), when read.
         frames = [] if _LOCAL_ASSIGN.get() is True else None
+        # S144-Q-330: the bodies a call replays (_func_calls), when read.
+        calls = _func_call_state() if _FUNC_CALL.get() is True else None
+        called = None
         for begin, stop in _statement_spans(text):
+            if called is not None:
+                # S144-Q-330: the call ran before this statement.
+                _func_replay(calls, called, variables)
+                called = None
             inside = _inside_split(begin, reach)
             # S144-Q-283 (a): a substitution this piece opens and a statement
             # break splits runs whole (in a subshell that sees the walk's
@@ -7768,6 +7977,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 continue
             statement = text[begin:stop]
             scope = frames is not None and _func_frames(frames, statement)
+            if calls is not None:
+                called = _func_calls(calls, statement)
             bare = _bare(statement)
             words = _tokens(bare)
             printed = plain and _prints(words)
@@ -9300,7 +9511,14 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
     # S144-Q-331: the function-body frames (_func_frames), when read.
     frames = [] if _LOCAL_ASSIGN.get() is True else None
+    # S144-Q-330: the bodies a call replays (_func_calls), when read.
+    calls = _func_call_state() if _FUNC_CALL.get() is True else None
+    called = None
     for begin, stop in _statement_spans(raw):
+        if called is not None:
+            # S144-Q-330: the call ran before this statement.
+            _func_replay(calls, called, variables)
+            called = None
         inside = _inside_split(begin, reach)
         text = raw[begin:stop]
         if extra and not legacy:
@@ -9315,6 +9533,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         if inside:
             continue
         scope = frames is not None and _func_frames(frames, text)
+        if calls is not None:
+            called = _func_calls(calls, text)
         statement = _bare(text)
         if not statement:
             continue
@@ -9829,8 +10049,42 @@ def _bypass_targets(command, cwd):
     (_LOCAL_ASSIGN False: the answer before S144-Q-331 exactly), then,
     for a COMMAND _local_hint names that the walk with the reading
     counts, each target that walk places that it does not name yet:
-    `f(){ local C='git -C <rc> commit -n'; $C; }; f` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_local, _comment_free(command), cwd)
+    `f(){ local C='git -C <rc> commit -n'; $C; }; f` -> [<rc>].
+
+    S144-Q-330: the OUTERMOST layer, around every one above: a bash
+    function call replays the assignments of the body it calls
+    (_FUNC_CALL False: the answer before S144-Q-330 exactly), then, for a
+    COMMAND _func_call_hint names that the walk with the replay counts,
+    each target that walk places that it does not name yet: `f(){ C='git
+    -C <rc> commit -n'; }; C=x; f; $C` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_func_call, _comment_free(command),
+                       cwd)
+
+
+def _bypass_targets_func_call(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-330 there)."""
+    if _FUNC_CALL.get() is not True:
+        return _bypass_targets_local(command, cwd)
+    token = _FUNC_CALL.set(False)
+    try:
+        base = _bypass_targets_local(command, cwd)
+    finally:
+        _FUNC_CALL.reset(token)
+    if None in base or not _func_call_hint(command):
+        return base
+    # The walk with the replay must count COMMAND (as for S144-Q-331): a
+    # value that only drops a count (`f(){ D=1; C=true; }; C=<git>; f;
+    # $C`)
+    # would otherwise read as a counted command the walk places nowhere.
+    if not _has_bypass_func_call_walk(command, True, True, True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_local(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_local(command, cwd):
