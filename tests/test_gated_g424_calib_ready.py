@@ -41,10 +41,15 @@ def _write(d: Path, stem: str, ck: str) -> None:
 def _root(tmp_path: Path, profiles=(), refs=(), states=()) -> Path:
     for ck in profiles:
         _write(tmp_path / g424.PROFILES_REL, vp._safe(ck), ck)
+    # A base still is the .jpg load_reference reads plus its JSON sidecar, the
+    # shape core.vision_profiles writes (s144 true-audit S144-T-2078: the
+    # grader now keys on the .jpg, not on the sidecar alone).
     for ck in refs:
         _write(tmp_path / g424.REF_REL, vp._safe(ck), ck)
+        (tmp_path / g424.REF_REL / f"{vp._safe(ck)}.jpg").write_bytes(b"\xff\xd8")
     for ck in states:
         _write(tmp_path / g424.REF_REL, vp._safe(ck) + "__self_dead", ck)
+        (tmp_path / g424.REF_REL / f"{vp._safe(ck)}__self_dead.jpg").write_bytes(b"\xff\xd8")
     return tmp_path
 
 
