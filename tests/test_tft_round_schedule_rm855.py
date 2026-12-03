@@ -1,15 +1,16 @@
 """RM-855: the TFT state reader's round schedule follows the resolved set.
 
 Before RM-855 `tft/tft_state_reader.py` `_parse` imported the Set 17 Realm of
-the Gods tables from `tft/tft_pbe_data.py` (`CONSTANTS_SET = 17` :24,
-`ROUND_EVENTS` :51, `PVE_ROUNDS` :64, `GOD_ROUNDS` :65, `BOON_ROUND` :66,
-`TEMPO_MILESTONES` :69) for EVERY game (pre-fix :164-166), re-applied them on an OCR override
-(pre-fix :188-189) and wrote `round_event` / `is_pve` / `is_god_round` /
-`tempo_note` into the state (pre-fix :218-219). RM-840 made Set 18 the
-default set (`tft/tft_set.py` `resolve_set` :140), so a Set 18 game carried
-Set 17 god rounds, PvE rounds and tempo notes; the tempo note reaches the
-coach prompt as "Milestone: ..." (`tft/tft_coach_engine.py` :330-331,
-`tft/tft_pbe_engine.py`, since removed, :118-119).
+the Gods tables from `tft/tft_pbe_data.py` (`CONSTANTS_SET = 17`,
+`ROUND_EVENTS`, `PVE_ROUNDS`, `GOD_ROUNDS`, `BOON_ROUND`, `TEMPO_MILESTONES`)
+for EVERY game (the pre-fix lookup near the top of `_parse`), re-applied them
+on an OCR override (the pre-fix OCR branch in `_parse`) and wrote `round_event`
+/ `is_pve` / `is_god_round` / `tempo_note` into the state (the pre-fix return
+dict). RM-840 made Set 18 the default set (`resolve_set` in `tft/tft_set.py`),
+so a Set 18 game carried Set 17 god rounds, PvE rounds and tempo notes; the
+tempo note reaches the coach prompt as "Milestone: ..." (the tempo line in
+`tft/tft_coach_engine.py`; the second reader, `tft/tft_pbe_engine.py`, has
+since been removed).
 
 Set 18's schedule is NOT in the ingested data: the CommunityDragon extract
 (`data/meta/tft_set18_cdragon.json`) names carousel rounds and a Stage 3-7 in
@@ -20,25 +21,23 @@ grounded Set 18 from a live game: it gets `set18_measured` (carousel x-4, PvE
 x-7, augments 2-1 / 3-2 / 4-2) and its own measured time table
 (tests/test_tft_set18_schedule_lt01.py) - still never a Set 17 label.
 
-Every name used here, cited at the fix tree:
-  tft/tft_state_reader.py  `_TIME_TO_ROUND` :21, `TftStateReader._parse`
-      :143, the attributes `__init__` sets and `_parse` / `_ocr_data` read
-      (`_my_name` / `_last_level` :52, `_confirmed_stage` /
-      `_confirmed_round` :53, `_ocr_cache` :56, `_ocr_lock` :57),
-      `_ocr_data` :86, the schedule call in `_parse` :205 and the state
+Every name used here (named by symbol; a line number rots, the name does not):
+  tft/tft_state_reader.py  `_TIME_TO_ROUND`, `TftStateReader._parse`, the
+      attributes `__init__` sets and `_parse` / `_ocr_data` read (`_my_name`,
+      `_last_level`, `_confirmed_stage`, `_confirmed_round`, `_ocr_cache`,
+      `_ocr_lock`), `_ocr_data`, the schedule call in `_parse` and the state
       keys `round_event` / `is_pve` / `is_god_round` / `tempo_note` /
-      `round_schedule` in its return (:214-216), and the RM-855 block:
-      `SCHEDULE_GODS` :247, `SCHEDULE_NEUTRAL` :248, `RoundSchedule` :251
-      (`label` field, `fields` :259), `round_schedule` :271.
-  tft/tft_set.py  `ROOT` :38 (every resolver call with root=None reads it at
-      call time), `FALLBACK_SET` :42, `ENV_PIN` :43, `clear_live_set` :110,
-      `resolve_set` :140.
-  tft/tft_prompt.py  `set_has_gods` :486 over `_gods` :268, which reads the
-      `_patch_notes_*` "carousel" / "realm_of_gods" keys (`_ROUND_KEYS` :243,
-      `_mechanic_record` :246) - the record the committed
+      `round_schedule` in its return, and the RM-855 block: `SCHEDULE_GODS`,
+      `SCHEDULE_NEUTRAL`, `RoundSchedule` (its `label` and `fields`),
+      `round_schedule`.
+  tft/tft_set.py  `ROOT` (every resolver call with root=None reads it at call
+      time), `FALLBACK_SET`, `ENV_PIN`, `clear_live_set`, `resolve_set`.
+  tft/tft_prompt.py  `set_has_gods` over `_gods`, which reads the
+      `_patch_notes_*` "carousel" / "realm_of_gods" keys (`_ROUND_KEYS`,
+      `_mechanic_record`) - the record the committed
       `data/meta/tft_set17_meta.json` `_patch_notes_17.1` carries.
-  core/game_snapshot.py  `round_event` default "pvp" :569, `tempo_note`
-      default "" :595 (the neutral values).
+  core/game_snapshot.py  the `round_event` default "pvp" and the `tempo_note`
+      default "" in the snapshot constructor (the neutral values).
 
 Each test writes its own data/meta under tmp_path and points `tft_set.ROOT`
 at it, except the `_committed_` test, which reads the tracked tree on purpose.
@@ -159,7 +158,7 @@ def test_set17_keeps_the_realm_of_the_gods_schedule(two_sets, monkeypatch):
     s = rdr._parse(_raw(_at(4, 7)))
     assert s["round_event"] == pbe.ROUND_EVENTS[pbe.BOON_ROUND]
 
-    # OCR override (pre-fix :186-189): the table says 3-5, OCR says 3-4.
+    # OCR override (the pre-fix OCR branch): the table says 3-5, OCR says 3-4.
     s = _reader({"stage_round": "3-4"})._parse(_raw(_at(3, 5)))
     assert s["stage_round"] == "3-4"
     assert s["is_god_round"] is True
@@ -184,7 +183,7 @@ def test_set18_gets_its_own_schedule_and_no_set17_label(two_sets):
         assert s["tempo_note"] == "", s["stage_round"]
         assert s.get("round_schedule") == SET18, s["stage_round"]
 
-    # OCR override (pre-fix :186-189): the Set 18 table says 4-6, OCR says 4-7.
+    # OCR override (the pre-fix OCR branch): the Set 18 table says 4-6, OCR says 4-7.
     t46 = next(ms for ms, st, rn in _TIME_TO_ROUND_SET18 if (st, rn) == (4, 6))
     s = _reader({"stage_round": "4-7"})._parse(_raw(t46 + 1.0))
     assert s["stage_round"] == "4-7"
