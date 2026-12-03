@@ -6,8 +6,9 @@ raised by `conn.getresponse()` too, i.e. AFTER the request bytes are already on
 the wire. The peer may have processed the write and only the response was lost,
 so a blind retry double-applies it.
 
-That is live today, not latent: core/lcu_pool.py:43 defaults RC_LCU_POOL to "1",
-and lcu/lcu_client.py:186-190 routes EVERY method through the pool, including
+That is live today, not latent: core/lcu_pool.py pool_enabled defaults RC_LCU_POOL
+to "1", and the pooled branch of lcu/lcu_client.py _request routes EVERY method
+through the pool, including
 POST /lol-matchmaking/v1/ready-check/accept, POST /lol-perks/v1/pages and
 POST /lol-champ-select/v1/session/bench/swap/{champ_id}.
 
@@ -17,15 +18,16 @@ These tests pin the new contract:
   - non-idempotent methods (POST/PATCH, and anything unrecognised) are sent
     exactly ONCE and fail soft to the documented None.
 
-The fake connection is built against the real pool surface, cited line by line:
-  core/lcu_pool.py:68  connection_factory: Callable[[str, int], object]
-  core/lcu_pool.py:93  conn = self._factory(key[0], key[1])   -> f(host, port)
-  core/lcu_pool.py:101 conn.close()                           -> close()
-  core/lcu_pool.py:127 conn.request(method, path, body, hdrs) -> 4 positional
-  core/lcu_pool.py:128 resp = conn.getresponse()              -> getresponse()
-  core/lcu_pool.py:129 data = resp.read()                     -> resp.read()
-  core/lcu_pool.py:130 return (resp.status, data)             -> resp.status
-  core/lcu_pool.py:135 return None                            -> give-up value
+The fake connection is built against the real pool surface, named by symbol
+(never by line; a position cite drifts, see tests/test_lcu_pool_liveclient_cites_s144p1003.py):
+  HttpsConnectionPool.__init__  connection_factory: Callable[[str, int], object]
+  HttpsConnectionPool._get_conn conn = self._factory(key[0], key[1]) -> f(host, port)
+  HttpsConnectionPool._drop     conn.close()                         -> close()
+  HttpsConnectionPool.request   conn.request(method, path, body, hdrs) -> 4 positional
+  HttpsConnectionPool.request   resp = conn.getresponse()            -> getresponse()
+  HttpsConnectionPool.request   data = resp.read()                   -> resp.read()
+  HttpsConnectionPool.request   return (resp.status, data)           -> resp.status
+  HttpsConnectionPool.request   trailing return None                 -> give-up value
 """
 import http.client
 import unittest
@@ -36,7 +38,7 @@ _OK_BODY = b'{"ok": true}'
 
 
 class _FakeResp:
-    """Response stand-in - core/lcu_pool.py:129-130 reads .read() and .status."""
+    """Response stand-in - HttpsConnectionPool.request reads .read() and .status."""
 
     def __init__(self, status, body):
         self.status = status
@@ -80,7 +82,7 @@ class _FakeConn:
 
 
 class _Factory:
-    """connection_factory per core/lcu_pool.py:68, invoked as f(host, port)."""
+    """connection_factory per HttpsConnectionPool.__init__, invoked as f(host, port)."""
 
     def __init__(self, fail_first=1):
         self.sent = []

@@ -7,12 +7,14 @@ adversarial bodies, and all three fail OPEN - stale or unusable data reads as
 LIVE to every consumer:
 
 1. `ts` missing or null with `data` present -> `age_s` was 0.0, i.e. "perfectly
-   fresh", forever. Eight production consumers gate on that number
-   (`dashboard/routes_state.py:243,906,991`, `dashboard/_liveclient.py:140`,
-   `dashboard/_state_cooldowns.py:255` (removed in 538c61e4b), `coaches/_base_coach.py:689`,
-   `modes/shared_vision.py:183`, plus `core/decision_detector.py:830` and
-   `core/vision_tracker.py:279` which pass it out), so a timestamp-less
-   envelope defeated every freshness gate at once.
+   fresh", forever. The production consumers gate on that number
+   (`dashboard/routes_state.py` `_capgap_shadow_log`, `_resolve_enemy_champions`
+   and `_resolve_ds_target_stats`, `dashboard/_liveclient.py` `liveclient_summary`,
+   `coaches/_base_coach.py` `BaseCoach._fetch_game_data`, `modes/shared_vision.py`
+   `_log_fusion_shadow`, plus `core/decision_detector.py` `DecisionLoop._fetch_snapshot`
+   and `core/vision_tracker.py` `VisionTracker._fetch_snapshot` which pass it out;
+   the old `dashboard/_state_cooldowns.py` gate is gone, removed in 538c61e4b), so a
+   timestamp-less envelope defeated every freshness gate at once.
 2. `ts` in the future -> `max(0.0, ...)` clamped the negative age to 0.0, so a
    skewed or forged timestamp also read as permanently fresh.
 3. `ts` non-numeric (a string, a list) -> `float()` raised OUTSIDE the
@@ -59,8 +61,9 @@ def _fetch_with(body: str) -> Snapshot:
 class TestAgeIsFailClosed(unittest.TestCase):
     """Defects 1 and 2: an unestablishable age must never read as fresh."""
 
-    # The loosest gate in production is 12.0s (coaches/_base_coach.py:689);
-    # the tightest is 5s (dashboard/_liveclient.py:140). A sentinel is only
+    # The loosest gate in production is 12.0s (BaseCoach._fetch_game_data in
+    # coaches/_base_coach.py); the tightest is 5s (liveclient_summary in
+    # dashboard/_liveclient.py). A sentinel is only
     # useful if it defeats the loosest one.
     LOOSEST_CONSUMER_GATE_S = 12.0
 
@@ -86,7 +89,8 @@ class TestAgeIsFailClosed(unittest.TestCase):
         self.assertLess(snap.age_s, 1.0)
 
     def test_unknown_age_is_json_serializable(self):
-        """core/decision_detector.py:830 and core/vision_tracker.py:279 return
+        """DecisionLoop._fetch_snapshot (core/decision_detector.py) and
+        VisionTracker._fetch_snapshot (core/vision_tracker.py) return
         age_s to callers, so the sentinel must not be float('inf') - json.dumps
         emits a bare `Infinity`, which is not valid JSON."""
         self.assertTrue(float("-inf") < _UNKNOWN_AGE_S < float("inf"))
@@ -145,7 +149,8 @@ class TestExistingContractPreserved(unittest.TestCase):
 
     def test_no_data_still_reports_zero_age(self):
         """Consumers check `snap.data is None` first; the empty snapshot's age
-        stays 0.0 so tests/test_liveclient_cache_reuse_hot02.py:89 holds."""
+        stays 0.0 so test_warm_cache_does_not_round_trip_urlopen in
+        tests/test_liveclient_cache_reuse_hot02.py holds."""
         self.assertEqual(Snapshot(data=None, ts=0.0).age_s, 0.0)
         self.assertEqual(Snapshot().age_s, 0.0)
 
