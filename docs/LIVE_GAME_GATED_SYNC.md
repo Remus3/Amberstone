@@ -3712,6 +3712,32 @@ survivability flips below cannot roll otherwise.
   and the `/api/ds-preview` opt-in (`dashboard/routes_state.py:969` `_DS_PREVIEW_SEAM_BOOLS`,
   forwarded at `:1053`) has no `web/` sender. Idle this cycle: `:8888` and `:2999` curl status `000`
   at 2026-11-09 10:44 local; no game.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 246, S144-G-174, read at `532ea8fae`;
+  NOT a tick).** The cycle-140 block above says "DS snapshot `16.22.1`"; DS has since moved to
+  `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The closing run, the RF6 inject count and the REMAINS line HOLD. (1) RE-MEASURED in-process
+  (compute half only, the same headless class as the 2026-07-18 close, not live evidence):
+  `DataSnapshot.load()` -> patch `16.23.1`; `ehp.rank_items_by_ehp` at depth `[]`, L13, mode ARAM,
+  top_n 200 evaluates **pool=121** OFF for all six; KSante ON top-6 is
+  `['6662','3075','3143','3083','6665','2504']`, byte-identical to the filed closing run (Iceborn
+  Gauntlet 6662 AND Thornmail 3075); Rell alone evaluates pool + 1 ON (122, RF6 injecting `3121`,
+  which is absent OFF) and floats `3121` Fimbulwinter to rank 1; Malphite / Ornn / Sion / Zac
+  byte-identical. At L6 KSante ON top-2 is `6662`, `3075`; at L18 it is `3075`, `6662` (same two ids,
+  order swapped, as the cycle-140 "into the top 2" wording allows); Rell `3121` rank 1 at both. The
+  INSUFFICIENT first-filed depth `[3068,3075,3143]` still evaluates pool=118 (Rell ON 119), KSante
+  floats 6662 and Rell 3121 to rank 1 at L6 / L13 / L18, the other four byte-identical. (2) STILL
+  DEFAULT-OFF (`inspect.signature`): `dispatch_for_coach` (23 params), `rank_for_primary_archetype`
+  (47), `rank_tank_for` (52) and `ehp.rank_items_by_ehp` (57) all default
+  `prefer_survivability_by_win=False`; `git grep` finds the key under no file in `coaches/` or `web/`
+  (rc 1), so the flip has NOT landed. (3) CITES moved by line only: `rank_for_primary_archetype`
+  `:2995` -> `:3001` (param `:3037` -> `:3043`, tank branch `:3167` -> `:3173`), `rank_tank_for`
+  `:907` -> `:908` (param `:922` -> `:923`, body key `:1056-1057` -> `:1057-1058`), `/rank-tank`
+  `server.py:3237` -> `:3242`, `_route_rank_tank` `:1202` -> `:1207` (parsed `:1299` -> `:1304`,
+  kwarg `:1483` -> `:1488`), `ehp.rank_items_by_ehp` `:3194` -> `:3207` (param `:3227` -> `:3240`,
+  resolve `:3474-3478` -> `:3488-3491`, inject `:3725` -> `:3738`), `dashboard/routes_state.py`
+  `_DS_PREVIEW_SEAM_BOOLS` `:969` -> `:976` (forwarded `:1053` -> `:1060`); `aram_coach.py:1112` and
+  `archetype_dispatch.py:289` / `:313` / `:441-442` unchanged. Idle this cycle: `:8888` and `:2999`
+  curl 000 at 2026-12-03T05:27-06:00; no game.
 - **G3-08** (was C8) F2 `cost_ceiling` flip - **PREMISE DEAD 2026-07-18: re-file as
   CLOSED-STALE-PREMISE, explicitly NOT as a validated flip.** SETTLED HEADLESS, and stronger than the
   row assumed: 223069 Void Immolation is 6000g with `maps {'11':False,'12':True,'21':False,'22':False,
