@@ -102,6 +102,19 @@
   white-space: nowrap;
 }
 
+/* S144-U-598: a DEFENSE tile is a Tab stop (its reason shows in the item
+ * card on focus). Keyboard focus draws the house ring round the whole tile
+ * (icon + caption), as the LIVE icons do (S144-U-361); outline is cleared so
+ * the UA ring does not double it. */
+#am-build-body [data-def-item] {
+  border-radius: 6px;
+}
+
+#am-build-body [data-def-item]:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring, 0 0 0 2px #8a8cf0);
+}
+
 /* Row3 - the four DS fight-model knobs in a compact horizontal strip */
 .bm-knobs .bm-knob-strip {
   display: flex;

@@ -20,7 +20,7 @@ import {
 } from '../lib/items_index.js';
 import { scorerUnit } from '../lib/scorer_units.js';
 import { installItemTooltip } from '../lib/overlay_tooltip.js';
-import { installItemRadial, radialFocusKey, restoreRadialFocus, syncRadialAnchor } from '../lib/overlay_item_radial.js';
+import { installItemRadial, radialFocusKey, radialRestoreIndex, restoreRadialFocus, syncRadialAnchor } from '../lib/overlay_item_radial.js';
 import { tftHpBand } from '../lib/overlay_tft.js';
 import { applyItemOverrides, filterSilenced, clearItemOverrides } from '../lib/item_overrides.js';
 import { renderThreatDonut } from './threat_donut.js';
@@ -955,6 +955,8 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   // S144-U-361: the same for a focused Daemon Slayer item icon (the radial's
   // menu button), keyed by its item id and its position in the row.
   const itemFocus = (typeof document !== "undefined") ? radialFocusKey(build, document) : null;
+  // S144-U-598: and for a focused DEFENSE tile (a Tab stop since S144-U-598).
+  const defFocus = (typeof document !== "undefined") ? _defFocusKey(build, document) : null;
   // The SHAPER row of the module built below, if one is; the focus hand-back
   // waits for the end of the rebuild (S144-U-375, at the bottom).
   let shaperHost = null;
@@ -1137,6 +1139,9 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
     // hand the ring its new icon so it says "true" again.
     syncRadialAnchor(build);
   }
+  // S144-U-598: the DEFENSE row is built without the module too, so its
+  // hand-back does not wait on shaperHost.
+  if (defFocus) _restoreDefFocus(build, defFocus);
 }
 
 // --- S134 T1: live game WITHOUT a :2999 feed (TFT / unresolved mode) ---------
@@ -3628,7 +3633,42 @@ function _defIcon(rec, ownedSet) {
   cap.className = "bm-def-cap";
   cap.textContent = rec.category || "";
   wrap.appendChild(cap);
+  // S144-U-598: the pick's reason was in a native title only, out of reach
+  // of a keyboard, touch or screen-reader user. The tile is a Tab stop (not
+  // a button: it has no action) named by what the eye reads off it plus the
+  // reason, and it carries the WP-D1 item card with the reason as its note,
+  // on hover and on keyboard focus (S144-U-362). data-def-item keys the
+  // focus carry across a BUILD pane repaint (_defFocusKey).
+  wrap.setAttribute("data-def-item", String(id || name));
+  wrap.tabIndex = 0;
+  wrap.setAttribute("role", "img");
+  const bits = [name];
+  if (rec.category) bits.push(String(rec.category));
+  if (rec.reason) bits.push(String(rec.reason));
+  if (owned) bits.push("owned");
+  wrap.setAttribute("aria-label", bits.join(", "));
+  installItemTooltip(wrap, id, name, rec.reason || "");
   return wrap;
+}
+
+// S144-U-598: the focused DEFENSE tile under ``root`` as { id, index }, or
+// null when focus is elsewhere (a repaint never pulls focus onto a tile).
+function _defFocusKey(root, doc) {
+  const ae = doc ? doc.activeElement : null;
+  if (!root || !ae || !ae.hasAttribute || !ae.hasAttribute("data-def-item")) return null;
+  if (!root.contains(ae)) return null;
+  const tiles = Array.from(root.querySelectorAll("[data-def-item]"));
+  return { id: ae.getAttribute("data-def-item"), index: tiles.indexOf(ae) };
+}
+
+// S144-U-598: focus the same pick's tile after the rebuild, else the tile
+// now at the same position (radialRestoreIndex, the S144-U-361 rule); no
+// tile left (the DEFENSE row dropped) moves nothing.
+function _restoreDefFocus(root, key) {
+  if (!root || !key) return;
+  const tiles = Array.from(root.querySelectorAll("[data-def-item]"));
+  const i = radialRestoreIndex(tiles.map((t) => t.getAttribute("data-def-item")), key);
+  if (i >= 0) tiles[i].focus({ preventScroll: true });
 }
 
 // R102: one counter-build hint = a compact chip (bold criterion label + a
@@ -3673,6 +3713,7 @@ function _dsIconFallback(name, id, delta, unit) {
 // Module-private helpers exposed for `node --test`
 // (web/js/panels/active_match_dscluster.test.mjs). Not part of the page API.
 export const __test = {
+  _defIcon,
   _champNumericKey,
   _amLiveChampKey,
   _amLiveChampSlug,

@@ -66,7 +66,8 @@ let _hideT = 0;           // pending hide timer
 let _owner = null;        // the icon whose card is shown or pending
 let _shownFor = null;     // the icon whose content the card holds while visible
 let _shownId = null;      // S144-U-447: the item id of that content
-let _kb = null;           // { el, id, name }: the icon holding keyboard focus
+let _shownNote = "";      // S144-U-598: the note line of that content
+let _kb = null;           // { el, id, name, note }: the icon holding keyboard focus
 const _over = new Set();  // S144-U-366: names of layers that announced an open
 
 // Match overlay_layout._bodyZoom: the dashboard body carries a `zoom` (base.css)
@@ -148,15 +149,26 @@ function _overlaid() {
   return false;
 }
 
-// Build the tip body: bold name (16px) -> stats lines (13px) -> passive prose
-// (13px). Only the prose block is allowed wrapped text (per the doctrine).
-function _renderInto(tip, detail) {
+// Build the tip body: bold name (16px) -> [note (13px)] -> stats lines (13px)
+// -> passive prose (13px). Only the prose block and the note are allowed
+// wrapped text (per the doctrine).
+// S144-U-598: ``note`` is the icon's own one-line reason, shown under the
+// name (a DEFENSE pick's "why"; it was in a native title only). Amber, the
+// DEFENSE tile's own border hue; data-tip-note marks it for tests.
+function _renderInto(tip, detail, note) {
   const t = parseItemTooltip(detail);
   tip.textContent = "";
   const nm = document.createElement("div");
   nm.textContent = t.name || "?";
   nm.style.cssText = "font-size:16px;font-weight:700;color:#ffffff;margin-bottom:4px;";
   tip.appendChild(nm);
+  if (note) {
+    const nt = document.createElement("div");
+    nt.setAttribute("data-tip-note", "");
+    nt.textContent = String(note);
+    nt.style.cssText = "font-size:var(--fs-ov-chip,13px);line-height:1.35;color:#f5b041;margin-bottom:4px;";
+    tip.appendChild(nt);
+  }
   if (t.stats.length) {
     const st = document.createElement("div");
     st.style.cssText = "font-size:var(--fs-ov-chip,13px);line-height:1.35;color:#cfe8ff;";
@@ -211,6 +223,7 @@ function _hideNow() {
   if (_shownFor) _shownFor.removeAttribute("aria-describedby");
   _shownFor = null;
   _shownId = null;
+  _shownNote = "";
   _owner = null;
 }
 
@@ -221,7 +234,7 @@ function _onItemDictReady() {
   if (_tip.style.visibility !== "visible" || !_shownFor.isConnected) return;
   const detail = ITEM_DETAILS.byId && ITEM_DETAILS.byId[String(_shownId)];
   if (!detail) return;
-  _renderInto(_tip, detail);
+  _renderInto(_tip, detail, _shownNote);
   _place(_tip, _shownFor);
 }
 
@@ -237,7 +250,7 @@ function _dismiss() {
 
 // Arm the card for one icon: it becomes the owner and its card shows after
 // SHOW_DELAY (a card already up for another icon stays until then).
-function _arm(anchorEl, itemId, itemName) {
+function _arm(anchorEl, itemId, itemName, note) {
   _ensureTip();  // S144-U-365: the Escape listener is live while a show is pending
   _clearTimers();
   _owner = anchorEl;
@@ -254,11 +267,12 @@ function _arm(anchorEl, itemId, itemName) {
       || { name: itemName || "", description: "" };
     const tip = _ensureTip();
     tip.style.visibility = "hidden";
-    _renderInto(tip, detail);
+    _renderInto(tip, detail, note);
     _place(tip, anchorEl);
     if (_shownFor && _shownFor !== anchorEl) _shownFor.removeAttribute("aria-describedby");
     _shownFor = anchorEl;
     _shownId = itemId;
+    _shownNote = note || "";
     anchorEl.setAttribute("aria-describedby", tip.id);
     tip.style.visibility = "visible";
   }, SHOW_DELAY);
@@ -267,8 +281,9 @@ function _arm(anchorEl, itemId, itemName) {
 // Wire the hover / focus tooltip onto one build-module icon cell. itemId
 // resolves the detail in ITEM_DETAILS; itemName is the fallback when the id
 // has no dict entry (base items / fallback tiles) so the tip still shows the
-// name.
-export function installItemTooltip(anchorEl, itemId, itemName) {
+// name. S144-U-598: ``note`` (optional) is a one-line reason the card shows
+// under the name; callers without one are unchanged.
+export function installItemTooltip(anchorEl, itemId, itemName, note) {
   if (!anchorEl) return;
   let hovered = false;   // the pointer is on this icon
   let kbFocus = false;   // this icon holds keyboard (:focus-visible) focus
@@ -277,7 +292,7 @@ export function installItemTooltip(anchorEl, itemId, itemName) {
     // Immediate (<=100ms) hover affordance - synchronous, before the deferred
     // tip fires. Cyan (#6cf) matches the in-module NEXT accent.
     anchorEl.style.boxShadow = "0 0 0 2px #6cf";
-    _arm(anchorEl, itemId, itemName);
+    _arm(anchorEl, itemId, itemName, note);
   });
   anchorEl.addEventListener("mouseleave", () => {
     hovered = false;
@@ -287,7 +302,7 @@ export function installItemTooltip(anchorEl, itemId, itemName) {
     // The pointer only borrowed the card: give it back to the icon that
     // still holds keyboard focus (its trigger never went away).
     if (_kb && _kb.el !== anchorEl && _kb.el.isConnected) {
-      _arm(_kb.el, _kb.id, _kb.name);
+      _arm(_kb.el, _kb.id, _kb.name, _kb.note);
       return;
     }
     _clearTimers();
@@ -298,8 +313,8 @@ export function installItemTooltip(anchorEl, itemId, itemName) {
     try { kb = anchorEl.matches(":focus-visible"); } catch (_) { kb = false; }
     kbFocus = kb;
     if (!kb) return;
-    _kb = { el: anchorEl, id: itemId, name: itemName };
-    _arm(anchorEl, itemId, itemName);
+    _kb = { el: anchorEl, id: itemId, name: itemName, note: note };
+    _arm(anchorEl, itemId, itemName, note);
   });
   anchorEl.addEventListener("blur", () => {
     const was = kbFocus;
