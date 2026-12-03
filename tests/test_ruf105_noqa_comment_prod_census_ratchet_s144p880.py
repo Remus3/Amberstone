@@ -2,7 +2,7 @@
 
 Measured 2026-11-13 with ``ruff --isolated --preview --target-version py39 --select RUF105`` (ruff 0.17.3, the CI pin)
 over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored
-``ops/fleet_kit`` and the agent3 suite: 2415 findings in 594 files (re-pinned at the s180 repo landing), one message ("`noqa` comment used instead of
+``ops/fleet_kit`` and the agent3 suite: 2414 findings in 594 files (re-pinned at the s180 repo landing), one message ("`noqa` comment used instead of
 `ruff: ignore`"), and no test named the rule (``ruff.toml`` does not select it and the stable rule set reports nothing
 for it). It is the one rule that counts every inline suppression directive in the tree, so the census doubles as a
 suppression ratchet. Ruff anchors one finding on the ``# noqa: ...`` comment, from the ``#`` to the end of the
@@ -16,7 +16,7 @@ directive. The shapes, read from the source lines:
   ``ops/rc_supervisor.py`` 3 and three ``ops/launcher`` files 10): counted, never edited, pinned by name.
 
 The sites are counted, not rewritten: ``ruff: ignore`` is a ruff-0.17-only spelling, the tree still runs older ruff in
-places (and ``# noqa`` is read by other tools), and rewriting 2415 comments would touch frozen and packaging files for
+places (and ``# noqa`` is read by other tools), and rewriting 2414 comments would touch frozen and packaging files for
 no behaviour gain. A NEW suppression is a new finding: fix the code, or add or bump a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
