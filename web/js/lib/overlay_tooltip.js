@@ -149,9 +149,13 @@ function _overlaid() {
   return false;
 }
 
-// Build the tip body: bold name (16px) -> [note (13px)] -> stats lines (13px)
-// -> passive prose (13px). Only the prose block and the note are allowed
-// wrapped text (per the doctrine).
+// Build the tip body: bold name (16px) -> [note] -> stats lines -> passive
+// prose, the body at the overlay chip scale (13px). Only the prose block and
+// the note are allowed wrapped text (per the doctrine).
+// S144-U-599: the body falls back to the dashboard floor token, not to a
+// literal 13px. --fs-ov-chip is set only under the overlay shell (RM-139,
+// web/css/overlay.css), so on the dashboard the old literal fallback put the
+// whole body under the 16px --fs-xs floor; it now reads --fs-xs there.
 // S144-U-598: ``note`` is the icon's own one-line reason, shown under the
 // name (a DEFENSE pick's "why"; it was in a native title only). Amber, the
 // DEFENSE tile's own border hue; data-tip-note marks it for tests.
@@ -166,12 +170,12 @@ function _renderInto(tip, detail, note) {
     const nt = document.createElement("div");
     nt.setAttribute("data-tip-note", "");
     nt.textContent = String(note);
-    nt.style.cssText = "font-size:var(--fs-ov-chip,13px);line-height:1.35;color:#f5b041;margin-bottom:4px;";
+    nt.style.cssText = "font-size:var(--fs-ov-chip,var(--fs-xs,16px));line-height:1.35;color:#f5b041;margin-bottom:4px;";
     tip.appendChild(nt);
   }
   if (t.stats.length) {
     const st = document.createElement("div");
-    st.style.cssText = "font-size:var(--fs-ov-chip,13px);line-height:1.35;color:#cfe8ff;";
+    st.style.cssText = "font-size:var(--fs-ov-chip,var(--fs-xs,16px));line-height:1.35;color:#cfe8ff;";
     t.stats.forEach((line) => {
       const row = document.createElement("div");
       row.textContent = line;
@@ -182,7 +186,7 @@ function _renderInto(tip, detail, note) {
   if (t.passive) {
     const ps = document.createElement("div");
     ps.textContent = t.passive;
-    ps.style.cssText = "font-size:var(--fs-ov-chip,13px);line-height:1.4;color:#b9bdc7;margin-top:6px;white-space:pre-line;";
+    ps.style.cssText = "font-size:var(--fs-ov-chip,var(--fs-xs,16px));line-height:1.4;color:#b9bdc7;margin-top:6px;white-space:pre-line;";
     tip.appendChild(ps);
   }
 }
