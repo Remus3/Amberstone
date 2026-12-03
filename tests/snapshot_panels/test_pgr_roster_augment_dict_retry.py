@@ -107,8 +107,14 @@ _AUDIT = """() => {
 }"""
 
 
-def _open(page, url):
-    page.goto(url + "/?ui_mock=1&mode=arena#last-match",
+def _open(page, mock_server):
+    # The mock server is session-scoped and its /api/state store outlives a
+    # test: test_overlay_tft_view._open leaves a live TFT state in it, and
+    # that state stream holds the last-match tabs hidden (s180: the Build
+    # tab click timed out after test_overlay_tft_dim_ink_contrast). Start
+    # from the empty state this page is written against.
+    mock_server._store["data"] = {}
+    page.goto(mock_server.url + "/?ui_mock=1&mode=arena#last-match",
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(
         "(() => { const t = document.getElementById('lm-mode-tag');"
@@ -162,7 +168,7 @@ def test_roster_augments_retry_a_failed_dictionary(mock_server, pw_browser):
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/api/dictionary/augments*", augments)
     try:
-        _open(page, mock_server.url)
+        _open(page, mock_server)
         failed = page.evaluate(_READ)
         hits_after_fail = hits["n"]
 
@@ -250,7 +256,7 @@ def test_roster_augments_time_out_a_request_that_never_answers(
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/api/dictionary/augments*", augments)
     try:
-        _open(page, mock_server.url)
+        _open(page, mock_server)
         page.wait_for_timeout(600)
         hung = page.evaluate(_READ)
         hits_after_hang = hits["n"]

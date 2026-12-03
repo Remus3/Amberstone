@@ -99,15 +99,23 @@ _READ = """(id) => {
 
 
 def _render(mock_server, pw_browser, height):
+    # The mock server is session-scoped and its /api/state store outlives a
+    # test: test_overlay_tft_view._open leaves a live TFT state in it, and
+    # that state stream holds the last-match tabs hidden (s180: the Build
+    # tab click timed out after test_overlay_tft_dim_ink_contrast). Start
+    # from the empty state this page is written against.
+    mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": height})
     page = ctx.new_page()
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
-    for route in ("**/api/item-wpa*", "**/api/skill-wpa*"):
-        page.route(route, lambda r: r.fulfill(
-            status=200, content_type="application/json",
-            body='{"ok": true, "items": []}'))
+    def _empty_wpa(r):
+        r.fulfill(status=200, content_type="application/json",
+                  body='{"ok": true, "items": []}')
+
+    page.route("**/api/item-wpa*", _empty_wpa)
+    page.route("**/api/skill-wpa*", _empty_wpa)
     page.route("**/data/ddragon/**", lambda r: r.fulfill(status=404, body=""))
     page.route("https://ddragon.leagueoflegends.com/**",
                lambda r: r.fulfill(status=404, body=""))
