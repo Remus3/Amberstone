@@ -109,8 +109,8 @@ def test_registries_are_populated():
         assert name
 
 
-@pytest.mark.parametrize("name,fn", _CHAMPION_LEAVES, ids=[n for n, _ in _CHAMPION_LEAVES])
-@pytest.mark.parametrize("label,level", _HIGH + _LOW, ids=[x for x, _ in _HIGH + _LOW])
+@pytest.mark.parametrize(("name", "fn"), _CHAMPION_LEAVES, ids=[n for n, _ in _CHAMPION_LEAVES])
+@pytest.mark.parametrize(("label", "level"), _HIGH + _LOW, ids=[x for x, _ in _HIGH + _LOW])
 def test_champion_leaf_reads_a_junk_level_as_a_band_end(name, fn, label, level):
     want_level = 18 if label == "+inf" else 1
     credited = 0
@@ -126,7 +126,7 @@ def test_champion_leaf_reads_a_junk_level_as_a_band_end(name, fn, label, level):
     assert credited >= 1, name
 
 
-@pytest.mark.parametrize("name,fn", _CHAMPION_LEAVES, ids=[n for n, _ in _CHAMPION_LEAVES])
+@pytest.mark.parametrize(("name", "fn"), _CHAMPION_LEAVES, ids=[n for n, _ in _CHAMPION_LEAVES])
 def test_champion_leaf_int_levels_unchanged(name, fn):
     # Every in-band int-convertible level resolves as int(level) did before. An
     # out-of-band finite int (0, 25) still raises on a rank-scaled entry through
@@ -154,8 +154,8 @@ _ITEM_LEAVES = [
 ]
 
 
-@pytest.mark.parametrize("name,fn", _ITEM_LEAVES, ids=[n for n, _ in _ITEM_LEAVES])
-@pytest.mark.parametrize("label,level", _HIGH + _LOW, ids=[x for x, _ in _HIGH + _LOW])
+@pytest.mark.parametrize(("name", "fn"), _ITEM_LEAVES, ids=[n for n, _ in _ITEM_LEAVES])
+@pytest.mark.parametrize(("label", "level"), _HIGH + _LOW, ids=[x for x, _ in _HIGH + _LOW])
 def test_item_rune_leaf_reads_a_junk_level_as_a_band_end(name, fn, label, level):
     want_level = 18 if label == "+inf" else 1
     got = fn(level)
@@ -163,13 +163,13 @@ def test_item_rune_leaf_reads_a_junk_level_as_a_band_end(name, fn, label, level)
     assert _finite(got), (name, label, got)
 
 
-@pytest.mark.parametrize("name,fn", _ITEM_LEAVES, ids=[n for n, _ in _ITEM_LEAVES])
+@pytest.mark.parametrize(("name", "fn"), _ITEM_LEAVES, ids=[n for n, _ in _ITEM_LEAVES])
 def test_item_rune_leaf_level_ends_differ(name, fn):
     # The band ends are distinct values, so the junk-level pins above are not vacuous.
     assert fn(18) != fn(1), name
 
 
-@pytest.mark.parametrize("name,fn", _ITEM_LEAVES, ids=[n for n, _ in _ITEM_LEAVES])
+@pytest.mark.parametrize(("name", "fn"), _ITEM_LEAVES, ids=[n for n, _ in _ITEM_LEAVES])
 def test_item_rune_leaf_int_levels_unchanged(name, fn):
     for lv, as_int in ((7.9, 7), (True, 1), ("12", 12), (0, 0), (25, 25), (10**400, 10**400)):
         assert fn(lv) == fn(as_int), (name, lv)
@@ -196,7 +196,7 @@ _JUNK_POOLS = [("None", None), ("junk-str", "x"), ("object", object()), ("list",
 
 
 @pytest.mark.parametrize("arg", ["target_bonus_hp", "target_bonus_ad"])
-@pytest.mark.parametrize("label,pool", _JUNK_POOLS, ids=[x for x, _ in _JUNK_POOLS])
+@pytest.mark.parametrize(("label", "pool"), _JUNK_POOLS, ids=[x for x, _ in _JUNK_POOLS])
 def test_lifeline_junk_pool_reads_like_nan(arg, label, pool):
     for item_id in ("6673", "3053", "3156"):
         for level in (1, 9, 18):
@@ -216,7 +216,7 @@ def test_lifeline_past_float_pool_reads_like_inf(arg):
 
 
 @pytest.mark.parametrize("arg", ["total_hp", "base_hp"])
-@pytest.mark.parametrize("label,pool", _JUNK_POOLS, ids=[x for x, _ in _JUNK_POOLS])
+@pytest.mark.parametrize(("label", "pool"), _JUNK_POOLS, ids=[x for x, _ in _JUNK_POOLS])
 def test_guardian_junk_pool_reads_like_nan(arg, label, pool):
     for level in (1, 9, 18):
         kw = {"level": level, "total_hp": 2600.0, "base_hp": 1100.0}

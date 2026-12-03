@@ -94,7 +94,7 @@ def _payload(result) -> dict:
 
 
 def _scorers(snap):
-    """name -> list of (label, fn(mode)) covering every entry point."""
+    """Name -> list of (label, fn(mode)) covering every entry point."""
     return {
         "combo": [
             (f"{c}/{s}", (lambda m, c=c, s=s: combo.compute_combo(

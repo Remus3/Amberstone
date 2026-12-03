@@ -164,6 +164,7 @@ from agents.daemon_slayer import (
     waveclear,
     zonecontrol,
 )
+import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _PATCH_ROOT = _REPO_ROOT / "data" / "daemon_slayer"
@@ -309,13 +310,13 @@ def _mismatches(
 
 class ParserSelfChecks(unittest.TestCase):
     def test_slotless_example_fails(self):
-        with self.assertRaises(AssertionError):
+        with pytest.raises(AssertionError):
             _examples("# (Heimerdinger Q turrets / Elise spiders)")
 
     def test_unresolved_name_before_a_slot_fails(self):
-        with self.assertRaises(AssertionError):
+        with pytest.raises(AssertionError):
             _examples("# (Poppyy R / Singed Q)")
-        with self.assertRaises(AssertionError):
+        with pytest.raises(AssertionError):
             _examples("# (Zyra W plants / Kogmaww W)")
         self.assertEqual(
             _examples("# (Miss Fortune E / Master Yi E / Kog'Maw W on-hit / Veigar P AP)"),
@@ -325,7 +326,7 @@ class ParserSelfChecks(unittest.TestCase):
     def test_lowercase_or_unknown_paren_item_fails(self):
         for planted in ("# (kogmaw W)", "# (Zedd)", "# (Ziggs Q / Zedd / most mages)",
                         "# (Vayne W, kaisa P)"):
-            with self.subTest(planted=planted), self.assertRaises(AssertionError):
+            with self.subTest(planted=planted), pytest.raises(AssertionError):
                 _examples(planted)
         self.assertEqual(
             _examples("# (hyper-carries, on-hit, AS bruisers - Jax P / big-damage ults)"),
@@ -350,13 +351,13 @@ class ParserSelfChecks(unittest.TestCase):
         self.assertEqual(len(bad), 2, bad)
 
     def test_paren_names_reject_unknown(self):
-        with self.assertRaises(AssertionError):
+        with pytest.raises(AssertionError):
             _paren_names("(Master Yi / Zedd / most assassins)")
         self.assertEqual(_paren_names("(Master Yi / Zed / most of the roster)"),
                          ["MasterYi", "Zed"])
 
     def test_missing_kind_section_fails(self):
-        with self.assertRaises(AssertionError):
+        with pytest.raises(AssertionError):
             _kind_sections("#   1.00 TERRAIN  - x", _ZC_KINDS)
 
 
@@ -1431,7 +1432,7 @@ class DocstringScoreLists(unittest.TestCase):
 
     def test_planted_low_example_is_caught(self):
         planted = _WC_SRC.replace("(Vayne / Draven / Warwick /", "(Ziggs / Draven / Warwick /")
-        with self.assertRaises(AssertionError):
+        with pytest.raises(AssertionError):
             self._check(
                 planted, waveclear._WAVECLEAR_REGISTRY,
                 lambda c: waveclear.compute_waveclear(c).waveclear_score,
@@ -1500,9 +1501,9 @@ class ExtendedDuelTwoKindExamples(unittest.TestCase):
             self._mismatches(_builder_two_kinds(planted)),
             ["Renekton P ['RESET', 'ENDURE'] holds ['RAMP']"],
         )
-        with self.assertRaises(AssertionError):
+        with pytest.raises(AssertionError):
             _builder_two_kinds("# duel mechanisms (Renekton fury = RESET + ENDURE)")
-        with self.assertRaises(AssertionError):
+        with pytest.raises(AssertionError):
             _builder_two_kinds("# duel mechanisms (Aatrox P = RAMP + RAMP)")
 
 

@@ -87,7 +87,7 @@ class _IntSub(int):
 
 
 class _StrSub(str):
-    pass
+    __slots__ = ()
 
 
 PLAIN = [0, 18, -3, 10 ** 400, 7.9, float("inf"), float("nan"), True, False,

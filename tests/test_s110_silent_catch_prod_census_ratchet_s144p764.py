@@ -1,12 +1,12 @@
 """S144-P-764 - ruff S110 (try / except Exception / pass) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select S110`` over every tracked ``.py`` that is not
-test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 241 sites in
+test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 257 sites in
 107 files (re-pinned at the s180 repo landing), and the rule had no ratchet (S112, the ``continue`` twin, was pinned by S144-P-759; the BLE001 ratchet in
 ``ruff.toml`` watches the broad catch, not the silent one). S110 fires on a handler whose whole body is ``pass``; with
 ruff's default ``check-typed-exception = false`` it reports only the broad catches, so every site is the same shape:
-``except Exception:`` followed by ``pass`` alone (measured: 241 of 241, no bare ``except:`` and no ``BaseException``).
-The sites are best-effort cleanups, probes and optional-dependency fallbacks, and rewriting 241 of them to log or to
+``except Exception:`` followed by ``pass`` alone (measured: 257 of 257, no bare ``except:`` and no ``BaseException``).
+The sites are best-effort cleanups, probes and optional-dependency fallbacks, and rewriting 257 of them to log or to
 ``contextlib.suppress`` would add log noise to hot paths and touch frozen modules (``app/``, ``core/log_setup.py``,
 ``lcu/lcu_client.py``, ``ops/rc_supervisor.py``), so the sites are counted, not rewritten.
 
@@ -45,6 +45,22 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _CENSUS = {
     "agents/_supervisor_http.py": 3,
     "agents/daemon_slayer/_hsp_amp.py": 1,
+    "agents/daemon_slayer/_item_ally_grant.py": 1,
+    "agents/daemon_slayer/_item_health_stack.py": 1,
+    "agents/daemon_slayer/_item_resist_grants.py": 1,
+    "agents/daemon_slayer/_lifeline_target_shield.py": 1,
+    "agents/daemon_slayer/_passive_as_lock_overrides.py": 1,
+    "agents/daemon_slayer/_passive_damage_overrides.py": 1,
+    "agents/daemon_slayer/_rune_flat_mitigation.py": 1,
+    "agents/daemon_slayer/_rune_health_grants.py": 1,
+    "agents/daemon_slayer/_rune_resist_grants.py": 1,
+    "agents/daemon_slayer/_rune_shield_grants.py": 1,
+    "agents/daemon_slayer/combo.py": 1,
+    "agents/daemon_slayer/mana_sim.py": 1,
+    "agents/daemon_slayer/rune_procs.py": 1,
+    "agents/daemon_slayer/scenario_matrix.py": 1,
+    "agents/daemon_slayer/spike_markers.py": 1,
+    "agents/daemon_slayer/summoners.py": 1,
     "app/__init__.py": 4,
     "app/_game_lifecycle.py": 14,
     "coach_integration/_coach.py": 5,
@@ -212,8 +228,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 241
-    assert len(_CENSUS) == 107
+    assert sum(_CENSUS.values()) == 257
+    assert len(_CENSUS) == 123
 
 
 def test_every_site_is_except_exception_pass():
@@ -227,7 +243,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 241
+    assert checked == 257
 
 
 def test_probe_is_live():

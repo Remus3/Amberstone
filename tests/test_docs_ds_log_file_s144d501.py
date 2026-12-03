@@ -337,8 +337,9 @@ def _event_phrase(template: str) -> str:
 def test_event_phrases_read_the_launcher() -> None:
     # Anchor: the reader yields one phrase per log() call, the preflight four among them.
     phrases = [_event_phrase(t) for t in _main_log_templates()]
-    assert len(phrases) == len(set(phrases)) == 7, phrases
-    for want in ("already bound by a live DS engine", "still bound after",
+    assert len(phrases) == len(set(phrases)) == 8, phrases
+    for want in ("server module import failed", "already bound by a live DS engine",
+                 "still bound after",
                  "was bound; its holder released it after", "preflight failed",
                  "starting serve_forever()", "serve_forever() returned",
                  "UNHANDLED EXCEPTION"):
@@ -375,9 +376,9 @@ def test_launcher_row_does_not_call_a_traceback_event_one_line() -> None:
     row = _startup_row()
     assert "one timestamped line per" not in row
     multi = [_event_phrase(t) for t in _main_log_templates() if "\n" in t]
-    assert len(multi) == 2, multi
-    named = " and ".join(f"`{p}`" for p in multi)
-    assert f"except the two traceback events ({named})" in row
+    assert len(multi) == 3, multi
+    named = ", ".join(f"`{p}`" for p in multi[:-1]) + f" and `{multi[-1]}`"
+    assert f"except the three traceback events ({named})" in row
     assert "followed by the traceback's own lines" in row
 
 
@@ -701,10 +702,20 @@ def test_launcher_row_says_a_traceback_entry_ends_with_a_blank_line() -> None:
         and any(isinstance(v, ast.Constant) and v.value.endswith(":\n")
                 for v in call.args[0].values)
     ]
-    assert len(tails) == 2
+    assert len(tails) == 3
+    # The import-failure event logs the format_exc() text the module stored at import.
+    module_tb = {
+        t.id
+        for node in _launcher_tree().body if isinstance(node, ast.Try)
+        for h in node.handlers for a in h.body if isinstance(a, ast.Assign)
+        and isinstance(a.value, ast.Call) and isinstance(a.value.func, ast.Attribute)
+        and a.value.func.attr == "format_exc"
+        for t in a.targets if isinstance(t, ast.Name)
+    }
+    assert module_tb == {"_SERVER_IMPORT_ERROR"}, module_tb
     for tail in tails:
         assert isinstance(tail, ast.FormattedValue)
-        assert isinstance(tail.value, ast.Name) and tail.value.id == "tb"
+        assert isinstance(tail.value, ast.Name) and tail.value.id in ({"tb"} | module_tb)
     # ... which itself ends in a newline ...
     import traceback
     try:

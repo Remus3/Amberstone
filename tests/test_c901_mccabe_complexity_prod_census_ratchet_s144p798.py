@@ -86,7 +86,6 @@ _CENSUS = {
     "agents/daemon_slayer/_registries.py": 1,
     "agents/daemon_slayer/_rune_flat_mitigation.py": 1,
     "agents/daemon_slayer/_rune_offense_grants.py": 1,
-    "agents/daemon_slayer/_rune_resist_grants.py": 1,
     "agents/daemon_slayer/_scaling_hsp.py": 1,
     "agents/daemon_slayer/abilities.py": 2,
     "agents/daemon_slayer/ability_dps.py": 3,
@@ -100,6 +99,7 @@ _CENSUS = {
     "agents/daemon_slayer/dps.py": 1,
     "agents/daemon_slayer/effects.py": 1,
     "agents/daemon_slayer/ehp.py": 3,
+    "agents/daemon_slayer/enemy_runes.py": 1,
     "agents/daemon_slayer/engine.py": 1,
     "agents/daemon_slayer/fight_report.py": 1,
     "agents/daemon_slayer/focus_board.py": 1,
@@ -505,8 +505,8 @@ _CENSUS = {
 
 # ruff's reported score -> number of findings.
 _SIZES = {
-    21: 16, 18: 24, 12: 106, 13: 95, 11: 145, 14: 68, 17: 44, 34: 1, 22: 14, 23: 12, 41: 1, 20: 24, 78: 1, 29: 6,
-    16: 43, 98: 1, 51: 1, 64: 1, 28: 7, 26: 8, 33: 2, 15: 58, 24: 12, 19: 20, 25: 9, 31: 3, 50: 1, 39: 2, 32: 3,
+    21: 16, 18: 24, 12: 106, 13: 96, 11: 145, 14: 67, 17: 45, 34: 1, 22: 14, 23: 12, 41: 1, 20: 23, 78: 1, 29: 6,
+    16: 43, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 58, 24: 12, 19: 20, 25: 10, 31: 3, 50: 1, 39: 2, 32: 3,
     44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 2, 42: 1, 35: 2, 152: 1, 27: 1,
 }
 

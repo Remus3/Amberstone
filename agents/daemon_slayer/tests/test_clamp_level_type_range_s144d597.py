@@ -69,7 +69,7 @@ class _OverflowNoCompare:
 
 
 @pytest.mark.parametrize("name", sorted(INT_CLAMPS))
-@pytest.mark.parametrize("level, want", [(True, 1), (False, 1), (5, 5), (40, 18)])
+@pytest.mark.parametrize(("level", "want"), [(True, 1), (False, 1), (5, 5), (40, 18)])
 def test_int_clamp_returns_plain_int(name, level, want):
     got = INT_CLAMPS[name](level)
     assert type(got) is int, (name, level, type(got))
@@ -151,7 +151,7 @@ def test_enemy_runes_pos_infinity_reads_18(value):
 
 
 @pytest.mark.parametrize(
-    "value, want",
+    ("value", "want"),
     [(9.7, 9), ("5.5", 5), ("12", 12), (Fraction(23, 2), 11), (Decimal("3.9"), 3), (0, 1), (-3, 1)],
 )
 def test_enemy_runes_in_range_reads_unchanged(value, want):

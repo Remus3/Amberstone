@@ -82,15 +82,15 @@ def _guardian(total, base):
 _SHIELD_LEAVES = [("rune_shield_grants", _rune_shield), ("guardian_self_shield", _guardian)]
 
 
-@pytest.mark.parametrize("name,fn", _SHIELD_LEAVES, ids=[n for n, _ in _SHIELD_LEAVES])
-@pytest.mark.parametrize("total,base", _OVERFLOW_PAIRS)
+@pytest.mark.parametrize(("name", "fn"), _SHIELD_LEAVES, ids=[n for n, _ in _SHIELD_LEAVES])
+@pytest.mark.parametrize(("total", "base"), _OVERFLOW_PAIRS)
 def test_overflowed_bonus_hp_drops_the_bonus_term(name, fn, total, base):
     got = fn(total, base)
     assert _all_finite(got), f"{name}({total!r}, {base!r}) -> {got!r}"
     assert got == fn(math.nan, math.nan), name
 
 
-@pytest.mark.parametrize("name,fn", _SHIELD_LEAVES, ids=[n for n, _ in _SHIELD_LEAVES])
+@pytest.mark.parametrize(("name", "fn"), _SHIELD_LEAVES, ids=[n for n, _ in _SHIELD_LEAVES])
 def test_finite_bonus_hp_still_credits_the_bonus_term(name, fn):
     assert fn(3000.0, 1000.0) > fn(math.nan, math.nan) > 0.0
     assert fn(3000, 1000) == fn(3000.0, 1000.0)
@@ -150,8 +150,8 @@ _POOL_LEAVES = _RESIST_LEAVES + _SHIELD_LEAVES
 _OTHER = [0.0, 40.0, 300.0, math.nan, math.inf, -math.inf]
 
 
-@pytest.mark.parametrize("name,fn", _POOL_LEAVES, ids=[n for n, _ in _POOL_LEAVES])
-@pytest.mark.parametrize("label,junk,image", _JUNK, ids=[j[0] for j in _JUNK])
+@pytest.mark.parametrize(("name", "fn"), _POOL_LEAVES, ids=[n for n, _ in _POOL_LEAVES])
+@pytest.mark.parametrize(("label", "junk", "image"), _JUNK, ids=[j[0] for j in _JUNK])
 @pytest.mark.parametrize("slot", ["total", "base"])
 def test_junk_pool_reads_like_its_float_image(name, fn, label, junk, image, slot):
     for other in _OTHER:
@@ -163,19 +163,19 @@ def test_junk_pool_reads_like_its_float_image(name, fn, label, junk, image, slot
         assert _same(got, want), f"{name} {slot}={label} other={other!r}: {got!r} != {want!r}"
 
 
-@pytest.mark.parametrize("name,fn", _RESIST_LEAVES, ids=[n for n, _ in _RESIST_LEAVES])
-@pytest.mark.parametrize("total,base", _OVERFLOW_PAIRS)
+@pytest.mark.parametrize(("name", "fn"), _RESIST_LEAVES, ids=[n for n, _ in _RESIST_LEAVES])
+@pytest.mark.parametrize(("total", "base"), _OVERFLOW_PAIRS)
 def test_resist_leaves_never_return_inf_on_an_overflowed_bonus(name, fn, total, base):
     assert _all_finite(fn(total, base)), name
 
 
-@pytest.mark.parametrize("name,fn", _RESIST_LEAVES, ids=[n for n, _ in _RESIST_LEAVES])
+@pytest.mark.parametrize(("name", "fn"), _RESIST_LEAVES, ids=[n for n, _ in _RESIST_LEAVES])
 def test_in_range_int_pools_match_float_pools(name, fn):
     assert _same(fn(150, 60), fn(150.0, 60.0)), name
     assert _same(fn(True, False), fn(1.0, 0.0)), name
 
 
-@pytest.mark.parametrize("name,fn", _POOL_LEAVES, ids=[n for n, _ in _POOL_LEAVES])
+@pytest.mark.parametrize(("name", "fn"), _POOL_LEAVES, ids=[n for n, _ in _POOL_LEAVES])
 def test_numeric_non_float_pools_read_their_float_value(name, fn):
     # A Decimal passed the HEAD subtraction and then raised in the float product.
     want = fn(150.0, 60.0)
@@ -206,7 +206,7 @@ def test_registries_carry_percent_rows_so_the_pool_paths_run():
     assert _item_resist(300.0, 100.0) != _item_resist(math.nan, math.nan)
 
 
-@pytest.mark.parametrize("label,junk,image", _JUNK, ids=[j[0] for j in _JUNK])
+@pytest.mark.parametrize(("label", "junk", "image"), _JUNK, ids=[j[0] for j in _JUNK])
 def test_junk_caster_hp_pct_reads_like_its_float_image(label, junk, image):
     def call(hp_pct):
         out: list[float] = []

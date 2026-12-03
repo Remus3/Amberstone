@@ -83,13 +83,13 @@ def _finite(value) -> bool:
 # --- S144-D-568..572: the level rule, at every leaf ---------------------------
 
 
-@pytest.mark.parametrize("label,fn", _LEAVES, ids=_LEAF_IDS)
+@pytest.mark.parametrize(("label", "fn"), _LEAVES, ids=_LEAF_IDS)
 def test_infinite_level_reads_the_band_ends(label, fn):
     assert fn(INF) == fn(18)
     assert fn(-INF) == fn(1)
 
 
-@pytest.mark.parametrize("label,fn", _LEAVES, ids=_LEAF_IDS)
+@pytest.mark.parametrize(("label", "fn"), _LEAVES, ids=_LEAF_IDS)
 @pytest.mark.parametrize("bad", JUNK, ids=JUNK_IDS)
 def test_nan_or_junk_level_reads_level_one(label, fn, bad):
     out = fn(bad)
@@ -97,7 +97,7 @@ def test_nan_or_junk_level_reads_level_one(label, fn, bad):
     assert _finite(out)
 
 
-@pytest.mark.parametrize("label,fn", _LEAVES, ids=_LEAF_IDS)
+@pytest.mark.parametrize(("label", "fn"), _LEAVES, ids=_LEAF_IDS)
 def test_out_of_range_ints_still_clamp(label, fn):
     # These worked before the fix; pinned so the new path keeps them.
     assert fn(HUGE) == fn(18)

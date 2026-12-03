@@ -3,10 +3,10 @@
 ruff.toml selects only E, F, I, UP, B and BLE, so the flake8-errmsg family (``EM``) is never run and no test named
 EM101. Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select EM101`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-506 findings in 185 files (re-pinned at the s180 repo landing). It is a STABLE rule (a ``--preview`` run reports the same 506). Ruff anchors one finding on
-the string literal itself. Every site is the FIRST argument of the call in a ``raise Name(...)`` statement (500 name a
-bare class, 6 an attribute such as ``mod.Error``), 484 on one line and 22 a string that spans lines. 75 distinct
-exception names carry them, ValueError 167 and SystemExit 47 the two largest, then RuntimeError 22, InputError 21,
+507 findings in 186 files (re-pinned at the s180 repo landing). It is a STABLE rule (a ``--preview`` run reports the same 507). Ruff anchors one finding on
+the string literal itself. Every site is the FIRST argument of the call in a ``raise Name(...)`` statement (501 name a
+bare class, 6 an attribute such as ``mod.Error``), 484 on one line and 23 a string that spans lines. 75 distinct
+exception names carry them, ValueError 168 and SystemExit 47 the two largest, then RuntimeError 22, InputError 21,
 TypeError 17 and _FallbackError 16. One frozen file carries a row (lcu/lcu_client.py 1): counted, never edited,
 pinned by name. Four ops/launcher files (51 findings: updater.py 29, service_host.py 19, update_cycle.py 2,
 first_run.py 1) are packaging-owned: counted only.
@@ -60,6 +60,7 @@ _CENSUS = {
     "agents/daemon_slayer/burst.py": 2,
     "agents/daemon_slayer/cc_conditional.py": 1,
     "agents/daemon_slayer/fight_report.py": 1,
+    "agents/daemon_slayer/hps.py": 1,
     "agents/daemon_slayer/server.py": 1,
     "agents/supervisor.py": 1,
     "coaches/rune_pages.py": 4,
@@ -249,10 +250,10 @@ _LAUNCHER_ROWS = {
     "ops/launcher/updater.py": 29,
 }
 
-_TOP_EXCEPTIONS = {"ValueError": 167, "SystemExit": 47, "RuntimeError": 22, "InputError": 21, "_FallbackError": 16,
+_TOP_EXCEPTIONS = {"ValueError": 168, "SystemExit": 47, "RuntimeError": 22, "InputError": 21, "_FallbackError": 16,
                    "TypeError": 17}
 _DISTINCT_EXCEPTIONS = 75
-_MULTI_LINE_STRINGS = 22
+_MULTI_LINE_STRINGS = 23
 _ATTRIBUTE_CALLEES = 6
 
 
@@ -320,9 +321,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 506
-    assert len(_CENSUS) == 185
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 91
+    assert sum(_CENSUS.values()) == 507
+    assert len(_CENSUS) == 186
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 92
     assert max(_CENSUS.values()) == 29
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 64
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 195
@@ -362,7 +363,7 @@ def test_every_site_is_the_first_argument_of_a_raise_call():
             names[func.id] += 1
         if last > first:
             multi += 1
-    assert sum(names.values()) == 506
+    assert sum(names.values()) == 507
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(6)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

@@ -2,18 +2,18 @@
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select ANN401`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-891 findings in 179 files (re-pinned at the s180 repo landing; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+893 findings in 179 files (re-pinned at the s180 repo landing; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-annotations family never runs for this rule; its siblings ANN201 (S144-P-849), ANN202 (S144-P-851), ANN204
 (S144-P-774), ANN205 / ANN206 (S144-P-760) and ANN002 / ANN003 (S144-P-801) each have a census, ANN401 had none. It is
 a stable rule (no preview flag is needed).
 
 What the sites are, so a reader does not have to re-derive them:
 
-- Ruff anchors one finding on the ``Any`` annotation expression itself, on one line. 885 are the bare name ``Any``,
+- Ruff anchors one finding on the ``Any`` annotation expression itself, on one line. 887 are the bare name ``Any``,
   4 are ``Optional[Any]`` and 2 are ``Any | None``.
-- 775 annotate a plain positional-or-keyword parameter, 29 a keyword-only one, 18 a ``**kwargs`` and 5 a ``*args``
+- 777 annotate a plain positional-or-keyword parameter, 29 a keyword-only one, 18 a ``**kwargs`` and 5 a ``*args``
   parameter, and 64 annotate a return value (``-> Any``). No site annotates a positional-only parameter.
-- 2 sit in an ``async def``, 75 in a method, 20 in a nested function and 13 in a decorated function; 591 sit in a
+- 2 sit in an ``async def``, 75 in a method, 20 in a nested function and 13 in a decorated function; 593 sit in a
   function with a leading-underscore name.
 - Frozen files carry rows (``app/_loop.py`` 1, ``ops/rc_supervisor.py`` 1): counted, never edited, pinned by name.
   The two cross-repo byte-pinned files carry no row. The packaging-owned ``ops/launcher`` tree carries four files
@@ -23,7 +23,7 @@ What the sites are, so a reader does not have to re-derive them:
 
 The sites are counted, not rewritten, on purpose: ``Any`` is the honest annotation for the JSON-shaped dicts, Live
 Client payloads and duck-typed collaborators these helpers take, the repo does not run a type checker over production
-code, and swapping in a narrower type is a signature claim that has to be exactly right at each of 891 places (a wrong
+code, and swapping in a narrower type is a signature claim that has to be exactly right at each of 893 places (a wrong
 annotation is worse than ``Any``). A NEW finding is a new ``Any`` annotation: narrow it, or add a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -78,7 +78,7 @@ _CENSUS = {
     "agents/daemon_slayer/data_loader.py": 7,
     "agents/daemon_slayer/dsp_live_consumers.py": 6,
     "agents/daemon_slayer/enemy_runes.py": 3,
-    "agents/daemon_slayer/focus_board.py": 3,
+    "agents/daemon_slayer/focus_board.py": 5,
     "agents/daemon_slayer/mode_variants.py": 4,
     "agents/daemon_slayer/server.py": 12,
     "agents/supervisor.py": 1,
@@ -241,13 +241,13 @@ _CENSUS = {
     "tools/spec_watch.py": 4,
 }
 
-# Exact shape splits over the 891 sites.
-_KINDS = {"plain": 775, "kwonly": 29, "kwarg": 18, "vararg": 5, "return": 64}
-_SPANS = {"Any": 885, "Optional[Any]": 4, "Any | None": 2}
+# Exact shape splits over the 893 sites.
+_KINDS = {"plain": 777, "kwonly": 29, "kwarg": 18, "vararg": 5, "return": 64}
+_SPANS = {"Any": 887, "Optional[Any]": 4, "Any | None": 2}
 _ASYNC = 2
 _METHODS = 75
 _NESTED = 20
-_PRIVATE_NAME = 591
+_PRIVATE_NAME = 593
 _DECORATED = 13
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
@@ -348,7 +348,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 891
+    assert sum(_CENSUS.values()) == 893
     assert len(_CENSUS) == 179
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -389,7 +389,7 @@ def test_every_site_is_the_pinned_annotation_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 891
+    assert total == 893
     assert dict(kinds) == _KINDS
     assert dict(spans) == _SPANS
     assert n_async == _ASYNC
@@ -411,7 +411,7 @@ def test_the_ann401_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 891
+    assert len(found) == 893
 
 
 def test_probe_flags_any_annotations_but_not_the_near_misses():

@@ -347,10 +347,10 @@ _CENSUS = {
 
 # ruff's reported local count -> number of findings.
 _SIZES = {
-    26: 13, 17: 34, 20: 29, 16: 62, 47: 1, 27: 19, 19: 32, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 14, 114: 1,
-    110: 1, 57: 2, 34: 9, 53: 1, 18: 27, 37: 3, 29: 4, 25: 10, 41: 2, 33: 6, 52: 1, 55: 1, 43: 2, 58: 1, 21: 16,
-    30: 4, 35: 2, 49: 2, 24: 13, 54: 1, 23: 18, 38: 2, 32: 5, 36: 3, 39: 2, 44: 1, 51: 1, 48: 4, 95: 1, 42: 1, 45: 2,
-    64: 1, 73: 1,
+    26: 13, 17: 34, 20: 28, 16: 61, 47: 1, 27: 18, 19: 33, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 13, 114: 1,
+    110: 1, 57: 1, 34: 8, 18: 27, 37: 3, 29: 5, 25: 10, 41: 2, 33: 6, 52: 1, 55: 1, 43: 2, 58: 2, 21: 17, 30: 4,
+    35: 3, 49: 2, 24: 13, 54: 2, 23: 19, 38: 2, 32: 5, 36: 3, 39: 2, 44: 1, 51: 1, 48: 4, 95: 1, 42: 1, 45: 2, 64: 1,
+    73: 1,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -477,7 +477,7 @@ def test_every_finding_is_a_def_with_assigned_names_in_bound():
     assert dict(sizes) == _SIZES
     assert min(sizes) == 16
     assert max(sizes) == 128
-    assert sum(n for s, n in sizes.items() if s <= 17) == 96
+    assert sum(n for s, n in sizes.items() if s <= 17) == 95
     assert sum(n for s, n in sizes.items() if s >= 50) == 17
     assert mains == 42
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 8

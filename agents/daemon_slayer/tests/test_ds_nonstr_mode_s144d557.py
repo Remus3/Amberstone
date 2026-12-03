@@ -72,7 +72,7 @@ def _payload(result) -> dict:
 
 
 def _scorers(snap):
-    """name -> list of (label, fn(mode)) covering every entry point."""
+    """Name -> list of (label, fn(mode)) covering every entry point."""
     return {
         "hybrid": [
             (c, (lambda m, c=c: hybrid.rank_items_by_hybrid(

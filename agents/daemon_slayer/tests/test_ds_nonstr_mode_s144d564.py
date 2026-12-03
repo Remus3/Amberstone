@@ -52,7 +52,7 @@ def snap():
 
 
 def _results(snap):
-    """name -> list of (label, fn(mode)) over every result-returning seam."""
+    """Name -> list of (label, fn(mode)) over every result-returning seam."""
     return {
         "hybrid": [
             (f"{c}/{len(b)}", (lambda m, c=c, b=b: hybrid.compute_hybrid(

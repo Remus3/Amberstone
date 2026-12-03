@@ -5,16 +5,16 @@ over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` p
 ``ops/fleet_kit`` and the agent3 suite. The rule had no ratchet (the size family PLR0904 / PLR0911 / PLR0912 / PLR0913 /
 PLR0914 / PLR0915 / PLR0916 / PLR0917 / PLR1702 was pinned in S144-P-787 to S144-P-796).
 
-1430 findings in 418 files (re-pinned at the s180 repo landing). Each finding is one numeric literal that is an operand of a comparison and is not one of
+1429 findings in 417 files (re-pinned at the s180 repo landing). Each finding is one numeric literal that is an operand of a comparison and is not one of
 the values ruff allows (0, 1, -1, 0.0, 1.0; a str or bytes literal is never flagged, a literal inside a tuple on the
-right of ``in`` is not a comparison operand). By the AST: 1236 are a plain int, 180 a plain float and 14 a signed
-number (a unary minus over a literal); 1374 are the comparator and 56 the left operand (``2 < x``); 211 sit in a
+right of ``in`` is not a comparison operand). By the AST: 1235 are a plain int, 180 a plain float and 14 a signed
+number (a unary minus over a literal); 1373 are the comparator and 56 the left operand (``2 < x``); 211 sit in a
 chained comparison (``a <= x <= b``) and 286 in an equality-only comparison. 324 are in 130 ``tools/`` files, 28 in
 10 frozen or packaged-app files (``ops/launcher/``, ``ops/rc_dev_runtime.py``, ``ops/rc_supervisor.py``, ``app/``,
 ``lcu/lcu_client.py``, ``main.py`` and the frozen ``core/`` modules); the largest single file is
 ``game_reader/snapshot_normalizer.py`` at 58. The idiom is a threshold, a status code or a clamp bound written where
 it is read (``len(x) >= 2``, ``status == 200``, ``score > 0.5``); naming each one is a per-site readability choice
-and a rewrite of 1430 sites would touch frozen code and tuned scorer thresholds, so the sites are counted, not
+and a rewrite of 1429 sites would touch frozen code and tuned scorer thresholds, so the sites are counted, not
 rewritten.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -65,7 +65,6 @@ _CENSUS = {
     "agents/daemon_slayer/_ability_wiki_form_damage.py": 1,
     "agents/daemon_slayer/_item_ability_haste.py": 1,
     "agents/daemon_slayer/_item_caster_hp_proc.py": 2,
-    "agents/daemon_slayer/_passive_as_lock_overrides.py": 1,
     "agents/daemon_slayer/_passive_as_overrides.py": 1,
     "agents/daemon_slayer/_passive_damage_overrides.py": 1,
     "agents/daemon_slayer/_registries.py": 2,
@@ -542,8 +541,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1430
-    assert len(_CENSUS) == 418
+    assert sum(_CENSUS.values()) == 1429
+    assert len(_CENSUS) == 417
     assert max(_CENSUS.values()) == 58
     assert _CENSUS["game_reader/snapshot_normalizer.py"] == 58
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 324
@@ -576,8 +575,8 @@ def test_every_finding_matches_the_ast_and_split_holds():
             shape["chained"] += 1
         if all(isinstance(op, (ast.Eq, ast.NotEq)) for op in compare.ops):
             shape["equality"] += 1
-    assert dict(kinds) == {"int": 1236, "float": 180, "signed": 14}
-    assert dict(side) == {"comparator": 1374, "left": 56}
+    assert dict(kinds) == {"int": 1235, "float": 180, "signed": 14}
+    assert dict(side) == {"comparator": 1373, "left": 56}
     assert dict(shape) == {"chained": 211, "equality": 286}
 
 

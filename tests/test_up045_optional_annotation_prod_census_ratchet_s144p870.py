@@ -64,7 +64,7 @@ _CENSUS = {
     "agents/daemon_slayer/_rank_mage.py": 10,
     "agents/daemon_slayer/_registries.py": 6,
     "agents/daemon_slayer/_rune_hsp_amp.py": 1,
-    "agents/daemon_slayer/_rune_offense_grants.py": 11,
+    "agents/daemon_slayer/_rune_offense_grants.py": 12,
     "agents/daemon_slayer/_rune_resist_grants.py": 1,
     "agents/daemon_slayer/_rune_self_heal.py": 3,
     "agents/daemon_slayer/_rune_shield_grants.py": 1,
@@ -83,7 +83,7 @@ _CENSUS = {
     "agents/daemon_slayer/enemy_runes.py": 2,
     "agents/daemon_slayer/engine.py": 4,
     "agents/daemon_slayer/fight_report.py": 6,
-    "agents/daemon_slayer/focus_board.py": 3,
+    "agents/daemon_slayer/focus_board.py": 4,
     "agents/daemon_slayer/hps.py": 16,
     "agents/daemon_slayer/hybrid.py": 18,
     "agents/daemon_slayer/kit_axis_credit.py": 4,
@@ -357,7 +357,7 @@ _CENSUS = {
 _FROZEN_ROWS = {"core/game_snapshot.py", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py"}
 
 _DIR_TOTALS = {
-    "core": 1136, "tools": 676, "agents": 330, "ops": 292, "tft": 173, "dashboard": 99, "coaches": 43,
+    "core": 1136, "tools": 676, "agents": 332, "ops": 292, "tft": 173, "dashboard": 99, "coaches": 43,
     "lcu": 36, "coach_integration": 19, "lib": 7, "oss": 1,
 }
 
@@ -416,7 +416,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 2812
+    assert sum(_CENSUS.values()) == 2814
     assert len(_CENSUS) == 300
     totals: Counter = Counter()
     for rel, n in _CENSUS.items():

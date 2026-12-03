@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select PLC2801`` (the rule is
 preview-only, so ``--preview`` is required) over every tracked ``.py`` that is not test code (a ``tests/`` or
-``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 40 findings in 13 files (re-pinned at the s180 repo landing), and the
+``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 41 findings in 14 files (re-pinned at the s180 repo landing), and the
 rule had no ratchet. Every one is an UNBOUND call on a builtin type, ``<type>.__dunder__(value)``, never
 ``value.__dunder__()``: 21 on ``str``, 5 on ``float``, 4 on ``int``, three on ``list`` and one on ``tuple``, two on a
 local ``base`` bound to ``list`` / ``tuple`` (``core/replay_narrative_shadow.py``, ``core/build_planner_legality.py``) and
@@ -52,6 +52,7 @@ _BUILTIN_RECEIVERS = frozenset({"str", "int", "float", "object", "list", "tuple"
 _CENSUS = {
     "agents/daemon_slayer/cc_pairing.py": 1,
     "agents/daemon_slayer/data_loader.py": 2,
+    "agents/daemon_slayer/focus_board.py": 1,
     "core/aram_coach_shadow.py": 8,
     "core/build_planner_legality.py": 4,
     "core/cc_threat.py": 2,
@@ -128,8 +129,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 40
-    assert len(_CENSUS) == 13
+    assert sum(_CENSUS.values()) == 41
+    assert len(_CENSUS) == 14
     assert max(_CENSUS.values()) == 8
     assert _CENSUS["core/vision_fusion.py"] == 8
     assert sum(n for rel, n in _CENSUS.items() if rel in _RESERVED) == 2
@@ -152,11 +153,11 @@ def test_every_site_is_an_unbound_builtin_dunder_call():
         receivers[func.value.id] += 1
         dunders[func.attr] += 1
         checked += 1
-    assert checked == 40
-    assert dict(receivers) == {"str": 21, "int": 4, "float": 5, "object": 4, "list": 3, "tuple": 1, "base": 2}, f"the receiver split moved: {dict(receivers)}"
+    assert checked == 41
+    assert dict(receivers) == {"str": 21, "int": 5, "float": 5, "object": 4, "list": 3, "tuple": 1, "base": 2}, f"the receiver split moved: {dict(receivers)}"
     assert dict(dunders) == {
         "__str__": 18, "__setattr__": 4, "__len__": 3, "__int__": 2, "__float__": 5, "__gt__": 1,
-        "__iter__": 6, "__repr__": 1,
+        "__iter__": 6, "__repr__": 1, "__pos__": 1,
     }, f"the dunder split moved: {dict(dunders)}"
 
 

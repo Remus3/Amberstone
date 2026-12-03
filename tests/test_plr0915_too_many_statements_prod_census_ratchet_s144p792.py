@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select PLR0915`` over every tracked ``.py`` that
 is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-278 findings in 213 files (re-pinned at the s180 repo landing), and the rule had no ratchet (its siblings PLR0911 returns, PLR0913 and PLR0917
+277 findings in 212 files (re-pinned at the s180 repo landing), and the rule had no ratchet (its siblings PLR0911 returns, PLR0913 and PLR0917
 parameters were pinned in S144-P-790, S144-P-788 and S144-P-787). Every finding is a ``def`` whose body ruff counts
 at more than 50 statements (the default ``max-statements``). The shapes, read from the AST:
 
@@ -10,14 +10,14 @@ at more than 50 statements (the default ``max-statements``). The shapes, read fr
   ``except`` clauses add to it, a nested ``def`` counts with its body), and it does not reduce to a plain count of
   ``ast.stmt`` nodes. The test therefore pins ruff's number per finding from its own message (the size histogram)
   and cross-checks it against the AST with a loose bound: the function holds between 0.75 and 1.5 times that many
-  ``ast.stmt`` nodes, measured at 0.84 to 1.34 times over all 278.
-- 241 are module-level functions, 35 are methods of a class and 2 are ``async`` methods; no module-level
+  ``ast.stmt`` nodes, measured at 0.84 to 1.34 times over all 277.
+- 240 are module-level functions, 35 are methods of a class and 2 are ``async`` methods; no module-level
   ``async def`` is flagged.
-- 51 to 729 statements; 101 sites sit between 51 and 59, the largest function holds 729
+- 51 to 729 statements; 99 sites sit between 51 and 59, the largest function holds 729
   (``_build_threatrange_registry`` in ``agents/daemon_slayer/threatrange.py``) and 13 hold 200 or more (seven are
   Daemon Slayer ``_build_*_registry`` table builders, the others ``compute_dps`` / ``compute_burst_damage`` /
   ``compute_ehp``, a ``main``, ``run_once`` and the ``execute_command`` dispatcher).
-- 45 of the 278 are a function named ``main``.
+- 45 of the 277 are a function named ``main``.
 - 12 findings are in frozen or packaged-app modules (``ops/launcher/``, ``ops/rc_dev_runtime.py``,
   ``ops/rc_supervisor.py``, ``main.py``, ``core/log_setup.py`` and the frozen ``app/`` modules), so a tree-wide pass
   would reach them; the sites are counted, not rewritten.
@@ -91,7 +91,6 @@ _CENSUS = {
     "agents/daemon_slayer/onhit_dps.py": 1,
     "agents/daemon_slayer/rank.py": 1,
     "agents/daemon_slayer/scaling.py": 1,
-    "agents/daemon_slayer/self_shred.py": 1,
     "agents/daemon_slayer/server.py": 4,
     "agents/daemon_slayer/sustain.py": 1,
     "agents/daemon_slayer/threatrange.py": 1,
@@ -278,12 +277,12 @@ _CENSUS = {
 
 # number of statements (ruff's own count) -> number of findings.
 _SIZES = {
-    51: 15, 52: 14, 53: 15, 54: 9, 55: 12, 56: 9, 57: 8, 58: 11, 59: 8, 60: 6, 61: 7, 62: 7, 63: 9, 64: 7, 65: 6,
-    66: 3, 67: 3, 68: 6, 69: 6, 70: 7, 71: 3, 72: 1, 73: 6, 74: 1, 75: 2, 76: 3, 77: 3, 78: 3, 79: 2, 80: 1, 81: 3,
+    51: 15, 52: 13, 53: 15, 54: 9, 55: 12, 56: 9, 57: 8, 58: 11, 59: 7, 60: 7, 61: 7, 62: 7, 63: 9, 64: 7, 65: 6,
+    66: 2, 67: 4, 68: 6, 69: 6, 70: 6, 71: 4, 72: 1, 73: 6, 74: 1, 75: 2, 76: 3, 77: 3, 78: 3, 79: 2, 80: 1, 81: 3,
     82: 3, 83: 3, 85: 1, 87: 6, 88: 2, 89: 2, 92: 1, 93: 2, 94: 2, 95: 4, 96: 1, 97: 3, 98: 1, 99: 3, 100: 3, 102: 3,
-    103: 2, 107: 3, 110: 2, 111: 1, 116: 2, 123: 1, 126: 1, 127: 1, 129: 1, 132: 2, 134: 1, 135: 2, 138: 1, 139: 1,
-    144: 1, 155: 1, 162: 1, 170: 1, 185: 1, 190: 1, 193: 1, 196: 1, 209: 1, 231: 1, 258: 1, 262: 1, 275: 1, 287: 1,
-    289: 1, 294: 1, 319: 1, 342: 1, 347: 1, 380: 1, 729: 1,
+    103: 2, 107: 3, 110: 2, 111: 1, 116: 2, 123: 1, 126: 1, 127: 1, 129: 1, 132: 2, 135: 3, 139: 1, 144: 1, 155: 1,
+    162: 1, 170: 1, 185: 1, 190: 1, 193: 1, 196: 1, 209: 1, 231: 1, 258: 1, 262: 1, 275: 1, 287: 1, 289: 1, 294: 1,
+    319: 1, 342: 1, 347: 1, 380: 1, 729: 1, 131: 1,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -356,9 +355,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 278
-    assert len(_CENSUS) == 213
-    assert sum(_SIZES.values()) == 278
+    assert sum(_CENSUS.values()) == 277
+    assert len(_CENSUS) == 212
+    assert sum(_SIZES.values()) == 277
 
 
 def test_every_finding_is_a_long_def_and_shape_split_holds():
@@ -383,11 +382,11 @@ def test_every_finding_is_a_long_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 241, "method": 35, "async method": 2}
+    assert kinds == {"function": 240, "method": 35, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 278
+    assert len(positions) == 277
     assert mains == 45
-    assert sum(1 for n in sizes.elements() if n < 60) == 101
+    assert sum(1 for n in sizes.elements() if n < 60) == 99
     assert sum(1 for n in sizes.elements() if n >= 200) == 13
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 12
 

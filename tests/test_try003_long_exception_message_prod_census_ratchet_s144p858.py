@@ -92,7 +92,7 @@ _CENSUS = {
     "agents/daemon_slayer/dps_sweep.py": 1,
     "agents/daemon_slayer/ehp.py": 10,
     "agents/daemon_slayer/fight_report.py": 1,
-    "agents/daemon_slayer/hps.py": 9,
+    "agents/daemon_slayer/hps.py": 10,
     "agents/daemon_slayer/hybrid.py": 3,
     "agents/daemon_slayer/mode_variants.py": 1,
     "agents/daemon_slayer/onhit_dps.py": 2,
@@ -410,13 +410,13 @@ _LAUNCHER_ROWS = {
     "ops/launcher/updater.py": 102,
 }
 
-_TOP_EXCEPTIONS = {"ValueError": 605, "SystemExit": 84, "RuntimeError": 79, "TypeError": 55, "InputError": 45,
+_TOP_EXCEPTIONS = {"ValueError": 606, "SystemExit": 84, "RuntimeError": 79, "TypeError": 55, "InputError": 45,
                    "ParseError": 36, "Refused": 35, "ConfigError": 30}
 _DISTINCT_EXCEPTIONS = 123
-_MULTI_LINE_CALLS = 403
+_MULTI_LINE_CALLS = 404
 _ATTRIBUTE_CALLEES = 22
 _FSTRING_FIRST_ARG = 1163
-_LITERAL_FIRST_ARG = 469
+_LITERAL_FIRST_ARG = 470
 _TWO_ARG_CALLS = 1
 
 
@@ -487,7 +487,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1632
+    assert sum(_CENSUS.values()) == 1633
     assert len(_CENSUS) == 326
     assert sum(1 for n in _CENSUS.values() if n == 1) == 102
     assert max(_CENSUS.values()) == 102
@@ -497,7 +497,7 @@ def test_census_totals():
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 360
     assert sum(1 for rel in _CENSUS if rel.startswith("ops/")) == 38
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 282
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/")) == 201
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/")) == 202
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("lib/")) == 76
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tft/")) == 68
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
@@ -549,7 +549,7 @@ def test_every_site_is_a_whole_raise_call():
             assert len(call.args) == 1, f"{rel}:{first}: {len(call.args)} positional arguments"
         if last > first:
             multi += 1
-    assert sum(names.values()) == 1632
+    assert sum(names.values()) == 1633
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(8)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

@@ -72,7 +72,6 @@ _CENSUS = {
     "agents/agent4_coach_mentor/ui_applier.py": 1,
     "agents/daemon_slayer/_passive_mitigation_overrides.py": 1,
     "agents/daemon_slayer/_rank_mage.py": 1,
-    "agents/daemon_slayer/_rune_flat_mitigation.py": 1,
     "agents/daemon_slayer/_rune_offense_grants.py": 1,
     "agents/daemon_slayer/abilities.py": 1,
     "agents/daemon_slayer/ability_dps.py": 2,
@@ -92,6 +91,7 @@ _CENSUS = {
     "agents/daemon_slayer/onhit_dps.py": 1,
     "agents/daemon_slayer/rank.py": 3,
     "agents/daemon_slayer/self_shred.py": 2,
+    "agents/daemon_slayer/spike_markers.py": 1,
     "agents/supervisor.py": 2,
     "app/_game_lifecycle.py": 5,
     "coach_integration/_coach.py": 3,
@@ -359,8 +359,8 @@ _CENSUS = {
 
 # number of branches (ruff's own count) -> number of findings.
 _SIZES = {
-    13: 80, 14: 66, 15: 53, 16: 40, 17: 35, 18: 18, 19: 24, 20: 17, 21: 11, 22: 15, 23: 9, 24: 10, 25: 6, 26: 5,
-    27: 5, 28: 5, 29: 3, 30: 5, 31: 3, 32: 2, 33: 1, 34: 2, 36: 3, 37: 2, 38: 2, 39: 1, 40: 2, 42: 1, 44: 1, 49: 2,
+    13: 81, 14: 65, 15: 53, 16: 40, 17: 36, 18: 18, 19: 24, 20: 16, 21: 11, 22: 15, 23: 9, 24: 11, 25: 6, 26: 5,
+    27: 4, 28: 5, 29: 3, 30: 5, 31: 3, 32: 2, 33: 1, 34: 2, 36: 3, 37: 2, 38: 2, 39: 1, 40: 2, 42: 1, 44: 1, 49: 2,
     50: 1, 51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }
 

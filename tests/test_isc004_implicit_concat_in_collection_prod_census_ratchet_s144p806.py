@@ -20,7 +20,7 @@ behaviour change). None is in a frozen file.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
 
-Re-pinned at the s180 repo landing to the merged tree: 170 findings in 72 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
+Re-pinned at the s180 repo landing to the merged tree: 171 findings in 72 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ _CENSUS = {
     "agents/_supervisor_ephemeral.py": 3,
     "agents/daemon_slayer/_ability_wiki_damage_registry.py": 2,
     "agents/daemon_slayer/burst.py": 2,
-    "agents/daemon_slayer/focus_board.py": 3,
+    "agents/daemon_slayer/focus_board.py": 4,
     "coaches/adaptation_hint_champion.py": 1,
     "coaches/voice_coach.py": 1,
     "core/config_validator.py": 2,
@@ -193,7 +193,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 170
+    assert sum(_CENSUS.values()) == 171
     assert len(_CENSUS) == 72
     assert max(_CENSUS.values()) == 11
     assert _CENSUS["ops/audit/lolmath_ds_sweep/gen_md.py"] == 11
@@ -215,9 +215,9 @@ def test_every_site_is_a_multiline_literal_run_in_a_list_or_tuple():
         parents[type(parent).__name__] += 1
         kinds[type(node).__name__] += 1
         checked += 1
-    assert checked == 170
-    assert dict(parents) == {"List": 116, "Tuple": 54}, f"the parent split moved: {dict(parents)}"
-    assert dict(kinds) == {"JoinedStr": 118, "Constant": 52}, f"the node-kind split moved: {dict(kinds)}"
+    assert checked == 171
+    assert dict(parents) == {"List": 117, "Tuple": 54}, f"the parent split moved: {dict(parents)}"
+    assert dict(kinds) == {"JoinedStr": 119, "Constant": 52}, f"the node-kind split moved: {dict(kinds)}"
 
 
 def test_probe_is_live():

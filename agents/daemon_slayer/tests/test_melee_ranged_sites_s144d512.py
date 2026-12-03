@@ -410,7 +410,7 @@ def _text(node) -> str:
 
 
 def _literal_names(tree) -> dict:
-    """name -> every numeric literal it is bound to anywhere in ``tree``,
+    """Name -> every numeric literal it is bound to anywhere in ``tree``,
     through name-to-name aliases (S144-D-520), tuple slots (S144-D-526a) and
     negated aliases (``NEG = -CUT``, S144-D-526b). Split aliases are
     excluded: ``test_aliases_are_the_leaf_constant`` owns them."""
@@ -433,7 +433,7 @@ def _literal_names(tree) -> dict:
 
 
 def _bound_split_aliases(tree) -> dict:
-    """name -> every sign (+1 / -1) under which it is bound to a split alias
+    """Name -> every sign (+1 / -1) under which it is bound to a split alias
     anywhere in ``tree`` (S144-D-529b): ``C = MELEE_RANGE_CEILING`` binds +1,
     ``NEG = -MELEE_RANGE_CEILING`` binds -1, through tuple slots and
     name-to-name hops. The split aliases themselves are excluded:

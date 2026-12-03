@@ -38,6 +38,7 @@ from pathlib import Path
 
 from agents.daemon_slayer import antitank
 from agents.daemon_slayer.antitank import _ANTITANK_REGISTRY
+import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _PATCH_ROOT = _REPO_ROOT / "data" / "daemon_slayer"
@@ -326,7 +327,7 @@ class TestHardeningSelfChecksS144D460(unittest.TestCase):
         )
 
     def test_unresolved_name_fails_instead_of_vanishing(self) -> None:
-        with self.assertRaisesRegex(AssertionError, "Notachamp"):
+        with pytest.raises(AssertionError, match="Notachamp"):
             _tokens("Vayne W and Notachamp Q")
 
     def test_endpoint_accepts_trailing_zero_decimals(self) -> None:
@@ -343,14 +344,14 @@ class TestHardeningSelfChecksS144D460(unittest.TestCase):
                 self.assertNotRegex(text, _ramp_pattern(4, 6, "maximum health"))
 
     def test_missing_comment_header_is_an_assertion(self) -> None:
-        with self.assertRaisesRegex(AssertionError, "not found"):
+        with pytest.raises(AssertionError, match="not found"):
             _kind_weight_sections(_SRC.replace("# Anti-tank-kind -> weight.", "# renamed"))
 
     def test_missing_kind_sections_is_an_assertion(self) -> None:
         start = _SRC.index("# Anti-tank-kind -> weight.")
         end = _SRC.index("_ANTITANK_KIND_WEIGHT: dict")
         planted = _SRC[:start] + "# Anti-tank-kind -> weight.\n" + _SRC[end:]
-        with self.assertRaisesRegex(AssertionError, "kind sections"):
+        with pytest.raises(AssertionError, match="kind sections"):
             _kind_weight_sections(planted)
 
 

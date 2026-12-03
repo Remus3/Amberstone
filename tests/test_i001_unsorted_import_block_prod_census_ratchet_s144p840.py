@@ -3,10 +3,10 @@
 ruff.toml selects the isort family (``I``) and then ignores ``I001`` with the reason "defer to a dedicated cleanup
 pass", so no ruff run watches import order and no test named the rule. Measured 2026-11-12 with
 ``ruff --isolated --target-version py39 --select I001`` over every tracked ``.py`` that is not test code (a ``tests/``
-or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 280 findings in 186 files (re-pinned at the s180 repo landing), 2533 source
+or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 280 findings in 186 files (re-pinned at the s180 repo landing), 2535 source
 rows. It is a STABLE rule (no ``--preview`` needed). 178 findings start at column 0 (a module import block) and 102 are
-indented (the lazy-import idiom inside a function, or a ``try:`` import guard). Every span holds import statements, 1399
-of them (948 ``from`` imports, 451 ``import`` lines) plus 12 flag assignments and one call that a ``try:`` /
+indented (the lazy-import idiom inside a function, or a ``try:`` import guard). Every span holds import statements, 1401
+of them (949 ``from`` imports, 452 ``import`` lines) plus 12 flag assignments and one call that a ``try:`` /
 ``except ImportError`` guard keeps next to its imports (app/__init__.py, app/_game_lifecycle.py,
 coach_integration/_coach.py, performance_tracker.py). Seven of the files are frozen (app/__init__.py 8,
 app/_game_lifecycle.py 6, main.py 4, core/moon_proxy.py 3, lcu/lcu_client.py 2, core/log_setup.py 1,
@@ -245,8 +245,8 @@ _FROZEN_ROWS = {
 }
 
 # Class of every top-level statement inside a finding's span.
-_STATEMENTS = {"ImportFrom": 948, "Import": 451, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2533
+_STATEMENTS = {"ImportFrom": 949, "Import": 452, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2535
 _MODULE_LEVEL = 178
 _NESTED = 102
 

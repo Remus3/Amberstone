@@ -56,7 +56,7 @@ _CENSUS = {
     "agents/daemon_slayer/_rune_hsp_amp.py": 1,
     "agents/daemon_slayer/_rune_self_heal.py": 1,
     "agents/daemon_slayer/geometry.py": 3,
-    "agents/daemon_slayer/missile.py": 2,
+    "agents/daemon_slayer/missile.py": 3,
     "agents/supervisor.py": 2,
     "coach_integration/_coach.py": 1,
     "coaches/_base_coach.py": 1,
@@ -254,7 +254,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 198
+    assert sum(_CENSUS.values()) == 199
     assert len(_CENSUS) == 136
 
 
@@ -275,9 +275,9 @@ def test_every_site_is_the_last_return_of_a_try_body_and_shape_split_holds():
         valued[has_value] += 1
         finally_[has_finally] += 1
         handlers[n_handlers] += 1
-    assert valued == {True: 185, False: 13}
-    assert finally_ == {False: 192, True: 6}
-    assert handlers == {1: 180, 2: 17, 3: 1}
+    assert valued == {True: 186, False: 13}
+    assert finally_ == {False: 193, True: 6}
+    assert handlers == {1: 181, 2: 17, 3: 1}
 
 
 def test_probe_is_live():

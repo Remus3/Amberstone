@@ -62,7 +62,7 @@ _QUOTE_LABEL = re.compile(r"\b([QWER]{2})\b")
 
 
 def combo_labels(kit: Mapping[str, Any]) -> dict[str, str]:
-    """label (upper case) -> form name (lower case), from the kit text."""
+    """Label (upper case) -> form name (lower case), from the kit text."""
     out: dict[str, str] = {}
     for forms in kit.values():
         for form in forms if isinstance(forms, list) else []:

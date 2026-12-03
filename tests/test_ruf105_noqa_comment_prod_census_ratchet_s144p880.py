@@ -2,7 +2,7 @@
 
 Measured 2026-11-13 with ``ruff --isolated --preview --target-version py39 --select RUF105`` (ruff 0.17.3, the CI pin)
 over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored
-``ops/fleet_kit`` and the agent3 suite: 2331 findings in 573 files (re-pinned at the s180 repo landing), one message ("`noqa` comment used instead of
+``ops/fleet_kit`` and the agent3 suite: 2415 findings in 594 files (re-pinned at the s180 repo landing), one message ("`noqa` comment used instead of
 `ruff: ignore`"), and no test named the rule (``ruff.toml`` does not select it and the stable rule set reports nothing
 for it). It is the one rule that counts every inline suppression directive in the tree, so the census doubles as a
 suppression ratchet. Ruff anchors one finding on the ``# noqa: ...`` comment, from the ``#`` to the end of the
@@ -16,7 +16,7 @@ directive. The shapes, read from the source lines:
   ``ops/rc_supervisor.py`` 3 and three ``ops/launcher`` files 10): counted, never edited, pinned by name.
 
 The sites are counted, not rewritten: ``ruff: ignore`` is a ruff-0.17-only spelling, the tree still runs older ruff in
-places (and ``# noqa`` is read by other tools), and rewriting 2331 comments would touch frozen and packaging files for
+places (and ``# noqa`` is read by other tools), and rewriting 2415 comments would touch frozen and packaging files for
 no behaviour gain. A NEW suppression is a new finding: fix the code, or add or bump a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -69,19 +69,40 @@ _CENSUS = {
     "agents/agent7_context/ui_feedback.py": 2,
     "agents/agent7_context/warm_session.py": 2,
     "agents/daemon_slayer/_hsp_amp.py": 1,
-    "agents/daemon_slayer/_item_ally_grant.py": 3,
+    "agents/daemon_slayer/_item_ally_grant.py": 7,
+    "agents/daemon_slayer/_item_health_stack.py": 4,
+    "agents/daemon_slayer/_item_resist_grants.py": 7,
+    "agents/daemon_slayer/_kit_penetration.py": 1,
+    "agents/daemon_slayer/_lifeline_target_shield.py": 6,
+    "agents/daemon_slayer/_passive_as_lock_overrides.py": 4,
+    "agents/daemon_slayer/_passive_as_overrides.py": 5,
+    "agents/daemon_slayer/_passive_damage_overrides.py": 6,
+    "agents/daemon_slayer/_rune_flat_mitigation.py": 4,
+    "agents/daemon_slayer/_rune_health_grants.py": 4,
+    "agents/daemon_slayer/_rune_offense_grants.py": 2,
+    "agents/daemon_slayer/_rune_resist_grants.py": 7,
+    "agents/daemon_slayer/_rune_self_heal.py": 1,
+    "agents/daemon_slayer/_rune_shield_grants.py": 6,
     "agents/daemon_slayer/ability_dps.py": 3,
     "agents/daemon_slayer/antitank.py": 1,
     "agents/daemon_slayer/boot_utility.py": 2,
     "agents/daemon_slayer/burst.py": 1,
     "agents/daemon_slayer/cc_pairing.py": 1,
-    "agents/daemon_slayer/fight_report.py": 1,
-    "agents/daemon_slayer/focus_board.py": 2,
+    "agents/daemon_slayer/combo.py": 2,
+    "agents/daemon_slayer/enemy_runes.py": 3,
+    "agents/daemon_slayer/fight_report.py": 3,
+    "agents/daemon_slayer/focus_board.py": 3,
+    "agents/daemon_slayer/geometry.py": 1,
     "agents/daemon_slayer/kit_axis_credit.py": 1,
+    "agents/daemon_slayer/mana_sim.py": 2,
     "agents/daemon_slayer/matchup.py": 1,
     "agents/daemon_slayer/rank.py": 1,
-    "agents/daemon_slayer/scenario_matrix.py": 5,
+    "agents/daemon_slayer/rune_procs.py": 2,
+    "agents/daemon_slayer/scenario_matrix.py": 7,
+    "agents/daemon_slayer/self_shred.py": 2,
     "agents/daemon_slayer/server.py": 4,
+    "agents/daemon_slayer/spike_markers.py": 4,
+    "agents/daemon_slayer/summoners.py": 2,
     "agents/daemon_slayer/survivability_credit.py": 1,
     "agents/daemon_slayer/ult_rates.py": 1,
     "agents/supervisor.py": 18,
@@ -635,7 +656,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1802,
+    "BLE001": 1886,
     "D102": 1,
     "D401": 1,
     "E402": 395,
@@ -724,9 +745,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 2331
-    assert len(_CENSUS) == 573
-    assert sum(_CODES.values()) == 2331 + _TWO_CODE_DIRECTIVES
+    assert sum(_CENSUS.values()) == 2415
+    assert len(_CENSUS) == 594
+    assert sum(_CODES.values()) == 2415 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

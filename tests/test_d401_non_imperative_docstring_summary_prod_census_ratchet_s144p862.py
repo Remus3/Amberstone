@@ -2,7 +2,7 @@
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select D401`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-1969 findings in 628 files (re-pinned at the s180 repo landing) (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so no
+1972 findings in 629 files (re-pinned at the s180 repo landing) (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so no
 pydocstyle rule runs for D401; its siblings D101 (S144-P-785), D102 (S144-P-860), D103 (S144-P-856), D107
 (S144-P-804), D205 (S144-P-861), D212 (S144-P-842) and D400 / D415 (S144-P-664) each have a census or a ratchet,
 D401 had none. It is a stable rule on the pinned ruff (``--preview`` reports the same total). Every finding carries
@@ -10,12 +10,12 @@ the one message ``First line of docstring should be in imperative mood: "<summar
 
 What the sites are, so a reader does not have to re-derive them:
 
-- Ruff anchors one finding on the whole docstring literal of a FUNCTION: all 1969 span exactly the first statement
+- Ruff anchors one finding on the whole docstring literal of a FUNCTION: all 1972 span exactly the first statement
   of a def body (the AST ``Constant`` node, row and column of both ends). The rule never reads a module or a class.
-- By owner: 1968 function docstrings and 1 async function docstring. 1886 sit on a module-level def, 73 on a
+- By owner: 1971 function docstrings and 1 async function docstring. 1889 sit on a module-level def, 73 on a
   method (a def directly in a class body) and 10 on a nested def; 16 defs are decorated.
-- By shape: 1201 literals span more than one line, 6 open the literal on its own line, 10 are raw-prefixed.
-- By top-level directory: core 607, tools 530, dashboard 215, tft 155, ops 176, agents 108, coaches 50, lcu 24,
+- By shape: 1204 literals span more than one line, 6 open the literal on its own line, 10 are raw-prefixed.
+- By top-level directory: core 607, tools 530, dashboard 215, tft 155, ops 176, agents 111, coaches 50, lcu 24,
   scripts 41, lib 21, vision_server 15, repo root 12, mc 5, coach_integration 4, docs 2, modules 2, app 1, oss 1.
 - Four frozen files carry 7 rows (``app/_game_lifecycle.py`` 1, ``core/game_snapshot.py`` 2, ``lcu/lcu_client.py`` 1,
   ``ops/rc_supervisor.py`` 3): counted, never edited. One cross-repo byte-pinned file carries 2 rows
@@ -24,7 +24,7 @@ What the sites are, so a reader does not have to re-derive them:
 
 The sites are counted, not rewritten, on purpose: the rule is a grammar heuristic on the first word, and many of
 these summaries are noun phrases that name a return value ("The model at path if it can drive predictions, else
-None.") which read correctly and would read worse as a forced verb; a mass edit of 1969 summaries across 628 files,
+None.") which read correctly and would read worse as a forced verb; a mass edit of 1972 summaries across 629 files,
 some frozen or byte-pinned, is churn that changes no behaviour. A NEW finding is a new docstring whose summary opens
 with a non-imperative word: reword it, or add a row here on purpose.
 
@@ -83,13 +83,14 @@ _CENSUS = {
     "agents/daemon_slayer/_ability_wiki_damage_registry.py": 2,
     "agents/daemon_slayer/_burst_off_axis.py": 2,
     "agents/daemon_slayer/_item_omnivamp.py": 1,
-    "agents/daemon_slayer/_item_resist_grants.py": 1,
+    "agents/daemon_slayer/_item_resist_grants.py": 2,
     "agents/daemon_slayer/_item_revive.py": 1,
     "agents/daemon_slayer/_item_survival_window.py": 1,
     "agents/daemon_slayer/_item_tenacity.py": 1,
     "agents/daemon_slayer/_melee_ranged.py": 1,
+    "agents/daemon_slayer/_passive_as_overrides.py": 1,
     "agents/daemon_slayer/_rune_offense_grants.py": 1,
-    "agents/daemon_slayer/_rune_resist_grants.py": 1,
+    "agents/daemon_slayer/_rune_resist_grants.py": 2,
     "agents/daemon_slayer/abilities.py": 7,
     "agents/daemon_slayer/ability_dps.py": 1,
     "agents/daemon_slayer/ability_hps.py": 2,
@@ -691,14 +692,14 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1969
-_FILES = 628
+_TOTAL = 1972
+_FILES = 629
 _TOP_DIRS = {
-    "core": 607, "tools": 530, "dashboard": 215, "ops": 176, "tft": 155, "agents": 108, "coaches": 50, "scripts": 41, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 607, "tools": 530, "dashboard": 215, "ops": 176, "tft": 155, "agents": 111, "coaches": 50, "scripts": 41, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1969, "function": 1968, "async_function": 1, "module_level": 1886,
-    "in_class": 73, "nested": 10, "decorated": 16, "multiline": 1201, "opens_on_own_line": 6, "raw_prefix": 10,
+    "docstring_node": 1972, "function": 1971, "async_function": 1, "module_level": 1889,
+    "in_class": 73, "nested": 10, "decorated": 16, "multiline": 1204, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.

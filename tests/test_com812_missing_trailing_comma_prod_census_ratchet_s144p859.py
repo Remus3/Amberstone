@@ -2,18 +2,18 @@
 
 ruff.toml selects only E, F, I, UP, B and BLE, so the flake8-commas rule COM812 never runs and no test named it.
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select COM812`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 1460
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 1462
 findings in 371 files (re-pinned at the s180 repo landing). It is a STABLE rule.
 
 What the sites are, so a reader does not have to re-derive them:
 
 - Ruff anchors one ZERO-WIDTH finding on the character just after the last element of a multi-line bracketed list,
-  on the same row as that element (all 1460 are single-row and zero-width). The ``_container_kinds`` helper re-reads
+  on the same row as that element (all 1462 are single-row and zero-width). The ``_container_kinds`` helper re-reads
   each position against the AST: the position is the end of the last argument or keyword value of a ``Call``, the last
   parameter or default of a def, the last element of a ``List`` / ``Tuple`` / ``Dict``, or the subscript slice.
   Exactly one site is a parenthesised value, whose element ends before the closing ``)``
   (``tools/strip_u2500.py``).
-- By top-level directory: agents 593, tools 415, core 197, ops 76, coaches 48, docs 28, dashboard 25, scripts 21,
+- By top-level directory: agents 595, tools 415, core 197, ops 76, coaches 48, docs 28, dashboard 25, scripts 21,
   lib 17, lcu 14, tft 10, game_reader 7, app 2, modes 2, vision_server 2, coach_integration 1, modules 1, repo root 1.
 - Seven frozen files carry rows (``ops/rc_supervisor.py`` 9, ``ops/rc_dev_runtime.py`` 6, ``core/log_setup.py`` 2,
   ``app/_game_lifecycle.py`` 1, ``app/_loop.py`` 1, ``core/moon_proxy.py`` 1, ``lcu/lcu_client.py`` 1). Neither
@@ -122,8 +122,8 @@ _CENSUS = {
     "agents/daemon_slayer/enemy_runes.py": 2,
     "agents/daemon_slayer/engine.py": 2,
     "agents/daemon_slayer/extendedduel.py": 2,
-    "agents/daemon_slayer/focus_board.py": 7,
-    "agents/daemon_slayer/hps.py": 31,
+    "agents/daemon_slayer/focus_board.py": 8,
+    "agents/daemon_slayer/hps.py": 32,
     "agents/daemon_slayer/hybrid.py": 22,
     "agents/daemon_slayer/kit_conversion.py": 3,
     "agents/daemon_slayer/mana_sim.py": 6,
@@ -449,16 +449,16 @@ _FROZEN = {
 _PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 
 _DIRECTORY_FINDINGS = {
-    "agents": 593, "tools": 415, "core": 197, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 25, "scripts": 21,
+    "agents": 595, "tools": 415, "core": 197, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 25, "scripts": 21,
     "lib": 17, "lcu": 14, "tft": 10, "game_reader": 7, "app": 2, "modes": 2, "vision_server": 2,
     "coach_integration": 1, "modules": 1, "<root>": 1,
 }
 
 # container kinds a finding position matches (sorted tuple of AST node names) -> count.
 _KIND_SPLIT = {
-    ("Call",): 1267,
+    ("Call",): 1268,
     ("FunctionDef",): 138,
-    ("List",): 35,
+    ("List",): 36,
     ("Dict",): 10,
     ("Tuple",): 8,
     ("Subscript", "Tuple"): 2,
@@ -568,7 +568,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1460
+    assert sum(_CENSUS.values()) == 1462
     assert len(_CENSUS) == 371
     assert sum(1 for n in _CENSUS.values() if n == 1) == 142
     assert max(_CENSUS.values()) == 76

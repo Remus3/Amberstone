@@ -61,13 +61,13 @@ def snap():
 class TestHpsTargetsOverride:
     @pytest.mark.parametrize("value", ALL_BIG, ids=["big", "frac", "-big", "-frac"])
     def test_past_range_raises_value_error(self, value):
-        with pytest.raises(ValueError) as exc:
+        with pytest.raises(ValueError, match="must be finite") as exc:
             hps._normalized_targets_override(value)
         # The message never echoes the 401 digits.
         assert len(str(exc.value)) < 200
 
     def test_inf_still_value_error(self):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="must be finite"):
             hps._normalized_targets_override(INF)
 
     @pytest.mark.parametrize("value", [0, 3, 2.5, 1e308])

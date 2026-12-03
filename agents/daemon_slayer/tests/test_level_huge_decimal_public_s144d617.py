@@ -49,7 +49,7 @@ HUGE = [("1e10000000", 18), ("-1e10000000", 1), ("1e5000", 18),
         ("-7e5000", 1)]
 
 
-@pytest.mark.parametrize("text,want", HUGE)
+@pytest.mark.parametrize(("text", "want"), HUGE)
 @pytest.mark.parametrize("which", ["self_shred", "fight_report"])
 def test_huge_decimal_level_reads_its_inf_promptly(which, text, want):
     try:
@@ -72,7 +72,7 @@ def snap():
     return DataSnapshot.load()
 
 
-@pytest.mark.parametrize("text,ref", [("1e5000", 18), ("-1e5000", 1)])
+@pytest.mark.parametrize(("text", "ref"), [("1e5000", 18), ("-1e5000", 1)])
 def test_fight_report_huge_decimal_matches_its_inf_report(snap, text, ref):
     """The whole report, notes included, equals the +-inf level's report."""
     got = fr.compute_fight_report("Ahri", level=Decimal(text), snapshot=snap)
@@ -81,7 +81,7 @@ def test_fight_report_huge_decimal_matches_its_inf_report(snap, text, ref):
     assert not any("section failed" in n for n in got.notes), got.notes
 
 
-@pytest.mark.parametrize("text,ref", [("1e5000", 18), ("-1e5000", 1)])
+@pytest.mark.parametrize(("text", "ref"), [("1e5000", 18), ("-1e5000", 1)])
 def test_self_shred_huge_decimal_matches_its_inf_result(text, ref):
     got = ss.compute_self_shred_uplift("Corki", Decimal(text), 100.0, 60.0,
                                        500.0, 300.0)
@@ -97,7 +97,7 @@ def test_below_cap_and_plain_int_keep_the_int_path(level):
         assert fn(level) == int(level)
 
 
-@pytest.mark.parametrize("level,want", [
+@pytest.mark.parametrize(("level", "want"), [
     (float("inf"), 18), (float("-inf"), 1), (float("nan"), 1), ("junk", 1),
     (None, 1), (0, 1), (-5, 1), (7.9, 7), ("12", 12), (Decimal("17.9"), 17),
 ])

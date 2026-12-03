@@ -2,13 +2,13 @@
 
 No test named D213. Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select D213`` over every
 tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and
-the agent3 suite: 7259 findings in 1006 files (re-pinned at the s180 repo landing). It is a STABLE rule (no ``--preview`` needed), the inverse of
+the agent3 suite: 7302 findings in 1006 files (re-pinned at the s180 repo landing). It is a STABLE rule (no ``--preview`` needed), the inverse of
 D212 (S144-P-842) and one message for all. Ruff anchors a finding on the whole docstring literal. Every site is the
-FIRST statement of a module (907), a function (5997), an async function (23) or a class
+FIRST statement of a module (907), a function (6040), an async function (23) or a class
 (332), a string spanning more than one line whose text does not begin with a newline, so the summary sits on
-the first line (the D212 style, the repo style); 7178 use plain triple quotes and 81 a raw ``r`` prefix.
-907 findings sit at column 1 (module docstrings), 5924 at column 5 and 428 at column 9 (methods, nested
-functions and nested classes). By directory: agents 1048, app 8, coach_integration 28, coaches 181, <root> 34, core 2094, dashboard 836, docs 15, game_reader 31, lcu 94, lib 76, mc 24, modes 6, modules 2, ops 536, oss 8, scripts 151, tft 280, tools 1750, vision_server 57. Eight frozen files carry 23 rows
+the first line (the D212 style, the repo style); 7221 use plain triple quotes and 81 a raw ``r`` prefix.
+907 findings sit at column 1 (module docstrings), 5966 at column 5 and 429 at column 9 (methods, nested
+functions and nested classes). By directory: agents 1091, app 8, coach_integration 28, coaches 181, <root> 34, core 2094, dashboard 836, docs 15, game_reader 31, lcu 94, lib 76, mc 24, modes 6, modules 2, ops 536, oss 8, scripts 151, tft 280, tools 1750, vision_server 57. Eight frozen files carry 23 rows
 (app/__init__.py 1, app/_game_lifecycle.py 5, app/_loop.py 2, core/game_snapshot.py 1, core/log_setup.py 2, lcu/lcu_client.py 3, ops/rc_dev_runtime.py 2, ops/rc_supervisor.py 7), both ops/loop byte-pinned files carry rows (slots.py 5, winmutex.py 2) and five packaging-owned
 ops/launcher files carry 124 sites: counted, never edited, pinned by name.
 
@@ -94,29 +94,29 @@ _CENSUS = {
     "agents/daemon_slayer/_health_damage_coupling.py": 4,
     "agents/daemon_slayer/_hsp_amp.py": 2,
     "agents/daemon_slayer/_item_ability_haste.py": 3,
-    "agents/daemon_slayer/_item_ally_grant.py": 4,
+    "agents/daemon_slayer/_item_ally_grant.py": 6,
     "agents/daemon_slayer/_item_bonus_hp_amp.py": 2,
     "agents/daemon_slayer/_item_caster_hp_proc.py": 6,
     "agents/daemon_slayer/_item_general_dr.py": 2,
-    "agents/daemon_slayer/_item_health_stack.py": 3,
+    "agents/daemon_slayer/_item_health_stack.py": 5,
     "agents/daemon_slayer/_item_lowhp_magic_crit.py": 2,
     "agents/daemon_slayer/_item_mana_health.py": 2,
     "agents/daemon_slayer/_item_omnivamp.py": 2,
     "agents/daemon_slayer/_item_proc_heal.py": 3,
-    "agents/daemon_slayer/_item_resist_grants.py": 5,
+    "agents/daemon_slayer/_item_resist_grants.py": 9,
     "agents/daemon_slayer/_item_revive.py": 2,
     "agents/daemon_slayer/_item_spell_shield_overrides.py": 2,
     "agents/daemon_slayer/_item_survival_window.py": 2,
     "agents/daemon_slayer/_item_tenacity.py": 2,
     "agents/daemon_slayer/_kit_penetration.py": 6,
-    "agents/daemon_slayer/_lifeline_target_shield.py": 2,
+    "agents/daemon_slayer/_lifeline_target_shield.py": 5,
     "agents/daemon_slayer/_log_names.py": 1,
     "agents/daemon_slayer/_mana_damage_coupling.py": 4,
     "agents/daemon_slayer/_melee_ranged.py": 2,
     "agents/daemon_slayer/_passive_ally_grant_overrides.py": 5,
-    "agents/daemon_slayer/_passive_as_lock_overrides.py": 2,
-    "agents/daemon_slayer/_passive_as_overrides.py": 4,
-    "agents/daemon_slayer/_passive_damage_overrides.py": 9,
+    "agents/daemon_slayer/_passive_as_lock_overrides.py": 4,
+    "agents/daemon_slayer/_passive_as_overrides.py": 6,
+    "agents/daemon_slayer/_passive_damage_overrides.py": 12,
     "agents/daemon_slayer/_passive_flat_mitigation_overrides.py": 4,
     "agents/daemon_slayer/_passive_heal_overrides.py": 3,
     "agents/daemon_slayer/_passive_health_overrides.py": 5,
@@ -130,13 +130,13 @@ _CENSUS = {
     "agents/daemon_slayer/_rank_mage.py": 4,
     "agents/daemon_slayer/_registries.py": 11,
     "agents/daemon_slayer/_resist_damage_coupling.py": 4,
-    "agents/daemon_slayer/_rune_flat_mitigation.py": 4,
-    "agents/daemon_slayer/_rune_health_grants.py": 10,
+    "agents/daemon_slayer/_rune_flat_mitigation.py": 6,
+    "agents/daemon_slayer/_rune_health_grants.py": 11,
     "agents/daemon_slayer/_rune_hsp_amp.py": 2,
-    "agents/daemon_slayer/_rune_offense_grants.py": 12,
-    "agents/daemon_slayer/_rune_resist_grants.py": 5,
+    "agents/daemon_slayer/_rune_offense_grants.py": 13,
+    "agents/daemon_slayer/_rune_resist_grants.py": 9,
     "agents/daemon_slayer/_rune_self_heal.py": 6,
-    "agents/daemon_slayer/_rune_shield_grants.py": 8,
+    "agents/daemon_slayer/_rune_shield_grants.py": 11,
     "agents/daemon_slayer/_scaling_hsp.py": 4,
     "agents/daemon_slayer/_target_vulnerability_overrides.py": 3,
     "agents/daemon_slayer/abilities.py": 28,
@@ -155,26 +155,26 @@ _CENSUS = {
     "agents/daemon_slayer/cc_pairing.py": 8,
     "agents/daemon_slayer/cc_pressure.py": 7,
     "agents/daemon_slayer/cli.py": 1,
-    "agents/daemon_slayer/combo.py": 9,
+    "agents/daemon_slayer/combo.py": 10,
     "agents/daemon_slayer/data_loader.py": 18,
     "agents/daemon_slayer/dps.py": 13,
     "agents/daemon_slayer/dps_sweep.py": 6,
     "agents/daemon_slayer/dsp_live_consumers.py": 8,
     "agents/daemon_slayer/effects.py": 25,
     "agents/daemon_slayer/ehp.py": 25,
-    "agents/daemon_slayer/enemy_runes.py": 14,
+    "agents/daemon_slayer/enemy_runes.py": 15,
     "agents/daemon_slayer/engine.py": 7,
     "agents/daemon_slayer/extendedduel.py": 6,
-    "agents/daemon_slayer/fight_report.py": 6,
-    "agents/daemon_slayer/focus_board.py": 9,
+    "agents/daemon_slayer/fight_report.py": 8,
+    "agents/daemon_slayer/focus_board.py": 11,
     "agents/daemon_slayer/geometry.py": 9,
     "agents/daemon_slayer/hps.py": 8,
     "agents/daemon_slayer/hybrid.py": 11,
     "agents/daemon_slayer/kit_axis_credit.py": 2,
     "agents/daemon_slayer/kit_conversion.py": 5,
-    "agents/daemon_slayer/mana_sim.py": 12,
+    "agents/daemon_slayer/mana_sim.py": 13,
     "agents/daemon_slayer/matchup.py": 7,
-    "agents/daemon_slayer/missile.py": 5,
+    "agents/daemon_slayer/missile.py": 6,
     "agents/daemon_slayer/mobility.py": 7,
     "agents/daemon_slayer/mode_variants.py": 6,
     "agents/daemon_slayer/modifier_blocks.py": 3,
@@ -182,14 +182,14 @@ _CENSUS = {
     "agents/daemon_slayer/onhit_dps.py": 5,
     "agents/daemon_slayer/rank.py": 15,
     "agents/daemon_slayer/recharge_ledger.py": 3,
-    "agents/daemon_slayer/rune_procs.py": 10,
+    "agents/daemon_slayer/rune_procs.py": 11,
     "agents/daemon_slayer/scaling.py": 6,
-    "agents/daemon_slayer/scenario_matrix.py": 10,
-    "agents/daemon_slayer/self_shred.py": 10,
+    "agents/daemon_slayer/scenario_matrix.py": 11,
+    "agents/daemon_slayer/self_shred.py": 12,
     "agents/daemon_slayer/server.py": 58,
-    "agents/daemon_slayer/spike_markers.py": 7,
+    "agents/daemon_slayer/spike_markers.py": 8,
     "agents/daemon_slayer/stats.py": 5,
-    "agents/daemon_slayer/summoners.py": 8,
+    "agents/daemon_slayer/summoners.py": 9,
     "agents/daemon_slayer/survivability_credit.py": 5,
     "agents/daemon_slayer/sustain.py": 7,
     "agents/daemon_slayer/threatrange.py": 6,
@@ -1062,9 +1062,9 @@ _CENSUS = {
 _FROZEN_ROWS = {
     "app/__init__.py": 1, "app/_game_lifecycle.py": 5, "app/_loop.py": 2, "core/game_snapshot.py": 1, "core/log_setup.py": 2, "lcu/lcu_client.py": 3, "ops/rc_dev_runtime.py": 2, "ops/rc_supervisor.py": 7,
 }
-_OWNERS = {'Module': 907, 'FunctionDef': 5997, 'ClassDef': 332, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7178, 'r"""': 81}
-_COLUMNS = {0: 907, 4: 5924, 8: 428}
+_OWNERS = {'Module': 907, 'FunctionDef': 6040, 'ClassDef': 332, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7221, 'r"""': 81}
+_COLUMNS = {0: 907, 4: 5966, 8: 429}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1135,7 +1135,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 7259
+    assert sum(_CENSUS.values()) == 7302
     assert len(_CENSUS) == 1006
     assert sum(1 for n in _CENSUS.values() if n == 1) == 138
     assert max(_CENSUS.values()) == 275
@@ -1199,7 +1199,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7259
+    assert total == 7302
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS
