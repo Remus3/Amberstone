@@ -2798,6 +2798,133 @@ def _ps_glued_value(statement, words, op):
     return words[1][len(op):] if len(words) == 2 else _UNSET
 
 
+# S144-Q-332: whether a bash assignment value holding a command
+# substitution (`R=$(true)`, `` R=`true` ``, `R="$(true)"`) is held with
+# each substitution span read as unknown (_UNSET), so `R=$(true); $R bash
+# -c 'git -C <rc> commit -n'` reads `$R` as the empty word bash removes
+# (S144-Q-320) - Git Bash runs the script - instead of the text
+# `$(true)`. Unknown is read as empty, so a substitution whose output is
+# a word over-counts (`R=$(echo a=b); $R bash -c ...`), fail closed. True
+# reads it; False never (the walk before S144-Q-332). It is the OUTERMOST
+# layer of both readers, so it needs no recording run (as S144-Q-331's
+# _LOCAL_ASSIGN). The value REPLACES the one the walk held, so a
+# top-level _has_bypass of a command _sub_value_hint names is the walk
+# without the reading OR the walk with it, and _bypass_targets keeps the
+# answer without it as its prefix.
+_SUB_VALUE = contextvars.ContextVar("stop_claim_gate_sub_value",
+                                    default=True)
+
+
+def _opens_substitution(text):
+    """S144-Q-332: True when TEXT may open a command substitution (`$(`
+    or a backtick): a cheap precheck for _substitution_marks. Pure."""
+    return "$(" in text or "`" in text
+
+
+# S144-Q-332: a name a word may assign (`NAME=`, `NAME+=`).
+_SUB_VALUE_NAME = re.compile(r"(?<![\w$])([A-Za-z_]\w*)\+?=")
+# S144-Q-332: a name a command reads (`$NAME`, `${NAME`).
+_SUB_VALUE_REF = re.compile(r"\$\{?([A-Za-z_]\w*)")
+
+
+def _sub_value_hint(command):
+    """S144-Q-332: True when COMMAND may hold an assignment word whose
+    _TOKEN word opens a command substitution and reads that name
+    (`$NAME`, `${NAME`): only such a command can read differently under
+    _SUB_VALUE, since a held value is only read through a reference. One
+    pass over the words, so a long or deep command stays linear. Pure."""
+    if "=" not in command or not _opens_substitution(command):
+        return False
+    names = set()
+    for token in _TOKEN.findall(command):
+        if "=" in token and _opens_substitution(token):
+            names.update(name.lower()
+                         for name in _SUB_VALUE_NAME.findall(token))
+    if not names:
+        return False
+    return not names.isdisjoint(
+        name.lower() for name in _SUB_VALUE_REF.findall(command))
+
+
+def _substitution_end(value, j):
+    """S144-Q-332: the index just past the command substitution that
+    opens at VALUE[J] (`$(` or a backtick), or len(VALUE) when VALUE does
+    not close it. A `$(` closes at its matching `)`, past single-quoted
+    text and escapes; a backtick at the next unescaped backtick. Pure."""
+    if value[j] == "`":
+        k = j + 1
+        while k < len(value):
+            if value[k] == "\\":
+                k += 2
+                continue
+            if value[k] == "`":
+                return k + 1
+            k += 1
+        return len(value)
+    depth = 0
+    k = j + 1
+    while k < len(value):
+        ch = value[k]
+        if ch == "\\":
+            k += 2
+            continue
+        if ch == "'":
+            close = value.find("'", k + 1)
+            if close < 0:
+                return len(value)
+            k = close + 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if not depth:
+                return k + 1
+        k += 1
+    return len(value)
+
+
+def _substituted_value(token):
+    """S144-Q-332: the value of the raw assignment word TOKEN (quotes in
+    place, its `NAME=` or `NAME+=` head included) with its quotes removed
+    as _tokens removes them and each command substitution outside single
+    quotes (`$(...)`, a backtick one) replaced by _UNSET, one not closed
+    in TOKEN running to its end; None when TOKEN holds none. An escaped
+    `\\$(` or backtick opens none, and neither does an arithmetic
+    `$((...))` (a number, never empty). Pure."""
+    value = token.partition("=")[2]
+    out = []
+    found = False
+    single = double = False
+    j = 0
+    while j < len(value):
+        ch = value[j]
+        if single:
+            if ch == "'":
+                single = False
+            else:
+                out.append(ch)
+        elif ch == "\\":
+            # _tokens keeps a backslash and the character after it.
+            out.append(value[j:j + 2])
+            j += 2
+            continue
+        elif ch == "'" and not double:
+            single = True
+        elif ch == '"':
+            double = not double
+        elif ch == "`" or (value.startswith("$(", j)
+                           and not value.startswith("$((", j)):
+            out.append(_UNSET)
+            found = True
+            j = _substitution_end(value, j)
+            continue
+        else:
+            out.append(ch)
+        j += 1
+    return "".join(out) if found else None
+
+
 def _assigned(statement, variables):
     """Record a statement that only assigns shell variables; True if it did."""
     if _PS_SCOPED_ASSIGN.get() is True:
@@ -2841,12 +2968,26 @@ def _assigned(statement, variables):
             return _assigned_append(statement, words, variables)
         # S144-Q-315: a bash declaration builtin (`declare C=...`).
         return _declare_assigned(statement, variables)
-    for pair in pairs:
+    raw = marks = None
+    if _SUB_VALUE.get() is True and _opens_substitution(statement):
+        # S144-Q-332: a substitution's output is unknown; a word inside
+        # one an earlier word opened is its text, not an assignment.
+        raw = _TOKEN.findall(statement)
+        raw = raw[len(raw) - len(words):]
+        marks = _substitution_marks(raw)
+    for i, pair in enumerate(pairs):
+        if marks is not None and marks[i] == "inside":
+            continue
         # S144-Q-327: an assignment through a reference sets its target.
         name = _nameref(variables, pair.group(1).lower())
         if name is None:
             continue
-        variables[name] = _expand(pair.group(2), variables)
+        value = pair.group(2)
+        if marks is not None and marks[i] == "opens":
+            value = _substituted_value(raw[i])
+            if value is None:
+                value = pair.group(2)
+        variables[name] = _expand(value, variables)
         _held_kind(variables, name, powershell=False)
     return True
 
@@ -2899,8 +3040,11 @@ def _append_reads(statement, words):
             return [(ps.group(1).lower(), glued, True, True)]
     raw = _TOKEN.findall(statement)
     raw = raw[len(raw) - len(words):]
+    # S144-Q-332: a substitution's output is unknown, as in _assigned.
+    marks = (_substitution_marks(raw) if _SUB_VALUE.get() is True
+             and _opens_substitution(statement) else None)
     found = []
-    for word, token in zip(words, raw):
+    for i, (word, token) in enumerate(zip(words, raw)):
         match = _BASH_APPEND.fullmatch(word)
         # A quoted or escaped name is a command word (`'C+= -n'`).
         if not match or not _BASH_APPEND_HEAD.match(token):
@@ -2908,7 +3052,14 @@ def _append_reads(statement, words):
         append = bool(match.group(2))
         if append and token.partition("=")[2].startswith("("):
             return None
-        found.append((match.group(1).lower(), match.group(3), append, False))
+        value = match.group(3)
+        if marks is not None and marks[i] == "inside":
+            continue
+        if marks is not None and marks[i] == "opens":
+            substituted = _substituted_value(token)
+            if substituted is not None:
+                value = substituted
+        found.append((match.group(1).lower(), value, append, False))
     return found
 
 
@@ -7508,15 +7659,44 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     run with the function-call replay off (_FUNC_CALL False: the answer
     before S144-Q-330 exactly), and only a COMMAND _func_call_hint names
     that it does not count is walked again with it on
-    (_has_bypass_func_call), so it only adds."""
+    (_has_bypass_func_call), so it only adds.
+
+    S144-Q-332: around that, at DEPTH 0 with no SEED the walk is first
+    run with a substituted value held as written (_SUB_VALUE False: the
+    answer before S144-Q-332 exactly), and only a COMMAND _sub_value_hint
+    names that it does not count is walked again with the value held
+    unknown (_has_bypass_sub_value), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_CALL.get() is True:
-            return _memo_scope(_has_bypass_func_call, command, extra, expand,
+        if _SUB_VALUE.get() is True:
+            return _memo_scope(_has_bypass_sub_value, command, extra, expand,
                                late)
-        return _has_bypass_func_call_walk(command, extra, expand, late)
+        return _has_bypass_sub_value_walk(command, extra, expand, late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_sub_value(command, extra, expand, late):
+    """S144-Q-332: the top-level walk with a substituted value held as
+    written OR, for a COMMAND _sub_value_hint names, the walk with it held
+    unknown. Inside a memo scope."""
+    token = _SUB_VALUE.set(False)
+    try:
+        found = _has_bypass_sub_value_walk(command, extra, expand, late)
+    finally:
+        _SUB_VALUE.reset(token)
+    if found or not _sub_value_hint(command):
+        return found
+    return _has_bypass_sub_value_walk(command, extra, expand, late)
+
+
+def _has_bypass_sub_value_walk(command, extra, expand, late):
+    """The top-level _has_bypass walk of COMMAND (comments removed) under
+    the _SUB_VALUE mode in force (S144-Q-330 inside it)."""
+    if _FUNC_CALL.get() is True:
+        return _memo_scope(_has_bypass_func_call, command, extra, expand,
+                           late)
+    return _has_bypass_func_call_walk(command, extra, expand, late)
 
 
 def _has_bypass_func_call(command, extra, expand, late):
@@ -7871,8 +8051,10 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     local_assign = _LOCAL_ASSIGN.get() is True
     # S144-Q-330: likewise.
     func_call = _FUNC_CALL.get() is True
+    # S144-Q-332: likewise.
+    sub_value = _SUB_VALUE.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
-           git_case, ps_scoped, local_assign, func_call,
+           git_case, ps_scoped, local_assign, func_call, sub_value,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -10114,9 +10296,41 @@ def _bypass_targets(command, cwd):
     (_redirected_git_reads under _GIT_UNSET recording: the answer before
     S144-Q-333 exactly), then each target the walk with it places that
     it does not name yet: `git $R -C <rc> commit -n` -> [<rc>], `git $R
-    -C <rc> commit --no-verify` -> [<caller>, <rc>]."""
-    return _memo_scope(_bypass_targets_git_unset, _comment_free(command),
+    -C <rc> commit --no-verify` -> [<caller>, <rc>].
+
+    S144-Q-332: the OUTERMOST layer, around every one above: a bash
+    assignment value holding a command substitution is held unknown
+    (_SUB_VALUE False: the answer before S144-Q-332 exactly), then, for a
+    COMMAND _sub_value_hint names that the walk with the reading counts,
+    each target that walk places that it does not name yet: `R=$(true);
+    $R bash -c 'git -C <rc> commit -n'` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_sub_value, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_sub_value(command, cwd):
+    """_bypass_targets inside its memo scope (see S144-Q-332 there)."""
+    if _SUB_VALUE.get() is not True:
+        return _bypass_targets_git_unset(command, cwd)
+    token = _SUB_VALUE.set(False)
+    try:
+        base = _bypass_targets_git_unset(command, cwd)
+    finally:
+        _SUB_VALUE.reset(token)
+    if None in base or not _sub_value_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-331): a
+    # value that only drops a count would otherwise read as a counted
+    # command the walk places nowhere.
+    if not _has_bypass_sub_value_walk(command, True, True, True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_git_unset(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_git_unset(command, cwd):
