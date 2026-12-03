@@ -3905,6 +3905,30 @@ survivability flips below cannot roll otherwise.
   doc's. (4) The live residual (how often allies consume the mark) still has no probe; the `eventdata`
   check above is unchanged. Idle: `/api/state` `mode_key` `client`, `liveclient` empty, LCU phase
   None at 2026-11-10 00:19 local; no game.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 248, S144-G-177, read at `953bdb854`;
+  NOT a tick).** The cycle-143 block above says "DS snapshot `16.22.1`"; DS has since moved to
+  `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The verdict HOLDS. (1) STILL UNREACHABLE: in tracked non-test code `assume_ally_detonation` appears
+  only in `agents/daemon_slayer/burst.py` (`:537` kwarg, `:1270` gate), `dps.py` (`:811` kwarg,
+  `:1969` gate) and `_ally_detonation_overrides.py`; zero hits for `detonation` in
+  `agents/daemon_slayer/server.py` or `core/daemon_slayer_client.py`; `tests/test_ds_parity_map.py`
+  `_UNREACHABLE_OK` still lists it under `/burst` (`:88`) and `/dps` (`:89`). (2) MATH REPRODUCES
+  BYTE-EXACT in-process (compute half only; DS `:8860` `/health` returned an empty body, so no
+  served-engine cross-check this time), same call shape `compute_burst_damage(snap, "Leona", L,
+  item_ids=[3068, 3075], mode="ARAM")` vs the same plus `assume_ally_detonation=True`: L1 123.500 ->
+  138.700 (+15.200), L6 435.765 -> 467.590 (+31.825), L13 708.415 -> 763.515 (+55.100, +7.8%), L18
+  966.150 -> 1037.875 (+71.725) - identical to the cycle-143 numbers. Scope still ONE champion:
+  `_CHAMPION_DETONATION_OVERRIDES` (`:115`) = `['Leona']`, entry unchanged (`FLAT_MAGIC`, 32.0 / 151.0,
+  cadence 2.5), `_ITEM_DETONATION_OVERRIDES` and `_NONFIT_DETONATION_CANDIDATES` empty; Braum /
+  Nautilus / Thresh / Sett delta 0.0 at L13 under the flag. (3) CORRECTION (b) STILL OPEN, same
+  reason: the note (`_ally_detonation_overrides.py:122-123`) still cites `champion_abilities.json
+  16.13.1`; the 16.23.1 file (`data.Leona.P`) carries the same "32 : 151 (based on level)" text but
+  its header still reads `meraki_content_patch` `25.15` (frozen Meraki copy, RM-808), and the two
+  CommunityDragon tie-breakers still hold only `E` / `Q` / `R` / `W` for Leona (no `P`), with
+  `wiki_ability_stats.json` `Leona/Sunlight` still carrying no damage line. No local source confirms
+  32 : 151 at 16.23.1, so the re-anchor stays a DS-lane engine-data question. (4) The live residual
+  still has no probe. Idle: `:8888` curl rc 7 (refused) and `:2999` `allgamedata` empty at
+  2026-12-03T17:10-06:00; no game.
 - **G3-11** (was C11) cc_blended_ehp + cc_conditional ecosystem: the DATA-PATH half is validated live
   (DS /ehp cc_blended 5776 -> 2888 vs a real CC comp, 9 consumer surfaces grep-confirmed) but it is
   served only on the tank/bruiser scorer - a full close needs a **TANK/BRUISER PICK against a real CC
