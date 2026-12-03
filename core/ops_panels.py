@@ -254,7 +254,7 @@ def _read_ds_patch(path: Path) -> tuple[str, str, str]:
     except UnicodeDecodeError:
         return "", "amber", "current.txt is not UTF-8 text"
     if not _PATCH_RE.fullmatch(text):
-        return "", "amber", f"current.txt holds {ascii(text[:40])}, not a patch version"
+        return "", "amber", f"current.txt holds {text[:40]!a}, not a patch version"
     return text, "ok", ""
 
 

@@ -233,7 +233,7 @@ def _stream_text(stream: object) -> str:
     return str(stream)
 
 
-class _OverrideRejected(ValueError):
+class _OverrideRejectedError(ValueError):
     """A payload spawn override that is refused before any spawn."""
 
     def __init__(self, key: str, reason: str) -> None:
@@ -254,13 +254,13 @@ def _positive_number(payload: dict, key: str, default: float, cap: float) -> flo
     if raw is None:
         return float(default)
     if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
-        raise _OverrideRejected(key, f"must be a number, got {type(raw).__name__}")
+        raise _OverrideRejectedError(key, f"must be a number, got {type(raw).__name__}")
     try:
         value = float(raw)
     except (ValueError, OverflowError):
-        raise _OverrideRejected(key, "is not a finite number") from None
+        raise _OverrideRejectedError(key, "is not a finite number") from None
     if not math.isfinite(value) or value <= 0 or value > cap:
-        raise _OverrideRejected(key, f"must be finite, above 0 and at most {cap:g}")
+        raise _OverrideRejectedError(key, f"must be finite, above 0 and at most {cap:g}")
     return value
 
 
@@ -277,13 +277,13 @@ def _additional_dirs(payload: dict) -> list[str]:
     if raw is None or (isinstance(raw, (list, tuple)) and not raw):
         return []
     if not isinstance(raw, (list, tuple)):
-        raise _OverrideRejected("additional_dirs",
+        raise _OverrideRejectedError("additional_dirs",
                                 f"must be a list of directory strings, got {type(raw).__name__}")
     dirs: list[str] = []
     for item in raw:
         if (not isinstance(item, str) or not item.strip() or item.startswith("-")
                 or scrub_controls(item) != item):
-            raise _OverrideRejected(
+            raise _OverrideRejectedError(
                 "additional_dirs",
                 "entries must be non-blank directory strings that do not start "
                 "with '-' and carry no control character")
@@ -447,9 +447,9 @@ def spawn_ephemeral_llm(agent: str, task_id: str, op: str, payload: dict) -> dic
         timeout = int(_positive_number(payload, "spawn_timeout_sec",
                                        DEFAULT_SPAWN_TIMEOUT_SEC, MAX_SPAWN_TIMEOUT_SEC))
         if timeout < 1:
-            raise _OverrideRejected("spawn_timeout_sec", "must be at least 1 second")
+            raise _OverrideRejectedError("spawn_timeout_sec", "must be at least 1 second")
         add_dirs = _additional_dirs(payload)
-    except _OverrideRejected as e:
+    except _OverrideRejectedError as e:
         append_agent_log(
             log_path,
             f"{_iso_now()} REJECTED agent={agent} task={tid} op={op_line} {e}\n",

@@ -27,7 +27,7 @@ ROLE_PROFILES_ERROR = ""
 try:
     from role_profiles import get_role_profile, aram_item_context, ARAM_ITEM_RULES
     HAS_ROLE_PROFILES = True
-except Exception as _exc:  # noqa: BLE001 - boot-path guard: logged loudly below, never silent
+except Exception as _exc:  # boot-path guard: logged loudly below, never silent
     HAS_ROLE_PROFILES = False
     ROLE_PROFILES_ERROR = type(_exc).__name__
     if isinstance(_exc, ImportError):

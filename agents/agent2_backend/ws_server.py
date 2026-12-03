@@ -234,7 +234,7 @@ def _build_logger(name: str, path: Path) -> logging.Logger:
     writes under the root of the latest construction.
     """
     lg = logging.getLogger(name)
-    target = os.path.normcase(os.path.abspath(path))
+    target = os.path.normcase(os.path.normpath(Path(path).absolute()))
     keep = None
     for h in list(lg.handlers):
         if not getattr(h, _OWNED_HANDLER_ATTR, False):

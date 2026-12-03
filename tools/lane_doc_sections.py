@@ -169,7 +169,8 @@ def strip_preamble(pre: str) -> str:
         if end != -1:
             pre = pre[end + 5:]
     keep = []
-    for para in re.split(r"\n\s*\n", pre):
+    for raw_para in re.split(r"\n\s*\n", pre):
+        para = raw_para
         if para.lstrip().startswith(BANNERS):
             # Drop the banner's own quote lines only; prose glued to it is kept.
             lines = para.split("\n")

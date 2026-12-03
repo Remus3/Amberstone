@@ -101,9 +101,8 @@ def _coerce_item(value) -> int | None:
         return None
     if isinstance(value, int):
         return value if value >= 0 else None
-    if isinstance(value, float):
-        if math.isfinite(value) and value >= 0 and value.is_integer():
-            return int(value)
+    if isinstance(value, float) and math.isfinite(value) and value >= 0 and value.is_integer():
+        return int(value)
     return None
 
 

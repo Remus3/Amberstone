@@ -293,8 +293,8 @@ def _parse_reductions(body: str) -> tuple[dict[str, float], bool, bool]:
 
 def _classify_blob(blob: dict) -> PenClassification:
     out = PenClassification()
-    for iid, it in blob["data"].items():
-        iid = str(iid)
+    for raw_iid, it in blob["data"].items():
+        iid = str(raw_iid)
         if not isinstance(it, dict):
             out.unparsed.append(iid)
             continue

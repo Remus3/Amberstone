@@ -51,6 +51,7 @@ from core.game_snapshot import (
     MODE_TFT,
     mode_from_game_mode_string,
 )
+import string
 
 # Raw Riot game_mode strings that legitimately mean Summoner's Rift.
 # mode_from_game_mode_string defaults unrecognized input to MODE_SR, so
@@ -65,7 +66,7 @@ _last_warn_at = None
 
 # ASCII whitespace only: str.strip() with no argument also strips Unicode
 # spaces such as U+3000, which would let a padded "SR" pass (S144-T-1050).
-_ASCII_WS = " \t\n\r\v\f"
+_ASCII_WS = string.whitespace
 
 _MODE_CAPABILITIES_SOURCE = {
     MODE_SR:    {"has_wards": True,  "district_config": "sr"},

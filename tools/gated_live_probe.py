@@ -137,7 +137,7 @@ def _request(url: str, token: str | None) -> urllib.request.Request:
     return urllib.request.Request(url, headers=headers)
 
 
-class _BodyTooLarge(ValueError):
+class _BodyTooLargeError(ValueError):
     """A response body exceeded ``_MAX_BYTES``."""
 
 
@@ -147,7 +147,7 @@ def _read_capped(url: str, token: str | None) -> bytes:
                                 context=_SSL) as r:
         body = r.read(_MAX_BYTES + 1)
     if len(body) > _MAX_BYTES:
-        raise _BodyTooLarge(f"body over {_MAX_BYTES} bytes")
+        raise _BodyTooLargeError(f"body over {_MAX_BYTES} bytes")
     return body
 
 

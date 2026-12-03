@@ -15,6 +15,8 @@ from __future__ import annotations
 
 LOGGER_NAMES = (
     "agents.daemon_slayer._ability_base_overrides",
+    "agents.daemon_slayer._champion_ally_reach",
+    "agents.daemon_slayer._scaling_hsp",
     "agents.daemon_slayer.abilities",
     "agents.daemon_slayer.ability_dps",
     "agents.daemon_slayer.burst",

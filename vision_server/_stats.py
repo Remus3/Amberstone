@@ -93,7 +93,7 @@ def _count(value: object) -> int:
     if isinstance(value, bool):
         return 0
     if isinstance(value, int):
-        return value if value > 0 else 0
+        return max(0, value)
     if isinstance(value, float) and math.isfinite(value) and value > 0:
         return int(value)
     return 0

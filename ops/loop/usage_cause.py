@@ -53,7 +53,7 @@ _KEY_SECRETS = (
 )
 # C0 controls and DEL read as "?" (the ASCII fold already turns everything above 0x7F
 # into "?"), so no terminal escape, bell or NUL reaches the ledger or the console.
-_CONTROLS = {c: "?" for c in (*range(0x20), 0x7F)}
+_CONTROLS = dict.fromkeys((*range(32), 127), "?")
 
 
 def redact_keys(text: str) -> str:
@@ -112,20 +112,16 @@ def _events(log_path):
     """Every JSON-object line of a stream-json log; nothing for a log the OS refuses.
     A line that is not a JSON object (or nests too deep) is skipped."""
     try:
-        fh = Path(log_path).open(encoding="utf-8", errors="replace")
+        with Path(log_path).open(encoding="utf-8", errors="replace") as fh:
+            while True:
+                ln = fh.readline()
+                if not ln:
+                    return
+                ev = _loads(ln)
+                if isinstance(ev, dict):
+                    yield ev
     except (OSError, ValueError):
         return
-    with fh:
-        while True:
-            try:
-                ln = fh.readline()
-            except OSError:
-                return
-            if not ln:
-                return
-            ev = _loads(ln)
-            if isinstance(ev, dict):
-                yield ev
 
 
 def _tool_uses(ev):

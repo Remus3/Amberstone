@@ -293,7 +293,7 @@ def probe(champion: str) -> dict:
     canon = canonical_champion_id(champion) or champion
     if not isinstance(canon, str) or not _CANON_RE.fullmatch(canon):
         raise ProbeError(
-            f"champion {ascii(champion)} is not a canonical id (ASCII letters and "
+            f"champion {champion!a} is not a canonical id (ASCII letters and "
             "digits only)")
     arch = get_archetype_for(canon)
     if not isinstance(arch, dict):
@@ -386,7 +386,7 @@ def main() -> int:
         _write_probe(fp, data)
     except (OSError, ValueError) as exc:
         print(f"probe_champion: WRITE FAILED: {type(exc).__name__}: "
-              f"{ascii(str(exc))}", file=sys.stderr)
+              f"{str(exc)!a}", file=sys.stderr)
         return 1
     print(str(fp))
     return 0

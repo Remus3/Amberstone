@@ -126,13 +126,13 @@ def probe(lcu, out: Path = CODES_FILE, sleep=time.sleep) -> int:
         return 1
     team = f"{_PLANNER}/{SET_ID}/teams/{team_id}/champions"
 
-    class _Unreachable(Exception):
+    class _UnreachableError(Exception):
         """The client stopped answering mid-probe (a status-0 reply)."""
 
     def call(method: str, ep: str):
         status, body = lcu.request(method, ep)
         if status == UNREACHABLE:
-            raise _Unreachable(body)
+            raise _UnreachableError(body)
         return status, body
 
     def get_code():
@@ -173,7 +173,7 @@ def probe(lcu, out: Path = CODES_FILE, sleep=time.sleep) -> int:
                 sleep(0.06)
             if not found:
                 print(f"  {display}: NOT FOUND in PBE catalog")
-    except _Unreachable as e:
+    except _UnreachableError as e:
         print(f"Client unreachable, probe stopped: {e}")
         rc = 1
 

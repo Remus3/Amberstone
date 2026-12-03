@@ -110,8 +110,8 @@ def main() -> int:
     try:
         text.encode(encoding)
     except (UnicodeEncodeError, LookupError):
-        print(f"scratch_root: the resolved path {ascii(text)} cannot be "
-              f"written in the stdout encoding {ascii(encoding)}; set "
+        print(f"scratch_root: the resolved path {text!a} cannot be "
+              f"written in the stdout encoding {encoding!a}; set "
               "PYTHONIOENCODING=utf-8 (or PYTHONUTF8=1) and re-run",
               file=sys.stderr)
         return 1

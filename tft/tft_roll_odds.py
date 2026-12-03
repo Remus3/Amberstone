@@ -93,6 +93,7 @@ class SetConstants:
     units_per_cost: Mapping[int, int] | None
 
     def __post_init__(self) -> None:
+        """Freeze every table into a read-only view."""
         # S144-T-1410: snapshot every table into a read-only view. A data
         # module's dicts used to be handed out by reference, so a caller that
         # mutated consts.tier_odds rewrote tft_data.TIER_ODDS process-wide.
@@ -106,6 +107,7 @@ class SetConstants:
     # SetConstants could. copy, deepcopy and pickle all go through
     # __reduce__, which rebuilds the bundle (and re-freezes it) from plain dicts.
     def __reduce__(self) -> tuple:
+        """Rebuild the bundle from plain dicts for copy, deepcopy and pickle."""
         return (type(self), (self.source, self.set_number, self.verified_in_client,
                              _thawed(self.tier_odds), _thawed(self.pool_sizes),
                              _thawed(self.units_per_cost)))

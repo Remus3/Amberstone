@@ -27,6 +27,7 @@ from pathlib import Path
 from core.polled_json import atomic_write_bytes as _atomic_write_bytes
 from lib.ddragon import DDragon
 from lib.http import HttpError, get_client
+import string
 
 logger = logging.getLogger("lib.icons")
 
@@ -43,8 +44,8 @@ _WIN_INVALID_CHARS = frozenset('<>:"|?*')
 # ("CON.png", "nul.tar.png"); Win32 opens the device instead of a file.
 _WIN_RESERVED_STEMS = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
-    | {"COM" + c for c in "0123456789" + chr(0xB9) + chr(0xB2) + chr(0xB3)}
-    | {"LPT" + c for c in "0123456789" + chr(0xB9) + chr(0xB2) + chr(0xB3)}
+    | {"COM" + c for c in string.digits + chr(0xB9) + chr(0xB2) + chr(0xB3)}
+    | {"LPT" + c for c in string.digits + chr(0xB9) + chr(0xB2) + chr(0xB3)}
 )
 # S144-T-1632: the cache holds icons only (the dashboard serves them as
 # image/png); DDragon icon names are .png, art assets may be .jpg.

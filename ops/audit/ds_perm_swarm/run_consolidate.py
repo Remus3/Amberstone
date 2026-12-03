@@ -57,7 +57,7 @@ _SIZE_FLAGS = (("--top-k", "top_k"), ("--min-item-n", "min_item_n"), ("--worst-n
 _CE_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
 
-class _Refused(Exception):
+class _RefusedError(Exception):
     """An input or output the CLI declines, carrying its exit code and one-line reason."""
 
     def __init__(self, code: int, message: str) -> None:
@@ -86,7 +86,7 @@ def _load_cross_evals(ce_dir: Path) -> dict[str, CrossEval]:
         try:
             out[p.stem] = load_cross_eval(p)
         except _CE_ERRORS as exc:
-            raise _Refused(
+            raise _RefusedError(
                 EXIT_INPUT,
                 f"cross-eval file {p.name} in {ce_dir} is malformed: "
                 f"{type(exc).__name__}: {exc}",
@@ -102,7 +102,7 @@ def _read_win_rates(db: Path) -> dict:
         finally:
             conn.close()
     except sqlite3.Error as exc:
-        raise _Refused(
+        raise _RefusedError(
             EXIT_INPUT, f"rewind db {db} is unreadable: {type(exc).__name__}: {exc}"
         ) from exc
 
@@ -153,25 +153,25 @@ def _build(args: argparse.Namespace) -> tuple[Path, dict, str, str]:
     for flag, dest in _SIZE_FLAGS:
         value = getattr(args, dest)
         if value < 0:
-            raise _Refused(EXIT_INPUT, f"{flag} must be >= 0, got {value}")
+            raise _RefusedError(EXIT_INPUT, f"{flag} must be >= 0, got {value}")
 
     db = Path(args.db)
     if not db.is_file():
         reason = "is not a file" if db.exists() else "not found"
-        raise _Refused(EXIT_INPUT, f"rewind db {reason}: {db} (gitignored; run where it exists)")
+        raise _RefusedError(EXIT_INPUT, f"rewind db {reason}: {db} (gitignored; run where it exists)")
     ce_dir = Path(args.cross_eval_dir)
     if not ce_dir.is_dir():
         reason = "is not a directory" if ce_dir.exists() else "not found"
-        raise _Refused(EXIT_INPUT, f"cross-eval dir {reason}: {ce_dir}")
+        raise _RefusedError(EXIT_INPUT, f"cross-eval dir {reason}: {ce_dir}")
 
     cross = _load_cross_evals(ce_dir)
     if not cross:
-        raise _Refused(
+        raise _RefusedError(
             EXIT_INPUT, f"no <Champ>.json in cross-eval dir {ce_dir}; nothing to consolidate"
         )
     win = _read_win_rates(db)
     if not win:
-        raise _Refused(
+        raise _RefusedError(
             EXIT_INPUT, f"rewind db {db} has no ARAM / SR champion rows; nothing to consolidate"
         )
 
@@ -180,7 +180,7 @@ def _build(args: argparse.Namespace) -> tuple[Path, dict, str, str]:
     try:
         body_json = json.dumps(report, indent=2, allow_nan=False)
     except ValueError as exc:
-        raise _Refused(
+        raise _RefusedError(
             EXIT_WRITE, f"report carries a non-finite number ({exc}); nothing written"
         ) from exc
     # Render before either write, so a render error never half-publishes the pair.
@@ -195,7 +195,7 @@ def _publish(out: Path, body_json: str, body_md: str) -> None:
             _atomic_write(out / name, text)
         except OSError as exc:
             already = f" ({', '.join(written)} already replaced)" if written else ""
-            raise _Refused(
+            raise _RefusedError(
                 EXIT_WRITE, f"cannot write {name} in {out}: {type(exc).__name__}: {exc}{already}"
             ) from exc
         written.append(name)
@@ -214,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out, report, body_json, body_md = _build(args)
         _publish(out, body_json, body_md)
-    except _Refused as refused:
+    except _RefusedError as refused:
         print(f"[dsp10] {refused}")
         return refused.code
     print(

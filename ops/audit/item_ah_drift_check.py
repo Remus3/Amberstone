@@ -109,8 +109,8 @@ def _read_catalog(item_json: Path) -> dict:
 
 def _classify_blob(blob: dict) -> AhClassification:
     out = AhClassification()
-    for iid, it in blob["data"].items():
-        iid = str(iid)
+    for raw_iid, it in blob["data"].items():
+        iid = str(raw_iid)
         if not isinstance(it, dict):
             out.unparsed.append(iid)
             continue

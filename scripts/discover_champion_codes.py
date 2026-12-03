@@ -124,7 +124,7 @@ def _tls_context() -> ssl.SSLContext:
 
 def _refuse_redirect(req, fp, code, msg, headers, newurl):
     """Never follow: urllib then raises HTTPError(code), reported as such."""
-    return None
+    return
 
 
 class Lcu:

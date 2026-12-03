@@ -173,7 +173,7 @@ _BUDGET_MAX = 100_000
 _FIGHT_LENGTH_MAX_S = 600.0
 
 
-class _UnknownChampion(LookupError):
+class _UnknownChampionError(LookupError):
     """The champion id is well-formed but absent from the DS snapshot."""
 
 
@@ -374,7 +374,7 @@ def _compute(champion, mode, items, level, armor_override, mr_override,
     # S144-T-938: a well-formed but unknown id is the caller's error, not an
     # engine fault - it used to surface as 503 "DS engine compute failed".
     if champion not in snapshot.champions:
-        raise _UnknownChampion
+        raise _UnknownChampionError
     knobs = _resolve_knobs(mode, level, armor_override, mr_override)
     result = rank_items(
         snapshot,
@@ -523,7 +523,7 @@ def _serve_ds_knobs(h) -> None:
         try:
             payload = _compute(champion, mode, items, level, armor_override,
                                mr_override, budget, fight_length)
-        except _UnknownChampion:
+        except _UnknownChampionError:
             h._send(400, json.dumps({
                 "ok":    False,
                 "error": "unknown champion",

@@ -375,14 +375,14 @@ _SECTION_SPEC = {
 }
 
 
-class _Unreadable(Exception):
+class _UnreadableError(Exception):
     """A snapshot file exists but cannot be used as a JSON object."""
 
 
 def _load(path: Path) -> dict:
     """Parse one snapshot file to a JSON object.
 
-    Raises ``_Unreadable`` (short reason, no file content) for an unreadable,
+    Raises ``_UnreadableError`` (short reason, no file content) for an unreadable,
     non-UTF-8, non-JSON, over-nested or non-object file, so the caller records
     it as that section's error instead of aborting the report.
     """
@@ -390,9 +390,9 @@ def _load(path: Path) -> dict:
         blob = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError) as exc:
         # ValueError covers JSONDecodeError and UnicodeDecodeError.
-        raise _Unreadable(f"unreadable {path.name}: {type(exc).__name__}") from exc
+        raise _UnreadableError(f"unreadable {path.name}: {type(exc).__name__}") from exc
     if not isinstance(blob, dict):
-        raise _Unreadable(
+        raise _UnreadableError(
             f"unreadable {path.name}: top level is {type(blob).__name__}, "
             "not an object")
     return blob
@@ -430,7 +430,7 @@ def _diff_files(o_path: Path, n_path: Path, fn, min_pct: float) -> dict:
         return {"error": f"missing {o_path.name} in one or both snapshots"}
     try:
         old_blob, new_blob = _load(o_path), _load(n_path)
-    except _Unreadable as exc:
+    except _UnreadableError as exc:
         return {"error": str(exc)}
     return fn(old_blob, new_blob, min_pct)
 

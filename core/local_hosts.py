@@ -128,11 +128,11 @@ def cert_sans(cfg=None) -> list:
         return []
     out = []
     skipped = 0
-    for item in raw:
-        if not isinstance(item, str):
+    for entry in raw:
+        if not isinstance(entry, str):
             skipped += 1
             continue
-        item = item.strip()
+        item = entry.strip()
         if not item or item in out:
             continue
         if not _usable_san(item):

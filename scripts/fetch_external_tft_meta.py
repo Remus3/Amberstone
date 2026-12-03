@@ -72,7 +72,7 @@ _ALLOWED_SCHEMES = ("http", "https")
 _FETCH_ERRORS = (OSError, ValueError, http.client.HTTPException, RecursionError)
 
 
-class _NoData(ValueError):
+class _NoDataError(ValueError):
     """A GraphQL reply that carries no ``data`` object."""
 
 
@@ -147,7 +147,7 @@ def _fetch_json(req: urllib.request.Request, timeout: float):
 def _require_graphql_data(reply) -> None:
     """S144-T-1998: HTTP 200 with only ``errors`` is a failed query."""
     if not isinstance(reply, dict) or not isinstance(reply.get("data"), dict):
-        raise _NoData("GraphQL reply carries no data object")
+        raise _NoDataError("GraphQL reply carries no data object")
 
 
 def _unique(urls) -> list:

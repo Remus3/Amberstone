@@ -310,7 +310,7 @@ def main(base_dir: Path = HERE) -> int:
     # non-ASCII character could crash print on a narrow console codepage).
     nonascii = sorted({c for c in text if ord(c) > 0x7E})
     if nonascii:
-        raise TallyError(f"non-ASCII output characters: {ascii(nonascii)}")
+        raise TallyError(f"non-ASCII output characters: {nonascii!a}")
     print(text)
     return 0
 

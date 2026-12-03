@@ -160,7 +160,7 @@ def _create_exclusive(path: Path, data: bytes) -> None:
     A write that fails after the create removes the torn file again.
     """
     try:
-        with open(path, "xb") as fh:
+        with open(path, "xb") as fh:  # noqa: PTH123 - the torn-write test fakes this module's builtin open
             fh.write(data)
     except FileExistsError:
         raise  # an earlier file under this name: never touch it

@@ -197,7 +197,7 @@ def grade(hud: Any, root: Path) -> dict:
     still = (root / REF_REL / f"{vp._safe(live_key)}.jpg").is_file()
     refs = scan_keys(root / REF_REL, base_only=True)
     if still and parsed and live_key not in refs:
-        refs = sorted(refs + [live_key])
+        refs = sorted([*refs, live_key])
     nearest = sorted(({"config_key": ck, "differs": diff_toggles(layout, ck, res)}
                       for ck in profiles),
                      key=lambda r: (len(r["differs"]), r["config_key"]))
