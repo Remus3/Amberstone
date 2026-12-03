@@ -23,13 +23,13 @@ Two shapes are pinned:
 
 The clock is advanced by patching ``time.monotonic``. No network, no live ports.
 
-CENSUS (re-derived 2026-09-16 against base 6c42caf48; line = the ``def`` line
-there, EXCEPT the rows in the four modules RM-450 edited - augment_external_source,
-minimap_identity, replay_history, vision_template_match - and in
-augment_recommender, whose lines were re-derived after RM-450. RM-450 touched
-augment_recommender too, but its round 3 restored that module byte-identical
-to its pre-RM-450 state after the row-count memo was refuted twice, so it is
-NOT among the modules RM-450 edited). Instrument: an AST scan over core/ for functions that write a
+CENSUS (re-derived 2026-09-16 against base 6c42caf48; rows cite file and
+function, never a line: a def line moves with every edit to the module. RM-450
+edited four of these modules - augment_external_source, minimap_identity,
+replay_history, vision_template_match. It touched augment_recommender too, but
+its round 3 restored that module byte-identical to its pre-RM-450 state after
+the row-count memo was refuted twice, so it is NOT among the modules RM-450
+edited). Instrument: an AST scan over core/ for functions that write a
 module-level cache name either (A) inside / after a try-except whose handler
 does not exit, or (B) from the return value of a same-module function that
 holds a non-raising handler. One row per function; A-or-B hits = 57, plus
@@ -40,67 +40,67 @@ verifier found three sites pass A missed (load_grid, load_own_history's scan,
 _atlas), and a re-verifier then showed a pass B hit (match_detail) had been
 mis-classed BENIGN - the helper swallowing the failure sat a call away.
 
-  file:line | function | class | reason
-  core/anvil_shadow.py:94 | log_anvil_advice | NOT-A-LOADER | dedupe signature
-  core/aram_item_interaction_context.py:235 | _get_index | BENIGN | gated by RM-439
-  core/archetype_picks.py:628 | save_archetype_pick | FIXED-ELSEWHERE | re-read failure wrote {}+entry over the file; fixed by RM-444
-  core/archetype_picks.py:754 | clear_archetype_pick | BENIGN | re-read failure returns False, nothing cached or written
-  core/arena_augment_playline.py:106 | _rows | DEFECT-FIXED | gate (+ _load_index projection)
-  core/augment_external_source.py:429 | get_priors | DEFECT-FIXED | RM-450: network failure served degraded, retried once per 300 s window (vs 15 s HTTP timeout)
-  core/augment_external_source.py:713 | get_augment_meta | DEFECT-FIXED | RM-450: same shape and window as get_priors
-  core/augment_recommender.py:248 | load_own_history | DEFECT-FIXED | locked-db scan cached under an unchanged key; per-mode gate; RM-450 row-count memo refuted twice and removed (per-call count cost is a follow-up)
-  core/augment_shadow.py:99 | log_augment_advice | NOT-A-LOADER | dedupe signature
-  core/build_order_precompute.py:732 | load_build_order_precompute | DEFECT-FIXED | OSError under unchanged mtime no longer cached
-  core/build_order_variants.py:464 | load_build_order_variants | DEFECT-FIXED | OSError under unchanged mtime no longer cached
-  core/build_planner/fed_threat.py:70 | _load_gold_map | DEFECT-FIXED | gate
-  core/build_planner/kit_synergy.py:399 | _alias_index | BENIGN | projection of the cached catalog (RM-439 reviewed)
-  core/build_planner/replan.py:76 | _load_recipe | DEFECT-FIXED | gate (was silent)
-  core/build_planner/situational.py:92 | _load_catalog | DEFECT-FIXED | gate (was silent)
-  core/champ_select_shadow.py:54 | log_champ_select_advice | NOT-A-LOADER | dedupe signature
-  core/champion_movespeed.py:103 | _champ_index | DEFECT-FIXED | gate
-  core/champion_movespeed.py:130 | _item_index | DEFECT-FIXED | gate
-  core/coaching_data_lock.py:216 | _note_file_lock_failure | NOT-A-LOADER | lock-episode bookkeeping
-  core/daemon_slayer_client.py:2165 | champion_attackrange | DEFECT-FIXED | gate
-  core/daemon_slayer_client.py:2200 | champion_has_ability_data | DEFECT-FIXED | gate
-  core/daemon_slayer_client.py:2250 | _champion_is_stale | DEFECT-FIXED | gate; absent report stays cached
-  core/daemon_slayer_resolver.py:267 | _load_hp_if_stale | BENIGN | failure returns before the cache write; mtime reload
-  core/defensive_picks.py:61 | _load_champ_info | DEFECT-FIXED | gate
-  core/det_coach_shadow.py:35 | log_det_coaching | NOT-A-LOADER | dedupe signature
-  core/ds_onhit_ap_roster.py:67 | load_onhit_ap_roster | BENIGN | gated by RM-439
-  core/enemy_aware_stats.py:84 | _load_champ_index | DEFECT-FIXED | gate
-  core/enemy_aware_stats.py:144 | _load_stat_index | DEFECT-FIXED | gate
-  core/hz_build_shadow.py:38 | log_precomputed_build | NOT-A-LOADER | dedupe signature
-  core/hz_choice_shadow.py:119 | log_precomputed_choices | NOT-A-LOADER | dedupe signature
-  core/laning_scenario_precompute.py:352 | load_build_orders | DEFECT-FIXED | per-mode gate
-  core/laning_scenario_precompute.py:1004 | load_laning_scenarios | DEFECT-FIXED | OSError under unchanged mtime no longer cached
-  core/live_benchmark_band_shadow.py:50 | log_live_bands | NOT-A-LOADER | dedupe signature
-  core/live_metrics.py:63 | _resolve_streamer | BENIGN | import failure is deterministic in-process
-  core/liveclient_cache.py:229 | _loop | NOT-A-LOADER | poll loop snapshot
-  core/liveclient_cache.py:301 | start | NOT-A-LOADER | task handle
-  core/liveclient_cache.py:331 | stop | NOT-A-LOADER | task handle
-  core/log_retention.py:305 | start | NOT-A-LOADER | worker/task handle (not a scan hit)
-  core/log_retention.py:354 | stop | NOT-A-LOADER | task handle
-  core/log_setup.py:110 | setup | NOT-A-LOADER | configured flag (frozen file)
-  core/macro_response_shadow.py:40 | log_macro_response | NOT-A-LOADER | dedupe signature
-  core/minimap_blob_detect.py:394 | _compute_and_cache_dots | NOT-A-LOADER | per-frame compute cache
-  core/minimap_districts.py:225 | load_grid | DEFECT-FIXED | existing-file read error cached the embedded grid; per-key gate
-  core/minimap_identity.py:129 | _icon_index | DEFECT-FIXED | partial build not cached; no rescan inside backoff; RM-450 per-icon gate on _masked_template
-  core/next_buy_fallback.py:138 | _canon_table | DEFECT-FIXED | caches only a non-empty table
-  core/objective_playbook_shadow.py:39 | log_objective_playbook | NOT-A-LOADER | dedupe signature
-  core/obs_frame_source.py:54 | _get_obs_cfg | BENIGN | 5 s TTL retry
-  core/personal_build_wr.py:60 | _item_meta | DEFECT-FIXED | gate (was silent)
-  core/pickban_targets.py:73 | load_pickban_targets | DEFECT-FIXED | OSError under unchanged mtime no longer cached
-  core/rank_tier_bench.py:200 | _refresh_now | BENIGN | keeps the prior grid; TTL retry
-  core/rank_tier_source.py:371 | fetch_rows | BENIGN | negative cache expires
-  core/replay_history.py:284 | match_detail | DEFECT-FIXED | cached a result built after _load_champ_index swallowed a read failure; per-path gate; RM-450 non-object / empty index is a failure
-  core/replay_narrative_shadow.py:37 | log_replay_narrative | NOT-A-LOADER | dedupe signature
-  core/riot_api.py:73 | _get_api_key | BENIGN | failures return uncached (not a scan hit)
-  core/vision_routing.py:50 | read_or_escalate | NOT-A-LOADER | warn-once dropped-key signature set (not a scan hit)
-  core/vision_template_match.py:137 | _atlas | DEFECT-FIXED | folder-scan failure per-category gate; absent opencv stays cached; RM-450 missing / empty folder is a failure
-  core/vision_template_match.py:188 | _index | DEFECT-FIXED | caches only a projection of a loaded atlas
-  core/vision_tesseract.py:69 | _regions | DEFECT-FIXED | legacy-file read error; absent file still cached
-  core/vision_tesseract.py:627 | read_fast_fields | NOT-A-LOADER | per-tick OCR slow-field cache
-  core/ward_producer.py:243 | tick | NOT-A-LOADER | per-tick diff state
+  file | function | class | reason
+  core/anvil_shadow.py | log_anvil_advice | NOT-A-LOADER | dedupe signature
+  core/aram_item_interaction_context.py | _get_index | BENIGN | gated by RM-439
+  core/archetype_picks.py | save_archetype_pick | FIXED-ELSEWHERE | re-read failure wrote {}+entry over the file; fixed by RM-444
+  core/archetype_picks.py | clear_archetype_pick | BENIGN | re-read failure returns False, nothing cached or written
+  core/arena_augment_playline.py | _rows | DEFECT-FIXED | gate (+ _load_index projection)
+  core/augment_external_source.py | get_priors | DEFECT-FIXED | RM-450: network failure served degraded, retried once per 300 s window (vs 15 s HTTP timeout)
+  core/augment_external_source.py | get_augment_meta | DEFECT-FIXED | RM-450: same shape and window as get_priors
+  core/augment_recommender.py | load_own_history | DEFECT-FIXED | locked-db scan cached under an unchanged key; per-mode gate; RM-450 row-count memo refuted twice and removed (per-call count cost is a follow-up)
+  core/augment_shadow.py | log_augment_advice | NOT-A-LOADER | dedupe signature
+  core/build_order_precompute.py | load_build_order_precompute | DEFECT-FIXED | OSError under unchanged mtime no longer cached
+  core/build_order_variants.py | load_build_order_variants | DEFECT-FIXED | OSError under unchanged mtime no longer cached
+  core/build_planner/fed_threat.py | _load_gold_map | DEFECT-FIXED | gate
+  core/build_planner/kit_synergy.py | _alias_index | BENIGN | projection of the cached catalog (RM-439 reviewed)
+  core/build_planner/replan.py | _load_recipe | DEFECT-FIXED | gate (was silent)
+  core/build_planner/situational.py | _load_catalog | DEFECT-FIXED | gate (was silent)
+  core/champ_select_shadow.py | log_champ_select_advice | NOT-A-LOADER | dedupe signature
+  core/champion_movespeed.py | _champ_index | DEFECT-FIXED | gate
+  core/champion_movespeed.py | _item_index | DEFECT-FIXED | gate
+  core/coaching_data_lock.py | _note_file_lock_failure | NOT-A-LOADER | lock-episode bookkeeping
+  core/daemon_slayer_client.py | champion_attackrange | DEFECT-FIXED | gate
+  core/daemon_slayer_client.py | champion_has_ability_data | DEFECT-FIXED | gate
+  core/daemon_slayer_client.py | _champion_is_stale | DEFECT-FIXED | gate; absent report stays cached
+  core/daemon_slayer_resolver.py | _load_hp_if_stale | BENIGN | failure returns before the cache write; mtime reload
+  core/defensive_picks.py | _load_champ_info | DEFECT-FIXED | gate
+  core/det_coach_shadow.py | log_det_coaching | NOT-A-LOADER | dedupe signature
+  core/ds_onhit_ap_roster.py | load_onhit_ap_roster | BENIGN | gated by RM-439
+  core/enemy_aware_stats.py | _load_champ_index | DEFECT-FIXED | gate
+  core/enemy_aware_stats.py | _load_stat_index | DEFECT-FIXED | gate
+  core/hz_build_shadow.py | log_precomputed_build | NOT-A-LOADER | dedupe signature
+  core/hz_choice_shadow.py | log_precomputed_choices | NOT-A-LOADER | dedupe signature
+  core/laning_scenario_precompute.py | load_build_orders | DEFECT-FIXED | per-mode gate
+  core/laning_scenario_precompute.py | load_laning_scenarios | DEFECT-FIXED | OSError under unchanged mtime no longer cached
+  core/live_benchmark_band_shadow.py | log_live_bands | NOT-A-LOADER | dedupe signature
+  core/live_metrics.py | _resolve_streamer | BENIGN | import failure is deterministic in-process
+  core/liveclient_cache.py | _loop | NOT-A-LOADER | poll loop snapshot
+  core/liveclient_cache.py | start | NOT-A-LOADER | task handle
+  core/liveclient_cache.py | stop | NOT-A-LOADER | task handle
+  core/log_retention.py | start | NOT-A-LOADER | worker/task handle (not a scan hit)
+  core/log_retention.py | stop | NOT-A-LOADER | task handle
+  core/log_setup.py | setup | NOT-A-LOADER | configured flag (frozen file)
+  core/macro_response_shadow.py | log_macro_response | NOT-A-LOADER | dedupe signature
+  core/minimap_blob_detect.py | _compute_and_cache_dots | NOT-A-LOADER | per-frame compute cache
+  core/minimap_districts.py | load_grid | DEFECT-FIXED | existing-file read error cached the embedded grid; per-key gate
+  core/minimap_identity.py | _icon_index | DEFECT-FIXED | partial build not cached; no rescan inside backoff; RM-450 per-icon gate on _masked_template
+  core/next_buy_fallback.py | _canon_table | DEFECT-FIXED | caches only a non-empty table
+  core/objective_playbook_shadow.py | log_objective_playbook | NOT-A-LOADER | dedupe signature
+  core/obs_frame_source.py | _get_obs_cfg | BENIGN | 5 s TTL retry
+  core/personal_build_wr.py | _item_meta | DEFECT-FIXED | gate (was silent)
+  core/pickban_targets.py | load_pickban_targets | DEFECT-FIXED | OSError under unchanged mtime no longer cached
+  core/rank_tier_bench.py | _refresh_now | BENIGN | keeps the prior grid; TTL retry
+  core/rank_tier_source.py | fetch_rows | BENIGN | negative cache expires
+  core/replay_history.py | match_detail | DEFECT-FIXED | cached a result built after _load_champ_index swallowed a read failure; per-path gate; RM-450 non-object / empty index is a failure
+  core/replay_narrative_shadow.py | log_replay_narrative | NOT-A-LOADER | dedupe signature
+  core/riot_api.py | _get_api_key | BENIGN | failures return uncached (not a scan hit)
+  core/vision_routing.py | read_or_escalate | NOT-A-LOADER | warn-once dropped-key signature set (not a scan hit)
+  core/vision_template_match.py | _atlas | DEFECT-FIXED | folder-scan failure per-category gate; absent opencv stays cached; RM-450 missing / empty folder is a failure
+  core/vision_template_match.py | _index | DEFECT-FIXED | caches only a projection of a loaded atlas
+  core/vision_tesseract.py | _regions | DEFECT-FIXED | legacy-file read error; absent file still cached
+  core/vision_tesseract.py | read_fast_fields | NOT-A-LOADER | per-tick OCR slow-field cache
+  core/ward_producer.py | tick | NOT-A-LOADER | per-tick diff state
 
   TOTALS: DEFECT-FIXED 28 | DEFECT-UNFIXED 0 | FIXED-ELSEWHERE 1 | BENIGN 10 | NOT-A-LOADER 21 | rows 60
 
@@ -871,7 +871,7 @@ def test_census_totals_match_its_rows():
     expected = {"DEFECT-FIXED": 28, "DEFECT-UNFIXED": 0, "FIXED-ELSEWHERE": 1,
                 "BENIGN": 10, "NOT-A-LOADER": 21}
     rows = [ln.strip() for ln in __doc__.splitlines()
-            if re.match(r"\s+core/\S+:\d+ \| ", ln)]
+            if re.match(r"\s+core/\S+\.py \| ", ln)]
     classes = [r.split(" | ")[2] for r in rows]
     # A zero-count class (DEFECT-UNFIXED since RM-450) has no row, so the
     # vocabulary check is a subset check; the exact counts below still pin it.
@@ -881,10 +881,10 @@ def test_census_totals_match_its_rows():
                              __doc__.split("TOTALS:")[1].splitlines()[0]))
     assert {c: int(totals[c]) for c in expected} == expected
     assert len(rows) == int(totals["rows"]) == sum(expected.values()) == 60
-    assert len({r.split(" | ")[0] for r in rows}) == len(rows), "duplicate row"
+    assert len({tuple(r.split(" | ")[:2]) for r in rows}) == len(rows), "duplicate row"
     root = Path(__file__).resolve().parent.parent
     for r in rows:
-        assert (root / r.split(":")[0]).is_file(), r
+        assert (root / r.split(" | ")[0]).is_file(), r
 
 
 def test_invalidate_clears_a_backoff(tmp_path, monkeypatch, clock):
