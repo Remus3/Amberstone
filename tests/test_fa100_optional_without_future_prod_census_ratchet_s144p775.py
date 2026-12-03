@@ -1,9 +1,9 @@
 """S144-P-775 - ruff FA100 (typing.Optional in a module with no ``from __future__ import annotations``) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select FA100`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 76 sites
-in 13 files, and the rule had no ratchet. Every site is the name ``Optional`` used as ``Optional[X]`` in an annotation
-(76 of 76 are ``typing.Optional``; the sibling ``typing.List`` / ``Union`` forms report zero here) inside a module that
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 77 sites
+in 13 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Every site is the name ``Optional`` used as ``Optional[X]`` in an annotation
+(77 of 77 are ``typing.Optional``; the sibling ``typing.List`` / ``Union`` forms report zero here) inside a module that
 has no ``from __future__ import annotations``, so on the py39 target ``X | None`` would be a runtime error and the
 rule asks for the future import first. Adding the import changes how every annotation in the module evaluates
 (``typing.get_type_hints``, dataclass and route-signature introspection), and five of the 13 files are frozen
@@ -49,7 +49,7 @@ _CENSUS = {
     "core/vision_tesseract.py": 17,
     "dashboard/routes_metrics.py": 2,
     "lcu/lcu_client.py": 2,
-    "lcu/lcu_postgame_collector.py": 9,
+    "lcu/lcu_postgame_collector.py": 10,
     "modes/shared_vision.py": 9,
     "tft/tft_live_analysis.py": 1,
     "tft/tft_ocr_reader.py": 6,
@@ -74,9 +74,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -127,7 +125,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 76
+    assert sum(_CENSUS.values()) == 77
     assert len(_CENSUS) == 13
 
 
@@ -145,7 +143,7 @@ def test_every_site_is_an_optional_subscript_in_a_future_less_module():
             assert _imports_optional_from_typing(trees[rel]), f"{rel} does not import Optional from typing"
         assert lines[rel][row - 1][col:].startswith("Optional["), f"{rel}:{row} is not an Optional[ subscript"
         checked += 1
-    assert checked == 76
+    assert checked == 77
 
 
 def test_probe_is_live():

@@ -1,11 +1,11 @@
 """S144-P-785 - ruff D101 (a public class with no docstring) is pinned as an exact production census.
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select D101`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 234
-findings in 124 files, and the rule had no ratchet. Every finding is the name of a module-level ``class`` statement
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 236
+findings in 126 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Every finding is the name of a module-level ``class`` statement
 whose body has no docstring (ruff's D106 owns nested classes, so none is nested). The shapes, read from the AST:
 
-- 151 are dataclasses, 14 subclass an exception, 13 are NamedTuple / TypedDict / Protocol classes and 56 are other
+- 152 are dataclasses, 14 subclass an exception, 14 are NamedTuple / TypedDict / Protocol classes and 56 are other
   plain classes (checked in that order, each class counted once).
 - 28 findings are in frozen or packaged-app modules (``app/__init__.py``, ``lcu/lcu_client.py``,
   ``ops/rc_supervisor.py`` and four files under ``ops/launcher/``), so a tree-wide docstring pass would reach them;
@@ -24,7 +24,6 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
-import re
 import subprocess
 import sys
 from collections import Counter
@@ -128,6 +127,7 @@ _CENSUS = {
     "ops/launcher/update_cycle.py": 1,
     "ops/launcher/updater.py": 17,
     "ops/loop/drain_waves_2_3.py": 1,
+    "ops/loop/lane_backoff.py": 1,
     "ops/loop/lane_sync.py": 1,
     "ops/loop/repo_review.py": 2,
     "ops/rc_self_monitor.py": 1,
@@ -161,6 +161,7 @@ _CENSUS = {
     "tools/ddragon_mirror_refresh.py": 2,
     "tools/ignored_prune_manifest.py": 1,
     "tools/outbound_reciprocity_check.py": 1,
+    "tools/ratchet_rules_union.py": 1,
     "tools/repin_subagent_cli.py": 2,
     "tools/replay_pickban_validate.py": 2,
     "tools/rm_id_registry.py": 1,
@@ -186,9 +187,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -246,8 +245,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 234
-    assert len(_CENSUS) == 124
+    assert sum(_CENSUS.values()) == 236
+    assert len(_CENSUS) == 126
 
 
 def test_every_finding_is_an_undocumented_top_level_class_and_shape_split_holds():
@@ -264,8 +263,8 @@ def test_every_finding_is_an_undocumented_top_level_class_and_shape_split_holds(
         assert col == node.col_offset + len("class "), f"{rel}:{row}:{col} is not on the class name"
         kinds[_kind(node)] += 1
         positions.add((rel, row))
-    assert kinds == {"dataclass": 151, "other": 56, "exception": 14, "typed": 13}
-    assert len(positions) == 234
+    assert kinds == {"dataclass": 152, "other": 56, "exception": 14, "typed": 14}
+    assert len(positions) == 236
     reserved = ("app/", "lcu/lcu_client.py", "ops/rc_supervisor.py", "ops/launcher/")
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(reserved)) == 28
 

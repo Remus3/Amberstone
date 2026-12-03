@@ -39,6 +39,8 @@ a row here on purpose.
   async, try, if and multi-line splits, so a site cannot change shape under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 1271 findings in 323 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -104,7 +106,7 @@ _CENSUS = {
     "coach_integration/enemy_stats.py": 2,
     "coaches/_adaptation_common.py": 1,
     "coaches/_base_coach.py": 16,
-    "coaches/adaptation_hint_cli.py": 6,
+    "coaches/adaptation_hint_cli.py": 7,
     "coaches/adaptation_hint_temporal.py": 2,
     "coaches/aram_coach.py": 23,
     "coaches/aram_team_analyzer.py": 4,
@@ -112,7 +114,7 @@ _CENSUS = {
     "coaches/brawl_coach.py": 13,
     "coaches/champ_select_coach.py": 3,
     "coaches/experimental_builder.py": 3,
-    "coaches/feedback.py": 1,
+    "coaches/feedback.py": 2,
     "coaches/replay_coach.py": 2,
     "coaches/sr_user_builds.py": 1,
     "coaches/tft_coach.py": 1,
@@ -126,6 +128,7 @@ _CENSUS = {
     "core/build_planner/fed_threat.py": 2,
     "core/build_planner/scoring.py": 1,
     "core/build_planner/situational.py": 2,
+    "core/cc_blended_ehp_context.py": 1,
     "core/cc_conditional_impact_context.py": 1,
     "core/champ_select_advisor_deterministic.py": 3,
     "core/daemon_slayer_client.py": 10,
@@ -173,12 +176,12 @@ _CENSUS = {
     "core/screen_grab.py": 3,
     "core/self_cast_log.py": 2,
     "core/smoothed_rates_101qq.py": 2,
-    "core/sr_aram_worker.py": 4,
+    "core/sr_aram_worker.py": 5,
     "core/tft_worker.py": 9,
     "core/vision_atlas_precompute.py": 4,
     "core/vision_fusion.py": 1,
     "core/vision_profiles.py": 8,
-    "core/vision_routing.py": 10,
+    "core/vision_routing.py": 8,
     "core/vision_template_match.py": 6,
     "core/vision_tesseract.py": 18,
     "core/vision_tracker.py": 2,
@@ -219,7 +222,7 @@ _CENSUS = {
     "dashboard/routes_ds_statcheck.py": 3,
     "dashboard/routes_ds_sweep.py": 3,
     "dashboard/routes_last_match.py": 2,
-    "dashboard/routes_loadout.py": 10,
+    "dashboard/routes_loadout.py": 11,
     "dashboard/routes_lobby_aux.py": 1,
     "dashboard/routes_metrics.py": 2,
     "dashboard/routes_moon_sync.py": 1,
@@ -228,7 +231,7 @@ _CENSUS = {
     "dashboard/routes_post_game_wpa.py": 1,
     "dashboard/routes_recordings.py": 1,
     "dashboard/routes_replay_events.py": 1,
-    "dashboard/routes_spike_curve.py": 9,
+    "dashboard/routes_spike_curve.py": 8,
     "dashboard/routes_spike_markers.py": 2,
     "dashboard/routes_sr_draft.py": 2,
     "dashboard/routes_sr_user_builds.py": 3,
@@ -239,8 +242,9 @@ _CENSUS = {
     "dashboard/server.py": 9,
     "game_reader/poller.py": 3,
     "game_reader/snapshot_normalizer.py": 6,
+    "item_advisor.py": 1,
     "lcu/lcu_client.py": 3,
-    "lcu/lcu_postgame_collector.py": 7,
+    "lcu/lcu_postgame_collector.py": 9,
     "lcu/lcu_pregame.py": 3,
     "lcu/lcu_rune_writer.py": 5,
     "lib/rewind_live_writer.py": 8,
@@ -255,6 +259,7 @@ _CENSUS = {
     "ops/audit/item_ah_drift_check.py": 1,
     "ops/audit/item_pen_drift_check.py": 2,
     "ops/audit/item_prose_drift_check.py": 1,
+    "ops/audit/lolmath_ds_sweep/g5_live_rank_probe.py": 1,
     "ops/launcher/first_run.py": 5,
     "ops/launcher/service_host.py": 19,
     "ops/launcher/updater.py": 4,
@@ -272,7 +277,6 @@ _CENSUS = {
     "scripts/build_carry_benchmarks.py": 1,
     "scripts/build_champ_kda.py": 1,
     "scripts/build_champion_benchmarks.py": 1,
-    "scripts/champion_drift_alerts.py": 1,
     "scripts/db_size_monitor.py": 1,
     "scripts/extract_champion_profiles.py": 1,
     "scripts/fetch_cdragon_pbe.py": 1,
@@ -286,7 +290,7 @@ _CENSUS = {
     "tft/cv/ocr_fields.py": 11,
     "tft/rounds/ground_truth.py": 1,
     "tft/tft_coach_engine.py": 13,
-    "tft/tft_data.py": 4,
+    "tft/tft_data.py": 3,
     "tft/tft_final_board.py": 6,
     "tft/tft_live_analysis.py": 15,
     "tft/tft_ocr_reader.py": 9,
@@ -331,6 +335,7 @@ _CENSUS = {
     "tools/gated_g423_base_capture.py": 4,
     "tools/gated_g424_calib_ready.py": 4,
     "tools/gated_g426_pgr_edge.py": 1,
+    "tools/gated_g704_st_census.py": 1,
     "tools/gated_live_probe.py": 2,
     "tools/gated_lx03_session_check.py": 1,
     "tools/gated_lx04_cast_check.py": 1,
@@ -352,10 +357,10 @@ _CENSUS = {
     "tools/outbound_reciprocity_check.py": 2,
     "tools/phase_watcher.py": 6,
     "tools/progress_watch.py": 3,
-    "tools/rc_facts.py": 9,
+    "tools/rc_facts.py": 10,
     "tools/recover_match_via_match_v5.py": 1,
     "tools/regen_ranged_marksman_builds_item213.py": 5,
-    "tools/repair_spend_ledger.py": 2,
+    "tools/repair_spend_ledger.py": 3,
     "tools/replay_build_order_validate.py": 4,
     "tools/replay_laning_verdict_validate.py": 5,
     "tools/replay_matchup_validate.py": 3,
@@ -387,20 +392,22 @@ _CENSUS = {
     "web_dashboard.py": 1,
 }
 
-_TOTAL = 1264
-_FILES = 320
+_TOTAL = 1271
+_FILES = 323
 _TOP_DIRS = {
-    "dashboard": 279, "core": 240, "tools": 196, "agents": 117, "coaches": 102, "ops": 93, "tft": 92, "coach_integration": 27, "vision_server": 21, "<root>": 20, "lcu": 18, "app": 17, "scripts": 15, "modes": 10, "game_reader": 9, "lib": 8,
+    "dashboard": 279, "core": 240, "tools": 199, "agents": 117, "coaches": 104, "ops": 94, "tft": 91,
+    "coach_integration": 27, "<root>": 21, "vision_server": 21, "lcu": 20, "app": 17, "scripts": 14, "modes": 10,
+    "game_reader": 9, "lib": 8,
 }
 _SPLITS = {
-    "import": 253, "from": 1011, "relative": 62, "star": 0, "in_function": 1264, "method": 284, "nested": 5,
-    "async": 15, "under_try": 631, "under_if": 210, "main_guard": 0, "multiline": 38,
+    "import": 252, "from": 1019, "relative": 60, "star": 0, "in_function": 1271, "method": 287, "nested": 5,
+    "async": 15, "under_try": 636, "under_if": 204, "main_guard": 0, "multiline": 38,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).
 _FROZEN_ROWS = {
-    "main.py": 5, "core/log_setup.py": 2, "core/moon_proxy.py": 3, "lcu/lcu_client.py": 3, "ops/rc_supervisor.py": 10,
-    "app/__init__.py": 2, "app/_game_lifecycle.py": 11, "app/_state_authority.py": 4,
+    "app/__init__.py": 2, "app/_game_lifecycle.py": 11, "app/_state_authority.py": 4, "core/log_setup.py": 2,
+    "core/moon_proxy.py": 3, "lcu/lcu_client.py": 3, "main.py": 5, "ops/rc_supervisor.py": 10,
 }
 _FROZEN = {
     "main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
@@ -426,9 +433,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -450,7 +455,7 @@ def _prod_diagnostics() -> list[tuple[str, dict]]:
 
 
 def _top_dir(rel: str) -> str:
-    return rel.split("/")[0] if "/" in rel else "<root>"
+    return rel.split("/", maxsplit=1)[0] if "/" in rel else "<root>"
 
 
 def _ancestors(node: ast.AST):

@@ -125,9 +125,7 @@ def _ruff(args: list[str], stdin: str | None = None, preview: bool = True, rules
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -141,7 +139,7 @@ def _prod_findings() -> list[tuple[str, str, int]]:
     """(rule, file, 1-based first row) of every production finding."""
     held = _held()
     out = []
-    for d in _ruff(["."]):
+    for d in _ruff(["."], rules=_RULES):
         rel = relative_posix(Path(d["filename"]).resolve())
         if rel in held:
             out.append((d["code"], rel, d["location"]["row"]))
@@ -236,7 +234,7 @@ def test_probe_flags_each_pattern_but_not_the_near_misses():
         "        total += i\n"  # clean: an accumulator, not an append loop
         "    return total + 1\n"
     )
-    found = Counter(d["code"] for d in _ruff(["--stdin-filename", "probe.py", "-"], stdin=src))
+    found = Counter(d["code"] for d in _ruff(["--stdin-filename", "probe.py", "-"], stdin=src, rules=_RULES))
     assert found["F841"] == 1
     assert found["PERF402"] == 1
     assert found["C420"] == 1

@@ -2,23 +2,23 @@
 
 Measured 2026-11-13 with ``ruff --isolated --preview --target-version py39 --select RUF052`` (ruff 0.17.3, the CI pin)
 over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored
-``ops/fleet_kit`` and the agent3 suite: 677 findings in 87 files, and no test named the rule (``ruff.toml`` does not
+``ops/fleet_kit`` and the agent3 suite: 678 findings in 86 files (re-pinned at the s180 repo landing), and no test named the rule (``ruff.toml`` does not
 select it and the stable rule set reports nothing for it). Every finding is one "Local dummy variable `_x` is
 accessed" message anchored on the BINDING of a leading-underscore name inside a function (not on the read). The shapes,
 read from the AST:
 
-- 597 findings sit on an assignment-target ``ast.Name`` (a plain assignment, a loop or ``with`` target, a tuple
+- 598 findings sit on an assignment-target ``ast.Name`` (a plain assignment, a loop or ``with`` target, a tuple
   unpack); 80 sit on the name of an ``except ... as _x`` handler, and those 80 are 40 handlers reported twice each.
-  The 677 findings are therefore 637 distinct positions (597 reported once, 40 reported twice).
+  The 678 findings are therefore 638 distinct positions (598 reported once, 40 reported twice).
 - every anchor's span is exactly the name; the name is never ``_`` or a dunder; the name is read (a Load) somewhere
   in the function that binds it, which is the rule's own condition.
-- 558 distinct (file, name) pairs: the same few names recur (``_e`` and ``_exc`` for exceptions, ``_key``, ``_sched``).
+- 559 distinct (file, name) pairs: the same few names recur (``_e`` and ``_exc`` for exceptions, ``_key``, ``_sched``).
 - 41 findings are in frozen or packaged-app modules (``app/``, ``main.py``, ``core/log_setup.py``,
   ``core/moon_proxy.py``, ``lcu/lcu_client.py``, ``ops/rc_dev_runtime.py``, ``ops/rc_supervisor.py``), so a tree-wide
   rename would reach them; the sites are counted, not rewritten.
 
 The idiom is deliberate: an underscore prefix is how this tree keeps a local from shadowing a module-level name or a
-builtin (``_e`` for an exception, ``_key`` for a loop variable, ``_exc``), and renaming 637 bindings would touch frozen
+builtin (``_e`` for an exception, ``_key`` for a loop variable, ``_exc``), and renaming 638 bindings would touch frozen
 modules and hundreds of unrelated lines for no behaviour gain, so the sites are counted, not rewritten.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -81,7 +81,7 @@ _CENSUS = {
     "coaches/_adaptation_common.py": 1,
     "coaches/_base_coach.py": 17,
     "coaches/adaptation_hint_cli.py": 4,
-    "coaches/aram_coach.py": 55,
+    "coaches/aram_coach.py": 57,
     "coaches/arena_coach.py": 20,
     "coaches/brawl_coach.py": 24,
     "coaches/loadout_resolver.py": 3,
@@ -93,7 +93,6 @@ _CENSUS = {
     "core/daemon_slayer_client.py": 21,
     "core/event_callouts.py": 2,
     "core/feature_policy.py": 2,
-    "core/hotkeys.py": 1,
     "core/liveclient_cache.py": 2,
     "core/log_setup.py": 3,
     "core/match_db.py": 2,
@@ -148,10 +147,10 @@ _CENSUS = {
 }
 
 # Measured from the AST (see the module docstring): anchor kind, distinct positions and their multiplicity.
-_KINDS = {"assign": 597, "except": 80}
-_POSITIONS = 637
-_MULTIPLICITY = {1: 597, 2: 40}
-_DISTINCT_NAMES = 558
+_KINDS = {"assign": 598, "except": 80}
+_POSITIONS = 638
+_MULTIPLICITY = {1: 598, 2: 40}
+_DISTINCT_NAMES = 559
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _MESSAGE = re.compile(r"Local dummy variable `(_[^`]+)` is accessed")
@@ -239,8 +238,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 677
-    assert len(_CENSUS) == 87
+    assert sum(_CENSUS.values()) == 678
+    assert len(_CENSUS) == 86
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 41
 
 

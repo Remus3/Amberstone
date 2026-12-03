@@ -1,12 +1,12 @@
 """S144-P-765 - ruff SIM105 (try / except / pass that contextlib.suppress would say) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select SIM105`` over every tracked ``.py`` that is not
-test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 255 sites in
-155 files, and the rule had no ratchet (S110, the silent broad catch, was pinned by S144-P-764 and S112 by S144-P-759;
+test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 245 sites in
+144 files (re-pinned at the s180 repo landing), and the rule had no ratchet (S110, the silent broad catch, was pinned by S144-P-764 and S112 by S144-P-759;
 the two overlap on the ``except Exception: pass`` sites, SIM105 also reaches the narrow ones). Every site is the same
-shape: a ``try`` with ONE handler whose whole body is ``pass``, no ``else`` and no ``finally`` (measured: 255 of 255).
-The handler types are 110 ``Exception``, 70 ``OSError``, 30 tuples, 18 ``sqlite3.Error`` and a tail of single narrow
-types; none is a bare ``except:`` or a ``BaseException``. Rewriting 255 sites to ``with contextlib.suppress(...)`` is a
+shape: a ``try`` with ONE handler whose whole body is ``pass``, no ``else`` and no ``finally`` (measured: 245 of 245).
+The handler types are 100 ``Exception``, 72 ``OSError``, 30 tuples, 17 ``sqlite3.Error`` and a tail of single narrow
+types; none is a bare ``except:`` or a ``BaseException``. Rewriting 245 sites to ``with contextlib.suppress(...)`` is a
 style pass that touches frozen modules (``app/``, ``core/log_setup.py``, ``lcu/lcu_client.py``, ``ops/rc_dev_runtime.py``,
 ``ops/rc_supervisor.py``) for no behaviour, so the sites are counted, not rewritten.
 
@@ -44,6 +44,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/_supervisor_common.py": 1,
+    "agents/_supervisor_http.py": 1,
     "agents/agent2_backend/file_ingest.py": 2,
     "agents/agent2_backend/ws_server.py": 1,
     "agents/agent4_coach_mentor/analyzer.py": 1,
@@ -53,20 +54,19 @@ _CENSUS = {
     "app/_loop.py": 1,
     "coaches/aram_coach.py": 5,
     "coaches/champ_pool_recommender.py": 1,
-    "coaches/experimental_builder.py": 1,
     "coaches/loadout_resolver.py": 1,
     "core/aram_item_interaction_context.py": 1,
     "core/augment_recommender.py": 2,
-    "core/build_planner/replan.py": 2,
+    "core/build_planner/replan.py": 1,
     "core/damage_mix.py": 1,
     "core/decision_detector.py": 1,
     "core/disk_guard.py": 1,
     "core/draft_score.py": 1,
     "core/duration_winrate.py": 1,
     "core/feature_policy.py": 2,
+    "core/game_window.py": 2,
     "core/highlight_reel.py": 3,
     "core/hot_reload.py": 3,
-    "core/hotkeys.py": 1,
     "core/http_head_deadline.py": 1,
     "core/http_host_gate.py": 2,
     "core/lcu_events.py": 1,
@@ -90,7 +90,6 @@ _CENSUS = {
     "core/precomputed_laning_coach.py": 1,
     "core/replay_history.py": 3,
     "core/riot_api_cache.py": 3,
-    "core/session_hygiene.py": 1,
     "core/snowball_elasticity.py": 1,
     "core/sr_aram_worker.py": 2,
     "core/tft_worker.py": 2,
@@ -103,9 +102,6 @@ _CENSUS = {
     "dashboard/routes_bench_rank_tier.py": 1,
     "dashboard/routes_bench_role_bracket.py": 1,
     "dashboard/routes_build_plan.py": 1,
-    "dashboard/routes_cc_blended_ehp_threat.py": 1,
-    "dashboard/routes_cc_conditional_pressure.py": 1,
-    "dashboard/routes_cc_pairing.py": 1,
     "dashboard/routes_champ_benchmarks.py": 1,
     "dashboard/routes_damage_mix.py": 1,
     "dashboard/routes_draft_elo.py": 2,
@@ -118,25 +114,18 @@ _CENSUS = {
     "dashboard/routes_ds_statcheck.py": 2,
     "dashboard/routes_ds_sweep.py": 1,
     "dashboard/routes_duo_synergy.py": 1,
-    "dashboard/routes_duration_winrate.py": 1,
     "dashboard/routes_events.py": 1,
     "dashboard/routes_loadout.py": 1,
     "dashboard/routes_loop_control.py": 2,
     "dashboard/routes_loop_monitor.py": 2,
     "dashboard/routes_loop_status.py": 1,
     "dashboard/routes_moon_sync.py": 1,
-    "dashboard/routes_op_score.py": 1,
     "dashboard/routes_patch_impact.py": 1,
-    "dashboard/routes_peel_priority.py": 1,
-    "dashboard/routes_perf_curve.py": 1,
     "dashboard/routes_player_profile.py": 2,
     "dashboard/routes_playstyle_labels.py": 1,
-    "dashboard/routes_post_game_rubric.py": 1,
     "dashboard/routes_recordings.py": 2,
     "dashboard/routes_scouting.py": 1,
-    "dashboard/routes_snowball_elasticity.py": 1,
     "dashboard/routes_spike_curve.py": 1,
-    "dashboard/routes_spike_markers.py": 1,
     "dashboard/routes_state.py": 5,
     "dashboard/routes_tft.py": 1,
     "dashboard/routes_ward_heat.py": 1,
@@ -152,7 +141,7 @@ _CENSUS = {
     "ops/launcher/update_cycle.py": 1,
     "ops/launcher/updater.py": 2,
     "ops/loop/drain_waves_2_3.py": 1,
-    "ops/loop/fleet_route.py": 1,
+    "ops/loop/fleet_route.py": 2,
     "ops/loop/headless_env.py": 1,
     "ops/loop/inbox_tick.py": 2,
     "ops/loop/lane_launcher.py": 1,
@@ -161,6 +150,7 @@ _CENSUS = {
     "ops/loop/repo_review.py": 1,
     "ops/loop/slots.py": 1,
     "ops/loop/winmutex.py": 2,
+    "ops/phase3_file_audit.py": 2,
     "ops/rc_dev_runtime.py": 3,
     "ops/rc_self_monitor.py": 2,
     "ops/rc_supervisor.py": 11,
@@ -171,6 +161,7 @@ _CENSUS = {
     "tools/bytecode_hygiene.py": 1,
     "tools/caveman_default.py": 1,
     "tools/ci_watchdog.py": 1,
+    "tools/console_flash_control.py": 1,
     "tools/daemon_slayer_extract.py": 1,
     "tools/ds_matchdb_mcp_server.py": 1,
     "tools/gated_b29_window_parity.py": 1,
@@ -195,8 +186,6 @@ _CENSUS = {
     "tools/shadow_archive_split.py": 1,
     "tools/sibling_name_sweep.py": 1,
     "tools/stop_claim_gate.py": 2,
-    "vision_server/_game_window.py": 2,
-    "vision_server/_http.py": 1,
     "vision_server/_pool.py": 1,
 }
 
@@ -216,9 +205,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -262,8 +249,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 255
-    assert len(_CENSUS) == 155
+    assert sum(_CENSUS.values()) == 245
+    assert len(_CENSUS) == 144
 
 
 def test_every_site_is_a_single_pass_handler():
@@ -281,8 +268,8 @@ def test_every_site_is_a_single_pass_handler():
         if isinstance(h.type, ast.Name) and h.type.id == "Exception":
             broad += 1
         checked += 1
-    assert checked == 255
-    assert broad == 110, f"the broad `except Exception: pass` share moved: {broad}"
+    assert checked == 245
+    assert broad == 100, f"the broad `except Exception: pass` share moved: {broad}"
 
 
 def test_probe_is_live():

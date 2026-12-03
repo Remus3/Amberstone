@@ -113,7 +113,7 @@ def test_on_a_full_clone_every_cited_sha_is_a_2026_06_22_commit_for_its_page():
         subject = _git("log", "-1", "--format=%ad %s", "--date=short", sha)
         assert subject.startswith("2026-06-22 ") and words in subject, (sha, subject)
     for dead in _DEAD:
-        assert _git("cat-file", "-t", dead) == "", dead
+        assert _git("rev-parse", "--verify", "--quiet", f"{dead}^{{commit}}") == "", dead
 
 
 def test_the_adjudicator_is_claude_only_and_the_handshake_name_is_all_that_is_left():

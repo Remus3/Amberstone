@@ -5,11 +5,11 @@ preview-only, so ``--preview`` is required) over every tracked ``.py`` that is n
 ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite. Neither rule had a ratchet (the size
 family PLR0911 / PLR0912 / PLR0913 / PLR0914 / PLR0915 / PLR0917 / PLR1702 was pinned in S144-P-787 to S144-P-795).
 
-PLR0916 - 13 findings in 11 files. Each is one ``if`` or ``elif`` whose test holds more than five boolean operands
+PLR0916 - 14 findings in 12 files (re-pinned at the s180 repo landing). Each is one ``if`` or ``elif`` whose test holds more than five boolean operands
 (the default ``max-bool-expr``). ruff reports the position of the test expression, and its number is the count of
 operand leaves of the test with every nested ``and`` / ``or`` flattened (a comparison, a call or a ``not`` is one
-leaf), which the test recomputes from the AST and matches on every site: 9 at 6 operands, 3 at 7, 1 at 8 (the
-``gated_lx06_events_check.py`` end-of-file cap check); 12 are ``if`` and 1 is ``elif``; 6 are in ``tools/``; none is
+leaf), which the test recomputes from the AST and matches on every site: 10 at 6 operands, 3 at 7, 1 at 8 (the
+``gated_lx06_events_check.py`` end-of-file cap check); 13 are ``if`` and 1 is ``elif``; 7 are in ``tools/``; none is
 in a frozen or packaged-app module. The idiom is a validator or a shape check that rejects on the first bad field in
 one condition (a path-traversal screen, an AST call-shape match, a row-shape check); splitting it into named
 predicates is a readability choice per site, so the sites are counted, not rewritten.
@@ -60,6 +60,7 @@ _CENSUS_BOOL = {
     "ops/rc_state_validator.py": 1,
     "tft/rounds/ground_truth.py": 1,
     "tools/ds_parity_map.py": 2,
+    "tools/gated_g232_layout_diff.py": 1,
     "tools/gated_g717_arena_readback.py": 1,
     "tools/gated_lx06_events_check.py": 1,
     "tools/gated_lx07_recap_check.py": 1,
@@ -70,7 +71,7 @@ _CENSUS_METHODS = {
 }
 
 # operand count (ruff's own number) -> number of PLR0916 findings.
-_BOOL_SIZES = {6: 9, 7: 3, 8: 1}
+_BOOL_SIZES = {6: 10, 7: 3, 8: 1}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -160,9 +161,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS_BOOL.values()) == 13
-    assert len(_CENSUS_BOOL) == 11
-    assert sum(_BOOL_SIZES.values()) == 13
+    assert sum(_CENSUS_BOOL.values()) == 14
+    assert len(_CENSUS_BOOL) == 12
+    assert sum(_BOOL_SIZES.values()) == 14
     assert sum(_CENSUS_METHODS.values()) == 1
 
 
@@ -195,11 +196,11 @@ def test_every_finding_matches_the_ast_and_shape_split_holds():
             assert len(pub) == int(match.group(1)), f"{rel}:{row} ruff says {match.group(1)}, AST says {len(pub)}"
             methods.append((rel, cls.name, len(pub), "__init__" in pub))
     assert dict(sizes) == _BOOL_SIZES
-    assert kinds == {"if": 12, "elif": 1}
-    assert len(positions) == 13
+    assert kinds == {"if": 13, "elif": 1}
+    assert len(positions) == 14
     assert methods == [("tft/rounds/store.py", "RoundStore", 29, True)]
     assert sum(n for rel, n in _CENSUS_BOOL.items() if rel.startswith(_RESERVED)) == 0
-    assert sum(n for rel, n in _CENSUS_BOOL.items() if rel.startswith("tools/")) == 6
+    assert sum(n for rel, n in _CENSUS_BOOL.items() if rel.startswith("tools/")) == 7
 
 
 def test_probe_is_live():

@@ -2,28 +2,28 @@
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select ANN401`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-831 findings in 171 files (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+891 findings in 179 files (re-pinned at the s180 repo landing; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-annotations family never runs for this rule; its siblings ANN201 (S144-P-849), ANN202 (S144-P-851), ANN204
 (S144-P-774), ANN205 / ANN206 (S144-P-760) and ANN002 / ANN003 (S144-P-801) each have a census, ANN401 had none. It is
 a stable rule (no preview flag is needed).
 
 What the sites are, so a reader does not have to re-derive them:
 
-- Ruff anchors one finding on the ``Any`` annotation expression itself, on one line. 825 are the bare name ``Any``,
+- Ruff anchors one finding on the ``Any`` annotation expression itself, on one line. 885 are the bare name ``Any``,
   4 are ``Optional[Any]`` and 2 are ``Any | None``.
-- 716 annotate a plain positional-or-keyword parameter, 29 a keyword-only one, 18 a ``**kwargs`` and 5 a ``*args``
-  parameter, and 63 annotate a return value (``-> Any``). No site annotates a positional-only parameter.
-- 2 sit in an ``async def``, 74 in a method, 20 in a nested function and 10 in a decorated function; 544 sit in a
+- 775 annotate a plain positional-or-keyword parameter, 29 a keyword-only one, 18 a ``**kwargs`` and 5 a ``*args``
+  parameter, and 64 annotate a return value (``-> Any``). No site annotates a positional-only parameter.
+- 2 sit in an ``async def``, 75 in a method, 20 in a nested function and 13 in a decorated function; 591 sit in a
   function with a leading-underscore name.
 - Frozen files carry rows (``app/_loop.py`` 1, ``ops/rc_supervisor.py`` 1): counted, never edited, pinned by name.
   The two cross-repo byte-pinned files carry no row. The packaging-owned ``ops/launcher`` tree carries four files
   (``first_run.py`` 6, ``service_host.py`` 12, ``update_cycle.py`` 13, ``updater.py`` 10): counted only.
 - ``tft/tft_scouting.py`` (27), ``tft/engine/comps.py`` (22), ``core/death_recap.py`` (21),
-  ``core/focus_board_live.py`` (20), ``core/obs_recorder.py`` (16) and ``lib/ingest_receipt.py`` (16) carry the most.
+  ``core/focus_board_live.py`` (20), ``tools/ds_patch_diff.py`` (18), ``core/obs_recorder.py`` (16) and ``lib/ingest_receipt.py`` (16) carry the most.
 
 The sites are counted, not rewritten, on purpose: ``Any`` is the honest annotation for the JSON-shaped dicts, Live
 Client payloads and duck-typed collaborators these helpers take, the repo does not run a type checker over production
-code, and swapping in a narrower type is a signature claim that has to be exactly right at each of 831 places (a wrong
+code, and swapping in a narrower type is a signature claim that has to be exactly right at each of 891 places (a wrong
 annotation is worse than ``Any``). A NEW finding is a new ``Any`` annotation: narrow it, or add a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -60,12 +60,12 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/_supervisor_http.py": 6,
+    "agents/_supervisor_http.py": 7,
     "agents/agent0_gatekeeper/evaluator.py": 3,
     "agents/agent1_lead/scheduler.py": 5,
     "agents/agent2_backend/file_ingest.py": 2,
     "agents/agent2_backend/game_ingest.py": 9,
-    "agents/agent2_backend/ws_server.py": 3,
+    "agents/agent2_backend/ws_server.py": 4,
     "agents/agent4_coach_mentor/advisory_sweeper.py": 4,
     "agents/agent4_coach_mentor/cold_streak_detector.py": 5,
     "agents/agent4_coach_mentor/insight_detector.py": 6,
@@ -85,8 +85,10 @@ _CENSUS = {
     "app/_loop.py": 1,
     "coaches/champ_pool_recommender.py": 6,
     "coaches/champ_select_coach.py": 2,
+    "coaches/experimental_builder.py": 6,
     "coaches/replay_coach.py": 2,
     "coaches/sr_draft_profile.py": 13,
+    "coaches/sr_user_builds.py": 1,
     "core/anthropic_client.py": 4,
     "core/aram_balance_context.py": 4,
     "core/aram_tenacity_context.py": 3,
@@ -96,10 +98,11 @@ _CENSUS = {
     "core/coach_output.py": 4,
     "core/coach_trace.py": 6,
     "core/coaching_payload.py": 2,
+    "core/coaching_timestamps.py": 2,
     "core/comp_coverage.py": 15,
     "core/config_validator.py": 3,
     "core/corpus_hygiene.py": 6,
-    "core/cost_tracker.py": 3,
+    "core/cost_tracker.py": 4,
     "core/death_recap.py": 21,
     "core/disk_guard.py": 3,
     "core/edge_watcher.py": 1,
@@ -111,15 +114,15 @@ _CENSUS = {
     "core/lcu_ranked.py": 7,
     "core/live_event_deriver.py": 6,
     "core/live_event_hub.py": 3,
-    "core/live_item_tape.py": 3,
+    "core/live_item_tape.py": 5,
     "core/live_item_tape_store.py": 9,
     "core/live_session_recorder.py": 11,
     "core/liveclient_cache.py": 2,
-    "core/log_retention.py": 2,
+    "core/log_retention.py": 6,
     "core/match_metrics.py": 4,
     "core/math_core.py": 5,
     "core/mayhem_detect.py": 4,
-    "core/meta_crawl.py": 3,
+    "core/meta_crawl.py": 2,
     "core/metric_streamer.py": 2,
     "core/metrics_cache.py": 1,
     "core/moment_marks.py": 12,
@@ -128,11 +131,12 @@ _CENSUS = {
     "core/polled_json.py": 1,
     "core/precomputed_replay_narrative.py": 7,
     "core/provider_cascade.py": 5,
-    "core/raw_documents.py": 4,
+    "core/raw_documents.py": 11,
     "core/relay_age.py": 2,
     "core/resolved_wr.py": 12,
     "core/riot_api.py": 1,
     "core/riot_api_cache.py": 1,
+    "core/riot_retry.py": 2,
     "core/self_cast_log.py": 10,
     "core/sgp_client.py": 1,
     "core/sr_aram_worker.py": 3,
@@ -141,14 +145,14 @@ _CENSUS = {
     "dashboard/_adaptation_latch.py": 9,
     "dashboard/_arm_confirm.py": 5,
     "dashboard/_idempotency.py": 2,
-    "dashboard/routes_ds_statcheck.py": 3,
+    "dashboard/routes_ds_statcheck.py": 4,
     "dashboard/routes_scouting.py": 4,
     "dashboard/routes_team_context.py": 3,
-    "dashboard/routes_tft.py": 13,
+    "dashboard/routes_tft.py": 15,
     "dashboard/view_router_state.py": 2,
     "lib/ddragon/fetch.py": 4,
     "lib/game_data/build.py": 1,
-    "lib/game_data/fetch.py": 2,
+    "lib/game_data/fetch.py": 3,
     "lib/game_data/replay.py": 1,
     "lib/game_data/sources.py": 4,
     "lib/http/client.py": 5,
@@ -175,6 +179,7 @@ _CENSUS = {
     "tft/rounds/ground_truth.py": 2,
     "tft/rounds/store.py": 2,
     "tft/tft_placement.py": 1,
+    "tft/tft_roll_odds.py": 4,
     "tft/tft_scouting.py": 27,
     "tools/champion_loadout_cleanup_pollution_item213.py": 1,
     "tools/daemon_slayer_abilities_extract.py": 8,
@@ -185,7 +190,7 @@ _CENSUS = {
     "tools/daemon_slayer_wiki_stats_extract.py": 7,
     "tools/ddragon_mirror_refresh.py": 4,
     "tools/ds_parity_run.py": 2,
-    "tools/ds_patch_diff.py": 7,
+    "tools/ds_patch_diff.py": 18,
     "tools/ds_wiki_staleness_check.py": 3,
     "tools/gated_ds_flag_eyeball.py": 3,
     "tools/gated_g236_loadout_push.py": 2,
@@ -199,17 +204,20 @@ _CENSUS = {
     "tools/gated_g312_aram_debounce_lag.py": 4,
     "tools/gated_g313_mayhem_aug.py": 4,
     "tools/gated_g314_tower_input.py": 4,
-    "tools/gated_g412_capgap_chip.py": 3,
+    "tools/gated_g412_capgap_chip.py": 4,
     "tools/gated_g416_counter_chips.py": 4,
     "tools/gated_g417_onhit_render.py": 3,
     "tools/gated_g418_jhin_lethality.py": 1,
     "tools/gated_g419_cache_freeze.py": 4,
     "tools/gated_g423_base_capture.py": 3,
-    "tools/gated_g424_calib_ready.py": 1,
-    "tools/gated_g426_pgr_edge.py": 2,
+    "tools/gated_g424_calib_ready.py": 4,
+    "tools/gated_g426_pgr_edge.py": 4,
     "tools/gated_g505_mode_mods.py": 3,
     "tools/gated_g506_debounce_lag.py": 9,
     "tools/gated_g5_focus_layout.py": 5,
+    "tools/gated_g704_st_census.py": 3,
+    "tools/gated_g714_hp_curve.py": 5,
+    "tools/gated_g715_crit_share.py": 1,
     "tools/gated_g717_arena_readback.py": 2,
     "tools/gated_lx01_draft_check.py": 3,
     "tools/gated_lx02_payload_check.py": 5,
@@ -233,14 +241,14 @@ _CENSUS = {
     "tools/spec_watch.py": 4,
 }
 
-# Exact shape splits over the 831 sites.
-_KINDS = {"plain": 716, "kwonly": 29, "kwarg": 18, "vararg": 5, "return": 63}
-_SPANS = {"Any": 825, "Optional[Any]": 4, "Any | None": 2}
+# Exact shape splits over the 891 sites.
+_KINDS = {"plain": 775, "kwonly": 29, "kwarg": 18, "vararg": 5, "return": 64}
+_SPANS = {"Any": 885, "Optional[Any]": 4, "Any | None": 2}
 _ASYNC = 2
-_METHODS = 74
+_METHODS = 75
 _NESTED = 20
-_PRIVATE_NAME = 544
-_DECORATED = 10
+_PRIVATE_NAME = 591
+_DECORATED = 13
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
 _FROZEN = {
@@ -251,8 +259,8 @@ _FROZEN = {
 _FROZEN_ROWS = {"app/_loop.py": 1, "ops/rc_supervisor.py": 1}
 _BYTE_PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 _LAUNCHER_ROWS = {
-    "ops/launcher/first_run.py": 6, "ops/launcher/service_host.py": 12,
-    "ops/launcher/update_cycle.py": 13, "ops/launcher/updater.py": 10,
+    "ops/launcher/first_run.py": 6, "ops/launcher/service_host.py": 12, "ops/launcher/update_cycle.py": 13,
+    "ops/launcher/updater.py": 10,
 }
 
 
@@ -271,9 +279,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -342,8 +348,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 831
-    assert len(_CENSUS) == 171
+    assert sum(_CENSUS.values()) == 891
+    assert len(_CENSUS) == 179
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -383,7 +389,7 @@ def test_every_site_is_the_pinned_annotation_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 831
+    assert total == 891
     assert dict(kinds) == _KINDS
     assert dict(spans) == _SPANS
     assert n_async == _ASYNC
@@ -405,7 +411,7 @@ def test_the_ann401_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 831
+    assert len(found) == 891
 
 
 def test_probe_flags_any_annotations_but_not_the_near_misses():

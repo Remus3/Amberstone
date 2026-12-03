@@ -2,11 +2,11 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select DOC402`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-33 findings in 28 files, and the rule had no ratchet. The rule is preview-only: the stable rule set reports nothing, so
+40 findings in 34 files (re-pinned at the s180 repo landing), and the rule had no ratchet. The rule is preview-only: the stable rule set reports nothing, so
 this is the only place the sites are watched. Ruff anchors a finding on the function's DOCSTRING statement (the first
 statement of the body), not on the ``def``. Every site is a function whose own scope (nested functions, lambdas and
-classes excluded) holds a ``yield`` / ``yield from`` and whose docstring has no Google-style ``Yields:`` section: 25 plain
-generators and 8 ``@contextmanager`` generators (3 spelled ``contextmanager``, 5 ``contextlib.contextmanager``).
+classes excluded) holds a ``yield`` / ``yield from`` and whose docstring has no Google-style ``Yields:`` section: 31 plain
+generators and 9 ``@contextmanager`` generators (3 spelled ``contextmanager``, 6 ``contextlib.contextmanager``).
 
 The sites are counted, not rewritten, on purpose: each docstring already states what the generator yields in a prose
 sentence (or its name says it: ``iter_*``, ``_name_keys``); a ``Yields:`` block per site is churn with no behaviour
@@ -57,24 +57,30 @@ _CENSUS = {
     "core/build_planner/champ_kit_data.py": 1,
     "core/build_planner/kit_synergy.py": 1,
     "core/champion_movespeed.py": 1,
+    "core/cost_tracker.py": 1,
     "core/live_benchmark_band.py": 1,
+    "core/meta_crawl.py": 1,
     "core/minimap_identity.py": 1,
+    "core/patch_impact.py": 1,
     "core/pickban_targets.py": 1,
     "core/riot_api.py": 2,
     "core/sgp_client.py": 1,
     "core/vision_template_match.py": 1,
     "dashboard/routes_diag.py": 1,
+    "lib/game_data/lua_text.py": 1,
     "modules/cache_engine.py": 1,
     "ops/loop/executor.py": 1,
     "ops/loop/slots.py": 1,
+    "ops/loop/usage_cause.py": 1,
     "ops/loop/winmutex.py": 1,
     "scripts/repair_tft_match_rows.py": 1,
     "tools/aram_raw_replay.py": 1,
     "tools/credential_history_scan.py": 1,
     "tools/daemon_slayer_extract.py": 1,
     "tools/det_coach_shadow_report.py": 1,
+    "tools/gated_g714_hp_curve.py": 1,
     "tools/sibling_name_sweep.py": 2,
-    "tools/stop_claim_gate.py": 2,
+    "tools/stop_claim_gate.py": 3,
     "tools/unresolved_token_scan.py": 2,
     "vision_server/_reap.py": 1,
 }
@@ -89,24 +95,30 @@ _KINDS = {
     "core/build_planner/champ_kit_data.py": {"gen": 1},
     "core/build_planner/kit_synergy.py": {"gen": 1},
     "core/champion_movespeed.py": {"gen": 1},
+    "core/cost_tracker.py": {"cm": 1},
     "core/live_benchmark_band.py": {"gen": 1},
+    "core/meta_crawl.py": {"gen": 1},
     "core/minimap_identity.py": {"gen": 1},
+    "core/patch_impact.py": {"gen": 1},
     "core/pickban_targets.py": {"gen": 1},
     "core/riot_api.py": {"cm": 2},
     "core/sgp_client.py": {"gen": 1},
     "core/vision_template_match.py": {"gen": 1},
     "dashboard/routes_diag.py": {"gen": 1},
+    "lib/game_data/lua_text.py": {"gen": 1},
     "modules/cache_engine.py": {"cm": 1},
     "ops/loop/executor.py": {"gen": 1},
     "ops/loop/slots.py": {"cm": 1},
+    "ops/loop/usage_cause.py": {"gen": 1},
     "ops/loop/winmutex.py": {"cm": 1},
     "scripts/repair_tft_match_rows.py": {"cm": 1},
     "tools/aram_raw_replay.py": {"gen": 1},
     "tools/credential_history_scan.py": {"gen": 1},
     "tools/daemon_slayer_extract.py": {"gen": 1},
     "tools/det_coach_shadow_report.py": {"gen": 1},
+    "tools/gated_g714_hp_curve.py": {"gen": 1},
     "tools/sibling_name_sweep.py": {"gen": 2},
-    "tools/stop_claim_gate.py": {"gen": 2},
+    "tools/stop_claim_gate.py": {"gen": 3},
     "tools/unresolved_token_scan.py": {"gen": 2},
     "vision_server/_reap.py": {"gen": 1},
 }
@@ -130,9 +142,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -200,13 +210,13 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 33
-    assert len(_CENSUS) == 28
-    assert sorted(set(_CENSUS.values())) == [1, 2]
+    assert sum(_CENSUS.values()) == 40
+    assert len(_CENSUS) == 34
+    assert sorted(set(_CENSUS.values())) == [1, 2, 3]
     assert set(_KINDS) == set(_CENSUS)
     assert all(sum(kinds.values()) == _CENSUS[rel] for rel, kinds in _KINDS.items())
-    assert sum(k.get("gen", 0) for k in _KINDS.values()) == 25
-    assert sum(k.get("cm", 0) for k in _KINDS.values()) == 8
+    assert sum(k.get("gen", 0) for k in _KINDS.values()) == 31
+    assert sum(k.get("cm", 0) for k in _KINDS.values()) == 9
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
                 "ops/rc_dev_runtime.py", "ops/rc_supervisor.py")
     assert not [rel for rel in _CENSUS if rel in reserved or rel.startswith("app/")], "a frozen file carries a row"
@@ -221,7 +231,7 @@ def test_every_site_is_a_documented_generator():
         kind = _site((REPO_ROOT / rel).read_text(encoding="utf-8"), row, col)
         kinds.setdefault(rel, Counter())[kind] += 1
         checked += 1
-    assert checked == 33
+    assert checked == 40
     assert {rel: dict(c) for rel, c in kinds.items()} == _KINDS
 
 

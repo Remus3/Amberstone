@@ -2,13 +2,13 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select FURB118`` over every tracked
 ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3
-suite: 108 findings in 65 files, and the rule had no ratchet. Ruff anchors a finding on the ``lambda`` keyword or on the
-``def`` NAME. 105 are a ``lambda`` and 3 a one-return ``def``. 101 want ``operator.itemgetter`` (a subscript or a tuple of
+suite: 104 findings in 62 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Ruff anchors a finding on the ``lambda`` keyword or on the
+``def`` NAME. 101 are a ``lambda`` and 3 a one-return ``def``. 97 want ``operator.itemgetter`` (a subscript or a tuple of
 subscripts) and 7 want a comparison operator (``eq``, ``ne``, ``lt``, ``le``, ``gt``, ``ge``, ``contains``, one each).
-Of the 105 lambdas, 72 are the ``key=`` of a ``sorted`` / ``sort`` / ``max`` / ``min`` call, 18 are an element of a tuple
-and 15 a value in a dict (a table of comparison functions). 20 sit in 16 files under ``tools/``; none is in a frozen
+Of the 101 lambdas, 68 are the ``key=`` of a ``sorted`` / ``sort`` / ``max`` / ``min`` call, 18 are an element of a tuple
+and 15 a value in a dict (a table of comparison functions). 21 sit in 16 files under ``tools/``; none is in a frozen
 file. The sites are counted, not rewritten: swapping a lambda for ``operator.itemgetter(0)`` is not a behaviour change,
-and 108 import edits across the tree are churn with a regression risk for no gain.
+and 104 import edits across the tree are churn with a regression risk for no gain.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
   test, so the table never carries a dead or stale row. A NEW reimplemented operator is a new finding: use the
@@ -50,7 +50,7 @@ _CENSUS = {
     "coaches/adaptation_hint_aggregates.py": 2,
     "coaches/champ_pool_recommender.py": 1,
     "core/augment_external_source.py": 1,
-    "core/build_planner/relax.py": 7,
+    "core/build_planner/relax.py": 8,
     "core/build_planner/replan.py": 1,
     "core/champ_select_advisor_deterministic.py": 1,
     "core/defensive_picks.py": 1,
@@ -61,8 +61,8 @@ _CENSUS = {
     "core/minimap_blob_detect.py": 1,
     "core/moment_marks.py": 1,
     "core/opening_tendency.py": 1,
-    "core/pgr_event_report.py": 2,
-    "core/player_gpi.py": 8,
+    "core/pgr_event_report.py": 1,
+    "core/player_gpi.py": 6,
     "core/precomputed_replay_narrative.py": 1,
     "core/rune_wpa.py": 1,
     "core/skill_wpa.py": 1,
@@ -79,14 +79,11 @@ _CENSUS = {
     "item_advisor.py": 1,
     "lib/game_data/build.py": 1,
     "ops/audit/ds_perm_swarm/build_kit_axis_item_credit.py": 2,
-    "ops/audit/ds_perm_swarm/build_survivability_item_credit.py": 1,
-    "ops/audit/ds_perm_swarm/build_survivability_item_credit_enchanter.py": 1,
-    "ops/audit/ds_perm_swarm/build_survivability_item_credit_tank.py": 1,
+    "ops/audit/ds_perm_swarm/credit_table_check.py": 1,
     "ops/audit/ds_perm_swarm/run_harness.py": 1,
     "ops/audit/opponent_prior_gonogo.py": 1,
     "ops/loop/repo_review.py": 2,
     "scripts/audit_api_surface.py": 1,
-    "scripts/champion_drift_alerts.py": 1,
     "scripts/fetch_cdragon_tft.py": 1,
     "scripts/repair_tft_match_rows.py": 1,
     "tft/cv/ocr_fields.py": 1,
@@ -106,7 +103,7 @@ _CENSUS = {
     "tools/gated_lx06_events_check.py": 1,
     "tools/gated_y01_chain_report.py": 1,
     "tools/mine_event_patterns.py": 1,
-    "tools/stop_claim_gate.py": 2,
+    "tools/stop_claim_gate.py": 3,
     "tools/tft_cv_accuracy.py": 1,
     "tools/vision_atlas_validate.py": 1,
 }
@@ -127,9 +124,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -187,11 +182,11 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 108
-    assert len(_CENSUS) == 65
-    assert _CENSUS["core/player_gpi.py"] == 8
+    assert sum(_CENSUS.values()) == 104
+    assert len(_CENSUS) == 62
+    assert _CENSUS["core/player_gpi.py"] == 6
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
-    assert (len(tools), sum(tools.values())) == (16, 20)
+    assert (len(tools), sum(tools.values())) == (16, 21)
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
                 "ops/rc_dev_runtime.py", "ops/rc_supervisor.py")
     assert not [rel for rel in _CENSUS if rel in reserved or rel.startswith("app/")], "a frozen file carries a row"
@@ -212,12 +207,12 @@ def test_every_site_is_a_lambda_or_def_with_the_pinned_splits():
         else:
             assert len(node.body) == 1 and isinstance(node.body[0], ast.Return), f"{rel}:{row} is not a one-return def"
         checked += 1
-    assert checked == 108
-    assert dict(kinds) == {"Lambda": 105, "FunctionDef": 3}, f"the node-kind split moved: {dict(kinds)}"
-    assert dict(wanted) == {"itemgetter": 101, "eq": 1, "ne": 1, "lt": 1, "le": 1, "gt": 1, "ge": 1, "contains": 1}, (
+    assert checked == 104
+    assert dict(kinds) == {"Lambda": 101, "FunctionDef": 3}, f"the node-kind split moved: {dict(kinds)}"
+    assert dict(wanted) == {"itemgetter": 97, "eq": 1, "ne": 1, "lt": 1, "le": 1, "gt": 1, "ge": 1, "contains": 1}, (
         f"the operator split moved: {dict(wanted)}"
     )
-    assert dict(parents) == {"key_keyword": 72, "Tuple": 18, "Dict": 15}, f"the lambda-parent split moved: {dict(parents)}"
+    assert dict(parents) == {"key_keyword": 68, "Tuple": 18, "Dict": 15}, f"the lambda-parent split moved: {dict(parents)}"
 
 
 def test_probe_flags_a_lambda_and_a_def_but_not_a_non_operator_body():

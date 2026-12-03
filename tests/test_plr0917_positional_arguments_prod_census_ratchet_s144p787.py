@@ -2,14 +2,14 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select PLR0917`` over every tracked ``.py`` that
 is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-199 findings in 129 files, and the rule had no ratchet. Every finding is a ``def`` with more than five positional
+208 findings in 134 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Every finding is a ``def`` with more than five positional
 parameters (the default ``max-positional-args``). The shapes, read from the AST:
 
 - ruff counts positional-or-keyword plus positional-only parameters and leaves out ``self`` / ``cls`` of a method
   (a ``@staticmethod`` keeps all of them); the test recomputes that count per finding and compares it with the
   number in ruff's own message, so the count cannot drift from what ruff reports.
-- 176 are module-level functions and 23 are methods; none is an ``async def``.
-- 137 have at least one defaulted parameter and 62 have none. The largest signature has 63 positional parameters.
+- 184 are module-level functions and 24 are methods; none is an ``async def``.
+- 143 have at least one defaulted parameter and 65 have none. The largest signature has 63 positional parameters.
 - 2 findings are in frozen or packaged-app modules (``ops/launcher/updater.py`` and ``ops/rc_dev_runtime.py``), so a
   tree-wide pass would reach them; the sites are counted, not rewritten.
 
@@ -97,6 +97,7 @@ _CENSUS = {
     "core/laning_scenario_precompute.py": 7,
     "core/lcu_pool.py": 1,
     "core/live_item_tape.py": 1,
+    "core/log_rotation.py": 1,
     "core/meta_crawl.py": 1,
     "core/operator_push.py": 1,
     "core/patch_impact.py": 2,
@@ -128,13 +129,16 @@ _CENSUS = {
     "ops/launcher/updater.py": 1,
     "ops/loop/drain_waves_2_3.py": 1,
     "ops/loop/inbox_tick.py": 1,
+    "ops/loop/lane_run_ledger.py": 1,
     "ops/loop/loop_controller.py": 1,
     "ops/loop/repo_review.py": 1,
     "ops/rc_dev_runtime.py": 1,
     "ops/rc_incident_log.py": 1,
     "ops/rc_self_monitor.py": 1,
     "performance_tracker.py": 1,
+    "scripts/discover_champion_codes.py": 1,
     "scripts/repair_tft_match_rows.py": 1,
+    "scripts/team_planner_sync.py": 1,
     "tft/engine/recommend.py": 1,
     "tft/rounds/store.py": 2,
     "tft/tft_scouting.py": 1,
@@ -174,6 +178,7 @@ _CENSUS = {
     "tools/overlay_legibility_preview.py": 1,
     "tools/package_portable.py": 1,
     "tools/perseus_sync.py": 1,
+    "tools/ratchet_rules_union.py": 1,
     "tools/rc_facts.py": 1,
     "tools/replay_laning_verdict_validate.py": 2,
     "tools/replay_matchup_validate.py": 4,
@@ -181,12 +186,12 @@ _CENSUS = {
     "tools/repo_insights.py": 1,
     "tools/screen_agent.py": 1,
     "tools/session_checklist.py": 1,
-    "tools/stop_claim_gate.py": 4,
+    "tools/stop_claim_gate.py": 8,
 }
 
 # number of positional parameters (ruff's own count) -> number of findings.
 _SIZES = {
-    6: 75, 7: 45, 8: 18, 9: 14, 10: 9, 11: 6, 12: 9, 13: 4, 14: 4, 17: 2, 18: 1, 20: 1, 21: 1, 24: 1, 27: 1,
+    6: 81, 7: 47, 8: 18, 9: 15, 10: 9, 11: 6, 12: 9, 13: 4, 14: 4, 17: 2, 18: 1, 20: 1, 21: 1, 24: 1, 27: 1,
     29: 1, 33: 1, 34: 1, 36: 1, 47: 1, 57: 2, 63: 1,
 }
 
@@ -262,9 +267,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 199
-    assert len(_CENSUS) == 129
-    assert sum(_SIZES.values()) == 199
+    assert sum(_CENSUS.values()) == 208
+    assert len(_CENSUS) == 134
+    assert sum(_SIZES.values()) == 208
 
 
 def test_every_finding_is_a_wide_def_and_shape_split_holds():
@@ -286,10 +291,10 @@ def test_every_finding_is_a_wide_def_and_shape_split_holds():
         sizes[counted] += 1
         defaults["has_default" if func.args.defaults else "no_default"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 176, "method": 23}
+    assert kinds == {"function": 184, "method": 24}
     assert dict(sizes) == _SIZES
-    assert defaults == {"has_default": 137, "no_default": 62}
-    assert len(positions) == 199
+    assert defaults == {"has_default": 143, "no_default": 65}
+    assert len(positions) == 208
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 2
 
 

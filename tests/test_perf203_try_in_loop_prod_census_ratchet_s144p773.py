@@ -1,10 +1,10 @@
 """S144-P-773 - ruff PERF203 (a try / except inside a loop body) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select PERF203`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 115 sites
-in 94 files, and the rule had no ratchet. Ruff anchors a finding on the FIRST ``except`` handler of the try. Every site
-is a ``try`` that is a direct statement of a loop body (108 ``for``, 7 ``while``; never in an ``else`` clause of the
-loop) with no ``finally`` clause: 104 have one handler, 10 have two and 1 has three, and one has an ``else`` clause.
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 113 sites
+in 94 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Ruff anchors a finding on the FIRST ``except`` handler of the try. Every site
+is a ``try`` that is a direct statement of a loop body (106 ``for``, 7 ``while``; never in an ``else`` clause of the
+loop) with no ``finally`` clause: 105 have one handler, 7 have two and 1 has three, and one has an ``else`` clause.
 The usual shape is a per-item guard (skip the one bad file, row or process and keep going), where the handler is the
 point: hoisting the try out of the loop would abort the batch on the first failure. Several sit in frozen modules, so
 the sites are counted, not rewritten.
@@ -44,6 +44,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _CENSUS = {
     "agents/_supervisor_ephemeral.py": 1,
     "agents/agent1_lead/scheduler.py": 1,
+    "agents/agent2_backend/backfill_kda.py": 1,
     "agents/agent2_backend/db_migrate_kda.py": 1,
     "agents/agent2_backend/file_ingest.py": 1,
     "agents/agent2_backend/pipeline/orchestrator.py": 1,
@@ -58,19 +59,17 @@ _CENSUS = {
     "coach_integration/_coach.py": 1,
     "coaches/loadout_resolver.py": 1,
     "core/aram_item_interaction.py": 1,
-    "core/build_planner/scoring.py": 1,
     "core/damage_mix.py": 1,
     "core/death_recap.py": 1,
     "core/decision_detector.py": 1,
     "core/ds_capability_gap.py": 4,
     "core/hot_reload.py": 1,
-    "core/hotkeys.py": 2,
+    "core/hotkeys.py": 1,
     "core/item_wpa.py": 1,
     "core/laning_scenario_precompute.py": 1,
-    "core/live_item_tape.py": 1,
+    "core/live_game_gate.py": 1,
     "core/liveclient_cache.py": 1,
     "core/log_setup.py": 1,
-    "core/macro_decision_tree.py": 1,
     "core/metrics_cache.py": 2,
     "core/obs_recorder.py": 1,
     "core/operator_push.py": 1,
@@ -79,6 +78,7 @@ _CENSUS = {
     "core/replay_seek.py": 1,
     "core/resource_manager.py": 1,
     "core/riot_api_cache.py": 1,
+    "core/sr_aram_worker.py": 1,
     "core/vision_fusion.py": 1,
     "core/vision_tesseract.py": 1,
     "dashboard/_context.py": 1,
@@ -91,6 +91,9 @@ _CENSUS = {
     "dashboard/routes_vision_calibrator.py": 1,
     "game_reader/poller.py": 1,
     "lcu/lcu_rune_writer.py": 1,
+    "lib/game_data/fetch.py": 1,
+    "mc/server.py": 1,
+    "ops/audit/ds_perm_swarm/run_consolidate.py": 1,
     "ops/launcher/service_host.py": 3,
     "ops/launcher/updater.py": 1,
     "ops/loop/drain_waves_2_3.py": 2,
@@ -102,9 +105,6 @@ _CENSUS = {
     "ops/rc_supervisor.py": 3,
     "ops/rc_transactional_deploy.py": 1,
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
-    "scripts/cache_ddragon_assets.py": 1,
-    "scripts/fetch_external_tft_meta.py": 2,
-    "scripts/patch_champion.py": 1,
     "scripts/rewind_scraper.py": 1,
     "tft/rounds/store.py": 1,
     "tft/tft_vision_reader.py": 1,
@@ -116,7 +116,6 @@ _CENSUS = {
     "tools/daemon_slayer_wiki_stats_extract.py": 1,
     "tools/ddragon_mirror_refresh.py": 1,
     "tools/ds_cross_eval/aggregate.py": 1,
-    "tools/ds_cross_eval/probe_champion.py": 1,
     "tools/ds_cross_eval/run_all.py": 2,
     "tools/edit_lint_check.py": 1,
     "tools/gated_b29_window_parity.py": 1,
@@ -126,14 +125,15 @@ _CENSUS = {
     "tools/gated_g506_debounce_lag.py": 1,
     "tools/gated_rm881_duo_lobby.py": 1,
     "tools/ignored_prune_manifest.py": 1,
+    "tools/keybind_listener.py": 1,
     "tools/liveclient_relay.py": 1,
     "tools/moon_sync_poller.py": 1,
     "tools/phase_watcher.py": 2,
-    "tools/regen_ranged_marksman_builds_item213.py": 1,
     "tools/run_packaged_smoke.py": 1,
     "tools/run_phase2_perf.py": 1,
     "tools/screen_agent.py": 1,
     "tools/stop_claim_gate.py": 3,
+    "tools/strip_em_dashes.py": 1,
     "tools/upstream_drift_check.py": 1,
     "vision_server/_reap.py": 2,
 }
@@ -154,9 +154,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -204,7 +202,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 115
+    assert sum(_CENSUS.values()) == 113
     assert len(_CENSUS) == 94
 
 
@@ -227,9 +225,9 @@ def test_every_site_is_a_per_iteration_try():
         handlers[len(tr.handlers)] += 1
         with_else += bool(tr.orelse)
         checked += 1
-    assert checked == 115
-    assert dict(loops) == {"For": 108, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
-    assert dict(handlers) == {1: 104, 2: 10, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 113
+    assert dict(loops) == {"For": 106, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
+    assert dict(handlers) == {1: 105, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
     assert with_else == 1, f"the try-with-else count moved: {with_else}"
 
 

@@ -2,12 +2,12 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select ARG001,ARG002`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-169 findings in 86 files (137 ARG001 on functions, 32 ARG002 on methods), and neither rule had a ratchet (ARG003,
+181 findings in 88 files (148 ARG001 on functions, 33 ARG002 on methods; re-pinned at the s180 repo landing), and neither rule had a ratchet (ARG003,
 ARG004 and ARG005 do). Every finding is the name of one parameter of a ``def`` that never reads it (underscore names
 are exempt by ruff's default, so none of these is). The shapes, read from the AST:
 
-- 123 are required positional parameters, 26 are positional parameters with a default, 13 are keyword-only and 7 are
-  ``*args`` / ``**kwargs``; all 169 sit in a synchronous ``def``, none in an ``async def``.
+- 135 are required positional parameters, 26 are positional parameters with a default, 13 are keyword-only and 7 are
+  ``*args`` / ``**kwargs``; all 181 sit in a synchronous ``def``, none in an ``async def``.
 - 7 findings are in frozen or packaged-app modules (``app/_game_lifecycle.py``, ``app/_overlay_manager.py``,
   ``ops/rc_dev_runtime.py``, ``ops/rc_supervisor.py`` and two files under ``ops/launcher/``), so a tree-wide pass
   would reach them; the sites are counted, not rewritten.
@@ -71,7 +71,6 @@ _CENSUS = {
     "core/archetype_mismatch.py": 1,
     "core/build_order_precompute.py": 1,
     "core/build_planner/replan.py": 1,
-    "core/build_planner/scoring.py": 1,
     "core/cc_blended_ehp_context.py": 2,
     "core/cc_conditional_impact_context.py": 3,
     "core/champion_movespeed.py": 1,
@@ -100,6 +99,7 @@ _CENSUS = {
     "lcu/lcu_postgame_collector.py": 1,
     "lcu/lcu_rune_writer.py": 2,
     "lcu/snapshot_shape.py": 1,
+    "mc/server.py": 1,
     "ops/audit/ds_perm_swarm/win_anchor.py": 1,
     "ops/launcher/update_cycle.py": 1,
     "ops/launcher/updater.py": 1,
@@ -111,8 +111,10 @@ _CENSUS = {
     "performance_tracker.py": 4,
     "role_profiles.py": 2,
     "scripts/data_pipeline.py": 1,
+    "scripts/discover_champion_codes.py": 6,
     "scripts/patch_champion.py": 3,
     "scripts/postmortem_analyze.py": 2,
+    "scripts/team_planner_sync.py": 6,
     "tft/tft_final_board.py": 1,
     "tft/tft_vision_reader.py": 1,
     "tools/champion_loadout_invariants.py": 1,
@@ -155,9 +157,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -196,7 +196,7 @@ def _arg_at(tree: ast.Module, row: int, col: int) -> tuple[ast.arg, ast.AST, str
     if arg in a.kwonlyargs:
         return arg, func, "kwonly"
     positional = [*a.posonlyargs, *a.args]
-    index = [i for i, p in enumerate(positional) if p is arg][0]
+    index = next(i for i, p in enumerate(positional) if p is arg)
     return arg, func, "pos_default" if index >= len(positional) - len(a.defaults) else "pos_required"
 
 
@@ -217,8 +217,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 169
-    assert len(_CENSUS) == 86
+    assert sum(_CENSUS.values()) == 181
+    assert len(_CENSUS) == 88
 
 
 def test_every_finding_is_an_unused_parameter_and_shape_split_holds():
@@ -244,9 +244,9 @@ def test_every_finding_is_an_unused_parameter_and_shape_split_holds():
         kinds[kind] += 1
         rules[match.group(1)] += 1
         positions.add((rel, row, col))
-    assert rules == {"function": 137, "method": 32}
-    assert kinds == {"pos_required": 123, "pos_default": 26, "kwonly": 13, "star": 7}
-    assert len(positions) == 169
+    assert rules == {"function": 148, "method": 33}
+    assert kinds == {"pos_required": 135, "pos_default": 26, "kwonly": 13, "star": 7}
+    assert len(positions) == 181
     reserved = (
         "app/", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "ops/launcher/", "lcu/lcu_client.py",
         "main.py", "core/log_setup.py", "core/moon_proxy.py", "core/game_snapshot.py",

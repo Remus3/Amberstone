@@ -83,8 +83,8 @@ def _link_targets(text: str) -> list[str]:
 
 def _path_refs(text: str) -> set[str]:
     refs = set()
-    for tok in _BACKTICKED.findall(text):
-        tok = tok.strip()
+    for raw in _BACKTICKED.findall(text):
+        tok = raw.strip()
         if tok in _NOT_PATHS or " " in tok or not _PATHLIKE.match(tok):
             continue
         if "/" in tok or tok.endswith((".md", ".py", ".yml", ".txt")):

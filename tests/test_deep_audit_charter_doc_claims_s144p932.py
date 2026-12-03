@@ -71,7 +71,7 @@ def test_the_rules_the_status_section_cites_are_still_in_claude_md():
     assert "push once at /done plus at most one mid-session push per hour" in _CLAUDE_MD
     assert "A history rewrite runs only on MAIN's ORDER, via `fleet_rewrite.py`" in _CLAUDE_MD
     assert "RM-846 TFT meta history is NOT rewritten" in _CLAUDE_MD
-    for cited in ("`CLAUDE.md` \"Frozen files\"", "`fleet_rewrite.py`", "RM-846", "\"Push tier\""):
+    for cited in ('`CLAUDE.md` "Frozen files"', "`fleet_rewrite.py`", "RM-846", '"Push tier"'):
         assert cited in _FLAT, cited
     assert (REPO_ROOT / "ops" / "fleet_kit" / "fleet_rewrite.py").is_file()
     lane_doc = " ".join((REPO_ROOT / "tools" / "headless-repo.md").read_text(encoding="utf-8").split())

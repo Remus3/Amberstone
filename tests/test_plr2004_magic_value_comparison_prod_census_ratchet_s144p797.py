@@ -5,16 +5,16 @@ over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` p
 ``ops/fleet_kit`` and the agent3 suite. The rule had no ratchet (the size family PLR0904 / PLR0911 / PLR0912 / PLR0913 /
 PLR0914 / PLR0915 / PLR0916 / PLR0917 / PLR1702 was pinned in S144-P-787 to S144-P-796).
 
-1387 findings in 411 files. Each finding is one numeric literal that is an operand of a comparison and is not one of
+1430 findings in 418 files (re-pinned at the s180 repo landing). Each finding is one numeric literal that is an operand of a comparison and is not one of
 the values ruff allows (0, 1, -1, 0.0, 1.0; a str or bytes literal is never flagged, a literal inside a tuple on the
-right of ``in`` is not a comparison operand). By the AST: 1195 are a plain int, 179 a plain float and 13 a signed
-number (a unary minus over a literal); 1338 are the comparator and 49 the left operand (``2 < x``); 197 sit in a
-chained comparison (``a <= x <= b``) and 272 in an equality-only comparison. 296 are in 126 ``tools/`` files, 28 in
+right of ``in`` is not a comparison operand). By the AST: 1236 are a plain int, 180 a plain float and 14 a signed
+number (a unary minus over a literal); 1374 are the comparator and 56 the left operand (``2 < x``); 211 sit in a
+chained comparison (``a <= x <= b``) and 286 in an equality-only comparison. 324 are in 130 ``tools/`` files, 28 in
 10 frozen or packaged-app files (``ops/launcher/``, ``ops/rc_dev_runtime.py``, ``ops/rc_supervisor.py``, ``app/``,
 ``lcu/lcu_client.py``, ``main.py`` and the frozen ``core/`` modules); the largest single file is
 ``game_reader/snapshot_normalizer.py`` at 58. The idiom is a threshold, a status code or a clamp bound written where
 it is read (``len(x) >= 2``, ``status == 200``, ``score > 0.5``); naming each one is a per-site readability choice
-and a rewrite of 1387 sites would touch frozen code and tuned scorer thresholds, so the sites are counted, not
+and a rewrite of 1430 sites would touch frozen code and tuned scorer thresholds, so the sites are counted, not
 rewritten.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -59,7 +59,7 @@ _CENSUS = {
     "agents/agent2_backend/win_reconcile.py": 1,
     "agents/agent4_coach_mentor/analyzer.py": 4,
     "agents/agent4_coach_mentor/ui_applier.py": 4,
-    "agents/agent7_context/ui_feedback.py": 2,
+    "agents/agent7_context/ui_feedback.py": 3,
     "agents/daemon_slayer/_ability_base_overrides.py": 1,
     "agents/daemon_slayer/_ability_wiki_damage_registry.py": 1,
     "agents/daemon_slayer/_ability_wiki_form_damage.py": 1,
@@ -106,6 +106,7 @@ _CENSUS = {
     "coaches/tft_coach.py": 1,
     "composition_advisor.py": 13,
     "core/aftergame_summary.py": 20,
+    "core/anthropic_client.py": 2,
     "core/aram_action_rule.py": 8,
     "core/aram_coach_shadow.py": 1,
     "core/aram_comp_verdict.py": 2,
@@ -120,6 +121,7 @@ _CENSUS = {
     "core/build_planner/situational.py": 1,
     "core/carry_benchmarks.py": 2,
     "core/champ_select_advisor_deterministic.py": 1,
+    "core/claude_project.py": 7,
     "core/coach_choices.py": 1,
     "core/coaching_data_lock.py": 1,
     "core/cohort_baseline.py": 2,
@@ -133,10 +135,11 @@ _CENSUS = {
     "core/defensive_picks.py": 18,
     "core/district_fusion.py": 1,
     "core/draft_elo.py": 1,
-    "core/draft_score.py": 4,
+    "core/draft_score.py": 3,
     "core/enemy_aware_stats.py": 1,
     "core/event_callouts.py": 1,
     "core/event_patterns.py": 4,
+    "core/game_window.py": 1,
     "core/hud_settings.py": 1,
     "core/item_wpa.py": 1,
     "core/lcu_events.py": 1,
@@ -150,18 +153,18 @@ _CENSUS = {
     "core/match_db.py": 2,
     "core/math_core.py": 4,
     "core/minimap_blob_detect.py": 10,
-    "core/minimap_districts.py": 2,
+    "core/minimap_districts.py": 3,
     "core/minimap_identity.py": 3,
     "core/moon_proxy.py": 1,
+    "core/obs_frame_source.py": 1,
     "core/obs_publisher.py": 5,
     "core/obs_recorder.py": 3,
     "core/opening_tendency.py": 2,
     "core/operator_push.py": 3,
     "core/ops_panels.py": 4,
-    "core/patch_impact.py": 5,
-    "core/player_gpi.py": 1,
+    "core/patch_impact.py": 3,
     "core/playstyle_labels.py": 1,
-    "core/port_handoff.py": 1,
+    "core/port_handoff.py": 3,
     "core/post_game_rubric.py": 5,
     "core/post_game_score.py": 25,
     "core/precomputed_build_coach.py": 3,
@@ -190,7 +193,7 @@ _CENSUS = {
     "core/vision_atlas_precompute.py": 3,
     "core/vision_profiles.py": 3,
     "core/vision_region_atlas.py": 1,
-    "core/vision_routing.py": 6,
+    "core/vision_routing.py": 1,
     "core/vision_template_match.py": 4,
     "core/vision_tesseract.py": 38,
     "core/vision_token.py": 2,
@@ -204,6 +207,7 @@ _CENSUS = {
     "dashboard/_champ_select_deterministic.py": 4,
     "dashboard/_deterministic_coaching.py": 2,
     "dashboard/_dispatch.py": 1,
+    "dashboard/_errors.py": 4,
     "dashboard/_handler.py": 2,
     "dashboard/_liveclient.py": 4,
     "dashboard/_party_mains.py": 2,
@@ -228,7 +232,6 @@ _CENSUS = {
     "dashboard/routes_loop_status.py": 1,
     "dashboard/routes_pickban.py": 2,
     "dashboard/routes_player_snapshot.py": 4,
-    "dashboard/routes_post_game_rubric.py": 1,
     "dashboard/routes_recordings.py": 4,
     "dashboard/routes_replay_events.py": 1,
     "dashboard/routes_spike_curve.py": 2,
@@ -258,7 +261,6 @@ _CENSUS = {
     "lib/icons/downloader.py": 1,
     "lib/rewind_live_writer.py": 2,
     "lib/scrapers/_base.py": 2,
-    "lib/wiki_consent.py": 1,
     "mc/auth.py": 2,
     "modules/cache_engine.py": 9,
     "ops/audit/ds_perm_swarm/perm_score.py": 2,
@@ -270,8 +272,6 @@ _CENSUS = {
     "ops/audit/p2w5_sweep_sliceA.py": 1,
     "ops/audit/p2w5h2_partition.py": 1,
     "ops/audit/p3c24_b1b_sweep.py": 3,
-    "ops/audit/p6g4_regen.py": 1,
-    "ops/audit/p7_arena_boots_regen.py": 1,
     "ops/launcher/first_run.py": 3,
     "ops/launcher/service_host.py": 4,
     "ops/launcher/update_cycle.py": 1,
@@ -279,10 +279,12 @@ _CENSUS = {
     "ops/loop/adjudicator.py": 1,
     "ops/loop/executor.py": 1,
     "ops/loop/interrupt.py": 1,
+    "ops/loop/lane_backoff.py": 1,
     "ops/loop/lane_run_ledger.py": 3,
     "ops/loop/lanes.py": 1,
     "ops/loop/loop_controller.py": 2,
     "ops/loop/repo_review.py": 5,
+    "ops/loop/scratch_root.py": 2,
     "ops/loop/slots.py": 1,
     "ops/phase3_setup.py": 1,
     "ops/rc_incident_log.py": 1,
@@ -295,25 +297,27 @@ _CENSUS = {
     "scripts/audit_api_surface.py": 1,
     "scripts/audit_ddragon_items.py": 3,
     "scripts/build_carry_benchmarks.py": 2,
+    "scripts/cache_ddragon_assets.py": 1,
+    "scripts/champion_drift_alerts.py": 2,
     "scripts/data_pipeline.py": 4,
     "scripts/db_size_monitor.py": 1,
-    "scripts/discover_champion_codes.py": 5,
+    "scripts/discover_champion_codes.py": 7,
     "scripts/download_aram_icons.py": 1,
     "scripts/fetch_cdragon_tft.py": 2,
     "scripts/postmortem_analyze.py": 1,
     "scripts/precommit_msg_check.py": 1,
     "scripts/precommit_pycompile.py": 2,
-    "scripts/probe_missing_codes.py": 2,
+    "scripts/probe_missing_codes.py": 3,
     "scripts/retrofill_match_metrics.py": 2,
     "scripts/rewind_catchup.py": 3,
     "scripts/rewind_scraper.py": 5,
-    "scripts/team_planner_sync.py": 1,
+    "scripts/team_planner_sync.py": 3,
     "scripts/tft_patch_delta.py": 1,
     "scripts/validate_build_data.py": 1,
     "tft/assets/icon_cache.py": 1,
     "tft/cv/layout.py": 2,
     "tft/cv/ocr_fields.py": 25,
-    "tft/cv/profile.py": 7,
+    "tft/cv/profile.py": 6,
     "tft/engine/comps.py": 2,
     "tft/engine/milestones.py": 2,
     "tft/engine/recommend.py": 1,
@@ -332,6 +336,7 @@ _CENSUS = {
     "tft/tft_set.py": 2,
     "tft/tft_standalone.py": 2,
     "tft/tft_state_reader.py": 9,
+    "tools/anvil_shadow_probe.py": 2,
     "tools/aram_item_interaction_precompute.py": 1,
     "tools/ascii_escape_py.py": 7,
     "tools/ascii_rule.py": 1,
@@ -371,7 +376,7 @@ _CENSUS = {
     "tools/ds_mobility_build.py": 1,
     "tools/ds_objdamage_build.py": 1,
     "tools/ds_parity_map.py": 1,
-    "tools/ds_patch_diff.py": 3,
+    "tools/ds_patch_diff.py": 5,
     "tools/ds_scaling_build.py": 1,
     "tools/ds_sustain_build.py": 1,
     "tools/ds_threatrange_build.py": 1,
@@ -384,6 +389,7 @@ _CENSUS = {
     "tools/gated_frame_readback.py": 2,
     "tools/gated_g101_cs_cards.py": 2,
     "tools/gated_g103_cc_pressure.py": 4,
+    "tools/gated_g232_layout_diff.py": 1,
     "tools/gated_g239_wave_clock.py": 3,
     "tools/gated_g241_ocr_native.py": 2,
     "tools/gated_g242_zoi_check.py": 1,
@@ -397,6 +403,7 @@ _CENSUS = {
     "tools/gated_g419_cache_freeze.py": 3,
     "tools/gated_g5_focus_layout.py": 1,
     "tools/gated_g601_shell_fresh.py": 1,
+    "tools/gated_g715_crit_share.py": 1,
     "tools/gated_lx01_draft_check.py": 1,
     "tools/gated_lx04_cast_check.py": 2,
     "tools/gated_lx06_events_check.py": 5,
@@ -414,7 +421,7 @@ _CENSUS = {
     "tools/inbox_responder.py": 3,
     "tools/inbox_responder_exec.py": 3,
     "tools/inbox_responder_runner.py": 1,
-    "tools/keybind_listener.py": 2,
+    "tools/keybind_listener.py": 6,
     "tools/laning_verdict_information_probe.py": 2,
     "tools/lcu_agent.py": 9,
     "tools/live_benchmark_band_report.py": 1,
@@ -434,9 +441,9 @@ _CENSUS = {
     "tools/precommit_gate.py": 2,
     "tools/probe_101qq_hero_rank_double.py": 3,
     "tools/progress_watch.py": 2,
-    "tools/pseudo_screen_overlay.py": 1,
     "tools/rc_facts.py": 4,
     "tools/recover_match_via_match_v5.py": 2,
+    "tools/regen_arena_laning_table.py": 1,
     "tools/regen_ranged_marksman_builds_item213.py": 2,
     "tools/replay_build_order_validate.py": 1,
     "tools/replay_matchup_validate.py": 3,
@@ -444,6 +451,7 @@ _CENSUS = {
     "tools/repo_insights.py": 1,
     "tools/rewrite_sha_citations.py": 3,
     "tools/rofl_dedupe.py": 2,
+    "tools/rofl_tracked_backfill.py": 4,
     "tools/run_packaged_smoke.py": 2,
     "tools/sanitize_agent6_reports.py": 4,
     "tools/screen_agent.py": 3,
@@ -451,14 +459,13 @@ _CENSUS = {
     "tools/shadow_archive_split.py": 1,
     "tools/sibling_name_sweep.py": 5,
     "tools/spec_watch.py": 2,
-    "tools/stop_claim_gate.py": 8,
+    "tools/stop_claim_gate.py": 22,
     "tools/tft_cv_accuracy.py": 15,
     "tools/truth_gate.py": 1,
     "tools/upstream_drift_check.py": 1,
     "tools/validate_loadouts.py": 1,
     "tools/vision_atlas_validate.py": 2,
     "tools/web_ascii_sweep.py": 2,
-    "vision_server/_game_window.py": 1,
     "vision_server/_inference.py": 5,
     "vision_server/_reap.py": 1,
     "vision_server/_relay.py": 1,
@@ -535,12 +542,12 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1387
-    assert len(_CENSUS) == 411
+    assert sum(_CENSUS.values()) == 1430
+    assert len(_CENSUS) == 418
     assert max(_CENSUS.values()) == 58
     assert _CENSUS["game_reader/snapshot_normalizer.py"] == 58
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 296
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 126
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 324
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 130
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 28
     assert sum(1 for rel in _CENSUS if rel.startswith(_RESERVED)) == 10
 
@@ -569,9 +576,9 @@ def test_every_finding_matches_the_ast_and_split_holds():
             shape["chained"] += 1
         if all(isinstance(op, (ast.Eq, ast.NotEq)) for op in compare.ops):
             shape["equality"] += 1
-    assert dict(kinds) == {"int": 1195, "float": 179, "signed": 13}
-    assert dict(side) == {"comparator": 1338, "left": 49}
-    assert dict(shape) == {"chained": 197, "equality": 272}
+    assert dict(kinds) == {"int": 1236, "float": 180, "signed": 14}
+    assert dict(side) == {"comparator": 1374, "left": 56}
+    assert dict(shape) == {"chained": 211, "equality": 286}
 
 
 def test_probe_is_live():

@@ -32,6 +32,8 @@ threading state through arguments (new PLR0913 findings), so the sites are count
   function / method / async split, the per-size histogram, the ``main`` count and the loose recount bound.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 373 findings in 281 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -122,6 +124,7 @@ _CENSUS = {
     "core/daemon_slayer_resolver.py": 1,
     "core/damage_mix.py": 1,
     "core/defensive_picks.py": 1,
+    "core/det_coach_shadow.py": 1,
     "core/draft_score.py": 1,
     "core/ds_calibration_agreement.py": 1,
     "core/duration_winrate.py": 1,
@@ -129,6 +132,7 @@ _CENSUS = {
     "core/highlight_reel.py": 1,
     "core/hud_settings.py": 1,
     "core/hz_build_shadow.py": 1,
+    "core/hz_choice_shadow.py": 1,
     "core/item_wpa.py": 1,
     "core/laning_scenario_precompute.py": 1,
     "core/lcu_ranked.py": 1,
@@ -164,6 +168,7 @@ _CENSUS = {
     "core/vision_tesseract.py": 1,
     "core/vision_tracker.py": 1,
     "core/vod_retention.py": 1,
+    "core/zoi_field.py": 1,
     "core/zoi_influence.py": 1,
     "dashboard/_deterministic_coaching.py": 7,
     "dashboard/_liveclient.py": 1,
@@ -179,6 +184,7 @@ _CENSUS = {
     "dashboard/routes_ds_combo.py": 1,
     "dashboard/routes_ds_profile.py": 1,
     "dashboard/routes_ds_statcheck.py": 1,
+    "dashboard/routes_ds_sweep.py": 1,
     "dashboard/routes_item_wpa.py": 1,
     "dashboard/routes_last_match.py": 1,
     "dashboard/routes_loadout.py": 2,
@@ -189,7 +195,7 @@ _CENSUS = {
     "dashboard/routes_replay_events.py": 1,
     "dashboard/routes_rune_wpa.py": 1,
     "dashboard/routes_skill_wpa.py": 1,
-    "dashboard/routes_spike_curve.py": 1,
+    "dashboard/routes_spike_curve.py": 2,
     "dashboard/routes_sr_draft.py": 1,
     "dashboard/routes_state.py": 2,
     "dashboard/routes_summspell_wpa.py": 1,
@@ -212,6 +218,7 @@ _CENSUS = {
     "ops/loop/adjudicator.py": 1,
     "ops/loop/drain_waves_2_3.py": 2,
     "ops/loop/executor.py": 1,
+    "ops/loop/fleet_route.py": 1,
     "ops/loop/loop_controller.py": 1,
     "ops/loop/repo_review.py": 3,
     "ops/migrate/e_move_helpers.py": 1,
@@ -222,9 +229,9 @@ _CENSUS = {
     "scripts/build_carry_benchmarks.py": 1,
     "scripts/build_champion_benchmarks.py": 1,
     "scripts/build_spell_cast_rates.py": 1,
+    "scripts/champion_drift_alerts.py": 1,
     "scripts/data_pipeline.py": 1,
     "scripts/postmortem_analyze.py": 1,
-    "scripts/probe_missing_codes.py": 1,
     "scripts/retrofill_match_metrics.py": 1,
     "scripts/rewind_catchup.py": 1,
     "scripts/rewind_scraper.py": 1,
@@ -264,16 +271,14 @@ _CENSUS = {
     "tools/ds_antitank_build.py": 1,
     "tools/ds_block_scanner.py": 1,
     "tools/ds_cc_output_build.py": 1,
-    "tools/ds_cross_eval/probe_champion.py": 1,
+    "tools/ds_cross_eval/probe_champion.py": 2,
     "tools/ds_extendedduel_build.py": 1,
     "tools/ds_feed_watch.py": 1,
     "tools/ds_mobility_build.py": 1,
     "tools/ds_objdamage_build.py": 1,
     "tools/ds_patch_diff.py": 1,
-    "tools/ds_scaling_build.py": 1,
     "tools/ds_sustain_build.py": 1,
     "tools/ds_threatrange_build.py": 1,
-    "tools/ds_waveclear_build.py": 1,
     "tools/ds_wiki_staleness_check.py": 1,
     "tools/ds_zonecontrol_build.py": 1,
     "tools/gated_bench_swap_probe.py": 1,
@@ -293,6 +298,7 @@ _CENSUS = {
     "tools/gated_g418_jhin_lethality.py": 1,
     "tools/gated_g423_base_capture.py": 1,
     "tools/gated_g426_pgr_edge.py": 1,
+    "tools/gated_live_probe.py": 1,
     "tools/gated_lx02_payload_check.py": 1,
     "tools/gated_lx04_cast_check.py": 1,
     "tools/gated_lx05_tape_check.py": 1,
@@ -313,6 +319,7 @@ _CENSUS = {
     "tools/moon_sync_poller.py": 1,
     "tools/precommit_gate.py": 1,
     "tools/progress_watch.py": 2,
+    "tools/ratchet_rules_union.py": 1,
     "tools/rc_facts.py": 3,
     "tools/recover_match_via_match_v5.py": 1,
     "tools/regen_arena_laning_table.py": 1,
@@ -328,7 +335,7 @@ _CENSUS = {
     "tools/shadow_archive_split.py": 1,
     "tools/sibling_name_sweep.py": 2,
     "tools/slot_bucket_audit.py": 1,
-    "tools/stop_claim_gate.py": 3,
+    "tools/stop_claim_gate.py": 7,
     "tools/strip_smart_quotes.py": 1,
     "tools/tft_cv_accuracy.py": 1,
     "tools/timeline_ingest.py": 1,
@@ -339,10 +346,12 @@ _CENSUS = {
 }
 
 # ruff's reported local count -> number of findings.
-_SIZES = {16: 60, 17: 34, 18: 28, 19: 31, 20: 27, 21: 16, 22: 12, 23: 18, 24: 12, 25: 11, 26: 12, 27: 19, 28: 7, 29: 5,
-    30: 4, 31: 7, 32: 3, 33: 5, 34: 9, 35: 2, 36: 2, 37: 3, 38: 3, 39: 2, 40: 1, 41: 2, 42: 1, 43: 1, 44: 1, 45:
-    1, 47: 1, 48: 3, 49: 2, 51: 1, 52: 2, 53: 1, 55: 1, 56: 1, 57: 2, 58: 1, 64: 1, 73: 1, 81: 2, 95: 1, 110: 1,
-    114: 1, 128: 1}
+_SIZES = {
+    26: 13, 17: 34, 20: 29, 16: 62, 47: 1, 27: 19, 19: 32, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 14, 114: 1,
+    110: 1, 57: 2, 34: 9, 53: 1, 18: 27, 37: 3, 29: 4, 25: 10, 41: 2, 33: 6, 52: 1, 55: 1, 43: 2, 58: 1, 21: 16,
+    30: 4, 35: 2, 49: 2, 24: 13, 54: 1, 23: 18, 38: 2, 32: 5, 36: 3, 39: 2, 44: 1, 51: 1, 48: 4, 95: 1, 42: 1, 45: 2,
+    64: 1, 73: 1,
+}
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
@@ -438,9 +447,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 362
-    assert len(_CENSUS) == 276
-    assert sum(_SIZES.values()) == 362
+    assert sum(_CENSUS.values()) == 373
+    assert len(_CENSUS) == 281
+    assert sum(_SIZES.values()) == 373
 
 
 def test_every_finding_is_a_def_with_assigned_names_in_bound():
@@ -464,15 +473,15 @@ def test_every_finding_is_a_def_with_assigned_names_in_bound():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 332, "method": 29, "async method": 1}
+    assert kinds == {"function": 343, "method": 29, "async method": 1}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 16
     assert max(sizes) == 128
-    assert sum(n for s, n in sizes.items() if s <= 17) == 94
+    assert sum(n for s, n in sizes.items() if s <= 17) == 96
     assert sum(n for s, n in sizes.items() if s >= 50) == 17
-    assert mains == 44
+    assert mains == 42
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 8
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 117
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 122
 
 
 def test_probe_is_live():

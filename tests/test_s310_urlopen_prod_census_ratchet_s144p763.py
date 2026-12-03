@@ -1,15 +1,15 @@
 """S144-P-763 - ruff S310 (urllib open with a URL whose scheme is not proven) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select S310`` over every tracked ``.py`` that is not
-test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 134 sites in
+test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 130 sites in
 76 files, and the rule had no ratchet. S310 fires on ``urllib.request.urlopen`` / ``urllib.request.Request`` whose URL
 argument is not a literal ``http://`` or ``https://`` string, because ``urllib`` also opens ``file:`` and ``ftp:``.
-Every site's URL is a name (106), an f-string that starts with a variable (21), a call (3), a ``+`` concatenation
+Every site's URL (breakdown as first pinned, before the s180 repo-landing re-pin to 130 sites) is a name (106), an f-string that starts with a variable (21), a call (3), a ``+`` concatenation
 (3) or a subscript (1) - the sites build a URL from a host, a port or a route at run time - so the sites are counted, not rewritten: an all-literal URL is not reported by
 the rule at all, and the shared client ``lib/http/client.py`` refuses a non-http scheme before it reaches urllib
 (``tests/test_http_client_target_bypass_lane8_cycle27.py``).
 
-- The callee is always ``urlopen`` (68) or ``Request`` (66): ``test_callee_vocabulary_is_closed`` pins it, so a third
+- The callee is always ``urlopen`` (65) or ``Request`` (65): ``test_callee_vocabulary_is_closed`` pins it, so a third
   urllib entry point (``urlretrieve``, an opener's ``open``) is a new finding.
 - No site passes a constant first argument, and no literal prefix of a site's URL names a scheme other than http or
   https (``test_no_site_names_a_non_http_scheme_literal``; a name, call or subscript has no literal prefix to read, so
@@ -75,13 +75,12 @@ _CENSUS = {
     "scripts/audit_ddragon_items.py": 1,
     "scripts/cache_ddragon_assets.py": 1,
     "scripts/data_pipeline.py": 2,
-    "scripts/discover_champion_codes.py": 2,
+    "scripts/discover_champion_codes.py": 1,
     "scripts/fetch_cdragon_pbe.py": 1,
     "scripts/fetch_cdragon_tft.py": 1,
     "scripts/fetch_external_tft_meta.py": 2,
-    "scripts/probe_missing_codes.py": 2,
     "scripts/rewind_scraper.py": 1,
-    "scripts/team_planner_sync.py": 2,
+    "scripts/team_planner_sync.py": 1,
     "tft/assets/icon_cache.py": 1,
     "tft/tft_standalone.py": 1,
     "tft/tft_state_reader.py": 1,
@@ -102,7 +101,8 @@ _CENSUS = {
     "tools/gated_g313_mayhem_aug.py": 2,
     "tools/gated_g314_tower_input.py": 2,
     "tools/gated_g506_debounce_lag.py": 1,
-    "tools/gated_live_probe.py": 3,
+    "tools/gated_g704_st_census.py": 1,
+    "tools/gated_live_probe.py": 2,
     "tools/gated_lx01_draft_check.py": 1,
     "tools/gated_tls_2999_probe.py": 2,
     "tools/gated_vision_pillow.py": 1,
@@ -121,7 +121,7 @@ _CENSUS = {
     "vision_server/_relay.py": 1,
 }
 
-_CALLEES = {"urlopen": 68, "Request": 66}
+_CALLEES = {"urlopen": 65, "Request": 65}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -139,9 +139,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -212,9 +210,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 134
+    assert sum(_CENSUS.values()) == 130
     assert len(_CENSUS) == 76
-    assert sum(_CALLEES.values()) == 134
+    assert sum(_CALLEES.values()) == 130
 
 
 def test_callee_vocabulary_is_closed():
@@ -237,7 +235,7 @@ def test_no_site_names_a_non_http_scheme_literal():
                 f"{rel}:{row} the literal URL prefix {prefix[:12]!r} is not http / https"
             )
         checked += 1
-    assert checked == 134
+    assert checked == 130
 
 
 def test_probe_is_live():

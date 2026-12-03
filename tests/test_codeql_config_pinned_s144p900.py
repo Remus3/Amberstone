@@ -130,7 +130,7 @@ def test_language_matrix_is_exactly_the_three_languages_with_no_build():
 
 def test_push_filter_covers_every_tracked_analysable_extension():
     globs = _push_paths(_yaml(_WORKFLOW))
-    assert _PUSH_REQUIRED_GLOBS <= set(globs)
+    assert set(globs) >= _PUSH_REQUIRED_GLOBS
     covered = _push_glob_exts(globs)
     assert covered == _PUSH_GLOB_EXTS
     tracked = _tracked()

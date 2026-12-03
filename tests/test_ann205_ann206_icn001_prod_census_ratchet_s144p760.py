@@ -2,7 +2,7 @@
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select ANN205,ANN206,ICN001`` over every tracked
 ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3
-suite: 9 ANN205 sites in 5 files, 2 ANN206 sites in 2 files and 29 ICN001 sites in 29 files. None of the three had a ratchet.
+suite: 9 ANN205 sites in 5 files, 2 ANN206 sites in 2 files and 32 ICN001 sites in 32 files (re-pinned at the s180 repo landing). None of the three had a ratchet.
 
 - ANN205 / ANN206: the missing-return-annotation rules for static and class methods; the other annotation rules are not pinned
   here. Each site is a ``@staticmethod`` / ``@classmethod`` helper
@@ -10,8 +10,8 @@ suite: 9 ANN205 sites in 5 files, 2 ANN206 sites in 2 files and 29 ICN001 sites 
   typing pass over eleven helpers, not a defect, so they are counted, not annotated. ``app/__init__.py`` (a
   frozen file) is one of the sites and is never edited by a lane.
 - ICN001: the module imports ``datetime`` (``import datetime`` or ``import datetime as _dt``) and uses it as
-  ``datetime.<name>`` / ``_dt.<name>`` (``datetime`` in 27 files, ``date`` alone in ``lib/wiki_consent.py`` and
-  ``tools/lane_usage_median.py``). Renaming to ``dt`` would touch every use in 29 modules for no behaviour, so it
+  ``datetime.<name>`` / ``_dt.<name>`` (``datetime`` in 30 files, ``date`` alone in ``lib/wiki_consent.py`` and
+  ``tools/lane_usage_median.py``). Renaming to ``dt`` would touch every use in 32 modules for no behaviour, so it
   is counted, not renamed. ``tools/build_portable.py`` is one of the rows and is lane-excluded (packaged app).
 
 A NEW site is a new finding: annotate it, import it conventionally, or add a justified row here. Each census row is
@@ -47,7 +47,10 @@ _CENSUS = {
     ("ICN001", "lib/wiki_consent.py"): 1,
     ("ICN001", "mission_control.py"): 1,
     ("ICN001", "ops/audit/p0_inventory.py"): 1,
+    ("ICN001", "ops/loop/lane_backoff.py"): 1,
+    ("ICN001", "ops/loop/lane_model_log.py"): 1,
     ("ICN001", "ops/loop/lane_run_ledger.py"): 1,
+    ("ICN001", "ops/loop/lane_status_landdue.py"): 1,
     ("ICN001", "ops/loop/lanes.py"): 1,
     ("ANN206", "ops/loop/proc_tree.py"): 1,
     ("ICN001", "scripts/fetch_cdragon_tft.py"): 1,
@@ -94,9 +97,7 @@ def _ruff(args: list[str], select: str, stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -135,7 +136,7 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"ANN205": 9, "ANN206": 2, "ICN001": 29}
+    assert dict(per_rule) == {"ANN205": 9, "ANN206": 2, "ICN001": 32}
 
 
 def test_ann_sites_are_static_or_class_methods():
@@ -152,7 +153,7 @@ def test_ann_sites_are_static_or_class_methods():
 def test_icn001_sites_import_datetime():
     """Every ICN001 site is an ``import datetime`` (optionally ``as _dt``) line."""
     sites = [(rel, row) for code, rel, row in _prod_findings() if code == "ICN001"]
-    assert len(sites) == 29
+    assert len(sites) == 32
     for rel, row in sites:
         line = (REPO_ROOT / rel).read_text(encoding="utf-8").splitlines()[row - 1]
         assert line.lstrip().startswith(("import datetime", "from datetime import")), f"{rel}:{row}: {line!r}"

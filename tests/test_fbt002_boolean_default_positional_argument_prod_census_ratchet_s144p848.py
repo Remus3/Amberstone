@@ -3,19 +3,19 @@
 ruff.toml selects only E, F, I, UP, B and BLE, so the flake8-boolean-trap family (``FBT``) is never run: only the
 call-site sibling FBT003 (S144-P-802) and the annotation sibling FBT001 (S144-P-847) had a test. Measured 2026-11-12
 with ``ruff --isolated --target-version py39 --select FBT002`` over every tracked ``.py`` that is not test code (a
-``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 463 findings in 126 files.
-It is a STABLE rule (a ``--preview`` run reports the same 463). Ruff anchors one finding on the parameter NAME, and
-every site is an ordinary positional-or-keyword parameter of a ``def`` whose default is the literal ``False`` (404) or
-``True`` (59). Unlike FBT001 the annotation does not matter: 398 are annotated ``bool``, 64 carry no annotation at all
-and 1 is the TypeVar-annotated ``core/liveclient_coerce.py as_bool(default: _D = False)``. 411 belong to a
-module-level function and 52 to a method; no site is an ``async def``. ``agents/daemon_slayer/ehp.py`` 86 and
-``hybrid.py`` 60 (optional feature flags threaded through the scorers) and ``tools/stop_claim_gate.py`` 30 carry most
+``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 479 findings in 127 files (re-pinned at the s180 repo landing).
+It is a STABLE rule (a ``--preview`` run reports the same 479). Ruff anchors one finding on the parameter NAME, and
+every site is an ordinary positional-or-keyword parameter of a ``def`` whose default is the literal ``False`` (418) or
+``True`` (61). Unlike FBT001 the annotation does not matter: 399 are annotated ``bool``, 79 carry no annotation at all
+and 1 is the TypeVar-annotated ``core/liveclient_coerce.py as_bool(default: _D = False)``. 426 belong to a
+module-level function and 53 to a method; no site is an ``async def``. ``agents/daemon_slayer/ehp.py`` 86 and
+``hybrid.py`` 60 (optional feature flags threaded through the scorers) and ``tools/stop_claim_gate.py`` 45 carry most
 of it. Five frozen files carry a row (app/__init__.py, app/_overlay_manager.py, core/log_setup.py, lcu/lcu_client.py,
 ops/rc_dev_runtime.py, one each): counted, never edited, pinned by name. One ops/launcher file (service_host.py) is
 packaging-owned: counted only.
 
 The sites are counted, not rewritten, on purpose: making a parameter keyword-only changes the signature, so every
-positional caller (and every test that passes the flag positionally) would have to be found and moved across 126 files,
+positional caller (and every test that passes the flag positionally) would have to be found and moved across 127 files,
 five frozen, with no behaviour gain. A NEW finding is a new boolean-default positional parameter: put a bare ``*``
 before it (keyword-only), or add a row here on purpose.
 
@@ -103,6 +103,7 @@ _CENSUS = {
     "core/lcu_ranked.py": 1,
     "core/live_game_gate.py": 1,
     "core/liveclient_coerce.py": 1,
+    "core/log_rotation.py": 1,
     "core/log_setup.py": 1,
     "core/minimap_blob_detect.py": 1,
     "core/minimap_districts.py": 1,
@@ -175,7 +176,7 @@ _CENSUS = {
     "tools/run_packaged_smoke.py": 1,
     "tools/screen_agent.py": 1,
     "tools/sibling_name_sweep.py": 4,
-    "tools/stop_claim_gate.py": 30,
+    "tools/stop_claim_gate.py": 45,
     "tools/timeline_ingest.py": 1,
     "vision_server/_stats.py": 1,
 }
@@ -188,9 +189,9 @@ _FROZEN_ROWS = {
     "ops/rc_dev_runtime.py": 1,
 }
 _LAUNCHER_ROWS = {"ops/launcher/service_host.py": 1}
-_VALUE_SPLIT = {"False": 404, "True": 59}
-_ANNOTATION_SPLIT = {"bool": 398, "<none>": 64, "_D": 1}
-_OWNER_SPLIT = {"function": 411, "method": 52}
+_VALUE_SPLIT = {"False": 418, "True": 61}
+_ANNOTATION_SPLIT = {"bool": 399, "<none>": 79, "_D": 1}
+_OWNER_SPLIT = {"function": 426, "method": 53}
 _ASYNC_DEFS = 0
 
 
@@ -209,9 +210,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -270,14 +269,14 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 463
-    assert len(_CENSUS) == 126
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 73
+    assert sum(_CENSUS.values()) == 479
+    assert len(_CENSUS) == 127
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 74
     assert max(_CENSUS.values()) == 86
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 29
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 73
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 22
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 29
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 88
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 23
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 30
     assert sum(1 for rel in _CENSUS if rel.startswith("agents/daemon_slayer/")) == 31
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/daemon_slayer/")) == 281
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 7

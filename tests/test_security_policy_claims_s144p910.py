@@ -99,7 +99,7 @@ def _policy_codeql_languages(text: str) -> set[str]:
     m = re.search(r"\(([a-z, \-]+), ?([a-z\-]+)\), from the checked-in advanced", flat)
     if not m:
         return set()
-    return {s.strip() for s in re.split(r",", m.group(1) + "," + m.group(2)) if s.strip()}
+    return {s.strip() for s in (m.group(1) + "," + m.group(2)).split(",") if s.strip()}
 
 
 def _strips_key(src: str) -> bool:

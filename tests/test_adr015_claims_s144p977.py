@@ -119,7 +119,7 @@ def test_anthropic_pin_keeps_only_tests_and_docs_and_owns_the_tracked_only_false
 def test_the_skip_hygiene_anti_vacuity_anchor_still_exists():
     src = _read("tests/test_skip_condition_hygiene.py")
     assert "def test_universe_covers_every_test_bearing_tree_in_the_repo" in src
-    assert re.search(r'assert "tests" in discovered', src)
+    assert 'assert "tests" in discovered' in src
 
 
 def test_shared_sha256_pins_only_the_two_loop_files():

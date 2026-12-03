@@ -55,6 +55,7 @@ _CENSUS = {
     "coaches/tft_coach.py": 1,
     "core/build_planner/replan.py": 3,
     "core/death_recap.py": 1,
+    "core/game_window.py": 2,
     "core/lcu_events.py": 1,
     "core/log_setup.py": 1,
     "core/minimap_presence.py": 1,
@@ -99,7 +100,6 @@ _CENSUS = {
     "tools/run_phase2_perf.py": 2,
     "tools/screen_agent.py": 1,
     "tools/stop_claim_gate.py": 12,
-    "vision_server/_game_window.py": 2,
 }
 
 
@@ -118,9 +118,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:

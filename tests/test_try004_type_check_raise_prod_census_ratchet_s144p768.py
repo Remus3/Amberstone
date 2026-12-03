@@ -1,10 +1,10 @@
 """S144-P-768 - ruff TRY004 (a type check that raises something other than TypeError) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select TRY004`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 68 sites
-in 42 files, and the rule had no production ratchet (the test-code twin was measured and deliberately not taken by
-RM-1689). Every site is a ``raise`` directly under an ``if`` whose test is an ``isinstance`` check (67, 8 of them
-inside a boolean expression) or ``callable`` (1): 65 raise ``ValueError`` and 3 raise ``RuntimeError``. These are
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 97 sites
+in 54 files (re-pinned at the s180 repo landing), and the rule had no production ratchet (the test-code twin was measured and deliberately not taken by
+RM-1689). Every site is a ``raise`` directly under an ``if`` whose test is an ``isinstance`` check (95, 12 of them
+inside a boolean expression) or ``callable`` (2): 94 raise ``ValueError`` and 3 raise ``RuntimeError``. These are
 validators and loaders whose refusal type is part of their contract (a caller that catches ``ValueError`` would stop
 catching a ``TypeError``), so the sites are counted, not rewritten.
 
@@ -46,14 +46,19 @@ _CENSUS = {
     "coaches/sr_draft_profile.py": 1,
     "coaches/sr_user_builds.py": 1,
     "core/aram_comp_verdict.py": 1,
-    "core/build_planner/relax.py": 3,
+    "core/build_planner/planner.py": 1,
+    "core/build_planner/relax.py": 10,
     "core/cohort_baseline.py": 4,
     "core/comp_coverage.py": 1,
     "core/damage_mix.py": 2,
+    "core/ds_onhit_ap_roster.py": 2,
+    "core/ds_support_route_overrides.py": 2,
     "core/edge_watcher.py": 1,
     "core/live_metrics.py": 1,
     "core/mayhem_augment_source.py": 1,
     "core/moment_marks.py": 1,
+    "core/port_handoff.py": 1,
+    "core/raw_documents.py": 3,
     "core/replay_camera.py": 1,
     "core/replay_history.py": 2,
     "core/replay_seek.py": 1,
@@ -61,19 +66,26 @@ _CENSUS = {
     "core/shaper.py": 1,
     "core/sr_schedule.py": 1,
     "dashboard/_deterministic_coaching.py": 1,
-    "dashboard/routes_dictionary.py": 5,
+    "dashboard/routes_cc_blended_ehp_threat.py": 1,
+    "dashboard/routes_cc_conditional_pressure.py": 1,
+    "dashboard/routes_dictionary.py": 3,
     "lcu/lcu_rune_writer.py": 2,
+    "ops/audit/ds_perm_swarm/credit_table_check.py": 3,
+    "ops/loop/lane_model_log.py": 1,
     "ops/loop/lane_run_ledger.py": 1,
+    "ops/loop/lane_status_landdue.py": 1,
     "ops/rc_transactional_deploy.py": 1,
     "scripts/build_spell_cast_rates.py": 1,
-    "scripts/fetch_cdragon_tft.py": 1,
-    "tft/cv/profile.py": 7,
+    "scripts/cache_ddragon_assets.py": 1,
+    "scripts/discover_champion_codes.py": 3,
+    "scripts/fetch_cdragon_tft.py": 2,
+    "tft/cv/profile.py": 10,
     "tft/sources/tft_log.py": 1,
+    "tft/tft_roll_odds.py": 1,
     "tools/backup_irreplaceable.py": 2,
     "tools/daemon_slayer_abilities_extract.py": 1,
     "tools/daemon_slayer_extract.py": 2,
     "tools/ddragon_mirror_refresh.py": 1,
-    "tools/gated_g232_layout_diff.py": 1,
     "tools/gated_g412_capgap_chip.py": 1,
     "tools/gated_g416_counter_chips.py": 1,
     "tools/gated_g417_onhit_render.py": 1,
@@ -101,9 +113,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -167,8 +177,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 68
-    assert len(_CENSUS) == 42
+    assert sum(_CENSUS.values()) == 97
+    assert len(_CENSUS) == 54
 
 
 def test_every_site_is_a_non_type_error_raise_under_a_type_check():
@@ -184,9 +194,9 @@ def test_every_site_is_a_non_type_error_raise_under_a_type_check():
         assert names <= {"isinstance", "callable"}, f"{rel}:{row} the if-test is not a type check: {names}"
         checks["callable" if "callable" in names else "isinstance"] += 1
         checked += 1
-    assert checked == 68
-    assert dict(raised) == {"ValueError": 65, "RuntimeError": 3}, f"the raised-type split moved: {dict(raised)}"
-    assert dict(checks) == {"isinstance": 67, "callable": 1}, f"the type-check split moved: {dict(checks)}"
+    assert checked == 97
+    assert dict(raised) == {"ValueError": 94, "RuntimeError": 3}, f"the raised-type split moved: {dict(raised)}"
+    assert dict(checks) == {"isinstance": 95, "callable": 2}, f"the type-check split moved: {dict(checks)}"
 
 
 def test_probe_is_live():

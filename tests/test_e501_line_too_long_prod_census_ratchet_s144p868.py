@@ -24,6 +24,8 @@ rule is deliberately ignored in ruff.toml. A NEW finding is a new overlong line:
 - ``test_rule_is_ignored_in_ruff_toml`` pins that the rule stays unselected, so this is the only place it is watched.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 490 findings in 122 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -81,7 +83,7 @@ _CENSUS = {
     "app/__init__.py": 1,
     "app/_state_authority.py": 1,
     "coach_integration/_coach.py": 1,
-    "coach_integration/_sr_prompt.py": 6,
+    "coach_integration/_sr_prompt.py": 5,
     "coaches/adaptation_hint_cli.py": 1,
     "coaches/aram_coach.py": 5,
     "coaches/arena_coach.py": 2,
@@ -97,11 +99,13 @@ _CENSUS = {
     "core/minimap_blob_detect.py": 1,
     "core/minimap_identity.py": 1,
     "core/ports.py": 1,
+    "core/pro_match_index.py": 1,
     "core/queue_modes.py": 1,
     "core/smoothed_rates_101qq.py": 2,
     "core/zoi_field.py": 1,
+    "dashboard/routes_loadout.py": 1,
     "dashboard/routes_loop_control.py": 1,
-    "dashboard/routes_loop_monitor.py": 1,
+    "dashboard/routes_loop_monitor.py": 2,
     "dashboard/routes_loop_status.py": 1,
     "dashboard/routes_tft.py": 1,
     "docs/_rescore/band_recompute.py": 1,
@@ -112,7 +116,7 @@ _CENSUS = {
     "ops/audit/ds_perm_swarm/build_survivability_item_credit.py": 1,
     "ops/audit/ds_perm_swarm/build_survivability_item_credit_enchanter.py": 1,
     "ops/audit/ds_perm_swarm/build_survivability_item_credit_tank.py": 1,
-    "ops/audit/item_prose_drift_check.py": 2,
+    "ops/audit/item_prose_drift_check.py": 3,
     "ops/audit/lolmath_ds_sweep/gen_md.py": 15,
     "ops/audit/p3c24_b1b_sweep.py": 1,
     "ops/loop/done_sentinel.py": 1,
@@ -121,7 +125,6 @@ _CENSUS = {
     "ops/rc_state_validator.py": 4,
     "ops/rc_supervisor.py": 25,
     "performance_tracker.py": 5,
-    "role_profiles.py": 1,
     "scripts/fetch_cdragon_pbe.py": 1,
     "scripts/fetch_external_tft_meta.py": 3,
     "scripts/postmortem_analyze.py": 7,
@@ -166,7 +169,7 @@ _CENSUS = {
     "tools/run_packaged_smoke.py": 1,
     "tools/screen_agent.py": 3,
     "tools/spec_watch.py": 2,
-    "tools/stop_claim_gate.py": 1,
+    "tools/stop_claim_gate.py": 2,
     "tools/strip_em_dashes.py": 1,
     "tools/strip_smart_quotes.py": 2,
     "tools/strip_u2500.py": 2,
@@ -179,8 +182,8 @@ _CENSUS = {
 _FROZEN_ROWS = {"app/__init__.py", "app/_state_authority.py", "ops/rc_supervisor.py"}
 
 _DIR_TOTALS = {
-    "agents": 220, "tools": 86, "ops": 66, "tft": 32, "coaches": 22, "scripts": 22, "core": 14,
-    "coach_integration": 7, ".": 7, "dashboard": 4, "docs": 3, "app": 2, "lcu": 2,
+    "agents": 220, "app": 2, "coach_integration": 6, "coaches": 22, "core": 15, "dashboard": 6, "docs": 3, "lcu": 2,
+    "ops": 67, ".": 6, "scripts": 22, "tft": 32, "tools": 87,
 }
 
 
@@ -200,9 +203,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -253,8 +254,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 487
-    assert len(_CENSUS) == 121
+    assert sum(_CENSUS.values()) == 490
+    assert len(_CENSUS) == 122
     dirs = Counter()
     for rel, n in _CENSUS.items():
         dirs[rel.split("/")[0] if "/" in rel else "."] += n
@@ -279,7 +280,7 @@ def test_every_site_is_an_overlong_ascii_line():
         assert line.isascii(), f"{rel}:{row} is not ASCII, so len() is not ruff's width"
         assert len(line) > _LIMIT, f"{rel}:{row} is {len(line)} characters, not over {_LIMIT}"
         kinds[_line_kind(source, row)] += 1
-    assert dict(kinds) == {"string": 385, "comment": 61, "code": 40, "trailing": 1}
+    assert dict(kinds) == {"string": 389, "comment": 61, "code": 39, "trailing": 1}
 
 
 def test_rule_is_ignored_in_ruff_toml():

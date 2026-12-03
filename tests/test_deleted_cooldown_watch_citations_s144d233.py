@@ -53,6 +53,10 @@ ALLOWED = (
      "``agents.daemon_slayer.cooldown_watch``:"),
     ("tests/test_lane_a_v4_verdicts.py",
      "not the deleted cooldown_watch join"),
+    ("tests/test_overlay_compliance_plan_claims_s144p955.py",
+     '"agents/daemon_slayer/cooldown_watch.py",'),
+    ("tests/test_overlay_compliance_plan_claims_s144p955.py",
+     '"dashboard/routes_cooldown_watch.py",'),
     ("tests/test_status_helper_rc2.py",
      "the since-deleted cooldown_watch) has a pinned contract."),
 )

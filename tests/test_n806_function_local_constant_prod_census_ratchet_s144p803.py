@@ -1,10 +1,10 @@
 """S144-P-803 - ruff N806 (a non-lowercase variable assigned inside a function) is pinned as an exact production census.
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select N806`` over every tracked ``.py`` that is not
-test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 87 findings in
-44 files, and the rule had no ratchet. Ruff anchors a finding on the ``Name`` store target. All 87 sit in a plain
-``def`` (none in an async def): 74 are a simple ``NAME = value`` assignment and 13 a name inside a tuple-unpack target.
-83 of the 87 are ALL_CAPS names (a function-local constant table such as a frozenset of modes or an exception tuple:
+test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 85 findings in
+43 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Ruff anchors a finding on the ``Name`` store target. All 85 sit in a plain
+``def`` (none in an async def): 72 are a simple ``NAME = value`` assignment and 13 a name inside a tuple-unpack target.
+81 of the 85 are ALL_CAPS names (a function-local constant table such as a frozenset of modes or an exception tuple:
 ``ENGINE_VERSION`` 11, ``_ARAM_MODES`` 3) and 4 are mixed case; 22 are underscore-private. 15 sit in 6 files under
 ``tools/``; three sit in two frozen files (``lcu/lcu_client.py``, ``ops/rc_supervisor.py``). The sites are counted, not
 rewritten: hoisting a function-local constant to module level changes scope and import-time cost in hot modules for no
@@ -52,7 +52,6 @@ _CENSUS = {
     "core/config_validator.py": 3,
     "core/det_coach_shadow.py": 1,
     "core/ds_coach_shadow.py": 1,
-    "core/hotkeys.py": 2,
     "core/hz_build_shadow.py": 1,
     "core/hz_choice_shadow.py": 1,
     "core/live_benchmark_band_shadow.py": 1,
@@ -105,9 +104,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -162,8 +159,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 87
-    assert len(_CENSUS) == 44
+    assert sum(_CENSUS.values()) == 85
+    assert len(_CENSUS) == 43
     assert _CENSUS["core/minimap_blob_detect.py"] == 11
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
     assert (len(tools), sum(tools.values())) == (6, 15)
@@ -190,11 +187,11 @@ def test_every_site_is_a_function_local_store():
         owners[type(owner).__name__] += 1
         names[name] += 1
         checked += 1
-    assert checked == 87
-    assert dict(shapes) == {"Assign": 74, "tuple_unpack": 13}, f"the target-shape split moved: {dict(shapes)}"
-    assert dict(case) == {"all_caps": 83, "mixed": 4}, f"the case split moved: {dict(case)}"
-    assert dict(private) == {False: 65, True: 22}, f"the privacy split moved: {dict(private)}"
-    assert dict(owners) == {"FunctionDef": 87}, f"a finding left a plain def: {dict(owners)}"
+    assert checked == 85
+    assert dict(shapes) == {"Assign": 72, "tuple_unpack": 13}, f"the target-shape split moved: {dict(shapes)}"
+    assert dict(case) == {"all_caps": 81, "mixed": 4}, f"the case split moved: {dict(case)}"
+    assert dict(private) == {False: 63, True: 22}, f"the privacy split moved: {dict(private)}"
+    assert dict(owners) == {"FunctionDef": 85}, f"a finding left a plain def: {dict(owners)}"
     assert names["ENGINE_VERSION"] == 11
     assert names["_ARAM_MODES"] == 3
 

@@ -1,11 +1,11 @@
 """S144-P-784 - ruff PLW0603 (the ``global`` statement used to update a module name) is pinned as an exact production census.
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select PLW0603`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 500
-findings in 143 files (450 distinct positions on 309 ``global`` statements), and the rule had no ratchet. Every
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 547
+findings in 149 files (494 distinct positions on 324 ``global`` statements; re-pinned at the s180 repo landing), and the rule had no ratchet. Every
 finding sits on a ``global`` statement and its message names one of the names that statement declares. The shapes:
 
-- 497 findings are in a plain function and 3 are in a method of a class; none is at module level or in a lambda.
+- 544 findings are in a plain function and 3 are in a method of a class; none is at module level or in a lambda.
 - 5 findings are in frozen or packaged-app modules (``app/_loop.py``, ``core/log_setup.py`` and three under
   ``ops/launcher/``), so a tree-wide pass would reach them; the sites are counted, not rewritten.
 
@@ -63,29 +63,31 @@ _CENSUS = {
     "coaches/_arena_item_advisor.py": 3,
     "coaches/arena_coach.py": 1,
     "coaches/champ_pool_recommender.py": 5,
-    "coaches/loadout_resolver.py": 4,
+    "coaches/loadout_resolver.py": 5,
     "coaches/rune_pages.py": 2,
     "coaches/sr_draft_profile.py": 8,
     "coaches/sr_user_builds.py": 7,
     "coaches/voice_coach.py": 2,
     "core/anthropic_key.py": 1,
+    "core/aram_balance_context.py": 2,
     "core/aram_comp_verdict.py": 4,
-    "core/aram_item_interaction.py": 1,
+    "core/aram_item_interaction.py": 2,
     "core/aram_item_interaction_context.py": 1,
+    "core/aram_tenacity_context.py": 2,
     "core/archetype_picks.py": 12,
-    "core/arena_augment_playline.py": 4,
+    "core/arena_augment_playline.py": 6,
     "core/augment_external_source.py": 7,
     "core/auto_accept_pref.py": 5,
-    "core/build_planner/champ_kit_data.py": 6,
+    "core/build_planner/champ_kit_data.py": 10,
     "core/build_planner/fed_threat.py": 1,
-    "core/build_planner/kit_synergy.py": 5,
+    "core/build_planner/kit_synergy.py": 8,
     "core/build_planner/replan.py": 1,
     "core/build_planner/situational.py": 1,
     "core/champion_movespeed.py": 4,
     "core/coaching_data_lock.py": 17,
     "core/coaching_payload.py": 2,
-    "core/comp_coverage.py": 2,
-    "core/cost_tracker.py": 2,
+    "core/comp_coverage.py": 4,
+    "core/cost_tracker.py": 10,
     "core/daemon_slayer_client.py": 7,
     "core/daemon_slayer_resolver.py": 13,
     "core/death_recap.py": 6,
@@ -95,14 +97,15 @@ _CENSUS = {
     "core/ds_support_route_overrides.py": 2,
     "core/enemy_aware_stats.py": 2,
     "core/feature_policy.py": 1,
-    "core/focus_board_live.py": 18,
-    "core/hotkeys.py": 4,
+    "core/focus_board_live.py": 19,
+    "core/game_window.py": 1,
     "core/http_host_gate.py": 1,
     "core/lcu_pool.py": 1,
     "core/lcu_ranked.py": 2,
     "core/league_settings.py": 2,
     "core/live_event_deriver.py": 3,
     "core/live_event_hub.py": 6,
+    "core/live_game_gate.py": 2,
     "core/live_item_tape.py": 3,
     "core/live_metrics.py": 9,
     "core/live_session_recorder.py": 5,
@@ -111,12 +114,13 @@ _CENSUS = {
     "core/log_setup.py": 1,
     "core/minimap_blob_detect.py": 2,
     "core/minimap_identity.py": 4,
+    "core/obs_frame_source.py": 2,
     "core/obs_publisher.py": 1,
     "core/obs_recorder.py": 3,
     "core/operator_push.py": 1,
     "core/personal_build_wr.py": 2,
     "core/rank_tier_bench.py": 10,
-    "core/riot_api.py": 9,
+    "core/riot_api.py": 11,
     "core/riot_api_cache.py": 2,
     "core/self_cast_log.py": 8,
     "core/smoothed_rates_101qq.py": 29,
@@ -133,25 +137,26 @@ _CENSUS = {
     "dashboard/_state_builder.py": 1,
     "dashboard/_vision_watchdog.py": 3,
     "dashboard/routes_adaptive_summoners.py": 2,
-    "dashboard/routes_aram_balance.py": 4,
+    "dashboard/routes_aram_balance.py": 3,
     "dashboard/routes_ban_suggestions.py": 1,
     "dashboard/routes_cc_blended_ehp_threat.py": 2,
     "dashboard/routes_champions.py": 1,
     "dashboard/routes_coach.py": 2,
     "dashboard/routes_coach_choice.py": 1,
-    "dashboard/routes_damage_mix.py": 2,
+    "dashboard/routes_damage_mix.py": 4,
+    "dashboard/routes_dictionary.py": 1,
     "dashboard/routes_ds_knobs.py": 2,
     "dashboard/routes_ds_matchup.py": 1,
-    "dashboard/routes_ds_profile.py": 2,
-    "dashboard/routes_ds_relscore.py": 2,
+    "dashboard/routes_ds_profile.py": 4,
+    "dashboard/routes_ds_relscore.py": 4,
     "dashboard/routes_ds_skill_order.py": 3,
-    "dashboard/routes_ds_statcheck.py": 4,
-    "dashboard/routes_ds_sweep.py": 2,
+    "dashboard/routes_ds_statcheck.py": 6,
+    "dashboard/routes_ds_sweep.py": 6,
     "dashboard/routes_duo_synergy.py": 2,
     "dashboard/routes_events.py": 2,
     "dashboard/routes_last_match.py": 2,
     "dashboard/routes_pickban.py": 4,
-    "dashboard/routes_spike_curve.py": 2,
+    "dashboard/routes_spike_curve.py": 6,
     "dashboard/routes_state.py": 10,
     "dashboard/routes_team_context.py": 15,
     "item_advisor.py": 2,
@@ -165,6 +170,7 @@ _CENSUS = {
     "ops/loop/loop_controller.py": 2,
     "ops/loop/proc_tree.py": 1,
     "performance_tracker.py": 2,
+    "scripts/champion_drift_alerts.py": 2,
     "tft/tft_scouting.py": 1,
     "tft/tft_state_reader.py": 2,
     "tools/build_rank_baselines.py": 1,
@@ -173,6 +179,7 @@ _CENSUS = {
     "tools/champion_loadout_invariants.py": 2,
     "tools/daemon_slayer_wiki_stats_extract.py": 1,
     "tools/ds_matchdb_mcp_server.py": 1,
+    "tools/keybind_listener.py": 1,
     "tools/ladder_role_scout.py": 1,
     "tools/lcu_agent.py": 1,
     "tools/live_write_tracer.py": 2,
@@ -187,7 +194,6 @@ _CENSUS = {
     "tools/timeline_ingest.py": 1,
     "vision_server/_config.py": 2,
     "vision_server/_frame.py": 4,
-    "vision_server/_game_window.py": 1,
     "vision_server/_relay.py": 3,
     "vision_server/_stats.py": 1,
 }
@@ -208,9 +214,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -259,8 +263,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 500
-    assert len(_CENSUS) == 143
+    assert sum(_CENSUS.values()) == 547
+    assert len(_CENSUS) == 149
 
 
 def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_holds():
@@ -279,9 +283,9 @@ def test_every_finding_sits_on_a_global_statement_naming_it_and_shape_split_hold
         scope["method" if in_class else "function"] += 1
         positions.add((rel, row, col))
         statements.add((rel, row))
-    assert scope == {"function": 497, "method": 3}
-    assert len(positions) == 450
-    assert len(statements) == 309
+    assert scope == {"function": 544, "method": 3}
+    assert len(positions) == 494
+    assert len(statements) == 324
 
 
 def test_probe_is_live():

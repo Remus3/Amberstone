@@ -51,8 +51,10 @@ _GIT = shutil.which("git")
 pytestmark = pytest.mark.skipif(
     _SH is None or _GIT is None, reason="needs sh and git on PATH")
 
-REF_LINE = "refs/heads/work 1111111111111111111111111111111111111111 " \
-           "refs/heads/work 0000000000000000000000000000000000000000"
+REF_LINE = (
+    "refs/heads/work 1111111111111111111111111111111111111111 "
+    "refs/heads/work 0000000000000000000000000000000000000000"
+)
 ARGS = ("origin", "https://example.invalid/repo.git")
 
 _GIT_REDIRECTS = (
@@ -61,19 +63,19 @@ _GIT_REDIRECTS = (
     "GIT_PREFIX",
 )
 
-_PY_STUB = '''\
+_PY_STUB = """\
 import os
 import sys
 data = sys.stdin.read().strip()
 with open(os.environ["STUB_LOG"], "a", encoding="ascii") as fh:
     fh.write("%s|%s|%s\\n" % ("{name}", " ".join(sys.argv[1:]), data))
 sys.exit({rc})
-'''
+"""
 
-_LFS_STUB = '''#!/bin/sh
+_LFS_STUB = """#!/bin/sh
 printf 'lfs|%s|%s\\n' "$*" "$(cat)" >> "$STUB_LOG"
 exit {rc}
-'''
+"""
 
 
 def _write(path: Path, text: str) -> None:
@@ -138,7 +140,7 @@ def test_a_clean_push_runs_every_step_in_order_with_the_refs_replayed(tmp_path):
     rc, steps = _run(_fixture(tmp_path))
     assert rc == 0
     assert _names(steps) == ["identity", "sweep", "cred", "lfs"], steps
-    for name, args, stdin in steps:
+    for name, _args, stdin in steps:
         assert stdin == REF_LINE, (name, stdin)
     assert steps[0][1] == "pre-push " + " ".join(ARGS)
     assert steps[1][1] == "--pre-push " + " ".join(ARGS)

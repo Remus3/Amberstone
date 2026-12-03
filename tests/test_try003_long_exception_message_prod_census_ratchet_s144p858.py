@@ -4,27 +4,27 @@ ruff.toml selects only E, F, I, UP, B and BLE, so the tryceratops family (``TRY`
 siblings TRY004 (S144-P-768), TRY300 (S144-P-783), TRY301 (S144-P-769) and TRY400 (S144-P-767) each have a census,
 and so do the message-shape pair EM101 (S144-P-845) and EM102 (S144-P-846); TRY003 had none. Measured 2026-11-13 with ``ruff --isolated --target-version py39
 --select TRY003`` over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the
-vendored ``ops/fleet_kit`` and the agent3 suite: 1364 findings in 287 files. It is a STABLE rule (a ``--preview`` run
-reports the same 1364).
+vendored ``ops/fleet_kit`` and the agent3 suite: 1632 findings in 326 files (re-pinned at the s180 repo landing). It is a STABLE rule (a ``--preview`` run
+reported the same count when first measured).
 
 What the sites are, so a reader does not have to re-derive them:
 
 - Ruff anchors one finding on the WHOLE exception expression of a ``raise``: the span is exactly the ``Name(...)`` call
-  (every one of the 1364), not the message inside it. 325 span more than one line.
-- 1363 pass one positional argument and 1 passes two; none passes a keyword. 940 start with an f-string and 424 with a
-  plain string literal. 1360 name a bare class and 4 an attribute such as ``mod.Error``.
-- 109 distinct exception names carry them: ValueError 486, SystemExit 80, RuntimeError 66, ParseError 36, InputError
-  35, Refused 35, TypeError 32 and ConfigError 30 are the eight largest.
-- By top-level directory: tools 395, core 280, ops 241, agents 190, lib 64, tft 59, docs 44, scripts 37, dashboard 19,
-  coaches 16, vision_server 9, lcu 7, game_reader 1, <root> 1, mc 1.
+  (every one of the 1632), not the message inside it. 403 span more than one line.
+- 1631 pass one positional argument and 1 passes two; none passes a keyword. 1163 start with an f-string and 469 with a
+  plain string literal. 1610 name a bare class and 22 an attribute such as ``mod.Error``.
+- 123 distinct exception names carry them: ValueError 605, SystemExit 84, RuntimeError 79, TypeError 55, InputError
+  45, ParseError 36, Refused 35 and ConfigError 30 are the eight largest.
+- By top-level directory: tools 447, core 360, ops 282, agents 201, lib 76, tft 68, docs 46, scripts 86, dashboard 30,
+  coaches 16, vision_server 10, lcu 7, game_reader 1, <root> 1, mc 1.
 - Four frozen files carry rows (``core/game_snapshot.py`` 1, ``core/log_setup.py`` 1, ``lcu/lcu_client.py`` 2,
   ``ops/rc_supervisor.py`` 3), both cross-repo byte-pinned files carry one row each (``ops/loop/slots.py``,
   ``ops/loop/winmutex.py``) and four packaging-owned ``ops/launcher`` files carry 142 sites: counted, never edited,
   pinned by name.
 
 The sites are counted, not rewritten, on purpose: the rule asks for the message to move into a custom exception
-subclass, and a message that already names its operands in an f-string reads the same in the traceback. Moving 1364
-messages into 287 files (six of them frozen or byte-pinned) buys no behaviour here. A NEW finding is a new long-message
+subclass, and a message that already names its operands in an f-string reads the same in the traceback. Moving 1632
+messages into 326 files (six of them frozen or byte-pinned) buys no behaviour here. A NEW finding is a new long-message
 raise: either give the message a home in the exception class, or add a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -62,18 +62,19 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _CENSUS = {
     "agents/_minimap_bbox.py": 10,
     "agents/_supervisor_common.py": 3,
-    "agents/_supervisor_ephemeral.py": 10,
+    "agents/_supervisor_ephemeral.py": 11,
     "agents/_supervisor_http.py": 4,
     "agents/agent2_backend/backfill_kda.py": 1,
     "agents/agent2_backend/db_schema.py": 1,
     "agents/agent2_backend/file_ingest.py": 1,
     "agents/agent2_backend/game_ingest.py": 1,
     "agents/agent2_backend/migration_rewind.py": 2,
-    "agents/agent2_backend/pipeline/orchestrator.py": 1,
-    "agents/agent2_backend/ws_server.py": 1,
+    "agents/agent2_backend/pipeline/orchestrator.py": 9,
+    "agents/agent2_backend/ws_server.py": 2,
     "agents/agent4_coach_mentor/analyzer.py": 2,
     "agents/agent4_coach_mentor/ui_applier.py": 19,
     "agents/agent7_context/input_parser.py": 9,
+    "agents/agent7_context/ui_feedback.py": 1,
     "agents/agent7_context/warm_session.py": 8,
     "agents/daemon_slayer/_ability_base_overrides.py": 5,
     "agents/daemon_slayer/_effects_types.py": 10,
@@ -111,9 +112,12 @@ _CENSUS = {
     "core/augment_external_source.py": 11,
     "core/auto_accept_pref.py": 1,
     "core/build_order_precompute.py": 2,
-    "core/build_planner/planner.py": 1,
-    "core/build_planner/relax.py": 19,
+    "core/build_planner/planner.py": 5,
+    "core/build_planner/relax.py": 36,
     "core/build_planner/replan.py": 1,
+    "core/build_planner_legality.py": 1,
+    "core/claude_project.py": 1,
+    "core/coaching_timestamps.py": 1,
     "core/cohort_baseline.py": 6,
     "core/comp_coverage.py": 2,
     "core/daemon_slayer_client.py": 3,
@@ -122,6 +126,8 @@ _CENSUS = {
     "core/draft_elo.py": 1,
     "core/draft_elo_db.py": 7,
     "core/ds_calibration.py": 1,
+    "core/ds_onhit_ap_roster.py": 2,
+    "core/ds_support_route_overrides.py": 2,
     "core/edge_watcher.py": 4,
     "core/event_patterns.py": 1,
     "core/failed_load_gate.py": 3,
@@ -137,8 +143,8 @@ _CENSUS = {
     "core/live_event_hub.py": 2,
     "core/live_metrics.py": 2,
     "core/live_session_recorder.py": 6,
-    "core/log_retention.py": 3,
-    "core/log_rotation.py": 2,
+    "core/log_retention.py": 6,
+    "core/log_rotation.py": 3,
     "core/log_setup.py": 1,
     "core/match_metrics.py": 2,
     "core/math_core.py": 5,
@@ -147,12 +153,14 @@ _CENSUS = {
     "core/moment_marks.py": 9,
     "core/operator_notify.py": 1,
     "core/operator_push.py": 10,
-    "core/port_handoff.py": 1,
+    "core/port_handoff.py": 3,
     "core/ports.py": 3,
     "core/post_game_score.py": 4,
-    "core/prom_metrics.py": 2,
-    "core/rank_tier_source.py": 10,
-    "core/raw_documents.py": 2,
+    "core/pro_match_index.py": 11,
+    "core/prom_metrics.py": 8,
+    "core/provider_cascade.py": 8,
+    "core/rank_tier_source.py": 11,
+    "core/raw_documents.py": 9,
     "core/replay_analysis.py": 7,
     "core/replay_camera.py": 24,
     "core/replay_history.py": 5,
@@ -160,6 +168,7 @@ _CENSUS = {
     "core/replay_seek.py": 12,
     "core/resolved_wr.py": 1,
     "core/riot_api.py": 1,
+    "core/riot_retry.py": 9,
     "core/rofl_archive.py": 2,
     "core/rofl_stats_backfill.py": 12,
     "core/rune_wpa.py": 1,
@@ -167,9 +176,10 @@ _CENSUS = {
     "core/sgp_client.py": 2,
     "core/shaper.py": 2,
     "core/skill_wpa.py": 1,
+    "core/sr_aram_worker.py": 1,
     "core/sr_schedule.py": 9,
     "core/summoner_spell_wpa.py": 1,
-    "core/synergy_external_source.py": 10,
+    "core/synergy_external_source.py": 13,
     "core/tft_stage_gate.py": 1,
     "core/vision_template_match.py": 2,
     "core/vision_token.py": 3,
@@ -177,11 +187,17 @@ _CENSUS = {
     "dashboard/_deterministic_coaching.py": 5,
     "dashboard/_handler.py": 1,
     "dashboard/_idempotency.py": 3,
+    "dashboard/_writers.py": 4,
+    "dashboard/routes_cc_blended_ehp_threat.py": 2,
+    "dashboard/routes_cc_conditional_pressure.py": 2,
     "dashboard/routes_dictionary.py": 6,
+    "dashboard/routes_ds_profile.py": 1,
     "dashboard/routes_ds_relscore.py": 2,
+    "dashboard/routes_ops_panels.py": 1,
+    "dashboard/routes_snowball_elasticity.py": 1,
     "dashboard/routes_vision_calibrator.py": 1,
     "dashboard/server.py": 1,
-    "docs/_overlap/tally_overlap.py": 2,
+    "docs/_overlap/tally_overlap.py": 4,
     "docs/_rescore/aggregation_sweep.py": 3,
     "docs/_rescore/band_recompute.py": 3,
     "docs/_rsc_score/calibrate.py": 12,
@@ -193,9 +209,9 @@ _CENSUS = {
     "lcu/lcu_rune_writer.py": 3,
     "lcu/lockfile_notice.py": 2,
     "lib/ddragon/fetch.py": 7,
-    "lib/game_data/build.py": 1,
-    "lib/game_data/fetch.py": 6,
-    "lib/game_data/lua_text.py": 1,
+    "lib/game_data/build.py": 8,
+    "lib/game_data/fetch.py": 10,
+    "lib/game_data/lua_text.py": 2,
     "lib/game_data/replay.py": 1,
     "lib/game_data/sources.py": 16,
     "lib/http/client.py": 11,
@@ -206,8 +222,11 @@ _CENSUS = {
     "ops/audit/ds_perm_swarm/build_aram_archetype_override.py": 1,
     "ops/audit/ds_perm_swarm/build_kit_axis_item_credit.py": 1,
     "ops/audit/ds_perm_swarm/build_marksman_offclass_exempt.py": 1,
-    "ops/audit/p6g4_regen.py": 1,
-    "ops/audit/p7_arena_boots_regen.py": 1,
+    "ops/audit/ds_perm_swarm/consolidate.py": 1,
+    "ops/audit/ds_perm_swarm/credit_table_check.py": 3,
+    "ops/audit/item_ah_drift_check.py": 4,
+    "ops/audit/item_pen_drift_check.py": 4,
+    "ops/audit/item_prose_drift_check.py": 9,
     "ops/launcher/first_run.py": 1,
     "ops/launcher/service_host.py": 36,
     "ops/launcher/update_cycle.py": 3,
@@ -218,42 +237,53 @@ _CENSUS = {
     "ops/loop/drain_waves_2_3.py": 6,
     "ops/loop/executor.py": 2,
     "ops/loop/fleet_route.py": 13,
-    "ops/loop/inbox_tick.py": 1,
+    "ops/loop/inbox_tick.py": 4,
     "ops/loop/intents.py": 4,
     "ops/loop/interrupt.py": 1,
-    "ops/loop/lane_launcher.py": 9,
+    "ops/loop/lane_backoff.py": 1,
+    "ops/loop/lane_launcher.py": 11,
+    "ops/loop/lane_model_log.py": 1,
     "ops/loop/lane_run_ledger.py": 1,
+    "ops/loop/lane_status_landdue.py": 1,
     "ops/loop/lanes.py": 9,
     "ops/loop/proc_tree.py": 2,
     "ops/loop/repo_review.py": 1,
+    "ops/loop/scratch_root.py": 8,
     "ops/loop/slots.py": 1,
     "ops/loop/steer.py": 3,
     "ops/loop/winmutex.py": 1,
     "ops/migrate/e_move_helpers.py": 4,
+    "ops/phase3_setup.py": 6,
     "ops/rc_incident_log.py": 2,
     "ops/rc_supervisor.py": 3,
     "ops/rc_transactional_deploy.py": 28,
     "scripts/build_spell_cast_rates.py": 2,
-    "scripts/cache_ddragon_assets.py": 1,
-    "scripts/discover_champion_codes.py": 4,
-    "scripts/fetch_cdragon_tft.py": 2,
+    "scripts/cache_ddragon_assets.py": 2,
+    "scripts/champion_drift_alerts.py": 12,
+    "scripts/discover_champion_codes.py": 13,
+    "scripts/fetch_cdragon_tft.py": 5,
+    "scripts/fetch_external_tft_meta.py": 4,
+    "scripts/fetch_tft_icons.py": 2,
+    "scripts/patch_champion.py": 13,
     "scripts/precommit_pycompile.py": 8,
+    "scripts/probe_missing_codes.py": 3,
     "scripts/repair_tft_match_rows.py": 12,
     "scripts/rewind_catchup.py": 4,
-    "scripts/tft_patch_delta.py": 4,
+    "scripts/tft_patch_delta.py": 6,
     "tft/assets/icon_cache.py": 7,
     "tft/cv/ocr_fields.py": 2,
-    "tft/cv/profile.py": 22,
+    "tft/cv/profile.py": 35,
     "tft/rounds/schema.py": 4,
     "tft/rounds/store.py": 10,
     "tft/sources/tft_log.py": 3,
     "tft/tft_ocr_reader.py": 3,
     "tft/tft_placement.py": 1,
-    "tft/tft_roll_odds.py": 7,
+    "tft/tft_roll_odds.py": 3,
     "tools/_perseus_rpc.py": 5,
     "tools/ascii_escape_py.py": 4,
     "tools/ascii_rule.py": 1,
     "tools/atlas_fonts.py": 19,
+    "tools/backfill_home_items_from_rewind.py": 4,
     "tools/backfill_match_ingest_misattribution.py": 5,
     "tools/backup_irreplaceable.py": 10,
     "tools/build_order_coverage.py": 4,
@@ -262,6 +292,7 @@ _CENSUS = {
     "tools/build_third_party_notices.py": 9,
     "tools/bytecode_hygiene.py": 4,
     "tools/champion_loadout_collapse_to_paths.py": 1,
+    "tools/champion_loadout_sweep_item_s8.py": 4,
     "tools/ci_impact_selector.py": 1,
     "tools/ci_watchdog.py": 1,
     "tools/credential_history_scan.py": 3,
@@ -277,23 +308,24 @@ _CENSUS = {
     "tools/ds_antitank_build.py": 3,
     "tools/ds_cc_conditional_to_json.py": 1,
     "tools/ds_cc_output_build.py": 3,
+    "tools/ds_cross_eval/probe_champion.py": 4,
     "tools/ds_extendedduel_build.py": 3,
     "tools/ds_feed_watch.py": 1,
     "tools/ds_mobility_build.py": 3,
     "tools/ds_objdamage_build.py": 3,
     "tools/ds_parity_run.py": 1,
-    "tools/ds_patch_diff.py": 2,
-    "tools/ds_scaling_build.py": 3,
+    "tools/ds_patch_diff.py": 6,
+    "tools/ds_scaling_build.py": 6,
     "tools/ds_sustain_build.py": 3,
     "tools/ds_threatrange_build.py": 3,
-    "tools/ds_waveclear_build.py": 3,
+    "tools/ds_waveclear_build.py": 6,
     "tools/ds_wiki_staleness_check.py": 1,
     "tools/ds_windup_offset_compare.py": 2,
     "tools/ds_zonecontrol_build.py": 3,
     "tools/gated_ds_flag_eyeball.py": 1,
     "tools/gated_g101_cs_cards.py": 7,
     "tools/gated_g103_cc_pressure.py": 3,
-    "tools/gated_g232_layout_diff.py": 2,
+    "tools/gated_g232_layout_diff.py": 9,
     "tools/gated_g237_lband_shadow.py": 2,
     "tools/gated_g238_top_pick_flip.py": 3,
     "tools/gated_g239_wave_clock.py": 5,
@@ -301,13 +333,15 @@ _CENSUS = {
     "tools/gated_g241_ocr_native.py": 1,
     "tools/gated_g245_spawn_stream.py": 1,
     "tools/gated_g311_cc_blended_chip.py": 3,
-    "tools/gated_g412_capgap_chip.py": 1,
+    "tools/gated_g412_capgap_chip.py": 3,
     "tools/gated_g416_counter_chips.py": 1,
     "tools/gated_g417_onhit_render.py": 1,
     "tools/gated_g419_cache_freeze.py": 5,
     "tools/gated_g423_base_capture.py": 1,
+    "tools/gated_g424_calib_ready.py": 3,
     "tools/gated_g426_pgr_edge.py": 1,
     "tools/gated_g506_debounce_lag.py": 1,
+    "tools/gated_live_probe.py": 2,
     "tools/gated_lx01_draft_check.py": 1,
     "tools/gated_lx05_tape_check.py": 2,
     "tools/gated_lx06_events_check.py": 2,
@@ -318,7 +352,7 @@ _CENSUS = {
     "tools/hotkey_listener.py": 1,
     "tools/ignored_prune_manifest.py": 1,
     "tools/inbox_responder_runner.py": 1,
-    "tools/lane_doc_sections.py": 4,
+    "tools/lane_doc_sections.py": 6,
     "tools/lane_usage_median.py": 1,
     "tools/md_guard_selector.py": 1,
     "tools/moon_sync_poller.py": 3,
@@ -327,12 +361,15 @@ _CENSUS = {
     "tools/phase_watcher.py": 2,
     "tools/precommit_gate.py": 4,
     "tools/progress_watch.py": 3,
+    "tools/ratchet_rules_union.py": 3,
     "tools/rc_facts.py": 2,
-    "tools/regen_ranged_marksman_builds_item213.py": 1,
+    "tools/regen_arena_laning_table.py": 3,
+    "tools/regen_ranged_marksman_builds_item213.py": 7,
     "tools/repin_subagent_cli.py": 8,
     "tools/replay_session.py": 2,
     "tools/rewrite_sha_citations.py": 1,
     "tools/rm_id_registry.py": 1,
+    "tools/rofl_tracked_backfill.py": 1,
     "tools/run_phase2_perf.py": 1,
     "tools/screen_agent.py": 2,
     "tools/session_checklist.py": 6,
@@ -341,9 +378,11 @@ _CENSUS = {
     "tools/slot_bucket_audit.py": 1,
     "tools/spec_watch.py": 7,
     "tools/stop_claim_gate.py": 8,
+    "tools/strip_em_dashes.py": 1,
     "tools/tft_cv_accuracy.py": 3,
     "tools/upstream_drift_check.py": 9,
     "tools/web_ascii_sweep.py": 1,
+    "vision_server/_config.py": 1,
     "vision_server/_inference.py": 3,
     "vision_server/_pool.py": 3,
     "vision_server/_stats.py": 3,
@@ -371,13 +410,13 @@ _LAUNCHER_ROWS = {
     "ops/launcher/updater.py": 102,
 }
 
-_TOP_EXCEPTIONS = {"ValueError": 486, "SystemExit": 80, "RuntimeError": 66, "ParseError": 36, "InputError": 35,
-                   "Refused": 35, "TypeError": 32, "ConfigError": 30}
-_DISTINCT_EXCEPTIONS = 109
-_MULTI_LINE_CALLS = 325
-_ATTRIBUTE_CALLEES = 4
-_FSTRING_FIRST_ARG = 940
-_LITERAL_FIRST_ARG = 424
+_TOP_EXCEPTIONS = {"ValueError": 605, "SystemExit": 84, "RuntimeError": 79, "TypeError": 55, "InputError": 45,
+                   "ParseError": 36, "Refused": 35, "ConfigError": 30}
+_DISTINCT_EXCEPTIONS = 123
+_MULTI_LINE_CALLS = 403
+_ATTRIBUTE_CALLEES = 22
+_FSTRING_FIRST_ARG = 1163
+_LITERAL_FIRST_ARG = 469
 _TWO_ARG_CALLS = 1
 
 
@@ -396,9 +435,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -450,19 +487,19 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1364
-    assert len(_CENSUS) == 287
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 99
+    assert sum(_CENSUS.values()) == 1632
+    assert len(_CENSUS) == 326
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 102
     assert max(_CENSUS.values()) == 102
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 94
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 395
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 69
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 280
-    assert sum(1 for rel in _CENSUS if rel.startswith("ops/")) == 30
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 241
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/")) == 190
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("lib/")) == 64
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tft/")) == 59
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 103
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 447
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 78
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 360
+    assert sum(1 for rel in _CENSUS if rel.startswith("ops/")) == 38
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 282
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/")) == 201
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("lib/")) == 76
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tft/")) == 68
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -512,7 +549,7 @@ def test_every_site_is_a_whole_raise_call():
             assert len(call.args) == 1, f"{rel}:{first}: {len(call.args)} positional arguments"
         if last > first:
             multi += 1
-    assert sum(names.values()) == 1364
+    assert sum(names.values()) == 1632
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(8)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

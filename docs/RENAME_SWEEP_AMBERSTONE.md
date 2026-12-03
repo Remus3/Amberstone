@@ -29,9 +29,9 @@ shas come from the ledger and git history).
   by `TIER1_HEADER_FILES` in `tests/test_rename_amberstone_guard.py`. It was NOT
   a full sweep: the deliberately-not-renamed set (the debug environment
   variable, the appdirs app name, file names, install-path builders, captured
-  records) stays, per that LEDGER entry. Residue measured 2026-11-14: 130
+  records) stays, per that LEDGER entry. Residue measured 2026-12-03: 135
   occurrences of the four product-name forms (matched case-insensitively, with
-  an optional space, underscore or hyphen) in 52 tracked files, outside the
+  an optional space, underscore or hyphen) in 53 tracked files, outside the
   carve-out set (the three append-only history files and `docs/_archive/` of
   section 2, plus the captured weekly auditor reports under
   `agents/agent6_auditor/reports/`). None of them was reviewed again by this

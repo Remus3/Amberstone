@@ -101,7 +101,7 @@ def test_the_in_game_chord_owner_is_the_low_level_hook_not_register_hotkey():
     listener = _read("tools/hotkey_listener.py")
     assert "WH_KEYBOARD_LL" in listener
     # The listener's header says RegisterHotKey was the old mechanism and was swallowed in game.
-    assert re.search(r"this used RegisterHotKey", listener)
+    assert "this used RegisterHotKey" in listener
     assert "WH_KEYBOARD_LL" in _TEXT
     assert "tools/hotkey_listener.py (RegisterHotKey)" not in _TEXT
     assert "`tools/hotkey_listener.py` (RegisterHotKey)" not in _TEXT

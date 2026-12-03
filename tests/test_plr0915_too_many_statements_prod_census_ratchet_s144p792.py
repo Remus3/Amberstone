@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select PLR0915`` over every tracked ``.py`` that
 is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-263 findings in 205 files, and the rule had no ratchet (its siblings PLR0911 returns, PLR0913 and PLR0917
+278 findings in 213 files (re-pinned at the s180 repo landing), and the rule had no ratchet (its siblings PLR0911 returns, PLR0913 and PLR0917
 parameters were pinned in S144-P-790, S144-P-788 and S144-P-787). Every finding is a ``def`` whose body ruff counts
 at more than 50 statements (the default ``max-statements``). The shapes, read from the AST:
 
@@ -10,14 +10,14 @@ at more than 50 statements (the default ``max-statements``). The shapes, read fr
   ``except`` clauses add to it, a nested ``def`` counts with its body), and it does not reduce to a plain count of
   ``ast.stmt`` nodes. The test therefore pins ruff's number per finding from its own message (the size histogram)
   and cross-checks it against the AST with a loose bound: the function holds between 0.75 and 1.5 times that many
-  ``ast.stmt`` nodes, measured at 0.84 to 1.34 times over all 263.
-- 229 are module-level functions, 32 are methods of a class and 2 are ``async`` methods; no module-level
+  ``ast.stmt`` nodes, measured at 0.84 to 1.34 times over all 278.
+- 241 are module-level functions, 35 are methods of a class and 2 are ``async`` methods; no module-level
   ``async def`` is flagged.
-- 51 to 729 statements; 92 sites sit between 51 and 59, the largest function holds 729
+- 51 to 729 statements; 101 sites sit between 51 and 59, the largest function holds 729
   (``_build_threatrange_registry`` in ``agents/daemon_slayer/threatrange.py``) and 13 hold 200 or more (seven are
   Daemon Slayer ``_build_*_registry`` table builders, the others ``compute_dps`` / ``compute_burst_damage`` /
   ``compute_ehp``, a ``main``, ``run_once`` and the ``execute_command`` dispatcher).
-- 46 of the 263 are a function named ``main``.
+- 45 of the 278 are a function named ``main``.
 - 12 findings are in frozen or packaged-app modules (``ops/launcher/``, ``ops/rc_dev_runtime.py``,
   ``ops/rc_supervisor.py``, ``main.py``, ``core/log_setup.py`` and the frozen ``app/`` modules), so a tree-wide pass
   would reach them; the sites are counted, not rewritten.
@@ -117,6 +117,7 @@ _CENSUS = {
     "core/build_planner/planner.py": 1,
     "core/build_planner/replan.py": 1,
     "core/comp_coverage.py": 1,
+    "core/cost_tracker.py": 1,
     "core/daemon_slayer_client.py": 1,
     "core/daemon_slayer_resolver.py": 1,
     "core/ds_calibration_agreement.py": 1,
@@ -140,22 +141,25 @@ _CENSUS = {
     "core/sr_aram_worker.py": 1,
     "core/summoner_spell_wpa.py": 1,
     "core/tft_worker.py": 1,
+    "core/vision_routing.py": 1,
     "core/zoi_influence.py": 1,
     "dashboard/_deterministic_coaching.py": 4,
     "dashboard/_liveclient.py": 1,
     "dashboard/_state_builder.py": 1,
     "dashboard/builders_home.py": 1,
-    "dashboard/builders_last_match.py": 2,
+    "dashboard/builders_last_match.py": 3,
     "dashboard/builders_lcu_enrich.py": 2,
     "dashboard/routes_build_plan.py": 1,
     "dashboard/routes_ds_combo.py": 1,
+    "dashboard/routes_ds_knobs.py": 1,
+    "dashboard/routes_ds_statcheck.py": 1,
+    "dashboard/routes_ds_sweep.py": 1,
     "dashboard/routes_events.py": 1,
     "dashboard/routes_loop_monitor.py": 1,
     "dashboard/routes_post_game_wpa.py": 1,
-    "dashboard/routes_spike_markers.py": 1,
     "dashboard/routes_sr_user_builds.py": 1,
     "dashboard/routes_state.py": 3,
-    "docs/_overlap/tally_overlap.py": 1,
+    "docs/_overlap/tally_overlap.py": 2,
     "docs/_rescore/aggregation_sweep.py": 2,
     "docs/_rescore/band_recompute.py": 1,
     "docs/_rescore/tally.py": 2,
@@ -176,6 +180,7 @@ _CENSUS = {
     "ops/launcher/service_host.py": 1,
     "ops/launcher/updater.py": 3,
     "ops/loop/drain_waves_2_3.py": 1,
+    "ops/loop/executor.py": 1,
     "ops/loop/inbox_tick.py": 1,
     "ops/loop/loop_controller.py": 1,
     "ops/loop/queue_loop.py": 2,
@@ -188,24 +193,28 @@ _CENSUS = {
     "performance_tracker.py": 2,
     "scripts/build_carry_benchmarks.py": 1,
     "scripts/data_pipeline.py": 1,
-    "scripts/probe_missing_codes.py": 1,
+    "scripts/discover_champion_codes.py": 1,
     "scripts/repair_tft_match_rows.py": 1,
     "scripts/retrofill_match_metrics.py": 1,
     "scripts/rewind_catchup.py": 1,
     "scripts/rewind_scraper.py": 1,
+    "scripts/team_planner_sync.py": 1,
     "tft/assets/icon_cache.py": 1,
     "tft/cv/ocr_fields.py": 1,
+    "tft/cv/profile.py": 1,
     "tft/rounds/ground_truth.py": 1,
     "tft/tft_coach_engine.py": 2,
     "tft/tft_live_analysis.py": 1,
     "tft/tft_state_reader.py": 1,
     "tools/aram_shadow_report.py": 1,
+    "tools/backfill_home_items_from_rewind.py": 1,
     "tools/backfill_match_ingest_misattribution.py": 1,
     "tools/bootstrap_env_check.py": 1,
     "tools/build_portable.py": 1,
     "tools/build_rank_baselines.py": 1,
     "tools/build_third_party_notices.py": 2,
     "tools/champion_loadout_cleanup_pollution_item213.py": 1,
+    "tools/champion_loadout_sweep_item_s8.py": 1,
     "tools/ci_watchdog.py": 1,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 1,
     "tools/daemon_slayer_extract.py": 3,
@@ -219,10 +228,8 @@ _CENSUS = {
     "tools/ds_extendedduel_build.py": 1,
     "tools/ds_mobility_build.py": 1,
     "tools/ds_objdamage_build.py": 1,
-    "tools/ds_scaling_build.py": 1,
     "tools/ds_sustain_build.py": 1,
     "tools/ds_threatrange_build.py": 1,
-    "tools/ds_waveclear_build.py": 1,
     "tools/ds_zonecontrol_build.py": 1,
     "tools/gated_g101_cs_cards.py": 1,
     "tools/gated_g103_cc_pressure.py": 1,
@@ -257,7 +264,8 @@ _CENSUS = {
     "tools/run_phase2_perf.py": 2,
     "tools/shadow_archive_split.py": 1,
     "tools/sibling_name_sweep.py": 4,
-    "tools/stop_claim_gate.py": 5,
+    "tools/stop_claim_gate.py": 10,
+    "tools/strip_em_dashes.py": 1,
     "tools/strip_smart_quotes.py": 1,
     "tools/tft_cv_accuracy.py": 1,
     "tools/timeline_ingest.py": 1,
@@ -270,12 +278,12 @@ _CENSUS = {
 
 # number of statements (ruff's own count) -> number of findings.
 _SIZES = {
-    51: 13, 52: 11, 53: 13, 54: 8, 55: 11, 56: 7, 57: 8, 58: 13, 59: 8, 60: 8, 61: 5, 62: 7, 63: 9, 64: 8, 65: 5,
-    66: 2, 67: 3, 68: 6, 69: 5, 70: 7, 71: 4, 72: 3, 73: 4, 74: 2, 75: 1, 76: 3, 77: 3, 78: 3, 79: 2, 80: 1,
-    81: 3, 82: 2, 83: 4, 85: 1, 87: 5, 88: 1, 89: 2, 91: 1, 92: 2, 93: 2, 94: 2, 95: 2, 97: 3, 98: 1, 99: 3,
-    100: 3, 102: 2, 103: 2, 105: 1, 107: 2, 110: 2, 111: 1, 116: 2, 126: 1, 127: 1, 129: 1, 132: 2, 134: 1,
-    135: 2, 138: 1, 139: 1, 142: 1, 155: 1, 162: 1, 170: 1, 185: 1, 190: 1, 193: 1, 196: 1, 209: 1, 231: 1,
-    258: 1, 262: 1, 275: 1, 287: 1, 289: 1, 294: 1, 319: 1, 342: 1, 348: 1, 380: 1, 729: 1,
+    51: 15, 52: 14, 53: 15, 54: 9, 55: 12, 56: 9, 57: 8, 58: 11, 59: 8, 60: 6, 61: 7, 62: 7, 63: 9, 64: 7, 65: 6,
+    66: 3, 67: 3, 68: 6, 69: 6, 70: 7, 71: 3, 72: 1, 73: 6, 74: 1, 75: 2, 76: 3, 77: 3, 78: 3, 79: 2, 80: 1, 81: 3,
+    82: 3, 83: 3, 85: 1, 87: 6, 88: 2, 89: 2, 92: 1, 93: 2, 94: 2, 95: 4, 96: 1, 97: 3, 98: 1, 99: 3, 100: 3, 102: 3,
+    103: 2, 107: 3, 110: 2, 111: 1, 116: 2, 123: 1, 126: 1, 127: 1, 129: 1, 132: 2, 134: 1, 135: 2, 138: 1, 139: 1,
+    144: 1, 155: 1, 162: 1, 170: 1, 185: 1, 190: 1, 193: 1, 196: 1, 209: 1, 231: 1, 258: 1, 262: 1, 275: 1, 287: 1,
+    289: 1, 294: 1, 319: 1, 342: 1, 347: 1, 380: 1, 729: 1,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -348,9 +356,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 263
-    assert len(_CENSUS) == 205
-    assert sum(_SIZES.values()) == 263
+    assert sum(_CENSUS.values()) == 278
+    assert len(_CENSUS) == 213
+    assert sum(_SIZES.values()) == 278
 
 
 def test_every_finding_is_a_long_def_and_shape_split_holds():
@@ -375,11 +383,11 @@ def test_every_finding_is_a_long_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 229, "method": 32, "async method": 2}
+    assert kinds == {"function": 241, "method": 35, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 263
-    assert mains == 46
-    assert sum(1 for n in sizes.elements() if n < 60) == 92
+    assert len(positions) == 278
+    assert mains == 45
+    assert sum(1 for n in sizes.elements() if n < 60) == 101
     assert sum(1 for n in sizes.elements() if n >= 200) == 13
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 12
 

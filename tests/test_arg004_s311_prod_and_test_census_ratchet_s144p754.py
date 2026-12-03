@@ -1,7 +1,7 @@
 """S144-P-754 - ruff ARG004 (unused static-method argument) and S311 (non-cryptographic random) are pinned as exact censuses.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select ARG004,S311`` over every tracked ``.py`` minus
-the vendored ``ops/fleet_kit`` and the agent3 suite: 64 findings. Neither rule had a ratchet. Every site is counted, not
+the vendored ``ops/fleet_kit`` and the agent3 suite: 68 findings (re-pinned at the s180 repo landing). Neither rule had a ratchet. Every site is counted, not
 rewritten, because the rule's advice does not fit it:
 
 Production (7 sites in 5 files, each a deliberate shape):
@@ -61,6 +61,8 @@ _TEST_CENSUS = {
     ("ARG004", "tests/test_loop_control_contention.py"): 6,
     ("ARG004", "tests/test_loop_control_idempotency.py"): 1,
     ("ARG004", "tests/test_loop_status_route.py"): 3,
+    ("ARG004", "tests/test_regen_arena_laning_table_true_audit_s144t1383.py"): 1,
+    ("ARG004", "tests/test_rm2119_runner_stream_json.py"): 1,
     ("ARG004", "tests/test_rm443_core_loader_retry.py"): 3,
     ("ARG004", "tests/test_rm450_core_residuals.py"): 4,
     ("ARG004", "tests/test_rm838_reply_scrub_ds.py"): 1,
@@ -74,6 +76,7 @@ _TEST_CENSUS = {
     ("S311", "tests/test_live_item_tape.py"): 1,
     ("S311", "tests/test_math_core_true_audit_s144.py"): 2,
     ("S311", "tests/test_mayhem_augment_source_rm866.py"): 1,
+    ("S311", "tests/test_obs_frame_source_true_audit_s144.py"): 1,
     ("S311", "tests/test_progress_reaper_rm816.py"): 1,
     ("S311", "tests/test_prompt_sanitize_audit_s144.py"): 1,
     ("S311", "tests/test_replay_session.py"): 1,
@@ -90,6 +93,7 @@ _TEST_CENSUS = {
     ("S311", "tests/test_tft_engine_placement_stats_rm893.py"): 1,
     ("S311", "tests/test_tft_rounds_store.py"): 2,
     ("S311", "tests/test_tft_stage_gate_rm615.py"): 1,
+    ("S311", "tests/test_ui_feedback_true_audit_s144t182.py"): 1,
 }
 
 

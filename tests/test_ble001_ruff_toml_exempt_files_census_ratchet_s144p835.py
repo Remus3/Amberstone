@@ -5,7 +5,7 @@ the Daemon Slayer engine package, its curated tools, the frozen ``app/`` and ``c
 and ``main.py``. A new blind handler in any of those files is invisible to ruff under the project config, and no test
 names the exempt population, so the ratchet watched everything except the files that carry almost all of the handlers.
 Measured 2026-11-12 with ``ruff --isolated --select BLE001 --target-version py39`` over every tracked ``.py`` that is
-not test code and not the vendored ``ops/fleet_kit`` or the agent3 suite: 192 findings in 43 files, every one of them
+not test code and not the vendored ``ops/fleet_kit`` or the agent3 suite: 190 findings in 41 files (re-pinned at the s180 repo landing), every one of them
 the single name ``Exception`` (never ``BaseException`` and never a tuple).
 
 - 122 sit in frozen files (11 of the 14): ``app/_game_lifecycle.py`` 34, ``ops/rc_supervisor.py`` 29, ``main.py`` 13,
@@ -13,10 +13,10 @@ the single name ``Exception`` (never ``BaseException`` and never a tuple).
   ``core/game_snapshot.py`` 5, ``app/_loop.py`` 2, ``app/_remediation.py`` 1 and ``app/_state_authority.py`` 1:
   counted, never edited, pinned by name. A frozen file takes no inline ``noqa``, which is why they were exempted by
   config in the first place.
-- 57 sit in the Daemon Slayer engine package (``agents/daemon_slayer/``, a fail-soft external compute package) and 13
+- 56 sit in the Daemon Slayer engine package (``agents/daemon_slayer/``, a fail-soft external compute package) and 12
   in four curated tools (``tools/daemon_slayer_extract.py``, ``tools/ds_feed_watch.py``, ``tools/start_daemon_slayer.py``,
   ``tools/ds_cross_eval/``).
-- 136 handlers do not bind the exception and 56 bind it (``as exc``).
+- 133 handlers do not bind the exception and 57 bind it (``as exc``).
 
 The sites are counted, not rewritten: narrowing a blind handler changes which failures a fail-soft path swallows, so
 it needs a per-site decision and, for the engine, a DS ``:8860`` restart. A NEW finding is a new blind handler in an
@@ -55,7 +55,6 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/daemon_slayer/_champion_ally_reach.py": 1,
     "agents/daemon_slayer/_hsp_amp.py": 2,
     "agents/daemon_slayer/_item_ally_grant.py": 1,
     "agents/daemon_slayer/_item_lowhp_magic_crit.py": 1,
@@ -94,10 +93,9 @@ _CENSUS = {
     "ops/rc_dev_runtime.py": 12,
     "ops/rc_supervisor.py": 29,
     "tools/daemon_slayer_extract.py": 4,
-    "tools/ds_cross_eval/probe_champion.py": 2,
     "tools/ds_cross_eval/run_all.py": 1,
     "tools/ds_feed_watch.py": 4,
-    "tools/start_daemon_slayer.py": 2,
+    "tools/start_daemon_slayer.py": 3,
 }
 
 # The frozen files that carry a row: counted, never edited.
@@ -120,7 +118,7 @@ _FROZEN_FILES = {
     "app/_remediation.py", "app/_state_authority.py", "app/_overlay_manager.py", "app/_game_lifecycle.py",
 }
 
-_TOTAL = 192
+_TOTAL = 190
 _DS_PACKAGE = "agents/daemon_slayer/"
 
 
@@ -128,11 +126,10 @@ def _ruff(args: list[str], stdin: str | None = None, *, isolated: bool = True) -
     kwargs = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
-    cmd = [sys.executable, "-m", "ruff", "check"]
-    if isolated:
-        cmd.append("--isolated")
-    cmd += ["--target-version", "py39", "--no-fix", "--no-cache", "--output-format", "json",
-            "--select", "BLE001", *args]
+    cmd = [sys.executable, "-m", "ruff", "check", "--isolated", "--target-version", "py39", "--no-fix",
+           "--no-cache", "--output-format", "json", "--select", "BLE001", *args]
+    if not isolated:
+        cmd.remove("--isolated")
     proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=300, input=stdin,
                           check=False, **kwargs)
     # ruff exits 1 when it reports anything; 2 is a real failure.
@@ -188,12 +185,12 @@ def test_census_files_are_tracked():
 
 def test_census_totals_and_splits():
     """The pinned totals, so a row edited by hand cannot quietly trade one split for another."""
-    assert len(_CENSUS) == 43
+    assert len(_CENSUS) == 41
     assert sum(_CENSUS.values()) == _TOTAL
     ds = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_DS_PACKAGE)}
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
-    assert (sum(ds.values()), len(ds)) == (57, 27)
-    assert (sum(tools.values()), len(tools)) == (13, 5)
+    assert (sum(ds.values()), len(ds)) == (56, 26)
+    assert (sum(tools.values()), len(tools)) == (12, 4)
     assert sum(_FROZEN_ROWS.values()) == 122
     assert sum(_CENSUS.values()) == sum(ds.values()) + sum(tools.values()) + sum(_FROZEN_ROWS.values())
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
@@ -206,7 +203,7 @@ def test_frozen_rows_are_exactly_the_named_files():
 
 
 def test_every_site_is_a_bare_name_exception_handler():
-    """Each finding is the ``Exception`` name of a handler; 136 do not bind the error and 56 do."""
+    """Each finding is the ``Exception`` name of a handler; 133 do not bind the error and 57 do."""
     found = _prod_findings()
     assert len(found) == _TOTAL
     shapes: dict[tuple[str, int, int], bool] = {}
@@ -216,7 +213,7 @@ def test_every_site_is_a_bare_name_exception_handler():
             shapes[(rel, row, col)] = binds
     # Every finding is such a handler (the reverse is not asserted: ruff does not flag a handler that re-raises).
     assert set(found) <= set(shapes), sorted(set(found) - set(shapes))[:5]
-    assert Counter(shapes[f] for f in found) == {False: 136, True: 56}
+    assert Counter(shapes[f] for f in found) == {False: 133, True: 57}
 
 
 def test_every_census_file_is_exempt_in_ruff_toml():

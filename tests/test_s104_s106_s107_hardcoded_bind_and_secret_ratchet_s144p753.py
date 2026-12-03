@@ -1,11 +1,11 @@
 """S144-P-753 - ruff S104 / S106 / S107 are held at zero in production code and pinned as an exact census in test code.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select S104,S106,S107`` over every tracked ``.py``
-minus the vendored ``ops/fleet_kit`` and the agent3 suite: zero production findings, 40 test findings in 22 files.
+minus the vendored ``ops/fleet_kit`` and the agent3 suite: zero production findings, 43 test findings in 22 files (re-pinned at the s180 repo landing).
 
 - S104 (a string literal that is an all-interfaces address) - 11 test files, 21 sites: fixtures that ASSERT on a wildcard
   value (a bind that must be refused, a config that must be downgraded, a host that must be rewritten).
-- S106 (a hardcoded password as an argument or keyword) - 11 test files, 19 sites: a dummy token / password handed to the
+- S106 (a hardcoded password as an argument or keyword) - 13 test files, 22 sites: a dummy token / password handed to the
   code under test, or a ``token_header=`` keyword whose value is a header NAME, not a secret.
 - S107 (a hardcoded password as a parameter default) - none anywhere.
 
@@ -60,7 +60,9 @@ _TEST_CENSUS = {
     ("S106", "tests/test_gated_g313_mayhem_aug.py"): 1,
     ("S106", "tests/test_gated_g314_tower_input.py"): 1,
     ("S106", "tests/test_handler_trust_boundary_hygiene.py"): 1,
+    ("S106", "tests/test_keybind_listener_true_audit_s144.py"): 1,
     ("S106", "tests/test_mission_control_server.py"): 1,
+    ("S106", "tests/test_obs_frame_source_true_audit_s144.py"): 2,
     ("S106", "tests/test_obs_publisher_audit.py"): 2,
     ("S106", "tests/test_sgp_client.py"): 6,
 }

@@ -65,12 +65,15 @@ def _namespace() -> dict:
     tree = ast.parse(_text())
     out: dict = {}
     for node in tree.body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            if node.target.id in {
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id in {
                 "ALLOWLIST", "ALLOWLIST_EVIDENCE",
                 "INLINE_PAGE_RESIDUE", "INLINE_PAGE_RESIDUE_EVIDENCE",
-            }:
-                out[node.target.id] = ast.literal_eval(node.value)
+            }
+        ):
+            out[node.target.id] = ast.literal_eval(node.value)
     return out
 
 

@@ -22,6 +22,8 @@ an expression), so the usual before / after tree compare cannot vouch for it.
   happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 138 findings in 63 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -79,10 +81,10 @@ _CENSUS = {
     "core/live_event_hub.py": 1,
     "core/live_item_tape.py": 1,
     "core/live_session_recorder.py": 1,
-    "core/obs_frame_source.py": 4,
+    "core/obs_frame_source.py": 7,
     "core/obs_publisher.py": 3,
     "core/post_game_score.py": 1,
-    "core/prom_metrics.py": 1,
+    "core/prom_metrics.py": 2,
     "core/replay_history.py": 1,
     "core/sr_aram_worker.py": 1,
     "core/tft_worker.py": 1,
@@ -198,7 +200,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 134
+    assert sum(_CENSUS.values()) == 138
     assert len(_CENSUS) == 63
 
 
@@ -223,8 +225,8 @@ def test_every_site_is_one_quoted_annotation():
         whole["whole" if is_whole else "nested"] += 1
         if not has_future:
             no_future.append(rel)
-    assert dict(roles_seen) == {"return": 55, "param": 46, "assign": 33}
-    assert dict(whole) == {"whole": 125, "nested": 9}
+    assert dict(roles_seen) == {"return": 58, "param": 47, "assign": 33}
+    assert dict(whole) == {"whole": 129, "nested": 9}
     assert no_future == [_NO_FUTURE_FILE]
 
 

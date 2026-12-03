@@ -25,6 +25,8 @@ three frozen, with no behaviour gain. A NEW finding is a new boolean positional 
   change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``), so the ruff.toml select list cannot hide a finding.
+
+Re-pinned at the s180 repo landing to the merged tree: 565 findings in 188 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -129,6 +131,7 @@ _CENSUS = {
     "core/lcu_ranked.py": 1,
     "core/live_game_gate.py": 1,
     "core/live_item_tape_store.py": 1,
+    "core/log_rotation.py": 1,
     "core/log_setup.py": 1,
     "core/minimap_blob_detect.py": 1,
     "core/obs_recorder.py": 1,
@@ -154,7 +157,7 @@ _CENSUS = {
     "lcu/lcu_rune_writer.py": 2,
     "lib/ddragon/fetch.py": 4,
     "lib/http/client.py": 1,
-    "lib/icons/downloader.py": 6,
+    "lib/icons/downloader.py": 8,
     "ops/audit/ds_perm_swarm/perm_score.py": 1,
     "ops/launcher/first_run.py": 1,
     "ops/launcher/service_host.py": 1,
@@ -171,6 +174,7 @@ _CENSUS = {
     "scripts/data_pipeline.py": 8,
     "scripts/discover_champion_codes.py": 1,
     "scripts/merge_refresh_builds.py": 3,
+    "scripts/patch_champion.py": 1,
     "scripts/prune_synthetic_matches.py": 2,
     "scripts/repair_match_db_column_types.py": 1,
     "scripts/rewind_catchup.py": 1,
@@ -201,6 +205,7 @@ _CENSUS = {
     "tools/gated_g426_pgr_edge.py": 1,
     "tools/gated_g505_mode_mods.py": 3,
     "tools/gated_g506_debounce_lag.py": 2,
+    "tools/gated_g718_carry_fold.py": 1,
     "tools/gated_lx03_session_check.py": 1,
     "tools/gated_lx05_tape_check.py": 3,
     "tools/gated_tft15_planner.py": 2,
@@ -212,6 +217,7 @@ _CENSUS = {
     "tools/hotfix_zaahen_loadout_item277.py": 2,
     "tools/hotkey_listener.py": 2,
     "tools/inbox_responder_runner.py": 4,
+    "tools/keybind_listener.py": 1,
     "tools/lcu_agent.py": 1,
     "tools/lcu_push_watcher.py": 1,
     "tools/md_guard_selector.py": 1,
@@ -222,8 +228,8 @@ _CENSUS = {
     "tools/pgr_event_report.py": 1,
     "tools/precommit_gate.py": 1,
     "tools/progress_watch.py": 1,
-    "tools/regen_ranged_marksman_builds_item213.py": 1,
-    "tools/repair_spend_ledger.py": 2,
+    "tools/regen_ranged_marksman_builds_item213.py": 2,
+    "tools/repair_spend_ledger.py": 3,
     "tools/replay_build_order_validate.py": 1,
     "tools/replay_laning_verdict_validate.py": 4,
     "tools/replay_matchup_validate.py": 1,
@@ -239,9 +245,9 @@ _CENSUS = {
 
 _FROZEN_ROWS = {"app/_overlay_manager.py": 1, "core/log_setup.py": 1, "ops/rc_dev_runtime.py": 1}
 _LAUNCHER_ROWS = {"ops/launcher/first_run.py": 1, "ops/launcher/service_host.py": 1, "ops/launcher/updater.py": 1}
-_ANNOTATION_SPLIT = {"bool": 544, "Optional[bool]": 8, "bool | None": 5}
-_DEFAULT_SPLIT = {"default": 410, "nodefault": 147}
-_OWNER_SPLIT = {"function": 488, "method": 69}
+_ANNOTATION_SPLIT = {"bool": 552, "Optional[bool]": 8, "bool | None": 5}
+_DEFAULT_SPLIT = {"default": 411, "nodefault": 154}
+_OWNER_SPLIT = {"method": 72, "function": 493}
 _ASYNC_DEFS = 1
 
 
@@ -260,9 +266,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -320,14 +324,14 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 557
-    assert len(_CENSUS) == 184
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 102
+    assert sum(_CENSUS.values()) == 565
+    assert len(_CENSUS) == 188
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 105
     assert max(_CENSUS.values()) == 89
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 54
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 99
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 33
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 48
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 56
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 103
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 34
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 49
     assert sum(1 for rel in _CENSUS if rel.startswith("agents/daemon_slayer/")) == 46
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/daemon_slayer/")) == 323
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 16

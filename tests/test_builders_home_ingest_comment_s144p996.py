@@ -59,4 +59,5 @@ def test_recent_limit_is_three():
 
 
 def test_stale_rule_bites():
-    assert "TODO(s218-dummy-data)" in "x # TODO(s218-dummy-data): wire\n"
+    sample = "x # TODO(s218-dummy-data): wire\n"
+    assert "TODO(s218-dummy-data)" in sample

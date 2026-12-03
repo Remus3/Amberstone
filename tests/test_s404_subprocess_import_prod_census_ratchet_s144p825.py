@@ -23,6 +23,8 @@ purpose, after checking that its calls take a list and no ``shell=True``.
   a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 86 findings in 85 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -69,7 +71,9 @@ _CENSUS = {
     "ops/loop/executor.py": 1,
     "ops/loop/fleet_route.py": 1,
     "ops/loop/interrupt.py": 1,
+    "ops/loop/lane_backoff.py": 1,
     "ops/loop/lane_launcher.py": 1,
+    "ops/loop/lane_status_landdue.py": 1,
     "ops/loop/loop_controller.py": 1,
     "ops/loop/proc_tree.py": 1,
     "ops/loop/queue_loop.py": 1,
@@ -115,6 +119,7 @@ _CENSUS = {
     "tools/perseus_recall.py": 1,
     "tools/perseus_sync.py": 1,
     "tools/precommit_gate.py": 1,
+    "tools/ratchet_rules_union.py": 1,
     "tools/rc_facts.py": 1,
     "tools/repair_mojibake.py": 1,
     "tools/repin_subagent_cli.py": 1,
@@ -153,9 +158,7 @@ def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> li
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -213,10 +216,10 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 83
-    assert len(_CENSUS) == 82
+    assert sum(_CENSUS.values()) == 86
+    assert len(_CENSUS) == 85
     assert {rel for rel, n in _CENSUS.items() if n > 1} == {"tools/bootstrap_env_check.py"}
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 49
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 50
     assert {rel for rel in _CENSUS if rel in _FROZEN_ROWS} == _FROZEN_ROWS
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py")
     assert not [rel for rel in _CENSUS if rel in reserved or rel.startswith("app/")], "an unpinned frozen file carries a row"
@@ -228,7 +231,7 @@ def test_every_site_is_a_subprocess_import():
     kinds: Counter = Counter()
     for rel, row, start, end in _prod_findings():
         kinds[_classify((REPO_ROOT / rel).read_text(encoding="utf-8"), row, start, end)] += 1
-    assert dict(kinds) == {("plain", "module"): 79, ("plain", "nested"): 2, ("alias", "nested"): 2}
+    assert dict(kinds) == {("plain", "module"): 82, ("plain", "nested"): 2, ("alias", "nested"): 2}
 
 
 def test_rule_is_preview_only():

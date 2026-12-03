@@ -22,6 +22,8 @@ sit in the DS engine, whose edits are a DS-lane batch. A NEW finding is either a
   a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 26 findings in 16 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -56,6 +58,7 @@ _CENSUS = {
     "core/focus_board_live.py": 1,
     "core/minimap_identity.py": 2,
     "core/vision_template_match.py": 2,
+    "core/zoi_field.py": 1,
     "core/zoi_influence.py": 1,
     "dashboard/routes_tft.py": 1,
     "tft/tft_live_analysis.py": 1,
@@ -68,19 +71,13 @@ _CENSUS = {
 _OPS = {
     "agents/daemon_slayer/_passive_heal_overrides.py": {"Add": 1},
     "agents/daemon_slayer/augment_formula_eval.py": {"Mult": 1},
-    "agents/daemon_slayer/effects.py": {"Mult": 4, "Sub": 2},
-    "agents/daemon_slayer/ehp.py": {"Mult": 1, "Sub": 1},
-    "agents/daemon_slayer/rank.py": {"Sub": 2},
-    "core/build_planner/kit_synergy.py": {"Mult": 1},
-    "core/focus_board_live.py": {"Add": 1},
-    "core/minimap_identity.py": {"Sub": 2},
-    "core/vision_template_match.py": {"Sub": 2},
-    "core/zoi_influence.py": {"Mult": 1},
-    "dashboard/routes_tft.py": {"Add": 1},
-    "tft/tft_live_analysis.py": {"BitOr": 1},
-    "tools/ignored_prune_manifest.py": {"Div": 1},
-    "tools/sibling_name_sweep.py": {"Add": 1},
-    "tools/stop_claim_gate.py": {"Add": 1, "BitOr": 1},
+    "agents/daemon_slayer/effects.py": {"Mult": 4, "Sub": 2}, "agents/daemon_slayer/ehp.py": {"Mult": 1, "Sub": 1},
+    "agents/daemon_slayer/rank.py": {"Sub": 2}, "core/build_planner/kit_synergy.py": {"Mult": 1},
+    "core/focus_board_live.py": {"Add": 1}, "core/minimap_identity.py": {"Sub": 2},
+    "core/vision_template_match.py": {"Sub": 2}, "core/zoi_field.py": {"Div": 1},
+    "core/zoi_influence.py": {"Mult": 1}, "dashboard/routes_tft.py": {"Add": 1},
+    "tft/tft_live_analysis.py": {"BitOr": 1}, "tools/ignored_prune_manifest.py": {"Div": 1},
+    "tools/sibling_name_sweep.py": {"Add": 1}, "tools/stop_claim_gate.py": {"BitOr": 1, "Add": 1},
 }
 
 
@@ -99,9 +96,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -156,8 +151,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 25
-    assert len(_CENSUS) == 15
+    assert sum(_CENSUS.values()) == 26
+    assert len(_CENSUS) == 16
     assert sorted(set(_CENSUS.values())) == [1, 2, 6]
     assert set(_OPS) == set(_CENSUS)
     assert all(sum(ops.values()) == _CENSUS[rel] for rel, ops in _OPS.items())
@@ -174,7 +169,7 @@ def test_every_site_is_a_self_assignment():
         op = _site((REPO_ROOT / rel).read_text(encoding="utf-8"), row, col)
         ops.setdefault(rel, Counter())[op] += 1
         checked += 1
-    assert checked == 25
+    assert checked == 26
     assert {rel: dict(c) for rel, c in ops.items()} == _OPS
 
 

@@ -162,8 +162,8 @@ def test_default_off_features_are_named_and_the_all_allow_claim_is_gone() -> Non
     for feat in off:
         assert feat in default_section, f"Default Behavior must name the default-off feature {feat}"
     assert "No existing feature is disabled by default" not in _TEXT
-    assert "all decisions default to `\"allow\"`" not in _TEXT
-    assert "all decisions default to \"allow\"" not in _TEXT
+    assert 'all decisions default to `"allow"`' not in _TEXT
+    assert 'all decisions default to "allow"' not in _TEXT
     key = re.search(r'_VOD_RECORD_QUEUES_KEY = "([^"]+)"', _read(_FP))
     assert key, "queue allowlist key constant moved"
     assert key.group(1) in _TEXT, "the doc must name the vod_record queue allowlist key"

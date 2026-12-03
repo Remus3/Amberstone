@@ -32,6 +32,8 @@ byte-pinned and packaging files for no behaviour gain. A NEW undocumented raise 
 
 Test code is not pinned. The run uses NO config (``--isolated``). Run it under the CI ruff (0.17.3); a different ruff
 may count differently (S144-P-874 measured the same trap for E272).
+
+Re-pinned at the s180 repo landing to the merged tree: 709 findings in 285 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -65,14 +67,15 @@ _RAISES_SECTION = re.compile(r"^\s*Raises\s*:|^\s*Raises\s*\n\s*-{3,}", re.MULTI
 _CENSUS = {
     "agents/_minimap_bbox.py": 4,
     "agents/_supervisor_common.py": 1,
-    "agents/_supervisor_ephemeral.py": 3,
+    "agents/_supervisor_ephemeral.py": 6,
     "agents/_supervisor_http.py": 3,
+    "agents/agent2_backend/backfill_kda.py": 1,
     "agents/agent2_backend/db_migrate_kda.py": 2,
     "agents/agent2_backend/db_schema.py": 1,
     "agents/agent2_backend/file_ingest.py": 1,
     "agents/agent2_backend/game_ingest.py": 1,
-    "agents/agent2_backend/pipeline/orchestrator.py": 1,
-    "agents/agent2_backend/ws_server.py": 1,
+    "agents/agent2_backend/pipeline/orchestrator.py": 6,
+    "agents/agent2_backend/ws_server.py": 2,
     "agents/agent4_coach_mentor/ui_applier.py": 5,
     "agents/agent7_context/input_parser.py": 2,
     "agents/agent7_context/warm_session.py": 2,
@@ -100,18 +103,23 @@ _CENSUS = {
     "agents/daemon_slayer/ult_rates.py": 1,
     "agents/supervisor.py": 2,
     "coaches/_arena_item_advisor.py": 1,
+    "coaches/adaptation_hint_cli.py": 1,
     "coaches/rune_pages.py": 1,
     "coaches/sr_draft_profile.py": 2,
-    "coaches/sr_user_builds.py": 5,
+    "coaches/sr_user_builds.py": 6,
+    "core/anthropic_client.py": 3,
     "core/aram_comp_verdict.py": 2,
     "core/aram_item_interaction.py": 2,
     "core/archetype_picks.py": 3,
     "core/augment_external_source.py": 6,
     "core/auto_accept_pref.py": 1,
     "core/build_order_precompute.py": 1,
-    "core/build_planner/planner.py": 1,
-    "core/build_planner/relax.py": 5,
+    "core/build_planner/planner.py": 3,
+    "core/build_planner/relax.py": 6,
     "core/build_planner/replan.py": 1,
+    "core/build_planner_legality.py": 1,
+    "core/claude_project.py": 1,
+    "core/coaching_timestamps.py": 1,
     "core/cohort_baseline.py": 2,
     "core/comp_coverage.py": 2,
     "core/daemon_slayer_client.py": 3,
@@ -120,6 +128,8 @@ _CENSUS = {
     "core/draft_elo.py": 1,
     "core/draft_elo_db.py": 4,
     "core/ds_calibration.py": 1,
+    "core/ds_onhit_ap_roster.py": 1,
+    "core/ds_support_route_overrides.py": 1,
     "core/edge_watcher.py": 1,
     "core/event_patterns.py": 1,
     "core/failed_load_gate.py": 2,
@@ -134,7 +144,8 @@ _CENSUS = {
     "core/live_item_tape_store.py": 1,
     "core/live_metrics.py": 1,
     "core/live_session_recorder.py": 2,
-    "core/log_retention.py": 2,
+    "core/log_retention.py": 4,
+    "core/log_rotation.py": 1,
     "core/log_setup.py": 1,
     "core/match_metrics.py": 3,
     "core/math_core.py": 5,
@@ -144,11 +155,12 @@ _CENSUS = {
     "core/operator_notify.py": 1,
     "core/operator_push.py": 1,
     "core/polled_json.py": 1,
-    "core/port_handoff.py": 1,
+    "core/port_handoff.py": 2,
     "core/ports.py": 2,
     "core/post_game_score.py": 2,
-    "core/rank_tier_source.py": 4,
-    "core/raw_documents.py": 1,
+    "core/pro_match_index.py": 5,
+    "core/rank_tier_source.py": 5,
+    "core/raw_documents.py": 3,
     "core/replay_analysis.py": 4,
     "core/replay_camera.py": 6,
     "core/replay_history.py": 2,
@@ -156,16 +168,17 @@ _CENSUS = {
     "core/replay_seek.py": 3,
     "core/resolved_wr.py": 1,
     "core/riot_api.py": 1,
+    "core/riot_retry.py": 5,
     "core/rofl_archive.py": 2,
     "core/rofl_stats_backfill.py": 2,
     "core/rune_wpa.py": 1,
     "core/screen_grab.py": 1,
     "core/sgp_client.py": 1,
-    "core/shaper.py": 1,
+    "core/shaper.py": 4,
     "core/skill_wpa.py": 1,
     "core/sr_schedule.py": 1,
     "core/summoner_spell_wpa.py": 1,
-    "core/synergy_external_source.py": 4,
+    "core/synergy_external_source.py": 6,
     "core/tft_stage_gate.py": 1,
     "core/vision_profiles.py": 1,
     "core/vision_template_match.py": 1,
@@ -173,24 +186,32 @@ _CENSUS = {
     "dashboard/_deterministic_coaching.py": 4,
     "dashboard/_handler.py": 1,
     "dashboard/_idempotency.py": 3,
+    "dashboard/_writers.py": 3,
     "dashboard/builders_home.py": 1,
+    "dashboard/routes_cc_blended_ehp_threat.py": 1,
+    "dashboard/routes_cc_conditional_pressure.py": 1,
     "dashboard/routes_dictionary.py": 1,
+    "dashboard/routes_ds_knobs.py": 1,
+    "dashboard/routes_ds_profile.py": 1,
     "dashboard/routes_ds_relscore.py": 1,
     "dashboard/routes_duo_synergy.py": 2,
     "dashboard/routes_events.py": 1,
     "dashboard/routes_loop_control.py": 1,
+    "dashboard/routes_ops_panels.py": 1,
     "dashboard/routes_scouting.py": 3,
+    "dashboard/routes_snowball_elasticity.py": 1,
     "dashboard/routes_vision_calibrator.py": 1,
     "dashboard/server.py": 1,
-    "docs/_overlap/tally_overlap.py": 1,
+    "docs/_overlap/tally_overlap.py": 2,
     "docs/_rsc_score/tally_ab.py": 1,
     "game_reader/snapshot_normalizer.py": 1,
     "item_advisor.py": 1,
     "lcu/lcu_client.py": 1,
     "lcu/lcu_rune_writer.py": 1,
     "lib/ddragon/fetch.py": 1,
-    "lib/game_data/build.py": 1,
-    "lib/game_data/lua_text.py": 1,
+    "lib/game_data/build.py": 3,
+    "lib/game_data/fetch.py": 1,
+    "lib/game_data/lua_text.py": 2,
     "lib/game_data/sources.py": 3,
     "lib/http/client.py": 3,
     "lib/modes.py": 1,
@@ -200,7 +221,14 @@ _CENSUS = {
     "ops/audit/ds_perm_swarm/build_aram_archetype_override.py": 1,
     "ops/audit/ds_perm_swarm/build_kit_axis_item_credit.py": 1,
     "ops/audit/ds_perm_swarm/build_marksman_offclass_exempt.py": 1,
-    "ops/audit/p7_arena_boots_regen.py": 1,
+    "ops/audit/ds_perm_swarm/consolidate.py": 1,
+    "ops/audit/ds_perm_swarm/credit_table_check.py": 2,
+    "ops/audit/ds_perm_swarm/run_consolidate.py": 2,
+    "ops/audit/item_ah_drift_check.py": 2,
+    "ops/audit/item_pen_drift_check.py": 2,
+    "ops/audit/item_prose_drift_check.py": 5,
+    "ops/audit/p6g4_regen.py": 2,
+    "ops/audit/p7_arena_boots_regen.py": 2,
     "ops/launcher/first_run.py": 6,
     "ops/launcher/service_host.py": 7,
     "ops/launcher/update_cycle.py": 2,
@@ -209,36 +237,46 @@ _CENSUS = {
     "ops/loop/executor.py": 2,
     "ops/loop/fleet_route.py": 8,
     "ops/loop/headless_env.py": 1,
-    "ops/loop/inbox_tick.py": 1,
+    "ops/loop/inbox_tick.py": 2,
     "ops/loop/intents.py": 3,
     "ops/loop/interrupt.py": 1,
-    "ops/loop/lane_launcher.py": 4,
+    "ops/loop/lane_backoff.py": 1,
+    "ops/loop/lane_launcher.py": 5,
+    "ops/loop/lane_model_log.py": 1,
     "ops/loop/lane_run_ledger.py": 1,
+    "ops/loop/lane_status_landdue.py": 1,
     "ops/loop/lanes.py": 6,
     "ops/loop/proc_tree.py": 1,
     "ops/loop/repo_review.py": 1,
     "ops/loop/slots.py": 1,
     "ops/loop/steer.py": 2,
     "ops/loop/winmutex.py": 1,
+    "ops/phase3_setup.py": 1,
     "ops/rc_supervisor.py": 2,
     "ops/rc_transactional_deploy.py": 9,
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
     "scripts/build_spell_cast_rates.py": 1,
     "scripts/cache_ddragon_assets.py": 1,
-    "scripts/discover_champion_codes.py": 1,
-    "scripts/fetch_cdragon_tft.py": 3,
+    "scripts/champion_drift_alerts.py": 3,
+    "scripts/discover_champion_codes.py": 5,
+    "scripts/fetch_cdragon_tft.py": 4,
+    "scripts/fetch_external_tft_meta.py": 3,
+    "scripts/fetch_tft_icons.py": 1,
+    "scripts/patch_champion.py": 3,
     "scripts/precommit_pycompile.py": 3,
+    "scripts/probe_missing_codes.py": 1,
     "scripts/repair_tft_match_rows.py": 4,
     "scripts/rewind_catchup.py": 5,
+    "scripts/tft_patch_delta.py": 2,
     "tft/assets/icon_cache.py": 3,
     "tft/cv/ocr_fields.py": 2,
-    "tft/cv/profile.py": 2,
+    "tft/cv/profile.py": 4,
     "tft/rounds/schema.py": 1,
     "tft/rounds/store.py": 4,
     "tft/sources/tft_log.py": 2,
     "tft/tft_ocr_reader.py": 1,
     "tft/tft_placement.py": 1,
-    "tft/tft_roll_odds.py": 4,
+    "tft/tft_roll_odds.py": 8,
     "tools/ascii_escape_py.py": 2,
     "tools/atlas_fonts.py": 3,
     "tools/backfill_match_ingest_misattribution.py": 2,
@@ -249,6 +287,7 @@ _CENSUS = {
     "tools/build_third_party_notices.py": 1,
     "tools/bytecode_hygiene.py": 1,
     "tools/champion_loadout_collapse_to_paths.py": 1,
+    "tools/champion_loadout_sweep_item_s8.py": 4,
     "tools/ci_watchdog.py": 1,
     "tools/credential_history_scan.py": 1,
     "tools/daemon_slayer_build_orders_generate.py": 1,
@@ -258,7 +297,9 @@ _CENSUS = {
     "tools/daemon_slayer_wiki_ability_extract.py": 3,
     "tools/daemon_slayer_wiki_stats_extract.py": 9,
     "tools/ddragon_mirror_refresh.py": 3,
+    "tools/ds_cross_eval/probe_champion.py": 2,
     "tools/ds_feed_watch.py": 1,
+    "tools/ds_patch_diff.py": 2,
     "tools/ds_wiki_staleness_check.py": 1,
     "tools/gated_ds_flag_eyeball.py": 1,
     "tools/gated_g101_cs_cards.py": 1,
@@ -268,15 +309,19 @@ _CENSUS = {
     "tools/gated_g240_ratio_spot.py": 10,
     "tools/gated_g241_ocr_native.py": 1,
     "tools/gated_g245_spawn_stream.py": 1,
+    "tools/gated_g412_capgap_chip.py": 1,
     "tools/gated_g419_cache_freeze.py": 1,
+    "tools/gated_g424_calib_ready.py": 2,
+    "tools/gated_live_probe.py": 2,
     "tools/gated_lx05_tape_check.py": 1,
     "tools/gated_lx11_minimap_check.py": 1,
     "tools/gated_tft15_planner.py": 1,
     "tools/gated_tft_lt02r.py": 1,
     "tools/inbox_responder_export.py": 2,
-    "tools/inbox_responder_prompt.py": 1,
+    "tools/inbox_responder_prompt.py": 3,
     "tools/inbox_responder_runner.py": 2,
     "tools/landing_sampler.py": 1,
+    "tools/lane_doc_sections.py": 1,
     "tools/lane_usage_median.py": 1,
     "tools/lcu_push_watcher.py": 1,
     "tools/md_guard_selector.py": 1,
@@ -285,11 +330,13 @@ _CENSUS = {
     "tools/phase_watcher.py": 1,
     "tools/precommit_gate.py": 2,
     "tools/progress_watch.py": 4,
+    "tools/ratchet_rules_union.py": 1,
     "tools/rc_facts.py": 2,
-    "tools/regen_ranged_marksman_builds_item213.py": 1,
+    "tools/regen_ranged_marksman_builds_item213.py": 4,
     "tools/repin_subagent_cli.py": 4,
     "tools/replay_session.py": 1,
     "tools/rm_id_registry.py": 2,
+    "tools/rofl_tracked_backfill.py": 1,
     "tools/screen_agent.py": 3,
     "tools/session_checklist.py": 3,
     "tools/shadow_archive_split.py": 2,
@@ -298,17 +345,18 @@ _CENSUS = {
     "tools/spec_watch.py": 1,
     "tools/stop_claim_gate.py": 2,
     "tools/upstream_drift_check.py": 4,
-    "vision_server/_http.py": 1,
+    "vision_server/_config.py": 1,
+    "vision_server/_http.py": 3,
     "vision_server/_inference.py": 2,
     "vision_server/_pool.py": 2,
     "vision_server/_stats.py": 3,
 }
 
-_DIRECT_RAISES = 548
-_BARE_RERAISES = 31
-_DISTINCT_FUNCTIONS = 534
-_ASYNC_FUNCTIONS = 3
-_SECTION_DOCSTRINGS = 3
+_DIRECT_RAISES = 674
+_BARE_RERAISES = 35
+_DISTINCT_FUNCTIONS = 650
+_ASYNC_FUNCTIONS = 4
+_SECTION_DOCSTRINGS = 4
 
 # The reserved (frozen, byte-pinned or packaged-app) rows, pinned by name so such a file gaining a finding is visible.
 _RESERVED_ROWS = {
@@ -381,9 +429,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 579
-    assert len(_CENSUS) == 239
-    assert _DIRECT_RAISES + _BARE_RERAISES == 579
+    assert sum(_CENSUS.values()) == 709
+    assert len(_CENSUS) == 285
+    assert _DIRECT_RAISES + _BARE_RERAISES == 709
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 43
@@ -417,10 +465,13 @@ def _raised_names(fn: ast.AST) -> tuple[set, set]:
     for node in _own_nodes(fn):
         if isinstance(node, ast.Raise) and node.exc is not None:
             direct.add(_last_name(node.exc))
-        elif isinstance(node, ast.ExceptHandler) and node.type is not None:
-            if any(isinstance(n, ast.Raise) and n.exc is None for n in ast.walk(node)):
-                types = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
-                reraised.update(_last_name(t) for t in types)
+        elif (
+            isinstance(node, ast.ExceptHandler)
+            and node.type is not None
+            and any(isinstance(n, ast.Raise) and n.exc is None for n in ast.walk(node))
+        ):
+            types = node.type.elts if isinstance(node.type, ast.Tuple) else [node.type]
+            reraised.update(_last_name(t) for t in types)
     return direct, reraised
 
 

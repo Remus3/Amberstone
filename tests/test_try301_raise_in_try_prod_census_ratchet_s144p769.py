@@ -1,10 +1,10 @@
 """S144-P-769 - ruff TRY301 (a raise inside a try body that its own handler catches) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select TRY301`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 81 sites
-in 48 files, and the rule had no ratchet. Every site is a ``raise`` of a named exception that sits in the body of its
-innermost enclosing ``try`` (never in a handler, ``else`` or ``finally``), and that ``try`` has handlers: 67 have one
-handler, 8 have two and 6 have three. The raised types are 35 ``ValueError``, 8 ``RuntimeError``, 8 ``OSError``, 6
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 84 sites
+in 51 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Every site is a ``raise`` of a named exception that sits in the body of its
+innermost enclosing ``try`` (never in a handler, ``else`` or ``finally``), and that ``try`` has handlers: 70 have one
+handler, 8 have two and 6 have three. The raised types are 34 ``ValueError``, 9 ``RuntimeError``, 7 ``OSError``, 7
 ``TypeError`` and a tail of module-local error classes plus SystemExit, sqlite3.DatabaseError and FileExistsError. Most are a validation step whose failure is meant to reach the
 same handler as the call beside it (one degraded-result path), and some sit in frozen modules, so the sites are
 counted, not rewritten.
@@ -43,6 +43,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/_minimap_bbox.py": 1,
+    "agents/_supervisor_ephemeral.py": 1,
     "agents/daemon_slayer/fight_report.py": 1,
     "agents/supervisor.py": 2,
     "coaches/_arena_item_advisor.py": 1,
@@ -58,6 +59,7 @@ _CENSUS = {
     "core/rank_tier_source.py": 1,
     "core/replay_history.py": 3,
     "core/sgp_client.py": 1,
+    "core/sr_aram_worker.py": 1,
     "core/synergy_external_source.py": 2,
     "core/vision_template_match.py": 2,
     "dashboard/_deterministic_coaching.py": 3,
@@ -84,6 +86,7 @@ _CENSUS = {
     "tools/moon_sync_poller.py": 2,
     "tools/progress_watch.py": 1,
     "tools/rc_facts.py": 1,
+    "tools/regen_ranged_marksman_builds_item213.py": 1,
     "tools/run_phase2_perf.py": 1,
     "tools/screen_agent.py": 1,
     "tools/slot_bucket_audit.py": 1,
@@ -108,9 +111,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -162,8 +163,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 81
-    assert len(_CENSUS) == 48
+    assert sum(_CENSUS.values()) == 84
+    assert len(_CENSUS) == 51
 
 
 def test_every_site_is_a_raise_in_a_handled_try_body():
@@ -180,10 +181,10 @@ def test_every_site_is_a_raise_in_a_handled_try_body():
         exc = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
         raised[ast.unparse(exc)] += 1
         checked += 1
-    assert checked == 81
-    assert dict(handlers) == {1: 67, 2: 8, 3: 6}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 84
+    assert dict(handlers) == {1: 70, 2: 8, 3: 6}, f"the handler-count split moved: {dict(handlers)}"
     named = {k: raised[k] for k in ("ValueError", "RuntimeError", "OSError", "TypeError")}
-    assert named == {"ValueError": 35, "RuntimeError": 8, "OSError": 8, "TypeError": 6}, f"the raised-type split moved: {named}"
+    assert named == {"ValueError": 34, "RuntimeError": 9, "OSError": 7, "TypeError": 7}, f"the raised-type split moved: {named}"
 
 
 def test_probe_is_live():

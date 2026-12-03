@@ -22,6 +22,8 @@ mostly module-import or discovery loops, so a census there would only count fixt
 
 Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the test,
 so the table never carries a dead or stale row. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 49 findings in 42 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -52,14 +54,14 @@ _CENSUS = {
     ("S112", "agents/daemon_slayer/_rune_shield_grants.py"): 1,
     ("S112", "agents/daemon_slayer/boot_utility.py"): 1,
     ("S112", "agents/daemon_slayer/mana_sim.py"): 1,
+    ("S112", "core/aram_coach_shadow.py"): 1,
+    ("S112", "core/arena_coach_shadow.py"): 1,
     ("S105", "core/build_order_precompute.py"): 1,
     ("S112", "core/build_planner/scoring.py"): 1,
-    ("S112", "core/cc_blended_ehp_context.py"): 1,
     ("S105", "core/data_retention.py"): 1,
     ("S112", "core/hot_reload.py"): 2,
     ("S112", "core/laning_cv_overrides.py"): 1,
     ("S112", "core/live_benchmark_band.py"): 2,
-    ("S112", "core/macro_decision_tree.py"): 1,
     ("S112", "core/minimap_presence.py"): 2,
     ("S112", "core/obs_publisher.py"): 1,
     ("S112", "core/obs_recorder.py"): 1,
@@ -81,9 +83,9 @@ _CENSUS = {
     ("S105", "tools/bootstrap_env_check.py"): 1,
     ("S105", "tools/build_portable.py"): 1,
     ("S112", "tools/daemon_slayer_extract.py"): 1,
-    ("S112", "tools/ds_cross_eval/probe_champion.py"): 1,
     ("S112", "tools/ds_cross_eval/run_all.py"): 1,
     ("S105", "tools/gated_g601_shell_fresh.py"): 1,
+    ("S105", "tools/gated_g715_crit_share.py"): 1,
     ("S105", "tools/md_guard_selector.py"): 1,
     ("S112", "tools/moon_sync_poller.py"): 1,
     ("S105", "tools/run_packaged_smoke.py"): 1,
@@ -109,9 +111,7 @@ def _ruff(args: list[str], select: str, stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -150,13 +150,13 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"S105": 19, "S112": 30}
+    assert dict(per_rule) == {"S105": 20, "S112": 29}
 
 
 def test_s105_literals_are_not_credential_shaped():
     """Each S105 production site holds a short label: no credential prefix, no long opaque token."""
     sites = [(rel, row) for code, rel, row in _prod_findings() if code == "S105"]
-    assert len(sites) == 19
+    assert len(sites) == 20
     for rel, row in sites:
         line = (REPO_ROOT / rel).read_text(encoding="utf-8").splitlines()[row - 1]
         literals = re.findall(r"\"([^\"]*)\"|'([^']*)'", line)
@@ -171,7 +171,7 @@ def test_s105_literals_are_not_credential_shaped():
 def test_s112_sites_are_silent_continue_handlers():
     """Every S112 site has an ``except`` and a ``continue`` within its few lines."""
     sites = [(rel, row) for code, rel, row in _prod_findings() if code == "S112"]
-    assert len(sites) == 30
+    assert len(sites) == 29
     for rel, row in sites:
         lines = (REPO_ROOT / rel).read_text(encoding="utf-8").splitlines()
         window = chr(10).join(lines[max(0, row - 3):row + 1])

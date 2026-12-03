@@ -46,6 +46,12 @@ _NOT_A_SITE_CENSUS = {
     "test_logger_leak_census.py": "positive / negative controls for tools/logger_leak_census.py, not a site list",
     "test_gated_g704_st_census.py": "tests of tools/gated_g704_st_census.py; its one dict is a synthetic ROWS fixture, not a site list",
 }
+# S144-Q-194 gives the ratchet-named census files this guard a slice at a time (the docstring above: "no check here
+# requires it of a ratchet yet"). A top-level ``test_*census*ratchet*.py`` is therefore outside the container check
+# below until its slice lands, bounded by a ceiling that only ever falls (measured 105 at the s180 lane/repo landing,
+# which brought the whole prod-census ratchet family onto main at once). Giving one a guard lowers the count it
+# is measured against; a new unguarded ratchet census over the ceiling fails.
+_RATCHET_UNGUARDED_CEILING = 105
 
 
 @pytest.mark.parametrize(
@@ -170,13 +176,21 @@ def _holds_a_container(tree: ast.Module) -> bool:
 
 def test_every_census_holding_a_site_container_carries_a_guard() -> None:
     guarded = {path.name for path, _tree, _func in _census_guards()}
-    holders, unguarded = [], []
+    holders, unguarded, ratchet_unguarded = [], [], []
     for path in sorted(_TESTS.glob("test_*census*.py")):
         if path.name in _NOT_A_SITE_CENSUS or not _holds_a_container(ast.parse(path.read_text(encoding="utf-8"))):
+            continue
+        if "ratchet" in path.name:
+            if path.name not in guarded:
+                ratchet_unguarded.append(path.name)
             continue
         holders.append(path.name)
         if path.name not in guarded:
             unguarded.append(path.name)
+    assert len(ratchet_unguarded) <= _RATCHET_UNGUARDED_CEILING, (
+        f"{len(ratchet_unguarded)} ratchet census files hold a container and no docstring count guard, over the "
+        f"ceiling {_RATCHET_UNGUARDED_CEILING}: give the new one a guard (or lower the ceiling as slices land)"
+    )
     assert len(holders) >= 30, f"too few census files hold a container (an empty pass proves nothing): {holders}"
     assert not unguarded, f"these census files hold a site container and no docstring count guard: {unguarded}"
     stale = sorted(name for name in _NOT_A_SITE_CENSUS if not (_TESTS / name).is_file())

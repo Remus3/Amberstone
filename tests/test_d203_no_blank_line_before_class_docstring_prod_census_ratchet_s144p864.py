@@ -2,7 +2,7 @@
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select D203`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-569 findings in 327 files (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so no
+608 findings in 355 files (re-pinned at the s180 repo landing) (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so no
 pydocstyle rule runs for D203; its siblings D101 (S144-P-785), D102 (S144-P-860), D103 (S144-P-856), D107
 (S144-P-804), D204 (S144-P-658), D205 (S144-P-861), D209 (S144-P-863), D212 (S144-P-842), D401 (S144-P-862), D301
 and D400 / D415 (S144-P-664) each have a census, a ratchet or a zero pin, D203 had none. It is a stable rule on the
@@ -10,12 +10,12 @@ pinned ruff. Every finding carries the one message ``1 blank line required befor
 
 What the sites are, so a reader does not have to re-derive them:
 
-- Ruff anchors one finding on the whole docstring literal of a class: all 569 span exactly the first statement of a
+- Ruff anchors one finding on the whole docstring literal of a class: all 608 span exactly the first statement of a
   class body (the AST ``Constant`` node, row and column of both ends).
-- 348 of the docstrings are multi-line, 28 open the literal on their own line (the D212 shape), 3 are raw-prefixed,
-  228 classes are decorated and 1 class is nested inside another class or function.
-- By top-level directory: core 157, agents 152, tools 107, ops 49, dashboard 25, tft 22, lib 16, coaches 7, app 5,
-  lcu 5, scripts 5, vision_server 5, game_reader 4, coach_integration 3, docs 3, mc 3, modes 1.
+- 360 of the docstrings are multi-line, 28 open the literal on their own line (the D212 shape), 3 are raw-prefixed,
+  231 classes are decorated and 2 classes are nested inside another class or function.
+- By top-level directory: core 160, agents 157, tools 119, ops 55, dashboard 30, tft 22, lib 19, scripts 10, coaches 7,
+  app 5, lcu 5, vision_server 5, game_reader 4, coach_integration 3, docs 3, mc 3, modes 1.
 - Ten frozen files carry 16 rows (``app/_game_lifecycle.py`` 1, ``app/_health_monitor.py`` 1,
   ``app/_overlay_manager.py`` 1, ``app/_remediation.py`` 1, ``app/_state_authority.py`` 1, ``core/game_snapshot.py`` 5,
   ``core/log_setup.py`` 1, ``core/moon_proxy.py`` 1, ``ops/rc_dev_runtime.py`` 1, ``ops/rc_supervisor.py`` 3):
@@ -23,8 +23,8 @@ What the sites are, so a reader does not have to re-derive them:
   ``ops/loop/winmutex.py``): counted, never edited. Three packaging-owned ``ops/launcher`` files carry 15 sites:
   counted only.
 
-The sites are counted, not rewritten, on purpose: a mass edit that inserts a blank line above 569 class docstrings
-across 327 files, a dozen of them frozen or byte-pinned, is churn that changes no behaviour (and D203 contradicts D211,
+The sites are counted, not rewritten, on purpose: a mass edit that inserts a blank line above 608 class docstrings
+across 355 files, a dozen of them frozen or byte-pinned, is churn that changes no behaviour (and D203 contradicts D211,
 which the repo style follows). A NEW finding is a new class whose docstring follows the class line directly: that is
 the repo style, so a new row here is expected and made on purpose.
 
@@ -61,15 +61,15 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/_supervisor_ephemeral.py": 2,
+    "agents/_supervisor_ephemeral.py": 3,
     "agents/_supervisor_http.py": 5,
     "agents/agent0_gatekeeper/evaluator.py": 2,
     "agents/agent2_backend/db_migrate_kda.py": 1,
     "agents/agent2_backend/file_ingest.py": 1,
     "agents/agent2_backend/game_ingest.py": 1,
     "agents/agent4_coach_mentor/ui_applier.py": 1,
-    "agents/agent7_context/input_parser.py": 2,
-    "agents/agent7_context/ui_feedback.py": 1,
+    "agents/agent7_context/input_parser.py": 4,
+    "agents/agent7_context/ui_feedback.py": 3,
     "agents/agent7_context/warm_session.py": 2,
     "agents/daemon_slayer/_ability_amp_overrides.py": 2,
     "agents/daemon_slayer/_ability_base_overrides.py": 1,
@@ -195,6 +195,7 @@ _CENSUS = {
     "core/feature_policy.py": 1,
     "core/focus_board_live.py": 1,
     "core/game_snapshot.py": 5,
+    "core/game_window.py": 1,
     "core/hot_reload.py": 2,
     "core/http_head_deadline.py": 2,
     "core/http_host_gate.py": 2,
@@ -229,6 +230,7 @@ _CENSUS = {
     "core/post_game_score.py": 2,
     "core/provider_cascade.py": 4,
     "core/rank_tier_source.py": 2,
+    "core/raw_documents.py": 1,
     "core/recycle_bin.py": 1,
     "core/replay_analysis.py": 3,
     "core/replay_camera.py": 4,
@@ -245,6 +247,7 @@ _CENSUS = {
     "core/synergy_external_source.py": 2,
     "core/tft_stage_gate.py": 1,
     "core/tft_worker.py": 2,
+    "core/theme.py": 1,
     "core/vision_tracker.py": 1,
     "core/vod_alignment.py": 1,
     "core/vod_retention.py": 2,
@@ -255,10 +258,15 @@ _CENSUS = {
     "dashboard/_state_builder.py": 1,
     "dashboard/api_schema.py": 6,
     "dashboard/routes_build_plan.py": 1,
+    "dashboard/routes_cc_blended_ehp_threat.py": 1,
+    "dashboard/routes_cc_conditional_pressure.py": 1,
+    "dashboard/routes_cc_pairing.py": 1,
     "dashboard/routes_draft_score.py": 1,
+    "dashboard/routes_ds_knobs.py": 1,
     "dashboard/routes_ds_relscore.py": 1,
     "dashboard/routes_duo_synergy.py": 1,
     "dashboard/routes_events.py": 1,
+    "dashboard/routes_peel_priority.py": 1,
     "dashboard/routes_scouting.py": 1,
     "dashboard/routes_tft.py": 1,
     "dashboard/routes_vision_calibrator.py": 1,
@@ -276,7 +284,9 @@ _CENSUS = {
     "lcu/lcu_rune_writer.py": 1,
     "lcu/lockfile_notice.py": 1,
     "lib/ddragon/fetch.py": 2,
+    "lib/game_data/build.py": 2,
     "lib/game_data/fetch.py": 1,
+    "lib/game_data/lua_text.py": 1,
     "lib/game_data/replay.py": 1,
     "lib/game_data/sources.py": 1,
     "lib/http/client.py": 6,
@@ -286,6 +296,11 @@ _CENSUS = {
     "mc/server.py": 3,
     "modes/shared_vision.py": 1,
     "ops/audit/ds_perm_swarm/consolidate.py": 2,
+    "ops/audit/ds_perm_swarm/run_consolidate.py": 1,
+    "ops/audit/item_ah_drift_check.py": 1,
+    "ops/audit/item_pen_drift_check.py": 1,
+    "ops/audit/item_prose_drift_check.py": 1,
+    "ops/audit/p6g4_regen.py": 1,
     "ops/launcher/first_run.py": 3,
     "ops/launcher/service_host.py": 8,
     "ops/launcher/updater.py": 4,
@@ -302,14 +317,20 @@ _CENSUS = {
     "ops/loop/slots.py": 1,
     "ops/loop/winmutex.py": 1,
     "ops/migrate/e_move_helpers.py": 2,
+    "ops/phase3_setup.py": 1,
     "ops/rc_dev_runtime.py": 1,
     "ops/rc_incident_log.py": 1,
     "ops/rc_self_monitor.py": 1,
     "ops/rc_state_validator.py": 1,
     "ops/rc_supervisor.py": 3,
     "ops/rc_transactional_deploy.py": 3,
+    "scripts/champion_drift_alerts.py": 1,
     "scripts/discover_champion_codes.py": 1,
+    "scripts/fetch_external_tft_meta.py": 1,
+    "scripts/fetch_tft_icons.py": 1,
+    "scripts/patch_champion.py": 1,
     "scripts/precommit_pycompile.py": 1,
+    "scripts/probe_missing_codes.py": 1,
     "scripts/rewind_catchup.py": 2,
     "scripts/wakeup_prune.py": 1,
     "tft/assets/icon_cache.py": 3,
@@ -329,6 +350,7 @@ _CENSUS = {
     "tools/backfill_match_ingest_misattribution.py": 1,
     "tools/build_portable.py": 1,
     "tools/build_python_embed.py": 3,
+    "tools/champion_loadout_sweep_item_s8.py": 1,
     "tools/citation_audit.py": 1,
     "tools/console_flash_attribute.py": 1,
     "tools/console_flash_detector.py": 2,
@@ -338,14 +360,18 @@ _CENSUS = {
     "tools/daemon_slayer_wiki_stats_extract.py": 3,
     "tools/ddragon_mirror_refresh.py": 1,
     "tools/drift_guard.py": 1,
+    "tools/ds_cross_eval/probe_champion.py": 1,
     "tools/ds_feed_watch.py": 1,
     "tools/ds_keepalive.py": 1,
     "tools/ds_matchdb_mcp_server.py": 3,
+    "tools/ds_patch_diff.py": 1,
     "tools/gated_frame_readback.py": 1,
     "tools/gated_g101_cs_cards.py": 1,
     "tools/gated_g103_cc_pressure.py": 1,
+    "tools/gated_g232_layout_diff.py": 1,
     "tools/gated_g240_ratio_spot.py": 1,
     "tools/gated_g311_cc_blended_chip.py": 1,
+    "tools/gated_live_probe.py": 1,
     "tools/gated_lx06_events_check.py": 1,
     "tools/gated_lx11_minimap_check.py": 1,
     "tools/hotkey_listener.py": 2,
@@ -354,7 +380,7 @@ _CENSUS = {
     "tools/inbox_responder_exec.py": 1,
     "tools/inbox_responder_export.py": 1,
     "tools/inbox_responder_procs.py": 2,
-    "tools/inbox_responder_prompt.py": 1,
+    "tools/inbox_responder_prompt.py": 2,
     "tools/inbox_responder_runner.py": 6,
     "tools/inbox_responder_spawn.py": 3,
     "tools/landing_sampler.py": 2,
@@ -368,7 +394,9 @@ _CENSUS = {
     "tools/perseus_sync.py": 1,
     "tools/phase_watcher.py": 2,
     "tools/precommit_gate.py": 2,
+    "tools/ratchet_rules_union.py": 3,
     "tools/rc_facts.py": 1,
+    "tools/regen_ranged_marksman_builds_item213.py": 3,
     "tools/repin_subagent_cli.py": 1,
     "tools/replay_build_order_validate.py": 2,
     "tools/replay_laning_verdict_validate.py": 2,
@@ -384,22 +412,22 @@ _CENSUS = {
     "tools/spec_watch.py": 1,
     "tools/stop_claim_gate.py": 8,
     "tools/unresolved_token_scan.py": 1,
-    "vision_server/_game_window.py": 1,
+    "vision_server/_config.py": 1,
     "vision_server/_http.py": 1,
     "vision_server/_inference.py": 1,
     "vision_server/_pool.py": 2,
 }
 
-_TOTAL = 569
-_FILES = 327
+_TOTAL = 608
+_FILES = 355
 _TOP_DIRS = {
-    "core": 157, "agents": 152, "tools": 107, "ops": 49, "dashboard": 25, "tft": 22, "lib": 16, "coaches": 7,
-    "app": 5, "lcu": 5, "scripts": 5, "vision_server": 5, "game_reader": 4, "coach_integration": 3, "docs": 3,
+    "core": 160, "agents": 157, "tools": 119, "ops": 55, "dashboard": 30, "tft": 22, "lib": 19, "scripts": 10,
+    "coaches": 7, "app": 5, "lcu": 5, "vision_server": 5, "game_reader": 4, "coach_integration": 3, "docs": 3,
     "mc": 3, "modes": 1,
 }
 _SPLITS = {
-    "class_docstring": 569, "multi_line": 348, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 228,
-    "nested": 1,
+    "class_docstring": 608, "multi_line": 360, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
+    "nested": 2,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.
@@ -435,9 +463,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -459,7 +485,7 @@ def _prod_diagnostics() -> list[tuple[str, dict]]:
 
 
 def _top_dir(rel: str) -> str:
-    return rel.split("/")[0] if "/" in rel else "<root>"
+    return rel.split("/", maxsplit=1)[0] if "/" in rel else "<root>"
 
 
 def _class_docstrings(tree: ast.Module) -> dict[int, tuple[ast.ClassDef, ast.Constant, bool]]:

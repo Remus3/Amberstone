@@ -1,12 +1,12 @@
 """S144-P-802 - ruff FBT003 (a boolean literal passed positionally in a call) is pinned as an exact production census.
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select FBT003`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 427
-findings in 55 files (the whole tree reports 1781, the rest is test code), and the rule had no ratchet. Ruff anchors a
-finding on the boolean ``Constant`` itself, and every one is a positional argument of a ``Call``: 287 ``False`` and 140
-``True``; 392 callees are a bare name and 35 an attribute. Two files carry most of it by one idiom each:
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 472
+findings in 57 files (re-pinned at the s180 repo landing) (the whole tree reports 1781, the rest is test code), and the rule had no ratchet. Ruff anchors a
+finding on the boolean ``Constant`` itself, and every one is a positional argument of a ``Call``: 294 ``False`` and 178
+``True``; 437 callees are a bare name and 35 an attribute. Two files carry most of it by one idiom each:
 ``agents/daemon_slayer/server.py`` (203, every one a call of the ``_opt_bool`` request-flag reader with a positional
-default) and ``agents/daemon_slayer/cc_output.py`` (71, calls of ``add`` with a trailing boolean); 33 sit in 11 files
+default) and ``agents/daemon_slayer/cc_output.py`` (71, calls of ``add`` with a trailing boolean); 75 sit in 12 files
 under ``tools/``. The sites are counted, not rewritten: moving a default to a keyword across hundreds of call sites in
 the DS engine is churn against a hot module with no behaviour change.
 
@@ -53,6 +53,7 @@ _CENSUS = {
     "core/corpus_hygiene.py": 5,
     "core/disk_guard.py": 2,
     "core/focus_board_live.py": 3,
+    "core/game_window.py": 1,
     "core/live_event_deriver.py": 1,
     "core/live_item_tape_store.py": 1,
     "core/math_core.py": 4,
@@ -78,6 +79,7 @@ _CENSUS = {
     "ops/launcher/updater.py": 2,
     "ops/loop/drain_waves_2_3.py": 4,
     "ops/loop/executor.py": 2,
+    "ops/loop/lane_backoff.py": 3,
     "ops/loop/queue_loop.py": 1,
     "ops/loop/slots.py": 1,
     "ops/loop/winmutex.py": 1,
@@ -97,7 +99,7 @@ _CENSUS = {
     "tools/repin_subagent_cli.py": 1,
     "tools/screen_agent.py": 2,
     "tools/sibling_sweep_ci.py": 11,
-    "vision_server/_game_window.py": 1,
+    "tools/stop_claim_gate.py": 42,
 }
 
 
@@ -116,9 +118,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -169,12 +169,12 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 427
-    assert len(_CENSUS) == 55
+    assert sum(_CENSUS.values()) == 472
+    assert len(_CENSUS) == 57
     assert _CENSUS["agents/daemon_slayer/server.py"] == 203
     assert _CENSUS["agents/daemon_slayer/cc_output.py"] == 71
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
-    assert (len(tools), sum(tools.values())) == (11, 33)
+    assert (len(tools), sum(tools.values())) == (12, 75)
 
 
 def test_every_site_is_a_boolean_positional_argument():
@@ -190,9 +190,9 @@ def test_every_site_is_a_boolean_positional_argument():
         fn = call.func
         callees[fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "?")] += 1
         checked += 1
-    assert checked == 427
-    assert dict(values) == {False: 287, True: 140}, f"the False / True split moved: {dict(values)}"
-    assert dict(shapes) == {"Name": 392, "Attribute": 35}, f"the callee shape split moved: {dict(shapes)}"
+    assert checked == 472
+    assert dict(values) == {False: 294, True: 178}, f"the False / True split moved: {dict(values)}"
+    assert dict(shapes) == {"Name": 437, "Attribute": 35}, f"the callee shape split moved: {dict(shapes)}"
     assert callees["_opt_bool"] == 203
     assert callees["add"] == 71
 

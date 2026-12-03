@@ -3,17 +3,17 @@
 ruff.toml selects the isort family (``I``) and then ignores ``I001`` with the reason "defer to a dedicated cleanup
 pass", so no ruff run watches import order and no test named the rule. Measured 2026-11-12 with
 ``ruff --isolated --target-version py39 --select I001`` over every tracked ``.py`` that is not test code (a ``tests/``
-or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 284 findings in 188 files, 2531 source
-rows. It is a STABLE rule (no ``--preview`` needed). 181 findings start at column 0 (a module import block) and 103 are
-indented (the lazy-import idiom inside a function, or a ``try:`` import guard). Every span holds import statements, 1409
-of them (947 ``from`` imports, 462 ``import`` lines) plus 12 flag assignments and one call that a ``try:`` /
+or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 280 findings in 186 files (re-pinned at the s180 repo landing), 2533 source
+rows. It is a STABLE rule (no ``--preview`` needed). 178 findings start at column 0 (a module import block) and 102 are
+indented (the lazy-import idiom inside a function, or a ``try:`` import guard). Every span holds import statements, 1399
+of them (948 ``from`` imports, 451 ``import`` lines) plus 12 flag assignments and one call that a ``try:`` /
 ``except ImportError`` guard keeps next to its imports (app/__init__.py, app/_game_lifecycle.py,
 coach_integration/_coach.py, performance_tracker.py). Seven of the files are frozen (app/__init__.py 8,
 app/_game_lifecycle.py 6, main.py 4, core/moon_proxy.py 3, lcu/lcu_client.py 2, core/log_setup.py 1,
 ops/rc_supervisor.py 1; 25 rows): counted, never edited, pinned by name.
 
 The sites are counted, not rewritten, on purpose: sorting a lazy import inside a function can change which import runs
-first (a cycle-breaking or side-effecting order is deliberate in this tree), 7 of the files are frozen, and a 188-file
+first (a cycle-breaking or side-effecting order is deliberate in this tree), 7 of the files are frozen, and a 186-file
 reorder collides with every other lane. A NEW finding is a new unsorted block: either sort it
 (``ruff check --isolated --select I001 --fix <file>``), or add a row here on purpose.
 
@@ -53,7 +53,6 @@ _CENSUS = {
     "agents/_supervisor_common.py": 1,
     "agents/_supervisor_ephemeral.py": 1,
     "agents/_supervisor_http.py": 24,
-    "agents/agent2_backend/backfill_kda.py": 1,
     "agents/agent2_backend/file_ingest.py": 1,
     "agents/agent2_backend/pipeline/__init__.py": 1,
     "agents/agent2_backend/pipeline/orchestrator.py": 1,
@@ -92,6 +91,7 @@ _CENSUS = {
     "coach_integration/_sr_prompt.py": 2,
     "coach_integration/archetype_dispatch.py": 1,
     "coaches/adaptation_hint.py": 1,
+    "coaches/adaptation_hint_cli.py": 1,
     "coaches/aram_coach.py": 4,
     "coaches/arena_coach.py": 7,
     "coaches/brawl_coach.py": 4,
@@ -116,6 +116,7 @@ _CENSUS = {
     "core/match_db.py": 1,
     "core/match_metrics.py": 1,
     "core/metrics_cache.py": 1,
+    "core/mode_capabilities.py": 1,
     "core/moon_proxy.py": 3,
     "core/precomputed_build_coach.py": 1,
     "core/resource_manager.py": 1,
@@ -133,9 +134,6 @@ _CENSUS = {
     "dashboard/builders_last_match.py": 1,
     "dashboard/routes_archetype.py": 1,
     "dashboard/routes_build_plan.py": 1,
-    "dashboard/routes_cc_blended_ehp_threat.py": 1,
-    "dashboard/routes_cc_conditional_pressure.py": 1,
-    "dashboard/routes_cc_pairing.py": 1,
     "dashboard/routes_diag.py": 3,
     "dashboard/routes_draft_score.py": 1,
     "dashboard/routes_ds_combo.py": 1,
@@ -146,7 +144,7 @@ _CENSUS = {
     "dashboard/routes_loop_status.py": 1,
     "dashboard/routes_metrics.py": 1,
     "dashboard/routes_ops_panels.py": 1,
-    "dashboard/routes_peel_priority.py": 2,
+    "dashboard/routes_peel_priority.py": 1,
     "dashboard/routes_spike_curve.py": 1,
     "dashboard/routes_state.py": 4,
     "game_reader/__init__.py": 1,
@@ -156,6 +154,7 @@ _CENSUS = {
     "lcu/lcu_rune_writer.py": 1,
     "lcu/snapshot_shape.py": 1,
     "lib/game_data/fetch.py": 1,
+    "lib/icons/downloader.py": 1,
     "main.py": 4,
     "modes/shared_vision.py": 2,
     "ops/audit/ds_latency_probe.py": 1,
@@ -164,6 +163,7 @@ _CENSUS = {
     "ops/audit/ds_perm_swarm/run_consolidate.py": 1,
     "ops/audit/ds_perm_swarm/run_harness.py": 1,
     "ops/loop/drain_waves_2_3.py": 1,
+    "ops/loop/executor.py": 1,
     "ops/rc_incident_log.py": 1,
     "ops/rc_self_monitor.py": 1,
     "ops/rc_supervisor.py": 1,
@@ -172,10 +172,9 @@ _CENSUS = {
     "performance_tracker.py": 2,
     "scripts/audit_ddragon_items.py": 2,
     "scripts/build_champion_benchmarks.py": 1,
-    "scripts/cache_ddragon_assets.py": 2,
+    "scripts/cache_ddragon_assets.py": 1,
     "scripts/data_pipeline.py": 2,
     "scripts/download_aram_icons.py": 1,
-    "scripts/patch_champion.py": 1,
     "scripts/retrofill_match_metrics.py": 2,
     "tft/assets/icon_cache.py": 1,
     "tft/engine/compare.py": 1,
@@ -222,7 +221,6 @@ _CENSUS = {
     "tools/p3_ascii_census.py": 1,
     "tools/pgr_event_report.py": 1,
     "tools/recover_match_via_match_v5.py": 1,
-    "tools/regen_ranged_marksman_builds_item213.py": 1,
     "tools/replay_chain_watch.py": 1,
     "tools/replay_roster_pull.py": 1,
     "tools/rofl_archiver.py": 1,
@@ -247,10 +245,10 @@ _FROZEN_ROWS = {
 }
 
 # Class of every top-level statement inside a finding's span.
-_STATEMENTS = {"ImportFrom": 947, "Import": 462, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2531
-_MODULE_LEVEL = 181
-_NESTED = 103
+_STATEMENTS = {"ImportFrom": 948, "Import": 451, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2533
+_MODULE_LEVEL = 178
+_NESTED = 102
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -268,9 +266,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -316,12 +312,12 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 284
-    assert len(_CENSUS) == 188
-    assert _MODULE_LEVEL + _NESTED == 284
+    assert sum(_CENSUS.values()) == 280
+    assert len(_CENSUS) == 186
+    assert _MODULE_LEVEL + _NESTED == 280
     assert max(_CENSUS.values()) == _CENSUS["agents/_supervisor_http.py"] == 24
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 47
-    assert sum(1 for rel in _CENSUS if rel.startswith("dashboard/")) == 26
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 46
+    assert sum(1 for rel in _CENSUS if rel.startswith("dashboard/")) == 23
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 

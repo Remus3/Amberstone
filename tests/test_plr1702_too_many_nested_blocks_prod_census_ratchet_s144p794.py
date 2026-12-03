@@ -2,20 +2,20 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select PLR1702`` (the rule is preview-only,
 so ``--preview`` is required) over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path),
-minus the vendored ``ops/fleet_kit`` and the agent3 suite: 61 findings at 41 distinct positions in 37 files, and the
+minus the vendored ``ops/fleet_kit`` and the agent3 suite: 62 findings at 42 distinct positions in 38 files (re-pinned at the s180 repo landing), and the
 rule had no ratchet (the PLR0911 / PLR0912 / PLR0913 / PLR0915 / PLR0917 size family was pinned in S144-P-787 to
 S144-P-793). ruff counts the ``if`` / ``for`` / ``while`` / ``try`` / ``with`` statements that enclose a leaf block
 inside a function (an ``elif`` is not a level, and the walk goes through a nested ``def`` that sits inside blocks) and
 reports the count (``> 5``, the default ``max-nested-blocks``) at the OUTERMOST block of that chain, once per leaf
-chain - so one outer block can carry several findings and 20 of the 61 repeat an earlier position. The shapes, read
+chain - so one outer block can carry several findings and 20 of the 62 repeat an earlier position. The shapes, read
 from the AST:
 
-- 54 findings are 6 deep, 4 are 7 deep and 3 are 8 deep.
+- 54 findings are 6 deep, 5 are 7 deep and 3 are 8 deep.
 - every finding position is the ``lineno`` / ``col_offset`` of a block statement that sits directly in a function (no
-  enclosing block between it and the ``def``); by root kind 29 are a ``for``, 12 a ``try``, 11 a ``with``, 6 a ``while``
+  enclosing block between it and the ``def``); by root kind 28 are a ``for``, 14 a ``try``, 11 a ``with``, 6 a ``while``
   and 3 an ``if``.
-- 49 are in module-level functions, 11 in methods and 1 in an ``async`` method; 4 are in a function named ``main``.
-- 23 are in ``tools/`` and 5 are in frozen or packaged-app modules (``ops/launcher/``, ``app/``), so a tree-wide pass
+- 50 are in module-level functions, 11 in methods and 1 in an ``async`` method; 4 are in a function named ``main``.
+- 24 are in ``tools/`` and 5 are in frozen or packaged-app modules (``ops/launcher/``, ``app/``), so a tree-wide pass
   would reach them; the sites are counted, not rewritten.
 
 The idiom is a parse loop over rows with a guard ladder inside (``for`` / ``try`` / ``if`` / ``with`` stacked), where
@@ -95,13 +95,14 @@ _CENSUS = {
     "tools/inbox_responder_runner.py": 1,
     "tools/md_guard_selector.py": 1,
     "tools/probe_101qq_hero_rank_double.py": 1,
+    "tools/regen_ranged_marksman_builds_item213.py": 1,
     "tools/replay_build_order_validate.py": 1,
     "tools/sibling_name_sweep.py": 1,
     "tools/stop_claim_gate.py": 1,
 }
 
 # reported nesting depth -> number of findings.
-_SIZES = {6: 54, 7: 4, 8: 3}
+_SIZES = {6: 54, 7: 5, 8: 3}
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _BLOCKS = (ast.If, ast.While, ast.For, ast.AsyncFor, ast.Try, ast.With, ast.AsyncWith)
@@ -209,9 +210,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 61
-    assert len(_CENSUS) == 37
-    assert sum(_SIZES.values()) == 61
+    assert sum(_CENSUS.values()) == 62
+    assert len(_CENSUS) == 38
+    assert sum(_SIZES.values()) == 62
 
 
 def test_every_finding_is_a_root_block_at_least_as_deep_as_reported():
@@ -235,13 +236,13 @@ def test_every_finding_is_a_root_block_at_least_as_deep_as_reported():
         sizes[counted] += 1
         mains += func.name == "main"
         positions.add((rel, row, col))
-    assert kinds == {"function": 49, "method": 11, "async method": 1}
-    assert roots == {"For": 29, "Try": 12, "With": 11, "While": 6, "If": 3}
+    assert kinds == {"function": 50, "method": 11, "async method": 1}
+    assert roots == {"For": 28, "Try": 14, "With": 11, "While": 6, "If": 3}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 41
+    assert len(positions) == 42
     assert mains == 4
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 5
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 23
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 24
 
 
 def test_probe_is_live():

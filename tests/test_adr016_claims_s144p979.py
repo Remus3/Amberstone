@@ -183,11 +183,11 @@ def test_the_decision_numbers_are_the_disk_guard_constants():
     from core import disk_guard as dg
 
     gb = 10**9
-    assert dg.GB == gb
-    assert dg.FLOOR_BYTES == 20 * gb
-    assert dg.FINALIZE_BUFFER_BYTES == 2 * gb
-    assert dg.START_HEADROOM_BYTES == 8 * gb
-    assert dg.CAP_BYTES == 60 * gb
+    assert gb == dg.GB
+    assert 20 * gb == dg.FLOOR_BYTES
+    assert 2 * gb == dg.FINALIZE_BUFFER_BYTES
+    assert 8 * gb == dg.START_HEADROOM_BYTES
+    assert 60 * gb == dg.CAP_BYTES
     assert dg.FALLBACK_RATE_BPS == 5.0e6
     assert dg.CHECK_INTERVAL_S == 60.0
     assert dg.start_precondition(27 * gb, 0)[0] is False

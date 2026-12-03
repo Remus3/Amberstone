@@ -128,5 +128,5 @@ def test_the_off_kit_spawner_is_the_one_claude_md_names():
     assert "`tools/inbox_responder_spawn.py`" in _status()
     assert (REPO_ROOT / "tools/inbox_responder_spawn.py").is_file()
     claude = _read("CLAUDE.md")
-    assert "Only off-kit path: the DISARMED pre-v8 responder `tools/inbox_responder_spawn.py`" in claude
+    assert "only off-kit path: the DISARMED `tools/inbox_responder_spawn.py`" in claude
     assert "spawn()" in _read("docs/FLEET_KIT_ADOPTION.md")

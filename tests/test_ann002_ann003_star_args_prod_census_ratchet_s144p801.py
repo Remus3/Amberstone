@@ -2,12 +2,12 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select ANN002,ANN003`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-126 sites (51 ANN002, 75 ANN003) in 64 files, and neither rule had a ratchet (the special / static / class method
+130 sites (53 ANN002, 77 ANN003) in 64 files (re-pinned at the s180 repo landing), and neither rule had a ratchet (the special / static / class method
 siblings ANN204 and ANN205 / ANN206 are pinned in S144-P-774 and S144-P-760). Ruff anchors a finding on the ``*`` /
 ``**`` token of the parameter. Every site is the ``*args`` or ``**kwargs`` parameter of a plain sync ``def`` with no
-annotation: 109 defs, 92 with one such parameter and 17 with both; 58 sit at module level, 36 directly in a class body,
-22 nested in another function and 10 inside a ``try`` / ``except`` fallback. The names are ``args`` (36 of the 51
-ANN002) and ``kw`` / ``_kw`` / ``kwargs`` (58 of the 75 ANN003); 34 of the 126 are underscore-private. The idiom is a
+annotation: 112 defs, 94 with one such parameter and 18 with both; 62 sit at module level, 34 directly in a class body,
+24 nested in another function and 10 inside a ``try`` / ``except`` fallback. The names are ``args`` (38 of the 53
+ANN002) and ``kw`` / ``_kw`` / ``kwargs`` (59 of the 77 ANN003); 34 of the 130 are underscore-private. The idiom is a
 pass-through shim, a logger or patch stand-in or a fallback stub where the honest type is ``Any`` (which ANN401 flags
 in its turn), and several sites sit in frozen modules (``core/log_setup.py``, ``main.py``). The sites are counted, not
 annotated.
@@ -50,8 +50,8 @@ _CENSUS = {
     ("ANN002", "core/aram_deterministic_coach.py"): 1,
     ("ANN002", "core/aram_fight_risk.py"): 1,
     ("ANN002", "core/arena_deterministic_coach.py"): 1,
+    ("ANN002", "core/game_window.py"): 2,
     ("ANN002", "core/hud_settings.py"): 1,
-    ("ANN002", "core/log_rotation.py"): 1,
     ("ANN002", "core/log_setup.py"): 1,
     ("ANN002", "core/minimap_identity.py"): 1,
     ("ANN002", "core/operator_identity.py"): 1,
@@ -79,9 +79,8 @@ _CENSUS = {
     ("ANN002", "tools/live_write_tracer.py"): 2,
     ("ANN002", "tools/moon_sync_poller.py"): 1,
     ("ANN002", "tools/replay_session.py"): 1,
-    ("ANN002", "tools/stop_claim_gate.py"): 1,
+    ("ANN002", "tools/stop_claim_gate.py"): 4,
     ("ANN002", "tools/truth_gate.py"): 1,
-    ("ANN002", "vision_server/_game_window.py"): 2,
     ("ANN002", "vision_server/_pool.py"): 6,
     ("ANN003", "agents/daemon_slayer/ehp.py"): 1,
     ("ANN003", "agents/daemon_slayer/enemy_runes.py"): 4,
@@ -91,7 +90,6 @@ _CENSUS = {
     ("ANN003", "core/aftergame_summary.py"): 3,
     ("ANN003", "core/branch_review.py"): 1,
     ("ANN003", "core/hot_reload.py"): 1,
-    ("ANN003", "core/log_rotation.py"): 1,
     ("ANN003", "core/log_setup.py"): 1,
     ("ANN003", "core/prom_metrics.py"): 4,
     ("ANN003", "core/replay_camera.py"): 1,
@@ -102,6 +100,7 @@ _CENSUS = {
     ("ANN003", "dashboard/routes_archetype.py"): 1,
     ("ANN003", "dashboard/routes_build_plan.py"): 1,
     ("ANN003", "dashboard/routes_loop_control.py"): 1,
+    ("ANN003", "dashboard/routes_spike_markers.py"): 1,
     ("ANN003", "dashboard/routes_tft.py"): 2,
     ("ANN003", "dashboard/server.py"): 1,
     ("ANN003", "main.py"): 1,
@@ -125,6 +124,7 @@ _CENSUS = {
     ("ANN003", "tools/gated_g418_jhin_lethality.py"): 1,
     ("ANN003", "tools/live_write_tracer.py"): 2,
     ("ANN003", "tools/moon_sync_poller.py"): 1,
+    ("ANN003", "tools/stop_claim_gate.py"): 2,
 }
 
 
@@ -143,9 +143,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -202,9 +200,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 126
-    assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN002") == 51
-    assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN003") == 75
+    assert sum(_CENSUS.values()) == 130
+    assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN002") == 53
+    assert sum(n for (rule, _), n in _CENSUS.items() if rule == "ANN003") == 77
     assert len({rel for _, rel in _CENSUS}) == 64
 
 
@@ -224,15 +222,15 @@ def test_every_site_is_an_unannotated_star_parameter():
         per_def[(rel, fn.lineno)] += 1
         private += arg.arg.startswith("_")
         checked += 1
-    assert checked == 126
-    assert len(per_def) == 109
-    assert Counter(per_def.values()) == {1: 92, 2: 17}, "the one-or-both star parameters split moved"
-    assert dict(where) == {"Module": 58, "ClassDef": 36, "FunctionDef": 22, "ExceptHandler": 8, "Try": 2}, (
+    assert checked == 130
+    assert len(per_def) == 112
+    assert Counter(per_def.values()) == {1: 94, 2: 18}, "the one-or-both star parameters split moved"
+    assert dict(where) == {"Module": 62, "ClassDef": 34, "FunctionDef": 24, "ExceptHandler": 8, "Try": 2}, (
         f"the def placement split moved: {dict(where)}"
     )
     assert private == 34
-    assert names[("ANN002", "args")] == 36
-    assert names[("ANN003", "kwargs")] + names[("ANN003", "kw")] + names[("ANN003", "_kw")] == 58
+    assert names[("ANN002", "args")] == 38
+    assert names[("ANN003", "kwargs")] + names[("ANN003", "kw")] + names[("ANN003", "_kw")] == 59
 
 
 def test_probe_is_live():

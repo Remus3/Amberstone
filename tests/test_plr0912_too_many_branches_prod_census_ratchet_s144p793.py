@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select PLR0912`` over every tracked ``.py`` that
 is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-412 findings in 285 files, and the rule had no ratchet (its siblings PLR0911 returns, PLR0915 statements and
+435 findings in 294 files (re-pinned at the s180 repo landing), and the rule had no ratchet (its siblings PLR0911 returns, PLR0915 statements and
 PLR0913 / PLR0917 parameters were pinned in S144-P-790, S144-P-792, S144-P-788 and S144-P-787). Every finding is a
 ``def`` whose body ruff counts at more than 12 branches (the default ``max-branches``). The shapes, read from the AST:
 
@@ -12,12 +12,12 @@ PLR0913 / PLR0917 parameters were pinned in S144-P-790, S144-P-792, S144-P-788 a
   non-empty ``else`` / ``finally`` (the ``try`` itself adds none), ``with`` adds none, and a nested ``def`` /
   ``class`` is not entered. No flagged function holds a ``match`` or a ``try`` / ``except*``, so ``branches`` counts a
   ``match`` as 1 per case on an assumption no site exercises (a trailing wildcard case may differ in ruff).
-- 359 are module-level functions, 51 are methods of a class and 2 are ``async`` methods; no module-level
+- 380 are module-level functions, 53 are methods of a class and 2 are ``async`` methods; no module-level
   ``async def`` is flagged.
-- 13 to 151 branches; 140 sites sit at 13 or 14, six hold 50 or more (the largest is the ``execute_command``
-  dispatcher in ``tools/lcu_agent.py`` at 151, then the Daemon Slayer ``compute_dps`` at 103 and
+- 13 to 152 branches; 146 sites sit at 13 or 14, six hold 50 or more (the largest is the ``execute_command``
+  dispatcher in ``tools/lcu_agent.py`` at 152, then the Daemon Slayer ``compute_dps`` at 103 and
   ``compute_burst_damage`` at 78).
-- 48 of the 412 are a function named ``main``.
+- 51 of the 435 are a function named ``main``.
 - 18 findings are in frozen or packaged-app modules (``ops/launcher/``, ``ops/rc_dev_runtime.py``,
   ``ops/rc_supervisor.py``, ``main.py``, ``core/log_setup.py`` and the frozen ``app/`` modules), so a tree-wide pass
   would reach them; the sites are counted, not rewritten.
@@ -70,7 +70,6 @@ _CENSUS = {
     "agents/agent4_coach_mentor/analyzer.py": 1,
     "agents/agent4_coach_mentor/cold_streak_detector.py": 1,
     "agents/agent4_coach_mentor/ui_applier.py": 1,
-    "agents/daemon_slayer/_champion_ally_reach.py": 1,
     "agents/daemon_slayer/_passive_mitigation_overrides.py": 1,
     "agents/daemon_slayer/_rank_mage.py": 1,
     "agents/daemon_slayer/_rune_flat_mitigation.py": 1,
@@ -106,6 +105,7 @@ _CENSUS = {
     "coaches/aram_team_analyzer.py": 1,
     "coaches/arena_coach.py": 1,
     "coaches/brawl_coach.py": 1,
+    "coaches/feedback.py": 1,
     "coaches/loadout_resolver.py": 1,
     "coaches/tft_coach.py": 1,
     "composition_advisor.py": 1,
@@ -114,6 +114,7 @@ _CENSUS = {
     "core/aram_item_interaction.py": 1,
     "core/archetype_mismatch.py": 1,
     "core/archetype_picks.py": 1,
+    "core/arena_augment_playline.py": 1,
     "core/augment_recommender.py": 2,
     "core/build_order.py": 1,
     "core/build_planner/champ_kit_data.py": 1,
@@ -126,6 +127,7 @@ _CENSUS = {
     "core/decision_detector.py": 2,
     "core/defensive_picks.py": 2,
     "core/district_fusion.py": 1,
+    "core/draft_score.py": 1,
     "core/ds_calibration_agreement.py": 1,
     "core/duration_winrate.py": 1,
     "core/enemy_aware_stats.py": 2,
@@ -135,7 +137,7 @@ _CENSUS = {
     "core/item_wpa.py": 1,
     "core/live_benchmark_band.py": 1,
     "core/live_event_deriver.py": 1,
-    "core/live_item_tape.py": 1,
+    "core/live_item_tape.py": 2,
     "core/log_retention.py": 1,
     "core/metric_streamer.py": 1,
     "core/mia_reachability.py": 1,
@@ -144,7 +146,7 @@ _CENSUS = {
     "core/op_score_curve.py": 1,
     "core/opening_tendency.py": 1,
     "core/operator_push.py": 1,
-    "core/ops_panels.py": 1,
+    "core/ops_panels.py": 2,
     "core/patch_impact.py": 2,
     "core/perf_curve.py": 1,
     "core/personal_build_wr.py": 1,
@@ -158,13 +160,14 @@ _CENSUS = {
     "core/session_hygiene.py": 1,
     "core/skill_wpa.py": 1,
     "core/smoothed_rates_101qq.py": 1,
+    "core/sr_aram_worker.py": 1,
     "core/summoner_spell_wpa.py": 1,
     "core/tft_stage_gate.py": 1,
     "core/tft_worker.py": 1,
     "core/vision_routing.py": 1,
     "core/vision_server_argv.py": 1,
     "core/vision_tesseract.py": 2,
-    "core/vision_tracker.py": 2,
+    "core/vision_tracker.py": 1,
     "core/vod_retention.py": 1,
     "core/ward_producer.py": 1,
     "core/zoi_influence.py": 1,
@@ -194,7 +197,7 @@ _CENSUS = {
     "game_reader/poller.py": 1,
     "game_reader/snapshot_normalizer.py": 3,
     "item_advisor.py": 1,
-    "lcu/lcu_postgame_collector.py": 1,
+    "lcu/lcu_postgame_collector.py": 2,
     "lcu/lcu_rune_writer.py": 2,
     "lcu/snapshot_shape.py": 1,
     "lib/game_data/fetch.py": 1,
@@ -209,7 +212,7 @@ _CENSUS = {
     "ops/launcher/service_host.py": 2,
     "ops/launcher/updater.py": 5,
     "ops/loop/drain_waves_2_3.py": 1,
-    "ops/loop/inbox_tick.py": 1,
+    "ops/loop/inbox_tick.py": 2,
     "ops/loop/lane_launcher.py": 1,
     "ops/loop/loop_controller.py": 1,
     "ops/loop/queue_loop.py": 2,
@@ -226,10 +229,13 @@ _CENSUS = {
     "scripts/audit_ddragon_items.py": 1,
     "scripts/build_carry_benchmarks.py": 1,
     "scripts/data_pipeline.py": 3,
+    "scripts/discover_champion_codes.py": 1,
+    "scripts/patch_champion.py": 1,
     "scripts/repair_tft_match_rows.py": 1,
     "scripts/retrofill_match_metrics.py": 1,
     "scripts/rewind_catchup.py": 2,
     "scripts/rewind_scraper.py": 1,
+    "scripts/team_planner_sync.py": 1,
     "tft/assets/icon_cache.py": 2,
     "tft/cv/ocr_fields.py": 1,
     "tft/cv/profile.py": 1,
@@ -242,6 +248,7 @@ _CENSUS = {
     "tft/tft_state_reader.py": 1,
     "tools/aram_shadow_report.py": 1,
     "tools/ascii_escape_py.py": 1,
+    "tools/backfill_home_items_from_rewind.py": 1,
     "tools/backfill_match_ingest_misattribution.py": 1,
     "tools/bootstrap_env_check.py": 1,
     "tools/build_portable.py": 3,
@@ -253,7 +260,7 @@ _CENSUS = {
     "tools/champion_loadout_sweep_item_s8.py": 1,
     "tools/ci_impact_selector.py": 1,
     "tools/ci_watchdog.py": 1,
-    "tools/console_flash_attribute.py": 2,
+    "tools/console_flash_attribute.py": 3,
     "tools/credential_history_scan.py": 1,
     "tools/daemon_slayer_abilities_extract.py": 1,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 1,
@@ -275,10 +282,8 @@ _CENSUS = {
     "tools/ds_mobility_build.py": 1,
     "tools/ds_objdamage_build.py": 1,
     "tools/ds_patch_diff.py": 2,
-    "tools/ds_scaling_build.py": 1,
     "tools/ds_sustain_build.py": 1,
     "tools/ds_threatrange_build.py": 1,
-    "tools/ds_waveclear_build.py": 1,
     "tools/ds_wiki_staleness_check.py": 1,
     "tools/ds_zonecontrol_build.py": 1,
     "tools/gated_bench_swap_probe.py": 1,
@@ -314,6 +319,7 @@ _CENSUS = {
     "tools/inbox_responder_procs.py": 1,
     "tools/inbox_responder_runner.py": 6,
     "tools/ladder_role_scout.py": 1,
+    "tools/landing_sampler.py": 1,
     "tools/lcu_agent.py": 2,
     "tools/lcu_push_watcher.py": 1,
     "tools/md_guard_selector.py": 3,
@@ -325,7 +331,9 @@ _CENSUS = {
     "tools/precommit_gate.py": 1,
     "tools/probe_101qq_hero_rank_double.py": 1,
     "tools/progress_watch.py": 2,
+    "tools/ratchet_rules_union.py": 1,
     "tools/rc_facts.py": 4,
+    "tools/regen_arena_laning_table.py": 1,
     "tools/regen_ranged_marksman_builds_item213.py": 1,
     "tools/repair_mojibake.py": 1,
     "tools/repin_subagent_cli.py": 2,
@@ -336,7 +344,8 @@ _CENSUS = {
     "tools/run_phase2_perf.py": 1,
     "tools/shadow_archive_split.py": 1,
     "tools/sibling_name_sweep.py": 3,
-    "tools/stop_claim_gate.py": 12,
+    "tools/stop_claim_gate.py": 22,
+    "tools/strip_em_dashes.py": 1,
     "tools/strip_smart_quotes.py": 1,
     "tools/tft_cv_accuracy.py": 4,
     "tools/timeline_ingest.py": 1,
@@ -350,9 +359,9 @@ _CENSUS = {
 
 # number of branches (ruff's own count) -> number of findings.
 _SIZES = {
-    13: 78, 14: 62, 15: 48, 16: 41, 17: 32, 18: 19, 19: 22, 20: 17, 21: 11, 22: 14, 23: 6, 24: 9, 25: 6, 26: 4,
-    27: 5, 28: 5, 29: 3, 30: 4, 31: 3, 32: 1, 34: 2, 36: 2, 37: 2, 38: 3, 39: 1, 40: 2, 42: 1, 44: 1, 49: 2,
-    50: 1, 51: 1, 55: 1, 78: 1, 103: 1, 151: 1,
+    13: 80, 14: 66, 15: 53, 16: 40, 17: 35, 18: 18, 19: 24, 20: 17, 21: 11, 22: 15, 23: 9, 24: 10, 25: 6, 26: 5,
+    27: 5, 28: 5, 29: 3, 30: 5, 31: 3, 32: 2, 33: 1, 34: 2, 36: 3, 37: 2, 38: 2, 39: 1, 40: 2, 42: 1, 44: 1, 49: 2,
+    50: 1, 51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -455,9 +464,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 412
-    assert len(_CENSUS) == 285
-    assert sum(_SIZES.values()) == 412
+    assert sum(_CENSUS.values()) == 435
+    assert len(_CENSUS) == 294
+    assert sum(_SIZES.values()) == 435
 
 
 def test_every_finding_is_a_branchy_def_and_shape_split_holds():
@@ -481,11 +490,11 @@ def test_every_finding_is_a_branchy_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 359, "method": 51, "async method": 2}
+    assert kinds == {"function": 380, "method": 53, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 412
-    assert mains == 48
-    assert sum(1 for n in sizes.elements() if n < 15) == 140
+    assert len(positions) == 435
+    assert mains == 51
+    assert sum(1 for n in sizes.elements() if n < 15) == 146
     assert sum(1 for n in sizes.elements() if n >= 50) == 6
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 18
 

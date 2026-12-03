@@ -64,6 +64,7 @@ _CENSUS = {
     "core/match_metrics.py": 1,
     "core/metrics_cache.py": 1,
     "core/smoothed_rates_101qq.py": 1,
+    "core/sr_aram_worker.py": 1,
     "core/vision_routing.py": 1,
     "core/vision_tesseract.py": 1,
     "core/ward_producer.py": 1,
@@ -84,7 +85,6 @@ _CENSUS = {
     "item_advisor.py": 2,
     "lcu/lcu_rune_writer.py": 4,
     "ops/launcher/first_run.py": 1,
-    "scripts/champion_drift_alerts.py": 1,
     "tft/tft_data.py": 1,
     "tft/tft_vision_reader.py": 1,
     "tools/ds_feed_index.py": 2,
@@ -111,9 +111,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:

@@ -25,6 +25,9 @@ Three files stay in ``_BASELINE``, each for a stated reason:
 - tests/test_ascii_source_sweep.py (1): ``pytest`` import, in a file the
   true-audit lane branch changes - left to that lane.
 
+Re-pinned at the s180 repo landing: the three baseline rows above were cleaned on the lane, so
+``_BASELINE`` is empty and those three files joined ``_CLEANED``.
+
 The baseline only shrinks: a file that stops offending fails the exact match
 until its row is dropped, and any other test file with an unused import fails.
 Named blind spot, as every ruff-driven ratchet here: only what pyflakes reports.
@@ -49,15 +52,15 @@ pytestmark = pytest.mark.skipif(
 _TEST_PREFIXES = ("tests/", "agents/daemon_slayer/tests/", "agents/agent3_testing/")
 
 # rel path -> number of unused imports it may keep. Only shrinks.
-_BASELINE = {
-    "tests/phase2_smoke/test_snapshot_translation.py": 9,
-    "tests/test_ascii_source_sweep.py": 1,
-    "tests/test_inbox_responder_mutants.py": 4,
-}
+_BASELINE: dict[str, int] = {}
 
 # Cleaned in S144-P-736: each must stay clean (the exact match below also says so;
 # this names them so the failure reads as the regression it is).
 _CLEANED = (
+    # The three former baseline rows, cleaned by the lane/repo landing (s180 re-pin): each must stay clean.
+    "tests/phase2_smoke/test_snapshot_translation.py",
+    "tests/test_inbox_responder_mutants.py",
+    "tests/test_ascii_source_sweep.py",
     "tests/test_p2w2_ds_h.py",
     "tests/test_routes_patch_impact_true_audit_s144t222.py",
     "tests/test_routes_ward_heat_true_audit_s144.py",
@@ -116,7 +119,16 @@ def test_cleaned_test_file_stays_clean(found, rel):
 
 
 def test_scan_is_live(found):
-    """The scan sees the tracked test trees: a baseline file is reported (an empty walk would pass vacuously)."""
-    assert found.get("tests/phase2_smoke/test_snapshot_translation.py") == 9
+    """The scan is live: a positive control reports one F401, and every tracked name resolves (no vacuous walk)."""
+    kwargs = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+    proc = subprocess.run(
+        [sys.executable, "-m", "ruff", "check", "--select", "F401", "--isolated", "--no-cache",
+         "--output-format", "json", "--stdin-filename", "probe.py", "-"],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=300, check=False, input="import os" + chr(10), **kwargs,
+    )
+    assert [d["code"] for d in json.loads(proc.stdout)] == ["F401"]
+    assert found == {}
     for rel in list(_BASELINE) + list(_CLEANED):
         assert (REPO_ROOT / rel).is_file(), rel

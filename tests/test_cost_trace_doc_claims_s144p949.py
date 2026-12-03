@@ -127,7 +127,7 @@ def test_the_opus_id_in_the_role_tables_is_the_one_the_page_names():
     assert opus == "claude-opus-5-5"
     section = _TEXT[_TEXT.index("## Opus / advisor path"):_TEXT.index("## Reconciliation")]
     assert f"`{opus}`" in section
-    assert "`AGENT_MODELS[\"6\"]`" in section
+    assert '`AGENT_MODELS["6"]`' in section
     setup = _read("ops/phase3_setup.py")
     assert setup.count(f'"{opus}"') >= 2, "phase3_setup no longer carries the opus id for Agent-4 model_deep and Agent-6"
     assert "claude-opus-4-7" not in setup and "claude-opus-4-7" not in _read("agents/_supervisor_common.py")

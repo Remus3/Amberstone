@@ -1,14 +1,14 @@
 """S144-P-804 - ruff D107 (an undocumented public ``__init__``) is pinned as an exact production census.
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select D107`` over every tracked ``.py`` that is not
-test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 170 findings in
-121 files, and the rule had no ratchet. Ruff anchors a finding on the ``__init__`` name (column 9 on every one, after the indented ``def``).
-All 170 are a plain ``def __init__`` that is a direct member of a top-level, public class (none in a private or nested
-class, none async): 141 take arguments beyond ``self`` and 29 take none; 133 of the classes carry a class docstring that
+test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 171 findings in
+122 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Ruff anchors a finding on the ``__init__`` name (column 9 on every one, after the indented ``def``).
+All 171 are a plain ``def __init__`` that is a direct member of a top-level, public class (none in a private or nested
+class, none async): 142 take arguments beyond ``self`` and 29 take none; 134 of the classes carry a class docstring that
 already describes construction and 37 carry none. 26 sit in 20 files under ``tools/``; 13 sit in seven reserved files
 (``app/__init__.py``, ``core/game_snapshot.py``, ``core/log_setup.py``, ``core/moon_proxy.py``, ``lcu/lcu_client.py``,
 ``ops/rc_dev_runtime.py``, ``ops/rc_supervisor.py``). The sites are counted, not rewritten: a one-line "Initialise the
-object" docstring on 170 constructors adds no information, and a frozen file takes no drive-by edit.
+object" docstring on 171 constructors adds no information, and a frozen file takes no drive-by edit.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
   test, so the table never carries a dead or stale row. A NEW undocumented public ``__init__`` is a new finding:
@@ -124,6 +124,7 @@ _CENSUS = {
     "lib/icons/downloader.py": 1,
     "modes/shared_vision.py": 1,
     "modules/cache_engine.py": 1,
+    "ops/audit/p6g4_regen.py": 1,
     "ops/launcher/first_run.py": 2,
     "ops/launcher/service_host.py": 6,
     "ops/launcher/updater.py": 3,
@@ -191,9 +192,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -245,8 +244,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 170
-    assert len(_CENSUS) == 121
+    assert sum(_CENSUS.values()) == 171
+    assert len(_CENSUS) == 122
     assert max(_CENSUS.values()) == 6
     assert _CENSUS["ops/launcher/service_host.py"] == 6
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
@@ -270,9 +269,9 @@ def test_every_site_is_a_public_class_init():
         arguments["with_args" if extra else "self_only"] += 1
         class_doc["documented" if ast.get_docstring(par) else "undocumented"] += 1
         checked += 1
-    assert checked == 170
-    assert dict(arguments) == {"with_args": 141, "self_only": 29}, f"the argument split moved: {dict(arguments)}"
-    assert dict(class_doc) == {"documented": 133, "undocumented": 37}, f"the class split moved: {dict(class_doc)}"
+    assert checked == 171
+    assert dict(arguments) == {"with_args": 142, "self_only": 29}, f"the argument split moved: {dict(arguments)}"
+    assert dict(class_doc) == {"documented": 134, "undocumented": 37}, f"the class split moved: {dict(class_doc)}"
 
 
 def test_probe_is_live():

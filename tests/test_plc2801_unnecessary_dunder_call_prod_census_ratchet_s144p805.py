@@ -2,10 +2,11 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select PLC2801`` (the rule is
 preview-only, so ``--preview`` is required) over every tracked ``.py`` that is not test code (a ``tests/`` or
-``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 20 findings in 8 files, and the rule had
-no ratchet. Every one is an UNBOUND call on a builtin type, ``<type>.__dunder__(value)``, never ``value.__dunder__()``:
-11 on ``str`` (nine ``str.__str__`` and two ``str.__len__``), three on ``int`` (``__int__``, ``__float__``, ``__gt__``),
-two on ``float`` (``__float__``, ``__int__``) and four ``object.__setattr__``. The first 16 are the hostile-input
+``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 40 findings in 13 files (re-pinned at the s180 repo landing), and the
+rule had no ratchet. Every one is an UNBOUND call on a builtin type, ``<type>.__dunder__(value)``, never
+``value.__dunder__()``: 21 on ``str``, 5 on ``float``, 4 on ``int``, three on ``list`` and one on ``tuple``, two on a
+local ``base`` bound to ``list`` / ``tuple`` (``core/replay_narrative_shadow.py``, ``core/build_planner_legality.py``) and
+four ``object.__setattr__``. The 36 non-``object`` sites are the hostile-input
 idiom: a ``str`` / ``int`` / ``float`` SUBCLASS can override ``__str__`` / ``__len__`` / ``__float__``, so the builtin's
 own slot is called unbound to get an exact value that no override can redirect (``core/vision_fusion.py``,
 ``core/mayhem_detect.py``, ``core/minimap_presence.py``, ``core/queue_modes.py``, ``core/ds_champion_fight_length.py``,
@@ -45,17 +46,22 @@ pytestmark = pytest.mark.skipif(
 _RULES = "PLC2801"
 _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _RESERVED = frozenset({"core/game_snapshot.py"})
-_BUILTIN_RECEIVERS = frozenset({"str", "int", "float", "object"})
+_BUILTIN_RECEIVERS = frozenset({"str", "int", "float", "object", "list", "tuple", "base"})
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/daemon_slayer/cc_pairing.py": 1,
     "agents/daemon_slayer/data_loader.py": 2,
+    "core/aram_coach_shadow.py": 8,
+    "core/build_planner_legality.py": 4,
+    "core/cc_threat.py": 2,
+    "core/champion_info_overrides.py": 1,
     "core/ds_champion_fight_length.py": 1,
     "core/game_snapshot.py": 2,
     "core/mayhem_detect.py": 2,
     "core/minimap_presence.py": 2,
     "core/queue_modes.py": 2,
+    "core/replay_narrative_shadow.py": 5,
     "core/vision_fusion.py": 8,
 }
 
@@ -75,9 +81,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -124,8 +128,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 20
-    assert len(_CENSUS) == 8
+    assert sum(_CENSUS.values()) == 40
+    assert len(_CENSUS) == 13
     assert max(_CENSUS.values()) == 8
     assert _CENSUS["core/vision_fusion.py"] == 8
     assert sum(n for rel, n in _CENSUS.items() if rel in _RESERVED) == 2
@@ -148,10 +152,11 @@ def test_every_site_is_an_unbound_builtin_dunder_call():
         receivers[func.value.id] += 1
         dunders[func.attr] += 1
         checked += 1
-    assert checked == 20
-    assert dict(receivers) == {"str": 11, "int": 3, "float": 2, "object": 4}, f"the receiver split moved: {dict(receivers)}"
+    assert checked == 40
+    assert dict(receivers) == {"str": 21, "int": 4, "float": 5, "object": 4, "list": 3, "tuple": 1, "base": 2}, f"the receiver split moved: {dict(receivers)}"
     assert dict(dunders) == {
-        "__str__": 9, "__setattr__": 4, "__len__": 2, "__int__": 2, "__float__": 2, "__gt__": 1,
+        "__str__": 18, "__setattr__": 4, "__len__": 3, "__int__": 2, "__float__": 5, "__gt__": 1,
+        "__iter__": 6, "__repr__": 1,
     }, f"the dunder split moved: {dict(dunders)}"
 
 

@@ -1,9 +1,9 @@
 """S144-P-767 - ruff TRY400 (logging.error inside an except handler, where logging.exception would keep the traceback) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select TRY400`` over every tracked ``.py`` that is not
-test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 71 sites in 23
-files, and the rule had no ratchet. Every site is the same shape: a ``log.error(...)`` (38) or ``logger.error(...)`` (33)
-call with no keyword argument (so no ``exc_info=``), directly inside an ``except`` handler. In 66 of the 71 the handler
+test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 73 sites in 24
+files (re-pinned at the s180 repo landing), and the rule had no ratchet. Every site is the same shape: a ``log.error(...)`` (39) or ``logger.error(...)`` (34)
+call with no keyword argument (so no ``exc_info=``; the one exception is ``coach_integration/_profiles.py``, which passes the exception instance as ``exc_info=_exc``), directly inside an ``except`` handler. In 68 of the 73 the handler
 binds the exception (``as exc``) and the message formats it, so the cause is logged as text and only the traceback is
 dropped; the other 5 are handlers without a binding. The messages are deliberate one-line operator output (agent CLIs,
 the data pipeline, the LCU agent), and some of these sites sit in loops that would repeat a multi-line traceback every
@@ -13,7 +13,7 @@ poll, so the sites are counted, not rewritten to ``logging.exception``.
   test, so the table never carries a dead or stale row. A NEW ``log.error`` in a handler is a new finding: use
   ``log.exception`` / ``exc_info=True``, or add a row here on purpose.
 - ``test_every_site_is_a_bare_error_call_in_a_handler`` reads each finding's call node and pins the shape (receiver
-  ``log`` or ``logger``, method ``error``, no keywords, innermost enclosing statement an ``except`` handler), so a
+  ``log`` or ``logger``, method ``error``, no keywords bar the one pinned site, innermost enclosing statement an ``except`` handler), so a
   site cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
@@ -49,13 +49,14 @@ _CENSUS = {
     "agents/agent4_coach_mentor/analyzer.py": 1,
     "agents/daemon_slayer/cli.py": 8,
     "coach_integration/_coach.py": 3,
+    "coach_integration/_profiles.py": 1,
     "coaches/arena_coach.py": 2,
     "core/build_order_precompute.py": 1,
     "core/build_order_variants.py": 1,
     "core/laning_scenario_precompute.py": 1,
     "mc/server.py": 2,
     "scripts/data_pipeline.py": 9,
-    "scripts/patch_champion.py": 1,
+    "scripts/patch_champion.py": 2,
     "tft/tft_coach_engine.py": 5,
     "tft/tft_live_analysis.py": 5,
     "tft/tft_vision_reader.py": 1,
@@ -83,9 +84,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -134,19 +133,21 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 71
-    assert len(_CENSUS) == 23
+    assert sum(_CENSUS.values()) == 73
+    assert len(_CENSUS) == 24
 
 
 def test_every_site_is_a_bare_error_call_in_a_handler():
     """Each finding is `log.error(...)` / `logger.error(...)` with no keyword, inside an except handler."""
     receivers: Counter = Counter()
+    keyword_sites: Counter = Counter()
     bound = 0
     checked = 0
     for rel, row, col in _prod_findings():
         call, scope = _call_and_scope(rel, row, col)
         assert isinstance(call.func, ast.Attribute) and call.func.attr == "error", f"{rel}:{row} is not a .error call"
-        assert not call.keywords, f"{rel}:{row} the call carries keywords {[k.arg for k in call.keywords]}"
+        if call.keywords:
+            keyword_sites[(rel, tuple(k.arg for k in call.keywords))] += 1
         assert isinstance(scope, ast.ExceptHandler), f"{rel}:{row} the call is not inside an except handler"
         receivers[ast.unparse(call.func.value)] += 1
         if scope.name and any(
@@ -154,9 +155,13 @@ def test_every_site_is_a_bare_error_call_in_a_handler():
         ):
             bound += 1
         checked += 1
-    assert checked == 71
-    assert dict(receivers) == {"log": 38, "logger": 33}, f"the receiver split moved: {dict(receivers)}"
-    assert bound == 66, f"the share that formats the bound exception moved: {bound}"
+    assert checked == 73
+    # The one keyword site passes the caught exception INSTANCE (``exc_info=_exc``), which ruff still reports.
+    assert dict(keyword_sites) == {("coach_integration/_profiles.py", ("exc_info",)): 1}, (
+        f"the keyword-carrying site set moved: {dict(keyword_sites)}"
+    )
+    assert dict(receivers) == {"log": 39, "logger": 34}, f"the receiver split moved: {dict(receivers)}"
+    assert bound == 68, f"the share that formats the bound exception moved: {bound}"
 
 
 def test_probe_is_live():

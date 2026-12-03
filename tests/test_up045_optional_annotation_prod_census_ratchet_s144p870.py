@@ -3,18 +3,18 @@
 ``ruff.toml`` ignores UP045 ("Optional[X] -> X | None - requires py310, project targets py39") and no test named the
 rule, so a new ``Optional[...]`` annotation in production code is invisible. Measured 2026-11-13 with ``ruff
 --isolated --target-version py39 --line-length 120 --select UP045`` over every tracked ``.py`` that is not test code (a
-``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 2751 findings in 296 files,
+``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 2812 findings in 300 files (re-pinned at the s180 repo landing),
 one message ("Use `X | None` for type annotations"), every finding on one physical line (none spans rows) and anchored
 on the whole ``Optional[...]`` subscript, whose head is the name ``Optional``. The rule only fires in a module that
 carries ``from __future__ import annotations`` (under a py39 target the annotation is otherwise evaluated at runtime
 and ``X | None`` would be a TypeError), so the census is also a count of modules that could take the new spelling
-today. By directory: core 1079, tools 670, agents 328, ops 291, tft 173, dashboard 99, coaches 43, lcu 34,
-coach_integration 19, lib 7, vision_server 7, oss 1. Three rows are frozen files (core/game_snapshot.py 7,
+today. By directory: core 1136, tools 676, agents 330, ops 292, tft 173, dashboard 99, coaches 43, lcu 36,
+coach_integration 19, lib 7, oss 1. Three rows are frozen files (core/game_snapshot.py 7,
 ops/rc_dev_runtime.py 6, ops/rc_supervisor.py 31) and four are packaging-owned ops/launcher modules (202 sites):
 counted, never edited, pinned by name so a frozen or launcher file gaining or losing a row is a visible edit.
 
 The sites are counted, not rewritten, on purpose: the rule is cosmetic, ``Optional[X]`` is valid on every supported
-interpreter, and rewriting 2751 annotations across 296 files would touch frozen and packaging files for no behaviour
+interpreter, and rewriting 2812 annotations across 300 files would touch frozen and packaging files for no behaviour
 gain. A NEW finding is a new ``Optional`` annotation: write ``X | None`` (valid in an annotation under the future
 import), or add a row here on purpose.
 
@@ -55,7 +55,7 @@ _CENSUS = {
     "agents/agent4_coach_mentor/cold_streak_detector.py": 5,
     "agents/agent4_coach_mentor/insight_detector.py": 4,
     "agents/daemon_slayer/_burst_off_axis.py": 5,
-    "agents/daemon_slayer/_champion_ally_reach.py": 2,
+    "agents/daemon_slayer/_champion_ally_reach.py": 4,
     "agents/daemon_slayer/_crit_chance_overrides.py": 5,
     "agents/daemon_slayer/_crit_conversion_overrides.py": 2,
     "agents/daemon_slayer/_hsp_amp.py": 2,
@@ -108,7 +108,7 @@ _CENSUS = {
     "coaches/sr_user_builds.py": 5,
     "core/aftergame_summary.py": 4,
     "core/aram_comp_verdict.py": 8,
-    "core/aram_item_interaction.py": 14,
+    "core/aram_item_interaction.py": 15,
     "core/aram_item_interaction_context.py": 4,
     "core/archetype_mismatch.py": 5,
     "core/archetype_picks.py": 10,
@@ -122,19 +122,20 @@ _CENSUS = {
     "core/build_planner/champ_kit_data.py": 5,
     "core/build_planner/coherence.py": 5,
     "core/build_planner/fed_threat.py": 3,
-    "core/build_planner/kit_synergy.py": 11,
-    "core/build_planner/planner.py": 2,
-    "core/build_planner/relax.py": 2,
-    "core/build_planner/replan.py": 4,
-    "core/build_planner/scoring.py": 1,
+    "core/build_planner/kit_synergy.py": 14,
+    "core/build_planner/planner.py": 3,
+    "core/build_planner/relax.py": 4,
+    "core/build_planner/replan.py": 5,
+    "core/build_planner/scoring.py": 2,
+    "core/build_planner_legality.py": 2,
     "core/claude_project.py": 3,
     "core/coach_trace.py": 3,
     "core/coaching_payload.py": 8,
-    "core/coaching_timestamps.py": 1,
+    "core/coaching_timestamps.py": 2,
     "core/comp_coverage.py": 7,
     "core/config_validator.py": 2,
-    "core/cost_tracker.py": 7,
-    "core/daemon_slayer_client.py": 118,
+    "core/cost_tracker.py": 8,
+    "core/daemon_slayer_client.py": 120,
     "core/daemon_slayer_resolver.py": 11,
     "core/damage_mix.py": 3,
     "core/data_retention.py": 8,
@@ -143,19 +144,22 @@ _CENSUS = {
     "core/disk_guard.py": 12,
     "core/draft_elo_db.py": 7,
     "core/draft_meta_freshness.py": 9,
-    "core/draft_score.py": 11,
+    "core/draft_score.py": 15,
     "core/ds_calibration.py": 5,
     "core/ds_calibration_agreement.py": 4,
     "core/ds_champion_fight_length.py": 1,
-    "core/ds_onhit_ap_roster.py": 1,
+    "core/ds_onhit_ap_roster.py": 2,
+    "core/ds_patch_resolver.py": 6,
+    "core/ds_snapshot_cache.py": 1,
     "core/ds_support_route_overrides.py": 1,
     "core/duration_winrate.py": 7,
     "core/edge_watcher.py": 5,
     "core/event_callouts.py": 16,
     "core/failed_load_gate.py": 1,
     "core/feature_policy.py": 5,
-    "core/focus_board_live.py": 18,
+    "core/focus_board_live.py": 19,
     "core/game_snapshot.py": 7,
+    "core/game_window.py": 7,
     "core/heal_threat.py": 1,
     "core/highlight_reel.py": 17,
     "core/hot_reload.py": 17,
@@ -169,14 +173,14 @@ _CENSUS = {
     "core/live_benchmark_band.py": 7,
     "core/live_event_deriver.py": 14,
     "core/live_event_hub.py": 5,
-    "core/live_item_tape.py": 8,
+    "core/live_item_tape.py": 9,
     "core/live_item_tape_store.py": 4,
     "core/live_session_recorder.py": 18,
     "core/liveclient_cache.py": 4,
     "core/log_retention.py": 3,
-    "core/log_rotation.py": 2,
-    "core/macro_context.py": 6,
-    "core/macro_decision_tree.py": 2,
+    "core/log_rotation.py": 4,
+    "core/macro_context.py": 8,
+    "core/macro_decision_tree.py": 4,
     "core/macro_response.py": 6,
     "core/match_metrics.py": 14,
     "core/math_core.py": 4,
@@ -192,17 +196,17 @@ _CENSUS = {
     "core/op_score_curve.py": 9,
     "core/op_score_shape.py": 4,
     "core/opening_tendency.py": 3,
-    "core/patch_impact.py": 11,
+    "core/patch_impact.py": 15,
     "core/perf_curve.py": 8,
     "core/personal_build_wr.py": 8,
-    "core/pickban_targets.py": 7,
-    "core/player_gpi.py": 8,
+    "core/pickban_targets.py": 6,
+    "core/player_gpi.py": 11,
     "core/playstyle_labels.py": 9,
     "core/polled_json.py": 2,
     "core/port_handoff.py": 3,
     "core/precomputed_build_coach.py": 12,
     "core/precomputed_laning_coach.py": 34,
-    "core/pro_match_index.py": 1,
+    "core/pro_match_index.py": 5,
     "core/queue_modes.py": 2,
     "core/rank_tier_source.py": 4,
     "core/recycle_bin.py": 9,
@@ -211,15 +215,15 @@ _CENSUS = {
     "core/riot_api_cache.py": 10,
     "core/riot_retry.py": 1,
     "core/self_cast_log.py": 20,
-    "core/session_hygiene.py": 7,
+    "core/session_hygiene.py": 9,
     "core/snowball_elasticity.py": 7,
     "core/sr_aram_worker.py": 3,
     "core/sr_schedule.py": 6,
     "core/synergy_external_source.py": 2,
     "core/tft_stage_gate.py": 20,
     "core/tft_worker.py": 6,
-    "core/vision_routing.py": 5,
-    "core/vision_tracker.py": 8,
+    "core/vision_routing.py": 6,
+    "core/vision_tracker.py": 10,
     "core/vod_alignment.py": 7,
     "core/vod_retention.py": 24,
     "core/ward_events.py": 6,
@@ -237,9 +241,10 @@ _CENSUS = {
     "dashboard/view_router_state.py": 10,
     "lcu/lcu_pregame.py": 10,
     "lcu/lcu_rune_writer.py": 24,
+    "lcu/local_cell.py": 2,
     "lib/game_data/fetch.py": 1,
     "lib/wiki_consent.py": 6,
-    "ops/audit/item_prose_drift_check.py": 11,
+    "ops/audit/item_prose_drift_check.py": 12,
     "ops/launcher/first_run.py": 36,
     "ops/launcher/service_host.py": 55,
     "ops/launcher/update_cycle.py": 64,
@@ -275,7 +280,7 @@ _CENSUS = {
     "tools/champ_select_shadow_report.py": 2,
     "tools/champion_loadout_autogen.py": 1,
     "tools/ci_impact_selector.py": 9,
-    "tools/console_flash_attribute.py": 8,
+    "tools/console_flash_attribute.py": 10,
     "tools/console_flash_control.py": 1,
     "tools/console_flash_detector.py": 1,
     "tools/daemon_slayer_build_orders_generate.py": 1,
@@ -287,7 +292,7 @@ _CENSUS = {
     "tools/det_coach_shadow_report.py": 7,
     "tools/ds_feed_watch.py": 13,
     "tools/ds_keepalive.py": 4,
-    "tools/ds_patch_diff.py": 4,
+    "tools/ds_patch_diff.py": 5,
     "tools/ds_wiki_staleness_check.py": 21,
     "tools/gated_ds_flag_eyeball.py": 13,
     "tools/gated_g236_loadout_push.py": 1,
@@ -307,8 +312,8 @@ _CENSUS = {
     "tools/gated_g418_jhin_lethality.py": 7,
     "tools/gated_g419_cache_freeze.py": 5,
     "tools/gated_g423_base_capture.py": 7,
-    "tools/gated_g424_calib_ready.py": 7,
-    "tools/gated_g426_pgr_edge.py": 5,
+    "tools/gated_g424_calib_ready.py": 6,
+    "tools/gated_g426_pgr_edge.py": 6,
     "tools/gated_lx01_draft_check.py": 23,
     "tools/gated_lx02_payload_check.py": 4,
     "tools/gated_lx03_session_check.py": 4,
@@ -325,7 +330,7 @@ _CENSUS = {
     "tools/inbox_responder_procs.py": 6,
     "tools/inbox_responder_runner.py": 52,
     "tools/inbox_responder_spawn.py": 9,
-    "tools/landing_sampler.py": 21,
+    "tools/landing_sampler.py": 24,
     "tools/laning_verdict_information_probe.py": 1,
     "tools/live_benchmark_band_report.py": 1,
     "tools/macro_response_shadow_report.py": 2,
@@ -346,15 +351,14 @@ _CENSUS = {
     "tools/start_daemon_slayer.py": 2,
     "tools/start_ds_matchdb_mcp.py": 2,
     "tools/web_ascii_sweep.py": 3,
-    "vision_server/_game_window.py": 7,
 }
 
 # Frozen files that carry a row: counted, never edited.
 _FROZEN_ROWS = {"core/game_snapshot.py", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py"}
 
 _DIR_TOTALS = {
-    "core": 1079, "tools": 670, "agents": 328, "ops": 291, "tft": 173, "dashboard": 99, "coaches": 43,
-    "lcu": 34, "coach_integration": 19, "lib": 7, "vision_server": 7, "oss": 1,
+    "core": 1136, "tools": 676, "agents": 330, "ops": 292, "tft": 173, "dashboard": 99, "coaches": 43,
+    "lcu": 36, "coach_integration": 19, "lib": 7, "oss": 1,
 }
 
 
@@ -374,9 +378,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -414,8 +416,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 2751
-    assert len(_CENSUS) == 296
+    assert sum(_CENSUS.values()) == 2812
+    assert len(_CENSUS) == 300
     totals: Counter = Counter()
     for rel, n in _CENSUS.items():
         totals[rel.split("/")[0]] += n

@@ -2,15 +2,15 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select PLR0911`` over every tracked ``.py`` that
 is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-282 findings in 215 files, and the rule had no ratchet (its siblings PLR0913 and PLR0917, which count parameters,
+316 findings in 238 files (re-pinned at the s180 repo landing), and the rule had no ratchet (its siblings PLR0913 and PLR0917, which count parameters,
 were pinned in S144-P-788 and S144-P-787). Every finding is a ``def`` with more than six ``return`` statements (the
 default ``max-returns``). The shapes, read from the AST:
 
 - ruff counts every ``return`` in the function body, including a bare ``return`` and ``return None``, and leaves out
   the returns of a nested ``def``, ``class`` or ``lambda``. The test recomputes that count per finding and compares it
   with the number in ruff's own message, so the count cannot drift from what ruff reports.
-- 241 are module-level functions and 41 are methods; none is an ``async def``.
-- 262 have at least one value-carrying return and 20 return only bare or ``None``; the largest function has 105
+- 273 are module-level functions and 43 are methods; none is an ``async def``.
+- 296 have at least one value-carrying return and 20 return only bare or ``None``; the largest function has 107
   returns (``execute_command`` in ``tools/lcu_agent.py``, a command dispatcher).
 - 15 findings are in frozen or packaged-app modules (``ops/launcher/``, ``ops/rc_dev_runtime.py``,
   ``ops/rc_supervisor.py`` and the frozen ``app/`` modules), so a tree-wide pass would reach them; the sites are
@@ -78,18 +78,21 @@ _CENSUS = {
     "coaches/adaptation_hint_aggregates.py": 1,
     "coaches/adaptation_hint_cli.py": 1,
     "coaches/aram_team_analyzer.py": 1,
+    "coaches/feedback.py": 1,
     "coaches/rune_pages.py": 1,
     "coaches/sr_draft_profile.py": 2,
     "composition_advisor.py": 1,
     "core/anthropic_key.py": 1,
     "core/anvil_shadow.py": 1,
     "core/aram_balance_context.py": 1,
+    "core/aram_coach_shadow.py": 2,
     "core/aram_comp_verdict.py": 2,
     "core/aram_deterministic_coach.py": 1,
     "core/aram_fight_risk.py": 1,
     "core/aram_item_interaction.py": 1,
     "core/aram_tenacity_context.py": 1,
     "core/archetype_mismatch.py": 1,
+    "core/arena_coach_shadow.py": 1,
     "core/benchmarks.py": 1,
     "core/build_planner/champ_kit_data.py": 2,
     "core/carry_share.py": 1,
@@ -113,12 +116,13 @@ _CENSUS = {
     "core/lcu_ranked.py": 2,
     "core/lead_projection.py": 1,
     "core/league_settings.py": 1,
+    "core/live_item_tape.py": 1,
     "core/live_item_tape_store.py": 1,
     "core/liveclient_cache.py": 1,
     "core/macro_response.py": 1,
     "core/macro_response_shadow.py": 1,
     "core/mia_reachability.py": 1,
-    "core/minimap_districts.py": 1,
+    "core/minimap_districts.py": 2,
     "core/minimap_identity.py": 2,
     "core/mode_capabilities.py": 1,
     "core/next_buy_fallback.py": 1,
@@ -134,9 +138,11 @@ _CENSUS = {
     "core/precomputed_replay_narrative.py": 1,
     "core/prompt_sanitize.py": 1,
     "core/recycle_bin.py": 2,
+    "core/replay_narrative_shadow.py": 1,
     "core/resource_manager.py": 1,
     "core/riot_api.py": 1,
     "core/safe_coach_output.py": 1,
+    "core/session_hygiene.py": 1,
     "core/sgp_client.py": 1,
     "core/skins.py": 1,
     "core/smoothed_rates_101qq.py": 1,
@@ -158,17 +164,23 @@ _CENSUS = {
     "dashboard/_state_builder.py": 1,
     "dashboard/builders_home.py": 2,
     "dashboard/routes_archetype.py": 1,
+    "dashboard/routes_cc_blended_ehp_threat.py": 1,
+    "dashboard/routes_cc_conditional_pressure.py": 1,
+    "dashboard/routes_cc_pairing.py": 1,
     "dashboard/routes_coach_choice.py": 1,
     "dashboard/routes_damage_mix.py": 1,
     "dashboard/routes_diag.py": 1,
     "dashboard/routes_ds_combo.py": 1,
+    "dashboard/routes_ds_knobs.py": 1,
     "dashboard/routes_ds_relscore.py": 1,
     "dashboard/routes_ds_sweep.py": 1,
     "dashboard/routes_last_match.py": 1,
     "dashboard/routes_loadout.py": 1,
     "dashboard/routes_loop_control.py": 2,
     "dashboard/routes_moon_sync.py": 2,
+    "dashboard/routes_peel_priority.py": 1,
     "dashboard/routes_personal_build.py": 1,
+    "dashboard/routes_post_game_rubric.py": 1,
     "dashboard/routes_recordings.py": 2,
     "dashboard/routes_spike_curve.py": 2,
     "dashboard/routes_spike_markers.py": 1,
@@ -180,20 +192,22 @@ _CENSUS = {
     "game_reader/snapshot_normalizer.py": 1,
     "item_advisor.py": 2,
     "lcu/lcu_client.py": 2,
-    "lcu/lcu_postgame_collector.py": 1,
+    "lcu/lcu_postgame_collector.py": 2,
     "lcu/lcu_rune_writer.py": 3,
+    "lib/icons/downloader.py": 2,
     "lib/rewind_live_writer.py": 4,
     "lib/wiki_consent.py": 1,
     "mc/auth.py": 1,
     "mc/handler.py": 1,
     "modules/cache_engine.py": 1,
+    "ops/audit/ds_perm_swarm/credit_table_check.py": 1,
     "ops/launcher/first_run.py": 2,
     "ops/launcher/service_host.py": 2,
     "ops/launcher/update_cycle.py": 2,
     "ops/launcher/updater.py": 4,
     "ops/loop/drain_waves_2_3.py": 1,
     "ops/loop/executor.py": 2,
-    "ops/loop/inbox_tick.py": 1,
+    "ops/loop/inbox_tick.py": 2,
     "ops/loop/queue_loop.py": 1,
     "ops/loop/repo_review.py": 2,
     "ops/loop/slots.py": 1,
@@ -201,6 +215,9 @@ _CENSUS = {
     "ops/rc_self_monitor.py": 2,
     "ops/rc_supervisor.py": 2,
     "ops/rc_transactional_deploy.py": 1,
+    "scripts/cache_ddragon_assets.py": 1,
+    "scripts/discover_champion_codes.py": 2,
+    "scripts/fetch_tft_icons.py": 1,
     "scripts/rewind_catchup.py": 1,
     "tft/local_player.py": 1,
     "tft/tft_scouting.py": 2,
@@ -221,6 +238,8 @@ _CENSUS = {
     "tools/dev_cli.py": 1,
     "tools/ds_cond_pair_prefilter.py": 1,
     "tools/ds_matchdb_mcp_server.py": 1,
+    "tools/ds_scaling_build.py": 1,
+    "tools/ds_waveclear_build.py": 1,
     "tools/ds_wiki_staleness_check.py": 1,
     "tools/gated_bench_swap_probe.py": 1,
     "tools/gated_ds_flag_eyeball.py": 1,
@@ -237,6 +256,7 @@ _CENSUS = {
     "tools/gated_g418_jhin_lethality.py": 1,
     "tools/gated_g423_base_capture.py": 1,
     "tools/gated_g601_shell_fresh.py": 1,
+    "tools/gated_g704_st_census.py": 1,
     "tools/gated_lx06_events_check.py": 1,
     "tools/gated_rm881_duo_lobby.py": 2,
     "tools/gated_tft15_planner.py": 1,
@@ -252,11 +272,14 @@ _CENSUS = {
     "tools/lcu_push_watcher.py": 1,
     "tools/live_flip_watcher.py": 1,
     "tools/live_write_tracer.py": 1,
-    "tools/liveclient_shape_audit.py": 1,
+    "tools/liveclient_shape_audit.py": 2,
     "tools/md_guard_selector.py": 1,
     "tools/moon_sync_poller.py": 2,
     "tools/probe_101qq_hero_rank_double.py": 1,
+    "tools/ratchet_rules_union.py": 1,
     "tools/rc_facts.py": 5,
+    "tools/regen_arena_laning_table.py": 1,
+    "tools/regen_ranged_marksman_builds_item213.py": 1,
     "tools/repin_subagent_cli.py": 1,
     "tools/replay_matchup_validate.py": 2,
     "tools/replay_roster_pull.py": 1,
@@ -264,7 +287,7 @@ _CENSUS = {
     "tools/session_checklist.py": 1,
     "tools/sibling_name_sweep.py": 1,
     "tools/spec_watch.py": 1,
-    "tools/stop_claim_gate.py": 6,
+    "tools/stop_claim_gate.py": 10,
     "tools/strip_u2500.py": 1,
     "tools/tft_cv_accuracy.py": 1,
     "vision_server/__init__.py": 1,
@@ -275,8 +298,8 @@ _CENSUS = {
 
 # number of return statements (ruff's own count) -> number of findings.
 _SIZES = {
-    7: 121, 8: 57, 9: 35, 10: 20, 11: 13, 12: 7, 13: 7, 14: 2, 15: 6, 16: 6, 18: 3, 22: 1, 25: 2, 27: 1,
-    105: 1,
+    7: 135, 8: 67, 9: 42, 10: 22, 11: 14, 12: 6, 13: 8, 14: 2, 15: 6, 16: 4, 17: 1, 18: 3, 19: 1, 22: 1, 25: 2,
+    27: 1, 107: 1,
 }
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -363,9 +386,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 282
-    assert len(_CENSUS) == 215
-    assert sum(_SIZES.values()) == 282
+    assert sum(_CENSUS.values()) == 316
+    assert len(_CENSUS) == 238
+    assert sum(_SIZES.values()) == 316
 
 
 def test_every_finding_is_a_many_return_def_and_shape_split_holds():
@@ -387,10 +410,10 @@ def test_every_finding_is_a_many_return_def_and_shape_split_holds():
         sizes[len(rets)] += 1
         values["has_value_return" if any(_carries_value(r) for r in rets) else "only_bare_or_none"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 241, "method": 41}
+    assert kinds == {"function": 273, "method": 43}
     assert dict(sizes) == _SIZES
-    assert values == {"has_value_return": 262, "only_bare_or_none": 20}
-    assert len(positions) == 282
+    assert values == {"has_value_return": 296, "only_bare_or_none": 20}
+    assert len(positions) == 316
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 15
 
 

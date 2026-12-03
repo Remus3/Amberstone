@@ -73,9 +73,10 @@ def npm_manifest_dirs(paths: list[str]) -> set[str]:
     """Return the directories holding a tracked package.json that declares at least one dependency."""
     found = set()
     for p in paths:
-        if p.rsplit("/", 1)[-1] == "package.json":
-            if package_json_declares_deps(json.loads((REPO_ROOT / p).read_text(encoding="utf-8"))):
-                found.add(_dir_of(p))
+        if p.rsplit("/", 1)[-1] == "package.json" and package_json_declares_deps(
+            json.loads((REPO_ROOT / p).read_text(encoding="utf-8"))
+        ):
+            found.add(_dir_of(p))
     return found
 
 
@@ -129,7 +130,7 @@ def test_ecosystems_are_the_three_present_one_entry_each():
     assert cfg["version"] == 2
     eco = _by_ecosystem()
     assert set(eco) == _ECOSYSTEMS, f"ecosystems configured: {sorted(eco)}"
-    assert {k: len(v) for k, v in eco.items()} == {k: 1 for k in _ECOSYSTEMS}, "one updates entry per ecosystem"
+    assert {k: len(v) for k, v in eco.items()} == dict.fromkeys(_ECOSYSTEMS, 1), "one updates entry per ecosystem"
 
 
 def test_every_listed_directory_exists_and_holds_a_manifest_of_its_ecosystem():

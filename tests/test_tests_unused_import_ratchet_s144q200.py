@@ -58,13 +58,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 # rel path -> number of unused imports it may keep. Only shrinks.
-_BASELINE = {
-    "agents/daemon_slayer/tests/test_aa_empower_authored_item258.py": 1,
-    "agents/daemon_slayer/tests/test_target_vulnerability_overrides_r12.py": 1,
-    "tests/test_p2w2_ds_h.py": 2,
-    "tests/test_routes_patch_impact_true_audit_s144t222.py": 1,
-    "tests/test_routes_ward_heat_true_audit_s144.py": 1,
-}
+_BASELINE: dict[str, int] = {}
 
 
 def _in_scope(rel: str) -> bool:
@@ -138,11 +132,20 @@ def test_baseline_entries_are_tracked_in_scope_and_positive():
         assert isinstance(n, int) and n > 0, (rel, n)
 
 
-def test_the_probe_is_not_vacuous(found):
-    # _BASELINE is non-empty, so an empty result means the ruff run or the
-    # tracked-file filter broke, not that the tree is clean.
-    assert _BASELINE
-    assert found, "ruff reported no F401 in test code at all - the probe is broken"
+def test_the_probe_is_not_vacuous():
+    # _BASELINE may be empty once every file is healed, so an empty tree result proves nothing:
+    # feed the same ruff invocation one known unused import over stdin and require it to be seen.
+    kwargs = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+    proc = subprocess.run(
+        [sys.executable, "-m", "ruff", "check", "--select", "F401", "--isolated",
+         "--target-version", "py39", "--no-fix", "--no-cache", "--output-format", "json",
+         "--stdin-filename", "tests/test_probe.py", "-"],
+        cwd=REPO_ROOT, input="import os\n", capture_output=True, text=True, timeout=300, check=False, **kwargs,
+    )
+    assert proc.returncode == 1, proc.stderr[-400:]
+    assert [d["code"] for d in json.loads(proc.stdout)] == ["F401"], "the F401 probe is broken"
 
 
 def test_scope_filter_keeps_test_code_and_drops_production_and_packages():

@@ -129,8 +129,8 @@ def test_the_repo_still_has_an_lfs_rule() -> None:
 GOOD = (
     "#!/bin/sh\n# header\n"
     "command -v git-lfs >/dev/null 2>&1 || { printf >&2 \"x deleting the 'post-merge' "
-    "file in the hooks directory\"; exit 2; }\n"
-    "git lfs post-merge \"$@\"\n"
+    'file in the hooks directory"; exit 2; }\n'
+    'git lfs post-merge "$@"\n'
 )
 
 
@@ -144,7 +144,7 @@ def test_probe_accepts_the_known_good_shape() -> None:
     ("no lfs call", "post-merge", GOOD.replace('git lfs post-merge "$@"\n', ""), "last command"),
     ("wrong subcommand", "post-merge", GOOD.replace("lfs post-merge", "lfs post-commit"), "last command"),
     ("no presence check", "post-merge",
-     "#!/bin/sh\ngit lfs post-merge \"$@\"\n", "presence checks"),
+     '#!/bin/sh\ngit lfs post-merge "$@"\n', "presence checks"),
     ("check does not exit 2", "post-merge", GOOD.replace("exit 2", "exit 0"), "exit 2"),
     ("message names a sibling", "post-merge", GOOD.replace("'post-merge' file", "'post-commit' file"),
      "does not name"),

@@ -2,20 +2,20 @@
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select T201`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-2103 findings in 324 files (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+2164 findings in 328 files (re-pinned at the s180 repo landing; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-print family never runs, and no test named T201 (the logger-leak census and the print-conversion guard for
 three DS precompute CLIs look at other things). It is a stable rule (no preview flag is needed).
 
 What the sites are, so a reader does not have to re-derive them:
 
-- Ruff anchors one finding on the ``print`` name token of a call that is a whole expression statement (all 2103).
-- 2059 sit in a function body and 44 at module level; 2 are in a method and 2 in a function nested in another
-  function; none is in an ``async def``; 9 sit under an ``if __name__ == ...`` guard.
-- 259 pass ``file=`` (stderr or a handle), 45 pass ``flush=``, 62 are a bare ``print()`` blank line, none passes
-  ``end=``, ``sep=`` or a starred argument; 402 calls span more than one line.
-- By top-level directory: tools 1459, scripts 301, ops 211, docs 55, core 29, agents 24, coaches 17, tft 5 and
+- Ruff anchors one finding on the ``print`` name token of a call that is a whole expression statement (all 2164).
+- 2125 sit in a function body and 39 at module level; 2 are in a method and 2 in a function nested in another
+  function; none is in an ``async def``; 8 sit under an ``if __name__ == ...`` guard.
+- 300 pass ``file=`` (stderr or a handle), 45 pass ``flush=``, 62 are a bare ``print()`` blank line, none passes
+  ``end=``, ``sep=`` or a starred argument; 422 calls span more than one line.
+- By top-level directory: tools 1478, scripts 326, ops 225, docs 55, core 29, agents 26, coaches 18, tft 5 and
   two in one repo-root file. They are mostly the output of command-line tools, so the prints are the product, not a
-  stray debug call. The library-side rows (core, coaches, agents, tft, repo root: 77 sites in 20 files) are pinned
+  stray debug call. The library-side rows (core, coaches, agents, tft, repo root: 80 sites in 20 files) are pinned
   separately so a new print in an importable module cannot hide inside the big tools / scripts counts.
 - No frozen file and neither cross-repo byte-pinned file carries a row. The packaging-owned ``ops/launcher`` tree
   carries three files (``service_host.py`` 2, ``update_cycle.py`` 2, ``updater.py`` 1): counted only.
@@ -62,14 +62,14 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/agent1_lead/scheduler.py": 1,
-    "agents/agent2_backend/backfill_kda.py": 2,
+    "agents/agent2_backend/backfill_kda.py": 4,
     "agents/agent2_backend/db_migrate_kda.py": 2,
     "agents/agent2_backend/db_schema.py": 1,
     "agents/agent2_backend/migration_rewind.py": 2,
     "agents/agent4_coach_mentor/analyzer.py": 3,
     "agents/agent6_auditor/_audit_probes.py": 5,
     "agents/daemon_slayer/cli.py": 8,
-    "coaches/adaptation_hint_cli.py": 17,
+    "coaches/adaptation_hint_cli.py": 18,
     "core/aftergame_summary.py": 1,
     "core/config_validator.py": 9,
     "core/data_retention.py": 3,
@@ -90,18 +90,18 @@ _CENSUS = {
     "ops/audit/ds_perm_swarm/build_aram_archetype_override.py": 5,
     "ops/audit/ds_perm_swarm/build_kit_axis_item_credit.py": 5,
     "ops/audit/ds_perm_swarm/build_marksman_offclass_exempt.py": 5,
-    "ops/audit/ds_perm_swarm/build_survivability_item_credit.py": 4,
-    "ops/audit/ds_perm_swarm/build_survivability_item_credit_enchanter.py": 4,
-    "ops/audit/ds_perm_swarm/build_survivability_item_credit_tank.py": 4,
+    "ops/audit/ds_perm_swarm/build_survivability_item_credit.py": 5,
+    "ops/audit/ds_perm_swarm/build_survivability_item_credit_enchanter.py": 5,
+    "ops/audit/ds_perm_swarm/build_survivability_item_credit_tank.py": 5,
     "ops/audit/ds_perm_swarm/dsp10_pass2_verify.py": 2,
     "ops/audit/ds_perm_swarm/dsv5_lean_probe.py": 9,
     "ops/audit/ds_perm_swarm/live_flip_eyeball.py": 2,
     "ops/audit/ds_perm_swarm/rf4_verify.py": 2,
-    "ops/audit/ds_perm_swarm/run_consolidate.py": 3,
+    "ops/audit/ds_perm_swarm/run_consolidate.py": 2,
     "ops/audit/ds_perm_swarm/run_harness.py": 3,
-    "ops/audit/item_ah_drift_check.py": 14,
-    "ops/audit/item_pen_drift_check.py": 18,
-    "ops/audit/item_prose_drift_check.py": 9,
+    "ops/audit/item_ah_drift_check.py": 15,
+    "ops/audit/item_pen_drift_check.py": 19,
+    "ops/audit/item_prose_drift_check.py": 10,
     "ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py": 6,
     "ops/audit/lolmath_ds_sweep/g5_live_rank_probe.py": 4,
     "ops/audit/lolmath_ds_sweep/g5_pool_probe.py": 11,
@@ -115,19 +115,20 @@ _CENSUS = {
     "ops/audit/p3c23_token_equiv.py": 4,
     "ops/audit/p3c24_b1b_sweep.py": 3,
     "ops/audit/p3c24_token_equiv.py": 9,
-    "ops/audit/p6g4_regen.py": 3,
-    "ops/audit/p7_arena_boots_regen.py": 5,
+    "ops/audit/p6g4_regen.py": 6,
+    "ops/audit/p7_arena_boots_regen.py": 6,
     "ops/launcher/service_host.py": 2,
     "ops/launcher/update_cycle.py": 2,
     "ops/launcher/updater.py": 1,
     "ops/loop/claude_stub.py": 5,
     "ops/loop/done_sentinel.py": 1,
     "ops/loop/drain_waves_2_3.py": 7,
-    "ops/loop/inbox_tick.py": 7,
+    "ops/loop/inbox_tick.py": 9,
     "ops/loop/loop_controller.py": 1,
     "ops/loop/queue_loop.py": 1,
-    "ops/phase3_file_audit.py": 3,
-    "ops/phase3_setup.py": 4,
+    "ops/loop/scratch_root.py": 3,
+    "ops/phase3_file_audit.py": 1,
+    "ops/phase3_setup.py": 6,
     "ops/rc_transactional_deploy.py": 2,
     "scripts/audit_api_surface.py": 2,
     "scripts/audit_ddragon_items.py": 16,
@@ -136,31 +137,31 @@ _CENSUS = {
     "scripts/build_champion_benchmarks.py": 8,
     "scripts/build_spell_cast_rates.py": 5,
     "scripts/cache_ddragon_assets.py": 2,
-    "scripts/champion_drift_alerts.py": 5,
+    "scripts/champion_drift_alerts.py": 7,
     "scripts/data_pipeline.py": 2,
     "scripts/db_size_monitor.py": 10,
-    "scripts/discover_champion_codes.py": 14,
+    "scripts/discover_champion_codes.py": 23,
     "scripts/download_aram_icons.py": 15,
     "scripts/extract_champion_profiles.py": 1,
     "scripts/fetch_cdragon_pbe.py": 18,
     "scripts/fetch_cdragon_tft.py": 2,
-    "scripts/fetch_external_tft_meta.py": 9,
-    "scripts/fetch_tft_icons.py": 5,
+    "scripts/fetch_external_tft_meta.py": 10,
+    "scripts/fetch_tft_icons.py": 8,
     "scripts/install_hooks.py": 5,
     "scripts/merge_refresh_builds.py": 7,
     "scripts/postmortem_analyze.py": 6,
-    "scripts/precommit_msg_check.py": 4,
+    "scripts/precommit_msg_check.py": 5,
     "scripts/precommit_pycompile.py": 7,
-    "scripts/probe_missing_codes.py": 6,
+    "scripts/probe_missing_codes.py": 9,
     "scripts/prune_synthetic_matches.py": 19,
     "scripts/repair_match_db_column_types.py": 8,
     "scripts/repair_tft_match_rows.py": 1,
     "scripts/retrofill_match_metrics.py": 13,
     "scripts/rewind_catchup.py": 34,
-    "scripts/rewind_dedup_children.py": 8,
+    "scripts/rewind_dedup_children.py": 9,
     "scripts/rewind_scraper.py": 22,
     "scripts/rewind_timeline_backfill.py": 8,
-    "scripts/team_planner_sync.py": 11,
+    "scripts/team_planner_sync.py": 16,
     "scripts/tft_patch_delta.py": 3,
     "scripts/validate_build_data.py": 7,
     "scripts/wakeup_prune.py": 7,
@@ -173,7 +174,7 @@ _CENSUS = {
     "tools/aram_shadow_report.py": 14,
     "tools/arena_shadow_report.py": 12,
     "tools/ascii_escape_py.py": 3,
-    "tools/backfill_home_items_from_rewind.py": 3,
+    "tools/backfill_home_items_from_rewind.py": 4,
     "tools/backfill_match_ingest_misattribution.py": 1,
     "tools/backup_irreplaceable.py": 6,
     "tools/bootstrap_env_check.py": 28,
@@ -192,7 +193,7 @@ _CENSUS = {
     "tools/champion_loadout_autogen.py": 10,
     "tools/champion_loadout_cleanup_pollution_item213.py": 12,
     "tools/champion_loadout_collapse_to_paths.py": 11,
-    "tools/champion_loadout_sweep_item_s8.py": 14,
+    "tools/champion_loadout_sweep_item_s8.py": 2,
     "tools/champion_loadout_validate_meta.py": 16,
     "tools/ci_impact_selector.py": 3,
     "tools/citation_audit.py": 12,
@@ -219,7 +220,7 @@ _CENSUS = {
     "tools/ds_cond_inspect.py": 6,
     "tools/ds_cond_pair_prefilter.py": 4,
     "tools/ds_cross_eval/aggregate.py": 4,
-    "tools/ds_cross_eval/probe_champion.py": 1,
+    "tools/ds_cross_eval/probe_champion.py": 3,
     "tools/ds_cross_eval/run_all.py": 2,
     "tools/ds_execute_prefilter.py": 3,
     "tools/ds_extendedduel_build.py": 6,
@@ -244,13 +245,13 @@ _CENSUS = {
     "tools/ds_windup_offset_compare.py": 5,
     "tools/ds_zonecontrol_build.py": 6,
     "tools/freeze_witness.py": 5,
-    "tools/game_data_pipeline.py": 3,
+    "tools/game_data_pipeline.py": 5,
     "tools/gated_b29_window_parity.py": 1,
     "tools/gated_bench_swap_probe.py": 4,
     "tools/gated_ds_flag_eyeball.py": 13,
     "tools/gated_g101_cs_cards.py": 8,
     "tools/gated_g103_cc_pressure.py": 8,
-    "tools/gated_g232_layout_diff.py": 9,
+    "tools/gated_g232_layout_diff.py": 8,
     "tools/gated_g236_loadout_push.py": 4,
     "tools/gated_g237_lband_shadow.py": 5,
     "tools/gated_g238_top_pick_flip.py": 7,
@@ -279,8 +280,12 @@ _CENSUS = {
     "tools/gated_g506_debounce_lag.py": 3,
     "tools/gated_g5_focus_layout.py": 1,
     "tools/gated_g601_shell_fresh.py": 4,
+    "tools/gated_g704_st_census.py": 3,
+    "tools/gated_g714_hp_curve.py": 3,
+    "tools/gated_g715_crit_share.py": 3,
     "tools/gated_g717_arena_readback.py": 1,
-    "tools/gated_live_probe.py": 2,
+    "tools/gated_g718_carry_fold.py": 5,
+    "tools/gated_live_probe.py": 1,
     "tools/gated_lx01_draft_check.py": 5,
     "tools/gated_lx02_payload_check.py": 3,
     "tools/gated_lx03_session_check.py": 4,
@@ -320,7 +325,7 @@ _CENSUS = {
     "tools/live_benchmark_band_report.py": 2,
     "tools/live_flip_watcher.py": 5,
     "tools/live_write_tracer.py": 3,
-    "tools/liveclient_shape_audit.py": 2,
+    "tools/liveclient_shape_audit.py": 3,
     "tools/logger_leak_census.py": 1,
     "tools/macro_response_shadow_report.py": 16,
     "tools/match_monitor.py": 3,
@@ -343,11 +348,11 @@ _CENSUS = {
     "tools/precommit_gate.py": 4,
     "tools/probe_101qq_hero_rank_double.py": 7,
     "tools/progress_watch.py": 2,
-    "tools/pseudo_screen_overlay.py": 3,
+    "tools/pseudo_screen_overlay.py": 5,
+    "tools/ratchet_rules_union.py": 11,
     "tools/rc_facts.py": 4,
     "tools/recover_match_via_match_v5.py": 6,
-    "tools/regen_arena_laning_table.py": 16,
-    "tools/regen_ranged_marksman_builds_item213.py": 4,
+    "tools/regen_arena_laning_table.py": 25,
     "tools/repair_mojibake.py": 23,
     "tools/repair_spend_ledger.py": 10,
     "tools/repin_subagent_cli.py": 1,
@@ -363,7 +368,6 @@ _CENSUS = {
     "tools/rm_id_registry.py": 1,
     "tools/rofl_archiver.py": 31,
     "tools/rofl_dedupe.py": 13,
-    "tools/rofl_tracked_backfill.py": 10,
     "tools/run_packaged_smoke.py": 29,
     "tools/run_phase2_perf.py": 22,
     "tools/sanitize_agent6_reports.py": 7,
@@ -374,7 +378,7 @@ _CENSUS = {
     "tools/slice_orchestrator.py": 9,
     "tools/slot_bucket_audit.py": 4,
     "tools/spec_watch.py": 2,
-    "tools/strip_em_dashes.py": 8,
+    "tools/strip_em_dashes.py": 13,
     "tools/strip_smart_quotes.py": 18,
     "tools/strip_u2500.py": 13,
     "tools/tft_cv_accuracy.py": 11,
@@ -387,18 +391,18 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 7,
 }
 
-_TOTAL = 2103
-_FILES = 324
+_TOTAL = 2164
+_FILES = 328
 _TOP_DIRS = {
-    "tools": 1459, "scripts": 301, "ops": 211, "docs": 55, "core": 29, "agents": 24, "coaches": 17, "tft": 5,
+    "tools": 1478, "scripts": 326, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
     "<root>": 2,
 }
 _LIBRARY_DIRS = ("core", "coaches", "agents", "tft", "<root>")
-_LIBRARY_SITES = 77
+_LIBRARY_SITES = 80
 _LIBRARY_FILES = 20
 _SPLITS = {
-    "module_level": 44, "in_function": 2059, "method": 2, "nested": 2, "async": 0, "main_guard": 9,
-    "file_kw": 259, "flush_kw": 45, "end_kw": 0, "sep_kw": 0, "no_args": 62, "starred": 0, "multiline": 402,
+    "module_level": 39, "in_function": 2125, "method": 2, "nested": 2, "async": 0, "main_guard": 8,
+    "file_kw": 300, "flush_kw": 45, "end_kw": 0, "sep_kw": 0, "no_args": 62, "starred": 0, "multiline": 422,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).
@@ -408,7 +412,9 @@ _FROZEN = {
     "app/_remediation.py", "app/_state_authority.py", "app/_overlay_manager.py", "app/_game_lifecycle.py",
 }
 _BYTE_PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
-_LAUNCHER_ROWS = {"ops/launcher/service_host.py": 2, "ops/launcher/update_cycle.py": 2, "ops/launcher/updater.py": 1}
+_LAUNCHER_ROWS = {
+    "ops/launcher/service_host.py": 2, "ops/launcher/update_cycle.py": 2, "ops/launcher/updater.py": 1,
+}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -426,9 +432,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -450,7 +454,7 @@ def _prod_diagnostics() -> list[tuple[str, dict]]:
 
 
 def _top_dir(rel: str) -> str:
-    return rel.split("/")[0] if "/" in rel else "<root>"
+    return rel.split("/", maxsplit=1)[0] if "/" in rel else "<root>"
 
 
 def _ancestors(node: ast.AST):

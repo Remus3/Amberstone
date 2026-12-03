@@ -2,15 +2,15 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select ANN201`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-451 findings in 129 files (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+466 findings in 133 files (re-pinned at the s180 repo landing; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-annotations family never runs for this rule; its siblings ANN002 / ANN003 (S144-P-801), ANN204 (S144-P-774) and
 ANN205 / ANN206 (S144-P-760) each have a census, ANN201 had none. It is a stable rule (no preview flag is needed).
 
 What the sites are, so a reader does not have to re-derive them:
 
 - Ruff anchors one finding on the NAME token of a ``def`` (or ``async def``) that has no ``->`` annotation, on the
-  ``def`` line. 449 are plain ``def`` and 2 are ``async def``; 398 are module-level functions and 53 are methods.
-- 398 contain a ``return <value>`` of their own and 53 never return a value; 10 hold a ``yield`` in their own body (9 of
+  ``def`` line. 464 are plain ``def`` and 2 are ``async def``; 413 are module-level functions and 53 are methods.
+- 413 contain a ``return <value>`` of their own and 53 never return a value; 10 hold a ``yield`` in their own body (9 of
   them are in the 53, a generator and not a missing ``-> None``; 1 also returns a value); 7 are decorated.
 - Three FROZEN files carry rows (``lcu/lcu_client.py`` 11, ``app/__init__.py`` 2, ``main.py`` 1): counted, never
   edited, pinned by name. Two cross-repo byte-pinned files carry one row each (``ops/loop/slots.py``,
@@ -19,7 +19,7 @@ What the sites are, so a reader does not have to re-derive them:
   and ``tools/truth_gate.py`` (14) carry the most.
 
 The sites are counted, not annotated, on purpose: a return annotation is a signature change that has to be exactly
-right at each of 451 functions (many return a dict shaped by a data file), the repo does not run a type checker over
+right at each of 466 functions (many return a dict shaped by a data file), the repo does not run a type checker over
 production code, and a wrong annotation is worse than none. A NEW finding is a new unannotated public function:
 annotate it, or add a row here on purpose.
 
@@ -68,6 +68,7 @@ _CENSUS = {
     "core/corpus_hygiene.py": 1,
     "core/district_fusion.py": 1,
     "core/game_host.py": 1,
+    "core/game_window.py": 1,
     "core/lcu_pool.py": 1,
     "core/local_hosts.py": 1,
     "core/match_db.py": 1,
@@ -125,12 +126,15 @@ _CENSUS = {
     "ops/loop/done_sentinel.py": 2,
     "ops/loop/executor.py": 3,
     "ops/loop/fleet_route.py": 2,
+    "ops/loop/lane_backoff.py": 1,
+    "ops/loop/lane_model_log.py": 4,
     "ops/loop/lane_progress.py": 3,
     "ops/loop/lane_run_ledger.py": 2,
     "ops/loop/loop_controller.py": 43,
     "ops/loop/proc_tree.py": 1,
     "ops/loop/queue_loop.py": 1,
     "ops/loop/slots.py": 1,
+    "ops/loop/usage_cause.py": 7,
     "ops/loop/winmutex.py": 1,
     "ops/migrate/e_move_helpers.py": 6,
     "performance_tracker.py": 13,
@@ -144,7 +148,7 @@ _CENSUS = {
     "scripts/retrofill_match_metrics.py": 2,
     "scripts/rewind_catchup.py": 1,
     "scripts/rewind_scraper.py": 2,
-    "scripts/team_planner_sync.py": 3,
+    "scripts/team_planner_sync.py": 5,
     "tft/assets/icon_cache.py": 6,
     "tft/cv/ocr_fields.py": 6,
     "tft/engine/comps.py": 1,
@@ -188,10 +192,10 @@ _CENSUS = {
     "tools/vision_atlas_validate.py": 4,
 }
 
-# Exact shape splits over the 451 sites.
+# Exact shape splits over the 466 sites.
 _ASYNC = 2
 _METHODS = 53
-_RETURNS_VALUE = 398
+_RETURNS_VALUE = 413
 _GENERATORS = 10
 _DECORATED = 7
 
@@ -220,9 +224,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -271,8 +273,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 451
-    assert len(_CENSUS) == 129
+    assert sum(_CENSUS.values()) == 466
+    assert len(_CENSUS) == 133
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -317,7 +319,7 @@ def test_every_site_is_the_pinned_def_shape():
         own = list(_own_nodes(fn))
         n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
         n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 451
+    assert total == 466
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_returns == _RETURNS_VALUE
@@ -337,7 +339,7 @@ def test_the_ann201_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 451
+    assert len(found) == 466
 
 
 def test_probe_flags_the_unannotated_public_def_but_not_the_near_misses():

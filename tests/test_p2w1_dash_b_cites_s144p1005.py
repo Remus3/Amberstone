@@ -111,10 +111,10 @@ def _calls_name(node, name: str) -> bool:
 
 
 def _imports_inside(node, module: str) -> bool:
-    for n in ast.walk(node):
-        if isinstance(n, ast.Import) and any(a.name == module for a in n.names):
-            return True
-    return False
+    return any(
+        isinstance(n, ast.Import) and any(a.name == module for a in n.names)
+        for n in ast.walk(node)
+    )
 
 
 def test_target_carries_no_position_cite():

@@ -4,16 +4,16 @@
 inheritance and no entry in ``logging.Logger.manager.loggerDict``, so ``logging.getLogger("x")`` elsewhere
 never returns it and a handler or level configured on the logging tree never reaches it. In production code that
 is almost always a bug (a coach or poller whose records silently skip the daily log handler). Measured
-2026-11-11 with ``ruff check --isolated`` over the tracked tree: ZERO production findings, nine test findings.
+2026-11-11 with ``ruff check --isolated`` over the tracked tree: ZERO production findings, nine test findings (ten after the s180 repo landing re-pin).
 Nothing pinned either number, so a new production module could copy the test spelling.
 
 Production: held at zero, no baseline row.
 
-Test code: the nine sites are deliberate. Each builds an UNREGISTERED logger so that a test can attach a
+Test code: the ten sites are deliberate. Each builds an UNREGISTERED logger so that a test can attach a
 capture handler without changing global logging state; ``logging.getLogger`` would register the name and the
 NOW-7 logger-leak gate (``tests/_logger_leak_report.py``, armed in ``tests/conftest.py``) would fail the test for
 leaving logging state changed. So the rule's advice (use ``getLogger``) is wrong for them and they are pinned
-per file instead of rewritten: a tenth site, or a removed one, fails until its row changes.
+per file instead of rewritten: an eleventh site, or a removed one, fails until its row changes.
 
 Scope: every tracked ``.py`` except the vendored ``ops/fleet_kit`` (byte-pinned by its MANIFEST). Test code is
 ``tests/`` and any ``*/tests/`` directory, ``test_*.py`` and ``conftest.py``. The run uses NO config
@@ -49,6 +49,7 @@ _TEST_CENSUS = {
     "tests/test_supervisor_web_bind_rm761.py": 1,
     "tests/test_ws_server_port_in_use_rm756.py": 3,
     "tests/test_ws_server_true_audit.py": 1,
+    "tests/test_ws_server_true_audit_s144t1470.py": 1,
 }
 
 

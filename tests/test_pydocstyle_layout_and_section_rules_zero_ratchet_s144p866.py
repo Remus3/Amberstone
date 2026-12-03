@@ -55,7 +55,7 @@ _BAD = {
     "D409": 'def f():\n    """Return one.\n\n    Returns\n    ---\n    int\n        one.\n    """\n    return 1\n',
     "D410": (
         'def f():\n    """Return one.\n\n    Returns\n    -------\n    int\n        one.\n'
-        "    Raises\n    ------\n    ValueError\n        no.\n    \"\"\"\n    return 1\n"
+        '    Raises\n    ------\n    ValueError\n        no.\n    """\n    return 1\n'
     ),
     "D411": 'def f():\n    """Return one.\n    Returns\n    -------\n    int\n        one.\n    """\n    return 1\n',
     "D412": (
@@ -68,7 +68,7 @@ _BAD = {
         '    Args\n    ----\n    """\n    return 1\n'
     ),
     "D418": (
-        "from typing import overload\n\n\n@overload\ndef f(a: int) -> int:\n    \"\"\"Return a.\"\"\"\n\n\n"
+        'from typing import overload\n\n\n@overload\ndef f(a: int) -> int:\n    """Return a."""\n\n\n'
         "@overload\ndef f(a: str) -> str: ...\n\n\ndef f(a):\n    return a\n"
     ),
 }

@@ -22,6 +22,8 @@ handler can see an exception raised by the returned expression, so the sites are
   pins the shape and the three splits above, so a site cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 198 findings in 136 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -59,13 +61,11 @@ _CENSUS = {
     "coach_integration/_coach.py": 1,
     "coaches/_base_coach.py": 1,
     "coaches/aram_coach.py": 1,
-    "coaches/experimental_builder.py": 2,
-    "coaches/feedback.py": 1,
+    "coaches/experimental_builder.py": 1,
     "coaches/loadout_resolver.py": 1,
     "coaches/voice_coach.py": 2,
     "core/aftergame_summary.py": 1,
     "core/anvil_shadow.py": 1,
-    "core/aram_coach_shadow.py": 1,
     "core/aram_deterministic_coach.py": 1,
     "core/aram_fight_risk.py": 1,
     "core/aram_item_interaction_context.py": 1,
@@ -90,7 +90,6 @@ _CENSUS = {
     "core/macro_decision_tree.py": 1,
     "core/macro_response.py": 1,
     "core/macro_response_shadow.py": 1,
-    "core/match_db.py": 1,
     "core/minimap_blob_detect.py": 1,
     "core/minimap_districts.py": 3,
     "core/minimap_identity.py": 2,
@@ -104,6 +103,7 @@ _CENSUS = {
     "core/obs_publisher.py": 3,
     "core/opening_tendency.py": 1,
     "core/operator_push.py": 1,
+    "core/patch_impact.py": 1,
     "core/polled_json.py": 1,
     "core/port_handoff.py": 1,
     "core/precomputed_build_coach.py": 1,
@@ -111,6 +111,7 @@ _CENSUS = {
     "core/replay_history.py": 1,
     "core/replay_narrative_shadow.py": 1,
     "core/screen_grab.py": 1,
+    "core/session_hygiene.py": 1,
     "core/smoothed_rates_101qq.py": 1,
     "core/sr_aram_worker.py": 1,
     "core/tft_worker.py": 2,
@@ -118,6 +119,7 @@ _CENSUS = {
     "core/vision_fusion.py": 1,
     "core/vision_profiles.py": 2,
     "core/vision_region_atlas.py": 1,
+    "core/vision_routing.py": 1,
     "core/vision_template_match.py": 3,
     "core/vision_tesseract.py": 1,
     "core/ward_producer.py": 1,
@@ -131,6 +133,7 @@ _CENSUS = {
     "dashboard/routes_build_plan.py": 1,
     "dashboard/routes_draft_score.py": 2,
     "dashboard/routes_moon_sync.py": 1,
+    "dashboard/routes_peel_priority.py": 1,
     "dashboard/routes_state.py": 1,
     "dashboard/routes_static.py": 1,
     "game_reader/snapshot_normalizer.py": 5,
@@ -144,7 +147,7 @@ _CENSUS = {
     "ops/launcher/updater.py": 1,
     "ops/loop/adjudicator.py": 1,
     "ops/loop/executor.py": 1,
-    "ops/loop/fleet_route.py": 1,
+    "ops/loop/fleet_route.py": 2,
     "ops/loop/interrupt.py": 1,
     "ops/loop/loop_controller.py": 1,
     "ops/loop/slots.py": 2,
@@ -155,7 +158,6 @@ _CENSUS = {
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
     "scripts/audit_ddragon_items.py": 1,
     "scripts/build_spell_cast_rates.py": 1,
-    "scripts/cache_ddragon_assets.py": 1,
     "scripts/data_pipeline.py": 1,
     "tft/rounds/store.py": 1,
     "tft/tft_final_board.py": 1,
@@ -202,9 +204,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -276,7 +276,7 @@ def test_every_site_is_the_last_return_of_a_try_body_and_shape_split_holds():
         finally_[has_finally] += 1
         handlers[n_handlers] += 1
     assert valued == {True: 185, False: 13}
-    assert finally_ == {False: 193, True: 5}
+    assert finally_ == {False: 192, True: 6}
     assert handlers == {1: 180, 2: 17, 3: 1}
 
 

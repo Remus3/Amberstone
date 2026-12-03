@@ -2,15 +2,15 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select FURB113`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-147 findings in 62 files, and no test named the rule. The rule is preview-only: the stable rule set reports nothing, so
+149 findings in 63 files (re-pinned at the s180 repo landing), and no test named the rule. The rule is preview-only: the stable rule set reports nothing, so
 this is the only place the sites are watched. Ruff anchors a finding on the whole run: it starts at the first statement and
 ends at the last statement of two or more consecutive expression statements that each call ``<name>.append(<one arg>)`` on
-the SAME bare name in one statement list. Every site is exactly that shape: runs of 2 (70), 3 (31), 4 (14), 5 (19), 6 (1),
-7 (8), 10 (1), 11 (2) and 20 (1) appends; the target is a plain ``Name`` in all 147, and no appended expression reads the
+the SAME bare name in one statement list. Every site is exactly that shape: runs of 2 (72), 3 (31), 4 (14), 5 (19), 6 (1),
+7 (8), 10 (1), 11 (2) and 20 (1) appends; the target is a plain ``Name`` in all 149, and no appended expression reads the
 target list itself (measured, so the order-of-evaluation difference between ``append`` x N and one ``extend`` is not
 exercised at any current site).
 
-The sites are counted, not rewritten, on purpose: the rewrite gains no behaviour and touches 62 files, 11 of them Daemon
+The sites are counted, not rewritten, on purpose: the rewrite gains no behaviour and touches 63 files, 11 of them Daemon
 Slayer engine modules where any edit is Tier-2 work. ``extend((a, b))`` also builds every element BEFORE the first one is
 added, so an element expression that raises leaves the list empty instead of part-filled, and a one-per-line run reads
 better beside the comments that often sit between the appends. A NEW finding is a run to keep (add a row here on purpose)
@@ -61,7 +61,6 @@ _CENSUS = {
     "agents/daemon_slayer/rank.py": 1,
     "core/data_retention.py": 5,
     "core/player_gpi.py": 2,
-    "core/prom_metrics.py": 1,
     "core/vod_retention.py": 2,
     "dashboard/routes_ds_profile.py": 1,
     "docs/_overlap/tally_overlap.py": 5,
@@ -71,6 +70,7 @@ _CENSUS = {
     "ops/audit/ds_perm_swarm/run_consolidate.py": 2,
     "ops/audit/ds_perm_swarm/run_harness.py": 1,
     "ops/audit/p0_inventory.py": 3,
+    "ops/audit/p6g4_regen.py": 1,
     "ops/loop/drain_waves_2_3.py": 1,
     "scripts/audit_api_surface.py": 2,
     "tools/build_order_coverage.py": 1,
@@ -84,6 +84,7 @@ _CENSUS = {
     "tools/gated_g312_aram_debounce_lag.py": 1,
     "tools/gated_g506_debounce_lag.py": 1,
     "tools/gated_g5_focus_layout.py": 1,
+    "tools/gated_g704_st_census.py": 1,
     "tools/gated_g717_arena_readback.py": 1,
     "tools/gated_live_probe.py": 3,
     "tools/gated_lx01_draft_check.py": 2,
@@ -106,7 +107,7 @@ _CENSUS = {
     "tools/run_phase2_perf.py": 3,
     "tools/sibling_name_sweep.py": 5,
     "tools/sibling_sweep_ci.py": 3,
-    "tools/stop_claim_gate.py": 1,
+    "tools/stop_claim_gate.py": 2,
     "tools/tft_cv_accuracy.py": 1,
     "tools/vision_atlas_validate.py": 7,
     "tools/web_ascii_sweep.py": 4,
@@ -127,7 +128,6 @@ _RUNS = {
     "agents/daemon_slayer/rank.py": {5: 1},
     "core/data_retention.py": {2: 3, 3: 1, 4: 1},
     "core/player_gpi.py": {2: 2},
-    "core/prom_metrics.py": {2: 1},
     "core/vod_retention.py": {2: 1, 3: 1},
     "dashboard/routes_ds_profile.py": {2: 1},
     "docs/_overlap/tally_overlap.py": {2: 4, 3: 1},
@@ -137,6 +137,7 @@ _RUNS = {
     "ops/audit/ds_perm_swarm/run_consolidate.py": {2: 1, 3: 1},
     "ops/audit/ds_perm_swarm/run_harness.py": {5: 1},
     "ops/audit/p0_inventory.py": {5: 2, 10: 1},
+    "ops/audit/p6g4_regen.py": {2: 1},
     "ops/loop/drain_waves_2_3.py": {2: 1},
     "scripts/audit_api_surface.py": {4: 2},
     "tools/build_order_coverage.py": {2: 1},
@@ -150,6 +151,7 @@ _RUNS = {
     "tools/gated_g312_aram_debounce_lag.py": {3: 1},
     "tools/gated_g506_debounce_lag.py": {3: 1},
     "tools/gated_g5_focus_layout.py": {4: 1},
+    "tools/gated_g704_st_census.py": {2: 1},
     "tools/gated_g717_arena_readback.py": {2: 1},
     "tools/gated_live_probe.py": {3: 2, 5: 1},
     "tools/gated_lx01_draft_check.py": {2: 1, 3: 1},
@@ -172,7 +174,7 @@ _RUNS = {
     "tools/run_phase2_perf.py": {3: 2, 5: 1},
     "tools/sibling_name_sweep.py": {2: 3, 7: 1, 20: 1},
     "tools/sibling_sweep_ci.py": {2: 3},
-    "tools/stop_claim_gate.py": {2: 1},
+    "tools/stop_claim_gate.py": {2: 2},
     "tools/tft_cv_accuracy.py": {2: 1},
     "tools/vision_atlas_validate.py": {2: 1, 3: 1, 4: 2, 5: 1, 7: 1, 11: 1},
     "tools/web_ascii_sweep.py": {2: 4},
@@ -194,9 +196,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -277,15 +277,15 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 147
-    assert len(_CENSUS) == 62
+    assert sum(_CENSUS.values()) == 149
+    assert len(_CENSUS) == 63
     assert set(_RUNS) == set(_CENSUS)
     assert all(sum(runs.values()) == _CENSUS[rel] for rel, runs in _RUNS.items())
     lengths: Counter = Counter()
     for runs in _RUNS.values():
         for length, n in runs.items():
             lengths[length] += n
-    assert dict(sorted(lengths.items())) == {2: 70, 3: 31, 4: 14, 5: 19, 6: 1, 7: 8, 10: 1, 11: 2, 20: 1}
+    assert dict(sorted(lengths.items())) == {2: 72, 3: 31, 4: 14, 5: 19, 6: 1, 7: 8, 10: 1, 11: 2, 20: 1}
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
                 "ops/rc_dev_runtime.py", "ops/rc_supervisor.py")
     assert not [rel for rel in _CENSUS if rel in reserved or rel.startswith("app/")], "a frozen file carries a row"
@@ -300,7 +300,7 @@ def test_every_site_is_a_run_of_appends():
         length = _run_length((REPO_ROOT / rel).read_text(encoding="utf-8"), start, end)
         runs.setdefault(rel, Counter())[length] += 1
         checked += 1
-    assert checked == 147
+    assert checked == 149
     assert {rel: dict(sorted(c.items())) for rel, c in runs.items()} == _RUNS
 
 

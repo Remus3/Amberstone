@@ -1,13 +1,13 @@
 """S144-P-762 - ruff S603 and S607 (subprocess calls) are pinned as exact production censuses, S607 by executable vocabulary.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select S603,S607`` over every tracked ``.py`` that
-is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 104
-S603 sites and 73 S607 sites in 115 (rule, file) rows. S602 / S604 / S605 / S606 are already held at zero
+is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 105
+S603 sites and 73 S607 sites in 116 (rule, file) rows (re-pinned at the s180 repo landing). S602 / S604 / S605 / S606 are already held at zero
 (S602 by ``test_unsafe_call_census_s144p316.py``, S604 / S606 by the bug-class bundles, S605 by
 ``test_arg003_s605_d402_zero_ratchet_s144p639.py``); S603 and S607 had no ratchet.
 
 - S603 (``subprocess`` call, "check for untrusted input"): ruff reports it on a call whose argv is not an all-literal
-  list (a variable, an f-string or a spliced element), so the 104 sites are calls that build part of their argv at run
+  list (a variable, an f-string or a spliced element), so the 105 sites are calls that build part of their argv at run
   time. The test reads each site's own call node and fails on ``shell=`` anything but a literal ``False`` (one site,
   ``tools/dev_cli.py``, states it; S602 is held at zero elsewhere). The rule's advice (validate the input) is a
   per-site review, not a rewrite, so the sites are counted, not changed; a new one is a new finding.
@@ -140,6 +140,7 @@ _CENSUS = {
     ("S603", "tools/perseus_recall.py"): 1,
     ("S603", "tools/perseus_sync.py"): 2,
     ("S603", "tools/precommit_gate.py"): 3,
+    ("S603", "tools/ratchet_rules_union.py"): 1,
     ("S603", "tools/rc_facts.py"): 3,
     ("S607", "tools/rc_facts.py"): 3,
     ("S607", "tools/repair_mojibake.py"): 1,
@@ -159,7 +160,7 @@ _CENSUS = {
     ("S607", "tools/timeline_ingest.py"): 1,
     ("S603", "tools/truth_gate.py"): 3,
     ("S607", "tools/truth_gate.py"): 3,
-    ("S603", "tools/upstream_drift_check.py"): 1,}
+    ("S603", "tools/upstream_drift_check.py"): 1}
 
 _S607_VOCABULARY = {
     "git": 48,
@@ -190,9 +191,7 @@ def _ruff(args: list[str], select: str, stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -236,8 +235,8 @@ def test_census_totals():
     per_rule = Counter()
     for (code, _), n in _CENSUS.items():
         per_rule[code] += n
-    assert dict(per_rule) == {"S603": 104, "S607": 73}
-    assert len(_CENSUS) == 115
+    assert dict(per_rule) == {"S603": 105, "S607": 73}
+    assert len(_CENSUS) == 116
 
 
 def test_s603_sites_never_ask_for_a_shell():
@@ -256,7 +255,7 @@ def test_s603_sites_never_ask_for_a_shell():
                         f"{rel}:{row} passes shell= other than a literal False"
                     )
         checked += 1
-    assert checked == 104
+    assert checked == 105
 
 
 def test_s607_executable_vocabulary_is_closed():

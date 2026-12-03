@@ -14,7 +14,8 @@ mathematical ``T`` / ``L`` argument names and ``tools/hotkey_listener.py`` the W
   ``locals_``.
 - A002 x5 (``input``): fake ``Popen.communicate(self, input=None, timeout=None)`` stand-ins. The name mirrors the real
   signature (a caller may pass ``input=`` by keyword), so renaming would make the fake diverge from what it stands
-  in for. Those five sites are COUNTED, not rewritten, in ``_A002_CENSUS`` (the S144-P-745 LOG001 precedent); a sixth
+  in for. Those five sites (plus one ``format`` argument of a PIL ``Image.save`` stand-in in
+  ``test_pseudo_screen_overlay_s144t440``, added at the s180 repo landing) are COUNTED, not rewritten, in ``_A002_CENSUS`` (the S144-P-745 LOG001 precedent); a sixth
   one anywhere fails the census, and so does one fewer until the census is moved down.
 
 Scope: tracked ``.py`` files under ``tests/`` or any ``*/tests/`` directory, minus the vendored ``ops/fleet_kit``,
@@ -48,6 +49,13 @@ _A002_CENSUS = {
     "tests/test_headless_route_spawn_paths.py": 1,
     "tests/test_kit_v10_spawn_routes.py": 1,
     "tests/test_loop_executor.py": 2,
+    "tests/test_pseudo_screen_overlay_s144t440.py": 1,
+}
+
+# The one census file whose A002 site is not a communicate fake: a stand-in for ``PIL.Image.Image.save`` whose
+# ``format`` parameter mirrors the real signature (re-pinned at the s180 repo landing).
+_A002_OTHER_MIRRORS = {
+    "tests/test_pseudo_screen_overlay_s144t440.py": "def torn_save(self, fp, format=None, **kw):",
 }
 
 
@@ -103,8 +111,9 @@ def test_census_files_are_tracked_and_define_a_communicate_fake():
     for rel in _A002_CENSUS:
         assert rel in held, rel
         src = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        assert "def communicate(self, input=None, timeout=None):" in src, rel
-    assert sum(_A002_CENSUS.values()) == 5
+        needle = _A002_OTHER_MIRRORS.get(rel, "def communicate(self, input=None, timeout=None):")
+        assert needle in src, rel
+    assert sum(_A002_CENSUS.values()) == 6
 
 
 def test_probe_is_live():

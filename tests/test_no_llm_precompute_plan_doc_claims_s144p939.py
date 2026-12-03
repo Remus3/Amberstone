@@ -132,7 +132,7 @@ def test_every_backticked_repo_path_the_status_section_names_resolves():
     for tok in tokens:
         if tok in _NOT_PATHS or not ("/" in tok or tok.endswith((".py", ".md", ".json"))):
             continue
-        tok = tok.rstrip(",.;:")
+        tok = tok.rstrip(",.;:")  # noqa: PLW2901
         stem = tok.rsplit(".", 1)[0] if "." in tok and not tok.endswith((".py", ".md", ".json", ".txt")) else tok
         if tok.endswith("/*") or "<" in tok or "--" in tok:
             continue

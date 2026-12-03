@@ -91,15 +91,15 @@ def _repo_path_refs(text: str) -> set[str]:
     refs = set()
     for token in _BACKTICKED.findall(text):
         # Strip a trailing sentence mark or a ::test / :line suffix before judging the token.
-        token = re.sub(r"[.,;:]+$", "", token)
-        token = re.split(r"::|:\d+$", token)[0]
-        if not _PATHLIKE.match(token):
+        stripped = re.sub(r"[.,;:]+$", "", token)
+        ref = re.split(r"::|:\d+$", stripped)[0]
+        if not _PATHLIKE.match(ref):
             continue
-        if "/" not in token and not token.endswith((".md", ".py")):
+        if "/" not in ref and not ref.endswith((".md", ".py")):
             continue
-        if token.startswith(_EXAMPLE_PREFIXES):
+        if ref.startswith(_EXAMPLE_PREFIXES):
             continue
-        refs.add(token)
+        refs.add(ref)
     return refs
 
 

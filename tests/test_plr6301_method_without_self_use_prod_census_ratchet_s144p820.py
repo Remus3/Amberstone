@@ -2,10 +2,10 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select PLR6301`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-78 findings in 48 files, and no test named the rule. The rule is preview-only: the stable rule set reports nothing, so
+79 findings in 49 files (re-pinned at the s180 repo landing), and no test named the rule. The rule is preview-only: the stable rule set reports nothing, so
 this is the only place the sites are watched. Ruff anchors a finding on the method NAME. Every site is an undecorated
 ``def`` / ``async def`` directly in a class body whose first parameter is ``self`` and whose body (nested scopes
-included) never reads it: 75 sync and 3 async. 11 of the rows sit in frozen files (``app/__init__.py``,
+included) never reads it: 76 sync and 3 async. 11 of the rows sit in frozen files (``app/__init__.py``,
 ``app/_game_lifecycle.py``, ``app/_overlay_manager.py``, ``app/_remediation.py``, ``core/moon_proxy.py``,
 ``lcu/lcu_client.py``, ``ops/rc_dev_runtime.py``): counted, never edited, pinned by name so a frozen file gaining a
 row is a visible edit. One row is in ``ops/launcher/service_host.py`` (another owner), also only counted.
@@ -73,6 +73,7 @@ _CENSUS = {
     "core/replay_camera.py": 1,
     "core/sgp_client.py": 1,
     "core/vision_tracker.py": 2,
+    "dashboard/routes_draft_score.py": 1,
     "dashboard/routes_vision_calibrator.py": 1,
     "dashboard/server.py": 1,
     "game_reader/poller.py": 1,
@@ -117,9 +118,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -181,8 +180,8 @@ def test_census_files_are_tracked_production_code():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 78
-    assert len(_CENSUS) == 48
+    assert sum(_CENSUS.values()) == 79
+    assert len(_CENSUS) == 49
     assert sum(n for rel, n in _CENSUS.items() if rel in _FROZEN) == 11
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -192,7 +191,7 @@ def test_every_site_is_an_undecorated_method_that_never_reads_self():
     kinds: Counter = Counter()
     for rel, row, col in _prod_findings():
         kinds[_site((REPO_ROOT / rel).read_text(encoding="utf-8"), row, col)] += 1
-    assert dict(kinds) == {"FunctionDef": 75, "AsyncFunctionDef": 3}
+    assert dict(kinds) == {"FunctionDef": 76, "AsyncFunctionDef": 3}
 
 
 def test_probe_flags_only_a_method_that_never_reads_self():

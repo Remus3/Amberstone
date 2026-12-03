@@ -19,6 +19,8 @@ behaviour change). None is in a frozen file.
   site cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 170 findings in 72 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -94,6 +96,9 @@ _CENSUS = {
     "tools/gated_g416_counter_chips.py": 1,
     "tools/gated_g419_cache_freeze.py": 1,
     "tools/gated_g5_focus_layout.py": 1,
+    "tools/gated_g704_st_census.py": 1,
+    "tools/gated_g714_hp_curve.py": 2,
+    "tools/gated_g715_crit_share.py": 3,
     "tools/gated_lx02_payload_check.py": 1,
     "tools/gated_lx03_session_check.py": 3,
     "tools/gated_lx04_cast_check.py": 3,
@@ -136,9 +141,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -190,12 +193,12 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 164
-    assert len(_CENSUS) == 69
+    assert sum(_CENSUS.values()) == 170
+    assert len(_CENSUS) == 72
     assert max(_CENSUS.values()) == 11
     assert _CENSUS["ops/audit/lolmath_ds_sweep/gen_md.py"] == 11
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 106
-    assert len([rel for rel in _CENSUS if rel.startswith("tools/")]) == 47
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 112
+    assert len([rel for rel in _CENSUS if rel.startswith("tools/")]) == 50
     assert not [rel for rel in _CENSUS if rel in _FROZEN]
 
 
@@ -212,9 +215,9 @@ def test_every_site_is_a_multiline_literal_run_in_a_list_or_tuple():
         parents[type(parent).__name__] += 1
         kinds[type(node).__name__] += 1
         checked += 1
-    assert checked == 164
-    assert dict(parents) == {"List": 110, "Tuple": 54}, f"the parent split moved: {dict(parents)}"
-    assert dict(kinds) == {"JoinedStr": 112, "Constant": 52}, f"the node-kind split moved: {dict(kinds)}"
+    assert checked == 170
+    assert dict(parents) == {"List": 116, "Tuple": 54}, f"the parent split moved: {dict(parents)}"
+    assert dict(kinds) == {"JoinedStr": 118, "Constant": 52}, f"the node-kind split moved: {dict(kinds)}"
 
 
 def test_probe_is_live():

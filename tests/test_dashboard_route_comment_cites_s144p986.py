@@ -110,7 +110,7 @@ def test_interrupt_kill_loop_is_serial_with_a_twenty_second_taskkill() -> None:
     assert "taskkill" in taskkill_src
     src = _text("ops/loop/interrupt.py")
     assert "for victim in order:" in src
-    assert "killer(victim[\"pid\"])" in src
+    assert 'killer(victim["pid"])' in src
 
 
 def test_lane_launcher_and_steer_symbols_exist() -> None:

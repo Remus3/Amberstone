@@ -115,8 +115,8 @@ def test_channel_doc_marker_and_headings_resolve():
     headings = re.findall(r"^## (\d+)\. (.+)$", channel, re.MULTILINE)
     numbers = [int(n) for n, _ in headings]
     assert numbers[:10] == list(range(10)), numbers
-    assert dict((int(n), t) for n, t in headings)[0] == "Roster"
-    assert dict((int(n), t) for n, t in headings)[9] == "The joint re-pin round"
+    assert {int(n): t for n, t in headings}[0] == "Roster"
+    assert {int(n): t for n, t in headings}[9] == "The joint re-pin round"
     assert "## 0. Roster" in _TEXT and "## 9. The joint re-pin round" in _TEXT
 
 

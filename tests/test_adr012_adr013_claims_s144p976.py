@@ -142,9 +142,8 @@ def _imports_precompute(tree: ast.AST) -> list[ast.AST]:
                 a.name == "precomputed_laning_coach" for a in node.names
             ):
                 hits.append(node)
-        elif isinstance(node, ast.Import):
-            if any(a.name.endswith("precomputed_laning_coach") for a in node.names):
-                hits.append(node)
+        elif isinstance(node, ast.Import) and any(a.name.endswith("precomputed_laning_coach") for a in node.names):
+            hits.append(node)
     return hits
 
 

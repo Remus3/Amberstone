@@ -37,13 +37,13 @@ _POSITION_CITE = re.compile(r"\b[\w./-]+\.(?:js|mjs|html|py|css|json):\d+")
 _REPLACEMENT_PROSE = (
     "(declared in ``web/index.html``) and is\nspecial-cased in ``applyView`` of ``web/js/main.js``",
     "full-bleed div#home-overlay declared in web/index.html, and ",
-    "web/js/main.js special-cases `if (viewId === \"home\")` inside ",
-    "data-view=\"auto\" button of web/index.html, consumed by the dedicated ",
+    'web/js/main.js special-cases `if (viewId === "home")` inside ',
+    'data-view="auto" button of web/index.html, consumed by the dedicated ',
     "branch of the .view-menu-item click handler in ",
-    "`<body data-view=\"home\">` in web/index.html, which",
+    '`<body data-view="home">` in web/index.html, which',
     "and _viewFromStorage replays it from localStorage (both web/js/main.js)",
     "click handler (web/js/main.js) reads",
-    "The `<body data-view=\"home\">` tag of web/index.html is the s209",
+    'The `<body data-view="home">` tag of web/index.html is the s209',
     "symbol that makes the redirect real",
     "WITH the symbol that consumes",
 )

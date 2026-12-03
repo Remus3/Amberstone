@@ -2,8 +2,8 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39`` over every tracked ``.py`` that is not test
 code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: E302 (a top-level
-def / class with fewer than two blank lines before it) 126 findings in 29 files and E305 (a top-level statement with
-fewer than two blank lines after a def / class) 82 in 55 files, 208 in total, and neither id was named by any test. Both
+def / class with fewer than two blank lines before it) 123 findings in 28 files (re-pinned at the s180 repo landing) and E305 (a top-level statement with
+fewer than two blank lines after a def / class) 81 in 54 files, 204 in total, and neither id was named by any test. Both
 are preview-only: the stable rule set reports nothing over the same files, so this is the only place the sites are
 watched.
 
@@ -18,7 +18,7 @@ line reflow would also touch about 70 files for no behaviour change.
   decorator when decorated) of a module-level def / class, and fewer than two blank lines sit above its leading comment
   block. E305: the row is a module-level statement that is not a def / class, the statement before it in the module
   body is a def / class, and fewer than two blank lines sit above its leading comment block. A stray shape (a finding
-  the rule no longer means) fails it. The kind split (116 def and 10 class for E302; 66 sites with one blank line and
+  the rule no longer means) fails it. The kind split (112 def and 11 class for E302; 65 sites with one blank line and
   16 with none for E305) is pinned too.
 
 A NEW finding is either a whitespace slip to fix or another deliberate layout (add a row here on purpose). Test code is
@@ -50,6 +50,7 @@ _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 # rule -> repo-relative file -> exact production finding count.
 _CENSUS = {
     "E302": {
+        "agents/agent7_context/ui_feedback.py": 1,
         "agents/daemon_slayer/_per_spell_cc.py": 1,
         "coach_integration/_coach.py": 1,
         "core/build_planner/scoring.py": 1,
@@ -67,8 +68,6 @@ _CENSUS = {
         "ops/loop/lanes.py": 1,
         "ops/loop/loop_controller.py": 34,
         "performance_tracker.py": 16,
-        "role_profiles.py": 2,
-        "scripts/cache_ddragon_assets.py": 2,
         "scripts/rewind_scraper.py": 1,
         "tft/tft_live_analysis.py": 7,
         "tft/tft_state_reader.py": 2,
@@ -118,7 +117,6 @@ _CENSUS = {
         "ops/loop/interrupt.py": 1,
         "ops/loop/loop_controller.py": 8,
         "performance_tracker.py": 4,
-        "scripts/cache_ddragon_assets.py": 1,
         "tft/sources/eog_file.py": 1,
         "tft/tft_live_analysis.py": 2,
         "tft/tft_state_reader.py": 1,
@@ -165,9 +163,7 @@ def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> li
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -208,8 +204,8 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     assert sorted(_CENSUS) == ["E302", "E305"]
-    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [126, 82]
-    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [29, 55]
+    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [123, 81]
+    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [28, 54]
 
 
 def test_frozen_rows_are_exactly_the_named_ones():
@@ -280,7 +276,7 @@ def test_every_site_has_its_rules_own_shape():
             else:
                 kinds[(rule, kind)] += 1
     assert not bad, f"sites that do not have their rule's shape: {bad}"
-    assert kinds == Counter({("E302", "def"): 116, ("E302", "class"): 10, ("E305", "1"): 66, ("E305", "0"): 16})
+    assert kinds == Counter({('E302', 'def'): 112, ('E302', 'class'): 11, ('E305', '1'): 65, ('E305', '0'): 16})
 
 
 def test_rules_are_preview_only():

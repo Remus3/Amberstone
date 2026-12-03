@@ -39,7 +39,7 @@ def _read(rel: str) -> str:
 def _commit_subject(sha: str) -> str | None:
     r = subprocess.run(
         ["git", "log", "-1", "--format=%s", sha + "^{commit}"],
-        cwd=REPO_ROOT, capture_output=True, text=True, timeout=60,
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=60, check=False,
     )
     return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
 
@@ -60,7 +60,7 @@ def test_the_page_carries_no_file_line_or_page_line_citation():
 
 def test_every_backticked_repo_path_is_a_tracked_file():
     tracked = set(
-        subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, timeout=60).stdout.split("\n")
+        subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, timeout=60, check=False).stdout.split("\n")
     )
     checked = []
     for tok in sorted(set(re.findall(r"`([^`\s]+)`", _TEXT))):
@@ -148,7 +148,7 @@ def test_every_cited_commit_resolves_and_is_the_work_the_bullet_describes():
 
 def test_the_numeric_claims_the_page_quotes_hold():
     assert "5-min route caches" in _FLAT
-    assert re.search(r"min_n=20", _read("web/js/panels/pgr_build_wpa.js"))
+    assert "min_n=20" in _read("web/js/panels/pgr_build_wpa.js")
     # S4 slot pairing: pid i <-> i +/- 5
     assert "pid i <-> i +/- 5" in _FLAT
     lc = _read("web/js/panels/pgr_lane_compare.js")

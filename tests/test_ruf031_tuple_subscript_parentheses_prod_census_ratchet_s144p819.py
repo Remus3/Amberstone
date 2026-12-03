@@ -2,14 +2,14 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select RUF031`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-61 findings in 33 files, and no test named the rule. The rule is preview-only: the stable rule set reports nothing, so
+71 findings in 35 files (re-pinned at the s180 repo landing), and no test named the rule. The rule is preview-only: the stable rule set reports nothing, so
 this is the only place the sites are watched. Ruff anchors a finding on the parenthesised tuple that is the subscript
 index (``d[(a, b)]``). Every site is a ``Subscript`` whose index is a non-empty tuple of plain expressions (no slice
-inside): 57 two-element and 4 three-element tuples; 40 sit in a store position (``d[(a, b)] = v``) and 21 in a load
+inside): 67 two-element and 4 three-element tuples; 44 sit in a store position (``d[(a, b)] = v``) and 27 in a load
 position. None is a frozen file.
 
 The sites are counted, not rewritten, on purpose: ``d[(a, b)]`` and ``d[a, b]`` parse to the same tuple index, so the
-rewrite is behaviour-neutral, but it is churn over 33 files with no behaviour gain, and the explicit parentheses are
+rewrite is behaviour-neutral, but it is churn over 35 files with no behaviour gain, and the explicit parentheses are
 often a deliberate "this is one key" reading aid at the 2-tuple dict keys. A NEW finding is either a site to write
 without the parentheses or a deliberate key-reading aid (add a row here on purpose).
 
@@ -50,6 +50,7 @@ _CENSUS = {
     "core/event_callouts.py": 1,
     "core/live_item_tape_store.py": 1,
     "core/opening_tendency.py": 1,
+    "core/pro_match_index.py": 1,
     "core/replay_history.py": 1,
     "core/rune_wpa.py": 2,
     "core/skill_wpa.py": 3,
@@ -75,6 +76,7 @@ _CENSUS = {
     "tools/macro_response_shadow_report.py": 1,
     "tools/mine_event_patterns.py": 2,
     "tools/objective_playbook_shadow_report.py": 1,
+    "tools/ratchet_rules_union.py": 9,
     "tools/sibling_name_sweep.py": 2,
     "tools/tft_cv_accuracy.py": 5,
 }
@@ -98,9 +100,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -161,8 +161,8 @@ def test_census_files_are_tracked_production_code():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 61
-    assert len(_CENSUS) == 33
+    assert sum(_CENSUS.values()) == 71
+    assert len(_CENSUS) == 35
     assert not [rel for rel in _CENSUS if rel in _FROZEN or rel.startswith("app/")], "a frozen file carries a row"
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -177,9 +177,9 @@ def test_every_site_is_a_parenthesised_tuple_subscript():
         ctx[name] += 1
         length[n] += 1
         checked += 1
-    assert checked == 61
-    assert dict(ctx) == {"Store": 40, "Load": 21}
-    assert dict(length) == {2: 57, 3: 4}
+    assert checked == 71
+    assert dict(ctx) == {"Store": 44, "Load": 27}
+    assert dict(length) == {2: 67, 3: 4}
 
 
 def test_probe_flags_a_parenthesised_tuple_index_only():

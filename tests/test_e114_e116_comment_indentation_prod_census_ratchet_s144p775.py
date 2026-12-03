@@ -81,9 +81,7 @@ def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> li
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -144,8 +142,7 @@ def _comment_rows_and_trailing_rows(text: str) -> tuple[set[int], set[int]]:
         if tok.type == tokenize.COMMENT:
             comments.append((tok.start[0], tok.start[1]))
         elif tok.type not in skip:
-            for r in range(tok.start[0], tok.end[0] + 1):
-                code_rows.add(r)
+            code_rows.update(range(tok.start[0], tok.end[0] + 1))
     for row, _ in comments:
         (trailing if row in code_rows else own).add(row)
     return own, trailing

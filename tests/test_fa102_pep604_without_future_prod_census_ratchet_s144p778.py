@@ -1,12 +1,12 @@
 """S144-P-778 - ruff FA102 (a PEP 604 union in a module with no ``from __future__ import annotations``) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select FA102`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 87
-findings at 85 distinct positions in 28 files, and the rule had no ratchet. Every site is an ``X | Y`` union written
-in an annotation (75 positions on a function parameter or return, 10 on an annotated assignment) in a module with no future
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 90
+findings at 88 distinct positions in 29 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Every site is an ``X | Y`` union written
+in an annotation (77 positions on a function parameter or return, 11 on an annotated assignment) in a module with no future
 import, so the annotation is evaluated when the ``def`` (or the assignment) runs. That is fine on the interpreter RC
 ships (3.14) and would be a ``TypeError`` on 3.9. Two positions are chained unions (``dict | list | None``), which
-ruff reports once per ``|`` operator at the same position, hence 87 findings and 85 positions.
+ruff reports once per ``|`` operator at the same position, hence 90 findings and 88 positions.
 
 Adding ``from __future__ import annotations`` changes how every annotation in a module evaluates (anything that reads
 ``__annotations__`` or ``typing.get_type_hints`` then sees strings), and several of these modules are dashboard route
@@ -16,7 +16,7 @@ handlers and agent scripts that are loaded by path, so the sites are counted, no
   test, so the table never carries a dead or stale row. A NEW production union in an unfuturized module is a new
   finding: write ``Optional[X]`` / ``Union[...]``, add the future import, or add a row here on purpose.
 - ``test_every_site_is_a_union_in_an_annotation_and_split_holds`` reads the AST at each finding position and pins the
-  shape (a ``BitOr`` node starting there, inside a parameter / return / annotated-assignment annotation), the 75 / 10 context split, the two chained positions, and that none of the 28 files carries a ``__future__`` import, so a site
+  shape (a ``BitOr`` node starting there, inside a parameter / return / annotated-assignment annotation), the 77 / 11 context split, the two chained positions, and that none of the 29 files carries a ``__future__`` import, so a site
   cannot change kind under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
@@ -50,7 +50,7 @@ _CENSUS = {
     "coaches/arena_coach.py": 4,
     "coaches/brawl_coach.py": 1,
     "core/coaching_data_lock.py": 2,
-    "core/hotkeys.py": 1,
+    "core/hotkeys.py": 2,
     "core/match_db.py": 1,
     "core/rofl_stats_backfill.py": 3,
     "dashboard/_context.py": 1,
@@ -58,7 +58,7 @@ _CENSUS = {
     "dashboard/_static.py": 2,
     "dashboard/builders.py": 2,
     "dashboard/builders_home.py": 11,
-    "dashboard/builders_last_match.py": 3,
+    "dashboard/builders_last_match.py": 4,
     "dashboard/routes_coach.py": 1,
     "dashboard/routes_history.py": 2,
     "dashboard/routes_last_match.py": 2,
@@ -67,6 +67,7 @@ _CENSUS = {
     "dashboard/routes_sr_user_builds.py": 1,
     "dashboard/routes_state.py": 4,
     "scripts/data_pipeline.py": 2,
+    "scripts/fetch_external_tft_meta.py": 1,
     "scripts/rewind_scraper.py": 2,
     "tft/tft_coach_engine.py": 3,
     "tools/lcu_agent.py": 10,
@@ -91,9 +92,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -157,16 +156,16 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 87
-    assert len(_CENSUS) == 28
+    assert sum(_CENSUS.values()) == 90
+    assert len(_CENSUS) == 29
 
 
 def test_every_site_is_a_union_in_an_annotation_and_split_holds():
-    """Each finding is a ``|`` in an annotation of a module with no future import; the 75 / 10 split holds."""
+    """Each finding is a ``|`` in an annotation of a module with no future import; the 77 / 11 split holds."""
     findings = _prod_findings()
     positions = sorted(set(findings))
     chained = sorted(p for p in positions if findings.count(p) > 1)
-    assert (len(findings), len(positions)) == (87, 85)
+    assert (len(findings), len(positions)) == (90, 88)
     assert chained == [("scripts/rewind_scraper.py", 66, 56), ("tools/match_monitor.py", 31, 52)]
 
     trees: dict[str, ast.Module] = {}
@@ -175,13 +174,13 @@ def test_every_site_is_a_union_in_an_annotation_and_split_holds():
         if rel not in trees:
             trees[rel] = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
         split[_context_of(trees[rel], row, col)] += 1
-    assert dict(split) == {"func": 75, "assign": 10}, split
+    assert dict(split) == {"func": 77, "assign": 11}, split
 
     with_future = sorted(
         rel for rel, tree in trees.items()
         if any(isinstance(s, ast.ImportFrom) and s.module == "__future__" for s in tree.body))
     assert with_future == [], f"a census file carries a __future__ import, so ruff would not flag it: {with_future}"
-    assert len(trees) == 28
+    assert len(trees) == 29
 
 
 def test_probe_is_live():

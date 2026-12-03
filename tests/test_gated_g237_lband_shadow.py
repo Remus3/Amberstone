@@ -241,6 +241,7 @@ def test_no_surface_reads_a_band_yet():
                 users.append(f.relative_to(ROOT).as_posix())
     # Every served-code file that names the bander is the shadow path.
     assert sorted(users) == [
+        "core/det_coach_shadow.py",
         "core/live_benchmark_band_shadow.py",
         "dashboard/_deterministic_coaching.py",
         "dashboard/_state_builder.py",

@@ -1,12 +1,12 @@
 """S144-P-764 - ruff S110 (try / except Exception / pass) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select S110`` over every tracked ``.py`` that is not
-test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 253 sites in
-119 files, and the rule had no ratchet (S112, the ``continue`` twin, was pinned by S144-P-759; the BLE001 ratchet in
+test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 241 sites in
+107 files (re-pinned at the s180 repo landing), and the rule had no ratchet (S112, the ``continue`` twin, was pinned by S144-P-759; the BLE001 ratchet in
 ``ruff.toml`` watches the broad catch, not the silent one). S110 fires on a handler whose whole body is ``pass``; with
 ruff's default ``check-typed-exception = false`` it reports only the broad catches, so every site is the same shape:
-``except Exception:`` followed by ``pass`` alone (measured: 253 of 253, no bare ``except:`` and no ``BaseException``).
-The sites are best-effort cleanups, probes and optional-dependency fallbacks, and rewriting 253 of them to log or to
+``except Exception:`` followed by ``pass`` alone (measured: 241 of 241, no bare ``except:`` and no ``BaseException``).
+The sites are best-effort cleanups, probes and optional-dependency fallbacks, and rewriting 241 of them to log or to
 ``contextlib.suppress`` would add log noise to hot paths and touch frozen modules (``app/``, ``core/log_setup.py``,
 ``lcu/lcu_client.py``, ``ops/rc_supervisor.py``), so the sites are counted, not rewritten.
 
@@ -43,7 +43,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/_supervisor_http.py": 2,
+    "agents/_supervisor_http.py": 3,
     "agents/daemon_slayer/_hsp_amp.py": 1,
     "app/__init__.py": 4,
     "app/_game_lifecycle.py": 14,
@@ -53,7 +53,7 @@ _CENSUS = {
     "coaches/aram_team_analyzer.py": 1,
     "coaches/arena_coach.py": 8,
     "coaches/brawl_coach.py": 5,
-    "coaches/experimental_builder.py": 2,
+    "coaches/experimental_builder.py": 1,
     "coaches/sr_coach.py": 2,
     "core/anvil_shadow.py": 1,
     "core/augment_shadow.py": 1,
@@ -63,21 +63,22 @@ _CENSUS = {
     "core/ds_calibration.py": 1,
     "core/feature_policy.py": 2,
     "core/game_snapshot.py": 2,
+    "core/game_window.py": 2,
     "core/highlight_reel.py": 1,
-    "core/hotkeys.py": 1,
     "core/laning_scenario_precompute.py": 1,
     "core/lcu_pool.py": 1,
     "core/live_session_recorder.py": 1,
     "core/liveclient_cache.py": 1,
     "core/log_setup.py": 4,
+    "core/macro_decision_tree.py": 1,
     "core/metrics_cache.py": 2,
     "core/minimap_blob_detect.py": 2,
     "core/obs_publisher.py": 4,
     "core/obs_recorder.py": 4,
     "core/player_gpi.py": 2,
     "core/port_handoff.py": 1,
+    "core/replay_narrative_shadow.py": 1,
     "core/riot_api.py": 1,
-    "core/sr_aram_worker.py": 1,
     "core/vision_fusion.py": 1,
     "core/vision_profiles.py": 1,
     "core/vision_tracker.py": 1,
@@ -91,9 +92,6 @@ _CENSUS = {
     "dashboard/builders_last_match.py": 1,
     "dashboard/routes_bench_rank_tier.py": 1,
     "dashboard/routes_build_plan.py": 1,
-    "dashboard/routes_cc_blended_ehp_threat.py": 1,
-    "dashboard/routes_cc_conditional_pressure.py": 1,
-    "dashboard/routes_cc_pairing.py": 1,
     "dashboard/routes_damage_mix.py": 1,
     "dashboard/routes_draft_elo.py": 2,
     "dashboard/routes_ds_combo.py": 2,
@@ -105,22 +103,15 @@ _CENSUS = {
     "dashboard/routes_ds_statcheck.py": 2,
     "dashboard/routes_ds_sweep.py": 1,
     "dashboard/routes_duo_synergy.py": 1,
-    "dashboard/routes_duration_winrate.py": 1,
     "dashboard/routes_loop_control.py": 2,
     "dashboard/routes_loop_monitor.py": 2,
     "dashboard/routes_loop_status.py": 1,
     "dashboard/routes_moon_sync.py": 1,
-    "dashboard/routes_op_score.py": 1,
-    "dashboard/routes_peel_priority.py": 1,
-    "dashboard/routes_perf_curve.py": 1,
     "dashboard/routes_player_profile.py": 1,
     "dashboard/routes_playstyle_labels.py": 1,
-    "dashboard/routes_post_game_rubric.py": 1,
     "dashboard/routes_recordings.py": 1,
     "dashboard/routes_scouting.py": 1,
-    "dashboard/routes_snowball_elasticity.py": 1,
     "dashboard/routes_spike_curve.py": 1,
-    "dashboard/routes_spike_markers.py": 2,
     "dashboard/routes_state.py": 3,
     "dashboard/routes_tft.py": 2,
     "dashboard/routes_vision_calibrator.py": 1,
@@ -129,8 +120,9 @@ _CENSUS = {
     "lcu/lcu_client.py": 2,
     "lcu/lcu_postgame_collector.py": 1,
     "lcu/lcu_rune_writer.py": 3,
-    "mc/server.py": 1,
+    "mc/server.py": 2,
     "modes/shared_vision.py": 2,
+    "ops/loop/fleet_route.py": 1,
     "ops/loop/inbox_tick.py": 2,
     "ops/phase3_file_audit.py": 1,
     "ops/rc_dev_runtime.py": 2,
@@ -148,18 +140,14 @@ _CENSUS = {
     "tools/live_write_tracer.py": 4,
     "tools/overlay_legibility_preview.py": 1,
     "tools/phase_watcher.py": 2,
-    "tools/pseudo_screen_overlay.py": 1,
     "tools/rc_facts.py": 6,
-    "tools/regen_arena_laning_table.py": 1,
     "tools/replay_session.py": 1,
     "tools/screen_agent.py": 1,
     "tools/session_checklist.py": 1,
     "tools/sibling_name_sweep.py": 1,
-    "tools/start_ds_matchdb_mcp.py": 1,
     "tools/stop_claim_gate.py": 1,
     "tools/text_first_guard.py": 1,
     "vision_server/_frame.py": 1,
-    "vision_server/_game_window.py": 2,
     "vision_server/_inference.py": 1,
     "vision_server/_pool.py": 2,
 }
@@ -180,9 +168,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -226,8 +212,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 253
-    assert len(_CENSUS) == 119
+    assert sum(_CENSUS.values()) == 241
+    assert len(_CENSUS) == 107
 
 
 def test_every_site_is_except_exception_pass():
@@ -241,7 +227,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 253
+    assert checked == 241
 
 
 def test_probe_is_live():

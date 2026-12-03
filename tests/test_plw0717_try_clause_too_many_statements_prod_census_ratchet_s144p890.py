@@ -2,27 +2,27 @@
 
 Measured 2026-11-13 with ``ruff --isolated --preview --target-version py39 --select PLW0717`` (ruff 0.17.3, the CI
 pin) over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored
-``ops/fleet_kit`` and the agent3 suite: 701 findings in 331 files, one message shape ("Try clause contains too many
+``ops/fleet_kit`` and the agent3 suite: 702 findings in 329 files (re-pinned at the s180 repo landing), one message shape ("Try clause contains too many
 statements (N > 5)"). ``ruff.toml`` does not select the rule and the stable rule set reports nothing for it, so no
 test named it. Found by running ``--select ALL --preview`` over production and subtracting every rule code any test
 mentions (S144-P-883 listed the unnamed codes; S144-P-889 left DOC201 and this one). The shapes, read from the AST:
 
 - every finding span is the three-character ``try`` keyword of exactly one ``ast.Try`` statement (no ``try*``, no
-  statement that is not a ``try``), one finding per statement, 701 distinct statements.
+  statement that is not a ``try``), one finding per statement, 702 distinct statements.
 - the number in the message is reproduced EXACTLY by a pylint-style statement count over the ``try`` body that this
   file implements (``_count``): every simple statement is 1, an ``if`` is 1 plus its body and 1 plus the body of each
   ``elif`` / ``else`` clause, a ``for`` adds only its body and ``else``, a ``while`` is 1 plus both, ``with`` / ``def``
   are 1 plus the body, a ``class`` adds only its body, a ``return`` adds nothing, a nested ``try`` is 1 plus its body,
   +1 plus the ``else``, +2 plus the ``finally``, +1 when it has several handlers and +1 plus the body per handler. A
   ``return`` is free and a ``for`` header is free, so a count is not the number of lines.
-- 46 of the statements have several ``except`` handlers, 27 a ``finally`` clause and 2 an ``else`` clause.
+- 46 of the statements have several ``except`` handlers, 28 a ``finally`` clause and 2 an ``else`` clause.
 - 45 findings sit in frozen, byte-pinned or packaged-app modules (``app/__init__.py`` 2, ``app/_game_lifecycle.py`` 8,
   ``app/_remediation.py`` 1, ``core/log_setup.py`` 2, ``core/moon_proxy.py`` 3, ``lcu/lcu_client.py`` 4, ``main.py`` 5,
   ``ops/rc_dev_runtime.py`` 2, ``ops/rc_supervisor.py`` 10 and three ``ops/launcher`` files 8): counted, never
   edited, pinned by name.
 
 The sites are counted, not rewritten: a try clause is narrowed by moving statements out of it, which changes which
-exceptions are caught, and 701 such edits would touch frozen, byte-pinned and packaging files for no behaviour gain.
+exceptions are caught, and 702 such edits would touch frozen, byte-pinned and packaging files for no behaviour gain.
 A NEW wide try clause is a new finding: narrow it (or extract a helper), or add or bump a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -73,7 +73,7 @@ _CENSUS = {
     "agents/agent2_backend/ws_server.py": 2,
     "agents/daemon_slayer/_rune_hsp_amp.py": 1,
     "agents/daemon_slayer/_rune_self_heal.py": 1,
-    "agents/daemon_slayer/_scaling_hsp.py": 2,
+    "agents/daemon_slayer/_scaling_hsp.py": 1,
     "agents/daemon_slayer/fight_report.py": 5,
     "agents/daemon_slayer/focus_board.py": 1,
     "agents/daemon_slayer/geometry.py": 1,
@@ -99,19 +99,19 @@ _CENSUS = {
     "coaches/brawl_coach.py": 3,
     "coaches/champ_select_coach.py": 1,
     "coaches/experimental_builder.py": 1,
-    "coaches/feedback.py": 1,
-    "coaches/loadout_resolver.py": 3,
+    "coaches/loadout_resolver.py": 4,
     "coaches/replay_coach.py": 2,
     "core/aftergame_summary.py": 1,
+    "core/anthropic_client.py": 1,
     "core/anvil_shadow.py": 3,
-    "core/aram_coach_shadow.py": 1,
+    "core/aram_coach_shadow.py": 2,
     "core/aram_comp_verdict.py": 2,
     "core/aram_deterministic_coach.py": 2,
     "core/aram_fight_risk.py": 1,
     "core/aram_item_interaction_context.py": 1,
     "core/archetype_picks.py": 5,
     "core/arena_augment_playline.py": 1,
-    "core/arena_coach_shadow.py": 1,
+    "core/arena_coach_shadow.py": 2,
     "core/arena_deterministic_coach.py": 1,
     "core/arena_target_rule.py": 1,
     "core/augment_external_source.py": 1,
@@ -123,7 +123,7 @@ _CENSUS = {
     "core/champion_movespeed.py": 3,
     "core/coach_trace.py": 2,
     "core/cost_tracker.py": 3,
-    "core/daemon_slayer_client.py": 3,
+    "core/daemon_slayer_client.py": 2,
     "core/data_retention.py": 1,
     "core/death_recap.py": 4,
     "core/decision_detector.py": 1,
@@ -135,6 +135,7 @@ _CENSUS = {
     "core/ds_coach_shadow.py": 1,
     "core/duration_winrate.py": 1,
     "core/feature_policy.py": 3,
+    "core/game_window.py": 1,
     "core/highlight_reel.py": 1,
     "core/hot_reload.py": 2,
     "core/hotkeys.py": 1,
@@ -154,7 +155,7 @@ _CENSUS = {
     "core/log_rotation.py": 1,
     "core/log_setup.py": 2,
     "core/macro_context.py": 1,
-    "core/macro_decision_tree.py": 1,
+    "core/macro_decision_tree.py": 2,
     "core/macro_response.py": 1,
     "core/macro_response_shadow.py": 2,
     "core/match_db.py": 1,
@@ -178,6 +179,7 @@ _CENSUS = {
     "core/opening_tendency.py": 1,
     "core/operator_push.py": 6,
     "core/ops_panels.py": 1,
+    "core/patch_impact.py": 1,
     "core/perf_curve.py": 1,
     "core/polled_json.py": 1,
     "core/precomputed_build_coach.py": 1,
@@ -185,7 +187,7 @@ _CENSUS = {
     "core/rank_tier_source.py": 1,
     "core/recycle_bin.py": 2,
     "core/replay_history.py": 1,
-    "core/replay_narrative_shadow.py": 1,
+    "core/replay_narrative_shadow.py": 2,
     "core/resource_manager.py": 2,
     "core/riot_api_cache.py": 9,
     "core/rofl_archive.py": 1,
@@ -196,7 +198,7 @@ _CENSUS = {
     "core/skill_wpa.py": 1,
     "core/skins.py": 2,
     "core/smoothed_rates_101qq.py": 1,
-    "core/sr_aram_worker.py": 3,
+    "core/sr_aram_worker.py": 2,
     "core/summoner_spell_wpa.py": 1,
     "core/synergy_external_source.py": 1,
     "core/tft_worker.py": 3,
@@ -226,9 +228,6 @@ _CENSUS = {
     "dashboard/routes_bench_rank_tier.py": 1,
     "dashboard/routes_bench_role_bracket.py": 1,
     "dashboard/routes_build_plan.py": 2,
-    "dashboard/routes_cc_blended_ehp_threat.py": 1,
-    "dashboard/routes_cc_conditional_pressure.py": 1,
-    "dashboard/routes_cc_pairing.py": 1,
     "dashboard/routes_champ_benchmarks.py": 1,
     "dashboard/routes_coach.py": 4,
     "dashboard/routes_damage_mix.py": 1,
@@ -246,23 +245,20 @@ _CENSUS = {
     "dashboard/routes_ds_statcheck.py": 2,
     "dashboard/routes_ds_sweep.py": 2,
     "dashboard/routes_duo_synergy.py": 2,
-    "dashboard/routes_duration_winrate.py": 1,
     "dashboard/routes_history.py": 1,
     "dashboard/routes_item_wpa.py": 2,
     "dashboard/routes_loadout.py": 5,
     "dashboard/routes_lobby_aux.py": 2,
     "dashboard/routes_loop_control.py": 1,
+    "dashboard/routes_loop_monitor.py": 1,
     "dashboard/routes_loop_status.py": 1,
     "dashboard/routes_moon_sync.py": 1,
-    "dashboard/routes_op_score.py": 1,
     "dashboard/routes_patch_impact.py": 1,
     "dashboard/routes_peel_priority.py": 1,
-    "dashboard/routes_perf_curve.py": 1,
     "dashboard/routes_personal_context.py": 1,
     "dashboard/routes_pickban.py": 6,
     "dashboard/routes_player_profile.py": 1,
     "dashboard/routes_playstyle_labels.py": 1,
-    "dashboard/routes_post_game_rubric.py": 1,
     "dashboard/routes_post_game_wpa.py": 2,
     "dashboard/routes_recordings.py": 1,
     "dashboard/routes_replay_events.py": 2,
@@ -270,9 +266,7 @@ _CENSUS = {
     "dashboard/routes_scouting.py": 1,
     "dashboard/routes_session_hygiene.py": 1,
     "dashboard/routes_skill_wpa.py": 2,
-    "dashboard/routes_snowball_elasticity.py": 1,
     "dashboard/routes_spike_curve.py": 3,
-    "dashboard/routes_spike_markers.py": 1,
     "dashboard/routes_sr_draft.py": 1,
     "dashboard/routes_sr_user_builds.py": 2,
     "dashboard/routes_state.py": 14,
@@ -286,7 +280,7 @@ _CENSUS = {
     "game_reader/snapshot_normalizer.py": 6,
     "lcu/draft_log.py": 2,
     "lcu/lcu_client.py": 4,
-    "lcu/lcu_postgame_collector.py": 7,
+    "lcu/lcu_postgame_collector.py": 8,
     "lcu/lcu_pregame.py": 2,
     "lcu/lcu_rune_writer.py": 10,
     "lib/http/client.py": 1,
@@ -295,36 +289,40 @@ _CENSUS = {
     "lib/scrapers/_base.py": 1,
     "main.py": 5,
     "mc/handler.py": 1,
+    "mc/server.py": 1,
     "modes/shared_vision.py": 4,
     "modules/cache_engine.py": 1,
     "ops/launcher/first_run.py": 2,
     "ops/launcher/service_host.py": 5,
     "ops/launcher/updater.py": 1,
     "ops/loop/drain_waves_2_3.py": 2,
+    "ops/loop/executor.py": 1,
     "ops/loop/fleet_route.py": 1,
     "ops/loop/headless_env.py": 1,
+    "ops/loop/lane_backoff.py": 1,
     "ops/loop/lane_launcher.py": 2,
     "ops/loop/lane_run_ledger.py": 1,
     "ops/loop/lanes.py": 1,
     "ops/loop/loop_controller.py": 3,
     "ops/loop/proc_tree.py": 1,
     "ops/loop/repo_review.py": 1,
+    "ops/loop/usage_cause.py": 1,
     "ops/rc_dev_runtime.py": 2,
     "ops/rc_incident_log.py": 2,
     "ops/rc_self_monitor.py": 1,
     "ops/rc_supervisor.py": 10,
     "ops/rc_transactional_deploy.py": 5,
     "performance_tracker.py": 4,
-    "role_profiles.py": 1,
     "scripts/audit_ddragon_items.py": 1,
     "scripts/build_spell_cast_rates.py": 1,
     "scripts/data_pipeline.py": 1,
     "scripts/download_aram_icons.py": 1,
     "scripts/fetch_cdragon_pbe.py": 2,
+    "scripts/probe_missing_codes.py": 1,
     "scripts/repair_tft_match_rows.py": 1,
     "scripts/retrofill_match_metrics.py": 1,
     "scripts/rewind_catchup.py": 2,
-    "scripts/rewind_dedup_children.py": 1,
+    "scripts/rewind_dedup_children.py": 2,
     "scripts/rewind_timeline_backfill.py": 1,
     "scripts/tft_patch_delta.py": 2,
     "tft/rounds/store.py": 3,
@@ -379,8 +377,9 @@ _CENSUS = {
     "tools/package_portable.py": 1,
     "tools/phase_watcher.py": 1,
     "tools/probe_101qq_hero_rank_double.py": 1,
-    "tools/pseudo_screen_overlay.py": 1,
+    "tools/ratchet_rules_union.py": 1,
     "tools/rc_facts.py": 10,
+    "tools/regen_ranged_marksman_builds_item213.py": 1,
     "tools/replay_build_order_validate.py": 1,
     "tools/run_phase2_perf.py": 1,
     "tools/screen_agent.py": 4,
@@ -391,14 +390,13 @@ _CENSUS = {
     "tools/truth_gate.py": 1,
     "tools/upstream_drift_check.py": 5,
     "vision_server/_frame.py": 3,
-    "vision_server/_game_window.py": 1,
-    "vision_server/_http.py": 4,
+    "vision_server/_http.py": 3,
     "vision_server/_inference.py": 4,
     "vision_server/_reap.py": 2,
 }
 
 _SEVERAL_HANDLERS = 46
-_WITH_FINALLY = 27
+_WITH_FINALLY = 28
 _WITH_ELSE = 2
 
 # The reserved (frozen, byte-pinned or packaged-app) rows, pinned by name so such a file gaining a finding is visible.
@@ -475,15 +473,15 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 701
-    assert len(_CENSUS) == 331
+    assert sum(_CENSUS.values()) == 702
+    assert len(_CENSUS) == 329
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 45
 
 
 def _count(stmts: list, lines: list[str]) -> int:
-    """Pylint-style statement count of a block, as ruff's PLW0717 reads it (verified on all 701 production sites)."""
+    """Pylint-style statement count of a block, as ruff's PLW0717 reads it (verified on all 702 production sites)."""
     n = 0
     for s in stmts:
         if isinstance(s, ast.If):
@@ -556,7 +554,7 @@ def test_every_finding_is_a_try_keyword_and_the_message_count_is_reproduced():
         several += len(node.handlers) > 1
         with_finally += bool(node.finalbody)
         with_else += bool(node.orelse)
-    assert len(seen) == 701
+    assert len(seen) == 702
     assert several == _SEVERAL_HANDLERS
     assert with_finally == _WITH_FINALLY
     assert with_else == _WITH_ELSE

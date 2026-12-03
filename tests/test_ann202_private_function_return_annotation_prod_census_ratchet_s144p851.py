@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select ANN202`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-1281 findings in 329 files (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+1544 findings in 348 files, re-pinned at the s180 repo landing (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-annotations family never runs for this rule; its siblings ANN201 (S144-P-849), ANN204 (S144-P-774), ANN205 /
 ANN206 (S144-P-760) and ANN002 / ANN003 (S144-P-801) each have a census, ANN202 had none. It is a stable rule (no
 preview flag is needed).
@@ -10,22 +10,22 @@ preview flag is needed).
 What the sites are, so a reader does not have to re-derive them:
 
 - Ruff anchors one finding on the NAME token of a ``def`` (or ``async def``) that has no ``->`` annotation, on the
-  ``def`` line. 1278 are plain ``def`` and 3 are ``async def``; 178 are methods and 169 are nested functions
+  ``def`` line. 1541 are plain ``def`` and 3 are ``async def``; 180 are methods and 175 are nested functions
   (a closure or callback anywhere inside another function, 3 of them methods of a class defined in a function: ruff
   treats those as private whatever the name).
-- 1109 carry a leading-underscore name and 172 carry a public name (153 are a method or a nested
-  function, 19 are module-level functions that ruff still sees as private: every function of a private module such as
-  ``_ability_base_overrides.py``, or a name a literal ``__all__`` leaves out); 11 are decorated.
-- 1070 contain a ``return <value>`` of their own and 211 never return a value; 33 hold a ``yield`` in their own body.
+- 1367 carry a leading-underscore name and 177 carry a public name (159 are a method or a nested
+  function, 18 are module-level functions that ruff still sees as private: every function of a private module such as
+  ``_ability_base_overrides.py``, or a name a literal ``__all__`` leaves out); 25 are decorated.
+- 1318 contain a ``return <value>`` of their own and 226 never return a value; 37 hold a ``yield`` in their own body.
 - Frozen files carry rows (``app/__init__.py`` 19, ``main.py`` 4, ``lcu/lcu_client.py`` 4, ``core/log_setup.py`` 2,
   ``app/_overlay_manager.py`` 1, ``app/_remediation.py`` 1, ``core/moon_proxy.py`` 1, ``ops/rc_supervisor.py`` 1):
   counted, never edited, pinned by name. The two cross-repo byte-pinned files carry no row. The packaging-owned
   ``ops/launcher`` tree carries four rows (``service_host.py`` 2, ``updater.py`` 2): counted only.
-- ``tools/stop_claim_gate.py`` (168), ``tft/rounds/store.py`` (70), ``tools/run_phase2_perf.py`` (25),
-  ``tft/tft_live_analysis.py`` (24) and ``app/__init__.py`` (19) carry the most.
+- ``tools/stop_claim_gate.py`` (375), ``tft/rounds/store.py`` (70), ``tools/run_phase2_perf.py`` (25),
+  ``tft/tft_live_analysis.py`` (24) and ``core/minimap_districts.py`` (21) carry the most.
 
 The sites are counted, not annotated, on purpose: a return annotation is a signature claim that has to be exactly
-right at each of 1281 helpers (many return a dict shaped by a data file), the repo does not run a type checker over
+right at each of 1544 helpers (many return a dict shaped by a data file), the repo does not run a type checker over
 production code, and a wrong annotation is worse than none. A NEW finding is a new unannotated private function:
 annotate it, or add a row here on purpose.
 
@@ -99,6 +99,7 @@ _CENSUS = {
     "core/build_planner/coherence.py": 1,
     "core/build_planner/kit_synergy.py": 2,
     "core/build_planner/replan.py": 3,
+    "core/build_planner/situational.py": 1,
     "core/carry_benchmarks.py": 1,
     "core/carry_share.py": 3,
     "core/cc_blended_ehp_context.py": 1,
@@ -107,15 +108,19 @@ _CENSUS = {
     "core/champion_movespeed.py": 2,
     "core/comp_coverage.py": 2,
     "core/cost_tracker.py": 1,
-    "core/district_fusion.py": 13,
+    "core/det_coach_shadow.py": 1,
+    "core/district_fusion.py": 15,
     "core/ds_calibration.py": 2,
     "core/ds_capability_gap.py": 1,
     "core/enemy_cc_threat_context.py": 1,
     "core/event_patterns.py": 6,
     "core/feature_policy.py": 1,
     "core/game_host.py": 1,
+    "core/game_window.py": 3,
+    "core/hotkeys.py": 1,
     "core/http_head_deadline.py": 1,
     "core/hud_settings.py": 6,
+    "core/hz_choice_shadow.py": 1,
     "core/laning_scenario_precompute.py": 2,
     "core/lcu_pool.py": 2,
     "core/live_benchmark_band.py": 1,
@@ -127,21 +132,23 @@ _CENSUS = {
     "core/mayhem_augment_source.py": 2,
     "core/mia_reachability.py": 3,
     "core/minimap_blob_detect.py": 5,
-    "core/minimap_districts.py": 13,
+    "core/minimap_districts.py": 21,
     "core/minimap_identity.py": 5,
     "core/minimap_presence.py": 16,
-    "core/mode_capabilities.py": 1,
+    "core/mode_capabilities.py": 2,
     "core/moon_proxy.py": 1,
     "core/obs_publisher.py": 2,
     "core/obs_recorder.py": 1,
     "core/opening_tendency.py": 10,
     "core/operator_identity.py": 2,
     "core/operator_push.py": 5,
-    "core/pgr_event_report.py": 2,
+    "core/patch_impact.py": 1,
+    "core/pgr_event_report.py": 1,
     "core/pickban_targets.py": 1,
     "core/recycle_bin.py": 1,
     "core/replay_analysis.py": 5,
     "core/replay_camera.py": 3,
+    "core/replay_narrative_shadow.py": 1,
     "core/replay_roster.py": 1,
     "core/resource_manager.py": 2,
     "core/rofl_archive.py": 1,
@@ -158,12 +165,12 @@ _CENSUS = {
     "core/vision_fusion.py": 6,
     "core/vision_profiles.py": 4,
     "core/vision_region_atlas.py": 2,
-    "core/vision_routing.py": 2,
+    "core/vision_routing.py": 3,
     "core/vision_template_match.py": 14,
     "core/vision_tesseract.py": 9,
     "core/vod_retention.py": 1,
     "core/zoi_capability.py": 2,
-    "core/zoi_field.py": 8,
+    "core/zoi_field.py": 9,
     "core/zoi_influence.py": 10,
     "dashboard/_cs_retention.py": 1,
     "dashboard/_deterministic_coaching.py": 1,
@@ -175,6 +182,7 @@ _CENSUS = {
     "dashboard/_liveclient.py": 1,
     "dashboard/_party_mains.py": 1,
     "dashboard/_state_builder.py": 5,
+    "dashboard/_writers.py": 1,
     "dashboard/builders_home.py": 1,
     "dashboard/builders_last_match.py": 1,
     "dashboard/builders_lcu_enrich.py": 4,
@@ -191,7 +199,7 @@ _CENSUS = {
     "dashboard/routes_diag.py": 1,
     "dashboard/routes_dictionary.py": 3,
     "dashboard/routes_draft_score.py": 7,
-    "dashboard/routes_ds_knobs.py": 3,
+    "dashboard/routes_ds_knobs.py": 6,
     "dashboard/routes_ds_matchup.py": 1,
     "dashboard/routes_ds_profile.py": 1,
     "dashboard/routes_ds_relscore.py": 1,
@@ -203,7 +211,7 @@ _CENSUS = {
     "dashboard/routes_last_match.py": 7,
     "dashboard/routes_loadout.py": 3,
     "dashboard/routes_loop_control.py": 3,
-    "dashboard/routes_loop_monitor.py": 1,
+    "dashboard/routes_loop_monitor.py": 2,
     "dashboard/routes_loop_status.py": 4,
     "dashboard/routes_patch_impact.py": 1,
     "dashboard/routes_personal_context.py": 1,
@@ -212,13 +220,13 @@ _CENSUS = {
     "dashboard/routes_player_profile.py": 1,
     "dashboard/routes_player_snapshot.py": 3,
     "dashboard/routes_playstyle_labels.py": 3,
-    "dashboard/routes_post_game_rubric.py": 1,
+    "dashboard/routes_post_game_rubric.py": 2,
     "dashboard/routes_post_game_wpa.py": 1,
     "dashboard/routes_recordings.py": 2,
     "dashboard/routes_rune_wpa.py": 1,
     "dashboard/routes_skill_wpa.py": 1,
     "dashboard/routes_spike_curve.py": 4,
-    "dashboard/routes_spike_markers.py": 1,
+    "dashboard/routes_spike_markers.py": 2,
     "dashboard/routes_sr_draft.py": 6,
     "dashboard/routes_state.py": 3,
     "dashboard/routes_static.py": 3,
@@ -231,7 +239,7 @@ _CENSUS = {
     "docs/_rsc_score/calibrate_rep.py": 1,
     "game_reader/poller.py": 11,
     "game_reader/snapshot_normalizer.py": 7,
-    "item_advisor.py": 7,
+    "item_advisor.py": 8,
     "lcu/draft_log.py": 1,
     "lcu/lcu_client.py": 4,
     "lcu/lcu_postgame_collector.py": 3,
@@ -242,43 +250,52 @@ _CENSUS = {
     "modules/cache_engine.py": 6,
     "ops/audit/ds_latency_probe.py": 2,
     "ops/audit/lolmath_ds_sweep/g2_remeasure_probe.py": 1,
+    "ops/audit/lolmath_ds_sweep/g5_live_rank_probe.py": 2,
     "ops/audit/lolmath_ds_sweep/g5_pool_probe.py": 4,
     "ops/audit/lolmath_ds_sweep/g7_comp_harness.py": 1,
     "ops/audit/lolmath_ds_sweep/gen_md.py": 1,
     "ops/audit/opponent_prior_gonogo.py": 2,
     "ops/audit/p3c23_token_equiv.py": 1,
-    "ops/audit/p7_arena_boots_regen.py": 1,
+    "ops/audit/p6g4_regen.py": 1,
+    "ops/audit/p7_arena_boots_regen.py": 2,
     "ops/launcher/service_host.py": 2,
     "ops/launcher/updater.py": 2,
     "ops/loop/adjudicator.py": 9,
     "ops/loop/drain_waves_2_3.py": 5,
     "ops/loop/executor.py": 3,
-    "ops/loop/fleet_route.py": 6,
-    "ops/loop/inbox_tick.py": 9,
+    "ops/loop/fleet_route.py": 7,
+    "ops/loop/inbox_tick.py": 10,
     "ops/loop/interrupt.py": 1,
+    "ops/loop/lane_backoff.py": 2,
     "ops/loop/lane_launcher.py": 6,
     "ops/loop/lane_progress.py": 4,
-    "ops/loop/lane_run_ledger.py": 1,
+    "ops/loop/lane_status_landdue.py": 1,
     "ops/loop/lanes.py": 6,
     "ops/loop/loop_controller.py": 19,
     "ops/loop/proc_tree.py": 3,
     "ops/loop/queue_loop.py": 16,
     "ops/loop/repo_review.py": 5,
+    "ops/loop/scratch_root.py": 1,
     "ops/loop/steer.py": 2,
+    "ops/loop/usage_cause.py": 3,
     "ops/migrate/e_move_helpers.py": 4,
     "ops/rc_supervisor.py": 1,
     "performance_tracker.py": 19,
+    "role_profiles.py": 1,
     "scripts/build_champion_benchmarks.py": 1,
     "scripts/data_pipeline.py": 1,
-    "scripts/discover_champion_codes.py": 2,
+    "scripts/discover_champion_codes.py": 3,
     "scripts/fetch_cdragon_pbe.py": 1,
-    "scripts/fetch_cdragon_tft.py": 6,
+    "scripts/fetch_cdragon_tft.py": 7,
+    "scripts/fetch_external_tft_meta.py": 2,
+    "scripts/fetch_tft_icons.py": 1,
+    "scripts/patch_champion.py": 1,
     "scripts/probe_missing_codes.py": 3,
     "scripts/repair_tft_match_rows.py": 7,
     "scripts/retrofill_match_metrics.py": 3,
     "scripts/rewind_scraper.py": 2,
-    "scripts/team_planner_sync.py": 1,
-    "scripts/tft_patch_delta.py": 2,
+    "scripts/team_planner_sync.py": 3,
+    "scripts/tft_patch_delta.py": 4,
     "tft/assets/icon_cache.py": 6,
     "tft/cv/ocr_fields.py": 4,
     "tft/cv/profile.py": 1,
@@ -292,6 +309,7 @@ _CENSUS = {
     "tft/sources/eog_file.py": 3,
     "tft/sources/tft_log.py": 3,
     "tft/tft_coach_engine.py": 10,
+    "tft/tft_data.py": 1,
     "tft/tft_final_board.py": 1,
     "tft/tft_live_analysis.py": 24,
     "tft/tft_ocr_reader.py": 5,
@@ -334,6 +352,7 @@ _CENSUS = {
     "tools/gated_g238_top_pick_flip.py": 3,
     "tools/gated_g241_ocr_native.py": 1,
     "tools/gated_g311_cc_blended_chip.py": 4,
+    "tools/gated_g424_calib_ready.py": 1,
     "tools/gated_g505_mode_mods.py": 1,
     "tools/gated_lx06_events_check.py": 1,
     "tools/gated_lx11_minimap_check.py": 5,
@@ -342,7 +361,7 @@ _CENSUS = {
     "tools/inbox_responder_exec.py": 2,
     "tools/inbox_responder_export.py": 1,
     "tools/inbox_responder_runner.py": 6,
-    "tools/keybind_listener.py": 1,
+    "tools/keybind_listener.py": 2,
     "tools/ladder_role_scout.py": 3,
     "tools/landing_sampler.py": 2,
     "tools/lcu_agent.py": 7,
@@ -362,9 +381,10 @@ _CENSUS = {
     "tools/phase_watcher.py": 1,
     "tools/precommit_gate.py": 1,
     "tools/progress_watch.py": 6,
-    "tools/pseudo_screen_overlay.py": 1,
+    "tools/pseudo_screen_overlay.py": 3,
     "tools/rc_facts.py": 4,
-    "tools/regen_ranged_marksman_builds_item213.py": 1,
+    "tools/regen_ranged_marksman_builds_item213.py": 3,
+    "tools/repair_spend_ledger.py": 1,
     "tools/repin_subagent_cli.py": 8,
     "tools/replay_laning_verdict_validate.py": 1,
     "tools/replay_matchup_validate.py": 1,
@@ -379,7 +399,7 @@ _CENSUS = {
     "tools/sibling_name_sweep.py": 9,
     "tools/sibling_sweep_ci.py": 1,
     "tools/slot_bucket_audit.py": 1,
-    "tools/stop_claim_gate.py": 168,
+    "tools/stop_claim_gate.py": 375,
     "tools/tft_cv_accuracy.py": 15,
     "tools/timeline_ingest.py": 1,
     "tools/truth_gate.py": 7,
@@ -387,23 +407,22 @@ _CENSUS = {
     "tools/vision_atlas_validate.py": 3,
     "vision_server/_config.py": 1,
     "vision_server/_frame.py": 5,
-    "vision_server/_game_window.py": 4,
     "vision_server/_inference.py": 1,
     "vision_server/_pool.py": 8,
     "vision_server/_reap.py": 4,
     "vision_server/_relay.py": 2,
 }
 
-# Exact shape splits over the 1281 sites.
+# Exact shape splits over the 1544 sites.
 _ASYNC = 3
-_METHODS = 178
-_NESTED = 169
-_PRIVATE_NAME = 1109
-_PUBLIC_NAME = 172
-_PUBLIC_MODULE_LEVEL_PRIVATE = 19
-_RETURNS_VALUE = 1070
-_GENERATORS = 33
-_DECORATED = 11
+_METHODS = 180
+_NESTED = 175
+_PRIVATE_NAME = 1367
+_PUBLIC_NAME = 177
+_PUBLIC_MODULE_LEVEL_PRIVATE = 18
+_RETURNS_VALUE = 1318
+_GENERATORS = 37
+_DECORATED = 25
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
 _FROZEN = {
@@ -434,9 +453,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -481,10 +498,13 @@ def _inside_function(fn: ast.AST) -> bool:
 def _is_unexported(tree: ast.Module, name: str) -> bool:
     """True when a literal top-level ``__all__`` leaves ``name`` out (ruff then treats it as private)."""
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets):
-            if isinstance(node.value, (ast.List, ast.Tuple)):
-                listed = {e.value for e in node.value.elts if isinstance(e, ast.Constant)}
-                return name not in listed
+        if (
+            isinstance(node, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets)
+            and isinstance(node.value, (ast.List, ast.Tuple))
+        ):
+            listed = {e.value for e in node.value.elts if isinstance(e, ast.Constant)}
+            return name not in listed
     return False
 
 
@@ -505,8 +525,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1281
-    assert len(_CENSUS) == 329
+    assert sum(_CENSUS.values()) == 1544
+    assert len(_CENSUS) == 348
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -562,7 +582,7 @@ def test_every_site_is_the_pinned_def_shape():
         own = list(_own_nodes(fn))
         n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
         n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 1281
+    assert total == 1544
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_nested == _NESTED
@@ -586,7 +606,7 @@ def test_the_ann202_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 1281
+    assert len(found) == 1544
 
 
 def test_probe_flags_the_unannotated_private_def_but_not_the_near_misses():

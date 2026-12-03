@@ -2,22 +2,22 @@
 
 Measured 2026-11-13 with ``ruff --isolated --preview --target-version py39 --select PLR6201`` (ruff 0.17.3, the CI
 pin) over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored
-``ops/fleet_kit`` and the agent3 suite: 508 findings in 251 files, one message ("Use a set literal when testing for
+``ops/fleet_kit`` and the agent3 suite: 512 findings in 251 files (re-pinned at the s180 repo landing), one message ("Use a set literal when testing for
 membership"). ``ruff.toml`` does not select the rule and the stable rule set reports nothing for it, so no test named
 it. Found by running ``--select ALL --preview`` over production and subtracting every rule code any test mentions:
 six codes were unnamed (RUF201 is ruff.toml itself, 44 rows in one file; DOC201, DOC501, CPY001, PLW0717 and this
 one). Ruff anchors one finding on the right-hand operand of the comparison. The shapes, read from the AST:
 
 - every finding is a comparator of an ``ast.Compare`` and a ``tuple`` literal (no ``list`` literal is left in
-  production): 370 ``in`` and 138 ``not in``. The span is one source line except for 14 multi-line tuples.
-- the tuple holds 2 elements in 368 sites, 3 in 80, 4 in 41, 5 in 15, 6 in 2, 7 in 1 and 22 in 1.
+  production): 374 ``in`` and 138 ``not in``. The span is one source line except for 14 multi-line tuples.
+- the tuple holds 2 elements in 372 sites, 3 in 79, 4 in 41, 5 in 16, 6 in 2, 7 in 1 and 22 in 1.
 - 30 findings sit in frozen or packaged-app modules (``app/_game_lifecycle.py`` 5, ``core/game_snapshot.py`` 2,
   ``lcu/lcu_client.py`` 3, ``ops/rc_dev_runtime.py`` 3, ``ops/rc_supervisor.py`` 1 and three ``ops/launcher`` files
   16): counted, never edited, pinned by name.
 
 The sites are counted, not rewritten: the speed gain of a set over a two- or three-element tuple is nil, the rule's own
 fix is marked unsafe (a set needs hashable elements on both sides, so a ``Call`` or ``Name`` element that holds a list
-would raise at runtime), and 508 rewrites would touch frozen and packaging files for no behaviour gain. A NEW tuple
+would raise at runtime), and 512 rewrites would touch frozen and packaging files for no behaviour gain. A NEW tuple
 membership test is a new finding: write it as a set literal where the elements are hashable constants, or add or bump
 a row here on purpose.
 
@@ -97,7 +97,7 @@ _CENSUS = {
     "coaches/aram_team_analyzer.py": 2,
     "coaches/arena_coach.py": 2,
     "coaches/brawl_coach.py": 1,
-    "coaches/experimental_builder.py": 2,
+    "coaches/experimental_builder.py": 3,
     "coaches/loadout_resolver.py": 2,
     "coaches/sr_draft_profile.py": 1,
     "composition_advisor.py": 5,
@@ -129,7 +129,7 @@ _CENSUS = {
     "core/league_settings.py": 1,
     "core/live_item_tape.py": 3,
     "core/match_metrics.py": 1,
-    "core/meta_crawl.py": 2,
+    "core/meta_crawl.py": 1,
     "core/minimap_blob_detect.py": 2,
     "core/minimap_geometry.py": 1,
     "core/next_buy_fallback.py": 1,
@@ -141,7 +141,7 @@ _CENSUS = {
     "core/ops_panels.py": 1,
     "core/perf_curve.py": 1,
     "core/personal_build_wr.py": 1,
-    "core/player_gpi.py": 1,
+    "core/player_gpi.py": 2,
     "core/ports.py": 1,
     "core/post_game_score.py": 3,
     "core/prompt_sanitize.py": 1,
@@ -156,7 +156,6 @@ _CENSUS = {
     "core/smoothed_rates_101qq.py": 2,
     "core/sr_aram_worker.py": 1,
     "core/summoner_spell_wpa.py": 1,
-    "core/synergy_external_source.py": 1,
     "core/vision_profiles.py": 1,
     "core/vision_tesseract.py": 3,
     "core/zoi_field.py": 1,
@@ -168,7 +167,7 @@ _CENSUS = {
     "dashboard/_state_builder.py": 5,
     "dashboard/builders.py": 2,
     "dashboard/builders_home.py": 1,
-    "dashboard/builders_last_match.py": 8,
+    "dashboard/builders_last_match.py": 7,
     "dashboard/routes_build_plan.py": 2,
     "dashboard/routes_coach_choice.py": 1,
     "dashboard/routes_dictionary.py": 1,
@@ -269,9 +268,9 @@ _CENSUS = {
     "tools/gated_g303_variant_reach.py": 1,
     "tools/gated_g311_cc_blended_chip.py": 3,
     "tools/gated_g314_tower_input.py": 1,
-    "tools/gated_g412_capgap_chip.py": 1,
     "tools/gated_g505_mode_mods.py": 2,
     "tools/gated_g506_debounce_lag.py": 1,
+    "tools/gated_live_probe.py": 1,
     "tools/gated_lx01_draft_check.py": 3,
     "tools/gated_lx07_recap_check.py": 1,
     "tools/gated_lx09_mark_check.py": 1,
@@ -294,6 +293,7 @@ _CENSUS = {
     "tools/phase_watcher.py": 1,
     "tools/probe_101qq_hero_rank_double.py": 1,
     "tools/progress_watch.py": 1,
+    "tools/ratchet_rules_union.py": 2,
     "tools/rc_facts.py": 4,
     "tools/repin_subagent_cli.py": 3,
     "tools/replay_laning_verdict_validate.py": 2,
@@ -302,17 +302,17 @@ _CENSUS = {
     "tools/repo_insights.py": 2,
     "tools/run_packaged_smoke.py": 3,
     "tools/sibling_name_sweep.py": 3,
-    "tools/stop_claim_gate.py": 24,
+    "tools/stop_claim_gate.py": 28,
     "tools/strip_smart_quotes.py": 1,
     "tools/strip_u2500.py": 1,
     "tools/tft_cv_accuracy.py": 3,
     "tools/truth_gate.py": 2,
     "tools/upstream_drift_check.py": 1,
-    "vision_server/_http.py": 4,
+    "vision_server/_http.py": 3,
 }
 
-_OPERATORS = {"In": 370, "NotIn": 138}
-_TUPLE_SIZES = {2: 368, 3: 80, 4: 41, 5: 15, 6: 2, 7: 1, 22: 1}
+_OPERATORS = {"In": 374, "NotIn": 138}
+_TUPLE_SIZES = {2: 372, 3: 79, 4: 41, 5: 16, 6: 2, 7: 1, 22: 1}
 _MULTILINE_SITES = 14
 
 # The reserved (frozen or packaged-app) rows, pinned by name so a frozen file gaining a tuple test is visible.
@@ -383,10 +383,10 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 508
+    assert sum(_CENSUS.values()) == 512
     assert len(_CENSUS) == 251
-    assert sum(_OPERATORS.values()) == 508
-    assert sum(_TUPLE_SIZES.values()) == 508
+    assert sum(_OPERATORS.values()) == 512
+    assert sum(_TUPLE_SIZES.values()) == 512
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 30

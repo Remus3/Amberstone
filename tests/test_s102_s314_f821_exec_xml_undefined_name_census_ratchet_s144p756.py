@@ -1,12 +1,12 @@
 """S144-P-756 - ruff S102 (exec), S314 (stdlib XML parse) and F821 (undefined name) are pinned as exact censuses.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select S102,S314,F821`` over the whole tracked
-tree minus the vendored ``ops/fleet_kit`` and the agent3 suite: 20 findings, none of the three rules had a ratchet.
+tree minus the vendored ``ops/fleet_kit`` and the agent3 suite: 21 findings (re-pinned at the s180 repo landing), none of the three rules had a ratchet.
 
-- S102 (``exec``): ZERO in production code. Four sites in three test files (test_log_scrub_secret_redaction_s144t108,
-  test_py_source_ascii_rm300 x2, test_sr_schedule_true_audit_s144), each running a snippet or a fixture module whose
+- S102 (``exec``): ZERO in production code. Six sites in five test files (test_contributing_claims_s144p911, test_log_scrub_secret_redaction_s144t108,
+  test_py_source_ascii_rm300 x2, test_ratchet_rules_union_mro_memo_s144q249, test_sr_schedule_true_audit_s144), each running a snippet or a fixture module whose
   behaviour IS the thing under test, so the rule's advice (do not exec) has nothing to replace it with.
-- S314 (``xml.etree`` parse of untrusted data): production holds the two lines in ``core/pro_match_index.py`` that
+- S314 (``xml.etree`` parse of untrusted data): production holds the one line in ``core/pro_match_index.py`` that
   ``test_xml_parser_import_census_s144p442`` already explains (an operator-local workbook, test-only module);
   nine more sit in four test files that parse the repo's own task-scheduler XML templates or a locally written
   report, never network input.
@@ -43,12 +43,14 @@ _RULES = ("S102", "S314", "F821")
 # rule -> {file: exact count}
 _CENSUS: dict[str, dict[str, int]] = {
     "S102": {
+        "tests/test_contributing_claims_s144p911.py": 1,
         "tests/test_log_scrub_secret_redaction_s144t108.py": 1,
         "tests/test_py_source_ascii_rm300.py": 2,
+        "tests/test_ratchet_rules_union_mro_memo_s144q249.py": 1,
         "tests/test_sr_schedule_true_audit_s144.py": 1,
     },
     "S314": {
-        "core/pro_match_index.py": 2,
+        "core/pro_match_index.py": 1,
         "tests/test_now7_logger_leak_detector.py": 1,
         "tests/test_operator_notify.py": 3,
         "tests/test_pytest_ini_empty_parameter_set.py": 1,

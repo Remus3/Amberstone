@@ -3,17 +3,17 @@
 ruff.toml selects only E, F, I, UP, B and BLE, so the flake8-errmsg family (``EM``) is never run and no test named
 EM101. Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select EM101`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-456 findings in 162 files. It is a STABLE rule (a ``--preview`` run reports the same 456). Ruff anchors one finding on
-the string literal itself. Every site is the FIRST argument of the call in a ``raise Name(...)`` statement (455 name a
-bare class, 1 an attribute such as ``mod.Error``), 438 on one line and 18 a string that spans lines. 65 distinct
-exception names carry them, ValueError 155 and SystemExit 45 the two largest, then RuntimeError 19, InputError 17,
-_FallbackError 16 and BuildError 11. One frozen file carries a row (lcu/lcu_client.py 1): counted, never edited,
+506 findings in 185 files (re-pinned at the s180 repo landing). It is a STABLE rule (a ``--preview`` run reports the same 506). Ruff anchors one finding on
+the string literal itself. Every site is the FIRST argument of the call in a ``raise Name(...)`` statement (500 name a
+bare class, 6 an attribute such as ``mod.Error``), 484 on one line and 22 a string that spans lines. 75 distinct
+exception names carry them, ValueError 167 and SystemExit 47 the two largest, then RuntimeError 22, InputError 21,
+TypeError 17 and _FallbackError 16. One frozen file carries a row (lcu/lcu_client.py 1): counted, never edited,
 pinned by name. Four ops/launcher files (51 findings: updater.py 29, service_host.py 19, update_cycle.py 2,
 first_run.py 1) are packaging-owned: counted only.
 
 The sites are counted, not rewritten, on purpose: ``raise E("msg")`` and ``msg = "msg"; raise E(msg)`` build the same
 exception and the same traceback text; the rule exists to keep a traceback from echoing the source line twice, which
-buys no behaviour here and would touch 162 files, one frozen. A NEW finding is a new literal-message raise: either
+buys no behaviour here and would touch 185 files, one frozen. A NEW finding is a new literal-message raise: either
 assign the message to a variable first, or add a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -50,8 +50,11 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/_minimap_bbox.py": 1,
+    "agents/_supervisor_ephemeral.py": 3,
     "agents/_supervisor_http.py": 2,
+    "agents/agent2_backend/pipeline/orchestrator.py": 7,
     "agents/agent7_context/input_parser.py": 6,
+    "agents/agent7_context/ui_feedback.py": 1,
     "agents/agent7_context/warm_session.py": 3,
     "agents/daemon_slayer/_effects_types.py": 2,
     "agents/daemon_slayer/burst.py": 2,
@@ -67,13 +70,18 @@ _CENSUS = {
     "core/augment_external_source.py": 3,
     "core/auto_accept_pref.py": 1,
     "core/base_worker.py": 1,
-    "core/build_planner/relax.py": 7,
+    "core/build_planner/planner.py": 1,
+    "core/build_planner/relax.py": 9,
     "core/build_planner/replan.py": 1,
+    "core/claude_project.py": 1,
+    "core/coaching_timestamps.py": 1,
     "core/comp_coverage.py": 2,
     "core/damage_mix.py": 2,
     "core/disk_guard.py": 1,
     "core/draft_elo_db.py": 3,
     "core/ds_calibration.py": 1,
+    "core/ds_onhit_ap_roster.py": 1,
+    "core/ds_support_route_overrides.py": 1,
     "core/failed_load_gate.py": 1,
     "core/hot_reload.py": 1,
     "core/http_head_deadline.py": 1,
@@ -89,11 +97,14 @@ _CENSUS = {
     "core/moment_marks.py": 1,
     "core/operator_push.py": 1,
     "core/post_game_score.py": 2,
+    "core/pro_match_index.py": 1,
+    "core/provider_cascade.py": 2,
     "core/rank_tier_source.py": 2,
-    "core/raw_documents.py": 1,
+    "core/raw_documents.py": 5,
     "core/replay_analysis.py": 2,
     "core/replay_camera.py": 6,
     "core/replay_history.py": 2,
+    "core/riot_retry.py": 2,
     "core/rofl_stats_backfill.py": 1,
     "core/rune_wpa.py": 1,
     "core/sgp_client.py": 1,
@@ -103,7 +114,10 @@ _CENSUS = {
     "dashboard/_deterministic_coaching.py": 3,
     "dashboard/_handler.py": 1,
     "dashboard/_idempotency.py": 3,
+    "dashboard/_writers.py": 1,
+    "dashboard/routes_cc_conditional_pressure.py": 1,
     "dashboard/routes_dictionary.py": 5,
+    "dashboard/routes_ds_profile.py": 1,
     "dashboard/routes_ds_relscore.py": 2,
     "dashboard/routes_duo_synergy.py": 1,
     "dashboard/routes_scouting.py": 1,
@@ -116,7 +130,7 @@ _CENSUS = {
     "lcu/lcu_rune_writer.py": 3,
     "lib/ddragon/fetch.py": 1,
     "lib/game_data/build.py": 1,
-    "lib/game_data/lua_text.py": 1,
+    "lib/game_data/lua_text.py": 2,
     "lib/game_data/sources.py": 4,
     "lib/modes.py": 4,
     "lib/scrapers/_base.py": 5,
@@ -132,21 +146,27 @@ _CENSUS = {
     "ops/loop/fleet_route.py": 9,
     "ops/loop/intents.py": 3,
     "ops/loop/interrupt.py": 1,
-    "ops/loop/lane_launcher.py": 2,
+    "ops/loop/lane_launcher.py": 4,
     "ops/loop/lanes.py": 2,
+    "ops/loop/scratch_root.py": 1,
     "ops/loop/steer.py": 2,
+    "ops/phase3_setup.py": 2,
     "ops/rc_transactional_deploy.py": 12,
     "scripts/build_spell_cast_rates.py": 2,
-    "scripts/fetch_cdragon_tft.py": 1,
+    "scripts/champion_drift_alerts.py": 5,
+    "scripts/discover_champion_codes.py": 2,
+    "scripts/fetch_cdragon_tft.py": 2,
+    "scripts/fetch_external_tft_meta.py": 2,
     "scripts/precommit_pycompile.py": 5,
     "scripts/repair_tft_match_rows.py": 1,
     "scripts/rewind_catchup.py": 1,
+    "scripts/tft_patch_delta.py": 1,
     "tft/assets/icon_cache.py": 1,
-    "tft/cv/profile.py": 12,
+    "tft/cv/profile.py": 7,
     "tft/rounds/store.py": 6,
     "tft/sources/tft_log.py": 1,
     "tft/tft_placement.py": 1,
-    "tft/tft_roll_odds.py": 4,
+    "tft/tft_roll_odds.py": 1,
     "tools/_perseus_rpc.py": 5,
     "tools/atlas_fonts.py": 11,
     "tools/backup_irreplaceable.py": 1,
@@ -164,18 +184,19 @@ _CENSUS = {
     "tools/ds_antitank_build.py": 3,
     "tools/ds_cc_conditional_to_json.py": 1,
     "tools/ds_cc_output_build.py": 3,
+    "tools/ds_cross_eval/probe_champion.py": 1,
     "tools/ds_extendedduel_build.py": 3,
     "tools/ds_mobility_build.py": 3,
     "tools/ds_objdamage_build.py": 3,
-    "tools/ds_scaling_build.py": 3,
+    "tools/ds_scaling_build.py": 4,
     "tools/ds_sustain_build.py": 3,
     "tools/ds_threatrange_build.py": 3,
-    "tools/ds_waveclear_build.py": 3,
+    "tools/ds_waveclear_build.py": 4,
     "tools/ds_zonecontrol_build.py": 3,
     "tools/gated_ds_flag_eyeball.py": 1,
     "tools/gated_g101_cs_cards.py": 4,
     "tools/gated_g103_cc_pressure.py": 1,
-    "tools/gated_g232_layout_diff.py": 2,
+    "tools/gated_g232_layout_diff.py": 6,
     "tools/gated_g237_lband_shadow.py": 1,
     "tools/gated_g238_top_pick_flip.py": 3,
     "tools/gated_g239_wave_clock.py": 3,
@@ -184,13 +205,13 @@ _CENSUS = {
     "tools/gated_g311_cc_blended_chip.py": 1,
     "tools/gated_g419_cache_freeze.py": 5,
     "tools/gated_g423_base_capture.py": 1,
-    "tools/gated_g426_pgr_edge.py": 1,
+    "tools/gated_g424_calib_ready.py": 1,
     "tools/gated_lx01_draft_check.py": 1,
     "tools/gated_lx05_tape_check.py": 2,
     "tools/gated_lx07_recap_check.py": 1,
     "tools/gated_lx11_minimap_check.py": 11,
     "tools/inbox_responder_export.py": 5,
-    "tools/inbox_responder_prompt.py": 1,
+    "tools/inbox_responder_prompt.py": 3,
     "tools/inbox_responder_runner.py": 1,
     "tools/md_guard_selector.py": 1,
     "tools/moon_sync_poller.py": 2,
@@ -201,6 +222,7 @@ _CENSUS = {
     "tools/repin_subagent_cli.py": 1,
     "tools/replay_session.py": 1,
     "tools/rm_id_registry.py": 1,
+    "tools/rofl_tracked_backfill.py": 1,
     "tools/screen_agent.py": 3,
     "tools/shadow_archive_split.py": 12,
     "tools/sibling_name_sweep.py": 2,
@@ -209,6 +231,7 @@ _CENSUS = {
     "tools/stop_claim_gate.py": 8,
     "tools/tft_cv_accuracy.py": 1,
     "tools/upstream_drift_check.py": 7,
+    "vision_server/_config.py": 1,
     "vision_server/_inference.py": 1,
     "vision_server/_pool.py": 1,
 }
@@ -226,11 +249,11 @@ _LAUNCHER_ROWS = {
     "ops/launcher/updater.py": 29,
 }
 
-_TOP_EXCEPTIONS = {"ValueError": 155, "SystemExit": 45, "RuntimeError": 19, "InputError": 17, "_FallbackError": 16,
-                   "BuildError": 11}
-_DISTINCT_EXCEPTIONS = 65
-_MULTI_LINE_STRINGS = 18
-_ATTRIBUTE_CALLEES = 1
+_TOP_EXCEPTIONS = {"ValueError": 167, "SystemExit": 47, "RuntimeError": 22, "InputError": 21, "_FallbackError": 16,
+                   "TypeError": 17}
+_DISTINCT_EXCEPTIONS = 75
+_MULTI_LINE_STRINGS = 22
+_ATTRIBUTE_CALLEES = 6
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -248,9 +271,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -299,15 +320,15 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 456
-    assert len(_CENSUS) == 162
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 79
+    assert sum(_CENSUS.values()) == 506
+    assert len(_CENSUS) == 185
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 91
     assert max(_CENSUS.values()) == 29
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 62
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 185
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 38
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 73
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 86
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 64
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 195
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 46
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 89
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 91
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -341,7 +362,7 @@ def test_every_site_is_the_first_argument_of_a_raise_call():
             names[func.id] += 1
         if last > first:
             multi += 1
-    assert sum(names.values()) == 456
+    assert sum(names.values()) == 506
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(6)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

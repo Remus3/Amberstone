@@ -131,7 +131,7 @@ def test_hash_key_is_mtime_ns_and_size_and_a_vanished_file_is_rel_0_0(tmp_path, 
                         lambda web_root=None: [("a.js", real), ("gone.js", tmp_path / "missing.js")])
     monkeypatch.setattr(_static, "_ASSET_HASH_CACHE", {})
     expected = hashlib.sha1(
-        f"a.js:{st.st_mtime_ns}:{st.st_size}|gone.js:0:0".encode()).hexdigest()[:10]
+        f"a.js:{st.st_mtime_ns}:{st.st_size}|gone.js:0:0".encode(), usedforsecurity=False).hexdigest()[:10]
     assert _static.compute_asset_hash() == expected
 
 

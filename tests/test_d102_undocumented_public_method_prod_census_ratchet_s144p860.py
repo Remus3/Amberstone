@@ -32,6 +32,8 @@ row here on purpose.
   return-annotation splits, so a site cannot change shape under a count that happens to stay level.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 538 findings in 168 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -110,7 +112,7 @@ _CENSUS = {
     "core/base_worker.py": 1,
     "core/build_order.py": 2,
     "core/build_planner/planner.py": 2,
-    "core/build_planner/relax.py": 2,
+    "core/build_planner/relax.py": 1,
     "core/build_planner/replan.py": 7,
     "core/build_planner/scoring.py": 1,
     "core/coach_choices.py": 1,
@@ -187,7 +189,7 @@ _CENSUS = {
     "ops/rc_dev_runtime.py": 2,
     "ops/rc_self_monitor.py": 7,
     "ops/rc_supervisor.py": 10,
-    "scripts/discover_champion_codes.py": 2,
+    "scripts/discover_champion_codes.py": 1,
     "tft/assets/icon_cache.py": 7,
     "tft/cv/layout.py": 1,
     "tft/cv/ocr_fields.py": 7,
@@ -228,14 +230,15 @@ _CENSUS = {
     "tools/sibling_name_sweep.py": 1,
 }
 
-_TOTAL = 540
+_TOTAL = 538
 _FILES = 168
 _TOP_DIRS = {
-    "core": 159, "agents": 122, "ops": 81, "tft": 60, "tools": 60, "lib": 22, "lcu": 16, "app": 8, "modules": 3, "coaches": 2, "mc": 2, "modes": 2, "scripts": 2, "docs": 1,
+    "core": 158, "agents": 122, "ops": 81, "tools": 60, "tft": 60, "lib": 22, "lcu": 16, "app": 8, "modules": 3,
+    "mc": 2, "coaches": 2, "modes": 2, "scripts": 1, "docs": 1,
 }
 _SPLITS = {
-    "name_token": 540, "method": 540, "async": 9, "decorated": 95, "property": 72, "static_or_class": 23,
-    "dunder": 2, "yield": 0, "annotated_return": 494,
+    "name_token": 538, "method": 538, "async": 9, "decorated": 95, "property": 72, "static_or_class": 23,
+    "dunder": 2, "yield": 0, "annotated_return": 493,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.
@@ -270,9 +273,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -294,7 +295,7 @@ def _prod_diagnostics() -> list[tuple[str, dict]]:
 
 
 def _top_dir(rel: str) -> str:
-    return rel.split("/")[0] if "/" in rel else "<root>"
+    return rel.split("/", maxsplit=1)[0] if "/" in rel else "<root>"
 
 
 def _defs_by_row(tree: ast.Module) -> dict[int, list[ast.FunctionDef | ast.AsyncFunctionDef]]:

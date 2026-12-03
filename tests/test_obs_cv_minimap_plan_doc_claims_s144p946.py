@@ -138,7 +138,7 @@ def test_the_template_matcher_is_reached_only_by_offline_code():
             if "tests" in p.parts:
                 continue
             body = p.read_text(encoding="utf-8", errors="replace")
-            if re.search(r"vision_template_match", body):
+            if "vision_template_match" in body:
                 importers.append(p.relative_to(REPO_ROOT).as_posix())
     # Reached only through the atlas precompute chain; no coach, dashboard, mode or vision-server module.
     assert set(importers) <= {"core/vision_atlas_precompute.py", "core/vision_template_match.py",

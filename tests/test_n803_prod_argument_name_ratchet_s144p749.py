@@ -10,6 +10,11 @@ The S144-P-747 ratchet held N803 at zero in test code and left the production si
 - ``tools/hotkey_listener.py``: the WH_KEYBOARD_LL hook proc took the Win32 names ``nCode`` / ``wParam`` / ``lParam``;
   now ``n_code`` / ``w_param`` / ``l_param``. ctypes calls the callback positionally, so the names are free.
 
+One exception since the s180 repo landing: ``core/log_rotation.py`` ``SafeRotatingFileHandler.__init__`` takes
+``maxBytes`` / ``backupCount`` (2 sites), the keyword names of ``logging.handlers.RotatingFileHandler`` that it
+subclasses and that callers pass by keyword, so they are pinned by name and count in ``_KNOWN_STDLIB_KWARGS`` below
+(any other file, or a third site, still fails).
+
 Local-variable names (N806) are a different rule and are not part of this ratchet. Scope: every tracked ``.py`` file
 that is not test code, minus the vendored ``ops/fleet_kit``. The run uses NO config (``--isolated``).
 """
@@ -19,6 +24,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -31,6 +37,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
+
+# Stdlib-compatible keyword names kept on purpose: file -> exact N803 count.
+_KNOWN_STDLIB_KWARGS = {"core/log_rotation.py": 2}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -48,9 +57,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -62,12 +69,14 @@ def _held() -> set[str]:
 
 def test_n803_is_zero_in_production_code():
     held = _held()
-    found = sorted(
-        (rel, d["location"]["row"])
+    found = Counter(
+        rel
         for d in _ruff(["."])
         if (rel := relative_posix(Path(d["filename"]).resolve())) in held
     )
-    assert not found, f"N803 sites in production code (lowercase the argument name): {found}"
+    assert dict(found) == _KNOWN_STDLIB_KWARGS, (
+        f"N803 sites in production code (lowercase the argument name) differ from the pinned set: {dict(found)}"
+    )
 
 
 def test_probe_is_live():
@@ -84,7 +93,7 @@ def test_renamed_callbacks_keep_their_callers():
     assert "def _bubble_radius_frac(px, confidence, power, t_scalar) -> float:" in zoi
     assert "_ally_power(my_level, T)" in zoi
     assert "_enemy_power(T)" in zoi
-    assert "_bubble_radius_frac(d[\"px\"], d[\"confidence\"], power, T)" in zoi
+    assert '_bubble_radius_frac(d["px"], d["confidence"], power, T)' in zoi
     skill = (REPO_ROOT / "dashboard/routes_ds_skill_order.py").read_text(encoding="utf-8")
     assert "key=lambda letter: (_fifth_point_level(skill_order, letter)," in skill
     hook = (REPO_ROOT / "tools/hotkey_listener.py").read_text(encoding="utf-8")

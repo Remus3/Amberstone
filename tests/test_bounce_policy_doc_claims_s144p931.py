@@ -126,7 +126,7 @@ def test_every_guard_test_the_document_names_is_a_def_in_the_runner_tests():
 
 
 def test_a_bounce_fires_on_exactly_exhausted_and_refused():
-    assert runner.BOUNCE_TERMINATIONS == frozenset({"exhausted", "refused"})
+    assert frozenset({"exhausted", "refused"}) == runner.BOUNCE_TERMINATIONS
     assert "`exhausted` and `refused`" in _TEXT
     body = ast.get_source_segment(_read(_RUNNER), _function(_RUNNER, "_emit_bounce"))
     assert "if result.termination not in BOUNCE_TERMINATIONS:" in body

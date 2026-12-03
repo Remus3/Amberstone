@@ -3,15 +3,15 @@
 ``ruff.toml`` ignores UP006 ("Dict/List -> dict/list - py39 supports both, cosmetic only") and no test named the rule, so
 a new ``typing.Dict`` / ``List`` / ``Tuple`` annotation in production code is invisible. Measured 2026-11-13 with ``ruff
 --isolated --target-version py39 --line-length 120 --select UP006`` over every tracked ``.py`` that is not test code (a
-``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 1004 findings in 64 files,
-every finding on one physical line (none spans rows) and anchored on the alias name itself. By alias: Dict 482, List 295,
-Tuple 219, FrozenSet 5, Deque 2, Set 1. By directory: tools 299, core 283, ops 283, agents 139 (all under
+``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 1013 findings in 63 files (re-pinned at the s180 repo landing),
+every finding on one physical line (none spans rows) and anchored on the alias name itself. By alias: Dict 488, List 297,
+Tuple 220, FrozenSet 5, Deque 2, Set 1. By directory: tools 300, core 291, ops 283, agents 139 (all under
 agents/daemon_slayer). Three rows are frozen files (core/game_snapshot.py 36, ops/rc_dev_runtime.py 27,
 ops/rc_supervisor.py 15) and four are packaging-owned ops/launcher modules (169 sites): counted, never edited, pinned by
 name so a frozen or launcher file gaining or losing a row is a visible edit.
 
-The sites are counted, not rewritten, on purpose: py39 accepts both spellings, the rule is cosmetic, and rewriting 1004
-annotations across 64 files would touch frozen and packaging files for no behaviour gain. A NEW finding is a new typing
+The sites are counted, not rewritten, on purpose: py39 accepts both spellings, the rule is cosmetic, and rewriting 1013
+annotations across 63 files would touch frozen and packaging files for no behaviour gain. A NEW finding is a new typing
 alias: write the builtin generic (``dict[str, int]``, valid on py39 in an annotation), or add a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -59,9 +59,9 @@ _CENSUS = {
     "agents/daemon_slayer/scenario_matrix.py": 25,
     "agents/daemon_slayer/spike_markers.py": 14,
     "agents/daemon_slayer/summoners.py": 1,
-    "core/aram_balance_context.py": 29,
+    "core/aram_balance_context.py": 35,
     "core/aram_item_interaction_context.py": 12,
-    "core/aram_tenacity_context.py": 17,
+    "core/aram_tenacity_context.py": 20,
     "core/base_worker.py": 3,
     "core/config_validator.py": 18,
     "core/cost_tracker.py": 3,
@@ -78,11 +78,10 @@ _CENSUS = {
     "core/metrics_cache.py": 17,
     "core/precomputed_build_coach.py": 1,
     "core/precomputed_laning_coach.py": 7,
-    "core/prom_metrics.py": 9,
+    "core/prom_metrics.py": 11,
     "core/riot_retry.py": 1,
     "core/self_cast_log.py": 29,
-    "core/shaper.py": 4,
-    "core/sr_aram_worker.py": 1,
+    "core/sr_aram_worker.py": 2,
     "core/tft_stage_gate.py": 3,
     "core/tft_worker.py": 2,
     "core/vision_routing.py": 2,
@@ -98,7 +97,7 @@ _CENSUS = {
     "ops/rc_transactional_deploy.py": 38,
     "tools/build_third_party_notices.py": 86,
     "tools/ci_impact_selector.py": 14,
-    "tools/console_flash_attribute.py": 20,
+    "tools/console_flash_attribute.py": 21,
     "tools/console_flash_control.py": 1,
     "tools/gated_lx04_cast_check.py": 15,
     "tools/gated_lx06_events_check.py": 23,
@@ -116,9 +115,9 @@ _CENSUS = {
 # Frozen files that carry a row: counted, never edited.
 _FROZEN_ROWS = {"core/game_snapshot.py", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py"}
 
-_DIR_TOTALS = {"tools": 299, "core": 283, "ops": 283, "agents": 139}
+_DIR_TOTALS = {"tools": 300, "core": 291, "ops": 283, "agents": 139}
 
-_ALIAS_SPLIT = {"Dict": 482, "List": 295, "Tuple": 219, "FrozenSet": 5, "Deque": 2, "Set": 1}
+_ALIAS_SPLIT = {"Dict": 488, "List": 297, "Tuple": 220, "FrozenSet": 5, "Deque": 2, "Set": 1}
 
 _MESSAGE = re.compile(r"^Use `[\w.]+` instead of `(\w+)` for type annotation$")
 
@@ -139,9 +138,7 @@ def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -179,8 +176,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1004
-    assert len(_CENSUS) == 64
+    assert sum(_CENSUS.values()) == 1013
+    assert len(_CENSUS) == 63
     dirs = Counter(rel.split("/")[0] for rel in _CENSUS)
     assert set(dirs) == set(_DIR_TOTALS)
     totals: Counter = Counter()

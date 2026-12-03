@@ -27,6 +27,8 @@ site (add a row here on purpose).
   has no other base and defines nothing but ``__del__``.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree (FURB189 1, S405 1); counts quoted above are the original measurement, the pinned constants below are authoritative.
 """
 from __future__ import annotations
 
@@ -52,8 +54,12 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # rule -> repo-relative file -> exact production finding count.
 _CENSUS = {
-    "S405": {"core/pro_match_index.py": 1},
-    "FURB189": {"dashboard/_context.py": 1},
+    "FURB189": {
+        "dashboard/_context.py": 1,
+    },
+    "S405": {
+        "core/pro_match_index.py": 1,
+    },
 }
 
 
@@ -74,9 +80,7 @@ def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> li
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -127,7 +131,7 @@ def test_census_totals():
 
 
 def test_s405_site_is_the_aliased_elementtree_import_feeding_two_parses():
-    """The one S405 finding is ``import xml.etree.ElementTree as ET``; the file still parses only its two zip members."""
+    """The one S405 finding is ``import xml.etree.ElementTree as ET``; the file still parses its two zip members through one fromstring call."""
     findings = [f for f in _prod_findings() if f[0] == "S405"]
     assert len(findings) == 1
     _, rel, row, col = findings[0]
@@ -139,8 +143,8 @@ def test_s405_site_is_the_aliased_elementtree_import_feeding_two_parses():
     calls = [n for n in ast.walk(tree)
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
              and isinstance(n.func.value, ast.Name) and n.func.value.id == "ET"]
-    assert sorted(c.func.attr for c in calls) == ["fromstring", "fromstring"], (
-        "the module does more with ET than the two fromstring calls the S314 census pins"
+    assert sorted(c.func.attr for c in calls) == ["fromstring"], (
+        "the module does more with ET than the one fromstring call (in _read_part) the S314 census pins; re-pinned at the s180 repo landing, the two parts now share one parse helper"
     )
 
 

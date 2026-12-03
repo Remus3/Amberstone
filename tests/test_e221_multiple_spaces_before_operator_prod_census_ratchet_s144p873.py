@@ -1,18 +1,18 @@
 """S144-P-873 - ruff E221 (multiple spaces before an operator, a preview rule) is pinned as an exact production census.
 
 Measured 2026-11-13 with ``ruff --isolated --preview --target-version py39 --select E221`` over every tracked ``.py`` that
-is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 1322
-findings in 86 files, and no test named the rule (its siblings E222, E241, E251, E272 and E226 each have a pin). It is
+is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 1310
+findings in 84 files (re-pinned at the s180 repo landing), and no test named the rule (its siblings E222, E241, E251, E272 and E226 each have a pin). It is
 preview-only: the stable rule set reports nothing, so this is the only place the sites are watched. Ruff anchors a
 finding on the run of spaces itself, all on one line. Every site is a column-alignment run of two or more spaces
-directly before an operator, with a non-space character before the run: the operator split is ``=`` (1308), ``+=`` (6),
-``*`` (4), ``/`` (3) and ``&`` (1). They are the ``NAME   = value`` blocks lined up on the equals sign. Eleven of the
+directly before an operator, with a non-space character before the run: the operator split is ``=`` (1297), ``+=`` (6),
+``*`` (4) and ``/`` (3). They are the ``NAME   = value`` blocks lined up on the equals sign. Eleven of the
 files are frozen (app/__init__.py, app/_game_lifecycle.py, app/_health_monitor.py, app/_state_authority.py,
 core/game_snapshot.py, core/log_setup.py, core/moon_proxy.py, lcu/lcu_client.py, main.py, ops/rc_dev_runtime.py and
 ops/rc_supervisor.py, 367 rows): counted, never edited, pinned by name.
 
 The sites are counted, not rewritten, on purpose: ``a   = 1`` and ``a = 1`` parse identically, so the rewrite gains no
-behaviour, it would undo deliberate alignment in 86 files, and 11 of them are frozen. A NEW finding is a new aligned
+behaviour, it would undo deliberate alignment in 84 files, and 11 of them are frozen. A NEW finding is a new aligned
 operator: either single-space it, or add a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -72,7 +72,6 @@ _CENSUS = {
     "core/enemy_aware_stats.py": 3,
     "core/feature_policy.py": 24,
     "core/game_snapshot.py": 179,
-    "core/hotkeys.py": 6,
     "core/log_setup.py": 2,
     "core/metrics_cache.py": 28,
     "core/moon_proxy.py": 12,
@@ -85,7 +84,7 @@ _CENSUS = {
     "dashboard/_liveclient.py": 8,
     "dashboard/builders.py": 1,
     "dashboard/builders_home.py": 2,
-    "dashboard/builders_last_match.py": 15,
+    "dashboard/builders_last_match.py": 14,
     "dashboard/builders_lcu_enrich.py": 15,
     "dashboard/routes_adaptive_summoners.py": 14,
     "dashboard/routes_last_match.py": 2,
@@ -111,13 +110,12 @@ _CENSUS = {
     "ops/rc_state_validator.py": 15,
     "ops/rc_supervisor.py": 69,
     "ops/rc_transactional_deploy.py": 5,
-    "role_profiles.py": 2,
     "scripts/build_champ_kda.py": 2,
     "scripts/champion_drift_alerts.py": 4,
     "scripts/data_pipeline.py": 17,
     "scripts/db_size_monitor.py": 2,
     "scripts/rewind_scraper.py": 25,
-    "scripts/team_planner_sync.py": 5,
+    "scripts/team_planner_sync.py": 2,
     "tft/tft_coach_engine.py": 40,
     "tft/tft_state_reader.py": 1,
     "tft/tft_vision_reader.py": 1,
@@ -149,7 +147,7 @@ _FROZEN_ROWS = {
     "ops/rc_supervisor.py": 69,
 }
 
-_OPERATORS = {"=": 1308, "+=": 6, "*": 4, "/": 3, "&": 1}
+_OPERATORS = {"=": 1297, "+=": 6, "*": 4, "/": 3}
 _OPERATOR_AFTER = re.compile(r"[^\sA-Za-z0-9_(\[{\"']+")
 
 
@@ -170,9 +168,7 @@ def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> li
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -221,9 +217,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1322
-    assert len(_CENSUS) == 86
-    assert sum(_OPERATORS.values()) == 1322
+    assert sum(_CENSUS.values()) == 1310
+    assert len(_CENSUS) == 84
+    assert sum(_OPERATORS.values()) == 1310
     assert max(_CENSUS.values()) == _CENSUS["core/game_snapshot.py"] == 179
     assert sum(1 for rel in _CENSUS if rel.startswith("coaches/")) == 8
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 10

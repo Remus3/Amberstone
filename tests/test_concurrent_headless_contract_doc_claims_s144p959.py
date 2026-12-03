@@ -46,11 +46,11 @@ def test_doc_is_ascii_lf_and_opens_on_its_status():
 def test_max_concurrent_slots_is_not_a_symbol_and_the_real_key_is_read_and_set():
     """The doc names MAX_CONCURRENT_SLOTS only as an absent symbol."""
     out = subprocess.run(
-        ["git", "grep", "-l", "MAX_CONCURRENT_SLOTS", "--", "*.py"], cwd=REPO_ROOT, capture_output=True, text=True,
+        ["git", "grep", "-l", "MAX_CONCURRENT_SLOTS", "--", "*.py"], cwd=REPO_ROOT, capture_output=True, text=True, check=False,
     ).stdout
     hits = [ln for ln in out.splitlines() if ln]
-    assert hits == [] or hits == ["tests/test_concurrent_headless_contract_doc_claims_s144p959.py"], hits
-    assert re.search(r"No `MAX_CONCURRENT_SLOTS` symbol exists", _FLAT)
+    assert hits in ([], ["tests/test_concurrent_headless_contract_doc_claims_s144p959.py"]), hits
+    assert "No `MAX_CONCURRENT_SLOTS` symbol exists" in _FLAT
     controller = _read("ops/loop/loop_controller.py")
     assert 'CFG.get("max_concurrent_lanes"' in controller
     cfg = json.loads(_read("ops/loop/config.json"))

@@ -15,6 +15,8 @@ edited on purpose.
 
 Each row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the census, so
 the table never carries a dead or stale row (the baseline only shrinks). The run uses NO config (``--isolated``).
+
+Re-pinned at the s180 repo landing to the merged tree: 119 findings in 53 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
 """
 from __future__ import annotations
 
@@ -79,6 +81,7 @@ _CENSUS = {
     "tests/test_rm875_ds_calibration_rerun_inputs.py": 1,
     "tests/test_role_bracket_bench_true_audit_s144.py": 1,
     "tests/test_routes_duo_synergy_true_audit_s144t601.py": 3,
+    "tests/test_routes_spike_markers_true_audit_s144t341.py": 5,
     "tests/test_routes_team_context_true_audit_s144.py": 2,
     "tests/test_screen_read.py": 1,
     "tests/test_state_builder_archetype_nudge.py": 3,
@@ -152,8 +155,8 @@ def test_census_files_are_tracked_test_code():
 
 
 def test_census_total_is_pinned():
-    assert sum(_CENSUS.values()) == 114
-    assert len(_CENSUS) == 52
+    assert sum(_CENSUS.values()) == 119
+    assert len(_CENSUS) == 53
 
 
 def test_every_site_is_a_call_with_a_lambda_argument():

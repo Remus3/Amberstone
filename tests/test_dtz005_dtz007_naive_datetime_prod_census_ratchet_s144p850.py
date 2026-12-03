@@ -2,14 +2,14 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select DTZ005,DTZ007`` over every tracked ``.py`` that
 is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-45 findings in 31 (rule, file) rows over 26 files. ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+43 findings in 31 (rule, file) rows over 26 files (re-pinned at the s180 repo landing). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-datetimez family never runs and no test named either rule. Both are stable rules (no preview flag is needed).
 
 What the sites are, so a reader does not have to re-derive them:
 
-- DTZ005 (37 sites) is a call to ``datetime.now()`` with no argument, always on one line. The value is the host's LOCAL
+- DTZ005 (35 sites) is a call to ``datetime.now()`` with no argument, always on one line. The value is the host's LOCAL
   wall clock on purpose: log-file stamps, backup and report file names, ``YYYY-MM-DD`` day keys that match the local
-  ``logs/YYYY-MM-DD.log`` names, and ``generated_at`` fields. Spelling: 32 ``datetime.now()``, 4
+  ``logs/YYYY-MM-DD.log`` names, and ``generated_at`` fields. Spelling: 30 ``datetime.now()``, 4
   ``datetime.datetime.now()`` and 1 ``_dt.datetime.now()``.
 - DTZ007 (8 sites) is a ``datetime.strptime`` of a format with no ``%z``, i.e. a naive parse of a local stamp that RC
   itself wrote in local time; the ``.timestamp()`` that follows reads it back as local time, the same clock. Spelling:
@@ -63,7 +63,7 @@ _CENSUS = {
     ("DTZ005", "ops/migrate/e_move_helpers.py"): 1,
     ("DTZ005", "ops/rc_transactional_deploy.py"): 1,
     ("DTZ005", "performance_tracker.py"): 2,
-    ("DTZ005", "scripts/champion_drift_alerts.py"): 3,
+    ("DTZ005", "scripts/champion_drift_alerts.py"): 1,
     ("DTZ005", "scripts/db_size_monitor.py"): 1,
     ("DTZ005", "scripts/repair_tft_match_rows.py"): 3,
     ("DTZ005", "tft/placement_aggregator.py"): 1,
@@ -86,11 +86,11 @@ _CENSUS = {
 }
 
 # Per-rule totals.
-_RULE_TOTALS = {"DTZ005": 37, "DTZ007": 8}
+_RULE_TOTALS = {"DTZ005": 35, "DTZ007": 8}
 
 # (rule, callee spelling) -> exact production site count; the callee is the span text up to the opening parenthesis.
 _CALLEES = {
-    ("DTZ005", "datetime.now"): 32,
+    ("DTZ005", "datetime.now"): 30,
     ("DTZ005", "datetime.datetime.now"): 4,
     ("DTZ005", "_dt.datetime.now"): 1,
     ("DTZ007", "datetime.strptime"): 7,
@@ -125,9 +125,7 @@ def _ruff(args: list[str], stdin: str | None = None, rules: str = _RULES) -> lis
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -141,7 +139,7 @@ def _prod_diagnostics() -> list[tuple[str, str, dict]]:
     """(rule, file, raw ruff diagnostic) of every production finding, sorted by rule, file and position."""
     held = _held()
     out = []
-    for d in _ruff(["."]):
+    for d in _ruff(["."], rules=_RULES):
         rel = relative_posix(Path(d["filename"]).resolve())
         if rel in held:
             out.append((d["code"], rel, d))
@@ -164,15 +162,15 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one rule's count for another's."""
-    assert sum(_CENSUS.values()) == 45
+    assert sum(_CENSUS.values()) == 43
     assert len(_CENSUS) == 31
-    assert sum(_RULE_TOTALS.values()) == 45
+    assert sum(_RULE_TOTALS.values()) == 43
     assert set(_RULE_TOTALS) == set(_RULES.split(","))
     by_rule: Counter = Counter()
     for (code, _), n in _CENSUS.items():
         by_rule[code] += n
     assert dict(by_rule) == _RULE_TOTALS
-    assert sum(_CALLEES.values()) == 45
+    assert sum(_CALLEES.values()) == 43
     assert not [rel for _, rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert len({rel for _, rel in _CENSUS}) == 26
 
@@ -215,7 +213,7 @@ def test_the_flake8_datetimez_family_stays_unselected():
 def test_census_files_report_the_same_totals_directly():
     """A run over just the census files (no walk, no filter) reports the pinned per-rule totals."""
     files = sorted({rel for _, rel in _CENSUS})
-    found = Counter(d["code"] for d in _ruff(files))
+    found = Counter(d["code"] for d in _ruff(files, rules=_RULES))
     assert dict(found) == _RULE_TOTALS
 
 
@@ -232,6 +230,6 @@ def test_probe_flags_each_pattern_but_not_the_near_misses():
         "e = datetime.strptime('2026-01-01 +0000', '%Y-%m-%d %z')\n"  # clean: carries a zone
         "f = datetime.fromtimestamp(0, tz=timezone.utc)\n"  # clean
     )
-    found = Counter(d["code"] for d in _ruff(["--stdin-filename", "probe.py", "-"], stdin=src))
+    found = Counter(d["code"] for d in _ruff(["--stdin-filename", "probe.py", "-"], stdin=src, rules=_RULES))
     assert found["DTZ005"] == 2
     assert found["DTZ007"] == 1

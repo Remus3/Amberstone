@@ -2,17 +2,17 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select E701`` / ``E702`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-378 E701 sites in 39 files and 239 E702 sites in 24 files, and neither rule had a ratchet (E703, a trailing semicolon,
+369 E701 sites in 37 files and 233 E702 sites in 22 files (re-pinned at the s180 repo landing), and neither rule had a ratchet (E703, a trailing semicolon,
 measures zero). Every site is a hand-compacted one-liner, not a bug.
 
 - E701 (a colon followed by a statement on the same line): the finding sits on the ``:`` and the first statement of
-  the block starts on that line. 225 are the body of an ``if`` / ``elif``, 19 are an ``else:`` body, 78 are an
-  ``except`` handler body, 54 are a ``try:`` body and 2 are a ``with`` body. No ``for`` / ``while`` / ``def`` /
+  the block starts on that line. 220 are the body of an ``if`` / ``elif``, 19 are an ``else:`` body, 76 are an
+  ``except`` handler body, 53 are a ``try:`` body and 1 is a ``with`` body. No ``for`` / ``while`` / ``def`` /
   ``class`` one-liner exists.
 - E702 (a semicolon between statements): the finding sits on the ``;`` and the statement before it ends, and the one
   after it starts, on that line as siblings of one block.
 
-Expanding 617 lines in 49 modules (14 files carry both rules) changes no behaviour and would churn blame for nothing, and 59 E701 plus 23 E702
+Expanding 602 lines in 46 modules (13 files carry both rules) changes no behaviour and would churn blame for nothing, and 59 E701 plus 23 E702
 sites are in frozen modules (``app/__init__.py``, ``app/_game_lifecycle.py``, ``app/_state_authority.py``,
 ``core/log_setup.py``, ``lcu/lcu_client.py``) that no lane edits, so the sites are counted, not rewritten.
 
@@ -54,7 +54,7 @@ _E701 = {
     "app/_state_authority.py": 9,
     "coach_integration/_sr_prompt.py": 9,
     "coaches/brawl_coach.py": 2,
-    "coaches/experimental_builder.py": 6,
+    "coaches/experimental_builder.py": 4,
     "coaches/tft_coach.py": 3,
     "core/defensive_picks.py": 13,
     "core/liveclient_cache.py": 2,
@@ -79,8 +79,6 @@ _E701 = {
     "scripts/build_champion_benchmarks.py": 1,
     "scripts/data_pipeline.py": 14,
     "scripts/db_size_monitor.py": 4,
-    "scripts/patch_champion.py": 5,
-    "scripts/probe_missing_codes.py": 2,
     "scripts/team_planner_sync.py": 2,
     "tft/tft_coach_engine.py": 8,
     "tft/tft_live_analysis.py": 33,
@@ -106,10 +104,8 @@ _E702 = {
     "ops/loop/claude_stub.py": 1,
     "ops/loop/loop_controller.py": 2,
     "performance_tracker.py": 56,
-    "scripts/cache_ddragon_assets.py": 2,
     "scripts/data_pipeline.py": 4,
     "scripts/db_size_monitor.py": 2,
-    "scripts/probe_missing_codes.py": 4,
     "scripts/team_planner_sync.py": 3,
     "tft/tft_live_analysis.py": 43,
     "tft/tft_state_reader.py": 17,
@@ -119,11 +115,11 @@ _E702 = {
 
 # E701 owner split: (owning node type, block field) of the statement that follows the colon.
 _E701_OWNERS = {
-    ("If", "body"): 225,
-    ("ExceptHandler", "body"): 78,
-    ("Try", "body"): 54,
+    ("If", "body"): 220,
+    ("ExceptHandler", "body"): 76,
+    ("Try", "body"): 53,
     ("If", "orelse"): 19,
-    ("With", "body"): 2,
+    ("With", "body"): 1,
 }
 
 
@@ -142,9 +138,7 @@ def _ruff(rule: str, args: list[str], stdin: str | None = None) -> list[dict]:
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -222,11 +216,11 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert (sum(_E701.values()), len(_E701)) == (378, 39)
-    assert (sum(_E702.values()), len(_E702)) == (239, 24)
-    assert sum(_E701_OWNERS.values()) == 378
-    assert len({*_E701, *_E702}) == 49
-    assert len(_E701.keys() & _E702.keys()) == 14
+    assert (sum(_E701.values()), len(_E701)) == (369, 37)
+    assert (sum(_E702.values()), len(_E702)) == (233, 22)
+    assert sum(_E701_OWNERS.values()) == 369
+    assert len({*_E701, *_E702}) == 46
+    assert len(_E701.keys() & _E702.keys()) == 13
 
 
 def test_every_e701_site_is_a_colon_before_a_block():
@@ -242,7 +236,7 @@ def test_every_e701_site_is_a_colon_before_a_block():
         owners = _owners_after_colon(tree, row, col)
         assert len(owners) == 1, f"{rel}:{row}:{col} opens {len(owners)} blocks on its line: {owners}"
         split[owners[0]] += 1
-    assert sum(split.values()) == 378
+    assert sum(split.values()) == 369
     assert split == _E701_OWNERS
 
 
@@ -258,7 +252,7 @@ def test_every_e702_site_is_a_semicolon_between_siblings():
         assert _source_char(lines, row, col) == ";", f"{rel}:{row}:{col} is not a semicolon"
         assert _siblings_around(tree, row, col) == 1, f"{rel}:{row}:{col} does not join two sibling statements"
         total += 1
-    assert total == 239
+    assert total == 233
 
 
 def test_probe_is_live():

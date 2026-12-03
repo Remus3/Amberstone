@@ -1,17 +1,17 @@
 """S144-P-834 - ruff E241 (multiple spaces after a comma, a preview rule) is pinned as an exact production census.
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select E241`` over every tracked ``.py`` that
-is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 640
-findings in 58 files on 529 source lines, and no test named the rule. It is preview-only: the stable rule set reports
+is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 634
+findings in 56 files on 524 source lines (re-pinned at the s180 repo landing), and no test named the rule. It is preview-only: the stable rule set reports
 nothing, so this is the only place the sites are watched. Ruff anchors a finding on the run of spaces itself, all on one
 line. Every site is a column-alignment run of two or more spaces directly after a comma, with real code following it on
-the same line: the character after the run is a quote (372), a name (163), a digit (98) or an opening bracket (7). They
+the same line: the character after the run is a quote (366), a name (163), a digit (98) or an opening bracket (7). They
 are the columns of a table-shaped literal (a dict of short rows, a tuple of tuples, an argument list lined up under the
 one above). Four of the files are frozen (app/_health_monitor.py, lcu/lcu_client.py, main.py and ops/rc_supervisor.py, 25
 rows): counted, never edited, pinned by name.
 
 The sites are counted, not rewritten, on purpose: ``(1,  2)`` and ``(1, 2)`` parse identically, so the rewrite gains no
-behaviour, it would undo deliberate column alignment across 58 files, and 4 of them are frozen. A NEW finding is a new
+behaviour, it would undo deliberate column alignment across 56 files, and 4 of them are frozen. A NEW finding is a new
 aligned column: either single-space it, or add a row here on purpose.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -65,7 +65,6 @@ _CENSUS = {
     "core/metrics_cache.py": 3,
     "core/mode_capabilities.py": 1,
     "core/resource_manager.py": 1,
-    "core/theme.py": 4,
     "core/vision_tesseract.py": 5,
     "dashboard/_state_builder.py": 3,
     "dashboard/builders_lcu_enrich.py": 4,
@@ -87,7 +86,6 @@ _CENSUS = {
     "main.py": 2,
     "ops/rc_self_monitor.py": 8,
     "ops/rc_supervisor.py": 1,
-    "scripts/champion_drift_alerts.py": 2,
     "scripts/db_size_monitor.py": 8,
     "scripts/rewind_scraper.py": 19,
     "tft/tft_coach_engine.py": 21,
@@ -108,8 +106,8 @@ _CENSUS = {
 _FROZEN_ROWS = {"app/_health_monitor.py": 1, "lcu/lcu_client.py": 21, "main.py": 2, "ops/rc_supervisor.py": 1}
 
 # Class of the character right after the run of spaces.
-_AFTER = {"quote": 372, "name": 163, "digit": 98, "open": 7}
-_SITE_LINES = 529
+_AFTER = {"quote": 366, "name": 163, "digit": 98, "open": 7}
+_SITE_LINES = 524
 
 
 def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> list[dict]:
@@ -129,9 +127,7 @@ def _ruff(args: list[str], stdin: str | None = None, preview: bool = True) -> li
 
 
 def _is_prod(rel: str) -> bool:
-    if rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE):
-        return False
-    return True
+    return not (rel.startswith("tests/") or "/tests/" in rel or rel.startswith(_OUT_OF_SCOPE))
 
 
 def _held() -> set[str]:
@@ -188,9 +184,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 640
-    assert len(_CENSUS) == 58
-    assert sum(_AFTER.values()) == 640
+    assert sum(_CENSUS.values()) == 634
+    assert len(_CENSUS) == 56
+    assert sum(_AFTER.values()) == 634
     assert max(_CENSUS.values()) == _CENSUS["core/match_metrics.py"] == 100
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 8
     assert sum(1 for rel in _CENSUS if rel.startswith("dashboard/")) == 13

@@ -1,14 +1,14 @@
 """S144-P-832 - ruff PT027 (unittest-style ``assertRaises`` in a pytest suite) is pinned as an exact per-file census.
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select PT027`` over every tracked ``.py`` minus the
-vendored ``ops/fleet_kit`` and the agent3 suite: 434 findings in 144 files, ALL of them test code, after this slice
+vendored ``ops/fleet_kit`` and the agent3 suite: 466 findings in 146 files (re-pinned at the s180 repo landing), ALL of them test code, after this slice
 converted the six sites of three modules (``tests/fu01_minimap/test_http_override.py`` 2,
 ``tests/phase8_smoke/test_sr_user_builds.py`` 3, ``tests/snapshot_regressions/test_snapshot_authority.py`` 1) from
 ``self.assertRaises(X)`` to ``pytest.raises(X)``; the conversion is one-for-one in context-manager form (same
 exception type, same body), so no assertion changes meaning. Production code carries zero (asserted separately). PT027
 had no ratchet and no row named it.
 
-The remaining sites are counted, not rewritten: a bulk ``--unsafe-fixes`` rewrite is a 144-file edit to test modules
+The remaining sites are counted, not rewritten: a bulk ``--unsafe-fixes`` rewrite is a 146-file edit to test modules
 other lanes are changing, and the call form ``self.assertRaises(X, fn, *args)`` or a ``with ... as cm`` that reads
 ``cm.exception`` needs a per-site rewrite (``excinfo.value``). A NEW unittest-style raise check cannot enter unless this
 census is edited on purpose, and the three converted modules are held at zero because they are absent from the table.
@@ -131,6 +131,7 @@ _CENSUS = {
     "tests/test_build_order_score_by_plumb.py": 1,
     "tests/test_build_order_variants.py": 1,
     "tests/test_build_orders_generate_score_by.py": 1,
+    "tests/test_build_planner_legality_true_audit_s144t420.py": 2,
     "tests/test_champion_loadout_collapse_aram_arena.py": 3,
     "tests/test_coach_choices.py": 1,
     "tests/test_coaching_data_lock.py": 5,
@@ -160,6 +161,7 @@ _CENSUS = {
     "tests/test_rc_dev_runtime_atomic_write_retry.py": 3,
     "tests/test_rc_transactional_deploy.py": 15,
     "tests/test_relax_recommender_p210.py": 7,
+    "tests/test_relax_true_audit_s144t478.py": 30,
     "tests/test_replan_hysteresis.py": 1,
     "tests/test_replay_history.py": 2,
     "tests/test_resolved_wr_true_audit_s144t155.py": 1,
@@ -250,8 +252,8 @@ def test_census_files_are_tracked_test_code():
 
 
 def test_census_total_is_pinned():
-    assert sum(_CENSUS.values()) == 434
-    assert len(_CENSUS) == 144
+    assert sum(_CENSUS.values()) == 466
+    assert len(_CENSUS) == 146
 
 
 @pytest.mark.parametrize("rel", _CONVERTED)

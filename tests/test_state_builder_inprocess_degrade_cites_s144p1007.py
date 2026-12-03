@@ -137,7 +137,7 @@ def test_position_cite_patterns_match_the_old_shapes():
         "with ``except Exception`` at ``dashboard/_lcu_inprocess.py:340``, so",
         "(``dashboard/routes_state.py:167-178``), i.e. about 2 Hz, so an",
         "  * ``_read_lcu_snapshot``                dashboard/_state_builder.py:155",
-        "  * logger name \"rc.web_dashboard\"        dashboard/_state_builder.py:42,",
+        '  * logger name "rc.web_dashboard"        dashboard/_state_builder.py:42,',
     ):
         assert _POSITION_CITE.search(old), old
     for old in ("                                          dashboard/_lcu_inprocess.py:78",

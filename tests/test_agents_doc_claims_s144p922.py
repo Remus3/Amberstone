@@ -180,7 +180,7 @@ def test_state_files_tracked_and_ignored_as_the_doc_says() -> None:
             assert rel in tracked
             continue
         assert rel not in tracked, rel + " is runtime state, never tracked"
-        ignored = subprocess.run(["git", "check-ignore", "-q", rel], cwd=REPO_ROOT).returncode
+        ignored = subprocess.run(["git", "check-ignore", "-q", rel], cwd=REPO_ROOT, check=False).returncode
         assert ignored == 0, rel + " must be gitignored"
     version = json.loads(_read("agents/state/resolved_decisions.json"))["version"]
     assert _module_constants(_COMMON)["EXPECTED_DECISIONS_VERSION"] == version
