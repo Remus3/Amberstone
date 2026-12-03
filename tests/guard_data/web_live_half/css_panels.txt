@@ -87,7 +87,7 @@ eaec5bc1f984bbdfe64bbaa52661829445c4fd8286e5d3573aa550fa4b0fb82c  web/css/panels
 
 c71cba4e7ba47f01bd44767af5847874d847e8e7353f1c1b3c9772789d473fae  web/css/panels/perf_curve.css
 
-638f1f209cf8a4ee850ea0e7a853a44854e1abda986fdb61d1455687f2b413e2  web/css/panels/personal_build.css
+fc86a5a09ef0eb89cccdcaed837914fab6aec30255cb441e5dc6595ccb404063  web/css/panels/personal_build.css
 
 605e2f7d0b0e631d125ae85b8842454e420e7f1c330c20347f45613815e140b4  web/css/panels/personal_context.css
 

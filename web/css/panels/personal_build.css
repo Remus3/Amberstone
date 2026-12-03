@@ -77,12 +77,19 @@
   overflow-wrap: anywhere;
 }
 
+/* s180 integration: the label is the line's eyebrow, on its own line, so the
+ * item names get the card's whole width. Inline, the names wrapped onto a
+ * second line in one face and not in another (1920x920: 547 px in the
+ * fallback face against 532 px of room), so the body height moved when the
+ * webfont swapped in (RM-1073, tests/snapshot_panels/
+ * test_view_body_font_swap.py). Stacked, the line is two rows in every face
+ * and the names still wrap whole at narrow widths (S144-U-305). */
 .pbw-usual-label {
+  display: block;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--faint);
-  margin-right: 4px;
 }
 
 .pbw-insight {
