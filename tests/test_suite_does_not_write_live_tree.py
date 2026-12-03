@@ -97,49 +97,54 @@ _CENSUS = (
     # who re-measures and gets 200 bytes knows the fix held, and one who gets
     # 180000 knows it did not.
     ("logs/agents/supervisor.log", 182940, 850, _FIXED, "logging-handler-ctor",
-     "agents/_supervisor_common.py:224 builds the logger at IMPORT and tees "
-     "the 'rc' logger into it, so every rc.* record in the worker landed here"),
+     "agents/_supervisor_common.py _build_logger builds the logger at IMPORT and "
+     "_install_rc_log_tee tees the 'rc' logger into it, so every rc.* record in "
+     "the worker landed here"),
     ("logs/cost_health_watchdog.log", 2035, 3, _FIXED, "spec-loaded-tool-logs",
      "tools/cost_health_watchdog.py _log_line writes with plain file I/O, and the "
      "tests load the tool by file path so it is absent from sys.modules"),
     ("logs/hotkey_listener.log", 267, 2, _FIXED, "logging-handler-ctor",
-     "tools/hotkey_listener.py:95 resolves its log from __file__ inside the "
-     "logger builder - no module constant exists to patch"),
+     "tools/hotkey_listener.py _setup_logging resolves its log from __file__ inside the "
+     "logger builder (the LFRotatingFileHandler path) - no module constant exists "
+     "to patch"),
     # --- appends to live shadow / trace corpora --------------------------
     ("data/aram_coach_shadow.jsonl", 2946, 2, _FIXED, "shadow-paths",
-     "core/aram_coach_shadow.py:34 SHADOW_PATH was absent from _SHADOW_MODULES"),
+     "core/aram_coach_shadow.py module-level SHADOW_PATH was absent from "
+     "_SHADOW_MODULES"),
     ("data/objective_playbook_shadow.jsonl", 1260, 4, _FIXED, "shadow-paths",
-     "core/objective_playbook_shadow.py:28 SHADOW_PATH, same omission"),
+     "core/objective_playbook_shadow.py module-level SHADOW_PATH, same omission"),
     ("data/macro_response_shadow.jsonl", 960, 4, _FIXED, "shadow-paths",
-     "core/macro_response_shadow.py:29 SHADOW_PATH, same omission"),
+     "core/macro_response_shadow.py module-level SHADOW_PATH, same omission"),
     ("data/anvil_shadow.jsonl", 541, 1, _FIXED, "shadow-paths",
-     "core/anvil_shadow.py:39 SHADOW_PATH, same omission"),
+     "core/anvil_shadow.py module-level SHADOW_PATH, same omission"),
     ("data/coach_tick_trace.jsonl", 286, 2, _FIXED, "prod-path-globals",
-     "coaches/_base_coach.py:660 derives the path from _APP_DIR at call time"),
+     "coaches/_base_coach.py _trace_coach_tick derives the path from _APP_DIR at "
+     "call time"),
     # --- live state JSON replaced wholesale via atomic rename ------------
     ("data/ratings/last_tft.json", 2736, 3, _FIXED, "perf-tracker-ratings",
-     "performance_tracker.py:191 takes its root as an argument; "
-     "app/_game_lifecycle.py:178 hands it the live SCRIPT_DIR"),
+     "performance_tracker.py save_tft_rating takes its root as an argument "
+     "(_mode_file via _ratings_dir); GameLifecycleManager.on_game_end in app/_game_lifecycle.py "
+     "hands it the live SCRIPT_DIR"),
     ("data/tft_live_data.json", 2094, 6, _FIXED, "prod-path-globals",
-     "core/tft_worker.py:158 writes into the data_dir handed to it at "
-     "app/_game_lifecycle.py:112, which is SCRIPT_DIR / 'data'"),
+     "core/tft_worker.py writes into the data_dir handed to TftWorker.__init__ "
+     "by GameLifecycleManager.on_game_start in app/_game_lifecycle.py, which is SCRIPT_DIR / 'data'"),
     ("data/tft_coaching_data.json", 1183, 7, _FIXED, "prod-path-globals",
-     "core/tft_worker.py:157 by the same route, plus "
-     "core/feature_policy.py:422 writing the disabled placeholder"),
+     "core/tft_worker.py by the same route, plus write_disabled_placeholder in "
+     "core/feature_policy.py writing the disabled placeholder"),
     ("data/placement_heatmap.json", 1155, 9, _FIXED, "prod-path-globals",
-     "tft/placement_aggregator.py:113-115 atomic-writes _HEATMAP_FILE"),
+     "tft/placement_aggregator.py update_heatmap atomic-writes _HEATMAP_FILE"),
     ("ops/runtime/coaching_ts_arena.json", 1003, 9, _FIXED, "prod-path-globals",
-     "core/coaching_timestamps.py:33 _RUNTIME_DIR, read at call time"),
+     "core/coaching_timestamps.py _RUNTIME_DIR, read at call time"),
     ("ops/runtime/coaching_ts_aram.json", 928, 9, _FIXED, "prod-path-globals",
-     "core/coaching_timestamps.py:33, same constant"),
+     "core/coaching_timestamps.py _RUNTIME_DIR, same constant"),
     ("ops/runtime/coaching_ts_tft.json", 342, 6, _FIXED, "prod-path-globals",
-     "core/coaching_timestamps.py:33, same constant"),
+     "core/coaching_timestamps.py _RUNTIME_DIR, same constant"),
     ("ops/runtime/hot_reload.json", 388, 3, _FIXED, "hot-reload-disabled",
      "written by the watcher THREAD web_dashboard.py starts at import, so "
      "the three credited nodeids are bystanders, not causes"),
     # --- the one that is not about bytes ---------------------------------
     ("restart_trigger.txt", 15, 1, _FIXED, "hot-reload-disabled",
-     "core/hot_reload.py:176 - the suite handed the supervisor a restart "
+     "core/hot_reload.py HotReloadWatcher._fire - the suite handed the supervisor a restart "
      "request. That the pytest process WROTE the signal is proven; that any "
      "one observed restart consumed THIS write is not, because the "
      "production watcher writes the same file on any .py change"),
