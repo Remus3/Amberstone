@@ -6,6 +6,16 @@
 
 ---
 
+# 2026-12-03 - session 179: CLI repin 2.1.335, RM-2129 / RM-2130 fixed, lanes re-armed (LEDGER 2123)
+
+- Commits (local, ONE push at /done from 141fd0b1b2): a6735c438b repin 2.1.335; c37b227771 + b25ab297eb RM-2129 (nightly overlay contrast reds, sleep-free race control); c684b1f783 RM-2130 (join leaked state-stream handler threads).
+- Gated suites: C2 1 red (pin), C9 2 reds (guards), C12b killed by the memory reaper at 90 percent, C12c -n 2 1 red (order-dependent pollution, fixed by c684b1f783). Push decision: no third suite (LEDGER 2123, Reverses if a red in the delta files).
+- Lanes RE-ARMED by operator order, RUNNING (rotator pid 6196, ds stopped); graceful stop = S144_LANES_STOP. Never overlap lanes with a whole suite (free RAM falls to 1.4 GB).
+- What's next: read the push CI, the next nightly (RM-2129 / RM-2130 acceptance), lane progress and budget, then land-or-continue.
+- Do NOT redo: the CLI repin, RM-2129 / RM-2130 root causes, the C12c grading.
+
+---
+
 # 2026-12-02 - session 178: s177 push CI green, RM-2128 fixed, CLI repin blocked by proxy credentials (LEDGER 2122)
 
 - s177 push CI on a9ed93e505: ci, docs-guards, fleet-identity-guard, codeql all green (sibling-sweep real-name arm did not run: RC_MOON_SYNC_REPOS secret unset).
@@ -23,12 +33,3 @@
 - Repin (`python tools/repin_subagent_cli.py`) blocked again: upstream 429 at the canary (evidence ops/runtime/repin_cli/20261202T002656Z, 20261202T003550Z).
 - What's next: C4 (account health, then repin to the then-installed CLI), then read the s177 push CI; RM-2128 root cause.
 - Do NOT redo: the Q003 fix, the numpy hash trace, the suite run 2, the s176 bundle (ops/runtime/branch_bundles, never pushed).
-
----
-
-# 2026-11-30 - session 176: kit v34 landed (50f803e824), s175 CI read green, CLI pin repin blocked (LEDGER 2120)
-
-- Kit v34 landed (MAIN ORDER 2026-11-29-1808): hand-off drive-root path fix (folded into `fd50f9c5d3` by the 2026-12-01 local rewrite) + `50f803e824`; gated suite 89001 passed, 1 failed = CLI pin 2.1.332 vs installed 2.1.333 (env, pre-existing). ANSWER sent (reached 1/1); v33 ORDER row stays pending.
-- Repin (`python tools/repin_subagent_cli.py`) failed 3x at the canary: upstream HTTP 429 (proxy, pinned account unavailable). Evidence ops/runtime/repin_cli/20261201T021639Z.
-- What's next: check proxy / pinned-account health, then the repin; confirm the nightly and the push CI.
-- Do NOT redo: the v34 byte checks, the suite run at 50f803e824, the s175 CI read.

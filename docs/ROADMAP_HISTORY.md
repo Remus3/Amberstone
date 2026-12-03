@@ -1,5 +1,11 @@
 # Riot Commander - Roadmap History (archived shipped/closed entries)
 
+## 2026-12-03 - size-budget relocation (session 179 /done), 1 line
+
+`ROADMAP.md` read 90.07 percent of its budget (drift_guard warn line 73728); the shipped RM-2128 row moved VERBATIM.
+
+- **[x] RM-2128 (s177 filed, s178 FIXED `5f57b86b43` + `7698373474`; body `BACKLOG.md` "S177 filings"):** `dashboard/routes_tft.py` and `core/focus_board_live.py` now start threads outside the state lock. Residual: the original ~45-minute block inside start() is unexplained; py-spy dump if an xdist hang recurs.
+
 ## 2026-11-14 - size-budget relocation (session 166 /done), 1 line
 
 `ROADMAP.md` read 90.3 percent of its budget (drift_guard warn line 73728); the closed s161 row moved VERBATIM.

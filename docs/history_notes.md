@@ -41,6 +41,15 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-11-30 - session 176: kit v34 landed (50f803e824), s175 CI read green, CLI pin repin blocked (LEDGER 2120)
+
+- Kit v34 landed (MAIN ORDER 2026-11-29-1808): hand-off drive-root path fix (folded into `fd50f9c5d3` by the 2026-12-01 local rewrite) + `50f803e824`; gated suite 89001 passed, 1 failed = CLI pin 2.1.332 vs installed 2.1.333 (env, pre-existing). ANSWER sent (reached 1/1); v33 ORDER row stays pending.
+- Repin (`python tools/repin_subagent_cli.py`) failed 3x at the canary: upstream HTTP 429 (proxy, pinned account unavailable). Evidence ops/runtime/repin_cli/20261201T021639Z.
+- What's next: check proxy / pinned-account health, then the repin; confirm the nightly and the push CI.
+- Do NOT redo: the v34 byte checks, the suite run at 50f803e824, the s175 CI read.
+
+---
+
 # 2026-11-30 - session 175: gated suite green, push landed, G3-FIX done, ONE ANSWER sent, CLAUDE.md trimmed (LEDGER 2119)
 
 - Operator "go A0": gated dual suite on 3cf418cf26 exit 0 (88995 passed); pushed to b4022896de (K `06422032d2` CLAUDE.md 56093 -> 54555 B; J-SIM117 `b4022896de`). C2 protection edits applied, the /done push landed under them. C3 ONE ANSWER to MAIN sent (1/1, sha bda38b56...).
