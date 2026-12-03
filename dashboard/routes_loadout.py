@@ -360,8 +360,11 @@ def _serve_loadout_list_post(h, payload) -> None:
                 format_for_display as _ub_fmt,
                 list_for as _ub_list,
             )
+            from coaches.loadout_resolver import _normalize_mode
+            ub_mode = _normalize_mode(mode)
             for rec in _ub_list(champ):
-                shaped = _ub_fmt(rec)
+                # S144-U-588: the row's item ids are legal on THIS mode's map.
+                shaped = _ub_fmt(rec, mode_key=ub_mode)
                 if not shaped:
                     continue
                 ub_runes = shaped.get("runes") or {}
@@ -457,12 +460,13 @@ def _resolve_user_build(champion: str, variant: str, mode: str,
     if not rec:
         log.info("loadout apply: no user build %r for %r", uid, champion)
         return {"ok": False, "err": _UB_NOT_FOUND}
-    shaped = format_for_display(rec)
+    mode_key  = _normalize_mode(mode)
+    # S144-U-588: push the item ids legal on THIS mode's map.
+    shaped = format_for_display(rec, mode_key=mode_key)
     if not shaped:
         log.warning("loadout apply: user build %r for %r is malformed",
                     uid, champion)
         return {"ok": False, "err": _UB_MALFORMED}
-    mode_key  = _normalize_mode(mode)
     label     = shaped.get("label") or "user build"
     runes     = shaped.get("runes") or {}
     keystone  = str(runes.get("keystone") or "")

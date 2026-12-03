@@ -257,13 +257,18 @@ def format_for_display(
     build: dict[str, Any],
     *,
     skeleton_split: Optional[dict[str, list[int]]] = None,
+    mode_key: str = "sr",
 ) -> Optional[dict[str, Any]]:
     """Convert a stored build -> the same shape as engine-generated profiles
     (kind="user"). Returns None on a malformed record so the caller can
     skip without crashing the chooser.
 
     Resolves item display names to ddragon IDs via the existing
-    loadout_resolver helper; missing items just don't appear in `item_ids`."""
+    loadout_resolver helper; missing items just don't appear in `item_ids`.
+    mode_key picks, per name, an id legal on that mode's map (S144-U-588: a
+    base item and its mode mirror share one name, only the id carries
+    legality); the store is SR-authored, so it defaults to "sr", and a mode
+    with no map (tft, "") falls back to "sr"."""
     if not isinstance(build, dict):
         return None
     label = build.get("label")
@@ -281,8 +286,9 @@ def format_for_display(
     # Lazy import to avoid circular dependency (loadout_resolver imports
     # lcu_rune_writer, which has heavy module-load side effects).
     try:
-        from coaches.loadout_resolver import _resolve_item_ids
-        item_ids = _resolve_item_ids(items)
+        from coaches.loadout_resolver import _MODE_MAP_ID, _resolve_item_ids
+        mode = mode_key if mode_key in _MODE_MAP_ID else "sr"
+        item_ids = _resolve_item_ids(items, mode)
     except Exception as exc:  # noqa: BLE001
         _log.debug("user-build item-id resolve failed: %s", exc)
         item_ids = []
