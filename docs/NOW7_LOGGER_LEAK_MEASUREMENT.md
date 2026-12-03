@@ -5,8 +5,11 @@ is that measurement. Nothing here asserts; no green test can go red.
 
 ## Instrument
 
-- `tests/_logger_leak_report.py` - wraps `pytest_runtest_protocol` (setup +
-  call + teardown), snapshots `propagate` / `level` / `handlers` (identity) /
+- `tests/_logger_leak_report.py` - the first pass wrapped
+  `pytest_runtest_protocol` (setup + call + teardown); the armed gate below
+  replaced that single wrapper with the per-phase hooks `pytest_runtest_setup`,
+  `pytest_runtest_call` and `pytest_runtest_teardown` plus
+  `pytest_terminal_summary`. It snapshots `propagate` / `level` / `handlers` (identity) /
   `disabled` for root plus every `logging.Logger` in
   `logging.root.manager.loggerDict`, diffs after teardown, appends JSONL rows
   (`nodeid, logger, attribute, before, after, created`).
@@ -18,7 +21,8 @@ is that measurement. Nothing here asserts; no green test can go red.
 - The detector's own failures land in `attribute: "_detector_error"`, a bucket
   named after the INSTRUMENT, not the subject. Measured count: 0.
 - Registered from `tests/conftest.py` by importing the hook name.
-- `tests/test_now7_logger_leak_detector.py` (7 tests): planted leak recorded;
+- `tests/test_now7_logger_leak_detector.py` (7 tests in the first pass; the
+  armed pass grew the file, count it with `--collect-only`): planted leak recorded;
   mutate-and-restore records nothing; new default logger is not a leak; new
   logger with cut propagation is; flag parsing; end-to-end in a subprocess -
   only the leaker is recorded, and nothing is written when the flag is unset.
@@ -51,12 +55,12 @@ Zero `disabled` rows.** All 6 are `level`.
 
 | Test | Logger | Change | Verdict |
 |---|---|---|---|
-| `test_p2w2_ds_f.py::FiveHundredBodyNoLeakTests::test_get_500_body_does_not_leak_raw_exception` | `daemon_slayer.server` | NOTSET -> CRITICAL | ARTEFACT: `setUpClass` :78 sets, `tearDownClass` :98 restores; credited to first/last test of the class |
+| `test_p2w2_ds_f.py::FiveHundredBodyNoLeakTests::test_get_500_body_does_not_leak_raw_exception` | `daemon_slayer.server` | NOTSET -> CRITICAL | ARTEFACT: `setUpClass` sets, `tearDownClass` restores; credited to first/last test of the class |
 | `...::FiveHundredBodyNoLeakTests::test_post_500_body_does_not_leak_raw_exception` | `daemon_slayer.server` | CRITICAL -> NOTSET | same pair, the restore |
-| `test_p2w2_ds_f.py::NonFiniteFloatRejectTests::test_inf_enemy_share_is_rejected_400` | `daemon_slayer.server` | NOTSET -> CRITICAL | ARTEFACT: :139 / :153 class pair |
+| `test_p2w2_ds_f.py::NonFiniteFloatRejectTests::test_inf_enemy_share_is_rejected_400` | `daemon_slayer.server` | NOTSET -> CRITICAL | ARTEFACT: the class's own `setUpClass` / `tearDownClass` pair |
 | `...::NonFiniteFloatRejectTests::test_no_route_emits_bare_nan_token_in_body` | `daemon_slayer.server` | CRITICAL -> NOTSET | same pair, the restore |
-| `test_performance_tracker_lane8_cycle23.py::TestSecretIsNeverLogged::test_a_raising_record_result_cannot_put_the_key_in_the_log` | `rc.tracker` | NOTSET -> DEBUG | REAL LEAK: `setLevel(DEBUG)` at :380, never restored |
-| `test_tft_live_analysis_lane8_cycle43.py::TftLiveAnalysisAuditTest::test_w5_upstream_error_text_is_redacted_before_it_is_logged` | `rc.tft.live` | NOTSET -> DEBUG | REAL LEAK: `setLevel(DEBUG)` at :320, handler removed but level never restored |
+| `test_performance_tracker_lane8_cycle23.py::TestSecretIsNeverLogged::test_a_raising_record_result_cannot_put_the_key_in_the_log` | `rc.tracker` | NOTSET -> DEBUG | REAL LEAK: `setLevel(DEBUG)` in the test body, never restored |
+| `test_tft_live_analysis_lane8_cycle43.py::TftLiveAnalysisAuditTest::test_w5_upstream_error_text_is_redacted_before_it_is_logged` | `rc.tft.live` | NOTSET -> DEBUG | REAL LEAK: `setLevel(DEBUG)` in the test body, handler removed but level never restored |
 
 So: **2 real leaks (both level-only, both DEBUG, both benign-direction for
 caplog - they widen, they do not blind), 4 rows that are one class-scoped
