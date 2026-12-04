@@ -1,4 +1,4 @@
-"""S144-Q-334: a bash here-document's operator and body are removed, but
+r"""S144-Q-334: a bash here-document's operator and body are removed, but
 the rest of its head line is the command bash runs, so `git <<EOF -C
 <rc> commit -n` counts at RC.
 
@@ -14,7 +14,7 @@ read as `cat ` and never counted.
 Measured (Git Bash 5.2.37, `bash -c '<shape>'` from <tmp>/caller with
 ../rc a git repo, the command being `git ... rev-parse --show-toplevel`):
 `git <<EOF -C ../rc ...`, `git << EOF`, `git <<-EOF`, `git <<'EOF'`,
-`git <<"EOF"`, `git <<E"O"F`, `git <<\\EOF`, `git -C ../rc <<EOF ...`,
+`git <<"EOF"`, `git <<E"O"F`, `git <<\EOF`, `git -C ../rc <<EOF ...`,
 the same with a body and a terminator line, `cat <<EOF | git -C ../rc
 ...` with a body, `git <<A <<B -C ../rc ...` with two bodies, `git <<-EOF
 ...` with tab-led body and terminator, and `x=$(cat <<EOF<NL>hi<NL>EOF<NL>)
