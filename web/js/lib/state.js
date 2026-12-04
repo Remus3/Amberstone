@@ -53,6 +53,27 @@ export const VIEW_LABELS = {
   "settings": "Settings",
 };
 
+// S144-U-622: the one way a panel module moves the dashboard to a view as
+// the operator's manual pick. main.js keeps its view-router closures
+// private, so panels used to probe window._viewSaveManual and
+// window._viewResolveAndApply, which nothing assigns: the hash routed the
+// view but localStorage rc-view-manual kept the old pick, and the next
+// no-hash launch (what rc-shell loads) reopened it (Back from an archive
+// review reopened "no match selected"). This sets the hash and asks the
+// router, which listens for VIEW_NAV_EVENT in _viewWireOnce and saves the
+// id the way its own view menu does. Returns false for an unknown id.
+// Guard: tests/snapshot_panels/test_pgr_view_nav_manual_s144u622.py.
+export const VIEW_NAV_EVENT = "rc:view-nav";
+export function requestView(viewId) {
+  if (!VIEW_IDS.includes(viewId)) return false;
+  try { location.hash = "#" + viewId; } catch (_) {}
+  try {
+    document.dispatchEvent(
+      new CustomEvent(VIEW_NAV_EVENT, { detail: { view: viewId } }));
+  } catch (_) {}
+  return true;
+}
+
 // S144-T-1971: state.latest and state.spellCds are keyed by strings this
 // module does not author (main.js onState writes state.latest[env.mode]
 // straight off the SSE JSON), so both carry NO prototype: a "__proto__"

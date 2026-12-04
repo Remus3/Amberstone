@@ -24,6 +24,7 @@
  */
 import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION, _resolveChampId } from '../lib/items_index.js';
 import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
+import { requestView } from '../lib/state.js';
 
 // Numeric summoner-spell id -> DDragon filename (SR + ARAM common set and
 // the Arena pair; S144-U-533 pins every entry to DDragon summoner.json).
@@ -102,9 +103,8 @@ export function wireHistoricalPgrOnce() {
     back.addEventListener("click", () => {
       // Return to History. We do NOT touch the live PGR state here - it
       // was never mutated, so the operator's most-recent game is intact.
-      try { location.hash = "#history"; } catch (_) {}
-      if (typeof window._viewSaveManual === "function") window._viewSaveManual("history");
-      if (typeof window._viewResolveAndApply === "function") window._viewResolveAndApply();
+      // S144-U-622: a manual pick, so the next launch opens History.
+      requestView("history");
     });
   }
 }

@@ -34,6 +34,7 @@ import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION, _resolveChampId } from '../lib
 // Item C (s220): rich DDragon item tooltips via the shared app-wide
 // data-tt-html plumbing - same lib champ_select.js uses (s213).
 import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
+import { requestView } from '../lib/state.js';
 // s220 PGR S2: phases-that-mattered (WPA decomposition of the timeline).
 import { fetchAndRenderPhases, clearPhases } from './post_game_phases.js';
 // Item 275 PGR S2: "your build, graded by your career" - career item-WPA
@@ -304,9 +305,8 @@ export function wireLastMatchOnce() {
       const champ = champEl.dataset.champion || "";
       if (!champ) return;
       try { sessionStorage.setItem("rc-history-focus-champion", champ); } catch (_) {}
-      try { location.hash = "#history"; } catch (_) {}
-      if (typeof window._viewSaveManual === "function") window._viewSaveManual("history");
-      if (typeof window._viewResolveAndApply === "function") window._viewResolveAndApply();
+      // S144-U-622: a manual pick, so the next launch keeps History.
+      requestView("history");
     };
     champEl.addEventListener("click", goHistory);
     champEl.addEventListener("keydown", (e) => {
@@ -324,9 +324,7 @@ export function wireLastMatchOnce() {
       if (mid) {
         try { sessionStorage.setItem("rc-replay-focus-match", mid); } catch (_) {}
       }
-      try { location.hash = "#replay"; } catch (_) {}
-      if (typeof window._viewSaveManual === "function") window._viewSaveManual("replay");
-      if (typeof window._viewResolveAndApply === "function") window._viewResolveAndApply();
+      requestView("replay");
     });
   }
 

@@ -14,7 +14,7 @@
 //   Item Build:      event-driven                 -> 90s / 5min.
 
 import { _to12, el, safe, logLine, _opGlyph, htmlToText, renderTooltipHtml, releaseBody, releaseUnlessOk } from './lib/helpers.js';
-import { state, CADENCE, VIEW_IDS, VIEW_LABELS, _VIEW } from './lib/state.js';
+import { state, CADENCE, VIEW_IDS, VIEW_LABELS, _VIEW, VIEW_NAV_EVENT } from './lib/state.js';
 import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION, _resolveItemId, _resolveChampId, _resolveSpell } from './lib/items_index.js';
 import { makeStreamGate } from './lib/idempotent_render.js';
 import { applyTheme, resolveBootTheme } from './lib/theme.js';
@@ -1176,6 +1176,14 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
      // (clear manual)" item already triggers the same path through the
     // view-menu-item click handler above (data-view="auto" branch).
     window.addEventListener("hashchange", _viewResolveAndApply);
+    // S144-U-622: a panel's requestView (lib/state.js) is a manual pick,
+    // saved like a view-menu pick so the next no-hash launch keeps it.
+    document.addEventListener(VIEW_NAV_EVENT, (e) => {
+      const v = e && e.detail && e.detail.view;
+      if (!VIEW_IDS.includes(v)) return;
+      _viewSaveManual(v);
+      _viewResolveAndApply();
+    });
     // Initial manual state from localStorage
     _VIEW.manual = _viewFromStorage();
     // Banner buttons

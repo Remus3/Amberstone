@@ -158,8 +158,11 @@ class Hist2DetachedViewTests(unittest.TestCase):
     def test_panel_back_routes_to_history(self):
         js = _read(HPGR_JS)
         self.assertIn('id="hpgr-back"', _read(INDEX_HTML))
-        # Back handler navigates to History.
-        self.assertIn('"#history"', js)
+        # Back handler navigates to History. S144-U-622: through
+        # web/js/lib/state.js requestView, which sets #history AND saves the
+        # manual pick (headless pin:
+        # tests/snapshot_panels/test_pgr_view_nav_manual_s144u622.py).
+        self.assertIn('requestView("history")', js)
 
 
 class Hist2NoClobberInvariantTests(unittest.TestCase):
