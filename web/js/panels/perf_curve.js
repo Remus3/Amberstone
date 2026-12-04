@@ -18,17 +18,28 @@
 //   (renders without a populated rewind DB; S144-U-566).
 //
 // Discipline mirrors duration_winrate.js: pure ESM, ASCII only, per-key cache +
-// TTL, inflight guard, sig-dedup, no DOM writes outside renderPerfCurve(),
-// degraded-mode text on error (never a raw error string).
+// TTL, guarded fetch (S144-U-638), sig-dedup, no DOM writes outside
+// renderPerfCurve(), degraded-mode text on error (never a raw error string).
 
 import { escHtml, releaseBody } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'bi-flow-mount';
 const _PANE = 'bi-flow';             // S144-U-404 mode tab / tabpanel ids
 const _MODES = ['aram', 'sr', 'arena'];
 const _METRICS = [['gold', 'Gold'], ['cs', 'CS']];
 const _CACHE = Object.create(null);     // key -> response JSON
-const _INFLIGHT = Object.create(null);
+// S144-U-638: the fetch runs through the shared guarded GET
+// (web/js/lib/guarded_fetch.js), keyed by (mode, metric). Before, a per-key
+// in-flight flag was cleared only when the request answered, and
+// build_insights.js renders this tab only on activation or a mode / metric
+// press: a request that never answered kept its key blank for the page life,
+// a failed answer painted the degraded line and never asked again, a failed
+// answer for a mode or metric the operator had already left painted over the
+// curve on screen, and a failed refresh swapped a painted curve for the
+// degraded line. Now a request settles as failed after 15 s, the key is held
+// off 15 s, then the tab asks again on its own, at most 3 times in a row.
+const _GUARD = createGuardedFetch();
 const _TS = Object.create(null);
 const _TTL_MS = 5 * 60 * 1000;
 let _sig = '';
@@ -392,6 +403,9 @@ function _paint(data) {
 function _degraded() {
   const mount = document.getElementById(_MOUNT);
   if (mount) {
+    // S144-U-638: the mount no longer holds the curve the signature names,
+    // so the next good answer (same rows or not) must repaint.
+    _sig = '';
     _swap(mount, _modeBar() +
       _panel(`<div class="pf-empty">Game-flow stats unavailable.</div>`));
   }
@@ -404,18 +418,36 @@ export function renderPerfCurve() {
   const key = _key();
   const now = Date.now();
   const cached = _CACHE[key];
-  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) { _paint(cached); return; }
-  if (_INFLIGHT[key]) return;
-  _INFLIGHT[key] = true;
-  fetch(_url(), { headers: { 'Accept': 'application/json' } })
-    .then((r) => (r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status))))
-    .then((data) => {
-      if (!data || data.ok === false) { _degraded(); return; }
+  // A stale answer still paints (the sig skips an unchanged rebuild) while
+  // the refresh is out, so a mode or metric pressed back to never shows the
+  // one it left under its own selected button.
+  if (cached) _paint(cached);
+  if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) return;
+  _GUARD.get(key, _url(),
+    (data) => data.ok !== false,
+    (data) => {
       _CACHE[key] = data; _TS[key] = Date.now();
-      if (_key() === key) _paint(data);
-    })
-    .catch(() => { _degraded(); })
-    .finally(() => { _INFLIGHT[key] = false; });
+      // A painter error degrades the tab, as the old fetch catch did.
+      if (_key() === key) {
+        try { _paint(data); } catch (_e) { _degraded(); }
+      }
+    },
+    _retry,
+    () => {
+      // Only the key on screen says it failed, and a key with an answer
+      // keeps it: a 5 min old personal-corpus curve beats the
+      // "unavailable" line.
+      if (_key() !== key) return;
+      if (_CACHE[key]) _paint(_CACHE[key]);
+      else _degraded();
+    });
+}
+
+// The back-off's nudge: re-render only a tab that already holds content,
+// so a retry never fetches a tab the user has not opened.
+function _retry() {
+  const mount = document.getElementById(_MOUNT);
+  if (mount && mount.firstChild) renderPerfCurve();
 }
 
 // --- test hooks -----------------------------------------------------
