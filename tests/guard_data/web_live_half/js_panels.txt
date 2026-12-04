@@ -97,7 +97,7 @@ db75cdc54ebdce3c0d72bce6da87611fbbe3c2d9ef8f1ad34b7d348297675e56  web/js/panels/
 
 0b1e9968ce372a85e1cb9255e77a2d07485f40dca3dcf3c2ab7e999550aeedc2  web/js/panels/pgr_winprob.js
 
-d5329fb7ab8631066666e04c1b3bf5506347bbcfdbc562ea870c25af872d4ba5  web/js/panels/player_gpi.js
+a2cd1a42ce25a2f54b59909beb5815b53248324f5f31e9d5efe026a0aa17b4fb  web/js/panels/player_gpi.js
 
 948c7213e1c696eee1aa59050d4b93801096b3546f4e13daad91fa9437e72741  web/js/panels/player_snapshot.js
 

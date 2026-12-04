@@ -27,17 +27,25 @@
 //   (never a raw error string - repo Error-Handling rule).
 //
 // Discipline mirrors ds_profile.js: pure ESM, ASCII only (no unicode glyphs /
-// em-dashes / smart quotes), per-key cache + TTL, inflight guard, sig-dedup
+// em-dashes / smart quotes), per-key cache + TTL, a guarded GET
+// (lib/guarded_fetch.js: timeout, back-off, bounded retry), sig-dedup
 // gate so an unchanged payload skips the innerHTML+SVG rebuild, and no DOM
 // writes outside renderPlayerGpi(). The radar is SVG so the polygon scales
 // crisply at the 1920x1080 baseline with no raster blur.
 
 import { CHAMPS } from '../lib/items_index.js';
 import { releaseBody } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _GPI_CACHE = Object.create(null);     // mode|champ -> response JSON
-const _GPI_INFLIGHT = Object.create(null);
 const _GPI_TS = Object.create(null);
+// S144-U-640: keys whose last ask failed and that hold no answer yet; they
+// read back as the not-ok envelope (the muted unavailable line).
+const _GPI_UNAVAIL = Object.create(null);
+// S144-U-640: mount id -> the mode|champ key that mount shows now, so a late
+// answer or failure for a key the operator has left never paints over it.
+const _GPI_WANT = Object.create(null);
+const _GPI_GUARD = createGuardedFetch();
 const _GPI_SIG = Object.create(null);       // mount-id -> last-rendered sig
 const _GPI_TTL_MS = 5 * 60 * 1000;
 
@@ -96,37 +104,52 @@ function _round(x) {
   return Math.round(x * 100) / 100;
 }
 
-// Fetch + memoize for one mode. ``onLand`` re-render callback fires once the
-// payload lands. A 503 / network error caches a synthetic not-ok envelope so
-// the panel renders the muted unavailable line instead of spinning forever.
-export function fetchPlayerProfile(mode, champion, onLand) {
+// Fetch + memoize for one mode. ``onLand`` fires once the payload lands, and
+// once when an ask fails while the key holds no answer (it then reads back as
+// the not-ok envelope, so the panel paints the muted unavailable line instead
+// of spinning forever). ``onRetry`` (optional) runs once after a failure's
+// back-off, so the caller can ask again.
+//
+// S144-U-640: the GET runs through web/js/lib/guarded_fetch.js. Before, the
+// key was marked in flight until the request answered and any non-2xx or
+// network error cached a not-ok envelope for the full 5 min TTL, so a hung
+// request pinned the key for the page life, a failed one was asked again by
+// nobody for 5 min (not even a second "View Profile" click), and a refresh
+// past the TTL that failed replaced a painted radar with the unavailable
+// line. Now a request settles as failed after 15 s, only an ok:true body is
+// an answer, a failed key is held off 15 s then onRetry runs (at most 3 in a
+// row), and a failed refresh keeps the cached answer.
+export function fetchPlayerProfile(mode, champion, onLand, onRetry) {
   const key = _key(mode, champion);
   const fresh = _GPI_CACHE[key] && _GPI_TS[key]
                 && (Date.now() - _GPI_TS[key]) < _GPI_TTL_MS;
-  if (fresh || _GPI_INFLIGHT[key]) return;
-  _GPI_INFLIGHT[key] = true;
+  if (fresh) return;
   const params = { mode: _mode(mode) };
   if (champion != null && champion !== "") params.champion = String(champion);
   const qs = new URLSearchParams(params);
-  fetch("/api/player-profile?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : (releaseBody(r), { ok: false, reason: "unavailable" })))
-    .then((data) => {
-      _GPI_INFLIGHT[key] = false;
-      _GPI_CACHE[key] = data || { ok: false, reason: "unavailable" };
+  _GPI_GUARD.get(
+    key,
+    "/api/player-profile?" + qs.toString(),
+    (data) => data.ok === true,
+    (data) => {
+      _GPI_CACHE[key] = data;
       _GPI_TS[key] = Date.now();
+      delete _GPI_UNAVAIL[key];
       if (typeof onLand === "function") onLand();
-    })
-    .catch(() => {
-      _GPI_INFLIGHT[key] = false;
-      // Cache a not-ok envelope so render shows the muted line, not a spinner.
-      _GPI_CACHE[key] = { ok: false, reason: "unavailable" };
-      _GPI_TS[key] = Date.now();
+    },
+    () => { if (typeof onRetry === "function") onRetry(); },
+    () => {
+      // A failed refresh keeps the answer already painted.
+      if (_GPI_CACHE[key]) return;
+      _GPI_UNAVAIL[key] = true;
       if (typeof onLand === "function") onLand();
     });
 }
 
 export function getCachedPlayerProfile(mode, champion) {
-  return _GPI_CACHE[_key(mode, champion)] || null;
+  const key = _key(mode, champion);
+  if (_GPI_CACHE[key]) return _GPI_CACHE[key];
+  return _GPI_UNAVAIL[key] ? { ok: false, reason: "unavailable" } : null;
 }
 
 export function getPlayerProfileCacheCount() {
@@ -506,12 +529,19 @@ export function renderPlayerGpi(blockEl, payload, activeMode, activeChampion) {
 // default mount (or ``blockId``). The host that owns the mode toggle wires a
 // click handler onto [data-gpi-mode] and re-invokes this with the new mode.
 export function showPlayerGpi(mode, blockId, champion) {
-  const block = document.getElementById(blockId || _DEFAULT_MOUNT);
+  const id = blockId || _DEFAULT_MOUNT;
+  const block = document.getElementById(id);
   if (!block) return;
   const m = _mode(mode);
   const c = (champion == null ? "" : String(champion));
-  fetchPlayerProfile(m, c, () => renderPlayerGpi(
-    block, getCachedPlayerProfile(m, c), m, c));
+  const key = _key(m, c);
+  _GPI_WANT[id] = key;
+  // S144-U-640: a landing or failure paints, and a retry asks again, only
+  // while this mount still shows this key.
+  const still = () => _GPI_WANT[id] === key;
+  fetchPlayerProfile(m, c,
+    () => { if (still()) renderPlayerGpi(block, getCachedPlayerProfile(m, c), m, c); },
+    () => { if (still()) showPlayerGpi(m, id, c); });
   renderPlayerGpi(block, getCachedPlayerProfile(m, c), m, c);
   _wireControls(block);
 }
@@ -550,9 +580,11 @@ function _wireControls(block) {
 // Reset helper for tests (clears in-memory cache + sig stamps).
 export function _resetPlayerGpi() {
   for (const k of Object.keys(_GPI_CACHE))    delete _GPI_CACHE[k];
-  for (const k of Object.keys(_GPI_INFLIGHT)) delete _GPI_INFLIGHT[k];
   for (const k of Object.keys(_GPI_TS))       delete _GPI_TS[k];
+  for (const k of Object.keys(_GPI_UNAVAIL))  delete _GPI_UNAVAIL[k];
+  for (const k of Object.keys(_GPI_WANT))     delete _GPI_WANT[k];
   for (const k of Object.keys(_GPI_SIG))      delete _GPI_SIG[k];
+  _GPI_GUARD.reset();
 }
 
 export const __test = {
