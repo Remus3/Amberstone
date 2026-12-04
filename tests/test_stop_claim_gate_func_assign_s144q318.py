@@ -164,11 +164,14 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with no function head read: the walk before this row
     (the gate's memo lives for one top-level call, so the mode reaches the
-    whole walk)."""
+    whole walk). S144-Q-342's call-time body walk reads a called body's
+    assignments too (`f(){ C=<git>; $C; }; f`), so it is off too."""
     token = gate._FUNC_ASSIGN.set(False)
+    body = gate._FUNC_CALL_BODY.set(False)
     try:
         return func(*args, **kwargs)
     finally:
+        gate._FUNC_CALL_BODY.reset(body)
         gate._FUNC_ASSIGN.reset(token)
 
 

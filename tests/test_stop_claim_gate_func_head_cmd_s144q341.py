@@ -26,9 +26,11 @@ DECISIONS (recorded in the commit):
   the walk's values there, as S144-Q-318 reads a head-glued assignment:
   an uncalled body is read as if it ran, and a later change of the
   value is not seen (`C=<git>; g(){ $C; }; C=true; g` over-counts, fail
-  closed). Reverses if: the gate reads a body at its call instead (the
-  call-time half is S144-Q-342, still open: `g(){ $C; }; C=<git>; g`
-  stays a miss, pinned below).
+  closed). Reverses if: the gate reads a body ONLY at its call (the
+  call-time half, S144-Q-342, is one more reading: `g(){ $C; }; C=<git>;
+  g` counts since then, pinned in
+  tests/test_stop_claim_gate_func_call_body_s144q342.py; it reads many
+  shapes below at the call too, so _old turns both readings off).
 - The heads stripped are _func_assign_rest's (function heads and bash
   keyword heads in any order), now also before a `$` word
   (_func_head_rest), so `g(){ then $C; }` (a bash syntax error) is
@@ -120,12 +122,6 @@ OVER_COUNTS = [
     _C + "g(){ $C; }; C=true; g",
     _C + "g(){ then $C; }; g",
 ]
-# Filed, not this root: still a miss (S144-Q-342: a body read with the
-# values at its call).
-STILL_MISSED = [
-    f"g(){{ $C; }}; C={_GIT}; g",
-    f"g(){{ D=1; $C; }}; C={_GIT}; g",
-]
 
 
 def _repos(tmp_path):
@@ -142,11 +138,14 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the head-glued command reading off: the walk
     before this row (the gate's memo lives for one top-level call, so the
-    mode reaches the whole walk)."""
+    mode reaches the whole walk). S144-Q-342's call-time body walk reads
+    many of these shapes at the call, so it is off too."""
     token = gate._FUNC_HEAD_CMD.set(False)
+    body = gate._FUNC_CALL_BODY.set(False)
     try:
         return func(*args, **kwargs)
     finally:
+        gate._FUNC_CALL_BODY.reset(body)
         gate._FUNC_HEAD_CMD.reset(token)
 
 
@@ -209,12 +208,6 @@ def test_recorded_over_counts(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_filed_misses_stay_open(shape):
-    """Pinned so the filed row notices when it is closed."""
-    assert gate._has_bypass(shape) is False
-
-
 @pytest.mark.parametrize(("statement", "rest"), [
     ("g(){ $C", "$C"),
     ("function g { $C x", "$C x"),
@@ -263,7 +256,8 @@ def test_the_hint_skips_other_forms(text):
 
 def test_the_memo_key_carries_the_mode():
     """A run with the reading off must not reuse an entry a run with it on
-    made (one top-level call walks both)."""
+    made (one top-level call walks both). S144-Q-342's call-time body walk
+    is held off in both runs: it reads this shape at the call."""
     shape = _C + "g(){ $C; }; g"
 
     def both():
@@ -275,21 +269,29 @@ def test_the_memo_key_carries_the_mode():
             gate._FUNC_HEAD_CMD.reset(token)
         return on, off
 
-    assert gate._memo_scope(both) == (True, False)
+    body = gate._FUNC_CALL_BODY.set(False)
+    try:
+        assert gate._memo_scope(both) == (True, False)
+    finally:
+        gate._FUNC_CALL_BODY.reset(body)
 
 
 def test_the_layer_appends_past_the_old_answer(tmp_path):
     """A newly flagged statement that stands before a counted one is
     placed past the old answer, not before it: one walk with the reading
-    on places it first, so the layer, not the walk, keeps the prefix."""
+    on places it first, so the layer, not the walk, keeps the prefix.
+    S144-Q-342's call-time body walk is held off in the walk: it places
+    the called body again."""
     caller, _ = _repos(tmp_path)
     shape = ("C='git -C ../other commit -n'; g(){ $C; }; g; "
              "D='git -C ../rc commit -n'; $D")
     assert _names(_old(gate._bypass_targets, shape, caller)) == ["rc"]
     assert _names(gate._bypass_targets(shape, caller)) == ["rc", "other"]
     token = gate._FUNC_HEAD_CMD.set(True)
+    body = gate._FUNC_CALL_BODY.set(False)
     try:
         walk = gate._memo_scope(gate._bypass_targets_func_sub, shape, caller)
     finally:
+        gate._FUNC_CALL_BODY.reset(body)
         gate._FUNC_HEAD_CMD.reset(token)
     assert _names(walk) == ["other", "rc"]

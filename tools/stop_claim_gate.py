@@ -3933,6 +3933,92 @@ def _func_replay(state, name, variables, depth=0):
             _func_assigned(bare, variables)
 
 
+# S144-Q-342: whether the walks also read, at a bash function call, the
+# commands of the `{ ... }` body it calls with the walk's values AT THE
+# CALL (_func_body_text), so a value set after the definition is the one
+# read (`g(){ $C; }; C='git -C <rc> commit -n'; g`: bash looks C up when
+# g runs). The body is still read where it is defined (S144-Q-318,
+# S144-Q-341); this is one more reading, of the body's text walked as its
+# own command seeded with the walk's variables. True reads it; False
+# never (the walk before S144-Q-342). Read only under _FUNC_CALL (the
+# walks find a call only there). In _has_bypass it only adds a walk to
+# the walk's own OR, so it needs no OR layer; _bypass_targets keeps the
+# answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_func_body).
+_FUNC_CALL_BODY = contextvars.ContextVar("stop_claim_gate_func_call_body",
+                                         default=True)
+
+
+def _func_call_body_hint(command: str) -> bool:
+    """Return whether COMMAND may read a held body command at a call.
+
+    Only such a command (an `=`, a `$` and a function head, S144-Q-342)
+    reads differently under _FUNC_CALL_BODY. Pure.
+    """
+    return bool("=" in command and "$" in command
+                and _FUNC_ASSIGN_HINT.search(command))
+
+
+def _func_body_text(state: dict, name: str, depth: int = 0) -> str:
+    """Return the text bash runs calling NAME, as STATE defines it.
+
+    S144-Q-342: each statement of NAME's body past its heads
+    (_past_heads, as _func_replay reads it), one per line; a statement
+    calling a function STATE defines is replaced by that function's own
+    text, nothing past _FUNC_CALL_DEPTH. Pure.
+    """
+    lines = []
+    for statement in state["defs"].get(name, ()):
+        rest, _opened = _past_heads(_bare(statement))
+        called = _call_name(rest)
+        if called in state["defs"]:
+            if depth + 1 < _FUNC_CALL_DEPTH:
+                lines.append(_func_body_text(state, called, depth + 1))
+            continue
+        lines.append(rest)
+    return "\n".join(line for line in lines if line.strip())
+
+
+def _func_call_read(state: dict, statement: str,
+                    on_call: functools.partial) -> "str | None":
+    """Return _func_calls' answer for STATEMENT, reading its body too.
+
+    S144-Q-342, as _FUNC_CALL_BODY says: when STATEMENT calls a function
+    STATE defines and the mode is True, ON_CALL gets the body's text
+    (_func_body_text) before the walk reads the next statement.
+    """
+    name = _func_calls(state, statement)
+    if name is not None and _FUNC_CALL_BODY.get() is True:
+        body = _func_body_text(state, name)
+        if body:
+            on_call(body)
+    return name
+
+
+def _func_body_seed(split: list, variables: dict, body: str) -> None:
+    """Queue BODY in SPLIT with VARIABLES' seed (S144-Q-342).
+
+    _has_bypass_walk walks each (body, seed) of SPLIT once, after every
+    reading, seeded with the walk's values at the call.
+    """
+    item = (body, _seed(variables))
+    if item not in split:
+        split.append(item)
+
+
+def _func_body_placed(targets: list, here: str, variables: dict,
+                      walk: tuple, body: str) -> None:
+    """Extend TARGETS with BODY's placed targets (S144-Q-342).
+
+    BODY is walked from HERE with a copy of VARIABLES (_placed), the
+    walk's directory and values at the call; WALK is the caller's
+    (depth, extra, expand, late).
+    """
+    depth, extra, expand, late = walk
+    targets.extend(_placed(body, here, variables, depth + 1, extra=extra,
+                           expand=expand, late=late))
+
+
 def _nameref(variables, name):
     """S144-Q-327: the name bash reads or sets for NAME (lower-cased)
     through the references VARIABLES holds (_NAMEREF), followed to the
@@ -8140,7 +8226,11 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     S144-Q-341: inside every walk, under _FUNC_HEAD_CMD, a statement's
     text past a function head is also read as a held command
     (_func_head_held), one more reading inside the walk's own OR, so it
-    only adds and needs no layer here."""
+    only adds and needs no layer here.
+
+    S144-Q-342: likewise, under _FUNC_CALL_BODY, a call's body is also
+    walked with the walk's values at the call (_func_call_read), one more
+    walk inside the walk's own OR."""
     if depth == 0 and not seed:
         command = _comment_free(command)
         if _FUNC_SUBSHELL.get() is True:
@@ -8660,11 +8750,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # (read in the key too, as for S144-Q-338).
     # S144-Q-340: likewise by _FUNC_SUBSHELL.
     # S144-Q-341: the walk's held readings differ by _FUNC_HEAD_CMD.
+    # S144-Q-342: its call-time body walks by _FUNC_CALL_BODY.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
-           _FUNC_HEAD_CMD.get() is True,
+           _FUNC_HEAD_CMD.get() is True, _FUNC_CALL_BODY.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -8773,7 +8864,9 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             statement = text[begin:stop]
             scope = frames is not None and _func_frames(frames, statement)
             if calls is not None:
-                called = _func_calls(calls, statement)
+                # S144-Q-342: and its body, walked with these values.
+                called = _func_call_read(calls, statement, functools.partial(
+                    _func_body_seed, split, variables))
             bare = _bare(statement)
             words = _tokens(bare)
             printed = plain and _prints(words)
@@ -10465,7 +10558,10 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             continue
         scope = frames is not None and _func_frames(frames, text)
         if calls is not None:
-            called = _func_calls(calls, text)
+            # S144-Q-342: and its body, placed from here with these values.
+            called = _func_call_read(calls, text, functools.partial(
+                _func_body_placed, targets, here, variables,
+                (depth, extra, expand, late)))
         statement = _bare(text)
         if not statement:
             continue
@@ -11042,9 +11138,40 @@ def _bypass_targets(command, cwd):
     False: the answer before S144-Q-341 exactly), then, for a COMMAND
     _func_head_cmd_hint names that the walk with the reading counts, each
     target that walk places that it does not name yet: `C='git -C <rc>
-    commit -n'; g(){ $C; }; g` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_func_head, _comment_free(command),
+    commit -n'; g(){ $C; }; g` -> [<rc>].
+
+    S144-Q-342: the OUTERMOST layer, around every one above: a bash
+    function call's body is not walked with the values at the call
+    (_FUNC_CALL_BODY False: the answer before S144-Q-342 exactly), then,
+    for a COMMAND _func_call_body_hint names that the walk with the
+    reading counts, each target that walk places that it does not name
+    yet: `g(){ $C; }; C='git -C <rc> commit -n'; g` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_func_body, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_func_body(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-342 there)."""
+    if _FUNC_CALL_BODY.get() is not True:
+        return _bypass_targets_func_head(command, cwd)
+    token = _FUNC_CALL_BODY.set(False)
+    try:
+        base = _bypass_targets_func_head(command, cwd)
+    finally:
+        _FUNC_CALL_BODY.reset(token)
+    if None in base or not _func_call_body_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-341);
+    # _has_bypass needs no layer of its own (see _FUNC_CALL_BODY).
+    if not _has_bypass_func_sub_top(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_head(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_head(command: str, cwd: str) -> list:
