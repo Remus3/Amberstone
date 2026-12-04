@@ -3317,15 +3317,21 @@ def _func_assigned(statement, variables):
     mode = _FUNC_ASSIGN.get()
     if mode is False:
         return False
-    rest = _func_assign_rest(statement)
+    # S144-Q-339: a global-, script- or env-scoped PowerShell body opening
+    # is read first (_ps_func_scoped_rest), as _FUNC_PS_SCOPED says.
+    rest = (_ps_func_scoped_rest(statement)
+            if _FUNC_PS_SCOPED.get() is True else None)
     if rest is None:
-        return False
-    if (_PS_SCOPED_ASSIGN.get() is True
-            and _ps_scoped_statement(rest) is not None):
-        # S144-Q-329: a typed PowerShell target (`function f { [string]$F
-        # = '-n' }`) stays in the function's scope, as a `$` one does
-        # (_func_assign_rest; measured: `$F` prints empty after `f`).
-        return False
+        rest = _func_assign_rest(statement)
+        if rest is None:
+            return False
+        if (_PS_SCOPED_ASSIGN.get() is True
+                and _ps_scoped_statement(rest) is not None):
+            # S144-Q-329: a typed PowerShell target (`function f {
+            # [string]$F = '-n' }`) stays in the function's scope, as a
+            # `$` one does (_func_assign_rest; measured: `$F` prints
+            # empty after `f`).
+            return False
     if mode is True:
         return _assigned(rest, variables)
     copy = dict(variables)
@@ -3334,6 +3340,70 @@ def _func_assigned(statement, variables):
     if _assigned(rest, copy) or copy != variables:
         mode.append("func")
     return False
+
+
+# S144-Q-339: whether _func_assigned also records a PowerShell function
+# body that opens with a global-, script- or env-scoped assignment
+# (`function f { $global:F = '-n' }; f; git -C <rc> commit $F`): such a
+# target escapes the function's scope (powershell.exe 5.1 measured: git
+# ran with `-n` for `$global:`, `$script:`, `$env:`, braced and typed
+# forms, any case), while a plain, typed, `$local:`, `$private:` or
+# `$variable:` one stays function-local. The body is read where it is
+# DEFINED, as S144-Q-318 reads a bash body (an uncalled body is read as
+# if it ran, fail closed). True reads it; False never (the walk before
+# S144-Q-339). It is the OUTERMOST layer of both readers, so it needs no
+# recording run. Such a value can REPLACE a counted one (`$F='-n';
+# function f { $global:F='x' }; f; git -C <rc> commit $F` ran `commit
+# x`), so a top-level _has_bypass of a command _func_ps_scoped_hint names
+# is the walk without the reading OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix.
+_FUNC_PS_SCOPED = contextvars.ContextVar("stop_claim_gate_func_ps_scoped",
+                                         default=True)
+# S144-Q-339: a PowerShell function or filter head at the start of a
+# _bare statement, any case, with an optional parameter list, its `{` and
+# any blanks after it (`function f {$x`, `Function f() {`, `filter f($k)
+# {`, measured). A nested head is not read: PowerShell keeps a nested
+# function local to its outer body (measured), so the outer head must be
+# followed by the scoped target itself.
+_PS_FUNC_HEAD = re.compile(
+    r"(?:function|filter)[ \t]+" + _FUNC_NAME
+    + r"[ \t]*(?:\([^()]*\)[ \t]*)?\{[ \t]*", re.IGNORECASE)
+# S144-Q-339: _func_ps_scoped_hint's parts (_PS_FUNC_SCOPED_TARGET sits
+# beside S144-Q-329's _PS_SCOPED_TARGET, after _PS_TYPE).
+_PS_FUNC_HINT_HEAD = re.compile(r"(?<![\w-])(?:function|filter)(?![\w-])",
+                                re.IGNORECASE)
+_PS_FUNC_HINT_SCOPE = re.compile(r"\$\{?(?:global|script|env):",
+                                 re.IGNORECASE)
+
+
+def _func_ps_scoped_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a scoped PowerShell body (S144-Q-339)."""
+    # Only such a command reads differently under _FUNC_PS_SCOPED.
+    return bool(_PS_FUNC_HINT_HEAD.search(command)
+                and _PS_FUNC_HINT_SCOPE.search(command))
+
+
+def _ps_func_scoped_rest(statement: str) -> "str | None":
+    """Return STATEMENT's scoped PowerShell body assignment (S144-Q-339).
+
+    STATEMENT (a _bare statement) past a leading PowerShell function or
+    filter head (_PS_FUNC_HEAD), when a global-, script- or env-scoped
+    target opens the body (_PS_FUNC_SCOPED_TARGET), with a `}` closing
+    the body dropped and the target rewritten as the plain `$NAME`
+    (_ps_scoped_statement): `function f { [string]$global:F = '-n' }` ->
+    `$F = '-n'`. None otherwise. Pure.
+    """
+    text = statement.strip()
+    match = _PS_FUNC_HEAD.match(text)
+    if match is None:
+        return None
+    text = text[match.end():]
+    if _PS_FUNC_SCOPED_TARGET.match(text) is None:
+        return None
+    text = text.rstrip()
+    while text.endswith("}") and text.count("}") > text.count("{"):
+        text = text[:-1].rstrip()
+    return _ps_scoped_statement(text)
 
 
 # S144-Q-315: whether _assigned also records the assignments of a bash
@@ -5343,6 +5413,14 @@ _VAR_USE_SCOPED = re.compile(
 _PS_SCOPED_TARGET = re.compile(
     rf"((?:{_PS_TYPE}\s*)*)\$(?:\{{(?:(?:{_PS_SCOPE}|env):)?(\w+)\}}"
     rf"|(?:({_PS_SCOPE}|env):)?(\w+))(?![\w:.\[{{])", re.IGNORECASE)
+# S144-Q-339: a global-, script- or env-scoped assignment target opening
+# a PowerShell function body (_ps_func_scoped_rest): type literals, then
+# a scoped or braced scoped name, then an assignment operator; no member,
+# index or longer name follows the name.
+_PS_FUNC_SCOPED_TARGET = re.compile(
+    rf"(?:{_PS_TYPE}\s*)*\$(?:\{{(?:global|script|env):\w+\}}"
+    r"|(?:global|script|env):\w+)(?![\w:.\[{])"
+    r"(?=\s*(?:[-+*/%]|\?\?)?=(?!=))", re.IGNORECASE)
 
 
 def _var_ref():
@@ -7886,17 +7964,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run refusing a declaration's `c` letter
     (_DECLARE_CAPCASE False: the answer before S144-Q-338 exactly), and
     only a COMMAND _declare_capcase_hint names that it does not count is
-    walked again taking it (_has_bypass_capcase), so it only adds."""
+    walked again taking it (_has_bypass_capcase), so it only adds.
+
+    S144-Q-339: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the scoped PowerShell function-body
+    reading (_FUNC_PS_SCOPED False: the answer before S144-Q-339 exactly),
+    and only a COMMAND _func_ps_scoped_hint names that it does not count
+    is walked again with it (_has_bypass_ps_func), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _DECLARE_CAPCASE.get() is True:
+        if _FUNC_PS_SCOPED.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_capcase, extra=extra, expand=expand, late=late),
+                _has_bypass_ps_func, extra=extra, expand=expand, late=late),
                 command)
-        return _has_bypass_capcase_walk(command, extra=extra, expand=expand,
+        return _has_bypass_ps_func_walk(command, extra=extra, expand=expand,
                                         late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ps_func(command: str, *, extra: bool, expand: bool,
+                        late: bool) -> bool:
+    """Return the walk without the scoped body reading, or with it."""
+    # S144-Q-339: the top-level walk with _FUNC_PS_SCOPED False (the
+    # answer before S144-Q-339 exactly) OR, for a COMMAND
+    # _func_ps_scoped_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_PS_SCOPED.set(False)
+    try:
+        found = _has_bypass_ps_func_walk(command, extra=extra, expand=expand,
+                                         late=late)
+    finally:
+        _FUNC_PS_SCOPED.reset(token)
+    if found or not _func_ps_scoped_hint(command):
+        return found
+    return _has_bypass_ps_func_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_ps_func_walk(command: str, *, extra: bool, expand: bool,
+                             late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PS_SCOPED mode in force."""
+    # S144-Q-339: COMMAND has its comments removed; S144-Q-338 is the
+    # layer inside it.
+    if _DECLARE_CAPCASE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_capcase, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_capcase_walk(command, extra=extra, expand=expand,
+                                    late=late)
 
 
 def _has_bypass_capcase(command: str, *, extra: bool, expand: bool,
@@ -8340,9 +8455,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # key itself, so this walk keeps its local and statement counts).
     # S144-Q-338: the walk's declarations differ by _DECLARE_CAPCASE
     # (read in the key too, as for S144-Q-334).
+    # S144-Q-339: the walk's function bodies differ by _FUNC_PS_SCOPED
+    # (read in the key too, as for S144-Q-338).
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
+           _FUNC_PS_SCOPED.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -10607,8 +10725,39 @@ def _bypass_targets(command, cwd):
     False: the answer before S144-Q-338 exactly), then, for a COMMAND
     _declare_capcase_hint names that the walk taking it counts, each
     target that walk places that it does not name yet: `declare -c
-    G=gIT; $G -C <rc> commit -n` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_capcase, _comment_free(command), cwd)
+    G=gIT; $G -C <rc> commit -n` -> [<rc>].
+
+    S144-Q-339: the OUTERMOST layer, around every one above: a scoped
+    PowerShell function-body assignment is not read (_FUNC_PS_SCOPED
+    False: the answer before S144-Q-339 exactly), then, for a COMMAND
+    _func_ps_scoped_hint names that the walk with the reading counts,
+    each target that walk places that it does not name yet: `function f
+    { $global:F = '-n' }; f; git -C <rc> commit $F` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ps_func, _comment_free(command), cwd)
+
+
+def _bypass_targets_ps_func(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-339 there)."""
+    if _FUNC_PS_SCOPED.get() is not True:
+        return _bypass_targets_capcase(command, cwd)
+    token = _FUNC_PS_SCOPED.set(False)
+    try:
+        base = _bypass_targets_capcase(command, cwd)
+    finally:
+        _FUNC_PS_SCOPED.reset(token)
+    if None in base or not _func_ps_scoped_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-338).
+    if not _has_bypass_ps_func_walk(command, extra=True, expand=True,
+                                    late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_capcase(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_capcase(command: str, cwd: str) -> list:
