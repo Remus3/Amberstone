@@ -43,11 +43,17 @@ for ($i = 1; $i -le $MaxAttempts; $i++) {
     if ($i -eq 1) {
         $p = $Prompt
     } else {
+        # S144-T-2317: resume exits 2 (stdout empty) when the manifest exists but
+        # is unreadable, its lock is busy or Python fails, so an empty list is
+        # only trusted on exit 0; anything else is named in the prompt.
         $incomplete = ""
         try {
             $incomplete = (& $pyC "$repo\tools\slice_orchestrator.py" --manifest $Manifest resume) -join " "
+            if ($LASTEXITCODE -ne 0) {
+                $incomplete = "UNREADABLE slice manifest (resume exit $LASTEXITCODE) - re-derive committed slices from git log before redoing any"
+            }
         } catch {
-            $incomplete = ""
+            $incomplete = "UNREADABLE slice manifest (resume did not run) - re-derive committed slices from git log before redoing any"
         }
         $p = "Resume the previous autonomous headless run. Already-committed slices are durable - do NOT redo them. Incomplete slice ids from the manifest: [$incomplete]. Re-verify each against ground truth before continuing, commit + push after each slice and mark it committed in the manifest, then run /done."
     }
