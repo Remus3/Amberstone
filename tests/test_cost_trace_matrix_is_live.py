@@ -7,7 +7,7 @@ This guard covers the harder neighbour: a citation that resolves cleanly and
 still tells the reader something untrue.
 
 The instance that motivated it: `docs/COST_TRACE.md` tabulated
-`dashboard/_champ_select.py:92` as a live HAIKU call site with a
+a `dashboard/_champ_select.py` line-92 site as a live HAIKU call site with a
 `record_anthropic_response` wire. That row was accurate when the matrix was
 audited (2026-05-19). The Haiku-elimination program flipped the surface on
 2026-06-06, leaving a 26-line facade with zero Anthropic call - and the doc
