@@ -76,6 +76,17 @@ const _DSR_MODE_MAP = {
 
 const _DSR_LEVEL = 11;
 
+// S144-U-675: the level the card asks at. Active Match passes the operator's
+// live champion level on its synthetic champ-select state (cs.live_level,
+// active_match.js _amDsSyntheticCs); the route scores the champion AND the
+// auto-resolved enemy resists at that level, so a fixed 11 mis-scored every
+// other level. Champ select has no level and anything that is not an
+// integer 1..18 keeps _DSR_LEVEL.
+function _levelFor(cs) {
+  const lv = cs ? cs.live_level : null;
+  return (Number.isInteger(lv) && lv >= 1 && lv <= 18) ? lv : _DSR_LEVEL;
+}
+
 function _modeForQueue(queueId) {
   return _DSR_MODE_MAP[queueId | 0] || "SR";
 }
@@ -393,10 +404,11 @@ export function renderDsRelscore(blockEl, cs) {
 
   // Kick a fetch; re-render on land off this card's latest cs
   // (S144-U-443), never the cs that started the request.
-  fetchDsRelscore(champ, mode, items, _DSR_LEVEL, hostRec.repaint);
-  const payload = getCachedDsRelscore(champ, mode, items, _DSR_LEVEL);
+  const level = _levelFor(cs);
+  fetchDsRelscore(champ, mode, items, level, hostRec.repaint);
+  const payload = getCachedDsRelscore(champ, mode, items, level);
   const failed = payload == null
-    && _failedDsRelscore(champ, mode, items, _DSR_LEVEL);
+    && _failedDsRelscore(champ, mode, items, level);
 
   // Build the static shell once (or when the champion changes); rewiring
   // the header every tick would thrash the DOM.
@@ -437,6 +449,7 @@ export const __test = {
   _rowsHtml,
   _signature,
   _modeForQueue,
+  _levelFor,
   _goldLabel,
   _clampPct,
   _buildUrl,

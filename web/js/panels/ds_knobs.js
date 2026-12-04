@@ -84,6 +84,16 @@ const _DSK_MODE_MAP = {
 
 const _DSK_LEVEL = 11;
 
+// S144-U-675: the level the card asks at - the operator's live champion
+// level when Active Match passes one (cs.live_level, active_match.js
+// _amDsSyntheticCs), else _DSK_LEVEL. The route scores the champion and the
+// auto-resolved enemy resists at that level. Anything that is not an
+// integer 1..18 keeps _DSK_LEVEL.
+function _levelFor(cs) {
+  const lv = cs ? cs.live_level : null;
+  return (Number.isInteger(lv) && lv >= 1 && lv <= 18) ? lv : _DSK_LEVEL;
+}
+
 let _dskDebounceTimer = null;
 let _dskWired = false;        // control-strip listeners attached once per block
 
@@ -438,9 +448,10 @@ export function renderDsKnobs(blockEl, cs) {
 
   // Kick a fetch with the current knob state; re-render on land off this
   // card's latest cs (S144-U-438), never the cs that started the request.
-  fetchDsKnobs(champ, mode, items, knobs, _DSK_LEVEL, hostRec.repaint);
-  const payload = getCachedDsKnobs(champ, mode, items, knobs, _DSK_LEVEL);
-  const failed = dsKnobsFailed(champ, mode, items, knobs, _DSK_LEVEL);
+  const level = _levelFor(cs);
+  fetchDsKnobs(champ, mode, items, knobs, level, hostRec.repaint);
+  const payload = getCachedDsKnobs(champ, mode, items, knobs, level);
+  const failed = dsKnobsFailed(champ, mode, items, knobs, level);
 
   // Build the control strip once (or when the champion changes); wiring
   // listeners every tick would stack handlers.
@@ -531,6 +542,7 @@ export const __test = {
   _cacheKey,
   _signature,
   _modeForQueue,
+  _levelFor,
   _numOrNull,
   _goldLabel,
   _finite,

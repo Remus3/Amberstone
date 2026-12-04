@@ -2076,7 +2076,23 @@ function _amDsSyntheticCs(p, ctx) {
     their_team: theirTeam,
     my_position: myPosition,
     my_owned_items: owned,
+    live_level: _amLiveLevel(p, lc),
   };
+}
+
+// S144-U-675: the operator's live champion level for the relscore and fight
+// model cards (they asked at a fixed 11, the champ-select stand-in): the
+// coach row's level, else the liveclient summary's, as an integer 1..18;
+// 0 when neither holds one (the cards then keep their 11).
+function _amLiveLevel(p, lc) {
+  for (const raw of [p && p.level, lc && lc.level]) {
+    // A number or a numeric string only: Number(true) and Number([13]) are
+    // numbers too.
+    if (typeof raw !== "number" && typeof raw !== "string") continue;
+    const lv = Number(raw);
+    if (Number.isInteger(lv) && lv >= 1 && lv <= 18) return lv;
+  }
+  return 0;
 }
 
 // Find the active player's own allPlayers entry (for owned-item extraction).
@@ -4046,6 +4062,7 @@ export const __test = {
   _amLiveChampKey,
   _amLiveChampSlug,
   _amDsSyntheticCs,
+  _amLiveLevel,
   _amDsComboMode,
   _amThreatMode,
   _amThreatEnemies,
