@@ -633,3 +633,22 @@ test("S144-U-632: a hung list request does not pin the header label's retry", as
     "the retry joined the still-pending hung request instead of asking again");
   assert.strictEqual(els["ib-build-label"].textContent, "Jinx \u00b7 Crit");
 });
+
+test("S144-U-660: a TFT coach's items advice never becomes owned tiles, and clears a League strip", async () => {
+  const { els, m } = await setup();
+  m.renderItemBuild({ items_display: "Infinity Edge, Bloodthirster" });
+  assert.strictEqual(els["ib-owned"].querySelectorAll(".item-tile").length, 2);
+  // The real TFT row's `items` field (session 134 QA recorder, stage 3-5).
+  m.renderItemBuild({
+    mode: "tft",
+    items: "BF Sword+Guinsoos on Yunara (AP carry), Bramble on Diana (tank), Guinsoos on Karma (support)",
+    item_build: ["Infinity Edge"],
+  });
+  assert.strictEqual(els["ib-owned"].querySelectorAll(".item-tile").length, 0);
+  assert.strictEqual(els["ib-recommended"].querySelectorAll(".item-tile").length, 0);
+  const s = allStrings(els["ib-owned"]) + allStrings(els["ib-recommended"]);
+  assert.ok(!/Yunara|Diana|Karma|carry|tank|support/.test(s), s);
+  // A League payload after it still paints (the gate reads the payload, not a latch).
+  m.renderItemBuild({ items_display: "Zhonya's Hourglass" });
+  assert.strictEqual(els["ib-owned"].querySelectorAll(".item-tile").length, 1);
+});

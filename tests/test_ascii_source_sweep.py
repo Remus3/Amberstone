@@ -66,7 +66,9 @@ _PATTERNS = ("*.py", "*.toml", "*.ini", "*.yml", "*.yaml", "*.json",
 # glyph does not churn the baseline.
 _BASELINE: dict[str, tuple[str, ...]] = {
     "tests/snapshot_panels/fixtures/sr.json": ("U+00B7", "U+2192"),
-    "tests/snapshot_panels/fixtures/tft.json": ("U+00B7", "U+2605"),
+    # tests/snapshot_panels/fixtures/tft.json left the baseline (S144-U-660):
+    # the invented row with its star and middle-dot glyphs became the served
+    # standalone TFT row, which is 7-bit ASCII.
     "web/css/panels/header.css": ("U+26A0", "U+2715", "U+27F3"),
     "web/css/panels/input_activity.css": ("U+203A",),
     # map_state.css lost its U+2212 with the retired WHAT WENT view (S144-U-260).
