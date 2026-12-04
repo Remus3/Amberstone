@@ -93,7 +93,7 @@ _CENSUS = {
     "dashboard/_screen_read.py": 1,
     "dashboard/builders.py": 1,
     "dashboard/routes_coach.py": 4,
-    "dashboard/routes_diag.py": 2,
+    "dashboard/routes_diag.py": 1,
     "dashboard/routes_ds_shape.py": 1,
     "dashboard/routes_loadout.py": 7,
     "dashboard/routes_pickban.py": 1,
@@ -267,7 +267,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 264
+    assert sum(_CENSUS.values()) == 263
     assert len(_CENSUS) == 114
     assert max(_CENSUS.values()) == 33 and _CENSUS["web_dashboard.py"] == 33
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 56
@@ -294,10 +294,10 @@ def test_every_site_is_a_private_name_or_private_module_import():
         external[is_external] += 1
         statements.add((rel, statement))
         assert is_external != (rel in _BARE_PRIVATE_MODULE_FILES), f"{rel}:{row} external-module wording moved"
-    assert dict(kinds) == {"alias": 187, "module": 77}
-    assert dict(scopes) == {"module": 178, "function": 86}
-    assert dict(external) == {True: 261, False: 3}
-    assert len(statements) == 168
+    assert dict(kinds) == {"alias": 186, "module": 77}
+    assert dict(scopes) == {"module": 178, "function": 85}
+    assert dict(external) == {True: 260, False: 3}
+    assert len(statements) == 167
 
 
 def test_probe_flags_a_private_name_and_module_but_not_a_dunder_or_a_plain_import():

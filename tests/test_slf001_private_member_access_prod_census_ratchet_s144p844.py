@@ -95,7 +95,7 @@ _CENSUS = {
     "dashboard/routes_coach.py": 4,
     "dashboard/routes_coach_choice.py": 4,
     "dashboard/routes_damage_mix.py": 3,
-    "dashboard/routes_diag.py": 25,
+    "dashboard/routes_diag.py": 26,
     "dashboard/routes_dictionary.py": 10,
     "dashboard/routes_draft_elo.py": 7,
     "dashboard/routes_draft_score.py": 5,

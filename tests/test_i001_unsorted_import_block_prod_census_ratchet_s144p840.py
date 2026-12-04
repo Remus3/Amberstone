@@ -134,7 +134,7 @@ _CENSUS = {
     "dashboard/builders_last_match.py": 1,
     "dashboard/routes_archetype.py": 1,
     "dashboard/routes_build_plan.py": 1,
-    "dashboard/routes_diag.py": 3,
+    "dashboard/routes_diag.py": 2,
     "dashboard/routes_draft_score.py": 1,
     "dashboard/routes_ds_combo.py": 1,
     "dashboard/routes_history.py": 1,
