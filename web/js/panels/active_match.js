@@ -822,20 +822,30 @@ const _AM_BUILD_LATEST = new WeakMap();
 // moved the sig. Once the table lands, repaint every BUILD pane on the page
 // from its newest inputs (the _bmReRender path; focus is carried by the
 // render itself). Wired once, on the first render.
+// S144-U-608: the items NAME index (rc:items-ready) is the same gap for a
+// name-only inventory: with no liveclient ids, _amOwnedItemIds resolves the
+// coach's display names through ITEMS, so a render before the index landed
+// held no owned ids (no count, and the sig held only the names). On that
+// event the owned ids are re-resolved from the newest inputs before the
+// repaint; the sig now carries the ids too (oi, below).
 let _amRecipesWired = false;
+function _amRepaintBuildPanes(reresolveOwned) {
+  document.querySelectorAll("[data-am-build-sig]").forEach((build) => {
+    const latest = _AM_BUILD_LATEST.get(build);
+    if (!latest) return;
+    const [p, ctx, lc, ownedIds] = latest;
+    build.dataset.amBuildSig = "";
+    _renderAmBuildBody(build, p, ctx, lc,
+      reresolveOwned ? _amOwnedItemIds(p, lc) : ownedIds);
+  });
+}
 function _wireAmRecipesReady() {
   if (_amRecipesWired || typeof document === "undefined" || !document
       || typeof document.addEventListener !== "function"
       || typeof document.querySelectorAll !== "function") return;
   _amRecipesWired = true;
-  document.addEventListener("rc:recipes-ready", () => {
-    document.querySelectorAll("[data-am-build-sig]").forEach((build) => {
-      const latest = _AM_BUILD_LATEST.get(build);
-      if (!latest) return;
-      build.dataset.amBuildSig = "";
-      _renderAmBuildBody(build, ...latest);
-    });
-  });
+  document.addEventListener("rc:recipes-ready", () => _amRepaintBuildPanes(false));
+  document.addEventListener("rc:items-ready", () => _amRepaintBuildPanes(true));
 }
 
 export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
@@ -950,6 +960,10 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
     // "All six item slots full" line; a change repaints it even when the
     // display names (o) stay the same.
     lo: liveOwnedCount,
+    // S144-U-608: the owned ids the owned test and the recipe count read
+    // (ownedSet). A name-only inventory resolves them once the items index
+    // lands, with the names (o) unchanged.
+    oi: ownedIds.map(String),
     // WP-B2: Row2 META order ids, so a standard-build change repaints the strip.
     m: metaOrder.slice(0, 7).map((r) => (r && (r.item_id != null ? r.item_id : r.id)) || ""),
     // BATCH A: Row3 ULTIMATE order ids, so the from-scratch build change repaints.
