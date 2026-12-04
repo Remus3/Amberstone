@@ -123,7 +123,7 @@ a4047e054007e831e41123a1d542f13d79a018e7dcb5558ac27c120f4dec38ed  web/js/panels/
 
 fd3289a55852b20d6043644fd7a20a2ff16384a7bcc25c65373849b79fa4df87  web/js/panels/spike_curve.js
 
-8ecfac5962071e0144547bbd87acc143b5fe9f9523fd71420eaa6d13a2e61db0  web/js/panels/spike_markers.js
+3842734ce7cc1c27c125e9546b4b1b2b5fd6919c26a8c524f17dfad63abd2cd6  web/js/panels/spike_markers.js
 
 80bc48387246ff6d1b1f6cda7fe6d4cf1a2eacad3757e0d91588e272274384e0  web/js/panels/stats_panel.js
 
