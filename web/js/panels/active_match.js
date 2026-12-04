@@ -3734,6 +3734,10 @@ function _dsIcon(r, ownedSet, planState, opts) {
     if (owned) bits.push("owned");
     else if (nextBuy) bits.push("next buy");
     if (badge && !(nextBuy && state === "next")) bits.push(badge.name);
+    // S144-U-613: the future dim (icon opacity, .bm-future tile) is the
+    // eye's "the plan holds this for later" cue, so the name says "later";
+    // an owned pick has no dim and no word.
+    if (!owned && state === "future") bits.push("later");
     if (pipWords) bits.push(pipWords);
     installItemRadial(wrap, id, opts.onOverride, bits.join(", "), name);
   }
