@@ -14,7 +14,8 @@ nightly.
 
 Mechanism (measured here: py3.14 + playwright 1.59.0)
 ----------------------------------------------------
-``playwright/_impl/_sync_base.py:114`` (and the identical site at ``:56``) calls
+``playwright/_impl/_sync_base.py:114`` (and the identical site at ``:56``; line cites into
+the installed third-party package, true for the version named above only) calls
 ``asyncio._set_running_loop(self._loop)`` after every sync call and never pairs
 it with a ``_set_running_loop(None)``. It is therefore WRONG to say Playwright
 "never clears" the marker, and wrong to read the leak as permanent:
@@ -26,7 +27,7 @@ DOES clear it, as a side effect.
 
 So the leak is BOUNDED BY THE CONTEXT MANAGER. It spans the whole session only
 because the ``pw_browser`` fixture is ``scope="session"``
-(``tests/snapshot_panels/conftest.py:246``).
+(``pw_browser`` in ``tests/snapshot_panels/conftest.py``).
 
 Measured probe: marker before start = ``None``; inside the session after
 ``page.set_content()`` = ``<ProactorEventLoop running=True closed=False>``;
