@@ -73,13 +73,13 @@ ef77149fff6a74703ab1d50b6d61481b75394cfedf054b5d98a53553613a7357  web/css/panels
 
 9f61848b69713a5f9c27f24a3c73f90fd4cc658fe67774b8bc27abada439ca96  web/css/panels/objective_chips.css
 
-93d4512916f085a4f72fa9c4a71d39e37d3143eba8fd7d3585eaeb4b2937179d  web/css/panels/objective_gauges.css
+c2e6568ed4fa73b19548d185371a25132d91257735d80ca230cb9acd01bb1e88  web/css/panels/objective_gauges.css
 
 fd18e621e025d8e2d82a1720acda3ff39f3dfbefeefaf9fbfdf547b467c0f7cb  web/css/panels/op_score.css
 
 d76c3062504d3d09a25a845373a5cf86b102e4bbf85d9405719a171706008271  web/css/panels/ops_panels.css
 
-a136d69fc5bbde76a2e96fec1ec50b5860d27a537eccf654ce49996def134614  web/css/panels/overlay_ds_controls.css
+f586bf172c2a87c37924cf0913177138d60e2424ffaf0f3c885c710ea2a2754c  web/css/panels/overlay_ds_controls.css
 
 ad306d4a15fb282d9a9da006fb7ef0d9fede68fc44c5974c0c9a6fa7e004a948  web/css/panels/panel_visibility.css
 

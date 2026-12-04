@@ -67,7 +67,10 @@ NATURAL_H = {
     # MEASURED, same probe: scrollHeight 925 / painted 927 (settings strip +
     # fight-model knobs). The leaner live-SSE envelope renders it at 713, so 927
     # is the tall end and therefore the conservative one.
-    "w-ovds": 927,
+    # Re-measured S144-U-696 (same probe, sr, empty fight model): painted
+    # 982.25 after the benchmark selects moved under their captions (it was
+    # 950.25 at the parent), inside the 984 px cap at y 80. Rounded up.
+    "w-ovds": 983,
     # MEASURED, same probe: 175 with the populated CALL fixture (104 on the
     # leaner live-SSE envelope). Rounded up. Re-measured S144-U-282 (same probe,
     # 1920x1080): sr 190, aram 175 - the sr call grew, so 190 is the budget.

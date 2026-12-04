@@ -46,7 +46,13 @@ body[data-shell="overlay"] .obj-gauges[hidden] {
    * the w-objgauges shell is widened in overlay.css so the row is not clipped. */
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  /* S144-U-696: the 288 px shell keeps 270 px of content (2 x 1 px frame,
+   * 2 x 8 px padding), so 3 x 88 px dials leave 2 x 3 px of gap. An 8 px gap
+   * made the row 280 px: the ELDER dial ran 10 px past the content box and
+   * the row sat off centre. The ring's own 4.5 px clear margin per side keeps
+   * the rings 12 px apart. Pinned by tests/snapshot_panels/
+   * test_overlay_widget_content_inside_frame_s144u696.py. */
+  gap: 3px;
   justify-items: center;
 }
 
