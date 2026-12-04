@@ -39,6 +39,9 @@ const _CACHE = Object.create(null);     // mode -> response JSON
 // request settles as failed after 15 s, the mode is held off 15 s, then the
 // tab asks again on its own, at most 3 times in a row.
 const _GUARD = createGuardedFetch();
+// S144-U-692: a mode whose last ask failed and has not answered since, so a
+// press inside its back-off paints "unavailable", not a loading line.
+const _FAILED = Object.create(null);
 const _TS = Object.create(null);
 const _TTL_MS = 5 * 60 * 1000;
 let _sig = '';
@@ -256,9 +259,11 @@ function _modeBar() {
 // S144-U-404: the chart under the mode tablist is the one tabpanel its tabs
 // control, labelled by the selected tab (the tabs share it: a mode swaps the
 // panel's content, it does not show another panel).
-function _panel(inner) {
+// S144-U-692: a panel whose answer is still out says so (aria-busy).
+function _panel(inner, busy) {
   return `<div id="${_PANE}-panel" role="tabpanel" ` +
-    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}">${inner}</div>`;
+    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}"` +
+    `${busy ? ' aria-busy="true"' : ''}>${inner}</div>`;
 }
 
 function _html(data) {
@@ -384,6 +389,23 @@ function _degraded() {
   }
 }
 
+// S144-U-692: a mode with no answer yet paints its own mode bar (its button
+// selected) over a loading line while its request is out. Before, it painted
+// nothing, so a pressed mode kept the LEFT mode's table under the LEFT
+// mode's selected button for up to 15 s, and a first open was a blank mount.
+// The signature is the loading line's own, so a repeat render (a champion
+// index landing) skips the rebuild and the answer always replaces it.
+function _loading() {
+  const mount = document.getElementById(_MOUNT);
+  if (!mount) return;
+  const sig = 'loading|' + _mode;
+  if (sig === _sig) return;
+  _sig = sig;
+  _swap(mount, _modeBar() +
+    _panel(`<div class="cb-loading">Loading ${_esc(_mode.toUpperCase())} ` +
+      `benchmarks...</div>`, true));
+}
+
 // S144-U-570: CHAMPS hydrates async (items_index.js, "rc:champs-ready"); a
 // table painted before the index landed named its rows by DDragon id. Repaint
 // once the index lands - only when the mount already holds content, so the
@@ -405,9 +427,15 @@ export function renderChampBenchmarks() {
   // left under its own selected button.
   if (cached) _paint(cached);
   if (cached && _TS[mode] && (now - _TS[mode]) < _TTL_MS) return;
-  _GUARD.get(mode, _url(mode),
+  // S144-U-692: the failed mark is restored when no ask starts (in flight,
+  // or held off after a failure); a started ask clears it, and its own
+  // failure sets it again.
+  const wasFailed = !!_FAILED[mode];
+  _FAILED[mode] = false;
+  const started = _GUARD.get(mode, _url(mode),
     (data) => data.ok !== false,
     (data) => {
+      _FAILED[mode] = false;
       _CACHE[mode] = data; _TS[mode] = Date.now();
       // A painter error degrades the tab, as the old fetch catch did.
       if (_mode === mode) {
@@ -416,6 +444,7 @@ export function renderChampBenchmarks() {
     },
     _retry,
     () => {
+      _FAILED[mode] = true;
       // Only the mode on screen says it failed, and a mode with an
       // answer keeps it: a 5 min old personal-corpus table beats the
       // "unavailable" line.
@@ -423,6 +452,12 @@ export function renderChampBenchmarks() {
       if (_CACHE[mode]) _paint(_CACHE[mode]);
       else _degraded();
     });
+  if (!started) _FAILED[mode] = wasFailed;
+  // S144-U-692: a mode with no answer paints now, not when (if) one lands:
+  // "unavailable" while its failure is held off, else the loading line.
+  if (cached || _mode !== mode) return;
+  if (_FAILED[mode]) _degraded();
+  else _loading();
 }
 
 // The back-off's nudge: re-render only a tab that already holds content,
