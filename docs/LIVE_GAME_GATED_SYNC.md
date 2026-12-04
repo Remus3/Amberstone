@@ -2038,6 +2038,42 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   screenshot of the icon proves it can be up, not how long it stays up. The Arena 444644 magnitude
   stays GATE 5 (G5-08, re-checked s144 S144-G-105).
 
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 252, S144-G-181, read at `02addf734`;
+  NOT a tick; no game, RC :8888, :2999 and DS :8860 not answering).** The cycle-129 block above was
+  read at ENGINE `1.291.0` / patch `16.22.1`; DS has since moved to `16.23.1`, ENGINE `1.292.0`
+  (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The verdict HOLDS. (1)
+  REGISTRY: `_GENERAL_DR_UPTIME` is still `0.4` and `_ITEM_GENERAL_DR` still maps `3869` to
+  `(0.35, 0.25)` and `664644` to `(0.40, 0.40)` (imported in-process). CLARIFICATION of the block
+  above: `444644` is NOT a key of `_ITEM_GENERAL_DR`; it sits in `_GENERAL_DR_UNSOURCED_MIRRORS`
+  (`{444644, 4644, 224644}`), a documented exclusion that prices the identity 1.0. (2) FEEDS at
+  16.23.1 (`data/daemon_slayer/16.23.1/items.json`): 3869 Celestial Opposition maps 11 and 453, prose
+  still magnitude-free ("Reduce incoming champion damage for 2 seconds after taking damage from a
+  champion"); 664644 map 11, "reducing incoming champion damage by 40%", persists 3 s; 444644 map 30
+  only, 90%; 4644 and 224644 no live map, 40%. The 16.23.1 `items_meraki.json` `items` payload is
+  identical to the 16.22.1 copy (320 items; only `patch` / `fetched_at` differ): 3869 still
+  `{{rd|35%|25%}}`, and its one Crown row is still keyed 444644 at "50%, lingering for 3 seconds".
+  (3) MECHANISM, re-measured in-process at `DataSnapshot.load()` patch 16.23.1, `compute_ehp` L13,
+  `true_ehp` on vs off: Soraka [3869, 3082] +11.11% (mult 0.90), Sion [3869, 3082] +16.28% (mult
+  0.86), both [3082] controls +0.00% (mult 1.0); Lux [664644] +19.05% (mult 0.84 =
+  1 - 0.40 * 0.4). Same caveat as above: these are the DR identity restating the constants and say
+  nothing about uptime. (4) STILL NO LIVE PRODUCER (`inspect.signature`, default `False` in every
+  one): DS `ehp.compute_ehp` (`agents/daemon_slayer/ehp.py:1391`), `ehp.rank_items_by_ehp` (`:3207`),
+  `hybrid.compute_hybrid` (`agents/daemon_slayer/hybrid.py:383`), `hybrid.rank_items_by_hybrid`
+  (`:938`); `server.py` parses it in `_route_ehp` (`:1003`), `_route_rank_tank` (`:1289`),
+  `_route_hybrid` (`:1580`) and `_route_rank_bruiser` (`:1733`); client `rank_tank_for`
+  (`core/daemon_slayer_client.py:909`), `ehp_for` (`:1133`), `rank_bruiser_for` (`:1517`) and
+  `hybrid_for` (`:2191`) take it. `rank_for_primary_archetype` (`:3048`) does not, and its tank
+  (`:3221`) and bruiser (`:3265`) calls forward it nowhere (the client's eight hits are the four
+  signatures and their four body forwards, `:967` / `:1110` / `:1172` / `:1350` / `:1577` / `:1674`
+  / `:2235` / `:2316`). `dispatch_for_coach` lives in `coach_integration/archetype_dispatch.py:289`
+  (not the client) and does not take it. `recommend_defensive_items_via_ehp`
+  (`core/defensive_picks.py:507`) calls `rank_tank_for` at `:565` without it and still has no
+  production caller. `_DS_PREVIEW_SEAM_BOOLS` (`dashboard/routes_state.py:978`) does not list it, and
+  outside `agents/daemon_slayer/`, the client, `tests/` and docs no tracked file names it (git grep
+  this cycle). (5) The pixel source stands: the Live Client API still carries no buffs
+  (`dashboard/_liveclient.py:334`). The READY drain, PREDICATE, EVIDENCE and SUBSTITUTION check above
+  are unchanged.
+
 ### `[BATCH OVERLAY-PIXEL]` - overlay up, one screenshot pass
 
 - **G2-25** (was B24) Overlay populated pixel-capture family: OVL1 settings controls (`f621168d`);
