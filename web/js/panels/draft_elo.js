@@ -21,7 +21,7 @@
 //
 // Discipline: pure render, sig-dedup gate, ASCII only.
 
-import { DDRAGON_FALLBACK_VERSION } from "../lib/items_index.js";
+import { CHAMPS, DDRAGON_FALLBACK_VERSION } from "../lib/items_index.js";
 import { registerEscapeLayer } from "../lib/escape_layers.js";
 import { releaseBody } from "../lib/helpers.js";
 
@@ -69,24 +69,14 @@ export function getCachedDraftElo(allyIds, enemyIds, queue) {
   return _DE_CACHE[_cacheKey(allyIds, enemyIds, queue)] || null;
 }
 
-function _signature(payload) {
-  if (!payload || !payload.ok) return "_empty";
-  // Contribution fingerprint is the rounded sum of |delta|s + the
-  // count - cheap enough to recompute each render and stable enough
-  // that the sig-dedup gate skips the overlay rebuild when the
-  // backend payload has not actually changed.
-  const tc = Array.isArray(payload.top_contributions)
-              ? payload.top_contributions : [];
-  const tcSig = tc.length
-                + ":"
-                + Math.round(tc.reduce((acc, x) => acc + Math.abs(+x.delta || 0), 0));
-  return [
-    Math.round((payload.predicted_wr || 0) * 1000),
-    Math.round(payload.team_score || 0),
-    (payload.sample || {}).min_solo | 0,
-    (payload.sample || {}).min_pair | 0,
-    tcSig,
-  ].join("|");
+// S144-U-620: the sig-dedup gate keys what the chip PAINTS - its state,
+// its two band attributes and its markup - not a fingerprint of the payload.
+// The old fingerprint keyed top_contributions as count + rounded sum of
+// |delta|, so a row whose kind, champions or n changed (all painted) kept
+// the old rows; keying the markup also covers a portrait that changes when
+// the champion index lands (the S144-U-425 precedent).
+function _signature(state, band, sBand, html) {
+  return [state, band || "", sBand || "", html].join("|");
 }
 
 function _wrBand(wr) {
@@ -106,22 +96,35 @@ function _sampleBand(minSolo, minPair) {
   return "high";
 }
 
-// Pluggable champion-slug lookup. The frontend calls renderDraftElo
-// after the items_index.js CHAMPS map is hydrated, but tests + headless
-// fixtures need a way to inject a lookup that does not depend on the
-// global. The default does a defensive global probe via window.CHAMPS;
-// real callers can pass an explicit ``championSlugLookup``.
+// Pluggable champion lookups. The default reads the CHAMPS export of
+// items_index.js (byId: numeric key -> DDragon slug; nameById: slug ->
+// display name; version: the DDragon patch the portraits live under).
+// S144-U-620: the default used to probe a window-global CHAMPS (or one under
+// window.RC), which nothing in web/ sets, so on the dashboard every row drew the
+// fallback box holding the bare numeric key. Tests + headless fixtures can
+// still inject ``championSlugLookup`` / ``championNameLookup`` /
+// ``versionLookup``.
 function _defaultSlugLookup(cid) {
-  if (typeof window === "undefined") return "";
-  const CHAMPS = window.CHAMPS || (window.RC && window.RC.CHAMPS) || null;
-  if (!CHAMPS || !CHAMPS.byId) return "";
-  return CHAMPS.byId[String(cid)] || "";
+  const byId = CHAMPS && CHAMPS.byId;
+  return (byId && byId[String(cid)]) || "";
+}
+
+function _defaultNameLookup(slug) {
+  const nameById = CHAMPS && CHAMPS.nameById;
+  return (nameById && nameById[slug]) || slug;
 }
 
 function _defaultVersionLookup() {
-  if (typeof window === "undefined") return DDRAGON_FALLBACK_VERSION;
-  const CHAMPS = window.CHAMPS || (window.RC && window.RC.CHAMPS) || null;
   return (CHAMPS && CHAMPS.version) || DDRAGON_FALLBACK_VERSION;
+}
+
+// Attribute-safe text (a display name like "Kai'Sa" or "Nunu & Willump").
+function _attr(v) {
+  return String(v)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
 // One contribution row in the hover overlay. ``c`` is the
@@ -130,7 +133,7 @@ function _defaultVersionLookup() {
 //   delta > 0  -> helps ally (green up-arrow)
 //   delta < 0  -> hurts ally (red down-arrow)
 // abs(delta) is shown to the user, rounded to integer rating points.
-function _contribRow(c, slugLookup, ver) {
+function _contribRow(c, slugLookup, ver, nameLookup) {
   const delta = +c.delta || 0;
   const n = c.n | 0;
   const sign = delta >= 0 ? "+" : "-";
@@ -140,14 +143,16 @@ function _contribRow(c, slugLookup, ver) {
     "enemy-pair": "ENEMY",
     "matchup":    "VS",
   }[c.kind] || c.kind;
-  const slugA = slugLookup(c.a);
-  const slugB = slugLookup(c.b);
-  const portA = slugA
-                ? `<img class="de-portrait" src="/data/ddragon/${ver}/img/champion/${slugA}.png" alt="${slugA}" onerror="this.style.display='none'">`
-                : `<span class="de-portrait-fallback">${c.a}</span>`;
-  const portB = slugB
-                ? `<img class="de-portrait" src="/data/ddragon/${ver}/img/champion/${slugB}.png" alt="${slugB}" onerror="this.style.display='none'">`
-                : `<span class="de-portrait-fallback">${c.b}</span>`;
+  const nameOf = (typeof nameLookup === "function")
+                 ? nameLookup : _defaultNameLookup;
+  const portrait = (cid) => {
+    const slug = slugLookup(cid);
+    if (!slug) return `<span class="de-portrait-fallback">${cid}</span>`;
+    const alt = _attr(nameOf(slug) || slug);
+    return `<img class="de-portrait" src="/data/ddragon/${ver}/img/champion/${slug}.png" alt="${alt}" onerror="this.style.display='none'">`;
+  };
+  const portA = portrait(c.a);
+  const portB = portrait(c.b);
   return (
     `<div class="de-contrib-row" data-kind="${c.kind}">`
     + `<span class="de-contrib-kind">${kindLabel}</span>`
@@ -158,9 +163,10 @@ function _contribRow(c, slugLookup, ver) {
   );
 }
 
-function _renderOverlay(contribs, slugLookup, ver) {
+function _renderOverlay(contribs, slugLookup, ver, nameLookup) {
   if (!Array.isArray(contribs) || contribs.length === 0) return "";
-  const rows = contribs.map((c) => _contribRow(c, slugLookup, ver)).join("");
+  const rows = contribs.map(
+    (c) => _contribRow(c, slugLookup, ver, nameLookup)).join("");
   return (
     `<div class="draft-elo-contributions" data-de-contrib-state="ready">`
     + `<div class="de-contrib-head">TOP CONTRIBUTIONS</div>`
@@ -172,17 +178,21 @@ function _renderOverlay(contribs, slugLookup, ver) {
 export function renderDraftElo(parentEl, payload, opts) {
   if (!parentEl) return;
   const sigKey = parentEl.id || "_de_default";
-  const sig = _signature(payload);
   // Dedup, but only if the DOM still reflects the stamped sig. The outer
   // active_match.js hide path clears parentEl.innerHTML behind our back, so a
   // re-show with identical data must repaint an externally-emptied mount
   // instead of early-returning into a blank (but visible) chip.
-  if (_DE_SIG[sigKey] === sig && parentEl.innerHTML !== "") return;
-  _DE_SIG[sigKey] = sig;
+  const fresh = (sig) => {
+    if (_DE_SIG[sigKey] === sig && parentEl.innerHTML !== "") return false;
+    _DE_SIG[sigKey] = sig;
+    return true;
+  };
 
   if (!payload || !payload.ok) {
+    const emptyHtml = '<div class="de-empty"></div>';
+    if (!fresh(_signature("empty", "", "", emptyHtml))) return;
     parentEl.dataset.deState = "empty";
-    parentEl.innerHTML = '<div class="de-empty"></div>';
+    parentEl.innerHTML = emptyHtml;
     return;
   }
 
@@ -197,23 +207,22 @@ export function renderDraftElo(parentEl, payload, opts) {
   const pct = Math.round(wr * 100);
   const scoreStr = (score >= 0 ? "+" : "") + Math.round(score);
 
-  // Test/inject hooks: lets headless fixtures bypass the window.CHAMPS
-  // global without monkey-patching it.
+  // Test/inject hooks: lets headless fixtures bypass the imported CHAMPS
+  // index without monkey-patching it.
   const slugLookup = (opts && opts.championSlugLookup)
                      || _defaultSlugLookup;
   const versionLookup = (opts && opts.versionLookup)
                         || _defaultVersionLookup;
+  const nameLookup = (opts && opts.championNameLookup) || null;
   const ver = versionLookup();
 
-  parentEl.dataset.deState = "ready";
-  parentEl.dataset.deBand = band;
-  parentEl.dataset.deSampleBand = sBand;
   const overlayHtml = _renderOverlay(
     payload.top_contributions || [],
     slugLookup,
     ver,
+    nameLookup,
   );
-  parentEl.innerHTML = (
+  const html = (
     `<span class="de-label">DRAFT</span>`
     + `<span class="de-wr de-band-${band}">${pct}%</span>`
     + `<span class="de-score">${scoreStr}</span>`
@@ -222,6 +231,11 @@ export function renderDraftElo(parentEl, payload, opts) {
     + `n=${minSolo}/${minPair}</span>`
     + overlayHtml
   );
+  if (!fresh(_signature("ready", band, sBand, html))) return;
+  parentEl.dataset.deState = "ready";
+  parentEl.dataset.deBand = band;
+  parentEl.dataset.deSampleBand = sBand;
+  parentEl.innerHTML = html;
 }
 
 export function _resetDraftElo() {

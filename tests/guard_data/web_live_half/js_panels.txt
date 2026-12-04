@@ -29,7 +29,7 @@ da7935397d50325950a83f01a00538020728830daa7fc0213759bafc0a5fd70a  web/js/panels/
 
 f387acc600beebc076d659a0dfee411cd85fc5591d6dfb9d0748c52007a50b56  web/js/panels/dev.js
 
-54d7afc0bc49959f661f1927d0160f9dfd15ec5dcca32a131d47171af563727c  web/js/panels/draft_elo.js
+4ef7bba4c0433f0918b24c2df76e638a052f16f3a33dd161aae3b11004f9ea4d  web/js/panels/draft_elo.js
 
 88e808be089c5871e6567700b804146bed5cc67f6d80735c0acb32ad45e60d3f  web/js/panels/draft_score.js
 
