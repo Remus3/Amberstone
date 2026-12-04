@@ -11,12 +11,12 @@ RC's variant of the hole was different and worse in one specific way, measured
 2026-09-06 rather than assumed. RC was NOT uncovered: `ci.yml`'s
 "authored-source hygiene" step already runs three pytest guards over tracked
 content. But those guards define their own narrower banned set
-(`tests/test_smart_quote_hygiene.py:61` lists six codepoints) while
-`tools/precommit_gate.py._glyph_hits` is a CATCH-ALL over every codepoint > 127.
-Two rules enforcing one CLAUDE.md hard rule, disagreeing about what it means -
-which is, verbatim, the defect the gate's own docstring at
-`tools/precommit_gate.py:152` was written to close after U+00D7 reached the repo
-that way on 2026-07-28. It closed it between the gate's two arms and left the
+(`_BANNED` in tests/test_smart_quote_hygiene.py lists a fixed set of
+codepoints) while `tools/precommit_gate.py._glyph_hits` is a CATCH-ALL over
+every codepoint > 127. Two rules enforcing one CLAUDE.md hard rule,
+disagreeing about what it means - which is, verbatim, the defect that gate
+(now through the shared `ascii_rule.hits`) was written to close after U+00D7
+reached the repo that way on 2026-07-28. It closed it between the gate's two arms and left the
 gate-versus-tests divergence open.
 
 This module closes that one by calling the gate engine directly, so there is one

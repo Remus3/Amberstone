@@ -71,7 +71,8 @@ class _TmpTreeCase(unittest.TestCase):
 
 class ContainedPathTests(unittest.TestCase):
     """`contained_path` is the single containment primitive, modelled on the
-    `dashboard/routes_static.py:64-67` precedent (resolve + relative_to)."""
+    `_serve_web_asset` precedent in dashboard/routes_static.py (resolve +
+    relative_to)."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="rc_deploy_cpath_")
@@ -239,8 +240,8 @@ class DeployPathEscapeTests(_TmpTreeCase):
 
 
 class SecretExclusionTests(_TmpTreeCase):
-    """rc_supervisor.py:29 records that rollback excludes `ops/backups/` and
-    `API-Key-Claude.txt`. The deploy script named the same file in a local
+    """The ops/rc_supervisor.py module docstring (item [12]) records that
+    rollback excludes `ops/backups/` and `API-Key-Claude.txt`. The deploy script named the same file in a local
     `api_key` variable and never read it - the exclusion was declared and
     not implemented."""
 
@@ -376,7 +377,8 @@ class AtomicWriteTests(unittest.TestCase):
     """WinError 5: os.replace raises PermissionError while a reader holds the
     destination open. `ops/runtime/control/commands/` and the deploy result
     files are polled by the app, so the contention is routine - the bounded
-    backoff at core/polled_json.py:40-48 is the in-tree answer."""
+    backoff of `_replace_with_retry` in core/polled_json.py is the in-tree
+    answer."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="rc_deploy_atomic_")

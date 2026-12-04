@@ -6,21 +6,22 @@ exact strings (``record_agreement``, ``det == haiku``), so even BUY ITEMS vs
 CAMP PHASE (the same shop verdict) scored as a disagreement, and the flip read
 said ``ready: True`` at 1% because ``_flip_readiness`` had no agreement floor.
 
-Grounded before writing (file:line at origin/main 77dae2dbd):
+Grounded before writing (symbols at origin/main 77dae2dbd; the line positions
+that first stood here drifted and are dropped):
 
 * ``core/arena_action_rule.py`` ``decide_action(hp_pct, camp_phase,
-  low_opp_count)`` (``:62``) returns exactly BUY ITEMS / KITE BACK / ALL IN /
-  PLAY AGGRO / FIGHT SMART (rule order ``:14-26``).
-* ``tools/arena_shadow_report.py``: ``record_agreement`` (``:185``, keys det /
-  haiku / agree), ``summarize_agreement`` (``:232``, keys comparable / agree /
+  low_opp_count)`` returns exactly BUY ITEMS / KITE BACK / ALL IN /
+  PLAY AGGRO / FIGHT SMART (rule order: the module docstring's numbered list).
+* ``tools/arena_shadow_report.py``: ``record_agreement`` (keys det /
+  haiku / agree), ``summarize_agreement`` (keys comparable / agree /
   agreement_rate / dead_state / unclassified / by_champion / confusion),
-  ``is_dead_state`` (``:164``), ``_flip_readiness`` (``:286``, keys ready /
-  state / comparable / min_sample), ``build_report(path, min_sample)``
-  (``:322``), ``main(argv)`` (``:362``), ``is_focus_board_relog`` (``:108``).
-* The FLIP_GATE the sibling reports use: ``tools/aram_shadow_report.py:60``
-  and ``tools/champ_select_shadow_report.py:85`` (0.70); the state vocabulary
+  ``is_dead_state``, ``_flip_readiness`` (keys ready /
+  state / comparable / min_sample), ``build_report(path, min_sample)``,
+  ``main(argv)``, ``is_focus_board_relog``.
+* The FLIP_GATE the sibling reports use: ``FLIP_GATE`` in tools/aram_shadow_report.py
+  and in tools/champ_select_shadow_report.py (0.70); the state vocabulary
   awaiting_accrual / not_ready / ready is ``champ_select_shadow_report``
-  ``_state_and_hint`` (``:601``).
+  ``_state_and_hint``.
 * Haiku labels below are the ones observed in the live
   ``data/arena_coach_shadow.jsonl`` (617 rows, census 2026-10-25).
 """

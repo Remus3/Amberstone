@@ -154,8 +154,9 @@ def _directive_det():
     producers, so these guards fail if the real vocabulary changes."""
     return {
         "choices": [{"key": "A", "label": "Force a short trade"}],
-        # core/event_callouts.py:119,127,107 - imperatives, and the two spike
-        # lines are ALSO the B3 power-spike notification.
+        # core/event_callouts.py `_SR_OBJECTIVES`, `_SPIKE_LEVEL_LINES` and
+        # `_SPIKE_ITEM_LINES` - imperatives, and the two spike lines are ALSO
+        # the B3 power-spike notification.
         "callouts": [
             {"tag": "lvl6", "line": "Your lvl-6 spike - look for all-in",
              "eta_s": 0.0, "kind": "spike"},
@@ -164,8 +165,9 @@ def _directive_det():
             {"tag": "dragon", "line": "Drake spawns 5:00 - set up vision",
              "eta_s": 45.0, "kind": "objective"},
         ],
-        # core/lead_projection.py:211 - the module calls _LINES_BY_MODE a
-        # "per-mode directive table" in so many words.
+        # core/lead_projection.py `_LINES` - the module calls the table that
+        # selects it (`_LINES_BY_MODE`) a "per-mode directive table" in so
+        # many words.
         "lead_projection": {"state": "ahead", "magnitude": "large",
                             "line": "Big lead: dive or roam, snowball it now."},
     }

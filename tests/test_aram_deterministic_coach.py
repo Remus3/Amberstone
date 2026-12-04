@@ -397,7 +397,8 @@ def test_choices_a_outcome_is_follow_the_coach_call() -> None:
 
 
 # ---------------------------------------------------------------------------
-# item_extra - the ARAM "7th-item else omit" filler (coaches/aram_coach.py:332).
+# item_extra - the ARAM "7th-item else omit" filler (the `Item extra:` line of the ARAM prompt in
+# coaches/aram_coach.py).
 # The live Haiku emits "omit" when a 7th legendary already fills the slot, else
 # a "Pot: X" / "Shard: X" consumable pick. Our deterministic build caps at 6
 # completed items, so it NEVER produces a 7th item; rather than fabricate a
@@ -438,7 +439,8 @@ def test_item_extra_empty_on_garbage_or_negative_count() -> None:
 
 # ---------------------------------------------------------------------------
 # objective - the deterministic ARAM tower-HP state machine, faithful to the
-# coaches/aram_coach.py:295-298 OBJECTIVE prompt (your-T1-up defend / enemy-T1-
+# `=== OBJECTIVE ===` section of the ARAM prompt in coaches/aram_coach.py
+# (your-T1-up defend / enemy-T1-
 # dead push to base / enemy-tower-low siege). Keyed purely on my_tower_hp +
 # enemy_tower_hp (0-100 percent, null when not visible). Each side that is
 # absent / non-coercible just drops out of the routing; neither usable -> "".

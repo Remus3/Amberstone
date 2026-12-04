@@ -7,7 +7,7 @@ mid-write". That is the exact condition under which Windows os.replace raises
 PermissionError (WinError 5): a concurrent reader holding the destination open
 takes a share lock for the duration of its read.
 
-core/polled_json.py:39 _replace_with_retry already exists for this and its
+`_replace_with_retry` in core/polled_json.py already exists for this and its
 comment calls the contention "routine". _awrite did not use it, so:
 
   1. The operator's emergency `stop` - the halt button on the Mission Control
@@ -290,7 +290,7 @@ def test_steer_lock_contention_is_503_not_500(ctldir, monkeypatch):
     what is simply "busy, retry".
     """
     class MutexTimeout(RuntimeError):
-        """Same NAME as ops/loop/winmutex.py:46, which is what the route matches."""
+        """Same NAME as `MutexTimeout` in ops/loop/winmutex.py, which is what the route matches."""
 
     class _Boom:
         TIERS = ("note", "steer")
