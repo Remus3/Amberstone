@@ -9,11 +9,12 @@ this session against the live files):
   - At that moment data/tft_live_data.json was the blank vision payload
     (stage_round "", level 0, no last_round_result) and
     data/tft_coaching_data.json the declared blank, which has NO alive_others
-    key; performance_tracker.py:339 defaulted alive_others to 7 and :347 made
-    that placement 8.
+    key; performance_tracker.py `_legacy_tft_placement` defaulted alive_others
+    to 7, which made that placement 8.
   - The comp came from data/comp_state.json "selected" (2026-09-03, a Set 17
-    comp), used at :393 although the Set 18 meta has no such comp; :388-389
-    also replaced the board with that comp's meta units.
+    comp), used by `_tft_rating_record` (through `_planner_comp`) although the Set 18
+    meta has no such comp; the same path also replaced the board with that
+    comp's meta units.
   - The real record: data/tft_matches/<gameId>.eog.json (placement 1), and
     the standalone client's per-round file held standing 1 at game end.
 
@@ -59,7 +60,7 @@ STALE_COMP_STATE = {"selected": "Dark Star Vertical", "ignore_emblems": False,
 
 def _per_round_doc(gid=GID, standing=1, health=96, others_alive=0):
     """A per-round TFTEoGStats.json document (statsBlock shape, the
-    gameclient-eog-stats-block twin; tft/tft_standalone.py:295-325).
+    gameclient-eog-stats-block twin; tft/tft_standalone.py `_players`).
     Default = the match-3 final write: standing 1, 96 HP, nobody else alive."""
     players = [{"isInteractable": True, "ffaStanding": standing, "health": health,
                 "partnerGroupId": 0,

@@ -4,7 +4,7 @@ and does NOT change.
 
 WHAT THIS DOES NOT DO - read this before believing the seed fixes cropping.
 It does not move a single OCR crop rectangle. _scale_bbox
-(core/vision_tesseract.py:136-145) already rescales by frame / _BASE_CACHE, and
+(core/vision_tesseract.py `_scale_bbox`) already rescales by frame / _BASE_CACHE, and
 the legacy path sets _BASE_CACHE = (1920,1080), so legacy boxes were ALREADY
 being scaled proportionally to the frame. A derived seed pre-scales the same
 boxes by W/1920 and then sets _BASE_CACHE = (W,H); the two cancel exactly.
@@ -20,7 +20,7 @@ WHAT IT ACTUALLY CHANGES. load_profile now answers with the native base for a
 SEED_BASES resolution instead of [1920,1080], and consumers that key off that
 base change behaviour:
 
-  1. ingest_reference_from_path (core/vision_profiles.py:420-423) validates an
+  1. ingest_reference_from_path (core/vision_profiles.py) validates an
      operator-supplied still against load_profile(ck)["base"]. On this machine
      the live config_key is a 2560x1440 key that matches no stored profile, so
      that base moves [1920,1080] -> [2560,1440]: a native 2560x1440 reference

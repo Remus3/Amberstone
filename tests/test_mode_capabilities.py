@@ -3,12 +3,13 @@
 
 Spec: docs/ZOI_DISTRICT_ORCHESTRATION_PLAN.md section 5 (Ward-gate).
 Ground truth grep-confirmed before scaffolding:
-- core/game_snapshot.py:63-71 mode constants (MODE_SR="SR", ...)
-- core/game_snapshot.py:74-95 mode_from_game_mode_string (defaults
+- core/game_snapshot.py MODE_* constants and ALL_MODES (MODE_SR="SR", ...)
+- core/game_snapshot.py mode_from_game_mode_string (defaults
   unrecognized input to MODE_SR - the fail-open hazard _normalize
   must reject)
-- coach_integration/_sr_prompt.py:299 _build_user_prompt(gs, wave_state)
-- coach_integration/_sr_prompt.py:438-439 dynamic ward prompt line
+- coach_integration/_sr_prompt.py _build_user_prompt(gs, wave_state)
+- coach_integration/_sr_prompt.py the dynamic ward prompt line in
+  _build_user_prompt (read from gs["ward_hint"])
 """
 
 from collections.abc import Mapping
@@ -160,7 +161,7 @@ def test_prompt_emits_ward_priority_for_classic():
 
 @pytest.mark.parametrize("mode", ["CHERRY", "URF", "NEXUSBLITZ", "PRACTICETOOL"])
 def test_prompt_suppresses_ward_priority_outside_sr(mode):
-    # Non-ARAM modes reach the else branch at _sr_prompt.py:425-439;
+    # Non-ARAM modes reach the ward-line branch of _build_user_prompt in _sr_prompt.py;
     # the ward line must be capability-gated, not ward_hint-truthiness-only.
     from coach_integration import _build_user_prompt
     out = _build_user_prompt(_min_gs(mode, "Ward river NOW"), "pushing")

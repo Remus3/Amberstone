@@ -1,16 +1,13 @@
 """RM-359: the rune download path never validated its CDN-supplied icon string.
 
-`lib/icons/downloader.py` carries `_safe_basename` (`:36`) with an explicit
+`lib/icons/downloader.py` carries `_safe_basename` with an explicit
 audit rationale - "an attacker who successfully MITMs DDragon (TLS bypass)
 could return ``image.full`` of ``../../../etc/x.png``". Three of the four
-download methods route the wire value through it before use: `champions()`
-(`:122`), `spells()` (`:139`) and `items()` (`:156`). `runes()` did not.
+download methods route the wire value through it before use: `champions()`,
+`spells()` and `items()`. `runes()` did not.
 
-(All line numbers in this file are POST-change - they were re-derived after
-the last edit, not carried over from the filed row. Adding `_safe_relpath`
-shifted every call site below it down by 30 lines, and the first draft of
-this docstring cited the pre-change numbers, which is
-`feedback_your_own_edit_staled_the_citation` exactly.) It took `tree.get("icon")` and
+(Code is named by symbol, not line number: a line cite goes stale on the
+next edit - `feedback_your_own_edit_staled_the_citation`.) It took `tree.get("icon")` and
 `rune.get("icon")` straight from the payload and built BOTH halves from the
 raw string:
 
@@ -31,7 +28,7 @@ project interpreter on this tree:
     is not, which is the part the filed row did not name.
 
 WHY THE URL HALF MATTERS SEPARATELY. The three guarded siblings build their
-URL from the VALIDATED basename (`:127`, `:144`, `:161`); `runes()` interpolated
+URL from the VALIDATED basename (the `url` built in their shared `_bundle`); `runes()` interpolated
 the raw value, so a hostile ``icon`` escaped the ``/img/`` prefix of the
 outbound request even in the cases where the on-disk path was flattened to
 something harmless. Validating one half and not the other is why both are
@@ -42,7 +39,7 @@ Real DDragon rune icons are multi-segment by design -
 ``perk-images/Styles/Domination/Electrocute/Electrocute.png`` - so applying
 `_safe_basename` to the whole string would reject every legitimate rune and
 turn the function into a no-op. The live twin already solved this exact
-problem: `tools/ddragon_mirror_refresh.py:217` `_safe_relpath` splits on "/"
+problem: `tools/ddragon_mirror_refresh.py` `_safe_relpath` splits on "/"
 and requires every SEGMENT to pass `_safe_basename`. This ports that.
 
 `test_a_legitimate_multi_segment_rune_icon_is_still_downloaded` exists
@@ -51,8 +48,8 @@ and silently disable rune icons. Deleting the guard and deleting the feature
 must not look the same to the suite.
 
 REACHABILITY, PROVEN NOT ASSUMED. `IconDownloader` and `download_all` appear
-outside this module only in the `lib/icons/__init__.py:5` re-export; no
-production code imports them (`ops/phase3_setup.py:43` names the string
+outside this module only in the `lib/icons/__init__.py` re-export; no
+production code imports them (`ops/phase3_setup.py` names the string
 ``"lib/icons"`` as a directory to create, not an import). So this defect was
 LATENT rather than live, and these are contract tests rather than caller
 tests - inventing a call path would prove nothing. That is the same shape
@@ -234,7 +231,7 @@ def test_safe_relpath_rejects_every_hostile_shape():
 
     ``" "`` is deliberately NOT in this list. It was accepted, because
     `_safe_basename` accepted it and the live twin at
-    `tools/ddragon_mirror_refresh.py:217` therefore accepts it too. A
+    `tools/ddragon_mirror_refresh.py` `_safe_relpath` therefore accepts it too. A
     single-space segment is contained - it names a file inside the rune
     directory and escapes nothing - and rejecting it here would open a fresh
     divergence between the two validators, which is the exact defect class

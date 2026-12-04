@@ -9,7 +9,7 @@ imports the sanitizer nowhere at all.
 THREAT MODEL, sharpened by the row's second census and re-confirmed here.
 The unconstrained bytes are NOT Riot wire strings - no summoner name, riot
 ID, chat line or queue name reaches a prompt, because those are read as
-identity-match keys and discarded (`coaches/arena_coach.py:1243`
+identity-match keys and discarded (`_parse_arena_state` in `coaches/arena_coach.py`
 deliberately matches on `championName`). The genuinely unconstrained bytes
 are VISION / OCR MODEL OUTPUT joined straight into a prompt, plus one HTTP
 POST body forwarded verbatim from `dashboard/routes_coach.py`. So this is a
@@ -78,7 +78,7 @@ def _assert_neutralised(prompt: str, *, field: str) -> None:
 
 
 # ==============================================================================
-# Shared coach stubs (mirrors tests/test_p2w1_coach_a.py:73-108 rather than
+# Shared coach stubs (mirrors the stub block of tests/test_p2w1_coach_a.py rather than
 # importing it - a test module importing another test module ties the two
 # together for xdist collection and for any later relocation).
 # ==============================================================================
@@ -248,8 +248,8 @@ def test_tft_augment_choices_written_to_disk_stay_unsanitised(
     """Deliberate scope fence, kept so a later 'simplification' does not
     move the sanitiser inside `_fc()`.
 
-    `_fc()` feeds BOTH the prompt (tft/tft_live_analysis.py:476) and the
-    `augment_choices` list written to the coaching data file (:500), which
+    `_fc()` feeds BOTH the prompt (`_fc` in `_run_augment_select`, tft/tft_live_analysis.py) and the
+    `augment_choices` list written to the coaching data file, which
     the dashboard panel renders. Cleaning inside `_fc` would rewrite that
     panel's text - a UI change this row does not authorise. The sanitiser
     therefore wraps the JOIN only, and the disk artifact is unchanged.
@@ -271,7 +271,7 @@ def test_tft_augment_choices_written_to_disk_stay_unsanitised(
 
 def test_tft_items_equipped_override_is_marked(tmp_path, monkeypatch):
     """`items_equipped` reaches the analysis prompt through a raw
-    `json.dumps` (tft/tft_live_analysis.py:408).
+    `json.dumps` (`_run_analysis` in tft/tft_live_analysis.py).
 
     MEASURED NUANCE worth keeping: json.dumps is a PARTIAL defense. It
     escapes a newline into a literal backslash-n, so the delimiter vector is
@@ -304,7 +304,7 @@ def test_tft_items_equipped_override_is_marked(tmp_path, monkeypatch):
 def test_champ_select_post_body_cannot_inject(monkeypatch):
     """`coach_pick(state, ...)` is attacker-shaped by construction: the
     state dict is an HTTP POST body forwarded verbatim from
-    `dashboard/routes_coach.py:189`. Every interpolated field is untrusted,
+    `_serve_champ_select_coach_post` in `dashboard/routes_coach.py`. Every interpolated field is untrusted,
     not just one."""
     from coaches import champ_select_coach as mod
 
