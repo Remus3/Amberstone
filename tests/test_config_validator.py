@@ -30,8 +30,8 @@ Four behaviours were measured on the pre-fix module and are pinned here:
       what the supervisor uses to launch RC; both validated clean.
 
 A fifth issue is pinned as a diagnostic-quality guard rather than a bug:
-`config/coach_settings.json` is a REQUIRED config that .gitignore:40 excludes,
-so the validator hard-ERRORs on every fresh clone and every CI run for a file
+`config/coach_settings.json` is a REQUIRED config that .gitignore excludes
+by name, so the validator hard-ERRORs on every fresh clone and every CI run for a file
 that is absent by design. The tracked `coach_settings.example.json` makes that
 actionable, and `test_absent_required_file_points_at_its_example` holds the
 validator to naming it.
@@ -511,7 +511,7 @@ class PreservedBehaviourTests(_TmpAppDirCase):
 class LiveConfigTests(unittest.TestCase):
     """Guards against the hardening breaking RC's real startup.
 
-    `config/coach_settings.json` is gitignored (.gitignore:40), so it is
+    `config/coach_settings.json` is gitignored (its own rule in .gitignore), so it is
     absent by design in CI and in any fresh clone while present on Legion.
     Asserting a blanket "zero ERROR" would therefore pass on the live box
     and fail everywhere else, so the gate is scoped to the files that

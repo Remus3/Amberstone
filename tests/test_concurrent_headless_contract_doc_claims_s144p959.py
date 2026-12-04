@@ -4,8 +4,8 @@ The page is a portable three-project contract (2026-08-01, roster update 2026-09
 against the tree (2026-11-14) five statements about RC itself had drifted: it named a ``MAX_CONCURRENT_SLOTS``
 constant that exists nowhere (the governor's N is the config key ``max_concurrent_lanes``), a byte-identity test
 ``..._to_lw`` that is now ``..._to_the_carrier``, the superseded pin ``1c4f8af4`` as if live, the Desktop as RC's
-hand-off location (it is ``RC-NEXT-SESSION.txt`` in the repo root since 2026-09-06), and ``.gitignore:116`` for a rule
-that moved. Section 14 also still said the third loop "joins next".
+hand-off location (it is ``RC-NEXT-SESSION.txt`` in the repo root since 2026-09-06), and a .gitignore line-number cite for a
+rule that moved. Section 14 also still said the third loop "joins next".
 
 Pinned here, every value read from the files and never from the doc:
   * the doc is 7-bit ASCII, LF only, and the Status section is the first heading after the title block;

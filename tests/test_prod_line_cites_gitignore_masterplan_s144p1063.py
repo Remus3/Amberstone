@@ -1,4 +1,4 @@
-"""S144-P-1063 - production code names a .gitignore rule or a plan section, never a line.
+"""S144-P-1063 / S144-P-1065 - production code and tests name a .gitignore rule or a plan section, never a line.
 
 Ten production files carried a line-number cite into a file that moves, and
 every one had drifted (measured 2026-12-03 at lane/repo HEAD):
@@ -20,8 +20,12 @@ work package and its spec. This pins that no tracked production .py spells
 either cite again, that the baseline is exactly the one excluded file, and
 that the regexes fire on the old spellings (positive control).
 
-Scope: tracked .py outside tests/ and ops/fleet_kit/. tests/ carry a few
-`.gitignore:<n>` cites of their own; they are a separate slice.
+Scope: tracked .py outside ops/fleet_kit/. S144-P-1065 widened it from
+production code to tests/ as well: six test files carried the same
+`.gitignore:<n>` cite (agent relay audit, config validator x2, vision anchor
+model, the DS archetype picker docs test, the concurrent-headless doc-claims
+test) and now name the rule. This file and the stop-claim-gate fixture
+(`.jsonl`, real captured git output) are not scanned.
 """
 from __future__ import annotations
 
@@ -29,6 +33,7 @@ import re
 
 from tests._repo_walk import REPO_ROOT, relative_posix, repo_files, self_check
 
+_SELF = "tests/test_prod_line_cites_gitignore_masterplan_s144p1063.py"
 _GITIGNORE_LINE = re.compile(r"\.gitignore(?::|\s+line\s+)\d+")
 _PLAN_LINE = re.compile(
     r"(?:OVERLAY_BUILD_MASTER_PLAN\.md\s+(?:WP-\w+\s+)?\(?lines?\s+\d+"
@@ -47,7 +52,9 @@ def _scoped() -> list[str]:
     out = []
     for path in repo_files():
         rel = relative_posix(path)
-        if rel.startswith(("tests/", "ops/fleet_kit/")) or "/tests/" in rel:
+        if rel.startswith("ops/fleet_kit/") or rel == _SELF:
+            continue
+        if (rel.startswith("tests/") or "/tests/" in rel) and not rel.endswith(".py"):
             continue
         out.append(rel)
     return out
@@ -70,6 +77,10 @@ def test_walker_reaches_production_files():
     assert len(scoped) > 300, len(scoped)
     assert "core/build_planner/planner.py" in scoped
     assert "tools/drift_guard.py" in scoped
+    # S144-P-1065: tests/ are in scope, bar this file and non-.py fixtures.
+    assert "tests/test_config_validator.py" in scoped
+    assert _SELF not in scoped
+    assert "tests/fixtures/stop_claim_gate_false_positives.jsonl" not in scoped
 
 
 def test_no_gitignore_or_plan_line_cites_outside_baseline():
@@ -110,6 +121,6 @@ def test_regexes_fire_on_the_old_spellings():
 
 
 def test_this_file_is_ascii_and_lf():
-    raw = (REPO_ROOT / "tests" / "test_prod_line_cites_gitignore_masterplan_s144p1063.py").read_bytes()
+    raw = (REPO_ROOT / _SELF).read_bytes()
     assert b"\r" not in raw
     raw.decode("ascii")

@@ -73,8 +73,8 @@ class TestSameAspectIsIdentity(unittest.TestCase):
 
     def test_2560x1440_is_a_base_we_actually_hold_reference_stills_for(self):
         # CAPABILITY skip, not a masked defect (LEDGER 1228 B5 rule):
-        # data/vision_calib_reference/ is gitignored at .gitignore:315 and is
-        # UNTRACKED by design - the stills are local operator captures, so a
+        # data/vision_calib_reference/ is gitignored (its own rule in .gitignore)
+        # and is UNTRACKED by design - the stills are local operator captures, so a
         # clone has none and CI can never have any. Asserted where they exist
         # (Legion), skipped where they provably cannot.
         ref_dir = _ROOT / "data" / "vision_calib_reference"

@@ -10,7 +10,7 @@ still described the s176 operator picker as live, measured 2026-10-26:
   ``data/cs_archetype_picks.json`` polluted the committed build-order
   precompute; champ-select now only GETs the resolved pick and shows it as a
   read-only chip;
-* its ``.gitignore:77`` citation no longer pointed at the
+* its .gitignore line-number citation no longer pointed at the
   ``data/cs_archetype_picks.json`` ignore line.
 
 The section's claims are pinned to the code in both directions: a picker that
