@@ -394,5 +394,9 @@ export function parseItemTooltip(detail) {
     if (!r.ok) { releaseBody(r); return; }  // RM-2174
     const j = await r.json();
     for (const [k, v] of Object.entries(j)) _CHAMP_RENAME_OVERRIDES[k] = v;
+    // S144-U-621: a view that resolved a renamed champion ("Wukong") before
+    // this map landed re-draws on this event; it can land before or after
+    // rc:champs-ready.
+    document.dispatchEvent(new CustomEvent("rc:champ-aliases-ready"));
   } catch (_) {}
 })();

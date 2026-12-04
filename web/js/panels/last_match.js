@@ -30,7 +30,7 @@
 // the team-comp row renderer falls back to a numeric id label so it
 // stays informative rather than blank. ITEMS.version drives item
 // icon paths so we stay current with the patch.
-import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
+import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION, _resolveChampId } from '../lib/items_index.js';
 // Item C (s220): rich DDragon item tooltips via the shared app-wide
 // data-tt-html plumbing - same lib champ_select.js uses (s213).
 import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
@@ -2227,12 +2227,14 @@ function _agoText(delta) {
   return `${days}d ago`;
 }
 
+// S144-U-621: the champion display name ("Wukong", "Kai'Sa") to its DDragon
+// file id ("MonkeyKing", "Kaisa") through the items_index resolver. The old
+// probe of window._resolveChampId always missed (nothing sets that global),
+// so every name fell to the letter strip below, which is kept only for a
+// name the index does not hold yet.
 function _resolveChampKey(name) {
-  // Mirror of main.js _resolveChampId - try the window-level resolver
-  // if available, else best-effort capitalize+strip-spaces.
-  if (typeof window._resolveChampId === "function") {
-    try { return window._resolveChampId(name) || ""; } catch (_) {}
-  }
+  const cid = _resolveChampId(name);
+  if (cid) return cid;
   if (!name) return "";
   return String(name).replace(/[^A-Za-z]/g, "");
 }
@@ -2271,6 +2273,15 @@ document.addEventListener("rc:lol-descriptions-ready", () => {
 // S144-U-539: the same re-render once the items index lands, so a roster
 // drawn before ITEMS.byId was ready picks up its item names.
 document.addEventListener("rc:items-ready", () => {
+  if (_lastData) renderLastMatch(_lastData);
+});
+// S144-U-621: and once the champion index or the rename map lands, so the
+// roster and MVP portraits (CHAMPS.byId) and the hero portrait
+// (_resolveChampKey) of a review drawn first pick up their champion.
+document.addEventListener("rc:champs-ready", () => {
+  if (_lastData) renderLastMatch(_lastData);
+});
+document.addEventListener("rc:champ-aliases-ready", () => {
   if (_lastData) renderLastMatch(_lastData);
 });
 

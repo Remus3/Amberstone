@@ -22,7 +22,7 @@
  * arbitrary historical match_ts, and are out of scope for the archive
  * view.
  */
-import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
+import { CHAMPS, ITEMS, DDRAGON_FALLBACK_VERSION, _resolveChampId } from '../lib/items_index.js';
 import { itemTooltipHtml, preloadLolDescriptions } from '../lib/lol_descriptions.js';
 
 // Numeric summoner-spell id -> DDragon filename (SR + ARAM common set and
@@ -600,10 +600,14 @@ function _matchAgo(ts) {
   return `${days}d ago`;
 }
 
+// S144-U-621: the champion display name ("Wukong", "Kai'Sa") to its DDragon
+// file id ("MonkeyKing", "Kaisa") through the items_index resolver. The old
+// probe of window._resolveChampId always missed (nothing sets that global),
+// so every name fell to the letter strip below, which is kept only for a
+// name the index does not hold yet.
 function _resolveChampKey(name) {
-  if (typeof window._resolveChampId === "function") {
-    try { return window._resolveChampId(name) || ""; } catch (_) {}
-  }
+  const cid = _resolveChampId(name);
+  if (cid) return cid;
   if (!name) return "";
   return String(name).replace(/[^A-Za-z]/g, "");
 }
@@ -624,6 +628,14 @@ document.addEventListener("rc:lol-descriptions-ready", () => {
 });
 // S144-U-539: and once the items index lands, for the item names.
 document.addEventListener("rc:items-ready", () => {
+  if (_lastData) _render(_lastData);
+});
+// S144-U-621: and once the champion index or the rename map lands, for the
+// roster and hero portraits. Mirrors last_match.js.
+document.addEventListener("rc:champs-ready", () => {
+  if (_lastData) _render(_lastData);
+});
+document.addEventListener("rc:champ-aliases-ready", () => {
   if (_lastData) _render(_lastData);
 });
 
