@@ -3060,6 +3060,20 @@ def _ps_sub_value(statement: str, words: list, value: str,
 
 def _assigned(statement, variables):
     """Record a statement that only assigns shell variables; True if it did."""
+    # S144-Q-353: a PowerShell list or chain assignment (`$F, $G = '-n',
+    # 'x'`, `$F = $G = '-n'`), each target recorded; any other statement
+    # as before (_assigned_one).
+    return ((_PS_MULTI_ASSIGN.get() is True
+             and _ps_multi_assigned(statement, variables))
+            or _assigned_one(statement, variables))
+
+
+def _assigned_one(statement: str, variables: dict) -> bool:
+    """Record a one-target assignment statement; True if it did.
+
+    _assigned before S144-Q-353: a statement that only assigns shell
+    variables, one target per assignment.
+    """
     if _PS_SCOPED_ASSIGN.get() is True:
         # S144-Q-329: a scoped, braced or typed PowerShell target
         # (`$global:F='-n'`, `${F}='-n'`, `[string]$F='-n'`), read as its
@@ -3566,6 +3580,10 @@ def _ps_func_scoped_rest(statement: str) -> "str | None":
     brace heads (_ps_brace_lead), and the body is cut at its own `}`
     (_ps_body_cut): `if ($x) { function f { $global:F = '-n' } }` ->
     `$F = '-n'`.
+
+    S144-Q-353: under _PS_MULTI_ASSIGN the scoped target may open a list
+    (_PS_FUNC_SCOPED_LIST): `function f { $global:F, $global:G = '-n',
+    'x' }` -> `$F, $global:G = '-n', 'x'`.
     """
     text = statement.strip()
     brace = _FUNC_PS_BRACE.get() is True
@@ -3575,7 +3593,12 @@ def _ps_func_scoped_rest(statement: str) -> "str | None":
     if match is None:
         return None
     text = text[match.end():]
-    if _PS_FUNC_SCOPED_TARGET.match(text) is None:
+    # S144-Q-353: under _PS_MULTI_ASSIGN a scoped target may open a list
+    # (`function f { $global:F, $global:G = '-n', 'x' }`), which
+    # _assigned then reads (_ps_multi_assigned).
+    if _PS_FUNC_SCOPED_TARGET.match(text) is None and (
+            _PS_MULTI_ASSIGN.get() is not True
+            or _PS_FUNC_SCOPED_LIST.match(text) is None):
         return None
     if brace:
         text = _ps_body_cut(text)
@@ -6518,8 +6541,9 @@ _PS_SCOPE = r"(?:global|local|script|private|variable)"
 # S144-Q-329: a cheap precheck for a command that may hold a scoped,
 # braced or typed target or a scoped reference (a plain `${NAME}`
 # reference reads the same either way, so it alone is no hint).
+# S144-Q-353: a braced target opening a list (`${F}, $G = ...`) too.
 _PS_SCOPED_HINT = re.compile(
-    rf"\$\{{(?:{_PS_SCOPE}|env):|\$\{{\w+\}}\s*\+?=|\${_PS_SCOPE}:|\]\s*\$",
+    rf"\$\{{(?:{_PS_SCOPE}|env):|\$\{{\w+\}}\s*(?:\+?=|,)|\${_PS_SCOPE}:|\]\s*\$",
     re.IGNORECASE)
 # S144-Q-329: _VAR_REF and _VAR_USE with a scope or drive read.
 _VAR_REF_SCOPED = re.compile(
@@ -6540,6 +6564,246 @@ _PS_FUNC_SCOPED_TARGET = re.compile(
     rf"(?:{_PS_TYPE}\s*)*\$(?:\{{(?:global|script|env):\w+\}}"
     r"|(?:global|script|env):\w+)(?![\w:.\[{])"
     r"(?=\s*(?:[-+*/%]|\?\?)?=(?!=))", re.IGNORECASE)
+
+# S144-Q-353: whether _assigned also records a PowerShell assignment with
+# several targets (`$F, $G = '-n', 'x'`) or a chain (`$F = $G = '-n'`),
+# as powershell.exe 5.1 sets them (measured): the targets take the values
+# in order, a target with none left gets `$null`, and the last one every
+# value left over (an array, held unknown here); the right side is read
+# before a target is set; a parenthesised list (`('a', 'b')`, `@('a',
+# 'b')`) is split like a bare one; one literal value is not split; a
+# chain sets every target to its one value. True reads them; False never
+# (the walk before S144-Q-353: a list was no assignment, and a chain held
+# its first target unknown and the rest not at all). A value recorded
+# this way REPLACES what the walk held, so a top-level _has_bypass of a
+# command _ps_multi_hint names is the walk without the reading OR the
+# walk with it, and _bypass_targets keeps the answer without it as its
+# prefix.
+_PS_MULTI_ASSIGN = contextvars.ContextVar("stop_claim_gate_ps_multi_assign",
+                                          default=True)
+# S144-Q-353: a plain or env target, its name ended (S144-Q-329's scoped,
+# braced and typed targets are _PS_SCOPED_TARGET, read only while
+# _PS_SCOPED_ASSIGN is on).
+_PS_PLAIN_TARGET = re.compile(r"\$(?:env:)?(\w+)(?![\w:.\[{])",
+                              re.IGNORECASE)
+_PS_MULTI_COMMA = re.compile(r"\s*,\s*")
+# S144-Q-353: _PS_FUNC_SCOPED_TARGET's target opening a list instead (a
+# comma follows it), for _ps_func_scoped_rest.
+_PS_FUNC_SCOPED_LIST = re.compile(
+    rf"(?:{_PS_TYPE}\s*)*\$(?:\{{(?:global|script|env):\w+\}}"
+    r"|(?:global|script|env):\w+)(?![\w:.\[{])(?=\s*,)", re.IGNORECASE)
+_PS_MULTI_EQUALS = re.compile(r"\s*=(?!=)\s*")
+# S144-Q-353: one value _ps_multi_reads reads as a scalar (a quoted
+# string with no expansion, or a number): PowerShell does not split it.
+_PS_MULTI_LITERAL = re.compile(r"'[^']*'|\"[^\"`$]*\"|-?\d+(?:\.\d+)?")
+# S144-Q-353: _ps_multi_hint's pattern: a target, then a comma and
+# another target, or `=` and another target and its own `=`.
+_PS_MULTI_HINT_TARGET = rf"(?:{_PS_TYPE}\s*)*(?:\$\{{[^}}]+\}}|\$[\w:]+)"
+_PS_MULTI_HINT = re.compile(
+    rf"(?:\$\{{[^}}]+\}}|\$[\w:]+)\s*(?:,\s*{_PS_MULTI_HINT_TARGET}"
+    rf"|=(?!=)\s*{_PS_MULTI_HINT_TARGET}\s*=(?!=))", re.IGNORECASE)
+
+
+def _ps_multi_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a list or chain assignment.
+
+    S144-Q-353: only such a command reads differently under
+    _PS_MULTI_ASSIGN. Pure.
+    """
+    return "$" in command and _PS_MULTI_HINT.search(command) is not None
+
+
+def _ps_multi_target(text: str, pos: int) -> "tuple | None":
+    """Return the (name, end) of the assignment target at TEXT[POS].
+
+    S144-Q-353: a plain or env target (`$F`, `$env:F`), or, while
+    _PS_SCOPED_ASSIGN is on, a scoped, braced or typed one as S144-Q-329
+    reads it (`$global:F`, `${F}`, `[string]$F`); the name lower-cased,
+    as _assigned records it. None for any other text (an index or member
+    target, a longer name).
+    """
+    if _PS_SCOPED_ASSIGN.get() is True:
+        match = _PS_SCOPED_TARGET.match(text, pos)
+        if match is None:
+            return None
+        braced, plain = match.group(2), match.group(4)
+        return (braced if braced is not None else plain).lower(), match.end()
+    match = _PS_PLAIN_TARGET.match(text, pos)
+    if match is None:
+        return None
+    return match.group(1).lower(), match.end()
+
+
+def _ps_split_values(text: str) -> "list | None":
+    """Return TEXT's comma-separated PowerShell values, each stripped.
+
+    S144-Q-353: a comma inside quotes, parentheses, brackets or braces,
+    or after a backtick, splits nothing; None when a value is empty
+    (`'a', , 'b'`, `'a',`) or a quote is not closed. Pure.
+    """
+    values = []
+    depth = 0
+    start = j = 0
+    while j < len(text):
+        ch = text[j]
+        if ch == "`":
+            j += 2
+            continue
+        if ch in "'\"":
+            close = j + 1
+            while close < len(text) and text[close] != ch:
+                close += 2 if ch == '"' and text[close] == "`" else 1
+            if close >= len(text):
+                return None
+            j = close + 1
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and not depth:
+            values.append(text[start:j].strip())
+            start = j + 1
+        j += 1
+    values.append(text[start:].strip())
+    return None if "" in values else values
+
+
+def _ps_multi_values(value: str, count: int) -> "list | None":
+    """Return the value text each of COUNT list targets takes from VALUE.
+
+    S144-Q-353: VALUE is the text after a list's `=`; a parenthesised
+    list (`('a', 'b')`, `@('a', 'b')`) is read as its inside. Each target
+    takes its value in order, None (`$null`) when none is left, and the
+    last one _UNSET when more are left (an array). One value that is no
+    literal (_PS_MULTI_LITERAL: `$X` may be an array PowerShell splits)
+    gives None, and so does a value _ps_split_values refuses. Pure.
+    """
+    value = value.strip()
+    opener = 1 if value.startswith("@(") else 0
+    if value[opener:opener + 1] == "(":
+        # A sentinel (`.`) tells a list closed at its last character from one
+        # never closed (the walk cuts a statement at a `)`: `$F, $G =
+        # ('a', 'b'` reaches here); either is read as its inside.
+        end = _ps_subexpression_end(value + ".", opener)
+        if end == len(value):
+            value = value[opener + 1:-1]
+        elif end > len(value):
+            value = value[opener + 1:]
+    items = _ps_split_values(value)
+    if items is None:
+        return None
+    if len(items) == 1 and _PS_MULTI_LITERAL.fullmatch(items[0]) is None:
+        return None
+    taken = [items[i] if i < len(items) else None for i in range(count)]
+    if len(items) > count:
+        taken[-1] = _UNSET
+    return taken
+
+
+def _ps_multi_reads(statement: str) -> "tuple | None":
+    """Return STATEMENT read as a PowerShell list or chain assignment.
+
+    S144-Q-353: ("list", names, values) for `$F, $G = 'a', 'b'` (VALUES
+    from _ps_multi_values, one per name), ("chain", names, last) for `$F
+    = $G = 'a'` (LAST the text of the last link, `$G = 'a'`, read as a
+    single assignment), names lower-cased in order. None for any other
+    statement: one target, a target _ps_multi_target refuses, a compound
+    operator, a list behind a chain or a chain behind a list (the value
+    is itself an assignment head), or a value list _ps_multi_values
+    refuses. Reads _PS_SCOPED_ASSIGN (which targets are one) and no
+    other mode.
+    """
+    if "=" not in statement:
+        return None
+    text = statement.strip()
+    names = []
+    target = _ps_multi_target(text, 0)
+    while target is not None:
+        names.append(target[0])
+        comma = _PS_MULTI_COMMA.match(text, target[1])
+        if comma is None:
+            break
+        target = _ps_multi_target(text, comma.end())
+    equals = (None if target is None
+              else _PS_MULTI_EQUALS.match(text, target[1]))
+    if equals is None:
+        return None
+    if len(names) > 1:
+        return _ps_multi_list(text[equals.end():], names)
+    return _ps_multi_chain(text, names, equals.end())
+
+
+def _ps_multi_list(value: str, names: list) -> "tuple | None":
+    """Return ("list", NAMES, values) for a list's VALUE text, or None.
+
+    S144-Q-353: for _ps_multi_reads; None when VALUE is itself an
+    assignment head (a chain behind a list) or _ps_multi_values refuses
+    it. Reads no mode contextvar.
+    """
+    if _PS_ASSIGN_HEAD.match(value) is not None:
+        return None
+    values = _ps_multi_values(value, len(names))
+    return None if values is None else ("list", names, values)
+
+
+def _ps_multi_chain(text: str, names: list, pos: int) -> "tuple | None":
+    """Return ("chain", names, last) for the chain TEXT holds, or None.
+
+    S144-Q-353: for _ps_multi_reads; NAMES holds the first target, read
+    up to its `=`, which ends at POS. Each further target followed by a
+    plain `=` is a link; LAST is the text of the last one. None when
+    there is no second link, or when the value is itself an assignment
+    head (a list or a compound operator behind the chain). Reads
+    _PS_SCOPED_ASSIGN (through _ps_multi_target) only.
+    """
+    last = 0
+    while (target := _ps_multi_target(text, pos)) is not None:
+        equals = _PS_MULTI_EQUALS.match(text, target[1])
+        if equals is None:
+            break
+        names.append(target[0])
+        last = pos
+        pos = equals.end()
+    if len(names) == 1 or _PS_ASSIGN_HEAD.match(text, pos) is not None:
+        return None
+    return "chain", names, text[last:]
+
+
+def _ps_multi_assigned(statement: str, variables: dict) -> bool:
+    """Record STATEMENT's list or chain targets; True if it did.
+
+    S144-Q-353: each value is read as _assigned reads its single-target
+    twin (`$NAME = VALUE`) against VARIABLES as they were before the
+    statement (PowerShell reads the right side first), `$null` and the
+    leftovers as _UNSET; a chain's last link is read once and its value
+    copied to every target. Nothing is recorded (False) when a value is
+    not one _assigned reads, or when _ps_multi_reads reads no such
+    statement.
+    """
+    read = _ps_multi_reads(statement)
+    if read is None:
+        return False
+    form, names, values = read
+    if form == "chain":
+        scratch = dict(variables)
+        if not _assigned(values, scratch) or names[-1] not in scratch:
+            return False
+        held = [scratch[names[-1]]] * len(names)
+    else:
+        held = []
+        for name, value in zip(names, values, strict=True):
+            if value is None or value == _UNSET:
+                held.append(_UNSET)
+                continue
+            scratch = dict(variables)
+            if not _assigned(f"${name} = {value}", scratch):
+                return False
+            held.append(scratch[name])
+    for name, value in zip(names, held, strict=True):
+        variables[name] = value
+        _held_kind(variables, name, powershell=True)
+    return True
 
 
 def _var_ref():
@@ -9117,17 +9381,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run without the brace-head function reading
     (_FUNC_PS_BRACE False: the answer before S144-Q-352 exactly), and
     only a COMMAND _func_ps_brace_hint names that it does not count is
-    walked again with it (_has_bypass_ps_brace), so it only adds."""
+    walked again with it (_has_bypass_ps_brace), so it only adds.
+
+    S144-Q-353: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the PowerShell list and chain
+    assignment reading (_PS_MULTI_ASSIGN False: the answer before
+    S144-Q-353 exactly), and only a COMMAND _ps_multi_hint names that it
+    does not count is walked again with it (_has_bypass_ps_multi), so it
+    only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_PS_BRACE.get() is True:
+        if _PS_MULTI_ASSIGN.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_ps_brace, extra=extra, expand=expand, late=late),
+                _has_bypass_ps_multi, extra=extra, expand=expand, late=late),
                 command)
-        return _has_bypass_ps_brace_walk(command, extra=extra, expand=expand,
+        return _has_bypass_ps_multi_walk(command, extra=extra, expand=expand,
                                          late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ps_multi(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the list and chain reading, or with it."""
+    # S144-Q-353: the top-level walk with _PS_MULTI_ASSIGN False (the
+    # answer before S144-Q-353 exactly) OR, for a COMMAND _ps_multi_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _PS_MULTI_ASSIGN.set(False)
+    try:
+        found = _has_bypass_ps_multi_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _PS_MULTI_ASSIGN.reset(token)
+    if found or not _ps_multi_hint(command):
+        return found
+    return _has_bypass_ps_multi_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_multi_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _PS_MULTI_ASSIGN mode in force."""
+    # S144-Q-353: COMMAND has its comments removed; S144-Q-352 is the
+    # layer inside it.
+    if _FUNC_PS_BRACE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_brace, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_ps_brace_walk(command, extra=extra, expand=expand,
+                                     late=late)
 
 
 def _has_bypass_ps_brace(command: str, *, extra: bool, expand: bool,
@@ -9705,6 +10007,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-350: its entry precheck by _GIT_JOINED.
     # S144-Q-351: its function frames by _FUNC_PS_CLOSE.
     # S144-Q-352: its brace-head frames by _FUNC_PS_BRACE.
+    # S144-Q-353: its assignments by _PS_MULTI_ASSIGN.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
@@ -9712,7 +10015,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _FUNC_HEAD_CMD.get() is True, _FUNC_CALL_BODY.get() is True,
            _FUNC_SUB_DEFS.get() is True, _FUNC_RETURN.get() is True,
            _GIT_JOINED.get() is True, _FUNC_PS_CLOSE.get() is True,
-           _FUNC_PS_BRACE.get() is True,
+           _FUNC_PS_BRACE.get() is True, _PS_MULTI_ASSIGN.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -12166,9 +12469,40 @@ def _bypass_targets(command, cwd):
     _func_ps_brace_hint names that the walk with the reading counts, each
     target that walk places that it does not name yet: `if ($x) {
     function f { $global:F='-n' } }; $F='x'; f; git -C <rc> commit $F`
-    -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ps_brace, _comment_free(command),
+    -> [<rc>].
+
+    S144-Q-353: the OUTERMOST layer, around every one above: a PowerShell
+    list or chain assignment is not recorded (_PS_MULTI_ASSIGN False: the
+    answer before S144-Q-353 exactly), then, for a COMMAND _ps_multi_hint
+    names that the walk with the reading counts, each target that walk
+    places that it does not name yet: `$F, $G = '-n', 'x'; git -C <rc>
+    commit $F` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ps_multi, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_ps_multi(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-353 there)."""
+    if _PS_MULTI_ASSIGN.get() is not True:
+        return _bypass_targets_ps_brace(command, cwd)
+    token = _PS_MULTI_ASSIGN.set(False)
+    try:
+        base = _bypass_targets_ps_brace(command, cwd)
+    finally:
+        _PS_MULTI_ASSIGN.reset(token)
+    if None in base or not _ps_multi_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-352).
+    if not _has_bypass_ps_multi_walk(command, extra=True, expand=True,
+                                     late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_brace(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-352):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ps_brace(command: str, cwd: str) -> list:
