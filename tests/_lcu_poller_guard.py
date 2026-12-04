@@ -5,7 +5,8 @@ Why: the `rc.lcu` lockfile-notice dedupe (`lcu/lockfile_notice.py`) is ONE
 filter for the whole process, so every LcuClient in a pytest-xdist worker
 shares its state. A client left ticking by an earlier test module keeps
 calling `connect()` on the REAL monotonic clock and logs its not-found repeat
-(`lcu/lcu_client.py:136`) every 60 s for the rest of the worker's life. One
+(the `_LOCKFILE_MISSING_REPEAT_S` branch of `LcuClient.connect` in
+`lcu/lcu_client.py`) every 60 s for the rest of the worker's life. One
 such record landing inside a later test's fake-clock window is the kit v24
 gated-suite red (LEDGER 1919; `tests/_lcu_notice_isolation.py` shields the
 two notice tests from it). RM-909 measured the source: 6 `TftWorker` poll

@@ -140,8 +140,9 @@ class LiveClientShapeTests(unittest.TestCase):
     def test_arena_has_12_players_6x2(self) -> None:
         """Item 180 + item 183 carry correction: Arena is 6x2 NOT 6x3.
 
-        The c3a1e23 commit message implied 6x3 but `_arena_teams()` at
-        `tools/lcu_agent.py:536` distils as 6x2 per live LCU shape.
+        The c3a1e23 commit message implied 6x3 but the roster distiller
+        (`arena_teams` in `lcu/champ_select_shape.py`; its `tools/lcu_agent.py`
+        `_arena_teams()` ancestor is gone) distils as 6x2 per live LCU shape.
         Honor live shape; do NOT pitch a 6x3 schema lift without first
         verifying live LCU returns it.
         """

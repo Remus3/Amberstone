@@ -6,7 +6,8 @@ for the whole process, by design: in production it must dedupe every caller
 of `connect()`. In a test worker the same property makes it shared state with
 every OTHER `LcuClient` the process holds. A long-lived client left behind by
 an earlier test file in the same xdist worker keeps logging its not-found
-repeat (`lcu/lcu_client.py:136`) on the REAL monotonic clock; when one of
+repeat (the `_LOCKFILE_MISSING_REPEAT_S` branch of
+`LcuClient.connect` in `lcu/lcu_client.py`) on the REAL monotonic clock; when one of
 those records lands after the per-test `reset()`, the filter stamps a real
 time (hundreds of thousands of seconds), and a test driving a fake clock at
 1000 s reads as inside a live window - its first INFO and every repeat are

@@ -4,7 +4,7 @@
 The module fills the ONE column that was hardcoded empty in the deterministic
 Arena block (core/arena_deterministic_coach.py augment_advice). It answers the
 "Else: play your current augment this way" half of the live prompt line at
-coaches/arena_coach.py:171 from data already on disk, with NO LLM call.
+the `Augment advice:` line of `_SYSTEM_PROMPT` in coaches/arena_coach.py from data already on disk, with NO LLM call.
 
 Assertions are invariants over the WHOLE live augment set rather than pins on
 individual augment names, so a patch re-extract does not falsify the suite.
