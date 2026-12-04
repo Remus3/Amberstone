@@ -2104,7 +2104,19 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const enemiesRaw = payload.enemy_comp || payload.enemies
                     || payload.enemy_team || payload.enemy_champions || [];
     const enemies = Array.isArray(enemiesRaw) ? enemiesRaw.filter(Boolean) : [];
-    fetchAdaptation(champ, state.mode, enemies);
+    // S144-U-684: the Active Match ui_mock page has no game behind it, so
+    // state.mode stays "client" for every League fixture (RM-897 holds the
+    // fixture mode for TFT only) and fetchTrending mapped that to ARAM: a
+    // brawl / sr / arena audit render painted ARAM streaks. On the fixture
+    // path ask the landed fixture's mode, and nothing before it lands.
+    let modeTag = state.mode;
+    if (_amIsMock() && _amMockUrl()) {
+      const fx = _amMockData && typeof _amMockData.mode === "string"
+        ? _amMockData.mode : "";
+      if (!fx) return;
+      modeTag = fx;
+    }
+    fetchAdaptation(champ, modeTag, enemies);
   }
 
 
