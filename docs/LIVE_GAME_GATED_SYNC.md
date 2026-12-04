@@ -6301,6 +6301,34 @@ waits on the RM-875 wiring.)
   scripts / tools / rc-shell file sets it; RC started 2026-11-10T02:21:30Z flag OFF). :8888
   `/api/state` answered nothing at 2026-11-11T08:39-06:00 (no game). Both predicates stand; CHECK B
   still owes a merger / operator restart under `RC_ARENA_MODE_MODIFIERS=1`, then an Arena game.
+  **AGE RE-CHECK at DS 16.23.1 (lane 9 PREP s144 cycle 257, 2026-12-03, source read at `797b738f3`;
+  NOT a tick; S144-G-188).** STALE in the cycle 167 block (kept as its record): "a CHECK B row must
+  carry `1.291.0`". RM-2126 (`2ce7851be`) bumped the engine to 1.292.0 at DS patch 16.23.1, so a
+  CHECK B row must now carry `1.292.0` (`core/ds_calibration.py:131` `current_engine_version` reads
+  the on-disk `ENGINE_VERSION`; the tool's engine guard compares against it, no code change needed).
+  Cites that MOVED: the flag read is now `coaches/arena_coach.py:87` (was `:86`); the dispatch call is
+  `:710` (was `:709`), the flag is passed at `:722` (was `:721`), the writer gate on dispatch rows is
+  `:729` (was `:728`) and the `log_ds_run` call with the four RM-875 keys is `:743-753` (was
+  `:742-752`); the focus board's hard-coded `False` is now `core/focus_board_live.py:481` in the
+  compute call (plus the `_result` default at `:446`; was `:439`); the first of the 19
+  `_opt_bool(body, "apply_mode_modifiers", False)` reads is now `agents/daemon_slayer/server.py:683`
+  (was `:678`). Cites that HOLD: `archetype_dispatch.py:458-459` and `:490`,
+  `core/ds_calibration.py:89` and `:127`, `engine.py:101-108` and `:378-382`. `inspect.signature`
+  still finds the flag on `dispatch_for_coach` and on 15 public client functions
+  (`rank_for_primary_archetype` among them). FLAG STATE unchanged: default `"0"`; `git grep` over
+  `ops/` `scripts/` `tools/` `rc-shell/` finds the name only in the G5-05 tool and an old lane report;
+  neither the HKCU nor the HKLM Session Manager `Environment` key holds it. BASELINE at
+  2026-12-03T23:20-06:00: chain = the base file only, 7193805 bytes, 10469 rows, newest 2026-08-02
+  (ARAM), 710 ARENA rows, none with the `apply_mode_modifiers` key (no rotation has fired yet, so the
+  cycle 167 warning stands: the next row any coach writes rotates all 10469 into `.1`).
+  `python tools/gated_g505_mode_mods.py coach --since 2026-07-01 --data-root <repo>` exits 1
+  INCOMPLETE (NO_RESULT): 615 rows, all `pre_rm875`, engine 1.292.0, read `ds_calibration.jsonl`; its
+  tests pass (35). DRAIN NOTE (new): RC was DOWN at this probe (:8888 `/api/state` and DS :8860
+  `/health` both gave no answer; `ops/runtime/health.json` last written 2026-11-14T03:21Z, pid 6360,
+  `started_at` 2026-11-13T21:13Z), so the `coach` mode's default `--since` (health.json `started_at`)
+  is stale until RC is up again: pass `--since <this game's load time>` explicitly, and `--rerun` needs
+  DS :8860 answering. Both predicates stand; CHECK B still owes a merger / operator restart under
+  `RC_ARENA_MODE_MODIFIERS=1`, then an Arena game.
 - **G5-06** (was D5) `RC_ARENA_STATE_DEBOUNCE` default-ON flip validation. **TRY THE REPLAY
   ALTERNATIVE FIRST to dodge the Arena game entirely.** NOT attempted 2026-07-04.
   **PREP 2026-10-25 (lane 9 s133 cycle 6, source read at `6af9f081f`; NOT a tick).**
