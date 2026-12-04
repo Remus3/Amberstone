@@ -108,8 +108,8 @@ class CrossInstanceDedupeTests(unittest.TestCase):
         threads, both reading the throttle timestamp before either writes it.
 
         Barriers inside both clocks park the threads past their
-        `now = time.monotonic()` reads (`lcu/lcu_client.py:108` and the filter's
-        own) so the interleaving is forced rather than hoped for. Serialised
+        `now = time.monotonic()` reads (`LcuClient.connect`'s `now = time.monotonic()` and the
+        filter's own) so the interleaving is forced rather than hoped for. Serialised
         callers would self-suppress, so a sequential test cannot reach this
         defect at all - which is why the sibling two-client tests, though
         useful for caller-agnosticism, do not cover the production topology.
@@ -144,9 +144,9 @@ class CrossInstanceDedupeTests(unittest.TestCase):
             before_first_connect()
 
         with mock.patch("lcu.lcu_client._LOCKFILE_PATHS", _MISSING):
-            # main.py:227 connects synchronously before either loop spawns, so
+            # main.py calls `_lcu.connect()` synchronously before either loop spawns, so
             # the gap is already announced and both callers take the throttled
-            # repeat branch - which is why :110 is never paired in the logs.
+            # repeat branch - which is why the first-of-gap INFO is never paired in the logs.
             with mock.patch("lcu.lcu_client.time", _fake_clock(now)), \
                     mock.patch("lcu.lockfile_notice.time", _fake_clock(now)):
                 client.connect()
@@ -191,7 +191,7 @@ class CrossInstanceDedupeTests(unittest.TestCase):
     def _foreign_poller(self, last_log):
         """A long-lived LcuClient elsewhere in this process - what a poller
         leaked by an earlier test in the same xdist worker looks like: past its
-        first notice (so it takes the repeat branch, `lcu/lcu_client.py:135`)
+        first notice (so it takes the `elif` repeat branch of `LcuClient.connect`)
         and ticking on its OWN thread. `last_log` is its real-clock throttle
         stamp. Returns (client, thread); the thread is not started."""
         foreign = LcuClient()
@@ -204,12 +204,12 @@ class CrossInstanceDedupeTests(unittest.TestCase):
     def test_a_foreign_poller_tick_before_the_race_cannot_suppress_it(self):
         """s140 REPRO of the gated-suite red (ops/runtime/kit_v24_suite.log,
         45803 passed / 1 failed): "no logs of level DEBUG or higher triggered
-        on rc.lcu", with ONE captured `lcu_client.py:136` DEBUG and NO `:132`
-        INFO from this test's own first connect.
+        on rc.lcu", with ONE captured `lcu_client` repeat DEBUG and NO
+        first-of-gap INFO from this test's own first connect.
 
         That signature is not the race and not a slow box (a window closed by
-        load still shows the `:132` INFO - measured). It is a foreign repeat on
-        the REAL clock reaching the process-wide filter after the per-test
+        load still shows the first-of-gap INFO - measured). It is a foreign
+        repeat on the REAL clock reaching the process-wide filter after the per-test
         reset: the filter stamps a real monotonic (hundreds of thousands of
         seconds), so this test's fake 1000 s and 1060 s read as inside a live
         window and the INFO and both racing repeats are all dropped."""
@@ -284,8 +284,8 @@ class CrossInstanceDedupeTests(unittest.TestCase):
 
     def test_a_reopened_gap_still_notifies_across_instances(self):
         """ANTI-DEGRADE. A gap that ends and re-opens deep inside a live
-        throttle window must re-notify - `lcu/lcu_client.py:105-107` records
-        that intent, and a shared timestamp with no episode notion would eat it.
+        throttle window must re-notify - the comment above the `connect` throttle in
+        `lcu/lcu_client.py` records that intent, and a shared timestamp with no episode notion would eat it.
 
         Driven across two clients on purpose: the client that reports the
         re-opened gap is NOT the one that opened the previous episode.
