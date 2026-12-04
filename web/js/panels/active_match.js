@@ -2815,7 +2815,14 @@ function _amIdleGateState(ctx, latest) {
   return g && typeof g === "object" && !Array.isArray(g) ? g : latest;
 }
 
+// S144-U-678: a row the server marks coaching_disabled (the mode's live
+// coaching is off by policy, dashboard/_state_builder.py
+// _mark_policy_disabled) has no coach running, so neither "waiting" nor
+// "running" is true. Only the literal true counts.
 function _amCallIdleLine(p, allowed) {
+  if (p && p.coaching_disabled === true) {
+    return ["COACH", "off - live coaching is disabled"];
+  }
   if (_amSubClock(p) === "-") return ["RIGHT NOW", "waiting for coach tick..."];
   return ["COACH", allowed ? "running - no call this tick"
                            : "running - live calls are off in game"];

@@ -42,6 +42,30 @@ test("a coach with no clock is still waiting, gate open or closed", () => {
   }
 });
 
+// S144-U-678: a row the server marks coaching_disabled (live coaching off by
+// policy, dashboard/_state_builder.py _mark_policy_disabled) has no coach
+// running: it reads that, clock or none, gate open or closed. Only the
+// literal true counts.
+const POLICY_OFF = ["COACH", "off - live coaching is disabled"];
+
+test("a policy-disabled row says coaching is off, clock or none", () => {
+  for (const allowed of [true, false]) {
+    assert.deepStrictEqual(f({ coaching_disabled: true }, allowed), POLICY_OFF);
+    assert.deepStrictEqual(
+      f({ coaching_disabled: true, game_time_s: 1027.99 }, allowed), POLICY_OFF);
+    assert.deepStrictEqual(
+      f({ coaching_disabled: true, game_time: "17:07" }, allowed), POLICY_OFF);
+  }
+});
+
+test("only a literal true coaching_disabled counts", () => {
+  for (const v of [false, "true", 1, null, undefined, {}]) {
+    assert.deepStrictEqual(f({ coaching_disabled: v }, false), WAIT);
+    assert.deepStrictEqual(f({ coaching_disabled: v, game_time_s: 60 }, false), OFF);
+    assert.deepStrictEqual(f({ coaching_disabled: v, game_time_s: 60 }, true), NONE);
+  }
+});
+
 // S144-U-670: the state the idle line's gate is asked about. The ui_mock
 // dispatch passes ctx.gate (built from the fixture); the live path passes
 // none and the cached envelope answers.
