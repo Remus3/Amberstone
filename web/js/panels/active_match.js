@@ -3180,7 +3180,26 @@ function _renderSpikeCurveFromCtx(ctx) {
 // Operator fix 2026-06-10: items are the resolved owned-item IDS (the
 // old p.items read was empty live) and the item-pip count is the
 // FINISHED-item count from ITEM_COSTS, not raw inventory length.
+// S144-U-609: the finished-item count reads ITEM_COSTS, which lands ASYNC
+// (items_index.js rc:item-costs-ready), and the strip's answer lands async
+// too. Both used to wait for the next CHANGED state envelope (the SSE gate
+// drops an identical one; a quiet stream or the ui_mock page sends none), so
+// a pre-cost render kept a 0 count and a landed answer painted nothing. The
+// strip keeps its newest inputs and re-runs from them on either landing.
+const _AM_SPM = { args: null, wired: false };
+function _amSpikeMarkersReplay() {
+  if (_AM_SPM.args) _renderSpikeMarkersFromCtx(..._AM_SPM.args);
+}
+function _wireAmSpikeCostsReady() {
+  if (_AM_SPM.wired || typeof document === "undefined" || !document
+      || typeof document.addEventListener !== "function") return;
+  _AM_SPM.wired = true;
+  document.addEventListener("rc:item-costs-ready", _amSpikeMarkersReplay);
+}
+
 function _renderSpikeMarkersFromCtx(ctx, p, ownedIds) {
+  _AM_SPM.args = [ctx, p, ownedIds];
+  _wireAmSpikeCostsReady();
   const mount = _AM.spikeMarkers();
   if (!mount) return;
   const modeLow = String((ctx && ctx.mode) || "").toLowerCase();
@@ -3202,7 +3221,7 @@ function _renderSpikeMarkersFromCtx(ctx, p, ownedIds) {
   const itemCount = _amCompletedItemCount(items);
   const cached = getCachedSpikeMarkers(champ, level, itemCount, spkMode);
   if (!cached) {
-    fetchSpikeMarkers(champ, level, items, spkMode, itemCount, null);
+    fetchSpikeMarkers(champ, level, items, spkMode, itemCount, _amSpikeMarkersReplay);
     renderSpikeMarkers(mount, null);
     return;
   }
