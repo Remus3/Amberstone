@@ -189,6 +189,47 @@ const _DS_RERANK = {
 };
 const _DS_RERANK_COOLDOWN_MS = 4000;
 
+// S144-U-631: the four build-pane refreshers below (DS rerank, build plan,
+// Meta and Ultimate build order) each hold one in-flight flag that only the
+// answer cleared, so a request that never answered froze its row on the old
+// data for the rest of the game. _amBuildFetch settles a request as failed
+// after _AM_BUILD_FETCH_TIMEOUT_MS and aborts it; the next tick past the
+// row's cooldown asks again. The flag holds a per-request token, so a
+// superseded request never clears a newer one's flag. 30 s sits above the
+// routes' worst case (two full plans at the 2.0 s engine timeout).
+// start(signal) returns the fetch promise; onAnswer(json | null) runs for an
+// HTTP answer (null for a non-2xx), never for a network error or a timeout,
+// so a store keeps its last good data across those.
+const _AM_BUILD_FETCH_TIMEOUT_MS = 30 * 1000;
+
+function _amBuildFetch(store, start, onAnswer) {
+  const req = {};
+  store.inFlight = req;
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  let timer = null;
+  const settle = (answered, j) => {
+    if (store.inFlight !== req) return;
+    store.inFlight = false;
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    if (answered) onAnswer(j);
+  };
+  timer = setTimeout(() => {
+    timer = null;
+    settle(false, null);
+    if (ctl) ctl.abort();
+  }, _AM_BUILD_FETCH_TIMEOUT_MS);
+  let p;
+  try {
+    p = Promise.resolve(start(ctl ? ctl.signal : undefined));
+  } catch (_) {
+    p = Promise.reject(_);
+  }
+  p.then((r) => (r && r.ok ? r.json() : null))
+    .then((j) => settle(true, j))
+    .catch(() => settle(false, null));
+}
+
 function _dsRerankKey(champion, mode, level, items) {
   return `${champion}|${mode}|${level}|${(items || []).join(",")}`;
 }
@@ -205,10 +246,9 @@ function _maybeRefreshDsPicks(champion, mode, level, items) {
   const stale = (key !== _DS_RERANK.lastKey)
               || ((now - _DS_RERANK.lastFired) > _DS_RERANK_COOLDOWN_MS);
   if (!stale || _DS_RERANK.inFlight) return _DS_RERANK.lastRows;
-  _DS_RERANK.inFlight  = true;
   _DS_RERANK.lastKey   = key;
   _DS_RERANK.lastFired = now;
-  fetch("/api/ds-preview", {
+  _amBuildFetch(_DS_RERANK, (signal) => fetch("/api/ds-preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -217,17 +257,15 @@ function _maybeRefreshDsPicks(champion, mode, level, items) {
       level:    level | 0,
       items:    items || [],
     }),
-  }).then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _DS_RERANK.inFlight = false;
-      if (j && j.ok && Array.isArray(j.ranked)) {
-        _DS_RERANK.lastRows = j.ranked;
-        _DS_RERANK.lastTargetStats = j.target_stats || null;
-        _DS_RERANK.lastThreat = j.threat || null;
-        _DS_RERANK.lastDefensive = Array.isArray(j.defensive) ? j.defensive : null;
-      }
-    })
-    .catch(() => { _DS_RERANK.inFlight = false; });
+    signal,
+  }), (j) => {
+    if (j && j.ok && Array.isArray(j.ranked)) {
+      _DS_RERANK.lastRows = j.ranked;
+      _DS_RERANK.lastTargetStats = j.target_stats || null;
+      _DS_RERANK.lastThreat = j.threat || null;
+      _DS_RERANK.lastDefensive = Array.isArray(j.defensive) ? j.defensive : null;
+    }
+  });
   return _DS_RERANK.lastRows;
 }
 
@@ -435,26 +473,23 @@ function _maybeRefreshBuildPlan(champion, mode, level, items, enemies, enemyItem
   const stale = (key !== _BUILD_PLAN.lastKey)
               || ((now - _BUILD_PLAN.lastFired) > _BUILD_PLAN_COOLDOWN_MS);
   if (!stale || _BUILD_PLAN.inFlight) return _BUILD_PLAN.stateById;
-  _BUILD_PLAN.inFlight  = true;
   _BUILD_PLAN.lastKey   = key;
   _BUILD_PLAN.lastFired = now;
-  fetch("/api/build-plan", {
+  _amBuildFetch(_BUILD_PLAN, (signal) => fetch("/api/build-plan", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(_buildPlanPostBody(
       champion, mode, level, items, enemies, enemyItems, allyItems,
       enemyScores, enemyLevels)),
-  }).then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _BUILD_PLAN.inFlight = false;
-      if (j && j.ok && Array.isArray(j.live)) {
-        _BUILD_PLAN.stateById = _buildPlanStateMap(j.live);
-      }
-      // R102: counter_hints is always present ([] when no data). Cache the
-      // array (null when absent / malformed) so the COUNTER row honestly hides.
-      _BUILD_PLAN.counterHints = (j && Array.isArray(j.counter_hints)) ? j.counter_hints : null;
-    })
-    .catch(() => { _BUILD_PLAN.inFlight = false; });
+    signal,
+  }), (j) => {
+    if (j && j.ok && Array.isArray(j.live)) {
+      _BUILD_PLAN.stateById = _buildPlanStateMap(j.live);
+    }
+    // R102: counter_hints is always present ([] when no data). Cache the
+    // array (null when absent / malformed) so the COUNTER row honestly hides.
+    _BUILD_PLAN.counterHints = (j && Array.isArray(j.counter_hints)) ? j.counter_hints : null;
+  });
   return _BUILD_PLAN.stateById;
 }
 
@@ -488,7 +523,6 @@ function _maybeRefreshBuildOrder(champion, mode, level, items) {
   const stale = (key !== _BUILD_ORDER.lastKey)
               || ((now - _BUILD_ORDER.lastFired) > _BUILD_ORDER_COOLDOWN_MS);
   if (!stale || _BUILD_ORDER.inFlight) return _BUILD_ORDER.order;
-  _BUILD_ORDER.inFlight  = true;
   _BUILD_ORDER.lastKey   = key;
   _BUILD_ORDER.lastFired = now;
   const _boBody = {
@@ -500,19 +534,17 @@ function _maybeRefreshBuildOrder(champion, mode, level, items) {
   };
   const _inc = _incumbentIds(_BUILD_ORDER, champion);
   if (_inc) _boBody.incumbent = _inc;
-  fetch("/api/build-order", {
+  _amBuildFetch(_BUILD_ORDER, (signal) => fetch("/api/build-order", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(_boBody),
-  }).then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _BUILD_ORDER.inFlight = false;
-      if (j && j.ok && Array.isArray(j.order)) {
-        _BUILD_ORDER.order = j.order;
-        _BUILD_ORDER.champion = champion;
-      }
-    })
-    .catch(() => { _BUILD_ORDER.inFlight = false; });
+    signal,
+  }), (j) => {
+    if (j && j.ok && Array.isArray(j.order)) {
+      _BUILD_ORDER.order = j.order;
+      _BUILD_ORDER.champion = champion;
+    }
+  });
   return _BUILD_ORDER.order;
 }
 
@@ -536,7 +568,6 @@ function _maybeRefreshUltimateOrder(champion, mode) {
   const stale = (key !== _BUILD_ULT.lastKey)
               || ((now - _BUILD_ULT.lastFired) > _BUILD_ULT_COOLDOWN_MS);
   if (!stale || _BUILD_ULT.inFlight) return _BUILD_ULT.order;
-  _BUILD_ULT.inFlight  = true;
   _BUILD_ULT.lastKey   = key;
   _BUILD_ULT.lastFired = now;
   const _ultBody = {
@@ -548,19 +579,17 @@ function _maybeRefreshUltimateOrder(champion, mode) {
   };
   const _ultInc = _incumbentIds(_BUILD_ULT, champion);
   if (_ultInc) _ultBody.incumbent = _ultInc;
-  fetch("/api/build-order", {
+  _amBuildFetch(_BUILD_ULT, (signal) => fetch("/api/build-order", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(_ultBody),
-  }).then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _BUILD_ULT.inFlight = false;
-      if (j && j.ok && Array.isArray(j.order)) {
-        _BUILD_ULT.order = j.order;
-        _BUILD_ULT.champion = champion;
-      }
-    })
-    .catch(() => { _BUILD_ULT.inFlight = false; });
+    signal,
+  }), (j) => {
+    if (j && j.ok && Array.isArray(j.order)) {
+      _BUILD_ULT.order = j.order;
+      _BUILD_ULT.champion = champion;
+    }
+  });
   return _BUILD_ULT.order;
 }
 
