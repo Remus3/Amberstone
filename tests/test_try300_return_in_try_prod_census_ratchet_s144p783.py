@@ -114,7 +114,7 @@ _CENSUS = {
     "core/smoothed_rates_101qq.py": 1,
     "core/sr_aram_worker.py": 1,
     "core/tft_worker.py": 2,
-    "core/vision_atlas_precompute.py": 5,
+    "core/vision_atlas_precompute.py": 2,
     "core/vision_fusion.py": 1,
     "core/vision_profiles.py": 2,
     "core/vision_region_atlas.py": 1,
