@@ -131,7 +131,7 @@ dd9759bad1ae54830d0882c41c47e087ac2322e662dd72ead84e34e3be8482fe  web/js/panels/
 
 69d05bf3e29acef651e2a6d231a8cdf35d9abc7e1cf5b2e3629156eb88690292  web/js/panels/tft_comps.js
 
-2483b39f71aa294c53f47d7f6425ad5dddeb0391d6856053b15f74a498e42cb6  web/js/panels/threat_donut.js
+5f58616e7b6e8e700cd4fb000fb38adb202164c1df61268db247b047deb04b4e  web/js/panels/threat_donut.js
 
 9ef3d3f4497a2d6f55381f46c1b101c8fe54f8b56ec1a2f8600a967ab92edc48  web/js/panels/ward_heat.js
 
