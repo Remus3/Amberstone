@@ -7601,6 +7601,28 @@ Rail tools: `tools/hz_shadow_report.py`, `tools/replay_build_order_validate.py`,
   engine, re-bake all three at HEAD) is S144-G-149, outside this doc's write set; the re-bake
   rewrites tracked files, so it is a merger act. Until it lands, a G7-13 game counts only if its
   report was baked after the last `ENGINE_VERSION` change.
+  **AGE RE-CHECK at DS 16.23.1 (lane 9 PREP s144 cycle 258, 2026-12-03, source read at `de0ced238`;
+  no game up, :8888 `/api/state` gave an empty body; NOT a tick; S144-G-189).** STALE in the cycle
+  157 block (kept as its record): "HEAD is 1.291.0 (last `ENGINE_VERSION` change `a14fc853e`) on
+  patch 16.22.1". RM-2126 (`2ce7851be`, 2026-11-26) moved the engine to 1.292.0 at patch 16.23.1
+  (`data/daemon_slayer/current.txt`), so the last `ENGINE_VERSION` change is now `2ce7851be`. THE
+  VERDICT HOLDS: the three reports are unchanged (last commits still `2be989c44` for the base report
+  and `36d00f5ac` for `bruiser/` and `squishy/`; no commit on main or on any lane/* branch touches
+  them, `live_flip_eyeball.py` (last `45d983399f`, 2026-11-06) or a stamp in
+  `tools/live_flip_watcher.py` (last `f469993420`, docstrings only)); none of the three JSON files
+  holds an `engine`, `patch` or `engine_version` key; the watcher still has no engine refusal and its
+  `_verdict_for` docstring still claims the seams are "computed identically in each report".
+  RE-BAKE AT 1.292.0 (same command as cycle 157, `--out-dir` a gitignored worktree scratch dir,
+  exit 0, 0.8 s, tracked reports untouched): of the 40 (champion, seam) pairs, 35 changed their OFF
+  or ON top-6 against the committed base report (`off_top` 34, `on_top` 34); the 5 unchanged pairs
+  are again `RF2_survivability_hps` for all 4 champions and Ezreal `DSP2_exempt_offclass`; no
+  `moves` flag, `moved_seams` set, mode (ARAM) or level (13) differs. Moved seams at 1.292.0: KSante
+  DSP8 tank / DSV3 / RF36; Briar DSP8 tank / DSV3 / RF1; Ezreal DSP11 burst + dps / DSP2 / DSP8 tank
+  / DSV3; Nilah DSP11 burst + dps / DSP8 tank / DSV3. SLICE (d) GATE (1) RE-MEASURED: with
+  `2ce7851be` as the engine change, the commit-order predicate below exits 1 (RED) for all 3
+  reports, and the main checkout's working copies still equal HEAD and `main` (blobs `76e46304`,
+  `eb17907a`, `a57cb56e`). S144-G-149 (stamp, refuse, re-bake) is still the fix and still a merger
+  act; no G7-13 game counts until it lands.
   **SEAM TRANSPORT RE-CHECK 2026-11-11 (lane 9 s144 cycle 158, S144-G-151 slice (c); source read at
   `b9d2c2c82`; no game up, :8888 and :2999 both refused; NOT a tick).** Which seam state each live
   surface actually ranks with, measured by `inspect.signature` and by reading every production
