@@ -145,13 +145,13 @@ def test_a_policy_flip_mid_game_repaints_the_empty_line(mock_server,
         page.evaluate(_TICK, [marked["coach"], marked["liveclient"]])
         assert page.evaluate(_LINES) == [["build", _OFF]]
         page.evaluate(_TICK, [plain["coach"], plain["liveclient"]])
-        # Back on: the off line goes. Whether the waiting line returns
-        # depends on the owned items having resolved by now (the old
-        # waiting condition), so only the absence of "off" is pinned.
-        assert _OFF not in str(page.evaluate(_LINES))
+        # Back on: the off line goes and the waiting line returns. Since
+        # S144-U-680 that no longer depends on the owned item names having
+        # resolved by now (no module is drawn, so the pane waits).
+        assert page.evaluate(_LINES) == [["build", _WAITING]]
         assert page.evaluate(
             "() => document.getElementById('am-build-body')"
-            ".dataset.amBuildEmpty || null") != "off"
+            ".dataset.amBuildEmpty || null") == "waiting"
     finally:
         page.close()
         ctx.close()

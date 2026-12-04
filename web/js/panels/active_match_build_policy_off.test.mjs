@@ -44,11 +44,14 @@ test("a marked row reads off whenever the module is not drawn", () => {
   assert.strictEqual(_amBuildEmptyLine(p, true, false), null);
 });
 
-test("an unmarked row keeps the old waiting condition", () => {
+test("an unmarked row waits whenever the module is not drawn (S144-U-680)", () => {
   for (const p of NOT_LITERAL) {
     assert.deepStrictEqual(_amBuildEmptyLine(p, false, false), WAITING, JSON.stringify(p));
+    // Owned items alone draw nothing, so once their names resolve the line
+    // stays (it used to drop, leaving a status-less pane).
+    assert.deepStrictEqual(_amBuildEmptyLine(p, false, true), WAITING, JSON.stringify(p));
+    // With a drawn module the old condition holds: no picks and no owned.
     assert.deepStrictEqual(_amBuildEmptyLine(p, true, false), WAITING, JSON.stringify(p));
-    assert.strictEqual(_amBuildEmptyLine(p, false, true), null, JSON.stringify(p));
     assert.strictEqual(_amBuildEmptyLine(p, true, true), null, JSON.stringify(p));
   }
 });

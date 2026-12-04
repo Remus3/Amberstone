@@ -793,13 +793,20 @@ export function _amBuildEmptyKind(p) {
 // S144-U-679: the line itself, or null when none is drawn. "off" shows whenever
 // the BUILD module is not drawn: owned items alone draw nothing in the pane (no
 // module without a champion), and they resolve only once the items index lands,
-// so keying "off" on them made the line depend on load timing. "waiting" keeps
-// its old condition (no picks and no owned items).
+// so keying "off" on them made the line depend on load timing.
+// S144-U-680: the same holds for "waiting". Keyed on the owned names, a row
+// with no champion read "waiting" when painted before the items index landed
+// (and the retain guard kept it) but drew a status-less pane when painted
+// after. "Waiting" is still true once the names resolve - the picks and
+// orders arrive with the coach's champion - so it shows whenever the module
+// is not drawn; with a drawn module it keeps its old condition (no picks and
+// no owned items).
 export function _amBuildEmptyLine(p, drawsModule, hasPicksOrOwned) {
   if (_amBuildEmptyKind(p) === "off") {
     return drawsModule ? null : ["BUILD", "off - live coaching is disabled", "off"];
   }
-  return hasPicksOrOwned ? null : ["BUILD", "waiting for live data...", "waiting"];
+  return (drawsModule && hasPicksOrOwned)
+    ? null : ["BUILD", "waiting for live data...", "waiting"];
 }
 
 // S144-U-679: the hasContent the retain guard takes. A paint that is only the
