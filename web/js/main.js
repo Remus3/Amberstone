@@ -7938,9 +7938,23 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // (which IS the raw health.json). Now we read /api/state for the
   // mode_key + coach payload, and /api/health for the mode flags;
   // both go through their respective handlers correctly.
+  // S144-U-647 / S144-U-648: the bound on every background /api/state poll
+  // below (the HTTP fallback pair, pollLcu, pollMinimap). Declared ahead of
+  // the first poller so no tick can read it before it is initialised.
+  const STATE_POLL_TIMEOUT_MS = 8000;
+
   (function setupHttpFallback() {
     let lastFrameTs = Date.now();
     let lastFrames = 0;
+    // S144-U-648: one pair at a time, bounded. The pair used two bare
+    // fetches with no latch and no timeout, so against a wedged server (the
+    // case this fallback exists for) a pair that never answered stayed
+    // pending for good and every 2 s tick started another one. Now both
+    // requests and both body reads share one AbortController aborted after
+    // STATE_POLL_TIMEOUT_MS, the abort rejects into the silent catch below,
+    // and the `inflight` latch (cleared in the finally) keeps a second pair
+    // from starting while one is pending.
+    let inflight = false;
     async function pollIfStale() {
       if (state.frames !== lastFrames) {
         lastFrames = state.frames;
@@ -7952,10 +7966,18 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (Date.now() - state.lastSseTs < 4000) return;
       const ageMs = Date.now() - lastFrameTs;
       if (ageMs < 4000) return;
+      if (inflight) return;
+      inflight = true;
+      const ctl = (typeof AbortController === "function")
+                ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
+                        : null;
+      const init = ctl ? { cache: "no-store", signal: ctl.signal }
+                       : { cache: "no-store" };
       try {
         const [stResp, hlResp] = await Promise.all([
-          fetch("/api/state", { cache: "no-store" }).then(releaseUnlessOk),  // RM-2174
-          fetch("/api/health", { cache: "no-store" }).then(releaseUnlessOk),
+          fetch("/api/state", init),
+          fetch("/api/health", init),
         ]);
         if (hlResp.ok) {
           const hp = await hlResp.json();
@@ -8008,6 +8030,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           renderScreenRead(st);
         }
       } catch (_) { /* ignore - WS may come back */ }
+      finally {
+        if (timer !== null) clearTimeout(timer);
+        inflight = false;
+      }
     }
     setInterval(pollIfStale, 2000);
   })();
@@ -8081,7 +8107,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // body read are aborted after STATE_POLL_TIMEOUT_MS, the abort rejects
   // into the poller's own silent catch, and the next 2 s tick asks again.
   // Resolves to the parsed body, or null on a non-2xx answer.
-  const STATE_POLL_TIMEOUT_MS = 8000;
+  // STATE_POLL_TIMEOUT_MS is declared above setupHttpFallback.
   async function _fetchStatePoll() {
     const ctl = (typeof AbortController === "function")
               ? new AbortController() : null;
