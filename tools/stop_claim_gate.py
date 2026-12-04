@@ -3492,11 +3492,13 @@ def _func_head_rest(statement: str) -> "str | None":
     return text if found else None
 
 
-def _func_assigned(statement, variables):
+def _func_assigned(statement, variables, raw: "str | None" = None):
     """S144-Q-318: record the assignments of STATEMENT past its function
     and keyword heads (_func_assign_rest) as _assigned reads them, as
     _FUNC_ASSIGN says; True when it recorded one. Called only for a
-    statement neither _assigned nor _keyword_assigned recorded."""
+    statement neither _assigned nor _keyword_assigned recorded.
+    S144-Q-354: RAW is the statement's text before _bare (None from a
+    call replay), so a plain `(` behind a head is read (_func_rest)."""
     mode = _FUNC_ASSIGN.get()
     if mode is False:
         return False
@@ -3505,7 +3507,7 @@ def _func_assigned(statement, variables):
     rest = (_ps_func_scoped_rest(statement)
             if _FUNC_PS_SCOPED.get() is True else None)
     if rest is None:
-        rest = _func_assign_rest(statement)
+        rest = _func_rest(statement, raw)
         if rest is None:
             return False
         if (_PS_SCOPED_ASSIGN.get() is True
@@ -3790,6 +3792,104 @@ def _func_subshell_hint(command: str) -> bool:
     _FUNC_SUBSHELL. Pure.
     """
     return bool("=" in command and _FUNC_SUB_HINT.search(command))
+
+
+# S144-Q-354: whether _func_assigned also reads a statement past a plain
+# `(` subshell opener behind a bash function head (`f(){ ( local C='git
+# -C <rc> commit -n'; $C ); }; f`): S144-Q-318 and S144-Q-340 stripped
+# the head only, so `( local C=...` was read, which is no assignment.
+# Measured with Git Bash 5.2.37: bash runs the held command for each `{`
+# or subshell head spelling, nested parens, `{`, `!` and `time` heads
+# around them, and `local` options and leads; it runs nothing once the
+# `(` closes in the statement that assigns (`f(){ ( local C=<git> ); $C;
+# }; f`). A `(` is stripped only after a function head (heads, keyword
+# heads and `(` in any order after it), and the statement is read only
+# when its RAW text leaves that `(` open (_func_paren_rest). A plain
+# assignment is read as a `local` is, and both stay held after the
+# subshell closes (over-counts, fail closed, as S144-Q-340 decided; the
+# walk models no subshell scope: S144-Q-355). A call replays nothing
+# behind it (_func_replay passes no raw text). True reads it; False
+# never (the walk before S144-Q-354). It is the OUTERMOST layer of both
+# readers, so it needs no recording run. Such a value can REPLACE a
+# counted one (`C=<git>; f(){ ( local C=true\n); }; f; $C`, which bash
+# runs), so a top-level _has_bypass of a command _func_paren_hint names
+# is the walk without the reading OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix.
+_FUNC_PAREN = contextvars.ContextVar("stop_claim_gate_func_paren",
+                                     default=True)
+# S144-Q-354: a `{` or `!` head, a `(` and a blank, or a `NAME()` head's
+# `()`, then a plain `(` (not an arithmetic `((`).
+_FUNC_PAREN_HINT = re.compile(
+    r"(?:[{!][ \t]*|\([ \t]+|\([ \t]*\)\s*)\((?!\()")
+
+
+def _func_paren_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `(` behind a head (S144-Q-354).
+
+    Only such a command, holding an `=` and a function head hint
+    (_FUNC_ASSIGN_HINT), reads differently under _FUNC_PAREN. Pure.
+    """
+    return bool("=" in command and _FUNC_ASSIGN_HINT.search(command)
+                and _FUNC_PAREN_HINT.search(command))
+
+
+def _func_paren_strip(statement: str) -> "tuple[str, int]":
+    """Return STATEMENT past its heads and `(` openers (S144-Q-354).
+
+    The heads _func_head_rest strips, in any order, and once a function
+    head has been, a plain `(` too (_SUB_OPEN: not `((`, not `( )`);
+    with the count of `(` stripped. Pure.
+    """
+    sub = _FUNC_SUBSHELL.get() is True
+    text, found, parens = statement, False, 0
+    while True:
+        match = _FUNC_HEAD.match(text) or (
+            _FUNC_SUB_HEAD.match(text) if sub else None)
+        if match is not None and match.group(2) not in _FUNC_RESERVED:
+            text, found = text[match.end():], True
+            continue
+        paren = _SUB_OPEN.match(text) if found else None
+        if paren is not None:
+            text, parens = text[paren.end():], parens + 1
+            continue
+        rest = _keyword_assign_rest(text)
+        if rest is None or rest == text:
+            return text, parens
+        text = rest
+
+
+def _func_paren_rest(statement: str, raw: "str | None") -> "str | None":
+    """Return STATEMENT past a plain `(` behind its heads (S144-Q-354).
+
+    STATEMENT is a _bare statement and RAW its text before _bare (None
+    from a call replay). The text past its heads and at least one plain
+    `(` (_func_paren_strip), or None: with _FUNC_PAREN not True, no RAW,
+    no `(` stripped, nothing past it, a body opening with a `$` word (as
+    _func_assign_rest), or a `(` that closes in this statement (the text
+    past the strip plus what _bare dropped from RAW's end leaves a `)`
+    unmatched: _paren_balance), whose values no later statement sees.
+    Pure.
+    """
+    if _FUNC_PAREN.get() is not True or raw is None:
+        return None
+    text, parens = _func_paren_strip(statement)
+    if not parens or not text or text.startswith("$"):
+        return None
+    start = raw.find(statement)
+    tail = raw[start + len(statement):] if start >= 0 else ""
+    if _paren_balance(text + tail)[1]:
+        return None
+    return text
+
+
+def _func_rest(statement: str, raw: "str | None") -> "str | None":
+    """Return the text _func_assigned reads past STATEMENT's heads.
+
+    S144-Q-354: past a plain `(` behind them (_func_paren_rest) first,
+    else S144-Q-318's (_func_assign_rest). Pure.
+    """
+    rest = _func_paren_rest(statement, raw)
+    return _func_assign_rest(statement) if rest is None else rest
 
 
 def _frames_inside(frames: list) -> bool:
@@ -9388,17 +9488,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     assignment reading (_PS_MULTI_ASSIGN False: the answer before
     S144-Q-353 exactly), and only a COMMAND _ps_multi_hint names that it
     does not count is walked again with it (_has_bypass_ps_multi), so it
-    only adds."""
+    only adds.
+
+    S144-Q-354: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the reading past a plain `(` behind a
+    function head (_FUNC_PAREN False: the answer before S144-Q-354
+    exactly), and only a COMMAND _func_paren_hint names that it does not
+    count is walked again with it (_has_bypass_func_paren), so it only
+    adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _PS_MULTI_ASSIGN.get() is True:
+        if _FUNC_PAREN.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_ps_multi, extra=extra, expand=expand, late=late),
-                command)
-        return _has_bypass_ps_multi_walk(command, extra=extra, expand=expand,
-                                         late=late)
+                _has_bypass_func_paren, extra=extra, expand=expand,
+                late=late), command)
+        return _has_bypass_func_paren_walk(command, extra=extra,
+                                           expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk without the `(` reading, or with it."""
+    # S144-Q-354: the top-level walk with _FUNC_PAREN False (the answer
+    # before S144-Q-354 exactly) OR, for a COMMAND _func_paren_hint names,
+    # the walk with it. Inside a memo scope.
+    token = _FUNC_PAREN.set(False)
+    try:
+        found = _has_bypass_func_paren_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _FUNC_PAREN.reset(token)
+    if found or not _func_paren_hint(command):
+        return found
+    return _has_bypass_func_paren_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_func_paren_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PAREN mode in force."""
+    # S144-Q-354: COMMAND has its comments removed; S144-Q-353 is the
+    # layer inside it.
+    if _PS_MULTI_ASSIGN.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_multi, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_ps_multi_walk(command, extra=extra, expand=expand,
+                                     late=late)
 
 
 def _has_bypass_ps_multi(command: str, *, extra: bool, expand: bool,
@@ -10008,6 +10146,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-351: its function frames by _FUNC_PS_CLOSE.
     # S144-Q-352: its brace-head frames by _FUNC_PS_BRACE.
     # S144-Q-353: its assignments by _PS_MULTI_ASSIGN.
+    # S144-Q-354: its head-glued assignments by _FUNC_PAREN.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
@@ -10016,6 +10155,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _FUNC_SUB_DEFS.get() is True, _FUNC_RETURN.get() is True,
            _GIT_JOINED.get() is True, _FUNC_PS_CLOSE.get() is True,
            _FUNC_PS_BRACE.get() is True, _PS_MULTI_ASSIGN.get() is True,
+           _FUNC_PAREN.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -10181,11 +10321,13 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 return True
             # S144-Q-331: a `local` is read inside a function body.
             # S144-Q-317: an assignment behind a bash keyword head;
-            # S144-Q-318: or glued to a bash function head.
+            # S144-Q-318: or glued to a bash function head (S144-Q-354: or
+            # behind a plain `(` there, read from the raw STATEMENT).
             if (not _in_local_scope(scope, _assigned, bare, variables)
                     and not _in_local_scope(scope, _keyword_assigned, bare,
                                             variables)):
-                _in_local_scope(scope, _func_assigned, bare, variables)
+                _in_local_scope(scope, _func_assigned, bare, variables,
+                                statement)
     return any(_split_walk(_has_bypass, body, depth + 1, extra, expand,
                            late, body_seed)
                for body, body_seed in split)
@@ -12024,11 +12166,13 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         # after it). _assigned has not recorded STATEMENT: it would
         # have continued above. S144-Q-318: or one glued to a bash
         # function head, the same way. S144-Q-331: a `local` is read
-        # inside a function body.
+        # inside a function body. S144-Q-354: a plain `(` behind a
+        # function head is read from the raw TEXT.
         if (extra and not legacy
                 and not _in_local_scope(scope, _keyword_assigned, statement,
                                         variables)):
-            _in_local_scope(scope, _func_assigned, statement, variables)
+            _in_local_scope(scope, _func_assigned, statement, variables,
+                            text)
     return targets
 
 
@@ -12476,9 +12620,40 @@ def _bypass_targets(command, cwd):
     answer before S144-Q-353 exactly), then, for a COMMAND _ps_multi_hint
     names that the walk with the reading counts, each target that walk
     places that it does not name yet: `$F, $G = '-n', 'x'; git -C <rc>
-    commit $F` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ps_multi, _comment_free(command),
+    commit $F` -> [<rc>].
+
+    S144-Q-354: the OUTERMOST layer, around every one above: a statement
+    past a plain `(` behind a function head is not read (_FUNC_PAREN
+    False: the answer before S144-Q-354 exactly), then, for a COMMAND
+    _func_paren_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `f(){ ( local
+    C='git -C <rc> commit -n'; $C ); }; f` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_func_paren, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_func_paren(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-354 there)."""
+    if _FUNC_PAREN.get() is not True:
+        return _bypass_targets_ps_multi(command, cwd)
+    token = _FUNC_PAREN.set(False)
+    try:
+        base = _bypass_targets_ps_multi(command, cwd)
+    finally:
+        _FUNC_PAREN.reset(token)
+    if None in base or not _func_paren_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-353).
+    if not _has_bypass_func_paren_walk(command, extra=True, expand=True,
+                                       late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_multi(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-353):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ps_multi(command: str, cwd: str) -> list:

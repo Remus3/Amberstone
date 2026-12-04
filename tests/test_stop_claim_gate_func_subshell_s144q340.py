@@ -47,8 +47,10 @@ DECISIONS (recorded in the commit):
   misses a later `local` of it.
 - Not read (filed, not this root): a plain `(` opener behind a function
   head (`f(){ ( local C=<git>; $C ); }; f` and `f() ( ( local C=<git>;
-  $C ) ); f`, bash runs both: S144-Q-354) and a command glued to a
-  subshell head (`f() ( $C )`, S144-Q-341's root).
+  $C ) ); f`, bash runs both: S144-Q-354, since read by its own mode,
+  _FUNC_PAREN; its pins live in
+  tests/test_stop_claim_gate_func_paren_s144q354.py) and a command
+  glued to a subshell head (`f() ( $C )`, S144-Q-341's root).
 
 The fix is a mode (_FUNC_SUBSHELL): True reads it, False never (the walk
 before this row); it is the outermost layer of both readers, so it needs
@@ -156,8 +158,9 @@ OVER_COUNTS = [
     f"f() ( local C={_GIT} ); f; $C",
     f"f() ( local C={_GIT}; $C ); :",
 ]
-# Filed, not this root (S144-Q-354, S144-Q-341): still a miss.
-STILL_MISSED = [
+# Filed, not this root: closed by S144-Q-354's own mode (_FUNC_PAREN),
+# so each counts with it and is a miss without it.
+CLOSED_BY_Q354 = [
     f"f(){{ ( local C={_GIT}; $C ); }}; f",
     f"f() ( ( local C={_GIT}; $C ) ); f",
 ]
@@ -244,10 +247,15 @@ def test_recorded_over_counts(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_filed_misses_stay_open(shape):
-    """Pinned so the filed rows notice when they are closed."""
-    assert gate._has_bypass(shape) is False
+@pytest.mark.parametrize("shape", CLOSED_BY_Q354)
+def test_the_filed_misses_are_closed_by_their_own_mode(shape):
+    """S144-Q-354 closed them; this row's reading alone does not."""
+    assert gate._has_bypass(shape) is True
+    token = gate._FUNC_PAREN.set(False)
+    try:
+        assert gate._has_bypass(shape) is False
+    finally:
+        gate._FUNC_PAREN.reset(token)
 
 
 @pytest.mark.parametrize("on", [True, False])
