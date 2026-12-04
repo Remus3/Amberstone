@@ -92,9 +92,8 @@ UNCHANGED = [
     ("function f { $F='-n' }; $F='x'; f; git -C ../rc commit $F", []),
     ("function f { $global:F='-n' }; $F='x'; f; git -C ../rc status $F",
      []),
-    # Filed, not this row (S144-Q-369): still missed.
-    ("function f { $global:F='-n' }; $F='x'; F; git -C ../rc commit $F",
-     []),
+    # Filed, not this row (S144-Q-369): counted since S144-Q-369 shipped,
+    # pinned in tests/test_stop_claim_gate_ps_func_case_s144q369.py.
     # Counted before this row, and still placed the same.
     ("f(){ C='git -C ../rc commit -n'; }; f; $C", ["rc"]),
     ("function f {}; $F='-n'; f; git -C ../rc commit $F", ["rc"]),

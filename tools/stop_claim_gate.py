@@ -4228,6 +4228,90 @@ def _func_ps_close_hint(command: str) -> bool:
                      or _PS_FUNC_HINT_HEAD.search(command)))
 
 
+# S144-Q-369: whether a call is also looked up case-insensitively among
+# the functions a PowerShell `function` / `filter` keyword head (any case)
+# named (_func_ps_case_name), for the call replay (S144-Q-330), the body
+# walk (S144-Q-342), a call inside `( ... )` (S144-Q-357 (c)) and a
+# substitution's walk (S144-Q-343, which is handed the names too; a call
+# a called body's text holds is looked up by that walk, so
+# _func_body_text keeps its exact lookup): PowerShell names are
+# case-insensitive, so
+# `function f { $global:F='-n' }; $F='x'; F; git -C <rc> commit $F` ran
+# `commit -n` (powershell.exe 5.1, measured), and it keeps one function
+# per case-folded name (a later head in another case replaces an earlier
+# one, measured). A bash `f()` head stays exact (bash runs nothing for
+# `f(){ ...; }; F`, Git Bash 5.2.37, measured); the keyword head is
+# shared by bash, so the reading can over-count a bash text (fail
+# closed). A replayed value can REPLACE a counted one, so a top-level
+# _has_bypass of a command _func_ps_case_hint names is the walk without
+# the reading OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix (the OUTERMOST layer of both readers). True
+# reads it; False never (the walk before S144-Q-369).
+_FUNC_PS_CASE = contextvars.ContextVar("stop_claim_gate_func_ps_case",
+                                       default=True)
+# S144-Q-369: a `function` / `filter` keyword head word and the name after
+# it, any case; group 1 is the name (as _PS_FUNC_OPEN's, with no `{`).
+_PS_CASE_HEAD = re.compile(
+    r"(?<![\w-])(?:function|filter)[ \t]+(" + _FUNC_NAME + r")",
+    re.IGNORECASE)
+# S144-Q-369: a variable reference (`$F`, `$global:F`, `${F}`, `@F`), for
+# _func_ps_case_hint: no call is spelled so.
+_PS_CASE_REF = re.compile(r"[$@](?:\{[^}]*\}|[\w:?]+)")
+
+
+def _func_ps_case_hint(command: str) -> bool:
+    """Return whether COMMAND may call a keyword-headed function in another case.
+
+    S144-Q-369: only such a command (a word, cut as _FUNC_SUB_WORD_CUT
+    cuts one once each variable reference is removed, spelling a name a
+    _PS_CASE_HEAD names in another case: `$F` is no call of `f`) reads
+    differently under _FUNC_PS_CASE. Pure.
+    """
+    folded: dict = {}
+    for match in _PS_CASE_HEAD.finditer(command):
+        folded.setdefault(match.group(1).lower(), set()).add(match.group(1))
+    if not folded:
+        return False
+    words = _FUNC_SUB_WORD_CUT.split(_PS_CASE_REF.sub(" ", command))
+    return any(folded.get(word.lower(), {word}) - {word} for word in words)
+
+
+def _func_ps_case_record(state: dict, text: str) -> None:
+    """Record in STATE the keyword-headed names TEXT names (S144-Q-369).
+
+    Under _FUNC_PS_CASE, each name a _PS_CASE_HEAD of TEXT (a stripped
+    statement) names is moved to the end of STATE's "kw" (insertion
+    order: the last head named comes last). Nothing is recorded with the
+    mode off.
+    """
+    if _FUNC_PS_CASE.get() is not True:
+        return
+    heads = state.setdefault("kw", {})
+    for match in _PS_CASE_HEAD.finditer(text):
+        heads.pop(match.group(1), None)
+        heads[match.group(1)] = True
+
+
+def _func_ps_case_name(state: dict, name: "str | None") -> "str | None":
+    """Return the defined name a call to NAME runs, as STATE reads it.
+
+    S144-Q-369, as _FUNC_PS_CASE says: the defined body ("defs") whose
+    keyword head (STATE's "kw", _func_ps_case_record) came last among
+    the case variants of NAME, unless NAME is itself a body no keyword
+    head named (a bash `f()` body, exact); NAME otherwise, and always
+    with the mode off. Pure.
+    """
+    if name is None or _FUNC_PS_CASE.get() is not True:
+        return name
+    heads = state.get("kw", {})
+    if name in state["defs"] and name not in heads:
+        return name
+    folded = name.lower()
+    found = [head for head in heads
+             if head.lower() == folded and head in state["defs"]]
+    return found[-1] if found else name
+
+
 def _func_head_hint(command: str) -> bool:
     """Return whether COMMAND may hold a function head _past_heads opens."""
     # A bash head (_FUNC_ASSIGN_HINT) or, under _FUNC_PS_CLOSE
@@ -4897,6 +4981,8 @@ def _func_calls(state, statement, *, chained: bool = False):
         if pending is not None:
             frames.append(("head", pending, None))
         return None
+    # S144-Q-369: the keyword-headed names, as _FUNC_PS_CASE says.
+    _func_ps_case_record(state, text)
     close = _BODY_CLOSE.match(text)
     if close is not None:
         if frames:
@@ -4952,6 +5038,9 @@ def _func_calls(state, statement, *, chained: bool = False):
                         else None)
     # S144-Q-357 (c): a call inside `( ... )`, for _func_call_read (no
     # name is returned for it: a subshell keeps no assignment).
+    # S144-Q-369: a call in another case, as _FUNC_PS_CASE says (read
+    # before the paren record, which names no call STATEMENT itself makes).
+    name = _func_ps_case_name(state, name)
     _func_paren_record(state, text, name)
     return name if name in state["defs"] else None
 
@@ -5046,7 +5135,8 @@ def _func_replay_body(state: dict, statements: tuple, variables: dict,
         # Its text past every head is the body's own: a nested body's
         # statements are kept in that body only (_func_calls).
         rest, _opened = _past_heads(bare)
-        called = _call_name(rest)
+        # S144-Q-369: a call in another case, as _FUNC_PS_CASE says.
+        called = _func_ps_case_name(state, _call_name(rest))
         if called in state["defs"]:
             # S144-Q-361: with the words this call passes.
             _func_replay_bound(state, (called, _call_args(rest)),
@@ -5580,6 +5670,8 @@ def _func_paren_record(state: dict, text: str, name: "str | None") -> None:
         return
     rest, _opened = _past_heads(inner.strip())
     lead, called = _call_parts(rest)
+    # S144-Q-369: a call in another case, as _FUNC_PS_CASE says.
+    called = _func_ps_case_name(state, called)
     subdefs = (state.get("subdefs", {})
                if _FUNC_CALL_SUB.get() is True else {})
     if called in state["defs"]:
@@ -5816,6 +5908,10 @@ _FUNC_SUB_DEFS = contextvars.ContextVar("stop_claim_gate_func_sub_defs",
 # _func_call_state's "defs" holds them (no variable can be named so, as
 # _NAMEREF).
 _FUNC_SUB_KEY = "\x00funcdefs\x00"
+# S144-Q-369: the variables key that hands a body's walk the names a
+# keyword head named before it (_func_call_state's "kw", in order), under
+# _FUNC_PS_CASE, so a call in another case is looked up there too.
+_FUNC_SUB_KW_KEY = "\x00funckw\x00"
 # S144-Q-343: where a body is cut into the words a defined name is looked
 # up among: blanks, operators, parentheses, quotes, `$`, braces and
 # backslashes (`'g'`, `\g` and `$(g)` name g, as _call_name reads them).
@@ -5842,7 +5938,11 @@ def _func_sub_names(state: "dict | None", text: str) -> bool:
     if state is None or not state["defs"] or _FUNC_SUB_DEFS.get() is not True:
         return False
     words = set(_FUNC_SUB_WORD_CUT.split(text))
-    return any(name in words for name in state["defs"])
+    if any(name in words for name in state["defs"]):
+        return True
+    # S144-Q-369: or names one in another case, as _FUNC_PS_CASE says.
+    return any(_func_ps_case_name(state, word) in state["defs"]
+               for word in words) if state.get("kw") else False
 
 
 def _func_sub_vars(state: "dict | None", body: str,
@@ -5852,11 +5952,16 @@ def _func_sub_vars(state: "dict | None", body: str,
     S144-Q-343, as _FUNC_SUB_DEFS says: a copy of VARIABLES whose
     _FUNC_SUB_KEY holds every function STATE (_func_call_state) defines
     (a called body may call another), when BODY names one of them
-    (_func_sub_names); None otherwise. Pure.
+    (_func_sub_names); None otherwise. S144-Q-369: under _FUNC_PS_CASE,
+    and whose _FUNC_SUB_KW_KEY holds STATE's keyword-headed names, in
+    order, when it has any. Pure.
     """
     if not _func_sub_names(state, body):
         return None
-    return {**variables, _FUNC_SUB_KEY: tuple(state["defs"].items())}
+    seeded = {**variables, _FUNC_SUB_KEY: tuple(state["defs"].items())}
+    if _FUNC_PS_CASE.get() is True and state.get("kw"):
+        seeded[_FUNC_SUB_KW_KEY] = tuple(state["kw"])
+    return seeded
 
 
 def _func_sub_defining(state: dict, statement: str) -> bool:
@@ -5900,6 +6005,14 @@ def _func_sub_load(state: "dict | None", variables: dict) -> "dict | None":
     defs = variables.pop(_FUNC_SUB_KEY, None)
     if defs and state is not None:
         state["defs"].update(defs)
+    # S144-Q-369: and its keyword-headed names, before any the walk reads
+    # (the key is always removed too).
+    heads = variables.pop(_FUNC_SUB_KW_KEY, None)
+    if heads and state is not None:
+        state["kw"] = {**dict.fromkeys(heads, True),
+                       **dict.fromkeys(
+                           (name for name in state.get("kw", {})
+                            if name not in heads), True)}
     return state
 
 
@@ -11162,17 +11275,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run reading no `$@` / `$*` as a call's words
     (_FUNC_CALL_ALL False: the answer before S144-Q-368 exactly), and
     only a COMMAND _func_all_hint names that it does not count is walked
-    again reading them (_has_bypass_call_all), so it only adds."""
+    again reading them (_has_bypass_call_all), so it only adds.
+
+    S144-Q-369: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run looking every call up by its exact spelling
+    (_FUNC_PS_CASE False: the answer before S144-Q-369 exactly), and only
+    a COMMAND _func_ps_case_hint names that it does not count is walked
+    again looking a call up in any case among the keyword-headed
+    functions (_has_bypass_ps_case), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_CALL_ALL.get() is True:
+        if _FUNC_PS_CASE.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_call_all, extra=extra, expand=expand,
+                _has_bypass_ps_case, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_call_all_walk(command, extra=extra,
-                                         expand=expand, late=late)
+        return _has_bypass_ps_case_walk(command, extra=extra,
+                                        expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ps_case(command: str, *, extra: bool, expand: bool,
+                        late: bool) -> bool:
+    """Return the walk calling by exact spelling, or in any case."""
+    # S144-Q-369: the top-level walk with _FUNC_PS_CASE False (the answer
+    # before S144-Q-369 exactly) OR, for a COMMAND _func_ps_case_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_PS_CASE.set(False)
+    try:
+        found = _has_bypass_ps_case_walk(command, extra=extra,
+                                         expand=expand, late=late)
+    finally:
+        _FUNC_PS_CASE.reset(token)
+    if found or not _func_ps_case_hint(command):
+        return found
+    return _has_bypass_ps_case_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_ps_case_walk(command: str, *, extra: bool, expand: bool,
+                             late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PS_CASE mode in force."""
+    # S144-Q-369: COMMAND has its comments removed; S144-Q-368 is the
+    # layer inside it.
+    if _FUNC_CALL_ALL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_all, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_call_all_walk(command, extra=extra,
+                                     expand=expand, late=late)
 
 
 def _has_bypass_call_all(command: str, *, extra: bool, expand: bool,
@@ -11373,12 +11524,13 @@ def _has_bypass_outer(command: str) -> bool:
     `*_walk` dispatches to the layer inside it, and _memo_scope opens no
     new scope inside the caller's), so it is not spelled out again here.
     S144-Q-368: the outermost layer is now _FUNC_CALL_ALL's.
+    S144-Q-369: the outermost layer is now _FUNC_PS_CASE's.
     """
-    if _FUNC_CALL_ALL.get() is True:
-        return _has_bypass_call_all(command, extra=True, expand=True,
+    if _FUNC_PS_CASE.get() is True:
+        return _has_bypass_ps_case(command, extra=True, expand=True,
+                                   late=True)
+    return _has_bypass_ps_case_walk(command, extra=True, expand=True,
                                     late=True)
-    return _has_bypass_call_all_walk(command, extra=True, expand=True,
-                                     late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -12029,9 +12181,11 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-363: its held words by _PS_EMPTY_ARG.
     # S144-Q-367: its words and assignments by _PS_SUB_REF.
     # S144-Q-368: its call bindings and words by _FUNC_CALL_ALL.
+    # S144-Q-369: its call lookups by _FUNC_PS_CASE.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
            _PS_SUB_REF.get() is True, _FUNC_CALL_ALL.get() is True,
+           _FUNC_PS_CASE.get() is True,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
@@ -14598,9 +14752,43 @@ def _bypass_targets(command, cwd):
     before S144-Q-368 exactly), then, for a COMMAND _func_all_hint names
     that the walk reading them counts, each target that walk places that
     it does not name yet: `f(){ git -C <rc> commit "$@"; }; f -n` ->
-    [<rc>]."""
-    return _memo_scope(_bypass_targets_call_all, _comment_free(command),
+    [<rc>].
+
+    S144-Q-369: the OUTERMOST layer, around every one above: every call
+    is looked up by its exact spelling (_FUNC_PS_CASE False: the answer
+    before S144-Q-369 exactly), then, for a COMMAND _func_ps_case_hint
+    names that the walk looking a call up in any case among the
+    keyword-headed functions counts, each target that walk places that it
+    does not name yet: `function f { $global:F='-n' }; $F='x'; F; git -C
+    <rc> commit $F` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ps_case, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_ps_case(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-369)."""
+    if _FUNC_PS_CASE.get() is not True:
+        return _bypass_targets_call_all(command, cwd)
+    token = _FUNC_PS_CASE.set(False)
+    try:
+        base = _bypass_targets_call_all(command, cwd)
+    finally:
+        _FUNC_PS_CASE.reset(token)
+    if None in base or not _func_ps_case_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-368): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_all(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-368):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_call_all(command: str, cwd: str) -> list:
