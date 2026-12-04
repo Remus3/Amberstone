@@ -10,7 +10,7 @@ it. RC's override did, so an attacker-controlled request target carried raw
 ESC into the log record. Three ``log.warning`` sites made it worse by
 interpolating ``self.path`` with ``%s`` rather than ``%r``: those fire at
 WARNING, so the injection did not even need debug logging enabled. The server
-binds ``HOST = "::"`` on a ThreadingHTTPServer (``dashboard/server.py:35``),
+binds ``HOST = "::"`` on a ThreadingHTTPServer (``HOST`` in ``dashboard/server.py``),
 so the reachable set is the whole LAN plus the tailnet, and the sink is
 ``logs/YYYY-MM-DD.log``, which the operator reads in a terminal.
 
@@ -117,8 +117,8 @@ class _OsWithEnvOverlay:
     """Stand-in for the ``os`` module that ``dashboard/_handler`` imports.
 
     ``_handler`` touches ``os`` in exactly two places, both
-    ``os.environ.get`` (``_handler.py:114`` for the CORS allow-list and
-    ``_handler.py:533`` for the token), so overlaying ``environ`` with a
+    ``os.environ.get`` (``_cors_allowed_origin`` for the CORS allow-list and
+    ``Handler.do_POST`` for the token), so overlaying ``environ`` with a
     ChainMap in front of the real mapping changes one key and leaves every
     other environment read - and every other ``os`` attribute - untouched.
 
@@ -219,7 +219,7 @@ def test_proxy_failure_log_escapes_the_exception_text(server, caplog_rc,
         raise RuntimeError("upstream said \x1b[31mFAIL\x1b[0m")
 
     # The proxy imports urllib.request INSIDE the method
-    # (dashboard/_handler.py:675), so no module-global name exists to scope
+    # (``Handler._proxy_to_supervisor``), so no module-global name exists to scope
     # through: process-wide, but every thread alive before this line (the
     # server's accept loop, any leftover of another test) keeps the real one;
     # the per-request handler thread starts after it (RM-801).
@@ -350,14 +350,14 @@ def test_token_gate_survives_a_lone_surrogate_in_the_configured_token(server,
     the U+DC80..U+DCFF range decoding produces and still raises on a U+D800;
     only `surrogatepass` survives. The header side cannot carry a surrogate
     at all (headers are iso-8859-1-decoded), so this is entirely about the
-    configured value. This test guards `_handler.py:551-553`.
+    configured value. This test guards the ``surrogatepass`` encode in `Handler.do_POST`.
 
     DELIVERY (this is what changed, the property above did not): the value
     used to arrive via `monkeypatch.setenv`, which works only on Windows -
     POSIX encodes environment values with utf-8/surrogateescape and raises on
     a lone HIGH surrogate, so on Linux CI this test died inside its own setup
     before the handler ran at all (GitHub run 33332566593). The value is now
-    injected at the point `_handler.py:533` READS it, which is the same
+    injected at the point `Handler.do_POST` READS it (``dash_token``), which is the same
     string arriving at the same compare on every platform. The Windows-only
     claim - that a real environment can actually hold such a value - is kept
     below as its own gated test, because that is the one thing this one
@@ -382,7 +382,7 @@ def test_env_overlay_actually_reaches_the_token_read(server, monkeypatch):
     worse than the red test it replaced, so pin the seam: with the overlay
     installed and NO token in the real environment, the gate must run - an
     unauthenticated POST is refused. Without the overlay reaching
-    `_handler.py:533` the gate is skipped entirely and this POST dispatches
+    the ``dash_token`` read the gate is skipped entirely and this POST dispatches
     with a 200/404, which is a different status and fails here.
     """
     monkeypatch.delenv("RC_DASH_TOKEN", raising=False)
@@ -395,7 +395,7 @@ def test_env_overlay_actually_reaches_the_token_read(server, monkeypatch):
                 str(len(body)).encode() + b"\r\n\r\n" + body)
     status = resp.split(b"\r\n")[0]
     assert b"401" in status, (
-        f"the overlay never reached the token read at _handler.py:533: {status!r}")
+        f"the overlay never reached the ``dash_token`` read in Handler.do_POST: {status!r}")
 
 
 @pytest.mark.skipif(sys.platform != "win32",
