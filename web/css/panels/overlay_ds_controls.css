@@ -233,6 +233,8 @@
  * and arrow. Stacked, each select spans the row and still clears its widest
  * option. The caption's line-height is 1 so the two rows add 2 x 16 px, which
  * keeps the pane inside its --ovx-maxh cap with the fight model empty.
+ * S144-U-697 widened w-ovds to 260 px (214 px of interior, overlay.css); side
+ * by side would still need 234.5 px, so the stack stays.
  * Pinned by tests/snapshot_panels/
  * test_overlay_widget_content_inside_frame_s144u696.py. */
 .ovset-sel {

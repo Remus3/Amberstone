@@ -629,6 +629,19 @@ body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-arambalance"] {
 body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-nextbuy"] {
   --ovx-w: 260px;
 }
+/* w-ovds (S144-U-697): same widen-to-fit law. The DS controls pane was laid
+ * out for the 460px dock; the default 210px frame leaves 164px of interior,
+ * where the Coach / Build / Threat buttons got 38px of content for 40 - 49px
+ * bold 16px labels, the "Show dashboard" half-row got 61px for the 82px word
+ * "dashboard", and the knob inputs cut a resolved "auto 245" placeholder at
+ * "auto 2" (measured headless 2026-12-04). 260px gives 214px of interior:
+ * each label then fits with about 4px to spare, at the --fs-xs floor, with
+ * no change to the button chrome. The box x 490..750 stays left of w-choices
+ * (x 760). Pinned by tests/snapshot_panels/
+ * test_overlay_ds_controls_labels_fit_s144u697.py. */
+body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-ovds"] {
+  --ovx-w: 260px;
+}
 /* The panel's dashboard chrome (a top hairline + pane padding that separated it
  * from the BUILD body it used to live inside) is redundant now that the widget
  * frame draws its own Hextech border - and the stray rule read as a seam across
