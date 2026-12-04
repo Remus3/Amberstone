@@ -203,3 +203,73 @@ test("_nullDebounceStep: garbage streak fails soft to the first null", () => {
   assert.deepStrictEqual(__test._nullDebounceStep(NaN, false), { streak: 1, clear: false });
   assert.deepStrictEqual(__test._nullDebounceStep(undefined, false), { streak: 1, clear: false });
 });
+
+// S144-U-617: the redraw key covers every value the discrete layers paint
+// (champion dots, MIA rings, the DMZ path, district tints), the bubble teams,
+// the ally side and the box size. These layers are not EMA-smoothed, so a key
+// that only counted them left a moved dot on screen once the bubbles settled.
+const _zoiBase = () => ({
+  bubbles: [{ team: "blue", cx: 0.2, cy: 0.8, r_frac: 0.1, weight: 50 }],
+  demarcation: { x1: 0, y1: 0.4, x2: 1, y2: 0.6, ally_side: "bottom" },
+  mia: { rings: [{ champion: "Zed", cx: 0.5, cy: 0.5, r_frac: 0.2,
+    missing_for_s: 6, confidence: 0.6 }] },
+  dmz: { path: [[0, 0.5], [0.5, 0.45], [1, 0.5]], band_w_frac: 0.05 },
+  districts: [{ district: "top_river", ally: 1, enemy: 2 }],
+  champion_dots: [{ team: "red", champion: "Annie", x_frac: 0.3,
+    y_frac: 0.3, confidence: 0.9 }],
+});
+const _zsig = (raw, w = 200, h = 200) => __test._sig(normZoi(raw), w, h);
+
+test("S144-U-617: an identical scene and box keeps the same key (dedup kept)", () => {
+  assert.strictEqual(_zsig(_zoiBase()), _zsig(_zoiBase()));
+  assert.strictEqual(__test._sig(null, 200, 200), "");
+});
+
+test("S144-U-617: a moved champion dot (same count) changes the key", () => {
+  const b = _zoiBase();
+  b.champion_dots[0].x_frac = 0.7;
+  assert.notStrictEqual(_zsig(b), _zsig(_zoiBase()));
+});
+
+test("S144-U-617: a moved or re-weighted MIA ring (same count) changes the key", () => {
+  const moved = _zoiBase();
+  moved.mia.rings[0].cx = 0.6;
+  assert.notStrictEqual(_zsig(moved), _zsig(_zoiBase()));
+  const conf = _zoiBase();
+  conf.mia.rings[0].confidence = 0.2;
+  assert.notStrictEqual(_zsig(conf), _zsig(_zoiBase()));
+});
+
+test("S144-U-617: a moved DMZ point or band width changes the key", () => {
+  const moved = _zoiBase();
+  moved.dmz.path[1] = [0.5, 0.55];
+  assert.notStrictEqual(_zsig(moved), _zsig(_zoiBase()));
+  const band = _zoiBase();
+  band.dmz.band_w_frac = 0.1;
+  assert.notStrictEqual(_zsig(band), _zsig(_zoiBase()));
+});
+
+test("S144-U-617: a district tally change (same row count) changes the key", () => {
+  const b = _zoiBase();
+  b.districts[0].ally = 3;
+  assert.notStrictEqual(_zsig(b), _zsig(_zoiBase()));
+});
+
+test("S144-U-617: a flipped ally side or bubble team changes the key", () => {
+  const side = _zoiBase();
+  side.demarcation.ally_side = "top";
+  assert.notStrictEqual(_zsig(side), _zsig(_zoiBase()));
+  const team = _zoiBase();
+  team.bubbles[0].team = "red";
+  assert.notStrictEqual(_zsig(team), _zsig(_zoiBase()));
+});
+
+test("S144-U-617: a resized box changes the key (a width write clears the canvas)", () => {
+  assert.notStrictEqual(_zsig(_zoiBase(), 240, 240), _zsig(_zoiBase(), 200, 200));
+});
+
+test("S144-U-617: a MIA ring's growing missing_for_s alone keeps the key (not painted)", () => {
+  const b = _zoiBase();
+  b.mia.rings[0].missing_for_s = 8;
+  assert.strictEqual(_zsig(b), _zsig(_zoiBase()));
+});
