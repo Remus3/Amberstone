@@ -201,7 +201,7 @@ _CENSUS = {
     "core/personal_build_wr.py": 8,
     "core/pickban_targets.py": 6,
     "core/player_gpi.py": 11,
-    "core/playstyle_labels.py": 9,
+    "core/playstyle_labels.py": 7,
     "core/polled_json.py": 2,
     "core/port_handoff.py": 3,
     "core/precomputed_build_coach.py": 12,

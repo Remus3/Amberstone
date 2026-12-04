@@ -375,9 +375,11 @@ class RealCoreTests(_Base):
         self.assertNotIn("Infinity", raw)
         body = json.loads(raw)
         self.assertEqual(body["n"], 7)
-        self.assertIsNone(body["baseline"]["kp"])
-        # the core's spurious inf >= inf * 1.2 "team-involved" label is not
-        # served (core root cause filed as RM-1502)
+        # RM-1502 (S144-T-2291): the core now drops the inf kp from the kp
+        # means only, so the baseline is the six finite rows' 0.5 instead of
+        # inf scrubbed to None by the route.
+        self.assertEqual(body["baseline"]["kp"], 0.5)
+        # no spurious inf >= inf * 1.2 "team-involved" label is served
         tags = [lb["tag"] for lb in body["champions"][0]["labels"]]
         self.assertNotIn("team-involved", tags)
 

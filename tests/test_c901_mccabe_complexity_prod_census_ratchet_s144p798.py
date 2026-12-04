@@ -204,7 +204,6 @@ _CENSUS = {
     "core/patch_impact.py": 2,
     "core/perf_curve.py": 1,
     "core/personal_build_wr.py": 1,
-    "core/playstyle_labels.py": 1,
     "core/post_game_score.py": 2,
     "core/precomputed_replay_narrative.py": 4,
     "core/pro_match_index.py": 1,
