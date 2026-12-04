@@ -3561,14 +3561,24 @@ def _ps_func_scoped_rest(statement: str) -> "str | None":
     the body dropped and the target rewritten as the plain `$NAME`
     (_ps_scoped_statement): `function f { [string]$global:F = '-n' }` ->
     `$F = '-n'`. None otherwise. Pure.
+
+    S144-Q-352: under _FUNC_PS_BRACE the head may stand behind PowerShell
+    brace heads (_ps_brace_lead), and the body is cut at its own `}`
+    (_ps_body_cut): `if ($x) { function f { $global:F = '-n' } }` ->
+    `$F = '-n'`.
     """
     text = statement.strip()
+    brace = _FUNC_PS_BRACE.get() is True
+    if brace:
+        text = _ps_brace_lead(text)
     match = _PS_FUNC_HEAD.match(text)
     if match is None:
         return None
     text = text[match.end():]
     if _PS_FUNC_SCOPED_TARGET.match(text) is None:
         return None
+    if brace:
+        text = _ps_body_cut(text)
     text = text.rstrip()
     while text.endswith("}") and text.count("}") > text.count("{"):
         text = text[:-1].rstrip()
@@ -4033,6 +4043,95 @@ def _func_close_frames(state: dict, closes: int) -> None:
             state["defs"][name] = tuple(body)
 
 
+# S144-Q-352: whether a PowerShell function head behind a brace head is
+# read: _past_heads opens a frame at an `if` / `elseif` / `else` /
+# `foreach` / `while` / `do` / `try` / `catch` / `finally` head
+# (_PS_BRACE_OPEN) and closes it at a `}` before `else` / `elseif` /
+# `catch` / `finally` (_PS_BRACE_NEXT); a statement while such a frame is
+# open closes as many frames as its text goes below depth zero
+# (_ps_brace_frames); and _ps_func_scoped_rest reads a head behind such
+# heads. Such a block opens no scope (powershell.exe 5.1, measured: `if
+# ($true) { function f { $global:F='-n' } }; $F='x'; f; git -C <rc>
+# commit $F` ran `commit -n`, and so did each head above). A body is read
+# as if it ran, whatever the condition (an over-count, fail closed, as
+# S144-Q-339 reads an uncalled body). A replayed value can REPLACE a
+# counted one, so a top-level _has_bypass of a command _func_ps_brace_hint
+# names is the walk without the reading OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer of both readers). True reads it; False never (the walk
+# before S144-Q-352).
+_FUNC_PS_BRACE = contextvars.ContextVar("stop_claim_gate_func_ps_brace",
+                                        default=True)
+# S144-Q-352: the name a brace head's group frame carries (no function
+# name can spell it).
+_PS_BRACE_FRAME = "\x00psbrace\x00"
+# S144-Q-352: a brace head word, for _func_ps_brace_hint.
+_PS_BRACE_HINT = re.compile(
+    r"(?<![\w-])(?:if|elseif|else|while|foreach|do|try|catch|finally)"
+    r"(?![\w-])", re.IGNORECASE)
+
+
+def _func_ps_brace_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a function behind a brace head."""
+    # S144-Q-352: only such a command (a PowerShell function or filter
+    # word and a brace head word) reads differently under _FUNC_PS_BRACE.
+    return bool(_PS_FUNC_HINT_HEAD.search(command)
+                and _PS_BRACE_HINT.search(command))
+
+
+def _ps_brace_lead(text: str) -> str:
+    """Return TEXT past its leading PowerShell brace heads (S144-Q-352)."""
+    # _PS_BRACE_OPEN heads and `}` closes before a block head. Pure.
+    while True:
+        match = _PS_BRACE_OPEN.match(text) or _PS_BRACE_NEXT.match(text)
+        if match is None:
+            return text
+        text = text[match.end():]
+
+
+def _ps_brace_depth(text: str) -> tuple:
+    """Return TEXT's lowest and final `{` depth, quotes masked."""
+    # S144-Q-352: both start at zero. Pure.
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    depth = low = 0
+    for char in masked:
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            low = min(low, depth)
+    return low, depth
+
+
+def _ps_body_cut(text: str) -> str:
+    """Return TEXT up to the `}` that closes the body it is in."""
+    # S144-Q-352: the first `}` (quotes masked) taking the depth below
+    # zero; TEXT whole when none does. Pure.
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    depth = 0
+    for i, char in enumerate(masked):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            if depth == 0:
+                return text[:i].rstrip()
+            depth -= 1
+    return text
+
+
+def _ps_brace_frames(frames: list, text: str, closes: int) -> tuple:
+    """Return how many FRAMES TEXT closes, and how many it opens again."""
+    # S144-Q-352: while a brace head's frame is open, under _FUNC_PS_BRACE,
+    # TEXT (a statement past its heads) closes as many as its depth goes
+    # below zero, not only CLOSES (its trailing `}`s, S144-Q-351), and a
+    # block it opens after that (`} finally {`) stays open.
+    if (_FUNC_PS_BRACE.get() is not True
+            or all(name != _PS_BRACE_FRAME for _kind, name, _body in frames)):
+        return closes, 0
+    low, depth = _ps_brace_depth(text)
+    return max(closes, -low), depth - low
+
+
 def _func_call_hint(command):
     """S144-Q-330: True when COMMAND may replay a body assignment at a
     call (only such a command can read differently under _FUNC_CALL): it
@@ -4068,6 +4167,11 @@ def _past_heads(text):
             opened.append(("func", match.group(1)))
             text = text[match.end():]
             continue
+        # S144-Q-352: a PowerShell brace head, as _FUNC_PS_BRACE says.
+        step = _ps_brace_step(text, opened)
+        if step is not None:
+            text = step
+            continue
         match = _GROUP_OPEN.match(text)
         if match is not None:
             opened.append(("group", None))
@@ -4078,6 +4182,27 @@ def _past_heads(text):
             break
         text = rest
     return text, opened
+
+
+def _ps_brace_step(text: str, opened: list) -> "str | None":
+    """Return TEXT past one PowerShell brace head, updating OPENED.
+
+    S144-Q-352: under _FUNC_PS_BRACE, a _PS_BRACE_OPEN head opens a
+    brace frame, and a `}` before a block head (_PS_BRACE_NEXT) closes the
+    brace frame OPENED ends with. None when TEXT opens with neither.
+    """
+    if _FUNC_PS_BRACE.get() is not True:
+        return None
+    match = _PS_BRACE_OPEN.match(text)
+    if match is not None:
+        opened.append(("group", _PS_BRACE_FRAME))
+        return text[match.end():]
+    match = _PS_BRACE_NEXT.match(text)
+    if match is not None and opened and opened[-1] == (
+            "group", _PS_BRACE_FRAME):
+        opened.pop()
+        return text[match.end():]
+    return None
 
 
 def _call_name(text):
@@ -4142,7 +4267,7 @@ def _func_calls(state, statement, *, chained: bool = False):
     text, opened = _past_heads(text)
     for opened_kind, opened_name in opened:
         kind, name = opened_kind, opened_name
-        if kind == "group" and pending is not None:
+        if kind == "group" and name is None and pending is not None:
             kind, name = "func", pending
         pending = None
         frames.append((kind, name, [] if kind == "func" else None))
@@ -4154,7 +4279,10 @@ def _func_calls(state, statement, *, chained: bool = False):
         return None
     # S144-Q-351: the trailing `}`s that close frames, as _FUNC_PS_CLOSE
     # says; the body keeps the statement without them.
-    statement, text, closes = _func_close_split(statement, text)
+    statement, cut, closes = _func_close_split(statement, text)
+    # S144-Q-352: and the closes of a statement inside a brace head.
+    closes, reopen = _ps_brace_frames(frames, text, closes)
+    text = cut
     for kind, _name, body in reversed(frames):
         if kind == "func":
             body.append(statement)
@@ -4162,6 +4290,7 @@ def _func_calls(state, statement, *, chained: bool = False):
                                           chained=chained))
             break
     _func_close_frames(state, closes)
+    frames.extend([("group", _PS_BRACE_FRAME, None)] * reopen)
     name = _call_name(text)
     return name if name in state["defs"] else None
 
@@ -6205,6 +6334,15 @@ _PS_BRACE_HEAD_TEXT = re.compile(
     + r"\s*\{\s*|(?:else|do|try|finally|catch(?:\s*\[[^\]]*\])*)\s*\{\s*"
     r"|(?:then|do|else|elif|if|while|until|!|\{)(?=\s)\s*|\(\s*)*",
     re.IGNORECASE)
+# S144-Q-352: one PowerShell brace head of _PS_BRACE_HEAD_TEXT's set, its
+# `{` and the blanks after it (_FUNC_PS_BRACE), and a `}` that closes a
+# block before the next block's head (`} else {`).
+_PS_BRACE_OPEN = re.compile(
+    r"(?:(?:if|elseif|while|foreach)\s*" + _PS_CONDITION_TEXT
+    + r"\s*|(?:else|do|try|finally|catch(?:\s*\[[^\]]*\])*)\s*)\{\s*",
+    re.IGNORECASE)
+_PS_BRACE_NEXT = re.compile(
+    r"\}\s*(?=(?:elseif|else|catch|finally)(?![\w-]))", re.IGNORECASE)
 
 
 def _ps_brace_head_end(words):
@@ -8973,17 +9111,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     statement-leading `}` (_FUNC_PS_CLOSE False: the answer before
     S144-Q-351 exactly), and only a COMMAND _func_ps_close_hint names that
     it does not count is walked again closing one at a trailing `}` too
-    (_has_bypass_ps_close), so it only adds."""
+    (_has_bypass_ps_close), so it only adds.
+
+    S144-Q-352: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the brace-head function reading
+    (_FUNC_PS_BRACE False: the answer before S144-Q-352 exactly), and
+    only a COMMAND _func_ps_brace_hint names that it does not count is
+    walked again with it (_has_bypass_ps_brace), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_PS_CLOSE.get() is True:
+        if _FUNC_PS_BRACE.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_ps_close, extra=extra, expand=expand, late=late),
+                _has_bypass_ps_brace, extra=extra, expand=expand, late=late),
                 command)
-        return _has_bypass_ps_close_walk(command, extra=extra, expand=expand,
+        return _has_bypass_ps_brace_walk(command, extra=extra, expand=expand,
                                          late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ps_brace(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the brace-head reading, or with it."""
+    # S144-Q-352: the top-level walk with _FUNC_PS_BRACE False (the answer
+    # before S144-Q-352 exactly) OR, for a COMMAND _func_ps_brace_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_PS_BRACE.set(False)
+    try:
+        found = _has_bypass_ps_brace_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _FUNC_PS_BRACE.reset(token)
+    if found or not _func_ps_brace_hint(command):
+        return found
+    return _has_bypass_ps_brace_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_brace_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PS_BRACE mode in force."""
+    # S144-Q-352: COMMAND has its comments removed; S144-Q-351 is the
+    # layer inside it.
+    if _FUNC_PS_CLOSE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_close, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_ps_close_walk(command, extra=extra, expand=expand,
+                                     late=late)
 
 
 def _has_bypass_ps_close(command: str, *, extra: bool, expand: bool,
@@ -9529,6 +9704,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-344: its call replays and body walks by _FUNC_RETURN.
     # S144-Q-350: its entry precheck by _GIT_JOINED.
     # S144-Q-351: its function frames by _FUNC_PS_CLOSE.
+    # S144-Q-352: its brace-head frames by _FUNC_PS_BRACE.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
@@ -9536,6 +9712,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _FUNC_HEAD_CMD.get() is True, _FUNC_CALL_BODY.get() is True,
            _FUNC_SUB_DEFS.get() is True, _FUNC_RETURN.get() is True,
            _GIT_JOINED.get() is True, _FUNC_PS_CLOSE.get() is True,
+           _FUNC_PS_BRACE.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -11981,9 +12158,41 @@ def _bypass_targets(command, cwd):
     the answer before S144-Q-351 exactly), then, for a COMMAND
     _func_ps_close_hint names that the walk with the reading counts, each
     target that walk places that it does not name yet: `function f {
-    $global:F='-n' }; $F='x'; f; git -C <rc> commit $F` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ps_close, _comment_free(command),
+    $global:F='-n' }; $F='x'; f; git -C <rc> commit $F` -> [<rc>].
+
+    S144-Q-352: the OUTERMOST layer, around every one above: a function
+    head behind a PowerShell brace head is not read (_FUNC_PS_BRACE
+    False: the answer before S144-Q-352 exactly), then, for a COMMAND
+    _func_ps_brace_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `if ($x) {
+    function f { $global:F='-n' } }; $F='x'; f; git -C <rc> commit $F`
+    -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ps_brace, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_ps_brace(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-352 there)."""
+    if _FUNC_PS_BRACE.get() is not True:
+        return _bypass_targets_ps_close(command, cwd)
+    token = _FUNC_PS_BRACE.set(False)
+    try:
+        base = _bypass_targets_ps_close(command, cwd)
+    finally:
+        _FUNC_PS_BRACE.reset(token)
+    if None in base or not _func_ps_brace_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-351).
+    if not _has_bypass_ps_brace_walk(command, extra=True, expand=True,
+                                     late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_close(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-351):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ps_close(command: str, cwd: str) -> list:
