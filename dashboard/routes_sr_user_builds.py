@@ -22,10 +22,16 @@ GET + POST in `_dispatch`), the destructive ops live as POST sub-actions:
   {"action": "delete", "champion": "...", "id": "..."}
 
 Defaults to `add` when `action` is missing on POST and a `build` key
-is present - keeps the simplest case ergonomic.
+is present (any value but JSON null) - keeps the simplest case ergonomic.
+
+A champion name longer than the store's MAX_CHAMPION_LEN is the store's own
+fixed 400 on every path (no such name can be stored), and a list reply is
+strict JSON: a non-finite float in a hand-edited store is served as null.
 """
 import json
 import logging
+import math
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from dashboard._dispatch import equals
@@ -74,40 +80,88 @@ def _send_validation_error(h, exc: Exception, context: str) -> None:
     "this rejection is safe to show the caller". Everything else is scrubbed:
     a bare ValueError can carry a path, a module name or a secret-shaped
     fragment, which is the class RM-134 closed for the 500 path.
+
+    S144-T-2256: the untrusted case logged its raw text uncapped here. It now
+    goes through `send_error`, whose one log line is scrubbed and capped
+    (S144-T-779); the route line keeps the context and the type only. The
+    reply body is unchanged: `{"error": "invalid request - see logs"}`.
     """
     from coaches.sr_user_builds import BuildValidationError
 
-    log.warning("%s: %s: %s", context, type(exc).__name__, exc)
-    msg = exc.public_message if isinstance(exc, BuildValidationError) \
-        else _GENERIC_BAD_REQUEST
-    h._send(400, json.dumps({"error": msg}).encode(), "application/json")
+    if isinstance(exc, BuildValidationError):
+        log.warning("%s: %s: %s", context, type(exc).__name__,
+                    exc.public_message)
+        h._send(400, json.dumps({"error": exc.public_message}).encode(),
+                "application/json")
+        return
+    log.warning("%s: %s", context, type(exc).__name__)
+    send_error(h, exc, 400, public_msg=_GENERIC_BAD_REQUEST)
+
+
+# S144-T-2254: `add` refuses a champion name longer than the store's
+# MAX_CHAMPION_LEN, so no such champion is ever stored, but GET and the
+# list / update / delete actions accepted one and GET / list echoed the whole
+# caller-sent name back in a 200. Every path now answers the text `add`
+# already used, and the caller's name is never echoed. The cap is passed in
+# by the caller, which already imports from the store lazily.
+def _champion_too_long(h: Any, champion: str, max_len: int) -> bool:
+    """Send the store's fixed 400 for an over-long name; True when sent."""
+    if len(champion) <= max_len:
+        return False
+    h._send(400, json.dumps(
+        {"error": f"champion name too long (max {max_len})"}).encode(),
+        "application/json")
+    return True
+
+
+# S144-T-2253: json.loads accepts NaN / Infinity in a hand-edited
+# user_builds.json and list_for returns records as stored, so json.dumps
+# echoed them as bare NaN / Infinity tokens - not JSON, so the panel's
+# JSON.parse rejected the whole reply and every build for the champion
+# vanished. Only the reply is cleaned; a read never rewrites the store.
+def _finite(value: object) -> object:
+    """Return value with every non-finite float replaced by None."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_finite(v) for v in value]
+    return value
+
+
+def _send_builds(h: Any, champion: str, builds: list) -> None:
+    """Send the 200 list reply as strict JSON (allow_nan=False)."""
+    body = {"champion": champion, "builds": _finite(builds)}
+    h._send(200, json.dumps(body, allow_nan=False).encode(),
+            "application/json")
 
 
 def _serve_user_builds_get(h) -> None:
     try:
-        from coaches.sr_user_builds import list_for
+        from coaches.sr_user_builds import MAX_CHAMPION_LEN, list_for
         qs = parse_qs(urlparse(h.path).query)
         champion = (qs.get("champion") or [""])[0].strip()
         if not champion:
             h._send(400, b'{"error":"champion query param required"}',
                     "application/json")
             return
-        builds = list_for(champion)
-        h._send(200, json.dumps({
-            "champion": champion,
-            "builds":   builds,
-        }).encode(), "application/json")
+        if _champion_too_long(h, champion, MAX_CHAMPION_LEN):
+            return
+        _send_builds(h, champion, list_for(champion))
     except Exception as exc:  # noqa: BLE001
         # Lane 8 cycle 22: route the 500 through the shared RM-134 helper
         # rather than re-spelling its message here, so this module joins the
-        # family the scrub guard actually parametrizes.
-        log.warning("api/sr-draft/user-builds GET: %s", exc)
+        # family the scrub guard actually parametrizes. S144-T-2256: this
+        # line logged the raw cause uncapped next to send_error's scrubbed,
+        # capped one; it now carries the route and the type only.
+        log.warning("api/sr-draft/user-builds GET: %s", type(exc).__name__)
         send_error(h, exc)
 
 
 def _serve_user_builds_post(h, payload) -> None:
     try:
-        from coaches.sr_user_builds import add, delete, list_for, update
+        from coaches.sr_user_builds import MAX_CHAMPION_LEN, add, delete, list_for, update
         # AUDIT 2026-08-30 (lane 8 cycle 22, W3): this went straight to
         # payload.get(), so a JSON list, string, number or null raised
         # AttributeError and the blanket handler below answered 500 - a server
@@ -123,8 +177,12 @@ def _serve_user_builds_post(h, payload) -> None:
             return
         action = action.lower()
         # Default action: if a build is included, treat as add.
+        # S144-T-2255: "included" is PRESENCE (any value but JSON null), as
+        # the module docstring says. This tested truthiness, so a build of
+        # {} / [] / 0 / "" was answered as a 200 list - a save the client
+        # sent read back as a successful read. It now gets add's own 400.
         if not action:
-            action = "add" if payload.get("build") else "list"
+            action = "add" if payload.get("build") is not None else "list"
         champion = _text_field(payload, "champion")
         if champion is None:
             _send_not_a_string(h, "champion")
@@ -132,11 +190,11 @@ def _serve_user_builds_post(h, payload) -> None:
         if not champion:
             h._send(400, b'{"error":"champion required"}', "application/json")
             return
+        if _champion_too_long(h, champion, MAX_CHAMPION_LEN):
+            return
 
         if action == "list":
-            builds = list_for(champion)
-            h._send(200, json.dumps({"champion": champion, "builds": builds}).encode(),
-                    "application/json")
+            _send_builds(h, champion, list_for(champion))
             return
 
         if action == "add":
@@ -201,7 +259,8 @@ def _serve_user_builds_post(h, payload) -> None:
         h._send(400, json.dumps({"error": _UNKNOWN_ACTION}).encode(),
                 "application/json")
     except Exception as exc:  # noqa: BLE001
-        log.warning("api/sr-draft/user-builds POST: %s", exc)
+        # S144-T-2256: route and type only; send_error logs the capped text.
+        log.warning("api/sr-draft/user-builds POST: %s", type(exc).__name__)
         send_error(h, exc)
 
 
