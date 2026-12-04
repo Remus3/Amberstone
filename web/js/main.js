@@ -7168,84 +7168,142 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // the sole lobby view now. Party-size shape lives on lcu.lobby.
   // Pull /api/env periodically so the adaptation flag, warm indicator,
   // and latency footer stay in sync. Refresh every 15s in the background.
-  function refreshEnv() {
-    return fetch("/api/env").then(releaseUnlessOk)  // RM-2174
-      .then((r) => r.ok ? r.json() : {})
-      .then((env) => {
-        const v = env.RC_COACH_ADAPTATION || "";
-        AD.flagVal.textContent = v === "1" ? "1 (coaches using hints)" : "0 (hints NOT wired)";
-        AD.flagVal.className = v === "1" ? "on" : "";
-        const warmInfo = env.warm_agent7 || {};
-        const warmEl = document.getElementById("warm-indicator");
-        if (warmEl) {
-          warmEl.classList.remove("warm", "pending");
-          if (warmInfo.warm) warmEl.classList.add("warm");
-          const turns = warmInfo.turns || 0;
-          const idle = warmInfo.idle_sec;
-          warmEl.title = warmInfo.warm
-            ? `warm - ${turns} turn(s), idle ${idle}s`
-            : "cold (first send will warm)";
+  // S144-U-652: this fired a bare fetch with no timeout and no latch, so a
+  // hung ask stayed pending for good while every 15 s tick started another
+  // behind it; a non-200 answer was read as an empty env and painted
+  // "0 (hints NOT wired)", a cold dot, "latency -" and "analyze idle" as if
+  // current; and a hung or unparseable answer only repainted the flag, so
+  // the footers and the "refreshing" notice kept the last good values. Now
+  // the ask (and its body read) is aborted after ENV_POLL_TIMEOUT_MS, one
+  // ask is out at a time (a call while one is out is skipped; the next tick
+  // catches up), and a failed, hung or non-object answer paints
+  // paintEnvUnavailable until the next answer repaints every field. Its own
+  // constant: STATE_POLL_TIMEOUT_MS is declared below this first call.
+  // The latency / analyze / notice separators are " - " (were U+00B7; the
+  // precommit gate refuses the glyph on the re-indented lines).
+  const ENV_POLL_TIMEOUT_MS = 8000;
+  let askingEnv = false;
+  function paintEnvUnavailable() {
+    AD.flagVal.textContent = "?";
+    AD.flagVal.className = "";
+    const warmEl = document.getElementById("warm-indicator");
+    if (warmEl) {
+      warmEl.classList.remove("warm", "pending");
+      warmEl.title = "status unavailable - retrying";
+    }
+    if (LAT.footer) {
+      LAT.footer.textContent = "latency ?";
+      LAT.footer.classList.remove("slow", "severe");
+    }
+    if (ANLZ.footer) {
+      ANLZ.footer.textContent = "analyze ?";
+      ANLZ.footer.classList.remove("pending", "running");
+    }
+    const adaptNotice = document.getElementById("adapt-notice");
+    if (adaptNotice) {
+      adaptNotice.classList.remove("pending", "running");
+      adaptNotice.classList.add("hidden");
+    }
+  }
+  async function refreshEnv() {
+    if (askingEnv) return;
+    askingEnv = true;
+    const ctl = (typeof AbortController === "function")
+              ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), ENV_POLL_TIMEOUT_MS)
+                      : null;
+    let env;
+    try {
+      const resp = await fetch("/api/env", ctl ? { signal: ctl.signal } : undefined);
+      if (!resp.ok) { paintEnvUnavailable(); return; }
+      env = await resp.json();
+    } catch (_e) {
+      paintEnvUnavailable();
+      return;
+    } finally {
+      if (timer) clearTimeout(timer);
+      askingEnv = false;
+    }
+    if (!env || typeof env !== "object" || Array.isArray(env)) {
+      paintEnvUnavailable();
+      return;
+    }
+    try {
+      const v = env.RC_COACH_ADAPTATION || "";
+      AD.flagVal.textContent = v === "1" ? "1 (coaches using hints)" : "0 (hints NOT wired)";
+      AD.flagVal.className = v === "1" ? "on" : "";
+      const warmInfo = env.warm_agent7 || {};
+      const warmEl = document.getElementById("warm-indicator");
+      if (warmEl) {
+        warmEl.classList.remove("warm", "pending");
+        if (warmInfo.warm) warmEl.classList.add("warm");
+        const turns = warmInfo.turns || 0;
+        const idle = warmInfo.idle_sec;
+        warmEl.title = warmInfo.warm
+          ? `warm - ${turns} turn(s), idle ${idle}s`
+          : "cold (first send will warm)";
+      }
+      // Latency footer
+      const lat = env.input_latency || {};
+      if (LAT.footer) {
+        if (lat.n && lat.avg_ms != null) {
+          LAT.footer.textContent = `latency avg ${Math.round(lat.avg_ms)}ms - p95 ${Math.round(lat.p95_ms)}ms - n=${lat.n}`;
+          LAT.footer.classList.remove("slow", "severe");
+          if (lat.avg_ms >= 2500) LAT.footer.classList.add("severe");
+          else if (lat.avg_ms >= 1500) LAT.footer.classList.add("slow");
+        } else {
+          LAT.footer.textContent = "latency -";
+          LAT.footer.classList.remove("slow", "severe");
         }
-        // Latency footer
-        const lat = env.input_latency || {};
-        if (LAT.footer) {
-          if (lat.n && lat.avg_ms != null) {
-            LAT.footer.textContent = `latency avg ${Math.round(lat.avg_ms)}ms \u00b7 p95 ${Math.round(lat.p95_ms)}ms \u00b7 n=${lat.n}`;
-            LAT.footer.classList.remove("slow", "severe");
-            if (lat.avg_ms >= 2500) LAT.footer.classList.add("severe");
-            else if (lat.avg_ms >= 1500) LAT.footer.classList.add("slow");
+      }
+      // Auto-analyze status footer + adaptation panel notice
+      const az = env.auto_analyze || {};
+      const adaptNotice = document.getElementById("adapt-notice");
+      if (ANLZ.footer) {
+        ANLZ.footer.classList.remove("pending", "running");
+        if (az.state === "running") {
+          ANLZ.footer.classList.add("running");
+          const s = Math.round(az.running_sec || 0);
+          ANLZ.footer.textContent = `analyze running (${s}s)`;
+        } else if (az.state === "pending") {
+          ANLZ.footer.classList.add("pending");
+          const r = Math.max(0, Math.round(az.fires_in_sec || 0));
+          const mm = Math.floor(r / 60);
+          const ss = String(r % 60).padStart(2, "0");
+          ANLZ.footer.textContent = `analyze in ${mm}:${ss}`;
+        } else {
+          const ago = az.last_run_ago_sec;
+          if (ago != null) {
+            const mm = Math.floor(ago / 60);
+            const ss = String(Math.round(ago % 60)).padStart(2, "0");
+            const summ = az.last_summary || {};
+            const champs = summ.champion_buckets;
+            ANLZ.footer.textContent = champs != null
+              ? `analyze idle - last ${mm}:${ss} ago - ${champs} buckets`
+              : `analyze idle - last ${mm}:${ss} ago`;
           } else {
-            LAT.footer.textContent = "latency -";
-            LAT.footer.classList.remove("slow", "severe");
+            ANLZ.footer.textContent = "analyze idle";
           }
         }
-        // Auto-analyze status footer + adaptation panel notice
-        const az = env.auto_analyze || {};
-        const adaptNotice = document.getElementById("adapt-notice");
-        if (ANLZ.footer) {
-          ANLZ.footer.classList.remove("pending", "running");
-          if (az.state === "running") {
-            ANLZ.footer.classList.add("running");
-            const s = Math.round(az.running_sec || 0);
-            ANLZ.footer.textContent = `analyze running (${s}s)`;
-          } else if (az.state === "pending") {
-            ANLZ.footer.classList.add("pending");
-            const r = Math.max(0, Math.round(az.fires_in_sec || 0));
-            const mm = Math.floor(r / 60);
-            const ss = String(r % 60).padStart(2, "0");
-            ANLZ.footer.textContent = `analyze in ${mm}:${ss}`;
-          } else {
-            const ago = az.last_run_ago_sec;
-            if (ago != null) {
-              const mm = Math.floor(ago / 60);
-              const ss = String(Math.round(ago % 60)).padStart(2, "0");
-              const summ = az.last_summary || {};
-              const champs = summ.champion_buckets;
-              ANLZ.footer.textContent = champs != null
-                ? `analyze idle \u00b7 last ${mm}:${ss} ago \u00b7 ${champs} buckets`
-                : `analyze idle \u00b7 last ${mm}:${ss} ago`;
-            } else {
-              ANLZ.footer.textContent = "analyze idle";
-            }
-          }
+      }
+      if (adaptNotice) {
+        adaptNotice.classList.remove("pending", "running", "hidden");
+        if (az.state === "running") {
+          adaptNotice.classList.add("running");
+          adaptNotice.textContent = "refreshing historic data - new match being incorporated";
+        } else if (az.state === "pending") {
+          const r = Math.max(0, Math.round(az.fires_in_sec || 0));
+          const mm = Math.floor(r / 60);
+          const ss = String(r % 60).padStart(2, "0");
+          adaptNotice.classList.add("pending");
+          adaptNotice.textContent = `stats 1 match stale - refreshing in ${mm}:${ss}`;
+        } else {
+          adaptNotice.classList.add("hidden");
         }
-        if (adaptNotice) {
-          adaptNotice.classList.remove("pending", "running", "hidden");
-          if (az.state === "running") {
-            adaptNotice.classList.add("running");
-            adaptNotice.textContent = "refreshing historic data - new match being incorporated";
-          } else if (az.state === "pending") {
-            const r = Math.max(0, Math.round(az.fires_in_sec || 0));
-            const mm = Math.floor(r / 60);
-            const ss = String(r % 60).padStart(2, "0");
-            adaptNotice.classList.add("pending");
-            adaptNotice.textContent = `stats 1 match stale \u00b7 refreshing in ${mm}:${ss}`;
-          } else {
-            adaptNotice.classList.add("hidden");
-          }
-        }
-      })
-      .catch(() => { AD.flagVal.textContent = "?"; });
+      }
+    } catch (_e) {
+      paintEnvUnavailable();
+    }
   }
   refreshEnv();
   setInterval(refreshEnv, 15000);
