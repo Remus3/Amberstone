@@ -7609,20 +7609,47 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // Polls /api/advisories every 20s. When there are ready (un-completed)
   // advisories the badge lights with a count + pulses. Tap to cycle
   // through messages as a dismissible toast.
+  // S144-U-654: the badge ships with the `hidden` attribute (web/index.html;
+  // its visible pill was retired 2026-04-29 and the footer health dot
+  // carries the advisory signal) and no code removes it - refresh() toggles
+  // a CLASS - so while the attribute is on the poll does not ask: a 20 s
+  // /api/advisories ask for a box that is never drawn was pure load.
+  // Removing the attribute revives the poll with no JS change. When it asks,
+  // the ask and its body read are aborted after ADVISORY_POLL_TIMEOUT_MS,
+  // one ask is out at a time (inflight latch cleared in finally), and a
+  // failed, hung or malformed answer (no "advisories" list) keeps the last
+  // count but says so in the title. Non-object entries are skipped.
+  const ADVISORY_POLL_TIMEOUT_MS = 8000;
   (function setupAdvisoryBadge() {
     const badge = el("advisory-badge");
     const countEl = el("advisory-count");
     if (!badge || !countEl) return;
     let latest = [];
     let seenIds = new Set();
+    let inflight = false;
+    function _markStale() {
+      badge.title = "advisories - last check failed, showing the last answer"
+        + " - retrying";
+    }
     async function refresh() {
+      if (badge.hidden || inflight) return;
+      inflight = true;
+      const ctl = typeof AbortController === "function"
+        ? new AbortController() : null;
+      const timer = ctl
+        ? setTimeout(() => ctl.abort(), ADVISORY_POLL_TIMEOUT_MS) : null;
       try {
-        const r = await fetch("/api/advisories", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
-        if (!r.ok) return;
+        const r = await fetch("/api/advisories", ctl
+          ? { cache: "no-store", signal: ctl.signal }
+          : { cache: "no-store" });
+        if (!r.ok) { _markStale(); return; }
         const j = await r.json();
-        const ads = (j && j.advisories) || [];
-        const fresh = ads.filter(a => a && a.status === "ready");
+        const ads = (j && typeof j === "object") ? j.advisories : undefined;
+        if (!Array.isArray(ads)) { _markStale(); return; }
+        const fresh = ads.filter(
+          a => a && typeof a === "object" && a.status === "ready");
         latest = fresh;
+        badge.removeAttribute("title");
         countEl.textContent = fresh.length;
         if (fresh.length > 0) {
           badge.classList.remove("hidden");
@@ -7633,7 +7660,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           badge.classList.add("hidden");
           badge.classList.remove("pulse");
         }
-      } catch (_) { /* silent */ }
+      } catch (_) {
+        _markStale();   // failed, aborted (hung) or unparseable
+      } finally {
+        if (timer) clearTimeout(timer);
+        inflight = false;
+      }
     }
     function openLatest() {
       for (const a of latest) seenIds.add(a.id);
