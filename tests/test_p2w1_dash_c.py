@@ -78,7 +78,7 @@ class _StubHandler:
 # ---------------------------------------------------------------------
 
 class TestCleanseAdvisory(unittest.TestCase):
-    """_compose_cleanse_advisory: routes_pickban.py:693. The per-spell
+    """_compose_cleanse_advisory (dashboard/routes_pickban.py). The per-spell
     registry truly lives at agents.daemon_slayer._per_spell_cc._PER_SPELL_CC_DURATIONS, NOT
     the package root; ConditionalCcEntry carries durations_s (tuple),
     not duration_seconds (cc_conditional.ConditionalCcEntry)."""
@@ -165,9 +165,11 @@ class TestCleanseAdvisory(unittest.TestCase):
 # ---------------------------------------------------------------------
 
 class TestTeamContextCoercion(unittest.TestCase):
-    """_serve_refresh_post (routes_team_context.py:350) crashed with
-    ValueError on non-int queue_id / team_id; the dispatcher has no
-    catch-all (dashboard/_handler.py:280) so the client saw a reset."""
+    """_serve_refresh_post (dashboard/routes_team_context.py) crashed with
+    ValueError on non-int queue_id / team_id; at the time the dispatcher had
+    no catch-all, so the client saw a reset (RM-1288 since added
+    ``_guarded_dispatch`` in dashboard/_handler.py; the coercion is still
+    the route's own job)."""
 
     def setUp(self):
         rtc._clear()
@@ -216,7 +218,7 @@ class TestTeamContextCoercion(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------
-# operator-puuid resolver: stable tiebreak (mirrors routes_pickban.py:261)
+# operator-puuid resolver: stable tiebreak (mirrors _resolve_operator_puuid in routes_pickban.py)
 # ---------------------------------------------------------------------
 
 def _tied_db(path: Path) -> None:
@@ -311,7 +313,7 @@ class TestBoundedCaches(unittest.TestCase):
 
 # ---------------------------------------------------------------------
 # 500 envelopes must not leak raw exception text (CLAUDE.md error rule;
-# same standard dashboard/_handler.py:252 articulates for do_POST)
+# same standard the do_POST bad_body branch in dashboard/_handler.py holds)
 # ---------------------------------------------------------------------
 
 class TestGeneric500Bodies(unittest.TestCase):
@@ -393,7 +395,7 @@ class TestGeneric500Bodies(unittest.TestCase):
 
     def test_sr_draft_apply_500(self):
         # Stub web_dashboard so the in-handler import is hermetic
-        # (pattern: tests/phase8_smoke/test_sr_draft_apply.py:40).
+        # (pattern: the web_dashboard stub in tests/phase8_smoke/test_sr_draft_apply.py).
         if "web_dashboard" not in sys.modules:
             stub = types.ModuleType("web_dashboard")
             stub._VISION_TOKEN = "test-token"
