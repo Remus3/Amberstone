@@ -342,12 +342,13 @@ function gaugesHtml(dials) {
   return `<div class="og-grid">${dials.map(dialHtml).join("")}</div>`;
 }
 
-// Signature over the rendered dials so an unchanged tick skips the DOM write.
+// Signature for the sig-dedup gate: the rendered dial markup itself
+// (S144-U-616), so an unchanged tick skips the DOM write and any painted
+// change repaints. It used to ROUND etaS and cut frac to 0.01 while the dial
+// paints a FLOORED eta (fmtEta) and the arc at 0.1 of OG_RING_C, so a tick
+// from 45.4 s to 44.6 s left kept the ring reading 0:45.
 function gaugesSig(dials) {
-  return dials
-    .map((d) => `${d.key}:${d.state}:${Math.round(d.etaS)}:${d.frac.toFixed(2)}`
-      + `:${d.alert || ""}`)
-    .join("|");
+  return gaugesHtml(dials);
 }
 
 // --- DOM render (overlay-only) -------------------------------------------------
@@ -360,6 +361,10 @@ export function renderObjectiveGauges(env) {
   if (!mount) return;
   if (!document.body || document.body.dataset.shell !== "overlay") {
     mount.hidden = true;
+    // S144-U-616: forget the painted signature, as objective_chips.js does
+    // (S144-T-1856), so a return to the overlay with an unchanged tick
+    // repaints instead of leaving the dials hidden.
+    _sig = null;
     return;
   }
   const e = env && typeof env === "object" ? env : {};
@@ -375,7 +380,7 @@ export function renderObjectiveGauges(env) {
   const sig = gaugesSig(dials);
   if (sig === _sig) return;
   _sig = sig;
-  mount.innerHTML = gaugesHtml(dials);
+  mount.innerHTML = sig;
   mount.hidden = false;
 }
 

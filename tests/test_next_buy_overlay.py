@@ -91,8 +91,12 @@ class AlertCadenceTests(unittest.TestCase):
         js = _read(GAUGE_JS)
         self.assertIn("data-og-alert=", js)
         # Without the tier in the sig, a threshold crossing on an otherwise
-        # unchanged tick would leave a stale alert in the DOM.
-        self.assertIn('`:${d.alert || ""}`', js)
+        # unchanged tick would leave a stale alert in the DOM. S144-U-616: the
+        # sig is the rendered markup itself, which carries data-og-alert.
+        start = js.index("function gaugesSig(")
+        body = js[start:js.index("\n}", start)]
+        self.assertIn("return gaugesHtml(dials);", body)
+        self.assertIn('data-og-alert="${d.alert || ""}"', js)
 
     def test_css_styles_both_tiers_without_moving_geometry(self):
         css = _read(GAUGE_CSS)

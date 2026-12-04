@@ -11,10 +11,13 @@
 import test from "node:test";
 import assert from "node:assert";
 
-import { __test } from "./objective_gauges.js";
+import {
+  __test, renderObjectiveGauges, _resetObjectiveGauges,
+} from "./objective_gauges.js";
 
 const {
   OG_SCHED, computeGauges, _alertTier, _drakeDial, fmtEta, dialHtml, gaugesSig,
+  gaugesHtml,
 } = __test;
 
 function byKey(dials, key) {
@@ -360,4 +363,90 @@ test("dialHtml emits data-og-alert; gaugesSig separates the tiers", () => {
   // The sig must change when only the tier changes, or the DOM would keep a
   // stale alert class through a threshold crossing.
   assert.notStrictEqual(gaugesSig([d("soon")]), gaugesSig([d("imminent")]));
+});
+
+// --- S144-U-616: the repaint signature is the painted dial --------------------
+// The dial paints its ETA FLOORED (fmtEta) and its ring arc at 0.1 of
+// OG_RING_C, but the signature used to ROUND the ETA and cut frac to 0.01. A
+// tick that crossed a floor second without crossing a round second (45.4 s
+// -> 44.6 s left) matched the old signature, so the dial kept reading 0:45
+// while it should read 0:44, then skipped straight to 0:43.
+
+const _FIRE_TAKE = [
+  { name: "dragon", killer_team: "ally", down_at_s: 300, dragon_type: "Fire" },
+];
+
+function fakeGaugeDom() {
+  const mount = { innerHTML: "", hidden: true };
+  globalThis.document = {
+    body: { dataset: { shell: "overlay" } },
+    getElementById: (id) => (id === "am-obj-gauges" ? mount : null),
+  };
+  return mount;
+}
+
+test("S144-U-616: premise - the two ticks paint different ETAs", () => {
+  const a = computeGauges("sr", { game_time_s: 554.6, objective_events: _FIRE_TAKE });
+  const b = computeGauges("sr", { game_time_s: 555.4, objective_events: _FIRE_TAKE });
+  assert.ok(dialHtml(byKey(a, "drake")).includes(">0:45<"));
+  assert.ok(dialHtml(byKey(b, "drake")).includes(">0:44<"));
+  assert.ok(dialHtml(byKey(a, "baron")).includes(">10:45<"));
+  assert.ok(dialHtml(byKey(b, "baron")).includes(">10:44<"));
+  // Same rounded second and alert tier on both ticks: the old key matched.
+  assert.strictEqual(Math.round(byKey(a, "drake").etaS), Math.round(byKey(b, "drake").etaS));
+  assert.strictEqual(byKey(a, "drake").alert, byKey(b, "drake").alert);
+});
+
+test("S144-U-616: gaugesSig moves whenever the painted markup moves", () => {
+  const a = computeGauges("sr", { game_time_s: 554.6, objective_events: _FIRE_TAKE });
+  const b = computeGauges("sr", { game_time_s: 555.4, objective_events: _FIRE_TAKE });
+  assert.notStrictEqual(gaugesSig(a), gaugesSig(b));
+  assert.strictEqual(gaugesSig(a), gaugesHtml(a));
+});
+
+test("S144-U-616: a tick that floors to a new second repaints the dial", () => {
+  _resetObjectiveGauges();
+  const mount = fakeGaugeDom();
+  renderObjectiveGauges({ mode: "sr", liveclient: { game_time_s: 554.6, objective_events: _FIRE_TAKE } });
+  assert.strictEqual(mount.hidden, false);
+  assert.ok(mount.innerHTML.includes(">0:45<"));
+  renderObjectiveGauges({ mode: "sr", liveclient: { game_time_s: 555.4, objective_events: _FIRE_TAKE } });
+  assert.ok(mount.innerHTML.includes(">0:44<"), "drake dial must read 0:44");
+  assert.ok(mount.innerHTML.includes(">10:44<"), "baron dial must read 10:44");
+  assert.ok(!mount.innerHTML.includes(">0:45<"));
+  delete globalThis.document;
+  _resetObjectiveGauges();
+});
+
+test("S144-U-616: an unchanged painted tick still skips the DOM write", () => {
+  _resetObjectiveGauges();
+  const mount = fakeGaugeDom();
+  const lc = { game_time_s: 554.6, objective_events: _FIRE_TAKE };
+  renderObjectiveGauges({ mode: "sr", liveclient: lc });
+  let writes = 0;
+  let html = mount.innerHTML;
+  Object.defineProperty(mount, "innerHTML", {
+    get: () => html,
+    set: (v) => { writes += 1; html = v; },
+  });
+  renderObjectiveGauges({ mode: "sr", liveclient: { ...lc } });
+  assert.strictEqual(writes, 0);
+  delete globalThis.document;
+  _resetObjectiveGauges();
+});
+
+test("S144-U-616: leaving and re-entering the overlay repaints an unchanged tick", () => {
+  _resetObjectiveGauges();
+  const mount = fakeGaugeDom();
+  const lc = { game_time_s: 554.6, objective_events: _FIRE_TAKE };
+  renderObjectiveGauges({ mode: "sr", liveclient: lc });
+  assert.strictEqual(mount.hidden, false);
+  document.body.dataset.shell = "dashboard";
+  renderObjectiveGauges({ mode: "sr", liveclient: lc });
+  assert.strictEqual(mount.hidden, true);
+  document.body.dataset.shell = "overlay";
+  renderObjectiveGauges({ mode: "sr", liveclient: lc });
+  assert.strictEqual(mount.hidden, false, "same sig must not leave the dials hidden");
+  delete globalThis.document;
+  _resetObjectiveGauges();
 });
