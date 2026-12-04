@@ -3178,9 +3178,10 @@ function _renderSpikeCurveFromCtx(ctx) {
   // (the sparkline still renders the curves).
   const nowMinute = _amLiveNowMinute(lc);
 
-  // Cache-or-fetch. fetchSpikeCurve memoizes; the next state tick will
-  // see the lookup populated.
-  const cached = getCachedSpikeCurve(allyIds, enemyIds, spkMode);
+  // Cache-or-fetch. fetchSpikeCurve memoizes; a cold fetch and a stale
+  // hit's revalidation both repaint through _amCurveReplay when the answer
+  // lands (S144-U-610 cold, S144-U-614 stale).
+  const cached = getCachedSpikeCurve(allyIds, enemyIds, spkMode, _amCurveReplay);
   if (!cached) {
     fetchSpikeCurve(allyIds, enemyIds, spkMode, _amCurveReplay);
     renderSpikeCurve(mount, null, null, null, nowMinute, {});

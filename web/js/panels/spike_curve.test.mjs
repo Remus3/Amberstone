@@ -452,3 +452,63 @@ test("S144-T-871: the client cache is bounded and junk ids / mode never throw", 
     _resetSpikeCurve();
   }
 });
+
+// S144-U-614: getCachedSpikeCurve's stale-while-revalidate fetch used to pass
+// onLand=null, so the fresh reply sat in the cache until some LATER render
+// tick asked again (a quiet stream or the ui_mock page sends none). The
+// optional 4th argument is now the revalidation's onLand.
+test("S144-U-614: a stale hit's revalidation calls the caller's onLand once the fresh reply lands", async () => {
+  _resetSpikeCurve();
+  const savedNow = Date.now;
+  let now = 2000000;
+  Date.now = () => now;
+  let body = okBody();
+  let fail = false;
+  const f = stubFetch(() => Promise.resolve(fail
+    ? { ok: false, json: () => Promise.resolve(null) }
+    : { ok: true, json: () => Promise.resolve(body) }));
+  try {
+    fetchSpikeCurve(IDS_A, IDS_E, "SR", null);
+    await settle();
+    await settle();
+    const first = getCachedSpikeCurve(IDS_A, IDS_E, "SR");
+    assert.ok(first, "premise: the first reply is cached");
+    let landed = 0;
+    const onLand = () => { landed += 1; };
+    // A fresh hit neither refetches nor calls onLand.
+    assert.strictEqual(getCachedSpikeCurve(IDS_A, IDS_E, "SR", onLand), first);
+    await settle();
+    await settle();
+    assert.strictEqual(f.calls.length, 1, "a fresh hit does not refetch");
+    assert.strictEqual(landed, 0, "a fresh hit does not call onLand");
+    // Stale: the old reply is served and the revalidation carries onLand.
+    now += __test._CURVE_TTL_MS + 1;
+    body = { ...okBody(), peaks: { ally: 31, enemy: 12 } };
+    assert.strictEqual(getCachedSpikeCurve(IDS_A, IDS_E, "SR", onLand), first,
+      "the stale reply is still served (no flash)");
+    assert.strictEqual(f.calls.length, 2, "premise: the stale hit revalidated");
+    assert.strictEqual(landed, 0, "onLand waits for the reply");
+    await settle();
+    await settle();
+    assert.strictEqual(landed, 1, "the fresh reply calls onLand");
+    const fresh = getCachedSpikeCurve(IDS_A, IDS_E, "SR", onLand);
+    assert.deepStrictEqual(fresh.peaks, { ally: 31, enemy: 12 }, "the fresh reply is cached");
+    await settle();
+    assert.strictEqual(landed, 1, "a fresh hit after the landing does not call onLand again");
+    // A failed revalidation keeps the stale reply and does not call onLand.
+    now += __test._CURVE_TTL_MS + 1;
+    fail = true;
+    assert.strictEqual(getCachedSpikeCurve(IDS_A, IDS_E, "SR", onLand), fresh);
+    assert.strictEqual(f.calls.length, 3);
+    await settle();
+    await settle();
+    assert.strictEqual(landed, 1, "a failed revalidation does not call onLand");
+    assert.strictEqual(getCachedSpikeCurve(IDS_A, IDS_E, "SR", onLand), fresh, "the stale reply survives a failure");
+    // The 3-argument form still works (no onLand, no throw).
+    assert.doesNotThrow(() => getCachedSpikeCurve(IDS_A, IDS_E, "SR"));
+  } finally {
+    f.restore();
+    Date.now = savedNow;
+    _resetSpikeCurve();
+  }
+});
