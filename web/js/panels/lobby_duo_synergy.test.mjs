@@ -234,3 +234,144 @@ test("__test exposes the role mapping", () => {
   assert.strictEqual(__test.roleForPref("JUNGLE"), "bot");
   assert.strictEqual(__test.roleForPref(undefined), "bot");
 });
+
+// --- S144-T true-audit (cycle 545): hardening pins. Each test below was RED
+// against the pre-audit module (see the cycle report for the mutation probes).
+
+function clock(start = 1000) {
+  const c = { t: start };
+  c.now = () => c.t;
+  return c;
+}
+
+test("controller: a failed fetch retries after the cooldown, never on every refresh", async () => {
+  let n = 0;
+  const calls = [];
+  const impl = (url) => {
+    calls.push(url);
+    n += 1;
+    if (n === 1) return Promise.reject(new Error("boom"));
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(FIXTURE) });
+  };
+  const c = clock();
+  const ctl = createLobbyDuoSynergy({ fetchImpl: impl, now: c.now });
+  await ctl.update(lobbyOf(2, "BOTTOM"));
+  assert.strictEqual(ctl.state().status, "error");
+  // The 2 s lobby refresh inside the cooldown never re-fires.
+  for (let i = 0; i < 5; i++) {
+    c.t += 2000;
+    assert.strictEqual(ctl.update(lobbyOf(2, "BOTTOM")), null);
+  }
+  assert.strictEqual(calls.length, 1);
+  c.t += __test.RETRY_MS;
+  const p = ctl.update(lobbyOf(2, "BOTTOM"));
+  assert.ok(p && typeof p.then === "function", "past the cooldown an errored episode retries");
+  await p;
+  assert.strictEqual(calls.length, 2);
+  assert.strictEqual(ctl.state().status, "ready");
+  // A landed episode never retries, however long the party stays.
+  c.t += 10 * __test.RETRY_MS;
+  assert.strictEqual(ctl.update(lobbyOf(2, "BOTTOM")), null);
+  assert.strictEqual(calls.length, 2);
+});
+
+test("controller: a fetch that never answers times out to the degraded state", async () => {
+  const seen = [];
+  const impl = (url, o) => {
+    seen.push(o || {});
+    return new Promise(() => {});
+  };
+  const ctl = createLobbyDuoSynergy({ fetchImpl: impl, timeoutMs: 20 });
+  // Self-bounded: without the timeout the update never settles, and a bare
+  // await would hang the whole `node --test` run instead of failing.
+  let guard = null;
+  const winner = await Promise.race([
+    ctl.update(lobbyOf(2, "BOTTOM")).then(() => "settled"),
+    new Promise((r) => { guard = setTimeout(() => r("hung"), 2000); }),
+  ]);
+  clearTimeout(guard);
+  assert.strictEqual(winner, "settled", "a request that never answers must time out");
+  assert.strictEqual(ctl.state().status, "error");
+  assert.strictEqual(seen.length, 1);
+  if (typeof AbortController === "function") {
+    assert.ok(seen[0].signal, "the request carries an abort signal");
+    assert.strictEqual(seen[0].signal.aborted, true, "the timed-out request is aborted");
+  }
+  assert.match(lobbyDuoSynergyHtml(ctl.state(), () => ""), /duo picks unavailable/);
+});
+
+test("controller: toggling ui_mock mid-episode reads the other source", async () => {
+  const f = mockFetch(FIXTURE);
+  let mock = false;
+  const ctl = createLobbyDuoSynergy({ fetchImpl: f.impl, isMock: () => mock });
+  await ctl.update(lobbyOf(2, "BOTTOM"));
+  mock = true;
+  await ctl.update(lobbyOf(2, "BOTTOM"));
+  assert.strictEqual(f.calls.length, 2);
+  assert.strictEqual(f.calls[1], "/data/ui_mock/duo_synergy.json");
+  assert.strictEqual(ctl.update(lobbyOf(2, "BOTTOM")), null);
+});
+
+test("controller: only a literal ok:true lands; a truthy stand-in degrades", async () => {
+  for (const body of [{ ok: "false", top_row: [] }, { ok: 1, top_row: [] },
+                      "ok", [FIXTURE]]) {
+    const f = mockFetch(body);
+    const ctl = createLobbyDuoSynergy({ fetchImpl: f.impl });
+    await ctl.update(lobbyOf(2, "BOTTOM"));
+    assert.strictEqual(ctl.state().status, "error", JSON.stringify(body));
+  }
+});
+
+test("lobbyDuoSynergyHtml: a throwing icon resolver still renders every name", () => {
+  let html = null;
+  assert.doesNotThrow(() => {
+    html = lobbyDuoSynergyHtml({ status: "ready", payload: FIXTURE },
+                               () => { throw new Error("index not loaded"); });
+  });
+  for (const cell of FIXTURE.top_row.concat(FIXTURE.bottom_row)) {
+    assert.ok(html.includes(cell.champ), `missing ${cell.champ}`);
+  }
+  assert.doesNotMatch(html, /index not loaded/);
+  assert.doesNotMatch(html, /<img/);
+  // A non-string icon URL is no icon, never "[object Object]" in a src.
+  const html2 = lobbyDuoSynergyHtml({ status: "ready", payload: FIXTURE }, () => ({}));
+  assert.doesNotMatch(html2, /object Object/);
+  assert.doesNotMatch(html2, /<img/);
+});
+
+test("lobbyDuoSynergyHtml: a rate outside 0..1 renders '-', never 5470.0%", () => {
+  const cell = (r) => ({ champ: "Jinx", smoothed_rate: r });
+  const render = (r) => lobbyDuoSynergyHtml(
+    { status: "ready", payload: { ok: true, top_row: [cell(r)], bottom_row: [] } },
+    () => "");
+  for (const bad of [54.7, 1.5, -0.2, NaN, Infinity, "abc", null, true]) {
+    assert.match(render(bad), /lv-duosyn-wr">-</, String(bad));
+  }
+  assert.match(render(1), /100\.0%/);
+  assert.match(render("0.5"), /50\.0%/);
+});
+
+test("lobbyDuoSynergyHtml: rows are capped at TOP_N and junk cells are dropped", () => {
+  const many = [];
+  for (let i = 0; i < 9; i++) many.push({ champ: `Champ${i}`, smoothed_rate: 0.5 });
+  const html = lobbyDuoSynergyHtml(
+    { status: "ready", payload: { ok: true, top_row: many, bottom_row: many } },
+    () => "");
+  assert.strictEqual((html.match(/lv-duosyn-cell"/g) || []).length, 2 * __test.TOP_N);
+  assert.ok(!html.includes(`Champ${__test.TOP_N}`), "a cell past TOP_N rendered");
+  // A null cell, a nameless cell and a non-string champion are not tiles.
+  const junk = [null, 7, {}, { champ: "" }, { champ: "   " }, { champ: { a: 1 } },
+                { champ: 42 }, { champ: "Lulu", smoothed_rate: 0.5 }];
+  const html2 = lobbyDuoSynergyHtml(
+    { status: "ready", payload: { ok: true, top_row: junk, bottom_row: [] } },
+    () => "");
+  assert.strictEqual((html2.match(/lv-duosyn-cell"/g) || []).length, 1);
+  assert.doesNotMatch(html2, /object Object|>42</);
+  // Rows that are not arrays (or hold only junk) read as "no picks yet".
+  for (const rows of [{ top_row: "abc", bottom_row: { length: 3 } },
+                      { top_row: [null, {}], bottom_row: [{ champ: "" }] }]) {
+    const h = lobbyDuoSynergyHtml(
+      { status: "ready", payload: Object.assign({ ok: true }, rows) }, () => "");
+    assert.match(h, /no duo picks yet/, JSON.stringify(rows));
+  }
+});
