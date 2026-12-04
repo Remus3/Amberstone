@@ -36,8 +36,10 @@ DECISIONS (recorded in the commit):
   tests/test_stop_claim_gate_func_return_s144q344.py).
 - Still missed, filed as their own row (not this root: the walk finds no
   call there): a subshell-bodied function (`g() ( $C )`: _func_calls
-  keeps `{` bodies only), a prefix assignment on the call (`C=<git> g`)
-  and a call inside `( ... )`; a call inside `$( ... )` was S144-Q-343
+  keeps `{` bodies only), a prefix assignment on the call (`C=<git> g`;
+  read since by S144-Q-357 (b):
+  tests/test_stop_claim_gate_func_call_prefix_s144q357.py) and a call
+  inside `( ... )`; a call inside `$( ... )` was S144-Q-343
   (read since: tests/test_stop_claim_gate_func_sub_defs_s144q343.py).
 
 The fix is a mode (_FUNC_CALL_BODY): True reads it, False never (the walk
@@ -128,8 +130,12 @@ OVER_COUNTS = [
 # Filed, not this root: still a miss (the walk finds no call there).
 STILL_MISSED = [
     "g() ( $C ); " + _SET + "g",
-    "g(){ $C; }; C=" + _GIT + " g",
     "g(){ $C; }; " + _SET + "(g)",
+]
+# Filed, closed since by S144-Q-357 (b)'s own mode (_FUNC_CALL_PREFIX); its
+# pins live in tests/test_stop_claim_gate_func_call_prefix_s144q357.py.
+CLOSED_BY_Q357 = [
+    "g(){ $C; }; C=" + _GIT + " g",
 ]
 
 
@@ -219,6 +225,17 @@ def test_recorded_over_counts(shape, tmp_path):
 def test_filed_misses_stay_open(shape):
     """Pinned so the filed row notices when it is closed."""
     assert gate._has_bypass(shape) is False
+
+
+@pytest.mark.parametrize("shape", CLOSED_BY_Q357)
+def test_closed_by_q357_counts_only_with_its_mode(shape):
+    """S144-Q-357 (b) counts it; with that mode off it is a miss."""
+    assert gate._has_bypass(shape) is True
+    token = gate._FUNC_CALL_PREFIX.set(False)
+    try:
+        assert gate._has_bypass(shape) is False
+    finally:
+        gate._FUNC_CALL_PREFIX.reset(token)
 
 
 def test_the_mode_off_skips_the_body_walk():

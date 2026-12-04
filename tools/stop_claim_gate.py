@@ -4334,13 +4334,25 @@ def _call_name(text):
     assignments and redirection words, quotes and backslashes removed
     (measured: `'f'` and `\\f` call f). A parenthesized statement (a
     subshell: `(f)` sets nothing here) names none. Pure."""
+    return _call_parts(text)[1]
+
+
+def _call_parts(text: str) -> "tuple[tuple, str | None]":
+    """Return TEXT's prefix assignment words and its _call_name.
+
+    S144-Q-357 (b): the raw words (quotes kept) of the prefix
+    assignments _call_name passes, in order, and the name it returns;
+    ((), None) for a parenthesized statement. Pure.
+    """
     if text.startswith("("):
-        return None
+        return (), None
     raw = _TOKEN.findall(text)
     words = _tokens(text)
+    lead = []
     i = 0
     while i < len(raw):
         if _BASH_APPEND_HEAD.match(raw[i]) and _prefix_assign(words[i]):
+            lead.append(raw[i])
             i += 1
             continue
         match = _CALL_REDIRECT.fullmatch(raw[i])
@@ -4349,9 +4361,9 @@ def _call_name(text):
             continue
         break
     if i >= len(words):
-        return None
+        return tuple(lead), None
     name = words[i].replace("\\", "")
-    return name or None
+    return tuple(lead), name or None
 
 
 def _func_calls(state, statement, *, chained: bool = False):
@@ -4414,7 +4426,9 @@ def _func_calls(state, statement, *, chained: bool = False):
             break
     _func_close_frames(state, closes)
     frames.extend([("group", _PS_BRACE_FRAME, None)] * reopen)
-    name = _call_name(text)
+    # S144-Q-357 (b): the call's prefix words, for _func_call_read.
+    lead, name = _call_parts(text)
+    state["prefix"] = lead
     return name if name in state["defs"] else None
 
 
@@ -4547,6 +4561,40 @@ _FUNC_CALL_BODY = contextvars.ContextVar("stop_claim_gate_func_call_body",
                                          default=True)
 
 
+# S144-Q-357 (b): whether the call-time body walk (_FUNC_CALL_BODY) also
+# reads the body behind the call's prefix assignments (`g(){ $C; };
+# C='git -C <rc> commit -n' g`: bash makes C visible to the body for the
+# call only; measured with Git Bash 5.2.37, nothing persists past it), and
+# so does a nested call's callee text (_func_body_text). The text without
+# them is still walked, so in _has_bypass it only adds a walk to the walk's
+# own OR and needs no OR layer (a prefix that REPLACES a counted value,
+# `C=<git>; C=true g`, stays counted: fail closed); _bypass_targets keeps
+# the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_call_prefix). True reads it; False never (the walk
+# before S144-Q-357).
+_FUNC_CALL_PREFIX = contextvars.ContextVar(
+    "stop_claim_gate_func_call_prefix", default=True)
+# S144-Q-357 (b): a bash assignment word (not a PowerShell `$NAME=` or
+# `$scope:NAME=`), its value (quoted pieces, a `$( ... )` or backtick
+# substitution, and characters that end no word), then a blank and a word
+# that is no separator or closer: a prefix assignment on a command.
+_FUNC_CALL_PREFIX_HINT = re.compile(
+    r"(?<![$\w:.-])[A-Za-z_]\w*\+?="
+    r"(?:'[^']*'|\"[^\"]*\"|\$\([^)]*\)|`[^`]*`|[^\s'\"`;&|()<>])*"
+    r"[ \t]+(?![\s;&|)}])")
+
+
+def _func_call_prefix_hint(command: str) -> bool:
+    """Return whether COMMAND may call a function behind a prefix word.
+
+    S144-Q-357 (b): only such a command (_func_call_body_hint, and a
+    _FUNC_CALL_PREFIX_HINT match) reads differently under
+    _FUNC_CALL_PREFIX. Pure.
+    """
+    return bool(_func_call_body_hint(command)
+                and _FUNC_CALL_PREFIX_HINT.search(command))
+
+
 def _func_call_body_hint(command: str) -> bool:
     """Return whether COMMAND may read a held body command at a call.
 
@@ -4558,22 +4606,29 @@ def _func_call_body_hint(command: str) -> bool:
                 and _func_head_hint(command))
 
 
-def _func_body_text(state: dict, name: str, depth: int = 0) -> str:
+def _func_body_text(state: dict, name: str, depth: int = 0, *,
+                    prefix: bool = False) -> str:
     """Return the text bash runs calling NAME, as STATE defines it.
 
     S144-Q-342: each statement of NAME's body past its heads
     (_past_heads, as _func_replay reads it), one per line; a statement
     calling a function STATE defines is replaced by that function's own
-    text, nothing past _FUNC_CALL_DEPTH. Pure.
+    text, nothing past _FUNC_CALL_DEPTH. S144-Q-357 (b): with PREFIX,
+    that text follows the call's prefix assignment words, one per line
+    (_call_parts), when it is not empty. Pure.
     """
     lines = []
     # S144-Q-344: nothing past an unconditional `return`.
     for statement in _func_statements(state, name):
         rest, _opened = _past_heads(_bare(statement))
-        called = _call_name(rest)
+        lead, called = _call_parts(rest)
         if called in state["defs"]:
             if depth + 1 < _FUNC_CALL_DEPTH:
-                lines.append(_func_body_text(state, called, depth + 1))
+                text = _func_body_text(state, called, depth + 1,
+                                       prefix=prefix)
+                if prefix and text.strip():
+                    text = "\n".join((*lead, text))
+                lines.append(text)
             continue
         lines.append(rest)
     return "\n".join(line for line in lines if line.strip())
@@ -4591,7 +4646,9 @@ def _func_call_read(state: dict, statement: str,
     S144-Q-343: ON_SUBS, when given, first gets STATE and STATEMENT, so
     the bodies of STATEMENT are read with the functions defined before it
     (_func_sub_queue, _func_sub_placed). S144-Q-344: CHAINED is handed
-    on to _func_calls.
+    on to _func_calls. S144-Q-357 (b): under _FUNC_CALL_PREFIX, ON_CALL
+    then gets the body's text behind the call's prefix assignments too
+    (_func_body_text with prefix), when it differs.
     """
     if on_subs is not None:
         # S144-Q-343: STATE still holds only the functions defined before.
@@ -4601,6 +4658,12 @@ def _func_call_read(state: dict, statement: str,
         body = _func_body_text(state, name)
         if body:
             on_call(body)
+        if _FUNC_CALL_PREFIX.get() is True:
+            text = _func_body_text(state, name, prefix=True)
+            if text:
+                text = "\n".join((*state.get("prefix", ()), text))
+            if text and text != body:
+                on_call(text)
     return name
 
 
@@ -9495,7 +9558,12 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     function head (_FUNC_PAREN False: the answer before S144-Q-354
     exactly), and only a COMMAND _func_paren_hint names that it does not
     count is walked again with it (_has_bypass_func_paren), so it only
-    adds."""
+    adds.
+
+    S144-Q-357 (b): inside every walk, under _FUNC_CALL_PREFIX, a call's
+    body is also walked behind the call's prefix assignments
+    (_func_call_read), one more walk inside the walk's own OR, so it only
+    adds and needs no layer here."""
     if depth == 0 and not seed:
         command = _comment_free(command)
         if _FUNC_PAREN.get() is True:
@@ -9506,6 +9574,19 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
                                            expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_outer(command: str) -> bool:
+    """Return the top-level _has_bypass walk of COMMAND (S144-Q-357).
+
+    COMMAND has its comments removed; the walk runs under the modes in
+    force (_FUNC_PAREN's layer included), inside the caller's memo scope.
+    """
+    if _FUNC_PAREN.get() is True:
+        return _has_bypass_func_paren(command, extra=True, expand=True,
+                                      late=True)
+    return _has_bypass_func_paren_walk(command, extra=True, expand=True,
+                                       late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -10147,6 +10228,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-352: its brace-head frames by _FUNC_PS_BRACE.
     # S144-Q-353: its assignments by _PS_MULTI_ASSIGN.
     # S144-Q-354: its head-glued assignments by _FUNC_PAREN.
+    # S144-Q-357: its call-time body walks by _FUNC_CALL_PREFIX.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
@@ -10155,7 +10237,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _FUNC_SUB_DEFS.get() is True, _FUNC_RETURN.get() is True,
            _GIT_JOINED.get() is True, _FUNC_PS_CLOSE.get() is True,
            _FUNC_PS_BRACE.get() is True, _PS_MULTI_ASSIGN.get() is True,
-           _FUNC_PAREN.get() is True,
+           _FUNC_PAREN.get() is True, _FUNC_CALL_PREFIX.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -12627,9 +12709,42 @@ def _bypass_targets(command, cwd):
     False: the answer before S144-Q-354 exactly), then, for a COMMAND
     _func_paren_hint names that the walk with the reading counts, each
     target that walk places that it does not name yet: `f(){ ( local
-    C='git -C <rc> commit -n'; $C ); }; f` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_func_paren, _comment_free(command),
+    C='git -C <rc> commit -n'; $C ); }; f` -> [<rc>].
+
+    S144-Q-357 (b): the OUTERMOST layer, around every one above: a prefix
+    assignment on a function call is not read in the body walked at the
+    call (_FUNC_CALL_PREFIX False: the answer before S144-Q-357
+    exactly), then, for a COMMAND _func_call_prefix_hint names that the
+    walk with the reading counts, each target that walk places that it
+    does not name yet: `g(){ $C; }; C='git -C <rc> commit -n' g` ->
+    [<rc>]."""
+    return _memo_scope(_bypass_targets_call_prefix, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_call_prefix(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-357 there)."""
+    if _FUNC_CALL_PREFIX.get() is not True:
+        return _bypass_targets_func_paren(command, cwd)
+    token = _FUNC_CALL_PREFIX.set(False)
+    try:
+        base = _bypass_targets_func_paren(command, cwd)
+    finally:
+        _FUNC_CALL_PREFIX.reset(token)
+    if None in base or not _func_call_prefix_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-354);
+    # _has_bypass needs no layer of its own (see _FUNC_CALL_PREFIX).
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_paren(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-354):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_paren(command: str, cwd: str) -> list:
