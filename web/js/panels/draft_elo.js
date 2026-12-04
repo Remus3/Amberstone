@@ -24,9 +24,17 @@
 import { CHAMPS, DDRAGON_FALLBACK_VERSION } from "../lib/items_index.js";
 import { registerEscapeLayer } from "../lib/escape_layers.js";
 import { releaseBody } from "../lib/helpers.js";
+import { createGuardedFetch } from "../lib/guarded_fetch.js";
 
 const _DE_CACHE = Object.create(null); // cacheKey -> response JSON
-const _DE_INFLIGHT = Object.create(null);
+// S144-U-633: the shared guarded GET (web/js/lib/guarded_fetch.js). Before,
+// a request that never answered pinned its draft in flight for the game
+// (the chip stayed on its empty shell), and a failed answer asked nobody to
+// render again: a quiet Active Match stream never re-asked, a busy one
+// re-asked on every 2 s state tick with no back-off. Now a request settles
+// as failed after 15 s, a failed draft is held off 15 s and then asks the
+// caller to render once more, at most 3 times in a row.
+const _DE_GUARD = createGuardedFetch();
 const _DE_SIG = Object.create(null);
 const _DE_TS = Object.create(null); // cacheKey -> Date.now()
 const _DE_TTL_MS = 5 * 60 * 1000; // matches backend cache TTL
@@ -44,25 +52,22 @@ export function fetchDraftElo(allyIds, enemyIds, queue, onLand) {
   const key = _cacheKey(allyIds, enemyIds, queue);
   const fresh = _DE_CACHE[key] && _DE_TS[key]
                 && (Date.now() - _DE_TS[key]) < _DE_TTL_MS;
-  if (fresh || _DE_INFLIGHT[key]) return;
-  _DE_INFLIGHT[key] = true;
+  if (fresh || _DE_GUARD.busy(key)) return;
   const qs = new URLSearchParams({
     ally:     allyIds.join(","),
     enemy:    enemyIds.join(","),
     breakdown: "1",
   });
   if (queue) qs.set("queue", String(queue));
-  fetch("/api/draft-elo?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : releaseBody(r)))
-    .then((data) => {
-      _DE_INFLIGHT[key] = false;
-      if (data && data.ok) {
-        _DE_CACHE[key] = data;
-        _DE_TS[key] = Date.now();
-        if (typeof onLand === "function") onLand();
-      }
-    })
-    .catch(() => { _DE_INFLIGHT[key] = false; });
+  const land = () => { if (typeof onLand === "function") onLand(); };
+  _DE_GUARD.get(key, "/api/draft-elo?" + qs.toString(),
+    (data) => !!data.ok,
+    (data) => {
+      _DE_CACHE[key] = data;
+      _DE_TS[key] = Date.now();
+      land();
+    },
+    land);
 }
 
 export function getCachedDraftElo(allyIds, enemyIds, queue) {
@@ -240,7 +245,7 @@ export function renderDraftElo(parentEl, payload, opts) {
 
 export function _resetDraftElo() {
   for (const k of Object.keys(_DE_CACHE)) delete _DE_CACHE[k];
-  for (const k of Object.keys(_DE_INFLIGHT)) delete _DE_INFLIGHT[k];
+  _DE_GUARD.reset();
   for (const k of Object.keys(_DE_TS)) delete _DE_TS[k];
   for (const k of Object.keys(_DE_SIG)) delete _DE_SIG[k];
 }
