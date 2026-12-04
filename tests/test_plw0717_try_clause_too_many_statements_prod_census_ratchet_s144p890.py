@@ -474,7 +474,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 697
+    assert sum(_CENSUS.values()) == 696
     assert len(_CENSUS) == 330
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
@@ -555,7 +555,7 @@ def test_every_finding_is_a_try_keyword_and_the_message_count_is_reproduced():
         several += len(node.handlers) > 1
         with_finally += bool(node.finalbody)
         with_else += bool(node.orelse)
-    assert len(seen) == 697
+    assert len(seen) == 696
     assert several == _SEVERAL_HANDLERS
     assert with_finally == _WITH_FINALLY
     assert with_else == _WITH_ELSE

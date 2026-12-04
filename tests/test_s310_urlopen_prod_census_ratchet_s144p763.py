@@ -50,7 +50,6 @@ _CENSUS = {
     "core/daemon_slayer_client.py": 1,
     "core/live_session_recorder.py": 1,
     "core/liveclient_cache.py": 1,
-    "core/minimap_blob_detect.py": 1,
     "core/moon_proxy.py": 8,
     "core/rank_tier_source.py": 1,
     "core/replay_camera.py": 2,
