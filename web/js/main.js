@@ -100,6 +100,8 @@ import { renderTftOverlay } from './lib/overlay_tft.js';
 import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
 import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibility.js';
+// S144-U-645: the ADAPTATION panel and streak-row fetches share the guarded GET.
+import { createGuardedFetch } from './lib/guarded_fetch.js';
 
   // Overlay shell flag (HZ-D1, docs/ELECTRON_OVERLAY.md sec 6+7).
   // Stamped FIRST - before the view router boots and before any state
@@ -1790,16 +1792,36 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   setInterval(applyStaleness, 500);
 
   // -- Adaptation panel (fetches /api/adaptation on state change) ------
+  //
+  // S144-U-645: both fetches run through web/js/lib/guarded_fetch.js. Both
+  // routes are proxied to the agents supervisor (:8890), so a supervisor
+  // that is down answers 502 on every ask. Before, each fetch held ONE
+  // module-wide in-flight flag, cleared only when the request answered, and
+  // the only asker is the state handler (one call per state tick):
+  //   - a request that never answered pinned the flag for the page life
+  //     ("fetching..." and "-" for good, champion changes included);
+  //   - a failed answer asked nobody again on a quiet page, and a busy page
+  //     re-asked it on every 2 s tick with no back-off;
+  //   - a champion change while a request was in flight was dropped, and the
+  //     old champion's answer painted when it landed.
+  // Now each key (champion|mode|enemies; the trending mode) is guarded on
+  // its own: a hung request fails after 15 s, a failed key is held off for
+  // 15 s and then asked again by the fetch itself (at most 3 in a row), and
+  // an answer for a key the page no longer wants is dropped (want*).
   const ADAPT = {
     lastKey: "",             // dedupe requests when the same (champ, mode) repeats
-    inflight: false,
     fetchedAt: 0,
+    wantKey: "",             // the key the page asked for last
+    wantArgs: null,          // its [champion, modeTag, enemies], for a retry
   };
   const TRENDS = {
     lastMode: "",
-    inflight: false,
     fetchedAt: 0,
+    wantMode: "",
+    wantTag: "",
   };
+  const _adaptGuard = createGuardedFetch();
+  const _trendsGuard = createGuardedFetch();
 
   function renderTrendEntry(e) {
     const sign = e.delta >= 0 ? "+" : "";
@@ -1825,22 +1847,24 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       brawl: "brawl", tft: "aram", client: "aram",
     };
     const mode = modeMap[modeTag] || "aram";
+    TRENDS.wantMode = mode;
+    TRENDS.wantTag = modeTag;
     // Only refetch when mode changes or more than 30s old.
     if (mode === TRENDS.lastMode && Date.now() - TRENDS.fetchedAt < 30000) return;
-    if (TRENDS.inflight) return;
-    TRENDS.inflight = true;
-    try {
-      const resp = await fetch(`/api/trending?mode=${mode}&n=3`).then(releaseUnlessOk);  // RM-2174
-      if (!resp.ok) { TRENDS.lastMode = mode; TRENDS.fetchedAt = Date.now(); return; }  // a 502 waits the 30s too
-      const data = await resp.json();
-      TRENDS.lastMode = mode;
-      TRENDS.fetchedAt = Date.now();
-      renderStreaks(data);
-    } catch (e) {
-      /* network err - leave prior render in place */
-    } finally {
-      TRENDS.inflight = false;
-    }
+    // S144-U-645: a failed answer leaves the prior render in place; the
+    // guard asks again after its back-off (see ADAPT above).
+    _trendsGuard.get(
+      mode,
+      `/api/trending?mode=${mode}&n=3`,
+      () => true,
+      (data) => {
+        if (mode !== TRENDS.wantMode) return;   // a left mode's late answer
+        TRENDS.lastMode = mode;
+        TRENDS.fetchedAt = Date.now();
+        renderStreaks(data);
+      },
+      () => fetchTrending(TRENDS.wantTag),
+    );
   }
 
   function formatCounterLine(c) {
@@ -1943,6 +1967,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // Trending is mode-dependent only - fire regardless of champion.
     fetchTrending(modeTag);
     if (!champion || champion === "Unknown") {
+      ADAPT.wantKey = "";       // no champion: drop any late answer
+      ADAPT.wantArgs = null;
       renderAdaptation({ present: false });
       return;
     }
@@ -1957,29 +1983,29 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       ? `&enemies=${encodeURIComponent(enemies.join(","))}`
       : "";
     const key = `${champion}|${mode}|${enemies ? enemies.join(",") : ""}`;
+    ADAPT.wantKey = key;
+    ADAPT.wantArgs = [champion, modeTag, enemies];
 
     // Skip if same key within the last 8s - no need to hammer the endpoint.
     if (key === ADAPT.lastKey && (Date.now() - ADAPT.fetchedAt) < 8000) return;
-    if (ADAPT.inflight) return;
-    ADAPT.inflight = true;
+    // S144-U-645: a key in flight or backing off is not asked again here.
+    if (_adaptGuard.busy(key)) return;
     AD.status.textContent = "fetching...";
-    try {
-      const resp = await fetch(
-        `/api/adaptation?champion=${encodeURIComponent(champion)}&mode=${mode}${enemyParam}`
-      );
-      if (!resp.ok) { releaseBody(resp);
-        AD.status.textContent = `http ${resp.status}`;
-        return;
-      }
-      const data = await resp.json();
-      ADAPT.lastKey = key;
-      ADAPT.fetchedAt = Date.now();
-      renderAdaptation(data);
-    } catch (e) {
-      AD.status.textContent = "fetch err";
-    } finally {
-      ADAPT.inflight = false;
-    }
+    _adaptGuard.get(
+      key,
+      `/api/adaptation?champion=${encodeURIComponent(champion)}&mode=${mode}${enemyParam}`,
+      () => true,
+      (data) => {
+        if (key !== ADAPT.wantKey) return;      // a left champion's late answer
+        ADAPT.lastKey = key;
+        ADAPT.fetchedAt = Date.now();
+        renderAdaptation(data);
+      },
+      () => { if (ADAPT.wantArgs) fetchAdaptation(...ADAPT.wantArgs); },
+      // A friendly degraded word, never an http code or a fetch error
+      // (CLAUDE.md error handling).
+      () => { if (key === ADAPT.wantKey) AD.status.textContent = "unavailable"; },
+    );
   }
 
   function maybeRefreshAdaptation(payload) {
