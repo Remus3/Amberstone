@@ -3077,6 +3077,60 @@ def _ps_runs_command(token: str) -> bool:
             and _PS_NUMBER.fullmatch(token) is None)
 
 
+# S144-Q-365: the body of a PowerShell pipeline that outputs one literal
+# string: one quoted string holding no `$`, backtick or quote character
+# (group 1 single-quoted, group 2 double-quoted), blanks around it.
+_PS_LITERAL_BODY = re.compile(
+    r"""[ \t]*(?:'([^'"$`]*)'|"([^'"$`]*)")[ \t]*""")
+
+
+def _ps_literal_value(text: str) -> "str | None":
+    """Return the string the PowerShell value TEXT outputs, or None.
+
+    S144-Q-365: TEXT is the raw value of an assignment (quotes in place,
+    no `$NAME=` head, blanks around it removed). It is read when it is ONE
+    subexpression `$(...)` or `@(...)`, one parenthesized pipeline
+    `(...)`, or one double-quoted `"$(...)"`, whose body is one quoted
+    string (_PS_LITERAL_BODY): PowerShell 5.1 passes what its quoted twin
+    (`'-n'`) passes, measured. A list, two statements, a nested pipeline,
+    a glued word, an expandable or escaped body is None (unknown). The
+    body is one quoted string with blanks around it, so the `)` that ends
+    TEXT is the one that closes its opener (no _ps_subexpression_end
+    walk). Pure.
+    """
+    inner = text
+    if text.startswith('"$(') and text.endswith('"'):
+        inner = text[1:-1]
+    lead = next((lead for lead in ("$(", "@(", "(")
+                 if inner.startswith(lead)), None)
+    if lead is None or not inner.endswith(")"):
+        return None
+    match = _PS_LITERAL_BODY.fullmatch(inner[len(lead):-1])
+    if match is None:
+        return None
+    return match.group(1) if match.group(1) is not None else match.group(2)
+
+
+def _ps_literal_rest(statement: str, end: int, token: str) -> "str | None":
+    """Return the literal string a PowerShell assignment value outputs.
+
+    S144-Q-365: TOKEN is the value part of the _TOKEN word of STATEMENT
+    that ends at END (`$F=$('-n')`, `$F = $( '-n' )`, `$F=('-n')`); the
+    value is the raw text from TOKEN to the end of STATEMENT, read by
+    _ps_literal_value, or None. An empty TOKEN (a glued `$F= ...`) is
+    S144-Q-316's to read: None. The walk hands _assigned a _bare
+    statement, whose trailing `)` closers are stripped (`$F=$('-n'`), so
+    the one that closes the value is put back; a value with no `)` in the
+    source is a parse error there (nothing runs), read the same: an
+    over-count, fail closed. Pure.
+    """
+    if not token:
+        return None
+    rest = statement[end - len(token):].strip()
+    literal = _ps_literal_value(rest)
+    return literal if literal is not None else _ps_literal_value(rest + ")")
+
+
 def _ps_sub_value(statement: str, words: list, value: str,
                   where: tuple) -> str:
     """Return VALUE with its subexpressions held unknown under _SUB_VALUE.
@@ -3088,15 +3142,23 @@ def _ps_sub_value(statement: str, words: list, value: str,
     unknown (_ps_substituted_value), or unchanged with the mode off, with
     none, or as an _UNSET of more than one value word. S144-Q-364: a value
     word that runs a command (_ps_runs_command) comes back _UNSET whole.
+    S144-Q-365: a value whose whole raw text, from that word to the end of
+    STATEMENT, is one literal pipeline (_ps_literal_value) comes back as
+    the string it outputs, as its quoted twin reads.
     """
-    if _SUB_VALUE.get() is not True or value == _UNSET:
+    if _SUB_VALUE.get() is not True:
         return value
-    raw = _TOKEN.findall(statement)
-    raw = raw[len(raw) - len(words):]
+    spans = list(_TOKEN.finditer(statement))
+    spans = spans[len(spans) - len(words):]
     index, glued = where
-    if index >= len(raw):
+    if index >= len(spans):
         return value
-    token = raw[index].partition("=")[2] if glued else raw[index]
+    token = spans[index].group(0)
+    if glued:
+        token = token.partition("=")[2]
+    literal = _ps_literal_rest(statement, spans[index].end(), token)
+    if literal is not None or value == _UNSET:
+        return value if literal is None else literal
     if _ps_runs_command(token):
         # S144-Q-364: a command's output is unknown, as a subexpression's.
         return _UNSET

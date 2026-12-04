@@ -1,4 +1,4 @@
-"""S144-Q-364: a PowerShell variable assigned a bareword (a command) holds
+r"""S144-Q-364: a PowerShell variable assigned a bareword (a command) holds
 an unknown value, so `$R=true; bash $R -c 'git -C <rc> commit -n'` counts
 at RC.
 
@@ -13,7 +13,8 @@ holds a `$(...)` / `@(...)` value unknown; it left a bareword alone.
 Measured with Windows PowerShell 5.1 (powershell.exe, Git Bash's bash
 and true on PATH, an `echo RAN` twin of each shape, sent with
 -EncodedCommand): bash runs the script for `$R=true` (every operator
-spelling), a command that is not found (`nosuch`, `.\nosuch`, `null`,
+spelling), a command that is not found (`nosuch`, `.
+osuch`, `null`,
 `x.y`, `_x`, `/x`, `.x`, `%`, `!x`, `a=b`, `=x` after `$R=`), a bareword
 holding a backtick (`` t`rue ``, `` `true ``), quotes (`x'y'`) or a
 reference (`x$null`, `x$(true)`), a digit-led word that is no 5.1 number
@@ -61,10 +62,12 @@ DECISIONS (recorded in the commit):
   inside the walk with the reading (then re-measure these answers).
 - Unknown is read as EMPTY where S144-Q-320 reads _UNSET, so a command
   that prints a word over-counts (`$R=hostname`), and so do `(5)`,
-  `('x')`, the parse errors and operators above (`if`, `-not`, `--x`,
-  `-`, `+x`, `!5`, `true,true`), and, under pwsh only, `0b1`, `5u`,
-  `5n`. Fail closed. Reverses if: the gate learns a command's output or
-  which PowerShell runs a command.
+  the parse errors and operators above (`if`, `-not`, `--x`, `-`, `+x`,
+  `!5`, `true,true`), and, under pwsh only, `0b1`, `5u`, `5n`. Fail
+  closed. Reverses if: the gate learns a command's output or which
+  PowerShell runs a command. (`('x')` over-counted here too until
+  S144-Q-365 read a literal pipeline as its quoted twin:
+  tests/test_stop_claim_gate_ps_literal_sub_value_s144q365.py.)
 - A quoted reference (`bash "$R" -c ...`, measured RAN with 5.1) counts
   through S144-Q-363's reading of an empty PowerShell-owned argument, as
   its `$R=$(true)` twin already did; pwsh 7.6 passes an empty string
@@ -135,6 +138,8 @@ NOW_AT_RC = [
     "$R=true; git $R -C ../rc commit -n",
 ]
 NO_BYPASS = [
+    # S144-Q-365: a literal pipeline outputs its string (`x`).
+    f"$R=('x'); bash $R -c {_GIT}",
     # A PowerShell 5.1 number literal is a value, not a command.
     f"$R=5; bash $R -c {_GIT}",
     f"$R=0x1; bash $R -c {_GIT}",
@@ -197,7 +202,6 @@ UNCHANGED = [
 OVER_COUNTS = [
     f"$R=hostname; bash $R -c {_GIT}",
     f"$R=(5); bash $R -c {_GIT}",
-    f"$R=('x'); bash $R -c {_GIT}",
     f"$R=if; bash $R -c {_GIT}",
     f"$R=true,true; bash $R -c {_GIT}",
     f"$R=!5; bash $R -c {_GIT}",
