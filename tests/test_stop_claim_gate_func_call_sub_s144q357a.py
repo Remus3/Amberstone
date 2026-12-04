@@ -31,9 +31,10 @@ DECISIONS (recorded in the commit):
   of definition and keeps only the last.
 - A body's `local` is not read at the call (S144-Q-358's root), so `g() (
   local C=true; $C ); C=<git>; g` over-counts, fail closed.
-- Still missed, filed as their own rows: a call inside a substitution
-  (`x=$(g)`: S144-Q-343 hands the substitution walk the `{` bodies only)
-  and a call inside `( ... )` (S144-Q-357 (c)).
+- Still missed, filed as its own row: a call inside a substitution
+  (`x=$(g)`: S144-Q-343 hands the substitution walk the `{` bodies only).
+  A call inside `( ... )` (S144-Q-357 (c)) is read since
+  (tests/test_stop_claim_gate_func_call_paren_s144q357c.py).
 
 The fix is a mode (_FUNC_CALL_SUB): True reads it, False never (the walk
 before this row). A subshell head now opens its own frame in _past_heads,
@@ -137,6 +138,10 @@ OVER_COUNTS = [
 # Filed, not this part: still a miss.
 STILL_MISSED = [
     "g() ( $C ); " + _SET + "x=$(g)",
+]
+# Filed, closed since by S144-Q-357 (c)'s own mode (_FUNC_PAREN_CALL); its
+# pins live in tests/test_stop_claim_gate_func_call_paren_s144q357c.py.
+CLOSED_BY_Q357C = [
     "g() ( $C ); " + _SET + "(g)",
 ]
 
@@ -373,3 +378,14 @@ def test_an_unhinted_command_skips_the_second_walk(monkeypatch):
     calls.clear()
     gate._bypass_targets("g() ( $C ); " + _SET + "g", "/tmp/caller")
     assert calls == [False, True]
+
+
+@pytest.mark.parametrize("shape", CLOSED_BY_Q357C)
+def test_closed_by_q357c_counts_only_with_its_mode(shape):
+    """S144-Q-357 (c) counts it; with that mode off it is a miss."""
+    assert gate._has_bypass(shape) is True
+    token = gate._FUNC_PAREN_CALL.set(False)
+    try:
+        assert gate._has_bypass(shape) is False
+    finally:
+        gate._FUNC_PAREN_CALL.reset(token)

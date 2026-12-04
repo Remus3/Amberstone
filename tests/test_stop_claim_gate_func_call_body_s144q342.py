@@ -40,8 +40,10 @@ DECISIONS (recorded in the commit):
   tests/test_stop_claim_gate_func_call_sub_s144q357a.py), a prefix
   assignment on the call (`C=<git> g`; read since by S144-Q-357 (b):
   tests/test_stop_claim_gate_func_call_prefix_s144q357.py) and a call
-  inside `( ... )`; a call inside `$( ... )` was S144-Q-343
-  (read since: tests/test_stop_claim_gate_func_sub_defs_s144q343.py).
+  inside `( ... )` (read since by S144-Q-357 (c):
+  tests/test_stop_claim_gate_func_call_paren_s144q357c.py); a call
+  inside `$( ... )` was S144-Q-343 (read since:
+  tests/test_stop_claim_gate_func_sub_defs_s144q343.py).
 
 The fix is a mode (_FUNC_CALL_BODY): True reads it, False never (the walk
 before this row). In _has_bypass it only adds a walk to the walk's own
@@ -128,10 +130,6 @@ OVER_COUNTS = [
     "g(){ local C=true; $C; }; " + _SET + "g",
     "g(){ $C; }; " + _SET + "unset -f g; g",
 ]
-# Filed, not this root: still a miss (the walk finds no call there).
-STILL_MISSED = [
-    "g(){ $C; }; " + _SET + "(g)",
-]
 # Filed, closed since by S144-Q-357 (b)'s own mode (_FUNC_CALL_PREFIX); its
 # pins live in tests/test_stop_claim_gate_func_call_prefix_s144q357.py.
 CLOSED_BY_Q357 = [
@@ -141,6 +139,11 @@ CLOSED_BY_Q357 = [
 # pins live in tests/test_stop_claim_gate_func_call_sub_s144q357a.py.
 CLOSED_BY_Q357A = [
     "g() ( $C ); " + _SET + "g",
+]
+# Filed, closed since by S144-Q-357 (c)'s own mode (_FUNC_PAREN_CALL); its
+# pins live in tests/test_stop_claim_gate_func_call_paren_s144q357c.py.
+CLOSED_BY_Q357C = [
+    "g(){ $C; }; " + _SET + "(g)",
 ]
 
 
@@ -224,12 +227,6 @@ def test_recorded_over_counts(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
     assert gate._has_bypass(shape) is True
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
-
-
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_filed_misses_stay_open(shape):
-    """Pinned so the filed row notices when it is closed."""
-    assert gate._has_bypass(shape) is False
 
 
 @pytest.mark.parametrize("shape", CLOSED_BY_Q357)
@@ -345,3 +342,14 @@ def test_the_layer_appends_past_the_old_answer(tmp_path):
                                        0)) == ["rc"]
     finally:
         gate._FUNC_CALL_BODY.reset(token)
+
+
+@pytest.mark.parametrize("shape", CLOSED_BY_Q357C)
+def test_closed_by_q357c_counts_only_with_its_mode(shape):
+    """S144-Q-357 (c) counts it; with that mode off it is a miss."""
+    assert gate._has_bypass(shape) is True
+    token = gate._FUNC_PAREN_CALL.set(False)
+    try:
+        assert gate._has_bypass(shape) is False
+    finally:
+        gate._FUNC_PAREN_CALL.reset(token)

@@ -4303,8 +4303,11 @@ def _func_call_state():
     bodies defined so far, by name."""
     # S144-Q-357 (a): "subdefs" holds the subshell bodies (_SUB_FUNC
     # frames) apart, by name, and "subcall" the one the last statement
-    # calls.
-    return {"frames": [], "defs": {}, "subdefs": {}, "subcall": None}
+    # calls. S144-Q-357 (c): "parencall" the call it makes inside `( ...
+    # )` (_func_paren_record), and "parens" the parens left open
+    # (_paren_track).
+    return {"frames": [], "defs": {}, "subdefs": {}, "subcall": None,
+            "parencall": None, "parens": []}
 
 
 def _past_heads(text):
@@ -4431,8 +4434,10 @@ def _func_calls(state, statement, *, chained: bool = False):
     trailing `}`s of STATEMENT close frames too (_func_trailing_closes),
     once it is kept without them in the innermost open body."""
     frames = state["frames"]
-    # S144-Q-357 (a): set below only for a statement that calls one.
+    # S144-Q-357 (a): set below only for a statement that calls one
+    # (S144-Q-357 (c): and "parencall").
     state["subcall"] = None
+    state["parencall"] = None
     pending = None
     if frames and frames[-1][0] == "head":
         pending = frames.pop()[1]
@@ -4491,6 +4496,9 @@ def _func_calls(state, statement, *, chained: bool = False):
     # name is returned for it: a call replays none, S144-Q-330).
     state["subcall"] = (name if name in state.get("subdefs", {})
                         else None)
+    # S144-Q-357 (c): a call inside `( ... )`, for _func_call_read (no
+    # name is returned for it: a subshell keeps no assignment).
+    _func_paren_record(state, text, name)
     return name if name in state["defs"] else None
 
 
@@ -4717,6 +4725,191 @@ def _func_call_body_hint(command: str) -> bool:
                 and _func_head_hint(command))
 
 
+# S144-Q-357 (c): whether the call machinery (_func_calls) also names a
+# call made inside a `( ... )` subshell (`g(){ $C; }; C='git -C <rc>
+# commit -n'; (g)`: measured with Git Bash 5.2.37, bash runs the held
+# command), so its body text is walked with the values at the call, as
+# S144-Q-342 walks a plain call's (_func_call_read). A statement opening
+# with `(` (not `((`, an arithmetic command) is read past its leading
+# parens, and one ending a subshell (an unmatched `)`) up to that `)`
+# (_paren_call_text). The call is recorded as "parencall" and no name is
+# returned for it, so nothing is replayed (a subshell keeps no
+# assignment, S144-Q-330). In _has_bypass it only adds a walk to the
+# walk's own OR, so it needs no OR layer; _bypass_targets keeps the
+# answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_paren_call). True reads it; False never (the walk
+# before S144-Q-357 (c)).
+_FUNC_PAREN_CALL = contextvars.ContextVar("stop_claim_gate_func_paren_call",
+                                          default=True)
+# S144-Q-357 (c): a `(` that opens a subshell on a word (not `$(`, `<(`,
+# `>(`, `=(` or `@(`, not a `NAME()` head's `( )`, not on a `$` value).
+_FUNC_PAREN_CALL_HINT = re.compile(
+    r"(?<![$<>=@])\((?![ \t]*\))[ \t(]*[\w'\"\\]")
+
+
+def _func_paren_call_hint(command: str) -> bool:
+    """Return whether COMMAND may call a function inside `( ... )`.
+
+    S144-Q-357 (c): only such a command (_func_call_body_hint, and a
+    _FUNC_PAREN_CALL_HINT match) reads differently under
+    _FUNC_PAREN_CALL. Pure.
+    """
+    return bool(_func_call_body_hint(command)
+                and _FUNC_PAREN_CALL_HINT.search(command))
+
+
+def _paren_marks(text: str) -> list:
+    """Return the (index, char) of each `(` / `)` TEXT holds unquoted.
+
+    S144-Q-357 (c): a paren inside '...' or "..." or after a backslash is
+    not one. Pure.
+    """
+    marks = []
+    quote = None
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if quote is not None:
+            if char == quote:
+                quote = None
+            elif char == "\\" and quote == '"':
+                i += 1
+        elif char == "\\":
+            i += 1
+        elif char in "'\"":
+            quote = char
+        elif char in "()":
+            marks.append((i, char))
+        i += 1
+    return marks
+
+
+def _paren_close_at(text: str) -> "int | None":
+    """Return the index of TEXT's first unmatched `)`, or None.
+
+    S144-Q-357 (c): as _paren_marks counts them. Pure.
+    """
+    depth = 0
+    for index, char in _paren_marks(text):
+        depth += 1 if char == "(" else -1
+        if depth < 0:
+            return index
+    return None
+
+
+def _paren_lead_strip(text: str) -> "tuple[str, int]":
+    """Return TEXT past its leading subshell parens, and their count.
+
+    S144-Q-357 (c): each leading `(` and the blanks after it, stopping at
+    `((` (an arithmetic command, measured: `((g))` calls nothing). Pure.
+    """
+    count = 0
+    while text.startswith("(") and not text.startswith("(("):
+        text = text[1:].lstrip()
+        count += 1
+    return text, count
+
+
+def _paren_call_text(text: str, *, closes: bool = True) -> "str | None":
+    """Return the subshell text TEXT (a statement past its heads) runs.
+
+    S144-Q-357 (c): for TEXT opening with a subshell `(`
+    (_paren_lead_strip), TEXT past its leading parens, up to its first
+    unmatched `)`; with CLOSES, for other TEXT holding an unmatched `)`
+    (it closes a subshell), TEXT up to it; None otherwise. Pure.
+    """
+    inner, count = _paren_lead_strip(text)
+    if not count and not closes:
+        return None
+    cut = _paren_close_at(inner)
+    if cut is None:
+        return inner if count else None
+    return inner[:cut]
+
+
+def _paren_track(state: dict, text: str) -> bool:
+    """Return whether TEXT's first unmatched `)` closes a subshell.
+
+    S144-Q-357 (c): STATE's "parens" holds the parens the statements read
+    so far left open, True for a subshell `(` that opens a statement
+    (_paren_lead_strip), False for any other (`$(`, `<(`, `=(`, a head's
+    `()`, `$((`); TEXT's parens update it. True when the first `)` TEXT
+    leaves unmatched closes a subshell an earlier statement opened, so
+    ` g)` in `(true; g)` reads as a call and ` g)` in `x=$(true; g)` (a
+    substitution, S144-Q-343's) does not.
+    """
+    stack = state.setdefault("parens", [])
+    body, count = _paren_lead_strip(text)
+    stack.extend([True] * count)
+    depth = 0
+    closes = False
+    for _index, char in _paren_marks(body):
+        if char == "(":
+            stack.append(False)
+            depth += 1
+            continue
+        popped = stack.pop() if stack else False
+        depth -= 1
+        if depth == -1 and not count:
+            closes = popped
+    return closes
+
+
+# S144-Q-357 (c): the heads _paren_heads_past drops in front of a `(`: the
+# bash keyword heads (_KEYWORD_ASSIGN_HEADS) and `time` (measured with
+# Git Bash 5.2.37: `time (g)` runs g).
+_PAREN_CALL_HEADS = _KEYWORD_ASSIGN_HEADS | {"time"}
+
+
+def _paren_heads_past(text: str) -> str:
+    """Return TEXT past the keyword heads in front of a `(`.
+
+    S144-Q-357 (c): TEXT's leading _PAREN_CALL_HEADS words are dropped
+    when a word opening with `(` follows them (`! (g)`, `then ! (g)`,
+    `time (g)`): _past_heads reads that `(g)` as a case arm's pattern and
+    keeps the heads. TEXT itself otherwise. Pure.
+    """
+    rest = text
+    parts = rest.split(None, 1)
+    while len(parts) == 2 and parts[0] in _PAREN_CALL_HEADS:
+        rest = parts[1]
+        parts = rest.split(None, 1)
+    return rest if rest is not text and rest.startswith("(") else text
+
+
+def _func_paren_record(state: dict, text: str, name: "str | None") -> None:
+    """Record in STATE the function TEXT calls inside `( ... )`.
+
+    S144-Q-357 (c), as _FUNC_PAREN_CALL says: TEXT's parens are tracked
+    (_paren_track); "parencall" is (name, sub) for a call to a function
+    STATE defines (SUB: only a subshell body, under _FUNC_CALL_SUB), made
+    in a statement a subshell `(` opens or one whose unmatched `)` closes
+    a subshell, and "prefix" its call's prefix words, when the old reading
+    names no call (NAME, _call_parts' answer, is defined by neither
+    kind). Nothing is recorded otherwise.
+    """
+    if _FUNC_PAREN_CALL.get() is not True:
+        return
+    text = _paren_heads_past(text)
+    closes = _paren_track(state, text)
+    if name in state["defs"] or state.get("subcall") is not None:
+        return
+    inner = _paren_call_text(text, closes=closes)
+    if inner is None:
+        return
+    rest, _opened = _past_heads(inner.strip())
+    lead, called = _call_parts(rest)
+    subdefs = (state.get("subdefs", {})
+               if _FUNC_CALL_SUB.get() is True else {})
+    if called in state["defs"]:
+        state["parencall"] = (called, False)
+    elif called in subdefs:
+        state["parencall"] = (called, True)
+    else:
+        return
+    state["prefix"] = lead
+
+
 def _func_body_text(state: dict, name: str, depth: int = 0, *,
                     prefix: bool = False, sub: bool = False) -> str:
     """Return the text bash runs calling NAME, as STATE defines it.
@@ -4764,7 +4957,8 @@ def _func_call_read(state: dict, statement: str,
     (_func_sub_queue, _func_sub_placed). S144-Q-344: CHAINED is handed
     on to _func_calls. S144-Q-357 (b): under _FUNC_CALL_PREFIX, ON_CALL
     then gets the body's text behind the call's prefix assignments too
-    (_func_body_text with prefix), when it differs.
+    (_func_body_text with prefix), when it differs. S144-Q-357 (c): so do
+    the texts of a call inside `( ... )` ("parencall").
     """
     if on_subs is not None:
         # S144-Q-343: STATE still holds only the functions defined before.
@@ -4777,6 +4971,10 @@ def _func_call_read(state: dict, statement: str,
     if (sub is not None and _FUNC_CALL_BODY.get() is True
             and _FUNC_CALL_SUB.get() is True):
         _func_call_texts(state, sub, on_call, sub=True)
+    # S144-Q-357 (c): a call inside `( ... )` (no name: no replay).
+    paren = state.get("parencall")
+    if paren is not None and _FUNC_CALL_BODY.get() is True:
+        _func_call_texts(state, paren[0], on_call, sub=paren[1])
     return name
 
 
@@ -9703,7 +9901,12 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     SEED the walk is first run without the subshell-body call reading
     (_FUNC_CALL_SUB False: the answer before S144-Q-357 (a) exactly), and
     only a COMMAND _func_call_sub_hint names that it does not count is
-    walked again with it (_has_bypass_call_sub), so it only adds."""
+    walked again with it (_has_bypass_call_sub), so it only adds.
+
+    S144-Q-357 (c): inside every walk, under _FUNC_PAREN_CALL, the body of
+    a function called inside `( ... )` is also walked (_func_call_read),
+    one more walk inside the walk's own OR, so it only adds and needs no
+    layer here."""
     if depth == 0 and not seed:
         command = _comment_free(command)
         if _FUNC_CALL_SUB.get() is True:
@@ -10404,7 +10607,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-353: its assignments by _PS_MULTI_ASSIGN.
     # S144-Q-354: its head-glued assignments by _FUNC_PAREN.
     # S144-Q-357: its call-time body walks by _FUNC_CALL_PREFIX, and
-    # (part (a)) its function frames by _FUNC_CALL_SUB.
+    # (part (a)) its function frames by _FUNC_CALL_SUB, and (part (c))
+    # its call-time body walks by _FUNC_PAREN_CALL.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
@@ -10414,7 +10618,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _GIT_JOINED.get() is True, _FUNC_PS_CLOSE.get() is True,
            _FUNC_PS_BRACE.get() is True, _PS_MULTI_ASSIGN.get() is True,
            _FUNC_PAREN.get() is True, _FUNC_CALL_PREFIX.get() is True,
-           _FUNC_CALL_SUB.get() is True,
+           _FUNC_CALL_SUB.get() is True, _FUNC_PAREN_CALL.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -12901,9 +13105,41 @@ def _bypass_targets(command, cwd):
     False: the answer before S144-Q-357 (a) exactly), then, for a COMMAND
     _func_call_sub_hint names that the walk with the reading counts, each
     target that walk places that it does not name yet: `g() ( $C );
-    C='git -C <rc> commit -n'; g` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_call_sub, _comment_free(command),
+    C='git -C <rc> commit -n'; g` -> [<rc>].
+
+    S144-Q-357 (c): the OUTERMOST layer, around every one above: a call
+    inside `( ... )` is not read (_FUNC_PAREN_CALL False: the answer
+    before S144-Q-357 (c) exactly), then, for a COMMAND
+    _func_paren_call_hint names that the walk with the reading counts,
+    each target that walk places that it does not name yet: `g(){ $C; };
+    C='git -C <rc> commit -n'; (g)` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_paren_call, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_paren_call(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-357 (c))."""
+    if _FUNC_PAREN_CALL.get() is not True:
+        return _bypass_targets_call_sub(command, cwd)
+    token = _FUNC_PAREN_CALL.set(False)
+    try:
+        base = _bypass_targets_call_sub(command, cwd)
+    finally:
+        _FUNC_PAREN_CALL.reset(token)
+    if None in base or not _func_paren_call_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-357 (b));
+    # _has_bypass needs no layer of its own (see _FUNC_PAREN_CALL).
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_sub(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-357
+        # (a)): _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_call_sub(command: str, cwd: str) -> list:
