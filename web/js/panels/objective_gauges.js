@@ -304,15 +304,18 @@ function computeGauges(mode, lc) {
 // Baron first spawn; a larger value only comes from a junk take time.
 const OG_MAX_ETA_S = 5999;
 
-// M:SS, floored, never negative (objective_chips.js fmtEta idiom). A
-// non-numeric eta or one past OG_MAX_ETA_S is the approved "-" sentinel,
-// never "NaN:NaN" or exponent text like "1.6666666666666667e+298:00"
-// (S144-T-877).
+// M:SS, never negative. A pending ETA rounds UP to the whole second, the
+// objective_chips.js rule (S144-T-1856): a dial still counting never reads
+// 0:00, it reads what the chip beside it reads, and it shows 0:10 or less
+// exactly when the "imminent" alert is on (S144-U-619; flooring read a
+// second below the chip on every non-whole tick). A non-numeric eta or one
+// past OG_MAX_ETA_S is the approved "-" sentinel, never "NaN:NaN" or
+// exponent text like "1.6666666666666667e+298:00" (S144-T-877).
 function fmtEta(etaS) {
   if (typeof etaS !== "number" || Number.isNaN(etaS) || etaS > OG_MAX_ETA_S) {
     return "-";
   }
-  const s = Math.max(0, Math.floor(etaS));
+  const s = Math.max(0, Math.ceil(etaS));
   const m = Math.floor(s / 60);
   const ss = String(s % 60).padStart(2, "0");
   return `${m}:${ss}`;
@@ -345,8 +348,9 @@ function gaugesHtml(dials) {
 // Signature for the sig-dedup gate: the rendered dial markup itself
 // (S144-U-616), so an unchanged tick skips the DOM write and any painted
 // change repaints. It used to ROUND etaS and cut frac to 0.01 while the dial
-// paints a FLOORED eta (fmtEta) and the arc at 0.1 of OG_RING_C, so a tick
-// from 45.4 s to 44.6 s left kept the ring reading 0:45.
+// painted a FLOORED eta (fmtEta, rounded up since S144-U-619) and the arc at
+// 0.1 of OG_RING_C, so a tick from 45.4 s to 44.6 s left kept the ring
+// reading 0:45.
 function gaugesSig(dials) {
   return gaugesHtml(dials);
 }

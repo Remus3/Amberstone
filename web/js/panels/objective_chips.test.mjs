@@ -79,10 +79,11 @@ test("objectiveEtas: unknown objective names + non-numeric times are ignored", (
   assert.deepStrictEqual(out.map((c) => c.name), ["baron"]);
 });
 
-test("fmtEta: M:SS with zero-padded seconds, floored, never negative", () => {
+test("fmtEta: M:SS with zero-padded seconds, rounded up, never negative", () => {
   assert.strictEqual(fmtEta(0), "0:00");
   assert.strictEqual(fmtEta(65), "1:05");
-  assert.strictEqual(fmtEta(125.9), "2:05");
+  assert.strictEqual(fmtEta(125.9), "2:06");
+  assert.strictEqual(fmtEta(0.4), "0:01"); // S144-U-619: never 0:00 while down
   assert.strictEqual(fmtEta(-10), "0:00");
 });
 

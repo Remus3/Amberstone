@@ -14,6 +14,10 @@ THE FIX. gaugesSig is the rendered dial markup itself, so any painted change
 repaints and an unchanged tick still skips (precedent: draft_score.js
 S144-U-425, ds_combo.js).
 
+S144-U-619 later made fmtEta round a pending ETA UP (the objective_chips.js
+rule), so the same two ticks now paint 0:46 -> 0:45 (Baron 10:46 -> 10:45);
+the old rounded signature matched those ticks just the same (45 and 45).
+
 Headless: the overlay route (?overlay=1, body[data-shell=overlay]) over an
 empty envelope, so main.js leaves the dials hidden; the test then calls the
 page's own renderObjectiveGauges (the module main.js imported) with two
@@ -65,17 +69,17 @@ def test_gauges_repaint_on_a_floor_second(mock_server, pw_browser):
     ctx, page, errors = _open(pw_browser, mock_server)
     try:
         a = page.evaluate(_RENDER, [554.6, _FIRE_TAKE])
-        assert a == {"hidden": False, "drake": "0:45", "baron": "10:45",
+        assert a == {"hidden": False, "drake": "0:46", "baron": "10:46",
                      "elder": "-"}, a
         b = page.evaluate(_RENDER, [555.4, _FIRE_TAKE])
-        assert b["drake"] == "0:44", b
-        assert b["baron"] == "10:44", b
+        assert b["drake"] == "0:45", b
+        assert b["baron"] == "10:45", b
         assert b["hidden"] is False, b
         # CONTROL: a tick that also crosses a rounded second repaints on
         # every version, proving the test reached the page's module.
         c = page.evaluate(_RENDER, [556.6, _FIRE_TAKE])
-        assert c["drake"] == "0:43", c
-        assert c["baron"] == "10:43", c
+        assert c["drake"] == "0:44", c
+        assert c["baron"] == "10:44", c
         assert not errors, errors
     finally:
         ctx.close()

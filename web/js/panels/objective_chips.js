@@ -147,9 +147,12 @@ function objectiveEtas(objectiveEvents, gameTimeS) {
   return out;
 }
 
-// M:SS, floored, never negative.
+// M:SS, never negative. A pending ETA rounds UP to the whole second (the
+// one rule for the overlay objective surfaces, S144-U-619; objective_gauges.js
+// fmtEta does the same). _chip already hands it whole seconds, so this only
+// keeps a direct caller from reading 0:00 while an objective is still down.
 function fmtEta(etaS) {
-  const s = Math.max(0, Math.floor(Number(etaS) || 0));
+  const s = Math.max(0, Math.ceil(Number(etaS) || 0));
   const m = Math.floor(s / 60);
   const ss = String(s % 60).padStart(2, "0");
   return `${m}:${ss}`;
