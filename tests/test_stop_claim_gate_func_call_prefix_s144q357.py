@@ -30,8 +30,9 @@ DECISIONS (recorded in the commit):
   without the prefix is dropped once the prefix one is trusted.
 - A body's `local` is still not read at the call (S144-Q-358), so `g(){
   local C=true; $C; }; C=<git> g` over-counts, fail closed.
-- (a) a subshell-bodied function and (c) a call inside `( ... )` stay
-  open (S144-Q-357's other parts), pinned in STILL_MISSED.
+- (c) a call inside `( ... )` stays open (S144-Q-357's other part),
+  pinned in STILL_MISSED; (a) a subshell-bodied function is read since
+  (tests/test_stop_claim_gate_func_call_sub_s144q357a.py).
 
 In _bypass_targets the OUTERMOST layer keeps the answer without the
 reading as its prefix and appends only the targets it does not name yet.
@@ -97,9 +98,9 @@ OVER_COUNTS = [
     # The body's `local` is not read at the call (S144-Q-358).
     "g(){ local C=true; $C; }; C=" + _GIT + " g",
 ]
-# S144-Q-357 (a) and (c): the walk finds no call there.
+# S144-Q-357 (c): the walk finds no call there ((a), `g() ( $C ); C=<git>;
+# g`, is read since by its own mode: _FUNC_CALL_SUB).
 STILL_MISSED = [
-    "g() ( $C ); C=" + _GIT + "; g",
     "g(){ $C; }; C=" + _GIT + "; (g)",
 ]
 
@@ -175,7 +176,7 @@ def test_recorded_over_counts(shape, tmp_path):
 
 @pytest.mark.parametrize("shape", STILL_MISSED)
 def test_filed_misses_stay_open(shape):
-    """Pinned so S144-Q-357 (a) / (c) notice when they are closed."""
+    """Pinned so S144-Q-357 (c) notices when it is closed."""
     assert gate._has_bypass(shape) is False
 
 

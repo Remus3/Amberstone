@@ -180,12 +180,16 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the subshell-body reading off: the walk before
     this row (the gate's memo lives for one top-level call, so the mode
-    reaches the whole walk)."""
-    token = gate._FUNC_SUBSHELL.set(False)
+    reaches the whole walk). S144-Q-357 (a)'s later call reading
+    (_FUNC_CALL_SUB) is off too: it walks a called subshell body's text,
+    so it counts `f() ( C=<git>; $C ); f` on its own, and the walk before
+    this row had neither."""
+    tokens = (gate._FUNC_SUBSHELL.set(False), gate._FUNC_CALL_SUB.set(False))
     try:
         return func(*args, **kwargs)
     finally:
-        gate._FUNC_SUBSHELL.reset(token)
+        gate._FUNC_CALL_SUB.reset(tokens[1])
+        gate._FUNC_SUBSHELL.reset(tokens[0])
 
 
 @pytest.mark.parametrize("shape", NOW_AT_RC)

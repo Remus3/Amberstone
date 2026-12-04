@@ -4161,9 +4161,42 @@ def _func_close_frames(state: dict, closes: int) -> None:
     # statement-leading `}` defines it (_func_calls).
     frames = state["frames"]
     for _ in range(min(closes, len(frames))):
-        kind, name, body = frames.pop()
-        if kind == "func":
-            state["defs"][name] = tuple(body)
+        _func_define(state, *frames.pop())
+
+
+def _func_define(state: dict, kind: str, name: str, body: object) -> None:
+    """Define in STATE the function a closed frame holds, if any.
+
+    A `{` body ("func") under NAME in "defs", replacing an earlier one
+    and dropping a subshell one; S144-Q-357 (a): a subshell body
+    (_SUB_FUNC) under NAME in "subdefs" (an earlier `{` body is kept:
+    fail closed). Any other frame defines nothing.
+    """
+    if kind == "func":
+        state["defs"][name] = tuple(body)
+        state.setdefault("subdefs", {}).pop(name, None)
+    elif kind == _SUB_FUNC:
+        state.setdefault("subdefs", {})[name] = tuple(body)
+
+
+def _func_sub_closes(state: dict, text: str) -> None:
+    """Close and open STATE's frames by TEXT's parentheses.
+
+    S144-Q-357 (a), as _sub_parens does for _func_frames: only while a
+    subshell body (_SUB_FUNC) is open, each `)` TEXT (a statement past
+    its heads) leaves unmatched (_paren_balance) closes the innermost
+    frame when that is a subshell body (defined: _func_define) or a plain
+    `(` one, and each `(` it leaves open opens a plain one.
+    """
+    frames = state["frames"]
+    if all(kind != _SUB_FUNC for kind, _name, _body in frames):
+        return
+    opens, closes = _paren_balance(text)
+    while closes and frames and (frames[-1][0] == _SUB_FUNC
+                                 or frames[-1][1] == _SUB_PAREN_FRAME):
+        _func_define(state, *frames.pop())
+        closes -= 1
+    frames.extend([("group", _SUB_PAREN_FRAME, None)] * opens)
 
 
 # S144-Q-352: whether a PowerShell function head behind a brace head is
@@ -4268,7 +4301,10 @@ def _func_call_state():
     frames (("func", name, statements), ("group", None, None), or
     ("head", name, None) for a lone head awaiting its `{`) and the
     bodies defined so far, by name."""
-    return {"frames": [], "defs": {}}
+    # S144-Q-357 (a): "subdefs" holds the subshell bodies (_SUB_FUNC
+    # frames) apart, by name, and "subcall" the one the last statement
+    # calls.
+    return {"frames": [], "defs": {}, "subdefs": {}, "subcall": None}
 
 
 def _past_heads(text):
@@ -4281,6 +4317,13 @@ def _past_heads(text):
         match = _FUNC_OPEN.match(text)
         if match is not None and match.group(2) not in _FUNC_RESERVED:
             opened.append(("func", match.group(1) or match.group(2)))
+            text = text[match.end():]
+            continue
+        # S144-Q-357 (a): a subshell body's head, as _FUNC_CALL_SUB says.
+        match = (_FUNC_SUB_OPEN.match(text)
+                 if _FUNC_CALL_SUB.get() is True else None)
+        if match is not None and match.group(2) not in _FUNC_RESERVED:
+            opened.append((_SUB_FUNC, match.group(1) or match.group(2)))
             text = text[match.end():]
             continue
         # S144-Q-351: a PowerShell head, as _FUNC_PS_CLOSE says.
@@ -4379,11 +4422,17 @@ def _func_calls(state, statement, *, chained: bool = False):
     before) and keyword heads open frames in any order; a lone head waits
     for its `{`. The statement is kept, whole, in the innermost open
     function body (_bare at replay), so a body's own nested definition
-    stays out of the body that defines it. Only `{` bodies: a subshell
-    body (`f() ( ... )`) is none. S144-Q-351: under _FUNC_PS_CLOSE the
+    stays out of the body that defines it. Only `{` bodies are "defs":
+    S144-Q-357 (a): under _FUNC_CALL_SUB a subshell body (`f() ( ... )`,
+    or a `(` after a lone head) opens a _SUB_FUNC frame, closed by the
+    `)` its statements leave unmatched (_func_sub_closes) and defined in
+    "subdefs"; a call to it is recorded as "subcall", and no name is
+    returned for it. S144-Q-351: under _FUNC_PS_CLOSE the
     trailing `}`s of STATEMENT close frames too (_func_trailing_closes),
     once it is kept without them in the innermost open body."""
     frames = state["frames"]
+    # S144-Q-357 (a): set below only for a statement that calls one.
+    state["subcall"] = None
     pending = None
     if frames and frames[-1][0] == "head":
         pending = frames.pop()[1]
@@ -4395,17 +4444,23 @@ def _func_calls(state, statement, *, chained: bool = False):
     close = _BODY_CLOSE.match(text)
     if close is not None:
         if frames:
-            kind, name, body = frames.pop()
-            if kind == "func":
-                state["defs"][name] = tuple(body)
+            _func_define(state, *frames.pop())
         text = text[close.end():].strip()
+    # S144-Q-357 (a): a subshell body's `(` after a lone head.
+    sub = (_SUB_OPEN.match(text)
+           if pending is not None and _FUNC_CALL_SUB.get() is True
+           else None)
+    if sub is not None:
+        frames.append((_SUB_FUNC, pending, []))
+        text, pending = text[sub.end():], None
     text, opened = _past_heads(text)
     for opened_kind, opened_name in opened:
         kind, name = opened_kind, opened_name
         if kind == "group" and name is None and pending is not None:
             kind, name = "func", pending
         pending = None
-        frames.append((kind, name, [] if kind == "func" else None))
+        frames.append((kind, name, [] if kind in _FUNC_BODY_KINDS
+                       else None))
     lone = _FUNC_LONE.fullmatch(text) if text else None
     if lone is not None and lone.group(2) not in _FUNC_RESERVED:
         frames.append(("head", lone.group(1) or lone.group(2), None))
@@ -4419,16 +4474,23 @@ def _func_calls(state, statement, *, chained: bool = False):
     closes, reopen = _ps_brace_frames(frames, text, closes)
     text = cut
     for kind, _name, body in reversed(frames):
-        if kind == "func":
+        if kind in _FUNC_BODY_KINDS:
             body.append(statement)
             body.extend(_func_return_mark(frames, body, text,
                                           chained=chained))
             break
     _func_close_frames(state, closes)
     frames.extend([("group", _PS_BRACE_FRAME, None)] * reopen)
+    # S144-Q-357 (a): a no-op with no subshell body open (always while
+    # _FUNC_CALL_SUB is not True: none opens).
+    _func_sub_closes(state, text)
     # S144-Q-357 (b): the call's prefix words, for _func_call_read.
     lead, name = _call_parts(text)
     state["prefix"] = lead
+    # S144-Q-357 (a): a subshell body it calls, for _func_call_read (no
+    # name is returned for it: a call replays none, S144-Q-330).
+    state["subcall"] = (name if name in state.get("subdefs", {})
+                        else None)
     return name if name in state["defs"] else None
 
 
@@ -4488,13 +4550,14 @@ _FUNC_COMPOUND_WORDS = frozenset({
 _FUNC_FLAT_WORD = re.compile(r"[^\s;&|()<>]+")
 
 
-def _func_statements(state: dict, name: str) -> tuple:
+def _func_statements(state: dict, name: str, *, sub: bool = False) -> tuple:
     """Return the body STATE defines for NAME, up to its return.
 
     S144-Q-344: the statements before _FUNC_RETURN_MARK (all of them when
-    the body holds none). Pure.
+    the body holds none). S144-Q-357 (a): with SUB, the subshell body
+    ("subdefs"). Pure.
     """
-    body = state["defs"].get(name, ())
+    body = state.get("subdefs" if sub else "defs", {}).get(name, ())
     return (body[:body.index(_FUNC_RETURN_MARK)]
             if _FUNC_RETURN_MARK in body else body)
 
@@ -4513,15 +4576,16 @@ def _func_chained(raw: str, begin: int, stop: int) -> bool:
                 and not tail.startswith(("||", "&&"))))
 
 
-def _func_flat(statement: str) -> bool:
+def _func_flat(statement: str, *, opens: int = 0) -> bool:
     """Return whether STATEMENT keeps a later `return` unconditional.
 
     S144-Q-344: no compound keyword, `!` or `time` word, balanced
     parentheses and backticks, and no here-document, read with quotes
-    masked. Pure.
+    masked. S144-Q-357 (a): OPENS more `(` than `)` (a subshell body's
+    opener). Pure.
     """
     masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), statement)
-    return (masked.count("(") == masked.count(")")
+    return (masked.count("(") == masked.count(")") + opens
             and masked.count("`") % 2 == 0 and "<<" not in masked
             and _FUNC_COMPOUND_WORDS.isdisjoint(
                 _FUNC_FLAT_WORD.findall(masked)))
@@ -4537,10 +4601,13 @@ def _func_return_mark(frames: list, body: list, text: str, *,
     function itself (no `{` group), and every statement of BODY flat
     (_func_flat). Pure.
     """
+    # S144-Q-357 (a): a subshell body's first entry holds its opening `(`.
+    opener = frames[-1][0] == _SUB_FUNC
     if (_FUNC_RETURN.get() is not True or chained
-            or frames[-1][0] != "func"
+            or frames[-1][0] not in _FUNC_BODY_KINDS
             or not _FUNC_RETURN_WORD.fullmatch(text)
-            or not all(_func_flat(entry) for entry in body)):
+            or not all(_func_flat(entry, opens=int(opener and not i))
+                       for i, entry in enumerate(body))):
         return ()
     return (_FUNC_RETURN_MARK,)
 
@@ -4584,6 +4651,50 @@ _FUNC_CALL_PREFIX_HINT = re.compile(
     r"[ \t]+(?![\s;&|)}])")
 
 
+# S144-Q-357 (a): whether the call machinery (_func_calls) also defines a
+# bash function whose body is a `( ... )` subshell (`g() ( $C ); C='git
+# -C <rc> commit -n'; g`: measured with Git Bash 5.2.37, bash runs the
+# held command for every head spelling, a lone head then `(`, nested
+# parens and groups in the body, a `{` caller and callee, and a prefix on
+# the call), so its call walks the body's text with the values at the
+# call, as S144-Q-342 walks a `{` body's (_func_call_read). The body is
+# held apart ("subdefs" of _func_call_state) and never replayed: a
+# subshell keeps nothing it assigns (S144-Q-330, S144-Q-340). A subshell
+# head opens its own frame (_past_heads), so a statement of a nested
+# subshell function moves out of the `{` body that holds it, and that
+# body's replay can lose a value it held before; so a top-level
+# _has_bypass of a command _func_call_sub_hint names is the walk without
+# the reading OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix (the OUTERMOST layer of both readers). True
+# reads it; False never (the walk before S144-Q-357 (a)).
+_FUNC_CALL_SUB = contextvars.ContextVar("stop_claim_gate_func_call_sub",
+                                        default=True)
+# S144-Q-357 (a): the frame kind of a subshell body in _func_calls, the
+# kinds whose frame holds a function body, and the name a plain `(`
+# frame inside a subshell body carries (no function name can spell it).
+_SUB_FUNC = "sfunc"
+_FUNC_BODY_KINDS = frozenset({"func", _SUB_FUNC})
+_SUB_PAREN_FRAME = "\x00subparen\x00"
+# S144-Q-357 (a): a subshell body's `(` behind a `NAME()` head, or a
+# `function NAME` head with or without its `( )` (not an arithmetic
+# `((`, not the `( )` of the head itself).
+_FUNC_CALL_SUB_HINT = re.compile(
+    r"\([ \t]*\)\s*\((?!\()"
+    r"|(?<![\w-])function[ \t]+[^\s()]+[ \t]*(?:\([ \t]*\)\s*)?"
+    r"\((?![ \t]*\))(?!\()")
+
+
+def _func_call_sub_hint(command: str) -> bool:
+    """Return whether COMMAND may call a subshell-bodied function.
+
+    S144-Q-357 (a): only such a command (_func_call_body_hint, and a
+    _FUNC_CALL_SUB_HINT match) reads differently under _FUNC_CALL_SUB.
+    Pure.
+    """
+    return bool(_func_call_body_hint(command)
+                and _FUNC_CALL_SUB_HINT.search(command))
+
+
 def _func_call_prefix_hint(command: str) -> bool:
     """Return whether COMMAND may call a function behind a prefix word.
 
@@ -4607,7 +4718,7 @@ def _func_call_body_hint(command: str) -> bool:
 
 
 def _func_body_text(state: dict, name: str, depth: int = 0, *,
-                    prefix: bool = False) -> str:
+                    prefix: bool = False, sub: bool = False) -> str:
     """Return the text bash runs calling NAME, as STATE defines it.
 
     S144-Q-342: each statement of NAME's body past its heads
@@ -4615,17 +4726,22 @@ def _func_body_text(state: dict, name: str, depth: int = 0, *,
     calling a function STATE defines is replaced by that function's own
     text, nothing past _FUNC_CALL_DEPTH. S144-Q-357 (b): with PREFIX,
     that text follows the call's prefix assignment words, one per line
-    (_call_parts), when it is not empty. Pure.
+    (_call_parts), when it is not empty. S144-Q-357 (a): with SUB, NAME's
+    subshell body; and, under _FUNC_CALL_SUB, a call to a name only a
+    subshell body defines is replaced by that body's text too. Pure.
     """
     lines = []
+    subdefs = (state.get("subdefs", {})
+               if _FUNC_CALL_SUB.get() is True else {})
     # S144-Q-344: nothing past an unconditional `return`.
-    for statement in _func_statements(state, name):
+    for statement in _func_statements(state, name, sub=sub):
         rest, _opened = _past_heads(_bare(statement))
         lead, called = _call_parts(rest)
-        if called in state["defs"]:
+        called_sub = called not in state["defs"] and called in subdefs
+        if called in state["defs"] or called_sub:
             if depth + 1 < _FUNC_CALL_DEPTH:
                 text = _func_body_text(state, called, depth + 1,
-                                       prefix=prefix)
+                                       prefix=prefix, sub=called_sub)
                 if prefix and text.strip():
                     text = "\n".join((*lead, text))
                 lines.append(text)
@@ -4655,16 +4771,33 @@ def _func_call_read(state: dict, statement: str,
         on_subs(state, statement)
     name = _func_calls(state, statement, chained=chained)
     if name is not None and _FUNC_CALL_BODY.get() is True:
-        body = _func_body_text(state, name)
-        if body:
-            on_call(body)
-        if _FUNC_CALL_PREFIX.get() is True:
-            text = _func_body_text(state, name, prefix=True)
-            if text:
-                text = "\n".join((*state.get("prefix", ()), text))
-            if text and text != body:
-                on_call(text)
+        _func_call_texts(state, name, on_call, sub=False)
+    # S144-Q-357 (a): a subshell body it calls (no name: no replay).
+    sub = state.get("subcall")
+    if (sub is not None and _FUNC_CALL_BODY.get() is True
+            and _FUNC_CALL_SUB.get() is True):
+        _func_call_texts(state, sub, on_call, sub=True)
     return name
+
+
+def _func_call_texts(state: dict, name: str, on_call: functools.partial,
+                     *, sub: bool) -> None:
+    """Hand ON_CALL the texts bash runs calling NAME (_func_call_read).
+
+    S144-Q-342: NAME's body text (_func_body_text; SUB: its subshell
+    body, S144-Q-357 (a)), when not empty; S144-Q-357 (b): under
+    _FUNC_CALL_PREFIX, then that text behind the call's prefix
+    assignments, when it differs.
+    """
+    body = _func_body_text(state, name, sub=sub)
+    if body:
+        on_call(body)
+    if _FUNC_CALL_PREFIX.get() is True:
+        text = _func_body_text(state, name, prefix=True, sub=sub)
+        if text:
+            text = "\n".join((*state.get("prefix", ()), text))
+        if text and text != body:
+            on_call(text)
 
 
 def _func_body_seed(split: list, variables: dict, body: str, *,
@@ -4773,7 +4906,8 @@ def _func_sub_defining(state: dict, statement: str) -> bool:
     if any(kind != "group" for kind, _name, _body in state["frames"]):
         return True
     _rest, opened = _past_heads(_bare(statement))
-    return any(kind == "func" for kind, _name in opened)
+    # S144-Q-357 (a): a subshell body's head too.
+    return any(kind in _FUNC_BODY_KINDS for kind, _name in opened)
 
 
 def _func_sub_bodies(state: "dict | None", statement: str) -> list:
@@ -9563,25 +9697,66 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     S144-Q-357 (b): inside every walk, under _FUNC_CALL_PREFIX, a call's
     body is also walked behind the call's prefix assignments
     (_func_call_read), one more walk inside the walk's own OR, so it only
-    adds and needs no layer here."""
+    adds and needs no layer here.
+
+    S144-Q-357 (a): around that, the OUTERMOST layer: at DEPTH 0 with no
+    SEED the walk is first run without the subshell-body call reading
+    (_FUNC_CALL_SUB False: the answer before S144-Q-357 (a) exactly), and
+    only a COMMAND _func_call_sub_hint names that it does not count is
+    walked again with it (_has_bypass_call_sub), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_PAREN.get() is True:
+        if _FUNC_CALL_SUB.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_func_paren, extra=extra, expand=expand,
+                _has_bypass_call_sub, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_func_paren_walk(command, extra=extra,
-                                           expand=expand, late=late)
+        return _has_bypass_call_sub_walk(command, extra=extra,
+                                         expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_call_sub(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the subshell-body call reading, or with it."""
+    # S144-Q-357 (a): the top-level walk with _FUNC_CALL_SUB False (the
+    # answer before S144-Q-357 (a) exactly) OR, for a COMMAND
+    # _func_call_sub_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_SUB.set(False)
+    try:
+        found = _has_bypass_call_sub_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _FUNC_CALL_SUB.reset(token)
+    if found or not _func_call_sub_hint(command):
+        return found
+    return _has_bypass_call_sub_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_call_sub_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_SUB mode in force."""
+    # S144-Q-357 (a): COMMAND has its comments removed; S144-Q-354 is the
+    # layer inside it.
+    if _FUNC_PAREN.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_paren, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_func_paren_walk(command, extra=extra,
+                                       expand=expand, late=late)
 
 
 def _has_bypass_outer(command: str) -> bool:
     """Return the top-level _has_bypass walk of COMMAND (S144-Q-357).
 
     COMMAND has its comments removed; the walk runs under the modes in
-    force (_FUNC_PAREN's layer included), inside the caller's memo scope.
+    force (_FUNC_PAREN's layer included, and S144-Q-357 (a):
+    _FUNC_CALL_SUB's), inside the caller's memo scope.
     """
+    if _FUNC_CALL_SUB.get() is True:
+        return _has_bypass_call_sub(command, extra=True, expand=True,
+                                    late=True)
     if _FUNC_PAREN.get() is True:
         return _has_bypass_func_paren(command, extra=True, expand=True,
                                       late=True)
@@ -10228,7 +10403,8 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-352: its brace-head frames by _FUNC_PS_BRACE.
     # S144-Q-353: its assignments by _PS_MULTI_ASSIGN.
     # S144-Q-354: its head-glued assignments by _FUNC_PAREN.
-    # S144-Q-357: its call-time body walks by _FUNC_CALL_PREFIX.
+    # S144-Q-357: its call-time body walks by _FUNC_CALL_PREFIX, and
+    # (part (a)) its function frames by _FUNC_CALL_SUB.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
@@ -10238,6 +10414,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _GIT_JOINED.get() is True, _FUNC_PS_CLOSE.get() is True,
            _FUNC_PS_BRACE.get() is True, _PS_MULTI_ASSIGN.get() is True,
            _FUNC_PAREN.get() is True, _FUNC_CALL_PREFIX.get() is True,
+           _FUNC_CALL_SUB.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -12717,9 +12894,40 @@ def _bypass_targets(command, cwd):
     exactly), then, for a COMMAND _func_call_prefix_hint names that the
     walk with the reading counts, each target that walk places that it
     does not name yet: `g(){ $C; }; C='git -C <rc> commit -n' g` ->
-    [<rc>]."""
-    return _memo_scope(_bypass_targets_call_prefix, _comment_free(command),
+    [<rc>].
+
+    S144-Q-357 (a): the OUTERMOST layer, around every one above: a
+    subshell-bodied function is not defined for its call (_FUNC_CALL_SUB
+    False: the answer before S144-Q-357 (a) exactly), then, for a COMMAND
+    _func_call_sub_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `g() ( $C );
+    C='git -C <rc> commit -n'; g` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_call_sub, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_call_sub(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-357 (a))."""
+    if _FUNC_CALL_SUB.get() is not True:
+        return _bypass_targets_call_prefix(command, cwd)
+    token = _FUNC_CALL_SUB.set(False)
+    try:
+        base = _bypass_targets_call_prefix(command, cwd)
+    finally:
+        _FUNC_CALL_SUB.reset(token)
+    if None in base or not _func_call_sub_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-357 (b)).
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_prefix(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-357
+        # (b)): _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_call_prefix(command: str, cwd: str) -> list:
