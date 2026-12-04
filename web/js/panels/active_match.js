@@ -3544,14 +3544,20 @@ function _dsIcon(r, ownedSet, planState, opts) {
         img.dataset.cdnRetry = "1";
         img.src = `https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${id}.png`;
       } else {
+        // S144-U-604: the cell lays its tile's monogram out round the
+        // band and the count (.bm-fb-cell, build_module.css).
+        wrap.classList.add("bm-fb-cell");
         img.replaceWith(_dsIconFallback(name, id, delta, unit));
       }
     };
     wrap.appendChild(img);
   } else {
+    wrap.classList.add("bm-fb-cell");
     wrap.appendChild(_dsIconFallback(name, id, delta, unit));
   }
   if (badge) {
+    // S144-U-604: a banded fallback cell moves the band to the top row.
+    wrap.classList.add("bm-banded");
     // S144-U-602: the state band is the class .bm-state (build_module.css):
     // --fs-xs, centred on the icon, ink by data-bm-state. It was an inline
     // 9px band half on the icon and half on the +Ndps line.
@@ -3747,14 +3753,42 @@ function _counterChip(h) {
   return chip;
 }
 
+// S144-U-604: the monogram a fallback tile shows at --fs-xs - the initials
+// of up to three words, skipping a joining word after the first ("Lord
+// Dominik's Regards" LDR, "Blade of The Ruined King" BRK), or the first three
+// letters of a one-word name ("Bloodthirster" Blo). An 8-character slice of
+// the name (the old 9px label) is wider than the 44px tile at 16px.
+const _FB_JOINERS = new Set(["of", "the", "a", "an", "and"]);
+function _fbMonogram(name) {
+  const words = String(name || "").split(/[\s-]+/)
+    .map((w) => w.replace(/[^A-Za-z0-9]/g, ""))
+    .filter((w, i) => w && (i === 0 || !_FB_JOINERS.has(w.toLowerCase())));
+  if (!words.length) return "?";
+  if (words.length === 1) {
+    const w = words[0];
+    return w.charAt(0).toUpperCase() + w.slice(1, 3).toLowerCase();
+  }
+  return words.slice(0, 3).map((w) => w.charAt(0).toUpperCase()).join("");
+}
+
 // S144-U-594: the tile names the scorer's unit, the one the icon it replaces
 // titles (an "ability" pick reads +Nadps either way); a caller with no
 // scorer (the defensive row, delta 0) keeps "dps".
+// S144-U-604: the tile is the class .bm-fb (build_module.css) and shows the
+// monogram (.bm-fb-name) at --fs-xs in --text; it painted the first 8
+// characters at an inline 9px in --text-faint. The full name is the tile's
+// accessible name (role img), so a cell whose band and count fill both rows
+// (the monogram is hidden there) still names its item.
 function _dsIconFallback(name, id, delta, unit) {
   const tile = document.createElement("div");
-  tile.style.cssText = "width:44px;height:44px;border-radius:6px;border:1px solid var(--border, #303040);background:var(--surface-2, #1d1d28);display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--text-faint);text-align:center;line-height:1.1;padding:2px;box-sizing:border-box;";
+  tile.className = "bm-fb";
+  tile.setAttribute("role", "img");
+  tile.setAttribute("aria-label", String(name));
   tile.title = `${name} (+${(delta || 0).toFixed(0)}${unit || "dps"})`;
-  tile.textContent = String(name).slice(0, 8);
+  const mono = document.createElement("span");
+  mono.className = "bm-fb-name";
+  mono.textContent = _fbMonogram(name);
+  tile.appendChild(mono);
   return tile;
 }
 
@@ -3763,6 +3797,8 @@ function _dsIconFallback(name, id, delta, unit) {
 // (web/js/panels/active_match_dscluster.test.mjs). Not part of the page API.
 export const __test = {
   _defIcon,
+  _dsIconFallback,
+  _fbMonogram,
   _champNumericKey,
   _amLiveChampKey,
   _amLiveChampSlug,

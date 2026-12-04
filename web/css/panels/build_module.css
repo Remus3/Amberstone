@@ -303,6 +303,57 @@
   pointer-events: none;
 }
 
+/* S144-U-604: the fallback tile a Daemon Slayer pick draws when it has no
+   item id or both icon paths 404 (active_match.js _dsIconFallback). It
+   painted the first 8 characters of the name at an inline 9px in
+   --text-faint, under --fs-xs with no documented exception; at 16px an
+   8-character slice is wider than the 44px tile. It now shows a monogram
+   (initials, or the first three letters of a one-word name) at --fs-xs in
+   --text, in the row the cell leaves free: centred alone, the bottom row
+   under a state band (the band moves to the top row, as on a counted cell),
+   the top row over a recipe count. A cell with both has no free row, so the
+   monogram is hidden there; the tile's accessible name (role img) and title
+   carry the full name. The 18px line keeps the bottom-row monogram (y 25-43)
+   clear of the band's 24px top row. */
+.bm-fb {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+  border-radius: 6px;
+  border: 1px solid var(--border, #303040);
+  background: var(--surface-2);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.bm-fb-name {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--text, #e8e8ef);
+  white-space: nowrap;
+}
+
+.bm-fb-cell.bm-banded .bm-state {
+  top: 0;
+}
+
+.bm-fb-cell.bm-banded .bm-fb {
+  align-items: flex-end;
+}
+
+.bm-fb-cell.bm-has-pip .bm-fb {
+  align-items: flex-start;
+  padding-top: 2px;
+}
+
+.bm-fb-cell.bm-banded.bm-has-pip .bm-fb-name {
+  visibility: hidden;
+}
+
 /* R102 - COUNTER row: situational counter-build hints (active_match.js
    _counterChip, fed by /api/build-plan counter_hints). A horizontal strip of
    compact chips, each naming a counter criterion (resist / antiheal / pen /
