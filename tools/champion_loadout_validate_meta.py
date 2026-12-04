@@ -19,12 +19,29 @@ Invariants enforced (one per ``build_path``):
   ``core.build_order._BOOTSLESS_CHAMPS``):
     * NO boots in any mode
 
-Drift action: leftmost ``BOOTS`` token moved to ``items[1]`` by index swap; for
-bootsless drift, every boots token is removed.
+Drift action: every boots token after the leftmost is removed, then the
+leftmost is moved to ``items[1]`` by index swap; for Arena and bootsless drift,
+every boots token is removed. A fix is applied to the build path at the index
+it was found at, and only while that path still holds the items it was scanned
+with (two paths sharing a ``key``, or a path with none, are each fixed in
+place).
+
+Operator-action drift is reported and never written: ``NO_BOOTS`` (a boots
+token cannot be invented), ``BOOTS_ONLY`` (a path holding nothing but boots
+has no ``items[1]`` to move it to) and ``MALFORMED`` (a champion, variant,
+build path or items node of the wrong JSON type). A run with no auto-fixable
+drift writes neither the backup nor the file.
 
 Atomic write: ``core.polled_json.atomic_write_bytes`` (per-writer scratch,
 fsync, bounded WinError 5 retry; the running app reads this file); backup at
-``data/champion_loadouts.json.bak-slice-a-<UTC-stamp>`` BEFORE edit.
+``data/champion_loadouts.json.bak-slice-a-<UTC-stamp>`` BEFORE edit, holding the
+file's own bytes and never replacing an earlier backup (a same-second run gets
+a ``-<n>`` suffix).
+
+Exit codes: 0 conformant, fixed, dry run, or operator-action drift only;
+2 (``EXIT_RESIDUAL``) auto-fixable drift survived the write; 3
+(``EXIT_BAD_INPUT``) the file is missing, unreadable, not UTF-8 JSON, or not an
+object holding a ``champions`` object (one line on stderr, nothing written).
 
 Re-running on already-conformant data is a no-op (return code 0, "0 fixes").
 """
@@ -79,6 +96,19 @@ _MODE_VARIANT_KEYS: tuple[str, ...] = (
     "arena-collapsed",
 )
 
+# Drift the tool reports but never writes (see the module docstring).
+_OPERATOR_ACTION_KINDS: frozenset[str] = frozenset(
+    {"NO_BOOTS", "BOOTS_ONLY", "MALFORMED"},
+)
+
+EXIT_RESIDUAL = 2
+EXIT_BAD_INPUT = 3
+
+
+# The loadouts file is not a readable JSON object with a champions object.
+class _BadInputError(Exception):
+    ...
+
 
 def _norm(name: str) -> str:
     """Strip to lowercase alphanumeric. Mirrors
@@ -90,105 +120,166 @@ def _norm(name: str) -> str:
 _BOOTS_NORM: frozenset[str] = frozenset(_norm(n) for n in _BOOTS_DISPLAY_NAMES)
 
 
+# ``(kind, items_after)`` for one build path, or None when it conforms.
+def _proposed_fix(
+        items: list, *, mode: str, bootsless: bool) -> tuple[str, list] | None:
+    boots = [i for i, it in enumerate(items) if _norm(it) in _BOOTS_NORM]
+    if mode == "arena-collapsed" or bootsless:
+        kind = "BOOTSLESS_HAS_BOOTS"
+        if mode == "arena-collapsed":
+            kind = "ARENA_HAS_BOOTS"
+        fix = kind, [it for i, it in enumerate(items) if i not in boots]
+        return fix if boots else None
+    # SR / ARAM non-bootsless: exactly one boots token, at items[1].
+    if not boots:
+        return "NO_BOOTS", list(items)  # cannot auto-add
+    first = boots[0]
+    # Keep only the leftmost boots; its index is unchanged by the drop.
+    kept = [it for i, it in enumerate(items) if i == first or i not in boots]
+    if len(kept) == 1:
+        return "BOOTS_ONLY", list(items)  # no items[1] to move it to
+    kind = "MULTIPLE_BOOTS" if len(boots) > 1 else None
+    if first != 1:
+        kept[1], kept[first] = kept[first], kept[1]
+        kind = f"BOOTS_AT_INDEX_{first}"
+    return None if kind is None else (kind, kept)
+
+
+# ``node`` if it is a ``kind``, ``kind()`` if it is falsy, else None.
+def _shaped(node: object, kind: type) -> object:
+    if isinstance(node, kind):
+        return node
+    return None if node else kind()
+
+
+# The operator-action record for a node of the wrong JSON type.
+def _malformed(cname: str, mode: str, index: int | None, key: object) -> dict:
+    return {
+        "champion": cname, "mode": mode, "path_index": index,
+        "path_key": key, "kind": "MALFORMED", "boots_positions": [],
+        "items_before": None, "items_after": None,
+    }
+
+
 def _scan_drift(loadouts: dict) -> list[dict]:
     """Walk every champion x mode_variant x build_path. Return list of drift
-    records with shape ``{champion, mode, path_key, kind, boots_positions,
-    items_before, items_after}``. ``items_after`` is the proposed fix.
+    records with shape ``{champion, mode, path_index, path_key, kind,
+    boots_positions, items_before, items_after}``. ``items_after`` is the
+    proposed fix; ``path_index`` is the path's index in ``build_paths``.
 
     Drift kinds:
       ``BOOTS_AT_INDEX_N``  - boots present but NOT at items[1] (only for
                               SR/ARAM non-bootsless paths)
       ``NO_BOOTS``          - SR/ARAM non-bootsless path missing boots
       ``MULTIPLE_BOOTS``    - more than one boots token in the same path
+      ``BOOTS_ONLY``        - SR/ARAM path holding nothing but boots
       ``BOOTSLESS_HAS_BOOTS`` - Yuumi/Cassiopeia path carrying boots
       ``ARENA_HAS_BOOTS``   - Arena path carrying boots (Cherry has no shop)
+      ``MALFORMED``         - a champion, variants, variant, build_paths,
+                              path or items node of the wrong JSON type
     """
     drift: list[dict] = []
-    champs = (loadouts or {}).get("champions") or {}
-    for cname, cdef in sorted(champs.items()):
-        variants = (cdef or {}).get("variants") or {}
-        is_bootsless = cname in _BOOTSLESS_CHAMPS
+    champs = _shaped(loadouts, dict)
+    champs = _shaped(champs.get("champions"), dict) if champs else None
+    for cname, node in sorted((champs or {}).items()):
+        cdef = _shaped(node, dict)
+        variants = None if cdef is None else _shaped(cdef.get("variants"), dict)
+        if variants is None:
+            drift.append(_malformed(cname, "?", None, "?"))
+            continue
         for mode_var in _MODE_VARIANT_KEYS:
-            v = variants.get(mode_var)
-            if not v:
+            v = _shaped(variants.get(mode_var), dict)
+            paths = None if v is None else _shaped(v.get("build_paths"), list)
+            if paths is None:
+                drift.append(_malformed(cname, mode_var, None, "?"))
                 continue
-            is_arena = (mode_var == "arena-collapsed")
-            for p in v.get("build_paths") or []:
-                items = list(p.get("items") or [])
+            for index, p in enumerate(paths):
+                if not isinstance(p, dict):
+                    drift.append(_malformed(cname, mode_var, index, "?"))
+                    continue
                 key = p.get("key", "?")
-                items_norm = [_norm(x) for x in items]
-                boots_positions = [
-                    i for i, n in enumerate(items_norm) if n in _BOOTS_NORM
-                ]
-                rec_base = {
+                items = _shaped(p.get("items"), list)
+                if items is None:
+                    drift.append(_malformed(cname, mode_var, index, key))
+                    continue
+                items = list(items)
+                fix = _proposed_fix(
+                    items, mode=mode_var, bootsless=cname in _BOOTSLESS_CHAMPS)
+                if fix is None:
+                    continue
+                drift.append({
                     "champion": cname,
                     "mode": mode_var,
+                    "path_index": index,
                     "path_key": key,
-                    "boots_positions": boots_positions,
-                    "items_before": list(items),
-                }
-                if is_arena:
-                    if boots_positions:
-                        rec_base["kind"] = "ARENA_HAS_BOOTS"
-                        rec_base["items_after"] = [
-                            it for i, it in enumerate(items)
-                            if i not in boots_positions
-                        ]
-                        drift.append(rec_base)
-                elif is_bootsless:
-                    if boots_positions:
-                        rec_base["kind"] = "BOOTSLESS_HAS_BOOTS"
-                        rec_base["items_after"] = [
-                            it for i, it in enumerate(items)
-                            if i not in boots_positions
-                        ]
-                        drift.append(rec_base)
-                # SR / ARAM non-bootsless: boots required at items[1]
-                elif not boots_positions:
-                    rec_base["kind"] = "NO_BOOTS"
-                    rec_base["items_after"] = list(items)  # cannot auto-add
-                    drift.append(rec_base)
-                elif boots_positions[0] != 1:
-                    bp = boots_positions[0]
-                    new_items = list(items)
-                    new_items[1], new_items[bp] = new_items[bp], new_items[1]
-                    rec_base["kind"] = f"BOOTS_AT_INDEX_{bp}"
-                    rec_base["items_after"] = new_items
-                    drift.append(rec_base)
-                elif len(boots_positions) > 1:
-                    rec_base["kind"] = "MULTIPLE_BOOTS"
-                    # Keep only first boots
-                    new_items = [
-                        it for i, it in enumerate(items)
-                        if i == boots_positions[0]
-                        or i not in boots_positions
-                    ]
-                    rec_base["items_after"] = new_items
-                    drift.append(rec_base)
+                    "kind": fix[0],
+                    "boots_positions": [
+                        i for i, it in enumerate(items)
+                        if _norm(it) in _BOOTS_NORM
+                    ],
+                    "items_before": items,
+                    "items_after": fix[1],
+                })
     return drift
 
 
 def _apply_fixes(loadouts: dict, drift: list[dict]) -> int:
     """Apply each drift record's ``items_after`` into the in-place loadouts
-    dict. Returns count of paths mutated."""
+    dict at the record's ``path_index``, only while that path still holds
+    ``items_before``. Returns count of paths mutated."""
     n = 0
     champs = loadouts["champions"]
     for rec in drift:
-        cname = rec["champion"]
-        mode = rec["mode"]
-        path_key = rec["path_key"]
-        kind = rec["kind"]
-        if kind == "NO_BOOTS":
+        if rec["kind"] in _OPERATOR_ACTION_KINDS:
             # Cannot auto-fix: do not mutate. The drift guard surfaces it for
             # operator action.
             continue
-        v = champs[cname]["variants"][mode]
-        for p in v["build_paths"]:
-            if p.get("key") == path_key:
-                p["items"] = list(rec["items_after"])
-                n += 1
-                break
+        p = champs[rec["champion"]]["variants"][rec["mode"]]["build_paths"][
+            rec["path_index"]]
+        if p.get("items") != rec["items_before"]:
+            continue  # stale record: the path changed after the scan
+        p["items"] = list(rec["items_after"])
+        n += 1
     return n
+
+
+# The file's bytes and parsed document; _BadInputError when it cannot be used.
+def _load(path: Path) -> tuple[bytes, dict]:
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        msg = f"unreadable ({type(exc).__name__})"
+        raise _BadInputError(msg) from exc
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        msg = f"not UTF-8 JSON ({type(exc).__name__})"
+        raise _BadInputError(msg) from exc
+    if not isinstance(doc, dict) or not isinstance(doc.get("champions"), dict):
+        msg = "not a JSON object holding a 'champions' object"
+        raise _BadInputError(msg)
+    return raw, doc
+
+
+# Write ``raw`` beside ``target`` under a backup name no earlier run holds.
+def _write_backup(target: Path, raw: bytes) -> Path:
+    stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for n in range(1000):
+        suffix = f"-{n}" if n else ""
+        bak = target.with_name(f"{target.name}.bak-slice-a-{stamp}{suffix}")
+        try:
+            fh = bak.open("xb")
+        except FileExistsError:
+            continue
+        try:
+            with fh:
+                fh.write(raw)
+        except BaseException:
+            bak.unlink(missing_ok=True)
+            raise
+        return bak
+    msg = f"no free backup name for {target.name} at {stamp}"
+    raise FileExistsError(msg)
 
 
 def _atomic_write(target: Path, payload: dict) -> None:
@@ -211,15 +302,50 @@ def main() -> int:
     )
     args = ap.parse_args()
 
-    with _LOADOUTS.open("r", encoding="utf-8") as f:
-        loadouts = json.load(f)
+    try:
+        raw, loadouts = _load(_LOADOUTS)
+    except _BadInputError as exc:
+        sys.stderr.write(f"cannot read {_LOADOUTS.name}: {exc}\n")
+        return EXIT_BAD_INPUT
 
     drift = _scan_drift(loadouts)
     if not drift:
         print("0 drift sites; no fixes needed.")
         return 0
 
-    # Print summary table
+    _print_summary(drift)
+    if args.dry_run:
+        print("dry-run: not writing.")
+        return 0
+
+    residual = drift
+    if any(r["kind"] not in _OPERATOR_ACTION_KINDS for r in drift):
+        if not args.no_backup:
+            print(f"Backup: {_write_backup(_LOADOUTS, raw).name}")
+
+        n = _apply_fixes(loadouts, drift)
+        _atomic_write(_LOADOUTS, loadouts)
+        print(f"Applied {n} fixes. Wrote {_LOADOUTS.name}.")
+
+        # Re-scan what is on disk to confirm
+        residual = _scan_drift(_load(_LOADOUTS)[1])
+    if residual:
+        # Surface any auto-fixable residual (the rest is operator-action drift)
+        fixable = [r for r in residual if r["kind"] not in _OPERATOR_ACTION_KINDS]
+        if fixable:
+            print(f"WARNING: {len(fixable)} residual drift sites post-fix:")
+            for r in fixable[:3]:
+                print(f"  {r['champion']} {r['mode']}/{r['path_key']} {r['kind']}")
+            return EXIT_RESIDUAL
+        print(
+            f"Residual (operator-action): {len(residual)} NO_BOOTS / BOOTS_ONLY"
+            " / MALFORMED sites (cannot auto-fix; left as found)."
+        )
+    return 0
+
+
+# Print the drift counts by mode and kind, then the first five records.
+def _print_summary(drift: list[dict]) -> None:
     from collections import Counter
     by_mode = Counter(r["mode"] for r in drift)
     by_kind = Counter(r["kind"] for r in drift)
@@ -237,41 +363,6 @@ def main() -> int:
     if len(drift) > 5:
         print(f"  ... {len(drift) - 5} more")
     print()
-
-    if args.dry_run:
-        print("dry-run: not writing.")
-        return 0
-
-    # Backup
-    if not args.no_backup:
-        stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        bak = _LOADOUTS.with_suffix(f".json.bak-slice-a-{stamp}")
-        bak.write_bytes(
-            (json.dumps(loadouts, indent=2, ensure_ascii=True) + "\n").encode("ascii"),
-        )
-        print(f"Backup: {bak.name}")
-
-    n = _apply_fixes(loadouts, drift)
-    _atomic_write(_LOADOUTS, loadouts)
-    print(f"Applied {n} fixes. Wrote {_LOADOUTS.name}.")
-
-    # Re-scan to confirm
-    with _LOADOUTS.open("r", encoding="utf-8") as f:
-        after = json.load(f)
-    residual = _scan_drift(after)
-    if residual:
-        # Surface any non-NO_BOOTS residual (NO_BOOTS is operator-action drift)
-        non_no_boots = [r for r in residual if r["kind"] != "NO_BOOTS"]
-        if non_no_boots:
-            print(f"WARNING: {len(non_no_boots)} residual drift sites post-fix:")
-            for r in non_no_boots[:3]:
-                print(f"  {r['champion']} {r['mode']}/{r['path_key']} {r['kind']}")
-            return 2
-        print(
-            f"Residual (operator-action): {len(residual)} NO_BOOTS sites "
-            "(cannot auto-add)."
-        )
-    return 0
 
 
 if __name__ == "__main__":

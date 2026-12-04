@@ -362,7 +362,6 @@ _CENSUS = {
     "tools/champion_loadout_collapse_to_paths.py": 2,
     "tools/champion_loadout_invariants.py": 1,
     "tools/champion_loadout_sweep_item_s8.py": 2,
-    "tools/champion_loadout_validate_meta.py": 1,
     "tools/ci_impact_selector.py": 1,
     "tools/ci_watchdog.py": 2,
     "tools/citation_audit.py": 2,
@@ -643,7 +642,7 @@ def test_every_finding_is_a_def_with_the_exact_score():
     assert sum(n for s, n in sizes.items() if s >= 50) == 6
     assert mains == 71
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 30
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 284
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 283
 
 
 def test_probe_is_live():
