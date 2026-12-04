@@ -4305,9 +4305,10 @@ def _func_call_state():
     # frames) apart, by name, and "subcall" the one the last statement
     # calls. S144-Q-357 (c): "parencall" the call it makes inside `( ...
     # )` (_func_paren_record), and "parens" the parens left open
-    # (_paren_track).
+    # (_paren_track). S144-Q-359: "chained" whether the last statement
+    # read is chained (_func_chained), for _func_replay_placed.
     return {"frames": [], "defs": {}, "subdefs": {}, "subcall": None,
-            "parencall": None, "parens": []}
+            "parencall": None, "parens": [], "chained": False}
 
 
 def _past_heads(text):
@@ -4438,6 +4439,8 @@ def _func_calls(state, statement, *, chained: bool = False):
     # (S144-Q-357 (c): and "parencall").
     state["subcall"] = None
     state["parencall"] = None
+    # S144-Q-359: for the replay of a call STATEMENT makes.
+    state["chained"] = chained
     pending = None
     if frames and frames[-1][0] == "head":
         pending = frames.pop()[1]
@@ -4502,17 +4505,30 @@ def _func_calls(state, statement, *, chained: bool = False):
     return name if name in state["defs"] else None
 
 
-def _func_replay(state, name, variables, depth=0):
+def _func_replay(state, name, variables, depth=0,
+                 place: "dict | None" = None):
     """S144-Q-330: record into VARIABLES, in order, the assignments of the
     body STATE defines for NAME, as the walk records a statement's
     (_assigned, then a keyword head, then a function head); a call in it
     replays its own body. A function-local declaration (`local`, and
     `declare` / `typeset` without `-g`: _FUNC_LOCAL_DECLARE) is not
-    replayed. Nothing past _FUNC_CALL_DEPTH."""
+    replayed. Nothing past _FUNC_CALL_DEPTH. S144-Q-359: PLACE, when
+    given (_func_replay_placed), is moved by each directory statement of
+    the body, in order with the assignments (_func_cd_step); at
+    _FUNC_CALL_DEPTH it is left unknown when any body STATE defines names
+    a directory word (the bodies not read may move it)."""
     if depth >= _FUNC_CALL_DEPTH:
+        if place is not None and any(
+                _FUNC_CALL_CD_HINT.search(entry)
+                for body in state["defs"].values() for entry in body):
+            place.update(here=None, moved=True)
         return
+    statements = _func_statements(state, name)
+    # S144-Q-359: a body that is not flat may skip a cd or run it in a
+    # child (_func_flat, as S144-Q-344 reads a `return`).
+    flat = place is None or all(_func_flat(entry) for entry in statements)
     # S144-Q-344: nothing past an unconditional `return`.
-    for statement in _func_statements(state, name):
+    for statement in statements:
         bare = _bare(statement)
         if not bare:
             continue
@@ -4521,8 +4537,10 @@ def _func_replay(state, name, variables, depth=0):
         rest, _opened = _past_heads(bare)
         called = _call_name(rest)
         if called in state["defs"]:
-            _func_replay(state, called, variables, depth + 1)
+            _func_replay(state, called, variables, depth + 1, place)
             continue
+        if place is not None:
+            _func_cd_step(place, statement, variables, flat=flat)
         if _FUNC_LOCAL_DECLARE.search(rest):
             read = _declare_reads(rest, local=True)
             if read is not None and "g" not in read[0]:
@@ -4530,6 +4548,88 @@ def _func_replay(state, name, variables, depth=0):
         if (not _assigned(bare, variables)
                 and not _keyword_assigned(bare, variables)):
             _func_assigned(bare, variables)
+
+
+# S144-Q-359: whether the placement walk's replay of a call (S144-Q-330)
+# also moves the walk's directory by the cd / pushd / popd statements of
+# the body it runs (`g(){ cd <rc>; }; C='git commit -n'; g; $C`: measured
+# with Git Bash 5.2.37, bash runs the held command in <rc>: a `{` body
+# runs in the calling shell). The directory after the call is unknown
+# (None) when the call statement is chained (_func_chained: a child, or a
+# call that may not run) or the move is not one the walk can follow
+# (_func_cd_step). Read only by _placed_reading: _has_bypass tracks no
+# directory, so it needs no OR layer and no memo key; _bypass_targets
+# keeps the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_func_cd). True reads it; False never (the walk before
+# S144-Q-359).
+_FUNC_CALL_CD = contextvars.ContextVar("stop_claim_gate_func_call_cd",
+                                       default=True)
+# S144-Q-359: a directory word (_DIR_WORDS) standing as a word.
+_FUNC_CALL_CD_HINT = re.compile(
+    r"(?i)(?<![\w-])(?:cd|chdir|pushd|popd|set-location|sl|push-location"
+    r"|pop-location)(?![\w-])")
+
+
+def _func_call_cd_hint(command: str) -> bool:
+    """Return whether COMMAND may move its directory in a called body.
+
+    S144-Q-359: only such a command (a function head, _func_head_hint,
+    and a _FUNC_CALL_CD_HINT word) reads differently under
+    _FUNC_CALL_CD. Pure.
+    """
+    return bool(_func_head_hint(command)
+                and _FUNC_CALL_CD_HINT.search(command))
+
+
+def _func_replay_placed(state: dict, name: str, variables: dict,
+                        here: "str | None") -> "str | None":
+    """Replay NAME's call (_func_replay) and return the directory after it.
+
+    S144-Q-359, as _FUNC_CALL_CD says: HERE moved by the body's directory
+    statements, HERE when it holds none, and None when it holds one and
+    the call statement is chained (STATE["chained"], recorded by
+    _func_calls). With the mode off: the replay alone, and HERE.
+    """
+    if _FUNC_CALL_CD.get() is not True:
+        _func_replay(state, name, variables)
+        return here
+    place = {"here": here, "moved": False}
+    _func_replay(state, name, variables, place=place)
+    if not place["moved"]:
+        return here
+    return None if state.get("chained") else place["here"]
+
+
+def _func_cd_step(place: dict, statement: str, variables: dict, *,
+                  flat: bool) -> None:
+    """Move PLACE by STATEMENT, one statement of a called body (S144-Q-359).
+
+    A statement whose words (past its heads, with VARIABLES) are a cd or
+    pushd with a directory word moves PLACE["here"] there (_join, as the
+    walk's own cd); any other statement a directory word heads in some
+    reading (_keyword_readings), or behind a prefix (_prefixed_cd), leaves
+    it unknown (None), and so does a cd when the body is not FLAT or the
+    statement holds a paren or backtick past its heads (a subshell). Each
+    sets PLACE["moved"].
+    """
+    raw, _opened = _past_heads(statement.strip())
+    words = _tokens(_expand(_bare(raw), variables))
+    if not words:
+        return
+    readings = _keyword_readings(words)
+    prefixed = _prefixed_cd(readings)
+    if not prefixed and not any(reading and reading[0].lower() in _DIR_WORDS
+                                for reading in readings):
+        return
+    place["moved"] = True
+    if (not flat or prefixed or readings != [words]
+            or words[0].lower() not in _CD_WORDS
+            or "`" in raw or _paren_marks(raw)):
+        place["here"] = None
+        return
+    path = next((w for w in words[1:] if not w.startswith("-")), None)
+    place["here"] = (_join(place["here"], path) if path is not None
+                     else None)
 
 
 # S144-Q-344: whether a call stops reading the body it calls at an
@@ -12431,8 +12531,9 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     called = None
     for begin, stop in _statement_spans(raw):
         if called is not None:
-            # S144-Q-330: the call ran before this statement.
-            _func_replay(calls, called, variables)
+            # S144-Q-330: the call ran before this statement. S144-Q-359:
+            # and moved the directory by its body's cd statements.
+            here = _func_replay_placed(calls, called, variables, here)
             called = None
         inside = _inside_split(begin, reach)
         text = raw[begin:stop]
@@ -12460,7 +12561,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 functools.partial(_func_sub_placed, targets, variables,
                                   (here, depth, extra and not legacy, expand,
                                    late)),
-                # S144-Q-344: whether a `return` here is chained.
+                # S144-Q-344: whether a `return` here is chained
+                # (S144-Q-359: and a call made here, recorded in CALLS).
                 chained=_func_chained(raw, begin, stop))
         statement = _bare(text)
         if not statement:
@@ -13112,9 +13214,37 @@ def _bypass_targets(command, cwd):
     before S144-Q-357 (c) exactly), then, for a COMMAND
     _func_paren_call_hint names that the walk with the reading counts,
     each target that walk places that it does not name yet: `g(){ $C; };
-    C='git -C <rc> commit -n'; (g)` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_paren_call, _comment_free(command),
+    C='git -C <rc> commit -n'; (g)` -> [<rc>].
+
+    S144-Q-359: the OUTERMOST layer, around every one above: a called
+    body's cd does not move the walk (_FUNC_CALL_CD False: the answer
+    before S144-Q-359 exactly), then, for a COMMAND _func_call_cd_hint
+    names, each target the walk with the move places that it does not
+    name yet: `g(){ cd <rc>; }; C='git commit -n'; g; $C` from <caller>
+    -> [<caller>, <rc>]."""
+    return _memo_scope(_bypass_targets_func_cd, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_func_cd(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-359)."""
+    if _FUNC_CALL_CD.get() is not True:
+        return _bypass_targets_paren_call(command, cwd)
+    token = _FUNC_CALL_CD.set(False)
+    try:
+        base = _bypass_targets_paren_call(command, cwd)
+    finally:
+        _FUNC_CALL_CD.reset(token)
+    # _has_bypass reads no _FUNC_CALL_CD, so an empty BASE stays empty.
+    if not base or None in base or not _func_call_cd_hint(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_paren_call(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-357
+        # (c)): _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_paren_call(command: str, cwd: str) -> list:
@@ -13546,14 +13676,21 @@ def _bypass_targets_func_call(command, cwd):
         base = _bypass_targets_local(command, cwd)
     finally:
         _FUNC_CALL.reset(token)
-    if None in base or not _func_call_hint(command):
+    if None in base:
         return base
-    # The walk with the replay must count COMMAND (as for S144-Q-331): a
-    # value that only drops a count (`f(){ D=1; C=true; }; C=<git>; f;
-    # $C`)
-    # would otherwise read as a counted command the walk places nowhere.
-    if not _has_bypass_func_call_walk(command, True, True, True):
+    if _func_call_hint(command):
+        # The walk with the replay must count COMMAND (as for
+        # S144-Q-331): a value that only drops a count (`f(){ D=1;
+        # C=true; }; C=<git>; f; $C`) would otherwise read as a counted
+        # command the walk places nowhere.
+        if not _has_bypass_func_call_walk(command, True, True, True):
+            return base
+    elif not (_FUNC_CALL_CD.get() is True and _func_call_cd_hint(command)):
         return base
+    # S144-Q-359: else a call whose body may move the directory replays
+    # too, in the walk with the move only (_FUNC_CALL_CD is False in the
+    # walk before it, so that answer is unchanged). COMMAND holds no `=`,
+    # so the replay records no value that could drop a count.
     answer = list(base)
     for target in _bypass_targets_local(command, cwd):
         # Only a target the answer does not name yet (as for S144-Q-272):
