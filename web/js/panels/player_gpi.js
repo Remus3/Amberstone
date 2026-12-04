@@ -438,9 +438,45 @@ export function renderPlayerGpi(blockEl, payload, activeMode, activeChampion) {
 
   if (hide) {
     blockEl.hidden = true;
+    blockEl.removeAttribute("aria-busy");
     return;
   }
   blockEl.hidden = false;
+  // S144-U-695: a key whose ask is still out says so (aria-busy), and a
+  // rebuild keeps keyboard focus on the head control that had it.
+  const loading = !payload.ok && payload.reason === "loading";
+  if (loading) blockEl.setAttribute("aria-busy", "true");
+  else blockEl.removeAttribute("aria-busy");
+  const refocus = _focusedControl(blockEl);
+  _paintBody(blockEl, payload, mode, champ, loading);
+  _restoreFocus(blockEl, refocus);
+}
+
+// S144-U-695: the head control (mode button or champion picker) that holds
+// keyboard focus inside the mount, as a selector that finds its rebuilt
+// twin; null when focus is elsewhere. An innerHTML rebuild drops focus to
+// the page, so a keyboard press would otherwise lose its place twice: on
+// the loading paint and again on the answer's.
+function _focusedControl(blockEl) {
+  const a = typeof document !== "undefined" ? document.activeElement : null;
+  if (!a || !blockEl.contains || !blockEl.contains(a) || !a.getAttribute) {
+    return null;
+  }
+  const m = a.getAttribute("data-gpi-mode");
+  if (m) return '[data-gpi-mode="' + _mode(m) + '"]';
+  if (a.hasAttribute && a.hasAttribute("data-gpi-champ")) {
+    return "[data-gpi-champ]";
+  }
+  return null;
+}
+
+function _restoreFocus(blockEl, selector) {
+  if (!selector || !blockEl.querySelector) return;
+  const el = blockEl.querySelector(selector);
+  if (el && typeof el.focus === "function") el.focus();
+}
+
+function _paintBody(blockEl, payload, mode, champ, loading) {
 
   const champs = (payload && Array.isArray(payload.champions))
     ? payload.champions : [];
@@ -451,6 +487,16 @@ export function renderPlayerGpi(blockEl, payload, activeMode, activeChampion) {
     + (champs.length ? _champSelect(champs, champ) : "")
     + "</div>"
     + "</div>";
+
+  // S144-U-695: a key with no answer yet, ask out -> the head over a
+  // loading line naming the key, instead of a hidden mount.
+  if (loading) {
+    const who = champ ? " for " + _champName(champ) : "";
+    blockEl.innerHTML = head
+      + '<div class="gpi-msg gpi-msg-dim gpi-loading">Loading '
+      + _esc(mode.toUpperCase()) + " profile" + _esc(who) + "...</div>";
+    return;
+  }
 
   // Not-ok (503 / network) -> muted unavailable line, never a raw error.
   if (!payload.ok) {
@@ -542,8 +588,38 @@ export function showPlayerGpi(mode, blockId, champion) {
   fetchPlayerProfile(m, c,
     () => { if (still()) renderPlayerGpi(block, getCachedPlayerProfile(m, c), m, c); },
     () => { if (still()) showPlayerGpi(m, id, c); });
-  renderPlayerGpi(block, getCachedPlayerProfile(m, c), m, c);
+  // S144-U-695: a key with no answer and no held-off failure paints a
+  // loading line now. Before, the null payload HID the mount, so the first
+  // "View Profile" click showed nothing and a pressed mode or champion made
+  // the whole radar (its toggle and picker too) vanish until the answer
+  // landed, up to 15 s on a hung route. A held-off failure still reads back
+  // as the unavailable envelope; a direct renderPlayerGpi(el, null) caller
+  // keeps the cold-load hide.
+  renderPlayerGpi(block,
+    getCachedPlayerProfile(m, c) || _loadingPayload(m),
+    m, c);
   _wireControls(block);
+}
+
+// S144-U-695: the loading stand-in for a key with no answer. It carries the
+// mode's champion pool from any answer already held for that mode (the pool
+// is mode-wide), so a picked champion keeps the picker it was picked in.
+function _loadingPayload(mode) {
+  const prefix = _mode(mode) + "|";
+  let champions = [];
+  const all = _GPI_CACHE[prefix];
+  if (all && Array.isArray(all.champions)) {
+    champions = all.champions;
+  } else {
+    for (const k of Object.keys(_GPI_CACHE)) {
+      const p = _GPI_CACHE[k];
+      if (k.indexOf(prefix) === 0 && p && Array.isArray(p.champions)) {
+        champions = p.champions;
+        break;
+      }
+    }
+  }
+  return { ok: false, reason: "loading", mode: _mode(mode), champions };
 }
 
 // Read the currently-active mode back from the rendered toggle so the champion
