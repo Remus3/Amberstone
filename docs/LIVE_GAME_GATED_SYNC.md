@@ -4827,6 +4827,28 @@ of these clears every GATE 2 row plus this section. Make it ranked q420 so it al
   models the TARGET's shield (`_lifeline_target_shield.py` docstring); a label slip only, outside
   this lane's write set (S144-G-133). The row's first paragraph carries a real match id; this
   re-check does not repeat it, and scrubbing it belongs to RM-906.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 253, S144-G-182, read at `830f5fffa`;
+  NOT a tick; no game, RC :8888, :2999 and DS :8860 not answering at 2026-12-03T20:41-06:00).** The
+  cycle-145 block above was read at ENGINE `1.291.0` / patch `16.22.1`; DS has since moved to
+  `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`).
+  The CLOSED verdict HOLDS and the measurement reproduces to the cent. (1) REPRODUCES (in-process,
+  `DataSnapshot.load()` reads patch `16.23.1`): the same Yone target build reads `compute_ehp` lvl18
+  hp 2405.00 / armor 141.20 / mr 66.85; the same Fizz burst build with that target reads
+  `compute_burst_damage` lvl18 3330.26 -> 2630.26, delta -700.00, and with no target modelled
+  4488.00 -> 3788.00. `target_lifeline_shield` reads 700.00 at lvl18 and 400.00 at lvl9; Sterak 3053
+  0.00 at `target_bonus_hp=0` and 1200.00 at 2000; Maw 3156 200.00 and 425.00 at 150 bonus AD. The
+  6673 / 3053 / 3156 records are parsed-dict equal across the `16.22.1` and `16.23.1` copies of both
+  `items.json` and `items_meraki.json`, so nothing moved underneath the numbers. (2) CITES DRIFTED
+  AGAIN, CONSUMER SET HOLDS: still exactly two engine consumers, both default `False` by
+  `inspect.signature` - `compute_burst_damage` (parameter `burst.py:539`, branch `:1394`) and
+  `compute_dps` (parameter `dps.py:813`, branch `:2001`). `rank_items_by_burst` (`burst.py:1956`),
+  `rank_at_level` (`ability_dps.py:339`) and `compute_rune_proc_damage` (`rune_procs.py:934`) still
+  lack the parameter; `git grep` over tracked non-test `.py` still names it only in `burst.py`,
+  `dps.py` and `_lifeline_target_shield.py`. (3) STILL NOT PENDING: `tests/test_ds_parity_map.py`
+  `_UNREACHABLE_OK` still lists it under `/burst` (:88) and `/dps` (:89), and
+  `agents/daemon_slayer/tests/test_stranded_hsp_seam_r197.py` `STRANDED_TODAY` (:281) still records
+  it operator-CLOSED s232 with the "caster-state lifeline" label slip (S144-G-133 unchanged). No live
+  residual; nothing ticked; no count moved.
 - **G4-09** (was B43) R60 `assume_hsp_amp` (wielder Heal/Shield Power) - **PARTIAL 2026-07-18, and
   CORPUS-CLOSABLE more strongly than first filed.** SETTLED HEADLESS on REAL builds, both halves the
   row names:
