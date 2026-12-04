@@ -23,6 +23,12 @@ Facts measured at source (s144 lane gated c77) that shape the check:
 - The tool samples the foreground itself (``_foreground_image_name``, read-only
   Win32 queries). The vision process samples it at its own grab moment, so a write
   is graded on the samples on BOTH sides of it; a split bracket is AMBIGUOUS.
+  An unreadable foreground ("" from that helper: no window, or a query that
+  failed) is UNKNOWN, never "not League": it neither counts as alt-tab time nor
+  grades a write as a clobber (s144 true-audit, S144-T-2407).
+- A sample's ``t`` is stamped before its reads and ``t_end`` after its listing of
+  the stills, so the bracket a write's meta ``ts`` must fall in runs from the
+  earlier sample's ``t`` to the later sample's ``t_end`` (S144-T-2408).
 
 Sub-commands (READ-ONLY: reads health.json, the reference dir, League's
 game.cfg via ``core.hud_settings`` and the foreground window; no write, no
@@ -64,10 +70,24 @@ ALT_MIN_SAMPLES = 3       # alt-tab stretch: has_game, not League, still absent
 ALT_MIN_SPAN_S = 6.0
 ELIGIBLE_MAX_S = 60.0     # armed + has_game + League foreground this long, no write
 MAX_SAMPLES = 1800
+MAX_INTERVAL_S = 60.0     # one sample per ELIGIBLE_MAX_S window brackets nothing
 
 
 def _finite(x: Any) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    if not isinstance(x, (int, float)) or isinstance(x, bool):
+        return False
+    try:
+        return math.isfinite(x)
+    except OverflowError:   # an int past float range is no timestamp
+        return False
+
+
+def _str_or_none(x: object) -> str | None:
+    return x if isinstance(x, str) else None
+
+
+def _num_or_none(x: object) -> object:
+    return x if _finite(x) else None
 
 
 def safe_name(config_key: str) -> str:
@@ -90,20 +110,23 @@ def snapshot_refs(ref_dir: Path) -> dict:
         try:
             m = json.loads(p.with_suffix(".json").read_text(encoding="utf-8"))
             meta = m if isinstance(m, dict) else {}
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             meta = {}
-        ts = meta.get("ts")
-        out[p.name] = {"sha12": sha, "ts": ts if _finite(ts) else None,
-                       "config_key": meta.get("config_key"),
-                       "state": meta.get("state", "base"),
-                       "w": meta.get("width"), "h": meta.get("height")}
+        # Only typed values reach a verdict or the report: a junk meta cannot
+        # print a bare NaN or raise out of the grade (S144-T-2409 / 2412). A
+        # state that is not a str is not the base still.
+        out[p.name] = {"sha12": sha, "ts": _num_or_none(meta.get("ts")),
+                       "config_key": _str_or_none(meta.get("config_key")),
+                       "state": _str_or_none(meta.get("state", "base")),
+                       "w": _num_or_none(meta.get("width")),
+                       "h": _num_or_none(meta.get("height"))}
     return out
 
 
 def read_has_game(health_path: Path) -> Optional[bool]:
     try:
         d = json.loads(health_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return bool(d.get("has_game")) if isinstance(d, dict) else None
 
@@ -111,9 +134,12 @@ def read_has_game(health_path: Path) -> Optional[bool]:
 def make_sample(t: float, has_game: Optional[bool], fg_name: str,
                 config_key: str, refs: dict) -> dict:
     stem = safe_name(config_key)
-    return {"t": t, "has_game": has_game, "fg_league": fg_name == LEAGUE_EXE,
-            "config_key": config_key, "base_name": f"{stem}.jpg",
-            "armed": f"{stem}.jpg" not in refs, "refs": refs}
+    # "" is the foreground helper's no-reading value: unknown, not "not League".
+    fg_league = (fg_name == LEAGUE_EXE) if fg_name else None
+    return {"t": t, "t_end": t, "has_game": has_game,
+            "fg_league": fg_league, "config_key": config_key,
+            "base_name": f"{stem}.jpg", "armed": f"{stem}.jpg" not in refs,
+            "refs": refs}
 
 
 def _verdict(v: str, **kw: Any) -> dict:
@@ -179,8 +205,12 @@ def grade(samples: list) -> dict:
                                "across the write)")
     alt = _alt_stretch(samples, i, after["config_key"])
     ts = seen[name]["ts"]
-    bracket = {"t_before": before["t"], "t_after": after["t"], "meta_ts": ts,
-               "meta_in_bracket": ts is not None and before["t"] <= ts <= after["t"]}
+    # The still was absent from the earlier listing and present in the later
+    # one, so it landed before the later listing ENDED (S144-T-2408).
+    bracket = {"t_before": before["t"], "t_after": after.get("t_end", after["t"]),
+               "meta_ts": ts}
+    bracket["meta_in_bracket"] = (ts is not None
+                                  and bracket["t_before"] <= ts <= bracket["t_after"])
     games = (before["has_game"], after["has_game"])
     fgs = (before["fg_league"], after["fg_league"])
     if games == (False, False):
@@ -189,6 +219,9 @@ def grade(samples: list) -> dict:
     if fgs == (False, False):
         return _verdict("FAIL_CLOBBER", still=name, bracket=bracket,
                         reason="written with League NOT foreground on both sides")
+    if None in fgs:
+        return _verdict("AMBIGUOUS", still=name, bracket=bracket,
+                        reason="the foreground was unreadable at a bracket sample")
     if games != (True, True) or fgs != (True, True):
         return _verdict("AMBIGUOUS", still=name, bracket=bracket,
                         reason="split bracket: re-run with a shorter --interval")
@@ -211,7 +244,7 @@ def _alt_stretch(samples: list, upto: int, config_key: str) -> dict:
     best = {"samples": 0, "span_s": 0.0}
     run: list = []
     for s in samples[:upto]:
-        if s["armed"] and s["has_game"] is True and not s["fg_league"] \
+        if s["armed"] and s["has_game"] is True and s["fg_league"] is False \
                 and s["config_key"] == config_key:
             run.append(s["t"])
             if len(run) > best["samples"]:
@@ -225,7 +258,7 @@ def _eligible_span(samples: list) -> float:
     best = 0.0
     start: Optional[float] = None
     for s in samples:
-        if s["armed"] and s["has_game"] is True and s["fg_league"]:
+        if s["armed"] and s["has_game"] is True and s["fg_league"] is True:
             start = s["t"] if start is None else start
             best = max(best, s["t"] - start)
         else:
@@ -251,12 +284,20 @@ def _fg_name() -> str:
 
 def _sample_live(base: Path, key: Callable[[], str] = _hud_key,
                  fg: Callable[[], str] = _fg_name) -> dict:
-    return make_sample(time.time(), read_has_game(base / HEALTH_REL), fg(), key(),
-                       snapshot_refs(base / REF_REL))
+    t = time.time()
+    has_game, fg_name, ck = read_has_game(base / HEALTH_REL), fg(), key()
+    sample = make_sample(t, has_game, fg_name, ck, snapshot_refs(base / REF_REL))
+    sample["t_end"] = time.time()   # after the listing: the bracket's far edge
+    return sample
 
 
 def _iso(ts: Any) -> Optional[str]:
-    return datetime.fromtimestamp(ts).isoformat(timespec="seconds") if _finite(ts) else None
+    if not _finite(ts):
+        return None
+    try:   # a finite ts can still be past the platform's time_t (S144-T-2410)
+        return datetime.fromtimestamp(ts).isoformat(timespec="seconds")
+    except (OverflowError, ValueError, OSError):
+        return None
 
 
 def refs_report(sample: dict) -> dict:
@@ -291,11 +332,11 @@ def run(args: argparse.Namespace, sampler: Optional[Callable[[], dict]] = None,
     base = _base(args.root)
     take = sampler or (lambda: _sample_live(base))
     if args.cmd == "refs":
-        print(json.dumps(refs_report(take()), indent=2))
+        print(json.dumps(refs_report(take()), indent=2, allow_nan=False))
         return 0
     if not 1 <= args.samples <= MAX_SAMPLES or not _finite(args.interval) \
-            or args.interval < 0:
-        raise ValueError("samples must be 1..1800 and interval a finite >= 0")
+            or not 0 <= args.interval <= MAX_INTERVAL_S:
+        raise ValueError("samples must be 1..1800 and interval a finite 0..60 s")
     samples = []
     for i in range(args.samples):
         if i:
@@ -306,7 +347,7 @@ def run(args: argparse.Namespace, sampler: Optional[Callable[[], dict]] = None,
     if args.json:
         result["timeline"] = [{k: s[k] for k in ("t", "has_game", "fg_league", "armed")}
                               for s in samples]
-    print(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2, allow_nan=False))
     return _EXIT.get(result["verdict"], 4)
 
 
