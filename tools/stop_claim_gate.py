@@ -3294,9 +3294,14 @@ def _func_assign_rest(statement):
     one function head is required. Pure."""
     if not _FUNC_ASSIGN_HINT.search(statement):
         return None
+    # S144-Q-340: a subshell body's head (_FUNC_SUB_HEAD) too, as
+    # _FUNC_SUBSHELL says.
+    sub = _FUNC_SUBSHELL.get() is True
     text, found = statement, False
     while True:
         match = _FUNC_HEAD.match(text)
+        if match is None and sub:
+            match = _FUNC_SUB_HEAD.match(text)
         if match is not None and match.group(2) not in _FUNC_RESERVED:
             text, found = text[match.end():], True
             continue
@@ -3534,6 +3539,139 @@ _GROUP_OPEN = re.compile(r"\{(?:[ \t]+|$)")
 _BODY_CLOSE = re.compile(r"\}(?=[\s;&|)<>]|$)")
 # S144-Q-331: the frame a lone function head leaves for the next `{`.
 _HEAD_PENDING = "head"
+# S144-Q-340: whether a bash function whose body is a `( ... )` subshell
+# is read as a function body (`f() ( local C='git -C <rc> commit -n'; $C
+# ); f`): _func_frames opens a frame for it (_SUB_BODY), so its `local`
+# is read as S144-Q-331 reads a `{` body's, and _func_assign_rest strips
+# its head (_FUNC_SUB_HEAD), so its head-glued assignment is read as
+# S144-Q-318 reads a `{` body's. Measured with Git Bash 5.2.37: bash runs
+# the held command for `f() (`, `f()(`, `f ( ) (`, `function f (`,
+# `function f() (`, a lone head then `(`, and `local` outside a function
+# (a plain `( ... )`, a statement after the body, an arithmetic `f()
+# ((1))` body) sets nothing. The body is read where it is DEFINED (an
+# uncalled body is read as if it ran) and its values stay held after it
+# closes (`f() ( C=<git> ); f; $C` runs nothing): over-counts, fail
+# closed, as for a `{` body. A call replays no subshell body (S144-Q-330:
+# bash keeps nothing it assigns). True reads it; False never (the walk
+# before S144-Q-340). It is the OUTERMOST layer of both readers, so it
+# needs no recording run. Such a value can REPLACE a counted one
+# (`C=<git>; f() ( C=true ); f; $C`, which bash runs), so a top-level
+# _has_bypass of a command _func_subshell_hint names is the walk without
+# the reading OR the walk with it, and _bypass_targets keeps the answer
+# without it as its prefix.
+_FUNC_SUBSHELL = contextvars.ContextVar("stop_claim_gate_func_subshell",
+                                        default=True)
+# S144-Q-340: a function head as _FUNC_OPEN reads it (groups as
+# _FUNC_HEAD's), then a subshell body's `(` (not an arithmetic `((`, not
+# the `( )` of a `function NAME ( )` head) and the blanks after it.
+_FUNC_SUB_PAREN = r"\((?!\()(?![ \t]*\))[ \t]*"
+_FUNC_SUB_OPEN = re.compile(
+    r"(?:function[ \t]+(" + _FUNC_NAME + r")(?:[ \t]+|[ \t]*\([ \t]*\)"
+    r"[ \t]*)|(" + _FUNC_NAME + r")[ \t]*\([ \t]*\)[ \t]*)" + _FUNC_SUB_PAREN)
+# S144-Q-340: the same head with a word after it (as _FUNC_HEAD).
+_FUNC_SUB_HEAD = re.compile(_FUNC_SUB_OPEN.pattern + r"(?=\S)")
+# S144-Q-340: a subshell body's `(` after a lone head (_HEAD_PENDING).
+_SUB_OPEN = re.compile(_FUNC_SUB_PAREN)
+# S144-Q-340: a cheap precheck for a command that may hold a subshell
+# body (`()` then `(`, or a `function` word).
+_FUNC_SUB_HINT = re.compile(r"\([ \t]*\)\s*\((?!\()|(?<![\w-])function\s")
+# S144-Q-340: the frame a subshell body opens (a function body), and the
+# frame a plain `(` inside one opens (no function body of its own).
+_SUB_BODY = "sub"
+_SUB_PAREN = "paren"
+
+
+def _func_subshell_hint(command: str) -> bool:
+    """Return whether COMMAND may define a subshell body (S144-Q-340).
+
+    Only such a command, holding an `=`, reads differently under
+    _FUNC_SUBSHELL. Pure.
+    """
+    return bool("=" in command and _FUNC_SUB_HINT.search(command))
+
+
+def _frames_inside(frames: list) -> bool:
+    """Return whether FRAMES hold a function body (S144-Q-340).
+
+    A `{` body's frame (True) or a subshell body's (_SUB_BODY). Pure.
+    """
+    return any(frame is True or frame == _SUB_BODY for frame in frames)
+
+
+def _sub_open_rest(text: str, *, pending: bool) -> "str | None":
+    """Return TEXT past a subshell body's head and `(` (S144-Q-340).
+
+    A function head and its `(` (_FUNC_SUB_OPEN, a `NAME()` head never
+    named by a reserved word), or a lone `(` when PENDING (a lone head
+    came just before); None otherwise, and always while _FUNC_SUBSHELL is
+    not True. Pure.
+    """
+    if _FUNC_SUBSHELL.get() is not True:
+        return None
+    match = _FUNC_SUB_OPEN.match(text)
+    if match is not None and match.group(2) not in _FUNC_RESERVED:
+        return text[match.end():]
+    match = _SUB_OPEN.match(text) if pending else None
+    return None if match is None else text[match.end():]
+
+
+def _group_open(text: str, *, pending: bool) -> "tuple[object, str] | None":
+    """Return the frame a leading group or subshell body opens, and the rest.
+
+    For _func_frames: a `{` group opener (_GROUP_OPEN; its frame is
+    PENDING, True when a lone head came just before: a function body) or,
+    S144-Q-340, a subshell body (_sub_open_rest; frame _SUB_BODY), with
+    TEXT past it; None when TEXT opens with neither. Pure.
+    """
+    match = _GROUP_OPEN.match(text)
+    if match is not None:
+        return pending, text[match.end():]
+    rest = _sub_open_rest(text, pending=pending)
+    return None if rest is None else (_SUB_BODY, rest)
+
+
+def _paren_balance(text: str) -> "tuple[int, int]":
+    """Return TEXT's unmatched `(` and `)` counts (S144-Q-340).
+
+    Quoted text and a backslash's next character are skipped. A `(` a
+    substitution opens (`$(`, `<(`) counts as a plain one does: the walk
+    reads a split substitution's later pieces (`x=$(a; b)`), so its `)`
+    closes it there. The `)` counted are those with no `(` before them
+    in TEXT. Pure.
+    """
+    masked = _QUOTED.sub(lambda match: "x" * len(match.group(0)), text)
+    opens = closes = i = 0
+    while i < len(masked):
+        char = masked[i]
+        if char == "\\":
+            i += 2
+            continue
+        if char == "(":
+            opens += 1
+        elif char == ")":
+            if opens:
+                opens -= 1
+            else:
+                closes += 1
+        i += 1
+    return opens, closes
+
+
+def _sub_parens(frames: list, text: str) -> None:
+    """Close and open FRAMES by TEXT's parentheses (S144-Q-340).
+
+    Only while a subshell body is open (_SUB_BODY in FRAMES): each `)`
+    TEXT leaves unmatched (_paren_balance) closes the innermost frame
+    when that is a subshell body or a plain `(` one, and each `(` it
+    leaves open opens a plain one (_SUB_PAREN).
+    """
+    if _SUB_BODY not in frames:
+        return
+    opens, closes = _paren_balance(text)
+    while closes and frames and frames[-1] in {_SUB_BODY, _SUB_PAREN}:
+        frames.pop()
+        closes -= 1
+    frames.extend([_SUB_PAREN] * opens)
 
 
 def _local_hint(command):
@@ -3554,8 +3692,11 @@ def _func_frames(frames, statement):
     by a reserved word), `{` group openers (a function body when a lone
     head came just before: empty statements between keep it) and bash
     keyword heads (_keyword_assign_rest) are read in any order, each `{`
-    opening a frame. Only `{` bodies: a subshell body (`f() ( ... )`) is
-    none."""
+    opening a frame. S144-Q-340: under _FUNC_SUBSHELL a subshell body
+    (`f() ( ... )`, or a `(` after a lone head: _group_open) opens a
+    function-body frame too (_SUB_BODY), and once the verdict is taken
+    the statement's own parentheses close and open frames inside one
+    (_sub_parens)."""
     pending = bool(frames) and frames[-1] == _HEAD_PENDING
     if pending:
         frames.pop()
@@ -3563,7 +3704,7 @@ def _func_frames(frames, statement):
     if not text:
         if pending:
             frames.append(_HEAD_PENDING)
-        return any(frame is True for frame in frames)
+        return _frames_inside(frames)
     close = _BODY_CLOSE.match(text)
     if close is not None:
         if frames:
@@ -3575,10 +3716,10 @@ def _func_frames(frames, statement):
             frames.append(True)
             text, pending = text[match.end():], False
             continue
-        match = _GROUP_OPEN.match(text)
-        if match is not None:
-            frames.append(pending)
-            text, pending = text[match.end():], False
+        opened = _group_open(text, pending=pending)
+        if opened is not None:
+            frames.append(opened[0])
+            text, pending = opened[1], False
             continue
         rest = _keyword_assign_rest(text)
         if rest is None or rest == text:
@@ -3587,7 +3728,11 @@ def _func_frames(frames, statement):
     lone = _FUNC_LONE.fullmatch(text) if text else None
     if lone is not None and lone.group(2) not in _FUNC_RESERVED:
         frames.append(_HEAD_PENDING)
-    return any(frame is True for frame in frames)
+    inside = _frames_inside(frames)
+    # S144-Q-340: a no-op with no subshell body open (always while
+    # _FUNC_SUBSHELL is not True: none opens).
+    _sub_parens(frames, text)
+    return inside
 
 
 def _in_local_scope(scope, func, *args):
@@ -7970,17 +8115,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run without the scoped PowerShell function-body
     reading (_FUNC_PS_SCOPED False: the answer before S144-Q-339 exactly),
     and only a COMMAND _func_ps_scoped_hint names that it does not count
-    is walked again with it (_has_bypass_ps_func), so it only adds."""
+    is walked again with it (_has_bypass_ps_func), so it only adds.
+
+    S144-Q-340: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the subshell function-body reading
+    (_FUNC_SUBSHELL False: the answer before S144-Q-340 exactly), and
+    only a COMMAND _func_subshell_hint names that it does not count is
+    walked again with it (_has_bypass_func_sub), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_PS_SCOPED.get() is True:
+        if _FUNC_SUBSHELL.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_ps_func, extra=extra, expand=expand, late=late),
+                _has_bypass_func_sub, extra=extra, expand=expand, late=late),
                 command)
-        return _has_bypass_ps_func_walk(command, extra=extra, expand=expand,
-                                        late=late)
+        return _has_bypass_func_sub_walk(command, extra=extra, expand=expand,
+                                         late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_func_sub(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the subshell body reading, or with it."""
+    # S144-Q-340: the top-level walk with _FUNC_SUBSHELL False (the answer
+    # before S144-Q-340 exactly) OR, for a COMMAND _func_subshell_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_SUBSHELL.set(False)
+    try:
+        found = _has_bypass_func_sub_walk(command, extra=extra, expand=expand,
+                                          late=late)
+    finally:
+        _FUNC_SUBSHELL.reset(token)
+    if found or not _func_subshell_hint(command):
+        return found
+    return _has_bypass_func_sub_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_func_sub_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_SUBSHELL mode in force."""
+    # S144-Q-340: COMMAND has its comments removed; S144-Q-339 is the
+    # layer inside it.
+    if _FUNC_PS_SCOPED.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_func, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_ps_func_walk(command, extra=extra, expand=expand,
+                                    late=late)
 
 
 def _has_bypass_ps_func(command: str, *, extra: bool, expand: bool,
@@ -8457,10 +8639,11 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # (read in the key too, as for S144-Q-334).
     # S144-Q-339: the walk's function bodies differ by _FUNC_PS_SCOPED
     # (read in the key too, as for S144-Q-338).
+    # S144-Q-340: likewise by _FUNC_SUBSHELL.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
-           _FUNC_PS_SCOPED.get() is True,
+           _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -10732,8 +10915,39 @@ def _bypass_targets(command, cwd):
     False: the answer before S144-Q-339 exactly), then, for a COMMAND
     _func_ps_scoped_hint names that the walk with the reading counts,
     each target that walk places that it does not name yet: `function f
-    { $global:F = '-n' }; f; git -C <rc> commit $F` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ps_func, _comment_free(command), cwd)
+    { $global:F = '-n' }; f; git -C <rc> commit $F` -> [<rc>].
+
+    S144-Q-340: the OUTERMOST layer, around every one above: a bash
+    function whose body is a `( ... )` subshell is read as a function
+    body (_FUNC_SUBSHELL False: the answer before S144-Q-340 exactly),
+    then, for a COMMAND _func_subshell_hint names that the walk with the
+    reading counts, each target that walk places that it does not name
+    yet: `f() ( local C='git -C <rc> commit -n'; $C ); f` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_func_sub, _comment_free(command), cwd)
+
+
+def _bypass_targets_func_sub(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-340 there)."""
+    if _FUNC_SUBSHELL.get() is not True:
+        return _bypass_targets_ps_func(command, cwd)
+    token = _FUNC_SUBSHELL.set(False)
+    try:
+        base = _bypass_targets_ps_func(command, cwd)
+    finally:
+        _FUNC_SUBSHELL.reset(token)
+    if None in base or not _func_subshell_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-339).
+    if not _has_bypass_func_sub_walk(command, extra=True, expand=True,
+                                     late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_func(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ps_func(command: str, cwd: str) -> list:
