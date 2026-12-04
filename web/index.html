@@ -128,7 +128,7 @@
          `rank` dict already in hand. Absorbs #home-hero-rank-tier,
          the KDA hero chip, and #home-hero-headline below (visual-only
          hide - their JS setters keep running, feedback_field_remove_visual_only). -->
-    <div id="home-snapshot-card"></div>
+    <div id="home-snapshot-card" class="ps-wide-host"></div>
     <!-- Task 8 (spec 7.1), per-context fix (critfix): 8-axis GPI radar
          reveal target for the Home card (#home-snapshot-card above). The
          PGR card (#pgr-snapshot-card on the last-match view) has its OWN
@@ -1764,7 +1764,7 @@
              the standalone #lm-hero-role-grade display, and the 5-bar
              #lm-rubric-components block (those stay in the DOM for their
              other consumers/fetches but are visually suppressed below). -->
-        <div id="pgr-snapshot-card"></div>
+        <div id="pgr-snapshot-card" class="ps-wide-host"></div>
         <!-- critfix: per-context GPI radar reveal target for the PGR card's
              View Profile button (see #home-gpi-radar's comment in
              #home-overlay for the full cross-view bug context). Lives as a

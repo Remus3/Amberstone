@@ -17,42 +17,12 @@
  * a real visual defect this Playwright test caught via a genuine click
  * failure, not a test-harness artifact). */
 #home-snapshot-card { flex-shrink: 0; }
-/* S144-U-690: on a wide Home the card is one flex column 1778 px wide at
- * 1920 (a 162 px dial alone in its row, 1778 px bars, a 1778 px View
- * Profile button), 528 px tall, and it pushed the rest of Home 401 px past
- * the panel at 1920x920. From 1200 px of window up (card about 1100 px and
- * wider) it is a grid instead: header across the top, the dial on the left
- * over two rows, minis over bars in the middle, tags over View Profile on
- * the right (528 -> about 260 px). The empty card's invisible reserve
- * (S144-U-689) takes the same grid, so empty and graded stay one height.
- * The right column is a fixed 13em, not max-content: the reserve's "-"
- * tags are narrower than real ones, and a content-sized column moved
- * every row 184 px between the empty and graded card. Three of the
- * longest tag words wrap to a second line inside it.
- * A media query, not a container query: #home-overlay holds the
- * position:fixed Find Match picker, and a size container there could
- * re-anchor it. Narrower windows keep the one column. Guard:
+/* S144-U-690: on a wide Home the card is a grid (dial left, minis over
+ * bars, tags over View Profile) instead of one 1778 px column. The rule
+ * lives in the component, web/css/panels/player_snapshot.css
+ * (.ps-wide-host, S144-U-691), so the PGR card shares it; this mount opts
+ * in by carrying that class in web/index.html. Guard:
  * tests/snapshot_panels/test_home_snapshot_wide_layout_s144u690.py. */
-@media (min-width: 1200px) {
-  #home-snapshot-card.player-snapshot:not(.ps-is-empty),
-  #home-snapshot-card > .ps-reserve {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 13em);
-    grid-template-areas:
-      "head head  head"
-      "dial minis tags"
-      "dial bars  prof";
-    column-gap: var(--space-5);
-    row-gap: var(--space-3);
-    align-items: start;
-  }
-  #home-snapshot-card .ps-header { grid-area: head; }
-  #home-snapshot-card .ps-dial { grid-area: dial; align-self: start; }
-  #home-snapshot-card .ps-minis { grid-area: minis; }
-  #home-snapshot-card .ps-bars { grid-area: bars; }
-  #home-snapshot-card .ps-tags { grid-area: tags; }
-  #home-snapshot-card .ps-viewprofile { grid-area: prof; align-self: end; }
-}
 .home-overlay {
   margin: var(--space-2) var(--space-5) 0; padding: var(--panel-padding-comp) var(--space-5);
   background: var(--surface); border: 1px solid var(--border-soft);

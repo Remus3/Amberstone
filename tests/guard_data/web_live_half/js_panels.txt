@@ -57,7 +57,7 @@ c62eecfc77b5dddc3a6302e15a4e3d16b068e8f239eff4d32c8e858089fc537e  web/js/panels/
 
 119751ee2a51e18c99392b079565e7e52f43154fde93ce38393d3291f5ba6181  web/js/panels/item_build.js
 
-308d577c671e7f2b47bdae2803e0a4fa080b34d3f48cfb5c4319f76d9585f08a  web/js/panels/last_match.js
+54a9466b59f680b9d64c6f260842ccce8cb25966bfdef11f7ca7f8d3c9430fcd  web/js/panels/last_match.js
 
 d20973b9e7700b6869679188b8b39f17f9f037e9528cde8e75fd315e36994ff1  web/js/panels/lobby_duo_synergy.js
 
@@ -99,7 +99,7 @@ db75cdc54ebdce3c0d72bce6da87611fbbe3c2d9ef8f1ad34b7d348297675e56  web/js/panels/
 
 a2cd1a42ce25a2f54b59909beb5815b53248324f5f31e9d5efe026a0aa17b4fb  web/js/panels/player_gpi.js
 
-948c7213e1c696eee1aa59050d4b93801096b3546f4e13daad91fa9437e72741  web/js/panels/player_snapshot.js
+489d7608c12bdc585214f3e54561fd89c8cde148991401e79988ad3409b46d1a  web/js/panels/player_snapshot.js
 
 64ed08d4cc0a31159df81708f3bb4ec93a17c8c6835d3b63c2028380e911f583  web/js/panels/playstyle_labels.js
 

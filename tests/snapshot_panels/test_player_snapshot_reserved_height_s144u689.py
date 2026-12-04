@@ -164,7 +164,10 @@ def test_pgr_empty_card_holds_the_graded_height(mock_server, pw_browser):
     for width in (1920, 920):
         graded = _pgr_height(mock_server, pw_browser, width, graded=True)
         empty = _pgr_height(mock_server, pw_browser, width, graded=False)
-        assert graded > 300, (width, graded)
+        # Anchor: a real graded card. S144-U-691 gives the PGR card the
+        # S144-U-690 wide grid from 1200 px of window up (about 261 px at
+        # 1920, not the 529 px column), so the floor is 200.
+        assert graded > 200, (width, graded)
         assert abs(empty - graded) <= _TOL_PX, (
             f"PGR at {width}: empty card {empty} px, graded {graded} px - "
             "a grade landing after the empty paint reflows the column")
