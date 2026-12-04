@@ -298,12 +298,40 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // -- Activity ticker (queue events) ----------------------------------
   // Pulls /api/activity every 10s + after each /api/input response, so
   // the autonomous framework's work stays visible to the operator.
+  // S144-U-651: the ask below is bounded and latched. It used to be a bare
+  // fetch whose failure was swallowed, so a hung ask stayed pending for
+  // good while every 10 s tick started another behind it, a failed or hung
+  // ask left the last good rows and count on screen as if current, and an
+  // `events` value that is not a list painted junk rows. Now the ask (and
+  // its body read) is aborted after ACTIVITY_POLL_TIMEOUT_MS, one ask is
+  // out at a time (a call while one is out is skipped; the next tick
+  // catches up), and a failed, hung or malformed answer paints
+  // paintActivityUnavailable until the next answer repaints the ticker.
+  // Its own constant, not STATE_POLL_TIMEOUT_MS: that one is declared far
+  // below and the first call here runs before it is initialised.
+  const ACTIVITY_POLL_TIMEOUT_MS = 8000;
+  let askingActivity = false;
+  function paintActivityUnavailable() {
+    if (ACT.line) {
+      ACT.line.textContent = "(activity unavailable - retrying)";
+    }
+    if (ACT.count) ACT.count.textContent = "?";
+  }
   async function refreshActivity() {
+    if (askingActivity) return;
+    askingActivity = true;
+    const ctl = (typeof AbortController === "function")
+              ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), ACTIVITY_POLL_TIMEOUT_MS)
+                      : null;
     try {
-      const resp = await fetch("/api/activity?limit=6").then(releaseUnlessOk);  // RM-2174
-      if (!resp.ok) return;
+      const resp = await fetch("/api/activity?limit=6",
+                               ctl ? { signal: ctl.signal } : undefined);
+      if (!resp.ok) { paintActivityUnavailable(); return; }
       const data = await resp.json();
-      const events = data.events || [];
+      const events = (data && typeof data === "object")
+                   ? (data.events == null ? [] : data.events) : null;
+      if (!Array.isArray(events)) { paintActivityUnavailable(); return; }
       if (ACT.line) {
         ACT.line.innerHTML = "";
         const top = events.slice(0, 3);
@@ -347,7 +375,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         const done = (snap.by_status && snap.by_status.completed) || 0;
         ACT.count.textContent = `${done}/${total}`;
       }
-    } catch (_e) { /* non-fatal; next tick will retry */ }
+    } catch (_e) {
+      /* failed, timed out or malformed; next tick will retry */
+      paintActivityUnavailable();
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+      askingActivity = false;
+    }
   }
   // _opGlyph imported from lib/helpers.js
   refreshActivity();
