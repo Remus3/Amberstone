@@ -2810,7 +2810,10 @@ def _ps_glued_value(statement, words, op):
 # _LOCAL_ASSIGN). The value REPLACES the one the walk held, so a
 # top-level _has_bypass of a command _sub_value_hint names is the walk
 # without the reading OR the walk with it, and _bypass_targets keeps the
-# answer without it as its prefix.
+# answer without it as its prefix. S144-Q-346: the same mode holds a
+# PowerShell subexpression value unknown (`$R=$(true); bash $R -c
+# '...'`: PowerShell drops a `$null` argument), measured with
+# powershell.exe 5.1 (_ps_substituted_value); False reads neither.
 _SUB_VALUE = contextvars.ContextVar("stop_claim_gate_sub_value",
                                     default=True)
 
@@ -2825,6 +2828,14 @@ def _opens_substitution(text):
 _SUB_VALUE_NAME = re.compile(r"(?<![\w$])([A-Za-z_]\w*)\+?=")
 # S144-Q-332: a name a command reads (`$NAME`, `${NAME`).
 _SUB_VALUE_REF = re.compile(r"\$\{?([A-Za-z_]\w*)")
+# S144-Q-346: a PowerShell name assigned a value word that opens a
+# subexpression (`$R=$(`, `$R = @(`, `$env:R+="$(`).
+_PS_SUB_VALUE_NAME = re.compile(r"\$(?:env:)?(\w+)[ \t]*\+?=[ \t]*\"?[$@]\(",
+                                re.IGNORECASE)
+# S144-Q-346: a PowerShell reference (`$R`, `${R}`, `$env:R`); group 2
+# is set when it is an assignment target (`$R=`, `$R +=`).
+_PS_SUB_VALUE_REF = re.compile(r"\$\{?(?:env:)?(\w+)\}?([ \t]*\+?=(?!=))?",
+                               re.IGNORECASE)
 
 
 def _sub_value_hint(command):
@@ -2832,8 +2843,21 @@ def _sub_value_hint(command):
     _TOKEN word opens a command substitution and reads that name
     (`$NAME`, `${NAME`): only such a command can read differently under
     _SUB_VALUE, since a held value is only read through a reference. One
-    pass over the words, so a long or deep command stays linear. Pure."""
-    if "=" not in command or not _opens_substitution(command):
+    pass over the words, so a long or deep command stays linear.
+    S144-Q-346: or a PowerShell assignment whose value word opens a
+    subexpression (_PS_SUB_VALUE_NAME) of a name a later word reads
+    (_PS_SUB_VALUE_REF, not as an assignment target). Pure."""
+    if "=" not in command:
+        return False
+    if _ps_opens_substitution(command):
+        ps_names = {name.lower()
+                    for name in _PS_SUB_VALUE_NAME.findall(command)}
+        if ps_names and any(
+                match.group(2) is None
+                and match.group(1).lower() in ps_names
+                for match in _PS_SUB_VALUE_REF.finditer(command)):
+            return True
+    if not _opens_substitution(command):
         return False
     names = set()
     for token in _TOKEN.findall(command):
@@ -2925,6 +2949,115 @@ def _substituted_value(token):
     return "".join(out) if found else None
 
 
+def _ps_opens_substitution(text: str) -> bool:
+    """Return whether TEXT may open a PowerShell subexpression.
+
+    S144-Q-346: `$(` or `@(`, a cheap precheck for _ps_substituted_value.
+    Pure.
+    """
+    return "$(" in text or "@(" in text
+
+
+def _ps_subexpression_end(value: str, j: int) -> int:
+    """Return the index just past the subexpression opened at VALUE[J].
+
+    S144-Q-346: VALUE[J] is the `(` of a PowerShell subexpression; it
+    closes at its matching `)`, past quoted text and backtick escapes, or
+    runs to len(VALUE) when VALUE does not close it. Pure.
+    """
+    depth = 0
+    k = j
+    while k < len(value):
+        ch = value[k]
+        if ch == "`":
+            k += 2
+            continue
+        if ch in "'\"":
+            close = value.find(ch, k + 1)
+            if close < 0:
+                return len(value)
+            k = close + 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if not depth:
+                return k + 1
+        k += 1
+    return len(value)
+
+
+def _ps_substituted_value(value: str) -> "str | None":
+    """Return VALUE with each PowerShell subexpression held unknown.
+
+    S144-Q-346: VALUE is a raw PowerShell assignment value (quotes in
+    place, no `$NAME=` head). Its quotes are removed as _tokens removes
+    them and each subexpression is replaced by _UNSET (its output is
+    unknown: PowerShell drops a `$null` argument), one not closed in VALUE
+    running to its end; None when VALUE holds none. A subexpression is
+    `$(...)` outside single quotes (`$((...))` too: PowerShell has no
+    bash arithmetic) or `@(...)` outside quotes (text inside double
+    quotes); a backtick escapes the character after it, so `` `$( ``
+    opens none, and a backtick never opens one (it is no substitution).
+    Pure.
+    """
+    out = []
+    found = False
+    single = double = False
+    j = 0
+    while j < len(value):
+        ch = value[j]
+        if single:
+            if ch == "'":
+                single = False
+            else:
+                out.append(ch)
+        elif ch == "`":
+            # _tokens keeps a backtick and the character after it.
+            out.append(value[j:j + 2])
+            j += 2
+            continue
+        elif ch == "'" and not double:
+            single = True
+        elif ch == '"':
+            double = not double
+        elif value.startswith("$(", j) or (
+                not double and value.startswith("@(", j)):
+            out.append(_UNSET)
+            found = True
+            j = _ps_subexpression_end(value, j + 1)
+            continue
+        else:
+            out.append(ch)
+        j += 1
+    return "".join(out) if found else None
+
+
+def _ps_sub_value(statement: str, words: list, value: str,
+                  where: tuple) -> str:
+    """Return VALUE with its subexpressions held unknown under _SUB_VALUE.
+
+    S144-Q-346: VALUE is what _assigned or _append_reads reads for the
+    PowerShell assignment STATEMENT (WORDS its _tokens words, an `export`
+    dropped) whose value is the raw _TOKEN word WHERE[0] (past its first
+    `=` when WHERE[1] is True); it comes back with each subexpression held
+    unknown (_ps_substituted_value), or unchanged with the mode off, with
+    none, or as an _UNSET of more than one value word.
+    """
+    if (_SUB_VALUE.get() is not True or value == _UNSET
+            or not _ps_opens_substitution(statement)):
+        return value
+    raw = _TOKEN.findall(statement)
+    raw = raw[len(raw) - len(words):]
+    index, glued = where
+    if index >= len(raw):
+        return value
+    token = raw[index].partition("=")[2] if glued else raw[index]
+    substituted = _ps_substituted_value(token)
+    return value if substituted is None else substituted
+
+
 def _assigned(statement, variables):
     """Record a statement that only assigns shell variables; True if it did."""
     if _PS_SCOPED_ASSIGN.get() is True:
@@ -2948,9 +3081,14 @@ def _assigned(statement, variables):
     if ps and (ps.group(2) is not None or (len(words) >= 2 and words[1] == "=")):
         value = ps.group(2) if ps.group(2) is not None else (
             words[2] if len(words) == 3 else _UNSET)
+        # S144-Q-346: a subexpression's output is unknown (the value
+        # word: glued, the next one, or the third).
+        where = (0, True) if ps.group(2) is not None else (2, False)
         if ps.group(2) == "" and len(words) >= 2:
             # S144-Q-316: `$F= '-n'`, the value in the next word.
             value = _ps_spaced_value(words, value)
+            where = (1, False) if value == words[1] else where
+        value = _ps_sub_value(statement, words, value, where)
         variables[ps.group(1).lower()] = _expand(value, variables)
         _held_kind(variables, ps.group(1).lower(), powershell=True)
         return True
@@ -2958,6 +3096,8 @@ def _assigned(statement, variables):
         # S144-Q-316: `$F ='-n'`, the value glued to the `=`.
         glued = _ps_glued_value(statement, words, "=")
         if glued is not None and _ps_spaced_on():
+            # S144-Q-346: likewise.
+            glued = _ps_sub_value(statement, words, glued, (1, True))
             variables[ps.group(1).lower()] = _expand(glued, variables)
             _held_kind(variables, ps.group(1).lower(), powershell=True)
             return True
@@ -3025,18 +3165,24 @@ def _append_reads(statement, words):
     ps = _PS_APPEND.fullmatch(words[0])
     if ps and ps.group(2) is not None:
         value = ps.group(3)
+        where = (0, True)
         if len(words) == 2 and value == "":
             value = words[1]
+            where = (1, False)
         elif len(words) != 1:
             value = _UNSET
+        # S144-Q-346: a subexpression's output is unknown, as in _assigned.
+        value = _ps_sub_value(statement, words, value, where)
         return [(ps.group(1).lower(), value, True, True)]
     if ps and len(words) >= 2 and words[1] == "+=":
         value = words[2] if len(words) == 3 else _UNSET
+        value = _ps_sub_value(statement, words, value, (2, False))
         return [(ps.group(1).lower(), value, True, True)]
     if ps and ps.group(2) is None:
         # S144-Q-316: `$F +='n'`, the value glued to the `+=`.
         glued = _ps_glued_value(statement, words, "+=")
         if glued is not None and _ps_spaced_on():
+            glued = _ps_sub_value(statement, words, glued, (1, True))
             return [(ps.group(1).lower(), glued, True, True)]
     raw = _TOKEN.findall(statement)
     raw = raw[len(raw) - len(words):]
