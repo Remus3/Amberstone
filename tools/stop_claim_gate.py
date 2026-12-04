@@ -3358,6 +3358,45 @@ _DECLARE_OPTIONS = {"declare": frozenset("aAfFgiIlnrtuxp"),
                     "typeset": frozenset("aAfFgiIlnrtuxp"),
                     "readonly": frozenset("aAfp"),
                     "export": frozenset("fnp")}
+# S144-Q-338: whether declare / typeset (and a function-body `local`) also
+# take the `c` (capitalize) letter bash 5.2 takes (`declare -c G=gIT`
+# held `Git` and `$G -C <rc> commit -n` ran git, Git Bash 5.2.37
+# measured; `readonly -c` / `export -c` are refused there). True takes
+# it (_DECLARE_OPTIONS_CAPCASE); False refuses the whole command, as
+# _DECLARE_OPTIONS did before S144-Q-338. Such a value can REPLACE a
+# counted one (`F=--no-verify; declare -c F=x; git commit $F` ran
+# `commit X`), so _has_bypass and _bypass_targets compute the answer with
+# it off first and only add to it, and only for a command
+# _declare_capcase_hint names.
+_DECLARE_CAPCASE = contextvars.ContextVar("stop_claim_gate_declare_capcase",
+                                          default=True)
+_DECLARE_OPTIONS_CAPCASE = {
+    **_DECLARE_OPTIONS,
+    "declare": _DECLARE_OPTIONS["declare"] | {"c"},
+    "typeset": _DECLARE_OPTIONS["typeset"] | {"c"}}
+# S144-Q-338: _declare_capcase_hint's parts, read with quotes and
+# backslashes removed (`declare '-c'`, `\declare -c` run it).
+_CAPCASE_QUOTES = re.compile(r"""[\\'"]""")
+_CAPCASE_BUILTIN = re.compile(
+    r"(?<![\w-])(?:declare|typeset|local)(?![\w-])")
+_CAPCASE_OPTION = re.compile(r"(?<![\w-])[-+][A-Za-z]*c")
+
+
+def _declare_options() -> dict:
+    """Return the letters each declaration builtin takes (S144-Q-338)."""
+    if _DECLARE_CAPCASE.get() is True:
+        return _DECLARE_OPTIONS_CAPCASE
+    return _DECLARE_OPTIONS
+
+
+def _declare_capcase_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `c` declaration (S144-Q-338)."""
+    # Only such a command reads differently under _DECLARE_CAPCASE.
+    plain = _CAPCASE_QUOTES.sub("", command)
+    return bool(_CAPCASE_BUILTIN.search(plain)
+                and _CAPCASE_OPTION.search(plain))
+
+
 # S144-Q-315: a cheap precheck for a command that may hold one (only such
 # a command can read differently under _DECLARE_ASSIGN).
 _DECLARE_ASSIGN_HINT = re.compile(
@@ -3739,7 +3778,10 @@ def _declare_reads(statement, local=False):
 
     S144-Q-331: LOCAL (the statement sits inside a function body) also
     reads a `local` builtin, exactly as `declare` (measured with Git Bash
-    5.2: the same letters, `-p` / `-f` / `-i` / `-q` as declare's)."""
+    5.2: the same letters, `-p` / `-f` / `-i` / `-q` as declare's).
+
+    S144-Q-338: the letters each builtin takes are _declare_options'
+    (declare / typeset / `local` take `c` under _DECLARE_CAPCASE)."""
     raw = _TOKEN.findall(statement)
     words = _tokens(statement)
     i = 0
@@ -3762,7 +3804,7 @@ def _declare_reads(statement, local=False):
     builtin = words[i].replace("\\", "")
     if local and builtin == "local":
         builtin = "declare"
-    valid = _DECLARE_OPTIONS.get(builtin)
+    valid = _declare_options().get(builtin)
     if valid is None:
         return None
     i += 1
@@ -7838,17 +7880,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run without the here-document head-line reading
     (_HEREDOC_LINE False: the answer before S144-Q-334 exactly), and only
     a COMMAND _HEREDOC_LINE_HINT names that it does not count is walked
-    again with it (_has_bypass_heredoc), so it only adds."""
+    again with it (_has_bypass_heredoc), so it only adds.
+
+    S144-Q-338: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run refusing a declaration's `c` letter
+    (_DECLARE_CAPCASE False: the answer before S144-Q-338 exactly), and
+    only a COMMAND _declare_capcase_hint names that it does not count is
+    walked again taking it (_has_bypass_capcase), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _HEREDOC_LINE.get() is True:
+        if _DECLARE_CAPCASE.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_heredoc, extra=extra, expand=expand, late=late),
+                _has_bypass_capcase, extra=extra, expand=expand, late=late),
                 command)
-        return _has_bypass_heredoc_walk(command, extra=extra, expand=expand,
+        return _has_bypass_capcase_walk(command, extra=extra, expand=expand,
                                         late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_capcase(command: str, *, extra: bool, expand: bool,
+                        late: bool) -> bool:
+    """Return the walk refusing the `c` letter, or taking it."""
+    # S144-Q-338: the top-level walk with _DECLARE_CAPCASE False (the
+    # answer before S144-Q-338 exactly) OR, for a COMMAND
+    # _declare_capcase_hint names, the walk with it. Inside a memo scope.
+    token = _DECLARE_CAPCASE.set(False)
+    try:
+        found = _has_bypass_capcase_walk(command, extra=extra, expand=expand,
+                                         late=late)
+    finally:
+        _DECLARE_CAPCASE.reset(token)
+    if found or not _declare_capcase_hint(command):
+        return found
+    return _has_bypass_capcase_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_capcase_walk(command: str, *, extra: bool, expand: bool,
+                             late: bool) -> bool:
+    """Return the top-level walk under the _DECLARE_CAPCASE mode in force."""
+    # S144-Q-338: COMMAND has its comments removed; S144-Q-334 is the
+    # layer inside it.
+    if _HEREDOC_LINE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_heredoc, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_heredoc_walk(command, extra=extra, expand=expand,
+                                    late=late)
 
 
 def _has_bypass_heredoc(command: str, *, extra: bool, expand: bool,
@@ -8259,9 +8338,11 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     sub_value = _SUB_VALUE.get() is True
     # S144-Q-334: the walk's readings differ by _HEREDOC_LINE (read in the
     # key itself, so this walk keeps its local and statement counts).
+    # S144-Q-338: the walk's declarations differ by _DECLARE_CAPCASE
+    # (read in the key too, as for S144-Q-334).
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
-           _HEREDOC_LINE.get() is True,
+           _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -10519,8 +10600,39 @@ def _bypass_targets(command, cwd):
     _HEREDOC_LINE_HINT names that the walk with the reading counts, each
     target that walk places that it does not name yet: `git <<EOF -C
     <rc> commit -n` -> [<rc>], `cat <<EOF | git -C <rc> commit -n -F
-    -<NL>msg<NL>EOF` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_heredoc, _comment_free(command), cwd)
+    -<NL>msg<NL>EOF` -> [<rc>].
+
+    S144-Q-338: the OUTERMOST layer, around every one above: a
+    declaration's `c` (capitalize) letter is refused (_DECLARE_CAPCASE
+    False: the answer before S144-Q-338 exactly), then, for a COMMAND
+    _declare_capcase_hint names that the walk taking it counts, each
+    target that walk places that it does not name yet: `declare -c
+    G=gIT; $G -C <rc> commit -n` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_capcase, _comment_free(command), cwd)
+
+
+def _bypass_targets_capcase(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-338 there)."""
+    if _DECLARE_CAPCASE.get() is not True:
+        return _bypass_targets_heredoc(command, cwd)
+    token = _DECLARE_CAPCASE.set(False)
+    try:
+        base = _bypass_targets_heredoc(command, cwd)
+    finally:
+        _DECLARE_CAPCASE.reset(token)
+    if None in base or not _declare_capcase_hint(command):
+        return base
+    # The walk taking the letter must count COMMAND (as for S144-Q-334).
+    if not _has_bypass_capcase_walk(command, extra=True, expand=True,
+                                    late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_heredoc(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_heredoc(command: str, cwd: str) -> list:

@@ -33,7 +33,8 @@ Kept as decided (each with its Reverses-if):
 - `declare -c` (capitalize) is still refused by _DECLARE_OPTIONS though
   bash 5.2 takes it (`declare -c G=gIT` held `Git`, measured): a
   separate root cause, filed by this cycle rather than widened here.
-  Reverses if: that row ships.
+  Reverses if: that row ships. (Shipped by S144-Q-338: `declare -c` is
+  now read, tests/test_stop_claim_gate_declare_capcase_s144q338.py.)
 """
 from __future__ import annotations
 
