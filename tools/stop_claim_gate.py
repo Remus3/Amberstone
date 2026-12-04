@@ -3184,6 +3184,9 @@ def _assigned_one(statement: str, variables: dict) -> bool:
     _assigned before S144-Q-353: a statement that only assigns shell
     variables, one target per assignment.
     """
+    # S144-Q-367: a `$(REF)` PowerShell reads as its reference is read as
+    # `${NAME}` first (`$C="$($G)t"`), as the walk's own words are.
+    statement = _ps_sub_ref_text(statement, variables)
     if _PS_SCOPED_ASSIGN.get() is True:
         # S144-Q-329: a scoped, braced or typed PowerShell target
         # (`$global:F='-n'`, `${F}='-n'`, `[string]$F='-n'`), read as its
@@ -6225,6 +6228,104 @@ def _held_raw(statement, variables):
     return _TOKEN.findall(_held_text(statement, variables))
 
 
+# S144-Q-367: whether a PowerShell subexpression whose body is one plain
+# variable reference (`$($G)`, `$( $G )`, `$(${G})`, `$($global:G)`) is read
+# as that reference, written `${NAME}` so a letter after it stays out of
+# the name (`"$($G)t"` -> `"${G}t"`). The walk held a `$( ... )` unknown
+# (S144-Q-346), so `$G='gi'; & "$($G)t" -C <rc> commit -n` and `$F='-n';
+# git -C <rc> commit "$($F)"` were MISSES, fail open: powershell.exe 5.1
+# runs `git -C <rc> commit -n` for both (measured, a `git` stub function).
+# In bash `$($G)` RUNS the command `$G` names, so only a name a PowerShell
+# statement assigned (_PS_HELD) or a PowerShell-only spelling is read
+# (_ps_sub_ref_part). True reads it; False never (the walk before
+# S144-Q-367). _has_bypass and _bypass_targets compute the answer with it
+# off first and only add to it (_has_bypass_ps_sub_ref,
+# _bypass_targets_ps_sub_ref).
+_PS_SUB_REF = contextvars.ContextVar("stop_claim_gate_ps_sub_ref",
+                                     default=True)
+# S144-Q-367: an unescaped `$(` with a `$` as the first thing in its body.
+_PS_SUB_REF_HINT = re.compile(r"(?<!`)\$\(\s*\$")
+# S144-Q-367: an unescaped `$(` and the blanks after it; the blanks and the
+# `)` that close a one-reference body.
+_PS_SUB_REF_OPEN = re.compile(r"(?<!`)\$\(\s*")
+_PS_SUB_REF_CLOSE = re.compile(r"\s*\)")
+_PS_SUB_REF_END = re.compile(r"\s*\Z")
+# S144-Q-367: a single-quoted span (read as it is), a double-quoted one, or
+# a run of neither; an unclosed quote runs to the end.
+_PS_SUB_REF_SPAN = re.compile(r"""'[^']*(?:'|\Z)|"[^"]*(?:"|\Z)|[^'"]+""")
+
+
+def _ps_sub_ref_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `$(` around a reference.
+
+    S144-Q-367: only such a command reads differently under _PS_SUB_REF.
+    Pure.
+    """
+    return _PS_SUB_REF_HINT.search(command) is not None
+
+
+def _ps_sub_ref_part(part: str, powershell: frozenset, *,
+                     final: bool) -> str:
+    """Return PART with each one-reference subexpression as `${NAME}`.
+
+    S144-Q-367: PART is a double-quoted span or an unquoted run. A `$(`
+    whose body is one reference (_var_ref) with blanks around it and
+    nothing else is rewritten `${NAME}` (its scope kept: `${global:G}`)
+    when the name is in POWERSHELL (the walk's _PS_HELD names) or the
+    spelling is PowerShell's own (`$global:G`, `$env:G`); anything else is
+    left as it is (a member, an index, a `;`, a second word, a bash name
+    or a name nothing assigned). The walk reads a _bare statement, whose
+    trailing `)` closers are stripped (`git commit $($F`), so in a FINAL
+    unquoted run a body that reaches the end is read closed; one with no
+    `)` in the source is a parse error there (nothing runs), read the
+    same: an over-count, fail closed (as S144-Q-365's _ps_literal_rest).
+    """
+    out = []
+    at = 0
+    for opened in _PS_SUB_REF_OPEN.finditer(part):
+        if opened.start() < at:
+            continue
+        ref = _var_ref().match(part, opened.end())
+        if ref is None:
+            continue
+        name = ref.group(1) or ref.group(2)
+        close = _PS_SUB_REF_CLOSE.match(part, ref.end())
+        if close is None and final and not part[ref.end():].strip():
+            close = _PS_SUB_REF_END.match(part, ref.end())
+        if name is None or close is None:
+            continue
+        written = ref.group(0)[1:]
+        if ":" not in written and name.lower() not in powershell:
+            continue
+        if written.startswith("{"):
+            written = written[1:-1]
+        out.append(part[at:opened.start()] + "${" + written + "}")
+        at = close.end()
+    return "".join(out) + part[at:]
+
+
+def _ps_sub_ref_text(statement: str, variables: dict) -> str:
+    """Return STATEMENT with its one-reference subexpressions read.
+
+    S144-Q-367: under _PS_SUB_REF, each double-quoted span and unquoted
+    run of STATEMENT is read by _ps_sub_ref_part with the PowerShell
+    names VARIABLES holds; a single-quoted span is kept as it is. With the
+    mode off, or no such `$(` in STATEMENT, STATEMENT comes back as it is.
+    """
+    if _PS_SUB_REF.get() is not True or not _ps_sub_ref_hint(statement):
+        return statement
+    powershell = variables.get(_PS_HELD, frozenset())
+
+    def read(span: "re.Match") -> str:
+        part = span.group(0)
+        if part.startswith("'"):
+            return part
+        return _ps_sub_ref_part(
+            part, powershell,
+            final=span.end() == len(statement) and not part.startswith('"'))
+    return _PS_SUB_REF_SPAN.sub(read, statement)
+
+
 # S144-Q-363: whether _held_text reads a word that is double quotes around
 # PowerShell references whose values are all empty or unknown (`"$R"`
 # after `$R=''`, `$R=$null` or `$R=$(true)`; `"$env:U"`) as those
@@ -6295,7 +6396,12 @@ def _ps_empty_text(statement: str, variables: dict) -> str:
     whose values in VARIABLES are empty or unknown) loses its quotes, so
     the expansion that follows drops it as an unquoted one; with the mode
     off, or no `"$` in STATEMENT, STATEMENT comes back as it is.
+
+    S144-Q-367: first, under _PS_SUB_REF, each `$(REF)` PowerShell reads
+    as its reference is written `${NAME}` (_ps_sub_ref_text), so every
+    reader of a statement's words (this one's callers) sees it.
     """
+    statement = _ps_sub_ref_text(statement, variables)
     if _PS_EMPTY_ARG.get() is not True or not _ps_empty_arg_hint(statement):
         return statement
     powershell = variables.get(_PS_HELD, frozenset())
@@ -10847,17 +10953,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_PS_EMPTY_ARG False: the answer before S144-Q-363 exactly), and only
     a COMMAND _ps_empty_arg_hint names that it does not count is walked
     again dropping the ones PowerShell 5.1 drops (_has_bypass_ps_empty),
-    so it only adds."""
+    so it only adds.
+
+    S144-Q-367: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run holding every `$(REF)` unknown (_PS_SUB_REF
+    False: the answer before S144-Q-367 exactly), and only a COMMAND
+    _ps_sub_ref_hint names that it does not count is walked again reading
+    each as its reference (_has_bypass_ps_sub_ref), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _PS_EMPTY_ARG.get() is True:
+        if _PS_SUB_REF.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_ps_empty, extra=extra, expand=expand,
+                _has_bypass_ps_sub_ref, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_ps_empty_walk(command, extra=extra,
-                                         expand=expand, late=late)
+        return _has_bypass_ps_sub_ref_walk(command, extra=extra,
+                                           expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ps_sub_ref(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk holding `$(REF)` unknown, or reading it."""
+    # S144-Q-367: the top-level walk with _PS_SUB_REF False (the answer
+    # before S144-Q-367 exactly) OR, for a COMMAND _ps_sub_ref_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _PS_SUB_REF.set(False)
+    try:
+        found = _has_bypass_ps_sub_ref_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _PS_SUB_REF.reset(token)
+    if found or not _ps_sub_ref_hint(command):
+        return found
+    return _has_bypass_ps_sub_ref_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_ps_sub_ref_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _PS_SUB_REF mode in force."""
+    # S144-Q-367: COMMAND has its comments removed; S144-Q-363 is the
+    # layer inside it.
+    if _PS_EMPTY_ARG.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_empty, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ps_empty_walk(command, extra=extra,
+                                     expand=expand, late=late)
 
 
 def _has_bypass_ps_empty(command: str, *, extra: bool, expand: bool,
@@ -10990,25 +11133,16 @@ def _has_bypass_outer(command: str) -> bool:
     COMMAND has its comments removed; the walk runs under the modes in
     force (_FUNC_PAREN's layer included, and S144-Q-357 (a):
     _FUNC_CALL_SUB's; S144-Q-361: and _FUNC_CALL_ARGS'; S144-Q-362: and
-    _EVAL_TEXT's; S144-Q-363: and _PS_EMPTY_ARG's), inside the caller's
-    memo scope.
+    _EVAL_TEXT's; S144-Q-363: and _PS_EMPTY_ARG's; S144-Q-367: and
+    _PS_SUB_REF's), inside the caller's memo scope. S144-Q-367: below
+    _PS_SUB_REF's layer the chain is _has_bypass_ps_sub_ref_walk's (each
+    `*_walk` dispatches to the layer inside it, and _memo_scope opens no
+    new scope inside the caller's), so it is not spelled out again here.
     """
-    if _PS_EMPTY_ARG.get() is True:
-        return _has_bypass_ps_empty(command, extra=True, expand=True,
-                                    late=True)
-    if _EVAL_TEXT.get() is True:
-        return _has_bypass_eval_text(command, extra=True, expand=True,
-                                     late=True)
-    if _FUNC_CALL_ARGS.get() is True:
-        return _has_bypass_func_args(command, extra=True, expand=True,
-                                     late=True)
-    if _FUNC_CALL_SUB.get() is True:
-        return _has_bypass_call_sub(command, extra=True, expand=True,
-                                    late=True)
-    if _FUNC_PAREN.get() is True:
-        return _has_bypass_func_paren(command, extra=True, expand=True,
+    if _PS_SUB_REF.get() is True:
+        return _has_bypass_ps_sub_ref(command, extra=True, expand=True,
                                       late=True)
-    return _has_bypass_func_paren_walk(command, extra=True, expand=True,
+    return _has_bypass_ps_sub_ref_walk(command, extra=True, expand=True,
                                        late=True)
 
 
@@ -11658,8 +11792,10 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-361: its call replays and body walks by _FUNC_CALL_ARGS.
     # S144-Q-362: its readings by _EVAL_TEXT.
     # S144-Q-363: its held words by _PS_EMPTY_ARG.
+    # S144-Q-367: its words and assignments by _PS_SUB_REF.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
+           _PS_SUB_REF.get() is True,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
@@ -14210,9 +14346,42 @@ def _bypass_targets(command, cwd):
     answer before S144-Q-363 exactly), then, for a COMMAND
     _ps_empty_arg_hint names that the walk dropping the ones PowerShell
     5.1 drops counts, each target that walk places that it does not name
-    yet: `$R=''; bash "$R" -c 'git -C <rc> commit -n'` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ps_empty, _comment_free(command),
+    yet: `$R=''; bash "$R" -c 'git -C <rc> commit -n'` -> [<rc>].
+
+    S144-Q-367: the OUTERMOST layer, around every one above: every
+    `$(REF)` is held unknown (_PS_SUB_REF False: the answer before
+    S144-Q-367 exactly), then, for a COMMAND _ps_sub_ref_hint names that
+    the walk reading each as its reference counts, each target that walk
+    places that it does not name yet: `$G='gi'; & "$($G)t" -C <rc> commit
+    -n` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ps_sub_ref, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_ps_sub_ref(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-367)."""
+    if _PS_SUB_REF.get() is not True:
+        return _bypass_targets_ps_empty(command, cwd)
+    token = _PS_SUB_REF.set(False)
+    try:
+        base = _bypass_targets_ps_empty(command, cwd)
+    finally:
+        _PS_SUB_REF.reset(token)
+    if None in base or not _ps_sub_ref_hint(command):
+        return base
+    # The walk reading them must count COMMAND (the top-level _has_bypass
+    # walk under the modes in force, as for S144-Q-363): a reading that
+    # only drops a count must not read as a counted command placed
+    # nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_empty(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-363):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ps_empty(command: str, cwd: str) -> list:

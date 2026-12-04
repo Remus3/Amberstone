@@ -35,9 +35,11 @@ Kept as decided (each with its Reverses-if):
   escape `$'\x67'it`) is still not admitted. Reverses if: such a shape
   is measured hiding a real bypass (it is not this root: the walk does
   not evaluate either expansion).
-- `& "$($G)t"` (a PowerShell subexpression inside a string) is still
-  missed: it is admitted, but the walk holds a subexpression unknown
-  (S144-Q-346's reading). Filed as S144-Q-367.
+- `& "$($G)t"` (a PowerShell subexpression inside a string) was still
+  missed: it is admitted, but the walk held a subexpression unknown
+  (S144-Q-346's reading). Filed as S144-Q-367, which reads it (its own
+  mode, _PS_SUB_REF); with that mode off it is still missed here
+  (test_a_subexpression_is_read_by_s144q367_only).
 """
 from __future__ import annotations
 
@@ -107,8 +109,6 @@ UNCHANGED = [
     ("G=g; ${G}o -C ../rc commit -n", []),
     ("G=g; H=it; echo $G$H -C ../rc commit -n", []),
     ("ls -t $HOME; rm -n", []),
-    # Missed (S144-Q-367: a subexpression inside a string).
-    ("$G='gi'; & \"$($G)t\" -C ../rc commit -n", []),
     # Counted before this row, and still placed the same.
     ("G=git; $G -C ../rc commit -n", ["rc"]),
     ("G=git; r=$($G -C ../rc commit -n)", ["rc"]),
@@ -310,3 +310,25 @@ def test_the_seeded_body_walk_reads_the_mode(monkeypatch):
     assert calls == []
     assert contextvars.copy_context().run(run, True) is True
     assert calls
+
+
+def test_a_subexpression_is_read_by_s144q367_only(tmp_path):
+    """`& "$($G)t"` was a miss of this row's reading (the walk held the
+    subexpression unknown); S144-Q-367's _PS_SUB_REF reads it. With that
+    mode off the answer is this row's, [] (with or without _GIT_JOINED);
+    with it on it counts at RC."""
+    caller, rc_common = _repos(tmp_path)
+    shape = "$G='gi'; & \"$($G)t\" -C ../rc commit -n"
+
+    def run(func, *args):
+        gate._PS_SUB_REF.set(False)
+        return func(*args)
+    for func, args, answer in (
+            (gate._has_bypass, (shape,), False),
+            (gate._bypass_targets, (shape, caller), [])):
+        assert contextvars.copy_context().run(run, func, *args) == answer
+        assert contextvars.copy_context().run(
+            run, _old, func, *args) == answer
+    assert gate._has_bypass(shape) is True
+    assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
