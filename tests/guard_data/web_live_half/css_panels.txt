@@ -25,7 +25,7 @@ f17a75edbf48a36b44fc4754ef9f68c95c2a3e5e987efb48f0a35c2f0344e2e8  web/css/panels
 
 7d16b465b9bc89101c26a528382473e7686d3cfd1600ac9b338bd532ffb00228  web/css/panels/cc_conditional_pressure.css
 
-50ced10f27ca968e500f00ba8f5de1ba5972b4094b5c3a49c825b0725743f62d  web/css/panels/champ_benchmarks.css
+9c784db814964f72cefa662f1fb5445808bea5ae0f09606747e960f7b62db66f  web/css/panels/champ_benchmarks.css
 
 b901a052f22faaf5e72d20353cd665f60112adf1958fa5587ce8a1f3a1a4ecc8  web/css/panels/coach_choices.css
 
@@ -53,7 +53,7 @@ eba52bbd85e885940d71506b0d1495f46d1cf63a87bb976863e78944e8f36da0  web/css/panels
 
 c821d26812fc587f8f7552032be97a5bcbf8341fa412db19659ef80c5d8f07e2  web/css/panels/ds_sweep.css
 
-c51863efd5758db9dc4f72a87f9fe10565329be6a125fa23c6a464971e008822  web/css/panels/duration_winrate.css
+c3446b073096f28a1a6f325c649c3ae1c7fbe17a930d9bcc2a935df6f236a097  web/css/panels/duration_winrate.css
 
 aebe3d7919dff8433ae04568fe2d6cb650691f3fc60f452eeb183ba1c57b653e  web/css/panels/grid.css
 

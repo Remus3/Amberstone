@@ -135,7 +135,10 @@
   color: var(--text-faint, #9ca3af);
   line-height: 1.5;
 }
-#bi-duration-mount .dw-empty {
+/* S144-U-693: the loading line a key paints while its answer is out
+ * reads as the empty / unavailable lines do. */
+#bi-duration-mount .dw-empty,
+#bi-duration-mount .dw-loading {
   font-size: var(--fs-sm, 18px);
   color: var(--text-faint, #9ca3af);
   padding: var(--space-5, 24px) 0;

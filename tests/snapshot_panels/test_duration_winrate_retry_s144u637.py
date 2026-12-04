@@ -49,7 +49,8 @@ _BODY = {
         encoding="utf-8"),
 }
 
-# What the mount shows: "blank", "degraded" (its "unavailable" line),
+# What the mount shows: "blank", "loading" (S144-U-693, its answer is out),
+# "degraded" (its "unavailable" line),
 # "chart" (a painted chart), "empty" (the "Not enough ... games" state) or
 # "other", plus the selected mode button.
 _PAINT = """() => {
@@ -58,6 +59,7 @@ _PAINT = """() => {
   const sel = h.querySelector('.dw-mode-btn[aria-selected="true"]');
   let paint = 'other';
   if (!h.firstChild) paint = 'blank';
+  else if (h.querySelector('.dw-loading')) paint = 'loading';
   else if (/unavailable/.test(h.textContent)) paint = 'degraded';
   else if (h.querySelector('.dw-chart')) paint = 'chart';
   else if (h.querySelector('.dw-empty')) paint = 'empty';
@@ -212,8 +214,9 @@ def test_a_failed_or_hung_first_answer_is_held_off(
     assert reads[0][0]["aram"] == 1, reads
     assert reads[1][0]["aram"] == 1, (
         f"{kind}: asked again inside the 15 s window: {reads}")
-    # A failed answer says so at once; a hung one is not yet failed.
-    want = "blank" if kind == "hang" else "degraded"
+    # A failed answer says so at once; a hung one is not yet failed, so its
+    # key paints the loading line (S144-U-693; before, a blank mount).
+    want = "loading" if kind == "hang" else "degraded"
     assert reads[1][1] == want, (kind, reads)
 
 

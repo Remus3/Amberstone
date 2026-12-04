@@ -53,6 +53,9 @@ const _CACHE = Object.create(null);     // `${mode}|${champ||'all'}` -> response
 // request settles as failed after 15 s, the key is held off 15 s, then the
 // tab asks again on its own, at most 3 times in a row.
 const _GUARD = createGuardedFetch();
+// S144-U-693: a key whose last ask failed and has not answered since, so a
+// press inside its back-off paints "unavailable", not a loading line.
+const _FAILED = Object.create(null);
 const _TS = Object.create(null);
 const _TTL_MS = 5 * 60 * 1000;
 // Tendency threshold in winrate percentage points - below it the lean is
@@ -223,9 +226,11 @@ function _modeBar() {
 // S144-U-404: the chart under the mode tablist is the one tabpanel its tabs
 // control, labelled by the selected tab (the tabs share it: a mode swaps the
 // panel's content, it does not show another panel).
-function _panel(inner) {
+// S144-U-693: a panel whose answer is still out says so (aria-busy).
+function _panel(inner, busy) {
   return `<div id="${_PANE}-panel" role="tabpanel" ` +
-    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}">${inner}</div>`;
+    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}"` +
+    `${busy ? ' aria-busy="true"' : ''}>${inner}</div>`;
 }
 
 function _champPicker() {
@@ -533,6 +538,25 @@ function _degraded() {
   }
 }
 
+// S144-U-693: a key with no answer yet paints the head (its mode button
+// selected, the picker as filtered) over a loading line while its request
+// is out. Before, it painted nothing, so a pressed mode or a typed champion
+// kept the LEFT key's chart (and its chip and caption) under the new
+// selection for up to 15 s, and a first open was a blank mount. The
+// signature is the loading line's own, so a repeat render (the champion
+// index landing) skips the rebuild and the answer always replaces it.
+function _loading() {
+  const mount = document.getElementById(_MOUNT);
+  if (!mount) return;
+  const sig = 'loading|' + _key(_mode, _champId);
+  if (sig === _sig) return;
+  _sig = sig;
+  const who = _champName ? `${_esc(_champName)} ` : '';
+  _swap(mount, _head(null) +
+    _panel(`<div class="dw-loading">Loading ${who}` +
+      `${_esc(_mode.toUpperCase())} game-length stats...</div>`, true));
+}
+
 // CHAMPS hydrates async: if the panel painted before the champions index
 // landed, force one re-render (sig reset) so the datalist fills. Only when
 // the mount already has content - never an eager first fetch. Re-render via
@@ -557,9 +581,15 @@ export function renderDurationWinrate() {
   // left under its own selected button.
   if (cached) _paint(cached);
   if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) return;
-  _GUARD.get(key, _url(mode, champ),
+  // S144-U-693: the failed mark is restored when no ask starts (in flight,
+  // or held off after a failure); a started ask clears it, and its own
+  // failure sets it again.
+  const wasFailed = !!_FAILED[key];
+  _FAILED[key] = false;
+  const started = _GUARD.get(key, _url(mode, champ),
     (data) => data.ok !== false,
     (data) => {
+      _FAILED[key] = false;
       _CACHE[key] = data; _TS[key] = Date.now();
       // A painter error degrades the tab, as the old fetch catch did.
       if (_key(_mode, _champId) === key) {
@@ -568,6 +598,7 @@ export function renderDurationWinrate() {
     },
     _retry,
     () => {
+      _FAILED[key] = true;
       // Only the key on screen says it failed, and a key with an answer
       // keeps it: a 5 min old personal-corpus chart beats the
       // "unavailable" line.
@@ -575,6 +606,12 @@ export function renderDurationWinrate() {
       if (_CACHE[key]) _paint(_CACHE[key]);
       else _degraded();
     });
+  if (!started) _FAILED[key] = wasFailed;
+  // S144-U-693: a key with no answer paints now, not when (if) one lands:
+  // "unavailable" while its failure is held off, else the loading line.
+  if (cached || _key(_mode, _champId) !== key) return;
+  if (_FAILED[key]) _degraded();
+  else _loading();
 }
 
 // The back-off's nudge: re-render only a tab that already holds content,
