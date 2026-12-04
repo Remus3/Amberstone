@@ -35,11 +35,49 @@ number in the panel, i.e. the TOP-ranked player's HP, not yours.
 import logging
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger("rc.tft.ocr")
+
+
+# The exception's type name, module-qualified unless a builtin: a bare
+# "Error" said nothing about a binascii.Error from a corrupt relay body.
+def _exc_name(exc: BaseException) -> str:
+    cls = type(exc)
+    mod = getattr(cls, "__module__", "") or ""
+    return cls.__qualname__ if mod == "builtins" else f"{mod}.{cls.__qualname__}"
+
+
+# _Streak: log a failure at WARNING once per streak; repeats go to debug. A
+# streak is a run of failures of one exception type; ok() ends it. The OCR
+# thread polls every 2 s, so a WARNING per failure flooded the log while a
+# debug-only failure left a dead reader invisible (S144-T-2310). The WARNING
+# names the exception type only; its text goes to debug.
+class _Streak:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._key = None  # the failing exception type's name, or None
+
+    def fail(self, what: str, exc: BaseException) -> None:
+        key = _exc_name(exc)
+        with self._lock:
+            first = self._key != key
+            self._key = key
+        if first:
+            logger.warning("TFT OCR: %s failed (%s); repeats logged at debug "
+                           "until a success", what, key)
+        logger.debug("TFT OCR: %s failed: %s: %s", what, key, exc)
+
+    def ok(self) -> None:
+        with self._lock:
+            self._key = None
+
+
+# One streak for the module-level relay frame fetch (shared by every reader).
+_FRAME_STREAK = _Streak()
 
 # -- Tesseract path (default install dir; PATH is the fallback) --------------
 _TESS_CMD = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
@@ -70,6 +108,9 @@ _THRESHOLD = 140
 # about four Tesseract calls; shop / scoreboard / traits belong to the TFT-07
 # capture bursts, not the 2 s poll).
 _LIVE_FIELDS = ("stage", "level", "gold", "own_hp")
+
+# A gold count is at most 999; a longer digit run is a misread (S144-T-2311).
+_GOLD_MAX_DIGITS = 3
 
 # How often to try OCR (seconds). Vision already runs every round; OCR runs faster.
 _OCR_INTERVAL = 2.0
@@ -118,6 +159,9 @@ def _capture_full_frame():
     has no League window. Local `PIL.ImageGrab.grab()` was capturing the
     dashboard browser instead of the game. `tft_vision_reader._capture_game`
     was already migrated to the relay; this OCR sibling was missed.
+
+    No frame yet is not a failure (debug); a frame that will not decode is,
+    and is warned once per streak (S144-T-2310).
     """
     try:
         import base64 as _b64
@@ -126,11 +170,15 @@ def _capture_full_frame():
         from modes.shared_vision import _capture_screen as _relay_capture
         full_b64 = _relay_capture()
         if not full_b64:
+            logger.debug("TFT OCR: no relay frame")
             return None
-        return _Image.open(_io.BytesIO(_b64.b64decode(full_b64))).convert("RGB")
+        with _Image.open(_io.BytesIO(_b64.b64decode(full_b64))) as img:
+            frame = img.convert("RGB")
     except Exception as exc:  # noqa: BLE001
-        logger.debug("TFT OCR: relay fetch failed: %s", exc)
+        _FRAME_STREAK.fail("relay frame fetch", exc)
         return None
+    _FRAME_STREAK.ok()
+    return frame
 
 
 def _scaled_bbox(bbox, size) -> Optional[tuple]:
@@ -253,10 +301,12 @@ def _ocr_gold(img, tess) -> Optional[int]:
     """OCR the gold counter. Shows 0-99 typically.
 
     NOT called by TftOcrReader.read(): no region is validated for it (module
-    docstring). Kept as the parse half for when one is.
+    docstring). Kept as the parse half for when one is. A digit run longer
+    than three is not a gold count, and past 4300 digits int() raised
+    ValueError out of this helper (S144-T-2311).
     """
     text = _ocr_digits(img, tess)
-    if text:
+    if text and len(text) <= _GOLD_MAX_DIGITS:
         val = int(text)
         if 0 <= val <= 999:
             return val
@@ -278,8 +328,12 @@ class TftOcrReader:
     """
 
     def __init__(self, engine=None, profile=None) -> None:
-        self._tess = _init_tesseract()  # legacy helpers (save_debug_crops) only
-        self._last_read = 0.0
+        # No legacy pytesseract handle here (S144-T-2309): nothing read it, and
+        # building it logged "OCR disabled" at WARNING on a box without
+        # pytesseract while this reader was ready, and re-pointed the
+        # process-wide pytesseract binary on every construction.
+        self._last_read = None  # time.monotonic() of the last read, None before one
+        self._read_streak = _Streak()
         self._cache: dict = {}
         self._region_overrides: dict = {}  # legacy save_debug_crops calibration
         self._engine = engine
@@ -364,12 +418,15 @@ class TftOcrReader:
         Read all OCR fields. Returns dict with keys:
           stage_round, level, gold, hp
         Missing/failed fields are omitted from the dict.
-        Cached for _OCR_INTERVAL seconds unless force=True.
+        Cached for _OCR_INTERVAL seconds unless force=True, on the monotonic
+        clock: on the wall clock a step back froze the reads for as long as
+        the step (S144-T-2308).
         """
         if not self._available:
             return {}
-        now = time.time()
-        if not force and (now - self._last_read) < _OCR_INTERVAL:
+        now = time.monotonic()
+        if (not force and self._last_read is not None
+                and (now - self._last_read) < _OCR_INTERVAL):
             return dict(self._cache)
 
         result = {}
@@ -382,10 +439,12 @@ class TftOcrReader:
             return result
         try:
             result = self.read_frame_fields(full_img)
-            logger.debug("OCR read: %s", result)
         except Exception as e:  # noqa: BLE001
-            logger.warning("OCR read error: %s", e)
+            self._read_streak.fail("read", e)
             result = {}
+        else:
+            self._read_streak.ok()
+            logger.debug("OCR read: %s", result)
 
         self._cache = dict(result)
         self._last_read = now
@@ -393,12 +452,16 @@ class TftOcrReader:
 
     def read_stage_round_only(self) -> Optional[str]:
         """Fastest path - just the round counter. One relay round-trip."""
+        # A failure is None, logged once per streak (it used to be silent).
         if not self._available:
             return None
         try:
-            return self.read_frame_fields(_capture_full_frame(), ("stage",)).get("stage_round")
-        except Exception:  # noqa: BLE001
+            got = self.read_frame_fields(_capture_full_frame(), ("stage",)).get("stage_round")
+        except Exception as e:  # noqa: BLE001
+            self._read_streak.fail("stage read", e)
             return None
+        self._read_streak.ok()
+        return got
 
     def save_debug_crops(self, out_dir: str = str(Path(__file__).resolve().parent.parent / "data" / "ocr_debug")) -> None:
         """Save all region crops for manual inspection/calibration."""
