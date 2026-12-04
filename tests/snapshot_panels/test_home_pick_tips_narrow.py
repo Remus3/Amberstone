@@ -173,7 +173,7 @@ _AUTHORED_JS = """
 # Computed at HEAD before the fix (RM-1434): the narrow blocks must not
 # reach the desktop or the companion.
 _AUTHORED = {
-    (1920, 920): {"rowCols": "96 1023", "valueWs": "nowrap",
+    (1920, 920): {"rowCols": "96 1108", "valueWs": "nowrap",
                   "valueOverflow": "ellipsis", "champWs": "nowrap", "cardH": 132},
     (923, 1280): {"rowCols": "96 683", "valueWs": "nowrap",
                   "valueOverflow": "ellipsis", "champWs": "nowrap", "cardH": 212},
@@ -184,7 +184,9 @@ _AUTHORED = {
 # the tips' value track is the card width minus that line. The line joins its
 # parts with U+00B7 dots, which the RM-1078 stub font (U+0020..U+007E only)
 # leaves to the host's fallback face, so the track is a host fact: CI run
-# 42136608451 read "96 1008" where Windows reads "96 1023". Off Windows that
+# 42136608451 read "96 1008" where Windows read "96 1023". S144-U-658: the
+# fixture's pick modes are the store's ("ARAM/SR", was "ARAM/Ranked Solo"), so
+# the reason line is shorter and Windows reads "96 1108". Off Windows that
 # track is not pinned there; the label track is, and on every host the value
 # track takes the rest of the row and no fixture tip is cut. At 923x1280 the
 # body is one column and the track (683) read the same on both.

@@ -34,7 +34,10 @@ No game, match or player id (RM-906).
 
 The database is not in the tree, so the counts above are the record of the
 measurement; the pins below assert the DDragon / index half, which is
-tracked. Still open (S144-U-542 residue, filed as S144-U-544 and S144-U-545):
+tracked. S144-U-658 re-rooted home.json on the store's vocabulary (modes
+SR / ARAM / ARENA, three recent rows, six item slots with 0 = empty), so the
+Senna row is now recent[0] and its five ids carry a trailing empty slot.
+Still open (S144-U-542 residue, filed as S144-U-544 and S144-U-545):
 last_match_sr.json, replay.json and every Arena fixture.
 """
 import json
@@ -58,7 +61,7 @@ FIXTURE_MAP = {
     "active_match_aram_mayhem": HA,
     "champ_select_aram": HA,
 }
-HOME_MODE_MAP = {"ARAM": HA, "Ranked Solo": SR}
+HOME_MODE_MAP = {"ARAM": HA, "SR": SR}
 SCALAR_KEYS = {"itemID", "item_id"}
 LIST_KEYS = {"item_ids", "owned_item_ids", "enemy_item_ids", "ally_item_ids"}
 LIVE = ("active_match_sr", "active_match_complete", "active_match_aram",
@@ -124,9 +127,11 @@ def test_premise_every_fixture_names_item_ids_and_ddragon_is_tracked():
             w.split(".")[0].split("[")[0], 0) + 1
     for name in FIXTURE_MAP:
         assert per.get(name, 0) >= 6, (name, per)
-    assert per.get("home", 0) >= 20, per
+    # S144-U-658: three recent rows (the builder's LIMIT 3), one of them
+    # Arena, so 5 (Senna) + 6 (Kai'Sa) ids.
+    assert per.get("home", 0) >= 11, per
     modes = {r["mode"] for r in _fixture("home")["recent"]}
-    assert {"ARAM", "Ranked Solo"} <= modes, modes
+    assert {"ARAM", "SR"} <= modes, modes
     assert len(_load(DD_MOCK_PATCH)["data"]) > 100
     assert _load(DD_CURRENT)["version"] == _load(INDEX)["version"]
 
@@ -177,6 +182,6 @@ def test_the_re_rooted_slots_carry_the_recorded_values():
     assert _items_of("active_match_aram_mayhem", "EnemyOne") == [3084, 3047, 3053]
     jinx = _fixture("champ_select_aram")["build_variants"]["Jinx|aram"][0]
     assert jinx["item_ids"] == [3094, 3153, 3031, 3036, 3072, 3085]
-    senna = _fixture("home")["recent"][1]
+    senna = _fixture("home")["recent"][0]
     assert (senna["champion"], senna["mode"]) == ("Senna", "ARAM")
-    assert senna["items"] == [3107, 3504, 3158, 6676, 3050]
+    assert senna["items"] == [3107, 3504, 3158, 6676, 3050, 0]

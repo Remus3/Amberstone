@@ -135,6 +135,10 @@ def test_home_recent_card_numbers_read_only_when_honest(
             row = dict(body["recent"][0])
             row.update({"mode": "SR", "timestamp": TS})
             row.pop("mode_subtype", None)
+            # S144-U-658: the shipped row carries the builder's numbers, so
+            # each case starts from none of them ("missing" means absent).
+            for key in ("duration_s", "cs", "cs_per_min"):
+                row.pop(key, None)
             row.update({key: val for key, val in (("duration_s", dur), ("cs", cs),
                                                   ("cs_per_min", rate))
                         if val is not _MISSING})
@@ -175,5 +179,14 @@ def test_shipped_home_fixture_cards_paint_their_time(mock_server, pw_browser):
         hh, mm = row["timestamp"][11:16].split(":")
         h = int(hh) % 12 or 12
         when = f"{h}:{mm} {'PM' if int(hh) >= 12 else 'AM'}"
-        assert card["title"] == DOT.join([row["mode"], when]), (row, card)
+        # S144-U-658: the shipped rows carry the builder's length and CS, so
+        # the tooltip is the full meta (web/js/main.js `_homeRenderRecent`).
+        mode = " ".join(x for x in (row["mode"], row.get("mode_subtype")) if x)
+        tail = [f"{row['duration_s'] // 60}m"]
+        if row["cs"] > 0:
+            cs_part = f"{row['cs']} CS"
+            if row["cs_per_min"] > 0:
+                cs_part += DOT + f"{row['cs_per_min']:.1f}/min"
+            tail.append(cs_part)
+        assert card["title"] == DOT.join([mode, when] + tail), (row, card)
         assert card["role"] == "button", card

@@ -175,14 +175,14 @@ _AUTHORED = {
         "hero": "526 1052 155", "body": "1114 696",
         "recent": "6 44 600 200 116 44", "week": "183 72 150 150 44",
         "weekDisplay": "grid", "actions": "297 297 297 297 297 297",
-        "cardH": 63, "weekH": 39,
+        "cardH": 65, "weekH": 39,
     },
     (923, 1280): {
         "ovMargin": ["24px", "24px"], "ovPad": ["24px", "24px"],
         "hero": "616 155", "body": "825",
         "recent": "6 44 311 200 116 44", "week": "312 72 150 150 44",
         "weekDisplay": "grid", "actions": "270 270 270",
-        "cardH": 63, "weekH": 39,
+        "cardH": 65, "weekH": 39,
     },
 }
 
@@ -191,10 +191,15 @@ def _comparable(st: dict) -> dict:
     """RM-1657: the hero row follows its text's height, so the fallback font decides
     it: the Linux CI runner read "525 1050 157" and "614 157" where Windows read
     "526 1052 155" and "616 155" (run 42003344193). Only Windows pins that field;
-    every other value is the same on both."""
+    every other value is the same on both.
+
+    S144-U-658: cardH joins it. The served RECENT rows now carry the builder's
+    duration_s / cs / cs_per_min, so each card's meta line joins its parts with
+    U+00B7 dots the RM-1078 stub font leaves to the host's fallback face; that
+    face sets the line (Windows: 22 -> 24 px, the card 63 -> 65)."""
     if sys.platform == "win32":
         return st
-    return {k: v for k, v in st.items() if k != "hero"}
+    return {k: v for k, v in st.items() if k not in ("hero", "cardH")}
 
 
 @pytest.mark.parametrize("vp", list(_AUTHORED), ids=lambda v: f"{v[0]}x{v[1]}")

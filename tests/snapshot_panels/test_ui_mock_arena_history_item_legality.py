@@ -41,6 +41,10 @@ live / champ-select Arena fixtures stay open under S144-U-545 (they need a
 measured ruling on what Live Client allPlayers reports). No game, match or
 player id (RM-906).
 
+S144-U-658 re-rooted home.json on the store's vocabulary: the row is now
+recent[2], champion "Renata Glasc" (the display name the store writes), mode
+"ARENA", and its items carry the builder's six slots (0 = empty).
+
 The database is not in the tree, so the counts above are the record of the
 measurement; the pins below assert the DDragon / index half and the render.
 Home draws three recent cards, so recent[3] is pinned by value only.
@@ -106,7 +110,7 @@ def _arena_matches():
 
 def _arena_home_rows():
     return [(n, r) for n, r in enumerate(_load(HOME)["recent"])
-            if r["mode"] == "Arena"]
+            if r["mode"] == "ARENA"]
 
 
 def _slots():
@@ -126,7 +130,7 @@ def test_premise_the_arena_history_rows_are_present():
     ms = _arena_matches()
     assert len(ms) == 1 and ms[0]["queue_id"] == 1700, ms
     assert ms[0]["patch"] == "16.10"
-    assert [n for n, _r in _arena_home_rows()] == [3]
+    assert [n for n, _r in _arena_home_rows()] == [2]
     assert len(_slots()) >= 15, len(_slots())
     assert len(_load(DD_MOCK_PATCH)["data"]) > 100
     assert _load(DD_CURRENT)["version"] == _load(INDEX)["version"]
@@ -169,8 +173,8 @@ def test_the_re_rooted_slots_carry_the_recorded_values():
         (10, 2): [223094, 226675, 223046, 223006],
     }
     ((_n, renata),) = _arena_home_rows()
-    assert renata["champion"] == "RenataGlasc"
-    assert renata["items"] == [223742, 223107, 223504]
+    assert renata["champion"] == "Renata Glasc"
+    assert renata["items"] == [223742, 223107, 223504, 0, 0, 0]
 
 
 @pytest.mark.parametrize("height", [1080, 920])
