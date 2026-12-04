@@ -21,7 +21,7 @@
 // DOM writes outside renderChampBenchmarks(), degraded-mode text on error (never
 // a raw error string - repo Error-Handling rule).
 
-import { CHAMPS, DDRAGON_FALLBACK_VERSION, champDisplayName } from '../lib/items_index.js';
+import { CHAMPS, DDRAGON_FALLBACK_VERSION, champDisplayName, _resolveChampId } from '../lib/items_index.js';
 import { escHtml, releaseBody } from '../lib/helpers.js';
 
 const _MOUNT = 'bi-bench-mount';
@@ -200,10 +200,24 @@ function _statCell(stat, whole) {
 // S144-U-570: the row key is a DDragon id ("KSante"); the text a person
 // reads is its display name ("K'Sante", champDisplayName, which falls back
 // to the id before the index lands); the icon keeps the id.
+// S144-U-624: the key is the store's Match-V5 championName, which is the
+// DDragon id for every champion but one: "FiddleSticks" (id
+// "Fiddlesticks"), whose name missed nameById and whose icon asked a file
+// only a case-insensitive file system answers. The key resolves through
+// the champion index (byName holds every id lowercased, so an id resolves
+// to itself) and stays as it is when it does not resolve. Only a text
+// answer counts: byName is a parsed JSON object, so a key such as
+// "constructor" reads an Object.prototype member, never an id.
+function _champId(raw) {
+  if (!raw) return '';
+  const hit = _resolveChampId(raw);
+  return (typeof hit === 'string' && hit) ? hit : raw;
+}
+
 function _row(r) {
   const stats = (r.stats && typeof r.stats === 'object') ? r.stats : {};
   const cells = _COLS.map(([key, , whole]) => _statCell(stats[key], whole)).join('');
-  const champ = (typeof r.champion === 'string' && r.champion) ? r.champion : '';
+  const champ = _champId((typeof r.champion === 'string' && r.champion) ? r.champion : '');
   const name = champ
     ? _esc(champDisplayName(champ))
     : `<span aria-hidden="true">-</span><span class="cb-sr">champion not available</span>`;
