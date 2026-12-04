@@ -2209,8 +2209,23 @@ function _amRenderDsCluster(p, ctx, isLive) {
 // Keyed by my-champion + enemy roster + mode so a roster swap re-fetches. The
 // cache stores `false` for a resolved no-gap (or flag-off) response so we do
 // not refetch the same key forever.
+// S144-U-630 (the S144-U-629 sibling): only a real answer resolves a key.
+// Before, a failed answer (the route's 503 "DS engine unavailable", any
+// non-2xx) also stored `false`, so the GAP chip never asked again for that
+// roster; a network error was re-asked by every state tick with no back-off;
+// a request that never answered pinned its key for the page life; and a late
+// answer for a roster the page had moved off painted over the current one.
+// Now a request settles as failed after _AM_CAPGAP_TIMEOUT_MS (15 s, aborted),
+// a failed key is held off for _AM_CAPGAP_FAIL_TTL_MS (15 s) and then asks
+// again by itself, at most _AM_CAPGAP_RETRY_MAX times in a row, and an answer
+// paints only while its key is the one the latest render asked for.
 const _AM_CAPGAP_CACHE = {};
-const _AM_CAPGAP_INFLIGHT = {};
+const _AM_CAPGAP_INFLIGHT = {};  // {key: request token}
+const _AM_CAPGAP_FAIL = {};      // {key: {at, fails}}
+const _AM_CAPGAP_TIMEOUT_MS = 15 * 1000;
+const _AM_CAPGAP_FAIL_TTL_MS = 15 * 1000;
+const _AM_CAPGAP_RETRY_MAX = 3;
+let _amCapgapWant = "";
 
 // Axis -> operator-facing label. The backend axis keys are itemization-direct;
 // the labels name the COUNTER the operator should buy/play toward. Mirrors
@@ -2259,7 +2274,8 @@ function _amFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
   if (!myChamp || !(enemyNames && enemyNames.length) || !mode) return;
   const key = _amCapgapKey(myChamp, enemyNames, mode);
   if (key in _AM_CAPGAP_CACHE || _AM_CAPGAP_INFLIGHT[key]) return;
-  _AM_CAPGAP_INFLIGHT[key] = true;
+  const failed = _AM_CAPGAP_FAIL[key];
+  if (failed && (Date.now() - failed.at) < _AM_CAPGAP_FAIL_TTL_MS) return;
   // UI mock short-circuit (mirrors the champ-select chip): under ?ui_mock=1
   // the chip seeds from the fixture's capability_gap block so the active-
   // match page renders deterministically for the visual-audit ritual (the
@@ -2267,40 +2283,63 @@ function _amFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
   // page renders; one with no capability_gap block leaves the chip hidden.
   const isMock = !!(typeof document !== "undefined" && document.body
                     && document.body.dataset.uiMock === "1");
+  let mockUrl = null;
   if (isMock) {
-    const mockUrl = amMockFixtureUrl(
+    mockUrl = amMockFixtureUrl(
       (typeof window !== "undefined" && window.location) ? window.location.search : "");
     if (!mockUrl) {
-      _AM_CAPGAP_INFLIGHT[key] = false;
       _AM_CAPGAP_CACHE[key] = false;
       return;
     }
-    fetch(mockUrl, { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-      .then((data) => {
-        _AM_CAPGAP_INFLIGHT[key] = false;
-        _AM_CAPGAP_CACHE[key] = (data && data.capability_gap) || false;
-        if (_AM_CAPGAP_CACHE[key]) { try { cb && cb(); } catch (_) {} }
-      })
-      .catch(() => { _AM_CAPGAP_INFLIGHT[key] = false; _AM_CAPGAP_CACHE[key] = false; });
-    return;
   }
-  fetch("/api/ds-preview", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      champion: myChamp, enemies: enemyNames, mode, level: 6, items: [],
-    }),
-  })
-    .then((r) => (r.ok ? r.json() : releaseBody(r)))
-    .then((data) => {
-      _AM_CAPGAP_INFLIGHT[key] = false;
+  const req = {};
+  _AM_CAPGAP_INFLIGHT[key] = req;
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  let timer = null;
+  const settle = (data) => {
+    if (_AM_CAPGAP_INFLIGHT[key] !== req) return;
+    delete _AM_CAPGAP_INFLIGHT[key];
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    // A served DS answer carries ok: true; a fixture has no ok field.
+    if (data && typeof data === "object" && (isMock || data.ok === true)) {
+      delete _AM_CAPGAP_FAIL[key];
       // null (flag OFF / no gap) -> store `false` so the `in` guard above
       // treats the key as resolved and we stop refetching it.
-      _AM_CAPGAP_CACHE[key] = (data && data.capability_gap) || false;
-      if (_AM_CAPGAP_CACHE[key]) { try { cb && cb(); } catch (_) {} }
-    })
-    .catch(() => { _AM_CAPGAP_INFLIGHT[key] = false; });
+      _AM_CAPGAP_CACHE[key] = data.capability_gap || false;
+      if (_AM_CAPGAP_CACHE[key] && key === _amCapgapWant) {
+        try { cb && cb(); } catch (_) {}
+      }
+      return;
+    }
+    const fails = ((_AM_CAPGAP_FAIL[key] && _AM_CAPGAP_FAIL[key].fails) | 0) + 1;
+    _AM_CAPGAP_FAIL[key] = { at: Date.now(), fails: fails };
+    if (fails <= _AM_CAPGAP_RETRY_MAX) {
+      setTimeout(() => {
+        if (key === _amCapgapWant) _amFetchCapabilityGap(myChamp, enemyNames, mode, cb);
+      }, _AM_CAPGAP_FAIL_TTL_MS + 100);
+    }
+  };
+  timer = setTimeout(() => {
+    timer = null;
+    settle(null);
+    if (ctl) ctl.abort();
+  }, _AM_CAPGAP_TIMEOUT_MS);
+  const signal = ctl ? ctl.signal : undefined;
+  const start = isMock
+    ? fetch(mockUrl, { cache: "no-store", signal })
+    : fetch("/api/ds-preview", {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          champion: myChamp, enemies: enemyNames, mode, level: 6, items: [],
+        }),
+        signal,
+      });
+  start
+    .then((r) => (r && r.ok ? r.json() : null))
+    .then(settle)
+    .catch(() => settle(null));
 }
 
 // Pure render helper (exported for the node test). Sets the block's hidden /
@@ -2346,12 +2385,16 @@ function _amRenderCapabilityGap(p, ctx, isLive) {
   const block = (typeof document !== "undefined")
     ? document.getElementById("am-sugg-capability-gap") : null;
   if (!block) return;
+  // S144-U-630: the key the chip wants now; an answer for any other key
+  // (an earlier roster, or none between games) stores but never paints.
+  _amCapgapWant = "";
   if (!isLive) { block.hidden = true; return; }
   const myChamp = (p && p.champion) || "";
   const lc = (ctx && ctx.liveclient) || null;
   const enemyNames = _amCapgapEnemyNames(lc);
   if (!myChamp || !enemyNames.length) { block.hidden = true; return; }
   const mode = String((ctx && ctx.mode) || "sr").toUpperCase();
+  _amCapgapWant = _amCapgapKey(myChamp, enemyNames, mode);
   _amFetchCapabilityGap(myChamp, enemyNames, mode,
     () => renderCapabilityGapChip(block, _AM_CAPGAP_CACHE[_amCapgapKey(myChamp, enemyNames, mode)]));
   const cached = _AM_CAPGAP_CACHE[_amCapgapKey(myChamp, enemyNames, mode)];
