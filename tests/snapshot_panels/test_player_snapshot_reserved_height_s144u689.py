@@ -173,7 +173,10 @@ def test_pgr_empty_card_holds_the_graded_height(mock_server, pw_browser):
 def test_home_empty_card_holds_the_graded_height(mock_server, pw_browser):
     graded = _home_height(mock_server, pw_browser, empty=False)
     empty = _home_height(mock_server, pw_browser, empty=True)
-    assert graded > 300, graded
+    # Anchor: a real graded card, well above the 118 px the empty card
+    # was before the reserve. S144-U-690 lays the card out as a grid at
+    # 1920 wide (about 259 px, not the 527 px column), so the floor is 200.
+    assert graded > 200, graded
     assert abs(empty - graded) <= _TOL_PX, (
         f"Home SR: empty card {empty} px, graded {graded} px")
 
