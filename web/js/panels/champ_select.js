@@ -2039,7 +2039,25 @@ const _CSV_ADAPT_FAIL     = Object.create(null);  // S144-U-628
 // refetches. Backed by POST /api/aram-comp-verdict (the parallel backend
 // slice); mock mode reads the aram_comp_verdict key from the
 // champ_select_aram.json fixture and keeps the variant-less key.
-const _CSV_COMPVERDICT = { key: "", data: null, inflight: false };
+// S144-U-629: `want` is the key the latest render asked for; a request
+// for any other key that answers late is dropped, so a superseded draft's
+// verdict never replaces the current one. In-flight and failure state are
+// per key (_csvGuardedOnceFetch). Before, one page-wide `inflight` flag,
+// cleared only when the request answered, let a hung request stop every
+// later verdict for the page life, and a failure asked nobody to render
+// again.
+const _CSV_COMPVERDICT = { key: "", data: null, want: "" };
+const _CSV_COMPVERDICT_INFLIGHT = {};
+const _CSV_COMPVERDICT_FAIL = {};    // {key: {at, fails}} - S144-U-629
+
+// Store a verdict that answered for `key`, unless a newer render has since
+// asked for another key.
+function _csvCompVerdictLand(key, data) {
+  if (key !== _CSV_COMPVERDICT.want) return;
+  _CSV_COMPVERDICT.data = data;
+  _CSV_COMPVERDICT.key = key;
+  _csvScheduleRender();
+}
 
 // RM-850: the chooser rows reduced to the fields the engine reads
 // (core/aram_comp_verdict.py _variant_addresses text-matches key / label /
@@ -2075,7 +2093,12 @@ function _csvCompVerdictKey(cs, variants, currentVariant) {
 // reads the fixture, mirroring _csvFetchUserVariants. RM-850: `variants`
 // are the chooser rows from _csvBuildVariantsFor and `currentVariant` the
 // active row's bare key; the live POST carries both so the engine can
-// return its VARIANT verdict.
+// return its VARIANT verdict. S144-U-629: both paths run through
+// _csvGuardedOnceFetch (15 s timeout, 15 s failure back-off, at most 3
+// scheduled retries per key). A live answer is good only with ok === true
+// (the engine's ok=false "too thin to judge" counts as no answer, as it
+// always stored nothing); a fixture is good only with its
+// aram_comp_verdict block.
 function _csvFetchCompVerdict(cs, variants, currentVariant) {
   if (!cs) return;
   const isMock = !!(document && document.body
@@ -2086,18 +2109,13 @@ function _csvFetchCompVerdict(cs, variants, currentVariant) {
     ? _csvCompVerdictKey(cs)
     : _csvCompVerdictKey(cs, variantRows, activeVariant);
   if (key === _CSV_COMPVERDICT.key && _CSV_COMPVERDICT.data) return;
-  if (_CSV_COMPVERDICT.inflight) return;
   if (isMock) {
-    _CSV_COMPVERDICT.inflight = true;
-    fetch("/data/ui_mock/champ_select_aram.json", { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-      .then((json) => {
-        _CSV_COMPVERDICT.inflight = false;
-        _CSV_COMPVERDICT.data = (json && json.aram_comp_verdict) || null;
-        _CSV_COMPVERDICT.key = key;
-        if (_CSV_COMPVERDICT.data) _csvScheduleRender();
-      })
-      .catch(() => { _CSV_COMPVERDICT.inflight = false; });
+    _CSV_COMPVERDICT.want = key;
+    _csvGuardedOnceFetch(_CSV_COMPVERDICT_INFLIGHT, _CSV_COMPVERDICT_FAIL, key,
+      (signal) => fetch("/data/ui_mock/champ_select_aram.json",
+        { cache: "no-store", signal }),
+      (json) => !!json.aram_comp_verdict,
+      (json) => _csvCompVerdictLand(key, json.aram_comp_verdict));
     return;
   }
   // Live path: resolve championIds -> display names the engine expects.
@@ -2110,26 +2128,20 @@ function _csvFetchCompVerdict(cs, variants, currentVariant) {
     .map((c) => _csChampName(c)).filter(Boolean);
   // The deterministic engine needs >=3 known allies to score a comp.
   if (team.length < 3) return;
-  _CSV_COMPVERDICT.inflight = true;
-  fetch("/api/aram-comp-verdict", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      my_champion: myName, my_team: team,
-      their_team: enemies, bench: bench,
-      variants: variantRows, current_variant: activeVariant,
+  _CSV_COMPVERDICT.want = key;
+  const body = JSON.stringify({
+    my_champion: myName, my_team: team,
+    their_team: enemies, bench: bench,
+    variants: variantRows, current_variant: activeVariant,
+  });
+  _csvGuardedOnceFetch(_CSV_COMPVERDICT_INFLIGHT, _CSV_COMPVERDICT_FAIL, key,
+    (signal) => fetch("/api/aram-comp-verdict", {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body, signal,
     }),
-  })
-    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-    .then((json) => {
-      _CSV_COMPVERDICT.inflight = false;
-      if (json && json.ok) {
-        _CSV_COMPVERDICT.data = json;
-        _CSV_COMPVERDICT.key = key;
-        _csvScheduleRender();
-      }
-    })
-    .catch(() => { _CSV_COMPVERDICT.inflight = false; });
+    (json) => json.ok === true,
+    (json) => _csvCompVerdictLand(key, json));
 }
 
 // Normalise a champion name for case-insensitive alnum-only comparison
@@ -2414,8 +2426,15 @@ function _csvRenderTeamAnalysis(cs) {
 // no new endpoint is added. Keyed by my-champion + enemy roster + mode so a
 // pick/ban swap re-fetches. The cache stores `false` for a resolved
 // no-gap (or flag-off) response so we do not refetch the same key forever.
+// S144-U-629: only a real answer resolves a key. Before, a failed answer
+// (the route's 503 "DS engine unavailable", any non-2xx) also stored
+// `false`, so the chip never asked again for that draft; a network error
+// was re-asked by every render; a hung request pinned the key for the
+// page life. It now runs through _csvGuardedOnceFetch (15 s timeout, 15 s
+// failure back-off, at most 3 scheduled retries per key).
 const _CSV_CAPGAP_CACHE = {};
 const _CSV_CAPGAP_INFLIGHT = {};
+const _CSV_CAPGAP_FAIL = {};    // {key: {at, fails}} - S144-U-629
 
 // ?ui_mock=1 Champ Select fixtures by ?mode= value - the ONE map. main.js
 // _csMockLoad renders the page from it, and the build-chooser and
@@ -2451,8 +2470,7 @@ function _csvCapgapKey(myChamp, enemyNames, mode) {
 function _csvFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
   if (!myChamp || !(enemyNames && enemyNames.length) || !mode) return;
   const key = _csvCapgapKey(myChamp, enemyNames, mode);
-  if (key in _CSV_CAPGAP_CACHE || _CSV_CAPGAP_INFLIGHT[key]) return;
-  _CSV_CAPGAP_INFLIGHT[key] = true;
+  if (key in _CSV_CAPGAP_CACHE) return;
   // UI mock short-circuit (mirrors _csvFetchUserVariants): under
   // ?ui_mock=1 the chip seeds from the fixture's capability_gap block so
   // the champ-select page renders the chip deterministically for the
@@ -2460,33 +2478,25 @@ function _csvFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
   // The fixture is the one the page renders; one with no capability_gap
   // block leaves the chip hidden.
   const isMock = !!(document && document.body && document.body.dataset.uiMock === "1");
-  if (isMock) {
-    fetch(_csvMockFixtureUrl(), { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
-      .then((data) => {
-        _CSV_CAPGAP_INFLIGHT[key] = false;
-        _CSV_CAPGAP_CACHE[key] = (data && data.capability_gap) || false;
-        if (_CSV_CAPGAP_CACHE[key]) { try { cb && cb(); } catch (_) {} }
-      })
-      .catch(() => { _CSV_CAPGAP_INFLIGHT[key] = false; _CSV_CAPGAP_CACHE[key] = false; });
-    return;
-  }
-  fetch("/api/ds-preview", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      champion: myChamp, enemies: enemyNames, mode, level: 6, items: [],
-    }),
-  })
-    .then((r) => (r.ok ? r.json() : releaseBody(r)))
-    .then((data) => {
-      _CSV_CAPGAP_INFLIGHT[key] = false;
+  const body = JSON.stringify({
+    champion: myChamp, enemies: enemyNames, mode, level: 6, items: [],
+  });
+  _csvGuardedOnceFetch(_CSV_CAPGAP_INFLIGHT, _CSV_CAPGAP_FAIL, key,
+    isMock
+      ? (signal) => fetch(_csvMockFixtureUrl(), { cache: "no-store", signal })
+      : (signal) => fetch("/api/ds-preview", {
+          method: "POST", cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body, signal,
+        }),
+    // A served DS answer carries ok: true; a fixture has no ok field.
+    (data) => isMock || data.ok === true,
+    (data) => {
       // null (flag OFF / no gap) -> store `false` so the `in` guard above
       // treats the key as resolved and we stop refetching it.
-      _CSV_CAPGAP_CACHE[key] = (data && data.capability_gap) || false;
+      _CSV_CAPGAP_CACHE[key] = data.capability_gap || false;
       if (_CSV_CAPGAP_CACHE[key]) { try { cb && cb(); } catch (_) {} }
-    })
-    .catch(() => { _CSV_CAPGAP_INFLIGHT[key] = false; });
+    });
 }
 
 function _csvGetCachedCapabilityGap(myChamp, enemyNames, mode) {
