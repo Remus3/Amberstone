@@ -677,11 +677,16 @@ function _renderBmKnobs(rowEl, champ, mode, items, level) {
 
 // State -> visual descriptor for the Row1 icon badge. ``owned`` keeps the
 // existing OWNED overlay (handled in _dsIcon by ownedSet), so it is omitted
-// here. ``future`` greys the icon; next/swap/partial get a colored pip.
+// here. ``future`` greys the icon; next/swap/partial get a colored band.
+// S144-U-602: ``label`` is the band word (the .bm-state band, --fs-xs, inside
+// the 44px icon); ``name`` is the full word the accessible name carries.
+// "PARTIAL" measures 59px at 16px Lato 700, wider than the 48px cell, so the
+// band reads PART. The band ink lives in build_module.css by data-bm-state;
+// ``color`` stays here for the icon's 2px state border.
 const _BUILD_PLAN_BADGE = {
-  next:    { label: "NEXT",    color: "#6cf" },
-  swap:    { label: "SWAP",    color: "#f59e0b" },
-  partial: { label: "PARTIAL", color: "#9aa0b5" },
+  next:    { label: "NEXT", name: "next",    color: "#6cf" },
+  swap:    { label: "SWAP", name: "swap",    color: "#f59e0b" },
+  partial: { label: "PART", name: "partial", color: "#9aa0b5" },
 };
 
 // s171: opt-OUT (was opt-in). Active Match is the default in-game
@@ -3547,10 +3552,14 @@ function _dsIcon(r, ownedSet, planState, opts) {
     wrap.appendChild(_dsIconFallback(name, id, delta, unit));
   }
   if (badge) {
-    const pip = document.createElement("div");
-    pip.textContent = badge.label;
-    pip.style.cssText = `position:absolute;left:0;right:0;bottom:18px;text-align:center;font-size:9px;font-weight:700;letter-spacing:0.06em;background:rgba(0,0,0,0.7);color:${badge.color};padding:1px 0;pointer-events:none;`;
-    wrap.appendChild(pip);
+    // S144-U-602: the state band is the class .bm-state (build_module.css):
+    // --fs-xs, centred on the icon, ink by data-bm-state. It was an inline
+    // 9px band half on the icon and half on the +Ndps line.
+    const band = document.createElement("div");
+    band.className = "bm-state";
+    band.setAttribute("data-bm-state", state);
+    band.textContent = badge.label;
+    wrap.appendChild(band);
   }
   if (owned) {
     // WP-B3: greyed rows use a compact check glyph (the redundant owned
@@ -3605,7 +3614,7 @@ function _dsIcon(r, ownedSet, planState, opts) {
     if (!opts.noDelta) bits.push(`+${(delta || 0).toFixed(0)} ${unit}`);
     if (owned) bits.push("owned");
     else if (opts.bm && opts.next) bits.push("next buy");
-    else if (badge) bits.push(badge.label.toLowerCase());
+    else if (badge) bits.push(badge.name);
     installItemRadial(wrap, id, opts.onOverride, bits.join(", "), name);
   }
   return wrap;

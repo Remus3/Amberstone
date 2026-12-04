@@ -126,6 +126,43 @@
   pointer-events: none;
 }
 
+/* S144-U-602: the WP-C5 build-plan state band across a Daemon Slayer item
+ * (active_match.js _dsIcon, data-bm-state = next / swap / partial). It was an
+ * inline 9px band half on the icon and half on the +Ndps line. At 16px Lato
+ * 700 / 0.04em (headless) NEXT, SWAP and PART each measure 33.9px, inside
+ * the 44px icon; PARTIAL (59.4px) is wider than the 48px cell, so the band
+ * reads PART and the accessible name keeps "partial". Centred on the icon
+ * like the OWNED band (top = (44 - 24) / 2). Over a white icon pixel the 0.8
+ * black backing holds next 7.01, swap 5.88, partial 4.86 to 1; the old 0.7
+ * left swap at 3.97 and partial at 3.27. */
+.bm-state {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  text-align: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 20px;
+  letter-spacing: 0.04em;
+  background: rgba(0, 0, 0, 0.8);
+  padding: 2px 0;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.bm-state[data-bm-state="next"] {
+  color: #6cf;
+}
+
+.bm-state[data-bm-state="swap"] {
+  color: #f59e0b;
+}
+
+.bm-state[data-bm-state="partial"] {
+  color: #9aa0b5;
+}
+
 /* S144-U-598: a DEFENSE tile is a Tab stop (its reason shows in the item
  * card on focus). Keyboard focus draws the house ring round the whole tile
  * (icon + caption), as the LIVE icons do (S144-U-361); outline is cleared so
