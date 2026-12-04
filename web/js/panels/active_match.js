@@ -1933,8 +1933,11 @@ export function renderActiveMatch(payload, ctx) {
       // leave the panel blank. Operator's complaint "no coach prompts
       // because it doesn't know I'm in game" was partly this - the
       // panel rendered nothing while coach tick was lagging.
+      // S144-U-662: a coach that HAS ticked but has nothing paintable is
+      // not waiting - _amCallIdleLine names which case this is.
       call.innerHTML = "";
-      call.appendChild(_line("RIGHT NOW", "waiting for coach tick..."));
+      const idle = _amCallIdleLine(p, directivesAllowed(state.latest));
+      call.appendChild(_line(idle[0], idle[1]));
     }
   }
 
@@ -2769,6 +2772,21 @@ function _amSubClock(p) {
   }
   const g = p && p.game_time;
   return (typeof g === "string" && g.trim()) ? g.trim() : "-";
+}
+
+// S144-U-662: the CALL pane line when a live coach payload has nothing to
+// paint (immediate, action, next and objective all empty), as [label, value].
+// The Arena coach never writes objective and the server blanks the other
+// three while a game is live (B4), so every live Arena tick reached the old
+// "waiting for coach tick..." line, which claimed the coach had not ticked
+// while the same row carried its clock, round and record. A coach with a
+// clock (the one _amSubClock reads) has ticked: it reads "live calls are off
+// in game" while the B4 client gate is closed, else "no call this tick". A
+// coach with no clock is still waiting.
+function _amCallIdleLine(p, allowed) {
+  if (_amSubClock(p) === "-") return ["RIGHT NOW", "waiting for coach tick..."];
+  return ["COACH", allowed ? "running - no call this tick"
+                           : "running - live calls are off in game"];
 }
 
 // S144-U-220: the status line for one /api/vision-state answer. The counts
@@ -4025,4 +4043,5 @@ export const __test = {
   _renderSpikeCurveFromCtx,
   _amLiveNowMinute,
   _amSubClock,
+  _amCallIdleLine,
 };

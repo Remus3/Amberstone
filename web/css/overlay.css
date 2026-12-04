@@ -507,8 +507,14 @@ body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div
  * idle recede (widget opacity 0.85). 0.62 reads 6.74 - 7.47 live, 4.84 - 5.58
  * idle, over any game pixel, and stays under the full-white 14px / 700 ACTION
  * verb on alpha, size and weight.
- * Guard: tests/snapshot_panels/test_overlay_call_objective_contrast.py. */
-body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div[data-call-line="objective"] > span:last-child {
+ * Guard: tests/snapshot_panels/test_overlay_call_objective_contrast.py.
+ * S144-U-662: the COACH status line (active_match.js _amCallIdleLine, "running -
+ * live calls are off in game" on a live tick with nothing to paint) is a status,
+ * not a call, so it takes this quiet tier too; without it it painted 22px full
+ * white, louder than the ACTION verb. Guard:
+ * tests/snapshot_panels/test_arena_served_call_pane_s144u662.py. */
+body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div[data-call-line="objective"] > span:last-child,
+body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-call"] #am-call-body > div[data-call-line="coach"] > span:last-child {
   font-size: var(--fs-ov-sigil) !important;
   font-weight: 400;
   color: rgba(var(--ovx-text), 0.62) !important;
