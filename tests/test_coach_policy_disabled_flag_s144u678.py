@@ -62,7 +62,7 @@ def test_each_policed_mode_is_asked_by_its_own_key(monkeypatch):
 
 
 def test_sr_coach_modes_ask_the_sr_policy(monkeypatch):
-    """jade (RM-141) and the legacy "game" key reuse the SR coach, which
+    """Jade (RM-141) and the legacy "game" key reuse the SR coach, which
     core/sr_aram_worker.py gates on is_allowed("sr", "live_coaching")."""
     asked: list = []
     _policy(monkeypatch, off={"sr"}, asked=asked)

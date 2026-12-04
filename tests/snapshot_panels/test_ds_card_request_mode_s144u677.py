@@ -102,7 +102,7 @@ def _modes_asked(mock_server, pw_browser, mock_mode):
     return out, asked
 
 
-@pytest.mark.parametrize("mock_mode,want", _CASES)
+@pytest.mark.parametrize(("mock_mode", "want"), _CASES)
 def test_the_ds_cards_ask_for_the_live_game_mode(
         mock_server, pw_browser, mock_mode, want):
     modes, asked = _modes_asked(mock_server, pw_browser, mock_mode)

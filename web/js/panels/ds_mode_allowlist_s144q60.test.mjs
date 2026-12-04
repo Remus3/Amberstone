@@ -21,11 +21,18 @@ import { __test as overlay } from "./overlay_ds_controls.js";
 
 const ACCEPTED = new Set(["SR", "ARAM", "ARENA", "BRAWL"]);
 
-test("combo mode: the four accepted modes pass through upper-cased", () => {
+test("combo mode: SR / ARAM / ARENA pass through upper-cased", () => {
   assert.strictEqual(am._amDsComboMode({ mode: "sr" }), "SR");
   assert.strictEqual(am._amDsComboMode({ mode: "aram" }), "ARAM");
   assert.strictEqual(am._amDsComboMode({ mode: "Arena" }), "ARENA");
-  assert.strictEqual(am._amDsComboMode({ mode: "BRAWL" }), "BRAWL");
+});
+
+// S144-U-681: RC's brawl game (URF / ARURF / ONEFORALL / GAMEMODEX / NEXUSBLITZ)
+// is scored as SR by coaches/brawl_coach.py _ds_engine_mode; the engine reads
+// BRAWL as DDragon map 35, Riot's own Brawl, which RC does not coach.
+test("combo mode: an RC brawl game asks SR, never BRAWL", () => {
+  assert.strictEqual(am._amDsComboMode({ mode: "brawl" }), "SR");
+  assert.strictEqual(am._amDsComboMode({ mode: "BRAWL" }), "SR");
 });
 
 test("combo mode: every other state.mode value folds to SR", () => {
@@ -108,7 +115,7 @@ const _STATE_MODES = ["sr", "classic", "aram", "arena", "cherry", "brawl", "clie
 // ctx.mode is empty; the donut draws a "?" tile for a non-ok reply.
 test("threat row: the donut asks /api/damage-mix for the folded mode", async () => {
   const expected = { SR: "SR", CLASSIC: "SR", ARAM: "ARAM", ARENA: "ARENA",
-                     CHERRY: "ARENA", BRAWL: "BRAWL", CLIENT: "SR", TFT: "SR",
+                     CHERRY: "ARENA", BRAWL: "SR", CLIENT: "SR", TFT: "SR",
                      JADE: "SR", UNSUPPORTED: "SR", ZZQ: "SR", CONSTRUCTOR: "SR",
                      __PROTO__: "SR" };
   const entries = Object.entries(expected);
@@ -152,7 +159,7 @@ test("spike markers: the strip only ever asks for an accepted mode", async () =>
   // An empty map would pass the check below, so name what must be fetched.
   assert.deepStrictEqual([...asked.entries()], [
     ["sr", "SR"], ["classic", "SR"], ["aram", "ARAM"], ["arena", "ARENA"],
-    ["cherry", "ARENA"], ["brawl", "BRAWL"],
+    ["cherry", "ARENA"], ["brawl", "SR"],
   ]);
   for (const value of asked.values()) assert.ok(ACCEPTED.has(value), value);
 });
@@ -167,4 +174,9 @@ test("overlay knobs: every rc mode string maps to an accepted mode", () => {
   for (const m of ["sr", "classic", "aram", "arena", "cherry", "brawl", "tft", "client", "", null]) {
     assert.ok(ACCEPTED.has(overlay._modeForCtx(m)), String(m));
   }
+});
+
+test("overlay knobs: an RC brawl game asks SR (S144-U-681)", () => {
+  assert.strictEqual(overlay._modeForCtx("brawl"), "SR");
+  assert.strictEqual(overlay._modeForCtx("BRAWL"), "SR");
 });

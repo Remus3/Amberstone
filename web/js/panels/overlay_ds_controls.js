@@ -66,9 +66,13 @@ function _ovdsOptions(pairs, selected) {
 
 // Lowercase rc mode string -> DS engine mode. Unknown modes fall back
 // to SR (the engine's default resist curve) rather than hiding the pane.
+// S144-U-681: brawl -> SR. RC's brawl mode_key is URF / ARURF / ONEFORALL /
+// GAMEMODEX / NEXUSBLITZ on SR items, scored as SR by
+// coaches/brawl_coach.py _ds_engine_mode; the engine reads BRAWL as DDragon
+// map 35 (Riot's own Brawl, which RC does not coach).
 const _OVDS_MODE_MAP = {
   sr: "SR", classic: "SR", aram: "ARAM",
-  arena: "ARENA", cherry: "ARENA", brawl: "BRAWL",
+  arena: "ARENA", cherry: "ARENA", brawl: "SR",
 };
 
 // Per-champion operator knob overrides (null = auto / no-cap /

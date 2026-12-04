@@ -77,6 +77,11 @@ const _AM = {
 // the spike panels skip any other mode (TFT, KIWI variants, etc.) silently, and
 // _amThreatMode folds it to SR.
 // No prototype: a mode of "constructor" must miss here, not read Object's member.
+// S144-U-681: brawl -> SR, not BRAWL. RC's brawl mode_key is URF / ARURF /
+// ONEFORALL / GAMEMODEX / NEXUSBLITZ on SR items (Riot's own Brawl, DDragon
+// map 35, is MODE_UNSUPPORTED), and coaches/brawl_coach.py _ds_engine_mode
+// scores it as SR. The engine reads BRAWL as map 35, so asking BRAWL scored the
+// game against the wrong item pool (measured: Ahri's spike curve moved).
 const _SPK_MODE_MAP = {
   __proto__: null,
   sr:    "SR",
@@ -84,7 +89,7 @@ const _SPK_MODE_MAP = {
   aram:  "ARAM",
   arena: "ARENA",
   cherry: "ARENA",
-  brawl: "BRAWL",
+  brawl: "SR",
 };
 
 // Item-completion checkpoints. Mirror of dashboard/routes_spike_curve.py
@@ -2070,6 +2075,7 @@ function _amDsSyntheticCs(p, ctx) {
   const modeLow = String((ctx && ctx.mode) || "sr").toLowerCase();
   // Mode -> a representative queue_id the relscore panel's _modeForQueue maps
   // back to the same DS mode (sr->420, aram->450, arena->1750).
+  // S144-U-681: brawl -> 420 (SR) on purpose; see _SPK_MODE_MAP.
   const queueId = (modeLow === "aram") ? 450
                 : (modeLow === "arena") ? 1750
                 : 420;
@@ -2513,7 +2519,9 @@ function _amRenderCapabilityGap(p, ctx, isLive) {
 // RM-1330: /api/ds-combo answers 400 to any other mode, and state.mode also
 // holds "classic" / "client" / "tft" / "jade" / "unsupported". The engine already
 // scored those as SR, so folding them here keeps the numbers the card showed.
-const _AM_DS_COMBO_MODES = new Set(["SR", "ARAM", "ARENA", "BRAWL"]);
+// S144-U-681: BRAWL is not passed through either. RC's brawl game is scored
+// as SR by its own coach (see _SPK_MODE_MAP), so the card asks SR for it.
+const _AM_DS_COMBO_MODES = new Set(["SR", "ARAM", "ARENA"]);
 
 function _amDsComboMode(ctx) {
   const m = String((ctx && ctx.mode) || "SR").toUpperCase();
