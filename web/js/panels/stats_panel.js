@@ -32,9 +32,14 @@
 // Benchmark fetches are cached per (tier, mode, bracket) with a TTL + inflight
 // guard so a per-tick repaint never re-hits the route. A fetch error leaves the
 // cells at "-" (degraded), never a raw error string (repo Error-Handling rule).
+// S144-U-643: the fetch runs through lib/guarded_fetch.js, so a hung request
+// settles as failed after 15 s, a failed key is held off for 15 s (a busy
+// overlay no longer re-asks it on every tick), then the panel re-renders from
+// its last live block on its own, at most 3 times in a row.
 
 import { championTags } from "../lib/champion_tags.js";
 import { releaseBody } from "../lib/helpers.js";
+import { createGuardedFetch } from "../lib/guarded_fetch.js";
 import {
   readBenchmarkRankTier, readRoleOverride, PGR_RANK_KEY, RANK_TIER_EVENT,
 } from "../lib/overlay_settings.js";
@@ -89,7 +94,8 @@ let _lastMode = "";       // last rc mode string threaded in
 let _syncWired = false;   // one-time storage / custom-event listener guard
 const _cache = Object.create(null);     // "tier|mode|bracket" -> response JSON
 const _ts = Object.create(null);
-const _inflight = Object.create(null);
+// S144-U-643: in-flight, timeout, back-off and self-retry per cache key.
+const _guard = createGuardedFetch();
 
 function _benchMode(mode) {
   return _MODE_MAP[String(mode || "").toLowerCase()] || "SR";
@@ -279,23 +285,24 @@ function _fetchBench(mount, benchMode, tier) {
   const key = tier + "|" + benchMode + "|" + _bracket;
   const now = Date.now();
   if (_cache[key] && _ts[key] && (now - _ts[key]) < _TTL_MS) return;
-  if (_inflight[key]) return;
-  _inflight[key] = true;
   const url =
     _BENCH_URL +
     "?tier=" + encodeURIComponent(tier) +
     "&mode=" + encodeURIComponent(benchMode) +
     "&bracket=" + encodeURIComponent(_bracket);
-  fetch(url, { headers: { Accept: "application/json" } })
-    .then((r) => (r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status))))
-    .then((data) => {
-      if (!data || data.ok === false) return;     // leave cells at "-" (degraded)
+  // A non-2xx, a network error, a hung request, a non-object body or an
+  // ok:false body is a failure: the cells stay "-" (degraded, never a raw
+  // error string) and the guard re-asks after its back-off.
+  _guard.get(
+    key, url,
+    (data) => data.ok !== false,
+    (data) => {
       _cache[key] = data;
       _ts[key] = Date.now();
       if (tier + "|" + benchMode + "|" + _bracket === key) _paintBench(mount, benchMode, tier);
-    })
-    .catch(() => {})       // never leak a raw error string; cells stay "-"
-    .finally(() => { _inflight[key] = false; });
+    },
+    () => { if (_lastLc) renderStatsPanel(_lastLc, { mode: _lastMode }); },
+  );
 }
 
 // Self-gated on the overlay shell + a live player block (hp_max present). opts
@@ -350,6 +357,7 @@ export function renderStatsPanel(lc, opts) {
 export function _resetStatsPanel() {
   _role = "mid";
   _roleUserSet = false;
+  _guard.reset();
   const mount = document.getElementById("am-statspanel");
   if (mount) {
     mount.dataset.built = "";
