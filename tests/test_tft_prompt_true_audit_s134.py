@@ -1,28 +1,32 @@
 """True-audit (s134, lane true-audit cycle 3): tft/tft_prompt.py hardening.
 
-Measured before the fix (lane/true-audit on local main 5004e7986):
-  F1 tft/tft_prompt.py:210 `for b in row.get("breakpoints") or []` iterates a
-     scalar: ONE CommunityDragon trait row carrying `"breakpoints": 4` raised
-     TypeError out of set_profile, and build_system_prompt (:469-475) dropped
+Measured before the fix (lane/true-audit on local main 5004e7986); each site is
+named by symbol, so it survives an edit above it:
+  F1 `_traits` (tft/tft_prompt.py) looped `for b in row.get("breakpoints") or []`
+     over a scalar: ONE CommunityDragon trait row carrying `"breakpoints": 4`
+     raised TypeError out of `set_profile`, and `build_system_prompt` dropped
      the WHOLE set block - every trait, unit and mechanic - for every call.
-  F2 the degraded profile (:473) is built for tft_set.FALLBACK_SET (17) when
-     no set_number is passed, although resolve_set had already resolved the
-     live set: a Set 18 game was told "SET 17 - no game data ingested".
-  F3 a build failure is never cached (:319-357), so every coach call re-read
-     both files and logged the same warning again; the three gates
-     (set_has_gods / meta_verified / pick_label, :487-508) swallowed the same
+  F2 the degraded profile (`_no_data`, reached from `build_system_prompt`) was
+     built for tft_set.FALLBACK_SET (17) when no set_number was passed,
+     although `resolve_set` had already resolved the live set: a Set 18 game
+     was told "SET 17 - no game data ingested".
+  F3 a build failure was never cached in `set_profile`, so every coach call
+     re-read both files and logged the same warning again; the three gates
+     (`set_has_gods` / `meta_verified` / `pick_label`) swallowed the same
      failure with no log at all.
-  F4 the cache key (:318) holds the files' mtimes, so a transient read
-     failure of an EXISTING file (tft_set.load_json_file returns {} on any
+  F4 the `set_profile` cache key held the files' mtimes, so a transient read
+     failure of an EXISTING file (`tft_set.load_json_file` returns {} on any
      OSError) was cached as "no data" until the file changed again.
-  F5 the cache key holds mtime_ns only: a rewrite that keeps the mtime (a
-     copy2-style restore) served the previous file's profile.
+  F5 the `set_profile` cache key held mtime_ns only (`_stamp` now adds the
+     size): a rewrite that keeps the mtime (a copy2-style restore) served the
+     previous file's profile.
 
 Names used, cited:
-  tft/tft_set.py:47 FALLBACK_SET, :63 meta_dir, :145 resolve_set, :180
-      load_json_file, :197 comp_state (patched off, as in the RM-845 tests)
+  tft/tft_set.py FALLBACK_SET, meta_dir, resolve_set, load_json_file,
+      comp_state (patched off, as in the RM-845 tests)
   tft/tft_prompt.py set_profile, build_system_prompt, set_has_gods,
-      meta_verified, pick_label, _traits, _CACHE, logger "rc.tft.prompt"
+      meta_verified, pick_label, _traits, _no_data, _stamp, _CACHE,
+      logger "rc.tft.prompt"
 """
 from __future__ import annotations
 
