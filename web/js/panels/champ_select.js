@@ -1716,11 +1716,18 @@ function _csvBansSig(bans) {
 // carries the countdown independently of the innerHTML
 // rebuild. DS / user-variant / archetype caches are folded in as a
 // 1-or-0 presence stamp so the render fires once when each cache lands.
+// S144-U-618: a cell's assignedPosition (its role pip, and for the operator
+// the PICK / BAN role _csvResolveRole reads) and the operator's spell pair
+// (the pickban-recs my_summoners the cleanse advisory keys on) are keyed
+// too: a lane swap or a spell swap changes nothing else in the sig, so the
+// gate held the old pips and never re-asked the recs.
 function _csvComputeSig(cs, mode, myCid, myName) {
   const teamSig = (t) => (t || []).map((p) => {
     if (!p) return "_";
-    return `${p.cellId|0}:${p.championId|0}:${_csvCellIntent(p)}:${_csvCellLocked(p) ? 1 : 0}`;
+    const pos = (typeof p.assignedPosition === "string") ? p.assignedPosition : "";
+    return `${p.cellId|0}:${p.championId|0}:${_csvCellIntent(p)}:${_csvCellLocked(p) ? 1 : 0}:${pos}`;
   }).join(",");
+  const mySpells = _csvMySummoners(cs, findLocalCell(cs)).join(",");
   // DS cache key folds in the resolved archetype primary alongside mode
   // so the sig tracks the server-default scorer. The operator archetype
   // picker was removed (LEDGER 823), so there is no localStorage override.
@@ -1777,6 +1784,7 @@ function _csvComputeSig(cs, mode, myCid, myName) {
     // RM-1202: the Arena pane renders cs.augments, so a new offer, a new
     // round or a filled slot must clear the gate too.
     _csvAugSig(cs.augments),
+    `spells:${mySpells}`,
     `ds:${dsKey}|usr:${userKey}|arch:${archKey}|adapt:${adaptCount}|ccbe:${ccBlendedCount}|ccp:${ccCondCount}|pbw:${pbwCount}|cnt:${counterCount}`,
     verdictKey,
   ].join("|");
