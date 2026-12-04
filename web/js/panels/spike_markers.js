@@ -34,12 +34,26 @@ const _SPM_TS = Object.create(null);
 const _SPM_SIG = Object.create(null);       // mount-id -> last-rendered sig
 const _SPM_TTL_MS = 5 * 60 * 1000;          // matches backend TTL
 
-function _cacheKey(champion, level, itemCount, mode) {
+// S144-U-615: the key carries the SORTED owned ids, as the backend's does
+// (dashboard/routes_spike_markers.py _cache_key). Keyed on the finished
+// count alone, a component buy at the same level kept the old answer, so
+// every cell's dps_at stayed the previous build's and nothing asked again.
+function _idsKey(itemIds) {
+  if (!Array.isArray(itemIds)) return "";
+  return itemIds
+    .map((id) => String(id == null ? "" : id).trim())
+    .filter((s) => s !== "")
+    .sort()
+    .join(",");
+}
+
+function _cacheKey(champion, level, itemCount, mode, itemIds) {
   return [
     String(champion || ""),
     +level || 0,
     +itemCount || 0,
     String(mode || "SR").toUpperCase(),
+    _idsKey(itemIds),
   ].join("|");
 }
 
@@ -51,7 +65,7 @@ function _cacheKey(champion, level, itemCount, mode) {
 // lands. ``onLand`` optional re-render callback.
 export function fetchSpikeMarkers(champion, level, itemIds, mode, itemCount, onLand) {
   if (!champion) return;
-  const key = _cacheKey(champion, level, itemCount, mode);
+  const key = _cacheKey(champion, level, itemCount, mode, itemIds);
   const fresh = _SPM_CACHE[key] && _SPM_TS[key]
                 && (Date.now() - _SPM_TS[key]) < _SPM_TTL_MS;
   if (fresh || _SPM_INFLIGHT[key]) return;
@@ -81,8 +95,9 @@ export function fetchSpikeMarkers(champion, level, itemIds, mode, itemCount, onL
     .catch(() => { _SPM_INFLIGHT[key] = false; });
 }
 
-export function getCachedSpikeMarkers(champion, level, itemCount, mode) {
-  return _SPM_CACHE[_cacheKey(champion, level, itemCount, mode)] || null;
+// itemIds: the same owned-id list the fetch was given (order-free).
+export function getCachedSpikeMarkers(champion, level, itemCount, mode, itemIds) {
+  return _SPM_CACHE[_cacheKey(champion, level, itemCount, mode, itemIds)] || null;
 }
 
 export function getSpikeMarkersCacheCount() {
@@ -94,9 +109,14 @@ function _signature(payload) {
     return payload && payload.reason ? `_${payload.reason}` : "_empty";
   }
   const markers = Array.isArray(payload.markers) ? payload.markers : [];
-  return markers
-    .map((m) => `${m.kind}${m.threshold}:${m.crossed ? 1 : 0}${m.next ? "n" : ""}`)
-    .join("|") || "_nomarkers";
+  // S144-U-615: the sig carries every painted field - the rounded dps_at
+  // and the label too - so an answer whose DPS figures moved repaints.
+  const nx = payload.next || null;
+  const nxSig = nx ? `>${nx.kind}${nx.threshold}:${nx.label}` : "";
+  return (markers
+    .map((m) => `${m.kind}${m.threshold}:${m.crossed ? 1 : 0}${m.next ? "n" : ""}`
+      + `:${_dpsText(m)}:${m.label == null ? "" : m.label}`)
+    .join("|") || "_nomarkers") + nxSig;
 }
 
 // HTML-escape backend label text before innerHTML interpolation
@@ -108,6 +128,13 @@ function _esc(s) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+// The painted DPS figure for one marker: rounded, "" when absent or
+// non-finite. Shared by the cell and the sig so the two cannot drift.
+function _dpsText(m) {
+  const n = Number(m && m.dps_at);
+  return (m && m.dps_at != null && Number.isFinite(n)) ? `${Math.round(n)}` : "";
 }
 
 // State word for one marker: crossed | next | future.
@@ -158,9 +185,8 @@ export function renderSpikeMarkers(blockEl, payload) {
 
   const cell = (m) => {
     const st = _state(m);
-    const dpsN = Number(m.dps_at);
-    const dps = (m.dps_at != null && Number.isFinite(dpsN))
-      ? `<span class="spm-dps">${Math.round(dpsN)}</span>` : "";
+    const dpsT = _dpsText(m);
+    const dps = dpsT ? `<span class="spm-dps">${dpsT}</span>` : "";
     const lbl = _esc(m.label || "");
     return (
       `<div class="spm-cell" data-spm-state="${st}" title="${lbl}">`

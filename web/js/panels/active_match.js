@@ -3246,7 +3246,7 @@ function _renderSpikeMarkersFromCtx(ctx, p, ownedIds) {
   mount.dataset.smState = "live";
   const items = Array.isArray(ownedIds) ? ownedIds : [];
   const itemCount = _amCompletedItemCount(items);
-  const cached = getCachedSpikeMarkers(champ, level, itemCount, spkMode);
+  const cached = getCachedSpikeMarkers(champ, level, itemCount, spkMode, items);
   if (!cached) {
     fetchSpikeMarkers(champ, level, items, spkMode, itemCount, _amSpikeMarkersReplay);
     renderSpikeMarkers(mount, null);

@@ -1,7 +1,7 @@
 # Live-half digests for web/js/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-2c368e3dc802f6b633d1098235be0a17ec729669ed30fccd5339e1cf07674116  web/js/panels/active_match.js
+478b9e877c7b787e7775f93676ba98ad121406acb5952eba6b3c9cdad095bcdb  web/js/panels/active_match.js
 
 78d696c4c3e8f1175f749672419601b5fb6919d10848031f377ced2c64d9d181  web/js/panels/aram_balance.js
 
@@ -123,7 +123,7 @@ befca02df9b063fa0beea46aa70cc5dd0d006572f9526d24ecf0dba904176638  web/js/panels/
 
 fd3289a55852b20d6043644fd7a20a2ff16384a7bcc25c65373849b79fa4df87  web/js/panels/spike_curve.js
 
-92711e9bd57b5a5fe583ac165938d808906f8d49052822735ecc40e2c84cc464  web/js/panels/spike_markers.js
+8ecfac5962071e0144547bbd87acc143b5fe9f9523fd71420eaa6d13a2e61db0  web/js/panels/spike_markers.js
 
 80bc48387246ff6d1b1f6cda7fe6d4cf1a2eacad3757e0d91588e272274384e0  web/js/panels/stats_panel.js
 
