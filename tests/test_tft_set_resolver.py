@@ -1,9 +1,12 @@
 """RM-840: one TFT set resolver replaces the hard-coded Set 17 data paths.
 
 RC was wired to Set 17 in six places (plan U5, measured at 373c693bb):
-tft/tft_coach_engine.py :109/:112, :133/:136, :388/:391 (meta file),
-tft/tft_roll_odds.py :293 (lane set), performance_tracker.py :375-377 (meta
-file) and tft/tft_live_analysis.py :158-186 (the champion whitelist, measured
+tft/tft_coach_engine.py (the meta file: `_load_meta_section`, reached via
+`_load_trait_augment_data` and `_load_double_up_rules`, plus the direct
+`meta_path` read in `_build_prompt`), tft/tft_roll_odds.py (`constants_health`
+lane set),
+performance_tracker.py (`save_tft_rating` meta file) and
+tft/tft_live_analysis.py (`_TFT_CHAMPIONS`, the champion whitelist, measured
 against the Set 17 roster only). Set 18 has been live since about 2026-08-26
 with Set 17 still playable, so the default must be the NEWEST ingested set,
 Set 17 must stay resolvable, and a live set id must win when one is present.
@@ -183,7 +186,7 @@ def test_live_set_noted_from_game_data(two_sets):
 
 
 def test_state_reader_notes_a_live_set_before_parsing(monkeypatch):
-    """tft/tft_state_reader.py:112 read() is the one live TFT game-data tap."""
+    """tft/tft_state_reader.py `TftStateReader.read` is the one live TFT game-data tap."""
     from tft.tft_state_reader import TftStateReader
 
     seen = []
@@ -215,7 +218,7 @@ def test_union_roster_covers_every_ingested_set(two_sets):
 # -- consumers read through the resolver ---------------------------------------
 
 def test_roll_odds_lane_set_comes_from_the_resolver(monkeypatch):
-    """tft/tft_roll_odds.py:281 constants_health() lane_set default."""
+    """tft/tft_roll_odds.py `constants_health` lane_set default."""
     from tft import tft_roll_odds as ro
 
     monkeypatch.setattr(tft_set, "resolve_set", lambda *a, **k: 42)
@@ -223,7 +226,7 @@ def test_roll_odds_lane_set_comes_from_the_resolver(monkeypatch):
 
 
 def test_coach_engine_meta_sections_come_from_the_resolver(two_sets, monkeypatch):
-    """tft/tft_coach_engine.py:98 / :122 loaders (cached per resolved path)."""
+    """tft/tft_coach_engine.py `_load_meta_section` loaders (cached per resolved path)."""
     from tft import tft_coach_engine as eng
 
     monkeypatch.setattr(tft_set, "comp_state", lambda root=None: {})
@@ -235,7 +238,7 @@ def test_coach_engine_meta_sections_come_from_the_resolver(two_sets, monkeypatch
 
 
 def test_coach_engine_selected_comp_reads_the_resolved_set(two_sets, monkeypatch):
-    """tft/tft_coach_engine.py:230 _build_prompt SELECTED COMP block."""
+    """tft/tft_coach_engine.py `_build_prompt` SELECTED COMP block."""
     from tft import tft_coach_engine as eng
 
     monkeypatch.setattr(tft_set, "ROOT", two_sets)
@@ -247,7 +250,7 @@ def test_coach_engine_selected_comp_reads_the_resolved_set(two_sets, monkeypatch
 
 
 def test_performance_tracker_meta_lookup_goes_through_the_resolver(tmp_path, monkeypatch):
-    """performance_tracker.py:330 save_tft_rating comp enrichment."""
+    """performance_tracker.py `save_tft_rating` comp enrichment."""
     import performance_tracker as pt
 
     calls = []
@@ -269,7 +272,7 @@ def test_performance_tracker_meta_lookup_goes_through_the_resolver(tmp_path, mon
 
 
 def test_live_analysis_whitelist_includes_set18_roster():
-    """tft/tft_live_analysis.py:186 _TFT_CHAMP_LOWER and :257 _sanitize_units."""
+    """tft/tft_live_analysis.py `_TFT_CHAMP_LOWER` and `_sanitize_units`."""
     from tft import tft_live_analysis as tla
 
     for name in ("Kobuko", "Yunara", "Alune", "Kha'Zix", "Elder Dragon"):
