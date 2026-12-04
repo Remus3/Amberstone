@@ -1670,6 +1670,32 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   Retribution credit in the responses (the field the producer names when it lands) is 0 for the
   first and positive for the second. SUBSTITUTION CHECK: as G2-08 (an
   in-process `compute_dps` call, or the drained midpoint measurement, answers COMPUTES, not SENT).
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 256, S144-G-186, read at `c3cd83a59`;
+  NOT a tick; no game, RC :8888 and DS :8860 not answering at 2026-12-03T22:42-06:00).** The
+  cycle-86 block above was read at local main `ba0df749f`, and its RM-1338 sentence names the
+  16.21.1 -> 16.22.1 move; DS has since moved to `16.23.1`, ENGINE `1.292.0`
+  (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The verdict HOLDS
+  (blocked on wiring; the ruled live HP feed is still absent). (1) Still zero hits for
+  `assume_caster_lowhp` in `agents/daemon_slayer/server.py`, so no DS HTTP route parses it. (2) Every
+  non-test `.py` hit is inside `agents/daemon_slayer/`: the two entry points are still
+  `compute_burst_damage` (`burst.py` :533, forwarded at :729 and into `total_missing_hp_bonus_ad`
+  at :832) and `compute_dps` (`dps.py` :807, consumed at :1131); the other hits are comments or notes
+  (`_effects_data.py`, `_effects_types.py`, `_rune_offense_grants.py`). No `.js` / `.mjs` / `.json`
+  file names it, and `core/daemon_slayer_client.py` does not, so no live caller can arm it.
+  (3) `total_missing_hp_bonus_ad` (`dps.py` :743) still takes no caster HP input and still reads
+  the fixed `_ASSUMED_CASTER_MISSING_HP` 0.35 against `_RETRIBUTION_CAP_MISSING_HP` 0.70 (:129-130,
+  used at :781). (4) `caster_missing_hp_pct` is still the third entry of
+  `dashboard/routes_state.py` `_DS_PREVIEW_SEAM_FLOATS` (:992-996), the R5 heal-amp preview input,
+  not this seam. (5) The Retribution value did NOT move again at 16.23.1: the tracked `16.23.1` and
+  `16.22.1` `items.json` both read "Gain up to 10% increased Attack Damage based on your percent
+  missing Health" for 2501 (3300 gold), and `_effects_data.py` still carries
+  `missing_hp_ad_amp_max_pct` 0.10 for SR 2501 (:1959) and 0.175 for Arena 447111 (:3139). NEW
+  number, in-process and so COMPUTES only: `total_missing_hp_bonus_ad` on 100.0 total AD returns
+  5.0 for 2501 with the seam ON (0.10 x 0.35 / 0.70), 0.0 with it OFF, 8.75 for 447111 ON, and 0.0
+  for a build without Bloodmail (3071) ON; so the midpoint guess now credits +5.00 pct of total AD
+  at SR, not the drained +6.00, and a producer's recorded body graded under the predicate above
+  should expect the 10 pct ceiling (up to +10.00 pct at 70 pct missing HP). Precondition, predicate
+  and substitution check above are unchanged (S144-G-186, PREP, not a tick).
 - **G2-19** `[BLOCKED ON WIRING 2026-11-06]` (was B3) DSV2/3/4 `assume_takedown` / `assume_squishy_target` / `assume_ability_amp` on the
   BURST scorer `burst.py rank_items_by_burst` (NOT rank.py). Transport WIRED (OQ17). R70 added the
   Hollow Radiance Desolate takedown eruption (6664/226664) to the `assume_takedown` stream - confirm an
