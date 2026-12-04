@@ -3525,6 +3525,20 @@ survivability flips below cannot roll otherwise.
   the operator's pane. NOT evidence: rendering `_csvBenchHtml` against a fixture or a replayed
   relay payload (the compute half). The precondition carried from G3-01 (vi) also binds: the
   launcher has been `halted` since 2026-11-01T02:17:21Z, so no agent and no bench data today.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 255, S144-G-185, read at `561c4053a`;
+  no game up, :8888 / :2999 / :8860 not answering at 2026-12-03T22:11-06:00; NOT a tick).** The
+  (iv) join above was read at index version `16.22.1`; RM-2126 (`2ce7851be`) has since moved the
+  tracked `web/data/champions_index.json` `version` to `16.23.1`, exactly the "patch bump that moves
+  the tracked index" case (iv) warns about. The join was re-run, read-only, against the main
+  checkout's gitignored mirror: `web/data/ddragon/` now holds ONLY a `16.23.1` dir (the 16.22.1 dir
+  is gone), and all 173 `byId` slugs have `web/data/ddragon/16.23.1/img/champion/<slug>.png`, 0
+  missing. So the precondition HOLDS at 16.23.1 and no mirror refresh is owed. Cites re-derived:
+  `ARAM_QUEUE_IDS` still holds 2400 (`lcu/champ_select_shape.py:60`; `"is_aram"` at `:439`),
+  `_csvBenchHtml` is now `web/js/panels/champ_select.js:1625` and its bench `<img>` with
+  `onerror` -> `display:none` is `:1655`, `_serve_web_asset` is `dashboard/routes_static.py:68`.
+  Launcher still `halted` (`ops/runtime/launcher_status.json` `state`, read 2026-12-03T22:12-06:00).
+  The predicate and the SUBSTITUTION rule above are unchanged; still re-run the join before the
+  champ select, because the mirror is pruned per patch.
 - **G3-03** `[CS-SCENARIO - UNBLOCKED 2026-10-24 by RM-850; was BLOCKED ON WIRING the same day]` (was C2) Comp-verdict VARIANT
   branch still unobserved (SWAP + STAY validated at LGS2; never surfaced in-game 2026-07-04). Soundness
   discharged headless (OQ22). **WHY IT NEVER ROLLED (lane 9 PREP s133, source read at `373c693bb`,
@@ -6066,6 +6080,24 @@ waits on the RM-875 wiring.)
   checked against `game_time_s`. PREDICATE (the tick): PASS iff a boot named in `offered` (or bought)
   shows on the rendered build panel with a non-blank icon; a blank tile or a missing boot is FAIL; no
   boot anvil this game is NO RESULT.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 255, S144-G-185, read at `561c4053a`;
+  no game up; NOT a tick).** The cycle-97 block above read `web/data/items_index.json` and the local
+  icon cache at `16.22.1`; both are now `16.23.1` (RM-2126, `2ce7851be`; the mirror holds only a
+  `16.23.1` dir). The verdict HOLDS. (1) The tracked index (`version` `16.23.1`, 471 `byName`, 697
+  `byId`) still maps all eight boots to the 4-digit id: `berserkersgreaves` 3006, `sorcerersshoes`
+  3020, `platedsteelcaps` 3047, `mercurystreads` 3111, `ionianbootsoflucidity` 3158,
+  `bootsofswiftness` 3009, `symbioticsoles` 3010, `synchronizedsouls` 3013. (2) The cache
+  `<repo>/web/data/ddragon/16.23.1/img/item/` holds 863 PNGs, 176 of them 22-prefixed, both
+  `3006.png` and `223006.png`, and every one of the 697 `byId` ids has a PNG (0 missing), so the
+  no-CDN-retry variant-row path cannot blank on an indexed id today. (3) Cites that MOVED: the
+  shorter-id-first sort is now `scripts/data_pipeline.py:291` (block `:288-298`); `_resolveItemId`
+  is `web/js/lib/items_index.js:51` (was `:34`); the build-panel tile with the CDN retry is
+  `web/js/panels/item_build.js:219-227` (was `:106-112`); `_ibRenderRows` is `item_build.js:521`
+  (was `:412`) and hides on error at `:566`; the `main.js` item CDN retries are `:2868-2870` and
+  `:3730-3732` (was `:2752-2756`); `active_match.js` item retry `:3501-3508` (was `:2985-2999`).
+  Cites that HOLD: `core/anvil_shadow.py:189` / `:220` (`offered`). Arena `item_build` display
+  names are now written at `coaches/arena_coach.py:908` (was `:907`). The live predicate above is
+  unchanged.
 - **G5-04** (was D9) R74/DSV8 `assume_physical_burst` (Goredrinker 226630 Thirsting Slash, 175% base
   AD physical AoE active) - **PREMISE REWRITTEN 2026-07-18: the blocker is NOT "no prismatic rolled",
   it is WIRING.** SETTLED HEADLESS: the engine math is exact and leak-free. The measured burst delta
