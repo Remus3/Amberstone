@@ -303,7 +303,7 @@ function createPoller(opts) {
   const io = o.io && typeof o.io === "object" ? o.io : createDefaultIo({});
   // UNITS: epoch SECONDS, not milliseconds. locks.js and heartbeat.js both
   // document `now` as seconds because the lock `ts` is written by python
-  // time.time() (ops/loop/lanes.py:388). Date.now() here computed every age
+  // time.time() (`try_acquire_lane` in ops/fleet_kit/fleet_lanes.py). Date.now() here computed every age
   // about 1e3 too large, which silently tripped the WRITE_GRACE_S = 30.0
   // branch in locks.js - see the two integration tests in test/poll.test.js.
   const now = typeof o.now === "function" ? o.now : nowSeconds;
@@ -476,8 +476,8 @@ function createPoller(opts) {
         now: ts,
         pidAlive: pidAlive,
         procStarted: procStarted,
-        // ops/loop/lanes.py:280 keys FREE on lock.exists(), NOT on the payload
-        // parsing. io.readFile returns a string when the file was read and null
+        // the kit's lane-state reader (`_lane_row` in ops/fleet_kit/fleet_lanes.py) keys FREE on
+        // the lock file being absent, NOT on the payload parsing. io.readFile returns a string when the file was read and null
         // when it was absent or unreadable, so this is the only place that can
         // tell a half-written lock from no lock at all.
         lockExists: typeof text === "string",

@@ -87,7 +87,7 @@ import { renderSessionHygiene } from './panels/session_hygiene.js';
 import { renderPlaystyleLabels } from './panels/playstyle_labels.js';
 import { renderPatchImpact } from './panels/patch_impact.js';
 // Task 8 (spec 7.1): View Profile -> GPI radar mount. showPlayerGpi is the
-// self-fetch + render entry point (player_gpi.js:444) - first production
+// self-fetch + render entry point (`showPlayerGpi` in player_gpi.js) - first production
 // mount of that panel.
 import { showPlayerGpi } from './panels/player_gpi.js';
 // RC2 4.2: overlay auto-hide (idle recede). Inert unless ?overlay=1.
@@ -5316,8 +5316,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // destroyed on that cadence, and INVISIBLY: the panel just quietly
   // stopped being keyboard-usable.
   //
-  // Same shape and same fix as panels/champ_select.js:704
-  // (`if (section.dataset.csvSig === sig) return;`, added because the
+  // Same shape and same fix as the early return in `renderChampSelectView`
+  // (panels/champ_select.js: `if (section.dataset.csvSig === sig) return;`, added because the
   // operator saw the build chooser flicker every ~3s): compute a
   // signature over everything the renderer reads and skip the rebuild
   // when nothing observable changed.

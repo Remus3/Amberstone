@@ -305,8 +305,8 @@ test("a widget that was already a zone keeps its zone mark after a drag", () => 
   const dom = installDom();
   setActive(dom, false);
   // The subject of this test is the ELEMENT's pre-existing [data-rc-zone]
-  // (set two lines below), which _installDrag records into `hadZone` at
-  // overlay_layout.js:534 and honours on drop - it never reads w.zone. So any
+  // (set two lines below), which _installDrag records into `hadZone` in
+  // overlay_layout.js and honours on drop - it never reads w.zone. So any
   // valid widget descriptor works as the drag subject.
   //
   // This previously did `I.WIDGETS.find((x) => x.zone === true)`. The only

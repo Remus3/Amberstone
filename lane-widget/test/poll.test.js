@@ -286,7 +286,7 @@ test("a participant with NO ops/loop/reports directory still renders its rows", 
   // The common shape, not an edge case: a participant only grows that directory
   // once its loop has run at least once, so a freshly joined repo has none and
   // several established ones never will. listDir is fail-soft on a missing
-  // directory (src/poll.js:121-131 catches and returns []), and this pins what
+  // directory (`listDir` in src/poll.js catches and returns []), and this pins what
   // the poller does with that empty answer: the repo keeps its rows with no
   // heartbeat, and the OTHER repo's logs stay where they belong.
   //
@@ -480,7 +480,7 @@ test("createDefaultIo readFile and listDir are fail-soft on a missing path", () 
 // two halves. These two tests wire the real modules in on purpose.
 //
 // UNITS ARE THE SEAM. locks.js and heartbeat.js document `now` as epoch SECONDS
-// because the lock `ts` is written by python time.time() (ops/loop/lanes.py:388).
+// because the lock `ts` is written by python time.time() (`try_acquire_lane` in ops/fleet_kit/fleet_lanes.py).
 // A poller that feeds Date.now() milliseconds computes every age about 1e3 too
 // large, which silently trips the WRITE_GRACE_S = 30.0 branch in locks.js.
 
@@ -543,8 +543,8 @@ test("ages are computed in SECONDS against the lock ts, not milliseconds", async
 });
 
 test("a present but UNPARSEABLE lock is not reported FREE", async () => {
-  // ops/loop/lanes.py:280 keys FREE on lock.exists(), never on the payload
-  // parsing - a half-written lock is a lock. The poller knows the difference
+  // the kit's lane-state reader (`_lane_row` in ops/fleet_kit/fleet_lanes.py) keys FREE on the
+  // lock file being absent, never on the payload parsing - a half-written lock is a lock. The poller knows the difference
   // (readFile returned a string rather than null) and must say so via
   // lockExists, or a lane mid-claim renders as idle.
   let model = null;
