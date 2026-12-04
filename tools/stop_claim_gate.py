@@ -9678,6 +9678,8 @@ def _readings(command, extra=False, top=False):
     raw = _HEREDOC.sub(" ", command)
     joined = _CONTINUATION.sub(" ", raw)
     texts = [raw] if joined == raw else [raw, joined]
+    # S144-Q-362: and each with its literal evals read as their text.
+    texts = _eval_texts(texts, extra=extra)
     for text in list(texts) if extra else ():
         broken = _brace_broken(text, trusted=top and text == command)
         if broken not in texts:
@@ -9918,6 +9920,259 @@ def _call_amp_reading(text):
     for spot in spots:
         chars[spot] = " "
     return "".join(chars)
+
+
+# S144-Q-362: whether _readings (EXTRA only) adds, beside each reading,
+# the reading with each `eval` of literal words replaced by the text it
+# runs (_eval_reading). bash joins eval's words and runs them in the SAME
+# shell, so an assignment or a cd in them holds for the statements after
+# it (`eval "C='git -C <rc> commit -n'"; $C`, and the same in a called
+# body: Git Bash, measured); the walk read eval's text only as a launcher
+# script with no variables, whose assignments and cd reached nothing after
+# it. True adds it; False never (the readings before S144-Q-362).
+# _has_bypass and _bypass_targets compute the answer with it off first and
+# only add to it (_has_bypass_eval_text, _bypass_targets_eval_text).
+_EVAL_TEXT = contextvars.ContextVar("stop_claim_gate_eval_text", default=True)
+# S144-Q-362: an `eval` word (its head is checked by _eval_head_start).
+_EVAL_WORD = re.compile(r"(?<![\w$.\-/])eval(?=[ \t])")
+# S144-Q-362: the characters that end an eval statement outside quotes.
+_EVAL_STOP = frozenset(";&|)\n")
+# S144-Q-362: the characters outside quotes whose expansion the reading
+# cannot follow (a substitution, a parameter, a glob, a brace or tilde
+# expansion, a group): an eval holding one is not read.
+_EVAL_UNREAD = frozenset("$`(*?[{~")
+# S144-Q-362: the characters a word-of-its-own `{` follows ("" is the
+# text's start).
+_EVAL_GROUP_AFTER = frozenset(("", " ", "\t", "\n", ";", "&", "|", "(",
+                               ")"))
+# S144-Q-362: the characters a backslash escapes inside double quotes.
+_EVAL_DQ_ESCAPED = frozenset('$`"\\\n')
+# S144-Q-362: the characters that end a word outside quotes.
+_EVAL_WORD_END = _EVAL_STOP | frozenset(" \t<>")
+# S144-Q-362: the keywords a command may follow in the same statement.
+_EVAL_KEYWORDS = frozenset(("if", "then", "else", "elif", "do", "while",
+                            "until"))
+# S144-Q-362: a redirection operator at a word's start (its operand is the
+# rest of the word or, when that is empty, the next word); a here-document
+# is not read.
+_EVAL_REDIRECT = re.compile(r"\d*(?:&>>?|[<>]&|>>|>\||<<<|<>|[<>])(?![<>])")
+# S144-Q-362: how often _eval_reading rereads its own result (an eval in
+# eval's text is read on the next pass).
+_EVAL_PASSES = 3
+
+
+def _eval_text_hint(command: str) -> bool:
+    """Return whether COMMAND may hold an eval _eval_reading reads.
+
+    S144-Q-362: only such a command reads differently under _EVAL_TEXT.
+    Pure.
+    """
+    return bool(_EVAL_WORD.search(command))
+
+
+def _eval_head_start(masked: str, at: int) -> "int | None":
+    """Return where the command whose `eval` word starts at AT begins.
+
+    S144-Q-362: MASKED is the text with quotes masked. The command starts
+    at AT, or at a `builtin` / `command` word right before it; it must
+    follow the text's start, a separator or group opener (not a `${`, not
+    the `|` of a pipeline) or a keyword. None otherwise. Pure.
+    """
+    start = at
+    before = masked[:at].rstrip(" \t")
+    for lead in ("builtin", "command"):
+        if before.endswith(lead) and (
+                len(before) == len(lead)
+                or masked[len(before) - len(lead) - 1] in " \t;&|()\n!{"):
+            start = len(before) - len(lead)
+            before = before[:start].rstrip(" \t")
+            break
+    if not before:
+        return start
+    last = before[-1]
+    if last == "|":
+        # A pipeline runs eval in a child; `||` chains.
+        return start if before.endswith("||") else None
+    if last in ";&()\n!":
+        return start
+    if last == "{":
+        # A group opener is a word of its own (`${` is a parameter's).
+        return start if before[-2:-1] in _EVAL_GROUP_AFTER else None
+    word = before.rsplit(None, 1)[-1]
+    return start if word in _EVAL_KEYWORDS else None
+
+
+def _eval_dquoted(text: str, i: int, out: list) -> "int | None":
+    """Return the index past the double-quoted span that opens at I.
+
+    S144-Q-362: its characters, quotes removed as bash removes them, are
+    appended to OUT. None when it holds a `$` or a backtick (an expansion
+    the reading cannot follow) or never closes.
+    """
+    i += 1
+    while i < len(text) and text[i] != '"':
+        if text[i] in "$`":
+            return None
+        if text[i] == "\\" and text[i + 1:i + 2] in _EVAL_DQ_ESCAPED:
+            # A backslash-newline is removed; the others keep the char.
+            out.append(text[i + 1].replace("\n", ""))
+            i += 2
+            continue
+        out.append(text[i])
+        i += 1
+    return i + 1 if i < len(text) else None
+
+
+def _eval_part(text: str, i: int, out: list) -> "int | None":
+    """Return the index past the word part at I, its value added to OUT.
+
+    S144-Q-362: a single-quoted span, a double-quoted one
+    (_eval_dquoted), a backslash and its character, or one plain
+    character. None for an open quote, a trailing backslash or a plain
+    character in _EVAL_UNREAD.
+    """
+    ch = text[i]
+    if ch == "'":
+        close = text.find("'", i + 1)
+        if close >= 0:
+            out.append(text[i + 1:close])
+        return close + 1 if close >= 0 else None
+    if ch == '"':
+        return _eval_dquoted(text, i, out)
+    if ch == "\\" and i + 1 < len(text):
+        out.append(text[i + 1].replace("\n", ""))
+        return i + 2
+    if ch == "\\" or ch in _EVAL_UNREAD:
+        return None
+    out.append(ch)
+    return i + 1
+
+
+def _eval_word_value(text: str, i: "int | None") -> "tuple | None":
+    """Return (VALUE, END) of the literal word at I, quotes removed.
+
+    S144-Q-362: as bash removes quotes (_eval_part); a word ends at a
+    blank, a separator or a redirection operator outside quotes. None
+    when a part is not read. Pure.
+    """
+    out = []
+    while i is not None and i < len(text) and text[i] not in _EVAL_WORD_END:
+        i = _eval_part(text, i, out)
+    return None if i is None else ("".join(out), i)
+
+
+def _eval_redirect_skip(text: str, i: int) -> "int | None":
+    """Return the index past a redirection that starts at I, or I.
+
+    S144-Q-362: the operator (_EVAL_REDIRECT) and its operand, the rest of
+    the word or the next word. I when no redirection starts there; None
+    when its operand is empty or not literal. Pure.
+    """
+    redirect = _EVAL_REDIRECT.match(text, i)
+    if redirect is None:
+        return i
+    j = redirect.end()
+    while j < len(text) and text[j] in " \t":
+        j += 1
+    operand = _eval_word_value(text, j)
+    return operand[1] if operand is not None and operand[0] else None
+
+
+def _eval_words(text: str, i: int) -> "tuple | None":
+    """Return (WORDS, END) of the eval statement whose words start at I.
+
+    S144-Q-362: WORDS are the literal words (quotes removed, redirection
+    words dropped, _eval_redirect_skip) up to END, the separator or `)`
+    that ends the statement (or the text's end). None when a word is not
+    literal (_eval_word_value), a comment or a here-document opens, or
+    eval runs in the background or in a pipeline (a child: its
+    assignments and cd hold for nothing after it). Pure.
+    """
+    words = []
+    while True:
+        while i < len(text) and text[i] in " \t":
+            i += 1
+        skipped = i if i >= len(text) else _eval_redirect_skip(text, i)
+        if skipped is None or skipped > i:
+            if skipped is None:
+                return None
+            i = skipped
+            continue
+        if i >= len(text) or text[i] in ";)\n":
+            return words, i
+        if text[i] in "&|":
+            # `&&` / `||` chain; a lone `&` or `|` (or `|&`) does not.
+            return (words, i) if text[i + 1:i + 2] == text[i] else None
+        if text[i] == "#" or text.startswith("<<", i):
+            return None
+        word = _eval_word_value(text, i)
+        if word is None:
+            return None
+        words.append(word[0])
+        i = word[1]
+
+
+def _eval_reading_once(text: str) -> str:
+    """Return TEXT with each eval of literal words read as its text.
+
+    S144-Q-362: each `eval` at a command's head (_eval_head_start) whose
+    words are literal (_eval_words) is replaced, with its `builtin` /
+    `command` word, by a blank, `{ <its words, a leading `--` dropped,
+    joined by a blank>` and a newline `}`: a group runs in the same
+    shell, as eval does (the blank keeps `$(eval ...)` from reading as
+    `$({`, whose assignment the walk keeps after the substitution). An
+    eval with no words, or one not so read, stays. Pure.
+    """
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    spans = []
+    for match in _EVAL_WORD.finditer(masked):
+        start = _eval_head_start(masked, match.start())
+        read = None if start is None else _eval_words(text, match.end())
+        if read is None:
+            continue
+        words, end = read
+        if words[:1] == ["--"]:
+            words = words[1:]
+        script = " ".join(words)
+        if script.strip():
+            spans.append((start, end, script))
+    for start, end, script in reversed(spans):
+        if any(start < other_end and other_start < end
+               for other_start, other_end, _ in spans
+               if (other_start, other_end) != (start, end)):
+            continue
+        text = text[:start] + " { " + script + "\n}" + text[end:]
+    return text
+
+
+def _eval_texts(texts: list, *, extra: bool) -> list:
+    """Return TEXTS, each followed in turn by its _eval_reading.
+
+    S144-Q-362: only with EXTRA under _EVAL_TEXT, and only a reading not
+    in the list yet; otherwise TEXTS itself.
+    """
+    if not extra or _EVAL_TEXT.get() is not True:
+        return texts
+    out = list(texts)
+    for text in texts:
+        evaluated = _eval_reading(text)
+        if evaluated not in out:
+            out.append(evaluated)
+    return out
+
+
+def _eval_reading(text: str) -> str:
+    """Return TEXT with each eval of literal words read as its text.
+
+    S144-Q-362: _eval_reading_once, again on its own result (an eval in
+    eval's text) up to _EVAL_PASSES times. Pure.
+    """
+    for _ in range(_EVAL_PASSES):
+        read = _eval_reading_once(text)
+        if read == text:
+            break
+        text = read
+    return text
 
 
 # S144-Q-158: a `}` that closes a PowerShell block another block follows
@@ -10388,17 +10643,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run binding no call's words to positions
     (_FUNC_CALL_ARGS False: the answer before S144-Q-361 exactly), and
     only a COMMAND _func_args_hint names that it does not count is
-    walked again binding them (_has_bypass_func_args), so it only adds."""
+    walked again binding them (_has_bypass_func_args), so it only adds.
+
+    S144-Q-362: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the eval-text reading (_EVAL_TEXT
+    False: the answer before S144-Q-362 exactly), and only a COMMAND
+    _eval_text_hint names that it does not count is walked again with it
+    (_has_bypass_eval_text), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_CALL_ARGS.get() is True:
+        if _EVAL_TEXT.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_func_args, extra=extra, expand=expand,
+                _has_bypass_eval_text, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_func_args_walk(command, extra=extra,
+        return _has_bypass_eval_text_walk(command, extra=extra,
                                           expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_eval_text(command: str, *, extra: bool, expand: bool,
+                          late: bool) -> bool:
+    """Return the walk without the eval-text reading, or with it."""
+    # S144-Q-362: the top-level walk with _EVAL_TEXT False (the answer
+    # before S144-Q-362 exactly) OR, for a COMMAND _eval_text_hint names,
+    # the walk with it. Inside a memo scope.
+    token = _EVAL_TEXT.set(False)
+    try:
+        found = _has_bypass_eval_text_walk(command, extra=extra,
+                                           expand=expand, late=late)
+    finally:
+        _EVAL_TEXT.reset(token)
+    if found or not _eval_text_hint(command):
+        return found
+    return _has_bypass_eval_text_walk(command, extra=extra, expand=expand,
+                                      late=late)
+
+
+def _has_bypass_eval_text_walk(command: str, *, extra: bool, expand: bool,
+                               late: bool) -> bool:
+    """Return the top-level walk under the _EVAL_TEXT mode in force."""
+    # S144-Q-362: COMMAND has its comments removed; S144-Q-361 is the
+    # layer inside it.
+    if _FUNC_CALL_ARGS.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_args, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_func_args_walk(command, extra=extra, expand=expand,
+                                      late=late)
 
 
 def _has_bypass_func_args(command: str, *, extra: bool, expand: bool,
@@ -10468,9 +10760,12 @@ def _has_bypass_outer(command: str) -> bool:
 
     COMMAND has its comments removed; the walk runs under the modes in
     force (_FUNC_PAREN's layer included, and S144-Q-357 (a):
-    _FUNC_CALL_SUB's; S144-Q-361: and _FUNC_CALL_ARGS'), inside the
-    caller's memo scope.
+    _FUNC_CALL_SUB's; S144-Q-361: and _FUNC_CALL_ARGS'; S144-Q-362: and
+    _EVAL_TEXT's), inside the caller's memo scope.
     """
+    if _EVAL_TEXT.get() is True:
+        return _has_bypass_eval_text(command, extra=True, expand=True,
+                                     late=True)
     if _FUNC_CALL_ARGS.get() is True:
         return _has_bypass_func_args(command, extra=True, expand=True,
                                      late=True)
@@ -11128,7 +11423,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # its call-time body walks by _FUNC_PAREN_CALL.
     # S144-Q-360: its function bodies by _FUNC_SPLIT_BODY.
     # S144-Q-361: its call replays and body walks by _FUNC_CALL_ARGS.
+    # S144-Q-362: its readings by _EVAL_TEXT.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           _EVAL_TEXT.get() is True,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
@@ -13659,9 +13956,42 @@ def _bypass_targets(command, cwd):
     S144-Q-361 exactly), then, for a COMMAND _func_args_hint names that
     the walk binding them counts, each target that walk places that it
     does not name yet: `f(){ C=$1; }; f 'git -C <rc> commit -n'; $C` ->
-    [<rc>]."""
-    return _memo_scope(_bypass_targets_func_args, _comment_free(command),
+    [<rc>].
+
+    S144-Q-362: the OUTERMOST layer, around every one above: no eval is
+    read as its text (_EVAL_TEXT False: the answer before S144-Q-362
+    exactly), then, for a COMMAND _eval_text_hint names that the walk
+    with the reading counts, each target that walk places that it does
+    not name yet: `eval 'cd <rc>'; git commit -n` from <caller> ->
+    [<caller>, <rc>]."""
+    return _memo_scope(_bypass_targets_eval_text, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_eval_text(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-362)."""
+    if _EVAL_TEXT.get() is not True:
+        return _bypass_targets_func_args(command, cwd)
+    token = _EVAL_TEXT.set(False)
+    try:
+        base = _bypass_targets_func_args(command, cwd)
+    finally:
+        _EVAL_TEXT.reset(token)
+    if None in base or not _eval_text_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-361): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_args(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-361):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_args(command: str, cwd: str) -> list:

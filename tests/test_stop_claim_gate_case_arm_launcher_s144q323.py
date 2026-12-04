@@ -145,9 +145,12 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the _CASE_ARM_LAUNCHER reading off: the walk
     before this row (the red run on the base source is recorded in the
-    cycle report)."""
+    cycle report). S144-Q-362 (a later row) is off too: its eval-text
+    reading also reads `case x in x) eval '<git>';; esac`, as the group
+    `{ <git>` behind the arm."""
     def run():
         gate._CASE_ARM_LAUNCHER.set(False)
+        gate._EVAL_TEXT.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 
