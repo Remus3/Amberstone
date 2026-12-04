@@ -4292,8 +4292,12 @@ def _func_call_hint(command):
     """S144-Q-330: True when COMMAND may replay a body assignment at a
     call (only such a command can read differently under _FUNC_CALL): it
     holds a function head (S144-Q-351: _func_head_hint) and an `=`.
-    Pure."""
-    return bool("=" in command and _func_head_hint(command))
+    S144-Q-361: or, under _FUNC_CALL_ARGS, a positional reference
+    (_func_args_hint: a call binds it). Pure."""
+    if "=" not in command and not (_FUNC_CALL_ARGS.get() is True
+                                   and _FUNC_ARGS_HINT.search(command)):
+        return False
+    return _func_head_hint(command)
 
 
 def _func_call_state():
@@ -4307,8 +4311,11 @@ def _func_call_state():
     # )` (_func_paren_record), and "parens" the parens left open
     # (_paren_track). S144-Q-359: "chained" whether the last statement
     # read is chained (_func_chained), for _func_replay_placed.
+    # S144-Q-361: "args" the words the last statement's call passes
+    # (_call_args), for the replay and the body text.
     return {"frames": [], "defs": {}, "subdefs": {}, "subcall": None,
-            "parencall": None, "parens": [], "chained": False}
+            "parencall": None, "parens": [], "chained": False,
+            "args": None}
 
 
 def _past_heads(text):
@@ -4391,8 +4398,23 @@ def _call_parts(text: str) -> "tuple[tuple, str | None]":
     assignments _call_name passes, in order, and the name it returns;
     ((), None) for a parenthesized statement. Pure.
     """
+    _raw, words, lead, i = _call_start(text)
+    if i >= len(words):
+        return lead, None
+    name = words[i].replace("\\", "")
+    return lead, name or None
+
+
+def _call_start(text: str) -> tuple:
+    """Return TEXT's raw words, words, prefix words and name index.
+
+    S144-Q-361: _call_parts' reading, kept for _call_args: the raw words
+    (_TOKEN), their _tokens words, the prefix assignment words (raw) and
+    the index of the word that names the call (past the words when none
+    does; ((), (), (), 0) for a parenthesized statement). Pure.
+    """
     if text.startswith("("):
-        return (), None
+        return (), (), (), 0
     raw = _TOKEN.findall(text)
     words = _tokens(text)
     lead = []
@@ -4407,10 +4429,128 @@ def _call_parts(text: str) -> "tuple[tuple, str | None]":
             i += 1 if match.group(1) else 2
             continue
         break
+    return raw, words, tuple(lead), i
+
+
+# S144-Q-361: whether a bash function call binds the words it passes to
+# the positional parameters `$1` .. `$9` (`${1}` .. `${9}`) of the body
+# it runs, for the S144-Q-330 call replay and the S144-Q-342 body text
+# (`f(){ C=$1; }; f 'git -C <rc> commit -n'; $C` and `f(){ $1; }; f
+# 'git -C <rc> commit -n'`: measured with Git Bash 5.2.37, bash runs the
+# commit in <rc> for each; the walk read `$1` as unknown). A position
+# past the last word passed is empty; one at or past a word whose count
+# is unknown (an unknown value, or a glob or brace character outside
+# quotes) is unknown (_UNSET). A body that may move its positions (a
+# `shift` or `set` word, _FUNC_POS_MOVE) binds none, and so does a body
+# text that holds the text of a body it calls with a positional
+# reference (_func_pos_bindable: that body's own call binds those, not
+# this one) or a prefix word with one (the caller's). The replay
+# restores the caller's positions after the call and binds a call its
+# body makes from that call's own words. True binds; False never (the
+# walk before S144-Q-361). It moves _has_bypass, so the memo key reads
+# it; a top-level _has_bypass of a command _func_args_hint names is the
+# walk without it OR the walk with it (_has_bypass_func_args, the
+# OUTERMOST layer), and _bypass_targets keeps the answer without it as
+# its prefix (the OUTERMOST layer, _bypass_targets_func_args).
+_FUNC_CALL_ARGS = contextvars.ContextVar("stop_claim_gate_func_call_args",
+                                         default=True)
+# S144-Q-361: the positions bound, as variable names (bash reads `$10` as
+# `${1}0`; the walk reads it as the name "10", never bound).
+_FUNC_POSITIONS = tuple("123456789")
+# S144-Q-361: a reference to a bound position, past single-quoted spans,
+# as _VAR_REF reads one (`$1x` is the name "1x" there, never bound).
+_FUNC_POS_REF = re.compile(r"'[^']*'|\$\{([1-9])\}|\$([1-9])(?!\w)")
+# S144-Q-361: a word that may move a body's positions.
+_FUNC_POS_MOVE = re.compile(r"(?<![\w-])(?:shift|set)(?![\w-])")
+# S144-Q-361: a character that makes a passed word's count unknown when
+# it stands outside quotes (a glob or a brace expansion).
+_FUNC_ARGS_GLOB = re.compile(r"[*?\[{]")
+# S144-Q-361: a positional reference anywhere (the hint's precheck).
+_FUNC_ARGS_HINT = re.compile(r"\$\{?[1-9]")
+# S144-Q-361: a position the caller held none for (restored by removal).
+_FUNC_POS_NONE = object()
+
+
+def _func_args_hint(command: str) -> bool:
+    """Return whether COMMAND may bind a call's words to positions.
+
+    S144-Q-361: only such a command (a function head, _func_head_hint,
+    and a positional reference, _FUNC_ARGS_HINT) reads differently under
+    _FUNC_CALL_ARGS. Pure.
+    """
+    return bool(_FUNC_ARGS_HINT.search(command) and _func_head_hint(command))
+
+
+def _call_args(text: str) -> "tuple | None":
+    """Return the raw words TEXT's call passes (S144-Q-361).
+
+    The words past the one that names the call (_call_start), its
+    redirection words removed, quotes kept; None when the mode is off or
+    TEXT names no call. Pure.
+    """
+    if _FUNC_CALL_ARGS.get() is not True:
+        return None
+    raw, words, _lead, i = _call_start(text)
     if i >= len(words):
-        return tuple(lead), None
-    name = words[i].replace("\\", "")
-    return tuple(lead), name or None
+        return None
+    args = []
+    j = i + 1
+    while j < len(raw):
+        match = _CALL_REDIRECT.fullmatch(raw[j])
+        if match is not None:
+            j += 1 if match.group(1) else 2
+            continue
+        args.append(raw[j])
+        j += 1
+    return tuple(args)
+
+
+def _func_positions(variables: dict, args: tuple) -> dict:
+    """Return the positions a call passing ARGS binds (S144-Q-361).
+
+    Each raw word of ARGS read with VARIABLES (_expand, then _tokens, so
+    an unquoted value splits); position n is the n-th word, empty past
+    the last, and unknown (_UNSET) at or past a word whose count is
+    unknown (an _UNSET value or a glob or brace character outside
+    quotes). Pure.
+    """
+    values = []
+    fill = ""
+    for raw in args:
+        expanded = _expand(raw, variables)
+        if (_UNSET in expanded
+                or _FUNC_ARGS_GLOB.search(_QUOTED.sub("", raw))):
+            fill = _UNSET
+            break
+        values.extend(_tokens(expanded))
+    return {key: values[n] if n < len(values) else fill
+            for n, key in enumerate(_FUNC_POSITIONS)}
+
+
+def _func_bind(variables: dict, args: "tuple | None") -> dict:
+    """Return VARIABLES with ARGS bound to the positions (S144-Q-361).
+
+    A copy (_func_positions); VARIABLES itself when ARGS is None.
+    """
+    if args is None:
+        return variables
+    return {**variables, **_func_positions(variables, args)}
+
+
+def _func_moves(statements: "tuple | list") -> bool:
+    """Return whether STATEMENTS may move their positions (S144-Q-361).
+
+    True when a _FUNC_POS_MOVE word stands in one, read with quotes
+    masked. Pure.
+    """
+    return any(_FUNC_POS_MOVE.search(_QUOTED.sub("''", statement))
+               for statement in statements)
+
+
+def _func_pos_refs(text: str) -> bool:
+    """Return whether TEXT reads a bound position (S144-Q-361). Pure."""
+    return any(match.group(1) or match.group(2)
+               for match in _FUNC_POS_REF.finditer(text))
 
 
 def _func_calls(state, statement, *, chained: bool = False):
@@ -4439,6 +4579,8 @@ def _func_calls(state, statement, *, chained: bool = False):
     # (S144-Q-357 (c): and "parencall").
     state["subcall"] = None
     state["parencall"] = None
+    # S144-Q-361: set below only for a statement that names a call.
+    state["args"] = None
     # S144-Q-359: for the replay of a call STATEMENT makes.
     state["chained"] = chained
     pending = None
@@ -4496,6 +4638,8 @@ def _func_calls(state, statement, *, chained: bool = False):
     # S144-Q-357 (b): the call's prefix words, for _func_call_read.
     lead, name = _call_parts(text)
     state["prefix"] = lead
+    # S144-Q-361: and the words it passes (None with the mode off).
+    state["args"] = _call_args(text)
     # S144-Q-357 (a): a subshell body it calls, for _func_call_read (no
     # name is returned for it: a call replays none, S144-Q-330).
     state["subcall"] = (name if name in state.get("subdefs", {})
@@ -4517,7 +4661,22 @@ def _func_replay(state, name, variables, depth=0,
     given (_func_replay_placed), is moved by each directory statement of
     the body, in order with the assignments (_func_cd_step); at
     _FUNC_CALL_DEPTH it is left unknown when any body STATE defines names
-    a directory word (the bodies not read may move it)."""
+    a directory word (the bodies not read may move it). S144-Q-361: a
+    call that binds no words (_func_replay_bound reads one that does)."""
+    _func_replay_bound(state, (name, None), variables, depth, place)
+
+
+def _func_replay_bound(state: dict, call: tuple, variables: dict,
+                       depth: int = 0,
+                       place: "dict | None" = None) -> None:
+    """Replay CALL, (name, args), into VARIABLES, as _func_replay.
+
+    S144-Q-361: ARGS, when not None (the raw words the call passes,
+    _call_args), are bound to the positions while the body is read
+    (_func_replay_bind) and the caller's restored after it; a call in
+    the body binds its own words.
+    """
+    name, args = call
     if depth >= _FUNC_CALL_DEPTH:
         # S144-Q-360: a continuation entry as its bare piece.
         if place is not None and any(
@@ -4529,17 +4688,62 @@ def _func_replay(state, name, variables, depth=0,
     # S144-Q-359: a body that is not flat may skip a cd or run it in a
     # child (_func_flat, as S144-Q-344 reads a `return`).
     flat = place is None or all(_func_flat(entry) for entry in statements)
+    # S144-Q-361: the caller's positions, restored after the body.
+    saved = _func_replay_bind(variables, statements, args)
+    try:
+        _func_replay_body(state, statements, variables, depth,
+                          (place, flat))
+    finally:
+        for key, value in saved.items():
+            if value is _FUNC_POS_NONE:
+                variables.pop(key, None)
+            else:
+                variables[key] = value
+
+
+def _func_replay_bind(variables: dict, statements: tuple,
+                      args: "tuple | None") -> dict:
+    """Bind ARGS to the positions in VARIABLES; return what they held.
+
+    S144-Q-361: nothing is bound (an empty answer) when ARGS is None,
+    STATEMENTS read no position outside single quotes (_func_pos_refs:
+    _assigned reads a value's `$` inside them too, so `C='$1'` would
+    hold the word passed) or may move their positions (_func_moves);
+    else each position's caller value, _FUNC_POS_NONE for one it held
+    none for.
+    """
+    if (args is None or not _func_pos_refs("\n".join(statements))
+            or _func_moves(statements)):
+        return {}
+    bound = _func_positions(variables, args)
+    saved = {key: variables.get(key, _FUNC_POS_NONE) for key in bound}
+    variables.update(bound)
+    return saved
+
+
+def _func_replay_body(state: dict, statements: tuple, variables: dict,
+                      depth: int, where: tuple) -> None:
+    """Replay STATEMENTS, one called body, into VARIABLES (S144-Q-330).
+
+    S144-Q-361: _func_replay's loop, cut out so the positions
+    _func_replay_bound binds are restored around it; WHERE is (place,
+    flat) as it reads them, and a call in the body passes its own words
+    (_call_args).
+    """
+    place, flat = where
     # S144-Q-344: nothing past an unconditional `return`.
     for statement in statements:
         bare = _bare(statement)
         if not bare:
             continue
-        # Its text past every head is NAME's own: a nested body's
+        # Its text past every head is the body's own: a nested body's
         # statements are kept in that body only (_func_calls).
         rest, _opened = _past_heads(bare)
         called = _call_name(rest)
         if called in state["defs"]:
-            _func_replay(state, called, variables, depth + 1, place)
+            # S144-Q-361: with the words this call passes.
+            _func_replay_bound(state, (called, _call_args(rest)),
+                               variables, depth + 1, place)
             continue
         if place is not None:
             _func_cd_step(place, statement, variables, flat=flat)
@@ -4592,11 +4796,13 @@ def _func_replay_placed(state: dict, name: str, variables: dict,
     the call statement is chained (STATE["chained"], recorded by
     _func_calls). With the mode off: the replay alone, and HERE.
     """
+    # S144-Q-361: with the words the call passes (None: binds none).
+    args = state.get("args")
     if _FUNC_CALL_CD.get() is not True:
-        _func_replay(state, name, variables)
+        _func_replay_bound(state, (name, args), variables)
         return here
     place = {"here": here, "moved": False}
-    _func_replay(state, name, variables, place=place)
+    _func_replay_bound(state, (name, args), variables, place=place)
     if not place["moved"]:
         return here
     return None if state.get("chained") else place["here"]
@@ -4884,10 +5090,13 @@ def _func_call_body_hint(command: str) -> bool:
 
     Only such a command (an `=`, a `$` and a function head, S144-Q-342;
     S144-Q-351: _func_head_hint) reads differently under _FUNC_CALL_BODY.
-    Pure.
+    S144-Q-361: under _FUNC_CALL_ARGS a positional reference stands for
+    the `=` (a call binds it, _func_args_hint). Pure.
     """
-    return bool("=" in command and "$" in command
-                and _func_head_hint(command))
+    if "=" not in command and not (_FUNC_CALL_ARGS.get() is True
+                                   and _FUNC_ARGS_HINT.search(command)):
+        return False
+    return bool("$" in command and _func_head_hint(command))
 
 
 # S144-Q-357 (c): whether the call machinery (_func_calls) also names a
@@ -5073,6 +5282,8 @@ def _func_paren_record(state: dict, text: str, name: "str | None") -> None:
     else:
         return
     state["prefix"] = lead
+    # S144-Q-361: and the words that call passes.
+    state["args"] = _call_args(rest)
 
 
 def _func_glued(statements: tuple) -> list:
@@ -5181,41 +5392,96 @@ def _func_call_texts(state: dict, name: str, on_call: functools.partial,
     _FUNC_CALL_PREFIX, then that text behind the call's prefix
     assignments, when it differs.
     """
+    # S144-Q-361: the words the call passes, when the body binds them.
+    args = (state.get("args")
+            if _func_pos_bindable(state, name, sub=sub) else None)
     body = _func_body_text(state, name, sub=sub)
     if body:
-        on_call(body)
+        _func_on_call(on_call, body, args)
     if _FUNC_CALL_PREFIX.get() is True:
+        lead = state.get("prefix", ())
         text = _func_body_text(state, name, prefix=True, sub=sub)
         if text:
-            text = "\n".join((*state.get("prefix", ()), text))
+            text = "\n".join((*lead, text))
         if text and text != body:
-            on_call(text)
+            # S144-Q-361: a prefix word reads the caller's positions.
+            _func_on_call(on_call, text,
+                          None if _func_pos_refs(" ".join(lead)) else args)
+
+
+def _func_on_call(on_call: functools.partial, text: str,
+                  args: "tuple | None") -> None:
+    """Hand ON_CALL TEXT, with ARGS bound when given (S144-Q-361).
+
+    ON_CALL (_func_body_seed, _func_body_placed) gets ARGS as its
+    keyword when they are not None, so a call that binds none hands
+    exactly what it handed before.
+    """
+    if args is None:
+        on_call(text)
+    else:
+        on_call(text, args=args)
+
+
+def _func_pos_bindable(state: dict, name: str, *, sub: bool) -> bool:
+    """Return whether NAME's body text binds its call's words (S144-Q-361).
+
+    True when the mode is on, the body's own statements read a position
+    (_func_pos_refs) and none may move them (_func_moves), and no body
+    it calls, whose text _func_body_text puts in its own (with prefix
+    words, as _FUNC_CALL_PREFIX reads it), reads one: that body's own
+    call binds those, not this one. Pure.
+    """
+    if _FUNC_CALL_ARGS.get() is not True:
+        return False
+    statements = _func_statements(state, name, sub=sub)
+    if (not _func_pos_refs("\n".join(statements))
+            or _func_moves(statements)):
+        return False
+    subdefs = (state.get("subdefs", {})
+               if _FUNC_CALL_SUB.get() is True else {})
+    for statement in statements:
+        _lead, called = _call_parts(_past_heads(_bare(statement))[0])
+        called_sub = called not in state["defs"] and called in subdefs
+        if ((called in state["defs"] or called_sub)
+                and _func_pos_refs(_func_body_text(
+                    state, called, 1, prefix=True, sub=called_sub))):
+            return False
+    return True
 
 
 def _func_body_seed(split: list, variables: dict, body: str, *,
-                    calls: "dict | None" = None) -> None:
+                    calls: "dict | None" = None,
+                    args: "tuple | None" = None) -> None:
     """Queue BODY in SPLIT with VARIABLES' seed (S144-Q-342).
 
     _has_bypass_walk walks each (body, seed) of SPLIT once, after every
     reading, seeded with the walk's values at the call. S144-Q-343: and
     with the functions CALLS (the walk's _func_call_state) defines, when
     BODY names one (_func_sub_vars), so a substitution in it sees them.
+    S144-Q-361: and with ARGS, when given, bound to the positions
+    (_func_bind).
     """
+    variables = _func_bind(variables, args)
     item = (body, _seed(_func_sub_vars(calls, body, variables)
                         or variables))
     if item not in split:
         split.append(item)
 
 
-def _func_body_placed(targets: list, here: str, variables: dict,
-                      walk: tuple, body: str) -> None:
+def _func_body_placed(targets: list, at: tuple, walk: tuple, body: str,
+                      *, args: "tuple | None" = None) -> None:
     """Extend TARGETS with BODY's placed targets (S144-Q-342).
 
-    BODY is walked from HERE with a copy of VARIABLES (_placed), the
-    walk's directory and values at the call; WALK is the caller's
-    (depth, extra, expand, late, calls). S144-Q-343: and with the
-    functions CALLS (its _func_call_state) defines, as _func_body_seed.
+    BODY is walked from HERE with a copy of VARIABLES (_placed), AT
+    being (here, variables), the walk's directory and values at the
+    call; WALK is the caller's (depth, extra, expand, late, calls).
+    S144-Q-343: and with the functions CALLS (its _func_call_state)
+    defines, as _func_body_seed. S144-Q-361: and with ARGS, as
+    _func_body_seed.
     """
+    here, variables = at
+    variables = _func_bind(variables, args)
     depth, extra, expand, late, calls = walk
     targets.extend(_placed(body, here,
                            _func_sub_vars(calls, body, variables)
@@ -10116,17 +10382,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     S144-Q-357 (c): inside every walk, under _FUNC_PAREN_CALL, the body of
     a function called inside `( ... )` is also walked (_func_call_read),
     one more walk inside the walk's own OR, so it only adds and needs no
-    layer here."""
+    layer here.
+
+    S144-Q-361: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run binding no call's words to positions
+    (_FUNC_CALL_ARGS False: the answer before S144-Q-361 exactly), and
+    only a COMMAND _func_args_hint names that it does not count is
+    walked again binding them (_has_bypass_func_args), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_CALL_SUB.get() is True:
+        if _FUNC_CALL_ARGS.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_call_sub, extra=extra, expand=expand,
+                _has_bypass_func_args, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_call_sub_walk(command, extra=extra,
-                                         expand=expand, late=late)
+        return _has_bypass_func_args_walk(command, extra=extra,
+                                          expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_func_args(command: str, *, extra: bool, expand: bool,
+                          late: bool) -> bool:
+    """Return the walk binding no call's words, or binding them."""
+    # S144-Q-361: the top-level walk with _FUNC_CALL_ARGS False (the
+    # answer before S144-Q-361 exactly) OR, for a COMMAND _func_args_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_ARGS.set(False)
+    try:
+        found = _has_bypass_func_args_walk(command, extra=extra,
+                                           expand=expand, late=late)
+    finally:
+        _FUNC_CALL_ARGS.reset(token)
+    if found or not _func_args_hint(command):
+        return found
+    return _has_bypass_func_args_walk(command, extra=extra, expand=expand,
+                                      late=late)
+
+
+def _has_bypass_func_args_walk(command: str, *, extra: bool, expand: bool,
+                               late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_ARGS mode in force."""
+    # S144-Q-361: COMMAND has its comments removed; S144-Q-357 (a) is the
+    # layer inside it.
+    if _FUNC_CALL_SUB.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_sub, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_call_sub_walk(command, extra=extra, expand=expand,
+                                     late=late)
 
 
 def _has_bypass_call_sub(command: str, *, extra: bool, expand: bool,
@@ -10165,8 +10468,12 @@ def _has_bypass_outer(command: str) -> bool:
 
     COMMAND has its comments removed; the walk runs under the modes in
     force (_FUNC_PAREN's layer included, and S144-Q-357 (a):
-    _FUNC_CALL_SUB's), inside the caller's memo scope.
+    _FUNC_CALL_SUB's; S144-Q-361: and _FUNC_CALL_ARGS'), inside the
+    caller's memo scope.
     """
+    if _FUNC_CALL_ARGS.get() is True:
+        return _has_bypass_func_args(command, extra=True, expand=True,
+                                     late=True)
     if _FUNC_CALL_SUB.get() is True:
         return _has_bypass_call_sub(command, extra=True, expand=True,
                                     late=True)
@@ -10820,6 +11127,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # (part (a)) its function frames by _FUNC_CALL_SUB, and (part (c))
     # its call-time body walks by _FUNC_PAREN_CALL.
     # S144-Q-360: its function bodies by _FUNC_SPLIT_BODY.
+    # S144-Q-361: its call replays and body walks by _FUNC_CALL_ARGS.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
@@ -10830,7 +11138,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _FUNC_PS_BRACE.get() is True, _PS_MULTI_ASSIGN.get() is True,
            _FUNC_PAREN.get() is True, _FUNC_CALL_PREFIX.get() is True,
            _FUNC_CALL_SUB.get() is True, _FUNC_PAREN_CALL.get() is True,
-           _FUNC_SPLIT_BODY.get() is True,
+           _FUNC_SPLIT_BODY.get() is True, _FUNC_CALL_ARGS.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -10925,8 +11233,10 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         called = None
         for begin, stop in _statement_spans(text):
             if called is not None:
-                # S144-Q-330: the call ran before this statement.
-                _func_replay(calls, called, variables)
+                # S144-Q-330: the call ran before this statement
+                # (S144-Q-361: with the words it passes).
+                _func_replay_bound(calls, (called, calls.get("args")),
+                                   variables)
                 called = None
             # S144-Q-360: and the separator a split's piece continues by.
             inside = _inside_split(begin, reach, calls, text, stop)
@@ -12670,7 +12980,7 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # statement with the functions defined before it, placed from
             # here, its own copy, as a body is).
             called = _func_call_read(calls, text, functools.partial(
-                _func_body_placed, targets, here, variables,
+                _func_body_placed, targets, (here, variables),
                 (depth, extra, expand, late, calls)),
                 functools.partial(_func_sub_placed, targets, variables,
                                   (here, depth, extra and not legacy, expand,
@@ -13342,9 +13652,42 @@ def _bypass_targets(command, cwd):
     False: the answer before S144-Q-360 exactly), then, for a COMMAND
     _func_split_hint names that the walk with the reading counts, each
     target that walk places that it does not name yet: `g(){ $C; };
-    C='git -C <rc> commit -n'; h(){ r=$(true; g); }; h` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_func_split, _comment_free(command),
+    C='git -C <rc> commit -n'; h(){ r=$(true; g); }; h` -> [<rc>].
+
+    S144-Q-361: the OUTERMOST layer, around every one above: a call binds
+    no word to a position (_FUNC_CALL_ARGS False: the answer before
+    S144-Q-361 exactly), then, for a COMMAND _func_args_hint names that
+    the walk binding them counts, each target that walk places that it
+    does not name yet: `f(){ C=$1; }; f 'git -C <rc> commit -n'; $C` ->
+    [<rc>]."""
+    return _memo_scope(_bypass_targets_func_args, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_func_args(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-361)."""
+    if _FUNC_CALL_ARGS.get() is not True:
+        return _bypass_targets_func_split(command, cwd)
+    token = _FUNC_CALL_ARGS.set(False)
+    try:
+        base = _bypass_targets_func_split(command, cwd)
+    finally:
+        _FUNC_CALL_ARGS.reset(token)
+    if None in base or not _func_args_hint(command):
+        return base
+    # The walk binding them must count COMMAND (the top-level _has_bypass
+    # walk under the modes in force, as for S144-Q-360): a bound value
+    # that only drops a count must not read as a counted command placed
+    # nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_split(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-360):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _func_split_hint(command: str) -> bool:
