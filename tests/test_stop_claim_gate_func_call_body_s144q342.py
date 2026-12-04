@@ -36,7 +36,8 @@ DECISIONS (recorded in the commit):
 - Still missed, filed as their own row (not this root: the walk finds no
   call there): a subshell-bodied function (`g() ( $C )`: _func_calls
   keeps `{` bodies only), a prefix assignment on the call (`C=<git> g`)
-  and a call inside `( ... )`; a call inside `$( ... )` is S144-Q-343.
+  and a call inside `( ... )`; a call inside `$( ... )` was S144-Q-343
+  (read since: tests/test_stop_claim_gate_func_sub_defs_s144q343.py).
 
 The fix is a mode (_FUNC_CALL_BODY): True reads it, False never (the walk
 before this row). In _has_bypass it only adds a walk to the walk's own
@@ -127,7 +128,6 @@ STILL_MISSED = [
     "g() ( $C ); " + _SET + "g",
     "g(){ $C; }; C=" + _GIT + " g",
     "g(){ $C; }; " + _SET + "(g)",
-    "g(){ $C; }; " + _SET + "x=$(g)",
 ]
 
 

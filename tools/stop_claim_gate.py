@@ -3980,13 +3980,21 @@ def _func_body_text(state: dict, name: str, depth: int = 0) -> str:
 
 
 def _func_call_read(state: dict, statement: str,
-                    on_call: functools.partial) -> "str | None":
+                    on_call: functools.partial,
+                    on_subs: "functools.partial | None" = None,
+                    ) -> "str | None":
     """Return _func_calls' answer for STATEMENT, reading its body too.
 
     S144-Q-342, as _FUNC_CALL_BODY says: when STATEMENT calls a function
     STATE defines and the mode is True, ON_CALL gets the body's text
     (_func_body_text) before the walk reads the next statement.
+    S144-Q-343: ON_SUBS, when given, first gets STATE and STATEMENT, so
+    the bodies of STATEMENT are read with the functions defined before it
+    (_func_sub_queue, _func_sub_placed).
     """
+    if on_subs is not None:
+        # S144-Q-343: STATE still holds only the functions defined before.
+        on_subs(state, statement)
     name = _func_calls(state, statement)
     if name is not None and _FUNC_CALL_BODY.get() is True:
         body = _func_body_text(state, name)
@@ -3995,13 +4003,17 @@ def _func_call_read(state: dict, statement: str,
     return name
 
 
-def _func_body_seed(split: list, variables: dict, body: str) -> None:
+def _func_body_seed(split: list, variables: dict, body: str, *,
+                    calls: "dict | None" = None) -> None:
     """Queue BODY in SPLIT with VARIABLES' seed (S144-Q-342).
 
     _has_bypass_walk walks each (body, seed) of SPLIT once, after every
-    reading, seeded with the walk's values at the call.
+    reading, seeded with the walk's values at the call. S144-Q-343: and
+    with the functions CALLS (the walk's _func_call_state) defines, when
+    BODY names one (_func_sub_vars), so a substitution in it sees them.
     """
-    item = (body, _seed(variables))
+    item = (body, _seed(_func_sub_vars(calls, body, variables)
+                        or variables))
     if item not in split:
         split.append(item)
 
@@ -4012,11 +4024,208 @@ def _func_body_placed(targets: list, here: str, variables: dict,
 
     BODY is walked from HERE with a copy of VARIABLES (_placed), the
     walk's directory and values at the call; WALK is the caller's
-    (depth, extra, expand, late).
+    (depth, extra, expand, late, calls). S144-Q-343: and with the
+    functions CALLS (its _func_call_state) defines, as _func_body_seed.
     """
-    depth, extra, expand, late = walk
-    targets.extend(_placed(body, here, variables, depth + 1, extra=extra,
+    depth, extra, expand, late, calls = walk
+    targets.extend(_placed(body, here,
+                           _func_sub_vars(calls, body, variables)
+                           or variables, depth + 1, extra=extra,
                            expand=expand, late=late))
+
+
+# S144-Q-343: whether the walks also read a substitution body (a split
+# one, S144-Q-283 (a), or a statement's, _statement_bodies) with the bash
+# functions defined before it, as a subshell inherits them (`g(){ $C; };
+# C='git -C <rc> commit -n'; x=$(g)` runs the commit). The body is walked
+# once more with the walk's variables plus _FUNC_SUB_KEY, which holds the
+# definitions (_func_sub_vars); the body's walk moves them into its own
+# _func_call_state (_func_sub_load), so its call machinery (S144-Q-330,
+# S144-Q-342) reads a call and nothing else does: no definition is read
+# again where it stands. True reads it; False never (the walk before
+# S144-Q-343). Read only under _FUNC_CALL (the walks keep definitions
+# only there). In _has_bypass it only adds a walk to the walk's own OR,
+# so it needs no OR layer; _bypass_targets keeps the answer without it as
+# its prefix (the OUTERMOST layer, _bypass_targets_func_sub_defs).
+_FUNC_SUB_DEFS = contextvars.ContextVar("stop_claim_gate_func_sub_defs",
+                                        default=True)
+# S144-Q-343: the variables key that hands a body's walk the functions
+# defined before it: a tuple of (name, body statements), as
+# _func_call_state's "defs" holds them (no variable can be named so, as
+# _NAMEREF).
+_FUNC_SUB_KEY = "\x00funcdefs\x00"
+# S144-Q-343: where a body is cut into the words a defined name is looked
+# up among: blanks, operators, parentheses, quotes, `$`, braces and
+# backslashes (`'g'`, `\g` and `$(g)` name g, as _call_name reads them).
+_FUNC_SUB_WORD_CUT = re.compile(r"[\s;&|()<>`'\"{}$\\]+")
+
+
+def _func_sub_defs_hint(command: str) -> bool:
+    """Return whether COMMAND may read a call inside a substitution.
+
+    Only such a command (a function head and a substitution opener:
+    `$(`, a backtick, `<(` or `>(`, S144-Q-343) reads differently under
+    _FUNC_SUB_DEFS. Pure.
+    """
+    return bool(any(opener in command for opener in ("$(", "`", "<(", ">("))
+                and _FUNC_ASSIGN_HINT.search(command))
+
+
+def _func_sub_names(state: "dict | None", text: str) -> bool:
+    """Return whether TEXT names a function STATE defines (S144-Q-343).
+
+    A name is a word of TEXT cut at _FUNC_SUB_WORD_CUT; False when the
+    mode is off or STATE is None or defines none. Pure.
+    """
+    if state is None or not state["defs"] or _FUNC_SUB_DEFS.get() is not True:
+        return False
+    words = set(_FUNC_SUB_WORD_CUT.split(text))
+    return any(name in words for name in state["defs"])
+
+
+def _func_sub_vars(state: "dict | None", body: str,
+                   variables: dict) -> "dict | None":
+    """Return VARIABLES plus STATE's functions for BODY's walk, or None.
+
+    S144-Q-343, as _FUNC_SUB_DEFS says: a copy of VARIABLES whose
+    _FUNC_SUB_KEY holds every function STATE (_func_call_state) defines
+    (a called body may call another), when BODY names one of them
+    (_func_sub_names); None otherwise. Pure.
+    """
+    if not _func_sub_names(state, body):
+        return None
+    return {**variables, _FUNC_SUB_KEY: tuple(state["defs"].items())}
+
+
+def _func_sub_defining(state: dict, statement: str) -> bool:
+    """Return whether STATEMENT stands inside a function being defined.
+
+    S144-Q-343: a function frame (or a lone head) STATE (_func_call_state,
+    before STATEMENT) holds open, or a function head STATEMENT opens
+    (_past_heads). Bash runs no substitution there until the function is
+    called, and a call walks its body with the functions then defined
+    (_func_body_seed), so the walk reads none there. Pure.
+    """
+    if any(kind != "group" for kind, _name, _body in state["frames"]):
+        return True
+    _rest, opened = _past_heads(_bare(statement))
+    return any(kind == "func" for kind, _name in opened)
+
+
+def _func_sub_bodies(state: "dict | None", statement: str) -> list:
+    """Return the bodies of STATEMENT that name a function STATE defines.
+
+    S144-Q-343: the bodies are _statement_bodies' (a substitution an
+    assignment runs, an argument's, backticks), read only when STATEMENT
+    names such a function at all and stands in no function being defined
+    (_func_sub_defining).
+    """
+    if (not _func_sub_names(state, statement)
+            or _func_sub_defining(state, statement)):
+        return []
+    return [body for body in _statement_bodies(statement)
+            if _func_sub_names(state, body)]
+
+
+def _func_sub_load(state: "dict | None", variables: dict) -> "dict | None":
+    """Return STATE with VARIABLES' _FUNC_SUB_KEY functions (S144-Q-343).
+
+    The key is always removed from VARIABLES, so no other reading sees
+    it; the functions are defined in STATE (a _func_call_state, when
+    read) as if defined before the walk's first statement.
+    """
+    defs = variables.pop(_FUNC_SUB_KEY, None)
+    if defs and state is not None:
+        state["defs"].update(defs)
+    return state
+
+
+def _func_sub_queue_one(split: list, state: "dict | None", body: str,
+                        variables: dict, piece: str) -> None:
+    """Queue BODY in SPLIT with STATE's functions (S144-Q-343).
+
+    _has_bypass_walk walks each (body, seed) of SPLIT once, after every
+    reading; nothing is queued when BODY names no function STATE defines
+    (_func_sub_vars) or PIECE, the statement that opens BODY, stands in a
+    function being defined (_func_sub_defining).
+    """
+    seeded = _func_sub_vars(state, body, variables)
+    if (seeded is not None and not _func_sub_defining(state, piece)
+            and (body, _seed(seeded)) not in split):
+        split.append((body, _seed(seeded)))
+
+
+def _split_queue(split: list, state: "dict | None", body: str,
+                 variables: dict, piece: str) -> None:
+    """Queue the split BODY in SPLIT with VARIABLES' seed (S144-Q-283 (a)).
+
+    S144-Q-343: then once more with STATE's functions
+    (_func_sub_queue_one), PIECE being the statement that opens BODY.
+    """
+    split.append((body, _seed(variables)))
+    _func_sub_queue_one(split, state, body, variables, piece)
+
+
+def _func_sub_queue(split: list, variables: dict, state: "dict | None",
+                    statement: str, *, extra: bool) -> None:
+    """Queue each body of STATEMENT with STATE's functions (S144-Q-343).
+
+    The bodies are _func_sub_bodies' (EXTRA only, as every body is), each
+    queued in SPLIT with VARIABLES, the walk's values before STATEMENT
+    (_func_sub_queue_one).
+    """
+    for body in _func_sub_bodies(state, statement) if extra else ():
+        _func_sub_queue_one(split, state, body, variables, statement)
+
+
+def _split_placed(state: "dict | None", opened: tuple, here: str,
+                  variables: dict, depth: int, **walk: bool) -> list:
+    """Return the placed targets of a split body (S144-Q-283 (a)).
+
+    OPENED is (body, piece): the body is walked whole from HERE
+    (_split_walk of _placed, its own copy of HERE and VARIABLES; WALK is
+    _placed's extra / expand / late). S144-Q-343: then once more with
+    STATE's functions (_func_sub_vars), unless PIECE, the statement that
+    opens it, stands in a function being defined.
+    """
+    body, piece = opened
+    targets = _split_walk(_placed, body, here, variables, depth, **walk)
+    seeded = _func_sub_vars(state, body, variables)
+    if seeded is not None and not _func_sub_defining(state, piece):
+        targets.extend(_split_walk(_placed, body, here, seeded, depth,
+                                   **walk))
+    return targets
+
+
+def _func_sub_placed(targets: list, variables: dict, walk: tuple,
+                     state: "dict | None", statement: str) -> None:
+    """Extend TARGETS with each body of STATEMENT placed (S144-Q-343).
+
+    WALK is the caller's (here, depth, extra, expand, late): each body
+    _func_sub_bodies names is placed from HERE with VARIABLES plus
+    STATE's functions (_func_sub_vars), its own copy, as a body is; EXTRA
+    False (EXTRA off or the legacy walk) reads none.
+    """
+    here, depth, extra, expand, late = walk
+    for body in _func_sub_bodies(state, statement) if extra else ():
+        targets.extend(_placed(body, here,
+                               _func_sub_vars(state, body, variables),
+                               depth + 1, extra=extra, expand=expand,
+                               late=late))
+
+
+def _func_sub_scan(seed: tuple) -> str:
+    """Return the statements of the functions SEED hands on, or ''.
+
+    S144-Q-343: the text _has_bypass_walk also scans for its git word and
+    variable-use prechecks, so a body that only calls a function (`g`) is
+    walked when that function's body holds them. Pure.
+    """
+    for name, value in seed:
+        if name == _FUNC_SUB_KEY:
+            return "\n".join(statement for _name, body in value
+                             for statement in body)
+    return ""
 
 
 def _nameref(variables, name):
@@ -8751,11 +8960,13 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-340: likewise by _FUNC_SUBSHELL.
     # S144-Q-341: the walk's held readings differ by _FUNC_HEAD_CMD.
     # S144-Q-342: its call-time body walks by _FUNC_CALL_BODY.
+    # S144-Q-343: its substitution body walks by _FUNC_SUB_DEFS.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
            _FUNC_HEAD_CMD.get() is True, _FUNC_CALL_BODY.get() is True,
+           _FUNC_SUB_DEFS.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -8815,13 +9026,14 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
     """_has_bypass's walk, unmemoised at this level (see _has_bypass)."""
     if _bypass_in_text(command):
         return True
-    flagged = bool(EV_BYPASS.search(command))
-    hinted = flagged or (extra and bool(_PARSE_HINT.search(command)))
-    git_word = _git_word_in(command) or (
-        extra and _env_split_git_word_in(command))
+    # S144-Q-343: COMMAND and the bodies of the functions SEED hands on.
+    flagged = bool(EV_BYPASS.search(scan := command + _func_sub_scan(seed)))
+    hinted = flagged or (extra and bool(_PARSE_HINT.search(scan)))
+    git_word = _git_word_in(scan) or (
+        extra and _env_split_git_word_in(scan))
     parsed = bool(hinted and git_word)
     held = bool(extra and expand and (git_word or _seed_names_git(seed))
-                and _var_use().search(command))
+                and _var_use().search(scan))
     if len(command) > COMMAND_PARSE_MAX or not (parsed or held):
         return False
     if depth > BYPASS_NEST_MAX:
@@ -8839,7 +9051,10 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         # S144-Q-331: the function-body frames (_func_frames), when read.
         frames = [] if _LOCAL_ASSIGN.get() is True else None
         # S144-Q-330: the bodies a call replays (_func_calls), when read.
-        calls = _func_call_state() if _FUNC_CALL.get() is True else None
+        # S144-Q-343: and those SEED hands on, defined first.
+        calls = _func_sub_load(_func_call_state()
+                               if _FUNC_CALL.get() is True else None,
+                               variables)
         called = None
         for begin, stop in _statement_spans(text):
             if called is not None:
@@ -8858,15 +9073,23 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             if extra:
                 for body in _split_bodies(text, begin, stop, reach):
                     if (body, _seed(variables)) not in split:
-                        split.append((body, _seed(variables)))
+                        # S144-Q-343: and with the functions defined before
+                        # it (_func_sub_queue_one).
+                        _split_queue(split, calls, body, variables,
+                                     text[begin:stop])
             if inside:
                 continue
             statement = text[begin:stop]
             scope = frames is not None and _func_frames(frames, statement)
             if calls is not None:
-                # S144-Q-342: and its body, walked with these values.
+                # S144-Q-342: and its body, walked with these values
+                # (S144-Q-343: and these functions; and each body of the
+                # statement with the functions defined before it, walked
+                # after every reading as a split body is).
                 called = _func_call_read(calls, statement, functools.partial(
-                    _func_body_seed, split, variables))
+                    _func_body_seed, split, variables, calls=calls),
+                    functools.partial(_func_sub_queue, split, variables,
+                                      extra=extra))
             bare = _bare(statement)
             words = _tokens(bare)
             printed = plain and _prints(words)
@@ -10536,7 +10759,9 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     # S144-Q-331: the function-body frames (_func_frames), when read.
     frames = [] if _LOCAL_ASSIGN.get() is True else None
     # S144-Q-330: the bodies a call replays (_func_calls), when read.
-    calls = _func_call_state() if _FUNC_CALL.get() is True else None
+    # S144-Q-343: and those VARIABLES hand on, defined first.
+    calls = _func_sub_load(_func_call_state()
+                           if _FUNC_CALL.get() is True else None, variables)
     called = None
     for begin, stop in _statement_spans(raw):
         if called is not None:
@@ -10551,17 +10776,24 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # never moves the pieces after its close). S144-Q-283 (c): read
             # before a split walk skips the piece (see _has_bypass_walk).
             for body in _split_bodies(raw, begin, stop, reach):
-                targets.extend(_split_walk(
-                    _placed, body, here, variables, depth + 1, extra=extra,
-                    expand=expand, late=late))
+                # S144-Q-343: and with the functions defined before it.
+                targets.extend(_split_placed(
+                    calls, (body, text), here, variables, depth + 1,
+                    extra=extra, expand=expand, late=late))
         if inside:
             continue
         scope = frames is not None and _func_frames(frames, text)
         if calls is not None:
-            # S144-Q-342: and its body, placed from here with these values.
+            # S144-Q-342: and its body, placed from here with these values
+            # (S144-Q-343: and these functions; and each body of the
+            # statement with the functions defined before it, placed from
+            # here, its own copy, as a body is).
             called = _func_call_read(calls, text, functools.partial(
                 _func_body_placed, targets, here, variables,
-                (depth, extra, expand, late)))
+                (depth, extra, expand, late, calls)),
+                functools.partial(_func_sub_placed, targets, variables,
+                                  (here, depth, extra and not legacy, expand,
+                                   late)))
         statement = _bare(text)
         if not statement:
             continue
@@ -11140,14 +11372,45 @@ def _bypass_targets(command, cwd):
     target that walk places that it does not name yet: `C='git -C <rc>
     commit -n'; g(){ $C; }; g` -> [<rc>].
 
-    S144-Q-342: the OUTERMOST layer, around every one above: a bash
-    function call's body is not walked with the values at the call
-    (_FUNC_CALL_BODY False: the answer before S144-Q-342 exactly), then,
-    for a COMMAND _func_call_body_hint names that the walk with the
+    S144-Q-342: around every one above: a bash function call's body is
+    not walked with the values at the call (_FUNC_CALL_BODY False: the
+    answer before S144-Q-342 exactly), then, for a COMMAND
+    _func_call_body_hint names that the walk with the reading counts,
+    each target that walk places that it does not name yet: `g(){ $C; };
+    C='git -C <rc> commit -n'; g` -> [<rc>].
+
+    S144-Q-343: the OUTERMOST layer, around every one above: a
+    substitution body is not read with the functions defined before it
+    (_FUNC_SUB_DEFS False: the answer before S144-Q-343 exactly), then,
+    for a COMMAND _func_sub_defs_hint names that the walk with the
     reading counts, each target that walk places that it does not name
-    yet: `g(){ $C; }; C='git -C <rc> commit -n'; g` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_func_body, _comment_free(command),
+    yet: `g(){ $C; }; C='git -C <rc> commit -n'; x=$(g)` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_func_sub_defs, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_func_sub_defs(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-343 there)."""
+    if _FUNC_SUB_DEFS.get() is not True:
+        return _bypass_targets_func_body(command, cwd)
+    token = _FUNC_SUB_DEFS.set(False)
+    try:
+        base = _bypass_targets_func_body(command, cwd)
+    finally:
+        _FUNC_SUB_DEFS.reset(token)
+    if None in base or not _func_sub_defs_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-342);
+    # _has_bypass needs no layer of its own (see _FUNC_SUB_DEFS).
+    if not _has_bypass_func_sub_top(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_body(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-342):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_body(command: str, cwd: str) -> list:
