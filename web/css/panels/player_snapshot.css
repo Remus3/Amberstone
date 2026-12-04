@@ -28,11 +28,32 @@
 }
 
 /* ----- Empty / reserved-height state -------------------------------------
- * Same min-height as the populated card so mounting/unmounting data never
- * reflows the surrounding layout (feedback_no_reflow_on_data_absence). */
+ * Same height as the populated card so mounting/unmounting data never
+ * reflows the surrounding layout (feedback_no_reflow_on_data_absence).
+ * S144-U-689: the message (.ps-empty) and an invisible copy of the graded
+ * layout (.ps-reserve, player_snapshot.js _reserveHtml) share one grid
+ * cell, so the card is as tall as the copy - the graded card's height by
+ * construction - and the message is centred in it. A bare min-height
+ * left the empty card 118 px against a 520 px graded card. */
 .player-snapshot.ps-is-empty {
+  display: grid;
   align-items: center;
-  justify-content: center;
+}
+
+.player-snapshot.ps-is-empty > .ps-empty,
+.player-snapshot.ps-is-empty > .ps-reserve {
+  grid-area: 1 / 1;
+}
+
+/* Mirrors .player-snapshot's own column + gap, so its rows stack exactly
+ * as a graded card's direct children do. */
+.ps-reserve {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .ps-empty {
@@ -59,11 +80,15 @@
 }
 
 /* ----- Header: name / rank / level, streak or match result --------------- */
+/* S144-U-689: the row always holds one name line (.ps-name's fixed
+ * line-height below), so a card with a name, one with only a rank or a
+ * result (Home, PGR) and the empty card's reserve are one height. */
 .ps-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-height: calc(var(--fs-md) * 1.25);
 }
 
 .ps-header-id {
@@ -75,6 +100,7 @@
 
 .ps-name {
   font-size: var(--fs-md);
+  line-height: 1.25;
   font-weight: 700;
   color: var(--text);
   overflow: hidden;

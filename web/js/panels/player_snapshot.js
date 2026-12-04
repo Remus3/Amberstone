@@ -219,13 +219,44 @@ function _viewProfileHtml(profileRef) {
   );
 }
 
+// S144-U-689: the shape the empty card reserves - every row a graded card
+// draws (header, dial, 3 minis, 4 bars, 3 tags, View Profile), with "-"
+// in each value slot. _reserveHtml renders it with the SAME helpers and
+// classes as a graded card, so the reserve is the graded card's height by
+// construction at any width and font; no pixel constant to drift.
+const _RESERVE_MODEL = {
+  header: {},
+  dial: { value: 0, band: "poor", label: "-" },
+  minis: [{ key: "kda", value: "-" }, { key: "winrate", value: "-" },
+          { key: "kp", value: "-" }],
+  bars: [{ key: "income", label: "INCOME", score: 0 },
+         { key: "combat", label: "COMBAT", score: 0 },
+         { key: "objectives", label: "OBJECTIVES", score: 0 },
+         { key: "vision", label: "VISION", score: 0 }],
+  tags: [{ label: "-" }, { label: "-" }, { label: "-" }],
+  profile_ref: {},
+};
+
+function _reserveHtml() {
+  const r = _RESERVE_MODEL;
+  // aria-hidden + inert: the copy is never read, focused or clicked; CSS
+  // makes it visibility:hidden and stacks it under the message.
+  return '<div class="ps-reserve" aria-hidden="true" inert>' +
+    _headerHtml(r.header) + _dialHtml(r.dial) + _minisHtml(r.minis) +
+    _barsHtml(r.bars) + _tagsHtml(r.tags) + _viewProfileHtml(r.profile_ref) +
+    "</div>";
+}
+
 function _emptyHtml(m) {
   // Reserved-height card + "-" sentinel; no reflow (feedback_no_reflow_on_data_absence).
+  // The message sits over an invisible copy of the graded layout
+  // (_reserveHtml), so a grade that lands later does not move the column.
   const dial = (m && m.dial) || {};
   const msg = dial.label ? dial.label : "No data";
   return '<div class="ps-empty">'
        + '<span class="ps-sentinel">-</span>'
-       + '<span class="ps-empty-msg">' + _esc(msg) + "</span></div>";
+       + '<span class="ps-empty-msg">' + _esc(msg) + "</span></div>"
+       + _reserveHtml();
 }
 
 /**
