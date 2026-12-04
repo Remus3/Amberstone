@@ -9,7 +9,7 @@ THE DEFECT (filed 2026-08-06, LEDGER 1204). `get_match_timeline` did:
 A None result was NEVER stored, so a match Riot legitimately has no timeline
 for re-fetched on EVERY request forever. cProfile put 289ms of a 291ms
 /api/last-match build inside that one urlopen, reached via
-dashboard/builders_lcu_enrich.py:428 -> core/riot_api.py:520. A None here is
+dashboard/builders_lcu_enrich.py `_attach_match_timeline` -> core/riot_api.py `get_match_timeline` -> `_call_ex_inner`. A None here is
 the NORMAL case, not an error: Match-V5 does not serve event modes (ARAM
 Mayhem gameMode KIWI, queue 2400), which is EXPECTED AND PERMANENT.
 
@@ -217,7 +217,7 @@ class TestCacheableNegative(_NegCacheBase):
     def test_negative_never_masquerades_as_a_positive(self):
         """The cached negative must return None, not a truthy marker dict.
 
-        dashboard/builders_lcu_enrich.py:429 does `isinstance(timeline, dict)`
+        dashboard/builders_lcu_enrich.py `_attach_match_timeline` does `isinstance(timeline, dict)`
         - handing it a sentinel dict would feed a marker into the timeline
         parser instead of skipping the panel.
         """

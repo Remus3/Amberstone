@@ -579,7 +579,7 @@ class LiveConfigTests(unittest.TestCase):
 class RangeSpecCase(_TmpAppDirCase):
     """`incident_log_retention_days` was typed `integer` and never ranged.
 
-    `ops/rc_supervisor.py:1442` (FROZEN) reads it straight out of
+    `Supervisor._start_self_monitor` in `ops/rc_supervisor.py` (FROZEN) reads it straight out of
     `config/self_monitor_profile.json` and hands it to
     `ops/rc_incident_log.IncidentLog`, whose `_purge_old_locked` keeps only
     entries newer than `now - timedelta(days=retention_days)`. At a value of
@@ -632,7 +632,7 @@ class RangeSpecCase(_TmpAppDirCase):
         )
 
     def test_the_supervisors_own_default_still_passes(self):
-        """`ops/rc_supervisor.py:1442` defaults to 7 and `ops/rc_self_monitor.py:44`
+        """`Supervisor._start_self_monitor` defaults it to 7 and `ops/rc_self_monitor.py`
         ships 7. A range that rejected the live value would be a regression,
         not a hardening."""
         result = self._self_monitor_result(incident_log_retention_days=7)
@@ -822,11 +822,11 @@ class BackupRetentionRangeCase(_TmpAppDirCase):
 
     `_RC_CONFIG_SPEC` types `backup_retention_count` as `"integer"` and is
     constructed with NO `field_ranges` at all, so `0` is a valid integer and
-    the validator waves it through. `ops/rc_supervisor.py:1332` (FROZEN)
-    reads it straight into `retention`, and `:1339` slices
-    `backups[retention:]` - "keep newest N, delete the rest". At 0 that
-    slice is EVERY backup and `:1343` calls `shutil.rmtree` on all of them.
-    The call sits at the tail of `_do_rollback`, so the run that just
+    the validator waves it through. `Supervisor._prune_old_backups` in
+    `ops/rc_supervisor.py` (FROZEN) reads it straight into `retention` and
+    slices `backups[retention:]` - "keep newest N, delete the rest". At 0
+    that slice is EVERY backup and the loop under it calls `shutil.rmtree`
+    on all of them. The prune is called at the tail of `_do_rollback`, so the run that just
     restored from a snapshot then erases that snapshot along with every
     other rollback point. At -1 the knob inverts outright: `backups[-1:]`
     deletes the oldest rather than keeping the newest.

@@ -1,20 +1,19 @@
 """RM-844 - the focus board's kill-order pick shadow-logged beside the Arena
 ``target_priority`` rule. SHADOW-ONLY: the served coach never changes.
 
-Grounded before writing (file:line at main 4b0bc3ce4):
+Grounded before writing (symbols at main 4b0bc3ce4):
 
-* ``core/arena_coach_shadow.py:78`` ``log_arena_coach(det_block, live_block,
-  lc, mode_key, *, round_label, path, now_iso)``; the record fields
-  (``:140-148``); the per-path dedup (``_LAST_SIG``, ``:38``, keyed by
-  ``str(target)``, so every test uses its own tmp_path).
-* ``core/arena_target_rule.py:33`` ``target_priority(alive_opponents,
+* ``core/arena_coach_shadow.py`` ``log_arena_coach(det_block, live_block,
+  lc, mode_key, *, round_label, path, now_iso)``; the record fields (the
+  ``ts`` / ``round`` dict it builds); the per-path dedup (``_LAST_SIG``, keyed
+  by ``str(target)``, so every test uses its own tmp_path).
+* ``core/arena_target_rule.py`` ``target_priority(alive_opponents,
   frontline_names)``, output shapes ``"Kill {name} first - squishy threat;
-  tanks last"`` (``:56-58``) and ``"Kill {name} first - no squishy target"``
-  (``:61``).
-* ``dashboard/_deterministic_coaching.py:1362`` ``shadow_log_arena_coach``:
-  alive opponents from ``coach["teams"]`` (``:1419-1431``), the
-  ``build_block`` call (``:1485-1494``, ``core/arena_deterministic_coach.py:305``)
-  and the ``log_arena_coach`` call (``:1499-1501``).
+  tanks last"`` and ``"Kill {name} first - no squishy target"``.
+* ``dashboard/_deterministic_coaching.py`` ``shadow_log_arena_coach``:
+  alive opponents from ``coach["teams"]``, the ``build_block`` call
+  (``core/arena_deterministic_coach.py`` ``build_block``) and the
+  ``log_arena_coach`` call.
 * The adapter is ``core.focus_board_live`` (tests/test_focus_board_live_rm844.py
   cites its inputs).
 """
