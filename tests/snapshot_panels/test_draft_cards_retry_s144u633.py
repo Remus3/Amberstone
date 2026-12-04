@@ -59,7 +59,7 @@ _ELO = {
 _PANELS = {
     "score": {
         "query": "/?ui_mock=1&mode=sr#champ-select",
-        "glob": "**/api/draft-score**",
+        "api": "draft-score**",
         "body": _SCORE,
         "paint": """() => {
           const h = document.getElementById('csv-draft-score');
@@ -71,7 +71,7 @@ _PANELS = {
     },
     "elo": {
         "query": "/?ui_mock=1&mode=sr#active-match",
-        "glob": "**/api/draft-elo**",
+        "api": "draft-elo**",
         "body": _ELO,
         "paint": """() => {
           const d = document.getElementById('am-draft-elo');
@@ -118,7 +118,9 @@ def _run(mock_server, pw_browser, panel, first, steps):
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
-    page.route(spec["glob"], _answer)
+    # S144-U-659 (RM-1506): an f-string matcher, never a bare subscript;
+    # "api" is the tail of the glob "**/api/<tail>".
+    page.route(f"**/api/{spec['api']}", _answer)
     page.route("**/api/state", lambda route, _request: route.abort())
     reads = []
     try:

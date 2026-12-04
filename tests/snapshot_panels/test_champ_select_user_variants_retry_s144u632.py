@@ -33,8 +33,6 @@ import pytest
 
 from tests.snapshot_panels._route_match import on_path
 
-_LIST = on_path("/api/loadout/list")
-
 _VARIANTS = {"variants": [
     {"key": "syn_a", "label": "Synthetic A", "keystone": "Electrocute",
      "item_ids": [3089, 3020]},
@@ -91,7 +89,8 @@ def _run(mock_server, pw_browser, decide, steps):
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
     ctx.route(on_path("/api/state"), _state)
-    ctx.route(_LIST, _list)
+    # S144-U-659 (RM-1506): the matcher is written at the call site.
+    ctx.route(on_path("/api/loadout/list"), _list)
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)

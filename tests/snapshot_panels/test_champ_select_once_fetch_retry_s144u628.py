@@ -30,11 +30,14 @@ import pytest
 
 from tests.snapshot_panels.conftest import _ARCHETYPE_PICK_FIXTURE, _WS_STUB
 
+# S144-U-659 (RM-1506): the matcher is written at the call site; a bare name
+# is refused by test_route_matcher_no_wide_interception_rm1506.py.
+# Each value is the tail of the glob "**/api/<tail>".
 _ROUTES = {
-    "ds": "**/api/ds-preview*",
-    "arch": "**/api/cs-archetype-pick*",
-    "adapt": "**/api/champ-select/adaptive-summoners*",
-    "runes": "**/api/loadout/rune-pages*",
+    "ds": "ds-preview*",
+    "arch": "cs-archetype-pick*",
+    "adapt": "champ-select/adaptive-summoners*",
+    "runes": "loadout/rune-pages*",
 }
 
 _BODY = {
@@ -99,8 +102,8 @@ def _run(mock_server, pw_browser, decide, steps):
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)
-    for name, glob in _ROUTES.items():
-        page.route(glob, _handler(name))
+    for name, tail in _ROUTES.items():
+        page.route(f"**/api/{tail}", _handler(name))
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     reads = []

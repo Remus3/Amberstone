@@ -36,9 +36,11 @@ import pytest
 
 from tests.snapshot_panels._route_match import on_path
 
+# S144-U-659 (RM-1506): the matcher is written at the call site; a bare name
+# is refused by test_route_matcher_no_wide_interception_rm1506.py.
 _ROUTES = {
-    "verdict": on_path("/api/aram-comp-verdict"),
-    "capgap": on_path("/api/ds-preview"),
+    "verdict": "/api/aram-comp-verdict",
+    "capgap": "/api/ds-preview",
 }
 
 _VERDICT = {"ok": True, "recommendation": "stay", "swap_to": "",
@@ -132,8 +134,8 @@ def _run(mock_server, pw_browser, target, decide, steps):
     ctx = pw_browser.new_context(
         ignore_https_errors=True, viewport={"width": 1920, "height": 1080})
     ctx.route(on_path("/api/state"), _state)
-    for name, pattern in _ROUTES.items():
-        ctx.route(pattern, _handler(name))
+    for name, path in _ROUTES.items():
+        ctx.route(on_path(path), _handler(name))
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)

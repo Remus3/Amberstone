@@ -36,7 +36,6 @@ import pytest
 from tests.snapshot_panels.conftest import _PERSONAL_BUILD_FIXTURE, _WS_STUB
 
 _QUERY = "/?ui_mock=1&mode=sr#champ-select"
-_GLOB = "**/api/personal-build**"
 
 _PAINT = """() => {
   const b = document.getElementById('csv-personal-build');
@@ -91,7 +90,8 @@ def _open(mock_server, pw_browser, answers):
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
-    page.route(_GLOB, _answer)
+    # S144-U-659 (RM-1506): the matcher is written at the call site.
+    page.route("**/api/personal-build**", _answer)
     page.route("**/api/state", lambda route, _request: route.abort())
     page.goto(mock_server.url + _QUERY,
               wait_until="domcontentloaded", timeout=15_000)

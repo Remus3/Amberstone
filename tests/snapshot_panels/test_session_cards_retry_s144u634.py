@@ -74,17 +74,17 @@ _PATCH = {
 
 _CARDS = {
     "hygiene": {
-        "query": "/#session", "glob": "**/api/session-hygiene*",
+        "query": "/#session", "api": "session-hygiene*",
         "mount": "session-hygiene-card", "caption": ".sh-caption",
         "body": None,
     },
     "playstyle": {
-        "query": "/?ui_mock=1#session", "glob": "**/api/playstyle-labels*",
+        "query": "/?ui_mock=1#session", "api": "playstyle-labels*",
         "mount": "playstyle-labels-card", "caption": ".pl-caption",
         "body": _PLAYSTYLE,
     },
     "patch": {
-        "query": "/?ui_mock=1#session", "glob": "**/api/patch-impact*",
+        "query": "/?ui_mock=1#session", "api": "patch-impact*",
         "mount": "patch-impact-card", "caption": ".pi-caption",
         "body": _PATCH,
     },
@@ -137,7 +137,9 @@ def _run(mock_server, pw_browser, card, first, steps):
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
-    page.route(spec["glob"], _answer)
+    # S144-U-659 (RM-1506): an f-string matcher, never a bare subscript;
+    # "api" is the tail of the glob "**/api/<tail>".
+    page.route(f"**/api/{spec['api']}", _answer)
     page.route("**/api/state", lambda route, _request: route.abort())
     reads = []
     arg = [spec["mount"], spec["caption"]]

@@ -40,7 +40,6 @@ from tests.snapshot_panels.test_home_snapshot_card import (
     FIXTURE,
 )
 
-_GLOB = "**/api/player-profile**"
 _AXES = [
     {"key": k, "label": k.title(), "unit": "u", "scoring": "relative",
      "higher_is_better": True, "score": s, "recent_value": 1.0,
@@ -127,7 +126,8 @@ def _open(mock_server, pw_browser, answers):
                lambda r, _q: r.fulfill(status=200,
                                        content_type="application/json",
                                        body=json.dumps(_SNAPSHOT_MODEL)))
-    page.route(_GLOB, _answer)
+    # S144-U-659 (RM-1506): the matcher is written at the call site.
+    page.route("**/api/player-profile**", _answer)
     page.goto(mock_server.url + "/?ui_mock=1#home",
               wait_until="domcontentloaded", timeout=15_000)
     page.wait_for_function(_TABS_READY, timeout=10_000)
