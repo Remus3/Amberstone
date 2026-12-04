@@ -8073,6 +8073,30 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     connectSse();
   })();
 
+  // S144-U-647: one bounded /api/state read for the two latched pollers
+  // below (pollLcu, pollMinimap). Each holds an `inflight` latch that
+  // clears only in its `finally`; with a bare fetch a request that never
+  // answered pinned the poller for the page life (a frozen Lobby view, or
+  // a dark minimap / lead / callouts overlay). Now the request and its
+  // body read are aborted after STATE_POLL_TIMEOUT_MS, the abort rejects
+  // into the poller's own silent catch, and the next 2 s tick asks again.
+  // Resolves to the parsed body, or null on a non-2xx answer.
+  const STATE_POLL_TIMEOUT_MS = 8000;
+  async function _fetchStatePoll() {
+    const ctl = (typeof AbortController === "function")
+              ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
+                      : null;
+    try {
+      const init = ctl ? { cache: "no-store", signal: ctl.signal }
+                       : { cache: "no-store" };
+      const r = await fetch("/api/state", init);
+      return r.ok ? await r.json() : null;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
+  }
+
   // -- Independent LCU / champ-select poller (2026-04-26) ------------
   // Fallback path: SSE (above) normally pushes /api/state including
   // `lcu`, so this polling loop short-circuits while SSE is fresh.
@@ -8087,9 +8111,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (Date.now() - state.lastSseTs < 4000) return;
       inflight = true;
       try {
-        const r = await fetch("/api/state", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
-        if (r.ok) {
-          const st = await r.json();
+        const st = await _fetchStatePoll();
+        if (st) {
           if (st && st.lcu) handleLcuEnvelope(st.lcu);
           // 2026-05-25 item 201 fix: stamp siblings here too so the
           // independent LCU poller path also keeps state.latest fresh.
@@ -8161,9 +8184,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (document.hidden || inflight) return;
       inflight = true;
       try {
-        const r = await fetch("/api/state", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
-        if (r.ok) {
-          const st = await r.json();
+        const st = await _fetchStatePoll();
+        if (st) {
           // S7 split (2026-07-17): the minimap surfaces (rect / dots / ZOI) are
           // legitimately SR/ARAM/brawl-only - arena + tft have no minimap ZOI, so
           // their stamping + renderers stay behind the NARROW gate below. The four
