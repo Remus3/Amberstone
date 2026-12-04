@@ -4483,7 +4483,8 @@ def _func_calls(state, statement, *, chained: bool = False):
     text = cut
     for kind, _name, body in reversed(frames):
         if kind in _FUNC_BODY_KINDS:
-            body.append(statement)
+            # S144-Q-360: a continuation of a split substitution as one.
+            body.append(_func_cont_entry(state, body, statement))
             body.extend(_func_return_mark(frames, body, text,
                                           chained=chained))
             break
@@ -4518,8 +4519,9 @@ def _func_replay(state, name, variables, depth=0,
     _FUNC_CALL_DEPTH it is left unknown when any body STATE defines names
     a directory word (the bodies not read may move it)."""
     if depth >= _FUNC_CALL_DEPTH:
+        # S144-Q-360: a continuation entry as its bare piece.
         if place is not None and any(
-                _FUNC_CALL_CD_HINT.search(entry)
+                _FUNC_CALL_CD_HINT.search(_func_entry(entry))
                 for body in state["defs"].values() for entry in body):
             place.update(here=None, moved=True)
         return
@@ -4656,18 +4658,79 @@ _FUNC_COMPOUND_WORDS = frozenset({
     "until", "for", "select", "do", "done", "coproc", "!", "time"})
 # S144-Q-344: a word of a quote-masked statement, for _func_flat.
 _FUNC_FLAT_WORD = re.compile(r"[^\s;&|()<>]+")
+# S144-Q-360: whether a function body keeps, as a continuation entry, a
+# piece that starts inside a substitution an earlier piece of the reading
+# opened and a statement break split (REACH, S144-Q-283 (a)), so the body
+# text glues it back onto the statement it continues (`g(){ $C; };
+# C='git -C <rc> commit -n'; h(){ r=$(true; g); }; h`: measured with Git
+# Bash 5.2.37, bash runs the commit; the body text was `r=$(true` and
+# g's `$C` on two lines). Only _func_body_text reads a continuation as
+# one; every other reader of a body reads its bare piece (_func_entry),
+# as before. True keeps it; False never (the walk before S144-Q-360). It
+# moves _has_bypass, so the memo key reads it; _bypass_targets keeps the
+# answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_func_split).
+_FUNC_SPLIT_BODY = contextvars.ContextVar("stop_claim_gate_func_split_body",
+                                          default=True)
+# S144-Q-360: a continuation entry is the mark, the separator before its
+# piece, the mark again and the piece (no statement can be so spelled, as
+# _FUNC_RETURN_MARK).
+_FUNC_CONT_MARK = "\x00cont\x00"
 
 
-def _func_statements(state: dict, name: str, *, sub: bool = False) -> tuple:
+def _func_entry(entry: str) -> str:
+    """Return the statement a body ENTRY holds (S144-Q-360).
+
+    A continuation entry's piece, without its mark and separator; any
+    other ENTRY as it is. Pure.
+    """
+    if not entry.startswith(_FUNC_CONT_MARK):
+        return entry
+    return entry.split(_FUNC_CONT_MARK, 2)[2]
+
+
+def _func_cont_entry(state: dict, body: list, statement: str) -> str:
+    """Return the entry BODY keeps for STATEMENT (S144-Q-360).
+
+    A continuation entry (_FUNC_CONT_MARK) when the mode is on, STATE's
+    "link" (the separator _inside_split records for a piece that
+    continues a split substitution) is set and BODY already holds an
+    entry (the statement the piece continues); else STATEMENT. Pure.
+    """
+    link = state.get("link")
+    if link is None or not body or _FUNC_SPLIT_BODY.get() is not True:
+        return statement
+    return f"{_FUNC_CONT_MARK}{link}{_FUNC_CONT_MARK}{statement}"
+
+
+def _func_keep_cont(state: dict, piece: str) -> None:
+    """Keep PIECE in STATE's innermost open function body (S144-Q-360).
+
+    For a piece a split body's walk skips (_IN_SPLIT): kept only as a
+    continuation entry (_func_cont_entry), as _func_calls keeps a
+    statement it reads; nothing else of STATE moves.
+    """
+    for kind, _name, body in reversed(state["frames"]):
+        if kind in _FUNC_BODY_KINDS:
+            entry = _func_cont_entry(state, body, piece)
+            if entry != piece:
+                body.append(entry)
+            return
+
+
+def _func_statements(state: dict, name: str, *, sub: bool = False,
+                     marks: bool = False) -> tuple:
     """Return the body STATE defines for NAME, up to its return.
 
     S144-Q-344: the statements before _FUNC_RETURN_MARK (all of them when
     the body holds none). S144-Q-357 (a): with SUB, the subshell body
-    ("subdefs"). Pure.
+    ("subdefs"). S144-Q-360: each as _func_entry reads it, or with MARKS
+    as kept (a continuation entry keeps its mark). Pure.
     """
     body = state.get("subdefs" if sub else "defs", {}).get(name, ())
-    return (body[:body.index(_FUNC_RETURN_MARK)]
+    body = (body[:body.index(_FUNC_RETURN_MARK)]
             if _FUNC_RETURN_MARK in body else body)
+    return body if marks else tuple(map(_func_entry, body))
 
 
 def _func_chained(raw: str, begin: int, stop: int) -> bool:
@@ -4714,7 +4777,9 @@ def _func_return_mark(frames: list, body: list, text: str, *,
     if (_FUNC_RETURN.get() is not True or chained
             or frames[-1][0] not in _FUNC_BODY_KINDS
             or not _FUNC_RETURN_WORD.fullmatch(text)
-            or not all(_func_flat(entry, opens=int(opener and not i))
+            # S144-Q-360: a continuation entry as its bare piece.
+            or not all(_func_flat(_func_entry(entry),
+                                  opens=int(opener and not i))
                        for i, entry in enumerate(body))):
         return ()
     return (_FUNC_RETURN_MARK,)
@@ -5010,6 +5075,29 @@ def _func_paren_record(state: dict, text: str, name: "str | None") -> None:
     state["prefix"] = lead
 
 
+def _func_glued(statements: tuple) -> list:
+    """Return (text, glued) for each line STATEMENTS make (S144-Q-360).
+
+    STATEMENTS are a body's entries as kept (_func_statements MARKS). A
+    statement continuation entries follow is its text past its heads
+    (_past_heads of _bare, as _func_body_text reads a statement) with
+    each one's separator and piece appended, GLUED True: the
+    substitution a statement break split, whole again. Any other
+    statement is itself, GLUED False. Pure.
+    """
+    lines = []
+    for entry in statements:
+        if not entry.startswith(_FUNC_CONT_MARK) or not lines:
+            lines.append((_func_entry(entry), False))
+            continue
+        _mark, link, piece = entry.split(_FUNC_CONT_MARK, 2)
+        text, glued = lines[-1]
+        if not glued:
+            text = _past_heads(_bare(text))[0]
+        lines[-1] = (text + link + piece, True)
+    return lines
+
+
 def _func_body_text(state: dict, name: str, depth: int = 0, *,
                     prefix: bool = False, sub: bool = False) -> str:
     """Return the text bash runs calling NAME, as STATE defines it.
@@ -5021,13 +5109,19 @@ def _func_body_text(state: dict, name: str, depth: int = 0, *,
     that text follows the call's prefix assignment words, one per line
     (_call_parts), when it is not empty. S144-Q-357 (a): with SUB, NAME's
     subshell body; and, under _FUNC_CALL_SUB, a call to a name only a
-    subshell body defines is replaced by that body's text too. Pure.
+    subshell body defines is replaced by that body's text too.
+    S144-Q-360: a statement continuation entries follow is one line with
+    them glued on (_func_glued), never replaced by a called body. Pure.
     """
     lines = []
     subdefs = (state.get("subdefs", {})
                if _FUNC_CALL_SUB.get() is True else {})
     # S144-Q-344: nothing past an unconditional `return`.
-    for statement in _func_statements(state, name, sub=sub):
+    for statement, glued in _func_glued(
+            _func_statements(state, name, sub=sub, marks=True)):
+        if glued:
+            lines.append(statement)
+            continue
         rest, _opened = _past_heads(_bare(statement))
         lead, called = _call_parts(rest)
         called_sub = called not in state["defs"] and called in subdefs
@@ -5319,7 +5413,8 @@ def _func_sub_scan(seed: tuple) -> str:
     """
     for name, value in seed:
         if name == _FUNC_SUB_KEY:
-            return "\n".join(statement for _name, body in value
+            # S144-Q-360: a continuation entry as its bare piece.
+            return "\n".join(_func_entry(statement) for _name, body in value
                              for statement in body)
     return ""
 
@@ -8540,11 +8635,26 @@ def _split_bodies(raw, begin, stop, reach=None):
         [plain for plain in plains if plain not in found])
 
 
-def _inside_split(begin, reach):
+def _inside_split(begin, reach, calls: "dict | None" = None,
+                  raw: str = "", stop: int = 0):
     """S144-Q-283 (a): True when the piece at BEGIN lies inside a split body
     REACH says was walked whole, and this walk is itself a split body's
-    (_IN_SPLIT): it skips the piece (see _IN_SPLIT)."""
-    return _IN_SPLIT.get() and begin < reach[0]
+    (_IN_SPLIT): it skips the piece (see _IN_SPLIT).
+
+    S144-Q-360: under _FUNC_SPLIT_BODY, CALLS (the walk's
+    _func_call_state, when read) records in "link" the separator before
+    the piece RAW[BEGIN:STOP] (RAW from the last piece's stop to BEGIN)
+    when it starts inside such a body, else None, and keeps STOP; a piece
+    this walk skips is kept in the open function body all the same
+    (_func_keep_cont)."""
+    inside = begin < reach[0]
+    if calls is not None and _FUNC_SPLIT_BODY.get() is True:
+        calls["link"] = (raw[calls.get("stop", begin):begin] if inside
+                         else None)
+        calls["stop"] = stop
+        if inside and _IN_SPLIT.get():
+            _func_keep_cont(calls, raw[begin:stop])
+    return _IN_SPLIT.get() and inside
 
 
 def _split_walk(func, *args, **kwargs):
@@ -10709,6 +10819,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-357: its call-time body walks by _FUNC_CALL_PREFIX, and
     # (part (a)) its function frames by _FUNC_CALL_SUB, and (part (c))
     # its call-time body walks by _FUNC_PAREN_CALL.
+    # S144-Q-360: its function bodies by _FUNC_SPLIT_BODY.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
@@ -10719,6 +10830,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _FUNC_PS_BRACE.get() is True, _PS_MULTI_ASSIGN.get() is True,
            _FUNC_PAREN.get() is True, _FUNC_CALL_PREFIX.get() is True,
            _FUNC_CALL_SUB.get() is True, _FUNC_PAREN_CALL.get() is True,
+           _FUNC_SPLIT_BODY.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -10816,7 +10928,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 # S144-Q-330: the call ran before this statement.
                 _func_replay(calls, called, variables)
                 called = None
-            inside = _inside_split(begin, reach)
+            # S144-Q-360: and the separator a split's piece continues by.
+            inside = _inside_split(begin, reach, calls, text, stop)
             # S144-Q-283 (a): a substitution this piece opens and a statement
             # break splits runs whole (in a subshell that sees the walk's
             # variables): `echo $(cd x; git commit -n) y`. Walked after
@@ -12535,7 +12648,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # and moved the directory by its body's cd statements.
             here = _func_replay_placed(calls, called, variables, here)
             called = None
-        inside = _inside_split(begin, reach)
+        # S144-Q-360: and the separator a split's piece continues by.
+        inside = _inside_split(begin, reach, calls, raw, stop)
         text = raw[begin:stop]
         if extra and not legacy:
             # S144-Q-283 (a): a substitution this piece opens and a statement
@@ -13221,9 +13335,51 @@ def _bypass_targets(command, cwd):
     before S144-Q-359 exactly), then, for a COMMAND _func_call_cd_hint
     names, each target the walk with the move places that it does not
     name yet: `g(){ cd <rc>; }; C='git commit -n'; g; $C` from <caller>
-    -> [<caller>, <rc>]."""
-    return _memo_scope(_bypass_targets_func_cd, _comment_free(command),
+    -> [<caller>, <rc>].
+
+    S144-Q-360: the OUTERMOST layer, around every one above: a function
+    body keeps no continuation of a split substitution (_FUNC_SPLIT_BODY
+    False: the answer before S144-Q-360 exactly), then, for a COMMAND
+    _func_split_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `g(){ $C; };
+    C='git -C <rc> commit -n'; h(){ r=$(true; g); }; h` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_func_split, _comment_free(command),
                        cwd)
+
+
+def _func_split_hint(command: str) -> bool:
+    """Return whether COMMAND may keep a continuation in a body.
+
+    S144-Q-360: only such a command (a function head and a substitution
+    opener, as _func_sub_defs_hint reads them) reads differently under
+    _FUNC_SPLIT_BODY. Pure.
+    """
+    return _func_sub_defs_hint(command)
+
+
+def _bypass_targets_func_split(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-360)."""
+    if _FUNC_SPLIT_BODY.get() is not True:
+        return _bypass_targets_func_cd(command, cwd)
+    token = _FUNC_SPLIT_BODY.set(False)
+    try:
+        base = _bypass_targets_func_cd(command, cwd)
+    finally:
+        _FUNC_SPLIT_BODY.reset(token)
+    if None in base or not _func_split_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (the top-level
+    # _has_bypass walk under the modes in force, as for S144-Q-357 (c));
+    # _has_bypass needs no layer of its own (the memo key reads the mode).
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_cd(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-359):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_cd(command: str, cwd: str) -> list:

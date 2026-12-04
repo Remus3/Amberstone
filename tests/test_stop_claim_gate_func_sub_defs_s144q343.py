@@ -34,7 +34,8 @@ DECISIONS (recorded in the commit):
   tests/test_stop_claim_gate_func_return_s144q344.py).
 - Filed, not this root: a function body loses the pieces of a
   substitution a statement break splits (`h(){ r=$(true; g); }; h`,
-  S144-Q-360).
+  S144-Q-360; read since by its own mode, _FUNC_SPLIT_BODY:
+  tests/test_stop_claim_gate_func_split_body_s144q360.py).
 
 The fix is a mode (_FUNC_SUB_DEFS): True reads it, False never (the walk
 before this row). In _has_bypass it only adds walks to the walk's own OR
@@ -145,9 +146,11 @@ OVER_COUNTS = [
     _G + _SET + "x=$(unset -f g; g)",
     "g(){ local C=true; $C; }; " + _SET + "x=$(g)",
 ]
-# Filed, not this root: still a miss (S144-Q-360: a body loses the
-# pieces of a substitution a statement break splits).
-STILL_MISSED = [
+# Filed, not this root (S144-Q-360: a body lost the pieces of a
+# substitution a statement break splits); closed since by S144-Q-360's own
+# mode (_FUNC_SPLIT_BODY); its pins live in
+# tests/test_stop_claim_gate_func_split_body_s144q360.py.
+CLOSED_BY_Q360 = [
     _G + _SET + "h(){ r=$(true; g); }; h",
 ]
 
@@ -234,10 +237,15 @@ def test_recorded_over_counts(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_filed_misses_stay_open(shape):
-    """Pinned so the filed row notices when it is closed."""
-    assert gate._has_bypass(shape) is False
+@pytest.mark.parametrize("shape", CLOSED_BY_Q360)
+def test_closed_by_q360_counts_only_with_its_mode(shape):
+    """S144-Q-360 counts it; with that mode off it is a miss."""
+    assert gate._has_bypass(shape) is True
+    token = gate._FUNC_SPLIT_BODY.set(False)
+    try:
+        assert gate._has_bypass(shape) is False
+    finally:
+        gate._FUNC_SPLIT_BODY.reset(token)
 
 
 def _state(statements):
