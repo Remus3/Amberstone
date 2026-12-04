@@ -8819,11 +8819,34 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             header.appendChild(dot);
           }
         }
+        // S144-U-650: the ask below is bounded and latched. It used to be a
+        // bare fetch whose failure was swallowed, so a hung ask stayed
+        // pending for good while every 15 s tick started another, and a
+        // failed or hung ask left the dot as it was - "Loading..." before
+        // the first answer, or a confident green with the last good
+        // tooltip while the health route was down. Now the ask (and its
+        // body read) is aborted after STATE_POLL_TIMEOUT_MS (declared above
+        // setupHttpFallback), one ask is out at a time, and a failed,
+        // malformed or timed-out ask paints the Y-13 "unknown" ring until
+        // the next answer repaints the dot.
+        let askingHealth = false;
+        const paintHealthUnknown = () => {
+          dot.classList.remove("green","yellow","red","unknown");
+          dot.classList.add("unknown");
+          dot.title = "health unknown - the last health check failed or timed out";
+          dot.setAttribute("data-tt", dot.title);
+        };
         const refreshHealth = () => {
-          fetch("/api/health/all").then(releaseUnlessOk)  // RM-2174
+          if (askingHealth) return;
+          askingHealth = true;
+          const ctl = (typeof AbortController === "function")
+                    ? new AbortController() : null;
+          const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
+                            : null;
+          fetch("/api/health/all", ctl ? { signal: ctl.signal } : undefined)
             .then(r => r.ok ? r.json() : null)
             .then(j => {
-              if (!j) return;
+              if (!j || typeof j !== "object") { paintHealthUnknown(); return; }
               // Y-13: "unknown" is a real status; drop it like the others.
               dot.classList.remove("green","yellow","red","unknown");
               dot.classList.add(j.status || "yellow");
@@ -8852,7 +8875,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
               dot.title = lines.join("\n");
               dot.setAttribute("data-tt", dot.title);
             })
-            .catch(()=>{});
+            .catch(() => { paintHealthUnknown(); })
+            .finally(() => {
+              if (timer !== null) clearTimeout(timer);
+              askingHealth = false;
+            });
         };
         refreshHealth();
         setInterval(refreshHealth, 15000);
@@ -8868,10 +8895,21 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         if (localStorage.getItem("rc_hot_reload") === "0") return;
       } catch (_) {}
       let baseline = null;
+      // S144-U-650: one bounded ask at a time. A hung /api/asset-stamp ask
+      // used to stay pending for good while every 3 s tick started another
+      // behind it; now the ask and its body read are aborted after
+      // STATE_POLL_TIMEOUT_MS and the latch is cleared in the finally.
+      let asking = false;
       const tick = async () => {
-        if (document.hidden) return;
+        if (document.hidden || asking) return;
+        asking = true;
+        const ctl = (typeof AbortController === "function")
+                  ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
+                          : null;
         try {
-          const r = await fetch("/api/asset-stamp", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
+          const r = await fetch("/api/asset-stamp", ctl
+            ? { cache: "no-store", signal: ctl.signal } : { cache: "no-store" });
           if (!r.ok) return;
           const j = await r.json();
           const m = +j.mtime || 0;
@@ -8880,7 +8918,12 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             // Avoid reload storms while the file is mid-write.
             setTimeout(() => location.reload(), 250);
           }
-        } catch (_) { /* network blip; try again next tick */ }
+        } catch (_) {
+          /* network blip or timeout; try again next tick */
+        } finally {
+          if (timer !== null) clearTimeout(timer);
+          asking = false;
+        }
       };
       tick();
       setInterval(tick, 3000);

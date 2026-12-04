@@ -139,7 +139,8 @@ def test_state_and_user_builds_symbols_exist() -> None:
                                   _functions("dashboard/routes_coach.py")["_pick_view"])
     assert "isinstance(payload, dict)" in pick
     # "the fetch of /api/health/all in web/js/main.js is the only fetcher"
-    assert 'fetch("/api/health/all")' in _text("web/js/main.js")
+    # S144-U-650: the call now passes an abort signal; match its head.
+    assert _text("web/js/main.js").count('fetch("/api/health/all"') == 1
     assert "read_api_key" in _text("dashboard/_screen_read.py")
 
 
