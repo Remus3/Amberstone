@@ -188,14 +188,14 @@ def run_node_model(match: dict, w: int, h: int, node: str = "node") -> dict:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     try:
         proc = subprocess.run([node, "--input-type=module", "-e", _NODE_SRC],
-                              input=payload, capture_output=True, text=True,
-                              encoding="utf-8", timeout=120, creationflags=flags,
-                              check=False)
+                              input=payload.encode("utf-8"), capture_output=True,
+                              timeout=120, creationflags=flags, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise InputError(f"node did not run: {type(exc).__name__}") from exc
     if proc.returncode != 0:
-        raise InputError("node failed: " + (proc.stderr or "").strip()[-400:])
-    return json.loads(proc.stdout)
+        # Bytes in / explicit decode out: text mode would send "\n" as "\r\n" on Windows (RM-481, S144-P-1076).
+        raise InputError("node failed: " + proc.stderr.decode("utf-8", "replace").strip()[-400:])
+    return json.loads(proc.stdout.decode("utf-8"))
 
 
 def _annotate(frame: dict, w: int, h: int, r: int) -> dict:
