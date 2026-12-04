@@ -815,7 +815,31 @@ export function _bmFamilyDedupe(rawOptimal, familyById) {
 // keeps the pane through is not recorded.
 const _AM_BUILD_LATEST = new WeakMap();
 
+// S144-U-607: the recipe table behind the owned-component count (_dsIcon,
+// componentProgress) lands ASYNC (items_index.js rc:recipes-ready), and the
+// signature below holds no recipe input, so a pane painted before it landed
+// kept no count, ring or "components owned" name until some other input
+// moved the sig. Once the table lands, repaint every BUILD pane on the page
+// from its newest inputs (the _bmReRender path; focus is carried by the
+// render itself). Wired once, on the first render.
+let _amRecipesWired = false;
+function _wireAmRecipesReady() {
+  if (_amRecipesWired || typeof document === "undefined" || !document
+      || typeof document.addEventListener !== "function"
+      || typeof document.querySelectorAll !== "function") return;
+  _amRecipesWired = true;
+  document.addEventListener("rc:recipes-ready", () => {
+    document.querySelectorAll("[data-am-build-sig]").forEach((build) => {
+      const latest = _AM_BUILD_LATEST.get(build);
+      if (!latest) return;
+      build.dataset.amBuildSig = "";
+      _renderAmBuildBody(build, ...latest);
+    });
+  });
+}
+
 export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
+  _wireAmRecipesReady();
   // s170 step 2: per-tick rerank. Coach-emitted picks (state.daemon_slayer_picks)
   // are the fallback; the live rerank goes through /api/ds-preview every 4s when
   // champion/mode/level/items change. Live rerank wins when available.
