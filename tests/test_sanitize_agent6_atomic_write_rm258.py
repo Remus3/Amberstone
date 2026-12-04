@@ -79,8 +79,9 @@ def test_refused_swap_keeps_the_prior_file_and_leaves_no_scratch(
         raise PermissionError(5, "Access is denied")
 
     monkeypatch.setattr(polled_json, "_replace_with_retry", _refuse)
-    with pytest.raises(PermissionError):
-        tool.main(["--apply"])
+    # S144-T-2198: a refused swap is reported and exits 1 instead of raising
+    # out of main (which left every later report dirty).
+    assert tool.main(["--apply"]) == 1
     assert len(fired) == 1
     assert (reports / "dirty.md").read_bytes() == prior
     assert sorted(p.name for p in reports.iterdir()) == ["clean.md", "dirty.md"]

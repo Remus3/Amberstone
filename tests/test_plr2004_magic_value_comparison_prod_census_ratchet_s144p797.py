@@ -5,16 +5,16 @@ over every tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` p
 ``ops/fleet_kit`` and the agent3 suite. The rule had no ratchet (the size family PLR0904 / PLR0911 / PLR0912 / PLR0913 /
 PLR0914 / PLR0915 / PLR0916 / PLR0917 / PLR1702 was pinned in S144-P-787 to S144-P-796).
 
-1429 findings in 417 files (re-pinned at the s180 repo landing). Each finding is one numeric literal that is an operand of a comparison and is not one of
+1426 findings in 417 files (re-pinned at the s180 repo landing and at S144-T-2198). Each finding is one numeric literal that is an operand of a comparison and is not one of
 the values ruff allows (0, 1, -1, 0.0, 1.0; a str or bytes literal is never flagged, a literal inside a tuple on the
-right of ``in`` is not a comparison operand). By the AST: 1235 are a plain int, 180 a plain float and 14 a signed
-number (a unary minus over a literal); 1373 are the comparator and 56 the left operand (``2 < x``); 211 sit in a
-chained comparison (``a <= x <= b``) and 286 in an equality-only comparison. 324 are in 130 ``tools/`` files, 28 in
+right of ``in`` is not a comparison operand). By the AST: 1232 are a plain int, 180 a plain float and 14 a signed
+number (a unary minus over a literal); 1370 are the comparator and 56 the left operand (``2 < x``); 211 sit in a
+chained comparison (``a <= x <= b``) and 286 in an equality-only comparison. 321 are in 130 ``tools/`` files, 28 in
 10 frozen or packaged-app files (``ops/launcher/``, ``ops/rc_dev_runtime.py``, ``ops/rc_supervisor.py``, ``app/``,
 ``lcu/lcu_client.py``, ``main.py`` and the frozen ``core/`` modules); the largest single file is
 ``game_reader/snapshot_normalizer.py`` at 58. The idiom is a threshold, a status code or a clamp bound written where
 it is read (``len(x) >= 2``, ``status == 200``, ``score > 0.5``); naming each one is a per-site readability choice
-and a rewrite of 1429 sites would touch frozen code and tuned scorer thresholds, so the sites are counted, not
+and a rewrite of 1426 sites would touch frozen code and tuned scorer thresholds, so the sites are counted, not
 rewritten.
 
 - Each census row is exact: a count that moves, a file that stops being tracked, or a file that goes clean fails the
@@ -458,7 +458,7 @@ _CENSUS = {
     "tools/rofl_dedupe.py": 2,
     "tools/rofl_tracked_backfill.py": 4,
     "tools/run_packaged_smoke.py": 2,
-    "tools/sanitize_agent6_reports.py": 4,
+    "tools/sanitize_agent6_reports.py": 1,
     "tools/screen_agent.py": 3,
     "tools/session_checklist.py": 1,
     "tools/shadow_archive_split.py": 1,
@@ -551,7 +551,7 @@ def test_census_totals():
     assert len(_CENSUS) == 420
     assert max(_CENSUS.values()) == 58
     assert _CENSUS["game_reader/snapshot_normalizer.py"] == 58
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 324
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 321
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 130
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 28
     assert sum(1 for rel in _CENSUS if rel.startswith(_RESERVED)) == 10

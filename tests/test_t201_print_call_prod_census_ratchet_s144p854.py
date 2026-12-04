@@ -2,18 +2,18 @@
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select T201`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-2164 findings in 328 files (re-pinned at the s180 repo landing; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+2167 findings in 328 files (re-pinned at the s180 repo landing and S144-T-2198; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-print family never runs, and no test named T201 (the logger-leak census and the print-conversion guard for
 three DS precompute CLIs look at other things). It is a stable rule (no preview flag is needed).
 
 What the sites are, so a reader does not have to re-derive them:
 
-- Ruff anchors one finding on the ``print`` name token of a call that is a whole expression statement (all 2164).
-- 2125 sit in a function body and 39 at module level; 2 are in a method and 2 in a function nested in another
+- Ruff anchors one finding on the ``print`` name token of a call that is a whole expression statement (all 2167).
+- 2128 sit in a function body and 39 at module level; 2 are in a method and 2 in a function nested in another
   function; none is in an ``async def``; 8 sit under an ``if __name__ == ...`` guard.
 - 300 pass ``file=`` (stderr or a handle), 45 pass ``flush=``, 62 are a bare ``print()`` blank line, none passes
-  ``end=``, ``sep=`` or a starred argument; 422 calls span more than one line.
-- By top-level directory: tools 1478, scripts 326, ops 225, docs 55, core 29, agents 26, coaches 18, tft 5 and
+  ``end=``, ``sep=`` or a starred argument; 424 calls span more than one line.
+- By top-level directory: tools 1481, scripts 326, ops 225, docs 55, core 29, agents 26, coaches 18, tft 5 and
   two in one repo-root file. They are mostly the output of command-line tools, so the prints are the product, not a
   stray debug call. The library-side rows (core, coaches, agents, tft, repo root: 80 sites in 20 files) are pinned
   separately so a new print in an importable module cannot hide inside the big tools / scripts counts.
@@ -371,7 +371,7 @@ _CENSUS = {
     "tools/rofl_dedupe.py": 13,
     "tools/run_packaged_smoke.py": 29,
     "tools/run_phase2_perf.py": 22,
-    "tools/sanitize_agent6_reports.py": 7,
+    "tools/sanitize_agent6_reports.py": 10,
     "tools/session_intent.py": 6,
     "tools/session_steer.py": 5,
     "tools/shadow_archive_split.py": 3,
