@@ -1946,6 +1946,45 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   predicate: they need a ranker kwarg (a) or a route (c) first, which is DS engine work (Tier-2),
   not a game. PROPOSAL, NOT A MOVE: a human may file (a) and (c)
   as DS seam rows and narrow this battery to group (b).
+
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 251, S144-G-180, read at `e113becb6`;
+  NOT a tick; no game, RC :8888, :2999 and DS :8860 not answering).** The cycle-125 block above was
+  read at ENGINE `1.291.0` / patch `16.22.1`; DS has since moved to `16.23.1`, ENGINE `1.292.0`
+  (`data/daemon_slayer/current.txt`, `agents/daemon_slayer/__init__.py`). The verdict HOLDS; only
+  line cites drifted. (1) DEFAULTS: all twelve still default False, measured in-process with
+  `inspect.signature`. The `compute_ehp` (`agents/daemon_slayer/ehp.py:1391`) keyword defaults moved
+  +9: kaenic `:1427`, eclipse `:1432`, seraphs `:1444`, fimbulwinter `:1450`, omnivamp `:1473`,
+  revive `:1482`, stasis `:1494`, spell_shield `:1505`, mana_health `:1516`, resist_grants `:1525`,
+  bonus_hp_amp `:1535`; the burst flag is `agents/daemon_slayer/burst.py:545` (was `:542`). (2) STILL
+  A BODY KEY, NOT A RESTART: `_opt_bool` is `agents/daemon_slayer/server.py:547` (was `:542`); the
+  one `os.environ` read in `server.py` (`:3745`) is the log-file override and names none of the
+  twelve. (3) TRANSPORT, same three-way split. (a) `/ehp` ONLY (6): `_route_ehp` (`:911`) parses
+  revive / stasis at `:1058-1059` (was `:1053-1054`) and kaenic / eclipse / seraphs / fimbulwinter
+  at `:1124-1128` (was `:1119-1123`); `rank_items_by_ehp` (`ehp.py:3207`, was `:3194`),
+  `compute_hybrid` and `rank_items_by_hybrid` take none of the six (`inspect.signature`). (b)
+  RANKER-REACHABLE (5): spell_shield / mana_health / resist_grants / bonus_hp_amp are parsed by
+  `_route_ehp` `:991-1002`, `_route_rank_tank` (`:1207`) `:1277-1288` (was `:1272-1283`),
+  `_route_hybrid` (`:1517`) `:1568-1579` (was `:1563-1574`) and `_route_rank_bruiser` (`:1656`)
+  `:1721-1732` (was `:1716-1727`); omnivamp by `_route_ehp` `:1016` and `_route_rank_tank` `:1299`
+  (were `:1011` / `:1294`), sustain-only comment `:1295-1298`, `/rank-tank` score_by set
+  `:1255-1256`, `/rank-bruiser` blended / cc_blended only at `:1703-1705` (was `:1698-1700`).
+  spell_shield still discounts only the running `cc_total` that feeds `cc_blended_ehp`
+  (`ehp.py:2624-2625`; the old `:1490-1496` cite pointed at the kwarg block, not the discount), and
+  the bruiser ranker reads it at `agents/daemon_slayer/hybrid.py:1377-1388` (was `:1384-1388`;
+  `score_by == "cc_blended"` at `:1382`), `compute_hybrid` at `:638-640`. (c) NO ROUTE (1):
+  `assume_item_lowhp_magic_crit` still has zero hits in `server.py` and under `core/` (git grep this
+  cycle); its consumers are `compute_burst_damage` (`burst.py:510`, flag `:545`, use `:856`) and the
+  documented-inert `agents/daemon_slayer/ability_dps.py:1588-1598` (was `:1508-1518`). (4) STILL NO
+  LIVE SENDER: `ehp_for` (`core/daemon_slayer_client.py:1133`, was `:1131`) and `hybrid_for`
+  (`:2191`) have zero non-test callers; `rank_for_primary_archetype` (`:3048`) takes none of the
+  twelve, and its tank branch (`rank_tank_for`, `:3221-3234`, was `:3168-3180`) and bruiser branch
+  (`rank_bruiser_for`, `:3265-3282`, was `:3212-3229`) forward none; `recommend_defensive_items_via_ehp`
+  (`core/defensive_picks.py:507`, was `:351`) calls `rank_tank_for` at `:565` (was `:402`) with none
+  and still has no production caller (its only non-test hits are its own def and the module
+  docstring `:10`). The client is the only tracked non-doc file outside `agents/daemon_slayer/` and
+  `tests/` that names any of the twelve. So a game today still shows none of them on any surface;
+  the READY predicate, EVIDENCE and SUBSTITUTION check above are unchanged and are graded only after
+  a producer flips a group-(b) flag. The PROPOSAL above is unchanged.
 - **G2-24** (was B47b) R108 `assume_item_general_dr` - item UNTARGETED GENERAL %DR (Celestial
   Opposition 3869 "Blessing" 35% melee / 25% ranged + Crown of the Shattered Queen 664644 "Safeguard"
   40%), the ONLY item DR lane that touches the TRUE denominator. **PARTIAL 2026-07-18.**
