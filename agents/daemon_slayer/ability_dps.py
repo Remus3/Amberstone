@@ -61,8 +61,10 @@ exposes ``scaled["aram_ability_haste"]`` (flat delta; default 0) and
 ``scaled["aram_tenacity_mult"]`` (multiplier; default 1.0) via
 ``engine._apply_mode_modifiers``; this module now CONSUMES the haste
 delta to shorten per-spell effective cooldowns using Riot's canonical
-haste formula ``eff_cd = base_cd / (1 + total_AH / 100)`` (mirrors
-``core/summoner_cooldowns.py`` shipped 2026-05-20 ``58d1e87``).
+haste formula ``eff_cd = base_cd / (1 + total_AH / 100)`` (it mirrored
+the summoner-cooldown module shipped 2026-05-20 ``58d1e87``, which the
+Riot-compliance removal of 2026-08-11 deleted; this module is now the only
+home of the formula).
 
 The total ability-haste plumbed into the formula is the sum of:
 
@@ -575,10 +577,10 @@ def _form_cooldown_at_rank(
 def _effective_ability_cd(base_cd: float, total_haste: float) -> float:
     """Apply Riot's canonical haste formula to an ability base cooldown.
 
-    ENGINE 1.23.0 (2026-05-20): mirrors ``core.summoner_cooldowns._effective_cd``
-    so the engine + summoner-CD ledger use the same math (the summoner
-    module landed 2026-05-20 ``58d1e87``; this helper is the ability-side
-    sibling).
+    ENGINE 1.23.0 (2026-05-20): mirrored the summoner module's
+    ``_effective_cd`` so the engine + summoner-CD ledger used the same math
+    (that module landed 2026-05-20 ``58d1e87`` and was deleted by the
+    2026-08-11 Riot-compliance removal; this helper is now the only copy).
 
     Formula: ``eff_cd = base_cd / (1 + total_haste / 100)``.
       * ``total_haste = 0`` -> identity (eff_cd == base_cd).

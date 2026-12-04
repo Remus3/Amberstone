@@ -18,6 +18,11 @@ that says the file was deleted, quarantined or removed; the eighth (the second `
 dashboard/_arm_confirm.py, eleven lines from its history word) is fixed with this guard. Three more are test inputs
 in the agent3 suite and are named in ``_ALLOWED``. A ``.json`` data cite is deliberately not scanned: the end-of-path
 lookahead stops ``items_index.json`` reading as ``items_index.js``.
+
+S144-P-1074 shrinks ``_ALLOWED`` by one: agents/daemon_slayer/ability_dps.py named the deleted
+``core/summoner_cooldowns.py`` as the module it "mirrors" (docstring at the module top and in
+``_effective_ability_cd``). lane/ds had not touched the file (``git log main..lane/ds`` empty), so the lane fixed both
+cites to read as history instead of filing them; the entry is gone and test_allowlist_is_exact holds it gone.
 """
 from __future__ import annotations
 
@@ -41,8 +46,6 @@ _OUT_OF_SCOPE_PREFIXES = ("tests/", "ops/fleet_kit/", "docs/")
 
 # (file, cited path) -> why it is not a dangling pointer. Only shrinks.
 _ALLOWED = {
-    # DS package, lane/ds territory (a docstring edit there is a FILING): mirrors the removed summoner-cooldown module.
-    ("agents/daemon_slayer/ability_dps.py", "core/summoner_cooldowns.py"),
     # Illustrative placeholder paths inside the citation checker's own docs / the impact selector's examples.
     ("tools/ci_impact_selector.py", "core/x.py"),
     ("tools/ci_impact_selector.py", "tools/y.py"),
