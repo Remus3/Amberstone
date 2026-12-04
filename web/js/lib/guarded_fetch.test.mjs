@@ -236,3 +236,56 @@ test("reset frees every key and a pending retry nudge does nothing", async (t) =
     f.restore();
   }
 });
+
+test("S144-U-634: onFail runs once per failed settle, before the back-off, never on a good answer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  let n = 0;
+  const f = stubFetch(() => {
+    n += 1;
+    if (n === 1) return answer({ ok: false }, false);
+    if (n === 2) return new Promise(() => {});
+    return answer(OK);
+  });
+  try {
+    const g = createGuardedFetch();
+    const k = counters();
+    let fails = 0;
+    const onFail = () => { fails += 1; };
+    g.get("a", "/api/x", k.isGood, k.onGood, k.onRetry, onFail);
+    await flush();
+    assert.strictEqual(fails, 1, "a non-2xx settles as failed at once");
+    assert.strictEqual(k.c.retry, 0, "onFail runs before the back-off nudge");
+    t.mock.timers.tick(GUARDED_FAIL_TTL_MS + 101);
+    assert.strictEqual(k.c.retry, 1);
+    g.get("a", "/api/x", k.isGood, k.onGood, k.onRetry, onFail);
+    await flush();
+    assert.strictEqual(fails, 1, "a hung request is not failed before its timeout");
+    t.mock.timers.tick(GUARDED_TIMEOUT_MS);
+    await flush();
+    assert.strictEqual(fails, 2, "the timeout settles it as failed");
+    t.mock.timers.tick(GUARDED_FAIL_TTL_MS + 101);
+    g.get("a", "/api/x", k.isGood, k.onGood, k.onRetry, onFail);
+    await flush();
+    assert.strictEqual(fails, 2, "a good answer never calls onFail");
+    assert.deepStrictEqual(k.c.good, [OK]);
+  } finally {
+    f.restore();
+  }
+});
+
+test("S144-U-634: an onFail that throws neither escapes nor stops the retry nudge", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const f = stubFetch(() => answer({ ok: false }, false));
+  try {
+    const g = createGuardedFetch();
+    const k = counters();
+    g.get("a", "/api/x", k.isGood, k.onGood, k.onRetry,
+      () => { throw new Error("painter"); });
+    await flush();
+    assert.strictEqual(g.busy("a"), true, "held off");
+    t.mock.timers.tick(GUARDED_FAIL_TTL_MS + 101);
+    assert.strictEqual(k.c.retry, 1);
+  } finally {
+    f.restore();
+  }
+});

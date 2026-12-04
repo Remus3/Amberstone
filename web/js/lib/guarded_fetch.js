@@ -2,9 +2,11 @@
 //
 // S144-U-633: one guarded GET for the panel modules that cache an answer per
 // key and are re-asked by their caller's render (draft_score.js,
-// draft_elo.js). The rule is the champ-select one (champ_select.js
-// _csvGuardedOnceFetch, S144-U-628 / U-629), shared here so a panel module
-// that has no champ-select render to schedule can use it too.
+// draft_elo.js; S144-U-634: the Session view cards session_hygiene.js,
+// playstyle_labels.js and patch_impact.js). The rule is the champ-select
+// one (champ_select.js _csvGuardedOnceFetch, S144-U-628 / U-629), shared
+// here so a panel module that has no champ-select render to schedule can
+// use it too.
 //
 // Before, each such module marked its key in flight and cleared the mark
 // only when the request answered:
@@ -50,8 +52,10 @@ export function createGuardedFetch(opts) {
   // Ask url for key unless the key is in flight or backing off. isGood(body)
   // says whether a 2xx plain-object body is an answer; onGood(body) stores
   // it (the module's own cache) and repaints; onRetry() runs once after a
-  // failure's back-off. Returns true when a request was started.
-  function get(key, url, isGood, onGood, onRetry) {
+  // failure's back-off. onFail() (optional, S144-U-634) runs on every
+  // failed settle, before the back-off, so a card can paint its degraded
+  // line at once. Returns true when a request was started.
+  function get(key, url, isGood, onGood, onRetry, onFail) {
     if (busy(key)) return false;
     const req = {};
     inflight.set(key, req);
@@ -74,6 +78,9 @@ export function createGuardedFetch(opts) {
       const prev = fail.get(key);
       const fails = ((prev && prev.fails) | 0) + 1;
       fail.set(key, { at: Date.now(), fails: fails });
+      if (typeof onFail === "function") {
+        try { onFail(); } catch (_e) { /* a painter error is not a retry */ }
+      }
       if (fails <= retryMax && typeof onRetry === "function") {
         setTimeout(() => {
           // A key that answered (or is already asked again) meanwhile

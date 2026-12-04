@@ -81,7 +81,7 @@ b28d4e6f3c5befccce96320a9dae68e23783414d1ab798e51b7befc20985456f  web/js/panels/
 
 09b4a458d74e9f346fa3855c7d6f01cda6726ac5356cd0b0c83b14701c952246  web/js/panels/panel_visibility.js
 
-de5818c9c65f5c2291950356a4842f186ded56f1326936b9036105cc0aa0f558  web/js/panels/patch_impact.js
+3c4f8e22e51b2bbec5c376a078a957d0e28dadeba19d9fa91e6347655606155b  web/js/panels/patch_impact.js
 
 341dc1209f9f384c011639ada17a13fbf17f6b506e095aa43229b3b9cd606f0e  web/js/panels/perf_curve.js
 
@@ -101,7 +101,7 @@ d5329fb7ab8631066666e04c1b3bf5506347bbcfdbc562ea870c25af872d4ba5  web/js/panels/
 
 948c7213e1c696eee1aa59050d4b93801096b3546f4e13daad91fa9437e72741  web/js/panels/player_snapshot.js
 
-0ea909d293b025d687b5907e8799ab5cb9e0bd3a1f35543c4d9d45ed99f4ebc3  web/js/panels/playstyle_labels.js
+64ed08d4cc0a31159df81708f3bb4ec93a17c8c6835d3b63c2028380e911f583  web/js/panels/playstyle_labels.js
 
 0242c1566fe7d83976c37fe526a76c2dcce018e0621a375cab92d38cd2b3c996  web/js/panels/post_game_phases.js
 
@@ -117,7 +117,7 @@ a4047e054007e831e41123a1d542f13d79a018e7dcb5558ac27c120f4dec38ed  web/js/panels/
 
 36090bbdbe1770602e0e3c8af8c090b2622cb8d8384b91e457f8b0ef074903df  web/js/panels/screen_read.js
 
-74711c745a2c106c73d0648dbfd7fa0db41cc89820e7a7b2e30122843c5bb606  web/js/panels/session_hygiene.js
+360ba4c784096dc06e555de7ca7968806f7979cb8598a34d27ae2b934fd170d9  web/js/panels/session_hygiene.js
 
 befca02df9b063fa0beea46aa70cc5dd0d006572f9526d24ecf0dba904176638  web/js/panels/snowball_elasticity.js
 
