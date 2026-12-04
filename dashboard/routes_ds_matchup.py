@@ -19,8 +19,10 @@ Request shape:
                       [&level_a=N][&level_b=N][&mode=SR]
 
   champ_a / champ_b : canonical DDragon id ("Vayne") OR numeric LCU key (67).
-                      Both REQUIRED. Numeric keys are resolved to the slug via
-                      the DDragon map.
+                      Both REQUIRED. Numeric keys (ASCII digits) are resolved
+                      to the slug via the DDragon map. A token is at most 40
+                      characters of letters, digits, space and ' . & _ -,
+                      starting with a letter or digit (S144-T-2131).
   level_a / level_b : optional int, default 1, clamped to [1, 18].
   mode              : SR | ARAM | ARENA | BRAWL. Defaults SR, uppercased.
 
@@ -29,36 +31,49 @@ Response shape (ok):
     "ok": true,
     "champ_a": "Vayne", "champ_b": "Lux",
     "level_a": 1, "level_b": 1, "mode": "SR",
-    "verdict": "all_in|trade|back_off|even",
+    "verdict": "all_in|trade|back_off|even",   # the engine's four only
     "net_swing": <float r3>,            # [-1, 1], + = champ_a favored
     "swing_pct": <int 0-100>,           # (net_swing + 1) / 2 * 100, rounded
     "favored": "A" | "B" | "even",      # A if net_swing >= 0.05, B if <= -0.05
     "pct_a_removed": <float r3>, "pct_b_removed": <float r3>,
     "dmg_a_to_b": <float r1>, "dmg_b_to_a": <float r1>,
     "a_can_full_combo": <bool>, "b_can_full_combo": <bool>,
-    "notes": [<str>, ...],
+    "notes": [<str>, ...],              # the engine's text notes only
     "elapsed_ms": <int>, "cached": <bool>
   }
 
 Failure modes (mirror routes_ds_profile):
   - 400  champ_a or champ_b param missing / blank.
+  - 400  champ_a or champ_b outside the token shape above: a fixed
+         ``invalid champ_a or champ_b`` that never echoes the token; the
+         engine is not called and nothing is cached (S144-T-2131).
   - 400  mode outside the four above, with a fixed text and the supported list
          (RM-1330); the engine is not called and nothing is cached.
   - 503  the engine is unreachable (the client returned None); logged warning.
-  - 200  ok=false reason=no_matchup when the engine responded with a non-dict
-         or a dict lacking the "verdict" key (defensive - never leaks a partial
-         shape as ok=true).
+  - 503  the engine answered but the reply could not be shaped (for example
+         a non-finite net_swing, which ``round`` refuses); logged warning.
+  - 200  ok=false reason=no_matchup when the engine responded with a non-dict,
+         a verdict outside the four above, or a present-but-non-numeric
+         number field (None, a string, a bool); a missing number field
+         reads 0.0 (defensive - never leaks a partial shape as ok=true,
+         S144-T-2132).
   - 500  any unexpected top-level exception: {ok:false, error:<fixed line
          ending "see logs">}; the cause is logged, never sent (RM-835).
+         This includes a reply holding a non-finite number (every reply is
+         dumped with ``allow_nan=False``, S144-R-37 / S144-T-2127); such a
+         reply is serialised before it is cached, so it is never cached.
 
 5-min TTL in-process cache keyed (champ_a, champ_b, level_a, level_b, mode),
-bounded at ``_CACHE_MAX`` entries (expired entries dropped on write). cached
-flag + elapsed_ms on every 200. _reset_caches() clears the response cache.
+bounded at ``_CACHE_MAX`` entries (expired entries dropped on write); a hit
+replies outside ``_CACHE_LOCK`` (S144-T-2129). cached flag + elapsed_ms on
+every 200. _reset_caches() clears the response cache; the DDragon id map is
+re-read when its mirror file changes (S144-T-2128), never by a reset.
 """
 from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from pathlib import Path
@@ -92,59 +107,94 @@ _LEVEL_MAX = 18
 # clearly negative one favors B; the band in between is "even".
 _FAVOR_BAND = 0.05
 
-# Lazy DDragon id->slug map. Re-resolved on first call after a process restart
-# so a fresh data_pipeline pull picks up. Same single-process pattern as
-# routes_ds_profile.
+# S144-T-2131: a champion token is a DDragon id ("MonkeyKing"), a numeric LCU
+# key ("62") or a display name ("Kai'Sa", "Nunu & Willump", "Dr. Mundo").
+# Anything else - a control character (a forged line in the warning below),
+# non-ASCII, markup, an over-long string - is refused before it reaches the
+# engine, the cache key, the log or the reply.
+_TOKEN_MAX = 40
+_TOKEN_RE = re.compile(rf"[A-Za-z0-9][A-Za-z0-9 '.&_-]{{0,{_TOKEN_MAX - 1}}}")
+
+# S144-T-2132: the four verdicts the engine defines
+# (agents/daemon_slayer/matchup.py ``_classify``) and the number fields this
+# route reads; anything else is a malformed reply (no_matchup).
+_VERDICTS: tuple[str, ...] = ("all_in", "trade", "back_off", "even")
+_NUMBER_FIELDS: tuple[str, ...] = (
+    "net_swing", "pct_a_removed", "pct_b_removed", "dmg_a_to_b", "dmg_b_to_a",
+)
+
+# Lazy DDragon id->slug map (S144-T-2128, the S144-Q-236 matchup site). It
+# was memoised for the process lifetime, so a failed or absent first read
+# stayed {} (no numeric key resolved until a restart) and a mirror refresh
+# adding a champion was never seen. It is now re-read when the file's
+# (st_mtime_ns, st_size) changes - routes_ds_profile's pattern.
+_DDRAGON_CHAMPIONS = (Path(__file__).resolve().parent.parent / "data" / "meta"
+                      / "ddragon_champions.json")
 _ID_TO_SLUG: dict[int, str] | None = None
+# The signature of the read ``_ID_TO_SLUG`` came from (None = file missing).
+_ID_MAP_SIG: dict[str, tuple[int, int] | None] = {"sig": None}
 _ID_MAP_LOCK = threading.Lock()
+
+
+def _id_map_signature() -> tuple[int, int] | None:
+    try:
+        st = _DDRAGON_CHAMPIONS.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
 
 
 def _load_id_to_slug() -> dict[int, str]:
     """DDragon ``key`` (int) -> ``id`` (slug, e.g. 'Vayne'). Mirrors
-    routes_ds_profile._load_id_to_slug; fail-soft to {} on any error."""
+    routes_ds_profile._load_id_to_slug; fail-soft to {} on any error.
+    Re-read when the mirror's (mtime_ns, size) differs from the read the map
+    came from, so a missing file is retried once it appears and a refresh
+    adds a new champion without a restart; a read that fails or yields no
+    entries keeps an already-loaded non-empty map (S144-T-2128)."""
     global _ID_TO_SLUG
-    if _ID_TO_SLUG is not None:
-        return _ID_TO_SLUG
     with _ID_MAP_LOCK:
-        if _ID_TO_SLUG is not None:
+        sig = _id_map_signature()
+        if _ID_TO_SLUG is not None and sig == _ID_MAP_SIG["sig"]:
             return _ID_TO_SLUG
         mapping: dict[int, str] = {}
-        try:
-            path = (
-                Path(__file__).resolve().parent.parent
-                / "data" / "meta" / "ddragon_champions.json"
-            )
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            data = raw.get("data", raw)
-            for entry in data.values():
-                if not isinstance(entry, dict):
-                    continue
-                key = entry.get("key")
-                slug = entry.get("id")
-                if not (key and slug):
-                    continue
-                try:
-                    mapping[int(key)] = str(slug)
-                except (TypeError, ValueError):
-                    continue
-        except Exception as exc:  # noqa: BLE001
-            log.warning("ds-matchup: id_to_slug load failed: %s", exc)
-        _ID_TO_SLUG = mapping
-        return mapping
+        if sig is not None:
+            try:
+                raw = json.loads(_DDRAGON_CHAMPIONS.read_text(encoding="utf-8"))
+                data = raw.get("data", raw)
+                for entry in data.values():
+                    if not isinstance(entry, dict):
+                        continue
+                    key = entry.get("key")
+                    slug = entry.get("id")
+                    if not (key and slug):
+                        continue
+                    try:
+                        mapping[int(key)] = str(slug)
+                    except (TypeError, ValueError):
+                        continue
+            except Exception as exc:  # noqa: BLE001
+                log.warning("ds-matchup: id_to_slug load failed: %s", exc)
+        _ID_MAP_SIG["sig"] = sig
+        if mapping or not _ID_TO_SLUG:
+            _ID_TO_SLUG = mapping
+        return _ID_TO_SLUG
 
 
 def _resolve_champion(raw: str) -> str:
     """Accept either a slug or a numeric LCU key; return the slug.
 
-    A purely-numeric token is resolved via the DDragon id->slug map (so the
-    frontend may pass cs.my_champion directly). A non-numeric token is taken as
+    A token of ASCII digits is resolved via the DDragon id->slug map (so the
+    frontend may pass cs.my_champion directly). Any other token is taken as
     a slug verbatim. An unresolvable numeric falls through as the original
-    string (the engine then fails-soft to no_matchup).
+    string (the engine then fails-soft to no_matchup). S144-T-2130: only
+    ASCII digits up to ``_TOKEN_MAX`` long reach ``int()`` - ``str.isdigit``
+    also holds for a superscript digit ``int()`` refuses and for a token
+    past CPython's int-string limit, and both raised into a 500.
     """
     s = (raw or "").strip()
     if not s:
         return ""
-    if s.isdigit():
+    if s.isascii() and s.isdigit() and len(s) <= _TOKEN_MAX:
         slug = _load_id_to_slug().get(int(s))
         return slug or s
     return s
@@ -189,7 +239,8 @@ def _compute(champ_a: str, champ_b: str, level_a: int,
     )
     if result is None:
         return None
-    if not isinstance(result, dict) or "verdict" not in result:
+    nums = _engine_numbers(result) if isinstance(result, dict) else None
+    if nums is None or result.get("verdict") not in _VERDICTS:
         return {
             "ok": False,
             "reason": "no_matchup",
@@ -198,8 +249,7 @@ def _compute(champ_a: str, champ_b: str, level_a: int,
             "mode": mode,
         }
 
-    net_swing = float(result.get("net_swing", 0.0))
-    notes = result.get("notes") or []
+    net_swing = nums["net_swing"]
     return {
         "ok": True,
         "champ_a": champ_a,
@@ -207,18 +257,43 @@ def _compute(champ_a: str, champ_b: str, level_a: int,
         "level_a": level_a,
         "level_b": level_b,
         "mode": mode,
-        "verdict": str(result.get("verdict", "even")),
+        "verdict": result["verdict"],
         "net_swing": round(net_swing, 3),
         "swing_pct": round((net_swing + 1.0) / 2.0 * 100),
         "favored": _favored(net_swing),
-        "pct_a_removed": round(float(result.get("pct_a_removed", 0.0)), 3),
-        "pct_b_removed": round(float(result.get("pct_b_removed", 0.0)), 3),
-        "dmg_a_to_b": round(float(result.get("dmg_a_to_b", 0.0)), 1),
-        "dmg_b_to_a": round(float(result.get("dmg_b_to_a", 0.0)), 1),
-        "a_can_full_combo": bool(result.get("a_can_full_combo", False)),
-        "b_can_full_combo": bool(result.get("b_can_full_combo", False)),
-        "notes": [str(n) for n in notes],
+        "pct_a_removed": round(nums["pct_a_removed"], 3),
+        "pct_b_removed": round(nums["pct_b_removed"], 3),
+        "dmg_a_to_b": round(nums["dmg_a_to_b"], 1),
+        "dmg_b_to_a": round(nums["dmg_b_to_a"], 1),
+        # S144-T-2132: True only for True - bool("false") is True.
+        "a_can_full_combo": result.get("a_can_full_combo") is True,
+        "b_can_full_combo": result.get("b_can_full_combo") is True,
+        "notes": _notes(result.get("notes")),
     }
+
+
+# S144-T-2132: the number fields as floats, a missing one read as 0.0, or
+# None when one is present but not a real number (None, a string, a bool,
+# a list) - the reply is then malformed, not an engine compute failure.
+def _engine_numbers(result: dict) -> dict[str, float] | None:
+    out: dict[str, float] = {}
+    for name in _NUMBER_FIELDS:
+        value = result.get(name, 0.0)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        out[name] = float(value)
+    return out
+
+
+# S144-T-2132: the engine's notes are a list of strings; a bare string is one
+# note (it was split into one note per character), a non-text item is
+# dropped and any other shape is no notes.
+def _notes(raw: object) -> list[str]:
+    if isinstance(raw, str):
+        return [raw] if raw else []
+    if isinstance(raw, (list, tuple)):
+        return [n for n in raw if isinstance(n, str)]
+    return []
 
 
 def _cache_put(key: tuple, now: float, payload: dict) -> None:
@@ -241,38 +316,45 @@ def _serve_ds_matchup(h) -> None:
     try:
         qs = parse_qs(urlparse(h.path).query or "", keep_blank_values=True)
 
-        champ_a = _resolve_champion((qs.get("champ_a") or [""])[0])
-        champ_b = _resolve_champion((qs.get("champ_b") or [""])[0])
-        if not champ_a or not champ_b:
-            h._send(400, json.dumps({
-                "ok": False,
-                "error": "champ_a and champ_b params required",
-            }).encode("utf-8"), "application/json")
+        tokens = [(qs.get(k) or [""])[0].strip() for k in ("champ_a", "champ_b")]
+        error = ""
+        if not all(tokens):
+            error = "champ_a and champ_b params required"
+        elif not all(_TOKEN_RE.fullmatch(t) for t in tokens):
+            # S144-T-2131: a fixed line, never the caller's token.
+            error = "invalid champ_a or champ_b"
+        if error:
+            h._send(400, _dumps({"ok": False, "error": error}),
+                    "application/json")
             return
+        champ_a = _resolve_champion(tokens[0])
+        champ_b = _resolve_champion(tokens[1])
 
         level_a = _clamp_level((qs.get("level_a") or ["1"])[0])
         level_b = _clamp_level((qs.get("level_b") or ["1"])[0])
         mode = (qs.get("mode") or ["SR"])[0].upper().strip() or "SR"
         if mode not in _SUPPORTED_MODES:
-            h._send(400, json.dumps({
+            h._send(400, _dumps({
                 "ok": False,
                 # RM-1330: a fixed line, never the caller's value.
                 "error": "unsupported mode",
                 "supported": list(_SUPPORTED_MODES),
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
         key = (champ_a, champ_b, level_a, level_b, mode)
         now = time.time()
         with _CACHE_LOCK:
             cached = _CACHE.get(key)
-            if cached and (now - cached[0]) < _CACHE_TTL_S:
-                payload = dict(cached[1])
-                payload["cached"] = True
-                payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-                h._send(200, json.dumps(payload).encode("utf-8"),
-                        "application/json")
-                return
+        # S144-T-2129: reply OUTSIDE the lock - a slow client socket held it
+        # and stalled every other ds-matchup request. The stored dict is a
+        # private copy no writer mutates, so reading it unlocked is safe.
+        if cached and (now - cached[0]) < _CACHE_TTL_S:
+            payload = dict(cached[1])
+            payload["cached"] = True
+            payload["elapsed_ms"] = int((time.time() - t0) * 1000)
+            h._send(200, _dumps(payload), "application/json")
+            return
 
         try:
             payload = _compute(champ_a, champ_b, level_a, level_b, mode)
@@ -280,27 +362,29 @@ def _serve_ds_matchup(h) -> None:
             # Raw exception text stays in the log; the UI gets the same
             # generic degraded-mode message as the sibling routes.
             log.warning("api/ds-matchup compute: %s", exc)
-            h._send(503, json.dumps({
+            h._send(503, _dumps({
                 "ok": False,
                 "error": "DS engine compute failed",
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
         if payload is None:
             log.warning("api/ds-matchup: DS engine unavailable (%s vs %s)",
                         champ_a, champ_b)
-            h._send(503, json.dumps({
+            h._send(503, _dumps({
                 "ok": False,
                 "error": "DS engine unavailable",
-            }).encode("utf-8"), "application/json")
+            }), "application/json")
             return
 
+        # S144-T-2127 (S144-R-37): serialise BEFORE caching. A non-finite
+        # number raises here, into the outer guard's fixed 500, and is never
+        # cached - a strict dump at the send alone would have replayed that
+        # 500 on every hit for the TTL.
+        raw = _dumps({**payload, "cached": False,
+                      "elapsed_ms": int((time.time() - t0) * 1000)})
         _cache_put(key, now, payload)
-
-        payload["cached"] = False
-        payload["elapsed_ms"] = int((time.time() - t0) * 1000)
-        h._send(200, json.dumps(payload).encode("utf-8"),
-                "application/json")
+        h._send(200, raw, "application/json")
 
     except Exception as exc:  # noqa: BLE001
         # RM-835: a fixed line, never str(exc); send_error logs the cause
@@ -310,6 +394,15 @@ def _serve_ds_matchup(h) -> None:
                        fields={"ok": False})
         except Exception:  # noqa: BLE001
             pass
+
+
+# S144-T-2127 (S144-R-37): every reply is dumped strictly (allow_nan=False),
+# so a non-finite number raises ValueError instead of emitting a bare NaN /
+# Infinity token the browser's JSON.parse rejects. Every caller dumps before
+# h._send writes a status line, so the raise lands in the route's outer guard
+# and becomes its fixed 500.
+def _dumps(body: dict) -> bytes:
+    return json.dumps(body, allow_nan=False).encode("utf-8")
 
 
 def _reset_caches() -> None:
