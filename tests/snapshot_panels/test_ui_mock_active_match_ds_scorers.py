@@ -47,6 +47,7 @@ from pathlib import Path
 import pytest
 
 from tests.snapshot_panels.test_active_match_view import _open_active_match
+from tests.snapshot_panels.test_ui_mock_active_match_ds_pick_keys import _drawn
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 MOCKS = ROOT / "web" / "data" / "ui_mock"
@@ -110,8 +111,9 @@ def test_ids_names_and_deltas_are_unchanged(mode):
     # gold, delta); test_ui_mock_active_match_ds_pick_keys.py pins it.
     got = [(int(p["id"]), p["name"], p["delta_dps"]) for p in _picks(mode)]
     assert got == CASES[mode][4]
+    # S144-U-669: plus the engine family under both names.
     assert all(set(p) == {"id", "name", "delta_dps", "gold", "delta",
-                          "scorer"}
+                          "scorer", "unique_passive_key", "family"}
                for p in _picks(mode))
 
 
@@ -137,12 +139,14 @@ _ROW = """() => {
 @pytest.mark.parametrize("mode", sorted(CASES))
 def test_the_page_titles_each_pick_in_the_scorer_unit(
         mode, mock_server, pw_browser):
+    drawn = _drawn(CASES[mode][4])
     ctx, page, errors = _open_active_match(pw_browser, mock_server, mode)
     try:
         page.set_viewport_size({"width": 1920, "height": 920})
         page.wait_for_function(
             "document.querySelectorAll("
-            "'#view-active-match .bm-row.bm-live img').length >= 5",
+            "'#view-active-match .bm-row.bm-live img').length"
+            f" >= {len(drawn)}",
             timeout=10_000)
         got = page.evaluate(_ROW)
     finally:
@@ -152,7 +156,9 @@ def test_the_page_titles_each_pick_in_the_scorer_unit(
     assert got["label"] == "Daemon Slayer"
     assert got["over"] <= 0, got
     unit = CASES[mode][3]
-    assert got["titles"] == [f"{n} (+{d}{unit})" for _, n, d in CASES[mode][4]]
+    # S144-U-669: one tile per engine family (Mayhem drops Cryptbloom).
+    assert got["titles"] == [f"{n} (+{d}{unit})"
+                             for i, n, d in CASES[mode][4] if i in drawn]
     assert not errors, errors[:3]
 
 

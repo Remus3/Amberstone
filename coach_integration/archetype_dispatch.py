@@ -264,10 +264,21 @@ def _build_display_rows(rows: list[dict], scorer: str) -> list[dict]:
             "scorer":     <str>,    # NEW - "dps"|"ehp"|"hybrid"|"ability"|
                                     # "burst"|"hps" so consumers can render
                                     # the correct unit / color the pill
+            "unique_passive_key": <str>,  # S144-U-669 - the engine's
+                                    # unique-passive family, "" for none
+            "family":     <str>,    # S144-U-669 - the same value under the
+                                    # name web/js/panels/active_match.js
+                                    # family-dedupes its LIVE row by
         }
 
-    The two new fields are additive; readers of the legacy shape see no
+    The new fields are additive; readers of the legacy shape see no
     change for the carry/dps case (most common).
+
+    S144-U-669: the two family keys mirror /api/ds-preview
+    (dashboard/routes_state.py, BATCH A + RM-870). Without them, a Daemon
+    Slayer row that fell back to these coach picks drew every same-family
+    item the engine ranked (three Last Whisper items on a served ARAM row),
+    since the client holds no family-literal map. A non-str value reads "".
     """
     out: list[dict] = []
     for r in rows:
@@ -275,6 +286,8 @@ def _build_display_rows(rows: list[dict], scorer: str) -> list[dict]:
         # Same JSON-boundary guard as _row_delta (audit cycle 10): a NaN /
         # inf / junk gold degrades this one row to 0, never the block.
         gold = _row_gold(r)
+        upk = r.get("unique_passive_key")
+        upk = upk if isinstance(upk, str) else ""
         out.append({
             "id":        r.get("item_id", ""),
             "name":      r.get("item_name", ""),
@@ -282,6 +295,8 @@ def _build_display_rows(rows: list[dict], scorer: str) -> list[dict]:
             "gold":      gold,
             "delta":     round(delta, 2),
             "scorer":    scorer,
+            "unique_passive_key": upk,
+            "family":    upk,
         })
     return out
 

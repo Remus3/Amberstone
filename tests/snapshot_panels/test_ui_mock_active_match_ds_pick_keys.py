@@ -38,12 +38,22 @@ gold.total, delta = delta_dps (a float, as round() emits it); ids, names,
 order, delta values and scorers unchanged. No JS, CSS, token or markup
 changed. The Mayhem delta magnitudes (above every recorded ARAM ability
 delta) stay FUTURE under S144-U-593. No game, match or player id (RM-906).
+
+S144-U-669. The producer now also forwards the engine's unique_passive_key,
+under that name and as ``family`` ("" for none), so each mock pick carries
+both, valued from agents/daemon_slayer ITEM_EFFECTS. The Daemon Slayer row
+family-dedupes on ``family`` (active_match.js _bmFamilyDedupe, first member
+kept), so the Mayhem page draws Void Staff without Cryptbloom (both
+void_pen) and the Arena page Lord Dominik's Regards without Mortal Reminder
+(both last_whisper); SR and ARAM carry one member per family and draw all
+five.
 """
 import json
 from pathlib import Path
 
 import pytest
 
+from agents.daemon_slayer.effects import ITEM_EFFECTS
 from coach_integration.archetype_dispatch import _build_display_rows
 from tests.snapshot_panels.test_active_match_view import _open_active_match
 
@@ -123,11 +133,37 @@ def _dd_gold(item_id):
     return _load(DD_CURRENT)["data"][str(item_id)]["gold"]["total"]
 
 
+def _engine_family(item_id):
+    eff = ITEM_EFFECTS.get(str(item_id))
+    return (eff.unique_passive_key or "") if eff is not None else ""
+
+
 def _producer_row(item_id, name, delta, scorer):
     return _build_display_rows([{
         "item_id": str(item_id), "item_name": name,
         "gold": _dd_gold(item_id), "delta": float(delta),
+        "unique_passive_key": _engine_family(item_id),
     }], scorer)[0]
+
+
+def _drawn(rows):
+    """The ids the Daemon Slayer row draws: one per engine family, the
+    first member kept (active_match.js _bmFamilyDedupe), engine order."""
+    seen, out = set(), []
+    for item_id, _n, _d in rows:
+        fam = _engine_family(item_id)
+        if fam and fam in seen:
+            continue
+        if fam:
+            seen.add(fam)
+        out.append(item_id)
+    return out
+
+
+def test_mayhem_and_arena_rows_carry_one_same_family_pair():
+    """The premise of the draw expectations below, measured on the engine."""
+    assert [len(_drawn(CASES[m][3])) for m in sorted(CASES)] == [5, 4, 4, 5]
+    assert sorted(CASES) == ["aram", "arena", "mayhem", "sr"]
 
 
 def test_premise_the_recorded_gold_is_ddragon_gold():
@@ -159,15 +195,18 @@ def test_the_page_draws_each_pick_by_its_id(mode, height, mock_server,
     ctx, page, errors = _open_active_match(pw_browser, mock_server, mode)
     try:
         page.set_viewport_size({"width": 1920, "height": height})
+        want_n = len(_drawn(CASES[mode][3]))
         page.wait_for_function(
             "document.querySelectorAll("
-            "'#view-active-match .bm-row.bm-live img').length >= 5",
+            f"'#view-active-match .bm-row.bm-live img').length >= {want_n}",
             timeout=10_000)
         got = page.evaluate(_ROW)
     finally:
         page.close()
         ctx.close()
-    _fx, _scorer, unit, rows = CASES[mode]
+    _fx, _scorer, unit, all_rows = CASES[mode]
+    drawn = _drawn(all_rows)
+    rows = [r for r in all_rows if r[0] in drawn]
     assert got is not None
     assert got["label"] == "Daemon Slayer"
     assert got["over"] <= 0, got
