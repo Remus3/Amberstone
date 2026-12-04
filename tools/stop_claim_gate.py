@@ -6115,10 +6115,91 @@ def _held_raw(statement, variables):
     return _TOKEN.findall(_held_text(statement, variables))
 
 
+# S144-Q-363: whether _held_text reads a word that is double quotes around
+# PowerShell references whose values are all empty or unknown (`"$R"`
+# after `$R=''`, `$R=$null` or `$R=$(true)`; `"$env:U"`) as those
+# references unquoted, so the word is dropped as an unquoted one is
+# (S144-Q-320, S144-Q-346). Windows PowerShell 5.1 passes no argument for
+# an empty string to a native command, quoted or not: `$R=''; bash "$R"
+# -c 'echo RAN'` runs the script (powershell.exe 5.1, measured). bash and
+# pwsh 7 keep the empty word, so only a reference PowerShell owns is read
+# (_ps_empty_word). True reads it; False never (the walk before
+# S144-Q-363). _has_bypass and _bypass_targets compute the answer with it
+# off first and only add to it (_has_bypass_ps_empty,
+# _bypass_targets_ps_empty).
+_PS_EMPTY_ARG = contextvars.ContextVar("stop_claim_gate_ps_empty_arg",
+                                       default=True)
+# S144-Q-363: a word that is double quotes around a `$`-led text (its
+# references are checked by _ps_empty_word).
+_PS_EMPTY_WORD = re.compile(r'"(\$[^"]+)"')
+# S144-Q-363: the values such a reference drops with (empty or unknown).
+_PS_EMPTY_VALUES = frozenset(("", _UNSET))
+
+
+def _ps_empty_arg_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a double-quoted reference.
+
+    S144-Q-363: only such a command (a `"` right before a `$`) reads
+    differently under _PS_EMPTY_ARG. Pure.
+    """
+    return '"$' in command
+
+
+def _ps_empty_word(word: str, variables: dict, powershell: frozenset) -> str:
+    """Return WORD's references unquoted when PowerShell 5.1 drops it.
+
+    S144-Q-363: WORD is a raw _TOKEN word. It is read as its references
+    unquoted when it is double quotes around one or more references and
+    nothing else, each a name a PowerShell statement assigned (in
+    POWERSHELL, the walk's _PS_HELD names) or a PowerShell-only spelling
+    (`$env:R`, `${env:R}`, `$global:R`: bash reads `$env:U` as `:U`),
+    whose value in VARIABLES (an _OWN_MARK aside) is empty or unknown.
+    Any other word comes back as it is: a bash name or a name nothing
+    assigned (bash keeps `""`), text around a reference (`"x$R"`), a set
+    value. Pure.
+    """
+    match = _PS_EMPTY_WORD.fullmatch(word)
+    if match is None:
+        return word
+    inner = match.group(1)
+    at = 0
+    for ref in _var_ref().finditer(inner):
+        name = ref.group(1) or ref.group(2)
+        if ref.start() != at or name is None:
+            return word
+        if ":" not in ref.group(0) and name.lower() not in powershell:
+            return word
+        value = _nameref_get(variables, name.lower())
+        if (not isinstance(value, str)
+                or value.replace(_OWN_MARK, "") not in _PS_EMPTY_VALUES):
+            return word
+        at = ref.end()
+    return inner if at == len(inner) else word
+
+
+def _ps_empty_text(statement: str, variables: dict) -> str:
+    """Return STATEMENT with each word PowerShell 5.1 drops unquoted.
+
+    S144-Q-363: under _PS_EMPTY_ARG, each raw _TOKEN word of STATEMENT
+    _ps_empty_word reads (a double-quoted run of PowerShell references
+    whose values in VARIABLES are empty or unknown) loses its quotes, so
+    the expansion that follows drops it as an unquoted one; with the mode
+    off, or no `"$` in STATEMENT, STATEMENT comes back as it is.
+    """
+    if _PS_EMPTY_ARG.get() is not True or not _ps_empty_arg_hint(statement):
+        return statement
+    powershell = variables.get(_PS_HELD, frozenset())
+    return _TOKEN.sub(
+        lambda m: _ps_empty_word(m.group(0), variables, powershell),
+        statement)
+
+
 def _held_text(statement, variables):
     """STATEMENT with each variable reference replaced as _held_words reads
-    it (S144-Q-157)."""
+    it (S144-Q-157). S144-Q-363: under _PS_EMPTY_ARG a double-quoted word
+    PowerShell 5.1 drops is read unquoted first (_ps_empty_word)."""
     powershell = variables.get(_PS_HELD, frozenset())
+    statement = _ps_empty_text(statement, variables)
 
     def sub(match):
         name = match.group(1) or match.group(2)
@@ -10649,17 +10730,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run without the eval-text reading (_EVAL_TEXT
     False: the answer before S144-Q-362 exactly), and only a COMMAND
     _eval_text_hint names that it does not count is walked again with it
-    (_has_bypass_eval_text), so it only adds."""
+    (_has_bypass_eval_text), so it only adds.
+
+    S144-Q-363: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run keeping every double-quoted empty reference
+    (_PS_EMPTY_ARG False: the answer before S144-Q-363 exactly), and only
+    a COMMAND _ps_empty_arg_hint names that it does not count is walked
+    again dropping the ones PowerShell 5.1 drops (_has_bypass_ps_empty),
+    so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _EVAL_TEXT.get() is True:
+        if _PS_EMPTY_ARG.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_eval_text, extra=extra, expand=expand,
+                _has_bypass_ps_empty, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_eval_text_walk(command, extra=extra,
-                                          expand=expand, late=late)
+        return _has_bypass_ps_empty_walk(command, extra=extra,
+                                         expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ps_empty(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk keeping quoted empty references, or dropping them."""
+    # S144-Q-363: the top-level walk with _PS_EMPTY_ARG False (the answer
+    # before S144-Q-363 exactly) OR, for a COMMAND _ps_empty_arg_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _PS_EMPTY_ARG.set(False)
+    try:
+        found = _has_bypass_ps_empty_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _PS_EMPTY_ARG.reset(token)
+    if found or not _ps_empty_arg_hint(command):
+        return found
+    return _has_bypass_ps_empty_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_empty_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _PS_EMPTY_ARG mode in force."""
+    # S144-Q-363: COMMAND has its comments removed; S144-Q-362 is the
+    # layer inside it.
+    if _EVAL_TEXT.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_eval_text, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_eval_text_walk(command, extra=extra,
+                                      expand=expand, late=late)
 
 
 def _has_bypass_eval_text(command: str, *, extra: bool, expand: bool,
@@ -10761,8 +10880,12 @@ def _has_bypass_outer(command: str) -> bool:
     COMMAND has its comments removed; the walk runs under the modes in
     force (_FUNC_PAREN's layer included, and S144-Q-357 (a):
     _FUNC_CALL_SUB's; S144-Q-361: and _FUNC_CALL_ARGS'; S144-Q-362: and
-    _EVAL_TEXT's), inside the caller's memo scope.
+    _EVAL_TEXT's; S144-Q-363: and _PS_EMPTY_ARG's), inside the caller's
+    memo scope.
     """
+    if _PS_EMPTY_ARG.get() is True:
+        return _has_bypass_ps_empty(command, extra=True, expand=True,
+                                    late=True)
     if _EVAL_TEXT.get() is True:
         return _has_bypass_eval_text(command, extra=True, expand=True,
                                      late=True)
@@ -11424,8 +11547,9 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-360: its function bodies by _FUNC_SPLIT_BODY.
     # S144-Q-361: its call replays and body walks by _FUNC_CALL_ARGS.
     # S144-Q-362: its readings by _EVAL_TEXT.
+    # S144-Q-363: its held words by _PS_EMPTY_ARG.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
-           _EVAL_TEXT.get() is True,
+           _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
@@ -11951,6 +12075,8 @@ def _held_own(statement, variables):
 
 def _expanded_own(statement, variables):
     """S144-Q-307: as _held_own, for _expand's reading of STATEMENT."""
+    # S144-Q-363: a word PowerShell 5.1 drops is read unquoted first.
+    statement = _ps_empty_text(statement, variables)
     raw = _TOKEN.findall(_expand(statement, variables))
     own = _own_flags(_expand(statement, _tagged_values(variables)), raw)
     return None if own is None else (raw, own)
@@ -13288,7 +13414,10 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         statement = _bare(text)
         if not statement:
             continue
-        words = _tokens(_expand(statement, variables))
+        # S144-Q-363: a word PowerShell 5.1 drops is read unquoted first
+        # (_ps_empty_text; _expanded_own reads it too).
+        words = _tokens(_expand(_ps_empty_text(statement, variables),
+                                variables))
         # S144-Q-313: WORDS' (raw, own) pair, for the launcher scripts
         # behind redirection words (_statement_launcher_scripts).
         owns = functools.partial(_expanded_own, statement, variables)
@@ -13397,7 +13526,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             or bare[0].lower() in ("popd", "pop-location"))]
         if not behind and extra and not legacy and _prefixed_cd(
                 readings, functools.partial(
-                    _TOKEN.findall, _expand(statement, variables))
+                    _TOKEN.findall, _expand(_ps_empty_text(
+                        statement, variables), variables))
                 if _QUOTED_OPEN.get() else None,
                 functools.partial(_expanded_own, statement, variables)
                 if _LEAD_REDIRECT.get() else None):
@@ -13963,9 +14093,42 @@ def _bypass_targets(command, cwd):
     exactly), then, for a COMMAND _eval_text_hint names that the walk
     with the reading counts, each target that walk places that it does
     not name yet: `eval 'cd <rc>'; git commit -n` from <caller> ->
-    [<caller>, <rc>]."""
-    return _memo_scope(_bypass_targets_eval_text, _comment_free(command),
+    [<caller>, <rc>].
+
+    S144-Q-363: the OUTERMOST layer, around every one above: every
+    double-quoted empty reference is kept (_PS_EMPTY_ARG False: the
+    answer before S144-Q-363 exactly), then, for a COMMAND
+    _ps_empty_arg_hint names that the walk dropping the ones PowerShell
+    5.1 drops counts, each target that walk places that it does not name
+    yet: `$R=''; bash "$R" -c 'git -C <rc> commit -n'` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ps_empty, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_ps_empty(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-363)."""
+    if _PS_EMPTY_ARG.get() is not True:
+        return _bypass_targets_eval_text(command, cwd)
+    token = _PS_EMPTY_ARG.set(False)
+    try:
+        base = _bypass_targets_eval_text(command, cwd)
+    finally:
+        _PS_EMPTY_ARG.reset(token)
+    if None in base or not _ps_empty_arg_hint(command):
+        return base
+    # The walk dropping them must count COMMAND (the top-level _has_bypass
+    # walk under the modes in force, as for S144-Q-362): a reading that
+    # only drops a count must not read as a counted command placed
+    # nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_eval_text(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-362):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_eval_text(command: str, cwd: str) -> list:
