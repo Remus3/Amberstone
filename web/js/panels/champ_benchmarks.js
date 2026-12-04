@@ -17,18 +17,28 @@
 //   payload for that mode (S144-U-570).
 //
 // Discipline mirrors duration_winrate.js: pure ESM, ASCII only, per-mode cache +
-// TTL, inflight guard, sig-dedup so an unchanged payload skips the rebuild, no
+// TTL, guarded fetch (S144-U-636), sig-dedup so an unchanged payload skips the rebuild, no
 // DOM writes outside renderChampBenchmarks(), degraded-mode text on error (never
 // a raw error string - repo Error-Handling rule).
 
 import { CHAMPS, DDRAGON_FALLBACK_VERSION, champDisplayName, _resolveChampId } from '../lib/items_index.js';
 import { escHtml, releaseBody } from '../lib/helpers.js';
+import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
 const _MOUNT = 'bi-bench-mount';
 const _PANE = 'bi-bench';            // S144-U-404 mode tab / tabpanel ids
 const _MODES = ['sr', 'aram', 'arena'];
 const _CACHE = Object.create(null);     // mode -> response JSON
-const _INFLIGHT = Object.create(null);
+// S144-U-636: the fetch runs through the shared guarded GET
+// (web/js/lib/guarded_fetch.js), keyed by mode. Before, a per-mode in-flight
+// flag was cleared only when the request answered, and build_insights.js
+// renders this tab only on activation or a mode press: a request that never
+// answered kept its mode blank for the page life, a failed answer painted
+// the degraded line and never asked again, and a failed answer for a mode
+// the operator had already left painted over the mode on screen. Now a
+// request settles as failed after 15 s, the mode is held off 15 s, then the
+// tab asks again on its own, at most 3 times in a row.
+const _GUARD = createGuardedFetch();
 const _TS = Object.create(null);
 const _TTL_MS = 5 * 60 * 1000;
 let _sig = '';
@@ -366,6 +376,9 @@ function _paint(data) {
 function _degraded() {
   const mount = document.getElementById(_MOUNT);
   if (mount) {
+    // S144-U-636: the degraded line is not a table, so the next good
+    // answer must repaint even when its rows equal the last ones painted.
+    _sig = '';
     _swap(mount, _modeBar() +
       _panel(`<div class="cb-empty">Benchmark stats unavailable.</div>`));
   }
@@ -387,18 +400,36 @@ export function renderChampBenchmarks() {
   const mode = _mode;
   const now = Date.now();
   const cached = _CACHE[mode];
-  if (cached && _TS[mode] && (now - _TS[mode]) < _TTL_MS) { _paint(cached); return; }
-  if (_INFLIGHT[mode]) return;
-  _INFLIGHT[mode] = true;
-  fetch(_url(mode), { headers: { 'Accept': 'application/json' } })
-    .then((r) => (r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status))))
-    .then((data) => {
-      if (!data || data.ok === false) { _degraded(); return; }
+  // A stale answer still paints (the sig skips an unchanged rebuild) while
+  // the refresh is out, so a mode pressed back to never shows the mode it
+  // left under its own selected button.
+  if (cached) _paint(cached);
+  if (cached && _TS[mode] && (now - _TS[mode]) < _TTL_MS) return;
+  _GUARD.get(mode, _url(mode),
+    (data) => data.ok !== false,
+    (data) => {
       _CACHE[mode] = data; _TS[mode] = Date.now();
-      if (_mode === mode) _paint(data);
-    })
-    .catch(() => { _degraded(); })
-    .finally(() => { _INFLIGHT[mode] = false; });
+      // A painter error degrades the tab, as the old fetch catch did.
+      if (_mode === mode) {
+        try { _paint(data); } catch (_e) { _degraded(); }
+      }
+    },
+    _retry,
+    () => {
+      // Only the mode on screen says it failed, and a mode with an
+      // answer keeps it: a 5 min old personal-corpus table beats the
+      // "unavailable" line.
+      if (_mode !== mode) return;
+      if (_CACHE[mode]) _paint(_CACHE[mode]);
+      else _degraded();
+    });
+}
+
+// The back-off's nudge: re-render only a tab that already holds content,
+// so a retry never fetches a tab the user has not opened.
+function _retry() {
+  const mount = document.getElementById(_MOUNT);
+  if (mount && mount.firstChild) renderChampBenchmarks();
 }
 
 // Test seam (web/js/panels/codeql_js_hardening.test.mjs).
