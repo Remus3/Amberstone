@@ -2,9 +2,10 @@
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select PERF203`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 113 sites
-in 94 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Ruff anchors a finding on the FIRST ``except`` handler of the try. Every site
-is a ``try`` that is a direct statement of a loop body (106 ``for``, 7 ``while``; never in an ``else`` clause of the
-loop) with no ``finally`` clause: 105 have one handler, 7 have two and 1 has three, and one has an ``else`` clause.
+in 94 files (re-pinned at the s180 repo landing; 112 in 93 once S144-T-2287 dropped core/item_wpa.py's per-row
+participant try), and the rule had no ratchet. Ruff anchors a finding on the FIRST ``except`` handler of the try. Every site
+is a ``try`` that is a direct statement of a loop body (105 ``for``, 7 ``while``; never in an ``else`` clause of the
+loop) with no ``finally`` clause: 104 have one handler, 7 have two and 1 has three, and one has an ``else`` clause.
 The usual shape is a per-item guard (skip the one bad file, row or process and keep going), where the handler is the
 point: hoisting the try out of the loop would abort the batch on the first failure. Several sit in frozen modules, so
 the sites are counted, not rewritten.
@@ -65,7 +66,6 @@ _CENSUS = {
     "core/ds_capability_gap.py": 4,
     "core/hot_reload.py": 1,
     "core/hotkeys.py": 1,
-    "core/item_wpa.py": 1,
     "core/laning_scenario_precompute.py": 1,
     "core/live_game_gate.py": 1,
     "core/liveclient_cache.py": 1,
@@ -202,8 +202,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 113
-    assert len(_CENSUS) == 94
+    assert sum(_CENSUS.values()) == 112
+    assert len(_CENSUS) == 93
 
 
 def test_every_site_is_a_per_iteration_try():
@@ -225,9 +225,9 @@ def test_every_site_is_a_per_iteration_try():
         handlers[len(tr.handlers)] += 1
         with_else += bool(tr.orelse)
         checked += 1
-    assert checked == 113
-    assert dict(loops) == {"For": 106, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
-    assert dict(handlers) == {1: 105, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 112
+    assert dict(loops) == {"For": 105, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
+    assert dict(handlers) == {1: 104, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
     assert with_else == 1, f"the try-with-else count moved: {with_else}"
 
 
