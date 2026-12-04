@@ -3727,9 +3727,13 @@ function _dsIcon(r, ownedSet, planState, opts) {
   if (opts.onOverride) {
     const bits = [name];
     if (!opts.noDelta) bits.push(`+${(delta || 0).toFixed(0)} ${unit}`);
+    // S144-U-612: the next buy and its band are two channels, so a next buy
+    // the plan marks swap / partial says both; the band word "next" on the
+    // next buy is the same fact and is not named twice.
+    const nextBuy = !owned && opts.bm && opts.next;
     if (owned) bits.push("owned");
-    else if (opts.bm && opts.next) bits.push("next buy");
-    else if (badge) bits.push(badge.name);
+    else if (nextBuy) bits.push("next buy");
+    if (badge && !(nextBuy && state === "next")) bits.push(badge.name);
     if (pipWords) bits.push(pipWords);
     installItemRadial(wrap, id, opts.onOverride, bits.join(", "), name);
   }
