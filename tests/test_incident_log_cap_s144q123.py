@@ -155,9 +155,12 @@ def test_under_the_cap_an_append_only_appends(tmp_path):
 def test_an_oversize_newest_row_survives_the_trim(tmp_path):
     log = IncidentLog(runtime_dir=tmp_path, max_bytes=1000)
     log.record("INFO", "app", "small")
-    log.record("INFO", "app", "w" * 1200)
+    # S144-T-2119 caps `trigger` at 200 chars, so the wide row is built from
+    # `detail`: 300 non-BMP chars are 3600 B once ensure_ascii escapes them.
+    log.record("INFO", "app", "wide", detail="\U0001f600" * 300)
+    assert log.log_file.stat().st_size > 1000
     got = _triggers(log.log_file)
-    assert got == ["w" * 1200], "the trim emptied the file"
+    assert got == ["wide"], "the trim emptied the file"
 
 
 def test_trimmed_file_is_whole_lf_lines(tmp_path):

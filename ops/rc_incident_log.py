@@ -48,8 +48,61 @@ ACTIONS     = ("none", "health_check", "thread_restart", "panel_rebuild",
 RESULTS     = ("ok", "failed", "skipped", "pending")
 
 
+TRIGGER_MAX_CHARS = 200  # S144-T-2119: `trigger` is caller text, now capped
+DETAIL_MAX_CHARS = 300
+
+# S144-T-2116: a crash can leave a run of NUL bytes where an append was due
+# (the file grew before the data landed); the next append then follows the
+# NULs on the same line. These are stripped from a line's edges before it is
+# parsed, and a line of nothing but these is blank.
+_LINE_PAD = b"\x00 \t\r\n\x0b\x0c"
+
+
 def _utc() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _require_int(name: str, value: object) -> None:
+    """S144-T-2121: refuse a knob that is not an int (a bool is refused too).
+
+    Raises:
+        TypeError: `value` is a bool or not an int.
+
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        msg = f"{name} must be an int, got {type(value).__name__} {value!r}"
+        raise TypeError(msg)
+
+
+def _as_duration_ms(value: object) -> int:
+    """S144-T-2119: an int duration, or -1 for a value int() refuses.
+
+    None, a non-numeric str, NaN and inf raised out of record() before; the
+    entry is still worth keeping, so the duration reads "not applicable".
+    """
+    try:
+        return int(value)  # type: ignore[call-overload]
+    except (TypeError, ValueError, OverflowError):
+        return -1
+
+
+def _parse_line(raw: bytes) -> tuple[bytes, dict[str, Any] | None]:
+    """Split one stored line into (clean bytes, entry or None).
+
+    S144-T-2116 / S144-T-2118: works on bytes, so one byte that is not UTF-8
+    makes only ITS line malformed instead of failing the whole read; NUL
+    padding and whitespace are stripped from the edges. The entry is None for
+    anything that is not a JSON object (RecursionError: a line of deeply
+    nested brackets).
+    """
+    clean = raw.strip(_LINE_PAD)
+    if not clean:
+        return clean, None
+    try:
+        entry = json.loads(clean.decode("utf-8"))
+    except (ValueError, RecursionError):  # UnicodeDecodeError is a ValueError
+        return clean, None
+    return clean, entry if isinstance(entry, dict) else None
 
 
 def _atomic_write(path: Path, data: Any) -> None:
@@ -115,6 +168,12 @@ class IncidentLog:
         # is created; the frozen caller wraps this construction in a
         # non-fatal handler, so the cost is an unstarted monitor plus a log
         # line, never a crash and never a wiped log.
+        # S144-T-2121: an int, never a bool / float / str. NaN and inf passed
+        # the `<= 0` test: NaN retention made every purge raise inside a
+        # catch-all (no purge, ever), NaN max_bytes rewrote the whole file on
+        # every append. Both checked before any side effect.
+        _require_int("retention_days", retention_days)
+        _require_int("max_bytes", max_bytes)
         if retention_days <= 0:
             raise ValueError(
                 f"retention_days must be > 0, got {retention_days!r} - a "
@@ -174,25 +233,31 @@ class IncidentLog:
         detail:      str           = "",
         run_id:      Optional[str] = None,   # per-call override; falls back to self._run_id
     ) -> Dict[str, Any]:
-        """Append one structured entry. Returns the entry dict. Thread-safe."""
-        effective_run_id = run_id if run_id is not None else self._run_id
+        """Append one structured entry. Returns the entry dict. Thread-safe.
+
+        Never raises for a bad field: `trigger` / `detail` become capped
+        text, a `duration_ms` int() refuses becomes -1 (S144-T-2119).
+        """
         entry: Dict[str, Any] = {
             "ts":          _utc(),
             "severity":    severity  if severity  in SEVERITIES else "INFO",
             "subsystem":   subsystem if subsystem in SUBSYSTEMS  else "app",
-            "trigger":     trigger,
+            "trigger":     str(trigger)[:TRIGGER_MAX_CHARS],
             "action":      action    if action    in ACTIONS     else "none",
             "result":      result    if result    in RESULTS     else "ok",
-            "duration_ms": int(duration_ms),
-            "detail":      str(detail)[:300],
+            "duration_ms": _as_duration_ms(duration_ms),
+            "detail":      str(detail)[:DETAIL_MAX_CHARS],
         }
-        if effective_run_id:
-            entry["run_id"] = effective_run_id
 
         with self._lock:
-            # Read session_id, append entry, trim _recent - all under one lock acquire
+            # S144-T-2120: run_id and session_id are read under ONE acquire, so
+            # a concurrent set_process_identity cannot pair one identity's
+            # run_id with the other's session_id. Then append and trim.
+            effective_run_id = run_id if run_id is not None else self._run_id
+            if effective_run_id:
+                entry["run_id"] = str(effective_run_id)
             if self._session_id:
-                entry["session_id"] = self._session_id
+                entry["session_id"] = str(self._session_id)
             self._append_line_locked(entry)
             self._recent.append(entry)
             if len(self._recent) > 50:
@@ -236,15 +301,28 @@ class IncidentLog:
     # -- Internal (call only while holding self._lock) --------------------------
 
     def _append_line_locked(self, entry: Dict[str, Any]) -> None:
-        """Append one JSON line to the log file. Caller must hold self._lock."""
+        """Append one JSON line to the log file. Caller must hold self._lock.
+
+        S144-T-2119: ensure_ascii, so a lone surrogate in `detail` is escaped
+        instead of raising UnicodeEncodeError (the entry used to vanish) and
+        the file stays 7-bit; a failed write is logged, never raised. Binary
+        append writes LF on every OS (RM-481). S144-T-2117: when the file
+        does not end in LF (a torn append, or NUL padding from a crash) the
+        new entry starts its own line instead of turning that one malformed.
+        """
+        line = (json.dumps(entry, ensure_ascii=True) + "\n").encode("ascii")
         try:
             self.log_file.parent.mkdir(parents=True, exist_ok=True)
-            # RM-481: newline="\n" keeps the jsonl LF on Windows (text mode
-            # would write CRLF and a trim over it would mix the endings).
-            with self.log_file.open("a", encoding="utf-8", newline="\n") as f:
-                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        except Exception:  # noqa: BLE001
-            return  # never let logging crash the monitor
+            with self.log_file.open("a+b") as f:
+                if f.seek(0, 2) > 0:
+                    f.seek(-1, 2)
+                    if f.read(1) != b"\n":
+                        line = b"\n" + line
+                f.write(line)
+        except OSError as exc:
+            # Never let logging crash the monitor, but leave a trace.
+            _log.warning("incident log append failed: %s", exc)
+            return
         self._enforce_size_cap_locked()
 
     def _enforce_size_cap_locked(self) -> None:
@@ -261,7 +339,7 @@ class IncidentLog:
                 return
             self._purge_old_locked()
             data = self.log_file.read_bytes()
-        except Exception:  # noqa: BLE001
+        except OSError:
             return
         if len(data) <= self.max_bytes:
             return
@@ -270,7 +348,8 @@ class IncidentLog:
         total = 0
         for line in reversed(data.splitlines(keepends=True)):
             # The newest row always survives, even one wider than the budget
-            # (`trigger` is not length-capped the way `detail` is).
+            # (a row is bounded but not small, and a hand-seeded line need
+            # not be bounded at all).
             if kept and total + len(line) > budget:
                 break
             kept.append(line)
@@ -281,53 +360,73 @@ class IncidentLog:
         except Exception as exc:  # noqa: BLE001
             _log.warning("incident log trim failed: %s", exc)
 
+    def _read_log_locked(self, what: str) -> bytes | None:
+        """Return the log's bytes, or None when absent / unreadable. Caller holds lock."""
+        try:
+            return self.log_file.read_bytes()
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            _log.warning("incident log %s read failed: %s", what, exc)
+            return None
+
     def _load_recent_entries_locked(self, hours: int = 24) -> list[Dict[str, Any]]:
-        """Load entries from last N hours from the .jsonl file. Caller must hold lock."""
-        if not self.log_file.exists():
+        """Load entries from last N hours from the .jsonl file. Caller must hold lock.
+
+        S144-T-2118: line by line on bytes - one byte that is not UTF-8 used
+        to fail the whole read, so the summary reported zero entries.
+        """
+        data = self._read_log_locked("summary")
+        if data is None:
             return []
         cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
         entries: list[Dict[str, Any]] = []
-        try:
-            for line in self.log_file.read_text(encoding="utf-8").splitlines():
-                if not line.strip():
-                    continue
-                try:
-                    e = json.loads(line)
-                    if e.get("ts", "") >= cutoff:
-                        entries.append(e)
-                except Exception:  # noqa: BLE001
-                    pass
-        except Exception:  # noqa: BLE001
-            pass
+        for raw in data.split(b"\n"):
+            entry = _parse_line(raw)[1]
+            if entry is None:
+                continue
+            ts = entry.get("ts", "")
+            if isinstance(ts, str) and ts >= cutoff:
+                entries.append(entry)
         return entries
 
     def _purge_old_locked(self) -> int:
-        """Rewrite log file keeping only entries within retention window. Caller must hold lock."""
-        if not self.log_file.exists():
+        """Rewrite log file keeping only entries within retention window. Caller must hold lock.
+
+        Returns the rows removed - 0 when the rewrite failed (it is logged),
+        so a refused write never reports rows as gone. Malformed lines are
+        kept (an entry with no "ts", or a non-str one, counts as malformed).
+        S144-T-2118: one byte that is not UTF-8 used to disable the purge for
+        good. S144-T-2116: NUL padding from a crash is stripped, so the entry
+        behind it is parsed and ages out like any other, and the file is
+        rewritten for that repair even when no row is stale.
+        """
+        data = self._read_log_locked("purge")
+        if data is None:
             return 0
         cutoff_ts = (datetime.now(timezone.utc) -
                      timedelta(days=self.retention_days)).isoformat()
-        kept: list[str] = []
+        kept: list[bytes] = []
         removed = 0
+        repaired = False
+        for raw in data.split(b"\n"):
+            clean, entry = _parse_line(raw)
+            if b"\x00" in raw and clean != raw:
+                repaired = True
+            if not clean:
+                continue
+            ts = entry.get("ts", "9999") if entry is not None else None
+            if isinstance(ts, str) and ts < cutoff_ts:
+                removed += 1
+            else:
+                kept.append(clean)
+        if not (removed or repaired):
+            return 0
         try:
-            for line in self.log_file.read_text(encoding="utf-8").splitlines():
-                if not line.strip():
-                    continue
-                try:
-                    entry = json.loads(line)
-                    if entry.get("ts", "9999") >= cutoff_ts:
-                        kept.append(line)
-                    else:
-                        removed += 1
-                except Exception:  # noqa: BLE001
-                    kept.append(line)  # keep malformed lines
-            if removed:
-                # S144-Q-123: atomic (scratch + replace) - metrics_cache
-                # tail-reads this file from another process mid-rewrite.
-                atomic_write_bytes(
-                    self.log_file,
-                    "".join(line + "\n" for line in kept).encode("utf-8"),
-                )
-        except Exception:  # noqa: BLE001
-            pass
+            # S144-Q-123: atomic (scratch + replace) - metrics_cache
+            # tail-reads this file from another process mid-rewrite.
+            atomic_write_bytes(self.log_file, b"".join(ln + b"\n" for ln in kept))
+        except OSError as exc:
+            _log.warning("incident log purge failed: %s", exc)
+            return 0
         return removed

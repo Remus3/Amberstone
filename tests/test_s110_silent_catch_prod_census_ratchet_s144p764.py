@@ -142,7 +142,6 @@ _CENSUS = {
     "ops/loop/inbox_tick.py": 2,
     "ops/phase3_file_audit.py": 1,
     "ops/rc_dev_runtime.py": 2,
-    "ops/rc_incident_log.py": 3,
     "ops/rc_self_monitor.py": 8,
     "ops/rc_supervisor.py": 11,
     "scripts/data_pipeline.py": 5,
@@ -228,8 +227,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 257
-    assert len(_CENSUS) == 123
+    assert sum(_CENSUS.values()) == 254
+    assert len(_CENSUS) == 122
 
 
 def test_every_site_is_except_exception_pass():
@@ -243,7 +242,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 257
+    assert checked == 254
 
 
 def test_probe_is_live():
