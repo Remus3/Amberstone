@@ -1268,6 +1268,71 @@ function _csvRenderSuggestions(cs, myCid, myName, mode) {
   renderDsSkillOrderForChampSelect(cs);
 }
 
+// S144-U-627: the three draft-recommendation fetches (pickban-recs,
+// counter-picks, team-damage-mix) share one guarded fetch. Before, each
+// marked its key in flight and cleared the mark only when the request
+// answered, and a failure (a non-2xx, a body with ok !== true, a network
+// error) cached nothing and asked nobody to render again:
+//   - a request that never answered pinned its key in flight for the
+//     whole page life, so that key was never asked again;
+//   - a failed or hung first answer left the panel on its placeholder
+//     ("[no data]", "no counter data", "reading team damage profile")
+//     until a draft change moved the champ-select render signature.
+// Now a request settles as failed after _CSV_REC_TIMEOUT_MS (aborted
+// when AbortController exists; a superseded request's late answer is
+// dropped), a failure is held off for _CSV_REC_FAIL_TTL_MS (renders
+// inside the back-off do not re-ask; the last good answer, if any, keeps
+// painting), and a failure asks onLoad to render again once the back-off
+// has passed, at most _CSV_REC_RETRY_MAX times in a row per key, so a
+// route that stays down is not polled for ever. The failure state lives
+// in its own map, so the success cache - whose key count feeds the
+// render signature - still only counts real answers. The RM-1199 /
+// RM-1200 enemy win-rate slot fetch (_csvWrSlotFetch) is the precedent.
+const _CSV_REC_TIMEOUT_MS = 8 * 1000;
+const _CSV_REC_FAIL_TTL_MS = 15 * 1000;
+const _CSV_REC_RETRY_MAX = 3;
+
+function _csvGuardedRecFetch(cache, inflight, fail, key, url, ttlMs, onLoad) {
+  const now = Date.now();
+  const cached = cache[key];
+  if (cached && (now - cached.fetchedAt) < ttlMs) return cached.data;
+  const lastGood = cached ? cached.data : null;
+  if (inflight[key]) return lastGood;
+  const failed = fail[key];
+  if (failed && (now - failed.at) < _CSV_REC_FAIL_TTL_MS) return lastGood;
+  const req = {};
+  inflight[key] = req;
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  let timer = null;
+  const settle = (j) => {
+    if (inflight[key] !== req) return;
+    delete inflight[key];
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    if (j && j.ok === true) {
+      cache[key] = { data: j, fetchedAt: Date.now() };
+      delete fail[key];
+      if (typeof onLoad === "function") onLoad();
+      return;
+    }
+    const fails = ((fail[key] && fail[key].fails) | 0) + 1;
+    fail[key] = { at: Date.now(), fails: fails };
+    if (typeof onLoad === "function" && fails <= _CSV_REC_RETRY_MAX) {
+      setTimeout(onLoad, _CSV_REC_FAIL_TTL_MS + 100);
+    }
+  };
+  timer = setTimeout(() => {
+    timer = null;
+    settle(null);
+    if (ctl) ctl.abort();
+  }, _CSV_REC_TIMEOUT_MS);
+  fetch(url, ctl ? { signal: ctl.signal } : undefined)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
+    .then(settle)
+    .catch(() => settle(null));
+  return lastGood;
+}
+
 // RC2 E4 (P2): live counter-picks vs the enemy comp. The single-decision
 // "pick into this comp" prompt that wins the short pick window. Resolves
 // the live enemy ids off the session, excludes everything already on the
@@ -1276,6 +1341,7 @@ function _csvRenderSuggestions(cs, myCid, myName, mode) {
 // a glanceable top-5 list.
 const _CSV_COUNTER_CACHE = {};   // {key: {data, fetchedAt}}
 const _CSV_COUNTER_INFLIGHT = {};
+const _CSV_COUNTER_FAIL = {};    // {key: {at, fails}} - S144-U-627
 const _CSV_COUNTER_TTL_MS = 30_000;
 
 function _csvFetchCounterPicks(role, enemyIds, excludeIds, onLoad) {
@@ -1283,26 +1349,12 @@ function _csvFetchCounterPicks(role, enemyIds, excludeIds, onLoad) {
   const x = (excludeIds || []).filter((v) => (v | 0) > 0).slice().sort((a, b) => a - b);
   if (!e.length) return null;
   const key = [role || "-", `e:${e.join(",")}`, `x:${x.join(",")}`].join("|");
-  const now = Date.now();
-  const cached = _CSV_COUNTER_CACHE[key];
-  if (cached && (now - cached.fetchedAt) < _CSV_COUNTER_TTL_MS) return cached.data;
-  if (_CSV_COUNTER_INFLIGHT[key]) return cached ? cached.data : null;
-  _CSV_COUNTER_INFLIGHT[key] = true;
   let url = "/api/champ-select/counter-picks?top=5"
           + `&enemies=${encodeURIComponent(e.join(","))}`;
   if (role && role !== "-") url += `&role=${encodeURIComponent(role)}`;
   if (x.length) url += `&exclude=${encodeURIComponent(x.join(","))}`;
-  fetch(url)
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _CSV_COUNTER_INFLIGHT[key] = false;
-      if (j && j.ok) {
-        _CSV_COUNTER_CACHE[key] = { data: j, fetchedAt: Date.now() };
-        if (typeof onLoad === "function") onLoad();
-      }
-    })
-    .catch(() => { _CSV_COUNTER_INFLIGHT[key] = false; });
-  return cached ? cached.data : null;
+  return _csvGuardedRecFetch(_CSV_COUNTER_CACHE, _CSV_COUNTER_INFLIGHT,
+    _CSV_COUNTER_FAIL, key, url, _CSV_COUNTER_TTL_MS, onLoad);
 }
 
 // Indirection so the render path can be driven by a stubbed fetch in the
@@ -1315,30 +1367,17 @@ let _csvCounterFetch = _csvFetchCounterPicks;
 // guard, synchronous cached-return). Drives /api/champ-select/team-damage-mix.
 const _CSV_TDMG_CACHE = {};   // {key: {data, fetchedAt}}
 const _CSV_TDMG_INFLIGHT = {};
+const _CSV_TDMG_FAIL = {};    // {key: {at, fails}} - S144-U-627
 const _CSV_TDMG_TTL_MS = 30_000;
 
 function _csvFetchTeamDamage(teamIds, onLoad) {
   const t = (teamIds || []).filter((x) => (x | 0) > 0).slice().sort((a, b) => a - b);
   if (!t.length) return null;
   const key = `t:${t.join(",")}`;
-  const now = Date.now();
-  const cached = _CSV_TDMG_CACHE[key];
-  if (cached && (now - cached.fetchedAt) < _CSV_TDMG_TTL_MS) return cached.data;
-  if (_CSV_TDMG_INFLIGHT[key]) return cached ? cached.data : null;
-  _CSV_TDMG_INFLIGHT[key] = true;
   const url = "/api/champ-select/team-damage-mix?team_ids="
             + encodeURIComponent(t.join(","));
-  fetch(url)
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _CSV_TDMG_INFLIGHT[key] = false;
-      if (j && j.ok) {
-        _CSV_TDMG_CACHE[key] = { data: j, fetchedAt: Date.now() };
-        if (typeof onLoad === "function") onLoad();
-      }
-    })
-    .catch(() => { _CSV_TDMG_INFLIGHT[key] = false; });
-  return cached ? cached.data : null;
+  return _csvGuardedRecFetch(_CSV_TDMG_CACHE, _CSV_TDMG_INFLIGHT,
+    _CSV_TDMG_FAIL, key, url, _CSV_TDMG_TTL_MS, onLoad);
 }
 
 // Same indirection pattern as _csvCounterFetch so the snapshot harness can
@@ -4441,6 +4480,7 @@ function _pbPlaceholdersFor(role) {
 // dedupe to keep the panel responsive.
 const _CSV_PB_CACHE = {};   // {`${role}|${queue}`: {data, fetchedAt}}
 const _CSV_PB_INFLIGHT = {};
+const _CSV_PB_FAIL = {};    // {key: {at, fails}} - S144-U-627
 const _CSV_PB_TTL_MS = 60_000;
 
 function _csvFetchPickBanRecs(role, queueId, opts, onLoad) {
@@ -4462,30 +4502,14 @@ function _csvFetchPickBanRecs(role, queueId, opts, onLoad) {
     `e:${exclude.join(",")}`,
     `n:${enemies.join(",")}`, `s:${mySumms.join(",")}`,
   ].join("|");
-  const now = Date.now();
-  const cached = _CSV_PB_CACHE[cacheKey];
-  if (cached && (now - cached.fetchedAt) < _CSV_PB_TTL_MS) {
-    return cached.data;
-  }
-  if (_CSV_PB_INFLIGHT[cacheKey]) return cached ? cached.data : null;
-  _CSV_PB_INFLIGHT[cacheKey] = true;
   let url = `/api/champ-select/pickban-recs?role=${encodeURIComponent(role)}`
           + (queueId ? `&queue=${queueId}` : "")
           + `&top=${top}`;
   if (exclude.length) url += `&exclude=${encodeURIComponent(exclude.join(","))}`;
   if (enemies.length) url += `&enemies=${encodeURIComponent(enemies.join(","))}`;
   if (mySumms.length) url += `&my_summoners=${encodeURIComponent(mySumms.join(","))}`;
-  fetch(url)
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((j) => {
-      _CSV_PB_INFLIGHT[cacheKey] = false;
-      if (j && j.ok) {
-        _CSV_PB_CACHE[cacheKey] = { data: j, fetchedAt: Date.now() };
-        if (typeof onLoad === "function") onLoad();
-      }
-    })
-    .catch(() => { _CSV_PB_INFLIGHT[cacheKey] = false; });
-  return cached ? cached.data : null;
+  return _csvGuardedRecFetch(_CSV_PB_CACHE, _CSV_PB_INFLIGHT, _CSV_PB_FAIL,
+    cacheKey, url, _CSV_PB_TTL_MS, onLoad);
 }
 
 // QA 2026-07-03 slice A (A4): the deprecated YOUR RECORD code path
