@@ -261,25 +261,40 @@
 }
 
 /* WP-B3 - partial-component progress: a count pip + a conic fractional ring when
-   an unowned planned item already has some recipe components owned. */
+   an unowned planned item already has some recipe components owned.
+   S144-U-603: the count was 9px in the icon's top-right corner, under --fs-xs
+   with no documented exception, in --text-faint on a 0.75 backing (under
+   4.5:1 over a white icon pixel). A counted cell (.bm-has-pip, active_match.js
+   _dsIcon) now lays out in two rows on the 44px icon: the state band on top
+   (y 0-24) and the progress row below (y 24-44) - the 14px ring at the left,
+   the --fs-xs count at the right in the ring's cyan on a 0.8 backing (7.01:1
+   over white). A 16px count in the corner would cover the right end of the
+   centred band word, and the ring at the icon's bottom centre sat on the
+   band's lower edge; a cell with no count keeps the centred band
+   (S144-U-602). The count also joins the icon's accessible name. */
+.bm-has-pip .bm-state {
+  top: 0;
+}
+
 .bm-pip {
   position: absolute;
   right: 0;
-  top: 0;
-  font-size: 9px;
+  top: 24px;
+  font-size: var(--fs-xs);
   font-weight: 700;
-  background: rgba(0, 0, 0, 0.75);
-  color: var(--text-faint, #9aa0b5);
-  padding: 0 3px;
+  line-height: 20px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #6cf;
+  padding: 0 2px;
   border-radius: 4px;
+  white-space: nowrap;
   pointer-events: none;
 }
 
 .bm-ring {
   position: absolute;
-  left: 50%;
-  bottom: 22px;
-  transform: translateX(-50%);
+  left: 3px;
+  top: 27px;
   width: 14px;
   height: 14px;
   border-radius: 50%;

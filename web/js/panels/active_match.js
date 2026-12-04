@@ -3576,9 +3576,15 @@ function _dsIcon(r, ownedSet, planState, opts) {
   // WP-B3: partial-component pip + fractional ring - when an unowned planned item
   // already has some of its recipe components owned (componentProgress reads the
   // DDragon `from`-graph). Build-module rows only (opts.bm).
+  // S144-U-603: a cell with a count lays out in two rows on the 44px icon -
+  // the state band on top, the ring (left) and the --fs-xs count (right)
+  // below (.bm-has-pip, build_module.css); the count joins the accessible name.
+  let pipWords = "";
   if (opts.bm && !owned && id) {
     const prog = componentProgress(id, ownedSet);
     if (prog.total && prog.owned > 0 && prog.owned < prog.total) {
+      wrap.classList.add("bm-has-pip");
+      pipWords = `${prog.owned} of ${prog.total} components owned`;
       const pip = document.createElement("div");
       pip.className = "bm-pip";
       pip.textContent = `${prog.owned}/${prog.total}`;
@@ -3615,6 +3621,7 @@ function _dsIcon(r, ownedSet, planState, opts) {
     if (owned) bits.push("owned");
     else if (opts.bm && opts.next) bits.push("next buy");
     else if (badge) bits.push(badge.name);
+    if (pipWords) bits.push(pipWords);
     installItemRadial(wrap, id, opts.onOverride, bits.join(", "), name);
   }
   return wrap;
