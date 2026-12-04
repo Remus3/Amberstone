@@ -83,7 +83,7 @@ be1bbe823b4331210c1299e170834098c869a1a2daff5704b48c305039d632a0  web/js/panels/
 
 3c4f8e22e51b2bbec5c376a078a957d0e28dadeba19d9fa91e6347655606155b  web/js/panels/patch_impact.js
 
-a14919e9a1e0e4c8fd05d371557e159ff214482abeb2298d3d943ad4daf135ff  web/js/panels/perf_curve.js
+59d585427edab45fd80df3e34fa42a941fc865f532a01a2f4a363e3f0b8177ab  web/js/panels/perf_curve.js
 
 83c9aa8e086986f1499a012ee07c1753781472ef3ab260b3c697bb1e226489cb  web/js/panels/personal_build.js
 

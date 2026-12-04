@@ -53,7 +53,8 @@ _BODY = {
     for key in _KEYS
 }
 
-# What the mount shows: "blank", "degraded" (its "unavailable" line),
+# What the mount shows: "blank", "loading" (S144-U-694, its answer is out),
+# "degraded" (its "unavailable" line),
 # "chart" (a painted curve), "empty" (a "Not enough ..." / "No curve" line)
 # or "other", plus the selected mode and pressed metric buttons.
 _PAINT = """() => {
@@ -63,6 +64,7 @@ _PAINT = """() => {
   const met = h.querySelector('.pf-metric-btn[aria-pressed="true"]');
   let paint = 'other';
   if (!h.firstChild) paint = 'blank';
+  else if (h.querySelector('.pf-loading')) paint = 'loading';
   else if (/unavailable/.test(h.textContent)) paint = 'degraded';
   else if (h.querySelector('.pf-chart')) paint = 'chart';
   else if (h.querySelector('.pf-empty')) paint = 'empty';
@@ -225,8 +227,9 @@ def test_a_failed_or_hung_first_answer_is_held_off(
     assert reads[0][0]["aram_gold"] == 1, reads
     assert reads[1][0]["aram_gold"] == 1, (
         f"{kind}: asked again inside the 15 s window: {reads}")
-    # A failed answer says so at once; a hung one is not yet failed.
-    want = "blank" if kind == "hang" else "degraded"
+    # A failed answer says so at once; a hung one is not yet failed, so its
+    # key paints the loading line (S144-U-694; before, a blank mount).
+    want = "loading" if kind == "hang" else "degraded"
     assert reads[1][1] == want, (kind, reads)
 
 

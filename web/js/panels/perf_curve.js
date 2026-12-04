@@ -40,6 +40,9 @@ const _CACHE = Object.create(null);     // key -> response JSON
 // degraded line. Now a request settles as failed after 15 s, the key is held
 // off 15 s, then the tab asks again on its own, at most 3 times in a row.
 const _GUARD = createGuardedFetch();
+// S144-U-694: a key whose last ask failed and has not answered since, so a
+// press inside its back-off paints "unavailable", not a loading line.
+const _FAILED = Object.create(null);
 const _TS = Object.create(null);
 const _TTL_MS = 5 * 60 * 1000;
 let _sig = '';
@@ -225,9 +228,11 @@ function _modeBar() {
 // S144-U-404: the chart under the mode tablist is the one tabpanel its tabs
 // control, labelled by the selected tab (the tabs share it: a mode swaps the
 // panel's content, it does not show another panel).
-function _panel(inner) {
+// S144-U-694: a panel whose answer is still out says so (aria-busy).
+function _panel(inner, busy) {
   return `<div id="${_PANE}-panel" role="tabpanel" ` +
-    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}">${inner}</div>`;
+    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}"` +
+    `${busy ? ' aria-busy="true"' : ''}>${inner}</div>`;
 }
 
 // Build a polyline points string for one series over the shared scales,
@@ -411,6 +416,25 @@ function _degraded() {
   }
 }
 
+// S144-U-694: a key with no answer yet paints the controls (its mode button
+// selected, its metric pressed) over a loading line while its request is
+// out. Before, it painted nothing, so a pressed mode or metric kept the
+// LEFT key's curve (and its caption) under the new selection for up to
+// 15 s, and a first open was a blank mount. The signature is the loading
+// line's own, so a repeat render skips the rebuild and the answer always
+// replaces it.
+function _loading() {
+  const mount = document.getElementById(_MOUNT);
+  if (!mount) return;
+  const sig = 'loading|' + _key();
+  if (sig === _sig) return;
+  _sig = sig;
+  const what = _metric === 'gold' ? 'gold' : 'CS';
+  _swap(mount, _modeBar() +
+    _panel(`<div class="pf-loading">Loading ${_esc(_mode.toUpperCase())} ` +
+      `${what} game-flow stats...</div>`, true));
+}
+
 /** Render the Game Flow tab. Idempotent - safe on every tab activation. */
 export function renderPerfCurve() {
   const mount = document.getElementById(_MOUNT);
@@ -423,9 +447,15 @@ export function renderPerfCurve() {
   // one it left under its own selected button.
   if (cached) _paint(cached);
   if (cached && _TS[key] && (now - _TS[key]) < _TTL_MS) return;
-  _GUARD.get(key, _url(),
+  // S144-U-694: the failed mark is restored when no ask starts (in flight,
+  // or held off after a failure); a started ask clears it, and its own
+  // failure sets it again.
+  const wasFailed = !!_FAILED[key];
+  _FAILED[key] = false;
+  const started = _GUARD.get(key, _url(),
     (data) => data.ok !== false,
     (data) => {
+      _FAILED[key] = false;
       _CACHE[key] = data; _TS[key] = Date.now();
       // A painter error degrades the tab, as the old fetch catch did.
       if (_key() === key) {
@@ -434,6 +464,7 @@ export function renderPerfCurve() {
     },
     _retry,
     () => {
+      _FAILED[key] = true;
       // Only the key on screen says it failed, and a key with an answer
       // keeps it: a 5 min old personal-corpus curve beats the
       // "unavailable" line.
@@ -441,6 +472,12 @@ export function renderPerfCurve() {
       if (_CACHE[key]) _paint(_CACHE[key]);
       else _degraded();
     });
+  if (!started) _FAILED[key] = wasFailed;
+  // S144-U-694: a key with no answer paints now, not when (if) one lands:
+  // "unavailable" while its failure is held off, else the loading line.
+  if (cached || _key() !== key) return;
+  if (_FAILED[key]) _degraded();
+  else _loading();
 }
 
 // The back-off's nudge: re-render only a tab that already holds content,
