@@ -23,17 +23,35 @@
 
 import { CHAMPS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
 import { releaseBody } from '../lib/helpers.js';
+import { _resolveChampId, champDisplayName } from '../lib/items_index.js';
 
 const _LS_INCLUDE_KEY = "rc-replay-events-include";
 
-// Resolve DDragon champion portrait URL. Mirrors the
-// alphanumeric-strip normalisation of web/js/lib/items_index.js
-// (a deleted panel carried the original) - load-bearing for punctuation in display
-// names (Kai'Sa -> KaiSa, Cho'Gath -> Chogath). CHAMPS.version is
-// async-hydrated from /data/champions_index.json; default 16.10.1.
+// S144-U-623: the route's actor_champion / victim_champion is the
+// participants.champion_name the rewind store holds, which is the Match-V5
+// championName: an id-like token ("MonkeyKing", "Kaisa", "FiddleSticks",
+// "Renata"), not the name a person reads. The chip resolves it through the
+// champion index (_resolveChampId: "FiddleSticks" -> "Fiddlesticks", the
+// DDragon file) and paints the index's display name ("Wukong", "Kai'Sa",
+// "Renata Glasc"). A token the index does not hold yet (it loads async)
+// keeps the alphanumeric-strip normalisation of web/js/lib/items_index.js
+// for the file and the raw token for the text, and the ribbon repaints
+// when the index lands (wireReplayEventsOnce).
+function _champFileId(champName) {
+  return _resolveChampId(champName)
+    || String(champName || "").replace(/[^a-zA-Z0-9]/g, "");
+}
+
+function _champText(champName) {
+  const cid = _resolveChampId(champName);
+  return cid ? champDisplayName(cid) : String(champName || "");
+}
+
+// Resolve DDragon champion portrait URL. CHAMPS.version is
+// async-hydrated from /data/champions_index.json.
 function _portraitUrl(champName) {
   const ver = (CHAMPS && CHAMPS.version) || DDRAGON_FALLBACK_VERSION;
-  const clean = String(champName || "").replace(/[^a-zA-Z0-9]/g, "");
+  const clean = _champFileId(champName);
   if (!clean) return "";
   return `/data/ddragon/${ver}/img/champion/${clean}.png`;
 }
@@ -61,6 +79,8 @@ const _RE = {
   // that match is the ribbon's and it has frames to seek.
   scrubMatchId: null,
   scrubFrames:  0,
+  // S144-U-623: the rows markup last written to the list ("" when empty).
+  rowsHtml: "",
 };
 
 const FLAG_LABEL = "you flagged";
@@ -174,7 +194,7 @@ function _chipHtml(pid, champ, name, prefix) {
     const img = src
       ? `<img class="replay-events-portrait" src="${_escHtml(src)}" alt="" onerror="this.style.display='none'">`
       : "";
-    const html = `${img}<span class="replay-events-chip-text">${_escHtml(safePrefix + champ)}</span>`;
+    const html = `${img}<span class="replay-events-chip-text">${_escHtml(safePrefix + _champText(champ))}</span>`;
     const title = name ? `${name} (P${pid})` : `P${pid}`;
     return { html, title };
   }
@@ -272,13 +292,17 @@ function _renderEvents() {
     if (section) section.style.minHeight = "";
   }
   if (!events.length && !flags.length) {
+    _RE.rowsHtml = "";
     list.innerHTML = "";
     empty.hidden = false;
   } else {
     empty.hidden = true;
     // Rebuilt only on a fetch resolve (never on a timer), matching the
     // pre-RM-638 render; the delegated seek listeners survive the rebuild.
-    list.innerHTML = _rowsHtml(events, flags);
+    // S144-U-623: and on a champion-index landing that changes a chip
+    // (_repaintForChampIndex), which compares against this string.
+    _RE.rowsHtml = _rowsHtml(events, flags);
+    list.innerHTML = _RE.rowsHtml;
   }
   // S144-U-188: on both branches, so an emptied ribbon drops the hint too.
   _applySeekable();
@@ -504,10 +528,30 @@ function _seekFromRow(target) {
  * (delegated, so it survives every _renderEvents innerHTML rebuild).
  * Idempotent - safe to call from _replayViewWireOnce on every activation.
  */
+// S144-U-623: the chips' file ids and display names read the champion index,
+// which loads async, so a ribbon listed before it landed showed the raw
+// Match-V5 token ("MonkeyKing") until the next pick. On either index event
+// the rows are rebuilt only when their markup changes, and a keyboard user's
+// focused row (the rows are fresh nodes) is focused again at the same index.
+function _repaintForChampIndex() {
+  const list = document.getElementById("replay-events-list");
+  if (!list || !_RE.rowsHtml) return;
+  if (_rowsHtml(_RE.events || [], _RE.flags || []) === _RE.rowsHtml) return;
+  const rows = Array.from(list.querySelectorAll(".replay-events-row"));
+  const at = rows.indexOf(document.activeElement);
+  _renderEvents();
+  if (at >= 0) {
+    const again = list.querySelectorAll(".replay-events-row")[at];
+    if (again) again.focus();
+  }
+}
+
 export function wireReplayEventsOnce() {
   if (_wired) return;
   _wired = true;
   _RE.include = _loadInclude();
+  document.addEventListener("rc:champs-ready", _repaintForChampIndex);
+  document.addEventListener("rc:champ-aliases-ready", _repaintForChampIndex);
   const list = document.getElementById("replay-events-list");
   if (list) {
     list.addEventListener("click", (e) => _seekFromRow(e.target));
