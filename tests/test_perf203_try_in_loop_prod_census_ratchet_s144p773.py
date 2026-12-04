@@ -126,7 +126,6 @@ _CENSUS = {
     "tools/gated_rm881_duo_lobby.py": 1,
     "tools/ignored_prune_manifest.py": 1,
     "tools/keybind_listener.py": 1,
-    "tools/liveclient_relay.py": 1,
     "tools/moon_sync_poller.py": 1,
     "tools/phase_watcher.py": 2,
     "tools/run_packaged_smoke.py": 1,
@@ -202,8 +201,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 112
-    assert len(_CENSUS) == 93
+    assert sum(_CENSUS.values()) == 111
+    assert len(_CENSUS) == 92
 
 
 def test_every_site_is_a_per_iteration_try():
@@ -225,9 +224,9 @@ def test_every_site_is_a_per_iteration_try():
         handlers[len(tr.handlers)] += 1
         with_else += bool(tr.orelse)
         checked += 1
-    assert checked == 112
-    assert dict(loops) == {"For": 105, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
-    assert dict(handlers) == {1: 104, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 111
+    assert dict(loops) == {"For": 104, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
+    assert dict(handlers) == {1: 103, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
     assert with_else == 1, f"the try-with-else count moved: {with_else}"
 
 

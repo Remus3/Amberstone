@@ -71,7 +71,6 @@ _CENSUS = {
     "scripts/rewind_scraper.py": 2,
     "tft/tft_coach_engine.py": 3,
     "tools/lcu_agent.py": 10,
-    "tools/liveclient_relay.py": 3,
     "tools/match_monitor.py": 3,
     "tools/screen_agent.py": 9,
 }
@@ -156,8 +155,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 90
-    assert len(_CENSUS) == 29
+    assert sum(_CENSUS.values()) == 87
+    assert len(_CENSUS) == 28
 
 
 def test_every_site_is_a_union_in_an_annotation_and_split_holds():
@@ -174,13 +173,13 @@ def test_every_site_is_a_union_in_an_annotation_and_split_holds():
         if rel not in trees:
             trees[rel] = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
         split[_context_of(trees[rel], row, col)] += 1
-    assert dict(split) == {"func": 77, "assign": 11}, split
+    assert dict(split) == {"func": 75, "assign": 10}, split
 
     with_future = sorted(
         rel for rel, tree in trees.items()
         if any(isinstance(s, ast.ImportFrom) and s.module == "__future__" for s in tree.body))
     assert with_future == [], f"a census file carries a __future__ import, so ruff would not flag it: {with_future}"
-    assert len(trees) == 29
+    assert len(trees) == 28
 
 
 def test_probe_is_live():

@@ -107,7 +107,7 @@ _CENSUS = {
     "tools/hotkey_listener.py": 5,
     "tools/keybind_listener.py": 1,
     "tools/lcu_agent.py": 9,
-    "tools/liveclient_relay.py": 3,
+    "tools/liveclient_relay.py": 2,
     "tools/match_monitor.py": 2,
     "tools/phase_watcher.py": 2,
     "tools/rc_facts.py": 2,

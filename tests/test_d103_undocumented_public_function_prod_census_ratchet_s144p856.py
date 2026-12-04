@@ -399,7 +399,6 @@ _CENSUS = {
     "tools/live_benchmark_band_report.py": 1,
     "tools/live_flip_watcher.py": 1,
     "tools/live_write_tracer.py": 5,
-    "tools/liveclient_relay.py": 3,
     "tools/liveclient_shape_audit.py": 3,
     "tools/logger_leak_census.py": 1,
     "tools/macro_response_shadow_report.py": 1,
@@ -476,14 +475,14 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 8,
 }
 
-_TOTAL = 1173
-_FILES = 418
+_TOTAL = 1170
+_FILES = 417
 _TOP_DIRS = {
-    "tools": 677, "ops": 178, "scripts": 87, "core": 64, "docs": 53, "tft": 52, "agents": 21, "<root>": 12, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
+    "tools": 674, "ops": 178, "scripts": 87, "core": 64, "docs": 53, "tft": 52, "agents": 21, "<root>": 12, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
 }
 _SPLITS = {
-    "name_token": 1173, "module_level": 1171, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
-    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1024,
+    "name_token": 1170, "module_level": 1168, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
+    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1021,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.
