@@ -1,4 +1,4 @@
-"""S144-Q-360: a function body keeps the substitution a statement break
+r"""S144-Q-360: a function body keeps the substitution a statement break
 splits, so `g(){ $C; }; C='git -C <rc> commit -n'; h(){ r=$(true; g);
 }; h` counts at RC.
 
@@ -11,7 +11,7 @@ substitution, walked as nothing (a MISS, fail open). Inside a split
 body's own walk (_IN_SPLIT) the second piece was not kept at all
 (_inside_split skips it), so `x=$(h(){ r=$(true; g); }; h)` missed too.
 The filing named only that second cause; the first is the one the filed
-shape takes (measured: `_func_body_text` gave 'r=$(true\\n$C').
+shape takes (measured: `_func_body_text` gave 'r=$(true\n$C').
 
 Measured with Git Bash 5.2.37 (a `touch RAN` twin of each shape, the full
 Git Bash path, run from <tmp>/caller): bash runs the held command in rc
