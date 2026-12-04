@@ -1,23 +1,24 @@
 """Lane 8 (true-audit) session 134 cycle 4 - ops/rc_state_validator.py.
 
 Characterization + regression tests for the low-rate StateValidator that
-rc_self_monitor.py:327-334 runs when the self-monitor profile enables
-screen validation (rc_supervisor.py:1508-1513 is its only constructor).
+SelfMonitor._tick (ops/rc_self_monitor.py) runs when the self-monitor profile enables
+screen validation (the screen_validation_enabled branch in ops/rc_supervisor.py
+is its only constructor).
 
 Ground truth cited before writing:
   - the TFT facade seeds data/tft_live_data.json with hp=0 and
-    stage_round="" at every reset (coaches/tft_coach.py:259-266), and the
+    stage_round="" at every reset (coaches/tft_coach.py Coach._default_payloads), and the
     live producer clamps an out-of-range hp to 0 (tft/tft_live_analysis.py
-    _coerce_hp, :311-328). Measured live 2026-10-25 during a TFT game: the
+    _coerce_hp). Measured live 2026-10-25 during a TFT game: the
     file held exactly that seed, 13 minutes old, with health.json
     has_game=True and tft_mode=True.
   - the engine's TFT coach artifact carries a "stage_round" string AND INT
-    stage / round (tft/tft_coach_engine.py :820-825); a TftPayload-shaped
-    writer (core/coaching_payload.py :187-188) carries only the ints. Check 4
+    stage / round (tft/tft_coach_engine.py _write_fields); a TftPayload-shaped
+    writer (core/coaching_payload.py TftPayload) carries only the ints. Check 4
     compared the strings EXACTLY although its own comment says the two "may
     be legitimately 1 round apart", so every round transition was a WARN.
   - SelfMonitor swallows any exception from maybe_run()
-    (rc_self_monitor.py:329-334), and StateValidator.maybe_run() advances
+    (SelfMonitor._tick), and StateValidator.maybe_run() advances
     _last_run before it calls run_once(), so a raise inside run_once()
     silently skips every check for that cadence window.
 """

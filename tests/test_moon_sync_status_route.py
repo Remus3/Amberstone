@@ -7,14 +7,14 @@ never creates the state directory, and never puts a note name or a filesystem
 path on the wire - only CODES and counts (plan section 6 row 8).
 
 Ground truth this module was written against (each grepped before use):
-  dashboard/_dispatch.py:50   `_GET_CACHE` (the registry cache this resets)
-  dashboard/_dispatch.py:54   `_gather_get()` (the registry under test)
-  dashboard/_matchers.py:20   `equals()` - the matcher factory the route uses
-  dashboard/_errors.py:31     `send_error(h, exc, status=500, public_msg=None)`
-  tests/test_loop_status_route.py:24-32   the FakeHandler `_send` capture idiom
-  tests/test_dashboard_error_scrub_rm134.py:33-34  the LEAKY / FORBIDDEN idiom
-  tools/moon_sync_poller.py:122  `state_dir()` - the resolution this mirrors
-  tools/moon_sync_poller.py:268  `write_status()` - the status.md header shape
+  dashboard/_dispatch.py   `_GET_CACHE` (the registry cache this resets)
+  dashboard/_dispatch.py   `_gather_get()` (the registry under test)
+  dashboard/_matchers.py   `equals()` - the matcher factory the route uses
+  dashboard/_errors.py     `send_error(h, exc, status=500, *, public_msg=None)`
+  tests/test_loop_status_route.py   the FakeHandler `_send` capture idiom
+  tests/test_dashboard_error_scrub_rm134.py   the LEAKY / FORBIDDEN idiom
+  tools/moon_sync_poller.py   `_state_dir_path()` - the resolution this mirrors
+  tools/moon_sync_poller.py   `write_status()` - the status.md header shape
 
 THE RULE IS BOUND TWICE OVER, AT TWO DIFFERENT ALTITUDES, and both bindings
 are load-bearing. `test_route_and_poller_agree_on_the_verdict` binds the RULE
@@ -128,7 +128,7 @@ def test_route_is_registered_on_8888(monkeypatch):
 
     # Building the WHOLE registry imports routes_state -> _liveclient ->
     # core.vision_token, which raises at import time unless a token is
-    # resolvable (core/vision_token.py:86). CI supplies one workflow-wide
+    # resolvable (core/vision_token.py, module-level `VISION_TOKEN`). CI supplies one workflow-wide
     # (tests/test_ci_vision_token_env.py) but a bare checkout has no gitignored
     # config/vision_token.txt, so this test supplies its own rather than
     # depending on machine-local state it does not test.
