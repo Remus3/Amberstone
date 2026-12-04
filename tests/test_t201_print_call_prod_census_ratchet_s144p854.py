@@ -201,7 +201,7 @@ _CENSUS = {
     "tools/compare_101qq_vs_ddragon.py": 4,
     "tools/cost_health_watchdog.py": 1,
     "tools/credential_history_scan.py": 18,
-    "tools/daemon_slayer_build_orders_generate.py": 10,
+    "tools/daemon_slayer_build_orders_generate.py": 8,
     "tools/daemon_slayer_cdragon_ratio_extract.py": 9,
     "tools/daemon_slayer_cdragon_spell_extract.py": 7,
     "tools/daemon_slayer_pickban_targets_generate.py": 9,
