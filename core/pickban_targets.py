@@ -40,14 +40,17 @@ ROW VALIDITY (read side; the committed tables all pass it unchanged)
     that is not the looked-up champion itself, and whose ``net_swing`` / ``rel``,
     WHEN PRESENT, are finite non-bool reals. A repeated champion keeps its first
     (strongest) row. Junk rows are skipped, never returned, and the cap applies
-    after the filter. Returned rows are COPIES: mutating them never reaches the
-    cache.
+    after the filter. Returned rows are DEEP copies: mutating them, or any
+    list / dict nested in them, never reaches the cache; a row nested too
+    deep to copy is junk.
 
 PATCH
-    ``patch`` names a directory under ``data/daemon_slayer``, so it must look
-    like a version (``16.22.1`` or ``16.22``); anything else - a separator,
-    ``..``, a non-str - reads as no table. ``current.txt`` is read BOM-tolerant
-    (first line only); when it is missing or not a version, the NEWEST patch
+    ``patch`` names a directory under ``data/daemon_slayer``, so it must be a
+    patch name in its one spelling (``16.22.1`` or ``16.22``: ASCII digits, no
+    leading zero - ``core.ds_patch_resolver.is_patch_name``); anything else -
+    a separator, ``..``, Arabic-Indic / fullwidth digits, ``016.22.1``, a
+    non-str - reads as no table. ``current.txt`` is read BOM-tolerant (first
+    line only); when it is missing or not a patch name, the NEWEST patch
     directory (numeric order) holding a table is used, then the newest patch
     directory of any kind (``core.ds_patch_resolver.fallback_patch``).
 
@@ -55,10 +58,17 @@ FAIL-SOFT
     A missing / unreadable / malformed DB yields ``{}`` and every lookup
     yields ``[]``; so does a wrong-typed argument (champion, mode, top_n,
     patch). The coach surface degrades to "no suggestion", never an
-    exception. Only a read (``OSError``) or parse (``ValueError`` /
-    ``RecursionError``) failure is absorbed - anything else is a bug and
-    raises. A malformed table logs one WARNING per file version (cached);
-    a transient read error logs at DEBUG and is not cached (RM-443).
+    exception. Only a read (``OSError``) or decode / parse (``ValueError``,
+    which includes ``UnicodeDecodeError``, / ``RecursionError``) failure is
+    absorbed - anything else is a bug and raises. A malformed table (bad JSON,
+    bytes that are not UTF-8, a non-object root) logs one WARNING per file
+    version (cached); a transient read error logs at DEBUG and is not cached
+    (RM-443). The table is read BOM-tolerant, like current.txt.
+
+CACHE
+    One entry per patch (table FILE): ``mode`` does not choose the file in
+    v1, so it is not part of the key - a caller cycling mode strings never
+    parses or pins the same table twice.
 """
 from __future__ import annotations
 
@@ -66,12 +76,11 @@ import copy
 import json
 import logging
 import math
-import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Optional
 
-from core.ds_patch_resolver import fallback_patch, newest_patch
+from core.ds_patch_resolver import fallback_patch, is_patch_name, newest_patch
 
 log = logging.getLogger(__name__)
 
@@ -82,17 +91,21 @@ _CURRENT_TXT = _DS_DIR / "current.txt"
 
 _DB_NAME = "pickban_targets.json"
 
-# A patch is a directory name: two or three dot-separated small integers.
-_PATCH_RE = re.compile(r"\d{1,3}\.\d{1,3}(?:\.\d{1,3})?")
-
-# Cache keyed by (mode, patch) -> ((st_mtime_ns, st_size), payload). A rewrite
+# Cache keyed by patch -> ((st_mtime_ns, st_size), payload). A rewrite
 # changes the size or the ns mtime, so a coarse-clock same-second rewrite is
-# still seen; a stale entry is replaced when the file identity differs.
-_CACHE: dict[tuple[str, str], tuple[tuple[int, int], dict]] = {}
+# still seen; a stale entry is replaced when the file identity differs. The
+# key is the patch alone: in v1 ``mode`` does not choose the file, so keying
+# on it parsed and pinned one copy of the same table per mode string
+# (S144-T-2175).
+_CACHE: dict[str, tuple[tuple[int, int], dict]] = {}
 
 
 def _valid_patch(patch: object) -> bool:
-    return isinstance(patch, str) and _PATCH_RE.fullmatch(patch) is not None
+    # The shared resolver's rule (S144-T-2172): ASCII digits, no leading
+    # zero. The old local ``\d{1,3}`` admitted Arabic-Indic / fullwidth
+    # digits and ``016.23.1``, so such a current.txt line was taken as the
+    # active patch and every lookup came back empty.
+    return is_patch_name(patch)
 
 
 def _newest_table_patch() -> Optional[str]:
@@ -129,7 +142,7 @@ def _load(mode: object, patch: object) -> dict:
         patch = _resolve_patch()
     if not _valid_patch(patch):
         return {}
-    key = (mode, patch)
+    key = patch
     path = _db_path(patch)
 
     try:
@@ -144,7 +157,9 @@ def _load(mode: object, patch: object) -> dict:
         return cached[1]
 
     try:
-        text = path.read_text(encoding="utf-8")
+        # utf-8-sig: a BOM-prefixed table reads like one without
+        # (S144-T-2176).
+        text = path.read_text(encoding="utf-8-sig")
     except OSError as exc:
         # RM-443: a transient read error is NOT cached (the file will not
         # change again, so an entry under this identity would pin the empty
@@ -152,12 +167,20 @@ def _load(mode: object, patch: object) -> dict:
         log.debug("pickban targets %s unreadable: %s", patch,
                   type(exc).__name__)
         return {}
-    try:
-        payload = json.loads(text)
-    except (ValueError, RecursionError) as exc:
+    except ValueError as exc:
+        # Bytes that are not UTF-8 (UnicodeDecodeError) are malformed
+        # content, not a transient read error: they used to escape every
+        # lookup (S144-T-2177).
+        text = None
         log.warning("pickban targets %s malformed (%s); serving none",
                     patch, type(exc).__name__)
-        payload = {}
+    payload: object = {}
+    if text is not None:
+        try:
+            payload = json.loads(text)
+        except (ValueError, RecursionError) as exc:
+            log.warning("pickban targets %s malformed (%s); serving none",
+                        patch, type(exc).__name__)
     if not isinstance(payload, dict):
         log.warning("pickban targets %s root is %s, not an object; serving "
                     "none", patch, type(payload).__name__)
@@ -210,7 +233,10 @@ def _finite_or_absent(row: dict, field: str) -> bool:
 
 
 def _valid_rows(rows: object, champion: str, exclude: frozenset = frozenset()):
-    """Yield COPIES of the valid, de-duplicated rows, in stored order."""
+    """Yield DEEP copies of the valid, de-duplicated rows, in stored order."""
+    # S144-T-2174: a shallow ``dict(row)`` shared every nested list / dict
+    # with the cache, so a caller's mutation reached the next lookup. A row
+    # nested too deep to copy is skipped like any other junk row.
     if not isinstance(rows, list):
         return
     seen: set[str] = set()
@@ -225,10 +251,14 @@ def _valid_rows(rows: object, champion: str, exclude: frozenset = frozenset()):
             continue
         if name in seen:
             continue
+        try:
+            out = copy.deepcopy(row)
+        except RecursionError:
+            continue
         seen.add(name)
         if name in exclude:
             continue
-        yield dict(row)
+        yield out
 
 
 def _rows(champion: object, field: str, mode: object, top_n: object,

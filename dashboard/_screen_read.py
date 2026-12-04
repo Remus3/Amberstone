@@ -105,7 +105,11 @@ class ScreenReadVision(GameVisionReader):
         self._has_key = isinstance(api_key, str) and bool(api_key.strip())
 
     def read(self, state_summary: str | None = None) -> dict | None:
-        """Refuse before any frame fetch or Sonnet call when there is no key."""
+        """Refuse before any frame fetch or Sonnet call when there is no key.
+
+        Raises:
+            _NoApiKeyError: no usable Anthropic key was given.
+        """
         if not self._has_key:
             raise _NoApiKeyError
         return super().read(state_summary)
