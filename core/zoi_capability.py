@@ -21,7 +21,8 @@ WHY archetype-relative scaling:
 DESIGN:
   - 100% PURE + stateless: no I/O beyond the archetype lookup (which is cached
     per-process in core.archetype_picks). NEVER raises - any bad input
-    (unknown / None / non-string champ, NaN/inf/bool level or time) fails soft
+    (unknown / None / non-string champ, NaN/inf/bool level or time, an int
+    past float range) fails soft
     to the NEUTRAL 1.0 (or a clamped in-band value), never an exception.
   - Output band: [CAP_MIN, CAP_MAX] = [0.6, 1.6]. Documented + test-enforced.
   - Unknown champ / None / garbage -> exactly 1.0 (neutral).
@@ -39,6 +40,7 @@ ASCII only (repo hard rule). No em-dashes.
 from __future__ import annotations
 
 import math
+import numbers
 
 from core.archetype_picks import (
     _load_champion_tags,
@@ -76,11 +78,15 @@ _ARCHETYPE_CURVE: dict[str, tuple[float, float, float]] = {
 
 def _num(v):
     """Coerce to a finite float, or None if not a real number (bools rejected)."""
-    if isinstance(v, bool):
+    # Any numbers.Real coerces (builtin int / float, numpy scalars, Fraction).
+    # An int past float range (10**400) is a bad number like inf: float()
+    # raises OverflowError on it, which would break the NEVER-raises contract.
+    if isinstance(v, bool) or not isinstance(v, numbers.Real):
         return None
-    if not isinstance(v, (int, float)):
+    try:
+        f = float(v)
+    except (ArithmeticError, TypeError, ValueError):  # past float range
         return None
-    f = float(v)
     if not math.isfinite(f):  # NaN / inf
         return None
     return f
@@ -129,11 +135,16 @@ def _is_known_champion(champion: str) -> bool:
 def archetype_of(champion) -> str | None:
     """Resolve a champion's primary archetype, or None when it cannot be known.
 
-    Fail-soft: only a non-empty string that names a REAL champion is resolved.
-    A None / empty / non-string / unknown name -> None -> neutral weight
-    upstream (spec: unknown champ -> 1.0)."""
+    Fail-soft: only a non-empty string that names a REAL champion is resolved;
+    surrounding whitespace is stripped before the lookup. A None / empty /
+    non-string / unknown name -> None -> neutral weight upstream (spec: unknown
+    champ -> 1.0). A primary with no curve row (the dispatcher-only "onhit"
+    that core.archetype_picks returns for the on-hit-AP roster, Gwen / Kayle /
+    Kog'Maw) falls back to the secondary, which carries the role-based
+    archetype; None only when neither slot has a curve."""
     if not isinstance(champion, str) or not champion.strip():
         return None
+    champion = champion.strip()
     if not _is_known_champion(champion):
         return None
     try:
@@ -142,9 +153,10 @@ def archetype_of(champion) -> str | None:
         return None
     if not isinstance(info, dict):
         return None
-    primary = info.get("primary")
-    if primary in _ARCHETYPE_CURVE:
-        return primary
+    for slot in ("primary", "secondary"):
+        arch = info.get(slot)
+        if isinstance(arch, str) and arch in _ARCHETYPE_CURVE:
+            return arch
     return None
 
 
