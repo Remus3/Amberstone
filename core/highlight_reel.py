@@ -46,6 +46,8 @@ clips_review); it never calls OBS.
 """
 from __future__ import annotations
 
+import hashlib
+import itertools
 import json
 import logging
 import math
@@ -84,6 +86,15 @@ CUT_TIMEOUT_S = 300
 PROBE_TIMEOUT_S = 30
 
 _SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")
+# Windows device names: a folder called NUL / CON / COM1 is not a folder.
+_WIN_DEVICE = re.compile(r"(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])$")
+
+# Our own cap on the ffmpeg stderr tail carried into the failure log line.
+_STDERR_CAP = 300
+
+# Per-call scratch suffix: pid alone let two builds in one process share (and
+# delete) one scratch dir; pid plus a process-wide counter never repeats.
+_TMP_SEQ = itertools.count(1)
 
 
 # -- pure ------------------------------------------------------------------------
@@ -119,15 +130,16 @@ def _num(v: Any) -> Optional[float]:
         return None
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # an int past float range
         return None
     return f if math.isfinite(f) else None
 
 
 def _anchors(sidecar: dict) -> list:
-    al = sidecar.get("alignment") if isinstance(sidecar.get("alignment"), dict) else {}
+    al = sidecar.get("alignment") if isinstance(sidecar, dict) else None
+    anchors = al.get("anchors") if isinstance(al, dict) else None
     out = []
-    for a in al.get("anchors") or []:
+    for a in anchors if isinstance(anchors, list) else []:
         if isinstance(a, dict):
             g, o = _num(a.get("game_time")), _num(a.get("offset_s"))
             if g is not None and o is not None:
@@ -140,13 +152,16 @@ def offset_for(sidecar: dict, game_time: float) -> float:
     """Offset (video - game seconds) in force at ``game_time``.
 
     Mirrors core/vod_alignment.py: the last anchor at or before game_time, the
-    first anchor for an earlier time; game_time_offset_s with no anchors."""
+    first anchor for an earlier time; game_time_offset_s with no anchors.
+    A non-dict sidecar reads as empty and a non-numeric game_time as 0."""
     anchors = _anchors(sidecar)
     if not anchors:
-        return _num(sidecar.get("game_time_offset_s")) or 0.0
+        flat = sidecar.get("game_time_offset_s") if isinstance(sidecar, dict) else None
+        return _num(flat) or 0.0
+    gt = _num(game_time) or 0.0
     chosen = anchors[0]
     for a in anchors:
-        if a[0] <= game_time + 1e-9:
+        if a[0] <= gt + 1e-9:
             chosen = a
         else:
             break
@@ -181,7 +196,8 @@ def annotations_for(pgr_report: Any, game_start_s: float, game_end_s: float) -> 
     if not isinstance(pgr_report, dict):
         return ()
     hits = []
-    for ln in pgr_report.get("lines") or []:
+    lines = pgr_report.get("lines")
+    for ln in lines if isinstance(lines, list) else []:
         if not isinstance(ln, dict):
             continue
         t = _num(ln.get("t_ms"))
@@ -227,9 +243,12 @@ def build_windows(sidecar: dict, settings: Optional[ReelSettings] = None,
         g1 = t + s.death_after_s + s.pad_after_s
         off = offset_for(sidecar, t)
         v0, v1 = g0 + off, g1 + off
-        if v1 <= 0:
+        start = max(0.0, v0)
+        # Ends at or before the recording start, inverted by a negative
+        # setting, or not finite: nothing an ffmpeg -ss / -t can cut.
+        if not (math.isfinite(v0) and math.isfinite(v1)) or v1 <= start:
             continue
-        raw.append(Window(max(0.0, v0), v1, g0, g1, (dict(b),),
+        raw.append(Window(start, v1, g0, g1, (dict(b),),
                           annotations_for(pgr_report, g0, g1)))
     return merge_windows(raw)
 
@@ -280,8 +299,8 @@ def locate_ffmpeg(config_path: Any = None,
         doc = json.loads(cfg.read_text(encoding="utf-8"))
         rec = ((doc.get("obs") or {}).get("record") or {})
         cand = rec.get("ffmpeg_path") if isinstance(rec, dict) else None
-        if _is_file(cand):
-            return str(cand)
+        if isinstance(cand, str) and _is_file(cand):
+            return cand
     except (OSError, ValueError, AttributeError):
         pass
     return which("ffmpeg") or None
@@ -331,6 +350,51 @@ def _probe_duration(runner: Callable, ffprobe: Optional[str], path: Path) -> Opt
     return d if d is not None and d > 0 else None
 
 
+def _stderr_tail(res: subprocess.CompletedProcess) -> str:
+    """Return the end of a run's stderr as one capped printable-ASCII line (log only)."""
+    err = getattr(res, "stderr", None)
+    if isinstance(err, (bytes, bytearray)):
+        err = bytes(err).decode("ascii", "replace")
+    if not isinstance(err, str):
+        return ""
+    text = "".join(c if " " <= c <= "~" else " " for c in err)
+    return " ".join(text.split())[-_STDERR_CAP:]
+
+
+def _failed(what: str, res: subprocess.CompletedProcess, mid: str) -> str:
+    """Log a failed ffmpeg step with its stderr tail; return the short detail line."""
+    detail = f"{what} failed rc={res.returncode}"
+    tail = _stderr_tail(res)
+    if tail:
+        _log.warning("death reel %s: %s, ffmpeg said: %s", mid, detail, tail)
+    return detail
+
+
+def _reel_dir_name(match_id: object, stem: str) -> str:
+    """Return the per-match folder name: [A-Za-z0-9_-], 1-64 chars, never a device name."""
+    name = _SAFE_ID.sub("", str(match_id or stem))[:64] or _SAFE_ID.sub("", stem)[:64]
+    if not name:  # nothing nameable left: a stable per-sidecar name, never ""
+        name = "reel-" + hashlib.sha256(stem.encode("utf-8", "surrogatepass")).hexdigest()[:12]
+    return "_" + name if _WIN_DEVICE.match(name) else name
+
+
+def _land(replace: Callable[[Path, Path], None], final: Path, out: Path) -> str:
+    """Move the finished cut onto the reel path; return the status "landed"."""
+    replace(final, out)
+    return "landed"
+
+
+def _record_reel(path: Path, block: dict) -> None:
+    """Record the reel in the sidecar as it is NOW (a cut takes minutes)."""
+    # A fresh read, not the copy build_reel read before the cut, so another
+    # writer's change survives. A sidecar deleted meanwhile is not recreated
+    # (the read raises OSError) and a non-object raises TypeError at the item
+    # assignment; build_reel catches both and removes the unrecorded reel.
+    doc = json.loads(path.read_text(encoding="utf-8-sig"))
+    doc["death_reel"] = block
+    _atomic_write_json(path, doc)
+
+
 def _cut_cmd(ffmpeg: str, src: str, w: Window, out: Path) -> list:
     return [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
             "-ss", f"{w.start_s:.3f}", "-i", src, "-t", f"{w.end_s - w.start_s:.3f}",
@@ -363,7 +427,7 @@ def build_reel(sidecar_path: Any, *, ffmpeg: Optional[str] = None,
         return ReelResult("ffmpeg_missing",
                           detail="ffmpeg not found (obs.record.ffmpeg_path or PATH)")
     try:
-        doc = json.loads(sp.read_text(encoding="utf-8"))
+        doc = json.loads(sp.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         return ReelResult("bad_sidecar", detail=str(exc))
     if not isinstance(doc, dict):
@@ -388,11 +452,13 @@ def build_reel(sidecar_path: Any, *, ffmpeg: Optional[str] = None,
     if ffprobe == "auto":  # explicit None = skip the duration probe
         ffprobe = locate_ffprobe(ff)
 
-    mid = _SAFE_ID.sub("", str(doc.get("match_id") or sp.stem))[:64] or _SAFE_ID.sub("", sp.stem)
+    mid = _reel_dir_name(doc.get("match_id"), sp.stem)
     out_dir = sp.parent / mid
     out = out_dir / REEL_NAME
-    tmp = out_dir / f".reel-tmp-{os.getpid()}"
+    tmp = out_dir / f".reel-tmp-{os.getpid()}-{next(_TMP_SEQ)}"
     made_dir = not out_dir.exists()
+    # status: error -> landed (our output sits at `out`, not yet recorded)
+    # -> ok; or read_back_failed. Anything but "error" at the except owns `out`.
     status, detail = "error", ""
     try:
         tmp.mkdir(parents=True, exist_ok=True)
@@ -402,7 +468,7 @@ def build_reel(sidecar_path: Any, *, ffmpeg: Optional[str] = None,
             seg = tmp / f"seg{i:03d}.mp4"
             res = _run(runner, _cut_cmd(ff, str(src), w, seg), CUT_TIMEOUT_S)
             if res.returncode != 0 or not seg.is_file():
-                detail = f"cut {i} failed rc={res.returncode}"
+                detail = _failed(f"cut {i}", res, mid)
                 raise RuntimeError(detail)
             segs.append(seg)
             report(int(80 * (i + 1) / (n + 1)))
@@ -418,40 +484,43 @@ def build_reel(sidecar_path: Any, *, ffmpeg: Optional[str] = None,
             final = tmp / "concat.mp4"
             res = _run(runner, _concat_cmd(ff, listfile, final), CUT_TIMEOUT_S)
             if res.returncode != 0 or not final.is_file():
-                detail = f"concat failed rc={res.returncode}"
+                detail = _failed("concat", res, mid)
                 raise RuntimeError(detail)
         report(85)
         # RM-258/RM-261: renames an EXISTING ffmpeg output (not freshly written
         # content), so only the shared bounded WinError-5 retry applies.
         from core.polled_json import _replace_with_retry
-        _replace_with_retry(final, out)
+        status = _land(_replace_with_retry, final, out)
         # Read back what landed on disk (what RM-640 retention will stat).
         size = out.stat().st_size
         if size <= 0:
             status, detail = "read_back_failed", "empty output"
             raise RuntimeError(detail)
+        report(90)  # landed and read back; the ffprobe call can take up to 30 s
         duration = _probe_duration(runner, ffprobe, out)
-        doc["death_reel"] = {
+        _record_reel(sp, {
             "schema": REEL_SCHEMA, "status": "ok", "path": str(out),
             "size_bytes": size, "duration_s": duration, "read_back_ok": True,
             "segments": n, "source": str(src), "created_at": time.time(),
             "windows": [w.to_dict() for w in windows],
-        }
-        _atomic_write_json(sp, doc)
+        })
         status = "ok"
         report(100)
         return ReelResult("ok", str(out), size, duration, windows)
-    except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError, RuntimeError) as exc:
         detail = detail or str(exc)
         _log.warning("death reel %s failed: %s", mid, detail)
-        if status == "read_back_failed":
+        if status != "error":
+            # Our own just-made output (empty, or never recorded in the
+            # sidecar, so RM-640 retention would never see or delete it);
+            # never the source recording.
             try:
-                out.unlink()  # our own just-made empty output, never a recording
+                out.unlink()
             except OSError:
                 pass
         report(-1)
-        return ReelResult(status if status != "ok" else "error", windows=windows,
-                          detail=detail)
+        return ReelResult(status if status == "read_back_failed" else "error",
+                          windows=windows, detail=detail)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         if made_dir and status != "ok":
@@ -473,7 +542,7 @@ def main(argv: Optional[list] = None) -> int:
         print(f"{res.status} {res.path or ''} {res.detail}".strip())
         return 0 if res.status in ("ok", "no_deaths") else 1
     try:
-        doc = json.loads(Path(paths[0]).read_text(encoding="utf-8"))
+        doc = json.loads(Path(paths[0]).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         print(f"bad sidecar: {exc}")
         return 1
