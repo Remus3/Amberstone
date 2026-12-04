@@ -1,10 +1,10 @@
 """S144-P-802 - ruff FBT003 (a boolean literal passed positionally in a call) is pinned as an exact production census.
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select FBT003`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 472
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 471
 findings in 57 files (re-pinned at the s180 repo landing) (the whole tree reports 1781, the rest is test code), and the rule had no ratchet. Ruff anchors a
-finding on the boolean ``Constant`` itself, and every one is a positional argument of a ``Call``: 294 ``False`` and 178
-``True``; 437 callees are a bare name and 35 an attribute. Two files carry most of it by one idiom each:
+finding on the boolean ``Constant`` itself, and every one is a positional argument of a ``Call``: 294 ``False`` and 177
+``True``; 436 callees are a bare name and 35 an attribute. Two files carry most of it by one idiom each:
 ``agents/daemon_slayer/server.py`` (203, every one a call of the ``_opt_bool`` request-flag reader with a positional
 default) and ``agents/daemon_slayer/cc_output.py`` (71, calls of ``add`` with a trailing boolean); 75 sit in 12 files
 under ``tools/``. The sites are counted, not rewritten: moving a default to a keyword across hundreds of call sites in
@@ -63,7 +63,7 @@ _CENSUS = {
     "core/screen_grab.py": 1,
     "core/tft_stage_gate.py": 4,
     "core/vision_profiles.py": 1,
-    "dashboard/_arm_confirm.py": 10,
+    "dashboard/_arm_confirm.py": 9,
     "dashboard/_json_flags.py": 1,
     "dashboard/_liveclient.py": 1,
     "dashboard/routes_archetype.py": 1,

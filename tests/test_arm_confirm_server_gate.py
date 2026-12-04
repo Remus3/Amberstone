@@ -240,9 +240,11 @@ def test_an_invented_token_is_refused(ctldir, irq):
 def test_an_expired_arm_is_refused(ctldir, irq, monkeypatch):
     _status, armed = _arm("interrupt")
     token = armed["arm_token"]
-    # Walk the clock past the arm window without sleeping.
-    monkeypatch.setattr(armgate, "_now",
-                        lambda: armed["expires_at"] + 0.001)
+    # Walk the clock past the arm window without sleeping. Expiry runs on the
+    # monotonic `_mono`, not the advertised wall-clock `expires_at`
+    # (S144-T-2284), so that is the clock to walk.
+    past = armgate._mono() + armed["window_s"] + 0.001
+    monkeypatch.setattr(armgate, "_mono", lambda: past)
     status, payload, _ = _post({"action": "interrupt", "fingerprint": "fp1",
                                 "arm_token": token, "idempotency_key": KEY_A})
     assert status == 409 and payload["refused"] == "expired"
