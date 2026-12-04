@@ -20,9 +20,9 @@ Covers:
       450-only L20 would misrepresent a Mayhem-main's form.
 
 Fixture schema + monkeypatch pattern mirrored from
-tests/test_home_weekly_digest.py:47-58 (_make_match_db CREATE TABLE) and
-:82-93 (_APP_DIR patch + _get_lcu_for_rank(None) + DB_CONN_LOCAL evict).
-The rewind fixture mirrors the fields dashboard/builders.py:50-55
+tests/test_home_weekly_digest.py (its _make_match_db CREATE TABLE and its
+_APP_DIR patch + _get_lcu_for_rank(None) + DB_CONN_LOCAL evict).
+The rewind fixture mirrors the fields dashboard/builders.py
 _compute_last20 reads (tracked_win / game_creation_ts) plus queue_id.
 ASCII-only authored content (CLAUDE.md hard rule).
 """
@@ -41,7 +41,8 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 
 def _make_match_db(path: Path, rows) -> None:
-    # Canonical matches schema copied from tests/test_home_weekly_digest.py:47
+    # Canonical matches schema copied from tests/test_home_weekly_digest.py
+    # _make_match_db
     # (same shape as data/match_history.db - the columns _build_home_summary
     # reads: timestamp/mode/champion/grade/kda_str/game_time_s/kills/deaths/
     # assists/cs/cs_per_min/gold_per_min/label/raw_data).
@@ -70,7 +71,7 @@ def _make_match_db(path: Path, rows) -> None:
 
 def _make_rewind_db(path: Path, rows) -> None:
     # Minimal rewind_history.db shape: only the columns the last20 query
-    # reads (dashboard/builders.py:50-55 - tracked_win ordered by
+    # reads (dashboard/builders.py _compute_last20 - tracked_win ordered by
     # game_creation_ts) plus queue_id for the mode-aware extension.
     conn = sqlite3.connect(str(path))
     conn.execute(
@@ -157,7 +158,7 @@ def _build(mode_filter=None, rewind_rows=None):
                     return H._build_home_summary(mode_filter)
         finally:
             # Evict the temp-dir conns so TemporaryDirectory can delete
-            # the db file on Windows (test_home_weekly_digest.py:87-93).
+            # the db file on Windows (same evict loop as test_home_weekly_digest.py).
             from dashboard import _context
             conns = getattr(_context.DB_CONN_LOCAL, "conns", {})
             for k in [k for k in list(conns.keys())

@@ -90,8 +90,9 @@ def _calls(kind: str) -> int:
 
 # --- OCR capability gate ---------------------------------------------------
 # ``handle_ocr`` validates the body SHAPE before importing the OCR stack
-# (``vision_server/_inference.py:331-334``, deliberate), then short-circuits at
-# ``_inference.py:348-352`` with ``{"error": "pytesseract/PIL missing"}`` if
+# (``vision_server/_inference.py`` ``handle_ocr``, deliberate), then
+# short-circuits at its ``except ImportError`` arm with
+# ``{"error": "pytesseract/PIL missing"}`` if
 # that import fails. On a machine without the stack, every assertion ABOUT
 # per-crop handling is an assertion about code that never ran: such a test is
 # not failing, it is UNRUNNABLE. Measured on the Linux CI runner (GitHub runs
@@ -141,9 +142,9 @@ _NO_PIL = _pil_missing()
 _SKIP_OCR = (
     "needs the OCR stack; this machine is missing "
     + (_NO_OCR_STACK or "nothing")
-    + ". handle_ocr returns {'error': 'pytesseract/PIL missing'} at "
-    "vision_server/_inference.py:351-352 before any crop is touched, so this "
-    "test would be asserting about code that never ran. CAPABILITY GAP on the "
+    + ". handle_ocr (vision_server/_inference.py) returns "
+    "{'error': 'pytesseract/PIL missing'} from its ImportError arm before any "
+    "crop is touched, so this test would be asserting about code that never ran. CAPABILITY GAP on the "
     "runner, not a silenced failure: it executes and passes wherever "
     "pytesseract and PIL are both installed."
 )
@@ -288,7 +289,8 @@ class ContentBlockShapeTests(unittest.TestCase):
 
 class ModelFieldTests(unittest.TestCase):
     """The model is caller-controlled. A strict allowlist would break the
-    Sonnet escalation path (modes/shared_vision.py:273 passes SONNET_MODEL),
+    Sonnet escalation path (modes/shared_vision.py GameVisionReader.__init__
+    sets its model to SONNET_MODEL),
     so the guard validates SHAPE, not membership."""
 
     def test_wellformed_model_is_forwarded(self):
@@ -413,7 +415,7 @@ class OcrResourceTests(unittest.TestCase):
         satisfiable by the WRONG error. MEASURED 2026-08-30 with the
         `len(crops) > _OCR_MAX_CROPS` check deleted: `assertIn("error", r)`
         alone went RED on Legion but SURVIVED under simulated absence, because
-        the ImportError short-circuit at _inference.py:351-352 also returns a
+        the ImportError short-circuit in handle_ocr also returns a
         dict with an "error" key. Pinning the value kills that survivor.
 
         The fixture is sized off `inf._OCR_MAX_CROPS`, so mutating the

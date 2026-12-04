@@ -33,12 +33,12 @@ Measured shapes the fakes mirror (passive LCU GET-only, live Set 18 client,
   with the path after `/lol-game-data/assets/` lowercased (two icons measured
   200 image/png).
 
-Existing APIs used (file:line at HEAD 5004e7986):
-- tft/tft_set.py:67 `parse_set_id`, :193 `load_cdragon` (the tracked reduced
+Existing APIs used (named by symbol; a line position drifts):
+- tft/tft_set.py `parse_set_id`, `load_cdragon` (the tracked reduced
   extract supplies set membership: units / traits / items / augments apiNames,
-  scripts/fetch_cdragon_tft.py:103 `build_extract`).
-- lcu/lcu_client.py:54 `_parse_lockfile_fields` (lockfile -> port, password).
-- tests/_repo_walk.py:121 `tracked_relpaths` (the git index, ADR-015).
+  scripts/fetch_cdragon_tft.py `build_extract`).
+- lcu/lcu_client.py `_parse_lockfile_fields` (lockfile -> port, password).
+- tests/_repo_walk.py `tracked_relpaths` (the git index, ADR-015).
 """
 from __future__ import annotations
 
