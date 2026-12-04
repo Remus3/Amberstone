@@ -2097,13 +2097,20 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     );
   }
 
+  // Different coaching-JSON shapes use different keys; try a few.
+  function _adaptChamp(src) {
+    return (src && (src.champion || src.champ || src.my_champion
+                    || src.my_champ)) || "";
+  }
+  function _adaptEnemies(src) {
+    const raw = (src && (src.enemy_comp || src.enemies || src.enemy_team
+                         || src.enemy_champions)) || [];
+    return Array.isArray(raw) ? raw.filter(Boolean) : [];
+  }
+
   function maybeRefreshAdaptation(payload) {
-    // Different coaching-JSON shapes use different keys; try a few.
-    const champ = payload.champion || payload.champ || payload.my_champion
-               || payload.my_champ || "";
-    const enemiesRaw = payload.enemy_comp || payload.enemies
-                    || payload.enemy_team || payload.enemy_champions || [];
-    const enemies = Array.isArray(enemiesRaw) ? enemiesRaw.filter(Boolean) : [];
+    let champ = _adaptChamp(payload);
+    let enemies = _adaptEnemies(payload);
     // S144-U-684: the Active Match ui_mock page has no game behind it, so
     // state.mode stays "client" for every League fixture (RM-897 holds the
     // fixture mode for TFT only) and fetchTrending mapped that to ARAM: a
@@ -2115,6 +2122,16 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         ? _amMockData.mode : "";
       if (!fx) return;
       modeTag = fx;
+      // S144-U-685: the champion and enemy team come from the fixture too.
+      // The empty /api/state payload named nobody, so every League audit
+      // render painted "no data"; a stray live payload must not mix into
+      // the game the fixture depicts. The coach block first (the shape the
+      // live payload has), its liveclient block as the fallback.
+      const coach = _amMockData.coach || {};
+      const lc = _amMockData.liveclient || {};
+      champ = _adaptChamp(coach) || _adaptChamp(lc);
+      enemies = _adaptEnemies(coach);
+      if (!enemies.length) enemies = _adaptEnemies(lc);
     }
     fetchAdaptation(champ, modeTag, enemies);
   }
