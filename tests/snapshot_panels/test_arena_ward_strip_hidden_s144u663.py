@@ -36,7 +36,7 @@ from tests.snapshot_panels.conftest import _WS_STUB
 _HERE = Path(__file__).parent
 _ROOT = _HERE.parent.parent
 _SERVED = _HERE / "fixtures" / "arena_served.json"
-_MOCK = _ROOT / "web" / "data" / "ui_mock" / "active_match_arena.json"
+_LIVE = _ROOT / "web" / "data" / "ui_mock" / "active_match_arena_live.json"
 _ARENA_MAP = "30"
 
 
@@ -49,10 +49,11 @@ def _current_items() -> dict:
 
 
 def _served_live() -> dict:
-    """The recorded Arena row plus a liveclient block, as a live tick."""
+    """The recorded Arena row plus its own game's liveclient block (the
+    served-shape twin, S144-U-668 / S144-U-673), as a live tick."""
     d = json.loads(_SERVED.read_text(encoding="utf-8"))
     out = copy.deepcopy(d)
-    out["liveclient"] = json.loads(_MOCK.read_text(encoding="utf-8"))["liveclient"]
+    out["liveclient"] = json.loads(_LIVE.read_text(encoding="utf-8"))["liveclient"]
     return out
 
 

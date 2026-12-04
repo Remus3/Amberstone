@@ -38,6 +38,7 @@ _HERE = Path(__file__).parent
 _ROOT = _HERE.parent.parent
 _SERVED = _HERE / "fixtures" / "arena_served.json"
 _MOCK = _ROOT / "web" / "data" / "ui_mock" / "active_match_arena.json"
+_LIVE = _ROOT / "web" / "data" / "ui_mock" / "active_match_arena_live.json"
 
 
 class _Stub:
@@ -52,10 +53,11 @@ class _Stub:
 
 
 def _served_live() -> dict:
-    """The recorded Arena row plus a liveclient block, as a live tick."""
+    """The recorded Arena row plus its own game's liveclient block (the
+    served-shape twin, S144-U-668 / S144-U-673), as a live tick."""
     d = json.loads(_SERVED.read_text(encoding="utf-8"))
     out = copy.deepcopy(d)
-    out["liveclient"] = json.loads(_MOCK.read_text(encoding="utf-8"))["liveclient"]
+    out["liveclient"] = json.loads(_LIVE.read_text(encoding="utf-8"))["liveclient"]
     return out
 
 
@@ -112,12 +114,26 @@ def test_premise_markers_route_takes_arena():
 
 
 def test_premise_no_arena_team_reaches_five():
+    # The audit roster (?ui_mock=1&mode=arena) keeps the duo team ids.
     lc = json.loads(_MOCK.read_text(encoding="utf-8"))["liveclient"]
     teams: dict = {}
     for p in lc["allPlayers"]:
         teams[p["team"]] = teams.get(p["team"], 0) + 1
     assert len(lc["allPlayers"]) != 10, len(lc["allPlayers"])
     assert max(teams.values()) == 2, teams
+
+
+def test_premise_served_twin_is_not_five_v_five():
+    # The served-shape twin (S144-U-668) the served-row cases splice in:
+    # the Live Client folds an Arena lobby into ORDER / CHAOS, so its team
+    # split is not duos (ORDER 6 / CHAOS 12), but it is still not the 10
+    # players split 5 / 5 the curve needs (S144-U-673).
+    lc = json.loads(_LIVE.read_text(encoding="utf-8"))["liveclient"]
+    teams: dict = {}
+    for p in lc["allPlayers"]:
+        teams[p["team"]] = teams.get(p["team"], 0) + 1
+    assert len(lc["allPlayers"]) != 10, len(lc["allPlayers"])
+    assert sorted(teams.values()) != [5, 5], teams
 
 
 def test_served_arena_row_hides_the_curve_and_never_asks(mock_server,

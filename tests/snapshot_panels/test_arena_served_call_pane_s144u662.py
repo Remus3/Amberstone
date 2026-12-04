@@ -33,7 +33,7 @@ from tests.snapshot_panels.conftest import _WS_STUB
 
 _HERE = Path(__file__).parent
 _SERVED = _HERE / "fixtures" / "arena_served.json"
-_MOCK = _HERE.parent.parent / "web" / "data" / "ui_mock" / "active_match_arena.json"
+_LIVE = _HERE.parent.parent / "web" / "data" / "ui_mock" / "active_match_arena_live.json"
 
 _WAITING = "waiting for coach tick"
 _LIVE_OFF = "running - live calls are off in game"
@@ -45,11 +45,12 @@ def _served() -> dict:
 
 
 def _with_feed(d: dict) -> dict:
-    """The served row plus a derived liveclient block, so the client B4
-    predicate (isLiveGame: mode_key arena + non-empty liveclient) reads
-    live, as it does on a real live tick."""
+    """The served row plus its own game's derived liveclient block (the
+    served-shape twin, S144-U-668 / S144-U-673), so the client B4 predicate
+    (isLiveGame: mode_key arena + non-empty liveclient) reads live, as it
+    does on a real live tick."""
     out = copy.deepcopy(d)
-    lc = json.loads(_MOCK.read_text(encoding="utf-8"))["liveclient"]
+    lc = json.loads(_LIVE.read_text(encoding="utf-8"))["liveclient"]
     out["liveclient"] = lc
     return out
 

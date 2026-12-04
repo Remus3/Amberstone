@@ -49,7 +49,7 @@ from tests.snapshot_panels.conftest import _WS_STUB
 _HERE = Path(__file__).parent
 _ROOT = _HERE.parent.parent
 _SERVED = _HERE / "fixtures" / "arena_served.json"
-_MOCK = _ROOT / "web" / "data" / "ui_mock" / "active_match_arena.json"
+_LIVE = _ROOT / "web" / "data" / "ui_mock" / "active_match_arena_live.json"
 
 
 class _Req:
@@ -64,11 +64,18 @@ def _route_answer(path: str) -> dict:
     return json.loads(body.decode("utf-8"))
 
 
+def _live_lc() -> dict:
+    """The served-shape twin's liveclient (S144-U-668): Vayne at 18:27, the
+    same game as the recorded coach row."""
+    return json.loads(_LIVE.read_text(encoding="utf-8"))["liveclient"]
+
+
 def _served_live() -> dict:
-    """The recorded Arena row plus a liveclient block, as a live tick."""
+    """The recorded Arena row plus its own game's liveclient block (the
+    served-shape twin, S144-U-668 / S144-U-673), as a live tick."""
     d = json.loads(_SERVED.read_text(encoding="utf-8"))
     out = copy.deepcopy(d)
-    out["liveclient"] = json.loads(_MOCK.read_text(encoding="utf-8"))["liveclient"]
+    out["liveclient"] = json.loads(_LIVE.read_text(encoding="utf-8"))["liveclient"]
     return out
 
 
@@ -167,6 +174,13 @@ def test_served_arena_row_draws_the_route_answer(mock_server, pw_browser):
     routes_spike_markers._reset_caches()
     got, asked = _render(pw_browser, mock_server, _served_live(), "")
     painted = _check(got, asked, 15)
+    # The champion and items the strip asks about are the recorded row's
+    # (Vayne at 18:27), not a spliced-in audit roster's (S144-U-673).
+    q = asked[-1]["q"]
+    assert q["champion"] == ["Vayne"], q
+    sent = q["items"][0].split(",")
+    assert "447106" in sent, q
+    assert sent == _live_lc()["owned_item_ids"], q
     # Level 15 on the recorded row: two level spikes online.
     assert painted[0] == ("6", "crossed"), painted
     assert painted[1] == ("11", "crossed"), painted
