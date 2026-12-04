@@ -48,8 +48,9 @@ FLAG = "RC_LCU_POOL"
 
 #: Phrases that CLAIM a default of off. Deliberately literal: a bare "opt-in"
 #: or "opts in" is NOT matched, because it is suggestive rather than a claim
-#: about the default (an unset env opts in today) and core/lcu_pool.py:235 and
-#: lcu/lcu_client.py:176 both use it defensibly. Matching a bare "off" would
+#: about the default (an unset env opts in today) and the `get_shared_pool` docstring in
+#: core/lcu_pool.py and the pooled-request comment in `LcuClient` (lcu/lcu_client.py)
+#: both use it defensibly. Matching a bare "off" would
 #: false-positive on prose like "verify=off loopback context".
 #:
 #: The re-wordings below were added after the RM-358 verifier gate demonstrated
@@ -113,8 +114,8 @@ def _prose_blocks(path):
     cheap, but do not let this docstring tell you it was load-bearing.
 
     String literals are already single tokens, and THAT is doing real work
-    here: tests/test_lcu_pool.py:6 carried the flag name and the claim in
-    different sentences of one module docstring.
+    here: the module docstring of tests/test_lcu_pool.py carried the flag name
+    and the claim in different sentences.
     """
     source = path.read_text(encoding="utf-8", errors="replace")
     blocks = []
@@ -243,7 +244,7 @@ class TestClaimMatcher(unittest.TestCase):
 
     MUST_NOT_MATCH = (
         "opt-in pooled keep-alive reuse",             # suggestive, not a claim
-        "a caller actually opts in via RC_LCU_POOL",  # core/lcu_pool.py:235
+        "a caller actually opts in via RC_LCU_POOL",  # core/lcu_pool.py get_shared_pool
         "verify=off loopback context",                # bare 'off' is not a claim
         "DEFAULT-ON (RC_LCU_POOL) since the E7 flip",
         "explicit RC_LCU_POOL=0 forces the legacy per-call path",

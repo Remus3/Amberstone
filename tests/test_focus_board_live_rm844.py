@@ -1,23 +1,21 @@
 """RM-844 - the focus-board live adapter (core.focus_board_live).
 
-Grounded before writing (file:line at main 4b0bc3ce4):
+Grounded before writing (cited by symbol; line numbers move with every slice):
 
-* WHICH LIST. ``dashboard/_liveclient.py:312`` ``out["players"]`` carries
-  position / team / creep_score / is_active only - no level, no champion.
-  ``out["allPlayers"]`` (``:374``) is ``_lean_roster`` (``:124``), which keeps
-  ``championName`` / ``rawChampionName`` / ``team`` (``:145-147``),
-  ``level`` (``:148``, ``_as_int``, so a missing level reads 0) and
-  ``items`` as ``{"itemID", "slot"}`` (``:138-141``). ``out["activePlayer"]``
-  (``:375-378``) carries ``summonerName`` / ``riotIdGameName``;
-  ``out["level"]`` (``:216``) is the activePlayer level; ``out["champion"]``
-  (``:259``) is my ``championName``.
+* WHICH LIST. ``dashboard/_liveclient.py`` ``liveclient_summary`` builds
+  ``out["players"]`` with position / team / creep_score / is_active only - no
+  level, no champion. ``out["allPlayers"]`` is ``_lean_roster``, which keeps
+  ``championName`` / ``rawChampionName`` / ``team``, ``level`` (through
+  ``_as_int``, so a missing level reads 0) and ``items`` as
+  ``{"itemID", "slot"}``. ``out["activePlayer"]`` carries ``summonerName`` /
+  ``riotIdGameName``; ``out["level"]`` is the activePlayer level;
+  ``out["champion"]`` is my ``championName``.
 * THE PAYLOAD. ``tests/fixtures/liveclient/allgamedata_synthetic_rm601.json``
-  carries a per-player ``level`` at ``:22`` / ``:31`` / ``:40`` / ``:49``. It
-  is SYNTHETIC (its own ``_comment``, ``:2``: "it is NOT a capture"); no
-  recorded :2999 capture is tracked. It is fed through the REAL
-  ``liveclient_summary()`` (``dashboard/_liveclient.py:178``), whose only
-  input is ``core.liveclient_cache.get()`` (``:193-197``; ``Snapshot.data`` /
-  ``age_s`` at ``core/liveclient_cache.py:68`` / ``:80``).
+  carries a per-player ``level``. It is SYNTHETIC (its own ``_comment`` key:
+  "it is NOT a capture"); no recorded :2999 capture is tracked. It is fed
+  through the REAL ``liveclient_summary()`` (``dashboard/_liveclient.py``),
+  whose only input is ``core.liveclient_cache.get()`` (its ``Snapshot.data``
+  and ``Snapshot.age_s``).
 * THE ENGINE (cited by symbol; its line numbers move with every slice).
   ``agents/daemon_slayer/focus_board.py`` ``compute_focus_board(snapshot,
   me, enemies, allies=(), mode="SR", apply_mode_modifiers=False)``;
@@ -28,8 +26,8 @@ Grounded before writing (file:line at main 4b0bc3ce4):
   ``compute_focus_board``).
 * ``DataSnapshot.champions`` (``agents/daemon_slayer/data_loader.py``, class ``DataSnapshot``),
   each record carrying ``id`` / ``name``.
-* ``core.daemon_slayer_resolver.NON_INVENTORY_IDS`` (``:247``) - the shared
-  trinket / consumable set ``liveclient_summary`` filters with (``:277-282``).
+* ``core.daemon_slayer_resolver.NON_INVENTORY_IDS`` - the shared
+  trinket / consumable set ``liveclient_summary`` filters with.
 """
 
 from __future__ import annotations

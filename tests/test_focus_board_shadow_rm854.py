@@ -7,24 +7,23 @@
     result and never waits on a compute. The kill switch still disables
     everything and the served coach never changes.
 
-Grounded before writing (file:line at main 17ae75595, before this change):
+Grounded before writing (cited by symbol; line numbers move with every slice):
 
-* ``core/arena_coach_shadow.py:163`` ``log_arena_coach(det_block, live_block,
+* ``core/arena_coach_shadow.py`` ``log_arena_coach(det_block, live_block,
   lc, mode_key, *, round_label, path, now_iso)``; the per-path dedup
-  ``_LAST_SIG`` (``:50``) checked at ``:219-221``, BEFORE the ``focus_board``
-  column (``_focus_board_column``, ``:111``) is built at ``:237``; every test
+  ``_LAST_SIG`` is checked inside it BEFORE the ``focus_board`` column
+  (``_focus_board_column``) is built; every test
   uses its own tmp_path because the dedup is keyed by ``str(target)``.
 * ``core/focus_board_live.py``: ``board_for_lc(lc, mode_key, *, now,
-  wait_engine)`` (``:481``), ``_load_engine`` (``:296``), the warm thread
-  (``_engine``, ``:320``), the throttle (``MIN_COMPUTE_INTERVAL_S``, ``:77``,
-  return at ``:469``), ``KILL_SWITCH_ENV`` (``:76``), the STATUS_* names
-  (``:81-88``), ``_set_engine_for_tests`` (``:503``),
-  ``_join_warm_for_tests`` (``:509``), ``reset_for_tests`` (``:515``).
-* ``dashboard/_deterministic_coaching.py:1377`` ``shadow_log_arena_coach(
+  wait_engine)``, ``_load_engine``, the warm thread (``_engine``), the
+  throttle (``MIN_COMPUTE_INTERVAL_S``), ``KILL_SWITCH_ENV``, the STATUS_*
+  names, ``_set_engine_for_tests``, ``_join_warm_for_tests`` and
+  ``reset_for_tests``.
+* ``dashboard/_deterministic_coaching.py`` ``shadow_log_arena_coach(
   coach, lc, mode_key, *, path, live_path)`` - the hook the state builder
-  calls on its own thread (``dashboard/_state_builder.py:840``); the live
-  Haiku block is read through ``_live_arena_block`` (``:1162``), so a missing
-  ``live_path`` is a blank side.
+  calls on its own thread (the ``shadow_log_arena_coach`` call in
+  ``dashboard/_state_builder.py``); the live Haiku block is read through
+  ``_live_arena_block``, so a missing ``live_path`` is a blank side.
 * ``agents/daemon_slayer/focus_board.py`` ``compute_focus_board``.
 * Added by this change (cited from the new code): ``STATUS_PENDING``,
   ``TRANSIENT_STATUSES``, ``board_for_lc(..., background=True)``,
