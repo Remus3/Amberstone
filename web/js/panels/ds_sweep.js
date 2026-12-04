@@ -28,6 +28,7 @@
 import { resolveChampNames } from './cc_conditional_pressure.js';
 import { champDisplayName } from '../lib/items_index.js';
 import { releaseBody } from '../lib/helpers.js';
+import { dsModeForQueue } from '../lib/ds_queue_mode.js';
 
 const _DSW_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSW_INFLIGHT = Object.create(null);  // cacheKey -> the open request
@@ -358,7 +359,9 @@ export function renderDsSweepForChampSelect(cs, blockId) {
   }
   const champ = names[0];
   const axis = "armor";
-  const mode = "SR";
+  // S144-U-677: the mode of the game cs describes (Active Match passes the
+  // live game's queue_id), not a fixed SR.
+  const mode = dsModeForQueue(cs.queue_id);
   fetchDsSweep(champ, axis, mode, _dswOnLand);
   const payload = getCachedDsSweep(champ, axis, mode);
   renderDsSweep(block, payload);

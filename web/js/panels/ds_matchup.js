@@ -59,6 +59,7 @@ import { resolveChampNames } from './cc_conditional_pressure.js';
 import { findLocalCell } from '../lib/local_cell.js';
 import { champDisplayName } from '../lib/items_index.js';
 import { releaseBody } from '../lib/helpers.js';
+import { dsModeForQueue } from '../lib/ds_queue_mode.js';
 
 const _DSM_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSM_INFLIGHT = Object.create(null);  // cacheKey -> the open request
@@ -753,7 +754,9 @@ export function renderDsMatchupForChampSelect(cs, blockId) {
     block.hidden = true;
     return;
   }
-  const mode = "SR";
+  // S144-U-677: the mode of the game cs describes (Active Match passes the
+  // live game's queue_id), not a fixed SR.
+  const mode = dsModeForQueue(cs.queue_id);
   const laneIdx = _laneOpponentIdx(rows, _myRole(cs));
   const grid = [];
   for (let i = 0; i < rows.length; i += 1) {

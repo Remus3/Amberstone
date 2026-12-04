@@ -40,6 +40,7 @@
 import { resolveChampNames } from './cc_conditional_pressure.js';
 import { champDisplayName } from '../lib/items_index.js';
 import { releaseBody } from '../lib/helpers.js';
+import { dsModeForQueue } from '../lib/ds_queue_mode.js';
 
 const _DSP_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSP_INFLIGHT = Object.create(null);  // cacheKey -> the open request
@@ -386,7 +387,9 @@ export function renderDsProfileForChampSelect(cs, blockId) {
     return;
   }
   const champ = names[0];
-  const mode = "SR";
+  // S144-U-677: the mode of the game cs describes (Active Match passes the
+  // live game's queue_id), not a fixed SR.
+  const mode = dsModeForQueue(cs.queue_id);
   fetchDsProfile(champ, mode, _dspOnLand);
   const payload = getCachedDsProfile(champ, mode);
   renderDsProfile(block, payload);

@@ -37,9 +37,9 @@ f11f467f06e9e42d6d817cfd7066456efb5100212436d68689599c7093a3270d  web/js/panels/
 
 723f7ef96019e8257d00307a5a8401d6e81d9b7683ee17de281b2bf5c5449c4f  web/js/panels/ds_knobs.js
 
-98ec526cea47ea4586b6447501db88ba2036fb7a769ec623bcf3a9b1b0fb0120  web/js/panels/ds_matchup.js
+313f49f6f023bb6331c567c650401417d7c28d92ed8c397616bff395bf90b2d5  web/js/panels/ds_matchup.js
 
-cf00f2867a2d150428eec87ef6862ad5b710551221b673ed7e47b6937be023ed  web/js/panels/ds_profile.js
+348f5aecfb94b6d00747f50182c39a8dc8190940694d0ca31c083d4a02c7fa88  web/js/panels/ds_profile.js
 
 9ed9f596cccf97e687c39532c60b5d6b17b65a25da3e78d5d130fbbe0793f1cd  web/js/panels/ds_relscore.js
 
@@ -49,7 +49,7 @@ cf00f2867a2d150428eec87ef6862ad5b710551221b673ed7e47b6937be023ed  web/js/panels/
 
 c409f25e02f3c974d6ac0becbaaa1e245a2aaeda0ab94c67bf9b9127d271a7cc  web/js/panels/ds_statcheck.js
 
-533db0255df0431ee8f4597c150569383d2630c5c40831e79f8bab7e831bfdef  web/js/panels/ds_sweep.js
+88ec0f2a594979844459e5e46d087c1f145467327a5384fb012bb6b1b87b8a5d  web/js/panels/ds_sweep.js
 
 83703e07ff4532259d3244111b6b62816b00f2ddfb5ad0c47c0db2c2730d5625  web/js/panels/duration_winrate.js
 
