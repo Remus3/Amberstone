@@ -306,6 +306,7 @@ def _amount(value: object) -> float:
         return 0.0
     return out
 
+
 _MATCHUP_WEIGHTS_PATH = _Path(__file__).parent / "data" / "meta_build" / "matchup_weights.json"
 _MATCHUP_WEIGHTS = None
 
