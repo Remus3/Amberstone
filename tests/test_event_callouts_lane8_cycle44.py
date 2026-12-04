@@ -14,37 +14,42 @@ Two distinct consequences, both proven red before the fix:
      ``ValueError: cannot convert float NaN to integer``. The function's own
      coercion block exists precisely so no bad ``game_time_s`` can raise, so
      the guard was defeated by the input it was written for. Both callers in
-     ``dashboard/_deterministic_coaching.py`` (:929 inline, :959 background)
+     ``dashboard/_deterministic_coaching.py`` (the cold-start inline
+     call in ``compute_deterministic`` and the background ``_run`` in ``_spawn_refresh``)
      swallow it with a bare ``except Exception`` and no log line, so the whole
      deterministic coaching result blanked silently and the warm path kept
      serving the last good value forever.
 
   2. A non-finite ``down_at_s`` on ONE event produced ``eta_s: nan`` in a
-     returned row. ``dashboard/routes_state.py:226`` serializes the state with
+     returned row. ``dashboard/routes_state.py`` ``_state_payload_cached`` serializes the state with
      ``json.dumps(...)`` at the DEFAULT ``allow_nan=True``, which emits a bare
      ``NaN`` token. That token is not valid JSON (RFC 8259) and browser
      ``JSON.parse`` throws on it - measured on node v24:
      ``Unexpected token 'N', "{"eta_s":NaN}" is not valid JSON``. So one bad
      event field blanks the ENTIRE dashboard, not just the callout panel.
      This repo already treats that as a known class and defends against it
-     with ``allow_nan=False`` in ``agents/_supervisor_http.py:190``,
-     ``performance_tracker.py:55`` and three more modules; this module was
+     with ``allow_nan=False`` in ``agents/_supervisor_http.py`` ``_send_json``,
+     ``performance_tracker._atomic_write_json`` and three more modules; this module was
      MANUFACTURING the token those guards exist to reject.
 
-REACHABILITY, scoped honestly. The chain is complete and unguarded at every
-RC hop: ``core/liveclient_cache.py:201`` parses the Live Client body with
+REACHABILITY, scoped honestly. RC hop AT AUDIT TIME: the chain was complete and
+unguarded at every hop. ``core/liveclient_cache._fetch_once`` parses the Live Client body with
 ``json.loads`` at its default ``parse_constant``, which ACCEPTS the bare
-``NaN`` / ``Infinity`` tokens, and ``dashboard/_liveclient.py:315`` admits the
-result because ``isinstance(float('nan'), float)`` is True. What is NOT
+``NaN`` / ``Infinity`` tokens (it still does), and ``dashboard/_liveclient.py`` ``liveclient_summary`` admitted the
+result because ``isinstance(float('nan'), float)`` is True. Since then
+``dashboard/_liveclient.py`` now rejects a non-finite event time in ``_event_time`` and
+coerces the game clock through ``_int_or_zero``, so the dashboard hop is guarded;
+this module's own coercion stays the last line. What is NOT
 claimed is that Riot emits such a token today - that is unmeasured. The
 finding is that nothing in RC would stop it, and that the RAISE in (1) is a
 contract violation regardless of any upstream.
 
 MEASURED NEGATIVE, recorded so the next pass does not re-file it:
-``core/district_fusion.py:178`` ``_within_window`` consumes the same
-``down_at_s`` rows and is NaN-safe by accident - ``0.0 <= nan <= X`` is False,
-so a non-finite event is skipped, which is the correct outcome. It is not a
-sibling defect and needs no change.
+``core/district_fusion.py`` ``_within_window`` consumes the same
+``down_at_s`` rows and was NaN-safe by accident at audit time - ``0.0 <= nan <= X`` is False,
+so a non-finite event is skipped, which is the correct outcome. It was not a
+sibling defect and needed no change; it now says so itself (a non-finite or
+bool time is never in window, by design).
 
 Every test below whose name starts ``test_r`` was proven RED against the
 pre-fix module. The ``test_c`` tests are characterization tests that pass
@@ -93,7 +98,7 @@ class NonFiniteGameTimeTests(unittest.TestCase):
 
     def test_r1_nan_game_time_does_not_raise(self):
         # RED pre-fix: ValueError: cannot convert float NaN to integer
-        # (core/event_callouts.py:302).
+        # (the pre-fix ``int(elapsed_since_first // cadence_s)`` in ``next_callouts``).
         rows = next_callouts("sr", NAN, 6, 1)
         self.assertIsInstance(rows, list)
 
@@ -244,7 +249,7 @@ class StateSerializationContractTests(unittest.TestCase):
     """The /api/state contract: the result must be strict-JSON encodable."""
 
     def test_r10_result_encodes_under_allow_nan_false(self):
-        """dashboard/routes_state.py:226 dumps at allow_nan=True, so a NaN
+        """dashboard/routes_state._state_payload_cached dumps at allow_nan=True, so a NaN
         becomes a bare NaN token the browser cannot parse. Asserting the
         STRICT encoder accepts the payload is the portable way to pin that a
         token can never be produced here."""
