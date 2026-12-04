@@ -87,7 +87,7 @@ _CENSUS = {
     "core/liveclient_cache.py": 1,
     "core/log_setup.py": 4,
     "core/macro_decision_tree.py": 1,
-    "core/metrics_cache.py": 2,
+    "core/metrics_cache.py": 1,
     "core/minimap_blob_detect.py": 2,
     "core/obs_publisher.py": 4,
     "core/obs_recorder.py": 4,
@@ -227,7 +227,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 254
+    assert sum(_CENSUS.values()) == 253
     assert len(_CENSUS) == 122
 
 
@@ -242,7 +242,7 @@ def test_every_site_is_except_exception_pass():
         )
         assert len(h.body) == 1 and isinstance(h.body[0], ast.Pass), f"{rel}:{row} the handler body is not `pass`"
         checked += 1
-    assert checked == 254
+    assert checked == 253
 
 
 def test_probe_is_live():
