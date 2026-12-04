@@ -3371,9 +3371,13 @@ function _renderWardHeatTick(ctx) {
   // ARAM is the single Howling Abyss bridge, so the strip's per-lane
   // TOP/JG/MID/BOT x2-team breakdown is meaningless (6 of 8 cells are
   // permanent dead space - all action is mid). Hide it in ARAM; the MAP
-  // intel MIA roster already carries ARAM vision. SR/Arena keep the strip.
+  // intel MIA roster already carries ARAM vision.
+  // S144-U-663: Arena too. The producer (core/ward_producer.py) records only
+  // Warding Totem / Farsight / Control Ward, all unavailable on map 30, and
+  // Arena has no lanes, so the strip read "no wards yet" all game and polled
+  // /api/ward-heat for nothing. SR (and Brawl, on SR) keep the strip.
   const modeLow = String((ctx && ctx.mode) || "sr").toLowerCase();
-  if (modeLow === "aram") {
+  if (modeLow === "aram" || modeLow === "arena") {
     if (mount.style.display !== "none") mount.style.display = "none";
     return;
   }

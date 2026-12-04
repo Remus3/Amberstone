@@ -184,12 +184,14 @@ def test_header_single_row_at_desktop(mock_server, pw_browser):
     assert not errors, f"JS errors [desktop]: {errors[:3]}"
 
 
-@pytest.mark.parametrize("mode,hidden", [("aram", True), ("sr", False), ("arena", False)])
+@pytest.mark.parametrize("mode,hidden", [("aram", True), ("sr", False), ("arena", True)])
 def test_ward_heat_lane_strip_hidden_in_aram(mode, hidden, mock_server, pw_browser):
     """ARAM is the single Howling Abyss bridge, so the ward-heat strip's
     per-lane TOP/JG/MID/BOT x2-team breakdown is meaningless noise (6 of 8
     cells permanent dead space). It is hidden in ARAM - the MAP intel MIA
-    roster already carries ARAM vision. SR/Arena keep the lane strip."""
+    roster already carries ARAM vision. SR keeps the lane strip. S144-U-663:
+    Arena hides it too (no lanes, and no ward item the producer tracks is
+    legal on map 30; test_arena_ward_strip_hidden_s144u663.py)."""
     ctx, page, errors = _open(pw_browser, mock_server, mode)
     try:
         disp = page.eval_on_selector(
