@@ -258,7 +258,7 @@ def test_a_healthy_route_is_asked_once_and_paints(mock_server, pw_browser):
 
 # ---- (c): a left mode's or metric's failure ------------------------------
 
-@pytest.mark.parametrize("press,back,parked", [
+@pytest.mark.parametrize(("press", "back", "parked"), [
     ("press_mode:sr", "press_mode:aram", "sr_gold"),
     ("press_metric:cs", "press_metric:gold", "aram_cs"),
 ])

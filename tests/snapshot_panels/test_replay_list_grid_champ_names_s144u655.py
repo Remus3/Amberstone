@@ -1,6 +1,5 @@
 """
 tests/snapshot_panels/test_replay_list_grid_champ_names_s144u655.py
-
 The Replay match list, the scoreboard grid (text, portrait alt and title),
 the map's revive caption and its monogram name the champion a person reads,
 and the ?ui_mock=1 Replay fixture carries the champion tokens the rewind

@@ -2,7 +2,8 @@
 tests/snapshot_panels/test_active_match_build_rows_hung_s144u631.py
 S144-U-631 (s144 uiux): the Active Match build pane's four background
 fetches (web/js/panels/active_match.js) recover from a request that never
-answers:
+answers.
+
   _maybeRefreshDsPicks        POST /api/ds-preview   (Daemon Slayer row)
   _maybeRefreshBuildPlan      POST /api/build-plan   (plan badges, COUNTER)
   _maybeRefreshBuildOrder     POST /api/build-order  (Meta Build row)
@@ -183,7 +184,7 @@ def test_hung_request_is_asked_again(hung_once, kind):
         f"flag, so it was never asked again: {reads}")
 
 
-@pytest.mark.parametrize("kind,item_id", [("ds", "6672"), ("meta", "3085"),
+@pytest.mark.parametrize(("kind", "item_id"), [("ds", "6672"), ("meta", "3085"),
                                           ("ult", "3033")])
 def test_answer_after_a_hung_request_is_painted(hung_once, kind, item_id):
     _, paint = hung_once

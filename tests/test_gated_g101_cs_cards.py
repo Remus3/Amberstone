@@ -24,6 +24,7 @@ WEB = REPO / "web"
 CS_JS = WEB / "js" / "panels" / "champ_select.js"
 DSSO_JS = WEB / "js" / "panels" / "ds_skill_order.js"
 PBW_JS = WEB / "js" / "panels" / "personal_build.js"
+GUARDED_JS = WEB / "js" / "lib" / "guarded_fetch.js"
 BO_JS = WEB / "js" / "panels" / "build_order.js"
 
 BOX = {"w": 540.0, "h": 92.0, "visible": True, "in_viewport": True}
@@ -451,10 +452,17 @@ def _node_run(tmp_path, mode):
     rel = "import { releaseBody } from '../lib/helpers.js';"
     rel_stub = "const releaseBody = () => null;"
     assert rel in src and rel in pbw_src
+    # personal_build.js asks through the shared guarded GET (S144-U-639);
+    # standalone, the real module sits beside pbw.mjs (it imports nothing).
+    guarded = "import { createGuardedFetch } from '../lib/guarded_fetch.js';"
+    assert guarded in pbw_src
+    (tmp_path / "guarded_fetch.mjs").write_text(_src(GUARDED_JS), encoding="utf-8")
     (tmp_path / "dsso.mjs").write_text(
         src.replace(imp, stub).replace(names, names_stub).replace(rel, rel_stub), encoding="utf-8")
     (tmp_path / "pbw.mjs").write_text(
-        pbw_src.replace(names, names_stub).replace(rel, rel_stub), encoding="utf-8")
+        pbw_src.replace(names, names_stub).replace(rel, rel_stub).replace(
+            guarded, "import { createGuardedFetch } from './guarded_fetch.mjs';"),
+        encoding="utf-8")
     (tmp_path / "run.mjs").write_text(
         NODE_HARNESS % (json.dumps(DSSO_PAYLOAD), json.dumps(PBW_PAYLOAD)), encoding="utf-8")
     r = subprocess.run([node, str(tmp_path / "run.mjs"), mode], capture_output=True,
