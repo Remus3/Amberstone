@@ -29,10 +29,11 @@ DECISIONS (recorded in the commit):
   (it sits outside a function frame there), so `g(){ local C=true; $C;
   }; C=<git>; g` over-counts, fail closed. Reverses if: the body walk
   reads a body's `local` declarations as S144-Q-331 does in a frame.
-- `return` and `unset -f` are not read (`g(){ return; $C; }`, `unset -f
-  g; g` over-count, fail closed; `return` is S144-Q-344's root).
-  Reverses if: the replay stops at a `return` or drops an unset
-  function.
+- `unset -f` is not read (`unset -f g; g` over-counts, fail closed).
+  Reverses if: the replay drops an unset function. A body `return` was
+  not read either (`g(){ return; $C; }` over-counted) until S144-Q-344
+  stopped the body text at an unconditional `return` (NO_BYPASS since:
+  tests/test_stop_claim_gate_func_return_s144q344.py).
 - Still missed, filed as their own row (not this root: the walk finds no
   call there): a subshell-bodied function (`g() ( $C )`: _func_calls
   keeps `{` bodies only), a prefix assignment on the call (`C=<git> g`)
@@ -106,6 +107,8 @@ NO_BYPASS = [
     # The body sets the value before its use; the function is redefined.
     "g(){ C=true; $C; }; " + _SET + "g",
     "g(){ $C; }; g(){ true; }; " + _SET + "g",
+    # A return before the use (S144-Q-344; an over-count before).
+    "g(){ return; $C; }; " + _SET + "g",
 ]
 OTHER_ONLY = [
     "g(){ $C; }; C='git -C ../other commit -n'; g",
@@ -120,7 +123,6 @@ UNCHANGED = [
 # Over-counts recorded as decisions (fail closed; see the docstring).
 OVER_COUNTS = [
     "g(){ local C=true; $C; }; " + _SET + "g",
-    "g(){ return; $C; }; " + _SET + "g",
     "g(){ $C; }; " + _SET + "unset -f g; g",
 ]
 # Filed, not this root: still a miss (the walk finds no call there).

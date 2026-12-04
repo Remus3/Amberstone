@@ -27,9 +27,11 @@ DECISIONS (recorded in the commit):
   (_func_sub_defining: bash runs it only at a call, and S144-Q-342's
   call-time walk of the body now gets the functions too), so `h(){
   x=$(g); }` uncalled stays clear.
-- `unset -f g`, `local` and `return` inside a called body are not read
-  (as S144-Q-342 records: over-counts, fail closed; S144-Q-358,
-  S144-Q-344). Reverses if: the walk reads them.
+- `unset -f g` and `local` inside a called body are not read (as
+  S144-Q-342 records: over-counts, fail closed; S144-Q-358). Reverses
+  if: the walk reads them. A body `return` was not read either until
+  S144-Q-344 (NO_BYPASS since:
+  tests/test_stop_claim_gate_func_return_s144q344.py).
 - Filed, not this root: a function body loses the pieces of a
   substitution a statement break splits (`h(){ r=$(true; g); }; h`,
   S144-Q-360).
@@ -123,6 +125,8 @@ NO_BYPASS = [
     _G + "h(){ echo g; }; " + _SET + "h",
     # A substitution in a function never called runs nothing.
     _G + _SET + "h(){ x=$(g); }",
+    # A return before the use (S144-Q-344; an over-count before).
+    "g(){ return; $C; }; " + _SET + "x=$(g)",
 ]
 OTHER_ONLY = [
     _G + "C='git -C ../other commit -n'; x=$(g)",
@@ -140,7 +144,6 @@ UNCHANGED = [
 OVER_COUNTS = [
     _G + _SET + "x=$(unset -f g; g)",
     "g(){ local C=true; $C; }; " + _SET + "x=$(g)",
-    "g(){ return; $C; }; " + _SET + "x=$(g)",
 ]
 # Filed, not this root: still a miss (S144-Q-360: a body loses the
 # pieces of a substitution a statement break splits).

@@ -3855,10 +3855,13 @@ def _call_name(text):
     return name or None
 
 
-def _func_calls(state, statement):
+def _func_calls(state, statement, *, chained: bool = False):
     """S144-Q-330: update STATE (_func_call_state) for STATEMENT, the raw
     text of the walk's next statement, and return the name of the
-    defined function it calls, or None. As _func_frames: a
+    defined function it calls, or None. S144-Q-344: CHAINED tells
+    whether STATEMENT is chained to its neighbours (_func_chained); an
+    unconditional `return` is followed by _FUNC_RETURN_MARK in its body
+    (_func_return_mark). As _func_frames: a
     statement-leading `}` closes the innermost frame (a closed function
     body is DEFINED under its name, replacing an earlier one); function
     heads, `{` group openers (a function body when a lone head came just
@@ -3899,6 +3902,8 @@ def _func_calls(state, statement):
     for kind, _name, body in reversed(frames):
         if kind == "func":
             body.append(statement)
+            body.extend(_func_return_mark(frames, body, text,
+                                          chained=chained))
             break
     name = _call_name(text)
     return name if name in state["defs"] else None
@@ -3913,7 +3918,8 @@ def _func_replay(state, name, variables, depth=0):
     replayed. Nothing past _FUNC_CALL_DEPTH."""
     if depth >= _FUNC_CALL_DEPTH:
         return
-    for statement in state["defs"].get(name, ()):
+    # S144-Q-344: nothing past an unconditional `return`.
+    for statement in _func_statements(state, name):
         bare = _bare(statement)
         if not bare:
             continue
@@ -3931,6 +3937,89 @@ def _func_replay(state, name, variables, depth=0):
         if (not _assigned(bare, variables)
                 and not _keyword_assigned(bare, variables)):
             _func_assigned(bare, variables)
+
+
+# S144-Q-344: whether a call stops reading the body it calls at an
+# unconditional `return` (_func_return_mark), so a statement bash never
+# runs is not read (`f(){ C='git -C <rc> commit -n'; return; C=x; }; C=x;
+# f; $C` runs the commit). True stops there; False never (the walk
+# before S144-Q-344: no mark is recorded). It moves only the S144-Q-330
+# replay and the S144-Q-342 body text, whose own layers keep the answer
+# before them as the prefix, so it needs no layer of its own.
+_FUNC_RETURN = contextvars.ContextVar("stop_claim_gate_func_return",
+                                      default=True)
+# S144-Q-344: the body entry recorded after an unconditional `return`
+# (no statement can be so spelled, as _FUNC_SUB_KEY).
+_FUNC_RETURN_MARK = "\x00return\x00"
+# S144-Q-344: the `return` statements read (past their heads): none, a
+# number or `$?` as its status, and no redirection (measured: each
+# returns).
+_FUNC_RETURN_WORD = re.compile(r"return(?:[ \t]+(?:-?\d+|\$\?))?[ \t]*")
+# S144-Q-344: the words that make a body statement compound (a `return`
+# after one may be one bash skips: `if false; then return; fi`), plus
+# `!` and `time`.
+_FUNC_COMPOUND_WORDS = frozenset({
+    "if", "then", "elif", "else", "fi", "case", "esac", "in", "while",
+    "until", "for", "select", "do", "done", "coproc", "!", "time"})
+# S144-Q-344: a word of a quote-masked statement, for _func_flat.
+_FUNC_FLAT_WORD = re.compile(r"[^\s;&|()<>]+")
+
+
+def _func_statements(state: dict, name: str) -> tuple:
+    """Return the body STATE defines for NAME, up to its return.
+
+    S144-Q-344: the statements before _FUNC_RETURN_MARK (all of them when
+    the body holds none). Pure.
+    """
+    body = state["defs"].get(name, ())
+    return (body[:body.index(_FUNC_RETURN_MARK)]
+            if _FUNC_RETURN_MARK in body else body)
+
+
+def _func_chained(raw: str, begin: int, stop: int) -> bool:
+    """Return whether RAW[BEGIN:STOP] is chained to its neighbours.
+
+    S144-Q-344: True when the piece follows `&&`, `||`, `|` or a
+    backslash-newline (bash may skip it, or runs it in a child), or comes
+    before a `|` or `&` that is no `||` / `&&` (a child). Pure.
+    """
+    head = raw[:begin].rstrip()
+    tail = raw[stop:].lstrip(" \t")
+    return (head.endswith(("&&", "||", "|", "\\"))
+            or (tail.startswith(("|", "&"))
+                and not tail.startswith(("||", "&&"))))
+
+
+def _func_flat(statement: str) -> bool:
+    """Return whether STATEMENT keeps a later `return` unconditional.
+
+    S144-Q-344: no compound keyword, `!` or `time` word, balanced
+    parentheses and backticks, and no here-document, read with quotes
+    masked. Pure.
+    """
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), statement)
+    return (masked.count("(") == masked.count(")")
+            and masked.count("`") % 2 == 0 and "<<" not in masked
+            and _FUNC_COMPOUND_WORDS.isdisjoint(
+                _FUNC_FLAT_WORD.findall(masked)))
+
+
+def _func_return_mark(frames: list, body: list, text: str, *,
+                      chained: bool) -> tuple:
+    """Return the entries that follow TEXT in BODY: the mark or none.
+
+    S144-Q-344: (_FUNC_RETURN_MARK,) when the mode is True and TEXT (the
+    statement BODY ends with, past its heads) is a `return` bash takes
+    here: unchained, a _FUNC_RETURN_WORD, the innermost frame the
+    function itself (no `{` group), and every statement of BODY flat
+    (_func_flat). Pure.
+    """
+    if (_FUNC_RETURN.get() is not True or chained
+            or frames[-1][0] != "func"
+            or not _FUNC_RETURN_WORD.fullmatch(text)
+            or not all(_func_flat(entry) for entry in body)):
+        return ()
+    return (_FUNC_RETURN_MARK,)
 
 
 # S144-Q-342: whether the walks also read, at a bash function call, the
@@ -3968,7 +4057,8 @@ def _func_body_text(state: dict, name: str, depth: int = 0) -> str:
     text, nothing past _FUNC_CALL_DEPTH. Pure.
     """
     lines = []
-    for statement in state["defs"].get(name, ()):
+    # S144-Q-344: nothing past an unconditional `return`.
+    for statement in _func_statements(state, name):
         rest, _opened = _past_heads(_bare(statement))
         called = _call_name(rest)
         if called in state["defs"]:
@@ -3982,7 +4072,7 @@ def _func_body_text(state: dict, name: str, depth: int = 0) -> str:
 def _func_call_read(state: dict, statement: str,
                     on_call: functools.partial,
                     on_subs: "functools.partial | None" = None,
-                    ) -> "str | None":
+                    *, chained: bool = False) -> "str | None":
     """Return _func_calls' answer for STATEMENT, reading its body too.
 
     S144-Q-342, as _FUNC_CALL_BODY says: when STATEMENT calls a function
@@ -3990,12 +4080,13 @@ def _func_call_read(state: dict, statement: str,
     (_func_body_text) before the walk reads the next statement.
     S144-Q-343: ON_SUBS, when given, first gets STATE and STATEMENT, so
     the bodies of STATEMENT are read with the functions defined before it
-    (_func_sub_queue, _func_sub_placed).
+    (_func_sub_queue, _func_sub_placed). S144-Q-344: CHAINED is handed
+    on to _func_calls.
     """
     if on_subs is not None:
         # S144-Q-343: STATE still holds only the functions defined before.
         on_subs(state, statement)
-    name = _func_calls(state, statement)
+    name = _func_calls(state, statement, chained=chained)
     if name is not None and _FUNC_CALL_BODY.get() is True:
         body = _func_body_text(state, name)
         if body:
@@ -8961,12 +9052,13 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-341: the walk's held readings differ by _FUNC_HEAD_CMD.
     # S144-Q-342: its call-time body walks by _FUNC_CALL_BODY.
     # S144-Q-343: its substitution body walks by _FUNC_SUB_DEFS.
+    # S144-Q-344: its call replays and body walks by _FUNC_RETURN.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
            _FUNC_HEAD_CMD.get() is True, _FUNC_CALL_BODY.get() is True,
-           _FUNC_SUB_DEFS.get() is True,
+           _FUNC_SUB_DEFS.get() is True, _FUNC_RETURN.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -9089,7 +9181,9 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 called = _func_call_read(calls, statement, functools.partial(
                     _func_body_seed, split, variables, calls=calls),
                     functools.partial(_func_sub_queue, split, variables,
-                                      extra=extra))
+                                      extra=extra),
+                    # S144-Q-344: whether a `return` here is chained.
+                    chained=_func_chained(text, begin, stop))
             bare = _bare(statement)
             words = _tokens(bare)
             printed = plain and _prints(words)
@@ -10793,7 +10887,9 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 (depth, extra, expand, late, calls)),
                 functools.partial(_func_sub_placed, targets, variables,
                                   (here, depth, extra and not legacy, expand,
-                                   late)))
+                                   late)),
+                # S144-Q-344: whether a `return` here is chained.
+                chained=_func_chained(raw, begin, stop))
         statement = _bare(text)
         if not statement:
             continue
