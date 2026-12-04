@@ -3118,16 +3118,18 @@ def _assigned(statement, variables):
     for i, pair in enumerate(pairs):
         if marks is not None and marks[i] == "inside":
             continue
-        # S144-Q-327: an assignment through a reference sets its target.
-        name = _nameref(variables, pair.group(1).lower())
-        if name is None:
-            continue
         value = pair.group(2)
         if marks is not None and marks[i] == "opens":
             value = _substituted_value(raw[i])
             if value is None:
                 value = pair.group(2)
-        variables[name] = _expand(value, variables)
+        held = _expand(value, variables)
+        # S144-Q-327: an assignment through a reference sets its target;
+        # S144-Q-349: one to a bare reference aims it instead.
+        name = _nameref_written(variables, pair.group(1).lower(), held)
+        if not name:
+            continue
+        variables[name] = held
         _held_kind(variables, name, powershell=False)
     return True
 
@@ -3225,9 +3227,11 @@ def _assigned_append(statement, words, variables):
     for written, value, append, powershell in found:
         held = _expand(value, variables)
         # S144-Q-327: a bash append through a reference adds to its
-        # target (PowerShell has no reference).
-        name = written if powershell else _nameref(variables, written)
-        if name is None:
+        # target (PowerShell has no reference); S144-Q-349: one to a bare
+        # reference aims it instead.
+        name = (written if powershell
+                else _nameref_written(variables, written, held))
+        if not name:
             continue
         variables[name] = (variables.get(name, "") + held) if append else held
         _held_kind(variables, name, powershell=powershell)
@@ -3655,6 +3659,11 @@ _NAMEREF_LIVE = contextvars.ContextVar("stop_claim_gate_nameref_live",
 _NAMEREF = "\x00nameref\x00"
 # S144-Q-327: the longest chain followed; a longer one reads as circular.
 _NAMEREF_DEPTH = 16
+# S144-Q-349: the value _declare_reads gives a bare `-n` operand (`declare
+# -n D`: a reference with no target yet, which its first write aims); no
+# operand can spell it. Such a reference is kept in _NAMEREF with an empty
+# target.
+_NAMEREF_BARE = "\x00bare\x00"
 # S144-Q-327: only declare / typeset take `-n` as a reference
 # (`export -n` unexports; readonly takes no `n`).
 _NAMEREF_HINT = re.compile(r"(?<![\w-])(?:declare|typeset)(?![\w-])")
@@ -4478,10 +4487,83 @@ def _nameref(variables, name):
     seen = {name}
     while name in refs:
         name = refs[name]
-        if name in seen or len(seen) > _NAMEREF_DEPTH:
+        # S144-Q-349: a bare reference (no target yet) reads nothing.
+        if not name or name in seen or len(seen) > _NAMEREF_DEPTH:
             return None
         seen.add(name)
     return name
+
+
+def _nameref_bare(variables: dict, name: str) -> str:
+    """Return the bare reference NAME's chain ends at, else "".
+
+    S144-Q-349: NAME (lower-cased) followed through the references
+    VARIABLES holds (_NAMEREF, as _nameref) to one with no target yet (a
+    bare `declare -n D`); "" when the chain ends at a name, is no
+    reference, or is circular. Pure.
+    """
+    refs = dict(variables.get(_NAMEREF) or ())
+    seen = {name}
+    while name in refs:
+        target = refs[name]
+        if not target:
+            return name
+        if target in seen or len(seen) > _NAMEREF_DEPTH:
+            return ""
+        seen.add(target)
+        name = target
+    return ""
+
+
+def _nameref_aim(variables: dict, name: str, value: str) -> bool:
+    """Return whether a bash write of VALUE to NAME aims a bare reference.
+
+    S144-Q-349: measured with Git Bash 5.2, a write to a reference with no
+    target (`declare -n D; D=C`, `D+=C`, `declare D=C`, `export D=C`)
+    sets its target, never a value: NAME's chain (_nameref_bare) is aimed
+    at VALUE (expanded) lower-cased when VALUE is a name; any other VALUE
+    leaves it bare (bash: `not a valid identifier`, and the script stops).
+    False, VARIABLES unchanged, when NAME's chain ends at no bare one.
+    """
+    bare = _nameref_bare(variables, name)
+    if not bare:
+        return False
+    if _SH_NAME.fullmatch(value):
+        _nameref_set(variables, bare, value.lower())
+    return True
+
+
+def _nameref_written(variables: dict, name: str, value: str) -> str:
+    """Return the name a bash write of VALUE to NAME sets, "" for none.
+
+    S144-Q-327 / S144-Q-349: NAME (lower-cased) read through its
+    references (_nameref); "" for a circular chain, and for one ending at
+    a bare reference, which the write aims instead (_nameref_aim).
+    """
+    if _nameref_aim(variables, name, value):
+        return ""
+    return _nameref(variables, name) or ""
+
+
+def _nameref_declare_bare(variables: dict, name: str,
+                          attributes: frozenset) -> None:
+    """Record NAME as a bare reference, as a bare `declare -n NAME` does.
+
+    S144-Q-349, measured with Git Bash 5.2: a reference keeps its target;
+    an unset NAME, or a function-local one (_LOCAL_SCOPE, no `-g`: bash
+    makes a new one), is bare; a NAME holding a name is aimed at it; one
+    holding anything else (`D=`, `D=1`) is refused (`invalid variable
+    name for name reference`) and stays a plain variable, as does any
+    NAME under `-r` (bash refuses every later write to it).
+    """
+    if "r" in attributes or name in dict(variables.get(_NAMEREF, ())):
+        return
+    held = variables.get(name)
+    if held is None or (_LOCAL_SCOPE.get() is True
+                        and "g" not in attributes):
+        _nameref_set(variables, name, "")
+    elif _SH_NAME.fullmatch(held):
+        _nameref_set(variables, name, held.lower())
 
 
 def _nameref_get(variables, name, default=_UNSET):
@@ -4509,7 +4591,7 @@ def _nameref_set(variables, name, target):
     variables[_NAMEREF] = tuple(sorted(refs.items()))
 
 
-def _declare_reads(statement, local=False):
+def _declare_reads(statement, local=False, *, bare: bool = False):
     """S144-Q-315: the assignments bash makes running STATEMENT when it is
     a declaration builtin command, as (attributes, [(name, value, append),
     ...], whole) with each name lower-cased and its value as written
@@ -4542,7 +4624,10 @@ def _declare_reads(statement, local=False):
     5.2: the same letters, `-p` / `-f` / `-i` / `-q` as declare's).
 
     S144-Q-338: the letters each builtin takes are _declare_options'
-    (declare / typeset / `local` take `c` under _DECLARE_CAPCASE)."""
+    (declare / typeset / `local` take `c` under _DECLARE_CAPCASE).
+
+    S144-Q-349: BARE also reads each bare NAME operand of a `-n`
+    declaration (`declare -n D`), its value _NAMEREF_BARE."""
     raw = _TOKEN.findall(statement)
     words = _tokens(statement)
     i = 0
@@ -4589,14 +4674,16 @@ def _declare_reads(statement, local=False):
                            else ())
     if {"n", "i"} <= attributes:
         return None
-    marks = _substitution_marks(raw[i:])
-    found = []
+    marks, found = _substitution_marks(raw[i:]), []
     for word, token, mark in zip(words[i:], raw[i:], marks):
         if mark == "inside":
             # A word split inside a substitution is no operand.
             continue
         match = _BASH_APPEND.fullmatch(word)
         if not match or token.partition("=")[2].startswith("("):
+            # S144-Q-349: a bare `-n` operand is read under BARE.
+            found.extend(_declare_bare_operand(
+                word, bare=bare and "n" in attributes))
             continue
         if letters & {"a", "A"} and match.group(3).startswith("("):
             # `declare -a C='(a b)'` is an array literal too (measured).
@@ -4609,6 +4696,19 @@ def _declare_reads(statement, local=False):
         # commit)`): not read, as before (S144-Q-265 places it).
         return None
     return attributes, found, all(mark == "plain" for mark in marks)
+
+
+def _declare_bare_operand(word: str, *, bare: bool) -> list:
+    """Return the bare reference a declaration operand declares, as a list.
+
+    S144-Q-349: WORD (an operand after quote removal that is no
+    assignment) with BARE (a `-n` declaration read under _declare_reads'
+    BARE) gives [(name, _NAMEREF_BARE, False)] when it is a NAME, else
+    nothing.
+    """
+    if bare and _SH_NAME.fullmatch(word):
+        return [(word.lower(), _NAMEREF_BARE, False)]
+    return []
 
 
 def _substitution_marks(raw):
@@ -4681,6 +4781,48 @@ def _declare_value(value, append, attributes, name, variables):
     return held
 
 
+def _declare_unbare(found: list, live: object) -> list:
+    """Return FOUND (_declare_reads') as the _NAMEREF_LIVE mode LIVE reads.
+
+    S144-Q-349: True reads every operand (FOUND as it is). A recording
+    run (a list) records no reference: its bare `-n` operands are dropped
+    ("nameref" appended to LIVE when there was one), and nothing is left
+    when the rest holds only substituted values (the walk before this row
+    read no such statement: _declare_reads None). With LIVE False no bare
+    operand was read, so FOUND comes back as it is.
+    """
+    if live is True:
+        return found
+    kept = [entry for entry in found if entry[1] != _NAMEREF_BARE]
+    if len(kept) != len(found):
+        live.append("nameref")
+    if all(value is None for _name, value, _append in kept):
+        return []
+    return kept
+
+
+def _declare_aim(variables: dict, written: str, value: str,
+                 attributes: frozenset) -> bool:
+    """Return whether a declaration operand aims or declares a bare one.
+
+    S144-Q-349: WRITTEN's operand VALUE (as _declare_reads gives it) with
+    ATTRIBUTES, read under _NAMEREF_LIVE True: a bare `-n` operand is
+    recorded (_nameref_declare_bare); a value written without `-n` to a
+    bare reference aims it (_nameref_aim, the value as _declare_value
+    holds it). False for any other operand, VARIABLES unchanged.
+    """
+    if value == _NAMEREF_BARE:
+        _nameref_declare_bare(variables, written, attributes)
+        return True
+    if "n" in attributes or not _nameref_bare(variables, written):
+        return False
+    held = _declare_value(value, attributes=attributes, append=False,
+                          name=written, variables=variables)
+    if held is not None:
+        _nameref_aim(variables, written, held)
+    return True
+
+
 def _declare_assigned(statement, variables):
     """S144-Q-315: record the assignments of STATEMENT when it is a bash
     declaration builtin command (_declare_reads), as _DECLARE_ASSIGN
@@ -4688,8 +4830,11 @@ def _declare_assigned(statement, variables):
     substitution; one that does is still placed as a command (its
     bodies walked, as before), so it records and returns False. Called
     by _assigned only for a statement no other reading of it records."""
+    live = _NAMEREF_LIVE.get()
     # S144-Q-331: a `local` too, inside a function body (_LOCAL_SCOPE).
-    read = _declare_reads(statement, local=_LOCAL_SCOPE.get() is True)
+    # S144-Q-349: a bare `-n` operand too, unless the reading is off.
+    read = _declare_reads(statement, local=_LOCAL_SCOPE.get() is True,
+                          bare=live is not False)
     mode = _DECLARE_ASSIGN.get()
     if read is None or mode is False:
         return False
@@ -4697,8 +4842,14 @@ def _declare_assigned(statement, variables):
         mode.append("declare")
         return False
     attributes, found, whole = read
-    live = _NAMEREF_LIVE.get()
+    # S144-Q-349: a recording run reads the statement as the walk before
+    # it did (no bare operand).
+    found = _declare_unbare(found, live)
+    if not found:
+        return False
     for written, value, append in found:
+        if _declare_aim(variables, written, value, attributes):
+            continue
         # S144-Q-327: a value declared through a reference sets its
         # target (`declare -n D=C; declare D=x` sets C); `-n` sets the
         # name itself (`declare -n D=E` re-points D).

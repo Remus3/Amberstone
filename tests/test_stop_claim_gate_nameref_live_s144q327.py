@@ -31,11 +31,12 @@ Kept as decided (each with its Reverses-if):
   `C=<git>; declare -n D=C; C=true; $D` is still counted though bash
   runs true: fail closed. Reverses if: such a count is measured blocking
   real work.
-- `declare +n D` and a bare `declare -n D` (no `=`) are not read: the
-  reference stays as the walk holds it (`declare -n D=C; declare +n D;
-  C=<git>; $D` is counted though bash runs `C`): fail closed. Reverses
-  if: a shape is measured hiding a real bypass, or such a count blocks
-  real work.
+- `declare +n D` is not read: the reference stays as the walk holds it
+  (`declare -n D=C; declare +n D; C=<git>; $D` is counted though bash
+  runs `C`): fail closed. Reverses if: a shape is measured hiding a real
+  bypass, or such a count blocks real work. (A bare `declare -n D`, no
+  `=`, was kept unread here too; S144-Q-349 measured `declare -n D; D=C;
+  C=<git>; $D` hiding a real bypass, and now reads it.)
 - PowerShell assignments never write through a reference (PowerShell
   has none). Reverses if: a PowerShell nameref-like form is measured.
 """
