@@ -11,7 +11,22 @@ working without churn.
 
 Each function reads from data/* sqlite DBs or json files and returns a
 plain dict - no IO side-effects, no http handler coupling.
+
+True-audit s144 cycle 567 (tests/test_builders_true_audit_s144t567.py):
+  - every match_history.db cell is read through builders_home._num /
+    _text: one TEXT "abc", REAL Infinity or BLOB count used to raise out of
+    _load_match_rows (only sqlite3.Error was caught), a BLOB text cell
+    reached json.dumps as bytes, and a NULL timestamp raised TypeError in
+    the dated History scopes - each a 500 for the whole view. Counts floor
+    at 0; the season block reads a non-finite average or a BLOB favorite
+    as the default;
+  - the diagnostics Live Client probe asks https (Riot's :2999 is
+    HTTPS-only, so the http probe read "unreachable" mid-game), the
+    supervisor row is ok only on a real True, its detail fields are
+    printable ASCII and capped, and the log tail reads a bounded byte
+    window from the end of the day log with each line capped.
 """
+import os
 import sqlite3
 import urllib.request as _ur  # module scope: tests fake it with tests/_module_view.bind_urlopen
 from datetime import datetime
@@ -19,6 +34,7 @@ from pathlib import Path
 
 from core.resolved_wr import classify, resolution_select, resolved_wr, wr_pct
 from core.runtime_paths import logs_dir
+from core.tls_policy import client_context_noverify
 from dashboard._context import (
     APP_DIR as _APP_DIR,
     DB_CONN_LOCAL as _DB_CONN_LOCAL,
@@ -26,6 +42,7 @@ from dashboard._context import (
     read_json as _read_json,
     ro_conn as _ro_conn,
 )
+from dashboard.builders_home import _lcu_win, _num, _text  # imports only _context: no cycle
 
 
 # -- Session / History / Loadouts / Diagnostics endpoints (2026-04-26) --
@@ -35,6 +52,12 @@ from dashboard._context import (
 # manifest as nothing in the DB) are NOT a boundary on their own -
 # only the gap rule decides.
 SESSION_GAP_S = 2 * 3600   # 2 hours
+
+# Diagnostics bounds (S144-T-2263, S144-T-2264).
+_LOG_TAIL_LINES = 40
+_LOG_TAIL_MAX_BYTES = 256 * 1024
+_LOG_LINE_MAX_CHARS = 500
+_DETAIL_FIELD_MAX = 40
 
 
 def _compute_last20(rconn, queue_ids: tuple[int, ...] | None = None) -> dict:
@@ -111,7 +134,6 @@ def _load_match_rows(limit: int | None = None) -> list[dict]:
     # which the per-match win/loss is resolved (item 77 WIN-CAPTURE
     # keystone) - match_history.db has no win column. Pre-ingest rows
     # resolve to win=None (no result tint, not a guessed outcome).
-    from dashboard.builders_home import _lcu_win
     sql = ("SELECT timestamp, mode, champion, grade, kda_str, "
            "       game_time_s, kills, deaths, assists, label, raw_data "
            "FROM matches WHERE mode != 'TFT' "
@@ -119,24 +141,41 @@ def _load_match_rows(limit: int | None = None) -> list[dict]:
     if limit:
         sql += f" LIMIT {int(limit)}"
     try:
-        rows = []
-        for ts, mode, champ, grade, kda, dur, k, d, a, label, raw_data in conn.execute(sql):
-            rows.append({
-                "timestamp": ts, "mode": mode or "?", "champion": champ or "?",
-                "grade": grade or "-", "kda": kda or f"{k}/{d}/{a}",
-                "duration_s": int(dur or 0),
-                "kills": int(k or 0), "deaths": int(d or 0), "assists": int(a or 0),
-                "label": label or "",
-                "win": _lcu_win(raw_data),
-            })
-            # RM-610: the History view tallies W-L / win rate and badges
-            # rows off this one resolved-result stamp (remake = game_time_s
-            # under corpus_hygiene.REMAKE_MAX_SECONDS).
-            rows[-1]["result"] = classify(rows[-1])
-        return rows
+        rows = [_match_row(cells) for cells in conn.execute(sql)]
     except sqlite3.Error:
         getattr(_DB_CONN_LOCAL, "conns", {}).pop(str(db), None)
         return []
+    return rows
+
+
+def _count(value: object) -> int:
+    """Return a count cell as an int >= 0; NULL or junk reads 0 (S144-T-2258)."""
+    return max(0, int(_num(value)))
+
+
+def _match_row(cells: tuple) -> dict:
+    """Return one _load_match_rows SELECT row as the History row dict.
+
+    sqlite keeps any type in any column, so a count is a finite number
+    floored at 0 and a text cell is a non-empty str, else the default -
+    never a raise, never bytes (S144-T-2258, S144-T-2259).
+    """
+    ts, mode, champ, grade, kda, dur, k, d, a, label, raw_data = cells
+    kills, deaths, assists = _count(k), _count(d), _count(a)
+    row = {
+        "timestamp": _text(ts, ""), "mode": _text(mode, "?"),
+        "champion": _text(champ, "?"), "grade": _text(grade, "-"),
+        "kda": _text(kda, f"{kills}/{deaths}/{assists}"),
+        "duration_s": _count(dur),
+        "kills": kills, "deaths": deaths, "assists": assists,
+        "label": _text(label, ""),
+        "win": _lcu_win(raw_data),
+    }
+    # RM-610: the History view tallies W-L / win rate and badges rows off
+    # this one resolved-result stamp (remake = game_time_s under
+    # corpus_hygiene.REMAKE_MAX_SECONDS).
+    row["result"] = classify(row)
+    return row
 
 
 def _ts_to_epoch(ts: str) -> int:
@@ -144,7 +183,9 @@ def _ts_to_epoch(ts: str) -> int:
     from datetime import datetime
     try:
         return int(datetime.strptime(ts, "%Y-%m-%d %H:%M:%S").timestamp())
-    except Exception:  # noqa: BLE001
+    except (TypeError, ValueError, OverflowError, OSError):
+        # Non-str, malformed, or out of the platform's local-time range
+        # (Windows raises OSError before the epoch).
         return 0
 
 
@@ -285,10 +326,13 @@ def _build_history(scope: str) -> dict:
             wins, decided, wr_display = resolved_wr(
                 dict(zip(cols, r)) for r in cur)
             losses = decided - wins
+            # S144-T-2261: an Infinity stat makes AVG inf (the route's
+            # strict encoder then 500s the whole body) and the favorite
+            # cell may be a BLOB; both read as the default.
             season_stats = {
                 "total":     int(row[0] or 0),
-                "avg_kda":   round(float(row[1] or 0), 2),
-                "favorite":  row[2] or "-",
+                "avg_kda":   round(_num(row[1]), 2),
+                "favorite":  _text(row[2], "-"),
                 "wins":      wins,
                 "losses":    losses,
                 "win_rate":  wr_pct(wins, decided),
@@ -338,6 +382,36 @@ def _diag_log_path() -> Path:
     return logs_dir() / f"{datetime.now().strftime('%Y-%m-%d')}.log"
 
 
+def _detail_field(value: object) -> str:
+    """One health.json value as printable ASCII, capped (S144-T-2263)."""
+    try:
+        text = str(value)
+    except (ValueError, RecursionError):
+        # An int past the str-conversion digit limit, or a too-deep value.
+        return "?"
+    return "".join(ch for ch in text if " " <= ch <= "~")[:_DETAIL_FIELD_MAX]
+
+
+def _tail_lines(path: Path, n: int) -> list[str]:
+    """Return the last ``n`` lines of ``path`` (S144-T-2264).
+
+    At most _LOG_TAIL_MAX_BYTES are read, from the end of the file. When
+    that window starts mid-file its first, partial line is dropped. Bytes
+    that are not UTF-8 are replaced; each line is capped at
+    _LOG_LINE_MAX_CHARS. Raises OSError when the file cannot be read.
+    """
+    with path.open("rb") as fh:
+        size = fh.seek(0, os.SEEK_END)
+        start = max(0, size - _LOG_TAIL_MAX_BYTES)
+        fh.seek(start)
+        data = fh.read(size - start)
+    if start > 0:
+        cut = data.find(b"\n")
+        data = data[cut + 1:] if cut >= 0 else b""
+    lines = data.decode("utf-8", errors="replace").splitlines()[-n:]
+    return [line[:_LOG_LINE_MAX_CHARS] for line in lines]
+
+
 def _build_diagnostics() -> dict:
     """Connection status + log tail + health snapshot for the
     Diagnostics view. Folds in the connection-check use case from
@@ -350,9 +424,13 @@ def _build_diagnostics() -> dict:
         "live_metrics_enabled": _live_metrics_enabled(),
     }
     h = out["health"]
+    # S144-T-2263: "false" or 1 is not a live supervisor; each detail
+    # field is printable ASCII and capped.
     out["connections"].append({
-        "name": "RC supervisor", "ok": bool(h.get("alive")),
-        "detail": f"pid {h.get('pid','?')} - mode {h.get('mode','?')} - reload_ok {h.get('last_reload_ok')}"
+        "name": "RC supervisor", "ok": h.get("alive") is True,
+        "detail": (f"pid {_detail_field(h.get('pid', '?'))}"
+                   f" - mode {_detail_field(h.get('mode', '?'))}"
+                   f" - reload_ok {_detail_field(h.get('last_reload_ok'))}"),
     })
     # Vision relay (loopback)
     try:
@@ -362,23 +440,25 @@ def _build_diagnostics() -> dict:
     except Exception as exc:  # noqa: BLE001
         out["connections"].append({"name": "Vision relay", "ok": False,
                                     "detail": f"down ({type(exc).__name__})"})
-    # Live Client API (local on Legion post 1-PC consolidation)
+    # Live Client API (local on Legion post 1-PC consolidation). Riot
+    # serves :2999 over HTTPS only, with a self-signed cert (S144-T-2262).
     try:
         from core.game_host import GAME_HOST
-        with _ur.urlopen(f"http://{GAME_HOST}:2999/liveclientdata/activeplayer", timeout=2) as r:
+        with _ur.urlopen(f"https://{GAME_HOST}:2999/liveclientdata/activeplayer",
+                         timeout=2, context=client_context_noverify()) as r:
             out["connections"].append({"name": "Live Client API", "ok": r.status == 200,
                                         "detail": f"{GAME_HOST}:2999"})
     except Exception as exc:  # noqa: BLE001
         out["connections"].append({"name": "Live Client API", "ok": False,
                                     "detail": f"unreachable ({type(exc).__name__}) - normal if no game"})
-    # Tail today's log
+    # Tail today's log: a bounded window from the end, never the whole
+    # file (S144-T-2264), under the WA9 state root (_diag_log_path).
     try:
-        log_path = _diag_log_path()
-        if log_path.exists():
-            content = log_path.read_text(encoding="utf-8", errors="replace")
-            out["log_tail"] = content.splitlines()[-40:]
-    except Exception as exc:  # noqa: BLE001
-        _log.debug("diag log tail: %s", exc)
+        out["log_tail"] = _tail_lines(_diag_log_path(), _LOG_TAIL_LINES)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        _log.debug("diag log tail: %s", type(exc).__name__)
     return out
 
 

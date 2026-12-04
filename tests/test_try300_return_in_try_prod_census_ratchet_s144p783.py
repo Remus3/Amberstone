@@ -126,7 +126,6 @@ _CENSUS = {
     "dashboard/_handler.py": 1,
     "dashboard/_lcu_inprocess.py": 1,
     "dashboard/_vision_watchdog.py": 3,
-    "dashboard/builders.py": 1,
     "dashboard/builders_home.py": 1,
     "dashboard/builders_last_match.py": 1,
     "dashboard/routes_build_plan.py": 1,

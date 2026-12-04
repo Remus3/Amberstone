@@ -242,7 +242,7 @@ _CENSUS = {
     "core/vision_token.py": 1,
     "dashboard/_liveclient.py": 1,
     "dashboard/_state_builder.py": 2,
-    "dashboard/builders.py": 2,
+    "dashboard/builders.py": 1,
     "dashboard/builders_home.py": 4,
     "dashboard/builders_last_match.py": 2,
     "dashboard/routes_ban_suggest.py": 1,
@@ -458,7 +458,7 @@ _KIND_SPLIT = {
     ("Call",): 1271,
     ("FunctionDef",): 138,
     ("List",): 36,
-    ("Dict",): 10,
+    ("Dict",): 9,
     ("Tuple",): 8,
     ("Subscript", "Tuple"): 2,
 }
