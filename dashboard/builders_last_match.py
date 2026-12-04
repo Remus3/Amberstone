@@ -20,6 +20,7 @@ from dashboard._context import (
 from dashboard.builders_lcu_enrich import (
     _attach_match_timeline,
     _enrich_from_lcu,
+    rewind_match_id,
 )
 from core import carry_benchmarks as _carry_benchmarks
 from core.carry_share import dmg_share_pct, gold_share_pct
@@ -720,6 +721,10 @@ def _build_last_match(baseline: int = 20, match_ts: str | None = None) -> dict:
                                       if enriched else None)
         match_row["carry_normalized"] = _carry_normalized(
             match_row, enriched, lcu_detail)
+        # S144-U-688: the rewind store's key for this game. The PGR's rubric
+        # and WPA asks look the match up in rewind_history.db by it; "id"
+        # above is the match_history ROW id, which that store never holds.
+        match_row["match_id"] = rewind_match_id(lcu_detail)
 
         # Baseline rows for chronic-fail computation (exclude this one)
         history: list[dict] = []

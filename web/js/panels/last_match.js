@@ -1084,6 +1084,17 @@ function _setHeroScore(_m, _enriched) {
   if (wrap) { wrap.hidden = true; wrap.dataset.tier = ""; }
 }
 
+// S144-U-688: the rewind store's id of this match ("<platformId>_<gameId>",
+// /api/last-match match.match_id). /api/post-game-rubric, /api/post-game-wpa
+// and the Replay rows all key on it; match.id is the match_history ROW id,
+// which the rewind store never holds (measured 2026-12-04: 0 of 354 rows
+// resolved by it), so a fetch keyed on it always missed. "" when the match
+// names none: no fetch, the empty card.
+function _lmRewindMatchId(m) {
+  const k = m && m.match_id;
+  return (typeof k === "string" && k.trim()) ? k.trim() : "";
+}
+
 // Item 131 Slice A wire: per-role grading rubric FETCH. Fetches
 // /api/post-game-rubric for the operator's row in this match. The grade
 // is role-aware (sourced from core/post_game_rubric.py).
@@ -1101,7 +1112,7 @@ function _setHeroRoleGrade(m) {
   const tierEl  = document.getElementById("lm-hero-role-grade-tier");
   if (wrap) { wrap.hidden = true; wrap.dataset.tier = ""; }
   const cardEl = document.getElementById("pgr-snapshot-card");
-  const matchId = (m && m.id) || "";
+  const matchId = _lmRewindMatchId(m);
   if (!matchId) {
     if (roleEl)  roleEl.textContent = "-";
     if (valueEl) valueEl.textContent = "-";
@@ -1748,10 +1759,10 @@ function _fmtSigned(v, thousands) {
 }
 
 function _setPhases(m, enriched) {
-  // s220 PGR S2: trigger the WPA fetch for this match. The match id
-  // comes from /api/last-match (m.id). operator's side may live on
+  // s220 PGR S2: trigger the WPA fetch for this match, keyed on the rewind
+  // store's id (S144-U-688, _lmRewindMatchId). operator's side may live on
   // m.tracked_side or enriched.tracked_side - check both.
-  const matchId = (m && m.id) || (enriched && enriched.match_id) || "";
+  const matchId = _lmRewindMatchId(m);
   let operatorTeam = 0;
   if (m && (m.tracked_side === 100 || m.tracked_side === 200)) {
     operatorTeam = m.tracked_side;
@@ -1802,7 +1813,9 @@ function _renderQrColumn(elementId, items) {
 function _setReviewButton(m) {
   const btn = document.getElementById("lm-go-to-review");
   if (!btn) return;
-  btn.dataset.matchId = String(m.id || "");
+  // S144-U-688: Replay's rows carry the rewind key, so that is the id the
+  // focus hand-off stashes; the button still opens Replay without one.
+  btn.dataset.matchId = _lmRewindMatchId(m);
   btn.disabled = !m.id;
 }
 

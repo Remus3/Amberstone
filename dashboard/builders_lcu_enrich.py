@@ -526,6 +526,24 @@ def _game_id(value):
     return gid if gid is not None and gid > 0 else None
 
 
+def rewind_match_id(lcu_detail: object) -> "str | None":
+    """Return the Match-V5 id "<platformId>_<gameId>" of an LCU match detail.
+
+    The key data/rewind_history.db stores a match under, so the PGR's
+    /api/post-game-rubric and /api/post-game-wpa asks can find it
+    (S144-U-688); the same key _attach_match_timeline sends to Match-V5.
+    None for a non-dict detail, a platform that is not plain ASCII letters
+    and digits, or a gameId _game_id refuses.
+    """
+    if not isinstance(lcu_detail, dict):
+        return None
+    platform = _as_str(lcu_detail.get("platformId")).strip().upper()
+    game_id = _game_id(lcu_detail.get("gameId"))
+    if not (platform.isascii() and platform.isalnum()) or game_id is None:
+        return None
+    return f"{platform}_{game_id}"
+
+
 def _attach_match_timeline(enriched: dict, lcu_detail: dict) -> None:
     """Fetch the Riot Match-V5 timeline for this game and attach the
     parsed result to ``enriched["timeline"]`` (s220 Item E, phase 1).
