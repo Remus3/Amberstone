@@ -1866,7 +1866,7 @@ export function renderActiveMatch(payload, ctx) {
   if (sub) {
     if (isLive) {
       const champ = p.champion || "-";
-      const time = p.game_time || "-";
+      const time = _amSubClock(p);
       sub.textContent = `${mode.toUpperCase()} - ${champ} - ${time} - phase ${phase}`;
     } else {
       // Champ-select / loading / between games: no live coach yet.
@@ -2752,6 +2752,23 @@ function _amMapDropInflight() {
 function _amClock(t) {
   const s = Math.max(0, Math.floor(+t || 0));
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+// S144-U-661: the #am-sub subtitle clock. Every coach serves game_time_s
+// (coaches/_base_coach.py mirror_live_stats maps game_seconds onto it) and
+// the header #game-time pill (main.js) reads it first; only the ARAM and
+// Brawl coaches also write a "M:SS" game_time string. Reading game_time
+// alone left a live Arena row's subtitle at "ARENA - Vayne - - -" while the
+// header showed 18:28. Same source order and rounding as the header, so the
+// two never disagree; "-" when neither field is usable.
+function _amSubClock(p) {
+  const s = p && p.game_time_s;
+  if (typeof s === "number" && Number.isFinite(s)) {
+    const t = Math.max(0, Math.round(s));
+    return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+  }
+  const g = p && p.game_time;
+  return (typeof g === "string" && g.trim()) ? g.trim() : "-";
 }
 
 // S144-U-220: the status line for one /api/vision-state answer. The counts
@@ -4007,4 +4024,5 @@ export const __test = {
   _renderSpikeMarkersFromCtx,
   _renderSpikeCurveFromCtx,
   _amLiveNowMinute,
+  _amSubClock,
 };
