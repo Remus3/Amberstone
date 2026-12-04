@@ -90,7 +90,6 @@ _CENSUS = {
     "coaches/arena_coach.py": 2,
     "coaches/brawl_coach.py": 7,
     "coaches/sr_draft_profile.py": 5,
-    "coaches/sr_user_builds.py": 2,
     "core/build_order_precompute.py": 1,
     "core/build_order_variants.py": 1,
     "core/build_planner/relax.py": 1,
@@ -256,8 +255,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 490
-    assert len(_CENSUS) == 122
+    assert sum(_CENSUS.values()) == 488
+    assert len(_CENSUS) == 121
     dirs = Counter()
     for rel, n in _CENSUS.items():
         dirs[rel.split("/")[0] if "/" in rel else "."] += n
@@ -282,7 +281,7 @@ def test_every_site_is_an_overlong_ascii_line():
         assert line.isascii(), f"{rel}:{row} is not ASCII, so len() is not ruff's width"
         assert len(line) > _LIMIT, f"{rel}:{row} is {len(line)} characters, not over {_LIMIT}"
         kinds[_line_kind(source, row)] += 1
-    assert dict(kinds) == {"string": 389, "comment": 61, "code": 39, "trailing": 1}
+    assert dict(kinds) == {"string": 389, "comment": 61, "code": 37, "trailing": 1}
 
 
 def test_rule_is_ignored_in_ruff_toml():

@@ -63,6 +63,27 @@ API:
 `add` raises `BuildValidationError` (a ValueError) for every caller-facing
 rejection. Its `public_message` is RC-authored and safe to return verbatim;
 any OTHER exception must be scrubbed before it reaches an HTTP body.
+
+Re-audit 2026-12-04 (s144 true-audit cycle 560, S144-T-2214..2219), each
+pinned by tests/test_sr_user_builds_true_audit_s144t560.py:
+
+  - `format_for_display` returns None for a malformed record (items not a
+    list of names, runes not an object, a non-str or blank label, a non-str
+    id) instead of raising: the chooser merge in dashboard/routes_loadout.py
+    runs every record under ONE try, so one raise hid every later build;
+  - a summoner-spell pair or created_at that is junk (Infinity, a bool, a
+    huge or non-positive number) falls back to the default instead of
+    raising OverflowError or being stored as spell id 1;
+  - role is capped like every other free-form field, and a non-str item is
+    dropped instead of being stored as its Python repr;
+  - the store is read as utf-8-sig, so a hand-edit saved with a BOM is read
+    rather than quarantined; a read ERROR (a sharing violation) is not
+    corruption: it is logged and raised, never quarantined, so no mutator
+    writes over a store it could not read; a store removed mid-read is
+    empty;
+  - a store whose "champions" is not an object is corrupt (quarantined),
+    and a champion whose value is not a list reads as no builds and
+    refuses add().
 """
 from __future__ import annotations
 
@@ -99,6 +120,12 @@ MAX_BUILDS_PER_CHAMPION = 100
 MAX_CHAMPIONS = 500
 MAX_MINOR_RUNES = 8
 MAX_RUNE_NAME_LEN = 64
+MAX_ROLE_LEN = 32
+# A spell id at or past this is not a summoner spell (live ids are 4 digits).
+_SPELL_ID_LIMIT = 100000
+_DEFAULT_SPELLS = (4, 14)
+_MALFORMED_CHAMPION = "stored builds for this champion are malformed"
+_RUNE_FIELDS = ("keystone", "primary", "secondary")
 
 
 class BuildValidationError(ValueError):
@@ -161,6 +188,8 @@ def list_for(champion: str) -> list[dict[str, Any]]:
     with _STORE_LOCK:
         store = _read_cached_locked()
         builds = (store.get("champions") or {}).get(champion) or []
+        if not isinstance(builds, list):
+            return []
         # Deep defensive copy so callers can't mutate the cache - a shallow
         # dict() still aliases the nested runes dict + items list.
         return [copy.deepcopy(b) for b in builds if isinstance(b, dict)]
@@ -194,6 +223,10 @@ def add(champion: str, build: dict[str, Any]) -> str:
             raise BuildValidationError(
                 f"too many champions stored (max {MAX_CHAMPIONS})")
         existing = champs.setdefault(champion, [])
+        if not isinstance(existing, list):
+            # S144-T-2219: a hand-edited value that is not a list. Refuse
+            # rather than replace it - those are the operator's bytes.
+            raise BuildValidationError(_MALFORMED_CHAMPION)
         if len(existing) >= MAX_BUILDS_PER_CHAMPION:
             raise BuildValidationError(
                 f"too many builds for {champion} (max {MAX_BUILDS_PER_CHAMPION})")
@@ -219,6 +252,8 @@ def update(champion: str, build_id: str, patch: dict[str, Any]) -> bool:
         # W7: private copy - a failed _save must not leave the edit in memory.
         store = _load()
         builds = (store.get("champions") or {}).get(champion) or []
+        if not isinstance(builds, list):
+            return False
         for i, b in enumerate(builds):
             if isinstance(b, dict) and b.get("id") == build_id:
                 merged = {**b, **patch}
@@ -241,6 +276,8 @@ def delete(champion: str, build_id: str) -> bool:
         # still on disk vanish from the in-memory view.
         store = _load()
         builds = (store.get("champions") or {}).get(champion) or []
+        if not isinstance(builds, list):
+            return False
         for i, b in enumerate(builds):
             if isinstance(b, dict) and b.get("id") == build_id:
                 builds.pop(i)
@@ -272,16 +309,23 @@ def format_for_display(
     if not isinstance(build, dict):
         return None
     label = build.get("label")
-    items: list[str] = list(build.get("items") or [])
-    if not label or not items:
-        return None
+    raw_items = build.get("items")
     runes = build.get("runes") or {}
-    keystone = runes.get("keystone") or ""
-    spells = build.get("summoner_spells") or [4, 14]
-    try:
-        spells_pair = [int(spells[0]), int(spells[1])]
-    except (ValueError, IndexError, TypeError):
-        spells_pair = [4, 14]
+    build_id = build.get("id") or ""
+    # S144-T-2214: a malformed record is None, never a raise.
+    if (not isinstance(label, str) or not label.strip()
+            or not isinstance(raw_items, (list, tuple))
+            or not isinstance(runes, dict) or not isinstance(build_id, str)):
+        return None
+    items = _str_list(raw_items, MAX_ITEM_NAME_LEN, MAX_ITEMS)
+    if not items:
+        return None
+    names = {k: (runes.get(k) if isinstance(runes.get(k), str) else "")
+             for k in _RUNE_FIELDS}
+    keystone = names["keystone"]
+    spells_pair = _spell_pair(build.get("summoner_spells"))
+    notes = build.get("notes")
+    notes = notes if isinstance(notes, str) else ""
 
     # Lazy import to avoid circular dependency (loadout_resolver imports
     # lcu_rune_writer, which has heavy module-load side effects).
@@ -297,17 +341,19 @@ def format_for_display(
 
     return {
         "kind":            "user",
-        "key":             build.get("id") or "",
+        "key":             build_id,
         "label":           label,
-        "description":     build.get("notes") or "",
+        "description":     notes,
         "champion":        build.get("_champion") or "",
         "keystone":        keystone,
         "runes": {
             "keystone":  keystone,
-            "primary":   runes.get("primary") or "",
-            "secondary": runes.get("secondary") or "",
-            "minor_primary":   list(runes.get("minor_primary") or []),
-            "minor_secondary": list(runes.get("minor_secondary") or []),
+            "primary":   names["primary"],
+            "secondary": names["secondary"],
+            "minor_primary":   _str_list(runes.get("minor_primary"),
+                                         MAX_RUNE_NAME_LEN, MAX_MINOR_RUNES),
+            "minor_secondary": _str_list(runes.get("minor_secondary"),
+                                         MAX_RUNE_NAME_LEN, MAX_MINOR_RUNES),
         },
         "summoner_spells": spells_pair,
         "item_skeleton":   skel,
@@ -315,11 +361,11 @@ def format_for_display(
         "item_ids":        item_ids,
         "engine":          None,
         "user": {
-            "id":         build.get("id") or "",
+            "id":         build_id,
             "role":       build.get("role"),
             "created_at": build.get("created_at"),
             "updated_at": build.get("updated_at"),
-            "notes":      build.get("notes") or "",
+            "notes":      notes,
         },
     }
 
@@ -363,6 +409,38 @@ def _gen_unique_id(existing: list[Any]) -> str:
     raise RuntimeError("could not generate a unique build id")
 
 
+def _str_list(value: object, max_len: int, max_n: int) -> list[str]:
+    """Return the stripped non-blank str entries of a list, each cut to max_len, at most max_n."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [x.strip()[:max_len] for x in value
+            if isinstance(x, str) and x.strip()][:max_n]
+
+
+def _spell_pair(value: object) -> list[int]:
+    """Return the first two entries as summoner-spell ids, else the default pair (S144-T-2215)."""
+    try:
+        pair = list(value[:2])
+        ids = [int(v) for v in pair]
+    except (TypeError, ValueError, OverflowError, KeyError):
+        return list(_DEFAULT_SPELLS)
+    if (len(ids) < len(_DEFAULT_SPELLS) or any(isinstance(v, bool) for v in pair)
+            or not all(0 < v < _SPELL_ID_LIMIT for v in ids)):
+        return list(_DEFAULT_SPELLS)
+    return ids
+
+
+def _epoch(value: object, default: int) -> int:
+    """Return a positive int or float as int epoch seconds, else default (S144-T-2215)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    try:
+        out = int(value)
+    except (ValueError, OverflowError):
+        return default
+    return out if out > 0 else default
+
+
 def _normalize_record(
     build: dict[str, Any],
     *,
@@ -374,30 +452,22 @@ def _normalize_record(
     runes_in = build.get("runes") or {}
     if not isinstance(runes_in, dict):
         runes_in = {}
-    spells_in = build.get("summoner_spells") or [4, 14]
-    try:
-        d_spell, f_spell = int(spells_in[0]), int(spells_in[1])
-    except (ValueError, IndexError, TypeError):
-        d_spell, f_spell = 4, 14
-    items_in = build.get("items") or []
-    if not isinstance(items_in, (list, tuple)):
-        items_in = []
+    d_spell, f_spell = _spell_pair(build.get("summoner_spells"))
     # W5: bound every free-form field. Truncation rather than rejection for the
     # cosmetic ones - an over-long label is a client bug, not a reason to lose
     # the operator's build.
-    items = [str(x)[:MAX_ITEM_NAME_LEN] for x in items_in if x][:MAX_ITEMS]
+    # S144-T-2216: only str items (a dict or number used to be stored as its
+    # repr), and role is capped like every other free-form field.
+    items = _str_list(build.get("items"), MAX_ITEM_NAME_LEN, MAX_ITEMS)
     role = build.get("role")
-    role = (role.strip().upper() or None) if isinstance(role, str) else None
+    role = ((role.strip().upper()[:MAX_ROLE_LEN] or None)
+            if isinstance(role, str) else None)
     notes = build.get("notes")
     notes = str(notes).strip()[:MAX_NOTES_LEN] if isinstance(notes, str) else ""
-    minor_primary_in   = runes_in.get("minor_primary")   or []
-    minor_secondary_in = runes_in.get("minor_secondary") or []
-    if not isinstance(minor_primary_in, (list, tuple)):
-        minor_primary_in = []
-    if not isinstance(minor_secondary_in, (list, tuple)):
-        minor_secondary_in = []
-    minor_primary   = [str(x).strip()[:MAX_RUNE_NAME_LEN] for x in minor_primary_in   if isinstance(x, str) and x.strip()][:MAX_MINOR_RUNES]
-    minor_secondary = [str(x).strip()[:MAX_RUNE_NAME_LEN] for x in minor_secondary_in if isinstance(x, str) and x.strip()][:MAX_MINOR_RUNES]
+    minor_primary = _str_list(runes_in.get("minor_primary"),
+                              MAX_RUNE_NAME_LEN, MAX_MINOR_RUNES)
+    minor_secondary = _str_list(runes_in.get("minor_secondary"),
+                                MAX_RUNE_NAME_LEN, MAX_MINOR_RUNES)
     return {
         "id":              build_id,
         "label":           str(build.get("label") or "").strip()[:MAX_LABEL_LEN],
@@ -413,7 +483,7 @@ def _normalize_record(
         "summoner_spells": [d_spell, f_spell],
         "items":           items,
         "notes":           notes,
-        "created_at":      int(build.get("created_at") or now) if not created else now,
+        "created_at":      now if created else _epoch(build.get("created_at"), now),
         "updated_at":      now,
     }
 
@@ -478,7 +548,13 @@ def _quarantine_corrupt_store(cause: Exception) -> None:
 
 def _read_cached_locked() -> dict[str, Any]:
     """Return the SHARED cache dict. Caller MUST hold _STORE_LOCK and must
-    treat the result as read-only. Use `_load()` for anything that mutates."""
+    treat the result as read-only. Use `_load()` for anything that mutates.
+
+    Raises:
+        OSError: the store exists but could not be read (S144-T-2218); it is
+            left in place, never quarantined.
+
+    """
     global _CACHE, _CACHE_MTIME
     if not _STORE_PATH.exists():
         return _empty_store()
@@ -489,11 +565,23 @@ def _read_cached_locked() -> dict[str, Any]:
     if _CACHE is not None and mt == _CACHE_MTIME:
         return _CACHE
     try:
-        raw = json.loads(_STORE_PATH.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            raise ValueError("user_builds.json top-level must be an object")
-        raw.setdefault("champions", {})
+        # S144-T-2217: utf-8-sig, so a BOM-prefixed hand-edit is read.
+        raw = json.loads(_STORE_PATH.read_text(encoding="utf-8-sig"))
+        # S144-T-2219: a non-object "champions" is as corrupt as a non-object
+        # top level - every API dereferenced it as a dict.
+        if not isinstance(raw, dict) or not isinstance(
+                raw.setdefault("champions", {}), dict):
+            raise ValueError("user_builds.json must be an object holding a champions object")
         raw.setdefault("_schema_version", _SCHEMA_VERSION)
+    except FileNotFoundError:
+        # Removed between exists() and the read: absent, not corrupt.
+        return _empty_store()
+    except OSError as exc:
+        # S144-T-2218: a read ERROR (a sharing violation while an editor or a
+        # scanner holds the file) is not corruption. Never quarantine a store
+        # that could not be read, and raise so no mutator writes over it.
+        _log.warning("user_builds.json unreadable, left in place: %s", exc)
+        raise
     except Exception as exc:  # noqa: BLE001
         # W1: preserve before degrading. Reads stay fail-soft (an empty store
         # keeps the panel rendering - feedback_no_reflow_on_data_absence) but

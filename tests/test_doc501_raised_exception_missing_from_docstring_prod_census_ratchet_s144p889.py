@@ -363,7 +363,11 @@ _DIRECT_RAISES = 692   # s185 C49: +2 in tools/build_portable.py
 _BARE_RERAISES = 40
 _DISTINCT_FUNCTIONS = 671
 _ASYNC_FUNCTIONS = 4
-_SECTION_DOCSTRINGS = 4
+# +1 at s144 true-audit cycle 560: coaches/sr_user_builds.py
+# _read_cached_locked documents the OSError it re-raises (S144-T-2218); its
+# ValueError finding stays undocumented on purpose - that raise is caught by
+# the function's own corrupt-store handler and never escapes.
+_SECTION_DOCSTRINGS = 5
 
 # The reserved (frozen, byte-pinned or packaged-app) rows, pinned by name so such a file gaining a finding is visible.
 _RESERVED_ROWS = {

@@ -60,7 +60,7 @@ _CENSUS = {
     "coaches/brawl_coach.py": 34,
     "coaches/champ_pool_recommender.py": 2,
     "coaches/loadout_resolver.py": 5,
-    "coaches/sr_user_builds.py": 5,
+    "coaches/sr_user_builds.py": 3,
     "coaches/tft_coach.py": 4,
     "composition_advisor.py": 20,
     "core/aftergame_summary.py": 2,
@@ -147,7 +147,7 @@ _FROZEN_ROWS = {
     "ops/rc_supervisor.py": 69,
 }
 
-_OPERATORS = {"=": 1297, "+=": 6, "*": 4, "/": 3}
+_OPERATORS = {"=": 1295, "+=": 6, "*": 4, "/": 3}
 _OPERATOR_AFTER = re.compile(r"[^\sA-Za-z0-9_(\[{\"']+")
 
 
@@ -217,9 +217,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1310
+    assert sum(_CENSUS.values()) == 1308
     assert len(_CENSUS) == 84
-    assert sum(_OPERATORS.values()) == 1310
+    assert sum(_OPERATORS.values()) == 1308
     assert max(_CENSUS.values()) == _CENSUS["core/game_snapshot.py"] == 179
     assert sum(1 for rel in _CENSUS if rel.startswith("coaches/")) == 8
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 10
