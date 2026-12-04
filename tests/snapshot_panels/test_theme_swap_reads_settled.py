@@ -797,8 +797,9 @@ def test_settings_reads_are_settled(mock_server, pw_browser):
         n = _check(page, "#view-settings input[type=checkbox]", True, "checkboxes")
         # Anchor against an empty read. S144-U-263 cut the PANEL VISIBILITY
         # card to the eight panels a view can show, which left the view
-        # with 18 checkboxes; the old ">= 20" predated that cut.
-        assert n >= 18, f"only {n} settings checkboxes"
+        # with 18 checkboxes; the old ">= 20" predated that cut. S144-U-664
+        # offers 7 rows on the OUT-OF-GAME tab this page opens on: 17.
+        assert n >= 17, f"only {n} settings checkboxes"
     finally:
         _close(ctx, page)
 

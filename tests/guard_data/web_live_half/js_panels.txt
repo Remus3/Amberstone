@@ -79,7 +79,7 @@ b28d4e6f3c5befccce96320a9dae68e23783414d1ab798e51b7befc20985456f  web/js/panels/
 
 76e01216797a06ab1d773c7e949d0889567f3ffcd41c4e1f00d18ffe4a27411e  web/js/panels/overlay_ds_controls.js
 
-09b4a458d74e9f346fa3855c7d6f01cda6726ac5356cd0b0c83b14701c952246  web/js/panels/panel_visibility.js
+b624c754f941d3da27f88cc6d7280e127bddf680b589ad9d86763626ff87af3d  web/js/panels/panel_visibility.js
 
 3c4f8e22e51b2bbec5c376a078a957d0e28dadeba19d9fa91e6347655606155b  web/js/panels/patch_impact.js
 
