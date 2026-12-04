@@ -484,7 +484,23 @@ the s144 uiux module of S144-U-384, landed on lane/uiux with no row here
     sheet, then reads every trait chip's ink, border and fill in one
     evaluate. It joins the contrast pin below through its _measure (its
     1920x920 render).
-This module pins all eighty-seven verdicts at runtime with each test's own opener,
+Audit (2026-12-04, s144 uiux cycle 591, S144-U-635, the page-wide
+detector at the read plus the swap detector over the read elements, run
+inside the probe just before the read), the two s144 uiux modules of
+S144-U-605 and S144-U-606, landed on lane/uiux with no row here (the
+inventory test below was red from cycle 587):
+  - test_build_owned_next_s144u605, test_build_plan_tile_s144u606: no
+    theme stamp at boot; one evaluate reads the Daemon Slayer build row's
+    cells, then flips data-theme through all six themes reading the
+    fallback tiles' monogram ink and fill, and puts the theme back. U-606
+    reads through U-605's opener with its own read swapped in. The opener
+    adds the transitions-off sheet before the read, but with the sheet
+    dropped nothing runs at the read nor on any in-read swap (fallback
+    tiles, dashboard 1920x920 and overlay 1920x1080 measured), so the
+    sheet is belt and braces, not a fix. Not in the contrast map: their
+    _measure takes a case, not a theme, and the U-605 opener keeps a
+    500 ms wait for the overlay layout observer, not as a settle.
+This module pins all eighty-nine verdicts at runtime with each test's own opener,
 so a new transition on a no-sheet surface, or the sheet dropped from a
 shared opener, fails HERE with the element and property named. The fix is
 the sheet in that test's opener, not a sleep. The inventory test keeps the
@@ -573,13 +589,15 @@ from tests.snapshot_panels.test_user_builds_rune_tabs import _open as _ub_open
 
 _HERE = Path(__file__).resolve().parent
 
-# The eighty-seven modules audited above, keyed by file name.
+# The eighty-nine modules audited above, keyed by file name.
 _COVERED = {
     "test_am_call_eyebrow_contrast.py",
     "test_am_empty_line_contrast.py",
     "test_am_map_roster_state_contrast.py",
     "test_build_insights_chart_text_contrast.py",
     "test_build_insights_sort_header_hover.py",
+    "test_build_owned_next_s144u605.py",
+    "test_build_plan_tile_s144u606.py",
     "test_champ_select_arena_augment_options.py",
     "test_champ_select_arena_pane_contrast.py",
     "test_champ_select_ban_phase_over_head_contrast.py",
@@ -1657,6 +1675,18 @@ class _ProbePage:
                 got = self._page.evaluate(_RECLASS_RUNNING, self._rec["reclass"])
                 self._rec["reclassed"] += got["n"]
                 self._rec["reclass_running"] += got["running"]
+            if self._rec.get("swap") and expr == self._rec["measure"]:
+                # A read that flips data-theme inside itself (S144-U-635):
+                # sweep the same swaps first, then put the theme back.
+                keep = self._page.evaluate(
+                    "() => document.documentElement.getAttribute('data-theme')")
+                got = self._page.evaluate(_RUNNING, self._rec["swap"])
+                self._rec["swap_n"] += got["n"]
+                self._rec["swap_running"] += got["running"]
+                if keep is not None:
+                    self._page.evaluate(
+                        "(t) => document.documentElement.setAttribute("
+                        "'data-theme', t)", keep)
         return self._page.evaluate(expr, *args, **kw)
 
     def add_style_tag(self, **kw):
@@ -2168,3 +2198,96 @@ def test_inventory_covers_every_theme_swapping_reader():
     assert found == _COVERED, (
         f"new: {sorted(found - _COVERED)}; gone: {sorted(_COVERED - found)}"
     )
+
+
+# S144-U-635: the two Daemon Slayer build-row modules of S144-U-605 and
+# U-606. Each reads in ONE evaluate that flips data-theme through every
+# theme; the probe sweeps those swaps over the read elements first.
+_BUILD_ROW = ("test_build_owned_next_s144u605", "test_build_plan_tile_s144u606")
+_BUILD_ROW_SEL = ", ".join(
+    f"#am-build-body .bm-strip {s}"
+    for s in (".bm-fb", ".bm-fb-name", ".bm-check", ".bm-state", "img")
+)
+
+
+def _build_row_cases():
+    from tests.snapshot_panels import test_build_owned_next_s144u605 as m605
+
+    # Fallback tiles (every icon 404), dashboard and overlay at 1920 wide:
+    # the tiles carry the monogram, band and check reads.
+    return [c for c in m605._CASES
+            if not c[3] and c[1] in ((1920, 920), (1920, 1080))]
+
+
+def _build_row_run(mock_server, pw_browser, name, case, **opts):
+    import importlib
+
+    from tests.snapshot_panels import test_build_owned_next_s144u605 as m605
+
+    mod = importlib.import_module(f"tests.snapshot_panels.{name}")
+    themes = [t or "hextech" for t in m605._THEMES]
+    rec = {"reads": 0, "running": [], "reclass_running": [], "reclassed": 0,
+           "dropped": 0, "measure": mod._READ, "reclass": None,
+           "swap": [_BUILD_ROW_SEL, themes, False], "swap_n": 0,
+           "swap_running": [], **opts}
+    try:
+        mod._measure(mock_server, _ProbeBrowser(pw_browser, rec), case)
+    finally:
+        mock_server._store["data"] = {}
+    return rec
+
+
+@pytest.mark.parametrize("case", _build_row_cases(),
+                         ids=lambda c: f"{c[0]}-{c[1][0]}x{c[1][1]}")
+@pytest.mark.parametrize("name", _BUILD_ROW)
+def test_build_row_reads_are_settled(mock_server, pw_browser, name, case):
+    rec = _build_row_run(mock_server, pw_browser, name, case)
+    assert rec["reads"] >= 1, f"{name}: the probe saw no colour read"
+    assert rec["swap_n"] > 0, f"{name}: the swap probe matched nothing"
+    assert not rec["running"], (
+        f"{name}: a read would straddle a transition: "
+        f"{sorted(set(rec['running']))[:8]}"
+    )
+    assert not rec["swap_running"], (
+        f"{name}: an in-read theme swap would straddle a transition (keep the"
+        f" transitions-off sheet in the S144-U-605 opener):"
+        f" {sorted(set(rec['swap_running']))[:8]}"
+    )
+
+
+def test_build_row_sheet_is_belt_and_braces(mock_server, pw_browser):
+    # With the opener's sheet dropped nothing runs at the read, nor on any
+    # of its in-read swaps: the sheet is belt and braces, not a fix. A new
+    # transition on the build row fails here; re-audit then.
+    rec = _build_row_run(mock_server, pw_browser, _BUILD_ROW[0],
+                         _build_row_cases()[0], drop_sheet=True)
+    assert rec["dropped"] == 1, rec
+    assert rec["swap_n"] > 0, rec
+    assert not rec["running"], sorted(set(rec["running"]))
+    assert not rec["swap_running"], sorted(set(rec["swap_running"]))
+
+
+def test_build_row_swap_probe_sees_a_transition(mock_server, pw_browser):
+    # The in-read swap probe is not blind: given a colour transition on the
+    # tile monogram, it is caught on a swap.
+    rec = _build_row_run(
+        mock_server, pw_browser, _BUILD_ROW[0], _build_row_cases()[0],
+        drop_sheet=True,
+        inject=(".bm-fb-name { transition: color 2s linear !important; }",),
+    )
+    assert rec["dropped"] == 1, rec
+    assert any("bm-fb-name" in r and r.endswith(":: color")
+               for r in rec["swap_running"]), rec["swap_running"]
+
+
+def test_build_row_modules_hold_the_sheet():
+    # Both read through the S144-U-605 opener, which adds this module's
+    # exact sheet before the read.
+    from tests.snapshot_panels import test_build_owned_next_s144u605 as m605
+
+    assert m605._SHEET == _SHEET
+    src605 = (_HERE / f"{_BUILD_ROW[0]}.py").read_text(encoding="utf-8")
+    src606 = (_HERE / f"{_BUILD_ROW[1]}.py").read_text(encoding="utf-8")
+    assert src605.count("add_style_tag(content=_SHEET)") == 1
+    assert "_measure as _measure605" in src606
+    assert "add_style_tag" not in src606 and "new_context" not in src606
