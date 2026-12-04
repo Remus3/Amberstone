@@ -30,6 +30,15 @@ from pathlib import Path
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOCK = Path(__file__).resolve().parents[2] / "web" / "data" / "ui_mock" / "replay.json"
+# S144-U-655: the grid paints the display name of the store token.
+_NAMES = json.loads((Path(__file__).resolve().parents[2] / "web" / "data"
+                     / "champions_index.json").read_text(encoding="utf-8"))["nameById"]
+
+
+def _shown(token):
+    return _NAMES.get(token, token)
+
+
 _ROWS = "#replay-match-list .replay-match-row"
 _A = "MOCK_NORMAL_DRAFT_WIN"
 
@@ -137,7 +146,7 @@ def _assert_shows_b(state, b, b_id, where):
         f"{where}: the meta line names another match: {state['meta']!r}")
     assert state["sliderMax"] == str(len(b["snapshots"]) - 1), (
         f"{where}: the scrubber range is not B's: {state}")
-    want = sorted(p["champion_name"] for p in b["participants"])
+    want = sorted(_shown(p["champion_name"]) for p in b["participants"])
     assert sorted(state["champs"]) == want, (
         f"{where}: the grid is not B's frame 0: {state['champs']}")
     assert state["eventCount"] == str(len(b["events"])), (

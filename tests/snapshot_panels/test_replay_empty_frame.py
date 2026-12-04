@@ -37,6 +37,15 @@ from pathlib import Path
 from tests.snapshot_panels.conftest import _WS_STUB
 
 _MOCK = Path(__file__).resolve().parents[2] / "web" / "data" / "ui_mock" / "replay.json"
+# S144-U-655: the grid paints the display name of the store token.
+_NAMES = json.loads((Path(__file__).resolve().parents[2] / "web" / "data"
+                     / "champions_index.json").read_text(encoding="utf-8"))["nameById"]
+
+
+def _shown(token):
+    return _NAMES.get(token, token)
+
+
 _ROWS = "#replay-match-list .replay-match-row"
 _EMPTY = "MOCK_ARAM_NEUTRAL"
 _MIXED = "MOCK_NORMAL_DRAFT_WIN"
@@ -130,7 +139,7 @@ def test_scrubbing_onto_and_off_an_empty_frame(mock_server, pw_browser):
     mixed = json.loads(json.dumps(by_id[_MIXED]))
     assert len(mixed["snapshots"]) >= 2 and mixed["snapshots"][0]["entries"]
     mixed["snapshots"][1]["entries"] = []
-    want = sorted(p["champion_name"] for p in mixed["participants"])
+    want = sorted(_shown(p["champion_name"]) for p in mixed["participants"])
     ctx = pw_browser.new_context(ignore_https_errors=True,
                                  viewport={"width": 1920, "height": 920})
     page = ctx.new_page()

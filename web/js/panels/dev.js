@@ -1,6 +1,6 @@
 // Dev panel - Settings view (incl. spend gates), replay scrubber + past-match minimap.
 import { el, releaseBody } from '../lib/helpers.js';
-import { ITEMS, _resolveChampId } from '../lib/items_index.js';
+import { ITEMS, _resolveChampId, champDisplayName } from '../lib/items_index.js';
 import { applyTheme, saveTheme, readStoredTheme, queryTheme, DEFAULT_THEME } from '../lib/theme.js';
 // s220 PGR S5: Match-V5 timeline event ribbon for the Replay view.
 // Sidecar architecture per docs/adr/ADR-009-replay-events-cleanroom.md.
@@ -295,6 +295,41 @@ function _replayDateStr(ts) {
   const d = new Date(ts);
   return d.toLocaleString("en-US", { month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" });
 }
+// S144-U-655: the replay routes send participants.champion_name of the
+// rewind store, the Match-V5 championName - an id-like token ("LeeSin",
+// "Kaisa", "MissFortune", "MonkeyKing", "Renata"), not the name a person
+// reads. The list row, the grid cell (text, alt, title), the revive caption
+// and the canvas monogram paint champDisplayName of the index-resolved id
+// ("Lee Sin", "Kai'Sa", "Miss Fortune", "Wukong", "Renata Glasc"), the
+// replay_events.js chip rule (S144-U-623). A token the index does not hold
+// yet (it loads async) paints as sent; each painted node keeps the token in
+// data-champ-token and _replayRelabelChamps rewrites it in place when the
+// index lands (same nodes, so focus and the scroll position stay put).
+function _replayChampText(token) {
+  const t = (typeof token === "string") ? token : "";
+  const cid = _resolveChampId(t);
+  return cid ? champDisplayName(cid) : t;
+}
+function _replayRelabelChamps() {
+  for (const n of document.querySelectorAll(
+      "#replay-match-list [data-champ-token],"
+      + " #replay-grid-body [data-champ-token]")) {
+    const txt = _replayChampText(n.dataset.champToken) || "?";
+    if (n.tagName === "IMG") {
+      if (n.alt !== txt) n.alt = txt;
+      if (n.title !== txt) n.title = txt;
+    } else if (n.textContent !== txt) {
+      n.textContent = txt;
+    }
+  }
+  // The canvas caches nothing by name; a redraw repaints the caption and
+  // any monogram with the new text.
+  _replayMapSchedule();
+}
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("rc:champs-ready", _replayRelabelChamps);
+  document.addEventListener("rc:champ-aliases-ready", _replayRelabelChamps);
+}
 function _replayChampIconUrl(name) {
   if (!name) return "";
   // Use _resolveChampId so display names like "Kai'Sa" / "Wukong" / "Renata
@@ -376,7 +411,8 @@ function _replayViewRefresh() {
         if (m.tracked && m.tracked.win === true)  btn.classList.add("won");
         if (m.tracked && m.tracked.win === false) btn.classList.add("lost");
         btn.dataset.matchId = m.match_id;
-        const champ = (m.tracked && m.tracked.champion_name) || "?";
+        const champTok = (m.tracked && typeof m.tracked.champion_name === "string")
+          ? m.tracked.champion_name : "";
         const verdict = m.tracked && m.tracked.win === true ? "W" :
                         m.tracked && m.tracked.win === false ? "L" : "-";
         const top = document.createElement("span");
@@ -386,7 +422,10 @@ function _replayViewRefresh() {
         span1.textContent = verdict;
         const span2 = document.createElement("span");
         span2.className = "replay-match-champ";
-        span2.textContent = champ;
+        // S144-U-655: the name a person reads; the token rides along so the
+        // index landing can relabel this node in place.
+        span2.dataset.champToken = champTok;
+        span2.textContent = _replayChampText(champTok) || "?";
         const span3 = document.createElement("span");
         span3.className = "replay-match-queue";
         span3.textContent = _replayQueueLabel(m.queue_id);
@@ -700,9 +739,12 @@ function _replayRenderSnapshot(idx, mapTms) {
     const tr = document.createElement("tr");
     if (p.team_won === true) tr.classList.add("won");
     if (p.team_won === false) tr.classList.add("lost");
+    // S144-U-655: the icon keys on the store token, the text a person reads
+    // on its display name (alt and title too); a non-text token paints none.
+    const champTok = (typeof p.champion_name === "string") ? p.champion_name : "";
     const cells = [
       ["replay-col-team",   p.team_id === 200 ? "R" : "B"],
-      ["replay-col-champ",  null, _replayChampIconUrl(p.champion_name), p.champion_name],
+      ["replay-col-champ",  null, _replayChampIconUrl(champTok), champTok],
       ["replay-col-name",   p.summoner_name || ""],
       ["replay-col-num",    e.level != null ? String(e.level) : "-"],
       ["replay-col-num",    e.total_gold != null ? e.total_gold.toLocaleString() : "-"],
@@ -714,10 +756,13 @@ function _replayRenderSnapshot(idx, mapTms) {
       if (c[2]) {
         const img = document.createElement("img");
         img.className = "replay-champ-icon";
-        img.src = c[2]; img.alt = c[3] || "";
-        img.title = c[3] || "";
+        const champTxt = _replayChampText(c[3]);
+        img.src = c[2]; img.alt = champTxt;
+        img.title = champTxt;
+        img.dataset.champToken = c[3];
         const sp = document.createElement("span");
-        sp.textContent = c[3] || "";
+        sp.dataset.champToken = c[3];
+        sp.textContent = champTxt;
         td.append(img, sp);
       } else {
         td.textContent = c[1];
@@ -882,7 +927,7 @@ function _replayMapDraw() {
       if (s.deathPos) dead.push({ s, color });
     } else if (s.visible) {
       alive.push({ p, s, color });
-      if (s.revive) revived.push(p.champion_name || "?");
+      if (s.revive) revived.push(_replayChampText(p.champion_name) || "?");
     }
   }
   // Death spots: a small cross where the victim fell; the badge itself is
@@ -940,7 +985,7 @@ function _replayMapDraw() {
       ctx.font = "bold 17px Lato, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(monogram(p.champion_name), x, y + 1);
+      ctx.fillText(monogram(_replayChampText(p.champion_name)), x, y + 1);
     }
     ctx.lineWidth = 3;
     ctx.strokeStyle = color;

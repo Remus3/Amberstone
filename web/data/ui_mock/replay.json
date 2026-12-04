@@ -123,12 +123,12 @@
       "patch": "16.10",
       "game_creation_ts": 1683936000000,
       "tracked": {
-        "champion_name": "RenataGlasc",
+        "champion_name": "Renata",
         "champion_id": 888,
         "win": false
       },
       "participants": [
-        {"participant_id": 1, "team_id": 100, "champion_id": 888, "champion_name": "RenataGlasc", "summoner_name": "SamplePlayer", "team_won": false},
+        {"participant_id": 1, "team_id": 100, "champion_id": 888, "champion_name": "Renata", "summoner_name": "SamplePlayer", "team_won": false},
         {"participant_id": 2, "team_id": 100, "champion_id": 22,  "champion_name": "Ashe",        "summoner_name": "DuoPartner", "team_won": false}
       ],
       "snapshots": [
@@ -158,7 +158,7 @@
         }
       ],
       "events": [
-        {"clock_s": 88,  "type": "CHAMPION_KILL", "team": 200, "actor": null, "actor_champion": null, "actor_name": "Bot_Opponent_A", "victim": 1, "victim_champion": "RenataGlasc", "victim_name": "SamplePlayer"},
+        {"clock_s": 88,  "type": "CHAMPION_KILL", "team": 200, "actor": null, "actor_champion": null, "actor_name": "Bot_Opponent_A", "victim": 1, "victim_champion": "Renata", "victim_name": "SamplePlayer"},
         {"clock_s": 245, "type": "CHAMPION_KILL", "team": 100, "actor": 2,    "actor_champion": "Ashe", "actor_name": "DuoPartner",   "victim": null, "victim_champion": null,        "victim_name": "Bot_Opponent_B"},
         {"clock_s": 472, "type": "CHAMPION_KILL", "team": 200, "actor": null, "actor_champion": null, "actor_name": "Bot_Opponent_C", "victim": 2, "victim_champion": "Ashe",         "victim_name": "DuoPartner"}
       ]
