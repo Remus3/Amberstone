@@ -4994,8 +4994,27 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // Legion, joined with live LCU mastery. /api/mains is the resolver.
   // Cache TTL 60s; per-puuid keyed so party-tab queries can be added
   // later without invalidating the operator's own cache.
+  //
+  // S144-U-646: the fetch runs through web/js/lib/guarded_fetch.js, keyed
+  // per puuid. Before, the key was marked in flight and cleared only when
+  // the request answered, and every answer was read as `r.ok ? json : null`:
+  //   - a request that never answered pinned the key for the page life
+  //     (the card kept its placeholder and nobody asked again);
+  //   - a failed answer (a 500, a 2xx body with no main_champs list) was
+  //     CACHED as an empty list for the TTL, so the card read "no mains"
+  //     for a minute;
+  //   - a network error asked nobody to render again (a quiet page never
+  //     asked again) and a busy page re-asked it on every lobby render.
+  // Now only a body carrying a main_champs list is an answer; a failed key
+  // is held off for 15 s, then the card asks again on its own (at most 3
+  // in a row); a failure keeps the last list, or, with none, marks the slot
+  // `failed` so _renderMains paints the degraded line.
   const _MAINS = { byPuuid: Object.create(null) };
   const _MAINS_TTL_MS = 60 * 1000;
+  const _mainsGuard = createGuardedFetch();
+  function _mainsRerender() {
+    if (_VIEW.current === "lobby" && _mainsTabState() === "you") _renderMains();
+  }
   function _mainsFetch(puuid, onLand) {
     const key = puuid || "";
     const slot = _MAINS.byPuuid[key];
@@ -5004,19 +5023,24 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       onLand && onLand(slot.cache);
       return;
     }
-    if (slot && slot.inflight) { return; }
-    _MAINS.byPuuid[key] = { ...(slot || {}), inflight: true };
     const url = "/api/mains" + (puuid ? `?puuid=${encodeURIComponent(puuid)}` : "");
-    fetch(url, { cache: "no-store" })
-      .then((r) => r.ok ? r.json() : releaseBody(r))
-      .then((data) => {
-        const champs = (data && Array.isArray(data.main_champs)) ? data.main_champs : [];
-        _MAINS.byPuuid[key] = { cache: { champions: champs }, fetchedAt: Date.now(), inflight: false };
+    _mainsGuard.get(
+      key,
+      url,
+      (data) => Array.isArray(data.main_champs),
+      (data) => {
+        _MAINS.byPuuid[key] = { cache: { champions: data.main_champs },
+                                fetchedAt: Date.now(), failed: false };
         try { onLand && onLand(_MAINS.byPuuid[key].cache); } catch (_) {}
-      })
-      .catch(() => {
-        _MAINS.byPuuid[key] = { cache: null, fetchedAt: now, inflight: false };
-      });
+      },
+      _mainsRerender,
+      () => {
+        const cur = _MAINS.byPuuid[key];
+        if (cur && cur.cache) return;   // a failed refresh keeps the last list
+        _MAINS.byPuuid[key] = { cache: null, fetchedAt: 0, failed: true };
+        _mainsRerender();
+      },
+    );
   }
   function _renderMains() {
     // s209: bail until the champion-name index has loaded - otherwise
@@ -5056,11 +5080,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         _renderMainChamps(mc);
         return;
       }
-      const cached = _MAINS.byPuuid[""] && _MAINS.byPuuid[""].cache;
+      const slot = _MAINS.byPuuid[""];
+      const cached = slot && slot.cache;
       if (cached) {
         _renderMainChamps(cached);
       } else {
-        _renderMainChamps(null);  // shows placeholder
+        // S144-U-646: a failed answer paints the degraded line.
+        _renderMainChamps(null, !!(slot && slot.failed));
       }
       // Always fire a hydrate - re-renders on land. RM-2045: the reply can land
       // AFTER a state envelope carrying lcu.main_champs drew its own rows (state
@@ -5202,11 +5228,13 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       '</span>'
     );
   }
-  function _renderMainChamps(mc) {
+  function _renderMainChamps(mc, failed) {
     const list = document.getElementById("lv-mainchamps-list");
     if (!list) return;
     if (!mc || !Array.isArray(mc.champions) || !mc.champions.length) {
-      list.innerHTML = '<li class="home-empty">main champions populate when LCU mastery data is wired</li>';
+      list.innerHTML = failed
+        ? '<li class="home-empty">Main champions unavailable.</li>'
+        : '<li class="home-empty">main champions populate when LCU mastery data is wired</li>';
       return;
     }
     const champs = mc.champions.slice(0, 4);
