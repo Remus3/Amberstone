@@ -3525,6 +3525,21 @@ function _dsIcon(r, ownedSet, planState, opts) {
   // position), and the first non-owned icon is flagged as the "next" buy.
   if (opts.bm && owned) wrap.classList.add("bm-owned");
   if (opts.bm && opts.next && !owned) wrap.classList.add("bm-next");
+  // S144-U-606: a future pick's fallback tile dims by its border and its
+  // monogram ink (.bm-future, build_module.css); the icon dims inline below.
+  if (!owned && state === "future") wrap.classList.add("bm-future");
+  // S144-U-606: a banded fallback tile draws the icon's 2px plan-colour
+  // stroke (a 1px --border otherwise), from the one colour source: its 1px
+  // border in the plan colour plus a 1px inset shadow. A 2px border would
+  // shrink the tile's content box and lift the bottom-row monogram 1px into
+  // the band's row (measured).
+  const planTile = (tile) => {
+    if (badge) {
+      tile.style.borderColor = badge.color;
+      tile.style.boxShadow = `inset 0 0 0 1px ${badge.color}`;
+    }
+    return tile;
+  };
   if (id) {
     const ver = (ITEMS && ITEMS.version) || "latest";
     const img = document.createElement("img");
@@ -3547,13 +3562,13 @@ function _dsIcon(r, ownedSet, planState, opts) {
         // S144-U-604: the cell lays its tile's monogram out round the
         // band and the count (.bm-fb-cell, build_module.css).
         wrap.classList.add("bm-fb-cell");
-        img.replaceWith(_dsIconFallback(name, id, delta, unit));
+        img.replaceWith(planTile(_dsIconFallback(name, id, delta, unit)));
       }
     };
     wrap.appendChild(img);
   } else {
     wrap.classList.add("bm-fb-cell");
-    wrap.appendChild(_dsIconFallback(name, id, delta, unit));
+    wrap.appendChild(planTile(_dsIconFallback(name, id, delta, unit)));
   }
   if (badge) {
     // S144-U-604: a banded fallback cell moves the band to the top row.

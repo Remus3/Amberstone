@@ -367,6 +367,22 @@
   color: var(--text-dim);
 }
 
+/* S144-U-606: a future pick dims its icon to 0.45 opacity (active_match.js
+   _dsIcon); its fallback tile was not dimmed. The tile dims by a dashed
+   border and a --text-dim monogram (AA on --surface-2 in every theme, as
+   the owned monogram); 0.45 opacity would take the tile's only visible
+   name under 4.5:1. A banded tile (next / swap / partial) draws the icon's
+   2px plan-colour stroke inline (_dsIcon planTile): its 1px border in the
+   plan colour plus a 1px inset shadow, so the content box and the
+   monogram's row do not move. */
+.bm-future .bm-fb {
+  border-style: dashed;
+}
+
+.bm-future .bm-fb-name {
+  color: var(--text-dim);
+}
+
 .bm-fb-cell.bm-banded .bm-fb {
   align-items: flex-end;
 }
