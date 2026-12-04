@@ -117,19 +117,130 @@ class RecommendationResult:
         return self.ranked[0] if self.ranked else None
 
 
+def _ro_uri(path: Path) -> str:
+    """Read-only SQLite URI for ``path`` (S144-T-2109).
+
+    ``as_uri()`` percent-encodes the path. The raw f-string
+    ``file:{path}?mode=ro`` it replaces let a '#' cut the URI short (SQLite then
+    opened - and CREATED, read-write - a different file, so the scan read an
+    empty history and cached it as valid) and a '%xx' decode into another name.
+    Plain ``mode=ro``, never ``immutable=1``: RC's MatchDB writes this database
+    live, so an immutable open could read a torn snapshot.
+    """
+    return path.absolute().as_uri() + "?mode=ro"
+
+
+def _augment_id(value: object) -> int | None:
+    """Return a positive augment id from an LCU field or a caller value, else None.
+
+    S144-T-2111 / -2113: ``int()`` read True as augment 1, truncated 12.7 to 12
+    and let -4 through; a non-numeric value raised. Accepts an int (not a bool)
+    above zero or a string of ASCII digits (the long-standing "77" form).
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        v = value.strip()
+        if v.isascii() and v.isdigit():
+            n = int(v)
+            return n if n > 0 else None
+    return None
+
+
+def _ids(values: object) -> list[int]:
+    """Return the valid, de-duplicated augment ids of ``values``, first-seen order.
+
+    S144-T-2113: one bad element used to drop the WHOLE list (the coercion was
+    all-or-nothing) and a repeated id was ranked, or weighted in the synergy
+    mean, twice. A non-iterable reads as empty.
+    """
+    if isinstance(values, (str, bytes)) or not hasattr(values, "__iter__"):
+        return []
+    out: list[int] = []
+    seen: set[int] = set()
+    try:
+        for x in values:
+            a = _augment_id(x)
+            if a is not None and a not in seen:
+                seen.add(a)
+                out.append(a)
+    except TypeError:
+        return out
+    return out
+
+
 def _participant_for_puuid(detail: dict, puuid: str) -> Optional[dict]:
-    pid_by_puuid = {}
-    for pi in detail.get("participantIdentities") or []:
-        pl = pi.get("player") or {}
-        if pl.get("puuid"):
-            pid_by_puuid[pl["puuid"]] = pi.get("participantId")
-    target_pid = pid_by_puuid.get(puuid)
+    """Return the participant dict whose identity carries ``puuid``, or None.
+
+    S144-T-2110: a non-list participant / identity field, a non-dict entry or
+    player, or an unhashable puuid used to raise out of the scan; each is now
+    a non-match.
+    """
+    idents = detail.get("participantIdentities")
+    parts = detail.get("participants")
+    if not isinstance(idents, list) or not isinstance(parts, list):
+        return None
+    target_pid = None
+    for pi in idents:
+        if not isinstance(pi, dict):
+            continue
+        pl = pi.get("player")
+        if isinstance(pl, dict) and pl.get("puuid") == puuid:
+            target_pid = pi.get("participantId")
+            break
     if target_pid is None:
         return None
-    for p in detail.get("participants") or []:
-        if p.get("participantId") == target_pid:
+    for p in parts:
+        if isinstance(p, dict) and p.get("participantId") == target_pid:
             return p
     return None
+
+
+def _row_outcome(
+    raw: object, gm: str, qids: set,
+) -> tuple[list[int], int] | None:
+    """Return (sorted augment ids, won 0/1) for one ``matches.raw_data`` row.
+
+    None when the row is not a usable game of this mode for the tracked player.
+
+    Never raises on a malformed row (S144-T-2110): a non-UTF-8 blob, a
+    too-deep JSON, a wrong-typed field each skip THIS row only, where one used
+    to raise out of the whole scan and blank the recommender for every pick.
+    S144-T-2112: ``stats.win`` must be a real bool - a truthy "Fail" counted as
+    a win - and a row without one has no known outcome, so it is skipped.
+    """
+    try:
+        rd = json.loads(raw or "{}")
+    except (ValueError, TypeError, RecursionError):
+        return None
+    if not isinstance(rd, dict):
+        return None
+    d = rd.get("lcu_match_detail")
+    tp = rd.get("tracked_puuid")
+    if not isinstance(d, dict) or not isinstance(tp, str) or not tp:
+        return None
+    qid = d.get("queueId")
+    qid_ok = isinstance(qid, int) and not isinstance(qid, bool) and qid in qids
+    if d.get("gameMode") != gm and not qid_ok:
+        return None
+    me = _participant_for_puuid(d, tp)
+    if me is None:
+        return None
+    st = me.get("stats")
+    if not isinstance(st, dict):
+        return None
+    won = st.get("win")
+    if not isinstance(won, bool):
+        return None
+    augs = sorted({
+        a for i in (1, 2, 3, 4, 5, 6)
+        if (a := _augment_id(st.get(f"playerAugment{i}"))) is not None
+    })
+    if not augs:
+        return None
+    return augs, int(won)
 
 
 def _scan_own_history_checked(
@@ -148,7 +259,7 @@ def _scan_own_history_checked(
     if not db_path.exists():
         return OwnHistory(mode=mode), None
     try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        conn = sqlite3.connect(_ro_uri(db_path), uri=True)
     except sqlite3.Error as exc:
         return OwnHistory(mode=mode), f"cannot open {db_path}: {exc}"
     try:
@@ -165,7 +276,6 @@ def _scan_own_history_checked(
             "WHERE raw_data LIKE '%lcu_match_detail%'"
         ).fetchall() if has_matches else []
     except sqlite3.Error as exc:
-        conn.close()
         return OwnHistory(mode=mode), f"query failed: {exc}"
     finally:
         try:
@@ -174,32 +284,10 @@ def _scan_own_history_checked(
             pass
 
     for (raw,) in rows:
-        try:
-            rd = json.loads(raw or "{}")
-        except (json.JSONDecodeError, TypeError):
+        outcome = _row_outcome(raw, gm, qids)
+        if outcome is None:
             continue
-        if not isinstance(rd, dict):
-            continue
-        d = rd.get("lcu_match_detail")
-        tp = rd.get("tracked_puuid")
-        if not isinstance(d, dict) or not tp:
-            continue
-        if d.get("gameMode") != gm and d.get("queueId") not in qids:
-            continue
-        me = _participant_for_puuid(d, tp)
-        if me is None:
-            continue
-        st = me.get("stats") or {}
-        augs = sorted(
-            {
-                int(st[f"playerAugment{i}"])
-                for i in (1, 2, 3, 4, 5, 6)
-                if st.get(f"playerAugment{i}")
-            }
-        )
-        if not augs:
-            continue
-        won = 1 if st.get("win") else 0
+        augs, won = outcome
         n_matches += 1
         total_games += 1
         total_wins += won
@@ -243,7 +331,7 @@ def _history_key(path: Path) -> tuple:
     if not path.exists():
         return (p, "absent")
     try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        conn = sqlite3.connect(_ro_uri(path), uri=True)
     except sqlite3.Error:
         return (p, "unreadable")
     try:
@@ -326,17 +414,11 @@ def recommend(
     """Rank `offered_ids` for the operator given `picked_ids` already taken
     this game. Pure function of (cached external prior, cached own history,
     inputs). Never raises."""
-    try:
-        offered = [int(x) for x in offered_ids if x]
-    except (TypeError, ValueError):
-        offered = []
+    offered = _ids(offered_ids)
     if not offered:
         return RecommendationResult(mode=mode, ranked=[], used_external=False,
                                     n_matches=0, stage=stage)
-    try:
-        picked = [int(x) for x in picked_ids if x]
-    except (TypeError, ValueError):
-        picked = []
+    picked = _ids(picked_ids)
 
     if mode not in _MODE_FILTERS:
         mode = "mayhem"

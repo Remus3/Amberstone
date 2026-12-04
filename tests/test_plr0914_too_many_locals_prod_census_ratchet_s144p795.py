@@ -476,7 +476,7 @@ def test_every_finding_is_a_def_with_assigned_names_in_bound():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 343, "method": 29, "async method": 1}
+    assert kinds == {"function": 342, "method": 29, "async method": 1}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 16
     assert max(sizes) == 128

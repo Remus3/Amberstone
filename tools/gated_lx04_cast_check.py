@@ -219,7 +219,7 @@ def cost_view(costs: scl.CostTable) -> Dict[str, Any]:
 
 
 def _ro_uri(db: Path) -> str | None:
-    """A read-only SQLite URI for ``db`` that creates no file, or None."""
+    """Return a read-only SQLite URI for ``db`` that creates no file, or None."""
     # A plain ``mode=ro`` open of a WAL-mode database with no ``-wal`` / ``-shm``
     # beside it CREATES both and leaves them (measured; rewind_history.db runs
     # WAL), so with no sidecar present the main file is read ``immutable=1``.

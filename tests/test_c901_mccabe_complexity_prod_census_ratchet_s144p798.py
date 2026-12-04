@@ -147,7 +147,7 @@ _CENSUS = {
     "core/arena_augment_playline.py": 1,
     "core/arena_coach_shadow.py": 1,
     "core/augment_external_source.py": 3,
-    "core/augment_recommender.py": 2,
+    "core/augment_recommender.py": 1,
     "core/build_order.py": 1,
     "core/build_planner/champ_kit_data.py": 2,
     "core/build_planner/kit_synergy.py": 1,

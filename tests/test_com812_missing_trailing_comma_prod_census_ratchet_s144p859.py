@@ -172,7 +172,7 @@ _CENSUS = {
     "core/arena_deterministic_coach.py": 1,
     "core/arena_target_rule.py": 1,
     "core/augment_external_source.py": 2,
-    "core/augment_recommender.py": 5,
+    "core/augment_recommender.py": 4,
     "core/build_order.py": 10,
     "core/build_order_precompute.py": 3,
     "core/build_order_variants.py": 2,

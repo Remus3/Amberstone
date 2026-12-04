@@ -89,8 +89,10 @@ def _num(v: Any) -> Optional[float]:
 
 
 def _usable_key(v: Any) -> bool:
-    """A config_key that can carry game.cfg's value: a non-blank str, not the
-    ``unknown`` fallback."""
+    """Return True for a config_key that can carry game.cfg's value.
+
+    That is a non-blank str, not the ``unknown`` fallback.
+    """
     return isinstance(v, str) and bool(v.strip()) and v != UNKNOWN_CONFIG_KEY
 
 
@@ -103,14 +105,17 @@ def _stem_kind(stem: str) -> str:
 
 
 def _clean(v: Any) -> str:
-    """str(v) as one printable ASCII line: control and non-ASCII characters
-    are escaped (\\n, \\x1b, \\u4e2d), so a value cannot add a line."""
+    """Render str(v) as one printable ASCII line.
+
+    Control and non-ASCII characters are escaped (\\n, \\x1b, \\u4e2d), so a
+    value cannot add a line.
+    """
     return "".join(c if " " <= c <= "~" else c.encode("unicode_escape").decode("ascii")
                    for c in str(v))
 
 
 def _scrub(obj: Any) -> Any:
-    """A copy with every non-finite float replaced by None (strict JSON)."""
+    """Return a copy with every non-finite float replaced by None (strict JSON)."""
     if isinstance(obj, float):
         return obj if math.isfinite(obj) else None
     if isinstance(obj, dict):
