@@ -9,7 +9,8 @@ panels are hidden by their own renderer in some modes, whatever the pref:
 - Ward Heatmap (#am-ward-heat): _renderWardHeatTick hides it in ARAM and
   Arena (R30, S144-U-663) and the TFT fallback path hides it in TFT;
 - Spike Curve / Spike Markers (#am-spike-curve, #am-spike-markers): hidden
-  in TFT (no _SPK_MODE_MAP entry for tft);
+  in TFT (no _SPK_MODE_MAP entry for tft); since S144-U-665 the curve is
+  hidden in Arena too (its route takes a 5 v 5 roster only);
 - ARAM Balance Grid (#aram-balance-panel): aram_balance.js draws it only
   in ARAM and hides it in every other mode, out of game included.
 So the ARAM / ARENA tabs offered a Ward Heatmap checkbox, the TFT tab
@@ -47,7 +48,7 @@ REGISTRY = [
 # Panel -> the contexts its row is NOT offered in.
 ABSENT = {
     "am-ward-heat": {"in-game-aram", "in-game-arena", "in-game-tft"},
-    "am-spike-curve": {"in-game-tft"},
+    "am-spike-curve": {"in-game-arena", "in-game-tft"},
     "am-spike-markers": {"in-game-tft"},
     "aram-balance-panel": {"in-game-sr", "in-game-arena", "in-game-tft",
                            "out-game"},
@@ -167,6 +168,8 @@ def test_each_tab_lists_only_the_panels_that_can_draw_there(settings_page):
     assert "Ward Heatmap" in rows["in-game-sr"]["names"]
     assert "Ward Heatmap" not in rows["in-game-arena"]["names"]
     assert "Ward Heatmap" not in rows["in-game-aram"]["names"]
+    assert "Spike Curve" not in rows["in-game-arena"]["names"]
+    assert "Spike Markers" in rows["in-game-arena"]["names"]
     assert rows["in-game-aram"]["names"][-1] == "ARAM Balance Grid"
     assert "ARAM Balance Grid" not in rows["in-game-sr"]["names"]
 

@@ -71,7 +71,8 @@ const PANELS = Object.freeze([
   // never hides it anywhere else (see panelOfferedIn). An entry without
   // `contexts` is offered on every tab. Measured renderer gates:
   //   spike curve / markers - no _SPK_MODE_MAP entry for tft
-  //     (active_match.js), so hidden in TFT;
+  //     (active_match.js), so hidden in TFT; the curve is hidden in Arena
+  //     too (S144-U-665: its route takes a 5 v 5 roster only);
   //   ward heat - _renderWardHeatTick hides it in ARAM and Arena (R30,
   //     S144-U-663), the TFT fallback path hides it in TFT;
   //   ARAM balance - aram_balance.js draws it in ARAM only.
@@ -80,7 +81,7 @@ const PANELS = Object.freeze([
   Object.freeze({
     id: "am-spike-curve",
     label: "Spike Curve",
-    contexts: Object.freeze(["in-game-sr", "in-game-aram", "in-game-arena", "out-game"]),
+    contexts: Object.freeze(["in-game-sr", "in-game-aram", "out-game"]),
   }),
   Object.freeze({
     id: "am-spike-markers",

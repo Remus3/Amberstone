@@ -351,8 +351,9 @@ test("normalizeTab: junk falls back to the given context, then to SR", () => {
 
 // The tabs each kept panel's row is offered on (a panel absent here is
 // offered on every tab). Measured renderer gates; see the registry comment.
+// S144-U-665: the spike curve is not offered on the ARENA tab.
 const OFFERED = {
-  "am-spike-curve": ["in-game-sr", "in-game-aram", "in-game-arena", "out-game"],
+  "am-spike-curve": ["in-game-sr", "in-game-aram", "out-game"],
   "am-spike-markers": ["in-game-sr", "in-game-aram", "in-game-arena", "out-game"],
   "am-ward-heat": ["in-game-sr", "out-game"],
   "aram-balance-panel": ["in-game-aram"],

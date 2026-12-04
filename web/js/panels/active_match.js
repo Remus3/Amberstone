@@ -1955,7 +1955,7 @@ export function renderActiveMatch(payload, ctx) {
   // once per (sorted ids + mode) tuple. Cache is module-scope in
   // spike_curve.js, so re-mounts during a single CS session don't
   // refetch. Skips silently in TFT / lobby / pre-game (mode not in
-  // _SPK_MODE_MAP or no liveclient).
+  // _SPK_MODE_MAP or no liveclient) and in Arena (S144-U-665).
   _renderSpikeCurveFromCtx(ctx);
   _renderSpikeMarkersFromCtx(ctx, p, ownedIds);
 
@@ -3224,9 +3224,13 @@ function _renderSpikeCurveFromCtx(ctx) {
   const lc = (ctx && ctx.liveclient) || null;
   const modeLow = String((ctx && ctx.mode) || "").toLowerCase();
   const spkMode = _SPK_MODE_MAP[modeLow];
-  if (!spkMode) {
-    // Unsupported mode (TFT / lobby / unknown). Hide the container so
-    // it doesn't reserve 40px of empty space.
+  // S144-U-665: Arena too. /api/spike-curve answers only a 5 v 5 roster and
+  // an Arena lobby is teams of two, so the strip read "power curve
+  // unavailable" all game. The spike MARKERS strip is per champion and keeps
+  // its ARENA mode (_SPK_MODE_MAP stays whole for it).
+  if (!spkMode || spkMode === "ARENA") {
+    // Unsupported mode (TFT / lobby / unknown / Arena). Hide the container
+    // so it doesn't reserve 40px of empty space.
     if (mount.dataset.spkState !== "hidden") {
       mount.dataset.spkState = "hidden";
       mount.style.display = "none";

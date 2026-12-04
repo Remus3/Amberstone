@@ -25,7 +25,8 @@ strip are unchanged. The empty line stays quieter than --text. After: 6.37
 (hextech) to 8.18 (terminal), both lines, every mode and viewport.
 
 Checked per theme: every rendered empty line reaches 4.5:1 (sr renders
-both; aram and arena hide the ward heat strip, so only the spike line); each
+both; aram hides the ward heat strip, so only the spike line; arena hides
+both since S144-U-663 / S144-U-665, so it has no empty line to check); each
 line is --text-dim at opacity 1 down its whole ancestor chain; its font
 size and box height are the documented exception values; and it reads
 dimmer than full --text on the same surface.
@@ -37,16 +38,15 @@ from tests.snapshot_panels.test_ds_cards_muted_text_contrast import _HELPERS
 from tests.snapshot_panels.test_ds_matchup_text_contrast import _ratio
 
 _THEMES = ["hextech", "terminal", "ember", "bloodmoon", "moonlit", "arcane"]
-_MODES = ["sr", "arena", "aram"]
+_MODES = ["sr", "aram"]
 _VIEWPORTS = [(1920, 920), (923, 1280)]
 _IDS = [f"{w}x{h}" for w, h in _VIEWPORTS]
 _AA = 4.5
 _SHEET = "*, *::before, *::after { transition: none !important; }"
-# The empty lines each mode renders under ?ui_mock=1 (aram and, since
-# S144-U-663, arena hide ward heat).
+# The empty lines each mode renders under ?ui_mock=1 (aram hides ward heat;
+# arena hides both strips, S144-U-663 / S144-U-665, and is not measured).
 _EXPECT = {
     "sr": {".spk-empty", ".wh-empty"},
-    "arena": {".spk-empty"},
     "aram": {".spk-empty"},
 }
 # The documented font-size exceptions and the box each line fills, as
