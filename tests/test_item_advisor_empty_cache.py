@@ -1,25 +1,27 @@
 """item_advisor.py - empty-sentinel conflation + failed-load cache poisoning.
 
 Slice E of the lane/true-audit pass (2026-09-11). Ground truth measured against
-``item_advisor.py`` at 9706c65c7 before any edit:
+``item_advisor.py`` at 9706c65c7 before any edit (each site is named by symbol,
+so it survives an edit above it):
 
-H3 (REAL) - ``resolve_build`` returns ``[]`` for an UNKNOWN champion (:336-337)
-and ALSO ``[]`` for a KNOWN champion whose every curated item is already owned
-or exclusion-redundant (:373-380). ``get_purchase_advice`` (:602-604) then
-labels BOTH "Unknown champion"; its "BUILD COMPLETE" branch (:615-616) is dead
-whenever ``current_items`` is passed. The frozen caller
-``app/_game_lifecycle.py:482-488`` always passes ``current_items`` and renders
+H3 (REAL) - ``resolve_build`` returns ``[]`` for an UNKNOWN champion (its
+``champion not in CHAMPION_BUILDS`` early return) and ALSO ``[]`` for a KNOWN
+champion whose every curated item is already owned or exclusion-redundant (the
+empty-remaining return at the end of the function). ``get_purchase_advice`` then
+labels BOTH "Unknown champion"; its "BUILD COMPLETE" branch is dead whenever
+``current_items`` is passed. The frozen caller (the ``get_purchase_advice`` call
+in ``app/_game_lifecycle.py``) always passes ``current_items`` and renders
 ``adv["display"]`` straight into ``app.data["reset_item"]``, so a full-build
 Jinx - one of the six curated champions - read "Unknown champion" on screen.
 
-H1 (REAL) - ``_load_exclusions`` (:394-403) caches ``{}`` PERMANENTLY on any
-read or parse error (sentinel ``is not None`` at :397) and the module imports
-no logging, so after ONE transient read error ``is_redundant`` runs
-exclusion-blind for the process lifetime with nothing retrying and nothing
-logged. ``tools/build_portable.py:134-135`` creates ``data/`` as an EMPTY
-placeholder, so a portable deploy takes this branch on its first call. The
-sibling ``_load_matchup_weights`` (:272-283) takes the opposite branch (never
-caches a failure, re-reads every call) and is equally silent.
+H1 (REAL) - ``_load_exclusions`` cached ``{}`` PERMANENTLY on any read or parse
+error (its ``is not None`` sentinel) and the module imported no logging, so
+after ONE transient read error ``is_redundant`` ran exclusion-blind for the
+process lifetime with nothing retrying and nothing logged. At 9706c65c7
+``tools/build_portable.py`` (``_RUNTIME_DIRS``, since removed) created ``data/``
+as an EMPTY placeholder, so a portable deploy took this branch on its first
+call. The sibling ``_load_matchup_weights`` took the opposite branch (never
+cached a failure, re-read every call) and was equally silent.
 
 H2 (REFUTED) - no consumer mutates a module dict in place; every structure
 that escapes the module is a fresh ``list`` / ``str`` / ``tuple``. No test
