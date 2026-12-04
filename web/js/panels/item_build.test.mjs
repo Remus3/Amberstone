@@ -611,3 +611,25 @@ test("F7: an over-long sr_items name is not a tile", async () => {
   const names = els["ib-recommended"].querySelectorAll(".item-name").map((n) => n.textContent);
   assert.deepStrictEqual(names, ["Bloodthirster"]);
 });
+
+test("S144-U-632: a hung list request does not pin the header label's retry", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 5_000_000 });
+  let hang = true;
+  const { els, calls, m } = await setup((c) => {
+    if (c.url !== "/api/loadout/list" || hang) return new Promise(() => {});
+    return Promise.resolve(resp({ variants: [{ key: "k", label: "Crit" }] }));
+  });
+  m._updateItemBuildHeader("Jinx", "aram");
+  await flush();
+  assert.strictEqual(listCalls(calls).length, 1);
+  t.mock.timers.tick(8000);  // LIST_TIMEOUT_MS: the label fetch gives up
+  await flush();
+  assert.strictEqual(els["ib-build-label"].textContent, "Jinx \u00b7 Build");
+  t.mock.timers.tick(31_000);  // past LIST_RETRY_MS
+  hang = false;
+  m._updateItemBuildHeader("Jinx", "aram");
+  await flush();
+  assert.strictEqual(listCalls(calls).length, 2,
+    "the retry joined the still-pending hung request instead of asking again");
+  assert.strictEqual(els["ib-build-label"].textContent, "Jinx \u00b7 Crit");
+});

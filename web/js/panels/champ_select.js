@@ -1999,6 +1999,7 @@ const _CSV_DS_FAIL     = Object.create(null);  // S144-U-628
 // modes for the same champion can carry different variant sets.
 const _CSV_USER_CACHE    = Object.create(null);
 const _CSV_USER_INFLIGHT = Object.create(null);
+const _CSV_USER_FAIL     = Object.create(null);  // S144-U-632
 
 // item 1 Phase 2: parallel cache for the deduped rune-page model from
 // /api/loadout/rune-pages (rune-follows-build). Keyed champion|mode like the
@@ -3283,7 +3284,6 @@ function _csvFetchUserVariants(champion, mode) {
   if (!champion || !mode) return;
   const key = `${champion}|${mode}`;
   if (_CSV_USER_CACHE[key] !== undefined || _CSV_USER_INFLIGHT[key]) return;
-  _CSV_USER_INFLIGHT[key] = true;
   // UI scale v2.1 page #8 audit (2026-05-23): when body.dataset.uiMock
   // === "1", short-circuit the live POST and seed the cache from the
   // mock fixture so the build chooser renders the operator-curated
@@ -3291,6 +3291,7 @@ function _csvFetchUserVariants(champion, mode) {
   // the fixture the page renders (CS_MOCK_FIXTURES), never SR for every mode.
   const isMock = !!(document && document.body && document.body.dataset.uiMock === "1");
   if (isMock) {
+    _CSV_USER_INFLIGHT[key] = true;
     fetch(_csvMockFixtureUrl(), { cache: "no-store" })
       .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((data) => {
@@ -3304,26 +3305,30 @@ function _csvFetchUserVariants(champion, mode) {
   }
   // item 186: dedupFetch coalesces with item_build.js's parallel POSTs
   // for the same (champion, mode) tuple within the 100ms render-storm
-  // grace window.
-  dedupFetch("/api/loadout/list", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ champion, mode }),
-  })
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((data) => {
-      _CSV_USER_INFLIGHT[key] = false;
+  // grace window. S144-U-632: a 2xx answer is kept for the page life (an
+  // empty list included); a non-2xx, a network error or no answer within
+  // _CSV_ONCE_TIMEOUT_MS is NOT cached - it is held off and retried a
+  // bounded number of times (_csvGuardedOnceFetch). Before, a failure
+  // cached the empty list, so the operator's saved builds never showed for
+  // the page life, and a request that never answered pinned the key. The
+  // timeout's abort signal is not passed on: dedupFetch passes a signalled
+  // call straight through and it would stop coalescing. The retry still
+  // reaches the network, because dedupFetch does not join a request
+  // pending longer than DEDUP_MAX_JOIN_MS.
+  _csvGuardedOnceFetch(_CSV_USER_INFLIGHT, _CSV_USER_FAIL, key,
+    () => dedupFetch("/api/loadout/list", {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ champion, mode }),
+    }),
+    () => true,
+    (data) => {
       // Mark "empty" with [] (truthy in lookup) so we don't refetch
       // forever for champions/modes with no user variants saved.
-      const variants = (data && Array.isArray(data.variants))
-        ? data.variants : [];
+      const variants = Array.isArray(data.variants) ? data.variants : [];
       _CSV_USER_CACHE[key] = variants;
       // s209 v2: rAF-coalesced - see _csvScheduleRender.
       if (variants.length) _csvScheduleRender();
-    })
-    .catch(() => {
-      _CSV_USER_INFLIGHT[key] = false;
-      _CSV_USER_CACHE[key] = [];
     });
 }
 
