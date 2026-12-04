@@ -5,10 +5,12 @@
 // synthetic cs (active_match.js _amDsSyntheticCs) whose queue_id is 420 /
 // 450 / 1750 for an SR / ARAM / Arena game, so this maps the live game too.
 //
-// Same table as ds_relscore.js _DSR_MODE_MAP, ds_knobs.js _DSK_MODE_MAP and
-// ds_statcheck.js _DSS_MODE_MAP (ds_queue_mode.test.mjs pins that they
-// agree). Anything else, ARURF 900 and URF 1900 on the Rift included, is SR,
-// which every DS route accepts. Pure, no DOM. ASCII only.
+// S144-U-682: the ONE table. ds_relscore.js, ds_knobs.js and ds_statcheck.js
+// import dsModeForQueue instead of carrying their own copy
+// (ds_queue_mode.test.mjs pins that they read this function). Anything else,
+// ARURF 900 and URF 1900 on the Rift included, is SR, which every DS route
+// accepts; so is a non-integer (450.5, [1750], true), which the old
+// `queueId | 0` copies turned into a real queue. Pure, no DOM. ASCII only.
 
 const _MODE_BY_QUEUE = Object.freeze({
   450: "ARAM", 920: "ARAM", 2400: "ARAM",

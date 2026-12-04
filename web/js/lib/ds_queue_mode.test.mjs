@@ -3,8 +3,9 @@
 // S144-U-677: dsModeForQueue is the queue_id -> DS mode table the sweep,
 // matchup and profile cards now read. It must answer what the relscore, knobs
 // and statcheck cards answer for the same queue, or the cards in one Active
-// Match pane would ask their routes for different modes. Run with
-// `node --test`. ASCII only.
+// Match pane would ask their routes for different modes. S144-U-682: those
+// three now import this function, so the pin is identity plus agreement on
+// junk input. Run with `node --test`. ASCII only.
 
 import test from "node:test";
 import assert from "node:assert";
@@ -35,15 +36,42 @@ test("every answer is one the DS routes accept", () => {
   }
 });
 
+// S144-U-682: junk a queue_id can hold. relscore and knobs used to read
+// `queueId | 0`, which turned 450.5, "450.5", [450] and [1750] into a real
+// queue (ARAM / ARENA) while statcheck and this table answered SR.
+const JUNK = [
+  450.5, "450.5", 1750.9, "1750.9", [450], [1750], ["450"], true, false,
+  undefined, null, "", "abc", NaN, Infinity, -Infinity, {}, [],
+  { valueOf: () => 450 }, { toString: () => "1750" },
+];
+
 test("it agrees with the relscore, knobs and statcheck cards", () => {
-  for (const q of QUEUES) {
+  for (const q of [...QUEUES, ...JUNK]) {
     const want = dsModeForQueue(q);
-    assert.strictEqual(relscore._modeForQueue(q), want, `relscore ${q}`);
-    assert.strictEqual(knobs._modeForQueue(q), want, `knobs ${q}`);
-    assert.strictEqual(statcheck._modeFromQueue(q), want, `statcheck ${q}`);
+    assert.strictEqual(relscore._modeForQueue(q), want, `relscore ${String(q)}`);
+    assert.strictEqual(knobs._modeForQueue(q), want, `knobs ${String(q)}`);
+    assert.strictEqual(statcheck._modeFromQueue(q), want, `statcheck ${String(q)}`);
   }
-  assert.deepStrictEqual({ ...lib._MODE_BY_QUEUE },
-                         { ...statcheck._DSS_MODE_MAP });
+});
+
+test("S144-U-682: the three cards read this one table, not a copy", () => {
+  // The same function object, so a queue added here reaches every card.
+  assert.strictEqual(relscore._modeForQueue, dsModeForQueue);
+  assert.strictEqual(knobs._modeForQueue, dsModeForQueue);
+  assert.strictEqual(statcheck._modeFromQueue, dsModeForQueue);
+  for (const m of [relscore, knobs, statcheck]) {
+    for (const k of Object.keys(m)) {
+      assert.ok(!/MODE_MAP/.test(k), `a card still exports its own table ${k}`);
+    }
+  }
+});
+
+test("S144-U-682: a non-integer queue is SR on every card", () => {
+  for (const q of [450.5, "450.5", 1750.9, [450], [1750], ["450"], true]) {
+    assert.strictEqual(dsModeForQueue(q), "SR", String(q));
+    assert.strictEqual(relscore._modeForQueue(q), "SR", `relscore ${String(q)}`);
+    assert.strictEqual(knobs._modeForQueue(q), "SR", `knobs ${String(q)}`);
+  }
 });
 
 test("a digit string reads as its number; anything else is SR", () => {
