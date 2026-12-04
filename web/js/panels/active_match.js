@@ -3573,6 +3573,9 @@ function _dsIcon(r, ownedSet, planState, opts) {
     // 7-bit ASCII while rendering the check (repo no-unicode-literal rule).
     // S144-U-601: the one caller (the build rows) always passes opts.bm, so
     // the inline 9px OWNED band a non-bm caller drew is gone.
+    // S144-U-605: the check is a band (--fs-xs, build_module.css), so an
+    // owned fallback cell moves it to the top row, clear of the monogram.
+    wrap.classList.add("bm-banded");
     const ck = document.createElement("div");
     ck.className = "bm-check";
     ck.setAttribute("aria-label", "owned");

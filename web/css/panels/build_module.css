@@ -215,16 +215,25 @@
   filter: grayscale(1);
 }
 
+/* S144-U-605: the check was 11px at top 14px on a 0.6 backing, under
+   --fs-xs with no documented exception (the green ink under 4.5:1 over a
+   white icon pixel). It is now an --fs-xs band centred on the 44px icon
+   (top = (44 - 24) / 2, as .bm-state and .bm-own-badge) on a 0.8 backing.
+   An owned cell is banded (active_match.js _dsIcon), so on a fallback tile
+   the check takes the top row and the monogram the bottom row. */
 .bm-check {
   position: absolute;
   left: 0;
   right: 0;
-  top: 14px;
+  top: 10px;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
+  line-height: 20px;
+  padding: 2px 0;
   color: var(--good, #5dd47e);
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
   pointer-events: none;
 }
 
@@ -337,8 +346,25 @@
   white-space: nowrap;
 }
 
-.bm-fb-cell.bm-banded .bm-state {
+.bm-fb-cell.bm-banded .bm-state,
+.bm-fb-cell.bm-banded .bm-check {
   top: 0;
+}
+
+/* S144-U-605: the owned and next-buy channels reach the fallback tile;
+   .bm-owned img and .bm-next img never matched it. The next buy draws the
+   icon's 2px #6cf outline. An owned tile's monogram drops to --text-dim
+   (dimmer than --text, still 4.5:1 or better on the tile in every theme);
+   the check band and the sorted-left place stay the other owned channels.
+   The icon's 0.4 opacity is not copied: it would take the monogram, the
+   tile's only visible name, under 4.5:1. */
+.bm-next .bm-fb {
+  outline: 2px solid #6cf;
+  outline-offset: 1px;
+}
+
+.bm-owned .bm-fb-name {
+  color: var(--text-dim);
 }
 
 .bm-fb-cell.bm-banded .bm-fb {
