@@ -778,6 +778,40 @@ export function _amBuildPainted(el) {
   return !!(el && el.innerHTML && el.dataset && el.dataset.amBuildSig !== undefined);
 }
 
+// S144-U-679: the BUILD pane's empty line. Its picks and orders are keyed on the
+// coach row's champion, and a row the server marks coaching_disabled (the mode's
+// live coaching is off by policy, dashboard/_state_builder.py
+// _mark_policy_disabled) is the neutral placeholder with no champion, so nothing
+// will ever land: "waiting for live data..." was false for the whole game. Only
+// the literal true counts. _amBuildEmptyKind names the line a row would get; it
+// is stamped on the pane (data-am-build-empty) so the retain guard can tell the
+// two lines apart.
+export function _amBuildEmptyKind(p) {
+  return (p && p.coaching_disabled === true) ? "off" : "waiting";
+}
+
+// S144-U-679: the line itself, or null when none is drawn. "off" shows whenever
+// the BUILD module is not drawn: owned items alone draw nothing in the pane (no
+// module without a champion), and they resolve only once the items index lands,
+// so keying "off" on them made the line depend on load timing. "waiting" keeps
+// its old condition (no picks and no owned items).
+export function _amBuildEmptyLine(p, drawsModule, hasPicksOrOwned) {
+  if (_amBuildEmptyKind(p) === "off") {
+    return drawsModule ? null : ["BUILD", "off - live coaching is disabled", "off"];
+  }
+  return hasPicksOrOwned ? null : ["BUILD", "waiting for live data...", "waiting"];
+}
+
+// S144-U-679: the hasContent the retain guard takes. A paint that is only the
+// empty line is kept only while it is still the right one: a policy flip either
+// way (waiting -> off, off -> waiting) repaints instead of keeping the stale line.
+// Every other paint is retained exactly as _amBuildPainted says.
+export function _amBuildRetainable(el, p) {
+  if (!_amBuildPainted(el)) return false;
+  const shown = el.dataset.amBuildEmpty;
+  return !shown || shown === _amBuildEmptyKind(p);
+}
+
 // S144-U-215: the Daemon Slayer row's text when it has no pick to show. Six
 // inventory items is the finished build the coach stops ranking for
 // (active_match_complete.json: daemon_slayer_picks [] at six items), so the row
@@ -959,7 +993,7 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   // holds a good render, keep it - game-end hides the whole active-match surface
   // upstream, so this never wedges a stale pane after the match.
   if (_shouldRetainBuild(champion, picks.length,
-        metaOrder.length || ultimateOrder.length, _amBuildPainted(build))) {
+        metaOrder.length || ultimateOrder.length, _amBuildRetainable(build, p))) {
     return;
   }
   // S144-U-368: the newest inputs this pane was handed (a signature
@@ -1012,6 +1046,9 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
     ch: Array.isArray(_BUILD_PLAN.counterHints)
       ? _BUILD_PLAN.counterHints.map((h) => `${(h && h.criterion) || ""}:${(h && h.satisfied) ? 1 : 0}`)
       : 0,
+    // S144-U-679: the empty line's kind (off vs waiting), so a policy flip
+    // repaints a pane that otherwise draws from the same empty inputs.
+    cd: _amBuildEmptyKind(p),
   });
   // Short-circuit ONLY when the sig matches AND the DOM still holds content. The
   // innerHTML guard is the R27 reshow fix (test_render_dedup_reshow): if an outer
@@ -1036,6 +1073,7 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   let shaperHost = null;
 
   build.innerHTML = "";
+  delete build.dataset.amBuildEmpty; // S144-U-679: re-stamped below if empty
 
   // WP-D2: re-render hook for the right-click radial - clears the idempotency
   // sig and repaints so an operator override (shift/defer/keep/silence) shows at
@@ -1197,9 +1235,14 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
       build.appendChild(strip);
     }
   }
-  if (!picks.length && !ownedNames.length) {
-    // Empty pane shouldn't be blank - surface that we're waiting.
-    build.appendChild(_line("BUILD", "waiting for live data..."));
+  // Empty pane shouldn't be blank - surface that we're waiting, or, on a
+  // policy-off row, that nothing is coming (S144-U-679).
+  const emptyLine = _amBuildEmptyLine(p,
+    !!(dedupedPicks.length || metaOrder.length || ultimateOrder.length || champion),
+    !!(picks.length || ownedNames.length));
+  if (emptyLine) {
+    build.appendChild(_line(emptyLine[0], emptyLine[1]));
+    build.dataset.amBuildEmpty = emptyLine[2];
   }
   // S144-U-375: hand focus back only now that the whole body is rebuilt.
   // focus() lays the page out; run right after the module (before DEFENSE /
