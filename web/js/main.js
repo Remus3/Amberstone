@@ -4993,10 +4993,14 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const coach = d.coach || {};
     const mode = d.mode || "sr";
     const lc = d.liveclient || null;
+    const phase = d.phase || "InProgress";
     renderActiveMatch(coach, {
       mode: mode,
-      lcuPhase: d.phase || "InProgress",
+      lcuPhase: phase,
       liveclient: lc,
+      // S144-U-670: the CALL pane's idle line asks the B4 gate about the
+      // game this fixture depicts, not the page's own /api/state.
+      gate: { mode_key: mode, liveclient: lc || {}, lcu: { phase: phase } },
     });
     // HZ-D1 Phase 4: overlay-only DS fight-model pane (self-gated on
     // body[data-shell="overlay"]).

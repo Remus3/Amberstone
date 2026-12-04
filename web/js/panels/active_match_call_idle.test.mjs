@@ -41,3 +41,24 @@ test("a coach with no clock is still waiting, gate open or closed", () => {
     assert.deepStrictEqual(f({ game_time_s: "444" }, allowed), WAIT);
   }
 });
+
+// S144-U-670: the state the idle line's gate is asked about. The ui_mock
+// dispatch passes ctx.gate (built from the fixture); the live path passes
+// none and the cached envelope answers.
+const g = am._amIdleGateState;
+
+test("ctx.gate, when a plain object, is the state the gate reads", () => {
+  const latest = { mode_key: "client", liveclient: {} };
+  const gate = { mode_key: "arena", liveclient: { level: 15 }, lcu: { phase: "InProgress" } };
+  assert.strictEqual(g({ mode: "arena", gate }, latest), gate);
+});
+
+test("no usable ctx.gate falls back to the cached envelope", () => {
+  const latest = { mode_key: "aram", liveclient: { level: 3 } };
+  for (const ctx of [undefined, null, {}, { mode: "sr" }, { gate: null },
+                     { gate: [] }, { gate: "arena" }, { gate: 1 },
+                     Object.create({ gate: { mode_key: "arena" } })]) {
+    assert.strictEqual(g(ctx, latest), latest);
+  }
+  assert.strictEqual(g(null, null), null);
+});

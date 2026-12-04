@@ -314,13 +314,12 @@ def test_twin_renders_the_served_arena_tick(mock_server, pw_browser,
     assert any("active_match_arena_live.json" in u for u in asked), asked
     # U-661: the subtitle names the served clock (18:27.7 -> 18:28).
     assert got["sub"] == "ARENA - Vayne - 18:28 - phase InProgress", got
-    # U-662: a ticked Arena row never claims to be waiting for a tick. The
-    # B4 client gate (live_directive_gate.js directivesAllowed) reads the
-    # page's /api/state, which is empty under ui_mock, so the twin shows the
-    # no-feed wording; a real live tick reads "live calls are off in game"
+    # U-662: a ticked Arena row never claims to be waiting for a tick.
+    # S144-U-670: the idle line asks the B4 client gate about the fixture's
+    # own game (ctx.gate), so the twin reads what a real live tick reads
     # (pinned on the served row by test_arena_served_call_pane_s144u662.py).
     assert "waiting for coach tick" not in got["call"].lower(), got
-    assert got["call"] == "COACHrunning - no call this tick", got
+    assert got["call"] == "COACHrunning - live calls are off in game", got
     # U-663 / U-665: no ward strip, no spike curve in Arena.
     assert not got["ward"], got
     assert not got["curve"], got

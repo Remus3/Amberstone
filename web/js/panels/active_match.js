@@ -1935,8 +1935,11 @@ export function renderActiveMatch(payload, ctx) {
       // panel rendered nothing while coach tick was lagging.
       // S144-U-662: a coach that HAS ticked but has nothing paintable is
       // not waiting - _amCallIdleLine names which case this is.
+      // S144-U-670: the ui_mock dispatch passes ctx.gate (the fixture's own
+      // mode / liveclient / phase), so the idle wording describes the game
+      // the page depicts; gp above keeps reading state.latest.
       call.innerHTML = "";
-      const idle = _amCallIdleLine(p, directivesAllowed(state.latest));
+      const idle = _amCallIdleLine(p, directivesAllowed(_amIdleGateState(ctx, state.latest)));
       call.appendChild(_line(idle[0], idle[1]));
     }
   }
@@ -2786,6 +2789,16 @@ function _amSubClock(p) {
 // clock (the one _amSubClock reads) has ticked: it reads "live calls are off
 // in game" while the B4 client gate is closed, else "no call this tick". A
 // coach with no clock is still waiting.
+// S144-U-670: the state the idle line's B4 gate question is asked about. The
+// ui_mock dispatch (main.js _amMockDispatch) passes ctx.gate built from the
+// fixture it renders, a state-shaped {mode_key, liveclient, lcu}; the live
+// path passes none and the cached envelope answers, as before. Only a plain
+// object counts; anything else falls back to the envelope.
+function _amIdleGateState(ctx, latest) {
+  const g = ctx && typeof ctx === "object" && Object.hasOwn(ctx, "gate") ? ctx.gate : null;
+  return g && typeof g === "object" && !Array.isArray(g) ? g : latest;
+}
+
 function _amCallIdleLine(p, allowed) {
   if (_amSubClock(p) === "-") return ["RIGHT NOW", "waiting for coach tick..."];
   return ["COACH", allowed ? "running - no call this tick"
@@ -4055,4 +4068,5 @@ export const __test = {
   _amLiveNowMinute,
   _amSubClock,
   _amCallIdleLine,
+  _amIdleGateState,
 };
