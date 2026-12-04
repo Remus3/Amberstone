@@ -8585,20 +8585,56 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       // the title keeps the full stamp readable on hover.
       host.title = host.textContent;
     }
-    async function fetchRcVersion() {
+    // S144-U-649: both asks below are bounded and latched. check() used to
+    // AWAIT a bare /api/health fetch before it asked /api/ui-version, so a
+    // hung /api/health held the stamp and the auto-reload for good while
+    // every 4 s tick started another pending ask; a hung /api/ui-version
+    // piled up the same way; and a version that landed after the first
+    // stamp (a failed first /api/health) never reached the footer. Now
+    // each ask is aborted after STATE_POLL_TIMEOUT_MS (declared above
+    // setupHttpFallback; it covers the body read), each holds an inflight
+    // latch cleared in its finally, the version ask runs beside the
+    // ui-version poll instead of in front of it, and a late version
+    // repaints the stamp. Resolves to the parsed body, or null on a
+    // non-2xx answer.
+    let askingVer = false;
+    let checking = false;
+    async function _getJsonBounded(url) {
+      const ctl = (typeof AbortController === "function")
+                ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), STATE_POLL_TIMEOUT_MS)
+                        : null;
       try {
-        const r = await fetch("/api/health", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
-        if (!r.ok) return;
-        const h = await r.json();
-        rcVer = h.rc_version || null;
-      } catch (_) {}
+        const init = ctl ? { cache: "no-store", signal: ctl.signal }
+                         : { cache: "no-store" };
+        const r = await fetch(url, init);
+        return r.ok ? await r.json() : null;
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    }
+    async function fetchRcVersion() {
+      if (askingVer) return;
+      askingVer = true;
+      try {
+        const h = await _getJsonBounded("/api/health");
+        if (h && h.rc_version) {
+          rcVer = h.rc_version;
+          if (known !== null) stampFooter(known);
+        }
+      } catch (_) {
+        /* a failed or aborted ask: the next tick asks again */
+      } finally {
+        askingVer = false;
+      }
     }
     async function check() {
+      if (rcVer === null) fetchRcVersion();
+      if (checking) return;
+      checking = true;
       try {
-        if (rcVer === null) await fetchRcVersion();
-        const r = await fetch("/api/ui-version", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
-        if (!r.ok) return;
-        const j = await r.json();
+        const j = await _getJsonBounded("/api/ui-version");
+        if (!j) return;
         if (known === null) {
           known = j.v;
           stampFooter(j.v);
@@ -8608,7 +8644,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
           try { sessionStorage.setItem("rc-just-reloaded", "1"); } catch (_) {}
           window.location.reload();
         }
-      } catch (_) { /* ignore */ }
+      } catch (_) {
+        /* ignore */
+      } finally {
+        checking = false;
+      }
     }
     setInterval(check, 4000);
     check();
