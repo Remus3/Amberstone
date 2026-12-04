@@ -552,7 +552,6 @@ _CENSUS = {
     "tools/bytecode_hygiene.py": 2,
     "tools/champ_select_shadow_report.py": 7,
     "tools/champion_loadout_cleanup_pollution_item213.py": 1,
-    "tools/champion_loadout_invariants.py": 2,
     "tools/ci_impact_selector.py": 1,
     "tools/ci_watchdog.py": 12,
     "tools/citation_audit.py": 2,

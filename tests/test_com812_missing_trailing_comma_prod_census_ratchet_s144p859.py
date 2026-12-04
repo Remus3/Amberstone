@@ -334,7 +334,6 @@ _CENSUS = {
     "tools/calibrate_vision.py": 1,
     "tools/champion_loadout_cleanup_pollution_item213.py": 14,
     "tools/champion_loadout_collapse_to_paths.py": 2,
-    "tools/champion_loadout_invariants.py": 5,
     "tools/champion_loadout_sweep_item_s8.py": 10,
     "tools/champion_loadout_validate_meta.py": 2,
     "tools/citation_audit.py": 7,
