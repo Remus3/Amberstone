@@ -5,7 +5,7 @@
 measured reason recorded in `_coerce_num`'s own docstring: `json.loads`
 accepts the NaN / Infinity / -Infinity literals as a CPython extension, so a
 poisoned numeric survives the `:2999` boundary, and the primary relay read
-path (`game_reader/poller.py:155`, `return self._process_game(relay_raw)`)
+path (`game_reader/poller.py` `_PollerMixin.read_game`, `return self._process_game(relay_raw)`)
 calls `_process_game` UNWRAPPED - so anything that raises during
 normalization kills the poll tick.
 
@@ -48,7 +48,7 @@ from game_reader.snapshot_normalizer import _NormalizerMixin
 
 
 class _Host(_NormalizerMixin):
-    """Minimal mixin host - mirrors tests/test_snapshot_normalizer_wire_coercion.py:63."""
+    """Minimal mixin host - mirrors tests/test_snapshot_normalizer_wire_coercion.py `_Host`."""
 
     def __init__(self):
         self._enemy_last_seen: dict = {}

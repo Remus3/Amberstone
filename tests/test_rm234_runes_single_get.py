@@ -7,7 +7,7 @@ Before this slice the tick called `_read_my_runes_structured()` (for
 the same Live Client endpoint. Two consequences, both pinned here:
 
 1. two synchronous `timeout=2` GETs on the poll thread for one payload
-   (`game_reader/poller.py:277` `_get`);
+   (`game_reader/poller.py` `_PollerMixin._get`);
 2. on a 404 `_note_subresource_failure("/activeplayerrunes", ...)` fired
    TWICE per tick, so `get_liveclient_subresource_failures()` overstated
    that endpoint 2x - in the one counter whose block comment says it never
@@ -19,7 +19,7 @@ byte-equivalent to the legacy formatter for the same payload (including ""
 on an empty keystone name and the `.strip(" |/")` trim on missing trees).
 `_read_my_runes` itself is KEPT - `tests/test_silent_except_liveclient_subresource.py`
 exercises it directly - and `my_runes` still reaches the live ARAM prompt
-(`coaches/aram_coach.py:430` template line, `:1031` format kwarg).
+(`coaches/aram_coach.py` `_USER_TMPL` `My runes:` line and the `my_runes=` kwarg in `Coach._run_coach`).
 
 Harness mirrors `tests/test_liveclient_championstats_ingestion.py`: a real
 `GameReader` with `_get` swapped for an in-process stub and the OTHER

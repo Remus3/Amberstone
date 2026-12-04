@@ -15,13 +15,13 @@ Three defects in core/match_db.py, each of which makes a failure SILENT.
 (b) `save_match` was annotated `-> None` and the `except Exception` arm
     logged and fell off the end. Success and a LOST match both returned
     None, so no caller could tell them apart. Both production callers
-    (performance_tracker.py:415 and :477) discard the value, so widening
+    (performance_tracker.py `_tft_db_write` and `save_rating`) discarded the value when this was written (RM-904 made them read it), so widening
     the return to bool is additive - nothing in the tree reads it.
 
 (c) `get_recent(limit=...)` passes limit straight into `LIMIT ?`, and
     SQLite treats a NEGATIVE limit as UNLIMITED. The whole live table came
     back for `get_recent(mode, -1)`. The one production caller
-    (tools/ds_matchdb_mcp_server.py:342) clamps with `max(1, min(int(limit),
+    (tools/ds_matchdb_mcp_server.py `tool_match_recent`) clamps with `max(1, min(int(limit),
     200))` so it cannot reach this, which is why the defect is graded LOW -
     but `get_recent` is a public method with a default argument, and "LIMIT
     n returns at most n rows" should hold at the method, not only at one

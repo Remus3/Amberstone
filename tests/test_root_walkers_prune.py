@@ -20,8 +20,8 @@ two. Both pathlib.rglob and os.walk route through os.scandir on this
 interpreter (verified on Python 3.14.4), and the root anchor is what proves
 the instrumentation has not silently gone blind.
 
-ROOT is a module-level constant in both files (tools/gen_archmap.py:31
-`ROOT = pathlib.Path(__file__).parent.parent`, scripts/audit_api_surface.py:42
+ROOT is a module-level constant in both files (tools/gen_archmap.py
+`ROOT = pathlib.Path(__file__).parent.parent`, scripts/audit_api_surface.py
 `ROOT = Path(__file__).resolve().parent.parent`), read at call time by every
 walker, so monkeypatching the attribute redirects the walk.
 """

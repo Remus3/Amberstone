@@ -65,7 +65,7 @@ def test_the_two_route_modules_are_still_imported_not_forked():
     """mc/routes.py must keep IMPORTING the dashboard modules.
 
     A copy would be a second class of byte-identical-by-contract file, which
-    mc/routes.py:5-7 says the repo must never grow.
+    the mc/routes.py module docstring says the repo must never grow.
     """
     from dashboard import routes_loop_control, routes_loop_status
     from mc import routes
@@ -127,7 +127,7 @@ def test_a_wrong_token_is_401_with_the_same_body_as_no_token(monkeypatch):
 
 
 def test_an_unconfigured_control_plane_still_fails_closed(monkeypatch, tmp_path):
-    """503, never fail-open. mc/auth.py:8-11 - S9 added an action that kills."""
+    """503, never fail-open. the mc/auth.py module docstring - S9 added an action that kills."""
     from mc import auth
 
     monkeypatch.delenv("RC_MC_TOKEN", raising=False)

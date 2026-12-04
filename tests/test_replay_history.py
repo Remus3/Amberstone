@@ -2,12 +2,12 @@
 tests/test_replay_history.py - lane 8 Headless-True-Audit, cycle 32.
 
 `core/replay_history.py` is reached live from two dashboard routes
-(`dashboard/routes_coach.py:71` list_matches, `:89` match_detail) and had
+(`dashboard/routes_coach.py` `_serve_replay_matches` -> list_matches, `_serve_replay_match` -> match_detail) and had
 NO dedicated test file - selection criterion 4 (load-bearing and
 untested) plus criterion 1 (it parses a payload RC did not author).
 
 THE HEADLINE THIS FILE PINS. Riot never sends `itemId` on an ITEM_UNDO
-timeline event; it sends `beforeId` / `afterId`. `scripts/rewind_scraper.py:567`
+timeline event; it sends `beforeId` / `afterId`. `scripts/rewind_scraper.py` `parse_event`
 maps only `ev.get("itemId")`, so `timeline_events.item_id` is NULL for
 every ITEM_UNDO row - MEASURED 28405 of 28405 in the live
 `data/rewind_history.db`. The fold in `_build_inventory_at` guarded its
