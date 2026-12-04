@@ -1813,6 +1813,29 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   `game_time_s`, mode and queue. SUBSTITUTION: a DS reply computed by hand from the live item list
   answers only whether the axis COMPUTES; it proves nothing about whether RC SENT the build, and a
   rendered score that equals the static `compute_antitank` value is the static path, not this row.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 249, S144-G-178, read at `8e7ebcce4`;
+  NOT a tick).** The cycle-123 block above was read at ENGINE `1.291.0` / patch `16.22.1`; DS has
+  since moved to `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`,
+  `agents/daemon_slayer/__init__.py`). The verdict HOLDS; only line cites drifted. (1) PRODUCER WIRED,
+  CONSUMER NOT, re-derived: `compute_antitank` is now `agents/daemon_slayer/antitank.py:732` (was
+  `:730`) and `compute_antitank_live` `:829` (was `:823`); `_route_antitank` is
+  `agents/daemon_slayer/server.py:2701` (was `:2696`), its live branch `if item_ids:` `:2736` ->
+  `compute_antitank_live(` `:2739`, static `compute_antitank(` `:2746`, route table entry `:3263`
+  (was `:3258`). `git grep` of the literal `/anti-tank` and of `compute_antitank_live` in `*.py` /
+  `*.js` / `*.mjs` outside `agents/daemon_slayer/` and `tests/`: still 0 hits each. Every RC consumer
+  still calls the STATIC axis with no build: `core/ds_antitank_hint.py:98` (`build_antitank_hint`),
+  reached from `dashboard/_deterministic_coaching.py:1383` (ARAM), `core/ds_coach_shadow.py:128`,
+  `core/ds_capability_gap.py:106` and `core/build_order_variants.py:258`; plus
+  `core/comp_coverage.py:348` directly. (2) NUMBERS REPRODUCE in-process (`DataSnapshot.load()`,
+  patch `16.23.1`; compute half only, DS `:8860` not answering, so no served-engine cross-check):
+  static -> `compute_antitank_live(snap, champ, 11, items)`: Darius 0.455 -> 0.455 (["3071"],
+  PERCENT_PEN, shreds_resist True), Gwen 0.85 -> 0.915 (["3089"]; ARAM same), Kog'Maw 0.926 -> 0.952
+  (["3089"]), Vi 1.11 -> 1.16293 and Camille 0.745 -> 0.7918304 (["3071"]), Vayne 0.95 -> 0.95
+  (control) - identical to cycle 123. Not recorded before: Kog'Maw's `top_kind` reads SHRED static
+  and MAX_HP live (the AP ratio lifts W past the shred), so a rendered `top_kind` alone can also
+  tell the two paths apart for that champion. The PREDICATE, EVIDENCE and SUBSTITUTION lines above
+  stand unchanged; still graded only after a producer lands. Live probe 2026-12-03T18:10-06:00:
+  RC `:8888` `/api/state` curl status 000, `:2999` allgamedata 000, no League process; no game.
 - **G2-23** `[NEW ROW 2026-07-18 - 12 seam obligations that had NO checklist row]` Item-side
   survivability/burst seam BATTERY. All twelve shipped default-OFF between 2026-07-10 and 2026-07-14
   with an OWED operator flip-eyeball recorded ONLY in the live-flip ledger below. They share one
