@@ -3945,11 +3945,100 @@ _FUNC_LOCAL_DECLARE = re.compile(r"(?<![\w-])(?:declare|typeset|local)"
                                  r"(?![\w-])")
 
 
+# S144-Q-351: whether _func_calls also closes a body at the trailing `}`
+# of a statement (_func_trailing_closes), not only at a statement-leading
+# one, and _past_heads also opens a frame at a PowerShell function or
+# filter head _FUNC_OPEN does not take (_PS_FUNC_OPEN), so a one-statement
+# PowerShell body is DEFINED and a call replays it (S144-Q-330) and walks
+# it (S144-Q-342): `function f { $global:F='-n' }; $F='x'; f; git -C <rc>
+# commit $F` ran `commit -n` (powershell.exe 5.1, measured). Bash closes
+# no body there (`f(){ C=x }` is a syntax error, Git Bash 5.2.37), so the
+# reading can drop a body bash keeps, and a replayed value can REPLACE a
+# counted one: a top-level _has_bypass of a command _func_ps_close_hint
+# names is the walk without the reading OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer of both readers). True reads it; False never (the walk
+# before S144-Q-351).
+_FUNC_PS_CLOSE = contextvars.ContextVar("stop_claim_gate_func_ps_close",
+                                        default=True)
+# S144-Q-351: a PowerShell function or filter head at the start of a
+# statement, any case, with an optional parameter list and a `{` glued or
+# not (as S144-Q-339's _PS_FUNC_HEAD, measured); group 1 is its name.
+_PS_FUNC_OPEN = re.compile(
+    r"(?:function|filter)[ \t]+(" + _FUNC_NAME
+    + r")[ \t]*(?:\([^()]*\)[ \t]*)?\{[ \t]*", re.IGNORECASE)
+# S144-Q-351: a `}` that leads no statement (a word or a quote before it).
+_PS_CLOSE_HINT = re.compile(r"[^\s;&|][ \t]*\}")
+
+
+def _func_ps_close_hint(command: str) -> bool:
+    """Return whether COMMAND may close a body at a trailing `}`."""
+    # S144-Q-351: only such a command (a function head and a `}` leading
+    # no statement) reads differently under _FUNC_PS_CLOSE.
+    return bool(_PS_CLOSE_HINT.search(command)
+                and (_FUNC_ASSIGN_HINT.search(command)
+                     or _PS_FUNC_HINT_HEAD.search(command)))
+
+
+def _func_head_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a function head _past_heads opens."""
+    # A bash head (_FUNC_ASSIGN_HINT) or, under _FUNC_PS_CLOSE
+    # (S144-Q-351), a PowerShell `function` / `filter` head in any case.
+    return bool(_FUNC_ASSIGN_HINT.search(command)
+                or (_FUNC_PS_CLOSE.get() is True
+                    and _PS_FUNC_HINT_HEAD.search(command)))
+
+
+def _func_trailing_closes(text: str) -> int:
+    """Return how many frames the trailing `}`s of TEXT close."""
+    # S144-Q-351: TEXT is a statement past its heads; read with quotes
+    # masked, the `}`s it ends with (blanks between them), at most its net
+    # unbalanced `}` count (`${F}` closes none).
+    masked = _QUOTED.sub(lambda m: "x" * len(m.group(0)), text)
+    run, rest = 0, masked.rstrip()
+    while rest.endswith("}"):
+        run += 1
+        rest = rest[:-1].rstrip()
+    return max(0, min(run, masked.count("}") - masked.count("{")))
+
+
+def _func_strip_closes(text: str, closes: int) -> str:
+    """Return TEXT without its last CLOSES `}`s (S144-Q-351). Pure."""
+    text = text.rstrip()
+    for _ in range(closes):
+        text = text[:-1].rstrip()
+    return text
+
+
+def _func_close_split(statement: str, text: str) -> tuple:
+    """Return STATEMENT, TEXT without their closing `}`s, and the count."""
+    # S144-Q-351: TEXT is STATEMENT past its heads; nothing closes unless
+    # _FUNC_PS_CLOSE is True (_func_trailing_closes).
+    closes = (_func_trailing_closes(text)
+              if _FUNC_PS_CLOSE.get() is True else 0)
+    if not closes:
+        return statement, text, 0
+    return (_func_strip_closes(statement, closes),
+            _func_strip_closes(text, closes), closes)
+
+
+def _func_close_frames(state: dict, closes: int) -> None:
+    """Close the innermost CLOSES frames of STATE (S144-Q-351)."""
+    # A closed function body is DEFINED under its name, as a
+    # statement-leading `}` defines it (_func_calls).
+    frames = state["frames"]
+    for _ in range(min(closes, len(frames))):
+        kind, name, body = frames.pop()
+        if kind == "func":
+            state["defs"][name] = tuple(body)
+
+
 def _func_call_hint(command):
     """S144-Q-330: True when COMMAND may replay a body assignment at a
     call (only such a command can read differently under _FUNC_CALL): it
-    holds a function head and an `=`. Pure."""
-    return bool("=" in command and _FUNC_ASSIGN_HINT.search(command))
+    holds a function head (S144-Q-351: _func_head_hint) and an `=`.
+    Pure."""
+    return bool("=" in command and _func_head_hint(command))
 
 
 def _func_call_state():
@@ -3970,6 +4059,13 @@ def _past_heads(text):
         match = _FUNC_OPEN.match(text)
         if match is not None and match.group(2) not in _FUNC_RESERVED:
             opened.append(("func", match.group(1) or match.group(2)))
+            text = text[match.end():]
+            continue
+        # S144-Q-351: a PowerShell head, as _FUNC_PS_CLOSE says.
+        match = (_PS_FUNC_OPEN.match(text)
+                 if _FUNC_PS_CLOSE.get() is True else None)
+        if match is not None:
+            opened.append(("func", match.group(1)))
             text = text[match.end():]
             continue
         match = _GROUP_OPEN.match(text)
@@ -4024,7 +4120,9 @@ def _func_calls(state, statement, *, chained: bool = False):
     for its `{`. The statement is kept, whole, in the innermost open
     function body (_bare at replay), so a body's own nested definition
     stays out of the body that defines it. Only `{` bodies: a subshell
-    body (`f() ( ... )`) is none."""
+    body (`f() ( ... )`) is none. S144-Q-351: under _FUNC_PS_CLOSE the
+    trailing `}`s of STATEMENT close frames too (_func_trailing_closes),
+    once it is kept without them in the innermost open body."""
     frames = state["frames"]
     pending = None
     if frames and frames[-1][0] == "head":
@@ -4054,12 +4152,16 @@ def _func_calls(state, statement, *, chained: bool = False):
         return None
     if not text:
         return None
+    # S144-Q-351: the trailing `}`s that close frames, as _FUNC_PS_CLOSE
+    # says; the body keeps the statement without them.
+    statement, text, closes = _func_close_split(statement, text)
     for kind, _name, body in reversed(frames):
         if kind == "func":
             body.append(statement)
             body.extend(_func_return_mark(frames, body, text,
                                           chained=chained))
             break
+    _func_close_frames(state, closes)
     name = _call_name(text)
     return name if name in state["defs"] else None
 
@@ -4196,11 +4298,12 @@ _FUNC_CALL_BODY = contextvars.ContextVar("stop_claim_gate_func_call_body",
 def _func_call_body_hint(command: str) -> bool:
     """Return whether COMMAND may read a held body command at a call.
 
-    Only such a command (an `=`, a `$` and a function head, S144-Q-342)
-    reads differently under _FUNC_CALL_BODY. Pure.
+    Only such a command (an `=`, a `$` and a function head, S144-Q-342;
+    S144-Q-351: _func_head_hint) reads differently under _FUNC_CALL_BODY.
+    Pure.
     """
     return bool("=" in command and "$" in command
-                and _FUNC_ASSIGN_HINT.search(command))
+                and _func_head_hint(command))
 
 
 def _func_body_text(state: dict, name: str, depth: int = 0) -> str:
@@ -4310,11 +4413,11 @@ def _func_sub_defs_hint(command: str) -> bool:
     """Return whether COMMAND may read a call inside a substitution.
 
     Only such a command (a function head and a substitution opener:
-    `$(`, a backtick, `<(` or `>(`, S144-Q-343) reads differently under
-    _FUNC_SUB_DEFS. Pure.
+    `$(`, a backtick, `<(` or `>(`, S144-Q-343; S144-Q-351:
+    _func_head_hint) reads differently under _FUNC_SUB_DEFS. Pure.
     """
     return bool(any(opener in command for opener in ("$(", "`", "<(", ">("))
-                and _FUNC_ASSIGN_HINT.search(command))
+                and _func_head_hint(command))
 
 
 def _func_sub_names(state: "dict | None", text: str) -> bool:
@@ -8863,17 +8966,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
 
     S144-Q-342: likewise, under _FUNC_CALL_BODY, a call's body is also
     walked with the walk's values at the call (_func_call_read), one more
-    walk inside the walk's own OR."""
+    walk inside the walk's own OR.
+
+    S144-Q-351: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run closing a function body only at a
+    statement-leading `}` (_FUNC_PS_CLOSE False: the answer before
+    S144-Q-351 exactly), and only a COMMAND _func_ps_close_hint names that
+    it does not count is walked again closing one at a trailing `}` too
+    (_has_bypass_ps_close), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_SUBSHELL.get() is True:
+        if _FUNC_PS_CLOSE.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_func_sub, extra=extra, expand=expand, late=late),
+                _has_bypass_ps_close, extra=extra, expand=expand, late=late),
                 command)
-        return _has_bypass_func_sub_walk(command, extra=extra, expand=expand,
+        return _has_bypass_ps_close_walk(command, extra=extra, expand=expand,
                                          late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ps_close(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the trailing-close reading, or with it."""
+    # S144-Q-351: the top-level walk with _FUNC_PS_CLOSE False (the answer
+    # before S144-Q-351 exactly) OR, for a COMMAND _func_ps_close_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_PS_CLOSE.set(False)
+    try:
+        found = _has_bypass_ps_close_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _FUNC_PS_CLOSE.reset(token)
+    if found or not _func_ps_close_hint(command):
+        return found
+    return _has_bypass_ps_close_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_close_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PS_CLOSE mode in force."""
+    # S144-Q-351: COMMAND has its comments removed; S144-Q-340 is the
+    # layer inside it.
+    if _FUNC_SUBSHELL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_sub, extra=extra, expand=expand, late=late),
+            command)
+    return _has_bypass_func_sub_walk(command, extra=extra, expand=expand,
+                                     late=late)
 
 
 def _has_bypass_func_sub(command: str, *, extra: bool, expand: bool,
@@ -9387,13 +9528,14 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-343: its substitution body walks by _FUNC_SUB_DEFS.
     # S144-Q-344: its call replays and body walks by _FUNC_RETURN.
     # S144-Q-350: its entry precheck by _GIT_JOINED.
+    # S144-Q-351: its function frames by _FUNC_PS_CLOSE.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
            _FUNC_HEAD_CMD.get() is True, _FUNC_CALL_BODY.get() is True,
            _FUNC_SUB_DEFS.get() is True, _FUNC_RETURN.get() is True,
-           _GIT_JOINED.get() is True,
+           _GIT_JOINED.get() is True, _FUNC_PS_CLOSE.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -11832,9 +11974,39 @@ def _bypass_targets(command, cwd):
     before S144-Q-350 exactly), then, for a COMMAND _git_joined_hint
     names that the walk admitting it counts, each target that walk
     places that it does not name yet: `G=g; ${G}it -C <rc> commit -n`
-    -> [<rc>]."""
-    return _memo_scope(_bypass_targets_git_joined, _comment_free(command),
+    -> [<rc>].
+
+    S144-Q-351: the OUTERMOST layer, around every one above: a function
+    body is closed only at a statement-leading `}` (_FUNC_PS_CLOSE False:
+    the answer before S144-Q-351 exactly), then, for a COMMAND
+    _func_ps_close_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `function f {
+    $global:F='-n' }; $F='x'; f; git -C <rc> commit $F` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ps_close, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_ps_close(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-351 there)."""
+    if _FUNC_PS_CLOSE.get() is not True:
+        return _bypass_targets_git_joined(command, cwd)
+    token = _FUNC_PS_CLOSE.set(False)
+    try:
+        base = _bypass_targets_git_joined(command, cwd)
+    finally:
+        _FUNC_PS_CLOSE.reset(token)
+    if None in base or not _func_ps_close_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-339).
+    if not _has_bypass_func_sub_top(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_git_joined(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-350):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_git_joined(command: str, cwd: str) -> list:
