@@ -1,7 +1,8 @@
 """Lane 8 Headless-True-Audit cycle 23 - performance_tracker.py.
 
-Target picked on criterion 2 (secret-adjacent: it reads API-Key-Claude.txt at
-:406 and passes the value into experimental_builder.record_result at :418) and
+Target picked on criterion 2 (secret-adjacent: inside ``save_rating``, where the API key is read and handed to
+``experimental_builder.record_result``; at audit time it read API-Key-Claude.txt
+directly, RM-487 later moved it onto ``coaches._base_coach.read_api_key``) and
 criterion 4 (load-bearing with no dedicated test module of its own).
 
 Two defect classes are pinned here.
@@ -9,28 +10,31 @@ Two defect classes are pinned here.
 W1 - the private atomic writer was NOT hardened against the Windows
 PermissionError that the repo's own canonical helper exists to absorb.
 ``performance_tracker._atomic_write_json`` ended in a BARE ``os.replace``.
-``core/polled_json.py:30-35`` records that os.replace transiently raises
+``core/polled_json.py`` (the ``_REPLACE_RETRY_DELAYS_S`` comment) records that
+os.replace transiently raises
 PermissionError (WinError 5) on Windows whenever a concurrent reader holds the
 destination open, that these files are polled by design so the contention is
 routine, and that the same retry was already applied to
 ops/rc_supervisor.atomic_write_json back on 2026-05-02. performance_tracker
 held a PRIVATE COPY that missed that fix - the resolver-vs-consumer split.
 
-The reader is real and cross-process: agents/supervisor.py:794-805 imports
-performance_tracker._latest_rating_file and read_text()s the winning file, and
-ops/phase3_install.ps1:57 launches that supervisor as its own process.
+The reader is real and cross-process: ``agents/supervisor.py`` ``_file_post_game_summary`` imports
+``performance_tracker._latest_rating_file`` and read_text()s the winning file, and
+the rc-shell service host runs ``-m agents.supervisor`` as its own process
+(at audit time ops/phase3_install.ps1 registered a task for it; the 2026-10-31
+launcher cutover retired that task).
 
 The failure was triple-masked, which is why it could sit here:
-  1. the write raise is caught at :361 and only WARNED,
-  2. control falls THROUGH, so the MatchDB row at :386 is still written and
-     app/_game_lifecycle.py:236 then logs "Performance rating saved",
+  1. the write raise is caught in ``save_rating`` and only WARNED,
+  2. control falls THROUGH, so the MatchDB row (``db.save_match``) is still written and
+     ``app/_game_lifecycle.py`` ``on_game_end`` then logs "Performance rating saved"
+     (at audit time; RM-259 since made that line read the writer's own report),
   3. the stale file keeps its stale mtime, so _latest_rating_file still picks
      it and the post-game summary silently enriches from a PRIOR game.
 
 W2 - every numeric field was read with ``.get(key, default)``, which supplies
 the default only for a MISSING key and passes a present-but-null value straight
-through. Six fields then crash save_rating with a TypeError. The callers at
-app/_game_lifecycle.py:201 and :230 wrap the call in ``except Exception``, so a
+through. Six fields then crash save_rating with a TypeError. ``app/_game_lifecycle.py`` ``on_game_end`` wraps both ``save_rating`` calls in ``except Exception``, so a
 single null from the upstream feed silently costs the user BOTH the rating file
 and the match_history.db row. app/_game_lifecycle.py is a FROZEN file, so the
 coercion belongs here at the boundary, which is the correct place regardless.
@@ -105,7 +109,7 @@ class TestAtomicWriteUnderConcurrentReader(unittest.TestCase):
         must not litter a .tmp beside the target.
 
         Deliberately NOT asserting success here - the retry buys the transient
-        window only, exactly as core/polled_json.py:30-35 claims, and pinning a
+        window only, exactly as core/polled_json.py ``_REPLACE_RETRY_DELAYS_S`` claims, and pinning a
         stronger promise than the mechanism makes would be a false guard.
 
         LANE 8 CYCLE 26 - the fault is now INJECTED rather than borrowed from
@@ -349,9 +353,9 @@ class TestNumCoercion(unittest.TestCase):
 
 
 class TestSecretIsNeverLogged(unittest.TestCase):
-    """4b: the API key read at :406 must not reach a log record.
+    """4b: the API key ``save_rating`` hands to ``record_result`` must not reach a log record.
 
-    The outer handler at :419-420 logs the exception from record_result. If
+    The ``except Exception`` handler in ``save_rating`` logs the exception from record_result. If
     that exception text can carry the key, the key lands in logs/.
     """
 
