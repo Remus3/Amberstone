@@ -3292,6 +3292,22 @@ def _func_assign_rest(statement):
     `then f(){ C=x`, `time f(){ C=x`, `f(){ { C=x` and `f(){ g(){ C=x`
     all read `C=x` (Git Bash 5.2 sets C once each is called); at least
     one function head is required. Pure."""
+    rest = _func_head_rest(statement)
+    if rest is None or rest.startswith("$"):
+        return None
+    return rest
+
+
+def _func_head_rest(statement: str) -> "str | None":
+    """Return STATEMENT past its function and keyword heads (S144-Q-341).
+
+    The strip _func_assign_rest reads (S144-Q-318), before it refuses a
+    body opening with a `$` word: the text of STATEMENT (a _bare
+    statement) past its leading bash function heads (_FUNC_HEAD, under
+    _FUNC_SUBSHELL also _FUNC_SUB_HEAD; a `NAME()` head never named by a
+    reserved word) and keyword heads (_keyword_assign_rest), in any
+    order. None when it opens with no function head. Pure.
+    """
     if not _FUNC_ASSIGN_HINT.search(statement):
         return None
     # S144-Q-340: a subshell body's head (_FUNC_SUB_HEAD) too, as
@@ -3309,9 +3325,7 @@ def _func_assign_rest(statement):
         if rest is None or rest == text:
             break
         text = rest
-    if not found or text.startswith("$"):
-        return None
-    return text
+    return text if found else None
 
 
 def _func_assigned(statement, variables):
@@ -8121,7 +8135,12 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run without the subshell function-body reading
     (_FUNC_SUBSHELL False: the answer before S144-Q-340 exactly), and
     only a COMMAND _func_subshell_hint names that it does not count is
-    walked again with it (_has_bypass_func_sub), so it only adds."""
+    walked again with it (_has_bypass_func_sub), so it only adds.
+
+    S144-Q-341: inside every walk, under _FUNC_HEAD_CMD, a statement's
+    text past a function head is also read as a held command
+    (_func_head_held), one more reading inside the walk's own OR, so it
+    only adds and needs no layer here."""
     if depth == 0 and not seed:
         command = _comment_free(command)
         if _FUNC_SUBSHELL.get() is True:
@@ -8640,10 +8659,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-339: the walk's function bodies differ by _FUNC_PS_SCOPED
     # (read in the key too, as for S144-Q-338).
     # S144-Q-340: likewise by _FUNC_SUBSHELL.
+    # S144-Q-341: the walk's held readings differ by _FUNC_HEAD_CMD.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
+           _FUNC_HEAD_CMD.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -8763,13 +8784,18 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 continue
             expanded = _held_words(bare, variables)
             if expanded != words and (
-                    _held_bypass(words, expanded, functools.partial(
-                        _held_git_start, bare, variables, expanded,
-                        printed=printed),
+                    # S144-Q-341: or the held command past a function head
+                    # (`C='git -C <rc> commit -n'; g(){ $C; }; g`), read
+                    # only when the statement's own reading flags none.
+                    _held_reading(bare, variables, words, (
+                        expanded, functools.partial(
+                            _held_git_start, bare, variables, expanded,
+                            printed=printed),
                         functools.partial(
                             _wrapped_git_start, expanded,
                             functools.partial(_held_raw, bare, variables),
-                            functools.partial(_held_own, bare, variables)))
+                            functools.partial(_held_own, bare, variables))),
+                        printed=printed)[0]
                     # S144-Q-321: the expanded git command with its own
                     # redirection words removed (`F=-n; git >x -C <rc>
                     # commit $F`).
@@ -9860,6 +9886,89 @@ def _held_bypass(words, expanded, held_start=None, wrapped_start=None):
     return ""
 
 
+# S144-Q-341: whether the walks also read the text past a bash function
+# head (_func_head_rest) as a held command, with the walk's variables
+# (`C='git -C <rc> commit -n'; g(){ $C; }; g`): the head stays glued to
+# a body's first statement, so its held command was read with `g(){` as
+# its first word and never counted. Measured with Git Bash 5.2.37: bash
+# runs it for every head spelling, a subshell body (S144-Q-340's head),
+# `{` / `!` / prefix-assignment / redirection / wrapper leads, a head
+# behind a keyword and a nested head; nothing for `echo $C`, `command -v
+# $C` or `then(){ $C; }`. The body is read where it is DEFINED, with the
+# values there, as S144-Q-318 reads a head-glued assignment (an uncalled
+# body, and `g(){ $C; }; C=true; g`, over-count: fail closed; the
+# call-time half is S144-Q-342). True reads it; False never (the walk
+# before S144-Q-341). In _has_bypass it only adds a reading inside the
+# walk's own OR, so it needs no OR layer; a newly flagged statement is
+# placed where it stands, so _bypass_targets keeps the answer without it
+# as its prefix (the OUTERMOST layer, _bypass_targets_func_head).
+_FUNC_HEAD_CMD = contextvars.ContextVar("stop_claim_gate_func_head_cmd",
+                                        default=True)
+
+
+def _func_head_cmd_hint(command: str) -> bool:
+    """Return whether COMMAND may glue a held command to a function head.
+
+    Only such a command (a `$` and a function head, S144-Q-341) reads
+    differently under _FUNC_HEAD_CMD. Pure.
+    """
+    return bool("$" in command and _FUNC_ASSIGN_HINT.search(command))
+
+
+def _held_parts(statement: str, variables: dict, *,
+                printed: bool = False) -> tuple:
+    """Return the held reading's parts for STATEMENT (S144-Q-341).
+
+    (expanded, held_at, wrapped_at): STATEMENT's _held_words under
+    VARIABLES and the _held_git_start / _wrapped_git_start callables
+    _held_bypass asks, as the walks build them.
+    """
+    expanded = _held_words(statement, variables)
+    held_at = functools.partial(_held_git_start, statement, variables,
+                                expanded, printed=printed)
+    wrapped_at = functools.partial(
+        _wrapped_git_start, expanded,
+        functools.partial(_held_raw, statement, variables),
+        functools.partial(_held_own, statement, variables))
+    return expanded, held_at, wrapped_at
+
+
+def _func_head_held(statement: str, variables: dict, *,
+                    printed: bool = False) -> "tuple | None":
+    """Return the held reading of STATEMENT past its function heads.
+
+    S144-Q-341, as _FUNC_HEAD_CMD says: (held, expanded, held_at,
+    wrapped_at) of the text _func_head_rest leaves (its _bare), when
+    _held_bypass flags it; None when the mode is not True, STATEMENT (a
+    _bare statement) opens with no function head, or nothing is flagged.
+    """
+    if _FUNC_HEAD_CMD.get() is not True:
+        return None
+    rest = _func_head_rest(statement)
+    rest = _bare(rest) if rest else ""
+    if not rest:
+        return None
+    parts = _held_parts(rest, variables, printed=printed)
+    held = _held_bypass(_tokens(rest), *parts)
+    return (held, *parts) if held else None
+
+
+def _held_reading(statement: str, variables: dict, words: list,
+                  parts: tuple, *, printed: bool = False) -> tuple:
+    """Return _held_bypass's answer for STATEMENT and the parts it read.
+
+    (held, expanded, held_at, wrapped_at), as _placed_reading places a
+    held statement: STATEMENT's own reading (PARTS, as _held_parts
+    builds them; WORDS its raw words), or, when that flags nothing, the
+    reading past its function heads (S144-Q-341, _func_head_held) when
+    that flags it.
+    """
+    held = _held_bypass(words, *parts)
+    found = None if held else _func_head_held(statement, variables,
+                                              printed=printed)
+    return found or (held, *parts)
+
+
 def _raw_words_bypass(statement, words, depth, extra, expand, late=False):
     """One statement of _has_bypass's raw walk: its own words (EXTRA), the
     launcher scripts they name (S144-Q-313: also behind redirection
@@ -10399,7 +10508,11 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                     _wrapped_git_start, expanded,
                     functools.partial(_held_raw, statement, variables),
                     functools.partial(_held_own, statement, variables))
-                held = _held_bypass(raw_words, expanded, held_at, wrapped_at)
+                # S144-Q-341: or the reading past a function head, with the
+                # parts it read (_held_reading).
+                held, expanded, held_at, wrapped_at = _held_reading(
+                    statement, variables, raw_words,
+                    (expanded, held_at, wrapped_at), printed=printed)
                 split = held == "split"
                 if held == "held":
                     # S144-Q-272: placed from the held whole git word that
@@ -10922,8 +11035,53 @@ def _bypass_targets(command, cwd):
     body (_FUNC_SUBSHELL False: the answer before S144-Q-340 exactly),
     then, for a COMMAND _func_subshell_hint names that the walk with the
     reading counts, each target that walk places that it does not name
-    yet: `f() ( local C='git -C <rc> commit -n'; $C ); f` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_func_sub, _comment_free(command), cwd)
+    yet: `f() ( local C='git -C <rc> commit -n'; $C ); f` -> [<rc>].
+
+    S144-Q-341: the OUTERMOST layer, around every one above: a held
+    command glued to a bash function head is not read (_FUNC_HEAD_CMD
+    False: the answer before S144-Q-341 exactly), then, for a COMMAND
+    _func_head_cmd_hint names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `C='git -C <rc>
+    commit -n'; g(){ $C; }; g` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_func_head, _comment_free(command),
+                       cwd)
+
+
+def _bypass_targets_func_head(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-341 there)."""
+    if _FUNC_HEAD_CMD.get() is not True:
+        return _bypass_targets_func_sub(command, cwd)
+    token = _FUNC_HEAD_CMD.set(False)
+    try:
+        base = _bypass_targets_func_sub(command, cwd)
+    finally:
+        _FUNC_HEAD_CMD.reset(token)
+    if None in base or not _func_head_cmd_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-340);
+    # _has_bypass needs no layer of its own (see _FUNC_HEAD_CMD).
+    if not _has_bypass_func_sub_top(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_sub(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
+
+
+def _has_bypass_func_sub_top(command: str) -> bool:
+    """Return the top-level _has_bypass walk of COMMAND (S144-Q-341).
+
+    COMMAND has its comments removed; the walk runs under the modes in
+    force, inside the caller's memo scope.
+    """
+    if _FUNC_SUBSHELL.get() is True:
+        return _has_bypass_func_sub(command, extra=True, expand=True,
+                                    late=True)
+    return _has_bypass_func_sub_walk(command, extra=True, expand=True,
+                                     late=True)
 
 
 def _bypass_targets_func_sub(command: str, cwd: str) -> list:
