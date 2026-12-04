@@ -26,7 +26,7 @@ profile, it re-plans the remaining build each tick WITHOUT whiplash:
     optional store is passed. The store is PURE stdlib and lives in THIS module
     so the import purity holds (no new importable module).
 
-Master plan: docs/OVERLAY_BUILD_MASTER_PLAN.md WP-C4 (lines 202-212) + WP-D3.
+Master plan: work packages WP-C4 (this loop) + WP-D3 (operator overrides).
 
 PURITY boundary (mirrors situational.py + planner.py):
 

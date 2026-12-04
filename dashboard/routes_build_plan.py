@@ -1,8 +1,7 @@
 # arch: build-plan panel backend (WP-C5) | section=dashboard | frozen=no
 """POST /api/build-plan - the DS -> adaptive-module -> Row1 data contract.
 
-The SEAM that WP-C5 defines (master plan docs/OVERLAY_BUILD_MASTER_PLAN.md
-lines 214-224). Composes the read-only DS routes (/api/ds-preview ranked[] +
+The SEAM that the master plan's WP-C5 work package defines. Composes the read-only DS routes (/api/ds-preview ranked[] +
 target_stats + threat + defensive, and /api/build-order order[]) THROUGH the
 core.build_planner module (ReplanLoop.tick) into a single ordered ``live[]``
 the active_match Row1 panel renders directly.

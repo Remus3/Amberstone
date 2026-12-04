@@ -150,7 +150,7 @@ def _missing_required_file(rel_path: str) -> ValidationResult:
     """Report a required config file that is absent.
 
     Some required configs are machine-local and deliberately gitignored
-    (config/coach_settings.json, .gitignore:40), so this fires on every fresh
+    (config/coach_settings.json, named by its own rule in .gitignore), so this fires on every fresh
     clone. When a tracked `*.example.json` sibling exists, name it - an ERROR
     the reader cannot act on is an ERROR they learn to scroll past.
     """

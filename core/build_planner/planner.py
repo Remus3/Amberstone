@@ -53,8 +53,8 @@ from core.build_planner.scoring import ScoreTerms, score_build, stage_for
 
 logger = logging.getLogger("rc.build_planner.planner")
 
-# Beam defaults. WHY these magnitudes: the master plan (WP-C2, line 183)
-# specifies beam width 5-8 and depth 6; we clamp width to that band and default
+# Beam defaults. WHY these magnitudes: the master plan (WP-C2; see
+# docs/specs/WP_C2_SPEC.md) specifies beam width 5-8 and depth 6; we clamp width to that band and default
 # to 6 (the mid of the band, == a full SR build). depth 6 == 6 item slots.
 DEFAULT_BEAM_WIDTH = 6
 DEFAULT_DEPTH = 6
