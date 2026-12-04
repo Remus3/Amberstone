@@ -1574,6 +1574,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     if (!name) {
       champPill.textContent = "-";
       champPill.className = "champion-pill stale";
+      champPill.title = "champion - none identified";
       championPillState = { name: null, source: null };
       return;
     }
@@ -1603,21 +1604,75 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       .trim();
     champPill.appendChild(label);
     champPill.className = "champion-pill" + (source === "live" ? "" : " fallback");
-    champPill.title = `champion \u00b7 via ${source}`;
+    champPill.title = `champion - via ${source}`;
     championPillState = { name, source };
+  }
+  // S144-U-653: the ask below is bounded and latched. It used to be a bare
+  // fetch whose failure was swallowed, so a hung ask stayed pending for
+  // good while every 15 s tick started another behind it; a failed, hung
+  // or unparseable answer left the "via <source>" title as if just
+  // confirmed; a non-string champion was painted as text ("42",
+  // "[object Object]"); an answered "no champion" kept the last fallback
+  // name; and an answer landing after a live read replaced the live pill.
+  // Now the ask (and its body read) is aborted after
+  // CHAMPION_FALLBACK_TIMEOUT_MS, one ask is out at a time, a failed, hung
+  // or malformed answer keeps the last known name (already styled as a
+  // fallback) and says so in the title, an answered no-champion clears a
+  // fallback pill, and a live pill is never touched by this poller.
+  // Its own constant, not STATE_POLL_TIMEOUT_MS: that one is declared far
+  // below and the first call here runs before it is initialised.
+  const CHAMPION_FALLBACK_TIMEOUT_MS = 8000;
+  let askingChampionFallback = false;
+  function _championPillIsLive() {
+    return championPillState.source === "live" && !!championPillState.name;
+  }
+  function markChampionFallbackUnavailable() {
+    if (!champPill || _championPillIsLive()) return;
+    champPill.title = championPillState.name
+      ? `champion - via ${championPillState.source} - last known, ` +
+        "fallback unavailable - retrying"
+      : "champion fallback unavailable - retrying";
   }
   async function refreshChampionFallback() {
     // Only fetch if we don't already have a live-driven champion name,
     // OR the current pill is empty.
-    if (championPillState.source === "live" && championPillState.name) return;
+    if (_championPillIsLive()) return;
+    if (askingChampionFallback) return;
+    askingChampionFallback = true;
+    const ctl = (typeof AbortController === "function")
+              ? new AbortController() : null;
+    const timer = ctl
+                ? setTimeout(() => ctl.abort(), CHAMPION_FALLBACK_TIMEOUT_MS)
+                : null;
     try {
-      const resp = await fetch("/api/locked-champion").then(releaseUnlessOk);  // RM-2174
-      if (!resp.ok) return;
+      const resp = await fetch("/api/locked-champion",
+                               ctl ? { signal: ctl.signal } : undefined);
+      if (!resp.ok) { markChampionFallbackUnavailable(); return; }
       const data = await resp.json();
-      if (data.champion) {
-        setChampionPill(data.champion, data.source || "fallback");
+      // A live read that landed while this ask was out wins.
+      if (_championPillIsLive()) return;
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        markChampionFallbackUnavailable();
+        return;
       }
-    } catch { /* silent - we'll retry */ }
+      const champ = data.champion;
+      if (champ === null || champ === undefined || champ === "") {
+        setChampionPill(null);
+        return;
+      }
+      if (typeof champ !== "string" || !champ.trim()) {
+        markChampionFallbackUnavailable();
+        return;
+      }
+      const src = (typeof data.source === "string" && data.source.trim())
+                ? data.source.trim() : "fallback";
+      setChampionPill(champ.trim(), src);
+    } catch (_) {
+      markChampionFallbackUnavailable();
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+      askingChampionFallback = false;
+    }
   }
   setInterval(refreshChampionFallback, 15000);
   refreshChampionFallback();     // kick one immediately
