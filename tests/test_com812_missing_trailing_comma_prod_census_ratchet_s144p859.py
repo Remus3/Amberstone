@@ -191,7 +191,6 @@ _CENSUS = {
     "core/ds_support_route_overrides.py": 1,
     "core/edge_watcher.py": 3,
     "core/enemy_aware_stats.py": 1,
-    "core/enemy_cc_threat_context.py": 1,
     "core/failed_load_gate.py": 2,
     "core/focus_board_live.py": 2,
     "core/hot_reload.py": 1,
