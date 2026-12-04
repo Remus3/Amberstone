@@ -250,7 +250,6 @@ _CENSUS = {
     "dashboard/routes_draft_score.py": 1,
     "dashboard/routes_ds_combo.py": 1,
     "dashboard/routes_ds_knobs.py": 1,
-    "dashboard/routes_ds_sweep.py": 1,
     "dashboard/routes_events.py": 1,
     "dashboard/routes_last_match.py": 2,
     "dashboard/routes_loadout.py": 1,

@@ -106,7 +106,7 @@ _CENSUS = {
     "dashboard/routes_ds_relscore.py": 7,
     "dashboard/routes_ds_shape.py": 2,
     "dashboard/routes_ds_skill_order.py": 7,
-    "dashboard/routes_ds_sweep.py": 9,
+    "dashboard/routes_ds_sweep.py": 6,
     "dashboard/routes_duo_synergy.py": 7,
     "dashboard/routes_duration_winrate.py": 1,
     "dashboard/routes_events.py": 4,

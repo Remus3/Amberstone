@@ -389,7 +389,7 @@ def test_every_finding_is_a_long_def_and_shape_split_holds():
         positions.add((rel, row, col))
     assert kinds == {"function": 239, "method": 36, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 276
+    assert len(positions) == 275
     assert mains == 45
     assert sum(1 for n in sizes.elements() if n < 60) == 102
     assert sum(1 for n in sizes.elements() if n >= 200) == 13
