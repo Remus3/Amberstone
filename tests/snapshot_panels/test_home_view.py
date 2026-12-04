@@ -106,8 +106,8 @@ def test_home_week_pool_rows(mock_server, pw_browser):
     """The THIS WEEK champ-pool renders one row per fixture this_week champ."""
     ctx, page, errors = _open_home(pw_browser, mock_server)
     try:
-        # The fixture ships 5 this_week champs; _homeRenderWeek paints one
-        # .home-week-bar-row per champ.
+        # The fixture ships the builder's 3 this_week champs (S144-U-656);
+        # _homeRenderWeek paints one .home-week-bar-row per champ.
         page.wait_for_function(
             "document.querySelectorAll("
             "'#home-week-list .home-week-bar-row').length > 0",

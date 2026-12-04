@@ -26,11 +26,9 @@
     {"champion": "Tristana",    "mode": "ARAM",        "kda": "11/3/8",  "grade": "A",  "items": [3094, 3006, 3072, 3046, 3036, 3158], "timestamp": "2026-05-22 11:48:00"}
   ],
   "this_week": [
-    {"champion": "Jinx",        "games": 6, "avg_kda": 9.2, "kills": 55, "deaths": 22, "assists": 48, "cs_total": 1340, "cs_per_min": 7.4, "best_grade": "S"},
-    {"champion": "Kai'Sa",      "games": 4, "avg_kda": 4.8, "kills": 32, "deaths": 15, "assists": 40, "cs_total": 920,  "cs_per_min": 8.1, "best_grade": "A"},
-    {"champion": "Tristana",    "games": 3, "avg_kda": 5.3, "kills": 28, "deaths": 9,  "assists": 19, "cs_total": 580,  "cs_per_min": 6.9, "best_grade": "A"},
-    {"champion": "Senna",       "games": 2, "avg_kda": 3.4, "kills": 12, "deaths": 8,  "assists": 27, "cs_total": 0,    "cs_per_min": 0,   "best_grade": "B"},
-    {"champion": "RenataGlasc", "games": 1, "avg_kda": 5.7, "kills": 4,  "deaths": 3,  "assists": 13, "cs_total": 0,    "cs_per_min": 0,   "best_grade": "B"}
+    {"champion": "Jinx",     "games": 6, "avg_kda": 9.17, "kills": 52, "deaths": 12, "assists": 58, "cs_total": 1340, "cs_per_min": 7.4, "best_grade": "S", "modes": ["ARAM", "Ranked Solo"]},
+    {"champion": "Kai'Sa",   "games": 4, "avg_kda": 4.8,  "kills": 32, "deaths": 15, "assists": 40, "cs_total": 920,  "cs_per_min": 8.1, "best_grade": "A", "modes": ["Ranked Solo"]},
+    {"champion": "Tristana", "games": 3, "avg_kda": 5.22, "kills": 28, "deaths": 9,  "assists": 19, "cs_total": 580,  "cs_per_min": 6.9, "best_grade": "A", "modes": ["ARAM"]}
   ],
   "trends": {
     "cs_per_min": [
@@ -84,9 +82,11 @@
   },
   "tonight_pick": {
     "champion": "Jinx",
-    "reason": "9.2 KDA over 6 games this week",
-    "modes": ["Ranked Solo", "ARAM"],
+    "avg_kda": 9.17,
+    "games": 6,
     "grade": "S",
+    "modes": ["ARAM", "Ranked Solo"],
+    "reason": "9.2 KDA over 6 games this week",
     "tips": {
       "good": "9.2 avg KDA over 6 games",
       "bad": "2.0 deaths per game",
