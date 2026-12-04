@@ -2814,6 +2814,8 @@ def _ps_glued_value(statement, words, op):
 # PowerShell subexpression value unknown (`$R=$(true); bash $R -c
 # '...'`: PowerShell drops a `$null` argument), measured with
 # powershell.exe 5.1 (_ps_substituted_value); False reads neither.
+# S144-Q-364: and a PowerShell value word that runs a command (`$R=true`,
+# `$R=(true)`: _ps_runs_command), measured the same way.
 _SUB_VALUE = contextvars.ContextVar("stop_claim_gate_sub_value",
                                     default=True)
 
@@ -2836,6 +2838,10 @@ _PS_SUB_VALUE_NAME = re.compile(r"\$(?:env:)?(\w+)[ \t]*\+?=[ \t]*\"?[$@]\(",
 # is set when it is an assignment target (`$R=`, `$R +=`).
 _PS_SUB_VALUE_REF = re.compile(r"\$\{?(?:env:)?(\w+)\}?([ \t]*\+?=(?!=))?",
                                re.IGNORECASE)
+# S144-Q-364: a PowerShell name (group 1) assigned a value word (group 2,
+# up to a blank or a statement break) that _ps_runs_command reads.
+_PS_RUN_VALUE_NAME = re.compile(r"\$(?:env:)?(\w+)[ \t]*\+?=[ \t]*([^\s;|&]*)",
+                                re.IGNORECASE)
 
 
 def _sub_value_hint(command):
@@ -2846,17 +2852,22 @@ def _sub_value_hint(command):
     pass over the words, so a long or deep command stays linear.
     S144-Q-346: or a PowerShell assignment whose value word opens a
     subexpression (_PS_SUB_VALUE_NAME) of a name a later word reads
-    (_PS_SUB_VALUE_REF, not as an assignment target). Pure."""
+    (_PS_SUB_VALUE_REF, not as an assignment target). S144-Q-364: or one
+    whose value word runs a command (_PS_RUN_VALUE_NAME, _ps_runs_command).
+    Pure."""
     if "=" not in command:
         return False
+    ps_names = {match.group(1).lower()
+                for match in _PS_RUN_VALUE_NAME.finditer(command)
+                if _ps_runs_command(match.group(2))}
     if _ps_opens_substitution(command):
-        ps_names = {name.lower()
-                    for name in _PS_SUB_VALUE_NAME.findall(command)}
-        if ps_names and any(
-                match.group(2) is None
-                and match.group(1).lower() in ps_names
-                for match in _PS_SUB_VALUE_REF.finditer(command)):
-            return True
+        ps_names.update(name.lower()
+                        for name in _PS_SUB_VALUE_NAME.findall(command))
+    if ps_names and any(
+            match.group(2) is None
+            and match.group(1).lower() in ps_names
+            for match in _PS_SUB_VALUE_REF.finditer(command)):
+        return True
     if not _opens_substitution(command):
         return False
     names = set()
@@ -3034,6 +3045,38 @@ def _ps_substituted_value(value: str) -> "str | None":
     return "".join(out) if found else None
 
 
+# S144-Q-364: a Windows PowerShell 5.1 number literal (an optional sign,
+# decimal or 0x hex, an exponent, one `l` / `d` type suffix, one kb..pb
+# multiplier), measured with powershell.exe 5.1: `5`, `0x1l`, `1.5e3kb`,
+# `-.5` are values; `5x`, `0x`, `1e`, `5ld`, `1kb2` run a command.
+_PS_NUMBER = re.compile(
+    r"[+-]?(?:0x[0-9a-f]+l?|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?[ld]?)"
+    r"(?:[kmgtp]b)?", re.IGNORECASE)
+# S144-Q-364: the first characters of a PowerShell value word that is no
+# command (a quoted string, a reference, `@(` / `@{`, a type, a script
+# block, an array, a comment) or that the walk keeps as written: a sign
+# (`-n`, `+x`; the walk already counts each measured shape through its
+# option reading, and holding one unknown only adds a None).
+_PS_VALUE_OPENERS = frozenset("'\"$@[{,#-+")
+
+
+def _ps_runs_command(token: str) -> bool:
+    """Return whether the PowerShell value word TOKEN runs a command.
+
+    S144-Q-364: TOKEN is the raw _TOKEN value word of an assignment
+    (quotes in place, no `$NAME=` head). PowerShell reads an assignment
+    value as a pipeline, so a bareword (one opening with none of
+    _PS_VALUE_OPENERS that is no _PS_NUMBER) runs a command, and so does
+    a parenthesized pipeline (`(true)`: `(` is no opener and no number);
+    the variable holds the output, `$null` when it prints nothing or is
+    not found. Pure.
+    """
+    if not token:
+        return False
+    return (token[0] not in _PS_VALUE_OPENERS
+            and _PS_NUMBER.fullmatch(token) is None)
+
+
 def _ps_sub_value(statement: str, words: list, value: str,
                   where: tuple) -> str:
     """Return VALUE with its subexpressions held unknown under _SUB_VALUE.
@@ -3043,10 +3086,10 @@ def _ps_sub_value(statement: str, words: list, value: str,
     dropped) whose value is the raw _TOKEN word WHERE[0] (past its first
     `=` when WHERE[1] is True); it comes back with each subexpression held
     unknown (_ps_substituted_value), or unchanged with the mode off, with
-    none, or as an _UNSET of more than one value word.
+    none, or as an _UNSET of more than one value word. S144-Q-364: a value
+    word that runs a command (_ps_runs_command) comes back _UNSET whole.
     """
-    if (_SUB_VALUE.get() is not True or value == _UNSET
-            or not _ps_opens_substitution(statement)):
+    if _SUB_VALUE.get() is not True or value == _UNSET:
         return value
     raw = _TOKEN.findall(statement)
     raw = raw[len(raw) - len(words):]
@@ -3054,6 +3097,11 @@ def _ps_sub_value(statement: str, words: list, value: str,
     if index >= len(raw):
         return value
     token = raw[index].partition("=")[2] if glued else raw[index]
+    if _ps_runs_command(token):
+        # S144-Q-364: a command's output is unknown, as a subexpression's.
+        return _UNSET
+    if not _ps_opens_substitution(token):
+        return value
     substituted = _ps_substituted_value(token)
     return value if substituted is None else substituted
 

@@ -45,7 +45,8 @@ DECISIONS (recorded in the commit):
   learns a subexpression's output or which PowerShell runs a command.
 - Not read here (filed): PowerShell 5.1 also drops an EMPTY STRING
   argument (`$R=''; bash "$R" -c ...` runs the script), and a bareword
-  value runs a command (`$R=x$(true)`: not found, `$R` stays `$null`).
+  value runs a command (`$R=x$(true)`: not found, `$R` stays `$null`;
+  read since by S144-Q-364, tests/test_stop_claim_gate_ps_run_value_s144q364.py).
 """
 from __future__ import annotations
 
@@ -276,7 +277,8 @@ def test_the_hint_names_each_form(text):
 @pytest.mark.parametrize("text", [
     "$R=$(true); git -C ../rc commit -n",
     "$R='$(true)'; git $R",
-    "$R=x; $S=$(true); git $R",
+    # A quoted value (a bareword runs a command: S144-Q-364).
+    "$R='x'; $S=$(true); git $R",
     "$R=$(true); git $RS",
     "$(true) bash -c x",
 ])
