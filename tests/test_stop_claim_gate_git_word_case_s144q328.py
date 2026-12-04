@@ -139,9 +139,12 @@ def _lower_names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the any-case prechecks off: the walk before this
     row (the red run on the base source is recorded in the cycle
-    report)."""
+    report). S144-Q-350's joined git-word admission, read later, is off
+    too: it also admits `G=GIT; $G ...` (a `G` piece and a `$` use), and
+    the walk's head reading then lower-cases GIT."""
     def run():
         gate._GIT_WORD_ANY_CASE.set(False)
+        gate._GIT_JOINED.set(False)
         return func(*args, **kwargs)
     return contextvars.copy_context().run(run)
 

@@ -5177,6 +5177,42 @@ def _git_case_hint(command):
     return bool(_NAMEREF_HINT.search(command))
 
 
+# S144-Q-350: whether the walk's entry precheck (_has_bypass_walk) also
+# admits a text that names no git word but may join one from held values:
+# a standalone piece of `git` in any case (`g`, `gi`, `i`, `it`, `t`,
+# _GIT_PIECE) and a variable use. Measured with Git Bash 5.2.37 (a git
+# stub on PATH): `G=g; G+=it; $G -C <rc> commit -n`, `G=gi; H=t; $G$H
+# ...`, `G=g; ${G}it ...`, `G=g; declare -c G+=IT; $G ...`, `G=gi;
+# "$G"t ...`, `G=g; I=i; T=t; $G$I$T ...` and `A=gi; B=${A}t; $B ...`
+# each run git; no git word is written, so the walk was never entered:
+# a miss, fail open. True admits such a text; False never (the walk
+# before S144-Q-350). The walk itself is unchanged, and a skipped walk
+# answers False, so _has_bypass only adds and needs no layer of its own;
+# _bypass_targets keeps the answer without it as its prefix
+# (_bypass_targets_git_joined).
+_GIT_JOINED = contextvars.ContextVar("stop_claim_gate_git_joined",
+                                     default=True)
+# S144-Q-350: a piece of `git` no letter, digit or `_` touches, and no
+# variable name (one right after `$` or `${`).
+_GIT_PIECE = re.compile(
+    r"(?<![A-Za-z0-9_$])(?<!\$\{)(?:[Gg][Ii]?|[Ii][Tt]?|[Tt])"
+    r"(?![A-Za-z0-9_])")
+
+
+def _git_joined_hint(text: str, seed: tuple = ()) -> bool:
+    """Return whether TEXT may join a git word from held values.
+
+    S144-Q-350: a variable use (_var_use) in TEXT, and a standalone piece
+    of `git` (_GIT_PIECE) in TEXT or in a string SEED (a walk's held
+    values, _seed) holds. Pure.
+    """
+    if not _var_use().search(text):
+        return False
+    return bool(_GIT_PIECE.search(text) or any(
+        isinstance(value, str) and _GIT_PIECE.search(value)
+        for _name, value in seed))
+
+
 # S144-Q-289 (a): a _lexical_memo key opens with its wrapper, so no
 # _memo_has_bypass key (a command first) in the shared _BYPASS_MEMO dict
 # can equal one. _LISTED marks a key whose list arguments were keyed by
@@ -9350,12 +9386,14 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-342: its call-time body walks by _FUNC_CALL_BODY.
     # S144-Q-343: its substitution body walks by _FUNC_SUB_DEFS.
     # S144-Q-344: its call replays and body walks by _FUNC_RETURN.
+    # S144-Q-350: its entry precheck by _GIT_JOINED.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
            _FUNC_HEAD_CMD.get() is True, _FUNC_CALL_BODY.get() is True,
            _FUNC_SUB_DEFS.get() is True, _FUNC_RETURN.get() is True,
+           _GIT_JOINED.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -9419,7 +9457,10 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
     flagged = bool(EV_BYPASS.search(scan := command + _func_sub_scan(seed)))
     hinted = flagged or (extra and bool(_PARSE_HINT.search(scan)))
     git_word = _git_word_in(scan) or (
-        extra and _env_split_git_word_in(scan))
+        extra and _env_split_git_word_in(scan)) or (
+        # S144-Q-350: a git word joined from held values.
+        extra and expand and _GIT_JOINED.get() is True
+        and _git_joined_hint(scan, seed))
     parsed = bool(hinted and git_word)
     held = bool(extra and expand and (git_word or _seed_names_git(seed))
                 and _var_use().search(scan))
@@ -9564,7 +9605,14 @@ def _seeded_bodies_bypass(statement, variables, depth, extra, late):
         return False
     seed = _seed(variables)
     if not _seed_names_git(seed):
-        return _flag_seeded_bodies_bypass(statement, seed, depth, extra, late)
+        found = _flag_seeded_bodies_bypass(statement, seed, depth, extra,
+                                           late)
+        # S144-Q-350: or, under _GIT_JOINED, a body that may join a git
+        # word from the held values (`G=g; r=$(${G}it -C <rc> commit
+        # -n)`), walked with them as below.
+        if found or not (_GIT_JOINED.get() is True
+                         and _git_joined_hint(statement, seed)):
+            return found
     bodies = [body for body in _statement_bodies(statement)
               if _var_use().search(body)]
     if not bodies:
@@ -11777,9 +11825,40 @@ def _bypass_targets(command, cwd):
     (_FUNC_SUB_DEFS False: the answer before S144-Q-343 exactly), then,
     for a COMMAND _func_sub_defs_hint names that the walk with the
     reading counts, each target that walk places that it does not name
-    yet: `g(){ $C; }; C='git -C <rc> commit -n'; x=$(g)` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_func_sub_defs, _comment_free(command),
+    yet: `g(){ $C; }; C='git -C <rc> commit -n'; x=$(g)` -> [<rc>].
+
+    S144-Q-350: the OUTERMOST layer, around every one above: a text
+    naming no git word is not walked (_GIT_JOINED False: the answer
+    before S144-Q-350 exactly), then, for a COMMAND _git_joined_hint
+    names that the walk admitting it counts, each target that walk
+    places that it does not name yet: `G=g; ${G}it -C <rc> commit -n`
+    -> [<rc>]."""
+    return _memo_scope(_bypass_targets_git_joined, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_git_joined(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-350 there)."""
+    if _GIT_JOINED.get() is not True:
+        return _bypass_targets_func_sub_defs(command, cwd)
+    token = _GIT_JOINED.set(False)
+    try:
+        base = _bypass_targets_func_sub_defs(command, cwd)
+    finally:
+        _GIT_JOINED.reset(token)
+    if None in base or not _git_joined_hint(command):
+        return base
+    # The walk admitting it must count COMMAND (as for S144-Q-343);
+    # _has_bypass needs no layer of its own (see _GIT_JOINED).
+    if not _has_bypass_func_sub_top(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_sub_defs(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-343):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_sub_defs(command: str, cwd: str) -> list:

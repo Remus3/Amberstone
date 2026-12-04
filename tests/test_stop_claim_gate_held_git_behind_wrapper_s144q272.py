@@ -224,9 +224,11 @@ def test_the_held_walk_is_skipped_with_no_held_git_word(
     monkeypatch.setattr(gate, "_bypass_targets_later", later)
 
     def targets(command):
-        # This layer alone: the S144-Q-275 layer outside it walks it again.
+        # This layer alone: the S144-Q-275 layer outside it walks it again,
+        # and so does the S144-Q-350 one (`G=git` holds a piece of git).
         def run():
             gate._WRAPPED_HELD.set(False)
+            gate._GIT_JOINED.set(False)
             return _names(gate._bypass_targets(command, caller))
         return contextvars.copy_context().run(run)
 
