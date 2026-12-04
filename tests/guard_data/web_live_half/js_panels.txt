@@ -67,7 +67,7 @@ d20973b9e7700b6869679188b8b39f17f9f037e9528cde8e75fd315e36994ff1  web/js/panels/
 
 908c6f3d829eb2d2cc7687dde9df7b5f0ac62a0e79166bea96f40bb7f2556e35  web/js/panels/minimap_zoi.js
 
-4c7e061aa8d95321fd1c2f7db0e3abb6570afc0974d9956846b3eb740f656e2a  web/js/panels/next_buy.js
+e2d4f899aa6ab2b2268943c8decdb16c2ba70ce270084c056e650a3c02e87383  web/js/panels/next_buy.js
 
 b152ced1c4f92b9bc46e74059d102c728fa57dacb3415f6d853107cc41dad850  web/js/panels/objective_chips.js
 

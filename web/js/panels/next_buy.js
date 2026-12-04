@@ -86,6 +86,10 @@ export function renderNextBuy(env) {
   if (!mount) return;
   if (!document.body || document.body.dataset.shell !== "overlay") {
     mount.hidden = true;
+    // S144-U-626: forget the painted signature, as objective_gauges.js
+    // (S144-U-616) and objective_chips.js (S144-T-1856) do, so a return to
+    // the overlay with an unchanged tick repaints instead of staying hidden.
+    _sig = null;
     return;
   }
   // S144-U-446: on the overlay, where the widget paints, a failed recipe
