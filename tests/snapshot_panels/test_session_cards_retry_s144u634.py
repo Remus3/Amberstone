@@ -212,7 +212,7 @@ def test_the_card_asks_again_and_paints_without_a_revisit(
         f"{reads}")
 
 
-@pytest.mark.parametrize("card", ("hygiene", "playstyle", "patch"))
+@pytest.mark.parametrize("card", ["hygiene", "playstyle", "patch"])
 def test_a_healthy_route_is_asked_once_and_paints(
         mock_server, pw_browser, card):
     reads = _run(mock_server, pw_browser, card, "ok", steps=(25_000,))

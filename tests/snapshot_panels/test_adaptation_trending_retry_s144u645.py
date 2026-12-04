@@ -249,7 +249,7 @@ def test_a_failed_or_hung_first_answer_is_not_re_asked_inside_the_back_off(
     assert reads[1][4] == "-", reads
 
 
-@pytest.mark.parametrize("kind", ("fail", "neterr"))
+@pytest.mark.parametrize("kind", ["fail", "neterr"])
 def test_a_failed_answer_paints_a_friendly_status_not_a_raw_error(
         measured, mock_server, pw_browser, kind):
     reads = _first(measured, mock_server, pw_browser, kind)

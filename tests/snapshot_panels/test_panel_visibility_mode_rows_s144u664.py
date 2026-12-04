@@ -30,8 +30,6 @@ spike curve (measured below), so OUT-OF-GAME keeps those rows.
 Reverses if: a renderer starts drawing one of these panels in a mode it
 is listed as absent from (the premise test fails first).
 """
-import json
-
 import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB

@@ -189,7 +189,7 @@ def test_the_key_is_asked_again_and_paints_without_a_draft_change(
     assert paint == _PANELS[case[0]]["want"], (case, paint)
 
 
-@pytest.mark.parametrize("panel", ("score", "elo"))
+@pytest.mark.parametrize("panel", ["score", "elo"])
 def test_a_healthy_route_is_asked_once_and_paints(
         mock_server, pw_browser, panel):
     reads, paint = _run(mock_server, pw_browser, panel, "ok",

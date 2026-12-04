@@ -207,7 +207,7 @@ def test_a_failed_or_hung_first_answer_is_held_off(
         f"{first}: asked again inside the 15 s window: {hits}")
 
 
-@pytest.mark.parametrize("first", ("fail", "neterr"))
+@pytest.mark.parametrize("first", ["fail", "neterr"])
 def test_a_failed_answer_paints_the_unavailable_line_at_once(
         measured, mock_server, pw_browser, first):
     _hits, reads = _get(measured, mock_server, pw_browser, first)
@@ -251,7 +251,7 @@ def test_a_refresh_meeting_a_failure_keeps_the_painted_radar(
     assert not errors, errors[:3]
 
 
-@pytest.mark.parametrize("late", ("ok", "fail"))
+@pytest.mark.parametrize("late", ["ok", "fail"])
 def test_a_left_mode_answer_never_paints_over_the_mode_shown(
         mock_server, pw_browser, late):
     """SR painted; the ARAM toggle asks ARAM (parked); the operator goes
