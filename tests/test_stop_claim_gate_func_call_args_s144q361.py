@@ -147,12 +147,12 @@ UNCHANGED = [
     ("f(){ git -C \"$1\" commit -n; }; f ../rc", [None]),
     ("f(){ cd $1; }; f ../rc; git commit -n", ["caller", None]),
 ]
-# Bash runs each in rc; the walk still misses each (filed residue):
-# `"$@"` is no bound position; an inlined body reads its own call's
-# words (bound by none); `shift` moves them; an unknown or glob word
-# makes the count unknown.
+# Bash runs each in rc; the walk still misses each (filed residue): an
+# inlined body reads its own call's words (bound by none); `shift` moves
+# them; an unknown or glob word makes the count unknown. (`f(){ git -C
+# ../rc commit "$@"; }; f -n` counts since S144-Q-368: pinned in
+# tests/test_stop_claim_gate_func_call_all_s144q368.py.)
 STILL_MISSES = [
-    "f(){ git -C ../rc commit \"$@\"; }; f -n",
     "g(){ $1; }; f(){ g \"$1\"; }; f " + _GIT,
     "f(){ shift; C=$1; }; f x " + _GIT + "; $C",
     "f(){ C=$1; }; f $UNKNOWN " + _GIT + "; $C",

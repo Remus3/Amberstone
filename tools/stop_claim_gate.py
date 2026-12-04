@@ -2727,6 +2727,8 @@ def _expand(text, variables):
             return match.group(0)
         # S144-Q-327: read through a `declare -n` reference (_nameref).
         return _nameref_get(variables, name.lower())
+    # S144-Q-368: a `$@` / `$*` as the positions a call bound.
+    text = _func_all_text(text, variables)
     # S144-Q-329: a scoped reference too (`$global:F`, _var_ref).
     return _var_ref().sub(sub, text)
 
@@ -4406,9 +4408,9 @@ def _func_call_hint(command):
     call (only such a command can read differently under _FUNC_CALL): it
     holds a function head (S144-Q-351: _func_head_hint) and an `=`.
     S144-Q-361: or, under _FUNC_CALL_ARGS, a positional reference
-    (_func_args_hint: a call binds it). Pure."""
-    if "=" not in command and not (_FUNC_CALL_ARGS.get() is True
-                                   and _FUNC_ARGS_HINT.search(command)):
+    (_func_args_hint: a call binds it); S144-Q-368: or, under
+    _FUNC_CALL_ALL too, a `$@` / `$*` (_func_pos_hint). Pure."""
+    if "=" not in command and not _func_pos_hint(command):
         return False
     return _func_head_hint(command)
 
@@ -4583,15 +4585,189 @@ _FUNC_ARGS_HINT = re.compile(r"\$\{?[1-9]")
 # S144-Q-361: a position the caller held none for (restored by removal).
 _FUNC_POS_NONE = object()
 
+# S144-Q-368: whether a call's words are also read where its body expands
+# `$@` / `$*` (`${@}` / `${*}`), as S144-Q-361 reads `$1` .. `$9`
+# (measured with Git Bash 5.2.37: `f(){ git -C <rc> commit "$@"; }; f -n`
+# and `f(){ git "$@"; }; f -C <rc> commit -n` run the commit in <rc>).
+# Where S144-Q-361 binds the positions it also binds their count, under
+# _FUNC_ALL_COUNT (a key no reference names), and _expand reads each such
+# reference as the bound positions (_func_all_text): joined by a space,
+# except a `$@` inside double quotes in a word that is no assignment,
+# which keeps each position its own word (`"$@"` reads as `"$1" "$2"`,
+# and as nothing at all when the call passes no word). A count the walk
+# cannot know (an unknown word, or more than nine) reads the nine
+# positions and one unknown word (_UNSET) after them. True reads them;
+# False never (the walk before S144-Q-368). It moves _has_bypass, so the
+# memo key reads it; a top-level _has_bypass of a command
+# _func_all_hint names is the walk without it OR the walk with it
+# (_has_bypass_call_all, the OUTERMOST layer), and _bypass_targets keeps
+# the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_call_all). It reads only under _FUNC_CALL_ARGS (no
+# position is bound without it).
+_FUNC_CALL_ALL = contextvars.ContextVar("stop_claim_gate_func_call_all",
+                                        default=True)
+# S144-Q-368: the key holding the bound count (a str, or _UNSET).
+_FUNC_ALL_COUNT = "#"
+# S144-Q-368: a reference to every position, past single-quoted spans.
+_FUNC_ALL_REF = re.compile(r"'[^']*'|\$(?:\{([@*])\}|([@*]))")
+# S144-Q-368: one such reference anywhere (the hint's precheck).
+_FUNC_ALL_HINT = re.compile(r"\$\{?[@*]")
+# S144-Q-368: a word that opens with an assignment (`C=`, `C+=`).
+_FUNC_ALL_ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
+
+
+def _func_all_hint(command: str) -> bool:
+    """Return whether COMMAND may read every position at a call.
+
+    S144-Q-368: only such a command (a function head, _func_head_hint,
+    and a `$@` / `$*` reference, _FUNC_ALL_HINT) reads differently under
+    _FUNC_CALL_ALL. Pure.
+    """
+    return bool(_FUNC_ALL_HINT.search(command) and _func_head_hint(command))
+
+
+def _func_pos_hint(command: str) -> bool:
+    """Return whether COMMAND holds a reference a call may bind.
+
+    S144-Q-361: a positional reference (_FUNC_ARGS_HINT) under
+    _FUNC_CALL_ARGS; S144-Q-368: or, under _FUNC_CALL_ALL too, a `$@` /
+    `$*` reference (_FUNC_ALL_HINT). Pure.
+    """
+    if _FUNC_CALL_ARGS.get() is not True:
+        return False
+    return bool(_FUNC_ARGS_HINT.search(command)
+                or (_FUNC_CALL_ALL.get() is True
+                    and _FUNC_ALL_HINT.search(command)))
+
+
+def _func_all_count(variables: dict, args: tuple) -> str:
+    """Return the count of words a call passing ARGS binds (S144-Q-368).
+
+    Read as _func_positions reads them: a str, or _UNSET when a word's
+    count is unknown or the words are more than the positions bound.
+    Pure.
+    """
+    count = 0
+    for raw in args:
+        expanded = _expand(raw, variables)
+        if (_UNSET in expanded
+                or _FUNC_ARGS_GLOB.search(_QUOTED.sub("", raw))):
+            return _UNSET
+        count += len(_tokens(expanded))
+    return str(count) if count <= len(_FUNC_POSITIONS) else _UNSET
+
+
+def _func_all_use(text: str, seed: tuple) -> bool:
+    """Return whether TEXT uses `$@` / `$*` a call bound (S144-Q-368).
+
+    True under _FUNC_CALL_ALL when SEED (_seed) holds a bound count
+    (_FUNC_ALL_COUNT) and TEXT a _FUNC_ALL_HINT reference: the walk's
+    variable-use precheck (_VAR_USE) reads no such reference. Pure.
+    """
+    return bool(_FUNC_CALL_ALL.get() is True
+                and any(name == _FUNC_ALL_COUNT for name, _value in seed)
+                and _FUNC_ALL_HINT.search(text))
+
+
+def _func_all_refs(text: str) -> bool:
+    """Return whether TEXT reads `$@` / `$*` past single quotes. Pure."""
+    return any(match.group(1) or match.group(2)
+               for match in _FUNC_ALL_REF.finditer(text))
+
+
+def _func_all_span(text: str, ref: re.Match, out: list) -> bool:
+    """Return whether REF is a whole double-quoted span (S144-Q-368).
+
+    True when the last piece OUT holds is the quote that opened the span
+    (_func_all_text appends each quote alone) and the character of TEXT
+    just past REF closes it. Pure.
+    """
+    return bool(out) and out[-1] == '"' and text[ref.end():ref.end() + 1] == '"'
+
+
+def _func_all_piece(variables: dict, *, quoted: bool) -> str:
+    """Return the references one `$@` / `$*` reads (S144-Q-368).
+
+    `${1}` .. `${n}` for the count bound (_FUNC_ALL_COUNT), joined by
+    `" "` when QUOTED (a `$@` that keeps each position its own word),
+    else by a space; nine and one _UNSET word when the count is unknown.
+    The count may be tagged (_tagged_values): the unknown word is then
+    the tagged value itself, so it reads as a value's word.
+    """
+    count = variables[_FUNC_ALL_COUNT]
+    unknown = _UNSET in count
+    total = (len(_FUNC_POSITIONS) if unknown
+             else int(count.replace(_OWN_MARK, "")))
+    pieces = ["${" + key + "}" for key in _FUNC_POSITIONS[:total]]
+    if unknown:
+        pieces.append(count)
+    return ('" "' if quoted else " ").join(pieces)
+
+
+def _func_all_text(text: str, variables: dict) -> str:
+    """Return TEXT with each `$@` / `$*` read as the bound positions.
+
+    S144-Q-368: TEXT itself unless the mode is on and VARIABLES hold a
+    bound count (_FUNC_ALL_COUNT). Single-quoted spans and escaped `$`s
+    are kept; a `$@` inside double quotes in a word that opens with no
+    assignment keeps each position its own word, and a `"$@"` span with
+    no word bound is dropped whole (bash passes no word for it); every
+    other reference is the positions joined by a space (_func_all_piece).
+    Pure.
+    """
+    if (_FUNC_ALL_COUNT not in variables or _FUNC_CALL_ALL.get() is not True
+            or not _FUNC_ALL_HINT.search(text)):
+        return text
+    out = []
+    quoted = False
+    word = 0
+    i = 0
+    while i < len(text):
+        char = text[i]
+        ref = _FUNC_ALL_REF.match(text, i) if char == "$" else None
+        if ref is not None and ref.group(0)[0] == "$":
+            split = (quoted and "@" in ref.group(0)
+                     and not _FUNC_ALL_ASSIGN.match(text, word))
+            piece = _func_all_piece(variables, quoted=split)
+            if split and not piece and _func_all_span(text, ref, out):
+                out.pop()
+                i = ref.end() + 1
+                quoted = False
+                continue
+            out.append(piece)
+            i = ref.end()
+            continue
+        if char == "\\":
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if char == '"':
+            quoted = not quoted
+        elif not quoted and char == "'":
+            end = text.find("'", i + 1)
+            end = len(text) if end < 0 else end + 1
+            out.append(text[i:end])
+            i = end
+            continue
+        elif not quoted and (char.isspace() or char in ";|&()"):
+            word = i + 1
+        out.append(char)
+        i += 1
+    return "".join(out)
+
 
 def _func_args_hint(command: str) -> bool:
     """Return whether COMMAND may bind a call's words to positions.
 
     S144-Q-361: only such a command (a function head, _func_head_hint,
     and a positional reference, _FUNC_ARGS_HINT) reads differently under
-    _FUNC_CALL_ARGS. Pure.
+    _FUNC_CALL_ARGS. S144-Q-368: under _FUNC_CALL_ALL a `$@` / `$*`
+    reference (_FUNC_ALL_HINT) is one too. Pure.
     """
-    return bool(_FUNC_ARGS_HINT.search(command) and _func_head_hint(command))
+    return bool((_FUNC_ARGS_HINT.search(command)
+                 or (_FUNC_CALL_ALL.get() is True
+                     and _FUNC_ALL_HINT.search(command)))
+                and _func_head_hint(command))
 
 
 def _call_args(text: str) -> "tuple | None":
@@ -4647,7 +4823,19 @@ def _func_bind(variables: dict, args: "tuple | None") -> dict:
     """
     if args is None:
         return variables
-    return {**variables, **_func_positions(variables, args)}
+    return {**variables, **_func_bound(variables, args)}
+
+
+def _func_bound(variables: dict, args: tuple) -> dict:
+    """Return what a call passing ARGS binds (S144-Q-361).
+
+    The positions (_func_positions); S144-Q-368: under _FUNC_CALL_ALL
+    their count too (_func_all_count, under _FUNC_ALL_COUNT). Pure.
+    """
+    bound = _func_positions(variables, args)
+    if _FUNC_CALL_ALL.get() is True:
+        bound[_FUNC_ALL_COUNT] = _func_all_count(variables, args)
+    return bound
 
 
 def _func_moves(statements: "tuple | list") -> bool:
@@ -4661,9 +4849,14 @@ def _func_moves(statements: "tuple | list") -> bool:
 
 
 def _func_pos_refs(text: str) -> bool:
-    """Return whether TEXT reads a bound position (S144-Q-361). Pure."""
-    return any(match.group(1) or match.group(2)
-               for match in _FUNC_POS_REF.finditer(text))
+    """Return whether TEXT reads a bound position (S144-Q-361).
+
+    S144-Q-368: or, under _FUNC_CALL_ALL, every position (_func_all_refs).
+    Pure.
+    """
+    return (any(match.group(1) or match.group(2)
+                for match in _FUNC_POS_REF.finditer(text))
+            or (_FUNC_CALL_ALL.get() is True and _func_all_refs(text)))
 
 
 def _func_calls(state, statement, *, chained: bool = False):
@@ -4828,7 +5021,8 @@ def _func_replay_bind(variables: dict, statements: tuple,
     if (args is None or not _func_pos_refs("\n".join(statements))
             or _func_moves(statements)):
         return {}
-    bound = _func_positions(variables, args)
+    # S144-Q-368: and their count (_func_bound).
+    bound = _func_bound(variables, args)
     saved = {key: variables.get(key, _FUNC_POS_NONE) for key in bound}
     variables.update(bound)
     return saved
@@ -5204,10 +5398,10 @@ def _func_call_body_hint(command: str) -> bool:
     Only such a command (an `=`, a `$` and a function head, S144-Q-342;
     S144-Q-351: _func_head_hint) reads differently under _FUNC_CALL_BODY.
     S144-Q-361: under _FUNC_CALL_ARGS a positional reference stands for
-    the `=` (a call binds it, _func_args_hint). Pure.
+    the `=` (a call binds it, _func_args_hint); S144-Q-368: so does,
+    under _FUNC_CALL_ALL too, a `$@` / `$*` (_func_pos_hint). Pure.
     """
-    if "=" not in command and not (_FUNC_CALL_ARGS.get() is True
-                                   and _FUNC_ARGS_HINT.search(command)):
+    if "=" not in command and not _func_pos_hint(command):
         return False
     return bool("$" in command and _func_head_hint(command))
 
@@ -6413,9 +6607,12 @@ def _ps_empty_text(statement: str, variables: dict) -> str:
 def _held_text(statement, variables):
     """STATEMENT with each variable reference replaced as _held_words reads
     it (S144-Q-157). S144-Q-363: under _PS_EMPTY_ARG a double-quoted word
-    PowerShell 5.1 drops is read unquoted first (_ps_empty_word)."""
+    PowerShell 5.1 drops is read unquoted first (_ps_empty_word).
+    S144-Q-368: a `$@` / `$*` reads as the positions a call bound, as
+    _expand reads it (_func_all_text)."""
     powershell = variables.get(_PS_HELD, frozenset())
-    statement = _ps_empty_text(statement, variables)
+    statement = _func_all_text(_ps_empty_text(statement, variables),
+                               variables)
 
     def sub(match):
         name = match.group(1) or match.group(2)
@@ -10959,17 +11156,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run holding every `$(REF)` unknown (_PS_SUB_REF
     False: the answer before S144-Q-367 exactly), and only a COMMAND
     _ps_sub_ref_hint names that it does not count is walked again reading
-    each as its reference (_has_bypass_ps_sub_ref), so it only adds."""
+    each as its reference (_has_bypass_ps_sub_ref), so it only adds.
+
+    S144-Q-368: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `$@` / `$*` as a call's words
+    (_FUNC_CALL_ALL False: the answer before S144-Q-368 exactly), and
+    only a COMMAND _func_all_hint names that it does not count is walked
+    again reading them (_has_bypass_call_all), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _PS_SUB_REF.get() is True:
+        if _FUNC_CALL_ALL.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_ps_sub_ref, extra=extra, expand=expand,
+                _has_bypass_call_all, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_ps_sub_ref_walk(command, extra=extra,
-                                           expand=expand, late=late)
+        return _has_bypass_call_all_walk(command, extra=extra,
+                                         expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_call_all(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk reading no `$@` / `$*` at a call, or reading them."""
+    # S144-Q-368: the top-level walk with _FUNC_CALL_ALL False (the
+    # answer before S144-Q-368 exactly) OR, for a COMMAND _func_all_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_ALL.set(False)
+    try:
+        found = _has_bypass_call_all_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _FUNC_CALL_ALL.reset(token)
+    if found or not _func_all_hint(command):
+        return found
+    return _has_bypass_call_all_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_call_all_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_ALL mode in force."""
+    # S144-Q-368: COMMAND has its comments removed; S144-Q-367 is the
+    # layer inside it.
+    if _PS_SUB_REF.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_sub_ref, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ps_sub_ref_walk(command, extra=extra,
+                                       expand=expand, late=late)
 
 
 def _has_bypass_ps_sub_ref(command: str, *, extra: bool, expand: bool,
@@ -11138,12 +11372,13 @@ def _has_bypass_outer(command: str) -> bool:
     _PS_SUB_REF's layer the chain is _has_bypass_ps_sub_ref_walk's (each
     `*_walk` dispatches to the layer inside it, and _memo_scope opens no
     new scope inside the caller's), so it is not spelled out again here.
+    S144-Q-368: the outermost layer is now _FUNC_CALL_ALL's.
     """
-    if _PS_SUB_REF.get() is True:
-        return _has_bypass_ps_sub_ref(command, extra=True, expand=True,
-                                      late=True)
-    return _has_bypass_ps_sub_ref_walk(command, extra=True, expand=True,
-                                       late=True)
+    if _FUNC_CALL_ALL.get() is True:
+        return _has_bypass_call_all(command, extra=True, expand=True,
+                                    late=True)
+    return _has_bypass_call_all_walk(command, extra=True, expand=True,
+                                     late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -11793,9 +12028,10 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-362: its readings by _EVAL_TEXT.
     # S144-Q-363: its held words by _PS_EMPTY_ARG.
     # S144-Q-367: its words and assignments by _PS_SUB_REF.
+    # S144-Q-368: its call bindings and words by _FUNC_CALL_ALL.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
-           _PS_SUB_REF.get() is True,
+           _PS_SUB_REF.get() is True, _FUNC_CALL_ALL.get() is True,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
@@ -11875,7 +12111,9 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         and _git_joined_hint(scan, seed))
     parsed = bool(hinted and git_word)
     held = bool(extra and expand and (git_word or _seed_names_git(seed))
-                and _var_use().search(scan))
+                and (_var_use().search(scan)
+                     # S144-Q-368: or a `$@` / `$*` a call bound.
+                     or _func_all_use(scan, seed)))
     if len(command) > COMMAND_PARSE_MAX or not (parsed or held):
         return False
     if depth > BYPASS_NEST_MAX:
@@ -14353,9 +14591,42 @@ def _bypass_targets(command, cwd):
     S144-Q-367 exactly), then, for a COMMAND _ps_sub_ref_hint names that
     the walk reading each as its reference counts, each target that walk
     places that it does not name yet: `$G='gi'; & "$($G)t" -C <rc> commit
-    -n` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ps_sub_ref, _comment_free(command),
+    -n` -> [<rc>].
+
+    S144-Q-368: the OUTERMOST layer, around every one above: no `$@` /
+    `$*` is read as a call's words (_FUNC_CALL_ALL False: the answer
+    before S144-Q-368 exactly), then, for a COMMAND _func_all_hint names
+    that the walk reading them counts, each target that walk places that
+    it does not name yet: `f(){ git -C <rc> commit "$@"; }; f -n` ->
+    [<rc>]."""
+    return _memo_scope(_bypass_targets_call_all, _comment_free(command),
                        cwd)
+
+
+def _bypass_targets_call_all(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-368)."""
+    if _FUNC_CALL_ALL.get() is not True:
+        return _bypass_targets_ps_sub_ref(command, cwd)
+    token = _FUNC_CALL_ALL.set(False)
+    try:
+        base = _bypass_targets_ps_sub_ref(command, cwd)
+    finally:
+        _FUNC_CALL_ALL.reset(token)
+    if None in base or not _func_all_hint(command):
+        return base
+    # The walk reading them must count COMMAND (the top-level _has_bypass
+    # walk under the modes in force, as for S144-Q-367): a reading that
+    # only drops a count must not read as a counted command placed
+    # nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_sub_ref(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-367):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ps_sub_ref(command: str, cwd: str) -> list:
