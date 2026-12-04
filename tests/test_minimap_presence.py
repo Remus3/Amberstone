@@ -1,12 +1,12 @@
 """Tests for core.minimap_presence (ZOI plan Wave 2, agent-presence / spec B).
 
-Grep-confirmed API surfaces used here (cite file:line):
-- dot shape {team, x_frac, y_frac, px, confidence}: core/minimap_blob_detect.py:109-115
-- blue = ally / red = enemy convention: core/zoi_influence.py:263
-- district_of(x_frac, y_frac, mode, flip=False) TOTAL lookup: core/minimap_districts.py:312
-- load_grid(mode, config_dir=None) -> GridConfig|None: core/minimap_districts.py:225
+Grep-confirmed API surfaces used here (cite file and symbol):
+- dot shape {team, x_frac, y_frac, px, confidence}: detect_team_dots in core/minimap_blob_detect.py
+- blue = ally / red = enemy convention: compute_zoi in core/zoi_influence.py
+- district_of(x_frac, y_frac, mode, flip=False) TOTAL lookup: core/minimap_districts.py
+- load_grid(mode, config_dir=None) -> GridConfig|None: core/minimap_districts.py
 - SR 13-district grid ids: config/minimap_grids/sr.json
-- arena grid_hint 3x3 materialized cells: core/minimap_districts.py:155-194
+- arena grid_hint 3x3 materialized cells: _cells_from_hint in core/minimap_districts.py
 
 Synthetic fixtures only - deterministic, no live frame, clean-checkout safe.
 """
