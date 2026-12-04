@@ -75,7 +75,7 @@ _CENSUS = {
     "agents/supervisor.py": 5,
     "app/__init__.py": 1,
     "app/_game_lifecycle.py": 18,
-    "coach_integration/_coach.py": 51,
+    "coach_integration/_coach.py": 49,
     "coach_integration/_sr_prompt.py": 3,
     "coach_integration/archetype_dispatch.py": 5,
     "coaches/_adaptation_common.py": 1,
@@ -147,9 +147,9 @@ _CENSUS = {
 }
 
 # Measured from the AST (see the module docstring): anchor kind, distinct positions and their multiplicity.
-_KINDS = {"assign": 597, "except": 80}
-_POSITIONS = 637
-_MULTIPLICITY = {1: 597, 2: 40}
+_KINDS = {"assign": 597, "except": 78}
+_POSITIONS = 636
+_MULTIPLICITY = {1: 597, 2: 39}
 _DISTINCT_NAMES = 558
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
@@ -238,7 +238,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 677
+    assert sum(_CENSUS.values()) == 675
     assert len(_CENSUS) == 86
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 41
 
