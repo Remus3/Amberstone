@@ -457,3 +457,51 @@ test("U-434 a notes-only or combo-only refetch repaints", () => {
   renderDsMatchup(el, { ...p, notes: ["new note"], a_can_full_combo: true });
   assert.match(el.innerHTML, /Jinx lands full combo/);
 });
+
+// S144-U-686: the grid holds at most five rows (_enemyRows), and an Arena
+// game's Live Client roster carries more opponents than that (the arena
+// ui_mock fixture 10, the served-shape arena_live fixture 12), so the card
+// showed the first five under "Enemy team" and said nothing of the rest.
+// The title (and the list's name) now says how many of the committed enemies
+// it shows; a roster that fits says nothing new.
+test("the committed enemy count reads every committed cell, uncapped", () => {
+  const { _committedEnemyCount } = __test;
+  const team = [];
+  for (let i = 1; i <= 12; i += 1) team.push({ championId: i });
+  team.push({ championId: 0 }, null, "x", { championId: -3 });
+  assert.strictEqual(_committedEnemyCount({ their_team: team }), 12);
+  assert.strictEqual(__test._enemyRows({ their_team: team }).length, 5);
+  assert.strictEqual(_committedEnemyCount({ their_team: "x" }), 0);
+  assert.strictEqual(_committedEnemyCount(null), 0);
+});
+
+test("a capped grid names how many of the committed enemies it shows", () => {
+  const roleless = fullRoster().map((c) => ({ ...c, role: "" }));
+  const html = _gridHtml(roleless, 12);
+  assert.match(html, /<div class="dsm-grid-title" aria-hidden="true">Enemy team - 5 of 12 shown<\/div>/);
+  assert.match(html, /<ul class="dsm-grid-list" aria-label="Enemy team - 5 of 12 shown">/);
+  assert.strictEqual(countCells(html), 5);
+  const lane = _gridHtml(fullRoster(), 7);
+  assert.match(lane, /aria-label="Enemy team - lane opponent marked - 5 of 7 shown"/);
+});
+
+test("a grid that shows every committed enemy says nothing new", () => {
+  const roleless = fullRoster().map((c) => ({ ...c, role: "" }));
+  for (const total of [undefined, null, 5, 4, 0, -1, 5.5, "12", NaN, Infinity]) {
+    const html = _gridHtml(roleless, total);
+    assert.match(html, /aria-label="Enemy team">/, String(total));
+    assert.ok(!/ shown/.test(html), String(total));
+  }
+});
+
+test("a changed committed count repaints the same grid", () => {
+  _resetDsMatchup();
+  const el = mount();
+  const roleless = fullRoster().map((c) => ({ ...c, role: "" }));
+  renderDsMatchup(el, null, roleless, 12);
+  assert.match(el.innerHTML, /5 of 12 shown/);
+  renderDsMatchup(el, null, roleless, 14);
+  assert.match(el.innerHTML, /5 of 14 shown/);
+  renderDsMatchup(el, null, roleless);
+  assert.ok(!/ shown/.test(el.innerHTML));
+});
