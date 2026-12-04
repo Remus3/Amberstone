@@ -148,7 +148,6 @@ _CENSUS = {
     "dashboard/routes_ds_matchup.py": 1,
     "dashboard/routes_ds_profile.py": 4,
     "dashboard/routes_ds_relscore.py": 4,
-    "dashboard/routes_ds_skill_order.py": 3,
     "dashboard/routes_ds_statcheck.py": 6,
     "dashboard/routes_ds_sweep.py": 6,
     "dashboard/routes_duo_synergy.py": 2,

@@ -225,7 +225,6 @@ _CENSUS = {
     "dashboard/routes_diag.py": 2,
     "dashboard/routes_draft_score.py": 2,
     "dashboard/routes_ds_shape.py": 1,
-    "dashboard/routes_ds_skill_order.py": 1,
     "dashboard/routes_last_match.py": 1,
     "dashboard/routes_loadout.py": 3,
     "dashboard/routes_lobby_aux.py": 5,
