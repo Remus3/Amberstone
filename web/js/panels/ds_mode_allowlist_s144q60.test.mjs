@@ -62,22 +62,34 @@ class _StubEl {
 
 // Async because the donut's non-ok path draws its "?" tile after the fetch settles,
 // and that draw needs the stub document too.
-async function _withStubs(mount, run) {
+// reply: what the stub fetch answers. The default is a non-ok reply (the donut's
+// "?" path). S144-U-676: a caller on the shared guarded GET with an onRetry
+// (web/js/lib/guarded_fetch.js, S144-U-642) reads a non-ok reply as a failure
+// and re-renders 15 s later, after this helper has put the real document back,
+// so such a caller passes a settled 2xx reply instead.
+const _NON_OK = { ok: false, body: null };
+// Every element made inside the window leaves the page when it closes, so the
+// donut's back-off re-ask (threat_donut.js, it re-asks only for a tile still
+// connected) stands down instead of calling the real fetch after the test.
+async function _withStubs(mount, run, reply = _NON_OK) {
   const urls = [];
+  const made = [];
+  const make = () => { const el = new _StubEl(); made.push(el); return el; };
   const saved = { document: globalThis.document, fetch: globalThis.fetch };
   globalThis.document = {
-    createElement: () => new _StubEl(),
-    createElementNS: () => new _StubEl(),
+    createElement: make,
+    createElementNS: make,
     getElementById: () => mount,
   };
   globalThis.fetch = (url) => {
     urls.push(String(url));
-    return Promise.resolve({ ok: false, json: () => Promise.resolve(null) });
+    return Promise.resolve({ ok: reply.ok, json: () => Promise.resolve(reply.body) });
   };
   try {
     run();
     await new Promise((resolve) => setImmediate(resolve));
   } finally {
+    for (const el of made) el.isConnected = false;
     globalThis.document = saved.document;
     globalThis.fetch = saved.fetch;
   }
@@ -118,13 +130,19 @@ test("threat mode: a missing mode is SR", () => {
   }
 });
 
+// The strip's fetch rides the guarded GET with an onRetry, so the stub answers
+// with the route's settled 2xx "no markers" body (dashboard/routes_spike_markers.py
+// answers ok:false with a reason when it has none): no back-off, no re-render
+// after the test ends (S144-U-676).
+const _SPM_SETTLED = { ok: true, body: { ok: false, reason: "no_markers" } };
+
 test("spike markers: the strip only ever asks for an accepted mode", async () => {
   const asked = new Map();
   for (const [i, mode] of _STATE_MODES.entries()) {
     const mount = new _StubEl();
     const urls = await _withStubs(mount, () => {
       am._renderSpikeMarkersFromCtx({ mode }, { champion: `Spike${i}`, level: 8 }, []);
-    });
+    }, _SPM_SETTLED);
     assert.ok(urls.length <= 1, String(mode));
     if (urls.length) {
       assert.ok(urls[0].startsWith("/api/spike-markers?"), urls[0]);
