@@ -19,6 +19,10 @@ zero production calls of either shape, so the baseline did not move.
 S144-P-1021 closed the computed-mode blind spot: ``open(p, mode_var)`` (builtin ``open``, ``io.open``,
 ``os.fdopen``, the tempfile constructors) with a mode the scan cannot read and no ``newline=`` is now a hit.
 Measured 2026-12-03 over the same tree: zero production calls of that shape, so the baseline did not move.
+S144-P-1071 closed the second logging blind spot: ``logging.basicConfig(filename=...)`` builds a stock
+``FileHandler`` inside the stdlib and takes no ``newline``, so it is a hit. Measured 2026-12-04 over the same tree:
+every production ``basicConfig`` call sets level / format / handlers / stream only (zero ``filename=``), so the
+baseline did not move.
 PowerShell ``Set-Content`` / ``Add-Content`` / ``Out-File`` write CRLF by design and are not a Python writer shape
 (filed, not scanned here).
 
@@ -81,6 +85,11 @@ def scan_source(src: str) -> list[tuple[int, str]]:
             continue
         if name in _STOCK_FILE_HANDLERS:
             hits.append((node.lineno, name))
+            continue
+        if name == "basicConfig":
+            # basicConfig(filename=...) builds a stock FileHandler internally and takes no newline argument.
+            if "filename" in kws:
+                hits.append((node.lineno, "basicConfig filename"))
             continue
         if name in ("open", "fdopen", "NamedTemporaryFile", "TemporaryFile", "SpooledTemporaryFile"):
             mode = _const_str(kws.get("mode"))
@@ -189,6 +198,8 @@ def test_scanner_is_live():
         "logging.FileHandler": "import logging\nlogging.FileHandler(p)",
         "RotatingFileHandler": "from logging.handlers import RotatingFileHandler\nRotatingFileHandler(p)",
         "TimedRotatingFileHandler": "import logging.handlers as h\nh.TimedRotatingFileHandler(p)",
+        "basicConfig filename": "import logging\nlogging.basicConfig(filename=p, level=10)",
+        "basicConfig filename, bare name": "from logging import basicConfig\nbasicConfig(filename='x.log')",
     }
     for label, src in bad.items():
         assert scan_source(src), f"scanner missed {label}"
@@ -218,6 +229,9 @@ def test_scanner_is_live():
         "os.open(p, os.O_WRONLY | os.O_CREAT)",
         "from core.log_rotation import LFRotatingFileHandler\nLFRotatingFileHandler(p)",
         "from core.log_rotation import LFFileHandler\nLFFileHandler(p)",
+        "import logging\nlogging.basicConfig(level=10)",
+        "import logging\nlogging.basicConfig(handlers=[h], level=10)",
+        "import logging\nlogging.basicConfig(stream=sys.stderr)",
     ]
     for src in good:
         assert not scan_source(src), f"scanner flagged an LF-safe spelling: {src!r}"
