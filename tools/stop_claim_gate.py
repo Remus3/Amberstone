@@ -7024,6 +7024,166 @@ def _clobber_pipe(masked, i):
     return i == 1 or masked[i - 2] not in "<>&\\`"
 
 
+# S144-Q-334: whether _readings (EXTRA only) adds, beside every reading
+# before it, the command with each bash here-document's operator and body
+# removed but the rest of its head line kept (_heredoc_line_reading):
+# bash runs the words after `<<EOF` on the head line, so `git <<EOF -C
+# <rc> commit -n` and `cat <<EOF | git -C <rc> commit -n -F -` run git in
+# <rc> (Git Bash, measured), while _HEREDOC cut from the `<<` through the
+# terminator line and _without_redirects refuses a `<<` word. True adds
+# it; False never (the readings before S144-Q-334). _has_bypass and
+# _bypass_targets compute the answer with it off first and only add to
+# it, and only for a command _HEREDOC_LINE_HINT names.
+_HEREDOC_LINE = contextvars.ContextVar("stop_claim_gate_heredoc_line",
+                                       default=True)
+# S144-Q-334: a `<<` that is no here-string (`<<<`) operator, anywhere in
+# the text (a launcher script's quoted one included).
+_HEREDOC_LINE_HINT = re.compile(r"(?<!<)<<(?!<)")
+# S144-Q-334: what ends an unquoted here-document delimiter word.
+_HEREDOC_WORD_END = frozenset(" \t\n;&|<>()")
+# S144-Q-334: what may sit before a word, so a run of digits after it and
+# glued to `<<` is the operator's fd number (`0<<EOF`).
+_HEREDOC_FD_LEAD = frozenset(" \t\n;&|(")
+
+
+def _heredoc_word(text: str, j: int, line_end: int) -> tuple[int, str, bool]:
+    """Return the delimiter word of the here-document whose `<<` ends at J."""
+    # S144-Q-334: (end, word, dash): END the index past the word (-1 when
+    # there is none), WORD with quotes and backslashes removed (the
+    # terminator bash waits for), DASH whether the operator is `<<-`. No
+    # word follows on the line (`<< ;`, `<<` at a line end) is a bash
+    # syntax error; a quote in the word must close before LINE_END (the
+    # index of the line's newline, or the text's length). Pure.
+    dash = text.startswith("-", j)
+    j += dash
+    while j < line_end and text[j] in " \t":
+        j += 1
+    start, word = j, []
+    while j < line_end and text[j] not in _HEREDOC_WORD_END:
+        if text[j] == "\\" and j + 1 < line_end:
+            word.append(text[j + 1])
+            j += 2
+        elif text[j] in "'\"":
+            close = text.find(text[j], j + 1, line_end)
+            if close == -1:
+                return -1, "", dash
+            word.append(text[j + 1:close])
+            j = close + 1
+        else:
+            word.append(text[j])
+            j += 1
+    return (j if j > start else -1), "".join(word), dash
+
+
+def _heredoc_skip(text: str, i: int, last_close: int) -> int:
+    """Return the index past the escape, quote or `((...))` at TEXT[I]."""
+    # S144-Q-334: I itself when TEXT[I] opens none of them. A quote that
+    # does not close runs to the end, as an unclosed `((` is no span.
+    # LAST_CLOSE is TEXT.rfind("))"): a `((` with no `))` after it is
+    # never searched, so a run of unclosed `((` stays one pass (a find
+    # per `((` from each was quadratic, s144 queue cycle 431 verifier).
+    # Pure.
+    char = text[i]
+    if char == "\\":
+        return min(i + 2, len(text))
+    if char == "'":
+        close = text.find("'", i + 1)
+        return len(text) if close == -1 else close + 1
+    if char == '"':
+        j = i + 1
+        while j < len(text) and text[j] != '"':
+            j += 2 if text[j] == "\\" else 1
+        return min(j + 1, len(text))
+    if text.startswith("((", i) and i + 2 <= last_close:
+        return text.find("))", i + 2) + 2
+    return i
+
+
+def _heredoc_op(text: str, i: int, line_end: int) -> tuple[int, str, bool]:
+    """Return _heredoc_word for a here-document operator at TEXT[I]."""
+    # S144-Q-334: (-1, "", False) when TEXT[I] opens none: a `<<` right
+    # after `<` (`\\<<EOF` reads `<` then `<EOF`). A here-string `<<<`
+    # gets no word, since its third `<` ends one (_HEREDOC_WORD_END).
+    if not text.startswith("<<", i) or (i and text[i - 1] == "<"):
+        return -1, "", False
+    return _heredoc_word(text, i + 2, line_end)
+
+
+def _heredoc_drop_fd(out: list[str], text: str, i: int) -> None:
+    """Remove from OUT the fd number glued before the `<<` at TEXT[I]."""
+    # S144-Q-334: only a word that is all digits (`0<<EOF`; `a0<<EOF` is
+    # the word `a0` and a redirection). The scan appended each digit
+    # alone, so each is one entry of OUT.
+    digits = i
+    while digits > 0 and text[digits - 1].isdigit():
+        digits -= 1
+    if digits < i and (digits == 0 or text[digits - 1] in _HEREDOC_FD_LEAD):
+        del out[len(out) - (i - digits):]
+
+
+def _heredoc_line_reading(text: str) -> str:
+    """Return TEXT with each here-document's operator and body removed."""
+    # S144-Q-334: each unquoted bash here-document operator (`<<WORD`,
+    # `<<-WORD`, `<< 'WORD'`, with a glued fd number) is written as one
+    # blank and its body lines (from the next line through its
+    # terminator line, or to the end) are removed; the rest of the head
+    # line is kept, as bash runs it. TEXT itself when it has none.
+    # Not an operator: a here-string `<<<`, a `<<` inside quotes, after a
+    # backslash or after `<`, inside an arithmetic `((...))` (a shift),
+    # or one with no delimiter word on its line. A body line is never
+    # read as a head. One pass: each character is read once by the scan
+    # and at most once more by a quote search bounded by its line. It is
+    # an extra reading: the readings before it are still walked, so its
+    # cost is an over-count only.
+    if "<<" not in text:
+        return text
+    out, pending = [], []
+    i, line_end, last_close = 0, -1, text.rfind("))")
+    while i < len(text):
+        skip = _heredoc_skip(text, i, last_close)
+        if skip > i:
+            out.append(text[i:skip])
+            i = skip
+            continue
+        if text[i] == "\n":
+            # The bodies end as S144-Q-283 (b) ends them (a blank before
+            # or after the word makes no terminator, Git Bash measured);
+            # a missing terminator runs the body to the end.
+            out.append("\n")
+            end = _heredoc_bodies_end(text, i + 1, pending)
+            i = len(text) if end is None else end
+            pending = []
+            continue
+        if line_end < i:
+            line_end = text.find("\n", i)
+            line_end = len(text) if line_end == -1 else line_end
+        end, word, dash = _heredoc_op(text, i, line_end)
+        if end == -1:
+            out.append(text[i])
+            i += 1
+            continue
+        _heredoc_drop_fd(out, text, i)
+        out.append(" ")
+        pending.append((word, dash))
+        i = end
+    return "".join(out)
+
+
+def _heredoc_line_texts(command: str, texts: list[str]) -> list[str]:
+    """Return TEXTS plus COMMAND's here-document head-line readings."""
+    # S144-Q-334: when _HEREDOC_LINE is True, COMMAND's
+    # _heredoc_line_reading as written and with line continuations
+    # joined, each only when it differs from every text of TEXTS (the
+    # readings _readings built from COMMAND).
+    if _HEREDOC_LINE.get() is not True or "<<" not in command:
+        return texts
+    reading = _heredoc_line_reading(command)
+    for text in (reading, _CONTINUATION.sub(" ", reading)):
+        if text not in texts:
+            texts.append(text)
+    return texts
+
+
 def _readings(command, extra=False, top=False):
     """COMMAND without heredoc bodies, as written and (when it differs) with
     line continuations joined: a bash backslash or a PowerShell backtick
@@ -7035,7 +7195,12 @@ def _readings(command, extra=False, top=False):
     S144-Q-174 (a): _brace_broken trusts a reading only when TOP (the tool
     call's own command, never a launcher's argument or a fragment the walk
     took out of one) and the reading IS the command (no heredoc span cut,
-    no continuation joined)."""
+    no continuation joined).
+    S144-Q-334 (EXTRA only, under _HEREDOC_LINE): beside those, COMMAND
+    with each here-document's operator and body removed but the rest of
+    its head line kept (_heredoc_line_texts), after the PowerShell brace
+    readings (a here-document is bash) and before the readings built from
+    every text."""
     raw = _HEREDOC.sub(" ", command)
     joined = _CONTINUATION.sub(" ", raw)
     texts = [raw] if joined == raw else [raw, joined]
@@ -7045,6 +7210,8 @@ def _readings(command, extra=False, top=False):
             texts.append(broken)
     if not extra:
         return texts
+    # S144-Q-334: a here-document's head line kept, its body cut.
+    texts = _heredoc_line_texts(command, texts)
     mode = _CALL_AMP.get()
     if mode is not False:
         called = [amp for amp in (_call_amp_reading(text) for text in texts)
@@ -7665,15 +7832,52 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     run with a substituted value held as written (_SUB_VALUE False: the
     answer before S144-Q-332 exactly), and only a COMMAND _sub_value_hint
     names that it does not count is walked again with the value held
-    unknown (_has_bypass_sub_value), so it only adds."""
+    unknown (_has_bypass_sub_value), so it only adds.
+
+    S144-Q-334: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run without the here-document head-line reading
+    (_HEREDOC_LINE False: the answer before S144-Q-334 exactly), and only
+    a COMMAND _HEREDOC_LINE_HINT names that it does not count is walked
+    again with it (_has_bypass_heredoc), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _SUB_VALUE.get() is True:
-            return _memo_scope(_has_bypass_sub_value, command, extra, expand,
-                               late)
-        return _has_bypass_sub_value_walk(command, extra, expand, late)
+        if _HEREDOC_LINE.get() is True:
+            return _memo_scope(functools.partial(
+                _has_bypass_heredoc, extra=extra, expand=expand, late=late),
+                command)
+        return _has_bypass_heredoc_walk(command, extra=extra, expand=expand,
+                                        late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_heredoc(command: str, *, extra: bool, expand: bool,
+                        late: bool) -> bool:
+    """Return the walk without the here-document reading, or with it."""
+    # S144-Q-334: the top-level walk with _HEREDOC_LINE False (the answer
+    # before S144-Q-334 exactly) OR, for a COMMAND _HEREDOC_LINE_HINT
+    # names, the walk with it. Inside a memo scope.
+    token = _HEREDOC_LINE.set(False)
+    try:
+        found = _has_bypass_heredoc_walk(command, extra=extra, expand=expand,
+                                         late=late)
+    finally:
+        _HEREDOC_LINE.reset(token)
+    if found or not _HEREDOC_LINE_HINT.search(command):
+        return found
+    return _has_bypass_heredoc_walk(command, extra=extra, expand=expand,
+                                    late=late)
+
+
+def _has_bypass_heredoc_walk(command: str, *, extra: bool, expand: bool,
+                             late: bool) -> bool:
+    """Return the top-level walk under the _HEREDOC_LINE mode in force."""
+    # S144-Q-334: COMMAND has its comments removed; S144-Q-332 is the
+    # layer inside it.
+    if _SUB_VALUE.get() is True:
+        return _memo_scope(_has_bypass_sub_value, command, extra, expand,
+                           late)
+    return _has_bypass_sub_value_walk(command, extra, expand, late)
 
 
 def _has_bypass_sub_value(command, extra, expand, late):
@@ -8053,8 +8257,11 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     func_call = _FUNC_CALL.get() is True
     # S144-Q-332: likewise.
     sub_value = _SUB_VALUE.get() is True
+    # S144-Q-334: the walk's readings differ by _HEREDOC_LINE (read in the
+    # key itself, so this walk keeps its local and statement counts).
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            git_case, ps_scoped, local_assign, func_call, sub_value,
+           _HEREDOC_LINE.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -10303,9 +10510,41 @@ def _bypass_targets(command, cwd):
     (_SUB_VALUE False: the answer before S144-Q-332 exactly), then, for a
     COMMAND _sub_value_hint names that the walk with the reading counts,
     each target that walk places that it does not name yet: `R=$(true);
-    $R bash -c 'git -C <rc> commit -n'` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_sub_value, _comment_free(command),
-                       cwd)
+    $R bash -c 'git -C <rc> commit -n'` -> [<rc>].
+
+    S144-Q-334: the OUTERMOST layer, around every one above: a bash
+    here-document's operator and body are removed but the rest of its
+    head line is read (_heredoc_line_reading; _HEREDOC_LINE False: the
+    answer before S144-Q-334 exactly), then, for a COMMAND
+    _HEREDOC_LINE_HINT names that the walk with the reading counts, each
+    target that walk places that it does not name yet: `git <<EOF -C
+    <rc> commit -n` -> [<rc>], `cat <<EOF | git -C <rc> commit -n -F
+    -<NL>msg<NL>EOF` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_heredoc, _comment_free(command), cwd)
+
+
+def _bypass_targets_heredoc(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-334 there)."""
+    if _HEREDOC_LINE.get() is not True:
+        return _bypass_targets_sub_value(command, cwd)
+    token = _HEREDOC_LINE.set(False)
+    try:
+        base = _bypass_targets_sub_value(command, cwd)
+    finally:
+        _HEREDOC_LINE.reset(token)
+    if None in base or not _HEREDOC_LINE_HINT.search(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-331).
+    if not _has_bypass_heredoc_walk(command, extra=True, expand=True,
+                                    late=True):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_sub_value(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-272):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_sub_value(command, cwd):
