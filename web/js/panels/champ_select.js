@@ -1333,6 +1333,62 @@ function _csvGuardedRecFetch(cache, inflight, fail, key, url, ttlMs, onLoad) {
   return lastGood;
 }
 
+// S144-U-628: the per-champion fetches whose answer is kept for the page
+// life (DS builds, archetype, adaptive summoners, rune pages) share this
+// guard - the S144-U-627 rule for caches with no TTL. Before, each marked
+// its key in flight and cleared the mark only when the request answered:
+//   - a request that never answered pinned its key for the page life;
+//   - a failed DS / archetype / adaptive answer cached nothing and asked
+//     nobody to render again, and was re-asked by every unrelated
+//     re-render with no back-off and no bound;
+//   - a failed rune-page answer cached the EMPTY model, so the rune side
+//     panel never asked again.
+// Now a request settles as failed after _CSV_ONCE_TIMEOUT_MS (15 s, the DS
+// panels' timeout: a cold DS rank is slower than a draft-rec lookup), a
+// failure is held off for _CSV_REC_FAIL_TTL_MS and then schedules one
+// more render, at most _CSV_REC_RETRY_MAX times in a row per key. A
+// superseded request's late answer is dropped. The caller keeps its own
+// success cache and checks it first; isGood(body) says whether a 2xx body
+// is an answer (false counts as a failure), and onGood(body) stores it.
+// start(signal) issues the request and passes the signal on, so a timeout
+// aborts it.
+const _CSV_ONCE_TIMEOUT_MS = 15 * 1000;
+
+function _csvGuardedOnceFetch(inflight, fail, key, start, isGood, onGood) {
+  if (inflight[key]) return;
+  const failed = fail[key];
+  if (failed && (Date.now() - failed.at) < _CSV_REC_FAIL_TTL_MS) return;
+  const req = {};
+  inflight[key] = req;
+  const ctl = (typeof AbortController === "function")
+            ? new AbortController() : null;
+  let timer = null;
+  const settle = (body) => {
+    if (inflight[key] !== req) return;
+    delete inflight[key];
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    if (body !== null && isGood(body)) {
+      delete fail[key];
+      onGood(body);
+      return;
+    }
+    const fails = ((fail[key] && fail[key].fails) | 0) + 1;
+    fail[key] = { at: Date.now(), fails: fails };
+    if (fails <= _CSV_REC_RETRY_MAX) {
+      setTimeout(_csvScheduleRender, _CSV_REC_FAIL_TTL_MS + 100);
+    }
+  };
+  timer = setTimeout(() => {
+    timer = null;
+    settle(null);
+    if (ctl) ctl.abort();
+  }, _CSV_ONCE_TIMEOUT_MS);
+  start(ctl ? ctl.signal : undefined)
+    .then((r) => (r && r.ok) ? r.json() : releaseBody(r))
+    .then((j) => settle((j && typeof j === "object") ? j : null))
+    .catch(() => settle(null));
+}
+
 // RC2 E4 (P2): live counter-picks vs the enemy comp. The single-decision
 // "pick into this comp" prompt that wins the short pick window. Resolves
 // the live enemy ids off the session, excludes everything already on the
@@ -1936,6 +1992,7 @@ document.addEventListener("click", (ev) => {
 // CHAMPS.ready transition (handled implicitly - page reload clears).
 const _CSV_DS_CACHE    = Object.create(null);
 const _CSV_DS_INFLIGHT = Object.create(null);
+const _CSV_DS_FAIL     = Object.create(null);  // S144-U-628
 
 // s171.8: parallel cache for user-curated variants from /api/loadout/list.
 // User variants are persisted to disk via loadout_resolver, so different
@@ -1949,6 +2006,7 @@ const _CSV_USER_INFLIGHT = Object.create(null);
 // recommendedPageId}]}. Feeds the champ-wide rune SIDE panel.
 const _CSV_RUNEPAGES_CACHE    = Object.create(null);
 const _CSV_RUNEPAGES_INFLIGHT = Object.create(null);
+const _CSV_RUNEPAGES_FAIL     = Object.create(null);  // S144-U-628
 
 // item 1 Phase 2: single in-memory rune-page override slot. A side-panel
 // option click sets it to {champ, buildId, pageId}. It is DISCARDED (not
@@ -1967,6 +2025,7 @@ const _CSV_RUNE_REPUSH_PENDING = Object.create(null); // champ -> true while a d
 // + base summoner pair). Refetches when enemies lock new champs.
 const _CSV_ADAPT_CACHE    = Object.create(null);
 const _CSV_ADAPT_INFLIGHT = Object.create(null);
+const _CSV_ADAPT_FAIL     = Object.create(null);  // S144-U-628
 
 // QA 2026-07-03 slice A (A2): the ban-suggestions cache + fetch were
 // removed with the ghost bans grid.
@@ -2533,23 +2592,20 @@ function _csvAdaptKey(champion, enemyIds, baseSummoners, role) {
 function _csvFetchAdaptiveSummoners(champion, enemyIds, baseSummoners, role) {
   if (!champion) return;
   const key = _csvAdaptKey(champion, enemyIds, baseSummoners, role);
-  if (_CSV_ADAPT_CACHE[key] || _CSV_ADAPT_INFLIGHT[key]) return;
-  _CSV_ADAPT_INFLIGHT[key] = true;
+  if (_CSV_ADAPT_CACHE[key]) return;
   const url = `/api/champ-select/adaptive-summoners`
             + `?champion=${encodeURIComponent(champion)}`
             + `&enemy_ids=${encodeURIComponent((enemyIds || []).join(","))}`
             + `&base=${encodeURIComponent((baseSummoners || []).join(","))}`
             + `&role=${encodeURIComponent(role || "")}`;
-  fetch(url, { cache: "no-store" })
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((data) => {
-      _CSV_ADAPT_INFLIGHT[key] = false;
-      if (data && data.ok) {
-        _CSV_ADAPT_CACHE[key] = data;
-        _csvScheduleRender();
-      }
-    })
-    .catch(() => { _CSV_ADAPT_INFLIGHT[key] = false; });
+  // S144-U-628: guarded (timeout, failure back-off, bounded retry).
+  _csvGuardedOnceFetch(_CSV_ADAPT_INFLIGHT, _CSV_ADAPT_FAIL, key,
+    (signal) => fetch(url, { cache: "no-store", signal }),
+    (data) => !!data.ok,
+    (data) => {
+      _CSV_ADAPT_CACHE[key] = data;
+      _csvScheduleRender();
+    });
 }
 
 // s171.8: shared storage key with item_build.js (_ibStorageKey). Picking
@@ -2664,24 +2720,21 @@ function _csvSaveRuneDefault(champion, buildId, pageId) {
 // re-renders when the fetch lands. Same pattern as _CSV_DS_CACHE.
 const _CSV_ARCH_CACHE = Object.create(null);
 const _CSV_ARCH_INFLIGHT = Object.create(null);
+const _CSV_ARCH_FAIL = Object.create(null);  // S144-U-628
 
 function _csvFetchArchetype(champion) {
   if (!champion) return;
-  if (_CSV_ARCH_CACHE[champion] || _CSV_ARCH_INFLIGHT[champion]) return;
-  _CSV_ARCH_INFLIGHT[champion] = true;
-  fetch("/api/cs-archetype-pick?champion=" + encodeURIComponent(champion), {
-    cache: "no-store",
-  })
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((data) => {
-      _CSV_ARCH_INFLIGHT[champion] = false;
-      if (data && data.ok && data.pick) {
-        _CSV_ARCH_CACHE[champion] = data.pick;
-        // s209 v2: rAF-coalesced - see _csvScheduleRender.
-        _csvScheduleRender();
-      }
-    })
-    .catch(() => { _CSV_ARCH_INFLIGHT[champion] = false; });
+  if (_CSV_ARCH_CACHE[champion]) return;
+  const url = "/api/cs-archetype-pick?champion=" + encodeURIComponent(champion);
+  // S144-U-628: guarded (timeout, failure back-off, bounded retry).
+  _csvGuardedOnceFetch(_CSV_ARCH_INFLIGHT, _CSV_ARCH_FAIL, champion,
+    (signal) => fetch(url, { cache: "no-store", signal }),
+    (data) => !!(data.ok && data.pick),
+    (data) => {
+      _CSV_ARCH_CACHE[champion] = data.pick;
+      // s209 v2: rAF-coalesced - see _csvScheduleRender.
+      _csvScheduleRender();
+    });
 }
 
 // Resolve the champion's server-side archetype (the DDragon-tag + kit-axis
@@ -3189,28 +3242,27 @@ function _csvDsCacheKey(champion, dsMode, archetype) {
 function _csvFetchDsBuilds(champion, dsMode, archetype) {
   if (!champion || !dsMode) return;
   const key = _csvDsCacheKey(champion, dsMode, archetype);
-  if (_CSV_DS_CACHE[key] || _CSV_DS_INFLIGHT[key]) return;
-  _CSV_DS_INFLIGHT[key] = true;
+  if (_CSV_DS_CACHE[key]) return;
   const body = { champion, mode: dsMode, level: 6, items: [] };
   if (archetype) body.archetype = archetype;
-  fetch("/api/ds-preview", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  })
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((data) => {
-      _CSV_DS_INFLIGHT[key] = false;
-      if (data && data.ok && Array.isArray(data.ranked) && data.ranked.length) {
-        _CSV_DS_CACHE[key] = data.ranked;
-        // s209: trigger a CS re-render so the build chooser picks up
-        // the fresh cache. s209 v2: routed through _csvScheduleRender so
-        // simultaneous fetches don't trigger N back-to-back innerHTML
-        // rebuilds (the visible build-chooser flicker on cold load).
-        _csvScheduleRender();
-      }
-    })
-    .catch(() => { _CSV_DS_INFLIGHT[key] = false; });
+  // S144-U-628: guarded (timeout, failure back-off, bounded retry). An
+  // empty ranking counts as a failure, as it always kept the key uncached.
+  _csvGuardedOnceFetch(_CSV_DS_INFLIGHT, _CSV_DS_FAIL, key,
+    (signal) => fetch("/api/ds-preview", {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+    (data) => !!(data.ok && Array.isArray(data.ranked) && data.ranked.length),
+    (data) => {
+      _CSV_DS_CACHE[key] = data.ranked;
+      // s209: trigger a CS re-render so the build chooser picks up
+      // the fresh cache. s209 v2: routed through _csvScheduleRender so
+      // simultaneous fetches don't trigger N back-to-back innerHTML
+      // rebuilds (the visible build-chooser flicker on cold load).
+      _csvScheduleRender();
+    });
 }
 
 // s171.8: fetch user-curated variants (loadout_resolver). Mode label is
@@ -3271,29 +3323,32 @@ function _csvFetchUserVariants(champion, mode) {
 // schedules a render so the side panel fills in on the next tick. The
 // rune-page model is a pure function of champion+mode (deterministic, not
 // game-state), so the fetch runs under ?ui_mock too: the live route
-// populates the mocked champ-select, and a no-API host degrades to the empty
-// model via the .catch below (dedupFetch is one-shot - no retry, no hang).
+// populates the mocked champ-select. S144-U-628: a 2xx answer is kept for
+// the page life (an empty model included); a non-2xx, a network error or
+// no answer within _CSV_ONCE_TIMEOUT_MS is NOT cached - it is held off and
+// retried a bounded number of times (_csvGuardedOnceFetch). Before, a
+// failure cached the empty model and the side panel never asked again,
+// and a request that never answered pinned the key. A plain fetch, not
+// dedupFetch: no other panel posts this route (the guard's in-flight map
+// already coalesces this one), and dedupFetch keeps a hung request as the
+// shared answer for its key, so a retry would wait on the same hang.
 function _csvFetchRunePages(champion, mode) {
   if (!champion || !mode) return;
   const key = `${champion}|${mode}`;
-  if (_CSV_RUNEPAGES_CACHE[key] !== undefined || _CSV_RUNEPAGES_INFLIGHT[key]) return;
-  _CSV_RUNEPAGES_INFLIGHT[key] = true;
-  dedupFetch("/api/loadout/rune-pages", {
-    method: "POST", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ champion, mode }),
-  })
-    .then((r) => r.ok ? r.json() : releaseBody(r))
-    .then((data) => {
-      _CSV_RUNEPAGES_INFLIGHT[key] = false;
-      const pages  = (data && Array.isArray(data.pages))  ? data.pages  : [];
-      const builds = (data && Array.isArray(data.builds)) ? data.builds : [];
+  if (_CSV_RUNEPAGES_CACHE[key] !== undefined) return;
+  _csvGuardedOnceFetch(_CSV_RUNEPAGES_INFLIGHT, _CSV_RUNEPAGES_FAIL, key,
+    (signal) => fetch("/api/loadout/rune-pages", {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ champion, mode }),
+      signal,
+    }),
+    () => true,
+    (data) => {
+      const pages  = Array.isArray(data.pages)  ? data.pages  : [];
+      const builds = Array.isArray(data.builds) ? data.builds : [];
       _CSV_RUNEPAGES_CACHE[key] = { pages, builds };
       if (pages.length) _csvScheduleRender();
-    })
-    .catch(() => {
-      _CSV_RUNEPAGES_INFLIGHT[key] = false;
-      _CSV_RUNEPAGES_CACHE[key] = { pages: [], builds: [] };
     });
 }
 
