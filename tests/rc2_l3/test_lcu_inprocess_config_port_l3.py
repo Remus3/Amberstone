@@ -4,16 +4,16 @@ G1-00 CHECK 2 measured live (2026-07-20, Practice Tool champ-select, queue
 3140 / BAN_PICK): ``state.lcu.champ_select`` is byte-identical flag-ON vs
 flag-OFF, but the flag-ON envelope OMITS ``config`` and ``lcu_port``. The
 missing ``config`` breaks ``web/js/main.js`` ``_syncAutoAcceptFromConfig``
-(main.js:5661-5672), which drives BOTH the lobby auto-accept pill and the
+(its definition, called from the lcu render path), which drives BOTH the lobby auto-accept pill and the
 Settings checkbox ``#set-lobby-auto-accept`` off ``lcu.config.auto_accept``.
 
 ``lcu/snapshot_shape.shape_snapshot`` deliberately does not emit either key
-(snapshot_shape.py:337-340 - they are caller/transport owned), so the fix
+(the ``shape_snapshot`` docstring says they are caller/transport owned), so the fix
 belongs in the CALLER. This suite pins it:
 
   * ``config`` is the AGENT's live CONFIG as observed off the relay
     snapshot, NOT a synthesized constant. The agent's CONFIG
-    (tools/lcu_agent.py:120-125) lives only in the agent's process memory -
+    (``CONFIG`` in tools/lcu_agent.py) lives only in the agent's process memory -
     it is never persisted - so the relay-posted copy is the only reachable
     source of the real value. The agent boot defaults are a LAST-RESORT
     fallback and are drift-guarded against the agent module here.
@@ -22,8 +22,8 @@ belongs in the CALLER. This suite pins it:
     build).
   * ``lcu_port`` is the lockfile-derived port off the dashboard-owned
     ``LcuClient``, emitted as a STRING to match the agent
-    (tools/lcu_agent.py:298 stores ``read_lockfile()`` field 2 verbatim,
-    never int-cast).
+    (tools/lcu_agent.py ``_lcu["port"]`` stores the ``read_lockfile()`` port
+    verbatim, never int-cast).
   * key order matches ``tools/lcu_agent.capture_state()``: config,
     lcu_port, then the shape_snapshot keys.
 

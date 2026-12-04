@@ -8,7 +8,7 @@ honest why-banned label on the two RC SUGGESTION surfaces:
 
   1. P&B panel ban cells (.csv-pb168-ban): the /api/champ-select/
      pickban-recs payload ALREADY carries pct/losses/encounters per ban
-     (routes_pickban.py:833-839) - the label is a client-side formatter
+     (``_query_bans`` in dashboard/routes_pickban.py) - the label is a client-side formatter
      ("beats you 67% (4/6)"). No server change.
   2. Suggestions panel global-top-bans grid (.csv-sugg-ban-card): the
      /api/champ-select/ban-suggestions payload carried no reason field, so
@@ -129,7 +129,7 @@ class PickBanCellReasonTests(unittest.TestCase):
 
     def test_counter_ban_mapping_carries_sample_fields(self):
         # The counterBans mapping must carry encounters + losses through
-        # so the label can show the sample (routes_pickban.py:833-839
+        # so the label can show the sample (``_query_bans`` in routes_pickban.py
         # already returns them; pre-OQ9 the mapping dropped both).
         idx = self.js.index("const counterBans")
         block = self.js[idx:idx + 900]

@@ -16,7 +16,7 @@ from unittest import mock
 
 from coaches import rune_pages
 
-# Valid keystone/tree names build_perk_ids accepts (lcu/lcu_rune_writer.py:29-51).
+# Valid keystone/tree names build_perk_ids accepts (lcu/lcu_rune_writer.py build_perk_ids).
 _LT = ("Lethal Tempo", "Precision", "Domination")
 _PTA = ("Press the Attack", "Precision", "Domination")
 _ELEC = ("Electrocute", "Domination", "Precision")
@@ -56,7 +56,7 @@ class ResolvePage(unittest.TestCase):
 
 class EnumeratePages(unittest.TestCase):
     def _variants(self):
-        # Realistic list_variants rows (loadout_resolver.py:219-235 shape).
+        # Realistic list_variants rows (coaches/loadout_resolver.py list_variants shape).
         return [
             {"key": "crit", "keystone": "Lethal Tempo", "primary": "Precision",
              "secondary": "Domination", "auto_keystone": "Lethal Tempo",

@@ -15,30 +15,33 @@ Python None**, on the consumer contract rather than on consistency - which is
 the same basis RM-347 settled on, and RM-347's fence explicitly forbids
 unifying the three in-tree conventions for their own sake:
 
-  * ``web/js/main.js:629`` reads ``const phase = lcu && lcu.phase``, and the
-    two arms that branch on a FALSY phase - the s209 sticky-guard inference at
-    ``:711`` and the item-281 null-phase in-game promotion at ``:728`` - fire
+  * ``web/js/main.js`` ``_viewAutoDerive`` reads ``const phase = lcu && lcu.phase``,
+    and the two arms that branch on a FALSY phase - the s209 sticky-guard
+    inference (the CS->null block) and the item-281 null-phase in-game
+    promotion - fire
     identically for ``""``, ``null`` and ``undefined``. None of the three is
     matched by any explicit ``phase === ...`` arm either. So None changes no
-    view arm, and ``"Unknown"`` - the value the very next branch uses - would
+    view arm, and ``"Unknown"`` - the value the else branch used then (RM-382 later moved it to None) - would
     have silently DISARMED both, because it is truthy. That is the row's named
     trap and the reason this was a row rather than a one-line consistency fix.
-  * ``dashboard/_cs_retention.py:114`` tests ``snap.get("phase") in
-    _CLEAR_PHASES``. That frozenset holds the *string* ``"None"`` - a real LCU
-    phase - and neither ``""`` nor Python None, so both fall into the
+  * ``dashboard/_cs_retention.py`` ``apply_cs_retention`` tests ``phase in
+    _CLEAR_PHASES`` (after an ``isinstance(phase, str)`` check). That frozenset holds the
+    *string* ``"None"`` - a real LCU phase - and neither ``""`` nor Python None, so both fall into the
     "unknown, do not act on it" bucket. This is the exact consumer contract
-    ``lcu/lcu_pregame.py:346-351`` cites as the reason RM-347 chose None.
+    the ``LCUClient.get_gameflow_phase`` docstring in ``lcu/lcu_pregame.py``
+    cites as the reason RM-347 chose None.
 
 Omitting the key entirely (the third option) was rejected on measurement, not
-taste: ``shape_snapshot`` itself reads ``state["phase"]`` by BRACKET at
-``:432``, ``:488``, ``:498``, ``:506`` and ``:543``, so omission raises
-KeyError five lines later. Distinguishing the empty body (the second option)
+taste: ``lcu/snapshot_shape.py`` ``shape_snapshot`` itself reads ``state["phase"]``
+by BRACKET in its ``cs_debug``, search-state, champ-select and in-game
+branches (grep ``state["phase"]``), so omission raises KeyError a few lines
+later. Distinguishing the empty body (the second option)
 needs either a truthy sentinel - the trap above - or a new payload key no
 consumer asked for; choosing the falsy no-phase means deliberately NOT
 distinguishing it, so ``cs_debug.raw_phase`` keeps following ``phase`` exactly
 as it does today.
 
-The predicate is NOT re-implemented here. ``lcu/lcu_pregame.py:96``
+The predicate is NOT re-implemented here. ``lcu/lcu_pregame.py``
 ``_phase_or_none`` is RM-347's, already documents this exact rule ("An EMPTY
 body is not a phase name"), and lives in the same package - a near-copy is the
 ``feedback_resolver_fix_is_not_a_consumer_fix`` failure class.
@@ -200,7 +203,8 @@ class ViewArmIndifferenceTest(unittest.TestCase):
 
         The arm holds ``prior`` rather than clearing it - a blip during champ
         select must leave the view where it was, which is the whole point of
-        the ``live`` gate documented at ``view_router_state.py:86-95``. This
+        the ``live`` gate documented in the ``update_game_started`` docstring of
+        ``dashboard/view_router_state.py``. This
         assertion was written the other way round first and the test caught
         it; the contract is "does not advance", not "returns None".
         """
