@@ -3085,7 +3085,33 @@ function _amLiveNowMinute(lc) {
 //
 // Re-fetch policy: spike_curve.js memoizes by (sorted ally + enemy ids,
 // mode). One champ-select lock + same mode = one network call.
+// S144-U-610: this strip and the draft-elo chip need the champion index
+// (CHAMPS.byId, items_index.js rc:champs-ready) and an async answer. Both
+// used to wait for the next CHANGED state envelope (the SSE gate drops an
+// identical one; a quiet stream or the ui_mock page sends none), so a render
+// that beat the index kept the empty shell and a landed answer painted
+// nothing. Each strip keeps its newest ctx and re-runs from it on either
+// landing.
+const _AM_LAND = { curve: null, elo: null, wired: false };
+function _amCurveReplay() {
+  if (_AM_LAND.curve) _renderSpikeCurveFromCtx(_AM_LAND.curve[0]);
+}
+function _amDraftEloReplay() {
+  if (_AM_LAND.elo) _renderDraftEloFromCtx(_AM_LAND.elo[0]);
+}
+function _wireAmChampsReady() {
+  if (_AM_LAND.wired || typeof document === "undefined" || !document
+      || typeof document.addEventListener !== "function") return;
+  _AM_LAND.wired = true;
+  document.addEventListener("rc:champs-ready", () => {
+    _amCurveReplay();
+    _amDraftEloReplay();
+  });
+}
+
 function _renderSpikeCurveFromCtx(ctx) {
+  _AM_LAND.curve = [ctx];
+  _wireAmChampsReady();
   const mount = _AM.spikeCurve();
   if (!mount) return;
   const lc = (ctx && ctx.liveclient) || null;
@@ -3156,7 +3182,7 @@ function _renderSpikeCurveFromCtx(ctx) {
   // see the lookup populated.
   const cached = getCachedSpikeCurve(allyIds, enemyIds, spkMode);
   if (!cached) {
-    fetchSpikeCurve(allyIds, enemyIds, spkMode, null);
+    fetchSpikeCurve(allyIds, enemyIds, spkMode, _amCurveReplay);
     renderSpikeCurve(mount, null, null, null, nowMinute, {});
     return;
   }
@@ -3261,6 +3287,8 @@ function _renderWardHeatTick(ctx) {
 //     ARAM is still a valid 5v5 prior over the same DB)
 //   - any champion fails to resolve to a numeric key
 function _renderDraftEloFromCtx(ctx) {
+  _AM_LAND.elo = [ctx];
+  _wireAmChampsReady();
   const mount = _AM.draftElo();
   if (!mount) return;
   const lc = (ctx && ctx.liveclient) || null;
@@ -3307,7 +3335,7 @@ function _renderDraftEloFromCtx(ctx) {
   }
   const cached = getCachedDraftElo(allyIds, enemyIds, null);
   if (!cached) {
-    fetchDraftElo(allyIds, enemyIds, null, null);
+    fetchDraftElo(allyIds, enemyIds, null, _amDraftEloReplay);
     renderDraftElo(mount, null);
     return;
   }
