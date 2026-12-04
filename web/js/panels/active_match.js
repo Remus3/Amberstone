@@ -2283,6 +2283,9 @@ const AM_MOCK_FIXTURES = {
   sr:        "/data/ui_mock/active_match_sr.json",
   aram:      "/data/ui_mock/active_match_aram.json",
   arena:     "/data/ui_mock/active_match_arena.json",
+  // S144-U-668: the served-shape Arena twin (the recorded live coach row,
+  // no directive lines, game_time_s only; liveclient_summary() output).
+  arena_live: "/data/ui_mock/active_match_arena_live.json",
   mayhem:    "/data/ui_mock/active_match_aram_mayhem.json",
   complete:  "/data/ui_mock/active_match_complete.json",
   brawl:     "/data/ui_mock/active_match_brawl.json",

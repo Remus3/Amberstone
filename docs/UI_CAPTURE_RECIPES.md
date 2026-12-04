@@ -35,6 +35,7 @@ Mock per mode (item 188):
 - SR:    `https://127.0.0.1:8888/?ui_mock=1&mode=sr#active-match`
 - ARAM:  `https://127.0.0.1:8888/?ui_mock=1&mode=aram#active-match`
 - Arena: `https://127.0.0.1:8888/?ui_mock=1&mode=arena#active-match`
+- Arena, served shape: `https://127.0.0.1:8888/?ui_mock=1&mode=arena_live#active-match`
 - Brawl: `https://127.0.0.1:8888/?ui_mock=1&mode=brawl#active-match`
 - TFT, no live data: `https://127.0.0.1:8888/?ui_mock=1&mode=tft#active-match`
 - TFT, live data:    `https://127.0.0.1:8888/?ui_mock=1&mode=tft_live#active-match`
@@ -59,6 +60,13 @@ Fixtures:
   item 180 Arena team distil, now `arena_teams` in
   `lcu/champ_select_shape.py`; NOT 6x3 - that was a stale c3a1e23
   premise corrected at item 183)
+- `web/data/ui_mock/active_match_arena_live.json` (S144-U-668: the
+  SERVED Arena shape - the recorded live Arena coach row verbatim, with
+  no immediate / next, every B4 imperative null and the clock as
+  game_time_s only, plus the liveclient_summary() output of an envelope
+  that reproduces that row through the Arena parser; 18 rows, Vayne dead
+  at 18:27. `?mode=arena` keeps the directive audit fixture). Pins:
+  `tests/snapshot_panels/test_ui_mock_arena_live_twin_s144u668.py`
 - `web/data/ui_mock/active_match_aram_mayhem.json` (ARAM Mayhem, queue
   2400 / gameMode KIWI, which RC maps to MODE_ARAM; `?mode=mayhem`)
 - `web/data/ui_mock/active_match_complete.json` (SR shape, full 6-item

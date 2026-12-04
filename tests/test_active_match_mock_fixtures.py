@@ -476,5 +476,62 @@ class BrawlFixtureTests(unittest.TestCase):
         self.assertNotIn(b"\r", raw)
 
 
+class ArenaLiveFixtureTests(unittest.TestCase):
+    """S144-U-668: the ?ui_mock=1&mode=arena_live served-shape Arena twin.
+
+    The coach is the recorded live Arena row; its producer provenance and
+    rendered page are pinned by
+    tests/snapshot_panels/test_ui_mock_arena_live_twin_s144u668.py.
+    """
+
+    def setUp(self) -> None:
+        self.data = _load_fixture("active_match_arena_live.json")
+        self.coach = self.data["coach"]
+        self.lc = self.data["liveclient"]
+
+    def test_routed_from_the_fixture_map(self) -> None:
+        self.assertIn(
+            'arena_live: "/data/ui_mock/active_match_arena_live.json"',
+            _read(_ACTIVE_MATCH_JS),
+        )
+
+    def test_live_arena_game_envelope(self) -> None:
+        self.assertEqual(self.data["mode"], "arena")
+        self.assertEqual(self.data["phase"], "InProgress")
+        self.assertTrue(self.data.get("mock"))
+        self.assertEqual(self.coach["mode"], "arena")
+        self.assertEqual(self.lc["game_mode"], "CHERRY")
+
+    def test_served_shape_not_the_directive_shape(self) -> None:
+        # The Arena coach writes no immediate / next and no M:SS clock; the
+        # B4 imperatives it does write are served null.
+        for key in ("immediate", "next", "game_time"):
+            self.assertNotIn(key, self.coach, key)
+        for key in ("action", "fight_rule", "risk", "target_priority",
+                    "round_strategy"):
+            self.assertIsNone(self.coach[key], key)
+
+    def test_coach_and_liveclient_agree(self) -> None:
+        me = self.lc["activePlayer"]["summonerName"]
+        rows = [p for p in self.lc["allPlayers"] if p["summonerName"] == me]
+        self.assertEqual(len(rows), 1)
+        s = rows[0]["scores"]
+        self.assertEqual(
+            self.coach["kda"], f'{s["kills"]}/{s["deaths"]}/{s["assists"]}')
+        self.assertEqual(self.coach["kda"], self.lc["kda"])
+        self.assertEqual(self.coach["champion"], rows[0]["championName"])
+        self.assertEqual(self.coach["level"], self.lc["level"])
+        self.assertEqual(self.coach["gold"], self.lc["gold"])
+        self.assertEqual(int(self.coach["game_time_s"]),
+                         self.lc["game_time_s"])
+        self.assertEqual([p["championName"] for p in self.lc["allPlayers"]],
+                         [t["name"] for t in self.coach["teams"]])
+
+    def test_ascii_clean(self) -> None:
+        raw = (_FIXTURE_DIR / "active_match_arena_live.json").read_bytes()
+        self.assertTrue(all(b < 0x80 for b in raw))
+        self.assertNotIn(b"\r", raw)
+
+
 if __name__ == "__main__":
     unittest.main()
