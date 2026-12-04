@@ -1771,6 +1771,40 @@ bounce DS mid-game. Each row's default-ON flip stays operator-gated after its ey
   clauses are engine work with no live half until a stack source exists (no RC reader of one exists;
   whether `:2999` exposes one was NOT probed this cycle, no game was up); a human may move them under
   "Not actually live-gated" or to the DS roadmap.
+  **AGE RE-CHECK 2026-12-03 at DS 16.23.1 (lane 9 s144 cycle 250, S144-G-179, read at `4eadd7b4d`;
+  NOT a tick).** The cycle-124 block above was read at ENGINE `1.291.0` / patch `16.22.1`; DS has
+  since moved to `16.23.1`, ENGINE `1.292.0` (`data/daemon_slayer/current.txt`,
+  `agents/daemon_slayer/__init__.py`). The verdict HOLDS; only line cites drifted. (1) Re-derived
+  cites: `rank_items` takes the flag at `agents/daemon_slayer/rank.py:1002` (was `:1001`) and
+  forwards it to BOTH `compute_dps` calls at `:1266` and `:1392` (were `:1252` / `:1378`), rationale
+  comment `:1198-1207` (was `:1184-1193`). The server still parses it on exactly three routes:
+  `_route_dps` `agents/daemon_slayer/server.py:711` (was `:706`, default False), `_route_rank` `:873`
+  (was `:868`, default False; `apply_extra_shot_procs` beside it at `:874`) and `_route_rank_onhit`
+  `:2228` (was `:2223`, default TRUE); no fourth route parses it. RC side: `rank_for` flag
+  `core/daemon_slayer_client.py:729` (was `:728`), body key only when True `:835-836` (was
+  `:834-835`), `apply_extra_shot_procs` `:730` / `:837-838`; `rank_for_primary_archetype` flag `:3111`
+  (was `:3058`, default False, forwarded to `rank_for` at `:3567-3568`); the onhit branch still
+  hard-codes `apply_passive_damage=True` into `rank_onhit_for` at `:3459` (was `:3406`). Not named
+  before: `dps_for` (`:3614`, flag `:3637` default False, body key `:3707-3708`, sends `/dps`) has
+  carried the same default-OFF key since 2026-07-25; no non-test caller passes it True. `git grep` of
+  `apply_passive_damage` in `*.py` / `*.js` / `*.mjs` outside `core/daemon_slayer_client.py`,
+  `agents/daemon_slayer/` and `tests/`: still only `tools/gated_ds_flag_eyeball.py:10` / `:97`, so
+  the onhit branch is still the ONE live-app sender. (2) COUNTS REPRODUCE in-process: registry
+  `_PASSIVE_DAMAGE_OVERRIDES` 34 entries, 26 cadence `on_hit`; allowlist `_AA_ROUTED_ON_HIT_KEYS`
+  (`agents/daemon_slayer/_passive_damage_overrides.py:1324`, was `:1205`) 6 keys (Akshan P, Gwen P,
+  Kayle E, KogMaw W, Orianna P, Warwick P), so 20 on_hit entries stay unrouted; `aa_routed_on_hit_entry`
+  (`:1343`) returns None for Lux, Ziggs, Akali and Khazix. `assumed_stacks` still a build-time
+  constant on the same 4 per-stack entries (Orianna 1.0 and Kaisa 2.0 on_hit, Darius 3.0 and Twitch
+  3.0 dot); fold now `:1242` (was `:1123`). `compute_dps` still reads only the allowlist
+  (`agents/daemon_slayer/dps.py:1668` `if apply_passive_damage:` -> `aa_routed_on_hit_entry(` `:1676`;
+  was `:1632-1660`). (3) `core.archetype_picks.get_archetype_for` (`core/archetype_picks.py:798`,
+  default source): Gwen / Kayle / KogMaw `onhit`, Akshan / Kaisa `carry`, Warwick `bruiser`, Orianna
+  `mage` - identical to cycle 124, so the same three champions are the only live senders and the
+  Akshan / Warwick / Orianna credit still reaches no live surface. The PREDICATE, EVIDENCE and
+  SUBSTITUTION lines above stand unchanged; still graded only after a producer flips the carry flag.
+  Whether `:2999` exposes a stack count is still NOT probed (no game). Live probe
+  2026-12-03T18:40-06:00: RC `:8888` `/api/state` curl status 000, `:2999` allgamedata 000, DS
+  `:8860` `/health` empty; no game.
 - **G2-22** (was B4) Anti-tank P3.2 - call `antitank.compute_antitank_live` with the live build +
   eyeball scaled %max-HP magnitudes. R93 added Darius E (Apprehend) as a PERCENT_PEN/SUSTAINED row
   (compute_antitank 0.0 -> 0.455, shreds_resist True), so this same eyeball surfaces Darius' shred.
