@@ -77,7 +77,7 @@ b28d4e6f3c5befccce96320a9dae68e23783414d1ab798e51b7befc20985456f  web/js/panels/
 
 86db6bb98ad7d498b2f3fe572b3142311863236a87d77874e912f277cafdf734  web/js/panels/ops_panels.js
 
-be1bbe823b4331210c1299e170834098c869a1a2daff5704b48c305039d632a0  web/js/panels/overlay_ds_controls.js
+f3d10be9062bbceae5bc3a69df904397389fa5dd3850ad4516f5f25cc19f2545  web/js/panels/overlay_ds_controls.js
 
 2707e8970cb31191a74858733c4a337cdd9db8ec4cb387111013b79833071d4c  web/js/panels/panel_visibility.js
 
