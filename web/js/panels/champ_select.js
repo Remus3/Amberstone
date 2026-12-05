@@ -122,6 +122,12 @@ function _csChampName(cid) {
 function _csChampLabel(cid) {
   return champDisplayName(_csChampName(cid));
 }
+// S144-U-708: what a person reads for a champion id the loaded index does
+// not hold (Riot shipped the champion after the local DDragon mirror was
+// built; the view paints only once CHAMPS.ready, so this is never a load
+// race). Visible text, titles, alts and aria-labels use it; the internal
+// "cid:<n>" token never reaches a reader. Data attributes keep the id.
+const _CSV_UNKNOWN_CHAMP = "Unknown champion";
 
 // 2026-04-25: Cold-start champ-select coaching. When LCU phase is
 // ChampSelect and we have a locked-in champion + enemy team, surface
@@ -529,10 +535,10 @@ const _CSV_WR_DAYS = 30;
 // S144-U-318 (c): who the tooltip names. The cell's own display name comes
 // first; the route's champ_name is participants.champion_name, the Riot id
 // ("Khazix"), so it is mapped and only used when the cell knows no name
-// (the "cid:<n>" placeholder).
+// (the _CSV_UNKNOWN_CHAMP label, S144-U-708).
 function _csvWrWho(champNm, payload) {
   const cell = String(champNm || "");
-  if (cell && !cell.startsWith("cid:")) return cell;
+  if (cell && cell !== _CSV_UNKNOWN_CHAMP) return cell;
   const routed = champDisplayName(payload && payload.champ_name);
   return routed || cell;
 }
@@ -718,8 +724,8 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
   arr.forEach((p, idx) => {
     const cid = (p && p.championId) | 0;
     const isMe = !!(myCid && cid === myCid);
-    const champNm = _csChampName(cid) || (cid ? "cid:" + cid : "-");
-    const champLabel = _csChampLabel(cid) || champNm;
+    const champNm = _csChampName(cid);
+    const champLabel = _csChampLabel(cid) || (cid ? _CSV_UNKNOWN_CHAMP : "-");
     const summ = (p && p.summonerName) || "";
     const pos = (p && p.assignedPosition) || "";
     const stateCls = !cid ? "empty" : (_csvCellLocked(p) ? "locked" : "hovering");
@@ -1590,10 +1596,10 @@ function _csvRenderCounterPicks(cs) {
 
 // S144-U-322: a counter entry names its champion by the DDragon display name
 // of its champId (the served name only for an id the index does not know,
-// the cid placeholder only when neither exists). Text, not markup: every
-// caller escapes it.
+// _CSV_UNKNOWN_CHAMP only when neither exists, S144-U-708). Text, not
+// markup: every caller escapes it.
 function _csvCounterName(cid, served) {
-  return _csvPbName(cid, String(served || "")) || (cid ? "cid:" + cid : "?");
+  return _csvPbName(cid, String(served || "")) || (cid ? _CSV_UNKNOWN_CHAMP : "?");
 }
 
 // S144-U-322: a clickable counter entry (a real champId) is a named keyboard
@@ -1751,7 +1757,8 @@ function _csvBenchHtml(cs) {
     const nmEsc = escHtml(nm);
     // S144-U-318 (b): the title and alt are read by a person, so they name
     // the display name; data-bench-name and the swap match stay the id.
-    const labelEsc = escHtml(_csChampLabel(cid) || nm);
+    // S144-U-708: an id the index lacks is named _CSV_UNKNOWN_CHAMP there.
+    const labelEsc = escHtml(_csChampLabel(cid) || _CSV_UNKNOWN_CHAMP);
     const src = _csChampImg(cid);
     const img = src
       ? `<img src="${src}" alt="${labelEsc}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
@@ -4252,7 +4259,7 @@ function _csvArenaPaneHtml(cs, myCid, myName) {
         <div class="csv-duo-cell-name">waiting...</div>
       </div>`;
     }
-    const nm = escHtml(_csChampLabel(c.championId) || ("cid:" + c.championId));
+    const nm = escHtml(_csChampLabel(c.championId) || _CSV_UNKNOWN_CHAMP);
     const src = _csChampImg(c.championId);
     const img = src
       ? `<img src="${src}" alt="${nm}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
@@ -4388,7 +4395,7 @@ function _csvRenderEnemiesArena(cs, timerEndMs) {
           <div class="csv-arena-cell-name">-</div>
         </div>`;
       }
-      const nm = escHtml(_csChampLabel(c.championId) || ("cid:" + c.championId));
+      const nm = escHtml(_csChampLabel(c.championId) || _CSV_UNKNOWN_CHAMP);
       const src = _csChampImg(c.championId);
       const img = src
         ? `<img src="${src}" alt="${nm}" onerror="${_CSV_PORTRAIT_FALLBACK}">`

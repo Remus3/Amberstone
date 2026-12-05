@@ -137,8 +137,13 @@ function loadBuilders(byId) {
   // _csvArenaRowsByCell / _csvArenaCellLocked (over _csvCellLocked and
   // _csvPosInt), and the enemy card head through _csvArenaTeamLabel, so those
   // come from the source too.
+  // S144-U-708: the portrait onerror (_CSV_PORTRAIT_FALLBACK, S144-U-704) and
+  // the unknown-champion label (_CSV_UNKNOWN_CHAMP) are read by the bench and
+  // both Arena builders, so they come from the source too (this file was red
+  // 6 of 10 at the prior lane tip: _CSV_PORTRAIT_FALLBACK not defined).
   const body = [constLine("_CSV_AUG_TIERS"), constLine("_CSV_ARENA_AUG_PICK"),
-    constLine("_CSV_ARENA_NAMELESS"), fnSpan("_csvPosInt"), fnSpan("_csvCellLocked"),
+    constLine("_CSV_ARENA_NAMELESS"), constLine("_CSV_PORTRAIT_FALLBACK"),
+    constLine("_CSV_UNKNOWN_CHAMP"), fnSpan("_csvPosInt"), fnSpan("_csvCellLocked"),
     fnSpan("_csvArenaRowsByCell"), fnSpan("_csvArenaCellLocked"),
     fnSpan("_csvArenaTeamLabel"),
     fnSpan("_csChampLabel"), fnSpan("_csChampImg"), fnSpan("_csvIdToken"),
@@ -170,8 +175,20 @@ test("champ_select bench strip is unchanged for a real champion", () => {
   const b = loadBuilders({ 145: "Kaisa" });
   const html = b._csvBenchHtml({ bench: [145] });
   assert.ok(html.includes('data-bench-id="145" data-bench-name="Kaisa" title="Swap to Kaisa"'), html);
+  // S144-U-704: a bench portrait that fails to load draws the "?" a missing
+  // URL draws (_CSV_PORTRAIT_FALLBACK), not an empty tile.
   assert.ok(html.includes('<img src="/data/ddragon/testver/img/champion/Kaisa.png" alt="Kaisa" ' +
-    "onerror=\"this.style.display='none'\">"), html);
+    "onerror=\"this.replaceWith('?')\">"), html);
+});
+
+// S144-U-708: a bench id the index lacks is named "Unknown champion" to a
+// reader; the internal "cid:<n>" token stays in the data attribute only.
+test("champ_select bench strip names an id the index lacks as Unknown champion", () => {
+  const b = loadBuilders({ 145: "Kaisa" });
+  const html = b._csvBenchHtml({ bench: [9999] });
+  assert.ok(html.includes('aria-label="Swap to Unknown champion"'), html);
+  assert.ok(html.includes('title="Swap to Unknown champion"'), html);
+  assert.ok(!/(title|alt|aria-label)="[^"]*cid:/.test(html), html);
 });
 
 test("champ_select arena pane escapes names, augments and the round tier", () => {
