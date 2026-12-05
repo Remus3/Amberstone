@@ -968,8 +968,19 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             .then((d) => {
               const first = d && d.builds && d.builds[0];
               if (!first) return;
+              // S144-U-716: this is the newest pick, so a remembered-champion
+              // restore still in flight is dropped (it closed this editor),
+              // and the input names the champion the editor edits (it kept
+              // the remembered one, or stayed empty). The remembered
+              // champion itself is left as it was. The editor's own list
+              // repaint re-keys the list. Guard:
+              // tests/snapshot_panels/test_user_builds_mock_form_beats_restore_s144u716.py.
+              ++_UB.pickSeq;
               _UB.champion = d.champion || "Tristana";
               _UB.champName = _UB.champion;
+              _UB.unknown = null;
+              const ubInp = _ubEl("ub-champion-input");
+              if (ubInp) ubInp.value = _UB.champName;
               setTimeout(() => _userBuildsOpenForm(first), 100);
             }).catch(() => {});
         }
