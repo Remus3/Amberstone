@@ -38,18 +38,27 @@ PREDICATE (stated in the G7-14 row before any calibration):
   DEFAULT-OFF ``assume_archetype_hp_pct`` flag is armed).
 
 READ-ONLY: opens the cache with ``mode=ro``; prints aggregates only, never a
-match id, game id or player id; never ticks a row.
+match id, game id or player id; never ticks a row. A cached timeline is bytes
+RC did not author: a non-finite or out-of-range number is no reading (never a
+dead or a full victim), a frame whose timestamp is not a real int in
+0..MAX_TS_MS is off the time grid (the grid is read in time order), a row
+json cannot parse (too deep included) is counted ``bad_json``, and a
+``frameInterval`` is printed by value only when it is a real int in
+1..MAX_TS_MS, else as its JSON type (never its content).
 
 USAGE (from a worktree it reads the MAIN checkout's data/)
     python tools/gated_g714_hp_curve.py
     python tools/gated_g714_hp_curve.py --fight-length 8 --json
-Exit 0 = READY, 1 = THIN or INCOMPLETE, 2 = cache absent or unreadable.
+Exit 0 = READY, 1 = THIN or INCOMPLETE, 2 = cache absent or unreadable,
+3 = REFUSED (a usage error, or a --fight-length that is not a finite number
+above 0), before the cache is opened.
 """
 from __future__ import annotations
 
 import argparse
 import bisect
 import json
+import math
 import sqlite3
 import statistics
 import sys
@@ -68,6 +77,41 @@ EXPECTED_FRAME_INTERVAL_MS = 60000
 DEFAULT_WINDOWS = (5, 10, 20, 30, 45, 60)
 MIN_SAMPLES = 1000
 DESIGN_VALUE = 0.5  # core/ds_archetype_hp_pct.py SUSTAINED value (pinned by test)
+EXIT_REFUSED = 3
+# a timestamp / interval past this (about 11.6 days of ms) is junk, not a game
+MAX_TS_MS = 10 ** 9
+_TYPE_TAGS = ((bool, "<bool>"), ((int, float), "<number>"), (str, "<str>"),
+              (list, "<list>"), (dict, "<object>"))
+
+
+def _ms(v: object) -> int | None:
+    # a real int (never a bool) in 0..MAX_TS_MS, else None
+    if isinstance(v, bool) or not isinstance(v, int):
+        return None
+    return v if 0 <= v <= MAX_TS_MS else None
+
+
+def _real(v: object) -> float | None:
+    # a finite float of a real int / float (never a bool), else None
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        f = float(v)
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _interval_label(v: object) -> str:
+    # a ``frameInterval`` by value only when a sane int, else by JSON type: a
+    # dict / list would print any string inside it (RM-906) and str() of a
+    # huge int raises ValueError
+    if v is None:
+        return "None"
+    if _ms(v) is not None and v > 0:
+        return str(v)
+    return next((tag for kind, tag in _TYPE_TAGS if isinstance(v, kind)),
+                f"<{type(v).__name__}>")
 
 
 def hp_fraction(participant_frame: Any) -> float | None:
@@ -77,12 +121,12 @@ def hp_fraction(participant_frame: Any) -> float | None:
     cs = participant_frame.get("championStats")
     if not isinstance(cs, dict):
         return None
-    h, hm = cs.get("health"), cs.get("healthMax")
-    if isinstance(h, bool) or isinstance(hm, bool):
+    # NaN read as 0.0 (dead), inf as 1.0 (full), a huge int raised OverflowError
+    h, hm = _real(cs.get("health")), _real(cs.get("healthMax"))
+    if h is None or hm is None or hm <= 0:
         return None
-    if not isinstance(h, (int, float)) or not isinstance(hm, (int, float)) or hm <= 0:
-        return None
-    return min(1.0, max(0.0, h / hm))
+    x = h / hm
+    return min(1.0, max(0.0, x)) if math.isfinite(x) else None
 
 
 def _info(timeline: Any) -> dict:
@@ -97,12 +141,22 @@ def _frames(timeline: Any) -> list:
     return [f for f in frames if isinstance(f, dict)] if isinstance(frames, list) else []
 
 
+def _grid(frames: list) -> tuple[list[int], list[dict]]:
+    # frames after frame 0 with a usable timestamp, in time order: a junk
+    # timestamp read as -1 sat mid-list and unsorted the bisect, a bool read
+    # as 0 / 1 ms, and the list's own order is not trusted either
+    keyed = [(ts, i, f) for i, f in enumerate(frames)
+             if i >= 1 and (ts := _ms(f.get("timestamp"))) is not None]
+    keyed.sort()  # (ts, index) is unique, so a dict is never compared
+    return [r[0] for r in keyed], [r[2] for r in keyed]
+
+
 def snapshot_fractions(timeline: Any) -> list[float]:
     """Every participant's HP fraction at every frame after frame 0."""
     out: list[float] = []
     for f in _frames(timeline):
-        ts = f.get("timestamp")
-        if not isinstance(ts, int) or ts <= 0:
+        ts = _ms(f.get("timestamp"))
+        if ts is None or ts <= 0:
             continue
         pfs = f.get("participantFrames")
         for pf in (pfs.values() if isinstance(pfs, dict) else ()):
@@ -118,21 +172,21 @@ def kill_window_samples(timeline: Any, windows: Iterable[float]) -> dict[str, An
     samples: dict[float, list[float]] = {w: [] for w in ws}
     counts = {"kills": 0, "no_prior_frame": 0, "no_hp": 0, "dead_at_frame": 0}
     frames = _frames(timeline)
-    stamps = [f.get("timestamp") if isinstance(f.get("timestamp"), int) else -1 for f in frames]
+    stamps, grid = _grid(frames)
     for f in frames:
         events = f.get("events")
         for e in (events if isinstance(events, list) else ()):
             if not isinstance(e, dict) or e.get("type") != "CHAMPION_KILL":
                 continue
-            t, victim = e.get("timestamp"), e.get("victimId")
-            if not isinstance(t, int) or isinstance(victim, bool) or not isinstance(victim, int):
+            t, victim = _ms(e.get("timestamp")), e.get("victimId")
+            if t is None or isinstance(victim, bool) or not isinstance(victim, int):
                 continue
             counts["kills"] += 1
             i = bisect.bisect_right(stamps, t) - 1
-            if i < 1:
+            if i < 0:
                 counts["no_prior_frame"] += 1
                 continue
-            pfs = frames[i].get("participantFrames")
+            pfs = grid[i].get("participantFrames")
             x = hp_fraction(pfs.get(str(victim)) if isinstance(pfs, dict) else None)
             if x is None:
                 counts["no_hp"] += 1
@@ -171,7 +225,8 @@ def iter_cached_timelines(db_path: Path, stats: dict[str, int]) -> Iterator[dict
             stats["rows"] += 1
             try:
                 doc = json.loads(raw)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, RecursionError):
+                # too deep for json is one bad row, not a dead probe
                 stats["bad_json"] += 1
                 continue
             if isinstance(doc, dict):
@@ -191,7 +246,7 @@ def build_report(timelines: Iterable[dict], windows: Iterable[float],
     baseline: list[float] = []
     for tl in timelines:
         counts["timelines"] += 1
-        iv = str(_info(tl).get("frameInterval"))
+        iv = _interval_label(_info(tl).get("frameInterval"))
         intervals[iv] = intervals.get(iv, 0) + 1
         baseline.extend(snapshot_fractions(tl))
         res = kill_window_samples(tl, ws)
@@ -236,13 +291,32 @@ def _text(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _fight_length(text: str) -> float:
+    # --fight-length is a finite number of seconds above 0: nan raised
+    # StopIteration out of build_report, inf wrote a bare Infinity, 0 was
+    # silently ignored and a negative graded THIN on no sample
+    v = float(text)
+    if not math.isfinite(v) or v <= 0:
+        raise ValueError(text)
+    return v
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    doc = (__doc__ or "").strip()
+    ap = argparse.ArgumentParser(description=doc.splitlines()[0] if doc else "G7-14 corpus probe")
     ap.add_argument("--data-root", help="root holding data/riot_api_cache.db")
-    ap.add_argument("--fight-length", type=float, default=None,
-                    help="seconds; adds W = L to the curve and grades it")
+    ap.add_argument("--fight-length", type=_fight_length, default=None,
+                    help="seconds, finite and above 0; adds W = L to the curve and grades it")
     ap.add_argument("--json", action="store_true")
-    a = ap.parse_args(argv)
+    try:
+        a = ap.parse_args(argv)
+    except SystemExit as exc:
+        # --help exits 0; a usage error exits 2, which is the "cache absent"
+        # code here, so it reads EXIT_REFUSED instead
+        if not exc.code:
+            return 0
+        sys.stderr.write("REFUSED: usage error (see above)\n")
+        return EXIT_REFUSED
     root = Path(a.data_root) if a.data_root else (main_checkout(_ROOT) or _ROOT)
     db = root / CACHE_REL
     if not db.is_file():
