@@ -33,7 +33,7 @@
 // writes outside renderPlayerGpi(). The radar is SVG so the polygon scales
 // crisply at the 1920x1080 baseline with no raster blur.
 
-import { CHAMPS } from '../lib/items_index.js';
+import { CHAMPS, champDisplayName } from '../lib/items_index.js';
 import { releaseBody } from '../lib/helpers.js';
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
@@ -47,6 +47,9 @@ const _GPI_UNAVAIL = Object.create(null);
 const _GPI_WANT = Object.create(null);
 const _GPI_GUARD = createGuardedFetch();
 const _GPI_SIG = Object.create(null);       // mount-id -> last-rendered sig
+// S144-U-709: mount-id -> the last renderPlayerGpi arguments, so the radar
+// repaints its champion names once the champion index lands.
+const _GPI_LAST = Object.create(null);
 const _GPI_TTL_MS = 5 * 60 * 1000;
 
 const _DEFAULT_MOUNT = "player-gpi-panel";
@@ -356,12 +359,29 @@ function _toggleSvgless(activeMode) {
   return out;
 }
 
-// Resolve a champion id to its display name via the shared CHAMPS byId index
-// (the same resolver champ_select.js uses); fall back to "cid:<n>" before the
-// name table loads or for an unknown id.
-function _champName(cid) {
-  const nm = CHAMPS && CHAMPS.byId ? CHAMPS.byId[String(cid)] : "";
-  return nm || ("cid:" + cid);
+// S144-U-709: what a person reads for a champion id with no name: the
+// index lacks it (Riot shipped the champion after the local DDragon mirror)
+// or has not landed yet (the radar repaints on rc:champs-ready). The same
+// label champ select uses (S144-U-708); the internal "cid:<n>" token never
+// reaches a reader. Option values keep the id. The champion picker is
+// capped at 150px (player_gpi.css), where "Unknown champion (12)" measures
+// 185px at its font and clips, so its options take the short form; the
+// picker's own "All champions" says what the list holds.
+const _GPI_UNKNOWN_CHAMP = "Unknown champion";
+const _GPI_UNKNOWN_SHORT = "Unknown";
+
+// Resolve a numeric champion id to the name a person reads ("Lee Sin",
+// "Wukong", "Kai'Sa"): CHAMPS.byId gives the DDragon id ("LeeSin",
+// "MonkeyKing", "Kaisa"), champDisplayName turns it into the display name
+// (S144-U-318, as champ select does). Own text keys only. ``short`` asks
+// for the picker's short no-name label.
+function _champName(cid, short) {
+  const m = CHAMPS && CHAMPS.byId;
+  const k = cid == null ? "" : String(cid);
+  const id = k && m && typeof m === "object" && Object.hasOwn(m, k)
+    ? m[k] : null;
+  return typeof id === "string" && id
+    ? champDisplayName(id) : (short ? _GPI_UNKNOWN_SHORT : _GPI_UNKNOWN_CHAMP);
 }
 
 // Coarse relative age for the match legend ("3h ago"). Coarse on purpose -
@@ -411,7 +431,7 @@ function _champSelect(champions, activeChampion) {
     const n = (c && c.n_games) | 0;
     out += '<option value="' + _esc(cid) + '"'
          + (cid === active ? " selected" : "") + ">"
-         + _esc(_champName(cid)) + " (" + n + ")</option>";
+         + _esc(_champName(cid, true)) + " (" + n + ")</option>";
   }
   out += "</select>";
   return out;
@@ -425,7 +445,11 @@ export function renderPlayerGpi(blockEl, payload, activeMode, activeChampion) {
   const sigKey = blockEl.id || "_gpi_default";
   const mode = _mode(activeMode || (payload && payload.mode));
   const champ = (activeChampion == null ? "" : String(activeChampion));
-  const sig = mode + "::" + champ + "::" + _signature(payload);
+  // S144-U-709: the champion index's arrival changes every name, so it
+  // is part of the signature (the rc:champs-ready repaint is not skipped).
+  const sig = mode + "::" + champ + "::" + (CHAMPS.ready ? "n" : "-")
+    + "::" + _signature(payload);
+  _GPI_LAST[sigKey] = { blockEl, payload, activeMode, activeChampion };
   // Cold load (no payload yet) keeps the panel hidden so it does not flash an
   // empty card before the first fetch lands.
   const hide = !payload;
@@ -653,6 +677,20 @@ function _wireControls(block) {
   });
 }
 
+// S144-U-709: a radar painted before the champion index landed names every
+// champion "Unknown champion"; repaint each shown mount once it lands, with
+// the arguments it last painted (focus is kept by renderPlayerGpi).
+function _repaintNames() {
+  for (const k of Object.keys(_GPI_LAST)) {
+    const a = _GPI_LAST[k];
+    if (!a || !a.payload || !a.blockEl || a.blockEl.hidden) continue;
+    renderPlayerGpi(a.blockEl, a.payload, a.activeMode, a.activeChampion);
+  }
+}
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("rc:champs-ready", _repaintNames);
+}
+
 // Reset helper for tests (clears in-memory cache + sig stamps).
 export function _resetPlayerGpi() {
   for (const k of Object.keys(_GPI_CACHE))    delete _GPI_CACHE[k];
@@ -660,6 +698,7 @@ export function _resetPlayerGpi() {
   for (const k of Object.keys(_GPI_UNAVAIL))  delete _GPI_UNAVAIL[k];
   for (const k of Object.keys(_GPI_WANT))     delete _GPI_WANT[k];
   for (const k of Object.keys(_GPI_SIG))      delete _GPI_SIG[k];
+  for (const k of Object.keys(_GPI_LAST))     delete _GPI_LAST[k];
   _GPI_GUARD.reset();
 }
 
@@ -673,6 +712,8 @@ export const __test = {
   _fmtScore,
   _esc,
   _champName,
+  _GPI_UNKNOWN_CHAMP,
+  _GPI_UNKNOWN_SHORT,
   _champSelect,
   _matchDotsSvg,
   _matchLegend,

@@ -23,7 +23,8 @@
 //
 // The gate now skips only when the signature matches AND the host's hidden
 // state is the one that payload paints. The element is a plain stand-in
-// (render() touches only id, hidden, innerHTML and dataset).
+// (render() touches only id, hidden, innerHTML, dataset and, since
+// S144-U-695, the GPI radar's aria-busy attribute).
 
 import test from "node:test";
 import assert from "node:assert";
@@ -35,7 +36,13 @@ import { renderDsMatchup, _resetDsMatchup } from "./ds_matchup.js";
 import { renderPlayerGpi, _resetPlayerGpi } from "./player_gpi.js";
 
 function el(id) {
-  return { id, hidden: true, innerHTML: "", dataset: {} };
+  const attrs = {};
+  return {
+    id, hidden: true, innerHTML: "", dataset: {},
+    setAttribute(k, v) { attrs[k] = String(v); },
+    removeAttribute(k) { delete attrs[k]; },
+    getAttribute(k) { return Object.hasOwn(attrs, k) ? attrs[k] : null; },
+  };
 }
 
 // Route-shaped payloads with synthetic values.

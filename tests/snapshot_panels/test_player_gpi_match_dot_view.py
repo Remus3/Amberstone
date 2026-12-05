@@ -174,16 +174,23 @@ def test_match_dots_render_geometry_and_legend(mock_server, pw_browser):
         assert cy == "52.2", f"aggression dot cy expected 52.2, got {cy!r}"
 
         # (c) Legend under the caption: swatch + "last game - <champ>" + age.
-        # The mock harness serves the real items_index.js, whose static CHAMPS
-        # table resolves 64 -> "LeeSin"; assert either the resolved name or the
-        # "cid:64" fallback so the test survives a name-table load race. The
-        # ts is epoch-ms (> 1e12) so the relative-age suffix must render.
+        # The mock harness serves the real items_index.js and
+        # champions_index.json: 64 is DDragon id "LeeSin", read as "Lee Sin"
+        # (S144-U-709). A radar painted before the index lands repaints on
+        # rc:champs-ready, so wait for the name instead of accepting a
+        # fallback. The ts is epoch-ms (> 1e12) so the age suffix renders.
+        page.wait_for_function(
+            "() => { const el = document.querySelector("
+            "'#player-gpi-panel .gpi-match-legend');"
+            " return !!el && el.textContent.indexOf('Lee Sin') >= 0; }",
+            timeout=10_000,
+        )
         legend = page.eval_on_selector(
             "#player-gpi-panel .gpi-match-legend", "el => el.textContent.trim()"
         )
         assert "last game" in legend, f"legend missing 'last game': {legend!r}"
-        assert ("LeeSin" in legend) or ("64" in legend), (
-            f"legend missing champ 64 name/fallback: {legend!r}"
+        assert "Lee Sin" in legend and "cid:" not in legend, (
+            f"legend missing champ 64 display name: {legend!r}"
         )
         assert "ago" in legend, f"legend missing relative age: {legend!r}"
 
