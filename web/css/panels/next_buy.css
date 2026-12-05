@@ -59,6 +59,22 @@ body[data-shell="overlay"] .next-buy[hidden] {
   white-space: nowrap;
 }
 
+/* S144-U-741: each row's one spoken sentence (next_buy.js _row). Painted
+ * nowhere: a 1px clipped box, the .dsm-sr pattern (ds_matchup.css), absolute
+ * so it takes no grid cell and the row keeps its geometry. */
+.next-buy .nb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* The gold figure ticks every second - tabular digits keep it steady. */
 .next-buy .nb-gold .nb-v {
   font-variant-numeric: tabular-nums;

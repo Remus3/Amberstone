@@ -69,7 +69,7 @@ cef3039001f6df529eae42ebd1e91c3816610883696cf37a2f8311c7e2188422  web/css/panels
 
 ef77149fff6a74703ab1d50b6d61481b75394cfedf054b5d98a53553613a7357  web/css/panels/next.css
 
-02eb1e47e58d52f648b6138c24572b08cbe4ffd27e52b6df05360377854b6705  web/css/panels/next_buy.css
+d39d82614c58abe71c0917c39a0345afe97f041bc51f94ba9df2342b689e381d  web/css/panels/next_buy.css
 
 9f61848b69713a5f9c27f24a3c73f90fd4cc658fe67774b8bc27abada439ca96  web/css/panels/objective_chips.css
 
