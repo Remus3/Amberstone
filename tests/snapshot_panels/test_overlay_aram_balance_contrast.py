@@ -253,6 +253,9 @@ _INK = {
     "ab-name": (_TEXT, 1.0),
     "ab-chip-label": (_TEXT, 0.70),
     "ab-neutral": (_TEXT, 0.70),
+    # S144-U-748: the chip's spoken ", buff" / ", nerf" suffix, a 1px
+    # clipped box that paints nothing, still read by every text sweep.
+    "ab-sr": (_TEXT, 1.0),
 }
 
 

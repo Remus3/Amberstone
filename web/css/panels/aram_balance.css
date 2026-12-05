@@ -107,8 +107,10 @@
   color: var(--text);
 }
 
-/* Buff = good, nerf = bad. The +/- sign in the value text already
- * encodes direction, so color is a redundant cue (not the sole one). */
+/* Buff = good, nerf = bad. The +/- sign says which way the number
+ * moved, NOT whether that helps: "DMG taken -5%" is a buff. So the colour
+ * is the only PAINTED buff / nerf cue, and the .ab-sr suffix below says it
+ * in words to assistive tech (S144-U-748). */
 #aram-balance-panel .ab-chip.ab-good .ab-chip-val { color: var(--good); }
 #aram-balance-panel .ab-chip.ab-bad  .ab-chip-val { color: var(--bad); }
 #aram-balance-panel .ab-chip.ab-good { border-color: color-mix(in srgb, var(--good) 45%, transparent); }
@@ -119,4 +121,21 @@
   color: var(--text-faint);
   font-style: italic;
   letter-spacing: 0.04em;
+}
+
+/* S144-U-748: each chip's spoken ", buff" / ", nerf" / ", unknown"
+ * (aram_balance.js _abSpokenStatus), read after the painted value. Painted
+ * nowhere: a 1px clipped box, the .nb-sr pattern (next_buy.css), absolute
+ * so the inline-flex chip keeps its geometry. */
+#aram-balance-panel .ab-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

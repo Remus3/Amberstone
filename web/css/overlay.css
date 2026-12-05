@@ -740,6 +740,14 @@ body[data-shell="overlay"] #aram-balance-panel .ab-neutral {
 body[data-shell="overlay"] #aram-balance-panel .ab-chip-val {
   color: rgb(var(--ovx-text));
 }
+/* S144-U-748: the chip's spoken buff / nerf suffix (panels/aram_balance.css
+ * .ab-sr, a 1px clipped box that paints nothing). It would inherit the
+ * theme's --text through the chip, so it takes the full --ovx-text ink here:
+ * the overlay text sweeps read every text line, this one included, and the
+ * palette law allows no theme ink on the widget. */
+body[data-shell="overlay"] #aram-balance-panel .ab-sr {
+  color: rgb(var(--ovx-text));
+}
 body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-good .ab-chip-val {
   color: rgb(var(--ovx-good));
 }

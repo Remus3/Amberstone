@@ -254,8 +254,8 @@ function _abResolveMyTeam(lc) {
 }
 
 // Signed-percent for a multiplier (1.05 -> "+5%", 1.025 -> "+2.5%");
-// signed flat for AH (3 -> "+3 AH"). Returns { text, dir } where dir is
-// +1 / -1 / 0. Rounded to ONE decimal: Riot ships 1.025 attack-speed
+// signed flat for AH (3 -> "+3"; the chip label says "AH"). Returns
+// { text, dir } where dir is +1 / -1 / 0. Rounded to ONE decimal: Riot ships 1.025 attack-speed
 // multipliers (7 champions on 16.22.1), and whole-percent rounding of the
 // float 2.4999... printed "+2%" (S144-T-1838). Anything but a finite
 // number - a string, a boolean, an object, an overflow - reads "?" with no
@@ -270,9 +270,11 @@ function _abSigned(n, suffix) {
   return { text: (r >= 0 ? "+" : "") + r + suffix, dir: Math.sign(r) };
 }
 
+// The flat AH value carries no unit: its chip label is already "AH", and
+// "+20 AH" painted and read the unit twice, "AH +20 AH" (S144-U-748).
 function _abDelta(field, value) {
   if (typeof value !== "number") return { text: "?", dir: 0 };
-  if (field.flat) return _abSigned(value, " AH");
+  if (field.flat) return _abSigned(value, "");
   return _abSigned((value - 1.0) * 100, "%");
 }
 
@@ -282,6 +284,19 @@ function _abStatusClass(field, dir) {
   if (dir === 0) return "";
   const isGood = field.goodWhenUp ? dir > 0 : dir < 0;
   return isGood ? "ab-good" : "ab-bad";
+}
+
+// S144-U-748: the buff / nerf the chip's colour paints, said in words. The
+// sign alone cannot say it ("DMG taken -5%" is a buff), so without this a
+// screen reader heard the number and never the verdict. Read from the same
+// rule that picks the colour, so the two never disagree; a junk value ("?")
+// reads "unknown", never "question mark"; a zero change says nothing.
+function _abSpokenStatus(field, d) {
+  if (d.text === "?") return ", unknown";
+  const cls = _abStatusClass(field, d.dir);
+  if (cls === "ab-good") return ", buff";
+  if (cls === "ab-bad") return ", nerf";
+  return "";
 }
 
 // Build a stable signature of the rendered content so we skip the DOM
@@ -327,6 +342,11 @@ export function renderAramBalance(p, ctx) {
   }
   host.style.display = "";
   host.dataset.abState = "live";
+  // S144-U-748: one named group in every live state (loading, unavailable,
+  // grid). The painted head is CSS-uppercase eyebrow text, so the group
+  // carries the natural-case name.
+  host.setAttribute("role", "group");
+  host.setAttribute("aria-label", "ARAM balance");
 
   // Fetch the map once; replay this render when it lands.
   // The landing repaint uses the LATEST render's arguments (_AB.lastArgs,
@@ -371,6 +391,10 @@ export function renderAramBalance(p, ctx) {
 
   const grid = document.createElement("div");
   grid.className = "ab-grid";
+  // S144-U-748: a list of champions, each row one item, so a row's chips
+  // are heard with its kind and champion, not as loose texts.
+  grid.setAttribute("role", "list");
+  grid.setAttribute("aria-label", "ARAM changes by champion");
   for (const row of rows) {
     grid.appendChild(_abRow(row));
   }
@@ -395,6 +419,7 @@ function _abEmpty(text) {
 function _abRow(row) {
   const el = document.createElement("div");
   el.className = "ab-row ab-row-" + row.kind;
+  el.setAttribute("role", "listitem");
 
   const tag = document.createElement("span");
   tag.className = "ab-kind ab-kind-" + row.kind;
@@ -431,6 +456,16 @@ function _abRow(row) {
     val.textContent = d.text;
     chip.appendChild(lbl);
     chip.appendChild(val);
+    // S144-U-748: the verdict in words after the painted value; a 1px
+    // clipped .ab-sr box (aram_balance.css), so it paints nothing and the
+    // painted text stays the one accessible copy (nothing is aria-hidden).
+    const spoken = _abSpokenStatus(field, d);
+    if (spoken) {
+      const sr = document.createElement("span");
+      sr.className = "ab-sr";
+      sr.textContent = spoken;
+      chip.appendChild(sr);
+    }
     deltas.appendChild(chip);
   }
   if (!any) {
