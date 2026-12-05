@@ -1346,10 +1346,12 @@ function _amTftLobby(p) {
   let seenYou = false;
   for (const r of raw.slice(0, 8)) {
     if (!r || typeof r !== "object" || Array.isArray(r)) continue;
-    // Unknown HP (null) is skipped, never drawn as 0 / "out". The upper bound
-    // is loose on purpose: an effect that lifts HP past 100 must not make the
-    // player vanish from the list (the bar caps at full width instead).
-    const hp = _amIntIn(r.health, 0, 999);
+    // Unknown HP (null) is skipped, never drawn as 0 / "out". S144-U-719: the
+    // HP pool is 0..100, the one bound every other TFT HP reader holds (the
+    // overlay chips, overlay_tft.js _lobby; tft/tft_placement.py local_hp;
+    // tft/tft_coach_engine.py; the Post Game Review, S144-U-449). The old
+    // 0..999 kept a 150 here while the overlay chip read the same row "-".
+    const hp = _amIntIn(r.health, 0, 100);
     if (hp === null) continue;
     const you = r.you === true && !seenYou;
     seenYou = seenYou || you;

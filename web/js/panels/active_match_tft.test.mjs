@@ -318,11 +318,13 @@ test("untrusted board / lobby rows are sanitised and bounded", () => {
   assert.deepStrictEqual(m.board[0].items, ["A", "B", "C"]); // strings only, max 3
   assert.ok(m.board.length <= 12);
   assert.ok(m.players.length <= 8);
-  // HP above 100 is kept (an effect can lift it; the bar just caps), sorted
-  // by placement with the unknown placement last
-  assert.deepStrictEqual(m.players[0], { place: 1, hp: 150, you: false });
+  // S144-U-719: HP above the 0..100 pool is unknown, skipped like null (the
+  // overlay chip reads the same row "-"); sorted by placement with the
+  // unknown placement last
+  assert.ok(!m.players.some((r) => r.hp === 150));
+  assert.deepStrictEqual(m.players[0], { place: 3, hp: 50, you: false });
   assert.deepStrictEqual(m.players[m.players.length - 1], { place: null, hp: 40, you: false });
-  for (const r of m.players) assert.ok(r.hp >= 0 && r.hp <= 999);
+  for (const r of m.players) assert.ok(r.hp >= 0 && r.hp <= 100);
 });
 
 test("unknown HP (null - the start-of-game file) is skipped, never drawn as 0", () => {
@@ -549,7 +551,10 @@ test("S144-U-718 a fractional own vital or placement reads no data on both scree
 });
 
 test("S144-U-718 the dashboard lobby and the overlay chips read the same opponent HP", () => {
-  for (const h of [-1, -0.4, 0, 0.4, 0.5, 1, 1.5, 20, 20.5, 40, 73, 99.6, 100, "50", true, null]) {
+  // S144-U-719 adds the values above the 0..100 pool (101, 150, 999, 1000):
+  // the dashboard kept them (0..999) while the overlay chip read "-".
+  for (const h of [-1, -0.4, 0, 0.4, 0.5, 1, 1.5, 20, 20.5, 40, 73, 99.6, 100,
+    101, 150, 999, 1000, "50", true, null]) {
     const dash = amLiveFallbackModel("tft", "InProgress", { tft_players: [OPP(h, 2)] }).players;
     const lob = tftOverlayModel({ mode_key: "tft", liveclient: {}, coach: { tft_players: [OPP(h, 2)] } }).lobby;
     const chip = lob[0].text;
