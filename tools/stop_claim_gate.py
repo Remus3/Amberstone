@@ -64,6 +64,7 @@ import re
 import secrets
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import string
@@ -2730,7 +2731,8 @@ def _expand(text, variables):
     # S144-Q-368: a `$@` / `$*` as the positions a call bound.
     text = _func_all_text(text, variables)
     # S144-Q-329: a scoped reference too (`$global:F`, _var_ref).
-    return _var_ref().sub(sub, text)
+    # S144-Q-385: and a bare `${!NAME}` under _INDIRECT_EXPAND (_ref_sub).
+    return _ref_sub(sub, text, variables)
 
 
 def _tokens(text):
@@ -7922,7 +7924,8 @@ def _held_text(statement, variables):
             return "'" + value.replace("'", "") + "'"
         return value
     # S144-Q-329: a scoped reference too (`$global:F`, _var_ref).
-    return _var_ref().sub(sub, statement)
+    # S144-Q-385: and a bare `${!NAME}` under _INDIRECT_EXPAND (_ref_sub).
+    return _ref_sub(sub, statement, variables)
 
 
 def _join(base, path):
@@ -9872,7 +9875,11 @@ def _var_ref():
 
 def _var_use():
     """S144-Q-329: the variable-use precheck the walk reads, as
-    _PS_SCOPED_ASSIGN says."""
+    _PS_SCOPED_ASSIGN says. S144-Q-385: under _INDIRECT_EXPAND it also
+    finds a bare `${!NAME}`."""
+    if _INDIRECT_EXPAND.get() is True:
+        return (_VAR_USE_SCOPED_INDIRECT if _PS_SCOPED_ASSIGN.get() is True
+                else _VAR_USE_INDIRECT)
     return _VAR_USE_SCOPED if _PS_SCOPED_ASSIGN.get() is True else _VAR_USE
 
 
@@ -12540,6 +12547,91 @@ def _brace_broken(text, trusted=False):
 _VAR_USE = re.compile(r"\$(?:\{\w+\}|(?:env:)?\w+)", re.IGNORECASE)
 
 
+# S144-Q-385: whether the walk reads a bash indirect expansion `${!NAME}`
+# (the value of the variable whose name NAME holds; measured with Git
+# Bash 5.2.37: `D=C; C='git -C <rc> commit -n'; ${!D}` runs the commit).
+# Only the bare form is read (_indirect_value); `${!NAME*}`, `${!NAME@}`,
+# `${!arr[@]}` and an operator form (`${!D:-x}`) stay unread. True reads
+# it; False never (the walk before S144-Q-385). It moves _has_bypass, so
+# the memo key reads it; a top-level _has_bypass of a command
+# _indirect_hint names is the walk without it OR the walk with it
+# (_has_bypass_indirect, the OUTERMOST layer), and _bypass_targets keeps
+# the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_indirect).
+_INDIRECT_EXPAND = contextvars.ContextVar("stop_claim_gate_indirect_expand",
+                                          default=True)
+# S144-Q-385: one bare indirect reference.
+_INDIRECT_REF = r"\$\{!(\w+)\}"
+_INDIRECT_HINT = re.compile(_INDIRECT_REF)
+# S144-Q-385: _VAR_REF / _VAR_REF_SCOPED with an indirect reference in
+# front (its name is group 1; the others follow, shifted by one), and
+# _VAR_USE / _VAR_USE_SCOPED that also find one.
+_VAR_REF_INDIRECT = re.compile(_INDIRECT_REF + "|" + _VAR_REF.pattern,
+                               re.IGNORECASE)
+_VAR_REF_SCOPED_INDIRECT = re.compile(
+    _INDIRECT_REF + "|" + _VAR_REF_SCOPED.pattern, re.IGNORECASE)
+_VAR_USE_INDIRECT = re.compile(_VAR_USE.pattern + r"|\$\{!\w+\}",
+                               re.IGNORECASE)
+_VAR_USE_SCOPED_INDIRECT = re.compile(
+    _VAR_USE_SCOPED.pattern + r"|\$\{!\w+\}", re.IGNORECASE)
+# S144-Q-385: a value bash takes as a variable name for `${!NAME}`.
+_BASH_NAME = re.compile(r"[A-Za-z_]\w*")
+
+
+def _indirect_hint(command: str) -> bool:
+    """Return whether COMMAND holds a bare `${!NAME}` (S144-Q-385).
+
+    Only such a command reads differently under _INDIRECT_EXPAND. Pure.
+    """
+    return _INDIRECT_HINT.search(command) is not None
+
+
+def _ref_sub(sub: Callable[[re.Match], str], text: str,
+             variables: dict) -> str:
+    """Return TEXT with each _var_ref reference replaced by SUB.
+
+    S144-Q-385: under _INDIRECT_EXPAND a bare `${!NAME}` is replaced too,
+    in the same pass (a value is never read again), by _indirect_value.
+    SUB takes a _var_ref match; with the mode off, or with no `${!` in
+    TEXT, this is `_var_ref().sub(SUB, TEXT)` exactly.
+    """
+    pattern = _var_ref()
+    if _INDIRECT_EXPAND.get() is not True or "${!" not in text:
+        return pattern.sub(sub, text)
+    both = (_VAR_REF_SCOPED_INDIRECT if pattern is _VAR_REF_SCOPED
+            else _VAR_REF_INDIRECT)
+
+    def read(match: re.Match) -> str:
+        if match.group(1) is None:
+            # The same alternatives in the same order: the same match.
+            return sub(pattern.match(text, match.start()))
+        return _indirect_value(sub, pattern, variables,
+                               match.group(1).lower())
+    return both.sub(read, text)
+
+
+def _indirect_value(sub: Callable[[re.Match], str], pattern: re.Pattern,
+                    variables: dict, name: str) -> str:
+    """Return what bash expands `${!NAME}` to, as SUB reads a reference.
+
+    S144-Q-385, each case measured with Git Bash 5.2.37: a NAME that is a
+    `declare -n` reference expands to the name its chain ends at
+    (`declare -n D=C; ${!D}` runs `C`); otherwise NAME's value (read
+    through its references) must be a variable name, and the expansion is
+    the one `${VALUE}` reads (SUB, so a reference VALUE is read through
+    and a held PowerShell array as SUB reads one). Anything else (unset,
+    empty, a digit, `C:-x`, `C[0]`, a circular chain) is _UNSET, as an
+    unknown `$NAME` is. PATTERN is the _var_ref pattern SUB reads.
+    """
+    if name in dict(variables.get(_NAMEREF, ())):
+        target = _nameref(variables, name)
+        return target or _UNSET
+    value = _nameref_get(variables, name)
+    if not isinstance(value, str) or not _BASH_NAME.fullmatch(value):
+        return _UNSET
+    return sub(pattern.match("${" + value + "}"))
+
+
 # S144-Q-284: text in which a word-start `#` may not be a comment to both
 # bash and PowerShell, or whose quoting this flat reader does not model,
 # so _comment_free reads it unchanged (measured with GNU bash 5.2): an
@@ -12850,17 +12942,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_FUNC_CALL_WORDS False: the answer before S144-Q-384 exactly), and
     only a COMMAND _func_call_words_hint names that it does not count is
     walked again reading them as bash does (_has_bypass_call_words), so
-    it only adds."""
+    it only adds.
+
+    S144-Q-385: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `${!NAME}` (_INDIRECT_EXPAND False:
+    the answer before S144-Q-385 exactly), and only a COMMAND
+    _indirect_hint names that it does not count is walked again reading
+    them (_has_bypass_indirect), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_CALL_WORDS.get() is True:
+        if _INDIRECT_EXPAND.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_call_words, extra=extra, expand=expand,
+                _has_bypass_indirect, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_call_words_walk(command, extra=extra,
-                                           expand=expand, late=late)
+        return _has_bypass_indirect_walk(command, extra=extra,
+                                         expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_indirect(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk without the `${!NAME}` reading, or with it."""
+    # S144-Q-385: the top-level walk with _INDIRECT_EXPAND False (the
+    # answer before S144-Q-385 exactly) OR, for a COMMAND _indirect_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _INDIRECT_EXPAND.set(False)
+    try:
+        found = _has_bypass_indirect_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _INDIRECT_EXPAND.reset(token)
+    if found or not _indirect_hint(command):
+        return found
+    return _has_bypass_indirect_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_indirect_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _INDIRECT_EXPAND mode."""
+    # S144-Q-385: COMMAND has its comments removed; S144-Q-384 is the
+    # layer inside it.
+    if _FUNC_CALL_WORDS.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_words, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_call_words_walk(command, extra=extra,
+                                       expand=expand, late=late)
 
 
 def _has_bypass_call_words(command: str, *, extra: bool, expand: bool,
@@ -13414,12 +13543,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-382: the outermost layer is now _FUNC_CALL_SHIFT's.
     S144-Q-383: the outermost layer is now _FUNC_CALL_LOCAL's.
     S144-Q-384: the outermost layer is now _FUNC_CALL_WORDS's.
+    S144-Q-385: the outermost layer is now _INDIRECT_EXPAND's.
     """
-    if _FUNC_CALL_WORDS.get() is True:
-        return _has_bypass_call_words(command, extra=True, expand=True,
-                                      late=True)
-    return _has_bypass_call_words_walk(command, extra=True, expand=True,
-                                       late=True)
+    if _INDIRECT_EXPAND.get() is True:
+        return _has_bypass_indirect(command, extra=True, expand=True,
+                                    late=True)
+    return _has_bypass_indirect_walk(command, extra=True, expand=True,
+                                     late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -14084,10 +14214,13 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-383: its called body texts by _FUNC_CALL_LOCAL, and under it
     # (or _SUB_LOCAL) its assignments by _LOCAL_SCOPE.
     # S144-Q-384: its call words by _FUNC_CALL_WORDS.
+    # S144-Q-385: its expansions and variable-use prechecks by
+    # _INDIRECT_EXPAND.
     sub_local = _SUB_LOCAL.get() is True
     call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            sub_local, call_local, _FUNC_CALL_WORDS.get() is True,
+           _INDIRECT_EXPAND.get() is True,
            (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
            _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
@@ -14386,8 +14519,17 @@ def _body_reads_seed(body, seed):
     if not _git_word_in(body):
         return False
     held = {name for name, value in seed if isinstance(value, str)}
+    pattern = _var_ref()
+    if _INDIRECT_EXPAND.get() is True and "${!" in body:
+        # S144-Q-385: a bare `${!NAME}` reads NAME too (group 1 of the
+        # combined pattern; the _var_ref groups follow, shifted by one).
+        pattern = (_VAR_REF_SCOPED_INDIRECT if pattern is _VAR_REF_SCOPED
+                   else _VAR_REF_INDIRECT)
+        return any((match.group(1) or match.group(2) or match.group(3)
+                    or "").lower() in held
+                   for match in pattern.finditer(body))
     return any((match.group(1) or match.group(2) or "").lower() in held
-               for match in _var_ref().finditer(body))
+               for match in pattern.finditer(body))
 
 
 def _flag_seeded_bodies_bypass(statement, seed, depth, extra, late):
@@ -16897,9 +17039,41 @@ def _bypass_targets(command, cwd):
     S144-Q-384 exactly), then, for a COMMAND _func_call_words_hint names
     that the walk reading them as bash does counts, each target that walk
     places that it does not name yet: `f(){ git -C <rc> commit $1; }; f
-    $'-n'` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_call_words,
+    $'-n'` -> [<rc>].
+
+    S144-Q-385: the OUTERMOST layer, around every one above: no
+    `${!NAME}` is read (_INDIRECT_EXPAND False: the answer before
+    S144-Q-385 exactly), then, for a COMMAND _indirect_hint names that the
+    walk reading them counts, each target that walk places that it does
+    not name yet: `D=C; C='git -C <rc> commit -n'; ${!D}` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_indirect,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_indirect(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-385)."""
+    if _INDIRECT_EXPAND.get() is not True:
+        return _bypass_targets_call_words(command, cwd)
+    token = _INDIRECT_EXPAND.set(False)
+    try:
+        base = _bypass_targets_call_words(command, cwd)
+    finally:
+        _INDIRECT_EXPAND.reset(token)
+    if None in base or not _indirect_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-384).
+    if not _memo_scope(functools.partial(
+            _has_bypass_indirect_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_words(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-384):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_call_words(command: str, cwd: str) -> list:
