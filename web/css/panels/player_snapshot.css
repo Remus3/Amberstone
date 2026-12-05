@@ -245,7 +245,13 @@
   gap: var(--space-2);
 }
 
+/* S144-U-731: the em tracks are the label's own em. Without a font-size
+ * here they resolved against the inherited 27 px body font (175.5 px +
+ * 67.5 px of fixed track for 16 px text), so the bar track was 0 px at a
+ * 360 px window and the value ran past the card at 320. Guard:
+ * tests/snapshot_panels/test_player_snapshot_bar_tracks_s144u731.py. */
 .ps-bar {
+  font-size: var(--fs-xs);
   display: grid;
   grid-template-columns: 6.5em 1fr 2.5em;
   align-items: center;
