@@ -51,6 +51,14 @@ _MAX_POLL_S = 60.0
 _BRIEF_CHARS = 40
 _BRIEF_INT_LIMIT = 10 ** 18
 
+# The relay body is read with a bound (S144-T-2520). An unbounded r.read() held
+# whatever answered on :8889 wholly in memory, twice a second - a port squatter
+# or a wedged relay while vision is down could hand it any size. A real
+# /allgamedata envelope is a few hundred KB; a body past the cap is refused as
+# failure "parse" (unreadable, so it never counts toward the recorder's
+# consecutive transport-failure stop) and warned once per streak.
+_MAX_BODY_BYTES = 16 * 1024 * 1024
+
 # Reported age for a snapshot carrying data whose timestamp could not be
 # established (absent, null, non-numeric, or implausibly far in the future).
 # FAIL-CLOSED: an unknown age reads as stale, never as fresh. A finite value
@@ -169,6 +177,10 @@ _token_warned = False
 # AppLoop thread) both read and write it.
 _poll_failing = threading.Event()
 
+# Set while the relay keeps sending bodies past _MAX_BODY_BYTES (S144-T-2520);
+# a body read within the cap clears it. An Event for the same reason as above.
+_body_oversized = threading.Event()
+
 
 def _reset_log_streaks_for_tests() -> None:
     """Re-arm every once-per-streak warning. Test helper."""
@@ -176,6 +188,7 @@ def _reset_log_streaks_for_tests() -> None:
     _ts_warned = False
     _token_warned = False
     _poll_failing.clear()
+    _body_oversized.clear()
     with _listeners_lock:
         _failing_listeners.clear()
 
@@ -316,6 +329,26 @@ def _coerce_ts(raw: Any) -> Optional[float]:
     return value
 
 
+# True when a relay body read with the _MAX_BODY_BYTES + 1 bound is past the
+# cap (S144-T-2520): warned once per streak, DEBUG for the repeats, and never
+# echoing the body - only the cap reaches the log line. A body within the cap
+# ends the streak.
+def _body_over_cap(raw: bytes) -> bool:
+    if len(raw) <= _MAX_BODY_BYTES:
+        _body_oversized.clear()
+        return False
+    if _body_oversized.is_set():
+        _log.debug("liveclient_cache: relay body over %d bytes", _MAX_BODY_BYTES)
+    else:
+        _body_oversized.set()
+        _log.warning(
+            "liveclient_cache: relay body exceeded %d bytes; snapshot "
+            "dropped as unreadable (repeats logged at debug)",
+            _MAX_BODY_BYTES,
+        )
+    return True
+
+
 def _fetch_once() -> Snapshot:
     """One relay round-trip. Returns a Snapshot reflecting whatever happened."""
     global _ts_warned
@@ -323,7 +356,8 @@ def _fetch_once() -> Snapshot:
     try:
         req = Request(_RELAY_URL, headers=_auth_headers())
         with urlopen(req, timeout=_RELAY_TIMEOUT) as r:
-            raw = r.read()
+            # One byte past the cap tells an over-cap body from one exactly at it.
+            raw = r.read(_MAX_BODY_BYTES + 1)
     except HTTPError as e:
         if e.code == 404:
             return Snapshot(data=None, ts=0.0, fetched_at=fetched_at, no_game=True,
@@ -334,7 +368,9 @@ def _fetch_once() -> Snapshot:
         return Snapshot(data=None, ts=0.0, fetched_at=fetched_at, no_game=False,
                         failure="transport")
     try:
-        wrap = json.loads(raw)
+        # An over-cap body reads as None, which the shape check below refuses
+        # as failure "parse" (S144-T-2520).
+        wrap = None if _body_over_cap(raw) else json.loads(raw)
     except Exception:  # noqa: BLE001
         return Snapshot(data=None, ts=0.0, fetched_at=fetched_at, no_game=False,
                         failure="parse")
