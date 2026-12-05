@@ -3858,9 +3858,33 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       "#home-recent-list .home-recent-item-icon[data-item-id]")
       .forEach(_homeNameItemIcon);
   });
+  // S144-U-734: the 20 s summary tick rebuilds #home-recent-list, which
+  // destroyed a focused card and threw keyboard focus to <body>. Snapshot
+  // the focused ARMED card's key (data-match-ts) and position before the
+  // rebuild; restore onto the card with that key, else the armed card at the
+  // same position. Null when focus was not on a card, so a refresh never
+  // steals focus. Pattern: web/js/lib/overlay_layout.js _captureMenuFocus.
+  // Guard: tests/snapshot_panels/test_home_recent_card_focus_across_refresh_s144u734.py.
+  const _HOME_ARMED_CARD = '.home-recent-card[role="button"]';
+  function _homeRecentFocusSnap(ul) {
+    const a = document.activeElement;
+    if (!a || a === document.body || !ul.contains(a)) return null;
+    if (!a.matches || !a.matches(_HOME_ARMED_CARD)) return null;
+    const pos = Array.from(ul.querySelectorAll(_HOME_ARMED_CARD)).indexOf(a);
+    return { ts: a.dataset.matchTs || "", pos };
+  }
+  function _homeRecentFocusRestore(ul, snap) {
+    if (!snap) return;
+    const cards = Array.from(ul.querySelectorAll(_HOME_ARMED_CARD));
+    if (!cards.length) return;
+    const el = cards.find((c) => snap.ts && c.dataset.matchTs === snap.ts)
+            || cards[Math.min(Math.max(snap.pos, 0), cards.length - 1)];
+    try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+  }
   function _homeRenderRecent(rows) {
     const ul = document.getElementById("home-recent-list");
     if (!ul) return;
+    const focusSnap = _homeRecentFocusSnap(ul);
     ul.innerHTML = "";
     if (!rows || !rows.length) {
       ul.innerHTML = '<div class="home-empty">no matches yet</div>';
@@ -4015,6 +4039,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (ts) {
         card.setAttribute("role", "button");
         card.setAttribute("tabindex", "0");
+        card.dataset.matchTs = ts;  // S144-U-734 focus key
         const open = () => {
           try { sessionStorage.setItem("rc-history-focus-ts", ts); } catch (_) {}
           if (typeof _viewSaveManual === "function") _viewSaveManual("history");
@@ -4029,6 +4054,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       }
       ul.appendChild(card);
     }
+    _homeRecentFocusRestore(ul, focusSnap);
   }
   function _homeRenderWeek(rows) {
     // V2 redesign 2026-04-29: replace bullet list with horizontal bar
