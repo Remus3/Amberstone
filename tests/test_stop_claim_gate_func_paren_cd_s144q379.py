@@ -45,7 +45,9 @@ DECISIONS (recorded in the commit):
   its prefix (the OUTERMOST layer, _bypass_targets_func_paren_cd).
 - Not this row (filed): a function head right after a subshell `(`
   (`(h(){ g; }; h; git commit -n)`) defines nothing, so the call to it
-  replays nothing (S144-Q-405).
+  replays nothing (S144-Q-405). A substitution `x=$( (g; ...) )` was
+  missed by a memo hit (S144-Q-406, closed since by S144-Q-380, its
+  shape in CLOSED_BY_Q380).
 """
 from __future__ import annotations
 
@@ -132,11 +134,15 @@ PREFIX_KEPT = {
 }
 
 # Bash RAN in rc; still missed, filed (S144-Q-405: a function head right
-# after a subshell `(` defines nothing; S144-Q-406: the S144-Q-359
-# layer's walk with its mode on places nothing for this substitution, so
-# no walk with this row's reading runs either).
+# after a subshell `(` defines nothing).
 STILL_MISSED = [
     _G + "(h(){ g; }; h; git commit -n)",
+]
+
+# Bash RAN in rc; missed until S144-Q-380 (S144-Q-406: a memo hit in the
+# S144-Q-359 layer's second walk dropped the inner recording, so no walk
+# with this row's reading ran). Counted now; a miss with that replay off.
+CLOSED_BY_Q380 = [
     _G + "x=$( (g; git commit -n) )",
 ]
 
@@ -234,9 +240,22 @@ def test_filed_misses_stay_open(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
+@pytest.mark.parametrize("shape", CLOSED_BY_Q380)
+def test_closed_by_q380(shape, tmp_path):
+    """S144-Q-380 closed these: counted now, a miss with its replay off."""
+    caller, rc_common = _repos(tmp_path)
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+    token = gate._MEMO_REPLAY.set(False)
+    try:
+        assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+    finally:
+        gate._MEMO_REPLAY.reset(token)
+
+
 @pytest.mark.parametrize("shape", [
     *NOW_AT_RC, *STAYS_AT_CALLER, *FAIL_CLOSED, *RECORDED_OVER_COUNTS,
-    *UNCHANGED, *PLACED_OTHER, *PREFIX_KEPT, *STILL_MISSED])
+    *UNCHANGED, *PLACED_OTHER, *PREFIX_KEPT, *STILL_MISSED,
+    *CLOSED_BY_Q380])
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
     caller, _ = _repos(tmp_path)
     old = _old(gate._bypass_targets, shape, caller)

@@ -70,7 +70,8 @@ DECISIONS (recorded in the commit):
   )` replays no cd (S144-Q-379, closed since, its shape in
   CLOSED_BY_Q379); a substitution in an argument after the
   call (`g; echo $(git commit -n)`) loses its _ARG_SUBS recording when
-  the walk runs twice in one memo scope (S144-Q-380).
+  the walk runs twice in one memo scope (S144-Q-380, closed since: a
+  memo hit now replays the recording, its shape in CLOSED_BY_Q380).
 """
 from __future__ import annotations
 
@@ -168,8 +169,10 @@ PLACED_OTHER = {
     "g(){ cd ../rc; }; g; cd ../other; git commit -n": ["other", "other"],
 }
 
-# Bash RAN in rc; still missed, filed (S144-Q-380).
-STILL_MISSED = [
+# Bash RAN in rc; missed until S144-Q-380 (a memo hit in this layer's
+# second walk dropped the inner _ARG_SUBS recording). Counted now; a
+# miss with that replay off.
+CLOSED_BY_Q380 = [
     "g(){ cd ../rc; }; g; echo $(git commit -n)",
 ]
 
@@ -272,12 +275,17 @@ def test_a_definition_time_count_is_kept(shape, names, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_filed_misses_stay_open(shape, tmp_path):
-    """Filed residue (FILINGS); a fix flips this pin on purpose."""
+@pytest.mark.parametrize("shape", CLOSED_BY_Q380)
+def test_closed_by_q380(shape, tmp_path):
+    """S144-Q-380 closed these: counted now, a miss with its replay off."""
     caller, rc_common = _repos(tmp_path)
     assert gate._has_bypass(shape) is True
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+    token = gate._MEMO_REPLAY.set(False)
+    try:
+        assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+    finally:
+        gate._MEMO_REPLAY.reset(token)
 
 
 @pytest.mark.parametrize("shape", CLOSED_BY_Q378)
@@ -306,7 +314,7 @@ def test_closed_by_q379(shape, tmp_path):
 
 @pytest.mark.parametrize("shape", [
     *NOW_AT_RC, *ALREADY_COUNTED, *FAIL_CLOSED, *RECORDED_OVER_COUNTS,
-    *UNCHANGED, *PREFIX_KEPT, *PLACED_OTHER, *STILL_MISSED,
+    *UNCHANGED, *PREFIX_KEPT, *PLACED_OTHER, *CLOSED_BY_Q380,
     *CLOSED_BY_Q378, *CLOSED_BY_Q379])
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
     caller, _ = _repos(tmp_path)

@@ -13274,10 +13274,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     cut_seen = _CUT_SEEN.get()
     if key not in memo:
         before = len(cut_seen) if cut_seen is not None else 0
-        found = _has_bypass_walk(command, depth, extra, expand, late, seed)
+        # S144-Q-380: and what it appends to each recording list.
+        found = _memo_recorded(memo, key, functools.partial(
+            _has_bypass_walk, command, depth, extra, expand, late, seed))
         memo[key] = (found,
                      cut_seen is not None and len(cut_seen) > before)
-    found, recorded = memo[key]
+    found, recorded = _memo_entry(memo, key)
     if recorded and cut_seen is not None:
         # Always, so an enclosing walk's entry measures its own record.
         cut_seen.append("cut")
@@ -14855,6 +14857,67 @@ def _without(targets, removed):
 _PREFIX_CD = contextvars.ContextVar("stop_claim_gate_prefix_cd",
                                     default=True)
 _DIR_WORDS = _CD_WORDS | {"popd", "pop-location"}
+
+# S144-Q-380: whether a _memo_has_bypass hit appends again what the walk
+# it stands for appended to each list _MEMO_RECORDERS holds (the modes a
+# _bypass_targets or _has_bypass layer records into, each read by the
+# memo key as "recording"). True replays; False never (the memo before
+# S144-Q-380, under which an outer layer that walks a command twice in
+# one scope, such as S144-Q-359's, saw every inner recording list empty
+# the second time, so the readings they gate never ran). It changes no
+# _has_bypass answer, so the key does not read it.
+_MEMO_REPLAY = contextvars.ContextVar("stop_claim_gate_memo_replay",
+                                      default=True)
+_MEMO_RECORDERS = (
+    _BRANCH_FINAL, _GLUE_SPLIT, _SUB_PREFIX, _PREFIX_CD, _BASH_ESCAPES,
+    _NEST_CAP, _TICK_UNESCAPE, _SPLIT_TICKS, _PS_ARG_GROUPS, _SUB_AWARE,
+    _SPLIT_SUBS, _SPLIT_RESUME, _ARG_SUBS, _CALL_AMP, _SEED_BODIES,
+    _LATER_ASSIGN, _HELD_WORDS, _WRAPPED_HELD, _APPEND_ASSIGN,
+    _LAUNCHER_REDIRECT, _BRACE_KEEP, _NAMED_FD, _KEYWORD_ASSIGN,
+    _DECLARE_ASSIGN, _NAMEREF_LIVE, _PS_SPACED_ASSIGN, _FUNC_ASSIGN,
+    _UNSET_DROP, _GIT_REDIRECT, _CASE_ARM_LAUNCHER, _GIT_UNSET, _SEED_FLAGS,
+)
+
+
+def _memo_recorded(memo: dict, key: tuple, walk: functools.partial) -> bool:
+    """Return WALK(), keeping what it appends to each recording list.
+
+    S144-Q-380: for each _MEMO_RECORDERS mode holding a list, the items
+    WALK appends are kept beside MEMO[KEY] (a key opening with
+    _MEMO_REPLAY, so no other entry can equal it), marked fresh: the miss
+    that stores KEY reads it through _memo_entry right after, and its own
+    walk appended them already.
+    """
+    lists = [(index, seen) for index, var in enumerate(_MEMO_RECORDERS)
+             if type(seen := var.get()) is list]
+    marks = [len(seen) for _index, seen in lists]
+    found = walk()
+    replay = tuple((index, tuple(seen[mark:]))
+                   for (index, seen), mark in zip(lists, marks)
+                   if len(seen) > mark)
+    if replay:
+        memo[_MEMO_REPLAY, key] = [True, replay]
+    return found
+
+
+def _memo_entry(memo: dict, key: tuple) -> tuple:
+    """Return MEMO[KEY], replaying a hit's recordings first.
+
+    S144-Q-380: a hit skips the walk that appended to the recording
+    lists, so it appends what that walk did (the key reads each of those
+    modes as "recording", so each holds a list here too). The miss that
+    stored KEY only clears the fresh mark.
+    """
+    kept = memo.get((_MEMO_REPLAY, key))
+    if kept is not None:
+        if kept[0]:
+            kept[0] = False
+        elif _MEMO_REPLAY.get() is True:
+            for index, items in kept[1]:
+                seen = _MEMO_RECORDERS[index].get()
+                if type(seen) is list:
+                    seen.extend(items)
+    return memo[key]
 
 
 def _prefixed_cd(readings, raws=None, owns=None):
