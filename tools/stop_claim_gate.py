@@ -6122,6 +6122,51 @@ _FUNC_SUB_KW_KEY = "\x00funckw\x00"
 # up among: blanks, operators, parentheses, quotes, `$`, braces and
 # backslashes (`'g'`, `\g` and `$(g)` name g, as _call_name reads them).
 _FUNC_SUB_WORD_CUT = re.compile(r"[\s;&|()<>`'\"{}$\\]+")
+# S144-Q-376: whether the hand-off (_func_sub_vars) also names and carries
+# the subshell bodies (_func_call_state's "subdefs", S144-Q-357 (a)), so a
+# substitution calling a subshell-bodied function is walked with it
+# (`g() ( $C ); C='git -C <rc> commit -n'; x=$(g)`: measured with Git
+# Bash 5.2.37, bash runs the held command for every substitution opener,
+# a `{` or subshell caller of either kind, each head spelling, a prefix
+# on the call and a `{` body that runs the substitution at its own call).
+# The hand-off named and carried the `{` bodies ("defs") only, so such a
+# body was walked with no such function and the held command was missed
+# (fail open). The bodies go under their own key (_FUNC_SUB_SDEFS_KEY)
+# into the body walk's "subdefs" (_func_sub_load); a name defined both
+# ways keeps the `{` body at the call, as the walk outside a substitution
+# does. A loaded subshell body changes how the body walk reads a call it
+# already walked, so a top-level _has_bypass of a command
+# _func_sub_sdefs_hint names is the walk without the reading OR the walk
+# with it, and _bypass_targets keeps the answer without it as its prefix
+# (the OUTERMOST layer of both readers). True reads it; False never (the
+# walk before S144-Q-376).
+_FUNC_SUB_SDEFS = contextvars.ContextVar("stop_claim_gate_func_sub_sdefs",
+                                         default=True)
+# S144-Q-376: the variables key that hands a body's walk the subshell
+# bodies defined before it, as _FUNC_SUB_KEY hands the `{` bodies.
+_FUNC_SUB_SDEFS_KEY = "\x00funcsdefs\x00"
+
+
+def _func_sub_sdefs_hint(command: str) -> bool:
+    """Return whether COMMAND may call a subshell body in a substitution.
+
+    S144-Q-376: only such a command (_func_sub_defs_hint, and a subshell
+    function head, _FUNC_CALL_SUB_HINT) reads differently under
+    _FUNC_SUB_SDEFS. Pure.
+    """
+    return bool(_func_sub_defs_hint(command)
+                and _FUNC_CALL_SUB_HINT.search(command))
+
+
+def _func_sub_sdefs(state: dict) -> dict:
+    """Return the subshell bodies STATE hands on (S144-Q-376).
+
+    STATE's "subdefs" (_func_call_state) under _FUNC_SUB_SDEFS; none with
+    the mode off. Pure.
+    """
+    if _FUNC_SUB_SDEFS.get() is not True:
+        return {}
+    return state.get("subdefs", {})
 
 
 def _func_sub_defs_hint(command: str) -> bool:
@@ -6139,12 +6184,18 @@ def _func_sub_names(state: "dict | None", text: str) -> bool:
     """Return whether TEXT names a function STATE defines (S144-Q-343).
 
     A name is a word of TEXT cut at _FUNC_SUB_WORD_CUT; False when the
-    mode is off or STATE is None or defines none. Pure.
+    mode is off or STATE is None or defines none. S144-Q-376: a subshell
+    body's name too (_func_sub_sdefs). Pure.
     """
-    if state is None or not state["defs"] or _FUNC_SUB_DEFS.get() is not True:
+    if state is None or _FUNC_SUB_DEFS.get() is not True:
+        return False
+    sdefs = _func_sub_sdefs(state)
+    if not state["defs"] and not sdefs:
         return False
     words = set(_FUNC_SUB_WORD_CUT.split(text))
     if any(name in words for name in state["defs"]):
+        return True
+    if any(name in words for name in sdefs):
         return True
     # S144-Q-369: or names one in another case, as _FUNC_PS_CASE says.
     return any(_func_ps_case_name(state, word) in state["defs"]
@@ -6160,13 +6211,18 @@ def _func_sub_vars(state: "dict | None", body: str,
     (a called body may call another), when BODY names one of them
     (_func_sub_names); None otherwise. S144-Q-369: under _FUNC_PS_CASE,
     and whose _FUNC_SUB_KW_KEY holds STATE's keyword-headed names, in
-    order, when it has any. Pure.
+    order, when it has any. S144-Q-376: and whose _FUNC_SUB_SDEFS_KEY
+    holds STATE's subshell bodies (_func_sub_sdefs), when it has any.
+    Pure.
     """
     if not _func_sub_names(state, body):
         return None
     seeded = {**variables, _FUNC_SUB_KEY: tuple(state["defs"].items())}
     if _FUNC_PS_CASE.get() is True and state.get("kw"):
         seeded[_FUNC_SUB_KW_KEY] = tuple(state["kw"])
+    sdefs = _func_sub_sdefs(state)
+    if sdefs:
+        seeded[_FUNC_SUB_SDEFS_KEY] = tuple(sdefs.items())
     return seeded
 
 
@@ -6219,6 +6275,12 @@ def _func_sub_load(state: "dict | None", variables: dict) -> "dict | None":
                        **dict.fromkeys(
                            (name for name in state.get("kw", {})
                             if name not in heads), True)}
+    # S144-Q-376: and its subshell bodies (the key is always removed too;
+    # a name in both keeps its `{` body at the call, as _func_call_read
+    # looks "defs" up first).
+    sdefs = variables.pop(_FUNC_SUB_SDEFS_KEY, None)
+    if sdefs and state is not None:
+        state.setdefault("subdefs", {}).update(sdefs)
     return state
 
 
@@ -6301,14 +6363,17 @@ def _func_sub_scan(seed: tuple) -> str:
 
     S144-Q-343: the text _has_bypass_walk also scans for its git word and
     variable-use prechecks, so a body that only calls a function (`g`) is
-    walked when that function's body holds them. Pure.
+    walked when that function's body holds them. S144-Q-376: the subshell
+    bodies SEED hands on too (_FUNC_SUB_SDEFS_KEY), after the `{` ones.
+    Pure.
     """
+    found = dict.fromkeys((_FUNC_SUB_KEY, _FUNC_SUB_SDEFS_KEY), ())
     for name, value in seed:
-        if name == _FUNC_SUB_KEY:
-            # S144-Q-360: a continuation entry as its bare piece.
-            return "\n".join(_func_entry(statement) for _name, body in value
-                             for statement in body)
-    return ""
+        if name in found:
+            found[name] = value
+    # S144-Q-360: a continuation entry as its bare piece.
+    return "\n".join(_func_entry(statement) for value in found.values()
+                     for _name, body in value for statement in body)
 
 
 def _nameref(variables, name):
@@ -11846,17 +11911,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     inside a function body (_SUB_LOCAL False: the answer before
     S144-Q-373 exactly), and only a COMMAND _sub_local_hint names that it
     does not count is walked again reading it (_has_bypass_sub_local), so
-    it only adds."""
+    it only adds.
+
+    S144-Q-376: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run handing a substitution body no subshell body
+    (_FUNC_SUB_SDEFS False: the answer before S144-Q-376 exactly), and
+    only a COMMAND _func_sub_sdefs_hint names that it does not count is
+    walked again handing them on (_has_bypass_func_sub_sdefs), so it only
+    adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _SUB_LOCAL.get() is True:
+        if _FUNC_SUB_SDEFS.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_sub_local, extra=extra, expand=expand,
+                _has_bypass_func_sub_sdefs, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_sub_local_walk(command, extra=extra,
-                                          expand=expand, late=late)
+        return _has_bypass_func_sub_sdefs_walk(command, extra=extra,
+                                               expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_func_sub_sdefs(command: str, *, extra: bool, expand: bool,
+                               late: bool) -> bool:
+    """Return the walk without the subshell hand-off, or with it."""
+    # S144-Q-376: the top-level walk with _FUNC_SUB_SDEFS False (the
+    # answer before S144-Q-376 exactly) OR, for a COMMAND
+    # _func_sub_sdefs_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_SUB_SDEFS.set(False)
+    try:
+        found = _has_bypass_func_sub_sdefs_walk(command, extra=extra,
+                                                expand=expand, late=late)
+    finally:
+        _FUNC_SUB_SDEFS.reset(token)
+    if found or not _func_sub_sdefs_hint(command):
+        return found
+    return _has_bypass_func_sub_sdefs_walk(command, extra=extra,
+                                           expand=expand, late=late)
+
+
+def _has_bypass_func_sub_sdefs_walk(command: str, *, extra: bool,
+                                    expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_SUB_SDEFS mode."""
+    # S144-Q-376: COMMAND has its comments removed; S144-Q-373 is the
+    # layer inside it.
+    if _SUB_LOCAL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_sub_local, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_sub_local_walk(command, extra=extra,
+                                      expand=expand, late=late)
 
 
 def _has_bypass_sub_local(command: str, *, extra: bool, expand: bool,
@@ -12218,12 +12321,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-371: the outermost layer is now _PS_ARRAY_VALUE's.
     S144-Q-372: the outermost layer is now _KEYWORD_PAREN's.
     S144-Q-373: the outermost layer is now _SUB_LOCAL's.
+    S144-Q-376: the outermost layer is now _FUNC_SUB_SDEFS's.
     """
-    if _SUB_LOCAL.get() is True:
-        return _has_bypass_sub_local(command, extra=True, expand=True,
-                                     late=True)
-    return _has_bypass_sub_local_walk(command, extra=True, expand=True,
-                                      late=True)
+    if _FUNC_SUB_SDEFS.get() is True:
+        return _has_bypass_func_sub_sdefs(command, extra=True, expand=True,
+                                          late=True)
+    return _has_bypass_func_sub_sdefs_walk(command, extra=True, expand=True,
+                                           late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -12881,9 +12985,11 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-373: its split bodies by _SUB_LOCAL, and under it its
     # assignments by _LOCAL_SCOPE (both False whenever _SUB_LOCAL is off,
     # so entries split there as before S144-Q-373).
+    # S144-Q-376: its substitution body walks by _FUNC_SUB_SDEFS.
     sub_local = _SUB_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            sub_local, sub_local and _LOCAL_SCOPE.get() is True,
+           _FUNC_SUB_SDEFS.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
            _PS_SUB_REF.get() is True, _FUNC_CALL_ALL.get() is True,
            _FUNC_PS_CASE.get() is True, _FUNC_PS_BODY_BRACE.get() is True,
@@ -15530,9 +15636,40 @@ def _bypass_targets(command, cwd):
     (_SUB_LOCAL False: the answer before S144-Q-373 exactly), then, for a
     COMMAND _sub_local_hint names that the walk reading it counts, each
     target that walk places that it does not name yet: `f(){ $(local
-    C='git -C <rc> commit -n'; $C); }; f` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_sub_local, _comment_free(command),
-                       cwd)
+    C='git -C <rc> commit -n'; $C); }; f` -> [<rc>].
+
+    S144-Q-376: the OUTERMOST layer, around every one above: a
+    substitution body is handed no subshell body (_FUNC_SUB_SDEFS False:
+    the answer before S144-Q-376 exactly), then, for a COMMAND
+    _func_sub_sdefs_hint names that the walk handing them on counts, each
+    target that walk places that it does not name yet: `g() ( $C );
+    C='git -C <rc> commit -n'; x=$(g)` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_func_sub_sdefs,
+                       _comment_free(command), cwd)
+
+
+def _bypass_targets_func_sub_sdefs(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-376)."""
+    if _FUNC_SUB_SDEFS.get() is not True:
+        return _bypass_targets_sub_local(command, cwd)
+    token = _FUNC_SUB_SDEFS.set(False)
+    try:
+        base = _bypass_targets_sub_local(command, cwd)
+    finally:
+        _FUNC_SUB_SDEFS.reset(token)
+    if None in base or not _func_sub_sdefs_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-373): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_sub_local(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-373).
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_sub_local(command: str, cwd: str) -> list:

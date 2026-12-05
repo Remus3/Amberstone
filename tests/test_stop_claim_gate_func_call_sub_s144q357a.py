@@ -31,8 +31,8 @@ DECISIONS (recorded in the commit):
   of definition and keeps only the last.
 - A body's `local` is not read at the call (S144-Q-358's root), so `g() (
   local C=true; $C ); C=<git>; g` over-counts, fail closed.
-- Still missed, filed as its own row: a call inside a substitution
-  (`x=$(g)`: S144-Q-343 hands the substitution walk the `{` bodies only).
+- A call inside a substitution (`x=$(g)`), filed as its own row, is read
+  since S144-Q-376 (tests/test_stop_claim_gate_func_sub_subdefs_s144q376.py).
   A call inside `( ... )` (S144-Q-357 (c)) is read since
   (tests/test_stop_claim_gate_func_call_paren_s144q357c.py).
 
@@ -135,8 +135,9 @@ OVER_COUNTS = [
     "g(){ $C; }; g() ( true ); " + _SET + "g",
     "g() ( local C=true; $C ); " + _SET + "g",
 ]
-# Filed, not this part: still a miss.
-STILL_MISSED = [
+# Filed, closed since by S144-Q-376's own mode (_FUNC_SUB_SDEFS); its pins
+# live in tests/test_stop_claim_gate_func_sub_subdefs_s144q376.py.
+CLOSED_BY_Q376 = [
     "g() ( $C ); " + _SET + "x=$(g)",
 ]
 # Filed, closed since by S144-Q-357 (c)'s own mode (_FUNC_PAREN_CALL); its
@@ -237,10 +238,15 @@ def test_recorded_over_counts(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_filed_misses_stay_open(shape):
-    """Pinned so the filed rows notice when they are closed."""
-    assert gate._has_bypass(shape) is False
+@pytest.mark.parametrize("shape", CLOSED_BY_Q376)
+def test_closed_by_q376_counts_only_with_its_mode(shape):
+    """S144-Q-376 counts it; with that mode off it is a miss."""
+    assert gate._has_bypass(shape) is True
+    token = gate._FUNC_SUB_SDEFS.set(False)
+    try:
+        assert gate._has_bypass(shape) is False
+    finally:
+        gate._FUNC_SUB_SDEFS.reset(token)
 
 
 def _state(*statements):
