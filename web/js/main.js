@@ -1478,11 +1478,17 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (kdaRatioClass) kdaEl.classList.add(kdaRatioClass);
     }
     // Live win probability pill - hidden if state doesn't provide it.
+    // S144-U-702: only a finite 0..100 value is a win probability (the
+    // producer, calc_win_pct, clamps to 5..95); anything else - absent,
+    // null, a string, 9999, -42 - puts the pill back to its boot
+    // placeholder ("-", no band). The static-pill rule keeps a .hidden pill
+    // on screen, so the old else-branch left a stale "58%" and its band.
     const winPill = el("win-pill");
     const winVal = el("win-pct-val");
     if (winPill && winVal) {
-      if (typeof p.win_pct === "number") {
-        const v = Math.round(p.win_pct);
+      const wp = p.win_pct;
+      if (typeof wp === "number" && Number.isFinite(wp) && wp >= 0 && wp <= 100) {
+        const v = Math.round(wp);
         winVal.textContent = v + "%";
         winPill.classList.remove("hidden");
         // AUDIT 2026-04-28 (proposal 3.5): 5-band gradient instead of 4
@@ -1495,7 +1501,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
                     "losing"      // red
         );
       } else {
-        winPill.classList.add("hidden");
+        winVal.textContent = "-";
+        winPill.className = "win-pill hidden";
       }
     }
 

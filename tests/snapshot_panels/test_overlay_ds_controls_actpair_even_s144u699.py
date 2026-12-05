@@ -78,7 +78,7 @@ def _read(pw_browser, mock_server, mode, vw, vh, scale):
     return got
 
 
-@pytest.mark.parametrize("mode,vw,vh,scale", _CASES)
+@pytest.mark.parametrize(("mode", "vw", "vh", "scale"), _CASES)
 def test_the_coexistence_pair_is_one_height_and_one_top(
         mock_server, pw_browser, mode, vw, vh, scale):
     got = _read(pw_browser, mock_server, mode, vw, vh, scale)
@@ -101,7 +101,7 @@ def test_the_coexistence_pair_is_one_height_and_one_top(
     assert min(a["h"], b["h"]) >= 42 - 0.5, (a, b)
 
 
-@pytest.mark.parametrize("mode,vw,vh,scale", _CASES)
+@pytest.mark.parametrize(("mode", "vw", "vh", "scale"), _CASES)
 def test_each_pair_label_sits_inside_its_own_button(
         mock_server, pw_browser, mode, vw, vh, scale):
     got = _read(pw_browser, mock_server, mode, vw, vh, scale)

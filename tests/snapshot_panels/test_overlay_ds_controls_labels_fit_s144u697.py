@@ -114,7 +114,7 @@ def _open(pw_browser, mock_server, mode, vw, vh, scale):
     return ctx, page, errors
 
 
-@pytest.mark.parametrize("mode,vw,vh,scale", [
+@pytest.mark.parametrize(("mode", "vw", "vh", "scale"), [
     ("sr", 1920, 1080, None),
     ("aram", 1920, 1080, None),
     ("arena_live", 1920, 1080, None),
