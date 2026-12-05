@@ -79,7 +79,7 @@ fd18e621e025d8e2d82a1720acda3ff39f3dfbefeefaf9fbfdf547b467c0f7cb  web/css/panels
 
 d76c3062504d3d09a25a845373a5cf86b102e4bbf85d9405719a171706008271  web/css/panels/ops_panels.css
 
-bba39431ffad70a06d3c788720da0a652ccb99e9b68f5cc9f5265eb54a39e308  web/css/panels/overlay_ds_controls.css
+a04ce482eb6f4aa7412309b2da72194cb792cf79948e43c18699d13624027419  web/css/panels/overlay_ds_controls.css
 
 ad306d4a15fb282d9a9da006fb7ef0d9fede68fc44c5974c0c9a6fa7e004a948  web/css/panels/panel_visibility.css
 

@@ -38,9 +38,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* S144-U-706: pack each column to its end, so a caption that wraps does
+ * not push only its own input below its neighbour's. */
 .ovds-knob {
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   gap: 2px;
   min-width: 0;
 }
