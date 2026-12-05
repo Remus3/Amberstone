@@ -2906,6 +2906,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     champName: null,    // its display name, for every painted text
     unknown:   null,    // committed text that names no champion
     pickSeq:   0,       // newest pick; an older resolution is dropped
+    pickPending: null,  // the newest pick's promise until it settles (S144-U-752)
     renderSeq: 0,       // newest list render; an older answer is dropped
     builds:    [],      // builds for the current champion (raw shape)
     editingId: null,    // build.id when editing, null when adding
@@ -3756,6 +3757,32 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // display name remembered before this change still resolves.
   function _ubChampionPicked(text, how) {
     const seq = ++_UB.pickSeq;
+    const p = _ubChampionPickResolve(text, how, seq);
+    _UB.pickPending = p;
+    const settled = () => { if (_UB.pickPending === p) _UB.pickPending = null; };
+    p.then(settled, settled);
+    return p;
+  }
+  // S144-U-752: resolves once no champion pick is pending; a pick started
+  // while waiting is waited out too. Never rejects.
+  function _ubPickSettled() {
+    const p = _UB.pickPending;
+    if (!p) return Promise.resolve();
+    const next = () => _ubPickSettled();
+    return p.then(next, next);
+  }
+  // S144-U-752: "+ Add build" opens the editor for the champion the pick
+  // SETTLES on. A pick waits on /api/champions until that list is cached (and
+  // always when it does not answer), and opening at once read the champion
+  // before the pick set it: "Pick a champion first." under a typed champion,
+  // or the editor opened for the previous one and shut when the pick landed.
+  // With no pick pending it opens in the click's own task, as before.
+  // Guard: tests/snapshot_panels/test_user_builds_add_waits_for_pick_s144u752.py.
+  function _ubAddClicked() {
+    if (!_UB.pickPending) { _userBuildsOpenForm(null); return; }
+    _ubPickSettled().then(() => _userBuildsOpenForm(null));
+  }
+  function _ubChampionPickResolve(text, how, seq) {
     return _ubChampionsList().then((rows) => {
       if (seq !== _UB.pickSeq) return;
       const t = String(text == null ? "" : text).trim();
@@ -3806,7 +3833,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       });
     }
     const addBtn = _ubEl("ub-add-btn");
-    if (addBtn) addBtn.addEventListener("click", () => _userBuildsOpenForm(null));
+    if (addBtn) addBtn.addEventListener("click", _ubAddClicked);
     const closeBtn = _ubEl("ub-form-close");
     if (closeBtn) closeBtn.addEventListener("click", _userBuildsCloseForm);
     const cancelBtn = _ubEl("ub-form-cancel");
