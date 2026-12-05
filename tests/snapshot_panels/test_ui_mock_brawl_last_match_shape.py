@@ -126,7 +126,10 @@ def _store_row(fx):
     grade, _notes = pt.calculate_brawl_rating(stats)
     kp = round((stats["kills"] + stats["assists"])
                / max(1, ally_kills) * 100)
+    # S144-U-724: platform + gameId, as every LCU detail carries, so the
+    # producer's rewind key (S144-U-688) is the fixture's "MOCK_<game_id>".
     lcu_detail = {"gameMode": "URF", "queueId": 900, "mapId": 11,
+                  "platformId": "MOCK", "gameId": e["game_id"],
                   "participants": [{"participantId": me["participant_id"]}]}
     raw = {"coach_action": m["coach_action"],
            "game_mode": "URF",

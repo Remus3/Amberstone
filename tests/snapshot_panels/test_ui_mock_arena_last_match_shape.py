@@ -158,7 +158,10 @@ def _store_row(fx):
     kp = round((stats["kills"] + stats["assists"])
                / max(1, ALLY_KILLS) * 100)
     assert kp == STORE_KP
+    # S144-U-724: platform + gameId, as every LCU detail carries, so the
+    # producer's rewind key (S144-U-688) is the fixture's "MOCK_<game_id>".
     lcu_detail = {"gameMode": "CHERRY", "queueId": 1750, "mapId": 30,
+                  "platformId": "MOCK", "gameId": e["game_id"],
                   "participants": [{"participantId": me["participant_id"]}]}
     raw = {"coach_action": m["coach_action"],
            "game_mode": "CHERRY",

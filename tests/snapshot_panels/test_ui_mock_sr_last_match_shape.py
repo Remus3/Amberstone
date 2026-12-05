@@ -123,9 +123,13 @@ def _store_row(fx):
     grade, _notes = pt.calculate_rating(stats)
     kp = round((stats["kills"] + stats["assists"])
                / max(1, team_kills) * 100)
-    lcu_detail = {"participants": [{
-        "participantId": me["participant_id"],
-        "timeline": {"lane": "MIDDLE", "role": "SOLO"}}]}
+    # S144-U-724: the detail names the game the way every LCU detail does,
+    # a platform and a gameId, so the producer's rewind key (S144-U-688)
+    # is the fixture's synthetic "MOCK_<game_id>" (RM-906).
+    lcu_detail = {"platformId": "MOCK", "gameId": e["game_id"],
+                  "participants": [{
+                      "participantId": me["participant_id"],
+                      "timeline": {"lane": "MIDDLE", "role": "SOLO"}}]}
     raw = {"coach_action": m["coach_action"],
            "lcu_match_detail": lcu_detail,
            "tracked_puuid": TRACKED,
