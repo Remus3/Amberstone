@@ -660,6 +660,17 @@ function _bmEmptyStrip(msg) {
   return s;
 }
 
+// S144-U-756: the words a screen reader hears for a build row that paints no
+// item and no line ("Meta Build, group, No items"), drawn nowhere: a clipped
+// 1 px box (build_module.css .bm-sr), a sibling of the strip so the blank
+// strip stays :empty and keeps its 46 px reserve.
+function _bmEmptyNote() {
+  const s = document.createElement("span");
+  s.className = "bm-sr";
+  s.textContent = "No items";
+  return s;
+}
+
 // Render the Row3 knob strip: four inputs (armor / MR / budget / fight-length)
 // driving a debounced /api/ds-knobs re-fetch through the reused ds_knobs data
 // layer. Knob state persists in _BM_KNOBS across rebuilds, so a natural
@@ -1177,6 +1188,10 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
         const emptyText = isLive ? _bmLiveEmptyText(liveOwnedCount) : "";
         rowEl.appendChild(emptyText ? _bmEmptyStrip(emptyText) : _bmStrip());
       }
+      // S144-U-756: a row whose strip holds nothing (an empty source, or a
+      // Daemon Slayer row whose every item is muted) is not an empty named
+      // group: it says "No items". A strip with icons or a line says its own.
+      if (!rowEl.lastChild.childNodes.length) rowEl.appendChild(_bmEmptyNote());
       mod.appendChild(rowEl);
     });
 

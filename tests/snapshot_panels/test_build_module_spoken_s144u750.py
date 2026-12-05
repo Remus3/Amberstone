@@ -55,9 +55,11 @@ _BUTTONS = [
     "Decrease survivability", "Increase survivability",
     "Decrease utility", "Increase utility",
 ]
-# Every text Chromium exposes inside the module: the native stepper glyphs
-# (inside their named buttons), each axis level, and the preview note.
-_TEXTS = ["-", "0", "+"] * 3 + ["shaper preview unavailable"]
+# Every text Chromium exposes inside the module: the "No items" of the empty
+# Meta and Ultimate rows (S144-U-756; the ui_mock page answers no order), the
+# native stepper glyphs (inside their named buttons), each axis level, and the
+# preview note.
+_TEXTS = ["No items"] * 2 + ["-", "0", "+"] * 3 + ["shaper preview unavailable"]
 
 _PAINTED = """
 () => {

@@ -69,6 +69,25 @@
   align-items: center;
 }
 
+/* S144-U-756: "No items", the words a screen reader hears for a row with an
+   empty strip (active_match.js _bmEmptyNote), drawn nowhere: a 1 px clipped
+   box out of flow beside the strip, so the strip stays :empty and holds its
+   46 px. Size and ink are the .bm-empty line's, for the text sweeps. */
+.bm-row > .bm-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  font-size: var(--fs-xs, 16px);
+  color: var(--text-dim, #9ab0cc);
+}
+
 /* BATCH A: the Daemon Slayer (live) row is the headline - its label reads in the
    #6cf overlay cyan; Meta / Ultimate keep the dim eyebrow above. */
 .bm-live > .bm-row-label {
