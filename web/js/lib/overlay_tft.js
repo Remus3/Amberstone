@@ -103,12 +103,14 @@ function _obj(v) {
   return v && typeof v === "object" && !Array.isArray(v) ? v : {};
 }
 
-// An integer in [lo, hi], else null. Only a real finite number counts - a
-// numeric string from a hand-edited file is not trusted (same law as the
-// dashboard strip, active_match.js _amIntIn).
+// An integer in [lo, hi], else null. Only a real whole number counts - a
+// numeric string from a hand-edited file is not trusted, and a fraction is
+// not rounded (S144-U-718: the producer's own reader, tft/tft_placement.py
+// _int, turns a non-integer float into None; rounding made a 0.4 HP lobby
+// row read "OUT"). Same law as the dashboard strip, active_match.js _amIntIn.
 export function intIn(v, lo, hi) {
-  if (typeof v !== "number" || !Number.isFinite(v)) return null;
-  const n = Math.round(v);
+  if (!Number.isInteger(v)) return null;
+  const n = v === 0 ? 0 : v;
   return n >= lo && n <= hi ? n : null;
 }
 

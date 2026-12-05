@@ -800,3 +800,60 @@ def test_stage_outside_the_game_structure_reads_no_stage(mock_server, pw_browser
             page.close()
             ctx.close()
         assert not errors, f"JS errors ({sr}): {errors[:3]}"
+
+
+# The overlay lobby chip texts for the same coach payload, computed in the
+# same page by the overlay's own module (web/js/lib/overlay_tft.js).
+_OVERLAY_LOBBY_JS = (
+    "(coach) => import('/js/lib/overlay_tft.js').then(m =>"
+    " m.tftOverlayModel({ mode_key: 'tft', liveclient: {}, coach })"
+    ".lobby.map(c => c.text))"
+)
+
+
+def test_fractional_lobby_hp_is_no_data_not_an_elimination(mock_server, pw_browser):
+    """S144-U-718: a lobby HP is a whole number or no data. The real row 77
+    lobby (tft_qa run 20261025-162857) with its last opponent's 4 HP swapped
+    for 0.4 used to ROUND to 0 and paint that row "out" on the dashboard (head
+    "7 of 8 alive") and "OUT" on the overlay chips - an elimination nobody
+    had. tft/tft_placement.py _int turns a non-integer float into None, so the
+    row is unknown HP: skipped on the dashboard lobby (as a null HP is), "-"
+    on the overlay. The 1.6 standing beside it is an unknown placement, never
+    "2nd"."""
+    data = copy.deepcopy(_load("tft_live_s134"))
+    healths = (70, 64, 60, 52, 36, 28, 25, 0.4)
+    players = [
+        {"standing": s, "health": h, "you": s == 5}
+        for s, h in zip(range(1, 9), healths)
+    ]
+    players[1]["standing"] = 1.6
+    data["coach"].update({"hp": 36, "standing": 5, "stage_round": "4-6",
+                          "tft_players": players})
+    ctx, page, errors = _open(mock_server, pw_browser, data)
+    try:
+        _wait_fallback(page, "tft")
+        page.wait_for_function(
+            "document.querySelectorAll('#am-map-body .am-tft-lob-row').length > 0",
+            timeout=_LIVE_TICK_MS,
+        )
+        rows = page.evaluate(
+            "() => Array.from(document.querySelectorAll('#am-map-body .am-tft-lob-row'))"
+            ".map(r => [r.querySelector('.am-tft-lob-place').textContent,"
+            " r.querySelector('.am-tft-lob-hp').textContent, r.getAttribute('aria-label')])"
+        )
+        assert [r[1] for r in rows] == ["70", "60", "52", "36", "28", "25", "64"], rows
+        assert not any(r[1] == "out" for r in rows), rows
+        assert [r[0] for r in rows] == ["1st", "3rd", "4th", "5th", "6th", "7th", "-"], rows
+        assert not any("2nd" in r[2] for r in rows), rows
+        head = page.evaluate(
+            "() => document.querySelector('#am-map-body .am-tft-lobby-wrap')"
+            ".firstElementChild.textContent"
+        )
+        assert head.startswith("LOBBY - 7 of 7 alive"), head
+        chips = page.evaluate(_OVERLAY_LOBBY_JS, data["coach"])
+        assert "OUT" not in chips, chips
+        assert chips[-1] == "-", chips
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors: {errors[:3]}"

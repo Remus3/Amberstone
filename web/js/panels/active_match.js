@@ -21,7 +21,7 @@ import {
 import { scorerUnit } from '../lib/scorer_units.js';
 import { installItemTooltip } from '../lib/overlay_tooltip.js';
 import { installItemRadial, radialFocusKey, radialRestoreIndex, restoreRadialFocus, syncRadialAnchor } from '../lib/overlay_item_radial.js';
-import { tftHpBand, stageOf as tftStageOf } from '../lib/overlay_tft.js';
+import { tftHpBand, stageOf as tftStageOf, intIn as tftIntIn } from '../lib/overlay_tft.js';
 import { mountTftCompBook, unmountTftCompBook } from './tft_comps.js';
 import { applyItemOverrides, filterSilenced, clearItemOverrides } from '../lib/item_overrides.js';
 import { renderThreatDonut } from './threat_donut.js';
@@ -1297,10 +1297,11 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
 // the existing render path owns them.
 const _AM_FEED_MODES = new Set(["sr", "classic", "aram", "arena", "brawl"]);
 
+// S144-U-718: one whole-number law for both screens - the overlay's intIn
+// (overlay_tft.js). A fraction is no data, never rounded: a 0.4 HP lobby row
+// read "out", a 1.6 standing "2nd", a 5.5 level "6".
 function _amIntIn(v, lo, hi) {
-  if (typeof v !== "number" || !Number.isFinite(v)) return null;
-  const n = Math.round(v);
-  return (n >= lo && n <= hi) ? n : null;
+  return tftIntIn(v, lo, hi);
 }
 
 // S144-U-717: the overlay's stage rule (overlay_tft.js stageOf), so both

@@ -499,3 +499,65 @@ test("S144-U-717 the dashboard strip and the overlay vitals read the same stage"
     assert.strictEqual(strip, vit, JSON.stringify(coach));
   }
 });
+
+// S144-U-718: a TFT vital, placement or lobby HP is a whole number or no
+// data. tft/tft_placement.py _int (the producer's own reader) turns a
+// non-integer float into None; both screens used to ROUND one instead, so a
+// 0.4 HP lobby row read "out" / "OUT" (a false elimination), 1.6 standing
+// read "2nd", 5.5 level "6" and 99.6 HP "100".
+const OPP = (health, standing) => ({ standing, health, you: false });
+
+test("S144-U-718 a fractional lobby HP or standing is no data, never rounded", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", {
+    tft_players: [OPP(0.4, 5), OPP(99.6, 1), OPP(-0.4, 7), OPP(55, 1.6), OPP(40, 3), OPP(0, 8)],
+  });
+  // unknown HP is skipped (never drawn as 0 / "out"); the fractional standing
+  // is an unknown placement (sorted last), not "2nd"
+  assert.deepStrictEqual(m.players, [
+    { place: 3, hp: 40, you: false },
+    { place: 8, hp: 0, you: false },
+    { place: null, hp: 55, you: false },
+  ]);
+  const chips = tftOverlayModel({
+    mode_key: "tft", liveclient: {},
+    coach: { tft_players: [OPP(0.4, 5), OPP(99.6, 1), OPP(-0.4, 7), OPP(40, 3), OPP(0, 8)] },
+  }).lobby.map((c) => c.text);
+  assert.deepStrictEqual(chips, ["40", "-", "-", "-", "OUT"]);
+});
+
+test("S144-U-718 a fractional own vital or placement reads no data on both screens", () => {
+  for (const [coach, key, cell] of [
+    [{ level: 5.5, gold: 30 }, "level", 1],
+    [{ level: 5, gold: 12.5 }, "gold", 3],
+    [{ level: 5, hp: 99.6, health: 99.6 }, "hp", 2],
+  ]) {
+    const strip = amLiveFallbackModel("tft", "InProgress", coach).rows[cell];
+    assert.strictEqual(strip[1], "-", JSON.stringify(coach));
+    const vit = tftOverlayModel({ mode_key: "tft", liveclient: {}, coach })
+      .vitals.find((v) => v.key === key).text;
+    assert.strictEqual(vit, "-", JSON.stringify(coach));
+  }
+  // a whole hp beside a fractional one: the fractional read falls through
+  const fb = amLiveFallbackModel("tft", "InProgress", { level: 5, hp: 99.6, health: 72 });
+  assert.strictEqual(fb.rows[2][1], "72");
+  assert.strictEqual(amLiveFallbackModel("tft", "InProgress", { level: 5, standing: 2.5 }).place, null);
+  const place = tftOverlayModel({ mode_key: "tft", liveclient: {}, coach: { standing: 2.5 } })
+    .vitals.find((v) => v.key === "place").text;
+  assert.strictEqual(place, "-");
+  for (const n of [1.6, 2.5, 7.4, 0.6]) assert.strictEqual(amOrdinal(n), "-", String(n));
+  assert.strictEqual(amOrdinal(2), "2nd");
+});
+
+test("S144-U-718 the dashboard lobby and the overlay chips read the same opponent HP", () => {
+  for (const h of [-1, -0.4, 0, 0.4, 0.5, 1, 1.5, 20, 20.5, 40, 73, 99.6, 100, "50", true, null]) {
+    const dash = amLiveFallbackModel("tft", "InProgress", { tft_players: [OPP(h, 2)] }).players;
+    const lob = tftOverlayModel({ mode_key: "tft", liveclient: {}, coach: { tft_players: [OPP(h, 2)] } }).lobby;
+    const chip = lob[0].text;
+    if (chip === "-") {
+      assert.deepStrictEqual(dash, [], JSON.stringify(h));
+    } else {
+      assert.strictEqual(dash.length, 1, JSON.stringify(h));
+      assert.strictEqual(dash[0].hp > 0 ? String(dash[0].hp) : "OUT", chip, JSON.stringify(h));
+    }
+  }
+});
