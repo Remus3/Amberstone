@@ -1311,6 +1311,20 @@ function _restoreMenuFocus(menu, snap) {
   }
 }
 
+// S144-U-738: ten panel rows each carry an "op" and an "sz" slider, so the
+// bare <label> text named twenty sliders "op" / "sz" alike and none said
+// which panel it sets. Each slider is named "<panel> opacity (op)" /
+// "<panel> size (sz)": the panel first (what tells them apart while
+// tabbing), the setting spelled out, the painted word kept for a voice user.
+// Both are percents, so the value reads "<n>%"; the input handler re-calls
+// this without a name to keep the value text on the live value.
+const MENU_HEAD_ID = "ovx-launcher-menu-head";
+
+function _nameMenuSlider(input, name) {
+  if (name) input.setAttribute("aria-label", name);
+  input.setAttribute("aria-valuetext", String(input.value) + "%");
+}
+
 // Build one per-panel control row: a show/hide toggle + an opacity slider + a
 // scale slider. Each control mutates only its own _layout field through the
 // shared read-side path (_applyPos) + persistence, so they compose cleanly.
@@ -1325,7 +1339,15 @@ function _menuPanelRow(menu, w) {
   toggle.className = "ovx-menu-row ovx-menu-toggle";
   toggle.setAttribute(CTL_ATTR, _ctlKey("toggle", w.id));
   toggle.dataset.on = p.hidden ? "0" : "1";
-  toggle.textContent = (p.hidden ? "[ ] " : "[x] ") + (w.label || w.id);
+  // S144-U-738: the button is named by its panel alone and says whether the
+  // panel is shown through aria-pressed; the painted "[x] " / "[ ] " box is
+  // the same state drawn, so the name leaves it out. One text node, not a
+  // box span: the row is a flex box, and a span would be its own flex item
+  // whose trailing space is trimmed ("[x]Macro Lead").
+  const label = w.label || w.id;
+  toggle.setAttribute("aria-pressed", p.hidden ? "false" : "true");
+  toggle.setAttribute("aria-label", label);
+  toggle.textContent = (p.hidden ? "[ ] " : "[x] ") + label;
   toggle.addEventListener("click", () => {
     _toggleHidden(w);
     _renderMenu(menu); // refresh every row's state
@@ -1345,7 +1367,11 @@ function _menuPanelRow(menu, w) {
   op.min = "30"; op.max = "100"; op.step = "5";
   op.value = String(Math.round((p.opacity == null ? 1 : p.opacity) * 100));
   op.setAttribute(CTL_ATTR, _ctlKey("op", w.id));
-  op.addEventListener("input", () => { _setOpacity(w, Number(op.value) / 100); });
+  _nameMenuSlider(op, label + " opacity (op)");
+  op.addEventListener("input", () => {
+    _setOpacity(w, Number(op.value) / 100);
+    _nameMenuSlider(op);
+  });
   _installRangeBusy(op);
   opWrap.appendChild(op);
   sliders.appendChild(opWrap);
@@ -1358,7 +1384,11 @@ function _menuPanelRow(menu, w) {
   sc.min = "50"; sc.max = "160"; sc.step = "10";
   sc.value = String(Math.round((p.scale == null ? 1 : p.scale) * 100));
   sc.setAttribute(CTL_ATTR, _ctlKey("sz", w.id));
-  sc.addEventListener("input", () => { _setScale(w, Number(sc.value) / 100); });
+  _nameMenuSlider(sc, label + " size (sz)");
+  sc.addEventListener("input", () => {
+    _setScale(w, Number(sc.value) / 100);
+    _nameMenuSlider(sc);
+  });
   _installRangeBusy(sc);
   scWrap.appendChild(sc);
   sliders.appendChild(scWrap);
@@ -1382,6 +1412,7 @@ function _renderMenu(menu) {
   menu.innerHTML = "";
   const head = document.createElement("div");
   head.className = "ovx-menu-head";
+  head.id = MENU_HEAD_ID; // names the menu group (S144-U-738)
   // S134 N9: the menu lists the panels of the game on screen - the TFT set in a
   // TFT match, the League set otherwise (QA match 3: a TFT menu offered only
   // SR / ARAM panels).
@@ -1470,6 +1501,10 @@ function _ensureLauncher() {
     const menu = document.createElement("div");
     menu.className = "ovx-launcher-menu";
     menu.id = "ovx-launcher-menu";
+    // S144-U-738: one named group, its name the head _renderMenu paints
+    // ("PANELS" / "TFT PANELS"); the head keeps MENU_HEAD_ID across repaints.
+    menu.setAttribute("role", "group");
+    menu.setAttribute("aria-labelledby", MENU_HEAD_ID);
     el.appendChild(menu);
     _menuEl = menu;
 
