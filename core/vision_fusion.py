@@ -52,11 +52,24 @@ integers, so the layer treats every input as untrusted:
     __bool__ read fresh.
   - "_notes" is reserved for provenance and is never fused as a field, and a
     field whose key cannot be labelled is dropped alone (note field_error).
+
+Second pass (s144 true-audit cycle 639):
+  - a HUD count (a PLAUSIBLE_RANGES field) is a whole number, so a
+    fractional CV read of one (level 12.5) is implausible: an escalated
+    Sonnet value reaches this layer without core.vision_routing's int-only
+    validators. A whole float (8703.0) is still read.
+  - live_stale that is not None / bool / str is read as a number (bytes and
+    anything float() cannot read are fresh), so Decimal("NaN"), b"false",
+    [0] or object() no longer read stale.
+  - a text confidence must be a plain ASCII decimal ("0.9", " .5 ",
+    "1e999"); "0_5" (float() reads 5.0), "inf", non-ASCII digits and bytes
+    are unreadable and take CV_DEFAULT_CONF.
 """
 from __future__ import annotations
 
 import itertools
 import math
+import re
 from collections.abc import Mapping
 
 #: Live Client :2999 is exact ground truth for a field it reports.
@@ -87,9 +100,10 @@ CV_OVERRIDE_STALE_THRESHOLD = 0.6
 #: deliberately absent - currentGold drops on every purchase.
 MONOTONIC_NONDECREASING_FIELDS = frozenset({"level", "cs"})
 
-#: Hard plausible ranges for numeric HUD fields, mirroring the bounds in
-#: core.vision_routing.DEFAULT_VALIDATORS. A field absent here is not
-#: range-checked (the gate defaults open).
+#: Hard plausible ranges for numeric HUD counts; gold and level mirror the
+#: bounds in core.vision_routing.DEFAULT_VALIDATORS (cs has no validator
+#: there). A value here must also be a whole number. A field absent here is
+#: not range-checked (the gate defaults open).
 PLAUSIBLE_RANGES = {
     "gold": (0, 99999),
     "level": (1, 18),
@@ -113,6 +127,12 @@ MAX_GAP_FIELDS = 256
 
 #: String spellings of a true live_stale flag (compared stripped, lower-case).
 _TRUE_STRINGS = frozenset({"1", "true", "yes", "on"})
+
+#: The only text a measured confidence may be: an ASCII decimal, optionally
+#: signed, with an optional exponent and surrounding ASCII whitespace.
+_DECIMAL_TEXT = re.compile(
+    r"\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*", re.ASCII,
+)
 
 
 def _numeric(v):
@@ -155,13 +175,17 @@ def _flag(value) -> bool:
         return bool(value)
     if isinstance(value, str):
         return str.__str__(value).strip().lower() in _TRUE_STRINGS
-    num = _numeric(value)
-    if num is not None:
-        return not math.isnan(num) and num != 0.0
-    try:
-        return bool(value)
-    except Exception:  # noqa: BLE001 - an unreadable flag reads fresh
+    if isinstance(value, (bytes, bytearray)):
         return False
+    num = _numeric(value)
+    if num is None:
+        try:
+            num = float(value)
+        except OverflowError:
+            num = math.inf
+        except Exception:  # noqa: BLE001 - an unreadable flag reads fresh
+            return False
+    return not math.isnan(num) and num != 0.0
 
 
 def _snapshot(mapping, name, notes):
@@ -209,7 +233,8 @@ def is_plausible_cv(field, cv_value, lc_value=None) -> bool:
 
       0. finite     - a numeric CV read that is NaN, infinite or beyond float
          range is never a HUD value (json.loads yields all three).
-      1. hard range - the value is outside PLAUSIBLE_RANGES[field].
+      1. hard range - the value is outside PLAUSIBLE_RANGES[field], or is
+         not a whole number (a HUD count never is).
       2. monotonic  - field is monotonic non-decreasing and the CV read sits
          strictly below the Live Client anchor.
       3. divergence - CV and LC differ by CV_ORDER_OF_MAGNITUDE_FACTOR or
@@ -226,7 +251,8 @@ def is_plausible_cv(field, cv_value, lc_value=None) -> bool:
         if cv is not None and not math.isfinite(cv):
             return False
         lo_hi = PLAUSIBLE_RANGES.get(key)
-        if cv is not None and lo_hi is not None and not lo_hi[0] <= cv <= lo_hi[1]:
+        if (cv is not None and lo_hi is not None
+                and not (lo_hi[0] <= cv <= lo_hi[1] and cv.is_integer())):
             return False
 
         lc = _numeric(lc_value)
@@ -252,8 +278,9 @@ def _cv_conf(field, cv_confidence):
 
     Uses the caller-supplied measured score when present; otherwise the
     heuristic CV_DEFAULT_CONF. Fail-soft: a non-Mapping map, a bool, NaN or
-    unreadable score degrades to the default rather than raising, and an
-    overflowing score clamps, so the result is always finite.
+    unreadable score (text that is not a plain ASCII decimal, or bytes)
+    degrades to the default rather than raising, and an overflowing score
+    clamps, so the result is always finite.
     """
     if not isinstance(cv_confidence, Mapping):
         return CV_DEFAULT_CONF
@@ -264,8 +291,11 @@ def _cv_conf(field, cv_confidence):
         if isinstance(raw, bool):
             return CV_DEFAULT_CONF
         v = _numeric(raw)
-        if v is None:
-            v = float(str.__str__(raw) if isinstance(raw, str) else raw)
+        if v is None and isinstance(raw, str):
+            text = str.__str__(raw)
+            v = float(text) if _DECIMAL_TEXT.fullmatch(text) else math.nan
+        elif v is None:
+            v = math.nan if isinstance(raw, (bytes, bytearray)) else float(raw)
     except Exception:  # noqa: BLE001 - an unreadable score is the default
         return CV_DEFAULT_CONF
     if math.isnan(v):
