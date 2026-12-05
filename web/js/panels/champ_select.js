@@ -4660,6 +4660,25 @@ function _csvPbName(cid, served) {
   return _csChampLabel(cid) || champDisplayName(served) || "";
 }
 
+// S144-U-714: the title of a PICK / BAN cell. A filled cell reads
+// "<name> - <why>", or its name alone when the route sent no reason string
+// (it used to read "<name> - undefined"). An EMPTY slot (champId 0, the "-"
+// pad) says in words why it is empty: its title used to be built as if it
+// held a champion, so hovering it showed "- - [no data]" or a bare "-".
+// The words are true before the payload lands, after a route failure and
+// for a short list alike.
+const _CSV_PB_EMPTY_TITLE = {
+  pick:     "No pick recommendation for this slot",
+  last:     "No last-in-queue pick for this slot",
+  ban:      "No ban recommendation for this slot",
+  struggle: "No struggle ban for this slot",
+};
+
+function _csvPbCellTitle(cid, name, why, emptyKey) {
+  if (!(cid > 0)) return _CSV_PB_EMPTY_TITLE[emptyKey] || "";
+  return (typeof why === "string" && why) ? `${name} - ${why}` : name;
+}
+
 // S144-U-320: a clickable PICK / BAN cell is a keyboard control (role=button,
 // tabindex=0, Enter / Space through _csvChooserKeyActivates), and
 // _csvRenderPickBan rebuilds both rows through innerHTML on every champ
@@ -4884,9 +4903,12 @@ function _csvRenderPickBan(cs, myCid) {
     // Honest source tag: the pick's own provenance, never the positional
     // sourceKey (which only names the slot / tint - see roleMatchPicks).
     const tag = p.provenance || p.sourceKey;
+    // S144-U-714: a pick the route sent without a reason string names its
+    // source alone, never "<name>: undefined (...)".
+    const why = (typeof p.reason === "string" && p.reason) ? `${p.reason} ` : "";
     explanationLines.push({
       cls: `csv-pb168-expl-pick is-${p.sourceKey}`,
-      text: `${p.champName}: ${p.reason} (${tag})`,
+      text: `${p.champName}: ${why}(${tag})`,
     });
   });
 
@@ -4934,8 +4956,10 @@ function _csvRenderPickBan(cs, myCid) {
     const tag = p.sourceKey === "last" ? "LAST"
               : (p.sourceKey === "performance" ? "TOP"
                  : (p.sourceKey === "mastery" ? "#2" : "#3"));
+    const pickTitle = _csvPbCellTitle(p.champId, p.champName, p.reason,
+                                      p.sourceKey === "last" ? "last" : "pick");
     return `
-      <div class="${cls}"${dataAttr} title="${escHtml(`${p.champName} - ${p.reason}`)}">
+      <div class="${cls}"${dataAttr} title="${escHtml(pickTitle)}">
         <span class="csv-pb168-tag">${tag}</span>
         <div class="csv-pb168-icon">${champImg(p.champId)}</div>
         <div class="csv-pb168-name">${escHtml(p.champName)}</div>
@@ -4963,7 +4987,8 @@ function _csvRenderPickBan(cs, myCid) {
     const reason = _csvBanReasonLabel(b);
     const reasonHtml = reason
       ? `<div class="csv-pb168-reason">${_csvBanReasonHtml(reason)}</div>` : "";
-    const cellTitle = reason ? `${b.name} - ${reason}` : b.name;
+    const cellTitle = _csvPbCellTitle(b.champId, b.name, reason,
+                                      b.sourceKey === "struggle" ? "struggle" : "ban");
     return `
       <div class="${cls}"${dataAttr} title="${escHtml(cellTitle)}">
         ${struggleLabel}

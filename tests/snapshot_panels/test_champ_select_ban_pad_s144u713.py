@@ -140,7 +140,9 @@ def _assert_empty(cell):
     assert not cell["clickable"], cell
     assert cell["role"] is None and cell["tab"] == -1, cell
     assert cell["label"] is None, cell
-    assert cell["title"] == "-", cell
+    # S144-U-714: an empty slot's title says why it is empty, in words.
+    assert cell["title"] in ("No ban recommendation for this slot",
+                             "No struggle ban for this slot"), cell
 
 
 @pytest.mark.parametrize("role", ["bottom", "top"])
