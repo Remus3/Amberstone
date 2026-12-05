@@ -2555,10 +2555,15 @@ function _csvGetCachedCapabilityGap(myChamp, enemyNames, mode) {
 
 // Axis -> operator-facing label. The backend axis keys are itemization-
 // direct; the labels name the COUNTER the operator should buy/play toward.
+// S144-U-753: the same map as active_match.js _AM_CAPGAP_AXIS_LABEL. The two
+// item-634 axes were missing here, so the same /api/ds-preview answer painted
+// "ZONE CONTROL" in champ select and "ANTI-ZONE" on Active Match.
 const _CSV_CAPGAP_AXIS_LABEL = {
-  anti_tank: "Anti-tank",
-  sustain:   "Anti-heal",
-  poke:      "Anti-poke",
+  anti_tank:        "Anti-tank",
+  sustain:          "Anti-heal",
+  poke:             "Anti-poke",
+  zone_control:     "Anti-zone",
+  objective_damage: "Anti-siege",
 };
 
 function _csvRenderCapabilityGapBlock(block, payload) {
@@ -2568,9 +2573,14 @@ function _csvRenderCapabilityGapBlock(block, payload) {
     || (axis ? axis.replace(/_/g, " ") : "Gap");
   const verdict = String(payload.verdict || "");
   block.dataset.capgapAxis = axis || "none";
+  // S144-U-753: one group named by its axis, as on Active Match
+  // (renderCapabilityGapChip); the painted head is not read a second time.
+  block.setAttribute("role", "group");
+  block.setAttribute("aria-label",
+    axis ? `Capability gap: ${axisLabel}` : "Capability gap");
   block.hidden = false;
   block.innerHTML = `
-    <div class="capability-gap-head">
+    <div class="capability-gap-head" aria-hidden="true">
       <span class="capability-gap-badge">GAP</span>
       <span class="capability-gap-axis">${escHtml(axisLabel)}</span>
     </div>

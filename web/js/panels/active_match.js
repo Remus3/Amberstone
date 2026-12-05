@@ -2496,6 +2496,15 @@ function _amFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
     .catch(() => settle(null));
 }
 
+// S144-U-753: the chip's accessible name: "Capability gap: <axis label>", or
+// the bare "Capability gap" when the answer names no axis. champ_select.js
+// _csvRenderCapabilityGapBlock builds the same name (pinned by
+// tests/snapshot_panels/test_capgap_chip_spoken_s144u753.py).
+export function capabilityGapName(axisLabel) {
+  const a = String(axisLabel || "").trim();
+  return a ? `Capability gap: ${a}` : "Capability gap";
+}
+
 // Pure render helper (exported for the node test). Sets the block's hidden /
 // dataset / innerHTML from a capability_gap payload, mirroring the exact
 // markup the champ-select chip emits. A falsy payload (no gap / flag off)
@@ -2508,9 +2517,15 @@ export function renderCapabilityGapChip(block, payload) {
     || (axis ? axis.replace(/_/g, " ") : "Gap");
   const verdict = String(payload.verdict || "");
   block.dataset.capgapAxis = axis || "none";
+  // S144-U-753: the chip is one group named by its axis ("Capability gap:
+  // Anti-zone", the label's DOM words, never the CSS upper case); the painted
+  // head says the same and is not read a second time, so the verdict is the
+  // group's only text.
+  block.setAttribute("role", "group");
+  block.setAttribute("aria-label", capabilityGapName(axis ? axisLabel : ""));
   block.hidden = false;
   block.innerHTML = `
-    <div class="capability-gap-head">
+    <div class="capability-gap-head" aria-hidden="true">
       <span class="capability-gap-badge">GAP</span>
       <span class="capability-gap-axis">${escHtml(axisLabel)}</span>
     </div>
