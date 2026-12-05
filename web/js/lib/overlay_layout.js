@@ -24,6 +24,7 @@
 // wipe + hand-editable); absent the bridge it degrades to localStorage-only,
 // which already survives a reload since the overlay shares the dashboard origin.
 
+import { registerEscapeLayer } from "./escape_layers.js";
 import { widgetAllowedInPhase } from "./overlay_phase.js";
 import {
   HOTKEY_DEFAULTS,
@@ -1162,6 +1163,52 @@ function _dropMenuFocus(menu) {
   }
 }
 
+function _menuOpen() {
+  return !!_menuEl && _menuEl.classList.contains("ovx-menu-open");
+}
+
+// The menu's one way out, shared by its Done row and Escape (S144-U-737):
+// close it, drop focus that sat on one of its controls (a display:none
+// control can take no key, so it is dropped, not moved), and go back to play.
+// Back to PASSIVE / click-through: this sent "set-active" until S134, which
+// the shell runs as the Ctrl+Shift+A flip TO interactive, so "back to play"
+// left a full-screen overlay eating game clicks (and holding focus) for the
+// 20 s auto-revert. An rc-shell without "set-passive" drops the unknown
+// action (normOverlayAction allow-list), which is still the safe side.
+function _closeMenuToPlay() {
+  try {
+    const a = document.activeElement;
+    if (_menuEl && a && _menuEl.contains(a) && typeof a.blur === "function") a.blur();
+  } catch (_e) {
+    // headless / locked-down document: closing still goes ahead.
+  }
+  _setMenu(false);
+  _shellAction({ action: "set-passive" });
+}
+
+// S144-U-737: one Escape closes the open menu through the page's one
+// dispatcher (escape_layers.js), as it closes the build-order ring and the
+// item card: the press is consumed, so the page's own Escape chain (main.js:
+// modal, reply toast, zen) stands down on it, and a shut menu lets it pass.
+// Registered once; el() and isOpen() read _menuEl live, so a launcher that a
+// re-render re-created is still the one Escape closes.
+let _menuEscapeBound = false;
+
+function _bindMenuEscape() {
+  if (_menuEscapeBound) return;
+  _menuEscapeBound = true;
+  try {
+    registerEscapeLayer({
+      name: "overlay-launcher-menu",
+      el: () => _menuEl,
+      isOpen: _menuOpen,
+      close: _closeMenuToPlay,
+    });
+  } catch (_e) {
+    // a host with no document listeners: the Done row still closes the menu.
+  }
+}
+
 // --- Menu focus preservation across the _renderMenu rebuild -------------------
 // _renderMenu is a REPAINTING HOST: it does `menu.innerHTML = ""` and rebuilds
 // every row, so the very control the operator just activated is destroyed under
@@ -1360,15 +1407,7 @@ function _renderMenu(menu) {
   done.className = "ovx-menu-row ovx-menu-done";
   done.setAttribute(CTL_ATTR, _ctlKey("done"));
   done.textContent = "Done (back to play)";
-  done.addEventListener("click", () => {
-    _setMenu(false);
-    // Back to PASSIVE / click-through. This sent "set-active" until S134, which
-    // the shell runs as the Ctrl+Shift+A flip TO interactive: "back to play"
-    // left a full-screen overlay eating game clicks (and holding focus) for the
-    // 20 s auto-revert. An rc-shell without "set-passive" drops the unknown
-    // action (normOverlayAction allow-list), which is still the safe side.
-    _shellAction({ action: "set-passive" });
-  });
+  done.addEventListener("click", _closeMenuToPlay);
   menu.appendChild(done);
 
   // RC-HOTKEY-HINTS: the overlay keys worth pressing, live, in the one surface
@@ -1438,6 +1477,7 @@ function _ensureLauncher() {
     _applyPos(el, _posFor(LAUNCHER));
     _makeHotkeyHint(el, LAUNCHER);
     _installLauncher(el, LAUNCHER, () => _setMenu(!menu.classList.contains("ovx-menu-open")));
+    _bindMenuEscape();
     return el;
   } catch (_e) {
     return null; // additive widget; never break the field over it.
