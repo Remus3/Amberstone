@@ -30,6 +30,13 @@ dropped socket and is not retried. A write never rides a socket idle longer
 than _WRITE_MAX_IDLE_S. At most _MAX_CONNS idle connections stay open (LRU),
 so a rotated LCU port no longer leaves its socket open for the process
 lifetime. close_all() waits for an in-flight request on each key.
+
+s144 true-audit second pass (tests/test_lcu_pool_true_audit_s144t621.py):
+a caller can no longer frame a request itself - Transfer-Encoding, Upgrade, a
+Content-Length other than the body length, or a header name repeated in
+another case is refused (S144-T-2556), because on a kept-alive socket a
+framing mismatch handed one request's response to the NEXT caller.
+is_idempotent() reads ASCII verbs only (S144-T-2557).
 """
 from __future__ import annotations
 
@@ -81,6 +88,19 @@ _BODY_MAX = 8 * 1024 * 1024
 _PORT_MIN, _PORT_MAX = 1, 65535
 #: RFC 9110 s5.6.2 tchar - the alphabet of a method and a header field name.
 _TCHAR = frozenset(string.ascii_letters + string.digits + "!#$%&'*+-.^_`|~")
+#: The ASCII whitespace is_idempotent() trims (str.strip() would also eat
+#: U+001C..U+001F and every Unicode space - S144-T-2557).
+_ASCII_WS = " \t\r\n\x0b\x0c"
+
+#: S144-T-2556: headers that would let a caller frame the message itself.
+#: http.client skips its own framing when the caller names Content-Length or
+#: Transfer-Encoding, and the pool reuses the socket, so a mismatch desyncs it:
+#: the peer reads the body tail as a NEXT request and its response goes to the
+#: NEXT caller (measured on a loopback server: a GET received the answer to a
+#: request smuggled in a PUT body). Upgrade switches the socket to another
+#: protocol. http.client frames every request from the body, so no caller
+#: needs either; a Content-Length equal to the body length stays allowed.
+_SELF_FRAMING = frozenset({"transfer-encoding", "upgrade"})
 
 #: H5: a write rides a kept-alive socket only if that socket completed an
 #: exchange within this many seconds. A write is never retried (RM-345), so on
@@ -122,9 +142,11 @@ def is_idempotent(method: object) -> bool:
     on IDEMPOTENT_METHODS for how a caller suppresses its own fallback re-send
     via distinguish_sent / SENT_UNCONFIRMED (RM-366).
     """
-    if not isinstance(method, str):
+    # S144-T-2557: str.upper() maps dotless i onto I and long s onto S, so a
+    # non-ASCII verb is never a known one.
+    if not isinstance(method, str) or not method.isascii():
         return False
-    return method.strip().upper() in IDEMPOTENT_METHODS
+    return method.strip(_ASCII_WS).upper() in IDEMPOTENT_METHODS
 
 
 def pool_enabled() -> bool:
@@ -181,6 +203,22 @@ def _valid_header_value(value: str) -> bool:
             and all(c == "\t" or " " <= c <= "~" for c in value))
 
 
+def _frames_itself(headers: Mapping, body: object) -> bool:
+    # S144-T-2556: True when the (already shape-checked, so ASCII-named) header
+    # map names Transfer-Encoding or Upgrade, repeats a name in another case,
+    # or carries a Content-Length other than the body's length.
+    size = str(len(body)) if isinstance(body, (bytes, bytearray)) else "0"
+    seen: set[str] = set()
+    for name, value in headers.items():
+        lower = name.lower()
+        if lower in seen or lower in _SELF_FRAMING:
+            return True
+        if lower == "content-length" and value.strip(" \t") != size:
+            return True
+        seen.add(lower)
+    return False
+
+
 def _invalid_field(host, port, method, path, headers, body) -> Optional[str]:
     """Name of the first request field with a junk shape, or None (H1).
 
@@ -204,6 +242,8 @@ def _invalid_field(host, port, method, path, headers, body) -> Optional[str]:
                 return "headers"
             if not (isinstance(value, str) and _valid_header_value(value)):
                 return "headers"
+        if _frames_itself(headers, body):
+            return "headers"
     if body is not None and not (isinstance(body, (bytes, bytearray)) and len(body) <= _BODY_MAX):
         return "body"
     return None
