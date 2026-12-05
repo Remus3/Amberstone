@@ -37,9 +37,10 @@ Sub-commands (all READ-ONLY: no network, no write, no tick):
       district), bubbles, mia, dmz, and the served macro rows (always 0 live).
   fog FILE [FILE ...]
       Saved ``data/vision_state.json`` copies; only SR ``game_mode`` copies
-      count (``SR_GAME_MODES``). FEED_LIVE when any ALIVE enemy row carries a
-      numeric ``missing_for_s``; FEED_DEAD when SR enemy rows exist and none
-      does; NO_ENEMIES (SR copies, no enemy rows); NOT_SR (no SR copy).
+      count (``SR_GAME_MODES``). FEED_LIVE when any ALIVE enemy row (``is_dead``
+      exactly False, as the tracker writes it) carries a ``missing_for_s`` in
+      0..MAX_CLOCK_S; FEED_DEAD when SR enemy rows exist and none does;
+      NO_ENEMIES (SR copies, no enemy rows); NOT_SR (no SR copy).
       Reports the most alive enemies MIA for at least ``MIN_MIA_S`` at once
       (the macro tree needs 2).
   shadow FILE --since ISO [--until ISO]
@@ -47,20 +48,29 @@ Sub-commands (all READ-ONLY: no network, no write, no tick):
       OBJECTIVE_TAG``) in the shadow log inside [--since, --until],
       SR-equivalent modes only; other macro rows (the gank warning) are
       counted apart and never pass. MACRO_SEEN / NO_MACRO (SR records, no
-      objective row) / NO_RESULT (no SR record in the window).
+      objective row) / NO_RESULT (no SR record in the window). Both bounds
+      need a UTC offset and --until may not precede --since.
 
 Nothing printed carries a summoner name or Riot ID (``vision_state.json``
-rows hold ``summoner_name``; it is never read here). Champion names only.
+rows hold ``summoner_name``; it is never read here). A row value is printed
+only as a short ASCII token without "#" (a champion name, a game mode, a
+macro line cut to 120 characters), else as its JSON type tag, so a junk value
+is never echoed; the text report is ASCII. A JSON copy may carry a UTF-8 BOM
+(a PowerShell 5.1 save); a shadow-log record ends at a line feed only.
 
 Exit 0 = B_OK / FEED_LIVE / MACRO_SEEN; 3 = any other verdict; 2 = an input
-file missing or unreadable.
+file missing or unreadable (a deeply nested JSON copy included); 4 = REFUSED,
+a usage error (a bad or naive --since / --until, --until before --since, a
+missing argument). --help exits 0.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import re
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -87,6 +97,30 @@ SR_GAME_MODES = frozenset({"CLASSIC", "RANKED", "PRACTICETOOL", "JADE"})
 # baron inside the window). The gank warning is a different rule.
 OBJECTIVE_TAG = "macro_objective_danger"
 
+EXIT_PASS, EXIT_UNREADABLE, EXIT_NOT_PASS, EXIT_REFUSED = 0, 2, 3, 4
+
+# The parser's description (not __doc__, which python -OO strips to None).
+_DESCRIPTION = "read-only grader for G2-42 (ZOI finalization eyeball)"
+
+# A game clock (missing_for_s, game_time_s) outside 0..MAX_CLOCK_S is junk, not
+# a reading: the tracker writes max(0.0, ...) and no game runs 11 days.
+MAX_CLOCK_S = 10 ** 6
+
+# A row value the report may print: a short ASCII token. Champion names fit
+# ("Kai'Sa", "Dr. Mundo", "Nunu & Willump"); "#" (a Riot ID's tag mark), "<",
+# ">", control characters and non-ASCII text do not.
+_TOKEN_RE = re.compile(r"[A-Za-z0-9 _.'&:+-]{1,64}")
+# A macro line: printable ASCII without "#", "<" or ">", cut to _LINE_MAX.
+_LINE_RE = re.compile(r"[ !\"$-;=?-~]+")
+_LINE_MAX = 120
+_JSON_TYPE = {str: "str", list: "list", dict: "dict", int: "int", float: "float",
+              bool: "bool"}
+_PAIR = 2
+
+
+class RefusedError(ValueError):
+    """A grading window or argument this tool refuses (exit 4)."""
+
 
 def sr_district_ids() -> frozenset:
     grid = load_grid("sr")
@@ -96,8 +130,74 @@ def sr_district_ids() -> frozenset:
 def _finite(v: Any) -> Optional[float]:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
-    f = float(v)
+    try:
+        f = float(v)
+    except OverflowError:  # an int past float range is no reading
+        return None
     return f if math.isfinite(f) else None
+
+
+def _clock(v: object) -> float | None:
+    # A game clock in 0..MAX_CLOCK_S seconds, else None.
+    f = _finite(v)
+    return f if f is not None and 0 <= f <= MAX_CLOCK_S else None
+
+
+def _is_key(v: object, keys: frozenset) -> bool:
+    # Membership that never hashes a junk value (a list / dict raised TypeError).
+    return isinstance(v, str) and v in keys
+
+
+def _type_tag(v: object) -> str:
+    return f"<{_JSON_TYPE.get(type(v), 'value')}>"
+
+
+def _token(v: object) -> str:
+    # A champion name as printed: the token itself, "?" when absent, else a tag.
+    if v is None or (type(v) is str and not v):
+        return "?"
+    return v if type(v) is str and _TOKEN_RE.fullmatch(v) else _type_tag(v)
+
+
+def _mode_label(v: object) -> str:
+    # A vision_state game_mode upper-cased like core/sr_aram_worker.py; "" when
+    # absent, a type tag when it is not a short ASCII token.
+    if v is None or (type(v) is str and not v):
+        return ""
+    if type(v) is not str:
+        return _type_tag(v)
+    up = v.upper()
+    return up if _TOKEN_RE.fullmatch(up) else "<str>"
+
+
+def _line(v: object) -> str:
+    if v is None or (type(v) is str and not v):
+        return ""
+    if type(v) is not str:
+        return _type_tag(v)
+    cut = v[:_LINE_MAX]
+    return cut if _LINE_RE.fullmatch(cut) else "<str>"
+
+
+def _point(pt: object) -> bool:
+    # One DMZ path point: an [x, y] pair of finite numbers (core/zoi_field.py).
+    return (isinstance(pt, (list, tuple)) and len(pt) == _PAIR
+            and all(_finite(c) is not None for c in pt))
+
+
+def _aware(dt: object) -> bool:
+    return isinstance(dt, datetime) and dt.utcoffset() is not None
+
+
+def _window(since: object, until: object) -> None:
+    # Refuse a bound without a UTC offset (a local time read as UTC would let
+    # an earlier game's rows in) and an --until before --since.
+    if not _aware(since) or (until is not None and not _aware(until)):
+        msg = "--since / --until need a datetime with a UTC offset"
+        raise RefusedError(msg)
+    if until is not None and until < since:
+        msg = "--until is before --since"
+        raise RefusedError(msg)
 
 
 def _ids(rows: Any) -> set:
@@ -119,7 +219,7 @@ def grade_states(states: list) -> dict:
         if not isinstance(st, dict):
             continue
         lc = st.get("liveclient")
-        if st.get("mode_key") not in SR_MODE_KEYS or not isinstance(lc, dict) or not lc:
+        if not _is_key(st.get("mode_key"), SR_MODE_KEYS) or not isinstance(lc, dict) or not lc:
             continue
         out["in_game_sr"] += 1
         # dashboard/_state_builder.py gates compute_zoi on mode_key in
@@ -143,14 +243,16 @@ def grade_states(states: list) -> dict:
             seen_mia_key = True
             mia = zoi.get("mia")
             rings = mia.get("rings") if isinstance(mia, dict) else None
-            if isinstance(rings, list) and rings:
+            # Only a dict ring (core/mia_reachability.py) is a ring.
+            rings = [r for r in rings if isinstance(r, dict)] if isinstance(rings, list) else []
+            if rings:
                 seen_rings = True
                 out["mia_rings_max"] = max(out["mia_rings_max"], len(rings))
         if "dmz" in zoi:
             seen_dmz_key = True
             dmz = zoi.get("dmz")
             path = dmz.get("path") if isinstance(dmz, dict) else None
-            if isinstance(path, list) and len(path) >= 2:
+            if isinstance(path, list) and len(path) >= 2 and all(_point(p) for p in path):
                 dmz_ok = True
     if not out["in_game_sr"]:
         return out
@@ -177,7 +279,7 @@ def grade_fog(docs: list) -> dict:
     for doc in docs:
         if not isinstance(doc, dict):
             continue
-        mode = str(doc.get("game_mode") or "").upper()
+        mode = _mode_label(doc.get("game_mode"))
         if mode not in SR_GAME_MODES:
             if mode not in out["skipped_modes"]:
                 out["skipped_modes"].append(mode)
@@ -191,14 +293,16 @@ def grade_fog(docs: list) -> dict:
             if not isinstance(row, dict):
                 continue
             out["enemy_rows"] += 1
-            m = _finite(row.get("missing_for_s"))
-            # A dead enemy is not MIA: only an alive one proves the fog clock.
-            if m is None or row.get("is_dead"):
+            m = _clock(row.get("missing_for_s"))
+            # A dead enemy is not MIA: only an alive one proves the fog clock,
+            # and the tracker writes is_dead as a bool, so anything but False
+            # (absent, "false", None) is not known to be alive.
+            if m is None or row.get("is_dead") is not False:
                 continue
             out["numeric_missing"] += 1
             if m >= MIN_MIA_S:
                 at_once += 1
-                name = str(row.get("champion") or "?")
+                name = _token(row.get("champion"))
                 if name not in mia_names:
                     mia_names.append(name)
         out["mia_ge_min_max"] = max(out["mia_ge_min_max"], at_once)
@@ -213,10 +317,11 @@ def grade_fog(docs: list) -> dict:
 
 
 def grade_shadow(records: list, since, until=None) -> dict:
+    _window(since, until)
     out: dict = {"verdict": "NO_RESULT", "sr_records": 0, "macro_rows": 0,
                  "other_macro_rows": 0, "tag": OBJECTIVE_TAG, "first_macro": None}
     for rec in records:
-        if not isinstance(rec, dict) or rec.get("mode") not in SR_MODE_KEYS:
+        if not isinstance(rec, dict) or not _is_key(rec.get("mode"), SR_MODE_KEYS):
             continue
         rt = _record_time(rec.get("ts"))
         if rt is None or rt < since or (until is not None and rt > until):
@@ -233,9 +338,9 @@ def grade_shadow(records: list, since, until=None) -> dict:
                 continue
             out["macro_rows"] += 1
             if out["first_macro"] is None:
-                out["first_macro"] = {"game_time_s": _finite(rec.get("game_time_s")),
+                out["first_macro"] = {"game_time_s": _clock(rec.get("game_time_s")),
                                       "tag": OBJECTIVE_TAG,
-                                      "line": str(c.get("line") or "")[:120]}
+                                      "line": _line(c.get("line"))}
     if out["macro_rows"]:
         out["verdict"] = "MACRO_SEEN"
     elif out["sr_records"]:
@@ -245,21 +350,24 @@ def grade_shadow(records: list, since, until=None) -> dict:
 
 def _read_jsonl(path: Path) -> list:
     rows: list = []
-    with path.open("r", encoding="utf-8", errors="replace") as fh:
+    # utf-8-sig drops a BOM (a PowerShell 5.1 copy); newline="\n" ends a record
+    # at a line feed only (a raw CR is JSON whitespace, and a CRLF line still
+    # parses); a line nested past the recursion limit is one unparseable line.
+    with path.open("r", encoding="utf-8-sig", errors="replace", newline="\n") as fh:
         for line in fh:
             try:
                 rows.append(json.loads(line))
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
     return rows
 
 
 def _load(paths: list) -> list:
-    return [json.loads(Path(p).read_text(encoding="utf-8")) for p in paths]
+    return [json.loads(Path(p).read_text(encoding="utf-8-sig")) for p in paths]
 
 
-def main(argv: list | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+def _parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=_DESCRIPTION)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p_st = sub.add_parser("state")
     p_st.add_argument("files", nargs="+", type=Path)
@@ -267,11 +375,19 @@ def main(argv: list | None = None) -> int:
     p_fog.add_argument("files", nargs="+", type=Path)
     p_sh = sub.add_parser("shadow")
     p_sh.add_argument("file", type=Path)
-    p_sh.add_argument("--since", required=True)
-    p_sh.add_argument("--until", default=None)
+    p_sh.add_argument("--since", required=True, type=parse_since)
+    p_sh.add_argument("--until", default=None, type=parse_since)
     for p in (p_st, p_fog, p_sh):
         p.add_argument("--json", action="store_true")
-    args = ap.parse_args(argv)
+    return ap
+
+
+def main(argv: list | None = None) -> int:
+    try:
+        args = _parser().parse_args(argv)
+    except SystemExit as exc:  # --help exits 0; a usage error is REFUSED
+        return EXIT_PASS if exc.code in {0, None} else EXIT_REFUSED
+    err = None
     try:
         if args.cmd == "state":
             res = grade_states(_load(args.files))
@@ -280,18 +396,23 @@ def main(argv: list | None = None) -> int:
             res = grade_fog(_load(args.files))
             good = res["verdict"] == "FEED_LIVE"
         else:
-            until = parse_since(args.until) if args.until else None
-            res = grade_shadow(_read_jsonl(args.file), parse_since(args.since), until)
+            _window(args.since, args.until)
+            res = grade_shadow(_read_jsonl(args.file), args.since, args.until)
             good = res["verdict"] == "MACRO_SEEN"
-    except (OSError, ValueError) as exc:
-        print(f"unreadable input: {type(exc).__name__}", file=sys.stderr)
-        return 2
+    except (OSError, ValueError, RecursionError) as exc:
+        # RefusedError (a ValueError) is a refused window; the rest is input.
+        refused = isinstance(exc, RefusedError)
+        err = f"refused: {exc}" if refused else f"unreadable input: {type(exc).__name__}"
+        code = EXIT_REFUSED if refused else EXIT_UNREADABLE
+    if err is not None:
+        print(err, file=sys.stderr)
+        return code
     if args.json:
         print(json.dumps(res))
     else:
         for key, val in res.items():
-            print(f"{key}: {val}")
-    return 0 if good else 3
+            print(f"{key}: {val}")  # every value is an ASCII token or number
+    return EXIT_PASS if good else EXIT_NOT_PASS
 
 
 if __name__ == "__main__":
