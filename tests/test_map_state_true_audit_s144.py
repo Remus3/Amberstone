@@ -105,7 +105,8 @@ def test_fmt_and_phase_characterization():
         "out({f: [m._fmtMMSS(0), m._fmtMMSS(65), m._fmtMMSS(-5), m._fmtMMSS(1799.6)],"
         " p: [ph(0), ph(899), ph(900), ph(1499), ph(1500)]});"
     )
-    assert r["f"] == ["0:00", "1:05", "0:00", "30:00"]
+    # S144-U-725: whole elapsed seconds (floor), the game HUD's count.
+    assert r["f"] == ["0:00", "1:05", "0:00", "29:59"]
     assert r["p"] == ["early", "early", "mid", "mid", "late"]
 
 

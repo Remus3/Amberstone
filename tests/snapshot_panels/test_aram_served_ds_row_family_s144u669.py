@@ -167,7 +167,8 @@ def _render(pw_browser, mock_server, data):
 def test_ds_row_draws_one_last_whisper_item(mock_server, pw_browser):
     tiles, visible, sub = _render(pw_browser, mock_server, _load())
     assert visible
-    assert sub == "ARAM - Caitlyn - 17:08 - phase InProgress"
+    # S144-U-725: the subtitle floors 1028.0 s to the coach's own 17:07.
+    assert sub == "ARAM - Caitlyn - 17:07 - phase InProgress"
     # Engine order kept; the 2nd and 3rd last_whisper items are dropped and
     # the highest-ranked member (the first one) is the one kept.
     assert [t["id"] for t in tiles] == [_LDR, _RUNAAN, _TERMINUS]

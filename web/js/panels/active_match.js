@@ -2871,12 +2871,14 @@ function _amClock(t) {
 // the header #game-time pill (main.js) reads it first; only the ARAM and
 // Brawl coaches also write a "M:SS" game_time string. Reading game_time
 // alone left a live Arena row's subtitle at "ARENA - Vayne - - -" while the
-// header showed 18:28. Same source order and rounding as the header, so the
-// two never disagree; "-" when neither field is usable.
+// header showed a clock. Same source order and rule as the header, so the
+// two never disagree; "-" when neither field is usable. S144-U-725: whole
+// elapsed seconds (floor), as the game HUD, the coach strings and _amClock
+// count them, never rounded a second ahead (18:27.7 reads 18:27).
 function _amSubClock(p) {
   const s = p && p.game_time_s;
   if (typeof s === "number" && Number.isFinite(s)) {
-    const t = Math.max(0, Math.round(s));
+    const t = Math.max(0, Math.floor(s));
     return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
   }
   const g = p && p.game_time;

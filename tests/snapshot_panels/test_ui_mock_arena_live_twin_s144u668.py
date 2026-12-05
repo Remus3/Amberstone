@@ -312,8 +312,9 @@ def test_twin_renders_the_served_arena_tick(mock_server, pw_browser,
     got, asked = _render(pw_browser, mock_server,
                          "?ui_mock=1&mode=arena_live", viewport)
     assert any("active_match_arena_live.json" in u for u in asked), asked
-    # U-661: the subtitle names the served clock (18:27.7 -> 18:28).
-    assert got["sub"] == "ARENA - Vayne - 18:28 - phase InProgress", got
+    # U-661: the subtitle names the served clock (18:27.7 -> 18:27, whole
+    # elapsed seconds since S144-U-725).
+    assert got["sub"] == "ARENA - Vayne - 18:27 - phase InProgress", got
     # U-662: a ticked Arena row never claims to be waiting for a tick.
     # S144-U-670: the idle line asks the B4 client gate about the fixture's
     # own game (ctx.gate), so the twin reads what a real live tick reads

@@ -114,8 +114,9 @@ def test_subtitle_names_the_clock_the_header_shows(mock_server, pw_browser):
             "document.getElementById('am-sub').textContent.trim()")
         clock = page.evaluate(
             "document.getElementById('game-time').textContent.trim()")
-        assert clock == "18:28"
-        assert sub == "ARENA - Vayne - 18:28 - phase InProgress"
+        # S144-U-725: 1107.7 s is 18:27 elapsed (floor), as the game HUD.
+        assert clock == "18:27"
+        assert sub == "ARENA - Vayne - 18:27 - phase InProgress"
         assert page.locator("#am-sub").is_visible()
     finally:
         page.close()

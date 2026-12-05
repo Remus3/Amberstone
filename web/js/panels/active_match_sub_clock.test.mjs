@@ -12,8 +12,9 @@
 // game_time alone, so a live Arena row painted "ARENA - Vayne - - - phase
 // InProgress" while the header showed 18:28.
 //
-// _amSubClock: game_time_s first with the header's rounding, the string
-// second, "-" when neither is usable.
+// _amSubClock: game_time_s first with the header's rule, the string
+// second, "-" when neither is usable. S144-U-725: the rule is whole elapsed
+// seconds (floor), the game HUD's own count, so 1107.7 s reads 18:27.
 // ASCII only. Run with `node --test`.
 
 import test from "node:test";
@@ -24,16 +25,18 @@ import { __test as am } from "./active_match.js";
 const f = am._amSubClock;
 
 test("game_time_s names the clock (the served Arena row sends no game_time)", () => {
-  assert.strictEqual(f({ game_time_s: 1107.716796875 }), "18:28");
+  assert.strictEqual(f({ game_time_s: 1107.716796875 }), "18:27");
   assert.strictEqual(f({ game_time_s: 765 }), "12:45");
   assert.strictEqual(f({ game_time_s: 0 }), "0:00");
-  assert.strictEqual(f({ game_time_s: 59.6 }), "1:00");
+  assert.strictEqual(f({ game_time_s: 59.6 }), "0:59");
+  assert.strictEqual(f({ game_time_s: 60 }), "1:00");
 });
 
 test("game_time_s wins over the coach string, so subtitle and header agree", () => {
   // The recorded ARAM row: game_time "17:07", game_time_s 1027.998; the
-  // header rounds the seconds to 17:08.
-  assert.strictEqual(f({ game_time: "17:07", game_time_s: 1027.9976806640625 }), "17:08");
+  // header floors the seconds to 17:07 (S144-U-725), the coach's own count.
+  assert.strictEqual(f({ game_time: "17:07", game_time_s: 1027.9976806640625 }), "17:07");
+  assert.strictEqual(f({ game_time: "9:59", game_time_s: 600 }), "10:00");
 });
 
 test("a negative clock clamps to 0:00 as the header does", () => {

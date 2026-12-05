@@ -64,7 +64,7 @@ def _load(name: str) -> dict:
 
 
 def _mmss(seconds) -> str:
-    t = max(0, round(seconds))
+    t = max(0, int(seconds // 1))
     return f"{t // 60}:{t % 60:02d}"
 
 
@@ -93,8 +93,8 @@ def test_audit_page_subtitle_clock_reads_the_live_clock(
         flag, mock_server, pw_browser):
     data = _load(_MODES[flag])
     lc = data["liveclient"]
-    # The subtitle and the header pill round the coach's game_time_s
-    # (S144-U-661); a fixture without one is measured against its own
+    # The subtitle and the header pill floor the coach's game_time_s
+    # (S144-U-661, floor since S144-U-725); a fixture without one is measured against its own
     # liveclient clock, which every fixture carries.
     gs = data["coach"].get("game_time_s")
     want = _mmss(gs if isinstance(gs, (int, float)) else lc["game_time_s"])
