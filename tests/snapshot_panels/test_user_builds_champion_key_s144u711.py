@@ -179,7 +179,7 @@ def test_datalist_offers_display_names(ub):
     assert len(opts) == len(_CHAMPIONS)
 
 
-@pytest.mark.parametrize("typed,slug,name", [
+@pytest.mark.parametrize(("typed", "slug", "name"), [
     ("Wukong", "MonkeyKing", "Wukong"),
     ("lee sin", "LeeSin", "Lee Sin"),
     ("MonkeyKing", "MonkeyKing", "Wukong"),

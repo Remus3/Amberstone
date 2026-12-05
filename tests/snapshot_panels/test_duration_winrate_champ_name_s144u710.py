@@ -162,7 +162,7 @@ def test_datalist_offers_display_names_never_ddragon_ids(tab):
         assert ddragon_id not in opts, ddragon_id
 
 
-@pytest.mark.parametrize("typed, shown", [
+@pytest.mark.parametrize(("typed", "shown"), [
     ("Wukong", "Wukong"),
     ("Nunu & Willump", "Nunu & Willump"),
     ("Renata Glasc", "Renata Glasc"),
