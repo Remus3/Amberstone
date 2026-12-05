@@ -83,9 +83,9 @@ def _get():
 
 
 def _fail_read(exc):
-    def _read_text(self, *a, **k):
+    def _read_raw(*a, **k):
         raise exc
-    return _read_text
+    return _read_raw
 
 
 # ------------------------------------------------------------------ F1
@@ -136,19 +136,19 @@ def test_f1_route_get_with_no_file_reports_off(pref_file):
 def test_f2_transient_read_error_keeps_the_stored_choice(pref_file, monkeypatch):
     pref.set_enabled(True)
     assert pref.is_enabled() is True
-    monkeypatch.setattr(Path, "read_text", _fail_read(PermissionError(13, "busy")))
+    monkeypatch.setattr(pref, "_read_raw", _fail_read(PermissionError(13, "busy")))
     assert pref.is_enabled() is True
 
 
 def test_f2_transient_read_error_keeps_a_stored_off(pref_file, monkeypatch):
     pref.set_enabled(False)
-    monkeypatch.setattr(Path, "read_text", _fail_read(PermissionError(13, "busy")))
+    monkeypatch.setattr(pref, "_read_raw", _fail_read(PermissionError(13, "busy")))
     assert pref.is_enabled() is False
 
 
 def test_f2_transient_error_with_no_prior_read_is_off(pref_file, monkeypatch):
     pref_file.write_text(json.dumps({"enabled": True}), encoding="utf-8")
-    monkeypatch.setattr(Path, "read_text", _fail_read(PermissionError(13, "busy")))
+    monkeypatch.setattr(pref, "_read_raw", _fail_read(PermissionError(13, "busy")))
     assert pref.is_enabled() is False
 
 
@@ -158,7 +158,7 @@ def test_f2_a_good_read_refreshes_the_memo(pref_file, monkeypatch):
     pref.set_enabled(True)
     pref_file.write_text(json.dumps({"enabled": False}), encoding="utf-8")
     assert pref.is_enabled() is False
-    monkeypatch.setattr(Path, "read_text", _fail_read(OSError(5, "busy")))
+    monkeypatch.setattr(pref, "_read_raw", _fail_read(OSError(5, "busy")))
     assert pref.is_enabled() is False
 
 
@@ -201,7 +201,7 @@ def test_f3_absent_file_is_not_a_warning(pref_file, caplog):
 
 def test_f3_unreadable_file_logs_once(pref_file, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG, logger="rc.lcu")
-    monkeypatch.setattr(Path, "read_text", _fail_read(PermissionError(13, "busy")))
+    monkeypatch.setattr(pref, "_read_raw", _fail_read(PermissionError(13, "busy")))
     for _ in range(3):
         pref.is_enabled()
     assert len(_warnings(caplog)) == 1
