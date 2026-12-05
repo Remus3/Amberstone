@@ -19,7 +19,7 @@
 // (despite its name) returns the canonical NAME - champions_index.json
 // byName maps normalized-name -> "Aatrox". See _abCanonicalId.
 
-import { _resolveChampId } from '../lib/items_index.js';
+import { _resolveChampId, champDisplayName } from '../lib/items_index.js';
 import { releaseBody } from '../lib/helpers.js';
 
 const _AB_CONTAINER_ID = "aram-balance-panel";
@@ -294,7 +294,11 @@ function _abSignature(rows) {
       .filter((f) => fields[f.key] != null)
       .map((f) => f.key + ":" + fields[f.key])
       .join(",");
-    parts.push(row.kind + "|" + row.id + "|" + fieldSig);
+    // The painted name is in the signature, not just the id: it moves when
+    // champions_index.json lands (champDisplayName falls back to the id
+    // before it), and a grid painted before that must repaint (S144-U-746).
+    parts.push(row.kind + "|" + row.id + "|" + champDisplayName(row.id)
+      + "|" + fieldSig);
   }
   return _AB.patch + "::" + parts.join(";");
 }
@@ -397,9 +401,14 @@ function _abRow(row) {
   tag.textContent = _abKindLabel(row.kind);
   el.appendChild(tag);
 
+  // The row keys on the canonical DDragon id (the /api/aram-balance map
+  // key); the reader gets the champion's display name, "Wukong" not
+  // "MonkeyKing", "Dr. Mundo" not "DrMundo" (S144-U-746, the S144-U-318
+  // helper champ select and the GPI radar use). Before the index lands it
+  // falls back to the id, and the champs-ready repaint below replaces it.
   const name = document.createElement("span");
   name.className = "ab-name";
-  name.textContent = row.id;
+  name.textContent = champDisplayName(row.id);
   el.appendChild(name);
 
   const fields = _abFieldsFor(row.id);
@@ -436,6 +445,21 @@ function _abRow(row) {
   }
   el.appendChild(deltas);
   return el;
+}
+
+// S144-U-746: when champions_index.json lands, repaint the grid with the
+// latest render's arguments. Before it, only a direct map hit (the self
+// slug) resolves and its name can only read as the id; the signature
+// carries the painted name, so this repaint is never skipped as "unchanged",
+// and a panel hidden for another mode stays hidden (the mode gate runs
+// first). Guarded so a harness without a DOM document can still import
+// the module.
+if (typeof document !== "undefined" && document
+    && typeof document.addEventListener === "function") {
+  document.addEventListener("rc:champs-ready", () => {
+    const last = _AB.lastArgs;
+    if (last) renderAramBalance(last[0], last[1]);
+  });
 }
 
 // Test seam: the fetch state machine is driven directly by
