@@ -1346,19 +1346,28 @@ function _amTftLobby(p) {
   let seenYou = false;
   for (const r of raw.slice(0, 8)) {
     if (!r || typeof r !== "object" || Array.isArray(r)) continue;
-    // Unknown HP (null) is skipped, never drawn as 0 / "out". S144-U-719: the
-    // HP pool is 0..100, the one bound every other TFT HP reader holds (the
-    // overlay chips, overlay_tft.js _lobby; tft/tft_placement.py local_hp;
+    // Unknown HP is null, never drawn as 0 / "out". S144-U-719: the HP pool
+    // is 0..100, the one bound every other TFT HP reader holds (the overlay
+    // chips, overlay_tft.js _lobby; tft/tft_placement.py local_hp;
     // tft/tft_coach_engine.py; the Post Game Review, S144-U-449). The old
     // 0..999 kept a 150 here while the overlay chip read the same row "-".
     const hp = _amIntIn(r.health, 0, 100);
-    if (hp === null) continue;
+    const place = _amIntIn(r.standing, 1, 8);
+    // S144-U-720: a row with a placement keeps it whatever its HP ("-" when
+    // unknown, as the overlay chip reads the same row); dropping it left a
+    // placement gap and a lobby one player short. A row with neither (the
+    // start-of-game file) carries no data and is skipped.
+    if (hp === null && place === null) continue;
     const you = r.you === true && !seenYou;
     seenYou = seenYou || you;
-    out.push({ place: _amIntIn(r.standing, 1, 8), hp, you });
+    out.push({ place, hp, you });
   }
-  // By placement (unknown last), HP descending - not trusting the producer's order.
-  out.sort((a, b) => (a.place || 99) - (b.place || 99) || b.hp - a.hp);
+  // By placement (unknown last); within one placement alive by HP, then
+  // unknown HP, then out - the overlay chips' order (overlay_tft.js _lobby).
+  // Not trusting the producer's order.
+  const rank = (r) => (r.hp === null ? 1 : r.hp === 0 ? 2 : 0);
+  out.sort((a, b) => (a.place || 99) - (b.place || 99) || rank(a) - rank(b)
+    || (b.hp || 0) - (a.hp || 0));
   return out;
 }
 
@@ -1819,8 +1828,13 @@ function _amTftLobbyNode(players, emptyText, asOf) {
     return _amEmptyIn(wrap, emptyText);
   }
   const alive = players.filter((r) => r.hp > 0).length;
+  // S144-U-720: an unknown-HP row is neither alive nor out; the head names it
+  // so "7 of 8 alive" never implies an elimination nobody had.
+  const unknown = players.filter((r) => r.hp === null).length;
+  const unkTxt = unknown ? `, ${unknown} HP unknown` : "";
   const asOfTxt = asOf ? ` - as of ${asOf}` : "";
-  wrap.appendChild(_amSectionHead(`LOBBY - ${alive} of ${players.length} alive${asOfTxt}`));
+  wrap.appendChild(_amSectionHead(
+    `LOBBY - ${alive} of ${players.length} alive${unkTxt}${asOfTxt}`));
   const list = document.createElement("ol");
   list.className = "am-tft-lobby";
   list.setAttribute("aria-label", "Lobby placements and HP");
@@ -1828,10 +1842,12 @@ function _amTftLobbyNode(players, emptyText, asOf) {
     const li = document.createElement("li");
     li.className = "am-tft-lob-row";
     if (r.you) li.classList.add("is-you");
-    if (r.hp <= 0) li.classList.add("is-out");
+    const unk = r.hp === null;
+    if (!unk && r.hp <= 0) li.classList.add("is-out");
     const who = r.you ? "You" : "Opponent";
-    li.setAttribute("aria-label",
-      `${amOrdinal(r.place)}, ${who}, ${r.hp > 0 ? r.hp + " HP" : "out"}`);
+    // the overlay chip's words for the same row (overlay_tft.js _lobby)
+    const hpWords = unk ? "HP unknown" : r.hp > 0 ? r.hp + " HP" : "out";
+    li.setAttribute("aria-label", `${amOrdinal(r.place)}, ${who}, ${hpWords}`);
     const place = document.createElement("span");
     place.className = "am-tft-lob-place";
     place.textContent = amOrdinal(r.place);
@@ -1842,7 +1858,7 @@ function _amTftLobbyNode(players, emptyText, asOf) {
     bar.className = "am-tft-lob-bar";
     const fill = document.createElement("span");
     fill.className = "am-tft-lob-fill";
-    fill.style.width = `${Math.min(r.hp, 100)}%`;
+    fill.style.width = `${unk ? 0 : Math.min(r.hp, 100)}%`;
     // The overlay's HP bands (RM-948): data-band carries low / crit, and the
     // red is-low fill is the crit band only - red is the one emergency colour.
     const band = tftHpBand(r.hp);
@@ -1851,7 +1867,7 @@ function _amTftLobbyNode(players, emptyText, asOf) {
     bar.appendChild(fill);
     const hp = document.createElement("span");
     hp.className = "am-tft-lob-hp";
-    hp.textContent = r.hp > 0 ? String(r.hp) : "out";
+    hp.textContent = unk ? "-" : r.hp > 0 ? String(r.hp) : "out";
     for (const el of [place, name, bar, hp]) el.setAttribute("aria-hidden", "true");
     li.appendChild(place);
     li.appendChild(name);

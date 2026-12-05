@@ -318,18 +318,21 @@ test("untrusted board / lobby rows are sanitised and bounded", () => {
   assert.deepStrictEqual(m.board[0].items, ["A", "B", "C"]); // strings only, max 3
   assert.ok(m.board.length <= 12);
   assert.ok(m.players.length <= 8);
-  // S144-U-719: HP above the 0..100 pool is unknown, skipped like null (the
-  // overlay chip reads the same row "-"); sorted by placement with the
-  // unknown placement last
+  // S144-U-719: HP above the 0..100 pool is unknown (the overlay chip reads
+  // the same row "-"). S144-U-720: an unknown HP at a real placement keeps
+  // its row (hp null, drawn "-"); sorted by placement, unknown placement last
   assert.ok(!m.players.some((r) => r.hp === 150));
-  assert.deepStrictEqual(m.players[0], { place: 3, hp: 50, you: false });
+  assert.deepStrictEqual(m.players[0], { place: 1, hp: null, you: false });
+  assert.deepStrictEqual(m.players[1], { place: 2, hp: null, you: false });
+  assert.deepStrictEqual(m.players[2], { place: 3, hp: 50, you: false });
   assert.deepStrictEqual(m.players[m.players.length - 1], { place: null, hp: 40, you: false });
-  for (const r of m.players) assert.ok(r.hp >= 0 && r.hp <= 100);
+  for (const r of m.players) assert.ok(r.hp === null || (r.hp >= 0 && r.hp <= 100));
 });
 
-test("unknown HP (null - the start-of-game file) is skipped, never drawn as 0", () => {
+test("a row with neither a placement nor an HP (the start-of-game file) is skipped, never drawn as 0", () => {
   const m = amLiveFallbackModel("tft", "InProgress", {
-    tft_players: [{ standing: null, health: null, you: true }, { standing: 2, health: null }],
+    tft_players: [{ standing: null, health: null, you: true }, { standing: 0, health: null },
+      { standing: 9, health: 101 }, { standing: 1.5, health: 0.5 }],
     standing: null, health: null, players_alive: null,
   });
   assert.deepStrictEqual(m.players, []);
@@ -513,10 +516,14 @@ test("S144-U-718 a fractional lobby HP or standing is no data, never rounded", (
   const m = amLiveFallbackModel("tft", "InProgress", {
     tft_players: [OPP(0.4, 5), OPP(99.6, 1), OPP(-0.4, 7), OPP(55, 1.6), OPP(40, 3), OPP(0, 8)],
   });
-  // unknown HP is skipped (never drawn as 0 / "out"); the fractional standing
-  // is an unknown placement (sorted last), not "2nd"
+  // unknown HP is null, never drawn as 0 / "out" (S144-U-720: its placed row
+  // stays, "-"); the fractional standing is an unknown placement (sorted
+  // last), not "2nd"
   assert.deepStrictEqual(m.players, [
+    { place: 1, hp: null, you: false },
     { place: 3, hp: 40, you: false },
+    { place: 5, hp: null, you: false },
+    { place: 7, hp: null, you: false },
     { place: 8, hp: 0, you: false },
     { place: null, hp: 55, you: false },
   ]);
@@ -558,11 +565,44 @@ test("S144-U-718 the dashboard lobby and the overlay chips read the same opponen
     const dash = amLiveFallbackModel("tft", "InProgress", { tft_players: [OPP(h, 2)] }).players;
     const lob = tftOverlayModel({ mode_key: "tft", liveclient: {}, coach: { tft_players: [OPP(h, 2)] } }).lobby;
     const chip = lob[0].text;
-    if (chip === "-") {
-      assert.deepStrictEqual(dash, [], JSON.stringify(h));
-    } else {
-      assert.strictEqual(dash.length, 1, JSON.stringify(h));
-      assert.strictEqual(dash[0].hp > 0 ? String(dash[0].hp) : "OUT", chip, JSON.stringify(h));
-    }
+    // S144-U-720: the placed row is on both screens whatever its HP; an
+    // unknown HP is "-" on both (the dashboard used to drop the row).
+    assert.strictEqual(dash.length, 1, JSON.stringify(h));
+    const hp = dash[0].hp;
+    assert.strictEqual(hp === null ? "-" : hp > 0 ? String(hp) : "OUT", chip, JSON.stringify(h));
   }
+});
+
+// S144-U-720: the dashboard lobby dropped a row whose HP is unknown (null,
+// fractional, above the pool) while the overlay chip showed it "-", so a real
+// placement left a gap ("2nd..8th", no 1st) and the head counted 7 players.
+test("S144-U-720 an unknown HP at a real placement keeps its row, sorted alive / unknown / out", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", {
+    tft_players: [OPP(150, 1), OPP(64, 2), OPP(null, 3), { standing: 4, health: 30, you: true },
+      OPP(0, 8), OPP(null, null)],
+  });
+  assert.deepStrictEqual(m.players, [
+    { place: 1, hp: null, you: false },
+    { place: 2, hp: 64, you: false },
+    { place: 3, hp: null, you: false },
+    { place: 4, hp: 30, you: true },
+    { place: 8, hp: 0, you: false },
+  ]);
+  // a tie in placement (bad data): alive by HP, then unknown, then out - the
+  // overlay chips' own order (overlay_tft.js _lobby)
+  const tie = amLiveFallbackModel("tft", "InProgress", {
+    tft_players: [OPP(0, 3), OPP(null, 3), OPP(20, 3), OPP(60, 3)],
+  }).players.map((r) => r.hp);
+  assert.deepStrictEqual(tie, [60, 20, null, 0]);
+});
+
+test("S144-U-720 a local row with a placement but unknown HP gives the placement, never OUT", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", {
+    tft_players: [{ standing: 3, health: null, you: true }, OPP(80, 1)],
+  });
+  assert.strictEqual(m.place, 3);
+  assert.ok(m.sub.includes(" - 3rd of "), m.sub);
+  assert.strictEqual(m.rows[2][1], "-");
+  assert.strictEqual(m.hpBand, "");
+  assert.strictEqual(m.hasData, true);
 });

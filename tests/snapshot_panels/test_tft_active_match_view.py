@@ -817,9 +817,9 @@ def test_fractional_lobby_hp_is_no_data_not_an_elimination(mock_server, pw_brows
     for 0.4 used to ROUND to 0 and paint that row "out" on the dashboard (head
     "7 of 8 alive") and "OUT" on the overlay chips - an elimination nobody
     had. tft/tft_placement.py _int turns a non-integer float into None, so the
-    row is unknown HP: skipped on the dashboard lobby (as a null HP is), "-"
-    on the overlay. The 1.6 standing beside it is an unknown placement, never
-    "2nd"."""
+    row is unknown HP: "-" on the dashboard lobby (S144-U-720: kept at its
+    8th place, it was skipped) and on the overlay. The 1.6 standing beside it
+    is an unknown placement, never "2nd"."""
     data = copy.deepcopy(_load("tft_live_s134"))
     healths = (70, 64, 60, 52, 36, 28, 25, 0.4)
     players = [
@@ -841,15 +841,15 @@ def test_fractional_lobby_hp_is_no_data_not_an_elimination(mock_server, pw_brows
             ".map(r => [r.querySelector('.am-tft-lob-place').textContent,"
             " r.querySelector('.am-tft-lob-hp').textContent, r.getAttribute('aria-label')])"
         )
-        assert [r[1] for r in rows] == ["70", "60", "52", "36", "28", "25", "64"], rows
+        assert [r[1] for r in rows] == ["70", "60", "52", "36", "28", "25", "-", "64"], rows
         assert not any(r[1] == "out" for r in rows), rows
-        assert [r[0] for r in rows] == ["1st", "3rd", "4th", "5th", "6th", "7th", "-"], rows
+        assert [r[0] for r in rows] == ["1st", "3rd", "4th", "5th", "6th", "7th", "8th", "-"], rows
         assert not any("2nd" in r[2] for r in rows), rows
         head = page.evaluate(
             "() => document.querySelector('#am-map-body .am-tft-lobby-wrap')"
             ".firstElementChild.textContent"
         )
-        assert head.startswith("LOBBY - 7 of 7 alive"), head
+        assert head.startswith("LOBBY - 7 of 8 alive, 1 HP unknown"), head
         chips = page.evaluate(_OVERLAY_LOBBY_JS, data["coach"])
         assert "OUT" not in chips, chips
         assert chips[-1] == "-", chips
@@ -866,8 +866,8 @@ def test_lobby_hp_above_the_pool_reads_unknown_on_both_screens(mock_server, pw_b
     0..999) while the overlay chip read the same row "-" (0..100), so the two
     screens disagreed on one opponent. Every other TFT HP reader holds 0..100
     (tft/tft_placement.py local_hp, tft/tft_coach_engine.py, the Post Game
-    Review per S144-U-449), so an above-pool HP is unknown: skipped on the
-    dashboard lobby (as a null HP is), "-" on the overlay."""
+    Review per S144-U-449), so an above-pool HP is unknown: "-" on both
+    screens (S144-U-720: the dashboard row stays at 1st; it was skipped)."""
     data = copy.deepcopy(_load("tft_live_s134"))
     healths = (150, 64, 60, 52, 36, 28, 25, 4)
     players = [
@@ -888,16 +888,73 @@ def test_lobby_hp_above_the_pool_reads_unknown_on_both_screens(mock_server, pw_b
             ".map(r => [r.querySelector('.am-tft-lob-place').textContent,"
             " r.querySelector('.am-tft-lob-hp').textContent, r.getAttribute('aria-label')])"
         )
-        assert [r[1] for r in rows] == ["64", "60", "52", "36", "28", "25", "4"], rows
-        assert [r[0] for r in rows] == ["2nd", "3rd", "4th", "5th", "6th", "7th", "8th"], rows
+        assert [r[1] for r in rows] == ["-", "64", "60", "52", "36", "28", "25", "4"], rows
+        assert [r[0] for r in rows] == ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"], rows
         assert not any("150" in r[1] or "150" in r[2] for r in rows), rows
         head = page.evaluate(
             "() => document.querySelector('#am-map-body .am-tft-lobby-wrap')"
             ".firstElementChild.textContent"
         )
-        assert head.startswith("LOBBY - 7 of 7 alive"), head
+        assert head.startswith("LOBBY - 7 of 8 alive, 1 HP unknown"), head
         chips = page.evaluate(_OVERLAY_LOBBY_JS, data["coach"])
         assert chips == ["64", "60", "52", "28", "25", "4", "-"], chips
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors: {errors[:3]}"
+
+
+_LOBBY_ROWS_JS = (
+    "() => Array.from(document.querySelectorAll('#am-map-body .am-tft-lob-row'))"
+    ".map(r => ({place: r.querySelector('.am-tft-lob-place').textContent,"
+    " hp: r.querySelector('.am-tft-lob-hp').textContent,"
+    " label: r.getAttribute('aria-label'),"
+    " out: r.classList.contains('is-out'),"
+    " width: r.querySelector('.am-tft-lob-fill').style.width,"
+    " band: r.querySelector('.am-tft-lob-fill').dataset.band || ''}))"
+)
+
+
+def test_lobby_row_with_unknown_hp_keeps_its_placement(mock_server, pw_browser):
+    """S144-U-720: the dashboard lobby dropped a row whose HP is unknown while
+    the overlay chip showed the same opponent "-". The real row 77 lobby
+    (tft_qa run 20261025-162857) with its 3rd-place opponent's 60 HP read as
+    unknown (null) painted "1st, 2nd, 4th .. 8th" under a "7 of 7 alive" head:
+    a placement gap and a lobby one player short. The row stays, "-" with an
+    empty bar, no band and no "out", and the head names the unknown one."""
+    data = copy.deepcopy(_load("tft_live_s134"))
+    healths = (70, 64, None, 52, 36, 28, 25, 0)
+    players = [
+        {"standing": s, "health": h, "you": s == 5}
+        for s, h in zip(range(1, 9), healths)
+    ]
+    data["coach"].update({"hp": 36, "standing": 5, "stage_round": "4-6",
+                          "tft_players": players})
+    ctx, page, errors = _open(mock_server, pw_browser, data)
+    try:
+        _wait_fallback(page, "tft")
+        page.wait_for_function(
+            "document.querySelectorAll('#am-map-body .am-tft-lob-row').length > 0",
+            timeout=_LIVE_TICK_MS,
+        )
+        rows = page.evaluate(_LOBBY_ROWS_JS)
+        assert [r["place"] for r in rows] == [
+            "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"], rows
+        assert [r["hp"] for r in rows] == [
+            "70", "64", "-", "52", "36", "28", "25", "out"], rows
+        unk = rows[2]
+        assert unk["label"] == "3rd, Opponent, HP unknown", unk
+        assert unk["out"] is False, unk
+        assert unk["width"] == "0%", unk
+        assert unk["band"] == "", unk
+        assert rows[7]["out"] is True, rows[7]
+        head = page.evaluate(
+            "() => document.querySelector('#am-map-body .am-tft-lobby-wrap')"
+            ".firstElementChild.textContent"
+        )
+        assert head.startswith("LOBBY - 6 of 8 alive, 1 HP unknown"), head
+        chips = page.evaluate(_OVERLAY_LOBBY_JS, data["coach"])
+        assert chips == ["70", "64", "52", "28", "25", "-", "OUT"], chips
     finally:
         page.close()
         ctx.close()
