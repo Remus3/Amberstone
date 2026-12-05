@@ -244,11 +244,11 @@ alignment helpers. That is roughly 1,300 lines.
 ### CS-7 - pick / ban recommendations
 - File: `web/js/panels/champ_select.js`
 - Target: `web/js/panels/cs_pick_ban.js`
-- Anchors: `_PB_PLACEHOLDERS`, `_csvFetchPickBanRecs`, `_csvBanReasonLabel`, `_csvRenderPickBan`
+- Anchors: `_csvFetchPickBanRecs`, `_csvBanReasonLabel`, `_csvRenderPickBan`
 - Coupled: `tests/test_ban_reason_labels_oq9.py`, `tests/test_champ_select_ban_provenance_dom.py`, `tests/test_champ_select_e4_counters.py`, `tests/test_champ_select_pick_placeholder_provenance.py`, `tests/test_champ_select_sr_ui_audit.py`, `tests/test_csv_topleft_picks_layout.py`, `tests/snapshot_panels/test_champ_select_view.py`
 - Views: `champ-select`
-- UI audit: STRUCTURE / TYPOGRAPHY / HIT-TARGETS / ASCII / HIERARCHY on the views above, headless, before the commit. Focus: the pick / ban rows, ban reason labels and placeholders (TYPOGRAPHY, HIERARCHY), and the top-left picks layout.
-- Notes: needs the scheduler injected (rule 4). The test hooks and the export list at the end of the file stay in `champ_select.js`.
+- UI audit: STRUCTURE / TYPOGRAPHY / HIT-TARGETS / ASCII / HIERARCHY on the views above, headless, before the commit. Focus: the pick / ban rows, ban reason labels and the empty pad slots (TYPOGRAPHY, HIERARCHY), and the top-left picks layout.
+- Notes: S144-U-713 retired the `_PB_PLACEHOLDERS` table (a short pick or ban list pads with the empty slot), so it is no longer an anchor. Needs the scheduler injected (rule 4). The test hooks and the export list at the end of the file stay in `champ_select.js`.
 
 ### CS-8 - analysis cards
 - File: `web/js/panels/champ_select.js`

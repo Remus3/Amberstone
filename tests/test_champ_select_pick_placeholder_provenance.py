@@ -82,6 +82,9 @@ def _foreach_statement(src: str, anchor: str) -> str:
 
 
 def _pick_fallback_block(src: str) -> str:
+    """The role-match pick pad. It and the `allPicks.forEach(` WHY THESE
+    loop are cut from the body of _csvRenderPickBan, so this file moves with
+    that function (docs/WEB_JS_SPLIT_PLAN.md CS-7 lists it as coupled)."""
     return _map_statement(src, "const roleMatchPicks =")
 
 
