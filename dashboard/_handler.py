@@ -177,6 +177,21 @@ def _scrub_log(text: str) -> str:
     """
     return _core_scrub_log(text, _CONTROL_CHAR_TABLE)
 
+
+# S144-T-2564: a header or path value for a log line - repr() cut to
+# _LOG_VALUE_CAP characters BEFORE the scrub, so a value of control bytes
+# (escaped up to four characters each) is still bounded. The Host gate's
+# refusal line applies the same rule (core.http_host_gate._log_field).
+_LOG_VALUE_CAP = 256
+
+
+def _log_value(value: object) -> str:
+    text = repr(value)
+    if len(text) > _LOG_VALUE_CAP:
+        text = (f"{text[:_LOG_VALUE_CAP]}[... "
+                f"{len(text) - _LOG_VALUE_CAP} chars cut]")
+    return _scrub_log(text)
+
 # OVL2 (Electron Phase 6, Pengu Surface C): loopback origins always allowed
 # to read responses cross-origin. The Pengu Loader plugin (pengu/) runs in
 # the League client UX at https://127.0.0.1:<port> and fetches /api/state.
@@ -231,6 +246,46 @@ def _cors_allowed_origin(origin: str) -> str | None:
 # module's logger (``Handler.host_refusal_log``).
 
 
+# S144-T-2562: every line of a header, never just the first. Message.get
+# returns only the first of a repeated name (the RM-152 / Host-gate lesson),
+# so a second, foreign Origin rode behind a same-host one and passed. A
+# mapping with no get_all (one value per name) is read with get.
+def _header_lines(headers: object, name: str) -> list:
+    get_all = getattr(headers, "get_all", None)
+    if callable(get_all):
+        return list(get_all(name) or [])
+    value = headers.get(name)
+    return [] if value is None else [value]
+
+
+# S144-T-2563: the canonical hostname of an Origin / Referer value, '' when
+# the value is not text a browser sends. A serialized origin (RFC 6454 6.2)
+# and a referrer URL (credentials stripped, Referrer Policy "strip url for
+# use as a referrer") are printable ASCII with no whitespace, an http(s)
+# scheme, a host and no userinfo; an Origin is scheme://host[:port] only.
+# urlsplit is lenient where that text is not: it drops TAB / CR / LF
+# anywhere, strips leading C0 controls and spaces, reads "//host" with no
+# scheme, reads the host after a userinfo "@" and never checks the port, so
+# each of those read as a clean loopback name and passed. Same shape as the
+# ws_server /push origin check. An unparseable value (a bad bracket, a
+# non-numeric or out-of-range port) raises ValueError; the caller refuses.
+_SOURCE_SCHEMES = ("http", "https")
+
+
+def _source_hostname(src: object, *, is_origin: bool) -> str:
+    if not isinstance(src, str) or not all("!" <= ch <= "~" for ch in src):
+        return ""
+    from urllib.parse import urlsplit
+    parts = urlsplit(src)
+    host = parts.hostname
+    if parts.scheme not in _SOURCE_SCHEMES or not host or "@" in parts.netloc:
+        return ""
+    if parts.port == 0 or (is_origin and (parts.path or parts.query
+                                          or parts.fragment)):
+        return ""
+    return _canon_host(host)
+
+
 def _same_origin_ok(headers) -> bool:
     """The same-origin rule for state-changing POSTs (``Handler._csrf_ok``).
 
@@ -244,31 +299,37 @@ def _same_origin_ok(headers) -> bool:
     its Origin equals its Host. The Host is parsed bracket-aware (``[::1]``
     used to read as ``[``), and a parse failure now REFUSES - it used to
     allow, which made any unexpected header shape a bypass.
+
+    S144-T-2562 / 2563: a repeated Origin or Referer refuses, and only text
+    a browser sends is read (``_source_hostname``): printable ASCII, an
+    http(s) scheme, a host, no userinfo, a valid port, and for an Origin
+    nothing after the port.
     """
     try:
-        origin  = headers.get("Origin", "") or ""
-        referer = headers.get("Referer", "") or ""
+        origins  = _header_lines(headers, "Origin")
+        referers = _header_lines(headers, "Referer")
+        # S144-T-2562: a browser sends one of each at most; a repeat refuses.
+        if len(origins) > 1 or len(referers) > 1:
+            return False
+        origin = origins[0] if origins else ""
+        referer = referers[0] if referers else ""
         if not origin and not referer:
             return True
         host_h = host_header_hostname(headers.get("Host", "") or "")
         if not host_h:
             return False
-        from urllib.parse import urlparse
         local_aliases = _LOOPBACK_NAMES
-        for src in (origin, referer):
+        for src, is_origin in ((origin, True), (referer, False)):
             if not src:
                 continue
             # "null" Origin is what some sandboxed iframes / file://
             # contexts send. Treat as cross-origin.
             if src == "null":
                 return False
-            p = urlparse(src)
-            src_hp = _canon_host((p.hostname or "").lower()) if p.hostname else ""
-            if not src_hp:
-                return False
+            src_hp = _source_hostname(src, is_origin=is_origin)
             # RM-759: a page served from a name this machine does not
             # answer to is a rebinding, whatever its port or Host.
-            if not is_allowed_host(src_hp):
+            if not src_hp or not is_allowed_host(src_hp):
                 return False
             # Same hostname is fine (port may differ - e.g. a page on
             # another loopback port of this machine).
@@ -663,13 +724,16 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
         # Browser-driven cross-origin POSTs (Origin/Referer mismatch) are
         # rejected with 403; script callers without those headers pass.
         if not self._csrf_ok():
-            log.warning("do_POST CSRF reject peer=%s path=%s origin=%r "
-                        "referer=%r host=%r",
+            # S144-T-2564: every field capped and scrubbed (_log_value); an
+            # unbounded %r wrote up to three 64 KiB header values per
+            # refused request. Every line of a repeated header is shown.
+            log.warning("do_POST CSRF reject peer=%s path=%s origin=%s "
+                        "referer=%s host=%s",
                         self._peer(),
-                        _scrub_log(self.path),
-                        self.headers.get("Origin"),
-                        self.headers.get("Referer"),
-                        self.headers.get("Host"))
+                        _log_value(self.path),
+                        _log_value(_header_lines(self.headers, "Origin")),
+                        _log_value(_header_lines(self.headers, "Referer")),
+                        _log_value(_header_lines(self.headers, "Host")))
             self._send(403, b'{"error":"cross_origin"}', "application/json")
             return
         # Lane 8, 2026-08-30: every body control below keys off Content-Length
