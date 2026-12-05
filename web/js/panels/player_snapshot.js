@@ -129,15 +129,19 @@ function _barHtml(bar) {
   const b = bar || {};
   const key = _esc(b.key || "");
   const label = _esc(b.label || key.toUpperCase());
-  const score = _clamp01to100(b.score);
+  // S144-U-729: a null / absent / non-numeric score is an axis the source
+  // did not grade - "-" with an empty track, never a measured "0".
+  const graded = b.score != null && b.score !== "" && isFinite(+b.score);
+  const score = graded ? _clamp01to100(b.score) : 0;
   const prov = b.provenance === "inferred" ? " ps-inferred" : "";
   return (
-    '<div class="ps-bar' + prov + '" data-key="' + key + '">' +
+    '<div class="ps-bar' + prov + '" data-key="' + key + '"' +
+      (graded ? "" : ' data-ungraded="true"') + ">" +
       '<span class="ps-bar-label">' + label + "</span>" +
       '<div class="ps-bar-track">' +
         '<div class="ps-bar-fill" style="width:' + score + '%"></div>' +
       "</div>" +
-      '<span class="ps-bar-value">' + Math.round(score) + "</span>" +
+      '<span class="ps-bar-value">' + (graded ? Math.round(score) : "-") + "</span>" +
     "</div>"
   );
 }
@@ -288,6 +292,7 @@ export function renderPlayerSnapshot(el, model) {
 }
 
 export const __test = {
+  _barHtml,
   _clamp01to100,
   _bandVar,
   _toneVar,

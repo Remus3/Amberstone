@@ -1183,10 +1183,18 @@ function _setRubricComponents(_data) {
 // Task 7 (spec 7.2): shared axis-saturation formula - identical to the
 // one _setRubricComponents used before its DOM write was suppressed.
 // sat = comp / (2*weight), clamped [0,1]; *100 for a 0..100 bar score.
+// S144-U-729: null when the rubric did not grade the axis - its weight is
+// absent or not > 0 (the data/post_game_rubric_weights.json override can
+// set 0), or its component is absent / non-numeric. The card paints null
+// as "-" and never names an ungraded axis as a strong or weak tag; it
+// used to read 0, a measured "0" on an axis the grade never judged.
 function _pgrSaturation(comps, weights, compKey, weightKey) {
-  const comp = Number(comps && comps[compKey]);
-  const w = Number(weights && weights[weightKey]);
-  if (!Number.isFinite(comp) || !Number.isFinite(w) || w <= 0) return 0;
+  const rawComp = comps ? comps[compKey] : null;
+  const rawW = weights ? weights[weightKey] : null;
+  if (rawComp == null || rawW == null) return null;
+  const comp = Number(rawComp);
+  const w = Number(rawW);
+  if (!Number.isFinite(comp) || !Number.isFinite(w) || !(w > 0)) return null;
   let sat = comp / (2 * w);
   if (sat < 0) sat = 0;
   if (sat > 1) sat = 1;
@@ -1289,7 +1297,12 @@ function _buildPgrSnapshotModel(m, rubric) {
   const satObj  = _pgrSaturation(comps, weights, "obj_participation", "obj_participation");
   const satDpm  = _pgrSaturation(comps, weights, "dpm", "damage_per_min");
   const satVis  = _pgrSaturation(comps, weights, "vision", "vision_score");
-  const satCombat = (satKda + satDpm) / 2;
+  // S144-U-729: COMBAT is the mean of its GRADED halves only; null when
+  // neither KDA nor DPM was graded.
+  const combatHalves = [satKda, satDpm].filter((s) => s !== null);
+  const satCombat = combatHalves.length
+    ? combatHalves.reduce((a, b) => a + b, 0) / combatHalves.length
+    : null;
 
   const bars = [
     { key: "income",     label: "INCOME",     score: satCs,     provenance: "source_truth" },
@@ -1324,22 +1337,28 @@ function _buildPgrSnapshotModel(m, rubric) {
     { key: "kp", value: kpVal, provenance: "source_truth" },
   ];
 
+  // S144-U-729: only GRADED axes (non-null saturation) can name the strong
+  // or weak tag; with none graded both slots are omitted (the card
+  // contract: "a slot is omitted, never invented").
   const axisScores = [
     ["kda", satKda], ["cs_per_min", satCs], ["obj_participation", satObj],
     ["vision", satVis], ["dpm", satDpm],
-  ];
-  let strongest = axisScores[0];
-  let weakest = axisScores[0];
+  ].filter((pair) => pair[1] !== null);
+  let strongest = axisScores[0] || null;
+  let weakest = axisScores[0] || null;
   for (const pair of axisScores) {
     if (pair[1] > strongest[1]) strongest = pair;
     if (pair[1] < weakest[1]) weakest = pair;
   }
   const roleTag = String((rubric && rubric.role) || "").trim();
-  const tags = [
-    { label: _PGR_AXIS_TAG[strongest[0]] || "Balanced", tone: "strong" },
-    { label: roleTag || "This Match", tone: "neutral" },
-    { label: _PGR_AXIS_TAG_WEAK[weakest[0]] || "Balanced", tone: "weak" },
-  ];
+  const neutralTag = { label: roleTag || "This Match", tone: "neutral" };
+  const tags = strongest
+    ? [
+      { label: _PGR_AXIS_TAG[strongest[0]] || "Balanced", tone: "strong" },
+      neutralTag,
+      { label: _PGR_AXIS_TAG_WEAK[weakest[0]] || "Balanced", tone: "weak" },
+    ]
+    : [neutralTag];
 
   const hasRubric = !!(rubric && rubric.ok);
   return {
@@ -2298,4 +2317,7 @@ document.addEventListener("rc:champ-aliases-ready", () => {
 
 // RM-967: the icon tag builders, exposed for web/js/panels/pgr_cdn_fallback.test.mjs
 // (same shape as dev.js __test). Not a runtime API.
-export const __test = { _itemImgTag, _summonerImgTag };
+// S144-U-729: the snapshot adapter, for pgr_snapshot_ungraded_axis.test.mjs.
+export const __test = {
+  _itemImgTag, _summonerImgTag, _pgrSaturation, _buildPgrSnapshotModel,
+};
