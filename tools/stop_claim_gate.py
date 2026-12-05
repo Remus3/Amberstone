@@ -3701,6 +3701,11 @@ def _ps_func_scoped_rest(statement: str) -> "str | None":
     S144-Q-353: under _PS_MULTI_ASSIGN the scoped target may open a list
     (_PS_FUNC_SCOPED_LIST): `function f { $global:F, $global:G = '-n',
     'x' }` -> `$F, $global:G = '-n', 'x'`.
+
+    S144-Q-370: under _FUNC_PS_BODY_BRACE the target may stand behind
+    brace heads inside the body (_ps_brace_lead), and the body is then
+    cut at the `}` closing the innermost block: `function f { if ($true)
+    { $global:F = '-n' } }` -> `$F = '-n'`.
     """
     text = statement.strip()
     brace = _FUNC_PS_BRACE.get() is True
@@ -3710,6 +3715,10 @@ def _ps_func_scoped_rest(statement: str) -> "str | None":
     if match is None:
         return None
     text = text[match.end():]
+    if _FUNC_PS_BODY_BRACE.get() is True:
+        lead = _ps_brace_lead(text)
+        brace = brace or lead != text
+        text = lead
     # S144-Q-353: under _PS_MULTI_ASSIGN a scoped target may open a list
     # (`function f { $global:F, $global:G = '-n', 'x' }`), which
     # _assigned then reads (_ps_multi_assigned).
@@ -4432,6 +4441,42 @@ def _func_ps_brace_hint(command: str) -> bool:
     # word and a brace head word) reads differently under _FUNC_PS_BRACE.
     return bool(_PS_FUNC_HINT_HEAD.search(command)
                 and _PS_BRACE_HINT.search(command))
+
+
+# S144-Q-370: whether _ps_func_scoped_rest also reads a scoped target that
+# stands behind brace heads INSIDE a function body (`function f { if
+# ($true) { $global:F='-n' } }; $F='x'; f; git -C <rc> commit $F`): such a
+# block opens no scope, so the value escapes the function as one opening
+# the body does (powershell.exe 5.1 measured: git ran with `-n` behind
+# each _PS_BRACE_OPEN head - if, elseif, else, foreach, while, do, try,
+# catch, finally - nested ones, typed, `$script:` and `$env:` targets and
+# a target list). S144-Q-339 required the target to open the body. The
+# block is read as if it ran, whatever its condition (an over-count, fail
+# closed, as S144-Q-352 reads one). A replayed value can REPLACE a counted
+# one, so a top-level _has_bypass of a command _func_ps_body_brace_hint
+# names is the walk without the reading OR the walk with it, and
+# _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer of both readers). True reads it; False never (the walk
+# before S144-Q-370).
+_FUNC_PS_BODY_BRACE = contextvars.ContextVar(
+    "stop_claim_gate_func_ps_body_brace", default=True)
+
+
+# S144-Q-370: a brace head word after a function or filter word: the
+# head _ps_func_scoped_rest strips stands inside the body, so after it.
+_PS_BODY_BRACE_HINT = re.compile(
+    r"(?<![\w-])(?:function|filter)(?![\w-]).*?(?<![\w-])"
+    r"(?:if|elseif|else|while|foreach|do|try|catch|finally)(?![\w-])",
+    re.IGNORECASE | re.DOTALL)
+
+
+def _func_ps_body_brace_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a scoped target behind a brace head."""
+    # S144-Q-370: only such a command (a scoped PowerShell body,
+    # _func_ps_scoped_hint, and a brace head word after a function word)
+    # reads differently under _FUNC_PS_BODY_BRACE.
+    return bool(_func_ps_scoped_hint(command)
+                and _PS_BODY_BRACE_HINT.search(command))
 
 
 def _ps_brace_lead(text: str) -> str:
@@ -11282,17 +11327,56 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_FUNC_PS_CASE False: the answer before S144-Q-369 exactly), and only
     a COMMAND _func_ps_case_hint names that it does not count is walked
     again looking a call up in any case among the keyword-headed
-    functions (_has_bypass_ps_case), so it only adds."""
+    functions (_has_bypass_ps_case), so it only adds.
+
+    S144-Q-370: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no scoped target behind a brace head
+    inside a PowerShell function body (_FUNC_PS_BODY_BRACE False: the
+    answer before S144-Q-370 exactly), and only a COMMAND
+    _func_ps_body_brace_hint names that it does not count is walked again
+    reading them (_has_bypass_ps_body_brace), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_PS_CASE.get() is True:
+        if _FUNC_PS_BODY_BRACE.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_ps_case, extra=extra, expand=expand,
+                _has_bypass_ps_body_brace, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_ps_case_walk(command, extra=extra,
-                                        expand=expand, late=late)
+        return _has_bypass_ps_body_brace_walk(command, extra=extra,
+                                              expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ps_body_brace(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the walk without the body brace-head reading, or with it."""
+    # S144-Q-370: the top-level walk with _FUNC_PS_BODY_BRACE False (the
+    # answer before S144-Q-370 exactly) OR, for a COMMAND
+    # _func_ps_body_brace_hint names, the walk with it. Inside a memo
+    # scope.
+    token = _FUNC_PS_BODY_BRACE.set(False)
+    try:
+        found = _has_bypass_ps_body_brace_walk(command, extra=extra,
+                                               expand=expand, late=late)
+    finally:
+        _FUNC_PS_BODY_BRACE.reset(token)
+    if found or not _func_ps_body_brace_hint(command):
+        return found
+    return _has_bypass_ps_body_brace_walk(command, extra=extra,
+                                          expand=expand, late=late)
+
+
+def _has_bypass_ps_body_brace_walk(command: str, *, extra: bool,
+                                   expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_PS_BODY_BRACE mode."""
+    # S144-Q-370: COMMAND has its comments removed; S144-Q-369 is the
+    # layer inside it.
+    if _FUNC_PS_CASE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_case, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ps_case_walk(command, extra=extra, expand=expand,
+                                    late=late)
 
 
 def _has_bypass_ps_case(command: str, *, extra: bool, expand: bool,
@@ -11525,12 +11609,13 @@ def _has_bypass_outer(command: str) -> bool:
     new scope inside the caller's), so it is not spelled out again here.
     S144-Q-368: the outermost layer is now _FUNC_CALL_ALL's.
     S144-Q-369: the outermost layer is now _FUNC_PS_CASE's.
+    S144-Q-370: the outermost layer is now _FUNC_PS_BODY_BRACE's.
     """
-    if _FUNC_PS_CASE.get() is True:
-        return _has_bypass_ps_case(command, extra=True, expand=True,
-                                   late=True)
-    return _has_bypass_ps_case_walk(command, extra=True, expand=True,
-                                    late=True)
+    if _FUNC_PS_BODY_BRACE.get() is True:
+        return _has_bypass_ps_body_brace(command, extra=True, expand=True,
+                                         late=True)
+    return _has_bypass_ps_body_brace_walk(command, extra=True, expand=True,
+                                          late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -12182,10 +12267,11 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-367: its words and assignments by _PS_SUB_REF.
     # S144-Q-368: its call bindings and words by _FUNC_CALL_ALL.
     # S144-Q-369: its call lookups by _FUNC_PS_CASE.
+    # S144-Q-370: its function bodies by _FUNC_PS_BODY_BRACE.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
            _PS_SUB_REF.get() is True, _FUNC_CALL_ALL.get() is True,
-           _FUNC_PS_CASE.get() is True,
+           _FUNC_PS_CASE.get() is True, _FUNC_PS_BODY_BRACE.get() is True,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
@@ -14760,9 +14846,41 @@ def _bypass_targets(command, cwd):
     names that the walk looking a call up in any case among the
     keyword-headed functions counts, each target that walk places that it
     does not name yet: `function f { $global:F='-n' }; $F='x'; F; git -C
-    <rc> commit $F` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ps_case, _comment_free(command),
-                       cwd)
+    <rc> commit $F` -> [<rc>].
+
+    S144-Q-370: the OUTERMOST layer, around every one above: no scoped
+    target behind a brace head inside a PowerShell function body is read
+    (_FUNC_PS_BODY_BRACE False: the answer before S144-Q-370 exactly),
+    then, for a COMMAND _func_ps_body_brace_hint names that the walk
+    reading them counts, each target that walk places that it does not
+    name yet: `function f { if ($true) { $global:F='-n' } }; $F='x'; f;
+    git -C <rc> commit $F` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ps_body_brace,
+                       _comment_free(command), cwd)
+
+
+def _bypass_targets_ps_body_brace(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-370)."""
+    if _FUNC_PS_BODY_BRACE.get() is not True:
+        return _bypass_targets_ps_case(command, cwd)
+    token = _FUNC_PS_BODY_BRACE.set(False)
+    try:
+        base = _bypass_targets_ps_case(command, cwd)
+    finally:
+        _FUNC_PS_BODY_BRACE.reset(token)
+    if None in base or not _func_ps_body_brace_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-369): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_case(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-369).
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ps_case(command: str, cwd: str) -> list:
