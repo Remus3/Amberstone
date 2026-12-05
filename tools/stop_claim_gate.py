@@ -4711,10 +4711,12 @@ def _func_call_state():
     # (_paren_track). S144-Q-359: "chained" whether the last statement
     # read is chained (_func_chained), for _func_replay_placed.
     # S144-Q-361: "args" the words the last statement's call passes
-    # (_call_args), for the replay and the body text.
+    # (_call_args), for the replay and the body text. S144-Q-379:
+    # "parenopen" the parens left open when "parencall" is made in the
+    # statement a subshell `(` opens and leaves open (_func_paren_record).
     return {"frames": [], "defs": {}, "subdefs": {}, "subcall": None,
             "parencall": None, "parens": [], "chained": False,
-            "args": None}
+            "args": None, "parenopen": None}
 
 
 def _past_heads(text):
@@ -5169,6 +5171,8 @@ def _func_calls(state, statement, *, chained: bool = False):
     # (S144-Q-357 (c): and "parencall").
     state["subcall"] = None
     state["parencall"] = None
+    # S144-Q-379: set below only with "parencall" (_func_paren_record).
+    state["parenopen"] = None
     # S144-Q-361: set below only for a statement that names a call.
     state["args"] = None
     # S144-Q-359: for the replay of a call STATEMENT makes.
@@ -5412,6 +5416,46 @@ def _func_body_cd_hint(command: str) -> bool:
     # no hint of it (its own layer's promise).
     return bool(_func_head_hint(command)
                 and _FUNC_CALL_CD_HINT.search(command))
+
+
+# S144-Q-379: whether the placement walk also replays a call made in the
+# statement a subshell `(` opens and leaves open (`(g`, recorded as
+# "parencall" by S144-Q-357 (c), which returns no name for it) as it
+# replays a named call (S144-Q-359: the body's cd and assignments), and
+# puts its directory back to what it was before that statement once a
+# later statement closes the subshell (leaves fewer parens open than
+# "parenopen"). Measured with Git Bash 5.2.37: `g(){ cd ../rc; };
+# C='git commit -n'; (g; $C)` runs the commit in rc, and `(g; true); git
+# commit -n` in the caller; the walk kept the caller's directory inside
+# the subshell (a MISS at RC, fail open). A subshell body's call moves
+# nothing (its cd never leaves it). The call is recorded whether
+# _FUNC_PAREN_CALL is on or not (_func_paren_open): that mode's own layer
+# walks only a command holding a `$`. Read only by _placed_reading, and
+# only while _FUNC_CALL and _FUNC_CALL_CD are on (with no cd replay the
+# call would replay assignments only): _has_bypass tracks no
+# directory, so it needs no OR layer and no memo key; _bypass_targets
+# keeps the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_func_paren_cd). True reads it; False never (the walk
+# before S144-Q-379).
+_FUNC_PAREN_CD = contextvars.ContextVar("stop_claim_gate_func_paren_cd",
+                                        default=True)
+# S144-Q-379: a `(` that may open a subshell (not `$(`, `<(`, `>(`, `=(`
+# or `@(`, not a `NAME()` head's `( )`). Wider than
+# _FUNC_PAREN_CALL_HINT: a `{` or a keyword may follow it (`( { g; };
+# ... )`).
+_FUNC_PAREN_CD_HINT = re.compile(r"(?<![$<>=@])\((?![ \t]*\))")
+
+
+def _func_paren_cd_hint(command: str) -> bool:
+    """Return whether COMMAND may move its directory in a paren call.
+
+    S144-Q-379: only such a command (a function head, a _FUNC_CALL_CD_HINT
+    word and a _FUNC_PAREN_CD_HINT match) reads differently under
+    _FUNC_PAREN_CD. Pure.
+    """
+    return bool(_func_head_hint(command)
+                and _FUNC_CALL_CD_HINT.search(command)
+                and _FUNC_PAREN_CD_HINT.search(command))
 
 
 def _func_body_frames(frames: list, statement: str) -> bool:
@@ -5971,9 +6015,14 @@ def _func_paren_record(state: dict, text: str, name: "str | None") -> None:
     in a statement a subshell `(` opens or one whose unmatched `)` closes
     a subshell, and "prefix" its call's prefix words, when the old reading
     names no call (NAME, _call_parts' answer, is defined by neither
-    kind). Nothing is recorded otherwise.
+    kind). Nothing is recorded otherwise. S144-Q-379: under _FUNC_PAREN_CD
+    (with _FUNC_PAREN_CALL on or off) the parens are tracked too, and
+    "parenopen" is (name, the count of parens left open) when the call is
+    to a `{` body and TEXT opens with a subshell `(` it leaves open (`(g`,
+    not `(g)`), with "args" the words that call passes.
     """
-    if _FUNC_PAREN_CALL.get() is not True:
+    paren_call = _FUNC_PAREN_CALL.get() is True
+    if not paren_call and _FUNC_PAREN_CD.get() is not True:
         return
     text = _paren_heads_past(text)
     closes = _paren_track(state, text)
@@ -5982,10 +6031,13 @@ def _func_paren_record(state: dict, text: str, name: "str | None") -> None:
     inner = _paren_call_text(text, closes=closes)
     if inner is None:
         return
-    rest, _opened = _past_heads(inner.strip())
+    rest, opened = _past_heads(inner.strip())
     lead, called = _call_parts(rest)
     # S144-Q-369: a call in another case, as _FUNC_PS_CASE says.
     called = _func_ps_case_name(state, called)
+    _func_paren_open(state, text, (called, rest, opened))
+    if not paren_call:
+        return
     subdefs = (state.get("subdefs", {})
                if _FUNC_CALL_SUB.get() is True else {})
     if called in state["defs"]:
@@ -5996,6 +6048,31 @@ def _func_paren_record(state: dict, text: str, name: "str | None") -> None:
         return
     state["prefix"] = lead
     # S144-Q-361: and the words that call passes.
+    state["args"] = _call_args(rest)
+
+
+def _func_paren_open(state: dict, text: str, call: tuple) -> None:
+    """Record in STATE a call TEXT makes in the subshell it leaves open.
+
+    S144-Q-379, as _FUNC_PAREN_CD says. CALL is (called, rest, opened):
+    the name the call inside the parens runs, its text past its heads
+    and the frames those heads open (_past_heads). "parenopen" is
+    (CALLED, the count of parens left open, "parens") and "args" the
+    words REST passes, when the mode is on, CALLED is a `{` body STATE
+    defines, no function head stands in front of it (`(h(){ g`: a body,
+    not a call) and TEXT (past its keyword heads) opens with a subshell
+    `(` it does not close (`(g`, `( (g`; not `(g)` or `(g x) y`).
+    Nothing is recorded otherwise.
+    """
+    called, rest, opened = call
+    if (_FUNC_PAREN_CD.get() is not True or called not in state["defs"]
+            or any(kind in ("func", _SUB_FUNC) for kind, _name in opened)):
+        return
+    body, count = _paren_lead_strip(text)
+    if not count or _paren_close_at(body) is not None:
+        return
+    state["parenopen"] = (called, len(state.get("parens", ())))
+    # S144-Q-361: the words that call passes (None: binds none).
     state["args"] = _call_args(rest)
 
 
@@ -15009,12 +15086,21 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     calls = _func_sub_load(_func_call_state()
                            if _FUNC_CALL.get() is True else None, variables)
     called = None
+    # S144-Q-379: whether a call in the statement a subshell `(` opens is
+    # replayed, and for each such subshell still open, the parens its
+    # statement left open and HERE before it.
+    paren_cd = (calls is not None and _FUNC_PAREN_CD.get() is True
+                and _FUNC_CALL_CD.get() is True)
+    opens = []
     for begin, stop in _statement_spans(raw):
         if called is not None:
             # S144-Q-330: the call ran before this statement. S144-Q-359:
             # and moved the directory by its body's cd statements.
             here = _func_replay_placed(calls, called, variables, here)
             called = None
+        while opens and len(calls.get("parens", ())) < opens[-1][1]:
+            # S144-Q-379: the subshell closed; its cd does not leave it.
+            here = opens.pop()[2]
         # S144-Q-360: and the separator a split's piece continues by.
         inside = _inside_split(begin, reach, calls, raw, stop)
         text = raw[begin:stop]
@@ -15054,6 +15140,12 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                 # S144-Q-344: whether a `return` here is chained
                 # (S144-Q-359: and a call made here, recorded in CALLS).
                 chained=_func_chained(raw, begin, stop))
+            if (paren_cd and called is None
+                    and calls.get("parenopen") is not None):
+                # S144-Q-379: replayed before the next statement, as a
+                # named call is, inside the subshell this one opened.
+                called = calls["parenopen"][0]
+                opens.append((called, calls["parenopen"][1], here))
         statement = _bare(text)
         if not statement:
             continue
@@ -15821,9 +15913,41 @@ def _bypass_targets(command, cwd):
     for a COMMAND _func_body_cd_hint names, each target the walk that
     moves nothing at the definition places that it does not name yet:
     `cd <rc>; g(){ true; cd ../other; }; git commit -n` -> [other,
-    <rc>]."""
-    return _memo_scope(_bypass_targets_func_body_cd,
+    <rc>].
+
+    S144-Q-379: the OUTERMOST layer, around every one above: a call in the
+    statement a subshell `(` opens moves no directory (_FUNC_PAREN_CD
+    False: the answer before S144-Q-379 exactly), then, for a COMMAND
+    _func_paren_cd_hint names, each target the walk that replays that
+    call places that it does not name yet: `g(){ cd <rc>; }; C='git
+    commit -n'; (g; $C)` -> [caller, <rc>]."""
+    return _memo_scope(_bypass_targets_func_paren_cd,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_func_paren_cd(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-379)."""
+    # With no call cd replay the reading is off in _placed_reading too, so
+    # the second walk could add nothing (and the hint is not read).
+    if (_FUNC_PAREN_CD.get() is not True or _FUNC_CALL.get() is not True
+            or _FUNC_CALL_CD.get() is not True):
+        return _bypass_targets_func_body_cd(command, cwd)
+    token = _FUNC_PAREN_CD.set(False)
+    try:
+        base = _bypass_targets_func_body_cd(command, cwd)
+    finally:
+        _FUNC_PAREN_CD.reset(token)
+    # _has_bypass reads no _FUNC_PAREN_CD, so an empty BASE stays empty
+    # (as for S144-Q-359).
+    if not base or None in base or not _func_paren_cd_hint(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_body_cd(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-378):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_body_cd(command: str, cwd: str) -> list:

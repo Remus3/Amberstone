@@ -67,7 +67,8 @@ DECISIONS (recorded in the commit):
   ../other; }; git commit -n` is placed in other, bash runs it in rc,
   and a replay then starts from that wrong place; closed since, its
   shapes in CLOSED_BY_Q378); a call inside `( ...
-  )` replays no cd (S144-Q-379); a substitution in an argument after the
+  )` replays no cd (S144-Q-379, closed since, its shape in
+  CLOSED_BY_Q379); a substitution in an argument after the
   call (`g; echo $(git commit -n)`) loses its _ARG_SUBS recording when
   the walk runs twice in one memo scope (S144-Q-380).
 """
@@ -167,10 +168,15 @@ PLACED_OTHER = {
     "g(){ cd ../rc; }; g; cd ../other; git commit -n": ["other", "other"],
 }
 
-# Bash RAN in rc; still missed, filed (S144-Q-379, S144-Q-380).
+# Bash RAN in rc; still missed, filed (S144-Q-380).
 STILL_MISSED = [
-    "g(){ cd ../rc; }; " + _SET + "(g; $C)",
     "g(){ cd ../rc; }; g; echo $(git commit -n)",
+]
+
+# Bash RAN in rc; missed until S144-Q-379 (a call inside `( ... )`
+# replayed no cd). Counted now; a miss with that mode off.
+CLOSED_BY_Q379 = [
+    "g(){ cd ../rc; }; " + _SET + "(g; $C)",
 ]
 
 # Bash RAN in rc; missed until S144-Q-378 (the definition-time reading
@@ -286,10 +292,22 @@ def test_closed_by_q378(shape, tmp_path):
         gate._FUNC_BODY_CD.reset(token)
 
 
+@pytest.mark.parametrize("shape", CLOSED_BY_Q379)
+def test_closed_by_q379(shape, tmp_path):
+    """S144-Q-379 closed these: counted now, a miss with its mode off."""
+    caller, rc_common = _repos(tmp_path)
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+    token = gate._FUNC_PAREN_CD.set(False)
+    try:
+        assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+    finally:
+        gate._FUNC_PAREN_CD.reset(token)
+
+
 @pytest.mark.parametrize("shape", [
     *NOW_AT_RC, *ALREADY_COUNTED, *FAIL_CLOSED, *RECORDED_OVER_COUNTS,
     *UNCHANGED, *PREFIX_KEPT, *PLACED_OTHER, *STILL_MISSED,
-    *CLOSED_BY_Q378])
+    *CLOSED_BY_Q378, *CLOSED_BY_Q379])
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
     caller, _ = _repos(tmp_path)
     old = _old(gate._bypass_targets, shape, caller)
