@@ -368,7 +368,7 @@ _CENSUS = {
     "tools/gated_rm869_vision_fields.py": 6,
     "tools/gated_rm881_duo_lobby.py": 1,
     "tools/gated_tft15_planner.py": 4,
-    "tools/gated_tft_live_keys.py": 5,
+    "tools/gated_tft_live_keys.py": 4,
     "tools/gated_tft_lt02r.py": 6,
     "tools/gated_tft_qa_summary.py": 1,
     "tools/gated_tls_2999_probe.py": 7,
@@ -475,14 +475,14 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 8,
 }
 
-_TOTAL = 1170
+_TOTAL = 1169
 _FILES = 417
 _TOP_DIRS = {
-    "tools": 674, "ops": 178, "scripts": 87, "core": 64, "docs": 53, "tft": 52, "agents": 21, "<root>": 12, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
+    "tools": 673, "ops": 178, "scripts": 87, "core": 64, "docs": 53, "tft": 52, "agents": 21, "<root>": 12, "lib": 9, "lcu": 7, "modules": 6, "dashboard": 5, "coaches": 2,
 }
 _SPLITS = {
-    "name_token": 1170, "module_level": 1168, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
-    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1021,
+    "name_token": 1169, "module_level": 1167, "in_except_handler": 2, "async": 0, "decorated": 1, "dunder": 0,
+    "method": 0, "nested": 0, "yield": 3, "annotated_return": 1020,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files (none carries a row) and the launcher.
