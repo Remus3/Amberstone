@@ -27,7 +27,7 @@ e56ad2b048174d8ff581f56a3fc1265642adf1446504ae11f8d4c89be3fe8592  web/js/panels/
 
 da7935397d50325950a83f01a00538020728830daa7fc0213759bafc0a5fd70a  web/js/panels/coach_decisions.js
 
-9c89a915c58585e98f168c5c9895bfda8b4a34cde3e28bbb0d8dadfc0f4b155b  web/js/panels/dev.js
+457e426b9c834f660370706d76f5628be95fc75ea98dfdf97af20a8ea518731f  web/js/panels/dev.js
 
 59cfe064debced34143ced52b82b34e0814597ef2e440dfd3b9b60da16eefd47  web/js/panels/draft_elo.js
 

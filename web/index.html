@@ -1634,8 +1634,10 @@
             <div class="replay-meta" id="replay-meta">Select a match from the list &lt;-</div>
             <div class="replay-clock" id="replay-clock">-</div>
           </div>
+          <!-- S144-U-730: named; dev.js sets aria-valuetext to the frame's
+               minute, so the scrubber never speaks a bare frame index. -->
           <input type="range" id="replay-slider"
-                 class="replay-slider"
+                 class="replay-slider" aria-label="Match timeline"
                  min="0" max="0" value="0" step="1"
                  disabled />
           <!-- RM-641 (X-41, ADR-016): local recording of this match with a
@@ -1889,7 +1891,10 @@
                  col2 = Vision/Damage; col3 = CS/CS-min;
                  col4 = Tanked/Sustain. Areas defined in CSS. -->
             <div class="lm-rank-compare-head" style="grid-area: selector;">
+              <!-- S144-U-730: aria-label names the picker; data-tt is the
+                   app tooltip, which a screen reader never reads. -->
               <select class="lm-rank-select" id="lm-rank-select"
+                      aria-label="Rank tier to compare this match against"
                       data-tt="Pick a rank tier to compare this match against the typical expected values at that tier (Mode + Tier-averaged stats).">
                 <option value="">- off -</option>
                 <option value="iron">Iron</option>

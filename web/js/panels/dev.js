@@ -575,7 +575,11 @@ function _replayLoadMatch(matchId, rowEl, opts) {
     _REPLAY.pendingId = null;
     _REPLAY.snapshotIdx = 0;
     const slider = document.getElementById("replay-slider");
-    if (slider) { slider.max = "0"; slider.value = "0"; slider.disabled = true; }
+    if (slider) {
+      slider.max = "0"; slider.value = "0"; slider.disabled = true;
+      // S144-U-730: no frame, no value text (never the last match's minute).
+      slider.removeAttribute("aria-valuetext");
+    }
     const m = document.getElementById("replay-meta");
     if (m) m.textContent = "could not load " + matchId + " - pick it again to retry";
     _replayShowNoFrames("match did not load");
@@ -653,7 +657,11 @@ function _replayShowPending() {
   _REPLAY.match = null;
   _REPLAY.snapshotIdx = 0;
   const slider = document.getElementById("replay-slider");
-  if (slider) { slider.max = "0"; slider.value = "0"; slider.disabled = true; }
+  if (slider) {
+    slider.max = "0"; slider.value = "0"; slider.disabled = true;
+    // S144-U-730: no frame, no value text (never the last match's minute).
+    slider.removeAttribute("aria-valuetext");
+  }
   const clock = document.getElementById("replay-clock");
   if (clock) clock.textContent = "-";
   _REPLAY_MAP.model = null;
@@ -710,6 +718,10 @@ function _replayRenderSnapshot(idx, mapTms) {
   const snap = d.snapshots[Math.max(0, Math.min(idx, d.snapshots.length - 1))];
   const clock = document.getElementById("replay-clock");
   if (clock) clock.textContent = `t = ${snap.minute.toFixed(1)}min`;
+  // S144-U-730: the scrubber speaks the minute the clock shows, never the
+  // bare frame index its value holds.
+  const slider = document.getElementById("replay-slider");
+  if (slider) slider.setAttribute("aria-valuetext", `${snap.minute.toFixed(1)} min`);
   // RM-612: the slider puts the map on the frame time; a timeline-event seek
   // passes the event's exact clock so the map shows that moment (with halos
   // for sample age) while the grid shows the nearest frame.
