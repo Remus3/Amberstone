@@ -19,7 +19,7 @@ import {
   _resolveItemId, _splitItemList, componentProgress,
 } from '../lib/items_index.js';
 import { scorerUnit } from '../lib/scorer_units.js';
-import { installItemTooltip } from '../lib/overlay_tooltip.js';
+import { installItemTooltip, itemTipKey, syncItemTipAnchor } from '../lib/overlay_tooltip.js';
 import { installItemRadial, radialFocusKey, radialRestoreIndex, restoreRadialFocus, syncRadialAnchor } from '../lib/overlay_item_radial.js';
 import { tftHpBand, stageOf as tftStageOf, intIn as tftIntIn } from '../lib/overlay_tft.js';
 import { mountTftCompBook, unmountTftCompBook } from './tft_comps.js';
@@ -1080,6 +1080,9 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   const itemFocus = (typeof document !== "undefined") ? radialFocusKey(build, document) : null;
   // S144-U-598: and for a focused DEFENSE tile (a Tab stop since S144-U-598).
   const defFocus = (typeof document !== "undefined") ? _defFocusKey(build, document) : null;
+  // S144-U-751: and the icon a WP-D1 item card is up (or pending) for, so the
+  // card is handed to its rebuilt icon instead of left over a removed one.
+  const tipKey = itemTipKey(build);
   // The SHAPER row of the module built below, if one is; the focus hand-back
   // waits for the end of the rebuild (S144-U-375, at the bottom).
   let shaperHost = null;
@@ -1278,6 +1281,8 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
   // S144-U-598: the DEFENSE row is built without the module too, so its
   // hand-back does not wait on shaperHost.
   if (defFocus) _restoreDefFocus(build, defFocus);
+  // S144-U-751: last, after any focus hand-back re-armed its icon.
+  if (tipKey) syncItemTipAnchor(build, tipKey);
 }
 
 // --- S134 T1: live game WITHOUT a :2999 feed (TFT / unresolved mode) ---------

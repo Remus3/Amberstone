@@ -66,9 +66,11 @@ REPAINT_PAGES = {
                           "div.csv-build-row"},
     "champ-select-arena": {"#csv-rune-save-default", "div.csv-build-path-row"},
 }
-# The Active Match build-order strip: the next buy, then the classless items.
+# The Active Match build-order strip: the next buy, then the classless items
+# (S144-U-751: every WP-D1 item card icon carries data-item-tip).
 _BUILD_ORDER = {"div.bm-next",
-                "div[aria-haspopup][data-radial-item][data-radial-name][role]"}
+                "div[aria-haspopup][data-item-tip][data-radial-item]"
+                "[data-radial-name][role]"}
 # Disclosure kinds a page must open beyond the header view menu.
 OWN_POPUPS = {
     "lobby": {"#lv-lane-primary", "#lv-lane-secondary", "#lv-mode-trigger"},

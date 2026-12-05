@@ -55,7 +55,7 @@ b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/ove
 
 5a94d4e5e2cc0a011fff82062a0790cd6aa8c2d38da78ae8e35056dac7ab2ae9  web/js/lib/overlay_tft_comps.js
 
-17d9f3bf42df8f57c1993a51e5dcd7b3594903e2ab50e3c554530aae0ddd67d1  web/js/lib/overlay_tooltip.js
+7aaccad7203994d1bd42d679cf4f86b6a473215fcb5f44fd13b95ab8d5161317  web/js/lib/overlay_tooltip.js
 
 861f0c4213da0bd03046ad8fa6ad8b2cf4ca93d92e1d3d2da8267918101acafc  web/js/lib/scorer_units.js
 
