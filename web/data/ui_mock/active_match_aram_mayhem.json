@@ -5,7 +5,8 @@
   "phase": "InProgress",
   "coach": {
     "champion": "Ziggs",
-    "game_time": "09:47",
+    "game_time": "9:47",
+    "game_time_s": 587,
     "level": 13,
     "items": ["Luden's Companion", "Sorcerer's Shoes", "Shadowflame"],
     "action": "Mayhem tempo - shove and poke the choke, never walk up alone",

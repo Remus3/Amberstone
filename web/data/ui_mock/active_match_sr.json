@@ -5,7 +5,7 @@
   "phase": "InProgress",
   "coach": {
     "champion": "Jinx",
-    "game_time": "18:42",
+    "game_time_s": 1122,
     "level": 11,
     "items": ["Berserker's Greaves", "Statikk Shiv", "Runaan's Hurricane"],
     "action": "Push bot to tier-2 then rotate mid for plate gold",

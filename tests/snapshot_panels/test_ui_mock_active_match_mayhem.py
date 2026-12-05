@@ -98,7 +98,7 @@ def test_mayhem_ui_mock_renders_the_aram_view_of_the_fixture(
         assert page.locator("#view-active-match").is_visible()
         assert page.evaluate(
             "document.getElementById('am-sub').textContent"
-        ) == "ARAM - Ziggs - 09:47 - phase InProgress"
+        ) == "ARAM - Ziggs - 9:47 - phase InProgress"
         call = page.evaluate(
             "document.getElementById('am-call-body').innerText"
         )
