@@ -74,8 +74,9 @@ def _store() -> DecisionStore:
 def _scrub(s: str) -> str:
     """Collapse whitespace runs to one space; drop controls, surrogates, Cf.
 
-    core.coach_choices drops Cc / Cs from the chip text this echoes; the log
-    also drops FORMAT characters (Cf: bidi overrides and isolates, zero-width
+    The same rule as core.coach_choices._scrub, which builds the chip text
+    this echoes (aligned in cycle 620, S144-T-2549): drop FORMAT characters
+    (Cf: bidi overrides and isolates, zero-width
     space, BOM, word joiner, soft hyphen, the invisible U+E0000 TAG block),
     which carry no visible text but can reorder or hide it (s144 true-audit
     cycle 618, S144-T-2547). The two zero-width JOINERS are kept inside text

@@ -29,9 +29,10 @@ Logging the user's selection lives in ``core.decision_detector.record_coach_choi
 Trust boundary (s144 true-audit): ``choices`` is model output. A text field is
 a reading only when it is a str or a finite non-bool number (a container, a
 bool, NaN / inf and an int too long to print are no reading); whitespace runs
-collapse to one space, other control characters and lone surrogates drop, and
-a truncated field ends in "..." WITHIN its cap (the chip renderer slices at
-the same caps, so a marker past the cap was cut off). Keys are the A / B / C
+collapse to one space, other control characters, lone surrogates and format
+characters (bar the two zero-width joiners) drop, and a truncated field ends
+in "..." WITHIN its cap, counted in the UTF-16 code units the chip renderer's
+slice counts (a marker past the cap was cut off). Keys are the A / B / C
 the Alt+1..3 hotkeys address, unique per list; rebranch_to is A / B / C and
 never the chip's own key. Malformed entries do not consume the 3-choice cap.
 """
@@ -63,6 +64,10 @@ _MAX_SCAN = 16
 # past ~4300 digits, and no chip text is a 20-digit number).
 _MAX_NUMBER_CHARS = 20
 _ELLIPSIS = "..."
+# ZWNJ, ZWJ: the only format (Cf) characters _scrub keeps.
+_JOINERS = "\u200c\u200d"
+# The last code point that is ONE UTF-16 code unit.
+_BMP_MAX = 0xFFFF
 
 
 @pydantic.dataclasses.dataclass(frozen=True)
@@ -120,24 +125,58 @@ def _as_text(v: object) -> str:
     return s if len(s) <= _MAX_NUMBER_CHARS else ""
 
 
+# FORMAT characters (Cf: bidi overrides and isolates, zero-width space, BOM,
+# word joiner, soft hyphen, the invisible U+E0000 TAG block) carry no visible
+# text but reorder or hide it on the chip, so they drop like the controls. The
+# two zero-width JOINERS stay inside text (emoji ZWJ sequences, Persian /
+# Indic ZWNJ), but a value made only of joiners and spaces is "" - no reading,
+# so such a label is no chip. The same rule as
+# dashboard/routes_coach_choice._scrub, which logs the label a chip click
+# posts back (s144 true-audit cycle 620, S144-T-2549).
 def _scrub(s: str) -> str:
-    """Collapse whitespace runs to one space; drop other controls + surrogates."""
+    """Collapse whitespace runs to one space; drop controls, surrogates, Cf."""
     kept = []
     for ch in s:
         if ch.isspace():
             kept.append(" ")
-        elif unicodedata.category(ch) in ("Cc", "Cs"):
+        elif ch in _JOINERS:
+            kept.append(ch)
+        elif unicodedata.category(ch) in ("Cc", "Cf", "Cs"):
             continue
         else:
             kept.append(ch)
-    return " ".join("".join(kept).split())
+    out = " ".join("".join(kept).split())
+    return out if out.strip(_JOINERS + " ") else ""
+
+
+# Length in UTF-16 code units - what the chip renderer's slice counts.
+def _units(s: str) -> int:
+    return len(s) + sum(1 for ch in s if ord(ch) > _BMP_MAX)
+
+
+# web/js/panels/coach_choices.js slices each field at the same cap with
+# String.prototype.slice, which counts UTF-16 code units: a character past
+# U+FFFF is two of them. Counting code points let such a field overrun the
+# slice, which split the surrogate pair (a U+FFFD on the chip) or cut the
+# "..." marker off (S144-T-2553). The cut never splits a character and drops
+# a joiner left dangling at the cut. Returns ``s`` cut to at most ``limit``
+# UTF-16 code units, the marker included.
+def _cap(s: str, limit: int) -> str:
+    if _units(s) <= limit:
+        return s
+    budget = max(0, limit - len(_ELLIPSIS))
+    used = 0
+    end = 0
+    for ch in s:
+        used += 2 if ord(ch) > _BMP_MAX else 1
+        if used > budget:
+            break
+        end += 1
+    return s[:end].rstrip(_JOINERS + " ") + _ELLIPSIS
 
 
 def _coerce_str(v: object, limit: int) -> str:
-    s = _scrub(_as_text(v))
-    if len(s) > limit:
-        s = s[: max(0, limit - len(_ELLIPSIS))].rstrip() + _ELLIPSIS
-    return s
+    return _cap(_scrub(_as_text(v)), limit)
 
 
 def _coerce_band(v: object) -> str:
