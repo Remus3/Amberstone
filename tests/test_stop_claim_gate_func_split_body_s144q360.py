@@ -36,6 +36,9 @@ DECISIONS (recorded in the commit):
 - The replay still reads a continuation piece as a caller statement
   (unchanged): `h(){ r=$(true; C=x); }; h; g` stays a miss and two
   shapes stay over-counts (REPLAY_UNCHANGED); filed S144-Q-381.
+  S144-Q-381 closed the miss (CLOSED_BY_Q381: a split substitution's
+  pieces keep their assignments in its subshell, _SPLIT_SUBSHELL); the
+  two over-counts stay counted (fail closed, its layer keeps them).
 - `$(false && g)` and `$(true || g)` in a body count, as the walk
   already counts them at the top level (no command is evaluated):
   recorded over-counts, fail closed. Reverses if: the walk evaluates
@@ -129,11 +132,14 @@ UNCHANGED = [
 # S144-Q-381 (filed): the call replay reads a continuation piece as a
 # statement of the caller; this row leaves that reading as it was.
 REPLAY_UNCHANGED = [
-    # bash runs it in rc; the walk misses it (the replay reads `C=x`).
-    (_G + _SET + "h(){ r=$(true; C=x); }; h; g", []),
     # bash runs nothing; the walk counts each (over-counts).
     (_G + "h(){ r=$(true; C=" + _GIT + "); }; C=x; h; g", ["rc"]),
     ("g(){ C=" + _GIT + "; }; C=x; h(){ r=$(true; g); }; h; $C", ["rc"]),
+]
+# S144-Q-381 closed it: bash runs it in rc; the walk read `C=x` as the
+# caller's (with _SPLIT_SUBSHELL off, as before: a miss).
+CLOSED_BY_Q381 = [
+    _G + _SET + "h(){ r=$(true; C=x); }; h; g",
 ]
 # Over-counts recorded as decisions (fail closed; see the docstring).
 OVER_COUNTS = [
@@ -191,7 +197,7 @@ def test_each_new_place_was_unplaced_before_this_row(shape, tmp_path):
 
 @pytest.mark.parametrize(
     "shape", NOW_AT_RC + NOW_AT_RC_BY_CD + NOW_PLACED + OTHER_ONLY
-    + OVER_COUNTS
+    + OVER_COUNTS + CLOSED_BY_Q381
     + [shape for shape, _names in UNCHANGED + REPLAY_UNCHANGED])
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
     caller, _ = _repos(tmp_path)
@@ -224,6 +230,26 @@ def test_unchanged_answers(shape, names, tmp_path):
     assert _old(gate._has_bypass, shape) is bool(names)
     assert _names(gate._bypass_targets(shape, caller)) == names
     assert _names(_old(gate._bypass_targets, shape, caller)) == names
+
+
+def _no_q381(func, *args, **kwargs):
+    """FUNC(*ARGS) with S144-Q-381's _SPLIT_SUBSHELL off."""
+    token = gate._SPLIT_SUBSHELL.set(False)
+    try:
+        return func(*args, **kwargs)
+    finally:
+        gate._SPLIT_SUBSHELL.reset(token)
+
+
+@pytest.mark.parametrize("shape", CLOSED_BY_Q381)
+def test_closed_by_q381(shape, tmp_path):
+    caller, rc_common = _repos(tmp_path)
+    assert gate._has_bypass(shape) is True
+    assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+    assert _no_q381(gate._has_bypass, shape) is False
+    assert _no_q381(gate._bypass_targets, shape, caller) == []
+    assert _no_q381(_old, gate._has_bypass, shape) is False
 
 
 @pytest.mark.parametrize("shape", OVER_COUNTS)
@@ -345,7 +371,11 @@ def test_the_hint_names_only_a_head_and_an_opener():
 
 def test_the_layer_base_is_the_walk_with_the_mode_off(tmp_path,
                                                       monkeypatch):
-    """The OUTERMOST layer reads the inner layers with the mode off first."""
+    """The OUTERMOST layer reads the inner layers with the mode off first.
+
+    S144-Q-381's layer, outside this one, walks it twice for a command it
+    names, so it is off here: this layer is then the outermost.
+    """
     caller, _ = _repos(tmp_path)
     modes = []
     inner = gate._bypass_targets_func_cd
@@ -355,5 +385,6 @@ def test_the_layer_base_is_the_walk_with_the_mode_off(tmp_path,
         return inner(command, cwd)
 
     monkeypatch.setattr(gate, "_bypass_targets_func_cd", spy)
-    assert _names(gate._bypass_targets(NOW_AT_RC[0], caller)) == ["rc"]
+    assert _names(_no_q381(gate._bypass_targets, NOW_AT_RC[0],
+                           caller)) == ["rc"]
     assert modes == [False, True]

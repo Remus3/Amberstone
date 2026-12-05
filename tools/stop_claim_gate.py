@@ -5290,7 +5290,9 @@ def _func_replay_bound(state: dict, call: tuple, variables: dict,
     # S144-Q-361: the caller's positions, restored after the body.
     saved = _func_replay_bind(variables, statements, args)
     try:
-        _func_replay_body(state, statements, variables, depth,
+        # S144-Q-381: the loop reads no piece a split substitution runs.
+        _func_replay_body(state, _func_replay_view(
+            _func_statements(state, name, marks=True)), variables, depth,
                           (place, flat))
     finally:
         for key, value in saved.items():
@@ -5608,6 +5610,160 @@ def _func_keep_cont(state: dict, piece: str) -> None:
             if entry != piece:
                 body.append(entry)
             return
+
+
+# S144-Q-381: whether what a split substitution runs (the pieces a
+# statement break cuts inside a `$( ... )` or backtick body, S144-Q-283
+# (a)) keeps its assignments in that substitution, as bash's subshell
+# does: (1) the walks put back, at the first piece past a split body's
+# reach, the variables they held at the first piece inside it
+# (_split_scope), and (2) the S144-Q-330 call replay skips a body's
+# continuation entries (S144-Q-360) up to the close of the substitution
+# their chain opened (_func_replay_view). Measured with Git Bash 5.2.37:
+# `C='git -C <rc> commit -n'; r=$(true; C=x); $C` and `g(){ $C; };
+# C='git -C <rc> commit -n'; h(){ r=$(true; C=x); }; h; g` run the commit
+# in rc; the walk read `C=x)` as a caller assignment (a MISS at RC, fail
+# open). The directory is not scoped (a cd there still moves the walk,
+# as before), and the replay's cd flatness and position binding still
+# read every bare piece. It moves _has_bypass, so the memo key reads it
+# and _has_bypass ORs the walk without it (OUTERMOST,
+# _has_bypass_split_subshell); _bypass_targets keeps the answer without
+# it as its prefix (the OUTERMOST layer, _bypass_targets_split_subshell).
+# True reads it; False never (the walk before S144-Q-381).
+_SPLIT_SUBSHELL = contextvars.ContextVar(
+    "stop_claim_gate_split_subshell", default=True)
+
+
+# S144-Q-381: a `$(` or backtick opener and the text up to the next `)`
+# or backtick (non-overlapping, so the hint stays linear), and a
+# statement break in it.
+_SPLIT_SUBSHELL_SEGMENT = re.compile(r"(?:\$\(|`)([^`)]*)")
+_SPLIT_SUBSHELL_BREAK = re.compile(r"[;&|\n]")
+
+
+def _split_subshell_hint(command: str) -> bool:
+    """Return whether COMMAND may read differently under _SPLIT_SUBSHELL.
+
+    S144-Q-381: only such a command does: it holds an `=`, and some
+    substitution segment (_SPLIT_SUBSHELL_SEGMENT) holds a statement
+    break followed by an `=` (an assignment a split piece makes), or a
+    statement break while COMMAND has a function head (a call or body
+    piece the replay reads). Linear. Pure.
+    """
+    if "=" not in command or ("$(" not in command and "`" not in command):
+        return False
+    func = None
+    for match in _SPLIT_SUBSHELL_SEGMENT.finditer(command):
+        body = match.group(1)
+        cut = _SPLIT_SUBSHELL_BREAK.search(body)
+        if cut is None:
+            continue
+        if "=" in body[cut.end():]:
+            return True
+        if func is None:
+            func = _func_head_hint(command)
+        if func:
+            return True
+    return False
+
+
+def _split_reach(variables: dict) -> list:
+    """Return a fresh REACH for a walk reading VARIABLES.
+
+    S144-Q-283 (a): items 0-4 are _split_bodies' ([0, False] and three
+    slots it fills). S144-Q-381: item 5 is VARIABLES, the walk's own
+    dict, and item 6 the copy _split_scope keeps (None outside a split
+    body's reach).
+    """
+    return [0, False, None, None, None, variables, None]
+
+
+def _split_scope(begin: int, reach: list) -> None:
+    """Scope the walk's variables for its piece at BEGIN (S144-Q-381).
+
+    As _SPLIT_SUBSHELL says: at the first piece inside a split body's
+    REACH (S144-Q-283 (a): BEGIN before REACH[0]) a copy of the walk's
+    variables (REACH[5]) is kept in REACH[6]; the pieces inside read and
+    assign the walk's dict as before; the first piece past the reach puts
+    the kept values back into it, in place, so whatever a split piece
+    assigned is dropped. Nothing with the mode off or for a REACH
+    _split_reach did not make.
+    """
+    # Item 6 is _split_reach's own (_split_bodies fills items 2-4 only).
+    if _SPLIT_SUBSHELL.get() is not True or not reach[6:]:
+        return
+    within = begin < reach[0]
+    if within and reach[6] is None:
+        reach[6] = dict(reach[5])
+    elif not within and reach[6] is not None:
+        reach[5].clear()
+        reach[5].update(reach[6])
+        reach[6] = None
+
+
+def _func_split_scan(text: str, stack: tuple) -> tuple:
+    """Scan TEXT entered with the substitutions STACK holds open.
+
+    S144-Q-381: return (close, left): CLOSE is the index just past the
+    `)` or backtick that closes the last of STACK's openers (None when
+    STACK is empty or TEXT closes it not), LEFT the openers open at the
+    end of TEXT. A `(` (so a `$(`) or a backtick opens; a `)` closes an
+    open `(`, a backtick an open backtick; any other `)` is skipped.
+    Quotes and backslashes are read as _paren_marks reads them. Pure.
+    """
+    left = list(stack)
+    close = None
+    quote = None
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if quote is not None:
+            if char == quote:
+                quote = None
+            elif char == "\\" and quote == '"':
+                i += 1
+        elif char == "\\":
+            i += 1
+        elif char in "'\"":
+            quote = char
+        elif char in "(`" and not (char == "`" and left and left[-1] == "`"):
+            left.append(char)
+        elif (char in ")`" and left and left[-1] == ("(" if char == ")"
+                                                      else "`")):
+            left.pop()
+            if not left and close is None and stack:
+                close = i + 1
+        i += 1
+    return close, tuple(left)
+
+
+def _func_replay_view(entries: tuple) -> tuple:
+    """Return the statements the replay reads of a body's ENTRIES.
+
+    S144-Q-381, as _SPLIT_SUBSHELL says: ENTRIES as _func_statements
+    keeps them (MARKS). A continuation entry (_FUNC_CONT_MARK) the scan
+    (_func_split_scan) finds a substitution open for is skipped up to the
+    close of that substitution, and only its text past the close (when
+    not blank) is read; one the scan finds nothing open for is read whole,
+    as before. Any other entry is read as it is. With the mode off: each
+    entry's bare piece (_func_entry). Pure.
+    """
+    if _SPLIT_SUBSHELL.get() is not True:
+        return tuple(map(_func_entry, entries))
+    view = []
+    left = ()
+    for entry in entries:
+        piece = _func_entry(entry)
+        if not entry.startswith(_FUNC_CONT_MARK) or not left:
+            # S144-Q-360: a chain starts at a statement of the body.
+            view.append(piece)
+            left = _func_split_scan(piece, ())[1]
+            continue
+        # LEFT is then what the text past the close leaves open.
+        close, left = _func_split_scan(piece, left)
+        if close is not None and piece[close:].strip():
+            view.append(piece[close:])
+    return tuple(view)
 
 
 def _func_statements(state: dict, name: str, *, sub: bool = False,
@@ -10306,7 +10462,11 @@ def _inside_split(begin, reach, calls: "dict | None" = None,
     the piece RAW[BEGIN:STOP] (RAW from the last piece's stop to BEGIN)
     when it starts inside such a body, else None, and keeps STOP; a piece
     this walk skips is kept in the open function body all the same
-    (_func_keep_cont)."""
+    (_func_keep_cont).
+
+    S144-Q-381: the walk's variables are scoped for the piece first
+    (_split_scope), before the walk reads it."""
+    _split_scope(begin, reach)
     inside = begin < reach[0]
     if calls is not None and _FUNC_SPLIT_BODY.get() is True:
         calls["link"] = (raw[calls.get("stop", begin):begin] if inside
@@ -12110,17 +12270,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_PAREN_CASE_ARM False: the answer before S144-Q-377 exactly), and
     only a COMMAND _paren_case_arm_hint names that it does not count is
     walked again dropping them (_has_bypass_paren_case_arm), so it only
-    adds."""
+    adds.
+
+    S144-Q-381: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading a split substitution's pieces as the
+    caller's (_SPLIT_SUBSHELL False: the answer before S144-Q-381
+    exactly), and only a COMMAND _split_subshell_hint names that it does
+    not count is walked again keeping them in its subshell
+    (_has_bypass_split_subshell), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _PAREN_CASE_ARM.get() is True:
+        if _SPLIT_SUBSHELL.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_paren_case_arm, extra=extra, expand=expand,
+                _has_bypass_split_subshell, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_paren_case_arm_walk(command, extra=extra,
-                                               expand=expand, late=late)
+        return _has_bypass_split_subshell_walk(command, extra=extra,
+                                                  expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_split_subshell(command: str, *, extra: bool,
+                                  expand: bool, late: bool) -> bool:
+    """Return the walk without the subshell reading, or with it."""
+    # S144-Q-381: the top-level walk with _SPLIT_SUBSHELL False (the
+    # answer before S144-Q-381 exactly) OR, for a COMMAND
+    # _split_subshell_hint names, the walk with it. Inside a memo scope.
+    token = _SPLIT_SUBSHELL.set(False)
+    try:
+        found = _has_bypass_split_subshell_walk(command, extra=extra,
+                                                   expand=expand, late=late)
+    finally:
+        _SPLIT_SUBSHELL.reset(token)
+    if found or not _split_subshell_hint(command):
+        return found
+    return _has_bypass_split_subshell_walk(command, extra=extra,
+                                              expand=expand, late=late)
+
+
+def _has_bypass_split_subshell_walk(command: str, *, extra: bool,
+                                       expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _SPLIT_SUBSHELL mode."""
+    # S144-Q-381: COMMAND has its comments removed; S144-Q-377 is the
+    # layer inside it.
+    if _PAREN_CASE_ARM.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_paren_case_arm, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_paren_case_arm_walk(command, extra=extra,
+                                           expand=expand, late=late)
 
 
 def _has_bypass_paren_case_arm(command: str, *, extra: bool, expand: bool,
@@ -12546,12 +12744,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-373: the outermost layer is now _SUB_LOCAL's.
     S144-Q-376: the outermost layer is now _FUNC_SUB_SDEFS's.
     S144-Q-377: the outermost layer is now _PAREN_CASE_ARM's.
+    S144-Q-381: the outermost layer is now _SPLIT_SUBSHELL's.
     """
-    if _PAREN_CASE_ARM.get() is True:
-        return _has_bypass_paren_case_arm(command, extra=True, expand=True,
-                                          late=True)
-    return _has_bypass_paren_case_arm_walk(command, extra=True, expand=True,
-                                           late=True)
+    if _SPLIT_SUBSHELL.get() is True:
+        return _has_bypass_split_subshell(command, extra=True,
+                                             expand=True, late=True)
+    return _has_bypass_split_subshell_walk(command, extra=True,
+                                              expand=True, late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -13211,6 +13410,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # so entries split there as before S144-Q-373).
     # S144-Q-376: its substitution body walks by _FUNC_SUB_SDEFS.
     # S144-Q-377: its paren-call heads by _PAREN_CASE_ARM.
+    # S144-Q-381: its call replays by _SPLIT_SUBSHELL.
     sub_local = _SUB_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            sub_local, sub_local and _LOCAL_SCOPE.get() is True,
@@ -13229,6 +13429,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _FUNC_PAREN.get() is True, _FUNC_CALL_PREFIX.get() is True,
            _FUNC_CALL_SUB.get() is True, _FUNC_PAREN_CALL.get() is True,
            _FUNC_SPLIT_BODY.get() is True, _FUNC_CALL_ARGS.get() is True,
+           _SPLIT_SUBSHELL.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -13318,7 +13519,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
              and _print_only_command(command))
     for text in _readings(command, extra, top=depth == 0):
         variables = dict(seed)
-        reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
+        # S144-Q-283 (a) (_split_bodies); S144-Q-381 (_split_scope).
+        reach = _split_reach(variables)
         # S144-Q-331: the function-body frames (_func_frames), when read.
         frames = [] if _LOCAL_ASSIGN.get() is True else None
         # S144-Q-330: the bodies a call replays (_func_calls), when read.
@@ -13334,7 +13536,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 _func_replay_bound(calls, (called, calls.get("args")),
                                    variables)
                 called = None
-            # S144-Q-360: and the separator a split's piece continues by.
+            # S144-Q-360: and the separator a split's piece continues by
+            # (S144-Q-381: and the variables a split piece reads).
             inside = _inside_split(begin, reach, calls, text, stop)
             # S144-Q-283 (a): a substitution this piece opens and a statement
             # break splits runs whole (in a subshell that sees the walk's
@@ -15133,7 +15336,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     printf statement: the late pass skips the statement, and the held
     reading keeps its first git-named word only."""
     targets = []
-    reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
+    # S144-Q-283 (a) (_split_bodies); S144-Q-381 (_split_scope).
+    reach = _split_reach(variables)
     # S144-Q-331: the function-body frames (_func_frames), when read.
     frames = [] if _LOCAL_ASSIGN.get() is True else None
     # S144-Q-378: the frames the body cd reading keeps (_func_body_frames),
@@ -15164,7 +15368,8 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         while opens and len(calls.get("parens", ())) < opens[-1][1]:
             # S144-Q-379: the subshell closed; its cd does not leave it.
             here = opens.pop()[2]
-        # S144-Q-360: and the separator a split's piece continues by.
+        # S144-Q-360: and the separator a split's piece continues by
+        # (S144-Q-381: and the variables a split piece reads).
         inside = _inside_split(begin, reach, calls, raw, stop)
         text = raw[begin:stop]
         # S144-Q-373: read before the split bodies (they are placed at
@@ -15983,9 +16188,44 @@ def _bypass_targets(command, cwd):
     False: the answer before S144-Q-379 exactly), then, for a COMMAND
     _func_paren_cd_hint names, each target the walk that replays that
     call places that it does not name yet: `g(){ cd <rc>; }; C='git
-    commit -n'; (g; $C)` -> [caller, <rc>]."""
-    return _memo_scope(_bypass_targets_func_paren_cd,
+    commit -n'; (g; $C)` -> [caller, <rc>].
+
+    S144-Q-381: the OUTERMOST layer, around every one above: a split
+    substitution's pieces are read as the caller's (_SPLIT_SUBSHELL
+    False: the answer before S144-Q-381 exactly), then, for a COMMAND
+    _split_subshell_hint names that the walk keeping them in its subshell
+    counts, each target that walk places that it does not name yet:
+    `C='git -C <rc> commit -n'; r=$(true; C=x); $C` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_split_subshell,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_split_subshell(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-381)."""
+    if _SPLIT_SUBSHELL.get() is not True:
+        return _bypass_targets_func_paren_cd(command, cwd)
+    token = _SPLIT_SUBSHELL.set(False)
+    try:
+        base = _bypass_targets_func_paren_cd(command, cwd)
+    finally:
+        _SPLIT_SUBSHELL.reset(token)
+    if None in base or not _split_subshell_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (_has_bypass_outer would): a reading that
+    # only drops a count (`C=x; r=$(true; C=<git>); $C`) must not read as
+    # a counted command placed nowhere (the S144-Q-390 [None]).
+    if not _memo_scope(functools.partial(
+            _has_bypass_split_subshell_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_paren_cd(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-379):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_paren_cd(command: str, cwd: str) -> list:
