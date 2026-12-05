@@ -57,6 +57,12 @@ log = logging.getLogger("rc.http_host_gate")
 _LOOPBACK_NAMES = frozenset(_local_hosts.LOOPBACK_HOSTS)
 _HOST_NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-._")
 _allowed_names_cache: frozenset[str] | None = None
+# s144 true-audit cycle 622 (S144-T-2559 / 2561): a header value is trimmed
+# of OWS only - SP and HTAB, RFC 9110 5.6.3 - never with a bare str.strip(),
+# which also eats VT, FF, the separators U+001C..U+001F, NEL (U+0085) and
+# NBSP (U+00A0) of a latin-1 decoded value. The :8888 plain-HTTP 301 reader
+# (dashboard.server._redirect_host) trims the same two bytes.
+_OWS = " \t"
 
 # A refused POST's body is drained before the 421 (when small), because
 # closing with it unread makes Windows send an RST and the client then reads
@@ -102,6 +108,28 @@ def _ascii_digits(text: str) -> bool:
     return bool(text) and all("0" <= ch <= "9" for ch in text)
 
 
+# S144-T-2559: OWS (SP / HTAB) is the only trim of a header value; anything
+# else str.strip() would eat (NEL, NBSP, VT, FF, U+001C..U+001F) stays in, so
+# it makes a Host malformed and a value made only of it is not an absent Host.
+# None for a value that is not a str.
+def _ows_trimmed(value: object) -> str | None:
+    return value.strip(_OWS) if isinstance(value, str) else None
+
+
+# S144-T-2561: a refused request's Content-Length as a byte count, 0 when it
+# is not one. RFC 9110 8.6 is 1*DIGIT; int() also takes "1_0", "+5" and NEL /
+# NBSP padding, so a malformed value drove the drain as if it were a count.
+# A digit run past sys.get_int_max_str_digits() makes int() raise: 0 too.
+def _drain_length(headers: http.client.HTTPMessage) -> int:
+    text = _ows_trimmed(headers.get("Content-Length", "")) or ""
+    if not _ascii_digits(text):
+        return 0
+    try:
+        return int(text)
+    except ValueError:
+        return 0
+
+
 def host_header_hostname(value: str) -> str | None:
     """The hostname a Host header value names, '' for an empty value, or
     None when the value is malformed.
@@ -111,11 +139,12 @@ def host_header_hostname(value: str) -> str | None:
     unbracketed value with more than one colon is read as a bare IPv6
     literal (``Host: ::1`` - some clients send it). Any character outside
     the hostname / address alphabet makes the value malformed, so userinfo,
-    paths, whitespace and control bytes never reach a comparison.
+    paths, whitespace and control bytes never reach a comparison. A value
+    that is not a ``str`` is malformed.
     """
-    v = (value or "").strip()
+    v = _ows_trimmed(value)
     if not v:
-        return ""
+        return v            # '' (an empty value) or None (not a str)
     if v.startswith("["):
         end = v.find("]")
         if end < 0:
@@ -469,8 +498,8 @@ class HostAllowlistMixin:
 
     def _drain_small_body(self) -> None:
         try:
-            n = int(self.headers.get("Content-Length", "0") or 0)
-        except (AttributeError, TypeError, ValueError):
+            n = _drain_length(self.headers)     # S144-T-2561
+        except AttributeError:
             return
         if n <= 0 or n > _HOST_REFUSAL_DRAIN_CAP:
             return
