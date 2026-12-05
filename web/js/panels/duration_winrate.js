@@ -20,9 +20,11 @@
 //
 // Champion picker: CHAMPS.byId (async-hydrated by items_index.js) maps numeric
 // riot id -> DDragon slug string; byName maps normalized lowercase -> slug. The
-// datalist offers slugs; a typed/picked name resolves client-side to the int id
-// for &champion=. If CHAMPS never hydrates the datalist stays empty and the
-// panel degrades to ALL-only (resolution just misses).
+// datalist offers DISPLAY names (champDisplayName: "Wukong", "Lee Sin", never
+// the slug "MonkeyKing" / "LeeSin", S144-U-710); a typed/picked display name or
+// slug resolves client-side to the int id for &champion=. If CHAMPS never
+// hydrates the datalist stays empty and the panel degrades to ALL-only
+// (resolution just misses).
 //
 // Tendency chip: n-weighted winrate delta = weighted mean of the SECOND half of
 // non-null buckets minus the FIRST half (weights = games). It is a descriptive
@@ -34,7 +36,7 @@
 // skips the rebuild, no DOM writes outside renderDurationWinrate(), degraded-
 // mode text on error (never a raw error string - repo Error-Handling rule).
 
-import { CHAMPS } from '../lib/items_index.js';
+import { CHAMPS, champDisplayName } from '../lib/items_index.js';
 import { escHtml, releaseBody } from '../lib/helpers.js';
 import { createGuardedFetch } from '../lib/guarded_fetch.js';
 
@@ -64,8 +66,9 @@ const _CHIP_DELTA = 5;
 let _sig = '';
 let _mode = 'aram';
 let _champId = null;    // riot int id; null = ALL (unfiltered)
-let _champName = '';    // resolved DDragon slug for display
+let _champName = '';    // resolved DDragon slug (a key, never painted)
 let _slugToId = null;   // lazy lowercase-slug -> int id (from CHAMPS.byId)
+let _nameToSlug = null; // lazy normalized display name -> slug (S144-U-710)
 
 function _isMock() {
   try { return new URLSearchParams(location.search).get('ui_mock') === '1'; }
@@ -109,20 +112,34 @@ function _url(mode, champ) {
   return champ ? `${base}&champion=${encodeURIComponent(champ)}` : base;
 }
 
+// S144-U-710: the name a person reads for a slug ("MonkeyKing" -> "Wukong");
+// the slug itself when the index holds no display name for it.
+function _shown(slug) {
+  return slug ? champDisplayName(slug) : '';
+}
+
 // Resolve typed/picked text to {id, slug} via CHAMPS; null when unknown or
 // CHAMPS has not hydrated yet (caller keeps the current filter - graceful).
+// S144-U-710: the datalist offers display names, so a display name resolves
+// first ("Wukong", "Nunu & Willump", "Renata Glasc" share no letters run with
+// their slugs); a typed slug still resolves through byName / the slug map.
 function _resolveChamp(text) {
-  const norm = String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const norm = _normName(text);
   if (!norm || !CHAMPS || !CHAMPS.byId) return null;
   if (!_slugToId) {
     _slugToId = Object.create(null);
+    _nameToSlug = Object.create(null);
     for (const [id, slug] of Object.entries(CHAMPS.byId)) {
       _slugToId[String(slug).toLowerCase()] = id | 0;
+      const shown = _normName(_shown(String(slug)));
+      if (shown) _nameToSlug[shown] = String(slug);
     }
   }
-  const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
-  const slug = (own(CHAMPS.byName, norm) && CHAMPS.byName[norm]) ||
-    (own(_slugToId, norm) ? CHAMPS.byId[String(_slugToId[norm])] : null);
+  const own = (m, k) => (m && Object.prototype.hasOwnProperty.call(m, k)
+    ? m[k] : null);
+  const slug = own(_nameToSlug, norm) || own(CHAMPS.byName, norm) ||
+    (Object.prototype.hasOwnProperty.call(_slugToId, norm)
+      ? CHAMPS.byId[String(_slugToId[norm])] : null);
   // s185 C31a: the typed text only ever selects a key; what is kept (and
   // later painted) is the index's own slug, and only a plain slug.
   if (typeof slug !== 'string' || !_SAFE_SLUG.test(slug)) return null;
@@ -235,13 +252,15 @@ function _panel(inner, busy) {
 
 function _champPicker() {
   const byId = (CHAMPS && CHAMPS.byId) || {};
-  const opts = Object.values(byId).map(String).sort()
+  // S144-U-710: offer the names a person reads, in their own order.
+  const opts = Object.values(byId).map((s) => _shown(String(s)))
+    .sort((a, b) => a.localeCompare(b, 'en'))
     .map((s) => `<option value="${_esc(s)}"></option>`).join('');
   return (
     `<div class="dw-champ${_champId ? ' is-filtered' : ''}">` +
       `<input class="dw-champ-input" type="text" list="dw-champ-list" ` +
       `placeholder="All champions" aria-label="Champion filter" ` +
-      `value="${_esc(_champName)}">` +
+      `value="${_esc(_shown(_champName))}">` +
       `<button type="button" class="dw-champ-clear" data-dw-champ-clear="1" ` +
       `aria-label="ALL champions, clear the champion filter" ` +
       `title="Clear champion filter">ALL</button>` +
@@ -329,7 +348,7 @@ function _html(data) {
   // bucket has games, instead of "not enough games" over hundreds of them.
   const n = _count(data && data.n);
   const anyGames = buckets.some((b) => (_count(b.games) || 0) > 0);
-  const who = _champName ? `${_esc(_champName)} ` : '';
+  const who = _champName ? `${_esc(_shown(_champName))} ` : '';
   if (n === 0 || (n === null && !anyGames)) {
     return _head(null) +
       _panel(`<div class="dw-empty">Not enough ${who}${_esc(_mode.toUpperCase())} ` +
@@ -484,17 +503,26 @@ function _normName(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+// S144-U-710: two texts naming the same champion - the same letters, or a
+// slug and its display name ("MonkeyKing" and "Wukong").
+function _sameChamp(a, b) {
+  if (_normName(a) === _normName(b)) return true;
+  const ra = _resolveChamp(a);
+  const rb = _resolveChamp(b);
+  return !!(ra && rb && ra.id === rb.id);
+}
+
 // The live picker takes the rebuilt one's filtered state, value and options.
 // The value is never overwritten while the user is in the input, except to
-// spell the same name canonically ("ahri" + Enter -> "Ahri", as the old full
-// rebuild did), so a fetch landing mid-typing never eats keystrokes.
+// spell the same champion canonically ("ahri" + Enter -> "Ahri", as the old
+// full rebuild did; "MonkeyKing" + Enter -> "Wukong", S144-U-710), so a fetch
+// landing mid-typing never eats keystrokes.
 function _syncPicker(pick, npick) {
   pick.className = npick.className;
   const inp = pick.querySelector('.dw-champ-input');
   const ninp = npick.querySelector('.dw-champ-input');
   if (inp && ninp && inp.value !== ninp.value &&
-      (document.activeElement !== inp ||
-       _normName(inp.value) === _normName(ninp.value))) {
+      (document.activeElement !== inp || _sameChamp(inp.value, ninp.value))) {
     inp.value = ninp.value;
   }
   // s185 C31a: the rebuilt options MOVE across as nodes; the live list's
@@ -551,7 +579,7 @@ function _loading() {
   const sig = 'loading|' + _key(_mode, _champId);
   if (sig === _sig) return;
   _sig = sig;
-  const who = _champName ? `${_esc(_champName)} ` : '';
+  const who = _champName ? `${_esc(_shown(_champName))} ` : '';
   _swap(mount, _head(null) +
     _panel(`<div class="dw-loading">Loading ${who}` +
       `${_esc(_mode.toUpperCase())} game-length stats...</div>`, true));
@@ -563,6 +591,7 @@ function _loading() {
 // renderDurationWinrate() keeps the no-DOM-writes-outside-render rule.
 document.addEventListener('rc:champs-ready', () => {
   _slugToId = null;
+  _nameToSlug = null;
   const mount = document.getElementById(_MOUNT);
   if (mount && mount.firstChild) { _sig = ''; renderDurationWinrate(); }
 });
