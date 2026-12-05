@@ -5108,15 +5108,12 @@ def _func_all_count(variables: dict, args: tuple) -> str:
 
     Read as _func_positions reads them: a str, or _UNSET when a word's
     count is unknown or the words are more than the positions bound.
-    Pure.
+    S144-Q-384: the words _func_words reads. Pure.
     """
-    count = 0
-    for raw in args:
-        expanded = _expand(raw, variables)
-        if (_UNSET in expanded
-                or _FUNC_ARGS_GLOB.search(_QUOTED.sub("", raw))):
-            return _UNSET
-        count += len(_tokens(expanded))
+    values, known = _func_words(variables, args)
+    if not known:
+        return _UNSET
+    count = len(values)
     return str(count) if count <= len(_FUNC_POSITIONS) else _UNSET
 
 
@@ -5267,24 +5264,379 @@ def _call_args(text: str) -> "tuple | None":
     return tuple(args)
 
 
-def _func_positions(variables: dict, args: tuple) -> dict:
-    """Return the positions a call passing ARGS binds (S144-Q-361).
+# S144-Q-384: whether the words a bash function call passes (S144-Q-361)
+# are read as bash reads them (_call_words): split again from the call's
+# text, so a `$( ... )` / backtick span, an escaped blank (`a\ b`) and a
+# `$'a\'b'` stay one word; `$'...'` read with its escapes, `$"..."` as
+# "..." (no message catalog), a backslash outside single quotes as the
+# character it escapes, and a comma brace group outside quotes expanded
+# (_call_braces). Measured with Git Bash 5.2.37: `f(){ git -C <rc> commit
+# $1; }; f $'-n'` (and `$"-n"`, `\-n`, `{-n,b}`, `$'\x2dn'`) runs the
+# commit in <rc>; the walk before read `$-n`, `\-n` and an unknown. A
+# command substitution's OUTPUT stays unknown (_UNSET; the walk reads no
+# substitution's output anywhere): unquoted its word count is unknown
+# too, so every later position is; inside double quotes it is one word.
+# True reads them; False never (the reading before S144-Q-384). It moves
+# _has_bypass, so the memo key reads it; a top-level _has_bypass of a
+# command _func_call_words_hint names is the walk without it OR the walk
+# with it (_has_bypass_call_words, the OUTERMOST layer: a reading that
+# drops a count, as `f(){ git -C <rc> commit $2; }; f a\ -n`, which bash
+# does not run, stays counted, fail closed), and _bypass_targets keeps
+# the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_call_words).
+_FUNC_CALL_WORDS = contextvars.ContextVar("stop_claim_gate_func_call_words",
+                                          default=True)
+# S144-Q-384: a call word the old reading misreads: an ANSI-C or locale
+# quote, a substitution, a backslash or a comma brace group.
+_CALL_WORDS_HINT = re.compile(r"\$['\"(]|[\\`]|\{[^{}\s]*,")
+# S144-Q-384: the one-character ANSI-C escapes bash reads (`\cX`, octal,
+# `\x`, `\u` and `\U` are _ansi_c_escape's own).
+_ANSI_C_SIMPLE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b",
+                  "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v",
+                  "\\": "\\", "'": "'", '"': '"', "?": "?"}
+_ANSI_C_NUMERIC = (("x", 2, 16), ("u", 4, 16), ("U", 8, 16))
+# S144-Q-384: the characters a backslash escapes inside double quotes.
+_DQ_ESCAPED = frozenset('$`"\\\n')
 
-    Each raw word of ARGS read with VARIABLES (_expand, then _tokens, so
-    an unquoted value splits); position n is the n-th word, empty past
-    the last, and unknown (_UNSET) at or past a word whose count is
-    unknown (an _UNSET value or a glob or brace character outside
-    quotes). Pure.
+
+def _func_call_words_hint(command: str) -> bool:
+    """Return whether COMMAND may pass a call word the old reading misreads.
+
+    S144-Q-384: a COMMAND _func_args_hint names (a function head and a
+    positional or `$@` reference) that also holds a _CALL_WORDS_HINT
+    character reads differently under _FUNC_CALL_WORDS. Pure.
     """
+    return bool(_CALL_WORDS_HINT.search(command)
+                and _func_args_hint(command))
+
+
+def _single_quoted(text: str) -> str:
+    """Return TEXT as single-quoted bash text (S144-Q-384).
+
+    A `'` in it stands as `"'"` between single-quoted spans. Pure.
+    """
+    return "'" + "'\"'\"'".join(text.split("'")) + "'"
+
+
+def _ansi_c_escape(text: str, i: int) -> tuple:
+    r"""Return the ANSI-C escape at TEXT[i] (past its `\`) and its end.
+
+    S144-Q-384: as bash 5.2 reads `$'...'`; an escape it does not know
+    keeps its backslash. Pure.
+    """
+    char = text[i]
+    if char in _ANSI_C_SIMPLE:
+        return _ANSI_C_SIMPLE[char], i + 1
+    if char == "c" and i + 1 < len(text):
+        return chr(ord(text[i + 1]) & 0x1F), i + 2
+    if char in "01234567":
+        digits = re.match(r"[0-7]{1,3}", text[i:]).group(0)
+        return chr(int(digits, 8) & 0xFF), i + len(digits)
+    for letter, width, base in _ANSI_C_NUMERIC:
+        if char == letter:
+            digits = re.match(rf"[0-9A-Fa-f]{{0,{width}}}",
+                              text[i + 1:]).group(0)
+            if not digits:
+                break
+            return chr(min(int(digits, base), 0x10FFFF)), i + 1 + len(digits)
+    return "\\" + char, i + 1
+
+
+def _ansi_c_span(text: str, i: int) -> "tuple | None":
+    """Return the `$'...'` span opening at TEXT[i]: its text and its end.
+
+    S144-Q-384: the text read with its escapes (_ansi_c_escape); None when
+    no `'` closes it. Pure.
+    """
+    out = []
+    j = i + 2
+    while j < len(text):
+        char = text[j]
+        if char == "'":
+            return "".join(out), j + 1
+        if char == "\\" and j + 1 < len(text):
+            piece, j = _ansi_c_escape(text, j + 1)
+            out.append(piece)
+            continue
+        out.append(char)
+        j += 1
+    return None
+
+
+def _sub_span_end(text: str, i: int) -> "int | None":
+    """Return the end of the `$( ... )` or backtick span at TEXT[i].
+
+    TEXT[i] is the span's `(` or its opening backtick. S144-Q-384: quoted
+    spans and nested parentheses inside a `$( ... )`
+    are skipped; None when nothing closes it. Pure.
+    """
+    if text[i] == "`":
+        return _tick_span_end(text, i)
+    depth = 0
+    j = i
+    while j < len(text):
+        char = text[j]
+        if char == "\\":
+            j += 2
+            continue
+        if char in "'\"":
+            end = text.find(char, j + 1)
+            if end < 0:
+                return None
+            j = end + 1
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        j += 1
+    return None
+
+
+def _tick_span_end(text: str, i: int) -> "int | None":
+    """Return the end of the backtick span opening at TEXT[i] (S144-Q-384).
+
+    A backslash escapes the next character; None when nothing closes it.
+    Pure.
+    """
+    j = i + 1
+    while j < len(text):
+        if text[j] == "\\":
+            j += 2
+            continue
+        if text[j] == "`":
+            return j + 1
+        j += 1
+    return None
+
+
+def _dq_span(text: str, i: int) -> "tuple | None":
+    """Return the double-quoted span at TEXT[i]: its bash text, whether it
+    holds a substitution, and its end (S144-Q-384).
+
+    A backslash before a _DQ_ESCAPED character stands as that character,
+    single-quoted between two double-quoted spans (a backslash-newline
+    as nothing); a `$( ... )` / backtick span is kept whole. None when
+    nothing closes it. Pure.
+    """
+    out = ['"']
+    sub = False
+    j = i + 1
+    while j < len(text):
+        char = text[j]
+        if char == '"':
+            out.append('"')
+            return "".join(out), sub, j + 1
+        if char == "\\" and j + 1 < len(text) and text[j + 1] in _DQ_ESCAPED:
+            if text[j + 1] != "\n":
+                out.append('"' + _single_quoted(text[j + 1]) + '"')
+            j += 2
+            continue
+        if text.startswith("$(", j) or char == "`":
+            end = _sub_span_end(text, j + 1 if char == "$" else j)
+            if end is None:
+                return None
+            out.append(text[j:end])
+            sub = True
+            j = end
+            continue
+        out.append(char)
+        j += 1
+    return None
+
+
+def _call_word_piece(text: str, i: int) -> "tuple | None":
+    """Return the piece of a call word at TEXT[i] (S144-Q-384).
+
+    (bash text, substitution kind, end): the kind is "" for none, "dq" for
+    a substitution inside double quotes and "bare" for one outside; None
+    when the piece does not close. Pure.
+    """
+    char = text[i]
+    if char == "'":
+        end = text.find("'", i + 1)
+        return None if end < 0 else (text[i:end + 1], "", end + 1)
+    if text.startswith("$'", i):
+        span = _ansi_c_span(text, i)
+        return None if span is None else (_single_quoted(span[0]), "",
+                                          span[1])
+    if text.startswith('$"', i):
+        i += 1
+        char = '"'
+    if char == '"':
+        span = _dq_span(text, i)
+        return None if span is None else (span[0], "dq" if span[1] else "",
+                                          span[2])
+    if char == "\\":
+        if i + 1 >= len(text):
+            return "\\", "", i + 1
+        if text[i + 1] == "\n":
+            return "", "", i + 2
+        return _single_quoted(text[i + 1]), "", i + 2
+    if text.startswith("$(", i) or char == "`":
+        end = _sub_span_end(text, i + 1 if char == "$" else i)
+        return None if end is None else (text[i:end], "bare", end)
+    return char, "", i + 1
+
+
+def _call_words(text: str) -> "list | None":
+    """Return the words of a call's TEXT as bash splits them (S144-Q-384).
+
+    Each a (bash text, substitution kind) pair (_call_word_piece: the
+    kind of the word is "bare" if any piece is, else "dq" if any is);
+    None when a quote or a substitution does not close. Pure.
+    """
+    words = []
+    pieces = []
+    kind = ""
+    started = False
+    i = 0
+    while i < len(text):
+        if text[i].isspace():
+            if started:
+                words.append(("".join(pieces), kind))
+                pieces, kind, started = [], "", False
+            i += 1
+            continue
+        piece = _call_word_piece(text, i)
+        if piece is None:
+            return None
+        pieces.append(piece[0])
+        if piece[1] == "bare" or (piece[1] and not kind):
+            kind = piece[1]
+        started = True
+        i = piece[2]
+    if started:
+        words.append(("".join(pieces), kind))
+    return words
+
+
+def _brace_group(text: str) -> "tuple | None":
+    """Return the first brace group outside quotes in TEXT (S144-Q-384).
+
+    (open, close, comma indexes) of the first `{` outside quotes and not
+    behind a `$`, or None when there is none or nothing closes it; the
+    commas are those outside quotes and nested braces. A nested `{` sets
+    the commas to None (bash's nested expansion is not read). Pure.
+    """
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if char in "'\"":
+            end = text.find(char, i + 1)
+            i = len(text) if end < 0 else end + 1
+            continue
+        if char == "{" and not (i and text[i - 1] == "$"):
+            break
+        i += 1
+    else:
+        return None
+    commas = []
+    j = i + 1
+    while j < len(text):
+        char = text[j]
+        if char in "'\"":
+            end = text.find(char, j + 1)
+            if end < 0:
+                return None
+            j = end + 1
+            continue
+        if char == "{":
+            commas = None
+        elif char == "}":
+            return i, j, commas
+        elif char == "," and commas is not None:
+            commas.append(j)
+        j += 1
+    return None
+
+
+def _call_braces(text: str) -> "list | None":
+    """Return TEXT's words after bash's comma brace expansion (S144-Q-384).
+
+    A group with a comma outside quotes gives one word per alternative,
+    in order, each read again for a later group; TEXT itself when it
+    holds no group. None when a group is nested: the count is unknown. A
+    group with no comma (`{-n}`, a sequence `{1..2}`) is left as it is,
+    so its `{` keeps the count unknown (_FUNC_ARGS_GLOB). Pure.
+    """
+    group = _brace_group(text)
+    if group is None:
+        return [text]
+    start, end, commas = group
+    if commas is None:
+        return None
+    if not commas:
+        return [text]
+    bounds = [start, *commas, end]
+    words = []
+    for left, right in itertools.pairwise(bounds):
+        more = _call_braces(text[:start] + text[left + 1:right]
+                            + text[end + 1:])
+        if more is None:
+            return None
+        words.extend(more)
+    return words
+
+
+def _func_words(variables: dict, args: tuple) -> tuple:
+    """Return the words a call passing ARGS binds and whether all are known.
+
+    S144-Q-361's reading: each raw word read with VARIABLES (_expand,
+    then _tokens, so an unquoted value splits), stopping at a word whose
+    count is unknown (an _UNSET value or a glob or brace character
+    outside quotes). S144-Q-384: under _FUNC_CALL_WORDS the words are
+    those _call_words splits from ARGS joined by a blank (the old reading
+    when it cannot), each brace-expanded (_call_braces) before that
+    reading; a word with a substitution is _UNSET, and one outside
+    double quotes stops the reading. Pure.
+    """
+    if _FUNC_CALL_WORDS.get() is True:
+        words = _call_words(" ".join(args))
+        if words is not None:
+            return _func_words_read(variables, words)
     values = []
-    fill = ""
     for raw in args:
         expanded = _expand(raw, variables)
         if (_UNSET in expanded
                 or _FUNC_ARGS_GLOB.search(_QUOTED.sub("", raw))):
-            fill = _UNSET
-            break
+            return values, False
         values.extend(_tokens(expanded))
+    return values, True
+
+
+def _func_words_read(variables: dict, words: list) -> tuple:
+    """Return _func_words's reading of WORDS (_call_words). Pure."""
+    values = []
+    for text, kind in words:
+        if kind:
+            values.append(_UNSET)
+            if kind == "bare":
+                return values, False
+            continue
+        braced = _call_braces(text)
+        if braced is None:
+            return values, False
+        for raw in braced:
+            expanded = _expand(raw, variables)
+            if (_UNSET in expanded
+                    or _FUNC_ARGS_GLOB.search(_QUOTED.sub("", raw))):
+                return values, False
+            values.extend(_tokens(expanded))
+    return values, True
+
+
+def _func_positions(variables: dict, args: tuple) -> dict:
+    """Return the positions a call passing ARGS binds (S144-Q-361).
+
+    The words _func_words reads; position n is the n-th word, empty past
+    the last, and unknown (_UNSET) past the last when a word's count is
+    unknown. Pure.
+    """
+    values, known = _func_words(variables, args)
+    fill = "" if known else _UNSET
     return {key: values[n] if n < len(values) else fill
             for n, key in enumerate(_FUNC_POSITIONS)}
 
@@ -12491,17 +12843,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_FUNC_CALL_LOCAL False: the answer before S144-Q-383 exactly), and
     only a COMMAND _func_call_local_hint names that it does not count is
     walked again reading them (_has_bypass_call_local), so it only
-    adds."""
+    adds.
+
+    S144-Q-384: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading a call's words as before
+    (_FUNC_CALL_WORDS False: the answer before S144-Q-384 exactly), and
+    only a COMMAND _func_call_words_hint names that it does not count is
+    walked again reading them as bash does (_has_bypass_call_words), so
+    it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_CALL_LOCAL.get() is True:
+        if _FUNC_CALL_WORDS.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_call_local, extra=extra, expand=expand,
+                _has_bypass_call_words, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_call_local_walk(command, extra=extra,
+        return _has_bypass_call_words_walk(command, extra=extra,
                                            expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_call_words(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk without the call-word reading, or with it."""
+    # S144-Q-384: the top-level walk with _FUNC_CALL_WORDS False (the
+    # answer before S144-Q-384 exactly) OR, for a COMMAND
+    # _func_call_words_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_WORDS.set(False)
+    try:
+        found = _has_bypass_call_words_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _FUNC_CALL_WORDS.reset(token)
+    if found or not _func_call_words_hint(command):
+        return found
+    return _has_bypass_call_words_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_call_words_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_WORDS mode."""
+    # S144-Q-384: COMMAND has its comments removed; S144-Q-383 is the
+    # layer inside it.
+    if _FUNC_CALL_LOCAL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_local, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_call_local_walk(command, extra=extra,
+                                       expand=expand, late=late)
 
 
 def _has_bypass_call_local(command: str, *, extra: bool, expand: bool,
@@ -13023,11 +13413,12 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-381: the outermost layer is now _SPLIT_SUBSHELL's.
     S144-Q-382: the outermost layer is now _FUNC_CALL_SHIFT's.
     S144-Q-383: the outermost layer is now _FUNC_CALL_LOCAL's.
+    S144-Q-384: the outermost layer is now _FUNC_CALL_WORDS's.
     """
-    if _FUNC_CALL_LOCAL.get() is True:
-        return _has_bypass_call_local(command, extra=True, expand=True,
+    if _FUNC_CALL_WORDS.get() is True:
+        return _has_bypass_call_words(command, extra=True, expand=True,
                                       late=True)
-    return _has_bypass_call_local_walk(command, extra=True, expand=True,
+    return _has_bypass_call_words_walk(command, extra=True, expand=True,
                                        late=True)
 
 
@@ -13692,10 +14083,11 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-382: its function bodies by _FUNC_CALL_SHIFT.
     # S144-Q-383: its called body texts by _FUNC_CALL_LOCAL, and under it
     # (or _SUB_LOCAL) its assignments by _LOCAL_SCOPE.
+    # S144-Q-384: its call words by _FUNC_CALL_WORDS.
     sub_local = _SUB_LOCAL.get() is True
     call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
-           sub_local, call_local,
+           sub_local, call_local, _FUNC_CALL_WORDS.get() is True,
            (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
            _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
@@ -16498,9 +16890,42 @@ def _bypass_targets(command, cwd):
     before S144-Q-383 exactly), then, for a COMMAND _func_call_local_hint
     names that the walk reading them counts, each target that walk places
     that it does not name yet: `f(){ local C=$1; $C; }; f 'git -C <rc>
-    commit -n'` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_call_local,
+    commit -n'` -> [<rc>].
+
+    S144-Q-384: the OUTERMOST layer, around every one above: a call's
+    words are read as before (_FUNC_CALL_WORDS False: the answer before
+    S144-Q-384 exactly), then, for a COMMAND _func_call_words_hint names
+    that the walk reading them as bash does counts, each target that walk
+    places that it does not name yet: `f(){ git -C <rc> commit $1; }; f
+    $'-n'` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_call_words,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_call_words(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-384)."""
+    if _FUNC_CALL_WORDS.get() is not True:
+        return _bypass_targets_call_local(command, cwd)
+    token = _FUNC_CALL_WORDS.set(False)
+    try:
+        base = _bypass_targets_call_local(command, cwd)
+    finally:
+        _FUNC_CALL_WORDS.reset(token)
+    if None in base or not _func_call_words_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-383).
+    if not _memo_scope(functools.partial(
+            _has_bypass_call_words_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_local(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-383):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_call_local(command: str, cwd: str) -> list:
