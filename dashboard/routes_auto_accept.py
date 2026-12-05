@@ -13,22 +13,39 @@ Nothing in the dashboard GETs this route today; it is the read-back for
 probes and tests. With no stored choice the flag is OFF (s144 true-audit
 cycle 83; it used to be ON).
 
-Routes:
+Routes (what this module answers):
   GET  /api/lcu/auto-accept  -> 200 {"ok": true, "enabled": <is_enabled()>}
-  POST /api/lcu/auto-accept   body exactly {"enabled": <bool>}
+  POST /api/lcu/auto-accept   body {"enabled": <bool>} and no other key
        -> 200 {"ok": true, "enabled": <stored>}
-       -> 400 {"ok": false, "error": ...} for a non-object body, a missing or
-          non-bool "enabled", or any other key (nothing is written)
+       -> 400 {"ok": false, "error": ...} for a missing or non-bool
+          "enabled", or any other key (nothing is written); a non-object
+          body gets the same shape on a direct call only (see below)
        -> 503 {"ok": false, "error": ...} when the save failed (an OSError
           after the writer's bounded replace retry); safe to retry
        -> 500 generic error for anything unexpected, traceback logged
   Raw exception text stays in the log only (CLAUDE.md error rule).
 
+Answered by ``dashboard/_handler.py`` do_POST BEFORE this module runs (no
+"ok" key; measured through the real Handler, s144 true-audit cycle 637):
+  403 {"error": "cross_origin"}          an Origin / Referer of another site
+  400 {"error": "bad_body"}              unparseable JSON or a non-object body
+  401 {"error": "unauthorized"}          RC_DASH_TOKEN set, X-RC-Token wrong
+  403 {"error": "control_peer_refused"}  a non-admitted peer, token or not
+  plus 411 / 413 / 408 for a chunked, oversized or stalled body.
+  The body is parsed there with plain ``json.loads``, which keeps the LAST
+  of a repeated key: ``{"enabled": false, "enabled": true}`` reaches this
+  route as ``{"enabled": true}`` and is stored. RC's only sender
+  (JSON.stringify) never repeats a key; the core/auto_accept_pref.py file
+  reader does refuse one.
+
 Trust model: a control endpoint (``dashboard/_handler.py``
-``_CONTROL_ENDPOINTS``) behind the peer and RC_DASH_TOKEN gates - it drives
-the client exactly like a queue writer, because the flag decides whether a
-ready check is accepted. The route itself only flips that flag; it executes
-nothing.
+``_CONTROL_ENDPOINTS``) - it drives the client exactly like a queue writer,
+because the flag decides whether a ready check is accepted. Two gates, in
+order: the PEER gate always runs first -
+``dashboard.server.control_peer_allowed`` admits loopback and this machine
+itself, nothing else; then, with RC_DASH_TOKEN set, the X-RC-Token header
+must match it. GET is not gated: anyone who can load the page can read the
+flag. The route itself only flips that flag; it executes nothing.
 
 Distribution build (ruling 2026-12-08 R1,
 docs/rulings/2026-12-08-remote-lcu-control.md): the POST answers 403
