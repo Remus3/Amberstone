@@ -97,6 +97,7 @@ Exit 0 = PASS, 1 = INCONCLUSIVE / NO_RESULT, 2 = FAIL.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import sys
 import time
@@ -112,14 +113,15 @@ from tools.gated_g506_debounce_lag import (  # noqa: E402
     AHEAD_TOL_S,
     MAX_DEAD_RUN_S,
     MAX_GAP_S,
+    MAX_INTERVAL_S,
     SLOW_CALL_MS,
     START_GT_MAX_S,
-    _clock,
     _get_state,
     _num,
     _read_json,
     _read_jsonl,
     _wall,
+    _window,
     get_slack,
     log_date,
     make_sample,
@@ -138,6 +140,10 @@ PROOF_MARK = "ARAM state-debounce: signature unchanged"
 # safe_write logs "safe_write <name>: ..." on a failed write, and the debounce
 # stamp is still taken after it, so the next same-band dispatch skips.
 EXCUSE_MARKS = ("ARAM coach error", "ARAM: no fields parsed", "safe_write aram_coaching_data.json")
+# s144 true-audit S144-T-2535: what one poll may raise without ending the sampler.
+# IncompleteRead / LineTooLong are HTTPException, not OSError; a deeply nested
+# body is a RecursionError out of json.loads, not a ValueError.
+_POLL_ERRORS = (OSError, ValueError, http.client.HTTPException, RecursionError)
 
 __all__ = [
     "coverage",
@@ -171,21 +177,52 @@ def _ended(s: Any) -> bool:
             and (s.get("mode_key") != MODE or _num(s.get("lc_game_time_s")) is None))
 
 
+def _back(end: datetime, seconds: float) -> datetime:
+    # s144 true-audit S144-T-2532 / S144-T-2533: ``end`` minus ``seconds``, held
+    # at the calendar's first instant when that leaves the calendar (a junk lag
+    # or dur_ms raised OverflowError). The span then reaches every earlier
+    # record: it can only add an excuse, never hide one.
+    try:
+        return end - timedelta(seconds=seconds)
+    except OverflowError:
+        return end.replace(year=1, month=1, day=1, hour=0, minute=0, second=0,
+                           microsecond=0)
+
+
+def _from_ts(ts: float) -> datetime | None:
+    # s144 true-audit S144-T-2533: local time of a trace ts, or None when no
+    # calendar date holds it (OverflowError, or OSError / ValueError on Windows).
+    try:
+        return datetime.fromtimestamp(ts)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _slow_rows(trace_rows: Iterable[dict]) -> Iterable[tuple[float, float]]:
+    # (ts, dur_ms) of every slow ARAM trace record, placeable or not.
+    for r in trace_rows:
+        if not (isinstance(r, dict) and r.get("mode") == MODE
+                and isinstance(r.get("phase"), str)):
+            continue
+        limit = SLOW_CALL_MS if r["phase"] == "coach" else SLOW_OTHER_MS
+        ts, dur = _num(r.get("ts")), _num(r.get("dur_ms"))
+        if ts is not None and dur is not None and dur > limit:
+            yield ts, dur
+
+
 def slow_calls(trace_rows: Iterable[dict]) -> list[tuple[datetime, datetime]]:
     """(start, end) local times of slow ARAM trace records; the trace ``ts`` is the record's END.
 
     A ``coach`` record counts over SLOW_CALL_MS (a retried Haiku call); any other
     ARAM phase counts over SLOW_OTHER_MS (it delays the next dispatch).
     """
+    # s144 true-audit S144-T-2533: a ts no calendar date holds is skipped here
+    # instead of raising; _load_trace then reads the whole trace as unusable.
     out = []
-    for r in trace_rows:
-        if not (isinstance(r, dict) and r.get("mode") == MODE and isinstance(r.get("phase"), str)):
-            continue
-        limit = SLOW_CALL_MS if r["phase"] == "coach" else SLOW_OTHER_MS
-        ts, dur = _num(r.get("ts")), _num(r.get("dur_ms"))
-        if ts is not None and dur is not None and dur > limit:
-            end = datetime.fromtimestamp(ts)
-            out.append((end - timedelta(milliseconds=dur), end))
+    for ts, dur in _slow_rows(trace_rows):
+        end = _from_ts(ts)
+        if end is not None:
+            out.append((_back(end, dur / 1000.0), end))
     return out
 
 
@@ -238,7 +275,7 @@ def grade(samples: list[dict], log: list[tuple[datetime, str]], slow: list[tuple
         if lag <= LAG_BOUND_S:
             continue
         end = _wall(s)
-        start = end - timedelta(seconds=lag)
+        start = _back(end, lag)
         excuses = [line for t, line in log if start <= t <= end and any(k in line for k in EXCUSE_MARKS)]
         excuses += [f"coach_tick_trace slow aram record {_span(a, b)}"
                     for a, b in slow if a <= end and b >= start]
@@ -247,7 +284,8 @@ def grade(samples: list[dict], log: list[tuple[datetime, str]], slow: list[tuple
         elif not budget_ok:
             v, note = "INCONCLUSIVE", "budget / kill-switch / feature policy not asserted (--budget-ok)"
         elif not trace_ok:
-            v, note = "INCONCLUSIVE", "no --trace file: a slow coach call cannot be ruled out"
+            v, note = "INCONCLUSIVE", ("no usable --trace file (missing, unreadable or a slow record "
+                                       "it cannot place): a slow coach call cannot be ruled out")
         elif slack := get_slack(s, lag, LAG_BOUND_S):
             v, note = "INCONCLUSIVE", slack
         else:
@@ -289,12 +327,35 @@ def render(rep: dict[str, Any]) -> str:
     return "\n".join(out)
 
 
+def _load_trace(path: Path) -> tuple[list[dict], bool]:
+    # s144 true-audit S144-T-2534 / S144-T-2533: the trace rows and whether they
+    # can rule a slow call out. A directory or a locked file raised a traceback,
+    # and a slow record whose ts no calendar holds cannot be placed; either
+    # reads as no trace, which keeps an unexcused lag INCONCLUSIVE, never FAIL.
+    try:
+        rows = _read_jsonl(path)
+    except OSError:
+        return [], False
+    placed = all(_from_ts(ts) is not None for ts, _ in _slow_rows(rows))
+    return rows, path.is_file() and placed
+
+
+def _interval(text: str) -> float:
+    # s144 true-audit S144-T-2536: 0, a negative or NaN polled in a busy loop,
+    # and inf raised OverflowError in time.sleep. NaN fails both comparisons.
+    v = float(text)
+    if not 0 < v <= MAX_INTERVAL_S:
+        msg = f"must be over 0 and at most {MAX_INTERVAL_S:.0f} s"
+        raise argparse.ArgumentTypeError(msg)
+    return v
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("sample", help="live: print one JSON sample line per poll")
     sp.add_argument("--count", type=int, default=144, help="polls (default 60 min at 25 s); Ctrl-C stops")
-    sp.add_argument("--interval", type=float, default=25.0)
+    sp.add_argument("--interval", type=_interval, default=25.0)
     sp.add_argument("--base", default="https://127.0.0.1:8888")
     sp.add_argument("--coach-file", type=Path, default=_ROOT / "data" / "aram_coaching_data.json")
     gp = sub.add_parser("grade", help="post-game: grade a samples file")
@@ -318,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
                 coach = _read_json(a.coach_file)  # coach file FIRST: GET delay can only enlarge the lag
                 try:
                     state = _get_state(a.base)
-                except (OSError, ValueError) as e:
+                except _POLL_ERRORS as e:
                     state = {"error": type(e).__name__}
                 span = time.monotonic() - r0  # recorded so grade can discount it (RM-1345)
                 print(json.dumps(make_sample(state, coach, datetime.now(), span)), flush=True)
@@ -328,15 +389,21 @@ def main(argv: list[str] | None = None) -> int:
             pass  # Ctrl-C at game end is the normal stop
         return 0
 
+    return _grade_main(a)
+
+
+def _grade_main(a: argparse.Namespace) -> int:
     try:
         day = log_date(a.log, a.date)
         log = parse_log(a.log.read_text(encoding="utf-8", errors="replace").splitlines(), day)
-        since, until = _clock(day, a.since), _clock(day, a.until)
+        since, until = _window(day, a.since, a.until)  # S144-T-2537: names --until
+        samples = _read_jsonl(a.samples)  # S144-T-2534: a directory is unreadable
     except (OSError, ValueError) as e:
-        print(f"G3-12 verdict: NO_RESULT (log or window unreadable: {e})")
+        print(f"G3-12 verdict: NO_RESULT (log, samples or window unreadable: {e})")
         return 1
-    rep = grade(_read_jsonl(a.samples), log, slow_calls(_read_jsonl(a.trace)),
-                since, until, a.budget_ok, trace_ok=a.trace.is_file())
+    trace, trace_ok = _load_trace(a.trace)
+    rep = grade(samples, log, slow_calls(trace),
+                since, until, a.budget_ok, trace_ok=trace_ok)
     print(json.dumps(rep, indent=2) if a.json else render(rep))
     return {"PASS": 0, "FAIL": 2}.get(rep["verdict"], 1)
 
