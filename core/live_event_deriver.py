@@ -141,7 +141,12 @@ def _unwrap(row: Any) -> Optional[dict]:
 def _finite(v: Any) -> Optional[float]:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
-    f = float(v)
+    try:
+        f = float(v)
+    except OverflowError:
+        # an int past float range (a junk or hand-edited snapshot) is no
+        # reading; it raised out of derive_events (s144 true-audit S144-T-2443)
+        return None
     return f if math.isfinite(f) else None
 
 
