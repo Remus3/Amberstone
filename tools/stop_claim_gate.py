@@ -4268,6 +4268,66 @@ def _in_local_scope(scope, func, *args):
         _LOCAL_SCOPE.reset(token)
 
 
+# S144-Q-373: whether a substitution body that a statement inside a
+# function body opens, and a statement break splits (S144-Q-283 (a),
+# _split_bodies), is walked with the function-body `local` reading
+# (_LOCAL_SCOPE), so `f(){ $(local C='git -C <rc> commit -n'; $C); }; f`
+# counts. The split body is walked whole as a fresh walk whose frames
+# start empty, so its `local` was read as outside any function (bash
+# refuses it there) and its own later `$C` was missed. Measured with Git
+# Bash 5.2.37: bash runs it for `$(`, backticks, `<(` and `>(`, in any
+# word position, behind any function head and inside a body's groups;
+# it runs nothing outside a function or after the function closed. The
+# body is read in scope when the statement that opens it sits inside a
+# function body (_func_frames' verdict); bodies are matched by text, so
+# a twin opened outside one is read in scope too (an over-count, fail
+# closed). The same root reaches every walk of a statement's bodies, so
+# the raw walk's (_raw_words_bypass: a `"$(...)"` is no split body), the
+# seeded (S144-Q-269) and the placed bodies are read in scope too. A
+# launcher script such a body names inherits the scope: right for `eval`
+# (the same shell), an over-count for `bash -c` (a new shell refuses
+# `local`; fail closed, S144-Q-401). True reads it; False never (the
+# walk before S144-Q-373). It is the OUTERMOST layer of both readers, so
+# it needs no recording run. A `local` read can replace a value the body
+# held, so a top-level _has_bypass of a command _sub_local_hint names is
+# the walk without the reading OR the walk with it, and _bypass_targets
+# keeps the answer without it as its prefix.
+_SUB_LOCAL = contextvars.ContextVar("stop_claim_gate_sub_local",
+                                    default=True)
+# S144-Q-373: a substitution opener (`$(`, a backtick, `<(`, `>(`).
+_SUB_LOCAL_OPEN = re.compile(r"\$\(|`|[<>]\(")
+
+
+def _sub_local_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `local` in a substitution body.
+
+    S144-Q-373: only a COMMAND _local_hint names, with a `local` word
+    past its first substitution opener, reads differently under
+    _SUB_LOCAL. Linear in COMMAND. Pure.
+    """
+    if not _local_hint(command):
+        return False
+    opened = _SUB_LOCAL_OPEN.search(command)
+    return (opened is not None
+            and _LOCAL_HINT.search(command, opened.end()) is not None)
+
+
+def _sub_local_scope(func: functools.partial, *, scoped: bool) -> object:
+    """Return FUNC(), in local scope when SCOPED.
+
+    S144-Q-373: _LOCAL_SCOPE is True for the call when SCOPED (the
+    statement that opens the body FUNC walks sits inside a function body)
+    and _SUB_LOCAL is True; otherwise FUNC runs as is.
+    """
+    if not scoped or _SUB_LOCAL.get() is not True:
+        return func()
+    token = _LOCAL_SCOPE.set(True)
+    try:
+        return func()
+    finally:
+        _LOCAL_SCOPE.reset(token)
+
+
 # S144-Q-330: whether the walks also replay, at a bash function call, the
 # assignments of the `{ ... }` body it calls (_func_calls, _func_replay),
 # so the value the walk holds is the one bash runs (`f(){ C='git -C <rc>
@@ -11773,17 +11833,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     keyword head (_KEYWORD_PAREN False: the answer before S144-Q-372
     exactly), and only a COMMAND _keyword_paren_hint names that it does
     not count is walked again reading it (_has_bypass_keyword_paren), so
+    it only adds.
+
+    S144-Q-373: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `local` in a split substitution body
+    inside a function body (_SUB_LOCAL False: the answer before
+    S144-Q-373 exactly), and only a COMMAND _sub_local_hint names that it
+    does not count is walked again reading it (_has_bypass_sub_local), so
     it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _KEYWORD_PAREN.get() is True:
+        if _SUB_LOCAL.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_keyword_paren, extra=extra, expand=expand,
+                _has_bypass_sub_local, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_keyword_paren_walk(command, extra=extra,
-                                              expand=expand, late=late)
+        return _has_bypass_sub_local_walk(command, extra=extra,
+                                          expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_sub_local(command: str, *, extra: bool, expand: bool,
+                          late: bool) -> bool:
+    """Return the walk without the substitution `local` reading, or with it."""
+    # S144-Q-373: the top-level walk with _SUB_LOCAL False (the answer
+    # before S144-Q-373 exactly) OR, for a COMMAND _sub_local_hint names,
+    # the walk with it. Inside a memo scope.
+    token = _SUB_LOCAL.set(False)
+    try:
+        found = _has_bypass_sub_local_walk(command, extra=extra,
+                                           expand=expand, late=late)
+    finally:
+        _SUB_LOCAL.reset(token)
+    if found or not _sub_local_hint(command):
+        return found
+    return _has_bypass_sub_local_walk(command, extra=extra, expand=expand,
+                                      late=late)
+
+
+def _has_bypass_sub_local_walk(command: str, *, extra: bool, expand: bool,
+                               late: bool) -> bool:
+    """Return the top-level walk under the _SUB_LOCAL mode."""
+    # S144-Q-373: COMMAND has its comments removed; S144-Q-372 is the
+    # layer inside it.
+    if _KEYWORD_PAREN.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_keyword_paren, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_keyword_paren_walk(command, extra=extra,
+                                          expand=expand, late=late)
 
 
 def _has_bypass_keyword_paren(command: str, *, extra: bool, expand: bool,
@@ -12113,12 +12211,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-370: the outermost layer is now _FUNC_PS_BODY_BRACE's.
     S144-Q-371: the outermost layer is now _PS_ARRAY_VALUE's.
     S144-Q-372: the outermost layer is now _KEYWORD_PAREN's.
+    S144-Q-373: the outermost layer is now _SUB_LOCAL's.
     """
-    if _KEYWORD_PAREN.get() is True:
-        return _has_bypass_keyword_paren(command, extra=True, expand=True,
-                                         late=True)
-    return _has_bypass_keyword_paren_walk(command, extra=True, expand=True,
-                                          late=True)
+    if _SUB_LOCAL.get() is True:
+        return _has_bypass_sub_local(command, extra=True, expand=True,
+                                     late=True)
+    return _has_bypass_sub_local_walk(command, extra=True, expand=True,
+                                      late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -12773,7 +12872,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-370: its function bodies by _FUNC_PS_BODY_BRACE.
     # S144-Q-371: its assignments and words by _PS_ARRAY_VALUE.
     # S144-Q-372: its keyword-headed assignments by _KEYWORD_PAREN.
+    # S144-Q-373: its split bodies by _SUB_LOCAL, and under it its
+    # assignments by _LOCAL_SCOPE (both False whenever _SUB_LOCAL is off,
+    # so entries split there as before S144-Q-373).
+    sub_local = _SUB_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
+           sub_local, sub_local and _LOCAL_SCOPE.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
            _PS_SUB_REF.get() is True, _FUNC_CALL_ALL.get() is True,
            _FUNC_PS_CASE.get() is True, _FUNC_PS_BODY_BRACE.get() is True,
@@ -12868,6 +12972,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
         # git statement.
         return flagged or bool(extra and _capped_bypass(command, late))
     split = []  # S144-Q-283 (a): (body, seed) of each split substitution
+    # S144-Q-373: the split bodies a statement inside a function body opens.
+    scoped = set()
     # S144-Q-264: the whole command's echo / printf statements only print.
     plain = (depth == 0 and not seed and extra
              and _print_only_command(command))
@@ -12899,8 +13005,10 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             # S144-Q-283 (c): read before a split walk skips the piece, so a
             # piece inside a deeper split body still yields the bodies it
             # opens after that body's close.
+            opened = []  # S144-Q-373
             if extra:
                 for body in _split_bodies(text, begin, stop, reach):
+                    opened.append(body)
                     if (body, _seed(variables)) not in split:
                         # S144-Q-343: and with the functions defined before
                         # it (_func_sub_queue_one).
@@ -12910,6 +13018,9 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 continue
             statement = text[begin:stop]
             scope = frames is not None and _func_frames(frames, statement)
+            if scope:
+                # S144-Q-373: its split bodies are walked in local scope.
+                scoped.update(opened)
             if calls is not None:
                 # S144-Q-342: and its body, walked with these values
                 # (S144-Q-343: and these functions; and each body of the
@@ -12924,8 +13035,10 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             bare = _bare(statement)
             words = _tokens(bare)
             printed = plain and _prints(words)
+            # S144-Q-373: its bodies in local scope inside a function body.
             if parsed and _raw_words_bypass(statement, words, depth, extra, expand,
-                                            late and not printed):
+                                            late and not printed,
+                                            scoped=scope):
                 return True
             if not held:
                 continue
@@ -12954,7 +13067,10 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                                expanded, extra, functools.partial(
                                    _held_own, bare, variables)))):
                 return True
-            if _seeded_bodies_bypass(statement, variables, depth, extra, late):
+            # S144-Q-373: in local scope inside a function body.
+            if _sub_local_scope(functools.partial(
+                    _seeded_bodies_bypass, statement, variables, depth,
+                    extra, late), scoped=scope):
                 return True
             # S144-Q-331: a `local` is read inside a function body.
             # S144-Q-317: an assignment behind a bash keyword head;
@@ -12966,8 +13082,11 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                                             variables, statement)):
                 _in_local_scope(scope, _func_assigned, bare, variables,
                                 statement)
-    return any(_split_walk(_has_bypass, body, depth + 1, extra, expand,
-                           late, body_seed)
+    # S144-Q-373: a body a statement inside a function body opened is
+    # walked in local scope (_sub_local_scope).
+    return any(_sub_local_scope(functools.partial(
+        _split_walk, _has_bypass, body, depth + 1, extra, expand, late,
+        body_seed), scoped=body in scoped)
                for body, body_seed in split)
 
 
@@ -14139,12 +14258,15 @@ def _held_reading(statement: str, variables: dict, words: list,
     return found or (held, *parts)
 
 
-def _raw_words_bypass(statement, words, depth, extra, expand, late=False):
+def _raw_words_bypass(statement, words, depth, extra, expand, late=False,
+                      *, scoped: bool = False):
     """One statement of _has_bypass's raw walk: its own words (EXTRA), the
     launcher scripts they name (S144-Q-313: also behind redirection
     words), and (EXTRA) the command an assignment runs. S144-Q-321 (EXTRA
     only): its own git command read with its redirection words removed
-    (_redirected_git_bypass)."""
+    (_redirected_git_bypass). S144-Q-373: the bodies (not a launcher
+    script, a new shell) are walked in local scope when SCOPED (the
+    statement sits inside a function body, _sub_local_scope)."""
     if extra and words and (_git_words_bypass(words, late=late)
                             or _env_split_bypass(words)):
         return True
@@ -14155,7 +14277,9 @@ def _raw_words_bypass(statement, words, depth, extra, expand, late=False):
         if _has_bypass(script, depth + 1, extra, expand, late):
             return True
     bodies = _statement_bodies(statement) if extra else ()
-    return any(_has_bypass(body, depth + 1, extra, expand, late) for body in bodies)
+    return any(_sub_local_scope(functools.partial(
+        _has_bypass, body, depth + 1, extra, expand, late), scoped=scoped)
+               for body in bodies)
 
 
 def _statement_bodies(statement):
@@ -14626,6 +14750,10 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         # S144-Q-360: and the separator a split's piece continues by.
         inside = _inside_split(begin, reach, calls, raw, stop)
         text = raw[begin:stop]
+        # S144-Q-373: read before the split bodies (they are placed at
+        # once), for a piece the walk reads only, as before.
+        scope = (not inside and frames is not None
+                 and _func_frames(frames, text))
         if extra and not legacy:
             # S144-Q-283 (a): a substitution this piece opens and a statement
             # break splits is walked whole from HERE (a subshell: its cd
@@ -14633,12 +14761,13 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # before a split walk skips the piece (see _has_bypass_walk).
             for body in _split_bodies(raw, begin, stop, reach):
                 # S144-Q-343: and with the functions defined before it.
-                targets.extend(_split_placed(
-                    calls, (body, text), here, variables, depth + 1,
-                    extra=extra, expand=expand, late=late))
+                # S144-Q-373: in local scope inside a function body.
+                targets.extend(_sub_local_scope(functools.partial(
+                    _split_placed, calls, (body, text), here, variables,
+                    depth + 1, extra=extra, expand=expand, late=late),
+                    scoped=scope))
         if inside:
             continue
-        scope = frames is not None and _func_frames(frames, text)
         if calls is not None:
             # S144-Q-342: and its body, placed from here with these values
             # (S144-Q-343: and these functions; and each body of the
@@ -14744,8 +14873,10 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
             # substitution in a PowerShell condition), walked like a
             # launcher script (its own copy of HERE and VARIABLES). A HIT
             # statement is already placed from its own words below.
-            targets.extend(_placed(body, here, variables, depth + 1, extra=extra,
-                                   expand=expand, late=late))
+            # S144-Q-373: in local scope inside a function body.
+            targets.extend(_sub_local_scope(functools.partial(
+                _placed, body, here, variables, depth + 1, extra=extra,
+                expand=expand, late=late), scoped=scope))
         # S144-Q-271: dropped only when its bodies placed something, so a
         # body the walk cannot place (`r=$(echo --no-verify) git commit`)
         # leaves the own-words target in place.
@@ -15386,9 +15517,40 @@ def _bypass_targets(command, cwd):
     answer before S144-Q-372 exactly), then, for a COMMAND
     _keyword_paren_hint names that the walk reading it counts, each
     target that walk places that it does not name yet: `if true; then (
-    C='git -C <rc> commit -n'; $C ); fi` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_keyword_paren,
-                       _comment_free(command), cwd)
+    C='git -C <rc> commit -n'; $C ); fi` -> [<rc>].
+
+    S144-Q-373: the OUTERMOST layer, around every one above: no `local`
+    in a split substitution body inside a function body is read
+    (_SUB_LOCAL False: the answer before S144-Q-373 exactly), then, for a
+    COMMAND _sub_local_hint names that the walk reading it counts, each
+    target that walk places that it does not name yet: `f(){ $(local
+    C='git -C <rc> commit -n'; $C); }; f` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_sub_local, _comment_free(command),
+                       cwd)
+
+
+def _bypass_targets_sub_local(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-373)."""
+    if _SUB_LOCAL.get() is not True:
+        return _bypass_targets_keyword_paren(command, cwd)
+    token = _SUB_LOCAL.set(False)
+    try:
+        base = _bypass_targets_keyword_paren(command, cwd)
+    finally:
+        _SUB_LOCAL.reset(token)
+    if None in base or not _sub_local_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-372): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_keyword_paren(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-372).
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_keyword_paren(command: str, cwd: str) -> list:
