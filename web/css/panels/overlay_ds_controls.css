@@ -351,9 +351,15 @@
 
 /* RC2 4.5: overlay + dashboard coexistence actions. Two .ovset-act buttons
  * (Re-arrange + Show dashboard) share one row side-by-side on the 460px dock;
- * each keeps the --hit-min game-distance floor inherited from .ovset-act. */
+ * each keeps the --hit-min game-distance floor inherited from .ovset-act.
+ * S144-U-699: stretch, not the .ovset-row centre. In the 260px w-ovds pane
+ * "Show dashboard" wraps to two lines (48.38px) and "Re-arrange" does not
+ * (42px); centred, the pair stood at two heights and two tops. Stretched,
+ * both take the row's height, as the Coach / Build / Threat row does.
+ * Guard: tests/snapshot_panels/test_overlay_ds_controls_actpair_even_s144u699.py */
 .ovset-actpair {
   gap: 6px;
+  align-items: stretch;
 }
 
 .ovset-actpair > .ovset-act {
