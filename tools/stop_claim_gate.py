@@ -4901,6 +4901,128 @@ _FUNC_ALL_HINT = re.compile(r"\$\{?[@*]")
 # S144-Q-368: a word that opens with an assignment (`C=`, `C+=`).
 _FUNC_ALL_ASSIGN = re.compile(r"[A-Za-z_]\w*\+?=")
 
+# S144-Q-382: whether an unconditional `shift` / `shift N` in a bash
+# function body moves the positions its later statements read (`f(){
+# shift; C=$1; }; f x 'git -C <rc> commit -n'; $C` and `f(){ local
+# d=$1; shift; git -C $d "$@"; }; f <rc> commit -n`: measured with Git
+# Bash 5.2.37, bash runs the commit in <rc> for each; the walk bound no
+# position in a body holding a `shift` word, S144-Q-361). A `shift` is
+# read only where bash always runs it in the body's own shell, as
+# S144-Q-344 reads a `return` (_func_return_mark: unchained, the
+# innermost frame the function itself, every statement of the body so
+# far flat); it is kept in the body as `:` and each later statement of
+# that body reads its positions moved (_func_shift_text: `$1` as `${2}`
+# after one `shift`, `$@` as `${@:2}`). Bash reads `${@:N}` / `${*:N}`
+# as the positions from N on, and so does _func_all_text under this
+# mode. Any other `shift` or `set` word still binds none (S144-Q-361).
+# True reads it; False never (the walk before S144-Q-382). It moves
+# _has_bypass, so the memo key reads it; a top-level _has_bypass of a
+# command _func_shift_hint names is the walk without it OR the walk with
+# it (_has_bypass_call_shift, the OUTERMOST layer), and _bypass_targets
+# keeps the answer without it as its prefix (the OUTERMOST layer,
+# _bypass_targets_call_shift).
+_FUNC_CALL_SHIFT = contextvars.ContextVar("stop_claim_gate_func_call_shift",
+                                          default=True)
+# S144-Q-382: a statement (past its heads) that is a plain `shift [N]`.
+_FUNC_SHIFT_WORD = re.compile(r"shift(?:[ \t]+(\d{1,2}))?[ \t]*")
+# S144-Q-382: `$@` / `$*` read from position N on (`${@:N}`), past
+# single-quoted spans; groups: the braced sign, its start, the bare sign.
+_FUNC_ALL_FROM_REF = re.compile(
+    r"'[^']*'|\$(?:\{([@*])(?::([1-9]\d?))?\}|([@*]))")
+# S144-Q-382: a position reference _func_shift_text moves, past
+# single-quoted spans; groups: `${N}`, `$N`, the `$@` / `$*` sign braced,
+# its start, the bare sign.
+_FUNC_SHIFT_REF = re.compile(
+    r"'[^']*'|\$\{([1-9])\}|\$([1-9])(?!\w)"
+    r"|\$\{([@*])(?::([1-9]\d?))?\}|\$([@*])")
+# S144-Q-382: the hint's word: a `shift`, or a `${@:N}` / `${*:N}`.
+_FUNC_SHIFT_HINT = re.compile(r"(?<![\w-])shift(?![\w-])|\$\{[@*]:")
+
+
+def _func_all_ref() -> re.Pattern:
+    """Return the `$@` / `$*` reference pattern in force (S144-Q-382).
+
+    _FUNC_ALL_FROM_REF (which also reads `${@:N}`) under _FUNC_CALL_SHIFT,
+    else _FUNC_ALL_REF (the reading before S144-Q-382). Pure.
+    """
+    return (_FUNC_ALL_FROM_REF if _FUNC_CALL_SHIFT.get() is True
+            else _FUNC_ALL_REF)
+
+
+def _func_shift_hint(command: str) -> bool:
+    """Return whether COMMAND may read moved positions (S144-Q-382).
+
+    Only such a command (a `shift` word or a `${@:N}` reference,
+    _FUNC_SHIFT_HINT, and a function head with a position reference,
+    _func_args_hint) reads differently under _FUNC_CALL_SHIFT. Pure.
+    """
+    return bool(_FUNC_SHIFT_HINT.search(command) and _func_args_hint(command))
+
+
+def _func_shift_text(text: str, offset: int) -> str:
+    """Return TEXT with its positions read OFFSET later (S144-Q-382).
+
+    Each `$N` / `${N}` past single-quoted spans is `${N+OFFSET}` (past
+    `${9}` a name no call binds, so it reads unknown), and each `$@` /
+    `$*` / `${@}` / `${*}` / `${@:N}` / `${*:N}` reads from OFFSET
+    positions later (`${@:N+OFFSET}`). TEXT itself for OFFSET 0. Pure.
+    """
+    if not offset:
+        return text
+
+    def moved(match: re.Match) -> str:
+        position = match.group(1) or match.group(2)
+        if position:
+            return "${" + str(int(position) + offset) + "}"
+        sign = match.group(3) or match.group(5)
+        if sign:
+            return ("${" + sign + ":" + str(int(match.group(4) or 1) + offset)
+                    + "}")
+        return match.group(0)
+
+    return _FUNC_SHIFT_REF.sub(moved, text)
+
+
+def _func_shift_entry(state: dict, frames: list, body: list, text: str,
+                      *, chained: bool) -> None:
+    """Read the entry BODY just took for a `shift` (S144-Q-382).
+
+    Under _FUNC_CALL_SHIFT the entry is first read with the positions the
+    body's earlier `shift`s moved (_func_shift_text; STATE "shifts" holds
+    each open body's (body, offset, entries checked flat, all flat), by
+    id, with the body itself so the id stays its own). When TEXT (the
+    statement past its heads) is a `shift [N]` bash always runs here, as
+    _func_return_mark reads a `return` (unchained, the innermost frame
+    the function itself, every statement of BODY flat: each entry is
+    checked once, so a body of many `shift`s costs linear time), the
+    entry keeps `:` for it and the offset grows by N (1 when none is
+    given). A no-op with the mode off.
+    """
+    if _FUNC_CALL_SHIFT.get() is not True:
+        return
+    shifts = state.setdefault("shifts", {})
+    held = shifts.get(id(body))
+    offset, checked, flat = (held[1:] if held is not None and held[0] is body
+                             else (0, 0, True))
+    entry = _func_shift_text(body[-1], offset)
+    move = _FUNC_SHIFT_WORD.fullmatch(text)
+    # The innermost frame a function body: BODY is then its own (the
+    # caller appends to the innermost body frame).
+    if (move is not None and not chained
+            and frames[-1][0] in _FUNC_BODY_KINDS):
+        opener = frames[-1][0] == _SUB_FUNC
+        while flat and checked < len(body):
+            flat = _func_flat(_func_entry(body[checked]),
+                              opens=int(opener and not checked))
+            checked += 1
+        cut = entry.rstrip().rfind(text.strip())
+        if flat and cut >= 0:
+            entry = entry[:cut] + ":" + entry[cut + len(text.strip()):]
+            offset += int(move.group(1) or 1)
+    body[-1] = entry
+    if offset or checked:
+        shifts[id(body)] = (body, offset, checked, flat)
+
 
 def _func_all_hint(command: str) -> bool:
     """Return whether COMMAND may read every position at a call.
@@ -4956,9 +5078,13 @@ def _func_all_use(text: str, seed: tuple) -> bool:
 
 
 def _func_all_refs(text: str) -> bool:
-    """Return whether TEXT reads `$@` / `$*` past single quotes. Pure."""
-    return any(match.group(1) or match.group(2)
-               for match in _FUNC_ALL_REF.finditer(text))
+    """Return whether TEXT reads `$@` / `$*` past single quotes.
+
+    S144-Q-382: `${@:N}` / `${*:N}` too, under _FUNC_CALL_SHIFT
+    (_func_all_ref). Pure.
+    """
+    return any(match.group(0)[0] == "$"
+               for match in _func_all_ref().finditer(text))
 
 
 def _func_all_span(text: str, ref: re.Match, out: list) -> bool:
@@ -4971,20 +5097,21 @@ def _func_all_span(text: str, ref: re.Match, out: list) -> bool:
     return bool(out) and out[-1] == '"' and text[ref.end():ref.end() + 1] == '"'
 
 
-def _func_all_piece(variables: dict, *, quoted: bool) -> str:
+def _func_all_piece(variables: dict, *, quoted: bool, start: int = 1) -> str:
     """Return the references one `$@` / `$*` reads (S144-Q-368).
 
     `${1}` .. `${n}` for the count bound (_FUNC_ALL_COUNT), joined by
     `" "` when QUOTED (a `$@` that keeps each position its own word),
     else by a space; nine and one _UNSET word when the count is unknown.
     The count may be tagged (_tagged_values): the unknown word is then
-    the tagged value itself, so it reads as a value's word.
+    the tagged value itself, so it reads as a value's word. S144-Q-382:
+    from `${START}` on (a `${@:START}`).
     """
     count = variables[_FUNC_ALL_COUNT]
     unknown = _UNSET in count
     total = (len(_FUNC_POSITIONS) if unknown
              else int(count.replace(_OWN_MARK, "")))
-    pieces = ["${" + key + "}" for key in _FUNC_POSITIONS[:total]]
+    pieces = ["${" + key + "}" for key in _FUNC_POSITIONS[start - 1:total]]
     if unknown:
         pieces.append(count)
     return ('" "' if quoted else " ").join(pieces)
@@ -5004,17 +5131,22 @@ def _func_all_text(text: str, variables: dict) -> str:
     if (_FUNC_ALL_COUNT not in variables or _FUNC_CALL_ALL.get() is not True
             or not _FUNC_ALL_HINT.search(text)):
         return text
+    # S144-Q-382: `${@:N}` / `${*:N}` too, under _FUNC_CALL_SHIFT.
+    pattern = _func_all_ref()
     out = []
     quoted = False
     word = 0
     i = 0
     while i < len(text):
         char = text[i]
-        ref = _FUNC_ALL_REF.match(text, i) if char == "$" else None
+        ref = pattern.match(text, i) if char == "$" else None
         if ref is not None and ref.group(0)[0] == "$":
             split = (quoted and "@" in ref.group(0)
                      and not _FUNC_ALL_ASSIGN.match(text, word))
-            piece = _func_all_piece(variables, quoted=split)
+            # S144-Q-382: a `${@:N}` reads from position N on.
+            start = (int(ref.group(2)) if pattern is _FUNC_ALL_FROM_REF
+                     and ref.group(2) else 1)
+            piece = _func_all_piece(variables, quoted=split, start=start)
             if split and not piece and _func_all_span(text, ref, out):
                 out.pop()
                 i = ref.end() + 1
@@ -5223,6 +5355,8 @@ def _func_calls(state, statement, *, chained: bool = False):
         if kind in _FUNC_BODY_KINDS:
             # S144-Q-360: a continuation of a split substitution as one.
             body.append(_func_cont_entry(state, body, statement))
+            # S144-Q-382: read for moved positions and a `shift`.
+            _func_shift_entry(state, frames, body, text, chained=chained)
             body.extend(_func_return_mark(frames, body, text,
                                           chained=chained))
             break
@@ -12277,17 +12411,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     caller's (_SPLIT_SUBSHELL False: the answer before S144-Q-381
     exactly), and only a COMMAND _split_subshell_hint names that it does
     not count is walked again keeping them in its subshell
-    (_has_bypass_split_subshell), so it only adds."""
+    (_has_bypass_split_subshell), so it only adds.
+
+    S144-Q-382: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `shift` in a function body
+    (_FUNC_CALL_SHIFT False: the answer before S144-Q-382 exactly), and
+    only a COMMAND _func_shift_hint names that it does not count is
+    walked again reading them (_has_bypass_call_shift), so it only
+    adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _SPLIT_SUBSHELL.get() is True:
+        if _FUNC_CALL_SHIFT.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_split_subshell, extra=extra, expand=expand,
+                _has_bypass_call_shift, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_split_subshell_walk(command, extra=extra,
-                                                  expand=expand, late=late)
+        return _has_bypass_call_shift_walk(command, extra=extra,
+                                           expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_call_shift(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk without the `shift` reading, or with it."""
+    # S144-Q-382: the top-level walk with _FUNC_CALL_SHIFT False (the
+    # answer before S144-Q-382 exactly) OR, for a COMMAND
+    # _func_shift_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_SHIFT.set(False)
+    try:
+        found = _has_bypass_call_shift_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _FUNC_CALL_SHIFT.reset(token)
+    if found or not _func_shift_hint(command):
+        return found
+    return _has_bypass_call_shift_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_call_shift_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_SHIFT mode."""
+    # S144-Q-382: COMMAND has its comments removed; S144-Q-381 is the
+    # layer inside it.
+    if _SPLIT_SUBSHELL.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_split_subshell, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_split_subshell_walk(command, extra=extra,
+                                           expand=expand, late=late)
 
 
 def _has_bypass_split_subshell(command: str, *, extra: bool,
@@ -12745,12 +12917,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-376: the outermost layer is now _FUNC_SUB_SDEFS's.
     S144-Q-377: the outermost layer is now _PAREN_CASE_ARM's.
     S144-Q-381: the outermost layer is now _SPLIT_SUBSHELL's.
+    S144-Q-382: the outermost layer is now _FUNC_CALL_SHIFT's.
     """
-    if _SPLIT_SUBSHELL.get() is True:
-        return _has_bypass_split_subshell(command, extra=True,
-                                             expand=True, late=True)
-    return _has_bypass_split_subshell_walk(command, extra=True,
-                                              expand=True, late=True)
+    if _FUNC_CALL_SHIFT.get() is True:
+        return _has_bypass_call_shift(command, extra=True, expand=True,
+                                      late=True)
+    return _has_bypass_call_shift_walk(command, extra=True, expand=True,
+                                       late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -13411,6 +13584,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-376: its substitution body walks by _FUNC_SUB_SDEFS.
     # S144-Q-377: its paren-call heads by _PAREN_CASE_ARM.
     # S144-Q-381: its call replays by _SPLIT_SUBSHELL.
+    # S144-Q-382: its function bodies by _FUNC_CALL_SHIFT.
     sub_local = _SUB_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            sub_local, sub_local and _LOCAL_SCOPE.get() is True,
@@ -13429,7 +13603,7 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
            _FUNC_PAREN.get() is True, _FUNC_CALL_PREFIX.get() is True,
            _FUNC_CALL_SUB.get() is True, _FUNC_PAREN_CALL.get() is True,
            _FUNC_SPLIT_BODY.get() is True, _FUNC_CALL_ARGS.get() is True,
-           _SPLIT_SUBSHELL.get() is True,
+           _SPLIT_SUBSHELL.get() is True, _FUNC_CALL_SHIFT.get() is True,
            branch_final if isinstance(branch_final, (bool, str))
            else "recording",
            clobber is True,
@@ -16195,9 +16369,43 @@ def _bypass_targets(command, cwd):
     False: the answer before S144-Q-381 exactly), then, for a COMMAND
     _split_subshell_hint names that the walk keeping them in its subshell
     counts, each target that walk places that it does not name yet:
-    `C='git -C <rc> commit -n'; r=$(true; C=x); $C` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_split_subshell,
+    `C='git -C <rc> commit -n'; r=$(true; C=x); $C` -> [<rc>].
+
+    S144-Q-382: the OUTERMOST layer, around every one above: no `shift`
+    in a function body is read (_FUNC_CALL_SHIFT False: the answer
+    before S144-Q-382 exactly), then, for a COMMAND _func_shift_hint
+    names that the walk reading them counts, each target that walk
+    places that it does not name yet: `f(){ shift; C=$1; }; f x 'git -C
+    <rc> commit -n'; $C` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_call_shift,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_call_shift(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-382)."""
+    if _FUNC_CALL_SHIFT.get() is not True:
+        return _bypass_targets_split_subshell(command, cwd)
+    token = _FUNC_CALL_SHIFT.set(False)
+    try:
+        base = _bypass_targets_split_subshell(command, cwd)
+    finally:
+        _FUNC_CALL_SHIFT.reset(token)
+    if None in base or not _func_shift_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-381): a reading that only
+    # drops a count must not read as a counted command placed nowhere.
+    if not _memo_scope(functools.partial(
+            _has_bypass_call_shift_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_split_subshell(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-381):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_split_subshell(command: str, cwd: str) -> list:

@@ -33,7 +33,8 @@ DECISIONS (recorded in the commit):
   that reads a position reads the caller's, so the text behind the
   prefix binds none.
 - `$@`, `$*`, `shift` and a call's inlined body with its own words stay
-  as they were (STILL_MISSES; filed as a residue row).
+  as they were (STILL_MISSES; filed as a residue row). `$@` / `$*`
+  count since S144-Q-368, an unconditional `shift` since S144-Q-382.
 - A call in a pipeline or in the background binds as the replay already
   replays it (`f(){ C=<git>; }; f | true; $C` was counted before this
   row): OVER_COUNTS, fail closed. Reverses if: the replay learns that a
@@ -154,9 +155,13 @@ UNCHANGED = [
 # tests/test_stop_claim_gate_func_call_all_s144q368.py.)
 STILL_MISSES = [
     "g(){ $1; }; f(){ g \"$1\"; }; f " + _GIT,
-    "f(){ shift; C=$1; }; f x " + _GIT + "; $C",
     "f(){ C=$1; }; f $UNKNOWN " + _GIT + "; $C",
     "f(){ C=$2; }; f * " + _GIT + "; $C",
+]
+# Counted at rc since S144-Q-382 (a `shift` moves the positions; pinned
+# in tests/test_stop_claim_gate_func_call_shift_s144q382.py).
+CLOSED_BY_Q382 = [
+    "f(){ shift; C=$1; }; f x " + _GIT + "; $C",
 ]
 # Over-counts recorded as decisions (fail closed; see the docstring).
 OVER_COUNTS = [
@@ -215,6 +220,7 @@ def test_a_passed_directory_places_the_body(shape, old, new, tmp_path):
 @pytest.mark.parametrize(
     "shape",
     NOW_AT_RC + NO_BYPASS + OTHER_ONLY + STILL_MISSES + OVER_COUNTS
+    + CLOSED_BY_Q382
     + [shape for shape, _old_names, _new in ADDED_RC]
     + [shape for shape, _names in UNCHANGED])
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
@@ -255,6 +261,14 @@ def test_still_misses(shape, tmp_path):
     caller, _ = _repos(tmp_path)
     assert gate._has_bypass(shape) is False
     assert gate._bypass_targets(shape, caller) == []
+
+
+@pytest.mark.parametrize("shape", CLOSED_BY_Q382)
+def test_closed_by_s144q382(shape, tmp_path):
+    caller, _ = _repos(tmp_path)
+    assert gate._has_bypass(shape) is True
+    assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
+    assert _old(gate._has_bypass, shape) is False
 
 
 @pytest.mark.parametrize("shape", OVER_COUNTS)
@@ -345,11 +359,23 @@ def test_a_call_records_its_args():
     assert state["args"] is None
 
 
-def test_the_body_text_binds_only_its_own_positions():
+def _bodies():
     state = gate._func_call_state()
     for text in ("g(){ $1", " }", "f(){ g x", " }", "h(){ $1", " }",
                  "k(){ shift", " $1", " }", "m(){ g \"$1\"", " }"):
         gate._func_calls(state, text)
+    return state
+
+
+def test_the_body_text_binds_only_its_own_positions():
+    # S144-Q-382 reads k's `shift` (its `$1` as `${2}`, bound); without
+    # that mode a `shift` body binds none, as this row decided.
+    token = gate._FUNC_CALL_SHIFT.set(False)
+    try:
+        state = _bodies()
+    finally:
+        gate._FUNC_CALL_SHIFT.reset(token)
+    assert gate._func_pos_bindable(_bodies(), "k", sub=False) is True
     assert gate._func_pos_bindable(state, "h", sub=False) is True
     assert gate._func_pos_bindable(state, "g", sub=False) is True
     # No own reference; one that may move; an inlined body's own.
