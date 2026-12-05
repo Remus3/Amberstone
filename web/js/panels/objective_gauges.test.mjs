@@ -522,3 +522,33 @@ test("S144-U-619: a dial reads 0:10 or less exactly when it is imminent", () => 
     assert.strictEqual(d.alert !== "", shown <= OG_SCHED.alertSoonS, `eta ${eta}`);
   }
 });
+
+// S144-U-740: every dial names its objective and its state in words, on the
+// same whole second the ring paints; the "-" sentinel reads "no timer".
+test("S144-U-740: spokenEta words the painted second; dialName names each state", () => {
+  const { spokenEta, dialName } = __test;
+  assert.strictEqual(spokenEta(240), "4 minutes");
+  assert.strictEqual(spokenEta(61), "1 minute 1 second");
+  assert.strictEqual(spokenEta(60), "1 minute");
+  assert.strictEqual(spokenEta(8.5), "9 seconds");
+  assert.strictEqual(spokenEta(0.4), "1 second");
+  assert.strictEqual(spokenEta(Number.NaN), null);
+  assert.strictEqual(spokenEta(__test.OG_MAX_ETA_S + 1), null);
+  for (let i = 1; i <= 7200; i += 1) {
+    const eta = i / 10;
+    const [m, s] = fmtEta(eta).split(":").map(Number);
+    const words = spokenEta(eta);
+    const mm = /(\d+) minutes?/.exec(words);
+    const ss = /(\d+) seconds?/.exec(words);
+    assert.strictEqual((mm ? Number(mm[1]) : 0) * 60 + (ss ? Number(ss[1]) : 0),
+      m * 60 + s, `eta ${eta}`);
+  }
+  const d = (key, state, etaS) => ({ key, label: key.toUpperCase(), state, etaS, frac: 0 });
+  assert.strictEqual(dialName(d("drake", "up", 0)), "Drake up");
+  assert.strictEqual(dialName(d("baron", "eta", 78)), "Baron up in 1 minute 18 seconds");
+  assert.strictEqual(dialName(d("elder", "none", 0)), "Elder no timer");
+  assert.strictEqual(dialName(d("baron", "eta", Number.NaN)), "Baron no timer");
+  const html = gaugesHtml([d("drake", "up", 0)]);
+  assert.ok(html.includes('role="group" aria-label="Objective timers"'), html);
+  assert.ok(html.includes('role="img" aria-label="Drake up"'), html);
+});
