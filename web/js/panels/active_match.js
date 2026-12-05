@@ -1856,7 +1856,10 @@ function _amTftLobbyNode(players, emptyText, asOf) {
     const who = r.you ? "You" : "Opponent";
     // the overlay chip's words for the same row (overlay_tft.js _lobby)
     const hpWords = unk ? "HP unknown" : r.hp > 0 ? r.hp + " HP" : "out";
-    li.setAttribute("aria-label", `${amOrdinal(r.place)}, ${who}, ${hpWords}`);
+    // S144-U-722: a row with no placement paints "-" in its place cell, but
+    // its name never speaks the dash (the overlay's S144-U-386 rule).
+    const placeWords = r.place === null ? "Place unknown" : amOrdinal(r.place);
+    li.setAttribute("aria-label", `${placeWords}, ${who}, ${hpWords}`);
     const place = document.createElement("span");
     place.className = "am-tft-lob-place";
     place.textContent = amOrdinal(r.place);

@@ -1002,3 +1002,40 @@ def test_sub_line_names_a_lobby_size_only_when_the_lobby_holds_the_placement(
         page.close()
         ctx.close()
     assert not errors, f"JS errors: {errors[:3]}"
+
+
+def test_lobby_row_with_no_placement_never_speaks_a_dash(mock_server, pw_browser):
+    """S144-U-722: a lobby row with an HP but no placement (tft/tft_standalone.py
+    _lobby serves ``standing`` None when _place cannot read ffaStanding; the
+    sort keeps it last with ``or 99``) painted "-" in its place cell, as it
+    should, but its accessible name read "-, Opponent, 45 HP", so a screen
+    reader spoke the painted dash (or nothing) where the placement goes. The
+    overlay's rule (S144-U-386): the "-" is painted, never spoken. The name
+    now says "Place unknown"; a placed row's name is unchanged."""
+    data = copy.deepcopy(_load("tft_live_s134"))
+    players = [
+        {"standing": s, "health": h, "you": s == 5}
+        for s, h in zip(range(1, 8), (70, 64, 60, 52, 36, 28, 25))
+    ]
+    players.append({"standing": None, "health": 45, "you": False})
+    data["coach"].update({"hp": 36, "standing": 5, "stage_round": "4-6",
+                          "tft_players": players})
+    ctx, page, errors = _open(mock_server, pw_browser, data)
+    try:
+        _wait_fallback(page, "tft")
+        page.wait_for_function(
+            "document.querySelectorAll('#am-map-body .am-tft-lob-row').length > 0",
+            timeout=_LIVE_TICK_MS,
+        )
+        rows = page.evaluate(_LOBBY_ROWS_JS)
+        assert [r["place"] for r in rows] == [
+            "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "-"], rows
+        assert rows[7]["label"] == "Place unknown, Opponent, 45 HP", rows[7]
+        assert rows[7]["hp"] == "45", rows[7]
+        assert rows[4]["label"] == "5th, You, 36 HP", rows[4]
+        assert rows[0]["label"] == "1st, Opponent, 70 HP", rows[0]
+        assert not any(r["label"].startswith("-") for r in rows), rows
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors: {errors[:3]}"
