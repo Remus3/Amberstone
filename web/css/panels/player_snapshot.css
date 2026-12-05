@@ -294,14 +294,29 @@
   color: var(--text);
 }
 
-/* ----- Behavioral tag chips: exactly 3, [strong, neutral, weak] ---------- */
+/* ----- Behavioral tag chips: exactly 3, [strong, neutral, weak] ----------
+ * S144-U-732: a grid of fixed 11em columns (in the chips' own --fs-xs em,
+ * not the 27 px body em), as many as the row holds, one chip per cell on
+ * one line. The row count follows the width alone, never the words, so
+ * the empty card's "-" reserve (S144-U-689) and a graded card are one
+ * height at every width; a wrapping flex row put "Objective Absent" on a
+ * second line at 320-400 px of window (graded 565.8 px vs empty 528.6).
+ * 11em clears the widest chip any tag word draws ("Objective Focused",
+ * 164.7 px). The wide layout below keeps its wrapping side column.
+ * Guard: tests/snapshot_panels/test_player_snapshot_tag_rows_s144u732.py. */
 .ps-tags {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 11em);
   gap: var(--space-2);
+  font-size: var(--fs-xs);
 }
 
 .ps-tag {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
   padding: var(--space-1) var(--space-3);
   font-size: var(--fs-xs);
   font-weight: 700;
@@ -384,6 +399,17 @@
   .ps-wide-host .ps-dial { grid-area: dial; align-self: start; }
   .ps-wide-host .ps-minis { grid-area: minis; }
   .ps-wide-host .ps-bars { grid-area: bars; }
-  .ps-wide-host .ps-tags { grid-area: side; align-self: start; }
+  .ps-wide-host .ps-tags {
+    grid-area: side;
+    align-self: start;
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .ps-wide-host .ps-tag {
+    min-width: auto;
+    overflow: visible;
+    white-space: normal;
+    text-align: start;
+  }
   .ps-wide-host .ps-viewprofile { grid-area: side; align-self: end; }
 }
