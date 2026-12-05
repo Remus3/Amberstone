@@ -39,6 +39,18 @@ _RELAY_URL = "http://127.0.0.1:8889/latest-liveclient"
 _RELAY_TIMEOUT = 2.0
 _DEFAULT_POLL_S = 0.5
 
+# start() accepts a poll interval in (0, _MAX_POLL_S]. A NaN, zero or negative
+# interval made Event.wait() return at once - a busy loop hammering the relay -
+# and an infinite one raised inside the poller thread (s144 true-audit,
+# S144-T-2518). Every in-tree caller uses the default.
+_MAX_POLL_S = 60.0
+
+# Untrusted values (a relay `ts`, an exception message) reach a log line only
+# through _brief(): a string is cut to _BRIEF_CHARS and ASCII-escaped, an int
+# past _BRIEF_INT_LIMIT and any container are named by type (S144-T-2517).
+_BRIEF_CHARS = 40
+_BRIEF_INT_LIMIT = 10 ** 18
+
 # Reported age for a snapshot carrying data whose timestamp could not be
 # established (absent, null, non-numeric, or implausibly far in the future).
 # FAIL-CLOSED: an unknown age reads as stale, never as fresh. A finite value
@@ -152,14 +164,43 @@ _failing_listeners: set = set()  # id(fn) of listeners in a failure streak
 _ts_warned = False
 _token_warned = False
 
+# Set while the poll loop is in a streak of unexpected raises (S144-T-2519). An
+# Event, not a bool, because the thread poller and the async poller (on the
+# AppLoop thread) both read and write it.
+_poll_failing = threading.Event()
+
 
 def _reset_log_streaks_for_tests() -> None:
     """Re-arm every once-per-streak warning. Test helper."""
     global _ts_warned, _token_warned
     _ts_warned = False
     _token_warned = False
+    _poll_failing.clear()
     with _listeners_lock:
         _failing_listeners.clear()
+
+
+# A relay field or an exception message can be any size and any script, and a
+# log line is no place to echo it whole (S144-T-2517). _brief() never raises
+# and returns ASCII of at most _BRIEF_CHARS + 5 characters: None, a bool and a
+# float print as themselves; an int prints only below _BRIEF_INT_LIMIT; a
+# string is quoted with its non-ASCII and control characters escaped and its
+# content cut to _BRIEF_CHARS; anything else is named by its type.
+def _brief(value: object) -> str:
+    """Return a short ASCII description of an untrusted value for a log line."""
+    if value is None or isinstance(value, (bool, float)):
+        return repr(value)
+    if isinstance(value, int):
+        if -_BRIEF_INT_LIMIT < value < _BRIEF_INT_LIMIT:
+            return repr(value)
+        return "<int out of range>"
+    if isinstance(value, str):
+        head = value[:_BRIEF_CHARS].encode("ascii", "backslashreplace")
+        inner = repr(head.decode("ascii"))[1:-1]  # control chars escaped too
+        text = "'" + inner[:_BRIEF_CHARS] + "'"
+        cut = len(value) > _BRIEF_CHARS or len(inner) > _BRIEF_CHARS
+        return text + "..." if cut else text
+    return f"<{type(value).__name__}>"
 
 
 def add_listener(fn: Callable[..., object]) -> None:
@@ -261,7 +302,13 @@ def _coerce_ts(raw: Any) -> Optional[float]:
         return None
     if not isinstance(raw, (int, float)):
         return None
-    value = float(raw)
+    try:
+        value = float(raw)
+    except OverflowError:
+        # An int past double range (json.loads builds one from a long integer
+        # literal). Raising here froze the cache: _fetch_once raised, the poll
+        # loop swallowed it and nothing was republished (S144-T-2516).
+        return None
     if not math.isfinite(value):  # NaN / inf
         return None
     if value <= 0.0:
@@ -311,12 +358,13 @@ def _fetch_once() -> Snapshot:
         if not _ts_warned:
             _ts_warned = True
             _log.warning(
-                "liveclient_cache: relay envelope carried an unusable ts (%r); "
+                "liveclient_cache: relay envelope carried an unusable ts (%s); "
                 "snapshot will be reported stale (repeats logged at debug)",
-                wrap.get("ts"),
+                _brief(wrap.get("ts")),
             )
         else:
-            _log.debug("liveclient_cache: unusable relay ts (%r)", wrap.get("ts"))
+            _log.debug("liveclient_cache: unusable relay ts (%s)",
+                       _brief(wrap.get("ts")))
         ts = 0.0
     else:
         _ts_warned = False
@@ -342,12 +390,32 @@ def _publish(snap: Snapshot, gen: int) -> None:
     _fire_listeners(snap)
 
 
+# WARNING for the first unexpected raise of a streak, DEBUG for the repeats
+# (S144-T-2519): DEBUG-only on every 0.5s tick is how a fetch that always
+# raised froze the cache with nothing in logs/ (S144-T-2516). The message is
+# bounded by _brief(); a successful poll clears _poll_failing.
+def _note_poll_failure(exc: Exception) -> None:
+    """Log an unexpected raise out of one poll, once per failure streak."""
+    name, text = type(exc).__name__, _brief(str(exc))
+    if _poll_failing.is_set():
+        _log.debug("liveclient_cache poll: %s: %s", name, text)
+        return
+    _poll_failing.set()
+    _log.warning(
+        "liveclient_cache poll raised %s: %s; snapshot not republished "
+        "(repeats logged at debug until a poll succeeds)",
+        name, text,
+    )
+
+
 def _loop(poll_s: float, gen: int) -> None:
     while _current(gen):
         try:
             _publish(_fetch_once(), gen)
         except Exception as exc:  # noqa: BLE001
-            _log.debug("liveclient_cache loop: %s", exc)
+            _note_poll_failure(exc)
+        else:
+            _poll_failing.clear()
         _stop.wait(poll_s)
 
 
@@ -358,7 +426,9 @@ async def _loop_async(poll_s: float, gen: int) -> None:
         try:
             _publish(await asyncio.to_thread(_fetch_once), gen)
         except Exception as exc:  # noqa: BLE001
-            _log.debug("liveclient_cache loop: %s", exc)
+            _note_poll_failure(exc)
+        else:
+            _poll_failing.clear()
         try:
             await asyncio.sleep(poll_s)
         except asyncio.CancelledError:
@@ -459,10 +529,30 @@ def _warn_tap_failed(name: str, exc: BaseException) -> None:
     _log.warning("liveclient_cache optional tap %s failed to install: %r", name, exc)
 
 
+# Refuse a poll interval start() cannot honour (S144-T-2518): TypeError for a
+# bool or a non-number, ValueError for a NaN, an infinity or anything outside
+# (0, _MAX_POLL_S]. No docstring on purpose: the ruff DOC501 production census
+# (S144-P-889) carries no row for this module, and a Raises section would
+# move the D213 one.
+def _check_poll_s(poll_s: object) -> None:
+    if isinstance(poll_s, bool) or not isinstance(poll_s, (int, float)):
+        msg = f"poll_s must be a number, not {type(poll_s).__name__}"
+        raise TypeError(msg)
+    if not (0 < poll_s <= _MAX_POLL_S):  # also False for NaN
+        msg = f"poll_s must be in (0, {_MAX_POLL_S}], got {_brief(poll_s)}"
+        raise ValueError(msg)
+
+
 def start(poll_s: float = _DEFAULT_POLL_S) -> None:
     """Launch the background fetcher (idempotent). Prefers spawning on the
-    main AppLoop if one exists; falls back to a daemon thread otherwise."""
+    main AppLoop if one exists; falls back to a daemon thread otherwise.
+
+    ``poll_s`` must be a real number (not a bool) in (0, _MAX_POLL_S]: a bool
+    or a non-number raises TypeError, a NaN, an infinity, zero, a negative or
+    an over-long interval raises ValueError, before anything is spawned
+    (S144-T-2518)."""
     global _thread, _task, _gen
+    _check_poll_s(poll_s)
     with _start_lock:
         if (_thread is not None and _thread.is_alive()) or _task_alive():
             return
