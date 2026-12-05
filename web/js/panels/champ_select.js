@@ -3745,6 +3745,13 @@ function _csvBuildVariantRowsHtml(variants, savedChoice, savedRuneKey) {
     if (found >= 0) selectedIdx = found;
   }
   return variants.map((v, idx) => {
+    // S144-U-707: the no-champion placeholder (_csvBuildVariantsFor's
+    // "empty" pseudo-variant) is a note, not a build: drawn as a row its
+    // label was elided in the fixed 200 px badge ("no champion yet -
+    // hov...") and the row was a Tab stop that picked nothing.
+    if (v && v.key === "empty") {
+      return `<div class="csv-empty">${escHtml(v.label || "")}</div>`;
+    }
     const reasons = v.reasons || {};
     const items = (v.item_ids || []).slice(0, 6).map((iid) => {
       // s213: rich item tooltip from DDragon item description. Falls
