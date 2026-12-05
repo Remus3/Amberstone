@@ -381,7 +381,7 @@ _CENSUS = {
     "tools/gated_tft_qa_summary.py": 1,
     "tools/hotfix_ranged_only_melee_loadouts.py": 3,
     "tools/hotfix_thin_aram_pollution_item276.py": 1,
-    "tools/hotkey_listener.py": 6,
+    "tools/hotkey_listener.py": 5,
     "tools/hz_mismatch_diagnose.py": 12,
     "tools/hz_shadow_report.py": 2,
     "tools/ignored_prune_manifest.py": 1,
@@ -457,7 +457,7 @@ _KIND_SPLIT = {
     ("FunctionDef",): 138,
     ("List",): 36,
     ("Dict",): 9,
-    ("Tuple",): 8,
+    ("Tuple",): 7,
     ("Subscript", "Tuple"): 2,
 }
 _PARENTHESISED_SITES = 1
