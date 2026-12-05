@@ -28,6 +28,9 @@ job (RM-726 (c2), (c3)); when a slice lands and a file drops under the cap its
 row is removed here.
 
 Baselines are bytes, measured 2026-12-03 with `git ls-files` + `stat`; raised at the lane/repo landing (s180) to the merged-tree sizes because the uiux lane had grown all four before the ratchet existed on main.
+S144-U-700 lowered champ_select_view.css (a dead rule dropped). S144-U-701
+raised overlay.css to the lane/uiux size: S144-U-662 / -697 / -698 grew it
+on that branch before the ratchet reached it (the s180 case again).
 """
 import re
 import subprocess
@@ -41,8 +44,8 @@ CAP_BYTES = 60 * 1024
 # Stylesheet (repo-relative, posix) -> its byte size when pinned. Only ever
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
-    "web/css/overlay.css": 66616,
-    "web/css/panels/champ_select_view.css": 117120,
+    "web/css/overlay.css": 68493,
+    "web/css/panels/champ_select_view.css": 116975,
     "web/css/panels/header.css": 184436,
     "web/css/panels/last_match.css": 69766,
 }
