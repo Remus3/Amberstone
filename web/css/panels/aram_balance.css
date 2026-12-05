@@ -4,8 +4,10 @@
  * ability haste). SELF + ally + enemy rows; signed +/- deltas colored
  * buff (--good) / nerf (--bad). v2.1 tokens only; every font-size sits
  * on an --fs-* token at or above the 16px --fs-xs floor. Status is
- * never color-alone: the signed +/- text carries the meaning (WCAG
- * 1.4.1) and the kind tag (YOU/ALLY/ENEMY) is plain text. */
+ * never color-alone (WCAG 1.4.1): the sign says which way the number
+ * moved, not whether that helps, so a buff chip leads with an up
+ * triangle and a nerf chip with a down one (S144-U-755), and the kind
+ * tag (YOU/ALLY/ENEMY) is plain text. */
 
 #aram-balance-panel {
   display: flex;
@@ -108,13 +110,39 @@
 }
 
 /* Buff = good, nerf = bad. The +/- sign says which way the number
- * moved, NOT whether that helps: "DMG taken -5%" is a buff. So the colour
- * is the only PAINTED buff / nerf cue, and the .ab-sr suffix below says it
- * in words to assistive tech (S144-U-748). */
+ * moved, NOT whether that helps: "DMG taken -5%" is a buff. So the
+ * buff / nerf cue is painted twice - the colour, and a leading triangle
+ * (below) - and the .ab-sr suffix says it in words to assistive tech
+ * (S144-U-748). */
 #aram-balance-panel .ab-chip.ab-good .ab-chip-val { color: var(--good); }
 #aram-balance-panel .ab-chip.ab-bad  .ab-chip-val { color: var(--bad); }
 #aram-balance-panel .ab-chip.ab-good { border-color: color-mix(in srgb, var(--good) 45%, transparent); }
 #aram-balance-panel .ab-chip.ab-bad  { border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+
+/* S144-U-755: the painted buff / nerf cue that is not colour (WCAG
+ * 1.4.1). A buff chip leads with an up triangle and a nerf chip with a
+ * down one, the patch-notes convention, so the two read apart by SHAPE
+ * (greyscale included) whichever way the number's sign points. A CSS
+ * border box with empty content: no glyph (ASCII sources), no text in the
+ * accessibility tree (the .ab-sr suffix stays the one spoken verdict).
+ * It takes the value's own ink, so it adds no colour and keeps the
+ * value's contrast. A zero change or a junk "?" has neither class, so it
+ * paints no triangle. Cost: 8px + the chip's 4px gap per chip; measured
+ * on every champion of the live 16.23.1 map, no dashboard row changes
+ * height; on the 620px overlay frame 3 of 132 rows (Camille, Hecarim,
+ * Lucian) wrap one more line, the designed degradation (S144-U-746). */
+#aram-balance-panel .ab-chip.ab-good::before,
+#aram-balance-panel .ab-chip.ab-bad::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+}
+#aram-balance-panel .ab-chip.ab-good::before { border-bottom: 7px solid var(--good); }
+#aram-balance-panel .ab-chip.ab-bad::before  { border-top: 7px solid var(--bad); }
 
 #aram-balance-panel .ab-neutral {
   font-size: var(--fs-xs);

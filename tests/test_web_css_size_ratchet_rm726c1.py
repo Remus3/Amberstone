@@ -32,6 +32,9 @@ S144-U-700 and S144-U-703 lowered champ_select_view.css (dead rules dropped);
 S144-U-705 lowered it again (four "?" tone / line-height rules folded into one). S144-U-701
 raised overlay.css to the lane/uiux size: S144-U-662 / -697 / -698 grew it
 on that branch before the ratchet reached it (the s180 case again).
+S144-U-755 raised it again: S144-U-742 / -744 / -748 had grown it on
+lane/uiux past the S144-U-701 row without raising it (70381 at the lane
+tip), and the U-755 buff / nerf triangle ink adds 452 bytes.
 """
 import re
 import subprocess
@@ -45,7 +48,7 @@ CAP_BYTES = 60 * 1024
 # Stylesheet (repo-relative, posix) -> its byte size when pinned. Only ever
 # lower a number or drop a row; a higher number is a decision to be reviewed.
 BASELINE = {
-    "web/css/overlay.css": 68493,
+    "web/css/overlay.css": 70833,
     "web/css/panels/champ_select_view.css": 116942,
     "web/css/panels/header.css": 184436,
     "web/css/panels/last_match.css": 69766,

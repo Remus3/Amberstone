@@ -636,7 +636,9 @@ body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-objgauges"] {
  * dashboard render measures ~615px at the widest (Annie: dealt + taken +
  * shielding). Below that .ab-row / .ab-deltas flex-wrap fold the chips onto a
  * second line and DOUBLE the height of every row - 11 rows becomes 22. 620px
- * fits the widest measured row on one line. Tunable live via the SZ slider. */
+ * fits the widest measured row on one line. Tunable live via the SZ slider.
+ * S144-U-755: stale for 16.23.1 - 4- and 5-chip rows wrap at 620, and the
+ * buff / nerf triangle wraps 3 of 132 rows one more line (a look call). */
 body[data-shell="overlay"] .ovx-widget[data-ovx-id="w-arambalance"] {
   --ovx-w: 620px;
 }
@@ -706,7 +708,7 @@ body[data-shell="overlay"] #aram-balance-panel .ab-empty {
  * "inset rows / chips inside a widget at 0.9 alpha"); the chips drop their
  * wash, their hairline is the chip. A nerf reads --ovx-warn ("ambient bad
  * news, never red"); ENEMY takes the neutral 0.70 ink (the B-OVL-4 re-map).
- * The signed +/- text still carries the direction (WCAG 1.4.1). The head and
+ * The triangle says buff or nerf by shape (S144-U-755). The head and
  * the empty / loading / failure line keep the s159 treatment above.
  * Pin: tests/snapshot_panels/test_overlay_aram_balance_contrast.py. */
 body[data-shell="overlay"] #aram-balance-panel .ab-row,
@@ -759,6 +761,13 @@ body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-good {
 }
 body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-bad {
   border-color: rgba(var(--ovx-warn), 0.45);
+}
+/* S144-U-755: the buff / nerf triangle takes the value's overlay ink. */
+body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-good::before {
+  border-bottom-color: rgb(var(--ovx-good));
+}
+body[data-shell="overlay"] #aram-balance-panel .ab-chip.ab-bad::before {
+  border-top-color: rgb(var(--ovx-warn));
 }
 
 /* BATCH A (2026-07-06): drop the "BUILD" pane-head title bar in-game (operator:
