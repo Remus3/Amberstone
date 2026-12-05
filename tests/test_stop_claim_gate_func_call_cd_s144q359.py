@@ -65,7 +65,8 @@ DECISIONS (recorded in the commit):
 - Not this row (filed): the walk reads a body statement after the head
   as if it ran AT THE DEFINITION (S144-Q-378: `cd ../rc; g(){ true; cd
   ../other; }; git commit -n` is placed in other, bash runs it in rc,
-  and a replay then starts from that wrong place); a call inside `( ...
+  and a replay then starts from that wrong place; closed since, its
+  shapes in CLOSED_BY_Q378); a call inside `( ...
   )` replays no cd (S144-Q-379); a substitution in an argument after the
   call (`g; echo $(git commit -n)`) loses its _ARG_SUBS recording when
   the walk runs twice in one memo scope (S144-Q-380).
@@ -90,9 +91,10 @@ NOW_AT_RC = {
     "g(){ cd ../rc; }; g; git commit -n": ["caller", "rc"],
     "function g { cd ../rc; }; g; git commit -n": ["caller", "rc"],
     "g(){ pushd ../rc >/dev/null; }; g; git commit -n": ["caller", "rc"],
-    # The old `other` is the definition-time reading (S144-Q-378).
+    # The old `other` is the definition-time reading (S144-Q-378); the
+    # last `rc` is S144-Q-378's walk (caller/../rc, a second spelling).
     "g(){ cd ../rc; return; cd ../other; }; g; git commit -n":
-        ["other", "rc"],
+        ["other", "rc", "rc"],
     "g(){ cd ../rc; }; g && git commit -n": ["caller", "rc"],
     "g(){ cd ../rc; }; g || true; git commit -n": ["caller", "rc"],
     "g(){ cd ../rc; }; cd ../other; g; git commit -n": ["other", "rc"],
@@ -165,12 +167,16 @@ PLACED_OTHER = {
     "g(){ cd ../rc; }; g; cd ../other; git commit -n": ["other", "other"],
 }
 
-# Bash RAN in rc; still missed, filed (S144-Q-379, S144-Q-380, then
-# S144-Q-378 twice: the definition-time reading moves the walk to
-# caller/rc, so the replayed `cd ..; cd rc` lands there again).
+# Bash RAN in rc; still missed, filed (S144-Q-379, S144-Q-380).
 STILL_MISSED = [
     "g(){ cd ../rc; }; " + _SET + "(g; $C)",
     "g(){ cd ../rc; }; g; echo $(git commit -n)",
+]
+
+# Bash RAN in rc; missed until S144-Q-378 (the definition-time reading
+# moved the walk to other, or to caller/rc so the replayed `cd ..; cd rc`
+# landed there again). Counted now; each was a miss with that mode off.
+CLOSED_BY_Q378 = [
     "cd ../rc; g(){ true; cd ../other; }; git commit -n",
     "g(){ cd ..; cd rc; }; g; git commit -n",
 ]
@@ -268,9 +274,22 @@ def test_filed_misses_stay_open(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is False
 
 
+@pytest.mark.parametrize("shape", CLOSED_BY_Q378)
+def test_closed_by_q378(shape, tmp_path):
+    """S144-Q-378 closed these: counted now, a miss with its mode off."""
+    caller, rc_common = _repos(tmp_path)
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+    token = gate._FUNC_BODY_CD.set(False)
+    try:
+        assert gate._bypass_hits_rc(shape, caller, rc_common) is False
+    finally:
+        gate._FUNC_BODY_CD.reset(token)
+
+
 @pytest.mark.parametrize("shape", [
     *NOW_AT_RC, *ALREADY_COUNTED, *FAIL_CLOSED, *RECORDED_OVER_COUNTS,
-    *UNCHANGED, *PREFIX_KEPT, *PLACED_OTHER, *STILL_MISSED])
+    *UNCHANGED, *PREFIX_KEPT, *PLACED_OTHER, *STILL_MISSED,
+    *CLOSED_BY_Q378])
 def test_the_old_answer_is_a_prefix(shape, tmp_path):
     caller, _ = _repos(tmp_path)
     old = _old(gate._bypass_targets, shape, caller)
@@ -316,7 +335,13 @@ def test_the_layer_base_runs_with_the_mode_off(tmp_path, monkeypatch):
 
     monkeypatch.setattr(gate, "_bypass_targets_paren_call", spy)
     shape = next(iter(NOW_AT_RC))
-    assert _names(gate._bypass_targets(shape, caller)) == ["caller", "rc"]
+    # S144-Q-378's layer, outside this one, would walk it twice.
+    token = gate._FUNC_BODY_CD.set(False)
+    try:
+        assert _names(gate._bypass_targets(shape, caller)) == [
+            "caller", "rc"]
+    finally:
+        gate._FUNC_BODY_CD.reset(token)
     assert seen == [False, True]
 
 

@@ -5384,6 +5384,51 @@ def _func_call_cd_hint(command: str) -> bool:
                 and _FUNC_CALL_CD_HINT.search(command))
 
 
+# S144-Q-378: whether a statement inside a function body (S144-Q-331
+# _func_frames: a `{` body or an S144-Q-340 subshell body) moves no
+# directory in the placement walk, since bash and PowerShell run a body
+# at its call, never at its definition (S144-Q-359 replays it there).
+# Measured with Git Bash 5.2.37 and Windows PowerShell 5.1: `cd ../rc;
+# g(){ true; cd ../other; }; git commit -n` runs the commit in rc; the
+# walk read the body's cd where it stands and placed it in other (a MISS
+# at RC, fail open), and `g(){ cd ..; cd rc; }; g; git commit -n` was
+# replayed from the wrong place. Read only by _placed_reading:
+# _has_bypass tracks no directory, so it needs no OR layer and no memo
+# key; _bypass_targets keeps the answer without it as its prefix (the
+# OUTERMOST layer, _bypass_targets_func_body_cd), so the definition-time
+# over-count `g(){ true; cd ../rc; }; git commit -n` keeps its count.
+# True reads it; False never (the walk before S144-Q-378).
+_FUNC_BODY_CD = contextvars.ContextVar("stop_claim_gate_func_body_cd",
+                                       default=True)
+
+
+def _func_body_cd_hint(command: str) -> bool:
+    """Return whether COMMAND may move its directory inside a body.
+
+    S144-Q-378: only such a command (_func_call_cd_hint: a function head
+    and a directory word) reads differently under _FUNC_BODY_CD. Pure.
+    """
+    # Not through _func_call_cd_hint: a walk with _FUNC_CALL_CD off reads
+    # no hint of it (its own layer's promise).
+    return bool(_func_head_hint(command)
+                and _FUNC_CALL_CD_HINT.search(command))
+
+
+def _func_body_frames(frames: list, statement: str) -> bool:
+    """Return _func_frames(FRAMES, STATEMENT) with subshell bodies read.
+
+    S144-Q-378: a subshell body (`g() ( ... )`, S144-Q-340) is a function
+    body whether or not the walk's own frames read one (_FUNC_SUBSHELL
+    runs only for a command holding an `=`), since bash runs neither kind
+    at its definition.
+    """
+    token = _FUNC_SUBSHELL.set(True)
+    try:
+        return _func_frames(frames, statement)
+    finally:
+        _FUNC_SUBSHELL.reset(token)
+
+
 def _func_replay_placed(state: dict, name: str, variables: dict,
                         here: "str | None") -> "str | None":
     """Replay NAME's call (_func_replay) and return the directory after it.
@@ -14951,6 +14996,14 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
     reach = [0, False]  # S144-Q-283 (a) (_split_bodies)
     # S144-Q-331: the function-body frames (_func_frames), when read.
     frames = [] if _LOCAL_ASSIGN.get() is True else None
+    # S144-Q-378: the frames the body cd reading keeps (_func_body_frames),
+    # its own list, so FRAMES' `local` reading is untouched. Read only while a call replays its body's cd (S144-Q-330,
+    # S144-Q-359): a walk that replays no move must not drop the one the
+    # definition stood in for (an inner layer's base would place
+    # `cd <rc>; g(){ cd ../other; }; g; git commit -n` at <rc>).
+    body_frames = [] if (_FUNC_BODY_CD.get() is True
+                         and _FUNC_CALL.get() is True
+                         and _FUNC_CALL_CD.get() is True) else None
     # S144-Q-330: the bodies a call replays (_func_calls), when read.
     # S144-Q-343: and those VARIABLES hand on, defined first.
     calls = _func_sub_load(_func_call_state()
@@ -14969,6 +15022,10 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         # once), for a piece the walk reads only, as before.
         scope = (not inside and frames is not None
                  and _func_frames(frames, text))
+        # S144-Q-378: a statement inside a function body moves no
+        # directory at the definition (the call replays it).
+        fixed = (not inside and body_frames is not None
+                 and _func_body_frames(body_frames, text))
         if extra and not legacy:
             # S144-Q-283 (a): a substitution this piece opens and a statement
             # break splits is walked whole from HERE (a subshell: its cd
@@ -15143,12 +15200,15 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
                                            late=late))
             if hit or lates:
                 targets.append(None)
-            here = None
+            if not fixed:
+                here = None
         elif head in _CD_WORDS:
             path = next((w for w in words[1:] if not w.startswith("-")), None)
-            here = _join(here, path) if path is not None else None
+            if not fixed:
+                here = _join(here, path) if path is not None else None
         elif head in ("popd", "pop-location"):
-            here = None
+            if not fixed:
+                here = None
         else:
             for script in () if legacy else _statement_launcher_scripts(
                     words, extra, owns):
@@ -15753,9 +15813,42 @@ def _bypass_targets(command, cwd):
     S144-Q-377 exactly), then, for a COMMAND _paren_case_arm_hint names
     that the walk dropping them counts, each target that walk places that
     it does not name yet: `g(){ $C; }; C='git -C <rc> commit -n'; case x
-    in x) (g);; esac` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_paren_case_arm,
+    in x) (g);; esac` -> [<rc>].
+
+    S144-Q-378: the OUTERMOST layer, around every one above: a statement
+    inside a function body moves the walk's directory where it stands
+    (_FUNC_BODY_CD False: the answer before S144-Q-378 exactly), then,
+    for a COMMAND _func_body_cd_hint names, each target the walk that
+    moves nothing at the definition places that it does not name yet:
+    `cd <rc>; g(){ true; cd ../other; }; git commit -n` -> [other,
+    <rc>]."""
+    return _memo_scope(_bypass_targets_func_body_cd,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_func_body_cd(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-378)."""
+    # With no call cd replay the reading is off in _placed_reading too, so
+    # the second walk could add nothing.
+    if (_FUNC_BODY_CD.get() is not True or _FUNC_CALL.get() is not True
+            or _FUNC_CALL_CD.get() is not True):
+        return _bypass_targets_paren_case_arm(command, cwd)
+    token = _FUNC_BODY_CD.set(False)
+    try:
+        base = _bypass_targets_paren_case_arm(command, cwd)
+    finally:
+        _FUNC_BODY_CD.reset(token)
+    # _has_bypass reads no _FUNC_BODY_CD, so an empty BASE stays empty
+    # (as for S144-Q-359).
+    if not base or None in base or not _func_body_cd_hint(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_paren_case_arm(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-359):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_paren_case_arm(command: str, cwd: str) -> list:
