@@ -25,7 +25,7 @@ from pathlib import Path
 from core import local_hosts as _local_hosts
 from core import log_rotation
 from core.log_rotation import LFRotatingFileHandler
-from core.log_scrub import MAX_LINE_CHARS, install_scrub_filter
+from core.log_scrub import MAX_LINE_CHARS, ScrubFilter, install_scrub_filter
 from core.polled_json import atomic_write_text, remove_if_holds
 
 
@@ -307,6 +307,21 @@ class _CappedFormatter(logging.Formatter):
         )
 
 
+# S144-T-2570: a logger's filters see only the records created on THAT
+# logger, never a propagated child's, so the "supervisor" logger's
+# ScrubFilter never saw the rc.* records _install_rc_log_tee routes through
+# the same handlers. Measured before: an "rc.probe" record carrying ESC,
+# CR LF and an sk-ant- key reached supervisor.log raw - a forged line after
+# the CR LF and the key unredacted. A HANDLER's filters see every record it
+# handles, propagated ones included, so each handler the supervisor writes
+# through carries one too. Idempotent (one per handler), and ScrubFilter is
+# idempotent over its own output, so a supervisor record that passes the
+# logger filter and then the handler filter is escaped once.
+def _scrub_handler(handler: logging.Handler) -> None:
+    if not any(isinstance(f, ScrubFilter) for f in handler.filters):
+        handler.addFilter(ScrubFilter())
+
+
 def _build_logger() -> logging.Logger:
     lg = logging.getLogger("supervisor")
     # S144-T-2568: core.log_scrub's backstop (control characters escaped,
@@ -324,10 +339,12 @@ def _build_logger() -> logging.Logger:
         LOG_ROOT / "supervisor.log", maxBytes=3 * 1024 * 1024, backupCount=3, encoding="utf-8",
     )
     h.setFormatter(_CappedFormatter("%(asctime)s %(name)s %(levelname)s %(message)s"))
+    _scrub_handler(h)
     lg.addHandler(h)
     # Also to stderr for foreground runs.
     sh = logging.StreamHandler(sys.stderr)
     sh.setFormatter(_CappedFormatter("%(asctime)s %(levelname)s %(message)s"))
+    _scrub_handler(sh)
     lg.addHandler(sh)
     return lg
 
@@ -347,11 +364,16 @@ def _install_rc_log_tee() -> None:
     "rc" is the parent of every RC module's logger, so the old import-time tee
     duplicated a whole test worker's rc.* traffic to the stderr bound at
     import and pinned rc at INFO. A no-op when "rc" already has handlers.
+
+    S144-T-2570: every shared handler carries a ScrubFilter (added here too,
+    for a handler _build_logger did not make), since the "supervisor"
+    logger's own filter never sees an rc.* record.
     """
     rc_lg = logging.getLogger("rc")
     if not rc_lg.handlers:
         rc_lg.setLevel(logging.INFO)
         for handler in log.handlers:
+            _scrub_handler(handler)
             rc_lg.addHandler(handler)
 
 
