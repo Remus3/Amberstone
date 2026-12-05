@@ -38,17 +38,26 @@ PREDICATE (stated in the G7-15 row before any retune):
   moving it stays operator-gated (it re-ranks every build holding Randuin's).
 
 READ-ONLY: opens the store with ``mode=ro``; prints aggregates only, never a
-match id, game id or player id; never ticks a row.
+match id, game id or player id; never ticks a row. A kill list is bytes RC did
+not author: a ``physicalDamage`` that is not a real int / float (a bool, a
+string, a container), not finite, or above MAX_ENTRY_DAMAGE is no reading; a
+non-str ``spellName`` is no spell name (never a crit); a row json cannot parse
+(too deep, or not UTF-8, included) is counted ``bad_json``; and a mode or
+patch is printed only when it is a plain token (a mode of ASCII letters,
+digits and ``_``, a patch of ASCII digit groups), else by JSON type / as
+``unknown`` (never its content).
 
 USAGE (from a worktree it reads the MAIN checkout's data/)
     python tools/gated_g715_crit_share.py
     python tools/gated_g715_crit_share.py --json
-Exit 0 = READY, 1 = THIN or NO_CRIT_TOKEN, 2 = store absent or unreadable.
+Exit 0 = READY, 1 = THIN or NO_CRIT_TOKEN, 2 = store absent or unreadable,
+3 = REFUSED (a usage error), before the store is opened.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import statistics
 import sys
@@ -68,6 +77,15 @@ CHAMPION_SOURCE_TYPE = "OTHER"
 MIN_EVENTS = 1000
 DESIGN_VALUE = 0.5  # ehp.py _ASSUMED_INCOMING_CRIT_SHARE (pinned by test)
 PERCENTILES = (0.5, 0.75, 0.82, 0.9)
+EXIT_REFUSED = 3
+# one victimDamageReceived entry above this is junk, not a hit: it also keeps
+# every pooled sum finite (two 1e308 entries summed to inf, and round(inf)
+# raised OverflowError out of the whole run)
+MAX_ENTRY_DAMAGE = 10 ** 7
+_MODE_TOKEN = re.compile(r"[A-Za-z0-9_]{1,64}")
+_PATCH_PART = re.compile(r"[0-9]{1,4}")
+_TYPE_TAGS = ((bool, "<bool>"), ((int, float), "<number>"), (str, "<str>"),
+              ((bytes, bytearray), "<bytes>"), (list, "<list>"), (dict, "<object>"))
 
 _QUERY = (
     "SELECT e.victim_damage_json, m.game_mode, m.patch "
@@ -76,19 +94,49 @@ _QUERY = (
 )
 
 
+def _damage(v: object) -> float | None:
+    # a real int / float (never a bool or a string), finite, in
+    # (0, MAX_ENTRY_DAMAGE], else None: a NaN token poisoned every pooled
+    # share, an inf read as a whole kill's damage, an int past float range
+    # raised OverflowError, and a str "nan" / "inf" went through float()
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    if isinstance(v, int) and v > MAX_ENTRY_DAMAGE:
+        return None
+    f = float(v)
+    # the range test is also the finiteness test: NaN fails both comparisons
+    # and inf fails the cap
+    return f if 0 < f <= MAX_ENTRY_DAMAGE else None
+
+
+def _type_tag(v: object) -> str:
+    return next((tag for kind, tag in _TYPE_TAGS if isinstance(v, kind)),
+                f"<{type(v).__name__}>")
+
+
+def _mode_label(mode: object) -> str:
+    # printed by value only when a plain token: a str() of bytes / a dict, a
+    # Riot-ID-shaped string or a non-ASCII byte (a cp1252 console cannot print
+    # it) reached the text and --json output verbatim (RM-906 leak path)
+    if mode is None or (isinstance(mode, str) and not mode):
+        return "unknown"
+    if isinstance(mode, str) and _MODE_TOKEN.fullmatch(mode):
+        return mode
+    return _type_tag(mode)
+
+
 def split_kill(entries: Iterable[dict]) -> dict[str, float]:
     """Physical damage of one kill's list, split into phys / crit / aa / other-crit."""
     out = {"phys": 0.0, "crit": 0.0, "aa": 0.0, "crit_named_other": 0.0}
     for e in entries:
         if not isinstance(e, dict) or e.get("type") != CHAMPION_SOURCE_TYPE:
             continue
-        try:
-            p = float(e.get("physicalDamage") or 0)
-        except (TypeError, ValueError):
+        p = _damage(e.get("physicalDamage"))
+        if p is None:
             continue
-        if p <= 0:
-            continue
-        name = str(e.get("spellName") or "").lower()
+        spell = e.get("spellName")
+        # a non-str spell name is none: str() of {"n": "xcritattack"} read as a crit
+        name = spell.lower() if isinstance(spell, str) else ""
         out["phys"] += p
         if CRIT_TOKEN in name:
             out["crit"] += p
@@ -104,8 +152,14 @@ def _share(num: float, den: float) -> float | None:
 
 
 def _patch_key(patch: Any) -> str:
-    parts = str(patch or "").split(".")
-    return ".".join(parts[:2]) if len(parts) >= 2 and parts[0] else "unknown"
+    # major.minor when both are ASCII digit groups, else "unknown": any
+    # dotted string ("Some Name.Other") was printed as a patch key
+    if not isinstance(patch, str):
+        return "unknown"
+    parts = patch.split(".")
+    if len(parts) >= 2 and all(_PATCH_PART.fullmatch(p) for p in parts[:2]):
+        return ".".join(parts[:2])
+    return "unknown"
 
 
 def _dist(values: list[float]) -> dict[str, Any]:
@@ -131,7 +185,8 @@ def measure(rows: Iterable[tuple[Any, Any, Any]]) -> dict[str, Any]:
         stats["rows"] += 1
         try:
             entries = json.loads(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
+            # too deep for json is one bad row, not a dead probe
             stats["bad_json"] += 1
             continue
         if not isinstance(entries, list) or not entries:
@@ -145,7 +200,7 @@ def measure(rows: Iterable[tuple[Any, Any, Any]]) -> dict[str, Any]:
         k["kills"] = 1.0
         for key, val in k.items():
             tot[key] += val
-            by_mode[str(mode or "unknown")][key] += val
+            by_mode[_mode_label(mode)][key] += val
             by_patch[_patch_key(patch)][key] += val
         if k["crit"] > 0:
             stats["kills_with_crit"] += 1
@@ -193,6 +248,10 @@ def default_store(root: Path = _ROOT) -> Path:
 def read_store(db_path: Path) -> dict[str, Any]:
     uri = Path(db_path).resolve().as_uri() + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
+    # one TEXT cell that is not UTF-8 raised OperationalError mid-iteration
+    # and voided the whole store ("unreadable"); decoded with U+FFFD it is one
+    # bad_json row (or a "<str>" mode) instead
+    conn.text_factory = lambda b: b.decode("utf-8", "replace")
     try:
         return measure(conn.execute(_QUERY))
     finally:
@@ -219,10 +278,20 @@ def _text(r: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    doc = (__doc__ or "").strip()
+    desc = doc.splitlines()[0] if doc else "G7-15 corpus probe"
+    ap = argparse.ArgumentParser(description=desc)
     ap.add_argument("--data-root", help="root holding data/rewind_history.db")
     ap.add_argument("--json", action="store_true")
-    args = ap.parse_args(argv)
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exc:
+        # --help exits 0; a usage error exits 2, which is the "store absent"
+        # code here, so it reads EXIT_REFUSED instead
+        if not exc.code:
+            return 0
+        sys.stderr.write("REFUSED: usage error (see above)\n")
+        return EXIT_REFUSED
     db = (Path(args.data_root) / STORE_REL) if args.data_root else default_store()
     if not db.is_file():
         print(f"store absent: {STORE_REL.as_posix()}", file=sys.stderr)
