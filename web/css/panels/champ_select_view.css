@@ -242,6 +242,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* S144-U-705: one empty-slot tone for every "?"; each box sizes it on the
+ * v2.1 scale. Guard: s144u705 pin. */
+.csv-mypick-icon, .csv-pb168-icon, .csv-bench-cell-icon, .csv-duo-cell-icon,
+.csv-arena-cell-icon { color: var(--text-dim); line-height: 1; }
 .csv-mypick-icon {
   width: 88px;
   height: 88px;
@@ -254,9 +258,9 @@
   margin: 0;
   flex: 0 0 auto;
   overflow: hidden;
+  font-size: var(--fs-display);
 }
 .csv-mypick-icon img { width: 100%; height: 100%; object-fit: cover; }
-.csv-mypick-icon.empty { color: var(--text-faint); font-size: 49px; }
 .csv-mypick-icon.locked { border-color: var(--good); }
 .csv-mypick-icon.hovering { border-color: var(--warn); }
 
@@ -1068,6 +1072,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: var(--fs-md);
 }
 .csv-pb168-icon img { width: 100%; height: 100%; object-fit: cover; }
 /* S144-U-318 (d): the PICK / BAN cell names the DDragon display name now
@@ -1726,8 +1731,7 @@
   box-shadow: inset var(--focus-ring), 0 0 0 2px var(--good), 0 2px 10px rgba(74, 222, 128, 0.35);
 }
 .csv-bench-cell.is-pending:focus-visible { box-shadow: inset var(--focus-ring), 0 0 0 2px var(--good); }
-/* S144-U-703: an unknown champion's "?" centred like .csv-arena-cell-icon
- * (it was a top-left 27 px near-white glyph). Guard: s144u703 pin. */
+/* S144-U-703: the "?" centred and whole. Guard: s144u703 pin. */
 .csv-bench-cell-icon {
   width: 48px;
   height: 48px;
@@ -1739,8 +1743,6 @@
   align-items: center;
   justify-content: center;
   font-size: var(--fs-md);
-  line-height: 1;
-  color: var(--text-dim);
 }
 .csv-bench-cell-icon img { width: 100%; height: 100%; object-fit: cover; }
 .csv-bench-empty {
@@ -2695,8 +2697,7 @@
   border: 1px solid var(--border);
   overflow: hidden;
   display: flex; align-items: center; justify-content: center;
-  color: var(--text-faint);
-  font-size: 29px;
+  font-size: var(--fs-lg);
 }
 .csv-duo-cell-icon img { width: 100%; height: 100%; object-fit: cover; }
 .csv-duo-cell-tag {
@@ -2892,8 +2893,7 @@
  * --text-dim ("?" inherits it; the "-" name override sits after the name
  * block below), no fade. Opacity 0.55 put "-" at 4.42:1 on arcane. */
 .csv-arena-cell.is-empty { border-style: dashed; color: var(--text-dim); }
-/* S144-U-700: centred like .csv-duo-cell-icon; the empty "?" was a
- * top-left 27 px glyph, clipped. Guard: test_champ_select_arena_empty_icon_s144u700. */
+/* S144-U-700: the "?" centred and whole. Guard: s144u700 pin. */
 .csv-arena-cell-icon {
   width: 32px;
   height: 32px;
@@ -2905,7 +2905,6 @@
   align-items: center;
   justify-content: center;
   font-size: var(--fs-sm);
-  line-height: 1;
 }
 .csv-arena-cell-icon img { width: 100%; height: 100%; object-fit: cover; }
 .csv-arena-cell-name {
