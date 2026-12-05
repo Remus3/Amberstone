@@ -168,11 +168,19 @@ def _names(targets):
 def _old(func, *args, **kwargs):
     """FUNC(*ARGS) with the substitution `local` reading off: the walk
     before this row (the gate's memo lives for one top-level call, so the
-    mode reaches the whole walk)."""
+    mode reaches the whole walk).
+
+    S144-Q-383 (a later row) reads a called body's text in local scope,
+    which reaches a substitution that body opens too, so a call of each
+    NOW_AT_RC body counts by that route as well; the walk before this
+    row had neither reading, so both are off here.
+    """
     token = gate._SUB_LOCAL.set(False)
+    later = gate._FUNC_CALL_LOCAL.set(False)
     try:
         return func(*args, **kwargs)
     finally:
+        gate._FUNC_CALL_LOCAL.reset(later)
         gate._SUB_LOCAL.reset(token)
 
 

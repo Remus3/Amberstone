@@ -4328,6 +4328,61 @@ def _sub_local_scope(func: functools.partial, *, scoped: bool) -> object:
         _LOCAL_SCOPE.reset(token)
 
 
+# S144-Q-383: whether the call-time body text (S144-Q-342, _func_body_text:
+# walked as a fresh command, seeded with the walk's values at the call and,
+# S144-Q-361, the call's words bound to the positions) is walked with the
+# function-body `local` reading (_LOCAL_SCOPE), as S144-Q-373 walks a
+# substitution body a function body opens. Its frames start empty, so its
+# `local` was read as outside any function (bash refuses it there) and
+# `f(){ local C=$1; $C; }; f 'git -C <rc> commit -n'` was a MISS (fail
+# open), while `f(){ local C; C=$1; $C; }` counted. Measured with Git Bash
+# 5.2.37: bash runs the commit for a quoted value, options (`-r`, `-x`),
+# two names, a later position, a value set after the definition, a
+# subshell body and a nested body. Every statement of the text sits inside
+# the called function (or one it calls, whose text is put in it), so each
+# `local` there is read. The text's walk keeps its values to itself, so a
+# `local` read there never reaches the caller. True reads it; False never
+# (the walk before S144-Q-383). A `local` read can replace a value the body
+# held (`C=<git>; f(){ local C=true; $C; }; f`, which bash does not run),
+# so a top-level _has_bypass of a command _func_call_local_hint names is
+# the walk without the reading OR the walk with it (the OUTERMOST layer,
+# _has_bypass_call_local: that over-count stays counted, fail closed), and
+# _bypass_targets keeps the answer without it as its prefix (the OUTERMOST
+# layer, _bypass_targets_call_local). It moves _has_bypass, so the memo
+# key reads it.
+_FUNC_CALL_LOCAL = contextvars.ContextVar("stop_claim_gate_func_call_local",
+                                          default=True)
+
+
+def _func_call_local_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `local` in a called body's text.
+
+    S144-Q-383: only a COMMAND _local_hint names (a `local` word, an `=`
+    and a bash function head; a call needs a head to define its body)
+    reads differently under _FUNC_CALL_LOCAL. Pure.
+    """
+    return _local_hint(command)
+
+
+def _call_local_scope(func: functools.partial, *, scoped: bool) -> object:
+    """Return FUNC(), in local scope when SCOPED.
+
+    S144-Q-383: _LOCAL_SCOPE is True for the call when SCOPED (FUNC walks
+    a called body's text), _FUNC_CALL_LOCAL is True and so is
+    S144-Q-331's _LOCAL_ASSIGN (with it off the walk reads no `local`
+    anywhere, the answer before S144-Q-331 exactly); otherwise FUNC runs
+    as is.
+    """
+    if (not scoped or _FUNC_CALL_LOCAL.get() is not True
+            or _LOCAL_ASSIGN.get() is not True):
+        return func()
+    token = _LOCAL_SCOPE.set(True)
+    try:
+        return func()
+    finally:
+        _LOCAL_SCOPE.reset(token)
+
+
 # S144-Q-330: whether the walks also replay, at a bash function call, the
 # assignments of the `{ ... }` body it calls (_func_calls, _func_replay),
 # so the value the walk holds is the one bash runs (`f(){ C='git -C <rc>
@@ -6549,6 +6604,17 @@ def _func_body_seed(split: list, variables: dict, body: str, *,
         split.append(item)
 
 
+def _func_body_noted(called: set, on_call: functools.partial, body: str,
+                     *, args: "tuple | None" = None) -> None:
+    """Add BODY to CALLED, then hand it to ON_CALL (S144-Q-383).
+
+    _has_bypass_walk walks each body in CALLED (a called body's text,
+    _func_body_seed queues it) in local scope (_call_local_scope).
+    """
+    called.add(body)
+    _func_on_call(on_call, body, args)
+
+
 def _func_body_placed(targets: list, at: tuple, walk: tuple, body: str,
                       *, args: "tuple | None" = None) -> None:
     """Extend TARGETS with BODY's placed targets (S144-Q-342).
@@ -6558,15 +6624,15 @@ def _func_body_placed(targets: list, at: tuple, walk: tuple, body: str,
     call; WALK is the caller's (depth, extra, expand, late, calls).
     S144-Q-343: and with the functions CALLS (its _func_call_state)
     defines, as _func_body_seed. S144-Q-361: and with ARGS, as
-    _func_body_seed.
+    _func_body_seed. S144-Q-383: in local scope (_call_local_scope).
     """
     here, variables = at
     variables = _func_bind(variables, args)
     depth, extra, expand, late, calls = walk
-    targets.extend(_placed(body, here,
-                           _func_sub_vars(calls, body, variables)
-                           or variables, depth + 1, extra=extra,
-                           expand=expand, late=late))
+    targets.extend(_call_local_scope(functools.partial(
+        _placed, body, here, _func_sub_vars(calls, body, variables)
+        or variables, depth + 1, extra=extra, expand=expand, late=late),
+        scoped=True))
 
 
 # S144-Q-343: whether the walks also read a substitution body (a split
@@ -12418,17 +12484,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_FUNC_CALL_SHIFT False: the answer before S144-Q-382 exactly), and
     only a COMMAND _func_shift_hint names that it does not count is
     walked again reading them (_has_bypass_call_shift), so it only
+    adds.
+
+    S144-Q-383: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading no `local` in a called body's text
+    (_FUNC_CALL_LOCAL False: the answer before S144-Q-383 exactly), and
+    only a COMMAND _func_call_local_hint names that it does not count is
+    walked again reading them (_has_bypass_call_local), so it only
     adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_CALL_SHIFT.get() is True:
+        if _FUNC_CALL_LOCAL.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_call_shift, extra=extra, expand=expand,
+                _has_bypass_call_local, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_call_shift_walk(command, extra=extra,
+        return _has_bypass_call_local_walk(command, extra=extra,
                                            expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_call_local(command: str, *, extra: bool, expand: bool,
+                           late: bool) -> bool:
+    """Return the walk without the called-body `local` reading, or with it."""
+    # S144-Q-383: the top-level walk with _FUNC_CALL_LOCAL False (the
+    # answer before S144-Q-383 exactly) OR, for a COMMAND
+    # _func_call_local_hint names, the walk with it. Inside a memo scope.
+    token = _FUNC_CALL_LOCAL.set(False)
+    try:
+        found = _has_bypass_call_local_walk(command, extra=extra,
+                                            expand=expand, late=late)
+    finally:
+        _FUNC_CALL_LOCAL.reset(token)
+    if found or not _func_call_local_hint(command):
+        return found
+    return _has_bypass_call_local_walk(command, extra=extra, expand=expand,
+                                       late=late)
+
+
+def _has_bypass_call_local_walk(command: str, *, extra: bool, expand: bool,
+                                late: bool) -> bool:
+    """Return the top-level walk under the _FUNC_CALL_LOCAL mode."""
+    # S144-Q-383: COMMAND has its comments removed; S144-Q-382 is the
+    # layer inside it.
+    if _FUNC_CALL_SHIFT.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_call_shift, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_call_shift_walk(command, extra=extra,
+                                       expand=expand, late=late)
 
 
 def _has_bypass_call_shift(command: str, *, extra: bool, expand: bool,
@@ -12918,11 +13022,12 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-377: the outermost layer is now _PAREN_CASE_ARM's.
     S144-Q-381: the outermost layer is now _SPLIT_SUBSHELL's.
     S144-Q-382: the outermost layer is now _FUNC_CALL_SHIFT's.
+    S144-Q-383: the outermost layer is now _FUNC_CALL_LOCAL's.
     """
-    if _FUNC_CALL_SHIFT.get() is True:
-        return _has_bypass_call_shift(command, extra=True, expand=True,
+    if _FUNC_CALL_LOCAL.get() is True:
+        return _has_bypass_call_local(command, extra=True, expand=True,
                                       late=True)
-    return _has_bypass_call_shift_walk(command, extra=True, expand=True,
+    return _has_bypass_call_local_walk(command, extra=True, expand=True,
                                        late=True)
 
 
@@ -13585,9 +13690,13 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-377: its paren-call heads by _PAREN_CASE_ARM.
     # S144-Q-381: its call replays by _SPLIT_SUBSHELL.
     # S144-Q-382: its function bodies by _FUNC_CALL_SHIFT.
+    # S144-Q-383: its called body texts by _FUNC_CALL_LOCAL, and under it
+    # (or _SUB_LOCAL) its assignments by _LOCAL_SCOPE.
     sub_local = _SUB_LOCAL.get() is True
+    call_local = _FUNC_CALL_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
-           sub_local, sub_local and _LOCAL_SCOPE.get() is True,
+           sub_local, call_local,
+           (sub_local or call_local) and _LOCAL_SCOPE.get() is True,
            _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
            _PS_SUB_REF.get() is True, _FUNC_CALL_ALL.get() is True,
@@ -13688,6 +13797,8 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
     split = []  # S144-Q-283 (a): (body, seed) of each split substitution
     # S144-Q-373: the split bodies a statement inside a function body opens.
     scoped = set()
+    # S144-Q-383: the call-time body texts (_func_body_noted).
+    called_bodies = set()
     # S144-Q-264: the whole command's echo / printf statements only print.
     plain = (depth == 0 and not seed and extra
              and _print_only_command(command))
@@ -13742,8 +13853,10 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 # (S144-Q-343: and these functions; and each body of the
                 # statement with the functions defined before it, walked
                 # after every reading as a split body is).
+                # S144-Q-383: noted, so it is walked in local scope.
                 called = _func_call_read(calls, statement, functools.partial(
-                    _func_body_seed, split, variables, calls=calls),
+                    _func_body_noted, called_bodies, functools.partial(
+                        _func_body_seed, split, variables, calls=calls)),
                     functools.partial(_func_sub_queue, split, variables,
                                       extra=extra),
                     # S144-Q-344: whether a `return` here is chained.
@@ -13799,10 +13912,12 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
                 _in_local_scope(scope, _func_assigned, bare, variables,
                                 statement)
     # S144-Q-373: a body a statement inside a function body opened is
-    # walked in local scope (_sub_local_scope).
-    return any(_sub_local_scope(functools.partial(
-        _split_walk, _has_bypass, body, depth + 1, extra, expand, late,
-        body_seed), scoped=body in scoped)
+    # walked in local scope (_sub_local_scope); S144-Q-383: so is a
+    # called body's text (_call_local_scope).
+    return any(_call_local_scope(functools.partial(
+        _sub_local_scope, functools.partial(
+            _split_walk, _has_bypass, body, depth + 1, extra, expand, late,
+            body_seed), scoped=body in scoped), scoped=body in called_bodies)
                for body, body_seed in split)
 
 
@@ -16376,9 +16491,43 @@ def _bypass_targets(command, cwd):
     before S144-Q-382 exactly), then, for a COMMAND _func_shift_hint
     names that the walk reading them counts, each target that walk
     places that it does not name yet: `f(){ shift; C=$1; }; f x 'git -C
-    <rc> commit -n'; $C` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_call_shift,
+    <rc> commit -n'; $C` -> [<rc>].
+
+    S144-Q-383: the OUTERMOST layer, around every one above: no `local`
+    in a called body's text is read (_FUNC_CALL_LOCAL False: the answer
+    before S144-Q-383 exactly), then, for a COMMAND _func_call_local_hint
+    names that the walk reading them counts, each target that walk places
+    that it does not name yet: `f(){ local C=$1; $C; }; f 'git -C <rc>
+    commit -n'` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_call_local,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_call_local(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-383)."""
+    if _FUNC_CALL_LOCAL.get() is not True:
+        return _bypass_targets_call_shift(command, cwd)
+    token = _FUNC_CALL_LOCAL.set(False)
+    try:
+        base = _bypass_targets_call_shift(command, cwd)
+    finally:
+        _FUNC_CALL_LOCAL.reset(token)
+    if None in base or not _func_call_local_hint(command):
+        return base
+    # The walk with the reading must count COMMAND by itself, not ORed
+    # with the walk without it (as for S144-Q-382): a reading that only
+    # drops a count must not read as a counted command placed nowhere.
+    if not _memo_scope(functools.partial(
+            _has_bypass_call_local_walk, extra=True, expand=True,
+            late=True), command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_call_shift(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-382):
+        # _bypass_hits_rc reads the targets as a set.
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_call_shift(command: str, cwd: str) -> list:
