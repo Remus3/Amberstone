@@ -140,8 +140,8 @@ UNCHANGED = [
 OVER_COUNTS = [
     f"function setm {{ $global:F = $G = '-n' }}; $G='x'; setm; {_RC} $G",
 ]
-# Filed as S144-Q-371 (PowerShell ran `commit -n` for each); read as
-# before here.
+# Filed as S144-Q-371 (PowerShell ran `commit -n` for each); read since
+# S144-Q-371 (tests/test_stop_claim_gate_ps_array_s144q371.py).
 FILED_S144Q371 = [
     # The last target takes the leftovers as an array.
     f"$F, $G = 'x', '-n', 'y'; {_RC} $G",
@@ -240,18 +240,30 @@ def test_a_body_list_is_read_only_under_the_mode():
     assert gate._ps_func_scoped_rest(statement) == (
         "$F, $global:G = '-n', 'x'")
     assert _old(gate._ps_func_scoped_rest, statement) is None
-    # A local target opening the list is no S144-Q-339 body.
-    assert gate._ps_func_scoped_rest(
-        "function f { $G, $global:F = 'x', '-n' }") is None
+    # A local target opening the list is no S144-Q-339 body here; S144-Q-371
+    # reads it under its own mode (its test file).
+    token = gate._PS_ARRAY_VALUE.set(False)
+    try:
+        assert gate._ps_func_scoped_rest(
+            "function f { $G, $global:F = 'x', '-n' }") is None
+    finally:
+        gate._PS_ARRAY_VALUE.reset(token)
 
 
 @pytest.mark.parametrize("shape", FILED_S144Q371)
-def test_the_filed_residue_reads_as_before(shape, tmp_path):
-    """Not read here (S144-Q-371 flips these): the old answer stands."""
-    caller, _ = _repos(tmp_path)
-    assert gate._has_bypass(shape) is _old(gate._has_bypass, shape)
-    assert (gate._bypass_targets(shape, caller)
-            == _old(gate._bypass_targets, shape, caller))
+def test_the_filed_residue_counts_since_s144q371(shape, tmp_path):
+    """S144-Q-371 reads these (its own mode, its own test file): each
+    counts at RC; with its mode off, this row's answer (no count)."""
+    caller, rc_common = _repos(tmp_path)
+    assert gate._has_bypass(shape) is True
+    assert _names(gate._bypass_targets(shape, caller)) == ["rc"]
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+    token = gate._PS_ARRAY_VALUE.set(False)
+    try:
+        assert gate._has_bypass(shape) is False
+        assert gate._bypass_targets(shape, caller) == []
+    finally:
+        gate._PS_ARRAY_VALUE.reset(token)
 
 
 @pytest.mark.parametrize(("statement", "held"), [
@@ -271,8 +283,14 @@ def test_the_filed_residue_reads_as_before(shape, tmp_path):
     ("$F, $G = $(true), 'b'", {"f": gate._UNSET, "g": "b"}),
 ])
 def test_assigned_records_each_target(statement, held):
+    """With S144-Q-371's mode off: the leftovers are _UNSET here (that row
+    holds them as an array)."""
     variables = {}
-    assert gate._assigned(statement, variables) is True
+    token = gate._PS_ARRAY_VALUE.set(False)
+    try:
+        assert gate._assigned(statement, variables) is True
+    finally:
+        gate._PS_ARRAY_VALUE.reset(token)
     for name, value in held.items():
         assert variables[name] == value, name
         assert name in variables[gate._PS_HELD], name

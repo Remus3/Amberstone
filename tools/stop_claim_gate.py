@@ -3175,8 +3175,11 @@ def _assigned(statement, variables):
     # S144-Q-353: a PowerShell list or chain assignment (`$F, $G = '-n',
     # 'x'`, `$F = $G = '-n'`), each target recorded; any other statement
     # as before (_assigned_one).
-    return ((_PS_MULTI_ASSIGN.get() is True
-             and _ps_multi_assigned(statement, variables))
+    # S144-Q-371: first, one whose reading holds a PowerShell array.
+    return ((_PS_ARRAY_VALUE.get() is True
+             and _ps_array_assigned(statement, variables))
+            or (_PS_MULTI_ASSIGN.get() is True
+                and _ps_multi_assigned(statement, variables))
             or _assigned_one(statement, variables))
 
 
@@ -3494,7 +3497,8 @@ def _keyword_assign_names(rest):
     _keyword_assign_rest result) sets, as _assigned records them."""
     copy = {}
     _assigned(rest, copy)
-    return frozenset(name for name in copy if name != _PS_HELD)
+    return frozenset(name for name in copy
+                     if name not in {_PS_HELD, _PS_ARRAY})
 
 
 def _branch_final_alternatives(seen):
@@ -3722,7 +3726,13 @@ def _ps_func_scoped_rest(statement: str) -> "str | None":
     # S144-Q-353: under _PS_MULTI_ASSIGN a scoped target may open a list
     # (`function f { $global:F, $global:G = '-n', 'x' }`), which
     # _assigned then reads (_ps_multi_assigned).
-    if _PS_FUNC_SCOPED_TARGET.match(text) is None and (
+    # S144-Q-371: under _PS_ARRAY_VALUE too a list opened by a local
+    # target whose later target is scoped (`function f { $G, $global:F =
+    # 'x', '-n' }`), returned as it is (_ps_multi_assigned reads it).
+    later = (_PS_MULTI_ASSIGN.get() is True
+             and _PS_ARRAY_VALUE.get() is True
+             and _PS_FUNC_LATER_SCOPED.match(text) is not None)
+    if _PS_FUNC_SCOPED_TARGET.match(text) is None and not later and (
             _PS_MULTI_ASSIGN.get() is not True
             or _PS_FUNC_SCOPED_LIST.match(text) is None):
         return None
@@ -3731,7 +3741,8 @@ def _ps_func_scoped_rest(statement: str) -> "str | None":
     text = text.rstrip()
     while text.endswith("}") and text.count("}") > text.count("{"):
         text = text[:-1].rstrip()
-    return _ps_scoped_statement(text)
+    scoped = _ps_scoped_statement(text)
+    return text if scoped is None and later else scoped
 
 
 # S144-Q-315: whether _assigned also records the assignments of a bash
@@ -6565,6 +6576,11 @@ def _held_kind(variables, name, powershell):
     else:
         names.discard(name)
     variables[_PS_HELD] = frozenset(names)
+    # S144-Q-371: a new value is no array (_ps_array_set holds one after).
+    arrays = variables.get(_PS_ARRAY)
+    if arrays and any(held == name for held, _ in arrays):
+        variables[_PS_ARRAY] = frozenset(
+            entry for entry in arrays if entry[0] != name)
 
 
 def _held_words(statement, variables):
@@ -6762,6 +6778,14 @@ def _ps_empty_text(statement: str, variables: dict) -> str:
         statement)
 
 
+def _ps_held_word(value: str) -> str:
+    """Return VALUE as the one word _held_text writes for it (S144-Q-371)."""
+    # As _held_text quotes a PowerShell value with a space or a quote.
+    if _HELD_SPLIT.search(value):
+        return "'" + value.replace("'", "") + "'"
+    return value
+
+
 def _held_text(statement, variables):
     """STATEMENT with each variable reference replaced as _held_words reads
     it (S144-Q-157). S144-Q-363: under _PS_EMPTY_ARG a double-quoted word
@@ -6776,6 +6800,12 @@ def _held_text(statement, variables):
         name = match.group(1) or match.group(2)
         if name is None:
             return match.group(0)
+        # S144-Q-371: a PowerShell array passes each element as a word.
+        elements = (_ps_array(variables, name.lower())
+                    if name.lower() in powershell else None)
+        if elements is not None:
+            return " ".join(_ps_held_word(element) for element in elements
+                            if element)
         # S144-Q-327: read through a `declare -n` reference (_nameref).
         value = _nameref_get(variables, name.lower())
         if name.lower() in powershell and _HELD_SPLIT.search(value):
@@ -8201,6 +8231,16 @@ _PS_FUNC_SCOPED_LIST = re.compile(
     rf"(?:{_PS_TYPE}\s*)*\$(?:\{{(?:global|script|env):\w+\}}"
     r"|(?:global|script|env):\w+)(?![\w:.\[{])(?=\s*,)", re.IGNORECASE)
 _PS_MULTI_EQUALS = re.compile(r"\s*=(?!=)\s*")
+# S144-Q-371: a PowerShell list whose first target is plain or local and a
+# later one global-, script- or env-scoped (_ps_func_scoped_rest): the
+# scoped one escapes the function when it is called (powershell.exe 5.1
+# measured: `function f { $G, $global:F = 'x', '-n' }; $F='x'; f; git
+# commit $F` passed `-n`). The local target is recorded too: an
+# over-count, fail closed, as for S144-Q-353's body chain.
+_PS_FUNC_LATER_SCOPED = re.compile(
+    rf"(?:(?:{_PS_TYPE}\s*)*\$(?:\{{[^}}]+\}}|[\w:]+)\s*,\s*)+"
+    rf"(?:{_PS_TYPE}\s*)*\$(?:\{{(?:global|script|env):\w+\}}"
+    r"|(?:global|script|env):\w+)(?![\w:.\[{])", re.IGNORECASE)
 # S144-Q-353: one value _ps_multi_reads reads as a scalar (a quoted
 # string with no expansion, or a number): PowerShell does not split it.
 _PS_MULTI_LITERAL = re.compile(r"'[^']*'|\"[^\"`$]*\"|-?\d+(?:\.\d+)?")
@@ -8411,6 +8451,308 @@ def _ps_multi_assigned(statement: str, variables: dict) -> bool:
     for name, value in zip(names, held, strict=True):
         variables[name] = value
         _held_kind(variables, name, powershell=True)
+    return True
+
+
+# S144-Q-371: whether _assigned also holds a PowerShell ARRAY value as its
+# elements, so a reference passes each element to a native command as its
+# own argument (powershell.exe 5.1 measured: `$F = '-n', 'x'; git commit
+# $F` passes `-n` and `x`). Read: a single-target list (`$F = '-n', 'x'`,
+# `@(...)`, `(...)`, a leading `,`), the leftovers the last list target
+# takes (`$F, $G = 'x', '-n', 'y'`), a copy (`$F = $X`, `@($X)`), a list
+# spreading one value (`$F, $G = $X`), `+=` onto an array or a null
+# target, and a chain behind either (`$F = $G += '-n'`, `$F = $G = '-n',
+# 'x'`). An array nested in another is one element, its elements joined
+# with a space; an empty element passes nothing. True holds them; False
+# never (the walk before S144-Q-371: such a value was _UNSET, or the
+# statement not read). A held array REPLACES what the walk held, so a
+# top-level _has_bypass of a command _ps_array_hint names is the walk
+# without the reading OR the walk with it, and _bypass_targets keeps the
+# answer without it as its prefix (the OUTERMOST layer of both readers).
+_PS_ARRAY_VALUE = contextvars.ContextVar("stop_claim_gate_ps_array_value",
+                                         default=True)
+# S144-Q-371: the arrays, kept in VARIABLES under a key no `$NAME` can
+# spell (as _PS_HELD): a frozenset of (name, (value, elements)) pairs,
+# VALUE the plain value the name held when it was set (the elements joined
+# with a space, or _UNSET when one is unknown), so a dict(variables) copy
+# shares nothing mutable and a _seed stays hashable.
+_PS_ARRAY = "\x00ps-array\x00"
+_PS_ARRAY_PLUS = re.compile(r"\s*\+=\s*")
+# S144-Q-371: _ps_array_hint's pattern: a target, `=` or `+=`, then a
+# top-level comma or an `@(` / `(` value in the same statement.
+_PS_ARRAY_HINT = re.compile(
+    r"\$[\w:{}]+\s*\+?=(?!=)\s*(?:@?\(|,|[^;\n=]*?,)", re.IGNORECASE)
+# S144-Q-371: a chain link ending in `+=` (`$F = $G += 'x'`).
+_PS_ARRAY_PLUS_LINK = re.compile(
+    r"=(?!=)\s*(?:\[[^\]]*\]\s*)*\$[\w:{}]+\s*\+=")
+
+
+def _ps_array_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a PowerShell array value.
+
+    S144-Q-371: only such a command (an array-forming assignment, a chain
+    ending in `+=`, or a list or chain _ps_multi_hint names) reads
+    differently under _PS_ARRAY_VALUE. Pure.
+    """
+    return "$" in command and (
+        _PS_ARRAY_HINT.search(command) is not None
+        or _PS_ARRAY_PLUS_LINK.search(command) is not None
+        or _ps_multi_hint(command))
+
+
+def _ps_array(variables: dict, name: str) -> "tuple | None":
+    """Return the elements of the array NAME holds in VARIABLES, or None.
+
+    S144-Q-371: None when NAME holds no array, or its value is no longer
+    the one it held when the array was set (written behind the walk).
+    """
+    for held, (value, elements) in variables.get(_PS_ARRAY, ()):
+        if held == name:
+            return elements if variables.get(name) == value else None
+    return None
+
+
+def _ps_array_set(variables: dict, name: str,
+                  value: "str | tuple") -> None:
+    """Hold VALUE (a string, or a tuple of elements) as NAME's value.
+
+    S144-Q-371: a PowerShell value (_held_kind); a tuple is kept in
+    _PS_ARRAY, its plain value the elements joined with a space (_UNSET
+    when one is unknown).
+    """
+    if isinstance(value, tuple):
+        joined = " ".join(value)
+        plain = _UNSET if _UNSET in joined else joined
+    else:
+        plain = value
+    variables[name] = plain
+    _held_kind(variables, name, powershell=True)
+    if isinstance(value, tuple):
+        variables[_PS_ARRAY] = variables.get(_PS_ARRAY, frozenset()) | {
+            (name, (plain, value))}
+
+
+def _ps_array_element(value: "str | tuple") -> str:
+    """Return VALUE as one element of an array (a nested one joined)."""
+    return " ".join(value) if isinstance(value, tuple) else value
+
+
+def _ps_array_item(item: str, variables: dict,
+                   name: str) -> "str | tuple | None":
+    """Return ITEM's value: a string, a tuple (an array), or None.
+
+    S144-Q-371: a literal (_PS_MULTI_LITERAL) is read as _assigned reads
+    `$NAME = ITEM`; a plain reference is the value (or array) it holds,
+    _UNSET when nothing assigned it; a parenthesised value is read by
+    _ps_array_value. None for any other item (a subexpression, a command,
+    an expanding string): the statement is left to the walk before
+    S144-Q-371.
+    """
+    if _PS_MULTI_LITERAL.fullmatch(item) is not None:
+        scratch = dict(variables)
+        token = _PS_ARRAY_VALUE.set(False)
+        try:
+            read = _assigned(f"${name} = {item}", scratch)
+        finally:
+            _PS_ARRAY_VALUE.reset(token)
+        return scratch[name] if read else None
+    ref = _var_ref().fullmatch(item)
+    if ref is not None and (ref.group(1) or ref.group(2)):
+        held = (ref.group(1) or ref.group(2)).lower()
+        elements = _ps_array(variables, held)
+        return elements if elements is not None else variables.get(held,
+                                                                   _UNSET)
+    read = (_ps_array_value(item, variables, name)
+            if item.startswith(("(", "@(")) else None)
+    if read is None:
+        return None
+    values, is_array = read
+    if is_array:
+        return tuple(_ps_array_element(v) for v in values)
+    return values[0]
+
+
+def _ps_array_value(text: str, variables: dict, name: str) -> "tuple | None":
+    """Return (values, is_array) for the value TEXT after an `=`, or None.
+
+    S144-Q-371: VALUES are the elements a list of targets takes in order
+    (each a string or a tuple); IS_ARRAY whether a single target holds an
+    array: a top-level comma, a leading `,` or an `@(...)` makes one, and
+    so does one value that is itself an array (`$X`, `($X)`). None when an
+    item is one _ps_array_item does not read, or the list is malformed.
+    """
+    text = text.strip()
+    forced = False
+    if text.startswith(","):
+        text, forced = text[1:].lstrip(), True
+    opener = 1 if text.startswith("@(") else 0
+    if text[opener:opener + 1] == "(":
+        # As _ps_multi_values: a list the walk cut at its `)` is read as
+        # its inside too; one closed before its end is no value here.
+        end = _ps_subexpression_end(text + ".", opener)
+        if end < len(text):
+            return None
+        inner = text[opener + 1:-1] if end == len(text) else text[opener + 1:]
+        text, forced = inner.strip(), forced or opener == 1
+        if not text and opener:
+            return [], True
+    items = _ps_split_values(text)
+    if items is None:
+        return None
+    values = []
+    for item in items:
+        value = _ps_array_item(item, variables, name)
+        if value is None:
+            return None
+        values.append(value)
+    if len(values) == 1 and isinstance(values[0], tuple):
+        # One array value: its elements (`$F, $G = $X` spreads it).
+        return list(values[0]), True
+    return values, forced or len(values) > 1
+
+
+def _ps_array_links(text: str) -> "tuple | None":
+    """Return (names, plus, value) for an assignment or a chain, or None.
+
+    S144-Q-371: NAMES the targets in order (_ps_multi_target), each
+    followed by `=` except that the last may be `+=` (PLUS True), VALUE
+    the text after the last operator. None for no such statement or a
+    VALUE that is itself an assignment head.
+    """
+    names = []
+    pos = 0
+    plus = False
+    while (target := _ps_multi_target(text, pos)) is not None:
+        equals = _PS_MULTI_EQUALS.match(text, target[1])
+        added = _PS_ARRAY_PLUS.match(text, target[1])
+        if equals is None and added is None:
+            break
+        names.append(target[0])
+        pos = (equals or added).end()
+        if added is not None:
+            plus = True
+            break
+    if not names or _PS_ASSIGN_HEAD.match(text, pos) is not None:
+        return None
+    return names, plus, text[pos:]
+
+
+def _ps_array_chain(text: str, variables: dict) -> "tuple | None":
+    """Return (names, held) for a one-target or chain assignment, or None.
+
+    S144-Q-371: the last link is read (`=`: an array value; `+=`: the
+    elements appended to an array the target holds, or to a null target)
+    and every target takes its value. A scalar `=` link, and `+=` onto a
+    string, are read as _assigned reads them before S144-Q-371 (a chain
+    only when the last link is `+=`); None when neither applies.
+    """
+    links = _ps_array_links(text)
+    if links is None:
+        return None
+    names, plus, value = links
+    last = names[-1]
+    read = _ps_array_value(value, variables, last)
+    held = None
+    if read is not None:
+        values, is_array = read
+        current = _ps_array(variables, last)
+        if plus and current is not None:
+            held = current + tuple(_ps_array_element(v) for v in values)
+        elif is_array and (not plus or last not in variables):
+            held = tuple(_ps_array_element(v) for v in values)
+        if (isinstance(held, tuple) and len(held) <= 1
+                and value.lstrip().startswith(("(", "@("))):
+            # A zero- or one-element `@(...)` passes what its scalar
+            # does; S144-Q-346 and S144-Q-365 read it (left to them).
+            held = None
+    if held is None and plus and len(names) > 1:
+        scratch = dict(variables)
+        start = text.lower().rfind("$", 0, len(text) - len(value))
+        if start < 0 or not _assigned(text[start:], scratch):
+            return None
+        held = _ps_array(scratch, last) or scratch.get(last, _UNSET)
+    if held is None:
+        return None
+    return names, [held] * len(names)
+
+
+def _ps_array_reads(statement: str, variables: dict) -> "tuple | None":
+    """Return (names, held) for STATEMENT read with arrays, or None.
+
+    S144-Q-371: a list of targets is _ps_array_list's; a one-target or
+    chain assignment is _ps_array_chain's. None for any other statement.
+    """
+    if "=" not in statement:
+        return None
+    text = statement.strip()
+    names = []
+    target = _ps_multi_target(text, 0)
+    while target is not None:
+        names.append(target[0])
+        comma = _PS_MULTI_COMMA.match(text, target[1])
+        if comma is None:
+            break
+        target = _ps_multi_target(text, comma.end())
+    if target is None:
+        return None
+    if len(names) > 1:
+        return _ps_array_list(text, names, target[1], variables)
+    # A chain of `=` links is S144-Q-353's reading, so it needs that mode
+    # too; one ending in `+=` that reading never reads (its hint names
+    # none), so this mode alone reads it.
+    chain = _ps_array_chain(text, variables)
+    if (chain is not None and len(chain[0]) > 1
+            and _PS_MULTI_ASSIGN.get() is not True
+            and _PS_ARRAY_PLUS_LINK.search(text) is None):
+        return None
+    return chain
+
+
+def _ps_array_list(text: str, names: list, pos: int,
+                   variables: dict) -> "tuple | None":
+    """Return (names, held) for the list of targets NAMES, or None.
+
+    S144-Q-371: under _PS_MULTI_ASSIGN, the targets (the last ending at
+    POS in TEXT, before its `=`) take the values _ps_array_value gives in
+    order, `$null` (_UNSET) when none is left, and the last one the
+    leftovers as an array. None for no plain `=`, a value that is itself
+    an assignment head, or one _ps_array_value does not read.
+    """
+    equals = _PS_MULTI_EQUALS.match(text, pos)
+    if equals is None or _PS_MULTI_ASSIGN.get() is not True:
+        return None
+    rest = text[equals.end():]
+    read = (None if _PS_ASSIGN_HEAD.match(rest) is not None
+            else _ps_array_value(rest, variables, names[0]))
+    if read is None:
+        return None
+    values = read[0]
+    held = [values[i] if i < len(values) else _UNSET
+            for i in range(len(names))]
+    if len(values) > len(names):
+        held[-1] = tuple(_ps_array_element(v)
+                         for v in values[len(names) - 1:])
+    return names, held
+
+
+def _ps_array_assigned(statement: str, variables: dict) -> bool:
+    """Record STATEMENT's targets with their arrays; True if it did.
+
+    S144-Q-371: only a statement whose reading holds an array, or one the
+    readings before it do not read (a list spreading one scalar value, a
+    chain ending in `+=`); any other is left to them (False).
+    """
+    if _PS_ARRAY not in variables and not _ps_array_hint(statement):
+        return False
+    read = _ps_array_reads(statement, variables)
+    if read is None:
+        return False
+    names, held = read
+    if not any(isinstance(value, tuple) for value in held) and (
+            len(names) == 1 or _ps_multi_reads(statement) is not None):
+        return False
+    for name, value in zip(names, held, strict=True):
+        _ps_array_set(variables, name, value)
     return True
 
 
@@ -11334,17 +11676,54 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     inside a PowerShell function body (_FUNC_PS_BODY_BRACE False: the
     answer before S144-Q-370 exactly), and only a COMMAND
     _func_ps_body_brace_hint names that it does not count is walked again
-    reading them (_has_bypass_ps_body_brace), so it only adds."""
+    reading them (_has_bypass_ps_body_brace), so it only adds.
+
+    S144-Q-371: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run holding no PowerShell array (_PS_ARRAY_VALUE
+    False: the answer before S144-Q-371 exactly), and only a COMMAND
+    _ps_array_hint names that it does not count is walked again holding
+    them (_has_bypass_ps_array), so it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_PS_BODY_BRACE.get() is True:
+        if _PS_ARRAY_VALUE.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_ps_body_brace, extra=extra, expand=expand,
+                _has_bypass_ps_array, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_ps_body_brace_walk(command, extra=extra,
-                                              expand=expand, late=late)
+        return _has_bypass_ps_array_walk(command, extra=extra,
+                                         expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_ps_array(command: str, *, extra: bool, expand: bool,
+                         late: bool) -> bool:
+    """Return the walk holding no PowerShell array, or holding them."""
+    # S144-Q-371: the top-level walk with _PS_ARRAY_VALUE False (the
+    # answer before S144-Q-371 exactly) OR, for a COMMAND _ps_array_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _PS_ARRAY_VALUE.set(False)
+    try:
+        found = _has_bypass_ps_array_walk(command, extra=extra,
+                                          expand=expand, late=late)
+    finally:
+        _PS_ARRAY_VALUE.reset(token)
+    if found or not _ps_array_hint(command):
+        return found
+    return _has_bypass_ps_array_walk(command, extra=extra, expand=expand,
+                                     late=late)
+
+
+def _has_bypass_ps_array_walk(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the top-level walk under the _PS_ARRAY_VALUE mode."""
+    # S144-Q-371: COMMAND has its comments removed; S144-Q-370 is the
+    # layer inside it.
+    if _FUNC_PS_BODY_BRACE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_body_brace, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ps_body_brace_walk(command, extra=extra,
+                                          expand=expand, late=late)
 
 
 def _has_bypass_ps_body_brace(command: str, *, extra: bool, expand: bool,
@@ -11610,12 +11989,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-368: the outermost layer is now _FUNC_CALL_ALL's.
     S144-Q-369: the outermost layer is now _FUNC_PS_CASE's.
     S144-Q-370: the outermost layer is now _FUNC_PS_BODY_BRACE's.
+    S144-Q-371: the outermost layer is now _PS_ARRAY_VALUE's.
     """
-    if _FUNC_PS_BODY_BRACE.get() is True:
-        return _has_bypass_ps_body_brace(command, extra=True, expand=True,
-                                         late=True)
-    return _has_bypass_ps_body_brace_walk(command, extra=True, expand=True,
-                                          late=True)
+    if _PS_ARRAY_VALUE.get() is True:
+        return _has_bypass_ps_array(command, extra=True, expand=True,
+                                    late=True)
+    return _has_bypass_ps_array_walk(command, extra=True, expand=True,
+                                     late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -12268,10 +12648,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-368: its call bindings and words by _FUNC_CALL_ALL.
     # S144-Q-369: its call lookups by _FUNC_PS_CASE.
     # S144-Q-370: its function bodies by _FUNC_PS_BODY_BRACE.
+    # S144-Q-371: its assignments and words by _PS_ARRAY_VALUE.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
            _PS_SUB_REF.get() is True, _FUNC_CALL_ALL.get() is True,
            _FUNC_PS_CASE.get() is True, _FUNC_PS_BODY_BRACE.get() is True,
+           _PS_ARRAY_VALUE.get() is True,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
@@ -12776,9 +13158,20 @@ def _without_redirects(words, raw, own, unset=False):
 def _tagged_values(variables):
     """S144-Q-307: VARIABLES with every non-blank run of each value wrapped
     in _OWN_MARK, so each word a value becomes carries it."""
-    return {name: re.sub(r"\S+", lambda m: _OWN_MARK + m.group(0) + _OWN_MARK,
-                         value) if isinstance(value, str) else value
-            for name, value in variables.items()}
+    tagged = {name: _own_tag(value) if isinstance(value, str) else value
+              for name, value in variables.items()}
+    if variables.get(_PS_ARRAY):
+        # S144-Q-371: an array's elements and plain value, tagged alike.
+        tagged[_PS_ARRAY] = frozenset(
+            (name, (_own_tag(value), tuple(_own_tag(e) for e in elements)))
+            for name, (value, elements) in variables[_PS_ARRAY])
+    return tagged
+
+
+def _own_tag(value: str) -> str:
+    """Return VALUE with each non-blank run wrapped in _OWN_MARK."""
+    return re.sub(r"\S+", lambda m: _OWN_MARK + m.group(0) + _OWN_MARK,
+                  value)
 
 
 def _own_flags(text, words):
@@ -14854,9 +15247,39 @@ def _bypass_targets(command, cwd):
     then, for a COMMAND _func_ps_body_brace_hint names that the walk
     reading them counts, each target that walk places that it does not
     name yet: `function f { if ($true) { $global:F='-n' } }; $F='x'; f;
-    git -C <rc> commit $F` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ps_body_brace,
-                       _comment_free(command), cwd)
+    git -C <rc> commit $F` -> [<rc>].
+
+    S144-Q-371: the OUTERMOST layer, around every one above: no
+    PowerShell array is held (_PS_ARRAY_VALUE False: the answer before
+    S144-Q-371 exactly), then, for a COMMAND _ps_array_hint names that the
+    walk holding them counts, each target that walk places that it does
+    not name yet: `$F = '-n', 'x'; git -C <rc> commit $F` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_ps_array, _comment_free(command),
+                       cwd)
+
+
+def _bypass_targets_ps_array(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-371)."""
+    if _PS_ARRAY_VALUE.get() is not True:
+        return _bypass_targets_ps_body_brace(command, cwd)
+    token = _PS_ARRAY_VALUE.set(False)
+    try:
+        base = _bypass_targets_ps_body_brace(command, cwd)
+    finally:
+        _PS_ARRAY_VALUE.reset(token)
+    if None in base or not _ps_array_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-370): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_body_brace(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-370).
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ps_body_brace(command: str, cwd: str) -> list:
