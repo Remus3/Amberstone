@@ -105,6 +105,12 @@ ICON_CACHE_CONTROL = "private, max-age=3600"
 COMPBOOK_FROZEN_MAX_AGE_S = 4 * 3600.0   # a frozen book older than this is re-frozen (one game << 4 h)
 COMPBOOK_BODY_MAX_BYTES = 1024           # the select body is one id and one set number
 
+# _int's range: the rounds store's SQLite INTEGER (signed 64-bit). Riot game
+# ids, queue ids, set numbers and placements are all far inside it.
+_INT64_MAX = 2 ** 63 - 1
+_INT64_MIN = -(2 ** 63)
+_INT64_DIGITS = len(str(_INT64_MAX))
+
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 _FIXTURE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _API_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
@@ -124,8 +130,30 @@ INTERNAL_ERROR = {"ok": False, "error": "internal error - see logs"}
 # ------------------------------------------------------------------ helpers
 
 
+# A copy of `obj` with every non-finite float (NaN, +-Infinity) as None. Only
+# dicts, lists and tuples are walked; the source is never mutated.
+def _finite_only(obj: object) -> object:
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _finite_only(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_finite_only(v) for v in obj]
+    return obj
+
+
+# Strict JSON, ASCII bytes (S144-T-2514). A served document can carry a
+# non-finite float read back from a store or a digest (json.loads accepts a
+# bare NaN token); the browser's JSON.parse rejects a bare NaN / Infinity, so
+# such a value goes out as null. A finite reply is byte-identical to the plain
+# dump, which is tried first.
 def _dumps(obj: Any) -> bytes:
-    return json.dumps(obj, ensure_ascii=True, default=str).encode("ascii")
+    try:
+        text = json.dumps(obj, ensure_ascii=True, default=str, allow_nan=False)
+    except ValueError:
+        text = json.dumps(_finite_only(obj), ensure_ascii=True, default=str,
+                          allow_nan=False)
+    return text.encode("ascii")
 
 
 def _send_json(h, code: int, obj: Any) -> None:
@@ -142,16 +170,36 @@ def _q(qs: dict, name: str) -> Optional[str]:
     return vals[0] if vals else None
 
 
+# `v` stripped when it is a non-empty run of ASCII digits 0-9, else None.
+# str.isdigit() alone also admits superscripts, circled digits and every
+# script's decimal digits (S144-T-2502, S144-T-2512).
+def _ascii_digits(v: object) -> str | None:
+    if not isinstance(v, str):
+        return None
+    s = v.strip()
+    return s if s and s.isascii() and s.isdigit() else None
+
+
+# An integer in the signed 64-bit range from an int, an integral float or a
+# string of ASCII digits (no sign), else None. Never raises. The range is the
+# rounds store's SQLite INTEGER range; anything past it (a junk record's 1e300,
+# a 5000-digit query value) is not a number here (S144-T-2511, S144-T-2513).
 def _int(v: Any) -> Optional[int]:
     if isinstance(v, bool) or v is None:
         return None
     if isinstance(v, int):
-        return v
-    if isinstance(v, float) and v.is_integer():
-        return int(v)
-    if isinstance(v, str) and v.strip().isdigit():
-        return int(v.strip())
-    return None
+        n = v
+    elif isinstance(v, float) and v.is_integer():
+        n = int(v)
+    else:
+        s = _ascii_digits(v)
+        if s is None:
+            return None
+        s = s.lstrip("0") or "0"
+        if len(s) > _INT64_DIGITS:
+            return None
+        n = int(s)
+    return n if _INT64_MIN <= n <= _INT64_MAX else None
 
 
 def _num(v: Any) -> Optional[float]:
@@ -165,10 +213,13 @@ def _flag(qs: dict, name: str) -> bool:
     return (_q(qs, name) or "").strip().lower() in ("1", "true", "yes")
 
 
+# ?limit=: ASCII digits clamped to 1..MATCHES_MAX_LIMIT, however many digits
+# (a number too large for _int still clamps to the max); anything else is
+# MATCHES_DEFAULT_LIMIT.
 def _clamp_limit(raw: Optional[str]) -> int:
     n = _int(raw)
     if n is None:
-        return MATCHES_DEFAULT_LIMIT
+        return MATCHES_MAX_LIMIT if _ascii_digits(raw) else MATCHES_DEFAULT_LIMIT
     return max(1, min(MATCHES_MAX_LIMIT, n))
 
 
