@@ -185,7 +185,7 @@ _CENSUS = {
     "dashboard/routes_peel_priority.py": 1,
     "dashboard/routes_personal_build.py": 1,
     "dashboard/routes_post_game_rubric.py": 1,
-    "dashboard/routes_recordings.py": 2,
+    "dashboard/routes_recordings.py": 1,
     "dashboard/routes_spike_curve.py": 2,
     "dashboard/routes_spike_markers.py": 1,
     "dashboard/routes_sr_user_builds.py": 1,

@@ -232,8 +232,14 @@ class MidStreamFailureTests(_Base):
         real_fstat = os.fstat
 
         class _Big:
+            # Only the size lies; every other field (st_mode, st_ino, st_dev -
+            # the second-pass G2 identity check reads them) is the real one.
             def __init__(self, st):
+                self._st = st
                 self.st_size = st.st_size + 500
+
+            def __getattr__(self, name):
+                return getattr(self._st, name)
 
         with patch.object(rr.os, "fstat", lambda fd: _Big(real_fstat(fd))):
             h = self.serve(_Handler("/api/recordings/123/video"))
@@ -308,7 +314,9 @@ class StrictJsonSummaryTests(_Base):
         bm = body["bookmarks"][0]
         self.assertIsNone(bm["game_time"])
         self.assertEqual(bm["video_time"], 3.5)
-        self.assertEqual(bm["name"], {"deep": [None, 1]})
+        # Second pass G5: a container where a scalar belongs reads as null
+        # (it used to pass through, non-finite members nulled).
+        self.assertIsNone(bm["name"])
 
     def test_finite_values_pass_through_unchanged(self):
         self.sidecar("123", game_time_offset_s=12.25, death_count=3)
