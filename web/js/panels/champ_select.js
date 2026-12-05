@@ -300,8 +300,18 @@ const _CSV_SHORT_ROLE = {
   TOP: "TOP", JUNGLE: "JG", MIDDLE: "MID",
   BOTTOM: "ADC", UTILITY: "SUP",
 };
+// S144-U-712: the LCU sends assignedPosition in lower case ("utility"),
+// while the ?ui_mock=1 fixtures carry it in upper case, so the map is read
+// by the upper-cased key. A non-string or blank value reads "-".
 function _csvShortRole(pos) {
-  return _CSV_SHORT_ROLE[pos] || pos || "-";
+  const p = (typeof pos === "string") ? pos.trim() : "";
+  if (!p) return "-";
+  return _CSV_SHORT_ROLE[p.toUpperCase()] || p;
+}
+// S144-U-712: a served string, or "" for anything else, so a wrong-type
+// value never reaches text, a slice() or a class name through String().
+function _csvStr(v) {
+  return (typeof v === "string") ? v : "";
 }
 // Singleton popup that appears when the operator clicks an ally's
 // summoner name. Structure: a SWAP / TRADE header row above three
@@ -726,8 +736,10 @@ function _csvRenderTeam(listId, team, myCid, timerEndMs, showPickOrder, opts) {
     const isMe = !!(myCid && cid === myCid);
     const champNm = _csChampName(cid);
     const champLabel = _csChampLabel(cid) || (cid ? _CSV_UNKNOWN_CHAMP : "-");
-    const summ = (p && p.summonerName) || "";
-    const pos = (p && p.assignedPosition) || "";
+    // S144-U-712: a non-string name or position draws an empty label / no
+    // role pip; it used to throw at .slice() or paint "[object Object]".
+    const summ = _csvStr(p && p.summonerName);
+    const pos = _csvStr(p && p.assignedPosition).trim();
     const stateCls = !cid ? "empty" : (_csvCellLocked(p) ? "locked" : "hovering");
     const url = _csChampImg(cid);
 
@@ -1747,8 +1759,9 @@ function _csvBenchHtml(cs) {
   // When the verdict recommends a swap, highlight the matching bench cell
   // (case-insensitive alnum-normalized name match against swap_to).
   const verdict = _CSV_COMPVERDICT.data;
-  const swapTarget = (verdict && verdict.ok && verdict.recommendation === "swap")
-    ? _csvNormChampName(verdict.swap_to) : "";
+  // S144-U-712: the same recommendation read the banner uses.
+  const swapTarget = (verdict && verdict.ok && _csvVerdictRec(verdict) === "swap")
+    ? _csvNormChampName(_csvStr(verdict.swap_to)) : "";
   // Bench ids + names come off the LCU payload (WebSocket): escape every
   // interpolation (CodeQL js/xss). Dataset reads decode the entities back, so
   // the click handler still sees the raw id / name.
@@ -2170,20 +2183,41 @@ function _csvNormChampName(s) {
 // entry the champ select sent, the DDragon id (MissFortune), so the banner
 // names its display name (Miss Fortune); the bench highlight still matches
 // on the id. Every served string is escaped: the reason can be Haiku text.
+const _CSV_VERDICT_RECS = new Set(["stay", "swap", "variant"]);
+const _CSV_VERDICT_CONFS = new Set(["high", "medium", "low"]);
+// S144-U-712: the verdict's recommendation, trimmed and lower-cased; an
+// absent one reads "stay", anything not in _CSV_VERDICT_RECS reads "".
+function _csvVerdictRec(data) {
+  const raw = data.recommendation == null ? "stay" : _csvStr(data.recommendation);
+  const rec = raw.trim().toLowerCase();
+  return _CSV_VERDICT_RECS.has(rec) ? rec : "";
+}
 function _csvCompVerdictHtml() {
   const data = _CSV_COMPVERDICT.data;
   if (!data || !data.ok) return "";
-  const rec = String(data.recommendation || "stay");
+  // S144-U-712: only a known recommendation draws a banner (an absent one
+  // still reads STAY), and only a known confidence level draws its chip and
+  // class modifier; an absent level draws no chip rather than claiming
+  // "low". A non-string target or reason reads "?" / nothing, never
+  // "[object Object]".
+  const rec = _csvVerdictRec(data);
+  if (!rec) return "";
   let recTxt = "STAY";
-  if (rec === "swap") recTxt = `SWAP -> ${champDisplayName(data.swap_to) || "?"}`;
-  else if (rec === "variant") recTxt = `VARIANT -> ${data.variant_to || "?"}`;
-  const conf = String(data.confidence || "low");
+  if (rec === "swap") {
+    recTxt = `SWAP -> ${champDisplayName(_csvStr(data.swap_to).trim()) || "?"}`;
+  } else if (rec === "variant") {
+    recTxt = `VARIANT -> ${_csvStr(data.variant_to).trim() || "?"}`;
+  }
+  const conf = _csvStr(data.confidence).trim().toLowerCase();
+  const confHtml = _CSV_VERDICT_CONFS.has(conf)
+    ? `<span class="csv-bench-verdict-conf csv-bench-verdict-conf--${conf}">${conf}</span>`
+    : "";
   return `
-    <div class="csv-bench-verdict csv-bench-verdict--${escHtml(rec)}">
+    <div class="csv-bench-verdict csv-bench-verdict--${rec}">
       <span class="csv-bench-verdict-label">COMP VERDICT</span>
       <span class="csv-bench-verdict-rec">${escHtml(recTxt)}</span>
-      <span class="csv-bench-verdict-conf csv-bench-verdict-conf--${escHtml(conf)}">${escHtml(conf)}</span>
-      <span class="csv-bench-verdict-reason">${escHtml(data.reason || "")}</span>
+      ${confHtml}
+      <span class="csv-bench-verdict-reason">${escHtml(_csvStr(data.reason))}</span>
     </div>`;
 }
 
@@ -4513,7 +4547,8 @@ function _csvResolveRole(cs) {
   // SR: read assignedPosition from my local cell. S144-T-1714: the -1
   // "no local cell" sentinel (or an absent cell) matches no row.
   const me = findLocalCell(cs);
-  const pos = (me && me.assignedPosition) || "";
+  // S144-U-712: a non-string position used to throw at toUpperCase().
+  const pos = _csvStr(me && me.assignedPosition).trim();
   return _ROLE_FROM_LCU[pos.toUpperCase()] || "-";
 }
 
