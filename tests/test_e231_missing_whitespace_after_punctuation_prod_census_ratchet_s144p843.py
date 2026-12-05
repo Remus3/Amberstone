@@ -52,7 +52,6 @@ _CENSUS = {
     "coaches/aram_coach.py": 3,
     "coaches/arena_coach.py": 4,
     "coaches/brawl_coach.py": 10,
-    "coaches/experimental_builder.py": 2,
     "coaches/sr_draft_profile.py": 1,
     "coaches/tft_coach.py": 49,
     "core/aftergame_summary.py": 8,
@@ -81,9 +80,9 @@ _CENSUS = {
     "tools/validate_loadouts.py": 1,
 }
 
-_CHARACTERS = {",": 943, ":": 240, ";": 67}
+_CHARACTERS = {",": 941, ":": 240, ";": 67}
 # The character right after the unspaced punctuation, bucketed: letters and digits collapse to a class name.
-_FOLLOWERS = {'"': 730, "alpha": 347, "digit": 104, "'": 20, "(": 17, "_": 13, "[": 11, "{": 8}
+_FOLLOWERS = {'"': 730, "alpha": 347, "digit": 104, "'": 18, "(": 17, "_": 13, "[": 11, "{": 8}
 _FROZEN = {
     "main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
     "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "app/__init__.py", "app/_loop.py", "app/_health_monitor.py",
@@ -160,14 +159,15 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1250
-    assert len(_CENSUS) == 34
-    assert sum(_CHARACTERS.values()) == 1250
-    assert sum(_FOLLOWERS.values()) == 1250
+    # S144-T-2624 (cycle 642): coaches/experimental_builder.py went clean (-2, two ",'" sites).
+    assert sum(_CENSUS.values()) == 1248
+    assert len(_CENSUS) == 33
+    assert sum(_CHARACTERS.values()) == 1248
+    assert sum(_FOLLOWERS.values()) == 1248
     assert max(_CENSUS.values()) == _CENSUS["tft/tft_live_analysis.py"] == 490
-    # Three compact modules carry 979 of the 1250; the other 31 files carry 271.
+    # Three compact modules carry 979 of the 1248; the other 30 files carry 269.
     assert sum(n for rel, n in _CENSUS.items() if rel in _COMPACT) == 979
-    assert sum(n for rel, n in _CENSUS.items() if rel not in _COMPACT) == 271
+    assert sum(n for rel, n in _CENSUS.items() if rel not in _COMPACT) == 269
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -190,7 +190,7 @@ def test_every_site_is_an_unspaced_punctuation_character():
         lines.add((rel, row))
     assert dict(chars) == _CHARACTERS
     assert dict(followers) == _FOLLOWERS
-    assert len(lines) == 355, "the sites no longer sit on 355 source lines"
+    assert len(lines) == 354, "the sites no longer sit on 354 source lines"
 
 
 def test_rule_is_preview_only():
