@@ -969,6 +969,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
               const first = d && d.builds && d.builds[0];
               if (!first) return;
               _UB.champion = d.champion || "Tristana";
+              _UB.champName = _UB.champion;
               setTimeout(() => _userBuildsOpenForm(first), 100);
             }).catch(() => {});
         }
@@ -2883,7 +2884,11 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   // Builds saved here APPEND to the engine-generated SR-draft profiles
   // in the champ-select chooser; engine never reads or writes them.
   const _UB = {
-    champion:  null,    // current picker value
+    champion:  null,    // DDragon id the store keys on (S144-U-711)
+    champName: null,    // its display name, for every painted text
+    unknown:   null,    // committed text that names no champion
+    pickSeq:   0,       // newest pick; an older resolution is dropped
+    renderSeq: 0,       // newest list render; an older answer is dropped
     builds:    [],      // builds for the current champion (raw shape)
     editingId: null,    // build.id when editing, null when adding
     saving:    false,
@@ -2920,27 +2925,61 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   };
   const _SP = { active: "d" };  // which slot the spell-grid click writes to
   function _ubEl(id) { return document.getElementById(id); }
+  // S144-U-711: a build is stored under the champion's DDragon ID ("LeeSin",
+  // "MonkeyKing"), the key champ select asks /api/loadout/list for
+  // (champ_select.js _csChampName); the page shows the DISPLAY name ("Lee
+  // Sin", "Wukong"). The list is [{name, slug}] from /api/champions
+  // (dashboard/routes_champions.py), sorted by name, cached once it has
+  // rows (an empty answer is retried on the next ask). Before, the typed
+  // text was the key, so a build saved for any of the 21 champions whose id
+  // is not their name, or typed in another case, never reached the chooser.
+  // Guard: tests/snapshot_panels/test_user_builds_champion_key_s144u711.py.
   function _ubChampionsList() {
-    // Cache a flat list of {name} for the datalist; populated lazily
-    // from /api/champions on first wire.
     if (window.__ubChampionsCache) return Promise.resolve(window.__ubChampionsCache);
     return fetch("/api/champions", { cache: "no-store" })
       .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((d) => {
-        const names = d ? Object.values(d).map((c) => c.name).filter(Boolean).sort() : [];
-        window.__ubChampionsCache = names;
-        return names;
+        const rows = [];
+        if (d && typeof d === "object") {
+          for (const c of Object.values(d)) {
+            if (!c || typeof c !== "object") continue;
+            const slug = typeof c.slug === "string" ? c.slug.trim() : "";
+            const nm = typeof c.name === "string" ? c.name.trim() : "";
+            if (slug) rows.push({ name: nm || slug, slug });
+          }
+        }
+        rows.sort((a, b) => a.name.localeCompare(b.name));
+        if (rows.length) window.__ubChampionsCache = rows;
+        return rows;
       })
       .catch(() => []);
+  }
+  // Letters and digits only, lower case: "Lee Sin", "lee sin" and "LeeSin"
+  // meet at "leesin", "Kai'Sa" and "Kaisa" at "kaisa".
+  function _ubChampFold(s) {
+    return String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+  // {slug, name} for typed text: a display name first, then a DDragon id.
+  // An empty text is null. A text no champion matches is null, unless the
+  // list is empty (no /api/champions answer): then there is nothing to
+  // resolve against and the text itself is used, as before.
+  function _ubResolveChamp(text, rows) {
+    const t = String(text == null ? "" : text).trim();
+    if (!t) return null;
+    if (!rows || !rows.length) return { slug: t, name: t };
+    const k = _ubChampFold(t);
+    if (!k) return null;
+    return rows.find((c) => _ubChampFold(c.name) === k)
+      || rows.find((c) => _ubChampFold(c.slug) === k) || null;
   }
   function _ubPopulateDatalist() {
     const dl = _ubEl("ub-champion-datalist");
     if (!dl) return;
-    _ubChampionsList().then((names) => {
+    _ubChampionsList().then((rows) => {
       dl.innerHTML = "";
-      for (const n of names) {
+      for (const c of rows) {
         const opt = document.createElement("option");
-        opt.value = n;
+        opt.value = c.name;
         dl.appendChild(opt);
       }
     });
@@ -3046,7 +3085,24 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     const cnt   = _ubEl("ub-count");
     const hint  = _ubEl("ub-hint");
     if (!list) return;
+    const seq = ++_UB.renderSeq;
     const uiMockOn = (document.body && document.body.dataset.uiMock === "1");
+    // S144-U-711: a committed name that is no champion asks nothing (it
+    // would key a store row no champ select ever reads) and says so.
+    if (!champ && _UB.unknown) {
+      const shown = _UB.unknown.length > 32
+        ? _UB.unknown.slice(0, 31) + "..." : _UB.unknown;
+      list.innerHTML = "";
+      const li = document.createElement("li");
+      li.className = "home-empty";
+      li.textContent = "pick a champion from the list above.";
+      list.appendChild(li);
+      if (lbl) lbl.textContent = "No champion selected";
+      if (cnt) cnt.textContent = "-";
+      if (hint) hint.textContent = `No champion is named "${shown}". Pick one from the list.`;
+      _UB.builds = [];
+      return;
+    }
     if (!champ && !uiMockOn) {
       list.innerHTML = '<li class="home-empty">pick a champion above \u2191</li>';
       if (lbl) lbl.textContent = "No champion selected";
@@ -3056,9 +3112,10 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       return;
     }
     const renderChamp = champ || "Tristana";
-    if (lbl) lbl.textContent = champ ? champ.toUpperCase() : "TRISTANA (MOCK)";
+    const champName = _UB.champName || champ;
+    if (lbl) lbl.textContent = champ ? champName.toUpperCase() : "TRISTANA (MOCK)";
     if (hint) hint.textContent = champ
-      ? `Builds here append to the engine's 3 SR-draft profiles for ${champ}.`
+      ? `Builds here append to the engine's 3 SR-draft profiles for ${champName}.`
       : "Dev UI mock fixture - toggle off in Settings to see live data.";
     const liveFetch = champ
       ? fetch(`/api/sr-draft/user-builds?champion=${encodeURIComponent(champ)}`,
@@ -3077,6 +3134,8 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
             mockUsed = builds.length > 0;
           } catch (_) {}
         }
+        // A newer render (another pick) owns the list now.
+        if (seq !== _UB.renderSeq) return;
         _UB.builds = builds;
         if (cnt) cnt.textContent = `${builds.length} build${builds.length === 1 ? "" : "s"}${mockUsed ? " (mock)" : ""}`;
         list.innerHTML = "";
@@ -3122,6 +3181,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
         });
       })
       .catch(() => {
+        if (seq !== _UB.renderSeq) return;
         list.innerHTML = '<li class="home-empty">failed to load builds.</li>';
       });
   }
@@ -3647,7 +3707,7 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
   }
   function _userBuildsDelete(build) {
     if (!build || !build.id) return;
-    if (!confirm(`Delete build "${build.label}" for ${_UB.champion}?`)) return;
+    if (!confirm(`Delete build "${build.label}" for ${_UB.champName || _UB.champion}?`)) return;
     fetch("/api/sr-draft/user-builds", {
       method:  "POST",
       headers: { "Content-Type": "application/json" },
@@ -3668,17 +3728,42 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       })
       .catch((e) => alert(`Delete failed: ${e}`));
   }
-  function _ubChampionPicked(name) {
-    _UB.champion = (name || "").trim() || null;
-    if (_UB.champion) {
-      try { localStorage.setItem("rc-ub-last-champ", _UB.champion); } catch (_) {}
-    }
-    // Close any open form when the champion changes - editingId is
-    // scoped to the previous champion's builds.
-    const pane = _ubEl("ub-form-pane");
-    if (pane) pane.hidden = true;
-    _UB.editingId = null;
-    _userBuildsFetchAndRender();
+  // S144-U-711: resolve typed text to a champion, then key the page on its
+  // DDragon id. `how` is "commit" (a change: Enter, blur), "type" (a pause
+  // in typing, or a datalist pick) or "restore" (the remembered champion).
+  // A commit or restore shows the display name in the input; typing never
+  // respells what is being typed ("Nunu" on the way to "Nunu & Willump").
+  // Text that names no champion is reported on a commit, waited out while
+  // typing, and dropped on a restore. The id is what is remembered; a
+  // display name remembered before this change still resolves.
+  function _ubChampionPicked(text, how) {
+    const seq = ++_UB.pickSeq;
+    return _ubChampionsList().then((rows) => {
+      if (seq !== _UB.pickSeq) return;
+      const t = String(text == null ? "" : text).trim();
+      const hit = _ubResolveChamp(t, rows);
+      if (!hit && t && how !== "commit") return;   // mid-word, or a stale memory
+      if (!hit && !t && how === "restore") return;
+      if (hit && how !== "type") {
+        const inp = _ubEl("ub-champion-input");
+        if (inp && inp.value !== hit.name) inp.value = hit.name;
+      }
+      const unknown = hit ? null : (t || null);
+      const slug = hit ? hit.slug : null;
+      _UB.champName = hit ? hit.name : null;
+      if (slug === _UB.champion && unknown === _UB.unknown) return;
+      _UB.champion = slug;
+      _UB.unknown = unknown;
+      if (slug) {
+        try { localStorage.setItem("rc-ub-last-champ", slug); } catch (_) {}
+      }
+      // Close any open form when the champion changes - editingId is
+      // scoped to the previous champion's builds.
+      const pane = _ubEl("ub-form-pane");
+      if (pane) pane.hidden = true;
+      _UB.editingId = null;
+      _userBuildsFetchAndRender();
+    });
   }
   function _userBuildsWireOnce() {
     if (window.__userBuildsWired) return;
@@ -3686,17 +3771,19 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
     _ubPopulateDatalist();
     const inp = _ubEl("ub-champion-input");
     if (inp) {
-      try {
-        const last = localStorage.getItem("rc-ub-last-champ");
-        if (last) { inp.value = last; _UB.champion = last; }
-      } catch (_) {}
-      inp.addEventListener("change", () => _ubChampionPicked(inp.value));
+      let last = null;
+      try { last = localStorage.getItem("rc-ub-last-champ"); } catch (_) {}
+      if (last) _ubChampionPicked(last, "restore");
+      inp.addEventListener("change", () => {
+        clearTimeout(window.__ubChampDebounce);
+        _ubChampionPicked(inp.value, "commit");
+      });
       inp.addEventListener("input",  () => {
         // Datalist selections fire 'input' once chosen; debounce a bit
         // so we don't flood the API while typing.
         clearTimeout(window.__ubChampDebounce);
         window.__ubChampDebounce = setTimeout(() => {
-          if (inp.value !== _UB.champion) _ubChampionPicked(inp.value);
+          _ubChampionPicked(inp.value, "type");
         }, 300);
       });
     }
