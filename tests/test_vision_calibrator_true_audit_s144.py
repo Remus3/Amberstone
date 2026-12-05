@@ -751,8 +751,10 @@ def test_f7_get_regions_with_a_nan_file_is_valid_json(tmp_path, monkeypatch):
     h = _FakeHandler("/api/vision-regions")
     vc._serve_regions_get(h)
     payload = h.payload  # strict parse; raises on a bare NaN token
-    assert payload["ok"] is False
-    assert h.code == 500
+    # Pass 2 (S144-T-2639): the NaN box is dropped and counted instead of
+    # turning the whole GET into the generic 500.
+    assert h.code == 200
+    assert payload == {"ok": True, "regions": {}, "invalid_regions": 1}
 
 
 def test_f7_send_json_never_emits_a_bare_nan():

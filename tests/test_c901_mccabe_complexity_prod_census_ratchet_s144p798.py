@@ -262,7 +262,6 @@ _CENSUS = {
     "dashboard/routes_state.py": 4,
     "dashboard/routes_team_context.py": 2,
     "dashboard/routes_tft.py": 1,
-    "dashboard/routes_vision_calibrator.py": 1,
     "dashboard/view_router_state.py": 1,
     "docs/_overlap/tally_overlap.py": 2,
     "docs/_rescore/aggregation_sweep.py": 2,
