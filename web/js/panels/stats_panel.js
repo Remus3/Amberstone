@@ -58,6 +58,11 @@ const _BRACKET_MID_MAX_S = 1500;
 // "You" value; cs/kda/kp have a rank-tier "Avg" value. lvl is You-only (no
 // seed metric) and renders an honest "-" on the Avg side.
 const _ROW_LABELS = { lvl: "LVL", cs: "CS", kda: "KDA", kp: "KP" };
+// S144-U-742: the same metrics in words, for the visually hidden table a
+// screen reader walks (the painted "LVL" / "CS" / "KP" read as letters).
+const _ROW_SPOKEN = {
+  lvl: "Level", cs: "Creep score", kda: "KDA ratio", kp: "Kill participation",
+};
 const _ROWS_BY_MODE = {
   SR: ["lvl", "cs", "kda", "kp"],
   ARAM: ["lvl", "cs", "kda", "kp"],
@@ -184,31 +189,60 @@ function _fmtRatio(v) {
   return n.toFixed(1);
 }
 
+// S144-U-742: what a cell of the hidden table says for a painted value. The
+// painted "-" is an empty You cell ("no data": KP at 0 team kills, a missing
+// level) or an empty Avg cell ("no benchmark": LVL has no seed metric, or no
+// tier / no seed / a miss); a KP value is a percent on both sides.
+function _spokenCell(side, k, text) {
+  if (text === "-") return side === "sp-you" ? "no data" : "no benchmark";
+  return k === "kp" ? text + "%" : text;
+}
+
 // (Re)build the row scaffold for a mode's metric set. Guarded on the mode key so
 // a per-tick repaint of the SAME mode never churns the DOM; a mode whose row set
 // differs (Arena drops CS) rebuilds once.
+//
+// S144-U-742: the painted grid is aria-hidden; a visually hidden real <table>
+// (.sp-sr) carries the same values to the accessibility tree - a caption
+// naming the benchmark and bracket, a Stat / You / Rank average header row,
+// and one row per metric headed by its name in words. _setCell and
+// _paintBadge write both, so the two never drift.
 function _ensureScaffold(mount, benchMode) {
   if (mount.dataset.built === "1" && mount.dataset.spMode === benchMode) return;
   const keys = _ROWS_BY_MODE[benchMode] || _ROWS_BY_MODE.SR;
   const rows = keys.map(
     (k) =>
-      '<div class="sp-row" data-row="' + k + '">' +
+      '<div class="sp-row" data-row="' + k + '" aria-hidden="true">' +
         '<span class="sp-metric">' + _ROW_LABELS[k] + "</span>" +
         '<span class="sp-you" data-c="' + k + '">-</span>' +
         '<span class="sp-bench-cell" data-c="' + k + '">-</span>' +
       "</div>"
   ).join("");
+  const srRows = keys.map(
+    (k) =>
+      '<tr><th scope="row">' + _ROW_SPOKEN[k] + "</th>" +
+        '<td data-sr="sp-you" data-c="' + k + '">' + _spokenCell("sp-you", k, "-") + "</td>" +
+        '<td data-sr="sp-bench-cell" data-c="' + k + '">' +
+          _spokenCell("sp-bench-cell", k, "-") + "</td>" +
+      "</tr>"
+  ).join("");
   mount.innerHTML =
-    '<div class="sp-selrow">' +
+    '<div class="sp-selrow" aria-hidden="true">' +
       '<span class="sp-bracket">-</span>' +
       '<span class="sp-src">-</span>' +
     "</div>" +
-    '<div class="sp-colhead">' +
+    '<div class="sp-colhead" aria-hidden="true">' +
       '<span class="sp-metric"></span>' +
       '<span class="sp-you">You</span>' +
       '<span class="sp-bench-cell">Avg</span>' +
     "</div>" +
-    rows;
+    rows +
+    '<div class="sp-sr"><table>' +
+      "<caption>You vs rank average</caption>" +
+      '<thead><tr><th scope="col">Stat</th><th scope="col">You</th>' +
+        '<th scope="col">Rank average</th></tr></thead>' +
+      "<tbody>" + srRows + "</tbody>" +
+    "</table></div>";
   mount.dataset.built = "1";
   mount.dataset.spMode = benchMode;
   // The ARAM/no-lane fallback leans on the champion class, which loads async;
@@ -242,6 +276,9 @@ function _ensureSyncWiring() {
 function _setCell(mount, side, k, text) {
   const el = mount.querySelector("." + side + '[data-c="' + k + '"]');
   if (el) el.textContent = text;
+  // S144-U-742: the hidden table's matching cell, said in words.
+  const sr = mount.querySelector('.sp-sr td[data-sr="' + side + '"][data-c="' + k + '"]');
+  if (sr) sr.textContent = _spokenCell(side, k, text);
 }
 
 // Paint the benchmark column from whatever is cached for (tier, mode, bracket)
@@ -268,13 +305,24 @@ function _paintBadge(mount, benchMode, tier, data) {
   if (bl) bl.textContent = _bracket;
   const sb = mount.querySelector(".sp-src");
   if (!sb) return;
-  if (!tier) { sb.textContent = "set rank"; return; }
+  const badge = _badgeText(benchMode, tier, data);
+  sb.textContent = badge[0];
+  // S144-U-742: the hidden table's caption names the same benchmark in words.
+  const cap = mount.querySelector(".sp-sr caption");
+  if (cap) cap.textContent = "You vs rank average: " + badge[1] + ", " + _bracket + " game";
+}
+
+// [painted badge, spoken badge] for the current tier / mode / route body.
+function _badgeText(benchMode, tier, data) {
+  if (!tier) return ["set rank", "no rank tier set"];
   const label = _TIER_LABELS[tier] || tier;
   // Arena / Brawl (and any mode the seed does not cover) come back mode:"" / n:0.
-  if (_NO_SEED_MODES[benchMode] || (data && !data.mode)) { sb.textContent = "no benchmark"; return; }
-  if (data && data.n === 0) { sb.textContent = label + " -"; return; }
-  const prov = data && data.source === "live" ? "live avg" : "estimate";
-  sb.textContent = label + " " + prov;
+  if (_NO_SEED_MODES[benchMode] || (data && !data.mode)) {
+    return ["no benchmark", "no benchmark for this mode"];
+  }
+  if (data && data.n === 0) return [label + " -", label + ", no averages"];
+  if (data && data.source === "live") return [label + " live avg", label + " live average"];
+  return [label + " estimate", label + " estimate"];
 }
 
 function _fetchBench(mount, benchMode, tier) {

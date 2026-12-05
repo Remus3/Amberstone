@@ -1401,3 +1401,18 @@ body[data-shell="overlay"] .ovx-statspanel .sp-bench-cell {
   color: rgba(var(--ovx-text), 0.62);
   text-align: right;
 }
+/* S144-U-742: the visually hidden table a screen reader walks (the painted grid
+ * above is aria-hidden). Out of flow and clipped to 1x1, so it never moves a
+ * painted row; the .nb-sr / .dsm-sr pattern. */
+body[data-shell="overlay"] .ovx-statspanel .sp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
