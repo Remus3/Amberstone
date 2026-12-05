@@ -142,15 +142,14 @@ _CENSUS = {
     "tools/run_phase2_perf.py": 2,
     "tools/screen_agent.py": 1,
     "tools/strip_smart_quotes.py": 3,
-    "vision_server/_frame.py": 2,
     "vision_server/_inference.py": 11,
 }
 
 # Measured from the AST (see the module docstring): anchor kind, distinct positions and their multiplicity.
-_KINDS = {"assign": 597, "except": 78}
-_POSITIONS = 636
-_MULTIPLICITY = {1: 597, 2: 39}
-_DISTINCT_NAMES = 558
+_KINDS = {"assign": 597, "except": 76}
+_POSITIONS = 635
+_MULTIPLICITY = {1: 597, 2: 38}
+_DISTINCT_NAMES = 557
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _MESSAGE = re.compile(r"Local dummy variable `(_[^`]+)` is accessed")
@@ -238,8 +237,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 675
-    assert len(_CENSUS) == 86
+    assert sum(_CENSUS.values()) == 673
+    assert len(_CENSUS) == 85
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 41
 
 

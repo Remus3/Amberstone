@@ -52,6 +52,11 @@ boundary) and is aged through core.relay_age.is_stale (RM-269). An upload's
 and ``primary`` a bool; the cached width / height / format are read from the
 payload header, not taken from the uploader's claim; distinct source slots are
 capped.
+
+s144 true-audit, second pass (S144-T-2585, S144-T-2586): an upload is
+decoded once as strict base64 and refused unless PIL can read its image
+header (only PIL ABSENT keeps the fail-open), so a payload that merely starts
+with image magic bytes is never cached; and one self-grab runs at a time.
 """
 from __future__ import annotations
 
@@ -95,6 +100,10 @@ _SELF_GRAB_MIN_INTERVAL_S = 0.5   # min gap between in-process grab attempts
 _SELF_GRAB_MAX_WIDTH = 1280       # downscale to the documented coaching width
 _SELF_GRAB_JPEG_QUALITY = 85      # matches the legacy screen-agent sweet spot
 _self_grab_lock = threading.Lock()
+# S144-T-2586: held for the whole of one self-grab, so a grab slower than
+# the throttle (an OBS fetch waits up to its timeout) cannot overlap a
+# second one; a caller that finds it held serves the cache instead.
+_self_grab_inflight = threading.Lock()
 # Monotonic stamp of the last attempt; None = none yet (the monotonic origin
 # is unspecified, so 0.0 is not a safe "long ago").
 _last_self_grab_attempt: "float | None" = None
@@ -431,40 +440,54 @@ def _maybe_self_grab() -> dict | None:
 
     Y-03: fails closed - a locked / secure input desktop returns None with
     reason ``locked`` before any source is tried; ``not_foreground`` (GDI
-    only) and ``blank`` are refused inside ``_fetch_frame_direct``."""
+    only) and ``blank`` are refused inside ``_fetch_frame_direct``.
+
+    S144-T-2586: one grab in flight at a time. The throttle stamp is taken
+    before the grab, so without this a grab slower than the throttle let the
+    next request start a second grab beside it (doubled capture work on the
+    game box, and an older grab could land after a newer one). A caller that
+    finds a grab in flight returns None and so serves the cache; the mark is
+    released however the grab ends."""
     global _last_self_grab_attempt
-    mono = time.monotonic()
-    with _self_grab_lock:
-        last = _last_self_grab_attempt
-        if last is not None and mono - last < _SELF_GRAB_MIN_INTERVAL_S:
+    if not _self_grab_inflight.acquire(blocking=False):
+        return None
+    try:
+        mono = time.monotonic()
+        with _self_grab_lock:
+            last = _last_self_grab_attempt
+            if last is not None and mono - last < _SELF_GRAB_MIN_INTERVAL_S:
+                return None
+            _last_self_grab_attempt = mono
+        if _input_desktop_locked():
+            _note_capture_skip("locked")
             return None
-        _last_self_grab_attempt = mono
-    if _input_desktop_locked():
-        _note_capture_skip("locked")
-        return None
-    grabbed = _fetch_frame_direct()
-    if not isinstance(grabbed, dict) or not grabbed.get("b64"):
-        return None
-    now = time.time()  # the published ts is wall-clock (read cross-process)
-    # Spec O: the direct grab may come from OBS ("obs") instead of the GDI
-    # BitBlt ("self_grab"); propagate its label. GDI grabs always stamp
-    # "self_grab" so the flag-off path is byte-identical to before.
-    src = grabbed.get("source") or "self_grab"
-    frame = {
-        "b64":    grabbed["b64"],
-        "ts":     now,
-        "size":   grabbed.get("size", len(grabbed["b64"])),
-        "source": src,
-        "width":  grabbed.get("width"),
-        "height": grabbed.get("height"),
-        "format": grabbed.get("format", "jpeg"),
-        "primary": True,
-        "event_meta": None,
-    }
-    with _frame_lock:
-        _latest_frame.update(frame)
-        _store_source_slot(src, frame)
-        return dict(_latest_frame)
+        grabbed = _fetch_frame_direct()
+        if not isinstance(grabbed, dict) or not grabbed.get("b64"):
+            return None
+        now = time.time()  # the published ts is wall-clock (read cross-process)
+        # Spec O: the direct grab may come from OBS ("obs") instead of the GDI
+        # BitBlt ("self_grab"); propagate its label. GDI grabs always stamp
+        # "self_grab" so the flag-off path is byte-identical to before.
+        src = grabbed.get("source") or "self_grab"
+        frame = {
+            "b64":    grabbed["b64"],
+            "ts":     now,
+            "size":   grabbed.get("size", len(grabbed["b64"])),
+            "source": src,
+            "width":  grabbed.get("width"),
+            "height": grabbed.get("height"),
+            "format": grabbed.get("format", "jpeg"),
+            "primary": True,
+            "event_meta": None,
+        }
+        # Stored before the mark is released, so a later grab always lands
+        # after this one.
+        with _frame_lock:
+            _latest_frame.update(frame)
+            _store_source_slot(src, frame)
+            return dict(_latest_frame)
+    finally:
+        _self_grab_inflight.release()
 
 
 # 2026-04-27 audit: cap b64 payload at ~7 MB (~5 MB decoded). Typical frames
@@ -481,6 +504,9 @@ _MAX_FRAME_H = 4320
 # channels are a handful (league, legion-ui, phase-watcher, self_grab, obs).
 _MAX_SOURCE_LEN = 128
 _MAX_SOURCE_SLOTS = 32
+# The formats an upload is cached as: the two the magic-byte check in
+# handle_upload_frame accepts (documentation of that vocabulary; ADR-003's
+# Update cites it).
 _FRAME_FORMATS = ("jpeg", "png")
 
 
@@ -503,26 +529,37 @@ def _claimed_dim(value) -> "int | None":
     return None
 
 
-def _frame_dims(img_b64) -> "tuple[int, int] | None":
-    """(width, height) from the image HEADER, or None if unreadable.
+# S144-T-2585: what _frame_dims returns when PIL is present but cannot read
+# the payload's header (no real image header has a negative size).
+_UNDECODABLE_DIMS = (-1, -1)
 
-    A decompression-bomb-class header (PIL raises DecompressionBombError at
-    open for > 2x its pixel limit) is reported as an out-of-range size so it
-    is refused rather than treated as unreadable.
+
+def _frame_dims(raw) -> "tuple[int, int] | None":
+    """(width, height) from the image HEADER of the decoded payload ``raw``.
+
+    None only when PIL is absent (the header cannot be read at all, so the
+    upload keeps its fail-open policy). A decompression-bomb-class header
+    (PIL raises DecompressionBombError at open for > 2x its pixel limit) is
+    reported as an out-of-range size so it is refused.
+
+    S144-T-2585: any other failure to read the header returns
+    ``_UNDECODABLE_DIMS``. It used to return None too, so a payload that
+    only LOOKED like an image ("/9j/", the bare PNG signature) failed open
+    and was cached as the frame the coaches send to Sonnet.
     """
     try:
         from PIL import Image
     except ImportError:
         return None
     try:
-        raw = _b64.b64decode(img_b64, validate=False)
         with Image.open(io.BytesIO(raw)) as im:
             return im.size
-    except Exception as exc:  # noqa: BLE001 - unreadable header: fail open
+    except Exception as exc:  # noqa: BLE001 - any header read failure is the payload's
         bomb = getattr(Image, "DecompressionBombError", None)
         if bomb is not None and isinstance(exc, bomb):
             return (_MAX_FRAME_W + 1, _MAX_FRAME_H + 1)
-        return None
+        log.debug("frame header unreadable: %s", type(exc).__name__)
+        return _UNDECODABLE_DIMS
 
 
 def handle_upload_frame(body: bytes) -> dict:
@@ -569,30 +606,36 @@ def handle_upload_frame(body: bytes) -> dict:
     if len(img) > _MAX_FRAME_B64:
         return _refuse({"error": "frame_too_large", "size": len(img),
                         "limit": _MAX_FRAME_B64})
+    # S144-T-2585: the cached string is what every coach forwards to Sonnet,
+    # so it must itself be valid base64. The whole payload is decoded ONCE,
+    # strictly (every producer sends base64.b64encode output). The old check
+    # decoded only the first 64 characters and FAILED OPEN when that raised,
+    # so "x", a frame that lost its padding or gained a stray character was
+    # cached as a frame.
+    try:
+        raw = _b64.b64decode(img, validate=True)
+    except ValueError:  # binascii.Error is a ValueError
+        return _refuse({"error": "bad_image_b64"})
     # 2026-04-25: Magic-byte validation. Catches a corrupt / truncated /
     # non-image payload at upload time so coaches don't get garbage at the
-    # /latest-frame fetch and waste a Sonnet call analyzing it. Cost is one
-    # base64 decode of the leading 16 bytes - negligible vs the ~150 KB
-    # frame we're about to cache.
-    magic_format = None
-    try:
-        head = _b64.b64decode(img[:64], validate=False)[:8]
-        is_jpeg = head[:3] == b"\xff\xd8\xff"
-        is_png = head[:8] == b"\x89PNG\r\n\x1a\n"
-        if not (is_jpeg or is_png):
-            return _refuse({"error": "not_an_image",
-                            "head_hex": head.hex(),
-                            "size": len(img)})
-        magic_format = "jpeg" if is_jpeg else "png"
-    except Exception as _exc:  # noqa: BLE001
-        log.debug("frame magic check failed: %s", _exc)
-        # Don't fail-closed on validation glitches - let the frame through so
-        # a corner-case base64 layout doesn't blackhole real captures.
+    # /latest-frame fetch and waste a Sonnet call analyzing it.
+    head = raw[:8]
+    is_jpeg = head[:3] == b"\xff\xd8\xff"
+    is_png = head[:8] == b"\x89PNG\r\n\x1a\n"
+    if not (is_jpeg or is_png):
+        return _refuse({"error": "not_an_image",
+                        "head_hex": head.hex(),
+                        "size": len(img)})
+    magic_format = "jpeg" if is_jpeg else "png"
     # RM-247: dimension cap. The byte cap above bounds the WIRE, not the
     # decode - a tiny PNG can declare a huge canvas, and every coach that
     # reads /latest-frame decodes it. Header-only read (Image.open does not
-    # decode pixels); an unreadable header keeps the fail-open policy above.
-    dims = _frame_dims(img)
+    # decode pixels). S144-T-2585: magic bytes with a header PIL cannot read
+    # ("/9j/" alone, a bare PNG signature) are refused; only PIL ABSENT
+    # (dims None) keeps the fail-open policy.
+    dims = _frame_dims(raw)
+    if dims == _UNDECODABLE_DIMS:
+        return _refuse({"error": "undecodable_image", "size": len(img)})
     if dims is not None:
         fw, fh = dims
         if not (0 < fw <= _MAX_FRAME_W and 0 < fh <= _MAX_FRAME_H):
@@ -618,17 +661,16 @@ def handle_upload_frame(body: bytes) -> dict:
     if event_meta is not None and not isinstance(event_meta, dict):
         event_meta = None
     # The cached metadata describes the PAYLOAD: header dims and magic-byte
-    # format win over the uploader's claim; a claim is kept only when the
-    # header could not be read, and only when it is sane.
+    # format win over the uploader's claim; a dimension claim is kept only
+    # when the header could not be read (PIL absent), and only when it is
+    # sane. The format is always the magic bytes' (S144-T-2585: the magic
+    # check can no longer fail open, so the claimed-format fallback is gone).
     if dims is not None:
         width, height = dims
     else:
         width = _claimed_dim(d.get("width"))
         height = _claimed_dim(d.get("height"))
     fmt = magic_format
-    if fmt is None:
-        claimed = d.get("format", "png")
-        fmt = claimed if claimed in _FRAME_FORMATS else "png"
     frame = {
         "b64":    img,
         "ts":     time.time(),
