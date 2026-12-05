@@ -42,7 +42,7 @@ import { handleChampSelect, renderChampSelectView, csMockFixtureUrl } from './pa
 import { csAdaptationRequest } from './lib/cs_adaptation.js';
 import { renderTeamContext } from './panels/team_context.js';
 import { renderScreenRead } from './panels/screen_read.js';
-import { renderActiveMatch, activeMatchEnabled, amMockFixtureUrl } from './panels/active_match.js';
+import { renderActiveMatch, activeMatchEnabled, amMockFixtureUrl, amGameClockSeconds } from './panels/active_match.js';
 import { renderAramBalance } from './panels/aram_balance.js';
 // HZ-D1 Phase 4: overlay-only DS fight-model pane. Piggybacks every
 // active-match dispatch below; self-gates on body[data-shell="overlay"]
@@ -1403,10 +1403,17 @@ import { createGuardedFetch } from './lib/guarded_fetch.js';
       if (gameTime) gameTime.textContent = "";
       return;
     }
-    if (typeof p.game_time_s === "number") {
-      gameTime.textContent = _fmtMMSS(p.game_time_s);
+    // S144-U-726: the live feed's clock first (the overlay's source), the
+    // coach's seconds second - a TFT coach row's game_time_s is its last
+    // advice write and read 17:54 beside the game's 18:06. One order with
+    // the Active Match subtitle (active_match.js amGameClockSeconds).
+    const _gts = amGameClockSeconds(p, state.latest && state.latest.liveclient);
+    if (_gts !== null) {
+      gameTime.textContent = _fmtMMSS(_gts);
     } else if (p.game_time != null) {
       gameTime.textContent = safe(p.game_time);
+    } else if (typeof p.game_time_s === "number") {
+      gameTime.textContent = _fmtMMSS(p.game_time_s);  // non-finite: "-"
     }
     const lvlPill = el("lvl-pill"), lvlVal = el("lvl-val");
     const visPill = el("vis-pill"), visVal = el("vis-val");

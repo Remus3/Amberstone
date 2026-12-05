@@ -1950,7 +1950,7 @@ export function renderActiveMatch(payload, ctx) {
   if (sub) {
     if (isLive) {
       const champ = p.champion || "-";
-      const time = _amSubClock(p);
+      const time = _amSubClock(p, ctx && ctx.liveclient);
       sub.textContent = `${mode.toUpperCase()} - ${champ} - ${time} - phase ${phase}`;
     } else {
       // Champ-select / loading / between games: no live coach yet.
@@ -2875,9 +2875,28 @@ function _amClock(t) {
 // two never disagree; "-" when neither field is usable. S144-U-725: whole
 // elapsed seconds (floor), as the game HUD, the coach strings and _amClock
 // count them, never rounded a second ahead (18:27.7 reads 18:27).
-function _amSubClock(p) {
-  const s = p && p.game_time_s;
-  if (typeof s === "number" && Number.isFinite(s)) {
+// S144-U-726: the live feed's clock comes first. The TFT coach file is
+// written only when its advice changes (tft/tft_coach_engine.py) and the
+// server fills only blank coach keys from the live summary, so a served row
+// carried coach game_time_s 1074.7 beside liveclient 1086.8 ("18:06"): the
+// header read 17:54 while the overlay read 18:06. Source order, shared with
+// the header (main.js renderHeader): lc.game_time_s (the /api/state
+// liveclient summary, dashboard/_liveclient.py), then the coach's
+// game_time_s; null when neither is a finite number (the caller then falls
+// back to the coach's "M:SS" string). The raw Live Client envelope the
+// ui_mock fixtures carry (gameData.gameTime) is not read: its coach carries
+// the same clock.
+export function amGameClockSeconds(p, lc) {
+  const ok = (v) => typeof v === "number" && Number.isFinite(v);
+  if (lc && typeof lc === "object" && !Array.isArray(lc) && ok(lc.game_time_s)) {
+    return lc.game_time_s;
+  }
+  return p && ok(p.game_time_s) ? p.game_time_s : null;
+}
+
+function _amSubClock(p, lc) {
+  const s = amGameClockSeconds(p, lc);
+  if (s !== null) {
     const t = Math.max(0, Math.floor(s));
     return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
   }
