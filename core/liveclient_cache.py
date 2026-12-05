@@ -26,6 +26,8 @@ import logging
 import math
 import threading
 import time
+import traceback
+import types
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 from urllib.error import HTTPError
@@ -50,6 +52,13 @@ _MAX_POLL_S = 60.0
 # past _BRIEF_INT_LIMIT and any container are named by type (S144-T-2517).
 _BRIEF_CHARS = 40
 _BRIEF_INT_LIMIT = 10 ** 18
+
+# An exception reaches a log line only through _exc_brief() and a listener only
+# through _callable_name() (S144-T-2521): they echoed by %r with no bound, so a
+# 100 KB message was a 100 KB log line and a raising repr() lost the WARNING.
+# _EXC_CHARS keeps the gist of a real resolver message (120-250 characters).
+_EXC_CHARS = 160
+_NAME_CHARS = 80
 
 # The relay body is read with a bound (S144-T-2520). An unbounded r.read() held
 # whatever answered on :8889 wholly in memory, twice a second - a port squatter
@@ -195,11 +204,12 @@ def _reset_log_streaks_for_tests() -> None:
 
 # A relay field or an exception message can be any size and any script, and a
 # log line is no place to echo it whole (S144-T-2517). _brief() never raises
-# and returns ASCII of at most _BRIEF_CHARS + 5 characters: None, a bool and a
+# and returns ASCII of at most limit + 5 characters: None, a bool and a
 # float print as themselves; an int prints only below _BRIEF_INT_LIMIT; a
 # string is quoted with its non-ASCII and control characters escaped and its
-# content cut to _BRIEF_CHARS; anything else is named by its type.
-def _brief(value: object) -> str:
+# content cut to limit (default _BRIEF_CHARS); anything else is named by its
+# type.
+def _brief(value: object, limit: int = _BRIEF_CHARS) -> str:
     """Return a short ASCII description of an untrusted value for a log line."""
     if value is None or isinstance(value, (bool, float)):
         return repr(value)
@@ -208,12 +218,47 @@ def _brief(value: object) -> str:
             return repr(value)
         return "<int out of range>"
     if isinstance(value, str):
-        head = value[:_BRIEF_CHARS].encode("ascii", "backslashreplace")
+        head = value[:limit].encode("ascii", "backslashreplace")
         inner = repr(head.decode("ascii"))[1:-1]  # control chars escaped too
-        text = "'" + inner[:_BRIEF_CHARS] + "'"
-        cut = len(value) > _BRIEF_CHARS or len(inner) > _BRIEF_CHARS
+        text = "'" + inner[:limit] + "'"
+        cut = len(value) > limit or len(inner) > limit
         return text + "..." if cut else text
     return f"<{type(value).__name__}>"
+
+
+# A name fit for a log line: printable ASCII, 1.._NAME_CHARS long, else None.
+def _plain_name(name: object) -> str | None:
+    if (isinstance(name, str) and 0 < len(name) <= _NAME_CHARS
+            and name.isascii() and name.isprintable()):
+        return name
+    return None
+
+
+# Describe an exception as repr() shows a one-argument one, TypeName('msg'),
+# with the message through _brief(limit=_EXC_CHARS) (S144-T-2521). Never
+# raises: the message is read through traceback's own guard (the one
+# logging.exception relies on), which gives "<exception str() failed>" for a
+# __str__ that raises (S144-T-2522) instead of a new blind except here. A type
+# name that is not plain ASCII reads as <exception>.
+def _exc_brief(exc: BaseException) -> str:
+    name = _plain_name(type(exc).__name__) or "<exception>"
+    text = str(traceback.TracebackException.from_exception(
+        exc, limit=0, lookup_lines=False, compact=True))
+    return f"{name}({_brief(text, _EXC_CHARS)})" if text else f"{name}()"
+
+
+# Name a listener by its __qualname__, never by repr(), which for a bound
+# method or a callable object runs arbitrary code of any size (S144-T-2521).
+# Only a plain function (a bound method by its function) is asked for a name:
+# a callable object's attribute lookup can run its own __getattr__. Anything
+# else, or a name that is not plain ASCII, reads as <TypeName>.
+def _callable_name(fn: object) -> str:
+    target = fn.__func__ if isinstance(fn, types.MethodType) else fn
+    if isinstance(target, (types.FunctionType, types.BuiltinFunctionType)):
+        plain = _plain_name(target.__qualname__)
+        if plain is not None:
+            return plain
+    return f"<{_plain_name(type(fn).__name__) or 'callable'}>"
 
 
 def add_listener(fn: Callable[..., object]) -> None:
@@ -258,12 +303,13 @@ def _fire_listeners(snap: Snapshot) -> None:
                 _failing_listeners.add(id(fn))
             if first:
                 _log.warning(
-                    "liveclient_cache listener %r failed: %r "
+                    "liveclient_cache listener %s failed: %s "
                     "(further failures logged at debug until it succeeds)",
-                    fn, exc,
+                    _callable_name(fn), _exc_brief(exc),
                 )
             else:
-                _log.debug("liveclient_cache listener %r: %r", fn, exc)
+                _log.debug("liveclient_cache listener %s: %s",
+                           _callable_name(fn), _exc_brief(exc))
         else:
             if _failing_listeners:
                 with _listeners_lock:
@@ -294,11 +340,12 @@ def _auth_headers() -> dict:
         if not _token_warned:
             _token_warned = True
             _log.warning(
-                "liveclient_cache: vision token unresolved (%r); relay requests "
-                "will 401 until it resolves", exc,
+                "liveclient_cache: vision token unresolved (%s); relay requests "
+                "will 401 until it resolves", _exc_brief(exc),
             )
         else:
-            _log.debug("liveclient_cache: vision token unresolved: %r", exc)
+            _log.debug("liveclient_cache: vision token unresolved: %s",
+                       _exc_brief(exc))
         return {"X-RC-Token": ""}
     _token_warned = False
     return headers
@@ -428,19 +475,21 @@ def _publish(snap: Snapshot, gen: int) -> None:
 
 # WARNING for the first unexpected raise of a streak, DEBUG for the repeats
 # (S144-T-2519): DEBUG-only on every 0.5s tick is how a fetch that always
-# raised froze the cache with nothing in logs/ (S144-T-2516). The message is
-# bounded by _brief(); a successful poll clears _poll_failing.
+# raised froze the cache with nothing in logs/ (S144-T-2516). The exception is
+# described by _exc_brief(), which never raises: an unguarded str(exc) here
+# raised out of the loops' except clause and ended the poller (S144-T-2522).
+# A successful poll clears _poll_failing.
 def _note_poll_failure(exc: Exception) -> None:
     """Log an unexpected raise out of one poll, once per failure streak."""
-    name, text = type(exc).__name__, _brief(str(exc))
+    text = _exc_brief(exc)
     if _poll_failing.is_set():
-        _log.debug("liveclient_cache poll: %s: %s", name, text)
+        _log.debug("liveclient_cache poll: %s", text)
         return
     _poll_failing.set()
     _log.warning(
-        "liveclient_cache poll raised %s: %s; snapshot not republished "
+        "liveclient_cache poll raised %s; snapshot not republished "
         "(repeats logged at debug until a poll succeeds)",
-        name, text,
+        text,
     )
 
 
@@ -511,8 +560,8 @@ def _on_task_done(fut: Any) -> None:
         return
     if exc is not None:
         _log.warning(
-            "liveclient_cache poll task ended with %r; will respawn on next get()",
-            exc,
+            "liveclient_cache poll task ended with %s; will respawn on next get()",
+            _exc_brief(exc),
         )
 
 
@@ -562,7 +611,8 @@ def _install_optional_taps() -> None:
 
 
 def _warn_tap_failed(name: str, exc: BaseException) -> None:
-    _log.warning("liveclient_cache optional tap %s failed to install: %r", name, exc)
+    _log.warning("liveclient_cache optional tap %s failed to install: %s",
+                 name, _exc_brief(exc))
 
 
 # Refuse a poll interval start() cannot honour (S144-T-2518): TypeError for a

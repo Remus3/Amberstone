@@ -293,7 +293,9 @@ def test_self_heal_symbols_and_log_lines_exist():
     # The fourth empty-liveclient cause: RC's own fetch fails and publishes data=None.
     assert src.count("Snapshot(data=None, ts=0.0, fetched_at=fetched_at") >= 4
     assert '"liveclient_cache started (poll=%.2fs, async)"' in src
-    assert '"liveclient_cache poll task ended with %r; will respawn on next get()"' in src
+    # %s since S144-T-2521: the exception goes through _exc_brief(), which
+    # prints a one-argument exception as repr() does (RuntimeError('x')).
+    assert '"liveclient_cache poll task ended with %s; will respawn on next get()"' in src
 
 
 def test_tool_source_is_ascii_and_read_only():
