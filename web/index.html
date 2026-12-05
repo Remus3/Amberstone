@@ -2278,7 +2278,7 @@
             <div class="am-empty">Awaiting coach. Folded RIGHT NOW + NEXT will render here mid-game.</div>
           </div>
         </div>
-        <div class="am-pane am-pane-build">
+        <div class="am-pane am-pane-build" role="group" aria-label="Build">
           <!-- B-OVL-4 (2026-09-01): the "BUILD" label stays in the pane head -
                the dashboard renders it, and overlay.css hides that head for the
                w-build widget by design (data-ink doctrine: the overlay strips
@@ -2292,7 +2292,10 @@
                active_match.js wipes with innerHTML = "" on every build-signature
                change. Styling: .am-pane-chips in panels/active_match.css plus
                the overlay override in overlay.css. -->
-          <div class="am-pane-head">BUILD</div>
+          <!-- S144-U-750: the pane is a group named "Build", the head's own
+               word, so the painted head is not read a second time (the
+               overlay strips it; its name still says what the widget is). -->
+          <div class="am-pane-head" aria-hidden="true">BUILD</div>
           <div class="am-pane-chips"><span class="draft-elo-chip" id="am-draft-elo" data-de-state="init"></span></div>
           <div class="spike-curve-container" id="am-spike-curve" data-spk-state="init"></div>
           <!-- 2026-05-30 competitor lift #4: live power-spike markers

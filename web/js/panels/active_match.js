@@ -1127,6 +1127,13 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
       const variant = _BM_ROW_VARIANT[rowDef.label] || "";
       const isLive = variant === "bm-live";
       const rowEl = _bmRow(variant, rowDef.label);
+      // S144-U-750: each build row is one group named by its label's DOM
+      // words ("Daemon Slayer", never the CSS upper case), so a screen reader
+      // hears which row an item button is in; the painted label is that name
+      // and is not read a second time.
+      rowEl.setAttribute("role", "group");
+      rowEl.setAttribute("aria-label", rowDef.label);
+      rowEl.firstChild.setAttribute("aria-hidden", "true");
       if (rowDef.items.length) {
         const strip = _bmStrip();
         // Mark every build strip an interactive zone so the in-game overlay
@@ -3927,6 +3934,17 @@ function _dsIcon(r, ownedSet, planState, opts) {
     }
     return tile;
   };
+  // S144-U-750: a wired icon (the LIVE row's build-order menu button) is
+  // named by installItemRadial with every channel the cell paints - item,
+  // +delta, owned / next buy, band, later, component count - so its painted
+  // parts are hidden from the accessibility tree; read inside the button they
+  // said each fact twice. A static (Meta / Ultimate) icon has no such name
+  // and keeps its parts readable.
+  const wired = !!opts.onOverride;
+  const quiet = (el) => {
+    if (wired) el.setAttribute("aria-hidden", "true");
+    return el;
+  };
   if (id) {
     const ver = (ITEMS && ITEMS.version) || "latest";
     const img = document.createElement("img");
@@ -3949,7 +3967,7 @@ function _dsIcon(r, ownedSet, planState, opts) {
         // S144-U-604: the cell lays its tile's monogram out round the
         // band and the count (.bm-fb-cell, build_module.css).
         wrap.classList.add("bm-fb-cell");
-        img.replaceWith(planTile(_dsIconFallback(name, id, delta, unit)));
+        img.replaceWith(quiet(planTile(_dsIconFallback(name, id, delta, unit))));
       }
     };
     wrap.appendChild(img);
@@ -4026,6 +4044,7 @@ function _dsIcon(r, ownedSet, planState, opts) {
   // adaptive plan, not the static META reference row.
   // S144-U-361: the wired icon is a keyboard menu button; its name carries
   // what the eye reads off the cell (name, +delta, owned / next buy).
+  if (wired) Array.from(wrap.children).forEach(quiet);
   if (opts.onOverride) {
     const bits = [name];
     if (!opts.noDelta) bits.push(`+${(delta || 0).toFixed(0)} ${unit}`);
