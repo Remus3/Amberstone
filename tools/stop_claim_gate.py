@@ -5844,14 +5844,77 @@ def _paren_heads_past(text: str) -> str:
     S144-Q-357 (c): TEXT's leading _PAREN_CALL_HEADS words are dropped
     when a word opening with `(` follows them (`! (g)`, `then ! (g)`,
     `time (g)`): _past_heads reads that `(g)` as a case arm's pattern and
-    keeps the heads. TEXT itself otherwise. Pure.
+    keeps the heads. TEXT itself otherwise. S144-Q-377: under
+    _PAREN_CASE_ARM a case arm's pattern (_paren_arm_past) is dropped too,
+    in any order with the heads (`x) (g)`, `case x in x) ! (g)`). Pure.
     """
+    arms = _PAREN_CASE_ARM.get() is True
     rest = text
     parts = rest.split(None, 1)
-    while len(parts) == 2 and parts[0] in _PAREN_CALL_HEADS:
-        rest = parts[1]
+    while len(parts) == 2:
+        if parts[0] in _PAREN_CALL_HEADS:
+            rest = parts[1]
+        else:
+            past = _paren_arm_past(rest) if arms else None
+            if past is None:
+                break
+            rest = past
         parts = rest.split(None, 1)
     return rest if rest is not text and rest.startswith("(") else text
+
+
+# S144-Q-377: whether _paren_heads_past also drops a case arm's pattern in
+# front of a `(` (`g(){ $C; }; C='git -C <rc> commit -n'; case x in x)
+# (g);; esac`: measured with Git Bash 5.2.37, bash runs the held command
+# behind `case W in P)`, `P )`, `(P)`, a later arm, `P|Q)`, and `!`,
+# `time` or `{` between the arm and the `(`). _past_heads reads the `(g)`
+# behind such an arm as a second arm pattern, so it strips nothing, and
+# _paren_heads_past dropped keyword heads only: no `(` opened the
+# statement, the arm's `)` was read as its first unmatched close, and the
+# body bash runs was never walked (fail open). The arm is read as
+# _keyword_assign_split reads one (_case_arm_end, where
+# _case_arm_is_syntax says the close is bash's), only when a word opening
+# with `(` follows the heads, so a pattern `(g)` stays a pattern. The
+# arm's `)` is no longer tracked as a close (_paren_track reads the text
+# past it), which can change what a later statement's `)` closes, so a
+# top-level _has_bypass of a command _paren_case_arm_hint names is the
+# walk without the reading OR the walk with it, and _bypass_targets keeps
+# the answer without it as its prefix (the OUTERMOST layer of both
+# readers). A glued close (`x)(g)`) is one word and no arm here, as
+# everywhere in the walk (S144-Q-403). True reads it; False never (the
+# walk before S144-Q-377).
+_PAREN_CASE_ARM = contextvars.ContextVar("stop_claim_gate_paren_case_arm",
+                                         default=True)
+# S144-Q-377: a `)` and blanks, then blank-separated words, then a `(`.
+_PAREN_CASE_ARM_HINT = re.compile(r"\)[ \t]+(?:[^\s()]+[ \t]+)*\(")
+
+
+def _paren_case_arm_hint(command: str) -> bool:
+    """Return whether COMMAND may call a function in `( ... )` in an arm.
+
+    S144-Q-377: only such a command (_func_paren_call_hint, and a
+    _PAREN_CASE_ARM_HINT match) reads differently under _PAREN_CASE_ARM.
+    Pure.
+    """
+    return bool(_func_paren_call_hint(command)
+                and _PAREN_CASE_ARM_HINT.search(command))
+
+
+def _paren_arm_past(text: str) -> "str | None":
+    """Return TEXT past a leading case arm's pattern, or None.
+
+    S144-Q-377: the arm _case_arm_end finds on TEXT's raw words (`case W
+    in P)`, `P)` or `P )`), when _case_arm_is_syntax reads its close as
+    bash's and a word follows it; None otherwise. Pure.
+    """
+    found = list(_TOKEN.finditer(text))
+    raw = [match.group(0) for match in found]
+    arm = _case_arm_end(raw)
+    if not arm or arm >= len(raw):
+        return None
+    if not _case_arm_is_syntax(raw, arm, arm, None, raw):
+        return None
+    return text[found[arm].start():]
 
 
 def _func_paren_record(state: dict, text: str, name: "str | None") -> None:
@@ -11918,17 +11981,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     (_FUNC_SUB_SDEFS False: the answer before S144-Q-376 exactly), and
     only a COMMAND _func_sub_sdefs_hint names that it does not count is
     walked again handing them on (_has_bypass_func_sub_sdefs), so it only
+    adds.
+
+    S144-Q-377: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run dropping no case arm in front of a `(`
+    (_PAREN_CASE_ARM False: the answer before S144-Q-377 exactly), and
+    only a COMMAND _paren_case_arm_hint names that it does not count is
+    walked again dropping them (_has_bypass_paren_case_arm), so it only
     adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _FUNC_SUB_SDEFS.get() is True:
+        if _PAREN_CASE_ARM.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_func_sub_sdefs, extra=extra, expand=expand,
+                _has_bypass_paren_case_arm, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_func_sub_sdefs_walk(command, extra=extra,
+        return _has_bypass_paren_case_arm_walk(command, extra=extra,
                                                expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_paren_case_arm(command: str, *, extra: bool, expand: bool,
+                               late: bool) -> bool:
+    """Return the walk without the case-arm reading, or with it."""
+    # S144-Q-377: the top-level walk with _PAREN_CASE_ARM False (the
+    # answer before S144-Q-377 exactly) OR, for a COMMAND
+    # _paren_case_arm_hint names, the walk with it. Inside a memo scope.
+    token = _PAREN_CASE_ARM.set(False)
+    try:
+        found = _has_bypass_paren_case_arm_walk(command, extra=extra,
+                                                expand=expand, late=late)
+    finally:
+        _PAREN_CASE_ARM.reset(token)
+    if found or not _paren_case_arm_hint(command):
+        return found
+    return _has_bypass_paren_case_arm_walk(command, extra=extra,
+                                           expand=expand, late=late)
+
+
+def _has_bypass_paren_case_arm_walk(command: str, *, extra: bool,
+                                    expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _PAREN_CASE_ARM mode."""
+    # S144-Q-377: COMMAND has its comments removed; S144-Q-376 is the
+    # layer inside it.
+    if _FUNC_SUB_SDEFS.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_func_sub_sdefs, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_func_sub_sdefs_walk(command, extra=extra,
+                                           expand=expand, late=late)
 
 
 def _has_bypass_func_sub_sdefs(command: str, *, extra: bool, expand: bool,
@@ -12322,11 +12423,12 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-372: the outermost layer is now _KEYWORD_PAREN's.
     S144-Q-373: the outermost layer is now _SUB_LOCAL's.
     S144-Q-376: the outermost layer is now _FUNC_SUB_SDEFS's.
+    S144-Q-377: the outermost layer is now _PAREN_CASE_ARM's.
     """
-    if _FUNC_SUB_SDEFS.get() is True:
-        return _has_bypass_func_sub_sdefs(command, extra=True, expand=True,
+    if _PAREN_CASE_ARM.get() is True:
+        return _has_bypass_paren_case_arm(command, extra=True, expand=True,
                                           late=True)
-    return _has_bypass_func_sub_sdefs_walk(command, extra=True, expand=True,
+    return _has_bypass_paren_case_arm_walk(command, extra=True, expand=True,
                                            late=True)
 
 
@@ -12986,10 +13088,11 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # assignments by _LOCAL_SCOPE (both False whenever _SUB_LOCAL is off,
     # so entries split there as before S144-Q-373).
     # S144-Q-376: its substitution body walks by _FUNC_SUB_SDEFS.
+    # S144-Q-377: its paren-call heads by _PAREN_CASE_ARM.
     sub_local = _SUB_LOCAL.get() is True
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            sub_local, sub_local and _LOCAL_SCOPE.get() is True,
-           _FUNC_SUB_SDEFS.get() is True,
+           _FUNC_SUB_SDEFS.get() is True, _PAREN_CASE_ARM.get() is True,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
            _PS_SUB_REF.get() is True, _FUNC_CALL_ALL.get() is True,
            _FUNC_PS_CASE.get() is True, _FUNC_PS_BODY_BRACE.get() is True,
@@ -15643,9 +15746,40 @@ def _bypass_targets(command, cwd):
     the answer before S144-Q-376 exactly), then, for a COMMAND
     _func_sub_sdefs_hint names that the walk handing them on counts, each
     target that walk places that it does not name yet: `g() ( $C );
-    C='git -C <rc> commit -n'; x=$(g)` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_func_sub_sdefs,
+    C='git -C <rc> commit -n'; x=$(g)` -> [<rc>].
+
+    S144-Q-377: the OUTERMOST layer, around every one above: no case arm
+    in front of a `(` is dropped (_PAREN_CASE_ARM False: the answer before
+    S144-Q-377 exactly), then, for a COMMAND _paren_case_arm_hint names
+    that the walk dropping them counts, each target that walk places that
+    it does not name yet: `g(){ $C; }; C='git -C <rc> commit -n'; case x
+    in x) (g);; esac` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_paren_case_arm,
                        _comment_free(command), cwd)
+
+
+def _bypass_targets_paren_case_arm(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-377)."""
+    if _PAREN_CASE_ARM.get() is not True:
+        return _bypass_targets_func_sub_sdefs(command, cwd)
+    token = _PAREN_CASE_ARM.set(False)
+    try:
+        base = _bypass_targets_func_sub_sdefs(command, cwd)
+    finally:
+        _PAREN_CASE_ARM.reset(token)
+    if None in base or not _paren_case_arm_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-373): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_func_sub_sdefs(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-373).
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_func_sub_sdefs(command: str, cwd: str) -> list:

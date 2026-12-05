@@ -26,9 +26,10 @@ array assignment), `(echo g)`, a case pattern `(g)` and a quoted
 assignment does not reach the caller). `if (g); then` and `time (g)`
 RAN: _has_bypass counted them before this row, but _bypass_targets placed
 them nowhere ([]), so _bypass_hits_rc missed them; this row places them
-at RC (PLACED_BY_THIS_ROW). `case x in x) (g);;` RAN and is still missed
-(STILL_MISSED, filed: _past_heads keeps the case arm's head, so no `(`
-opens the statement).
+at RC (PLACED_BY_THIS_ROW). `case x in x) (g);;` RAN and was still
+missed here (_past_heads keeps the case arm's head, so no `(` opens the
+statement); S144-Q-377's _PAREN_CASE_ARM reading counts it
+(CLOSED_BY_Q377).
 
 DECISIONS (recorded in the commit):
 - A new mode, _FUNC_PAREN_CALL (True reads it; False never: the walk
@@ -174,10 +175,10 @@ OVER_COUNTS = [
 ]
 
 
-# A case arm's head is not read in front of the `(` (_past_heads keeps
-# `case x in x)`), so the call is not found (bash RAN it; filed as its own
-# row).
-STILL_MISSED = [
+# A case arm's head was not read in front of the `(` (_past_heads keeps
+# `case x in x)`), so the call was not found (bash RAN it); S144-Q-377's
+# _PAREN_CASE_ARM reading drops the arm and counts it.
+CLOSED_BY_Q377 = [
     "g(){ $C; }; " + _SET + "case x in x) (g);; esac",
 ]
 
@@ -282,10 +283,15 @@ def test_recorded_over_counts(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_filed_misses_stay_open(shape):
-    """Pinned so the filed row notices when it is closed."""
-    assert gate._has_bypass(shape) is False
+@pytest.mark.parametrize("shape", CLOSED_BY_Q377)
+def test_the_case_arm_call_counts_only_under_its_own_mode(shape):
+    """S144-Q-377 closed the filed miss; with its mode off it is open."""
+    assert gate._has_bypass(shape) is True
+    token = gate._PAREN_CASE_ARM.set(False)
+    try:
+        assert gate._has_bypass(shape) is False
+    finally:
+        gate._PAREN_CASE_ARM.reset(token)
 
 
 @pytest.mark.parametrize(("text", "rest"), [
