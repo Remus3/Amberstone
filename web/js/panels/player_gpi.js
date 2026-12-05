@@ -419,19 +419,31 @@ function _matchLegend(thisMatch) {
 // played champ (name + game count), the active champion pre-selected. Populated
 // from the payload's mode-wide champions[] pool so every option persists after
 // a drilldown. activeChampion "" == the all-games view.
+// S144-U-715: two or more options with no name ("Unknown") each take an
+// ordinal in pool order ("Unknown 1 (9)", "Unknown 2 (9)"), so no two read
+// the same; a lone one keeps "Unknown (n)". In the closed 150px picker the
+// "Unknown <k>" part reads whole (up to k = 40); its count may end in an
+// ellipsis there, as a long name's does ("Aurelion Sol (12)"), and the open
+// list shows it whole.
 function _champSelect(champions, activeChampion) {
   const list = Array.isArray(champions) ? champions : [];
   const active = (activeChampion == null ? "" : String(activeChampion));
+  const rows = list.map((c) => {
+    const cid = String(c && c.champion_id);
+    return { cid, n: (c && c.n_games) | 0, name: _champName(cid, true) };
+  });
+  const unnamed = rows.filter((r) => r.name === _GPI_UNKNOWN_SHORT).length;
+  let k = 0;
   let out = '<select class="gpi-champ-select" data-gpi-champ'
           + ' aria-label="filter profile by champion">';
   out += '<option value=""' + (active === "" ? " selected" : "")
        + ">All champions</option>";
-  for (const c of list) {
-    const cid = String(c && c.champion_id);
-    const n = (c && c.n_games) | 0;
-    out += '<option value="' + _esc(cid) + '"'
-         + (cid === active ? " selected" : "") + ">"
-         + _esc(_champName(cid, true)) + " (" + n + ")</option>";
+  for (const r of rows) {
+    const name = unnamed > 1 && r.name === _GPI_UNKNOWN_SHORT
+      ? _GPI_UNKNOWN_SHORT + " " + (++k) : r.name;
+    out += '<option value="' + _esc(r.cid) + '"'
+         + (r.cid === active ? " selected" : "") + ">"
+         + _esc(name) + " (" + r.n + ")</option>";
   }
   out += "</select>";
   return out;

@@ -43,8 +43,10 @@ _POOL = [{"champion_id": 64, "n_games": 12},
 # measured 176-185px against 132px of text room and clipped.
 _NAMED = ["All champions", "Lee Sin (12)", "Wukong (9)", "Annie (4)",
           "Unknown (2)"]
-_UNNAMED = ["All champions", "Unknown (12)", "Unknown (9)", "Unknown (4)",
-            "Unknown (2)"]
+# S144-U-715: more than one no-name option each take an ordinal in pool
+# order, so no two read the same.
+_UNNAMED = ["All champions", "Unknown 1 (12)", "Unknown 2 (9)",
+            "Unknown 3 (4)", "Unknown 4 (2)"]
 
 _OPTIONS = """() => Array.from(document.querySelectorAll(
   '#home-gpi-radar [data-gpi-champ] option')).map(o => o.textContent.trim())"""
@@ -126,12 +128,13 @@ def _index_bytes():
 def _wait_index(page):
     # The shipped index lands asynchronously at page load: wait until the
     # first pool entry (id 64) reads as neither the pre-fix token nor the
-    # no-name label, then let the assertion name what it reads.
+    # no-name label (plain or, S144-U-715, numbered), then let the
+    # assertion name what it reads.
     page.wait_for_function(
         "() => { const o = document.querySelectorAll("
         "'#home-gpi-radar [data-gpi-champ] option')[1];"
         " if (!o) return false; const t = o.textContent.trim();"
-        " return t !== 'cid:64 (12)' && t !== 'Unknown (12)'; }",
+        " return t !== 'cid:64 (12)' && t.indexOf('Unknown') !== 0; }",
         timeout=10_000)
 
 
