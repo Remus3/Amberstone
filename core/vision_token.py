@@ -4,6 +4,9 @@ Resolution order (first hit wins):
   1. Env var ``RC_VISION_TOKEN``.
   2. File ``config/vision_token.txt`` (first line, stripped).
 
+Either source must give 1..512 printable-ASCII characters; the file must be
+UTF-8 / ASCII text without a BOM and at most 64 KiB (s144 cycle 632).
+
 There is NO hardcoded fallback (the legacy default was retired by the
 2026-04-28 audit, proposal 1.7): a missing token raises RuntimeError at
 import time so a misconfigured deploy fails loud instead of silently
@@ -55,6 +58,7 @@ confirm a rotation without exposing the secret in the terminal.
 """
 from __future__ import annotations
 
+import codecs
 import logging
 import os
 from typing import Literal
@@ -72,6 +76,13 @@ logger = logging.getLogger("core.vision_token")
 # the per-user folder the service host provisions it into when packaged.
 _CONFIG_PATH = state_path("config", "vision_token.txt")
 
+# S144-T-2588 bounds: a token is 1.._MAX_TOKEN_CHARS printable-ASCII
+# characters from either source; a config file over _MAX_CONFIG_BYTES is
+# refused unread. S144-T-2590: a UTF-16 file opens with one of these BOMs.
+_MAX_TOKEN_CHARS = 512
+_MAX_CONFIG_BYTES = 64 * 1024
+_UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
+
 TokenSource = Literal["env", "config"]
 
 
@@ -82,14 +93,36 @@ def _checked(tok: str, src: TokenSource) -> tuple[str, TokenSource]:
     with an exception whose text carries the raw value - which every caller
     that logs its exception then writes to ``logs/``. Rejecting at resolve
     time fails loud once, at startup, and the message names only the source
-    and the offending character class, never the token.
+    and the offending character class (or the length), never the token.
     """
+    # s144 true-audit cycle 632 (S144-T-2588): a token is also bounded at
+    # _MAX_TOKEN_CHARS, the bound tools/liveclient_relay.py already refuses
+    # past; an unbounded one was accepted here and refused there, so RC and
+    # the relay disagreed on whether a token was configured at all.
     if not all(0x21 <= ord(c) <= 0x7E for c in tok):
-        raise RuntimeError(
-            f"vision_token: the {src} token contains whitespace, control or "
-            "non-ASCII characters and cannot be sent as a header value. "
-            "Re-write it as a single printable-ASCII line.")
-    return tok, src
+        problem = "contains whitespace, control or non-ASCII characters"
+    elif len(tok) > _MAX_TOKEN_CHARS:
+        problem = (f"is {len(tok)} characters long, over the "
+                   f"{_MAX_TOKEN_CHARS}-character limit,")
+    else:
+        return tok, src
+    raise RuntimeError(
+        f"vision_token: the {src} token {problem} and cannot be sent as a "
+        "header value. Re-write it as a single printable-ASCII line.")
+
+
+def _config_size() -> int | None:
+    # The config file's size, or None when it is not there; any other stat
+    # error propagates. s144 true-audit cycle 632 (S144-T-2587): the probe was
+    # ``Path.exists()``, i.e. ``os.path.exists``, which reads EVERY stat error
+    # as "absent", so a file the process could not stat raised "no token
+    # configured ... write a token to <path>" and advised overwriting a token
+    # that may be live. Only a missing file or a missing / non-directory
+    # parent is "absent" now.
+    try:
+        return _CONFIG_PATH.stat().st_size
+    except (FileNotFoundError, NotADirectoryError):
+        return None
 
 
 def _resolve() -> tuple[str, TokenSource]:
@@ -102,17 +135,30 @@ def _resolve() -> tuple[str, TokenSource]:
     # and never the decode error, whose text quotes a byte of the token.
     problem = ""
     try:
-        if _CONFIG_PATH.exists():
-            lines = _CONFIG_PATH.read_text(encoding="utf-8").splitlines()
+        size = _config_size()
+        # S144-T-2588: a token file holds one short line; an oversize one is
+        # refused before it is read, by its size only.
+        lines = (None if size is None or size > _MAX_CONFIG_BYTES
+                 else _CONFIG_PATH.read_text(encoding="utf-8").splitlines())
+    # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
+    except UnicodeDecodeError as exc:
+        # S144-T-2590: name UTF-16 (PowerShell 5.1 ``>`` / Out-File) so the
+        # file is not re-written with the same command. Only the BOM is
+        # inspected; no byte of the file reaches the message.
+        utf16 = exc.object[:2] in _UTF16_BOMS
+        problem = ("is not UTF-8 text" + (
+            " (it is UTF-16, which PowerShell 5.1 '>' and Out-File write)"
+            if utf16 else "") + "; re-write it as one printable-ASCII line")
+    except OSError as exc:
+        problem = f"could not be read ({type(exc).__name__})"
+    else:
+        if size is not None and lines is None:
+            problem = f"is too large ({size} bytes, over {_MAX_CONFIG_BYTES} bytes)"
+        elif lines is not None:
             first_line = lines[0].strip() if lines else ""
             if first_line:
                 return _checked(first_line, "config")
             problem = "is empty" if not lines else "is unusable: its first line is empty"
-    # RM-291A: UnicodeDecodeError is a ValueError, not an OSError.
-    except UnicodeDecodeError:
-        problem = "is not UTF-8 text (re-write it as one printable-ASCII line)"
-    except OSError as exc:
-        problem = f"could not be read ({type(exc).__name__})"
     if problem:
         raise RuntimeError(
             f"vision_token: the config file {_CONFIG_PATH} {problem}. Set "
@@ -163,7 +209,12 @@ _DEBUG_REVEAL_MIN_LEN = 32
 # Log resolution source once at import time so operators see it in the
 # supervisor log without having to probe. A missing token raises here -
 # allow that to propagate so a misconfigured deploy fails loud.
-logger.info("vision_token: resolved from %s", get_vision_token_source())
+# s144 true-audit cycle 632 (S144-T-2589): ONE resolution feeds both the log
+# line and VISION_TOKEN. Two reads let a rewrite between them log one source
+# and bind another's token, or raise after logging success.
+_IMPORT_TOKEN, _IMPORT_SOURCE = _resolve()
+logger.info("vision_token: resolved from %s", _IMPORT_SOURCE)
 
 # Module-level constant for sites that can't call a function at import time.
-VISION_TOKEN = get_vision_token()
+VISION_TOKEN = _IMPORT_TOKEN
+del _IMPORT_TOKEN
