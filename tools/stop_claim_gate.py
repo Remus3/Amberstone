@@ -3435,12 +3435,96 @@ def _keyword_assign_split(statement):
     return statement[found[i].start():], conditional
 
 
-def _keyword_assigned(statement, variables):
+# S144-Q-372: whether _keyword_assigned also reads a statement past a
+# plain `(` subshell opener behind bash keyword heads (`if true; then (
+# C='git -C <rc> commit -n'; $C ); fi`): S144-Q-317 leaves `(` out of
+# _KEYWORD_ASSIGN_HEADS (bash keeps nothing a subshell assigns for the
+# statements AFTER it), so `then ( C=...` was read as `( C=...`, which is
+# no assignment, and the held command the subshell's own later statement
+# runs was missed. Measured with Git Bash 5.2.37: bash runs it behind
+# `then`, `do`, `else`, `elif`, `if`, `while`, `until`, `!`, `{`, `time`,
+# a case arm and a second `(`, in any order, `local` inside a function
+# body; it runs nothing once the `(` closes in the statement that assigns
+# (`if true; then ( C=<git> ); fi; $C`). The heads _keyword_assign_split
+# strips and plain `(` openers are stripped in any order, at least one
+# `(` (a function head is S144-Q-354's reader, _func_paren_rest), and the
+# statement is read only when its RAW text leaves that `(` open, as
+# S144-Q-354 does. The value stays held after the subshell closes
+# (over-counts, fail closed: S144-Q-355). A call replays nothing behind
+# it (_func_replay passes no raw text). True reads it; False never (the
+# walk before S144-Q-372). It is the OUTERMOST layer of both readers, so
+# it needs no recording run. Such a value can REPLACE a counted one (`if
+# true; then C=<git>; fi; { ( C=true\n); }; $C`, which bash runs), so a
+# top-level _has_bypass of a command _keyword_paren_hint names is the walk
+# without the reading OR the walk with it, and _bypass_targets keeps the
+# answer without it as its prefix.
+_KEYWORD_PAREN = contextvars.ContextVar("stop_claim_gate_keyword_paren",
+                                        default=True)
+# S144-Q-372: a keyword head word, a `!` or `{`, a case arm's `)` (after
+# a word character, so a `NAME() (` subshell body head, S144-Q-340's, is
+# none), or a `(` and a blank, then a plain `(` (not an arithmetic `((`)
+# not opening with a `$` word (_keyword_paren_split reads none, and a
+# PowerShell `if ($x ...` condition is no subshell).
+_KEYWORD_PAREN_HINT = re.compile(
+    r"(?:(?<![\w-])(?:then|do|else|elif|if|while|until|time)[ \t]+"
+    r"|[!{][ \t]*|(?<=[^\s(])\)[ \t]*|\([ \t]+)\((?!\()(?![ \t]*\$)")
+
+
+def _keyword_paren_hint(command: str) -> bool:
+    """Return whether COMMAND may hold a `(` behind a keyword head.
+
+    S144-Q-372: only such a command, holding an `=`, reads differently
+    under _KEYWORD_PAREN. Pure.
+    """
+    return "=" in command and _KEYWORD_PAREN_HINT.search(command) is not None
+
+
+def _keyword_paren_split(statement: str,
+                         raw: "str | None") -> "tuple[str | None, bool]":
+    """Return STATEMENT past keyword heads and a plain `(` (S144-Q-372).
+
+    STATEMENT is a _bare statement and RAW its text before _bare (None
+    from a call replay). The heads _keyword_assign_split strips and plain
+    `(` openers (_SUB_OPEN: not `((`, not `( )`), in any order, with at
+    least one `(` stripped, and whether a stripped head opens a body bash
+    may not run (as _keyword_assign_split says): (rest, conditional). (None,
+    False) with _KEYWORD_PAREN not True, no RAW, no `(` stripped, nothing
+    past it, a body opening with a `$` word (as _func_paren_rest), or a
+    `(` that closes in this statement (_paren_balance of the text past
+    the strip plus what _bare dropped from RAW's end leaves a `)`
+    unmatched), whose values no later statement sees. Pure.
+    """
+    if _KEYWORD_PAREN.get() is not True or raw is None:
+        return None, False
+    text, parens, conditional = statement, 0, False
+    while True:
+        paren = _SUB_OPEN.match(text)
+        if paren is not None:
+            text, parens = text[paren.end():], parens + 1
+            continue
+        rest, maybe = _keyword_assign_split(text)
+        if rest is None or rest == text:
+            break
+        text, conditional = rest, conditional or maybe
+    if not parens or not text or text.startswith("$"):
+        return None, False
+    start = raw.find(statement)
+    tail = raw[start + len(statement):] if start >= 0 else ""
+    if _paren_balance(text + tail)[1]:
+        return None, False
+    return text, conditional
+
+
+def _keyword_assigned(statement, variables, raw: "str | None" = None):
     """S144-Q-317: record the assignments of STATEMENT past its leading
     bash heads (_keyword_assign_rest) as _assigned reads them, as
     _KEYWORD_ASSIGN says; True when it recorded one. Called only for a
-    statement _assigned did not record."""
-    rest, conditional = _keyword_assign_split(statement)
+    statement _assigned did not record. S144-Q-372: RAW is the
+    statement's text before _bare (None from a call replay), so a plain
+    `(` behind the heads is read first (_keyword_paren_split)."""
+    rest, conditional = _keyword_paren_split(statement, raw)
+    if rest is None:
+        rest, conditional = _keyword_assign_split(statement)
     mode = _KEYWORD_ASSIGN.get()
     if rest is None or mode is False:
         return False
@@ -11682,17 +11766,55 @@ def _has_bypass(command, depth=0, extra=True, expand=True, late=True,
     the walk is first run holding no PowerShell array (_PS_ARRAY_VALUE
     False: the answer before S144-Q-371 exactly), and only a COMMAND
     _ps_array_hint names that it does not count is walked again holding
-    them (_has_bypass_ps_array), so it only adds."""
+    them (_has_bypass_ps_array), so it only adds.
+
+    S144-Q-372: around that, the OUTERMOST layer: at DEPTH 0 with no SEED
+    the walk is first run reading nothing past a plain `(` behind a
+    keyword head (_KEYWORD_PAREN False: the answer before S144-Q-372
+    exactly), and only a COMMAND _keyword_paren_hint names that it does
+    not count is walked again reading it (_has_bypass_keyword_paren), so
+    it only adds."""
     if depth == 0 and not seed:
         command = _comment_free(command)
-        if _PS_ARRAY_VALUE.get() is True:
+        if _KEYWORD_PAREN.get() is True:
             return _memo_scope(functools.partial(
-                _has_bypass_ps_array, extra=extra, expand=expand,
+                _has_bypass_keyword_paren, extra=extra, expand=expand,
                 late=late), command)
-        return _has_bypass_ps_array_walk(command, extra=extra,
-                                         expand=expand, late=late)
+        return _has_bypass_keyword_paren_walk(command, extra=extra,
+                                              expand=expand, late=late)
     return _memo_scope(_memo_has_bypass, command, depth, extra, expand, late,
                        seed)
+
+
+def _has_bypass_keyword_paren(command: str, *, extra: bool, expand: bool,
+                              late: bool) -> bool:
+    """Return the walk without the keyword `(` reading, or with it."""
+    # S144-Q-372: the top-level walk with _KEYWORD_PAREN False (the answer
+    # before S144-Q-372 exactly) OR, for a COMMAND _keyword_paren_hint
+    # names, the walk with it. Inside a memo scope.
+    token = _KEYWORD_PAREN.set(False)
+    try:
+        found = _has_bypass_keyword_paren_walk(command, extra=extra,
+                                               expand=expand, late=late)
+    finally:
+        _KEYWORD_PAREN.reset(token)
+    if found or not _keyword_paren_hint(command):
+        return found
+    return _has_bypass_keyword_paren_walk(command, extra=extra,
+                                          expand=expand, late=late)
+
+
+def _has_bypass_keyword_paren_walk(command: str, *, extra: bool,
+                                   expand: bool, late: bool) -> bool:
+    """Return the top-level walk under the _KEYWORD_PAREN mode."""
+    # S144-Q-372: COMMAND has its comments removed; S144-Q-371 is the
+    # layer inside it.
+    if _PS_ARRAY_VALUE.get() is True:
+        return _memo_scope(functools.partial(
+            _has_bypass_ps_array, extra=extra, expand=expand,
+            late=late), command)
+    return _has_bypass_ps_array_walk(command, extra=extra,
+                                     expand=expand, late=late)
 
 
 def _has_bypass_ps_array(command: str, *, extra: bool, expand: bool,
@@ -11990,12 +12112,13 @@ def _has_bypass_outer(command: str) -> bool:
     S144-Q-369: the outermost layer is now _FUNC_PS_CASE's.
     S144-Q-370: the outermost layer is now _FUNC_PS_BODY_BRACE's.
     S144-Q-371: the outermost layer is now _PS_ARRAY_VALUE's.
+    S144-Q-372: the outermost layer is now _KEYWORD_PAREN's.
     """
-    if _PS_ARRAY_VALUE.get() is True:
-        return _has_bypass_ps_array(command, extra=True, expand=True,
-                                    late=True)
-    return _has_bypass_ps_array_walk(command, extra=True, expand=True,
-                                     late=True)
+    if _KEYWORD_PAREN.get() is True:
+        return _has_bypass_keyword_paren(command, extra=True, expand=True,
+                                         late=True)
+    return _has_bypass_keyword_paren_walk(command, extra=True, expand=True,
+                                          late=True)
 
 
 def _has_bypass_func_paren(command: str, *, extra: bool, expand: bool,
@@ -12649,11 +12772,12 @@ def _memo_has_bypass(command, depth, extra, expand, late, seed):
     # S144-Q-369: its call lookups by _FUNC_PS_CASE.
     # S144-Q-370: its function bodies by _FUNC_PS_BODY_BRACE.
     # S144-Q-371: its assignments and words by _PS_ARRAY_VALUE.
+    # S144-Q-372: its keyword-headed assignments by _KEYWORD_PAREN.
     key = (command, depth, extra, expand, late, _CUT_BODIES.get(), seed,
            _EVAL_TEXT.get() is True, _PS_EMPTY_ARG.get() is True,
            _PS_SUB_REF.get() is True, _FUNC_CALL_ALL.get() is True,
            _FUNC_PS_CASE.get() is True, _FUNC_PS_BODY_BRACE.get() is True,
-           _PS_ARRAY_VALUE.get() is True,
+           _PS_ARRAY_VALUE.get() is True, _KEYWORD_PAREN.get() is True,
            git_case, ps_scoped, local_assign, func_call, sub_value,
            _HEREDOC_LINE.get() is True, _DECLARE_CAPCASE.get() is True,
            _FUNC_PS_SCOPED.get() is True, _FUNC_SUBSHELL.get() is True,
@@ -12835,10 +12959,11 @@ def _has_bypass_walk(command, depth, extra, expand, late, seed=()):
             # S144-Q-331: a `local` is read inside a function body.
             # S144-Q-317: an assignment behind a bash keyword head;
             # S144-Q-318: or glued to a bash function head (S144-Q-354: or
-            # behind a plain `(` there, read from the raw STATEMENT).
+            # behind a plain `(` there, read from the raw STATEMENT;
+            # S144-Q-372: and behind a keyword head the same way).
             if (not _in_local_scope(scope, _assigned, bare, variables)
                     and not _in_local_scope(scope, _keyword_assigned, bare,
-                                            variables)):
+                                            variables, statement)):
                 _in_local_scope(scope, _func_assigned, bare, variables,
                                 statement)
     return any(_split_walk(_has_bypass, body, depth + 1, extra, expand,
@@ -14700,10 +14825,11 @@ def _placed_reading(raw, here, variables, depth, legacy=False, extra=True,
         # have continued above. S144-Q-318: or one glued to a bash
         # function head, the same way. S144-Q-331: a `local` is read
         # inside a function body. S144-Q-354: a plain `(` behind a
-        # function head is read from the raw TEXT.
+        # function head is read from the raw TEXT (S144-Q-372: and a plain
+        # `(` behind a keyword head).
         if (extra and not legacy
                 and not _in_local_scope(scope, _keyword_assigned, statement,
-                                        variables)):
+                                        variables, text)):
             _in_local_scope(scope, _func_assigned, statement, variables,
                             text)
     return targets
@@ -15253,9 +15379,40 @@ def _bypass_targets(command, cwd):
     PowerShell array is held (_PS_ARRAY_VALUE False: the answer before
     S144-Q-371 exactly), then, for a COMMAND _ps_array_hint names that the
     walk holding them counts, each target that walk places that it does
-    not name yet: `$F = '-n', 'x'; git -C <rc> commit $F` -> [<rc>]."""
-    return _memo_scope(_bypass_targets_ps_array, _comment_free(command),
-                       cwd)
+    not name yet: `$F = '-n', 'x'; git -C <rc> commit $F` -> [<rc>].
+
+    S144-Q-372: the OUTERMOST layer, around every one above: nothing past
+    a plain `(` behind a keyword head is read (_KEYWORD_PAREN False: the
+    answer before S144-Q-372 exactly), then, for a COMMAND
+    _keyword_paren_hint names that the walk reading it counts, each
+    target that walk places that it does not name yet: `if true; then (
+    C='git -C <rc> commit -n'; $C ); fi` -> [<rc>]."""
+    return _memo_scope(_bypass_targets_keyword_paren,
+                       _comment_free(command), cwd)
+
+
+def _bypass_targets_keyword_paren(command: str, cwd: str) -> list:
+    """Return _bypass_targets inside its memo scope (S144-Q-372)."""
+    if _KEYWORD_PAREN.get() is not True:
+        return _bypass_targets_ps_array(command, cwd)
+    token = _KEYWORD_PAREN.set(False)
+    try:
+        base = _bypass_targets_ps_array(command, cwd)
+    finally:
+        _KEYWORD_PAREN.reset(token)
+    if None in base or not _keyword_paren_hint(command):
+        return base
+    # The walk with the reading must count COMMAND (as for S144-Q-371): a
+    # reading that only drops a count must not read as a counted command
+    # placed nowhere.
+    if not _has_bypass_outer(command):
+        return base
+    answer = list(base)
+    for target in _bypass_targets_ps_array(command, cwd):
+        # Only a target the answer does not name yet (as for S144-Q-371).
+        if target not in answer:
+            answer.append(target)
+    return answer
 
 
 def _bypass_targets_ps_array(command: str, cwd: str) -> list:

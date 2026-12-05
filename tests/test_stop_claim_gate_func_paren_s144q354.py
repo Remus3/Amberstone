@@ -41,7 +41,8 @@ DECISIONS (recorded in the commit):
 - Not read (filed, a different reader): a plain `(` behind a bash KEYWORD
   head (`if true; then ( C=<git>; $C ); fi`, and inside a body `f(){ if
   true; then ( local C=<git>; $C ); fi; }; f`): _keyword_assign_rest
-  leaves `(` out on purpose (S144-Q-317), and bash runs both (S144-Q-372).
+  leaves `(` out on purpose (S144-Q-317), and bash runs both (S144-Q-372,
+  since closed by its _KEYWORD_PAREN reading: CLOSED_BY_Q372).
 
 The fix is a mode (_FUNC_PAREN): True reads it, False never (the walk
 before this row); it is the outermost layer of both readers, so it needs
@@ -122,8 +123,9 @@ OVER_COUNTS = [
     f"f(){{ ( local C={_GIT}; $C ); }}",
     f"f(){{ ( C={_GIT}\n); }}; f; $C",
 ]
-# Filed, not this reader (S144-Q-372): still a miss.
-STILL_MISSED = [
+# Filed, not this reader: closed by S144-Q-372 (_KEYWORD_PAREN), so each
+# counts with that mode on and is still a miss with it off.
+CLOSED_BY_Q372 = [
     f"if true; then ( C={_GIT}; $C ); fi",
     f"f(){{ if true; then ( local C={_GIT}; $C ); fi; }}; f",
     f"f(){{ while true; do ( local C={_GIT}; $C ); break; done; }}; f",
@@ -211,10 +213,16 @@ def test_recorded_over_counts(shape, tmp_path):
     assert gate._bypass_hits_rc(shape, caller, rc_common) is True
 
 
-@pytest.mark.parametrize("shape", STILL_MISSED)
-def test_filed_misses_stay_open(shape):
-    """Pinned so the filed row notices when it is closed."""
-    assert gate._has_bypass(shape) is False
+@pytest.mark.parametrize("shape", CLOSED_BY_Q372)
+def test_filed_misses_closed_by_q372(shape):
+    """S144-Q-372's reading counts them; without it, still a miss."""
+    assert gate._has_bypass(shape) is True
+    token = gate._KEYWORD_PAREN.set(False)
+    try:
+        assert gate._has_bypass(shape) is False
+        assert _old(gate._has_bypass, shape) is False
+    finally:
+        gate._KEYWORD_PAREN.reset(token)
 
 
 def test_only_this_rows_or_keeps_it(tmp_path):
