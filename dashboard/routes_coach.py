@@ -195,7 +195,8 @@ _SHADOW_WARNED = False
 
 def _pick_view(payload) -> dict | None:
     """The pick state coach_pick reads out of a request body, or None when
-    coach_pick refuses the body (not an object, or no usable champion).
+    coach_pick refuses the body (not an object, no usable champion, or names
+    that spell an injection phrase only when joined).
 
     coach_pick's OWN rules, imported rather than restated: names sanitised and
     length-capped (`_name`), list fields only a list or tuple of at most
@@ -207,19 +208,31 @@ def _pick_view(payload) -> dict | None:
     raw body itself, and the name rule is not idempotent (a marker can grow a
     63-character name past the 64-character cap, so a second pass would refuse
     a name the prompt carried)."""
-    from coaches.champ_select_coach import _mode_key, _name, _names
+    from coaches.champ_select_coach import (
+        _mode_key,
+        _name,
+        _names,
+        prompt_names_split_phrase,
+    )
     if not isinstance(payload, dict):
         return None
     my_champion = _name(payload.get("my_champion"))
     if not my_champion:
         return None
-    return {
+    view = {
         "my_champion": my_champion,
         "is_aram": payload.get("is_aram") is True or _mode_key(payload) == "aram",
         "my_team": _names(payload.get("my_team")),
         "their_team": _names(payload.get("their_team")),
         "bench": _names(payload.get("bench")),
     }
+    # s144 true-audit cycle 641: names that spell an injection phrase only
+    # when joined are refused by coach_pick before any call, so they are
+    # refused here too (same helper, same bench-only-in-ARAM order).
+    if prompt_names_split_phrase(view["my_champion"], view["my_team"], view["their_team"],
+                                 view["bench"] if view["is_aram"] else []):
+        return None
+    return view
 
 
 def _exc_text(exc: BaseException, secret: str) -> str:
