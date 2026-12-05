@@ -52,6 +52,18 @@ rank is never fabricated. The self row is out of scope (own rank is the home
 header's, over the LCU, ADR-006 split). A rank lookup that fails, raises or
 answers a solo entry with no real tier drops only that member's rank (no
 ``rank`` key, no Unranked claim), never its card.
+
+Second pass (s144 true-audit cycle 617, S144-T-2542..2546): Unranked is
+claimed only from a WELL-FORMED League-V4 list - every entry a dict naming
+its queue in ASCII - so a junk element never reads as "no solo entry"; a
+tier, division or queueType must be ASCII before it is normalised, because
+``str.upper()`` maps dotless i onto I and long s onto S and ``strip()`` eats
+non-ASCII padding; a refresh that saw a transient Riot ``error`` outcome
+(network, 5xx, unparsable body) retries on the short cadence like a
+rate-limited one, since a member it dropped is not absent; at most
+``_MAX_IN_FLIGHT`` refreshes run at once (a lobby whose members change on
+every poll no longer starts a thread per poll; the next poll retries); and
+each member that gains a rank gets its own copy of it.
 """
 from __future__ import annotations
 
@@ -93,6 +105,14 @@ _SOLO_QUEUE = "RANKED_SOLO_5X5"
 # League-V4 answered for this member and holds no solo entry: the producer's
 # "no tier", which the party row reads as "LVL n : Unranked" (S144-U-471).
 UNRANKED_RANK = {"tier": None, "division": None, "lp": None}
+
+# Riot outcomes after which a member may have been DROPPED rather than found
+# absent (core.riot_api: throttled, or network / 5xx / unparsable body), so
+# the refresh is retried on the short cadence instead of held for the TTL.
+_RETRY_SOON_OUTCOMES = frozenset(("429", "rate_limited", "error"))
+# Refreshes allowed to run at once. Two covers a lobby change while the old
+# lobby's refresh is still in flight; past that a poll waits for one to end.
+_MAX_IN_FLIGHT = 2
 
 _lock = threading.Lock()
 _cache: dict = {"key": None, "data": [], "ranks": {}, "fetched_at": 0.0,
@@ -201,6 +221,14 @@ def _player_label(member: dict, ident: tuple[str, str]) -> str:
     return f"{ident[0]}#{ident[1]}"
 
 
+# An ASCII str stripped and upper-cased, else "" (a non-str, or any non-ASCII
+# character: upper() would map dotless i onto I and long s onto S).
+def _ascii_upper(value: object) -> str:
+    if not isinstance(value, str) or not value.isascii():
+        return ""
+    return value.strip().upper()
+
+
 def _solo_rank(entries) -> dict | None:
     """The RANKED_SOLO_5x5 entry of a League-V4 list as ``{tier, division,
     lp}``, or None (no solo entry, or one whose tier is not a real tier).
@@ -213,16 +241,12 @@ def _solo_rank(entries) -> dict | None:
     for entry in entries:
         if not isinstance(entry, dict):
             continue
-        queue = entry.get("queueType")
-        if not isinstance(queue, str) or queue.strip().upper() != _SOLO_QUEUE:
+        if _ascii_upper(entry.get("queueType")) != _SOLO_QUEUE:
             continue
-        tier = entry.get("tier")
-        tier = tier.strip().upper() if isinstance(tier, str) else ""
+        tier = _ascii_upper(entry.get("tier"))
         if tier not in _RANK_TIERS:
             return None
-        division = entry.get("rank")
-        division = (division.strip().upper()
-                    if isinstance(division, str) else "")
+        division = _ascii_upper(entry.get("rank"))
         return {
             "tier":     tier,
             "division": division if division in _RANK_DIVISIONS else None,
@@ -235,18 +259,26 @@ def _has_solo_entry(entries: list) -> bool:
     """Return True when a League-V4 list carries a RANKED_SOLO_5x5 entry at all."""
     for entry in entries:
         queue = entry.get("queueType") if isinstance(entry, dict) else None
-        if isinstance(queue, str) and queue.strip().upper() == _SOLO_QUEUE:
+        if _ascii_upper(queue) == _SOLO_QUEUE:
             return True
     return False
+
+
+# True for a League-V4 list whose every entry is a dict naming its queue in
+# ASCII: the only answer that may say "no solo entry" (S144-T-2542).
+def _well_formed(entries: object) -> bool:
+    return isinstance(entries, list) and all(
+        isinstance(e, dict) and bool(_ascii_upper(e.get("queueType")))
+        for e in entries)
 
 
 def _store_rank(riot_api, puuid: str, ident: tuple[str, str], region: str,
                 ranks: dict) -> None:
     """Record this member's solo rank in ``ranks`` (keyed by normalised
     identity): the ``{tier, division, lp}`` League-V4 has, or
-    ``UNRANKED_RANK`` when its answer is a list with no solo entry.
-    Fail-soft: a raise, a non-list answer or a junk solo tier drops only
-    the rank, logged by exception type on a raise."""
+    ``UNRANKED_RANK`` when its answer is a well-formed list with no solo
+    entry. Fail-soft: a raise, a non-list or malformed answer or a junk solo
+    tier drops only the rank, logged by exception type on a raise."""
     try:
         entries = riot_api.get_summoner_rank(puuid, region=region)
     except Exception as exc:  # noqa: BLE001 - a rank miss must not drop the card
@@ -254,7 +286,7 @@ def _store_rank(riot_api, puuid: str, ident: tuple[str, str], region: str,
                     type(exc).__name__)
         return
     rank = _solo_rank(entries)
-    if rank is None and isinstance(entries, list) and not _has_solo_entry(entries):
+    if rank is None and _well_formed(entries) and not _has_solo_entry(entries):
         rank = dict(UNRANKED_RANK)
     if rank is not None:
         ranks[_norm_identity(ident)] = rank
@@ -337,6 +369,7 @@ def _refresh(members, key, region, gen=None) -> None:
     direct call) always publishes. The in-flight key is released on every
     path."""
     rate_limited = False
+    retry_soon = False
     scope = None
     ranks: dict = {}
     try:
@@ -345,6 +378,7 @@ def _refresh(members, key, region, gen=None) -> None:
             with riot_api.track_outcomes() as scope:
                 data = build_party_mains(members, region=region, ranks=ranks)
             rate_limited = scope.rate_limited
+            retry_soon = any(o in _RETRY_SOON_OUTCOMES for o in scope.outcomes)
         except Exception as exc:  # noqa: BLE001 - a refresh must never kill its thread silently
             log.warning("party_mains refresh failed (%s)", type(exc).__name__)
             data = []
@@ -355,13 +389,17 @@ def _refresh(members, key, region, gen=None) -> None:
             # minutes; retry on the short cadence instead.
             log.info("party_mains: Riot API rate limited (outcomes=%s)",
                      ",".join(scope.outcomes))
+        elif retry_soon:
+            # A transient error dropped a member the same way; same cadence.
+            log.info("party_mains: Riot API error, retrying soon (outcomes=%s)",
+                     ",".join(scope.outcomes))
         with _lock:
             if gen is not None and gen < _cache.get("gen", 0):
                 log.debug("party_mains: dropped a superseded refresh")
                 return
             _cache.update(
                 key=key, data=data, ranks=ranks, fetched_at=time.monotonic(),
-                ttl=(_TTL_S if ((data or ranks) and not rate_limited)
+                ttl=(_TTL_S if ((data or ranks) and not retry_soon)
                      else _EMPTY_RETRY_S),
                 gen=_cache.get("gen", 0) if gen is None else gen)
     finally:
@@ -371,13 +409,14 @@ def _refresh(members, key, region, gen=None) -> None:
 
 def _maybe_trigger(members, key, region) -> None:
     """Spawn a background refresh when the cache for this member-set is stale and
-    no refresh is already in flight. A thread that cannot start releases its
-    key so the next poll retries, and never raises."""
+    no refresh is already in flight for it and fewer than ``_MAX_IN_FLIGHT``
+    run at all (else the next poll retries). A thread that cannot start
+    releases its key so the next poll retries, and never raises."""
     global _next_gen
     with _lock:
         fresh = (_cache["key"] == key
                  and (time.monotonic() - _cache["fetched_at"]) < _cache["ttl"])
-        if fresh or key in _refreshing:
+        if fresh or key in _refreshing or len(_refreshing) >= _MAX_IN_FLIGHT:
             return
         _refreshing.add(key)
         _next_gen += 1
@@ -438,7 +477,7 @@ def _with_ranks(members: list, ranks: dict) -> list:
             ident = _identity(m)
             rank = ranks.get(_norm_identity(ident)) if ident else None
             if rank is not None:
-                out.append({**m, "rank": rank})
+                out.append({**m, "rank": dict(rank)})
                 continue
         out.append(m)
     return out
