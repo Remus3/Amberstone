@@ -1457,7 +1457,16 @@ export function amLiveFallbackModel(mode, phase, payload) {
   const dash = (v) => (v === null ? "-" : String(v));
   const parts = ["TFT"];
   if (stage) parts.push(`stage ${stage}`);
-  if (place) parts.push(`${amOrdinal(place)} of ${players.length || 8}`);
+  // S144-U-721: "of <n>" only when the lobby rows are an honest lobby size -
+  // 2..8 rows, no fewer than the placement (the Post Game Review hero's rule,
+  // last_match.js _tftPlacementView, S144-U-450). A partial lobby file read
+  // "3rd of 2"; no lobby read a guessed "of 8". Else the placement stands alone
+  // (as the overlay vitals' "#<place>"). n is the LOBBY head's M.
+  const lobbyN = players.length;
+  if (place) {
+    parts.push(lobbyN >= 2 && lobbyN >= place
+      ? `${amOrdinal(place)} of ${lobbyN}` : amOrdinal(place));
+  }
   parts.push("phase InProgress");
   if (!hasData) parts.push("live data unavailable");
   return {

@@ -30,6 +30,8 @@ import copy
 import json
 from pathlib import Path
 
+import pytest
+
 from tests.snapshot_panels.conftest import _WS_STUB
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -572,7 +574,8 @@ def test_eliminated_player_strip_reads_out(mock_server, pw_browser):
             ["STAGE", "5-2", False], ["LEVEL", "-", True],
             ["HP", "OUT", False], ["GOLD", "-", True],
         ]
-        assert _text(page, "am-sub") == "TFT - stage 5-2 - 8th of 8 - phase InProgress"
+        # no lobby rows in this payload, so no lobby size to name (S144-U-721)
+        assert _text(page, "am-sub") == "TFT - stage 5-2 - 8th - phase InProgress"
         clipped = page.evaluate(
             "() => [...document.querySelectorAll('#am-call-body .am-tft-stat-value')]"
             ".filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)")
@@ -955,6 +958,46 @@ def test_lobby_row_with_unknown_hp_keeps_its_placement(mock_server, pw_browser):
         assert head.startswith("LOBBY - 6 of 8 alive, 1 HP unknown"), head
         chips = page.evaluate(_OVERLAY_LOBBY_JS, data["coach"])
         assert chips == ["70", "64", "52", "28", "25", "-", "OUT"], chips
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors: {errors[:3]}"
+
+
+@pytest.mark.parametrize(("rows", "standing", "want"), [
+    (8, 5, "TFT - stage 4-6 - 5th of 8 - phase InProgress"),
+    (2, 3, "TFT - stage 4-6 - 3rd - phase InProgress"),
+    (7, 8, "TFT - stage 4-6 - 8th - phase InProgress"),
+])
+def test_sub_line_names_a_lobby_size_only_when_the_lobby_holds_the_placement(
+        mock_server, pw_browser, rows, standing, want):
+    """S144-U-721: the Active Match sub line read "<place> of <lobby rows>",
+    so a partial lobby file (the real row 77 lobby of tft_qa run
+    20261025-162857 cut to its first 2 or 7 rows) painted "3rd of 2" /
+    "8th of 7". "of <n>" now needs a lobby of 2..8 rows no smaller than the
+    placement, the Post Game Review hero's rule (S144-U-450); else the
+    placement stands alone. A whole lobby keeps "5th of 8"."""
+    data = copy.deepcopy(_load("tft_live_s134"))
+    healths = (70, 64, 60, 52, 36, 28, 25, 0)
+    players = [
+        {"standing": s, "health": h, "you": s == standing}
+        for s, h in zip(range(1, 9), healths)
+    ][:rows]
+    data["coach"].update({"hp": 36, "standing": standing, "stage_round": "4-6",
+                          "tft_players": players})
+    ctx, page, errors = _open(mock_server, pw_browser, data)
+    try:
+        _wait_fallback(page, "tft")
+        page.wait_for_function(
+            "() => document.getElementById('am-sub').innerText.includes('stage 4-6')",
+            timeout=_LIVE_TICK_MS,
+        )
+        assert _text(page, "am-sub") == want
+        head = page.evaluate(
+            "() => document.querySelector('#am-map-body .am-tft-lobby-wrap')"
+            ".firstElementChild.textContent"
+        )
+        assert f" of {rows} alive" in head, head
     finally:
         page.close()
         ctx.close()
