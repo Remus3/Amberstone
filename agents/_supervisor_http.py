@@ -459,7 +459,8 @@ class _QuietHandler(HostAllowlistMixin, HeadDeadlineMixin,
 
         RM-863: logged with its type name and its text through ``_scrub_log``
         (the RM-321 delegate of ``core.log_scrub.scrub_log``; the RM-853
-        dispatcher idiom). The supervisor logger has no scrub filter, so an
+        dispatcher idiom). The supervisor logger had no scrub filter then
+        (it carries one since S144-T-2568, as a backstop), so an
         exception carrying a client's control characters (a terminal escape,
         a CR/LF that forges a log line) used to reach the log raw. The text
         is rendered eagerly now, so an exception whose own ``str()`` raises
