@@ -757,3 +757,46 @@ def test_strip_hp_cell_band_matches_the_overlay_vitals(mock_server, pw_browser):
         page.close()
         ctx.close()
     assert not errors, f"JS errors: {errors[:3]}"
+
+
+# The overlay vitals STAGE text for the same coach payload, computed in the
+# same page by the overlay's own module (web/js/lib/overlay_tft.js).
+_OVERLAY_STAGE_JS = (
+    "(coach) => import('/js/lib/overlay_tft.js').then(m =>"
+    " m.tftOverlayModel({ mode_key: 'tft', liveclient: {}, coach })"
+    ".vitals.find(v => v.key === 'stage').text)"
+)
+
+
+def test_stage_outside_the_game_structure_reads_no_stage(mock_server, pw_browser):
+    """S144-U-717: the real live row (tft_live_s134) with a stage_round the
+    game has not got ("0-0", "1-9", "12-34" - outside core/tft_stage_gate.py
+    ordinal(): stage 1..7, round 1..4 in stage 1 and 1..7 after) paints the
+    no-data "-" in the STAGE cell, dimmed, and no stage in the sub line -
+    the strip used to paint any "N-M" string as given. The overlay vitals
+    read the same text for the same payload (one stage rule, both screens).
+    A legal stage (7-7) still paints."""
+    for sr, want in (("0-0", "-"), ("1-9", "-"), ("12-34", "-"), ("7-7", "7-7")):
+        data = copy.deepcopy(_load("tft_live_s134"))
+        data["coach"].update({"stage_round": sr, "level": 6, "gold": 30})
+        ctx, page, errors = _open(mock_server, pw_browser, data)
+        try:
+            _wait_fallback(page, "tft")
+            page.wait_for_function(
+                "() => [...document.querySelectorAll('#am-call-body .am-tft-stat-value')]"
+                ".some(v => v.textContent === '6')",
+                timeout=_LIVE_TICK_MS,
+            )
+            cells = _stat_cells(page)
+            assert cells[0] == ["STAGE", want, want == "-"], (sr, cells)
+            assert cells[1] == ["LEVEL", "6", False], (sr, cells)
+            sub = _text(page, "am-sub")
+            if want == "-":
+                assert "stage" not in sub, (sr, sub)
+            else:
+                assert sub.startswith(f"TFT - stage {want} - "), (sr, sub)
+            assert page.evaluate(_OVERLAY_STAGE_JS, data["coach"]) == want, sr
+        finally:
+            page.close()
+            ctx.close()
+        assert not errors, f"JS errors ({sr}): {errors[:3]}"

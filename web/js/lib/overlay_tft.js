@@ -135,17 +135,35 @@ export function firstIn(cands, lo, hi) {
 
 const STAGE_RE = /^\s*(\d)\s*-\s*(\d)\s*$/;
 
+// S144-U-717: a stage-round is named only when the game has it - the RM-615
+// gate's structure (core/tft_stage_gate.py ordinal(): stage 1..7, round 1..4
+// in stage 1 and 1..7 after), the only reads the producer forwards. "0-0",
+// "1-9", "8-1" or a fractional stage number is no stage (null), never painted.
+const STAGE_MAX = 7;
+const STAGE1_ROUNDS = 4;
+const STAGE_ROUNDS = 7;
+
+function _stageLabel(s, r) {
+  if (!Number.isInteger(s) || !Number.isInteger(r)) return null;
+  if (s < 1 || s > STAGE_MAX) return null;
+  if (r < 1 || r > (s === 1 ? STAGE1_ROUNDS : STAGE_ROUNDS)) return null;
+  return `${s}-${r}`;
+}
+
 // "3-2" from the coach envelope: stage_round first (set only when the RM-615
-// gate accepted the read), then a "N-M" stage string, then stage + round ints.
+// gate accepted the read), then a "N-M" stage string, then stage + round
+// whole numbers; a candidate outside the structure falls through to the next.
+// The ONE stage rule for both screens: the overlay vitals here and the
+// dashboard TFT strip (active_match.js _amTftStage).
 export function stageOf(c) {
   const p = _obj(c);
   for (const s of [p.stage_round, p.stage]) {
     const m = typeof s === "string" ? STAGE_RE.exec(s) : null;
-    if (m && +m[1] >= 1 && +m[2] >= 1) return `${+m[1]}-${+m[2]}`;
+    const label = m ? _stageLabel(+m[1], +m[2]) : null;
+    if (label) return label;
   }
-  const st = intIn(p.stage, 1, 9);
-  const rd = intIn(p.round, 1, 9);
-  return st && rd ? `${st}-${rd}` : null;
+  if (typeof p.stage !== "number" || typeof p.round !== "number") return null;
+  return _stageLabel(p.stage, p.round);
 }
 
 export function fmtClock(sec) {

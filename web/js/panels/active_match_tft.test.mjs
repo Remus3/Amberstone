@@ -439,3 +439,63 @@ test("strip hpBand is empty when the strip reads OUT or '-'", () => {
   assert.strictEqual(amLiveFallbackModel("tft", "InProgress", { hp: 36, standing: 5 }).hpBand, "low");
   assert.strictEqual(amLiveFallbackModel("tft", "InProgress", { hp: 4, standing: 8 }).hpBand, "crit");
 });
+
+// S144-U-717: one stage rule on both screens. A stage is named only when the
+// game has it - the RM-615 gate's structure (core/tft_stage_gate.py
+// ordinal(): stage 1..7, round 1..4 in stage 1 and 1..7 after), the only
+// reads the producer forwards. The dashboard strip used to paint any "N-M"
+// string as given ("0-0", "12-34", "1-9") while its number branch and the
+// overlay each applied a different, looser bound.
+const STAGE_LEGAL = ["1-1", "1-4", "2-1", "2-7", "4-5", "7-1", "7-7"];
+const STAGE_ILLEGAL = ["0-0", "0-3", "3-0", "1-5", "1-7", "1-9", "2-8", "2-9",
+  "8-1", "9-9", "12-34", "10-1", "3-12"];
+
+test("S144-U-717 dashboard strip names only a stage the game has", () => {
+  for (const sr of STAGE_LEGAL) {
+    const m = amLiveFallbackModel("tft", "InProgress", { stage_round: sr, level: 5 });
+    assert.strictEqual(m.rows[0][1], sr, sr);
+    assert.match(m.sub, new RegExp(`stage ${sr} -`), sr);
+  }
+  for (const sr of STAGE_ILLEGAL) {
+    const m = amLiveFallbackModel("tft", "InProgress", { stage_round: sr, level: 5 });
+    assert.deepStrictEqual(m.rows[0], ["STAGE", "-"], sr);
+    assert.doesNotMatch(m.sub, /stage/, sr);
+  }
+});
+
+test("S144-U-717 stage + round numbers obey the same structure, whole numbers only", () => {
+  const cell = (p) => amLiveFallbackModel("tft", "InProgress", { ...p, level: 5 }).rows[0][1];
+  assert.strictEqual(cell({ stage: 2, round: 7 }), "2-7");
+  assert.strictEqual(cell({ stage: 1, round: 4 }), "1-4");
+  assert.strictEqual(cell({ stage: 7, round: 7 }), "7-7");
+  for (const p of [{ stage: 1, round: 5 }, { stage: 8, round: 1 }, { stage: 3, round: 8 },
+    { stage: 9, round: 9 }, { stage: 0, round: 2 }, { stage: 2.5, round: 1 },
+    { stage: 2, round: 1.4 }, { stage: "2", round: "1" }, { stage: true, round: 1 }]) {
+    assert.strictEqual(cell(p), "-", JSON.stringify(p));
+  }
+});
+
+test("S144-U-717 an illegal stage_round falls through to a legal stage, never paints itself", () => {
+  const m = amLiveFallbackModel("tft", "InProgress", { stage_round: "0-0", stage: 3, round: 2 });
+  assert.strictEqual(m.rows[0][1], "3-2");
+  const s = amLiveFallbackModel("tft", "InProgress", { stage_round: "9-9", stage: "4-2" });
+  assert.strictEqual(s.rows[0][1], "4-2");
+});
+
+test("S144-U-717 the dashboard strip and the overlay vitals read the same stage", () => {
+  const payloads = [];
+  for (const sr of [...STAGE_LEGAL, ...STAGE_ILLEGAL, "", " 3 - 2 ", "<b>9-9</b>"]) {
+    payloads.push({ stage_round: sr, level: 5 });
+    payloads.push({ stage: sr, level: 5 });
+  }
+  for (let s = -1; s <= 10; s += 1) {
+    for (let r = -1; r <= 10; r += 1) payloads.push({ stage: s, round: r, level: 5 });
+  }
+  payloads.push({ stage: 2.5, round: 1, level: 5 }, { stage: 2, round: 1.5, level: 5 });
+  for (const coach of payloads) {
+    const strip = amLiveFallbackModel("tft", "InProgress", coach).rows[0][1];
+    const vit = tftOverlayModel({ mode_key: "tft", liveclient: {}, coach })
+      .vitals.find((v) => v.key === "stage").text;
+    assert.strictEqual(strip, vit, JSON.stringify(coach));
+  }
+});

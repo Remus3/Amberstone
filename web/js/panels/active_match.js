@@ -21,7 +21,7 @@ import {
 import { scorerUnit } from '../lib/scorer_units.js';
 import { installItemTooltip } from '../lib/overlay_tooltip.js';
 import { installItemRadial, radialFocusKey, radialRestoreIndex, restoreRadialFocus, syncRadialAnchor } from '../lib/overlay_item_radial.js';
-import { tftHpBand } from '../lib/overlay_tft.js';
+import { tftHpBand, stageOf as tftStageOf } from '../lib/overlay_tft.js';
 import { mountTftCompBook, unmountTftCompBook } from './tft_comps.js';
 import { applyItemOverrides, filterSilenced, clearItemOverrides } from '../lib/item_overrides.js';
 import { renderThreatDonut } from './threat_donut.js';
@@ -1296,7 +1296,6 @@ export function _renderAmBuildBody(build, p, ctx, lc, ownedIds) {
 // Modes whose live state arrives through the League :2999 Live Client API -
 // the existing render path owns them.
 const _AM_FEED_MODES = new Set(["sr", "classic", "aram", "arena", "brawl"]);
-const _AM_STAGE_RE = /^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/;
 
 function _amIntIn(v, lo, hi) {
   if (typeof v !== "number" || !Number.isFinite(v)) return null;
@@ -1304,12 +1303,11 @@ function _amIntIn(v, lo, hi) {
   return (n >= lo && n <= hi) ? n : null;
 }
 
+// S144-U-717: the overlay's stage rule (overlay_tft.js stageOf), so both
+// screens name the same stage and only one the game has; this used to paint
+// any "N-M" string as given ("0-0", "12-34", "1-9").
 function _amTftStage(p) {
-  const sr = (typeof p.stage_round === "string") ? _AM_STAGE_RE.exec(p.stage_round) : null;
-  if (sr) return `${+sr[1]}-${+sr[2]}`;
-  const s = _amIntIn(p.stage, 1, 9);
-  const r = _amIntIn(p.round, 1, 9);
-  return (s && r) ? `${s}-${r}` : null;
+  return tftStageOf(p);
 }
 
 // S134: the per-round board + lobby the backend serves for the standalone TFT
