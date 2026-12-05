@@ -2,14 +2,15 @@
 
 Provides GET /api/champ-select/pickban-recs?role=BOT[&queue=420] which
 returns the "performance" row that the champ-select view's P&B panel
-needs. Currently the panel (web/js/panels/champ_select.js) renders
-hardcoded `_PB_PLACEHOLDERS`; this endpoint replaces the performance
-row with real per-champion WR + ban suggestions computed from
-``data/rewind_history.db``.
+needs: real per-champion WR + ban suggestions computed from
+``data/rewind_history.db``. The panel (web/js/panels/champ_select.js
+``_csvRenderPickBan``) draws only what this endpoint serves; a slot it
+cannot fill is an empty "-" cell (S144-U-713 retired the panel's
+hardcoded placeholder table, whose BOT-lane champions used to fill it).
 
-Mastery + meta rows still drive off placeholders for now - mastery
-needs LCU-side joining and meta needs a current-patch tier list source.
-Listed as follow-on work in ROADMAP.
+No mastery or meta source is built - mastery needs LCU-side joining and
+meta needs a current-patch tier list source. Listed as follow-on work in
+ROADMAP.
 
 Query shape:
   role   : TOP | JUNGLE | MIDDLE | BOTTOM | UTILITY (LCU form)

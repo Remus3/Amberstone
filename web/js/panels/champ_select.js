@@ -4552,48 +4552,12 @@ function _csvResolveRole(cs) {
   return _ROLE_FROM_LCU[pos.toUpperCase()] || "-";
 }
 
-// Placeholder pick/ban data per role. Phase B replaces this with
-// computed values from rewind_history.db + counter matrix + LCU mastery.
-// 2026-07-20: the PICK rows no longer read this table at all - a short
-// backend payload pads with an empty ("-", champId 0) slot instead of
-// borrowing a champion name it has no data for. Only `.bans` is still
-// consumed (and only for the name; its pct is forced to 0, see counterBans).
-const _PB_PLACEHOLDERS = {
-  BOT: {
-    performance: {
-      champId: 51, champName: "Caitlyn",
-      reason: "62% WR . 14 BOT games . early lane-bully matchups favor you",
-      bans: [
-        { champId: 119, name: "Draven",  pct: 78 },
-        { champId: 236, name: "Lucian",  pct: 64 },
-        { champId: 555, name: "Pyke",    pct: 71 },
-      ],
-    },
-    mastery: {
-      champId: 67, champName: "Vayne",
-      reason: "M8 . 388k pts . 47 ranked games . highest mastery on role",
-      bans: [
-        { champId: 51,  name: "Caitlyn", pct: 81 },
-        { champId: 81,  name: "Ezreal",  pct: 58 },
-        { champId: 53,  name: "Overlay App E",   pct: 76 },
-      ],
-    },
-    meta: {
-      champId: 145, champName: "Kai'Sa",
-      reason: "S+ tier ADC this patch . 53% global WR . scales well vs comp",
-      bans: [
-        { champId: 15,  name: "Sivir",   pct: 72 },
-        { champId: 222, name: "Jinx",    pct: 61 },
-        { champId: 89,  name: "Leona",   pct: 69 },
-      ],
-    },
-  },
-  // Other roles inherit BOT placeholders until backend lands.
-};
-
-function _pbPlaceholdersFor(role) {
-  return _PB_PLACEHOLDERS[role] || _PB_PLACEHOLDERS.BOT;
-}
+// S144-U-713: the hard-coded _PB_PLACEHOLDERS table (BOT-lane picks and
+// bans: Caitlyn / Vayne / Kai'Sa, Draven / Lucian / Pyke ...) is gone. The
+// PICK row stopped reading it on 2026-07-20; the BAN row still padded a
+// short pickban-recs payload from it, for every role, as clickable ban
+// buttons that ignored the draft (an enemy who had locked Draven still drew
+// "Ban Draven"). Both rows now pad with the empty "-" slot (champId 0).
 
 // QA 2026-07-03 slice A (A3): mood is removed ENTIRELY - no mood
 // buttons, no sessionStorage mood state, no client-side filtering of
@@ -4736,7 +4700,6 @@ function _csvRenderPickBan(cs, myCid) {
     return;
   }
   const role = _csvResolveRole(cs);
-  const ph = _pbPlaceholdersFor(role);
 
   // s214: build the cascade exclude-set - every champion already
   // committed in the draft is off-limits as a recommendation. Source
@@ -4872,14 +4835,15 @@ function _csvRenderPickBan(cs, myCid) {
         sourceKey:  "counter",
       };
     }
-    // Use placeholder ban data when backend can't supply 3.
-    // Audit 2026-07-09 (Lane 2.2): placeholder bans have NO sample, so
-    // pct is forced to 0. _csvBanReasonLabel emits "" for pct <= 0, so
-    // the cell renders name-only instead of a fabricated "beats you N%".
-    const fbBan = (ph.performance.bans || [])[i] || {};
+    // S144-U-713: a slot the backend could not fill is EMPTY ("-",
+    // champId 0: not a control, no reason label), the way the PICK row
+    // and the struggle ban pad. It used to borrow a hard-coded BOT-lane
+    // champion (Draven / Lucian / Pyke) with no data behind it, for any
+    // role, as a live "Ban <name>" button (the 2026-07-09 audit had
+    // already zeroed its fabricated pct).
     return {
-      champId:    fbBan.champId || 0,
-      name:       _csvPbName(fbBan.champId, fbBan.name) || "-",
+      champId:    0,
+      name:       "-",
       pct:        0,
       encounters: 0,
       losses:     0,

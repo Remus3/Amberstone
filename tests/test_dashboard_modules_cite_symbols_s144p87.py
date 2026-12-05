@@ -92,7 +92,6 @@ def test_line_cite_pattern_catches_the_old_forms():
         ("dashboard/routes_op_score.py", "_CACHE_TTL_S"),
         ("web/js/main.js", "const _HOME = { lastFetchAt: 0, intervalMs: 20000"),
         ("ops/loop/slots.py", "def pid_alive"),
-        ("web/js/panels/champ_select.js", "const _PB_PLACEHOLDERS"),
     ],
 )
 def test_every_symbol_the_modules_cite_still_exists(rel, needle):
