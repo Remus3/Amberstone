@@ -5621,9 +5621,15 @@ _FUNC_CALL_PREFIX = contextvars.ContextVar(
 # `$scope:NAME=`), its value (quoted pieces, a `$( ... )` or backtick
 # substitution, and characters that end no word), then a blank and a word
 # that is no separator or closer: a prefix assignment on a command.
+# S144-Q-374: a double-quoted piece keeps its backslash escapes (`\"`),
+# and an unquoted backslash escapes any character, a newline included
+# (bash removes a backslash-newline, so `C=<git>\<newline> g` still
+# calls g; measured with Git Bash 5.2.37); a plain character is no
+# backslash, so each piece is read one way (linear on an unclosed quote).
 _FUNC_CALL_PREFIX_HINT = re.compile(
     r"(?<![$\w:.-])[A-Za-z_]\w*\+?="
-    r"(?:'[^']*'|\"[^\"]*\"|\$\([^)]*\)|`[^`]*`|[^\s'\"`;&|()<>])*"
+    r"(?:'[^']*'|\"(?:[^\"\\]|\\[\s\S])*\"|\$\([^)]*\)|`[^`]*`"
+    r"|\\[\s\S]|[^\s'\"`;&|()<>\\])*"
     r"[ \t]+(?![\s;&|)}])")
 
 
