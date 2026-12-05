@@ -71,6 +71,7 @@ _READ = """(id) => {
     cls: n.className,
     attrs: attrs(n),
     title: n.getAttribute('title'),
+    label: n.getAttribute('aria-label'),
     alt: n.getAttribute('alt'),
     src: n.getAttribute('src'),
     rarity: n.getAttribute('data-rarity'),
@@ -211,9 +212,11 @@ def test_pgr_loadout_names_reach_their_attributes_verbatim(
             assert r["attrs"] == _IMG_ATTRS, r
             assert r["alt"] == r["title"], r
         else:
-            # The no-image rune keeps its name on the span title only.
+            # The no-image rune carries its name on the span title and,
+            # as a role="img" box, on aria-label (S144-U-728).
             assert r["tag"] == "span", r
-            assert r["attrs"] == ["class", "title"], r
+            assert r["attrs"] == ["aria-label", "class", "role", "title"], r
+            assert r["label"] == r["title"], r
             assert "pld-rune-noimg" in r["cls"], r
     key = sr["runes"][0]
     assert key["tag"] == "img" and "pld-rune-key" in key["cls"], key

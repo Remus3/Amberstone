@@ -183,14 +183,26 @@ export function _resetPgrLoadoutDicts() {
 }
 
 // --- icon tag builders ----------------------------------------------
+// S144-U-728: every rune box has a name. A rune the dictionary does not name
+// (the dictionary failed, S144-U-444, or lacks the id) says what the box is;
+// a box with no icon is a role="img" span, so its name reaches a screen
+// reader (a bare span's title is not a name it must read).
+function _runeFallbackName(o) {
+  const what = o.key ? 'Keystone' : (o.style ? 'Secondary tree' : 'Rune');
+  return what + ' - name unavailable';
+}
+
 function _runeIconTag(perkId, runeById, opts) {
   const o = opts || {};
   const row = runeById[String(perkId)];
   const icon = row && row.icon;
-  const name = (row && row.name) || '';
+  const name = (row && row.name) || _runeFallbackName(o);
   const cls = 'pld-rune' + (o.key ? ' pld-rune-key' : '') + (o.style ? ' pld-rune-style' : '');
   if (!icon) {
-    return `<span class="${cls} pld-rune-noimg" title="${_escHtml(name)}"></span>`;
+    return (
+      `<span class="${cls} pld-rune-noimg" role="img"` +
+      ` aria-label="${_escHtml(name)}" title="${_escHtml(name)}"></span>`
+    );
   }
   const local = _runeLocalBase() + icon;
   const cdn = _RUNE_CDN_BASE + icon;

@@ -1,7 +1,7 @@
 # Live-half digests for web/js/panels/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-79acaa3d56781396081faf07d9172289bc41baa136b3bb57cec52cdebc5fe16a  web/js/panels/active_match.js
+46275239cd0d84edb0340aae4accb2c475ca4d5f210cd9642876362b44be4411  web/js/panels/active_match.js
 
 78d696c4c3e8f1175f749672419601b5fb6919d10848031f377ced2c64d9d181  web/js/panels/aram_balance.js
 
@@ -61,7 +61,7 @@ c62eecfc77b5dddc3a6302e15a4e3d16b068e8f239eff4d32c8e858089fc537e  web/js/panels/
 
 d20973b9e7700b6869679188b8b39f17f9f037e9528cde8e75fd315e36994ff1  web/js/panels/lobby_duo_synergy.js
 
-809f1bbe047dbf7558525415a6ee890e3afac9145c2ae2ee80e238849302e057  web/js/panels/map_state.js
+45554d2a21bc2a17cc6053db57b91fabae0aeb3912c033aa1a0dffa5c4440887  web/js/panels/map_state.js
 
 761f79b434212c4d04b0c69e09dae639c2c67b2e930aa4c9adc4ecfd52c619ae  web/js/panels/minimap_rect.js
 
@@ -93,7 +93,7 @@ db75cdc54ebdce3c0d72bce6da87611fbbe3c2d9ef8f1ad34b7d348297675e56  web/js/panels/
 
 4b1f547fd2f0a2b3f532c8ca4bb4ff8e7817cd7c8a82ce7b48f3804492e45e2a  web/js/panels/pgr_lane_compare.js
 
-92d1c6e727e7903b44e864ae8ab5e06bb381284e04ee294ff102ffaf2cf9f51c  web/js/panels/pgr_loadout.js
+9f09c0a9adece589bfa2c3f86197e3837e10e1acda8d0b173f9cffae9c6d725a  web/js/panels/pgr_loadout.js
 
 0b1e9968ce372a85e1cb9255e77a2d07485f40dca3dcf3c2ab7e999550aeedc2  web/js/panels/pgr_winprob.js
 
