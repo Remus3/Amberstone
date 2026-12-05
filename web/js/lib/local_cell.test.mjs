@@ -47,9 +47,12 @@ function constSpan(name) {
   return CS_SRC.slice(i, CS_SRC.indexOf("};", i) + 2);
 }
 
+// S144-U-754: _csvResolveRole reads its row value through _csvStr since
+// S144-U-712, so the extracted resolver carries that helper too.
 const csvResolveRole = new Function(
   "findLocalCell",
-  constSpan("_ROLE_FROM_LCU") + "\n" + fnSpan("_csvResolveRole") +
+  constSpan("_ROLE_FROM_LCU") + "\n" + fnSpan("_csvStr") + "\n" +
+  fnSpan("_csvResolveRole") +
   "\nreturn _csvResolveRole;")(findLocalCell);
 
 // The -1 sentinel next to a real cell -1 row: the row must NOT be adopted.
