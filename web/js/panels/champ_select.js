@@ -104,6 +104,13 @@ function _csChampImg(cid) {
   const ver = _csvIdToken(CHAMPS.version) || "latest";
   return `/data/ddragon/${ver}/img/champion/${nm}.png`;
 }
+// S144-U-704: the onerror of a champion portrait in a box whose missing-URL
+// template is the bare "?" (My Pick, ARAM bench, Arena duo / enemy cells,
+// the Pick & Ban grid). A portrait that fails to load (a file missing from
+// the local DDragon mirror) is swapped for that same "?" text, so the box
+// draws exactly what a missing URL draws instead of an empty tile. Boxes
+// whose missing-URL template is empty keep onerror="this.style.display='none'".
+const _CSV_PORTRAIT_FALLBACK = "this.replaceWith('?')";
 function _csChampName(cid) {
   return (cid && CHAMPS.byId[String(cid)]) || "";
 }
@@ -1026,7 +1033,7 @@ function _csvRenderCentralPane(cs, mode, myCid, myName, locked) {
   // "Nunu & Willump" reads "&AMP;".
   const myLabel = _csChampLabel(myCid) || myName;
   const iconHtml = (myCid && iconUrl)
-    ? `<img src="${iconUrl}" alt="${escHtml(myLabel)}" onerror="this.style.display='none'">`
+    ? `<img src="${iconUrl}" alt="${escHtml(myLabel)}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
     : "?";
   const stateCls = myCid ? (locked ? "locked" : "hovering") : "";
   const stateTxt = locked ? "OK LOCKED" : (myCid ? "... HOVERING" : "no pick yet");
@@ -1747,7 +1754,7 @@ function _csvBenchHtml(cs) {
     const labelEsc = escHtml(_csChampLabel(cid) || nm);
     const src = _csChampImg(cid);
     const img = src
-      ? `<img src="${src}" alt="${labelEsc}" onerror="this.style.display='none'">`
+      ? `<img src="${src}" alt="${labelEsc}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
       : "?";
     const isSwap = swapTarget && _csvNormChampName(nm) === swapTarget;
     const swapCls = isSwap ? " is-verdict-swap" : "";
@@ -4241,7 +4248,7 @@ function _csvArenaPaneHtml(cs, myCid, myName) {
     const nm = escHtml(_csChampLabel(c.championId) || ("cid:" + c.championId));
     const src = _csChampImg(c.championId);
     const img = src
-      ? `<img src="${src}" alt="${nm}" onerror="this.style.display='none'">`
+      ? `<img src="${src}" alt="${nm}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
       : "?";
     const lockCls = _csvArenaCellLocked(c, rows) ? "locked" : "hovering";
     return `<div class="csv-duo-cell ${lockCls}${isMe ? " is-me" : ""}">
@@ -4377,7 +4384,7 @@ function _csvRenderEnemiesArena(cs, timerEndMs) {
       const nm = escHtml(_csChampLabel(c.championId) || ("cid:" + c.championId));
       const src = _csChampImg(c.championId);
       const img = src
-        ? `<img src="${src}" alt="${nm}" onerror="this.style.display='none'">`
+        ? `<img src="${src}" alt="${nm}" onerror="${_CSV_PORTRAIT_FALLBACK}">`
         : "?";
       // s214: per-cell timer removed for Arena teams too - same
       // rationale as SR/ARAM. Lock glyph kept for arena since the
@@ -4894,7 +4901,7 @@ function _csvRenderPickBan(cs, myCid) {
 
   const champImg = (cid) => {
     const src = _csChampImg(cid);
-    return src ? `<img src="${src}" onerror="this.style.display='none'" alt="">` : "?";
+    return src ? `<img src="${src}" onerror="${_CSV_PORTRAIT_FALLBACK}" alt="">` : "?";
   };
 
   // Item 168: 3-stacked-sub-panel render.
