@@ -78,7 +78,8 @@ def _render(pw_browser, mock_server, data, overlay=False):
         lines = page.evaluate(
             "() => Array.from(document.querySelectorAll("
             "'#am-call-body > div[data-call-line]')).map((r) => ["
-            "r.dataset.callLine, Array.from(r.children).map((c) =>"
+            "r.dataset.callLine, Array.from(r.children)"
+            " .filter((c) => !c.classList.contains('am-call-sr')).map((c) =>"
             " (c.textContent || '').replace(/\\s+/g, ' ').trim()).join(' ')])")
         text = page.evaluate(
             "() => document.getElementById('am-call-body').textContent")
@@ -122,6 +123,9 @@ def test_policy_off_row_on_the_overlay(mock_server, pw_browser, monkeypatch):
                                  _served_disabled(monkeypatch), overlay=True)
     assert _WAITING not in text.lower(), text
     assert lines == [["coach", _OFF]], lines
+    # S144-U-744: the overlay line is read after a hidden .am-call-sr prefix
+    # naming its kind, left out of the painted `lines` above.
+    assert "COACHCoach:off - live coaching is disabled" in text, text
     # The COACH status line's quiet tier (S144-U-662, web/css/overlay.css).
     size, weight, color = style
     assert (size, weight) == ("12px", "400"), style

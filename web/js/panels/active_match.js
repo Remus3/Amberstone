@@ -1575,6 +1575,7 @@ function _amRenderLiveFallback(fb, p, ctx) {
         }
         call.appendChild(grid);
       }
+      _amCallSpeak(call);
       call.dataset.amFallbackSig = sig;
     }
   }
@@ -1974,6 +1975,7 @@ export function renderActiveMatch(payload, ctx) {
         phase === "ChampSelect" ? "champ select - no in-game prompts yet"
         : phase === "GameStart" ? "loading screen - game starts soon"
         : "no in-game session - waiting for next game"));
+      _amCallSpeak(call);
       return;
     }
     // safe() strips the coach inline bracket-markup tags ([t]1:50s[/t],
@@ -2026,6 +2028,7 @@ export function renderActiveMatch(payload, ctx) {
       const idle = _amCallIdleLine(p, directivesAllowed(_amIdleGateState(ctx, state.latest)));
       call.appendChild(_line(idle[0], idle[1]));
     }
+    _amCallSpeak(call);
   }
 
   // Operator fix 2026-06-10: owned items resolved ONCE per render and
@@ -3701,6 +3704,42 @@ function _threatRow(pl, mode, level) {
 
   renderThreatDonut(row, champId, itemIds, { level: level | 0 || 11, mode: _amThreatMode(mode) });
   return row;
+}
+
+// S144-U-744: the band said in words on the overlay ACTION line. The glyph is
+// aria-hidden and the bar is a border, so without a word the band is never
+// said. "fight" is the default band (the single caution hue, overlay.css), so
+// it reads "caution"; "good" is a push / clear / secure play, so "opportunity".
+const _AM_CALL_BAND_SPOKEN = { urgent: "urgent", fight: "caution", good: "opportunity" };
+
+// S144-U-744: the overlay CALL says what each line is. overlay.css drops every
+// eyebrow label for data-ink (display:none, so it leaves the accessibility tree
+// too) and carries the ACTION band only on an aria-hidden glyph and a bar, so
+// a screen reader heard bare lines with no kind and no band. On the overlay
+// shell only (the dashboard paints its labels and keeps its DOM byte-identical):
+// the call body is one group "Coach call", and each row gains a visually hidden
+// .am-call-sr prefix, "<Kind>:" or "Action, <band>:", read just before the
+// painted text, which stays the one accessible copy of the line (nothing is
+// said twice, and no painted text is aria-hidden). The prefix is a div between
+// the label and the value, so the `> span:first-child` / `> span:last-child`
+// tier rules keep their spans. A row the overlay hides (NEXT) hides it too.
+function _amCallSpeak(call) {
+  if (!call || !(document.body && document.body.dataset.shell === "overlay")) return;
+  call.setAttribute("role", "group");
+  call.setAttribute("aria-label", "Coach call");
+  call.querySelectorAll(":scope > div[data-call-line]").forEach((row) => {
+    const lbl = row.firstElementChild;
+    if (!lbl || row.querySelector(":scope > .am-call-sr")) return;
+    const raw = String(lbl.textContent || "").trim();
+    if (!raw) return;
+    let kind = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+    const band = _AM_CALL_BAND_SPOKEN[row.dataset.callBand];
+    if (band) kind += `, ${band}`;
+    const sr = document.createElement("div");
+    sr.className = "am-call-sr";
+    sr.textContent = `${kind}:`;
+    lbl.after(sr);
+  });
 }
 
 // Set the CALL band glyph + color bar on a value span (RC Overlay Doctrine

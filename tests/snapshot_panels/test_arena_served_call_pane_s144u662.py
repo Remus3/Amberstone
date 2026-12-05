@@ -59,7 +59,8 @@ def _call_lines(page) -> list:
     return page.evaluate(
         "() => Array.from(document.querySelectorAll("
         "'#am-call-body > div[data-call-line]')).map((r) => ["
-        "r.dataset.callLine, Array.from(r.children).map((c) =>"
+        "r.dataset.callLine, Array.from(r.children)"
+        " .filter((c) => !c.classList.contains('am-call-sr')).map((c) =>"
         " (c.textContent || '').replace(/\\s+/g, ' ').trim()).join(' ')])")
 
 
@@ -108,6 +109,9 @@ def test_live_arena_tick_on_the_overlay(mock_server, pw_browser):
                                         _with_feed(_served()), overlay=True)
     assert _WAITING not in text.lower(), text
     assert lines == [["coach", "COACH " + _LIVE_OFF]], lines
+    # S144-U-744: the overlay line is read after a hidden .am-call-sr prefix
+    # naming its kind, left out of the painted `lines` above.
+    assert "COACHCoach:" + _LIVE_OFF in text, text
     assert _LIVE_OFF in shown.lower(), shown
     # A status, not a call: the OBJECTIVE line's quiet tier (overlay.css,
     # --fs-ov-sigil 12px, weight 400, --ovx-text at 0.62), never louder
