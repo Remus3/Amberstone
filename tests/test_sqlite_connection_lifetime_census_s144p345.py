@@ -47,8 +47,9 @@ _SKIP_PREFIXES = ("tests/", "docs/", "ops/fleet_kit/")
 _RO_MARKERS = ("mode=ro", "_ro_uri(")
 
 # (file, scope) -> number of with-as calls. A ceiling: may only be lowered.
-_WITH_AS_CEILING = {
-    ("agents/agent4_coach_mentor/analyzer.py", "main"): 1,
+_WITH_AS_CEILING: dict[tuple[str, str], int] = {
+    # agents/agent4_coach_mentor/analyzer.py main: fixed by S144-T-1121
+    # (contextlib.closing), so its row is dropped.
 }
 
 _RO_OPEN = "read-only opener; the caller closes it"
@@ -59,7 +60,7 @@ _FACTORIES = {
     ("agents/agent2_backend/backfill_kda.py", "_open_rewind"): (1, "ro", _RO_DB),
     ("agents/agent2_backend/db_migrate_kda.py", "_connect_existing"): (2, "rw", "S144-T-598: opens an EXISTING mode DB (URI mode=rw, no create; plain connect only for a UNC path after the exists() check); its one caller, ensure_kda_columns, holds it under contextlib.closing"),
     ("agents/agent2_backend/migration_rewind.py", "_open_rewind"): (1, "ro", _RO_DB),
-    ("coaches/adaptation_hint_session.py", "_connect"): (1, "rw", "opener for the session digest; the caller owns the connection, no write is issued through it"),
+    ("coaches/adaptation_hint_temporal.py", "_connect"): (2, "rw", "S144-T-1133: opens an EXISTING mode DB (URI mode=rw, no create; plain connect only for a UNC path); its callers, _read_mode and (S144-T-1138) the session module's _connect, hold it under contextlib.closing and issue no write"),
     ("coaches/champ_pool_recommender.py", "_open"): (1, "ro", _RO_DB),
     ("coaches/replay_coach.py", "_connect_read_only"): (1, "ro", _RO_DB),
     ("core/draft_elo_db.py", "open_ro"): (1, "ro", _RO_OPEN),
@@ -90,6 +91,7 @@ _FACTORIES = {
     ("scripts/rewind_catchup.py", "open_db"): (1, "rw", "write-capable WAL connection for the catch-up batch job; the caller closes it"),
     ("scripts/rewind_catchup.py", "open_db_readonly"): (1, "ro", _RO_DB),
     ("scripts/rewind_scraper.py", "get_conn"): (1, "rw", "write-capable WAL connection for the scraper batch job; the caller closes it"),
+    ("scripts/rewind_timeline_backfill.py", "_connect_rw"): (2, "rw", "S144-T-1287: opens an EXISTING rewind DB for the apply path (URI mode=rw, never create; plain connect only for a UNC path); main closes it in a finally"),
     ("tools/backfill_home_items_from_rewind.py", "backfill"): (3, "ro", "S144-T-1213: each connection is closed by an ExitStack callback (stack.callback(conn.close)) in the same function, a close the census does not read as a literal .close()"),
     ("tools/backfill_match_ingest_misattribution.py", "_connect"): (1, "rw", "S144-T-692: thin opener that sets the tolerant text_factory; its two callers in main (the read-only dry-run URI and the write path) each close it in a finally"),
     ("tools/gated_g704_st_census.py", "_connect_ro"): (1, "ro", "read-only opener for a one-shot census script; the caller closes it"),
@@ -198,6 +200,10 @@ def test_with_as_connections_never_grow_past_the_ceiling():
     for (rel, scope, kind, _access), n in rows.items():
         if kind == "with-as":
             found[(rel, scope)] = found.get((rel, scope), 0) + n
+    # S144-T-1121 fixed the last with-as site (analyzer.py main), so an
+    # empty ``found`` is the expected state now; the detector's own
+    # blindness check is test_the_detector_flags_each_shape, and the
+    # ``total`` floor above still refuses an empty walk.
     grew = sorted((k, _WITH_AS_CEILING.get(k, 0), n) for k, n in found.items() if n > _WITH_AS_CEILING.get(k, 0))
     assert not grew, (
         "a `with sqlite3.connect(...) as conn` only commits and never closes: use contextlib.closing "

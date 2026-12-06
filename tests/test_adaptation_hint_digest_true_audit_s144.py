@@ -251,7 +251,11 @@ def test_bad_match_row_keeps_kda_insights(env, kind, caplog):
     assert [i["champion"] for i in d["insights"]] == ["Jinx"]
     warned = [r.getMessage() for r in caplog.records
               if r.levelno == logging.WARNING]
-    assert any("time_of_day_analysis" in m for m in warned)
+    # Since S144-T-1127 / S144-T-1131 the temporal producers skip the bad
+    # row themselves, so the digest has nothing to isolate and no
+    # producer is skipped; the digest's _call isolation path stays pinned
+    # by test_kda_trends_data_error_in_one_mode_is_isolated.
+    assert not any("_analysis" in m for m in warned)
     _strict(d)
 
 

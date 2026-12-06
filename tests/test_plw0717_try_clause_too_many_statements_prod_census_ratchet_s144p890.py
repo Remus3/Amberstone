@@ -92,7 +92,6 @@ _CENSUS = {
     "coaches/_base_coach.py": 5,
     "coaches/adaptation_hint_aggregates.py": 1,
     "coaches/adaptation_hint_champion.py": 1,
-    "coaches/adaptation_hint_temporal.py": 3,
     "coaches/aram_coach.py": 7,
     "coaches/aram_team_analyzer.py": 1,
     "coaches/arena_coach.py": 8,
@@ -323,7 +322,7 @@ _CENSUS = {
     "scripts/retrofill_match_metrics.py": 1,
     "scripts/rewind_catchup.py": 2,
     "scripts/rewind_dedup_children.py": 2,
-    "scripts/rewind_timeline_backfill.py": 1,
+    "scripts/rewind_timeline_backfill.py": 2,
     "scripts/tft_patch_delta.py": 2,
     "tft/rounds/store.py": 3,
     "tft/tft_coach_engine.py": 2,
@@ -473,8 +472,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 702
-    assert len(_CENSUS) == 329
+    assert sum(_CENSUS.values()) == 700
+    assert len(_CENSUS) == 328
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 45
@@ -554,7 +553,7 @@ def test_every_finding_is_a_try_keyword_and_the_message_count_is_reproduced():
         several += len(node.handlers) > 1
         with_finally += bool(node.finalbody)
         with_else += bool(node.orelse)
-    assert len(seen) == 702
+    assert len(seen) == 700
     assert several == _SEVERAL_HANDLERS
     assert with_finally == _WITH_FINALLY
     assert with_else == _WITH_ELSE

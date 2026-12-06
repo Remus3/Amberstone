@@ -67,12 +67,11 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/_supervisor_common.py": 1,
+    "agents/_supervisor_common.py": 4,
     "agents/_supervisor_ephemeral.py": 1,
     "agents/_supervisor_http.py": 34,
     "agents/agent1_lead/scheduler.py": 1,
     "agents/agent2_backend/ws_server.py": 2,
-    "agents/agent4_coach_mentor/analyzer.py": 1,
     "agents/agent5_ui/champion_fallback.py": 2,
     "agents/agent7_context/input_parser.py": 1,
     "agents/agent7_context/warm_session.py": 2,
@@ -107,7 +106,6 @@ _CENSUS = {
     "coaches/_adaptation_common.py": 1,
     "coaches/_base_coach.py": 16,
     "coaches/adaptation_hint_cli.py": 7,
-    "coaches/adaptation_hint_temporal.py": 2,
     "coaches/aram_coach.py": 23,
     "coaches/aram_team_analyzer.py": 4,
     "coaches/arena_coach.py": 26,
@@ -393,14 +391,14 @@ _CENSUS = {
 }
 
 _TOTAL = 1271
-_FILES = 323
+_FILES = 321
 _TOP_DIRS = {
-    "dashboard": 279, "core": 240, "tools": 199, "agents": 117, "coaches": 104, "ops": 94, "tft": 91,
+    "dashboard": 279, "core": 240, "tools": 199, "agents": 119, "coaches": 102, "ops": 94, "tft": 91,
     "coach_integration": 27, "<root>": 21, "vision_server": 21, "lcu": 20, "app": 17, "scripts": 14, "modes": 10,
     "game_reader": 9, "lib": 8,
 }
 _SPLITS = {
-    "import": 252, "from": 1019, "relative": 60, "star": 0, "in_function": 1271, "method": 287, "nested": 5,
+    "import": 254, "from": 1017, "relative": 60, "star": 0, "in_function": 1271, "method": 286, "nested": 5,
     "async": 15, "under_try": 636, "under_if": 204, "main_guard": 0, "multiline": 38,
 }
 

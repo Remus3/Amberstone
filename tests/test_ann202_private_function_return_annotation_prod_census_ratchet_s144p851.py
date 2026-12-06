@@ -63,6 +63,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
+    "agents/_supervisor_common.py": 1,
     "agents/_supervisor_http.py": 1,
     "agents/agent1_lead/scheduler.py": 2,
     "agents/daemon_slayer/_ability_base_overrides.py": 1,
@@ -79,7 +80,7 @@ _CENSUS = {
     "coaches/adaptation_hint_aggregates.py": 3,
     "coaches/adaptation_hint_champion.py": 1,
     "coaches/adaptation_hint_digest.py": 2,
-    "coaches/adaptation_hint_session.py": 3,
+    "coaches/adaptation_hint_session.py": 2,
     "coaches/aram_coach.py": 2,
     "coaches/aram_team_analyzer.py": 1,
     "coaches/arena_coach.py": 1,
@@ -327,7 +328,7 @@ _CENSUS = {
     "tools/champion_loadout_autogen.py": 1,
     "tools/ci_impact_selector.py": 1,
     "tools/ci_watchdog.py": 5,
-    "tools/console_flash_detector.py": 1,
+    "tools/console_flash_detector.py": 2,
     "tools/cost_health_watchdog.py": 2,
     "tools/daemon_slayer_extract.py": 1,
     "tools/det_coach_shadow_report.py": 1,
@@ -416,8 +417,8 @@ _CENSUS = {
 # Exact shape splits over the 1544 sites.
 _ASYNC = 3
 _METHODS = 180
-_NESTED = 175
-_PRIVATE_NAME = 1367
+_NESTED = 176
+_PRIVATE_NAME = 1368
 _PUBLIC_NAME = 177
 _PUBLIC_MODULE_LEVEL_PRIVATE = 18
 _RETURNS_VALUE = 1318
@@ -525,8 +526,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 1544
-    assert len(_CENSUS) == 348
+    assert sum(_CENSUS.values()) == 1545
+    assert len(_CENSUS) == 349
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -582,7 +583,7 @@ def test_every_site_is_the_pinned_def_shape():
         own = list(_own_nodes(fn))
         n_returns += any(isinstance(n, ast.Return) and n.value is not None for n in own)
         n_gen += any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own)
-    assert total == 1544
+    assert total == 1545
     assert n_async == _ASYNC
     assert n_method == _METHODS
     assert n_nested == _NESTED
@@ -606,7 +607,7 @@ def test_the_ann202_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 1544
+    assert len(found) == 1545
 
 
 def test_probe_flags_the_unannotated_private_def_but_not_the_near_misses():

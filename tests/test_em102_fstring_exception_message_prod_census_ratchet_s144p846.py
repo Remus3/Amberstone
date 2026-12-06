@@ -52,7 +52,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/_minimap_bbox.py": 9,
-    "agents/_supervisor_common.py": 3,
+    "agents/_supervisor_common.py": 6,
     "agents/_supervisor_ephemeral.py": 11,
     "agents/_supervisor_http.py": 2,
     "agents/agent2_backend/backfill_kda.py": 1,
@@ -330,11 +330,11 @@ _LAUNCHER_ROWS = {
     "ops/launcher/updater.py": 73,
 }
 
-_TOP_EXCEPTIONS = {"ValueError": 440, "RuntimeError": 58, "TypeError": 38, "SystemExit": 37, "ParseError": 34, "Refused": 30}
+_TOP_EXCEPTIONS = {"ValueError": 440, "RuntimeError": 61, "TypeError": 38, "SystemExit": 37, "ParseError": 34, "Refused": 30}
 _DISTINCT_EXCEPTIONS = 117
-_MULTI_LINE_FSTRINGS = 192
+_MULTI_LINE_FSTRINGS = 193
 _ATTRIBUTE_CALLEES = 16
-_FIELD_SPLIT = {1: 719, 2: 358, 3: 76, 4: 21, 5: 1}
+_FIELD_SPLIT = {1: 720, 2: 360, 3: 76, 4: 21, 5: 1}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -400,7 +400,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1175
+    assert sum(_CENSUS.values()) == 1178
     assert len(_CENSUS) == 262
     assert sum(1 for n in _CENSUS.values() if n == 1) == 84
     assert max(_CENSUS.values()) == 73
@@ -444,7 +444,7 @@ def test_every_site_is_the_first_argument_of_a_raise_call():
         fields[sum(isinstance(v, ast.FormattedValue) for v in node.exc.args[0].values)] += 1
         if last > first:
             multi += 1
-    assert sum(names.values()) == 1175
+    assert sum(names.values()) == 1178
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(6)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

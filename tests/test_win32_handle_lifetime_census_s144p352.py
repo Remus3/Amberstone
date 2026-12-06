@@ -45,6 +45,8 @@ _CLOSER = "CloseHandle"
 
 # file -> number of opener calls (measured 2026-11-07).
 _SITES = {
+    # S144-T-1270: _win_pid_alive's OpenProcess is closed in its finally.
+    "agents/_supervisor_common.py": 1,
     # s156 S7: _image_of_pid's OpenProcess is closed in its finally (C9 review).
     # S144-R-19 (a): moved from vision_server/_game_window.py (removed there).
     "core/game_window.py": 1,

@@ -56,13 +56,13 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/_supervisor_common.py": 3,
+    "agents/_supervisor_common.py": 6,
     "agents/_supervisor_ephemeral.py": 9,
     "agents/_supervisor_http.py": 2,
     "agents/agent0_gatekeeper/evaluator.py": 2,
     "agents/agent2_backend/migration_rewind.py": 1,
     "agents/agent2_backend/ws_server.py": 2,
-    "agents/agent4_coach_mentor/analyzer.py": 2,
+    "agents/agent4_coach_mentor/analyzer.py": 3,
     "agents/agent4_coach_mentor/ui_applier.py": 12,
     "agents/agent5_ui/champion_fallback.py": 1,
     "agents/agent7_context/ui_feedback.py": 2,
@@ -449,14 +449,14 @@ _FROZEN = {
 _PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 
 _DIRECTORY_FINDINGS = {
-    "agents": 595, "tools": 415, "core": 197, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 25, "scripts": 21,
+    "agents": 599, "tools": 415, "core": 197, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 25, "scripts": 21,
     "lib": 17, "lcu": 14, "tft": 10, "game_reader": 7, "app": 2, "modes": 2, "vision_server": 2,
     "coach_integration": 1, "modules": 1, "<root>": 1,
 }
 
 # container kinds a finding position matches (sorted tuple of AST node names) -> count.
 _KIND_SPLIT = {
-    ("Call",): 1268,
+    ("Call",): 1272,
     ("FunctionDef",): 138,
     ("List",): 36,
     ("Dict",): 10,
@@ -568,7 +568,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1462
+    assert sum(_CENSUS.values()) == 1466
     assert len(_CENSUS) == 371
     assert sum(1 for n in _CENSUS.values() if n == 1) == 142
     assert max(_CENSUS.values()) == 76

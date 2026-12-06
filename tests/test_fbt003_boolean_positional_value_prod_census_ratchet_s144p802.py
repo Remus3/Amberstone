@@ -43,6 +43,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
+    "agents/_supervisor_common.py": 1,
     "agents/daemon_slayer/cc_output.py": 71,
     "agents/daemon_slayer/dsp_live_consumers.py": 2,
     "agents/daemon_slayer/ehp.py": 2,
@@ -169,8 +170,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 472
-    assert len(_CENSUS) == 57
+    assert sum(_CENSUS.values()) == 473
+    assert len(_CENSUS) == 58
     assert _CENSUS["agents/daemon_slayer/server.py"] == 203
     assert _CENSUS["agents/daemon_slayer/cc_output.py"] == 71
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
@@ -190,9 +191,9 @@ def test_every_site_is_a_boolean_positional_argument():
         fn = call.func
         callees[fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "?")] += 1
         checked += 1
-    assert checked == 472
-    assert dict(values) == {False: 294, True: 178}, f"the False / True split moved: {dict(values)}"
-    assert dict(shapes) == {"Name": 437, "Attribute": 35}, f"the callee shape split moved: {dict(shapes)}"
+    assert checked == 473
+    assert dict(values) == {False: 295, True: 178}, f"the False / True split moved: {dict(values)}"
+    assert dict(shapes) == {"Name": 437, "Attribute": 36}, f"the callee shape split moved: {dict(shapes)}"
     assert callees["_opt_bool"] == 203
     assert callees["add"] == 71
 

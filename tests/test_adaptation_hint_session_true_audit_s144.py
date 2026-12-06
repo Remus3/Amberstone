@@ -149,7 +149,8 @@ def test_games_well_formed_characterization(env):
     assert rows[2]["kda"] is None and rows[2]["kda_ratio"] is None
     assert rows[0]["source"] == "live-phase3" and rows[0]["ended_at"] is None
     assert set(rows[0]) == {"started_at", "ended_at", "mode", "champion", "win",
-                            "duration_sec", "kda", "kda_ratio", "source"}
+                            "duration_sec", "kda", "kda_ratio", "source",
+                            "result"}  # S144-T-1136: the RM-610 badge
     assert [r["champion"] for r in _games(limit=2)] == ["Jinx", "Lux"]
 
 

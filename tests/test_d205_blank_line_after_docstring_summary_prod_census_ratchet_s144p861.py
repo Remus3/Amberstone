@@ -76,6 +76,7 @@ _CENSUS = {
     "agents/agent2_backend/win_reconcile.py": 1,
     "agents/agent2_backend/ws_server.py": 4,
     "agents/agent4_coach_mentor/advisory_sweeper.py": 1,
+    "agents/agent4_coach_mentor/analyzer.py": 1,
     "agents/agent4_coach_mentor/cold_streak_detector.py": 5,
     "agents/agent4_coach_mentor/insight_detector.py": 5,
     "agents/agent4_coach_mentor/ui_applier.py": 2,
@@ -130,7 +131,8 @@ _CENSUS = {
     "coaches/adaptation_hint_aggregates.py": 8,
     "coaches/adaptation_hint_champion.py": 3,
     "coaches/adaptation_hint_digest.py": 2,
-    "coaches/adaptation_hint_session.py": 2,
+    "coaches/adaptation_hint_session.py": 4,
+    "coaches/adaptation_hint_temporal.py": 4,
     "coaches/aram_coach.py": 3,
     "coaches/arena_coach.py": 5,
     "coaches/brawl_coach.py": 2,
@@ -662,15 +664,15 @@ _CENSUS = {
     "vision_server/_relay.py": 4,
 }
 
-_TOTAL = 3093
-_FILES = 599
+_TOTAL = 3100
+_FILES = 601
 _TOP_DIRS = {
-    "core": 854, "tools": 802, "dashboard": 399, "ops": 305, "tft": 222, "agents": 150, "coaches": 106,
+    "core": 854, "tools": 802, "dashboard": 399, "ops": 305, "tft": 222, "agents": 151, "coaches": 112,
     "scripts": 84, "lcu": 58, "<root>": 26, "vision_server": 25, "app": 15, "game_reader": 15, "lib": 12,
     "mc": 8, "oss": 4, "modules": 3, "coach_integration": 2, "modes": 2, "docs": 1,
 }
 _SPLITS = {
-    "docstring_node": 3093, "module": 138, "class": 124, "function": 2812, "async_function": 19,
+    "docstring_node": 3100, "module": 138, "class": 124, "function": 2819, "async_function": 19,
     "opens_on_own_line": 143, "raw_prefix": 26,
 }
 

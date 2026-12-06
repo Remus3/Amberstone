@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select E701`` / ``E702`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-369 E701 sites in 37 files and 233 E702 sites in 22 files (re-pinned at the s180 repo landing), and neither rule had a ratchet (E703, a trailing semicolon,
+369 E701 sites in 37 files and 227 E702 sites in 21 files (re-pinned at the s180 repo landing and the s181 RM-2131 re-land), and neither rule had a ratchet (E703, a trailing semicolon,
 measures zero). Every site is a hand-compacted one-liner, not a bug.
 
 - E701 (a colon followed by a statement on the same line): the finding sits on the ``:`` and the first statement of
@@ -12,7 +12,7 @@ measures zero). Every site is a hand-compacted one-liner, not a bug.
 - E702 (a semicolon between statements): the finding sits on the ``;`` and the statement before it ends, and the one
   after it starts, on that line as siblings of one block.
 
-Expanding 602 lines in 46 modules (13 files carry both rules) changes no behaviour and would churn blame for nothing, and 59 E701 plus 23 E702
+Expanding 596 lines in 45 modules (13 files carry both rules) changes no behaviour and would churn blame for nothing, and 59 E701 plus 23 E702
 sites are in frozen modules (``app/__init__.py``, ``app/_game_lifecycle.py``, ``app/_state_authority.py``,
 ``core/log_setup.py``, ``lcu/lcu_client.py``) that no lane edits, so the sites are counted, not rewritten.
 
@@ -92,7 +92,6 @@ _E702 = {
     "app/__init__.py": 8,
     "app/_game_lifecycle.py": 15,
     "coach_integration/_coach.py": 1,
-    "coaches/adaptation_hint_temporal.py": 6,
     "dashboard/builders.py": 5,
     "dashboard/builders_home.py": 4,
     "dashboard/routes_diag.py": 15,
@@ -217,9 +216,9 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     assert (sum(_E701.values()), len(_E701)) == (369, 37)
-    assert (sum(_E702.values()), len(_E702)) == (233, 22)
+    assert (sum(_E702.values()), len(_E702)) == (227, 21)
     assert sum(_E701_OWNERS.values()) == 369
-    assert len({*_E701, *_E702}) == 46
+    assert len({*_E701, *_E702}) == 45
     assert len(_E701.keys() & _E702.keys()) == 13
 
 
@@ -252,7 +251,7 @@ def test_every_e702_site_is_a_semicolon_between_siblings():
         assert _source_char(lines, row, col) == ";", f"{rel}:{row}:{col} is not a semicolon"
         assert _siblings_around(tree, row, col) == 1, f"{rel}:{row}:{col} does not join two sibling statements"
         total += 1
-    assert total == 233
+    assert total == 227
 
 
 def test_probe_is_live():

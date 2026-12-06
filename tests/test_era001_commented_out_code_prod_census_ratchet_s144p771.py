@@ -55,7 +55,6 @@ _CENSUS = {
     "coach_integration/_profiles.py": 3,
     "coach_integration/archetype_dispatch.py": 2,
     "coaches/_base_coach.py": 1,
-    "coaches/adaptation_hint_temporal.py": 1,
     "coaches/aram_coach.py": 2,
     "core/aftergame_summary.py": 1,
     "core/archetype_mismatch.py": 2,
@@ -148,8 +147,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 94
-    assert len(_CENSUS) == 53
+    assert sum(_CENSUS.values()) == 93
+    assert len(_CENSUS) == 52
 
 
 def test_every_site_is_a_full_line_comment():
@@ -160,7 +159,7 @@ def test_every_site_is_a_full_line_comment():
         lines = cache.setdefault(rel, (REPO_ROOT / rel).read_text(encoding="utf-8").splitlines())
         assert lines[row - 1].lstrip().startswith("#"), f"{rel}:{row} is not a full-line comment"
         checked += 1
-    assert checked == 94
+    assert checked == 93
 
 
 def test_probe_is_live():

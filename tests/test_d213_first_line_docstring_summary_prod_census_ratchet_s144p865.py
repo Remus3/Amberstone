@@ -51,7 +51,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/_minimap_bbox.py": 5,
-    "agents/_supervisor_common.py": 19,
+    "agents/_supervisor_common.py": 22,
     "agents/_supervisor_ephemeral.py": 13,
     "agents/_supervisor_http.py": 28,
     "agents/agent0_gatekeeper/evaluator.py": 10,
@@ -66,7 +66,7 @@ _CENSUS = {
     "agents/agent2_backend/win_reconcile.py": 5,
     "agents/agent2_backend/ws_server.py": 9,
     "agents/agent4_coach_mentor/advisory_sweeper.py": 4,
-    "agents/agent4_coach_mentor/analyzer.py": 2,
+    "agents/agent4_coach_mentor/analyzer.py": 6,
     "agents/agent4_coach_mentor/cold_streak_detector.py": 6,
     "agents/agent4_coach_mentor/insight_detector.py": 6,
     "agents/agent4_coach_mentor/ui_applier.py": 5,
@@ -213,8 +213,8 @@ _CENSUS = {
     "coaches/adaptation_hint_champion.py": 8,
     "coaches/adaptation_hint_cli.py": 2,
     "coaches/adaptation_hint_digest.py": 3,
-    "coaches/adaptation_hint_session.py": 3,
-    "coaches/adaptation_hint_temporal.py": 4,
+    "coaches/adaptation_hint_session.py": 5,
+    "coaches/adaptation_hint_temporal.py": 11,
     "coaches/aram_coach.py": 13,
     "coaches/aram_team_analyzer.py": 1,
     "coaches/arena_coach.py": 10,
@@ -751,7 +751,7 @@ _CENSUS = {
     "scripts/rewind_catchup.py": 17,
     "scripts/rewind_dedup_children.py": 6,
     "scripts/rewind_scraper.py": 2,
-    "scripts/rewind_timeline_backfill.py": 2,
+    "scripts/rewind_timeline_backfill.py": 4,
     "scripts/team_planner_sync.py": 7,
     "scripts/tft_patch_delta.py": 12,
     "scripts/validate_build_data.py": 2,
@@ -1062,9 +1062,9 @@ _CENSUS = {
 _FROZEN_ROWS = {
     "app/__init__.py": 1, "app/_game_lifecycle.py": 5, "app/_loop.py": 2, "core/game_snapshot.py": 1, "core/log_setup.py": 2, "lcu/lcu_client.py": 3, "ops/rc_dev_runtime.py": 2, "ops/rc_supervisor.py": 7,
 }
-_OWNERS = {'Module': 907, 'FunctionDef': 6040, 'ClassDef': 332, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7221, 'r"""': 81}
-_COLUMNS = {0: 907, 4: 5966, 8: 429}
+_OWNERS = {'Module': 907, 'FunctionDef': 6058, 'ClassDef': 332, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7239, 'r"""': 81}
+_COLUMNS = {0: 907, 4: 5984, 8: 429}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1135,7 +1135,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 7302
+    assert sum(_CENSUS.values()) == 7320
     assert len(_CENSUS) == 1006
     assert sum(1 for n in _CENSUS.values() if n == 1) == 138
     assert max(_CENSUS.values()) == 275
@@ -1199,7 +1199,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7302
+    assert total == 7320
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

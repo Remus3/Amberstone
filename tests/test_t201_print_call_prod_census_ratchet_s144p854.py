@@ -160,7 +160,7 @@ _CENSUS = {
     "scripts/rewind_catchup.py": 34,
     "scripts/rewind_dedup_children.py": 9,
     "scripts/rewind_scraper.py": 22,
-    "scripts/rewind_timeline_backfill.py": 8,
+    "scripts/rewind_timeline_backfill.py": 10,
     "scripts/team_planner_sync.py": 16,
     "scripts/tft_patch_delta.py": 3,
     "scripts/validate_build_data.py": 7,
@@ -391,18 +391,18 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 7,
 }
 
-_TOTAL = 2164
+_TOTAL = 2166
 _FILES = 328
 _TOP_DIRS = {
-    "tools": 1478, "scripts": 326, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
+    "tools": 1478, "scripts": 328, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
     "<root>": 2,
 }
 _LIBRARY_DIRS = ("core", "coaches", "agents", "tft", "<root>")
 _LIBRARY_SITES = 80
 _LIBRARY_FILES = 20
 _SPLITS = {
-    "module_level": 39, "in_function": 2125, "method": 2, "nested": 2, "async": 0, "main_guard": 8,
-    "file_kw": 300, "flush_kw": 45, "end_kw": 0, "sep_kw": 0, "no_args": 62, "starred": 0, "multiline": 422,
+    "module_level": 39, "in_function": 2127, "method": 2, "nested": 2, "async": 0, "main_guard": 8,
+    "file_kw": 304, "flush_kw": 45, "end_kw": 0, "sep_kw": 0, "no_args": 62, "starred": 0, "multiline": 423,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

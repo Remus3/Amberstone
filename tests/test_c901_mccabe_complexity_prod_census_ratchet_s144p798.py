@@ -124,7 +124,6 @@ _CENSUS = {
     "coaches/adaptation_hint_cli.py": 1,
     "coaches/adaptation_hint_digest.py": 1,
     "coaches/adaptation_hint_session.py": 1,
-    "coaches/adaptation_hint_temporal.py": 3,
     "coaches/aram_coach.py": 2,
     "coaches/aram_team_analyzer.py": 1,
     "coaches/arena_coach.py": 1,
@@ -505,8 +504,8 @@ _CENSUS = {
 
 # ruff's reported score -> number of findings.
 _SIZES = {
-    21: 16, 18: 24, 12: 106, 13: 96, 11: 145, 14: 67, 17: 45, 34: 1, 22: 14, 23: 12, 41: 1, 20: 23, 78: 1, 29: 6,
-    16: 43, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 58, 24: 12, 19: 20, 25: 10, 31: 3, 50: 1, 39: 2, 32: 3,
+    21: 16, 18: 24, 12: 105, 13: 97, 11: 144, 14: 68, 17: 45, 22: 14, 23: 12, 41: 1, 20: 23, 78: 1, 29: 6,
+    16: 43, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 56, 24: 12, 19: 19, 25: 10, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
     44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 2, 42: 1, 35: 2, 152: 1, 27: 1,
 }
 
@@ -608,9 +607,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 744
-    assert len(_CENSUS) == 438
-    assert sum(_SIZES.values()) == 744
+    assert sum(_CENSUS.values()) == 741
+    assert len(_CENSUS) == 437
+    assert sum(_SIZES.values()) == 741
 
 
 def test_every_finding_is_a_def_with_the_exact_score():
@@ -632,12 +631,12 @@ def test_every_finding_is_a_def_with_the_exact_score():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 641, "method": 95, "async method": 6, "async function": 2}
+    assert kinds == {"function": 638, "method": 95, "async method": 6, "async function": 2}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 11
     assert max(sizes) == 152
-    assert sizes[11] == 145
-    assert sum(n for s, n in sizes.items() if s <= 12) == 251
+    assert sizes[11] == 144
+    assert sum(n for s, n in sizes.items() if s <= 12) == 249
     assert sum(n for s, n in sizes.items() if s >= 30) == 32
     assert sum(n for s, n in sizes.items() if s >= 50) == 6
     assert mains == 71

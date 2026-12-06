@@ -61,7 +61,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/_supervisor_common.py": 1,
+    "agents/_supervisor_common.py": 2,
     "agents/_supervisor_ephemeral.py": 3,
     "agents/_supervisor_http.py": 2,
     "agents/agent0_gatekeeper/evaluator.py": 2,
@@ -71,6 +71,7 @@ _CENSUS = {
     "agents/agent2_backend/game_ingest.py": 3,
     "agents/agent2_backend/pipeline/orchestrator.py": 4,
     "agents/agent2_backend/ws_server.py": 2,
+    "agents/agent4_coach_mentor/analyzer.py": 2,
     "agents/agent4_coach_mentor/cold_streak_detector.py": 5,
     "agents/agent4_coach_mentor/insight_detector.py": 4,
     "agents/agent4_coach_mentor/ui_applier.py": 1,
@@ -125,7 +126,8 @@ _CENSUS = {
     "coaches/adaptation_hint_aggregates.py": 7,
     "coaches/adaptation_hint_champion.py": 3,
     "coaches/adaptation_hint_digest.py": 2,
-    "coaches/adaptation_hint_session.py": 1,
+    "coaches/adaptation_hint_session.py": 2,
+    "coaches/adaptation_hint_temporal.py": 2,
     "coaches/aram_coach.py": 2,
     "coaches/aram_team_analyzer.py": 1,
     "coaches/champ_pool_recommender.py": 2,
@@ -506,6 +508,7 @@ _CENSUS = {
     "scripts/repair_tft_match_rows.py": 6,
     "scripts/retrofill_match_metrics.py": 1,
     "scripts/rewind_dedup_children.py": 1,
+    "scripts/rewind_timeline_backfill.py": 3,
     "scripts/team_planner_sync.py": 3,
     "scripts/tft_patch_delta.py": 3,
     "tft/assets/icon_cache.py": 6,
@@ -558,7 +561,7 @@ _CENSUS = {
     "tools/citation_audit.py": 2,
     "tools/console_flash_attribute.py": 1,
     "tools/console_flash_control.py": 2,
-    "tools/console_flash_detector.py": 1,
+    "tools/console_flash_detector.py": 3,
     "tools/credential_history_scan.py": 1,
     "tools/credential_patterns.py": 6,
     "tools/daemon_slayer_abilities_extract.py": 1,
@@ -692,14 +695,14 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1972
-_FILES = 629
+_TOTAL = 1983
+_FILES = 632
 _TOP_DIRS = {
-    "core": 607, "tools": 530, "dashboard": 215, "ops": 176, "tft": 155, "agents": 111, "coaches": 50, "scripts": 41, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 607, "tools": 532, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1972, "function": 1971, "async_function": 1, "module_level": 1889,
-    "in_class": 73, "nested": 10, "decorated": 16, "multiline": 1204, "opens_on_own_line": 6, "raw_prefix": 10,
+    "docstring_node": 1983, "function": 1982, "async_function": 1, "module_level": 1900,
+    "in_class": 73, "nested": 10, "decorated": 16, "multiline": 1209, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.
