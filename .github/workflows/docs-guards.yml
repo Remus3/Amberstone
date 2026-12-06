@@ -126,7 +126,9 @@ jobs:
           # stack") went unguarded until run 41216101159 (2026-10-31): the s144
           # selector widening picked modules whose non-md tests load json5,
           # anthropic and portalocker, and 8 failed. Those three are installed
-          # now; every other requirements.in package is declared NOT installed,
+          # now, plus websockets (run 47227470987, 2026-12-04: two selected
+          # modules import it at load, and the collection error stopped the
+          # whole selection); every other requirements.in package is declared NOT installed,
           # with a reason, in the .in, and tests/test_ci_docs_guard_coverage.py
           # fails on one that is neither. pyyaml is for the workflow-shape
           # assertions in that module; without it they degrade to skips, and a
@@ -142,7 +144,7 @@ jobs:
           # the installer itself, and the runner's pip already supports
           # --require-hashes.
           pip install --require-hashes -r .github/ci/requirements-docs-guards.txt
-          python -c "import yaml, pytest, pytest_timeout, pytest_asyncio, pydantic, json5, anthropic, portalocker"
+          python -c "import yaml, pytest, pytest_timeout, pytest_asyncio, pydantic, json5, anthropic, portalocker, websockets"
 
       - name: Derive the md-reading guard set
         id: select
