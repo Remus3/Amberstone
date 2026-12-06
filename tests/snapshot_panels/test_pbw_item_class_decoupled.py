@@ -206,3 +206,19 @@ def test_only_the_strip_sheet_styles_pbw_item():
                ).read_text(encoding="utf-8")
     assert 'class="pbw-row-name"' in card_js
     assert not re.search(r"pbw-item(?![\w-])", card_js)
+
+
+_JS = _ROOT / "web" / "js"
+_BARE = re.compile(r"pbw-item(?![\w-])")
+
+
+def test_only_the_strip_script_names_pbw_item():
+    """RM-2135: the CSS pin above reads web/css and the card's own script;
+    any OTHER script that emits or selects the bare `pbw-item` class would
+    reach a stale consumer of the renamed card span unseen. Census every
+    script under web/js. The strip script must be found (vacuity anchor)."""
+    owners = sorted(
+        str(p.relative_to(_ROOT)).replace("\\", "/")
+        for p in _JS.rglob("*.js")
+        if _BARE.search(p.read_text(encoding="utf-8")))
+    assert owners == ["web/js/panels/pgr_build_wpa.js"], owners
