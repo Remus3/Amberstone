@@ -299,8 +299,8 @@ def test_supervisor_acquire_lock_closes_the_fd_when_the_write_fails(tmp_path, mo
 def test_the_docstring_restates_no_count_of_either_dict() -> None:
     """S144-Q-186: the module docstring names ``_SITES`` and ``_NAMED`` as the live counts and restates no number.
 
-    The prose said 17 ``os.open`` calls in 13 files, 12 in the safe shapes and 5 NAMED, and never named ``_SITES``.
-    That was true when measured, but a lane that moves a site edits the dicts and not the prose, so a restated count
+    The prose once restated hand-kept per-file, per-shape and NAMED counts and never named ``_SITES``.
+    They were true when measured, but a lane that moves a site edits the dicts and not the prose, so a restated count
     goes stale (the S144-Q-140 / S144-Q-180 shape). A count spelled as a word and a running parenthetical are caught
     too (the shared detector, tests/_census_doc_counts.py); "<n> NAMED" and "<n> in the safe shapes" are not phrases
     ``stale_counts`` reads, so they are read through the shared ``local_counts`` shape, in any case (S144-Q-196: the

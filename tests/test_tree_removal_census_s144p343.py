@@ -250,8 +250,8 @@ def test_single_file_unlinks_never_grow_past_the_ceiling():
 def test_the_docstring_restates_no_count_of_either_dict() -> None:
     """S144-Q-140: the module docstring names the two dicts as the live count and restates no number of its own.
 
-    The prose said 43 files / 96 calls while _UNLINK_CEILING held 44 / 97, and 21 calls in 12 files while _TREE_SITES
-    held 23 in 13: every lane that moves a site edits the dict and not the prose, so a restated count goes stale. A
+    The prose once restated hand-kept file and call counts for _UNLINK_CEILING and _TREE_SITES, and both dicts
+    outgrew them: every lane that moves a site edits the dict and not the prose, so a restated count goes stale. A
     count spelled as a word and a running parenthetical are caught too (S144-Q-183: the shared detector).
     """
     doc = __doc__ or ""
