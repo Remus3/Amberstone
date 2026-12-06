@@ -63,11 +63,13 @@ applies them.
   Electron login-item setting - a test pins it. Services start when the APP
   starts.
 - **Which launches start the host**: a packaged build always (opt-out
-  `--no-host` or `RC_SHELL_NO_HOST=1`). A checkout launch (`npm start`,
-  `launch_overlay.bat`) only when a profile is named: `--profile dev` (or
+  `--no-host` or `RC_SHELL_NO_HOST=1`). A checkout launch (`npm start`)
+  only when a profile is named: `--profile dev` (or
   `RC_LAUNCHER_PROFILE=dev`). Before the section-5 cutover the RC-* scheduled
-  tasks own the agents on Legion, so a plain checkout launch stays a thin
-  client exactly as before.
+  tasks owned the agents on Legion, so a plain checkout launch stays a thin
+  client. Since the cutover nothing else starts the services, so
+  `launch_overlay.bat` and `tools/legion_on.ps1` name `--profile dev` (s181:
+  with no profile the companion loads a dead :8888 and paints blank).
 - **Backend root**: `--rc-root <dir>` > `RC_ROOT` > the packaged
   `resources/backend` > this checkout (`src/rc_root.js`). The hotkey signal
   files (Ctrl+Shift+A / B / O) are read under `<root>/ops/runtime`.

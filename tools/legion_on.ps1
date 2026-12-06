@@ -119,6 +119,9 @@ $rcShell = Get-CimInstance Win32_Process -Filter "Name='electron.exe'" -ErrorAct
   Where-Object { $_.CommandLine -and $_.CommandLine -match 'rc-shell' }
 if ($rcShell) {
   Write-Host "[on] rc-shell overlay already running (pid $($rcShell[0].ProcessId))"
+  if (-not ($rcShell | Where-Object { $_.CommandLine -match '--profile' })) {
+    Write-Host "[on] WARN: that rc-shell was launched with no --profile, so it started no services (:8888 down, companion blank); quit it and run Legion ON again"
+  }
 } else {
   $rcShellDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'rc-shell'
   $electron = Join-Path $rcShellDir 'node_modules\electron\dist\electron.exe'
@@ -127,7 +130,11 @@ if ($rcShell) {
     # with NO console attachment, so closing this Legion ON terminal can never close the
     # overlay. (A plain Start-Process -WindowStyle Hidden child inherits this console and
     # dies on its CTRL_CLOSE event - the bug this replaces.)
-    $cmdLine = '/c start "rcshell" /d "' + $rcShellDir + '" "' + $electron + '" .'
+    # --profile dev: since the 2026-10-31 launcher cutover the shell's service host
+    # runs the supervisor (:8888) and the agents, and a checkout launch starts that
+    # host only when a profile is named (rc-shell/src/launcher.js hostLaunchPlan).
+    # Without it the companion loads a dead :8888 and paints blank (s181).
+    $cmdLine = '/c start "rcshell" /d "' + $rcShellDir + '" "' + $electron + '" . --profile dev'
     Start-Process -FilePath 'cmd.exe' -ArgumentList $cmdLine -WindowStyle Hidden
     Write-Host "[on] rc-shell overlay launching (detached)"
   } else {

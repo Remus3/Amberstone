@@ -6668,8 +6668,8 @@ Rides on top of whatever gate is already running. No separate game needed.
   in "Doc hygiene follow-ups" (a). What remains is the PRECONDITION alone. (3) It was met once on
   record (G6-04, 2026-08-02: rc-shell pid 4140 relaunched 11:26 on the fixed code) and is met again
   by every app start since the 2026-10-31 launcher cutover, so it RECURS and is never ticked closed.
-  (4) Three traps: `rc-shell\launch_overlay.bat` names no profile and starts no service
-  (`docs/OPERATIONS.md`, launcher section); a packaged `Amberstone Shell.exe` loads the app it was
+  (4) Three traps: a launch with no `--profile` starts no service (`launch_overlay.bat` and
+  `legion_on.ps1` name `--profile dev` since s181; `docs/OPERATIONS.md`, launcher section); a packaged `Amberstone Shell.exe` loads the app it was
   built from, not `rc-shell/src`, so its start time proves nothing; and a lane commit's committer time
   can predate the merge that wrote its bytes into the checkout, so the bound also takes file mtime.
   PROBE (one command, read-only, run against the checkout the shell was launched from):

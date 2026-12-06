@@ -233,7 +233,8 @@ taskkill /F /PID <supervisor pid>        # never Stop-Process - hangs MCP pipe
 More than 5 exits in 300 s and the service reads `failed` until the app restarts. If the host itself is
 gone (`ops/runtime/launcher_status.json` older than 30 s, or `state` `halted`), quit the app and launch it
 again: from `rc-shell`, `node_modules\electron\dist\electron.exe . --profile dev`
-(`rc-shell\launch_overlay.bat` passes no profile, so it starts NO service).
+(`rc-shell\launch_overlay.bat` and `tools\legion_on.ps1` pass `--profile dev` too since s181; a
+launch with no profile starts NO service and the companion paints blank on a dead :8888).
 
 **Never** `Stop-Process` (hangs the MCP pipe) - use `taskkill /F /PID`. `scripts\restart.bat` is a last
 resort only (CLAUDE.md "Restart workflow"): it ends EVERY `pythonw.exe` (the service host and its agents
@@ -411,8 +412,9 @@ Steps (run from the repo root; Windows PowerShell 5.1 or pwsh):
    gone); the table above, its count (21) and rc_facts were updated in the record commit. Stage
    2 (the Windows restart proof) is the operator's next step. After the cutover
    `tools/legion_on.ps1` / `tools/legion_off.ps1` report the moved tasks as MISSING and are not
-   yet reworked for the app (legion_on launches rc-shell with NO profile, so it starts no
-   service); start and stop RC through the app instead.
+   yet reworked for the app; since s181 legion_on launches rc-shell with `--profile dev`, so the
+   app starts its services (before that it launched with NO profile and the companion was blank,
+   pin `tests/test_shell_launchers_name_dev_profile_s181.py`); start and stop RC through the app.
 
 The script never ships in a packaged build (`tools/build_portable.py`, operator-only task
 driver). Guard: `tests/test_launcher_cutover_ps1.py` (static gate checks everywhere; the 5.1
