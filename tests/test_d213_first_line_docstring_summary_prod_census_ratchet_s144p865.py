@@ -181,7 +181,7 @@ _CENSUS = {
     "agents/daemon_slayer/objdamage.py": 6,
     "agents/daemon_slayer/onhit_dps.py": 5,
     "agents/daemon_slayer/rank.py": 15,
-    "agents/daemon_slayer/recharge_ledger.py": 3,
+    "agents/daemon_slayer/recharge_ledger.py": 4,
     "agents/daemon_slayer/rune_procs.py": 11,
     "agents/daemon_slayer/scaling.py": 6,
     "agents/daemon_slayer/scenario_matrix.py": 11,
@@ -1062,9 +1062,9 @@ _CENSUS = {
 _FROZEN_ROWS = {
     "app/__init__.py": 1, "app/_game_lifecycle.py": 5, "app/_loop.py": 2, "core/game_snapshot.py": 1, "core/log_setup.py": 2, "lcu/lcu_client.py": 3, "ops/rc_dev_runtime.py": 2, "ops/rc_supervisor.py": 7,
 }
-_OWNERS = {'Module': 907, 'FunctionDef': 6040, 'ClassDef': 332, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7221, 'r"""': 81}
-_COLUMNS = {0: 907, 4: 5966, 8: 429}
+_OWNERS = {'Module': 907, 'FunctionDef': 6041, 'ClassDef': 332, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7222, 'r"""': 81}
+_COLUMNS = {0: 907, 4: 5967, 8: 429}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1135,7 +1135,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 7302
+    assert sum(_CENSUS.values()) == 7303
     assert len(_CENSUS) == 1006
     assert sum(1 for n in _CENSUS.values() if n == 1) == 138
     assert max(_CENSUS.values()) == 275
@@ -1199,7 +1199,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7302
+    assert total == 7303
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

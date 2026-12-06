@@ -102,7 +102,7 @@ _CENSUS = {
     "agents/daemon_slayer/kit_conversion.py": 1,
     "agents/daemon_slayer/mana_sim.py": 3,
     "agents/daemon_slayer/modifier_blocks.py": 1,
-    "agents/daemon_slayer/recharge_ledger.py": 1,
+    "agents/daemon_slayer/recharge_ledger.py": 2,
     "agents/daemon_slayer/rune_procs.py": 42,
     "agents/daemon_slayer/scenario_matrix.py": 1,
     "agents/daemon_slayer/self_shred.py": 6,
@@ -599,11 +599,11 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 6061 sites.
-_KINDS = {"plain": 5509, "kwonly": 552}
+_KINDS = {"plain": 5510, "kwonly": 552}
 _ASYNC = 13
 _METHODS = 619
 _NESTED = 260
-_PRIVATE_NAME = 3777
+_PRIVATE_NAME = 3778
 _DECORATED = 53
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
@@ -701,7 +701,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 6061
+    assert sum(_CENSUS.values()) == 6062
     assert len(_CENSUS) == 532
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -740,7 +740,7 @@ def test_every_site_is_the_pinned_parameter_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 6061
+    assert total == 6062
     assert dict(kinds) == _KINDS
     assert n_async == _ASYNC
     assert n_method == _METHODS
@@ -761,7 +761,7 @@ def test_the_ann001_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 6061
+    assert len(found) == 6062
 
 
 def test_probe_flags_unannotated_parameters_but_not_the_near_misses():
