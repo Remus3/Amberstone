@@ -581,8 +581,12 @@ def fetch_one(asset: Asset, dest: Path, *, manifest_entry: dict | None,
     if not (force or not dest.exists()):
         if not check_changed:
             return "skip_present", None
-        # HEAD probe; compare against manifest etag/size. A HEAD failure (or
-        # any non-skip verdict) falls through to the GET below.
+        # HEAD probe; compare against manifest etag/size. A non-skip verdict
+        # (a non-200 status, or an etag/size mismatch) falls through to the GET
+        # below. A HEAD URLError (the class _http re-raises once its backoffs
+        # are spent) is NOT caught: it propagates, _attempt counts the asset
+        # "fail_error", and the sequential retry pass re-probes it (RM-2091,
+        # test_transient_outage_recovers_on_retry_pass_exit_zero).
         head = http_head(asset.url)
         if head.status == 200:
             etag = head.headers.get("etag")
