@@ -84,6 +84,10 @@ def _write(path: Path, text: str) -> None:
         fh.write(text)
 
 
+def _holds_git_lfs(d: Path) -> bool:
+    return any((d / n).exists() for n in ("git-lfs", "git-lfs.exe"))
+
+
 def _fixture(tmp_path: Path, *, identity: int = 0, sweep: int = 0,
              cred: int = 0, lfs: int = 0, with_lfs: bool = True) -> dict:
     """Throwaway repo holding the real hook and stub gates; returns the run kit."""
@@ -104,14 +108,34 @@ def _fixture(tmp_path: Path, *, identity: int = 0, sweep: int = 0,
     bin_dir.mkdir()
     if with_lfs:
         _write(bin_dir / "git-lfs", _LFS_STUB.format(rc=lfs))
+        # POSIX `command -v` and git's own lookup skip a file without the
+        # execute bit, so a 0644 stub was passed over for the runner's real
+        # /usr/bin/git-lfs (measured: CI runs 47227470619 / 47497669412 got
+        # 2, real LFS refusing the fake ref, where the stub's 0 / 7 was due).
+        # Windows ignores the mode, which is why the local run stayed green.
+        (bin_dir / "git-lfs").chmod(0o755)
+    # The hook calls the identity gate as bare `python`; a Linux box may
+    # ship only python3, so the interpreter under test is put on PATH by
+    # that name (POSIX only; on Windows the venv dir already holds it).
+    py_dir = tmp_path / "pybin"
+    py_dir.mkdir()
+    if os.name != "nt":
+        os.symlink(sys.executable, py_dir / "python")
     # The hook needs python (the identity gate calls it by name), cat and
     # mktemp (coreutils next to sh), git. No `git-lfs` anywhere else.
     # Git's own directory also holds the real git-lfs, so the no-lfs case
     # leaves it off: the hook stops at its first line, before it needs git.
-    dirs = [bin_dir if with_lfs else None,
+    dirs = [bin_dir if with_lfs else None, py_dir,
             Path(sys.executable).parent, Path(_SH).parent,
             Path(_GIT).parent if with_lfs else None]
-    path = os.pathsep.join(str(d) for d in dirs if d is not None)
+    dirs = [d for d in dirs if d is not None]
+    if not with_lfs:
+        # On Linux sh, git and the real git-lfs share /usr/bin (CI runs
+        # 47227470619 / 47497669412: the hook went on and ran the identity
+        # gate), so every dir holding a git-lfs is dropped; sh itself is
+        # invoked by absolute path and the first line needs only builtins.
+        dirs = [d for d in dirs if not _holds_git_lfs(d)]
+    path = os.pathsep.join(str(d) for d in dirs)
     env.update({"PATH": path, "PYTHON": "python",
                 "STUB_LOG": str(tmp_path / "steps.log")})
     return {"repo": repo, "env": env, "log": tmp_path / "steps.log"}
@@ -179,6 +203,11 @@ def test_on_the_clean_path_the_hook_status_is_the_lfs_status(tmp_path):
 
 
 def test_a_missing_git_lfs_stops_the_hook_with_two_before_any_gate_runs(tmp_path):
-    rc, steps = _run(_fixture(tmp_path, with_lfs=False))
+    kit = _fixture(tmp_path, with_lfs=False)
+    # Precondition: the PATH the hook sees really holds no git-lfs, else a
+    # pass here would only say the box had one.
+    held = [d for d in kit["env"]["PATH"].split(os.pathsep) if _holds_git_lfs(Path(d))]
+    assert held == []
+    rc, steps = _run(kit)
     assert rc == 2
     assert steps == []

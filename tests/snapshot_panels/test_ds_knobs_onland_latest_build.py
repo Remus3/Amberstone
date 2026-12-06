@@ -51,6 +51,13 @@ _SETUP = """async () => {
     d.hidden = true;
     real.parentElement.appendChild(d);
   }
+  // Park the page's own card: active_match.js re-renders #csv-ds-knobs on
+  // its ticks with the fixture build (items=3006,3087,3085), and after the
+  // reset that render asked again THROUGH the hold below, taking request
+  // slot 0 (CI runs 47227470619 / 47295330423 / 47497669412; reproduced
+  // locally by holding 6 s after this setup). With no element by that id
+  // the page's cluster render skips the card.
+  real.id = 'u438-parked';
   window.__u438 = [];
   const orig = window.fetch.bind(window);
   window.fetch = (url, opts) => {

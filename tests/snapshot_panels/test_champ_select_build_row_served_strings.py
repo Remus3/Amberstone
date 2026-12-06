@@ -102,22 +102,28 @@ def _open(mock_server, pw_browser, mode, body, ready):
     return ctx, page, errors
 
 
-def _wait_icons_failed(page, row_sel, img_sel):
+def _read_when_icons_failed(page, row_sel, img_sel, read_js):
     # Every item icon 404s locally, then on the CDN, so the onerror fallback
     # has run both rounds once each icon carrying a handler is hidden (an
     # onerror script that throws before hiding never gets there, and the
     # wait times out). An icon whose handler a quote cut off never hides, so
     # the wait counts only icons with a handler; the caller then asserts all
     # three are hidden.
-    page.wait_for_function(
+    # READ_JS runs in the SAME evaluation that saw the icons hidden: a
+    # separate read after the wait raced a page repaint that rebuilt the row
+    # with fresh, not-yet-failed icons (CI run 47227470619: items 3, imgs 3,
+    # hidden 0 right after the wait had passed).
+    handle = page.wait_for_function(
         "([row, sel]) => { const r = document.querySelector(row);"
         " const imgs = r ? [...r.querySelectorAll(sel)] : [];"
         " const live = imgs.filter((i) => i.hasAttribute('onerror'));"
-        " return imgs.length === 3 && live.length >= 2"
-        " && live.every((i) => i.style.display === 'none'); }",
+        " if (!(imgs.length === 3 && live.length >= 2"
+        " && live.every((i) => i.style.display === 'none'))) return false;"
+        " return (" + read_js + ")(row); }",
         arg=[row_sel, img_sel],
         timeout=10_000,
     )
+    return handle.json_value()
 
 
 _READ_ROW = """(sel) => {
@@ -152,8 +158,7 @@ def test_legacy_row_served_strings_render_as_text(mock_server, pw_browser):
         " return !!r && r.querySelectorAll('.csv-build-spell.is-swapped').length === 1; })()",
     )
     try:
-        _wait_icons_failed(page, _ROW, ".csv-build-item img")
-        got = page.evaluate(_READ_ROW, _ROW)
+        got = _read_when_icons_failed(page, _ROW, ".csv-build-item img", _READ_ROW)
         pwned = page.evaluate("() => document.body.dataset.pwned || null")
     finally:
         _close(ctx, page, errors)
@@ -179,8 +184,8 @@ def test_path_row_item_ids_render_as_text(mock_server, pw_browser):
         f"document.querySelectorAll('{_PATH_ROW}').length === 3",
     )
     try:
-        _wait_icons_failed(page, _PATH_ROW, ".csv-build-path-item img")
-        got = page.evaluate(
+        got = _read_when_icons_failed(
+            page, _PATH_ROW, ".csv-build-path-item img",
             """(sel) => {
   const row = document.querySelector(sel);
   return {itemIds: row.dataset.itemIds,
@@ -191,7 +196,6 @@ def test_path_row_item_ids_render_as_text(mock_server, pw_browser):
           injected: row.closest('.csv-build-row').querySelectorAll('.inj, b, i').length,
           pwned: document.body.dataset.pwned || null};
 }""",
-            _PATH_ROW,
         )
     finally:
         _close(ctx, page, errors)

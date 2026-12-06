@@ -205,7 +205,10 @@ def test_parse_ts_keeps_the_real_schema():
     assert mod._parse_ts(T05) - mod._parse_ts(T00) == pytest.approx(5.0)
 
 
-@pytest.mark.parametrize("ts", ["0001-01-01T00:00:00", "9999-12-31T23:59:59"])
+# The aware rows convert on every platform, so they keep this red on Windows
+# too; the naive 9999 row converts on Linux only (CI 2026-12-04).
+@pytest.mark.parametrize("ts", ["0001-01-01T00:00:00", "9999-12-31T23:59:59",
+                                "9999-12-31T23:59:59Z", "0001-01-01T00:00:00Z"])
 def test_an_out_of_range_timestamp_line_is_skipped(tmp_path, ts):
     sp = _write(tmp_path, [_line(ts, [_use("bad")]), *_good_pair()])
     out = mod.build_loop_timeline(sp)

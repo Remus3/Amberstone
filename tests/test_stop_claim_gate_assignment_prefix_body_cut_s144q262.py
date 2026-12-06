@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from tests._timing_budget import fleet_test_guard
+from tests._timing_budget import best_pair, fleet_test_guard, scaling_ratio
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -245,13 +245,22 @@ def test_the_old_answer_is_kept(shape, tmp_path, monkeypatch):
     "r=$(", "r=$(a (b) c) d; ", 'r="$("', "$r = (", "r=$(git commit -n) x; ",
 ])
 def test_deep_or_long_substitutions_stay_cheap(unit, tmp_path):
+    """Cost stays linear up to COMMAND_PARSE_MAX: read as the 19000/6333
+    character time ratio (linear about 3, quadratic about 9; s181 measured
+    2.9-3.2 here), not a seconds bar. The `git commit` unit runs 1.5 s here
+    and 2.0-2.35 s on CI runners, so the old single-shot 2.0 s bar tracked
+    the machine (CI runs 47227470619 / 47497669412). A run that takes under
+    50 ms at full size is cheap whatever its ratio (timer noise dominates)."""
     caller, _rc_common = _repos(tmp_path)
-    command = (unit * (19000 // len(unit)))[:19000]
-    assert len(command) <= gate.COMMAND_PARSE_MAX
-    start = time.perf_counter()
-    gate._bypass_targets(command, caller)
-    gate._assignment_cut_commands(command)
-    assert time.perf_counter() - start < fleet_test_guard.budget(2.0)
+
+    def run(size):
+        command = (unit * (size // len(unit)))[:size]
+        assert len(command) <= gate.COMMAND_PARSE_MAX
+        return lambda: (gate._bypass_targets(command, caller),
+                        gate._assignment_cut_commands(command))
+
+    t_small, t_big = best_pair(run(19000 // 3), run(19000))
+    assert t_big < 0.05 or scaling_ratio(t_small, t_big) < 5.0, (t_small, t_big)
 
 
 @pytest.mark.parametrize("depth", [8, 64, 400])

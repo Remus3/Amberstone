@@ -16,7 +16,9 @@ against the tree is corrected here; the 2026-06-22 body is otherwise kept as wri
 - The 12 page-commit abbreviations in "Priority order + status" were pre-rewrite shas
   and did not resolve; they are repaired in place to the live commits (matched by
   subject and the 2026-06-22 date, as `docs/SHA_CITATION_MAP.md` does for the history
-  files). The six feature-lift shas already resolved and are unchanged.
+  files). The six feature-lift shas were pre-rewrite shas too (they resolved only in a
+  clone that still held the old objects, never on a fresh clone; CI 2026-12-04) and are
+  repaired in place the same way (s181).
 - The palette hexes and the 13/15/18 type floors below are the 2026-06-22 directive,
   not the live tokens: the type scale in `web/css/tokens.css` has since moved to
   16/18/22 (`--fs-xs` / `--fs-sm` / `--fs-md`), and the palette is re-tinted per theme
@@ -98,13 +100,13 @@ commit + push. Verified-NOT-built: 1b (no team aggregator), 5 route. Verified RE
 
 ### FEATURE-LIFT TAIL COMPLETE 2026-06-22 (ledger item 590, 6 commits pushed)
 All buildable lifts shipped + live-proven; cross-lift regression 236/236 snapshot+backend green.
-- 1a counter-pick hero `b3fa4a7f` - 1b ally AD/AP meter `b686da59` (new /api/champ-select/team-damage-mix)
-- 3 home last-20 W/L strip + WR `87240826` (last20 injected into /api/home/summary)
-- 2a PGR decomposition 5-bar `cf1896ae` (consumes components+weights_used; 2b carry metrics were
+- 1a counter-pick hero `5793c546` - 1b ally AD/AP meter `e2980d89` (new /api/champ-select/team-damage-mix)
+- 3 home last-20 W/L strip + WR `0f49a314` (last20 injected into /api/home/summary)
+- 2a PGR decomposition 5-bar `fc71b51d` (consumes components+weights_used; 2b carry metrics were
   ALREADY shipped s219; 2c @15 DROPPED - no backing data)
-- 4 history season WR + filters `4d5a9425` (retired the "needs Riot key" stub; caught+fixed a
+- 4 history season WR + filters `6bc8366b` (retired the "needs Riot key" stub; caught+fixed a
   win_rate percent-vs-fraction unit bug)
-- 5 ready-check toggle `8370fe7d` - new core/auto_accept_pref.py + GET/POST /api/lcu/auto-accept +
+- 5 ready-check toggle `6452e837` - new core/auto_accept_pref.py + GET/POST /api/lcu/auto-accept +
   operator-AUTHORIZED minimal frozen lcu_client.py gate; UNIFIED into the existing lobby Auto-Accept
   toggle (one control, both mechanisms) rather than a 2nd switch.
 OWED (still): live in-game overlay capture (eye-line layout + S0 pulse) - no live game this run.

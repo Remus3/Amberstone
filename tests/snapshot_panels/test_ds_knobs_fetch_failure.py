@@ -75,10 +75,15 @@ def _overlay(mock_server, pw_browser, answer, calls):
 
 
 # Same synthetic locked champion (222 = Jinx) and mount as
-# test_ds_knob_rows_honest_and_spoken.py.
+# test_ds_knob_rows_honest_and_spoken.py, minus its module reset: the
+# context is fresh, so there is nothing stale to clear, and a reset here
+# wiped the failure the page's own fixture-build mount had just recorded,
+# so the page's next tick asked that key again (CI runs 47227470619 /
+# 47295330423 / 47497669412, "items=...: 2"; reproduced locally by holding
+# the page 6 s after the re-renders). That second ask was the reset's, not
+# the product's.
 _MOUNT = """async () => {
   const k = await import('/js/panels/ds_knobs.js');
-  if (k._resetDsKnobs) k._resetDsKnobs();
   k.renderDsKnobs(document.getElementById('csv-ds-knobs'),
                   { my_champion: 222, queue_id: 420 });
 }"""
@@ -159,6 +164,10 @@ def test_a_failed_or_terminal_answer_paints_its_line_not_resolving(
             arg=[f"{rows_sel} .{pre}-empty", want], timeout=10_000)
         if card == "dashboard":
             page.evaluate(_RERENDER)
+            # Hold through the page's own next repaint, as the overlay
+            # branch does, so a refetch on a tick is seen here too: with the
+            # old reset the second ask landed inside 6 s locally, not 2.5 s.
+            page.wait_for_timeout(6000)
         else:
             # The overlay pane repaints on its own state ticks.
             page.wait_for_timeout(2500)

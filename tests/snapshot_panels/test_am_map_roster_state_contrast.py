@@ -36,8 +36,10 @@ import pytest
 
 from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_ui_mock_active_match_map_stall import (
+    _COUNT_JS,
     _MAP_PNG,
     _ROSTER_JS,
+    _advance_answered,
     _Feed,
 )
 
@@ -140,6 +142,7 @@ def _measure(mock_server, pw_browser, theme):
     page = ctx.new_page()
     page.clock.install()
     page.add_init_script(_WS_STUB)
+    page.add_init_script(_COUNT_JS)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.route("**/api/vision-state*", feed)
@@ -158,7 +161,12 @@ def _measure(mock_server, pw_browser, theme):
         roster = page.evaluate(_ROSTER_JS)
         live = page.evaluate(_MEASURE)
         feed.kind = "frozen"
-        page.clock.run_for(15_000)
+        # Tick by tick, each poll settled (s181): with one run_for a slow
+        # runner landed the first frozen answer - a NEW t_now, so an
+        # advance - only after the span, the clock then stood still and the
+        # roster never went stale (CI run 47497669412: three themes timed
+        # out on this wait). See _advance in the stall file.
+        _advance_answered(page, 15_000)
         page.wait_for_function(
             f"JSON.stringify(({_ROSTER_JS})()) === "
             f"{json.dumps(json.dumps(_ROSTER_STALE, separators=(',', ':')))}",

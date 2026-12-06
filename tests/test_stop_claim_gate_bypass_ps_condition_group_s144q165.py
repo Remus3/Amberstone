@@ -70,7 +70,7 @@ import time
 import pytest
 
 from tools import stop_claim_gate as gate
-from tests._timing_budget import fleet_test_guard
+from tests._timing_budget import best_pair, fleet_test_guard, scaling_ratio
 
 COUNTED = [
     "foreach ($f in (bash -c 'git commit -n')) { echo }",
@@ -411,10 +411,21 @@ def test_nested_group_bodies_stay_linear(head):
     'foreach ($f in powershell -Command "foreach ($g in '])
 def test_nested_groups_in_a_launcher_stay_cheap(head):
     """Verifier round 5: 30 nested groups inside a launcher's script took
-    1.1-1.4 s (HEAD 0.04 s) before the bodies were emptied."""
+    1.1-1.4 s (HEAD 0.04 s) before the bodies were emptied: the walk grew
+    with the DEPTH at a fixed length. Read as the depth-30 / depth-1 time
+    ratio at the same 19900 characters (emptied bodies: about 1, s181
+    measured 0.87-0.90 here; whole bodies: one walk per level), not a
+    seconds bar: the fixed walk now takes 0.33-0.63 s here and 1.0-1.17 s
+    on CI runners, so the old 1.0 s bar tracked the machine (CI runs
+    47227470619 / 47497669412)."""
     command = _nested(head, ')") { }', 30)
     assert len(command) <= gate.COMMAND_PARSE_MAX
-    start = time.perf_counter()
     assert gate._has_bypass(command) is False
     assert gate._bypass_targets(command, ".") == []
-    assert time.perf_counter() - start < fleet_test_guard.budget(1.0)
+
+    def run(depth):
+        cmd = _nested(head, ')") { }', depth)
+        return lambda: (gate._has_bypass(cmd), gate._bypass_targets(cmd, "."))
+
+    t_small, t_big = best_pair(run(1), run(30))
+    assert scaling_ratio(t_small, t_big) < 2.0, (t_small, t_big)

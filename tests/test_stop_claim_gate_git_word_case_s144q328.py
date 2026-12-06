@@ -145,12 +145,24 @@ def _old(func, *args, **kwargs):
     return contextvars.copy_context().run(run)
 
 
+def _case_folding_fs(tmp_path) -> bool:
+    """True when this file system finds `rc` under the name `RC`."""
+    return (tmp_path / "RC").exists()
+
+
 @pytest.mark.parametrize("shape", NOW_COUNTED)
 def test_a_git_word_in_any_case_counts_at_rc(shape, tmp_path):
     caller, rc_common = _repos(tmp_path)
     assert gate._has_bypass(shape) is True
     assert "rc" in _lower_names(gate._bypass_targets(shape, caller))
-    assert gate._bypass_hits_rc(shape, caller, rc_common) is True
+    # A `-u` attribute that upper-cases the PATH too (`C='git -C ../rc
+    # commit'`) places `../RC`. That is RC only on a case-folding file
+    # system (NTFS here); on Linux ext4 `../RC` is another, absent directory
+    # (CI runs 47227470619 / 47497669412 answered False, and git itself
+    # would fail there), so the expectation follows the file system.
+    names = _names(gate._bypass_targets(shape, caller))
+    want = _case_folding_fs(tmp_path) if "RC" in names else True
+    assert gate._bypass_hits_rc(shape, caller, rc_common) is want
 
 
 @pytest.mark.parametrize("shape", NOW_COUNTED)

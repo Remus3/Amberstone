@@ -108,6 +108,17 @@ def test_huge_int_is_a_value_error_not_overflow(exponent):
         P.parse_profile(_mut(lambda d: d.update(base=[big, 1440])))
 
 
+def test_huge_int_inside_a_rendered_list_keeps_the_callers_message():
+    # On Python 3.12 reprlib raises on an int past the str digit limit even
+    # inside a list (CI 3.12.16; 3.14 renders a placeholder), and that
+    # ValueError replaced the "box must be" message the caller was raising.
+    big = 10 ** 5000
+    with pytest.raises(ValueError, match="box must be"):
+        P._box([big, 1, 2, 3, 4])
+    for v in (big, [big, 1], {"k": big}):
+        assert len(P._short(v)) <= 80
+
+
 # ---------------------------------------------------------------------------
 # S144-T-1417: parse_profile raises only ValueError; load_profile never raises
 

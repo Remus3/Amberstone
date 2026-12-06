@@ -42,9 +42,16 @@ pydantic
 #   portalocker - core/decision_detector.py, imported by the dashboard POST
 #                 dispatch inside tests/test_dead_endpoint_cleanup_item186.py's
 #                 in-process server (its absence read as RemoteDisconnected)
+# MEASURED 2026-12-04, docs-guards run 47227470987 (2 collection errors, so
+# NOTHING else in the selection ran): the s180 selection picks two modules
+# that import websockets at module load.
+#   websockets  - core/obs_publisher.py (tests/test_obs_cv_minimap_plan_doc_claims_s144p946.py)
+#                 and agents/agent2_backend/ws_server.py via agents/supervisor.py
+#                 (tests/test_supervisor_ephemeral_true_audit_s144.py)
 json5
 anthropic
 portalocker
+websockets
 
 # Pinned in requirements.in, NOT installed here (machine-read lines; the reason
 # is required). Move a name up into the list above, and drop its line here,
@@ -53,4 +60,3 @@ portalocker
 # docs-guards-not-installed: opencv-python - imaging stack (a ~60 MB wheel plus numpy); no selected module executes cv2 (41216101159)
 # docs-guards-not-installed: Pillow - imaging stack; no selected module executes PIL (41216101159)
 # docs-guards-not-installed: psutil - no selected module executes it (41216101159); left out so the job stays as small as its selection needs
-# docs-guards-not-installed: websockets - no selected module executes it (41216101159); left out so the job stays as small as its selection needs

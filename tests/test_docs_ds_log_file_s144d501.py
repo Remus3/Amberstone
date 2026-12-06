@@ -1330,10 +1330,16 @@ def test_reaper_sweeps_run_the_row_policy_hourly_on_both_paths(
     assert len(spawned) == 1, "start() did not hand the AppLoop one sweep coroutine"
     # A fresh loop on its own thread (tests/_asyncio_isolation.py): a bare
     # asyncio.run() fails in any worker a snapshot_panels test ran in first.
+    # Only rows recorded from here on: on Linux a joined thread's ident is
+    # handed straight to the next thread (pthread_t reuse; measured, WSL
+    # Ubuntu and CI runs 47227470619 / 47497669412 "want one sweep, got 2"),
+    # so the loop thread can carry the dead worker's ident and an ident
+    # filter alone would also count the thread path's sweep.
+    before = len(sweeps)
     ran: dict = {}
     run_coro_capturing_thread(spawned[0], ran)
     here = ran["loop_thread"]
-    _assert_row_policy([p for t, p in sweeps if t == here], tmp_path)
+    _assert_row_policy([p for t, p in sweeps[before:] if t == here], tmp_path)
     assert [d for t, d in sleeps if t == here] == [3600]
 
     assert log_retention._DEFAULT_INTERVAL_S == 3600

@@ -12,10 +12,12 @@ The 2026-06-22 body is kept as the record; a Status section corrects it and the 
 by commit subject and date). This file pins each correction:
 
   * the Status section sits before the directive and the record below is unedited;
-  * the repaired shas are exactly the pinned table, the dead abbreviations are gone, and the six feature-lift shas are
-    unchanged;
-  * on a full clone every cited sha resolves to a commit whose subject says the page it is cited for and whose date is
-    2026-06-22 (a shallow clone - the docs-guards workflow checks out at depth 1 - checks the text half only);
+  * the repaired shas are exactly the pinned table and the dead abbreviations are gone; the six feature-lift shas, once
+    pinned "unchanged", were pre-rewrite too (green only in a clone still holding the old objects, red on CI
+    2026-12-04) and are repaired the same way (s181);
+  * on a full clone every cited sha is an ancestor of HEAD and resolves to a commit whose subject says the page it is
+    cited for and whose date is 2026-06-22 (a shallow clone - the docs-guards workflow checks out at depth 1 - checks
+    the text half only);
   * the claims the Status section makes about ``tokens.css``, ``themes.css``, ``hextech.css``, the adjudicator and the
     ROADMAP row hold.
 """
@@ -49,13 +51,15 @@ _PAGE_SHAS = {
 _DEAD = ("ce3149fc", "d33f40a0", "a5db9691", "f3ce6e40", "2b250b60", "8069d0b9",
          "711fa3d7", "4e29ac49", "591ff515", "247e8dff", "8ac8e8ff", "5719f823")
 _LIFT_SHAS = {
-    "b3fa4a7f": "counter-pick HERO card",
-    "b686da59": "ally AD/AP damage-lean meter",
-    "87240826": "home last-20 W/L pip strip",
-    "cf1896ae": "PGR score-decomposition 5-bar",
-    "4d5a9425": "history season WR",
-    "8370fe7d": "controllable ready-check auto-accept",
+    "5793c546": "counter-pick HERO card",
+    "e2980d89": "ally AD/AP damage-lean meter",
+    "0f49a314": "home last-20 W/L pip strip",
+    "fc71b51d": "PGR score-decomposition 5-bar",
+    "6bc8366b": "history season WR",
+    "6452e837": "controllable ready-check auto-accept",
 }
+# the six pre-rewrite lift abbreviations the tail cited until s181 (not on HEAD's history)
+_DEAD_LIFT = ("b3fa4a7f", "b686da59", "87240826", "cf1896ae", "4d5a9425", "8370fe7d")
 
 
 def _git(*args: str) -> str:
@@ -68,6 +72,15 @@ def _read(rel: str) -> str:
 
 def _is_shallow() -> bool:
     return _git("rev-parse", "--is-shallow-repository") == "true"
+
+
+def _on_head(sha: str) -> bool:
+    # A dev clone still holds pre-rewrite objects, so `git log <sha>` answering
+    # proves only that the object exists here, not that a fresh clone has it
+    # (the six lift shas resolved locally and failed on CI runs 47227470619 /
+    # 47497669412). Ancestry of HEAD is what every clone shares.
+    return subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], cwd=REPO_ROOT,
+                          capture_output=True, check=False).returncode == 0
 
 
 def test_the_status_section_sits_before_the_directive_and_the_record_is_kept():
@@ -96,7 +109,9 @@ def test_the_lift_shas_are_unchanged_and_named_in_the_tail():
     tail = _TEXT.split("### FEATURE-LIFT TAIL COMPLETE", 1)[1].split("## Per-page moves", 1)[0]
     cited = set(re.findall(r"`([0-9a-f]{8})`", tail))
     assert cited == set(_LIFT_SHAS), cited ^ set(_LIFT_SHAS)
-    assert "The six feature-lift shas already resolved and are unchanged" in _FLAT
+    for dead in _DEAD_LIFT:
+        assert dead not in _TEXT, dead
+    assert "The six feature-lift shas were pre-rewrite shas too" in _FLAT
 
 
 def test_on_a_full_clone_every_cited_sha_is_a_2026_06_22_commit_for_its_page():
@@ -105,11 +120,13 @@ def test_on_a_full_clone_every_cited_sha_is_a_2026_06_22_commit_for_its_page():
         assert _git("rev-parse", "HEAD")
         return
     for sha, (_line, words) in _PAGE_SHAS.items():
+        assert _on_head(sha), sha
         subject = _git("log", "-1", "--format=%ad %s", "--date=short", sha)
         assert subject.startswith("2026-06-22 "), (sha, subject)
         for w in words:
             assert w in subject, (sha, subject)
     for sha, words in _LIFT_SHAS.items():
+        assert _on_head(sha), sha
         subject = _git("log", "-1", "--format=%ad %s", "--date=short", sha)
         assert subject.startswith("2026-06-22 ") and words in subject, (sha, subject)
     for dead in _DEAD:
