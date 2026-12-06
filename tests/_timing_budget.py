@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import time
 from pathlib import Path
 
 _KIT_FILE = Path(__file__).resolve().parent.parent / "ops" / "fleet_kit" / "fleet_test_guard.py"
@@ -38,3 +39,25 @@ def _load():
 
 
 fleet_test_guard = _load()
+
+
+def best_pair(small, big, repeats=3):
+    """Min wall time of SMALL() and of BIG(), runs interleaved.
+
+    For a cost-SCALING check (s181): ``big / small`` is unitless, so it holds
+    on a fast idle box and on a loaded CI runner alike, where a seconds bar
+    tracks the machine (the stop_claim_gate linear-cost tests passed at
+    0.9-1.5 s locally and failed at 1.6-2.4 s on hosted runners, CI runs
+    47227470619 / 47497669412). Interleaving puts a load spike on both
+    sides; the min drops one-off stalls. A linear cost tripled in size reads
+    about 3, a quadratic one about 9 (measured control: 9.06).
+    """
+    t_small, t_big = [], []
+    for _ in range(repeats):
+        start = time.perf_counter()
+        small()
+        t_small.append(time.perf_counter() - start)
+        start = time.perf_counter()
+        big()
+        t_big.append(time.perf_counter() - start)
+    return min(t_small), min(t_big)

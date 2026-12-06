@@ -46,6 +46,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._timing_budget import best_pair
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -316,13 +317,15 @@ def test_split_bodies_read_past_a_hidden_close():
 ])
 def test_a_hidden_close_nest_costs_linear(unit, tmp_path):
     """Only the first plain scan per reading may run to the end; after it
-    the reading closes the aware way, so 900 units stay linear (measured
-    0.4-1.0 s at about 14000 characters)."""
-    shape = unit * 900 + "git -C ../rc commit -n"
-    best = None
-    for _ in range(2):
-        start = time.perf_counter()
-        gate._bypass_targets(shape, tmp_path.as_posix())
-        elapsed = time.perf_counter() - start
-        best = elapsed if best is None else min(best, elapsed)
-    assert best < 1.5, best
+    the reading closes the aware way, so the cost stays linear in the units
+    (measured 0.4-1.0 s at about 14000 characters). Read as the 900/300 time
+    ratio (linear about 3, quadratic about 9; s181 measured 3.0-3.3 here)
+    rather than a seconds bar, which tracked the machine: 0.6-1.35 s locally,
+    1.59-1.75 s on CI runners against the old 1.5 s bar (best_pair in
+    tests/_timing_budget.py)."""
+    def run(k):
+        shape = unit * k + "git -C ../rc commit -n"
+        return lambda: gate._bypass_targets(shape, tmp_path.as_posix())
+
+    t_small, t_big = best_pair(run(300), run(900))
+    assert t_big / t_small < 5.0, (t_small, t_big)

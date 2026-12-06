@@ -35,6 +35,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._timing_budget import best_pair
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -253,14 +254,16 @@ def test_the_split_walk_reads_a_skipped_piece_s_bodies(shape, tmp_path):
 
 
 def test_a_long_run_of_split_substitutions_costs_linear(tmp_path):
-    """Each piece resumes the reading once: 900 split substitutions in one
-    statement stay well inside the q379 cost bar (linear)."""
-    shape = "echo " + "$(a; b) " * 900 + "$(cd ../rc; git commit -n)"
-    best = None
-    for _ in range(2):
-        start = time.perf_counter()
-        targets = gate._bypass_targets(shape, tmp_path.as_posix())
-        elapsed = time.perf_counter() - start
-        best = elapsed if best is None else min(best, elapsed)
-    assert targets
-    assert best < 1.5, best
+    """Each piece resumes the reading once: the cost of a run of split
+    substitutions is linear in its length. Read as the 900/300 time ratio
+    (linear about 3, quadratic about 9; s181 measured 2.4 here) rather than
+    a seconds bar, which tracked the machine: 0.93-1.08 s locally, 1.56-1.75 s
+    on CI runners against the old 1.5 s bar (best_pair in
+    tests/_timing_budget.py)."""
+    def run(k):
+        shape = "echo " + "$(a; b) " * k + "$(cd ../rc; git commit -n)"
+        return lambda: gate._bypass_targets(shape, tmp_path.as_posix())
+
+    assert run(900)()
+    t_small, t_big = best_pair(run(300), run(900))
+    assert t_big / t_small < 5.0, (t_small, t_big)
