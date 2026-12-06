@@ -797,6 +797,13 @@ _PROD_PATH_GLOBALS = (
     # exists, any test resolving by default would pick up the live key.
     # Pinned by tests/test_api_key_single_lookup_env_apikey.py.
     ("core.anthropic_key", "_KEY_ROOT", "anthropic_key_root", True),
+    # s181 C13b: another READ. tft/tft_coach_engine.py `_LIVE_DATA_FILE`
+    # (data/tft_live_data.json, the live vision feed) is read at call time
+    # by `_live_data()`, and its "augments" list replaces the state's
+    # items_str in `_build_prompt`. A live file on Legion turned
+    # tests/test_tft_coach_prompt_rm845.py's positive control red in the
+    # main checkout only. Absent under the redirect = a fresh clone's state.
+    ("tft.tft_coach_engine", "_LIVE_DATA_FILE", "tft_live_data/tft_live_data.json", False),
 )
 
 

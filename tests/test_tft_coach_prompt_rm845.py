@@ -423,6 +423,19 @@ def test_meta_opinion_lines_need_a_verified_meta(tmp_path, monkeypatch):
     assert [s for s in _OPINION_LINES if s in msg2] == []
 
 
+def test_the_live_vision_file_is_redirected_out_of_the_tree():
+    """s181 C13b: _build_prompt reads data/tft_live_data.json (the live
+    vision feed, gitignored) through the module global _LIVE_DATA_FILE, and
+    its "augments" list REPLACES the state's items_str. On Legion the vision
+    process wrote one (augments "Singled Out", "Evenshroud"), so the
+    positive control above lost its ACTIVE AUGMENTS line in the main
+    checkout and passed in a fresh worktree. tests/conftest.py
+    _PROD_PATH_GLOBALS must move the read out of the repo for every test."""
+    from tft import tft_coach_engine as eng
+    current = Path(eng._LIVE_DATA_FILE).resolve()
+    assert not current.is_relative_to(REPO_ROOT), current
+
+
 # -- the answer parser follows the set ----------------------------------------
 
 def test_carousel_answer_is_rewritten_to_god_boon_only_for_a_gods_set():
