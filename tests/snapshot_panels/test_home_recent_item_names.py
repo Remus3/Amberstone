@@ -37,11 +37,17 @@ INDEX = ROOT / "web" / "data" / "items_index.json"
 TS = "2025-01-16 18:05:00"
 _VIEWPORTS = [(1920, 1080), (1920, 920)]
 
+_IMPORT = """async () => {
+  window.__rcItems = (await import('/js/lib/items_index.js')).ITEMS;
+}"""
+
+# s181 (RM-2133): wait_for_function does not await a Promise, so the import
+# runs once through evaluate and the predicate stays SYNC.
 _READY = (
-    "async () => document.body.dataset.view === 'home'"
+    "() => document.body.dataset.view === 'home'"
     " && document.querySelectorAll('#home-recent-list .home-recent-card')"
     ".length === 3"
-    " && (await import('/js/lib/items_index.js')).ITEMS.ready")
+    " && !!window.__rcItems && window.__rcItems.ready")
 
 _READ = r"""() => ({
   cards: Array.from(document.querySelectorAll(
@@ -101,6 +107,7 @@ def _open(mock_server, pw_browser, viewport, home=None, index=None):
         page.route("**/data/items_index.json", _fulfil(json.dumps(index)))
     page.goto(mock_server.url + "/?ui_mock=1&mode=sr#home",
               wait_until="domcontentloaded", timeout=15_000)
+    page.evaluate(_IMPORT)
     page.wait_for_function(_READY, timeout=12_000)
     return ctx, page, errors
 

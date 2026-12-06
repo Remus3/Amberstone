@@ -144,8 +144,13 @@ _PANEL_JS = r"""
 })
 """
 
-_LIVE_JS = """async () => {
-  const { state } = await import('/js/lib/state.js');
+_LIVE_IMPORT = """async () => {
+  window.__rcState = (await import('/js/lib/state.js')).state;
+}"""
+
+_LIVE_JS = """() => {
+  const state = window.__rcState;
+  if (!state) return false;
   const lc = state.latest && state.latest.liveclient;
   return state.mode === 'aram' && !!lc && Object.keys(lc).length > 0;
 }"""
@@ -175,6 +180,7 @@ def _open(pw_browser, mock_server, shown):
     # The routed stream has landed the live game: the page state holds a
     # non-empty liveclient block and the ARAM mode (the gates the retired
     # polls waited on are open).
+    page.evaluate(_LIVE_IMPORT)
     page.wait_for_function(_LIVE_JS, timeout=10_000)
     return ctx, page, errors, crop, vs
 
