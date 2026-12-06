@@ -12,7 +12,13 @@
 //   STATE is blank, or DONE / FAIL (validated /done marker), NEEDS, STALE, BLOCK
 //   (v14: a progress row or the loop status says blocked - an outside condition
 //   such as a proxy outage), HALT, FALLBK (v20: the loop status says headless
-//   runs moved to the armed fallback route after a 7-day limit).
+//   runs moved to the armed fallback route after a 7-day limit), BUSYnn (v36
+//   Insights W49, tokens.json state busy / warn: nn >= LIVE_WARN Claude sessions
+//   live on the machine - a top-level transcript <acct>/projects/<dir>/<sid>.jsonl
+//   written in the last LIVE_WINDOW_S, the same 10-minute bucket Fleet Insights
+//   counts; silent below LIVE_WARN; lowest precedence; cached LIVE_TTL_MS;
+//   FLEET_SESSION_ROOTS (path-delimited account dirs) overrides the default
+//   ~/.claude, ~/.claude-acct<n> and CLAUDE_CONFIG_DIR. Cause: MAIN live-sessions doc).
 //   Absent value -> `--` in its slot. Narrow COLUMNS drops whole slots from the
 //   RIGHT; a slot never shrinks. Percent slots reserve two cells for the
 //   problem mark (>= 70 -> 33 + `!`, >= 90 -> 1;31 + `!!`), so a mark never
@@ -43,7 +49,11 @@ const { execFileSync } = require('child_process');
 
 const SLOTS = [['state', 6], ['acct', 2], ['code', 8], ['branch', 12],
   ['ctx', 10], ['h5', 9], ['d7', 9], ['model', 11]];
-const STATE_SGR = { DONE: '1;32', FAIL: '1;31', STALE: '1;31', NEEDS: '1;33', HALT: '35', BLOCK: '1;33', FALLBK: '1;33' };
+const STATE_SGR = { DONE: '1;32', FAIL: '1;31', STALE: '1;31', NEEDS: '1;33', HALT: '35', BLOCK: '1;33', FALLBK: '1;33',
+  BUSY: '1;33' };
+const LIVE_WARN = 8;
+const LIVE_WINDOW_S = 600;
+const LIVE_TTL_MS = 30000;
 const ROW_GLYPH = { running: '[>]', done: '[+]', failed: '[x]', stale: '[!]',
   needs: '[?]', halted: '[=]', blocked: '[#]', abandoned: '[~]' };
 const ROW_SGR = { running: '1', failed: '1;31', stale: '1;31', needs: '1;33', halted: '35',
@@ -183,6 +193,71 @@ function dirtyCount(worktree, now) {
     fs.renameSync(tmp, file);
   } catch (e) { /* cache is optional */ }
   return n;
+}
+
+// ---------------------------------------------------------------- live sessions (v36)
+
+function sessionRoots(env) {
+  // Account config dirs whose projects/ hold the transcripts. FLEET_SESSION_ROOTS wins.
+  if (env.FLEET_SESSION_ROOTS !== undefined) {
+    return String(env.FLEET_SESSION_ROOTS).split(path.delimiter).filter(Boolean);
+  }
+  const home = os.homedir();
+  const out = [path.join(home, '.claude')];
+  try {
+    for (const n of fs.readdirSync(home)) if (/^\.claude-acct\d+$/i.test(n)) out.push(path.join(home, n));
+  } catch (e) { /* no home listing */ }
+  if (env.CLAUDE_CONFIG_DIR) out.push(env.CLAUDE_CONFIG_DIR);
+  const seen = new Set();
+  return out.filter((p) => { const k = norm(p); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+function countLive(roots, nowMs) {
+  // Top-level <root>/projects/<dir>/<sid>.jsonl written within LIVE_WINDOW_S.
+  // Sub-agent transcripts live one level down (<sid>/subagents/) and never count.
+  const floor = nowMs - LIVE_WINDOW_S * 1000;
+  let n = 0;
+  for (const root of roots) {
+    const pr = path.join(root, 'projects');
+    let dirs = [];
+    try { dirs = fs.readdirSync(pr, { withFileTypes: true }); } catch (e) { continue; }
+    for (const d of dirs) {
+      if (!d.isDirectory()) continue;
+      const dp = path.join(pr, d.name);
+      let files = [];
+      try { files = fs.readdirSync(dp, { withFileTypes: true }); } catch (e) { continue; }
+      for (const f of files) {
+        if (!f.isFile() || !f.name.endsWith('.jsonl')) continue;
+        try { if (fs.statSync(path.join(dp, f.name)).mtimeMs >= floor) n++; } catch (e) { /* gone */ }
+      }
+    }
+  }
+  return n;
+}
+
+function liveSessions(env, nowMs) {
+  // Cached per root set for LIVE_TTL_MS; null on any failure (the slot stays silent).
+  const roots = sessionRoots(env);
+  const key = crypto.createHash('sha1').update(roots.map(norm).join('|')).digest('hex').slice(0, 16);
+  const dir = path.join(os.tmpdir(), 'fleet-statusline');
+  const file = path.join(dir, 'live-' + key + '.json');
+  const c = readJson(file);
+  if (c && typeof c.n === 'number' && nowMs - c.t < LIVE_TTL_MS && c.t <= nowMs) return c.n;
+  let n = null;
+  try { n = countLive(roots, nowMs); } catch (e) { n = null; }
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = file + '.' + process.pid + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ t: nowMs, n }));
+    fs.renameSync(tmp, file);
+  } catch (e) { /* cache is optional */ }
+  return n;
+}
+
+function busyText(n) {
+  // 'BUSYnn' at or past LIVE_WARN, '' below (silent).
+  if (typeof n !== 'number' || n < LIVE_WARN) return '';
+  return 'BUSY' + Math.min(n, 99);
 }
 
 // ---------------------------------------------------------------- /done marker
@@ -475,6 +550,7 @@ function render(d, opts) {
   else if (rows.some((r) => r.state === 'blocked') || (main && blocked(main))) state = 'BLOCK';
   else if (main && halted(main)) state = 'HALT';
   else if (main && fallingBack(main)) state = 'FALLBK';
+  else state = busyText(opts.live !== undefined ? opts.live : liveSessions(env, nowMs));
   const cfg = env.CLAUDE_CONFIG_DIR || '';
   const am = /acct(\d+)/i.exec(path.basename(cfg));
   const acct = 'A' + (am ? am[1] : '1');
@@ -487,7 +563,7 @@ function render(d, opts) {
   // The model name gives way so the effort is never cut off.
   const model = [shortModel(d).slice(0, eff ? 11 - eff.length - 1 : 11).replace(/[.-]+$/, ''), eff].filter(Boolean).join(' ') || '--';
   const vals = {
-    state: { text: state, sgr: STATE_SGR[state] },
+    state: { text: state, sgr: STATE_SGR[state.replace(/\d+$/, '')] },
     acct: { text: acct },
     code: { text: code ? code + (lane ? '/L' + lane.lane : '') : '--' },
     branch: { text: branch },
@@ -507,7 +583,7 @@ function readStdin() {
 
 module.exports = { render, progressRows, rowLine, rowLines, markerVerdict, gitInfo, headOf,
   mainHead, codeOf, laneOf, pctSlot, fitSlots, fmtEta, etaClock, startedClock, runClock, fmtHalfMin, fmtClock, overrun, SLOTS, ascii, ownerDead,
-  ABANDON_S, DROP_S };
+  ABANDON_S, DROP_S, sessionRoots, countLive, liveSessions, busyText, LIVE_WARN, LIVE_WINDOW_S };
 
 if (require.main === module) {
   let out;

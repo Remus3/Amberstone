@@ -155,6 +155,25 @@ v21 KIT-COMMIT-SCALE (CS FIX 2026-10-22, folded into unqueued v21):
      a lone run is not refused after WAIT_S. An explicit
      FLEET_SUITE_COMMIT_MARGIN_MB stays absolute. Where CommitLimit cannot be
      read the absolute values apply (and admission is a no-op anyway).
+v35 ROLLOUT-MEM-ADMIT (MAIN ruling 2026-12-03-rollout-mem-admit; LW FIX 2042):
+ 19. DEADLINE: `run --deadline EPOCH` (else env FLEET_SUITE_DEADLINE) makes the
+     wait deadline-aware: on every poll, when now + the expected hold
+     (expected_hold_s: median hold of the (tree, cmd)'s last COMMIT_WINDOW
+     rows, else of the tree's regular rows, else 0) + DEADLINE_SLACK_S (120)
+     passes the deadline, the run refuses (rc 3, "SUITE-GATE: DEADLINE");
+     the effective timeout is min(--timeout, deadline - now). A detached
+     suite that outlives its caller refuses instead of running for nobody.
+ 20. REFUSAL ROW: a refused wait appends a durations line {"refused": true,
+     "why": commit|slot|cpu|tree|exclusive|deadline|timeout, "wait_s",
+     "commit_wait_s", "short_mb", "need_mb", "free_commit_mb"}; every reader
+     here skips refused lines (required_commit_mb, median_hold, the lane
+     window, tree_median_hold, expected_hold_s).
+ 21. WAIT LINE: short of commit, the 30 s line adds "need <own>+<margin> MB,
+     free <f> MB, reserved <r> MB (<tree> need <n> now <c>; ...)"
+     (commit_detail / detail_text; a holder whose commit cannot be read
+     shows "now ?" and reserves 0, as in v21).
+ 22. Every durations line (admitted or refused) gains free_commit_mb, read
+     at admission or refusal (absent where it cannot be read).
 Pure stdlib plus the sibling kit files fleet_claims.py and fleet_gitlock.py.
 """
 
@@ -199,11 +218,20 @@ ENV_CPU_CAP = "FLEET_SUITE_CPU_CAP_PCT"
 CPU_CAP_PCT = 70.0  # v21: no new suite while another runs and the box is this busy
 CPU_WINDOW_S = 1.0
 POLL_S = 1.0
+ENV_DEADLINE = "FLEET_SUITE_DEADLINE"  # v35: epoch seconds; `run --deadline` wins
+DEADLINE_SLACK_S = 120.0  # v35: expected hold + this must fit before the deadline
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 
 class GateRefused(RuntimeError):
-    """No slot in time, or a claim straddles the run."""
+    """No slot in time, or a claim straddles the run. v35: a refused WAIT
+    carries why (commit / slot / cpu / tree / exclusive / deadline / timeout)
+    and short_mb, for its durations row; other refusals leave why None."""
+
+    def __init__(self, msg="", why=None, short_mb=None):
+        super().__init__(msg)
+        self.why = why
+        self.short_mb = short_mb
 
 
 def _sibling(name):
@@ -620,9 +648,21 @@ def holder_records(d, alive=None, started=None):
     return out
 
 
+def _why_code(why):
+    """v35: the refusal row's why for an acquire() wait reason."""
+    if "exclusive" in why:
+        return "exclusive"
+    if "already running" in why:
+        return "tree"
+    if why.startswith("CPU"):
+        return "cpu"
+    return "slot"
+
+
 def acquire(d, n, timeout=WAIT_S, clock=time.time, sleep=time.sleep, alive=None,
             started=None, pid=None, lane=False, commit=None, stats=None, who=None,
-            exclusive=False, cpu=None, cpu_cap=None, need_mb=None, **kw):
+            exclusive=False, cpu=None, cpu_cap=None, need_mb=None, deadline=None,
+            hold_s=None, detail=None, **kw):
     """FIFO: wait for a slot only while no older live waiter could take it.
     lane=True (KIT-15, a known short suite) may also take the lane slot when
     no regular slot is free to it; the lane is not FIFO-ordered.
@@ -639,10 +679,17 @@ def acquire(d, n, timeout=WAIT_S, clock=time.time, sleep=time.sleep, alive=None,
     exclusive=True waits for an empty gate and no older waiter, then holds
     slot 0 alone, and a newer waiter never passes an exclusive ticket.
     need_mb (this run's expected peak commit) goes into the slot record so
-    a later waiter reserves what this run has not committed yet."""
+    a later waiter reserves what this run has not committed yet.
+    v35: deadline (epoch) + hold_s (expected hold, None = 0) refuse with
+    why "deadline" once now + hold_s + DEADLINE_SLACK_S passes it, slot free
+    or not; the effective timeout is min(timeout, deadline - start). detail()
+    (a commit_detail dict) is added to the wait line while short of commit.
+    A refusal carries why and short_mb (GateRefused attributes)."""
     n_of = n if callable(n) else (lambda: n)
     n = n_of()
     begin = said = clock()
+    if deadline is not None:
+        timeout = max(0.0, min(float(timeout), float(deadline) - begin))
     ticket = take_ticket(d, pid, started, n=n, who=who)
     extra = {}
     if exclusive:
@@ -667,6 +714,14 @@ def acquire(d, n, timeout=WAIT_S, clock=time.time, sleep=time.sleep, alive=None,
             last, was_short = t, short > 0
             if stats is not None:
                 stats["commit_wait_s"] = cwait
+            if deadline is not None and t + float(hold_s or 0) + DEADLINE_SLACK_S > deadline:
+                waiting = (f"free commit, {int(short)} MB short" if short > 0
+                           else why or "a suite slot")
+                hhmm = time.strftime("%H:%M", time.localtime(deadline))
+                raise GateRefused(f"SUITE-GATE: DEADLINE: expected hold {int(hold_s or 0)}s "
+                                  f"no longer fits before {hhmm}; not running the suite "
+                                  f"(waiting for {waiting})", why="deadline",
+                                  short_mb=max(0.0, float(short)))
             mark_ticket(ticket, short > 0)
             why = ""
             if short <= 0:
@@ -724,21 +779,33 @@ def acquire(d, n, timeout=WAIT_S, clock=time.time, sleep=time.sleep, alive=None,
                             return got
             now = clock()
             if now - begin >= timeout:
+                sm = max(0.0, float(short))
                 if short > 0:
                     raise GateRefused(f"SUITE-GATE: free commit still {int(short)} MB short "
-                                      f"after {int(timeout)}s; not running the suite")
+                                      f"after {int(timeout)}s; not running the suite",
+                                      why="commit", short_mb=sm)
                 if why:
                     raise GateRefused(f"SUITE-GATE: still waiting for {why} after "
-                                      f"{int(timeout)}s; not running the suite")
+                                      f"{int(timeout)}s; not running the suite",
+                                      why=_why_code(why), short_mb=sm)
+                if len(held(d, alive, started)) < n:  # a slot is free: older waiters
+                    raise GateRefused(f"SUITE-GATE: still behind older waiter(s) after "
+                                      f"{int(timeout)}s; not running the suite",
+                                      why="timeout", short_mb=sm)
                 raise GateRefused(f"SUITE-GATE: no suite slot free after {int(timeout)}s "
-                                  f"({n} of {n} held); not running the suite")
+                                  f"({n} of {n} held); not running the suite",
+                                  why="slot", short_mb=sm)
             if now - said >= PROGRESS_EVERY_S:
                 said = now
                 what = (f"free commit ({int(short)} MB short)" if short > 0
                         else why or "a suite slot")
+                more = ""
+                if short > 0 and detail is not None:
+                    with contextlib.suppress(Exception):  # a probe never fails the wait
+                        more = "; " + detail_text(detail())
                 _say(f"suite gate: waiting for {what} ({n} slot(s), "
                      f"{queue_ahead(d, ticket, alive, started, clock)} waiter(s) ahead, "
-                     f"{int(now - begin)}s of {int(timeout)}s; "
+                     f"{int(now - begin)}s of {int(timeout)}s{more}; "
                      f"{who_line(gate_state(d, n, alive, started, clock, me=ticket))})")
             sleep(POLL_S)
     finally:
@@ -1003,7 +1070,7 @@ def required_commit_mb(d, tree, chash, window=COMMIT_WINDOW, min_runs=COMMIT_MIN
     re-spelled command is not admitted at the default when the tree's suites
     are known to peak higher; else COMMIT_DEFAULT_MB capped at limit /
     COMMIT_DEFAULT_DIV (v21 KIT-COMMIT-SCALE)."""
-    rows = [r for r in read_durations(d)
+    rows = [r for r in admitted_rows(d)
             if r.get("tree") == tree and isinstance(r.get("peak_commit_mb"), (int, float))
             and not isinstance(r.get("peak_commit_mb"), bool)]
     peaks = [float(r["peak_commit_mb"]) for r in rows if r.get("cmd") == chash][-window:]
@@ -1039,16 +1106,48 @@ def reserved_mb(d, alive=None, started=None, probe=None):
     max(0, need_mb - their process tree's private commit now). A holder
     whose commit cannot be read reserves nothing (as admission is a no-op
     where commit cannot be read)."""
+    return reserved_breakdown(d, alive, started, probe)[0]
+
+
+def reserved_breakdown(d, alive=None, started=None, probe=None):
+    """v35 (LW FIX 2042 item 3): (reserved MB, [{"tree", "need_mb", "now_mb"}])
+    over the live holders that recorded need_mb; now_mb None = unreadable
+    (that holder reserves nothing, as in v21)."""
     probe = probe or tree_private_mb
-    total = 0.0
+    total, rows = 0.0, []
     for _k, r in holder_records(d, alive, started):
         need, pid = r.get("need_mb"), r.get("pid")
         if not isinstance(need, (int, float)) or not isinstance(pid, int):
             continue
         cur = probe(pid)
+        rows.append({"tree": r.get("tree"), "need_mb": round(float(need), 1),
+                     "now_mb": None if cur is None else round(float(cur), 1)})
         if cur is not None:
             total += max(0.0, float(need) - float(cur))
-    return total
+    return total, rows
+
+
+def commit_detail(d, need, margin, free, alive=None, started=None, probe=None):
+    """v35 (D4): the commit picture behind a wait - {"need_mb" (own expected
+    peak), "margin_mb", "free_mb" (None = unreadable), "reserved_mb",
+    "holders": reserved_breakdown rows}. free may be a number or a callable."""
+    f = free() if callable(free) else free
+    total, rows = reserved_breakdown(d, alive, started, probe)
+    return {"need_mb": round(float(need), 1), "margin_mb": round(float(margin), 1),
+            "free_mb": None if f is None else round(float(f), 1),
+            "reserved_mb": round(total, 1), "holders": rows}
+
+
+def detail_text(det):
+    """v35: "need <own>+<margin> MB, free <f> MB, reserved <r> MB (<tree> need
+    <n> now <c>; ...)" for the 30 s wait line."""
+    def mb(v):
+        return "?" if v is None else str(int(round(v)))
+    hold = "; ".join(f"{h.get('tree') or '?'} need {mb(h.get('need_mb'))} "
+                     f"now {mb(h.get('now_mb'))}" for h in det["holders"])
+    return (f"need {mb(det['need_mb'])}+{mb(det['margin_mb'])} MB, "
+            f"free {mb(det['free_mb'])} MB, reserved {mb(det['reserved_mb'])} MB"
+            + (f" ({hold})" if hold else ""))
 
 
 def cpu_cap_pct(env=None):
@@ -1201,7 +1300,7 @@ def check_straddle(cwd, owner, dirty=dirty_paths, now=None):
 def parse(argv):
     if "--" not in argv or argv.index("--") == len(argv) - 1:
         raise GateRefused("SUITE-GATE: usage: run [--owner O] [--slots N] [--timeout S] "
-                          "[--exclusive] -- <cmd>")
+                          "[--deadline EPOCH] [--exclusive] -- <cmd>")
     k = argv.index("--")
     opts, cmd = argv[:k], argv[k + 1:]
     owner, n, timeout = os.environ.get(claims.ENV_OWNER) or None, None, WAIT_S
@@ -1220,9 +1319,38 @@ def parse(argv):
             n, i = opts[i + 1], i + 2
         elif o == "--timeout" and i + 1 < len(opts):
             timeout, i = float(opts[i + 1]), i + 2
+        elif o == "--deadline" and i + 1 < len(opts):
+            _deadline_value(opts[i + 1])
+            i += 2
         else:
             raise GateRefused("SUITE-GATE: unknown option {}".format(o))
     return owner, (slots(n) if n is not None else None), timeout, cmd, exclusive
+
+
+def _deadline_value(raw):
+    try:
+        v = float(str(raw).strip())
+    except ValueError:
+        raise GateRefused("SUITE-GATE: --deadline wants epoch seconds, got {!r}".format(
+            raw)) from None
+    if v != v or v <= 0:
+        raise GateRefused("SUITE-GATE: --deadline wants epoch seconds, got {!r}".format(raw))
+    return v
+
+
+def parse_deadline(argv, env=None):
+    """v35: the run's deadline (epoch s) from `--deadline` before `--`, else env
+    FLEET_SUITE_DEADLINE (an unusable env value is ignored), else None."""
+    opts = argv[:argv.index("--")] if "--" in argv else list(argv)
+    for i, o in enumerate(opts):
+        if o == "--deadline" and i + 1 < len(opts):
+            return _deadline_value(opts[i + 1])
+    env = os.environ if env is None else env
+    raw = str(env.get(ENV_DEADLINE, "") or "").strip()
+    if raw:
+        with contextlib.suppress(GateRefused):
+            return _deadline_value(raw)
+    return None
 
 
 def path_which(name, environ=None, cwd=None):
@@ -1433,9 +1561,32 @@ def read_durations(d, tail=DURATIONS_TAIL_BYTES):
     return out
 
 
+def admitted_rows(d, tail=DURATIONS_TAIL_BYTES):
+    """v35: read_durations without the refusal rows (they held no slot)."""
+    return [r for r in read_durations(d, tail) if not r.get("refused")]
+
+
+def _median(vals):
+    vals = sorted(vals)
+    m = len(vals) // 2
+    return vals[m] if len(vals) % 2 else (vals[m - 1] + vals[m]) / 2.0
+
+
+def expected_hold_s(d, tree, chash, window=COMMIT_WINDOW):
+    """v35 (D3): median hold_s of the (tree, cmd)'s last `window` runs, else of
+    the tree's last `window` regular (non-lane) runs, else None."""
+    rows = [r for r in admitted_rows(d) if r.get("tree") == tree
+            and isinstance(r.get("hold_s"), (int, float))
+            and not isinstance(r.get("hold_s"), bool)]
+    holds = [float(r["hold_s"]) for r in rows if r.get("cmd") == chash][-window:]
+    if not holds:
+        holds = [float(r["hold_s"]) for r in rows if not r.get("lane")][-window:]
+    return _median(holds) if holds else None
+
+
 def median_hold(d, tree, chash, window=LANE_WINDOW, min_runs=LANE_MIN_RUNS):
     """Median hold_s of the last `window` runs of (tree, cmd); None under min_runs."""
-    holds = [float(r["hold_s"]) for r in read_durations(d)
+    holds = [float(r["hold_s"]) for r in admitted_rows(d)
              if r.get("tree") == tree and r.get("cmd") == chash
              and isinstance(r.get("hold_s"), (int, float))][-window:]
     if len(holds) < min_runs:
@@ -1452,7 +1603,7 @@ def tree_median_hold(d, tree, window=TREE_HOLD_WINDOW):
     """v27 KIT-DRIFT-HOLD: (median hold_s, runs counted) of the last `window`
     runs of `tree` (any command; tree names compared case-folded), or (None, 0)."""
     want = str(tree).casefold()
-    holds = [float(r["hold_s"]) for r in read_durations(d)
+    holds = [float(r["hold_s"]) for r in admitted_rows(d)
              if str(r.get("tree") or "").casefold() == want
              and isinstance(r.get("hold_s"), (int, float))
              and not isinstance(r.get("hold_s"), bool)][-window:]
@@ -1510,17 +1661,49 @@ def run(argv, cwd=None, runner=None, dirty=dirty_paths, d=None, **kw):
     lane = (not exclusive and lane_index(n) is not None and lane_eligible(d, tree, chash))
     limit = kw.pop("commit_limit", commit_limit_mb)()
     own = required_commit_mb(d, tree, chash, limit=limit)
-    need = own + commit_margin_mb(limit=limit)
+    margin = commit_margin_mb(limit=limit)
+    need = own + margin
     probe = kw.pop("probe", None)
+    free_fn = kw.pop("free_commit", free_commit_mb)
     kw.setdefault("commit", commit_check(
-        need, kw.pop("free_commit", free_commit_mb),
+        need, free_fn,
         reserved=lambda: reserved_mb(d, kw.get("alive"), kw.get("started"), probe)))
     kw.setdefault("cpu_cap", cpu_cap_pct())
+    deadline = parse_deadline(argv)  # v35: --deadline, else FLEET_SUITE_DEADLINE
+    kw.setdefault("detail", lambda: commit_detail(d, own, margin, free_fn, kw.get("alive"),
+                                                  kw.get("started"), probe))
     asked = clock()
     stats = {}
     kw.setdefault("who", {"tree": tree, "cmd": chash, "label": cmd_label(cmd)})
-    k, raw = acquire(d, n_of, timeout, lane=lane, stats=stats, exclusive=exclusive,
-                     need_mb=own, **kw)
+
+    def free_now():
+        with contextlib.suppress(Exception):
+            f = free_fn()
+            return None if f is None else round(float(f), 1)
+        return None
+
+    try:
+        k, raw = acquire(d, n_of, timeout, lane=lane, stats=stats, exclusive=exclusive,
+                         need_mb=own, deadline=deadline,
+                         hold_s=expected_hold_s(d, tree, chash) if deadline else None, **kw)
+    except GateRefused as exc:
+        # v35 (D4): a refused wait leaves a row, so starvation is countable
+        row = {"ts": round(asked, 3), "tree": tree, "cmd": chash, "refused": True,
+               "why": exc.why or "timeout", "wait_s": round(clock() - asked, 3),
+               "commit_wait_s": round(stats.get("commit_wait_s", 0.0), 3),
+               "short_mb": round(float(exc.short_mb or 0.0), 1), "need_mb": round(own, 1)}
+        f = free_now()
+        if f is not None:
+            row["free_commit_mb"] = f
+        else:
+            row["free_commit_mb"] = None
+        if exclusive:
+            row["exclusive"] = True
+        if deadline is not None:
+            row["deadline"] = round(deadline, 3)
+        record(d, row)
+        raise
+    free_at = free_now()
     n = n_of()
     got = clock()
     rc = None
@@ -1558,6 +1741,8 @@ def run(argv, cwd=None, runner=None, dirty=dirty_paths, d=None, **kw):
             line["commit_wait_s"] = round(stats["commit_wait_s"], 3)
         if peak["mb"] is not None:
             line["peak_commit_mb"] = round(peak["mb"], 1)
+        if free_at is not None:
+            line["free_commit_mb"] = free_at  # v35 A4: free commit at admission
         if line["lane"] and hold > LANE_OVERRUN_S:
             line["overrun"] = True
             _say(f"suite gate: lane run held {int(hold)}s (> {int(LANE_OVERRUN_S)}s); "

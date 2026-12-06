@@ -136,7 +136,8 @@ _TITLE = re.compile(r"^#+\s*(?i:from)\s+([A-Z]+)\b(?:\s*\([^)]*\))?"
 _RESPONDER_TAG = re.compile(r"^\[([A-Z]+)-RESPONDER\]", re.M)
 _HOP = re.compile(r"^\s*HOP:\s*(\d+)\s*$", re.M)
 # v33 SS-FIX-1959: `HOP: <n>` may also END a header line ("ORDER (...). HOP: 0").
-_HOP_TRAIL = re.compile(r"(?:^|[\s.;,(])HOP:\s*(\d+)\s*[.)]?\s*$")
+# v35 GT-CLASSIFY-DEFECT: or sit ANYWHERE on it ("RULING ... HOP: 2. TERMINAL").
+_HOP_TRAIL = re.compile(r"(?:^|[\s.;,(])HOP:\s*(\d+)\b")
 _NO_REPLY_PROSE = re.compile(
     r"\bno\s+(?:reply|answer|response)\s+(?:is\s+)?(?:needed|required|owed|expected)\b"
     r"|\bdo\s+not\s+(?:reply|send\s+(?:an?\s+)?(?:reply|answer))\b", re.I)
@@ -241,8 +242,10 @@ def _own_lines(head):
 
 def hop(head):
     """The `HOP: <n>` header line; absent = 1 (an original note). v33
-    (SS-FIX-1959): a line that ENDS in `HOP: <n>` counts too; quoted and
-    fenced lines never do. The first match wins."""
+    (SS-FIX-1959): a line that ENDS in `HOP: <n>` counts too; v35
+    (GT-CLASSIFY-DEFECT): so does `HOP: <n>` anywhere on a line, after a
+    space, start or punctuation (not a backtick); quoted and fenced lines
+    never do. The first match wins."""
     for line in _own_lines(head):
         t = _HOP.match(line) or _HOP_TRAIL.search(line)
         if t:
@@ -765,6 +768,55 @@ def repo_split(root, days=7, now=None):
     doc = cost_split(_lines(path), since=now - days * 86400, until=now + 1)
     doc["present"] = True
     return doc
+
+
+# ---------------------------------------------------------------- v35 rollout claim
+
+ENV_ROLLOUT_CLAIMS = "FLEET_ROLLOUT_CLAIMS_DIR"
+
+
+def rollout_claims_dir(env=None):
+    """v35 (KITROLL-RESPONDER-RACE, MAIN ruling 2026-12-03-rollout-mem-admit A2):
+    the machine directory of nightly kit-rollout claims, OUTSIDE every tree:
+    env FLEET_ROLLOUT_CLAIMS_DIR, else %LOCALAPPDATA%\\fleet\\rollout\\claims,
+    else ~/.fleet/rollout/claims. One file per tree code, <CODE>.json =
+    {"note", "version", "until"}, written by MAIN's kit_rollout only."""
+    env = os.environ if env is None else env
+    raw = str(env.get(ENV_ROLLOUT_CLAIMS, "") or "").strip()
+    if raw:
+        return Path(raw)
+    lad = str(env.get("LOCALAPPDATA", "") or "").strip()
+    base = Path(lad) if lad else Path.home() / ".fleet"
+    return base / "fleet" / "rollout" / "claims" if lad else base / "rollout" / "claims"
+
+
+def _note_stem(name):
+    s = Path(str(name or "").strip()).name
+    return s[:-3] if s.lower().endswith(".md") else s
+
+
+def rollout_claim_live(code, note_name, now=None, base=None):
+    """v35: True when the nightly rollout holds a live claim on `note_name` for
+    tree `code`: <dir>/<CODE>.json names that note (its stem appears in the
+    label, case ignored) and its "until" is still ahead. Any unreadable or
+    malformed claim is NOT live (no claim = the pre-v35 behaviour)."""
+    if not code or not note_name:
+        return False
+    d = Path(base) if base is not None else rollout_claims_dir()
+    try:
+        doc = json.loads((d / (str(code).upper() + ".json")).read_text(
+            encoding="ascii", errors="replace"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(doc, dict):
+        return False
+    until = doc.get("until")
+    if not isinstance(until, (int, float)) or isinstance(until, bool):
+        return False
+    if (time.time() if now is None else now) >= until:
+        return False
+    stem = _note_stem(doc.get("note")).casefold()
+    return len(stem) >= 8 and stem in str(note_name).casefold()
 
 
 def main(argv=None):

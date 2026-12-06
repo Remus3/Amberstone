@@ -152,6 +152,17 @@ os.environ["RC_VISION_SYNC_DIR"] = str(_SUITE_LOG_DIR / "moon_sync_inbox")
 # tests/test_fleet_kit_v14.py.
 os.environ["FLEET_SIDECAR_ROOT"] = ""
 
+# FLEET-KIT v35 section 4a / v36 section 4 (MAIN 2026-12-03 1915, 2026-12-04
+# 2105): the machine state the kit reads is pinned away from the suite, at
+# IMPORT so child processes inherit it. A spawn test never sees tonight's real
+# rollout claim (FLEET_ROLLOUT_CLAIMS_DIR -> a suite-private dir), a real
+# ~/.fleet/quiet_window.json (FLEET_QUIET_WINDOW empty = no window), or the
+# live session transcripts (FLEET_SESSION_ROOTS empty = the statusline never
+# reads BUSYnn). Guarded by tests/test_fleet_kit_v36.py.
+os.environ["FLEET_ROLLOUT_CLAIMS_DIR"] = str(_SUITE_LOG_DIR / "fleet_rollout_claims")
+os.environ["FLEET_QUIET_WINDOW"] = ""
+os.environ["FLEET_SESSION_ROOTS"] = ""
+
 # RM-383: `core/vision_token.py` raises at IMPORT when neither `RC_VISION_TOKEN`
 # nor `config/vision_token.txt` exists, and that file is gitignored, so every
 # worktree and hermetic checkout went red at collection. A throwaway default is

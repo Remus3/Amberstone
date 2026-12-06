@@ -274,6 +274,8 @@ RC channel code: `RC`. Kit conformance: `tests/test_fleet_kit_conformance.py`. E
 
 **KIT v34 (MAIN 2026-11-29 1808, cumulative).** Suite gate: one suite per tree (`tree_clash()`), same-tree FIFO, one read per ticket; `fleet_identity` `by-trailer` (any `<Key>-by:` naming an AI or bot); `fleet_claims` reads a Windows backslash as a separator; `fleet_inbox` v6: a defect report is WORK. Guard `tests/test_fleet_kit_v34.py`.
 
+**KIT v36 (MAIN 2026-12-04 2105, cumulative v35 + v36).** Suite gate `--deadline` and a row per refusal; a rollout-claimed note refuses its inbox run (`rollout-claim`); `hop()` reads a mid-line HOP; QUIET-WINDOW: a non-owner build spawn refuses `quiet-window` (pause `quiet`), which the rotator treats as a skip, never a lane error; statusline BUSYnn. conftest pins FLEET_ROLLOUT_CLAIMS_DIR, FLEET_QUIET_WINDOW, FLEET_SESSION_ROOTS. Guard `tests/test_fleet_kit_v36.py`.
+
 **AGENT PINS (MAIN ORDER 2026-11-14 0930 O4).** Every Agent spawn names model and effort; `.claude/agents/*.md` frontmatter pins both (verifier: sonnet, medium); `tools/done.md` carries them outside its byte-pinned blocks.
 
 **PYTEST BASETEMP (MAIN FIX TEMP-1, 2026-10-09).** No `--basetemp` inside a session scratchpad: default tmp_path, or if truly needed the ONE fixed `<scratchpad>/pytest-basetemp` (rootdir `conftest.py` refuses any other); binds every session, lane and loop prompt. Guard `tests/test_pytest_basetemp_scratchpad_temp1.py`.

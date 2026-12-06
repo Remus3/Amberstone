@@ -184,11 +184,13 @@ USD_LOG_REL = Path("ops/loop/control/lanes/usd_ceiling.jsonl")
 # v30 LANE-MODEL, CARRY-4, CARRY-8
 LANE_MODEL_KEY = "lane_model"
 ERROR_PAUSE_KEY = "lane_error_pause"
+# v36 KIT-QUIET-WINDOW (ruling 2026-12-04-w49-ss-quiet-window)
+QUIET_OWNERS_KEY = "quiet_window_owners"
 ERROR_PAUSE_COUNT = 3
 ERROR_PAUSE_S = 1800.0
 PAUSE_GAP_S = 7200.0
 PAUSE_DEDUPE_S = 3600.0
-PAUSE_REASONS = ("budget", "limit", "operator", "error", "usd_ceiling", "none_recorded")
+PAUSE_REASONS = ("budget", "limit", "operator", "error", "usd_ceiling", "none_recorded", "quiet")
 PAUSE_LOG_REL = Path("ops/loop/control/lanes/pause.jsonl")
 BUDGET_REL = Path("ops/loop/control/headless_budget.json")
 STATUS_REL = Path("ops/loop/control/inbox_status.json")
@@ -278,6 +280,9 @@ def load_config(path=False, environ=None):
             continue
         if key == ERROR_PAUSE_KEY:
             cfg[ERROR_PAUSE_KEY] = _error_pause_map(value, errors)
+            continue
+        if key == QUIET_OWNERS_KEY:
+            cfg[QUIET_OWNERS_KEY] = _quiet_owners(value, errors)
             continue
         if key not in CONFIG_DEFAULTS:
             errors.append(f"unknown key {str(key)[:40]!r} ignored")
@@ -374,6 +379,31 @@ def _note_names_lane(note, lane):
         return True
     return note.startswith("lane-") and \
         re.search(r"(?:^|-)" + re.escape(lane) + r"(?:-|$)", note) is not None
+
+
+def _quiet_owners(value, errors):
+    """v36: quiet_window_owners = a list of tree codes; anything else is no owner."""
+    if not isinstance(value, list):
+        errors.append(f"{QUIET_OWNERS_KEY}={str(value)[:40]!r} not a list, no owner")
+        return []
+    out = []
+    for v in value:
+        c = str(v or "").strip().upper()
+        if re.fullmatch(r"[A-Z0-9]{1,6}", c):
+            out.append(c)
+        else:
+            errors.append(f"{QUIET_OWNERS_KEY} {str(v)[:12]!r} invalid, ignored")
+    return out
+
+
+def quiet_window_owners(config=None):
+    """v36 KIT-QUIET-WINDOW: the tree codes allowed to arm ~/.fleet/quiet_window.json.
+    Never raises; an unreadable config is no owner."""
+    try:
+        cfg = load_config() if config is None else config
+        return list(cfg.get(QUIET_OWNERS_KEY) or [])
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def lane_model(code, lane=None, note=None, config=None):
