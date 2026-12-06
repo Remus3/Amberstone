@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 
 from tests.snapshot_panels.test_pgr_lane_compare_mock_mode import (
-    _AUDIT, _CARD, _LANE, _open,
+    _AUDIT, _CARD, _LANE, _open, _render_lane_fixture,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -158,14 +158,7 @@ def test_lane_fixture_card_draws_the_synthetic_names(
     ctx, page, errors, fetches = _open(mock_server, pw_browser, "sr",
                                        viewport)
     try:
-        page.evaluate(
-            "async () => { const l = await import("
-            "'/js/panels/pgr_lane_compare.js');"
-            " l.renderPgrLaneCompare({ found: false }); }")
-        page.wait_for_function(
-            "(id) => { const h = document.getElementById(id);"
-            " return h && !h.hidden && h.querySelector('.plc-card'); }",
-            arg=_LANE, timeout=10_000)
+        _render_lane_fixture(page)
         card = page.evaluate(_CARD, _LANE)
         page.click(".lm-tab[data-tab='build']")
         page.wait_for_function(

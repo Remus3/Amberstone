@@ -134,7 +134,33 @@ _EMPTY_CASES = [
 ]
 
 
+def _render_lane_fixture(page):
+    """Draw the no-match fallback and wait until IT is on the card.
+
+    The fallback fetches the lane fixture and draws it in a promise the
+    module does not return, and the SR page has already drawn its own card,
+    so "a card is shown" held before the fixture landed: CI run 47295330423
+    read the page's game (['SamplePlayer', 'ShadowStep'], 9/3/11) with the
+    fixture fetch already sent. Wait for the card to CHANGE instead."""
+    before = page.evaluate(
+        "async (id) => { const h = document.getElementById(id);"
+        " const before = h ? h.innerHTML : '';"
+        " const l = await import('/js/panels/pgr_lane_compare.js');"
+        " l.renderPgrLaneCompare({ found: false }); return before; }", _LANE)
+    page.wait_for_function(
+        "([id, before]) => { const h = document.getElementById(id);"
+        " return h && !h.hidden && h.querySelector('.plc-card')"
+        " && h.innerHTML !== before; }",
+        arg=[_LANE, before], timeout=10_000)
+
+
 def _open(mock_server, pw_browser, mode, viewport=(1920, 920)):
+    # The mock server is session-scoped and its /api/state store outlives a
+    # test: a live state another file left there (s180: test_overlay_tft_view
+    # ._open) holds the last-match tabs hidden, and the Build tab click timed
+    # out "element is not visible" on CI runs 47227470619 / 47497669412 /
+    # 47227339630. Start from the empty state this page is written against.
+    mock_server._store["data"] = {}
     ctx = pw_browser.new_context(
         viewport={"width": viewport[0], "height": viewport[1]})
     page = ctx.new_page()
@@ -223,14 +249,7 @@ def test_mock_with_no_match_still_falls_back_to_the_lane_fixture(
         mock_server, pw_browser):
     ctx, page, errors, fetches = _open(mock_server, pw_browser, "sr")
     try:
-        page.evaluate(
-            "async () => { const l = await import("
-            "'/js/panels/pgr_lane_compare.js');"
-            " l.renderPgrLaneCompare({ found: false }); }")
-        page.wait_for_function(
-            "(id) => { const h = document.getElementById(id);"
-            " return h && !h.hidden && h.querySelector('.plc-card'); }",
-            arg=_LANE, timeout=10_000)
+        _render_lane_fixture(page)
         card = page.evaluate(_CARD, _LANE)
     finally:
         page.close()

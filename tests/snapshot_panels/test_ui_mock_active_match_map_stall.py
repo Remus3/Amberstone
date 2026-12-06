@@ -184,7 +184,7 @@ _TICK_MS = 500
 
 
 def _open(pw_browser, mock_server, feed, mode="mayhem", fresh=_FRESH,
-          count=False):
+          count=True):
     mock_server._store["data"] = {}
     ctx = pw_browser.new_context(viewport={"width": 1920, "height": 920})
     page = ctx.new_page()
@@ -222,9 +222,17 @@ def _land(page):
 
 
 def _advance(page, ms):
-    """Run the page clock forward, then let the polls it fired land."""
-    page.clock.run_for(ms)
-    return _land(page)
+    """Run the page clock forward, then let the polls it fired land.
+
+    s181: tick by tick (_advance_answered), never one run_for(ms). After a
+    feed switch the first frozen answer still carries a NEW t_now (the live
+    feed's last one differs), so it counts as an advance at the page time it
+    LANDS. With one run_for, a slow runner kept that request open through
+    the whole span and it landed at the end: stale age 0, the fresh line
+    "9:47 - 1 visible - 1 MIA - 0 dead" instead of "vision feed stalled"
+    (CI run 47497669412, the [frozen] gank-band case). Settling each tick
+    makes the landing time a property of the poll, not of the runner."""
+    return _advance_answered(page, ms)
 
 
 def _advance_answered(page, ms):
