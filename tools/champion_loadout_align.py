@@ -71,7 +71,8 @@ _KEYSTONE_TO_ARCH: dict[str, str] = {
     "Guardian":             "enchanter",
     "Arcane Comet":         "mage",
     "Summon Aery":          "enchanter",
-    "Phase Rush":           "mage",
+    "Stormraider's Surge":  "mage",
+    "Phase Rush":           "mage",  # legacy pre-rename name of 8230 (RM-2065)
     "Electrocute":          "assassin",
     "Dark Harvest":         "assassin",
     "Hail of Blades":       "assassin",

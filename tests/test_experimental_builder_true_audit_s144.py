@@ -270,7 +270,7 @@ class TestParsedBuildIsPlayable:
     @pytest.mark.parametrize("ks,tree", [
         ("Press the Attack", "Precision"), ("Fleet Footwork", "Precision"),
         ("Dark Harvest", "Domination"), ("Hail of Blades", "Domination"),
-        ("Summon Aery", "Sorcery"), ("Arcane Comet", "Sorcery"), ("Phase Rush", "Sorcery"),
+        ("Summon Aery", "Sorcery"), ("Arcane Comet", "Sorcery"), ("Stormraider's Surge", "Sorcery"),
         ("Grasp of the Undying", "Resolve"), ("Aftershock", "Resolve"), ("Guardian", "Resolve"),
         ("Unsealed Spellbook", "Inspiration"), ("First Strike", "Inspiration"),
     ])

@@ -76,10 +76,12 @@ _ACTIVE_PATH = _ROOT / "data" / "experimental_active.json"
 _MODEL = "claude-haiku-4-5-20251001"
 _MAX_TOKENS = 480
 
+_LEGACY_PHASE_RUSH = "Phase Rush"
+_PHASE_RUSH_NOW = "Stormraider's Surge"
 _KEYSTONES = (
     "Press the Attack", "Lethal Tempo", "Fleet Footwork", "Conqueror",
     "Electrocute", "Dark Harvest", "Hail of Blades",
-    "Summon Aery", "Arcane Comet", "Phase Rush",
+    "Summon Aery", "Arcane Comet", "Stormraider's Surge",
     "Grasp of the Undying", "Aftershock", "Guardian",
     "Glacial Augment", "Unsealed Spellbook", "First Strike",
 )
@@ -92,7 +94,8 @@ _KEYSTONE_TREE = {
     "Fleet Footwork": "Precision", "Conqueror": "Precision",
     "Electrocute": "Domination", "Dark Harvest": "Domination",
     "Hail of Blades": "Domination",
-    "Summon Aery": "Sorcery", "Arcane Comet": "Sorcery", "Phase Rush": "Sorcery",
+    "Summon Aery": "Sorcery", "Arcane Comet": "Sorcery",
+    "Stormraider's Surge": "Sorcery",
     "Grasp of the Undying": "Resolve", "Aftershock": "Resolve", "Guardian": "Resolve",
     "Glacial Augment": "Inspiration", "Unsealed Spellbook": "Inspiration",
     "First Strike": "Inspiration",
@@ -233,7 +236,11 @@ def _parse_haiku(raw: str) -> dict:
         if key in fields:
             fields[key] = val.strip()
     # Keystone validation
-    keystone = next((k for k in _KEYSTONES if k.lower() == fields["keystone"].lower()), "")
+    ks_raw = fields["keystone"].lower()
+    # RM-2065: 8230 was renamed Phase Rush -> Stormraider's Surge in DDragon.
+    if ks_raw == _LEGACY_PHASE_RUSH.lower():
+        ks_raw = _PHASE_RUSH_NOW.lower()
+    keystone = next((k for k in _KEYSTONES if k.lower() == ks_raw), "")
     primary = next((t for t in _TREES if t.lower() == fields["primary"].lower()), "")
     if keystone:
         primary = _KEYSTONE_TREE[keystone]
