@@ -213,17 +213,17 @@ def _good_frames():
 
 _BAD_TIMELINE_CASES = [
     pytest.param(_timeline(_good_frames()), [1, 2], id="lcu-detail-list"),
-    pytest.param(_timeline(["junk"] + _good_frames()), None,
+    pytest.param(_timeline(["junk", *_good_frames()]), None,
                  id="frame-not-dict"),
-    pytest.param(_timeline([{"timestamp": 0, "participantFrames": [1, 2]}]
-                           + _good_frames()), None, id="pframes-list"),
-    pytest.param(_timeline([_frame("x")] + _good_frames()), None,
+    pytest.param(_timeline([{"timestamp": 0, "participantFrames": [1, 2]},
+                            *_good_frames()]), None, id="pframes-list"),
+    pytest.param(_timeline([_frame("x"), *_good_frames()]), None,
                  id="timestamp-str"),
-    pytest.param(_timeline([_frame(float("nan"))] + _good_frames()), None,
+    pytest.param(_timeline([_frame(float("nan")), *_good_frames()]), None,
                  id="timestamp-nan"),
-    pytest.param(_timeline([_frame(0, g1="lots")] + _good_frames()), None,
+    pytest.param(_timeline([_frame(0, g1="lots"), *_good_frames()]), None,
                  id="gold-str"),
-    pytest.param(_timeline(_good_frames() + [_frame(180000, events=[
+    pytest.param(_timeline([*_good_frames(), _frame(180000, events=[
         {"type": "ELITE_MONSTER_KILL", "monsterType": ["DRAGON"],
          "timestamp": 1000},
         {"type": "ELITE_MONSTER_KILL", "monsterType": "DRAGON",
@@ -274,7 +274,7 @@ def test_f2_one_bad_event_keeps_the_rest():
          "timestamp": 90000, "killerId": 2},
     ]
     out = ble._enrich_match_timeline(
-        _timeline(_good_frames() + [_frame(180000, events=evs)]),
+        _timeline([*_good_frames(), _frame(180000, events=evs)]),
         _detail(), 100)
     kinds = [(e["kind"], e["label"], e["team"]) for e in out["events"]]
     assert ("baron", "Baron", "enemy") in kinds
@@ -285,7 +285,7 @@ def test_f2_one_bad_event_keeps_the_rest():
 def test_f2_negative_timestamp_clamps_to_zero_clock():
     evs = [{"type": "CHAMPION_KILL", "timestamp": -500, "killerId": 1}]
     out = ble._enrich_match_timeline(
-        _timeline([_frame(0, events=evs)] + _good_frames()[1:]),
+        _timeline([_frame(0, events=evs), *_good_frames()[1:]]),
         _detail(), 100)
     fb = out["events"][0]
     assert fb["kind"] == "first_blood"
