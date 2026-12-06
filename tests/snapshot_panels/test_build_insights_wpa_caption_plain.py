@@ -54,6 +54,7 @@ ult is excluded - it has no max-order decision" for "the ult has no max
 order" and the duplicate ", not the raw number" to stay at 3 / 4 lines).
 """
 import re
+import sys
 
 import pytest
 
@@ -195,6 +196,13 @@ def test_the_items_caption_gives_each_rule_its_own_sentence(mock_server,
 # computed line-height): {key: (lines at 1920x920, lines at 920x1280)}.
 _MAX_LINES = {"items": (3, 3), "skills": (3, 4), "runes": (4, 6),
               "spells": (4, 6)}
+# The prior tree was measured on Windows, so the caps are a text-width fact
+# of that host (as in test_build_insights_chart_tabs_narrow). On the hosted
+# Linux runner the body face falls back past Lato / Segoe UI / Roboto to a
+# wider sans and the items caption at 920x1280 wraps to 4 lines (CI runs
+# 47227339630, 47227470619, 47295330423, 47497669412; every other cell held).
+# Off Windows that one measured cell gets its measured count, no more.
+_MAX_LINES_OFF_WINDOWS = {("items", 1): 4}
 
 
 @pytest.mark.parametrize("size", [0, 1], ids=["desktop", "companion"])
@@ -203,7 +211,10 @@ def test_the_caption_is_no_taller_than_before(mock_server, pw_browser, key,
                                               size):
     w, h = [(1920, 920), (920, 1280)][size]
     r, errors = _caption(mock_server, pw_browser, key, w, h)
-    assert 1 <= r["lines"] <= _MAX_LINES[key][size], (r["lines"], r["text"])
+    cap = _MAX_LINES[key][size]
+    if sys.platform != "win32":
+        cap = _MAX_LINES_OFF_WINDOWS.get((key, size), cap)
+    assert 1 <= r["lines"] <= cap, (r["lines"], r["text"])
     assert not errors, errors[:3]
 
 

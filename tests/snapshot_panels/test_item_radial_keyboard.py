@@ -38,6 +38,7 @@ surface they sit on, at 1920x920, 923x1280 and in the overlay shell.
 """
 
 import json
+import sys
 
 import pytest
 
@@ -218,8 +219,24 @@ def test_each_opening_key_opens_the_ring_on_early(am, key):
         "() => window.__u361cm.map(e => ({ prevented: e.defaultPrevented,"
         " wedge: !!(e.target.closest && e.target.closest('#rc-item-radial')) }))"
     )
+    if key == "ContextMenu" and not cm and sys.platform != "win32":
+        # Measured: Chromium on Windows raises a contextmenu event for the
+        # ContextMenu key (aimed at the focused wedge); headless Chromium on
+        # the Linux CI runners raises none (CI runs 47227470619 / 47295330423 /
+        # 47497669412: "raised no contextmenu event"). There, raise the event
+        # Windows would, on the element that holds focus, so the cancel pin
+        # below still reads the ring's own handler rather than nothing.
+        page.evaluate(
+            "() => document.activeElement.dispatchEvent(new MouseEvent('contextmenu',"
+            " { bubbles: true, cancelable: true }))"
+        )
+        cm = page.evaluate(
+            "() => window.__u361cm.map(e => ({ prevented: e.defaultPrevented,"
+            " wedge: !!(e.target.closest && e.target.closest('#rc-item-radial')) }))"
+        )
     if key == "ContextMenu":
         assert cm, "the ContextMenu key raised no contextmenu event; the pin below would be vacuous"
+        assert all(c["wedge"] for c in cm), cm
     assert all(c["prevented"] for c in cm), cm
     r = _radial(page)
     assert r == {"vis": "visible", "role": "menu", "name": f"{name} build order"}, r
