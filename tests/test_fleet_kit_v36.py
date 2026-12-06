@@ -97,8 +97,10 @@ def test_conftest_pins_the_kit_machine_state_away_from_the_suite():
     claims = os.environ.get("FLEET_ROLLOUT_CLAIMS_DIR", "")
     assert claims, "FLEET_ROLLOUT_CLAIMS_DIR must be pinned by tests/conftest.py"
     assert Path(claims).name == "fleet_rollout_claims"
-    assert os.environ.get("FLEET_QUIET_WINDOW") == ""
-    assert os.environ.get("FLEET_SESSION_ROOTS") == ""
+    quiet = str(os.environ.get("FLEET_QUIET_WINDOW"))
+    roots = str(os.environ.get("FLEET_SESSION_ROOTS"))
+    assert quiet == ""
+    assert roots == ""
     assert _load("fleet_headless").quiet_path() is None
     assert _load("fleet_inbox").rollout_claims_dir() == Path(claims)
 
