@@ -13,8 +13,13 @@ def test_reset_store_restores_a_fresh_servers_store_in_place():
     held = srv._store  # the dict the request handler serves from
     srv._store["data"] = {"mode_key": "tft", "tft": {"stage": "3-2"}}
     srv.set_draft_elo({"ok": True})
+    # A key a previous module would leave behind that reset_store() does not
+    # itself rewrite: only store.clear() can remove it (verifier mutation: a
+    # no-op clear used to pass because update() rewrote both known keys).
+    srv._store["leftover_extra"] = {"stale": True}
     srv.reset_store()
     assert srv._store is held
+    assert "leftover_extra" not in srv._store
     assert srv._store == fresh == {"data": {}, "draft_elo": None}
 
 
@@ -29,5 +34,6 @@ def test_every_snapshot_module_starts_with_a_clean_store(request):
 def test_a_live_server_left_dirty_is_reset(mock_server):
     mock_server._store["data"] = {"mode_key": "tft"}
     mock_server.set_draft_elo({"ok": True})
+    mock_server._store["leftover_extra"] = {"stale": True}
     reset_mock_stores()
     assert mock_server._store == {"data": {}, "draft_elo": None}
