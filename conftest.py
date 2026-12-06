@@ -39,3 +39,9 @@ from tests._fail_fast_names import pytest_sessionstart  # noqa: F401
 
 _install_subtest_guard()
 _install_anthropic_key_guard()
+
+# RM-2132: a test class's setUpClass state (408 `cls.snap = DataSnapshot.load()`
+# sites in the DS suite) is released when that class's tests are done, instead
+# of living on in the worker for the rest of the session. Registered by name
+# (a rootdir conftest may declare pytest_plugins) rather than re-exported.
+pytest_plugins = ["tests._class_state_release"]

@@ -437,6 +437,12 @@ class _MockServer:
         answer, which is what every page that does not opt in still sees."""
         self._store["draft_elo"] = payload
 
+    def reset_store(self) -> None:
+        """Back to the store a fresh server starts with. In place: the
+        request handler holds this very dict (_make_handler)."""
+        self._store.clear()
+        self._store.update({"data": {}, "draft_elo": None})
+
     def start(self) -> None:
         handler_cls = _make_handler(self._store, self._closing)
         self._server = _TrackedHTTPServer(("127.0.0.1", 0), handler_cls)
@@ -464,12 +470,40 @@ class _MockServer:
             t.join(max(0.0, deadline - time.monotonic()))
 
 
+_LIVE_MOCK_SERVERS: list = []
+
+
 @pytest.fixture(scope="session")
 def mock_server():
     srv = _MockServer()
     srv.start()
-    yield srv
-    srv.stop()
+    _LIVE_MOCK_SERVERS.append(srv)
+    try:
+        yield srv
+    finally:
+        _LIVE_MOCK_SERVERS.remove(srv)
+        srv.stop()
+
+
+def reset_mock_stores() -> None:
+    for srv in _LIVE_MOCK_SERVERS:
+        srv.reset_store()
+
+
+# RM-2132: the session-scoped mock server's store outlived the module that
+# set it. test_overlay_tft_view._open leaves a live TFT state behind, and a
+# later module that navigates without setting the store rendered that state
+# instead of its own (s180: the pgr last-match tabs stayed hidden; fixed then
+# only in its two victims, 953bdb8549). Every module now starts from the
+# store a fresh server has - exactly what it sees when its file runs alone -
+# so no module can read another's state, whatever order xdist deals them in.
+# Module scope, not function: several modules set the store once in a
+# module-scoped fixture for all their tests, and an autouse fixture is set up
+# before the other fixtures of its scope. It does not request mock_server, so
+# a module without a browser test never starts the server.
+@pytest.fixture(scope="module", autouse=True)
+def _mock_store_starts_clean():
+    reset_mock_stores()
 
 
 _WS_STUB = """
@@ -517,7 +551,75 @@ _WS_STUB = """
 # after every call - because without that the session teardown's b.close()
 # still hangs (measured: 9 fast errors, then a hang at teardown). This is the
 # one marker write tests/test_asyncio_isolation_guard.py allows.
-_PW_SESSION: dict = {"loop": None}
+_PW_SESSION: dict = {"loop": None, "impl": None}
+
+
+# RM-2132: on Python 3.14, asyncio.wait() records the calling task in each
+# awaited future's `_asyncio_awaited_by` set and discards it only from the
+# futures that COMPLETE while it waits (Lib/asyncio/tasks.py `_wait`: the
+# discard sits in `_on_completion`; the `finally` removes the done callback
+# but never the awaited-by entry). Playwright waits every API call on
+# {transport.on_error_future, reply} (playwright/_impl/_connection.py
+# `inner_send`), and on_error_future stays pending for the whole session, so
+# that set keeps every finished call's Task - and each Task carries
+# `__pw_stack__`, the inspect.stack(0) of the whole Python stack with every
+# frame's locals (playwright/_impl/_sync_base.py `_sync`). Measured: 854
+# finished Tasks and 48k FrameInfo held after 6 snapshot modules; per-worker
+# RSS grew without bound across the session browser's life. Python 3.12 (the
+# CI runner) has no awaited-by tracking, which is why only local runs grew.
+def _session_error_future():
+    impl = _PW_SESSION.get("impl")
+    if impl is None:
+        return None
+    try:
+        return impl._connection._transport.on_error_future
+    except AttributeError:
+        return None
+
+
+def pw_finished_waiters() -> int:
+    """How many FINISHED tasks the session browser's on_error_future still
+    lists as waiting on it (0 when there is no session browser, or on an
+    interpreter without awaited-by tracking)."""
+    fut = _session_error_future()
+    waiters = getattr(fut, "_asyncio_awaited_by", None) if fut is not None else None
+    return sum(1 for t in waiters or () if t.done())
+
+
+def pw_release_finished_waiters() -> int:
+    """Drop every FINISHED task from the session browser's on_error_future
+    awaited-by set (the bookkeeping asyncio.wait forgot); returns how many.
+    A pending task is never touched, and the set is introspection-only
+    bookkeeping, so Playwright's own behaviour is unchanged."""
+    fut = _session_error_future()
+    waiters = getattr(fut, "_asyncio_awaited_by", None) if fut is not None else None
+    discard = getattr(asyncio.futures, "future_discard_from_awaited_by", None)
+    if not waiters or discard is None:
+        return 0
+    finished = [t for t in waiters if t.done()]
+    for t in finished:
+        discard(fut, t)
+    return len(finished)
+
+
+# RM-2132: release after every setup (a module-scoped fixture or the session
+# browser's own launch makes calls there) and after every teardown, so the
+# finished Tasks of one test never outlive it. Scoped by this conftest to the
+# snapshot_panels items, the only users of the session browser.
+# `specname`, because this module already defines pytest_runtest_setup (the
+# RM-2030 marker check above) and a second def of that name would replace it.
+# pytest registers a conftest hook only when its NAME starts with "pytest_"
+# (_pytest/config/__init__.py parse_hookimpl_opts), whatever its specname.
+@pytest.hookimpl(hookwrapper=True, specname="pytest_runtest_setup")
+def pytest_runtest_setup_rm2132_release(item):
+    yield
+    pw_release_finished_waiters()
+
+
+@pytest.hookimpl(hookwrapper=True, specname="pytest_runtest_teardown")
+def pytest_runtest_teardown_rm2132_release(item, nextitem):
+    yield
+    pw_release_finished_waiters()
 
 
 def pw_loop_marker_problem(current, expected) -> str | None:
@@ -571,6 +673,7 @@ def pw_browser():
             args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
         _PW_SESSION["loop"] = asyncio.events._get_running_loop()
+        _PW_SESSION["impl"] = b._impl_obj
         try:
             # RM-1080: every context from this browser takes the Lato webfont
             # from the local stub, never Google Fonts (_webfont_stub.py).
@@ -578,3 +681,4 @@ def pw_browser():
             b.close()
         finally:
             _PW_SESSION["loop"] = None
+            _PW_SESSION["impl"] = None
