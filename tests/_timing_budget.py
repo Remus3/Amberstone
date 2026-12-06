@@ -61,3 +61,15 @@ def best_pair(small, big, repeats=3):
         big()
         t_big.append(time.perf_counter() - start)
     return min(t_small), min(t_big)
+
+
+def scaling_ratio(t_small, t_big, floor_s=0.001):
+    """``t_big / t_small``, refusing a denominator under FLOOR_S seconds.
+
+    A near-zero small run is timer noise, and its ratio is noise too: large
+    enough to "prove" a quadratic, or a ZeroDivisionError. Refused loudly
+    (AssertionError) so a control can never pass on it.
+    """
+    assert t_small >= floor_s, (
+        f"small run {t_small!r} s is under the {floor_s} s floor; the ratio would be noise")
+    return t_big / t_small
