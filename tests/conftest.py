@@ -1149,18 +1149,47 @@ _PROD_ARTIFACT_GUARD = (
 # `redirect_cost_tracker_spend_dir_to_tmp` fixture; this guard catches what a
 # redirect cannot (raw file I/O, or an explicit production `spend_dir=`).
 _SPEND_DIR_GUARD = _REPO_ROOT / "data" / "spend"
+_SPEND_ALWAYS_EXEMPT = frozenset({"_match_open.json", "recent_matches.json"})
 
 
-def _spend_ledger_snapshot() -> dict:
-    """{filename -> size} for every historic day-file in data/spend/."""
+def _today_iso() -> str:
+    """The date source for the spend exemption (a seam the tests patch)."""
     from datetime import date as _date
+    return _date.today().isoformat()
+
+
+def _spend_ledger_snapshot(exempt: frozenset) -> dict:
+    """{filename -> size} for every non-exempt day-file in data/spend/."""
     if not _SPEND_DIR_GUARD.is_dir():
         return {}
-    skip = {_date.today().isoformat() + ".json",
-            "_match_open.json", "recent_matches.json"}
     return {p.name: p.stat().st_size
             for p in _SPEND_DIR_GUARD.iterdir()
-            if p.is_file() and p.name not in skip}
+            if p.is_file() and p.name not in exempt}
+
+
+# s181 C15: "today" used to be decided separately at snapshot and at check,
+# so a suite running past midnight compared yesterday's file (exempt at
+# snapshot, written by the live coach before midnight) with no baseline:
+# `None->753` on every worker's teardown, no test at fault. The exemption is
+# now the day at snapshot time PLUS the day at check time, applied to BOTH
+# sides, so a name exempt at either end is never compared. Every other day
+# stays strictly guarded.
+def _spend_guard_begin() -> tuple:
+    exempt = _SPEND_ALWAYS_EXEMPT | {_today_iso() + ".json"}
+    return exempt, _spend_ledger_snapshot(exempt)
+
+
+def _spend_guard_end(state: tuple) -> list:
+    exempt_start, before = state
+    exempt = exempt_start | {_today_iso() + ".json"}
+    after = _spend_ledger_snapshot(exempt)
+    changed = []
+    for name in sorted((set(before) | set(after)) - exempt):
+        b = before.get(name)
+        a = after.get(name)
+        if b != a:
+            changed.append("data/spend/" + name + " " + str(b) + "->" + str(a))
+    return changed
 
 
 def _prod_artifact_sizes() -> dict:
@@ -1369,7 +1398,7 @@ def _no_live_standalone_tft():
 @pytest.fixture(scope="session", autouse=True)
 def assert_prod_artifacts_unchanged():
     before = _prod_artifact_sizes()
-    spend_before = _spend_ledger_snapshot()
+    spend_state = _spend_guard_begin()
     live_at_start = _live_rc_pid()
     _PROD_WRITES.written.clear()
     _PROD_WRITES.active = True
@@ -1381,12 +1410,7 @@ def assert_prod_artifacts_unchanged():
     live_rc = live_at_start or _live_rc_pid()
     changed = _classify_prod_changes(before, after, _PROD_WRITES.written,
                                      live_rc)
-    spend_after = _spend_ledger_snapshot()
-    for name in sorted(set(spend_before) | set(spend_after)):
-        b = spend_before.get(name)
-        a = spend_after.get(name)
-        if b != a:
-            changed.append("data/spend/" + name + " " + str(b) + "->" + str(a))
+    changed.extend(_spend_guard_end(spend_state))
     assert not changed, (
         "suite mutated a production artifact - a test wrote a prod path "
         "instead of tmp (RF5 hermeticity regression): " + "; ".join(changed)
