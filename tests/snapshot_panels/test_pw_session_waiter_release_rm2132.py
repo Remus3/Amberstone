@@ -12,8 +12,6 @@ snapshot conftest releases the finished ones after every setup and teardown.
 """
 import asyncio
 
-import pytest
-
 from tests._asyncio_isolation import run_coro
 from tests.snapshot_panels.conftest import pw_finished_waiters
 
