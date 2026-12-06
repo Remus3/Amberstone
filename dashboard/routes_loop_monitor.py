@@ -160,18 +160,25 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_TS_CEILING = 32503680000.0  # 3000-01-01T00:00:00Z: past Windows' local-time range
+
+
 def _parse_ts(s) -> float | None:
     """ISO8601 (e.g. '2026-05-21T19:48:20.881Z') -> epoch seconds. None on junk.
 
     Only text is parsed. A naive value is read as local time, as before; one
     outside the platform's local-time range (year 1, year 9999) raises
-    OSError / OverflowError on Windows, which is junk too (S144-T-792)."""
+    OSError / OverflowError on Windows, which is junk too (S144-T-792). Linux
+    converts a naive year-9999 value (and any platform an aware one) without
+    complaint (CI runs 47227470619 / 47497669412), so the same range is also
+    applied to the result: before 1970 or from year 3000 on is junk everywhere."""
     if not isinstance(s, str) or not s:
         return None
     try:
-        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+        ts = datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
     except (ValueError, TypeError, OverflowError, OSError):
         return None
+    return ts if 0 <= ts < _TS_CEILING else None
 
 
 # --------------------------------------------------------------------------- session selection

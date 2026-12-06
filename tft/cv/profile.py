@@ -73,10 +73,20 @@ _REPR_CAP = 80
 def _short(v) -> str:
     """Bounded repr for error and log text: depth-, length- and size-capped.
 
-    ``reprlib`` stops at ``maxlevel`` (a deep value cannot recurse) and renders
-    an int past the str digit limit as a placeholder instead of raising.
+    ``reprlib`` stops at ``maxlevel`` (a deep value cannot recurse). An int
+    past the str digit limit is a placeholder on Python 3.14, but reprlib on
+    3.12 calls ``repr()`` on it and raises ValueError ("Exceeds the limit ...
+    for integer string conversion"; measured 3.12.13 local, 3.12.16 CI), which
+    would replace the caller's message, so that case is rendered here (also
+    when the huge int sits inside a list or dict).
     """
-    text = _REPR.repr(v)
+    try:
+        text = _REPR.repr(v)
+    except ValueError:
+        if isinstance(v, int) and not isinstance(v, bool):
+            text = f"<int of {v.bit_length()} bits>"
+        else:
+            text = f"<{type(v).__name__} holding an int too large to render>"
     return text if len(text) <= _REPR_CAP else text[: _REPR_CAP - 3] + "..."
 
 
