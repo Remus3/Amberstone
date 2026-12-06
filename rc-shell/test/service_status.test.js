@@ -106,7 +106,7 @@ test("parseStatus: state words are case-insensitive kit states", () => {
 // ---- parseStatus: aggregation ------------------------------------------------------
 
 test("overall: the worst service state wins (failed > stale > blocked > ... > idle)", () => {
-  const order = ["failed", "stale", "blocked", "needs-operator", "halted", "pending", "fallback", "running", "done", "idle"];
+  const order = ["failed", "stale", "blocked", "needs-operator", "halted", "pending", "fallback", "busy", "running", "done", "idle"];
   assert.deepStrictEqual(ss.SEVERITY_ORDER, order);
   for (let i = 0; i < order.length; i += 1) {
     const services = {};

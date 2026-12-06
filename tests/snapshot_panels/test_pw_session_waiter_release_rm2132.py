@@ -22,9 +22,6 @@ _TRACKED = hasattr(asyncio.Future, "_asyncio_awaited_by")
 
 def test_asyncio_wait_keeps_a_finished_task_on_a_pending_future():
     """The interpreter-level cause, measured without a browser."""
-    if not _TRACKED:
-        pytest.skip("this interpreter has no awaited-by tracking")
-
     async def scenario():
         loop = asyncio.get_running_loop()
         never = loop.create_future()
@@ -36,14 +33,15 @@ def test_asyncio_wait_keeps_a_finished_task_on_a_pending_future():
 
         for _ in range(5):
             await asyncio.create_task(call())
-        held = never._asyncio_awaited_by or frozenset()
+        held = getattr(never, "_asyncio_awaited_by", None) or frozenset()
         never.cancel()
         return len(held), all(t.done() for t in held)
 
     # A fresh loop on its own thread: the main thread's running-loop marker
     # belongs to the session browser (RM-1974c).
     held, all_done = run_coro(scenario())
-    assert (held, all_done) == (5, True)
+    # An interpreter without awaited-by tracking holds nothing: no leak to see.
+    assert (held, all_done) == ((5, True) if _TRACKED else (0, True))
 
 
 def test_session_calls_leave_no_finished_waiter_behind(mock_server, pw_browser):

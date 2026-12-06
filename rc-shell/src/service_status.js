@@ -68,7 +68,7 @@ function kitState(glyph, row, word, token) {
   return Object.freeze({ glyph, row, word, token });
 }
 
-// Mirror of ops/fleet_kit/tokens.json "states" (kit v20). The packaged shell
+// Mirror of ops/fleet_kit/tokens.json "states" (kit v36). The packaged shell
 // cannot read the kit (dev-only tree), so it is embedded; a test pins it.
 const KIT_STATES = Object.freeze({
   running: kitState(">", "[>]", "running", "running"),
@@ -80,6 +80,7 @@ const KIT_STATES = Object.freeze({
   "needs-operator": kitState("?", "[?]", "needs you", "warn"),
   blocked: kitState("#", "[#]", "blocked", "warn"),
   fallback: kitState("~", "[~]", "fallback", "warn"),
+  busy: kitState("*", "[*]", "busy", "warn"),
   idle: kitState("-", "[-]", "idle", "idle"),
 });
 
@@ -92,6 +93,7 @@ const SEVERITY_ORDER = Object.freeze([
   "halted",
   "pending",
   "fallback",
+  "busy",
   "running",
   "done",
   "idle",
