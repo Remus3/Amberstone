@@ -46,7 +46,7 @@ from pathlib import Path
 
 import pytest
 
-from tests._timing_budget import best_pair
+from tests._timing_budget import best_pair, scaling_ratio
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -328,4 +328,4 @@ def test_a_hidden_close_nest_costs_linear(unit, tmp_path):
         return lambda: gate._bypass_targets(shape, tmp_path.as_posix())
 
     t_small, t_big = best_pair(run(300), run(900))
-    assert t_big / t_small < 5.0, (t_small, t_big)
+    assert scaling_ratio(t_small, t_big) < 5.0, (t_small, t_big)

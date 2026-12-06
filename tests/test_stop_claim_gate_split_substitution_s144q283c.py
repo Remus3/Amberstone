@@ -35,7 +35,7 @@ from pathlib import Path
 
 import pytest
 
-from tests._timing_budget import best_pair
+from tests._timing_budget import best_pair, scaling_ratio
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -266,4 +266,4 @@ def test_a_long_run_of_split_substitutions_costs_linear(tmp_path):
 
     assert run(900)()
     t_small, t_big = best_pair(run(300), run(900))
-    assert t_big / t_small < 5.0, (t_small, t_big)
+    assert scaling_ratio(t_small, t_big) < 5.0, (t_small, t_big)

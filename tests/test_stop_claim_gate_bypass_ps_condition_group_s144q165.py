@@ -70,7 +70,7 @@ import time
 import pytest
 
 from tools import stop_claim_gate as gate
-from tests._timing_budget import best_pair, fleet_test_guard
+from tests._timing_budget import best_pair, fleet_test_guard, scaling_ratio
 
 COUNTED = [
     "foreach ($f in (bash -c 'git commit -n')) { echo }",
@@ -428,4 +428,4 @@ def test_nested_groups_in_a_launcher_stay_cheap(head):
         return lambda: (gate._has_bypass(cmd), gate._bypass_targets(cmd, "."))
 
     t_small, t_big = best_pair(run(1), run(30))
-    assert t_big / t_small < 2.0, (t_small, t_big)
+    assert scaling_ratio(t_small, t_big) < 2.0, (t_small, t_big)

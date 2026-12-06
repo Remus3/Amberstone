@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from tests._timing_budget import best_pair, fleet_test_guard
+from tests._timing_budget import best_pair, fleet_test_guard, scaling_ratio
 from tools import stop_claim_gate as gate
 
 # Run from <tmp>/caller; ../rc is RC, ../other another repo.
@@ -260,7 +260,7 @@ def test_deep_or_long_substitutions_stay_cheap(unit, tmp_path):
                         gate._assignment_cut_commands(command))
 
     t_small, t_big = best_pair(run(19000 // 3), run(19000))
-    assert t_big < 0.05 or t_big / t_small < 5.0, (t_small, t_big)
+    assert t_big < 0.05 or scaling_ratio(t_small, t_big) < 5.0, (t_small, t_big)
 
 
 @pytest.mark.parametrize("depth", [8, 64, 400])
