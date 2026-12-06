@@ -504,8 +504,8 @@ _CENSUS = {
 
 # ruff's reported score -> number of findings.
 _SIZES = {
-    21: 16, 18: 24, 12: 105, 13: 97, 11: 144, 14: 68, 17: 45, 22: 14, 23: 12, 41: 1, 20: 23, 78: 1, 29: 6,
-    16: 43, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 56, 24: 12, 19: 19, 25: 10, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
+    21: 16, 18: 24, 12: 104, 13: 97, 11: 144, 14: 68, 17: 45, 22: 14, 23: 12, 41: 1, 20: 23, 78: 1, 29: 6,
+    16: 44, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 56, 24: 12, 19: 19, 25: 10, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
     44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 2, 42: 1, 35: 2, 152: 1, 27: 1,
 }
 
@@ -636,7 +636,7 @@ def test_every_finding_is_a_def_with_the_exact_score():
     assert min(sizes) == 11
     assert max(sizes) == 152
     assert sizes[11] == 144
-    assert sum(n for s, n in sizes.items() if s <= 12) == 249
+    assert sum(n for s, n in sizes.items() if s <= 12) == 248
     assert sum(n for s, n in sizes.items() if s >= 30) == 32
     assert sum(n for s, n in sizes.items() if s >= 50) == 6
     assert mains == 71

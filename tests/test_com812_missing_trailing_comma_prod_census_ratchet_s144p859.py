@@ -133,7 +133,6 @@ _CENSUS = {
     "agents/daemon_slayer/objdamage.py": 2,
     "agents/daemon_slayer/onhit_dps.py": 9,
     "agents/daemon_slayer/rank.py": 13,
-    "agents/daemon_slayer/recharge_ledger.py": 1,
     "agents/daemon_slayer/rune_procs.py": 2,
     "agents/daemon_slayer/scaling.py": 2,
     "agents/daemon_slayer/scenario_matrix.py": 1,
@@ -449,14 +448,14 @@ _FROZEN = {
 _PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 
 _DIRECTORY_FINDINGS = {
-    "agents": 599, "tools": 415, "core": 197, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 25, "scripts": 21,
+    "agents": 598, "tools": 415, "core": 197, "ops": 76, "coaches": 48, "docs": 28, "dashboard": 25, "scripts": 21,
     "lib": 17, "lcu": 14, "tft": 10, "game_reader": 7, "app": 2, "modes": 2, "vision_server": 2,
     "coach_integration": 1, "modules": 1, "<root>": 1,
 }
 
 # container kinds a finding position matches (sorted tuple of AST node names) -> count.
 _KIND_SPLIT = {
-    ("Call",): 1272,
+    ("Call",): 1271,
     ("FunctionDef",): 138,
     ("List",): 36,
     ("Dict",): 10,
@@ -568,9 +567,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1466
-    assert len(_CENSUS) == 371
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 142
+    assert sum(_CENSUS.values()) == 1465
+    assert len(_CENSUS) == 370
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 141
     assert max(_CENSUS.values()) == 76
     assert _CENSUS["agents/daemon_slayer/ehp.py"] == 76
     by_dir: Counter = Counter()
