@@ -41,6 +41,16 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-12-02 - session 178: s177 push CI green, RM-2128 fixed, CLI repin blocked by proxy credentials (LEDGER 2122)
+
+- s177 push CI on a9ed93e505: ci, docs-guards, fleet-identity-guard, codeql all green (sibling-sweep real-name arm did not run: RC_MOON_SYNC_REPOS secret unset).
+- RM-2128 fixed (5f57b86b43 fix, 7698373474 test, ff4f0623a3 BACKLOG): threads claimed under the lock but started after release. Gated suite at ff4f0623a3: 1 failed (CLI pin), 89011 passed.
+- C4 repin failed twice more (429 "Pinned account is unavailable"): root cause is NOT a rate limit; the shared proxy's own OAuth refresh tokens expired (invalid_grant). Fix = operator runs `teamclaude login` for both accounts, then says "retry repin".
+- What's next: C4 repin (after the operator's proxy re-login), then carried items.
+- Do NOT redo: the proxy root-cause probe, the RM-2128 fix, the s177 CI read.
+
+---
+
 # 2026-12-01 - session 177: s176 CI red fixed (cf3d343bad), Dependabot #35/#36 re-applied (c3d40281d1), suite 1 red = CLI pin, repin blocked (LEDGER 2121)
 
 - s176 push CI: ci red on ONE test (Q003 ratchet, 2 escaped quotes in tests/test_fleet_kit_v34.py), fixed `cf3d343bad`. Bot PRs #35/#36 accepted, operator re-apply `c3d40281d1`; PRs closed after the push read back.

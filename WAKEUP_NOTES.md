@@ -6,6 +6,18 @@
 
 ---
 
+# 2026-12-06 - session 181: kit v36, RM-2132 leak fix, RM-2131 relands, row sweep, gated suite green, ONE push (LEDGER 2125)
+
+- Kit v36 adopted (`dab64212a4`); `ops/fleet_kit/` excluded from the whole-tree ruff ratchets (`466e140af7`); the RM-2137 kit-defect FIX note delivered to MAIN (archive copy in docs/_archive/2026-12/).
+- RM-2132: suite class state + snapshot-panel asyncio waiters released (`8fe1e20c32`, merge `b829403926`); worker peak 4.3-5.2 GB -> 3.1 GB; ~17 percent of snapshot growth still unexplained.
+- migration_rewind open leak fixed (`8036c0c26e`, `20e3a00d12`); CLAUDE.md Settled SHA-map line corrected (`7309678184`, RM-2134); s180 CI reds fixed (merge `c545e529ed`).
+- Rows: RM-2131 relands merged (`684e216979`, `6c986c57d4`), RM-2133, RM-2136, RM-2122, RM-2065, RM-2078, RM-2096, RM-2100; triage RM-2038..2127 started (`358c37a48c`, `dde1a1bb5c`).
+- Gated whole dual suite exit 0 on `422197b748`: 115015 passed, 113 skipped, 6 xfailed (C13a/C13b/C15 fixed the earlier reds; CLI repin 2.1.337).
+- What's next: read the Linux CI on the pushed sha; MAIN's reply to the RM-2137 note; the carried list in RC-NEXT-SESSION.txt.
+- Do NOT redo: kit v36 adoption, the RM-2132 fix (only the residual 17 percent is open), the RM-2131 relands.
+
+---
+
 # 2026-12-03 - session 180: all 7 lanes landed on main, landing reds fixed, unpushed range rewritten, ONE push (LEDGER 2124)
 
 - Operator chat order: bundle the lane-branch commits onto main and push. Landed by cherry-pick: gated 25/25, research 115/115, queue 182/182, true-audit 222/230 (8 conflict-held), uiux 247/247, repo 266/266, ds 55/57 (2 held). Held tails preserved on LOCAL branches `s180-held-true-audit` (20 by patch) and `s180-held-ds` (3); list in LEDGER 2124 (RM-2131).
@@ -24,13 +36,3 @@
 - Lanes RE-ARMED by operator order, RUNNING (rotator pid 6196, ds stopped); graceful stop = S144_LANES_STOP. Never overlap lanes with a whole suite (free RAM falls to 1.4 GB).
 - What's next: read the push CI, the next nightly (RM-2129 / RM-2130 acceptance), lane progress and budget, then land-or-continue.
 - Do NOT redo: the CLI repin, RM-2129 / RM-2130 root causes, the C12c grading.
-
----
-
-# 2026-12-02 - session 178: s177 push CI green, RM-2128 fixed, CLI repin blocked by proxy credentials (LEDGER 2122)
-
-- s177 push CI on a9ed93e505: ci, docs-guards, fleet-identity-guard, codeql all green (sibling-sweep real-name arm did not run: RC_MOON_SYNC_REPOS secret unset).
-- RM-2128 fixed (5f57b86b43 fix, 7698373474 test, ff4f0623a3 BACKLOG): threads claimed under the lock but started after release. Gated suite at ff4f0623a3: 1 failed (CLI pin), 89011 passed.
-- C4 repin failed twice more (429 "Pinned account is unavailable"): root cause is NOT a rate limit; the shared proxy's own OAuth refresh tokens expired (invalid_grant). Fix = operator runs `teamclaude login` for both accounts, then says "retry repin".
-- What's next: C4 repin (after the operator's proxy re-login), then carried items.
-- Do NOT redo: the proxy root-cause probe, the RM-2128 fix, the s177 CI read.
