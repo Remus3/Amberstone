@@ -41,12 +41,17 @@ MOCK = ROOT / "web" / "data" / "ui_mock" / "user_builds.json"
 INDEX = ROOT / "web" / "data" / "items_index.json"
 _VIEWPORTS = [(1920, 1080), (1920, 920)]
 
+_IMPORT = """async () => {
+  window.__rcItems = (await import('/js/lib/items_index.js')).ITEMS;
+}"""
+
+# s181 (RM-2133): sync predicate; the import runs once through evaluate.
 _READY = (
-    "async () => document.body.dataset.view === 'user-builds'"
+    "() => document.body.dataset.view === 'user-builds'"
     " && (document.querySelector('#ub-count') || {}).textContent"
     " && !['-', ''].includes("
     "document.querySelector('#ub-count').textContent.trim())"
-    " && (await import('/js/lib/items_index.js')).ITEMS.ready")
+    " && !!window.__rcItems && window.__rcItems.ready")
 
 # Each row: the icons drawn, plus the ids the page's own resolver gives
 # the row's stored items (the first 7, unresolved skipped), so the pin
@@ -114,6 +119,7 @@ def _open(mock_server, pw_browser, viewport, builds=None, index=None):
                                        "builds": builds})))
     page.goto(mock_server.url + "/?ui_mock=1#user-builds",
               wait_until="domcontentloaded", timeout=15_000)
+    page.evaluate(_IMPORT)
     page.wait_for_function(_READY, timeout=12_000)
     return ctx, page, errors
 

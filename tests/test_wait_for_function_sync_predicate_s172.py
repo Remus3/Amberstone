@@ -25,13 +25,32 @@ def _predicate(call: ast.Call) -> ast.expr | None:
     return None
 
 
-def _async_text(node: ast.expr | None) -> bool:
-    """True for a string literal (or a + concatenation of them) that opens
-    with an async function."""
+def _consts(tree: ast.Module) -> dict[str, ast.expr]:
+    """Module-level ``NAME = <expr>`` assignments (RM-2133): a predicate held
+    in a named constant is resolved through this map."""
+    out: dict[str, ast.expr] = {}
+    for st in tree.body:
+        if isinstance(st, ast.Assign):
+            for t in st.targets:
+                if isinstance(t, ast.Name):
+                    out[t.id] = st.value
+        elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name)                 and st.value is not None:
+            out[st.target.id] = st.value
+    return out
+
+
+def _async_text(node: ast.expr | None, consts: dict | None = None) -> bool:
+    """True for a string literal (or a + concatenation of them, or a module
+    constant holding one) that opens with an async function."""
     parts: list[str] = []
+    consts = consts or {}
+    seen: set[str] = set()
 
     def walk(n):
-        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+        if isinstance(n, ast.Name) and n.id in consts and n.id not in seen:
+            seen.add(n.id)
+            walk(consts[n.id])
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str):
             parts.append(n.value)
         elif isinstance(n, ast.JoinedStr):
             for v in n.values:
@@ -49,11 +68,13 @@ def _async_text(node: ast.expr | None) -> bool:
 
 def _offenders(source: str) -> tuple[int, list[int]]:
     calls, bad = 0, []
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    consts = _consts(tree)
+    for node in ast.walk(tree):
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "wait_for_function"):
             calls += 1
-            if _async_text(_predicate(node)):
+            if _async_text(_predicate(node), consts):
                 bad.append(node.lineno)
     return calls, bad
 
@@ -66,6 +87,20 @@ def test_the_detector_flags_an_async_predicate_and_passes_a_sync_one():
         "page.wait_for_function('(ids) => ids.length', arg=[1])\n"
     )
     assert _offenders(src) == (4, [1, 2])
+
+
+def test_the_detector_resolves_a_predicate_held_in_a_named_constant():
+    src = (
+        "_READY = 'async () => 1'\n"
+        "_PART = 'async () => '\n"
+        "_JOINED = _PART + '1'\n"
+        "_OK = '() => !!window.x'\n"
+        "page.wait_for_function(_READY)\n"
+        "page.wait_for_function(expression=_JOINED)\n"
+        "page.wait_for_function(_OK)\n"
+        "page.wait_for_function(_unknown)\n"
+    )
+    assert _offenders(src) == (4, [5, 6])
 
 
 def test_no_test_waits_on_an_async_predicate():
