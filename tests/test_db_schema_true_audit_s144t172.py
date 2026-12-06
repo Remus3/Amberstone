@@ -107,7 +107,12 @@ def _resource_warnings_from(action) -> list[str]:
 
 
 def test_init_mode_emits_no_unclosed_database_warning(db_dir):
-    leaked = _resource_warnings_from(lambda: dbs.init_mode("arena"))
+    # Only the sqlite "unclosed database" class is this test's subject. s181
+    # C14 gated run: an unrelated ResourceWarning ("Implicitly cleaning up
+    # <HTTPError 404>", an HTTPError another test on the same xdist worker
+    # dropped) landed in the window and failed it; it passed alone.
+    leaked = [m for m in _resource_warnings_from(lambda: dbs.init_mode("arena"))
+              if "unclosed database" in m]
     assert leaked == [], leaked
 
 
