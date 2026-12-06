@@ -21,7 +21,7 @@ them in ``_FROZEN_ROWS`` on purpose and a frozen file gaining a row is a visible
 A NEW finding is either a whitespace slip to fix or another deliberate layout (add a row here on purpose). Test code is
 not pinned. The run uses NO config (``--isolated``).
 
-Re-pinned at the s180 repo landing to the merged tree (E261 12, E301 27, E303 9, E306 13); counts quoted above are the original measurement, the pinned constants below are authoritative.
+Re-pinned at the s181 merge to the merged tree (E261 12, E301 27, E303 9, E306 14); counts quoted above are the original measurement, the pinned constants below are authoritative.
 """
 from __future__ import annotations
 
@@ -70,6 +70,7 @@ _CENSUS = {
     },
     "E306": {
         "agents/_supervisor_http.py": 1,
+        "agents/agent4_coach_mentor/analyzer.py": 1,
         "coaches/aram_coach.py": 1,
         "core/log_setup.py": 1,
         "core/replay_history.py": 1,
@@ -149,8 +150,8 @@ def test_census_files_are_tracked():
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
     assert sorted(_CENSUS) == ["E261", "E301", "E303", "E306"]
-    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [12, 27, 9, 13]
-    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [4, 3, 6, 11]
+    assert [sum(rows.values()) for _, rows in sorted(_CENSUS.items())] == [12, 27, 9, 14]
+    assert [len(rows) for _, rows in sorted(_CENSUS.items())] == [4, 3, 6, 12]
 
 
 def test_frozen_rows_are_exactly_the_named_ones():

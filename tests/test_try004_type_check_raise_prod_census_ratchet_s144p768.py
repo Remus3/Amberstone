@@ -1,8 +1,8 @@
 """S144-P-768 - ruff TRY004 (a type check that raises something other than TypeError) is pinned as an exact production census.
 
 Measured 2026-11-11 with ``ruff --isolated --target-version py39 --select TRY004`` over every tracked ``.py`` that is
-not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 97 sites
-in 54 files (re-pinned at the s180 repo landing), and the rule had no production ratchet (the test-code twin was measured and deliberately not taken by
+not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite: 98 sites
+in 55 files (re-pinned at the s181 merge), and the rule had no production ratchet (the test-code twin was measured and deliberately not taken by
 RM-1689). Every site is a ``raise`` directly under an ``if`` whose test is an ``isinstance`` check (95, 12 of them
 inside a boolean expression) or ``callable`` (2): 94 raise ``ValueError`` and 3 raise ``RuntimeError``. These are
 validators and loaders whose refusal type is part of their contract (a caller that catches ``ValueError`` would stop
@@ -42,6 +42,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/_minimap_bbox.py": 2,
+    "agents/_supervisor_common.py": 1,
     "agents/daemon_slayer/_registries.py": 3,
     "coaches/sr_draft_profile.py": 1,
     "coaches/sr_user_builds.py": 1,
@@ -177,8 +178,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 97
-    assert len(_CENSUS) == 54
+    assert sum(_CENSUS.values()) == 98
+    assert len(_CENSUS) == 55
 
 
 def test_every_site_is_a_non_type_error_raise_under_a_type_check():
@@ -194,9 +195,9 @@ def test_every_site_is_a_non_type_error_raise_under_a_type_check():
         assert names <= {"isinstance", "callable"}, f"{rel}:{row} the if-test is not a type check: {names}"
         checks["callable" if "callable" in names else "isinstance"] += 1
         checked += 1
-    assert checked == 97
-    assert dict(raised) == {"ValueError": 94, "RuntimeError": 3}, f"the raised-type split moved: {dict(raised)}"
-    assert dict(checks) == {"isinstance": 95, "callable": 2}, f"the type-check split moved: {dict(checks)}"
+    assert checked == 98
+    assert dict(raised) == {"ValueError": 94, "RuntimeError": 4}, f"the raised-type split moved: {dict(raised)}"
+    assert dict(checks) == {"isinstance": 96, "callable": 2}, f"the type-check split moved: {dict(checks)}"
 
 
 def test_probe_is_live():

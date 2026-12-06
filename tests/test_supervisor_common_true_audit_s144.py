@@ -154,7 +154,7 @@ def _bind_api(monkeypatch, k32: _FakeK32, last_error: int = 0) -> None:
     monkeypatch.setattr(common, "_win_api", lambda: (k32, lambda: last_error))
 
 
-@pytest.mark.parametrize("last_error,expected", [
+@pytest.mark.parametrize(("last_error", "expected"), [
     (87, False),   # ERROR_INVALID_PARAMETER: no such process
     (5, True),     # ERROR_ACCESS_DENIED: it exists, we cannot open it
     (0, True),     # anything else unknown: conservative
@@ -167,7 +167,7 @@ def test_win_pid_alive_open_failure(monkeypatch, last_error, expected):
     assert k32.closed == []
 
 
-@pytest.mark.parametrize("exit_code,query_ok,expected", [
+@pytest.mark.parametrize(("exit_code", "query_ok", "expected"), [
     (259, True, True),    # STILL_ACTIVE
     (0, True, False),     # exited
     (1, True, False),     # exited with a code
@@ -188,7 +188,7 @@ def test_win_pid_alive_closes_the_handle_when_the_query_raises(monkeypatch):
 
     k32.GetExitCodeProcess = _boom
     _bind_api(monkeypatch, k32)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="query failed"):
         common._win_pid_alive(4242)
     assert k32.closed == [78]
 
@@ -218,7 +218,7 @@ def test_pid_alive_dispatches_windows_to_the_api_not_os_kill(monkeypatch):
 # S144-T-1271: _env_port
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("raw,expected", [
+@pytest.mark.parametrize(("raw", "expected"), [
     ("0", 1234),
     ("-1", 1234),
     ("65536", 1234),
@@ -286,7 +286,7 @@ def test_decisions_utf8_bom_is_refused_like_lib_modes(state):
         common._verify_decisions_version()
 
 
-@pytest.mark.parametrize("body,needle", [
+@pytest.mark.parametrize(("body", "needle"), [
     (b"[1, 2]", "not a JSON object"),
     (b'"phase3-1.1"', "not a JSON object"),
     (b"\xff\xfe{}", "not valid UTF-8"),

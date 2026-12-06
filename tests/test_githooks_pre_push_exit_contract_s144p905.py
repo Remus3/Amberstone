@@ -120,7 +120,7 @@ def _fixture(tmp_path: Path, *, identity: int = 0, sweep: int = 0,
     py_dir = tmp_path / "pybin"
     py_dir.mkdir()
     if os.name != "nt":
-        os.symlink(sys.executable, py_dir / "python")
+        (py_dir / "python").symlink_to(sys.executable)
     # The hook needs python (the identity gate calls it by name), cat and
     # mktemp (coreutils next to sh), git. No `git-lfs` anywhere else.
     # Git's own directory also holds the real git-lfs, so the no-lfs case

@@ -46,6 +46,10 @@ _FIXED = (
     "core/build_planner/planner.py",
     "ops/loop/repo_review.py",
 )
+# The vendored fleet kit is byte-pinned by ops/fleet_kit/MANIFEST.json and never
+# edited here (FLEET-COMMON item 11); a finding in it is a defect report to MAIN,
+# not an RC fix. Kit v36 brought fleet_headless.py RUF021 (s181 merge).
+_VENDORED = ("ops/fleet_kit/",)
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -71,7 +75,7 @@ def tree_findings() -> list[str]:
     out = []
     for d in _ruff(["--select", _RULES, "."]):
         rel = relative_posix(Path(d["filename"]).resolve())
-        if rel in tracked:
+        if rel in tracked and not rel.startswith(_VENDORED):
             out.append(f"{rel}:{d['location']['row']} {d['code']}")
     return sorted(out)
 

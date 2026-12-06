@@ -90,6 +90,7 @@ _CENSUS = {
     "agents/daemon_slayer/mana_sim.py": 2,
     "agents/daemon_slayer/onhit_dps.py": 1,
     "agents/daemon_slayer/rank.py": 3,
+    "agents/daemon_slayer/recharge_ledger.py": 1,
     "agents/daemon_slayer/self_shred.py": 2,
     "agents/daemon_slayer/spike_markers.py": 1,
     "agents/supervisor.py": 2,
@@ -358,7 +359,7 @@ _CENSUS = {
 
 # number of branches (ruff's own count) -> number of findings.
 _SIZES = {
-    13: 81, 14: 63, 15: 52, 16: 40, 17: 36, 18: 18, 19: 24, 20: 16, 21: 11, 22: 15, 23: 9, 24: 12, 25: 6, 26: 5,
+    13: 81, 14: 63, 15: 52, 16: 41, 17: 36, 18: 18, 19: 24, 20: 16, 21: 11, 22: 15, 23: 9, 24: 12, 25: 6, 26: 5,
     27: 4, 28: 5, 29: 3, 30: 5, 31: 2, 32: 2, 33: 1, 34: 2, 36: 3, 37: 2, 38: 2, 39: 1, 40: 2, 42: 1, 44: 1, 49: 2,
     50: 1, 51: 1, 55: 1, 78: 1, 103: 1, 152: 1,
 }
@@ -463,9 +464,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 432
-    assert len(_CENSUS) == 293
-    assert sum(_SIZES.values()) == 432
+    assert sum(_CENSUS.values()) == 433
+    assert len(_CENSUS) == 294
+    assert sum(_SIZES.values()) == 433
 
 
 def test_every_finding_is_a_branchy_def_and_shape_split_holds():
@@ -489,9 +490,9 @@ def test_every_finding_is_a_branchy_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 377, "method": 53, "async method": 2}
+    assert kinds == {"function": 378, "method": 53, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 432
+    assert len(positions) == 433
     assert mains == 51
     assert sum(1 for n in sizes.elements() if n < 15) == 144
     assert sum(1 for n in sizes.elements() if n >= 50) == 6

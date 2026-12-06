@@ -195,7 +195,7 @@ def _quiet_logs():
     logging.disable(logging.NOTSET)
 
 
-@pytest.mark.parametrize("ammo, window, kept", [
+@pytest.mark.parametrize(("ammo", "window", "kept"), [
     pytest.param({"max": [2], "recharge": [math.inf]}, 10.0, False,
                  id="inf_recharge"),
     pytest.param({"max": [2], "recharge": ["Infinity"]}, 10.0, False,

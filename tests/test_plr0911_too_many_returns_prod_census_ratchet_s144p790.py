@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select PLR0911`` over every tracked ``.py`` that
 is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-321 findings in 242 files (re-pinned at the s180 repo landing), and the rule had no ratchet (its siblings PLR0913 and PLR0917, which count parameters,
+322 findings in 243 files (re-pinned at the s181 merge), and the rule had no ratchet (its siblings PLR0913 and PLR0917, which count parameters,
 were pinned in S144-P-788 and S144-P-787). Every finding is a ``def`` with more than six ``return`` statements (the
 default ``max-returns``). The shapes, read from the AST:
 
@@ -72,6 +72,7 @@ _CENSUS = {
     "agents/daemon_slayer/enemy_runes.py": 1,
     "agents/daemon_slayer/focus_board.py": 1,
     "agents/daemon_slayer/rank.py": 1,
+    "agents/daemon_slayer/recharge_ledger.py": 1,
     "agents/daemon_slayer/rune_procs.py": 2,
     "agents/daemon_slayer/scenario_matrix.py": 1,
     "agents/daemon_slayer/self_shred.py": 1,
@@ -302,7 +303,7 @@ _CENSUS = {
 
 # number of return statements (ruff's own count) -> number of findings.
 _SIZES = {
-    7: 136, 8: 71, 9: 42, 10: 22, 11: 14, 12: 6, 13: 8, 14: 2, 15: 6, 16: 4, 17: 1, 18: 3, 19: 1, 22: 1, 25: 2,
+    7: 136, 8: 72, 9: 42, 10: 22, 11: 14, 12: 6, 13: 8, 14: 2, 15: 6, 16: 4, 17: 1, 18: 3, 19: 1, 22: 1, 25: 2,
     27: 1, 107: 1,
 }
 
@@ -390,9 +391,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 321
-    assert len(_CENSUS) == 242
-    assert sum(_SIZES.values()) == 321
+    assert sum(_CENSUS.values()) == 322
+    assert len(_CENSUS) == 243
+    assert sum(_SIZES.values()) == 322
 
 
 def test_every_finding_is_a_many_return_def_and_shape_split_holds():
@@ -414,10 +415,10 @@ def test_every_finding_is_a_many_return_def_and_shape_split_holds():
         sizes[len(rets)] += 1
         values["has_value_return" if any(_carries_value(r) for r in rets) else "only_bare_or_none"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 278, "method": 43}
+    assert kinds == {"function": 279, "method": 43}
     assert dict(sizes) == _SIZES
-    assert values == {"has_value_return": 301, "only_bare_or_none": 20}
-    assert len(positions) == 321
+    assert values == {"has_value_return": 302, "only_bare_or_none": 20}
+    assert len(positions) == 322
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 15
 
 

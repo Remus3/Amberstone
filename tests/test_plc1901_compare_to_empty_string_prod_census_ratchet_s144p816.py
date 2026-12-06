@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select PLC1901`` over every tracked ``.py``
 that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-50 findings in 37 files (re-pinned at the s180 repo landing), and no test named the rule. The rule is preview-only: the stable rule set reports nothing, so
+51 findings in 38 files (re-pinned at the s181 merge), and no test named the rule. The rule is preview-only: the stable rule set reports nothing, so
 this is the only place the sites are watched. Ruff anchors a finding on the ``""`` literal itself. Every site is a
 single-operator comparison whose right-hand side is the empty string literal: 38 ``==`` and 12 ``!=``; the compare sits
 inside a boolean operator in 31 cases, an ``if`` test in 13, a ``return`` in 3, and an ``IfExp`` arm, a comprehension
@@ -50,6 +50,7 @@ _CENSUS = {
     "agents/_supervisor_http.py": 1,
     "agents/daemon_slayer/ability_hps.py": 1,
     "agents/daemon_slayer/server.py": 2,
+    "coaches/adaptation_hint_temporal.py": 1,
     "core/anthropic_key.py": 1,
     "core/aram_fight_risk.py": 1,
     "core/benchmarks.py": 1,
@@ -91,6 +92,7 @@ _OPS = {
     "agents/_supervisor_http.py": {"Eq": 1},
     "agents/daemon_slayer/ability_hps.py": {"Eq": 1},
     "agents/daemon_slayer/server.py": {"Eq": 2},
+    "coaches/adaptation_hint_temporal.py": {"Eq": 1},
     "core/anthropic_key.py": {"Eq": 1},
     "core/aram_fight_risk.py": {"NotEq": 1},
     "core/benchmarks.py": {"NotEq": 1},
@@ -128,7 +130,7 @@ _OPS = {
 }
 
 # Parent node of the compare, over all sites.
-_PARENTS = {"BoolOp": 31, "If": 13, "Return": 3, "IfExp": 1, "comprehension": 1, "Dict": 1}
+_PARENTS = {"BoolOp": 32, "If": 13, "Return": 3, "IfExp": 1, "comprehension": 1, "Dict": 1}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -200,13 +202,13 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 50
-    assert len(_CENSUS) == 37
+    assert sum(_CENSUS.values()) == 51
+    assert len(_CENSUS) == 38
     assert set(_OPS) == set(_CENSUS)
     assert all(sum(ops.values()) == _CENSUS[rel] for rel, ops in _OPS.items())
-    assert sum(o.get("Eq", 0) for o in _OPS.values()) == 38
+    assert sum(o.get("Eq", 0) for o in _OPS.values()) == 39
     assert sum(o.get("NotEq", 0) for o in _OPS.values()) == 12
-    assert sum(_PARENTS.values()) == 50
+    assert sum(_PARENTS.values()) == 51
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
                 "ops/rc_dev_runtime.py", "ops/rc_supervisor.py")
     assert not [rel for rel in _CENSUS if rel in reserved or rel.startswith("app/")], "a frozen file carries a row"
@@ -223,7 +225,7 @@ def test_every_site_is_an_empty_string_compare():
         ops.setdefault(rel, Counter())[op] += 1
         parents[parent] += 1
         checked += 1
-    assert checked == 50
+    assert checked == 51
     assert {rel: dict(c) for rel, c in ops.items()} == _OPS
     assert dict(parents) == _PARENTS
 

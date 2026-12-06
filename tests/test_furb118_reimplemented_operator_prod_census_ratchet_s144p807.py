@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --preview --target-version py39 --select FURB118`` over every tracked
 ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3
-suite: 104 findings in 62 files (re-pinned at the s180 repo landing), and the rule had no ratchet. Ruff anchors a finding on the ``lambda`` keyword or on the
+suite: 105 findings in 63 files (re-pinned at the s181 merge), and the rule had no ratchet. Ruff anchors a finding on the ``lambda`` keyword or on the
 ``def`` NAME. 101 are a ``lambda`` and 3 a one-return ``def``. 97 want ``operator.itemgetter`` (a subscript or a tuple of
 subscripts) and 7 want a comparison operator (``eq``, ``ne``, ``lt``, ``le``, ``gt``, ``ge``, ``contains``, one each).
 Of the 101 lambdas, 68 are the ``key=`` of a ``sorted`` / ``sort`` / ``max`` / ``min`` call, 18 are an element of a tuple
@@ -45,6 +45,7 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 # repo-relative file -> exact production finding count.
 _CENSUS = {
     "agents/agent2_backend/win_reconcile.py": 1,
+    "agents/agent4_coach_mentor/analyzer.py": 1,
     "agents/daemon_slayer/beam.py": 2,
     "agents/daemon_slayer/cc_conditional.py": 1,
     "coaches/adaptation_hint_aggregates.py": 2,
@@ -182,8 +183,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 104
-    assert len(_CENSUS) == 62
+    assert sum(_CENSUS.values()) == 105
+    assert len(_CENSUS) == 63
     assert _CENSUS["core/player_gpi.py"] == 6
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
     assert (len(tools), sum(tools.values())) == (16, 21)
@@ -207,12 +208,12 @@ def test_every_site_is_a_lambda_or_def_with_the_pinned_splits():
         else:
             assert len(node.body) == 1 and isinstance(node.body[0], ast.Return), f"{rel}:{row} is not a one-return def"
         checked += 1
-    assert checked == 104
-    assert dict(kinds) == {"Lambda": 101, "FunctionDef": 3}, f"the node-kind split moved: {dict(kinds)}"
-    assert dict(wanted) == {"itemgetter": 97, "eq": 1, "ne": 1, "lt": 1, "le": 1, "gt": 1, "ge": 1, "contains": 1}, (
+    assert checked == 105
+    assert dict(kinds) == {"Lambda": 102, "FunctionDef": 3}, f"the node-kind split moved: {dict(kinds)}"
+    assert dict(wanted) == {"itemgetter": 98, "eq": 1, "ne": 1, "lt": 1, "le": 1, "gt": 1, "ge": 1, "contains": 1}, (
         f"the operator split moved: {dict(wanted)}"
     )
-    assert dict(parents) == {"key_keyword": 68, "Tuple": 18, "Dict": 15}, f"the lambda-parent split moved: {dict(parents)}"
+    assert dict(parents) == {"key_keyword": 69, "Tuple": 18, "Dict": 15}, f"the lambda-parent split moved: {dict(parents)}"
 
 
 def test_probe_flags_a_lambda_and_a_def_but_not_a_non_operator_body():

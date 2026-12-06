@@ -30,7 +30,6 @@ by the HEAD-against-new differential).
 from __future__ import annotations
 
 import contextvars
-import time
 from pathlib import Path
 
 import pytest

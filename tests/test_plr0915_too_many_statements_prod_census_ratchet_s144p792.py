@@ -90,6 +90,7 @@ _CENSUS = {
     "agents/daemon_slayer/objdamage.py": 1,
     "agents/daemon_slayer/onhit_dps.py": 1,
     "agents/daemon_slayer/rank.py": 1,
+    "agents/daemon_slayer/recharge_ledger.py": 1,
     "agents/daemon_slayer/scaling.py": 1,
     "agents/daemon_slayer/server.py": 4,
     "agents/daemon_slayer/sustain.py": 1,
@@ -277,7 +278,7 @@ _CENSUS = {
 
 # number of statements (ruff's own count) -> number of findings.
 _SIZES = {
-    51: 15, 52: 13, 53: 15, 54: 8, 55: 13, 56: 9, 57: 8, 58: 12, 59: 7, 60: 7, 61: 5, 62: 7, 63: 9, 64: 7, 65: 5,
+    51: 16, 52: 13, 53: 15, 54: 8, 55: 13, 56: 9, 57: 8, 58: 12, 59: 7, 60: 7, 61: 5, 62: 7, 63: 9, 64: 7, 65: 5,
     66: 2, 67: 4, 68: 6, 69: 6, 70: 6, 71: 3, 72: 1, 73: 7, 74: 1, 75: 2, 76: 3, 77: 3, 78: 3, 79: 2, 80: 1, 81: 3,
     82: 3, 83: 3, 85: 1, 87: 6, 88: 2, 89: 2, 92: 1, 93: 2, 94: 2, 95: 4, 96: 1, 97: 3, 98: 1, 99: 3, 100: 3, 102: 3,
     103: 2, 107: 3, 110: 2, 111: 1, 116: 2, 123: 1, 126: 1, 127: 1, 129: 1, 132: 1, 133: 1, 135: 3, 139: 1, 144: 1, 155: 1,
@@ -355,9 +356,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 275
-    assert len(_CENSUS) == 212
-    assert sum(_SIZES.values()) == 275
+    assert sum(_CENSUS.values()) == 276
+    assert len(_CENSUS) == 213
+    assert sum(_SIZES.values()) == 276
 
 
 def test_every_finding_is_a_long_def_and_shape_split_holds():
@@ -382,11 +383,11 @@ def test_every_finding_is_a_long_def_and_shape_split_holds():
         mains += func.name == "main"
         sizes[counted] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 238, "method": 35, "async method": 2}
+    assert kinds == {"function": 239, "method": 35, "async method": 2}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 275
+    assert len(positions) == 276
     assert mains == 45
-    assert sum(1 for n in sizes.elements() if n < 60) == 100
+    assert sum(1 for n in sizes.elements() if n < 60) == 101
     assert sum(1 for n in sizes.elements() if n >= 200) == 13
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 12
 

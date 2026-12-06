@@ -273,4 +273,4 @@ def test_event_mode_by_mode_with_integer_queue_still_excluded(tmp_path):
         conn.close()
     assert report["candidates"] == []
     assert sorted(report["excluded_event_mode"]) == ["NA1_K", "NA1_Q"]
-    assert rc.EVENT_MODE_NO_TIMELINE_QUEUES == frozenset({2400})
+    assert frozenset({2400}) == rc.EVENT_MODE_NO_TIMELINE_QUEUES
