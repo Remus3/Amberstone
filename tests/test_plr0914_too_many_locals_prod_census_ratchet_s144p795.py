@@ -99,7 +99,6 @@ _CENSUS = {
     "coaches/adaptation_hint_champion.py": 2,
     "coaches/adaptation_hint_digest.py": 1,
     "coaches/adaptation_hint_session.py": 1,
-    "coaches/adaptation_hint_temporal.py": 3,
     "coaches/aram_coach.py": 2,
     "coaches/aram_team_analyzer.py": 1,
     "coaches/arena_coach.py": 2,
@@ -347,9 +346,9 @@ _CENSUS = {
 
 # ruff's reported local count -> number of findings.
 _SIZES = {
-    26: 13, 17: 34, 20: 28, 16: 61, 47: 1, 27: 18, 19: 33, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 13, 114: 1,
+    26: 12, 17: 34, 20: 28, 16: 61, 27: 17, 19: 33, 81: 2, 56: 1, 31: 6, 128: 1, 40: 1, 28: 7, 22: 13, 114: 1,
     110: 1, 57: 1, 34: 8, 18: 27, 37: 3, 29: 5, 25: 10, 41: 2, 33: 6, 52: 1, 55: 1, 43: 2, 58: 2, 21: 17, 30: 4,
-    35: 3, 49: 2, 24: 13, 54: 2, 23: 19, 38: 2, 32: 5, 36: 3, 39: 2, 44: 1, 51: 1, 48: 4, 95: 1, 42: 1, 45: 2, 64: 1,
+    35: 3, 49: 2, 24: 12, 53: 1, 54: 2, 23: 19, 38: 2, 32: 5, 36: 3, 39: 2, 44: 1, 51: 1, 48: 4, 95: 1, 42: 1, 45: 2, 64: 1,
     73: 1,
 }
 
@@ -447,9 +446,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 373
-    assert len(_CENSUS) == 281
-    assert sum(_SIZES.values()) == 373
+    assert sum(_CENSUS.values()) == 370
+    assert len(_CENSUS) == 280
+    assert sum(_SIZES.values()) == 370
 
 
 def test_every_finding_is_a_def_with_assigned_names_in_bound():
@@ -473,12 +472,12 @@ def test_every_finding_is_a_def_with_assigned_names_in_bound():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 343, "method": 29, "async method": 1}
+    assert kinds == {"function": 340, "method": 29, "async method": 1}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 16
     assert max(sizes) == 128
     assert sum(n for s, n in sizes.items() if s <= 17) == 95
-    assert sum(n for s, n in sizes.items() if s >= 50) == 17
+    assert sum(n for s, n in sizes.items() if s >= 50) == 18
     assert mains == 42
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 8
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 122

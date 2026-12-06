@@ -65,6 +65,7 @@ _CENSUS = {
     "agents/agent2_backend/game_ingest.py": 3,
     "agents/agent2_backend/migration_rewind.py": 1,
     "agents/agent2_backend/ws_server.py": 1,
+    "agents/agent4_coach_mentor/analyzer.py": 1,
     "agents/agent4_coach_mentor/cold_streak_detector.py": 1,
     "agents/agent4_coach_mentor/insight_detector.py": 1,
     "agents/agent7_context/warm_session.py": 1,
@@ -311,8 +312,8 @@ _CENSUS = {
     "vision_server/_http.py": 3,
 }
 
-_OPERATORS = {"In": 374, "NotIn": 138}
-_TUPLE_SIZES = {2: 372, 3: 79, 4: 41, 5: 16, 6: 2, 7: 1, 22: 1}
+_OPERATORS = {"In": 374, "NotIn": 139}
+_TUPLE_SIZES = {2: 373, 3: 79, 4: 41, 5: 16, 6: 2, 7: 1, 22: 1}
 _MULTILINE_SITES = 14
 
 # The reserved (frozen or packaged-app) rows, pinned by name so a frozen file gaining a tuple test is visible.
@@ -383,10 +384,10 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 512
-    assert len(_CENSUS) == 251
-    assert sum(_OPERATORS.values()) == 512
-    assert sum(_TUPLE_SIZES.values()) == 512
+    assert sum(_CENSUS.values()) == 513
+    assert len(_CENSUS) == 252
+    assert sum(_OPERATORS.values()) == 513
+    assert sum(_TUPLE_SIZES.values()) == 513
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 30

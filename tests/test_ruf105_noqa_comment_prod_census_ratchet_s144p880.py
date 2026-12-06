@@ -474,6 +474,7 @@ _CENSUS = {
     "tools/claude_quota_watch.py": 1,
     "tools/console_flash_attribute.py": 1,
     "tools/console_flash_control.py": 1,
+    "tools/console_flash_detector.py": 1,
     "tools/cost_health_watchdog.py": 2,
     "tools/credential_history_scan.py": 2,
     "tools/daemon_slayer_abilities_extract.py": 2,
@@ -656,7 +657,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1886,
+    "BLE001": 1887,
     "D102": 1,
     "D401": 1,
     "E402": 395,
@@ -745,9 +746,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 2415
-    assert len(_CENSUS) == 594
-    assert sum(_CODES.values()) == 2415 + _TWO_CODE_DIRECTIVES
+    assert sum(_CENSUS.values()) == 2416
+    assert len(_CENSUS) == 595
+    assert sum(_CODES.values()) == 2416 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

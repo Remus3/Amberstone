@@ -57,7 +57,7 @@ _CENSUS = {
     "agents/agent2_backend/pipeline/__init__.py": 1,
     "agents/agent2_backend/pipeline/orchestrator.py": 1,
     "agents/agent4_coach_mentor/__init__.py": 1,
-    "agents/agent4_coach_mentor/analyzer.py": 2,
+    "agents/agent4_coach_mentor/analyzer.py": 1,
     "agents/daemon_slayer/_effects_data.py": 1,
     "agents/daemon_slayer/_effects_types.py": 1,
     "agents/daemon_slayer/_item_ability_haste.py": 1,
@@ -248,7 +248,7 @@ _FROZEN_ROWS = {
 _STATEMENTS = {"ImportFrom": 949, "Import": 452, "Assign": 12, "Expr": 1}
 _SPAN_ROWS = 2535
 _MODULE_LEVEL = 178
-_NESTED = 102
+_NESTED = 101
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -312,9 +312,9 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 280
+    assert sum(_CENSUS.values()) == 279
     assert len(_CENSUS) == 186
-    assert _MODULE_LEVEL + _NESTED == 280
+    assert _MODULE_LEVEL + _NESTED == 279
     assert max(_CENSUS.values()) == _CENSUS["agents/_supervisor_http.py"] == 24
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 46
     assert sum(1 for rel in _CENSUS if rel.startswith("dashboard/")) == 23

@@ -64,7 +64,6 @@ _CENSUS = {
     "agents/agent1_lead/scheduler.py": 3,
     "agents/daemon_slayer/abilities.py": 1,
     "app/_game_lifecycle.py": 3,
-    "coaches/adaptation_hint_temporal.py": 3,
     "core/archetype_picks.py": 1,
     "core/build_planner/champ_kit_data.py": 1,
     "core/hot_reload.py": 2,
@@ -102,7 +101,7 @@ _CENSUS = {
 }
 
 # reported nesting depth -> number of findings.
-_SIZES = {6: 54, 7: 5, 8: 3}
+_SIZES = {6: 51, 7: 5, 8: 3}
 
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _BLOCKS = (ast.If, ast.While, ast.For, ast.AsyncFor, ast.Try, ast.With, ast.AsyncWith)
@@ -210,9 +209,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 62
-    assert len(_CENSUS) == 38
-    assert sum(_SIZES.values()) == 62
+    assert sum(_CENSUS.values()) == 59
+    assert len(_CENSUS) == 37
+    assert sum(_SIZES.values()) == 59
 
 
 def test_every_finding_is_a_root_block_at_least_as_deep_as_reported():
@@ -236,10 +235,10 @@ def test_every_finding_is_a_root_block_at_least_as_deep_as_reported():
         sizes[counted] += 1
         mains += func.name == "main"
         positions.add((rel, row, col))
-    assert kinds == {"function": 50, "method": 11, "async method": 1}
-    assert roots == {"For": 28, "Try": 14, "With": 11, "While": 6, "If": 3}
+    assert kinds == {"function": 47, "method": 11, "async method": 1}
+    assert roots == {"For": 25, "Try": 14, "With": 11, "While": 6, "If": 3}
     assert dict(sizes) == _SIZES
-    assert len(positions) == 42
+    assert len(positions) == 39
     assert mains == 4
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 5
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 24
