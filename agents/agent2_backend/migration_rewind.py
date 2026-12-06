@@ -218,6 +218,12 @@ def _insert_events(
     return inserted
 
 
+def _open_mode_conns(into: dict[str, sqlite3.Connection]) -> None:
+    # Each connection is recorded as it opens so the caller can close earlier ones if a later open fails.
+    for m in MODE_DB_FILES:
+        into[m] = open_db(m)
+
+
 def migrate(dry_run: bool = False, include_events: bool = False) -> dict:
     if not REWIND_DB.exists():
         raise FileNotFoundError(f"rewind DB missing: {REWIND_DB}")
@@ -226,13 +232,16 @@ def migrate(dry_run: bool = False, include_events: bool = False) -> dict:
     init_all()
 
     rewind = _open_rewind()
-    mode_conns: dict[str, sqlite3.Connection] = {m: open_db(m) for m in MODE_DB_FILES}
+    mode_conns: dict[str, sqlite3.Connection] = {}
 
     stats: dict[str, dict] = {m: {"ingested": 0, "skipped": 0, "events": 0} for m in MODE_DB_FILES}
     unmapped = 0
     inspected = 0
 
     try:
+        # Opened inside the try so a failing open_db() still closes rewind
+        # and any mode connections opened so far.
+        _open_mode_conns(mode_conns)
         cur = rewind.execute(
             """
             SELECT match_id, queue_id, game_mode, game_duration_s, game_creation_ts,
