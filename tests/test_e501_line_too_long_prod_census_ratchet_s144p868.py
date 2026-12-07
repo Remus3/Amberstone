@@ -26,6 +26,8 @@ rule is deliberately ignored in ruff.toml. A NEW finding is a new overlong line:
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s181 merge to the merged tree: 491 findings in 123 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
+Re-pinned at the s182 merge: ``agents/supervisor.py`` 1 -> 0 (86da0f3c82 retired the cmdkey SMB probe and its overlong
+log string; the row went stale on main before the s182 merge), 490 findings in 122 files.
 """
 from __future__ import annotations
 
@@ -79,7 +81,6 @@ _CENSUS = {
     "agents/daemon_slayer/ehp.py": 8,
     "agents/daemon_slayer/scenario_matrix.py": 1,
     "agents/daemon_slayer/server.py": 15,
-    "agents/supervisor.py": 1,
     "app/__init__.py": 1,
     "app/_state_authority.py": 1,
     "coach_integration/_coach.py": 1,
@@ -183,7 +184,7 @@ _CENSUS = {
 _FROZEN_ROWS = {"app/__init__.py", "app/_state_authority.py", "ops/rc_supervisor.py"}
 
 _DIR_TOTALS = {
-    "agents": 220, "app": 2, "coach_integration": 6, "coaches": 22, "core": 15, "dashboard": 6, "docs": 3, "lcu": 2,
+    "agents": 219, "app": 2, "coach_integration": 6, "coaches": 22, "core": 15, "dashboard": 6, "docs": 3, "lcu": 2,
     "ops": 67, ".": 6, "scripts": 22, "tft": 32, "tools": 88,
 }
 
@@ -255,8 +256,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 491
-    assert len(_CENSUS) == 123
+    assert sum(_CENSUS.values()) == 490
+    assert len(_CENSUS) == 122
     dirs = Counter()
     for rel, n in _CENSUS.items():
         dirs[rel.split("/")[0] if "/" in rel else "."] += n
@@ -281,7 +282,7 @@ def test_every_site_is_an_overlong_ascii_line():
         assert line.isascii(), f"{rel}:{row} is not ASCII, so len() is not ruff's width"
         assert len(line) > _LIMIT, f"{rel}:{row} is {len(line)} characters, not over {_LIMIT}"
         kinds[_line_kind(source, row)] += 1
-    assert dict(kinds) == {"string": 390, "comment": 61, "code": 39, "trailing": 1}
+    assert dict(kinds) == {"string": 389, "comment": 61, "code": 39, "trailing": 1}
 
 
 def test_rule_is_ignored_in_ruff_toml():
