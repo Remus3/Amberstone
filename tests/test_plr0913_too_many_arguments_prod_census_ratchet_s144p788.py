@@ -2,7 +2,7 @@
 
 Measured 2026-11-12 with ``ruff --isolated --target-version py39 --select PLR0913`` over every tracked ``.py`` that
 is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-420 findings in 253 files (re-pinned at the s180 repo landing), and the rule had no ratchet (its sibling PLR0917, which counts positional parameters
+421 findings in 254 files (re-pinned at the s182 Comp Book merge), and the rule had no ratchet (its sibling PLR0917, which counts positional parameters
 only, was pinned in S144-P-787). Every finding is a ``def`` with more than five parameters (the default
 ``max-args``). The shapes, read from the AST:
 
@@ -10,8 +10,8 @@ only, was pinned in S144-P-787). Every finding is a ``def`` with more than five 
   and any parameter whose name is a dummy variable (``_`` or a leading-underscore name), and leaves out ``self`` /
   ``cls`` of a method (a ``@staticmethod`` keeps all of them). The test recomputes that count per finding and
   compares it with the number in ruff's own message, so the count cannot drift from what ruff reports.
-- 367 are module-level functions and 53 are methods; none is an ``async def``.
-- 328 have at least one defaulted parameter and 92 have none; 219 take at least one keyword-only parameter and 201
+- 368 are module-level functions and 53 are methods; none is an ``async def``.
+- 329 have at least one defaulted parameter and 92 have none; 220 take at least one keyword-only parameter and 201
   take none. The largest signature has 64 parameters.
 - 14 findings are in frozen or packaged-app modules (``ops/launcher/``, ``ops/rc_dev_runtime.py`` and
   ``ops/rc_supervisor.py``), so a tree-wide pass would reach them; the sites are counted, not rewritten.
@@ -239,6 +239,7 @@ _CENSUS = {
     "scripts/tft_patch_delta.py": 1,
     "tft/assets/icon_cache.py": 2,
     "tft/cv/ocr_fields.py": 3,
+    "tft/engine/compbook.py": 1,
     "tft/engine/recommend.py": 2,
     "tft/rounds/accuracy.py": 1,
     "tft/rounds/store.py": 9,
@@ -315,7 +316,7 @@ _CENSUS = {
 
 # number of counted parameters (ruff's own count) -> number of findings.
 _SIZES = {
-    6: 152, 7: 85, 8: 44, 9: 32, 10: 24, 11: 11, 12: 14, 13: 7, 14: 7, 15: 2, 16: 1, 17: 7, 18: 6, 19: 1, 20: 3,
+    6: 152, 7: 85, 8: 44, 9: 32, 10: 25, 11: 11, 12: 14, 13: 7, 14: 7, 15: 2, 16: 1, 17: 7, 18: 6, 19: 1, 20: 3,
     21: 3, 22: 1, 23: 1, 24: 1, 27: 2, 29: 2, 30: 1, 31: 1, 33: 1, 34: 1, 36: 1, 40: 1, 47: 2, 48: 1, 52: 2, 57: 2,
     64: 1,
 }
@@ -399,9 +400,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 420
-    assert len(_CENSUS) == 253
-    assert sum(_SIZES.values()) == 420
+    assert sum(_CENSUS.values()) == 421
+    assert len(_CENSUS) == 254
+    assert sum(_SIZES.values()) == 421
 
 
 def test_every_finding_is_a_wide_def_and_shape_split_holds():
@@ -426,11 +427,11 @@ def test_every_finding_is_a_wide_def_and_shape_split_holds():
         defaults["has_default" if has_default else "no_default"] += 1
         keyword_only["has_kwonly" if func.args.kwonlyargs else "no_kwonly"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 367, "method": 53}
+    assert kinds == {"function": 368, "method": 53}
     assert dict(sizes) == _SIZES
-    assert defaults == {"no_default": 92, "has_default": 328}
-    assert keyword_only == {"no_kwonly": 201, "has_kwonly": 219}
-    assert len(positions) == 420
+    assert defaults == {"no_default": 92, "has_default": 329}
+    assert keyword_only == {"no_kwonly": 201, "has_kwonly": 220}
+    assert len(positions) == 421
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 14
 
 

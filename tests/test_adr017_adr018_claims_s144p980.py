@@ -14,6 +14,10 @@
     works "over a local SQLite store" (the engine opens nothing: ``milestones`` imports ``sqlite3`` only for its error
     class, the store is ``tft/rounds/store.py``), and says every UI label reads the name from the constant (no web file
     reads the engine routes yet).
+  * s182 amendment (ADR-018 Update 2026-12-06): the Comp Book adds ``solver.py`` and ``compbook.py`` to the engine and
+    two web cards that read the compbook GET / select routes. The no-web-reader pin became an allow-list: only the
+    two cards (and their tests) may name an engine route, only the two compbook routes, and no web file spells the
+    engine name.
 
 Pinned here, every fact read from the tree and never from the record: each ADR carries the dated Update and keeps its
 original body; the exact set of tool scripts each git hook calls and how it addresses them; the ``-f`` guards in
@@ -37,7 +41,15 @@ from tests._repo_walk import REPO_ROOT, relative_posix, repo_files
 _ADR17 = "docs/adr/ADR-017-worktree-relative-hook-tools.md"
 _ADR18 = "docs/adr/ADR-018-tft-engine-separate-from-daemon-slayer.md"
 _HOOKS = ".githooks"
-_ENGINE_FILES = ("__init__.py", "comps.py", "compare.py", "milestones.py", "recommend.py")
+_ENGINE_FILES = ("__init__.py", "comps.py", "compare.py", "compbook.py", "milestones.py", "recommend.py", "solver.py")
+# s182 Comp Book (ADR-018 Update 2026-12-06): the ONLY engine routes a web file may name, and the only files that
+# may name them. Any other engine route in web/ (recommend, milestones, planner, pairs) stays refused (ruling R1).
+_WEB_ENGINE_ROUTES = frozenset({"/api/tft/engine/compbook", "/api/tft/engine/compbook/select"})
+_WEB_ENGINE_READERS = frozenset({
+    "web/js/lib/overlay_tft_comps.js", "web/js/lib/overlay_tft_comps.test.mjs",
+    "web/js/panels/tft_comps.js", "web/js/panels/tft_comps.test.mjs",
+})
+_ENGINE_ROUTE_RE = re.compile(r"/?api/tft/engine[A-Za-z0-9_/-]*")
 
 # hook -> the checkout scripts it addresses through "$ROOT/...", read from the hook bodies.
 _ROOT_CALLS = {
@@ -166,28 +178,62 @@ def test_engine_routes_are_registered_and_the_guard_the_adr_asked_for_exists():
     assert "agents" in guard and "BANNED_IMPORT_ROOTS" in guard
 
 
-def _web_files_naming_an_engine_route(root=REPO_ROOT):
-    hits = []
+def _web_engine_route_refs(root=REPO_ROOT):
+    """web file -> the set of engine route paths it names (normalised to a leading slash)."""
+    refs = {}
     for path in repo_files(root, ("*.js", "*.mjs", "*.html")):
         rel = relative_posix(path, root)
-        if rel.startswith("web/") and "api/tft/engine" in path.read_text(encoding="utf-8", errors="replace"):
-            hits.append(rel)
-    return hits
+        if not rel.startswith("web/"):
+            continue
+        found = {"/" + m.lstrip("/").rstrip("/") for m in _ENGINE_ROUTE_RE.findall(
+            path.read_text(encoding="utf-8", errors="replace"))}
+        if found:
+            refs[rel] = found
+    return refs
 
 
-def test_no_web_file_reads_an_engine_route_yet():
+def test_only_the_comp_book_cards_read_an_engine_route_and_only_the_compbook_routes():
     seen = [relative_posix(p) for p in repo_files(REPO_ROOT, ("*.js",)) if relative_posix(p).startswith("web/js/")]
     assert len(seen) > 50, f"enumeration collapsed: {len(seen)} web js files"
-    assert _web_files_naming_an_engine_route() == []
-    upd = _update(_read(_ADR18))
-    assert "No web file" in upd
+    refs = _web_engine_route_refs()
+    # Anchor: the two cards exist and do read the book (an empty map would otherwise pass).
+    assert {"web/js/lib/overlay_tft_comps.js", "web/js/panels/tft_comps.js"} <= set(refs), refs
+    assert set(refs) <= _WEB_ENGINE_READERS, f"unexpected web reader of an engine route: {sorted(set(refs) - _WEB_ENGINE_READERS)}"
+    for rel, routes in refs.items():
+        assert routes <= _WEB_ENGINE_ROUTES, f"{rel} names a refused engine route: {sorted(routes - _WEB_ENGINE_ROUTES)}"
+    routes = _read("dashboard/routes_tft.py")
+    for route in sorted(_WEB_ENGINE_ROUTES):
+        assert f'equals("{route}")' in routes, route
+    upd = _update_2026_12_06(_read(_ADR18))
+    assert "only these two" in upd and "`solver.py`" in upd and "`compbook.py`" in upd
+
+
+def test_no_web_code_file_spells_the_engine_name():
+    """Code files only: the ui_mock JSON is a copy of a route payload, whose ``engine`` field carries the name by design
+    (``engine_meta()``); the cards never render that field (their own tests pin it)."""
+    from tft.engine import ENGINE_NAME
+    hits = [relative_posix(p) for p in repo_files(REPO_ROOT, ("*.js", "*.mjs", "*.html", "*.css"))
+            if relative_posix(p).startswith("web/")
+            and ENGINE_NAME.lower() in p.read_text(encoding="utf-8", errors="replace").lower()]
+    assert hits == []
+
+
+def _update_2026_12_06(text: str) -> str:
+    m = re.search(r"^## Update 2026-12-06 \(s182 Comp Book\)", text, re.M)
+    return " ".join(text[m.start():].split()) if m else ""
 
 
 def test_web_route_scan_fires_on_a_planted_reader(tmp_path):
     web = tmp_path / "web" / "js"
     web.mkdir(parents=True)
     (web / "planted.js").write_text("fetch('/api/tft/engine/planner')\n", encoding="utf-8", newline="\n")
+    (web / "book.js").write_text("const U = '/api/tft/engine/compbook/select';\n", encoding="utf-8", newline="\n")
     import subprocess
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
-    assert _web_files_naming_an_engine_route(tmp_path) == ["web/js/planted.js"]
+    refs = _web_engine_route_refs(tmp_path)
+    assert refs == {"web/js/planted.js": {"/api/tft/engine/planner"},
+                    "web/js/book.js": {"/api/tft/engine/compbook/select"}}
+    # The planted planner reader is refused: outside the readers and outside the allowed routes.
+    assert "web/js/planted.js" not in _WEB_ENGINE_READERS
+    assert not refs["web/js/planted.js"] <= _WEB_ENGINE_ROUTES

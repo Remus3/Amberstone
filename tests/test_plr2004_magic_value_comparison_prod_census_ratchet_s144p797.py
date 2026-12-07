@@ -24,6 +24,9 @@ rewritten.
   literal is an operand of a ``Compare`` and that ruff's quoted value equals the literal's source text.
 
 Test code is not pinned. The run uses NO config (``--isolated``).
+
+Re-pinned at the s182 Comp Book merge: +3 findings (``dashboard/routes_tft.py`` 2: the select route's comp-id and
+set bounds; ``tft/compbook_files.py`` 1: the set-id bound), 1435 in 420 files.
 """
 from __future__ import annotations
 
@@ -238,6 +241,7 @@ _CENSUS = {
     "dashboard/routes_sr_draft.py": 1,
     "dashboard/routes_state.py": 5,
     "dashboard/routes_team_context.py": 3,
+    "dashboard/routes_tft.py": 2,
     "dashboard/routes_vision_calibrator.py": 1,
     "dashboard/server.py": 5,
     "docs/_overlap/tally_overlap.py": 5,
@@ -315,6 +319,7 @@ _CENSUS = {
     "scripts/tft_patch_delta.py": 1,
     "scripts/validate_build_data.py": 1,
     "tft/assets/icon_cache.py": 1,
+    "tft/compbook_files.py": 1,
     "tft/cv/layout.py": 2,
     "tft/cv/ocr_fields.py": 25,
     "tft/cv/profile.py": 6,
@@ -542,8 +547,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1432
-    assert len(_CENSUS) == 418
+    assert sum(_CENSUS.values()) == 1435
+    assert len(_CENSUS) == 420
     assert max(_CENSUS.values()) == 58
     assert _CENSUS["game_reader/snapshot_normalizer.py"] == 58
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 324
@@ -576,9 +581,9 @@ def test_every_finding_matches_the_ast_and_split_holds():
             shape["chained"] += 1
         if all(isinstance(op, (ast.Eq, ast.NotEq)) for op in compare.ops):
             shape["equality"] += 1
-    assert dict(kinds) == {"int": 1238, "float": 180, "signed": 14}
-    assert dict(side) == {"comparator": 1375, "left": 57}
-    assert dict(shape) == {"chained": 214, "equality": 286}
+    assert dict(kinds) == {"int": 1241, "float": 180, "signed": 14}
+    assert dict(side) == {"comparator": 1378, "left": 57}
+    assert dict(shape) == {"chained": 216, "equality": 286}
 
 
 def test_probe_is_live():

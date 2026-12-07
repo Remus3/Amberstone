@@ -41,6 +41,7 @@ a row here on purpose.
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s180 repo landing to the merged tree: 1271 findings in 323 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
+Re-pinned at the s182 Comp Book merge: ``dashboard/routes_tft.py`` 27 -> 26 (the planner route no longer imports ``recommend`` under its live-lobby ``if``, ruling R7), 1270 findings.
 """
 from __future__ import annotations
 
@@ -235,7 +236,7 @@ _CENSUS = {
     "dashboard/routes_sr_user_builds.py": 3,
     "dashboard/routes_state.py": 27,
     "dashboard/routes_team_context.py": 6,
-    "dashboard/routes_tft.py": 27,
+    "dashboard/routes_tft.py": 26,
     "dashboard/routes_vision_calibrator.py": 1,
     "dashboard/server.py": 9,
     "game_reader/poller.py": 3,
@@ -390,16 +391,16 @@ _CENSUS = {
     "web_dashboard.py": 1,
 }
 
-_TOTAL = 1271
+_TOTAL = 1270
 _FILES = 321
 _TOP_DIRS = {
-    "dashboard": 279, "core": 240, "tools": 199, "agents": 119, "coaches": 102, "ops": 94, "tft": 91,
+    "dashboard": 278, "core": 240, "tools": 199, "agents": 119, "coaches": 102, "ops": 94, "tft": 91,
     "coach_integration": 27, "<root>": 21, "vision_server": 21, "lcu": 20, "app": 17, "scripts": 14, "modes": 10,
     "game_reader": 9, "lib": 8,
 }
 _SPLITS = {
-    "import": 254, "from": 1017, "relative": 60, "star": 0, "in_function": 1271, "method": 286, "nested": 5,
-    "async": 15, "under_try": 636, "under_if": 204, "main_guard": 0, "multiline": 38,
+    "import": 254, "from": 1016, "relative": 60, "star": 0, "in_function": 1270, "method": 286, "nested": 5,
+    "async": 15, "under_try": 636, "under_if": 203, "main_guard": 0, "multiline": 38,
 }
 
 # The frozen files (counted, never edited) and the cross-repo byte-pinned files (counted, never edited).

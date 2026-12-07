@@ -73,3 +73,23 @@ The Decision above is unchanged and the sections above are left as written (an A
   route today, so nothing in `web/` displays the name; the rule applies the day a panel does.
 
 `tests/test_adr017_adr018_claims_s144p980.py` pins each of these, and every sentence of this Update, against the tree.
+
+## Update 2026-12-06 (s182 Comp Book)
+
+The Decision and the 2026-11-14 Update above are unchanged and left as written. The s182 Comp Book (rulings R1-R13,
+session 182) changes three facts that Update recorded:
+
+- **The package is seven files.** `solver.py` (trait-breakpoint comp solver) and `compbook.py` (the Comp Book
+  builder) join the five. Both are pure: no file I/O, no clock, random, network or LLM import, and no spelling of the
+  engine name (they are in `ENGINE_FILES` of `tests/test_tft_engine_guards.py`). The comp file and the selection file
+  are read and written by `tft/compbook_files.py`, outside the package.
+- **Two more routes are served.** `dashboard/routes_tft.py` registers `GET /api/tft/engine/compbook` and
+  `POST /api/tft/engine/compbook/select`; both payloads carry `engine_meta()`.
+- **Web files now read an engine route, and only these two.** The overlay card `web/js/lib/overlay_tft_comps.js` and
+  the dashboard card `web/js/panels/tft_comps.js` fetch the Comp Book GET and post the select route (plus their
+  `.test.mjs` files and the ui_mock fixture). No web file names any other engine route (`recommend`, `milestones`,
+  `planner`, `pairs`): the in-game surfaces stay a static book per the B4 operator decision and RM-892 (ruling R1),
+  so a web reader of a live-state engine route is still refused. No web file spells the engine name; the panels never
+  render the payload's `engine` field.
+
+`tests/test_adr017_adr018_claims_s144p980.py` pins each of these against the tree.
