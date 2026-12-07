@@ -166,10 +166,15 @@ PROCEDURE: docs/OPERATIONS.md "Session procedure" + A25 blocks 3 and 6 - READ be
 ====================
 STATUS, CONTEXT, ACCEPTANCE
 ====================
-Status (s182 /done): ONE operator-approved push of origin main..HEAD (37 commits at the /done start: e9f1c8cacf census reconciliation on top of the
-   public-site / ADR-020 / Comp Book merges, plus the /done docs commit); pre-push gates (identity, sibling sweep, credential scan) run by the push
-   itself. Push range, CI and bot_merge_check read-backs are in the /done executor's record, NOT yet observed here: re-read them first
-   (`git rev-parse origin/main` == local HEAD; `gh run list`; `python tools/bot_merge_check.py`).
+FIRST ACTION (s182 /done): THE PUSH WAS HALTED, NOTHING PUSHED (origin/main still d7d9705d91, local HEAD is the /done docs commit above it). The
+   pre-push sibling-name sweep refused with ONE finding: idx 0, STRUCT_DRIVE_ROOT, tests/test_desktop_e2e_rails.py:148 (a "Games\\Riot\\" path
+   literal in the ADR-019 desktop-harness rails test, introduced c8ca88b512, touched c3b20fd102 / e9f1c8cacf). Resolve with `python
+   tools/sibling_name_sweep.py --tree --explain 0` (never paste output). Both gates scan EACH COMMIT, so a fix-forward cannot clear it: the options
+   are (a) rewrite the UNPUSHED range (never the published s180 range; MAIN was asked whether an unpushed rewrite needs a MAIN ORDER: ask the
+   operator), or (b) the operator's explicit RC_SIBLING_SWEEP_BYPASS=1 (the operator approved the push but NOT a bypass). The operator pre-approved
+   the public push; re-ask ONLY the bypass-vs-rewrite choice in one line. Then push once and read back origin/main == HEAD, `gh run list`, `python
+   tools/bot_merge_check.py`.
+Status (s182 /done): push of origin main..HEAD (38 commits incl. the /done docs commit) HALTED by the sweep (above); identity gate not reached.
 Gate (s182): gated whole dual suite ran this session on the merged tree: 115176 passed, 81 failed (all census / ratchet drift), census fixed to 0 in
    e9f1c8cacf, independent 53 / 39-file re-runs green; verifier CONFIRM + LEAK-CLEAN on the full push diff. /done: ruff clean; hygiene trio 14 passed;
    drift_guard 2 warn breaches (P6). Full suite (2c): covered by the session's graded gated run plus the census re-runs (the /done adds Tier-0 docs
