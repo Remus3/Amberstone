@@ -1,0 +1,799 @@
+// web/js/panels/tft_comps.test.mjs
+//
+// s182 S5: the dashboard TFT Comp Book card. Run with `node --test`.
+//
+// The payloads below are INLINE (shaped per the S3 route response, s182
+// rulings 3.3) - the overlay slice's mock file is not read here. Unit and item
+// names are Set 18 names from the repo's own set extract.
+//
+// jsdom is not a repo dependency, so the DOM tests drive a MINIMAL document
+// shim covering exactly what tft_comps.js touches.
+
+import test from "node:test";
+import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+import {
+  COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
+  compBookViewModel, mountTftCompBook, unmountTftCompBook,
+} from "./tft_comps.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = readFileSync(join(HERE, "tft_comps.js"), "utf8");
+const CSS = readFileSync(join(HERE, "..", "..", "css", "panels", "tft_comps.css"), "utf8");
+
+// The engine's internal name, assembled at runtime: no tracked UI file may
+// spell it (tests/test_tft_engine_guards.py guard 1 sweeps *.mjs too).
+const ENGINE_NAME = ["Au", "gur"].join("");
+
+// ----- inline payloads ------------------------------------------------------
+
+const UNITS = {
+  DA_18_Leona: { name: "Leona", cost: 1 },
+  DA_18_Caitlyn: { name: "Caitlyn", cost: 2 },
+  DA_18_Elise: { name: "Elise", cost: 2 },
+  DA_18_Azir: { name: "Azir", cost: 3 },
+  DA_18_Tristana: { name: "Tristana", cost: 3 },
+  DA_18_Rammus: { name: "Rammus", cost: 3 },
+  DA_18_Hecarim: { name: "Hecarim", cost: 3 },
+};
+
+function comp(id, origin, extra) {
+  return Object.assign({
+    comp_id: id,
+    origin,
+    source_label: { operator: "PINNED", own: "OWN-HISTORY", lobby: "CLUSTER", solver: "UNTESTED" }[origin],
+    label: "Coven 4 + Vanguard 2",
+    carry: {
+      unit_api: "DA_18_Elise", name: "Elise", cost: 2,
+      items: ["DA_RabadonsDeathcap", "DA_BlueBuff", "DA_JeweledGauntlet"],
+      item_names: ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"],
+      items_source: "unit",
+    },
+    boards: {
+      early: ["DA_18_Leona", "DA_18_Caitlyn"],
+      mid: ["DA_18_Leona", "DA_18_Caitlyn", "DA_18_Elise"],
+      late: ["DA_18_Leona", "DA_18_Caitlyn", "DA_18_Elise", "DA_18_Azir"],
+    },
+    units: UNITS,
+    trait_targets: [{ trait: "Coven", count: 4, breakpoint: 4 }, { trait: "Vanguard", count: 2, breakpoint: 2 }],
+    three_star: ["DA_18_Leona"],
+    sample: null,
+    merged: [],
+    notes: "",
+  }, extra || {});
+}
+
+function payload(over) {
+  return Object.assign({
+    engine: "ZQ9-NOT-THE-ENGINE", schema: 1, ok: true,
+    set_id: 18, live_set: 18, status: "ready", live: false, frozen: false,
+    suppressed: null, set_complete: true, last_match_fit: null,
+    book: {
+      engine: "ZQ9-NOT-THE-ENGINE", set_id: 18, version: "abc123def0", selected_comp_id: null,
+      sources: { operator: 1, own: 1, lobby: 1, solver: 1 }, solver_status: "ok",
+      comps: [
+        comp("op-coven", "operator", { label: "Coven line (own games)", notes: "Line from my own games" }),
+        comp("c-own1", "own", {
+          label: "Hecarim line",
+          sample: { games: 6, top4_games: 5, avg_placement: 3.17, top4_rate: 0.83, insufficient: false },
+          merged: ["lobby"],
+        }),
+        comp("l-1a2b3c4d5e", "lobby", {
+          label: "Tristana line",
+          sample: { games: 2, top4_games: 1, avg_placement: 4.5, top4_rate: 0.5, insufficient: true },
+        }),
+        comp("s-9f8e7d6c5b", "solver", {
+          label: "Rammus 2 + Defender 4",
+          carry: { unit_api: "DA_18_Rammus", name: "Rammus", cost: 3, items: [], item_names: [], items_source: "none" },
+          trait_targets: [],
+        }),
+      ],
+    },
+  }, over || {});
+}
+
+// ----- minimal DOM shim -----------------------------------------------------
+
+class FakeEl {
+  constructor(doc, tag) {
+    this.ownerDocument = doc;
+    this.tagName = String(tag).toUpperCase();
+    this.className = "";
+    this.textContent = "";
+    this.hidden = false;
+    this.type = "";
+    this.dataset = {};
+    this.children = [];
+    this.parentNode = null;
+    this._attrs = {};
+    this._listeners = {};
+  }
+  setAttribute(k, v) { this._attrs[k] = String(v); }
+  getAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k) ? this._attrs[k] : null; }
+  removeAttribute(k) { delete this._attrs[k]; }
+  _detach(child) {
+    if (child.parentNode) {
+      const i = child.parentNode.children.indexOf(child);
+      if (i >= 0) child.parentNode.children.splice(i, 1);
+      if (this.ownerDocument.activeElement && child.contains(this.ownerDocument.activeElement)) {
+        this.ownerDocument.activeElement = null; // a moved / removed node loses focus
+      }
+      child.parentNode = null;
+    }
+  }
+  appendChild(child) {
+    this._detach(child);
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  append(...kids) { for (const k of kids) this.appendChild(k); }
+  insertBefore(child, ref) {
+    this._detach(child);
+    child.parentNode = this;
+    const i = ref ? this.children.indexOf(ref) : -1;
+    if (i < 0) this.children.push(child); else this.children.splice(i, 0, child);
+    return child;
+  }
+  removeChild(child) { this._detach(child); return child; }
+  contains(node) {
+    for (let n = node; n; n = n.parentNode) if (n === this) return true;
+    return false;
+  }
+  addEventListener(t, fn) { (this._listeners[t] = this._listeners[t] || []).push(fn); }
+  click() { for (const fn of this._listeners.click || []) fn({ preventDefault() {} }); }
+  focus() { this.ownerDocument.activeElement = this; }
+  all() { return [this, ...this.children.flatMap((c) => c.all())]; }
+  byClass(cls) { return this.all().filter((e) => String(e.className).split(/\s+/).includes(cls)); }
+}
+
+function makeDoc(mock) {
+  const doc = {
+    activeElement: null, hidden: false,
+    body: { dataset: mock ? { uiMock: "1" } : {} },
+    createElement(tag) { return new FakeEl(doc, tag); },
+  };
+  return doc;
+}
+
+const flush = async () => { for (let i = 0; i < 8; i += 1) await new Promise((r) => setImmediate(r)); };
+
+function fakeTimers() {
+  const t = { handlers: [], cleared: 0 };
+  t.setInterval = (fn, ms) => { t.handlers.push({ fn, ms }); return t.handlers.length; };
+  t.clearInterval = () => { t.cleared += 1; };
+  return t;
+}
+
+// A fetch stub: routes by URL; records calls.
+function fakeFetch(routes) {
+  const calls = [];
+  const f = async (url, init) => {
+    calls.push({ url, init: init || {} });
+    const r = routes[url];
+    const out = typeof r === "function" ? await r(init || {}) : r;
+    if (out instanceof Error) throw out;
+    return { ok: out.ok !== false, status: out.status || 200, json: async () => out.body };
+  };
+  f.calls = calls;
+  return f;
+}
+
+function mount(fetchImpl, phase, extra) {
+  const doc = makeDoc(extra && extra.mock);
+  const host = doc.createElement("div");
+  const timers = fakeTimers();
+  const state = { tft_context: { phase } };
+  const ctl = mountTftCompBook(host, state, Object.assign({ doc, fetchImpl, timers }, extra || {}));
+  return { doc, host, timers, ctl, state, sec: host.children[0] };
+}
+
+function renderedStrings(root) {
+  const out = [];
+  for (const e of root.all()) {
+    if (e.textContent) out.push(e.textContent);
+    for (const v of Object.values(e._attrs)) out.push(v);
+  }
+  return out;
+}
+
+// ----- view model -----------------------------------------------------------
+
+test("view model: every row carries a source label and a sample string", () => {
+  const vm = compBookViewModel(payload(), "lobby");
+  assert.strictEqual(vm.rows.length, 4);
+  assert.deepStrictEqual(vm.rows.map((r) => r.source_label),
+    ["PINNED", "OWN-HISTORY", "CLUSTER", "UNTESTED"]);
+  for (const r of vm.rows) {
+    assert.ok(r.source_label && r.sample_text, r.comp_id);
+  }
+  assert.strictEqual(vm.rows[1].sample_text, "6g avg 3.2");
+  assert.strictEqual(vm.rows[1].top4_text, "top4 83%");
+  assert.strictEqual(vm.status_text, "");
+});
+
+test("view model: a comp with no sample reads UNTESTED and never shows a number", () => {
+  const vm = compBookViewModel(payload(), "lobby");
+  for (const r of vm.rows.filter((x) => x.sample_text === "UNTESTED")) {
+    assert.ok(!/\d/.test(r.sample_text + r.top4_text + r.sample_note), r.comp_id);
+  }
+  assert.ok(vm.rows.some((r) => r.sample_text === "UNTESTED"));
+  // operator comp with no sample is also UNTESTED text but keeps its PINNED badge
+  assert.strictEqual(vm.rows[0].source_label, "PINNED");
+  assert.strictEqual(vm.rows[0].sample_text, "UNTESTED");
+});
+
+test("view model: an insufficient sample says so plainly (never hidden)", () => {
+  const vm = compBookViewModel(payload(), "lobby");
+  assert.strictEqual(vm.rows[2].sample_note, "insufficient sample");
+  assert.strictEqual(vm.rows[1].sample_note, "");
+});
+
+test("view model: items pad to three with '-' and never invent", () => {
+  const vm = compBookViewModel(payload(), "lobby");
+  assert.deepStrictEqual(vm.rows[0].items, ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"]);
+  assert.deepStrictEqual(vm.rows[3].items, ["-", "-", "-"]);
+  assert.strictEqual(vm.rows[3].items_note, "no item data yet");
+  const p = payload();
+  p.book.comps[0].carry.items = ["DA_BlueBuff"];
+  p.book.comps[0].carry.item_names = ["Blue Buff"];
+  assert.deepStrictEqual(compBookViewModel(p, "lobby").rows[0].items, ["Blue Buff", "-", "-"]);
+  // a missing display name falls back to the cleaned id, not to nothing
+  p.book.comps[0].carry.item_names = [];
+  assert.strictEqual(compBookViewModel(p, "lobby").rows[0].items[0], "BlueBuff");
+});
+
+test("view model: stages, traits, carry and three-star targets", () => {
+  const r = compBookViewModel(payload(), "lobby").rows[0];
+  assert.deepStrictEqual(r.stages.early, ["Leona", "Caitlyn"]);
+  assert.deepStrictEqual(r.stages.late, ["Leona", "Caitlyn", "Elise", "Azir"]);
+  assert.deepStrictEqual(r.traits, ["Coven 4", "Vanguard 2"]);
+  assert.strictEqual(r.carry_text, "Elise (2g)");
+  assert.deepStrictEqual(r.three_star, ["Leona"]);
+  const empty = compBookViewModel(payload(), "lobby").rows[3];
+  assert.deepStrictEqual(empty.traits, []);
+  const p = payload();
+  p.book.comps[0].boards.early = [];
+  assert.deepStrictEqual(compBookViewModel(p, "lobby").rows[0].stages.early, ["-"]);
+});
+
+test("view model: merged origins read as labels", () => {
+  const r = compBookViewModel(payload(), "lobby").rows[1];
+  assert.strictEqual(r.merged_text, "Also matches: CLUSTER");
+});
+
+test("view model: selection marks exactly one row", () => {
+  const p = payload();
+  p.book.selected_comp_id = "c-own1";
+  const vm = compBookViewModel(p, "lobby");
+  assert.strictEqual(vm.selected_comp_id, "c-own1");
+  assert.deepStrictEqual(vm.rows.map((r) => r.is_selected), [false, true, false, false]);
+  assert.strictEqual(compBookViewModel(payload(), "lobby").selected_comp_id, null);
+});
+
+test("view model: show_fit is post-game only, even when the payload carries a fit", () => {
+  const p = payload({ last_match_fit: { match_id: "5692957969", comp_id: "c-own1", score: 0.62 } });
+  for (const phase of ["match", "lobby", "", undefined, null, "other"]) {
+    const vm = compBookViewModel(p, phase);
+    assert.strictEqual(vm.show_fit, false, String(phase));
+    assert.strictEqual(vm.fit_text, "", String(phase));
+  }
+  const post = compBookViewModel(p, "post");
+  assert.strictEqual(post.show_fit, true);
+  assert.strictEqual(post.fit_text, "Nearest to Hecarim line (fit 0.62)");
+  assert.strictEqual(compBookViewModel(payload(), "post").show_fit, false);
+});
+
+test("view model: filters count rows per label; chips are off while a game is live", () => {
+  const vm = compBookViewModel(payload(), "lobby");
+  assert.deepStrictEqual(vm.filters.origins, [
+    { label: "PINNED", count: 1 }, { label: "OWN-HISTORY", count: 1 },
+    { label: "CLUSTER", count: 1 }, { label: "UNTESTED", count: 1 },
+  ]);
+  assert.strictEqual(vm.show_filters, true);
+  assert.strictEqual(compBookViewModel(payload(), "match").show_filters, false);
+  assert.strictEqual(compBookViewModel(payload(), "post").show_filters, true);
+});
+
+test("view model: status texts (warming, set_not_ingested, empty, null)", () => {
+  assert.strictEqual(compBookViewModel({ status: "warming", book: null }, "match").status_text, "Comp Book loading");
+  const miss = compBookViewModel({ status: "set_not_ingested", live_set: 19, book: null }, "match");
+  assert.strictEqual(miss.status_text, "Set data missing for this set (set 19)");
+  assert.deepStrictEqual(miss.rows, []);
+  assert.strictEqual(compBookViewModel({ status: "empty", book: { comps: [] } }, "lobby").status_text, "No comps yet");
+  assert.strictEqual(compBookViewModel(null, "match").status_text, "Comp Book unavailable - will retry");
+  assert.strictEqual(compBookViewModel("junk", "match").rows.length, 0);
+});
+
+test("view model: set_not_ingested never shows another set's comps", () => {
+  const p = payload({ status: "set_not_ingested", live_set: 19 });
+  const vm = compBookViewModel(p, "match");
+  assert.strictEqual(vm.rows.length, 0);
+  assert.strictEqual(vm.selected_comp_id, null);
+  assert.strictEqual(vm.status_text, "Set data missing for this set (set 19)");
+});
+
+test("view model: junk rows and fields degrade to '-', never throw", () => {
+  const p = { status: "ready", book: { version: "x", comps: [null, 7, { comp_id: "op-x" }, { comp_id: "op-y", carry: "bad", boards: 3, sample: "bad" }] } };
+  const vm = compBookViewModel(p, "lobby");
+  assert.strictEqual(vm.rows.length, 2);
+  for (const r of vm.rows) {
+    assert.strictEqual(r.label, "-");
+    assert.strictEqual(r.carry_text, "-");
+    assert.deepStrictEqual(r.items, ["-", "-", "-"]);
+    assert.deepStrictEqual(r.stages.late, ["-"]);
+    assert.strictEqual(r.sample_text, "UNTESTED");
+  }
+});
+
+test("view model never reads the engine field into any string", () => {
+  const p = payload({ engine: ENGINE_NAME });
+  p.book.engine = ENGINE_NAME;
+  const text = JSON.stringify(compBookViewModel(p, "post"));
+  assert.ok(!text.toLowerCase().includes(ENGINE_NAME.toLowerCase()));
+});
+
+// ----- DOM: render, focus, select ------------------------------------------
+
+test("mount: constants and first paint (loading state, then the list)", async () => {
+  assert.strictEqual(COMPBOOK_URL, "/api/tft/engine/compbook");
+  assert.strictEqual(COMPBOOK_SELECT_URL, "/api/tft/engine/compbook/select");
+  assert.strictEqual(COMPBOOK_MOCK_URL, "/data/ui_mock/tft_compbook.json");
+  assert.strictEqual(COMPBOOK_REFRESH_MS, 60000);
+  const f = fakeFetch({ [COMPBOOK_URL]: { body: payload() } });
+  const m = mount(f, "match");
+  // before the fetch lands: the reserved list region says loading
+  assert.strictEqual(m.sec.byClass("tcb-empty")[0].textContent, "Comp Book loading");
+  assert.strictEqual(m.sec.byClass("tcb-row").length, 0);
+  await flush();
+  assert.strictEqual(f.calls.length, 1);
+  assert.strictEqual(f.calls[0].url, COMPBOOK_URL);
+  const rows = m.sec.byClass("tcb-row");
+  assert.strictEqual(rows.length, 4);
+  assert.strictEqual(m.sec.byClass("tcb-empty")[0].hidden, true);
+  assert.strictEqual(m.sec.byClass("tcb-meta")[0].textContent, "4 comps - set 18");
+  assert.strictEqual(m.timers.handlers.length, 1);
+  assert.strictEqual(m.timers.handlers[0].ms, COMPBOOK_REFRESH_MS);
+});
+
+test("mount: rows show badge, sample, carry, items, stages, traits", async () => {
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body: payload() } }), "match");
+  await flush();
+  const row = m.sec.byClass("tcb-row")[1];
+  assert.strictEqual(row.byClass("tcb-badge")[0].textContent, "OWN-HISTORY");
+  assert.strictEqual(row.byClass("tcb-badge")[0].getAttribute("data-src"), "OWN-HISTORY");
+  assert.strictEqual(row.byClass("tcb-sample")[0].textContent, "6g avg 3.2 - top4 83%");
+  assert.strictEqual(row.byClass("tcb-label")[0].textContent, "Hecarim line");
+  const vals = row.byClass("tcb-v").map((e) => e.textContent);
+  assert.ok(vals.includes("Elise (2g)"));
+  assert.ok(vals.includes("Rabadon's Deathcap, Blue Buff, Jeweled Gauntlet (most seen on this carry)"));
+  assert.ok(vals.includes("Leona, Caitlyn"));
+  assert.ok(vals.includes("Coven 4, Vanguard 2"));
+  const untested = m.sec.byClass("tcb-row")[3];
+  assert.strictEqual(untested.byClass("tcb-badge")[0].getAttribute("data-src"), "UNTESTED");
+  assert.strictEqual(untested.byClass("tcb-sample")[0].textContent, "UNTESTED");
+  assert.strictEqual(untested.byClass("tcb-sample")[0].getAttribute("data-untested"), "1");
+});
+
+test("mount: every select control is a native button with a name and pressed state", async () => {
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body: payload() } }), "match");
+  await flush();
+  const picks = m.sec.byClass("tcb-pick");
+  assert.strictEqual(picks.length, 4);
+  for (const b of picks) {
+    assert.strictEqual(b.tagName, "BUTTON");
+    assert.strictEqual(b.type, "button");
+    assert.strictEqual(b.getAttribute("aria-pressed"), "false");
+    assert.ok(/^Select comp: /.test(b.getAttribute("aria-label")));
+    assert.strictEqual(b.textContent, "Select");
+  }
+});
+
+test("idempotent repaint: unchanged book keeps every node and the focused button", async () => {
+  const f = fakeFetch({ [COMPBOOK_URL]: { body: payload() } });
+  const m = mount(f, "match");
+  await flush();
+  const before = m.sec.all();
+  const btn = m.sec.byClass("tcb-pick")[2];
+  btn.focus();
+  assert.strictEqual(m.doc.activeElement, btn);
+  // The state tick calls mount again every 2 s with the same phase.
+  for (let i = 0; i < 5; i += 1) mountTftCompBook(m.host, m.state, { doc: m.doc });
+  // and the 60 s schedule refetches the same book
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(f.calls.length, 2);
+  const after = m.sec.all();
+  assert.strictEqual(after.length, before.length);
+  after.forEach((n, i) => assert.strictEqual(n, before[i], "node " + i + " was replaced"));
+  assert.strictEqual(m.doc.activeElement, btn);
+});
+
+test("a changed book updates text in place and keeps the focused select node", async () => {
+  const p1 = payload();
+  const p2 = payload();
+  p2.book.version = "ffff000011";
+  p2.book.comps[1].sample.games = 7;
+  let which = p1;
+  const f = fakeFetch({ [COMPBOOK_URL]: () => ({ body: which }) });
+  const m = mount(f, "match");
+  await flush();
+  const btn = m.sec.byClass("tcb-pick")[1];
+  btn.focus();
+  const rowNode = m.sec.byClass("tcb-row")[1];
+  which = p2;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(m.sec.byClass("tcb-row")[1], rowNode);
+  assert.strictEqual(m.sec.byClass("tcb-pick")[1], btn);
+  assert.strictEqual(m.doc.activeElement, btn);
+  assert.ok(rowNode.byClass("tcb-sample")[0].textContent.startsWith("7g avg"));
+});
+
+test("selecting posts the choice, refetches, and marks the picked row", async () => {
+  let selected = null;
+  const f = fakeFetch({
+    [COMPBOOK_URL]: () => {
+      const p = payload();
+      p.book.selected_comp_id = selected;
+      return { body: p };
+    },
+    [COMPBOOK_SELECT_URL]: (init) => {
+      selected = JSON.parse(init.body).comp_id;
+      return { body: { ok: true, set_id: 18, selected_comp_id: selected, version: "x" } };
+    },
+  });
+  const m = mount(f, "match");
+  await flush();
+  const btn = m.sec.byClass("tcb-pick")[1];
+  btn.focus();
+  btn.click();
+  await flush();
+  const post = f.calls.find((c) => c.url === COMPBOOK_SELECT_URL);
+  assert.ok(post, "no select POST");
+  assert.strictEqual(post.init.method, "POST");
+  assert.strictEqual(post.init.headers["Content-Type"], "application/json");
+  assert.deepStrictEqual(JSON.parse(post.init.body), { comp_id: "c-own1", set: 18 });
+  const rows = m.sec.byClass("tcb-row");
+  assert.deepStrictEqual(rows.map((r) => r.getAttribute("data-selected")), ["0", "1", "0", "0"]);
+  assert.strictEqual(btn.textContent, "Selected");
+  assert.strictEqual(btn.getAttribute("aria-pressed"), "true");
+  assert.strictEqual(m.sec.byClass("tcb-clear")[0].getAttribute("aria-disabled"), "false");
+  assert.strictEqual(m.doc.activeElement, btn, "focus must survive a select");
+});
+
+test("clear control and a second press on the selected row clear the selection", async () => {
+  let selected = "c-own1";
+  const f = fakeFetch({
+    [COMPBOOK_URL]: () => {
+      const p = payload();
+      p.book.selected_comp_id = selected;
+      return { body: p };
+    },
+    [COMPBOOK_SELECT_URL]: (init) => {
+      selected = JSON.parse(init.body).comp_id;
+      return { body: { ok: true } };
+    },
+  });
+  const m = mount(f, "lobby");
+  await flush();
+  m.sec.byClass("tcb-clear")[0].click();
+  await flush();
+  assert.strictEqual(selected, null);
+  assert.deepStrictEqual(m.sec.byClass("tcb-row").map((r) => r.getAttribute("data-selected")), ["0", "0", "0", "0"]);
+  assert.strictEqual(m.sec.byClass("tcb-clear")[0].getAttribute("aria-disabled"), "true");
+  const posts = f.calls.filter((c) => c.url === COMPBOOK_SELECT_URL).length;
+  m.sec.byClass("tcb-clear")[0].click(); // disabled: no POST
+  await flush();
+  assert.strictEqual(f.calls.filter((c) => c.url === COMPBOOK_SELECT_URL).length, posts);
+  m.sec.byClass("tcb-pick")[0].click();
+  await flush();
+  assert.strictEqual(selected, "op-coven");
+  m.sec.byClass("tcb-pick")[0].click(); // toggle off
+  await flush();
+  assert.strictEqual(selected, null);
+});
+
+test("a failed select draws a friendly line; the raw error goes to the console only", async () => {
+  const warn = console.warn;
+  const logged = [];
+  console.warn = (...a) => logged.push(a.map(String).join(" "));
+  try {
+    const f = fakeFetch({
+      [COMPBOOK_URL]: { body: payload() },
+      [COMPBOOK_SELECT_URL]: { ok: false, status: 400, body: { ok: false, error: "bad_comp_id" } },
+    });
+    const m = mount(f, "match");
+    await flush();
+    m.sec.byClass("tcb-pick")[0].click();
+    await flush();
+    const status = m.sec.byClass("tcb-status")[0];
+    assert.strictEqual(status.hidden, false);
+    assert.strictEqual(status.textContent, "Could not save the selection");
+    const text = renderedStrings(m.sec).join("\n");
+    assert.ok(!/bad_comp_id|HTTP 400|Error/.test(text), "raw error leaked to the panel");
+    assert.ok(logged.some((l) => /HTTP 400/.test(l)), "raw error not logged");
+    assert.strictEqual(m.sec.byClass("tcb-row").length, 4, "list must stay");
+  } finally {
+    console.warn = warn;
+  }
+});
+
+// ----- DOM: states ----------------------------------------------------------
+
+test("fetch error with no list: friendly text, raw error to the console only", async () => {
+  const warn = console.warn;
+  const logged = [];
+  console.warn = (...a) => logged.push(a.map(String).join(" "));
+  try {
+    const m = mount(fakeFetch({ [COMPBOOK_URL]: new Error("ECONNRESET 127.0.0.1:8888") }), "match");
+    await flush();
+    const empty = m.sec.byClass("tcb-empty")[0];
+    assert.strictEqual(empty.hidden, false);
+    assert.strictEqual(empty.textContent, "Comp Book unavailable - will retry");
+    assert.ok(!renderedStrings(m.sec).join("\n").includes("ECONNRESET"));
+    assert.ok(logged.some((l) => l.includes("ECONNRESET")));
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("a later fetch error keeps the last good list and says so", async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    let fail = false;
+    const f = fakeFetch({ [COMPBOOK_URL]: () => (fail ? new Error("boom") : { body: payload() }) });
+    const m = mount(f, "match");
+    await flush();
+    fail = true;
+    m.timers.handlers[0].fn();
+    await flush();
+    assert.strictEqual(m.sec.byClass("tcb-row").length, 4);
+    assert.strictEqual(m.sec.byClass("tcb-status")[0].textContent, "Comp Book update failed - showing the last list");
+    fail = false;
+    m.timers.handlers[0].fn();
+    await flush();
+    assert.strictEqual(m.sec.byClass("tcb-status")[0].hidden, true);
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("set_not_ingested, empty and warming draw their text inside the reserved list region", async () => {
+  const cases = [
+    [{ status: "set_not_ingested", live_set: 19, set_id: null, book: null }, "Set data missing for this set (set 19)"],
+    [{ status: "empty", set_id: 18, book: { version: "v", selected_comp_id: null, comps: [] } }, "No comps yet"],
+    [{ status: "warming", set_id: null, book: null }, "Comp Book loading"],
+  ];
+  for (const [body, want] of cases) {
+    const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "match");
+    await flush();
+    const empty = m.sec.byClass("tcb-empty")[0];
+    assert.strictEqual(empty.textContent, want, body.status);
+    assert.strictEqual(empty.hidden, false);
+    assert.strictEqual(m.sec.byClass("tcb-row").length, 0);
+    assert.strictEqual(m.sec.byClass("tcb-status")[0].hidden, true, "no duplicate status line");
+    assert.strictEqual(m.sec.byClass("tcb-list").length, 1, "list region stays mounted");
+  }
+});
+
+// ----- DOM: phases ----------------------------------------------------------
+
+test("match phase: no fit line, no filter chips, even with a fit in the payload", async () => {
+  const body = payload({ last_match_fit: { match_id: "1", comp_id: "c-own1", score: 0.62 } });
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "match");
+  await flush();
+  assert.strictEqual(m.sec.byClass("tcb-fit")[0].hidden, true);
+  assert.strictEqual(m.sec.byClass("tcb-chips")[0].hidden, true);
+  assert.ok(!renderedStrings(m.sec).join("\n").includes("Nearest"));
+  assert.ok(!renderedStrings(m.sec).join("\n").includes("fit 0.62"));
+});
+
+test("post phase: fit line and chips are shown; chips filter by source", async () => {
+  const body = payload({ last_match_fit: { match_id: "1", comp_id: "c-own1", score: 0.62 } });
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "post");
+  await flush();
+  const fit = m.sec.byClass("tcb-fit")[0];
+  assert.strictEqual(fit.hidden, false);
+  assert.strictEqual(fit.textContent, "Nearest to Hecarim line (fit 0.62)");
+  const chips = m.sec.byClass("tcb-chip");
+  assert.strictEqual(chips.length, 5);
+  assert.deepStrictEqual(chips.map((c) => c.textContent),
+    ["All 4", "PINNED 1", "OWN-HISTORY 1", "CLUSTER 1", "UNTESTED 1"]);
+  chips[4].focus();
+  chips[4].click();
+  const rows = m.sec.byClass("tcb-row");
+  assert.deepStrictEqual(rows.map((r) => r.hidden), [true, true, true, false]);
+  assert.strictEqual(chips[4].getAttribute("aria-pressed"), "true");
+  assert.strictEqual(m.doc.activeElement, chips[4]);
+  chips[0].click();
+  assert.deepStrictEqual(m.sec.byClass("tcb-row").map((r) => r.hidden), [false, false, false, false]);
+});
+
+test("a source chip with zero comps does nothing when pressed", async () => {
+  const body = payload();
+  body.book.comps = body.book.comps.filter((c) => c.origin !== "lobby");
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "lobby");
+  await flush();
+  const chips = m.sec.byClass("tcb-chip");
+  assert.strictEqual(chips[3].textContent, "CLUSTER 0");
+  assert.strictEqual(chips[3].getAttribute("aria-disabled"), "true");
+  chips[3].click();
+  assert.deepStrictEqual(m.sec.byClass("tcb-row").map((r) => r.hidden), [false, false, false]);
+  assert.strictEqual(chips[0].getAttribute("aria-pressed"), "true");
+});
+
+test("a phase change refetches; the same phase does not", async () => {
+  const f = fakeFetch({ [COMPBOOK_URL]: { body: payload() } });
+  const m = mount(f, "lobby");
+  await flush();
+  assert.strictEqual(f.calls.length, 1);
+  mountTftCompBook(m.host, { tft_context: { phase: "lobby" } }, { doc: m.doc });
+  await flush();
+  assert.strictEqual(f.calls.length, 1);
+  mountTftCompBook(m.host, { tft_context: { phase: "match" } }, { doc: m.doc });
+  await flush();
+  assert.strictEqual(f.calls.length, 2);
+  assert.strictEqual(m.sec.getAttribute("data-phase"), "match");
+});
+
+test("phase defaults to match when the state carries none", async () => {
+  const doc = makeDoc();
+  const host = doc.createElement("div");
+  mountTftCompBook(host, {}, { doc, fetchImpl: fakeFetch({ [COMPBOOK_URL]: { body: payload() } }), timers: fakeTimers() });
+  await flush();
+  assert.strictEqual(host.children[0].getAttribute("data-phase"), "match");
+});
+
+test("mock page fetches the mock URL and applies a select locally", async () => {
+  const f = fakeFetch({ [COMPBOOK_MOCK_URL]: { body: payload() } });
+  const m = mount(f, "lobby", { mock: true });
+  await flush();
+  assert.strictEqual(f.calls[0].url, COMPBOOK_MOCK_URL);
+  m.sec.byClass("tcb-pick")[2].click();
+  await flush();
+  assert.ok(!f.calls.some((c) => c.url === COMPBOOK_SELECT_URL), "mock must not POST");
+  assert.strictEqual(m.sec.byClass("tcb-row")[2].getAttribute("data-selected"), "1");
+  // a refresh keeps the local choice
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(m.sec.byClass("tcb-row")[2].getAttribute("data-selected"), "1");
+});
+
+test("unmount stops the schedule and hides the host; a new mount starts clean", async () => {
+  const f = fakeFetch({ [COMPBOOK_URL]: { body: payload() } });
+  const m = mount(f, "match");
+  await flush();
+  unmountTftCompBook(m.host);
+  assert.strictEqual(m.timers.cleared, 1);
+  assert.strictEqual(m.host.hidden, true);
+  assert.strictEqual(m.host.children.length, 0);
+  m.timers.handlers[0].fn(); // a stray tick after unmount does nothing
+  await flush();
+  assert.strictEqual(f.calls.length, 1);
+  mountTftCompBook(m.host, m.state, { doc: m.doc, fetchImpl: f, timers: m.timers });
+  await flush();
+  assert.strictEqual(m.host.hidden, false);
+  assert.strictEqual(m.host.children[0].byClass("tcb-row").length, 4);
+});
+
+test("default timers survive a browser that rejects a detached setInterval", async () => {
+  // MEASURED in headless Chromium: window.setInterval throws "Illegal
+  // invocation" when called as timers.setInterval(...). Model that here.
+  const realSet = globalThis.setInterval;
+  const realClear = globalThis.clearInterval;
+  const ids = [];
+  const strict = (fn) => function guarded(...a) {
+    if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+    return fn(...a);
+  };
+  globalThis.setInterval = strict((f, ms) => { ids.push(ms); return realSet(() => {}, 1e9); });
+  globalThis.clearInterval = strict((id) => { realClear(id); });
+  try {
+    const doc = makeDoc();
+    const host = doc.createElement("div");
+    const f = fakeFetch({ [COMPBOOK_URL]: { body: payload() } });
+    const ctl = mountTftCompBook(host, {}, { doc, fetchImpl: f });
+    await flush();
+    assert.ok(ctl && host.children[0].byClass("tcb-row").length === 4);
+    assert.deepStrictEqual(ids, [COMPBOOK_REFRESH_MS]);
+    unmountTftCompBook(host);
+  } finally {
+    globalThis.setInterval = realSet;
+    globalThis.clearInterval = realClear;
+  }
+});
+
+test("no schedule tick fetches while the page is hidden", async () => {
+  const f = fakeFetch({ [COMPBOOK_URL]: { body: payload() } });
+  const m = mount(f, "match");
+  await flush();
+  m.doc.hidden = true;
+  m.timers.handlers[0].fn();
+  await flush();
+  assert.strictEqual(f.calls.length, 1);
+});
+
+// ----- wording, names, ASCII -------------------------------------------------
+
+// Same imperative-verb ban as the overlay card (s182 R1: a static reference
+// never tells the player what to do).
+const BANNED = /\b(buy|roll|level up|slam|go|force|must|should|now)\b/i;
+
+test("no imperative verb in any rendered string, in any state", async () => {
+  const bodies = [
+    payload({ last_match_fit: { match_id: "1", comp_id: "c-own1", score: 0.62 } }),
+    { status: "set_not_ingested", live_set: 19, book: null },
+    { status: "empty", book: { comps: [] } },
+    { status: "warming", book: null },
+  ];
+  for (const phase of ["lobby", "match", "post"]) {
+    for (const body of bodies) {
+      const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), phase);
+      await flush();
+      for (const s of renderedStrings(m.sec)) assert.ok(!BANNED.test(s), `${phase}: "${s}"`);
+    }
+  }
+  // the failure lines too
+  for (const s of ["Could not save the selection", "Comp Book update failed - showing the last list",
+    "Comp Book unavailable - will retry"]) assert.ok(!BANNED.test(s), s);
+});
+
+test("no rendered string spells the engine name, even when the payload does", async () => {
+  const body = payload({ engine: ENGINE_NAME });
+  body.book.engine = ENGINE_NAME;
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body } }), "post");
+  await flush();
+  const text = renderedStrings(m.sec).join("\n").toLowerCase();
+  assert.ok(!text.includes(ENGINE_NAME.toLowerCase()));
+  assert.ok(!SRC.toLowerCase().includes(ENGINE_NAME.toLowerCase()), "module spells the engine name");
+  assert.ok(!CSS.toLowerCase().includes(ENGINE_NAME.toLowerCase()), "css spells the engine name");
+});
+
+test("module, css and this test are 7-bit ASCII with LF endings", () => {
+  const own = readFileSync(fileURLToPath(import.meta.url), "utf8");
+  for (const [name, text] of [["tft_comps.js", SRC], ["tft_comps.css", CSS], ["tft_comps.test.mjs", own]]) {
+    assert.ok(text.length > 200, name);
+    // eslint-disable-next-line no-control-regex
+    assert.ok(!/[^\x00-\x7f]/.test(text), name + " has a non-ASCII byte");
+    assert.ok(!text.includes("\r"), name + " has CR");
+  }
+});
+
+test("the card carries no data-rc-zone (dashboard surface, not the overlay)", () => {
+  assert.ok(!SRC.includes("data-rc-zone"));
+  assert.ok(!SRC.includes("rcZone"));
+});
+
+// ----- css: tokens, hit target, focus ----------------------------------------
+
+test("css: every var(--x) is defined in the repo's own token files", () => {
+  const cssDir = join(HERE, "..", "..", "css");
+  const defs = new Set();
+  for (const f of ["tokens.css", join("panels", "base.css"), "themes.css", "hextech.css"]) {
+    const t = readFileSync(join(cssDir, f), "utf8");
+    for (const m of t.matchAll(/^\s*(--[a-z0-9-]+)\s*:/gm)) defs.add(m[1]);
+  }
+  assert.ok(defs.size > 60, "token enumeration collapsed: " + defs.size);
+  const used = [...CSS.matchAll(/var\(\s*(--[a-z0-9-]+)/g)].map((m) => m[1]);
+  assert.ok(used.length > 10, "css uses no vars?");
+  const undef = [...new Set(used)].filter((v) => !defs.has(v));
+  assert.deepStrictEqual(undef, []);
+});
+
+test("css: buttons meet the hit floor, show a focus ring, no raw dark literals", () => {
+  // One shared rule block carries the floor for all three button classes.
+  const floor = CSS.match(/((?:\.tft-compbook \.tcb-(?:pick|clear|chip)[,\s]*)+)\{[^}]*min-height:\s*var\(--hit-min\)/);
+  assert.ok(floor, "no hit-floor rule");
+  for (const sel of ["tcb-pick", "tcb-clear", "tcb-chip"]) assert.ok(floor[1].includes(sel), sel);
+  assert.ok(/:focus-visible/.test(CSS));
+  assert.ok(/box-shadow:\s*var\(--focus-ring\)/.test(CSS));
+  assert.ok(!/outline:\s*var\(--focus-ring\)/.test(CSS), "--focus-ring is a box-shadow value");
+  assert.ok(!/#[0-2][0-9a-fA-F]{5}\b|#[0-2][0-9a-fA-F]{2}\b/.test(CSS), "dark hex literal");
+  assert.ok(!/100vh/.test(CSS));
+  assert.ok(/data-shell="overlay"/.test(CSS), "overlay shell must hide the dashboard card");
+});
