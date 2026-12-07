@@ -261,6 +261,10 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `tools/daemon_slayer_cdragon_spell_extract.py` | cdragon per-spell stat sidecar extractor (character bins -> cdragon_spell_stats.json) |
 | `tools/daemon_slayer_wiki_ability_extract.py` | lolmath-wiki per-ability param sidecar extractor (ChampionData + Template:Data -> wiki_ability_stats.json) |
 | `tools/daemon_slayer_wiki_stats_extract.py` | lolmath-wiki + cdragon stat sidecar extractor (ChampionData + bin -> wiki_stats.json) |
+| `tools/desktop_e2e/backend.py` | tool - desktop E2E real backend (venv only) |
+| `tools/desktop_e2e/harness.py` | tool - desktop E2E harness core (rails-gated) |
+| `tools/desktop_e2e/rails.py` | tool - desktop E2E rails (stdlib) |
+| `tools/desktop_e2e/smoke.py` | tool - desktop E2E smoke (Notepad UIA) |
 | `tools/det_coach_shadow_report.py` | B1 deterministic-coaching flip-readiness report over the det shadow log |
 | `tools/game_data_pipeline.py` | multi-source game-data pipeline CLI (fetch cache -> reconciled build with provenance + caveats -> verify / diff) |
 | `tools/gated_live_probe.py` | one-shot live-game evidence probe for the gated-drain lane |
