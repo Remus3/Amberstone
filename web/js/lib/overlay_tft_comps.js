@@ -15,6 +15,13 @@
 //       press picks that comp (POST COMPBOOK_SELECT_URL), the clear control
 //       drops the pick. Rows and the clear control carry [data-rc-zone].
 //
+// s182 C4c: a comp whose trait data comes from the Riot patch notes or from
+// inference over the operator's own matches (not the set's game data) carries
+// an INFERRED badge: in the head row beside the title while the card shows
+// that comp (no extra line, so the 228-px slot keeps its slack), and beside
+// the source badge in the brief and list rows. An item picked from component
+// data, never seen on a board, reads "<name>*" and the carry row adds "*calc".
+//
 // The four source labels are fixed by the route (R2): PINNED (the operator's
 // own file), OWN-HISTORY, CLUSTER (past lobbies, aggregate) and UNTESTED (the
 // trait-math seeds). UNTESTED never shows a number; a thin own sample says so
@@ -56,6 +63,11 @@ export const COMPBOOK_REFRESH_MS = 60000;
 const ERROR_RETRY_MS = 10000;
 
 export const SOURCE_LABELS = Object.freeze(["PINNED", "OWN-HISTORY", "CLUSTER", "UNTESTED"]);
+export const INFERRED_TEXT = "INFERRED";
+export const COMPUTED_MARK = "*";
+export const COMPUTED_NOTE = "*calc";
+const INFERRED_ARIA = "inferred trait data, from patch notes or your own matches";
+const COMPUTED_ARIA = "* items computed from component data, not seen on a board";
 export const STATUS_TEXT = Object.freeze({
   loading: "Comp Book loading",
   warming: "Comp Book loading",
@@ -151,11 +163,24 @@ function _stageNames(c, key) {
   return (Array.isArray(b) ? b : []).map((api) => _ascii(_obj(units[api]).name, NAME_MAX) || DASH);
 }
 
+function _inferred(c) {
+  return c.inferred === true;
+}
+
 function _selectedModel(c, label, sample) {
   const k = _obj(c.carry);
   const names = Array.isArray(k.item_names) ? k.item_names : [];
+  const srcs = Array.isArray(k.item_sources) ? k.item_sources : [];
   const items = [];
-  for (let i = 0; i < ITEM_SLOTS; i += 1) items.push(_ascii(names[i], NAME_MAX) || DASH);
+  const itemText = [];
+  let computed = false;
+  for (let i = 0; i < ITEM_SLOTS; i += 1) {
+    const name = _ascii(names[i], NAME_MAX) || DASH;
+    const calc = name !== DASH && (srcs[i] === "computed" || (srcs.length === 0 && k.items_source === "computed"));
+    computed = computed || calc;
+    items.push(name);
+    itemText.push(calc ? name + COMPUTED_MARK : name);
+  }
   const stages = {};
   const stageText = {};
   for (const [key] of STAGES) {
@@ -168,7 +193,8 @@ function _selectedModel(c, label, sample) {
     label: _label(c),
     source_label: label,
     sample_text: sample,
-    carry: { name: _carryName(c), cost: _int(k.cost, 1, 9), items },
+    carry: { name: _carryName(c), cost: _int(k.cost, 1, 9), items, item_text: itemText, computed },
+    inferred: _inferred(c),
     stages,
     stage_text: stageText,
     traits,
@@ -221,6 +247,7 @@ export function compCardModel(payload, opts) {
         label: _label(c),
         source_label: label,
         sample_text: _sampleText(c, label),
+        inferred: _inferred(c),
         is_selected: false,
       },
     };
@@ -236,6 +263,7 @@ export function compCardModel(payload, opts) {
     list: rows.slice(0, LIST_MAX).map((r) => r.row),
     brief: rows.slice(0, BRIEF_MAX).map((r) => ({
       comp_id: r.row.comp_id, label: r.row.label, source_label: r.row.source_label,
+      inferred: r.row.inferred,
     })),
     more: Math.max(0, n - LIST_MAX),
   };
@@ -252,7 +280,7 @@ export const COMPS_OVERLAY_CSS = [
   // card (a 9-unit late board) is measured at ~214, so nothing scrolls or clips.
   P + ".ovc-root { display: flex; flex-direction: column; gap: 2px; min-width: 0; }",
   P + ".ovc-root [hidden] { display: none; }",
-  P + ".ovc-root .ovt-head { margin: 0; }",
+  P + ".ovc-root .ovt-head { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 5px; }",
   P + ".ovc-status {",
   "  padding: 4px 6px; border-radius: 4px; background: rgba(var(--ovx-bg-nested), 0.9);",
   "  color: rgba(var(--ovx-text), 0.85); font-size: var(--fs-ov-chip); line-height: 1.3;",
@@ -273,6 +301,12 @@ export const COMPS_OVERLAY_CSS = [
   P + '.ovc-badge[data-src="UNTESTED"] {',
   "  border-style: dashed; border-color: rgba(var(--ovx-warn), 0.9); color: rgb(var(--ovx-warn));",
   "}",
+  // INFERRED: dotted cyan, the word itself is the signal (never colour alone)
+  P + ".ovc-badge.ovc-inf { border-style: dotted; border-color: rgba(var(--ovx-cyan), 0.85);",
+  "  color: rgb(var(--ovx-cyan)); letter-spacing: 0.02em; padding: 0 3px; }",
+  P + ".ovc-badges { display: flex; align-items: center; gap: 3px; min-width: 0; }",
+  P + ".ovc-carry-note { flex: none; color: rgba(var(--ovx-warn), 0.95); font-size: var(--fs-ov-head);",
+  "  font-weight: 700; }",
   // the card text sits on the nested 0.9 backing like every other TFT cell: on the
   // bare 0.58 frame the 11 px names measured under contrast over bright game pixels
   P + ".ovc-card { display: flex; flex-direction: column; min-width: 0; padding: 2px 6px;",
@@ -317,7 +351,7 @@ export const COMPS_OVERLAY_CSS = [
   "  line-height: 1.25; font-variant-numeric: tabular-nums; }",
   P + ".ovc-brief-row { display: flex; flex-direction: column; gap: 1px; min-width: 0;",
   "  padding: 2px 6px; border-radius: 4px; background: rgba(var(--ovx-bg-nested), 0.9); }",
-  P + ".ovc-brief-row .ovc-badge { align-self: flex-start; }",
+  P + ".ovc-brief-row .ovc-badges { align-self: flex-start; }",
   P + ".ovc-list { display: flex; flex-direction: column; gap: 2px; max-height: 176px; overflow-y: auto; }",
   P + ".ovc-rows { display: flex; flex-direction: column; gap: 2px; }",
   P + ".ovc-row, " + P + ".ovc-clear {",
@@ -331,7 +365,8 @@ export const COMPS_OVERLAY_CSS = [
   P + ".ovc-row:focus-visible, " + P + ".ovc-clear:focus-visible {",
   "  outline: 2px solid rgb(var(--ovx-cyan)); outline-offset: 1px;",
   "}",
-  P + ".ovc-row-top { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 0; }",
+  P + ".ovc-row-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;",
+  "  gap: 1px 5px; min-width: 0; }",
   P + ".ovc-row-sample { color: rgba(var(--ovx-text), 0.80); font-size: var(--fs-ov-head);",
   "  font-variant-numeric: tabular-nums; }",
   P + ".ovc-clear { min-height: var(--hit-min); align-items: center; color: rgba(var(--ovx-text), 0.80);",
@@ -387,6 +422,23 @@ function _paintBadge(node, label) {
   _setAttr(node, "data-src", label);
 }
 
+function _infBadge(doc) {
+  const b = _el(doc, "span", "ovc-badge ovc-inf", INFERRED_TEXT);
+  b.setAttribute("aria-label", INFERRED_ARIA);
+  b.hidden = true;
+  return b;
+}
+
+// a source badge and its INFERRED partner on one line
+function _badges(doc) {
+  const wrap = _el(doc, "span", "ovc-badges");
+  const src = _badge(doc);
+  const inf = _infBadge(doc);
+  wrap.appendChild(src);
+  wrap.appendChild(inf);
+  return { wrap, src, inf };
+}
+
 // Builds the card once into a panel body and returns the node refs the painter
 // updates in place. Nothing here is ever rebuilt (focus survival).
 function _build(doc, body, handlers) {
@@ -398,6 +450,8 @@ function _build(doc, body, handlers) {
   const title = _el(doc, "span", "ovt-title", TITLE);
   title.setAttribute("aria-hidden", "true");
   head.appendChild(title);
+  const headInf = _infBadge(doc);
+  head.appendChild(headInf);
   root.appendChild(head);
 
   const status = _el(doc, "div", "ovc-status", "");
@@ -419,8 +473,12 @@ function _build(doc, body, handlers) {
   carry.appendChild(_el(doc, "span", "ovc-carry-lab", "Carry"));
   const carryName = _el(doc, "span", "ovc-carry-name", DASH);
   const carryCost = _el(doc, "span", "ovc-carry-cost", DASH);
+  const carryNote = _el(doc, "span", "ovc-carry-note", COMPUTED_NOTE);
+  carryNote.setAttribute("aria-label", COMPUTED_ARIA);
+  carryNote.hidden = true;
   carry.appendChild(carryName);
   carry.appendChild(carryCost);
+  carry.appendChild(carryNote);
   card.appendChild(carry);
   const itemsEl = _el(doc, "div", "ovc-items");
   const items = [];
@@ -453,12 +511,12 @@ function _build(doc, body, handlers) {
   const briefRows = [];
   for (let i = 0; i < BRIEF_MAX; i += 1) {
     const r = _el(doc, "div", "ovc-brief-row");
-    const b = _badge(doc);
+    const b = _badges(doc);
     const l = _el(doc, "span", "ovc-label", DASH);
-    r.appendChild(b);
+    r.appendChild(b.wrap);
     r.appendChild(l);
     r.hidden = true;
-    briefRows.push({ el: r, badge: b, label: l });
+    briefRows.push({ el: r, badge: b.src, inf: b.inf, label: l });
     brief.appendChild(r);
   }
   root.appendChild(brief);
@@ -482,7 +540,8 @@ function _build(doc, body, handlers) {
 
   body.appendChild(root);
   return {
-    root, title, status, card, cardBadge, cardLabel, cardSample, carryName, carryCost, items,
+    root, title, headInf, status, card, cardBadge, cardLabel, cardSample, carryName, carryCost,
+    carryNote, items,
     stages, traits, brief, briefHead, briefRows, list, clear, rowsEl, more, rows: new Map(), doc,
   };
 }
@@ -494,7 +553,7 @@ function _buildRow(dom, compId, handlers) {
   row.setAttribute("data-rc-zone", "1");
   row.setAttribute("data-comp-id", compId);
   const top = _el(doc, "span", "ovc-row-top");
-  top.appendChild(_badge(doc));
+  top.appendChild(_badges(doc).wrap);
   top.appendChild(_el(doc, "span", "ovc-row-sample", DASH));
   row.appendChild(top);
   row.appendChild(_el(doc, "span", "ovc-label", DASH));
@@ -506,11 +565,14 @@ function _buildRow(dom, compId, handlers) {
 
 function _paintRow(row, r) {
   const top = row.children[0];
-  _paintBadge(top.children[0], r.source_label);
+  const badges = top.children[0];
+  _paintBadge(badges.children[0], r.source_label);
+  _setHidden(badges.children[1], !r.inferred);
   _setText(top.children[1], r.sample_text);
   _setText(row.children[1], r.label);
   _setAttr(row, "aria-pressed", r.is_selected ? "true" : "false");
-  _setAttr(row, "aria-label", `${r.label}, ${r.source_label}, ${r.sample_text}`);
+  const inf = r.inferred ? `, ${INFERRED_TEXT.toLowerCase()}` : "";
+  _setAttr(row, "aria-label", `${r.label}, ${r.source_label}${inf}, ${r.sample_text}`);
 }
 
 // Keyed reconcile: a row node lives as long as its comp_id is in the list, and
@@ -555,6 +617,7 @@ function _paint(dom, m, handlers) {
   const showList = hasList && m.active;
   _setText(dom.briefHead, m.head_text);
   _setHidden(dom.card, !showCard);
+  _setHidden(dom.headInf, !(showCard && m.selected.inferred));
   _setHidden(dom.brief, !showBrief);
   _setHidden(dom.list, !showList);
 
@@ -566,7 +629,8 @@ function _paint(dom, m, handlers) {
     _setText(dom.cardSample, s.source_label === "UNTESTED" ? "" : s.sample_text);
     _setText(dom.carryName, s.carry.name);
     _setText(dom.carryCost, s.carry.cost === null ? DASH : `${s.carry.cost}-cost`);
-    for (let i = 0; i < dom.items.length; i += 1) _setText(dom.items[i], s.carry.items[i]);
+    _setHidden(dom.carryNote, !s.carry.computed);
+    for (let i = 0; i < dom.items.length; i += 1) _setText(dom.items[i], s.carry.item_text[i]);
     for (const [key] of STAGES) _setText(dom.stages[key], s.stage_text[key]);
     _setText(dom.traits, s.traits_text);
   }
@@ -576,6 +640,7 @@ function _paint(dom, m, handlers) {
     _setHidden(slot.el, !(showBrief && r));
     if (r) {
       _paintBadge(slot.badge, r.source_label);
+      _setHidden(slot.inf, !r.inferred);
       _setText(slot.label, r.label);
     }
   }

@@ -131,6 +131,34 @@ def _open(pw_browser, mock_server, mode: str, scale: str = "1080p",
     return ctx, page, errors
 
 
+# s182 C4c (verifier finding 5a): the served coach advice of the tft_round row
+# (bare item name included) must reach no painted node of the overlay page
+# EXCEPT the Comp Book card, whose carry items legitimately name "Void Staff"
+# (R1). The scan reads the whole page with only the card taken out of layout
+# (the overlay card .ovc-root and the dashboard card section.tft-compbook).
+_ROUND_ADVICE = ("roll 50g", "Tanks wide", "Void Staff", "Rakan2 A1", "pivot to",
+                 "HP>78 safe", "Bramble on Diana")
+_COMPBOOK_CARDS = ".ovc-root, section.tft-compbook"
+_TEXT_OUTSIDE_JS = (
+    "(skipSel) => { const skip = Array.from(document.querySelectorAll(skipSel));"
+    " const prev = skip.map(e => e.style.display);"
+    " skip.forEach(e => { e.style.display = 'none'; });"
+    " try { return document.body.innerText; }"
+    " finally { skip.forEach((e, i) => { e.style.display = prev[i]; }); } }"
+)
+_PLANT_JS = (
+    "([where, text]) => { const host = where === 'card'"
+    " ? document.querySelector('.ovc-root') : document.getElementById('ovt-board');"
+    " if (!host) return false;"
+    " const d = document.createElement('div'); d.className = 'c4c-plant';"
+    " d.textContent = text; host.appendChild(d); return true; }"
+)
+
+
+def _text_outside_card(page) -> str:
+    return page.evaluate(_TEXT_OUTSIDE_JS, _COMPBOOK_CARDS)
+
+
 def _league_panes_painted(page) -> list[str]:
     return [sel for sel in _LEAGUE_PANES if page.locator(sel).is_visible()]
 
@@ -222,10 +250,15 @@ def test_tft_overlay_round_feed_paints_the_lobby_widget(mock_server, pw_browser)
         assert all(ord(c) < 128 for c in painted), painted
         for unit in ("Yunara", "Rakan", "Fiddlesticks"):
             assert unit in painted, f"board unit {unit!r} missing"
-        for needle in _LOL_ONLY + ("roll 50g", "Tanks wide", "Void Staff",
-                                   "Rakan2 A1", "pivot to"):
+        outside = _text_outside_card(page)
+        assert "Yunara" in outside, "the scoped scan lost the field"
+        for needle in _LOL_ONLY + _ROUND_ADVICE:
             assert needle not in painted, (
                 f"{needle!r} on the TFT overlay field (tft_round)"
+            )
+        for needle in _ROUND_ADVICE:
+            assert needle not in outside, (
+                f"{needle!r} painted on the overlay page outside the Comp Book card"
             )
         assert page.evaluate(
             "document.documentElement.scrollWidth"
@@ -362,3 +395,56 @@ def test_tft_overlay_lobby_head_holds_its_height_without_an_as_of(
         page.close()
         ctx.close()
     assert not errors, f"JS errors [tft_overlay_feed]: {errors[:3]}"
+
+
+def _open_round(pw_browser, mock_server):
+    ctx, page, errors = _open(pw_browser, mock_server, "tft_round")
+    page.wait_for_function(
+        "() => { const l = document.getElementById('ovt-lobby');"
+        " return !!l && !l.hidden && !!document.querySelector('.ovc-root'); }",
+        timeout=10_000,
+    )
+    return ctx, page, errors
+
+
+def test_overlay_advice_scan_catches_advice_planted_outside_the_card(
+    mock_server, pw_browser
+):
+    """POSITIVE control (s182 C4c): advice painted on the field outside the
+    Comp Book card fails the scoped scan, reworded forms included."""
+    ctx, page, errors = _open_round(pw_browser, mock_server)
+    try:
+        for text in ("AP carry item (Void Staff/Rabadon)", "Void Staff, Rabadon"):
+            page.evaluate(
+                "() => document.querySelectorAll('.c4c-plant').forEach(e => e.remove())"
+            )
+            assert page.evaluate(_PLANT_JS, ["board", text]) is True
+            outside = _text_outside_card(page)
+            assert any(n in outside for n in _ROUND_ADVICE), (
+                f"planted advice {text!r} escaped the overlay scan"
+            )
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors [tft_round]: {errors[:3]}"
+
+
+def test_overlay_advice_scan_ignores_the_item_name_inside_the_card(
+    mock_server, pw_browser
+):
+    """NEGATIVE control (s182 C4c): the item name inside the Comp Book card is
+    its own carry item and passes; a whole-page read does see it."""
+    ctx, page, errors = _open_round(pw_browser, mock_server)
+    try:
+        assert page.evaluate(_PLANT_JS, ["card", "Void Staff"]) is True
+        assert "Void Staff" in page.evaluate("document.body.innerText")
+        outside = _text_outside_card(page)
+        assert "Void Staff" not in outside
+        assert "Yunara" in outside, "the scoped scan lost the field"
+        assert page.evaluate(
+            "getComputedStyle(document.querySelector('.ovc-root')).display"
+        ) != "none", "the scan must restore the card"
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors [tft_round]: {errors[:3]}"

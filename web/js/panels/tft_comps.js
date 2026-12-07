@@ -22,6 +22,13 @@
 //   - Errors never reach the panel raw: a friendly line is drawn, the raw
 //     error goes to the console only.
 //
+// s182 C4c: a comp resting on trait data that is not the set's own game data
+// (Riot patch notes, inference over the operator's own matches) carries an
+// INFERRED tag beside its sample line and a "Trait data:" foot line naming
+// the source. A carry item picked from component data (never seen on a
+// board) reads "<name>*" and the items note says so - text, never colour
+// alone.
+//
 // The payload shape is the S3 route response (see the s182 rulings, 3.3).
 // The view model reads no `engine` field and no UI text spells the engine.
 
@@ -44,7 +51,14 @@ const ITEMS_NOTE = Object.freeze({
   trait: "seen on units sharing its trait",
   global: "most seen on any unit",
   operator: "set by you",
+  computed: "* computed from component data, not seen yet",
   none: "no item data yet",
+});
+export const INFERRED_TEXT = "INFERRED";
+export const COMPUTED_MARK = "*";
+const BASIS_TEXT = Object.freeze({
+  "riot-patch-notes": "Riot patch notes",
+  "inferred-own-matches": "inferred from your matches",
 });
 const STAGES = Object.freeze([["early", "Early"], ["mid", "Mid"], ["late", "Late"]]);
 const DASH = "-";
@@ -111,14 +125,25 @@ function _carryItems(carry) {
   const c = _isObj(carry) ? carry : {};
   const ids = Array.isArray(c.items) ? c.items : [];
   const names = Array.isArray(c.item_names) ? c.item_names : [];
+  const srcs = Array.isArray(c.item_sources) ? c.item_sources : [];
+  const allComputed = srcs.length === 0 && _str(c.items_source) === "computed";
   const out = [];
   for (let i = 0; i < 3; i += 1) {
     const n = _str(names[i]);
-    if (n) out.push(n);
-    else if (ids[i]) out.push(_cleanApi(ids[i]));
-    else out.push(DASH);
+    let text = DASH;
+    if (n) text = n;
+    else if (ids[i]) text = _cleanApi(ids[i]);
+    if (text !== DASH && (srcs[i] === "computed" || allComputed)) text += COMPUTED_MARK;
+    out.push(text);
   }
   return out;
+}
+
+function _basisText(comp) {
+  const basis = (Array.isArray(comp.data_basis) ? comp.data_basis : [])
+    .map((b) => BASIS_TEXT[_str(b)] || "")
+    .filter(Boolean);
+  return basis.length ? "Trait data: " + basis.join(", ") : "";
 }
 
 function _rowModel(comp, selectedId) {
@@ -152,6 +177,8 @@ function _rowModel(comp, selectedId) {
     },
     traits,
     three_star: three,
+    inferred: comp.inferred === true,
+    basis_text: comp.inferred === true ? _basisText(comp) : "",
     merged_text: merged.length ? "Also matches: " + merged.join(", ") : "",
     notes: _str(comp.notes),
     is_selected: id !== "" && id === selectedId,
@@ -249,11 +276,15 @@ function _buildRow(doc, comp_id) {
   const top = _el(doc, "div", "tcb-top");
   const badge = _el(doc, "span", "tcb-badge");
   const label = _el(doc, "span", "tcb-label");
+  const sub = _el(doc, "div", "tcb-sub");
+  const inf = _el(doc, "span", "tcb-inf", INFERRED_TEXT);
+  inf.hidden = true;
   const sample = _el(doc, "span", "tcb-sample");
+  sub.append(inf, sample);
   const pick = _el(doc, "button", "tcb-pick");
   pick.type = "button";
   pick.dataset.compId = comp_id;
-  top.append(badge, label, sample, pick);
+  top.append(badge, label, sub, pick);
 
   const carryLine = _el(doc, "div", "tcb-carry");
   const carryLab = _el(doc, "span", "tcb-k", "Carry");
@@ -278,7 +309,7 @@ function _buildRow(doc, comp_id) {
   const foot = _el(doc, "div", "tcb-foot");
   li.append(top, carryLine, stages, traitsLine, foot);
   return {
-    li, badge, label, sample, pick, carryVal, itemsVal, stageVals, traitsVal, foot,
+    li, badge, label, inf, sample, pick, carryVal, itemsVal, stageVals, traitsVal, foot,
   };
 }
 
@@ -287,6 +318,8 @@ function _paintRow(parts, r, filter) {
   _setText(parts.badge, r.source_label);
   _setAttr(parts.badge, "data-src", r.source_label);
   _setText(parts.label, r.label);
+  _setHidden(parts.inf, !r.inferred);
+  _setAttr(parts.inf, "title", r.basis_text || "inferred trait data");
   const sampleBits = [r.sample_text];
   if (r.top4_text) sampleBits.push(r.top4_text);
   if (r.sample_note) sampleBits.push(r.sample_note);
@@ -305,6 +338,7 @@ function _paintRow(parts, r, filter) {
   const foot = [];
   if (r.three_star.length) foot.push("3-star targets: " + r.three_star.join(", "));
   if (r.merged_text) foot.push(r.merged_text);
+  if (r.basis_text) foot.push(r.basis_text);
   if (r.notes) foot.push(r.notes);
   _setText(parts.foot, foot.join(" - "));
   _setHidden(parts.foot, foot.length === 0);

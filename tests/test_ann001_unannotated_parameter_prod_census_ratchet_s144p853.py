@@ -468,7 +468,7 @@ _CENSUS = {
     "tft/tft_placement.py": 36,
     "tft/tft_prompt.py": 27,
     "tft/tft_scouting.py": 12,
-    "tft/tft_set.py": 41,
+    "tft/tft_set.py": 43,
     "tft/tft_standalone.py": 40,
     "tft/tft_state_reader.py": 29,
     "tft/tft_vision_reader.py": 5,
@@ -599,7 +599,7 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 6061 sites.
-_KINDS = {"plain": 5515, "kwonly": 552}
+_KINDS = {"plain": 5516, "kwonly": 553}
 _ASYNC = 13
 _METHODS = 619
 _NESTED = 264
@@ -701,7 +701,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 6067
+    assert sum(_CENSUS.values()) == 6069
     assert len(_CENSUS) == 532
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
@@ -740,7 +740,7 @@ def test_every_site_is_the_pinned_parameter_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 6067
+    assert total == 6069
     assert dict(kinds) == _KINDS
     assert n_async == _ASYNC
     assert n_method == _METHODS
@@ -761,7 +761,7 @@ def test_the_ann001_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 6067
+    assert len(found) == 6069
 
 
 def test_probe_flags_unannotated_parameters_but_not_the_near_misses():

@@ -197,7 +197,26 @@ body[data-shell="overlay"] .tft-compbook-host {
 }
 .tft-compbook .tcb-top > .tcb-badge  { grid-area: badge; }
 .tft-compbook .tcb-top > .tcb-label  { grid-area: label; }
-.tft-compbook .tcb-top > .tcb-sample { grid-area: sample; }
+.tft-compbook .tcb-top > .tcb-sub    { grid-area: sample; }
+.tft-compbook .tcb-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* s182 C4c: INFERRED trait data - the word is the signal, the dotted rule
+ * only repeats it. */
+.tft-compbook .tcb-inf {
+  flex: none;
+  padding: 0 var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--info);
+  border: 1px dotted var(--info);
+  border-radius: var(--radius-sm);
+}
 .tft-compbook .tcb-top > .tcb-pick   { grid-area: pick; }
 .tft-compbook .tcb-label {
   min-width: 0;

@@ -765,8 +765,8 @@ _CENSUS = {
     "tft/cv/profile.py": 7,
     "tft/engine/__init__.py": 1,
     "tft/engine/compare.py": 2,
-    "tft/engine/compbook.py": 4,
-    "tft/engine/comps.py": 4,
+    "tft/engine/compbook.py": 6,
+    "tft/engine/comps.py": 5,
     "tft/engine/milestones.py": 8,
     "tft/engine/recommend.py": 6,
     "tft/engine/solver.py": 4,
@@ -785,11 +785,13 @@ _CENSUS = {
     "tft/tft_final_board.py": 12,
     "tft/tft_live_analysis.py": 15,
     "tft/tft_ocr_reader.py": 8,
+    "tft/setdata_cache.py": 3,
+    "tft/setdata_infer.py": 5,
     "tft/tft_placement.py": 15,
     "tft/tft_prompt.py": 4,
     "tft/tft_roll_odds.py": 5,
     "tft/tft_scouting.py": 17,
-    "tft/tft_set.py": 10,
+    "tft/tft_set.py": 11,
     "tft/tft_standalone.py": 26,
     "tft/tft_state_reader.py": 10,
     "tft/tft_vision_reader.py": 7,
@@ -1065,9 +1067,9 @@ _CENSUS = {
 _FROZEN_ROWS = {
     "app/__init__.py": 1, "app/_game_lifecycle.py": 5, "app/_loop.py": 2, "core/game_snapshot.py": 1, "core/log_setup.py": 2, "lcu/lcu_client.py": 3, "ops/rc_dev_runtime.py": 2, "ops/rc_supervisor.py": 7,
 }
-_OWNERS = {'Module': 910, 'FunctionDef': 6065, 'ClassDef': 332, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7249, 'r"""': 81}
-_COLUMNS = {0: 910, 4: 5991, 8: 429}
+_OWNERS = {'Module': 910, 'FunctionDef': 6077, 'ClassDef': 332, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7261, 'r"""': 81}
+_COLUMNS = {0: 910, 4: 6002, 8: 430}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1138,8 +1140,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 7330
-    assert len(_CENSUS) == 1009
+    assert sum(_CENSUS.values()) == 7342
+    assert len(_CENSUS) == 1011
     assert sum(1 for n in _CENSUS.values() if n == 1) == 139
     assert max(_CENSUS.values()) == 275
     assert _CENSUS["tools/stop_claim_gate.py"] == 275
@@ -1202,7 +1204,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7330
+    assert total == 7342
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

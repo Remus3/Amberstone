@@ -434,7 +434,7 @@ _CENSUS = {
     "scripts/wakeup_prune.py": 1,
     "tft/assets/icon_cache.py": 5,
     "tft/cv/ocr_fields.py": 19,
-    "tft/engine/comps.py": 3,
+    "tft/engine/comps.py": 4,
     "tft/engine/milestones.py": 6,
     "tft/engine/recommend.py": 4,
     "tft/local_player.py": 8,
@@ -582,15 +582,15 @@ _CENSUS = {
     "vision_server/_relay.py": 3,
 }
 
-_TOTAL = 2971
+_TOTAL = 2972
 _FILES = 518
 _TOP_DIRS = {
-    "core": 866, "tools": 827, "dashboard": 418, "ops": 282, "tft": 204, "coaches": 98, "scripts": 83, "agents": 82,
+    "core": 866, "tools": 827, "dashboard": 418, "ops": 282, "tft": 205, "coaches": 98, "scripts": 83, "agents": 82,
     "lcu": 28, "vision_server": 28, "<root>": 21, "lib": 10, "mc": 8, "game_reader": 6, "app": 5, "docs": 1,
     "coach_integration": 1, "modes": 1, "modules": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 2971, "module": 4, "class": 101, "function": 2850, "async_function": 16,
+    "docstring_node": 2972, "module": 4, "class": 101, "function": 2851, "async_function": 16,
     "opens_on_own_line": 0, "raw_prefix": 12,
 }
 

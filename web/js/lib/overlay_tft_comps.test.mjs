@@ -173,6 +173,7 @@ const mod = await import(url.pathToFileURL(MODULE_FILE).href);
 const {
   compCardModel, createCompsController, registerTftCompsPanel,
   COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
+  INFERRED_TEXT, COMPUTED_MARK, COMPUTED_NOTE,
 } = mod;
 const layout = await import(url.pathToFileURL(path.join(HERE, "overlay_layout.js")).href);
 const tftMod = await import(url.pathToFileURL(path.join(HERE, "overlay_tft.js")).href);
@@ -969,4 +970,92 @@ test("the stage rows are fixed (Early / Mid / Late always painted) so a thin com
   const text = allText(t.body);
   assert.ok(text.includes("Early") && text.includes("Mid") && text.includes("Late"));
   assert.strictEqual(t.body.querySelectorAll(".ovc-item").length, 3);
+});
+
+// --- s182 C4c: INFERRED badge and the computed-item marker ---------------------------------
+
+const visText = (el) => (el.hidden ? "" : el._text + el.children.map(visText).join(""));
+
+test("model: inferred comps carry inferred=true in list, brief and selected; others false", () => {
+  const p = withSelected(readMock(), "s-7c5e90b2f1");
+  const m = compCardModel(p, {});
+  assert.strictEqual(m.selected.inferred, true);
+  const byId = Object.fromEntries(m.list.map((r) => [r.comp_id, r.inferred]));
+  assert.strictEqual(byId["s-7c5e90b2f1"], true);
+  assert.strictEqual(byId["op-ahri-line"], false);
+  const q = compCardModel(withSelected(readMock(), null), {});
+  assert.deepStrictEqual(q.brief.map((r) => r.inferred), [false, true, false]);
+  const r = withSelected(readMock(), "s-7c5e90b2f1");
+  delete r.book.comps.find((c) => c.comp_id === "s-7c5e90b2f1").inferred; // an old book
+  assert.strictEqual(compCardModel(r, {}).selected.inferred, false);
+});
+
+test("model: a computed item reads '<name>*' and flags the carry; observed items stay bare", () => {
+  const comp = compCardModel(withSelected(readMock(), "s-92d4a6c801"), {}).selected;
+  assert.strictEqual(comp.carry.computed, true);
+  assert.deepStrictEqual(comp.carry.item_text, ["Gargoyle Stoneplate*", "Warmog's Armor*", "-"]);
+  assert.deepStrictEqual(comp.carry.items, ["Gargoyle Stoneplate", "Warmog's Armor", "-"]);
+  const seen = compCardModel(withSelected(readMock(), "c-5d21e8a0b4"), {}).selected;
+  assert.strictEqual(seen.carry.computed, false);
+  assert.ok(seen.carry.item_text.every((t) => !t.endsWith(COMPUTED_MARK)), "borrowed-recipe is observed, not computed");
+  // an old book without item_sources but items_source "computed" still marks
+  const p = withSelected(readMock(), "s-92d4a6c801");
+  delete p.book.comps.find((c) => c.comp_id === "s-92d4a6c801").carry.item_sources;
+  assert.strictEqual(compCardModel(p, {}).selected.carry.computed, true);
+});
+
+test("DOM: the INFERRED word shows in the head for an inferred pick and hides for a plain one", async () => {
+  const inf = mountCtl({ payload: withSelected(readMock(), "s-7c5e90b2f1") });
+  inf.render();
+  await flush();
+  inf.render();
+  const head = inf.body.querySelector(".ovt-head");
+  assert.ok(visText(head).includes(INFERRED_TEXT), visText(head));
+  const badge = head.querySelector(".ovc-inf");
+  assert.ok(/inferred/.test(badge.getAttribute("aria-label")), "named for a screen reader");
+  const plain = mountCtl();
+  plain.render();
+  await flush();
+  plain.render();
+  assert.ok(!visText(plain.body.querySelector(".ovt-head")).includes(INFERRED_TEXT));
+  assert.ok(!visText(plain.body).includes(INFERRED_TEXT), "a plain pick paints no INFERRED anywhere");
+});
+
+test("DOM: brief and list rows show INFERRED beside the badge only for inferred comps", async () => {
+  const t = mountCtl({ payload: withSelected(readMock(), null), active: true });
+  t.render();
+  await flush();
+  t.render();
+  const rows = t.body.querySelectorAll(".ovc-row");
+  assert.ok(rows.length >= 3, "an empty list would pass the loop below");
+  for (const row of rows) {
+    const inf = /KDA/.test(row.textContent);
+    assert.strictEqual(visText(row).includes(INFERRED_TEXT), inf, row.textContent);
+    assert.strictEqual(/inferred/.test(row.getAttribute("aria-label")), inf);
+  }
+  const p = mountCtl({ payload: withSelected(readMock(), null) });
+  p.render();
+  await flush();
+  p.render();
+  const brief = p.body.querySelectorAll(".ovc-brief-row").filter((r) => !r.hidden);
+  assert.deepStrictEqual(brief.map((r) => visText(r).includes(INFERRED_TEXT)), [false, true, false]);
+});
+
+test("DOM: a computed carry paints 'name*' items and the '*calc' note; an observed one paints neither", async () => {
+  const t = mountCtl({ payload: withSelected(readMock(), "s-92d4a6c801") });
+  t.render();
+  await flush();
+  t.render();
+  const items = t.body.querySelectorAll(".ovc-item").map((e) => e.textContent);
+  assert.deepStrictEqual(items, ["Gargoyle Stoneplate*", "Warmog's Armor*", "-"]);
+  assert.ok(visText(t.body).includes(COMPUTED_NOTE));
+  const note = t.body.querySelector(".ovc-carry-note");
+  assert.ok(/computed/.test(note.getAttribute("aria-label")));
+  const o = mountCtl();
+  o.render();
+  await flush();
+  o.render();
+  assert.ok(!visText(o.body).includes(COMPUTED_NOTE));
+  assert.ok(o.body.querySelectorAll(".ovc-item").every((e) => !e.textContent.endsWith("*")));
+  assert.ok(/^[\x00-\x7f]*$/.test(INFERRED_TEXT + COMPUTED_MARK + COMPUTED_NOTE));
 });
