@@ -42,7 +42,8 @@ from tft import engine as tft_engine
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ENGINE_DIR = REPO_ROOT / "tft" / "engine"
-ENGINE_FILES = ("__init__.py", "comps.py", "milestones.py", "recommend.py", "compare.py")
+ENGINE_FILES = ("__init__.py", "comps.py", "milestones.py", "recommend.py", "compare.py",
+                "solver.py", "compbook.py")
 CODE_PATTERNS = ("*.py", "*.pyw", "*.js", "*.mjs", "*.cjs", "*.ts", "*.html", "*.css",
                  "*.ps1", "*.psm1", "*.bat", "*.cmd", "*.sh")
 
