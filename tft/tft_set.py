@@ -41,6 +41,15 @@ schedule (tft/tft_state_reader.py round_schedule), the roll odds
 (tft/tft_data.py tier_odds_for_set) and the XP table (xp_to_next_level)
 through resolve_set.
 
+Runtime set data (s182 S1): a set the tracked data/meta does not hold can be
+fetched into the gitignored data/tft/setdata/tft_set<N>_cdragon.json by
+tft/setdata_cache.py (CommunityDragon, then the League client, then DDragon
+partial). ingested_sets is the union of data/meta and that dir, a tracked file
+wins for the same N (cdragon_path), and setdata_status says which source
+backs a set. resolve_set_strict never substitutes another set (the Comp Book
+uses it); resolve_set is unchanged and still answers the newest ingested set
+for a live set it does not hold.
+
 A set's meta file is that set's own: a missing tft_set<N>_meta.json is
 never replaced by another set's file (the old sites fell back to Set 17,
 which fed Set 17 comps to a Set 18 game).
@@ -73,6 +82,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # all is ingested under the root (a bare checkout or a test tree).
 FALLBACK_SET = 17
 ENV_PIN = "RC_TFT_SET"
+# s182 S1: the gitignored runtime set-data dir (see setdata_dir).
+SETDATA_DIR_ENV = "RC_TFT_SETDATA_DIR"
 LIVE_TTL_S = 180.0
 LIVE_SET_KEYS = (
     "setId", "tftSetId", "tftSet", "setCoreName", "tftSetCoreName",
@@ -86,6 +97,10 @@ LIVE_SET_KEYS = (
 _SET_FILE_RE = re.compile(r"^tft_set([1-9]\d{0,2})_(?:meta|cdragon)\.json$", re.ASCII)
 _SET_ID_RE = re.compile(r"^(?:tft_?)?set_?(\d{1,3})(?:_\w*)?$", re.IGNORECASE | re.ASCII)
 _DIGITS_RE = re.compile(r"\d{1,9}", re.ASCII)
+# A runtime extract only ever lives under the CDragon-extract name.
+_RUNTIME_FILE_RE = re.compile(r"^tft_set([1-9]\d{0,2})_cdragon\.json$", re.ASCII)
+_MIN_EXTRACT_BYTES = 2  # "{}" is no extract
+_EXTRACT_SOURCES = frozenset({"cdragon", "lcu", "ddragon"})
 
 _monotonic = time.monotonic
 # The noted live set and when it was noted. Written by the TFT worker thread,
@@ -131,14 +146,49 @@ def parse_set_id(value) -> int | None:
     return n if 1 <= n <= 999 else None
 
 
+def setdata_dir(root: str | Path | None = None) -> Path:
+    """Return the gitignored runtime set-data dir (tft/setdata_cache.py)."""
+    # RC_TFT_SETDATA_DIR when set and non-blank, else <root or ROOT>/data/tft/
+    # setdata. The env value wins even over an explicit root: tests/conftest.py
+    # pins it to a path that never exists, so no test reads a real runtime file.
+    env = os.environ.get(SETDATA_DIR_ENV, "").strip()
+    if env:
+        return Path(env)
+    return Path(root if root is not None else ROOT) / "data" / "tft" / "setdata"
+
+
+def runtime_path(n: int, root: str | Path | None = None) -> Path:
+    """Return the runtime extract path for set n (it may not exist)."""
+    return setdata_dir(root) / f"tft_set{n}_cdragon.json"
+
+
+def _runtime_sets(root: str | Path | None = None) -> set[int]:
+    # Sets with a non-empty runtime extract; a zero-byte file is no extract.
+    found: set[int] = set()
+    try:
+        entries = list(setdata_dir(root).iterdir())
+    except OSError:
+        return found
+    for p in entries:
+        m = _RUNTIME_FILE_RE.match(p.name)
+        if not m:
+            continue
+        try:
+            if p.is_file() and p.stat().st_size > _MIN_EXTRACT_BYTES:
+                found.add(int(m.group(1)))
+        except OSError:
+            continue
+    return found
+
+
 def ingested_sets(root=None) -> list[int]:
     """Sets with a meta file or a CDragon extract under data/meta, ascending."""
-    d = meta_dir(root)
+    # s182 S1: the union with the runtime extracts under setdata_dir().
+    found = _runtime_sets(root)
     try:
-        names = [p.name for p in d.iterdir()]
+        names = [p.name for p in meta_dir(root).iterdir()]
     except OSError:
-        return []
-    found = set()
+        names = []
     for name in names:
         m = _SET_FILE_RE.match(name)
         if m:
@@ -314,6 +364,34 @@ def resolve_set(live_set=None, *, root=None) -> int:
     return available[-1] if available else FALLBACK_SET
 
 
+def resolve_set_strict(
+    live_set: object = None, *, root: str | Path | None = None,
+) -> int | None:
+    """Return the set to serve, or None when a known set is not ingested."""
+    # s182 R6: resolve_set without the fall-through. Same candidate order
+    # (live_set, noted live set, RC_TFT_SET); the FIRST candidate that parses
+    # decides: ingested -> that set, not ingested -> None, never another set's
+    # number. No candidate at all -> the newest ingested set, or None when
+    # nothing is ingested. resolve_set itself is unchanged (RM-840 callers).
+    available = ingested_sets(root)
+    for source, candidate in (
+        ("live", parse_set_id(live_set)),
+        ("live-noted", noted_live_set()),
+        (ENV_PIN, env_pin()),
+    ):
+        if candidate is None:
+            continue
+        if candidate in available:
+            return candidate
+        if (source, candidate) not in _warned:
+            _warned.add((source, candidate))
+            logger.warning(
+                "TFT set %s from %s is not ingested (have %s) - strict: no set",
+                candidate, source, available)
+        return None
+    return available[-1] if available else None
+
+
 # The file-name token for an explicit set_number that is not a set id. It is
 # no set (_SET_FILE_RE never matches it, no writer produces it), so its path
 # reads as absent: an explicit bad set never borrows another set's file.
@@ -343,7 +421,52 @@ def meta_path(set_number=None, *, pbe=False, root=None) -> Path:
 
 def cdragon_path(set_number=None, *, root=None) -> Path:
     n = _explicit_or_resolved(set_number, root)
-    return meta_dir(root) / f"tft_set{_NO_SET if n is None else n}_cdragon.json"
+    # The tracked data/meta file when it exists, else the runtime file when that
+    # exists, else the tracked path (which reads as absent). A junk set_number
+    # always gets the data/meta path of the no-set token, never a runtime path.
+    tracked = meta_dir(root) / f"tft_set{_NO_SET if n is None else n}_cdragon.json"
+    if n is None or tracked.exists():
+        return tracked
+    runtime = runtime_path(n, root)
+    return runtime if runtime.exists() else tracked
+
+
+def setdata_status(set_number: object, *, root: str | Path | None = None) -> dict:
+    """Return which source backs a set's data; never raises."""
+    # {"set_id", "origin": tracked|runtime|None, "source": cdragon|lcu|ddragon|
+    # None, "complete", "content_version"}. Tracked data/meta wins over the
+    # runtime cache. A tracked extract predates _origin / _complete: it reads
+    # source "cdragon", complete True. A set with only a tracked meta file (no
+    # extract) is origin "tracked", source None, complete False.
+    n = parse_set_id(set_number)
+    out: dict = {"set_id": n, "origin": None, "source": None, "complete": False,
+                 "content_version": None}
+    if n is None:
+        return out
+    tracked = meta_dir(root) / f"tft_set{n}_cdragon.json"
+    runtime = runtime_path(n, root)
+    if tracked.exists():
+        origin, path = "tracked", tracked
+    elif runtime.exists():
+        origin, path = "runtime", runtime
+    elif (meta_dir(root) / f"tft_set{n}_meta.json").exists():
+        out["origin"] = "tracked"
+        return out
+    else:
+        return out
+    out["origin"] = origin
+    doc = load_json_file(path)
+    if not doc:
+        return out
+    src = doc.get("_origin")
+    if src in _EXTRACT_SOURCES:
+        out["source"] = src
+    elif origin == "tracked":
+        out["source"] = "cdragon"
+    out["complete"] = bool(doc.get("_complete", origin == "tracked"))
+    cv = doc.get("_content_version")
+    out["content_version"] = cv if isinstance(cv, str) and cv else None
+    return out
 
 
 def load_json_file(path) -> dict:

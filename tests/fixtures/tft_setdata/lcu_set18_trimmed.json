@@ -1,0 +1,721 @@
+{
+ "_note": "Trimmed LCU lol-game-data shapes re-encoded from the tracked Set 18 extract; the live field spellings are an UNMEASURED assumption (no Set 18/19 client was reachable when written).",
+ "planner": {
+  "TFTSet17": [
+   {
+    "character_id": "TFT17_Decoy",
+    "display_name": "Decoy",
+    "cost": 3,
+    "traits": [
+     "Decoy17"
+    ],
+    "team_planner_code": 9001
+   }
+  ],
+  "TFTSet18": [
+   {
+    "character_id": "DA_18_Akali_AD",
+    "display_name": "Akali",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Akali_AD/Icons.png",
+    "team_planner_code": 1001,
+    "cost": 1,
+    "traits": [
+     "DA_18_Inferno",
+     "DA_18_Adaptor",
+     "DA_18_Slayer"
+    ]
+   },
+   {
+    "character_id": "DA_18_Camille",
+    "display_name": "Camille",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Camille/Icons.png",
+    "team_planner_code": 1002,
+    "cost": 1
+   },
+   {
+    "character_id": "DA_18_Alistar",
+    "display_name": "Alistar",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Alistar/Icons.png",
+    "team_planner_code": 1003
+   },
+   {
+    "character_id": "DA_18_Caitlyn",
+    "display_name": "Caitlyn",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Caitlyn/Icons.png",
+    "team_planner_code": 1004,
+    "cost": 2,
+    "traits": [
+     "DA_18_Coven",
+     "DA_18_Hunter"
+    ]
+   },
+   {
+    "character_id": "DA_18_Azir",
+    "display_name": "Azir",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Azir/Icons.png",
+    "team_planner_code": 1005,
+    "cost": 3
+   },
+   {
+    "character_id": "DA_18_Cassiopeia",
+    "display_name": "Cassiopeia",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Cassiopeia/Icons.png",
+    "team_planner_code": 1006
+   },
+   {
+    "character_id": "DA_18_Ahri",
+    "display_name": "Ahri",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Ahri/Icons.png",
+    "team_planner_code": 1007,
+    "cost": 4,
+    "traits": [
+     "DA_18_Blossom",
+     "DA_18_Spellweaver"
+    ]
+   },
+   {
+    "character_id": "DA_Amumu18",
+    "display_name": "Amumu",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_Amumu18/Icons.png",
+    "team_planner_code": 1008,
+    "cost": 4
+   },
+   {
+    "character_id": "DA_18_Alune",
+    "display_name": "Alune",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Alune/Icons.png",
+    "team_planner_code": 1009
+   },
+   {
+    "character_id": "DA_18_Ashe",
+    "display_name": "Ashe",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Ashe/Icons.png",
+    "team_planner_code": 1010,
+    "cost": 5,
+    "traits": [
+     "DA_18_Blossom",
+     "DA_18_Hunter"
+    ]
+   }
+  ]
+ },
+ "champions": [
+  {
+   "name": "DA_18_Akali_AD",
+   "character_record": {
+    "character_id": "DA_18_Akali_AD",
+    "display_name": "Akali",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Akali_AD/Icons.png",
+    "traits": [
+     {
+      "id": "DA_18_Inferno",
+      "name": "Inferno"
+     },
+     {
+      "id": "DA_18_Adaptor",
+      "name": "Adaptor"
+     },
+     {
+      "id": "DA_18_Slayer",
+      "name": "Ravager"
+     }
+    ]
+   }
+  },
+  {
+   "name": "DA_18_Camille",
+   "character_record": {
+    "character_id": "DA_18_Camille",
+    "display_name": "Camille",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Camille/Icons.png",
+    "traits": [
+     "Coven",
+     "Ravager"
+    ]
+   }
+  },
+  {
+   "name": "DA_18_Alistar",
+   "character_record": {
+    "character_id": "DA_18_Alistar",
+    "display_name": "Alistar",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Alistar/Icons.png",
+    "rarity": 1,
+    "traits": [
+     "DA_18_Elderwood",
+     "DA_18_Brawler"
+    ]
+   }
+  },
+  {
+   "name": "DA_18_Caitlyn",
+   "character_record": {
+    "character_id": "DA_18_Caitlyn",
+    "display_name": "Caitlyn",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Caitlyn/Icons.png",
+    "traits": [
+     {
+      "id": "DA_18_Coven",
+      "name": "Coven"
+     },
+     {
+      "id": "DA_18_Hunter",
+      "name": "Hunter"
+     }
+    ]
+   }
+  },
+  {
+   "name": "DA_18_Azir",
+   "character_record": {
+    "character_id": "DA_18_Azir",
+    "display_name": "Azir",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Azir/Icons.png",
+    "traits": [
+     "Blackthorn",
+     "Executioner",
+     "Summoner"
+    ]
+   }
+  },
+  {
+   "name": "DA_18_Cassiopeia",
+   "character_record": {
+    "character_id": "DA_18_Cassiopeia",
+    "display_name": "Cassiopeia",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Cassiopeia/Icons.png",
+    "rarity": 2,
+    "traits": [
+     "DA_18_Coven",
+     "DA_18_Spellweaver"
+    ]
+   }
+  },
+  {
+   "name": "DA_18_Ahri",
+   "character_record": {
+    "character_id": "DA_18_Ahri",
+    "display_name": "Ahri",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Ahri/Icons.png",
+    "traits": [
+     {
+      "id": "DA_18_Blossom",
+      "name": "Blossom"
+     },
+     {
+      "id": "DA_18_Spellweaver",
+      "name": "Spellweaver"
+     }
+    ]
+   }
+  },
+  {
+   "name": "DA_Amumu18",
+   "character_record": {
+    "character_id": "DA_Amumu18",
+    "display_name": "Amumu",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_Amumu18/Icons.png",
+    "traits": [
+     "Inferno",
+     "Juggernaut"
+    ]
+   }
+  },
+  {
+   "name": "DA_18_Alune",
+   "character_record": {
+    "character_id": "DA_18_Alune",
+    "display_name": "Alune",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Alune/Icons.png",
+    "rarity": 4,
+    "traits": [
+     "DA_AluneUniqueTrait18",
+     "DA_18_Lunar",
+     "DA_18_Spellweaver"
+    ]
+   }
+  },
+  {
+   "name": "DA_18_Ashe",
+   "character_record": {
+    "character_id": "DA_18_Ashe",
+    "display_name": "Ashe",
+    "squareIconPath": "/lol-game-data/assets/ASSETS/Characters/DA_18_Ashe/Icons.png",
+    "traits": [
+     {
+      "id": "DA_18_Blossom",
+      "name": "Blossom"
+     },
+     {
+      "id": "DA_18_Hunter",
+      "name": "Hunter"
+     }
+    ]
+   }
+  },
+  {
+   "name": "TFT17_Decoy",
+   "character_record": {
+    "character_id": "TFT17_Decoy",
+    "display_name": "Decoy",
+    "traits": [
+     "Decoy17"
+    ],
+    "rarity": 2
+   }
+  }
+ ],
+ "traits": [
+  {
+   "trait_id": "DA_18_Adaptor",
+   "set": "TFTSet18",
+   "display_name": "Adaptor",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Adaptor.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 2,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 3,
+     "max_units": 3,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 4,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_AluneUniqueTrait18",
+   "set": "TFTSet18",
+   "display_name": "Attuned",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_AluneUniqueTrait18.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 1,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Blackthorn",
+   "set": "TFTSet18",
+   "display_name": "Blackthorn",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Blackthorn.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 3,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 4,
+     "max_units": 5,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 6,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Blossom",
+   "set": "TFTSet18",
+   "display_name": "Blossom",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Blossom.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 3,
+     "max_units": 4,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 5,
+     "max_units": 6,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 7,
+     "max_units": 8,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 9,
+     "max_units": 10,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 11,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Brawler",
+   "set": "TFTSet18",
+   "display_name": "Brawler",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Brawler.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 3,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 4,
+     "max_units": 5,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 6,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Coven",
+   "set": "TFTSet18",
+   "display_name": "Coven",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Coven.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 3,
+     "max_units": 3,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 4,
+     "max_units": 4,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 5,
+     "max_units": 6,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 7,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Elderwood",
+   "set": "TFTSet18",
+   "display_name": "Elderwood",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Elderwood.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 3,
+     "max_units": 4,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 5,
+     "max_units": 6,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 7,
+     "max_units": 8,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 9,
+     "max_units": 10,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 11,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Executioner",
+   "set": "TFTSet18",
+   "display_name": "Executioner",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Executioner.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 2,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 3,
+     "max_units": 3,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 4,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Hunter",
+   "set": "TFTSet18",
+   "display_name": "Hunter",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Hunter.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 2,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 3,
+     "max_units": 3,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 4,
+     "max_units": 4,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 5,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Inferno",
+   "set": "TFTSet18",
+   "display_name": "Inferno",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Inferno.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 2,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 3,
+     "max_units": 4,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 5,
+     "max_units": 6,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 7,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_Juggernaut18",
+   "set": "TFTSet18",
+   "display_name": "Juggernaut",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_Juggernaut18.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 3,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 4,
+     "max_units": 5,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 6,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Lunar",
+   "set": "TFTSet18",
+   "display_name": "Lunar",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Lunar.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 2,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 3,
+     "max_units": 3,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 4,
+     "max_units": 4,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 5,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Slayer",
+   "set": "TFTSet18",
+   "display_name": "Ravager",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Slayer.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 3,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 4,
+     "max_units": 5,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 6,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Spellweaver",
+   "set": "TFTSet18",
+   "display_name": "Spellweaver",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Spellweaver.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 3,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 4,
+     "max_units": 5,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 6,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "DA_18_Summoner",
+   "set": "TFTSet18",
+   "display_name": "Summoner",
+   "icon_path": "/lol-game-data/assets/ASSETS/UX/TraitIcons/DA_18_Summoner.png",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 2,
+     "style_name": "kBronze"
+    },
+    {
+     "min_units": 3,
+     "max_units": 25,
+     "style_name": "kBronze"
+    }
+   ]
+  },
+  {
+   "trait_id": "Decoy17",
+   "set": "TFTSet17",
+   "display_name": "Decoy17",
+   "conditional_trait_sets": [
+    {
+     "min_units": 2,
+     "max_units": 3
+    }
+   ]
+  }
+ ],
+ "items": [
+  {
+   "id": 5000,
+   "nameId": "DA_Component_Spatula",
+   "name": "Spatula",
+   "squareIconPath": "/lol-game-data/assets/ASSETS/Maps/TFT/Icons/Items/DA_Component_Spatula.png"
+  },
+  {
+   "id": 5001,
+   "nameId": "DA_Component_GiantsBelt",
+   "name": "Giant's Belt",
+   "squareIconPath": "/lol-game-data/assets/ASSETS/Maps/TFT/Icons/Items/DA_Component_GiantsBelt.png"
+  },
+  {
+   "id": 5002,
+   "nameId": "DA_Component_NeedlesslyLargeRod",
+   "name": "Needlessly Large Rod",
+   "squareIconPath": "/lol-game-data/assets/ASSETS/Maps/TFT/Icons/Items/DA_Component_NeedlesslyLargeRod.png"
+  },
+  {
+   "id": 5003,
+   "nameId": "DA_Component_FryingPan",
+   "name": "Frying Pan",
+   "squareIconPath": "/lol-game-data/assets/ASSETS/Maps/TFT/Icons/Items/DA_Component_FryingPan.png"
+  },
+  {
+   "id": 5004,
+   "nameId": "DA_18_EmblemBlackthorn",
+   "name": "Blackthorn Emblem",
+   "squareIconPath": "/lol-game-data/assets/ASSETS/Maps/TFT/Icons/Items/DA_18_EmblemBlackthorn.png",
+   "from": [
+    5000,
+    5001
+   ]
+  },
+  {
+   "id": 5005,
+   "nameId": "DA_18_EmblemBlossom",
+   "name": "Blossom Emblem",
+   "squareIconPath": "/lol-game-data/assets/ASSETS/Maps/TFT/Icons/Items/DA_18_EmblemBlossom.png",
+   "from": [
+    "DA_Component_Spatula",
+    "DA_Component_NeedlesslyLargeRod"
+   ]
+  },
+  {
+   "id": 5006,
+   "nameId": "DA_18_EmblemBrawler",
+   "name": "Brawler Emblem",
+   "squareIconPath": "/lol-game-data/assets/ASSETS/Maps/TFT/Icons/Items/DA_18_EmblemBrawler.png",
+   "from": [
+    "DA_Component_FryingPan",
+    "DA_Component_GiantsBelt"
+   ]
+  },
+  {
+   "id": 7000,
+   "nameId": "DA_18_BigGrabBag",
+   "name": "Big Grab Bag",
+   "isAugment": true,
+   "squareIconPath": "/lol-game-data/assets/ASSETS/Augments/DA_18_BigGrabBag.png"
+  },
+  {
+   "id": 7001,
+   "nameId": "DA_18_BlossomTraitAugment",
+   "name": "Blossom's Call",
+   "isAugment": true,
+   "squareIconPath": "/lol-game-data/assets/ASSETS/Augments/DA_18_BlossomTraitAugment.png"
+  }
+ ]
+}

@@ -1,0 +1,303 @@
+{
+ "champions": {
+  "type": "tft-champion",
+  "version": "16.23.1",
+  "data": {
+   "DA_19_Ahri": {
+    "id": "DA_19_Ahri",
+    "name": "Ahri",
+    "tier": 4,
+    "cost": 4,
+    "image": {
+     "full": "DA_19_Ahri_Splash.png",
+     "icon": "DA_19_Ahri.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_AkaliKDA19": {
+    "id": "DA_AkaliKDA19",
+    "name": "Akali",
+    "tier": 5,
+    "cost": 5,
+    "image": {
+     "full": "DA_AkaliKDA19_Splash.png",
+     "icon": "DA_AkaliKDA19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_Alistar19": {
+    "id": "DA_Alistar19",
+    "name": "Alistar",
+    "tier": 4,
+    "cost": 4,
+    "image": {
+     "full": "DA_Alistar19_Splash.png",
+     "icon": "DA_Alistar19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_Alune19": {
+    "id": "DA_Alune19",
+    "name": "Alune",
+    "tier": 4,
+    "cost": 4,
+    "image": {
+     "full": "DA_Alune19_Splash.png",
+     "icon": "DA_Alune19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_Amumu19": {
+    "id": "DA_Amumu19",
+    "name": "Amumu",
+    "tier": 3,
+    "cost": 3,
+    "image": {
+     "full": "DA_Amumu19_Splash.png",
+     "icon": "DA_Amumu19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_Lillia19": {
+    "id": "DA_Lillia19",
+    "name": "Lillia",
+    "tier": 1,
+    "cost": 1,
+    "image": {
+     "full": "DA_Lillia19_Splash.png",
+     "icon": "DA_Lillia19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_Neeko19": {
+    "id": "DA_Neeko19",
+    "name": "Neeko",
+    "tier": 1,
+    "cost": 1,
+    "image": {
+     "full": "DA_Neeko19_Splash.png",
+     "icon": "DA_Neeko19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_Gragas19": {
+    "id": "DA_Gragas19",
+    "name": "Gragas",
+    "tier": 2,
+    "cost": 2,
+    "image": {
+     "full": "DA_Gragas19_Splash.png",
+     "icon": "DA_Gragas19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_Evelynn19": {
+    "id": "DA_Evelynn19",
+    "name": "Evelynn",
+    "tier": 3,
+    "cost": 3,
+    "image": {
+     "full": "DA_Evelynn19_Splash.png",
+     "icon": "DA_Evelynn19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_Kaisa19": {
+    "id": "DA_Kaisa19",
+    "name": "Kai'Sa",
+    "tier": 3,
+    "cost": 3,
+    "image": {
+     "full": "DA_Kaisa19_Splash.png",
+     "icon": "DA_Kaisa19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_Leona19": {
+    "id": "DA_Leona19",
+    "name": "Leona",
+    "tier": 4,
+    "cost": 4,
+    "image": {
+     "full": "DA_Leona19_Splash.png",
+     "icon": "DA_Leona19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_DrMundo19": {
+    "id": "DA_DrMundo19",
+    "name": "Dr. Mundo",
+    "tier": 5,
+    "cost": 5,
+    "image": {
+     "full": "DA_DrMundo19_Splash.png",
+     "icon": "DA_DrMundo19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_Zoe19": {
+    "id": "DA_Zoe19",
+    "name": "Zoe",
+    "tier": 1,
+    "cost": 1,
+    "image": {
+     "full": "DA_Zoe19_Splash.png",
+     "icon": "DA_Zoe19.png",
+     "group": "tft-champion"
+    }
+   },
+   "DA_18_Decoy": {
+    "id": "DA_18_Decoy",
+    "name": "Decoy",
+    "tier": 2,
+    "cost": 2,
+    "image": {
+     "full": "x.png",
+     "icon": "x.png",
+     "group": "tft-champion"
+    }
+   }
+  }
+ },
+ "traits": {
+  "type": "tft-trait",
+  "version": "16.23.1",
+  "data": {
+   "DA_Arcanist19": {
+    "id": "DA_Arcanist19",
+    "name": "Arcanist",
+    "image": {
+     "full": "DA_Arcanist19.png",
+     "group": "tft-trait"
+    }
+   },
+   "DA_Bodyguard19": {
+    "id": "DA_Bodyguard19",
+    "name": "Bodyguard",
+    "image": {
+     "full": "DA_Bodyguard19.png",
+     "group": "tft-trait"
+    }
+   },
+   "DA_Virtuosos19": {
+    "id": "DA_Virtuosos19",
+    "name": "Classical",
+    "image": {
+     "full": "DA_Virtuosos19.png",
+     "group": "tft-trait"
+    }
+   },
+   "DA_Akali_TrueDamage19_UniqueTrait": {
+    "id": "DA_Akali_TrueDamage19_UniqueTrait",
+    "name": "Freestyle",
+    "image": {
+     "full": "DA_Akali_TrueDamage19_UniqueTrait.png",
+     "group": "tft-trait"
+    }
+   },
+   "DA_Alistar19_UniqueTrait": {
+    "id": "DA_Alistar19_UniqueTrait",
+    "name": "Country",
+    "image": {
+     "full": "DA_Alistar19_UniqueTrait.png",
+     "group": "tft-trait"
+    }
+   },
+   "DA_Amumu19_UniqueTrait": {
+    "id": "DA_Amumu19_UniqueTrait",
+    "name": "Emo",
+    "image": {
+     "full": "DA_Amumu19_UniqueTrait.png",
+     "group": "tft-trait"
+    }
+   }
+  }
+ },
+ "items": {
+  "type": "tft-item",
+  "version": "16.23.1",
+  "data": {
+   "DA_AdaptiveHelm": {
+    "id": "DA_AdaptiveHelm",
+    "name": "Adaptive Helm",
+    "image": {
+     "full": "DA_AdaptiveHelm.png",
+     "group": "tft-item"
+    }
+   },
+   "DA_AdaptiveHelm_Radiant": {
+    "id": "DA_AdaptiveHelm_Radiant",
+    "name": "Radiant Adaptive Helm",
+    "image": {
+     "full": "DA_AdaptiveHelm_Radiant.png",
+     "group": "tft-item"
+    }
+   },
+   "DA_Arcanist19_Emblem": {
+    "id": "DA_Arcanist19_Emblem",
+    "name": "Arcanist Emblem",
+    "image": {
+     "full": "DA_Arcanist19_Emblem.png",
+     "group": "tft-item"
+    }
+   },
+   "DA_ArchangelsStaff": {
+    "id": "DA_ArchangelsStaff",
+    "name": "Archangel's Staff",
+    "image": {
+     "full": "DA_ArchangelsStaff.png",
+     "group": "tft-item"
+    }
+   },
+   "DA_ArchangelsStaffRadiant": {
+    "id": "DA_ArchangelsStaffRadiant",
+    "name": "Radiant Archangel's Staff",
+    "image": {
+     "full": "DA_ArchangelsStaffRadiant.png",
+     "group": "tft-item"
+    }
+   },
+   "DA_Artifact_AegisOfDawn": {
+    "id": "DA_Artifact_AegisOfDawn",
+    "name": "Aegis of Dawn",
+    "image": {
+     "full": "DA_Artifact_AegisOfDawn.png",
+     "group": "tft-item"
+    }
+   }
+  }
+ },
+ "augments": {
+  "type": "tft-augment",
+  "version": "16.23.1",
+  "data": {
+   "DA_19_AimHigh": {
+    "id": "DA_19_AimHigh",
+    "name": "Aim High",
+    "description": "(fixture text)",
+    "image": {
+     "full": "DA_19_AimHigh.png",
+     "group": "tft-augment"
+    }
+   },
+   "DA_19_ArcanistCirclet": {
+    "id": "DA_19_ArcanistCirclet",
+    "name": "Arcanist Circlet",
+    "description": "(fixture text)",
+    "image": {
+     "full": "DA_19_ArcanistCirclet.png",
+     "group": "tft-augment"
+    }
+   },
+   "DA_18_FOURcing": {
+    "id": "DA_18_FOURcing",
+    "name": "FOURcing",
+    "description": "(fixture text)",
+    "image": {
+     "full": "DA_18_FOURcing.png",
+     "group": "tft-augment"
+    }
+   }
+  }
+ }
+}

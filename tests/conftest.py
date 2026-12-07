@@ -163,6 +163,14 @@ os.environ["FLEET_ROLLOUT_CLAIMS_DIR"] = str(_SUITE_LOG_DIR / "fleet_rollout_cla
 os.environ["FLEET_QUIET_WINDOW"] = ""
 os.environ["FLEET_SESSION_ROOTS"] = ""
 
+# s182 S1 (rulings R5): tft/tft_set.py reads a gitignored runtime set-data dir
+# (default <repo>/data/tft/setdata) beside the tracked data/meta files. A real
+# Set 19 file on the operator's box would otherwise change ingested_sets() and
+# resolve_set() for every test that reads the repo-root defaults, so the dir is
+# pinned at IMPORT to a path that never exists (child processes inherit it).
+# Guarded by tests/test_tft_setdata_runtime_cache_s182.py.
+os.environ["RC_TFT_SETDATA_DIR"] = str(_SUITE_LOG_DIR / "tft_setdata_absent")
+
 # RM-383: `core/vision_token.py` raises at IMPORT when neither `RC_VISION_TOKEN`
 # nor `config/vision_token.txt` exists, and that file is gitignored, so every
 # worktree and hermetic checkout went red at collection. A throwaway default is
