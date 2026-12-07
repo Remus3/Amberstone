@@ -1,6 +1,13 @@
 NEXT SESSION
 ------------
 SESSION: 182
+NEXT SESSION PRIMARY FOCUS (operator, s182, VERBATIM INTENT - operator-gated Q/A, NOT autonomous build-and-ship): next session the operator wants to
+   Q/A (1) the app's actual look and (2) the website fully fleshed out with a ui/ux audit + non-trash screenshots + a review of similar large sites'
+   feature presentation. ROADMAP RM-2154 (ow-electron desktop APP LOOK Q/A: build the app shell out from the rc-gep bridge into a real front-facing
+   desktop window - Comp Book browser + post-game review in-window, Overwolf Ads in the desktop window only; prototype UI with mock data, live GEP
+   waits on Overwolf approval; B4/RM-892 bars live-board advice) and RM-2155 (amberstone.lol WEBSITE full flesh-out + UI/UX: expand beyond the
+   landing/features/privacy/terms scaffold, 5-phase UI-audit ritual, QUALITY screenshots, FIRST skim Mobalytics / op.gg / Blitz.gg / MetaTFT /
+   Tactics.tools / Overwolf app store for feature-presentation layout reference). Full program spec + external state: docs/AMBERSTONE_PUBLIC_APP.md.
 The SESSION 180 hand-off is VERBATIM at `git show 4f6101565c:RC-NEXT-SESSION.txt` (its own pointers: s179 b04e67a1d2, s178 c63c9cd407 ... s161
    247325fa4); older: ARCHIVES below; closed history and the s133-s150 DO NOT
 RE-LITIGATE entries are VERBATIM in A1106 block 3.

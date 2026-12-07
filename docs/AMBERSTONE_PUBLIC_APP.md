@@ -101,6 +101,27 @@ registered trademarks of Riot Games, Inc.
 
 ## 6. Next steps
 
+NEXT SESSION PRIMARY FOCUS (operator-gated Q/A, not autonomous build-and-ship;
+the operator wants to review look-and-feel in chat). Verbatim intent: next
+session the operator wants to Q/A (1) the app's actual look and (2) the website
+fully fleshed out with a UI/UX audit, non-trash screenshots, and a review of
+similar large sites' feature presentation.
+
+- [ ] RM-2154 ow-electron desktop APP LOOK Q/A: build the Amberstone app shell
+      out from the rc-gep bridge into a real front-facing desktop window (Comp
+      Book browser + post-game review in-window; Overwolf Ads in the desktop
+      window only), then Q/A the actual appearance with the operator. Prototype
+      the UI with mock data (live GEP waits on Overwolf approval); B4/RM-892 bars
+      live-board advice.
+- [ ] RM-2155 amberstone.lol WEBSITE full flesh-out + UI/UX: expand beyond the
+      landing/features/privacy/terms scaffold, run the 5-phase UI-audit ritual
+      (STRUCTURE/TYPOGRAPHY/HIT-TARGETS/ASCII/HIERARCHY), produce QUALITY
+      (non-placeholder) screenshots, and FIRST skim how comparable large sites
+      present features for layout reference: Mobalytics, op.gg, Blitz.gg,
+      MetaTFT, Tactics.tools, and Overwolf app store pages. Operator Q/As it.
+
+External / program steps:
+
 - [ ] Wait on Riot approval emails for both production apps (918925 LoL, 918930
       TFT); expected ~3 weeks from 2026-12-06.
 - [ ] On Riot approval, capture the Riot-approval screenshot and send it to
