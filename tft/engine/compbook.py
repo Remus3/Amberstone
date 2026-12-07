@@ -20,8 +20,20 @@ opponent's board is not a cluster).
 CARRY ITEMS (R12) come only from observed votes (item_votes over finished
 final boards of the set): the carry unit's own completed items, then items
 on units sharing a trait with it, then items on any unit; ties by item api.
-No item-strength table, no third-party list, no LLM: with no votes the slots
-stay empty (`items_source` "none") and the UI shows "-".
+No item-strength table, no third-party list, no LLM. Only when NO completed
+item was observed at all (a brand-new set) does computed_items() pick from
+component evidence (components seen on the carry, then its trait-mates,
+then same-cost units, then any unit) against recipe-known completed items:
+`items_source` "computed" + `items_basis`, and the UI marks it. With no
+evidence of either kind the slots stay empty ("none") and the UI shows "-".
+Every carry item names its source in `carry.item_sources` (s182 C4c):
+observed | borrowed-recipe (seen, but completed only through a recipe
+borrowed from the previous set) | operator | computed.
+
+DATA BASIS (s182 C4c): a comp whose trait targets or units rest on trait
+data that is not the set's own game data (Riot patch notes, own-match
+inference) carries `inferred: true` and `data_basis`; the book lists every
+such source the set data holds in `data_basis`.
 
 OPERATOR COMP FILE (validate_curated): never paste a comp from a guide site,
 tier list or stats site into it (RM-846 class). The file is gitignored
@@ -52,6 +64,9 @@ SOURCE_LABELS = {"operator": "PINNED", "own": "OWN-HISTORY", "lobby": "CLUSTER",
                  "solver": "UNTESTED"}
 
 ITEM_SLOTS = 3
+ITEM_SOURCES = ("observed", "borrowed-recipe", "operator", "computed")
+OBSERVED_TIERS = frozenset({"unit", "trait", "global"})
+BORROWED_PREFIX = "borrowed"
 RECIPE_PARTS = 2
 EARLY_MAX = 4
 EARLY_MAX_COST = 2
@@ -219,6 +234,130 @@ def carry_items(carry_api: str, votes: Mapping | None,
     return chosen, source
 
 
+def item_sources(items: Sequence[str], items_source: str,
+                 setdata: comps.SetData) -> list[str]:
+    """Return one source per carry item (parallel to `items`)."""
+    out = []
+    for item in _rows(items):
+        if items_source in OBSERVED_TIERS:
+            src = setdata.recipe_sources.get(item, "") if isinstance(item, str) else ""
+            out.append("borrowed-recipe" if src.startswith(BORROWED_PREFIX) else "observed")
+        elif items_source in ("operator", "computed"):
+            out.append(items_source)
+        else:
+            out.append("observed")
+    return out
+
+
+def component_votes(boards: Iterable[Iterable[object]],
+                    setdata: comps.SetData) -> dict[str, dict[str, int]]:
+    """Return unit api -> component api -> count over boards of raw units."""
+    votes: dict = {}
+    for board in _rows(boards):
+        for raw in _rows(board):
+            unit = comps.normalize_unit(_with_item_ids(raw), setdata)
+            if unit is None:
+                continue
+            for item in unit.items:
+                if isinstance(item, str) and item in setdata.components:
+                    votes.setdefault(unit.api, Counter())[item] += 1
+    return {api: {i: votes[api][i] for i in sorted(votes[api])}
+            for api in sorted(votes)}
+
+
+def _profile(apis: Iterable[str], comp_votes: Mapping) -> Counter:
+    out: Counter = Counter()
+    for api in apis:
+        rows = comp_votes.get(api)
+        if not isinstance(rows, Mapping):
+            continue
+        for comp, count in rows.items():
+            if isinstance(comp, str) and isinstance(count, int) and not isinstance(count, bool):
+                out[comp] += max(0, count)
+    return +out
+
+
+def computed_items(carry_api: str, comp_votes: Mapping | None,
+                   setdata: comps.SetData) -> tuple[list[str], str | None]:
+    """Return (up to 3 completed item apis, basis) from component evidence.
+
+    Used only when no completed item was observed. Profile = components seen
+    on the carry ("unit"), else on units sharing a trait with it ("trait"),
+    else on same-cost units ("cost"), else on any unit ("global"). Each
+    recipe-known completed item (never an emblem or a component) scores the
+    dot product of the profile with its two components; top 3 with a score
+    above 0, ties by api. No evidence -> ([], None).
+    """
+    if not isinstance(comp_votes, Mapping) or not isinstance(carry_api, str):
+        return [], None
+    keys = sorted(k for k in comp_votes if isinstance(k, str))
+    mine = _traits(carry_api, setdata)
+    cost = setdata.unit_cost(carry_api)
+    tiers = (
+        ("unit", [carry_api]),
+        ("trait", [a for a in keys if a != carry_api and mine & _traits(a, setdata)]),
+        ("cost", [a for a in keys if a != carry_api and cost is not None
+                  and setdata.unit_cost(a) == cost]),
+        ("global", keys),
+    )
+    for basis, apis in tiers:
+        profile = _profile(apis, comp_votes)
+        if not profile:
+            continue
+        scored = []
+        for item in sorted(setdata.recipes):
+            if not _completed(item, setdata):
+                continue
+            score = sum(profile[c] * n for c, n in Counter(setdata.recipes[item]).items())
+            if score > 0:
+                scored.append((-score, item))
+        if scored:
+            return [i for _, i in sorted(scored)[:ITEM_SLOTS]], basis
+    return [], None
+
+
+def _pick_items(carry_api: str, votes: Mapping | None, comp_votes: Mapping | None,
+                setdata: comps.SetData) -> tuple[list[str], str, str | None]:
+    """Return (items, items_source, items_basis): observed first, computed last."""
+    items, source = carry_items(carry_api, votes, setdata)
+    if source == "none":
+        got, basis = computed_items(carry_api, comp_votes, setdata)
+        if got:
+            return got, "computed", basis
+    return items, source, None
+
+
+# ------------------------------------------------------------------ data basis
+
+def _source_parts(value: object) -> set:
+    if not isinstance(value, str) or not value:
+        return set()
+    return {p for p in value.split("+") if p}
+
+
+def set_data_basis(setdata: comps.SetData) -> list[str]:
+    """Return the trait-data sources the set data holds beyond its own game data."""
+    out: set = set()
+    for src in setdata.trait_sources.values():
+        out |= _source_parts(src)
+    for info in setdata.units.values():
+        out |= _source_parts(info.trait_source)
+    return sorted(out)
+
+
+def _row_basis(late: Sequence[str], carry: str, targets: list,
+               setdata: comps.SetData) -> list[str]:
+    out: set = set()
+    for t in targets:
+        if isinstance(t, Mapping):
+            out |= _source_parts(setdata.trait_sources.get(t.get("trait")))
+    for api in [*late, carry]:
+        info = setdata.units.get(api) if isinstance(api, str) else None
+        if info is not None:
+            out |= _source_parts(info.trait_source)
+    return sorted(out)
+
+
 # ------------------------------------------------------------------ stages
 
 def _take(cands: Iterable[str], picked: list, cap: int,
@@ -301,10 +440,14 @@ def _row(spec: Mapping, setdata: comps.SetData) -> dict:
     if targets is None:
         targets = solver.trait_targets(boards["late"], setdata)
     items = list(spec.get("items") or [])
+    items_source = spec.get("items_source") or "none"
     carry_row = {"unit_api": carry, "name": setdata.unit_name(carry),
                  "cost": setdata.unit_cost(carry), "items": items,
                  "item_names": [setdata.item_name(i) for i in items],
-                 "items_source": spec.get("items_source") or "none"}
+                 "items_source": items_source,
+                 "item_sources": item_sources(items, items_source, setdata),
+                 "items_basis": spec.get("items_basis")}
+    basis = _row_basis(boards["late"], carry, targets, setdata)
     return {
         "comp_id": spec["comp_id"],
         "origin": spec["origin"],
@@ -319,6 +462,8 @@ def _row(spec: Mapping, setdata: comps.SetData) -> dict:
         "sample": spec.get("sample"),
         "merged": [],
         "notes": spec.get("notes") or "",
+        "inferred": bool(basis),
+        "data_basis": basis,
     }
 
 
@@ -350,7 +495,7 @@ def _late_of(comp: Mapping, setdata: comps.SetData) -> list:
 
 
 def _catalogue_row(comp: Mapping, origin: str, setdata: comps.SetData,
-                   votes: Mapping | None) -> dict | None:
+                   votes: Mapping | None, comp_votes: Mapping | None = None) -> dict | None:
     late = _late_of(comp, setdata)
     if not late:
         return None
@@ -360,17 +505,18 @@ def _catalogue_row(comp: Mapping, origin: str, setdata: comps.SetData,
         carry = min(late, key=lambda a: (-_cost(a, setdata), a))
     targets = solver.trait_targets(late, setdata)
     primary = targets[0]["trait"] if targets else None
-    items, source = carry_items(carry, votes, setdata)
+    items, source, basis = _pick_items(carry, votes, comp_votes, setdata)
     stars = [a for a in comps.comp_units(comp, "three_star") if a in late]
     return _row({
         "comp_id": _catalogue_id(comp, origin, late), "origin": origin,
-        "carry": carry, "items": items, "items_source": source,
+        "carry": carry, "items": items, "items_source": source, "items_basis": basis,
         "trait_targets": targets, "three_star": stars, "sample": _sample(comp),
         "boards": stage_boards(late, setdata, primary_trait=primary)}, setdata)
 
 
 def _catalogue_rows(catalogue: Mapping | None, origin: str,
-                    setdata: comps.SetData, votes: Mapping | None) -> list:
+                    setdata: comps.SetData, votes: Mapping | None,
+                    comp_votes: Mapping | None = None) -> list:
     """Return rows for a comps.build_catalogue doc (lobby: floor applied)."""
     if not isinstance(catalogue, Mapping):
         return []
@@ -380,22 +526,24 @@ def _catalogue_rows(catalogue: Mapping | None, origin: str,
             continue
         if origin == "lobby" and comp.get("insufficient"):
             continue
-        row = _catalogue_row(comp, origin, setdata, votes)
+        row = _catalogue_row(comp, origin, setdata, votes, comp_votes)
         if row is not None:
             out.append(row)
     return out
 
 
-def _solver_rows(setdata: comps.SetData, votes: Mapping | None) -> list:
+def _solver_rows(setdata: comps.SetData, votes: Mapping | None,
+                 comp_votes: Mapping | None = None) -> list:
     out = []
     for comp in solver.solve(setdata):
-        items, source = carry_items(comp["carry"], votes, setdata)
+        items, source, basis = _pick_items(comp["carry"], votes, comp_votes, setdata)
         boards = stage_boards(comp["units"], setdata,
                               primary_trait=comp["primary_trait"])
         out.append(_row({
             "comp_id": "s-" + _hex("solver|" + "|".join(sorted(comp["units"]))),
             "origin": "solver", "carry": comp["carry"], "items": items,
-            "items_source": source, "trait_targets": comp["trait_targets"],
+            "items_source": source, "items_basis": basis,
+            "trait_targets": comp["trait_targets"],
             "boards": boards}, setdata))
     return out
 
@@ -410,7 +558,7 @@ def _curated_ok(raw: object) -> bool:
 
 
 def _curated_rows(curated: Sequence[Mapping], setdata: comps.SetData,
-                  votes: Mapping | None) -> list:
+                  votes: Mapping | None, comp_votes: Mapping | None = None) -> list:
     """Return validated operator rows, origin operator; empty items from votes."""
     out = []
     for raw in _rows(curated):
@@ -418,14 +566,15 @@ def _curated_rows(curated: Sequence[Mapping], setdata: comps.SetData,
             continue
         carry = raw["carry"]
         items = [i for i in _rows(carry.get("items")) if isinstance(i, str)]
-        items, source = items[:ITEM_SLOTS], "operator"
+        items, source, basis = items[:ITEM_SLOTS], "operator", None
         if not items:
-            items, source = carry_items(carry.get("unit_api"), votes, setdata)
+            items, source, basis = _pick_items(carry.get("unit_api"), votes, comp_votes,
+                                               setdata)
         targets = [t for t in _rows(raw.get("trait_targets")) if isinstance(t, Mapping)]
         out.append(_row({
             "comp_id": raw["comp_id"], "origin": "operator", "label": raw.get("label"),
             "carry": carry.get("unit_api"), "items": items, "items_source": source,
-            "trait_targets": targets, "boards": raw["boards"],
+            "items_basis": basis, "trait_targets": targets, "boards": raw["boards"],
             "three_star": raw.get("three_star"), "sample": raw.get("sample"),
             "notes": raw.get("notes")}, setdata))
     return out
@@ -615,12 +764,19 @@ def build_compbook(setdata: comps.SetData, *, set_id: int,
                    catalogue: Mapping | None, lobby_catalogue: Mapping | None,
                    curated: Sequence[Mapping] = (), votes: Mapping | None = None,
                    built_at: float | None = None,
-                   limit: int = COMPBOOK_LIMIT) -> dict:
-    """Return the BOOK document (rulings s182 3.2); the route applies selection."""
-    candidates = [*_curated_rows(curated, setdata, votes),
-                  *_catalogue_rows(catalogue, "own", setdata, votes),
-                  *_catalogue_rows(lobby_catalogue, "lobby", setdata, votes),
-                  *_solver_rows(setdata, votes)]
+                   limit: int = COMPBOOK_LIMIT,
+                   component_votes: Mapping | None = None) -> dict:
+    """Return the BOOK document (rulings s182 3.2); the route applies selection.
+
+    component_votes (s182 C4c, optional): unit api -> component -> count,
+    the evidence for a computed carry-item pick when nothing completed was
+    observed.
+    """
+    cv = component_votes
+    candidates = [*_curated_rows(curated, setdata, votes, cv),
+                  *_catalogue_rows(catalogue, "own", setdata, votes, cv),
+                  *_catalogue_rows(lobby_catalogue, "lobby", setdata, votes, cv),
+                  *_solver_rows(setdata, votes, cv)]
     rows = _merge(candidates, limit)
     counts = Counter(r["origin"] for r in rows)
     status = "ok" if solver.has_trait_data(setdata) else "no_trait_data"
@@ -629,6 +785,6 @@ def build_compbook(setdata: comps.SetData, *, set_id: int,
                 set_complete=bool(set_complete), built_at=built_at, version="",
                 selected_comp_id=None,
                 sources={o: counts.get(o, 0) for o in ORIGINS},
-                solver_status=status, comps=rows)
+                solver_status=status, comps=rows, data_basis=set_data_basis(setdata))
     book["version"] = book_version(book, None)
     return book
