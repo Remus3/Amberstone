@@ -1,279 +1,183 @@
 NEXT SESSION
 ------------
-SESSION: 182
+SESSION: 183
 NEXT SESSION PRIMARY FOCUS (operator, s182, VERBATIM INTENT - operator-gated Q/A, NOT autonomous build-and-ship): next session the operator wants to
    Q/A (1) the app's actual look and (2) the website fully fleshed out with a ui/ux audit + non-trash screenshots + a review of similar large sites'
-   feature presentation. ROADMAP RM-2154 (ow-electron desktop APP LOOK Q/A: build the app shell out from the rc-gep bridge into a real front-facing
-   desktop window - Comp Book browser + post-game review in-window, Overwolf Ads in the desktop window only; prototype UI with mock data, live GEP
-   waits on Overwolf approval; B4/RM-892 bars live-board advice) and RM-2155 (amberstone.lol WEBSITE full flesh-out + UI/UX: expand beyond the
-   landing/features/privacy/terms scaffold, 5-phase UI-audit ritual, QUALITY screenshots, FIRST skim Mobalytics / op.gg / Blitz.gg / MetaTFT /
-   Tactics.tools / Overwolf app store for feature-presentation layout reference). Full program spec + external state: docs/AMBERSTONE_PUBLIC_APP.md.
-The SESSION 180 hand-off is VERBATIM at `git show 4f6101565c:RC-NEXT-SESSION.txt` (its own pointers: s179 b04e67a1d2, s178 c63c9cd407 ... s161
-   247325fa4); older: ARCHIVES below; closed history and the s133-s150 DO NOT
-RE-LITIGATE entries are VERBATIM in A1106 block 3.
-SESSION NUMBER: s181 = kit v36 adopted, RM-2132 leak fixed, RM-2131 relands, s180 CI reds + row sweep closed, gated whole dual suite exit 0 on
-   422197b748, ONE push at /done (LEDGER 2125); s180 = 7-lane landing + unpushed-range rewrite + ONE push (LEDGER 2124); older = LEDGER 2112-2123,
-   A1203 and the git shows above.
+   feature presentation.
+   RM-2154: ow-electron desktop APP LOOK Q/A - build the app shell out from the rc-gep bridge into a real front-facing desktop window (Comp Book
+   browser + post-game review in-window; Overwolf Ads in the desktop window ONLY; prototype UI with mock data, live GEP waits on Overwolf approval;
+   B4/RM-892 bars live-board advice in-game); the operator reviews the appearance.
+   RM-2155: amberstone.lol WEBSITE full flesh-out + UI/UX - expand beyond the landing/features/privacy/terms scaffold, 5-phase UI-audit ritual,
+   QUALITY screenshots, FIRST skim competitor feature presentation (Mobalytics, op.gg, Blitz.gg, MetaTFT, Tactics.tools, Overwolf app pages); the
+   operator Q/As the result.
+   Full program spec + external state: docs/AMBERSTONE_PUBLIC_APP.md; ADR-020 (Overwolf GEP injection via ow-electron is the sanctioned live-data route;
+   a self-authored injector stays FORBIDDEN).
+PARKED EXTERNAL GATE (s182): await the Riot approval emails (~3 weeks) for production apps 918925 (LoL) and 918930 (TFT), both domain-verified and
+   Pending Review. On approval: send the Riot-approval screenshot to Overwolf to unlock the Overwolf API key; then rc-gep wiring + GEP -> vision
+   cutover proceed. The still-403 TFT PERSONAL key is expected to resolve on approval too. RM-2148..RM-2153 = the ow-electron public-app BUILD program
+   (full desktop window + Overwolf Ads + IAB CMP + compliance, docs/AMBERSTONE_PUBLIC_APP.md).
+S182 FACTS: amberstone.lol LIVE on Cloudflare Pages (project amberstone, TLS, Riot disclaimer, site/404.html, site/riot.txt = TFT verification token:
+   NEVER delete it, one-time exact-match). The Cloudflare deploy token is stored OUTSIDE the repo in the sidecar Tools dir (cloudflare_api_token.txt):
+   NEVER commit or echo it. The live site is independent of the git push. Desktop E2E harness = ADR-019 (tools/desktop_e2e/, venv under the sidecar
+   Tools dir). TFT Comp Book shipped (tft/engine/solver.py + compbook.py, tft/setdata_*.py, web/js/lib/overlay_tft_comps.js, web/js/panels/
+   tft_comps.js, dashboard/routes_tft.py, Set 19 PARTIAL data). Census reconciliation 81 -> 0 (e9f1c8cacf).
+The SESSION 181 hand-off (this file's previous content, every item below carried from it) is VERBATIM at `git show e9f1c8cacf:RC-NEXT-SESSION.txt`;
+   s180 = `git show 4f6101565c:RC-NEXT-SESSION.txt`; older: ARCHIVES below; closed history and the s133-s150 DO NOT RE-LITIGATE entries are VERBATIM in
+   A1106 block 3.
+SESSION NUMBER: s182 = Amberstone PUBLIC ow-electron reframe, Comp Book, amberstone.lol live, Riot production apps filed, census 81 -> 0, ONE
+   operator-approved push at /done (LEDGER 2126); s181 = LEDGER 2125; s180 = LEDGER 2124; older = LEDGER 2112-2123.
 OPERATOR SCOPE (chat s150, VERBATIM; stands until the operator changes it): "continue headlessly - all driver lanes -
 operator away ; full access approved".
-OPERATOR WORDS: s159 "-n 4 standing" (over MAIN 2045's -n 8; 8aa74df1b); s161 "self-adjudicate" (D1-D3 bind, LEDGER 2105); s169: status board only
-   when asked (SKIP the render), G3 protection APPROVED; s174 "Headless - Operator Is Away"; s175 "go A0"; s179 "background headless lanes as well,
-   operator is away"; s180 "Commits on lane branches not yet on main: // should have that bundled and pushed as well right ?" (acted on s180). s181:
-   the operator closed the Riot Client (ask 1) and approved the RM-2137 MAIN note (ask 2, delivered). Every older operator word: VERBATIM in the s179
-   / s180 hand-offs above.
+OPERATOR WORDS: s159 "-n 4 standing" (over MAIN 2045's -n 8); s161 "self-adjudicate"; s169: status board only when asked (SKIP the render); s174
+   "Headless - Operator Is Away"; s175 "go A0"; s179 "background headless lanes as well, operator is away". s182 (chat): APPROVED the public push;
+   chose the PUBLIC front-facing Overwolf ow-electron app, Overwolf Ads desktop-window-only, Riot PRODUCTION keys; approved Overwolf GEP injection via
+   ow-electron (ADR-020). Every older operator word: VERBATIM in the s181 / s180 / s179 hand-offs above.
 
 STANDING RULES
 - REWRITE 2026-11-01 (LEDGER 2009, A1101): doc hashes older than origin 8d8c321b7 are PRE-REWRITE: map via .git/filter-repo/commit-map (the 2026-11-01
-   map, RM-2134; CLAUDE.md Settled line fixed s181 7309678184). KEEP both bundles (kit f762e532dc7484ef, stash-keep 91c867414a7ae8a3) and
-   .git/fleet-rewrite/s68/. No gc / prune / reflog expire (old stashes live only in the reflog; the 10 stash pseudo-ref files stay); stash reflog
-   expiry = never (LEDGER 2075). Stash list 56 at the s165 /done (RM-2109). A second force push of any kind goes back to the operator.
-- REWRITE s180 (LEDGER 2124): the unpushed lane-landing range was rewritten ONCE with filter-repo (backup branch s180-prerewrite b4e7211d39; maps
-   .git/filter-repo/commit-map.s180-rewrite + ref-map.s180-rewrite, <sidecar>\RC\Scratch\s180-rewrite-map.txt). The range is PUBLISHED: NEVER re-run
-   filter-repo on it.
-- PUSH: main only, normal route (tier: /done + 1 per hour); ONE push per /done (a second cancels the first's ci / codeql runs; never re-run an OLDER
-   push run). A landing / Tier-2 push needs a gated whole-suite exit 0 on that exact sha (LEDGER 2047), then pushes with no further yes (s161 D2).
-   Tier-0/1-only over a gated-green origin: TIER TABLE (s157). NEVER delete riot.txt from origin. SWEEP BYPASS was ONCE (64951a903, used). A pre-push
-   sweep or identity refusal halts; record it and ask. Both content gates scan EACH COMMIT (fix-forward cannot clear them; RM-2137).
-- NEVER PUSH (real game ids, the bare fixture line or pre-fold drive roots inside): lane/* (lane/gated carries a real game id; lane/repo-backup-s158
-   too; lane/true-audit and lane/repo hold PRE-FOLD s159 commits), s145-prefold-main, s145-l7-land2, s135-land and the old s134 / s135 builder
-   branches, s180-prerewrite, s180-held-* (local backups), refs/stash, every archive/* tag incl. s135-pre-credpragma-main (never `git push --tags`),
-   ops/runtime/branch_bundles/*. Never stage ops/runtime/.
-- LANE REFS (s156): never reset / rewrite a lane ref unless the merger HOLDS that lane's lock or the rotator is stopped. Lane workers run pytest
-   OUTSIDE fleet_suite_gate. The s144 driver + common template are GITIGNORED live files: deploy by atomic copy into MAIN + restart the rotator. Live
-   driver ops/loop/control/lane_prompts/ (backups .bak-s164 / .bak-s163 / .bak-s160) differs from ops/runtime/drive_rc/driver/ (memories named in the
-   s165 hand-off).
-- DRAIN (s160 C5, LEDGER 2103; exact commands LEDGER 2105 D3): stage S144_<LANE>_STOP + S144_LANES_STOP in ops/loop/control/lanes/; cycles finish.
-   Relaunch: the stop files to the Recycle Bin, --leak-scan 0, 0 lane refs on origin, --dry x7, --spawn-detached. After a LANDING write
-   S144_LANDED_<LANE> markers (format s144_lane_driver.py:221, :1124-1131).
-- PY (s160, RM-2090): ALWAYS `python <path>` for a kit / tool .py, never a bare path in bash. Every sub-agent prompt spells it. Git Bash `< /dev/null`
-   is a TTY to Python: `python -` hangs (memory reference_git_bash_dev_null_stdin_is_tty).
-- COMMIT TMPFILE (s165, RM-2118): unique per agent `commitmsg-<session>-<task>.txt`, own tool call, read back with `git diff --cached --stat` + its
-   first line; notes go out via `python ops/loop/inbox_tick.py --send`.
-- RUFF (s169): global ruff 0.17.3 (Python314); the 3.11 interpreter still has 0.15.16, off PATH, out of scope. s181: ops/fleet_kit/ is EXCLUDED from
-   the whole-tree ruff ratchets (466e140af7; kit v36 vendored findings, RM-2137 note to MAIN).
-- CPU (s120): glance at CPU, FREE MEMORY and orphaned pytest / python / node trees BEFORE heavy work.
-- SCRATCH (s127, s152): every sub-agent prompt SPELLS a unique scratch subfolder path AND prefixes its helper names with its task id. Scratchpad is
-   SESSION-scoped. The suite-gate hook refuses a pytest file list built from a shell variable: name files literally.
-- FROZEN: the s135 grant was SESSION-scoped (ASKS 35) - re-ask before any frozen edit.
-- ELEVATION (s146): an elevated step is an agent act, not an operator ask (A1107 block 1). LAUNCH (s147): start a GUI app via WMI Win32_Process
-   Create; run tools/rc_facts.py with empty stdin.
-- SUITE: a rerun that reds the same test twice, or any other shape, is real. The detached ops/runtime/drive_rc/run_suite.py is refused for landings (LEDGER 2051).
-- SUITE LAUNCH LINE: -n 4 STANDING (operator s159). Launch (LEDGER 2101): PhysicalAvailable >= 23100 MB on 2 reads 10 s apart, 0 lane workers, gate
-   free, main clean and FROZEN, no League / Riot / Vanguard, tools/landing_sampler.py + fleet_suite_gate --exclusive (s152 ruling doc in
-   docs/_archive/2026-11/). s154 (a): never close processes to reach it. s157 OPERATOR (VERBATIM "a - full box next time"): FULL BOX. s161 D1: never
-   while Riot Client or vgtray.exe runs (sampler exit 91). s163 C3: never join the FIFO queue while another tree holds or queues the gate; wait. A
-   below-line box runs a smaller -n as a recorded departure (s171, s172, s179 -n 2, s180 -n 1 -v). RM-2132 fix (s181) cut worker peak 4.3-5.2 -> 3.1
-   GB. Full wording `git show b962442693:RC-NEXT-SESSION.txt`. Reverses if: the operator or MAIN orders another size or line, or D1 / C3 reverses, or
-   free RAM >= 23100 MB at launch.
-- ARCHIVES (docs/handoff-archive/): A25 RC-2026-10-25, A26 -10-26, A27 -10-27, A31 -10-31, A1101 RC-2026-11-01 (block 9 ASKS 53, 10 rotator ops, 12
-   old do-not-redo, 13 hashes / closed asks / lane follow-ups), A1106 RC-2026-11-06 (block 1 s144 items, 2 s133-s143 items, 3 the s150 hand-off; its
-   lines 19-26 map every older block), A1107 RC-2026-11-07 (block 1 the s153 hand-off), A1129 RC-2026-11-29, A1201 RC-2026-12-01, A1203 RC-2026-12-03;
-   the s154 hand-off = `git show 47075c685:RC-NEXT-SESSION.txt`.
+   map, RM-2134). KEEP both bundles (kit f762e532dc7484ef, stash-keep 91c867414a7ae8a3) and .git/fleet-rewrite/s68/. No gc / prune / reflog expire;
+   stash reflog expiry = never (LEDGER 2075). A second force push of any kind goes back to the operator.
+- REWRITE s180 (LEDGER 2124): the unpushed lane-landing range was rewritten ONCE (backup branch s180-prerewrite b4e7211d39; maps
+   .git/filter-repo/commit-map.s180-rewrite + ref-map.s180-rewrite). The range is PUBLISHED: NEVER re-run filter-repo on it.
+- PUSH: main only, normal route (tier: /done + 1 per hour); ONE push per /done (a second cancels the first's ci / codeql runs). A landing / Tier-2 push
+   needs a gated whole-suite exit 0 on that exact sha (LEDGER 2047). NEVER delete riot.txt from origin. A pre-push sweep or identity refusal halts;
+   record it and ask. Both content gates scan EACH COMMIT (fix-forward cannot clear them; RM-2137).
+- NEVER PUSH: lane/*, s145-prefold-main, s145-l7-land2, s135-land, the old s134 / s135 builder branches, s180-prerewrite, s180-held-*, refs/stash,
+   every archive/* tag (never `git push --tags`), ops/runtime/branch_bundles/*. Never stage ops/runtime/.
+- LANE REFS: never reset / rewrite a lane ref unless the merger HOLDS that lane's lock or the rotator is stopped. The s144 driver + common template are
+   GITIGNORED live files: deploy by atomic copy into MAIN + restart the rotator.
+- DRAIN (LEDGER 2105 D3): stage S144_<LANE>_STOP + S144_LANES_STOP in ops/loop/control/lanes/. Relaunch: stop files to the Recycle Bin, --leak-scan 0,
+   0 lane refs on origin, --dry x7, --spawn-detached. After a LANDING write S144_LANDED_<LANE> markers.
+- PY: ALWAYS `python <path>` for a kit / tool .py. Git Bash `< /dev/null` is a TTY to Python: `python -` hangs.
+- COMMIT TMPFILE (RM-2118): unique per agent `commitmsg-<session>-<task>.txt`, own tool call, read back; notes go out via `python
+   ops/loop/inbox_tick.py --send`.
+- RUFF: global ruff 0.17.3 (Python314); ops/fleet_kit/ is EXCLUDED from the whole-tree ruff ratchets (466e140af7). After a ruff bump run every
+   tests/test_*ratchet*.py.
+- CPU: glance at CPU, FREE MEMORY and orphaned pytest / python / node trees BEFORE heavy work. SCRATCH: every sub-agent prompt SPELLS a unique scratch
+   subfolder path. The suite-gate hook refuses a pytest file list built from a shell variable: name files literally.
+- FROZEN: the s135 grant was SESSION-scoped - re-ask before any frozen edit. ELEVATION / LAUNCH: an elevated step is an agent act; start a GUI app via
+   WMI Win32_Process Create; run tools/rc_facts.py with empty stdin.
+- SUITE: a rerun that reds the same test twice is real. SUITE LAUNCH LINE: -n 4 STANDING; PhysicalAvailable >= 23100 MB on 2 reads, 0 lane workers,
+   gate free, main clean, no League / Riot / Vanguard, tools/landing_sampler.py + fleet_suite_gate --exclusive; never join the FIFO while another tree
+   holds it; a below-line box runs a smaller -n as a recorded departure. Full wording `git show b962442693:RC-NEXT-SESSION.txt`.
+- ARCHIVES (docs/handoff-archive/): A25 RC-2026-10-25, A26 -10-26, A27 -10-27, A31 -10-31, A1101 RC-2026-11-01, A1106 RC-2026-11-06 (its lines 19-26 map
+   every older block), A1107, A1129, A1201, A1203; the s154 hand-off = `git show 47075c685:RC-NEXT-SESSION.txt`.
 
-NEXT ACTION (s181 /done)
-FIRST: read the CI on the s181 pushed sha (python 3.12 Linux; NOT yet observed): `gh run list --branch main --limit 6`, `gh run view <id>` per run;
-   full-suite coverage per the Status line. A red in a file s181 touched -> fix forward FIRST. Then work the carried list below, pending inbox ORDERs
-   first (P1).
-P1. INBOX (read s181 /done, `python ops/loop/inbox_tick.py --pending`): 4 ORDER rows queued: v33 ONE-ANSWER (2026-11-27-1618; N2, MAIN decides), v35
-   ONE-ANSWER (2026-12-03-1915), v36 ONE-ANSWER (2026-12-04-2105; v36 ADOPTED s181 dab64212a4: answer + mark_work_done), and NEW 2026-12-04-2105 MAIN
-   ORDER to RC "fleet-insights-w49-recommendations-ONE-ANSWER" (unread). Also MAIN's reply to the s181 RM-2137 FIX note (kit v36 ruff findings; RC
-   excludes ops/fleet_kit from its ratchets, 466e140af7): re-check the inbox; never answer an answer.
-P2. RM-2132 RESIDUAL: about 17 percent of snapshot-panel memory growth is still unexplained after 8fe1e20c32 / b829403926. Worktree
-   agent-a093c1b386f750b10 holds 5 unlanded commits (tip da3ed344b4 "rm2132 sampler names the grower; snapshot modules start f..."): land or drop
-   after a patch check.
-P3. LEAK: an unidentified test leaks an HTTPError 404 ResourceWarning into a shared xdist worker. test_db_schema_true_audit_s144t172 was narrowed in
-   422197b748; the leaking test is still unknown.
-P4. q271: tests/test_stop_claim_gate_flag_only_in_body_s144q271.py skips silently when only the WSL bash launcher is on PATH (q279's probe was fixed
-   to Git Bash in e398de3751; q271 was not).
-P5. SUITE GATE / CLAIMS: the s181 verifier reports the suite-gate / claims hook blocked a per-file pytest loop. Check whether a loop of single-file
-   pytest calls is misread as a whole suite (kit defect -> MAIN note, never a local kit edit).
-P6. DRIFT GUARD: CLAUDE.md 55492 B = 90.3 percent of its 61440 B budget (warn breach at the s181 /done; NOT trimmed there because 263 test files read
-   CLAUDE.md). Relocate rule long forms to docs/FLEET_KIT_ADOPTION.md / docs/claude-md-history.md and run every test that reads CLAUDE.md.
+NEXT ACTION AFTER THE PRIMARY FOCUS (carried from s181 /done, all still OPEN; full text at `git show e9f1c8cacf:RC-NEXT-SESSION.txt`)
+FIRST: read the CI on the s182 pushed sha (NOT yet observed at /done; the push diff is ~136 files incl. tests): `gh run list --branch main --limit 6`,
+   `gh run view <id>` per run; a red in a file s182 / s181 touched -> fix forward FIRST. Then `python tools/bot_merge_check.py` as a first read.
+   The s181 push CI was also never recorded as read: check it in the same listing.
+P1. INBOX (`python ops/loop/inbox_tick.py --pending`): 4 ORDER rows queued at the s181 /done: v33 ONE-ANSWER (2026-11-27-1618; N2, MAIN decides), v35
+   ONE-ANSWER (2026-12-03-1915), v36 ONE-ANSWER (2026-12-04-2105; v36 ADOPTED s181 dab64212a4: answer + mark_work_done), and MAIN ORDER
+   "fleet-insights-w49-recommendations-ONE-ANSWER" (2026-12-04-2105, unread). Also MAIN's reply to the RM-2137 FIX note: re-check; never answer an answer.
+P2. RM-2132 RESIDUAL: about 17 percent of snapshot-panel memory growth unexplained; worktree agent-a093c1b386f750b10 holds 5 unlanded commits (tip
+   da3ed344b4): land or drop after a patch check.
+P3. LEAK: an unidentified test leaks an HTTPError 404 ResourceWarning into a shared xdist worker (test_db_schema_true_audit_s144t172 narrowed in
+   422197b748; the leaker is unknown).
+P4. q271: tests/test_stop_claim_gate_flag_only_in_body_s144q271.py skips silently when only the WSL bash launcher is on PATH (q279 fixed e398de3751).
+P5. SUITE GATE / CLAIMS: check whether a loop of single-file pytest calls is misread as a whole suite (kit defect -> MAIN note, never a local kit edit).
+P6. DRIFT GUARD (s182 /done: 2 warn breaches): CLAUDE.md 92 percent of its 61440 B budget and ROADMAP.md 95 percent of its 81920 B budget. Relocate
+   rule long forms to docs/FLEET_KIT_ADOPTION.md / docs/claude-md-history.md and ROADMAP closed rows to its history, then run every test that reads
+   CLAUDE.md (263 files) / ROADMAP.md. A CI budget breach -> trim at once.
 P7. RM-2065 leftover: agents/daemon_slayer/_rune_offense_grants.py:271 stale "8230 Phase Rush" comment. RM-2131 ds reland (6c986c57d4): DS :8860 live
-   verify DEFERRED. s180-held-true-audit / s180-held-ds still show 18 / 2 commits by `git cherry` after the merge relands (conflict-resolved relands
-   change patch-ids): diff-check before retiring either branch.
-P8. ROWS: about 70 untriaged RM-2038..RM-2127 rows (triage started s181 358c37a48c / dde1a1bb5c). RM-2117 blocked on the lane/uiux landing. RM-1379
-   Deathfire Touch; RM-2056 backfill half. RM-2135 (.pbw-item consumers), RM-2134 residue, RM-2137 (with MAIN).
-P9. UNLANDED s181 WORKTREES (reap listed, not removed): agent-a06b874d92871625a (2 commits, tip f7bb898c49 "s181 autonomy grant, second order (auto
-   work during a live game ...)"), agent-aaff30f64b1a597c9 (1, tip 12e213b2b5 "fix(launch): Legion ON and launch_overlay.bat start the shell with
-   --..."): land or drop after a patch check; never -D / --force.
-P10. Untracked agents/agent6_auditor/reports/20261206-002925-full-audit-pass.md: UNDECIDED (not committed, not deleted at the s181 /done); decide
-   track / gitignore / drop.
-P11. STALE PROGRESS ROWS in ops/loop/control/progress/: s180-land-gated (running 50), s180-shacite (running 70), s180-suite2 (running 100),
-   s181-kit-v36b (running 5), s181-rm2132-2137 (running 92), lane-0/1/2 (running, last 2026-12-05 ~10:1x while lanes are stopped). Mark failed / done
-   after confirming no owner is alive.
-CLOSED RECORDS (s180 A / B / B2 / N1 / N5, the s180 OWED-to-MAIN list (delivered s181), s180 NEXT ACTION (1)-(4) as worked s181): VERBATIM in `git
-   show 4f6101565c:RC-NEXT-SESSION.txt`.
-C4. CLI pin: s181 repinned 2.1.337 (6b4b0f4cbf); s180 2.1.336; s179 2.1.335. The CLI AUTO-UPDATES (npm global, no autoUpdates key, DISABLE_AUTOUPDATER
-   unset); OPERATOR ASK below. Re-run `python tools/repin_subagent_cli.py` ONCE only when test_cli_version_still_matches_the_pin reds.
-N2. v33 ORDER row FLEET-KIT-v33-cumulative-ONE-ANSWER (2026-11-27-1618) stays PENDING (do NOT mark_work_done; MAIN decides). The v34 ANSWER already
-   folded in the v33 C2 e fact.
-N3. G3 protection (read back s175): enforce_admins false, required_status_checks strict false contexts [fleet-identity-guard], force-push + deletion
-   blocked. Rollback snapshot: <sidecar>\RC\Scratch\s175\protection-before.json (outside the repo, never commit; never write a drive-root path in this
-   file, tests/ no-drive-root sweep reads it). Re-read with `gh api repos/Remus3/Amberstone/branches/main/protection` if a push is refused (GH006).
-   LEDGER 2118 / 2119.
-N4. WATCH: a whole suite drains free RAM; LANES PLUS A WHOLE SUITE MUST NOT OVERLAP: create ops/loop/control/lanes/S144_LANES_STOP before any whole
-   suite, wait for the rotator to exit, re-arm after (item 0). s177 xdist hang lesson: a hung run needs py-spy, not a wait.
-N6. RM-2129 OPEN: needs 3 consecutive green nightlies on a tree holding its fixes (count them from the 12-04 nightly on); follow-ups
-   tests/snapshot_panels/test_overlay_hotkey_hints.py:137-147 and :241-245 (same mechanism, NOT changed); 11-26 watchdog red fixed by bea359b213
-   (residual RM-2125). Low-priority: `git ls-files --eol` repo-wide (s180: 0 i/crlf, 51 i/lf w/crlf). Worktree branch worktree-agent-ae9e624df49278cfd
-   (2637f35ced, landed as c37b227771): remove only per a patch-id check. RM-2114 stays OPEN (its module reddened on an s172 PR run). RM-2120 OPEN
-   (live read-back of RM-2116: stream exists, last tool Bash, rc 3221226505).
-J. OPEN: SIM102 at agents/daemon_slayer/_rune_health_grants.py:370 RETIRED s173 (Reverses if CI ruff adds SIM or the ratchet widens there);
-   PR-run-only reds NOT chased: map_stall `test_sr_canvas_draws_last_known_dots[frozen]` and `test_vision_server_pool_rm735`; upgrading local
-   Playwright / ruff to CI's pins is an operator choice; tests/test_supervisor_ephemeral_auth_env.py fake sk-ant- literals carry no allow-fixture
-   pragma (harmless while the push scan reads added lines only); Kalista ARAM allowlist rows (2) need a wiki cross-check once RM-1227 consent exists;
-   Turbo Chemtank Arena 443079 canister heal 20 -> 16 percent at 16.23.1 NOT modelled; startup anomaly slot lock C:\ProgramData\lw-loop\slots\0.lock
-   DEAD_PID 17052 (outside the repo; driver pre_hold_reap clears it); health.json once said alive=true for dead pid 6360. LESSON (memory
-   feedback_ruff_reshape_run_ratchets): after a ruff bump or ruff-driven reshape run every tests/test_*ratchet*.py. The CLAUDE_CONFIG_DIR strip in the
-   supervisor spawn is deliberate kit v30 (fleet_headless.py:643-644).
-B2. RM-2127 (optional near-tie hysteresis, a product choice) filed.
-D. RM-925 / RM-2069 (Set 18 refresh) still BLOCKED on the licence ruling (item D's data gate only cleared the 18.6-era data).
-E. WORKTREES (s181 reap: 8 removed, 7 lane worktrees kept, 5 listed: agent-a0b2d535c77f34922 (kit v31 KEEP), agent-a9c5f5e90007897b9 (O3d hold
-   6e384504e KEEP), plus the three in P2 / P9). Branch worktree-agent-ab54d26c20e22fc42 kept (`-d` refuses, cherry-picked as c3d40281d1; delete after
-   a patch check); branch worktree-agent-ac83cbc83e14c2cd7 kept (cherry-picked). Branch worktree-agent-a53664625a6ceced2 holds fbda0c7f40 (s158 C9
-   lane kill job) NOT on main: keep / land / delete (OPERATOR ASK). Kept branches: worktree-agent-a6151dbdd48913b79 c1bf22c076,
-   worktree-agent-a721bfdc17db9ea4d 95fd70c340, worktree-agent-a74eeca3565e814f9 f6912fc16b.
-F. docs/_archive is GITIGNORED (.gitignore:23 `_archive/`) yet CLAUDE.md says a tracked copy of an outbound note goes to docs/_archive/<yyyy-mm>/
-   (s181 /done added one with `git add -f`): conflict, OPEN (do NOT edit .gitignore unasked; needs a ruling: negation or a different tracked home).
-G. STATUS BOARD: operator s169 "not needed unless asked": do NOT render it. RC stays board OPT-OUT (kit v32); s181 /done: not rendered.
-H. stop_claim_gate false positives (s171): an RM id read as a count (RM-2039 family), a future push read as a done push, backtick ids near counts.
-   s175: tests_pass_without_run on "if green"; push_claim_without_push on a conditional push sentence.
-I. LANDING RECIPE (s177-s181): fleet_gitlock refuses a bare git cherry-pick: `git cherry-pick --no-commit <sha>` then gitlock `git commit -C <sha>`
-   (OPERATIONS lacks it). RM-2123 STALE; RM-766 CLOSED (s127).
-0. LANES STOPPED: ops/loop/control/lanes/S144_LANES_STOP is PRESENT (written 2026-12-05 18:21; the s180 rotator pid 20940 is gone); S144_DS_STOP kept
-   (ds stays stopped). Re-arm per the DRAIN line once the s181 push CI is read and no whole suite is planned; confirm lane/true-audit rebases onto
-   main. Lane commits are NEVER pushed. Landing a NEW lane batch = the s180 recipe (LEDGER 2124). Re-count unlanded lane commits with `git rev-list
-   --count main..lane/<x>` (patch-id via `git cherry`).
-ITEMS 1-14 (the s166 list: CI-red follow-up, MAIN 0930 follow-through + O3d, S165 follow-ups, lanes watch, NEXT LANDING, queue stash, L9-t100,
-   ability_staleness, RM-722 etc, Dependabot #32, live-gated S7, filings RM-2038.. RM-2137, dated items, notes): all still OPEN unless marked;
-   VERBATIM in docs/handoff-archive/RC-2026-12-01.txt (A1201). Read before acting on one.
+   verify DEFERRED. s180-held-true-audit / s180-held-ds: diff-check before retiring either branch.
+P8. ROWS: about 70 untriaged RM-2038..RM-2127 rows. RM-2117 blocked on the lane/uiux landing. RM-1379; RM-2056 backfill half; RM-2135, RM-2134
+   residue, RM-2137 (with MAIN).
+P9. UNLANDED s181 WORKTREES (listed, not removed): agent-a06b874d92871625a (2 commits, tip f7bb898c49), agent-aaff30f64b1a597c9 (1, tip 12e213b2b5):
+   land or drop after a patch check; never -D / --force.
+P10. Untracked agents/agent6_auditor/ items (4: reports 20261206-002925 and 20261206-030029, proposals 20261206-030029-l01 / -l02): UNDECIDED (not
+   committed, not deleted at the s182 /done); decide track / gitignore / drop.
+P11. STALE PROGRESS ROWS in ops/loop/control/progress/: s180-land-gated, s180-shacite, s180-suite2, s181-kit-v36b, s181-rm2132-2137, lane-0/1/2: mark
+   failed / done after confirming no owner is alive.
+C4. CLI pin 2.1.337 (6b4b0f4cbf); the CLI AUTO-UPDATES: re-run `python tools/repin_subagent_cli.py` ONCE only when test_cli_version_still_matches_the_pin
+   reds. OPERATOR ASK below.
+N2. v33 ORDER row FLEET-KIT-v33-cumulative-ONE-ANSWER stays PENDING (do NOT mark_work_done; MAIN decides).
+N3. G3 protection: enforce_admins false, required_status_checks strict false contexts [fleet-identity-guard], force-push + deletion blocked. Rollback
+   snapshot in the sidecar Scratch s175 dir (outside the repo, never commit; never write a drive-root path in this file). Re-read `gh api
+   repos/Remus3/Amberstone/branches/main/protection` if a push is refused (GH006).
+N4. WATCH: a whole suite drains free RAM; LANES PLUS A WHOLE SUITE MUST NOT OVERLAP (S144_LANES_STOP before any whole suite). A hung xdist run needs
+   py-spy, not a wait.
+N6. RM-2129 OPEN: needs 3 consecutive green nightlies from the 12-04 nightly on; follow-ups tests/snapshot_panels/test_overlay_hotkey_hints.py:137-147
+   and :241-245; RM-2114 OPEN; RM-2120 OPEN; low-priority `git ls-files --eol` repo-wide.
+J. OPEN: PR-run-only reds NOT chased (map_stall `test_sr_canvas_draws_last_known_dots[frozen]`, `test_vision_server_pool_rm735`); Kalista ARAM
+   allowlist rows (2) need a wiki cross-check once RM-1227 consent exists; Turbo Chemtank Arena 443079 canister heal NOT modelled; startup anomaly slot
+   lock DEAD_PID (outside the repo). The CLAUDE_CONFIG_DIR strip in the supervisor spawn is deliberate kit v30.
+B2. RM-2127 (optional near-tie hysteresis) filed. D. RM-925 / RM-2069 (Set 18 refresh) BLOCKED on the licence ruling.
+E. WORKTREES: agent-a0b2d535c77f34922 (kit v31 KEEP), agent-a9c5f5e90007897b9 (O3d hold 6e384504e KEEP), the P2 / P9 ones; 7 lane worktrees kept. Branch
+   worktree-agent-ab54d26c20e22fc42 / -ac83cbc83e14c2cd7 kept (cherry-picked; delete after a patch check); worktree-agent-a53664625a6ceced2 holds
+   fbda0c7f40 NOT on main: keep / land / delete (OPERATOR ASK). Kept: worktree-agent-a6151dbdd48913b79 c1bf22c076, -a721bfdc17db9ea4d 95fd70c340,
+   -a74eeca3565e814f9 f6912fc16b.
+F. docs/_archive is GITIGNORED (.gitignore:23) yet CLAUDE.md says a tracked outbound-note copy goes to docs/_archive/<yyyy-mm>/: conflict, OPEN (do NOT
+   edit .gitignore unasked; needs a ruling).
+G. STATUS BOARD: RC stays board OPT-OUT (kit v32); not rendered.
+H. stop_claim_gate false positives: an RM id read as a count, a future push read as a done push, backtick ids near counts, tests_pass_without_run on
+   "if green", push_claim_without_push on a conditional push sentence.
+I. LANDING RECIPE: fleet_gitlock refuses a bare git cherry-pick: `git cherry-pick --no-commit <sha>` then gitlock `git commit -C <sha>`.
+0. LANES STOPPED: ops/loop/control/lanes/S144_LANES_STOP is PRESENT (the s180 rotator is gone); S144_DS_STOP kept. Re-arm per the DRAIN line once the
+   push CI is read and no whole suite is planned. Lane commits are NEVER pushed. Re-count unlanded lane commits with `git rev-list --count
+   main..lane/<x>`.
+ITEMS 1-14 (the s166 list) + SESSION 144 ITEMS + s133-s143 CARRIED ITEMS + the s173 carried section: all still OPEN; VERBATIM in docs/handoff-archive/
+   RC-2026-12-01.txt (A1201), A1106 blocks 1-2 and `git show d49e8440f6:RC-NEXT-SESSION.txt`, A1129 block 1. Read before acting on one.
 
 FIRST (each session): CPU / FREE RAM glance; `python ops/loop/inbox_tick.py --pending`; `gh pr list`; `gh run list --branch main --limit 6`; git fetch
-   + origin/main still an ancestor of main; lane progress files; vgtray.exe / Riot Client absent (D1).
+   + origin/main still an ancestor of main; lane progress files; vgtray.exe / Riot Client absent.
 
-IN-FLIGHT (s181 /done): none named by the main session; no monitor armed by the executor. Lanes STOPPED (item 0). RC app UP at /done (health.json pid
-   26904 alive, last_reload_ok true; /api/state mode_key client, no game). A CS tree session may hold the suite gate (C3: wait).
-
-CARRIED OPEN ITEMS: all still OPEN; the s173 section is VERBATIM in docs/handoff-archive/RC-2026-11-29.txt (A1129 block 1; its own pointers: A1107
-   block 1, A1106 block 3). Covers MAIN 2215 residue, L9, reboot-hold residue, landing carry g051/g053, RM-1659, RM-1384, autonomous rows, reads owed,
-   OPERATOR ASKS RM-1658 / 45 / 53, s145-s155 notes. Read it before acting on one.
+IN-FLIGHT (s182 /done): none named by the main session; no monitor armed by the executor. Lanes STOPPED. RC app + dashboard :8888 + vision :8889 DOWN
+   (expected: no autostart since the 2026-10-31 launcher cutover). A CS tree session may hold the suite gate (wait).
 
 ====================
-SESSION 144 ITEMS + s133-s143 CARRIED ITEMS: all still OPEN; full text VERBATIM in docs/handoff-archive/A1106 (blocks 1 and 2) and in `git show
-   d49e8440f6:RC-NEXT-SESSION.txt`. Read them before acting on one.
+OPEN - WORK ITEMS / OPERATOR ASKS / WATCH (bodies in BACKLOG; VERBATIM in the s181 hand-off `git show e9f1c8cacf:RC-NEXT-SESSION.txt`, A31 blocks 2 / 4, A27)
 ====================
-
-====================
-OPEN - WORK ITEMS (bodies + acceptance in BACKLOG; detail VERBATIM in A31 block 2)
-====================
-- Kit / MAIN: RM-831, RM-778, RM-798 (re-reported in G2), RM-823, RM-797 (stray suite-gate durations line); RM-827 (ASKS 24); RM-822 PARTIAL (KEEP
-   drain/wave2-tail-backlog, the worktree-agent-a0a31cf1b05f41e28 bundle, worktree-wf_0815ac54-8f2-4; WATCH m2-prebuild-56e5572e4 - tag 3a484e425
-   first; refs, tags, restore recipe: A26); RM-2121 + RM-2137 (delivered s181; await MAIN's kit version).
-- RM-787: code SHIPPED; the backfill is BLOCKED-consent (ruling 51).
-- Servers, TLS, secrets: RM-740 (b) / (c) / (d) verifier nits; RM-258 PARTIAL (the ops/rc_supervisor.py:1466-1468 half is FROZEN, ASKS 24); the
-   outbound-copy rule may name P2's 129-char cap (0d11d82cf); RM-481 residual CRLF writers (confirm none remain); the console-flash guard still
-   hand-lists scripts / task targets outside the tree.
-- Suites and box: RM-737 + RM-755 memory headroom (MAIN ruled slots=1; WinError 1455 / MemoryError = VOID, re-run once; no local full suite while 2+
-   others run); RM-2132 residual (P2); a timed-out test's child: the s158 job object is the fix (not yet exercised by a timeout).
-- Lanes and loop: global ops/loop/control/STOP (2026-09-11) untouched (only tools/headless-queue.md reads it); RC-CIWatchdog / RC-WeeklyHygiene
-   disarmed; S133 / S134_LANES_STOP inert; `executor_cmd` UNUSED; off-kit the disarmed tools/inbox_responder_spawn.py (RM-683); headless_env.py stays
-   fleet_route's pre-check; v13 sidecars wait on FLEET_SIDECAR_ROOT (RM-707); lane widget nits; RM-2120 (N6).
-- Channel and MAIN: the route reads split again (G2, 2026-10-27; RC never writes the route file; the kit arms a fallback only on the operator's word,
-   CLAUDE.md KIT v20 since f2f40f47f); the s130 board finding (RM-823); B3 read-back of MAIN 2237 (the next pane shows the acct2 status line, no
-   [Legion] line); the old lane folder + junction are MAIN's.
-- Worktrees (item E has the current reap): 66+ `worktree-agent-*` branches (cherry-picked, `-d` refuses): delete each only after a patch check; the
-   s152 slice/* branches too. 117+ local branches + 56 stashes; the KEEP / NEVER PUSH set stays unmerged on purpose (LEDGER 2064; reverses if one
-   gains a commit after 2026-11-01); kept list VERBATIM in `git show 5af8d6d64:RC-NEXT-SESSION.txt` (Worktrees line); s166 listed worktrees' fate in
-   `git show a82eaea7de:RC-NEXT-SESSION.txt`.
-- RM-681 PARTIAL: one attended live call per path (truststore MET s133 c6). Origin c1/deps-pip-anthropic1-measure was deleted under MAIN 0909;
-   24c54ec39 stays in the kit bundle.
-- Rows: the s139 open-row index (100+ ids) is VERBATIM in A26, each row in BACKLOG / ROADMAP; next free RM-2138 (pin docs/DS_SWEEP_TRACKER.md); next
-   LEDGER 2126 (2125 = s181). ROADMAP top open: PKG (WA9-WA14, WA17), the PKG-6c residue, RM-488, RM-596, RM-597, the RM-681.. rows, the
-   RM-985..RM-2044 lane index, the s154-s165 filings, RM-2134 / RM-2135 / RM-2137; EXTERNAL-LIFT Band 2 / 4 stay in BACKLOG.
-- Y-45 phone push needs ntfy (host local-only). Operator APPROVED Y-44 (frozen lcu_client.py) + Y-45 2026-10-03 (EXTERNAL-LIFT-DIRECTIVE.md / -2.md;
-   -2 ingested as RM-526..RM-594).
-
-BLOCKED-OPERATOR: ASKS 24 (main.py:54 ENV-APIKEY, the frozen app/_game_lifecycle.py mid-game start fix + its :73-85 line, the ops/rc_supervisor.py
-   RM-258 half, RM-827); ASKS 53 (ops/rc_supervisor.py:393); RM-603 in-game callout compliance; RM-681 attended calls; RM-2110 bundles; the asks
-   below.
-DEFERRED: the GitHub About "Include in the home page" untick (MAIN 2312 items 1-2; no API; never touch the v0.1.0 release, its tag or Pages).
-BLOCKED-LIVE-GAME: S6; RM-752 follow-up (probe the :2999 tools/liveclient_relay.py at a TLSv1_2 floor live; PKG WA8); Y-01 (5 real game ends); the
-   s133 live list; RM-292 (c); LT-02r; TFT-15 (the operator in a lobby); TFT-HUD live slices; the s144 gated lane's READY rows and graders
-   (docs/LIVE_GAME_GATED_SYNC.md; s151 added READY G4-12, -13, -16, -17, -18, -23, -24, LEDGER 2059); L9-t100 (a replay playing, s161); DS live verify
-   of the landed ds lane + the RM-2131 ds reland (DS :8860 down while the RC app is down).
-BLOCKED-BOUNDARY (halt: out-of-tree, joint, or MAIN's act): RM-800 (MAIN's ORDER via fleet_rewrite.py); RM-740 (e) fu3 (moot while no task exists);
-   ENV-APIKEY (1) the Machine-key removal is MAIN's act; fleet_identity passes a HUMAN non-operator Co-authored-by (adopt MAIN's kit fix); kit
-   suite-gate defect (b) KIT-16 (name test files, never an unchecked $(cat <file>) list); RM-488; out-of-tree removals (the old-drive checkout
-   junction - literal in 3 test fixtures, measure consumers first; the empty out-of-root lift-worktree parent, ASKS 38; the stuck sibling-to-sibling
-   note, ASKS 26); joint re-pins, never solo (CHANNEL_PIN five-way, RM-502, RM-429, RM-430, any SHARED_SHA256); SessionStart anomalies (slot bucket
-   0.lock DEAD_PID, machine-wide, slots.py reap() clears it, RM-2108 for RC's own leak; the 2 s143 dead-parent procs 13596 / 12984, reuse not ruled
-   out).
-
-====================
-OPEN - OPERATOR ASKS (batched, re-ask in ONE line; full text VERBATIM in A31 block 4, older in block 2)
-====================
-ONE LIST: (1) CLI auto-update: disable it (npm global; DISABLE_AUTOUPDATER unset) or accept a repin per update (3 repins in 3 sessions: 2.1.335 / 336
-   / 337); (2) review the dashboard/_party_mains.py "Unranked" behaviour change (s180 C4a); (3) docs/_archive ruling (F); (4)
-   worktree-agent-a53664625a6ceced2 keep / land / delete (E); (5) Dependabot #32; (6) licence ruling RM-925 / RM-2069; (7) RM-1227 wiki consent; (8)
-   the standing list below. CLOSED s181: Riot Client closed; the RM-2137 MAIN note approved and delivered.
-Standing list, all still OPEN, unchanged since s167; VERBATIM in `git show a82eaea7de:RC-NEXT-SESSION.txt` (closed-asks pointers, the s150 / s147
-   batch lines). Open: RM-1658; s147 (1)-(4); asks 1-7, 9-12, 17, 18, 21-24, 26, 28-30, 32, 33, 36, 38, 45-47, 53. Never touch riot.txt.
-
-====================
-OPEN - WATCH AND DATA (act only when seen; detail VERBATIM in A27 block 2)
-====================
-- RM-699 restart storm on a non-loaded edit; RM-833 skips; advisory mypy 417 / 84 (not a gate; hosted ci 42510026781's mypy step read 457 errors,
-   success); the rm738 timing flake (re-measure on a quiet box); vision_wedge_*.txt / "vision server hung" = new evidence; the UNATTRIBUTED 2026-10-10
-   hang.
-- Expected, not a finding: the PostToolUse credential hook flags a published FAKE key literal in an old docs/LEDGER.md entry (W3, near :2547) on any
-   LEDGER edit; the push scan reads added lines only.
+- Kit / MAIN: RM-831, RM-778, RM-798, RM-823, RM-797; RM-827 (ASKS 24); RM-822 PARTIAL; RM-2121 + RM-2137 (delivered; await MAIN's kit version).
+- RM-787 backfill BLOCKED-consent (ruling 51). RM-740 (b)/(c)/(d) nits; RM-258 PARTIAL (frozen ops/rc_supervisor.py half); RM-481 residual CRLF.
+- Suites and box: RM-737 + RM-755 memory headroom (WinError 1455 / MemoryError = VOID, re-run once); RM-2132 residual (P2).
+- Lanes and loop: global ops/loop/control/STOP (2026-09-11) untouched; RC-CIWatchdog / RC-WeeklyHygiene disarmed; RM-2120.
+- Worktrees: 66+ `worktree-agent-*` branches (cherry-picked, `-d` refuses): delete each only after a patch check; the KEEP / NEVER PUSH set stays
+   unmerged on purpose (LEDGER 2064). Next free RM-2156 (pin docs/DS_SWEEP_TRACKER.md); next LEDGER 2127 (2126 = s182).
+- BLOCKED-OPERATOR: ASKS 24, ASKS 53, RM-603, RM-681 attended calls, RM-2110 bundles. BLOCKED-LIVE-GAME: S6, RM-752 follow-up, Y-01, the s133 live
+   list, RM-292 (c), LT-02r, TFT-15, TFT-HUD live slices, the gated lane's READY rows (docs/LIVE_GAME_GATED_SYNC.md), L9-t100, DS live verify of the
+   landed ds lane + RM-2131 reland. BLOCKED-BOUNDARY: RM-800 (MAIN's ORDER via fleet_rewrite.py), RM-488, joint re-pins (CHANNEL_PIN five-way,
+   SHARED_SHA256), out-of-tree removals, SessionStart anomalies.
+- DEFERRED: the GitHub About "Include in the home page" untick (never touch the v0.1.0 release, its tag or Pages).
+- OPERATOR ASKS, ONE LIST: (1) CLI auto-update: disable or accept repins (2.1.335 / 336 / 337); (2) review dashboard/_party_mains.py "Unranked"
+   behaviour change (s180 C4a); (3) docs/_archive ruling (F); (4) worktree-agent-a53664625a6ceced2 (E); (5) Dependabot #32; (6) licence ruling
+   RM-925 / RM-2069; (7) RM-1227 wiki consent; (8) the standing list (RM-1658; s147 (1)-(4); asks 1-7, 9-12, 17, 18, 21-24, 26, 28-30, 32, 33, 36, 38,
+   45-47, 53; VERBATIM `git show a82eaea7de:RC-NEXT-SESSION.txt`). Never touch riot.txt.
+- WATCH: RM-699 restart storm; RM-833 skips; advisory mypy not a gate; the rm738 timing flake; vision_wedge_*.txt = new evidence. Expected: the
+   PostToolUse credential hook flags a published FAKE key literal in an old docs/LEDGER.md entry (near :2548) on any LEDGER edit; the push scan reads
+   added lines only.
 
 ====================
 DO NOT RE-LITIGATE (each with Reverses if:)
 ====================
-- s181 (LEDGER 2125): kit v36 adopted dab64212a4 and ops/fleet_kit excluded from the ruff ratchets 466e140af7 (Reverses if: MAIN ships a kit version
-   that cleans the findings or rules a tree must not exclude kit files -> re-include); the RM-2132 fix 8fe1e20c32 (Reverses if: a gated whole suite
-   shows the worker peak back above 4 GB); RM-2131 relands 684e216979 / 6c986c57d4 (Reverses if: a hosted run or the DS live verify reds a relanded
-   file); RM-2133 / RM-2136 / RM-2122 / RM-2065 / RM-2078 / RM-2096 / RM-2100 closed (Reverses if: a hosted run reds the row's file); the gated suite
-   exit 0 on 422197b748 (Reverses if: the Linux CI on the pushed sha reds a file s181 touched -> fix forward); CLAUDE.md NOT trimmed at /done
-   (Reverses if: the drift-guard warn becomes a CI budget breach -> trim at once).
-- s180 (LEDGER 2124): the 7-lane landing (cherry-pick; re-landing by subject is wrong); the unpushed-range filter-repo rewrite (Reverses if: MAIN or
-   the operator rules unpushed rewrites also need a MAIN ORDER - asked in the s181 note section 7; never re-run on the PUBLISHED range); push WITHOUT
-   a third whole suite (Reverses if: a nightly reds a landed file -> fix forward); suite run 2 result (Reverses if: free RAM >= 23100 MB at launch,
-   then standing -n 4); RM-2130 closed (Reverses if: tests/test_body_read_timeout_rm152.py reds on a hosted run).
-- s179 (LEDGER 2123): RM-2129 / RM-2130 root causes and fixes (Reverses if: a hosted run or a nightly reds a delta file); the C12c grading.
-- s178 / s177 / s176 / s175 (LEDGER 2119-2122): VERBATIM with their Reverses if in docs/handoff-archive/RC-2026-12-03.txt (A1203) and `git show
-   c63c9cd407:RC-NEXT-SESSION.txt`.
-- s174 and older (LEDGER 2109-2118): VERBATIM with their Reverses if in `git show b04e67a1d2:RC-NEXT-SESSION.txt` and the git shows / archives it
-   names. Read them before re-opening any.
+- s182 (LEDGER 2126): the Amberstone PUBLIC ow-electron reframe, Overwolf Ads desktop-window-only, Riot PRODUCTION keys, ADR-020 GEP-injection route
+   (Reverses if: the operator or Overwolf / Riot terms change it, or Riot rejects either production app); the census reconciliation e9f1c8cacf (Reverses
+   if: a hosted run reds a census / ratchet file); the whole-suite gate NOT re-run at /done (Reverses if: the push CI reds a file s182 touched).
+- s181 (LEDGER 2125): kit v36 adopted dab64212a4 and ops/fleet_kit excluded from the ruff ratchets 466e140af7 (Reverses if: MAIN ships a clean kit or
+   rules kit files must be included); RM-2132 fix 8fe1e20c32 (Reverses if: a gated suite shows the worker peak back above 4 GB); RM-2131 relands
+   (Reverses if: a hosted run or the DS live verify reds a relanded file); RM-2133 / 2136 / 2122 / 2065 / 2078 / 2096 / 2100 closed.
+- s180 / s179 / s178..s174 and older: VERBATIM with their Reverses if in `git show 4f6101565c:RC-NEXT-SESSION.txt`, A1203, `git show
+   c63c9cd407:RC-NEXT-SESSION.txt` and `git show b04e67a1d2:RC-NEXT-SESSION.txt`. Read them before re-opening any.
 
 ====================
-PROCEDURE: docs/OPERATIONS.md "Session procedure" + the lines VERBATIM in A25 blocks 3 and 6 - READ them before landing or pushing (pre-push dry runs
-   of all three gates plus the id / path scan of the range, gitlock cherry-pick form, the TIER TABLE gated Tier-2 at -n 4 (smaller -n when free RAM is
-   short, N4), the 30720 B hand-off cap). New test files also run the three repo-wide test-hygiene guards plus every tests/*ratchet* and
-   tests/*census* file (memory feedback_new_test_files_meet_repo_hygiene_guards.md; feedback_ruff_reshape_run_ratchets.md).
-
+PROCEDURE: docs/OPERATIONS.md "Session procedure" + A25 blocks 3 and 6 - READ before landing or pushing (pre-push dry runs of all three gates, gitlock
+   cherry-pick form, TIER TABLE gated Tier-2 at -n 4, the 30720 B hand-off cap). New test files also run the three repo-wide test-hygiene guards plus
+   every tests/*ratchet* and tests/*census* file.
 ====================
 STATUS, CONTEXT, ACCEPTANCE
 ====================
-Status (s181 /done): ONE push at this /done, origin 4f6101565c..main (54 session commits + the /done docs commit); read back `git rev-parse
-   origin/main` == local HEAD and `git log origin/main --oneline -3`. Pre-push gates (identity, sibling sweep, credential scan) run by the push
-   itself. bot_merge_check: run after the push (this file is committed before it, so its verdict is not here); re-run `python
-   tools/bot_merge_check.py` as a first read.
-Gate (s181): gated whole dual suite exit 0 on 422197b748: `115015 passed, 113 skipped, 6 xfailed, 55 warnings, 22983 subtests passed in 2644.13s` (rc
-   file <sidecar>\RC\Scratch\s181_c15\suite.rc), verifier-confirmed. /done: ruff clean; hygiene trio 14 passed; drift_guard 1 warn breach (P6); /done
-   adds Tier-0 docs only (diff 422197b748..HEAD = LEDGER, hand-off, WAKEUP_NOTES + history_notes prune, the archive copy). Reap: 8 removed, 7 lanes
-   kept, 5 listed. Session file ~3.3 MB.
-CI (s181 push): not observed at /done (FIRST act). Full suite (2c): covered by 422197b748 (graded local gated run, exit 0; `git diff --quiet
-   422197b748 HEAD -- . ':(exclude)*.md' ':(exclude)RC-NEXT-SESSION.txt'` exit 0), so NO dispatch.
-
-Context: tools/done.md TIER TABLE; tools/landing_sampler.py; .github/workflows/ci.yml; tools/ci_impact_selector.py; BACKLOG "S153" .. "S180 filings";
-   ops/loop/control/lane_prompts/; ops/loop/run_lane.ps1 + fleet_route.py (RM-2116); ops/loop/lane_run_ledger.py; docs/LIVE_GAME_GATED_SYNC.md; inbox
-   via ops/loop/inbox_tick.py --pending; s181 scratch (not durable): <sidecar>\RC\Scratch\s181_*.
-
-Acceptance: s181 push CI read green (or a red fixed forward); P1 ORDER rows answered (v33 only on MAIN's word); P2-P11 worked or carried; RM-2129 (3
-   green nightlies) closed; lanes re-armed after the CI read (item 0); RM-2114 root-caused or kept open; RM-2120 / RM-2121 / RM-2137 carried until
-   MAIN's kit version; O3d split after lane/uiux; INBOX-AGREE renewed by 2026-12-31. OPERATOR ASKS: the ONE list above.
+Status (s182 /done): ONE operator-approved push of origin main..HEAD (37 commits at the /done start: e9f1c8cacf census reconciliation on top of the
+   public-site / ADR-020 / Comp Book merges, plus the /done docs commit); pre-push gates (identity, sibling sweep, credential scan) run by the push
+   itself. Push range, CI and bot_merge_check read-backs are in the /done executor's record, NOT yet observed here: re-read them first
+   (`git rev-parse origin/main` == local HEAD; `gh run list`; `python tools/bot_merge_check.py`).
+Gate (s182): gated whole dual suite ran this session on the merged tree: 115176 passed, 81 failed (all census / ratchet drift), census fixed to 0 in
+   e9f1c8cacf, independent 53 / 39-file re-runs green; verifier CONFIRM + LEAK-CLEAN on the full push diff. /done: ruff clean; hygiene trio 14 passed;
+   drift_guard 2 warn breaches (P6). Full suite (2c): covered by the session's graded gated run plus the census re-runs (the /done adds Tier-0 docs
+   only); NO dispatch. Session file size not measured.
+Context: docs/AMBERSTONE_PUBLIC_APP.md; ROADMAP RM-2148..RM-2155; ADR-019 / ADR-020 (docs/adr/); site/ (Cloudflare Pages source); rc-gep/;
+   tools/desktop_e2e/; tools/done.md TIER TABLE; .github/workflows/ci.yml; ops/loop/inbox_tick.py.
+Acceptance: the operator has Q/A'd the app look (RM-2154) and the website (RM-2155); push CI read green (or a red fixed forward); P1 ORDER rows answered
+   (v33 only on MAIN's word); P2-P11 worked or carried; RM-2129 closed; the Riot approval + Overwolf key chain tracked; INBOX-AGREE renewed by
+   2026-12-31.
 
 Start with: read this file first, then CLAUDE.md + MEMORY.md + WAKEUP_NOTES + git log.

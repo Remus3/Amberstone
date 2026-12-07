@@ -41,6 +41,16 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-12-03 - session 179: CLI repin 2.1.335, RM-2129 / RM-2130 fixed, lanes re-armed (LEDGER 2123)
+
+- Commits (local, ONE push at /done from 141fd0b1b2): a6735c438b repin 2.1.335; c37b227771 + b25ab297eb RM-2129 (nightly overlay contrast reds, sleep-free race control); c684b1f783 RM-2130 (join leaked state-stream handler threads).
+- Gated suites: C2 1 red (pin), C9 2 reds (guards), C12b killed by the memory reaper at 90 percent, C12c -n 2 1 red (order-dependent pollution, fixed by c684b1f783). Push decision: no third suite (LEDGER 2123, Reverses if a red in the delta files).
+- Lanes RE-ARMED by operator order, RUNNING (rotator pid 6196, ds stopped); graceful stop = S144_LANES_STOP. Never overlap lanes with a whole suite (free RAM falls to 1.4 GB).
+- What's next: read the push CI, the next nightly (RM-2129 / RM-2130 acceptance), lane progress and budget, then land-or-continue.
+- Do NOT redo: the CLI repin, RM-2129 / RM-2130 root causes, the C12c grading.
+
+---
+
 # 2026-12-02 - session 178: s177 push CI green, RM-2128 fixed, CLI repin blocked by proxy credentials (LEDGER 2122)
 
 - s177 push CI on a9ed93e505: ci, docs-guards, fleet-identity-guard, codeql all green (sibling-sweep real-name arm did not run: RC_MOON_SYNC_REPOS secret unset).

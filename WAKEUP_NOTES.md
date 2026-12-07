@@ -6,6 +6,15 @@
 
 ---
 
+# 2026-12-07 - session 182: Amberstone PUBLIC ow-electron reframe, TFT Comp Book, amberstone.lol live (LEDGER 2126)
+
+- Shipped: TFT Comp Book (engine, overlay card, dashboard panel, routes, Set 19 partial data); site/ live at amberstone.lol on Cloudflare Pages; both Riot PRODUCTION apps (LoL 918925, TFT 918930) domain-verified, Pending Review; ADR-020 Overwolf GEP injection ruling; docs/AMBERSTONE_PUBLIC_APP.md; rc-gep/; desktop E2E harness (ADR-019); census reconciliation 81 -> 0 (e9f1c8cacf). ONE operator-approved public push at /done.
+- Decisions: Overwolf Ads desktop-window-only; Riot PRODUCTION keys; GEP via ow-electron only (self-authored injector stays forbidden; B4 / RM-892 bars in-game live-board advice). Cloudflare token outside the repo (never commit).
+- What's next: operator-gated Q/A RM-2154 (ow-electron app look) and RM-2155 (website flesh-out + UI/UX audit + competitor skim). Parked external gate: Riot approval emails (~3 weeks), then Overwolf API key, rc-gep wiring, GEP -> vision cutover.
+- Do NOT redo: the Comp Book build, the domain / Pages deploy, the Riot app registrations, the census reconciliation.
+
+---
+
 # 2026-12-06 - session 181: kit v36, RM-2132 leak fix, RM-2131 relands, row sweep, gated suite green, ONE push (LEDGER 2125)
 
 - Kit v36 adopted (`dab64212a4`); `ops/fleet_kit/` excluded from the whole-tree ruff ratchets (`466e140af7`); the RM-2137 kit-defect FIX note delivered to MAIN (archive copy in docs/_archive/2026-12/).
@@ -26,13 +35,3 @@
 - RM-2130 CLOSED; RM-2129 needs 3 green nightlies (12-04 first). Lanes re-armed (rotator pid 20940); true-audit rebase conflicted so its tail was parked (RM-2131).
 - What's next: read the s180 push CI, the 2c dispatch run and the 12-04 nightly (any red in a landed file -> fix forward); watch lanes; re-land held tails; RM-2132..RM-2137.
 - Do NOT redo: the lane landing (use `git cherry main s180-held-<lane>`, not subjects), the s180 rewrite, the suite run 2 grading.
-
----
-
-# 2026-12-03 - session 179: CLI repin 2.1.335, RM-2129 / RM-2130 fixed, lanes re-armed (LEDGER 2123)
-
-- Commits (local, ONE push at /done from 141fd0b1b2): a6735c438b repin 2.1.335; c37b227771 + b25ab297eb RM-2129 (nightly overlay contrast reds, sleep-free race control); c684b1f783 RM-2130 (join leaked state-stream handler threads).
-- Gated suites: C2 1 red (pin), C9 2 reds (guards), C12b killed by the memory reaper at 90 percent, C12c -n 2 1 red (order-dependent pollution, fixed by c684b1f783). Push decision: no third suite (LEDGER 2123, Reverses if a red in the delta files).
-- Lanes RE-ARMED by operator order, RUNNING (rotator pid 6196, ds stopped); graceful stop = S144_LANES_STOP. Never overlap lanes with a whole suite (free RAM falls to 1.4 GB).
-- What's next: read the push CI, the next nightly (RM-2129 / RM-2130 acceptance), lane progress and budget, then land-or-continue.
-- Do NOT redo: the CLI repin, RM-2129 / RM-2130 root causes, the C12c grading.
