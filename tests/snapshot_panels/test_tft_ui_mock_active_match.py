@@ -190,7 +190,9 @@ _ROUND_ADVICE = (
     "roll 50g",
     "HP>78 safe",
     "Bramble on Diana",
-    "Void Staff",
+    # s182: the advice fragment, not the bare item name - the static Comp Book card
+    # (R1, allowed in-game) legitimately paints "Void Staff" as a carry item.
+    "Void Staff/Rabadon",
     "Tanks wide",
     "pivot to",
 )

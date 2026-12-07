@@ -381,7 +381,7 @@ def test_select_rejects_a_malformed_or_unknown_comp_id(fake, body):
     assert not compbook_files.selected_path(fake.root).exists()
 
 
-@pytest.mark.parametrize("body,code,error", [
+@pytest.mark.parametrize(("body", "code", "error"), [
     ([], 400, "bad_request"), ("op-x", 400, "bad_request"), (None, 400, "bad_request"),
     ({"comp_id": None, "extra": 1}, 400, "bad_request"), ({"comp_id": None, "set": "18"}, 400, "bad_request"),
     ({"comp_id": None, "set": True}, 400, "bad_request"), ({"comp_id": None, "set": 0}, 400, "bad_request"),

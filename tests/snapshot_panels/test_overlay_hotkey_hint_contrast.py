@@ -45,10 +45,11 @@ _AA = 4.5
 _GAME = (0, 64, 128, 192, 255)
 _SHEET = "*, *::before, *::after { transition: none !important; }"
 # The reminders each field shows (doctrine section 11 table; the TFT field
-# carries the launcher only - test_overlay_hotkey_hints pins the same sets).
+# carries the launcher and, since s182, the Comp Book card in the planner slot,
+# whose ACTIVE list is interactive - test_overlay_hotkey_hints pins the same sets).
 _EXPECT = {
     "sr": {"w-launcher", "w-build", "w-ovds", "w-choices"},
-    "tft": {"w-launcher"},
+    "tft": {"w-launcher", "w-tft-planner"},
 }
 
 _PICK = """{coach: {choices: [

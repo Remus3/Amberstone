@@ -149,7 +149,8 @@ def test_every_interactive_widget_shows_its_hotkey(mode, mock_server, pw_browser
         interactive = {w for w, r in field.items() if r["interactive"]}
         # Non-vacuous: the set the doctrine names really is on this page.
         league = {"w-launcher", "w-choices", "w-build", "w-ovds"}
-        assert (league if mode != "tft" else {"w-launcher"}) <= interactive, field
+        tft = {"w-launcher", "w-tft-planner"}  # s182: the Comp Book card's ACTIVE list is interactive
+        assert (league if mode != "tft" else tft) <= interactive, field
         for wid in interactive:
             assert field[wid]["hint"] == want[field[wid]["key"]], f"{wid}: {field[wid]}"
         # And the inverse: a display-only widget on the field carries no reminder
@@ -160,8 +161,9 @@ def test_every_interactive_widget_shows_its_hotkey(mode, mock_server, pw_browser
                 assert field[wid]["hint"] is None, f"{wid} is display-only: {field[wid]}"
         # Each hint is actually readable, not just present.
         sels = {"w-launcher": "#w-launcher", "w-choices": "#rn-choices",
-                "w-build": "#view-active-match .am-pane-build", "w-ovds": "#am-pane-ovds"}
-        for wid in ({"w-launcher"} if mode == "tft" else league):
+                "w-build": "#view-active-match .am-pane-build", "w-ovds": "#am-pane-ovds",
+                "w-tft-planner": "#ovt-planner"}
+        for wid in (tft if mode == "tft" else league):
             read = page.eval_on_selector(f"{sels[wid]} > .ovx-hotkey-hint", _READ_HINT)
             assert read["display"] != "none" and read["visibility"] == "visible", (wid, read)
             assert read["w"] > 0 and read["h"] > 0, (wid, read)
@@ -583,7 +585,7 @@ def test_hint_audit_capture(mock_server, pw_browser):
     )
     want = _authority()["active"]
     assert {h["id"] for h in captures["sr"]} >= {"w-launcher", "w-build", "w-ovds"}, captures["sr"]
-    assert {h["id"] for h in captures["tft"]} == {"w-launcher"}, captures["tft"]
+    assert {h["id"] for h in captures["tft"]} == {"w-launcher", "w-tft-planner"}, captures["tft"]
     for label, hints in captures.items():
         ids = [h["id"] for h in hints]
         assert len(ids) == len(set(ids)), f"{label}: two hints on one widget: {ids}"

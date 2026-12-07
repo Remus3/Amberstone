@@ -367,6 +367,7 @@ reminder fails it.
 | `w-choices`  | `Ctrl+Shift+A`, plus `Alt+1/2/3` on each chip               | a line under the chips                   |
 | `w-build`    | `Ctrl+Shift+A`                                              | top right, beside the drag handle        |
 | `w-ovds`     | `Ctrl+Shift+A`                                              | top right, beside the drag handle        |
+| `w-tft-planner` | `Ctrl+Shift+A` (TFT field, s182 Comp Book card: its ACTIVE list selects a comp) | top right, beside the drag handle |
 | ON/OFF icon  | `Ctrl+Shift+O`                                              | tooltip and the launcher menu (see below)|
 
 - `Ctrl+Shift+A` is the reminder because PASSIVE is click-through until the ACTIVE

@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from tests import _repo_walk
+from tests._module_view import bind_urlopen
 from tft import setdata_cache, tft_set
 from tft.engine import comps
 
@@ -65,9 +66,8 @@ def _isolated(monkeypatch, tmp_path):
         raise AssertionError("network used in a fixture-only test")
 
     monkeypatch.setattr(setdata_cache, "_default_fetch", _no_net)
-    import urllib.request
-
-    monkeypatch.setattr(urllib.request, "urlopen", _no_net)
+    # RM-801: scope the urlopen fake to the module under test, never process-wide.
+    bind_urlopen(monkeypatch, setdata_cache, _no_net)
     yield
     tft_set.clear_live_set()
 

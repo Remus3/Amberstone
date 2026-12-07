@@ -35,6 +35,8 @@ away from the others it is read against, so the sites are counted, not rewritten
 Test code is not pinned. The run uses NO config (``--isolated``).
 
 Re-pinned at the s180 repo landing to the merged tree: 744 findings in 438 files (counts quoted above are the original measurement; the pinned constants below are authoritative).
+Re-pinned at the s182 merge: ``agents/supervisor.py`` 4 -> 3 (86da0f3c82 retired the cmdkey SMB probe, so the async
+``start`` method dropped to complexity 10; the row went stale on main before the s182 merge), 740 findings.
 """
 from __future__ import annotations
 
@@ -114,7 +116,7 @@ _CENSUS = {
     "agents/daemon_slayer/self_shred.py": 2,
     "agents/daemon_slayer/server.py": 1,
     "agents/daemon_slayer/spike_markers.py": 1,
-    "agents/supervisor.py": 4,
+    "agents/supervisor.py": 3,
     "app/_game_lifecycle.py": 5,
     "coach_integration/_coach.py": 3,
     "coach_integration/_sr_prompt.py": 3,
@@ -504,7 +506,7 @@ _CENSUS = {
 
 # ruff's reported score -> number of findings.
 _SIZES = {
-    21: 16, 18: 24, 12: 103, 13: 98, 11: 144, 14: 68, 17: 45, 22: 14, 23: 12, 41: 1, 20: 23, 78: 1, 29: 6,
+    21: 16, 18: 24, 12: 103, 13: 98, 11: 143, 14: 68, 17: 45, 22: 14, 23: 12, 41: 1, 20: 23, 78: 1, 29: 6,
     16: 44, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 56, 24: 12, 19: 19, 25: 10, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
     44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 2, 42: 1, 35: 2, 152: 1, 27: 1,
 }
@@ -607,9 +609,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 741
+    assert sum(_CENSUS.values()) == 740
     assert len(_CENSUS) == 437
-    assert sum(_SIZES.values()) == 741
+    assert sum(_SIZES.values()) == 740
 
 
 def test_every_finding_is_a_def_with_the_exact_score():
@@ -631,12 +633,12 @@ def test_every_finding_is_a_def_with_the_exact_score():
         kinds[kind] += 1
         sizes[counted] += 1
         mains += func.name == "main"
-    assert kinds == {"function": 638, "method": 95, "async method": 6, "async function": 2}
+    assert kinds == {"function": 638, "method": 95, "async method": 5, "async function": 2}
     assert dict(sizes) == _SIZES
     assert min(sizes) == 11
     assert max(sizes) == 152
-    assert sizes[11] == 144
-    assert sum(n for s, n in sizes.items() if s <= 12) == 247
+    assert sizes[11] == 143
+    assert sum(n for s, n in sizes.items() if s <= 12) == 246
     assert sum(n for s, n in sizes.items() if s >= 30) == 32
     assert sum(n for s, n in sizes.items() if s >= 50) == 6
     assert mains == 71

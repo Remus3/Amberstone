@@ -2,7 +2,7 @@
 
 No test named D213. Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select D213`` over every
 tracked ``.py`` that is not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and
-the agent3 suite: 7302 findings in 1006 files (re-pinned at the s180 repo landing). It is a STABLE rule (no ``--preview`` needed), the inverse of
+the agent3 suite: 7302 findings in 1006 files (re-pinned at the s180 repo landing; s182 Comp Book merge: 7330 in 1009). It is a STABLE rule (no ``--preview`` needed), the inverse of
 D212 (S144-P-842) and one message for all. Ruff anchors a finding on the whole docstring literal. Every site is the
 FIRST statement of a module (907), a function (6040), an async function (23) or a class
 (332), a string spanning more than one line whose text does not begin with a newline, so the summary sits on
@@ -758,15 +758,18 @@ _CENSUS = {
     "scripts/wakeup_prune.py": 10,
     "tft/assets/__init__.py": 1,
     "tft/assets/icon_cache.py": 6,
+    "tft/compbook_files.py": 1,
     "tft/cv/__init__.py": 1,
     "tft/cv/layout.py": 1,
     "tft/cv/ocr_fields.py": 20,
     "tft/cv/profile.py": 7,
     "tft/engine/__init__.py": 1,
     "tft/engine/compare.py": 2,
+    "tft/engine/compbook.py": 4,
     "tft/engine/comps.py": 4,
     "tft/engine/milestones.py": 8,
     "tft/engine/recommend.py": 6,
+    "tft/engine/solver.py": 4,
     "tft/local_player.py": 9,
     "tft/placement_aggregator.py": 2,
     "tft/rounds/__init__.py": 1,
@@ -1062,9 +1065,9 @@ _CENSUS = {
 _FROZEN_ROWS = {
     "app/__init__.py": 1, "app/_game_lifecycle.py": 5, "app/_loop.py": 2, "core/game_snapshot.py": 1, "core/log_setup.py": 2, "lcu/lcu_client.py": 3, "ops/rc_dev_runtime.py": 2, "ops/rc_supervisor.py": 7,
 }
-_OWNERS = {'Module': 907, 'FunctionDef': 6059, 'ClassDef': 332, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7240, 'r"""': 81}
-_COLUMNS = {0: 907, 4: 5985, 8: 429}
+_OWNERS = {'Module': 910, 'FunctionDef': 6065, 'ClassDef': 332, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7249, 'r"""': 81}
+_COLUMNS = {0: 910, 4: 5991, 8: 429}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1135,9 +1138,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 7321
-    assert len(_CENSUS) == 1006
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 138
+    assert sum(_CENSUS.values()) == 7330
+    assert len(_CENSUS) == 1009
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 139
     assert max(_CENSUS.values()) == 275
     assert _CENSUS["tools/stop_claim_gate.py"] == 275
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 256
@@ -1199,7 +1202,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7321
+    assert total == 7330
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS
