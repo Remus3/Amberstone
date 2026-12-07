@@ -1,0 +1,282 @@
+{
+  "mock": true,
+  "note": "Comp Book route response mock (session 182, slice S4). Shape = GET /api/tft/engine/compbook (tests/test_tft_compbook_mock_contract_s182.py pins the key subset). Rooted in the operator's own Set 19 boards of 2026-12-05 (unit and item api ids, costs and operator placements 3,3,2,3,6,2; no player identity of any kind). Comp 1 is the operator's own six boards verbatim. The OWN-HISTORY, CLUSTER and UNTESTED rows reuse real Set 19 unit and item ids; their trait targets and sample numbers are UI fixture values, not measurements. Activated by ?ui_mock=1 on the overlay page.",
+  "engine": "Augur",
+  "schema": 1,
+  "ok": true,
+  "set_id": 19,
+  "live_set": 19,
+  "status": "ready",
+  "live": false,
+  "frozen": false,
+  "suppressed": null,
+  "set_complete": true,
+  "last_match_fit": null,
+  "book": {
+    "engine": "Augur",
+    "schema": 1,
+    "compbook_schema": 1,
+    "set_id": 19,
+    "set_content_version": "16.23.1",
+    "set_complete": true,
+    "built_at": 1765000000.0,
+    "version": "3f9a1c7e5b",
+    "selected_comp_id": "op-ahri-line",
+    "sources": {"operator": 1, "own": 1, "lobby": 2, "solver": 3},
+    "solver_status": "ok",
+    "comps": [
+      {
+        "comp_id": "op-ahri-line",
+        "origin": "operator",
+        "source_label": "PINNED",
+        "label": "Ahri line (own games)",
+        "carry": {
+          "unit_api": "DA_19_Ahri",
+          "name": "Ahri",
+          "cost": 4,
+          "items": ["DA_RabadonsDeathcap", "DA_BlueBuff", "DA_JeweledGauntlet"],
+          "item_names": ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"],
+          "items_source": "operator"
+        },
+        "boards": {
+          "early": ["DA_Lillia19", "DA_Neeko19", "DA_Gragas19", "DA_Annie19"],
+          "mid": ["DA_Lillia19", "DA_Neeko19", "DA_Gragas19", "DA_Evelynn19", "DA_Kaisa19", "DA_19_Ahri"],
+          "late": ["DA_Lillia19", "DA_Neeko19", "DA_Gragas19", "DA_Evelynn19", "DA_Kaisa19", "DA_19_Ahri", "DA_Leona19", "DA_AkaliKDA19", "DA_DrMundo19"]
+        },
+        "units": {
+          "DA_Lillia19": {"name": "Lillia", "cost": 1},
+          "DA_Neeko19": {"name": "Neeko", "cost": 1},
+          "DA_Gragas19": {"name": "Gragas", "cost": 2},
+          "DA_Annie19": {"name": "Annie", "cost": 2},
+          "DA_Evelynn19": {"name": "Evelynn", "cost": 3},
+          "DA_Kaisa19": {"name": "Kaisa", "cost": 3},
+          "DA_19_Ahri": {"name": "Ahri", "cost": 4},
+          "DA_Leona19": {"name": "Leona", "cost": 4},
+          "DA_AkaliKDA19": {"name": "Akali KDA", "cost": 5},
+          "DA_DrMundo19": {"name": "Dr Mundo", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "Arcanist", "count": 4, "breakpoint": 4},
+          {"trait": "Bodyguard", "count": 2, "breakpoint": 2}
+        ],
+        "three_star": ["DA_Lillia19"],
+        "sample": {"games": 6, "top4_games": 5, "avg_placement": 3.17, "top4_rate": 0.83, "insufficient": false},
+        "merged": ["own"],
+        "notes": "Line from my own Set 19 games, 2026-12-05"
+      },
+      {
+        "comp_id": "c-5d21e8a0b4",
+        "origin": "own",
+        "source_label": "OWN-HISTORY",
+        "label": "KDA 4 + Arcanist 2",
+        "carry": {
+          "unit_api": "DA_Kaisa19",
+          "name": "Kaisa",
+          "cost": 3,
+          "items": ["DA_Deathblade", "DA_KrakensFury", "DA_LastWhisper"],
+          "item_names": ["Deathblade", "Kraken's Fury", "Last Whisper"],
+          "items_source": "unit"
+        },
+        "boards": {
+          "early": ["DA_Yunara19", "DA_Neeko19", "DA_Lillia19"],
+          "mid": ["DA_Yunara19", "DA_Neeko19", "DA_Kaisa19", "DA_Briar19", "DA_Evelynn19"],
+          "late": ["DA_Neeko19", "DA_Kaisa19", "DA_Briar19", "DA_Evelynn19", "DA_19_Ahri", "DA_AkaliKDA19", "DA_MissFortune19"]
+        },
+        "units": {
+          "DA_Yunara19": {"name": "Yunara", "cost": 1},
+          "DA_Neeko19": {"name": "Neeko", "cost": 1},
+          "DA_Lillia19": {"name": "Lillia", "cost": 1},
+          "DA_Kaisa19": {"name": "Kaisa", "cost": 3},
+          "DA_Briar19": {"name": "Briar", "cost": 3},
+          "DA_Evelynn19": {"name": "Evelynn", "cost": 3},
+          "DA_19_Ahri": {"name": "Ahri", "cost": 4},
+          "DA_AkaliKDA19": {"name": "Akali KDA", "cost": 5},
+          "DA_MissFortune19": {"name": "Miss Fortune", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "KDA", "count": 4, "breakpoint": 4},
+          {"trait": "Arcanist", "count": 2, "breakpoint": 2}
+        ],
+        "three_star": [],
+        "sample": {"games": 2, "top4_games": 1, "avg_placement": 4.5, "top4_rate": 0.5, "insufficient": true},
+        "merged": [],
+        "notes": ""
+      },
+      {
+        "comp_id": "l-a41c09d7e2",
+        "origin": "lobby",
+        "source_label": "CLUSTER",
+        "label": "Bodyguard 4 + Arcanist 2",
+        "carry": {
+          "unit_api": "DA_Leona19",
+          "name": "Leona",
+          "cost": 4,
+          "items": ["DA_SteadfastHeart", "DA_SunfireCape", "DA_DragonsClaw"],
+          "item_names": ["Steadfast Heart", "Sunfire Cape", "Dragon's Claw"],
+          "items_source": "unit"
+        },
+        "boards": {
+          "early": ["DA_Sett19", "DA_Kayn19", "DA_Lillia19", "DA_Gragas19"],
+          "mid": ["DA_Sett19", "DA_Kayn19", "DA_Gragas19", "DA_KSante19", "DA_Leona19"],
+          "late": ["DA_Sett19", "DA_Gragas19", "DA_KSante19", "DA_Leona19", "DA_DrMundo19", "DA_Rell19", "DA_Mel19"]
+        },
+        "units": {
+          "DA_Sett19": {"name": "Sett", "cost": 1},
+          "DA_Kayn19": {"name": "Kayn", "cost": 1},
+          "DA_Lillia19": {"name": "Lillia", "cost": 1},
+          "DA_Gragas19": {"name": "Gragas", "cost": 2},
+          "DA_KSante19": {"name": "KSante", "cost": 3},
+          "DA_Leona19": {"name": "Leona", "cost": 4},
+          "DA_DrMundo19": {"name": "Dr Mundo", "cost": 5},
+          "DA_Rell19": {"name": "Rell", "cost": 5},
+          "DA_Mel19": {"name": "Mel", "cost": 4}
+        },
+        "trait_targets": [
+          {"trait": "Bodyguard", "count": 4, "breakpoint": 4},
+          {"trait": "Arcanist", "count": 2, "breakpoint": 2}
+        ],
+        "three_star": [],
+        "sample": {"games": 9, "top4_games": 6, "avg_placement": 3.9, "top4_rate": 0.67, "insufficient": false},
+        "merged": [],
+        "notes": ""
+      },
+      {
+        "comp_id": "l-0be63f1a98",
+        "origin": "lobby",
+        "source_label": "CLUSTER",
+        "label": "Yone line",
+        "carry": {
+          "unit_api": "DA_Yone19",
+          "name": "Yone",
+          "cost": 4,
+          "items": ["DA_Bloodthirster", "DA_GuinsoosRageblade", "DA_GiantSlayer"],
+          "item_names": ["Bloodthirster", "Guinsoo's Rageblade", "Giant Slayer"],
+          "items_source": "trait"
+        },
+        "boards": {
+          "early": ["DA_Kayn19", "DA_Sett19"],
+          "mid": ["DA_Kayn19", "DA_Sett19", "DA_Yone19", "DA_Alune19"],
+          "late": ["DA_Kayn19", "DA_Sett19", "DA_Yone19", "DA_Alune19", "DA_Nidalee19", "DA_MissFortune19"]
+        },
+        "units": {
+          "DA_Kayn19": {"name": "Kayn", "cost": 1},
+          "DA_Sett19": {"name": "Sett", "cost": 1},
+          "DA_Yone19": {"name": "Yone", "cost": 4},
+          "DA_Alune19": {"name": "Alune", "cost": 4},
+          "DA_Nidalee19": {"name": "Nidalee", "cost": 5},
+          "DA_MissFortune19": {"name": "Miss Fortune", "cost": 5}
+        },
+        "trait_targets": [],
+        "three_star": [],
+        "sample": {"games": 5, "top4_games": 3, "avg_placement": 4.2, "top4_rate": 0.6, "insufficient": false},
+        "merged": [],
+        "notes": ""
+      },
+      {
+        "comp_id": "s-1a2b3c4d5e",
+        "origin": "solver",
+        "source_label": "UNTESTED",
+        "label": "Arcanist 4 + Bodyguard 2",
+        "carry": {
+          "unit_api": "DA_19_Ahri",
+          "name": "Ahri",
+          "cost": 4,
+          "items": ["DA_RabadonsDeathcap", "DA_Morellonomicon", "DA_VoidStaff"],
+          "item_names": ["Rabadon's Deathcap", "Morellonomicon", "Void Staff"],
+          "items_source": "unit"
+        },
+        "boards": {
+          "early": ["DA_Lillia19", "DA_Neeko19", "DA_Annie19"],
+          "mid": ["DA_Lillia19", "DA_Neeko19", "DA_Annie19", "DA_Mel19", "DA_19_Ahri"],
+          "late": ["DA_Lillia19", "DA_Neeko19", "DA_Annie19", "DA_Mel19", "DA_19_Ahri", "DA_Leona19", "DA_Rell19", "DA_Nidalee19"]
+        },
+        "units": {
+          "DA_Lillia19": {"name": "Lillia", "cost": 1},
+          "DA_Neeko19": {"name": "Neeko", "cost": 1},
+          "DA_Annie19": {"name": "Annie", "cost": 2},
+          "DA_Mel19": {"name": "Mel", "cost": 4},
+          "DA_19_Ahri": {"name": "Ahri", "cost": 4},
+          "DA_Leona19": {"name": "Leona", "cost": 4},
+          "DA_Rell19": {"name": "Rell", "cost": 5},
+          "DA_Nidalee19": {"name": "Nidalee", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "Arcanist", "count": 4, "breakpoint": 4},
+          {"trait": "Bodyguard", "count": 2, "breakpoint": 2}
+        ],
+        "three_star": [],
+        "sample": null,
+        "merged": [],
+        "notes": ""
+      },
+      {
+        "comp_id": "s-7c5e90b2f1",
+        "origin": "solver",
+        "source_label": "UNTESTED",
+        "label": "KDA 6",
+        "carry": {
+          "unit_api": "DA_AkaliKDA19",
+          "name": "Akali KDA",
+          "cost": 5,
+          "items": ["DA_JeweledGauntlet", "DA_Bloodthirster", "DA_VoidStaff"],
+          "item_names": ["Jeweled Gauntlet", "Bloodthirster", "Void Staff"],
+          "items_source": "unit"
+        },
+        "boards": {
+          "early": ["DA_Yunara19", "DA_Kayn19"],
+          "mid": ["DA_Yunara19", "DA_Kayn19", "DA_Briar19", "DA_Evelynn19"],
+          "late": ["DA_Yunara19", "DA_Kayn19", "DA_Briar19", "DA_Evelynn19", "DA_AkaliKDA19", "DA_MissFortune19"]
+        },
+        "units": {
+          "DA_Yunara19": {"name": "Yunara", "cost": 1},
+          "DA_Kayn19": {"name": "Kayn", "cost": 1},
+          "DA_Briar19": {"name": "Briar", "cost": 3},
+          "DA_Evelynn19": {"name": "Evelynn", "cost": 3},
+          "DA_AkaliKDA19": {"name": "Akali KDA", "cost": 5},
+          "DA_MissFortune19": {"name": "Miss Fortune", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "KDA", "count": 6, "breakpoint": 6}
+        ],
+        "three_star": [],
+        "sample": null,
+        "merged": [],
+        "notes": ""
+      },
+      {
+        "comp_id": "s-92d4a6c801",
+        "origin": "solver",
+        "source_label": "UNTESTED",
+        "label": "Bodyguard 4",
+        "carry": {
+          "unit_api": "DA_DrMundo19",
+          "name": "Dr Mundo",
+          "cost": 5,
+          "items": ["DA_GargoyleStoneplate", "DA_WarmogsArmor"],
+          "item_names": ["Gargoyle Stoneplate", "Warmog's Armor"],
+          "items_source": "unit"
+        },
+        "boards": {
+          "early": ["DA_Sett19", "DA_Gragas19"],
+          "mid": ["DA_Sett19", "DA_Gragas19", "DA_KSante19", "DA_Leona19"],
+          "late": ["DA_Sett19", "DA_Gragas19", "DA_KSante19", "DA_Leona19", "DA_DrMundo19", "DA_Rell19"]
+        },
+        "units": {
+          "DA_Sett19": {"name": "Sett", "cost": 1},
+          "DA_Gragas19": {"name": "Gragas", "cost": 2},
+          "DA_KSante19": {"name": "KSante", "cost": 3},
+          "DA_Leona19": {"name": "Leona", "cost": 4},
+          "DA_DrMundo19": {"name": "Dr Mundo", "cost": 5},
+          "DA_Rell19": {"name": "Rell", "cost": 5}
+        },
+        "trait_targets": [
+          {"trait": "Bodyguard", "count": 4, "breakpoint": 4}
+        ],
+        "three_star": [],
+        "sample": null,
+        "merged": [],
+        "notes": ""
+      }
+    ]
+  }
+}

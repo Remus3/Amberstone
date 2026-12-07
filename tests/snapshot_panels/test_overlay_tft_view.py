@@ -565,7 +565,8 @@ def test_tft_overlay_hit_targets_and_tft_menu(mock_server, pw_browser):
         assert _text(page, "#ovx-launcher-menu .ovx-menu-head") == "TFT PANELS"
         labels = page.eval_on_selector_all(
             "#ovx-launcher-menu .ovx-menu-toggle", "els => els.map(e => e.textContent.slice(4))")
-        assert labels == ["TFT Vitals", "TFT Lobby HP", "TFT Board"], labels
+        # s182 S4: the Comp Book card joins the TFT menu through the planner hook.
+        assert labels == ["TFT Vitals", "TFT Lobby HP", "TFT Board", "Comp Book"], labels
         heights = page.eval_on_selector_all(
             "#ovx-launcher-menu .ovx-menu-row", "els => els.map(e => e.getBoundingClientRect().height)")
         assert heights and min(heights) >= 42, heights
