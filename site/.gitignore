@@ -1,0 +1,5 @@
+# Never commit the Cloudflare deploy token or local tooling.
+.cf-token
+*.cf-token
+node_modules/
+.wrangler/

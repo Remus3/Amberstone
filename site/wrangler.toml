@@ -1,0 +1,11 @@
+# Cloudflare Pages config for the Amberstone public site.
+# Direct-upload style: `wrangler pages deploy . --project-name amberstone`
+# run from inside this site/ directory, or `wrangler pages deploy site
+# --project-name amberstone` from the repo root.
+#
+# No secrets live in this file. The deploy token is supplied out of band
+# through the CLOUDFLARE_API_TOKEN environment variable (see README.md).
+
+name = "amberstone"
+pages_build_output_dir = "."
+compatibility_date = "2026-12-06"
