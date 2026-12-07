@@ -18,6 +18,10 @@ ROUTES (shapes: docs/API.md "TFT view endpoints")
        [?comp=<comp_id>&set=N]        withheld while a game is live (B4, RM-189)
   GET  /api/tft/engine/milestones     per-comp top-4 milestones + catalogue rows
   GET  /api/tft/engine/planner        prior-top-4 planner choices with digests
+                                      (contest is always null: RM-892, no opponent boards)
+  GET  /api/tft/engine/compbook       the static Comp Book of the set the game is on (s182);
+       [?set=N]                       frozen while a game is live, never another set's data
+  POST /api/tft/engine/compbook/select  the player's selected comp (data/tft/compbook_selected.json)
   POST /api/tft/match/<id>/export     scrubbed fixture into data/tft/exports/
 
 DATA SOURCES. The per-round store `data/tft/tft_rounds.db` (tft/rounds, TFT-01;
@@ -60,6 +64,8 @@ read behind it runs on a daemon thread. Shape (section 4.1):
 """
 from __future__ import annotations
 
+import copy
+import importlib
 import json
 import logging
 import math
@@ -67,10 +73,12 @@ import re
 import threading
 import time
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Optional
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from dashboard._matchers import equals
+from tft import compbook_files
 
 log = logging.getLogger("rc.web_dashboard")
 
@@ -82,6 +90,7 @@ FIXTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "tft_rounds"
 # Seams (tests point these at tmp_path). None = the store module's default.
 ROUNDS_DB_PATH: Optional[Path] = None
 EXPORTS_DIR: Optional[Path] = None
+COMPBOOK_ROOT: Path | None = None   # root of data/tft/ comp files; None = this checkout
 
 LIVE_STALE_AFTER_S = 120.0   # a round older than this is not "live"
 LIVE_MIN_INTERVAL_S = 1.0    # /api/tft/live rebuilds at most this often
@@ -93,6 +102,8 @@ POST_STORE_CHECK_S = 5.0     # RM-616 store-dir stat throttle on /api/state
 ICON_MAX_BYTES = 4 * 1024 * 1024
 ICON_CACHE_MAX = 2048
 ICON_CACHE_CONTROL = "private, max-age=3600"
+COMPBOOK_FROZEN_MAX_AGE_S = 4 * 3600.0   # a frozen book older than this is re-frozen (one game << 4 h)
+COMPBOOK_BODY_MAX_BYTES = 1024           # the select body is one id and one set number
 
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 _FIXTURE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -663,7 +674,9 @@ _ENGINE_LOCK = threading.Lock()
 _ENGINE_MODELS: dict = {}      # set id -> model
 _ENGINE_CHECKED: dict = {}     # set id -> last trigger time
 _ENGINE_THREADS: dict = {}     # set id -> in-flight refresh thread
-_ENGINE_WARNED: dict = {"failed": False}
+_ENGINE_WARNED: dict = {"failed": False, "compbook": False}
+_COMPBOOK_LOCK = threading.Lock()
+_COMPBOOK_FROZEN: dict = {}    # set id -> {"book": frozen snapshot, "at": time} while a game is live
 
 
 def _engine_set(qs: Optional[dict] = None) -> int:
@@ -685,9 +698,10 @@ def _gt_local_board(doc: dict, local_key: Optional[str]) -> list:
     return rows
 
 
-def _rm616_board(rec: Optional[dict]) -> list:
+def _unit_rows(units: object) -> list:
+    """Return engine board rows from RM-616 player board units (champion_api / star / items / cost)."""
     out = []
-    for u in _local_player(rec).get("board") or []:
+    for u in units or []:
         if not isinstance(u, dict) or not u.get("character_id"):
             continue
         items = [i.get("name_id") for i in u.get("items") or []
@@ -695,6 +709,10 @@ def _rm616_board(rec: Optional[dict]) -> list:
         out.append({"champion_api": u["character_id"], "star": _int(u.get("star")) or 1,
                     "items": items, "cost": _int(u.get("cost"))})
     return out
+
+
+def _rm616_board(rec: Optional[dict]) -> list:
+    return _unit_rows(_local_player(rec).get("board"))
 
 
 def _store_record(doc: dict, rec: Optional[dict]) -> dict:
@@ -753,7 +771,15 @@ def _engine_key(n: int) -> tuple:
         rm616 = _rm616().store_marker()
     except Exception:  # noqa: BLE001
         rm616 = None
-    return (n, rm616, tuple(sorted(ended, key=lambda t: str(t[0]))))
+    return (n, rm616, tuple(sorted(ended, key=lambda t: str(t[0]))), _curated_mtime(n))
+
+
+def _curated_mtime(n: int) -> int | None:
+    """Return the operator comp file's mtime (ns), so editing it rebuilds the book; None = no file."""
+    try:
+        return compbook_files.curated_path(n, COMPBOOK_ROOT).stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 def build_engine_model(n: int, key: Any = None) -> dict:
@@ -787,7 +813,9 @@ def build_engine_model(n: int, key: Any = None) -> dict:
     planner = recommend.planner_choices(catalogue, ms, setdata)
     return {"set_id": setdata.set_id, "key": key, "built_at": time.time(),
             "setdata": setdata, "catalogue": catalogue, "milestones": ms, "planner": planner,
-            "records": {r["match_id"]: r for r in records}, "pairs": _pair_tables(store, n)}
+            "records": {r["match_id"]: r for r in records}, "pairs": _pair_tables(store, n),
+            "compbook": _safe_compbook(n, setdata, catalogue, records),
+            "last_match": _last_match_board(n)}
 
 
 class _FinishedMatches:
@@ -980,15 +1008,232 @@ def build_engine_planner(qs: dict, now: Optional[float] = None) -> dict:
         return out
     live = _live_cached(now)
     out["live_status"] = live.get("status")
-    planner = model["planner"]
-    if live.get("fresh") and live.get("round") is not None:
-        from tft.engine import recommend
-        _state, lobby = _live_state(live, None)
-        if lobby:
-            planner = recommend.planner_choices(model["catalogue"], model["milestones"],
-                                                model["setdata"], lobby_boards=lobby)
-    out["planner"] = planner
+    # RM-892 (s182 R7): the planner never counts core units on other players' boards, so
+    # `contest` is null in-game and post-game alike; no lobby board is passed.
+    out["planner"] = model["planner"]
     return out
+
+
+# ------------------------------------------------------------ comp book (s182)
+#
+# A STATIC reference: what to build (units, traits, carry + items), never a fit to the
+# current board (B4, RM-892; rulings R1). The book is built on the engine thread from
+# FINISHED games and curated data only, then frozen for the length of a live game.
+
+
+def _mod(name: str) -> ModuleType:
+    """Import `name` at call time (the Comp Book's engine modules load lazily)."""
+    return importlib.import_module(name)
+
+
+def _set_rm616_records(n: int) -> list:
+    """Return (game id, post-game record) pairs of set n, newest first (bounded local reads)."""
+    out = []
+    for gid in _rm616_game_ids():
+        rec = _rm616_load(gid)
+        if rec is not None and _rm616_set(rec) == n:
+            out.append((gid, rec))
+    return out
+
+
+def _lobby_pseudo_records(pairs: list, n: int) -> list:
+    """Build one engine record per NON-local player: final board and placement, no identity (R8)."""
+    out = []
+    for gid, rec in pairs:
+        players = [p for p in rec.get("players") or [] if isinstance(p, dict)]
+        if not any(p.get("is_local") for p in players):
+            continue                     # the operator cannot be told apart: skip the game
+        kind = _queue_kind(rec.get("queue_id"))
+        for p in players:
+            place = _int(p.get("placement"))
+            board = _unit_rows(p.get("board"))
+            if p.get("is_local") or not place or not board:
+                continue
+            out.append({"match_id": f"{gid}-p{place}", "set_id": n, "queue_kind": kind,
+                        "placement": place, "placement_conf": 1.0, "placement_src": "lcu",
+                        "final_board": board, "rounds": [], "shop_refreshes": [], "units": []})
+    return out
+
+
+def _last_match_board(n: int) -> dict | None:
+    """Return the newest finished game of set n and the operator's final board (unit apis)."""
+    for gid, rec in _set_rm616_records(n)[:1]:
+        board = [u["champion_api"] for u in _rm616_board(rec)]
+        return {"match_id": str(gid), "board": board} if board else None
+    return None
+
+
+def _set_status(n: int, setdata: object) -> tuple:
+    """Return (content version, complete) of set n's data; derived from the units without the cache helper."""
+    status = getattr(_mod("tft.tft_set"), "setdata_status", None)
+    if status is not None:
+        info = status(n) or {}
+        return info.get("content_version"), bool(info.get("complete"))
+    return None, any(u.traits for u in setdata.units.values())
+
+
+def _compbook_doc(n: int, setdata: object, catalogue: dict, records: list) -> dict:
+    """Build the Comp Book of set n (tft.engine.compbook): curated + own + lobby + solver."""
+    cb = _mod("tft.engine.compbook")
+    pairs = _set_rm616_records(n)
+    lobby = _lobby_pseudo_records(pairs, n)
+    lobby_catalogue = _mod("tft.engine.comps").build_catalogue(lobby, setdata) if lobby else None
+    curated: list = []
+    raw = compbook_files.load_curated(n, COMPBOOK_ROOT)
+    if raw is not None:
+        curated, problems = cb.validate_curated(raw, setdata)
+        for problem in problems:
+            log.warning("api/tft/engine/compbook: comp file: %s", problem)
+    votes = cb.item_votes([r.get("final_board") or [] for r in records + lobby], setdata)
+    version, complete = _set_status(n, setdata)
+    return cb.build_compbook(setdata, set_id=n, content_version=version, set_complete=complete,
+                             catalogue=catalogue, lobby_catalogue=lobby_catalogue,
+                             curated=curated, votes=votes, built_at=time.time())
+
+
+def _safe_compbook(n: int, setdata: object, catalogue: dict, records: list) -> dict | None:
+    """Build the book, or None when it cannot be built: the rest of the model still serves."""
+    try:
+        return _compbook_doc(n, setdata, catalogue, records)
+    except Exception as exc:  # a background build must never raise
+        if not _ENGINE_WARNED["compbook"]:
+            _ENGINE_WARNED["compbook"] = True
+            log.warning("api/tft/engine/compbook: book build failed: %s", exc, exc_info=True)
+        return None
+
+
+def _compbook_set(qs: dict) -> tuple:
+    """Return (set id to serve or None, set the game is known to be on or None); never another set (R6)."""
+    ts = _mod("tft.tft_set")
+    asked = ts.parse_set_id(_q(qs, "set"))
+    if asked is not None:
+        return (asked if asked in ts.ingested_sets() else None), asked
+    known = ts.noted_live_set()
+    if known is None:
+        known = ts.env_pin()
+    return ts.resolve_set_strict(None), known
+
+
+def _compbook_live(now: float) -> bool:
+    """Return True while a TFT game is running (a fresh captured round or the health flags)."""
+    return bool(_live_cached(now).get("fresh")) or _live_game_now()
+
+
+def _compbook_served(n: int, model: dict | None, now: float, *, live: bool) -> tuple:
+    """Return (book, frozen): live serves the copy taken at the first live request, else the model's book."""
+    book = model.get("compbook") if model else None
+    with _COMPBOOK_LOCK:
+        if not live:
+            _COMPBOOK_FROZEN.clear()
+            return book, False
+        snap = _COMPBOOK_FROZEN.get(n)
+        if snap is not None and now - snap["at"] < COMPBOOK_FROZEN_MAX_AGE_S:
+            return snap["book"], True
+        _COMPBOOK_FROZEN.pop(n, None)
+        if book is None:
+            return None, False
+        _COMPBOOK_FROZEN[n] = {"book": copy.deepcopy(book), "at": now}
+        return _COMPBOOK_FROZEN[n]["book"], True
+
+
+def _book_ids(book: dict) -> set:
+    """Return the comp ids of a book."""
+    return {c.get("comp_id") for c in book.get("comps") or [] if isinstance(c, dict)}
+
+
+def _with_selection(book: dict, n: int) -> dict:
+    """Return the book with the player's selection applied (a stale id reads as none) and its version."""
+    chosen = compbook_files.load_selected(n, COMPBOOK_ROOT)
+    chosen = chosen if chosen in _book_ids(book) else None
+    return dict(book, selected_comp_id=chosen,
+                version=_mod("tft.engine.compbook").book_version(book, chosen))
+
+
+def _last_match_fit(model: dict | None, book: dict) -> dict | None:
+    """Return the comp nearest the newest finished game's final board: post-game only, never live."""
+    last = model.get("last_match") if model else None
+    if not last or not last.get("board"):
+        return None
+    fit = _mod("tft.engine.compbook").fit
+    scored = [(float(fit(last["board"], c)), c.get("comp_id")) for c in book.get("comps") or []
+              if isinstance(c, dict)]
+    best = max(scored, key=lambda t: t[0], default=None)
+    if best is None or best[0] <= 0.0:
+        return None
+    return {"match_id": last["match_id"], "comp_id": best[1], "score": round(best[0], 2)}
+
+
+def build_engine_compbook(qs: dict, now: float | None = None) -> dict:
+    """Build the GET /api/tft/engine/compbook payload: always a 200 with a friendly status."""
+    now = time.time() if now is None else now
+    n, known = _compbook_set(qs)
+    live = _compbook_live(now)
+    out = dict(_engine_meta(), ok=True, set_id=n, live_set=known, status="empty", live=live,
+               frozen=False, suppressed="live_game" if live else None, set_complete=False,
+               last_match_fit=None, book=None)
+    if n is None:
+        out["status"] = "set_not_ingested" if known is not None else "empty"
+        return out
+    model = engine_model(n, now)
+    book, out["frozen"] = _compbook_served(n, model, now, live=live)
+    if model is None:
+        out["status"] = "warming"
+    elif book and book.get("comps"):
+        out["status"] = "ready"
+    if book is not None:
+        out["book"] = _with_selection(book, n)
+        out["set_complete"] = bool(book.get("set_complete"))
+        if not live:
+            out["last_match_fit"] = _last_match_fit(model, book)
+    return out
+
+
+def _select_comp_id(body: dict) -> tuple:
+    """Return (ok, comp id or None) from a select body: a null id clears, anything else must be an id."""
+    if "comp_id" not in body:
+        return False, None
+    cid = body["comp_id"]
+    if cid is None:
+        return True, None
+    ok = isinstance(cid, str) and len(cid) <= 64 and bool(_ID_RE.fullmatch(cid))
+    return ok, cid if ok else None
+
+
+def _select_error(body: object) -> tuple | None:
+    """Return (status, payload) for a malformed select body, or None when it is well formed."""
+    if len(json.dumps(body, default=str)) > COMPBOOK_BODY_MAX_BYTES:
+        return 413, {"ok": False, "error": "body_too_large"}
+    if not isinstance(body, dict) or not set(body) <= {"comp_id", "set"}:
+        return 400, {"ok": False, "error": "bad_request"}
+    asked = body.get("set")
+    if asked is not None and (isinstance(asked, bool) or not isinstance(asked, int) or not 0 < asked < 1000):
+        return 400, {"ok": False, "error": "bad_request"}
+    if not _select_comp_id(body)[0]:
+        return 400, {"ok": False, "error": "bad_comp_id"}
+    return None
+
+
+def select_compbook(body: object, now: float | None = None) -> tuple[int, dict]:
+    """Return (http status, payload) for POST /api/tft/engine/compbook/select."""
+    now = time.time() if now is None else now
+    error = _select_error(body)
+    if error is not None:
+        return error
+    comp_id = body["comp_id"]
+    asked = body.get("set")
+    n, _known = _compbook_set({"set": [str(asked)]} if asked is not None else {})
+    book = None
+    if n is not None:
+        book = _compbook_served(n, engine_model(n, now), now, live=_compbook_live(now))[0]
+    if book is None:
+        return 409, {"ok": False, "error": "no_book"}
+    if comp_id is not None and comp_id not in _book_ids(book):
+        return 400, {"ok": False, "error": "bad_comp_id"}
+    if not compbook_files.save_selected(n, comp_id, COMPBOOK_ROOT, now=now):
+        return 500, {"ok": False, "error": "save_failed"}
+    served = _with_selection(book, n)
+    return 200, {"ok": True, "set_id": n, "selected_comp_id": served["selected_comp_id"],
+                 "version": served["version"]}
 
 
 _PAIR_KEYS = ("self", "partner", "count", "place", "delta", "delta2", "insufficient", "rank")
@@ -1198,7 +1443,9 @@ def _reset_for_tests() -> None:
         _ENGINE_MODELS.clear()
         _ENGINE_CHECKED.clear()
         _ENGINE_THREADS.clear()
-        _ENGINE_WARNED["failed"] = False
+        _ENGINE_WARNED.update(failed=False, compbook=False)
+    with _COMPBOOK_LOCK:
+        _COMPBOOK_FROZEN.clear()
 
 
 # ------------------------------------------------------------ handlers
@@ -1282,6 +1529,11 @@ def _serve_pairs(h) -> None:
     _send_json(h, code, payload)
 
 
+def _serve_compbook_select(h: object, body: object) -> None:
+    code, payload = select_compbook(body)
+    _send_json(h, code, payload)
+
+
 def _is_export_path(p: str) -> bool:
     return bool(_EXPORT_PATH_RE.match(urlsplit(p).path))
 
@@ -1306,7 +1558,11 @@ GET_ROUTES = [
     (equals("/api/tft/engine/planner"),
      _guard("api/tft/engine/planner", _serve_engine(build_engine_planner))),
     (equals("/api/tft/engine/pairs"), _guard("api/tft/engine/pairs", _serve_pairs)),
+    (equals("/api/tft/engine/compbook"),
+     _guard("api/tft/engine/compbook", _serve_engine(build_engine_compbook))),
 ]
 POST_ROUTES = [
+    (equals("/api/tft/engine/compbook/select"),
+     _guard("api/tft/engine/compbook/select", _serve_compbook_select)),
     (_is_export_path, _guard("api/tft/match/export", _serve_export)),
 ]

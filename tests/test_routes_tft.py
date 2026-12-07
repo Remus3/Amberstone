@@ -499,7 +499,8 @@ def test_engine_routes_warm_then_serve_milestones_planner_and_recommend(env):
     assert planner["status"] == "ready" and planner["live_status"] == "live"
     choice = planner["planner"]["choices"][0]
     assert choice["comp_id"] == comp_id and choice["digest"]
-    assert choice["contest"] is not None                     # live lobby boards counted
+    # RM-892 (s182 R7): the planner route never counts other players' boards, in-game or not.
+    assert choice["contest"] is None
     # B4 (RM-189): a fresh captured round means a game is running, so the
     # live-state recommendation (shop / slam / level advice) is withheld.
     rec = _get(f"/api/tft/engine/recommend?set=18&comp={comp_id}").json()
