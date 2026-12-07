@@ -169,7 +169,7 @@ class RealBackend:
         """Force-kill one of the run's own pids (taskkill /F, never Stop-Process)."""
         subprocess.run(["taskkill", "/F", "/PID", str(int(pid))],
                        capture_output=True, creationflags=CREATE_NO_WINDOW,
-                       check=False)
+                       check=False, timeout=15)
 
     # -- windows -------------------------------------------------------------
     @staticmethod
@@ -238,8 +238,12 @@ class RealBackend:
         btn.wait("exists enabled", timeout=10)
         btn.wrapper_object().invoke()
 
-    def type_keys(self, win: Window, keys: str) -> None:
-        """Type already-escaped keys into the foreground via SendInput."""
+    def type_keys(self, _win: Window, keys: str) -> None:
+        """Type already-escaped keys into the foreground via SendInput.
+
+        `_win` is unused: SendInput targets the foreground window, which the
+        Harness has already confirmed is the owned window before calling.
+        """
         keyboard.send_keys(keys, with_spaces=True, with_newlines=False, pause=0.02)
 
     def read_text(self, win: Window, spec: Mapping[str, object]) -> str:

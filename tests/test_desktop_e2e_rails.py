@@ -119,18 +119,17 @@ def stop_file(tmp_path):
 @pytest.fixture
 def h(tmp_path, stop_file):
     be = FakeBackend()
-    harness = hz.Harness(backend=be, evidence_root=tmp_path / "walk",
-                         run_id="t-run", stop_paths=[stop_file], env={})
-    return harness
+    return hz.Harness(backend=be, evidence_root=tmp_path / "walk",
+                      run_id="t-run", stop_paths=[stop_file], env={})
 
 
 # -- (a) deny-list -------------------------------------------------------------
 
-DENIED_EXES = (
+DENIED_EXES = [
     "LeagueClient.exe", "LeagueClientUx.exe", "LeagueClientUxRender.exe",
     "League of Legends.exe", "TFTClient.exe", "RiotClientServices.exe",
     "RiotClientUx.exe", "Riot Client.exe", "vgc.exe", "vgtray.exe",
-)
+]
 
 
 def test_deny_list_is_present_and_non_empty():
@@ -148,8 +147,8 @@ def test_deny_list_matches_every_riot_and_vanguard_exe(name):
     assert rails.is_denied_process("C:\\Games\\Riot\\" + name)
 
 
-@pytest.mark.parametrize("name", ("notepad.exe", "explorer.exe", "rc-shell.exe",
-                                  "python.exe", "obs64.exe", ""))
+@pytest.mark.parametrize("name", ["notepad.exe", "explorer.exe", "rc-shell.exe",
+                                  "python.exe", "obs64.exe", ""])
 def test_deny_list_allows_ordinary_processes(name):
     assert not rails.is_denied_process(name)
 
@@ -372,7 +371,7 @@ def test_every_action_is_logged_and_report_hashes_evidence(h):
 
 def test_evidence_names_cannot_escape_the_run_dir(h):
     for bad in ("../x.png", "..\\x.png", "C:\\x.png", "/x.png", "sub/x.png"):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="bare file name"):
             h.screenshot_desktop(bad)
 
 

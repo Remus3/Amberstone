@@ -45,7 +45,7 @@ GAME_PROCESS_PATTERNS: tuple[str, ...] = ("League of Legends*",)
 
 STOP_NAME = "desktop_e2e.STOP"
 
-_SECRET_ENV_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH", re.I)
+_SECRET_ENV_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH", re.IGNORECASE)
 _MIN_ENV_SECRET = 8
 _KEY_SPECIALS = "{}+^%~()"
 REDACTED = "<redacted>"
