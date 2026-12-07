@@ -10,10 +10,8 @@ Per S10 responsibilities:
     lifecycle hooks are scaffolded here and will be filled by the
     user-context build session).
   * Heartbeat to ``agents/state/lockfile`` every 5 seconds.
-  * Verify SMB ``cmdkey`` presence at startup; if absent, log WARNING and
-    disable cross-machine dispatch until re-verified. (Legacy 2-PC SMB
-    push to Game-PC; retired post-1PC per ADR-011 - this probe is now a
-    no-op safeguard since there is no remote machine to push to.)
+  * Cross-machine dispatch is retired (ADR-011, d026): no startup cmdkey
+    probe; agent2 push ops are refused unconditionally.
   * Graceful shutdown on SIGTERM / SIGBREAK.
 
 The process also acquires a PID lock against ``agents/state/lockfile`` -
@@ -276,7 +274,8 @@ class Supervisor:
         self._file_ingest: FileIngest | None = None
         self._warm_agent7: WarmAgent7Session | None = None
         self._warm_agent7_alive: bool = False
-        self.cross_machine_enabled: bool = True
+        # Cross-machine dispatch is retired (ADR-011, d026); no remote machine exists.
+        self.cross_machine_enabled: bool = False
         # Rolling ring buffer of /api/input latencies (ms). Cap at 20.
         self._input_latencies: list[float] = []
         self._input_latency_lock = threading.Lock()
@@ -318,15 +317,6 @@ class Supervisor:
                     f"port {port} ({label}) is already in use - another supervisor? "
                     f"run: `netstat -ano | findstr :{port}` to identify the holder"
                 )
-
-        if not smb_credential_present():
-            # Legacy 2-PC SMB push to Game-PC (retired post-1PC, ADR-011).
-            # No remote machine remains, so this is an expected no-op path.
-            log.warning(
-                "SMB credential for %s not found via cmdkey - disabling cross-machine dispatch (legacy 2-PC path, retired post-1PC)",
-                SMB_TARGET,
-            )
-            self.cross_machine_enabled = False
 
         self._agent0 = Evaluator(game_state_probe=self._game_state_probe)
         self._scheduler = Scheduler(agent0_evaluate=self._agent0.evaluate)
@@ -592,8 +582,8 @@ class Supervisor:
                 if task.op in DETERMINISTIC_OPS or agent in ("0", "1", "3"):
                     result = await asyncio.to_thread(self._run_deterministic, task)
                 elif agent in ("2", "4", "5", "6"):
-                    if agent == "2" and not self.cross_machine_enabled and "push" in task.op:
-                        raise RuntimeError("cross-machine disabled (no cmdkey)")
+                    if agent == "2" and "push" in task.op:
+                        raise RuntimeError("cross-machine push retired (ADR-011, d026)")
                     result = await asyncio.to_thread(
                         spawn_ephemeral_llm, agent, task.id, task.op, task.payload,
                     )
