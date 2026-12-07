@@ -1084,11 +1084,15 @@ def _compbook_doc(n: int, setdata: object, catalogue: dict, records: list) -> di
         curated, problems = cb.validate_curated(raw, setdata)
         for problem in problems:
             log.warning("api/tft/engine/compbook: comp file: %s", problem)
-    votes = cb.item_votes([r.get("final_board") or [] for r in records + lobby], setdata)
+    boards = [r.get("final_board") or [] for r in records + lobby]
+    votes = cb.item_votes(boards, setdata)
     version, complete = _set_status(n, setdata)
+    extra: dict = {}
+    if hasattr(cb, "component_votes"):  # s182 C4c: evidence for a computed item pick
+        extra["component_votes"] = cb.component_votes(boards, setdata)
     return cb.build_compbook(setdata, set_id=n, content_version=version, set_complete=complete,
                              catalogue=catalogue, lobby_catalogue=lobby_catalogue,
-                             curated=curated, votes=votes, built_at=time.time())
+                             curated=curated, votes=votes, built_at=time.time(), **extra)
 
 
 def _safe_compbook(n: int, setdata: object, catalogue: dict, records: list) -> dict | None:

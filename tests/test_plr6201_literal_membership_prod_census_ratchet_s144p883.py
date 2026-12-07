@@ -224,6 +224,7 @@ _CENSUS = {
     "scripts/team_planner_sync.py": 2,
     "scripts/validate_build_data.py": 1,
     "tft/assets/icon_cache.py": 1,
+    "tft/engine/compbook.py": 1,
     "tft/engine/comps.py": 1,
     "tft/rounds/ground_truth.py": 1,
     "tft/rounds/store.py": 3,
@@ -312,8 +313,8 @@ _CENSUS = {
     "vision_server/_http.py": 3,
 }
 
-_OPERATORS = {"In": 374, "NotIn": 139}
-_TUPLE_SIZES = {2: 373, 3: 79, 4: 41, 5: 16, 6: 2, 7: 1, 22: 1}
+_OPERATORS = {"In": 375, "NotIn": 139}
+_TUPLE_SIZES = {2: 374, 3: 79, 4: 41, 5: 16, 6: 2, 7: 1, 22: 1}
 _MULTILINE_SITES = 14
 
 # The reserved (frozen or packaged-app) rows, pinned by name so a frozen file gaining a tuple test is visible.
@@ -384,10 +385,10 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 513
-    assert len(_CENSUS) == 252
-    assert sum(_OPERATORS.values()) == 513
-    assert sum(_TUPLE_SIZES.values()) == 513
+    assert sum(_CENSUS.values()) == 514
+    assert len(_CENSUS) == 253
+    assert sum(_OPERATORS.values()) == 514
+    assert sum(_TUPLE_SIZES.values()) == 514
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 30

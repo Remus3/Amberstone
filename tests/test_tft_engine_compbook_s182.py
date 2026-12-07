@@ -29,10 +29,13 @@ HEX10 = re.compile(r"^[0-9a-f]{10}$")
 ROUTE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")  # dashboard/routes_tft.py _ID_RE
 
 BOOK_KEYS = {"engine", "schema", "compbook_schema", "set_id", "set_content_version", "set_complete",
-             "built_at", "version", "selected_comp_id", "sources", "solver_status", "comps"}
+             "built_at", "version", "selected_comp_id", "sources", "solver_status", "comps",
+             "data_basis"}  # s182 C4c: data_basis (additive)
 COMP_KEYS = {"comp_id", "origin", "source_label", "label", "carry", "boards", "units", "trait_targets",
-             "three_star", "sample", "merged", "notes"}
-CARRY_KEYS = {"unit_api", "name", "cost", "items", "item_names", "items_source"}
+             "three_star", "sample", "merged", "notes",
+             "inferred", "data_basis"}  # s182 C4c (additive)
+CARRY_KEYS = {"unit_api", "name", "cost", "items", "item_names", "items_source",
+              "item_sources", "items_basis"}  # s182 C4c (additive)
 
 
 def _sd() -> comps.SetData:

@@ -190,12 +190,37 @@ _ROUND_ADVICE = (
     "roll 50g",
     "HP>78 safe",
     "Bramble on Diana",
-    # s182: the advice fragment, not the bare item name - the static Comp Book card
-    # (R1, allowed in-game) legitimately paints "Void Staff" as a carry item.
-    "Void Staff/Rabadon",
+    # The bare item name, as the advice carried it ("AP carry item (Void
+    # Staff/Rabadon)"). The static Comp Book card (s182 R1, allowed in-game)
+    # legitimately paints "Void Staff" as a carry item, so the scan below
+    # EXCLUDES that one card's container instead of weakening the needle
+    # (s182 C4c, verifier finding 5a).
+    "Void Staff",
     "Tanks wide",
     "pivot to",
 )
+
+# The Comp Book card's container on the Active Match page (web/js/panels/
+# tft_comps.js builds it as section.tft-compbook). Only it is excluded.
+_COMPBOOK_CARD = "section.tft-compbook"
+
+# innerText of `root` with every `skip` node taken out of layout for the read,
+# restored before returning, so the scan sees everything painted EXCEPT the card.
+_TEXT_OUTSIDE_JS = (
+    "([rootSel, skipSel]) => { const root = document.querySelector(rootSel);"
+    " if (!root) return null;"
+    " const skip = Array.from(root.querySelectorAll(skipSel));"
+    " const prev = skip.map(e => e.style.display);"
+    " skip.forEach(e => { e.style.display = 'none'; });"
+    " try { return root.innerText; }"
+    " finally { skip.forEach((e, i) => { e.style.display = prev[i]; }); } }"
+)
+
+
+def _text_outside_card(page, root_sel: str = "#view-active-match") -> str:
+    got = page.evaluate(_TEXT_OUTSIDE_JS, [root_sel, _COMPBOOK_CARD])
+    assert got is not None, f"{root_sel} not on the page"
+    return got
 
 _UNITS_JS = (
     "() => Array.from(document.querySelectorAll("
@@ -252,12 +277,77 @@ def test_tft_ui_mock_round_feed_paints_board_and_lobby(mock_server, pw_browser):
         assert you == [["78", True, "5th, You, 78 HP"]], lobby
         view = _text(page, "view-active-match")
         assert all(ord(c) < 128 for c in view)
+        outside = _text_outside_card(page)
+        assert "7 UNITS" in outside, "the scoped scan lost the page"
         for needle in _LOL_ONLY + _ROUND_ADVICE:
-            assert needle not in view, f"{needle!r} painted in the TFT round mock"
+            assert needle not in outside, f"{needle!r} painted in the TFT round mock"
         assert page.evaluate(
             "document.documentElement.scrollWidth"
             " <= document.documentElement.clientWidth"
         ), "horizontal overflow in the TFT round mock"
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors [tft_round]: {errors[:3]}"
+
+
+def _open_round(pw_browser, mock_server):
+    ctx, page, errors = _open(pw_browser, mock_server, "tft_round")
+    page.wait_for_function(
+        "document.querySelectorAll('#am-map-body .am-tft-lob-row').length > 0",
+        timeout=10_000,
+    )
+    return ctx, page, errors
+
+
+_PLANT_JS = (
+    "([where, text]) => { const host = where === 'card'"
+    " ? document.querySelector('#view-active-match section.tft-compbook')"
+    " : document.querySelector('#view-active-match .am-pane-build');"
+    " if (!host) return false;"
+    " const d = document.createElement('div'); d.className = 'c4c-plant';"
+    " d.textContent = text; host.appendChild(d); return true; }"
+)
+
+
+def test_round_advice_scan_catches_advice_planted_outside_the_card(mock_server, pw_browser):
+    """POSITIVE control: advice painted anywhere but the Comp Book card fails
+    the scoped scan - the bare needle and the reworded forms both."""
+    ctx, page, errors = _open_round(pw_browser, mock_server)
+    try:
+        for text in ("AP carry item (Void Staff/Rabadon)", "Void Staff, Rabadon",
+                     "Void Staff"):
+            page.evaluate("() => document.querySelectorAll('.c4c-plant').forEach(e => e.remove())")
+            assert page.evaluate(_PLANT_JS, ["board", text]) is True
+            outside = _text_outside_card(page)
+            assert any(n in outside for n in _ROUND_ADVICE), (
+                f"planted advice {text!r} escaped the scan"
+            )
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors [tft_round]: {errors[:3]}"
+
+
+def test_round_advice_scan_ignores_the_item_name_inside_the_card(mock_server, pw_browser):
+    """NEGATIVE control: the same item name inside the Comp Book card is the
+    card's own carry item (R1) and passes, while a whole-view read sees it."""
+    ctx, page, errors = _open_round(pw_browser, mock_server)
+    try:
+        page.wait_for_function(
+            "!!document.querySelector('#view-active-match section.tft-compbook')",
+            timeout=10_000,
+        )
+        assert page.evaluate(_PLANT_JS, ["card", "Void Staff"]) is True
+        assert "Void Staff" in _text(page, "view-active-match"), "plant not painted"
+        outside = _text_outside_card(page)
+        assert "Void Staff" not in outside
+        assert "7 UNITS" in outside, "the scoped scan lost the page"
+        # the read restores the card (taken out of layout only for the scan)
+        assert page.evaluate(
+            "getComputedStyle(document.querySelector("
+            "'#view-active-match section.tft-compbook')).display"
+        ) != "none"
     finally:
         page.close()
         ctx.close()

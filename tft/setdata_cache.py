@@ -50,6 +50,7 @@ import json
 import logging
 import operator
 import re
+import sqlite3
 import sys
 import urllib.request
 from dataclasses import dataclass
@@ -91,7 +92,21 @@ SOURCE_TEXT = {
            "passive local GET",
     "ddragon": "Riot Data Dragon tft-champion / tft-trait / tft-item / "
                "tft-augments (ids, names and costs only)",
+    "riot-patch-notes": "Riot TFT set overview and patch notes (facts only: "
+                        "trait membership and breakpoints)",
 }
+
+# s182 C4c gap fills of a PARTIAL extract (see overlay_patchnotes,
+# borrow_recipes and tft/setdata_infer.py). Each fills only EMPTY fields and
+# labels every field it fills with a `<field>_source` key; `_overlays` lists
+# the fills applied, in order.
+PATCHNOTES_NAME = "tft_set{n}_patchnotes.json"
+PATCHNOTES_ORIGIN = "riot-patch-notes"
+VALIDATION_NAME = "tft_set{n}_validation.json"
+PATCHNOTES_SUFFIX = "+" + PATCHNOTES_ORIGIN
+BORROWED_RECIPE = "borrowed-set{m}-recipe"
+_NAME_SWAPS = (("radiant ", "prismatic "), ("prismatic ", "radiant "))
+_CARRY_HEADERS = ("_overlays", "_patch_notes", "_trait_coverage", "_inferred")
 
 # Assumed LCU rarity -> shop cost (UNMEASURED live; see the notes above).
 RARITY_COST = {0: 1, 1: 2, 2: 3, 3: 4, 4: 5}
@@ -178,6 +193,12 @@ def _has_trait_data(units: list, traits: list) -> bool:
     return any(u["traits"] for u in units) and any(t["breakpoints"] for t in traits)
 
 
+def _source_text(origin: str) -> str:
+    if origin in SOURCE_TEXT:
+        return SOURCE_TEXT[origin]
+    return " + ".join(SOURCE_TEXT.get(p, p) for p in origin.split("+"))
+
+
 def _finish(b: _Build) -> dict:
     # Assemble the extract: header, the four lists and the roster mirrors.
     units = sorted(b.units, key=_UNIT_KEY)
@@ -193,7 +214,7 @@ def _finish(b: _Build) -> dict:
     fetched = b.fetched if isinstance(b.fetched, str) and b.fetched else _today()
     return {
         "_set": b.n,
-        "_source": SOURCE_TEXT[b.origin],
+        "_source": _source_text(b.origin),
         "_origin": b.origin,
         "_complete": bool(b.complete),
         "_content_version": version,
@@ -352,7 +373,8 @@ def _lcu_unit(row: dict, rec: dict, trait_name: dict) -> dict | None:
         if label and label not in names:
             names.append(label)
     name = _first_str(row, "display_name") or _first_str(rec, "display_name") or api
-    return {"apiName": api, "name": name, "cost": cost, "traits": names}
+    # a team-planner row IS the shop roster (s182 C4c)
+    return {"apiName": api, "name": name, "cost": cost, "traits": names, "shop": True}
 
 
 def _lcu_units(planner_rows: list, records: dict, trait_name: dict) -> list:
@@ -450,39 +472,349 @@ def _dd_named(doc: object, key: str, token: str | None) -> list:
     return out
 
 
-def _dd_units(doc: object, token: str) -> list:
+def _dd_unlockable(doc: object) -> frozenset:
+    # tft-unlockable.json (new in the December 2026 Data Dragon package,
+    # 16.23.1): {"data": {"<unit id>": {conditions...}}}. Ids only are kept;
+    # the condition text is Riot prose (RM-925) and never copied.
+    data = doc.get("data") if isinstance(doc, dict) else None
+    if isinstance(data, dict):
+        return frozenset(k for k in data if isinstance(k, str) and k.strip())
+    return frozenset(_str(r.get("id")) for r in _rows(data) if _str(r.get("id")))
+
+
+def _dd_unit(r: dict, unlockable: frozenset) -> dict | None:
+    # DDragon gives a gold `cost` and a pool `tier`. A shop unit has a cost of
+    # 1-5 equal to its tier. Set 19's Baron Nashor / Rakan / Smeech / Sona are
+    # cost 7, tier 5 and listed in tft-unlockable.json (quest-unlocked; real
+    # Set 19 shop 5-costs = 19, not 23): they keep their TRUE cost, carry the
+    # pool tier as `pool_tier` and `shop: false`, so the solver never places
+    # them (s182 C4c; the old fallback stored them as ordinary 5-costs).
+    # `unlockable: true` marks every tft-unlockable unit; an unlockable unit
+    # with a regular shop cost (K/DA Akali, Evelynn - bought and starred on
+    # the operator's own Set 19 boards) stays a shop unit.
+    raw_cost = _int(r.get("cost"))
+    tier = _shop_cost(r.get("tier"))
+    api = _str(r.get("id"))
+    shop_cost = _shop_cost(raw_cost)
+    shop = shop_cost is not None and (tier is None or tier == shop_cost)
+    cost = raw_cost if raw_cost is not None and raw_cost > 0 else tier
+    if cost is None:
+        return None
+    row = {"apiName": api, "name": _str(r.get("name")), "cost": cost, "traits": [],
+           "shop": shop}
+    if tier is not None and tier != cost:
+        row["pool_tier"] = tier
+    if api in unlockable:
+        row["unlockable"] = True
+    return row
+
+
+def _dd_units(doc: object, token: str, unlockable: frozenset = frozenset()) -> list:
     units: dict = {}
     for r in _dd_rows(doc):
         api, name = _str(r.get("id")), _str(r.get("name"))
-        cost = _shop_cost(r.get("cost"))
-        if cost is None:
-            cost = _shop_cost(r.get("tier"))
-        if api and name and cost is not None and re.search(token, api):
-            units.setdefault(api, {"apiName": api, "name": name, "cost": cost,
-                                   "traits": []})
+        if not (api and name and re.search(token, api)):
+            continue
+        row = _dd_unit(r, unlockable)
+        if row is not None:
+            units.setdefault(api, row)
     return list(units.values())
 
 
 def from_ddragon(
     champions: object, traits: object, items: object, augments: object, n: int,
+    unlockable: object = None,
 ) -> dict:
-    """Return the PARTIAL extract of the four Data Dragon TFT documents."""
+    """Return the PARTIAL extract of the Data Dragon TFT documents."""
     # `_complete` is false: units carry no traits, traits no breakpoints.
     # DDragon carries one set at a time and no set field, so champions and
     # traits are kept by the set number inside their id (DA_19_Ahri,
     # DA_Lillia19); items and augments are the whole catalogue. Descriptions
     # are never copied. The version comes from the champion document.
+    # unlockable: tft-unlockable.json when the release has one (optional).
     token = rf"(?<!\d){int(n)}(?!\d)"
     version = champions.get("version") if isinstance(champions, dict) else None
     out_traits = [
         {"apiName": t["apiName"], "name": t["name"], "breakpoints": t["breakpoints"]}
         for t in _dd_named(traits, "breakpoints", token)
     ]
+    units = _dd_units(champions, token, _dd_unlockable(unlockable))
     return _finish(_Build(
-        n=n, origin="ddragon", complete=False, units=_dd_units(champions, token),
+        n=n, origin="ddragon", complete=False, units=units,
         traits=out_traits, items=_dd_named(items, "composition", None),
         augments=_dd_named(augments, "associatedTraits", None), version=version,
     ))
+
+
+# -- gap fills of a partial extract (s182 C4c) --------------------------------------
+
+def _rebuild(extract: dict, *, origin: str | None = None, extra: dict | None = None) -> dict:
+    # Re-run _finish over an extract's lists (the roster mirrors rebuild) and
+    # carry its gap-fill headers. `_complete` is copied, never recomputed: a
+    # filled partial is still partial (class traits unknown, not absent).
+    out = _finish(_Build(
+        n=extract["_set"], origin=origin or extract["_origin"],
+        complete=bool(extract.get("_complete")),
+        units=list(extract.get("units") or []), traits=list(extract.get("traits") or []),
+        items=list(extract.get("items") or []),
+        augments=list(extract.get("augments") or []),
+        version=extract.get("_content_version"), fetched=extract.get("_fetched"),
+    ))
+    for key in _CARRY_HEADERS:
+        if key in extract:
+            out[key] = extract[key]
+    out.update(extra or {})
+    return out
+
+
+def _with_overlay(extract: dict, label: str) -> list:
+    done = [x for x in extract.get("_overlays") or [] if isinstance(x, str)]
+    return done if label in done else [*done, label]
+
+
+def _name_keys(name: object) -> list:
+    # Case-folded spellings a name may match under: itself, then the
+    # Radiant <-> Prismatic swap (DDragon 16.23.1 labels DA_CrownguardRadiant
+    # "Prismatic Crownguard" where the 19.1 notes say "Radiant Crownguard").
+    key = _str(name).casefold()
+    if not key:
+        return []
+    out = [key]
+    out.extend(b + key[len(a):] for a, b in _NAME_SWAPS if key.startswith(a))
+    return out
+
+
+def _name_index(rows: list) -> dict:
+    index: dict = {}
+    for r in rows:
+        key = _str(r.get("name")).casefold()
+        if key:
+            index.setdefault(key, []).append(r)
+    return index
+
+
+def _reconcile(name: object, index: dict) -> dict | None:
+    # The one row a name means (exact case-folded, then the swap), or None
+    # when no row or more than one row answers (Akali KDA / True Damage).
+    for key in _name_keys(name):
+        rows = index.get(key)
+        if rows:
+            return rows[0] if len(rows) == 1 else None
+    return None
+
+
+def _notes_ok(notes: object, extract: dict) -> bool:
+    if not isinstance(notes, dict) or notes.get("_origin") != PATCHNOTES_ORIGIN:
+        return False
+    want = _int(notes.get("_set"))
+    return want is not None and want == extract.get("_set")
+
+
+def _trait_name_map(extract: dict, notes: dict) -> tuple:
+    # notes trait name -> extract trait name: by the notes row's apiName, else
+    # by reconciled name. Returns (resolver, notes traits by apiName).
+    base_rows = _rows(extract.get("traits"))
+    base_by_api = {t["apiName"]: t for t in base_rows if t.get("apiName")}
+    base_index = _name_index(base_rows)
+    note_rows = _rows(notes.get("traits"))
+    note_index = _name_index(note_rows)
+
+    def resolve(name: object) -> str | None:
+        row = _reconcile(name, note_index)
+        hit = base_by_api.get(_str(row.get("apiName"))) if row else None
+        if hit is None:
+            hit = _reconcile(name, base_index)
+        return hit["name"] if hit else None
+
+    return resolve, {_str(t.get("apiName")): t for t in note_rows if _str(t.get("apiName"))}
+
+
+def _note_unit(base: dict, by_api: dict, note_index: dict, base_index: dict) -> dict | None:
+    hit = by_api.get(base["apiName"])
+    if hit is not None:
+        return hit
+    # by name only when the name means exactly one unit on BOTH sides
+    if _reconcile(base["name"], base_index) is not base:
+        return None
+    return _reconcile(base["name"], note_index)
+
+
+def _overlay_units(units: list, notes: dict, resolve: Callable, unmatched: set) -> list:
+    note_rows = _rows(notes.get("units"))
+    by_api = {_str(u.get("apiName")): u for u in note_rows if _str(u.get("apiName"))}
+    note_index, base_index = _name_index(note_rows), _name_index(units)
+    out = []
+    for base in units:
+        row = dict(base)
+        hit = None if row["traits"] else _note_unit(base, by_api, note_index, base_index)
+        names: list = []
+        for t in _strings(hit.get("traits")) if hit else []:
+            name = resolve(t)
+            if name is None:
+                unmatched.add(t)
+            elif name not in names:
+                names.append(name)
+        if names:
+            row["traits"] = names
+            row["traits_source"] = PATCHNOTES_ORIGIN
+            row["traits_complete"] = hit.get("traits_complete") is True
+        out.append(row)
+    return out
+
+
+def _overlay_traits(traits: list, notes_by_api: dict, notes: dict) -> list:
+    note_index = _name_index(_rows(notes.get("traits")))
+    out = []
+    for base in traits:
+        row = dict(base)
+        if not row["breakpoints"]:
+            hit = notes_by_api.get(row["apiName"]) or _reconcile(row["name"], note_index)
+            bps = _breakpoints(hit.get("breakpoints")) if hit else []
+            if bps:
+                row["breakpoints"] = bps
+                row["breakpoints_source"] = PATCHNOTES_ORIGIN
+        out.append(row)
+    return out
+
+
+def _changed(rows: object, index: dict, unmatched: set) -> list:
+    out: set = set()
+    for r in _rows(rows):
+        hit = _reconcile(r.get("name"), index)
+        if hit is None:
+            if _str(r.get("name")):
+                unmatched.add(_str(r.get("name")))
+        else:
+            out.add(hit["apiName"])
+    return sorted(out)
+
+
+def _patch_digest(extract: dict, notes: dict, unmatched: set) -> dict:
+    # Ids of what the patch changed, matched to the extract (no Riot prose,
+    # no numbers): the notes file keeps the detail.
+    pc = notes.get("patch_changes") if isinstance(notes.get("patch_changes"), dict) else {}
+
+    def changed(kind: str) -> list:
+        return _changed(pc.get(kind), _name_index(_rows(extract.get(kind))), unmatched)
+
+    return {
+        "content_version": _str(notes.get("_content_version")) or None,
+        "sources": sorted({_str(s.get("id")) for s in _rows(notes.get("_sources"))} - {""}),
+        "changed_items": changed("items"),
+        "changed_augments": changed("augments"),
+        "changed_units": changed("units"),
+        "changed_traits": changed("traits"),
+    }
+
+
+def overlay_patchnotes(best: dict, notes: object) -> dict:
+    """Fill a partial extract's EMPTY unit traits and trait breakpoints from notes.
+
+    notes = the Riot patch-notes extract (`_origin` "riot-patch-notes", same
+    `_set`); anything else returns `best` unchanged. Units and traits match by
+    apiName, else by a name that means exactly one row on both sides (case
+    folded, Radiant <-> Prismatic). Never touches a filled field, a cost, an
+    item or an augment. Filled fields carry `traits_source` /
+    `breakpoints_source` "riot-patch-notes"; `_origin` gains
+    "+riot-patch-notes"; `_complete` stays as it was (the notes name origins
+    and unique traits only - class traits are unknown, not absent).
+    """
+    if not isinstance(best, dict) or not _notes_ok(notes, best):
+        return best
+    resolve, notes_by_api = _trait_name_map(best, notes)
+    unmatched: set = set()
+    filled = dict(best)
+    filled["units"] = _overlay_units(_rows(best.get("units")), notes, resolve, unmatched)
+    filled["traits"] = _overlay_traits(_rows(best.get("traits")), notes_by_api, notes)
+    digest = _patch_digest(best, notes, unmatched)
+    digest["unmatched"] = sorted(unmatched)
+    origin = _str(best.get("_origin"))
+    if not origin.endswith(PATCHNOTES_SUFFIX):
+        origin += PATCHNOTES_SUFFIX
+    extra = {"_overlays": _with_overlay(best, PATCHNOTES_ORIGIN), "_patch_notes": digest}
+    coverage = _str(notes.get("_trait_coverage"))
+    if coverage:
+        extra["_trait_coverage"] = coverage
+    return _rebuild(filled, origin=origin, extra=extra)
+
+
+def borrow_recipes(extract: dict, donor: object, donor_set: int) -> dict:
+    """Fill EMPTY item recipes from another set's extract by identical apiName.
+
+    Riot keeps a completed item's apiName across sets (DA_BlueBuff), so the
+    tracked Set 18 CommunityDragon extract supplies recipes the DDragon Set 19
+    catalogue lacks. A filled row carries `composition_source`
+    "borrowed-set<m>-recipe"; a recipe already present is never replaced.
+    """
+    if not isinstance(extract, dict) or not isinstance(donor, dict):
+        return extract
+    recipes = {
+        _str(i.get("apiName")): _strings(i.get("composition"))
+        for i in _rows(donor.get("items"))
+        if _str(i.get("apiName")) and len(_strings(i.get("composition"))) >= 2
+    }
+    label = BORROWED_RECIPE.format(m=int(donor_set))
+    items, borrowed = [], 0
+    for i in _rows(extract.get("items")):
+        row = dict(i)
+        if not _strings(row.get("composition")) and row.get("apiName") in recipes:
+            row["composition"] = list(recipes[row["apiName"]])
+            row["composition_source"] = label
+            borrowed += 1
+        items.append(row)
+    if not borrowed:
+        return extract
+    filled = dict(extract, items=items)
+    return _rebuild(filled, extra={"_overlays": _with_overlay(extract, label)})
+
+
+def load_patchnotes(n: int, root: str | Path | None = None) -> dict:
+    """Return the gitignored runtime patch-notes extract of set n, or {}."""
+    return tft_set.load_json_file(tft_set.setdata_dir(root) / PATCHNOTES_NAME.format(n=n))
+
+
+def _donor(n: int, root: str | Path | None) -> tuple:
+    # The newest TRACKED extract of an earlier set: (set, doc) or (None, None).
+    for m in range(n - 1, 0, -1):
+        doc = tft_set.load_json_file(tft_set.meta_dir(root) / f"tft_set{m}_cdragon.json")
+        if doc:
+            return m, doc
+    return None, None
+
+
+def _infer_fill(extract: dict, n: int, root: str | Path | None) -> dict:
+    # Own-match inference AFTER the patch notes (never overriding them); the
+    # validation report goes beside the extract when there were boards.
+    from tft import setdata_infer  # noqa: PLC0415 - optional pass, lazy
+    try:
+        boards = setdata_infer.trait_boards(n, root=root)
+        inferred = setdata_infer.infer(boards, n)
+        report = setdata_infer.cross_check(extract, inferred)
+        filled = setdata_infer.fill(extract, inferred)
+    except (*_SOURCE_ERRORS, sqlite3.Error) as exc:
+        logger.warning("set %s inference skipped: %s", n, type(exc).__name__)
+        return extract
+    if inferred.get("status") == setdata_infer.STATUS_OK:
+        path = tft_set.setdata_dir(root) / VALIDATION_NAME.format(n=n)
+        try:
+            _atomic_write(path, _encode(report))
+        except (OSError, ValueError) as exc:
+            logger.warning("set %s validation report not written: %s", n, type(exc).__name__)
+    return filled
+
+
+def apply_gap_fills(extract: dict, n: int, root: str | Path | None = None) -> dict:
+    """Patch notes, then own-match inference, then borrowed recipes; partial only."""
+    if not isinstance(extract, dict) or extract.get("_complete"):
+        return extract
+    notes = load_patchnotes(n, root)
+    if notes:
+        extract = overlay_patchnotes(extract, notes)
+    extract = _infer_fill(extract, n, root)
+    m, donor = _donor(n, root)
+    if donor:
+        extract = borrow_recipes(extract, donor, m)
+    return extract
 
 
 # -- fetching ---------------------------------------------------------------------
@@ -574,6 +906,7 @@ def _try_ddragon(n: int, fetch: Callable[[str, str], bytes]) -> dict | None:
     ))
     out = from_ddragon(
         champions, doc("tft-trait"), doc("tft-item"), doc("tft-augments"), n,
+        unlockable=doc("tft-unlockable"),
     )
     return out if out["units"] else None
 
@@ -669,6 +1002,7 @@ def refresh(
         return _result(sid, existing["source"], path, kept, complete=True)
     if best is None:
         return _result(sid, None, None, error or "no source answered", complete=False)
+    best = apply_gap_fills(best, sid, root)
     try:
         _atomic_write(path, _encode(best))
     except (OSError, ValueError) as exc:
@@ -677,15 +1011,49 @@ def refresh(
     return _result(sid, best["_origin"], path, error, complete=best["_complete"])
 
 
+def reapply(n: int, *, root: str | Path | None = None) -> dict:
+    """Re-run the gap fills over set n's existing PARTIAL runtime extract.
+
+    No network: for a patch-notes file or own matches that arrived after the
+    last refresh. Fills are idempotent (only empty fields). A tracked set is
+    never touched; a complete runtime file is left as it is.
+    """
+    sid = tft_set.parse_set_id(n)
+    if sid is None:
+        return _result(None, None, None, f"bad set number: {n!r}", complete=False)
+    tracked = tft_set.meta_dir(root) / f"tft_set{sid}_cdragon.json"
+    if tracked.exists():
+        done = tft_set.setdata_status(sid, root=root)["complete"]
+        return _result(sid, "tracked", tracked, None, complete=done)
+    path = tft_set.runtime_path(sid, root)
+    doc = tft_set.load_json_file(path)
+    if not doc or doc.get("_set") != sid or not _str(doc.get("_origin")):
+        return _result(sid, None, None, "no runtime extract to re-apply", complete=False)
+    if doc.get("_complete"):
+        return _result(sid, doc["_origin"], path, None, complete=True)
+    filled = apply_gap_fills(doc, sid, root)
+    try:
+        _atomic_write(path, _encode(filled))
+    except (OSError, ValueError) as exc:
+        msg = f"write failed: {type(exc).__name__}: {exc}"
+        return _result(sid, None, None, msg, complete=False)
+    return _result(sid, filled["_origin"], path, None, complete=False)
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Run the CLI: python -m tft.setdata_cache --set N."""
+    """Run the CLI: python -m tft.setdata_cache --set N [--reapply]."""
     ap = argparse.ArgumentParser(description="Fetch a TFT set extract into the cache.")
     ap.add_argument("--set", dest="set_number", type=int, required=True)
     ap.add_argument("--root", type=Path, default=None)
     ap.add_argument("--sources", default=",".join(SOURCES))
+    ap.add_argument("--reapply", action="store_true",
+                    help="no fetch: re-run the gap fills over the runtime extract")
     args = ap.parse_args(argv)
     sources = tuple(s.strip() for s in args.sources.split(",") if s.strip())
-    res = refresh(args.set_number, root=args.root, sources=sources)
+    if args.reapply:
+        res = reapply(args.set_number, root=args.root)
+    else:
+        res = refresh(args.set_number, root=args.root, sources=sources)
     sys.stdout.write(json.dumps(res, ensure_ascii=True) + "\n")
     return 0 if res["path"] else 1
 

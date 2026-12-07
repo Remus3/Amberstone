@@ -443,6 +443,8 @@ _CENSUS = {
     "tft/sources/tft_log.py": 6,
     "tft/tft_coach_engine.py": 17,
     "tft/tft_final_board.py": 4,
+    "tft/setdata_cache.py": 1,
+    "tft/setdata_infer.py": 1,
     "tft/tft_live_analysis.py": 19,
     "tft/tft_ocr_reader.py": 8,
     "tft/tft_placement.py": 1,
@@ -666,14 +668,14 @@ _CODES = {
     "F401": 31,
     "N802": 2,
     "N813": 1,
-    "PLC0415": 88,
+    "PLC0415": 89,
     "PLW0603": 4,
     "PTH123": 1,
     "S110": 7,
     "S310": 3,
     "S603": 1,
     "SIM115": 2,
-    "SLF001": 2,
+    "SLF001": 3,
 }
 _TWO_CODE_DIRECTIVES = 19
 
@@ -746,9 +748,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 2416
-    assert len(_CENSUS) == 595
-    assert sum(_CODES.values()) == 2416 + _TWO_CODE_DIRECTIVES
+    assert sum(_CENSUS.values()) == 2418
+    assert len(_CENSUS) == 597
+    assert sum(_CODES.values()) == 2418 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

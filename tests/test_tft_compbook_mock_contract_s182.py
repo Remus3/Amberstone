@@ -135,3 +135,24 @@ def test_no_player_identity_key_anywhere():
     keys = {str(k).lower() for k in _walk_keys(_doc())}
     assert keys, "walked no keys"
     assert not (keys & IDENTITY_KEYS), keys & IDENTITY_KEYS
+
+
+# s182 C4c: per-item sources and the INFERRED flag (additive keys).
+ITEM_SOURCES = {"observed", "borrowed-recipe", "operator", "computed"}
+
+
+def test_mock_carries_item_sources_and_the_inferred_flag():
+    book = _doc()["book"]
+    assert isinstance(book["data_basis"], list)
+    comps = book["comps"]
+    assert comps, "an empty mock would pass the loop below"
+    for c in comps:
+        carry = c["carry"]
+        assert len(carry["item_sources"]) == len(carry["items"]), c["comp_id"]
+        assert set(carry["item_sources"]) <= ITEM_SOURCES
+        assert carry["items_basis"] in (None, "unit", "trait", "cost", "global")
+        assert (carry["items_source"] == "computed") == (carry["items_basis"] is not None)
+        assert isinstance(c["inferred"], bool) and c["inferred"] == bool(c["data_basis"])
+    # the card states the mock must exercise: an inferred comp, a plain one, a computed carry
+    assert any(c["inferred"] for c in comps) and not all(c["inferred"] for c in comps)
+    assert any(c["carry"]["items_source"] == "computed" for c in comps)

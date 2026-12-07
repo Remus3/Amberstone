@@ -1,0 +1,395 @@
+{
+ "augments": {
+  "data": {
+   "DA_19_AimHigh": {
+    "id": "DA_19_AimHigh",
+    "name": "Aim High"
+   },
+   "DA_SpiritOfRedemption": {
+    "id": "DA_SpiritOfRedemption",
+    "name": "Spirit Of Redemption"
+   }
+  },
+  "type": "tft-augment",
+  "version": "16.23.1"
+ },
+ "champions": {
+  "data": {
+   "DA_19_Ahri": {
+    "cost": 4,
+    "id": "DA_19_Ahri",
+    "name": "Ahri",
+    "tier": 4
+   },
+   "DA_AkaliKDA19": {
+    "cost": 5,
+    "id": "DA_AkaliKDA19",
+    "name": "Akali",
+    "tier": 5
+   },
+   "DA_Akali_TrueDamage19": {
+    "cost": 5,
+    "id": "DA_Akali_TrueDamage19",
+    "name": "Akali",
+    "tier": 5
+   },
+   "DA_BaronNashor19": {
+    "cost": 7,
+    "id": "DA_BaronNashor19",
+    "name": "Baron Nashor",
+    "tier": 5
+   },
+   "DA_Camille19": {
+    "cost": 2,
+    "id": "DA_Camille19",
+    "name": "Camille",
+    "tier": 2
+   },
+   "DA_DrMundo19": {
+    "cost": 5,
+    "id": "DA_DrMundo19",
+    "name": "Dr. Mundo",
+    "tier": 5
+   },
+   "DA_Ekko19": {
+    "cost": 3,
+    "id": "DA_Ekko19",
+    "name": "Ekko",
+    "tier": 3
+   },
+   "DA_Evelynn19": {
+    "cost": 3,
+    "id": "DA_Evelynn19",
+    "name": "Evelynn",
+    "tier": 3
+   },
+   "DA_Gnar19": {
+    "cost": 1,
+    "id": "DA_Gnar19",
+    "name": "Gnar",
+    "tier": 1
+   },
+   "DA_Gragas19": {
+    "cost": 2,
+    "id": "DA_Gragas19",
+    "name": "Gragas",
+    "tier": 2
+   },
+   "DA_Kaisa19": {
+    "cost": 3,
+    "id": "DA_Kaisa19",
+    "name": "Kai'Sa",
+    "tier": 3
+   },
+   "DA_Karthus19": {
+    "cost": 2,
+    "id": "DA_Karthus19",
+    "name": "Karthus",
+    "tier": 2
+   },
+   "DA_Kayle19": {
+    "cost": 4,
+    "id": "DA_Kayle19",
+    "name": "Kayle",
+    "tier": 4
+   },
+   "DA_Kennen19": {
+    "cost": 1,
+    "id": "DA_Kennen19",
+    "name": "Kennen",
+    "tier": 1
+   },
+   "DA_Leona19": {
+    "cost": 4,
+    "id": "DA_Leona19",
+    "name": "Leona",
+    "tier": 4
+   },
+   "DA_Lillia19": {
+    "cost": 1,
+    "id": "DA_Lillia19",
+    "name": "Lillia",
+    "tier": 1
+   },
+   "DA_Locke19": {
+    "cost": 4,
+    "id": "DA_Locke19",
+    "name": "Locke",
+    "tier": 4
+   },
+   "DA_Mordekaiser19": {
+    "cost": 5,
+    "id": "DA_Mordekaiser19",
+    "name": "Mordekaiser",
+    "tier": 5
+   },
+   "DA_Neeko19": {
+    "cost": 1,
+    "id": "DA_Neeko19",
+    "name": "Neeko",
+    "tier": 1
+   },
+   "DA_Olaf19": {
+    "cost": 1,
+    "id": "DA_Olaf19",
+    "name": "Olaf",
+    "tier": 1
+   },
+   "DA_Pyke19": {
+    "cost": 5,
+    "id": "DA_Pyke19",
+    "name": "Pyke",
+    "tier": 5
+   },
+   "DA_Qiyana19": {
+    "cost": 2,
+    "id": "DA_Qiyana19",
+    "name": "Qiyana",
+    "tier": 2
+   },
+   "DA_Senna19": {
+    "cost": 3,
+    "id": "DA_Senna19",
+    "name": "Senna",
+    "tier": 3
+   },
+   "DA_Swain19": {
+    "cost": 3,
+    "id": "DA_Swain19",
+    "name": "Swain",
+    "tier": 3
+   },
+   "DA_Varus19": {
+    "cost": 1,
+    "id": "DA_Varus19",
+    "name": "Varus",
+    "tier": 1
+   },
+   "DA_Vayne19": {
+    "cost": 4,
+    "id": "DA_Vayne19",
+    "name": "Vayne",
+    "tier": 4
+   },
+   "DA_Viego19": {
+    "cost": 3,
+    "id": "DA_Viego19",
+    "name": "Viego",
+    "tier": 3
+   },
+   "DA_Yasuo19": {
+    "cost": 4,
+    "id": "DA_Yasuo19",
+    "name": "Yasuo",
+    "tier": 4
+   },
+   "DA_Yorick19": {
+    "cost": 4,
+    "id": "DA_Yorick19",
+    "name": "Yorick",
+    "tier": 4
+   }
+  },
+  "type": "tft-champion",
+  "version": "16.23.1"
+ },
+ "items": {
+  "data": {
+   "DA_Arcanist19_Emblem": {
+    "id": "DA_Arcanist19_Emblem",
+    "name": "Arcanist Emblem"
+   },
+   "DA_BlueBuff": {
+    "id": "DA_BlueBuff",
+    "name": "Blue Buff"
+   },
+   "DA_Component_BFSword": {
+    "id": "DA_Component_BFSword",
+    "name": "B.F. Sword"
+   },
+   "DA_Component_NeedlesslyLargeRod": {
+    "id": "DA_Component_NeedlesslyLargeRod",
+    "name": "Needlessly Large Rod"
+   },
+   "DA_Component_RecurveBow": {
+    "id": "DA_Component_RecurveBow",
+    "name": "Recurve Bow"
+   },
+   "DA_Component_SparringGloves": {
+    "id": "DA_Component_SparringGloves",
+    "name": "Sparring Gloves"
+   },
+   "DA_Component_Spatula": {
+    "id": "DA_Component_Spatula",
+    "name": "Spatula"
+   },
+   "DA_Component_TearOfTheGoddess": {
+    "id": "DA_Component_TearOfTheGoddess",
+    "name": "Tear Of The Goddess"
+   },
+   "DA_Crownguard": {
+    "id": "DA_Crownguard",
+    "name": "Crownguard"
+   },
+   "DA_CrownguardRadiant": {
+    "id": "DA_CrownguardRadiant",
+    "name": "Prismatic Crownguard"
+   },
+   "DA_GuinsoosRageblade": {
+    "id": "DA_GuinsoosRageblade",
+    "name": "Guinsoo's Rageblade"
+   },
+   "DA_InfinityEdge": {
+    "id": "DA_InfinityEdge",
+    "name": "Infinity Edge"
+   },
+   "DA_JeweledGauntlet": {
+    "id": "DA_JeweledGauntlet",
+    "name": "Jeweled Gauntlet"
+   },
+   "DA_Morellonomicon": {
+    "id": "DA_Morellonomicon",
+    "name": "Morellonomicon"
+   },
+   "DA_RabadonsDeathcap": {
+    "id": "DA_RabadonsDeathcap",
+    "name": "Rabadon's Deathcap"
+   },
+   "DA_VoidStaff": {
+    "id": "DA_VoidStaff",
+    "name": "Void Staff"
+   }
+  },
+  "type": "tft-item",
+  "version": "16.23.1"
+ },
+ "traits": {
+  "data": {
+   "DA_Arcanist19": {
+    "id": "DA_Arcanist19",
+    "name": "Arcanist"
+   },
+   "DA_BaronNashor19_UniqueTrait": {
+    "id": "DA_BaronNashor19_UniqueTrait",
+    "name": "One Monster Band"
+   },
+   "DA_Bodyguard19": {
+    "id": "DA_Bodyguard19",
+    "name": "Bodyguard"
+   },
+   "DA_DemonVision19": {
+    "id": "DA_DemonVision19",
+    "name": "Rock"
+   },
+   "DA_DrMundo19_UniqueTrait": {
+    "id": "DA_DrMundo19_UniqueTrait",
+    "name": "Record Mogul"
+   },
+   "DA_KDA19": {
+    "id": "DA_KDA19",
+    "name": "K/DA"
+   },
+   "DA_Pentakill19": {
+    "id": "DA_Pentakill19",
+    "name": "Pentakill"
+   },
+   "DA_TrueDamage19": {
+    "id": "DA_TrueDamage19",
+    "name": "True Damage"
+   }
+  },
+  "type": "tft-trait",
+  "version": "16.23.1"
+ },
+ "unlockable": {
+  "data": {
+   "DA_AkaliKDA19": {
+    "conditions": [
+     {
+      "name": "DA_AkaliKDA19_Unlock",
+      "requiredValue": 12
+     }
+    ],
+    "requiredPlayerLevel": 0
+   },
+   "DA_Akali_TrueDamage19": {
+    "conditions": [
+     {
+      "name": "DA_Akali_TrueDamage19_Unlock",
+      "requiredValue": 320
+     }
+    ],
+    "requiredPlayerLevel": 0
+   },
+   "DA_BaronNashor19": {
+    "conditions": [
+     {
+      "name": "DA_BaronNashor19_Unlock_CollectInstruments",
+      "requiredValue": 5
+     },
+     {
+      "name": "DA_BaronNashor19_Unlock_MalzaharDealDamage",
+      "requiredValue": 60000
+     }
+    ],
+    "requiredPlayerLevel": 0
+   },
+   "DA_Evelynn19": {
+    "conditions": [
+     {
+      "name": "DA_Evelynn19_Unlock",
+      "requiredValue": 3
+     }
+    ],
+    "requiredPlayerLevel": 0
+   },
+   "DA_Kayle19": {
+    "conditions": [
+     {
+      "name": "DA_Kayle19_Unlock",
+      "requiredValue": 4
+     }
+    ],
+    "requiredPlayerLevel": 7
+   },
+   "DA_Mordekaiser19": {
+    "conditions": [
+     {
+      "name": "DA_Mordekaiser19_Unlock",
+      "requiredValue": 9
+     }
+    ],
+    "requiredPlayerLevel": 0
+   },
+   "DA_Pyke19": {
+    "conditions": [
+     {
+      "name": "DA_Pyke19_Unlock",
+      "requiredValue": 85
+     }
+    ],
+    "requiredPlayerLevel": 7
+   },
+   "DA_Vayne19": {
+    "conditions": [
+     {
+      "name": "DA_Vayne19_Unlock",
+      "requiredValue": 5
+     }
+    ],
+    "requiredPlayerLevel": 7
+   },
+   "DA_Yasuo19": {
+    "conditions": [
+     {
+      "name": "DA_Yasuo19_Unlock",
+      "requiredValue": 6
+     }
+    ],
+    "requiredPlayerLevel": 7
+   }
+  },
+  "type": "tft-unlockable",
+  "version": "16.23.1"
+ }
+}

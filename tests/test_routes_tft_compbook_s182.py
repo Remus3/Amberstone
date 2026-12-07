@@ -569,3 +569,14 @@ def test_integration_real_engine_serves_a_cold_start_book(env, monkeypatch):
     after = _get(URL).json()["book"]
     assert after["selected_comp_id"] == pick and after["version"] == r.json()["version"]
     assert tp._STORE_DIR.exists()                                 # the env fixture pinned the stores to tmp
+
+
+def test_the_fixture_carries_the_c4c_additive_keys():
+    # s182 C4c: per-item sources, items_basis, inferred / data_basis (additive)
+    book = RESPONSE_FIXTURE["book"]
+    assert isinstance(book["data_basis"], list)
+    assert book["comps"], "an empty fixture would pass the loop below"
+    for c in book["comps"]:
+        assert len(c["carry"]["item_sources"]) == len(c["carry"]["items"])
+        assert "items_basis" in c["carry"]
+        assert c["inferred"] == bool(c["data_basis"])

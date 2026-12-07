@@ -18,6 +18,7 @@ import { dirname, join } from "node:path";
 import {
   COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
   compBookViewModel, mountTftCompBook, unmountTftCompBook,
+  INFERRED_TEXT, COMPUTED_MARK,
 } from "./tft_comps.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -796,4 +797,76 @@ test("css: buttons meet the hit floor, show a focus ring, no raw dark literals",
   assert.ok(!/#[0-2][0-9a-fA-F]{5}\b|#[0-2][0-9a-fA-F]{2}\b/.test(CSS), "dark hex literal");
   assert.ok(!/100vh/.test(CSS));
   assert.ok(/data-shell="overlay"/.test(CSS), "overlay shell must hide the dashboard card");
+});
+
+// --- s182 C4c: INFERRED tag and the computed-item marker ---------------------------------
+
+function c4cPayload() {
+  return payload({
+    book: {
+      engine: "ZQ9-NOT-THE-ENGINE", set_id: 19, version: "c4c0000001", selected_comp_id: null,
+      data_basis: ["riot-patch-notes"],
+      comps: [
+        comp("op-a", "operator", { inferred: false, data_basis: [] }),
+        comp("s-inf", "solver", {
+          inferred: true, data_basis: ["riot-patch-notes", "inferred-own-matches"],
+          carry: {
+            unit_api: "DA_18_Elise", name: "Elise", cost: 2,
+            items: ["DA_RabadonsDeathcap", "DA_BlueBuff"],
+            item_names: ["Rabadon's Deathcap", "Blue Buff"],
+            items_source: "computed", item_sources: ["computed", "computed"], items_basis: "cost",
+          },
+        }),
+        comp("l-borrow", "lobby", {
+          carry: {
+            unit_api: "DA_18_Elise", name: "Elise", cost: 2,
+            items: ["DA_BlueBuff"], item_names: ["Blue Buff"],
+            items_source: "trait", item_sources: ["borrowed-recipe"], items_basis: null,
+          },
+        }),
+      ],
+    },
+  });
+}
+
+test("model: inferred comps read inferred + a 'Trait data:' line; plain and old-book comps do not", () => {
+  const vm = compBookViewModel(c4cPayload(), "lobby");
+  const [plain, inf, borrow] = vm.rows;
+  assert.strictEqual(plain.inferred, false);
+  assert.strictEqual(plain.basis_text, "");
+  assert.strictEqual(inf.inferred, true);
+  assert.strictEqual(inf.basis_text, "Trait data: Riot patch notes, inferred from your matches");
+  assert.strictEqual(borrow.inferred, false, "a comp with no inferred key (an old book) is plain");
+});
+
+test("model: computed items carry the '*' marker and the computed note; borrowed-recipe items stay bare", () => {
+  const vm = compBookViewModel(c4cPayload(), "lobby");
+  assert.deepStrictEqual(vm.rows[1].items, ["Rabadon's Deathcap*", "Blue Buff*", "-"]);
+  assert.ok(vm.rows[1].items_note.startsWith(COMPUTED_MARK), vm.rows[1].items_note);
+  assert.deepStrictEqual(vm.rows[2].items, ["Blue Buff", "-", "-"]);
+  assert.deepStrictEqual(vm.rows[0].items, ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"]);
+});
+
+test("mount: the INFERRED tag shows only on inferred rows, and the foot names the trait data source", async () => {
+  const m = mount(fakeFetch({ [COMPBOOK_URL]: { body: c4cPayload() } }), "lobby");
+  await flush();
+  const rows = m.sec.byClass("tcb-row");
+  assert.strictEqual(rows.length, 3);
+  const tags = rows.map((r) => r.byClass("tcb-inf")[0]);
+  assert.deepStrictEqual(tags.map((t) => t.hidden), [true, false, true]);
+  assert.strictEqual(tags[1].textContent, INFERRED_TEXT);
+  assert.ok(/patch notes/.test(tags[1].getAttribute("title")));
+  assert.ok(rows[1].byClass("tcb-foot")[0].textContent.includes("Trait data: Riot patch notes"));
+  assert.ok(!rows[0].byClass("tcb-foot")[0].textContent.includes("Trait data"));
+  // the sample line is still its own node (S5 tests read it)
+  assert.strictEqual(rows[1].byClass("tcb-sample")[0].textContent, "UNTESTED");
+  const items = rows[1].byClass("tcb-v").map((e) => e.textContent).find((t) => t.includes("Blue Buff"));
+  assert.ok(items.includes("Rabadon's Deathcap*, Blue Buff*, -"), items);
+  assert.ok(items.includes("computed from component data"), items);
+});
+
+test("css: the INFERRED tag is styled and is not colour alone (the word carries it)", () => {
+  assert.ok(/\.tft-compbook \.tcb-inf\s*\{/.test(CSS));
+  assert.ok(/\.tft-compbook \.tcb-sub\s*\{/.test(CSS));
+  assert.ok(/^[\x00-\x7f]*$/.test(INFERRED_TEXT + COMPUTED_MARK));
 });

@@ -2,7 +2,7 @@
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select D203`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-608 findings in 355 files (re-pinned at the s180 repo landing) (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so no
+609 findings in 356 files (re-pinned at the s180 repo landing) (one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so no
 pydocstyle rule runs for D203; its siblings D101 (S144-P-785), D102 (S144-P-860), D103 (S144-P-856), D107
 (S144-P-804), D204 (S144-P-658), D205 (S144-P-861), D209 (S144-P-863), D212 (S144-P-842), D401 (S144-P-862), D301
 and D400 / D415 (S144-P-664) each have a census, a ratchet or a zero pin, D203 had none. It is a stable rule on the
@@ -340,6 +340,7 @@ _CENSUS = {
     "tft/rounds/store.py": 4,
     "tft/sources/eog_file.py": 2,
     "tft/sources/tft_log.py": 2,
+    "tft/setdata_infer.py": 1,
     "tft/tft_ocr_reader.py": 1,
     "tft/tft_prompt.py": 1,
     "tft/tft_roll_odds.py": 1,
@@ -418,15 +419,15 @@ _CENSUS = {
     "vision_server/_pool.py": 2,
 }
 
-_TOTAL = 608
-_FILES = 355
+_TOTAL = 609
+_FILES = 356
 _TOP_DIRS = {
-    "core": 160, "agents": 157, "tools": 119, "ops": 55, "dashboard": 30, "tft": 22, "lib": 19, "scripts": 10,
+    "core": 160, "agents": 157, "tools": 119, "ops": 55, "dashboard": 30, "tft": 23, "lib": 19, "scripts": 10,
     "coaches": 7, "app": 5, "lcu": 5, "vision_server": 5, "game_reader": 4, "coach_integration": 3, "docs": 3,
     "mc": 3, "modes": 1,
 }
 _SPLITS = {
-    "class_docstring": 608, "multi_line": 360, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
+    "class_docstring": 609, "multi_line": 360, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
     "nested": 2,
 }
 

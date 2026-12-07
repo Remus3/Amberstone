@@ -2,7 +2,7 @@
 
 Measured 2026-11-13 with ``ruff --isolated --target-version py39 --select ANN401`` over every tracked ``.py`` that is
 not test code (a ``tests/`` or ``*/tests/`` path), minus the vendored ``ops/fleet_kit`` and the agent3 suite:
-908 findings in 181 files (re-pinned at the s181 merge; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
+917 findings in 182 files (re-pinned at the s181 merge; one rule, so one row per file). ``ruff.toml`` selects only E, F, I, UP, B and BLE, so the
 flake8-annotations family never runs for this rule; its siblings ANN201 (S144-P-849), ANN202 (S144-P-851), ANN204
 (S144-P-774), ANN205 / ANN206 (S144-P-760) and ANN002 / ANN003 (S144-P-801) each have a census, ANN401 had none. It is
 a stable rule (no preview flag is needed).
@@ -180,6 +180,7 @@ _CENSUS = {
     "tft/rounds/accuracy.py": 1,
     "tft/rounds/ground_truth.py": 2,
     "tft/rounds/store.py": 2,
+    "tft/setdata_infer.py": 9,
     "tft/tft_placement.py": 1,
     "tft/tft_roll_odds.py": 4,
     "tft/tft_scouting.py": 27,
@@ -243,13 +244,13 @@ _CENSUS = {
     "tools/spec_watch.py": 4,
 }
 
-# Exact shape splits over the 908 sites.
-_KINDS = {"plain": 792, "kwonly": 29, "kwarg": 18, "vararg": 5, "return": 64}
-_SPANS = {"Any": 902, "Optional[Any]": 4, "Any | None": 2}
+# Exact shape splits over the 917 sites.
+_KINDS = {"plain": 798, "kwonly": 32, "kwarg": 18, "vararg": 5, "return": 64}
+_SPANS = {"Any": 911, "Optional[Any]": 4, "Any | None": 2}
 _ASYNC = 2
-_METHODS = 75
+_METHODS = 76
 _NESTED = 21
-_PRIVATE_NAME = 607
+_PRIVATE_NAME = 610
 _DECORATED = 13
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
@@ -350,8 +351,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 908
-    assert len(_CENSUS) == 181
+    assert sum(_CENSUS.values()) == 917
+    assert len(_CENSUS) == 182
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -391,7 +392,7 @@ def test_every_site_is_the_pinned_annotation_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 908
+    assert total == 917
     assert dict(kinds) == _KINDS
     assert dict(spans) == _SPANS
     assert n_async == _ASYNC
@@ -413,7 +414,7 @@ def test_the_ann401_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 908
+    assert len(found) == 917
 
 
 def test_probe_flags_any_annotations_but_not_the_near_misses():

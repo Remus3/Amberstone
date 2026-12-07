@@ -24,6 +24,7 @@
     "selected_comp_id": "op-ahri-line",
     "sources": {"operator": 1, "own": 1, "lobby": 2, "solver": 3},
     "solver_status": "ok",
+    "data_basis": ["riot-patch-notes"],
     "comps": [
       {
         "comp_id": "op-ahri-line",
@@ -36,7 +37,9 @@
           "cost": 4,
           "items": ["DA_RabadonsDeathcap", "DA_BlueBuff", "DA_JeweledGauntlet"],
           "item_names": ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"],
-          "items_source": "operator"
+          "items_source": "operator",
+          "item_sources": ["operator", "operator", "operator"],
+          "items_basis": null
         },
         "boards": {
           "early": ["DA_Lillia19", "DA_Neeko19", "DA_Gragas19", "DA_Annie19"],
@@ -62,7 +65,9 @@
         "three_star": ["DA_Lillia19"],
         "sample": {"games": 6, "top4_games": 5, "avg_placement": 3.17, "top4_rate": 0.83, "insufficient": false},
         "merged": ["own"],
-        "notes": "Line from my own Set 19 games, 2026-12-05"
+        "notes": "Line from my own Set 19 games, 2026-12-05",
+        "inferred": false,
+        "data_basis": []
       },
       {
         "comp_id": "c-5d21e8a0b4",
@@ -75,7 +80,9 @@
           "cost": 3,
           "items": ["DA_Deathblade", "DA_KrakensFury", "DA_LastWhisper"],
           "item_names": ["Deathblade", "Kraken's Fury", "Last Whisper"],
-          "items_source": "unit"
+          "items_source": "unit",
+          "item_sources": ["borrowed-recipe", "observed", "borrowed-recipe"],
+          "items_basis": null
         },
         "boards": {
           "early": ["DA_Yunara19", "DA_Neeko19", "DA_Lillia19"],
@@ -100,7 +107,9 @@
         "three_star": [],
         "sample": {"games": 2, "top4_games": 1, "avg_placement": 4.5, "top4_rate": 0.5, "insufficient": true},
         "merged": [],
-        "notes": ""
+        "notes": "",
+        "inferred": true,
+        "data_basis": ["riot-patch-notes"]
       },
       {
         "comp_id": "l-a41c09d7e2",
@@ -113,7 +122,9 @@
           "cost": 4,
           "items": ["DA_SteadfastHeart", "DA_SunfireCape", "DA_DragonsClaw"],
           "item_names": ["Steadfast Heart", "Sunfire Cape", "Dragon's Claw"],
-          "items_source": "unit"
+          "items_source": "unit",
+          "item_sources": ["observed", "observed", "observed"],
+          "items_basis": null
         },
         "boards": {
           "early": ["DA_Sett19", "DA_Kayn19", "DA_Lillia19", "DA_Gragas19"],
@@ -138,7 +149,9 @@
         "three_star": [],
         "sample": {"games": 9, "top4_games": 6, "avg_placement": 3.9, "top4_rate": 0.67, "insufficient": false},
         "merged": [],
-        "notes": ""
+        "notes": "",
+        "inferred": false,
+        "data_basis": []
       },
       {
         "comp_id": "l-0be63f1a98",
@@ -151,7 +164,9 @@
           "cost": 4,
           "items": ["DA_Bloodthirster", "DA_GuinsoosRageblade", "DA_GiantSlayer"],
           "item_names": ["Bloodthirster", "Guinsoo's Rageblade", "Giant Slayer"],
-          "items_source": "trait"
+          "items_source": "trait",
+          "item_sources": ["observed", "observed", "observed"],
+          "items_basis": null
         },
         "boards": {
           "early": ["DA_Kayn19", "DA_Sett19"],
@@ -170,7 +185,9 @@
         "three_star": [],
         "sample": {"games": 5, "top4_games": 3, "avg_placement": 4.2, "top4_rate": 0.6, "insufficient": false},
         "merged": [],
-        "notes": ""
+        "notes": "",
+        "inferred": false,
+        "data_basis": []
       },
       {
         "comp_id": "s-1a2b3c4d5e",
@@ -183,7 +200,9 @@
           "cost": 4,
           "items": ["DA_RabadonsDeathcap", "DA_Morellonomicon", "DA_VoidStaff"],
           "item_names": ["Rabadon's Deathcap", "Morellonomicon", "Void Staff"],
-          "items_source": "unit"
+          "items_source": "unit",
+          "item_sources": ["observed", "observed", "observed"],
+          "items_basis": null
         },
         "boards": {
           "early": ["DA_Lillia19", "DA_Neeko19", "DA_Annie19"],
@@ -207,7 +226,9 @@
         "three_star": [],
         "sample": null,
         "merged": [],
-        "notes": ""
+        "notes": "",
+        "inferred": false,
+        "data_basis": []
       },
       {
         "comp_id": "s-7c5e90b2f1",
@@ -220,7 +241,9 @@
           "cost": 5,
           "items": ["DA_JeweledGauntlet", "DA_Bloodthirster", "DA_VoidStaff"],
           "item_names": ["Jeweled Gauntlet", "Bloodthirster", "Void Staff"],
-          "items_source": "unit"
+          "items_source": "unit",
+          "item_sources": ["observed", "observed", "observed"],
+          "items_basis": null
         },
         "boards": {
           "early": ["DA_Yunara19", "DA_Kayn19"],
@@ -241,7 +264,9 @@
         "three_star": [],
         "sample": null,
         "merged": [],
-        "notes": ""
+        "notes": "",
+        "inferred": true,
+        "data_basis": ["riot-patch-notes"]
       },
       {
         "comp_id": "s-92d4a6c801",
@@ -254,7 +279,9 @@
           "cost": 5,
           "items": ["DA_GargoyleStoneplate", "DA_WarmogsArmor"],
           "item_names": ["Gargoyle Stoneplate", "Warmog's Armor"],
-          "items_source": "unit"
+          "items_source": "computed",
+          "item_sources": ["computed", "computed"],
+          "items_basis": "cost"
         },
         "boards": {
           "early": ["DA_Sett19", "DA_Gragas19"],
@@ -275,7 +302,9 @@
         "three_star": [],
         "sample": null,
         "merged": [],
-        "notes": ""
+        "notes": "",
+        "inferred": false,
+        "data_basis": []
       }
     ]
   }
