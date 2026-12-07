@@ -24,7 +24,7 @@ HTML and CSS with no build step.
 
 Every occurrence is intentional and must be replaced by a later step.
 
-1. `AMBERSTONE_DOMAIN` - the real custom domain (being purchased). Appears in:
+1. `amberstone.lol` - the real custom domain (being purchased). Appears in:
    - `index.html` footer `mailto:` (support email host).
    - `features.html` footer `mailto:`.
    - `privacy.html` - "Who we are" paragraph, Contact section, and footer `mailto:`.
@@ -73,7 +73,7 @@ routine push.
 
 ## Custom domain (optional, after first deploy)
 
-Bind `AMBERSTONE_DOMAIN` in the Cloudflare dashboard (Pages project >
+Bind `amberstone.lol` in the Cloudflare dashboard (Pages project >
 Custom domains) or via the API if the token carries DNS:Edit. DNS is
 automatic on a Cloudflare-managed zone. A bare `amberstone.pages.dev` is
 likely sufficient for the Riot and Overwolf reviews; a custom domain is a
