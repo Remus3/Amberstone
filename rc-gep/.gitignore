@@ -1,0 +1,23 @@
+# rc-gep companion - local ignores (the repo-root .gitignore must ALSO list
+# these; see rc-gep/README.md).
+
+# Node / ow-electron install (another step runs npm install; never committed).
+node_modules/
+
+# Operator-only credentials, NEVER committed.
+.rc-token
+.ow-cli-credentials
+*.credentials.json
+
+# Local event spool (RC-down replay buffer); runtime data, never committed.
+spool/
+*.jsonl
+
+# Build / dev output.
+dist/
+out/
+
+# Temp / OS cruft.
+*.tmp
+.DS_Store
+Thumbs.db
