@@ -1,0 +1,8 @@
+# Files in site/ that must NOT be uploaded to Cloudflare Pages as public
+# assets. Cloudflare Pages honors .assetsignore for direct-upload deploys.
+README.md
+wrangler.toml
+.assetsignore
+.gitignore
+node_modules
+.cf-token
