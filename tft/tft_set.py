@@ -100,7 +100,12 @@ _DIGITS_RE = re.compile(r"\d{1,9}", re.ASCII)
 # A runtime extract only ever lives under the CDragon-extract name.
 _RUNTIME_FILE_RE = re.compile(r"^tft_set([1-9]\d{0,2})_cdragon\.json$", re.ASCII)
 _MIN_EXTRACT_BYTES = 2  # "{}" is no extract
-_EXTRACT_SOURCES = frozenset({"cdragon", "lcu", "ddragon"})
+# A partial extract overlaid with Riot patch notes (tft/setdata_cache.py
+# overlay_patchnotes) reads "<base>+riot-patch-notes" (s182 C4c).
+_EXTRACT_SOURCES = frozenset({
+    "cdragon", "lcu", "ddragon",
+    "ddragon+riot-patch-notes", "lcu+riot-patch-notes", "cdragon+riot-patch-notes",
+})
 
 _monotonic = time.monotonic
 # The noted live set and when it was noted. Written by the TFT worker thread,
@@ -540,6 +545,21 @@ def roster(set_number=None, *, root=None) -> list[str]:
         if names:
             return names
     return []
+
+
+def planner_names(set_number, *, root=None) -> frozenset[str] | None:
+    """Return the client team-planner roster (display names) of a set, or None.
+
+    Read from the tracked data/meta/tft_set<N>_champion_codes.json (name ->
+    planner code). It is the shop roster: a unit of the CDragon extract whose
+    name is not in it (Set 18's nine Lux forms) is a form, not a shop unit
+    (s182 C4c). None when the set has no such file or it holds no names.
+    """
+    n = parse_set_id(set_number)
+    if n is None:
+        return None
+    names = _str_list(load_json_file(meta_dir(root) / f"tft_set{n}_champion_codes.json"))
+    return frozenset(names) if names else None
 
 
 def trait_names(set_number=None, *, root=None) -> list[str]:

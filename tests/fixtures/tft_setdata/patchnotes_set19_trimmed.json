@@ -1,0 +1,477 @@
+{
+ "_complete": false,
+ "_content_version": "TFT 19.1 / DDragon 16.23.1",
+ "_fetched": "2026-12-07",
+ "_licence_posture": "facts only (names, costs, membership, breakpoints, numeric params); no Riot prose copied; runtime gitignored cache only (RM-925 unruled)",
+ "_origin": "riot-patch-notes",
+ "_set": 19,
+ "_set_name": "Prismatic Tour",
+ "_source": "Riot Games official TFT set overview + patch 19.1 notes (facts only), ids and costs from Riot Data Dragon 16.23.1",
+ "_sources": [
+  {
+   "id": "riot-set19-overview",
+   "publisher": "Riot Games",
+   "url": "https://teamfighttactics.leagueoflegends.com/en-us/news/media/tft-set-19-prismatic-tour-overview/"
+  },
+  {
+   "id": "riot-patch-19.1",
+   "publisher": "Riot Games",
+   "url": "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-19-1/"
+  },
+  {
+   "id": "riot-set19-landing",
+   "publisher": "Riot Games",
+   "url": "https://teamfighttactics.leagueoflegends.com/en-us/set-overview/tft-set-19-prismatic-tour/"
+  },
+  {
+   "id": "riot-dev-2026-11-02",
+   "publisher": "Riot Games",
+   "url": "https://teamfighttactics.leagueoflegends.com/en-us/news/dev/new-client-set-19-tease-and-compensation-rewards/"
+  },
+  {
+   "id": "riot-patch-18.7",
+   "publisher": "Riot Games",
+   "url": "https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/teamfight-tactics-patch-18-7/"
+  },
+  {
+   "id": "ddragon-16.23.1",
+   "publisher": "Riot Games (Data Dragon)",
+   "url": "https://ddragon.leagueoflegends.com/cdn/16.23.1/data/en_US/"
+  }
+ ],
+ "_trait_coverage": "origins+revealed-uniques only; class traits unrevealed in Riot text",
+ "patch_changes": {
+  "augments": [
+   {
+    "name": "Spirit of Redemption",
+    "source": "riot-patch-19.1"
+   }
+  ],
+  "items": [
+   {
+    "name": "Blue Buff",
+    "source": "riot-patch-19.1"
+   },
+   {
+    "name": "Radiant Crownguard",
+    "source": "riot-patch-19.1"
+   },
+   {
+    "name": "Imaginary Item"
+   }
+  ],
+  "system": [],
+  "traits": [],
+  "units": []
+ },
+ "traits": [
+  {
+   "apiName": "DA_Arcanist19",
+   "breakpoints": [],
+   "kind": "class-or-unrevealed",
+   "members": [],
+   "name": "Arcanist"
+  },
+  {
+   "apiName": "DA_Bodyguard19",
+   "breakpoints": [],
+   "kind": "class-or-unrevealed",
+   "members": [],
+   "name": "Bodyguard"
+  },
+  {
+   "apiName": "DA_KDA19",
+   "breakpoints": [
+    3,
+    5,
+    7,
+    10,
+    13,
+    15
+   ],
+   "kind": "origin",
+   "members": [
+    "DA_Lillia19",
+    "DA_Neeko19",
+    "DA_Gragas19",
+    "DA_Evelynn19",
+    "DA_Kaisa19",
+    "DA_19_Ahri",
+    "DA_Leona19",
+    "DA_AkaliKDA19"
+   ],
+   "name": "K/DA"
+  },
+  {
+   "apiName": "DA_BaronNashor19_UniqueTrait",
+   "breakpoints": [
+    1
+   ],
+   "kind": "unique",
+   "members": [
+    "DA_BaronNashor19"
+   ],
+   "name": "One Monster Band"
+  },
+  {
+   "apiName": "DA_Pentakill19",
+   "breakpoints": [
+    3,
+    5,
+    7
+   ],
+   "kind": "origin",
+   "members": [
+    "DA_Gnar19",
+    "DA_Olaf19",
+    "DA_Karthus19",
+    "DA_Viego19",
+    "DA_Kayle19",
+    "DA_Yorick19",
+    "DA_Mordekaiser19"
+   ],
+   "name": "Pentakill"
+  },
+  {
+   "apiName": "DA_DrMundo19_UniqueTrait",
+   "breakpoints": [
+    1
+   ],
+   "kind": "unique",
+   "members": [
+    "DA_DrMundo19"
+   ],
+   "name": "Record Mogul"
+  },
+  {
+   "apiName": "DA_DemonVision19",
+   "breakpoints": [
+    3,
+    4,
+    5,
+    7
+   ],
+   "kind": "origin",
+   "members": [
+    "DA_Olaf19",
+    "DA_Varus19",
+    "DA_Camille19",
+    "DA_Swain19",
+    "DA_Locke19",
+    "DA_Vayne19",
+    "DA_Pyke19"
+   ],
+   "name": "Rock"
+  },
+  {
+   "apiName": "DA_TrueDamage19",
+   "breakpoints": [
+    3,
+    5
+   ],
+   "kind": "origin",
+   "members": [
+    "DA_Kennen19",
+    "DA_Qiyana19",
+    "DA_Ekko19",
+    "DA_Senna19",
+    "DA_Yasuo19",
+    "DA_Akali_TrueDamage19"
+   ],
+   "name": "True Damage"
+  }
+ ],
+ "units": [
+  {
+   "apiName": "DA_Gnar19",
+   "cost": 1,
+   "name": "Gnar",
+   "pool_tier": 1,
+   "traits": [
+    "Pentakill"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Kennen19",
+   "cost": 1,
+   "name": "Kennen",
+   "pool_tier": 1,
+   "traits": [
+    "True Damage"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Lillia19",
+   "cost": 1,
+   "name": "Lillia",
+   "pool_tier": 1,
+   "traits": [
+    "K/DA"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Neeko19",
+   "cost": 1,
+   "name": "Neeko",
+   "pool_tier": 1,
+   "traits": [
+    "K/DA"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Olaf19",
+   "cost": 1,
+   "name": "Olaf",
+   "pool_tier": 1,
+   "traits": [
+    "Pentakill",
+    "Rock"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Varus19",
+   "cost": 1,
+   "name": "Varus",
+   "pool_tier": 1,
+   "traits": [
+    "Rock"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Camille19",
+   "cost": 2,
+   "name": "Camille",
+   "pool_tier": 2,
+   "traits": [
+    "Rock"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Gragas19",
+   "cost": 2,
+   "name": "Gragas",
+   "pool_tier": 2,
+   "traits": [
+    "K/DA"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Karthus19",
+   "cost": 2,
+   "name": "Karthus",
+   "pool_tier": 2,
+   "traits": [
+    "Pentakill"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Qiyana19",
+   "cost": 2,
+   "name": "Qiyana",
+   "pool_tier": 2,
+   "traits": [
+    "True Damage"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Ekko19",
+   "cost": 3,
+   "name": "Ekko",
+   "pool_tier": 3,
+   "traits": [
+    "True Damage"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Evelynn19",
+   "cost": 3,
+   "name": "Evelynn",
+   "pool_tier": 3,
+   "traits": [
+    "K/DA"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Kaisa19",
+   "cost": 3,
+   "name": "Kai'Sa",
+   "pool_tier": 3,
+   "traits": [
+    "K/DA"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Senna19",
+   "cost": 3,
+   "name": "Senna",
+   "pool_tier": 3,
+   "traits": [
+    "True Damage"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Swain19",
+   "cost": 3,
+   "name": "Swain",
+   "pool_tier": 3,
+   "traits": [
+    "Rock"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Viego19",
+   "cost": 3,
+   "name": "Viego",
+   "pool_tier": 3,
+   "traits": [
+    "Pentakill"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_19_Ahri",
+   "cost": 4,
+   "name": "Ahri",
+   "pool_tier": 4,
+   "traits": [
+    "K/DA"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Kayle19",
+   "cost": 4,
+   "name": "Kayle",
+   "pool_tier": 4,
+   "traits": [
+    "Pentakill"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Leona19",
+   "cost": 4,
+   "name": "Leona",
+   "pool_tier": 4,
+   "traits": [
+    "K/DA"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Locke19",
+   "cost": 4,
+   "name": "Locke",
+   "pool_tier": 4,
+   "traits": [
+    "Rock"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Vayne19",
+   "cost": 4,
+   "name": "Vayne",
+   "pool_tier": 4,
+   "traits": [
+    "Rock"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Yasuo19",
+   "cost": 4,
+   "name": "Yasuo",
+   "pool_tier": 4,
+   "traits": [
+    "True Damage"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Yorick19",
+   "cost": 4,
+   "name": "Yorick",
+   "pool_tier": 4,
+   "traits": [
+    "Pentakill"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_AkaliKDA19",
+   "cost": 5,
+   "name": "Akali",
+   "pool_tier": 5,
+   "traits": [
+    "K/DA"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Akali_TrueDamage19",
+   "cost": 5,
+   "name": "Akali",
+   "pool_tier": 5,
+   "traits": [
+    "True Damage"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_DrMundo19",
+   "cost": 5,
+   "name": "Dr. Mundo",
+   "pool_tier": 5,
+   "traits": [
+    "Record Mogul"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Mordekaiser19",
+   "cost": 5,
+   "name": "Mordekaiser",
+   "pool_tier": 5,
+   "traits": [
+    "Pentakill"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_Pyke19",
+   "cost": 5,
+   "name": "Pyke",
+   "pool_tier": 5,
+   "traits": [
+    "Rock"
+   ],
+   "traits_complete": false
+  },
+  {
+   "apiName": "DA_BaronNashor19",
+   "cost": 7,
+   "name": "Baron Nashor",
+   "pool_tier": 5,
+   "traits": [
+    "One Monster Band"
+   ],
+   "traits_complete": false
+  }
+ ]
+}

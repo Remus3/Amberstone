@@ -11,7 +11,8 @@ good.
 
 ALGORITHM (deterministic, bounded; rulings s182 section 3.2)
 ------------------------------------------------------------
-Roster = units with an int cost 1..5, in apiName order; a board holds one
+Roster = units with an int cost 1..5 and no `shop is False` flag, in apiName
+order; a board holds one
 api per unit-name family (a "Name (Variant)" row counts as Name) and at most
 MAX_TOP_COST_UNITS units of the top cost. Tier weight = 1 per breakpoint of 2
 or more reached (a one-unit unique trait adds no weight).
@@ -98,6 +99,11 @@ def _roster(setdata: comps.SetData) -> list:
         info = setdata.units[api]
         cost = info.cost
         if not isinstance(cost, int) or not MIN_COST <= cost <= MAX_COST:
+            continue
+        # s182 C4c: a unit the set data marks off the shop (a cost-7 unlock
+        # unit, a form) is never placed; None (unknown) stays eligible, so
+        # monster-type units that ARE bought (Set 18 Riftbeasts) stay in.
+        if info.shop is False:
             continue
         family = unit_family(info.name) or api.lower()
         out.append(_Cand(api=api, family=family, cost=cost,

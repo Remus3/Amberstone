@@ -327,6 +327,12 @@ class UnitInfo:
     name: str
     cost: Optional[int]
     traits: tuple
+    # s182 C4c, additive: False = not a shop unit (a DDragon cost-7 unlock
+    # unit, a Set 18 Lux form); None = unknown (eligible). trait_source names
+    # where the trait list came from when it is not the set's own game data
+    # ("riot-patch-notes", "inferred-own-matches").
+    shop: Optional[bool] = None
+    trait_source: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -344,10 +350,19 @@ class SetData:
     api_lower: Mapping[str, str] = field(default_factory=dict, repr=False)
     unit_names: Mapping[str, tuple] = field(default_factory=dict, repr=False)
     item_by_name: Mapping[str, str] = field(default_factory=dict, repr=False)
+    # s182 C4c, additive: trait name -> where its breakpoints came from, and
+    # item api -> where its recipe came from, when not the set's own game data.
+    trait_sources: Mapping[str, str] = field(default_factory=dict, repr=False)
+    recipe_sources: Mapping[str, str] = field(default_factory=dict, repr=False)
 
     @classmethod
-    def from_cdragon(cls, doc: Any, set_id: Optional[int] = None) -> "SetData":
+    def from_cdragon(cls, doc: Any, set_id: Optional[int] = None, *,
+                     planner: Optional[Iterable[str]] = None) -> "SetData":
+        """Read a reduced extract. planner: the set's team-planner display names;
+        a unit with no explicit `shop` flag is a shop unit only when its name is
+        in it (None = no roster known, the flag stays None)."""
         doc = doc if isinstance(doc, Mapping) else {}
+        roster = frozenset(n for n in planner if isinstance(n, str)) if planner else frozenset()
         sid = set_id if set_id is not None else _set_id(doc.get("_set"))
         units: dict = {}
         for row in _seq(doc.get("units")):
@@ -358,14 +373,24 @@ class SetData:
                 continue
             name = row.get("name") if isinstance(row.get("name"), str) and row.get("name") else api
             traits = tuple(t for t in _seq(row.get("traits")) if isinstance(t, str) and t)
-            units[api] = UnitInfo(api=api, name=name, cost=as_int(row.get("cost")), traits=traits)
+            shop = row.get("shop") if isinstance(row.get("shop"), bool) else None
+            if shop is None and roster:
+                shop = name in roster
+            source = row.get("traits_source")
+            units[api] = UnitInfo(api=api, name=name, cost=as_int(row.get("cost")), traits=traits,
+                                  shop=shop, trait_source=source if isinstance(source, str) and source else None)
         breakpoints: dict = {}
+        trait_sources: dict = {}
         for row in _seq(doc.get("traits")):
             if not isinstance(row, Mapping) or not isinstance(row.get("name"), str):
                 continue
             bps = sorted(b for b in (as_int(x) for x in _seq(row.get("breakpoints"))) if b is not None and b > 0)
             breakpoints[row["name"]] = tuple(bps)
+            src = row.get("breakpoints_source")
+            if bps and isinstance(src, str) and src:
+                trait_sources[row["name"]] = src
         recipes: dict = {}
+        recipe_sources: dict = {}
         components: set = set()
         item_names: dict = {}
         for row in _seq(doc.get("items")):
@@ -377,6 +402,9 @@ class SetData:
             if len(comp) >= 2:
                 recipes[api] = tuple(sorted(comp))
                 components.update(comp)
+                src = row.get("composition_source")
+                if isinstance(src, str) and src:
+                    recipe_sources[api] = src
         emblems = {}
         for api, name in item_names.items():
             if name.endswith(EMBLEM_SUFFIX):
@@ -400,7 +428,8 @@ class SetData:
             set_id=sid, units=units, trait_breakpoints=breakpoints, recipes=recipes,
             components=frozenset(components), item_names=item_names, emblem_traits=emblems,
             augment_names=augments, api_lower={a.lower(): a for a in units},
-            unit_names={k: tuple(sorted(v)) for k, v in names.items()}, item_by_name=item_by_name)
+            unit_names={k: tuple(sorted(v)) for k, v in names.items()}, item_by_name=item_by_name,
+            trait_sources=trait_sources, recipe_sources=recipe_sources)
 
     def resolve_unit_api(self, key: Any) -> Optional[str]:
         """Resolve an apiName (exact or any case) or a display name to the set's apiName."""
@@ -457,7 +486,8 @@ class SetData:
 def load_set_data(set_id: Any = None, *, root=None) -> SetData:
     """The resolved set's game data, read through tft/tft_set.py."""
     n = tft_set.resolve_set(set_id, root=root)
-    return SetData.from_cdragon(tft_set.load_cdragon(n, root=root), n)
+    return SetData.from_cdragon(tft_set.load_cdragon(n, root=root), n,
+                                planner=tft_set.planner_names(n, root=root))
 
 
 # ------------------------------------------------------------------ boards
