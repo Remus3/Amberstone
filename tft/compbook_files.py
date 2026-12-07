@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import time
 from pathlib import Path
+
+from core.polled_json import atomic_write_json
 
 log = logging.getLogger("rc.tft.compbook_files")
 
@@ -155,17 +156,10 @@ def save_selected(n: int, comp_id: str | None, root: str | Path | None = None,
     if comp_id is not None and not (isinstance(comp_id, str) and SELECT_ID_RE.fullmatch(comp_id)):
         return False
     path = selected_path(root)
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
     doc = {"set_id": n, "comp_id": comp_id, "at": time.time() if now is None else float(now)}
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(doc), encoding="ascii")
-        tmp.replace(path)
+        atomic_write_json(path, doc)
     except (OSError, ValueError) as exc:
         log.warning("compbook: selection not saved: %s", exc)
-        try:
-            tmp.unlink()
-        except OSError:
-            log.debug("compbook: no selection temp file to remove")
         return False
     return True

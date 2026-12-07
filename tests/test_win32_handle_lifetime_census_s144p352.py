@@ -47,6 +47,9 @@ _CLOSER = "CloseHandle"
 _SITES = {
     # S144-T-1270: _win_pid_alive's OpenProcess is closed in its finally.
     "agents/_supervisor_common.py": 1,
+    # desktop E2E opens Win32 window/process handles to drive the app it launched,
+    # each closed by a NAMED owner on teardown; tools venv, operator-gated (ADR-019).
+    "tools/desktop_e2e/backend.py": 3,
     # s156 S7: _image_of_pid's OpenProcess is closed in its finally (C9 review).
     # S144-R-19 (a): moved from vision_server/_game_window.py (removed there).
     "core/game_window.py": 1,

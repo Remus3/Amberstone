@@ -166,6 +166,9 @@ _VENDORED = "ops/fleet_kit/"
 # offends less) fails test_baseline_is_exact.
 _BASELINE = {
     "app/__init__.py": 1,
+    # s182 C5: routes_tft's post-game-fit docstring opens with a flowing multi-line
+    # summary clause; the first physical line is not a period-terminated sentence.
+    "dashboard/routes_tft.py": 1,
     "app/_game_lifecycle.py": 2,
     "app/_health_monitor.py": 1,
     "app/_overlay_manager.py": 1,

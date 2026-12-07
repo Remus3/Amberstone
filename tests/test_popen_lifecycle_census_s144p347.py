@@ -45,6 +45,8 @@ _OUT_OF_SCOPE = ("tests/", "ops/fleet_kit/", "agents/agent3_testing/suite/", "do
 _ROWS: dict[str, tuple[tuple[str, ...], str]] = {
     "coaches/voice_coach.py": (
         ("DETACHED",), "SAPI speech via a hidden powershell; all three streams DEVNULL, self-exits"),
+    "tools/desktop_e2e/backend.py": (
+        ("DETACHED",), "desktop E2E launches a GUI app, keeps the handle in a pid-keyed dict and force-kills by pid (taskkill) on teardown, so the static census reads it as DETACHED (no proc.wait/terminate); tools venv, operator-gated (ADR-019)"),
     "core/daemon_slayer_client.py": (
         ("DETACHED",), "DS launcher relaunch; returns the pid, DsWatchdog tracks the port, not the handle"),
     "dashboard/_vision_watchdog.py": (
@@ -73,7 +75,7 @@ _ROWS: dict[str, tuple[tuple[str, ...], str]] = {
         ("WAITED", "TERMINATED"), "PKG-owned smoke harness; waits for the host exit, kills on overrun"),
 }
 
-_SPAWN_ROW_COUNT = 14
+_SPAWN_ROW_COUNT = 15
 
 # file -> number of bare ``subprocess.Popen`` references that are not a direct call (an injected
 # constructor). Counted, not lifecycle-checked. Measured 2026-11-07.

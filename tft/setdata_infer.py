@@ -645,8 +645,12 @@ def pull(*, root: str | Path | None = None, riot: Any = None, identity: Any = No
     core/riot_api.py; never logged here). Returns counts only:
     {"status": "ok" | "no_key" | "no_identity" | "no_account", "fetched", "stored"}.
     """
-    riot = riot or importlib.import_module("core.riot_api")
-    identity = identity or importlib.import_module("core.operator_identity")
+    # One dynamic-load call site for both lazy deps (dynamic_load census: one call
+    # per listed site); each module is imported only when the caller passes none.
+    riot, identity = (
+        mod or importlib.import_module(name)
+        for mod, name in ((riot, "core.riot_api"), (identity, "core.operator_identity"))
+    )
     out = {"status": "ok", "fetched": 0, "stored": 0}
     with riot.tft_key_scope() as has_key:
         if not has_key:

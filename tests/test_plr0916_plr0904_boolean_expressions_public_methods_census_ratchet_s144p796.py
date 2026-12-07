@@ -59,6 +59,7 @@ _CENSUS_BOOL = {
     "ops/loop/intents.py": 1,
     "ops/rc_state_validator.py": 1,
     "tft/rounds/ground_truth.py": 1,
+    "tools/desktop_e2e/harness.py": 1,
     "tools/ds_parity_map.py": 2,
     "tools/gated_g232_layout_diff.py": 1,
     "tools/gated_g717_arena_readback.py": 1,
@@ -71,7 +72,7 @@ _CENSUS_METHODS = {
 }
 
 # operand count (ruff's own number) -> number of PLR0916 findings.
-_BOOL_SIZES = {6: 10, 7: 3, 8: 1}
+_BOOL_SIZES = {6: 10, 7: 4, 8: 1}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -161,9 +162,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS_BOOL.values()) == 14
-    assert len(_CENSUS_BOOL) == 12
-    assert sum(_BOOL_SIZES.values()) == 14
+    assert sum(_CENSUS_BOOL.values()) == 15
+    assert len(_CENSUS_BOOL) == 13
+    assert sum(_BOOL_SIZES.values()) == 15
     assert sum(_CENSUS_METHODS.values()) == 1
 
 
@@ -196,11 +197,11 @@ def test_every_finding_matches_the_ast_and_shape_split_holds():
             assert len(pub) == int(match.group(1)), f"{rel}:{row} ruff says {match.group(1)}, AST says {len(pub)}"
             methods.append((rel, cls.name, len(pub), "__init__" in pub))
     assert dict(sizes) == _BOOL_SIZES
-    assert kinds == {"if": 13, "elif": 1}
-    assert len(positions) == 14
+    assert kinds == {"if": 14, "elif": 1}
+    assert len(positions) == 15
     assert methods == [("tft/rounds/store.py", "RoundStore", 29, True)]
     assert sum(n for rel, n in _CENSUS_BOOL.items() if rel.startswith(_RESERVED)) == 0
-    assert sum(n for rel, n in _CENSUS_BOOL.items() if rel.startswith("tools/")) == 7
+    assert sum(n for rel, n in _CENSUS_BOOL.items() if rel.startswith("tools/")) == 8
 
 
 def test_probe_is_live():

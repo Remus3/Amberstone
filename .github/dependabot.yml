@@ -54,6 +54,7 @@ updates:
       - "/"
       - "/.github/ci"
       - "/oss/win32_atomic_io"
+      - "/tools/desktop_e2e"
     schedule:
       interval: weekly
       day: monday
@@ -104,6 +105,7 @@ updates:
     directories:
       - "/rc-shell"
       - "/ops/audit/lolmath_ds_sweep"
+      - "/rc-gep"
     schedule:
       interval: weekly
       day: monday

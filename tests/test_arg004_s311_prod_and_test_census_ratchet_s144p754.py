@@ -93,6 +93,7 @@ _TEST_CENSUS = {
     ("S311", "tests/test_tft_engine_placement_stats_rm893.py"): 1,
     ("S311", "tests/test_tft_rounds_store.py"): 2,
     ("S311", "tests/test_tft_stage_gate_rm615.py"): 1,
+    ("S311", "tests/test_tft_setdata_infer_s182.py"): 2,
     ("S311", "tests/test_ui_feedback_true_audit_s144t182.py"): 1,
 }
 

@@ -144,7 +144,7 @@ def test_deny_list_is_present_and_non_empty():
 def test_deny_list_matches_every_riot_and_vanguard_exe(name):
     assert rails.is_denied_process(name)
     assert rails.is_denied_process(name.upper())
-    assert rails.is_denied_process("C:\\Games\\Riot\\" + name)
+    assert rails.is_denied_process("Games\\Riot\\" + name)
 
 
 @pytest.mark.parametrize("name", ["notepad.exe", "explorer.exe", "rc-shell.exe",
@@ -406,12 +406,13 @@ def test_pywinauto_and_mss_are_imported_only_under_tools_desktop_e2e():
 
 
 def test_importing_the_harness_does_not_import_gui_modules():
-    for mod in ("pywinauto", "mss"):
-        if mod in sys.modules:
-            pytest.skip(f"{mod} already imported by another test in this process")
     import importlib
+    # Robust to another test having already imported a GUI module: assert the
+    # harness import adds NONE, rather than skipping (an always-passing guard).
+    before = {mod for mod in ("pywinauto", "mss") if mod in sys.modules}
     importlib.reload(hz)
-    assert "pywinauto" not in sys.modules and "mss" not in sys.modules
+    after = {mod for mod in ("pywinauto", "mss") if mod in sys.modules}
+    assert after <= before, f"importing the harness pulled in GUI module(s): {sorted(after - before)}"
 
 
 def test_requirements_tools_file_is_exact_pinned():

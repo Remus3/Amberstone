@@ -336,3 +336,20 @@ body[data-shell="overlay"] .tft-compbook-host {
     transition: none;
   }
 }
+
+/* s182 C7b: at the 320 px reflow floor (WCAG 1.4.10) the badge + label +
+ * toggle + pick row is wider than the single-column pane, so the PICK button
+ * (and with it the sample row) ran past the view. Drop pick to its own full
+ * width row under 346 px; 360 px and up keep the single-line header. */
+@media (max-width: 345px) {
+  .tft-compbook .tcb-top {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "badge  label  toggle"
+      "pick   pick   pick"
+      "sample sample sample";
+  }
+  .tft-compbook .tcb-top > .tcb-pick {
+    justify-self: stretch;
+  }
+}

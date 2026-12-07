@@ -31,6 +31,10 @@ from tft import engine as tft_engine
 from tft import tft_placement as tp
 from tft import tft_set
 
+# `env` is imported from test_routes_tft only to register the fixture; it is used by
+# name as a test/fixture parameter, so read it once here to keep the import live (F401).
+_FIXTURES = (env,)
+
 REPO = Path(__file__).resolve().parent.parent
 RESPONSE_FIXTURE = json.loads(
     (REPO / "tests" / "fixtures" / "tft_compbook" / "compbook_response_v1.json").read_text(encoding="utf-8"))
@@ -95,12 +99,12 @@ class FakeCompbook:
     @staticmethod
     def book_version(book, selected):
         raw = json.dumps([[c["comp_id"] for c in book["comps"]], selected, book["comps"][0]["label"]])
-        return hashlib.sha1(raw.encode("ascii")).hexdigest()[:10]
+        return hashlib.sha1(raw.encode("ascii"), usedforsecurity=False).hexdigest()[:10]
 
 
 @pytest.fixture
 def fake(env, monkeypatch):
-    """env + fakes for the other slices' modules + tmp comp root; set 18 is the live set."""
+    """Env + fakes for the other slices' modules + tmp comp root; set 18 is the live set."""
     f = FakeCompbook()
     monkeypatch.setitem(sys.modules, "tft.engine.compbook", f.module())
     monkeypatch.setattr(tft_set, "resolve_set_strict", lambda live_set=None, *, root=None: 18, raising=False)

@@ -44,69 +44,70 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/agent2_backend/win_reconcile.py": 1,
-    "agents/agent4_coach_mentor/analyzer.py": 1,
-    "agents/daemon_slayer/beam.py": 2,
-    "agents/daemon_slayer/cc_conditional.py": 1,
-    "coaches/adaptation_hint_aggregates.py": 2,
-    "coaches/champ_pool_recommender.py": 1,
-    "core/augment_external_source.py": 1,
-    "core/build_planner/relax.py": 8,
-    "core/build_planner/replan.py": 1,
-    "core/champ_select_advisor_deterministic.py": 1,
-    "core/defensive_picks.py": 1,
-    "core/ds_calibration_agreement.py": 1,
-    "core/item_wpa.py": 1,
-    "core/lcu_mastery.py": 1,
-    "core/liveclient_coerce.py": 1,
-    "core/minimap_blob_detect.py": 1,
-    "core/moment_marks.py": 1,
-    "core/opening_tendency.py": 1,
-    "core/pgr_event_report.py": 1,
-    "core/player_gpi.py": 6,
-    "core/precomputed_replay_narrative.py": 1,
-    "core/rune_wpa.py": 1,
-    "core/skill_wpa.py": 1,
-    "core/summoner_spell_wpa.py": 1,
-    "core/vision_atlas_precompute.py": 1,
-    "dashboard/_state_builder.py": 1,
-    "dashboard/_static.py": 1,
-    "dashboard/builders_lcu_enrich.py": 1,
-    "dashboard/routes_adaptive_summoners.py": 1,
-    "dashboard/routes_loop_monitor.py": 3,
-    "docs/_overlap/tally_overlap.py": 2,
-    "docs/_rsc_score/calibrate.py": 9,
-    "docs/_rsc_score/calibrate_rep.py": 9,
-    "item_advisor.py": 1,
-    "lib/game_data/build.py": 1,
-    "ops/audit/ds_perm_swarm/build_kit_axis_item_credit.py": 2,
-    "ops/audit/ds_perm_swarm/credit_table_check.py": 1,
-    "ops/audit/ds_perm_swarm/run_harness.py": 1,
-    "ops/audit/opponent_prior_gonogo.py": 1,
-    "ops/loop/repo_review.py": 2,
-    "scripts/audit_api_surface.py": 1,
-    "scripts/fetch_cdragon_tft.py": 1,
-    "scripts/repair_tft_match_rows.py": 1,
-    "tft/cv/ocr_fields.py": 1,
-    "tft/engine/comps.py": 3,
-    "tft/engine/milestones.py": 1,
-    "tft/rounds/ground_truth.py": 1,
-    "tools/daemon_slayer_pickban_targets_generate.py": 2,
-    "tools/ddragon_mirror_refresh.py": 1,
-    "tools/ds_cc_conditional_to_json.py": 2,
-    "tools/ds_cross_eval/probe_champion.py": 1,
-    "tools/ds_execute_prefilter.py": 1,
-    "tools/ds_form_index_prefilter.py": 1,
-    "tools/ds_windup_offset_compare.py": 1,
-    "tools/gated_g240_ratio_spot.py": 1,
-    "tools/gated_g245_spawn_stream.py": 2,
-    "tools/gated_lx01_draft_check.py": 1,
-    "tools/gated_lx06_events_check.py": 1,
-    "tools/gated_y01_chain_report.py": 1,
-    "tools/mine_event_patterns.py": 1,
-    "tools/stop_claim_gate.py": 3,
-    "tools/tft_cv_accuracy.py": 1,
-    "tools/vision_atlas_validate.py": 1,
+    'agents/agent2_backend/win_reconcile.py': 1,
+    'agents/agent4_coach_mentor/analyzer.py': 1,
+    'agents/daemon_slayer/beam.py': 2,
+    'agents/daemon_slayer/cc_conditional.py': 1,
+    'coaches/adaptation_hint_aggregates.py': 2,
+    'coaches/champ_pool_recommender.py': 1,
+    'core/augment_external_source.py': 1,
+    'core/build_planner/relax.py': 8,
+    'core/build_planner/replan.py': 1,
+    'core/champ_select_advisor_deterministic.py': 1,
+    'core/defensive_picks.py': 1,
+    'core/ds_calibration_agreement.py': 1,
+    'core/item_wpa.py': 1,
+    'core/lcu_mastery.py': 1,
+    'core/liveclient_coerce.py': 1,
+    'core/minimap_blob_detect.py': 1,
+    'core/moment_marks.py': 1,
+    'core/opening_tendency.py': 1,
+    'core/pgr_event_report.py': 1,
+    'core/player_gpi.py': 6,
+    'core/precomputed_replay_narrative.py': 1,
+    'core/rune_wpa.py': 1,
+    'core/skill_wpa.py': 1,
+    'core/summoner_spell_wpa.py': 1,
+    'core/vision_atlas_precompute.py': 1,
+    'dashboard/_state_builder.py': 1,
+    'dashboard/_static.py': 1,
+    'dashboard/builders_lcu_enrich.py': 1,
+    'dashboard/routes_adaptive_summoners.py': 1,
+    'dashboard/routes_loop_monitor.py': 3,
+    'dashboard/routes_tft.py': 1,
+    'docs/_overlap/tally_overlap.py': 2,
+    'docs/_rsc_score/calibrate.py': 9,
+    'docs/_rsc_score/calibrate_rep.py': 9,
+    'item_advisor.py': 1,
+    'lib/game_data/build.py': 1,
+    'ops/audit/ds_perm_swarm/build_kit_axis_item_credit.py': 2,
+    'ops/audit/ds_perm_swarm/credit_table_check.py': 1,
+    'ops/audit/ds_perm_swarm/run_harness.py': 1,
+    'ops/audit/opponent_prior_gonogo.py': 1,
+    'ops/loop/repo_review.py': 2,
+    'scripts/audit_api_surface.py': 1,
+    'scripts/fetch_cdragon_tft.py': 1,
+    'scripts/repair_tft_match_rows.py': 1,
+    'tft/cv/ocr_fields.py': 1,
+    'tft/engine/comps.py': 3,
+    'tft/engine/milestones.py': 1,
+    'tft/rounds/ground_truth.py': 1,
+    'tools/daemon_slayer_pickban_targets_generate.py': 2,
+    'tools/ddragon_mirror_refresh.py': 1,
+    'tools/ds_cc_conditional_to_json.py': 2,
+    'tools/ds_cross_eval/probe_champion.py': 1,
+    'tools/ds_execute_prefilter.py': 1,
+    'tools/ds_form_index_prefilter.py': 1,
+    'tools/ds_windup_offset_compare.py': 1,
+    'tools/gated_g240_ratio_spot.py': 1,
+    'tools/gated_g245_spawn_stream.py': 2,
+    'tools/gated_lx01_draft_check.py': 1,
+    'tools/gated_lx06_events_check.py': 1,
+    'tools/gated_y01_chain_report.py': 1,
+    'tools/mine_event_patterns.py': 1,
+    'tools/stop_claim_gate.py': 3,
+    'tools/tft_cv_accuracy.py': 1,
+    'tools/vision_atlas_validate.py': 1,
 }
 
 
@@ -183,8 +184,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 105
-    assert len(_CENSUS) == 63
+    assert sum(_CENSUS.values()) == 106
+    assert len(_CENSUS) == 64
     assert _CENSUS["core/player_gpi.py"] == 6
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
     assert (len(tools), sum(tools.values())) == (16, 21)
@@ -208,12 +209,12 @@ def test_every_site_is_a_lambda_or_def_with_the_pinned_splits():
         else:
             assert len(node.body) == 1 and isinstance(node.body[0], ast.Return), f"{rel}:{row} is not a one-return def"
         checked += 1
-    assert checked == 105
-    assert dict(kinds) == {"Lambda": 102, "FunctionDef": 3}, f"the node-kind split moved: {dict(kinds)}"
-    assert dict(wanted) == {"itemgetter": 98, "eq": 1, "ne": 1, "lt": 1, "le": 1, "gt": 1, "ge": 1, "contains": 1}, (
+    assert checked == 106
+    assert dict(kinds) == {"Lambda": 103, "FunctionDef": 3}, f"the node-kind split moved: {dict(kinds)}"
+    assert dict(wanted) == {"itemgetter": 99, "eq": 1, "ne": 1, "lt": 1, "le": 1, "gt": 1, "ge": 1, "contains": 1}, (
         f"the operator split moved: {dict(wanted)}"
     )
-    assert dict(parents) == {"key_keyword": 69, "Tuple": 18, "Dict": 15}, f"the lambda-parent split moved: {dict(parents)}"
+    assert dict(parents) == {"key_keyword": 70, "Tuple": 18, "Dict": 15}, f"the lambda-parent split moved: {dict(parents)}"
 
 
 def test_probe_flags_a_lambda_and_a_def_but_not_a_non_operator_body():

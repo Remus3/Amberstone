@@ -45,6 +45,9 @@ _CLI_TREES = ("tools/", "scripts/", "ops/audit/", "ops/migrate/")
 
 # file -> number of spawns with no creationflags. Only shrinks.
 _BASELINE = {
+    # desktop E2E deliberately launches a VISIBLE GUI app it then drives (UIA), so
+    # CREATE_NO_WINDOW would defeat the harness; tools venv, operator-gated (ADR-019).
+    "tools/desktop_e2e/backend.py": 1,
     "ops/audit/p0_inventory.py": 1,
     "ops/audit/p3c23_token_equiv.py": 2,
     "ops/audit/p3c24_token_equiv.py": 1,

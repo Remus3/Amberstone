@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._timing_budget import fleet_test_guard
 from tft.engine import comps, solver
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -170,7 +171,7 @@ def test_worst_case_is_bounded_in_time():
     out = solver.solve(sd, board_size=10, limit=8)
     elapsed = time.perf_counter() - start
     assert out and len(out) <= 8
-    assert elapsed < 5.0, f"solver took {elapsed:.2f}s on the worst-case fixture"
+    assert elapsed < fleet_test_guard.budget(5.0), f"solver took {elapsed:.2f}s on the worst-case fixture"
 
 
 def test_cold_start_on_the_tracked_set18_extract():

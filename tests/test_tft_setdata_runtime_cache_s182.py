@@ -244,7 +244,7 @@ def test_from_lcu_reproduces_tracked_costs_traits_and_breakpoints():
         assert got[api]["cost"] == t_units[api]["cost"], api
         assert got[api]["name"] == t_units[api]["name"], api
         assert got[api]["traits"] == t_units[api]["traits"], api
-    assert {c for c in (u["cost"] for u in out["units"])} == {1, 2, 3, 4, 5}
+    assert {u["cost"] for u in out["units"]} == {1, 2, 3, 4, 5}
     used = {t for u in out["units"] for t in u["traits"]}
     assert used and sorted(t["name"] for t in out["traits"]) == sorted(used)
     for t in out["traits"]:

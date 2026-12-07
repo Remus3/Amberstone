@@ -58,11 +58,11 @@ def test_mock_is_present_and_ascii_lf():
 
 def test_top_level_carries_the_route_key_subset():
     doc = _doc()
-    assert TOP_KEYS <= set(doc), TOP_KEYS - set(doc)
+    assert set(doc) >= TOP_KEYS, TOP_KEYS - set(doc)
     assert doc["ok"] is True and doc["status"] == "ready"
     assert doc["live"] is False and doc["frozen"] is False
     assert isinstance(doc["set_id"], int) and doc["set_id"] == doc["book"]["set_id"]
-    assert BOOK_KEYS <= set(doc["book"]), BOOK_KEYS - set(doc["book"])
+    assert set(doc["book"]) >= BOOK_KEYS, BOOK_KEYS - set(doc["book"])
 
 
 def test_engine_field_is_the_engines_own_and_only_there():
@@ -86,7 +86,7 @@ def test_every_comp_carries_the_card_fields():
     comps = _doc()["book"]["comps"]
     assert len(comps) >= 6, "mock too thin to exercise the list"
     for c in comps:
-        assert COMP_KEYS <= set(c), (c.get("comp_id"), COMP_KEYS - set(c))
+        assert set(c) >= COMP_KEYS, (c.get("comp_id"), COMP_KEYS - set(c))
         assert isinstance(c["label"], str) and c["label"].strip(), c["comp_id"]
         assert c["source_label"] in SOURCE_LABELS, c["comp_id"]
         assert c["source_label"] == ORIGIN_TO_LABEL[c["origin"]], c["comp_id"]
@@ -120,7 +120,7 @@ def test_the_four_labels_are_all_exercised_and_untested_never_carries_a_sample()
         if c["source_label"] == "UNTESTED":
             assert c["sample"] is None, c["comp_id"]
         else:
-            assert c["sample"] is not None and SAMPLE_KEYS <= set(c["sample"]), c["comp_id"]
+            assert c["sample"] is not None and set(c["sample"]) >= SAMPLE_KEYS, c["comp_id"]
     # one measured row under the MIN_GAMES floor, so "insufficient" is exercised
     assert any(c["sample"] and c["sample"]["insufficient"] for c in comps)
 

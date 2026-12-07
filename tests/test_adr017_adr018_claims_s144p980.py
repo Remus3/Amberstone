@@ -179,7 +179,7 @@ def test_engine_routes_are_registered_and_the_guard_the_adr_asked_for_exists():
 
 
 def _web_engine_route_refs(root=REPO_ROOT):
-    """web file -> the set of engine route paths it names (normalised to a leading slash)."""
+    """Web file -> the set of engine route paths it names (normalised to a leading slash)."""
     refs = {}
     for path in repo_files(root, ("*.js", "*.mjs", "*.html")):
         rel = relative_posix(path, root)

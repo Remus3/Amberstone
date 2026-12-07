@@ -44,41 +44,42 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/daemon_slayer/cc_conditional.py": 3,
-    "core/aram_item_interaction_context.py": 2,
-    "core/augment_recommender.py": 2,
-    "core/event_callouts.py": 1,
-    "core/live_item_tape_store.py": 1,
-    "core/opening_tendency.py": 1,
-    "core/pro_match_index.py": 1,
-    "core/replay_history.py": 1,
-    "core/rune_wpa.py": 2,
-    "core/skill_wpa.py": 3,
-    "core/smoothed_rates_101qq.py": 1,
-    "dashboard/routes_team_context.py": 1,
-    "docs/_overlap/tally_overlap.py": 1,
-    "ops/audit/ds_perm_swarm/win_anchor.py": 1,
-    "ops/audit/item_pen_drift_check.py": 3,
-    "ops/loop/inbox_tick.py": 1,
-    "scripts/audit_api_surface.py": 1,
-    "scripts/build_carry_benchmarks.py": 2,
-    "tft/cv/ocr_fields.py": 7,
-    "tft/engine/comps.py": 1,
-    "tft/rounds/store.py": 1,
-    "tools/aram_shadow_report.py": 1,
-    "tools/ascii_escape_py.py": 3,
-    "tools/champ_select_shadow_report.py": 1,
-    "tools/det_coach_shadow_report.py": 1,
-    "tools/gated_g245_spawn_stream.py": 1,
-    "tools/gated_g314_tower_input.py": 1,
-    "tools/hz_shadow_report.py": 2,
-    "tools/laning_verdict_information_probe.py": 4,
-    "tools/macro_response_shadow_report.py": 1,
-    "tools/mine_event_patterns.py": 2,
-    "tools/objective_playbook_shadow_report.py": 1,
-    "tools/ratchet_rules_union.py": 9,
-    "tools/sibling_name_sweep.py": 2,
-    "tools/tft_cv_accuracy.py": 5,
+    'agents/daemon_slayer/cc_conditional.py': 3,
+    'core/aram_item_interaction_context.py': 2,
+    'core/augment_recommender.py': 2,
+    'core/event_callouts.py': 1,
+    'core/live_item_tape_store.py': 1,
+    'core/opening_tendency.py': 1,
+    'core/pro_match_index.py': 1,
+    'core/replay_history.py': 1,
+    'core/rune_wpa.py': 2,
+    'core/skill_wpa.py': 3,
+    'core/smoothed_rates_101qq.py': 1,
+    'dashboard/routes_team_context.py': 1,
+    'docs/_overlap/tally_overlap.py': 1,
+    'ops/audit/ds_perm_swarm/win_anchor.py': 1,
+    'ops/audit/item_pen_drift_check.py': 3,
+    'ops/loop/inbox_tick.py': 1,
+    'scripts/audit_api_surface.py': 1,
+    'scripts/build_carry_benchmarks.py': 2,
+    'tft/cv/ocr_fields.py': 7,
+    'tft/engine/comps.py': 1,
+    'tft/rounds/store.py': 1,
+    'tft/setdata_infer.py': 1,
+    'tools/aram_shadow_report.py': 1,
+    'tools/ascii_escape_py.py': 3,
+    'tools/champ_select_shadow_report.py': 1,
+    'tools/det_coach_shadow_report.py': 1,
+    'tools/gated_g245_spawn_stream.py': 1,
+    'tools/gated_g314_tower_input.py': 1,
+    'tools/hz_shadow_report.py': 2,
+    'tools/laning_verdict_information_probe.py': 4,
+    'tools/macro_response_shadow_report.py': 1,
+    'tools/mine_event_patterns.py': 2,
+    'tools/objective_playbook_shadow_report.py': 1,
+    'tools/ratchet_rules_union.py': 9,
+    'tools/sibling_name_sweep.py': 2,
+    'tools/tft_cv_accuracy.py': 5,
 }
 
 _FROZEN = {"main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
@@ -161,8 +162,8 @@ def test_census_files_are_tracked_production_code():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 71
-    assert len(_CENSUS) == 35
+    assert sum(_CENSUS.values()) == 72
+    assert len(_CENSUS) == 36
     assert not [rel for rel in _CENSUS if rel in _FROZEN or rel.startswith("app/")], "a frozen file carries a row"
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -177,9 +178,9 @@ def test_every_site_is_a_parenthesised_tuple_subscript():
         ctx[name] += 1
         length[n] += 1
         checked += 1
-    assert checked == 71
-    assert dict(ctx) == {"Store": 44, "Load": 27}
-    assert dict(length) == {2: 67, 3: 4}
+    assert checked == 72
+    assert dict(ctx) == {"Store": 45, "Load": 27}
+    assert dict(length) == {2: 68, 3: 4}
 
 
 def test_probe_flags_a_parenthesised_tuple_index_only():

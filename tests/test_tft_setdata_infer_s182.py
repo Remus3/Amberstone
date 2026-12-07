@@ -140,7 +140,7 @@ def test_no_boards_is_a_status_not_a_guess():
 def test_an_augment_style_plus_one_is_dropped_and_counted_not_misfixed():
     boards, units, bps = _boards()
     picks = sorted(boards[0]["units"])
-    trait = sorted(units[picks[0]])[0]
+    trait = min(units[picks[0]])
     noisy = [_board("g0", picks, units, bps, bump=trait), *boards[1:]]
     got = setdata_infer.infer(noisy, 18)
     assert got["dropped_constraints"] + got["inconsistent_constraints"] >= 1

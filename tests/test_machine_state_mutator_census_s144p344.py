@@ -68,6 +68,10 @@ _LIVENESS = "liveness probe: os.kill(pid, 0) sends no signal on Python 3.14 (pro
 
 # (file, "call:<name>" | "str:<token>", scope) -> why this site is safe where it is.
 _SITES = {
+    ("tools/desktop_e2e/backend.py", "str:taskkill", "RealBackend.kill"):
+        "the desktop E2E backend force-kills a pid IT launched (taskkill /F, CREATE_NO_WINDOW); tools venv, operator-gated harness (ADR-019)",
+    ("tools/desktop_e2e/harness.py", "call:kill", "Harness.finish"):
+        "Harness.finish() kills the app process the harness launched; tools venv, operator-gated (ADR-019)",
     ("agents/_supervisor_common.py", "call:kill", "_pid_alive"): _LIVENESS,
     ("dashboard/routes_moon_sync.py", "call:kill", "_pid_alive"): _LIVENESS,
     ("ops/loop/slots.py", "call:kill", "pid_alive"): _LIVENESS + " (byte-pinned shared file, SHARED_SHA256)",

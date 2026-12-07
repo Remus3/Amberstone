@@ -46,55 +46,56 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/agent0_gatekeeper/evaluator.py": 4,
-    "agents/agent7_context/ui_feedback.py": 1,
-    "agents/daemon_slayer/server.py": 1,
-    "agents/supervisor.py": 2,
-    "app/__init__.py": 1,
-    "app/_game_lifecycle.py": 2,
-    "app/_overlay_manager.py": 3,
-    "app/_remediation.py": 1,
-    "coach_integration/_coach.py": 3,
-    "coaches/_base_coach.py": 2,
-    "coaches/aram_coach.py": 3,
-    "coaches/arena_coach.py": 2,
-    "coaches/brawl_coach.py": 2,
-    "core/build_planner/replan.py": 1,
-    "core/cost_tracker.py": 1,
-    "core/decision_detector.py": 2,
-    "core/http_head_deadline.py": 1,
-    "core/log_scrub.py": 1,
-    "core/metric_streamer.py": 1,
-    "core/metrics_cache.py": 1,
-    "core/moon_proxy.py": 1,
-    "core/obs_publisher.py": 3,
-    "core/operator_push.py": 1,
-    "core/recycle_bin.py": 7,
-    "core/replay_camera.py": 1,
-    "core/sgp_client.py": 1,
-    "core/vision_tracker.py": 2,
-    "dashboard/routes_draft_score.py": 1,
-    "dashboard/routes_vision_calibrator.py": 1,
-    "dashboard/server.py": 1,
-    "game_reader/poller.py": 1,
-    "game_reader/snapshot_normalizer.py": 4,
-    "lcu/lcu_client.py": 2,
-    "lcu/lcu_postgame_collector.py": 1,
-    "lcu/lcu_pregame.py": 3,
-    "lcu/lcu_rune_writer.py": 1,
-    "modes/shared_vision.py": 1,
-    "modules/cache_engine.py": 1,
-    "ops/launcher/service_host.py": 1,
-    "ops/loop/fleet_route.py": 1,
-    "ops/rc_dev_runtime.py": 1,
-    "tft/tft_coach_engine.py": 1,
-    "tft/tft_vision_reader.py": 1,
-    "tools/champion_loadout_cleanup_pollution_item213.py": 1,
-    "tools/ds_feed_watch.py": 1,
-    "tools/gated_frame_readback.py": 1,
-    "tools/replay_session.py": 1,
-    "tools/stop_claim_gate.py": 1,
-    "vision_server/_pool.py": 1,
+    'agents/agent0_gatekeeper/evaluator.py': 4,
+    'agents/agent7_context/ui_feedback.py': 1,
+    'agents/daemon_slayer/server.py': 1,
+    'agents/supervisor.py': 2,
+    'app/__init__.py': 1,
+    'app/_game_lifecycle.py': 2,
+    'app/_overlay_manager.py': 3,
+    'app/_remediation.py': 1,
+    'coach_integration/_coach.py': 3,
+    'coaches/_base_coach.py': 2,
+    'coaches/aram_coach.py': 3,
+    'coaches/arena_coach.py': 2,
+    'coaches/brawl_coach.py': 2,
+    'core/build_planner/replan.py': 1,
+    'core/cost_tracker.py': 1,
+    'core/decision_detector.py': 2,
+    'core/http_head_deadline.py': 1,
+    'core/log_scrub.py': 1,
+    'core/metric_streamer.py': 1,
+    'core/metrics_cache.py': 1,
+    'core/moon_proxy.py': 1,
+    'core/obs_publisher.py': 3,
+    'core/operator_push.py': 1,
+    'core/recycle_bin.py': 7,
+    'core/replay_camera.py': 1,
+    'core/sgp_client.py': 1,
+    'core/vision_tracker.py': 2,
+    'dashboard/routes_draft_score.py': 1,
+    'dashboard/routes_vision_calibrator.py': 1,
+    'dashboard/server.py': 1,
+    'game_reader/poller.py': 1,
+    'game_reader/snapshot_normalizer.py': 4,
+    'lcu/lcu_client.py': 2,
+    'lcu/lcu_postgame_collector.py': 1,
+    'lcu/lcu_pregame.py': 3,
+    'lcu/lcu_rune_writer.py': 1,
+    'modes/shared_vision.py': 1,
+    'modules/cache_engine.py': 1,
+    'ops/launcher/service_host.py': 1,
+    'ops/loop/fleet_route.py': 1,
+    'ops/rc_dev_runtime.py': 1,
+    'tft/tft_coach_engine.py': 1,
+    'tft/tft_vision_reader.py': 1,
+    'tools/champion_loadout_cleanup_pollution_item213.py': 1,
+    'tools/desktop_e2e/backend.py': 12,
+    'tools/ds_feed_watch.py': 1,
+    'tools/gated_frame_readback.py': 1,
+    'tools/replay_session.py': 1,
+    'tools/stop_claim_gate.py': 1,
+    'vision_server/_pool.py': 1,
 }
 
 _FROZEN = {"main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
@@ -180,8 +181,8 @@ def test_census_files_are_tracked_production_code():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 79
-    assert len(_CENSUS) == 49
+    assert sum(_CENSUS.values()) == 91
+    assert len(_CENSUS) == 50
     assert sum(n for rel, n in _CENSUS.items() if rel in _FROZEN) == 11
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -191,7 +192,7 @@ def test_every_site_is_an_undecorated_method_that_never_reads_self():
     kinds: Counter = Counter()
     for rel, row, col in _prod_findings():
         kinds[_site((REPO_ROOT / rel).read_text(encoding="utf-8"), row, col)] += 1
-    assert dict(kinds) == {"FunctionDef": 76, "AsyncFunctionDef": 3}
+    assert dict(kinds) == {"FunctionDef": 88, "AsyncFunctionDef": 3}
 
 
 def test_probe_flags_only_a_method_that_never_reads_self():

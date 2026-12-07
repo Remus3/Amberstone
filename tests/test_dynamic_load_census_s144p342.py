@@ -48,6 +48,14 @@ _POLY = "LITERAL: the repo's own core/polled_json.py, located from __file__, bou
 
 # (file, short call name, scope) -> where the module name or path comes from.
 _SITES = {
+    ("dashboard/routes_tft.py", "import_module", "_mod"):
+        "LITERAL: the Comp Book's engine modules load lazily; _mod(name) imports a caller-named in-repo module at call time",
+    ("tft/setdata_cache.py", "spec_from_file_location", "_fetcher_module"):
+        "LITERAL: loads scripts/fetch_cdragon_tft.py by path (scripts/ is not a package)",
+    ("tft/setdata_infer.py", "import_module", "pull"):
+        "LITERAL: lazy import of core.riot_api / core.operator_identity so the module imports without the Riot deps present",
+    ("tools/desktop_e2e/rails.py", "spec_from_file_location", "_credential_patterns"):
+        "LITERAL: loads the sibling credential_patterns.py by path when it is not importable as a package",
     ("ops/loop/scratch_root.py", "import_module", "_kit"): _LITERAL,
     ("ops/loop/scratch_root.py", "spec_from_file_location", "_kit"): _LITERAL,
     ("app/_game_lifecycle.py", "import_module", "GameLifecycleManager.on_game_start"):

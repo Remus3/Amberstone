@@ -47,44 +47,45 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 
 # repo-relative file -> exact production finding count.
 _CENSUS = {
-    "agents/_supervisor_http.py": 1,
-    "agents/daemon_slayer/ability_hps.py": 1,
-    "agents/daemon_slayer/server.py": 2,
-    "coaches/adaptation_hint_temporal.py": 1,
-    "core/anthropic_key.py": 1,
-    "core/aram_fight_risk.py": 1,
-    "core/benchmarks.py": 1,
-    "core/carry_benchmarks.py": 1,
-    "core/coaching_timestamps.py": 1,
-    "core/config_validator.py": 1,
-    "core/hot_reload.py": 1,
-    "core/http_host_gate.py": 1,
-    "core/lcu_ranked.py": 1,
-    "core/lead_projection.py": 1,
-    "core/league_settings.py": 1,
-    "core/metrics_cache.py": 1,
-    "core/pickban_targets.py": 1,
-    "core/rofl_stats_backfill.py": 1,
-    "dashboard/routes_ds_statcheck.py": 2,
-    "dashboard/routes_last_match.py": 1,
-    "dashboard/routes_recordings.py": 5,
-    "dashboard/view_router_state.py": 1,
-    "lcu/lcu_rune_writer.py": 1,
-    "lib/scrapers/_base.py": 1,
-    "ops/launcher/updater.py": 1,
-    "ops/loop/adjudicator.py": 1,
-    "scripts/wakeup_prune.py": 1,
-    "tft/cv/profile.py": 1,
-    "tft/tft_placement.py": 1,
-    "tools/backfill_match_ingest_misattribution.py": 1,
-    "tools/build_third_party_notices.py": 2,
-    "tools/gated_g316_shadow_game_id.py": 1,
-    "tools/gated_g412_capgap_chip.py": 1,
-    "tools/gated_lx06_events_check.py": 1,
-    "tools/md_guard_selector.py": 5,
-    "tools/stop_claim_gate.py": 3,
-    "tools/truth_gate.py": 1,
-    "vision_server/_inference.py": 1,
+    'agents/_supervisor_http.py': 1,
+    'agents/daemon_slayer/ability_hps.py': 1,
+    'agents/daemon_slayer/server.py': 2,
+    'coaches/adaptation_hint_temporal.py': 1,
+    'core/anthropic_key.py': 1,
+    'core/aram_fight_risk.py': 1,
+    'core/benchmarks.py': 1,
+    'core/carry_benchmarks.py': 1,
+    'core/coaching_timestamps.py': 1,
+    'core/config_validator.py': 1,
+    'core/hot_reload.py': 1,
+    'core/http_host_gate.py': 1,
+    'core/lcu_ranked.py': 1,
+    'core/lead_projection.py': 1,
+    'core/league_settings.py': 1,
+    'core/metrics_cache.py': 1,
+    'core/pickban_targets.py': 1,
+    'core/rofl_stats_backfill.py': 1,
+    'dashboard/routes_ds_statcheck.py': 2,
+    'dashboard/routes_last_match.py': 1,
+    'dashboard/routes_recordings.py': 5,
+    'dashboard/view_router_state.py': 1,
+    'lcu/lcu_rune_writer.py': 1,
+    'lib/scrapers/_base.py': 1,
+    'ops/launcher/updater.py': 1,
+    'ops/loop/adjudicator.py': 1,
+    'scripts/wakeup_prune.py': 1,
+    'tft/cv/profile.py': 1,
+    'tft/setdata_infer.py': 1,
+    'tft/tft_placement.py': 1,
+    'tools/backfill_match_ingest_misattribution.py': 1,
+    'tools/build_third_party_notices.py': 2,
+    'tools/gated_g316_shadow_game_id.py': 1,
+    'tools/gated_g412_capgap_chip.py': 1,
+    'tools/gated_lx06_events_check.py': 1,
+    'tools/md_guard_selector.py': 5,
+    'tools/stop_claim_gate.py': 3,
+    'tools/truth_gate.py': 1,
+    'vision_server/_inference.py': 1,
 }
 
 # repo-relative file -> sites split by operator: "Eq" is ``== ""``, "NotEq" is ``!= ""``.
@@ -121,6 +122,7 @@ _OPS = {
     "tools/backfill_match_ingest_misattribution.py": {"Eq": 1},
     "tools/build_third_party_notices.py": {"Eq": 1, "NotEq": 1},
     "tools/gated_g316_shadow_game_id.py": {"Eq": 1},
+    "tft/setdata_infer.py": {"Eq": 1},
     "tools/gated_g412_capgap_chip.py": {"NotEq": 1},
     "tools/gated_lx06_events_check.py": {"Eq": 1},
     "tools/md_guard_selector.py": {"Eq": 3, "NotEq": 2},
@@ -130,7 +132,7 @@ _OPS = {
 }
 
 # Parent node of the compare, over all sites.
-_PARENTS = {"BoolOp": 32, "If": 13, "Return": 3, "IfExp": 1, "comprehension": 1, "Dict": 1}
+_PARENTS = {"BoolOp": 33, "If": 13, "Return": 3, "IfExp": 1, "comprehension": 1, "Dict": 1}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -202,13 +204,13 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 51
-    assert len(_CENSUS) == 38
+    assert sum(_CENSUS.values()) == 52
+    assert len(_CENSUS) == 39
     assert set(_OPS) == set(_CENSUS)
     assert all(sum(ops.values()) == _CENSUS[rel] for rel, ops in _OPS.items())
-    assert sum(o.get("Eq", 0) for o in _OPS.values()) == 39
+    assert sum(o.get("Eq", 0) for o in _OPS.values()) == 40
     assert sum(o.get("NotEq", 0) for o in _OPS.values()) == 12
-    assert sum(_PARENTS.values()) == 51
+    assert sum(_PARENTS.values()) == 52
     reserved = ("main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
                 "ops/rc_dev_runtime.py", "ops/rc_supervisor.py")
     assert not [rel for rel in _CENSUS if rel in reserved or rel.startswith("app/")], "a frozen file carries a row"
@@ -225,7 +227,7 @@ def test_every_site_is_an_empty_string_compare():
         ops.setdefault(rel, Counter())[op] += 1
         parents[parent] += 1
         checked += 1
-    assert checked == 51
+    assert checked == 52
     assert {rel: dict(c) for rel, c in ops.items()} == _OPS
     assert dict(parents) == _PARENTS
 
