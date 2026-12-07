@@ -266,12 +266,15 @@ test("view model: merged origins read as labels", () => {
   assert.strictEqual(r.merged_text, "Also matches: CLUSTER");
 });
 
-test("view model: selection marks exactly one row", () => {
+test("view model: selection marks exactly one row and leads with it (S5)", () => {
   const p = payload();
   p.book.selected_comp_id = "c-own1";
   const vm = compBookViewModel(p, "lobby");
   assert.strictEqual(vm.selected_comp_id, "c-own1");
-  assert.deepStrictEqual(vm.rows.map((r) => r.is_selected), [false, true, false, false]);
+  // s182 C5 S5: the picked comp leads the list, so it is the only is_selected row
+  // and sits at index 0.
+  assert.strictEqual(vm.rows[0].comp_id, "c-own1");
+  assert.deepStrictEqual(vm.rows.map((r) => r.is_selected), [true, false, false, false]);
   assert.strictEqual(compBookViewModel(payload(), "lobby").selected_comp_id, null);
 });
 
@@ -459,11 +462,54 @@ test("selecting posts the choice, refetches, and marks the picked row", async ()
   assert.strictEqual(post.init.headers["Content-Type"], "application/json");
   assert.deepStrictEqual(JSON.parse(post.init.body), { comp_id: "c-own1", set: 18 });
   const rows = m.sec.byClass("tcb-row");
-  assert.deepStrictEqual(rows.map((r) => r.getAttribute("data-selected")), ["0", "1", "0", "0"]);
+  // s182 C5 S5: the picked comp (c-own1) now leads the list; the picked node is
+  // reused and keeps focus through the move.
+  assert.deepStrictEqual(rows.map((r) => r.getAttribute("data-selected")), ["1", "0", "0", "0"]);
+  assert.strictEqual(rows[0].dataset.compId, "c-own1");
   assert.strictEqual(btn.textContent, "Selected");
   assert.strictEqual(btn.getAttribute("aria-pressed"), "true");
   assert.strictEqual(m.sec.byClass("tcb-clear")[0].getAttribute("aria-disabled"), "false");
   assert.strictEqual(m.doc.activeElement, btn, "focus must survive a select");
+});
+
+test("s182 C5 S5: rows collapse by default, the toggle expands a row, the picked comp is open and leads", async () => {
+  let selected = null;
+  const f = fakeFetch({
+    [COMPBOOK_URL]: () => {
+      const p = payload();
+      p.book.selected_comp_id = selected;
+      return { body: p };
+    },
+    [COMPBOOK_SELECT_URL]: (init) => {
+      selected = JSON.parse(init.body).comp_id;
+      return { body: { ok: true, set_id: 18, selected_comp_id: selected, version: "x" } };
+    },
+  });
+  const m = mount(f, "lobby");
+  await flush();
+  const rows = m.sec.byClass("tcb-row");
+  // no pick yet: every row is collapsed (detail hidden, carry snippet shown)
+  for (const r of rows) {
+    assert.strictEqual(r.getAttribute("data-open"), "0");
+    assert.strictEqual(r.byClass("tcb-detail")[0].hidden, true);
+    assert.strictEqual(r.byClass("tcb-snip")[0].hidden, false);
+    assert.strictEqual(r.byClass("tcb-toggle")[0].getAttribute("aria-expanded"), "false");
+  }
+  // the player expands one row: its detail opens, the snippet hides, the rest stay collapsed
+  rows[2].byClass("tcb-toggle")[0].click();
+  await flush();
+  const opened = m.sec.byClass("tcb-row").find((r) => r.getAttribute("data-open") === "1");
+  assert.ok(opened, "a row opened");
+  assert.strictEqual(opened.byClass("tcb-detail")[0].hidden, false);
+  assert.strictEqual(opened.byClass("tcb-toggle")[0].getAttribute("aria-expanded"), "true");
+  assert.strictEqual(m.sec.byClass("tcb-row").filter((r) => r.getAttribute("data-open") === "1").length, 1);
+  // picking a comp: it leads the list AND is open automatically
+  m.sec.byClass("tcb-pick").find((b) => b.dataset.compId === "c-own1").click();
+  await flush();
+  const after = m.sec.byClass("tcb-row");
+  assert.strictEqual(after[0].dataset.compId, "c-own1");
+  assert.strictEqual(after[0].getAttribute("data-open"), "1");
+  assert.strictEqual(after[0].getAttribute("data-selected"), "1");
 });
 
 test("clear control and a second press on the selected row clear the selection", async () => {
@@ -655,14 +701,17 @@ test("mock page fetches the mock URL and applies a select locally", async () => 
   const m = mount(f, "lobby", { mock: true });
   await flush();
   assert.strictEqual(f.calls[0].url, COMPBOOK_MOCK_URL);
+  const want = m.sec.byClass("tcb-pick")[2].dataset.compId;
   m.sec.byClass("tcb-pick")[2].click();
   await flush();
   assert.ok(!f.calls.some((c) => c.url === COMPBOOK_SELECT_URL), "mock must not POST");
-  assert.strictEqual(m.sec.byClass("tcb-row")[2].getAttribute("data-selected"), "1");
+  // s182 C5 S5: the picked comp leads the list, so it is row 0 after the select.
+  assert.strictEqual(m.sec.byClass("tcb-row")[0].dataset.compId, want);
+  assert.strictEqual(m.sec.byClass("tcb-row")[0].getAttribute("data-selected"), "1");
   // a refresh keeps the local choice
   m.timers.handlers[0].fn();
   await flush();
-  assert.strictEqual(m.sec.byClass("tcb-row")[2].getAttribute("data-selected"), "1");
+  assert.strictEqual(m.sec.byClass("tcb-row")[0].getAttribute("data-selected"), "1");
 });
 
 test("unmount stops the schedule and hides the host; a new mount starts clean", async () => {
@@ -787,10 +836,11 @@ test("css: every var(--x) is defined in the repo's own token files", () => {
 });
 
 test("css: buttons meet the hit floor, show a focus ring, no raw dark literals", () => {
-  // One shared rule block carries the floor for all three button classes.
-  const floor = CSS.match(/((?:\.tft-compbook \.tcb-(?:pick|clear|chip)[,\s]*)+)\{[^}]*min-height:\s*var\(--hit-min\)/);
+  // One shared rule block carries the floor for every button class (s182 C5
+  // adds the per-row expand toggle, tcb-toggle).
+  const floor = CSS.match(/((?:\.tft-compbook \.tcb-(?:pick|clear|toggle|chip)[,\s]*)+)\{[^}]*min-height:\s*var\(--hit-min\)/);
   assert.ok(floor, "no hit-floor rule");
-  for (const sel of ["tcb-pick", "tcb-clear", "tcb-chip"]) assert.ok(floor[1].includes(sel), sel);
+  for (const sel of ["tcb-pick", "tcb-clear", "tcb-toggle", "tcb-chip"]) assert.ok(floor[1].includes(sel), sel);
   assert.ok(/:focus-visible/.test(CSS));
   assert.ok(/box-shadow:\s*var\(--focus-ring\)/.test(CSS));
   assert.ok(!/outline:\s*var\(--focus-ring\)/.test(CSS), "--focus-ring is a box-shadow value");

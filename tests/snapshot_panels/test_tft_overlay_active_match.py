@@ -448,3 +448,95 @@ def test_overlay_advice_scan_ignores_the_item_name_inside_the_card(
         page.close()
         ctx.close()
     assert not errors, f"JS errors [tft_round]: {errors[:3]}"
+
+
+# s182 C5 (audit M1 + M2): a worst-case Comp Book - a 2-line-length label, 9 of
+# the longest unit names on the late board and the longest item names - must
+# still fit the planner slot without clipping, and its payload text (unit names,
+# carry items, trait targets) must read at >= 13px. The old card clipped ~13-20px
+# at 11px; this pins the fix.
+_WORST_BOOK = {
+    "ok": True, "status": "ready", "set_id": 19, "live": False, "frozen": False,
+    "book": {
+        "set_id": 19, "version": "c5worst001",
+        "selected_comp_id": "c5-worst",
+        "comps": (
+            [{
+                "comp_id": "c5-worst", "origin": "operator", "source_label": "PINNED",
+                "label": "Arcanist Bodyguard Sniper Reroll Line XX",
+                "inferred": True,
+                "sample": {"games": 7, "avg_placement": 3.2, "insufficient": False},
+                "units": {f"DA_WC_{i}": {"name": n, "cost": 5} for i, n in enumerate(
+                    ["Gwen Prestige", "Fiddlesticks", "Tahm Kench", "Miss Fortune",
+                     "Twisted Fate", "Xin Zhao", "Nunu Willump", "Aurelion Sol",
+                     "Renata Glasc"])},
+                "boards": {"early": [f"DA_WC_{i}" for i in range(4)],
+                           "mid": [f"DA_WC_{i}" for i in range(6)],
+                           "late": [f"DA_WC_{i}" for i in range(9)]},
+                "carry": {"unit_api": "DA_WC_7", "name": "Aurelion Sol", "cost": 5,
+                          "item_names": ["Gargoyle Stoneplate", "Guinsoo's Rageblade",
+                                         "Rabadon's Deathcap"],
+                          "items": ["a", "b", "c"], "items_source": "computed",
+                          "item_sources": ["computed", "computed", "computed"]},
+                "trait_targets": [{"trait": "Arcanist", "count": 4},
+                                  {"trait": "Bodyguard", "count": 2},
+                                  {"trait": "Sniper", "count": 2}],
+            }]
+            + [{"comp_id": f"c5-f{i}", "origin": "solver", "source_label": "UNTESTED",
+                "label": f"Filler comp {i}", "units": {}, "boards": {},
+                "carry": {"unit_api": "x"}, "trait_targets": []}
+               for i in range(11)]
+        ),
+    },
+}
+
+_PLANNER = ".ovx-widget[data-ovx-id='w-tft-planner']"
+_FIT_JS = (
+    "(sel) => { const w = document.querySelector(sel);"
+    " const px = (q) => Array.from(document.querySelectorAll(q))"
+    "   .map(e => parseFloat(getComputedStyle(e).fontSize));"
+    " const names = px('.ovc-stage-names'), items = px('.ovc-item'), tr = px('.ovc-traits');"
+    " return { clip: w.scrollHeight - w.clientHeight,"
+    "   minName: names.length ? Math.min(...names) : null,"
+    "   minItem: items.length ? Math.min(...items) : null,"
+    "   minTrait: tr.length ? Math.min(...tr) : null }; }"
+)
+
+
+@pytest.mark.parametrize("active", [False, True])
+def test_overlay_comp_card_fits_the_slot_and_reads_at_13px(active, mock_server, pw_browser):
+    """M1 + M2 measured: the planner widget never clips (scrollHeight <=
+    clientHeight) and every unit name / item / trait target reads at >= 13px,
+    PASSIVE and ACTIVE, on the worst case the model allows."""
+    ctx = pw_browser.new_context(viewport={"width": 1920, "height": 1080})
+    page = ctx.new_page()
+    page.add_init_script(_WS_STUB)
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    mock_server._store["data"] = {}
+    page.route(
+        "**/data/ui_mock/tft_compbook.json",
+        lambda route: route.fulfill(status=200, content_type="application/json",
+                                    body=json.dumps(_WORST_BOOK)),
+    )
+    try:
+        page.goto(mock_server.url + "/?ui_mock=1&mode=tft&overlay=1",
+                  wait_until="domcontentloaded", timeout=15_000)
+        if active:
+            page.evaluate("() => document.documentElement.classList.add('rc-shell-active')")
+        page.wait_for_function(_WAIT_TFT_FIELD, timeout=10_000)
+        page.wait_for_function(
+            "(sel) => { const w = document.querySelector(sel);"
+            " return !!w && !w.hidden && w.querySelector('.ovc-root'); }",
+            arg=_PLANNER, timeout=10_000)
+        page.evaluate("() => document.fonts.ready.then(() => true)")
+        page.wait_for_timeout(120)
+        m = page.evaluate(_FIT_JS, _PLANNER)
+        assert m["clip"] <= 0, f"the planner clips by {m['clip']}px (active={active}): {m}"
+        for key in ("minName", "minItem", "minTrait"):
+            if m[key] is not None:
+                assert m[key] >= 13, f"{key} is {m[key]}px, under the 13px floor (active={active})"
+    finally:
+        page.close()
+        ctx.close()
+    assert not errors, f"JS errors (active={active}): {errors[:3]}"

@@ -123,7 +123,7 @@ e1650e39982db629b48bf96d3d5a5872ef0d58da267b7cb8ae045ea813b219a3  web/css/panels
 
 bc1af3dba2070731780a4a440d01d3f81509ddf64e509a02800b08c4bb65a06f  web/css/panels/team_context.css
 
-b3e8773d7123e63782ee4301e8cb3e8eff30ee13dd39bb412ba2d8409e2e46e5  web/css/panels/tft_comps.css
+516ab99611cf7c9e911bca549b2cc80d9a9c57532cb779f8afa4cb310e448a8e  web/css/panels/tft_comps.css
 
 24fac064e6358868dafd4bfec177800be22ce230466922665122fc884882aec2  web/css/panels/ward_heat.css
 

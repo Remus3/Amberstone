@@ -1153,6 +1153,22 @@ def _with_selection(book: dict, n: int) -> dict:
                 version=_mod("tft.engine.compbook").book_version(book, chosen))
 
 
+def _fit_suppressed(now: float, live: bool) -> bool:
+    """s182 C5 (audit P2 / B4 / RM-892): fail safe toward suppression for the
+    post-game fit line. True whenever a live game cannot be RULED OUT, so the
+    previous finished game's board fit can never reach an in-game surface:
+
+    - the normal live gate fires (a fresh captured round or the health flags), OR
+    - the per-round store still holds an OPEN match (a round is present). An open
+      round that is merely STALE is the detection-gap case the audit flags: the
+      game is still up while capture lagged, so `live` alone would read False and
+      let the stale fit through. A genuinely finished game closes the open match
+      (the live payload reports no round), so the real post-game fit is kept."""
+    if live:
+        return True
+    return _live_cached(now).get("round") is not None
+
+
 def _last_match_fit(model: dict | None, book: dict) -> dict | None:
     """Return the comp nearest the newest finished game's final board: post-game only, never live."""
     last = model.get("last_match") if model else None
@@ -1187,7 +1203,9 @@ def build_engine_compbook(qs: dict, now: float | None = None) -> dict:
     if book is not None:
         out["book"] = _with_selection(book, n)
         out["set_complete"] = bool(book.get("set_complete"))
-        if not live:
+        # s182 C5: the fit line is served only when a live game is ruled out
+        # (fail safe toward suppression, P2); a detection gap keeps it null.
+        if not _fit_suppressed(now, live):
             out["last_match_fit"] = _last_match_fit(model, book)
     return out
 

@@ -291,11 +291,17 @@ test("model: one comp reads '1 comp'", () => {
   assert.strictEqual(compCardModel(p, {}).head_text, "Comp Book - 1 comp");
 });
 
-test("model: a pick marks exactly one list row and keeps payload order (no reorder)", () => {
+test("model: a pick marks exactly one list row, leads with it (S1), rest keep book order", () => {
   const p = withSelected(readMock(), "s-92d4a6c801"); // the LAST comp
   const m = compCardModel(p, {});
-  assert.deepStrictEqual(m.list.map((r) => r.comp_id), p.book.comps.map((c) => c.comp_id));
+  // s182 C5 S1: the picked comp leads the ACTIVE list so it is reachable without
+  // scrolling; the rest keep book order.
+  assert.strictEqual(m.list[0].comp_id, "s-92d4a6c801");
+  assert.strictEqual(m.list[0].is_selected, true);
   assert.deepStrictEqual(m.list.filter((r) => r.is_selected).map((r) => r.comp_id), ["s-92d4a6c801"]);
+  const order = p.book.comps.map((c) => c.comp_id);
+  const rest = m.list.slice(1).map((r) => r.comp_id);
+  assert.deepStrictEqual(rest, order.filter((id) => id !== "s-92d4a6c801"));
 });
 
 test("model: a pick that is not in the book resolves to no pick", () => {
@@ -364,12 +370,14 @@ test("model: a comp with no label reads its top trait targets, else the carry, e
   assert.strictEqual(compCardModel(p, {}).list[4].label, "-");
 });
 
-test("model: the list is capped at 8 rows and says how many are not shown", () => {
+test("model: the ACTIVE list carries EVERY comp (S1), so comps past 8 are pickable in game", () => {
   const m = compCardModel(bigBook(12), {});
-  assert.strictEqual(m.list.length, 8);
-  assert.strictEqual(m.more, 4);
+  // s182 C5 S1: no LIST_MAX cap - all 12 comps are listed (the .ovc-list
+  // scrolls), and nothing is hidden behind a "+N" count.
+  assert.strictEqual(m.list.length, 12);
+  assert.strictEqual(m.more, 0);
   assert.strictEqual(m.head_text, "Comp Book - 12 comps");
-  assert.strictEqual(compCardModel(bigBook(8), {}).more, 0);
+  assert.strictEqual(compCardModel(bigBook(8), {}).list.length, 8);
 });
 
 test("model: every backend status has its friendly text, and none shows a list", () => {
@@ -474,14 +482,16 @@ function mountCtl(opts = {}) {
 const zones = (body) => body.querySelectorAll("[data-rc-zone]");
 const allText = (body) => body.textContent;
 
-test("passive card with a pick: label, badge, sample, carry, items, three stages, traits - and NO zone", async () => {
+test("passive card with a pick: label, badge, sample, carry, items, Start / Final boards, traits - and NO zone", async () => {
   const t = mountCtl();
   t.render();
   await flush();
   t.render();
   const text = allText(t.body);
+  // s182 C5 M1: the compact card paints the opener ("Start") and the FINAL board
+  // ("Final") only - Mid is dropped to free the height the 13 px text needs.
   for (const want of ["Ahri line (own games)", "PINNED", "6g avg 3.2", "Ahri", "Rabadon's Deathcap",
-    "Blue Buff", "Jeweled Gauntlet", "Early", "Mid", "Late", "Lillia, Neeko, Gragas, Annie",
+    "Blue Buff", "Jeweled Gauntlet", "Start", "Final", "Lillia, Neeko, Gragas, Annie",
     "Akali KDA", "Arcanist 4", "Bodyguard 2"]) {
     assert.ok(text.includes(want), `missing "${want}" in: ${text}`);
   }
@@ -502,7 +512,7 @@ test("passive without a pick: 'Comp Book - N comps' and three labels with badges
   assert.strictEqual(zones(t.body).length, 0);
 });
 
-test("passive card hides the list; ACTIVE shows <= 8 rows and every row plus the clear control is a zone", async () => {
+test("passive card hides the list; ACTIVE shows EVERY row (S1) plus the clear control as zones", async () => {
   const big = bigBook(12);
   big.book.selected_comp_id = big.book.comps[1].comp_id;
   const t = mountCtl({ payload: big, active: false });
@@ -517,7 +527,8 @@ test("passive card hides the list; ACTIVE shows <= 8 rows and every row plus the
   t.render();
   assert.strictEqual(list.hidden, false, "active: list shown");
   const rows = t.body.querySelectorAll(".ovc-row");
-  assert.strictEqual(rows.length, 8);
+  // s182 C5 S1: all 12 comps are reachable (the list scrolls), none hidden.
+  assert.strictEqual(rows.length, 12);
   for (const r of rows) {
     assert.strictEqual(r.tagName, "BUTTON");
     assert.ok(r.hasAttribute("data-rc-zone"), "row is a zone");
@@ -525,7 +536,7 @@ test("passive card hides the list; ACTIVE shows <= 8 rows and every row plus the
   }
   const clear = t.body.querySelector(".ovc-clear");
   assert.ok(clear && clear.hasAttribute("data-rc-zone"), "clear control is a zone");
-  assert.ok(allText(t.body).includes("4 more not shown"), allText(t.body));
+  assert.ok(!allText(t.body).includes("more not shown"), "no comp is hidden behind a +N");
   // back to passive: the list leaves, the zones leave with it
   t.setActive(false);
   t.render();
@@ -610,13 +621,15 @@ test("pressing the picked row again clears the pick (toggle button)", async () =
   assert.deepStrictEqual(picks, [{ comp_id: null }]);
 });
 
-test("the clear control closes the list, after the rows", async () => {
+test("the clear control leads the list, above the rows (S2)", async () => {
   const t = mountCtl({ active: true });
   t.render();
   await flush();
   t.render();
   const list = t.body.querySelector(".ovc-list");
-  assert.strictEqual(list.children.at(-1).className, "ovc-clear");
+  // s182 C5 S2: the Clear control is the FIRST child so it never falls below the
+  // scroll fold; the scrolling rows follow it.
+  assert.strictEqual(list.children[0].className, "ovc-clear");
 });
 
 test("the clear control POSTs a null pick", async () => {
@@ -930,17 +943,23 @@ test("a new version (a pick changed) still reuses every row node by comp_id", as
   await flush();
   t.render();
   const before = t.body.querySelectorAll(".ovc-row");
-  before[1].focus();
+  const focused = before[1];
+  focused.focus();
   t.advance(COMPBOOK_REFRESH_MS + 1);
   t.render();
   await flush();
   t.render();
   const after = t.body.querySelectorAll(".ovc-row");
   assert.strictEqual(after.length, before.length);
-  after.forEach((n, i) => assert.strictEqual(n, before[i], `row ${i} survived the version change`));
-  assert.strictEqual(t.doc.activeElement, before[1]);
+  // s182 C5 S1: the picked comp leads the list, so the version change REORDERS
+  // the rows; every node is still REUSED (kept by comp_id), never rebuilt, and
+  // the focused node stays focused through the move.
+  assert.deepStrictEqual(new Set(after), new Set(before), "every row node is reused by comp_id");
+  assert.strictEqual(t.doc.activeElement, focused, "focus followed the moved node");
   assert.strictEqual(after.filter((r) => r.getAttribute("aria-pressed") === "true").length, 1);
-  assert.ok(after.find((r) => r.getAttribute("aria-pressed") === "true").textContent.includes("Yone line"));
+  const picked = after.find((r) => r.getAttribute("aria-pressed") === "true");
+  assert.ok(picked.textContent.includes("Yone line"));
+  assert.strictEqual(after[0], picked, "the picked comp now leads the list");
 });
 
 test("passive <-> active flips toggle nodes, never rebuild them", async () => {
@@ -958,7 +977,7 @@ test("passive <-> active flips toggle nodes, never rebuild them", async () => {
   assert.strictEqual(t.body.querySelector(".ovc-list"), list);
 });
 
-test("the stage rows are fixed (Early / Mid / Late always painted) so a thin comp never reflows the card", async () => {
+test("the card paints a fixed Start / Final pair (S1), so a thin comp never reflows it", async () => {
   const p = withSelected(readMock(), "s-92d4a6c801");
   const c = p.book.comps.find((x) => x.comp_id === "s-92d4a6c801");
   c.boards.early = [];
@@ -966,9 +985,10 @@ test("the stage rows are fixed (Early / Mid / Late always painted) so a thin com
   t.render();
   await flush();
   t.render();
-  assert.strictEqual(t.body.querySelectorAll(".ovc-stage").length, 3);
+  // s182 C5 M1: two stage rows (Start = early, Final = late); Mid is not painted.
+  assert.strictEqual(t.body.querySelectorAll(".ovc-stage").length, 2);
   const text = allText(t.body);
-  assert.ok(text.includes("Early") && text.includes("Mid") && text.includes("Late"));
+  assert.ok(text.includes("Start") && text.includes("Final"));
   assert.strictEqual(t.body.querySelectorAll(".ovc-item").length, 3);
 });
 
@@ -1004,20 +1024,22 @@ test("model: a computed item reads '<name>*' and flags the carry; observed items
   assert.strictEqual(compCardModel(p, {}).selected.carry.computed, true);
 });
 
-test("DOM: the INFERRED word shows in the head for an inferred pick and hides for a plain one", async () => {
+test("DOM: the INFERRED word shows on the pick card for an inferred pick and hides for a plain one", async () => {
   const inf = mountCtl({ payload: withSelected(readMock(), "s-7c5e90b2f1") });
   inf.render();
   await flush();
   inf.render();
-  const head = inf.body.querySelector(".ovt-head");
-  assert.ok(visText(head).includes(INFERRED_TEXT), visText(head));
-  const badge = head.querySelector(".ovc-inf");
+  // s182 C5 N5/M1: the in-card title head is dropped on the pick card, so
+  // INFERRED rides the card's own metadata line (.ovc-card .ovc-id).
+  const idRow = inf.body.querySelector(".ovc-card").querySelector(".ovc-id");
+  assert.ok(visText(idRow).includes(INFERRED_TEXT), visText(idRow));
+  const badge = idRow.querySelector(".ovc-inf");
   assert.ok(/inferred/.test(badge.getAttribute("aria-label")), "named for a screen reader");
+  assert.strictEqual(inf.body.querySelector(".ovt-head").hidden, true, "the duplicate title head is hidden");
   const plain = mountCtl();
   plain.render();
   await flush();
   plain.render();
-  assert.ok(!visText(plain.body.querySelector(".ovt-head")).includes(INFERRED_TEXT));
   assert.ok(!visText(plain.body).includes(INFERRED_TEXT), "a plain pick paints no INFERRED anywhere");
 });
 

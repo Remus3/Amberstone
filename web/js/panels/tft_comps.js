@@ -209,7 +209,11 @@ export function compBookViewModel(payload, phase) {
   const usable = book !== null && _str(p.status) !== "set_not_ingested";
   const comps = usable && Array.isArray(book.comps) ? book.comps.filter(_isObj) : [];
   const selectedId = usable ? (_str(book.selected_comp_id) || null) : null;
-  const rows = comps.map((c) => _rowModel(c, selectedId));
+  const unordered = comps.map((c) => _rowModel(c, selectedId));
+  // s182 C5 S5: the picked comp leads the list so it is the first thing read and
+  // reaching it never scrolls the lobby off screen; the rest keep book order.
+  const selRow = unordered.find((r) => r.is_selected);
+  const rows = selRow ? [selRow, ...unordered.filter((r) => r !== selRow)] : unordered;
   let statusText = _statusText(p);
   if (!statusText && rows.length === 0) statusText = "No comps yet";
   if (rows.length > 0) statusText = "";
@@ -281,11 +285,22 @@ function _buildRow(doc, comp_id) {
   inf.hidden = true;
   const sample = _el(doc, "span", "tcb-sample");
   sub.append(inf, sample);
+  // s182 C5 S5: a per-row expand control collapses every comp to its header
+  // (badge + label + carry snippet + sample) so a full book is a short scroll;
+  // the picked comp and any the player opens show the full detail.
+  const toggle = _el(doc, "button", "tcb-toggle");
+  toggle.type = "button";
+  toggle.dataset.toggleId = comp_id;
+  toggle.setAttribute("aria-expanded", "false");
   const pick = _el(doc, "button", "tcb-pick");
   pick.type = "button";
   pick.dataset.compId = comp_id;
-  top.append(badge, label, sub, pick);
+  top.append(badge, label, sub, toggle, pick);
 
+  // the carry snippet rides the header so a collapsed row still names the carry
+  const snip = _el(doc, "div", "tcb-snip");
+
+  const detail = _el(doc, "div", "tcb-detail");
   const carryLine = _el(doc, "div", "tcb-carry");
   const carryLab = _el(doc, "span", "tcb-k", "Carry");
   const carryVal = _el(doc, "span", "tcb-v");
@@ -307,13 +322,15 @@ function _buildRow(doc, comp_id) {
   traitsLine.append(traitsLab, traitsVal);
 
   const foot = _el(doc, "div", "tcb-foot");
-  li.append(top, carryLine, stages, traitsLine, foot);
+  detail.append(carryLine, stages, traitsLine, foot);
+  li.append(top, snip, detail);
   return {
-    li, badge, label, inf, sample, pick, carryVal, itemsVal, stageVals, traitsVal, foot,
+    li, badge, label, inf, sample, toggle, pick, snip, detail,
+    carryVal, itemsVal, stageVals, traitsVal, foot,
   };
 }
 
-function _paintRow(parts, r, filter) {
+function _paintRow(parts, r, filter, open) {
   const { li } = parts;
   _setText(parts.badge, r.source_label);
   _setAttr(parts.badge, "data-src", r.source_label);
@@ -330,6 +347,8 @@ function _paintRow(parts, r, filter) {
   _setAttr(parts.pick, "aria-label",
     (r.is_selected ? "Selected comp: " : "Select comp: ") + r.label);
   _setAttr(li, "data-selected", r.is_selected ? "1" : "0");
+  // the carry snippet is the one detail a collapsed row keeps on screen
+  _setText(parts.snip, r.carry_text === DASH ? DASH : "Carry: " + r.carry_text);
   _setText(parts.carryVal, r.carry_text);
   _setText(parts.itemsVal, r.items.join(", ")
     + (r.items_note ? " (" + r.items_note + ")" : ""));
@@ -342,6 +361,15 @@ function _paintRow(parts, r, filter) {
   if (r.notes) foot.push(r.notes);
   _setText(parts.foot, foot.join(" - "));
   _setHidden(parts.foot, foot.length === 0);
+  // open: the selected row, or one the player expanded. Collapsed -> detail out
+  // of flow, header + carry snippet only.
+  _setHidden(parts.detail, !open);
+  _setHidden(parts.snip, open);
+  _setAttr(parts.toggle, "aria-expanded", open ? "true" : "false");
+  _setText(parts.toggle, open ? "Hide" : "Details");
+  _setAttr(parts.toggle, "aria-label",
+    (open ? "Hide details for " : "Show details for ") + r.label);
+  _setAttr(li, "data-open", open ? "1" : "0");
   _setHidden(li, filter !== "ALL" && r.source_label !== filter);
 }
 
@@ -409,6 +437,7 @@ function _focusKey(ctl) {
   const a = ctl.doc.activeElement;
   if (!a || !ctl.shell.sec.contains || !ctl.shell.sec.contains(a)) return null;
   if (a === ctl.shell.clear) return { clear: true };
+  if (a.dataset && a.dataset.toggleId) return { toggleId: a.dataset.toggleId };
   if (a.dataset && a.dataset.compId) return { compId: a.dataset.compId };
   if (a.dataset && a.dataset.filter) return { filter: a.dataset.filter };
   return null;
@@ -420,6 +449,7 @@ function _restoreFocus(ctl, key) {
   if (a && ctl.shell.sec.contains(a)) return; // focus survived
   let target = null;
   if (key.clear) target = ctl.shell.clear;
+  else if (key.toggleId && ctl.rows.has(key.toggleId)) target = ctl.rows.get(key.toggleId).toggle;
   else if (key.compId && ctl.rows.has(key.compId)) target = ctl.rows.get(key.compId).pick;
   else if (key.filter) target = ctl.chips.get(key.filter);
   if (target && typeof target.focus === "function") target.focus();
@@ -431,7 +461,12 @@ function _render(ctl) {
   let msg = "";
   if (ctl.pickFailed) msg = PICK_FAILED;
   else if (ctl.stale && vm.rows.length > 0) msg = STALE_NOTICE;
-  const sig = JSON.stringify([vm, ctl.filter, msg, ctl.busy]);
+  // prune open ids that left the book, so the set cannot grow without bound
+  const present = new Set(vm.rows.map((r) => r.comp_id));
+  for (const id of [...ctl.open]) if (!present.has(id)) ctl.open.delete(id);
+  const openOf = (r) => r.is_selected || ctl.open.has(r.comp_id);
+  const sig = JSON.stringify([vm, ctl.filter, msg, ctl.busy,
+    vm.rows.filter(openOf).map((r) => r.comp_id)]);
   if (sig === ctl.sig) return; // unchanged: touch nothing
   ctl.sig = sig;
   const focus = _focusKey(ctl);
@@ -478,9 +513,10 @@ function _render(ctl) {
     if (!parts) {
       parts = _buildRow(ctl.doc, r.comp_id);
       parts.pick.addEventListener("click", () => ctl.onPick(r.comp_id));
+      parts.toggle.addEventListener("click", () => ctl.onToggle(r.comp_id));
       ctl.rows.set(r.comp_id, parts);
     }
-    _paintRow(parts, r, ctl.filter);
+    _paintRow(parts, r, ctl.filter, openOf(r));
     if (sh.list.children[i] !== parts.li) {
       sh.list.insertBefore(parts.li, sh.list.children[i] || null);
     }
@@ -608,12 +644,17 @@ export function mountTftCompBook(containerEl, state, opts) {
     ctl = {
       el: containerEl, doc, shell, phase, payload: { status: "warming" }, filter: "ALL",
       pickFailed: false, stale: false, busy: false, sig: "", inflight: null, destroyed: false,
-      rows: new Map(), chips: new Map(), timers, timer: null,
+      rows: new Map(), chips: new Map(), open: new Set(), timers, timer: null,
       mock: opts && opts.mock !== undefined ? Boolean(opts.mock) : _isMockPage(doc),
       fetchImpl: (opts && opts.fetchImpl) || ((u, i) => fetch(u, i)),
-      onPick: null,
+      onPick: null, onToggle: null,
     };
     ctl.onPick = (id) => { _pick(ctl, id); };
+    ctl.onToggle = (id) => {
+      if (ctl.open.has(id)) ctl.open.delete(id);
+      else ctl.open.add(id);
+      _render(ctl);
+    };
     shell.clear.addEventListener("click", () => {
       if (shell.clear.getAttribute("aria-disabled") === "true") return;
       _pick(ctl, null);

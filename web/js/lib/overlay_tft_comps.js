@@ -86,6 +86,11 @@ const LABEL_MAX = 40;
 const NAME_MAX = 28;
 const ID_MAX = 48;
 const STAGES = Object.freeze([["early", "Early"], ["mid", "Mid"], ["late", "Late"]]);
+// s182 C5 M1: the compact in-game card paints the opener and the FINAL board
+// only (the target), dropping the transitional Mid row to free the height M2's
+// 13 px text needs; Mid stays in the model (the dashboard twin and tests read
+// it). "Start" = early, "Final" = late.
+const CARD_STAGES = Object.freeze([["early", "Start"], ["late", "Final"]]);
 // The signal render() throws when the panel has nothing to show: the TFT render
 // pass hides a panel whose render throws (overlay_tft.js renderTftOverlay).
 const IDLE_MESSAGE = "comp book idle";
@@ -165,6 +170,13 @@ function _stageNames(c, key) {
 
 function _inferred(c) {
   return c.inferred === true;
+}
+
+// s182 C5 S1: the picked row leads the ACTIVE picker so it is reachable without
+// scrolling; the rest keep book order (stable). No pick -> book order unchanged.
+function _selectedFirst(rows, hit) {
+  if (!hit) return rows;
+  return [hit, ...rows.filter((r) => r !== hit)];
 }
 
 function _selectedModel(c, label, sample) {
@@ -260,12 +272,15 @@ export function compCardModel(payload, opts) {
     visible: true,
     head_text: `${TITLE} - ${n} ${n === 1 ? "comp" : "comps"}`,
     selected: hit ? _selectedModel(hit.comp, hit.row.source_label, hit.row.sample_text) : null,
-    list: rows.slice(0, LIST_MAX).map((r) => r.row),
+    // s182 C5 S1: the ACTIVE picker lists EVERY comp (the .ovc-list scrolls), so
+    // comps past the old 8-row cap can be picked in game; the list is ordered
+    // selected-first so the picked comp is reachable without scrolling.
+    list: _selectedFirst(rows, hit).map((r) => r.row),
     brief: rows.slice(0, BRIEF_MAX).map((r) => ({
       comp_id: r.row.comp_id, label: r.row.label, source_label: r.row.source_label,
       inferred: r.row.inferred,
     })),
-    more: Math.max(0, n - LIST_MAX),
+    more: 0,
   };
 }
 
@@ -312,14 +327,17 @@ export const COMPS_OVERLAY_CSS = [
   P + ".ovc-card { display: flex; flex-direction: column; min-width: 0; padding: 2px 6px;",
   "  border-radius: 4px; background: rgba(var(--ovx-bg-nested), 0.9); }",
   P + ".ovc-id { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 0; }",
-  // a label is whole words on up to two lines (40 chars at most, so it never
-  // reaches the clamp's ellipsis); only unit and item names are never cut either
+  // s182 C5: the label is ONE line in the compact in-game card (the full label
+  // rides the ACTIVE list row and the dashboard); a long one ellipsises rather
+  // than spend a second line of the 228 px budget M1/M2 need.
   P + ".ovc-label {",
   "  min-width: 0; color: rgba(var(--ovx-text), 0.96);",
   "  font-size: var(--fs-ov-chip); font-weight: 700; line-height: 1.25;",
-  "  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;",
+  "  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden;",
   "  overflow-wrap: anywhere;",
   "}",
+  // the ACTIVE list row keeps a 2-line label (that list scrolls, so no budget)
+  P + ".ovc-row .ovc-label { -webkit-line-clamp: 2; }",
   P + ".ovc-sample {",
   "  flex: none; color: rgba(var(--ovx-text), 0.80);",
   "  font-size: var(--fs-ov-head); font-variant-numeric: tabular-nums; white-space: nowrap;",
@@ -333,22 +351,31 @@ export const COMPS_OVERLAY_CSS = [
   P + ".ovc-carry-cost { color: rgba(var(--ovx-text), 0.70); font-size: var(--fs-ov-head);",
   "  font-variant-numeric: tabular-nums; }",
   P + ".ovc-items { display: flex; flex-wrap: wrap; gap: 2px 3px; }",
+  // s182 C5 M2: carry items are payload the player reads in game, so >= 13px
   P + ".ovc-item {",
   "  padding: 0 4px; border-radius: 3px; border: 1px solid rgba(var(--ovx-gold), 0.18);",
   "  background: rgba(var(--ovx-bg-nested), 0.9); color: rgba(var(--ovx-text), 0.92);",
-  "  font-size: var(--fs-ov-head); line-height: 1.2;",
+  "  font-size: var(--fs-ov-chip); line-height: 1.25;",
   "}",
   P + ".ovc-stages { margin: 0; display: flex; flex-direction: column; gap: 1px; }",
-  P + ".ovc-stage { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 4px; align-items: start; }",
+  P + ".ovc-stage { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 4px; align-items: start; }",
+  // the Final (late) board is the target: the stage label stays small, the unit
+  // names it carries are 13px; capped to 3 lines with a "+N" the model computes
   P + ".ovc-stage-lab { margin: 0; color: rgba(var(--ovx-gold), 0.85); font-size: var(--fs-ov-head);",
-  "  font-weight: 700; line-height: 1.2; }",
-  P + ".ovc-stage-names { margin: 0; color: rgba(var(--ovx-text), 0.92); font-size: var(--fs-ov-head);",
-  "  line-height: 1.2; overflow-wrap: anywhere; }",
-  P + ".ovc-traits { color: rgba(var(--ovx-cyan), 0.92); font-size: var(--fs-ov-head);",
-  "  line-height: 1.25; font-variant-numeric: tabular-nums; }",
+  "  font-weight: 700; line-height: 1.3; }",
+  P + ".ovc-stage-names { margin: 0; color: rgba(var(--ovx-text), 0.92); font-size: var(--fs-ov-chip);",
+  "  line-height: 1.22; overflow-wrap: anywhere;",
+  "  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }",
+  P + ".ovc-stage-names[data-stage=\"early\"] { -webkit-line-clamp: 1; }",
+  P + ".ovc-traits { color: rgba(var(--ovx-cyan), 0.92); font-size: var(--fs-ov-chip);",
+  "  line-height: 1.25; font-variant-numeric: tabular-nums;",
+  "  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }",
   P + ".ovc-brief { display: flex; flex-direction: column; gap: 3px; }",
-  P + ".ovc-brief-head { padding: 0 2px; color: rgba(var(--ovx-text), 0.80); font-size: var(--fs-ov-head);",
-  "  line-height: 1.25; font-variant-numeric: tabular-nums; }",
+  // s182 C5 S4: a nested 0.9 backing so the brief head clears contrast over
+  // bright game pixels (on the bare 0.58 frame it read 3.25:1 over white)
+  P + ".ovc-brief-head { padding: 2px 6px; border-radius: 4px;",
+  "  background: rgba(var(--ovx-bg-nested), 0.9); color: rgba(var(--ovx-text), 0.80);",
+  "  font-size: var(--fs-ov-head); line-height: 1.25; font-variant-numeric: tabular-nums; }",
   P + ".ovc-brief-row { display: flex; flex-direction: column; gap: 1px; min-width: 0;",
   "  padding: 2px 6px; border-radius: 4px; background: rgba(var(--ovx-bg-nested), 0.9); }",
   P + ".ovc-brief-row .ovc-badges { align-self: flex-start; }",
@@ -463,12 +490,19 @@ function _build(doc, body, handlers) {
   card.hidden = true;
   const id = _el(doc, "div", "ovc-id");
   const cardBadge = _badge(doc);
+  // s182 C5 N5: INFERRED rides the card's own metadata line (the in-card title
+  // head is dropped on the pick card - the widget frame already labels it - to
+  // free the ~20 px the 13 px payload needs within the 228 px slot, M1).
+  const cardInf = _infBadge(doc);
   const cardLabel = _el(doc, "span", "ovc-label", DASH);
   const cardSample = _el(doc, "span", "ovc-sample", DASH);
   id.appendChild(cardBadge);
+  id.appendChild(cardInf);
   id.appendChild(cardSample);
-  card.appendChild(id);
+  // s182 C5 S3: the comp LABEL leads the card (what to build); the source badge
+  // and sample follow as metadata - the eye lands on the comp, not provenance.
   card.appendChild(cardLabel);
+  card.appendChild(id);
   const carry = _el(doc, "div", "ovc-carry");
   carry.appendChild(_el(doc, "span", "ovc-carry-lab", "Carry"));
   const carryName = _el(doc, "span", "ovc-carry-name", DASH);
@@ -490,10 +524,11 @@ function _build(doc, body, handlers) {
   card.appendChild(itemsEl);
   const stagesEl = _el(doc, "dl", "ovc-stages");
   const stages = {};
-  for (const [key, text] of STAGES) {
+  for (const [key, text] of CARD_STAGES) {
     const row = _el(doc, "div", "ovc-stage");
     row.appendChild(_el(doc, "dt", "ovc-stage-lab", text));
     const names = _el(doc, "dd", "ovc-stage-names", DASH);
+    names.setAttribute("data-stage", key);
     stages[key] = names;
     row.appendChild(names);
     stagesEl.appendChild(row);
@@ -531,17 +566,17 @@ function _build(doc, body, handlers) {
   const rowsEl = _el(doc, "div", "ovc-rows");
   const more = _el(doc, "div", "ovc-more", "");
   more.hidden = true;
-  // the clear control closes the list: the rows are what the operator came for,
-  // and pressing the picked row again clears it too (it is a toggle button)
+  // s182 C5 S2: the Clear control sits ABOVE the rows so it never falls below
+  // the scroll fold; the rows (selected-first, S1) follow and scroll on their own.
+  list.appendChild(clear);
   list.appendChild(rowsEl);
   list.appendChild(more);
-  list.appendChild(clear);
   root.appendChild(list);
 
   body.appendChild(root);
   return {
-    root, title, headInf, status, card, cardBadge, cardLabel, cardSample, carryName, carryCost,
-    carryNote, items,
+    root, head, title, headInf, status, card, cardBadge, cardInf, cardLabel, cardSample,
+    carryName, carryCost, carryNote, items,
     stages, traits, brief, briefHead, briefRows, list, clear, rowsEl, more, rows: new Map(), doc,
   };
 }
@@ -617,22 +652,33 @@ function _paint(dom, m, handlers) {
   const showList = hasList && m.active;
   _setText(dom.briefHead, m.head_text);
   _setHidden(dom.card, !showCard);
-  _setHidden(dom.headInf, !(showCard && m.selected.inferred));
+  // the in-card title head is only for the ACTIVE picker / status line; the pick
+  // card and the brief carry their own heading (N5, and the M1 height budget)
+  _setHidden(dom.head, showCard || showBrief);
+  _setHidden(dom.headInf, true);
   _setHidden(dom.brief, !showBrief);
   _setHidden(dom.list, !showList);
 
   if (m.selected) {
     const s = m.selected;
     _paintBadge(dom.cardBadge, s.source_label);
+    _setHidden(dom.cardInf, !s.inferred);
     _setText(dom.cardLabel, s.label);
+    // the label and the Final board are clamped to bound the card (M1); keep
+    // the whole text on title so a clamped line is never silently lost
+    _setAttr(dom.cardLabel, "title", s.label);
     // an UNTESTED comp's badge already says it; the slot then stays empty
     _setText(dom.cardSample, s.source_label === "UNTESTED" ? "" : s.sample_text);
     _setText(dom.carryName, s.carry.name);
     _setText(dom.carryCost, s.carry.cost === null ? DASH : `${s.carry.cost}-cost`);
     _setHidden(dom.carryNote, !s.carry.computed);
     for (let i = 0; i < dom.items.length; i += 1) _setText(dom.items[i], s.carry.item_text[i]);
-    for (const [key] of STAGES) _setText(dom.stages[key], s.stage_text[key]);
+    for (const [key] of CARD_STAGES) {
+      _setText(dom.stages[key], s.stage_text[key]);
+      _setAttr(dom.stages[key], "title", s.stage_text[key]);
+    }
     _setText(dom.traits, s.traits_text);
+    _setAttr(dom.traits, "title", s.traits_text);
   }
   for (let i = 0; i < dom.briefRows.length; i += 1) {
     const r = m.brief[i];
