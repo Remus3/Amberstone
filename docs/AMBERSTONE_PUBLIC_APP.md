@@ -1,0 +1,120 @@
+# Amberstone - public ow-electron app program
+
+Status: ACTIVE program, s182 (2026-12-06). This doc captures the whole program
+durably so it survives a /clear - the session scratchpad is ephemeral, this file
+is tracked. It is the canonical spec for the public Amberstone app; ADR-020
+records the injection ruling and ADR-019 the desktop harness.
+
+Scope note: nothing in this doc is a secret. The Riot domain-verification tokens
+are public by design and may appear here. The Cloudflare API token value does NOT
+appear here (it lives only at a path outside the repo; see External state).
+
+## 1. The pivot decision
+
+The original idea was a PRIVATE / bridge app: a thin local companion that fed
+RC's own dashboard. That was BLOCKED by Overwolf - a private, telemetry-style
+bridge is not something Overwolf will approve or distribute.
+
+The program was reframed to a PUBLIC, front-facing ow-electron desktop app:
+
+- A real, full desktop window that a user installs from the Overwolf App Store.
+- Monetized ONLY by Overwolf Ads shown in the DESKTOP WINDOW ONLY (no in-game
+  ad surface, no third-party ad network, no other monetization).
+- Backed by Riot PRODUCTION API keys (not a personal/dev key) for the public app.
+
+This is the only shape Overwolf will approve, and it is the shape Riot's
+production-app review expects.
+
+## 2. Compliance envelope (MUST / MUST-NOT)
+
+MUST:
+
+- Be a full desktop-window app (not a bare bridge, not an invisible helper).
+- Show Overwolf Ads in the desktop window only; no other monetization and no
+  third-party ad/monetization network.
+- Host an EULA, a privacy policy, and an IAB-compliant CMP (consent management
+  for ads) - all reachable from the app and the site (amberstone.lol/terms,
+  /privacy).
+- Carry the Riot mandatory disclaimer verbatim (see section 6).
+- Show the user ONLY their OWN data in post-game review.
+
+MUST-NOT:
+
+- No bridge/telemetry/private-companion behavior.
+- No augment data and no win-rates ANYWHERE in the product (not in-game, not
+  post-game, not on the site). This is a hard line.
+- No live-board advice during a TFT game (per B4 / RM-892): the in-game surface
+  is a static, pre-picked Comp Book, never real-time "do this now" coaching off
+  the live board.
+- No third-party monetization layered on top of Overwolf Ads.
+- No self-authored injector or custom DLL into any Riot game process (ADR-020).
+
+## 3. Live-data mechanism (GEP) and the vision cutover
+
+Live TFT state comes from the Overwolf Game Events Provider (GEP), delivered
+in-process via ow-electron. GEP injection is Overwolf's signed `gep-loader.dll`
+into the game process; this is the Riot-approved integration path and is
+permitted (ADR-020). A self-authored injector is forbidden.
+
+- GEP in-process events supply TFT traits on the UE5 standalone TFT client.
+- Augments are deliberately NOT consumed or shown (compliance, section 2).
+- GEP CUTOVER PLAN: replace vision with GEP wherever GEP can supply the data
+  (TFT traits today). Vision is KEPT for what GEP cannot cover: post-game review
+  (PGR) and League Summoner's Rift / ARAM / Arena live coaching.
+
+So the end state is: GEP for live TFT, vision for PGR and the League modes.
+
+## 4. External state as of 2026-12-06
+
+- Domain amberstone.lol registered; DNS + hosting on Cloudflare; Cloudflare Pages
+  project name `amberstone`; site is LIVE with TLS.
+- Cloudflare deploy token: stored at a path OUTSIDE the repo under the RC sidecar
+  Tools directory (`cloudflare_api_token.txt`). The token VALUE is never
+  committed, logged, or recorded in any tracked file - including this one.
+- Riot LoL PRODUCTION app: id 918925, Game Focus = League of Legends, Product URL
+  https://amberstone.lol. Domain-verified; status PENDING REVIEW.
+- Riot TFT PRODUCTION app: id 918930, Game Focus = Teamfight Tactics, Product URL
+  https://amberstone.lol. Domain-verified; status PENDING REVIEW.
+- Riot domain verification is EXACT-match and ONE-TIME per app. To (re)verify an
+  app, set site/riot.txt to ONLY that app's verification code and redeploy; do
+  NOT list multiple codes (a two-line file with both tokens FAILS). LoL app
+  a8af66f7-5d4c-4387-a849-1d9c687267cb verified 2026-12-06; TFT app
+  9720cfb6-d6ad-449b-b843-365974e799e6 verified 2026-12-06. Tracked site/riot.txt
+  currently holds the TFT token (last verified; harmless, verification is
+  one-time).
+- Overwolf: app idea submitted and the $20 submission fee paid; Overwolf is
+  AWAITING the Riot-approval screenshot before it proceeds / issues the Overwolf
+  API key.
+- rc-gep companion: BUILT (dev-mode). It is currently a bare bridge-style
+  companion and MUST be reframed into a full desktop-window app per the section 2
+  compliance envelope before it can ship publicly.
+- Set 19 TFT trait gap: the 30/50 trait breakpoints are taken from patch notes;
+  20 class traits still await CommunityDragon Set 19 data or a working TFT data
+  key pull (RM-2144..RM-2147).
+
+## 5. Riot mandatory disclaimer (verbatim)
+
+Amberstone isn't endorsed by Riot Games and doesn't reflect the views or opinions
+of Riot Games or anyone officially involved in producing or managing Riot Games
+properties. Riot Games, and all associated properties are trademarks or
+registered trademarks of Riot Games, Inc.
+
+## 6. Next steps
+
+- [ ] Wait on Riot approval emails for both production apps (918925 LoL, 918930
+      TFT); expected ~3 weeks from 2026-12-06.
+- [ ] On Riot approval, capture the Riot-approval screenshot and send it to
+      Overwolf to unlock the Overwolf API key.
+- [ ] Reframe rc-gep from a bridge into a full desktop-window ow-electron app
+      (full window + Overwolf Ads in-window + IAB CMP) per section 2.
+- [ ] Wire the GEP->vision cutover: GEP for live TFT traits, vision retained for
+      PGR and League SR/ARAM/Arena.
+- [ ] Close the Set 19 trait gap (RM-2144..RM-2147): pull the 20 class traits
+      from CommunityDragon Set 19 or a working TFT key once available.
+- [ ] Site polish: confirm the 404 page deploys, keep README.md and wrangler.toml
+      out of the public asset set via .assetsignore.
+- [ ] Verify EULA + privacy + IAB CMP are hosted and reachable before the public
+      launch.
+
+See also: ADR-020 (injection ruling), ADR-019 (desktop E2E harness), ROADMAP.md
+(program rows), docs/TFT_PROGRAM.md (TFT engine spec).

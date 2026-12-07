@@ -29,6 +29,7 @@ adding a row here in the same commit.
 | [017](ADR-017-worktree-relative-hook-tools.md) | Git hooks run the committing checkout's OWN gate tools (worktree-relative); the exposure is documented, not closed | Accepted (closes RM-432 by decision) |
 | [018](ADR-018-tft-engine-separate-from-daemon-slayer.md) | The TFT comp/item engine is a separate in-process package (`tft/engine/`, provisional name Augur in ONE constant), not part of Daemon Slayer | Accepted (program spec `docs/TFT_PROGRAM.md`) |
 | [019](ADR-019-desktop-e2e-harness.md) | Operator-ordered desktop E2E harness (`tools/desktop_e2e/`, pywinauto UIA + mss from a tools venv under `<sidecar>\RC\Tools`), input only to windows the run started, never to Riot / League / TFT / Vanguard, STOP file, evidence under `<sidecar>\RC\Walk` | Accepted (operator order s182, 2026-12-06; R3 and halt-boundary carve-outs) |
+| [020](ADR-020-overwolf-gep-injection.md) | Overwolf's signed `gep-loader.dll` GEP injection into the TFT process via ow-electron is permitted; a self-authored injector / custom DLL stays FORBIDDEN | Accepted (operator order s182, 2026-12-06; dev-mode + eventual public app only) |
 
 ## Reading order for a new session
 
@@ -47,7 +48,9 @@ before changing how a hook resolves a tool). Frontend: **008**
 (asset hash). Test guards: **015** (repo-root enumeration - read before writing
 or converting any guard that sweeps the whole tree). Desktop automation: **019** (the
 desktop E2E harness and its rails - read before driving any desktop window or installing
-a tool). Retired: **004** -> **012**
+a tool). Game integration: **020** (Overwolf GEP injection is permitted, a
+self-authored injector is not - read before touching live TFT data capture or the
+ow-electron app). Retired: **004** -> **012**
 (bridge).
 
 Related routing: open work is `ROADMAP.md`, aspirational is `BACKLOG.md`, the per-item
