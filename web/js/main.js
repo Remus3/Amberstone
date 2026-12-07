@@ -95,6 +95,8 @@ import { initOverlayLayout } from './lib/overlay_layout.js';
 // S134 N9: the TFT overlay panels (vitals / board / lobby HP). Self-gates on the
 // overlay shell and on /api/state.mode_key == "tft"; fed the full state below.
 import { renderTftOverlay } from './lib/overlay_tft.js';
+// s182 S4: the in-game Comp Book card, in the reserved TFT planner slot above.
+import { registerTftCompsPanel } from './lib/overlay_tft_comps.js';
 // RC2 E1: per-panel visibility gate (separate in-game / out-of-game toggles).
 import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibility.js';
 
@@ -7615,7 +7617,12 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // RC Overlay Doctrine (docs/OVERLAY_DOCTRINE.md): the movable, position-
   // persistent widget field. Lifts each cue mount to an absolutely-positioned
   // Hextech widget the operator drags + saves. Self-gates on the overlay shell.
-  if (document.body.dataset.shell === "overlay") initOverlayLayout();
+  if (document.body.dataset.shell === "overlay") {
+    // s182 S4: join the TFT field's planner slot BEFORE the layout places the
+    // widgets. Static Comp Book card; its own fetch schedule (lib/overlay_tft_comps.js).
+    registerTftCompsPanel();
+    initOverlayLayout();
+  }
   // RC2 E1: build the Panel Visibility settings card + apply the persisted
   // per-context (in-game / out-of-game) panel toggles. Self-guards on the
   // overlay shell (overlay.css owns that surface). Wires its own re-apply.

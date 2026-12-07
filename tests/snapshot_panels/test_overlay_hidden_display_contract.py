@@ -154,10 +154,11 @@ def test_every_hidden_overlay_element_computes_display_none(mock_server, pw_brow
         assert not errors, f"{label} JS errors: {errors[:3]}"
     # Anchors: the sweep saw a real page, and the TFT run reached its
     # runtime mounts (3 panels + 3 pips on each of the 12 unit slots,
-    # overlay_tft.js BOARD_SLOTS), so an empty enumeration cannot pass. The
-    # League runs build no TFT mount.
+    # overlay_tft.js BOARD_SLOTS, + the idle Comp Book mount s182 S4 registers
+    # in the planner slot), so an empty enumeration cannot pass. The League
+    # runs build no TFT mount.
     assert total > 300, f"sweep checked only {total} elements"
-    assert forced_by_mode["tft"] == 3 + 3 * 12, forced_by_mode
+    assert forced_by_mode["tft"] == 3 + 1 + 3 * 12, forced_by_mode
     assert forced_by_mode["sr"] == 0, forced_by_mode
     assert not failures, (
         "hidden overlay elements that still compute a display (add a [hidden] "

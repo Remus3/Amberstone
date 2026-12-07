@@ -1,0 +1,810 @@
+// web/js/lib/overlay_tft_comps.js
+//
+// s182 S4 - the in-game TFT "Comp Book" card: the comps worth building this
+// set, readable at a glance while the game runs (operator goal: comp builds to
+// follow WHILE IN GAME). It fills the reserved overlay planner slot
+// (overlay_tft.js TFT_PLANNER_SLOT) through registerTftOverlayPanel().
+//
+// What it shows (docs rulings R1 / R2 / R4, section 3.4):
+//   PASSIVE (click-through, no [data-rc-zone] anywhere)
+//     - with a pick: the comp's label, its SOURCE badge and sample, the carry
+//       and its three items, the Early / Mid / Late unit names, trait targets;
+//     - without a pick: "Comp Book - N comps" and up to three labels + badges.
+//   ACTIVE (the operator flipped the overlay interactive)
+//     - the list, up to eight rows, each a button with badge + sample; a row
+//       press picks that comp (POST COMPBOOK_SELECT_URL), the clear control
+//       drops the pick. Rows and the clear control carry [data-rc-zone].
+//
+// The four source labels are fixed by the route (R2): PINNED (the operator's
+// own file), OWN-HISTORY, CLUSTER (past lobbies, aggregate) and UNTESTED (the
+// trait-math seeds). UNTESTED never shows a number; a thin own sample says so
+// plainly ("(low)").
+//
+// R1 - STATIC. The card never reads game state: no board fit, no owned-unit
+// highlight, no contest count, no re-ordering. render() takes the TFT overlay
+// model and the /api/state envelope only to read the phase for the fetch
+// schedule. Nothing it paints depends on the board, gold, HP or lobby, and a
+// test pins that the text is identical for any state.
+//
+// R4 - its own fetch schedule, NO /api/state change: on the first render, when
+// state.tft_context.phase changes, every COMPBOOK_REFRESH_MS while the panel
+// is rendering, and right after a pick. The payload's book.version is the key:
+// rows are reused by comp_id and every node is updated in place, so a repaint
+// never rebuilds a control (an innerHTML rebuild kills keyboard focus).
+//
+// A fetch error never reaches the screen raw. With no book yet the panel stays
+// hidden while PASSIVE (it throws the documented hide signal) and reads "Comp
+// Book unavailable" once ACTIVE; with a book already held it keeps painting it
+// (the book is frozen for a live game anyway).
+//
+// No UI file may spell the engine's internal name (tests/test_tft_engine_guards
+// guard 1): the payload's engine field is never read here.
+//
+// Styles are one injected <style id="ovt-comps-style">, scoped to the overlay
+// shell, built only from the overlay.css section-0 tokens (palette law: no
+// color literal; an undefined var fails silently). The widget frame and the
+// .ovt-head row come from overlay.css and overlay_tft.js. ASCII only.
+
+import { registerTftOverlayPanel, renderTftOverlay, TFT_PLANNER_SLOT } from "./overlay_tft.js";
+
+export const COMPBOOK_URL = "/api/tft/engine/compbook";
+export const COMPBOOK_MOCK_URL = "/data/ui_mock/tft_compbook.json";
+export const COMPBOOK_SELECT_URL = "/api/tft/engine/compbook/select";
+export const COMPBOOK_REFRESH_MS = 60000;
+// After a failed fetch the next try is soon, not a full minute: the common
+// failure is RC still starting while the overlay is already up.
+const ERROR_RETRY_MS = 10000;
+
+export const SOURCE_LABELS = Object.freeze(["PINNED", "OWN-HISTORY", "CLUSTER", "UNTESTED"]);
+export const STATUS_TEXT = Object.freeze({
+  loading: "Comp Book loading",
+  warming: "Comp Book loading",
+  set_not_ingested: "Set data missing for this set",
+  empty: "No comps yet",
+  error: "Comp Book unavailable",
+});
+
+const DASH = "-";
+const TITLE = "Comp Book";
+const LIST_MAX = 8;
+const BRIEF_MAX = 3;
+const ITEM_SLOTS = 3;
+const TRAIT_MAX = 3;
+const LABEL_MAX = 40;
+const NAME_MAX = 28;
+const ID_MAX = 48;
+const STAGES = Object.freeze([["early", "Early"], ["mid", "Mid"], ["late", "Late"]]);
+// The signal render() throws when the panel has nothing to show: the TFT render
+// pass hides a panel whose render throws (overlay_tft.js renderTftOverlay).
+const IDLE_MESSAGE = "comp book idle";
+
+// -- pure model ------------------------------------------------------------------
+
+function _obj(v) {
+  return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+}
+
+// 7-bit printable ASCII only (a stray glyph from a hand-edited file must never
+// reach the screen), whitespace collapsed, clamped. "" for a non-string.
+function _ascii(v, max) {
+  if (typeof v !== "string") return "";
+  return v.replace(/[^\x20-\x7e]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function _int(v, lo, hi) {
+  return typeof v === "number" && Number.isFinite(v) && Math.round(v) >= lo && Math.round(v) <= hi
+    ? Math.round(v) : null;
+}
+
+// A payload the card can read: the route answers 200 always, a body that is not
+// a status object (the audit server's {}, an {ok:false}) is "unavailable".
+function _usable(p) {
+  const o = _obj(p);
+  return typeof o.status === "string" && o.status !== "" && o.ok !== false;
+}
+
+function _sourceLabel(c) {
+  if (c.origin === "solver") return "UNTESTED";
+  return SOURCE_LABELS.includes(c.source_label) ? c.source_label : "UNTESTED";
+}
+
+// "6g avg 3.2" for a measured comp, "UNTESTED" for an untested one (never a
+// number), "2g avg 4.5 (low)" when the sample sits under the games floor.
+function _sampleText(c, label) {
+  if (label === "UNTESTED") return "UNTESTED";
+  const s = _obj(c.sample);
+  const games = _int(s.games, 0, 9999);
+  if (games === null) return DASH;
+  const avg = typeof s.avg_placement === "number" && Number.isFinite(s.avg_placement)
+    ? s.avg_placement.toFixed(1) : DASH;
+  return `${games}g avg ${avg}${s.insufficient === true ? " (low)" : ""}`;
+}
+
+function _traits(c) {
+  const out = [];
+  for (const t of Array.isArray(c.trait_targets) ? c.trait_targets : []) {
+    const o = _obj(t);
+    const name = _ascii(o.trait, 24);
+    const n = _int(o.count, 1, 99);
+    if (name && n !== null) out.push(`${name} ${n}`);
+  }
+  return out;
+}
+
+function _carryName(c) {
+  const k = _obj(c.carry);
+  const fromUnits = _obj(_obj(c.units)[k.unit_api]).name;
+  return _ascii(k.name, NAME_MAX) || _ascii(fromUnits, NAME_MAX) || DASH;
+}
+
+function _label(c) {
+  const own = _ascii(c.label, LABEL_MAX);
+  if (own) return own;
+  const t = _traits(c).slice(0, 2);
+  if (t.length) return t.join(" + ");
+  return _carryName(c);
+}
+
+function _stageNames(c, key) {
+  const b = _obj(c.boards)[key];
+  const units = _obj(c.units);
+  return (Array.isArray(b) ? b : []).map((api) => _ascii(_obj(units[api]).name, NAME_MAX) || DASH);
+}
+
+function _selectedModel(c, label, sample) {
+  const k = _obj(c.carry);
+  const names = Array.isArray(k.item_names) ? k.item_names : [];
+  const items = [];
+  for (let i = 0; i < ITEM_SLOTS; i += 1) items.push(_ascii(names[i], NAME_MAX) || DASH);
+  const stages = {};
+  const stageText = {};
+  for (const [key] of STAGES) {
+    stages[key] = _stageNames(c, key);
+    stageText[key] = stages[key].length ? stages[key].join(", ") : DASH;
+  }
+  const traits = _traits(c).slice(0, TRAIT_MAX);
+  return {
+    comp_id: _ascii(c.comp_id, ID_MAX),
+    label: _label(c),
+    source_label: label,
+    sample_text: sample,
+    carry: { name: _carryName(c), cost: _int(k.cost, 1, 9), items },
+    stages,
+    stage_text: stageText,
+    traits,
+    traits_text: traits.length ? traits.join(", ") : DASH,
+  };
+}
+
+/**
+ * Pure view model of the Comp Book card from a GET /api/tft/engine/compbook
+ * body. Every display string is final ("-" for anything unknown), ASCII, and
+ * free of the payload's engine field. The card never reads game state (R1).
+ *
+ * @param {object|null} payload - the route body, or null when none is held.
+ * @param {{active?:boolean, loading?:boolean, error?:boolean}} [opts] - active:
+ *   the overlay is interactive; loading / error: the fetch state while no
+ *   payload is held.
+ * @returns {{visible:boolean, active:boolean, status:string, status_text:string,
+ *   head_text:string, selected:null|object, list:object[], brief:object[], more:number}}
+ */
+export function compCardModel(payload, opts) {
+  const o = _obj(opts);
+  const active = o.active === true;
+  const base = {
+    visible: false, active, status: "", status_text: "", head_text: TITLE,
+    selected: null, list: [], brief: [], more: 0,
+  };
+  const say = (status) => ({ ...base, visible: true, status, status_text: STATUS_TEXT[status] });
+
+  if (!_usable(payload)) {
+    if (!active) return base; // nothing to say yet, and a HUD does not nag
+    // a body that arrived but is not a book (the audit server's {}, an ok:false)
+    // is the same "unavailable" as a failed fetch
+    const held = payload !== null && payload !== undefined;
+    return say(o.error === true || held ? "error" : "loading");
+  }
+  const p = _obj(payload);
+  if (p.status === "warming") return say("warming");
+  if (p.status === "set_not_ingested") return say("set_not_ingested");
+  const comps = (Array.isArray(_obj(p.book).comps) ? p.book.comps : [])
+    .filter((c) => c && typeof c === "object" && _ascii(c.comp_id, ID_MAX));
+  if (p.status === "empty" || !comps.length) return say(p.status === "ready" || p.status === "empty" ? "empty" : "error");
+
+  const pick = _ascii(_obj(p.book).selected_comp_id, ID_MAX);
+  const rows = comps.map((c) => {
+    const label = _sourceLabel(c);
+    return {
+      comp: c,
+      row: {
+        comp_id: _ascii(c.comp_id, ID_MAX),
+        label: _label(c),
+        source_label: label,
+        sample_text: _sampleText(c, label),
+        is_selected: false,
+      },
+    };
+  });
+  const hit = rows.find((r) => r.row.comp_id === pick);
+  if (hit) hit.row.is_selected = true;
+  const n = rows.length;
+  return {
+    ...base,
+    visible: true,
+    head_text: `${TITLE} - ${n} ${n === 1 ? "comp" : "comps"}`,
+    selected: hit ? _selectedModel(hit.comp, hit.row.source_label, hit.row.sample_text) : null,
+    list: rows.slice(0, LIST_MAX).map((r) => r.row),
+    brief: rows.slice(0, BRIEF_MAX).map((r) => ({
+      comp_id: r.row.comp_id, label: r.row.label, source_label: r.row.source_label,
+    })),
+    more: Math.max(0, n - LIST_MAX),
+  };
+}
+
+// -- injected styles ----------------------------------------------------------------
+
+const STYLE_ID = "ovt-comps-style";
+const P = 'body[data-shell="overlay"] .ovt-panel ';
+
+export const COMPS_OVERLAY_CSS = [
+  // The widget's usable height is the slot (y 836) down to 16 px above the screen
+  // bottom (overlay_layout _applyPos --ovx-maxh = 228 design px); the tallest
+  // card (a 9-unit late board) is measured at ~214, so nothing scrolls or clips.
+  P + ".ovc-root { display: flex; flex-direction: column; gap: 2px; min-width: 0; }",
+  P + ".ovc-root [hidden] { display: none; }",
+  P + ".ovc-root .ovt-head { margin: 0; }",
+  P + ".ovc-status {",
+  "  padding: 4px 6px; border-radius: 4px; background: rgba(var(--ovx-bg-nested), 0.9);",
+  "  color: rgba(var(--ovx-text), 0.85); font-size: var(--fs-ov-chip); line-height: 1.3;",
+  "}",
+  P + ".ovc-badge {",
+  "  flex: none; padding: 0 5px; border-radius: 3px; border: 1px solid rgba(var(--ovx-text), 0.35);",
+  "  background: rgba(var(--ovx-bg-nested), 0.9); color: rgba(var(--ovx-text), 0.92);",
+  "  font-size: var(--fs-ov-head); font-weight: 700; letter-spacing: 0.06em;",
+  "  line-height: 1.35; text-transform: uppercase; white-space: nowrap;",
+  "}",
+  P + '.ovc-badge[data-src="PINNED"] {',
+  "  border-color: rgba(var(--ovx-gold), 0.85); color: rgb(var(--ovx-gold));",
+  "}",
+  P + '.ovc-badge[data-src="OWN-HISTORY"] {',
+  "  border-color: rgba(var(--ovx-cyan), 0.85); color: rgb(var(--ovx-cyan));",
+  "}",
+  // untested: dashed amber, so it never reads as a measured comp
+  P + '.ovc-badge[data-src="UNTESTED"] {',
+  "  border-style: dashed; border-color: rgba(var(--ovx-warn), 0.9); color: rgb(var(--ovx-warn));",
+  "}",
+  // the card text sits on the nested 0.9 backing like every other TFT cell: on the
+  // bare 0.58 frame the 11 px names measured under contrast over bright game pixels
+  P + ".ovc-card { display: flex; flex-direction: column; min-width: 0; padding: 2px 6px;",
+  "  border-radius: 4px; background: rgba(var(--ovx-bg-nested), 0.9); }",
+  P + ".ovc-id { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 0; }",
+  // a label is whole words on up to two lines (40 chars at most, so it never
+  // reaches the clamp's ellipsis); only unit and item names are never cut either
+  P + ".ovc-label {",
+  "  min-width: 0; color: rgba(var(--ovx-text), 0.96);",
+  "  font-size: var(--fs-ov-chip); font-weight: 700; line-height: 1.25;",
+  "  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;",
+  "  overflow-wrap: anywhere;",
+  "}",
+  P + ".ovc-sample {",
+  "  flex: none; color: rgba(var(--ovx-text), 0.80);",
+  "  font-size: var(--fs-ov-head); font-variant-numeric: tabular-nums; white-space: nowrap;",
+  "}",
+  P + ".ovc-carry {",
+  "  display: flex; align-items: baseline; gap: 6px; min-width: 0;",
+  "  color: rgba(var(--ovx-text), 0.95); font-size: var(--fs-ov-chip); line-height: 1.25;",
+  "}",
+  P + ".ovc-carry-lab { color: rgba(var(--ovx-gold), 0.85); font-size: var(--fs-ov-head); font-weight: 700; }",
+  P + ".ovc-carry-name { font-weight: 700; }",
+  P + ".ovc-carry-cost { color: rgba(var(--ovx-text), 0.70); font-size: var(--fs-ov-head);",
+  "  font-variant-numeric: tabular-nums; }",
+  P + ".ovc-items { display: flex; flex-wrap: wrap; gap: 2px 3px; }",
+  P + ".ovc-item {",
+  "  padding: 0 4px; border-radius: 3px; border: 1px solid rgba(var(--ovx-gold), 0.18);",
+  "  background: rgba(var(--ovx-bg-nested), 0.9); color: rgba(var(--ovx-text), 0.92);",
+  "  font-size: var(--fs-ov-head); line-height: 1.2;",
+  "}",
+  P + ".ovc-stages { margin: 0; display: flex; flex-direction: column; gap: 1px; }",
+  P + ".ovc-stage { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 4px; align-items: start; }",
+  P + ".ovc-stage-lab { margin: 0; color: rgba(var(--ovx-gold), 0.85); font-size: var(--fs-ov-head);",
+  "  font-weight: 700; line-height: 1.2; }",
+  P + ".ovc-stage-names { margin: 0; color: rgba(var(--ovx-text), 0.92); font-size: var(--fs-ov-head);",
+  "  line-height: 1.2; overflow-wrap: anywhere; }",
+  P + ".ovc-traits { color: rgba(var(--ovx-cyan), 0.92); font-size: var(--fs-ov-head);",
+  "  line-height: 1.25; font-variant-numeric: tabular-nums; }",
+  P + ".ovc-brief { display: flex; flex-direction: column; gap: 3px; }",
+  P + ".ovc-brief-head { padding: 0 2px; color: rgba(var(--ovx-text), 0.80); font-size: var(--fs-ov-head);",
+  "  line-height: 1.25; font-variant-numeric: tabular-nums; }",
+  P + ".ovc-brief-row { display: flex; flex-direction: column; gap: 1px; min-width: 0;",
+  "  padding: 2px 6px; border-radius: 4px; background: rgba(var(--ovx-bg-nested), 0.9); }",
+  P + ".ovc-brief-row .ovc-badge { align-self: flex-start; }",
+  P + ".ovc-list { display: flex; flex-direction: column; gap: 2px; max-height: 176px; overflow-y: auto; }",
+  P + ".ovc-rows { display: flex; flex-direction: column; gap: 2px; }",
+  P + ".ovc-row, " + P + ".ovc-clear {",
+  "  display: flex; flex-direction: column; justify-content: center; gap: 1px; width: 100%;",
+  "  min-height: var(--hit-min); margin: 0; padding: 2px 6px; text-align: left; cursor: pointer;",
+  "  border-radius: 4px; border: 1px solid rgba(var(--ovx-gold), 0.18);",
+  "  background: rgba(var(--ovx-bg-nested), 0.9); color: rgba(var(--ovx-text), 0.95);",
+  "  font-family: inherit;",
+  "}",
+  P + ".ovc-row[aria-pressed=\"true\"] { border-color: rgb(var(--ovx-cyan)); }",
+  P + ".ovc-row:focus-visible, " + P + ".ovc-clear:focus-visible {",
+  "  outline: 2px solid rgb(var(--ovx-cyan)); outline-offset: 1px;",
+  "}",
+  P + ".ovc-row-top { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 0; }",
+  P + ".ovc-row-sample { color: rgba(var(--ovx-text), 0.80); font-size: var(--fs-ov-head);",
+  "  font-variant-numeric: tabular-nums; }",
+  P + ".ovc-clear { min-height: var(--hit-min); align-items: center; color: rgba(var(--ovx-text), 0.80);",
+  "  font-size: var(--fs-ov-chip); }",
+  P + ".ovc-more { padding: 2px 6px; color: rgba(var(--ovx-text), 0.62); font-size: var(--fs-ov-head); }",
+].join("\n");
+
+// -- DOM glue --------------------------------------------------------------------------
+
+function _doc(deps) {
+  return deps.doc || (typeof document !== "undefined" ? document : null);
+}
+
+function _el(doc, tag, cls, text) {
+  const n = doc.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+function _setText(node, text) {
+  if (node && node.textContent !== text) node.textContent = text;
+}
+
+function _setAttr(node, name, val) {
+  if (!node || !node.setAttribute) return;
+  if (val === "" || val === null || val === undefined) {
+    if (node.getAttribute(name) !== null) node.removeAttribute(name);
+  } else if (node.getAttribute(name) !== String(val)) {
+    node.setAttribute(name, String(val));
+  }
+}
+
+function _setHidden(node, hidden) {
+  if (node && node.hidden !== !!hidden) node.hidden = !!hidden;
+}
+
+function _ensureStyle(doc) {
+  if (!doc.getElementById || doc.getElementById(STYLE_ID)) return;
+  const st = doc.createElement("style");
+  st.id = STYLE_ID;
+  st.textContent = COMPS_OVERLAY_CSS;
+  (doc.head || doc.documentElement || doc.body).appendChild(st);
+}
+
+function _badge(doc) {
+  const b = _el(doc, "span", "ovc-badge", DASH);
+  return b;
+}
+
+function _paintBadge(node, label) {
+  _setText(node, label);
+  _setAttr(node, "data-src", label);
+}
+
+// Builds the card once into a panel body and returns the node refs the painter
+// updates in place. Nothing here is ever rebuilt (focus survival).
+function _build(doc, body, handlers) {
+  const root = _el(doc, "div", "ovc-root");
+  root.setAttribute("role", "group");
+  root.setAttribute("aria-label", TITLE);
+
+  const head = _el(doc, "div", "ovt-head");
+  const title = _el(doc, "span", "ovt-title", TITLE);
+  title.setAttribute("aria-hidden", "true");
+  head.appendChild(title);
+  root.appendChild(head);
+
+  const status = _el(doc, "div", "ovc-status", "");
+  status.hidden = true;
+  root.appendChild(status);
+
+  // PASSIVE, with a pick
+  const card = _el(doc, "section", "ovc-card");
+  card.hidden = true;
+  const id = _el(doc, "div", "ovc-id");
+  const cardBadge = _badge(doc);
+  const cardLabel = _el(doc, "span", "ovc-label", DASH);
+  const cardSample = _el(doc, "span", "ovc-sample", DASH);
+  id.appendChild(cardBadge);
+  id.appendChild(cardSample);
+  card.appendChild(id);
+  card.appendChild(cardLabel);
+  const carry = _el(doc, "div", "ovc-carry");
+  carry.appendChild(_el(doc, "span", "ovc-carry-lab", "Carry"));
+  const carryName = _el(doc, "span", "ovc-carry-name", DASH);
+  const carryCost = _el(doc, "span", "ovc-carry-cost", DASH);
+  carry.appendChild(carryName);
+  carry.appendChild(carryCost);
+  card.appendChild(carry);
+  const itemsEl = _el(doc, "div", "ovc-items");
+  const items = [];
+  for (let i = 0; i < ITEM_SLOTS; i += 1) {
+    const it = _el(doc, "span", "ovc-item", DASH);
+    items.push(it);
+    itemsEl.appendChild(it);
+  }
+  card.appendChild(itemsEl);
+  const stagesEl = _el(doc, "dl", "ovc-stages");
+  const stages = {};
+  for (const [key, text] of STAGES) {
+    const row = _el(doc, "div", "ovc-stage");
+    row.appendChild(_el(doc, "dt", "ovc-stage-lab", text));
+    const names = _el(doc, "dd", "ovc-stage-names", DASH);
+    stages[key] = names;
+    row.appendChild(names);
+    stagesEl.appendChild(row);
+  }
+  card.appendChild(stagesEl);
+  const traits = _el(doc, "div", "ovc-traits", DASH);
+  card.appendChild(traits);
+  root.appendChild(card);
+
+  // PASSIVE, no pick: a short brief
+  const brief = _el(doc, "section", "ovc-brief");
+  brief.hidden = true;
+  const briefHead = _el(doc, "div", "ovc-brief-head", TITLE);
+  brief.appendChild(briefHead);
+  const briefRows = [];
+  for (let i = 0; i < BRIEF_MAX; i += 1) {
+    const r = _el(doc, "div", "ovc-brief-row");
+    const b = _badge(doc);
+    const l = _el(doc, "span", "ovc-label", DASH);
+    r.appendChild(b);
+    r.appendChild(l);
+    r.hidden = true;
+    briefRows.push({ el: r, badge: b, label: l });
+    brief.appendChild(r);
+  }
+  root.appendChild(brief);
+
+  // ACTIVE: the picker. Rows are built per comp_id and reused (see _syncRows).
+  const list = _el(doc, "section", "ovc-list");
+  list.hidden = true;
+  const clear = _el(doc, "button", "ovc-clear", "Clear pick");
+  clear.setAttribute("type", "button");
+  clear.hidden = true;
+  clear.addEventListener("click", () => handlers.pick(null));
+  const rowsEl = _el(doc, "div", "ovc-rows");
+  const more = _el(doc, "div", "ovc-more", "");
+  more.hidden = true;
+  // the clear control closes the list: the rows are what the operator came for,
+  // and pressing the picked row again clears it too (it is a toggle button)
+  list.appendChild(rowsEl);
+  list.appendChild(more);
+  list.appendChild(clear);
+  root.appendChild(list);
+
+  body.appendChild(root);
+  return {
+    root, title, status, card, cardBadge, cardLabel, cardSample, carryName, carryCost, items,
+    stages, traits, brief, briefHead, briefRows, list, clear, rowsEl, more, rows: new Map(), doc,
+  };
+}
+
+function _buildRow(dom, compId, handlers) {
+  const doc = dom.doc;
+  const row = _el(doc, "button", "ovc-row");
+  row.setAttribute("type", "button");
+  row.setAttribute("data-rc-zone", "1");
+  row.setAttribute("data-comp-id", compId);
+  const top = _el(doc, "span", "ovc-row-top");
+  top.appendChild(_badge(doc));
+  top.appendChild(_el(doc, "span", "ovc-row-sample", DASH));
+  row.appendChild(top);
+  row.appendChild(_el(doc, "span", "ovc-label", DASH));
+  row.addEventListener("click", () => {
+    handlers.pick(row.getAttribute("aria-pressed") === "true" ? null : compId);
+  });
+  return row;
+}
+
+function _paintRow(row, r) {
+  const top = row.children[0];
+  _paintBadge(top.children[0], r.source_label);
+  _setText(top.children[1], r.sample_text);
+  _setText(row.children[1], r.label);
+  _setAttr(row, "aria-pressed", r.is_selected ? "true" : "false");
+  _setAttr(row, "aria-label", `${r.label}, ${r.source_label}, ${r.sample_text}`);
+}
+
+// Keyed reconcile: a row node lives as long as its comp_id is in the list, and
+// moves only when the order really differs - a focused row is never rebuilt or
+// needlessly re-inserted (either one drops focus).
+function _syncRows(dom, list, handlers) {
+  const want = new Set(list.map((r) => r.comp_id));
+  for (const [id, node] of [...dom.rows]) {
+    if (!want.has(id)) {
+      dom.rowsEl.removeChild(node);
+      dom.rows.delete(id);
+    }
+  }
+  let i = 0;
+  for (const r of list) {
+    let node = dom.rows.get(r.comp_id);
+    if (!node) {
+      node = _buildRow(dom, r.comp_id, handlers);
+      dom.rows.set(r.comp_id, node);
+    }
+    const cur = dom.rowsEl.children[i];
+    if (cur !== node) dom.rowsEl.insertBefore(node, cur || null);
+    _paintRow(node, r);
+    i += 1;
+  }
+}
+
+function _dropRows(dom) {
+  for (const [id, node] of [...dom.rows]) {
+    dom.rowsEl.removeChild(node);
+    dom.rows.delete(id);
+  }
+}
+
+function _paint(dom, m, handlers) {
+  const ok = !!m.status_text;
+  _setText(dom.status, m.status_text);
+  _setHidden(dom.status, !ok);
+  const hasList = !ok && m.list.length > 0;
+  const showCard = hasList && !m.active && !!m.selected;
+  const showBrief = hasList && !m.active && !m.selected;
+  const showList = hasList && m.active;
+  _setText(dom.briefHead, m.head_text);
+  _setHidden(dom.card, !showCard);
+  _setHidden(dom.brief, !showBrief);
+  _setHidden(dom.list, !showList);
+
+  if (m.selected) {
+    const s = m.selected;
+    _paintBadge(dom.cardBadge, s.source_label);
+    _setText(dom.cardLabel, s.label);
+    // an UNTESTED comp's badge already says it; the slot then stays empty
+    _setText(dom.cardSample, s.source_label === "UNTESTED" ? "" : s.sample_text);
+    _setText(dom.carryName, s.carry.name);
+    _setText(dom.carryCost, s.carry.cost === null ? DASH : `${s.carry.cost}-cost`);
+    for (let i = 0; i < dom.items.length; i += 1) _setText(dom.items[i], s.carry.items[i]);
+    for (const [key] of STAGES) _setText(dom.stages[key], s.stage_text[key]);
+    _setText(dom.traits, s.traits_text);
+  }
+  for (let i = 0; i < dom.briefRows.length; i += 1) {
+    const r = m.brief[i];
+    const slot = dom.briefRows[i];
+    _setHidden(slot.el, !(showBrief && r));
+    if (r) {
+      _paintBadge(slot.badge, r.source_label);
+      _setText(slot.label, r.label);
+    }
+  }
+  // PASSIVE paints no zone at all: the picker's rows exist only while ACTIVE,
+  // and the clear control carries its zone only while it is shown.
+  if (showList) _syncRows(dom, m.list, handlers);
+  else _dropRows(dom);
+  const showClear = showList && !!m.selected;
+  _setHidden(dom.clear, !showClear);
+  _setAttr(dom.clear, "data-rc-zone", showClear ? "1" : "");
+  _setText(dom.more, m.more > 0 ? `${m.more} more not shown` : "");
+  _setHidden(dom.more, !(showList && m.more > 0));
+}
+
+// -- controller: fetch schedule, pick, paint ------------------------------------------------
+
+function _defaultActive() {
+  try {
+    return document.documentElement.classList.contains("rc-shell-active");
+  } catch (_e) {
+    return false; // headless / locked-down document: PASSIVE (safe)
+  }
+}
+
+function _defaultMock() {
+  try {
+    return document.body.dataset.uiMock === "1" || document.body.getAttribute("data-ui-mock") === "1";
+  } catch (_e) {
+    return false;
+  }
+}
+
+function _phaseOf(state) {
+  const ctx = _obj(_obj(state).tft_context);
+  return typeof ctx.phase === "string" ? ctx.phase : "";
+}
+
+function _withPick(payload, id) {
+  if (!payload || !payload.book) return payload;
+  return { ...payload, book: { ...payload.book, selected_comp_id: id } };
+}
+
+/**
+ * The card's stateful half. Every external input is injectable so the tests
+ * need no browser: fetchFn, now (ms), isActive, isMock, doc.
+ * render(bodyEl, overlayModel, state) paints and returns whether the panel has
+ * anything to show.
+ */
+export function createCompsController(deps = {}) {
+  const fetchFn = deps.fetchFn || (typeof fetch === "function" ? (...a) => fetch(...a) : null);
+  const now = deps.now || (() => Date.now());
+  const isActive = deps.isActive || _defaultActive;
+  const isMock = deps.isMock || _defaultMock;
+  // Re-runs the TFT render pass with the last state seen. The pass only un-hides
+  // a panel on a state tick; a book that lands between ticks while the panel is
+  // idle (hidden) would otherwise wait for the next one.
+  const rerender = typeof deps.rerender === "function" ? deps.rerender : null;
+
+  const S = {
+    idle: true,
+    lastState: undefined,
+    payload: null,
+    fetchState: "idle", // idle -> loading -> ok | error
+    lastAt: null,
+    retryAt: 0,
+    inflight: false,
+    refetch: false,
+    phase: undefined,
+    mockPick: undefined,
+    dom: null,
+    body: null,
+  };
+
+  const model = () => compCardModel(S.payload, {
+    active: isActive(),
+    loading: S.fetchState !== "error",
+    error: S.fetchState === "error",
+  });
+
+  // Repaint from async work (a fetch landed, a pick applied) without waiting
+  // for the next state tick; a no-op until the card has been mounted.
+  function repaint() {
+    if (!S.dom) return;
+    const m = model();
+    if (m.visible) _paint(S.dom, m, handlers);
+  }
+
+  async function load() {
+    if (!fetchFn) return;
+    if (S.inflight) {
+      S.refetch = true;
+      return;
+    }
+    S.inflight = true;
+    S.lastAt = now();
+    if (S.fetchState === "idle") S.fetchState = "loading";
+    try {
+      const r = await fetchFn(isMock() ? COMPBOOK_MOCK_URL : COMPBOOK_URL, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!r || !r.ok) throw new Error("http");
+      const body = await r.json();
+      if (!_usable(body)) throw new Error("shape");
+      S.payload = isMock() && S.mockPick !== undefined ? _withPick(body, S.mockPick) : body;
+      S.fetchState = "ok";
+      S.retryAt = 0;
+    } catch (_e) {
+      // the raw error stays out of the UI; the last good book (if any) stays up
+      S.fetchState = "error";
+      S.retryAt = now() + ERROR_RETRY_MS;
+    } finally {
+      S.inflight = false;
+    }
+    repaint();
+    if (S.idle && rerender && S.lastState !== undefined && model().visible) {
+      try {
+        rerender(S.lastState);
+      } catch (_e) {
+        // a failed re-run waits for the next state tick
+      }
+    }
+    if (S.refetch) {
+      S.refetch = false;
+      await load();
+    }
+  }
+
+  async function pick(compId) {
+    const prev = S.payload && S.payload.book ? S.payload.book.selected_comp_id : null;
+    S.payload = _withPick(S.payload, compId);
+    repaint();
+    if (isMock() || !fetchFn) {
+      S.mockPick = compId;
+      return;
+    }
+    try {
+      const r = await fetchFn(COMPBOOK_SELECT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comp_id: compId }),
+      });
+      if (!r || !r.ok) throw new Error("select");
+    } catch (_e) {
+      S.payload = _withPick(S.payload, prev === undefined ? null : prev);
+      repaint();
+    }
+    await load(); // R4 (d): the book (and its version) after a pick
+  }
+
+  const handlers = { pick: (id) => { void pick(id); } };
+
+  function schedule(state) {
+    const t = now();
+    const phase = _phaseOf(state);
+    const phaseChanged = S.phase !== undefined && phase !== S.phase;
+    S.phase = phase;
+    let due = S.lastAt === null || phaseChanged;
+    if (!due) {
+      due = S.fetchState === "error" ? t >= S.retryAt : t - S.lastAt >= COMPBOOK_REFRESH_MS;
+    }
+    if (due) void load();
+  }
+
+  function render(bodyEl, _overlayModel, state) {
+    S.lastState = state;
+    schedule(state);
+    const m = model();
+    S.idle = !m.visible;
+    if (!m.visible) return false;
+    const doc = _doc(deps) || bodyEl.ownerDocument;
+    if (!S.dom || S.body !== bodyEl) {
+      _ensureStyle(doc);
+      S.dom = _build(doc, bodyEl, handlers);
+      S.body = bodyEl;
+    }
+    _paint(S.dom, m, handlers);
+    return true;
+  }
+
+  // The overlay flipped PASSIVE <-> ACTIVE between state ticks: paint now rather
+  // than on the next tick, and re-run the pass when the panel's visibility moved.
+  function notifyActive() {
+    if (!S.dom) return;
+    const m = model();
+    if (m.visible) _paint(S.dom, m, handlers);
+    if (m.visible === S.idle && rerender && S.lastState !== undefined) {
+      try {
+        rerender(S.lastState);
+      } catch (_e) {
+        // the next state tick re-runs it
+      }
+    }
+  }
+
+  return { render, load, pick, notifyActive, _state: S };
+}
+
+/**
+ * Registers the card into the reserved planner slot of the TFT overlay.
+ * Called once from main.js. Returns false when the host refused the spec.
+ */
+export function registerTftCompsPanel() {
+  const ctl = createCompsController({ rerender: renderTftOverlay });
+  // rc-shell lights ACTIVE with the "rc-shell-active" class on <html>
+  // (overlay_layout.js _isActiveMode); watch it so the picker appears on the flip.
+  try {
+    if (typeof MutationObserver === "function" && typeof document !== "undefined" && document.documentElement) {
+      new MutationObserver(() => ctl.notifyActive()).observe(document.documentElement, {
+        attributes: true, attributeFilter: ["class"],
+      });
+    }
+  } catch (_e) {
+    // a locked-down document keeps the per-tick path
+  }
+  return registerTftOverlayPanel({
+    id: TFT_PLANNER_SLOT.id,
+    mountId: TFT_PLANNER_SLOT.mountId,
+    label: "Comp Book",
+    x: TFT_PLANNER_SLOT.x,
+    y: TFT_PLANNER_SLOT.y,
+    w: TFT_PLANNER_SLOT.w,
+    hotkey: "active",
+    render(bodyEl, model, state) {
+      // Nothing to show: throw the documented hide signal (renderTftOverlay
+      // keeps a throwing extra panel hidden and still paints the built-ins).
+      if (!ctl.render(bodyEl, model, state)) throw new Error(IDLE_MESSAGE);
+    },
+  });
+}
+
+export const _internals = { STYLE_ID, IDLE_MESSAGE, LIST_MAX, BRIEF_MAX };

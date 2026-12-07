@@ -1,0 +1,972 @@
+// web/js/lib/overlay_tft_comps.test.mjs
+//
+// s182 S4: the in-game TFT Comp Book card (web/js/lib/overlay_tft_comps.js), run
+// with `node --test` (tests/test_web_lib_node_suite.py globs this directory).
+//
+// Fixture: web/data/ui_mock/tft_compbook.json, the route response of
+// GET /api/tft/engine/compbook as slice S3 serves it (pinned by
+// tests/test_tft_compbook_mock_contract_s182.py), built from the operator's own
+// Set 19 boards. Zero-dep posture (like overlay_idle.test.mjs): a hand-rolled DOM
+// stub, and every network / clock / mode input of the module is injected.
+//
+// What this pins (rulings R1, R4, section 3.4):
+//   - the pure model strings for a selected comp, no pick, and every status;
+//   - "-" padding, the four source labels, UNTESTED never carrying a number;
+//   - PASSIVE DOM carries no [data-rc-zone]; ACTIVE rows and the clear control do;
+//   - R1: the card never reads game state (no fit, highlight, contest, reorder);
+//   - no imperative word and no engine name in any rendered string;
+//   - R4: the fetch schedule, and a repaint that leaves the focused row's node
+//     identical (memory reference_innerhtml_repaint_destroys_focus).
+
+import test from "node:test";
+import assert from "node:assert";
+import fs from "node:fs";
+import path from "node:path";
+import url from "node:url";
+
+const HERE = path.dirname(url.fileURLToPath(import.meta.url));
+const ROOT = path.join(HERE, "..", "..", "..");
+const MOCK_FILE = path.join(ROOT, "web", "data", "ui_mock", "tft_compbook.json");
+const MODULE_FILE = path.join(HERE, "overlay_tft_comps.js");
+const readMock = () => JSON.parse(fs.readFileSync(MOCK_FILE, "utf8"));
+
+// The engine's display name is spelled in exactly one tracked code file
+// (tests/test_tft_engine_guards.py guard 1), so this file builds it from parts.
+const ENGINE = ["Au", "gur"].join("");
+
+// --- mini DOM -------------------------------------------------------------------
+
+class El {
+  constructor(tag, doc) {
+    this.tagName = String(tag).toUpperCase();
+    this.ownerDocument = doc;
+    this.children = [];
+    this.parentNode = null;
+    this._attrs = new Map();
+    this._classes = new Set();
+    this._text = "";
+    this._listeners = {};
+    this.hidden = false;
+    this.id = "";
+    this.scrollTop = 0;
+    const self = this;
+    this.classList = {
+      add: (...cs) => cs.forEach((c) => self._classes.add(c)),
+      remove: (...cs) => cs.forEach((c) => self._classes.delete(c)),
+      contains: (c) => self._classes.has(c),
+      toggle: (c, on) => {
+        const want = on === undefined ? !self._classes.has(c) : !!on;
+        if (want) self._classes.add(c);
+        else self._classes.delete(c);
+        return want;
+      },
+    };
+  }
+  get className() { return [...this._classes].join(" "); }
+  set className(v) { this._classes = new Set(String(v).split(/\s+/).filter(Boolean)); }
+  get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
+  set textContent(v) {
+    for (const c of this.children) c.parentNode = null;
+    this.children = [];
+    this._text = String(v);
+  }
+  get type() { return this._attrs.get("type") || ""; }
+  set type(v) { this._attrs.set("type", String(v)); }
+  appendChild(ch) {
+    if (ch.parentNode) ch.parentNode.removeChild(ch);
+    ch.parentNode = this;
+    this.children.push(ch);
+    this.ownerDocument._mutations += 1;
+    return ch;
+  }
+  insertBefore(ch, ref) {
+    if (ch.parentNode) ch.parentNode.removeChild(ch);
+    ch.parentNode = this;
+    const i = ref ? this.children.indexOf(ref) : -1;
+    if (i < 0) this.children.push(ch);
+    else this.children.splice(i, 0, ch);
+    this.ownerDocument._mutations += 1;
+    return ch;
+  }
+  removeChild(ch) {
+    const i = this.children.indexOf(ch);
+    if (i >= 0) this.children.splice(i, 1);
+    ch.parentNode = null;
+    this.ownerDocument._mutations += 1;
+    return ch;
+  }
+  setAttribute(name, val) {
+    if (name === "id") this.id = String(val);
+    else if (name === "class") this.className = val;
+    else this._attrs.set(name, String(val));
+  }
+  getAttribute(name) {
+    if (name === "id") return this.id || null;
+    if (name === "class") return this.className;
+    return this._attrs.has(name) ? this._attrs.get(name) : null;
+  }
+  hasAttribute(name) { return this.getAttribute(name) !== null; }
+  removeAttribute(name) { this._attrs.delete(name); }
+  addEventListener(type, fn) { (this._listeners[type] || (this._listeners[type] = [])).push(fn); }
+  click() { for (const fn of this._listeners.click || []) fn({ target: this, preventDefault() {} }); }
+  focus() { this.ownerDocument.activeElement = this; }
+  contains(n) { return n === this || this._all().includes(n); }
+  _all(out = []) {
+    for (const c of this.children) { out.push(c); c._all(out); }
+    return out;
+  }
+  _matches(sel) {
+    const m = /^([a-z0-9]+)?((?:\.[\w-]+)*)((?:\[[\w-]+(?:="[^"]*")?\])*)$/i.exec(sel);
+    if (!m) throw new Error("mini DOM: unsupported selector " + sel);
+    if (m[1] && this.tagName !== m[1].toUpperCase()) return false;
+    for (const c of m[2].split(".").filter(Boolean)) if (!this._classes.has(c)) return false;
+    for (const a of m[3].match(/\[[^\]]+\]/g) || []) {
+      const [, k, v] = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(a);
+      const got = this.getAttribute(k);
+      if (got === null || (v !== undefined && got !== v)) return false;
+    }
+    return true;
+  }
+  querySelectorAll(sel) {
+    return this._all().filter((e) => sel.split(",").some((s) => e._matches(s.trim())));
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+}
+
+function makeDoc() {
+  const doc = { _mutations: 0 };
+  const root = new El("html", doc);
+  const body = new El("body", doc);
+  root.appendChild(body);
+  Object.assign(doc, {
+    documentElement: root,
+    body,
+    activeElement: body,
+    createElement: (tag) => new El(tag, doc),
+  });
+  return doc;
+}
+
+// --- a controlled fetch -------------------------------------------------------------
+
+function makeFetch(handler) {
+  const calls = [];
+  const fn = async (u, init) => {
+    calls.push({ url: u, init: init || null });
+    const r = await handler(u, init || {}, calls.length);
+    return {
+      ok: r.ok !== false,
+      status: r.status || 200,
+      json: async () => {
+        if (r.throwJson) throw new Error("bad json");
+        return r.body;
+      },
+    };
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+const flush = () => new Promise((r) => setImmediate(r));
+
+const mod = await import(url.pathToFileURL(MODULE_FILE).href);
+const {
+  compCardModel, createCompsController, registerTftCompsPanel,
+  COMPBOOK_URL, COMPBOOK_MOCK_URL, COMPBOOK_SELECT_URL, COMPBOOK_REFRESH_MS,
+} = mod;
+const layout = await import(url.pathToFileURL(path.join(HERE, "overlay_layout.js")).href);
+const tftMod = await import(url.pathToFileURL(path.join(HERE, "overlay_tft.js")).href);
+
+// Imperative words banned from every rendered string (B4 / R1: a static reference,
+// never an instruction). Whole words, case-insensitive.
+const IMPERATIVE = /\b(buy|roll|level up|slam|go|force|must|should|now)\b/i;
+
+function allStrings(node, out = []) {
+  if (typeof node === "string") out.push(node);
+  else if (Array.isArray(node)) node.forEach((n) => allStrings(n, out));
+  else if (node && typeof node === "object") Object.values(node).forEach((n) => allStrings(n, out));
+  return out;
+}
+
+function withSelected(payload, id) {
+  const p = structuredClone(payload);
+  p.book.selected_comp_id = id;
+  return p;
+}
+
+function bigBook(n) {
+  const p = readMock();
+  const base = p.book.comps;
+  const comps = [];
+  for (let i = 0; i < n; i += 1) {
+    const c = structuredClone(base[i % base.length]);
+    c.comp_id = `s-${String(i).padStart(10, "0")}`;
+    comps.push(c);
+  }
+  p.book.comps = comps;
+  p.book.selected_comp_id = null;
+  return p;
+}
+
+// --- constants + registration -----------------------------------------------------------
+
+test("constants carry the contract URLs and the 60 s refresh", () => {
+  assert.strictEqual(COMPBOOK_URL, "/api/tft/engine/compbook");
+  assert.strictEqual(COMPBOOK_MOCK_URL, "/data/ui_mock/tft_compbook.json");
+  assert.strictEqual(COMPBOOK_SELECT_URL, "/api/tft/engine/compbook/select");
+  assert.strictEqual(COMPBOOK_REFRESH_MS, 60000);
+});
+
+test("registerTftCompsPanel joins the reserved planner slot, keyed to the active hotkey", () => {
+  assert.strictEqual(registerTftCompsPanel(), true);
+  const slot = tftMod.TFT_PLANNER_SLOT;
+  const entry = layout._internals._registry().find((w) => w.id === slot.id);
+  assert.ok(entry, "the slot id is in the widget registry");
+  assert.strictEqual(entry.game, "tft");
+  assert.strictEqual(entry.sel, "#" + slot.mountId);
+  assert.deepStrictEqual([entry.x, entry.y, entry.w], [slot.x, slot.y, slot.w]);
+  assert.strictEqual(entry.hotkey, "active");
+  assert.strictEqual(entry.label, "Comp Book");
+});
+
+test("the registered panel throws the hide signal while it has nothing to show, then paints", async () => {
+  const doc = makeDoc();
+  const body = doc.createElement("div");
+  doc.body.appendChild(body);
+  const prevDoc = globalThis.document;
+  const prevFetch = globalThis.fetch;
+  globalThis.document = doc;
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => readMock() });
+  try {
+    assert.strictEqual(registerTftCompsPanel(), true);
+    const panel = tftMod._internals._extraPanels.get(tftMod.TFT_PLANNER_SLOT.id);
+    assert.ok(panel, "the slot panel is registered");
+    assert.throws(() => panel.render(body, {}, { mode_key: "tft" }), /idle/, "first tick: no book yet, passive");
+    await flush();
+    assert.doesNotThrow(() => panel.render(body, {}, { mode_key: "tft" }));
+    assert.ok(body.textContent.includes("Ahri line (own games)"));
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+// --- pure model -------------------------------------------------------------------------
+
+test("model: the selected comp reads label, badge, sample, carry, items, stages, traits", () => {
+  const m = compCardModel(readMock(), { active: false });
+  assert.strictEqual(m.visible, true);
+  assert.strictEqual(m.status_text, "");
+  const s = m.selected;
+  assert.ok(s, "a pick resolves");
+  assert.strictEqual(s.comp_id, "op-ahri-line");
+  assert.strictEqual(s.label, "Ahri line (own games)");
+  assert.strictEqual(s.source_label, "PINNED");
+  assert.strictEqual(s.sample_text, "6g avg 3.2");
+  assert.strictEqual(s.carry.name, "Ahri");
+  assert.strictEqual(s.carry.cost, 4);
+  assert.deepStrictEqual(s.carry.items, ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"]);
+  assert.deepStrictEqual(s.stages.early, ["Lillia", "Neeko", "Gragas", "Annie"]);
+  assert.strictEqual(s.stages.mid.length, 6);
+  assert.strictEqual(s.stages.late.length, 9);
+  assert.ok(s.stages.late.includes("Akali KDA"));
+  assert.deepStrictEqual(s.traits, ["Arcanist 4", "Bodyguard 2"]);
+});
+
+test("model: no pick -> selected null, head 'Comp Book - N comps', list in payload order", () => {
+  const p = withSelected(readMock(), null);
+  const m = compCardModel(p, { active: false });
+  assert.strictEqual(m.selected, null);
+  assert.strictEqual(m.head_text, `Comp Book - ${p.book.comps.length} comps`);
+  assert.deepStrictEqual(m.list.map((r) => r.comp_id), p.book.comps.slice(0, 8).map((c) => c.comp_id));
+  assert.ok(m.list.every((r) => r.is_selected === false));
+  assert.strictEqual(m.brief.length, 3, "up to 3 labels with badges");
+  assert.deepStrictEqual(m.brief.map((r) => r.comp_id), p.book.comps.slice(0, 3).map((c) => c.comp_id));
+});
+
+test("model: one comp reads '1 comp'", () => {
+  const p = withSelected(readMock(), null);
+  p.book.comps = p.book.comps.slice(0, 1);
+  assert.strictEqual(compCardModel(p, {}).head_text, "Comp Book - 1 comp");
+});
+
+test("model: a pick marks exactly one list row and keeps payload order (no reorder)", () => {
+  const p = withSelected(readMock(), "s-92d4a6c801"); // the LAST comp
+  const m = compCardModel(p, {});
+  assert.deepStrictEqual(m.list.map((r) => r.comp_id), p.book.comps.map((c) => c.comp_id));
+  assert.deepStrictEqual(m.list.filter((r) => r.is_selected).map((r) => r.comp_id), ["s-92d4a6c801"]);
+});
+
+test("model: a pick that is not in the book resolves to no pick", () => {
+  const m = compCardModel(withSelected(readMock(), "op-gone"), {});
+  assert.strictEqual(m.selected, null);
+  assert.ok(m.list.every((r) => !r.is_selected));
+});
+
+test("model: the four source labels, and UNTESTED never carries a number", () => {
+  const m = compCardModel(withSelected(readMock(), null), {});
+  const byLabel = {};
+  for (const r of m.list) byLabel[r.source_label] = byLabel[r.source_label] || r; // first of each
+  assert.deepStrictEqual(Object.keys(byLabel).sort(), ["CLUSTER", "OWN-HISTORY", "PINNED", "UNTESTED"]);
+  assert.strictEqual(byLabel.PINNED.sample_text, "6g avg 3.2");
+  assert.strictEqual(byLabel.CLUSTER.sample_text, "9g avg 3.9");
+  assert.strictEqual(byLabel.UNTESTED.sample_text, "UNTESTED");
+  for (const r of m.list.filter((x) => x.source_label === "UNTESTED")) {
+    assert.ok(!/\d/.test(r.sample_text), "no digit on an untested row");
+  }
+});
+
+test("model: a thin sample is shown plainly as low, never hidden", () => {
+  const m = compCardModel(withSelected(readMock(), null), {});
+  const row = m.list.find((r) => r.comp_id === "c-5d21e8a0b4");
+  assert.strictEqual(row.sample_text, "2g avg 4.5 (low)");
+});
+
+test("model: a solver comp that arrives WITH a sample is still UNTESTED, and an unknown label degrades to UNTESTED", () => {
+  const p = withSelected(readMock(), null);
+  const solver = p.book.comps.find((c) => c.origin === "solver");
+  solver.sample = { games: 4, top4_games: 4, avg_placement: 1.5, top4_rate: 1, insufficient: false };
+  const odd = p.book.comps.find((c) => c.origin === "lobby");
+  odd.source_label = "TOP TIER";
+  const m = compCardModel(p, {});
+  assert.strictEqual(m.list.find((r) => r.comp_id === solver.comp_id).sample_text, "UNTESTED");
+  assert.strictEqual(m.list.find((r) => r.comp_id === odd.comp_id).source_label, "UNTESTED");
+});
+
+test("model: '-' pads to three items, and an empty carry reads '-' everywhere", () => {
+  const p = withSelected(readMock(), "s-92d4a6c801");
+  const two = compCardModel(p, {}).selected;
+  assert.deepStrictEqual(two.carry.items, ["Gargoyle Stoneplate", "Warmog's Armor", "-"]);
+  const q = withSelected(readMock(), "s-92d4a6c801");
+  const c = q.book.comps.find((x) => x.comp_id === "s-92d4a6c801");
+  c.carry = { unit_api: "DA_DrMundo19" };
+  c.boards.early = [];
+  c.trait_targets = [];
+  delete c.units;
+  const none = compCardModel(q, {}).selected;
+  assert.deepStrictEqual(none.carry.items, ["-", "-", "-"]);
+  assert.strictEqual(none.carry.name, "-");
+  assert.deepStrictEqual(none.stages.early, []);
+  assert.strictEqual(none.stage_text.early, "-");
+  assert.deepStrictEqual(none.traits, []);
+  assert.strictEqual(none.traits_text, "-");
+});
+
+test("model: a comp with no label reads its top trait targets, else the carry, else '-'", () => {
+  const p = withSelected(readMock(), null);
+  const c = p.book.comps[4];
+  delete c.label;
+  assert.strictEqual(compCardModel(p, {}).list[4].label, "Arcanist 4 + Bodyguard 2");
+  c.trait_targets = [];
+  assert.strictEqual(compCardModel(p, {}).list[4].label, "Ahri");
+  c.carry = {};
+  assert.strictEqual(compCardModel(p, {}).list[4].label, "-");
+});
+
+test("model: the list is capped at 8 rows and says how many are not shown", () => {
+  const m = compCardModel(bigBook(12), {});
+  assert.strictEqual(m.list.length, 8);
+  assert.strictEqual(m.more, 4);
+  assert.strictEqual(m.head_text, "Comp Book - 12 comps");
+  assert.strictEqual(compCardModel(bigBook(8), {}).more, 0);
+});
+
+test("model: every backend status has its friendly text, and none shows a list", () => {
+  const base = readMock();
+  const want = {
+    warming: "Comp Book loading",
+    set_not_ingested: "Set data missing for this set",
+    empty: "No comps yet",
+  };
+  for (const [status, text] of Object.entries(want)) {
+    const p = { ...base, status, book: status === "warming" ? base.book : null };
+    const m = compCardModel(p, { active: false });
+    assert.strictEqual(m.visible, true, status);
+    assert.strictEqual(m.status_text, text, status);
+    assert.strictEqual(m.selected, null, status);
+    assert.deepStrictEqual(m.list, [], status);
+  }
+  // a ready book with no comps reads as empty
+  const none = { ...base, book: { ...base.book, comps: [] } };
+  assert.strictEqual(compCardModel(none, {}).status_text, "No comps yet");
+});
+
+test("model: no payload -> hidden while passive, friendly text only once ACTIVE", () => {
+  for (const o of [{ loading: true }, { error: true }, {}]) {
+    assert.strictEqual(compCardModel(null, { ...o, active: false }).visible, false, JSON.stringify(o));
+  }
+  assert.strictEqual(compCardModel(null, { loading: true, active: true }).status_text, "Comp Book loading");
+  assert.strictEqual(compCardModel(null, { error: true, active: true }).status_text, "Comp Book unavailable");
+  assert.strictEqual(compCardModel(null, { error: true, active: true }).visible, true);
+  // the unstubbed route of the audit mock server answers {} - not a book
+  assert.strictEqual(compCardModel({}, { active: false }).visible, false);
+  assert.strictEqual(compCardModel({ ok: false }, { active: true }).status_text, "Comp Book unavailable");
+});
+
+test("model: never reads the engine name into a visible string, and every string is ASCII", () => {
+  const base = readMock();
+  for (const payload of [base, withSelected(base, null), bigBook(12), { ...base, status: "empty", book: null }]) {
+    const m = compCardModel(payload, { active: true });
+    const text = allStrings(m).join("\n");
+    assert.ok(!text.toLowerCase().includes(ENGINE.toLowerCase()), "engine name leaked");
+    assert.ok(/^[\x20-\x7e\n]*$/.test(text), "non-ASCII in the model");
+  }
+  // a hostile payload: non-ASCII and the engine name in comp text is scrubbed of the non-ASCII
+  const p = withSelected(readMock(), "op-ahri-line");
+  const DASH = String.fromCharCode(0x2014);
+  const LQ = String.fromCharCode(0x201c);
+  const RQ = String.fromCharCode(0x201d);
+  p.book.comps[0].label = `Ahri${DASH}line ${LQ}q${RQ}`;
+  assert.ok(/^[\x20-\x7e]*$/.test(compCardModel(p, {}).selected.label));
+});
+
+test("model: no imperative word in any string of any state", () => {
+  const base = readMock();
+  const states = [
+    compCardModel(base, { active: true }),
+    compCardModel(withSelected(base, null), { active: true }),
+    compCardModel(bigBook(12), { active: true }),
+    compCardModel({ ...base, status: "warming" }, {}),
+    compCardModel({ ...base, status: "set_not_ingested", book: null }, {}),
+    compCardModel({ ...base, status: "empty", book: null }, {}),
+    compCardModel(null, { error: true, active: true }),
+    compCardModel(null, { loading: true, active: true }),
+  ];
+  for (const m of states) {
+    for (const s of allStrings(m)) assert.ok(!IMPERATIVE.test(s), `imperative word in "${s}"`);
+  }
+});
+
+test("model: the module source is ASCII and never spells the engine name", () => {
+  const src = fs.readFileSync(MODULE_FILE, "utf8");
+  assert.ok(/^[\x00-\x7f]*$/.test(src), "non-ASCII byte in overlay_tft_comps.js");
+  assert.ok(!src.toLowerCase().includes(ENGINE.toLowerCase()), "engine name spelled in the module");
+  assert.ok(!src.includes("\r"), "CR in the module");
+});
+
+// --- DOM: passive / active ----------------------------------------------------------------
+
+function mountCtl(opts = {}) {
+  const doc = makeDoc();
+  const body = doc.createElement("div");
+  doc.body.appendChild(body);
+  let active = !!opts.active;
+  let t = 1_000_000;
+  const fetchFn = opts.fetchFn || makeFetch(async () => ({ body: opts.payload || readMock() }));
+  const ctl = createCompsController({
+    doc,
+    fetchFn,
+    now: () => t,
+    isActive: () => active,
+    isMock: () => !!opts.mock,
+    rerender: opts.rerender,
+  });
+  const api = {
+    doc, body, ctl, fetchFn,
+    setActive: (v) => { active = v; },
+    advance: (ms) => { t += ms; },
+    render: (state = { mode_key: "tft" }) => ctl.render(body, {}, state),
+  };
+  return api;
+}
+
+const zones = (body) => body.querySelectorAll("[data-rc-zone]");
+const allText = (body) => body.textContent;
+
+test("passive card with a pick: label, badge, sample, carry, items, three stages, traits - and NO zone", async () => {
+  const t = mountCtl();
+  t.render();
+  await flush();
+  t.render();
+  const text = allText(t.body);
+  for (const want of ["Ahri line (own games)", "PINNED", "6g avg 3.2", "Ahri", "Rabadon's Deathcap",
+    "Blue Buff", "Jeweled Gauntlet", "Early", "Mid", "Late", "Lillia, Neeko, Gragas, Annie",
+    "Akali KDA", "Arcanist 4", "Bodyguard 2"]) {
+    assert.ok(text.includes(want), `missing "${want}" in: ${text}`);
+  }
+  assert.strictEqual(zones(t.body).length, 0, "the passive card is fully click-through");
+  assert.ok(!IMPERATIVE.test(text));
+  assert.ok(!text.toLowerCase().includes(ENGINE.toLowerCase()));
+});
+
+test("passive without a pick: 'Comp Book - N comps' and three labels with badges, no zone", async () => {
+  const t = mountCtl({ payload: withSelected(readMock(), null) });
+  t.render();
+  await flush();
+  t.render();
+  const text = allText(t.body);
+  assert.ok(text.includes("Comp Book - 7 comps"), text);
+  assert.ok(text.includes("Ahri line (own games)") && text.includes("KDA 4 + Arcanist 2"));
+  assert.ok(text.includes("PINNED") && text.includes("OWN-HISTORY"));
+  assert.strictEqual(zones(t.body).length, 0);
+});
+
+test("passive card hides the list; ACTIVE shows <= 8 rows and every row plus the clear control is a zone", async () => {
+  const big = bigBook(12);
+  big.book.selected_comp_id = big.book.comps[1].comp_id;
+  const t = mountCtl({ payload: big, active: false });
+  t.render();
+  await flush();
+  t.render();
+  assert.strictEqual(zones(t.body).length, 0, "passive: no zone node exists at all");
+  const list = t.body.querySelector(".ovc-list");
+  assert.ok(list, "the list node exists");
+  assert.strictEqual(list.hidden, true, "passive: list hidden");
+  t.setActive(true);
+  t.render();
+  assert.strictEqual(list.hidden, false, "active: list shown");
+  const rows = t.body.querySelectorAll(".ovc-row");
+  assert.strictEqual(rows.length, 8);
+  for (const r of rows) {
+    assert.strictEqual(r.tagName, "BUTTON");
+    assert.ok(r.hasAttribute("data-rc-zone"), "row is a zone");
+    assert.ok(/(PINNED|OWN-HISTORY|CLUSTER|UNTESTED)/.test(r.textContent), "row shows its badge");
+  }
+  const clear = t.body.querySelector(".ovc-clear");
+  assert.ok(clear && clear.hasAttribute("data-rc-zone"), "clear control is a zone");
+  assert.ok(allText(t.body).includes("4 more not shown"), allText(t.body));
+  // back to passive: the list leaves, the zones leave with it
+  t.setActive(false);
+  t.render();
+  assert.strictEqual(list.hidden, true);
+  assert.strictEqual(zones(t.body).length, 0, "back to passive: the zones left with the list");
+});
+
+test("ACTIVE with no pick: the clear control is hidden and is not a zone", async () => {
+  const t = mountCtl({ payload: withSelected(readMock(), null), active: true });
+  t.render();
+  await flush();
+  t.render();
+  const clear = t.body.querySelector(".ovc-clear");
+  assert.strictEqual(clear.hidden, true);
+  assert.strictEqual(clear.hasAttribute("data-rc-zone"), false);
+});
+
+test("ACTIVE: each row names its badge, sample and label; the pick is marked", async () => {
+  const t = mountCtl({ active: true });
+  t.render();
+  await flush();
+  t.render();
+  const rows = t.body.querySelectorAll(".ovc-row");
+  assert.strictEqual(rows.length, 7);
+  const picked = rows.filter((r) => r.getAttribute("aria-pressed") === "true");
+  assert.strictEqual(picked.length, 1);
+  assert.ok(picked[0].textContent.includes("Ahri line (own games)"));
+  assert.ok(picked[0].textContent.includes("6g avg 3.2"));
+  const untested = rows.find((r) => r.querySelector(".ovc-label").textContent === "Bodyguard 4");
+  assert.ok(untested.textContent.includes("UNTESTED"));
+  assert.ok(!/\d/.test(untested.querySelector(".ovc-row-sample").textContent.replace(/Bodyguard 4/, "")));
+});
+
+test("clicking a row POSTs the pick, then refetches the book", async () => {
+  const picks = [];
+  const fetchFn = makeFetch(async (u, init) => {
+    if (init.method === "POST") {
+      picks.push(JSON.parse(init.body));
+      return { body: { ok: true, set_id: 19, selected_comp_id: picks.at(-1).comp_id, version: "aaaaaaaaaa" } };
+    }
+    const p = readMock();
+    p.book.selected_comp_id = picks.length ? picks.at(-1).comp_id : "op-ahri-line";
+    return { body: p };
+  });
+  const t = mountCtl({ active: true, fetchFn });
+  t.render();
+  await flush();
+  t.render();
+  const row = t.body.querySelectorAll(".ovc-row").find((r) => r.textContent.includes("Yone line"));
+  row.click();
+  await flush();
+  await flush();
+  assert.deepStrictEqual(picks, [{ comp_id: "l-0be63f1a98" }]);
+  const post = fetchFn.calls.find((c) => c.init && c.init.method === "POST");
+  assert.strictEqual(post.url, COMPBOOK_SELECT_URL);
+  assert.strictEqual(post.init.headers["Content-Type"], "application/json");
+  const gets = fetchFn.calls.filter((c) => !(c.init && c.init.method === "POST"));
+  assert.strictEqual(gets.length, 2, "first load + the refetch after the select (R4 d)");
+  t.render();
+  const nowPicked = t.body.querySelectorAll(".ovc-row").filter((r) => r.getAttribute("aria-pressed") === "true");
+  assert.strictEqual(nowPicked.length, 1);
+  assert.ok(nowPicked[0].textContent.includes("Yone line"));
+});
+
+test("pressing the picked row again clears the pick (toggle button)", async () => {
+  const picks = [];
+  const fetchFn = makeFetch(async (u, init) => {
+    if (init.method === "POST") {
+      picks.push(JSON.parse(init.body));
+      return { body: { ok: true, set_id: 19, selected_comp_id: null, version: "cccccccccc" } };
+    }
+    return { body: picks.length ? withSelected(readMock(), null) : readMock() };
+  });
+  const t = mountCtl({ active: true, fetchFn });
+  t.render();
+  await flush();
+  t.render();
+  const picked = t.body.querySelectorAll(".ovc-row").find((r) => r.getAttribute("aria-pressed") === "true");
+  picked.click();
+  await flush();
+  await flush();
+  assert.deepStrictEqual(picks, [{ comp_id: null }]);
+});
+
+test("the clear control closes the list, after the rows", async () => {
+  const t = mountCtl({ active: true });
+  t.render();
+  await flush();
+  t.render();
+  const list = t.body.querySelector(".ovc-list");
+  assert.strictEqual(list.children.at(-1).className, "ovc-clear");
+});
+
+test("the clear control POSTs a null pick", async () => {
+  const picks = [];
+  const fetchFn = makeFetch(async (u, init) => {
+    if (init.method === "POST") {
+      picks.push(JSON.parse(init.body));
+      return { body: { ok: true, set_id: 19, selected_comp_id: null, version: "bbbbbbbbbb" } };
+    }
+    return { body: picks.length ? withSelected(readMock(), null) : readMock() };
+  });
+  const t = mountCtl({ active: true, fetchFn });
+  t.render();
+  await flush();
+  t.render();
+  t.body.querySelector(".ovc-clear").click();
+  await flush();
+  await flush();
+  assert.deepStrictEqual(picks, [{ comp_id: null }]);
+  t.render();
+  assert.strictEqual(t.body.querySelectorAll(".ovc-row").filter((r) => r.getAttribute("aria-pressed") === "true").length, 0);
+});
+
+test("a failed select POST keeps the book and says nothing raw", async () => {
+  const fetchFn = makeFetch(async (u, init) => {
+    if (init.method === "POST") return { ok: false, status: 400, body: { ok: false, error: "bad_comp_id" } };
+    return { body: readMock() };
+  });
+  const t = mountCtl({ active: true, fetchFn });
+  t.render();
+  await flush();
+  t.render();
+  t.body.querySelectorAll(".ovc-row")[2].click();
+  await flush();
+  await flush();
+  t.render();
+  const text = allText(t.body);
+  assert.ok(!/bad_comp_id|400|error|undefined|null|NaN/i.test(text), text);
+  assert.ok(text.includes("Ahri line (own games)"), "the book is still painted");
+});
+
+test("mock mode applies a pick locally and never POSTs", async () => {
+  const fetchFn = makeFetch(async () => ({ body: readMock() }));
+  const t = mountCtl({ active: true, mock: true, fetchFn });
+  t.render();
+  await flush();
+  t.render();
+  assert.strictEqual(fetchFn.calls[0].url, COMPBOOK_MOCK_URL);
+  t.body.querySelectorAll(".ovc-row").find((r) => r.textContent.includes("Yone line")).click();
+  await flush();
+  t.render();
+  assert.strictEqual(fetchFn.calls.filter((c) => c.init && c.init.method === "POST").length, 0);
+  const picked = t.body.querySelectorAll(".ovc-row").filter((r) => r.getAttribute("aria-pressed") === "true");
+  assert.ok(picked.length === 1 && picked[0].textContent.includes("Yone line"));
+});
+
+// --- R1: static, never game-state driven --------------------------------------------------
+
+test("R1: the card text is identical for any game state (no fit, highlight, contest or reorder)", async () => {
+  const quiet = { mode_key: "tft", coach: {}, liveclient: {} };
+  const busy = {
+    mode_key: "tft",
+    tft_context: { phase: "match" },
+    coach: { level: 8, gold: 52, tft_board: [{ name: "Ahri", star: 2 }, { name: "Leona", star: 1 }] },
+    liveclient: {
+      board: [{ name: "Ahri", star: 3 }, { name: "Neeko", star: 2 }],
+      players: [{ health: 12, you: false }, { health: 80, you: true }],
+      hp: 80,
+    },
+  };
+  const a = mountCtl({ active: true });
+  const b = mountCtl({ active: true });
+  a.render(quiet);
+  b.render(quiet);
+  await flush();
+  a.render(quiet);
+  b.render(busy);
+  assert.strictEqual(allText(a.body), allText(b.body));
+  assert.deepStrictEqual(
+    a.body.querySelectorAll(".ovc-row").map((r) => r.className),
+    b.body.querySelectorAll(".ovc-row").map((r) => r.className));
+  // and no board-derived word is in the DOM text or its classes
+  const text = allText(b.body);
+  assert.ok(!/fit|nearest|contest|owned|you have|missing/i.test(text), text);
+});
+
+test("R1: a frozen-book payload paints like any other (live / frozen flags change nothing visible)", async () => {
+  const live = { ...readMock(), live: true, frozen: true, suppressed: "live_game" };
+  const a = mountCtl({ payload: live, active: true });
+  const b = mountCtl({ active: true });
+  a.render();
+  b.render();
+  await flush();
+  a.render();
+  b.render();
+  assert.strictEqual(allText(a.body), allText(b.body));
+});
+
+// --- DOM: statuses, errors, degraded ------------------------------------------------------
+
+test("status payloads paint their friendly text in the same card", async () => {
+  const base = readMock();
+  const want = {
+    set_not_ingested: "Set data missing for this set",
+    empty: "No comps yet",
+    warming: "Comp Book loading",
+  };
+  for (const [status, text] of Object.entries(want)) {
+    const t = mountCtl({ payload: { ...base, status, book: null } });
+    t.render();
+    await flush();
+    t.render();
+    assert.ok(allText(t.body).includes(text), `${status}: ${allText(t.body)}`);
+    assert.strictEqual(zones(t.body).length, 0, status);
+    assert.ok(!allText(t.body).includes("Ahri line"), status);
+  }
+});
+
+test("a fetch error stays hidden while passive and reads 'Comp Book unavailable' while ACTIVE - never raw", async () => {
+  const boom = makeFetch(async () => { throw new TypeError("NetworkError when attempting to fetch resource"); });
+  const t = mountCtl({ fetchFn: boom });
+  assert.strictEqual(t.render(), false, "no payload yet, passive: nothing to show");
+  await flush();
+  assert.strictEqual(t.render(), false, "fetch failed, still passive: stays hidden");
+  t.setActive(true);
+  assert.strictEqual(t.render(), true);
+  const text = allText(t.body);
+  assert.ok(text.includes("Comp Book unavailable"), text);
+  assert.ok(!/TypeError|NetworkError|fetch|resource|http|500/i.test(text), text);
+});
+
+test("a non-200, a bad JSON body and a body that is not a book all read as unavailable", async () => {
+  const cases = [
+    makeFetch(async () => ({ ok: false, status: 500, body: { detail: "Traceback (most recent call last)" } })),
+    makeFetch(async () => ({ throwJson: true, body: null })),
+    makeFetch(async () => ({ body: {} })),
+    makeFetch(async () => ({ body: { ok: false, error: "no_fixture" } })),
+  ];
+  for (const fetchFn of cases) {
+    const t = mountCtl({ fetchFn, active: true });
+    t.render();
+    await flush();
+    t.render();
+    const text = allText(t.body);
+    assert.ok(text.includes("Comp Book unavailable"), text);
+    assert.ok(!/Traceback|no_fixture|detail|Error|500/.test(text), text);
+  }
+});
+
+test("a later failed fetch keeps painting the last good book", async () => {
+  let n = 0;
+  const fetchFn = makeFetch(async () => {
+    n += 1;
+    if (n === 1) return { body: readMock() };
+    throw new Error("down");
+  });
+  const t = mountCtl({ fetchFn });
+  t.render();
+  await flush();
+  t.render();
+  assert.ok(allText(t.body).includes("Ahri line (own games)"));
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  t.render();
+  await flush();
+  t.render();
+  assert.ok(allText(t.body).includes("Ahri line (own games)"), "the frozen book survives an outage");
+  assert.ok(!allText(t.body).includes("unavailable"));
+});
+
+// --- R4: fetch schedule ---------------------------------------------------------------------
+
+test("R4: first render fetches the live route; a ui_mock page fetches the mock URL", async () => {
+  const live = mountCtl();
+  live.render();
+  await flush();
+  assert.strictEqual(live.fetchFn.calls.length, 1);
+  assert.strictEqual(live.fetchFn.calls[0].url, COMPBOOK_URL);
+  const mock = mountCtl({ mock: true });
+  mock.render();
+  await flush();
+  assert.strictEqual(mock.fetchFn.calls[0].url, COMPBOOK_MOCK_URL);
+});
+
+test("R4: renders inside 60 s do not refetch; one past 60 s does; a phase change does; one in flight at a time", async () => {
+  const t = mountCtl();
+  t.render({ mode_key: "tft", tft_context: { phase: "lobby" } });
+  t.render({ mode_key: "tft", tft_context: { phase: "lobby" } }); // in flight: no second fetch
+  await flush();
+  assert.strictEqual(t.fetchFn.calls.length, 1, "single flight");
+  t.advance(30_000);
+  t.render({ mode_key: "tft", tft_context: { phase: "lobby" } });
+  await flush();
+  assert.strictEqual(t.fetchFn.calls.length, 1, "inside the 60 s window");
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } });
+  await flush();
+  assert.strictEqual(t.fetchFn.calls.length, 2, "phase change");
+  t.advance(COMPBOOK_REFRESH_MS - 1);
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } });
+  await flush();
+  assert.strictEqual(t.fetchFn.calls.length, 2, "59.999 s");
+  t.advance(2);
+  t.render({ mode_key: "tft", tft_context: { phase: "match" } });
+  await flush();
+  assert.strictEqual(t.fetchFn.calls.length, 3, "60 s");
+});
+
+test("R4: after a failed fetch the retry is short, not a full minute", async () => {
+  let n = 0;
+  const fetchFn = makeFetch(async () => {
+    n += 1;
+    if (n === 1) return { ok: false, status: 503, body: {} };
+    return { body: readMock() };
+  });
+  const t = mountCtl({ fetchFn });
+  t.render();
+  await flush();
+  t.advance(11_000);
+  t.render();
+  await flush();
+  assert.strictEqual(fetchFn.calls.length, 2);
+  t.render();
+  assert.ok(allText(t.body).includes("Ahri line (own games)"));
+});
+
+test("a book that lands while the panel is idle re-runs the render pass once, with the last state", async () => {
+  const seen = [];
+  const t = mountCtl({ rerender: (st) => seen.push(st) });
+  const state = { mode_key: "tft", tft_context: { phase: "lobby" } };
+  assert.strictEqual(t.render(state), false, "first tick: idle");
+  await flush();
+  assert.deepStrictEqual(seen, [state], "the pass is re-run, not left waiting for the next tick");
+  assert.strictEqual(t.render(state), true);
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  t.render(state); // visible now: a refresh needs no re-run
+  await flush();
+  assert.strictEqual(seen.length, 1);
+});
+
+test("flipping PASSIVE <-> ACTIVE between ticks paints at once, and un-hides an idle panel", async () => {
+  const seen = [];
+  const t = mountCtl({
+    rerender: (st) => seen.push(st),
+    fetchFn: makeFetch(async () => ({ ok: false, status: 500, body: {} })),
+  });
+  const state = { mode_key: "tft" };
+  t.render(state);
+  await flush();
+  assert.deepStrictEqual(seen, [], "error + passive: nothing to show, no re-run");
+  t.setActive(true);
+  t.ctl.notifyActive();
+  assert.strictEqual(seen.length, 0, "no DOM yet: nothing mounted to repaint");
+  // a mounted card flips its sections at once
+  const u = mountCtl({ rerender: (st) => seen.push(st) });
+  u.render(state);
+  await flush();
+  u.render(state);
+  const list = u.body.querySelector(".ovc-list");
+  assert.strictEqual(list.hidden, true);
+  u.setActive(true);
+  u.ctl.notifyActive();
+  assert.strictEqual(list.hidden, false, "the picker appears without waiting for a tick");
+  assert.strictEqual(u.body.querySelectorAll(".ovc-row").length, 7);
+  assert.strictEqual(seen.length, 1, "visibility did not move, so only the earlier idle re-run happened");
+  u.setActive(false);
+  u.ctl.notifyActive();
+  assert.strictEqual(list.hidden, true);
+  assert.strictEqual(u.body.querySelectorAll("[data-rc-zone]").length, 0);
+});
+
+test("an error with nothing to show never re-runs the pass", async () => {
+  const seen = [];
+  const t = mountCtl({
+    rerender: (st) => seen.push(st),
+    fetchFn: makeFetch(async () => ({ ok: false, status: 500, body: {} })),
+  });
+  t.render({ mode_key: "tft" });
+  await flush();
+  assert.deepStrictEqual(seen, []);
+});
+
+// --- focus survival (memory: innerHTML repaint kills keyboard focus) ---------------------------
+
+test("a repaint with an unchanged book leaves the focused row's node identical and focused", async () => {
+  const t = mountCtl({ active: true });
+  t.render();
+  await flush();
+  t.render();
+  const rows = t.body.querySelectorAll(".ovc-row");
+  const focus = rows[3];
+  focus.focus();
+  const before = t.body.querySelectorAll(".ovc-row");
+  const mutBefore = t.doc._mutations;
+  for (let i = 0; i < 5; i += 1) t.render();
+  const after = t.body.querySelectorAll(".ovc-row");
+  assert.strictEqual(after.length, before.length);
+  after.forEach((n, i) => assert.strictEqual(n, before[i], `row ${i} is the same node`));
+  assert.strictEqual(t.doc.activeElement, focus, "focus stayed on the row");
+  assert.strictEqual(t.doc._mutations, mutBefore, "an unchanged repaint touches no DOM structure");
+});
+
+test("a new version (a pick changed) still reuses every row node by comp_id", async () => {
+  let ver = 0;
+  const fetchFn = makeFetch(async () => {
+    ver += 1;
+    const p = withSelected(readMock(), ver === 1 ? "op-ahri-line" : "l-0be63f1a98");
+    p.book.version = ver === 1 ? "3f9a1c7e5b" : "ffffffffff";
+    return { body: p };
+  });
+  const t = mountCtl({ active: true, fetchFn });
+  t.render();
+  await flush();
+  t.render();
+  const before = t.body.querySelectorAll(".ovc-row");
+  before[1].focus();
+  t.advance(COMPBOOK_REFRESH_MS + 1);
+  t.render();
+  await flush();
+  t.render();
+  const after = t.body.querySelectorAll(".ovc-row");
+  assert.strictEqual(after.length, before.length);
+  after.forEach((n, i) => assert.strictEqual(n, before[i], `row ${i} survived the version change`));
+  assert.strictEqual(t.doc.activeElement, before[1]);
+  assert.strictEqual(after.filter((r) => r.getAttribute("aria-pressed") === "true").length, 1);
+  assert.ok(after.find((r) => r.getAttribute("aria-pressed") === "true").textContent.includes("Yone line"));
+});
+
+test("passive <-> active flips toggle nodes, never rebuild them", async () => {
+  const t = mountCtl({ active: false });
+  t.render();
+  await flush();
+  t.render();
+  const card = t.body.querySelector(".ovc-card");
+  const list = t.body.querySelector(".ovc-list");
+  t.setActive(true);
+  t.render();
+  t.setActive(false);
+  t.render();
+  assert.strictEqual(t.body.querySelector(".ovc-card"), card);
+  assert.strictEqual(t.body.querySelector(".ovc-list"), list);
+});
+
+test("the stage rows are fixed (Early / Mid / Late always painted) so a thin comp never reflows the card", async () => {
+  const p = withSelected(readMock(), "s-92d4a6c801");
+  const c = p.book.comps.find((x) => x.comp_id === "s-92d4a6c801");
+  c.boards.early = [];
+  const t = mountCtl({ payload: p });
+  t.render();
+  await flush();
+  t.render();
+  assert.strictEqual(t.body.querySelectorAll(".ovc-stage").length, 3);
+  const text = allText(t.body);
+  assert.ok(text.includes("Early") && text.includes("Mid") && text.includes("Late"));
+  assert.strictEqual(t.body.querySelectorAll(".ovc-item").length, 3);
+});

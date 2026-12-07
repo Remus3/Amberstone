@@ -37,8 +37,9 @@ from tests.snapshot_panels.conftest import _WS_STUB
 from tests.snapshot_panels.test_overlay_tft_view import _VISIBLE_WIDGETS_JS
 
 # The field a live TFT overlay shows with no opponent rows (the lobby widget
-# is data-gated), per test_overlay_tft_view.py.
-_TFT_FIELD = {"w-launcher", "w-tft-hud", "w-tft-board"}
+# is data-gated), per test_overlay_tft_view.py. s182 S4: the ui_mock page also
+# paints the Comp Book card (w-tft-planner) from web/data/ui_mock/tft_compbook.json.
+_TFT_FIELD = {"w-launcher", "w-tft-hud", "w-tft-board", "w-tft-planner"}
 
 # League panes the TFT field must not paint.
 _LEAGUE_PANES = (
