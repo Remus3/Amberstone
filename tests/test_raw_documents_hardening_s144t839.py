@@ -88,8 +88,8 @@ def test_already_written_empty_row_is_replaced_by_a_real_capture(conn, stale):
 
 
 @pytest.mark.parametrize("junk", [b"", b"not gzip", b"\x1f\x8b\x08\x00trunc",
-                                  gzip.compress(b"\xff\xfe"),
-                                  gzip.compress(b"{not json")])
+                                  gzip.compress(b"\xff\xfe", mtime=0),
+                                  gzip.compress(b"{not json", mtime=0)])
 def test_already_written_corrupt_row_is_replaced_by_a_real_capture(conn, junk):
     _put_raw_body(conn, "M1", "eog", junk)
     assert rd.store(conn, "M1", "eog", {"gameId": 1}) is True
@@ -162,8 +162,8 @@ def test_store_refuses_a_non_text_fetched_at(conn, bad):
 # --------------------------------------------- S144-T-842 typed decode error
 
 @pytest.mark.parametrize("junk", [b"", b"not gzip", b"\x1f\x8b\x08\x00trunc",
-                                  gzip.compress(b"\xff\xfe"),
-                                  gzip.compress(b"{not json"), None, 12])
+                                  gzip.compress(b"\xff\xfe", mtime=0),
+                                  gzip.compress(b"{not json", mtime=0), None, 12])
 def test_decode_of_a_corrupt_body_raises_one_typed_error(junk):
     with pytest.raises(rd.RawDocumentError) as ei:
         rd.decode(junk)
