@@ -107,6 +107,7 @@ _CENSUS = {
     "oss/win32_atomic_io/src/win32_atomic_io/_atomic.py": 1,
     "scripts/rewind_scraper.py": 1,
     "tft/rounds/store.py": 1,
+    "tft/setdata_infer.py": 1,
     "tft/tft_vision_reader.py": 1,
     "tools/aram_item_interaction_precompute.py": 1,
     "tools/bytecode_hygiene.py": 2,
@@ -202,8 +203,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 113
-    assert len(_CENSUS) == 94
+    assert sum(_CENSUS.values()) == 114
+    assert len(_CENSUS) == 95
 
 
 def test_every_site_is_a_per_iteration_try():
@@ -225,9 +226,9 @@ def test_every_site_is_a_per_iteration_try():
         handlers[len(tr.handlers)] += 1
         with_else += bool(tr.orelse)
         checked += 1
-    assert checked == 113
-    assert dict(loops) == {"For": 106, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
-    assert dict(handlers) == {1: 105, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
+    assert checked == 114
+    assert dict(loops) == {"For": 107, "While": 7}, f"the loop-kind split moved: {dict(loops)}"
+    assert dict(handlers) == {1: 106, 2: 7, 3: 1}, f"the handler-count split moved: {dict(handlers)}"
     assert with_else == 1, f"the try-with-else count moved: {with_else}"
 
 
