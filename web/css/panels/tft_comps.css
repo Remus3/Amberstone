@@ -1,0 +1,287 @@
+/* s182 S5: the dashboard TFT Comp Book card (web/js/panels/tft_comps.js).
+ *
+ * A static reference list of comps to build: source badge + label + sample,
+ * carry + three items, early / mid / late boards, trait targets, and the
+ * operator's own selection. Mounted by active_match.js into #am-tft-compbook,
+ * the last child of the MAP pane (the tall column; it holds the lobby in TFT).
+ * Tokens only: every var() below is defined in tokens.css / base.css
+ * (an undefined var fails silently - tests/ web test greps each one).
+ *
+ * Hierarchy (top to bottom inside a row): label + source badge, carry + items,
+ * Early / Mid / Late, traits. UNTESTED is dashed and amber so an untested comp
+ * never looks measured; red stays reserved for the HP emergency.
+ *
+ * No reflow on absence: the list region reserves 168 px; the placeholder text
+ * (loading / missing data / no comps) sits in that same region. Nothing here
+ * is sized from the viewport height.
+ *
+ * The overlay shell renders the same #view-active-match subtree and has its own
+ * card (overlay_tft_comps.js), so the dashboard card is hidden there. */
+
+.tft-compbook-host {
+  flex: none;
+  margin: 0 14px 14px;
+  min-width: 0;
+}
+/* The host is the last child of the MAP pane. While it shows, the pane scrolls
+ * as a whole and the lobby body keeps its natural height (the RM-1770 pattern
+ * the BUILD pane uses), so the card never squeezes the lobby. Not the overlay
+ * shell: it hides the host entirely (below). */
+body:not([data-shell="overlay"]) #view-active-match
+  .am-pane-map:has(> .tft-compbook-host:not([hidden])) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body:not([data-shell="overlay"]) #view-active-match
+  .am-pane-map:has(> .tft-compbook-host:not([hidden])) > .am-pane-body {
+  flex: 0 0 auto;
+  overflow-y: visible;
+}
+.tft-compbook-host[hidden] {
+  display: none;
+}
+body[data-shell="overlay"] .tft-compbook-host {
+  display: none;
+}
+
+.tft-compbook {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--panel-padding);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+
+.tft-compbook .tcb-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.tft-compbook .tcb-title {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--info);
+}
+.tft-compbook .tcb-meta {
+  flex: 1 1 auto;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.tft-compbook .tcb-status,
+.tft-compbook .tcb-fit {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+.tft-compbook .tcb-status {
+  color: var(--warn);
+}
+.tft-compbook .tcb-status[hidden],
+.tft-compbook .tcb-fit[hidden],
+.tft-compbook .tcb-chips[hidden],
+.tft-compbook .tcb-empty[hidden],
+.tft-compbook .tcb-row[hidden],
+.tft-compbook .tcb-foot[hidden] {
+  display: none;
+}
+
+/* Buttons: native, >= --hit-min, visible focus ring (RM-1017: --focus-ring is
+ * a box-shadow value, never an outline). */
+.tft-compbook .tcb-pick,
+.tft-compbook .tcb-clear,
+.tft-compbook .tcb-chip {
+  min-height: var(--hit-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--space-4);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color .15s ease, background .15s ease, border-color .15s ease;
+}
+.tft-compbook .tcb-pick:hover,
+.tft-compbook .tcb-clear:hover,
+.tft-compbook .tcb-chip:hover {
+  border-color: var(--accent);
+}
+.tft-compbook .tcb-pick:focus-visible,
+.tft-compbook .tcb-clear:focus-visible,
+.tft-compbook .tcb-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-color: var(--accent);
+}
+.tft-compbook .tcb-clear[aria-disabled="true"],
+.tft-compbook .tcb-chip[aria-disabled="true"] {
+  color: var(--text-dim);
+  cursor: default;
+}
+.tft-compbook .tcb-chip[aria-pressed="true"],
+.tft-compbook .tcb-pick[aria-pressed="true"] {
+  color: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.tft-compbook .tcb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The reserved list region. The placeholder fills it when there are no rows. */
+.tft-compbook .tcb-empty {
+  margin: 0;
+  min-height: 168px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--space-3);
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  background: var(--surface-2);
+  border: 1px dashed var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+.tft-compbook .tcb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  gap: var(--space-3);
+}
+
+.tft-compbook .tcb-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-left: 4px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.tft-compbook .tcb-row[data-selected="1"] {
+  border-color: var(--accent);
+  border-left-color: var(--accent);
+  background: var(--surface-3);
+}
+
+/* Row head: badge + label + select on one line, the sample under them, so the
+ * button never drops to its own line at the two-column card width. */
+.tft-compbook .tcb-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "badge  label  pick"
+    "sample sample sample";
+  align-items: center;
+  gap: var(--space-2);
+}
+.tft-compbook .tcb-top > .tcb-badge  { grid-area: badge; }
+.tft-compbook .tcb-top > .tcb-label  { grid-area: label; }
+.tft-compbook .tcb-top > .tcb-sample { grid-area: sample; }
+.tft-compbook .tcb-top > .tcb-pick   { grid-area: pick; }
+.tft-compbook .tcb-label {
+  min-width: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.tft-compbook .tcb-sample {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.tft-compbook .tcb-sample[data-untested="1"] {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+/* Source badges: always visible, visually distinct. */
+.tft-compbook .tcb-badge {
+  flex: none;
+  padding: 2px var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+.tft-compbook .tcb-badge[data-src="PINNED"] {
+  color: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.tft-compbook .tcb-badge[data-src="OWN-HISTORY"] {
+  color: var(--good);
+  border-color: var(--good);
+}
+.tft-compbook .tcb-badge[data-src="CLUSTER"] {
+  color: var(--info);
+  border-color: var(--info);
+}
+.tft-compbook .tcb-badge[data-src="UNTESTED"] {
+  color: var(--warn);
+  border: 1px dashed var(--warn);
+}
+
+.tft-compbook .tcb-k {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.tft-compbook .tcb-v {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.tft-compbook .tcb-carry,
+.tft-compbook .tcb-traits {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+}
+.tft-compbook .tcb-stages {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+  margin: 0;
+}
+.tft-compbook .tcb-foot {
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tft-compbook .tcb-pick,
+  .tft-compbook .tcb-clear,
+  .tft-compbook .tcb-chip {
+    transition: none;
+  }
+}

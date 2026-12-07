@@ -1,0 +1,616 @@
+// web/js/panels/tft_comps.js
+//
+// s182 S5: the dashboard Comp Book card - the larger twin of the overlay card
+// (web/js/lib/overlay_tft_comps.js). One static reference list of comps to
+// build in TFT: label, source badge, sample, carry + three items, early / mid /
+// late boards, trait targets, plus the operator's own selection.
+//
+// RULES THIS FILE HOLDS (docs: s182 rulings R1, R2, R4, R9, R12):
+//   - STATIC. The list, each comp's fixed content and the operator's selection
+//     are the only things drawn. No board fit, no owned-unit highlight, no
+//     contest count, no re-order or filtering by game state (R1, B4). The one
+//     fit line ("Nearest to <label>") exists in the post-game phase only and
+//     is never drawn while a game is live.
+//   - Source labels are fixed (R2): PINNED / OWN-HISTORY / CLUSTER / UNTESTED.
+//     A comp with no sample reads UNTESTED and never shows a number.
+//   - Selection is the player's own act: POST /api/tft/engine/compbook/select.
+//   - Own schedule (R4): fetch on first mount, on a phase change, every 60 s
+//     while mounted, and right after a select. /api/state is not touched.
+//   - Focus survival: every row is built once (keyed by comp_id) and its text
+//     is updated in place when it differs, so a repaint with an unchanged book
+//     leaves every node - including the focused button - untouched.
+//   - Errors never reach the panel raw: a friendly line is drawn, the raw
+//     error goes to the console only.
+//
+// The payload shape is the S3 route response (see the s182 rulings, 3.3).
+// The view model reads no `engine` field and no UI text spells the engine.
+
+export const COMPBOOK_URL = "/api/tft/engine/compbook";
+export const COMPBOOK_MOCK_URL = "/data/ui_mock/tft_compbook.json";
+export const COMPBOOK_SELECT_URL = "/api/tft/engine/compbook/select";
+export const COMPBOOK_REFRESH_MS = 60000;
+const FETCH_TIMEOUT_MS = 8000;
+
+export const SOURCE_LABELS = Object.freeze({
+  operator: "PINNED",
+  own: "OWN-HISTORY",
+  lobby: "CLUSTER",
+  solver: "UNTESTED",
+});
+// Display order of the badges / filter chips (precedence, R2).
+const LABEL_ORDER = Object.freeze(["PINNED", "OWN-HISTORY", "CLUSTER", "UNTESTED"]);
+const ITEMS_NOTE = Object.freeze({
+  unit: "most seen on this carry",
+  trait: "seen on units sharing its trait",
+  global: "most seen on any unit",
+  operator: "set by you",
+  none: "no item data yet",
+});
+const STAGES = Object.freeze([["early", "Early"], ["mid", "Mid"], ["late", "Late"]]);
+const DASH = "-";
+
+// ------------------------------------------------------------ pure model
+
+function _isObj(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function _str(v) {
+  if (typeof v === "string" && v.trim() !== "") return v.trim();
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  return "";
+}
+
+function _num(v) {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+// "DA_19_Ahri" / "TFT18_Item_X" -> "19_Ahri" / "Item_X" when a payload lacks a
+// display name. Never invents one; an empty id reads "-".
+function _cleanApi(api) {
+  const s = _str(api);
+  if (!s) return DASH;
+  return s.replace(/^(DA_|TFT\d*_)/, "") || DASH;
+}
+
+function _unitName(comp, api) {
+  const units = _isObj(comp.units) ? comp.units : {};
+  const row = _isObj(units[api]) ? units[api] : null;
+  return (row && _str(row.name)) || _cleanApi(api);
+}
+
+function _stageNames(comp, stage) {
+  const boards = _isObj(comp.boards) ? comp.boards : {};
+  const list = Array.isArray(boards[stage]) ? boards[stage] : [];
+  const names = list.map((a) => _unitName(comp, a));
+  return names.length ? names : [DASH];
+}
+
+function _labelFor(comp) {
+  const origin = _str(comp.source_label);
+  if (LABEL_ORDER.includes(origin)) return origin;
+  return SOURCE_LABELS[_str(comp.origin)] || DASH;
+}
+
+function _sampleText(sample) {
+  if (!_isObj(sample)) return { text: "UNTESTED", note: "" };
+  const games = _num(sample.games);
+  if (games === null) return { text: "UNTESTED", note: "" };
+  const avg = _num(sample.avg_placement);
+  const top4 = _num(sample.top4_rate);
+  const text = games + "g avg " + (avg === null ? DASH : avg.toFixed(1));
+  return {
+    text,
+    top4: top4 === null ? DASH : "top4 " + Math.round(top4 * 100) + "%",
+    // Risk 9: the MIN_GAMES floor is shown plainly, never hidden.
+    note: sample.insufficient ? "insufficient sample" : "",
+  };
+}
+
+function _carryItems(carry) {
+  const c = _isObj(carry) ? carry : {};
+  const ids = Array.isArray(c.items) ? c.items : [];
+  const names = Array.isArray(c.item_names) ? c.item_names : [];
+  const out = [];
+  for (let i = 0; i < 3; i += 1) {
+    const n = _str(names[i]);
+    if (n) out.push(n);
+    else if (ids[i]) out.push(_cleanApi(ids[i]));
+    else out.push(DASH);
+  }
+  return out;
+}
+
+function _rowModel(comp, selectedId) {
+  const carry = _isObj(comp.carry) ? comp.carry : {};
+  const cost = _num(carry.cost);
+  const carryName = _str(carry.name) || (carry.unit_api ? _cleanApi(carry.unit_api) : "");
+  const sample = _sampleText(comp.sample);
+  const traits = (Array.isArray(comp.trait_targets) ? comp.trait_targets : [])
+    .filter(_isObj)
+    .map((t) => (_str(t.trait) || DASH) + " " + (_num(t.count) === null ? DASH : t.count));
+  const three = (Array.isArray(comp.three_star) ? comp.three_star : [])
+    .map((a) => _unitName(comp, a));
+  const merged = (Array.isArray(comp.merged) ? comp.merged : [])
+    .map((o) => SOURCE_LABELS[o] || "")
+    .filter(Boolean);
+  const id = _str(comp.comp_id);
+  return {
+    comp_id: id,
+    label: _str(comp.label) || DASH,
+    source_label: _labelFor(comp),
+    sample_text: sample.text,
+    top4_text: sample.top4 || "",
+    sample_note: sample.note,
+    carry_text: carryName ? (cost === null ? carryName : carryName + " (" + cost + "g)") : DASH,
+    items: _carryItems(carry),
+    items_note: ITEMS_NOTE[_str(carry.items_source)] || "",
+    stages: {
+      early: _stageNames(comp, "early"),
+      mid: _stageNames(comp, "mid"),
+      late: _stageNames(comp, "late"),
+    },
+    traits,
+    three_star: three,
+    merged_text: merged.length ? "Also matches: " + merged.join(", ") : "",
+    notes: _str(comp.notes),
+    is_selected: id !== "" && id === selectedId,
+  };
+}
+
+function _statusText(payload) {
+  if (!_isObj(payload)) return "Comp Book unavailable - will retry";
+  const status = _str(payload.status);
+  if (status === "warming") return "Comp Book loading";
+  if (status === "set_not_ingested") {
+    const live = _num(payload.live_set);
+    return "Set data missing for this set" + (live === null ? "" : " (set " + live + ")");
+  }
+  if (status === "empty") return "No comps yet";
+  return "";
+}
+
+/**
+ * The pure view model of the card.
+ * @param {object|null} payload GET /api/tft/engine/compbook response (null = fetch failed)
+ * @param {string} phase state.tft_context.phase: "lobby" | "match" | "post" | other
+ */
+export function compBookViewModel(payload, phase) {
+  const p = _isObj(payload) ? payload : null;
+  const book = p && _isObj(p.book) ? p.book : null;
+  // R6: another set's comps never ride under a missing-data banner.
+  const usable = book !== null && _str(p.status) !== "set_not_ingested";
+  const comps = usable && Array.isArray(book.comps) ? book.comps.filter(_isObj) : [];
+  const selectedId = usable ? (_str(book.selected_comp_id) || null) : null;
+  const rows = comps.map((c) => _rowModel(c, selectedId));
+  let statusText = _statusText(p);
+  if (!statusText && rows.length === 0) statusText = "No comps yet";
+  if (rows.length > 0) statusText = "";
+
+  // Post-game only (R1/R11): the nearest comp of the newest finished match.
+  const fit = p && _isObj(p.last_match_fit) ? p.last_match_fit : null;
+  const showFit = phase === "post" && fit !== null && rows.length > 0;
+  let fitText = "";
+  if (showFit) {
+    const hit = rows.find((r) => r.comp_id === _str(fit.comp_id));
+    const score = _num(fit.score);
+    fitText = "Nearest to " + (hit ? hit.label : DASH)
+      + " (fit " + (score === null ? DASH : score.toFixed(2)) + ")";
+  }
+
+  const counts = {};
+  for (const r of rows) counts[r.source_label] = (counts[r.source_label] || 0) + 1;
+  const origins = LABEL_ORDER.map((label) => ({ label, count: counts[label] || 0 }));
+
+  return {
+    status_text: statusText,
+    show_fit: showFit,
+    fit_text: fitText,
+    selected_comp_id: selectedId,
+    set_id: p ? _num(p.set_id) : null,
+    version: usable ? _str(book.version) : "",
+    // Source filter chips: lobby / post only (R1: nothing to re-slice live).
+    show_filters: phase !== "match" && rows.length > 0,
+    rows,
+    filters: { origins },
+  };
+}
+
+// ------------------------------------------------------------ DOM helpers
+
+function _doc(opts) {
+  return (opts && opts.doc) || (typeof document !== "undefined" ? document : null);
+}
+
+function _el(doc, tag, cls, text) {
+  const e = doc.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function _setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function _setHidden(el, hidden) {
+  if (Boolean(el.hidden) !== hidden) el.hidden = hidden;
+}
+
+function _setAttr(el, name, value) {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+// ------------------------------------------------------------ row skeleton
+
+function _buildRow(doc, comp_id) {
+  const li = _el(doc, "li", "tcb-row");
+  li.dataset.compId = comp_id;
+  const top = _el(doc, "div", "tcb-top");
+  const badge = _el(doc, "span", "tcb-badge");
+  const label = _el(doc, "span", "tcb-label");
+  const sample = _el(doc, "span", "tcb-sample");
+  const pick = _el(doc, "button", "tcb-pick");
+  pick.type = "button";
+  pick.dataset.compId = comp_id;
+  top.append(badge, label, sample, pick);
+
+  const carryLine = _el(doc, "div", "tcb-carry");
+  const carryLab = _el(doc, "span", "tcb-k", "Carry");
+  const carryVal = _el(doc, "span", "tcb-v");
+  const itemsLab = _el(doc, "span", "tcb-k", "Items");
+  const itemsVal = _el(doc, "span", "tcb-v");
+  carryLine.append(carryLab, carryVal, itemsLab, itemsVal);
+
+  const stages = _el(doc, "dl", "tcb-stages");
+  const stageVals = {};
+  for (const [key, title] of STAGES) {
+    const dt = _el(doc, "dt", "tcb-k", title);
+    const dd = _el(doc, "dd", "tcb-v");
+    stages.append(dt, dd);
+    stageVals[key] = dd;
+  }
+  const traitsLine = _el(doc, "div", "tcb-traits");
+  const traitsLab = _el(doc, "span", "tcb-k", "Traits");
+  const traitsVal = _el(doc, "span", "tcb-v");
+  traitsLine.append(traitsLab, traitsVal);
+
+  const foot = _el(doc, "div", "tcb-foot");
+  li.append(top, carryLine, stages, traitsLine, foot);
+  return {
+    li, badge, label, sample, pick, carryVal, itemsVal, stageVals, traitsVal, foot,
+  };
+}
+
+function _paintRow(parts, r, filter) {
+  const { li } = parts;
+  _setText(parts.badge, r.source_label);
+  _setAttr(parts.badge, "data-src", r.source_label);
+  _setText(parts.label, r.label);
+  const sampleBits = [r.sample_text];
+  if (r.top4_text) sampleBits.push(r.top4_text);
+  if (r.sample_note) sampleBits.push(r.sample_note);
+  _setText(parts.sample, sampleBits.join(" - "));
+  _setAttr(parts.sample, "data-untested", r.sample_text === "UNTESTED" ? "1" : "0");
+  _setText(parts.pick, r.is_selected ? "Selected" : "Select");
+  _setAttr(parts.pick, "aria-pressed", r.is_selected ? "true" : "false");
+  _setAttr(parts.pick, "aria-label",
+    (r.is_selected ? "Selected comp: " : "Select comp: ") + r.label);
+  _setAttr(li, "data-selected", r.is_selected ? "1" : "0");
+  _setText(parts.carryVal, r.carry_text);
+  _setText(parts.itemsVal, r.items.join(", ")
+    + (r.items_note ? " (" + r.items_note + ")" : ""));
+  for (const [key] of STAGES) _setText(parts.stageVals[key], r.stages[key].join(", "));
+  _setText(parts.traitsVal, r.traits.length ? r.traits.join(", ") : DASH);
+  const foot = [];
+  if (r.three_star.length) foot.push("3-star targets: " + r.three_star.join(", "));
+  if (r.merged_text) foot.push(r.merged_text);
+  if (r.notes) foot.push(r.notes);
+  _setText(parts.foot, foot.join(" - "));
+  _setHidden(parts.foot, foot.length === 0);
+  _setHidden(li, filter !== "ALL" && r.source_label !== filter);
+}
+
+// ------------------------------------------------------------ controller
+
+const _CTLS = new WeakMap();
+
+function _isMockPage(doc) {
+  return Boolean(doc && doc.body && doc.body.dataset && doc.body.dataset.uiMock === "1");
+}
+
+function _token() {
+  try {
+    return (typeof localStorage !== "undefined" && localStorage.getItem("rc_dash_token")) || "";
+  } catch (_e) {
+    return "";
+  }
+}
+
+function _buildShell(doc) {
+  const sec = _el(doc, "section", "tft-compbook");
+  sec.setAttribute("aria-label", "Comp Book");
+  const head = _el(doc, "div", "tcb-head");
+  const title = _el(doc, "h3", "tcb-title", "COMP BOOK");
+  const meta = _el(doc, "span", "tcb-meta", DASH);
+  const clear = _el(doc, "button", "tcb-clear", "Clear selection");
+  clear.type = "button";
+  head.append(title, meta, clear);
+
+  const status = _el(doc, "p", "tcb-status");
+  status.setAttribute("role", "status");
+  const fit = _el(doc, "p", "tcb-fit");
+  fit.hidden = true;
+  const chips = _el(doc, "div", "tcb-chips");
+  chips.setAttribute("role", "group");
+  chips.setAttribute("aria-label", "Filter by source");
+  chips.hidden = true;
+  const empty = _el(doc, "p", "tcb-empty");
+  const list = _el(doc, "ul", "tcb-list");
+  list.setAttribute("aria-label", "Comp Book list");
+  sec.append(head, status, fit, chips, empty, list);
+  return { sec, meta, clear, status, fit, chips, empty, list };
+}
+
+function _chipFor(ctl, label) {
+  const { doc } = ctl;
+  let chip = ctl.chips.get(label);
+  if (!chip) {
+    chip = _el(doc, "button", "tcb-chip");
+    chip.type = "button";
+    chip.dataset.filter = label;
+    chip.addEventListener("click", () => {
+      // A source with no comps stays focusable but does nothing.
+      if (chip.getAttribute("aria-disabled") === "true") return;
+      ctl.filter = label;
+      _render(ctl);
+    });
+    ctl.chips.set(label, chip);
+    ctl.shell.chips.appendChild(chip);
+  }
+  return chip;
+}
+
+function _focusKey(ctl) {
+  const a = ctl.doc.activeElement;
+  if (!a || !ctl.shell.sec.contains || !ctl.shell.sec.contains(a)) return null;
+  if (a === ctl.shell.clear) return { clear: true };
+  if (a.dataset && a.dataset.compId) return { compId: a.dataset.compId };
+  if (a.dataset && a.dataset.filter) return { filter: a.dataset.filter };
+  return null;
+}
+
+function _restoreFocus(ctl, key) {
+  if (!key) return;
+  const a = ctl.doc.activeElement;
+  if (a && ctl.shell.sec.contains(a)) return; // focus survived
+  let target = null;
+  if (key.clear) target = ctl.shell.clear;
+  else if (key.compId && ctl.rows.has(key.compId)) target = ctl.rows.get(key.compId).pick;
+  else if (key.filter) target = ctl.chips.get(key.filter);
+  if (target && typeof target.focus === "function") target.focus();
+}
+
+function _render(ctl) {
+  const vm = compBookViewModel(ctl.payload, ctl.phase);
+  // A transient notice (failed select, failed refresh over a good list).
+  let msg = "";
+  if (ctl.pickFailed) msg = PICK_FAILED;
+  else if (ctl.stale && vm.rows.length > 0) msg = STALE_NOTICE;
+  const sig = JSON.stringify([vm, ctl.filter, msg, ctl.busy]);
+  if (sig === ctl.sig) return; // unchanged: touch nothing
+  ctl.sig = sig;
+  const focus = _focusKey(ctl);
+  const sh = ctl.shell;
+
+  const count = vm.rows.length;
+  _setText(sh.meta, (count ? count + " comps" : DASH)
+    + (vm.set_id === null ? "" : " - set " + vm.set_id));
+  const selectedRow = vm.rows.find((r) => r.is_selected);
+  _setAttr(sh.clear, "aria-disabled", selectedRow ? "false" : "true");
+  _setAttr(sh.clear, "data-active", selectedRow ? "1" : "0");
+
+  // With no rows the status text lives in the reserved list region instead.
+  const status = msg || (count === 0 ? "" : vm.status_text);
+  _setText(sh.status, status);
+  _setHidden(sh.status, status === "");
+  _setAttr(sh.sec, "aria-busy", ctl.busy ? "true" : "false");
+  _setHidden(sh.fit, !vm.show_fit);
+  _setText(sh.fit, vm.fit_text);
+
+  // Filter chips: built once, counts and pressed state updated in place.
+  _setHidden(sh.chips, !vm.show_filters);
+  if (!vm.show_filters) ctl.filter = "ALL";
+  const all = _chipFor(ctl, "ALL");
+  _setText(all, "All " + count);
+  _setAttr(all, "aria-pressed", ctl.filter === "ALL" ? "true" : "false");
+  for (const o of vm.filters.origins) {
+    const chip = _chipFor(ctl, o.label);
+    _setText(chip, o.label + " " + o.count);
+    _setAttr(chip, "aria-pressed", ctl.filter === o.label ? "true" : "false");
+    _setAttr(chip, "aria-disabled", o.count === 0 ? "true" : "false");
+  }
+
+  // Rows: keyed by comp_id, built once, painted in place.
+  const want = new Set(vm.rows.map((r) => r.comp_id));
+  for (const [id, parts] of ctl.rows) {
+    if (!want.has(id)) {
+      if (parts.li.parentNode === sh.list) sh.list.removeChild(parts.li);
+      ctl.rows.delete(id);
+    }
+  }
+  vm.rows.forEach((r, i) => {
+    let parts = ctl.rows.get(r.comp_id);
+    if (!parts) {
+      parts = _buildRow(ctl.doc, r.comp_id);
+      parts.pick.addEventListener("click", () => ctl.onPick(r.comp_id));
+      ctl.rows.set(r.comp_id, parts);
+    }
+    _paintRow(parts, r, ctl.filter);
+    if (sh.list.children[i] !== parts.li) {
+      sh.list.insertBefore(parts.li, sh.list.children[i] || null);
+    }
+  });
+  _setAttr(sh.sec, "data-phase", ctl.phase);
+  _setAttr(sh.sec, "data-state", count ? "ready" : "empty");
+
+  // Placeholder inside the reserved list region (no reflow on absence).
+  const visible = vm.rows.filter((r) => ctl.filter === "ALL" || r.source_label === ctl.filter);
+  let emptyText = "";
+  if (count === 0) emptyText = vm.status_text || "No comps yet";
+  else if (visible.length === 0) emptyText = "No comps from this source";
+  _setText(sh.empty, emptyText);
+  _setHidden(sh.empty, emptyText === "");
+  _restoreFocus(ctl, focus);
+}
+
+function _fetchJson(ctl, url, init) {
+  const f = ctl.fetchImpl;
+  const ac = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS) : null;
+  const opts = Object.assign({ cache: "no-store" }, init || {});
+  if (ac) opts.signal = ac.signal;
+  return Promise.resolve()
+    .then(() => f(url, opts))
+    .then((r) => {
+      if (!r || !r.ok) throw new Error("HTTP " + (r ? r.status : "none"));
+      return r.json();
+    })
+    .finally(() => { if (timer !== null) clearTimeout(timer); });
+}
+
+function _refresh(ctl) {
+  if (ctl.destroyed) return Promise.resolve();
+  if (ctl.inflight) return ctl.inflight;
+  const url = ctl.mock ? COMPBOOK_MOCK_URL : COMPBOOK_URL;
+  ctl.inflight = _fetchJson(ctl, url)
+    .then((data) => {
+      if (ctl.destroyed) return;
+      if (!_isObj(data)) throw new Error("bad payload");
+      ctl.payload = data;
+      if (ctl.mockSelected !== undefined && _isObj(data.book)) {
+        data.book.selected_comp_id = ctl.mockSelected;
+      }
+      ctl.stale = false;
+    })
+    .catch((e) => {
+      // Raw error to the console only; the panel draws a friendly line.
+      console.warn("tft comp book fetch failed:", e);
+      if (ctl.destroyed) return;
+      ctl.stale = true;
+      // Keep the last good list on screen; with none, show the unavailable line.
+      if (!(_isObj(ctl.payload) && _isObj(ctl.payload.book))) ctl.payload = null;
+    })
+    .finally(() => {
+      ctl.inflight = null;
+      if (!ctl.destroyed) _render(ctl);
+    });
+  return ctl.inflight;
+}
+
+const PICK_FAILED = "Could not save the selection";
+const STALE_NOTICE = "Comp Book update failed - showing the last list";
+
+function _pick(ctl, compId) {
+  const p = ctl.payload;
+  const book = p && _isObj(p.book) ? p.book : null;
+  if (!book || ctl.busy) return Promise.resolve();
+  const current = _str(book.selected_comp_id) || null;
+  const next = compId === null || compId === current ? null : compId;
+  ctl.busy = true;
+  ctl.pickFailed = false;
+  _render(ctl);
+  let done;
+  if (ctl.mock) {
+    // The mock server has no POST: apply the choice locally so the audit can
+    // drive the card.
+    ctl.mockSelected = next;
+    book.selected_comp_id = next;
+    done = Promise.resolve();
+  } else {
+    const headers = { "Content-Type": "application/json" };
+    const tok = _token();
+    if (tok) headers["X-RC-Token"] = tok;
+    const body = { comp_id: next };
+    if (_num(p.set_id) !== null) body.set = p.set_id;
+    done = _fetchJson(ctl, COMPBOOK_SELECT_URL, {
+      method: "POST", headers, body: JSON.stringify(body),
+    }).then(() => _refresh(ctl));
+  }
+  return done
+    .catch((e) => {
+      console.warn("tft comp book select failed:", e);
+      ctl.pickFailed = true;
+    })
+    .finally(() => {
+      ctl.busy = false;
+      _render(ctl);
+    });
+}
+
+/**
+ * Mount (or update) the Comp Book card inside `containerEl`. Idempotent: the
+ * `section.tft-compbook` is created once; later calls only re-read the phase
+ * (a phase change refetches) and repaint when something changed.
+ * @param {HTMLElement} containerEl
+ * @param {{tft_context?: {phase?: string}}} state  phase = state.tft_context.phase
+ * @param {object} [opts] test seams: doc, fetchImpl, timers, mock
+ */
+export function mountTftCompBook(containerEl, state, opts) {
+  if (!containerEl) return null;
+  const doc = _doc(opts);
+  if (!doc) return null;
+  const ctxObj = _isObj(state) && _isObj(state.tft_context) ? state.tft_context : {};
+  const phase = _str(ctxObj.phase) || "match";
+  let ctl = _CTLS.get(containerEl);
+  if (!ctl || ctl.destroyed) {
+    const shell = _buildShell(doc);
+    // Arrow wrappers, not bare references: a browser's window.setInterval
+    // throws "Illegal invocation" when called as a method of another object.
+    const timers = (opts && opts.timers) || {
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval: (id) => clearInterval(id),
+    };
+    ctl = {
+      el: containerEl, doc, shell, phase, payload: { status: "warming" }, filter: "ALL",
+      pickFailed: false, stale: false, busy: false, sig: "", inflight: null, destroyed: false,
+      rows: new Map(), chips: new Map(), timers, timer: null,
+      mock: opts && opts.mock !== undefined ? Boolean(opts.mock) : _isMockPage(doc),
+      fetchImpl: (opts && opts.fetchImpl) || ((u, i) => fetch(u, i)),
+      onPick: null,
+    };
+    ctl.onPick = (id) => { _pick(ctl, id); };
+    shell.clear.addEventListener("click", () => {
+      if (shell.clear.getAttribute("aria-disabled") === "true") return;
+      _pick(ctl, null);
+    });
+    containerEl.appendChild(shell.sec);
+    _CTLS.set(containerEl, ctl);
+    _render(ctl);
+    _refresh(ctl);
+    ctl.timer = ctl.timers.setInterval(() => {
+      if (ctl.destroyed) return;
+      if (ctl.doc.hidden) return;
+      _refresh(ctl);
+    }, COMPBOOK_REFRESH_MS);
+  } else if (ctl.phase !== phase) {
+    ctl.phase = phase;
+    _render(ctl);
+    _refresh(ctl);
+  }
+  _setHidden(containerEl, false);
+  return ctl;
+}
+
+/** Stop the schedule and hide the card (the host leaves the TFT view). */
+export function unmountTftCompBook(containerEl) {
+  if (!containerEl) return;
+  const ctl = _CTLS.get(containerEl);
+  if (ctl) {
+    ctl.destroyed = true;
+    if (ctl.timer !== null) ctl.timers.clearInterval(ctl.timer);
+    if (ctl.shell.sec.parentNode === containerEl) containerEl.removeChild(ctl.shell.sec);
+    _CTLS.delete(containerEl);
+  }
+  if (!containerEl.hidden) containerEl.hidden = true;
+}

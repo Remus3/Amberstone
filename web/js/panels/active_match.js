@@ -22,6 +22,7 @@ import { scorerUnit } from '../lib/scorer_units.js';
 import { installItemTooltip } from '../lib/overlay_tooltip.js';
 import { installItemRadial, radialFocusKey, radialRestoreIndex, restoreRadialFocus, syncRadialAnchor } from '../lib/overlay_item_radial.js';
 import { tftHpBand } from '../lib/overlay_tft.js';
+import { mountTftCompBook, unmountTftCompBook } from './tft_comps.js';
 import { applyItemOverrides, filterSilenced, clearItemOverrides } from '../lib/item_overrides.js';
 import { renderThreatDonut } from './threat_donut.js';
 import { classifyAction, escHtml, safe } from '../lib/helpers.js';
@@ -1441,6 +1442,11 @@ function _amRenderLiveFallback(fb, p, ctx) {
   if (wh && wh.style.display !== "none") wh.style.display = "none";
   _amRenderDsCluster(p, ctx, false);
 
+  // s182 S5: the static Comp Book (panels/tft_comps.js) rides at the end of the
+  // MAP pane (under the lobby) in a TFT game only. The fallback paints during InProgress, so the
+  // phase is "match": the card draws the static list + selection, no fit (R1).
+  _amCompBookSync(fb.kind === "tft");
+
   // The static pane head reads BUILD; in TFT that pane holds the board.
   const head = _amBuildHead();
   const wantHead = fb.kind === "tft" ? "BOARD" : "BUILD";
@@ -1500,6 +1506,33 @@ function _amRenderLiveFallback(fb, p, ctx) {
 
 function _amBuildHead() {
   return document.querySelector("#view-active-match .am-pane-build .am-pane-head");
+}
+
+// s182 S5: mount / hide the Comp Book host (created on first use as the last child
+// of the MAP pane, which holds the lobby in TFT and is the tall column; outside
+// every node this module wipes with innerHTML = "").
+function _amCompBookSync(show) {
+  try {
+    let host = document.getElementById("am-tft-compbook");
+    if (!show) {
+      if (host && !host.hidden) unmountTftCompBook(host);
+      return;
+    }
+    if (!host) {
+      const body = _AM.mapBody();
+      const pane = body && body.parentNode;
+      if (!pane) return;
+      host = document.createElement("div");
+      host.id = "am-tft-compbook";
+      host.className = "tft-compbook-host";
+      host.hidden = true;
+      pane.appendChild(host);
+    }
+    mountTftCompBook(host, { tft_context: { phase: "match" } });
+  } catch (e) {
+    // The card is a reference extra: a failure never stops the board paint.
+    console.warn("tft comp book mount failed:", e);
+  }
 }
 
 function _amSectionHead(text) {
@@ -1727,6 +1760,7 @@ export function renderActiveMatch(payload, ctx) {
     }
   }
   _amTftStopMore();
+  _amCompBookSync(false);
   // The TFT fallback renames the BUILD pane head to BOARD; put it back.
   const _bh = _amBuildHead();
   if (_bh && _bh.textContent !== "BUILD") _bh.textContent = "BUILD";

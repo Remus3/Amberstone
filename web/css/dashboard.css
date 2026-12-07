@@ -81,6 +81,7 @@
 @import './panels/callouts.css';
 @import './panels/personal_context.css';
 @import './panels/build_insights.css';
+@import './panels/tft_comps.css';
 /* Ops panels (ADDENDUM A 3/4/5). Imported here for parity with every other
    panel stylesheet even though they render on /ops.html rather than the main
    view - tests/test_dashboard_css_panel_imports_parity.py requires it, and an
