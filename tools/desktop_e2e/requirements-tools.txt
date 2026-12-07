@@ -1,0 +1,12 @@
+# Desktop E2E harness tools venv (ADR-019). NOT the repo runtime: installed only
+# into <sidecar>\RC\Tools\desktop_e2e_venv, never vendored, never imported by the
+# pytest suite. Exact pins read back with `pip freeze` on 2026-12-06 (Python 3.14.4).
+# Licences (installed METADATA + dist-info LICENSE): pywinauto BSD-3-Clause,
+# comtypes MIT, pywin32 PSF (bundles LGPL-2.1 adodbapi; out-of-tree install only),
+# six MIT, mss MIT, pillow MIT-CMU.
+comtypes==1.5.0
+mss==10.2.0
+pillow==13.0.0
+pywin32==312
+pywinauto==0.6.9
+six==1.17.0

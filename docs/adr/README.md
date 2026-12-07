@@ -28,6 +28,7 @@ adding a row here in the same commit.
 | [016](ADR-016-local-match-recording.md) | Local match recording drives the operator's own OBS over obs-websocket, opt-in, ownership-scoped, disk-guarded, retention dry-run by default; video is ADDITIVE to the Match-V5 timeline | Accepted (amends ADR-009's video-capture deferral on operator approval 2026-10-04; RM-637..RM-641) |
 | [017](ADR-017-worktree-relative-hook-tools.md) | Git hooks run the committing checkout's OWN gate tools (worktree-relative); the exposure is documented, not closed | Accepted (closes RM-432 by decision) |
 | [018](ADR-018-tft-engine-separate-from-daemon-slayer.md) | The TFT comp/item engine is a separate in-process package (`tft/engine/`, provisional name Augur in ONE constant), not part of Daemon Slayer | Accepted (program spec `docs/TFT_PROGRAM.md`) |
+| [019](ADR-019-desktop-e2e-harness.md) | Operator-ordered desktop E2E harness (`tools/desktop_e2e/`, pywinauto UIA + mss from a tools venv under `<sidecar>\RC\Tools`), input only to windows the run started, never to Riot / League / TFT / Vanguard, STOP file, evidence under `<sidecar>\RC\Walk` | Accepted (operator order s182, 2026-12-06; R3 and halt-boundary carve-outs) |
 
 ## Reading order for a new session
 
@@ -44,7 +45,9 @@ recording through OBS - read before touching the recording opt-in, ownership sco
 retention). Git hooks: **017** (hooks run the committing checkout's own gate tools - read
 before changing how a hook resolves a tool). Frontend: **008**
 (asset hash). Test guards: **015** (repo-root enumeration - read before writing
-or converting any guard that sweeps the whole tree). Retired: **004** -> **012**
+or converting any guard that sweeps the whole tree). Desktop automation: **019** (the
+desktop E2E harness and its rails - read before driving any desktop window or installing
+a tool). Retired: **004** -> **012**
 (bridge).
 
 Related routing: open work is `ROADMAP.md`, aspirational is `BACKLOG.md`, the per-item
