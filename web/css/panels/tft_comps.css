@@ -90,7 +90,9 @@ body[data-shell="overlay"] .tft-compbook-host {
 .tft-compbook .tcb-chips[hidden],
 .tft-compbook .tcb-empty[hidden],
 .tft-compbook .tcb-row[hidden],
-.tft-compbook .tcb-foot[hidden] {
+.tft-compbook .tcb-foot[hidden],
+.tft-compbook .tcb-snip[hidden],
+.tft-compbook .tcb-detail[hidden] {
   display: none;
 }
 
@@ -98,6 +100,7 @@ body[data-shell="overlay"] .tft-compbook-host {
  * a box-shadow value, never an outline). */
 .tft-compbook .tcb-pick,
 .tft-compbook .tcb-clear,
+.tft-compbook .tcb-toggle,
 .tft-compbook .tcb-chip {
   min-height: var(--hit-min);
   display: inline-flex;
@@ -113,13 +116,20 @@ body[data-shell="overlay"] .tft-compbook-host {
   cursor: pointer;
   transition: color .15s ease, background .15s ease, border-color .15s ease;
 }
+.tft-compbook .tcb-toggle {
+  min-width: var(--hit-min);
+  color: var(--text-dim);
+  font-weight: 600;
+}
 .tft-compbook .tcb-pick:hover,
 .tft-compbook .tcb-clear:hover,
+.tft-compbook .tcb-toggle:hover,
 .tft-compbook .tcb-chip:hover {
   border-color: var(--accent);
 }
 .tft-compbook .tcb-pick:focus-visible,
 .tft-compbook .tcb-clear:focus-visible,
+.tft-compbook .tcb-toggle:focus-visible,
 .tft-compbook .tcb-chip:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
@@ -164,7 +174,15 @@ body[data-shell="overlay"] .tft-compbook-host {
   padding: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  /* s182 C5 S5: collapsed rows keep their short natural height rather than
+   * stretching to a tall open neighbour in the same grid row. */
+  align-items: start;
   gap: var(--space-3);
+}
+/* an expanded row (the picked comp, or one the player opened) takes the full
+ * width so its detail never forces its collapsed grid-row peers tall. */
+.tft-compbook .tcb-row[data-open="1"] {
+  grid-column: 1 / -1;
 }
 
 .tft-compbook .tcb-row {
@@ -188,10 +206,10 @@ body[data-shell="overlay"] .tft-compbook-host {
  * button never drops to its own line at the two-column card width. */
 .tft-compbook .tcb-top {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-areas:
-    "badge  label  pick"
-    "sample sample sample";
+    "badge  label  toggle pick"
+    "sample sample sample sample";
   align-items: center;
   gap: var(--space-2);
 }
@@ -217,6 +235,7 @@ body[data-shell="overlay"] .tft-compbook-host {
   border: 1px dotted var(--info);
   border-radius: var(--radius-sm);
 }
+.tft-compbook .tcb-top > .tcb-toggle { grid-area: toggle; }
 .tft-compbook .tcb-top > .tcb-pick   { grid-area: pick; }
 .tft-compbook .tcb-label {
   min-width: 0;
@@ -276,6 +295,19 @@ body[data-shell="overlay"] .tft-compbook-host {
   font-size: var(--fs-sm);
   color: var(--text);
   overflow-wrap: anywhere;
+}
+/* s182 C5 S5: the carry snippet a collapsed row keeps, and the collapsible
+ * detail block (carry line, stages, traits, foot). */
+.tft-compbook .tcb-snip {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.tft-compbook .tcb-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
 }
 .tft-compbook .tcb-carry,
 .tft-compbook .tcb-traits {

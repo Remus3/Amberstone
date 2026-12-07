@@ -349,6 +349,53 @@ def test_last_match_fit_is_null_when_nothing_is_near(fake):
     assert _warm()[1]["last_match_fit"] is None
 
 
+def test_a_live_detection_gap_still_nulls_the_fit_fail_safe(fake):
+    """s182 C5 (audit P2): a stale OPEN round with the live gate momentarily
+    off (no fresh capture, no health flag) is a mid-game detection gap, not a
+    finished game. `live` reads False, yet the previous game's board-fit must
+    NOT be served to a surface that could be in game (fail safe toward
+    suppression): the fit is nulled and never computed."""
+    # open match present but its round is stale, and _live_game_now is False by
+    # default here (the same half-live store the gap produces).
+    _store(fake.root, open_match=True, fresh=False)
+    _rm616(fake.root)
+    fake.fit_scores = {"op-x": 0.9, "l-1111111111": 0.624}
+    got = _warm()[1]
+    assert got["live"] is False                      # the live gate did not fire
+    assert got["last_match_fit"] is None             # ... but the fit is suppressed anyway
+    assert fake.fits == []                            # and never even scored (no board read)
+
+
+def test_the_post_game_fit_still_serves_once_the_open_match_closes(fake):
+    """The control for the gap guard: a genuinely finished game closes the open
+    match (no round in the live store), so the real post-game fit is kept."""
+    _store(fake.root, open_match=False)
+    _rm616(fake.root)
+    fake.fit_scores = {"op-x": 0.2, "l-1111111111": 0.624}
+    got = _warm()[1]
+    assert got["live"] is False and got["last_match_fit"] is not None
+    assert got["last_match_fit"]["comp_id"] == "l-1111111111"
+
+
+def test_fit_suppressed_predicate_rules_out_a_live_game_before_serving_a_fit():
+    """Unit check of the fail-safe predicate itself: live -> suppressed; a
+    present round -> suppressed; only a cleared live store serves the fit."""
+    now = 1765000000.0
+    calls = {"round": None}
+    orig_live = rt._live_cached
+    orig_game = rt._live_game_now
+    try:
+        rt._live_cached = lambda _now=None: {"round": calls["round"]}  # type: ignore[assignment]
+        rt._live_game_now = lambda: False  # type: ignore[assignment]
+        assert rt._fit_suppressed(now, live=True) is True       # definitely live
+        assert rt._fit_suppressed(now, live=False) is False     # cleared store -> serve
+        calls["round"] = {"stage": "5-1"}
+        assert rt._fit_suppressed(now, live=False) is True      # open round -> gap, suppress
+    finally:
+        rt._live_cached = orig_live
+        rt._live_game_now = orig_game
+
+
 # ------------------------------------------------------------------- select POST
 
 
