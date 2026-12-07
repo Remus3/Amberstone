@@ -1,0 +1,116 @@
+{
+  "engine": "Augur",
+  "schema": 1,
+  "ok": true,
+  "set_id": 19,
+  "live_set": 19,
+  "status": "ready",
+  "live": false,
+  "frozen": false,
+  "suppressed": null,
+  "set_complete": true,
+  "last_match_fit": {"match_id": "5692957969", "comp_id": "l-0a1b2c3d4e", "score": 0.62},
+  "book": {
+    "engine": "Augur",
+    "schema": 1,
+    "compbook_schema": 1,
+    "set_id": 19,
+    "set_content_version": "16.23.1",
+    "set_complete": true,
+    "built_at": 1765000000.0,
+    "version": "9f3a1c7b2e",
+    "selected_comp_id": "op-ahri-line",
+    "sources": {"operator": 1, "own": 1, "lobby": 1, "solver": 1},
+    "solver_status": "ok",
+    "comps": [
+      {
+        "comp_id": "op-ahri-line",
+        "origin": "operator",
+        "source_label": "PINNED",
+        "label": "Ahri line (own games)",
+        "carry": {"unit_api": "DA_19_Ahri", "name": "Ahri", "cost": 4,
+                  "items": ["DA_RabadonsDeathcap", "DA_BlueBuff", "DA_JeweledGauntlet"],
+                  "item_names": ["Rabadon's Deathcap", "Blue Buff", "Jeweled Gauntlet"],
+                  "items_source": "operator"},
+        "boards": {
+          "early": ["DA_Lillia19", "DA_Neeko19", "DA_Gragas19", "DA_Annie19"],
+          "mid": ["DA_Lillia19", "DA_Neeko19", "DA_Gragas19", "DA_Evelynn19", "DA_Kaisa19", "DA_19_Ahri"],
+          "late": ["DA_Lillia19", "DA_Neeko19", "DA_Gragas19", "DA_Evelynn19", "DA_Kaisa19",
+                   "DA_19_Ahri", "DA_Leona19", "DA_AkaliKDA19", "DA_DrMundo19"]
+        },
+        "units": {
+          "DA_Lillia19": {"name": "Lillia", "cost": 1},
+          "DA_Neeko19": {"name": "Neeko", "cost": 1},
+          "DA_Gragas19": {"name": "Gragas", "cost": 2},
+          "DA_Annie19": {"name": "Annie", "cost": 1},
+          "DA_Evelynn19": {"name": "Evelynn", "cost": 3},
+          "DA_Kaisa19": {"name": "Kai'Sa", "cost": 4},
+          "DA_19_Ahri": {"name": "Ahri", "cost": 4},
+          "DA_Leona19": {"name": "Leona", "cost": 3},
+          "DA_AkaliKDA19": {"name": "Akali", "cost": 4},
+          "DA_DrMundo19": {"name": "Dr. Mundo", "cost": 2}
+        },
+        "trait_targets": [{"trait": "Arcanist", "count": 4, "breakpoint": 4}],
+        "three_star": ["DA_Lillia19"],
+        "sample": {"games": 6, "top4_games": 4, "avg_placement": 3.17, "top4_rate": 0.67, "insufficient": false},
+        "merged": ["own"],
+        "notes": "Line from my own Set 19 games, 2026-12-05"
+      },
+      {
+        "comp_id": "l-0a1b2c3d4e",
+        "origin": "lobby",
+        "source_label": "CLUSTER",
+        "label": "Bodyguard 4 + Arcanist 2",
+        "carry": {"unit_api": "DA_Leona19", "name": "Leona", "cost": 3,
+                  "items": ["DA_BlueBuff"],
+                  "item_names": ["Blue Buff"],
+                  "items_source": "trait"},
+        "boards": {
+          "early": ["DA_Annie19", "DA_Gragas19"],
+          "mid": ["DA_Annie19", "DA_Gragas19", "DA_Leona19", "DA_Evelynn19"],
+          "late": ["DA_Annie19", "DA_Gragas19", "DA_Leona19", "DA_Evelynn19", "DA_Kaisa19", "DA_DrMundo19"]
+        },
+        "units": {
+          "DA_Annie19": {"name": "Annie", "cost": 1},
+          "DA_Gragas19": {"name": "Gragas", "cost": 2},
+          "DA_Leona19": {"name": "Leona", "cost": 3},
+          "DA_Evelynn19": {"name": "Evelynn", "cost": 3},
+          "DA_Kaisa19": {"name": "Kai'Sa", "cost": 4},
+          "DA_DrMundo19": {"name": "Dr. Mundo", "cost": 2}
+        },
+        "trait_targets": [{"trait": "Bodyguard", "count": 4, "breakpoint": 4}],
+        "three_star": [],
+        "sample": {"games": 5, "top4_games": 3, "avg_placement": 3.6, "top4_rate": 0.6, "insufficient": false},
+        "merged": [],
+        "notes": ""
+      },
+      {
+        "comp_id": "s-1a2b3c4d5e",
+        "origin": "solver",
+        "source_label": "UNTESTED",
+        "label": "Arcanist 4 + Bodyguard 2",
+        "carry": {"unit_api": "DA_19_Ahri", "name": "Ahri", "cost": 4,
+                  "items": [], "item_names": [], "items_source": "none"},
+        "boards": {
+          "early": ["DA_Lillia19", "DA_Neeko19"],
+          "mid": ["DA_Lillia19", "DA_Neeko19", "DA_Leona19", "DA_19_Ahri"],
+          "late": ["DA_Lillia19", "DA_Neeko19", "DA_Leona19", "DA_19_Ahri", "DA_Annie19", "DA_Gragas19"]
+        },
+        "units": {
+          "DA_Lillia19": {"name": "Lillia", "cost": 1},
+          "DA_Neeko19": {"name": "Neeko", "cost": 1},
+          "DA_Leona19": {"name": "Leona", "cost": 3},
+          "DA_19_Ahri": {"name": "Ahri", "cost": 4},
+          "DA_Annie19": {"name": "Annie", "cost": 1},
+          "DA_Gragas19": {"name": "Gragas", "cost": 2}
+        },
+        "trait_targets": [{"trait": "Arcanist", "count": 4, "breakpoint": 4},
+                          {"trait": "Bodyguard", "count": 2, "breakpoint": 2}],
+        "three_star": [],
+        "sample": null,
+        "merged": [],
+        "notes": ""
+      }
+    ]
+  }
+}
