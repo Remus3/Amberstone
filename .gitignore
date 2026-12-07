@@ -513,3 +513,10 @@ ops/backups/data/
 
 # s156 S4: runtime-fetched CommunityDragon skins cache (names/ids only, regenerable)
 data/cache/cdragon_skins.json
+
+# s182 C7a: rc-gep ow-electron TFT GEP companion - runtime/build artifacts
+rc-gep/node_modules/
+rc-gep/.rc-token
+rc-gep/spool/
+rc-gep/dist/
+rc-gep/out/
