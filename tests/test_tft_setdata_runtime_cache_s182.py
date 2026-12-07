@@ -646,8 +646,9 @@ def test_no_tracked_set_19_extract_under_data_meta():
     names = sorted(p.name for p in tracked)
     assert "tft_set18_cdragon.json" in names, "enumeration must be anchored"
     assert not [n for n in names if n.startswith("tft_set19_")], names
-    tracked_runtime = _repo_walk.repo_files(REPO_ROOT / "data" / "tft", ("*",))
-    assert not list(tracked_runtime)
+    index = _repo_walk.tracked_relpaths(str(REPO_ROOT))
+    assert index and "data/meta/tft_set18_cdragon.json" in index, "index must be readable"
+    assert not [p for p in index if p.startswith("data/tft/")]
 
 
 def test_setdata_cache_module_has_no_import_time_network_or_text_keys():
