@@ -520,7 +520,7 @@ def run_sampler(
                 st["kill"] = _stop_child(child, reap_s)
                 st["run_row"] = functools.partial(row_for, "run", reason, *vals)
                 return _void(child, st["kill"], reason, out_dir, log, final, st["run_row"], stamp)
-            write(_append, log, row_for("run", None, *vals))
+            write(_append, log, _with_tree(row_for("run", None, *vals), child))
     except BaseException as exc:  # noqa: BLE001 - re-raise nothing once launched: kill first
         child = st["child"]
         if child is None:
@@ -693,6 +693,45 @@ def main(argv: Optional[list] = None) -> int:
     }
     _emit("stdout", f"landing_sampler: exit {rc} {verdict.get(rc, 'child exit code')}")
     return rc
+
+
+# RM-2132: each run row names the grower. s180's reaped -n 2 suite logged
+# machine-wide figures only, so nothing could say WHICH process grew. A run
+# row's "tree" is the launched child's process tree RSS (root + every live
+# descendant), the top TREE_TOP_N kept. Defined down here, after main(), so
+# the line-pinned census ratchets over this file keep their sites.
+import psutil
+
+TREE_TOP_N = 8
+
+
+def read_tree_rss(pid: int, process: Callable | None = None) -> dict:
+    """Return {"total_mb", "count", "top": [{"pid", "name", "rss_mb"}]} for the tree under pid."""
+    ps = psutil
+    root = (process or ps.Process)(pid)
+    rows = [_proc_row(root, root.memory_info().rss, root.name())]
+    kids: list = []
+    with contextlib.suppress(ps.Error):
+        kids = list(root.children(recursive=True))
+    for proc in kids:
+        with contextlib.suppress(ps.Error):
+            rows.append(_proc_row(proc, proc.memory_info().rss, proc.name()))
+    rows.sort(key=lambda r: r["rss_mb"], reverse=True)
+    return {"total_mb": round(sum(r["rss_mb"] for r in rows), 1), "count": len(rows), "top": rows[:TREE_TOP_N]}
+
+
+def _proc_row(proc: object, rss: int, name: str) -> dict:
+    return {"pid": int(proc.pid), "name": str(name)[:64], "rss_mb": round(rss / (1024 * 1024), 1)}
+
+
+def _with_tree(row: dict, child: object) -> dict:
+    # The child's own read_tree() (a test stand-in) wins; the real PopenChild
+    # reads its pid's tree. A failed read is errors["tree"], never a stop.
+    reader = getattr(child, "read_tree", None)
+    if reader is None and isinstance(child, PopenChild):
+        reader = functools.partial(read_tree_rss, child.pid)
+    row["tree"] = _call(reader, row["errors"], "tree")
+    return row
 
 
 if __name__ == "__main__":
