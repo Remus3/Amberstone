@@ -268,7 +268,7 @@ seeded ALLOWLIST like its R132 sibling, and the rest of the Sorcery + Domination
   * 8226 Manaflow Band grants maximum MANA ("permanently increases your maximum
     mana by 25, up to 250 mana"), which is the ``_item_mana_health`` axis, not an
     offensive stat.
-  * 8234 Celerity, 8275 Nimbus Cloak, 8105 Relentless Hunter, 8230 Phase Rush
+  * 8234 Celerity, 8275 Nimbus Cloak, 8105 Relentless Hunter, 8230 Stormraider's Surge
     grant MOVE SPEED only - no offensive stat on any of them.
   * 9923 Hail of Blades grants "90% (60% for ranged champions) Attack Speed ...
     for up to 3 attacks" - a real offensive stat, but a 3-attack window on a 10s
