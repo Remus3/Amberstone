@@ -27,6 +27,7 @@ import { applyItemOverrides, filterSilenced, clearItemOverrides } from '../lib/i
 import { renderThreatDonut } from './threat_donut.js';
 import { classifyAction, escHtml, safe } from '../lib/helpers.js';
 import { state } from '../lib/state.js';
+import { isDistribution } from '../lib/distribution.js';
 import { directivesAllowed, withoutLiveDirectives } from '../lib/live_directive_gate.js';
 import { renderSpikeCurve, fetchSpikeCurve, getCachedSpikeCurve } from './spike_curve.js';
 import { renderSpikeMarkers, fetchSpikeMarkers, getCachedSpikeMarkers } from './spike_markers.js';
@@ -3143,7 +3144,8 @@ function _renderSpikeMarkersFromCtx(ctx, p, ownedIds) {
   const spkMode = _SPK_MODE_MAP[modeLow];
   const champ = (p && p.champion) || "";
   const level = parseInt((p && p.level) || 0, 10) || 0;
-  if (!spkMode || !champ || level <= 0) {
+  // RM-2164: a distributed build never paints (or fetches) the power-spike strip.
+  if (isDistribution() || !spkMode || !champ || level <= 0) {
     if (mount.dataset.smState !== "hidden") {
       mount.dataset.smState = "hidden";
       mount.style.display = "none";

@@ -51,6 +51,7 @@ import { renderOverlayDsControls } from './panels/overlay_ds_controls.js';
 // QA1: overlay-only trinket/control-ward READY glyph cue. Self-gates on
 // body[data-shell="overlay"]; a cheap no-op on the 1920 dashboard.
 import { renderStatsPanel } from './panels/stats_panel.js';
+import { isDistribution } from './lib/distribution.js';
 import { renderMinimapRect } from './panels/minimap_rect.js';
 // ZOI w-mmrect fill (item 567 slice 3): the influence shading INSIDE the box.
 import { renderMinimapZoi } from './panels/minimap_zoi.js';
@@ -1335,7 +1336,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     const _isInGameView = (_activeView === "active-match");
     if (state.mode === "client" || !_isInGameView) {
       const inGamePills = [
-        "lvl-pill", "vis-pill", "ult-pill", "cs-pill",
+        "lvl-pill", "vis-pill", "cs-pill",
         // s162: hide WIN% + ZOI + game-time in pre-game per operator.
         "win-pill", "zone-pill", "game-time",
       ];
@@ -1358,7 +1359,9 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         lvlVal.textContent = p.level;
         lvlPill.classList.remove("hidden");
         // Power-spike highlight at 6, 11, 16 (classic caster/tank spikes).
-        lvlPill.classList.toggle("spike", p.level === 6 || p.level === 11 || p.level === 16);
+        // RM-2164: never in a distributed build (Overwolf bars power-spike alerts).
+        lvlPill.classList.toggle("spike", !isDistribution()
+          && (p.level === 6 || p.level === 11 || p.level === 16));
       } else lvlPill.classList.add("hidden");
     }
     if (visPill && visVal) {
@@ -1367,27 +1370,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
         visPill.classList.remove("hidden");
       } else visPill.classList.add("hidden");
     }
-    const ultPill = el("ult-pill"), ultVal = el("ult-val");
-    if (ultPill && ultVal) {
-      // Accept either r_cooldown_s (numeric) or r_ready (bool).
-      if (typeof p.r_cooldown_s === "number") {
-        const cd = Math.max(0, Math.round(p.r_cooldown_s));
-        if (cd > 0) {
-          ultVal.textContent = cd >= 60 ? Math.floor(cd/60) + "m" + (cd%60).toString().padStart(2,"0") : cd + "s";
-          ultPill.className = "ult-pill ult-cd";
-        } else {
-          ultVal.textContent = "UP";
-          ultPill.className = "ult-pill ult-ready";
-        }
-        ultPill.classList.remove("hidden");
-      } else if (p.r_ready === true) {
-        ultVal.textContent = "UP";
-        ultPill.className = "ult-pill ult-ready";
-        ultPill.classList.remove("hidden");
-      } else {
-        ultPill.classList.add("hidden");
-      }
-    }
+    // RM-2164: the own-ult cooldown pill is deleted (no producer ever fed it,
+    // and an ultimate timer is the forbidden class).
     const csPill = el("cs-pill"), csVal = el("cs-val");
     if (csPill && csVal) {
       if (typeof p.cs === "number" || typeof p.minions_killed === "number") {
