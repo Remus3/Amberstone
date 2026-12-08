@@ -205,7 +205,7 @@ def test_ci_watchdog_push_runs_inside_the_git_lock(monkeypatch, tmp_path):
     cw.execute_dispatch(1, "a" * 40, arm=True, worktree=tmp_path / "wt")
     push_at = next(i for i, e in enumerate(events) if e[0] == "run" and "push" in e[1])
     assert events[push_at - 1][0] == "lock"
-    assert events[push_at - 1][2] == "ci-watchdog" and events[push_at - 1][3] == "push"
+    assert events[push_at - 1][2] == "ci-watchdog.land" and events[push_at - 1][3] == "push"
     assert events[push_at + 1] == ("unlock",)
     locks = [e for e in events if e[0] == "lock"]
     assert len(locks) == 1, "only the push takes the git lock"

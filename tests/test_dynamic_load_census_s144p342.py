@@ -121,6 +121,7 @@ _SITES = {
     ("tools/bot_merge_check.py", "spec_from_file_location", "_kit_module"): _SIBLING,
     ("tools/ci_watchdog.py", "spec_from_file_location", "_kit_module"): _SIBLING,
     ("tools/landing_sampler.py", "import_module", "_kit"): _SIBLING,
+    ("tools/landing_sampler.py", "import_module", "read_tree_rss"): _LITERAL,
     ("tools/precommit_gate.py", "spec_from_file_location", "_ascii_rule"):
         "LITERAL: the sibling ASCII rule file next to this gate, located from __file__",
     ("tools/progress_watch.py", "import_module", "_steer_module"): _LITERAL,

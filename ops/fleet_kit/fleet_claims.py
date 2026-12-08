@@ -805,7 +805,7 @@ def bare_git_write(command, cwd=None, project=None):
     return _bare_git(command, cwd, project, ("commit", "push"))
 
 
-LOCK_ONLY_VERBS = ("merge", "reset", "revert")
+LOCK_ONLY_VERBS = ("merge", "reset", "revert", "cherry-pick")
 
 
 def bare_git_lockonly(command, cwd=None, project=None):

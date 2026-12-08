@@ -443,7 +443,7 @@ def test_default_runner_commits_through_the_kit_gitlock(monkeypatch, tmp_path):
                         (ran.append(list(cmd)) or (0, "")))
     rc, _ = cw._gitlock_commit(["git", "-C", str(tmp_path), "commit", "-m", "t"], tmp_path)
     assert rc == 0
-    assert seen["argv"][:3] == ["--owner", "ci-watchdog", "--"]
+    assert seen["argv"][:3] == ["--owner", "ci-watchdog.land", "--"]
     assert seen["argv"][3:] == ["git", "-C", str(tmp_path), "commit", "-m", "t"]
     assert ran == [["git", "-C", str(tmp_path), "commit", "-m", "t"]]
 

@@ -436,7 +436,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-KIT_VERSION = 36
+KIT_VERSION = 37
 KIT_PATCH = 0
 TMPDIR_ENV = "CLAUDE_CODE_TMPDIR"  # v22: headless child temp root (sidecar)
 SCRATCH_ENV = "FLEET_SCRATCH"  # v33 E-ROOT-KIT K2: a headless run's scratch dir (sidecar)
@@ -1106,19 +1106,19 @@ WEEK_S = 7 * 86400
 _now = time.time  # the one clock of the fallback code; tests patch it
 _LIMIT_HIT = re.compile(
     r"\blimit\s+(?:(?:has|have)\s+been\s+|was\s+|is\s+)?(?:reached|hit|exceeded)\b"
-    r"|\b(?:reached|hit|exceeded)\s+(?:your|the)\s+(?:[\w-]+\s+){0,2}limit\b", re.I)
-_WIN_7D = re.compile(r"\b(?:weekly|7-day|seven-day|7 day)\b", re.I)
-_WIN_5H = re.compile(r"\b(?:5-hour|five-hour|5 hour|session)\b", re.I)
-_WIN_MODEL = re.compile(r"\b(?:opus|sonnet|haiku)\b", re.I)
+    r"|\b(?:reached|hit|exceeded)\s+(?:your|the)\s+(?:[\w-]+\s+){0,2}limit\b", re.IGNORECASE)
+_WIN_7D = re.compile(r"\b(?:weekly|7-day|seven-day|7 day)\b", re.IGNORECASE)
+_WIN_5H = re.compile(r"\b(?:5-hour|five-hour|5 hour|session)\b", re.IGNORECASE)
+_WIN_MODEL = re.compile(r"\b(?:opus|sonnet|haiku)\b", re.IGNORECASE)
 _NOT_LIMIT = re.compile(r"proxy|invalid_grant|unauthori[sz]ed|authenticat|\b40[134]\b"
-                        r"|unknown pin|econn|network|timed? ?out", re.I)
+                        r"|unknown pin|econn|network|timed? ?out", re.IGNORECASE)
 _EPOCH_RESET = re.compile(r"\|\s*(\d{10})\b")
 _ISO_RESET = re.compile(r"\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?"
                         r"(?:Z|[+-]\d{2}:?\d{2})?)")
 _HUMAN_RESET = re.compile(
     r"\bresets?\s+(?:on\s+)?(?:(?P<mon>[A-Za-z]{3,9})\.?\s+(?P<day>\d{1,2})"
     r"(?:st|nd|rd|th)?,?\s+(?:at\s+)?)?(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>[ap]m)\b"
-    r"(?:\s*\((?P<tz>[^)]{1,40})\))?", re.I)
+    r"(?:\s*\((?P<tz>[^)]{1,40})\))?", re.IGNORECASE)
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
 
@@ -1160,7 +1160,8 @@ def _read_fallback_state(path=None):
         return None
     try:
         doc = json.loads(p.read_text(encoding="ascii"))
-        if not isinstance(doc, dict):
+        bad = not isinstance(doc, dict)
+        if bad:
             raise ValueError("doc")
         if set(doc) == {"exhausted"}:
             rows = doc["exhausted"]
@@ -1304,7 +1305,7 @@ def _zone(name):
     try:
         import zoneinfo
         return zoneinfo.ZoneInfo(n)
-    except Exception:  # unknown zone or no tz database: cannot tell
+    except (ImportError, KeyError, ValueError, OSError):  # unknown zone / no tz database
         return False
 
 
@@ -2092,7 +2093,8 @@ def clip(text, limit=TASK_MAX):
 
 def _checklist_rows(checklist):
     """FLEET-COMMON item 13 d: the remaining tasks as [{id, task, state, eta_s}]."""
-    if not isinstance(checklist, (list, tuple)):
+    bad = not isinstance(checklist, (list, tuple))
+    if bad:
         raise ValueError("checklist must be a list of {id, task, state, eta_s}")
     rows = []
     for r in checklist[:CHECKLIST_MAX]:
@@ -2464,16 +2466,18 @@ def stderr_tail(text, lines=STDERR_TAIL_LINES, cap=STDERR_TAIL_CHARS):
 CAUSES = ("usage-limit", "auth", "proxy", "tool-crash", "other")  # v31 FI-A3
 _CAUSE_AUTH = re.compile(r"invalid_grant|unauthori[sz]ed|authenticat|\b40[13]\b|oauth"
                          r"|api[ _-]?key|credential|not logged in|please (?:run )?/?login"
-                         r"|token (?:has )?(?:expired|revoked)|permission_error", re.I)
+                         r"|token (?:has )?(?:expired|revoked)|permission_error", re.IGNORECASE)
 _CAUSE_PROXY = re.compile(r"proxy|pinned account|unknown pin|econn(?:refused|reset)|enotfound"
                           r"|etimedout|socket hang up|connection (?:refused|reset|error)"
-                          r"|network|getaddrinfo|\b50[234]\b|bad gateway|certificate", re.I)
+                          r"|network|getaddrinfo|\b50[234]\b|bad gateway|certificate",
+                          re.IGNORECASE)
 _CAUSE_LIMIT = re.compile(r"usage limit|rate[ _-]?limit|\b429\b|quota"
                           r"|limit (?:has been |was |is )?(?:reached|hit|exceeded)"
-                          r"|(?:reached|hit|exceeded) (?:your|the) (?:[\w-]+ ){0,2}limit", re.I)
+                          r"|(?:reached|hit|exceeded) (?:your|the) (?:[\w-]+ ){0,2}limit",
+                          re.IGNORECASE)
 _CAUSE_CRASH = re.compile(r"traceback|exception|\bpanic\b|fatal|unhandled|segmentation"
                           r"|out of memory|stack overflow|access violation|crash"
-                          r"|^\s*error:|\bkilled\b|\baborted\b", re.I | re.M)
+                          r"|^\s*error:|\bkilled\b|\baborted\b", re.IGNORECASE | re.MULTILINE)
 
 
 def classify_cause(text, limit=None):
@@ -2806,7 +2810,7 @@ def _kill_tree(proc, grace=5.0, job=None):
         if tk:
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 subprocess.run([tk, "/T", "/F", "/PID", str(proc.pid)], capture_output=True,
-                               timeout=30, creationflags=_NO_WINDOW)
+                               check=False, timeout=30, creationflags=_NO_WINDOW)
     else:
         import signal
         with contextlib.suppress(OSError):

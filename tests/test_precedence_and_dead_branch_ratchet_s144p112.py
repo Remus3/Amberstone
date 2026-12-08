@@ -48,7 +48,9 @@ _FIXED = (
 )
 # The vendored fleet kit is byte-pinned by ops/fleet_kit/MANIFEST.json and never
 # edited here (FLEET-COMMON item 11); a finding in it is a defect report to MAIN,
-# not an RC fix. Kit v36 brought fleet_headless.py RUF021 (s181 merge).
+# not an RC fix. Kit v36 brought fleet_headless.py RUF021; v37 cleared the other
+# kit ratchet file but fleet_headless.py still carries RUF021 (quiet-window end
+# check, measured s184), so the kit stays scoped out of THIS ratchet only.
 _VENDORED = ("ops/fleet_kit/",)
 
 

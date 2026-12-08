@@ -58,7 +58,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # branch; main gets the watchdog's own locked squash (land_commit). RM-692
 # narrowed the child's git allow to explicit verbs (_CLAUDE_GIT_VERBS) instead
 # of routing its branch commit through the lock.
-_GITLOCK_OWNER = "ci-watchdog"
+_GITLOCK_OWNER = "ci-watchdog.land"  # kit v37: --owner must be <session>.<agent>
 _KIT_DIR = _PROJECT_ROOT / "ops" / "fleet_kit"
 
 
@@ -544,7 +544,7 @@ def _gh() -> str:
 
 
 def _gitlock_commit(argv: list[str], cwd: Path, timeout: int = 120) -> tuple[int, str]:
-    """`fleet_gitlock.py run --owner ci-watchdog -- <git commit argv>`, in-process.
+    """`fleet_gitlock.py run --owner ci-watchdog.land -- <git commit argv>`, in-process.
 
     The kit takes the tree's git lock, clears a dead index.lock, refuses a path
     claimed by another live agent, and refuses a Claude / bot author or

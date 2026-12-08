@@ -33,15 +33,15 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "ops" / "fleet_kit"
-V36_MANIFEST_SHA256 = "9cedc8c635d5ffa8b497b5d820eebff31a495145b9ca5e5275c88506d14ed0aa"
+V36_MANIFEST_SHA256 = "4aaaef00d72743f0a5c37746396597f055a3ea84f66088c76f1138e42cc152d2"  # v37 manifest (kit now v37)
 V36_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
 # Section 1 of the ORDER: the files v36 changed since v35, then those v35 changed since v34.
 V36_FILE_SHA256 = {
-    "fleet_headless.py": "59d1b40ec0cc83c2fba43c34c3cb2aa7e48f9a498440641a1c813317d544d48a",
+    "fleet_headless.py": "dcbf6d5ef4d6b60d882c4c7c038c71707dcad6dfa6d067b3fd110311202927c1",
     "fleet_lanes.py": "7921d0a0014cbf44b43c4f183ba51a5aecb12a88d7d397616122f9c5e2760056",
     "fleet_statusline.js": "cbedb5f3f9770372360fd73c6105db031b3e410482c5b786f66d70e1d3da5723",
     "tokens.json": "dc0fd5e5ba604704e3a321aa49581ceb2643b138d9c8e124fe83ee95ccbab26c",
-    "fleet_suite_gate.py": "9e2e8275ae800b47635e3ac3561567d6dc228297a6d30f286722f36919a196c9",
+    "fleet_suite_gate.py": "c5961053f1a4abfd8f45aed938a422a54c67b5c10b6268b008f0844c1da6b8f9",
     "fleet_inbox.py": "11bb6cd09ad8b4b124b3094a36b3bcfbb60cb14a9c6c40be9a3a51f639f3b99f",
 }
 BEGIN, END = "<!-- FLEET-COMMON BEGIN -->\n", "<!-- FLEET-COMMON END -->"
@@ -56,14 +56,14 @@ def _load(name):
     return mod
 
 
-def test_the_vendored_kit_is_the_v36_order_bytes_and_conforms():
+def test_the_vendored_kit_still_carries_the_v36_files_at_v37_bytes_and_conforms():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V36_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 36 and len(man["files"]) == 25
+    assert man["version"] == 37 and len(man["files"]) == 25
     assert man["common_block_sha256"] == V36_COMMON_BLOCK_SHA256
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (36, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (37, 0)
     for name, want in V36_FILE_SHA256.items():
         assert man["files"][name] == want, name
     checked = 0

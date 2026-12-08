@@ -38,9 +38,6 @@ pytestmark = pytest.mark.skipif(
 
 _RULE = "PLR0124"
 _TEST_DIRS = ("tests/", "agents/daemon_slayer/tests/", "tools/tests/", "agents/agent3_testing/suite/")
-# The vendored fleet kit is byte-pinned by ops/fleet_kit/MANIFEST.json and never edited here (FLEET-COMMON
-# item 11); a finding in it is a defect report to MAIN. Kit v36 brought fleet_suite_gate.py PLR0124 (s181 merge).
-_VENDORED = ("ops/fleet_kit/",)
 # Measured 2026-11-05; each row is a core/ module that still spells the NaN test as a self-compare.
 # RM-1691 converted the other twelve; core/zoi_influence.py stays because the true-audit lane branch edits it.
 _BASELINE = {
@@ -79,7 +76,7 @@ def tree_counts() -> dict[str, int]:
     counts: collections.Counter = collections.Counter()
     for d in _ruff(["."]):
         rel = relative_posix(Path(d["filename"]).resolve())
-        if rel in tracked and not rel.startswith(_TEST_DIRS + _VENDORED):
+        if rel in tracked and not rel.startswith(_TEST_DIRS):
             counts[rel] += 1
     return dict(counts)
 

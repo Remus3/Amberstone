@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "ops" / "fleet_kit"
 WORKFLOW = ROOT / ".github" / "workflows" / "fleet-identity-guard.yml"
-V33_MANIFEST_SHA256 = "9cedc8c635d5ffa8b497b5d820eebff31a495145b9ca5e5275c88506d14ed0aa"
+V33_MANIFEST_SHA256 = "4aaaef00d72743f0a5c37746396597f055a3ea84f66088c76f1138e42cc152d2"
 V33_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
 V33_GUARD_YML_SHA256 = "a8660e387be2def80472c142330877ce83a5923a05058e2f04399b6697da677f"
 BEGIN, END = "<!-- FLEET-COMMON BEGIN -->\n", "<!-- FLEET-COMMON END -->"
@@ -43,10 +43,10 @@ def test_the_vendored_kit_is_the_v33_order_bytes_and_conforms():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V33_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 36 and len(man["files"]) == 25
+    assert man["version"] == 37 and len(man["files"]) == 25
     assert man["common_block_sha256"] == V33_COMMON_BLOCK_SHA256
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (36, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (37, 0)
     for name, want in man["files"].items():
         assert hashlib.sha256((KIT / name).read_bytes()).hexdigest() == want, name
     assert fh.conformance(ROOT) == []

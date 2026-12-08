@@ -177,11 +177,12 @@ v35 ROLLOUT-MEM-ADMIT (MAIN ruling 2026-12-03-rollout-mem-admit; LW FIX 2042):
 Pure stdlib plus the sibling kit files fleet_claims.py and fleet_gitlock.py.
 """
 
+import configparser
 import contextlib
 import hashlib
 import importlib.util
-import configparser
 import json
+import math
 import os
 import re
 import subprocess
@@ -1142,7 +1143,7 @@ def detail_text(det):
     """v35: "need <own>+<margin> MB, free <f> MB, reserved <r> MB (<tree> need
     <n> now <c>; ...)" for the 30 s wait line."""
     def mb(v):
-        return "?" if v is None else str(int(round(v)))
+        return "?" if v is None else str(round(v))
     hold = "; ".join(f"{h.get('tree') or '?'} need {mb(h.get('need_mb'))} "
                      f"now {mb(h.get('now_mb'))}" for h in det["holders"])
     return (f"need {mb(det['need_mb'])}+{mb(det['margin_mb'])} MB, "
@@ -1171,7 +1172,8 @@ def _system_times():
         if not ctypes.WinDLL("kernel32").GetSystemTimes(ctypes.byref(i), ctypes.byref(k),
                                                          ctypes.byref(u)):
             return None
-        f = lambda t: (t.dwHighDateTime << 32) | t.dwLowDateTime  # noqa: E731
+        def f(t):
+            return (t.dwHighDateTime << 32) | t.dwLowDateTime
         return f(i), f(k) + f(u)  # kernel time includes idle
     except (OSError, AttributeError, ValueError):
         return None
@@ -1252,7 +1254,7 @@ def dirty_paths(cwd):
     git = os.environ.get("FLEET_GIT") or "git"
     try:
         r = subprocess.run([git, "-C", str(t[0]), "status", "--porcelain", "-uall"],
-                           capture_output=True, text=True, timeout=120,
+                           capture_output=True, text=True, check=False, timeout=120,
                            creationflags=_NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return []
@@ -1293,8 +1295,8 @@ def check_straddle(cwd, owner, dirty=dirty_paths, now=None):
     hits = claims.foreign_claims(paths, owner, now)
     if hits:
         where = claims.rel_in(hits[0][0], t[0]) if t else hits[0][0]
-        raise GateRefused("SUITE-GATE: {} has uncommitted edits by another live agent; "
-                          "a run straddling an edit says nothing - wait for it to commit".format(where))
+        raise GateRefused(f"SUITE-GATE: {where} has uncommitted edits by another live agent; "
+                          "a run straddling an edit says nothing - wait for it to commit")
 
 
 def parse(argv):
@@ -1323,7 +1325,7 @@ def parse(argv):
             _deadline_value(opts[i + 1])
             i += 2
         else:
-            raise GateRefused("SUITE-GATE: unknown option {}".format(o))
+            raise GateRefused(f"SUITE-GATE: unknown option {o}")
     return owner, (slots(n) if n is not None else None), timeout, cmd, exclusive
 
 
@@ -1331,10 +1333,9 @@ def _deadline_value(raw):
     try:
         v = float(str(raw).strip())
     except ValueError:
-        raise GateRefused("SUITE-GATE: --deadline wants epoch seconds, got {!r}".format(
-            raw)) from None
-    if v != v or v <= 0:
-        raise GateRefused("SUITE-GATE: --deadline wants epoch seconds, got {!r}".format(raw))
+        raise GateRefused(f"SUITE-GATE: --deadline wants epoch seconds, got {raw!r}") from None
+    if math.isnan(v) or v <= 0:
+        raise GateRefused(f"SUITE-GATE: --deadline wants epoch seconds, got {raw!r}")
     return v
 
 
@@ -1405,8 +1406,8 @@ def resolve_exe(cmd, cwd, which=None, environ=None):
         if sys.platform == "win32":
             hit = (which or path_which)(w, environ=environ, cwd=cwd)
             if not hit:
-                raise GateRefused("SUITE-GATE: {} is not on PATH; not searching the "
-                                  "working directory - give its full path".format(w))
+                raise GateRefused(f"SUITE-GATE: {w} is not on PATH; not searching the "
+                                  "working directory - give its full path")
             return [hit, *cmd[1:]]
         return list(cmd)
     if Path(w).is_absolute():
@@ -1421,7 +1422,7 @@ def resolve_exe(cmd, cwd, which=None, environ=None):
 
 _PYTEST_INFO = frozenset(("--version", "-V", "-h", "--help", "--co", "--collect-only",
                           "--fixtures", "--markers", "--fixtures-per-test"))
-_PYTEST_WORD = re.compile(r"(?:^|[/\\])(?:py\.test|pytest)(?:\.exe)?$", re.I)
+_PYTEST_WORD = re.compile(r"(?:^|[/\\])(?:py\.test|pytest)(?:\.exe)?$", re.IGNORECASE)
 _TESTPATHS_FILES = (("pytest.ini", "pytest"), ("pyproject.toml", None),
                     ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest"))
 
@@ -1475,8 +1476,8 @@ def _toml_testpaths(path):
         return bool(opts.get("testpaths"))
     except Exception:  # noqa: BLE001 - no tomllib or a bad file: read the text
         m = re.search(r"^\[tool\.pytest\.ini_options\]\s*$(.*?)(?=^\[|\Z)", text,
-                      re.M | re.S)
-        return bool(m and re.search(r"^\s*testpaths\s*=", m.group(1), re.M))
+                      re.MULTILINE | re.DOTALL)
+        return bool(m and re.search(r"^\s*testpaths\s*=", m.group(1), re.MULTILINE))
 
 
 def has_testpaths(cwd, config=None):

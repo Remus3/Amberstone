@@ -7,10 +7,10 @@
   "cli_display.json": "fcd92544574eb2e646c9eed62218e4852a570818a7e3de455151aa27c8c7d4d3",
   "fleet_board.py": "41075979b2fd619493d2b011cd342b8012f1a38dfd91522bc50e618e3614baa0",
   "fleet_checklist.py": "aa87b1dc14080065d0039142b6c15aa34726d02b4586696c61b44e2a2da22e96",
-  "fleet_claims.py": "a4d2140dda73ff402eaecfac8e9dfb8492c1dd1e57009ad7f3d1b7fbccb95fcf",
+  "fleet_claims.py": "0054fc417ddd0a55e28f2a1a3927cf36d9d16b43585d5dbe19e897554572e221",
   "fleet_done.py": "91a59fd6f779acffdb1e216926d1b5e894003c10d64f8db69ad0a64caf4eb07a",
-  "fleet_gitlock.py": "e46264acc68ce721516f15b63bcb29428217f1b64fa4fa3c5b6226f39e4ae880",
-  "fleet_headless.py": "59d1b40ec0cc83c2fba43c34c3cb2aa7e48f9a498440641a1c813317d544d48a",
+  "fleet_gitlock.py": "87cf891e5cfb8b142ad97ff2a07e688dff9c21c7ff9f9bb91df441d3c48e53af",
+  "fleet_headless.py": "dcbf6d5ef4d6b60d882c4c7c038c71707dcad6dfa6d067b3fd110311202927c1",
   "fleet_hook.sh": "18e4b3681aafef45dfc7521af18a54e821d6c368e683067efdedbc9b06c50f8a",
   "fleet_identity.py": "754d098367432d522a5928901cc546dc02b10db411fc573bdbad3c22553a1a06",
   "fleet_identity_guard.yml": "a8660e387be2def80472c142330877ce83a5923a05058e2f04399b6697da677f",
@@ -21,11 +21,11 @@
   "fleet_statusline.js": "cbedb5f3f9770372360fd73c6105db031b3e410482c5b786f66d70e1d3da5723",
   "fleet_subagent_first.py": "001336b72adb02dabbf79db8b52380f0b77317c6f33c5d5238f5e8896a7ce198",
   "fleet_subagent_status.js": "5da9e04b6a0deed94deb7d4949637b4130df8eaf8aa3a491d3309344199d580b",
-  "fleet_suite_gate.py": "9e2e8275ae800b47635e3ac3561567d6dc228297a6d30f286722f36919a196c9",
+  "fleet_suite_gate.py": "c5961053f1a4abfd8f45aed938a422a54c67b5c10b6268b008f0844c1da6b8f9",
   "fleet_test_guard.py": "1e8931545e4c50b7d5f06c3d4fd517bcf49b96482429c3f015527a603865f548",
   "fleet_watch.py": "5685ed7a4abaf0d755c4dd728b7a0dd9e9bb3e6e8ab3c223f99042601d05eb57",
   "tokens.css": "5506b236bf1b45162fb1f604ec66da37eac61b65221915993872386d90f3d452",
   "tokens.json": "dc0fd5e5ba604704e3a321aa49581ceb2643b138d9c8e124fe83ee95ccbab26c"
  },
- "version": 36
+ "version": 37
 }

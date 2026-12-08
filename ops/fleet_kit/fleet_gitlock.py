@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 the operator - the kit's owner and sole copyright holder. See NOTICE.
-"""Fleet kit v18 - RACE GUARDS: the per-tree commit/push lock (FLEET-COMMON 16, 17).
+"""Fleet kit v37 - RACE GUARDS: the per-tree commit/push lock (FLEET-COMMON 16, 17).
 
 Vendored byte-for-byte at ops/fleet_kit/ and pinned by MANIFEST.json. Do NOT
 edit a vendored copy: report the defect to MAIN.
@@ -82,6 +82,25 @@ through `run` is the recommended form. rebase and cherry-pick stay out.
 Reverses to lock-only as v15.x if an unlocked merge/reset corrupts an index
 or ref.
 
+v37 FIX (RC FIX 2026-12-07, staged-sweep race): the claim check was a
+snapshot taken before `git commit` re-read the shared index, so a `git add`
+by another agent (not a locked verb) in between entered the commit. Under
+the lock `run` now copies the worktree's index to a private file
+(<gitdir>/index.gitlock-snapshot-<pid>) and runs BOTH the check and git
+commit with GIT_INDEX_FILE on that copy: the commit records exactly the set
+checked. Afterwards each entry the commit changed is carried into the real
+index where the real entry is still the snapshot's; an entry restaged
+meanwhile is left staged (stderr line). A pathspec commit (`-- <paths>`
+without -i/-a) is checked on the paths git records (`git diff --name-only
+HEAD -- <paths>`), not the whole staged set. Staged paths with no claim by
+--owner are reported on stderr and logged (event unowned-staged), not
+refused, and a read-back after the commit warns on any path the check did
+not see (event commit-extra-paths). `cherry-pick` runs lock only and claims
+for --owner every index entry it changed; filter-repo / filter-branch /
+rebase / replace are refused (history rewrites go through fleet_rewrite.py
+on MAIN's ORDER). --owner must have the shape <session>.<agent> (refused
+otherwise); one naming another session than CLAUDE_CODE_SESSION_ID warns.
+
 Python callers (e.g. a lane landing) use `with git_lock(dir, owner): ...`.
 Messages name a path relative to its tree, never an account or email.
 Pure stdlib plus the sibling kit files fleet_claims.py and fleet_identity.py.
@@ -109,7 +128,12 @@ HALF_WRITTEN_GRACE_S = 30.0
 PROGRESS_EVERY_S = 15.0
 POLL_S = 0.25
 VERBS = ("commit", "push")
-LOCK_ONLY_VERBS = ("merge", "reset", "revert")
+LOCK_ONLY_VERBS = ("merge", "reset", "revert", "cherry-pick")
+REWRITE_VERBS = ("filter-repo", "filter-branch", "rebase", "replace")
+OWNER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9_-]{1,64}$")
+ENV_SESSION = "CLAUDE_CODE_SESSION_ID"
+SNAP_PREFIX = "index.gitlock-snapshot-"
+SYNC_TRIES = 40
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 
@@ -348,7 +372,7 @@ def acquire(cwd, owner=None, verb="", timeout=WAIT_S, stale_min=STALE_MIN,
                 _log(main, {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": "stale-break",
                             "why": why, "by_pid": pid,
                             "holder_pid": doc.get("pid") if isinstance(doc, dict) else None})
-                _say("gitlock: broke a stale lock ({})".format(why))
+                _say(f"gitlock: broke a stale lock ({why})")
             continue
         if now - begin >= timeout:
             d = doc if isinstance(doc, dict) else {}
@@ -424,25 +448,64 @@ def _git_out(top, *args):
     return [ln for ln in r.stdout.splitlines() if ln.strip()] if r.returncode == 0 else []
 
 
+def _commit_flags(commit_args):
+    """(all, include, pathspec) of a commit's arguments."""
+    flags = [a for a in (commit_args[:commit_args.index("--")] if "--" in commit_args
+                         else commit_args) if a.startswith("-")]
+    every = any(a in ("-a", "--all") or (re.fullmatch(r"-[A-Za-z]+", a) and "a" in a)
+                for a in flags)
+    include = any(a in ("-i", "--include") for a in flags)
+    spec = commit_args[commit_args.index("--") + 1:] if "--" in commit_args else []
+    return every, include, spec
+
+
 def commit_paths(top, commit_args, lister=None):
-    """Absolute paths the commit would record."""
+    """Absolute paths the commit would record. v37 (RC FIX 2026-12-07 D): a
+    pathspec after `--` without -i/--include records ONLY those paths (git's
+    --only), so the set is `git diff --name-only HEAD -- <pathspec>`, not the
+    whole staged set (the v36 union refused a path git would leave out)."""
     lister = lister or (lambda *a: _git_out(top, *a))
+    every, include, spec = _commit_flags(commit_args)
+    if spec and not include and not every:
+        only = list(lister("diff", "--name-only", "HEAD", "--", *spec))
+        rel = only or list(spec)
+        return [Path(top) / r for r in rel]
     rel = list(lister("diff", "--cached", "--name-only"))
-    if any(a in ("-a", "--all") or (re.fullmatch(r"-[A-Za-z]+", a) and "a" in a)
-           for a in commit_args if a.startswith("-")):
+    if every:
         rel += list(lister("diff", "--name-only"))
-    if "--" in commit_args:
-        rel += commit_args[commit_args.index("--") + 1:]
+    rel += spec
     return [Path(top) / r for r in rel]
+
+
+def unowned_staged(top, paths, owner):
+    """v37 (RC FIX 2026-12-07 gap two): commit paths with no live claim by
+    owner - staged by an edit no hook parsed or left by a finished agent.
+    Reported (one stderr line and the log), not refused, in v37."""
+    t = claims.tree_of(top)
+    if t is None or not owner:
+        return []
+    doc = claims.owners(t[2]).get(owner) or {}
+    mine = set(doc.get("paths") or {}) if isinstance(doc.get("paths"), dict) else set()
+    out = []
+    for p in paths:
+        n = claims.norm(p)
+        if n in mine or any(n.startswith(m.rstrip("/") + "/") for m in mine):
+            continue
+        if claims.exempt(claims.rel_in(p, top)):
+            continue
+        out.append(p)
+    return out
 
 
 def check_claims(top, commit_args, owner, lister=None, now=None):
     paths = commit_paths(top, commit_args, lister)
     hits = claims.foreign_claims(paths, owner, now)
     if hits:
-        raise LockRefused("GITLOCK: {} is claimed by another live agent; unstage it "
-                          "(git restore --staged <path>) or wait for that agent".format(claims.rel_in(hits[0][0], top)))
+        raise LockRefused(f"GITLOCK: {claims.rel_in(hits[0][0], top)} is claimed by another "
+                          "live agent; unstage it "
+                          "(git restore --staged <path>) or wait for that agent")
     check_merge_sweep(top, paths, owner, lister)
+    return paths
 
 
 def check_merge_sweep(top, paths, owner, lister=None):
@@ -455,17 +518,162 @@ def check_merge_sweep(top, paths, owner, lister=None):
     if t is None or not (Path(t[1]) / "MERGE_HEAD").is_file():
         return
     lister = lister or (lambda *a: _git_out(top, *a))
-    merged = {claims.norm(Path(top) / r) for r in lister("diff", "--name-only", "HEAD", "MERGE_HEAD")}
+    diff = lister("diff", "--name-only", "HEAD", "MERGE_HEAD")
+    merged = {claims.norm(Path(top) / r) for r in diff}
     doc = claims.owners(t[2]).get(owner or "") or {}
     mine = set(doc.get("paths") or {}) if isinstance(doc.get("paths"), dict) else set()
     for p in paths:
         n = claims.norm(p)
         if n in merged or n in mine or claims.exempt(claims.rel_in(p, top)):
             continue
-        raise LockRefused("GITLOCK: {} was staged by someone else during your merge (not in "
+        raise LockRefused(f"GITLOCK: {claims.rel_in(p, top)} was staged by someone else "
+                          "during your merge (not in "
                           "the merge diff, not claimed by --owner); unstage it (git restore "
-                          "--staged <path>) or claim it by editing it yourself".format(
-                              claims.rel_in(p, top)))
+                          "--staged <path>) or claim it by editing it yourself")
+
+
+# ---------------------------------------------------------------- index snapshot (v37)
+
+def _stage_map(top, index_file=None):
+    """{path: ((mode, sha, stage), ...)} from `git ls-files -s` of an index."""
+    env = dict(os.environ)
+    env.pop("GIT_INDEX_FILE", None)
+    if index_file is not None:
+        env["GIT_INDEX_FILE"] = str(index_file)
+    git = os.environ.get("FLEET_GIT") or "git"
+    r = subprocess.run([git, "-C", str(top), "ls-files", "-s", "-z"], capture_output=True,
+                       check=False, timeout=120, env=env, creationflags=_NO_WINDOW)
+    if r.returncode != 0:
+        return None
+    out = {}
+    for rec in r.stdout.split(b"\0"):
+        if not rec:
+            continue
+        head, _, path = rec.partition(b"\t")
+        mode, sha, stage = head.decode("ascii", "replace").split()
+        key = path.decode("utf-8", "surrogateescape")
+        out[key] = tuple(sorted((*out.get(key, ()), (mode, sha, stage))))
+    return out
+
+
+def snapshot_index(gitdir, clock=time.time, sleep=time.sleep):
+    """Copy <gitdir>/index to a private file (v37, RC FIX 2026-12-07). The
+    claim check and `git commit` both read the copy (GIT_INDEX_FILE), so
+    the commit records exactly the set the check saw; a `git add` another
+    agent runs meanwhile lands in the real index only. None = no index yet."""
+    real = Path(gitdir) / "index"
+    if not real.is_file():
+        return None
+    copy = Path(gitdir) / f"{SNAP_PREFIX}{os.getpid()}"
+    begin = clock()
+    while True:
+        try:
+            data = real.read_bytes()
+            copy.write_bytes(data)
+            return copy
+        except OSError:
+            if clock() - begin >= 10.0:
+                raise LockRefused("GITLOCK: could not snapshot the index; "
+                                  "not running git") from None
+            sleep(0.2)
+
+
+@contextlib.contextmanager
+def _index_env(copy):
+    old = os.environ.get("GIT_INDEX_FILE")
+    if copy is not None:
+        os.environ["GIT_INDEX_FILE"] = str(copy)
+    try:
+        yield
+    finally:
+        if copy is not None:
+            if old is None:
+                os.environ.pop("GIT_INDEX_FILE", None)
+            else:
+                os.environ["GIT_INDEX_FILE"] = old
+
+
+def sync_index(top, gitdir, before, copy, sleep=time.sleep):
+    """After the commit ran on the copy: carry each entry the commit changed
+    into the real index when the real entry is still what the snapshot held;
+    an entry another agent restaged meanwhile is left as they staged it (it
+    stays staged against the new HEAD). Returns (synced, kept) path lists."""
+    after = _stage_map(top, copy)
+    if before is None or after is None:
+        return [], []
+    changed = [p for p in set(before) | set(after) if before.get(p) != after.get(p)]
+    if not changed:
+        return [], []
+    git = os.environ.get("FLEET_GIT") or "git"
+    env = dict(os.environ)
+    env.pop("GIT_INDEX_FILE", None)
+    for _ in range(SYNC_TRIES):
+        now = _stage_map(top)
+        if now is None:
+            break
+        synced = [p for p in changed if now.get(p) == before.get(p)]
+        kept = sorted(p for p in changed if now.get(p) != before.get(p))
+        lines = []
+        for p in synced:
+            for _mode, _sha, stage in now.get(p, ()):
+                if stage != "0":
+                    lines.append(f"0 {'0' * 40} {stage}\t{p}")
+            ents = after.get(p)
+            if ents:
+                lines += [f"{m} {s} {st}\t{p}" for m, s, st in ents]
+            else:
+                lines.append(f"0 {'0' * 40}\t{p}")
+        if not lines:
+            return [], kept
+        r = subprocess.run([git, "-C", str(top), "update-index", "--index-info"],
+                           input=("\n".join(lines) + "\n").encode("utf-8", "surrogateescape"),
+                           capture_output=True, check=False, timeout=120, env=env,
+                           creationflags=_NO_WINDOW)
+        if r.returncode == 0:
+            return sorted(synced), kept
+        sleep(0.25)
+    _say("GITLOCK: the commit landed but the real index could not be updated (index.lock "
+         "busy); run `git status` and `git reset -q` the committed paths if they show staged")
+    return [], sorted(changed)
+
+
+def committed_paths(top, base, lister=None):
+    """Paths the new HEAD changed against the HEAD before the commit."""
+    lister = lister or (lambda *a: _git_out(top, *a))
+    return list(lister("diff", "--name-only", base, "HEAD"))
+
+
+def check_owner(owner, env=None):
+    """v37 (RC FIX 2026-12-05 item 2): --owner must have the claim-owner shape
+    <session_id>.<agent_id> (or .main); one naming another session than this
+    process's CLAUDE_CODE_SESSION_ID is reported, not refused (a /clear can
+    leave a stale variable). None stays allowed: every live claim is foreign."""
+    if owner is None:
+        return None
+    if not OWNER_RE.match(owner):
+        raise LockRefused(f"GITLOCK: --owner {owner[:80]!r} is not an owner id "
+                          "(<session_id>.<agent_id> "
+                          "or <session_id>.main, letters digits _ -)")
+    env = os.environ if env is None else env
+    sess = claims._SAFE.sub("", str(env.get(ENV_SESSION) or ""))[:64]
+    if sess and owner.split(".", 1)[0] != sess:
+        _say("gitlock: --owner names another session than this process's; use your own id")
+        return "foreign-session"
+    return None
+
+
+def claim_new_staged(top, owner, before, now=None):
+    """v37: after a cherry-pick through `run`, claim for owner each index
+    entry the cherry-pick changed, so a later commit check sees them as
+    owner's (RC FIX 2026-12-05 item 1, RC FIX 2026-12-07 sec 4 c)."""
+    t = claims.tree_of(top)
+    after = _stage_map(top)
+    if t is None or not owner or before is None or after is None:
+        return []
+    got = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
+    for p in got:
+        claims.claim(t[2], owner, Path(top) / p, now)
+    return got
 
 
 # ---------------------------------------------------------------- identity (v13)
@@ -505,8 +713,8 @@ def check_identity(top, commit_args, var=None, idents=None):
         if identity.is_ai_or_bot(n) or identity.is_ai_or_bot(addr):
             if identity.is_operator(n, addr, idents):
                 continue
-            raise LockRefused("GITLOCK: the commit {} is a Claude or bot identity; commit as "
-                              "the operator (FLEET-COMMON 17)".format(role))
+            raise LockRefused(f"GITLOCK: the commit {role} is a Claude or bot identity; commit as "
+                              "the operator (FLEET-COMMON 17)")
 
 
 # ---------------------------------------------------------------- CLI
@@ -514,7 +722,7 @@ def check_identity(top, commit_args, var=None, idents=None):
 def parse(argv):
     if "--" not in argv:
         raise LockRefused("GITLOCK: usage: run [--owner O] [--timeout S] -- "
-                          "git commit|push|merge|reset|revert ...")
+                          "git commit|push|merge|reset|revert|cherry-pick ...")
     k = argv.index("--")
     opts, cmd = argv[:k], argv[k + 1:]
     owner, timeout = os.environ.get(claims.ENV_OWNER) or None, WAIT_S
@@ -527,25 +735,75 @@ def parse(argv):
         elif opts[i] == "--timeout" and i + 1 < len(opts):
             timeout, i = float(opts[i + 1]), i + 2
         else:
-            raise LockRefused("GITLOCK: unknown option {}".format(opts[i]))
+            raise LockRefused(f"GITLOCK: unknown option {opts[i]}")
     g = claims._git_verb(cmd)
+    if g is not None and g[0] in REWRITE_VERBS:
+        raise LockRefused(f"GITLOCK: git {g[0]} rewrites history; a rewrite runs only on MAIN's "
+                          "ORDER through fleet_rewrite.py (FLEET-COMMON 17)")
     if g is None or g[0] not in VERBS + LOCK_ONLY_VERBS:
         raise LockRefused("GITLOCK: the command must be git commit or git push "
-                          "(or merge / reset / revert, lock only)")
+                          "(or merge / reset / revert / cherry-pick, lock only)")
     return owner, timeout, cmd, g
 
 
 def run(argv, cwd=None, runner=None, **kw):
     cwd = Path(cwd or os.getcwd())
     owner, timeout, cmd, (verb, args, cdir) = parse(argv)
+    check_owner(owner)
     where = (cwd / cdir) if cdir and not Path(cdir).is_absolute() else Path(cdir or cwd)
     runner = runner or (lambda c: subprocess.run(c, cwd=str(cwd), **quiet_inherit()).returncode)
     with git_lock(where, owner, verb, timeout=timeout, **kw):
         clear_index_lock(where)
-        if verb == "commit":
-            check_claims(tree(where)[0], args, owner)
-            check_identity(tree(where)[0], args)
-        return runner(cmd)
+        if verb == "cherry-pick":
+            top = tree(where)[0]
+            before = _stage_map(top) if owner else None
+            rc = runner(cmd)
+            claim_new_staged(top, owner, before)
+            return rc
+        if verb != "commit":
+            return runner(cmd)
+        top, gitdir, main = tree(where)
+        copy = snapshot_index(gitdir)
+        try:
+            before = _stage_map(top, copy) if copy is not None else None
+            with _index_env(copy):
+                checked = check_claims(top, args, owner) or []
+                check_identity(top, args)
+                loose = unowned_staged(top, checked, owner)
+                if loose:
+                    first = claims.rel_in(loose[0], top)
+                    _say(f"gitlock: {len(loose)} commit path(s) not claimed by --owner "
+                         f"(first: {first}); "
+                         "commit with a pathspec or `git add` your own files by name")
+                    _log(main, {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": "unowned-staged",
+                                "owner": owner, "count": len(loose),
+                                "first": claims.rel_in(loose[0], top)})
+                head0 = _git_out(top, "rev-parse", "HEAD")
+                rc = runner(cmd)
+            if copy is not None:
+                kept = sync_index(top, gitdir, before, copy)[1]
+                if kept:
+                    _say(f"gitlock: {len(kept)} path(s) were restaged by someone else during the "
+                         "commit "
+                         f"and stay staged (first: {kept[0]})")
+            if rc == 0 and head0 and _git_out(top, "rev-parse", "HEAD") != head0:
+                want = {claims.norm(p) for p in checked}
+                extra = [r for r in committed_paths(top, head0[0])
+                         if claims.norm(Path(top) / r) not in want]
+                if extra:
+                    _say(f"GITLOCK WARNING: the commit recorded {len(extra)} path(s) the claim "
+                         "check did not "
+                         f"see (first: {extra[0]}); read back with git show --name-only HEAD")
+                    _log(main, {"at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                "event": "commit-extra-paths", "owner": owner,
+                                "count": len(extra), "first": extra[0]})
+            return rc
+        finally:
+            if copy is not None:
+                with contextlib.suppress(OSError):
+                    copy.unlink()
+                with contextlib.suppress(OSError):
+                    Path(str(copy) + ".lock").unlink()
 
 
 def main(argv=None):

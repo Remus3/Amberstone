@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KIT = ROOT / "ops" / "fleet_kit"
-V34_MANIFEST_SHA256 = "9cedc8c635d5ffa8b497b5d820eebff31a495145b9ca5e5275c88506d14ed0aa"
+V34_MANIFEST_SHA256 = "4aaaef00d72743f0a5c37746396597f055a3ea84f66088c76f1138e42cc152d2"
 V34_COMMON_BLOCK_SHA256 = "2d68f193cdb12a41418b09eba8080768807308a03aac4b1725ca8cfa4bdc3ca4"
 V34_CHANGED = ("fleet_suite_gate.py", "fleet_identity.py", "fleet_claims.py",
                "fleet_inbox.py", "fleet_headless.py")
@@ -40,11 +40,11 @@ def test_the_vendored_kit_is_the_v34_order_bytes_and_conforms():
     raw = (KIT / "MANIFEST.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == V34_MANIFEST_SHA256
     man = json.loads(raw.decode("ascii"))
-    assert man["version"] == 36 and len(man["files"]) == 25
+    assert man["version"] == 37 and len(man["files"]) == 25
     assert man["common_block_sha256"] == V34_COMMON_BLOCK_SHA256
     assert set(V34_CHANGED) <= set(man["files"])
     fh = _load("fleet_headless")
-    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (36, 0)
+    assert (fh.KIT_VERSION, fh.KIT_PATCH) == (37, 0)
     checked = 0
     for name, want in man["files"].items():
         assert hashlib.sha256((KIT / name).read_bytes()).hexdigest() == want, name
