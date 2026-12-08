@@ -37,6 +37,18 @@ MUST:
   /privacy).
 - Carry the Riot mandatory disclaimer verbatim (see section 5).
 - Show the user ONLY their OWN data in post-game review.
+- Register every Riot-data product in the Riot Developer Portal and have it,
+  and every later change, audited there; one production key per product, never
+  a personal key in a distributed build (Riot general policy; the personal-key
+  half is UNVERIFIED).
+- Carry no Riot logo (Overwolf Riot compliance page).
+- On any League ranked solo/duo champ-select surface, show non-party players
+  only as "Ally #" (Overwolf Riot compliance page).
+- Hold Riot AND Overwolf approval before the app is hosted publicly (Overwolf
+  Riot page, stated under Valorant; LoL/TFT applicability UNVERIFIED).
+- Sign distributed builds with the publisher's own code-signing certificate
+  from a trusted CA (ow-electron FAQ; that signing gates package loading is
+  UNVERIFIED).
 
 MUST-NOT:
 
@@ -48,6 +60,130 @@ MUST-NOT:
   the live board.
 - No third-party monetization layered on top of Overwolf Ads.
 - No self-authored injector or custom DLL into any Riot game process (ADR-020).
+- No power-spike alerts and no notification that dictates action from game
+  state (Overwolf Riot page, LoL).
+- No enemy ability or summoner-spell cooldown tracking, and no ultimate timer
+  for any player, ally included (Overwolf Riot page, LoL; RC removed its ledger
+  2026-08-11, `docs/OVERLAY_COMPLIANCE_PLAN.md` B1/B2).
+- No TFT Legend win rates, augment win rates or augment average placements
+  (Overwolf Riot page, TFT; already inside the stricter no-augment / no-win-rate
+  line above).
+- No tracking of TFT opponents' champions or plays during gameplay, loading
+  screen included (Riot TFT docs) - this covers GEP opponent-roster fields.
+- No in-game recommendation that adjusts in real time to the player's actions
+  (Riot TFT docs: "Issues arise when the recommendations adjust in real time
+  based on the player's actions in game").
+- No information that is not present in the game client and gives a
+  competitive edge, no game-session-specific information previously unknown to
+  the player, and no de-anonymizing of hidden players (Riot LoL docs).
+- No app that dictates player decisions (Riot LoL unapproved use case); a
+  product may highlight important decisions but may not remove them.
+
+### 2a. Compliance gap audit (s184 C3, measured 2026-12-08)
+
+Read from the tree at HEAD `84cee4429d`; every line is a filing, no code was
+changed. Rows (provisional ids, ROADMAP): RM-2160 League live coaching in the
+public spec, RM-2161 rc-gep roster, RM-2162 "Your lobbies" lines, RM-2163 /
+RM-2164 RC dashboard if distributed, RM-2165 disclaimer outside the public app;
+the packaging and game-id gaps ride RM-2159 and RM-2166.
+
+- GAP spec vs policy: section 3 below keeps vision for "League Summoner's Rift /
+  ARAM / Arena live coaching" in the public end state. Live coaching that tells
+  the player what to do conflicts with the LoL "Apps that dictate player
+  decisions" line and the Overwolf "notifications that dictate action" line.
+  The public app's League surface must be pre-game / post-game only, or
+  descriptive and non-directive, before any LoL submission.
+- GAP rc-gep roster: `rc-gep/src/features.js:38` subscribes the GEP "roster"
+  feature and `:89-91` maps `roster.player_status` (each opponent's name,
+  health, level, rank). Forwarding opponent rank during a game conflicts with
+  the TFT "may not track your opponent's champions/plays" line and the LoL
+  "not present in the game client" line. Drop the feature or scrub it to the
+  fields the client itself shows (scrub choke point `rc-gep/src/scrub.js`).
+- GAP rc-gep "Your lobbies" Comp Book lines: `rc-gep/renderer/model.js:33`
+  and `tft/engine/compbook.py:62` (origin "lobby", label CLUSTER) build
+  Comp Book lines from lobby opponents' boards. That sits against the own-data
+  MUST above and the site claim `site/faq.html:73` ("never looks up other
+  players"). A static pre-game book is a Riot-allowed use, so this is a ruling,
+  not a code defect: either drop the origin from the public build or reword the
+  MUST and the FAQ (ties to hand-off Q3).
+- GAP rc-gep packaging: `rc-gep/package.json:4` says "never packaged or
+  distributed" (hand-off Q6); `rc-gep/package.json:22` pins
+  `@overwolf/ow-electron` ^44.11.3 while the dev-mode guide names 39.8.10 plus
+  ow-electron-builder 26.9.0 (which one current dev mode needs is UNVERIFIED);
+  `overwolf.packages` lists "gep" only (`package.json:8-12`).
+- GAP rc-gep game ids: `rc-gep/src/features.js:20` hard-codes TFT ids 21570 /
+  28164 / 28162, none confirmed from a fetched Overwolf page (only LoL 5426 is).
+- PASS disclaimer: verbatim in every site page footer (`site/index.html:265`,
+  and the same `p.disclaimer` line in 404, download, faq, features, privacy,
+  support, terms) and in the app window (`rc-gep/renderer/app.js:46`, rendered
+  at `:311` About and `:365` on the rail of every page).
+- PASS site claims: `site/features.html:157-162` and `site/index.html:215-217`
+  list the TFT and LoL bans; no win-rate, scouting or timer feature is
+  advertised. Privacy and terms still read DRAFT (`site/privacy.html:36`,
+  `site/terms.html:36`) - the go-live MUST above still binds.
+- RC DASHBOARD (personal tool, NOT the public app; it binds only if RC itself
+  is ever distributed under RM-189 / `docs/PACKAGING_PLAN.md`):
+  `tft/tft_scouting.py:1-9` builds an in-game opponent digest (rank, average
+  placement, top-4 rate, threat line) served by `dashboard/routes_tft.py:652`
+  (no web consumer found) - conflicts with the TFT opponent-tracking line;
+  `web/js/panels/right_now.js:230` and `web/js/panels/spike_markers.js:1`
+  render power-spike status (OVERLAY_COMPLIANCE_PLAN B3/B4 says out-of-game
+  only; not re-measured here); `web/js/main.js:1373` renders an own-ult
+  cooldown pill from `r_cooldown_s` (no producer found, dead consumer) against
+  the ultimate-timer ban; neither `web/` nor `rc-shell/src/` renders the Riot
+  disclaimer (only `README.md` carries it).
+- PASS champ select: `lcu/champ_select_shape.py:260` `_obfuscated_name` gives
+  every non-local slot a positional "Ally <n>" name and
+  `web/js/panels/team_context.js:17-36` gates ranked queues 420 / 440.
+
+### 2b. s184 C3 row bodies (RM-2159..RM-2167, provisional ids; ROADMAP indexes them)
+
+- RM-2159 (OPERATOR-GATED: the Overwolf CLI API key, the npm install location
+  Q7, the Q6 ruling that rc-gep may be packaged) wire ow-electron dev mode in
+  rc-gep: pin the ow-electron + ow-electron-builder versions the dev-mode guide
+  names (39.8.10 / 26.9.0 at research time; `rc-gep/package.json:22` has
+  ^44.11.3 - re-check which current dev mode needs), set `overwolf.packages`
+  per need (gep, plus overlay only if an ow overlay is used), add a credential
+  reader that loads OW_CLI_EMAIL / OW_CLI_API_KEY from a gitignored per-host
+  file or the user env and fails closed with a named error when absent.
+  Acceptance: a test proves the reader never logs the values; `git
+  check-ignore` passes on the file; `npm start` loads GEP in dev mode on Legion
+  (read back from the GEP ready event).
+- RM-2160 (AUTONOMOUS, doc) section 3 keeps League LIVE coaching via vision,
+  against the LoL "Apps that dictate player decisions" line. Acceptance: the
+  spec states the League half is pre-game / post-game or non-directive, and
+  RM-2152 no longer plans directive live League coaching.
+- RM-2161 (AUTONOMOUS) rc-gep forwards GEP `roster.player_status`
+  (`rc-gep/src/features.js:38`, `:89-91`) during the game. Acceptance: the
+  feature is dropped, or `rc-gep/src/scrub.js` strips every opponent field the
+  client does not itself show, with a node test that a roster payload loses
+  rank.
+- RM-2162 (OPERATOR-GATED, ties Q3) the "Your lobbies" Comp Book origin
+  (`rc-gep/renderer/model.js:33`, `tft/engine/compbook.py:62`). Acceptance: a
+  recorded ruling, then either the origin is filtered out of the public build
+  or the own-data MUST and `site/faq.html:73` are reworded to match.
+- RM-2163 (AUTONOMOUS) if RC itself is ever distributed (RM-189), the in-game
+  TFT opponent digest `tft/tft_scouting.py` (served `dashboard/routes_tft.py:652`)
+  is excluded. Acceptance: a packaging guard fails when a distributable build
+  carries it.
+- RM-2164 (AUTONOMOUS) same distribution gate for the power-spike status
+  (`web/js/panels/right_now.js:230`, `web/js/panels/spike_markers.js`) and the
+  own-ult cooldown pill (`web/js/main.js:1373`, no producer found). Acceptance:
+  in-game visibility re-measured, the dead ult pill deleted, spike output
+  guarded to out-of-game surfaces.
+- RM-2165 (AUTONOMOUS) the Riot disclaimer is PRESENT on all 8 site pages and
+  in the rc-gep window but ABSENT from the RC dashboard (`web/`) and
+  `rc-shell/src/`. Acceptance: the verbatim section 5 text renders in the RC
+  dashboard footer and the shell about surface, guarded by a test reading
+  section 5.
+- RM-2166 (AUTONOMOUS, research) verify the TFT GEP game id
+  (`rc-gep/src/features.js:20` hard-codes 21570 / 28164 / 28162; only LoL 5426
+  is confirmed) and whether ow-electron GEP currently supports LoL and TFT.
+  Acceptance: each id and support claim cited to a fetched Overwolf page, or
+  the row says UNVERIFIED with the fetch failure.
+- RM-2167 (OPERATOR-GATED, purchase) a code-signing certificate from a trusted
+  CA for the ow-electron build. Acceptance: the cert lives outside the repo and
+  a signed dev build verifies with signtool.
 
 ## 3. Live-data mechanism (GEP) and the vision cutover
 
@@ -63,8 +199,11 @@ permitted (ADR-020). A self-authored injector is forbidden.
   (PGR) and League Summoner's Rift / ARAM / Arena live coaching.
 
 So the end state is: GEP for live TFT, vision for PGR and the League modes.
+Compliance caveat (s184, section 2a, RM-2160): League LIVE coaching that
+dictates action is not a Riot-approvable public-app feature; the League half
+of the public app stays pre-game / post-game or non-directive.
 
-## 4. External state as of 2026-12-06
+## 4. External state as of 2026-12-06 (updated 2026-12-08)
 
 - Domain amberstone.lol registered; DNS + hosting on Cloudflare; Cloudflare Pages
   project name `amberstone`; site is LIVE with TLS.
@@ -82,9 +221,95 @@ So the end state is: GEP for live TFT, vision for PGR and the League modes.
   9720cfb6-d6ad-449b-b843-365974e799e6 verified 2026-12-06. Tracked site/riot.txt
   currently holds the TFT token (last verified; harmless, verification is
   one-time).
-- Overwolf: app idea submitted and the $20 submission fee paid; Overwolf is
-  AWAITING the Riot-approval screenshot before it proceeds / issues the Overwolf
-  API key.
+- Overwolf: app idea submitted and the $20 submission fee paid (2026-12-06).
+  UPDATE 2026-12-08 (operator-reported): Overwolf Developer Relations emailed
+  that the ow-electron app idea is APPROVED. The mail points to Getting Started,
+  the Game Compliance section (Riot titles need additional compliance), the Live
+  Game Data docs, and says to enable Dev Mode to test gaming packages locally.
+  Dev mode is therefore now reachable (it needs the Developer Console login and
+  a console API key; see 4a). Whether Overwolf still wants the Riot-approval
+  screenshot before release is not restated in the approval mail (UNVERIFIED).
+- Riot production apps 918925 / 918930 on 2026-12-08: Pending Review as of the
+  s183 hand-off, not re-probed in the portal. A mail search of the connected
+  inbox since 2026-11-20 found no Riot Developer Portal status mail (one
+  Overwolf developers welcome mail only).
+- Overwolf dev-mode credentials: OW_CLI_EMAIL and OW_CLI_API_KEY live in a
+  gitignored per-host file or in the user environment of the launching
+  process - NEVER in a tracked file, a note, a log or a commit message, like
+  the Cloudflare token above.
+
+### 4a. Overwolf + Riot compliance (researched 2026-12-08)
+
+UNVERIFIED marks a claim not confirmed from a fetched page. Re-fetch before
+relying on any line; availability and policy text rot.
+
+Dev mode:
+
+- Needs ow-electron@39.8.10 and ow-electron-builder@26.9.0 on Windows; env vars
+  OW_CLI_EMAIL (Developer Console login) and OW_CLI_API_KEY (console Profile >
+  API Keys) on the launching process, then npm start. Reachable only after idea
+  approval; local dev needs no QA. OW_DEV_KEY is deprecated.
+  https://dev.overwolf.com/ow-electron/guides/dev-tools/dev-mode/
+- Without those credentials GEP, Overlay and Recorder do not load
+  (UNVERIFIED). VS Code F5 needs the credentials in the launch.json env block.
+- package.json carries "overwolf": {"packages": ["gep","overlay"]}; the app id
+  derives from name + productName + author; run the console as admin on
+  Windows. https://dev.overwolf.com/ow-electron/getting-started/onboarding-resources/first-app
+- --owepm-package-channel=gep:dev selects pre-release GEP.
+  https://dev.overwolf.com/ow-electron/guides/dev-tools/package-channels
+- LoL game id 5426 (Arena shares it); TFT id UNVERIFIED; Electron GEP support
+  rolls out per game.
+  https://dev.overwolf.com/ow-native/guides/general-tech/using-game-events-in-your-app
+  and https://dev.overwolf.com/ow-electron/reference/game-events
+
+Overwolf Riot compliance
+(https://dev.overwolf.com/ow-native/guides/game-compliance/riot-games; the page
+partly rendered as "Loading...", so this list may be incomplete):
+
+- Any Riot integration needs Riot approval.
+- Required visible disclaimer: "<app> isn't endorsed by Riot Games and doesn't
+  reflect the views or opinions of Riot Games..." plus the trademark sentence
+  (section 5); no Riot logo.
+- LoL: no power-spike alerts or notifications that dictate action from game
+  state; no enemy ability or summoner cooldown tracking; ultimate timers
+  strictly forbidden.
+- TFT: no Legend win rates, augment win rates or augment average placements.
+- Ranked solo/duo champ select must obfuscate non-party names as "Ally #".
+- Public apps need Riot and Overwolf approval before hosting (stated under
+  Valorant; LoL/TFT applicability UNVERIFIED).
+
+Riot policy (https://developer.riotgames.com/policies/general, updated May 29,
+2025; https://developer.riotgames.com/docs/lol;
+https://developer.riotgames.com/docs/tft; the game-specific index says last
+updated August 21, 2026):
+
+- All products must be registered in, and audited by, the Developer Portal, and
+  changes are audited too. One production key per product; a personal key
+  cannot run a public app (UNVERIFIED).
+- LoL: "Products must not use or incorporate information not present in the
+  game client that would give players a competitive edge"; "Apps that dictate
+  player decisions" is an unapproved use case; "Products may not provide any
+  game-session-specific information that would be previously unknown to the
+  player"; no de-anonymizing hidden players. Allowed: "Game overlays that
+  provide static data that is available prior to the game"; "Products should
+  not remove game decisions, but may highlight decisions that are important".
+- TFT: "Apps and overlays during the game may not include any real-time data
+  that would improve a player's performance immediately"; "may not track your
+  opponent's champions/plays" during gameplay including the loading screen;
+  "Issues arise when the recommendations adjust in real time based on the
+  player's actions in game". Allowed: pre-game best practices, post-game
+  analysis, static pre-game recommendations, augment metadata available before
+  the game.
+
+Release path
+(https://dev.overwolf.com/ow-electron/getting-started/onboarding-resources/ow-electron-faq):
+
+- Overwolf review is mainly QA, with a pre-submission checklist and FTUE
+  guidelines.
+- The publisher supplies its own code-signing certificate from a trusted CA;
+  app signing makes gaming packages load in distributed builds (UNVERIFIED).
+- An old forum thread says Overwolf submission may precede Riot sign-off
+  (UNVERIFIED).
 - rc-gep companion: BUILT (dev-mode). It is currently a bare bridge-style
   companion and MUST be reframed into a full desktop-window app per the section 2
   compliance envelope before it can ship publicly.
@@ -124,8 +349,15 @@ External / program steps:
 
 - [ ] Wait on Riot approval emails for both production apps (918925 LoL, 918930
       TFT); expected ~3 weeks from 2026-12-06.
+- [x] Overwolf app idea APPROVED 2026-12-08 (operator-reported mail).
 - [ ] On Riot approval, capture the Riot-approval screenshot and send it to
-      Overwolf to unlock the Overwolf API key.
+      Overwolf if Overwolf still asks for it before release (RM-2150).
+- [ ] Wire dev mode (RM-2159): the operator generates the Overwolf CLI API key
+      in the Developer Console and rules the npm install location (Q7); the
+      credentials stay in a gitignored per-host file or the user environment.
+- [ ] Close the section 2a compliance gaps (RM-2160..RM-2165) and verify the
+      TFT GEP game id and Electron GEP support (RM-2166) before any submission.
+- [ ] Buy a code-signing certificate from a trusted CA (RM-2167, operator).
 - [ ] Reframe rc-gep from a bridge into a full desktop-window ow-electron app
       (full window + Overwolf Ads in-window + IAB CMP) per section 2.
 - [ ] Wire the GEP->vision cutover: GEP for live TFT traits, vision retained for
