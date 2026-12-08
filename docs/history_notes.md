@@ -41,6 +41,17 @@
 ## Relocated 2026-07-18 (batch26-31 sweep session; keep last 3 = 2026-07-18j + 2026-07-18i + 2026-07-18h)
 ---
 
+# 2026-12-03 - session 180: all 7 lanes landed on main, landing reds fixed, unpushed range rewritten, ONE push (LEDGER 2124)
+
+- Operator chat order: bundle the lane-branch commits onto main and push. Landed by cherry-pick: gated 25/25, research 115/115, queue 182/182, true-audit 222/230 (8 conflict-held), uiux 247/247, repo 266/266, ds 55/57 (2 held). Held tails preserved on LOCAL branches `s180-held-true-audit` (20 by patch) and `s180-held-ds` (3); list in LEDGER 2124 (RM-2131).
+- Both pre-push content gates scan each commit, so a fix-forward cannot clear findings: the UNPUSHED range was rewritten once with filter-repo (20 literal behaviour-identical rules; verifier confirmed fidelity). Backup branch `s180-prerewrite`. Never re-run filter-repo on the now-published range.
+- Suite: run 1 `-n 2` reaped by the memory reaper (void); run 2 `-n 1 -v` on 48b66e9356: 8 failed, 114606 passed, exit 1 (2:33:04); all 8 fixed (CLI repin 2.1.336, guards, async predicates, order-dependent mock-state leak). Pushed WITHOUT a third whole suite; hosted 12-04 nightly is the backstop.
+- RM-2130 CLOSED; RM-2129 needs 3 green nightlies (12-04 first). Lanes re-armed (rotator pid 20940); true-audit rebase conflicted so its tail was parked (RM-2131).
+- What's next: read the s180 push CI, the 2c dispatch run and the 12-04 nightly (any red in a landed file -> fix forward); watch lanes; re-land held tails; RM-2132..RM-2137.
+- Do NOT redo: the lane landing (use `git cherry main s180-held-<lane>`, not subjects), the s180 rewrite, the suite run 2 grading.
+
+---
+
 # 2026-12-03 - session 179: CLI repin 2.1.335, RM-2129 / RM-2130 fixed, lanes re-armed (LEDGER 2123)
 
 - Commits (local, ONE push at /done from 141fd0b1b2): a6735c438b repin 2.1.335; c37b227771 + b25ab297eb RM-2129 (nightly overlay contrast reds, sleep-free race control); c684b1f783 RM-2130 (join leaked state-stream handler threads).

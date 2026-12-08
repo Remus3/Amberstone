@@ -6,6 +6,15 @@
 
 ---
 
+# 2026-12-07 - session 183: RM-2154 app look + RM-2155 site built (operator Q/A), s182 CI reds fixed, worktree land, Dependabot #37 (LEDGER 2127)
+
+- Shipped: RM-2154 desktop window prototype `01bad06445`, RM-2155 site flesh-out `5060237dab` (verifier PASS each; screenshots in the sidecar Walk dir s183-rm2154 / s183-rm2155); s182 CI reds fixed `78b14d7f95`; census reconcile `04ff43eb69`; suite red fixes `b71d710871`; P2/P9 worktree land, P7 `e932d3da9a`, P11 stale rows; Dependabot #37 `f24df0f25e`.
+- Decisions: push-sweep halt on a file:// fixture literal solved by rebuilding the unpushed range (no bypass); gitlock check-then-commit race reported to MAIN (FIX note); every commit now pathspec-limited.
+- What's next: read the push CI on `b71d710871` + the 2c dispatch run 47994072447 (fix forward any red in an s183 file); then the operator Q/A on RM-2154 and RM-2155 (12 questions in RC-NEXT-SESSION.txt); site deploy is manual and not done.
+- Do NOT redo: the s183 landings, the push-range rebuild (never cite 0bd7d3fad1 / 69f593fceb), the P2/P9/P11 closures.
+
+---
+
 # 2026-12-07 - session 182: Amberstone PUBLIC ow-electron reframe, TFT Comp Book, amberstone.lol live (LEDGER 2126)
 
 - Shipped: TFT Comp Book (engine, overlay card, dashboard panel, routes, Set 19 partial data); site/ live at amberstone.lol on Cloudflare Pages; both Riot PRODUCTION apps (LoL 918925, TFT 918930) domain-verified, Pending Review; ADR-020 Overwolf GEP injection ruling; docs/AMBERSTONE_PUBLIC_APP.md; rc-gep/; desktop E2E harness (ADR-019); census reconciliation 81 -> 0 (e9f1c8cacf). ONE operator-approved public push at /done.
@@ -24,14 +33,3 @@
 - Gated whole dual suite exit 0 on `422197b748`: 115015 passed, 113 skipped, 6 xfailed (C13a/C13b/C15 fixed the earlier reds; CLI repin 2.1.337).
 - What's next: read the Linux CI on the pushed sha; MAIN's reply to the RM-2137 note; the carried list in RC-NEXT-SESSION.txt.
 - Do NOT redo: kit v36 adoption, the RM-2132 fix (only the residual 17 percent is open), the RM-2131 relands.
-
----
-
-# 2026-12-03 - session 180: all 7 lanes landed on main, landing reds fixed, unpushed range rewritten, ONE push (LEDGER 2124)
-
-- Operator chat order: bundle the lane-branch commits onto main and push. Landed by cherry-pick: gated 25/25, research 115/115, queue 182/182, true-audit 222/230 (8 conflict-held), uiux 247/247, repo 266/266, ds 55/57 (2 held). Held tails preserved on LOCAL branches `s180-held-true-audit` (20 by patch) and `s180-held-ds` (3); list in LEDGER 2124 (RM-2131).
-- Both pre-push content gates scan each commit, so a fix-forward cannot clear findings: the UNPUSHED range was rewritten once with filter-repo (20 literal behaviour-identical rules; verifier confirmed fidelity). Backup branch `s180-prerewrite`. Never re-run filter-repo on the now-published range.
-- Suite: run 1 `-n 2` reaped by the memory reaper (void); run 2 `-n 1 -v` on 48b66e9356: 8 failed, 114606 passed, exit 1 (2:33:04); all 8 fixed (CLI repin 2.1.336, guards, async predicates, order-dependent mock-state leak). Pushed WITHOUT a third whole suite; hosted 12-04 nightly is the backstop.
-- RM-2130 CLOSED; RM-2129 needs 3 green nightlies (12-04 first). Lanes re-armed (rotator pid 20940); true-audit rebase conflicted so its tail was parked (RM-2131).
-- What's next: read the s180 push CI, the 2c dispatch run and the 12-04 nightly (any red in a landed file -> fix forward); watch lanes; re-land held tails; RM-2132..RM-2137.
-- Do NOT redo: the lane landing (use `git cherry main s180-held-<lane>`, not subjects), the s180 rewrite, the suite run 2 grading.
