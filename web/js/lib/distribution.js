@@ -14,8 +14,14 @@
 // refuses to ship the scouting modules (RM-2163); the spike surfaces are
 // client-rendered from the coaching payload, so this module is the gate.
 //
-// Gated surfaces (each keeps its DOM row: the slot paints the "-" sentinel or
-// stays hidden, never collapses, per the no-reflow-on-data-absence rule):
+// Gated surfaces (each keeps its DOM node, but the gated row is COLLAPSED with
+// display:none: the callers paint the "-" no-data sentinel and the stats panel's
+// own empty-row pass (right_now.js _hideEmptyStatRows) then hides the row, as for
+// any data-less row; the DOM test asserts display:none in a distributed build).
+// This is a fixed per-build collapse, not a runtime reflow: the distribution
+// state is decided once when the page is served and never changes while it is
+// open, so nothing shifts as data arrives or goes away, which is the case the
+// no-reflow-on-data-absence rule guards against):
 //   - panels/right_now.js   #st-spike-status (powerspike_status, next_spike), #st-spike-map
 //   - panels/active_match.js  #am-spike-markers (panels/spike_markers.js)
 //   - main.js               the level-pill "spike" highlight at 6 / 11 / 16

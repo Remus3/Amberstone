@@ -144,6 +144,10 @@ the packaging and game-id gaps ride RM-2159 and RM-2166.
 - PASS champ select: `lcu/champ_select_shape.py:260` `_obfuscated_name` gives
   every non-local slot a positional "Ally <n>" name and
   `web/js/panels/team_context.js:17-36` gates ranked queues 420 / 440.
+- UNEVIDENCED (RM-2164, s184 C14): the builder reported the 5-phase UI-audit
+  ritual verdicts (STRUCTURE / TYPOGRAPHY / HIT-TARGETS / ASCII / HIERARCHY, all
+  pass) for the distribution-gated page, but no separate artifact or independent
+  run records them; treat them as reported, not evidenced.
 
 #### Rulings 2026-12-08 (adjudicator)
 
@@ -267,7 +271,7 @@ a partly rendered page, not verbatim. Ground truth re-read at HEAD `b2bbb214a3`.
   `r_cooldown_s` / `r_ready` is found at HEAD (then re-rule; the ban still
   binds a distributed build), or Overwolf drops the power-spike line.
 
-### 2b. s184 C3 row bodies (RM-2159..RM-2167, provisional ids; ROADMAP indexes them)
+### 2b. s184 C3 row bodies (RM-2159..RM-2169, provisional ids; ROADMAP indexes them)
 
 - RM-2159 (OPERATOR-GATED: the Overwolf CLI API key, the npm install location
   Q7, the Q6 ruling that rc-gep may be packaged) wire ow-electron dev mode in
@@ -335,6 +339,33 @@ a partly rendered page, not verbatim. Ground truth re-read at HEAD `b2bbb214a3`.
 - RM-2167 (OPERATOR-GATED, purchase) a code-signing certificate from a trusted
   CA for the ow-electron build. Acceptance: the cert lives outside the repo and
   a signed dev build verifies with signtool.
+- RM-2168 (AUTONOMOUS, s184 C14 follow-up to RM-2164; filed from the independent
+  verifier) server-side blanking of the power-spike keys in a distribution
+  build. The RM-2164 gate (`web/js/lib/distribution.js`) is client-only, so the
+  API and SSE payloads still ship `powerspike_status`, `power_spike_map`,
+  `spike_crossed` and the level-pill spike data to any client of a distributed
+  bundle. Acceptance: when the DISTRIBUTION_BUILD marker that
+  `tools/build_portable.py` `_write_distribution_marker` writes is present
+  (`core/distribution.py` reads it), the state / coaching payload builder drops
+  or nulls those four keys on every transport (HTTP `/api/state`, SSE, WS)
+  before serialisation; a test with the marker present asserts none of the four
+  keys carries a value anywhere in the payload (recursive walk, not a top-level
+  check); a positive control without the marker asserts the personal tool still
+  ships all four; the client gate stays as defence in depth; no frozen file is
+  touched.
+- RM-2169 (AUTONOMOUS, s184 C14 follow-up to RM-2160) a paraphrase-robust
+  RM-2160 guard. `tests/test_amberstone_no_live_league_coaching_rm2160.py`
+  matches live / real-time / in-game only within 30 characters of "coach"
+  (`_LIVE_COACH`), so "Real-time advice ... In-game tips tell you what to do"
+  passes. Acceptance: the guard scans `site/` and the spec for a phrase list
+  (advice, tips, guidance, recommendations, suggestions, "tells you what to
+  do", "what to do next", alerts, callouts) in a League-context window (League,
+  Summoner's Rift, ARAM, Arena, champion, match, game) that also holds a live
+  qualifier (live, real-time, in-game, during the game, mid-game); each hit must
+  also sit in a negation or limit window as the current guard requires; a
+  positive control feeds the paraphrase above and asserts it is flagged, and a
+  negative control feeds a post-game-review sentence and asserts it passes; the
+  existing 30-character `coach` check stays.
 
 ## 3. Live-data mechanism (GEP) and the vision cutover
 
