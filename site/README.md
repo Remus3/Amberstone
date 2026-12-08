@@ -9,11 +9,20 @@ HTML and CSS with no build step.
 
 ## Files
 
-- `index.html` - landing page (product description, screenshot placeholders, coming-soon CTA).
-- `features.html` - feature list and the policy MUST-NOT statements.
-- `privacy.html` - privacy policy DRAFT (operator must review before go-live).
+- `index.html` - landing page: two-column hero with an app-window mockup, trust strip, alternating feature rows, how-it-works steps, fair-play limits, CTA band.
+- `features.html` - full feature list, pinned-plan mockup, and the policy MUST-NOT / allowed lists (`#limits`).
+- `download.html` - release status, at-a-glance spec (mirrors the Overwolf listing fields), install / update / uninstall.
+- `faq.html` - FAQ (no-JS `<details>` accordion): general, fair play, data, ads, help.
+- `support.html` - contact, bug-report checklist, privacy and security requests.
+- `privacy.html` - privacy policy DRAFT (operator must review before go-live); includes a "This website" section.
 - `terms.html` - Terms of Service / EULA DRAFT (operator must review before go-live).
-- `style.css` - shared stylesheet.
+- `404.html` - not-found page; uses root-absolute paths so it renders at any depth.
+- `style.css` - shared stylesheet (no web fonts, no CDN, no JS anywhere on the site).
+
+The product visuals are HTML/CSS mockups with sample data, labelled
+"Illustrative mockup" in their captions; swap in real app captures once
+RM-2154 produces them. The Riot disclaimer lives in every page footer,
+directly above the copyright line.
 - `favicon.svg` - favicon.
 - `riot.txt` - Riot domain-verification file (placeholder; see below).
 - `wrangler.toml` - Cloudflare Pages project config (no secrets).
@@ -64,7 +73,8 @@ Create the project once, then deploy:
 (Or from inside `site/`: `npx wrangler@4 pages deploy . --project-name amberstone`.)
 
 Read back the deployed `*.pages.dev` URL and confirm HTTPS 200 on `/`,
-`/features.html`, `/privacy.html`, `/terms.html`, and `/riot.txt`.
+`/features.html`, `/download.html`, `/faq.html`, `/support.html`,
+`/privacy.html`, `/terms.html`, and `/riot.txt`.
 
 The FIRST public deploy is a gated act under the RC halt boundary (public
 bytes leave the tree): it needs the operator's token and an explicit "go".

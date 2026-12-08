@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Amberstone - companion app for League of Legends and Teamfight Tactics</title>
-<meta name="description" content="Amberstone is a free desktop companion app for League of Legends and Teamfight Tactics: an in-game Comp Book of pre-picked team compositions plus post-game review of your own matches.">
+<meta name="description" content="Amberstone is a free desktop companion app for League of Legends and Teamfight Tactics: a Comp Book of pre-picked team compositions to plan with, and a post-game review of your own matches.">
+<meta name="theme-color" content="#16130e">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -20,97 +21,252 @@
       <ul class="nav-links">
         <li><a href="index.html" aria-current="page">Home</a></li>
         <li><a href="features.html">Features</a></li>
-        <li><a href="privacy.html">Privacy</a></li>
-        <li><a href="terms.html">Terms</a></li>
+        <li><a href="download.html">Download</a></li>
+        <li><a href="faq.html">FAQ</a></li>
+        <li><a href="support.html">Support</a></li>
       </ul>
+      <a class="btn btn-primary nav-cta" href="download.html">Get Amberstone</a>
     </nav>
   </div>
 </header>
 
 <main id="main">
   <section class="hero">
-    <div class="wrap">
-      <span class="tag">Free desktop companion - coming soon</span>
-      <h1>Prepare before the game. Learn after it.</h1>
-      <p class="lead">Amberstone is a free desktop companion app for League of Legends and Teamfight Tactics. It gives you an in-game Comp Book of pre-picked team compositions to follow, and a post-game review of your own matches so you can improve over time.</p>
-      <div class="cta-row">
-        <a class="btn btn-primary" href="#get" aria-disabled="true" aria-describedby="cta-note">Get Amberstone (coming soon)</a>
-        <a class="btn btn-ghost" href="features.html">See what it does</a>
+    <div class="wrap hero-grid">
+      <div>
+        <span class="tag">Free desktop companion - coming soon</span>
+        <h1>Prepare before the game. Learn after it.</h1>
+        <p class="lead">Amberstone is a free desktop app for League of Legends and Teamfight Tactics. Pick a plan from the Comp Book before you queue, keep it pinned while you play, and review your own match when it ends.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary btn-lg" href="download.html">Get Amberstone</a>
+          <a class="btn btn-ghost btn-lg" href="features.html">See all features</a>
+        </div>
+        <p class="cta-note">Free for Windows. Launching on the Overwolf App Store.</p>
+        <div class="trust">
+          <div><strong>Free</strong><span>Supported by ads in the desktop window</span></div>
+          <div><strong>Your data only</strong><span>Your own matches, with your consent</span></div>
+          <div><strong>Fair play first</strong><span>No live-board advice, no scouting</span></div>
+          <div><strong>Windows app</strong><span>Built on Overwolf</span></div>
+        </div>
       </div>
-      <p id="cta-note" class="muted">Amberstone is in development. The download will be published on the Overwolf App Store at launch.</p>
+
+      <figure class="mock">
+        <div class="app" role="img" aria-label="Illustrative mockup of the Amberstone Comp Book window: a list of three team compositions with their units shown by cost tier and a difficulty label for each.">
+          <div class="app-bar" aria-hidden="true">
+            <img src="favicon.svg" alt="" width="16" height="16"> Amberstone - Comp Book
+            <span class="wc"><span>_</span><span>[]</span><span>x</span></span>
+          </div>
+          <div class="app-body" aria-hidden="true">
+            <div class="app-side">
+              <b class="on">Comp Book</b>
+              <b>Post-game</b>
+              <b>Reference</b>
+              <b>Settings</b>
+              <div class="ad">Ad space<br>(desktop window only)</div>
+            </div>
+            <div class="app-main">
+              <div class="row-head"><strong>Comp Book</strong><span class="chip amber">Current set</span></div>
+              <div><span class="chip amber">All</span><span class="chip">Fast 8</span><span class="chip">Reroll</span><span class="chip">Flex</span></div>
+              <div class="comp sel" style="margin-top:8px">
+                <span class="name">Fast 8 Mages <span class="chip amber">Pinned</span></span><span class="diff">Medium</span>
+                <span class="units"><span class="u t1">1</span><span class="u t2">2</span><span class="u t3">3</span><span class="u t4">4</span><span class="u t4">4</span><span class="u t5">5</span><span class="u t5">5</span></span>
+              </div>
+              <div class="comp">
+                <span class="name">Frontline Bruisers</span><span class="diff">Easy</span>
+                <span class="units"><span class="u t1">1</span><span class="u t1">1</span><span class="u t2">2</span><span class="u t2">2</span><span class="u t3">3</span><span class="u t3">3</span><span class="u t4">4</span></span>
+              </div>
+              <div class="comp">
+                <span class="name">Backline Snipers</span><span class="diff">Hard</span>
+                <span class="units"><span class="u t2">2</span><span class="u t3">3</span><span class="u t3">3</span><span class="u t4">4</span><span class="u t4">4</span><span class="u t5">5</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption>Illustrative mockup with sample data. Amberstone is in development; real captures replace this before launch.</figcaption>
+      </figure>
     </div>
   </section>
 
-  <section id="what">
+  <section id="features">
     <div class="wrap">
-      <h2>What Amberstone is</h2>
-      <div class="grid grid-2">
-        <div class="card">
-          <h3>In-game TFT Comp Book</h3>
-          <p>A reference of static, pre-game team compositions you can pick and follow: champion and trait reference, suggested units and item guidance, drawn from Riot's published set data.</p>
-          <p class="muted">It shows information that is available before the game begins. It does not read or react to your live board.</p>
+      <div class="section-head">
+        <span class="eyebrow">What you get</span>
+        <h2>Three tools, one simple loop</h2>
+        <p class="muted">Plan with the Comp Book, keep the plan in view during the game, then learn from your own match. Every piece works from information you are allowed to have.</p>
+      </div>
+
+      <div class="feature-row">
+        <div class="feature-copy">
+          <span class="eyebrow">Before the game</span>
+          <h3>Comp Book: pick a plan you can follow</h3>
+          <p>Browse pre-picked Teamfight Tactics compositions with their core units, a difficulty label and item guidance for the carries. Choose one before you queue and you go in with a plan instead of a guess.</p>
+          <ul>
+            <li>Units and traits from Riot's published set data.</li>
+            <li>Plain-language notes for the early, mid and late game.</li>
+            <li>Save the comps you like for quick access.</li>
+          </ul>
         </div>
-        <div class="card">
+        <figure class="mock">
+          <div class="app" role="img" aria-label="Illustrative mockup of a Comp Book entry: core units, carry item guidance and a short game plan.">
+            <div class="app-bar" aria-hidden="true">
+              <img src="favicon.svg" alt="" width="16" height="16"> Amberstone - Fast 8 Mages
+              <span class="wc"><span>_</span><span>[]</span><span>x</span></span>
+            </div>
+            <div class="app-main" aria-hidden="true">
+              <div class="row-head"><strong>Fast 8 Mages</strong><span><span class="chip">Fast 8</span><span class="chip">Medium</span></span></div>
+              <div class="units" style="display:flex;gap:6px;margin-bottom:12px"><span class="u t1">1</span><span class="u t2">2</span><span class="u t3">3</span><span class="u t4">4</span><span class="u t4">4</span><span class="u t5">5</span><span class="u t5">5</span></div>
+              <div class="note"><b>Early game.</b> Play your strongest early units and keep your health high.</div>
+              <div class="note"><b>Level 8.</b> Level up once your economy allows, then look for the 4-cost carry.</div>
+              <div class="note"><b>Carry items.</b> Two damage items and one defensive item on the main carry.</div>
+            </div>
+          </div>
+          <figcaption>Illustrative mockup with sample data.</figcaption>
+        </figure>
+      </div>
+
+      <div class="feature-row flip">
+        <div class="feature-copy">
+          <span class="eyebrow">During the game</span>
+          <h3>Your plan, pinned in view</h3>
+          <p>Keep the comp you picked in a small, movable panel over the game, so the plan you made is one glance away. It is a reminder of your own choice, not a coach in your ear.</p>
+          <ul>
+            <li>Shows the plan you chose before the game started.</li>
+            <li>Never reads or reacts to your live board.</li>
+            <li>No opponent scouting and no real-time directions.</li>
+          </ul>
+        </div>
+        <figure class="mock">
+          <div class="overlay-scene" role="img" aria-label="Illustrative mockup of the pinned plan panel in the corner of the game screen, listing the units and three short plan steps.">
+            <div class="hexes" aria-hidden="true"></div>
+            <span class="scene-label" aria-hidden="true">Game screen (illustration)</span>
+            <div class="pin" aria-hidden="true">
+              <div class="pin-head"><strong>Your plan: Fast 8 Mages</strong><span class="chip">Hide</span></div>
+              <div class="units"><span class="u t1">1</span><span class="u t2">2</span><span class="u t3">3</span><span class="u t4">4</span><span class="u t4">4</span><span class="u t5">5</span></div>
+              <ol>
+                <li>Strong early board</li>
+                <li>Level 8, find the carry</li>
+                <li>Two damage, one defensive item</li>
+              </ol>
+              <div class="static">Static plan picked before the game.</div>
+            </div>
+          </div>
+          <figcaption>Illustrative mockup. No game art is shown or bundled.</figcaption>
+        </figure>
+      </div>
+
+      <div class="feature-row">
+        <div class="feature-copy">
+          <span class="eyebrow">After the game</span>
           <h3>Post-game review of your own matches</h3>
-          <p>After a match ends, Amberstone summarizes your own performance for reflection, so you can track progress and spot what to work on next.</p>
-          <p class="muted">Your own match history only, read with your consent through Riot Sign-On.</p>
+          <p>When a match ends, Amberstone summarizes how your game went and tracks your own results over time, so you can see what to work on next.</p>
+          <ul>
+            <li>Your own match history only, read with your consent through Riot Sign-On.</li>
+            <li>Shown back only to you.</li>
+            <li>Built for reflection, not for live decisions.</li>
+          </ul>
         </div>
+        <figure class="mock">
+          <div class="app" role="img" aria-label="Illustrative mockup of the post-game review: placement, level and rounds played, a chart of your last ten placements, and two reflection notes.">
+            <div class="app-bar" aria-hidden="true">
+              <img src="favicon.svg" alt="" width="16" height="16"> Amberstone - Post-game review
+              <span class="wc"><span>_</span><span>[]</span><span>x</span></span>
+            </div>
+            <div class="app-main" aria-hidden="true">
+              <div class="pgr-top">
+                <div class="stat"><b>4th</b><span>Placement</span></div>
+                <div class="stat"><b>Level 8</b><span>At the end</span></div>
+                <div class="stat"><b>31</b><span>Rounds played</span></div>
+              </div>
+              <div class="row-head"><strong>Your last 10 placements</strong><span class="diff">taller = better</span></div>
+              <div class="trend"><i style="height:45%"></i><i style="height:80%"></i><i style="height:30%"></i><i style="height:65%"></i><i style="height:90%"></i><i style="height:55%"></i><i style="height:40%"></i><i style="height:75%"></i><i style="height:60%"></i><i class="last" style="height:62%"></i></div>
+              <div class="note"><b>Plan vs game.</b> You followed Fast 8 Mages and reached level 8 one stage later than the plan.</div>
+              <div class="note"><b>Next time.</b> Save gold earlier in stage 3.</div>
+            </div>
+          </div>
+          <figcaption>Illustrative mockup with sample data.</figcaption>
+        </figure>
       </div>
     </div>
   </section>
 
-  <section id="screens">
+  <section id="how">
     <div class="wrap">
-      <h2>A look at the app <span class="pill">Screenshots coming soon</span></h2>
-      <p class="muted">Placeholder slots below will be replaced with real screenshots before launch.</p>
-      <div class="grid grid-3">
-        <div class="shot" role="img" aria-label="Placeholder for a screenshot of the Comp Book browser">Comp Book browser<br>(screenshot placeholder)</div>
-        <div class="shot" role="img" aria-label="Placeholder for a screenshot of the in-game comp overlay">In-game comp overlay<br>(screenshot placeholder)</div>
-        <div class="shot" role="img" aria-label="Placeholder for a screenshot of the post-game review">Post-game review<br>(screenshot placeholder)</div>
+      <div class="section-head">
+        <span class="eyebrow">How it works</span>
+        <h2>Up and running in three steps</h2>
       </div>
+      <ol class="steps">
+        <li><h3>Install</h3><p>Get Amberstone from the Overwolf App Store when it launches. It is free.</p></li>
+        <li><h3>Pick a plan</h3><p>Open the Comp Book before you queue and pin the comp you want to play.</p></li>
+        <li><h3>Review</h3><p>After the match, sign in with Riot to see a review of your own game.</p></li>
+      </ol>
     </div>
   </section>
 
-  <section id="honest">
-    <div class="wrap">
-      <h2>Built to respect the rules of the game</h2>
-      <p>Amberstone is designed to stay within Riot's and Overwolf's policies. It gives static, pre-game preparation and post-game learning only.</p>
+  <section id="fair-play">
+    <div class="wrap grid grid-2">
+      <div>
+        <span class="eyebrow">Fair play</span>
+        <h2>Built to respect the rules of the game</h2>
+        <p>Amberstone is designed to stay within Riot Games' and Overwolf's policies for third-party apps. It helps you prepare before a game and learn after it. These limits are deliberate:</p>
+        <p><a href="features.html#limits">Read the full feature list and policy notes</a></p>
+      </div>
       <ul class="check no">
-        <li>It does not give live-board advice or real-time directions during a game.</li>
-        <li>It does not scout opponents or show opponent boards or plays.</li>
-        <li>It does not show augment statistics or win rates.</li>
+        <li>No live-board advice or real-time directions during a game.</li>
+        <li>No opponent scouting and no opponent boards or plays.</li>
+        <li>No augment statistics and no win rates, anywhere in the app.</li>
+        <li>No ads inside the game. Ads appear only in the desktop window.</li>
       </ul>
-      <p><a href="features.html">Read the full feature list and policy notes</a>.</p>
     </div>
   </section>
 
-  <section id="get">
+  <section class="cta-band">
     <div class="wrap">
-      <h2>Getting Amberstone</h2>
-      <p>Amberstone is a free app built on Overwolf, with an optional free tier supported by Overwolf Ads. It is not yet released. When it launches, the install link will appear here and on the Overwolf App Store.</p>
+      <h2>Go into your next game with a plan</h2>
+      <p class="muted">Amberstone is free and coming soon to the Overwolf App Store for Windows.</p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="#get" aria-disabled="true">Overwolf App Store (coming soon)</a>
+        <a class="btn btn-primary btn-lg" href="download.html">Get Amberstone</a>
+        <a class="btn btn-ghost btn-lg" href="faq.html">Read the FAQ</a>
       </div>
-    </div>
-  </section>
-
-  <section id="riot-disclaimer">
-    <div class="wrap">
-      <p class="disclaimer">Amberstone isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
     </div>
   </section>
 </main>
 
 <footer class="site-footer">
   <div class="wrap">
-    <ul class="footer-links">
-      <li><a href="index.html">Home</a></li>
-      <li><a href="features.html">Features</a></li>
-      <li><a href="privacy.html">Privacy Policy</a></li>
-      <li><a href="terms.html">Terms of Service</a></li>
-      <li><a href="mailto:support@amberstone.lol">support@amberstone.lol</a></li>
-    </ul>
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="30" height="30"><span>Amberstone</span></a>
+        <p>A free desktop companion for League of Legends and Teamfight Tactics. Prepare before the game, learn after it.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="features.html">Features</a></li>
+          <li><a href="download.html">Download</a></li>
+          <li><a href="faq.html">FAQ</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Help">
+        <h2>Help</h2>
+        <ul>
+          <li><a href="support.html">Support</a></li>
+          <li><a href="mailto:support@amberstone.lol">support@amberstone.lol</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Legal">
+        <h2>Legal</h2>
+        <ul>
+          <li><a href="privacy.html">Privacy Policy</a></li>
+          <li><a href="terms.html">Terms of Service</a></li>
+        </ul>
+      </nav>
+    </div>
     <p class="disclaimer">Amberstone isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+    <div class="footer-meta">
+      <span>Copyright 2026 Amberstone.</span>
+      <span>This website sets no cookies and runs no analytics or trackers.</span>
+    </div>
   </div>
 </footer>
 </body>

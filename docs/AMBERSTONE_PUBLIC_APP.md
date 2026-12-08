@@ -35,7 +35,7 @@ MUST:
 - Host an EULA, a privacy policy, and an IAB-compliant CMP (consent management
   for ads) - all reachable from the app and the site (amberstone.lol/terms,
   /privacy).
-- Carry the Riot mandatory disclaimer verbatim (see section 6).
+- Carry the Riot mandatory disclaimer verbatim (see section 5).
 - Show the user ONLY their OWN data in post-game review.
 
 MUST-NOT:
@@ -136,6 +136,53 @@ External / program steps:
       out of the public asset set via .assetsignore.
 - [ ] Verify EULA + privacy + IAB CMP are hosted and reachable before the public
       launch.
+
+## 7. Site presentation reference (RM-2155, s183, measured 2026-12-07)
+
+A one-pass skim of how comparable sites PRESENT a companion app, read with a
+headless browser (headings, CTA positions, footer links, disclaimer position).
+Patterns only: no text, image, logo, font, CSS or code was copied; the site is
+re-implemented from observation (RC is public Apache-2.0).
+
+- Mobalytics home: centred one-line hero with a big user-count claim, a short
+  subhead, ONE primary "download for Windows" button; the same download button
+  repeats three times down a ~10k px page (hero, middle, end). Game-picker tile
+  grid right under the hero; embedded product videos. Riot disclaimer sits in
+  the last ~3 percent of the page, body text above the footer links.
+- op.gg desktop: two-column hero (headline + subhead + two download buttons
+  left, a FRAMED app-window screenshot right, a second smaller window
+  overlapping it), a trust strip directly under the CTAs (policy-compliance
+  badge, design award, store rank, community size). Then "core features" by
+  game, then a "take a closer look" run of alternating image/text feature rows,
+  each with an H3 that states a user benefit. Sticky header. Riot disclaimer in
+  the footer.
+- Blitz home: headline-only hero, "Download" in the header AND hero, ad-free /
+  premium upsell in the header; footer carries About, Support, Privacy, Terms
+  and social links. No Riot disclaimer found on the landing view.
+- MetaTFT /app: a banner card (copy left, mascot art right) with one download
+  link; header carries a persistent "Download App" button. Disclaimer in body
+  text near the bottom.
+- Tactics.tools: no marketing hero at all - the product's own data IS the
+  presentation (comp cards with unit portraits and tag chips). Footer is
+  minimal: disclaimer paragraph directly above Privacy, Terms and a consent
+  control.
+- Overwolf App Store listing (Mobalytics): icon + name + developer, one-line
+  pitch, rating, download count, platform + file size, and a "Free - Contains
+  Ads - Subscription" monetisation line right under the download button; a
+  horizontal screenshot carousel; then About, Reviews, a developer support
+  block, and an "About Overwolf" block. The developer site has to back every
+  one of those fields (privacy link, support contact, what "contains ads"
+  means).
+
+Adopted for amberstone.lol: two-column hero with a framed app-window visual
+and an honest trust strip (no invented user counts); a persistent header
+download button plus the CTA repeated at hero, mid-page and an end band;
+alternating benefit-titled feature rows with framed visuals; a Download page
+that mirrors the Overwolf listing fields (free / contains ads, platform,
+requirements); FAQ and Support pages; footer with the Riot disclaimer directly
+above the legal links. Not adopted: user-count or ranking claims (none exist),
+videos, game-picker tiles (two games only), social links (none exist), any
+stat or rate number (compliance section 2).
 
 See also: ADR-020 (injection ruling), ADR-019 (desktop E2E harness), ROADMAP.md
 (program rows), docs/TFT_PROGRAM.md (TFT engine spec).
