@@ -74,7 +74,7 @@ _FORBIDDEN_EXACT = frozenset(
         "game_name",
         "tag_line",
         "is_local",
-    }
+    },
 )
 
 
@@ -174,7 +174,11 @@ def shape_post_game(resp: dict) -> dict:
 
 
 def build_mock(compbook_resp: dict, post_game_resp: dict) -> dict:
-    """Shape both fixtures; raise ValueError if any forbidden key survives."""
+    """Shape both fixtures into the mock document.
+
+    Raises:
+        ValueError: if any forbidden key survives.
+    """
     doc = {
         "preview": True,
         "provenance": {
@@ -191,7 +195,11 @@ def build_mock(compbook_resp: dict, post_game_resp: dict) -> dict:
 
 
 def render_module(doc: dict) -> str:
-    """Render doc as the ES module text (ASCII, LF)."""
+    """Render doc as the ES module text (ASCII, LF).
+
+    Raises:
+        ValueError: if the generated text holds a non-ASCII byte.
+    """
     body = json.dumps(doc, indent=2, ensure_ascii=True)
     text = HEADER + "export const MOCK = " + body + ";\n"
     if re.search(r"[^\x09\x0a\x20-\x7e]", text):

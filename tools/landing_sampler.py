@@ -127,6 +127,7 @@ import functools
 import importlib
 import json
 import math
+import operator
 import os
 import subprocess
 import sys
@@ -716,7 +717,7 @@ def read_tree_rss(pid: int, process: Callable | None = None) -> dict:
     for proc in kids:
         with contextlib.suppress(ps.Error):
             rows.append(_proc_row(proc, proc.memory_info().rss, proc.name()))
-    rows.sort(key=lambda r: r["rss_mb"], reverse=True)
+    rows.sort(key=operator.itemgetter("rss_mb"), reverse=True)
     return {"total_mb": round(sum(r["rss_mb"] for r in rows), 1), "count": len(rows), "top": rows[:TREE_TOP_N]}
 
 

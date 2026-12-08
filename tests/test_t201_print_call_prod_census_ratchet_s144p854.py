@@ -179,6 +179,7 @@ _CENSUS = {
     "tools/backup_irreplaceable.py": 6,
     "tools/bootstrap_env_check.py": 28,
     "tools/bot_merge_check.py": 1,
+    "tools/build_amberstone_app_mock.py": 3,
     "tools/build_cohort_baseline.py": 7,
     "tools/build_installer.py": 5,
     "tools/build_order_coverage.py": 3,
@@ -391,17 +392,17 @@ _CENSUS = {
     "tools/web_ascii_sweep.py": 7,
 }
 
-_TOTAL = 2166
-_FILES = 328
+_TOTAL = 2169
+_FILES = 329
 _TOP_DIRS = {
-    "tools": 1478, "scripts": 328, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
+    "tools": 1481, "scripts": 328, "ops": 225, "docs": 55, "core": 29, "agents": 26, "coaches": 18, "tft": 5,
     "<root>": 2,
 }
 _LIBRARY_DIRS = ("core", "coaches", "agents", "tft", "<root>")
 _LIBRARY_SITES = 80
 _LIBRARY_FILES = 20
 _SPLITS = {
-    "module_level": 39, "in_function": 2127, "method": 2, "nested": 2, "async": 0, "main_guard": 8,
+    "module_level": 39, "in_function": 2130, "method": 2, "nested": 2, "async": 0, "main_guard": 8,
     "file_kw": 304, "flush_kw": 45, "end_kw": 0, "sep_kw": 0, "no_args": 62, "starred": 0, "multiline": 423,
 }
 
