@@ -50,12 +50,12 @@ const argv = JSON.parse(process.argv[2]);
 const plan = lch.hostLaunchPlan({
   root: process.argv[3],
   argv: ["electron.exe"].concat(argv),
-  env: { LOCALAPPDATA: "C:\\Users\\x\\AppData\\Local" },
+  env: { LOCALAPPDATA: process.argv[4] },
   isPackaged: false,
   parentPid: 4242,
   probe: () => "file",
 });
-process.stdout.write(JSON.stringify({ enabled: plan.enabled, reason: plan.reason, profile: plan.profile || null }));
+process.stdout.write(JSON.stringify({ enabled: plan.enabled, reason: plan.reason, profile: plan.profile || null, command: plan.command || null }));
 """
 
 
@@ -95,7 +95,8 @@ needs_node = pytest.mark.skipif(_NODE is None, reason="node not on PATH")
 def test_premise_an_unnamed_checkout_launch_starts_no_host():
     """Positive control: the shape that left the companion blank reads disabled."""
     plan = _plan(["."])
-    assert plan == {"enabled": False, "reason": "checkout-launch-needs-profile", "profile": None}
+    assert plan == {"enabled": False, "reason": "checkout-launch-needs-profile",
+                    "profile": None, "command": None}
 
 
 @needs_node
@@ -128,6 +129,15 @@ def test_extractors_read_the_old_and_new_shapes():
     assert legion_on_shell_args(new_ps) == [".", "--profile", "dev"]
     old_bat = 'start "" /d "%~dp0" "%~dp0node_modules\\electron\\dist\\electron.exe" .\n'
     assert bat_shell_args(old_bat) == ["."]
+
+
+@needs_node
+def test_the_interpreter_resolves_under_the_per_host_localappdata():
+    """The injected LOCALAPPDATA is the one launcher.js really used: the canonical
+    interpreter lies under it. Red if the snippet reverts to a hard-coded value."""
+    plan = _plan([".", "--profile", "dev"])
+    command = Path(plan["command"])
+    assert Path(_LOCALAPPDATA) in command.parents, (plan, _LOCALAPPDATA)
 
 
 def test_launchers_stay_ascii_lf():
