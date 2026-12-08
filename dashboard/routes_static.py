@@ -8,11 +8,13 @@ level GET_ROUTES is consumed by `dashboard._dispatch`.
 import logging
 from urllib.parse import parse_qs
 
+from core.distribution import is_distribution
 from dashboard._context import APP_DIR
 from dashboard._dispatch import equals, prefix
 from dashboard._static import (
     icon_svg_bytes,
     inject_asset_hash,
+    inject_distribution_flag,
     legacy_index_html,
     manifest_bytes,
     resolve_safe_icon,
@@ -53,6 +55,10 @@ def _serve_index(h) -> None:
             # signal /api/ui-version uses, so reload behaviour is
             # consistent. No human has to bump a counter.
             new_index = inject_asset_hash(new_index)
+            # RM-2164: a distributed build (core/distribution.py) hides the
+            # power-spike surfaces; the page learns it from this attribute.
+            if is_distribution():
+                new_index = inject_distribution_flag(new_index)
             h._send(200, new_index, "text/html; charset=utf-8")
             return
         except Exception as exc:  # noqa: BLE001

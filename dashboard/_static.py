@@ -100,6 +100,20 @@ def compute_asset_hash() -> str:
 _ASSET_QUERY_RE = re.compile(r"(\.(?:css|js))\?v=[^\"'&#\s>]+")
 
 
+_BODY_TAG_RE = re.compile(r"<body(?![^>]*\bdata-distribution=)", re.IGNORECASE)
+
+
+def inject_distribution_flag(html: bytes) -> bytes:
+    """Stamp `data-distribution="1"` on the first <body> tag (RM-2164).
+
+    web/js/lib/distribution.js reads it to hide the power-spike surfaces in a
+    distributed build. Idempotent; html without a <body> tag is returned as is.
+    """
+    text = html.decode("utf-8", errors="replace")
+    text = _BODY_TAG_RE.sub('<body data-distribution="1"', text, count=1)
+    return text.encode("utf-8")
+
+
 def inject_asset_hash(html: bytes) -> bytes:
     """Rewrite hardcoded `?v=YYYYMMDDNN` cache-bust queries on css/js refs
     in index.html with a freshly computed asset hash. Touches only the

@@ -691,6 +691,9 @@ def start_dashboard(app_dir: Path) -> None:
     try:
         from tft.tft_scouting import start_scouting_watcher
         start_scouting_watcher()
+    except ImportError:
+        # RM-2163: a distribution bundle does not carry the opponent scouting.
+        _log.info("tft scouting not present in this build")
     except Exception as exc:  # noqa: BLE001
         _log.warning("tft scouting watcher failed to start: %s", exc)
 

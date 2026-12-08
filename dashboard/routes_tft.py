@@ -647,25 +647,16 @@ def icon_file(category: str, api: str, set_hint: Optional[str] = None) -> Option
 
 
 # ------------------------------------------------------------ scouting
+# RM-2163: the opponent scouting route lives in dashboard/routes_tft_scouting.py,
+# which a distribution bundle does not carry (tools/build_portable.py
+# --distribution). Absent, the route is simply not registered and the rest of
+# the TFT table is unchanged.
+try:
+    from dashboard import routes_tft_scouting as _scouting_routes
+except ImportError:  # a distributed build
+    _scouting_routes = None
 
-
-def build_scouting(now: Optional[float] = None) -> dict:
-    """GET /api/tft/scouting: the scouting slice's published digest, as is."""
-    now = time.time() if now is None else now
-    from tft import tft_scouting
-    path = Path(tft_scouting.ARTIFACT_PATH)
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {"ok": True, "available": False, "age_s": None, "scouting": None}
-    except (OSError, ValueError) as exc:
-        log.warning("api/tft/scouting: digest unreadable: %s", exc)
-        return {"ok": True, "available": False, "age_s": None, "scouting": None}
-    if not isinstance(doc, dict) or doc.get("schema") != tft_scouting.SCHEMA:
-        return {"ok": True, "available": False, "age_s": None, "scouting": None}
-    updated = _num(doc.get("updated_at"))
-    age = round(max(0.0, now - updated), 3) if updated is not None else None
-    return {"ok": True, "available": True, "age_s": age, "scouting": doc}
+build_scouting = _scouting_routes.build_scouting if _scouting_routes else None
 
 
 # ------------------------------------------------------------ engine model
@@ -1534,10 +1525,6 @@ def _serve_icon(h) -> None:
     h._send(200, data, ctype, cache_control=ICON_CACHE_CONTROL)
 
 
-def _serve_scouting(h) -> None:
-    _send_json(h, 200, build_scouting())
-
-
 def _serve_engine(builder):
     def serve(h) -> None:
         _path, qs = _split(h)
@@ -1572,7 +1559,6 @@ GET_ROUTES = [
     (equals("/api/tft/matches"), _guard("api/tft/matches", _serve_matches)),
     (_is_match_path, _guard("api/tft/match", _serve_match)),
     (_is_icon_path, _guard("api/tft/icon", _serve_icon)),
-    (equals("/api/tft/scouting"), _guard("api/tft/scouting", _serve_scouting)),
     (equals("/api/tft/engine/recommend"),
      _guard("api/tft/engine/recommend", _serve_engine(build_engine_recommend))),
     (equals("/api/tft/engine/milestones"),
@@ -1583,6 +1569,8 @@ GET_ROUTES = [
     (equals("/api/tft/engine/compbook"),
      _guard("api/tft/engine/compbook", _serve_engine(build_engine_compbook))),
 ]
+if _scouting_routes is not None:
+    GET_ROUTES[4:4] = _scouting_routes.routes(_guard, _send_json)
 POST_ROUTES = [
     (equals("/api/tft/engine/compbook/select"),
      _guard("api/tft/engine/compbook/select", _serve_compbook_select)),

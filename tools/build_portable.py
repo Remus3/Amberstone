@@ -31,6 +31,13 @@ agents/. This rewrite never keeps an inclusion list:
   opencv ffmpeg DLL strip and the certifi inclusion as explicit, recorded
   steps (M10). `--python-embed DIR` reuses a prebuilt runtime only after it
   verifies against this tree's lock; `--no-embed` stages the backend alone.
+* DISTRIBUTION (RM-2163, docs/AMBERSTONE_PUBLIC_APP.md section 2a RULING D):
+  `--distribution` builds the PUBLIC bundle. It drops the in-game TFT opponent
+  scouting and the League per-player rank fan-out (DISTRIBUTION_GATED), refuses
+  a bundle that still carries one of them or registers GET /api/tft/scouting or
+  POST /api/scouting, and writes the DISTRIBUTION_BUILD marker the runtime
+  (core/distribution.py) reads to hide the power-spike surfaces (RM-2164). The
+  default build is the operator's own box and is unchanged.
 * VERIFY: the finished folder is re-checked (no key file, no ops/runtime/,
   no excluded path, no LFS pointer, no boot signature) before success;
   tools/package_portable.py runs the same check before zipping.
@@ -43,6 +50,7 @@ Usage (from the repo root):
     python tools/build_portable.py --output dist/portable_staging
     python tools/build_portable.py --python-embed dist/python-embed
     python tools/build_portable.py --no-embed --skip-lfs-pointers --dry-run
+    python tools/build_portable.py --distribution     (the public bundle, RM-2163)
 
 Exit codes: 0 built, 1 refused or failed, 2 dry-run would succeed.
 """
@@ -65,6 +73,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
+from core import distribution as distribution_mod  # noqa: E402
 from ops.launcher import updater as updater_mod  # noqa: E402
 from tools import build_python_embed as embed_mod  # noqa: E402
 
@@ -97,8 +106,10 @@ INSTALLED_MANIFEST = updater_mod.INSTALLED_MANIFEST
 # A local build that names no semver: every published release is newer.
 DEFAULT_BACKEND_VERSION = "0.0.0"
 # Written by the build / package step at the bundle root, never from the index.
+# RM-2163: the marker a distribution build writes (core/distribution.py reads it).
+DISTRIBUTION_MARKER = distribution_mod.MARKER_NAME
 GENERATED_FILES = frozenset({MANIFEST_NAME, README_NAME, "PACKAGE_MANIFEST.json",
-                             INSTALLED_MANIFEST})
+                             INSTALLED_MANIFEST, DISTRIBUTION_MARKER})
 
 LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/v1"
 _LFS_POINTER_MAX = 1024
@@ -119,6 +130,25 @@ R_TASKS = ("operator-only: drives the RC-* scheduled tasks the launcher replaces
 R_PHASE3 = ("dev profile only: Phase 3 supervisor + agents (PKG-1 services.json); it "
             "imports ops/loop/fleet_route.py, which is dev-only")
 R_BUILD = "dev-only: build-time packaging tool"
+R_DISTRIBUTION = (
+    "distribution build: opponent scouting / rank lookup (Riot TFT policy, LoL "
+    "game-session information; AMBERSTONE_PUBLIC_APP section 2a RULING D)"
+)
+
+# RM-2163 (RULING D): never in a distributed bundle. The TFT opponent digest
+# (tft_scouting + its GET /api/tft/scouting route module) and the League
+# per-player rank fan-out (POST /api/scouting + the opening-tendency reader it
+# calls). The kept modules reach them only through guarded optional imports
+# (dashboard/_dispatch.py, dashboard/routes_tft.py, dashboard/server.py).
+DISTRIBUTION_GATED = frozenset({
+    "tft/tft_scouting.py",
+    "dashboard/routes_tft_scouting.py",
+    "dashboard/routes_scouting.py",
+    "core/opening_tendency.py",
+})
+# A route REGISTRATION, not prose: a quoted path literal (docstrings and log
+# labels name the route without the quotes or without the leading slash).
+_GATED_ROUTE_RE = re.compile(r"""["']/api/(?:tft/)?scouting["']""")
 
 _SECRET_NAME_RES = (
     re.compile(r"^api-key-.*\.txt$"),
@@ -248,9 +278,20 @@ _SCRATCH_SEGMENTS = frozenset({"scratch", "_scratch", ".scratch", "tmp", "_tmp",
 _SCRATCH_SUFFIXES = (".bak", ".orig", ".rej")
 
 
-def exclusion_reason(rel: str) -> Optional[str]:
-    """Why `rel` (a repo-relative forward-slash path) never ships, else None."""
+def exclusion_reason(rel: str, *, distribution: bool = False) -> Optional[str]:
+    """Return why `rel` (a repo-relative forward-slash path) never ships, else None.
+
+    `distribution=True` adds the RM-2163 gate on top of the own-box rules; the
+    default answers exactly as before.
+    """
     rel = rel.replace("\\", "/").lstrip("/")
+    if distribution and rel in DISTRIBUTION_GATED:
+        return R_DISTRIBUTION
+    return _own_box_reason(rel)
+
+
+def _own_box_reason(rel: str) -> str | None:
+    """Apply the own-box exclusion rules (`rel` already normalised)."""
     parts = rel.split("/")
     name = parts[-1]
     low = name.lower()
@@ -469,11 +510,111 @@ class BundlePlan:
     missing_on_disk: list = field(default_factory=list)
 
 
-def plan_bundle(root: Path, index_files: Iterable[str]) -> BundlePlan:
+def distribution_universe(universe: frozenset) -> frozenset:
+    """Return the repo files a distribution bundle can resolve an import to.
+
+    That is the index minus DISTRIBUTION_GATED. A kept module's guarded
+    `try: import` of a gated one then resolves to nothing (it is not a closure
+    edge); an unguarded import of it is refused by `unguarded_gated_imports`.
+    """
+    return frozenset(universe) - DISTRIBUTION_GATED
+
+
+def gated_route_hits(root: Path, rels: Iterable[str]) -> list:
+    """Return the files among `rels` (under `root`) that register a gated route.
+
+    The routes are GET /api/tft/scouting and POST /api/scouting, matched as a
+    quoted path literal.
+    """
+    root = Path(root)
+    hits = []
+    for rel in sorted(set(rels)):
+        if not rel.endswith(".py"):
+            continue
+        try:
+            text = (root / rel).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if _GATED_ROUTE_RE.search(text):
+            hits.append(rel)
+    return hits
+
+
+_GATED_MODULES = frozenset(rel[:-3].replace("/", ".") for rel in DISTRIBUTION_GATED)
+_IMPORT_GUARDS = frozenset(
+    {"ImportError", "ModuleNotFoundError", "Exception", "BaseException"})
+
+
+def _try_guards_imports(node: ast.Try) -> bool:
+    """Return True when a handler of this `try` catches a failed import."""
+    for handler in node.handlers:
+        kinds = (handler.type.elts if isinstance(handler.type, ast.Tuple)
+                 else [handler.type])
+        if handler.type is None or any(
+                isinstance(k, ast.Name) and k.id in _IMPORT_GUARDS for k in kinds):
+            return True
+    return False
+
+
+def _import_targets(node: ast.AST, rel: str) -> list:
+    """Dotted module names an Import / ImportFrom node can bind (absolute)."""
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names]
+    if not isinstance(node, ast.ImportFrom):
+        return []
+    base = node.module or ""
+    if node.level:
+        pkg = rel.split("/")[:-1]
+        pkg = pkg[:len(pkg) - (node.level - 1)] if node.level > 1 else pkg
+        base = ".".join(pkg + ([node.module] if node.module else []))
+    return [base] + [f"{base}.{a.name}" if base else a.name for a in node.names]
+
+
+def _walk_gated_imports(node: ast.AST, rel: str, found: list, *,
+                        guarded: bool = False) -> None:
+    """Append `rel: module` to `found` for each unguarded gated import in `node`."""
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        if not guarded:
+            found.extend(f"{rel}: {t}" for t in _import_targets(node, rel)
+                         if t in _GATED_MODULES)
+        return
+    if isinstance(node, ast.Try):
+        inner = guarded or _try_guards_imports(node)
+        for stmt in node.body:
+            _walk_gated_imports(stmt, rel, found, guarded=inner)
+        for stmt in [*node.handlers, *node.orelse, *node.finalbody]:
+            _walk_gated_imports(stmt, rel, found, guarded=guarded)
+        return
+    for child in ast.iter_child_nodes(node):
+        _walk_gated_imports(child, rel, found, guarded=guarded)
+
+
+def unguarded_gated_imports(root: Path, rels: Iterable[str]) -> list:
+    """Return `file: module` for each unguarded import of a gated module.
+
+    Scans `rels` for imports of DISTRIBUTION_GATED modules that no `try`
+    catching ImportError (or Exception) wraps. A public bundle does not carry
+    the module, so such an import would crash it at start-up or at call time.
+    """
+    root = Path(root)
+    found: list = []
+    for rel in sorted(set(rels)):
+        if not rel.endswith(".py"):
+            continue
+        try:
+            tree = ast.parse((root / rel).read_bytes(), filename=rel)
+        except (OSError, SyntaxError, ValueError):
+            continue
+        _walk_gated_imports(tree, rel, found)
+    return sorted(set(found))
+
+
+def plan_bundle(root: Path, index_files: Iterable[str], *,
+                distribution: bool = False) -> BundlePlan:
     root = Path(root)
     plan = BundlePlan()
     for rel in sorted(set(index_files)):
-        reason = exclusion_reason(rel)
+        reason = exclusion_reason(rel, distribution=distribution)
         if reason:
             plan.excluded.setdefault(reason, []).append(rel)
             continue
@@ -674,9 +815,62 @@ def import_closure(root: Path, entries: Iterable[str], universe: frozenset) -> C
 # --------------------------------------------------------------------------- #
 # Verify a finished bundle folder
 # --------------------------------------------------------------------------- #
-def verify_bundle(bundle_dir: Path) -> list:
-    """Problems in a staged bundle (empty list = clean)."""
+def _is_distribution_bundle(bundle_dir: Path, *, distribution: bool | None) -> bool:
+    """Return `distribution` as given, else whether the bundle carries the marker."""
+    if distribution is None:
+        return (Path(bundle_dir) / DISTRIBUTION_MARKER).is_file()
+    return distribution
+
+
+def _distribution_problems(root: Path, rels: Iterable[str], *,
+                           distribution: bool) -> list:
+    """Return the RM-2163 problems among `rels` under `root` (none if own-box)."""
+    if not distribution:
+        return []
+    rels = list(rels)
+    out = [f"{rel}: registers /api/scouting or /api/tft/scouting ({R_DISTRIBUTION})"
+           for rel in gated_route_hits(root, rels)]
+    out.extend(f"{line}: unguarded import of a gated module ({R_DISTRIBUTION})"
+               for line in unguarded_gated_imports(root, rels))
+    return out
+
+
+def _closure_refusal(closure: Closure, included: set, plan: BundlePlan, root: Path,
+                     *, distribution: bool) -> str | None:
+    """Return why the closure (or the RM-2163 scan) refuses the build, else None."""
+    violations = sorted(closure.files - included)
+    if violations:
+        why = ", ".join(
+            f"{v} ({exclusion_reason(v, distribution=distribution) or 'lfs pointer'})"
+            for v in violations)
+        return "the import closure needs files the exclusion rules drop: " + why
+    problems = _distribution_problems(root, plan.include, distribution=distribution)
+    if problems:
+        return "distribution build refused (RM-2163): " + "; ".join(problems)
+    return None
+
+
+def _write_distribution_marker(out: Path, *, distribution: bool) -> None:
+    """Write the DISTRIBUTION_BUILD marker at the bundle root (distribution only)."""
+    if distribution:
+        (out / DISTRIBUTION_MARKER).write_text(
+            "distribution build (AMBERSTONE_PUBLIC_APP section 2a RULINGS D and E)\n",
+            encoding="utf-8", newline="\n")
+
+
+def _closure_universe(universe: frozenset, *, distribution: bool) -> frozenset:
+    """Return the files an import may resolve to when building for `distribution`."""
+    return distribution_universe(universe) if distribution else universe
+
+
+def verify_bundle(bundle_dir: Path, *, distribution: bool | None = None) -> list:
+    """Return the problems in a staged bundle (empty list = clean).
+
+    `distribution=None` reads the DISTRIBUTION_BUILD marker, so the package and
+    smoke steps enforce RM-2163 on a distribution bundle without a flag.
+    """
     bundle_dir = Path(bundle_dir)
+    distribution = _is_distribution_bundle(bundle_dir, distribution=distribution)
     problems = []
     secret = bundle_dir / "API-Key-Claude.txt"
     if secret.exists():
@@ -696,7 +890,7 @@ def verify_bundle(bundle_dir: Path) -> list:
             if any(r.search(path.name.lower()) for r in _SECRET_NAME_RES[:1]):
                 problems.append(f"{rel}: {R_SECRET}")
             continue
-        reason = exclusion_reason(rel)
+        reason = exclusion_reason(rel, distribution=distribution)
         if reason:
             problems.append(f"{rel}: {reason}")
         elif is_lfs_pointer(path):
@@ -704,6 +898,7 @@ def verify_bundle(bundle_dir: Path) -> list:
         elif rel not in GENERATED_FILES:
             # The generated manifests list the signature names themselves.
             scan.append(rel)
+    problems.extend(_distribution_problems(bundle_dir, scan, distribution=distribution))
     for line in boot_violations(boot_signature_hits(bundle_dir, scan)):
         problems.append(f"{line}: boot / scheduled-task signature not allow-listed")
     return problems
@@ -858,8 +1053,14 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
           host_version=None, skip_lfs_pointers: bool = False,
           version: Optional[str] = None, dry_run: bool = False,
           allow_dirty: bool = False, git_runner: Optional[Callable] = None,
-          backend_version: Optional[str] = None) -> int:
-    """Stage the bundle. Returns 0 built, 1 refused / failed, 2 dry-run ok."""
+          backend_version: Optional[str] = None,
+          distribution: bool = False) -> int:
+    """Stage the bundle. Returns 0 built, 1 refused / failed, 2 dry-run ok.
+
+    `distribution=True` stages the PUBLIC bundle (RM-2163): the gated scouting
+    files are dropped, a route registration or a hard import of one refuses the
+    build, and the DISTRIBUTION_BUILD marker is written.
+    """
     root, out = Path(root), Path(output_dir)
     if embed not in ("build", "dir", "none"):
         _err(f"unknown embed mode {embed!r}")
@@ -873,7 +1074,7 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
         return 1
     version = version or datetime.date.today().strftime("%Y%m%d")
     print(f"{BUNDLE_NAME} bundle builder: version {version} (backend {backend_ver}), "
-          f"runtime mode {embed}")
+          f"runtime mode {embed}" + ", DISTRIBUTION" * distribution)
 
     problem = check_output_dir(root, out)
     if problem:
@@ -882,7 +1083,7 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
     try:
         index = git_index_files(root, git_runner=git_runner)
         universe = frozenset(index)
-        plan = plan_bundle(root, index)
+        plan = plan_bundle(root, index, distribution=distribution)
         roots = closure_roots(root, universe)
         modified = modified_tracked_files(root, git_runner=git_runner)
     except BundleError as exc:
@@ -909,15 +1110,15 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
              "file, or allow-list it in BOOT_SCAN_ALLOW with a reason): "
              + "; ".join(boot_bad))
         return 1
-    closure = import_closure(root, roots, universe)
+    closure = import_closure(
+        root, roots, _closure_universe(universe, distribution=distribution))
     if closure.missing_entries:
         _err(f"closure entry points not in the index: {closure.missing_entries}")
         return 1
-    included = set(plan.include)
-    violations = sorted(closure.files - included)
-    if violations:
-        _err("the import closure needs files the exclusion rules drop: "
-             + ", ".join(f"{v} ({exclusion_reason(v) or 'lfs pointer'})" for v in violations))
+    refusal = _closure_refusal(closure, set(plan.include), plan, root,
+                               distribution=distribution)
+    if refusal:
+        _err(refusal)
         return 1
     _info(f"{len(plan.include)} files from the index, "
           f"{sum(len(v) for v in plan.excluded.values())} excluded, "
@@ -993,6 +1194,7 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
 
     (out / README_NAME).write_text(_readme(version, python_line), encoding="utf-8",
                                    newline="\n")
+    _write_distribution_marker(out, distribution=distribution)
     manifest = {
         "build_tool": BUILD_TOOL,
         "bundle": BUNDLE_NAME,
@@ -1004,12 +1206,14 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
         "source_tree_clean": not modified,
         "source_included_clean": not dirty,
         "allow_dirty": allow_dirty,
+        "distribution": distribution,
         "dirty_included": dirty,
         "file_count": len(files),
         "files": files,
         "excluded_counts": {k: len(v) for k, v in sorted(plan.excluded.items())},
         "excluded_named": {k: v for k, v in sorted(plan.excluded.items())
-                           if k in (R_SECRET, R_HOST, R_BOOT, R_KILL, R_TASKS)},
+                           if k in (R_SECRET, R_HOST, R_BOOT, R_KILL, R_TASKS,
+                                    R_DISTRIBUTION)},
         "lfs_pointers_skipped": plan.lfs_pointers,
         "boot_scan": {"signatures": [name for name, _ in BOOT_SIGNATURES],
                       "allow_listed": {k: v for k, v in sorted(boot_hits.items())},
@@ -1038,7 +1242,7 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
                    newline="\n")
     tmp.replace(out / MANIFEST_NAME)
 
-    problems = verify_bundle(out)
+    problems = verify_bundle(out, distribution=distribution)
     if problems:
         _err("post-build verification failed: " + "; ".join(problems[:20]))
         return 1
@@ -1059,6 +1263,10 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", "-n", action="store_true")
     p.add_argument("--skip-lfs-pointers", action="store_true",
                    help="omit LFS files whose working copy is still the pointer")
+    p.add_argument("--distribution", action="store_true",
+                   help="stage the PUBLIC bundle: drop the opponent scouting and rank "
+                        "lookup, refuse their routes, write the DISTRIBUTION_BUILD "
+                        "marker (RM-2163; the default is the operator's own box)")
     p.add_argument("--allow-dirty", action="store_true",
                    help="build even when included tracked files differ from HEAD "
                         "(recorded in the manifest)")
@@ -1079,7 +1287,7 @@ def main(argv=None) -> int:
         embed_zip=Path(args.embed_zip) if args.embed_zip else None,
         skip_lfs_pointers=args.skip_lfs_pointers, version=args.version,
         dry_run=args.dry_run, allow_dirty=args.allow_dirty,
-        backend_version=args.backend_version)
+        backend_version=args.backend_version, distribution=args.distribution)
 
 
 if __name__ == "__main__":

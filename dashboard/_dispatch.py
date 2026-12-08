@@ -24,6 +24,7 @@ cycle 74 that 400 names at most _MAX_FIELD_ERRORS fields plus one summary
 entry, and one rejected request writes ONE log line, however many fields
 are wrong.
 """
+import importlib
 import json
 import logging
 from http.server import BaseHTTPRequestHandler
@@ -196,12 +197,18 @@ def _gather_post() -> list:
                                routes_coach_choice,
                                routes_loadout,
                                routes_lobby_aux, routes_metrics,
-                               routes_scouting,
                                routes_sr_draft, routes_sr_user_builds,
                                routes_team_context,
                                routes_archetype, routes_last_match,
                                routes_tft,
                                routes_vision_calibrator)
+        # RM-2163: POST /api/scouting (League per-player rank fan-out) is not
+        # shipped in a distribution bundle, so its module is an optional import.
+        try:
+            scouting_post = list(
+                importlib.import_module("dashboard.routes_scouting").POST_ROUTES)
+        except ImportError:
+            scouting_post = []
         _POST_CACHE = (list(routes_static.POST_ROUTES)
                        + list(routes_state.POST_ROUTES)
                        + list(routes_history.POST_ROUTES)
@@ -213,7 +220,7 @@ def _gather_post() -> list:
                        + list(routes_loadout.POST_ROUTES)
                        + list(routes_lobby_aux.POST_ROUTES)
                        + list(routes_metrics.POST_ROUTES)
-                       + list(routes_scouting.POST_ROUTES)
+                       + scouting_post
                        + list(routes_sr_draft.POST_ROUTES)
                        + list(routes_sr_user_builds.POST_ROUTES)
                        + list(routes_team_context.POST_ROUTES)

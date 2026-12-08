@@ -65,7 +65,6 @@ body > header {
  * scanning a reshuffled row. JS can still toggle the class freely. */
 header .lvl-pill.hidden,
 header .vis-pill.hidden,
-header .ult-pill.hidden,
 header .zone-pill.hidden,
 header .cs-pill.hidden,
 header .kda.hidden,
@@ -113,8 +112,7 @@ body[data-mode="client"] header .zone-pill,
 body[data-mode="client"] header .game-time,
 body[data-mode="client"] header .cs-pill,
 body[data-mode="client"] header .vis-pill,
-body[data-mode="client"] header .lvl-pill,
-body[data-mode="client"] header .ult-pill {
+body[data-mode="client"] header .lvl-pill {
   display: none !important;
 }
 /* (S134 T1, measured 2026-10-25 in a live TFT match) TFT has no win
@@ -129,8 +127,7 @@ body[data-mode="tft"] header .win-pill,
 body[data-mode="tft"] header .zone-pill,
 body[data-mode="tft"] header .cs-pill,
 body[data-mode="tft"] header .vis-pill,
-body[data-mode="tft"] header .lvl-pill,
-body[data-mode="tft"] header .ult-pill {
+body[data-mode="tft"] header .lvl-pill {
   display: none !important;
 }
 
@@ -147,7 +144,6 @@ body:not([data-view="active-match"]):not([data-view="last-match"]) header .game-
 body:not([data-view="active-match"]):not([data-view="last-match"]) header .cs-pill,
 body:not([data-view="active-match"]):not([data-view="last-match"]) header .vis-pill,
 body:not([data-view="active-match"]):not([data-view="last-match"]) header .lvl-pill,
-body:not([data-view="active-match"]):not([data-view="last-match"]) header .ult-pill,
 body:not([data-view="active-match"]):not([data-view="last-match"]) header .win-pill {
   display: none !important;
 }
@@ -838,7 +834,6 @@ body[data-view="replay"] main.replay-main-pane { display: flex; }
 body[data-view="last-match"] #cs-pill,
 body[data-view="last-match"] #vis-pill,
 body[data-view="last-match"] #lvl-pill,
-body[data-view="last-match"] #ult-pill,
 body[data-view="last-match"] #win-pill,
 body[data-view="last-match"] #zone-pill,
 body[data-view="last-match"] #game-time { display: none !important; }
@@ -3934,35 +3929,6 @@ body:not([data-view="home"]) #home-overlay { display: none; }
 .vis-pill b { color: var(--info); font-size: 21px; font-weight: 900; }
 .vis-pill .obj-ico { width: 18px; height: 18px; color: var(--info); flex-shrink: 0; }
 .cs-pill b { font-size: 21px; }
-
-/* Ultimate readiness pill - "R - UP" in mint when ready, "R - 42s" in
- * gold when on cooldown. Pulses briefly on transition to ready. */
-.ult-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
-  background: var(--surface);
-  transition: background-color 200ms ease, box-shadow 500ms ease;
-}
-.ult-pill.hidden { display: none; }
-.ult-pill b {
-  font-size: 19px;
-  color: var(--text);
-}
-.ult-pill span { font-size: 14px; }
-.ult-pill.ult-cd    { color: var(--gold); }
-.ult-pill.ult-cd b  { color: var(--gold); }
-.ult-pill.ult-ready {
-  background: var(--good-soft);
-  color: var(--good);
-  box-shadow: 0 0 10px rgba(127,209,154,0.35);
-}
-.ult-pill.ult-ready b { color: var(--good); }
 
 /* RM-1548: the zone call reads at the --fs-xs floor (was 12px, the
  * smallest text in the header). 0.04em spacing (the .mode-pill / .title

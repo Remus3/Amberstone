@@ -1,6 +1,7 @@
 // Right Now panel - immediate coaching actions, game-sense, stats, digest.
 import { el, safe, classifyAction, isArenaPayload } from '../lib/helpers.js';
 import { state } from '../lib/state.js';
+import { isDistribution, unlessDistribution } from '../lib/distribution.js';
 import { selectPrimary, shouldPulse, signalFromState } from '../lib/overlay_priority.js';
 import { isFightCue, makeCombatLatch } from '../lib/combat_mode.js';
 import { condenseKvRows } from '../lib/condense.js';
@@ -226,9 +227,11 @@ function renderStats(p) {
   // Spike hit + Next spike collapsed (2026-04-24) - power-spike status
   // now carries the next-item spike hint appended after the level-hit
   // summary so one row covers both views.
+  // RM-2164: a distributed build paints the "-" sentinel here (row kept, no reflow).
   {
-    const sh = safe(p.powerspike_status) || "";
-    const ns = safe(p.next_spike) || "";
+    const dist = isDistribution();
+    const sh = dist ? "" : (safe(p.powerspike_status) || "");
+    const ns = dist ? "" : (safe(p.next_spike) || "");
     let v = sh;
     if (ns && ns !== "-") v = sh ? `${sh} · ${ns}` : ns;
     setv("st-spike-status", v || "-");
@@ -303,7 +306,7 @@ function renderStats(p) {
   // IDENTITY
   setv("st-mastery",      p.mastery_summary);
   setv("st-runes",        p.runes_chosen);
-  setv("st-spike-map",    p.power_spike_map);
+  setv("st-spike-map",    unlessDistribution(p.power_spike_map));
   // Matchup row collapsed (2026-04-24 reorganize) - both history and
   // counter warning surface on the same line so the eye sees "this
   // opponent, here's the record + threat" in one glance.
