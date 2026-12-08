@@ -459,6 +459,7 @@ _CENSUS = {
     'tools/backfill_match_ingest_misattribution.py': 1,
     'tools/bootstrap_env_check.py': 5,
     'tools/bot_merge_check.py': 1,
+    'tools/build_amberstone_app_mock.py': 1,
     'tools/build_cohort_baseline.py': 6,
     'tools/build_installer.py': 2,
     'tools/build_order_coverage.py': 4,
@@ -664,7 +665,7 @@ _CODES = {
     "BLE001": 1887,
     "D102": 1,
     "D401": 1,
-    "E402": 404,
+    "E402": 405,
     "E501": 1,
     "E731": 2,
     "F401": 31,
@@ -750,9 +751,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 2427
-    assert len(_CENSUS) == 599
-    assert sum(_CODES.values()) == 2427 + _TWO_CODE_DIRECTIVES
+    assert sum(_CENSUS.values()) == 2428
+    assert len(_CENSUS) == 600
+    assert sum(_CODES.values()) == 2428 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

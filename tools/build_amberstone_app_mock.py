@@ -34,6 +34,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core import polled_json  # noqa: E402 - needs ROOT on sys.path first
+
 COMPBOOK_SRC = ROOT / "web" / "data" / "ui_mock" / "tft_compbook.json"
 POSTGAME_SRC = ROOT / "web" / "data" / "ui_mock" / "last_match_tft_merged.json"
 OUT = ROOT / "rc-gep" / "renderer" / "data" / "mock_data.js"
@@ -178,6 +183,7 @@ def build_mock(compbook_resp: dict, post_game_resp: dict) -> dict:
 
     Raises:
         ValueError: if any forbidden key survives.
+
     """
     doc = {
         "preview": True,
@@ -199,6 +205,7 @@ def render_module(doc: dict) -> str:
 
     Raises:
         ValueError: if the generated text holds a non-ASCII byte.
+
     """
     body = json.dumps(doc, indent=2, ensure_ascii=True)
     text = HEADER + "export const MOCK = " + body + ";\n"
@@ -231,9 +238,7 @@ def main(argv: list[str] | None = None) -> int:
         print("ok")
         return 0
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    tmp = OUT.with_suffix(".js.tmp")
-    tmp.write_bytes(want)
-    tmp.replace(OUT)
+    polled_json.atomic_write_bytes(OUT, want)
     print(f"wrote {OUT.relative_to(ROOT).as_posix()} ({len(want)} bytes)")
     return 0
 
