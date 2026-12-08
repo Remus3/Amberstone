@@ -701,14 +701,14 @@ def main(argv: Optional[list] = None) -> int:
 # row's "tree" is the launched child's process tree RSS (root + every live
 # descendant), the top TREE_TOP_N kept. Defined down here, after main(), so
 # the line-pinned census ratchets over this file keep their sites.
-import psutil
-
+# psutil is imported inside read_tree_rss: a module-level import broke the
+# docs-guards CI job, which does not install psutil (run 47994368502).
 TREE_TOP_N = 8
 
 
 def read_tree_rss(pid: int, process: Callable | None = None) -> dict:
     """Return {"total_mb", "count", "top": [{"pid", "name", "rss_mb"}]} for the tree under pid."""
-    ps = psutil
+    ps = importlib.import_module("psutil")
     root = (process or ps.Process)(pid)
     rows = [_proc_row(root, root.memory_info().rss, root.name())]
     kids: list = []
