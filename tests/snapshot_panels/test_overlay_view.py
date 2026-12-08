@@ -64,7 +64,18 @@ def _css(page, selector, prop):
     )
 
 
-def _open_overlay(pw_browser, mock_server, query="?ui_mock=1&mode=sr&overlay=1"):
+def _open_overlay(pw_browser, mock_server, query="?ui_mock=1&mode=sr&overlay=1",
+                  *, quiet_state=False):
+    """Open the overlay shell on the ui_mock fixture.
+
+    quiet_state=True refuses the page's own /api/state and /api/state-stream
+    requests before it loads. The page re-runs its whole mock dispatch (stats
+    panel included) on EVERY state envelope, and the SSE event lands whenever
+    the runner gets to it - on a loaded CI runner that is after the test has
+    painted its own input, which then reads the fixture's values instead
+    (s184 C6b: nightly 48017175802). A test that paints a panel itself and
+    reads it back needs the page's repaint source shut.
+    """
     from tests.snapshot_panels.conftest import _WS_STUB
 
     # Empty SSE state - the overlay shell must not depend on a live
@@ -79,6 +90,8 @@ def _open_overlay(pw_browser, mock_server, query="?ui_mock=1&mode=sr&overlay=1")
     page.add_init_script(_WS_STUB)
     errors: list[str] = []
     page.on("pageerror", lambda err: errors.append(str(err)))
+    if quiet_state:
+        page.route("**/api/state*", lambda route: route.abort())
 
     page.goto(mock_server.url + "/" + query,
               wait_until="domcontentloaded", timeout=15_000)

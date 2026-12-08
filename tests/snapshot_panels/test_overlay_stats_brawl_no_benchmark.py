@@ -85,7 +85,9 @@ def _fulfil_bench(route):
 
 
 def _render(pw_browser, mock_server, mode):
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    # quiet_state: the page's own state envelope re-runs the SR mock dispatch and
+    # would repaint this panel during the 600 ms settle (s184 C6b).
+    ctx, page, errors = _open_overlay(pw_browser, mock_server, quiet_state=True)
     try:
         page.route("**/api/rank-tier-bench*", _fulfil_bench)
         res = page.evaluate(_RENDER, [_LC, mode])

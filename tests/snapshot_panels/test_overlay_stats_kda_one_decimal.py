@@ -84,7 +84,10 @@ def _fulfil(cell):
 
 
 def _render(pw_browser, mock_server, lcs, mode="sr", tier="bronze"):
-    ctx, page, errors = _open_overlay(pw_browser, mock_server)
+    # quiet_state: the page's own state envelope re-runs the mock dispatch and
+    # repaints this panel with the fixture's 5/3/1; on a loaded runner it lands
+    # after our render (s184 C6b, the CI "7/3/0 read 2.0" failure).
+    ctx, page, errors = _open_overlay(pw_browser, mock_server, quiet_state=True)
     try:
         page.route("**/api/rank-tier-bench*", _fulfil(_bronze_sr_cell()))
         res = page.evaluate(_RENDER, [lcs, mode, tier])
@@ -96,6 +99,58 @@ def _render(pw_browser, mock_server, lcs, mode="sr", tier="bronze"):
 def _lc(kda, kp="32%"):
     return {"hp_max": 1000, "level": 11, "cs": 136, "kda": kda,
             "game_time_s": 1200, "kill_participation_pct": kp}
+
+
+def test_premise_a_late_state_envelope_repaints_the_panel_with_the_fixture(
+        mock_server, pw_browser):
+    """Positive control for quiet_state: with the state stream let through and
+    its event released AFTER our render, the page's mock dispatch overwrites the
+    KDA cell with the fixture's 5/3/1 ratio (the CI failure, reproduced)."""
+    from tests.snapshot_panels.conftest import _WS_STUB
+    mock_server._store["data"] = {}
+    ctx = pw_browser.new_context(ignore_https_errors=True,
+                                 viewport={"width": 1920, "height": 1080})
+    page = ctx.new_page()
+    try:
+        page.add_init_script(_WS_STUB)
+        held = []
+        page.route("**/api/state-stream*", lambda route: held.append(route))
+        page.route("**/api/rank-tier-bench*", _fulfil(_bronze_sr_cell()))
+        page.goto(mock_server.url + "/?ui_mock=1&mode=sr&overlay=1",
+                  wait_until="domcontentloaded", timeout=15_000)
+        page.wait_for_function(
+            "document.querySelector('#am-sub') && "
+            "document.querySelector('#am-sub').textContent.indexOf('InProgress') >= 0",
+            timeout=10_000)
+        assert held, "the page never asked for the state stream"
+        read = ("() => Array.from(document.querySelectorAll("
+                "'#am-statspanel .sp-row .sp-you')).map(e => e.textContent)")
+        page.evaluate("""async (lc) => {
+          const m = await import('/js/panels/stats_panel.js');
+          m._resetStatsPanel();
+          m.renderStatsPanel(lc, { mode: 'sr' });
+        }""", _lc("7/3/0"))
+        assert page.evaluate(read)[2] == "2.3"
+        held[0].fulfill(status=200, content_type="text/event-stream",
+                        body="data: {}\n\n")
+        page.wait_for_timeout(500)
+        assert page.evaluate(read)[2] == "2.0"
+    finally:
+        ctx.close()
+
+
+def test_quiet_state_refuses_the_state_stream(mock_server, pw_browser):
+    """The gate the render helper relies on is armed: the page's state stream
+    request is refused, so no envelope can repaint over a test's own render."""
+    ctx, page, _errors = _open_overlay(pw_browser, mock_server, quiet_state=True)
+    try:
+        failed = []
+        page.on("requestfailed", lambda r: failed.append(r.url))
+        page.wait_for_timeout(3000)
+        # EventSource retries (server hint 2 s), so at least one refusal lands.
+        assert any("/api/state-stream" in u for u in failed), failed
+    finally:
+        ctx.close()
 
 
 def test_premise_the_seed_authors_integral_kda_averages():
