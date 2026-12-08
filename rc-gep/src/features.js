@@ -4,11 +4,11 @@
 // RC-GEP asks Overwolf GEP for and the TFT game ids it will enable.
 //
 // First principle: RC-GEP is a READ-ONLY coaching feed. It NEVER requests or
-// forwards augment data (operator rule, s182). The FEATURES list below is the
-// single source of truth for setRequiredFeatures(); it deliberately EXCLUDES
-// the GEP "augments" feature. The scrub.js choke point is the second line of
-// defence that drops augment fields if Overwolf ever folds them into another
-// feature's payload.
+// forwards augment data (operator rule, s182) and never requests the opponent
+// "roster" feature (RM-2161). The FEATURES list below is the single source of
+// truth for setRequiredFeatures(); it deliberately EXCLUDES both. The scrub.js
+// choke point is the second line of defence: it drops augment fields and
+// forwards only info keys named in INFO_MAP.
 //
 // ASCII only. No em/en dashes, no smart quotes (RC CLAUDE.md hard rule).
 
@@ -25,39 +25,49 @@ export function isTftGameId(gameId) {
   return TFT_GAME_IDS.includes(n);
 }
 
-// The GEP required-features RC-GEP subscribes to. EXCLUDES "augments" on
-// purpose (see header). Each key is a GEP TFT feature name; the mapping notes
-// below document which info updates each one produces and which fields RC uses.
+// The GEP required-features RC-GEP subscribes to. EXCLUDES "augments" and
+// "roster" on purpose (see header and assertFeaturesSafe). Trimmed (RM-2161,
+// docs/AMBERSTONE_PUBLIC_APP.md 2a RULING A) to the features that feed an
+// INFO_MAP key below: nothing consumes a game event by name today, and
+// game_flow / lcu_info / summoner_info / lobby_info / game_info / match_stats
+// fed no INFO_MAP key (lobby_info names the other players; lcu_info and
+// summoner_info carry session secrets). Each key is a GEP TFT feature name; the
+// mapping notes below document which info updates each one produces.
 export const FEATURES = Object.freeze([
-  "game_flow",
-  "lcu_info",
-  "summoner_info",
-  "lobby_info",
-  "game_info",
   "me",
-  "roster",
   "store",
   "board",
   "bench",
   "carousel",
   "match_info",
-  "match_stats",
   "end_game",
 ]);
 
-// Belt and braces: assert at module load that augments never slips into the
-// list, so a careless edit fails loud in every test that imports FEATURES.
-if (FEATURES.includes("augments")) {
-  throw new Error("rc-gep: FEATURES must never include augments");
+// Features that may NEVER be subscribed. augments: operator rule (s182).
+// roster: the opponent roster is the raw feed of an opponent tracker, which the
+// TFT policy bars (2a RULING A, RM-2161).
+const FORBIDDEN_FEATURES = Object.freeze(["augments", "roster"]);
+
+// Fail loud if a features list names a forbidden feature. Runs at module load
+// below, so a careless edit fails in every test that imports FEATURES; exported
+// so a test can prove the guard throws.
+export function assertFeaturesSafe(features) {
+  for (const bad of FORBIDDEN_FEATURES) {
+    if (features.includes(bad)) {
+      throw new Error("rc-gep: FEATURES must never include " + bad);
+    }
+  }
 }
+assertFeaturesSafe(FEATURES);
 
 // ---------------------------------------------------------------------------
 // Normalised-shape mapping notes.
 //
 // This is a REFERENCE for the RC-side normaliser (built later, server-side),
 // not executable mapping. It documents, per GEP info key, the field RC cares
-// about and the normalised name RC will store it under. Keys that do not
-// appear here are forwarded (after scrub) but are not yet consumed by RC.
+// about and the normalised name RC will store it under. It is ALSO the
+// forwarding allowlist (RM-2161): scrub.js forwards an info update only when
+// its "<feature>.<key>" is a key of INFO_MAP; every other info key is dropped.
 //
 // GEP delivers info as "new-info-update" events ({ feature, key, value, ... })
 // and gameplay pulses as "new-game-event" events ({ name, data, ... }). Values
@@ -85,10 +95,6 @@ export const INFO_MAP = Object.freeze({
   // feature "store": the current shop roll.
   // store.shop_pieces is an array of offered champions (name, cost, tier).
   "store.shop_pieces": "shop_pieces",
-
-  // feature "roster": the lobby of opponents.
-  // roster.player_status carries each opponent's name / health / level / rank.
-  "roster.player_status": "player_status",
 
   // feature "match_info": round and stage context.
   //   round_type.stage  -> e.g. "2-1" stage/round label

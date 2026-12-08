@@ -8,7 +8,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { FEATURES, TFT_GAME_IDS, isTftGameId, INFO_MAP } from "../src/features.js";
+import {
+  FEATURES,
+  TFT_GAME_IDS,
+  isTftGameId,
+  INFO_MAP,
+  assertFeaturesSafe,
+} from "../src/features.js";
 
 test("FEATURES excludes augments", () => {
   assert.equal(FEATURES.includes("augments"), false);
@@ -20,17 +26,42 @@ test("FEATURES excludes augments", () => {
 
 test("FEATURES carries the expected coaching features", () => {
   for (const want of [
-    "game_flow",
     "me",
     "board",
     "bench",
     "store",
-    "roster",
+    "carousel",
     "match_info",
     "end_game",
   ]) {
     assert.equal(FEATURES.includes(want), true, "missing " + want);
   }
+});
+
+// RM-2161 / 2a RULING A: the opponent roster is never subscribed, never mapped.
+test("FEATURES drops roster; INFO_MAP holds no roster key (RM-2161)", () => {
+  assert.equal(FEATURES.includes("roster"), false);
+  for (const k of Object.keys(INFO_MAP)) {
+    assert.equal(k.startsWith("roster."), false, k);
+  }
+  assert.equal("roster.player_status" in INFO_MAP, false);
+});
+
+test("FEATURES is trimmed to features that feed an INFO_MAP key (RM-2161)", () => {
+  const fed = new Set(Object.keys(INFO_MAP).map((k) => k.split(".")[0]));
+  for (const f of FEATURES) {
+    assert.equal(fed.has(f), true, "FEATURES names an unconsumed feature: " + f);
+  }
+  // The opponent-bearing and secret-bearing features are not subscribed.
+  for (const f of ["roster", "lobby_info", "lcu_info", "summoner_info"]) {
+    assert.equal(FEATURES.includes(f), false, f);
+  }
+});
+
+test("assertFeaturesSafe throws on roster and on augments (load-time guard)", () => {
+  assert.throws(() => assertFeaturesSafe(["me", "roster"]), /roster/);
+  assert.throws(() => assertFeaturesSafe(["me", "augments"]), /augments/);
+  assert.doesNotThrow(() => assertFeaturesSafe(["me", "board"]));
 });
 
 test("TFT game-id allow-list accepts only the three TFT ids", () => {

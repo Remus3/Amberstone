@@ -1,13 +1,19 @@
 // rc-gep/src/scrub.js
 //
 // PURE module. The SINGLE choke point every GEP event passes through before it
-// leaves the companion. Two jobs, both security-critical:
+// leaves the companion. Three jobs, all security-critical:
 //
 //   (a) DROP augment data entirely. RC must never receive, store or forward
 //       augment / augment-select / picked_augment / god_* fields (operator
 //       rule, s182). Dropped means the KEY is removed, not zeroed.
 //
-//   (b) REDACT session secrets. Tokens, jwt, puuid, encryption keys and the
+//   (b) FORWARD ONLY KEYS LISTED IN INFO_MAP (RM-2161, docs/AMBERSTONE_PUBLIC_APP.md
+//       2a RULING A). An info update leaves the companion only if its
+//       "<feature>.<key>" is an INFO_MAP key; scrubInfoUpdate returns null for
+//       anything else (the opponent roster, an unknown key, a malformed shape),
+//       so an opponent field folded into another feature cannot leak.
+//
+//   (c) REDACT session secrets. Tokens, jwt, puuid, encryption keys and the
 //       LCU auth token / port values are replaced with the REDACTED sentinel
 //       so they never reach RC's loopback endpoint or the local spool.
 //
@@ -21,6 +27,8 @@
 // ASCII only. No em/en dashes, no smart quotes.
 
 "use strict";
+
+import { INFO_MAP } from "./features.js";
 
 export const REDACTED = "[REDACTED]";
 
@@ -98,6 +106,26 @@ function scrubValue(value) {
 // cannot throw.
 export function scrub(event) {
   return scrubValue(event);
+}
+
+// True only for an info update whose "<feature>.<key>" is an INFO_MAP key.
+// Own-property check: "constructor.prototype" and friends are never allowed.
+export function isForwardableInfo(event) {
+  if (event === null || typeof event !== "object" || Array.isArray(event)) return false;
+  if (typeof event.feature !== "string" || typeof event.key !== "string") return false;
+  return Object.prototype.hasOwnProperty.call(INFO_MAP, event.feature + "." + event.key);
+}
+
+// scrubInfoUpdate(event) -> the scrubbed copy, or null when the update's
+// feature.key is not an INFO_MAP key (the caller must then forward nothing).
+export function scrubInfoUpdate(event) {
+  if (!isForwardableInfo(event)) return null;
+  const out = scrubValue(event);
+  // "key" is the generic secret-name match, but here it is the GEP info key,
+  // already proven to be an INFO_MAP name: keep it so RC can read the update.
+  out.feature = event.feature;
+  out.key = event.key;
+  return out;
 }
 
 // Exposed for tests and for callers that want to check a single key.

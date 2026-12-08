@@ -47,6 +47,10 @@ plus an Overwolf Ads slot (400 x 300 placeholder) in the desktop window only.
   the `FEATURES` list omits `augments`, and `scrub()` drops any field whose key
   mentions `augment` or starts with `god_`, at any depth, even if Overwolf ever
   folds augment data into another feature's payload.
+- The opponent `roster` feature is NEVER requested (RM-2161): `features.js`
+  throws at load if `FEATURES` names it, and `scrub.js` forwards an info update
+  only when its `<feature>.<key>` is a key of `INFO_MAP`; every other info key
+  is dropped, so an opponent field folded into another feature cannot leak.
 - Session secrets are redacted before anything leaves the process: tokens, jwt,
   puuid, encryption keys, passwords, and the LCU auth token / port are replaced
   with `[REDACTED]`. The `X-RC-Token` value is never logged.
