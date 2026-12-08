@@ -8,7 +8,6 @@ the tracked comp selector file. The engine modules (tft.engine.compbook, tft_set
 belong to other slices, so the unit tests inject fakes; ONE integration test uses the real modules
 and runs once they exist (it skips before the S1 + S2 merge).
 """
-# ruff: noqa: F811  (the `env` fixture is imported from test_routes_tft and used as a parameter)
 from __future__ import annotations
 
 import builtins

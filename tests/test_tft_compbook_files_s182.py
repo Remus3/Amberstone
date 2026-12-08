@@ -8,6 +8,7 @@ selector file is never touched. All I/O is fail-soft (never raises).
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -180,15 +181,16 @@ def test_selection_can_be_cleared(tmp_path):
 def test_save_selected_is_atomic_tmp_then_replace(tmp_path, monkeypatch):
     cf.save_selected(19, "op-old", tmp_path)
     seen = {}
-    real = Path.replace
+    real = os.replace
 
-    def spy(self, target):
-        seen["tmp_existed"] = Path(self).exists()
-        seen["tmp_name"] = Path(self).name
+    def spy(src, target):
+        seen["tmp_existed"] = Path(src).exists()
+        seen["tmp_name"] = Path(src).name
         seen["target"] = Path(target)
-        return real(self, target)
+        return real(src, target)
 
-    monkeypatch.setattr(Path, "replace", spy)
+    # the writer is core.polled_json.atomic_write_json, which calls os.replace
+    monkeypatch.setattr(os, "replace", spy)
     assert cf.save_selected(19, "op-new", tmp_path) is True
     assert seen["tmp_existed"] is True and seen["tmp_name"] != "compbook_selected.json"
     assert seen["target"] == cf.selected_path(tmp_path)
@@ -198,10 +200,10 @@ def test_save_selected_is_atomic_tmp_then_replace(tmp_path, monkeypatch):
 def test_a_failed_replace_leaves_the_old_selection_and_never_raises(tmp_path, monkeypatch):
     cf.save_selected(19, "op-old", tmp_path)
 
-    def boom(self, target):
+    def boom(src, target):
         raise OSError("disk says no")
 
-    monkeypatch.setattr(Path, "replace", boom)
+    monkeypatch.setattr(os, "replace", boom)
     assert cf.save_selected(19, "op-new", tmp_path) is False
     assert cf.load_selected(19, tmp_path) == "op-old"
     assert [p.name for p in cf.selected_path(tmp_path).parent.iterdir()] == ["compbook_selected.json"]
