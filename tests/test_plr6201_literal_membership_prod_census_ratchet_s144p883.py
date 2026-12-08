@@ -315,8 +315,8 @@ _CENSUS = {
 }
 
 _OPERATORS = {"In": 376, "NotIn": 140}
-_TUPLE_SIZES = {2: 376, 3: 79, 4: 41, 5: 16, 6: 2, 7: 1, 22: 1}
-_MULTILINE_SITES = 14
+_TUPLE_SIZES = {2: 376, 3: 79, 4: 41, 5: 15, 6: 3, 7: 1, 22: 1}
+_MULTILINE_SITES = 15
 
 # The reserved (frozen or packaged-app) rows, pinned by name so a frozen file gaining a tuple test is visible.
 _RESERVED_ROWS = {

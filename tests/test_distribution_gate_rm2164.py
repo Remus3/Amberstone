@@ -6,7 +6,7 @@ deleted and the power-spike surfaces are gated out of a distributed build.
   condition: a producer at HEAD re-opens the ruling).
 * The three named surfaces (right_now.js powerspike_status, spike_markers via
   active_match.js, the level-pill spike highlight in main.js) consult
-  lib/distribution.js, and the DOM rows stay (no reflow).
+  web/js/lib/distribution.js, and the DOM rows stay (no reflow).
 * The server stamps `data-distribution="1"` on <body> for a distribution build only.
 """
 from __future__ import annotations
@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from dashboard import _static, routes_static
+from tests._repo_walk import repo_files
 
 REPO = Path(__file__).resolve().parent.parent
 WEB = REPO / "web"
@@ -53,15 +54,19 @@ def test_no_web_source_names_the_own_ult_pill(token):
 
 
 def test_nothing_produces_the_own_ult_keys():
-    """Ruling E's reversal condition: a producer of either key at HEAD re-opens it."""
+    """Ruling E's reversal condition: a producer of either key at HEAD re-opens it.
+
+    Tracked files only (tests/_repo_walk): a gitignored build output or a runtime
+    export is not a producer at HEAD.
+    """
     rx = re.compile(r"\br_cooldown_s\b|\br_ready\b")
-    skip = ("tests/", "docs/", ".claude/", "node_modules/", "dist/", "ops/loop/control/")
+    skip = ("tests/", "docs/", ".claude/", "ops/loop/control/")
+    files = repo_files(REPO, patterns=("*.py", "*.js", "*.mjs", "*.json", "*.html", "*.css"))
+    assert len(files) > 1000, "the tracked-file walk is empty or truncated"
     hits = []
-    for p in REPO.rglob("*"):
-        if not p.is_file() or p.suffix not in {".py", ".js", ".mjs", ".json", ".html", ".css"}:
-            continue
+    for p in files:
         rel = p.relative_to(REPO).as_posix()
-        if rel.startswith(skip) or "/node_modules/" in rel or rel.startswith(".git/"):
+        if rel.startswith(skip) or "/node_modules/" in rel:
             continue
         if rx.search(p.read_text(encoding="utf-8", errors="replace")):
             hits.append(rel)
@@ -156,7 +161,7 @@ def test_index_is_marked_in_a_distribution_build(monkeypatch):
 def test_distribution_node_suite_passes():
     assert NODE, "node is required: a gate that skips without its runner proves nothing"
     proc = subprocess.run([NODE, "--test", "web/js/lib/distribution.test.mjs"], cwd=str(REPO),
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0, proc.stdout[-1500:] + proc.stderr[-500:]
     m = re.search(r"pass (\d+)", proc.stdout)
     assert m and int(m.group(1)) >= 4, proc.stdout[-800:]

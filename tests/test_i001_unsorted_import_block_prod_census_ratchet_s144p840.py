@@ -246,7 +246,7 @@ _FROZEN_ROWS = {
 
 # Class of every top-level statement inside a finding's span.
 _STATEMENTS = {"ImportFrom": 949, "Import": 452, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2535
+_SPAN_ROWS = 2534
 _MODULE_LEVEL = 178
 _NESTED = 101
 

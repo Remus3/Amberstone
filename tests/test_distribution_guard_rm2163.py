@@ -77,7 +77,7 @@ FAKE = {
 }
 
 
-@pytest.fixture()
+@pytest.fixture
 def fake_repo(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
@@ -138,7 +138,7 @@ def test_route_scan_ignores_prose_and_log_labels(tmp_path):
     assert bp.gated_route_hits(tmp_path, ["dashboard/x.py"]) == []
 
 
-@pytest.mark.parametrize("src,hit", [
+@pytest.mark.parametrize(("src", "hit"), [
     ("from tft import tft_scouting\n", True),
     ("import tft.tft_scouting\n", True),
     ("from tft.tft_scouting import start\n", True),
@@ -297,7 +297,7 @@ print(json.dumps(out))
 
 def test_dispatcher_registers_neither_route_when_the_modules_are_absent():
     proc = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(REPO)!r})\n"
-                           + _PROBE], cwd=str(REPO), capture_output=True, text=True, timeout=120)
+                           + _PROBE], cwd=str(REPO), capture_output=True, text=True, timeout=120, check=False)
     assert proc.returncode == 0, proc.stderr[-2000:]
     got = json.loads(proc.stdout.strip().splitlines()[-1])
     assert got == {"get_scouting": False, "post_scouting": False, "get_live": True,

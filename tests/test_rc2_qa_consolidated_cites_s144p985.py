@@ -88,7 +88,7 @@ def test_positive_control_fires_on_the_old_drifted_cites():
              ("overlay_priority.js", 113, "shouldPulse")]
     for path, line, sym in stale:
         assert not _symbol_on_line(_resolve(path), line, sym), (path, line)
-    assert _symbol_on_line("web/js/main.js", 6947, "_syncAutoAcceptUI")
+    assert _symbol_on_line("web/js/main.js", 6931, "_syncAutoAcceptUI")
     assert not _symbol_on_line("web/js/main.js", 5344, "_syncAutoAccept")
     old = "| 18 | x | GATED | SHIPPED | E9 lcu_ranked.py + main.js:2963 |"
     assert re.search(r"(?<![/\w])main\.js:\d+", old)

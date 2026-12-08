@@ -50,6 +50,8 @@ _POLY = "LITERAL: the repo's own core/polled_json.py, located from __file__, bou
 _SITES = {
     ("dashboard/routes_tft.py", "import_module", "_mod"):
         "LITERAL: the Comp Book's engine modules load lazily; _mod(name) imports a caller-named in-repo module at call time",
+    ("dashboard/_dispatch.py", "import_module", "_gather_post"):
+        "LITERAL: RM-2163 optional import of dashboard.routes_scouting (absent from a distribution bundle), a string literal",
     ("tft/setdata_cache.py", "spec_from_file_location", "_fetcher_module"):
         "LITERAL: loads scripts/fetch_cdragon_tft.py by path (scripts/ is not a package)",
     ("tft/setdata_infer.py", "import_module", "pull"):

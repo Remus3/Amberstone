@@ -305,6 +305,7 @@ _CENSUS = {
     'core/defensive_picks.py': 11,
     'core/det_coach_shadow.py': 3,
     'core/disk_guard.py': 8,
+    'core/distribution.py': 2,
     'core/district_fusion.py': 12,
     'core/draft_elo.py': 10,
     'core/draft_elo_db.py': 8,
@@ -505,7 +506,7 @@ _CENSUS = {
     'dashboard/_party_mains.py': 10,
     'dashboard/_screen_read.py': 6,
     'dashboard/_state_builder.py': 18,
-    'dashboard/_static.py': 4,
+    'dashboard/_static.py': 5,
     'dashboard/_vision_watchdog.py': 8,
     'dashboard/_wave_timing.py': 4,
     'dashboard/_writers.py': 5,
@@ -588,6 +589,7 @@ _CENSUS = {
     'dashboard/routes_summspell_wpa.py': 6,
     'dashboard/routes_team_context.py': 21,
     'dashboard/routes_tft.py': 22,
+    'dashboard/routes_tft_scouting.py': 1,
     'dashboard/routes_vision_calibrator.py': 19,
     'dashboard/routes_ward_heat.py': 3,
     'dashboard/server.py': 17,
@@ -813,7 +815,7 @@ _CENSUS = {
     'tools/build_cohort_baseline.py': 1,
     'tools/build_installer.py': 2,
     'tools/build_order_coverage.py': 5,
-    'tools/build_portable.py': 12,
+    'tools/build_portable.py': 18,
     'tools/build_python_embed.py': 3,
     'tools/build_rank_baselines.py': 3,
     'tools/build_third_party_notices.py': 2,
@@ -1073,9 +1075,9 @@ _CENSUS = {
 _FROZEN_ROWS = {
     "app/__init__.py": 1, "app/_game_lifecycle.py": 5, "app/_loop.py": 2, "core/game_snapshot.py": 1, "core/log_setup.py": 2, "lcu/lcu_client.py": 3, "ops/rc_dev_runtime.py": 2, "ops/rc_supervisor.py": 7,
 }
-_OWNERS = {'Module': 916, 'FunctionDef': 6082, 'ClassDef': 332, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7272, 'r"""': 81}
-_COLUMNS = {0: 916, 4: 6005, 8: 432}
+_OWNERS = {'Module': 918, 'FunctionDef': 6090, 'ClassDef': 332, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7282, 'r"""': 81}
+_COLUMNS = {0: 918, 4: 6013, 8: 432}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1146,15 +1148,15 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 7353
-    assert len(_CENSUS) == 1017
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 142
+    assert sum(_CENSUS.values()) == 7363
+    assert len(_CENSUS) == 1019
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 143
     assert max(_CENSUS.values()) == 275
     assert _CENSUS["tools/stop_claim_gate.py"] == 275
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 262
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1760
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 252
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2094
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1766
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 253
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2096
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
 
@@ -1210,7 +1212,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7353
+    assert total == 7363
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

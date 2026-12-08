@@ -148,7 +148,7 @@ def _ruff(*files):
         [sys.executable, "-m", "ruff", "check", _NO_CONFIG, "--no-cache",
          "--output-format", "json", *map(str, files)],
         capture_output=True, text=True, encoding="utf-8", timeout=120, cwd=str(ROOT),
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
     assert out.returncode in (0, 1), out.stderr[-400:]
     return json.loads(out.stdout or "[]")
 
