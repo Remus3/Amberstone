@@ -22,7 +22,7 @@
 
 "use strict";
 
-import { scrub } from "./scrub.js";
+import { scrub, scrubInfoUpdate } from "./scrub.js";
 import { Forwarder, loadToken, defaultSpoolPath } from "./forward.js";
 import { FEATURES, isTftGameId } from "./features.js";
 import { createDesktopWindow } from "./window.js";
@@ -61,6 +61,8 @@ export async function setRequiredFeaturesWithRetry(setFn, gameId, features, opts
 
 // Build the JSON envelope RC receives. The scrubbed event is nested so the
 // RC-side normaliser can branch on `type` and read `event` (the GEP payload).
+// An info update whose feature.key is not an INFO_MAP key (RM-2161: the roster,
+// anything unknown) yields NULL: the caller forwards nothing.
 export function toForwardEnvelope(type, rawEvent) {
   const gameId =
     rawEvent && (rawEvent.gameId != null
@@ -68,11 +70,13 @@ export function toForwardEnvelope(type, rawEvent) {
       : rawEvent.gameInfo && rawEvent.gameInfo.id != null
         ? rawEvent.gameInfo.id
         : null);
+  const event = type === "new-info-update" ? scrubInfoUpdate(rawEvent) : scrub(rawEvent);
+  if (event === null && type === "new-info-update") return null;
   return {
     type,
     gameId: gameId == null ? null : Number(gameId),
     ts: Date.now(),
-    event: scrub(rawEvent),
+    event,
   };
 }
 
@@ -120,7 +124,9 @@ export function wireGep(deps) {
   };
 
   const onInfoUpdate = (e) => {
-    Promise.resolve(forwarder.send(toForwardEnvelope("new-info-update", e))).catch((err) =>
+    const envelope = toForwardEnvelope("new-info-update", e);
+    if (envelope === null) return; // not an INFO_MAP key: forward nothing.
+    Promise.resolve(forwarder.send(envelope)).catch((err) =>
       logger.error("forward new-info-update failed: " + (err && err.message))
     );
   };

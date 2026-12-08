@@ -26,18 +26,18 @@ export const NAV = Object.freeze([
   { page: "about", label: "About and legal" },
 ]);
 
+// RM-2162 B1 (docs/AMBERSTONE_PUBLIC_APP.md 2a RULING B): the first public
+// submission has no "lobby" comp source; the shaper drops those rows too.
 export const SOURCE_FILTERS = Object.freeze([
   { id: "all", label: "All" },
   { id: "operator", label: "Pinned" },
   { id: "own", label: "Your games" },
-  { id: "lobby", label: "Your lobbies" },
   { id: "solver", label: "Untested" },
 ]);
 
 const SOURCE_LABELS = {
   operator: "Pinned",
   own: "Your games",
-  lobby: "Your lobbies",
   solver: "Untested",
 };
 
@@ -103,7 +103,7 @@ export function filterComps(comps, filters = {}) {
 }
 
 export function countBySource(comps) {
-  const out = { all: 0, operator: 0, own: 0, lobby: 0, solver: 0 };
+  const out = { all: 0, operator: 0, own: 0, solver: 0 };
   for (const c of comps || []) {
     out.all += 1;
     if (c.origin in out) out[c.origin] += 1;

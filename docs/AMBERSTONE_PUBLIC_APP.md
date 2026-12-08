@@ -58,6 +58,10 @@ MUST-NOT:
 - No live-board advice during a TFT game (per B4 / RM-892): the in-game surface
   is a static, pre-picked Comp Book, never real-time "do this now" coaching off
   the live board.
+- No live in-game League coaching of any kind (2a RULING C, RM-2160). The
+  public app's League half is pre-game static data plus the user's own
+  post-game review; RC's directive League coach (SR / ARAM / Arena / Brawl)
+  is the personal tool and is NOT part of the public app.
 - No third-party monetization layered on top of Overwolf Ads.
 - No self-authored injector or custom DLL into any Riot game process (ADR-020).
 - No power-spike alerts and no notification that dictates action from game
@@ -87,19 +91,24 @@ public spec, RM-2161 rc-gep roster, RM-2162 "Your lobbies" lines, RM-2163 /
 RM-2164 RC dashboard if distributed, RM-2165 disclaimer outside the public app;
 the packaging and game-id gaps ride RM-2159 and RM-2166.
 
-- GAP spec vs policy: section 3 below keeps vision for "League Summoner's Rift /
-  ARAM / Arena live coaching" in the public end state. Live coaching that tells
+- GAP (CLOSED by RM-2160, s184 C10: sections 2 and 3 and the RM-2152 row now
+  say no live League coaching) spec vs policy: section 3 had kept vision for
+  "League Summoner's Rift / ARAM / Arena live coaching" in the public end
+  state. Live coaching that tells
   the player what to do conflicts with the LoL "Apps that dictate player
   decisions" line and the Overwolf "notifications that dictate action" line.
   The public app's League surface must be pre-game / post-game only, or
   descriptive and non-directive, before any LoL submission.
-- GAP rc-gep roster: `rc-gep/src/features.js:38` subscribes the GEP "roster"
+- GAP (CLOSED by RM-2161, commit 5a576e7a8a: roster dropped, scrub is an
+  INFO_MAP allowlist) rc-gep roster: `rc-gep/src/features.js:38` subscribed the GEP "roster"
   feature and `:89-91` maps `roster.player_status` (each opponent's name,
   health, level, rank). Forwarding opponent rank during a game conflicts with
   the TFT "may not track your opponent's champions/plays" line and the LoL
   "not present in the game client" line. Drop the feature or scrub it to the
   fields the client itself shows (scrub choke point `rc-gep/src/scrub.js`).
-- GAP rc-gep "Your lobbies" Comp Book lines: `rc-gep/renderer/model.js:33`
+- GAP (B1 CLOSED by RM-2162, commit 35cb592c23: the public build drops the
+  lobby origin; B2 restore stays operator-gated Q3) rc-gep "Your lobbies" Comp
+  Book lines: `rc-gep/renderer/model.js:33`
   and `tft/engine/compbook.py:62` (origin "lobby", label CLUSTER) build
   Comp Book lines from lobby opponents' boards. That sits against the own-data
   MUST above and the site claim `site/faq.html:73` ("never looks up other
@@ -337,13 +346,18 @@ permitted (ADR-020). A self-authored injector is forbidden.
 - GEP in-process events supply TFT traits on the UE5 standalone TFT client.
 - Augments are deliberately NOT consumed or shown (compliance, section 2).
 - GEP CUTOVER PLAN: replace vision with GEP wherever GEP can supply the data
-  (TFT traits today). Vision is KEPT for what GEP cannot cover: post-game review
-  (PGR) and League Summoner's Rift / ARAM / Arena live coaching.
+  (TFT traits today). Vision is KEPT only for post-game review (PGR), which
+  GEP cannot cover. It is NOT used for any live League surface.
 
-So the end state is: GEP for live TFT, vision for PGR and the League modes.
-Compliance caveat (s184, section 2a, RM-2160): League LIVE coaching that
-dictates action is not a Riot-approvable public-app feature; the League half
-of the public app stays pre-game / post-game or non-directive.
+So the end state is: GEP for live TFT data (feeding the static Comp Book
+panel only, never live advice), vision for PGR only. The public League half is
+pre-game static data plus the user's own post-game review. There is NO live
+in-game League coaching in the public app (s184, section 2a RULING C, RM-2160):
+live coaching that dictates action is the enumerated unapproved use "Apps that
+dictate player decisions", and Overwolf bars notifications that dictate action
+from game state. A non-directive rewrite is not part of the first submission;
+it may be filed as a post-approval portal change. Hand-off Q8 ("advertise League
+live coaching?") is recorded as ANSWERED NO (compliance, not taste).
 
 ## 4. External state as of 2026-12-06 (updated 2026-12-08)
 
@@ -503,7 +517,7 @@ External / program steps:
 - [ ] Reframe rc-gep from a bridge into a full desktop-window ow-electron app
       (full window + Overwolf Ads in-window + IAB CMP) per section 2.
 - [ ] Wire the GEP->vision cutover: GEP for live TFT traits, vision retained for
-      PGR and League SR/ARAM/Arena.
+      post-game review only (no live League surface; RULING C, RM-2160).
 - [ ] Close the Set 19 trait gap (RM-2144..RM-2147): pull the 20 class traits
       from CommunityDragon Set 19 or a working TFT key once available.
 - [ ] Site polish: confirm the 404 page deploys, keep README.md and wrangler.toml

@@ -76,7 +76,8 @@ test("new-info-update and new-game-event are forwarded SCRUBBED", async () => {
   gep.emit("new-info-update", {
     gameId: 21570,
     feature: "me",
-    gold: 30,
+    key: "gold",
+    value: 30,
     augments: ["should-be-dropped"],
     token: "secret",
   });
@@ -89,7 +90,7 @@ test("new-info-update and new-game-event are forwarded SCRUBBED", async () => {
   const info = forwarder.sent[0];
   assert.equal(info.type, "new-info-update");
   assert.equal(info.gameId, 21570);
-  assert.equal(info.event.gold, 30);
+  assert.equal(info.event.value, 30);
   assert.equal("augments" in info.event, false, "augments must be scrubbed before forward");
   assert.equal(info.event.token, REDACTED);
 
@@ -99,10 +100,35 @@ test("new-info-update and new-game-event are forwarded SCRUBBED", async () => {
   assert.equal(gameEv.event.puuid, REDACTED);
 });
 
+test("roster and unknown info updates are NOT forwarded (RM-2161)", async () => {
+  const gep = new EventEmitter();
+  const forwarder = fakeForwarder();
+  wireGep({ gep, forwarder, logger: silentLogger, setFeatures: () => Promise.resolve() });
+
+  gep.emit("new-info-update", {
+    gameId: 21570,
+    feature: "roster",
+    key: "player_status",
+    value: { name: "Opp", health: 40, level: 5, rank: "PLAT" },
+  });
+  gep.emit("new-info-update", { gameId: 21570, feature: "me", key: "not_a_mapped_key", value: 1 });
+  gep.emit("new-info-update", { gameId: 21570, feature: "me", key: "gold", value: 7 });
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(forwarder.sent.length, 1, "only the INFO_MAP key forwards");
+  assert.equal(forwarder.sent[0].event.key, "gold");
+  assert.equal(toForwardEnvelope("new-info-update", { feature: "roster", key: "player_status" }), null);
+});
+
 test("toForwardEnvelope reads gameId from gameInfo.id fallback", () => {
-  const env = toForwardEnvelope("new-info-update", { gameInfo: { id: 28164 }, me: { gold: 1 } });
+  const env = toForwardEnvelope("new-info-update", {
+    gameInfo: { id: 28164 },
+    feature: "me",
+    key: "gold",
+    value: 1,
+  });
   assert.equal(env.gameId, 28164);
-  assert.equal(env.event.me.gold, 1);
+  assert.equal(env.event.value, 1);
   assert.equal(typeof env.ts, "number");
 });
 
