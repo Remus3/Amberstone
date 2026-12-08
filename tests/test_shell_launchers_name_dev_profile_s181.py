@@ -25,6 +25,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,13 @@ LAUNCH_BAT = REPO / "rc-shell" / "launch_overlay.bat"
 LAUNCHER_JS = REPO / "rc-shell" / "src" / "launcher.js"
 
 _NODE = shutil.which("node")
+
+# The canonical dev interpreter is resolved under env.LOCALAPPDATA, which launcher.js
+# accepts only when it is an absolute path ON THE HOST OS. A Windows
+# drive-letter literal is relative to node on a Linux runner, so CI read
+# "no-interpreter" instead of the plan under test. The path is computed per host
+# and the probe fakes the filesystem, so nothing under it needs to exist.
+_LOCALAPPDATA = str(Path(tempfile.gettempdir()) / "rc-s181-localappdata")
 
 _PLAN_JS = r"""
 const lch = require(process.argv[1]);
@@ -53,7 +61,8 @@ process.stdout.write(JSON.stringify({ enabled: plan.enabled, reason: plan.reason
 
 def _plan(shell_args: list[str]) -> dict:
     out = subprocess.run(
-        [_NODE, "-e", _PLAN_JS, str(LAUNCHER_JS), json.dumps(shell_args), str(REPO)],
+        [_NODE, "-e", _PLAN_JS, str(LAUNCHER_JS), json.dumps(shell_args), str(REPO),
+         _LOCALAPPDATA],
         capture_output=True, text=True, timeout=60, check=True,
     )
     return json.loads(out.stdout)
