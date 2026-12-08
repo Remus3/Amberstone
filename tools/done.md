@@ -362,6 +362,7 @@ Every /done hands the next session a running start - in the FILE, never in chat 
 1. READ the current `RC-NEXT-SESSION.txt` in the repo root (it is the previous hand-off).
 2. For EVERY item in it, decide: acted on this session (done, or superseded with a named reason) or NOT acted on.
 3. Every item NOT acted on is copied into the new file, verbatim or tighter. Never drop an item because this session worked on something else. Only an item that was done, or explicitly retracted with its reason, may leave the file.
+4. Carry the `Mode:` line forward unchanged (under the `SESSION:` line): it names `docs/rulings/2026-12-05-operator-autonomy-grant.md`, the `ops/loop/control/backlog.md` queue and the operator's verbatim continue order. Refresh the queue file from this session's open items; drop the line only if the operator halts or narrows the grant in chat.
 
 Then add this session's own items, sourced from ground truth this turn, not memory:
 

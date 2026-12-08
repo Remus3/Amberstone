@@ -371,6 +371,7 @@ Before lifting ANYTHING external, check the license and say what it is.
 - **Start:** READ `RC-NEXT-SESSION.txt` first (on "continue" or any other ask), then bootstrap from CLAUDE.md + MEMORY.md + git log + WAKEUP_NOTES + `docs/ARCHITECTURE.md` + `ROADMAP.md`.
 - **Session-End Ritual** (`wrap` / `/done` / `end session`): procedure in `tools/done.md` (LEDGER entry in `docs/LEDGER.md`, never CLAUDE.md); independent steps in parallel. No banner, no review: the ONLY chat output is `Done ritual complete, safe to clear` (or `/done stopped: <reason>`).
 - **The hand-off (FLEET-COMMON item 5) is `RC-NEXT-SESSION.txt` in the REPO ROOT, TRACKED; the write is UNCONDITIONAL**, overwritten whole each /done (never appended, dated or duplicated). `Desktop\RC-NEXT-SESSION.lnk` is only a shortcut - do NOT write to the Desktop. `NEXT_SESSION_PROMPT.md` is RETIRED - do not recreate it or file its absence.
+- **Standing autonomy (operator 2026-12-05):** record `docs/rulings/2026-12-05-operator-autonomy-grant.md`, queue `ops/loop/control/backlog.md` (local, gitignored); the hand-off `Mode:` line carries both, work the queue until the operator halts; the halt boundary and frozen files still bind.
 - Do NOT probe the retired Peer bridge at wrap.
 - Keep individual chat responses under 500 output tokens.
 
