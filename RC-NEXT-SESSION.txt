@@ -1,12 +1,12 @@
 NEXT SESSION
 ------------
-SESSION: 184
+SESSION: 185
 Mode: carried unchanged - docs/rulings/2026-12-05-operator-autonomy-grant.md, the ops/loop/control/backlog.md queue and the operator's verbatim continue
    order (act, do not ask; operator-gated items below wait for chat).
-NEXT ACTION (1): read the b71d710871 push CI: ci 47993852901, docs-guards 47993852808, fleet-identity-guard 47993853003 (green at /done), codeql
-   47993852895, PLUS the ONE section-2c full ci dispatch run 47994072447 (headSha b71d710871; the s183 graded gated run covered df64b4faa4, which differs
-   only in rc-gep/test/window.test.mjs). `gh run view <id>`. A red in a file s183 touched (rc-gep/test/window.test.mjs, the RM-2154 builder, site/, the
-   census / ratchet files) -> fix forward FIRST. Then `python tools/bot_merge_check.py` (clean at /done).
+NEXT ACTION (1): read the FIRST push CI run for the s184 /done push (`gh run list --branch main --limit 6`; the push escalates to the full dual
+   suite, no 2c dispatch). It is the first Linux proof of f57920af36 (the REAL s181 launcher-test fix: _PLAN_JS reads
+   LOCALAPPDATA from argv[4]; bae41f2e56 was INERT) and of the whole s184 landing. Fix forward any red, FIRST in a file s184 touched. `python
+   tools/bot_merge_check.py` (clean at /done). Then the autonomous rows: RM-2166 first, then RM-2168 / RM-2169 / RM-2165 (S184 FACTS below).
 NEXT ACTION (2): operator Q/A on RM-2154 (app look) and RM-2155 (site). Built and pushed, each after a verifier PASS: RM-2154 01bad06445, RM-2155
    5060237dab; screenshots in <sidecar>\RC\Walk\s183-rm2154\ and s183-rm2155\. ROADMAP rows say BUILT, awaiting Q/A (not closed). Questions:
    RM-2154 app: 1 ad size (Overwolf ow-electron allows 400x300, 400x600, 300x250, 160x600, 728x90, 970x90, 400x60 and dual layouts like 400x600 + 300x250
@@ -14,7 +14,7 @@ NEXT ACTION (2): operator Q/A on RM-2154 (app look) and RM-2155 (site). Built an
    lobby opponents' boards, given own-data-only?; 4 add a closest-Comp-Book-line feature to the post-game review?; 5 fill the rail gap (see 1); 6
    rc-gep/README.md says never packaged or distributed, contradicting the public-app spec: needs a ruling; 7 npm install of ow-electron in rc-gep for a
    real window needs the operator's OK and an install location.
-   RM-2155 site: 8 advertise League live coaching (site shows only a pre-game plan)?; 9 which entity the footer copyright names; 10 is "Windows only, no
+   RM-2155 site: 8 advertise League live coaching? ANSWERED NO by s184 Ruling C (no live League coaching in the public app); 9 which entity the footer copyright names; 10 is "Windows only, no
    macOS at launch" correct?; 11 say the app is open source (Apache-2.0)?; 12 show the in-game plan panel to Riot reviewers now or after approval? The site
    deploy is manual (`wrangler pages deploy site` with the operator's token, stored outside the repo) and has NOT been done.
 PARKED EXTERNAL GATE (s182): await the Riot approval emails (~3 weeks) for production apps 918925 (LoL) and 918930 (TFT), both domain-verified and
@@ -44,8 +44,25 @@ C11 KIT DEFECT (s183): check-then-commit race in fleet_gitlock (fleet_gitlock.py
    type the literal --owner id (a shell variable is denied); ONE committing agent per checkout at a time.
 C10: f24df0f25e re-applied playwright 1.65.3 from Dependabot #37 (pin + hashes only); PR closed. C6: gitignored .claude/commands/done.md was re-synced
    from tools/done.md (drift there reds test_fleet_kit_v23).
+S184 FACTS (LEDGER 2128): the operator pasted the Overwolf Developer Relations email 2026-12-08: the ow-electron app idea is APPROVED. Research with
+   URLs: docs/AMBERSTONE_PUBLIC_APP.md section 4a; gap audit + rows RM-2159..RM-2169: ROADMAP + section 2a / 2b. Adjudicated rulings A-E (cbbe5c5a44):
+   the public app ships NO live League coaching (League = pre-game static data + the user's own post-game review); the rc-gep roster feature is dropped;
+   "Your lobbies" is OUT of the first submission (B1, 35cb592c23). Built and merged: RM-2161 5a576e7a8a, RM-2162 B1, RM-2160 bf902310b2 (merge
+   3982d48ff5); RM-2163 b935f84b0f (build_portable --distribution gate), RM-2164 c5dc869fe6 (merge 47730effbc). Kit v37 adopted 85386c2864 (26/26 hash
+   match, tests/test_fleet_kit_v37.py 18 tests); defect to MAIN: fleet_headless.py:3129 trips RUF021, so the precedence ratchet keeps its kit scope-out.
+   C12 edited tests with python/sed (R1 departure): back with `git show f73ca19b09`. Verifier: RM-2160 + RM-2164 PLAUSIBLE only (RM-2169 / RM-2168).
+   AUTONOMOUS ROWS (queue ops/loop/control/backlog.md): RM-2166 verify the TFT GEP game id + Electron GEP support for LoL / TFT (rc-gep/src/features.js:20
+   uses UNCONFIRMED ids 21570, 28164, 28162); RM-2168 server-side blanking of the spike keys in distribution builds (the RM-2164 gate is client-only);
+   RM-2169 paraphrase-robust RM-2160 guard; RM-2165 Riot disclaimer in the RC dashboard + rc-shell (UI ritual); small fix: a pre-existing non-ASCII
+   middle dot in web/js/panels/right_now.js; the RM-2164 UI-audit verdicts are not separately evidenced (AMBERSTONE_PUBLIC_APP.md 2a).
+   OPERATOR ASKS (s184, batched): (a) generate the Overwolf CLI API key (Developer Console, Profile > API Keys); OW_CLI_EMAIL / OW_CLI_API_KEY go in a
+   gitignored per-host file or the user env, never tracked; gates RM-2159 dev mode; (b) send the Riot approval screenshot to Overwolf once Riot approves;
+   (c) Q7: where to npm-install ow-electron (rc-gep/package.json pins ^44.11.3 but the dev-mode guide names 39.8.10); (d) Q6: may rc-gep be packaged
+   (its README says never packaged); (e) Q3 / RM-2162 B2: restore "Your lobbies" after Riot approval (adjudicator recommends yes, with the own-data
+   rule and site/faq.html:73 reworded); (f) buy a code-signing certificate (RM-2167).
+   s184 reap: the two merged worktrees (agent-a09bbeea6e27852d4, agent-a4de51eb2e22bd41e) were removed; listed leftover agent-a9c5f5e90007897b9 (O3d KEEP).
 The SESSION 182 hand-off is VERBATIM at `git show 406612e831:RC-NEXT-SESSION.txt`; s181 = `git show e9f1c8cacf:RC-NEXT-SESSION.txt`; s180 = `git show 4f6101565c:RC-NEXT-SESSION.txt`; older: ARCHIVES below.
-SESSION NUMBER: s183 = LEDGER 2127; s182 = LEDGER 2126; s181 = 2125; s180 = 2124; older = LEDGER 2112-2123.
+SESSION NUMBER: s184 = LEDGER 2128; s183 = LEDGER 2127; s182 = LEDGER 2126; s181 = 2125; s180 = 2124; older = LEDGER 2112-2123.
 OPERATOR SCOPE (chat s150, VERBATIM; stands until the operator changes it): "continue headlessly - all driver lanes -
 operator away ; full access approved".
 OPERATOR WORDS: s159 "-n 4 standing" (over MAIN 2045's -n 8); s161 "self-adjudicate"; s169: status board only when asked (SKIP the render); s174
@@ -92,7 +109,7 @@ P3. LEAK: an unidentified test leaks an HTTPError 404 ResourceWarning into a sha
    422197b748; the leaker is unknown).
 P4. q271: tests/test_stop_claim_gate_flag_only_in_body_s144q271.py skips silently when only the WSL bash launcher is on PATH (q279 fixed e398de3751).
 P5. SUITE GATE / CLAIMS: check whether a loop of single-file pytest calls is misread as a whole suite (kit defect -> MAIN note, never a local kit edit).
-P6. DRIFT GUARD (s183 /done: 2 warn breaches): CLAUDE.md 92 percent of its 61440 B budget and ROADMAP.md 95 percent of its 81920 B budget. Relocate rule
+P6. DRIFT GUARD (s184 /done: 2 warn breaches): CLAUDE.md 93 percent of its 61440 B budget and ROADMAP.md 98 percent of its 81920 B budget. Relocate rule
    long forms to docs/FLEET_KIT_ADOPTION.md / docs/claude-md-history.md and ROADMAP closed rows to its history, then run every test that reads CLAUDE.md
    (263 files) / ROADMAP.md. A CI budget breach -> trim at once.
 P7. DONE s183 (e932d3da9a: the "8230 Phase Rush" comment now "Stormraider's Surge"). RM-2131 ds reland (6c986c57d4): DS :8860 live verify DEFERRED.
@@ -137,9 +154,8 @@ ITEMS 1-14 (the s166 list) + SESSION 144 ITEMS + s133-s143 CARRIED ITEMS + the s
 FIRST (each session): CPU / FREE RAM glance; `python ops/loop/inbox_tick.py --pending`; `gh pr list`; `gh run list --branch main --limit 6`; git fetch
    + origin/main still an ancestor of main; lane progress files; vgtray.exe / Riot Client absent.
 
-IN-FLIGHT (s183 /done): no agents or commands running; no monitor armed. The only in-flight items are the push CI runs on b71d710871 (ci 47993852901,
-   docs-guards 47993852808, codeql 47993852895 pending at /done; fleet-identity-guard 47993853003 green) and the 2c dispatch ci 47994072447 (queued).
-   Lanes STOPPED. RC app + dashboard :8888 + vision :8889 DOWN (expected: no autostart since the 2026-10-31 launcher cutover).
+IN-FLIGHT (s184 /done): no agents or commands running; no monitor armed. Lanes STOPPED. RC app + dashboard :8888 + vision :8889 DOWN (expected: no
+   autostart since the 2026-10-31 launcher cutover).
 
 ====================
 OPEN - WORK ITEMS / OPERATOR ASKS / WATCH (bodies in BACKLOG; VERBATIM in the s181 hand-off `git show e9f1c8cacf:RC-NEXT-SESSION.txt`, A31 blocks 2 / 4, A27)
@@ -150,7 +166,7 @@ OPEN - WORK ITEMS / OPERATOR ASKS / WATCH (bodies in BACKLOG; VERBATIM in the s1
 - Suites and box: RM-737 + RM-755 memory headroom (WinError 1455 / MemoryError = VOID, re-run once); RM-2132 residual (P2).
 - Lanes and loop: global ops/loop/control/STOP (2026-09-11) untouched; RC-CIWatchdog / RC-WeeklyHygiene disarmed; RM-2120.
 - Worktrees: 66+ `worktree-agent-*` branches (cherry-picked, `-d` refuses): delete each only after a patch check; the KEEP / NEVER PUSH set stays
-  unmerged on purpose (LEDGER 2064). Next free RM-2158 (pin docs/DS_SWEEP_TRACKER.md); next LEDGER 2128 (2127 = s183).
+  unmerged on purpose (LEDGER 2064). Next free RM-2170 (pin docs/DS_SWEEP_TRACKER.md; verify against ROADMAP, ids provisional); next LEDGER 2129 (2128 = s184).
 - BLOCKED-OPERATOR: ASKS 24, ASKS 53, RM-603, RM-681 attended calls, RM-2110 bundles, the 12 RM-2154 / RM-2155 Q/A items (NEXT ACTION 2), P10.
   BLOCKED-LIVE-GAME: S6, RM-752 follow-up, Y-01, the s133 live list, RM-292 (c), LT-02r, TFT-15, TFT-HUD live slices, the gated lane's READY rows
   (docs/LIVE_GAME_GATED_SYNC.md), L9-t100, DS live verify of the landed ds lane + RM-2131 reland. BLOCKED-BOUNDARY: RM-800 (MAIN's ORDER via
@@ -159,7 +175,7 @@ OPEN - WORK ITEMS / OPERATOR ASKS / WATCH (bodies in BACKLOG; VERBATIM in the s1
 - OPERATOR ASKS, ONE LIST: (1) CLI auto-update: disable or accept repins (2.1.335 / 336 / 337); (2) review dashboard/_party_mains.py "Unranked"
   behaviour change (s180 C4a); (3) docs/_archive ruling (F); (4) worktree-agent-a53664625a6ceced2 (E); (5) Dependabot #32; (6) licence ruling
   RM-925 / RM-2069; (7) RM-1227 wiki consent; (8) the standing list (RM-1658; s147 (1)-(4); asks 1-7, 9-12, 17, 18, 21-24, 26, 28-30, 32, 33, 36, 38,
-  45-47, 53; VERBATIM `git show a82eaea7de:RC-NEXT-SESSION.txt`); (9) the 12 RM-2154 / RM-2155 questions. Never touch riot.txt.
+  45-47, 53; VERBATIM `git show a82eaea7de:RC-NEXT-SESSION.txt`); (9) the 12 RM-2154 / RM-2155 questions (Q8 answered NO); (10) the six s184 asks in S184 FACTS. Never touch riot.txt.
 - WATCH: RM-699 restart storm; RM-833 skips; advisory mypy not a gate; the rm738 timing flake; vision_wedge_*.txt = new evidence. Expected: the
   PostToolUse credential hook flags a published FAKE key literal in an old docs/LEDGER.md entry (near :2549) on any LEDGER edit; the push scan reads
   added lines only.
@@ -167,6 +183,9 @@ OPEN - WORK ITEMS / OPERATOR ASKS / WATCH (bodies in BACKLOG; VERBATIM in the s1
 ====================
 DO NOT RE-LITIGATE (each with Reverses if:)
 ====================
+- s184 (LEDGER 2128): rulings A-E cbbe5c5a44, no live League coaching / roster dropped / "Your lobbies" out of the first submission (Reverses if: Overwolf
+  or Riot terms change, or the operator orders B2); kit v37 adoption 85386c2864 (Reverses if: MAIN ships a newer kit); the launcher fix is f57920af36, never
+  bae41f2e56 (Reverses if: the first Linux CI run reds tests/test_s181 launcher pin again).
 - s183 (LEDGER 2127): the push-range rebuild by option A (Reverses if: the operator rules the sweep literal a real leak or wants a bypass recorded); the
   RM-2154 / RM-2155 builds landed (Reverses if: the operator Q/A or the push CI / dispatch reds a file s183 touched); the window-test targeted-only gate
   departure (Reverses if: the dispatch reds window.test.mjs or a file it touches); the Dependabot #37 operator re-apply f24df0f25e (Reverses if: a
@@ -187,12 +206,13 @@ PROCEDURE: docs/OPERATIONS.md "Session procedure" + A25 blocks 3 and 6 - READ be
 ====================
 STATUS, CONTEXT, ACCEPTANCE
 ====================
-Status (s183 /done): mid-session push b71d710871 (origin == local at /done start); ONE /done push of the docs commits follows (range recorded in the
-   section-2 readback: origin/main == local HEAD). Push CI on b71d710871: fleet-identity-guard green, ci / docs-guards / codeql in progress at /done (NEXT
-   ACTION 1). Gate: gated TIER TABLE run on df64b4faa4 exit 0, 115287 passed, 204 skipped, 6 xfailed in 46m03s. Full suite (2c): df64b4faa4 differs from
-   HEAD in rc-gep/test/window.test.mjs (non-md), so NOT covered: ONE dispatch ci 47994072447 (headSha b71d710871), pending. /done: ruff clean; hygiene trio 14
-   passed; drift_guard 2 warn breaches (P6); bot_merge_check clean; reap removed 5 worktrees; restart_trigger.txt untouched; session file size not measured.
-Context: docs/AMBERSTONE_PUBLIC_APP.md; ROADMAP RM-2148..RM-2155; ADR-019 / ADR-020 (docs/adr/); site/ (Cloudflare Pages source); rc-gep/;
+Status (s184 /done): ONE /done push of origin main..HEAD (19 commits 84cee4429d..e36c238630 plus the docs/hand-off commit; read back origin/main == local
+   HEAD). CI result: pending at /done (NEXT ACTION 1). Gate: gated whole dual suite on c234d6fbe3: 1 failed (web live-half digest), 115375 passed, 204
+   skipped, 6 xfailed; the red fixed by e36c238630 (one guard data row), targeted re-run 55 + 61 passed. Full suite (2c): HEAD differs from the graded
+   c234d6fbe3 in non-md files, but the push itself escalates (ci_impact_selector mode=full, 1939 modules > 800), so the push ci run IS the
+   full suite on HEAD: NO dispatch (2c candidate b). /done: ruff clean; hygiene trio 14 passed; drift_guard 2
+   warn breaches (P6); reap listed the leftovers in E; restart_trigger.txt untouched; session file size not measured.
+Context: docs/AMBERSTONE_PUBLIC_APP.md (sections 2a / 2b / 4a); ROADMAP RM-2148..RM-2169; ADR-019 / ADR-020 (docs/adr/); site/ (Cloudflare Pages source); rc-gep/;
    tools/desktop_e2e/; tools/done.md TIER TABLE; .github/workflows/ci.yml; ops/loop/inbox_tick.py.
 Acceptance: push CI + the dispatch read (green, or a red fixed forward); the operator has Q/A'd the app look (RM-2154) and the website (RM-2155) and
    answered the 12 questions; P1 v33 only on MAIN's word; P3-P8 and P10 worked or carried; RM-2129 closed; the Riot approval + Overwolf key chain tracked;

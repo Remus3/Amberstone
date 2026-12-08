@@ -33,3 +33,14 @@
 - Gated whole dual suite exit 0 on `422197b748`: 115015 passed, 113 skipped, 6 xfailed (C13a/C13b/C15 fixed the earlier reds; CLI repin 2.1.337).
 - What's next: read the Linux CI on the pushed sha; MAIN's reply to the RM-2137 note; the carried list in RC-NEXT-SESSION.txt.
 - Do NOT redo: kit v36 adoption, the RM-2132 fix (only the residual 17 percent is open), the RM-2131 relands.
+
+---
+
+# 2026-12-08 - session 184: Overwolf approval, compliance rulings, kit v37, RM-2160..2164 built, CI reds fixed (LEDGER 2128)
+
+- Operator pasted the Overwolf Developer Relations approval (2026-12-08) for the ow-electron app; research + gap audit in docs/AMBERSTONE_PUBLIC_APP.md section 4a, rows RM-2159..RM-2169.
+- Rulings A-E (`cbbe5c5a44`): public app ships no live League coaching, rc-gep roster dropped, "Your lobbies" out of the first submission (B2 = operator Q3).
+- Built and merged: RM-2161, RM-2162 B1, RM-2160 (`3982d48ff5`); RM-2163, RM-2164 (`47730effbc`). Kit v37 adopted (`85386c2864`).
+- CI reds: `84cee4429d`, `6060fac062`, `f57920af36` (real launcher fix; `bae41f2e56` was inert). Gated suite on `c234d6fbe3`: 115375 passed; the one digest red fixed by `e36c238630`.
+- What's next: read the first push CI run (proves f57920af36 on Linux), fix forward, then RM-2166, RM-2168, RM-2169, RM-2165.
+- Do NOT redo: kit v37 adoption, the compliance rulings A-E, the launcher-test fix (use f57920af36, not bae41f2e56).
