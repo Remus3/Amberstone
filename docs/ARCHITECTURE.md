@@ -149,6 +149,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `dashboard/routes_spike_markers.py` | live power-spike markers backend |
 | `dashboard/routes_team_context.py` | GET /api/team-context + POST /api/team-context/refresh |
 | `dashboard/routes_tft.py` | TFT view API (live round, matches, match digest, icons, scouting, engine) + /api/state tft_context |
+| `dashboard/routes_tft_scouting.py` | TFT opponent scouting digest route (GET /api/tft/scouting) |
 | `dashboard/routes_vision_calibrator.py` | GET/POST vision-region calibrator (frame proxy + regions read/write + page) |
 | `dashboard/routes_ward_heat.py` | ward-coverage heat strip backend |
 | `web_dashboard.py` | :8888 HTTPS dashboard server entry |
@@ -361,7 +362,7 @@ _Inline `# arch: phase <id> [(YYYY-MM-DD)] - <note>` markers across the tree, su
 
 | Phase | Date | Location | Note |
 |---|---|---|---|
-| 2.4 | 2026-05-09 | `tools/build_portable.py:75` | vision server entrypoint shim (real code in vision_server/) |
+| 2.4 | 2026-05-09 | `tools/build_portable.py:84` | vision server entrypoint shim (real code in vision_server/) |
 | 7 | 2026-05-09 | `scripts/precommit_msg_check.py:4` | make Conventional Commits subject lines mechanical |
 | 7 | 2026-05-09 | `scripts/wakeup_prune.py:4` | automate /done section 6c WAKEUP_NOTES archival |
 | 0.13 | - | `ops/rc_self_monitor.py:199` | bounded bootstrap window. |

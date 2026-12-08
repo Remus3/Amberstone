@@ -236,7 +236,7 @@ _CENSUS = {
     'dashboard/routes_sr_user_builds.py': 3,
     'dashboard/routes_state.py': 27,
     'dashboard/routes_team_context.py': 6,
-    'dashboard/routes_tft.py': 26,
+    'dashboard/routes_tft.py': 25,
     'dashboard/routes_vision_calibrator.py': 1,
     'dashboard/server.py': 9,
     'game_reader/poller.py': 3,
@@ -393,7 +393,7 @@ _CENSUS = {
     'web_dashboard.py': 1,
 }
 
-_TOTAL = 1272
+_TOTAL = 1271
 _FILES = 323
 _TOP_DIRS = {
     '<root>': 21,
@@ -402,7 +402,7 @@ _TOP_DIRS = {
     'coach_integration': 27,
     'coaches': 102,
     'core': 240,
-    'dashboard': 278,
+    'dashboard': 277,
     'game_reader': 9,
     'lcu': 20,
     'lib': 8,
@@ -414,7 +414,7 @@ _TOP_DIRS = {
     'vision_server': 21,
 }
 _SPLITS = {
-    "import": 254, "from": 1018, "relative": 60, "star": 0, "in_function": 1272, "method": 286, "nested": 5,
+    "import": 254, "from": 1017, "relative": 60, "star": 0, "in_function": 1271, "method": 286, "nested": 5,
     "async": 15, "under_try": 637, "under_if": 203, "main_guard": 0, "multiline": 38,
 }
 

@@ -237,7 +237,7 @@ _CENSUS = {
     "dashboard/routes_events.py": 4,
     "dashboard/routes_scouting.py": 3,
     "dashboard/routes_team_context.py": 15,
-    "dashboard/routes_tft.py": 35,
+    "dashboard/routes_tft.py": 34,
     "dashboard/view_router_state.py": 10,
     "lcu/lcu_pregame.py": 10,
     "lcu/lcu_rune_writer.py": 24,
@@ -357,7 +357,7 @@ _CENSUS = {
 _FROZEN_ROWS = {"core/game_snapshot.py", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py"}
 
 _DIR_TOTALS = {
-    "core": 1136, "tools": 676, "agents": 332, "ops": 292, "tft": 176, "dashboard": 99, "coaches": 43,
+    "core": 1136, "tools": 676, "agents": 332, "ops": 292, "tft": 176, "dashboard": 98, "coaches": 43,
     "lcu": 36, "coach_integration": 19, "lib": 7, "oss": 1,
 }
 
@@ -416,7 +416,7 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 2817
+    assert sum(_CENSUS.values()) == 2816
     assert len(_CENSUS) == 300
     totals: Counter = Counter()
     for rel, n in _CENSUS.items():
