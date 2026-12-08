@@ -136,6 +136,128 @@ the packaging and game-id gaps ride RM-2159 and RM-2166.
   every non-local slot a positional "Ally <n>" name and
   `web/js/panels/team_context.js:17-36` gates ranked queues 420 / 440.
 
+#### Rulings 2026-12-08 (adjudicator)
+
+FLEET-COMMON item 1 adjudication of the s184 C3 NEEDS-RULING items, after an
+independent verifier confirmed every cite above. Weighting: both Riot
+production apps (918925, 918930) are Pending Review and Riot audits every
+later change, so a rejection costs far more than a dropped feature; where a
+feature is cheap to drop and arguable under policy, the public build drops it.
+Policy quotes are the section 4a lines; Overwolf lines are 4a's paraphrase of
+a partly rendered page, not verbatim. Ground truth re-read at HEAD `b2bbb214a3`.
+
+- RULING A (rc-gep roster; RM-2161). DECISION: drop the GEP "roster" feature
+  from `rc-gep/src/features.js:38` and its INFO_MAP entry `:91` outright; do
+  not scrub it down. Make scrub an allowlist: an info update leaves the
+  companion only if its feature.key is an INFO_MAP key, so an opponent field
+  folded into another feature cannot leak; FEATURES keeps only features that
+  feed an INFO_MAP key or a named consumed event. ALTERNATIVES: (1) scrub
+  player_status down to name / health / level, which the client itself shows -
+  rejected; (2) keep and forward everything - rejected. WHY: nothing consumes
+  it (the only hits are `features.js:90-91` and the pin
+  `rc-gep/test/features.test.mjs:28`; `tft/local_player.py` player_status is an
+  unrelated Live Client helper), so dropping it costs nothing. Live opponent
+  health / level is the raw feed of a tracker, and TFT says "Apps and overlays
+  during the game may not include any real-time data that would improve a
+  player's performance immediately" and "may not track your opponent's
+  champions/plays". A required-features list that names the opponent roster
+  is the first thing a reviewer reads. Client visibility is not a defence for
+  a feed with no use. Reverses if: a shipped public feature needs an opponent
+  field AND Riot approves that feature in writing (then subscribe only that
+  key, through the allowlist).
+- RULING B (the "Your lobbies" Comp Book origin; RM-2162). TRACE: the origin
+  is NOT live. `dashboard/routes_tft.py:1079` builds it with
+  `_lobby_pseudo_records` (`:1039`) over `_set_rm616_records`, the LCU
+  end-of-game records of the user's OWN FINISHED games. Each NON-local
+  player's final board and placement goes in with no identity (`:1050` skips
+  the local player and any row without a placement or board). They are
+  clustered under the MIN_GAMES = 3 floor (`tft/engine/comps.py:87`;
+  `tft/engine/compbook.py:17-18`), and there is no lookup of anyone. So it is
+  post-game, anonymous, aggregate data, not opponent tracking, and it is
+  inside the TFT allowed set (post-game analysis, static pre-game
+  recommendations). The tension is with this app's OWN text: the window
+  preview ships 2 "lobby" comps in `rc-gep/renderer/data/mock_data.js`, and
+  `site/faq.html:73` says it "does not show opponent boards". DECISION, split:
+  (B1, adjudicated) the FIRST submission ships without the lobby origin. Its
+  rows are dropped by the public-build shaper
+  `tools/build_amberstone_app_mock.py`, and the "Your lobbies" filter and
+  label leave `rc-gep/renderer/model.js:33,40`. The RC personal dashboard is
+  unchanged. (B2, OPERATOR-GATED, hand-off Q3) whether to restore it later is
+  product taste: a trust-and-copy call about showing other players' boards
+  (anonymous, aggregate) in an app whose pitch is "your own data". No policy
+  line decides it, so it cannot be adjudicated. RECOMMENDATION for Q3: restore
+  only after Riot approval, as a change declared in the portal, with the
+  section 2 own-data MUST reworded to "post-game review shows only your own
+  data; the Comp Book may cluster anonymous final boards from your own
+  finished games" and FAQ:73 reworded to match. ALTERNATIVES: keep it now and
+  reword the copy mid-review - rejected (it changes the product under review
+  for a marginal comp source); delete the origin from the engine - rejected
+  (the personal tool uses it, and it is compliant). Reverses if: Q3 is answered
+  yes after approval (B2 ships), or Riot names post-game anonymous lobby
+  aggregates as disallowed (then the RC dashboard follows too).
+- RULING C (live in-game League coaching in the public plan; RM-2160).
+  READ: the coach is directive by construction. In
+  `coach_integration/_sr_prompt.py`, `:190` asks for an "ALL-CAPS macro
+  priority" (e.g. "FIGHT NOW / ... / TAKE BARON") and `:196` asks for Choices,
+  "micro-decisions the player faces RIGHT NOW", picked by hotkey. ARAM `:243-245`
+  asks for Action ("ALL IN NOW / FALL BACK"), Immediate ("fight action right
+  now") and Next ("15-30s plan"); arena `coaches/arena_coach.py:861` and brawl
+  `coaches/brawl_coach.py:529` emit the same upper-cased Action. Its inputs
+  include enemy respawn timers (`:123`, `:453`) and vision-tracked enemy
+  locations (`:399`). DECISION: the public app ships NO live in-game League
+  surface at first submission. Its League half is pre-game static data only
+  (LoL allows "Game overlays that provide static data that is available prior
+  to the game") plus the user's own post-game review. Vision for League stays
+  only for post-game review. ALTERNATIVES: (1) keep the directive coach -
+  rejected, it is the enumerated unapproved use "Apps that dictate player
+  decisions", and Overwolf bars notifications that dictate action from game
+  state; (2) rewrite it as non-directive highlights ("may highlight decisions
+  that are important") - rejected for the first submission. That would be a
+  new, unbuilt product; the highlight-vs-dictate line is reviewer judgement;
+  and game-state highlights sit next to the power-spike and
+  game-session-information lines. It may be filed as a post-approval portal
+  change. Consequence: hand-off Q8 ("advertise League live coaching?") is
+  answered no by compliance, not taste - there is no such public feature to
+  advertise. Reverses if: Riot approves a described live League feature in
+  writing, or the LoL policy text drops the "dictate player decisions" line.
+- RULING D (RM-2163 scope). DECISION: widen the row and build the guard NOW
+  instead of "if ever distributed". `tools/build_portable.py` already stages
+  `tft/tft_scouting.py` and `dashboard/routes_scouting.py` into
+  `dist/portable_staging/`, so the gate has a concrete seam:
+  `exclusion_reason` (`:251`) or a distribution mode of the same builder. In
+  scope: the TFT opponent digest (`tft/tft_scouting.py`, served by
+  `build_scouting` `dashboard/routes_tft.py:652`) AND the League per-player
+  rank fan-out `POST /api/scouting` (`dashboard/routes_scouting.py`,
+  `core/opening_tendency.py`). Neither has a `web/`, `rc-shell/src/` or
+  `rc-gep/` caller. ALTERNATIVES: delete the modules now - rejected (it is the
+  operator's personal tool, and RC is not the submitted product); keep "if
+  ever" with no guard - rejected (the packaging seam exists today and a guard
+  costs a test). WHY: TFT "may not track your opponent's champions/plays"; LoL
+  "Products may not provide any game-session-specific information that would
+  be previously unknown to the player". Own-box builds stay unchanged
+  (`docs/PACKAGING_PLAN.md` section 6 gates distribution on the operator).
+  Note for Q11: while rc-gep lives in this repo, linking the repo from
+  amberstone.lol shows reviewers these modules; recommend no repo link until
+  approval. Reverses if: Riot approves an opponent-scouting product in
+  writing, or RC distribution is ruled out for good (then the guard may
+  retire).
+- RULING E (RM-2164 scope). DECISION: (1) delete the own-ult pill now,
+  unconditionally (`web/js/main.js:1370`, the `ult-pill` markup and its CSS).
+  It has no producer: no non-test, non-archive source writes `r_cooldown_s` or
+  `r_ready`. It is also the "ultimate timers strictly forbidden" class, so
+  dead code there is pure risk. (2) Distribution-gate the in-game power-spike
+  surfaces: `powerspike_status` (`web/js/panels/right_now.js:230`, produced at
+  `core/match_metrics.py:389`), `web/js/panels/spike_markers.js`, and,
+  newly in scope, the level-pill "spike" highlight at 6 / 11 / 16
+  (`web/js/main.js:1361`). A distributable build shows them out of game only,
+  or not at all, guarded like RULING D; the personal tool is unchanged.
+  ALTERNATIVES: delete every spike surface now - rejected (personal tool,
+  and not the submitted product); leave the dead pill - rejected (a zero-value
+  liability in a public repo). WHY: Overwolf LoL bars power-spike alerts and
+  says ultimate timers are strictly forbidden. Reverses if: a producer of
+  `r_cooldown_s` / `r_ready` is found at HEAD (then re-rule; the ban still
+  binds a distributed build), or Overwolf drops the power-spike line.
+
 ### 2b. s184 C3 row bodies (RM-2159..RM-2167, provisional ids; ROADMAP indexes them)
 
 - RM-2159 (OPERATOR-GATED: the Overwolf CLI API key, the npm install location
@@ -149,28 +271,48 @@ the packaging and game-id gaps ride RM-2159 and RM-2166.
   Acceptance: a test proves the reader never logs the values; `git
   check-ignore` passes on the file; `npm start` loads GEP in dev mode on Legion
   (read back from the GEP ready event).
-- RM-2160 (AUTONOMOUS, doc) section 3 keeps League LIVE coaching via vision,
-  against the LoL "Apps that dictate player decisions" line. Acceptance: the
-  spec states the League half is pre-game / post-game or non-directive, and
-  RM-2152 no longer plans directive live League coaching.
-- RM-2161 (AUTONOMOUS) rc-gep forwards GEP `roster.player_status`
-  (`rc-gep/src/features.js:38`, `:89-91`) during the game. Acceptance: the
-  feature is dropped, or `rc-gep/src/scrub.js` strips every opponent field the
-  client does not itself show, with a node test that a roster payload loses
-  rank.
-- RM-2162 (OPERATOR-GATED, ties Q3) the "Your lobbies" Comp Book origin
-  (`rc-gep/renderer/model.js:33`, `tft/engine/compbook.py:62`). Acceptance: a
-  recorded ruling, then either the origin is filtered out of the public build
-  or the own-data MUST and `site/faq.html:73` are reworded to match.
-- RM-2163 (AUTONOMOUS) if RC itself is ever distributed (RM-189), the in-game
-  TFT opponent digest `tft/tft_scouting.py` (served `dashboard/routes_tft.py:652`)
-  is excluded. Acceptance: a packaging guard fails when a distributable build
-  carries it.
-- RM-2164 (AUTONOMOUS) same distribution gate for the power-spike status
-  (`web/js/panels/right_now.js:230`, `web/js/panels/spike_markers.js`) and the
-  own-ult cooldown pill (`web/js/main.js:1373`, no producer found). Acceptance:
-  in-game visibility re-measured, the dead ult pill deleted, spike output
-  guarded to out-of-game surfaces.
+- RM-2160 (AUTONOMOUS, doc; scope = 2a RULING C) section 3, section 2 and
+  RM-2152 drop League LIVE in-game coaching from the public app entirely (no
+  non-directive rewrite at first submission). Acceptance: section 3 and the
+  RM-2152 row say the public League half is pre-game static data plus own
+  post-game review, with vision kept for post-game review only; no public
+  spec, site or rc-gep text promises live League coaching; hand-off Q8 is
+  recorded as answered no (compliance).
+- RM-2161 (AUTONOMOUS, ready to build; scope = 2a RULING A) drop the GEP
+  "roster" feature (`rc-gep/src/features.js:38`) and its INFO_MAP entry
+  (`:91`); turn `rc-gep/src/scrub.js` into an info-key allowlist bound to
+  INFO_MAP; trim FEATURES to features that feed an INFO_MAP key or a named
+  consumed event. Acceptance: features.js throws at load if FEATURES names
+  "roster", mirroring the augments guard; the pin in
+  `rc-gep/test/features.test.mjs:28` is updated; node tests prove that a
+  `roster.player_status` update and an unknown feature.key update both
+  forward nothing, and that every INFO_MAP key still forwards; the 2a GAP line
+  is marked closed with the commit.
+- RM-2162 SPLIT (scope = 2a RULING B). RM-2162 B1 (AUTONOMOUS, ready to build):
+  the public build ships without the "lobby" origin. Acceptance: the shaper
+  `tools/build_amberstone_app_mock.py` drops origin "lobby" rows (a test pins
+  it); the regenerated `rc-gep/renderer/data/mock_data.js` holds no "lobby"
+  origin (`--check` passes); the "Your lobbies" filter and label leave
+  `rc-gep/renderer/model.js` and a node test pins their absence; the RC
+  dashboard Comp Book is unchanged. RM-2162 B2 (OPERATOR-GATED, Q3): whether to
+  restore the origin after Riot approval. If yes, it ships as a portal-declared
+  change, with the own-data MUST and `site/faq.html:73` reworded per RULING B.
+- RM-2163 (AUTONOMOUS, ready to build; scope = 2a RULING D) a distribution
+  guard NOW, not "if ever". Acceptance: `tools/build_portable.py` gets a
+  distribution mode (or an `exclusion_reason` policy reason) that refuses a
+  distributable bundle carrying `tft/tft_scouting.py`,
+  `dashboard/routes_scouting.py` or `core/opening_tendency.py`, or that
+  registers `/api/tft/scouting` or `/api/scouting`; the import closure still
+  builds without them; own-box builds are unchanged; a test proves the refusal
+  and the unchanged own-box plan.
+- RM-2164 (AUTONOMOUS, ready to build; scope = 2a RULING E). Acceptance: the
+  own-ult pill is deleted (`web/js/main.js:1370` block, its markup and CSS),
+  with a guard that no `web/` source reads `r_cooldown_s` or `r_ready`; the
+  distribution mode of RM-2163 refuses, or hides out of game, the power-spike
+  surfaces (`web/js/panels/right_now.js:230` `powerspike_status`,
+  `web/js/panels/spike_markers.js`, the level-pill spike at
+  `web/js/main.js:1361`); the personal dashboard is otherwise unchanged; the
+  UI-audit ritual runs on the touched page.
 - RM-2165 (AUTONOMOUS) the Riot disclaimer is PRESENT on all 8 site pages and
   in the rc-gep window but ABSENT from the RC dashboard (`web/`) and
   `rc-shell/src/`. Acceptance: the verbatim section 5 text renders in the RC
