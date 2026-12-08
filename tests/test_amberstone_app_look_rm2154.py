@@ -45,14 +45,48 @@ def test_generated_module_is_in_sync_with_its_fixtures():
     assert gen.main(["--check"]) == 0
 
 
-def test_shaped_mock_keeps_every_comp_and_the_whole_board():
+def test_shaped_mock_keeps_every_non_lobby_comp_and_the_whole_board():
     cb, pg = _sources()
     doc = gen.build_mock(cb, pg)
-    assert [c["comp_id"] for c in doc["compbook"]["comps"]] == [c["comp_id"] for c in cb["book"]["comps"]]
+    # RM-2162 B1: every comp survives except the "lobby" origin rows.
+    kept = [c["comp_id"] for c in cb["book"]["comps"] if c.get("origin") != "lobby"]
+    assert [c["comp_id"] for c in doc["compbook"]["comps"]] == kept
     assert len(doc["post_game"]["board"]) == len(pg["match"]["board"])
     assert doc["post_game"]["placement"] == pg["match"]["placement"]
     assert doc["post_game"]["queue_label"] == "Normal"
     assert gen.forbidden_keys(doc) == []
+
+
+def test_public_build_drops_the_lobby_origin_rm2162_b1():
+    """2a RULING B1: the first submission ships without "Your lobbies"."""
+    cb, pg = _sources()
+    # The RC fixture DOES carry lobby rows; only the public shaper drops them.
+    assert any(c.get("origin") == "lobby" for c in cb["book"]["comps"])
+    doc = gen.build_mock(cb, pg)
+    assert all(c["origin"] != "lobby" for c in doc["compbook"]["comps"])
+    # A selected comp that was a lobby row must not dangle.
+    cb2 = copy.deepcopy(cb)
+    lobby_id = next(c["comp_id"] for c in cb2["book"]["comps"] if c.get("origin") == "lobby")
+    cb2["book"]["selected_comp_id"] = lobby_id
+    shaped = gen.build_mock(cb2, pg)["compbook"]
+    assert shaped["selected_comp_id"] in {c["comp_id"] for c in shaped["comps"]}
+    # The generated module holds no lobby origin.
+    text = gen.expected_text().split("export const MOCK = ", 1)[1]
+    assert '"origin": "lobby"' not in text
+    # The RC dashboard source (fixture + engine) is unchanged.
+    assert any(c.get("origin") == "lobby" for c in _sources()[0]["book"]["comps"])
+
+
+def test_renderer_model_has_no_lobby_source_filter_or_label_rm2162_b1():
+    model = (RENDERER / "model.js").read_text(encoding="utf-8")
+    css = (RENDERER / "app.css").read_text(encoding="utf-8")
+    app_js = (RENDERER / "app.js").read_text(encoding="utf-8")
+    assert "your lobbies" not in app_js.lower()
+    for text in (model, css):
+        assert "your lobbies" not in text.lower()
+        assert not re.search(r"\blobby\s*:", text)
+        assert "badge-lobby" not in text
+        assert 'id: "lobby"' not in text
 
 
 def test_scrub_drops_rates_lobby_and_augments_present_in_the_sources():

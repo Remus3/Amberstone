@@ -166,7 +166,7 @@ function renderCompBookShell() {
     .join("");
   return (
     '<header class="page-head page-head-row"><div><h1 id="page-title" tabindex="-1">Comp Book</h1>' +
-    '<p class="lead">Set ' + esc(MOCK.compbook.set_id) + " lines from your own games, your lobbies and set data. " +
+    '<p class="lead">Set ' + esc(MOCK.compbook.set_id) + " lines from your own games and set data. " +
     "Pick one before a game; it is what you see in game.</p></div></header>" +
     '<div class="filters" role="search">' +
     '<div class="filter-group" role="group" aria-label="Source">' + sourceBtns + "</div>" +

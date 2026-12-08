@@ -14,6 +14,7 @@ section 2), so the shipped renderer never even carries a forbidden field:
     - no augment data of any kind (keys mentioning "augment", "god_" prefix);
     - no win-rate style figures (top4_rate, top4_games, avg_placement, any key
       ending in "rate") - the Comp Book keeps only a plain games count;
+    - the Comp Book drops the "lobby" origin (RM-2162 B1, 2a RULING B);
     - post-game review shows the user's OWN data only (the lobby boards of the
       other seven players, the hp curve and the quick-review rows are dropped);
     - no identity (game_id, id, puuid, names).
@@ -62,6 +63,9 @@ _QUEUE_LABELS = {
     "RANKED_TFT_TURBO": "Hyper Roll",
     "TFT_TUTORIAL": "Tutorial",
 }
+
+# Comp Book origins the public build drops (RM-2162 B1).
+PUBLIC_DROPPED_ORIGINS = frozenset({"lobby"})
 
 # Keys that must never reach the public renderer, at any depth.
 _FORBIDDEN_EXACT = frozenset(
@@ -131,11 +135,20 @@ def _shape_comp(comp: dict) -> dict:
 def shape_compbook(resp: dict) -> dict:
     """Shape a Comp Book route response into the renderer's Comp Book block."""
     book = resp.get("book") or {}
+    # RM-2162 B1 (2a RULING B): the first public submission ships without the
+    # "lobby" comp origin (clusters of the other players' final boards from the
+    # user's own finished games). The RC dashboard keeps it; only this public
+    # shaper drops those rows.
+    kept = [c for c in book.get("comps") or [] if c.get("origin") not in PUBLIC_DROPPED_ORIGINS]
+    comps = [_shape_comp(c) for c in kept]
+    selected = book.get("selected_comp_id")
+    if selected not in {c["comp_id"] for c in comps}:
+        selected = comps[0]["comp_id"] if comps else None  # never dangle on a dropped row
     return {
         "set_id": book.get("set_id"),
         "set_content_version": book.get("set_content_version"),
-        "selected_comp_id": book.get("selected_comp_id"),
-        "comps": [_shape_comp(c) for c in book.get("comps") or []],
+        "selected_comp_id": selected,
+        "comps": comps,
     }
 
 

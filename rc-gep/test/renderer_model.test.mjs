@@ -13,6 +13,7 @@ import {
   AD_SLOT,
   NAV,
   PAGES,
+  SOURCE_FILTERS,
   boardStages,
   costClass,
   countBySource,
@@ -61,8 +62,8 @@ test("filterComps by source, carry cost and free-text query", () => {
   assert.ok(solver.length > 0 && solver.every((c) => c.origin === "solver"));
   const five = filterComps(COMPS, { cost: 5 });
   assert.ok(five.length > 0 && five.every((c) => c.carry.cost === 5));
-  const leona = filterComps(COMPS, { query: "  LEONA " });
-  assert.ok(leona.some((c) => c.carry.name === "Leona"));
+  const kaisa = filterComps(COMPS, { query: "  KAISA " });
+  assert.ok(kaisa.some((c) => c.carry.name === "Kaisa"));
   const byItem = filterComps(COMPS, { query: "blue buff" });
   assert.ok(byItem.length > 0);
   assert.deepEqual(filterComps(COMPS, { query: "zzz-no-such" }), []);
@@ -80,7 +81,8 @@ test("filterComps by source, carry cost and free-text query", () => {
 test("countBySource sums to all and pickSelected falls back to the first visible", () => {
   const counts = countBySource(COMPS);
   assert.equal(counts.all, COMPS.length);
-  assert.equal(counts.operator + counts.own + counts.lobby + counts.solver, counts.all);
+  assert.equal(counts.operator + counts.own + counts.solver, counts.all);
+  assert.equal("lobby" in counts, false);
   assert.equal(pickSelected(COMPS, COMPS[2].comp_id), COMPS[2]);
   assert.equal(pickSelected(COMPS, "missing"), COMPS[0]);
   assert.equal(pickSelected([], "x"), null);
@@ -121,8 +123,18 @@ test("formatting helpers", () => {
   assert.equal(costClass(9), "cost-x");
   assert.equal(countLabel(1, "unit"), "1 unit");
   assert.equal(countLabel(3, "unit"), "3 units");
-  assert.equal(sourceLabel("lobby"), "Your lobbies");
   assert.equal(sourceLabel("weird"), "Untested");
+});
+
+// RM-2162 B1 / 2a RULING B: the first public submission has no "Your lobbies"
+// comp source: no filter, no label, no mock row.
+test("no lobby source filter, label or mock comp (RM-2162 B1)", () => {
+  assert.deepEqual(SOURCE_FILTERS.map((f) => f.id), ["all", "operator", "own", "solver"]);
+  for (const f of SOURCE_FILTERS) assert.doesNotMatch(f.label, /lobb/i);
+  assert.equal(sourceLabel("lobby"), "Untested");
+  assert.notEqual(sourceLabel("lobby"), "Your lobbies");
+  assert.equal(COMPS.some((c) => c.origin === "lobby"), false);
+  assert.deepEqual(filterComps(COMPS, { source: "lobby" }), []);
 });
 
 test("placementBand and trait / board ordering", () => {
