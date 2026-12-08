@@ -1,0 +1,485 @@
+// rc-gep/renderer/app.js
+//
+// Amberstone desktop window renderer (RM-2154 look-and-feel prototype).
+// Hash-routed single page: Home, Comp Book, Post-game review, About and legal.
+// Driven by the scrubbed preview data in ./data/mock_data.js; makes NO network
+// request (the page CSP sets connect-src 'none') and loads NO ad SDK - the
+// Overwolf Ads slot is a sized placeholder in the desktop window only.
+//
+// Focus rule: filter controls are rendered once per page visit; a filter or
+// selection change repaints only the list and the detail pane, so keyboard
+// focus in the search box or on a list entry is never destroyed.
+//
+// The module is import-safe under node (no DOM access at import time), so the
+// node test sweep parses it as a real ES module.
+//
+// ASCII only.
+
+"use strict";
+
+import { MOCK } from "./data/mock_data.js";
+import {
+  AD_SLOT,
+  NAV,
+  SOURCE_FILTERS,
+  boardStages,
+  costClass,
+  countBySource,
+  countLabel,
+  evidenceLine,
+  filterComps,
+  formatDuration,
+  formatTimestamp,
+  initials,
+  ordinal,
+  parseRoute,
+  pickSelected,
+  placementBand,
+  postGameFacts,
+  routeHref,
+  sortBoard,
+  sourceLabel,
+  splitTraits,
+  unitInfo,
+} from "./model.js";
+
+export const RIOT_DISCLAIMER =
+  "Amberstone isn't endorsed by Riot Games and doesn't reflect the views or " +
+  "opinions of Riot Games or anyone officially involved in producing or " +
+  "managing Riot Games properties. Riot Games, and all associated properties " +
+  "are trademarks or registered trademarks of Riot Games, Inc.";
+
+export function esc(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+const state = {
+  page: null,
+  compId: null,
+  filters: { source: "all", cost: null, query: "" },
+};
+
+// ---------------------------------------------------------------------------
+// Small render helpers (return HTML strings; every value goes through esc()).
+// ---------------------------------------------------------------------------
+
+function unitTile(unit, opts = {}) {
+  const star = opts.star ? '<span class="tile-star">' + esc(opts.star) + "-star</span>" : "";
+  const three = unit.threeStar ? '<span class="tile-flag">3-star target</span>' : "";
+  const cost = unit.cost == null ? "" : '<span class="tile-cost">' + esc(unit.cost) + "g</span>";
+  return (
+    '<li class="tile ' + costClass(unit.cost) + '">' +
+    '<span class="tile-mono" aria-hidden="true">' + esc(initials(unit.name)) + "</span>" +
+    '<span class="tile-name">' + esc(unit.name) + "</span>" +
+    '<span class="tile-meta">' + cost + star + three + "</span>" +
+    "</li>"
+  );
+}
+
+function sourceBadge(origin) {
+  return '<span class="badge badge-' + esc(origin) + '">' + esc(sourceLabel(origin)) + "</span>";
+}
+
+function itemChips(names) {
+  if (!names || names.length === 0) return '<p class="muted small">No items</p>';
+  return (
+    '<ul class="chips" aria-label="Items">' +
+    names.map((n) => '<li class="chip chip-item">' + esc(n) + "</li>").join("") +
+    "</ul>"
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pages
+// ---------------------------------------------------------------------------
+
+function renderHome() {
+  const book = MOCK.compbook;
+  const pg = MOCK.post_game;
+  const pinned = book.comps.find((c) => c.comp_id === book.selected_comp_id) || book.comps[0];
+  const counts = countBySource(book.comps);
+  const band = placementBand(pg.placement, pg.lobby_size);
+  const countRows = SOURCE_FILTERS.filter((f) => f.id !== "all")
+    .map(
+      (f) =>
+        '<li><a class="stat-link" href="' + esc(routeHref("compbook")) + '" data-source="' + esc(f.id) + '">' +
+        '<span class="stat-num">' + esc(counts[f.id]) + "</span>" +
+        '<span class="stat-label">' + esc(f.label) + "</span></a></li>"
+    )
+    .join("");
+  return (
+    '<header class="page-head"><h1 id="page-title" tabindex="-1">Welcome back</h1>' +
+    '<p class="lead">Your Comp Book and your last game, in one place.</p></header>' +
+    '<div class="home-grid">' +
+    '<section class="card card-hero place-' + esc(band) + '" aria-labelledby="h-last">' +
+    '<h2 id="h-last">Last game</h2>' +
+    '<p class="hero-place"><span class="hero-num">' + esc(ordinal(pg.placement)) + "</span>" +
+    '<span class="hero-of">of ' + esc(pg.lobby_size) + "</span></p>" +
+    '<p class="muted">' + esc(pg.queue_label) + " - Set " + esc(pg.set_number) + " - " +
+    esc(formatTimestamp(pg.timestamp)) + " - " + esc(formatDuration(pg.duration_s)) + "</p>" +
+    '<a class="btn btn-primary" href="' + esc(routeHref("review")) + '">Open post-game review</a>' +
+    "</section>" +
+    '<section class="card" aria-labelledby="h-pinned">' +
+    '<h2 id="h-pinned">Pinned line</h2>' +
+    '<p class="card-title">' + esc(pinned.label) + " " + sourceBadge(pinned.origin) + "</p>" +
+    '<p class="muted">Carry: ' + esc(pinned.carry.name) + "</p>" +
+    itemChips(pinned.carry.items.map((i) => i.name)) +
+    '<a class="btn btn-ghost" href="' + esc(routeHref("compbook", pinned.comp_id)) + '">Open in Comp Book</a>' +
+    "</section>" +
+    '<section class="card" aria-labelledby="h-book">' +
+    '<h2 id="h-book">Comp Book</h2>' +
+    '<p class="muted">Set ' + esc(book.set_id) + " - " + esc(counts.all) + " lines</p>" +
+    '<ul class="stat-list">' + countRows + "</ul>" +
+    "</section>" +
+    '<section class="card" aria-labelledby="h-live">' +
+    '<h2 id="h-live">In game</h2>' +
+    "<p>During a TFT game Amberstone shows the Comp Book line you picked before the game. " +
+    "It never gives live board advice.</p>" +
+    '<p class="status-line"><span class="dot dot-wait" aria-hidden="true"></span>' +
+    "Live game connection: waiting for Overwolf approval</p>" +
+    "</section>" +
+    "</div>"
+  );
+}
+
+function renderCompBookShell() {
+  const counts = countBySource(MOCK.compbook.comps);
+  const f = state.filters;
+  const sourceBtns = SOURCE_FILTERS.map(
+    (s) =>
+      '<button type="button" class="seg" data-filter-source="' + esc(s.id) + '" aria-pressed="' +
+      (f.source === s.id ? "true" : "false") + '">' + esc(s.label) +
+      ' <span class="seg-count">' + esc(counts[s.id]) + "</span></button>"
+  ).join("");
+  const costBtns = [null, 1, 2, 3, 4, 5]
+    .map(
+      (c) =>
+        '<button type="button" class="seg seg-cost ' + (c == null ? "" : costClass(c)) +
+        '" data-filter-cost="' + (c == null ? "any" : c) + '" aria-pressed="' +
+        (f.cost === c ? "true" : "false") + '">' + (c == null ? "Any" : c + "g") + "</button>"
+    )
+    .join("");
+  return (
+    '<header class="page-head page-head-row"><div><h1 id="page-title" tabindex="-1">Comp Book</h1>' +
+    '<p class="lead">Set ' + esc(MOCK.compbook.set_id) + " lines from your own games, your lobbies and set data. " +
+    "Pick one before a game; it is what you see in game.</p></div></header>" +
+    '<div class="filters" role="search">' +
+    '<div class="filter-group" role="group" aria-label="Source">' + sourceBtns + "</div>" +
+    '<div class="filter-group" role="group" aria-label="Carry cost">' + costBtns + "</div>" +
+    '<label class="search"><span class="search-label">Search</span>' +
+    '<input id="cb-query" type="search" autocomplete="off" spellcheck="false" ' +
+    'placeholder="Unit, trait or item" value="' + esc(f.query) + '"></label>' +
+    "</div>" +
+    '<div class="cb-layout">' +
+    '<nav class="cb-list" aria-label="Comp Book lines"><p class="cb-count muted small" id="cb-count" aria-live="polite"></p>' +
+    '<ul id="cb-items"></ul></nav>' +
+    '<section class="cb-detail card" id="cb-detail" aria-live="polite"></section>' +
+    "</div>"
+  );
+}
+
+function compListItem(c, selectedId) {
+  const traits = (c.trait_targets || []).map((t) => t.trait + " " + t.count).join(" - ");
+  return (
+    '<li><a class="cb-item" href="' + esc(routeHref("compbook", c.comp_id)) + '" data-comp="' + esc(c.comp_id) + '"' +
+    (c.comp_id === selectedId ? ' aria-current="true"' : "") + ">" +
+    '<span class="cb-item-mono ' + costClass(c.carry.cost) + '" aria-hidden="true">' + esc(initials(c.carry.name)) + "</span>" +
+    '<span class="cb-item-body"><span class="cb-item-title">' + esc(c.label) + "</span>" +
+    '<span class="cb-item-sub">' + esc(c.carry.name) + (traits ? " - " + esc(traits) : "") + "</span></span>" +
+    sourceBadge(c.origin) +
+    "</a></li>"
+  );
+}
+
+function compDetail(c) {
+  if (!c) {
+    return '<h2 class="detail-title">No lines match</h2><p class="muted">Clear a filter to see more of your Comp Book.</p>';
+  }
+  const carryUnit = unitInfo(c, c.carry.unit_api);
+  const stages = boardStages(c)
+    .map(
+      (s) =>
+        '<div class="stage"><h4 class="stage-label">' + esc(s.label) + ' <span class="muted small">' +
+        esc(countLabel(s.units.length, "unit")) + "</span></h4>" +
+        '<ul class="tiles">' + s.units.map((u) => unitTile(u)).join("") + "</ul></div>"
+    )
+    .join("");
+  const traits = (c.trait_targets || []).length
+    ? '<ul class="chips">' +
+      c.trait_targets.map((t) => '<li class="chip chip-trait">' + esc(t.trait) + " " + esc(t.count) + "</li>").join("") +
+      "</ul>"
+    : '<p class="muted small">No trait target recorded</p>';
+  const notes = c.notes ? '<p class="detail-notes">' + esc(c.notes) + "</p>" : "";
+  const inferred = c.inferred
+    ? '<p class="muted small">Some trait counts are read from patch notes while set data is incomplete.</p>'
+    : "";
+  return (
+    '<div class="detail-head"><h2 class="detail-title" id="cb-detail-title" tabindex="-1">' + esc(c.label) + "</h2>" +
+    sourceBadge(c.origin) + "</div>" +
+    '<p class="muted">' + esc(evidenceLine(c)) + "</p>" + notes +
+    '<div class="detail-grid">' +
+    '<div class="carry"><h3>Carry</h3><ul class="tiles tiles-lg">' + unitTile(carryUnit) + "</ul>" +
+    itemChips(c.carry.items.map((i) => i.name)) + "</div>" +
+    '<div class="targets"><h3>Trait targets</h3>' + traits + inferred + "</div>" +
+    "</div>" +
+    '<h3>Board by stage</h3><div class="stages">' + stages + "</div>"
+  );
+}
+
+function renderReview() {
+  const m = MOCK.post_game;
+  const band = placementBand(m.placement, m.lobby_size);
+  const { active, inactive } = splitTraits(m.traits);
+  const stat = (label, value) =>
+    '<div class="stat"><dt>' + esc(label) + "</dt><dd>" + esc(value == null ? "-" : value) + "</dd></div>";
+  const units = sortBoard(m.board)
+    .map(
+      (u) =>
+        '<li class="unit-card ' + costClass(u.cost) + '">' +
+        '<div class="unit-head"><span class="tile-mono" aria-hidden="true">' + esc(initials(u.name)) + "</span>" +
+        '<div><p class="unit-name">' + esc(u.name) + "</p>" +
+        '<p class="muted small">' + esc(u.star) + "-star - " + esc(u.cost) + "g</p></div></div>" +
+        (u.items.length
+          ? '<ul class="chips">' + u.items.map((i) => '<li class="chip chip-item">' + esc(i) + "</li>").join("") + "</ul>"
+          : '<p class="muted small">No items</p>') +
+        '<p class="unit-traits small">' + esc(u.traits.join(" - ")) + "</p>" +
+        "</li>"
+    )
+    .join("");
+  const traitRow = (t) =>
+    '<li class="trait-row' + (t.active ? " is-active" : "") + '">' +
+    '<span class="trait-name">' + esc(t.name) + "</span>" +
+    '<span class="trait-units">' + esc(countLabel(t.units, "unit")) + "</span>" +
+    '<span class="trait-tier">' + (t.active ? "Tier " + esc(t.tier) : "Inactive") + "</span></li>";
+  const facts = postGameFacts(m).map((f) => "<li>" + esc(f) + "</li>").join("");
+  return (
+    '<header class="page-head"><h1 id="page-title" tabindex="-1">Post-game review</h1>' +
+    '<p class="lead">Your last game only. Your board, your traits, your numbers.</p></header>' +
+    '<section class="card review-hero place-' + esc(band) + '" aria-labelledby="h-result">' +
+    '<div class="review-place"><h2 id="h-result" class="sr-only">Result</h2>' +
+    '<span class="hero-num">' + esc(ordinal(m.placement)) + '</span><span class="hero-of">of ' + esc(m.lobby_size) + "</span></div>" +
+    '<div class="review-meta"><p class="review-title">' + esc(m.queue_label) + " - Set " + esc(m.set_number) + "</p>" +
+    '<p class="muted">' + esc(formatTimestamp(m.timestamp)) + "</p></div>" +
+    '<dl class="stats">' +
+    stat("Duration", formatDuration(m.duration_s)) +
+    stat("Level", m.level) +
+    stat("Gold left", m.gold_left) +
+    stat("Last round", m.last_round) +
+    stat("Final HP", m.hp_final) +
+    "</dl></section>" +
+    '<div class="review-grid">' +
+    '<section class="card" aria-labelledby="h-board"><h2 id="h-board">Final board</h2>' +
+    '<ul class="unit-grid">' + units + "</ul></section>" +
+    '<div class="review-side">' +
+    '<section class="card" aria-labelledby="h-traits"><h2 id="h-traits">Traits</h2>' +
+    '<ul class="trait-list">' + active.map(traitRow).join("") + inactive.map(traitRow).join("") + "</ul></section>" +
+    '<section class="card" aria-labelledby="h-facts"><h2 id="h-facts">At a glance</h2>' +
+    '<ul class="facts">' + facts + "</ul></section>" +
+    "</div></div>"
+  );
+}
+
+function renderAbout() {
+  return (
+    '<header class="page-head"><h1 id="page-title" tabindex="-1">About and legal</h1>' +
+    '<p class="lead">Amberstone is a Teamfight Tactics companion: a Comp Book you pick from before a game, ' +
+    "and a review of your own games after.</p></header>" +
+    '<div class="about-grid">' +
+    '<section class="card" aria-labelledby="h-rules"><h2 id="h-rules">What Amberstone never does</h2>' +
+    '<ul class="facts">' +
+    "<li>No live board advice during a game.</li>" +
+    "<li>No augment data, anywhere.</li>" +
+    "<li>No win rates, anywhere.</li>" +
+    "<li>Post-game review shows only your own data.</li>" +
+    "</ul></section>" +
+    '<section class="card" aria-labelledby="h-legal"><h2 id="h-legal">Your data and ads</h2>' +
+    "<p>Ads appear in this desktop window only, never in game.</p>" +
+    '<ul class="link-list">' +
+    '<li><a href="https://amberstone.lol/terms" rel="noopener noreferrer" target="_blank">Terms of use (EULA)</a></li>' +
+    '<li><a href="https://amberstone.lol/privacy" rel="noopener noreferrer" target="_blank">Privacy policy</a></li>' +
+    "</ul>" +
+    '<button type="button" class="btn btn-ghost" data-action="consent">Privacy and ad choices</button>' +
+    '<p class="muted small" id="consent-note" hidden>The consent manager loads with Overwolf Ads. ' +
+    "This preview build loads no ads, so there is nothing to consent to yet.</p>" +
+    "</section>" +
+    '<section class="card about-wide" aria-labelledby="h-disclaimer"><h2 id="h-disclaimer">Riot Games</h2>' +
+    "<p>" + esc(RIOT_DISCLAIMER) + "</p></section>" +
+    "</div>"
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shell
+// ---------------------------------------------------------------------------
+
+// Stroke-only 24x24 nav glyphs (authored here; no icon font, no third-party art).
+const NAV_ICONS = {
+  home: "M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5",
+  compbook: "M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19M9 7h6M9 10.5h6",
+  review: "M3 21h18M6 21V12M11 21V6M16 21v-6M21 21V9",
+  about: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5v.5",
+};
+
+function navIcon(page) {
+  return (
+    '<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+    '<path d="' + esc(NAV_ICONS[page] || NAV_ICONS.home) + '"/></svg>'
+  );
+}
+
+export function shellHtml() {
+  const navLinks = NAV.map(
+    (n) =>
+      '<li><a class="nav-link" href="' + esc(routeHref(n.page)) + '" data-page="' + esc(n.page) +
+      '" title="' + esc(n.label) + '">' +
+      navIcon(n.page) +
+      '<span class="nav-text">' + esc(n.label) + "</span></a></li>"
+  ).join("");
+  return (
+    '<a class="skip-link" href="#main">Skip to content</a>' +
+    '<div class="app">' +
+    '<header class="topbar">' +
+    '<a class="brand" href="#/home"><svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">' +
+    '<rect width="64" height="64" rx="12" fill="#16130e"/>' +
+    '<polygon points="32,10 52,24 44,52 20,52 12,24" fill="#f0a830"/>' +
+    '<polygon points="32,10 52,24 32,30 12,24" fill="#ffc14d"/>' +
+    '<polygon points="32,30 44,52 20,52" fill="#d98b1f"/></svg>' +
+    '<span class="brand-name">Amberstone</span></a>' +
+    '<p class="topbar-status"><span class="pill pill-preview">Preview data</span>' +
+    '<span class="pill"><span class="dot dot-wait" aria-hidden="true"></span>Live game: waiting for Overwolf approval</span></p>' +
+    "</header>" +
+    '<nav class="sidenav" aria-label="Primary"><ul>' + navLinks + "</ul></nav>" +
+    '<main id="main" class="main" tabindex="-1"></main>' +
+    '<aside class="adrail" aria-label="Advertisement">' +
+    '<p class="ad-label">Advertisement</p>' +
+    '<div class="ad-slot" id="ad-slot" data-ad-width="' + AD_SLOT.width + '" data-ad-height="' + AD_SLOT.height + '">' +
+    '<p class="ad-slot-title">Overwolf Ads</p>' +
+    '<p class="ad-slot-size">' + AD_SLOT.width + " x " + AD_SLOT.height + "</p>" +
+    '<p class="ad-slot-note">Placeholder - no ad is loaded in this preview</p>' +
+    "</div>" +
+    '<p class="rail-disclaimer">' + esc(RIOT_DISCLAIMER) + "</p>" +
+    "</aside>" +
+    "</div>"
+  );
+}
+
+function setNavCurrent(page) {
+  for (const a of document.querySelectorAll(".nav-link")) {
+    if (a.dataset.page === page) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+}
+
+function paintCompBook(focusDetail) {
+  const comps = MOCK.compbook.comps;
+  const visible = filterComps(comps, state.filters);
+  const selected = pickSelected(visible, state.compId);
+  const list = document.getElementById("cb-items");
+  list.innerHTML = visible.map((c) => compListItem(c, selected && selected.comp_id)).join("");
+  document.getElementById("cb-count").textContent =
+    "Showing " + visible.length + " of " + comps.length + " lines";
+  document.getElementById("cb-detail").innerHTML = compDetail(selected);
+  for (const b of document.querySelectorAll("[data-filter-source]")) {
+    b.setAttribute("aria-pressed", b.dataset.filterSource === state.filters.source ? "true" : "false");
+  }
+  for (const b of document.querySelectorAll("[data-filter-cost]")) {
+    const v = b.dataset.filterCost === "any" ? null : Number(b.dataset.filterCost);
+    b.setAttribute("aria-pressed", v === state.filters.cost ? "true" : "false");
+  }
+  if (focusDetail) {
+    const h = document.getElementById("cb-detail-title");
+    if (h) h.focus({ preventScroll: false });
+  }
+}
+
+function selectComp(compId) {
+  // Selection inside the Comp Book: update aria-current in place and repaint
+  // only the detail pane, so the clicked list entry keeps focus.
+  state.compId = compId;
+  const visible = filterComps(MOCK.compbook.comps, state.filters);
+  const selected = pickSelected(visible, compId);
+  for (const a of document.querySelectorAll(".cb-item")) {
+    if (selected && a.dataset.comp === selected.comp_id) a.setAttribute("aria-current", "true");
+    else a.removeAttribute("aria-current");
+  }
+  document.getElementById("cb-detail").innerHTML = compDetail(selected);
+}
+
+function render() {
+  const route = parseRoute(window.location.hash);
+  const main = document.getElementById("main");
+  if (route.page === "compbook" && state.page === "compbook") {
+    selectComp(route.compId);
+    return;
+  }
+  state.page = route.page;
+  state.compId = route.compId;
+  setNavCurrent(route.page);
+  if (route.page === "compbook") {
+    main.innerHTML = renderCompBookShell();
+    paintCompBook(false);
+  } else if (route.page === "review") {
+    main.innerHTML = renderReview();
+  } else if (route.page === "about") {
+    main.innerHTML = renderAbout();
+  } else {
+    main.innerHTML = renderHome();
+  }
+  document.title = (document.getElementById("page-title") || {}).textContent + " - Amberstone";
+  main.scrollTop = 0;
+}
+
+function onClick(ev) {
+  const src = ev.target.closest("[data-filter-source]");
+  if (src) {
+    state.filters.source = src.dataset.filterSource;
+    paintCompBook(false);
+    return;
+  }
+  const cost = ev.target.closest("[data-filter-cost]");
+  if (cost) {
+    state.filters.cost = cost.dataset.filterCost === "any" ? null : Number(cost.dataset.filterCost);
+    paintCompBook(false);
+    return;
+  }
+  const statLink = ev.target.closest("[data-source]");
+  if (statLink) {
+    state.filters = { source: statLink.dataset.source, cost: null, query: "" };
+    return; // the href routes to the Comp Book, which paints with this filter
+  }
+  const consent = ev.target.closest('[data-action="consent"]');
+  if (consent) {
+    const note = document.getElementById("consent-note");
+    if (note) note.hidden = !note.hidden;
+  }
+}
+
+function onInput(ev) {
+  if (ev.target && ev.target.id === "cb-query") {
+    state.filters.query = ev.target.value;
+    paintCompBook(false);
+  }
+}
+
+export function init() {
+  document.body.innerHTML = shellHtml();
+  // Size the ad slot from AD_SLOT through the CSSOM (allowed under the CSP;
+  // an inline style attribute would not be).
+  const slot = document.getElementById("ad-slot");
+  slot.style.width = AD_SLOT.width + "px";
+  slot.style.height = AD_SLOT.height + "px";
+  document.addEventListener("click", onClick);
+  document.addEventListener("input", onInput);
+  window.addEventListener("hashchange", render);
+  if (!window.location.hash) window.location.replace("#/home");
+  render();
+}
+
+if (typeof document !== "undefined" && typeof window !== "undefined") {
+  init();
+}

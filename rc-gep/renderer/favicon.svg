@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Amberstone">
+  <rect width="64" height="64" rx="12" fill="#16130e"/>
+  <polygon points="32,10 52,24 44,52 20,52 12,24" fill="#f0a830"/>
+  <polygon points="32,10 52,24 32,30 12,24" fill="#ffc14d"/>
+  <polygon points="32,30 44,52 20,52" fill="#d98b1f"/>
+</svg>

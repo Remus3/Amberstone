@@ -25,6 +25,7 @@
 import { scrub } from "./scrub.js";
 import { Forwarder, loadToken, defaultSpoolPath } from "./forward.js";
 import { FEATURES, isTftGameId } from "./features.js";
+import { createDesktopWindow } from "./window.js";
 
 // Minimal console logger that NEVER prints a token or a raw event body.
 const defaultLogger = {
@@ -169,6 +170,10 @@ async function bootstrap() {
   const gep = packages.gep;
 
   wireGep({ gep, forwarder, logger });
+
+  // RM-2154: the front-facing desktop window (Comp Book + post-game review,
+  // Overwolf Ads slot in this window only).
+  createDesktopWindow({ BrowserWindow: electron.BrowserWindow, shell: electron.shell, logger });
 
   // ow-electron emits 'ready' on the gep package once it is live.
   packages.on("ready", (_e, name) => logger.info("gep package ready: " + name));
