@@ -22,6 +22,7 @@
  */
 
 import { CHAMPS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const _LS_INCLUDE_KEY = "rc-replay-events-include";
 
@@ -80,7 +81,7 @@ let _replayEventsMockPromise = null;
 function _replayEventsMockLoad() {
   if (_replayEventsMockPromise) return _replayEventsMockPromise;
   _replayEventsMockPromise = fetch("/data/ui_mock/replay.json", { cache: "no-store" })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .catch(() => null);
   return _replayEventsMockPromise;
 }

@@ -28,6 +28,7 @@
 // cc_conditional_pressure.js fetch discipline.
 
 import { resolveChampNames } from './cc_conditional_pressure.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const _DSR_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSR_INFLIGHT = Object.create(null);  // cacheKey -> the open request
@@ -162,7 +163,7 @@ export function fetchDsRelscore(champ, mode, items, level, onLand) {
     sent = Promise.reject(_e);
   }
   Promise.resolve(sent)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((data) => settle(data), () => settle(null))
     .catch(() => {});
 }

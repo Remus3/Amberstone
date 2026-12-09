@@ -21,7 +21,7 @@
 //     name / plaintext / tree fields go through the same cleaner (they can
 //     carry LoL markup too). The result feeds the app tooltip's data-tt-html.
 
-import { escHtml } from "./helpers.js";
+import { escHtml, releaseBody } from "./helpers.js";
 
 // S144-U-445: a GOOD dictionary is kept for the page's life. A failed one
 // (non-2xx - the routes answer 404 / 500 on a missing or unreadable file -,
@@ -202,7 +202,7 @@ function _loadDict(c, url, parse, apply, kind, result) {
     sent = Promise.reject(err);
   }
   Promise.resolve(sent)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))  // RM-2174
     .then((j) => {
       let parsed = null;
       try { parsed = parse(j); } catch (_) { parsed = null; }

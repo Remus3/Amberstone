@@ -21,7 +21,7 @@
 // only, single cache + TTL, inflight guard, sig-dedup, no DOM writes outside
 // renderPlaystyleLabels(), degraded text on error.
 
-import { escHtml } from '../lib/helpers.js';
+import { escHtml, releaseBody } from '../lib/helpers.js';
 
 const _MOUNT = 'playstyle-labels-card';
 const _TTL_MS = 5 * 60 * 1000;
@@ -212,7 +212,7 @@ export function renderPlaystyleLabels() {
   if (_inflight) return;
   _inflight = true;
   fetch('/api/playstyle-labels', { cache: 'no-store' })
-    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => (r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       if (data && data.ok !== false) {
         _cache = data; _ts = Date.now();

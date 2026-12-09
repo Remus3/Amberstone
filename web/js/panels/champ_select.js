@@ -1,6 +1,6 @@
 // Champ Select panel - full-page view rendered during ChampSelect
 // phase: pick&ban + build chooser + SR Draft Theatre + analyzer.
-import { el, escHtml } from '../lib/helpers.js';
+import { el, escHtml, releaseBody } from '../lib/helpers.js';
 import { state } from '../lib/state.js';
 import { ITEMS, CHAMPS, champDisplayName } from '../lib/items_index.js';
 import { sumImg, sumName } from '../lib/summoner_spells.js';
@@ -58,7 +58,7 @@ function lcuCmd(cmdObj) {
     method: "POST", cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(cmdObj),
-  }).then((r) => (r && r.ok ? r.json() : null)).catch(() => null);
+  }).then((r) => (r && r.ok ? r.json() : releaseBody(r))).catch(() => null);
 }
 
 // Poll /api/lcu-cmd-result for the agent's response to a queued LCU
@@ -200,7 +200,7 @@ function handleChampSelect(lcu) {
       bench: bench,
     }),
   })
-    .then((r) => r.ok ? r.json() : null)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
     .then((data) => {
       _CS_LIVE.inflight = false;
       if (!data || !data.ok) return;
@@ -239,7 +239,7 @@ function _csvFireCmd(cmd) {
     method: "POST", cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(cmd),
-  }).then((r) => (r && r.ok ? r.json() : null)).catch(() => null);
+  }).then((r) => (r && r.ok ? r.json() : releaseBody(r))).catch(() => null);
 }
 function _csvOnLaneSwap(cellId) {
   if (cellId == null) return;
@@ -613,7 +613,7 @@ function _csvWrSlotFetch(champId, champNm, el) {
   const opts = { credentials: "same-origin", cache: "no-store" };
   if (ctl) opts.signal = ctl.signal;
   fetch(url, opts)
-    .then((r) => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)))
+    .then((r) => r.ok ? r.json() : (releaseBody(r), Promise.reject(new Error("HTTP " + r.status))))
     .then((data) => settle(data, !(data && data.ok === true)))
     .catch(() => settle(null, true));
 }
@@ -1293,7 +1293,7 @@ function _csvFetchCounterPicks(role, enemyIds, excludeIds, onLoad) {
   if (role && role !== "-") url += `&role=${encodeURIComponent(role)}`;
   if (x.length) url += `&exclude=${encodeURIComponent(x.join(","))}`;
   fetch(url)
-    .then((r) => r.ok ? r.json() : null)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
     .then((j) => {
       _CSV_COUNTER_INFLIGHT[key] = false;
       if (j && j.ok) {
@@ -1329,7 +1329,7 @@ function _csvFetchTeamDamage(teamIds, onLoad) {
   const url = "/api/champ-select/team-damage-mix?team_ids="
             + encodeURIComponent(t.join(","));
   fetch(url)
-    .then((r) => r.ok ? r.json() : null)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
     .then((j) => {
       _CSV_TDMG_INFLIGHT[key] = false;
       if (j && j.ok) {
@@ -1984,7 +1984,7 @@ function _csvFetchCompVerdict(cs, variants, currentVariant) {
   if (isMock) {
     _CSV_COMPVERDICT.inflight = true;
     fetch("/data/ui_mock/champ_select_aram.json", { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : null))
+      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((json) => {
         _CSV_COMPVERDICT.inflight = false;
         _CSV_COMPVERDICT.data = (json && json.aram_comp_verdict) || null;
@@ -2014,7 +2014,7 @@ function _csvFetchCompVerdict(cs, variants, currentVariant) {
       variants: variantRows, current_variant: activeVariant,
     }),
   })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((json) => {
       _CSV_COMPVERDICT.inflight = false;
       if (json && json.ok) {
@@ -2356,7 +2356,7 @@ function _csvFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
   const isMock = !!(document && document.body && document.body.dataset.uiMock === "1");
   if (isMock) {
     fetch(_csvMockFixtureUrl(), { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : null))
+      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((data) => {
         _CSV_CAPGAP_INFLIGHT[key] = false;
         _CSV_CAPGAP_CACHE[key] = (data && data.capability_gap) || false;
@@ -2372,7 +2372,7 @@ function _csvFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
       champion: myChamp, enemies: enemyNames, mode, level: 6, items: [],
     }),
   })
-    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => (r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       _CSV_CAPGAP_INFLIGHT[key] = false;
       // null (flag OFF / no gap) -> store `false` so the `in` guard above
@@ -2494,7 +2494,7 @@ function _csvFetchAdaptiveSummoners(champion, enemyIds, baseSummoners, role) {
             + `&base=${encodeURIComponent((baseSummoners || []).join(","))}`
             + `&role=${encodeURIComponent(role || "")}`;
   fetch(url, { cache: "no-store" })
-    .then((r) => r.ok ? r.json() : null)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
     .then((data) => {
       _CSV_ADAPT_INFLIGHT[key] = false;
       if (data && data.ok) {
@@ -2625,7 +2625,7 @@ function _csvFetchArchetype(champion) {
   fetch("/api/cs-archetype-pick?champion=" + encodeURIComponent(champion), {
     cache: "no-store",
   })
-    .then((r) => r.ok ? r.json() : null)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
     .then((data) => {
       _CSV_ARCH_INFLIGHT[champion] = false;
       if (data && data.ok && data.pick) {
@@ -3151,7 +3151,7 @@ function _csvFetchDsBuilds(champion, dsMode, archetype) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   })
-    .then((r) => r.ok ? r.json() : null)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
     .then((data) => {
       _CSV_DS_INFLIGHT[key] = false;
       if (data && data.ok && Array.isArray(data.ranked) && data.ranked.length) {
@@ -3183,7 +3183,7 @@ function _csvFetchUserVariants(champion, mode) {
   const isMock = !!(document && document.body && document.body.dataset.uiMock === "1");
   if (isMock) {
     fetch(_csvMockFixtureUrl(), { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : null))
+      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((data) => {
         _CSV_USER_INFLIGHT[key] = false;
         const bv = (data && data.build_variants) || {};
@@ -3201,7 +3201,7 @@ function _csvFetchUserVariants(champion, mode) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ champion, mode }),
   })
-    .then((r) => r.ok ? r.json() : null)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
     .then((data) => {
       _CSV_USER_INFLIGHT[key] = false;
       // Mark "empty" with [] (truthy in lookup) so we don't refetch
@@ -3236,7 +3236,7 @@ function _csvFetchRunePages(champion, mode) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ champion, mode }),
   })
-    .then((r) => r.ok ? r.json() : null)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
     .then((data) => {
       _CSV_RUNEPAGES_INFLIGHT[key] = false;
       const pages  = (data && Array.isArray(data.pages))  ? data.pages  : [];
@@ -3824,7 +3824,7 @@ function _csvApplyLoadout(champion, variantKey, mode, overrideSummoners, overrid
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .catch(() => null)
     .finally(() => { _CSV_APPLY_INFLIGHT[key] = false; });
 }
@@ -4468,7 +4468,7 @@ function _csvFetchPickBanRecs(role, queueId, opts, onLoad) {
   if (enemies.length) url += `&enemies=${encodeURIComponent(enemies.join(","))}`;
   if (mySumms.length) url += `&my_summoners=${encodeURIComponent(mySumms.join(","))}`;
   fetch(url)
-    .then((r) => r.ok ? r.json() : null)
+    .then((r) => r.ok ? r.json() : releaseBody(r))
     .then((j) => {
       _CSV_PB_INFLIGHT[cacheKey] = false;
       if (j && j.ok) {

@@ -20,6 +20,7 @@
 // byName maps normalized-name -> "Aatrox". See _abCanonicalId.
 
 import { _resolveChampId } from '../lib/items_index.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const _AB_CONTAINER_ID = "aram-balance-panel";
 
@@ -122,7 +123,7 @@ function _abEnsureFetched(onLand) {
     }
   }, _AB_CFG.fetchTimeoutMs);
   Promise.resolve(req)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((j) => {
       if (attempt !== _AB.attempt || !_AB.fetching) return;
       const good = !!j && j.ok === true && _abIsMap(j.champions);

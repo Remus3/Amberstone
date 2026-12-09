@@ -504,8 +504,12 @@ def _node_render(tmp_path, payload) -> dict:
     src = RENDERER.read_text(encoding="utf-8")
     imp = "import { CHAMPS } from '../lib/items_index.js';"
     assert imp in src
-    (tmp_path / "ccp.mjs").write_text(src.replace(imp, "const CHAMPS = {};"),
-                                      encoding="utf-8")
+    # RM-2174 C56: the fetch path releases an unread body through helpers.js.
+    rel = "import { releaseBody } from '../lib/helpers.js';"
+    assert rel in src
+    (tmp_path / "ccp.mjs").write_text(
+        src.replace(imp, "const CHAMPS = {};").replace(rel, "const releaseBody = () => null;"),
+        encoding="utf-8")
     (tmp_path / "run.mjs").write_text(NODE_HARNESS, encoding="utf-8")
     r = subprocess.run([node, str(tmp_path / "run.mjs"), json.dumps(payload)],
                        capture_output=True, text=True, timeout=60, cwd=tmp_path)

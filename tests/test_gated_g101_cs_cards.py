@@ -447,9 +447,14 @@ def _node_run(tmp_path, mode):
     names_stub = "const champDisplayName = (id) => (id == null ? '' : String(id));"
     pbw_src = _src(PBW_JS)
     assert names in src and names in pbw_src
+    # RM-2174 C56: both fetch paths release an unread body through helpers.js.
+    rel = "import { releaseBody } from '../lib/helpers.js';"
+    rel_stub = "const releaseBody = () => null;"
+    assert rel in src and rel in pbw_src
     (tmp_path / "dsso.mjs").write_text(
-        src.replace(imp, stub).replace(names, names_stub), encoding="utf-8")
-    (tmp_path / "pbw.mjs").write_text(pbw_src.replace(names, names_stub), encoding="utf-8")
+        src.replace(imp, stub).replace(names, names_stub).replace(rel, rel_stub), encoding="utf-8")
+    (tmp_path / "pbw.mjs").write_text(
+        pbw_src.replace(names, names_stub).replace(rel, rel_stub), encoding="utf-8")
     (tmp_path / "run.mjs").write_text(
         NODE_HARNESS % (json.dumps(DSSO_PAYLOAD), json.dumps(PBW_PAYLOAD)), encoding="utf-8")
     r = subprocess.run([node, str(tmp_path / "run.mjs"), mode], capture_output=True,

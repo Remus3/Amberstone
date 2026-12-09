@@ -22,7 +22,7 @@
 // a raw error string - repo Error-Handling rule).
 
 import { CHAMPS, DDRAGON_FALLBACK_VERSION, champDisplayName } from '../lib/items_index.js';
-import { escHtml } from '../lib/helpers.js';
+import { escHtml, releaseBody } from '../lib/helpers.js';
 
 const _MOUNT = 'bi-bench-mount';
 const _PANE = 'bi-bench';            // S144-U-404 mode tab / tabpanel ids
@@ -377,7 +377,7 @@ export function renderChampBenchmarks() {
   if (_INFLIGHT[mode]) return;
   _INFLIGHT[mode] = true;
   fetch(_url(mode), { headers: { 'Accept': 'application/json' } })
-    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((r) => (r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status))))
     .then((data) => {
       if (!data || data.ok === false) { _degraded(); return; }
       _CACHE[mode] = data; _TS[mode] = Date.now();

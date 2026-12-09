@@ -27,6 +27,8 @@
 //   * every request carries a timeout, so a hung fetch cannot hold the
 //     in-flight slot forever.
 
+import { releaseBody } from "./helpers.js";
+
 const _ROUTE = "/api/dictionary/champion-tags";
 
 // A tag is rendered as text inside innerHTML AND as a CSS class suffix, so
@@ -112,7 +114,7 @@ async function _fetchBody() {
     const init = { cache: "default" };
     if (ctl) init.signal = ctl.signal;
     const r = await fetch(_ROUTE, init);
-    if (!r || !r.ok) return { error: `HTTP ${r ? r.status : "no response"}` };
+    if (!r || !r.ok) { releaseBody(r); return { error: `HTTP ${r ? r.status : "no response"}` }; }  // RM-2174
     return { body: await r.json() };
   } finally {
     if (timer !== null) clearTimeout(timer);

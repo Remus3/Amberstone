@@ -21,7 +21,9 @@ contract the moment the list grows.
      scheduled task's Last Result stays a reassuring 0.
 
 tools/hotkey_listener.py resolves no token (it drives local hotkeys and does
-not publish), so invariant 2 does not apply to it. The exemption is derived
+not publish), so invariant 2 does not apply to it; since s185 C56 it forwards
+the profile-optional RC_DASH_TOKEN on its decision POST, admitted only in the
+shape ``_sends_only_the_optional_dash_token`` checks. The exemption is derived
 from the source at collection time rather than skipped inside a test, and it
 is itself asserted - an exempt agent must send no X-RC-Token - so it evaporates
 the moment that agent grows one.
@@ -109,15 +111,45 @@ TOKEN_AGENTS = [n for n in AGENT_PY if _defines_token_resolver(_tree(n)[1])]
 TOKENLESS_AGENTS = [n for n in AGENT_PY if n not in TOKEN_AGENTS]
 
 
+def _token_constants(node: ast.AST) -> int:
+    return sum(1 for n in ast.walk(node)
+               if isinstance(n, ast.Constant) and n.value == "X-RC-Token")
+
+
+def _sends_only_the_optional_dash_token(tree: ast.Module) -> bool:
+    """Every X-RC-Token lives in ``_dash_headers``, which reads RC_DASH_TOKEN.
+
+    s185 C56: the dashboard's control gate is profile-OPTIONAL - the service
+    host exports RC_DASH_TOKEN in the packaged profile only (REL-3) and the dev
+    dashboard runs no gate - so an agent that answers a control POST (the
+    hotkey listener's /api/decisions/<id>) must send it when set and must
+    START when it is blank. That is not the always-required token invariant 2
+    guards, and is admitted only in this exact shape.
+    """
+    funcs = [n for n in ast.walk(tree)
+             if isinstance(n, ast.FunctionDef) and n.name == "_dash_headers"]
+    if len(funcs) != 1:
+        return False
+    inner = funcs[0]
+    reads_env = any(isinstance(n, ast.Constant) and n.value == "RC_DASH_TOKEN"
+                    for n in ast.walk(inner))
+    total = _token_constants(tree)
+    return reads_env and total >= 1 and total == _token_constants(inner)
+
+
 @pytest.mark.parametrize("name", TOKENLESS_AGENTS)
 def test_tokenless_agent_publishes_nothing(name):
     """The exemption from the guard below has to be EARNED, not assumed.
 
     Partitioning at collection time rather than skipping inside the test keeps
     this a real assertion: if a currently-tokenless agent ever grows an
-    X-RC-Token publish, this fails and it moves into TOKEN_AGENTS.
+    X-RC-Token publish, this fails and it moves into TOKEN_AGENTS. The one
+    admitted shape is the profile-optional dashboard token
+    (``_sends_only_the_optional_dash_token``).
     """
-    src, _tree_ = _tree(name)
+    src, tree = _tree(name)
+    if _sends_only_the_optional_dash_token(tree):
+        return
     assert "X-RC-Token" not in src, (
         f"tools/{name} sends X-RC-Token but defines no _resolve_auth_token - "
         "give it a resolver so the tokenless-start guard applies to it."

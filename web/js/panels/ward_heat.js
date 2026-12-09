@@ -38,6 +38,8 @@
 //   cannot freeze old (or the last game's) counts on the strip. Ages are read
 //   off a monotonic clock.
 
+import { releaseBody } from "../lib/helpers.js";
+
 const _FETCH_INTERVAL_MS = 4000;   // server already caches 2s; client polls 4s
 const _FETCH_TIMEOUT_MS = 8000;
 const _STALE_MS = 15000;           // about three missed polls
@@ -203,7 +205,7 @@ export function fetchWardHeat(onLand) {
   }, _WH_CFG.timeoutMs);
   _WH_INFLIGHT.timer = timer;
   Promise.resolve(req)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       if (!finish()) return;
       if (_isPayload(data)) {

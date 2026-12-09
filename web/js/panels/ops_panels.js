@@ -40,6 +40,8 @@
 // - S144-T-1899: a call while a run is in flight shares that run, so ticks
 //   never stack fetches and an older answer never paints over a newer one.
 
+import { releaseBody } from "../lib/helpers.js";
+
 const ENDPOINTS = Object.freeze({
   seam:  "/api/ops/seam-map",
   drift: "/api/ops/drift-strip",
@@ -151,7 +153,7 @@ async function _get(url, timeoutMs) {
     } catch (e) {
       throw e instanceof RouteError ? e : new RouteError(NO_ANSWER, e);
     }
-    if (!res || !res.ok) {
+    if (!res || !res.ok) { releaseBody(res);  // RM-2174
       const st = res && Number.isSafeInteger(res.status) ? res.status : "?";
       throw new RouteError("HTTP " + st);
     }

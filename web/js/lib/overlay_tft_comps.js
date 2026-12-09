@@ -53,6 +53,7 @@
 // .ovt-head row come from overlay.css and overlay_tft.js. ASCII only.
 
 import { registerTftOverlayPanel, renderTftOverlay, TFT_PLANNER_SLOT } from "./overlay_tft.js";
+import { releaseBody } from "./helpers.js";
 
 export const COMPBOOK_URL = "/api/tft/engine/compbook";
 export const COMPBOOK_MOCK_URL = "/data/ui_mock/tft_compbook.json";
@@ -788,7 +789,7 @@ export function createCompsController(deps = {}) {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
-      if (!r || !r.ok) throw new Error("http");
+      if (!r || !r.ok) { releaseBody(r); throw new Error("http"); }  // RM-2174
       const body = await r.json();
       if (!_usable(body)) throw new Error("shape");
       S.payload = isMock() && S.mockPick !== undefined ? _withPick(body, S.mockPick) : body;
@@ -829,7 +830,7 @@ export function createCompsController(deps = {}) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ comp_id: compId }),
       });
-      if (!r || !r.ok) throw new Error("select");
+      releaseBody(r); if (!r || !r.ok) throw new Error("select");  // RM-2174: reply never read
     } catch (_e) {
       S.payload = _withPick(S.payload, prev === undefined ? null : prev);
       repaint();

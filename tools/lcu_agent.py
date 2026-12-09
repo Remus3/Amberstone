@@ -80,6 +80,7 @@ from core.log_rotation import (  # noqa: E402
     DEFAULT_MAX_BYTES,
     SafeRotatingFileHandler,
 )
+from core.dashboard_origin import dashboard_origin
 from core.log_scrub import install_root_redaction
 from core.polled_json import atomic_write_text  # noqa: E402
 from core.runtime_paths import state_path
@@ -122,11 +123,18 @@ log = logging.getLogger("lcu_agent")
 # this agent silently - it runs windowless under pythonw, where a dead
 # upload is invisible. Precedent: tools/liveclient_relay._upload_url.
 LEGION = os.environ.get("RC_VISION_BASE", "http://127.0.0.1:8889")
-# Legion's HTTPS dashboard. Distinct from LEGION (vision relay :8889);
+# Legion's dashboard (:8888). Distinct from LEGION (vision relay :8889);
 # carries the FU02 team-context refresh route + bearer-auth peer surfaces.
-# Loopback by default for the same reasons as LEGION above (1-PC, ADR-011);
-# it was a hardcoded LAN address. RC_DASHBOARD_BASE overrides.
-LEGION_DASHBOARD = os.environ.get("RC_DASHBOARD_BASE", "https://127.0.0.1:8888")
+# Loopback for the same reasons as LEGION above (1-PC, ADR-011). The SCHEME is
+# resolved per call (s185 C56, core/dashboard_origin.py): RC_DASHBOARD_BASE,
+# else the service host's measured origin, else the dashboard's own cert rule.
+# A fixed https default failed every post against the packaged plain-HTTP
+# dashboard.
+
+
+def _dashboard_base() -> str:
+    """The dashboard origin for this call (dashboard_origin never raises)."""
+    return dashboard_origin()
 # Token resolver: env -> config file -> "" (never a hardcoded token).
 def _token_candidates() -> list:
     # 1-PC consolidation (item 215): the agent now runs Legion-local, so it
@@ -1462,7 +1470,7 @@ def post_team_context_refresh(body: dict) -> tuple[bool, str]:
     surfaces as (False, "<reason>"). The route is local-only and
     unauthenticated since the cross-Claude bridge was decommissioned
     (ADR-012), so no bearer is sent."""
-    url = f"{LEGION_DASHBOARD}/api/team-context/refresh"
+    url = f"{_dashboard_base()}/api/team-context/refresh"
     data = json.dumps(body).encode()
     req = urllib.request.Request(
         url, data=data, method="POST",
@@ -1735,7 +1743,7 @@ def post_last_match_ingest(tracked_puuid: str, match_detail: dict) -> tuple[bool
     """POST the LCU match detail to Legion. Returns (ok, detail).
     No auth header - /api/last-match/ingest is loopback-trust only for now
     (matches existing convention for /upload-lcu)."""
-    url = f"{LEGION_DASHBOARD}/api/last-match/ingest"
+    url = f"{_dashboard_base()}/api/last-match/ingest"
     body = json.dumps({
         "tracked_puuid": tracked_puuid,
         "match_detail":  match_detail,

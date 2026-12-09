@@ -35,7 +35,7 @@
 // mode text on error (never a raw error string - repo Error-Handling rule).
 
 import { CHAMPS } from '../lib/items_index.js';
-import { escHtml } from '../lib/helpers.js';
+import { escHtml, releaseBody } from '../lib/helpers.js';
 
 const _MOUNT = 'bi-duration-mount';
 const _PANE = 'bi-duration';         // S144-U-404 mode tab / tabpanel ids
@@ -545,7 +545,7 @@ export function renderDurationWinrate() {
   if (_INFLIGHT[key]) return;
   _INFLIGHT[key] = true;
   fetch(_url(mode, champ), { headers: { 'Accept': 'application/json' } })
-    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((r) => (r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status))))
     .then((data) => {
       if (!data || data.ok === false) { _degraded(); return; }
       _CACHE[key] = data; _TS[key] = Date.now();

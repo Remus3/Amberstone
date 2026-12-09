@@ -557,8 +557,10 @@ def _build_server(app_dir: Path, handler_class, *, host: str | None = None,
     without the start-up side effects.
     """
     host = bind_host() if host is None else host
-    cert_path = Path(app_dir) / "ops" / "tls" / "rc.pem"
-    key_path = Path(app_dir) / "ops" / "tls" / "rc-key.pem"
+    # The pair rule is shared with RC's own clients (core/dashboard_origin.py,
+    # s185 C56), so they pick the scheme this listener serves.
+    from core.dashboard_origin import tls_pair_paths
+    cert_path, key_path = tls_pair_paths(Path(app_dir))
     if cert_path.exists() and key_path.exists():
         try:
             ctx = _tls_context(cert_path, key_path)

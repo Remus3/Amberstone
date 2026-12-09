@@ -22,6 +22,8 @@
 //   filled async once the fetch resolves. Re-rendering with the same
 //   (champId, items) within 60s hits the cache instead of refetching.
 
+import { releaseBody } from "../lib/helpers.js";
+
 // Damage-type hues come from the Y-07 data-viz tier (web/css/tokens.css
 // --data-dmg-*, re-pointed onto --ovx-dmg-* parts inside the overlay shell).
 // They are applied through arc.style.stroke, never setAttribute("stroke"):
@@ -78,7 +80,7 @@ async function _fetchMix(champId, items, level, mode) {
             + `&level=${level | 0}`
             + `&mode=${encodeURIComponent(mode)}`;
   const resp = await fetch(url, { cache: "no-store" });
-  if (!resp.ok) {
+  if (!resp.ok) { releaseBody(resp);  // RM-2174
     // 400 / 500 -> swallow + return null. Caller renders the "?" tile.
     return null;
   }

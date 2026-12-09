@@ -38,6 +38,7 @@
 // "AT RISK" over "You out-chain them".
 
 import { CHAMPS } from '../lib/items_index.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const _CCP_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _CCP_INFLIGHT = Object.create(null);
@@ -87,7 +88,7 @@ export function fetchCcConditionalPressure(allyNames, enemyNames, mode, onLand) 
     mode:  safeMode,
   });
   fetch("/api/cc-conditional-pressure?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => (r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       _CCP_INFLIGHT[key] = false;
       if (data) {

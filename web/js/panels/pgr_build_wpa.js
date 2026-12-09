@@ -19,6 +19,7 @@
  * route / empty corpus hides the strip rather than erroring the PGR.
  */
 import { ITEMS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const MOUNT_ID = 'pgr-build-wpa-mount';
 
@@ -106,11 +107,11 @@ function _indexSkills(items) {
 function _loadCareer() {
   if (_CAREER.promise) return _CAREER.promise;
   const item = fetch('/api/item-wpa?min_n=20', { cache: 'no-store' })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((d) => (d && d.ok && Array.isArray(d.items) ? d.items : []))
     .catch(() => []);
   const skill = fetch('/api/skill-wpa?min_n=20', { cache: 'no-store' })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((d) => (d && d.ok && Array.isArray(d.items) ? d.items : []))
     .catch(() => []);
   _CAREER.promise = Promise.all([item, skill]).then(([its, sks]) => {

@@ -220,9 +220,12 @@ class TestPostTeamContextRefresh(unittest.TestCase):
             ok, detail = agent.post_team_context_refresh(body)
         self.assertTrue(ok)
         self.assertEqual(detail, "ok")
+        # s185 C56: the scheme follows the real dashboard
+        # (core/dashboard_origin.py), so the URL is the resolver's origin.
         self.assertEqual(captured["url"],
-                         agent.LEGION_DASHBOARD + "/api/team-context/refresh")
-        self.assertTrue(agent.LEGION_DASHBOARD.startswith("https://127.0.0.1:")
+                         agent._dashboard_base() + "/api/team-context/refresh")
+        self.assertTrue(agent._dashboard_base().startswith(
+            ("https://127.0.0.1:", "http://127.0.0.1:"))
                         or "RC_DASHBOARD_BASE" in os.environ)
         self.assertEqual(captured["method"], "POST")
         self.assertIsNone(captured["auth"])   # no bearer post-decommission

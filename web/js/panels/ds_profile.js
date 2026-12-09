@@ -39,6 +39,7 @@
 
 import { resolveChampNames } from './cc_conditional_pressure.js';
 import { champDisplayName } from '../lib/items_index.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const _DSP_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DSP_INFLIGHT = Object.create(null);  // cacheKey -> the open request
@@ -280,7 +281,7 @@ export function fetchDsProfile(champion, mode, onLand) {
     sent = Promise.reject(_e);
   }
   Promise.resolve(sent)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((data) => settle(data), () => settle(null))
     .catch(() => {});
 }

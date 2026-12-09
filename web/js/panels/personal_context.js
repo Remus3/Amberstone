@@ -35,6 +35,8 @@
 //   FETCH_TIMEOUT_MS, so a later reply can never paint over a newer one;
 //   stopping the poll aborts a pending fetch.
 
+import { releaseBody } from "../lib/helpers.js";
+
 const SECTION_ID = "personal-context-section";
 const LIST_ID    = "personal-context-list";
 const EMPTY_ID   = "personal-context-empty";
@@ -316,7 +318,7 @@ export async function loadPersonalContext() {
       cache: "no-store",
       signal: ctrl.signal,
     });
-    if (!r.ok) {
+    if (!r.ok) { releaseBody(r);  // RM-2174
       // 500 or similar: keep prior state, do nothing. The next poll
       // will retry.
       return;

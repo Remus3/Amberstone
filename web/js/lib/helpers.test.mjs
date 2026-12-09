@@ -177,3 +177,137 @@ test("the dead exports fitText and fmtList are gone", () => {
   assert.strictEqual("fitText" in helpers, false);
   assert.strictEqual("fmtList" in helpers, false);
 });
+
+// ---------------------------------------------------------------------------
+// RM-2174 (s185 C53): a polled fetch whose non-2xx Response is dropped unread
+// leaked renderer handles in Chromium (the packaged profile's 502s from
+// /api/trending, /api/activity, /api/env, /api/locked-champion and
+// /api/advisories: about 1773 handles/h in C50's soak). releaseBody cancels
+// the unread body; every poller below must call it on its non-ok branch.
+// ---------------------------------------------------------------------------
+test("releaseBody cancels an unread body and returns null", async () => {
+  const { releaseBody } = helpers;
+  assert.strictEqual(typeof releaseBody, "function");
+  const r = new Response('{"error":"supervisor_unreachable"}', { status: 502 });
+  assert.strictEqual(r.bodyUsed, false);
+  assert.strictEqual(releaseBody(r), null);
+  await new Promise((res) => setTimeout(res, 0));
+  assert.strictEqual(r.bodyUsed, true, "the body was left unread");
+});
+
+test("releaseBody never throws on null, a read body or a body-less fake", async () => {
+  const { releaseBody } = helpers;
+  assert.strictEqual(releaseBody(null), null);
+  assert.strictEqual(releaseBody(undefined), null);
+  assert.strictEqual(releaseBody({ ok: false, status: 500 }), null);
+  const read = new Response("x", { status: 500 });
+  await read.text();
+  assert.strictEqual(releaseBody(read), null);
+  const locked = new Response("y", { status: 500 });
+  locked.body.getReader();
+  assert.strictEqual(releaseBody(locked), null);
+});
+
+test("every polled fetch releases its non-ok body (RM-2174 sibling sweep)", async () => {
+  const fs = await import("node:fs");
+  const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+  // [a literal on the main.js poller's fetch line, how many such lines]. The
+  // release rides on that same line, so no line below it moves (the RC2 QA
+  // doc cites main.js by line number).
+  const sites = [
+    ['fetch("/api/activity?limit=6")', 1],
+    ['fetch("/api/locked-champion")', 1],
+    ["fetch(`/api/trending?mode=${mode}&n=3`)", 1],
+    ['fetch("/api/env")', 1],
+    ['fetch("/api/advisories", { cache: "no-store" })', 1],
+    ['fetch("/api/ui-version", { cache: "no-store" })', 1],
+    ['fetch("/api/asset-stamp", { cache: "no-store" })', 1],
+    ['fetch("/api/health/all")', 1],
+    ['fetch("/api/state", { cache: "no-store" })', 3],   // pollIfStale, pollLcu, pollMinimap
+    ['fetch("/api/health", { cache: "no-store" })', 2],  // pollIfStale, fetchRcVersion
+  ];
+  const lines = read("../main.js").split("\n");
+  for (const [needle, want] of sites) {
+    const hits = lines.map((l, i) => [l, i]).filter(([l]) => l.includes(needle));
+    assert.strictEqual(hits.length, want, `main.js: ${needle} sites`);
+    for (const [l, i] of hits) {
+      assert.ok(l.includes(".then(releaseUnlessOk)"), `main.js:${i + 1} drops a non-ok body unread: ${needle}`);
+    }
+  }
+  const home = lines.findIndex((l) => l.includes('fetch("/api/home/summary"'));
+  assert.ok(home > 0 && lines[home + 2].includes(".then(releaseUnlessOk)"), "home summary poll");
+  assert.ok(read("../panels/coach_decisions.js").includes("if (!r || !r.ok) { releaseBody(r); return; }"),
+    "coach_decisions 1.5s poll");
+  assert.ok(read("../panels/active_match.js").includes(".then((r) => r.ok ? r.json() : releaseBody(r))"),
+    "active_match vision-state poll");
+});
+
+test("releaseUnlessOk releases a non-ok body, passes an ok one through untouched", async () => {
+  const { releaseUnlessOk } = helpers;
+  const bad = new Response("{}", { status: 502 });
+  assert.strictEqual(releaseUnlessOk(bad), bad);
+  await new Promise((res) => setTimeout(res, 0));
+  assert.strictEqual(bad.bodyUsed, true);
+  const good = new Response('{"a":1}', { status: 200 });
+  assert.strictEqual(releaseUnlessOk(good), good);
+  assert.deepStrictEqual(await good.json(), { a: 1 });
+  assert.strictEqual(releaseUnlessOk(null), null);
+});
+
+// ---------------------------------------------------------------------------
+// RM-2174 (s185 C56): the C53 fix covered the main.js pollers by name; this is
+// the repo-wide sweep of every web/js module for the two syntactic shapes that
+// drop a Response unread - `r.ok ? r.json() : <anything but releaseBody>` and
+// `if (!r.ok) return|throw ...` with no releaseBody on that line or the next.
+// Response variables only (r / res / resp / response / mockResp), so a payload
+// check like `if (!data.ok)` is never read as one. Other shapes (a POST whose
+// reply is never read at all) were fixed by hand in the same sweep.
+// ---------------------------------------------------------------------------
+const _RESP = "(?:r|res|resp|response|mockResp)";
+const _LEAK_TERNARY = new RegExp(
+  `\\b(${_RESP})\\s*(?:&&\\s*\\1\\s*)?\\.ok\\s*\\?\\s*(?:await\\s+)?\\1\\.(?:json|text)\\(\\)\\s*:(?!\\s*\\(?releaseBody\\()`);
+const _LEAK_IF = new RegExp(
+  `if\\s*\\(\\s*(?:!\\s*${_RESP}\\s*\\|\\|\\s*)?!\\s*${_RESP}\\.ok\\s*\\)`);
+
+test("the C56 leak patterns match the bad shapes and pass the released ones", () => {
+  assert.ok(_LEAK_TERNARY.test(".then((r) => r.ok ? r.json() : null)"));
+  assert.ok(_LEAK_TERNARY.test(".then((r) => (r && r.ok ? r.json() : null))"));
+  assert.ok(_LEAK_TERNARY.test("(r.ok ? r.json() : Promise.reject(r.status))"));
+  assert.ok(!_LEAK_TERNARY.test(".then((r) => r.ok ? r.json() : releaseBody(r))"));
+  assert.ok(!_LEAK_TERNARY.test("(r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status)))"));
+  assert.ok(!_LEAK_TERNARY.test("if (data && data.ok ? data.json() : null)"));
+  assert.ok(_LEAK_IF.test("if (!r.ok) return;"));
+  assert.ok(_LEAK_IF.test("if (!res || !res.ok) {"));
+  assert.ok(!_LEAK_IF.test("if (!data || !data.ok) return;"));
+});
+
+test("no web/js module drops a fetch Response unread (RM-2174 C56 sweep)", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const files = [];
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".js")) files.push(p);
+    }
+  })(root);
+  assert.ok(files.length > 50, `walk found only ${files.length} modules`);
+  const bad = [];
+  for (const f of files) {
+    const lines = fs.readFileSync(f, "utf8").split("\n");
+    lines.forEach((l, i) => {
+      const rel = path.relative(root, f).split(path.sep).join("/");
+      // A fetch already piped through releaseUnlessOk (the C53 pollers, up to
+      // three lines above) hands a non-ok Response on with its body released.
+      if (lines.slice(Math.max(0, i - 3), i + 1).join("\n").includes("releaseUnlessOk")) return;
+      if (_LEAK_TERNARY.test(l)) bad.push(`${rel}:${i + 1}`);
+      if (_LEAK_IF.test(l) && !(l + (lines[i + 1] || "")).includes("releaseBody(")) {
+        bad.push(`${rel}:${i + 1}`);
+      }
+    });
+  }
+  assert.deepStrictEqual(bad, [], `${bad.length} sites drop a non-ok body unread`);
+});

@@ -7,7 +7,7 @@
 // out of this module aborts the rest of that tick. Junk degrades to "not
 // shown", never to a throw, NaN, [object Object] or a markup string.
 // 7-bit ASCII source: rendered glyphs are \u escapes (S144-T-1880).
-import { el } from '../lib/helpers.js';
+import { el, releaseBody } from '../lib/helpers.js';
 import { state } from '../lib/state.js';
 import {
   ITEMS, ITEM_COSTS, DDRAGON_FALLBACK_VERSION,
@@ -101,7 +101,7 @@ function _listFetch(champion, mode) {
     method: "POST", cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ champion: champion, mode: mode }),
-  }), LIST_TIMEOUT_MS).then((r) => (r && r.ok ? r.json() : null));
+  }), LIST_TIMEOUT_MS).then((r) => (r && r.ok ? r.json() : releaseBody(r)));
 }
 
 // ITEMS, ITEM_COSTS, CHAMPS, SPELLS + all resolvers imported from lib/items_index.js.
@@ -627,7 +627,7 @@ function _ibPushItems(champion, variant, mode) {
       push_runes: false, push_summoners: false, push_items: true,
     }),
   })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then(settle, () => settle(null));
 }
 function _ibOnRowClick(variant) {

@@ -1225,23 +1225,45 @@ def port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.25) -> bool
         return False
 
 
+# RM-2174: one opener per scheme for the process lifetime. Built per call,
+# the TLS context (the whole Windows CA store, ~0.6 MB) sat in a reference
+# cycle with the failed-handshake traceback until a gen-2 GC, so the host's
+# private bytes climbed ~25 MB between collections (C50 soak, C53 measure).
+_HEALTH_OPENERS: dict[str, urllib.request.OpenerDirector] = {}
+_HEALTH_SCHEME: dict[tuple[str, int], str] = {}
+_HEALTH_LOCK = threading.Lock()
+
+
+def _health_opener(scheme: str) -> urllib.request.OpenerDirector:
+    with _HEALTH_LOCK:
+        opener = _HEALTH_OPENERS.get(scheme)
+        if opener is None:
+            handlers: List[Any] = [urllib.request.ProxyHandler({})]
+            if scheme == "https":
+                tls = ssl.create_default_context()
+                tls.check_hostname = False
+                tls.verify_mode = ssl.CERT_NONE
+                handlers.append(urllib.request.HTTPSHandler(context=tls))
+            opener = urllib.request.build_opener(*handlers)
+            _HEALTH_OPENERS[scheme] = opener
+        return opener
+
+
 def fetch_health_origin(port: int, host: str = "127.0.0.1",
                         timeout: float = 1.0) -> Optional[str]:
     """The origin serving a HEALTHY RC on `port` (GET /api/health answers
     health.json with `alive` true), or None. Loopback only; TLS is tried
     first with verification off (a local mkcert leaf), then plain HTTP. A
-    closed port costs one short connect, never two full HTTP timeouts."""
+    closed port costs one short connect, never two full HTTP timeouts.
+    RM-2174: the scheme that last answered healthy is tried first, so a
+    plain-HTTP dashboard (the packaged profile) is not sent a TLS hello on
+    every 10 s health tick."""
     if not port_open(port, host):
         return None
-    tls = ssl.create_default_context()
-    tls.check_hostname = False
-    tls.verify_mode = ssl.CERT_NONE
-    no_proxy = urllib.request.ProxyHandler({})
-    for scheme in ("https", "http"):
-        handlers: List[Any] = [no_proxy]
-        if scheme == "https":
-            handlers.append(urllib.request.HTTPSHandler(context=tls))
-        opener = urllib.request.build_opener(*handlers)
+    last = _HEALTH_SCHEME.get((host, port))
+    order = ("https", "http") if last != "http" else ("http", "https")
+    for scheme in order:
+        opener = _health_opener(scheme)
         try:
             with opener.open(f"{scheme}://{host}:{port}/api/health", timeout=timeout) as r:
                 if r.status != 200:
@@ -1252,6 +1274,7 @@ def fetch_health_origin(port: int, host: str = "127.0.0.1",
         except Exception:   # noqa: BLE001 - http.client raises a wide family
             continue
         if isinstance(doc, dict) and doc.get("alive"):
+            _HEALTH_SCHEME[(host, port)] = scheme
             return f"{scheme}://{host}:{port}"
     return None
 

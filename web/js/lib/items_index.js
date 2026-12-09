@@ -3,7 +3,7 @@
 // Callers that need to re-render after load should listen to the custom
 // events: "rc:items-ready", "rc:champs-ready", "rc:spells-ready".
 
-import { stripTags } from "./helpers.js";
+import { stripTags, releaseBody } from "./helpers.js";
 
 // Pre-hydration DDragon patch fallback - unreachable in practice (the
 // loaders below overwrite .version before consumers render, and a stale
@@ -152,7 +152,7 @@ export function _resolveSpell(name) {
 (async () => {
   try {
     const r = await fetch("/data/items_index.json");
-    if (!r.ok) return;
+    if (!r.ok) { releaseBody(r); return; }  // RM-2174
     const j = await r.json();
     ITEMS.version = j.version || ITEMS.version;
     ITEMS.byName = j.byName || {};
@@ -171,7 +171,7 @@ export function _resolveSpell(name) {
 (async () => {
   try {
     const r = await fetch("/data/items_costs.json");
-    if (!r.ok) return;
+    if (!r.ok) { releaseBody(r); return; }  // RM-2174
     const j = await r.json();
     ITEM_COSTS.byId = j.byId || {};
     ITEM_COSTS.ready = true;
@@ -296,7 +296,7 @@ export function ensureItemDict() {
     sent = Promise.reject(err);
   }
   Promise.resolve(sent)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))  // RM-2174
     .then((j) => {
       let parsed = null;
       try { parsed = _parseItemDict(j); } catch (_) { parsed = null; }
@@ -366,7 +366,7 @@ export function parseItemTooltip(detail) {
 (async () => {
   try {
     const r = await fetch("/data/champions_index.json?v=2026-11-11");
-    if (!r.ok) return;
+    if (!r.ok) { releaseBody(r); return; }  // RM-2174
     const j = await r.json();
     CHAMPS.version = j.version || CHAMPS.version;
     CHAMPS.byName = j.byName || {};
@@ -380,7 +380,7 @@ export function parseItemTooltip(detail) {
 (async () => {
   try {
     const r = await fetch("/data/spells_index.json");
-    if (!r.ok) return;
+    if (!r.ok) { releaseBody(r); return; }  // RM-2174
     const j = await r.json();
     SPELLS.byName = j.byName || {};
     SPELLS.ready = true;
@@ -391,7 +391,7 @@ export function parseItemTooltip(detail) {
 (async () => {
   try {
     const r = await fetch("/data/champion_aliases.json");
-    if (!r.ok) return;
+    if (!r.ok) { releaseBody(r); return; }  // RM-2174
     const j = await r.json();
     for (const [k, v] of Object.entries(j)) _CHAMP_RENAME_OVERRIDES[k] = v;
   } catch (_) {}

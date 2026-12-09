@@ -56,6 +56,7 @@ from __future__ import annotations
 import ctypes
 import json
 import logging
+import os
 import queue
 import ssl
 import sys
@@ -63,6 +64,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
 
@@ -70,18 +72,49 @@ from pathlib import Path
 # sys.path[0] is tools/ and the repo's own packages are invisible.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from core.dashboard_origin import dashboard_origin
 from core.log_rotation import LFRotatingFileHandler  # noqa: E402
 from core.log_scrub import install_handler_redaction
 from core.polled_json import atomic_write_text  # noqa: E402
 from core.runtime_paths import state_path
 
 # -- Config --------------------------------------------------------------------
-# Loopback: RC and this listener share the box (1-PC, ADR-011). It was a
-# hardcoded LAN address; host names and addresses are per-host config now.
-LEGION_BASE   = "https://127.0.0.1:8888"
-DECISIONS_URL = f"{LEGION_BASE}/api/decisions"
+# Loopback: RC and this listener share the box (1-PC, ADR-011). The SCHEME is
+# not fixed (s185 C56): the dashboard serves https only when its mkcert pair
+# exists, and an installed app ships none, so a hard-coded https failed every
+# poll there. dashboard_base() follows the real dashboard (core/dashboard_origin.py:
+# the service host's measured origin, else the dashboard's own cert rule),
+# re-read every ORIGIN_TTL_S so a dashboard restarted under another scheme is
+# picked up without restarting this listener.
+DECISIONS_PATH = "/api/decisions"
 POLL_S        = 2.0
 HTTP_TIMEOUT  = 3.0
+ORIGIN_TTL_S  = 30.0
+_ORIGIN_CACHE: dict[str, float | str] = {}
+
+
+def dashboard_base(now: Callable[[], float] = time.monotonic) -> str:
+    """The dashboard origin, cached for ORIGIN_TTL_S (dashboard_origin never raises)."""
+    t = now()
+    cached = _ORIGIN_CACHE.get("origin")
+    if isinstance(cached, str) and t - float(_ORIGIN_CACHE.get("at", 0.0)) < ORIGIN_TTL_S:
+        return cached
+    origin = dashboard_origin()
+    _ORIGIN_CACHE["origin"] = origin
+    _ORIGIN_CACHE["at"] = t
+    return origin
+
+
+def _dash_headers() -> dict[str, str]:
+    """``X-RC-Token`` when the service host exported RC_DASH_TOKEN, else nothing.
+
+    REL-3 (ADR-021 D4): the packaged profile gates control POSTs on that token,
+    and ``POST /api/decisions/<id>`` is a control endpoint
+    (dashboard/_handler.py ``_CONTROL_PREFIXES``). The dev profile sets no token
+    and runs no gate, so the listener sends none there and starts either way.
+    """
+    tok = os.environ.get("RC_DASH_TOKEN", "").strip()
+    return {"X-RC-Token": tok} if tok else {}
 
 # Overlay ACTIVE-toggle signal file. Ctrl+Shift+A (id 3) stamps this with the
 # current epoch time on each press; rc-shell's main process polls it and flips
@@ -173,7 +206,7 @@ class DecisionCache:
 
     def refresh(self) -> None:
         try:
-            req = urllib.request.Request(DECISIONS_URL)
+            req = urllib.request.Request(dashboard_base() + DECISIONS_PATH)
             with urllib.request.urlopen(
                 req, timeout=HTTP_TIMEOUT, context=_SSL_CTX
             ) as r:
@@ -200,11 +233,11 @@ def _refresh_loop(cache: DecisionCache, stop: threading.Event) -> None:
 
 # -- POST a choice -------------------------------------------------------------
 def post_choice(decision_id: str, choice: str) -> bool:
-    url = f"{LEGION_BASE}/api/decisions/{decision_id}"
+    url = f"{dashboard_base()}{DECISIONS_PATH}/{decision_id}"
     body = json.dumps({"choice": choice, "note": "via hotkey"}).encode()
     req = urllib.request.Request(
         url, data=body, method="POST",
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **_dash_headers()},
     )
     try:
         with urllib.request.urlopen(

@@ -46,7 +46,7 @@
 // a failure, so neither can pin the in-flight flag for the page lifetime
 // (S144-T-904).
 
-import { escHtml } from '../lib/helpers.js';
+import { escHtml, releaseBody } from '../lib/helpers.js';
 
 const _MOUNT = 'bi-opscore-mount';
 const _MODES = ['aram', 'sr', 'arena'];
@@ -318,7 +318,7 @@ export function renderOpScore() {
   let req;
   try { req = fetch(_url(), opts); } catch (e) { req = Promise.reject(e); }
   Promise.resolve(req)
-    .then((r) => (r && r.ok ? r.json() : Promise.reject(r && r.status)))
+    .then((r) => (r && r.ok ? r.json() : (releaseBody(r), Promise.reject(r && r.status))))
     .then((data) => {
       if (!data || data.ok !== true) { _degraded(key); return; }
       _CACHE[key] = data; _TS[key] = Date.now();

@@ -28,7 +28,7 @@
 // paint (the A/B/C <-> Alt+1/2/3 map), and a key already painted is
 // skipped (first wins) so one hotkey can never name two chips.
 
-import { stripCoachTags } from '../lib/helpers.js';
+import { stripCoachTags, releaseBody } from '../lib/helpers.js';
 
 import { directivesAllowed } from '../lib/live_directive_gate.js';
 
@@ -250,7 +250,7 @@ async function _postSelection(chip, state, timeoutMs = POST_TIMEOUT_MS) {
       body: JSON.stringify(body),
       ...(ctl ? { signal: ctl.signal } : {}),
     });
-    if (!r || !r.ok) {
+    releaseBody(r); if (!r || !r.ok) {  // RM-2174: the reply is never read
       console.warn("coach-choice POST failed:", r ? r.status : "no response");
       return false;
     }

@@ -28,6 +28,7 @@ import {
   hotkeyAction, seekTarget, costMoments,
 } from './review_player_model.js';
 import { modalLayerRendered } from '../lib/escape_layers.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const _RP = {
   matchId: null,      // id the current load was issued for
@@ -234,7 +235,7 @@ function _wireOnce() {
 function _loadCost(matchId, seq) {
   if (_RP.trackedTeam !== 100 && _RP.trackedTeam !== 200) return;
   fetch("/api/post-game-wpa?match_id=" + encodeURIComponent(matchId))
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((d) => {
       if (seq !== _RP.seq || !d || !Array.isArray(d.events)) return;
       _RP.cost = costMoments(d.events, _RP.trackedTeam);
@@ -272,7 +273,7 @@ export function loadReviewPlayer(matchId, trackedTeam) {
   if (cost) { cost.replaceChildren(); cost.hidden = true; }
   if (!matchId || (document.body && document.body.dataset.uiMock === "1")) return;
   fetch("/api/recordings/" + encodeURIComponent(matchId))
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((d) => {
       if (seq !== _RP.seq || !d || !d.has_video || !d.video_url) return;
       _RP.sidecar = d;
