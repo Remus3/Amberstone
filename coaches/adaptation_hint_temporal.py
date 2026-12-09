@@ -72,7 +72,12 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 def _read_mode(mode: str, label: str) -> list[dict]:
     """Every ``matches`` row of one mode DB as a dict over the present
-    ``_COLUMNS``; [] when the DB is absent, unreadable or has no table."""
+    ``_COLUMNS``; [] when the DB is absent, unreadable or has no table.
+
+    s185 C31b (CodeQL 127): the mode is allow-listed HERE too, at the sink,
+    not only inside ``_db`` (a query-string mode reaches this function)."""
+    if mode not in SUPPORTED_MODES:
+        return []
     db = _db(mode)
     if db is None:
         return []

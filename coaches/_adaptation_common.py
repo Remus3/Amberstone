@@ -55,7 +55,21 @@ def _db(mode: str) -> Path | None:
     _facade = sys.modules.get("coaches.adaptation_hint")
     if _facade is not None:
         base = getattr(_facade, "DB_DIR", DB_DIR)
-    p = base / f"{mode}.db"
+    # s185 C31b (CodeQL py/path-injection 127): ``mode`` can arrive from an
+    # HTTP query (agents/_supervisor_http.py). The allow-list above already
+    # refuses anything else; this is defence in depth in the form CodeQL
+    # models as a sanitiser - a normalised path checked with startswith on
+    # the normalised root plus a separator. abspath (not realpath) keeps
+    # the returned path equal to ``base / f"{mode}.db"`` for every allowed
+    # mode and an absolute base (no 8.3 or symlink expansion).
+    if not isinstance(mode, str) or "\x00" in mode:
+        return None
+    root = os.path.abspath(base)
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    candidate = os.path.abspath(os.path.join(root, f"{mode}.db"))
+    if not candidate.startswith(prefix):
+        return None
+    p = Path(candidate)
     return p if p.exists() else None
 
 

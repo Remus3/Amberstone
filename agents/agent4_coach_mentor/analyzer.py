@@ -470,10 +470,24 @@ class _Matchup:
 
 class Analyzer:
     def __init__(self, mode: str) -> None:
-        if mode not in SUPPORTED_MODES:
+        # s185 C31b (CodeQL py/path-injection 128 / 129): ``mode`` can come
+        # from a supervisor HTTP body. The allow-list is the real gate; the
+        # containment check is defence in depth in the form CodeQL models as
+        # a sanitiser (normalised path + startswith on the normalised root
+        # plus a separator). abspath keeps the path equal to
+        # ``DB_DIR / f"{mode}.db"`` for every allowed mode and an absolute
+        # DB_DIR (no 8.3 or symlink expansion).
+        db_path = None
+        if mode in SUPPORTED_MODES and isinstance(mode, str) and "\x00" not in mode:
+            root = os.path.abspath(DB_DIR)
+            prefix = root if root.endswith(os.sep) else root + os.sep
+            candidate = os.path.abspath(os.path.join(root, f"{mode}.db"))
+            if candidate.startswith(prefix):
+                db_path = Path(candidate)
+        if db_path is None:
             raise ValueError(f"unsupported mode: {mode}")
         self._mode = mode
-        self._db_path = DB_DIR / f"{mode}.db"
+        self._db_path = db_path
 
     # ---- main entry point -----------------------------------------
     def analyze(self) -> dict:

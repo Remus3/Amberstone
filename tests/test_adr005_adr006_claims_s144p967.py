@@ -35,6 +35,14 @@ from tests._repo_walk import REPO_ROOT
 _ADR5 = "docs/adr/ADR-005-tailscale-magicdns.md"
 _ADR6 = "docs/adr/ADR-006-riot-api-key-policy.md"
 _HTTP_CLIENT = re.compile(r"urlopen|urllib\.request|requests\.(?:get|post|request)|httpx|aiohttp")
+# s185 C31b (CodeQL py/incomplete-url-substring-sanitization 117): a Riot
+# host is matched ANCHORED on host boundaries, never as a bare substring:
+# riotgames.com or a dotted subdomain of it (an f-string placeholder such as
+# "{region}" counts as a label), not preceded by a host character and not
+# followed by one (so "notriotgames.com" and "riotgames.com.evil.example"
+# are not Riot hosts).
+_RIOT_HOST = re.compile(
+    r"(?<![A-Za-z0-9.-])(?:[A-Za-z0-9{}_-]+\.)*riotgames\.com(?!\.?[A-Za-z0-9-])")
 
 
 def _read(rel: str) -> str:
@@ -99,9 +107,19 @@ def _riot_http_files() -> list[str]:
         if rel.startswith("tests/") or "_archive" in rel:
             continue
         text = _read(rel)
-        if "riotgames.com" in text and _HTTP_CLIENT.search(text):
+        if _RIOT_HOST.search(text) and _HTTP_CLIENT.search(text):
             hits.append(rel)
     return hits
+
+
+def test_riot_host_matcher_is_anchored_on_host_boundaries():
+    for s in ("https://americas.api.riotgames.com/lol",
+              'f"https://{region}.api.riotgames.com"',
+              "riotgames.com", "see riotgames.com."):
+        assert _RIOT_HOST.search(s), s
+    for s in ("https://notriotgames.com/x", "https://riotgames.com.evil.example/",
+              "https://riotgames.community/", "https://evil.example/riotgames-com"):
+        assert not _RIOT_HOST.search(s), s
 
 
 def test_adr006_only_core_riot_api_talks_to_riot():

@@ -158,12 +158,31 @@ def test_csp_forbids_network_and_no_remote_script_or_ad_sdk():
             assert marker not in text, (p, marker)
 
 
+# s185 C31b (CodeQL py/redos 130): the old `\s*\+?\s*` between string
+# literals let two \s* runs split one whitespace run every possible way, so
+# a long run of blanks with no closing ";" backtracked exponentially. With the
+# "+" and its trailing blanks one optional group, a whitespace run has exactly
+# one parse.
+_DISCLAIMER_RE = re.compile(r"RIOT_DISCLAIMER =\s*((?:\"[^\"]*\"\s*(?:\+\s*)?)+);")
+
+
+def test_disclaimer_regex_is_linear_on_long_whitespace():
+    import time
+    hostile = 'RIOT_DISCLAIMER =""' + ' ""' * 5000 + " " * 20000
+    t0 = time.perf_counter()
+    assert _DISCLAIMER_RE.search(hostile) is None
+    assert time.perf_counter() - t0 < 2.0
+    ok = 'RIOT_DISCLAIMER = "a" +\n  "b"   +   "c";'
+    m = _DISCLAIMER_RE.search(ok)
+    assert m and "".join(re.findall(r"\"([^\"]*)\"", m.group(1))) == "abc"
+
+
 def test_riot_disclaimer_is_verbatim_from_the_spec():
     spec = SPEC.read_text(encoding="utf-8")
     sec = spec.split("## 5. Riot mandatory disclaimer (verbatim)", 1)[1].split("##", 1)[0]
     want = " ".join(sec.split())
     app_js = (RENDERER / "app.js").read_text(encoding="ascii")
-    m = re.search(r"RIOT_DISCLAIMER =\s*((?:\"[^\"]*\"\s*\+?\s*)+);", app_js)
+    m = _DISCLAIMER_RE.search(app_js)
     assert m
     got = "".join(re.findall(r"\"([^\"]*)\"", m.group(1)))
     assert got == want
