@@ -12,8 +12,11 @@ nothing ever listens on ``:8890`` and those panels were dead.
 
 Fix: the packaged profile exports ``RC_PHASE3_SERVICE=off``; with it the
 dashboard forwards nothing and answers in-process (``dashboard/_phase3_local.py``):
-trending and locked-champion from the same helpers ``:8890`` calls, activity /
-advisories / env as the honest empty Phase-3-less shapes. The dev profile is
+trending from the same helper ``:8890`` calls, locked-champion / activity /
+advisories / env as the honest empty Phase-3-less shapes (the champion fallback
+lives in the Phase 3 tree, which no packaged bundle ships - the first C56 build
+was refused by the bundle's import-closure check when this module imported it,
+so a guard below pins that it never does). The dev profile is
 unchanged - a dead ``:8890`` there is still a real outage and still a 502.
 """
 from __future__ import annotations
@@ -96,21 +99,16 @@ def closed_supervisor(monkeypatch):
 
 @pytest.fixture
 def stub_helpers(monkeypatch):
-    """Never read the real mode DBs or probe the real LCU."""
-    import agents.agent5_ui.champion_fallback as cf
+    """Never read the real mode DBs."""
     import coaches.adaptation_hint as ah
-    calls: dict[str, list] = {"trends": [], "champ": []}
+    calls: dict[str, list] = {"trends": []}
 
     def _trends(mode, n=3):
         calls["trends"].append((mode, n))
         return {"mode": mode, "hot": [{"champion": "Vayne"}], "cold": []}
 
-    def _champ(force_fresh=False):
-        calls["champ"].append(force_fresh)
-        return {"champion": "Tristana", "source": "match_db"}
 
     monkeypatch.setattr(ah, "kda_trends", _trends)
-    monkeypatch.setattr(cf, "current_champion", _champ)
     return calls
 
 
@@ -185,8 +183,24 @@ def test_the_local_shapes_match_what_the_pollers_read(served, closed_supervisor,
     assert json.loads(body)["hot"] == [{"champion": "Vayne"}]
     assert stub_helpers["trends"] == [("aram", 3)]
     _, _, body = _get(served, "/api/locked-champion?fresh=1")
-    assert json.loads(body) == {"champion": "Tristana", "source": "match_db"}
-    assert stub_helpers["champ"] == [True]
+    assert json.loads(body) == {"champion": None, "source": None, "phase3": False}
+
+
+def test_the_local_module_never_imports_the_phase3_tree():
+    """agents/ is excluded from every packaged bundle (tools/build_portable.py
+    R_PHASE3); a static import of it here makes the bundle build refuse."""
+    import ast
+    tree = ast.parse((ROOT / "dashboard" / "_phase3_local.py").read_text(encoding="utf-8"))
+    mods = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            mods.add(node.module)
+        elif isinstance(node, ast.Import):
+            mods.update(a.name for a in node.names)
+    assert not any(m == "agents" or m.startswith("agents.") for m in mods), mods
+    from tools import build_portable as bp
+    assert bp.exclusion_reason("agents/agent5_ui/champion_fallback.py") == bp.R_PHASE3
+    assert bp.exclusion_reason("dashboard/_phase3_local.py") is None
 
 
 def test_trending_without_a_mode_maps_every_supported_mode(served, closed_supervisor,

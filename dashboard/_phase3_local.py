@@ -13,11 +13,14 @@ A profile without Phase 3 says so with ``RC_PHASE3_SERVICE=off`` (services.json
 profile env; the dashboard is main.py under the supervisor and inherits it).
 Then nothing is forwarded and :func:`local_answer` replies in-process:
 
-- ``/api/trending`` and ``/api/locked-champion`` are stateless reads, so they
-  call the SAME helpers the ``:8890`` handlers call
-  (``coaches.adaptation_hint.kda_trends``,
-  ``agents.agent5_ui.champion_fallback.current_champion``) with the same
-  query parsing and clamps - real data, not a stub.
+- ``/api/trending`` is a stateless read, so it calls the SAME helper the
+  ``:8890`` handler calls (``coaches.adaptation_hint.kda_trends``) with the
+  same query parsing and clamps - real data, not a stub.
+- ``/api/locked-champion`` answers ``{"champion": null, "source": null}``:
+  its ``:8890`` helper (``agents/agent5_ui/champion_fallback.py``) lives in
+  the Phase 3 tree, which no packaged bundle carries (``tools/build_portable.py``
+  ``R_PHASE3``; importing it here fails the bundle's import-closure check).
+  The champion pill's primary source, the live client, is unaffected.
 - ``/api/activity``, ``/api/advisories`` and ``/api/env`` read the Phase 3
   supervisor's in-memory scheduler / warm session / latency buffer. Without
   Phase 3 none of those exist, so the answer is the shape ``:8890`` gives with
@@ -92,10 +95,10 @@ def _trending(qs: Mapping[str, list[str]]) -> dict[str, Any]:
     return {"by_mode": {m: kda_trends(m, n=n) for m in SUPPORTED_MODES}}
 
 
-def _locked_champion(qs: Mapping[str, list[str]]) -> dict[str, Any]:
-    from agents.agent5_ui.champion_fallback import current_champion
-    force = (qs.get("fresh") or ["0"])[0] in ("1", "true")
-    return current_champion(force_fresh=force)
+def _locked_champion(_qs: Mapping[str, list[str]]) -> dict[str, Any]:
+    # Never import agents/ here: a packaged bundle does not ship it (see the
+    # module doc), and the bundle builder refuses a closure that needs it.
+    return {"champion": None, "source": None, "phase3": False}
 
 
 _ROUTES = {
