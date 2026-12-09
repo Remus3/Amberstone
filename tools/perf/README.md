@@ -6,9 +6,11 @@ table of whatever is already running (today the dev profile, later the
 installed app).
 
 - `budgets.json` - the ONE budgets file (schema 1). Initial budgets from
-  ADR-021 D8 / PACKAGING_PLAN REL-8; `measured_baseline` holds the first
-  real measurement (s185 C50, 2026-12-09, local, agent session) beside them.
-  A missed budget is reported and filed, never loosened to fit.
+  ADR-021 D8 / PACKAGING_PLAN REL-8; `measured_baseline` holds the latest
+  real measurement (s185 C55, 2026-12-09, local, agent session: a 35-minute
+  window-open soak plus the first DORMANT run) beside them, and
+  `baseline_history` keeps the earlier ones (C50). A missed budget is
+  reported and filed, never loosened to fit.
 - `sampler.py` - process-tree sampler. Per process per tick: pid, ppid, name,
   exe, private bytes, working set, handles, threads, GDI / USER objects
   (GetGuiResources), CPU percent of the whole machine, job membership
@@ -102,5 +104,20 @@ suite, not in the app. To check whether the app's own processes show it:
 
 A first green run of the release-QA workflow (it cannot run until main is
 pushed), the upgrade job, DORMANT / ACTIVE driving on the VM, `tracemalloc`
-deltas from the services, a DORMANT baseline, and leak slopes within
-budget (C50 measured breaches: RM-2174; the 4 h soak is RM-2173).
+deltas from the services, and leak slopes within budget. C55 measured: the
+C50 renderer handle leak and service-host growth are gone (RM-2174); shell
+main, main.py and the renderer still grow faster than 1 MB/h (RM-2180);
+DORMANT CPU passes but DORMANT RAM is 267 MB against 150 (RM-2181); the
+4 h soak is RM-2173.
+
+## Driving DORMANT locally
+
+DORMANT needs both the `--dormant` flag and the saved "Launch when Riot
+Client opens" pref (`{"lifecycle": {"launchWithRiot": true}}` in
+`<userData>/rc-shell-state.json`). Use a walk userData
+(`--user-data-dir=<walk folder>`), never a real profile, and pass the same
+`--user-data-dir` to the `--quit` launch (the single-instance lock is keyed
+on userData, so `release_qa.py quit`'s bare `--quit` cannot reach it). The
+pref registers a login item (`HKCU\...\Run`, value `com.amberstone.shell`):
+afterwards set the pref back to false and launch once so the app's own
+login-item API removes it, then check the Run key.

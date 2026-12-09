@@ -23,42 +23,51 @@
   },
   "measured_baseline": {
     "date": "2026-12-09",
-    "commit": "cb7fe9e5a4",
-    "run": "s185 C50, REL-8 local release smoke on this PC (not the CI VM): installed build, window open, 15 min tools/perf/fake_game_loop.py then 5 min idle, soak.py --interval 10, default 600 s warm-up",
-    "agent_env": "launched with --disable-gpu-sandbox (GPU process CreateProcess error_code=18 in the agent session, RM-2172) and RC_STATE_ROOT set to a walk folder (QA isolation); numbers from a normal desktop launch may differ",
-    "installer_mb": 191.582,
+    "commit": "f290f6c7ad",
+    "run": "s185 C55, REL-8 local release smoke on this PC (not the CI VM), after the C53 / C54 / C56 fixes: clean-clone build, installed build, window open, 35 min tools/perf/fake_game_loop.py then 5 min idle, soak.py --interval 10 --warmup 300 (5 min warm-up, so the slope window is 300-2400 s); then a DORMANT run: --hidden --dormant with launchWithRiot on in a walk userData, no Riot Client, 10 min soak.py --state dormant",
+    "agent_env": "launched with --disable-gpu-sandbox (GPU process CreateProcess error_code=18 in the agent session, RM-2172), RC_STATE_ROOT set to a walk folder and --user-data-dir set to a walk folder (QA isolation); numbers from a normal desktop launch may differ",
+    "installer_mb": 191.593,
     "exe_file_version": "1.0.0.2001",
     "exe_product_version": "1.0.0-beta.1",
-    "cold_start_window_s": 0.217,
-    "cold_start_services_ready_s": 5.281,
-    "active_game_cpu_percent_avg": 0.096,
-    "active_idle_cpu_percent_avg": 0.098,
-    "active_game_ram_mb_total_avg": 749.6,
-    "active_idle_ram_mb_total_avg": 783.4,
-    "dormant_cpu_percent_avg": null,
-    "dormant_ram_mb_total": null,
-    "dormant_note": "DORMANT (services off, watcher only) was not driven; the active RAM above is the whole window-open tree (12 processes), not a DORMANT figure",
-    "quit_to_zero_processes_s": 1.145,
+    "cold_start_window_s": 0.215,
+    "cold_start_services_ready_s": 5.283,
+    "active_game_cpu_percent_avg": 0.08,
+    "active_idle_cpu_percent_avg": 0.085,
+    "active_game_ram_mb_total_avg": 746.5,
+    "active_idle_ram_mb_total_avg": 764.8,
+    "dormant_cpu_percent_avg": 0.087,
+    "dormant_ram_mb_total": 267.2,
+    "dormant_note": "DORMANT keeps 4 shell processes (main, gpu-process, network utility, renderer: the hidden companion window is still built and loaded) at about 266 MB working set; the Riot Client watcher adds a short-lived tasklist.exe + conhost.exe every 5 s. No listener on 8888, 8889 or 8860 while dormant (RM-2181)",
+    "quit_to_zero_processes_s": 0.492,
     "process_count": 12,
-    "listeners": "127.0.0.1:8888 and 127.0.0.1:8860 only; none after Quit",
-    "leak_window": "post-warm-up 600-1200 s (300 s of game, then the game end and 300 s idle); a 10-minute window, not the 4 h soak (RM-2173)",
+    "listeners": "127.0.0.1:8888 and 127.0.0.1:8860 only (plus a 0.0.0.0 UDP socket in the network utility from the Google Fonts @import in web/css/dashboard.css, RM-2182); none after Quit; none while dormant",
+    "leak_window": "post-warm-up 300-2400 s (1800 s of game, then the game end and about 300 s idle); 35 minutes, not the 4 h soak (RM-2173)",
     "leak_private_mb_per_h": {
-      "renderer": 72.435,
-      "service_host": 53.079,
-      "shell_main": 16.659,
-      "main_py": 16.093,
-      "network_utility": 0.887,
-      "other_services_max": -0.047
+      "shell_main": 13.245,
+      "main_py": 8.234,
+      "renderer": 3.777,
+      "network_utility": 0.757,
+      "gpu_process": -144.232,
+      "gpu_process_game_window_300_2100_s": 9.667,
+      "service_host": -0.02,
+      "other_services_max": 0.023
     },
     "leak_handles_per_h": {
-      "renderer": 1773.189,
-      "gpu_process": 67.609,
-      "main_py": 21.616,
-      "shell_main": -8.332,
-      "service_host": 0.11,
-      "other_services_max": 0.0
+      "main_py": 9.318,
+      "renderer": 3.5,
+      "gpu_process": 0.743,
+      "shell_main": -2.397,
+      "network_utility": -3.414,
+      "service_host": -0.015,
+      "other_services_max": 0.02
     },
-    "monotonic_handle_growth": ["renderer"],
+    "dormant_private_mb_per_h": {
+      "shell_main": 43.157,
+      "gpu_process": -0.057,
+      "renderer": 0.139,
+      "network_utility": -0.591
+    },
+    "monotonic_handle_growth": [],
     "gdi_objects_total": 43,
     "gdi_per_h": 0.0,
     "verdicts": {
@@ -66,9 +75,23 @@
       "cold_start_to_window": "pass",
       "active_idle_cpu": "pass",
       "quit_to_zero": "pass",
-      "leak_private_mb_per_h": "breach (renderer, service_host, shell_main, main_py; RM-2174)",
-      "leak_handles_per_h": "breach (renderer monotonic, gpu_process, main_py; RM-2174)",
-      "dormant_cpu_ram": "not measured"
+      "leak_private_mb_per_h": "breach (shell_main, main_py, renderer; RM-2180)",
+      "leak_handles_per_h": "pass",
+      "dormant_cpu": "pass",
+      "dormant_ram": "breach (267.2 MB >= 150; RM-2181)"
     }
-  }
+  },
+  "baseline_history": [
+    {
+      "date": "2026-12-09",
+      "commit": "cb7fe9e5a4",
+      "run": "s185 C50, window open, 15 min fake game then 5 min idle, 600 s warm-up (10-minute slope window); DORMANT not driven",
+      "installer_mb": 191.582,
+      "active_idle_cpu_percent_avg": 0.098,
+      "active_idle_ram_mb_total_avg": 783.4,
+      "leak_private_mb_per_h": {"renderer": 72.435, "service_host": 53.079, "shell_main": 16.659, "main_py": 16.093},
+      "leak_handles_per_h": {"renderer": 1773.189, "gpu_process": 67.609, "main_py": 21.616},
+      "monotonic_handle_growth": ["renderer"]
+    }
+  ]
 }
