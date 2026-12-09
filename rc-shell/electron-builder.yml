@@ -80,6 +80,13 @@ extraResources:
     filter:
       - "**/*"
 
+# s185 C49 (installer size, tools/perf/budgets.json installer_mb_max): the UI
+# is English only, so the Chromium locale paks ship for en-US alone (49 MB on
+# disk across 55 locales before). Chromium falls back to en-US for any other
+# system locale; tests/test_installer_size_c49.py pins the list.
+electronLanguages:
+  - en-US
+
 win:
   target: nsis
   # S5 / REL-2: the RC-original Amberstone icon (assets/brand, 9 sizes).

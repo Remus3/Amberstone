@@ -762,12 +762,45 @@ def unguarded_gated_imports(root: Path, rels: Iterable[str]) -> list:
     return sorted(set(found))
 
 
+# s185 C49 (installer size): per-patch generation folders whose reader serves
+# only the NEWEST generation holding a given file name. The laning tables
+# (core/laning_scenario_precompute.py load_laning_scenarios) read the current
+# patch's table, else the newest patch folder that has one (_latest_available_
+# patch); no runtime caller pins an older patch. Measured at C49: the two
+# superseded generations are 4 tables, 252 MB on disk, ~9 MB of installer.
+R_SUPERSEDED = ("superseded data generation: its reader serves only the newest "
+                "patch folder holding the same file")
+GENERATION_ROOTS = ("data/daemon_slayer/laning_scenarios/",)
+
+
+def _generation_key(patch: str) -> tuple:
+    return tuple(int(p) if p.isdigit() else -1 for p in patch.split("."))
+
+
+def superseded_generations(index_files: Iterable[str]) -> set:
+    """Return the GENERATION_ROOTS files an equally named file in a newer
+    patch folder supersedes (`<root><patch>/<name>`, numeric patch order)."""
+    groups: dict = {}
+    for rel in index_files:
+        for base in GENERATION_ROOTS:
+            parts = rel[len(base):].split("/") if rel.startswith(base) else []
+            if len(parts) == 2:
+                groups.setdefault((base, parts[1]), []).append((parts[0], rel))
+    out = set()
+    for gens in groups.values():
+        newest = max(gens, key=lambda g: _generation_key(g[0]))
+        out.update(rel for _patch, rel in gens if rel != newest[1])
+    return out
+
+
 def plan_bundle(root: Path, index_files: Iterable[str], *,
                 distribution: bool = False) -> BundlePlan:
     root = Path(root)
     plan = BundlePlan()
+    superseded = superseded_generations(set(index_files))
     for rel in sorted(set(index_files)):
-        reason = exclusion_reason(rel, distribution=distribution)
+        reason = exclusion_reason(rel, distribution=distribution) or (
+            R_SUPERSEDED if rel in superseded else None)
         if reason:
             plan.excluded.setdefault(reason, []).append(rel)
             continue

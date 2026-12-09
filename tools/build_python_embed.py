@@ -274,6 +274,11 @@ def pip_install_command(pin: EmbedPin, requirements: Path, target_site: Path,
         str(python_exe), "-I", "-m", "pip", "install",
         "--isolated", "--no-input", "--disable-pip-version-check",
         "--require-hashes", "--only-binary=:all:",
+        # s185 C49: no __pycache__ in the bundle (~33 MB on disk). The
+        # packaged services compile into the per-user state root instead
+        # (PYTHONPYCACHEPREFIX, ops/launcher/service_host.py), where a
+        # bundled .pyc would never be read anyway.
+        "--no-compile",
         "--platform", pin.platform,
         "--python-version", f"{major}.{minor}",
         "--implementation", "cp",
