@@ -83,6 +83,19 @@ test("cyclePlan: the documented argv (-I, the cycle script, root, run, source, c
   assert.strictEqual(p.timeoutMs, bu.CYCLE_TIMEOUT_MS);
 });
 
+test("cyclePlan: a relocated state root rides as a top-level --state-root (WA9, s185 C49)", () => {
+  const state = path.join(path.dirname(path.resolve(ROOT)), "state-root");
+  const run = plan({ stateRoot: state });
+  assert.deepStrictEqual(run.args.slice(0, 7), ["-I", CYCLE, "--root", path.resolve(ROOT),
+    "--state-root", path.resolve(state), "run"]);
+  const resume = plan({ mode: "resume", stateRoot: state });
+  assert.deepStrictEqual(resume.args.slice(2, 7), ["--root", path.resolve(ROOT),
+    "--state-root", path.resolve(state), "resume"]);
+  for (const bad of [null, "", "relative/dir", 7]) {
+    assert.ok(!plan({ stateRoot: bad }).args.includes("--state-root"), String(bad));
+  }
+});
+
 test("cyclePlan: each missing piece disables the cycle with a reason", () => {
   assert.strictEqual(plan({ isPackaged: false }).reason, "checkout-launch");
   assert.strictEqual(plan({ root: "relative" }).reason, "no-root");

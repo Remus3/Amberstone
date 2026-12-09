@@ -86,13 +86,16 @@ resolver): `packaged` = the shell's RC_STATE_ROOT, else
 <APPDATA>/Amberstone/backend for an installed bundle (else the backend
 root), exported to every service as RC_STATE_ROOT;
 `dev` = the backend root (the checkout), RC_STATE_ROOT stripped. The host's
-own status file, pid lock, log, generated supervisor config and the
-per-user secrets (vision token) live under the state root. Still under the
-install root, because a frozen or install-coupled consumer reads them there:
-the supervisor request channel (frozen ops/rc_supervisor.py and main.py's
-DevRuntime), host_stops.json (the shell-run update cycle) and the PKG-2
-deploy key. In the packaged profile no dash_token.txt is written: the gate
-token is the shell's secret, or a per-run token when none came.
+own status file, pid lock, log, generated supervisor config, host_stops.json
+and the per-user secrets (vision token, PKG-2 deploy key) live under the
+state root; the shell hands the same root to update_cycle.py as
+--state-root, and the deploy worker reads RC_STATE_ROOT (s185 C49). Still
+under the install root, because a frozen consumer reads it there: the
+supervisor request channel (frozen ops/rc_supervisor.py and main.py's
+DevRuntime). In the packaged profile no dash_token.txt is written: the gate
+token is the shell's secret, or a per-run token when none came. Packaged
+services get PYTHONPYCACHEPREFIX=<state root>/pycache and the host itself
+writes no bytecode, so no .pyc lands in the install dir (s185 C49).
 
 Status: <state root>/ops/runtime/launcher_status.json, written atomically and rewritten
 at least every STATUS_HEARTBEAT_S while the host lives. Schema 1 is the
@@ -214,7 +217,7 @@ _TERMINATE_WAIT_MS = 5000
 DEPLOY_STOP_GRACE_S = 150.0
 # PKG-6b fix round 3 (R1): every stop that asks the supervisor to shut down
 # (it then stops main.py, failing any deploy's heartbeat wait) is recorded
-# FIRST in ops/runtime/launcher/host_stops.json, so the update cycle can
+# FIRST in <state root>/ops/runtime/launcher/host_stops.json, so the update cycle can
 # tell a deploy that failed because the app was quit from a bad release.
 HOST_STOP_HISTORY = 16
 
@@ -784,6 +787,19 @@ def _runtime_paths_module() -> ModuleType:
 
 
 STATE_ROOT_ENV = "RC_STATE_ROOT"   # core/runtime_paths.py STATE_ROOT_ENV (a test pins it)
+# s185 C49 (C47's install smoke: 27 .pyc files appeared under the install dir
+# after one start). Decision: the packaged services compile into
+# <state root>/pycache via PYTHONPYCACHEPREFIX, and the host process itself
+# (python -I, which ignores that variable) sets sys.dont_write_bytecode.
+# Alternatives: PYTHONDONTWRITEBYTECODE=1 (refused: every start would
+# recompile main.py's whole import graph); precompiling at build time
+# (refused: a bigger installer, and a backend update replaces .py files, so
+# Python would write fresh .pyc into the install dir again). Why: the prefix
+# keeps the compile cache, per user, beside the rest of the runtime state,
+# and makes the bundle's own __pycache__ dead weight (the embed is built
+# with pip --no-compile, tools/build_python_embed.py).
+PYCACHE_PREFIX_ENV = "PYTHONPYCACHEPREFIX"
+PYCACHE_DIR = "pycache"
 
 
 def resolve_state_root(profile: str, root: Path,
@@ -1522,6 +1538,8 @@ class ServiceHost:
         out = dict(env)
         if self.profile == "packaged":
             out[STATE_ROOT_ENV] = str(self.state_root)
+            # s185 C49: no service writes .pyc into the install dir.
+            out[PYCACHE_PREFIX_ENV] = str(self.state_root / PYCACHE_DIR)
         elif _env_has(os.environ, STATE_ROOT_ENV):
             out[STATE_ROOT_ENV] = None
         return out
@@ -1694,7 +1712,7 @@ class ServiceHost:
             rt.restart_records = [record]
             graceful = False
             if rt.spec.role == "supervisor":
-                record_host_stop(self.runtime_dir, f"restart:{record['id']}")   # R1
+                record_host_stop(self.state_runtime_dir, f"restart:{record['id']}")   # R1
                 try:
                     rt.restart_request = write_shutdown_request(
                         self.runtime_dir, f"restart:{record['id']}")
@@ -1783,7 +1801,7 @@ class ServiceHost:
     def _stop_owned(self, reason: str) -> None:
         request: Optional[Path] = None
         sup = next((rt for rt in self._services if rt.spec.role == "supervisor"), None)
-        record_host_stop(self.runtime_dir, reason)   # R1: before main.py is stopped
+        record_host_stop(self.state_runtime_dir, reason)   # R1: before main.py is stopped
         if sup is not None and sup.alive():
             try:
                 request = write_shutdown_request(self.runtime_dir, reason)
@@ -2023,6 +2041,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--no-stdin", action="store_true",
                     help="do not treat stdin as the quit channel")
     args = ap.parse_args(argv)
+    if args.profile == "packaged":
+        # s185 C49: before any by-path module load (runtime_paths, first_run,
+        # log_scrub), so the host never writes __pycache__ into the install.
+        sys.dont_write_bytecode = True
 
     root = Path(args.root).resolve()
     # WA9: the profile picks the state root; the host's own log and pid lock

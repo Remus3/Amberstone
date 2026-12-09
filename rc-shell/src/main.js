@@ -3010,6 +3010,7 @@ function backendPlan(mode, restartsSent) {
     mode,
     restartsSent,
     root: backendRoot,
+    stateRoot: stateRelocated ? stateRoot : null, // WA9 (s185 C49): host status, host_stops, deploy key.
     python: hostPython,
     hostOwned: hostOwnsServices(),
     channel: updateChannel,

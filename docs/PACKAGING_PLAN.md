@@ -1210,10 +1210,14 @@ earlier, against the dev profile).
     `tests/test_wa9_runtime_state_root_s185c45a.py` `INSTALL_COUPLED` (a
     packaged host run against a read-only install, audit-hook recorded,
     with a misrouted-write positive control): `ops/runtime/supervisor_requests`
-    (frozen supervisor + DevRuntime channel), `ops/runtime/launcher/host_stops.json`
-    (read by the shell-run update cycle), `ops/runtime/deploy_request.key`
-    and its `ops/runtime/first_run` scratch (the PKG-2 deploy pipeline, which
-    also rewrites the install dir by design; WA9 part B).
+    (frozen supervisor + DevRuntime channel) only. s185 C49 routed
+    `ops/runtime/launcher/host_stops.json`, `ops/runtime/deploy_request.key`
+    and its `ops/runtime/first_run` scratch to the state root (the shell
+    hands update_cycle.py `--state-root`; the deploy worker resolves the key
+    through core/runtime_paths), and packaged services compile into
+    `<state root>/pycache` (PYTHONPYCACHEPREFIX; the host itself writes no
+    bytecode). The frozen supervisor's own pid / log / status writes stay an
+    operator ask.
   - Inventory: every write-mode open, write_text / write_bytes, os.replace,
     mkdir, sqlite3.connect, FileHandler, json.dump and atomic_write line in
     the packaged closure (all tracked `.py` minus tests, scripts, docs,

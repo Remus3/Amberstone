@@ -145,7 +145,8 @@ function cyclesEnabled(opts) {
   return { enabled: false, reason: "checkout-launch" };
 }
 
-// The cycle spawn, or {enabled: false, reason}. opts: root, python (the
+// The cycle spawn, or {enabled: false, reason}. opts: root, stateRoot (the
+// host's RC_STATE_ROOT when relocated, else absent), python (the
 // host's interpreter), hostOwned, channel, shellVersion, parentPid, env,
 // isPackaged, probe (path -> "file" | null), mode ("run" default | "resume"),
 // restartsSent (resume only). A resume needs no owned host: it is how a
@@ -179,10 +180,13 @@ function cyclePlan(opts) {
   // REL-4: the shell's own channel rules (legacy dev -> beta, unknown -> stable).
   const channel = upd.normChannel(o.channel) || upd.DEFAULT_CHANNEL;
   let args;
+  // WA9 (s185 C49): the host keeps its status, host_stops.json and the
+  // deploy key under the state root; the cycle must read them there.
+  const stateArgs = isAbsLocal(o.stateRoot) ? ["--state-root", path.resolve(o.stateRoot.trim())] : [];
   if (mode === "run") {
-    args = ["-I", script, "--root", root, "run", "--source", src.source, "--channel", channel];
+    args = ["-I", script, "--root", root, ...stateArgs, "run", "--source", src.source, "--channel", channel];
   } else {
-    args = ["-I", script, "--root", root, mode];
+    args = ["-I", script, "--root", root, ...stateArgs, mode];
   }
   if (mode === "resume" && o.restartsSent === true) {
     args.push("--restarts-sent");
