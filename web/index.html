@@ -1613,6 +1613,17 @@
           </label>
           <div id="spend-gates-list" hidden></div>
         </div>
+        <!-- RM-2165: Riot Games legal disclaimer, verbatim from
+             docs/AMBERSTONE_PUBLIC_APP.md section 5 (Riot developer policy,
+             developer.riotgames.com/policies/general). Here and not in the
+             footer: the footer is one nowrap --hit-min row, and four lines of
+             legal text there would grow the bar on every view. The text is
+             pinned across every surface by
+             tests/test_riot_disclaimer_surfaces_rm2165.py. -->
+        <div class="settings-card settings-about">
+          <div class="settings-card-head">ABOUT</div>
+          <p class="settings-legal" id="riot-disclaimer">Amberstone isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+        </div>
       </div>
     </section>
 
