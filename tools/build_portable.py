@@ -282,6 +282,7 @@ _PHASE3_RE = re.compile(
     r"^agents/(?:supervisor\.py|_supervisor_[^/]+\.py|_minimap_bbox\.py"
     r"|agent\d+_[^/]+/|state/)")
 
+
 # s185 C49: tracked files a launcher-run process READS at startup that a rule
 # above drops, each shipped as a DERIVED copy holding only what its readers
 # use. C47's install smoke measured the frozen supervisor exiting 1 on every
@@ -298,7 +299,8 @@ def derive_resolved_decisions(src: bytes) -> bytes:
     data = json.loads(src.decode("utf-8"))
     files = data["db"]["files"]
     if not isinstance(data.get("version"), str) or not isinstance(files, list):
-        raise ValueError("resolved_decisions.json lacks version or db.files")
+        msg = "resolved_decisions.json lacks version or db.files"
+        raise TypeError(msg)
     out = {"version": data["version"], "db": {"files": list(files)},
            "_derived": ("tools/build_portable.py: the startup readers' subset of the "
                         "tracked Phase 3 decision record (s185 C49)")}
@@ -777,14 +779,17 @@ def _generation_key(patch: str) -> tuple:
     return tuple(int(p) if p.isdigit() else -1 for p in patch.split("."))
 
 
+_GENERATION_DEPTH = 2   # `<patch>/<name>` under a GENERATION_ROOTS entry
+
+
 def superseded_generations(index_files: Iterable[str]) -> set:
-    """Return the GENERATION_ROOTS files an equally named file in a newer
-    patch folder supersedes (`<root><patch>/<name>`, numeric patch order)."""
+    """Return the GENERATION_ROOTS files a same-named newer-patch file supersedes."""
+    # Layout `<root><patch>/<name>`; patches compare in numeric order.
     groups: dict = {}
     for rel in index_files:
         for base in GENERATION_ROOTS:
             parts = rel[len(base):].split("/") if rel.startswith(base) else []
-            if len(parts) == 2:
+            if len(parts) == _GENERATION_DEPTH:
                 groups.setdefault((base, parts[1]), []).append((parts[0], rel))
     out = set()
     for gens in groups.values():
@@ -1063,20 +1068,23 @@ def _join_segments(node: ast.BinOp) -> list:
     return segs[::-1]
 
 
+_MAX_PATH_LITERAL = 260   # MAX_PATH: a longer string literal is prose, not a path
+
+
 def _path_candidates(node: ast.AST) -> list:
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
         segs = _join_segments(node)
         return ["/".join(segs)] if segs else []
     if isinstance(node, ast.Constant) and isinstance(node.value, str) \
-            and "/" in node.value and len(node.value) < 260:
+            and "/" in node.value and len(node.value) < _MAX_PATH_LITERAL:
         return [node.value]
     return []
 
 
 def excluded_path_reads(root: Path, rels: Iterable[str], excluded: dict) -> list:
-    """Return sorted (excluded rel, reader rel, line) for each literal path in
-    `rels` that names a key of `excluded`. Only the outermost `/` chain of an
-    expression counts, so `a / "b" / "c"` is one candidate, not three."""
+    """Return sorted (excluded rel, reader rel, line) for each literal path naming one."""
+    # Only the outermost `/` chain of an expression counts, so `a / "b" / "c"`
+    # is one candidate, not three.
     root = Path(root)
     found = set()
     for rel in rels:
@@ -1092,8 +1100,8 @@ def excluded_path_reads(root: Path, rels: Iterable[str], excluded: dict) -> list
         for node in ast.walk(tree):
             if id(node) in inner:
                 continue
-            for cand in _path_candidates(node):
-                cand = cand.replace("\\", "/").strip("/")
+            for raw in _path_candidates(node):
+                cand = raw.replace("\\", "/").strip("/")
                 for target in (cand, cand if here == "." else f"{here}/{cand}"):
                     if target in excluded:
                         found.add((target, rel, node.lineno))
@@ -1127,8 +1135,8 @@ def _is_derived_copy(path: Path) -> bool:
 
 
 def derived_startup_files(root: Path, universe: Iterable[str]) -> dict:
-    """Return {rel: derived bytes} for each STARTUP_READ_FILES entry the index
-    (`universe`) tracks; raises BundleError on one that cannot be derived."""
+    """Return {rel: derived bytes} for each STARTUP_READ_FILES entry the index tracks."""
+    # A tracked entry that cannot be derived raises BundleError.
     out = {}
     tracked = set(universe)
     for rel, derive in sorted(STARTUP_READ_FILES.items()):
@@ -1137,9 +1145,25 @@ def derived_startup_files(root: Path, universe: Iterable[str]) -> dict:
         try:
             out[rel] = derive((Path(root) / rel).read_bytes())
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise BundleError(f"{rel}: cannot derive the startup copy "
-                              f"({type(exc).__name__})") from exc
+            msg = f"{rel}: cannot derive the startup copy ({type(exc).__name__})"
+            raise BundleError(msg) from exc
     return out
+
+
+def _write_bundle_files(root: Path, out: Path, include: Iterable[str], derived: dict) -> dict:
+    """Copy `include` from `root` and write the `derived` bytes; return {rel: sha256}."""
+    files = {}
+    for rel in include:
+        dst = out / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / rel, dst)
+        files[rel] = _sha256(dst)
+    for rel, data in derived.items():   # s185 C49: STARTUP_READ_FILES
+        dst = out / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(data)
+        files[rel] = _sha256(dst)
+    return files
 
 
 def _write_distribution_marker(out: Path, *, distribution: bool) -> None:
@@ -1153,6 +1177,16 @@ def _write_distribution_marker(out: Path, *, distribution: bool) -> None:
 def _closure_universe(universe: frozenset, *, distribution: bool) -> frozenset:
     """Return the files an import may resolve to when building for `distribution`."""
     return distribution_universe(universe) if distribution else universe
+
+
+def _bundle_file_reason(rel: str, path: Path, *, distribution: bool) -> str | None:
+    """Return why a staged file must not ship, or None."""
+    if rel in STARTUP_READ_FILES:
+        # s185 C49: ships, but only as the derived copy, never whole.
+        if _is_derived_copy(path):
+            return None
+        return "not the derived startup copy (the tracked file never ships whole)"
+    return exclusion_reason(rel, distribution=distribution)
 
 
 def verify_bundle(bundle_dir: Path, *, distribution: bool | None = None) -> list:
@@ -1184,12 +1218,7 @@ def verify_bundle(bundle_dir: Path, *, distribution: bool | None = None) -> list
             if _is_runtime_key_name(path.name):
                 problems.append(f"{rel}: {R_SECRET}")
             continue
-        if rel in STARTUP_READ_FILES:
-            # s185 C49: ships, but only as the derived copy, never whole.
-            reason = None if _is_derived_copy(path) else (
-                "not the derived startup copy (the tracked file never ships whole)")
-        else:
-            reason = exclusion_reason(rel, distribution=distribution)
+        reason = _bundle_file_reason(rel, path, distribution=distribution)
         if reason:
             problems.append(f"{rel}: {reason}")
         elif is_lfs_pointer(path):
@@ -1515,14 +1544,14 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
         return 1
     try:
         index = git_index_files(root, git_runner=git_runner)
-        universe = frozenset(index)
         plan = plan_bundle(root, index, distribution=distribution)
-        roots = closure_roots(root, universe)
+        roots = closure_roots(root, frozenset(index))
         modified = modified_tracked_files(root, git_runner=git_runner)
-        derived = derived_startup_files(root, universe)
+        derived = derived_startup_files(root, index)
     except BundleError as exc:
         _err(str(exc))
         return 1
+    universe = frozenset(index)
     if plan.missing_on_disk:
         _err(f"tracked but missing on disk: {plan.missing_on_disk[:20]}")
         return 1
@@ -1583,17 +1612,7 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
         shutil.rmtree(out)  # a previous build of this tool, checked above
     out.mkdir(parents=True)
 
-    files = {}
-    for rel in plan.include:
-        src, dst = root / rel, out / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dst)
-        files[rel] = _sha256(dst)
-    for rel, data in derived.items():   # s185 C49: STARTUP_READ_FILES
-        dst = out / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(data)
-        files[rel] = _sha256(dst)
+    files = _write_bundle_files(root, out, plan.include, derived)
 
     stamp = None
     try:

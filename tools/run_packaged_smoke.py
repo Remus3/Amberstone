@@ -386,12 +386,13 @@ LAUNCHER_PROBE_SERVICE = "smoke_probe"
 LAUNCHER_PROBE_ARGV = ["-c", "import time; time.sleep(600)"]
 # The per-install secrets the host's first run creates (ops/launcher/first_run.py
 # VISION_TOKEN_REL, DEPLOY_KEY_REL). WA9 (s185 C45a): the vision token is
-# per-user state under the RC_STATE_ROOT the shell hands over; the deploy key
-# stays in the bundle (the PKG-2 deploy pipeline reads it there); the packaged
-# profile writes no dash token file at all (DASH_TOKEN_REL, ADR-021 D4).
-LAUNCHER_STATE_SECRETS = ("config/vision_token.txt",)
-LAUNCHER_BUNDLE_SECRETS = ("ops/runtime/deploy_request.key",)
-LAUNCHER_SECRETS = LAUNCHER_STATE_SECRETS + LAUNCHER_BUNDLE_SECRETS
+# per-user state under the RC_STATE_ROOT the shell hands over; s185 C49 B
+# moved the deploy key there too (the deploy worker and the update cycle read
+# it from the state root), so the bundle holds no first-run secret at all; the
+# packaged profile writes no dash token file (DASH_TOKEN_REL, ADR-021 D4).
+DEPLOY_KEY_REL = "ops/runtime/deploy_request.key"
+LAUNCHER_STATE_SECRETS = ("config/vision_token.txt", DEPLOY_KEY_REL)
+LAUNCHER_SECRETS = LAUNCHER_STATE_SECRETS
 LAUNCHER_ABSENT_GATE_FILE = "ops/runtime/dash_token.txt"
 # The per-user state folder the smoke hands the host, as the shell does
 # (core/runtime_paths.py STATE_ROOT_ENV), under the smoke's work dir.
@@ -546,11 +547,13 @@ def check_launcher_from_unpacked(bundle_root: Path, interpreter: Optional[Path] 
 def _check_first_run_files(state: Path, bundle_root: Path) -> None:
     """[G] First-run secrets sit where WA9 puts them; no dash token file anywhere."""
     missing = [rel for rel in LAUNCHER_STATE_SECRETS if not (state / rel).is_file()]
-    missing += [rel for rel in LAUNCHER_BUNDLE_SECRETS if not (bundle_root / rel).is_file()]
     if missing:
         _fail("first-run secrets not provisioned", str(missing))
     else:
         _ok("first-run secrets provisioned", ", ".join(LAUNCHER_SECRETS))
+    in_bundle = (bundle_root / DEPLOY_KEY_REL).exists()
+    (_fail if in_bundle else _ok)("no first-run secret written into the install folder",
+                                  DEPLOY_KEY_REL if in_bundle else "")
     stray = [str(r) for r in (state, bundle_root) if (r / LAUNCHER_ABSENT_GATE_FILE).exists()]
     (_fail if stray else _ok)("packaged profile writes no dash token file", ", ".join(stray))
 
@@ -639,12 +642,15 @@ _STAGE_SNIPPET = (
     "m = importlib.util.module_from_spec(spec); sys.modules[spec.name] = m; "
     "spec.loader.exec_module(m); "
     "r = m.run_cycle(Path(sys.argv[2]), m.up.LocalSource(Path(sys.argv[3])), "
-    "game_check=lambda: None, finish_timeout_s=1.0, health_timeout_s=1.0); "
+    "game_check=lambda: None, finish_timeout_s=1.0, health_timeout_s=1.0, "
+    "state_root=Path(sys.argv[4])); "
     "print(json.dumps(r.to_dict(), sort_keys=True)); sys.exit(r.exit_code)")
 
 
-def _stage_without_game(py: Path, cycle: Path, bundle_root: Path, release_dir: Path):
-    argv = [str(py), "-I", "-c", _STAGE_SNIPPET, str(cycle), str(bundle_root), str(release_dir)]
+def _stage_without_game(py: Path, cycle: Path, bundle_root: Path, release_dir: Path,
+                        state: Path):
+    argv = [str(py), "-I", "-c", _STAGE_SNIPPET, str(cycle), str(bundle_root), str(release_dir),
+            str(state)]
     try:
         res = subprocess.run(argv, cwd=str(bundle_root), capture_output=True, text=True,
                              timeout=UPDATER_TIMEOUT_S, creationflags=NO_WINDOW)
@@ -658,8 +664,12 @@ def _stage_without_game(py: Path, cycle: Path, bundle_root: Path, release_dir: P
     return res.returncode, doc if isinstance(doc, dict) else {}
 
 
-def _run_cycle(py: Path, cycle: Path, bundle_root: Path, *args: str):
-    argv = [str(py), "-I", str(cycle), "--root", str(bundle_root), *args]
+def _run_cycle(py: Path, cycle: Path, bundle_root: Path, state: Path, *args: str):
+    # --state-root: the shell hands the cycle the same per-user folder it hands
+    # the host (rc-shell/src/backend_update.js cyclePlan), so the deploy key
+    # the host's first run provisioned is the one the cycle signs with.
+    argv = [str(py), "-I", str(cycle), "--root", str(bundle_root), "--state-root", str(state),
+            *args]
     try:
         res = subprocess.run(argv, cwd=str(bundle_root), capture_output=True, text=True,
                              timeout=UPDATER_TIMEOUT_S, creationflags=NO_WINDOW)
@@ -690,18 +700,21 @@ def check_updater_from_unpacked(bundle_root: Path, interpreter: Optional[Path] =
     except (OSError, ValueError, KeyError, TypeError):
         _fail("updater has no ownership baseline", bp.INSTALLED_MANIFEST)
         return
-    code, doc = _run_cycle(py, cycle, bundle_root, "status")
+    work = Path(work_dir) if work_dir else bundle_root.parent
+    # The same per-user folder [G] handed the host (its first run put the key there).
+    state = work / LAUNCHER_STATE_DIR
+    code, doc = _run_cycle(py, cycle, bundle_root, state, "status")
     if code == 0 and doc.get("installed") == version:
         _ok("updater reads the install's ownership baseline", f"installed {version}")
     else:
         _fail("updater status did not read the baseline",
               f"exit {code}, installed {doc.get('installed')!r}")
         return
-    work = Path(work_dir) if work_dir else bundle_root.parent
     empty = work / "smoke_release_empty"
     empty.mkdir(parents=True, exist_ok=True)
     parent = ["--parent-pid", str(os.getpid())]
-    code, doc = _run_cycle(py, cycle, bundle_root, "run", "--source", f"local:{empty}", *parent)
+    code, doc = _run_cycle(py, cycle, bundle_root, state, "run", "--source", f"local:{empty}",
+                           *parent)
     if code == 0 and doc.get("status") == "up-to-date":
         _ok("update cycle: up-to-date on an empty source")
     else:
@@ -710,7 +723,7 @@ def check_updater_from_unpacked(bundle_root: Path, interpreter: Optional[Path] =
         return
     new_version = _bump_version(version)
     rel = _smoke_release(work / "smoke_release", bundle_root, new_version)
-    code, doc = _stage_without_game(py, cycle, bundle_root, rel)
+    code, doc = _stage_without_game(py, cycle, bundle_root, rel, state)
     if code == 3 or doc.get("status") == "deferred":
         _fail("update cycle deferred: the no-game probe was not honoured")
         return
@@ -722,13 +735,13 @@ def check_updater_from_unpacked(bundle_root: Path, interpreter: Optional[Path] =
         f"{version} -> {new_version}, pending on the supervisor")
     reqs = sorted((bundle_root / "ops" / "runtime" / "deploy_requests")
                   .glob(f"launcher-update-{new_version}-*.json"))
-    key = bundle_root / "ops" / "runtime" / "deploy_request.key"
     if len(reqs) != 1:
         _fail("deploy request missing", f"{len(reqs)} request files")
         return
     try:
         res = subprocess.run([str(py), "-I", "-c", _VERIFY_SNIPPET, str(bundle_root),
-                              str(reqs[0]), str(key)], capture_output=True, text=True,
+                              str(reqs[0]), str(state / DEPLOY_KEY_REL)],
+                             capture_output=True, text=True,
                              timeout=60, creationflags=NO_WINDOW)
         ok = res.returncode == 0 and "VERIFY-OK" in res.stdout
     except (OSError, subprocess.SubprocessError):

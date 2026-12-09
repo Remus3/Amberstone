@@ -597,11 +597,11 @@ class _Ctx:
     poll_s: float
     # WA9 (s185 C49): the host's runtime-state root (launcher_status.json,
     # host_stops.json, the deploy key); None = `root`, the dev layout.
-    state_root: Optional[Path] = None
+    state_root: Path | None = None
 
     @property
     def state(self) -> Path:
-        """Return the state root (`root` when none was handed over)."""
+        """The state root (`root` when none was handed over)."""
         return self.state_root if self.state_root is not None else self.root
 
     def check_alive(self, *, host: bool = True) -> None:
@@ -642,7 +642,8 @@ def _host_halted(root: Path) -> bool:
 
 def _make_ctx(root: Path, *, clock, sleep, now, uptime, parent_alive, health, serving,
               services_probe, supervisor_alive, game_check, log, finish_timeout_s,
-              health_timeout_s, settle_s, stable_s, poll_s, state_root=None) -> _Ctx:
+              health_timeout_s, settle_s, stable_s, poll_s,
+              state_root: Path | None = None) -> _Ctx:
     lock = up.runtime_dir(root) / "supervisor.pid"
     state = Path(state_root) if state_root is not None else root
     return _Ctx(
@@ -1270,7 +1271,7 @@ def _guarded(root: Path, ctx_kw: Dict[str, Any], body: Callable[[_Ctx, Optional[
 
 def _ctx_kw(*, clock, sleep, now, uptime, parent_alive, health, serving, services_probe,
             supervisor_alive, game_check, finish_timeout_s, health_timeout_s, settle_s,
-            stable_s, poll_s, state_root=None) -> Dict[str, Any]:
+            stable_s, poll_s, state_root: Path | None = None) -> Dict[str, Any]:
     return dict(clock=clock, sleep=sleep, now=now, uptime=uptime, parent_alive=parent_alive,
                 health=health,
                 serving=serving, services_probe=services_probe,
@@ -1296,7 +1297,7 @@ def run_cycle(root: Path, source: Any, *, channel: str = "stable",
               health_timeout_s: float = HEALTH_TIMEOUT_S,
               settle_s: float = SETTLE_S, stable_s: float = STABLE_S, poll_s: float = POLL_S,
               log: Optional[Callable[[str], None]] = None,
-              state_root: Optional[Path] = None) -> CycleResult:
+              state_root: Path | None = None) -> CycleResult:
     """One update cycle. Never raises for an expected outcome: every refusal
     is a CycleResult with its code. Every side effect is injectable.
     REL-4: pin_version + pin_sha256 = the manifest sha256 the shell carries
@@ -1368,7 +1369,7 @@ def resume_cycle(root: Path, *, restarts_sent: bool = False, rollback: bool = Fa
                  settle_s: float = SETTLE_S, stable_s: float = STABLE_S,
                  poll_s: float = POLL_S,
                  log: Optional[Callable[[str], None]] = None,
-                 state_root: Optional[Path] = None) -> CycleResult:
+                 state_root: Path | None = None) -> CycleResult:
     """Only what an earlier cycle left (module docstring); `idle` when
     nothing is recorded. Needs no /api/state and never applies a release."""
     kw = _ctx_kw(clock=clock, sleep=sleep, now=now, uptime=uptime, parent_alive=parent_alive,

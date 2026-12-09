@@ -257,8 +257,10 @@ _FROZEN_ROWS = {
 # log-redaction imports joined the already-unsorted module blocks of agents/daemon_slayer/server.py,
 # agents/supervisor.py, tools/lcu_agent.py, tools/liveclient_relay.py and vision_server/_config.py
 # (re-derived by this file's own measure; no row moved).
-_STATEMENTS = {"ImportFrom": 958, "Import": 453, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2544
+# s185 C49: Import 453 -> 454 and _SPAN_ROWS 2544 -> 2545, `import importlib.util` joined ops/rc_transactional_deploy.py's block
+# (state_key_path loads core/runtime_paths.py by path).
+_STATEMENTS = {"ImportFrom": 958, "Import": 454, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2545
 _MODULE_LEVEL = 178
 _NESTED = 101
 

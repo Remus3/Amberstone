@@ -79,6 +79,8 @@ _SITES = {
         "LITERAL: core/log_scrub.py under DEFAULT_ROOT, for HostLog redaction (REL-3, s185 C43)",
     ("ops/launcher/service_host.py", "spec_from_file_location", "_runtime_paths_module"):
         "LITERAL: core/runtime_paths.py under DEFAULT_ROOT, the WA9 state-root resolver (s185 C45a)",
+    ("ops/rc_transactional_deploy.py", "spec_from_file_location", "state_key_path"):
+        "LITERAL: core/runtime_paths.py beside the module (_RUNTIME_PATHS), the WA9 deploy-key location (s185 C49)",
     ("tools/liveclient_relay.py", "spec_from_file_location", "_load_sibling"):
         "SIBLING: every in-file caller passes a literal core/ file (runtime_paths, log_scrub); "
         "skipped when the standalone copy has no core/ (s185 C45a)",

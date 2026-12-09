@@ -118,10 +118,10 @@ SIGNATURE_FIELD = "signature"
 _RUNTIME_PATHS = Path(__file__).resolve().parent.parent / "core" / "runtime_paths.py"
 
 
-def state_key_path(environ: Optional[Dict[str, str]] = None) -> Path:
-    """Return the deploy key under core/runtime_paths.runtime_dir(), else
-    DEFAULT_KEY_PATH when that module cannot be loaded (a bundle without it
-    cannot run main.py either; the worker then refuses for want of a key)."""
+def state_key_path(environ: dict[str, str] | None = None) -> Path:
+    """Return the deploy key under core/runtime_paths.runtime_dir()."""
+    # DEFAULT_KEY_PATH when that module cannot be loaded (a bundle without it
+    # cannot run main.py either; the worker then refuses for want of a key).
     try:
         spec = importlib.util.spec_from_file_location("rc_deploy_runtime_paths",
                                                       _RUNTIME_PATHS)
@@ -132,6 +132,7 @@ def state_key_path(environ: Optional[Dict[str, str]] = None) -> Path:
         return Path(mod.runtime_dir(environ)) / DEFAULT_KEY_PATH.name
     except (ImportError, OSError, SyntaxError):
         return DEFAULT_KEY_PATH
+
 
 # Validity window of a signed request (seconds). A producer signs right
 # before dropping the request and the supervisor picks it up within a poll
