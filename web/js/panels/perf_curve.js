@@ -57,6 +57,19 @@ function _esc(s) {
   return escHtml(s);
 }
 
+// s185 C31a (CodeQL js/xss-through-dom #114): a mode / metric reaches the
+// panel state only as one of the _MODES / _METRICS constants, never as the
+// clicked button's attribute text, so no DOM text is re-read into HTML.
+function _pickMode(v) {
+  for (const m of _MODES) if (m === v) return m;
+  return null;
+}
+
+function _pickMetric(v) {
+  for (const [k] of _METRICS) if (k === v) return k;
+  return null;
+}
+
 function _key() { return _mode + '|' + _metric; }
 
 // S144-U-566: under ?ui_mock=1 each mode and metric reads its own measured
@@ -182,13 +195,13 @@ function _modeBar() {
   const modeBtns = _MODES.map((m) => {
     const on = m === _mode;
     return `<button type="button" class="pf-mode-btn${on ? ' is-active' : ''}" ` +
-      `id="${_PANE}-tab-${m}" aria-controls="${_PANE}-panel" ` +
+      `id="${_PANE}-tab-${_esc(m)}" aria-controls="${_PANE}-panel" ` +
       `tabindex="${on ? 0 : -1}" ` +
-      `data-pf-mode="${m}" role="tab" aria-selected="${on}">${m.toUpperCase()}</button>`;
+      `data-pf-mode="${_esc(m)}" role="tab" aria-selected="${on}">${_esc(m.toUpperCase())}</button>`;
   }).join('');
   const metricBtns = _METRICS.map(([k, lbl]) =>
     `<button type="button" class="pf-metric-btn${k === _metric ? ' is-active' : ''}" ` +
-    `data-pf-metric="${k}" aria-pressed="${k === _metric}">${_esc(lbl)}</button>`
+    `data-pf-metric="${_esc(k)}" aria-pressed="${k === _metric}">${_esc(lbl)}</button>`
   ).join('');
   return (
     `<div class="pf-controls">` +
@@ -203,7 +216,7 @@ function _modeBar() {
 // panel's content, it does not show another panel).
 function _panel(inner) {
   return `<div id="${_PANE}-panel" role="tabpanel" ` +
-    `aria-labelledby="${_PANE}-tab-${_mode}">${inner}</div>`;
+    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}">${inner}</div>`;
 }
 
 // Build a polyline points string for one series over the shared scales,
@@ -309,13 +322,13 @@ function _wire(mount) {
     if (!t || !t.closest) return;
     const mb = t.closest('.pf-mode-btn');
     if (mb) {
-      const m = mb.getAttribute('data-pf-mode');
+      const m = _pickMode(mb.getAttribute('data-pf-mode'));
       if (m && m !== _mode) { _mode = m; _sig = ''; renderPerfCurve(); }
       return;
     }
     const xb = t.closest('.pf-metric-btn');
     if (xb) {
-      const k = xb.getAttribute('data-pf-metric');
+      const k = _pickMetric(xb.getAttribute('data-pf-metric'));
       if (k && k !== _metric) { _metric = k; _sig = ''; renderPerfCurve(); }
     }
   });
@@ -349,10 +362,11 @@ function _onModeKeydown(e) {
 function _focusSel(mount) {
   const ae = document.activeElement;
   if (!ae || ae === mount || !mount.contains(ae)) return '';
-  for (const a of ['data-pf-mode', 'data-pf-metric']) {
-    const v = ae.getAttribute(a);
-    if (v !== null) return `[${a}="${v}"]`;
-  }
+  // s185 C31a: selectors from constants only, never the attribute text.
+  const m = _pickMode(ae.getAttribute('data-pf-mode'));
+  if (m) return `[data-pf-mode="${m}"]`;
+  const k = _pickMetric(ae.getAttribute('data-pf-metric'));
+  if (k) return `[data-pf-metric="${k}"]`;
   return '';
 }
 
@@ -407,5 +421,8 @@ export function renderPerfCurve() {
 // --- test hooks -----------------------------------------------------
 export const __test = {
   _svg, _html, _poly, _fmtVal, _fmtMmSs, _esc, _srList, _amount, _rows, _finite,
+  _pickMode, _pickMetric, _focusSel, _modeBar,
+  _setMode: (v) => { const m = _pickMode(v); if (m) _mode = m; return _mode; },
+  _setMetric: (v) => { const k = _pickMetric(v); if (k) _metric = k; return _metric; },
   VB_W, VB_H,
 };

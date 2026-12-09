@@ -121,8 +121,13 @@ class JsContractTests(unittest.TestCase):
 
     def test_champ_icon_onerror_fallback(self) -> None:
         # local DDragon -> CDN -> hide chain (copied from build_insights.js).
-        self.assertIn("onerror", self.text)
+        # s185 C31a (CodeQL js/xss-through-dom #111): the chain runs in the
+        # mount's capture-phase 'error' listener, never an inline onerror
+        # attribute holding a URL built into a JS string.
+        self.assertIn("addEventListener('error', _onImgError, true)", self.text)
         self.assertIn("ddragon.leagueoflegends.com", self.text)
+        self.assertNotIn('onerror="', self.text)
+        self.assertNotIn("onerror=\\\"", self.text)
 
     def test_descriptive_personal_corpus_caption(self) -> None:
         low = self.text.lower()

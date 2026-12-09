@@ -65,6 +65,17 @@ function _esc(s) {
   return escHtml(s);
 }
 
+// s185 C31a (CodeQL js/xss-through-dom #112 / #113): a mode reaches _mode
+// only as one of the _MODES constants, never as the clicked button's
+// attribute text, so no DOM text is re-read into the HTML string.
+function _pickMode(v) {
+  for (const m of _MODES) if (m === v) return m;
+  return null;
+}
+
+// A DDragon champion id is a plain slug ("MonkeyKing", "KSante").
+const _SAFE_SLUG = /^[A-Za-z0-9_]+$/;
+
 function _key(mode, champ) {
   return `${mode}|${champ || 'all'}`;
 }
@@ -95,12 +106,14 @@ function _resolveChamp(text) {
       _slugToId[String(slug).toLowerCase()] = id | 0;
     }
   }
-  const slug = (CHAMPS.byName && CHAMPS.byName[norm]) ||
-    (Object.prototype.hasOwnProperty.call(_slugToId, norm)
-      ? CHAMPS.byId[String(_slugToId[norm])] : null);
-  if (!slug) return null;
-  const id = _slugToId[String(slug).toLowerCase()];
-  return id ? { id, slug: String(slug) } : null;
+  const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  const slug = (own(CHAMPS.byName, norm) && CHAMPS.byName[norm]) ||
+    (own(_slugToId, norm) ? CHAMPS.byId[String(_slugToId[norm])] : null);
+  // s185 C31a: the typed text only ever selects a key; what is kept (and
+  // later painted) is the index's own slug, and only a plain slug.
+  if (typeof slug !== 'string' || !_SAFE_SLUG.test(slug)) return null;
+  const id = _slugToId[slug.toLowerCase()];
+  return id ? { id, slug } : null;
 }
 
 // S144-U-398: words a screen reader speaks beside a painted mark, never
@@ -189,9 +202,9 @@ function _modeBar() {
   const btns = _MODES.map((m) => {
     const on = m === _mode;
     return `<button type="button" class="dw-mode-btn${on ? ' is-active' : ''}" ` +
-      `id="${_PANE}-tab-${m}" aria-controls="${_PANE}-panel" ` +
+      `id="${_PANE}-tab-${_esc(m)}" aria-controls="${_PANE}-panel" ` +
       `tabindex="${on ? 0 : -1}" ` +
-      `data-dw-mode="${m}" role="tab" aria-selected="${on}">${m.toUpperCase()}</button>`;
+      `data-dw-mode="${_esc(m)}" role="tab" aria-selected="${on}">${_esc(m.toUpperCase())}</button>`;
   }).join('');
   return `<div class="dw-modes" role="tablist" aria-label="Mode">${btns}</div>`;
 }
@@ -201,7 +214,7 @@ function _modeBar() {
 // panel's content, it does not show another panel).
 function _panel(inner) {
   return `<div id="${_PANE}-panel" role="tabpanel" ` +
-    `aria-labelledby="${_PANE}-tab-${_mode}">${inner}</div>`;
+    `aria-labelledby="${_PANE}-tab-${_esc(_mode)}">${inner}</div>`;
 }
 
 function _champPicker() {
@@ -337,7 +350,7 @@ function _wire(mount) {
     bar.addEventListener('click', (e) => {
       const btn = e.target && e.target.closest ? e.target.closest('.dw-mode-btn') : null;
       if (!btn) return;
-      const m = btn.getAttribute('data-dw-mode');
+      const m = _pickMode(btn.getAttribute('data-dw-mode'));
       if (m && m !== _mode) { _mode = m; _sig = ''; renderDurationWinrate(); }
     });
     bar.addEventListener('keydown', _onModeKeydown);
@@ -388,10 +401,10 @@ function _focusSel(mount) {
   const ae = document.activeElement;
   if (!ae || ae === mount || !mount.contains(ae)) return '';
   if (ae.classList.contains('dw-champ-input')) return '.dw-champ-input';
-  for (const a of ['data-dw-mode', 'data-dw-champ-clear']) {
-    const v = ae.getAttribute(a);
-    if (v !== null) return `[${a}="${v}"]`;
-  }
+  // s185 C31a: selectors from constants only, never the attribute text.
+  const m = _pickMode(ae.getAttribute('data-dw-mode'));
+  if (m) return `[data-dw-mode="${m}"]`;
+  if (ae.getAttribute('data-dw-champ-clear') !== null) return '[data-dw-champ-clear="1"]';
   return '';
 }
 
@@ -468,9 +481,13 @@ function _syncPicker(pick, npick) {
        _normName(inp.value) === _normName(ninp.value))) {
     inp.value = ninp.value;
   }
+  // s185 C31a: the rebuilt options MOVE across as nodes; the live list's
+  // markup is never re-serialised and re-parsed as HTML.
   const dl = pick.querySelector('datalist');
   const ndl = npick.querySelector('datalist');
-  if (dl && ndl && dl.innerHTML !== ndl.innerHTML) dl.innerHTML = ndl.innerHTML;
+  if (dl && ndl && dl.innerHTML !== ndl.innerHTML) {
+    dl.replaceChildren(...Array.from(ndl.childNodes));
+  }
 }
 
 function _setChamp(id, slug) {
@@ -539,4 +556,9 @@ export function renderDurationWinrate() {
 }
 
 // Test seam (web/js/panels/codeql_js_hardening.test.mjs).
-export const __test = { _esc, _champPicker };
+export const __test = {
+  _esc, _champPicker, _html, _pickMode, _resolveChamp, _focusSel, _syncPicker,
+  _setMode: (v) => { const m = _pickMode(v); if (m) _mode = m; return _mode; },
+  _setChampState: (id, slug) => { _champId = id; _champName = slug || ''; },
+  _resetSlugIndex: () => { _slugToId = null; },
+};
