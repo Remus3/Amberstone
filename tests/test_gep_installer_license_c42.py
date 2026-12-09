@@ -2,7 +2,8 @@
 
 Overwolf requires the installer to show the Terms of Use and the Privacy
 Policy for acceptance, in the approved wording of site/terms.html and
-site/privacy.html. tools/gen_gep_installer_license.py derives
+site/privacy.html. tools/build_installer_license.py (target rc-gep; s185
+C44 folded the C42 generator into the C38 one) derives
 rc-gep/legal/installer-license.txt from them; these tests fail when:
   - the checked-in file drifts from the generator's output (a site edit
     without a regenerate, or a hand edit of the file);
@@ -22,14 +23,15 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TOOL = REPO_ROOT / "tools" / "gen_gep_installer_license.py"
+TOOL = REPO_ROOT / "tools" / "build_installer_license.py"
 LICENSE = REPO_ROOT / "rc-gep" / "legal" / "installer-license.txt"
 PKG = REPO_ROOT / "rc-gep" / "package.json"
 PAGES = (REPO_ROOT / "site" / "terms.html", REPO_ROOT / "site" / "privacy.html")
+REGEN = "run python tools/build_installer_license.py --target rc-gep"
 
 
 def _load_tool():
-    spec = importlib.util.spec_from_file_location("gen_gep_installer_license", TOOL)
+    spec = importlib.util.spec_from_file_location("build_installer_license", TOOL)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -80,15 +82,16 @@ def _strip_punct_gap(words: list[str]) -> list[str]:
 
 
 def test_checked_in_license_matches_generator(tool):
-    assert LICENSE.exists(), "run python tools/gen_gep_installer_license.py"
-    assert LICENSE.read_bytes() == tool.render().encode("ascii"), (
+    assert tool.TARGETS["rc-gep"].output == LICENSE.relative_to(REPO_ROOT).as_posix()
+    assert LICENSE.exists(), REGEN
+    assert LICENSE.read_bytes() == tool.render("rc-gep").encode("ascii"), (
         "rc-gep/legal/installer-license.txt drifted from site/terms.html + "
-        "site/privacy.html: run python tools/gen_gep_installer_license.py"
+        "site/privacy.html: " + REGEN
     )
 
 
 def test_check_mode_reports_up_to_date(tool):
-    assert tool.main(["--check"]) == 0
+    assert tool.main(["--check", "--target", "rc-gep"]) == 0
 
 
 def test_license_words_equal_site_words():
@@ -120,7 +123,7 @@ def test_generator_follows_a_site_edit(tool, tmp_path):
     src = PAGES[0].read_text(encoding="utf-8")
     edited = tmp_path / "terms.html"
     edited.write_bytes(src.replace("non-transferable", "transferable", 1).encode("utf-8"))
-    assert tool.render((edited, PAGES[1])) != tool.render()
+    assert tool.render("rc-gep", (edited, PAGES[1])) != tool.render("rc-gep")
 
 
 def test_both_pages_present_in_order():
@@ -144,7 +147,8 @@ def test_license_is_ascii_lf():
 def test_package_json_nsis_license_points_at_the_file(tool):
     build = json.loads(PKG.read_text(encoding="utf-8"))["build"]
     lic = build["nsis"]["license"]
-    assert lic == tool.NSIS_LICENSE_REL
+    assert lic == tool.TARGETS["rc-gep"].nsis_license
+    assert tool.TARGETS["rc-gep"].builder_config == PKG.relative_to(REPO_ROOT).as_posix()
     assert lic.endswith(".txt")
     assert (PKG.parent / lic).resolve() == LICENSE.resolve()
     # The license is an installer resource, never shipped inside the app.

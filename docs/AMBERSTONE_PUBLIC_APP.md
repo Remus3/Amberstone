@@ -770,7 +770,8 @@ field; `rc-gep/test/packaging.test.mjs` pins it against the code.
   location.
 - Installer license page (s185 C42, section 2c (d)): `build.nsis.license` =
   `legal/installer-license.txt`, a plain-text file that
-  `tools/gen_gep_installer_license.py` derives from `site/terms.html` then
+  `tools/build_installer_license.py --target rc-gep` (s185 C44: the one
+  generator for both installers) derives from `site/terms.html` then
   `site/privacy.html` (the text of each page's main element; the page chrome
   and the in-page contents list are dropped, an absolute link gets its URL in
   parentheses). Plain text, not HTML: the builder shows a .txt license in the

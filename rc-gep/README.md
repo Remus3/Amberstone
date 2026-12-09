@@ -94,7 +94,7 @@ app, `npm run build:ow-electron` the NSIS installer; both pass
 `OW_BUILD_KEY` in the environment (Overwolf signing; the builder aborts without
 them). The installer's license page shows the Terms of Service and the
 Privacy Policy from `legal/installer-license.txt`, which
-`tools/gen_gep_installer_license.py` derives from `site/terms.html` and
+`tools/build_installer_license.py --target rc-gep` derives from `site/terms.html` and
 `site/privacy.html` (never edit it by hand; rerun the tool after a site
 edit). Details, the measured staging build and open items:
 `docs/AMBERSTONE_PUBLIC_APP.md` section 4b.

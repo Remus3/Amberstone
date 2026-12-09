@@ -1,6 +1,7 @@
 """s185 C38 (ADR-021 D5): the installer license page text.
 
 - rc-shell/installer/license.txt is exactly what tools/build_installer_license.py
+  (target rc-shell; s185 C44 made it the one generator for both installers)
   renders from site/terms.html + site/privacy.html (drift guard);
 - it is ASCII, LF only, no BOM, and names both public URLs;
 - every h2 section of both pages reaches it, and the table of contents does not;
@@ -15,14 +16,15 @@ from pathlib import Path
 from tools import build_installer_license as bil
 
 ROOT = Path(__file__).resolve().parent.parent
-LICENSE = ROOT / bil.OUTPUT
-BUILDER_YML = ROOT / "rc-shell" / "electron-builder.yml"
+SHELL = bil.TARGETS["rc-shell"]
+LICENSE = ROOT / SHELL.output
+BUILDER_YML = ROOT / SHELL.builder_config
 LF, PRINTABLE_LO, PRINTABLE_HI = 10, 32, 126
 MIN_SECTIONS = 10
 
 
 def test_tracked_license_matches_the_generator() -> None:
-    assert LICENSE.read_bytes() == bil.render(ROOT).encode("ascii")
+    assert LICENSE.read_bytes() == bil.render("rc-shell", bil.default_sources(ROOT)).encode("ascii")
 
 
 def test_license_is_ascii_lf_no_bom_with_both_urls() -> None:
@@ -74,9 +76,18 @@ def test_page_lines_skips_toc_and_keeps_blocks() -> None:
 
 def test_builder_points_at_the_license_explicitly() -> None:
     yml = BUILDER_YML.read_text(encoding="utf-8")
+    assert SHELL.nsis_license == "installer/license.txt"
+    assert (BUILDER_YML.parent / SHELL.nsis_license).resolve() == LICENSE.resolve()
     assert re.search(r"^\s+license:\s*installer/license\.txt\s*$", yml, re.MULTILINE)
     assert re.search(r"^\s+oneClick:\s*false\s*$", yml, re.MULTILINE), "license page needs it"
 
 
 def test_check_mode_passes_on_the_tracked_tree() -> None:
-    assert bil.main(["--check"]) == 0
+    assert bil.main(["--check", "--target", "rc-shell"]) == 0
+    assert bil.main(["--check"]) == 0  # both targets
+
+
+def test_one_generator_for_both_installers() -> None:
+    # s185 C44: the C42 rc-gep generator folded into this tool; no second copy.
+    assert set(bil.TARGETS) == {"rc-shell", "rc-gep"}
+    assert not (ROOT / "tools" / "gen_gep_installer_license.py").exists()
