@@ -61,6 +61,7 @@ import json
 import logging
 import os
 import time
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 
 from core.http_head_deadline import HeadDeadlineMixin
@@ -536,7 +537,7 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
         if _phase3_local.phase3_absent():
             # s185 C56: this profile runs no Phase 3 (packaged), so :8890 is
             # never there - answer in-process instead of a 502 every poll.
-            if proxy_error_status(self.path, None) == 204:
+            if proxy_error_status(self.path, None) == HTTPStatus.NO_CONTENT:
                 self._minimap_no_frame()
                 return
             status, obj = _phase3_local.local_answer(self.path)

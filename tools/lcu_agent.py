@@ -80,7 +80,7 @@ from core.log_rotation import (  # noqa: E402
     DEFAULT_MAX_BYTES,
     SafeRotatingFileHandler,
 )
-from core.dashboard_origin import dashboard_origin  # noqa: E402
+from core.dashboard_origin import dashboard_origin
 from core.log_scrub import install_root_redaction
 from core.polled_json import atomic_write_text  # noqa: E402
 from core.runtime_paths import state_path

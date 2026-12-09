@@ -23,8 +23,8 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping
 from urllib.parse import urlsplit
 
 from core.ports import DASHBOARD
@@ -33,7 +33,9 @@ from core.runtime_paths import install_root, state_path
 OVERRIDE_ENV = "RC_DASHBOARD_BASE"
 STATUS_PARTS = ("ops", "runtime", "launcher_status.json")
 MAX_STATUS_BYTES = 64 * 1024
-_LOOPBACK_NAMES = ("127.0.0.1", "localhost")
+MAX_ORIGIN_CHARS = 256
+_LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost"})
+_SCHEMES = frozenset({"http", "https"})
 
 
 def tls_pair_paths(app_root: Path) -> tuple[Path, Path]:
@@ -50,14 +52,14 @@ def cert_rule_scheme(app_root: Path) -> str:
 
 def valid_origin(text: object, port: int = DASHBOARD) -> str | None:
     """``scheme://host:port`` when ``text`` is a bare loopback dashboard origin, else None."""
-    if not isinstance(text, str) or not text or len(text) > 256:
+    if not isinstance(text, str) or not text or len(text) > MAX_ORIGIN_CHARS:
         return None
     try:
         parts = urlsplit(text)
         got_port = parts.port
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or got_port != port:
+    if parts.scheme not in _SCHEMES or got_port != port:
         return None
     if parts.hostname not in _LOOPBACK_NAMES or parts.username or parts.password:
         return None
@@ -69,7 +71,7 @@ def valid_origin(text: object, port: int = DASHBOARD) -> str | None:
 def status_file_origin(path: Path, port: int = DASHBOARD) -> str | None:
     """The validated ``origin`` from a launcher status file, else None."""
     try:
-        with open(path, "rb") as fh:
+        with Path(path).open("rb") as fh:
             raw = fh.read(MAX_STATUS_BYTES + 1)
         if len(raw) > MAX_STATUS_BYTES:
             return None
@@ -88,11 +90,8 @@ def dashboard_origin(*, environ: Mapping[str, str] | None = None,
     override = (env.get(OVERRIDE_ENV) or "").strip()
     if override:
         return override.rstrip("/")
-    try:
-        path = status_path or state_path(*STATUS_PARTS, environ=env)
-        measured = status_file_origin(path, port)
-    except Exception:  # noqa: BLE001 - never raise on a client's poll path
-        measured = None
+    path = status_path or state_path(*STATUS_PARTS, environ=env)
+    measured = status_file_origin(path, port)
     if measured:
         return measured
     root = install_root() if app_root is None else app_root

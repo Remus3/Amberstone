@@ -64,15 +64,15 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from ctypes import wintypes
 from pathlib import Path
-from typing import Callable
 
 # Launched as ``pythonw tools/hotkey_listener.py`` (by the service host), so
 # sys.path[0] is tools/ and the repo's own packages are invisible.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.dashboard_origin import dashboard_origin  # noqa: E402
+from core.dashboard_origin import dashboard_origin
 from core.log_rotation import LFRotatingFileHandler  # noqa: E402
 from core.log_scrub import install_handler_redaction
 from core.polled_json import atomic_write_text  # noqa: E402

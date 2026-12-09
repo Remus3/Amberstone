@@ -38,7 +38,8 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 log = logging.getLogger(__name__)
@@ -118,6 +119,7 @@ def local_answer(path: str) -> tuple[int, dict[str, Any]]:
         return 503, dict(NOT_IN_PROFILE)
     try:
         return 200, route(parse_qs(parts.query))
-    except Exception:  # noqa: BLE001 - a helper failure is a fixed 500, never its text
+    except Exception:
+        # A helper failure is a fixed 500, never its text; the traceback is logged.
         log.warning("phase3-local %s failed", parts.path, exc_info=True)
         return 500, dict(INTERNAL_ERROR)
