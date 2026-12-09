@@ -132,6 +132,10 @@ def test_every_interactive_widget_shows_its_hotkey(mode, mock_server, pw_browser
     )
     try:
         page.wait_for_selector("#w-launcher > .ovx-hotkey-hint", state="attached", timeout=5_000)
+        if mode == "tft":
+            # RM-2129: the Comp Book card is un-hidden one fetch after the TFT
+            # stamp (its book lands), so the field read waits for its reminder.
+            page.wait_for_selector("#ovt-planner > .ovx-hotkey-hint", state="visible", timeout=10_000)
         if mode != "tft":
             page.wait_for_selector("#ovset #ovset-panelset", state="attached", timeout=10_000)
             # Fill the data-gated chip mount so w-choices is on the field too.
@@ -560,6 +564,9 @@ def test_hint_audit_capture(mock_server, pw_browser):
             page.wait_for_selector("#w-launcher > .ovx-hotkey-hint", state="attached", timeout=5_000)
             if label != "tft":
                 page.wait_for_selector("#am-pane-ovds > .ovx-hotkey-hint", state="attached", timeout=10_000)
+            else:
+                # RM-2129: the Comp Book card lands one fetch after the TFT stamp.
+                page.wait_for_selector("#ovt-planner > .ovx-hotkey-hint", state="visible", timeout=10_000)
             page.evaluate(
                 """async () => {
                     const C = await import('/js/panels/coach_choices.js');
