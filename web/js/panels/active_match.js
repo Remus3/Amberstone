@@ -25,7 +25,7 @@ import { tftHpBand } from '../lib/overlay_tft.js';
 import { mountTftCompBook, unmountTftCompBook } from './tft_comps.js';
 import { applyItemOverrides, filterSilenced, clearItemOverrides } from '../lib/item_overrides.js';
 import { renderThreatDonut } from './threat_donut.js';
-import { classifyAction, escHtml, safe } from '../lib/helpers.js';
+import { classifyAction, escHtml, safe, releaseBody } from '../lib/helpers.js';
 import { state } from '../lib/state.js';
 import { isDistribution } from '../lib/distribution.js';
 import { directivesAllowed, withoutLiveDirectives } from '../lib/live_directive_gate.js';
@@ -2600,7 +2600,7 @@ function _amStartMapPolling() {
     const opts = { cache: "no-store" };
     if (ctl) opts.signal = ctl.signal;
     fetch("/api/vision-state", opts)
-      .then((r) => r.ok ? r.json() : null)
+      .then((r) => r.ok ? r.json() : releaseBody(r))  // RM-2174
       .then((vs) => {
         if (!settle()) return;
         if (vs) {

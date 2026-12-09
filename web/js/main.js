@@ -13,7 +13,7 @@
 //   Next             ~8s refresh                  -> ~16s / ~48s.
 //   Item Build:      event-driven                 -> 90s / 5min.
 
-import { _to12, el, safe, logLine, _opGlyph, htmlToText, renderTooltipHtml } from './lib/helpers.js';
+import { _to12, el, safe, logLine, _opGlyph, htmlToText, renderTooltipHtml, releaseUnlessOk } from './lib/helpers.js';
 import { state, CADENCE, VIEW_IDS, VIEW_LABELS, _VIEW } from './lib/state.js';
 import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION, _resolveItemId, _resolveChampId, _resolveSpell } from './lib/items_index.js';
 import { makeStreamGate } from './lib/idempotent_render.js';
@@ -298,7 +298,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // the autonomous framework's work stays visible to the operator.
   async function refreshActivity() {
     try {
-      const resp = await fetch("/api/activity?limit=6");
+      const resp = await fetch("/api/activity?limit=6").then(releaseUnlessOk);  // RM-2174
       if (!resp.ok) return;
       const data = await resp.json();
       const events = data.events || [];
@@ -1567,7 +1567,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     // OR the current pill is empty.
     if (championPillState.source === "live" && championPillState.name) return;
     try {
-      const resp = await fetch("/api/locked-champion");
+      const resp = await fetch("/api/locked-champion").then(releaseUnlessOk);  // RM-2174
       if (!resp.ok) return;
       const data = await resp.json();
       if (data.champion) {
@@ -1822,8 +1822,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     if (TRENDS.inflight) return;
     TRENDS.inflight = true;
     try {
-      const resp = await fetch(`/api/trending?mode=${mode}&n=3`);
-      if (!resp.ok) return;
+      const resp = await fetch(`/api/trending?mode=${mode}&n=3`).then(releaseUnlessOk);  // RM-2174
+      if (!resp.ok) { TRENDS.lastMode = mode; TRENDS.fetchedAt = Date.now(); return; }  // a 502 waits the 30s too
       const data = await resp.json();
       TRENDS.lastMode = mode;
       TRENDS.fetchedAt = Date.now();
@@ -4157,7 +4157,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       ? _homeMockLoad()
       : fetch("/api/home/summary"
               + (_HOME.modeTab !== "ALL" ? "?mode=" + _HOME.modeTab : ""),
-              { cache: "no-store" })
+              { cache: "no-store" }).then(releaseUnlessOk)  // RM-2174
           .then((r) => (r && r.ok ? r.json() : null));
     // S144-U-212: a rejected fetch reads as null here, so only a FETCH
     // failure paints the did-not-load lines; a throw while painting is
@@ -7064,7 +7064,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
   // Pull /api/env periodically so the adaptation flag, warm indicator,
   // and latency footer stay in sync. Refresh every 15s in the background.
   function refreshEnv() {
-    return fetch("/api/env")
+    return fetch("/api/env").then(releaseUnlessOk)  // RM-2174
       .then((r) => r.ok ? r.json() : {})
       .then((env) => {
         const v = env.RC_COACH_ADAPTATION || "";
@@ -7399,7 +7399,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     let seenIds = new Set();
     async function refresh() {
       try {
-        const r = await fetch("/api/advisories", { cache: "no-store" });
+        const r = await fetch("/api/advisories", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
         if (!r.ok) return;
         const j = await r.json();
         const ads = (j && j.advisories) || [];
@@ -7883,8 +7883,8 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (ageMs < 4000) return;
       try {
         const [stResp, hlResp] = await Promise.all([
-          fetch("/api/state", { cache: "no-store" }),
-          fetch("/api/health", { cache: "no-store" }),
+          fetch("/api/state", { cache: "no-store" }).then(releaseUnlessOk),  // RM-2174
+          fetch("/api/health", { cache: "no-store" }).then(releaseUnlessOk),
         ]);
         if (hlResp.ok) {
           const hp = await hlResp.json();
@@ -8016,7 +8016,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (Date.now() - state.lastSseTs < 4000) return;
       inflight = true;
       try {
-        const r = await fetch("/api/state", { cache: "no-store" });
+        const r = await fetch("/api/state", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
         if (r.ok) {
           const st = await r.json();
           if (st && st.lcu) handleLcuEnvelope(st.lcu);
@@ -8090,7 +8090,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       if (document.hidden || inflight) return;
       inflight = true;
       try {
-        const r = await fetch("/api/state", { cache: "no-store" });
+        const r = await fetch("/api/state", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
         if (r.ok) {
           const st = await r.json();
           // S7 split (2026-07-17): the minimap surfaces (rect / dots / ZOI) are
@@ -8468,7 +8468,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     }
     async function fetchRcVersion() {
       try {
-        const r = await fetch("/api/health", { cache: "no-store" });
+        const r = await fetch("/api/health", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
         if (!r.ok) return;
         const h = await r.json();
         rcVer = h.rc_version || null;
@@ -8477,7 +8477,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
     async function check() {
       try {
         if (rcVer === null) await fetchRcVersion();
-        const r = await fetch("/api/ui-version", { cache: "no-store" });
+        const r = await fetch("/api/ui-version", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
         if (!r.ok) return;
         const j = await r.json();
         if (known === null) {
@@ -8661,7 +8661,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
           }
         }
         const refreshHealth = () => {
-          fetch("/api/health/all")
+          fetch("/api/health/all").then(releaseUnlessOk)  // RM-2174
             .then(r => r.ok ? r.json() : null)
             .then(j => {
               if (!j) return;
@@ -8712,7 +8712,7 @@ import { initPanelVisibility, applyPanelVisibility } from './panels/panel_visibi
       const tick = async () => {
         if (document.hidden) return;
         try {
-          const r = await fetch("/api/asset-stamp", { cache: "no-store" });
+          const r = await fetch("/api/asset-stamp", { cache: "no-store" }).then(releaseUnlessOk);  // RM-2174
           if (!r.ok) return;
           const j = await r.json();
           const m = +j.mtime || 0;

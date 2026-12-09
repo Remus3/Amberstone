@@ -43,7 +43,7 @@
 //         freezing the banner for the page's life.
 //   1865  renderRecentCoachCalls skips non-object entries, never throws on a
 //         non-string choice, and builds its class from a sanitised token.
-import { el, _formatRelativeAge } from '../lib/helpers.js';
+import { el, _formatRelativeAge, releaseBody } from '../lib/helpers.js';
 import { dedupFetch } from '../lib/dedup_fetch.js';
 
 
@@ -265,7 +265,7 @@ async function pollCoachDecisions() {
       }
       return;
     }
-    if (!r || !r.ok) return;
+    if (!r || !r.ok) { releaseBody(r); return; }  // RM-2174
     const d = await _withTimeout(Promise.resolve().then(() => r.json()), C.pollTimeoutMs);
     if (!d || typeof d !== "object") return;
     // S144-T-1864: never paint an answer asked for before a choice was

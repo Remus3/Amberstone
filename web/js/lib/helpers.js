@@ -195,6 +195,30 @@ export function renderTooltipHtml(target, html) {
 // No-op stub kept so call-sites compile after the Event Log panel was removed.
 export function logLine(_src, _body, _cls) {}
 
+// RM-2174: release a fetch Response the caller drops without reading. In
+// Chromium an unread body keeps its loader and data pipe alive, and a forced
+// GC does not free it (measured s185 C53), so a poller whose endpoint keeps
+// answering non-2xx (the packaged profile's supervisor_unreachable 502s)
+// leaked renderer handles for as long as the window stayed open. Call it on
+// every branch that drops a Response unread. Returns null, so
+// `r.ok ? r.json() : releaseBody(r)` reads as before. Never throws.
+export function releaseBody(resp) {
+  try {
+    if (resp && resp.body && !resp.bodyUsed && typeof resp.body.cancel === "function") {
+      const p = resp.body.cancel();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    }
+  } catch (_) { /* locked or already released */ }
+  return null;
+}
+
+// RM-2174: `fetch(url).then(releaseUnlessOk)` - a non-2xx Response comes back
+// with its body already released, for pollers that read only an ok body.
+export function releaseUnlessOk(resp) {
+  if (resp && !resp.ok) releaseBody(resp);
+  return resp;
+}
+
 // True when the coaching payload belongs to Arena mode.
 export function isArenaPayload(p) {
   if (!p) return false;
