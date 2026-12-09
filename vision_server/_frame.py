@@ -117,8 +117,8 @@ def _input_desktop_locked() -> bool:
 # Foreground images whose frame is GAME CONTENT. The RC overlay (rc-shell,
 # focusable while ACTIVE - rc-shell/src/main.js overlay BrowserWindow) can
 # hold foreground ~20s mid-game, and its transparent frame over League is
-# still the game, so it must not darken the gate. "amberstone shell.exe" is
-# the packaged name (electron-builder productName "Amberstone Shell");
+# still the game, so it must not darken the gate. "amberstone.exe" is
+# the packaged name (electron-builder productName "Amberstone");
 # "electron.exe" is included because the live overlay is launched from
 # node_modules electron.exe (Desktop shortcut + rc-shell/launch_overlay.bat),
 # and a stray dev Electron app is a far smaller risk than a dark vision feed.
@@ -130,7 +130,7 @@ def _input_desktop_locked() -> bool:
 # tools/screen_agent.py mirrors this set (test-pinned).
 _GAME_CONTENT_IMAGES = frozenset({
     "league of legends.exe", "tftclient-win64-shipping.exe",
-    "amberstone shell.exe", "electron.exe"})
+    "amberstone.exe", "electron.exe"})
 
 
 def _foreground_image() -> str:

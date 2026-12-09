@@ -83,7 +83,7 @@ from tools import package_portable as pp  # noqa: E402
 
 _DIST_DIR = _PROJECT_ROOT / "dist"
 DEFAULT_SHELL_DIR = _PROJECT_ROOT / "rc-shell" / "dist" / "win-unpacked"
-SHELL_PRODUCT_NAME = "Amberstone Shell"   # rc-shell/electron-builder.yml productName
+SHELL_PRODUCT_NAME = "Amberstone"         # rc-shell/electron-builder.yml productName
 SHELL_BACKEND_DIR = "backend"             # rc-shell/electron-builder.yml extraResources to:
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 ARCHIVE_GLOB = f"{pp.ZIP_ROOT_NAME}-*.zip"

@@ -96,8 +96,9 @@ class Tier0IsClean(unittest.TestCase):
         self.assertNotIn("com.riotcommander", yml)
 
     def test_product_name_and_window_title_are_amberstone(self) -> None:
-        self.assertIn("productName: Amberstone Shell",
-                      _read("rc-shell/electron-builder.yml"))
+        # s185 C38 (ADR-021 D7): "Amberstone Shell" -> "Amberstone".
+        self.assertRegex(_read("rc-shell/electron-builder.yml"),
+                         r"(?m)^productName: Amberstone$")
         self.assertIn("Amberstone", _read("web/index.html"))
 
 

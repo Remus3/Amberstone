@@ -95,6 +95,8 @@ const MAX_HEALTH_BYTES = 1 << 20;
 // The pre-PKG-6 userData folder name (package.json "name") and its state file.
 const LEGACY_USERDATA_DIR = "rc-shell";
 const STATE_FILE = "rc-shell-state.json";
+// The userData folder name before productName became "Amberstone" (s185 C38).
+const PRE_RENAME_USERDATA_DIR = "Amberstone Shell";
 
 function defaultProbe(p) {
   if (typeof p !== "string" || !p) {
@@ -542,6 +544,96 @@ function userDataMigration(opts) {
   return { migrate: true, from, to, reason: "migrate" };
 }
 
+// s185 C38 (ADR-021 D7): productName "Amberstone Shell" -> "Amberstone" moved
+// userData from <appData>/Amberstone Shell to <appData>/Amberstone. Plan a
+// whole-folder COPY (the old folder is never deleted) while the new folder
+// holds no shell state yet. The new folder itself may already exist: Chromium
+// can make it (a lockfile) before the shell reads anything, so the state file,
+// not the folder, says "already migrated".
+function productRenameMigration(opts) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  if (!isAbsLocal(o.userDataDir) || !isAbsLocal(o.appDataDir)) {
+    return { migrate: false, from: null, to: null, reason: "no-paths" };
+  }
+  const from = path.join(o.appDataDir, PRE_RENAME_USERDATA_DIR);
+  const to = o.userDataDir;
+  if (samePath(from, to)) {
+    return { migrate: false, from, to, reason: "same-dir" };
+  }
+  const probe = probeOf(o.probe);
+  if (probe(path.join(to, STATE_FILE)) === "file") {
+    return { migrate: false, from, to, reason: "already-migrated" };
+  }
+  if (probe(from) !== "dir") {
+    return { migrate: false, from, to, reason: "nothing-to-migrate" };
+  }
+  return { migrate: true, from, to, reason: "migrate" };
+}
+
+// Names never copied: Chromium's single-instance locks (a running old shell
+// holds them) and regenerable caches (large, rebuilt on first use).
+const COPY_SKIP_NAMES = Object.freeze([
+  "lockfile",
+  "SingletonLock",
+  "SingletonCookie",
+  "SingletonSocket",
+  "Cache",
+  "Code Cache",
+  "GPUCache",
+  "DawnCache",
+  "DawnGraphiteCache",
+  "DawnWebGPUCache",
+  "GrShaderCache",
+  "ShaderCache",
+  "Crashpad",
+]);
+
+// Copy every file under `from` that is missing under `to` (never overwrite,
+// never delete, never follow a link out of the tree). Per-entry errors are
+// counted, not thrown, so one locked file never stops the rest.
+// fsImpl = node's fs (injected for the test). Returns {copied, skipped, failed}.
+function copyTreeMissing(from, to, fsImpl) {
+  const out = { copied: 0, skipped: 0, failed: 0 };
+  const walk = (src, dst) => {
+    let entries;
+    try {
+      entries = fsImpl.readdirSync(src, { withFileTypes: true });
+    } catch (_e) {
+      return;
+    }
+    try {
+      fsImpl.mkdirSync(dst, { recursive: true });
+    } catch (_e) {
+      out.failed += 1;
+      return;
+    }
+    for (const e of entries) {
+      if (COPY_SKIP_NAMES.includes(e.name) || e.isSymbolicLink()) {
+        out.skipped += 1;
+        continue;
+      }
+      const s = path.join(src, e.name);
+      const d = path.join(dst, e.name);
+      if (e.isDirectory()) {
+        walk(s, d);
+      } else if (e.isFile()) {
+        if (fsImpl.existsSync(d)) {
+          out.skipped += 1;
+          continue;
+        }
+        try {
+          fsImpl.copyFileSync(s, d, fsImpl.constants.COPYFILE_EXCL);
+          out.copied += 1;
+        } catch (_e) {
+          out.failed += 1;
+        }
+      }
+    }
+  };
+  walk(from, to);
+  return out;
+}
+
 // ---- TLS (PACKAGING_PLAN S1) --------------------------------------------------
 
 // How a request to `origin` is secured: "plain" (http), "pin" (https, the
@@ -597,6 +689,7 @@ module.exports = {
   HEALTH_TIMEOUT_MS,
   MAX_HEALTH_BYTES,
   LEGACY_USERDATA_DIR,
+  PRE_RENAME_USERDATA_DIR,
   STATE_FILE,
   argValue,
   hostDisabled,
@@ -617,6 +710,8 @@ module.exports = {
   relaunchDecision,
   quitNeedsHostStop,
   userDataMigration,
+  productRenameMigration,
+  copyTreeMissing,
   pollTlsMode,
   refreshDue,
 };

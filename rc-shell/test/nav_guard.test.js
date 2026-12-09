@@ -123,8 +123,14 @@ test("main.js has no unguarded window-open handler left", () => {
   // Every setWindowOpenHandler is either the guard's own or a flat deny on a
   // local file page with no links: the toggle icon and (PKG-6) the launcher's
   // starting view.
+  // s185 C38 (REL-3) adds a fourth: the flat deny every webContents gets at
+  // creation (web-contents-created), which the three above then replace.
   const handlers = MAIN_SRC.match(/setWindowOpenHandler\(/g) || [];
-  assert.strictEqual(handlers.length, 3, "guardNavigation + toggle icon + starting view only");
+  assert.strictEqual(handlers.length, 4, "guardNavigation + toggle icon + starting view + the creation-time deny only");
+  assert.ok(
+    MAIN_SRC.includes('contents.setWindowOpenHandler(() => ({ action: "deny" }))'),
+    "the creation-time default is a flat deny"
+  );
   assert.ok(
     MAIN_SRC.includes('toggleWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }))'),
     "the toggle icon keeps its flat deny"

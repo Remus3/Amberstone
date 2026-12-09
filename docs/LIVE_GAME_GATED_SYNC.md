@@ -848,7 +848,7 @@ Cheapest gate in the file. Enter a lobby, capture, leave. Nothing here needs a m
   settings over the surface. `keepCompanion` (`overlay_state.js:322`, default false `:529`) keeps the
   companion SHOWN in game, and the overlay content toggle (`overlay.toggle.visible`,
   `rc-shell/src/overlay_toggle.js:129-137`, applied at `:324-331`) keeps the HUD HIDDEN when OFF. Both
-  live in `<appData>/Amberstone Shell/rc-shell-state.json` (one path, no space before the file name) as
+  live in `<appData>/Amberstone/rc-shell-state.json` (renamed folder since s185 C38; one path, no space before the file name) as
   `overlay.settings.keepCompanion` and `overlay.toggle.visible`. Baseline read this cycle (idle,
   read-only): keepCompanion false, toggle.visible true (file mtime 2026-10-31T21:17 local). A re-confirm
   that does not read them first false-FAILS the moment the operator moves either. (3) OVERLAP: RM-1384
@@ -6673,7 +6673,7 @@ Rides on top of whatever gate is already running. No separate game needed.
   record (G6-04, 2026-08-02: rc-shell pid 4140 relaunched 11:26 on the fixed code) and is met again
   by every app start since the 2026-10-31 launcher cutover, so it RECURS and is never ticked closed.
   (4) Three traps: a launch with no `--profile` starts no service (`launch_overlay.bat` and
-  `legion_on.ps1` name `--profile dev` since s181; `docs/OPERATIONS.md`, launcher section); a packaged `Amberstone Shell.exe` loads the app it was
+  `legion_on.ps1` name `--profile dev` since s181; `docs/OPERATIONS.md`, launcher section); a packaged `Amberstone.exe` loads the app it was
   built from, not `rc-shell/src`, so its start time proves nothing; and a lane commit's committer time
   can predate the merge that wrote its bytes into the checkout, so the bound also takes file mtime.
   PROBE (one command, read-only, run against the checkout the shell was launched from):
@@ -6738,7 +6738,7 @@ Rides on top of whatever gate is already running. No separate game needed.
   ranking code. (2) PREDICATE DEFECT, the 20s is a SETTING now: `scheduleActiveRevert`
   (`main.js:1228-1245`) times out after `overlaySettings.activeRevertSec * 1000`, read by
   `overlaySettingsFrom` (`overlay_state.js:692-700`) from `overlay.settings.activeRevertSec` in
-  `<appData>/Amberstone Shell/rc-shell-state.json`, clamped to [3, 120] (`:548-556`), default 20
+  `<appData>/Amberstone/rc-shell-state.json`, clamped to [3, 120] (`:548-556`), default 20
   (`:51`, `:521`) when absent or not a finite number. A future re-confirm that waits a fixed 20s
   false-FAILS the moment the operator moves that setting. Baseline read this cycle (idle, read-only):
   the field is present and reads 20 (file mtime 2026-10-31T21:17 local). (3) Behavior added since

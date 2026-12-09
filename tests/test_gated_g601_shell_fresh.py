@@ -51,8 +51,8 @@ def test_stale_at_or_before_bound():
 
 
 def test_packaged_never_passes_even_when_fresh():
-    out = g6.grade([_main(name="Amberstone Shell.exe", exe="/p/Amberstone Shell.exe",
-                          cmd='"/p/Amberstone Shell.exe"')], SRC_OK, REPO)
+    out = g6.grade([_main(name="Amberstone.exe", exe="/p/Amberstone.exe",
+                          cmd='"/p/Amberstone.exe"')], SRC_OK, REPO)
     assert out["verdict"] == "PACKAGED"
 
 

@@ -68,6 +68,9 @@ data/meta/ddragon_*.json          linguist-generated=true
 *.ps1   text eol=lf
 *.spec  text eol=lf
 *.lock  text eol=lf
+# NSIS includes (rc-shell/installer/*.nsh, s185 C38): makensis reads LF fine,
+# and the shell test asserts the on-disk bytes are ASCII + LF.
+*.nsh   text eol=lf
 # pip-compile / uv inputs (.github/ci/requirements-*.in, 2026-10-08 supply-chain
 # slice). The hashed .txt they generate is already pinned by *.txt above; the
 # input is pinned too so a Windows checkout never feeds the generator CRLF.

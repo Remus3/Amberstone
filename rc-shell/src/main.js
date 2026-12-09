@@ -108,6 +108,7 @@ const lch = require("./launcher");
 const tr = require("./tray");
 const li = require("./login_item");
 const rw = require("./riot_watcher");
+const hd = require("./hardening"); // REL-3 lockdown policy (s185 C38).
 
 // In-game overlay liveness (CRITICAL). A fullscreen League window fully OCCLUDES
 // this always-on-top transparent overlay. On Windows, Chromium's native window-
@@ -591,8 +592,9 @@ function attachCrashGuard(win, key, onGiveUp) {
 // shell.openExternal launches whatever handler Windows registered for a
 // scheme, so only http(s) ever reaches it; anything else is logged + dropped.
 function openExternalSafe(url) {
-  if (!nav.isSafeExternalUrl(url)) {
-    console.log("[rc-shell] blocked external open: scheme is not http/https");
+  // REL-3: and a locked (packaged) run sends https only (./hardening).
+  if (!nav.isSafeExternalUrl(url) || !hd.externalAllowed(url, lockdown)) {
+    console.log("[rc-shell] blocked external open: scheme not allowed");
     return;
   }
   try {
@@ -620,7 +622,8 @@ function guardNavigation(win) {
     // deprecated spelling of the same value.
     const target = event && typeof event.url === "string" ? event.url : legacyUrl;
     const d = nav.navigationDecision(target, resolvedOrigin);
-    if (d.allow) {
+    // REL-3: same origin is not enough - it must be the loopback dashboard.
+    if (d.allow && hd.navigationAllowed(target, resolvedOrigin)) {
       return;
     }
     event.preventDefault();
@@ -633,7 +636,7 @@ function guardNavigation(win) {
   // cancelled; it is never opened externally (the user did not ask for it).
   win.webContents.on("will-redirect", (event, legacyUrl) => {
     const target = event && typeof event.url === "string" ? event.url : legacyUrl;
-    if (!nav.navigationDecision(target, resolvedOrigin).allow) {
+    if (!nav.navigationDecision(target, resolvedOrigin).allow || !hd.navigationAllowed(target, resolvedOrigin)) {
       event.preventDefault();
     }
   });
@@ -644,7 +647,7 @@ function guardNavigation(win) {
     if (!event || event.isMainFrame) {
       return;
     }
-    if (!nav.navigationDecision(event.url, resolvedOrigin).allow) {
+    if (!nav.navigationDecision(event.url, resolvedOrigin).allow || !hd.navigationAllowed(event.url, resolvedOrigin)) {
       event.preventDefault();
     }
   });
@@ -708,10 +711,15 @@ function setLaunchOption(key, on) {
   refreshTrayMenu();
 }
 
-// The tray icon image: the shell's own icon file (REL-2 replaces it), else
-// the exe's embedded icon.
+// REL-2: the one app icon (assets/icon.ico, 9 sizes, RC-original; the
+// builder ships it inside the asar via `files`), for the windows and the tray.
+function appIconPath() {
+  return path.join(__dirname, "..", "assets", "icon.ico");
+}
+
+// The tray icon image: the app icon, else the exe's embedded icon.
 function trayIconImage() {
-  const file = path.join(__dirname, "..", "assets", "icon.ico");
+  const file = appIconPath();
   try {
     if (fs.existsSync(file)) {
       const img = nativeImage.createFromPath(file);
@@ -1007,11 +1015,13 @@ function createWindow(resolved) {
     alwaysOnTop: cfg.alwaysOnTop,
     backgroundColor: "#0b0e14", // dark fallback while RC_ORIGIN loads
     title: "Amberstone",
+    icon: appIconPath(), // REL-2
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: lockdown.allowDevTools, // REL-3: none in a packaged non-dev run
       // Keep the dashboard live even when unfocused in-game (keepCompanion
       // shows it beside the HUD): same backgroundThrottling reasoning as the
       // overlay window below - a throttled renderer freezes the SSE re-render.
@@ -1132,6 +1142,7 @@ function createOverlayWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: lockdown.allowDevTools, // REL-3
       // CRITICAL for an in-game overlay: Electron defaults backgroundThrottling
       // to true, so when the foreground game OCCLUDES this always-on-top window
       // Chromium suspends its renderer (timers throttled to ~1/s, rAF paused).
@@ -1367,6 +1378,7 @@ function createToggleWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: lockdown.allowDevTools, // REL-3
       backgroundThrottling: false, // same in-game liveness reason as the overlay.
     },
   });
@@ -2397,6 +2409,40 @@ function migrateUserData() {
   }
 }
 
+// s185 C38 (ADR-021 D7): productName "Amberstone Shell" -> "Amberstone" moved
+// userData again. Copy the old folder's missing files across once, BEFORE the
+// single-instance lock (it writes into userData) and before any state read.
+// The old folder is never deleted.
+function migrateProductRename() {
+  let m;
+  try {
+    m = lch.productRenameMigration({
+      userDataDir: app.getPath("userData"),
+      appDataDir: app.getPath("appData"),
+    });
+  } catch (_e) {
+    return;
+  }
+  if (!m.migrate) {
+    return;
+  }
+  const r = lch.copyTreeMissing(m.from, m.to, fs);
+  console.log("[rc-shell] product-rename migration: copied " + r.copied + ", skipped " + r.skipped + ", failed " + r.failed);
+}
+
+// REL-3 (ADR-021 D4): deny every permission request / check but the
+// allow-listed one for the loopback RC origin (./hardening).
+function installSessionHardening() {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    const url = details && typeof details.requestingUrl === "string" ? details.requestingUrl : "";
+    callback(hd.permissionAllowed(permission, url, resolvedOrigin));
+  });
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+    return hd.permissionAllowed(permission, typeof requestingOrigin === "string" ? requestingOrigin : "", resolvedOrigin);
+  });
+}
+
 // Spawn the PKG-1 service host: ONE windowless child that owns every RC
 // service in a job object. stdin is its quit channel; stdout / stderr are
 // ignored (the host logs to ops/runtime/logs/service_host.log). The plan
@@ -2533,11 +2579,13 @@ function createStartingWindow() {
     maximizable: false,
     backgroundColor: "#0b0e14",
     title: "Amberstone",
+    icon: appIconPath(), // REL-2
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: lockdown.allowDevTools, // REL-3
     },
   });
   startingWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -3026,9 +3074,31 @@ function stopBackendCycles() {
   backendCycleChild = null;
 }
 
+// REL-3 (ADR-021 D4, s185 C38): the run's lockdown policy, computed once
+// before anything else runs. A packaged exe quits on a remote-debugging or
+// inspect switch before it takes the lock or touches userData.
+const lockdown = hd.lockdownPolicy({
+  isPackaged: app.isPackaged,
+  profile: lch.resolveProfile({ argv: process.argv, env: process.env, isPackaged: app.isPackaged }).profile,
+});
+const debugHits = hd.DEBUG_SWITCHES.filter((s) => app.commandLine.hasSwitch(s));
+const debugRefused = hd.debugRefusal(lockdown, process.argv, debugHits).refuse;
+if (debugRefused) {
+  console.log("[rc-shell] refused: a debug switch on a packaged run");
+  app.exit(1);
+} else {
+  migrateProductRename(); // s185 C38: before the lock (it writes into userData).
+}
+app.on("web-contents-created", (_event, contents) => {
+  // REL-3: no <webview>, and no window.open that a window's own handler
+  // (guardNavigation, or the local pages' deny) has not decided.
+  contents.on("will-attach-webview", (e) => e.preventDefault());
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+});
+
 // Single-instance: a second launch focuses the existing window instead of
 // spawning a duplicate companion.
-const gotLock = app.requestSingleInstanceLock();
+const gotLock = !debugRefused && app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
@@ -3043,6 +3113,7 @@ if (!gotLock) {
   app.whenReady().then(() => {
     app.setAppUserModelId("com.amberstone.shell"); // N3: = electron-builder.yml appId.
     migrateUserData(); // S6: before the first state read.
+    installSessionHardening(); // REL-3: permission deny-by-default before any window.
     resolveBackend(); // PKG-6: backend root, per-host config.
     loadShellState();
     registerIpc();

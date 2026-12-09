@@ -67,7 +67,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LAYOUT_JS = ROOT / "web" / "js" / "lib" / "overlay_layout.js"
 SHELL_PKG = ROOT / "rc-shell" / "package.json"
 STATE_NAME = "rc-shell-state.json"
-FALLBACK_PRODUCT = "Amberstone Shell"
+FALLBACK_PRODUCT = "Amberstone"
 MIN_VISIBLE = 48  # overlay_layout.js MIN_VISIBLE
 
 _ENTRY_RE = re.compile(r'\{\s*id:\s*"(w-[a-z0-9-]+)"[^}]*\}')

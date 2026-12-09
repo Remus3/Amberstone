@@ -8,7 +8,7 @@ recurring PRECONDITION, not a closable check. This tool answers it for the
 shell running right now:
 
 1. ``main``: the Electron MAIN process(es) - an ``electron.exe`` or packaged
-   ``Amberstone Shell.exe`` whose command line carries no ``--type=`` (the
+   ``Amberstone.exe`` whose command line carries no ``--type=`` (the
    renderer, GPU and utility children all do). Read from ``Win32_Process``
    through powershell.exe CIM, CREATE_NO_WINDOW.
 2. ``source``: the newest bound on the code MAIN would load - the later of the
@@ -55,7 +55,7 @@ _REPO = Path(__file__).resolve().parent.parent
 SRC_REL = "rc-shell/src"
 DEV_EXE_REL = ("rc-shell", "node_modules", "electron", "dist", "electron.exe")
 CHECKOUT_IMAGE = "electron.exe"
-PACKAGED_IMAGE = "Amberstone Shell.exe"
+PACKAGED_IMAGE = "Amberstone.exe"
 IMAGES = (CHECKOUT_IMAGE, PACKAGED_IMAGE)
 
 # JavaScript String.prototype.trim()'s whitespace set (WhiteSpace + LineTerminator),
@@ -68,7 +68,7 @@ INCOMPLETE_VERDICTS = ("NO_SHELL", "PROFILE_UNNAMED", "UNKNOWN")
 FAIL_VERDICTS = ("MULTIPLE_MAIN", "PACKAGED", "WRONG_CHECKOUT", "STALE")
 
 _PS_QUERY = (
-    "$f = \"Name='electron.exe' or Name='Amberstone Shell.exe'\"; "
+    "$f = \"Name='electron.exe' or Name='Amberstone.exe'\"; "
     "@(Get-CimInstance Win32_Process -Filter $f | ForEach-Object { "
     "[pscustomobject]@{pid=$_.ProcessId; ppid=$_.ParentProcessId; name=$_.Name; "
     "created=$_.CreationDate.ToUniversalTime().ToString('o'); "
