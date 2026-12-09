@@ -1,7 +1,7 @@
 """s185 C47 (C45a extra B) - no test-time runtime-state resolve lands under the real %APPDATA%.
 
 core/runtime_paths.py sends the packaged profile of an installed bundle to
-%APPDATA%\\Amberstone\\backend when RC_STATE_ROOT is unset. C45a's early test runs
+%APPDATA%/Amberstone/backend when RC_STATE_ROOT is unset. C45a's early test runs
 staged a bundle (it carries the backend-manifest.json marker) and wrote into the
 operator's real profile. tests/conftest.py now pins RC_STATE_ROOT at import to a
 suite-private dir; these tests fail if that pin is lost, or if a resolve made the
