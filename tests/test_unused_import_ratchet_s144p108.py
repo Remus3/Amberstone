@@ -147,7 +147,6 @@ _BASELINE = {
     "app/_game_lifecycle.py": 2,
     "coaches/adaptation_hint.py": 33,
     "core/log_setup.py": 2,
-    "tools/build_portable.py": 1,
     "web_dashboard.py": 18,
 }
 

@@ -127,9 +127,11 @@ def test_health_reports_the_version_string():
 
 
 def test_electron_builder_does_not_override_the_package_version():
-    # The exe file-version resource comes from rc-shell/package.json only if
-    # electron-builder.yml sets no buildVersion / extraMetadata.version.
+    # The app version comes from rc-shell/package.json only if
+    # electron-builder.yml sets no extraMetadata.version. buildVersion is the
+    # exe FileVersion carrier (s185 C45b), the numeric form of RC_VERSION.
     assert sv.builder_overrides(ROOT) == []
+    assert sv.builder_build_version(ROOT) == sv.windows_file_version(version_mod.RC_VERSION)
 
 
 # ------------------------------------------------------- the stamp script
@@ -149,14 +151,17 @@ def _fake_root(tmp_path: Path, rc: str, shell: str, gep: str) -> Path:
                 '    "a": {\n      "version": "9.9.9"\n    }\n  }\n}\n')
         p.write_text(body.replace("VER", ver), encoding="ascii", newline="\n")
     (root / "rc-shell" / "electron-builder.yml").write_text(
-        "appId: com.example.x\n", encoding="ascii", newline="\n")
+        "appId: com.example.x\n" + sv.BUILD_VERSION_MARKER + "\n",
+        encoding="ascii", newline="\n")
     return root
 
 
 def test_check_reports_drift_and_write_fixes_it_idempotently(tmp_path):
     root = _fake_root(tmp_path, "1.0.0-beta.1", "0.4.0", "0.1.0")
     bad = sv.drift(root)
-    assert {d[0] for d in bad} == {"rc-shell/package.json", "rc-gep/package.json"}
+    # s185 C45b: the builder buildVersion (the exe FileVersion) is a carrier.
+    assert {d[0] for d in bad} == {"rc-shell/package.json", "rc-gep/package.json",
+                                   sv.BUILDER_YML}
     assert sv.main(["--check", "--root", str(root)]) == 1
 
     assert sv.main(["--write", "--root", str(root)]) == 0
@@ -187,5 +192,12 @@ def test_check_flags_a_builder_version_override(tmp_path):
     root = _fake_root(tmp_path, "1.0.0", "1.0.0", "1.0.0")
     (root / "rc-shell" / "electron-builder.yml").write_text(
         "appId: x\nbuildVersion: 7.7.7\n", encoding="ascii", newline="\n")
-    assert sv.builder_overrides(root) == ["buildVersion"]
+    # s185 C45b: buildVersion is required, and must be windows_file_version().
+    assert sv.builder_overrides(root) == []
+    assert any(n == sv.BUILDER_YML and "7.7.7" in m for n, m in sv.drift(root))
+    assert sv.main(["--check", "--root", str(root)]) == 1
+    (root / "rc-shell" / "electron-builder.yml").write_text(
+        "appId: x\nbuildVersion: 7.7.7\nextraMetadata:\n  version: 1.0.0\n",
+        encoding="ascii", newline="\n")
+    assert sv.builder_overrides(root) == ["extraMetadata"]
     assert sv.main(["--check", "--root", str(root)]) == 1

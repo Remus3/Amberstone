@@ -150,13 +150,59 @@ DISTRIBUTION_GATED = frozenset({
 # labels name the route without the quotes or without the leading slash).
 _GATED_ROUTE_RE = re.compile(r"""["']/api/(?:tft/)?scouting["']""")
 
+# s185 C45b (ADR-021 D4: a distribution build never ships or reads a key
+# file). Every key / token file a loader in this tree reads, lower-cased:
+# core/anthropic_key.py KEY_FILENAME; core/riot_api.py _API_KEY_FILE and
+# _TFT_API_KEY_FILE; ops/launcher/first_run.py DASH_TOKEN_REL; core/
+# vision_token.py _CONFIG_PATH (and the relay tools' copy); mc/auth.py
+# TOKEN_FILE; the dashboard MCP resolver's tools/mcp_token.txt; rc-gep's
+# .rc-token; the Cloudflare site-deploy token; plus the generic credential
+# stores. tests/test_release_build_c45b.py imports each loader and fails if
+# its name is missing here. The name rules below catch them anywhere in the
+# tree, force-added included; verify_bundle also checks python-embed/.
+KEY_FILE_NAMES = frozenset({
+    "api-key-claude.txt", "api-key-riot.txt", "api-key-riot-tft.txt",
+    "dash_token.txt", "vision_token.txt", "mission_control_token.txt",
+    "mcp_token.txt", ".rc-token", "cloudflare_api_token.txt",
+    "credentials.json", ".dev.vars",
+})
 _SECRET_NAME_RES = (
     re.compile(r"^api-key-.*\.txt$"),
     re.compile(r"^\.env(\..*)?$"),
     re.compile(r"token\.txt$"),
+    re.compile(r"^\.rc-token$"),
+    re.compile(r"^credentials\.json$"),
+    re.compile(r"^\.dev\.vars(\..*)?$"),
 )
 _SECRET_NAME_OK = {".env.example"}
 _SECRET_SUFFIXES = (".pem", ".key", ".pfx", ".p12", ".crt", ".cer")
+# wrangler keeps its OAuth token and local state under .wrangler/.
+_SECRET_SEGMENTS = frozenset({".wrangler"})
+
+# Key-SHAPED content (C45b, D4): a file whose name passes every rule above but
+# whose bytes hold a real-looking key fails the build. Strict shapes only - a
+# placeholder (YOUR-KEY, NOTAREALKEY), a bare prefix in a redactor, or a PEM
+# header named in prose is not a key - so the scan can gate, not advise. A
+# hit names the file and the class, NEVER the value. Each row: (class, the
+# lower-case literal that must occur for the regex to run, the regex).
+KEY_CONTENT_PATTERNS = (
+    ("anthropic_api_key", b"sk-ant-",
+     re.compile(rb"sk-ant-[a-z]{2,8}[0-9]{2}-[A-Za-z0-9_\-]{32,}")),
+    ("riot_api_key", b"rgapi-",
+     re.compile(rb"RGAPI-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
+                rb"-[0-9a-fA-F]{12}(?![0-9A-Za-z])")),
+    ("private_key_pem", b"private key-----",
+     re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\r?\n"
+                rb"[A-Za-z0-9+/=]{40,}")),
+    ("github_token", b"gh",
+     re.compile(rb"(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{36,}"
+                rb"|github_pat_[A-Za-z0-9_]{60,})")),
+    ("cloudflare_api_token", b"api_token",
+     re.compile(rb"(?i:(?:cloudflare|cf)_api_token)[\"']?[ \t]*[:=][ \t]*[\"']?"
+                rb"[A-Za-z0-9_\-]{40}(?![A-Za-z0-9_\-])")),
+    ("wrangler_oauth_token", b"oauth_token",
+     re.compile(rb"oauth_token[ \t]*=[ \t]*\"[A-Za-z0-9._\-]{20,}\"")),
+)
 
 _HOST_CONFIG = frozenset({
     "ops/local_hosts.json",
@@ -210,6 +256,7 @@ _BUILD_FILES = frozenset({
     "tools/package_portable.py", "tools/package_portable.cmd",
     "tools/build_installer.py", "tools/build_installer.cmd",
     "tools/run_packaged_smoke.py", "tools/run_packaged_smoke.cmd",
+    "tools/build_shell.py",
 })
 
 # Not the app: tools no launcher service runs. Several carry a task-install
@@ -290,13 +337,21 @@ def exclusion_reason(rel: str, *, distribution: bool = False) -> Optional[str]:
     return _own_box_reason(rel)
 
 
+# A secret by file name (denylist / pattern / suffix, minus the named
+# non-secrets) or by a secret-holding folder anywhere above it (.wrangler).
+def _is_secret_path(low: str, parts: list) -> bool:
+    if any(seg.lower() in _SECRET_SEGMENTS for seg in parts[:-1]):
+        return True
+    return low not in _SECRET_NAME_OK and (
+        any(r.search(low) for r in _SECRET_NAME_RES) or low.endswith(_SECRET_SUFFIXES))
+
+
 def _own_box_reason(rel: str) -> str | None:
     """Apply the own-box exclusion rules (`rel` already normalised)."""
     parts = rel.split("/")
     name = parts[-1]
     low = name.lower()
-    if low not in _SECRET_NAME_OK and (
-            any(r.search(low) for r in _SECRET_NAME_RES) or low.endswith(_SECRET_SUFFIXES)):
+    if _is_secret_path(low, parts):
         return R_SECRET
     if rel in _HOST_CONFIG:
         return R_HOST
@@ -436,6 +491,54 @@ def boot_violations(hits: dict, allow: Optional[dict] = None) -> list:
         if extra:
             out.append(f"{rel}: {', '.join(extra)}")
     return out
+
+
+# Whole files, binary included: a key does not stop being a key past a size
+# cap. An unreadable file reads as a hit (a gate that cannot read a file
+# cannot clear it). The matched value never leaves key_content_hits.
+def key_content_hits(root: Path, rels: Iterable[str]) -> list:
+    """Return (rel, class) for every file whose bytes hold a key shape."""
+    out = []
+    for rel in sorted(rels):
+        try:
+            data = (Path(root) / rel).read_bytes()
+        except OSError:
+            out.append((rel, "unreadable"))
+            continue
+        low = data.lower()
+        out.extend((rel, name) for name, literal, rx in KEY_CONTENT_PATTERNS
+                   if literal in low and rx.search(data))
+    return out
+
+
+def _key_hit_lines(hits: list) -> list:
+    return [f"{rel} ({name})" for rel, name in hits]
+
+
+# The two content scans build() runs over the files that would ship: an
+# un-allow-listed boot signature, then (C45b) any key-shaped content.
+def _ship_scan_refusal(root: Path, include: Iterable[str],
+                       boot_hits: dict) -> str | None:
+    boot_bad = boot_violations(boot_hits)
+    if boot_bad:
+        return ("boot / scheduled-task signatures in files that would ship (exclude "
+                "the file, or allow-list it in BOOT_SCAN_ALLOW with a reason): "
+                + "; ".join(boot_bad))
+    key_hits = key_content_hits(root, include)
+    if key_hits:
+        return ("key or secret content in files that would ship (ADR-021 D4: a "
+                "distribution build never carries a key; remove it from the file, "
+                "never allow-list it): " + "; ".join(_key_hit_lines(key_hits)[:20]))
+    return None
+
+
+# python-embed/ is third-party (certifi's cacert.pem is not a secret), so
+# only key / token NAMES count there, not the certificate suffixes.
+def _is_runtime_key_name(name: str) -> bool:
+    low = name.lower()
+    if low in _SECRET_NAME_OK:
+        return False
+    return low in KEY_FILE_NAMES or any(r.search(low) for r in _SECRET_NAME_RES)
 
 
 # --------------------------------------------------------------------------- #
@@ -893,8 +996,10 @@ def verify_bundle(bundle_dir: Path, *, distribution: bool | None = None) -> list
             continue
         if rel.startswith(EMBED_DIR_NAME + "/"):
             # The runtime is third-party content checked by its own stamp
-            # (certifi's cacert.pem is not a secret); only key files matter.
-            if any(r.search(path.name.lower()) for r in _SECRET_NAME_RES[:1]):
+            # (certifi's cacert.pem is not a secret); only key files matter:
+            # every loader's key file name and the named secret rules (C45b),
+            # not the certificate suffixes.
+            if _is_runtime_key_name(path.name):
                 problems.append(f"{rel}: {R_SECRET}")
             continue
         reason = exclusion_reason(rel, distribution=distribution)
@@ -908,6 +1013,11 @@ def verify_bundle(bundle_dir: Path, *, distribution: bool | None = None) -> list
     problems.extend(_distribution_problems(bundle_dir, scan, distribution=distribution))
     for line in boot_violations(boot_signature_hits(bundle_dir, scan)):
         problems.append(f"{line}: boot / scheduled-task signature not allow-listed")
+    # Key content (C45b): every shipped non-runtime file, generated ones too.
+    content = [*scan, *(g for g in sorted(GENERATED_FILES)
+                        if (bundle_dir / g).is_file())]
+    problems.extend(f"{line}: key or secret content ({R_SECRET})"
+                    for line in _key_hit_lines(key_content_hits(bundle_dir, content)))
     return problems
 
 
@@ -988,6 +1098,113 @@ def write_backend_manifest(out: Path, files: dict, version: str) -> int:
     tmp.write_bytes(data)
     tmp.replace(Path(out) / INSTALLED_MANIFEST)
     return len(doc["files"])
+
+
+# --------------------------------------------------------------------------- #
+# Shell backend pin (s185 C45b, ADR-021 D3)
+# --------------------------------------------------------------------------- #
+# The shell carries {version, manifestSha256} of the backend it ships as
+# package.json `amberstoneBackendPin` (rc-shell/src/backend_update.js pinFrom
+# reads it; the update cycle refuses a release of that version whose manifest
+# bytes differ). The build writes it into the SHELL STAGING copy of
+# package.json, the one electron-builder packs, and never the tracked
+# rc-shell/package.json: that file ships in this bundle, so pinning it would
+# change the very manifest it pins (no fixed point), and it would dirty every
+# checkout. tools/build_shell.py stages the shell and passes the copy here.
+PIN_KEY = "amberstoneBackendPin"
+
+
+# The pin is read back through the updater's own schema check (a manifest the
+# updater cannot parse pins nothing); a failure raises BundleError.
+def backend_pin(bundle_dir: Path) -> dict:
+    """Return {version, manifestSha256} of the bundle's backend-manifest.json."""
+    raw, man = _installed_manifest(Path(bundle_dir) / INSTALLED_MANIFEST)
+    return {"version": man.version, "manifestSha256": hashlib.sha256(raw).hexdigest()}
+
+
+def _installed_manifest(path: Path) -> tuple:
+    try:
+        raw = path.read_bytes()
+        man = updater_mod.parse_manifest_bytes(raw, require_archive=False)
+    except (OSError, updater_mod.UpdateError) as exc:
+        msg = f"{INSTALLED_MANIFEST} unreadable: {exc}"
+        raise BundleError(msg) from exc
+    return raw, man
+
+
+def _read_shell_package(path: Path) -> dict:
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        msg = f"shell package.json unreadable: {exc}"
+        raise BundleError(msg) from exc
+    if not isinstance(doc, dict):
+        msg = "shell package.json is not a JSON object"
+        raise BundleError(msg)
+    return doc
+
+
+# Atomic, ASCII + LF, every other key kept in its order.
+def write_shell_pin(package_json: Path, bundle_dir: Path) -> dict:
+    """Set the package.json amberstoneBackendPin to backend_pin(); return it."""
+    pin = backend_pin(bundle_dir)
+    path = Path(package_json)
+    doc = _read_shell_package(path)
+    doc[PIN_KEY] = pin
+    data = (json.dumps(doc, indent=2, ensure_ascii=True) + "\n").encode("ascii")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+    return pin
+
+
+def shell_pin_problems(package_json: Path, bundle_dir: Path) -> list:
+    """Return every way the shell pin disagrees with the bundle's manifest."""
+    try:
+        want = backend_pin(bundle_dir)
+        doc = _read_shell_package(Path(package_json))
+    except BundleError as exc:
+        return [str(exc)]
+    pin = doc.get(PIN_KEY)
+    if not isinstance(pin, dict):
+        return [f"no {PIN_KEY} in the shell package.json"]
+    return [f"{PIN_KEY}.{key} is {pin.get(key)!r}, the backend manifest says {value!r}"
+            for key, value in want.items() if pin.get(key) != value]
+
+
+def _pin_target_problem(root: Path, package_json: Path | None) -> str | None:
+    if package_json is None:
+        return None
+    r, p = Path(root).resolve(), Path(package_json).resolve()
+    if r == p or r in p.parents:
+        return ("--shell-package must be the shell STAGING copy outside the repo: "
+                "the tracked package.json ships in this bundle, so pinning it would "
+                "change the manifest it pins (tools/build_shell.py stages one)")
+    if not p.is_file():
+        return f"--shell-package is not a file: {p}"
+    return None
+
+
+def _write_and_check_pin(package_json: Path, out: Path) -> str | None:
+    try:
+        pin = write_shell_pin(package_json, out)
+    except (BundleError, OSError) as exc:
+        return f"shell pin not written: {exc}"
+    bad = shell_pin_problems(package_json, out)
+    if bad:
+        return "shell pin read-back failed: " + "; ".join(bad)
+    _info(f"{PIN_KEY} {pin['version']} {pin['manifestSha256'][:12]}... written to "
+          f"{package_json.name}")
+    return None
+
+
+# The pin step of build(): nothing to do without a shell package; else a
+# list holding the one write / read-back problem, or empty.
+def _pin_step(shell_package: Path | None, out: Path) -> list:
+    if shell_package is None:
+        return []
+    problem = _write_and_check_pin(Path(shell_package), out)
+    return [problem] if problem else []
 
 
 # --------------------------------------------------------------------------- #
@@ -1074,12 +1291,15 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
           version: Optional[str] = None, dry_run: bool = False,
           allow_dirty: bool = False, git_runner: Optional[Callable] = None,
           backend_version: Optional[str] = None,
-          distribution: bool = False) -> int:
+          distribution: bool = False,
+          shell_package: Path | None = None) -> int:
     """Stage the bundle. Returns 0 built, 1 refused / failed, 2 dry-run ok.
 
     `distribution=True` stages the PUBLIC bundle (RM-2163): the gated scouting
     files are dropped, a route registration or a hard import of one refuses the
     build, and the DISTRIBUTION_BUILD marker is written.
+    `shell_package` (C45b) = the shell STAGING package.json that receives the
+    amberstoneBackendPin of the manifest this build writes.
     """
     root, out = Path(root), Path(output_dir)
     if embed not in ("build", "dir", "none"):
@@ -1096,7 +1316,7 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
     print(f"{BUNDLE_NAME} bundle builder: version {version} (backend {backend_ver}), "
           f"runtime mode {embed}" + ", DISTRIBUTION" * distribution)
 
-    problem = check_output_dir(root, out)
+    problem = check_output_dir(root, out) or _pin_target_problem(root, shell_package)
     if problem:
         _err(problem)
         return 1
@@ -1124,11 +1344,9 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
         return 1
     scan_skipped: list = []
     boot_hits = boot_signature_hits(root, plan.include, scan_skipped)
-    boot_bad = boot_violations(boot_hits)
+    boot_bad = _ship_scan_refusal(root, plan.include, boot_hits)
     if boot_bad:
-        _err("boot / scheduled-task signatures in files that would ship (exclude the "
-             "file, or allow-list it in BOOT_SCAN_ALLOW with a reason): "
-             + "; ".join(boot_bad))
+        _err(boot_bad)
         return 1
     closure = import_closure(
         root, roots, _closure_universe(universe, distribution=distribution))
@@ -1262,7 +1480,8 @@ def build(root: Path = _PROJECT_ROOT, output_dir: Path = DEFAULT_OUTPUT, *,
                    newline="\n")
     tmp.replace(out / MANIFEST_NAME)
 
-    problems = verify_bundle(out, distribution=distribution)
+    problems = (verify_bundle(out, distribution=distribution)
+                or _pin_step(shell_package, out))
     if problems:
         _err("post-build verification failed: " + "; ".join(problems[:20]))
         return 1
@@ -1290,6 +1509,10 @@ def main(argv=None) -> int:
     p.add_argument("--allow-dirty", action="store_true",
                    help="build even when included tracked files differ from HEAD "
                         "(recorded in the manifest)")
+    p.add_argument("--shell-package", default=None, metavar="FILE",
+                   help="the shell STAGING package.json (outside the repo) that gets "
+                        "the amberstoneBackendPin of the manifest this build writes "
+                        "(C45b; tools/build_shell.py passes it)")
     group = p.add_mutually_exclusive_group()
     group.add_argument("--python-embed", default=None, metavar="DIR",
                        help="reuse a prebuilt runtime (verified against this lock)")
@@ -1307,7 +1530,8 @@ def main(argv=None) -> int:
         embed_zip=Path(args.embed_zip) if args.embed_zip else None,
         skip_lfs_pointers=args.skip_lfs_pointers, version=args.version,
         dry_run=args.dry_run, allow_dirty=args.allow_dirty,
-        backend_version=args.backend_version, distribution=args.distribution)
+        backend_version=args.backend_version, distribution=args.distribution,
+        shell_package=Path(args.shell_package) if args.shell_package else None)
 
 
 if __name__ == "__main__":

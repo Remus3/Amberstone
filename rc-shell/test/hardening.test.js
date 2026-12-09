@@ -259,7 +259,15 @@ test("builder: exe metadata - ASCII copyright, company from the author, version 
   assert.ok(c, "an explicit copyright (the default carries a non-ASCII sign)");
   assert.ok(/^[\x20-\x7e]+$/.test(c[1]) && c[1].includes("Amberstone"), c[1]);
   assert.strictEqual(PKG.author, "Amberstone", "CompanyName comes from the author");
-  assert.ok(!/^\s*(buildVersion|extraMetadata):/m.test(BUILDER_YML), "no version override (REL-1)");
+  assert.ok(!/^\s*extraMetadata:/m.test(BUILDER_YML), "no version override (REL-1)");
+  // s185 C45b (ADR-021 D2): buildVersion is the exe FileVersion, four numeric
+  // parts whose first three are the package.json version core
+  // (tools/stamp_version.py windows_file_version holds the exact mapping and
+  // its tests; `stamp_version.py --check` fails on drift).
+  const bv = /^buildVersion:\s*"?(\d+)\.(\d+)\.(\d+)\.(\d+)"?\s*$/m.exec(BUILDER_YML);
+  assert.ok(bv, "a numeric four-part buildVersion");
+  assert.strictEqual(bv.slice(1, 4).join("."), PKG.version.split("-")[0], "same X.Y.Z as package.json");
+  assert.ok(bv.slice(1).every((p) => Number(p) <= 65535), "each part fits a WORD");
 });
 
 test("builder: an assisted per-user NSIS installer with the Terms / Privacy page (D5, D7)", () => {
