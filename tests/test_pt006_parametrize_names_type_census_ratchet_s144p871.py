@@ -332,6 +332,7 @@ _CENSUS = {
     "tests/test_loop_director_prompt_cites_s144p46.py": 1,
     "tests/test_loop_executor.py": 1,
     "tests/test_loop_monitor_true_audit_s144t304.py": 2,
+    "tests/test_loopback_only_listeners_s185c35.py": 1,
     "tests/test_macro_context_true_audit_s144t349.py": 2,
     "tests/test_math_core_true_audit_s144.py": 3,
     "tests/test_mayhem_augment_source_hardening_s144.py": 1,
@@ -359,7 +360,6 @@ _CENSUS = {
     "tests/test_overlay_legibility_cites_symbols_s144p95.py": 1,
     "tests/test_party_mains_hardening.py": 1,
     "tests/test_patch_impact_true_audit_s144t356.py": 1,
-    "tests/test_phase3_bind_loopback_rm231.py": 1,
     "tests/test_player_gpi_robustness.py": 1,
     "tests/test_player_gpi_true_audit_s144.py": 1,
     "tests/test_plr1730_minmax_ratchet_s144p127.py": 2,
@@ -513,7 +513,6 @@ _CENSUS = {
     "tests/test_truth_gate_head_hardening_rm775.py": 2,
     "tests/test_u2500_candidate_sweep.py": 1,
     "tests/test_usage_mcp_server_true_audit_s144.py": 2,
-    "tests/test_vision_bind_host_alert66.py": 1,
     "tests/test_vision_calibrator_true_audit_s144.py": 4,
     "tests/test_vision_frame_dimension_cap_rm247.py": 4,
     "tests/test_vision_game_window_true_audit_s144.py": 1,
@@ -589,8 +588,8 @@ def test_census_files_are_tracked_test_code():
 
 
 def test_census_total_is_pinned():
-    assert sum(_CENSUS.values()) == 876
-    assert len(_CENSUS) == 492
+    assert sum(_CENSUS.values()) == 875
+    assert len(_CENSUS) == 491
 
 
 def _is_parametrize(func: ast.expr) -> bool:

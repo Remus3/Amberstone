@@ -46,6 +46,7 @@ _TEST_CENSUS = {
     "tests/test_log_handlers_lf_s144p199.py": 1,
     "tests/test_log_scrub_secret_redaction_s144t108.py": 1,
     "tests/test_log_scrub_true_audit_s144.py": 1,
+    "tests/test_loopback_only_listeners_s185c35.py": 1,
     "tests/test_supervisor_web_bind_rm761.py": 1,
     "tests/test_ws_server_port_in_use_rm756.py": 3,
     "tests/test_ws_server_true_audit.py": 1,
