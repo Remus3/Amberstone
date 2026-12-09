@@ -44,7 +44,7 @@ _NOW = datetime(2026, 11, 14, 12, 0, 0)
 _NOW_MS = 1794657600000  # Date.UTC(2026, 10, 14, 12, 0, 0)
 _FREEZE = f"Date.now = () => {_NOW_MS};"
 
-_DOT = " \u00b7 "  # last_match.js joins its meta parts with a middle dot
+_DOT = " - "  # last_match.js joins its meta parts with " - " (ASCII, s185)
 
 _HIST_TS = "2026-05-30 21:15:00"
 
@@ -142,7 +142,7 @@ def _sr_with(ts):
 
 
 def _sr_meta(ago):
-    parts = ["SR"] + ([ago] if ago else []) + ["baseline \u00b7 20 prior games"]
+    parts = ["SR"] + ([ago] if ago else []) + ["baseline - 20 prior games"]
     return _DOT.join(parts)
 
 
@@ -156,7 +156,7 @@ def test_the_stored_games_keep_their_time(mock_server, pw_browser, mode):
     m = body["match"]
     out = _render_live(mock_server, pw_browser, body, mode)
     want = _DOT.join([m["mode"], _ago_days(m["timestamp"]),
-                      f"baseline \u00b7 {body['history_count']} prior games"])
+                      f"baseline - {body['history_count']} prior games"])
     assert out["meta"] == want, out
 
 

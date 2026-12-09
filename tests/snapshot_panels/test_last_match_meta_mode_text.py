@@ -34,7 +34,7 @@ _MOCK = Path(__file__).resolve().parents[2] / "web" / "data" / "ui_mock"
 _NOW_MS = 1794657600000  # Date.UTC(2026, 10, 14, 12, 0, 0)
 _FREEZE = f"Date.now = () => {_NOW_MS};"
 
-_DOT = " \u00b7 "  # last_match.js joins its meta parts with a middle dot
+_DOT = " - "  # last_match.js joins its meta parts with " - " (ASCII, s185)
 
 _TS = "2026-11-14 09:00:00"  # 3h before the frozen clock (UTC context)
 
@@ -131,7 +131,7 @@ def _sr_with(mode, game_mode="CLASSIC"):
 
 
 def _live_meta(mode_text):
-    parts = ([mode_text] if mode_text else []) + ["3h ago", "baseline \u00b7 20 prior games"]
+    parts = ([mode_text] if mode_text else []) + ["3h ago", "baseline - 20 prior games"]
     return _DOT.join(parts)
 
 
