@@ -283,7 +283,7 @@ _CENSUS = {
     'tools/build_icons.py': 1,
     'tools/build_order_coverage.py': 4,
     'tools/capture_amberstone_demo_shots.py': 2,
-    'tools/build_portable.py': 4,
+    'tools/build_portable.py': 6,   # s185 C49: derive_resolved_decisions TypeError, derived_startup_files BundleError
     'tools/build_python_embed.py': 5,
     'tools/build_third_party_notices.py': 1,
     'tools/bytecode_hygiene.py': 1,
@@ -359,9 +359,9 @@ _CENSUS = {
     'vision_server/_stats.py': 3,
 }
 
-_DIRECT_RAISES = 690
+_DIRECT_RAISES = 692   # s185 C49: +2 in tools/build_portable.py
 _BARE_RERAISES = 40
-_DISTINCT_FUNCTIONS = 669
+_DISTINCT_FUNCTIONS = 671
 _ASYNC_FUNCTIONS = 4
 _SECTION_DOCSTRINGS = 4
 
@@ -436,9 +436,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 730
+    assert sum(_CENSUS.values()) == 732
     assert len(_CENSUS) == 292
-    assert _DIRECT_RAISES + _BARE_RERAISES == 730
+    assert _DIRECT_RAISES + _BARE_RERAISES == 732
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 44

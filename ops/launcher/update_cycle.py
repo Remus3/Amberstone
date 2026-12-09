@@ -595,6 +595,14 @@ class _Ctx:
     settle_s: float
     stable_s: float
     poll_s: float
+    # WA9 (s185 C49): the host's runtime-state root (launcher_status.json,
+    # host_stops.json, the deploy key); None = `root`, the dev layout.
+    state_root: Path | None = None
+
+    @property
+    def state(self) -> Path:
+        """The state root (`root` when none was handed over)."""
+        return self.state_root if self.state_root is not None else self.root
 
     def check_alive(self, *, host: bool = True) -> None:
         """The shell gone, or (verify only) the host halted, ends the cycle as
@@ -602,7 +610,7 @@ class _Ctx:
         there changes nothing on disk, and the next cycle resumes it."""
         if not self.parent_alive():
             raise _Interrupted("the shell is gone")
-        if host and _host_halted(self.root):
+        if host and _host_halted(self.state):
             raise _Interrupted("the service host is stopping")
 
     def phase(self, name: str, version: Optional[str] = None) -> None:
@@ -634,14 +642,17 @@ def _host_halted(root: Path) -> bool:
 
 def _make_ctx(root: Path, *, clock, sleep, now, uptime, parent_alive, health, serving,
               services_probe, supervisor_alive, game_check, log, finish_timeout_s,
-              health_timeout_s, settle_s, stable_s, poll_s) -> _Ctx:
+              health_timeout_s, settle_s, stable_s, poll_s,
+              state_root: Path | None = None) -> _Ctx:
     lock = up.runtime_dir(root) / "supervisor.pid"
+    state = Path(state_root) if state_root is not None else root
     return _Ctx(
+        state_root=state,
         root=root, clock=clock, sleep=sleep, now=now, uptime=uptime or up.boot_uptime_s,
         parent_alive=parent_alive or (lambda: True),
         health=health or (lambda: readiness(root)),
         serving=serving or (lambda: dashboard_serving(root)),   # H-B: /api/state too
-        services_probe=services_probe or (lambda owed: services_state(root, owed)),
+        services_probe=services_probe or (lambda owed: services_state(state, owed)),
         supervisor_alive=supervisor_alive or (lambda: sh.lock_holder_alive(lock)),
         game_check=game_check, log=log or (lambda _m: None),
         finish_timeout_s=finish_timeout_s, health_timeout_s=health_timeout_s,
@@ -1006,7 +1017,7 @@ def _verify_and_report(ctx: _Ctx, rec: Dict[str, Any], current: Optional[str], *
     if _owes(actions):
         names = list(actions["host_services"]) + (["app"] if actions["respawn_host"] else [])
         owed = {"version": version, "names": names, "respawn_host": actions["respawn_host"],
-                "host_pid_before": _host_status(ctx.root).get("host_pid"),
+                "host_pid_before": _host_status(ctx.state).get("host_pid"),
                 "at": utc_now(), "at_epoch": float(ctx.now()), "restart": rec.get("restart")}
         _write_cycle(ctx.root, verify=None, owed=owed, phase="owed")
         detail = "verified: main.py is ready; restarts owed: " + ", ".join(names)
@@ -1022,7 +1033,7 @@ def _after_finish(ctx: _Ctx, fin: Any, current: Optional[str]) -> CycleResult:
                            "the supervisor has not finished the deploy yet")
     res = fin.result if isinstance(fin.result, dict) else {}
     quit_hit = fin.status in ("interrupted", "failed", "lost") and _quit_overlapped(
-        ctx.root, getattr(fin, "requested_at", None), res.get("result_at"))
+        ctx.state, getattr(fin, "requested_at", None), res.get("result_at"))
     if quit_hit:
         # M1: a user restarting a visibly broken app cannot excuse it forever.
         excuses = dict(read_cycle(ctx.root).get("quit_excuses") or {})
@@ -1198,7 +1209,8 @@ def _run(ctx: _Ctx, source: Any, current: Optional[str], *, channel: str,
     ctx.phase("staged", staged.version)
     applied = up.apply(ctx.root, staged.version,
                        game_check=game_check if game_check is not None
-                       else (lambda: _apply_gate(ctx.root)))
+                       else (lambda: _apply_gate(ctx.root)),
+                       key_path=up.deploy_key_path(ctx.state))
     if applied.status == "noop":
         _write_cycle(ctx.root, phase="done")
         return CycleResult("noop", staged.version, staged.version,
@@ -1259,13 +1271,13 @@ def _guarded(root: Path, ctx_kw: Dict[str, Any], body: Callable[[_Ctx, Optional[
 
 def _ctx_kw(*, clock, sleep, now, uptime, parent_alive, health, serving, services_probe,
             supervisor_alive, game_check, finish_timeout_s, health_timeout_s, settle_s,
-            stable_s, poll_s) -> Dict[str, Any]:
+            stable_s, poll_s, state_root: Path | None = None) -> Dict[str, Any]:
     return dict(clock=clock, sleep=sleep, now=now, uptime=uptime, parent_alive=parent_alive,
                 health=health,
                 serving=serving, services_probe=services_probe,
                 supervisor_alive=supervisor_alive, game_check=game_check,
                 finish_timeout_s=finish_timeout_s, health_timeout_s=health_timeout_s,
-                settle_s=settle_s, stable_s=stable_s, poll_s=poll_s)
+                settle_s=settle_s, stable_s=stable_s, poll_s=poll_s, state_root=state_root)
 
 
 def run_cycle(root: Path, source: Any, *, channel: str = "stable",
@@ -1284,18 +1296,20 @@ def run_cycle(root: Path, source: Any, *, channel: str = "stable",
               finish_timeout_s: float = FINISH_TIMEOUT_S,
               health_timeout_s: float = HEALTH_TIMEOUT_S,
               settle_s: float = SETTLE_S, stable_s: float = STABLE_S, poll_s: float = POLL_S,
-              log: Optional[Callable[[str], None]] = None) -> CycleResult:
+              log: Optional[Callable[[str], None]] = None,
+              state_root: Path | None = None) -> CycleResult:
     """One update cycle. Never raises for an expected outcome: every refusal
     is a CycleResult with its code. Every side effect is injectable.
     REL-4: pin_version + pin_sha256 = the manifest sha256 the shell carries
     for that version (_pin_for); a channel is a CHANNELS member or a retired
-    name (dev = beta)."""
+    name (dev = beta). `state_root` (WA9, s185 C49) = where the host keeps its
+    status, host_stops.json and the deploy key; None = `root`."""
     kw = _ctx_kw(clock=clock, sleep=sleep, now=now, uptime=uptime, parent_alive=parent_alive,
                  health=health,
                  serving=serving, services_probe=services_probe,
                  supervisor_alive=supervisor_alive, game_check=game_check,
                  finish_timeout_s=finish_timeout_s, health_timeout_s=health_timeout_s,
-                 settle_s=settle_s, stable_s=stable_s, poll_s=poll_s)
+                 settle_s=settle_s, stable_s=stable_s, poll_s=poll_s, state_root=state_root)
     pin = (pin_version, pin_sha256) if pin_version and pin_sha256 else None
     return _guarded(root, kw, lambda ctx, cur: _run(
         ctx, source, cur, channel=channel, shell_version=shell_version,
@@ -1319,7 +1333,8 @@ def _operator_rollback(ctx: _Ctx, current: str | None) -> CycleResult:
         return CycleResult("deferred", None, current,
                            _clean(f"the rollback waits for the game to end ({hold})"),
                            code="game_live")
-    res = up.rollback(ctx.root, game_check=ctx.game_reason)
+    res = up.rollback(ctx.root, game_check=ctx.game_reason,
+                      key_path=up.deploy_key_path(ctx.state))
     version = current
     _mark_bad(ctx.root, version, "rolled-back")
     if res.status == "done":
@@ -1353,7 +1368,8 @@ def resume_cycle(root: Path, *, restarts_sent: bool = False, rollback: bool = Fa
                  health_timeout_s: float = HEALTH_TIMEOUT_S,
                  settle_s: float = SETTLE_S, stable_s: float = STABLE_S,
                  poll_s: float = POLL_S,
-                 log: Optional[Callable[[str], None]] = None) -> CycleResult:
+                 log: Optional[Callable[[str], None]] = None,
+                 state_root: Path | None = None) -> CycleResult:
     """Only what an earlier cycle left (module docstring); `idle` when
     nothing is recorded. Needs no /api/state and never applies a release."""
     kw = _ctx_kw(clock=clock, sleep=sleep, now=now, uptime=uptime, parent_alive=parent_alive,
@@ -1361,7 +1377,7 @@ def resume_cycle(root: Path, *, restarts_sent: bool = False, rollback: bool = Fa
                  serving=serving, services_probe=services_probe,
                  supervisor_alive=supervisor_alive, game_check=game_check,
                  finish_timeout_s=finish_timeout_s, health_timeout_s=health_timeout_s,
-                 settle_s=settle_s, stable_s=stable_s, poll_s=poll_s)
+                 settle_s=settle_s, stable_s=stable_s, poll_s=poll_s, state_root=state_root)
 
     def body(ctx: _Ctx, cur: Optional[str]) -> CycleResult:
         if rollback:
@@ -1404,10 +1420,24 @@ def _cli_version(value: str) -> str:
     return value
 
 
+# WA9 (s185 C49): --state-root must be absolute (a relative one would resolve
+# against the cwd, the install dir - the very place it exists to avoid).
+def _cli_abs_dir(value: str) -> Path:
+    p = Path((value or "").strip())
+    if not str(p) or not p.is_absolute():
+        msg = "--state-root must be an absolute path"
+        raise argparse.ArgumentTypeError(msg)
+    return p
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="update_cycle",
                                  description="Amberstone backend update cycle (PKG-6b).")
     ap.add_argument("--root", default=str(DEFAULT_ROOT), help="backend root")
+    # WA9 (s185 C49): the shell hands its RC_STATE_ROOT here (rc-shell/src/
+    # backend_update.js cyclePlan); absent = the backend root (dev layout).
+    ap.add_argument("--state-root", default=None, type=_cli_abs_dir,
+                    help="the service host's runtime-state root (absolute)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     run = sub.add_parser("run")
     run.add_argument("--source", required=True,
@@ -1439,7 +1469,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parent = None
     try:
         common = dict(finish_timeout_s=max(1.0, args.finish_timeout),
-                      health_timeout_s=max(1.0, args.health_timeout), log=_log_to_file(root))
+                      health_timeout_s=max(1.0, args.health_timeout), log=_log_to_file(root),
+                      state_root=args.state_root)
         if args.parent_pid:
             parent = sh.ParentWatch(args.parent_pid)
             common["parent_alive"] = parent.alive

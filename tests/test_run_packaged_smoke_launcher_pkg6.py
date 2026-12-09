@@ -72,8 +72,9 @@ def test_launcher_check_runs_the_real_host_and_stops_it(tmp_path):
     assert not (root / "ops" / "runtime" / "launcher_status.json").exists()
     for rel in rps.LAUNCHER_STATE_SECRETS:
         assert (state / rel).is_file(), rel
-    for rel in rps.LAUNCHER_BUNDLE_SECRETS:
-        assert (root / rel).is_file(), rel
+    # s185 C49 B: the deploy key is per-user state too; the bundle holds none.
+    assert rps.DEPLOY_KEY_REL in rps.LAUNCHER_STATE_SECRETS
+    assert not (root / rps.DEPLOY_KEY_REL).exists()
     for base in (root, state):
         assert not (base / rps.LAUNCHER_ABSENT_GATE_FILE).exists()
 

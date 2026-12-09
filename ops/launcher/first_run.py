@@ -1035,34 +1035,31 @@ def provision(root: Path, *, dash_token_gate: bool = False,
     `verify` (both take a held object) default to restrict_held /
     verify_held.
 
-    WA9 (ADR-021 D7, s185 C45a): the vision and dash tokens are per-user
-    state and go under `state_root` (default `root`, core/runtime_paths.py);
-    the deploy key stays under `root`, where the PKG-2 deploy pipeline reads
-    it (ops/launcher/updater.py deploy_key_path,
-    ops/rc_transactional_deploy.py DEFAULT_KEY_PATH). Each root gets its own
-    scratch folder, because a secret is hard-linked from the scratch folder
-    into place and a link cannot cross volumes. `dash_token_file=False` (the
-    packaged profile: the gate token comes from the shell, ADR-021 D4)
-    writes no dash token and reports it `skipped`."""
+    WA9 (ADR-021 D7, s185 C45a, C49): every secret is per-user state and
+    goes under `state_root` (default `root`, core/runtime_paths.py), the
+    PKG-2 deploy key included: the deploy worker resolves it from
+    RC_STATE_ROOT (ops/rc_transactional_deploy.py state_key_path) and the
+    shell-run update cycle from --state-root (ops/launcher/update_cycle.py),
+    so nothing is written under `root`. One scratch folder, under the state
+    root, because a secret is hard-linked from the scratch folder into place
+    and a link cannot cross volumes. `dash_token_file=False` (the packaged
+    profile: the gate token comes from the shell, ADR-021 D4) writes no dash
+    token and reports it `skipped`."""
     root = Path(root)
     state = Path(state_root) if state_root is not None else root
     environ = os.environ if environ is None else environ
     restrict, verify = restrict or restrict_held, verify or verify_held
-    scratch = ScratchFolder(root.joinpath(*SCRATCH_REL), restrict, verify)
-    state_scratch = scratch if state == root else \
-        ScratchFolder(state.joinpath(*SCRATCH_REL), restrict, verify)
+    scratch = ScratchFolder(state.joinpath(*SCRATCH_REL), restrict, verify)
     try:
         results = (
-            provision_vision_token(state, environ, scratch=state_scratch),
-            provision_dash_token(state, scratch=state_scratch) if dash_token_file else
+            provision_vision_token(state, environ, scratch=scratch),
+            provision_dash_token(state, scratch=scratch) if dash_token_file else
             SecretResult("dash_token", state.joinpath(*DASH_TOKEN_REL), "skipped",
                          detail="packaged profile: the gate token comes from the shell"),
-            provision_deploy_key(root, scratch=scratch),
+            provision_deploy_key(state, scratch=scratch),
         )
     finally:
         scratch.close()
-        if state_scratch is not scratch:
-            state_scratch.close()
     env: Dict[str, str] = {}
     if dash_token_gate and dash_token_file:
         token = read_token(state.joinpath(*DASH_TOKEN_REL))

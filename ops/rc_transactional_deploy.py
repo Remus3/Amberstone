@@ -66,6 +66,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import hmac
+import importlib.util
 import json
 import math
 import os
@@ -108,6 +109,30 @@ _REPLACE_RETRY_DELAYS_S = (0.025, 0.05, 0.2)
 # (fail closed). Producers sign with `sign_request` / `--sign`.
 DEFAULT_KEY_PATH = Path(__file__).resolve().parent / "runtime" / "deploy_request.key"
 SIGNATURE_FIELD = "signature"
+# WA9 (s185 C49): the key is per-user state. The packaged service host
+# provisions it under its state root (ops/launcher/first_run.py) and exports
+# RC_STATE_ROOT to the supervisor, whose deploy spawn inherits it; the CLI
+# below resolves the key there through core/runtime_paths.py. Unset (the dev
+# profile) = the install root, i.e. DEFAULT_KEY_PATH. The location still
+# never comes from the request.
+_RUNTIME_PATHS = Path(__file__).resolve().parent.parent / "core" / "runtime_paths.py"
+
+
+def state_key_path(environ: dict[str, str] | None = None) -> Path:
+    """Return the deploy key under core/runtime_paths.runtime_dir()."""
+    # DEFAULT_KEY_PATH when that module cannot be loaded (a bundle without it
+    # cannot run main.py either; the worker then refuses for want of a key).
+    try:
+        spec = importlib.util.spec_from_file_location("rc_deploy_runtime_paths",
+                                                      _RUNTIME_PATHS)
+        if spec is None or spec.loader is None:
+            return DEFAULT_KEY_PATH
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return Path(mod.runtime_dir(environ)) / DEFAULT_KEY_PATH.name
+    except (ImportError, OSError, SyntaxError):
+        return DEFAULT_KEY_PATH
+
 
 # Validity window of a signed request (seconds). A producer signs right
 # before dropping the request and the supervisor picks it up within a poll
@@ -933,13 +958,14 @@ def main() -> int:
     parser.add_argument("--sign", metavar="REQUEST",
                         help="Sign REQUEST in place with the deploy key (RM-160).")
     args = parser.parse_args()
+    key_path = state_key_path()
     if args.init_key:
-        ensure_key()
+        ensure_key(key_path)
         print("deploy key present")
         return 0
     if args.sign:
         target = Path(args.sign).resolve()
-        signed = sign_request(json.loads(target.read_text(encoding="utf-8-sig")))
+        signed = sign_request(json.loads(target.read_text(encoding="utf-8-sig")), key_path)
         atomic_write_json(target, signed)
         print(f"signed {target.name}")
         return 0
@@ -948,7 +974,7 @@ def main() -> int:
 
     request_path = Path(args.request).resolve()
     try:
-        result = do_deploy(request_path)
+        result = do_deploy(request_path, key_path=key_path)
     except Exception as exc:  # noqa: BLE001
         # Last-resort net: a worker that dies leaves the supervisor no
         # result at all (ops/rc_supervisor.py reads deploy_results/<stem>);

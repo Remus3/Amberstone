@@ -259,8 +259,11 @@ _FROZEN_ROWS = {
 # (re-derived by this file's own measure; no row moved).
 # s185 C48: +4 ImportFrom / +6 rows - the main.py:40 block gained the runtime_paths import
 # (operator-approved frozen edit) and the dashboard/builders.py:15 block gained three.
-_STATEMENTS = {"ImportFrom": 962, "Import": 453, "Assign": 12, "Expr": 1}
-_SPAN_ROWS = 2550
+# s185 C49: Import +1 / +1 row, `import importlib.util` joined ops/rc_transactional_deploy.py's block
+# (state_key_path loads core/runtime_paths.py by path).
+# s185 C8b merge: re-derived by this file's own measure on the merged C48 + C49 tree.
+_STATEMENTS = {"ImportFrom": 962, "Import": 454, "Assign": 12, "Expr": 1}
+_SPAN_ROWS = 2551
 _MODULE_LEVEL = 178
 _NESTED = 101
 

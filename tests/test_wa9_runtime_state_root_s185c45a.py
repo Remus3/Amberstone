@@ -8,8 +8,9 @@
    RC_STATE_ROOT or <APPDATA>/Amberstone/backend for an installed bundle,
    exported to every service; dev = the checkout, RC_STATE_ROOT stripped.
 3. GUARD: a packaged-profile host run against a READ-ONLY install dir writes
-   nothing under it except the pinned install-coupled set (frozen supervisor
-   channel and the PKG-2 deploy pipeline, each with its reason). An audit
+   nothing under it except the pinned install-coupled set (the frozen
+   supervisor channel, with its reason; s185 C49 routed the PKG-2 deploy key
+   and host_stops.json to the state root). An audit
    hook records every write-mode open / mkdir / rename / remove / link /
    sqlite connect. Positive control: a deliberately misrouted write is
    caught.
@@ -253,14 +254,9 @@ INSTALL_COUPLED = {
     # too (ops/rc_dev_runtime.py:620); the host's quit request must land
     # where the supervisor reads. Moves with the main.py operator ask.
     "ops/runtime/supervisor_requests",
-    # ops/launcher/updater.py reads host_stops.json under the root the shell
-    # hands update_cycle.py (rc-shell/src/backend_update.js), the install.
-    "ops/runtime/launcher/host_stops.json",
-    # The PKG-2 deploy pipeline (updater.deploy_key_path,
-    # ops/rc_transactional_deploy.py DEFAULT_KEY_PATH) signs requests the
-    # frozen supervisor consumes under the install root.
-    "ops/runtime/deploy_request.key",
-    "ops/runtime/first_run",
+    # s185 C49 routed host_stops.json, the PKG-2 deploy key and its
+    # first_run scratch folder to the state root (update_cycle.py
+    # --state-root, rc_transactional_deploy.state_key_path).
 }
 
 _WRITE_EVENTS = {"os.mkdir", "os.rename", "os.remove", "os.rmdir", "os.link",
@@ -469,8 +465,10 @@ def test_host_and_resolver_name_the_same_switch():
 # not route through core.runtime_paths. Frozen files count too (their edits
 # are operator asks, docs/PACKAGING_PLAN.md WA9). Re-derive with `_census()`;
 # it may only go DOWN (route a writer, then lower the pins).
-CENSUS_SITES_PIN = 603
-CENSUS_FILES_PIN = 189
+# s185 C49: 603 / 189 -> 586 / 188 (ops/rc_transactional_deploy.py resolves its
+# key through core/runtime_paths.py now; its 17 sites leave the census).
+CENSUS_SITES_PIN = 586
+CENSUS_FILES_PIN = 188
 
 _WRITE_RE = re.compile(r"\.write_text\(|\.write_bytes\(|\bopen\([^)]*['\"][wax]b?\+?['\"]|"
                        r"os\.replace\(|\.mkdir\(|sqlite3\.connect\(|FileHandler\(|"

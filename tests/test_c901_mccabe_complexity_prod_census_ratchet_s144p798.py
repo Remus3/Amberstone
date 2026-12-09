@@ -505,9 +505,11 @@ _CENSUS = {
 
 # ruff's reported score -> number of findings.
 # s185 C45a: tools/run_packaged_smoke.py check_launcher_from_unpacked 16 -> 15 (WA9 file checks moved to a helper).
+# s185 C49: tools/build_portable.py build 25 -> 24 (the copy loops moved to _write_bundle_files).
+# s185 C48 (re-derived at the C8b merge): ops/rc_supervisor.py _Phase3Watcher.check 15 -> 16 (task-route-off branch).
 _SIZES = {
     21: 16, 18: 24, 12: 103, 13: 98, 11: 142, 14: 67, 17: 44, 22: 14, 23: 12, 41: 1, 20: 24, 78: 1, 29: 6,
-    16: 43, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 57, 24: 12, 19: 19, 25: 10, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
+    16: 44, 98: 1, 51: 1, 64: 1, 28: 6, 26: 8, 33: 2, 15: 56, 24: 13, 19: 19, 25: 9, 30: 1, 31: 3, 50: 1, 39: 2, 32: 3,
     44: 1, 36: 3, 49: 1, 37: 2, 38: 2, 40: 2, 42: 1, 35: 2, 152: 1, 27: 1,
 }
 
