@@ -303,7 +303,7 @@ _CENSUS = {
     'ops/audit/p6g4_regen.py': 1,
     'ops/launcher/first_run.py': 3,
     'ops/launcher/service_host.py': 8,
-    'ops/launcher/updater.py': 4,
+    'ops/launcher/updater.py': 5,
     'ops/loop/adjudicator.py': 2,
     'ops/loop/executor.py': 5,
     'ops/loop/fleet_route.py': 2,
@@ -349,6 +349,7 @@ _CENSUS = {
     'tools/aram_raw_replay.py': 2,
     'tools/atlas_fonts.py': 2,
     'tools/backfill_match_ingest_misattribution.py': 1,
+    'tools/build_installer_license.py': 2,
     'tools/build_portable.py': 1,
     'tools/build_python_embed.py': 3,
     'tools/champion_loadout_sweep_item_s8.py': 1,
@@ -423,8 +424,8 @@ _CENSUS = {
     'vision_server/_pool.py': 2,
 }
 
-_TOTAL = 617
-_FILES = 360
+_TOTAL = 620  # s185 C44: +2 tools/build_installer_license.py, +1 ops/launcher/updater.py (D211 fix)
+_FILES = 361
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
@@ -438,14 +439,14 @@ _TOP_DIRS = {
     'lib': 19,
     'mc': 3,
     'modes': 1,
-    'ops': 55,
+    'ops': 56,
     'scripts': 10,
     'tft': 23,
-    'tools': 128,
+    'tools': 130,
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 617, "multi_line": 361, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
+    "class_docstring": 620, "multi_line": 363, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
     "nested": 2,
 }
 
@@ -463,7 +464,7 @@ _FROZEN = {
 _BYTE_PINNED = {"ops/loop/slots.py", "ops/loop/winmutex.py"}
 _BYTE_PINNED_ROWS = {"ops/loop/slots.py": 1, "ops/loop/winmutex.py": 1}
 _LAUNCHER_ROWS = {
-    "ops/launcher/first_run.py": 3, "ops/launcher/service_host.py": 8, "ops/launcher/updater.py": 4,
+    "ops/launcher/first_run.py": 3, "ops/launcher/service_host.py": 8, "ops/launcher/updater.py": 5,
 }
 
 

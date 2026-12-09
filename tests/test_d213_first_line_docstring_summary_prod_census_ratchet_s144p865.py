@@ -813,6 +813,7 @@ _CENSUS = {
     'tools/build_cohort_baseline.py': 1,
     'tools/build_icons.py': 1,
     'tools/build_installer.py': 2,
+    'tools/build_installer_license.py': 8,
     'tools/build_order_coverage.py': 5,
     'tools/build_portable.py': 18,
     'tools/build_python_embed.py': 3,
@@ -1079,9 +1080,9 @@ _CENSUS = {
 _FROZEN_ROWS = {
     "app/__init__.py": 1, "app/_game_lifecycle.py": 5, "app/_loop.py": 2, "core/game_snapshot.py": 1, "core/log_setup.py": 2, "lcu/lcu_client.py": 3, "ops/rc_dev_runtime.py": 2, "ops/rc_supervisor.py": 7,
 }
-_OWNERS = {'Module': 923, 'FunctionDef': 6097, 'ClassDef': 333, 'AsyncFunctionDef': 23}
-_PREFIXES = {'"""': 7295, 'r"""': 81}
-_COLUMNS = {0: 923, 4: 6022, 8: 431}
+_OWNERS = {'Module': 924, 'FunctionDef': 6102, 'ClassDef': 335, 'AsyncFunctionDef': 23}
+_PREFIXES = {'"""': 7303, 'r"""': 81}
+_COLUMNS = {0: 924, 4: 6029, 8: 431}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -1152,13 +1153,13 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 7376
-    assert len(_CENSUS) == 1023
+    assert sum(_CENSUS.values()) == 7384  # s185 C44: +8 tools/build_installer_license.py (re-derived)
+    assert len(_CENSUS) == 1024
     assert sum(1 for n in _CENSUS.values() if n == 1) == 144
     assert max(_CENSUS.values()) == 275
     assert _CENSUS["tools/stop_claim_gate.py"] == 275
-    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 268
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1787
+    assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 269
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 1795
     assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 251
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 2088
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
@@ -1216,7 +1217,7 @@ def test_every_site_is_a_first_line_summary_docstring():
         prefixes[prefix] += 1
         columns[col] += 1
         total += 1
-    assert total == 7376
+    assert total == 7384
     assert dict(owners) == _OWNERS
     assert dict(prefixes) == _PREFIXES
     assert dict(columns) == _COLUMNS

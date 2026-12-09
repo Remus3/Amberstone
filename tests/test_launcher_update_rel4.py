@@ -50,12 +50,12 @@ TABLE = json.loads((ROOT / "tests" / "fixtures" / "update_channels.json").read_t
 
 def test_r1_channels_match_the_shared_table():
     assert list(up.CHANNELS) == TABLE["channels"]
-    assert up.DEFAULT_CHANNEL == TABLE["default"]
+    assert TABLE["default"] == up.DEFAULT_CHANNEL
     assert dict(up.LEGACY_CHANNELS) == TABLE["legacy"]
     assert list(up.PRERELEASE_CHANNELS) == TABLE["prerelease_channels"]
 
 
-@pytest.mark.parametrize("raw, want", [tuple(c) for c in TABLE["resolve"]])
+@pytest.mark.parametrize(("raw", "want"), [tuple(c) for c in TABLE["resolve"]])
 def test_r1_resolve_channel_follows_the_shared_table(raw, want):
     assert up._resolve_channel(raw) == want
 

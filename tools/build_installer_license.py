@@ -266,7 +266,12 @@ def _gep_text(segs: list[Segment]) -> str:
 
 
 def page_blocks(page_html: str) -> list[tuple[str, str]]:
-    """Return the rc-gep (tag, text) blocks of one page; strict about the markup."""
+    """Return the rc-gep (tag, text) blocks of one page; strict about the markup.
+
+    Raises:
+        ValueError: on an unknown tag or a nested block in <main>, or no text.
+
+    """
     parser = parse_page(page_html)
     if parser.problems:
         raise ValueError(parser.problems[0])
@@ -298,7 +303,12 @@ def _render_gep_page(blocks: list[tuple[str, str]]) -> list[str]:
 
 
 def render_gep(sources: Sequence[Path] | None = None) -> str:
-    """Render the rc-gep license text (ASCII, LF, one trailing newline)."""
+    """Render the rc-gep license text (ASCII, LF, one trailing newline).
+
+    Raises:
+        ValueError: when the rendered text is not ASCII.
+
+    """
     pages = default_sources() if sources is None else tuple(sources)
     parts = [
         "\n".join(_render_gep_page(page_blocks(Path(src).read_bytes().decode("utf-8"))))

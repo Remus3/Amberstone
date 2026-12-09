@@ -382,7 +382,6 @@ class SourceError(UpdateError):
 # REL-4: the release's min_shell_version is above the running shell, so the
 # shell says "update the app first" (its own code, not `manifest`).
 class ShellTooOldError(ManifestError):
-
     """A release needs a newer shell than the one running."""
 
     code = "shell_too_old"
