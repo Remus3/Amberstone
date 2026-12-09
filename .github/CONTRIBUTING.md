@@ -19,11 +19,10 @@ So set expectations accordingly:
 - **Forks need no permission.** All source code, including `rc-shell/`, is
   Apache-2.0 (see [`LICENSE`](../LICENSE)), and the part most worth lifting -
   the build engine under [`agents/daemon_slayer/`](../agents/daemon_slayer/) -
-  is self-contained and carries its own test suite. Note that the Apache
-  licence covers the source and authored docs, NOT the third-party game data
-  under `data/` or the scraped lolmath snapshots in
-  `ops/audit/lolmath_ds_sweep/`, which stay governed by their own upstream
-  terms; [`NOTICE`](../NOTICE) records them source by source.
+  is self-contained and carries its own test suite. The licence does not cover
+  third-party game data; the README's
+  [Legal and license](../README.md#legal-and-license) section says what is
+  excluded, and [`NOTICE`](../NOTICE) records each source.
 
 ## Before you file an issue
 

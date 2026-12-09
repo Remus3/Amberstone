@@ -167,7 +167,7 @@
       <a href="https://github.com/Remus3/Amberstone/blob/main/ROADMAP.md">ROADMAP.md</a>.
     </div>
   </noscript>
-  <div class="stage">
+  <main class="stage">
 <div id="atlas-root" style="position:relative;width:100%;height:640px;border-radius:14px;overflow:hidden;background:radial-gradient(125% 95% at 50% 44%, #0a0a12 0%, #07070d 30%, #050509 55%, #030305 78%, #010103 100%);font-family:'Rajdhani',system-ui,sans-serif;color:#f0e6d0;">
   <h2 class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);">ATLAS is an interactive map of the Amberstone repository. 141 named components - modules, docs, tools, agents and the services they talk to - sit in 15 concentric category rings around a central CLAUDE.md core, and 349 dust-file star particles orbit the component each source file belongs to. Drag to tilt the disc, scroll to zoom until individual files resolve, and click a component, a file or a legend group to lock the detail readout at the lower left. The README button at the top left opens a text summary of the project and where its real documentation lives.</h2>
 
@@ -177,14 +177,14 @@
 
   <div style="position:absolute;top:14px;left:16px;display:flex;align-items:center;gap:10px;pointer-events:none;z-index:7;">
     <div aria-hidden="true" style="font-family:'Orbitron',sans-serif;font-weight:700;font-size:17px;letter-spacing:3px;color:#ffd27a;text-shadow:0 0 14px rgba(255,170,0,.55);padding:5px 13px;border:1px solid rgba(255,180,60,.32);border-radius:8px;background:rgba(20,13,5,.55);">ATLAS</div>
-    <button id="atlas-readme-btn" type="button" title="Open README" style="pointer-events:auto;cursor:pointer;font-family:'Rajdhani',sans-serif;font-weight:600;font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:#ffd9a0;background:rgba(20,13,5,.62);border:1px solid rgba(255,180,60,.34);border-radius:7px;padding:5px 10px;line-height:1;box-shadow:0 0 12px 2px rgba(8,6,4,.5);">README</button>
-    <button id="atlas-snaps-btn" type="button" title="Open snapshots gallery" style="pointer-events:auto;cursor:pointer;font-family:'Rajdhani',sans-serif;font-weight:600;font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:#ffd9a0;background:rgba(20,13,5,.62);border:1px solid rgba(255,180,60,.34);border-radius:7px;padding:5px 10px;line-height:1;box-shadow:0 0 12px 2px rgba(8,6,4,.5);">Snapshots</button>
+    <button id="atlas-readme-btn" type="button" title="Open README" style="pointer-events:auto;cursor:pointer;font-family:'Rajdhani',sans-serif;font-weight:600;font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:#ffd9a0;background:rgba(20,13,5,.62);border:1px solid rgba(255,180,60,.34);border-radius:7px;padding:7px 10px;line-height:1;box-shadow:0 0 12px 2px rgba(8,6,4,.5);">README</button>
+    <button id="atlas-snaps-btn" type="button" title="Open snapshots gallery" style="pointer-events:auto;cursor:pointer;font-family:'Rajdhani',sans-serif;font-weight:600;font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:#ffd9a0;background:rgba(20,13,5,.62);border:1px solid rgba(255,180,60,.34);border-radius:7px;padding:7px 10px;line-height:1;box-shadow:0 0 12px 2px rgba(8,6,4,.5);">Snapshots</button>
     <div style="font-size:11px;letter-spacing:1px;color:#9a8a66;font-weight:500;text-transform:uppercase;">Accretion Disk</div>
   </div>
 
-  <div id="atlas-legend" style="position:absolute;top:12px;right:12px;display:grid;grid-template-columns:auto auto auto;gap:1px 10px;padding:7px 10px;border:1px solid rgba(255,180,60,.20);border-radius:9px;background:rgba(10,8,6,.82);backdrop-filter:blur(4px);box-shadow:0 0 22px 10px rgba(8,6,4,.55);z-index:6;font-size:9.5px;letter-spacing:.3px;max-width:362px;pointer-events:auto;"></div>
+  <div id="atlas-legend" style="position:absolute;top:12px;right:12px;display:grid;grid-template-columns:auto auto auto;gap:10px 10px;padding:7px 10px;border:1px solid rgba(255,180,60,.20);border-radius:9px;background:rgba(10,8,6,.82);backdrop-filter:blur(4px);box-shadow:0 0 22px 10px rgba(8,6,4,.55);z-index:6;font-size:9.5px;letter-spacing:.3px;max-width:362px;pointer-events:auto;"></div>
 
-  <div id="atlas-stats" style="position:absolute;top:112px;right:12px;max-width:212px;padding:6px 9px;border:1px solid rgba(255,180,60,.16);border-radius:8px;background:rgba(10,8,6,.78);backdrop-filter:blur(4px);box-shadow:0 0 18px 8px rgba(8,6,4,.45);z-index:6;font-family:'Consolas','SFMono-Regular',ui-monospace,monospace;font-size:9px;line-height:1.5;letter-spacing:.2px;color:#9a8f6e;pointer-events:none;overflow-wrap:anywhere;">
+  <div id="atlas-stats" style="position:absolute;top:152px;right:12px;max-width:212px;padding:6px 9px;border:1px solid rgba(255,180,60,.16);border-radius:8px;background:rgba(10,8,6,.78);backdrop-filter:blur(4px);box-shadow:0 0 18px 8px rgba(8,6,4,.45);z-index:6;font-family:'Consolas','SFMono-Regular',ui-monospace,monospace;font-size:9px;line-height:1.5;letter-spacing:.2px;color:#9a8f6e;pointer-events:none;overflow-wrap:anywhere;">
     <div style="font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:#a3946d;margin-bottom:3px;font-family:'Rajdhani',sans-serif;font-weight:600;">repo stats as of 2026-09-14</div>
     <div style="pointer-events:auto;cursor:help;" title="Total number of commits on the main branch since the repository was created.">commits: 5299</div>
     <div>branch: main</div>
@@ -216,13 +216,13 @@
       </div>
       <div style="flex:1 1 auto;overflow-y:auto;overflow-x:hidden;padding:16px 20px;font-family:'Rajdhani',system-ui,sans-serif;font-size:13px;line-height:1.55;color:#d8cdb0;overflow-wrap:anywhere;">
         <h2 style="font-family:'Orbitron',sans-serif;font-size:18px;font-weight:700;color:#ffe6a8;margin:0 0 10px;letter-spacing:.6px;">Amberstone</h2>
-        <p style="margin:0 0 14px;color:#c9bd9c;">A local, real-time coaching companion for League of Legends and Teamfight Tactics.</p>
+        <p style="margin:0 0 14px;color:#c9bd9c;">A free Windows companion app for Teamfight Tactics and League of Legends: plan before the game, learn after it.</p>
 
         <h3 style="font-size:14px;font-weight:700;color:#ffd9a0;margin:16px 0 7px;letter-spacing:.5px;border-bottom:1px solid rgba(255,180,60,.14);padding-bottom:3px;">About this artifact</h3>
         <p style="margin:0 0 14px;color:#c9bd9c;">A self-contained, offline map of the Amberstone repository. Each node is a component - a module, a document, a tool, an agent or an upstream service - and the dust around it is the source files that belong to it. Hover a node for its summary, click to focus it; the controls are listed along the bottom edge. Nothing here loads from the network, so the file works on its own.</p>
 
         <h3 style="font-size:14px;font-weight:700;color:#ffd9a0;margin:16px 0 7px;letter-spacing:.5px;border-bottom:1px solid rgba(255,180,60,.14);padding-bottom:3px;">The project in one paragraph</h3>
-        <p style="margin:0 0 14px;color:#c9bd9c;">Amberstone watches the game you are actually in, through the client's local data feed and through the screen, and turns that into short, situation-specific advice - what to build, when to fight - on a local dashboard and an in-game overlay. The build engine, Daemon Slayer, ranks items from real damage and durability numbers for the matchup at hand rather than from other players' win rates, and the AI coach reasons over that output. Screen reading is OCR first, with an AI vision model escalated only for what OCR misses. Everything runs on one Windows PC. The engine version, patch and counts in the HUD readout at the right are a snapshot taken when this page was generated, not a live feed - the repository is the current answer.</p>
+        <p style="margin:0 0 14px;color:#c9bd9c;">Amberstone gives you a Teamfight Tactics plan you pick before you queue, keeps that plan one glance away while you play, and reviews your own match when it ends; it gives no live coaching in either game. The repository is also the maintainer's own research build, so this map shows League of Legends modules - the dashboard coaches, the screen-reading path - that the public app does not ship. The build engine, Daemon Slayer, ranks items from real damage and durability numbers rather than from other players' win rates. Everything runs on one Windows PC. The engine version, patch and counts in the HUD readout at the right are a snapshot taken when this page was generated, not a live feed - the repository is the current answer.</p>
 
         <h3 style="font-size:14px;font-weight:700;color:#ffd9a0;margin:16px 0 7px;letter-spacing:.5px;border-bottom:1px solid rgba(255,180,60,.14);padding-bottom:3px;">Where the real docs are</h3>
         <ul style="margin:0 0 10px;padding-left:18px;color:#c9bd9c;">
@@ -2236,5 +2236,5 @@
   })();
   </script>
 </div>
-  </div>
+  </main>
 </body></html>

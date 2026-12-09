@@ -507,10 +507,10 @@ h2.h3-size { font-size: 1.45rem; margin-top: 0; }
   position: absolute;
   left: 16px;
   bottom: 14px;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(244, 239, 228, 0.45);
+  color: rgba(244, 239, 228, 0.72);
 }
 .overlay-scene .hexes {
   position: absolute;
