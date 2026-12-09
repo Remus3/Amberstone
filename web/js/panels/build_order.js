@@ -48,6 +48,8 @@
 // failure, so only an ok, non-empty order is ever cached (RM-1163: the
 // strip's "empty" state stays unreachable; S144-G-26 owns that question).
 
+import { releaseBody } from '../lib/helpers.js';
+
 const BO_PLAN_LEVEL = 13; // full-build planning level (matches the plan's curl example)
 // operator 2026-05-31 (#7): lane quest reward funds a 7th item. NOTE: the
 // route clamps `slots` to [1, 6] (dashboard/routes_state.py
@@ -229,7 +231,7 @@ export function fetchBuildOrder(champion, dsMode, archetype, onLand, enemies) {
   if (ctl) init.signal = ctl.signal;
   try {
     fetch("/api/build-order", init)
-      .then((r) => (r && r.ok ? r.json() : null))
+      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((raw) => {
         if (done || gen !== _boGen) {
           finish();

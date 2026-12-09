@@ -34,6 +34,7 @@
 // cells at "-" (degraded), never a raw error string (repo Error-Handling rule).
 
 import { championTags } from "../lib/champion_tags.js";
+import { releaseBody } from "../lib/helpers.js";
 import {
   readBenchmarkRankTier, readRoleOverride, PGR_RANK_KEY, RANK_TIER_EVENT,
 } from "../lib/overlay_settings.js";
@@ -286,7 +287,7 @@ function _fetchBench(mount, benchMode, tier) {
     "&mode=" + encodeURIComponent(benchMode) +
     "&bracket=" + encodeURIComponent(_bracket);
   fetch(url, { headers: { Accept: "application/json" } })
-    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((r) => (r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status))))
     .then((data) => {
       if (!data || data.ok === false) return;     // leave cells at "-" (degraded)
       _cache[key] = data;

@@ -23,6 +23,7 @@
 
 import { DDRAGON_FALLBACK_VERSION } from "../lib/items_index.js";
 import { registerEscapeLayer } from "../lib/escape_layers.js";
+import { releaseBody } from "../lib/helpers.js";
 
 const _DE_CACHE = Object.create(null); // cacheKey -> response JSON
 const _DE_INFLIGHT = Object.create(null);
@@ -52,7 +53,7 @@ export function fetchDraftElo(allyIds, enemyIds, queue, onLand) {
   });
   if (queue) qs.set("queue", String(queue));
   fetch("/api/draft-elo?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => (r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       _DE_INFLIGHT[key] = false;
       if (data && data.ok) {

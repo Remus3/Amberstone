@@ -25,7 +25,7 @@
 // renderPatchImpact(), degraded text on error. Detail rides in title= tooltips
 // so a long change list can never overflow the row.
 
-import { escHtml } from '../lib/helpers.js';
+import { escHtml, releaseBody } from '../lib/helpers.js';
 
 const _MOUNT = 'patch-impact-card';
 const _TTL_MS = 5 * 60 * 1000;
@@ -370,7 +370,7 @@ export function renderPatchImpact() {
   if (_inflight) return;
   _inflight = true;
   fetch('/api/patch-impact', { cache: 'no-store' })
-    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => (r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       if (data && data.ok !== false) {
         _cache = data; _ts = Date.now();

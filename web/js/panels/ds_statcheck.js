@@ -36,7 +36,7 @@
 // ESM, ASCII only.  No DOM writes outside renderDsStatcheck.
 
 import { resolveChampNames } from "./cc_conditional_pressure.js";
-import { escHtml } from "../lib/helpers.js";
+import { escHtml, releaseBody } from "../lib/helpers.js";
 
 // queue_id -> DS mode (mirrors ds_knobs.js / ds_relscore.js; anything else,
 // ARURF 900 and URF 1900 on the Rift included, is SR).
@@ -279,7 +279,7 @@ function _fetchStatcheck(champName, mode, knobs, champId) {
     const opts = { headers: { Accept: "application/json" } };
     if (ctl) opts.signal = ctl.signal;
     request = Promise.resolve(fetch(url, opts))
-      .then((r) => (r && r.ok ? r.json() : null));
+      .then((r) => (r && r.ok ? r.json() : releaseBody(r)));
   } catch (_e) {
     request = Promise.resolve(null);
   }

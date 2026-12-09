@@ -212,7 +212,7 @@ async function recordChoice(id, choice, li, actions) {
     // S144-T-1863: a POST that never answers is given up and rolled back.
     const r = await _withTimeout(Promise.resolve().then(() => fetch(_decisionPath(id), init)),
                                  C.postTimeoutMs);
-    ok = !!(r && r.ok);
+    ok = !!(r && r.ok); releaseBody(r);  // RM-2174: the reply is never read
   } catch (_) {
     ok = false;
     if (ctl) { try { ctl.abort(); } catch (_e) { /* already settled */ } }
@@ -349,7 +349,7 @@ async function pollRecentCoachCalls() {
   if (document.hidden) return;
   try {
     const r = await fetch(`/api/decisions/log?limit=${RECENT_CALLS.limit}`);
-    if (!r.ok) return;
+    if (!r.ok) { releaseBody(r); return; }  // RM-2174
     const d = await r.json();
     renderRecentCoachCalls(d.entries || []);
   } catch (_) {}

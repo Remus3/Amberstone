@@ -26,6 +26,8 @@
 // ASCII only, sig-dedup gate, no DOM writes outside renderSpikeMarkers().
 // Mirrors the cc_conditional_pressure.js / spike_curve.js patterns.
 
+import { releaseBody } from '../lib/helpers.js';
+
 const _SPM_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _SPM_INFLIGHT = Object.create(null);
 const _SPM_TS = Object.create(null);
@@ -67,7 +69,7 @@ export function fetchSpikeMarkers(champion, level, itemIds, mode, itemCount, onL
   }
   const qs = new URLSearchParams(params);
   fetch("/api/spike-markers?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => (r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       _SPM_INFLIGHT[key] = false;
       if (data) {

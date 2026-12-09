@@ -32,6 +32,8 @@
 // null, scalar or nameless layer row is skipped instead of throwing out of
 // the champ-select render; the painted card keys the repaint.
 
+import { releaseBody } from '../lib/helpers.js';
+
 const _DS_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _DS_INFLIGHT = Object.create(null);
 const _DS_TS = Object.create(null);
@@ -228,7 +230,7 @@ export function fetchDraftScore(allyIds, enemyIds, queueIds, onLand) {
   }
   const qs = new URLSearchParams(params);
   fetch('/api/draft-score?' + qs.toString(), { cache: 'no-store' })
-    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => (r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       _DS_INFLIGHT[key] = false;
       if (data && data.ok !== false) {

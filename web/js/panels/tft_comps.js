@@ -32,6 +32,8 @@
 // The payload shape is the S3 route response (see the s182 rulings, 3.3).
 // The view model reads no `engine` field and no UI text spells the engine.
 
+import { releaseBody } from "../lib/helpers.js";
+
 export const COMPBOOK_URL = "/api/tft/engine/compbook";
 export const COMPBOOK_MOCK_URL = "/data/ui_mock/tft_compbook.json";
 export const COMPBOOK_SELECT_URL = "/api/tft/engine/compbook/select";
@@ -543,7 +545,7 @@ function _fetchJson(ctl, url, init) {
   return Promise.resolve()
     .then(() => f(url, opts))
     .then((r) => {
-      if (!r || !r.ok) throw new Error("HTTP " + (r ? r.status : "none"));
+      if (!r || !r.ok) throw (releaseBody(r), new Error("HTTP " + (r ? r.status : "none")));
       return r.json();
     })
     .finally(() => { if (timer !== null) clearTimeout(timer); });

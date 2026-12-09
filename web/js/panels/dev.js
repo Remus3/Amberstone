@@ -1,5 +1,5 @@
 // Dev panel - Settings view (incl. spend gates), replay scrubber + past-match minimap.
-import { el } from '../lib/helpers.js';
+import { el, releaseBody } from '../lib/helpers.js';
 import { ITEMS, _resolveChampId } from '../lib/items_index.js';
 import { applyTheme, saveTheme, readStoredTheme, queryTheme, DEFAULT_THEME } from '../lib/theme.js';
 // s220 PGR S5: Match-V5 timeline event ribbon for the Replay view.
@@ -142,7 +142,7 @@ function _settingsRefresh() {
         headers: { "Content-Type": "application/json", ...(localStorage.getItem("rc_dash_token") ? {"X-RC-Token": localStorage.getItem("rc_dash_token")} : {}) },
         body: JSON.stringify({ command: "force_vision" }),
       })
-        .then((r) => { if (fsStatus) fsStatus.textContent = (r && r.ok) ? "scan requested" : "request failed"; })
+        .then((r) => { releaseBody(r); if (fsStatus) fsStatus.textContent = (r && r.ok) ? "scan requested" : "request failed"; })
         .catch(() => { if (fsStatus) fsStatus.textContent = "request failed"; })
         .finally(() => { setTimeout(() => { fsBtn.disabled = false; }, 3000); });
     });
@@ -182,7 +182,7 @@ function renderSpendGates() {
   if (!host || host.hidden) return;
   const seq = ++_spendGatesSeq;
   fetch("/api/spend/gates", { cache: "no-store" })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((j) => {
       if (seq !== _spendGatesSeq) return;
       if (!j || !j.gates) { _spendGatesStale(host, seq); return; }
@@ -217,7 +217,7 @@ function renderSpendGates() {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-Requested-With": "rc-dashboard" },
             body: JSON.stringify({ mode: gate, disabled: !cbx.checked }),
-          }).catch(() => {}).then(() => renderSpendGates());
+          }).then(releaseBody).catch(() => {}).then(() => renderSpendGates());  // RM-2174
         });
         const txt = mk("span", "spend-gate-txt");
         const lab = mk("b"); lab.textContent = g.label || gate;
@@ -267,7 +267,7 @@ function _replayMockLoad() {
   // S144-U-210: a failed fixture load is not cached, so the next visit to
   // the view fetches again (a cached null read as a failure for good).
   const p = fetch("/data/ui_mock/replay.json", { cache: "no-store" })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .catch(() => null)
     .then((j) => {
       if (!j && _replayMockPromise === p) _replayMockPromise = null;
@@ -311,7 +311,7 @@ const _replayItemIconUrl = _itemIconUrl;
 function _replayLoadItemsIndex() {
   if (_REPLAY.itemsIndex) return Promise.resolve(_REPLAY.itemsIndex);
   return fetch("/data/items_index.json")
-    .then(r => r.ok ? r.json() : null)
+    .then(r => r.ok ? r.json() : releaseBody(r))
     .then(j => { _REPLAY.itemsIndex = j; return j; })
     .catch(() => null);
 }
@@ -347,7 +347,7 @@ function _replayViewRefresh() {
   };
   const matchesPromise = _replayIsMock()
     ? _replayMockLoad().then((m) => (m && Array.isArray(m.matches)) ? { matches: m.matches } : null)
-    : fetch("/api/replay/matches?limit=30").then(r => r.ok ? r.json() : null);
+    : fetch("/api/replay/matches?limit=30").then(r => r.ok ? r.json() : releaseBody(r));
   // A rejected fetch reads as null here, so only a FETCH failure paints the
   // did-not-load line; a throw while painting rows is logged below, as
   // before, and never replaces rows already painted.
@@ -522,7 +522,7 @@ function _replayLoadMatch(matchId, rowEl, opts) {
         if (!m || !Array.isArray(m.matches)) return null;
         return m.matches.find((x) => x.match_id === matchId) || null;
       })
-    : fetch("/api/replay/match/" + encodeURIComponent(matchId)).then(r => r.ok ? r.json() : null);
+    : fetch("/api/replay/match/" + encodeURIComponent(matchId)).then(r => r.ok ? r.json() : releaseBody(r));
   // S144-U-184: a newest pick that does not load (a null reply: a 404 or a
   // ui_mock id the fixture lacks; or a rejected fetch) used to leave the
   // meta line on "loading <id>..." for good, with the previous match still

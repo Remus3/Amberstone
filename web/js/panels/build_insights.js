@@ -33,7 +33,7 @@
  * rewind DB (mirrors the last_match.js _lmMockLoad pattern).
  */
 import { ITEMS, CHAMPS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
-import { htmlToText } from '../lib/helpers.js';
+import { htmlToText, releaseBody } from '../lib/helpers.js';
 import { renderDurationWinrate } from './duration_winrate.js';
 import { renderChampBenchmarks } from './champ_benchmarks.js';
 import { renderPerfCurve } from './perf_curve.js';
@@ -183,7 +183,7 @@ function _loadRuneDescs() {
     sent = Promise.reject(err);
   }
   Promise.resolve(sent)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((j) => {
       let parsed = null;
       try { parsed = _parseRuneDescs(j); } catch (_) { parsed = null; }
@@ -603,7 +603,7 @@ function _isMock() {
 function _mockLoad(tab) {
   if (_MOCK[tab.key]) return _MOCK[tab.key];
   _MOCK[tab.key] = fetch(tab.mockUrl, { cache: 'no-store' })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .catch(() => null);
   return _MOCK[tab.key];
 }
@@ -897,7 +897,7 @@ function _fetch(tab) {
   }
   const url = `${tab.endpoint}?min_n=${encodeURIComponent(_ST.minN)}`;
   fetch(url, { cache: 'no-store' })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((d) => finish(d && d.ok ? d : null))
     .catch(() => finish(null));
 }

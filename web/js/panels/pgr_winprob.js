@@ -24,6 +24,8 @@
  * cards next to it.
  */
 
+import { releaseBody } from "../lib/helpers.js";
+
 const MOUNT_ID = "pgr-winprob-mount";
 
 // SVG viewBox geometry (unitless; CSS scales it responsively).
@@ -385,7 +387,7 @@ export function renderPgrWinprob(matchId, operatorTeam) {
   };
   if (_isMock()) {
     fetch("/data/ui_mock/pgr_winprob.json", { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : null))
+      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((data) => renderIfCurrent(data || { ok: false }))
       .catch(() => renderIfCurrent({ ok: false }));
     return;
@@ -397,7 +399,7 @@ export function renderPgrWinprob(matchId, operatorTeam) {
   const url = `/api/post-game-wpa?match_id=${encodeURIComponent(matchId)}`;
   fetch(url, { headers: { Accept: "application/json" } })
     // S144-T-1829: a non-2xx answer is a failure, never a payload to draw.
-    .then((r) => (r && r.ok ? r.json() : { ok: false }))
+    .then((r) => (r && r.ok ? r.json() : (releaseBody(r), { ok: false })))
     .then((data) => renderIfCurrent(data))
     .catch((err) => {
       if (gen !== _gen) return;

@@ -29,7 +29,7 @@
 //   an unknown error code or status maps to a generic line (never a raw API
 //   error), and a non-text field is never rendered.
 
-import { el } from '../lib/helpers.js';
+import { el, releaseBody } from '../lib/helpers.js';
 
 const SR = {
   btn:  el("rn-sr-btn"),
@@ -176,7 +176,7 @@ async function _trigger() {
     };
     if (ctrl) init.signal = ctrl.signal;
     const res = await fetch("/api/command", init);
-    if (!res || !res.ok) {
+    releaseBody(res); if (!res || !res.ok) {  // RM-2174: the reply is never read
       const st = res ? res.status : 0;
       failure = st === 401 || st === 403
         ? "screen read refused - dashboard token missing or rejected"

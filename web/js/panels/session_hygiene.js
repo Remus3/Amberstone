@@ -23,7 +23,7 @@
 // outside renderSessionHygiene(), degraded text on error (never a raw error
 // string - repo Error-Handling rule).
 
-import { escHtml } from '../lib/helpers.js';
+import { escHtml, releaseBody } from '../lib/helpers.js';
 
 const _MOUNT = 'session-hygiene-card';
 const _TTL_MS = 5 * 60 * 1000;
@@ -306,10 +306,10 @@ export function renderSessionHygiene() {
   const mock = !!(document.body && document.body.dataset.uiMock === '1');
   const req = mock
     ? fetch('/data/ui_mock/session.json', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => (r.ok ? r.json() : releaseBody(r)))
         .then((d) => (d && d.session_hygiene) || null)
     : fetch('/api/session-hygiene', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null));
+        .then((r) => (r.ok ? r.json() : releaseBody(r)));
   req
     .then((data) => {
       if (data && data.ok !== false) {

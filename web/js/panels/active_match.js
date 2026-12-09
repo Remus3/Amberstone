@@ -217,7 +217,7 @@ function _maybeRefreshDsPicks(champion, mode, level, items) {
       level:    level | 0,
       items:    items || [],
     }),
-  }).then((r) => r.ok ? r.json() : null)
+  }).then((r) => r.ok ? r.json() : releaseBody(r))
     .then((j) => {
       _DS_RERANK.inFlight = false;
       if (j && j.ok && Array.isArray(j.ranked)) {
@@ -444,7 +444,7 @@ function _maybeRefreshBuildPlan(champion, mode, level, items, enemies, enemyItem
     body: JSON.stringify(_buildPlanPostBody(
       champion, mode, level, items, enemies, enemyItems, allyItems,
       enemyScores, enemyLevels)),
-  }).then((r) => r.ok ? r.json() : null)
+  }).then((r) => r.ok ? r.json() : releaseBody(r))
     .then((j) => {
       _BUILD_PLAN.inFlight = false;
       if (j && j.ok && Array.isArray(j.live)) {
@@ -504,7 +504,7 @@ function _maybeRefreshBuildOrder(champion, mode, level, items) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(_boBody),
-  }).then((r) => r.ok ? r.json() : null)
+  }).then((r) => r.ok ? r.json() : releaseBody(r))
     .then((j) => {
       _BUILD_ORDER.inFlight = false;
       if (j && j.ok && Array.isArray(j.order)) {
@@ -552,7 +552,7 @@ function _maybeRefreshUltimateOrder(champion, mode) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(_ultBody),
-  }).then((r) => r.ok ? r.json() : null)
+  }).then((r) => r.ok ? r.json() : releaseBody(r))
     .then((j) => {
       _BUILD_ULT.inFlight = false;
       if (j && j.ok && Array.isArray(j.order)) {
@@ -2233,7 +2233,7 @@ function _amFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
       return;
     }
     fetch(mockUrl, { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : null))
+      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((data) => {
         _AM_CAPGAP_INFLIGHT[key] = false;
         _AM_CAPGAP_CACHE[key] = (data && data.capability_gap) || false;
@@ -2249,7 +2249,7 @@ function _amFetchCapabilityGap(myChamp, enemyNames, mode, cb) {
       champion: myChamp, enemies: enemyNames, mode, level: 6, items: [],
     }),
   })
-    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => (r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       _AM_CAPGAP_INFLIGHT[key] = false;
       // null (flag OFF / no gap) -> store `false` so the `in` guard above

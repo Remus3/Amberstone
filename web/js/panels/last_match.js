@@ -53,6 +53,7 @@ import { renderPgrLoadout } from './pgr_loadout.js';
 // client-side from the last-match `m` + the /api/post-game-rubric
 // payload already fetched by _setHeroRoleGrade - no new fetch.
 import { renderPlayerSnapshot } from './player_snapshot.js';
+import { releaseBody } from '../lib/helpers.js';
 
 // Numeric summoner-spell id -> DDragon filename. Covers SR + ARAM common
 // set and the Arena (CHERRY) pair. Source: DDragon summoner.json
@@ -221,7 +222,7 @@ function _loadAugments() {
     sent = Promise.reject(err);
   }
   Promise.resolve(sent)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((d) => settle(_parseAugments(d)), () => settle(null))
     .catch(() => settle(null));
 }
@@ -449,7 +450,7 @@ function _lmMockUrl() {
 function _lmMockLoad(url) {
   if (_lmMockPromise) return _lmMockPromise;
   _lmMockPromise = fetch(url, { cache: "no-store" })
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .catch(() => null);
   return _lmMockPromise;
 }

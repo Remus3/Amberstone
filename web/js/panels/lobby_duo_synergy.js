@@ -19,6 +19,8 @@
 // "Error handling"). The champion icon URL is injected by the caller so this
 // module does not import the DDragon index (which fetches at import time).
 
+import { releaseBody } from "../lib/helpers.js";
+
 const ROUTE = "/api/duo-synergy";
 const MOCK_URL = "/data/ui_mock/duo_synergy.json";
 const TOP_N = 4;
@@ -93,7 +95,7 @@ export function createLobbyDuoSynergy(opts = {}) {
     const url = isMock() ? MOCK_URL : q;
     return Promise.resolve()
       .then(() => fetchImpl(url, { cache: "no-store" }))
-      .then((r) => (r && r.ok ? r.json() : null))
+      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((data) => {
         if (mine !== seq) return;
         if (data && data.ok) _set({ status: "ready", payload: data });

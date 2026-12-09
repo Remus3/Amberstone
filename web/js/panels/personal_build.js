@@ -26,6 +26,7 @@
 // ds_relscore.js.
 
 import { champDisplayName } from '../lib/items_index.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const _PBW_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _PBW_INFLIGHT = Object.create(null);
@@ -59,7 +60,7 @@ export function fetchPersonalBuild(champ, mode, onLand) {
   _PBW_INFLIGHT[key] = true;
   const qs = new URLSearchParams({ champion: champ, mode });
   fetch("/api/personal-build?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => (r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       _PBW_INFLIGHT[key] = false;
       if (data) {

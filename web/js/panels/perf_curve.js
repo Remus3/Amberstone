@@ -21,7 +21,7 @@
 // TTL, inflight guard, sig-dedup, no DOM writes outside renderPerfCurve(),
 // degraded-mode text on error (never a raw error string).
 
-import { escHtml } from '../lib/helpers.js';
+import { escHtml, releaseBody } from '../lib/helpers.js';
 
 const _MOUNT = 'bi-flow-mount';
 const _PANE = 'bi-flow';             // S144-U-404 mode tab / tabpanel ids
@@ -408,7 +408,7 @@ export function renderPerfCurve() {
   if (_INFLIGHT[key]) return;
   _INFLIGHT[key] = true;
   fetch(_url(), { headers: { 'Accept': 'application/json' } })
-    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((r) => (r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status))))
     .then((data) => {
       if (!data || data.ok === false) { _degraded(); return; }
       _CACHE[key] = data; _TS[key] = Date.now();

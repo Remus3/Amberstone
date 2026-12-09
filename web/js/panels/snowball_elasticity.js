@@ -29,6 +29,8 @@
 // text on error (never a raw error string - repo Error-Handling rule), and
 // _degraded() resets _sig so a matching refetch still repaints.
 
+import { releaseBody } from '../lib/helpers.js';
+
 const _MOUNT = 'bi-snowball-mount';
 const _KEY = 'sr';
 const _CACHE = Object.create(null);
@@ -319,7 +321,7 @@ export function renderSnowballElasticity() {
   if (_INFLIGHT[key]) return;
   _INFLIGHT[key] = true;
   fetch(_url(), { headers: { 'Accept': 'application/json' } })
-    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((r) => (r.ok ? r.json() : (releaseBody(r), Promise.reject(r.status))))
     .then((data) => {
       if (!data || data.ok === false) { _degraded(); return; }
       _CACHE[key] = data; _TS[key] = Date.now();

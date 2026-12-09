@@ -34,6 +34,8 @@
 //   - the cache key covers every query field (target HP included) and the
 //     host opts are normalised once, so junk never reaches the query.
 
+import { releaseBody } from '../lib/helpers.js';
+
 const _COMBO_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _COMBO_INFLIGHT = Object.create(null);  // cacheKey -> true while fetching
 const _COMBO_TS = Object.create(null);        // cacheKey -> land time (ms)
@@ -270,7 +272,7 @@ export function fetchDsCombo(opts, onLand) {
     return;
   }
   Promise.resolve(req)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then(finish, () => finish(null));
 }
 

@@ -29,6 +29,7 @@
 // failed or junk response is never cached (S144-T-1341..1348).
 
 import { CHAMPS } from '../lib/items_index.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const _CC_CACHE = Object.create(null);     // cacheKey -> response JSON
 const _CC_INFLIGHT = Object.create(null);
@@ -152,7 +153,7 @@ export function fetchCcBlendedEhpThreat(allyNames, enemyNames, mode, onLand) {
     return;
   }
   Promise.resolve(req)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then(
       (data) => {
         if (done(data) && typeof onLand === "function") onLand();

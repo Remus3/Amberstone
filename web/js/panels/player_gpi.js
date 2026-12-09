@@ -33,6 +33,7 @@
 // crisply at the 1920x1080 baseline with no raster blur.
 
 import { CHAMPS } from '../lib/items_index.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const _GPI_CACHE = Object.create(null);     // mode|champ -> response JSON
 const _GPI_INFLIGHT = Object.create(null);
@@ -108,7 +109,7 @@ export function fetchPlayerProfile(mode, champion, onLand) {
   if (champion != null && champion !== "") params.champion = String(champion);
   const qs = new URLSearchParams(params);
   fetch("/api/player-profile?" + qs.toString(), { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : { ok: false, reason: "unavailable" }))
+    .then((r) => (r.ok ? r.json() : (releaseBody(r), { ok: false, reason: "unavailable" })))
     .then((data) => {
       _GPI_INFLIGHT[key] = false;
       _GPI_CACHE[key] = data || { ok: false, reason: "unavailable" };

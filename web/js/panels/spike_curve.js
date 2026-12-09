@@ -27,6 +27,8 @@
 // _FAIL_BACKOFF_MS after any failure, and the client cache is bounded and
 // revalidated after _CURVE_TTL_MS.
 
+import { releaseBody } from '../lib/helpers.js';
+
 // cacheKey -> { data, ts }. A Map so eviction drops the oldest write first.
 const _CURVE_CACHE = new Map();
 const _CURVE_INFLIGHT = Object.create(null); // cacheKey -> true while fetching
@@ -182,7 +184,7 @@ export function fetchSpikeCurve(allyIds, enemyIds, mode, onLand) {
   // The timer stays armed through the body read; it is cleared only once the
   // reply is fully parsed (or the request failed).
   pending
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((data) => {
       const usable = !!data && typeof data === "object" && data.ok === true;
       settle(!usable);

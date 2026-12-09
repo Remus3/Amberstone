@@ -26,6 +26,7 @@
  */
 import { sumImg, sumName } from '../lib/summoner_spells.js';
 import { ITEMS, DDRAGON_FALLBACK_VERSION } from '../lib/items_index.js';
+import { releaseBody } from '../lib/helpers.js';
 
 const MOUNT_ID = 'pgr-loadout-mount';
 
@@ -161,7 +162,7 @@ function _loadDict(e) {
     sent = Promise.reject(err);
   }
   Promise.resolve(sent)
-    .then((r) => (r && r.ok ? r.json() : null))
+    .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
     .then((d) => settle(e.parse(d)), () => settle(null))
     .catch(() => settle(null));
   return req.promise;

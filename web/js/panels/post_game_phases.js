@@ -33,6 +33,8 @@
  *   - a superseded, cleared or non-2xx fetch never redraws the panel.
  */
 
+import { releaseBody } from "../lib/helpers.js";
+
 function _escHtml(s) {
   const div = document.createElement("div");
   div.textContent = String(s == null ? "" : s);
@@ -215,7 +217,7 @@ export function fetchAndRenderPhases(matchId, operatorTeam) {
   const url = `/api/post-game-wpa?match_id=${encodeURIComponent(matchId)}`;
   fetch(url, { headers: { "Accept": "application/json" } })
     .then((r) => {
-      if (!r || !r.ok) throw new Error(`HTTP ${r ? r.status : "?"}`);
+      if (!r || !r.ok) throw (releaseBody(r), new Error(`HTTP ${r ? r.status : "?"}`));
       return r.json();
     })
     .then((data) => {

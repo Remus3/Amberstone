@@ -1,7 +1,7 @@
 # Live-half digests for web/js/lib/ - one `<sha256>  <path>` row per source, a
 # blank line after each. Never hand-edit: re-capture as the note on
 # tests/test_web_ascii_sweep.py _LIVE_HALF_ROWS says.
-65691185b5d8c8ecf624a0d586e12cd04698ca27349f753ac8cf9ebb672cb542  web/js/lib/champion_tags.js
+fdcb1d787a85f99617ba8c67f53ff050aedee3c8970caa4d253fd20fd0b2f350  web/js/lib/champion_tags.js
 
 7565dc8ca50f7cbfdf822eb074de9113c8fd72aee28dc9833cfdc66db3bc9d51  web/js/lib/combat_mode.js
 
@@ -23,13 +23,13 @@ b0b7e248cc944591554110640541d19572fa71e414dcf6e4d8eaff75a0c4afea  web/js/lib/hel
 
 30f2d9a22fd441c608c990c1cb0d5abe94c112b0ea57c206de5fed0afa92321a  web/js/lib/item_value.js
 
-39be4ea7e524d50cf0bd087cf17691bd62532a79ed58ebb8d1feaf27540bba99  web/js/lib/items_index.js
+0065525d989bf9d7efef67b8a24f7e880283291780867d688f309ca25d57e3e5  web/js/lib/items_index.js
 
 cd3f9ac11eb481a94a6e8ac321ca365799e465484315e37c5caa452c53c17588  web/js/lib/live_directive_gate.js
 
 ea60ea339414020de42c364818f1d28000d4a32eca969942b9b0414fb16c2eab  web/js/lib/local_cell.js
 
-d4d831a3429556623053da4675db5f6f36e40b4f3425a4edfa728dc277988b4c  web/js/lib/lol_descriptions.js
+77a3612f5d8c0dfe84f8a9f11c9a592a3f2fe570be84ed3799bcefb09dd26d22  web/js/lib/lol_descriptions.js
 
 0bf6b850e377b08dd9d1835a190abe74262b5d4b3f03155e807df29dddbceb27  web/js/lib/next_buy_model.js
 
@@ -49,7 +49,7 @@ b69d417b738f0a88a8fdcd19c6eba929e1df4c45e76c408e6ba5d01f13bd2ad7  web/js/lib/ove
 
 6a5ba457a0bd743edbd42abcc8e6093224d8e88cc998c8093b802056a97e3f3a  web/js/lib/overlay_tft.js
 
-76f5191bf0bd9e047529174d1a8be8dea17ada692e6190980d99cc684b58d15d  web/js/lib/overlay_tft_comps.js
+5a94d4e5e2cc0a011fff82062a0790cd6aa8c2d38da78ae8e35056dac7ab2ae9  web/js/lib/overlay_tft_comps.js
 
 634a7d8d163fb414231a841f71b2ab2d845ab3858ecccdb2837411d357e90a46  web/js/lib/overlay_tooltip.js
 

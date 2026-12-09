@@ -25,6 +25,7 @@
  * Idempotent render.
  */
 import { CHAMPS, DDRAGON_FALLBACK_VERSION } from "../lib/items_index.js";
+import { releaseBody } from "../lib/helpers.js";
 
 const MOUNT_ID = "pgr-lane-compare-mount";
 
@@ -285,7 +286,7 @@ export function renderPgrLaneCompare(data) {
   // has a card with no mode fixture and no live game.
   if (_isMock() && !(data && data.found && data.match)) {
     fetch("/data/ui_mock/pgr_lane_compare.json", { cache: "no-store" })
-      .then((r) => (r && r.ok ? r.json() : null))
+      .then((r) => (r && r.ok ? r.json() : releaseBody(r)))
       .then((mock) => draw(mock || data))
       .catch(() => draw(data));
     return;
