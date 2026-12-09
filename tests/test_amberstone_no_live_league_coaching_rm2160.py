@@ -7,7 +7,8 @@ review only. These guards pin the spec and the site copy to that ruling:
 - the spec carries the MUST-NOT, section 3 says vision is post-game only, and
   Q8 is recorded as answered no;
 - no site page promises live coaching: every mention of live / in-game /
-  real-time coaching on the site is a negation, a limit or an out-of-scope note.
+  real-time coaching on the site is a negation, a limit or an out-of-scope note;
+- the same scan covers atlas.html (s185 C29b), README pop-up included.
 """
 
 from __future__ import annotations
@@ -365,6 +366,91 @@ def test_mutation_reworded_allowlisted_sentence_is_scanned_again(tmp_path):
     page.write_text(raw.replace(old, "are on the way."), encoding="utf-8", newline="\n")
     _, _, findings = _site_findings(site)
     assert any(p == "support.html" and "on the way" in s for p, s, _ in findings), findings
+
+
+# ---------------------------------------------------------------------------
+# s185 C29b: atlas.html is published beside the site (GitHub Pages) and its
+# README pop-up describes the app, so the same paraphrase scan runs over it.
+# Scanned: every HTML text block (the README pop-up, the snapshot gallery
+# chrome, the HUD, the noscript fallback, the header) plus the snapshot
+# gallery labels, which live in the ATLAS_SNAPSHOTS JSON. NOT scanned: the
+# map's NODES descriptions. They describe the maintainer's research build
+# (its dashboard coaches are real and are not shipped), and the pop-up must
+# say so: _ATLAS_DISCLOSURE is that obligation, checked on the raw page, so
+# deleting the disclosure fails here.
+# ---------------------------------------------------------------------------
+
+ATLAS = ROOT / "atlas.html"
+_ATLAS_SNAP_LABEL = re.compile(r'\{"label":"([^"]*)","img":"data:image/')
+_ATLAS_README = re.compile(r'(?s)<div id="atlas-readme"[ >].*?<div id="atlas-snaps"[ >]')
+_ATLAS_DISCLOSURE = "this map shows League of Legends modules - the dashboard coaches, the screen-reading path - that the public app does not ship"
+
+
+def _atlas_blocks(raw: str) -> list[str]:
+    labels = _ATLAS_SNAP_LABEL.findall(raw)
+    return _html_blocks(raw) + labels
+
+
+def _atlas_findings(path: Path) -> tuple[int, list[tuple[str, list[str]]], list[tuple[str, list[str]]]]:
+    """(sentence count, every hit, unexcused hits) over one atlas.html."""
+    sents, hits = _scan(_atlas_blocks(path.read_text(encoding="utf-8")))
+    return len(sents), hits, [(s, bad) for s, bad in hits if bad]
+
+
+def test_atlas_paraphrase_scan_is_clean_and_covers_the_readme_popup():
+    raw = ATLAS.read_text(encoding="utf-8")
+    readme = _ATLAS_README.search(raw)
+    assert readme, "README pop-up markup moved: the scan would silently skip it"
+    assert _ATLAS_DISCLOSURE in readme.group(0), "the research-build disclosure left the README pop-up"
+    labels = _ATLAS_SNAP_LABEL.findall(raw)
+    assert any("League post-game review" in label for label in labels), labels
+    nsent, hits, findings = _atlas_findings(ATLAS)
+    assert nsent >= 80, nsent  # 104 measured 2026-12-09
+    # The pop-up states the limit, so the scan is not vacuous over it.
+    assert any("no live coaching" in s for s, _ in hits), hits
+    assert not findings, findings
+    scanned = " ".join(_norm(b) for b in _atlas_blocks(raw))
+    assert "a self contained, offline map of the amberstone repository" in scanned
+
+
+def _inject_atlas(tmp_path: Path, snippet: str) -> Path:
+    raw = ATLAS.read_text(encoding="utf-8")
+    anchor = ">Where the real docs are</h3>"
+    assert raw.count(anchor) == 1, "mutation anchor missing: the injection would silently not apply"
+    out = tmp_path / "atlas.html"
+    out.write_text(raw.replace(anchor, anchor + "\n" + snippet), encoding="utf-8", newline="\n")
+    assert snippet in out.read_text(encoding="utf-8")
+    return out
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        '<p style="margin:0">Real-time coaching for every League of Legends game.</p>',
+        "<p>Amberstone gives real-time coaching while you play League.</p>",
+        "<p>No more guessing: live coaching for every League game.</p>",
+    ],
+)
+def test_mutation_atlas_readme_popup_live_coaching_is_flagged(tmp_path, snippet):
+    _, _, findings = _atlas_findings(_inject_atlas(tmp_path, snippet))
+    assert findings, "real-time coaching injected into the atlas README pop-up slipped past the scan"
+
+
+def test_mutation_atlas_snapshot_label_live_coaching_is_flagged(tmp_path):
+    raw = ATLAS.read_text(encoding="utf-8")
+    old = '{"label":"Amberstone - League post-game review",'
+    assert raw.count(old) == 1
+    out = tmp_path / "atlas.html"
+    new = '{"label":"Amberstone - real-time coaching in your League game",'
+    out.write_text(raw.replace(old, new), encoding="utf-8", newline="\n")
+    _, _, findings = _atlas_findings(out)
+    assert findings, findings
+
+
+def test_atlas_negative_control_post_game_wording_passes(tmp_path):
+    snippet = "<p>After a League match, the app reviews your own game from your own stats.</p>"
+    _, _, findings = _atlas_findings(_inject_atlas(tmp_path, snippet))
+    assert not findings, findings
 
 
 @pytest.mark.parametrize("name", ["row_example", "negation_elsewhere", "split_across_lines"])

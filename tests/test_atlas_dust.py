@@ -282,9 +282,12 @@ def test_daemonslayer_node_desc_engine_anchor_matches_repo(html: str) -> None:
     assert f"patch {patch}" in desc, desc
 
 
-def test_ds_test_count_anchor_is_internally_consistent(html: str) -> None:
-    # The live count moves every batch, so pin consistency rather than a
-    # literal: every place that cites a DS test count must cite the same one.
-    counts = set(re.findall(r"(\d{4,5})\s+(?:DS\s+)?tests\b", html))
-    assert counts, "no DS test-count anchor found"
-    assert len(counts) == 1, f"DS test-count anchors disagree: {sorted(counts)}"
+def test_atlas_recites_no_ds_test_count(html: str) -> None:
+    # s185 C29b: the page used to cite the DS test count in two places (the
+    # engine HUD tooltip and the DAEMON_SLAYER.md node desc), set by hand on
+    # each DS bump. Repo rule: never restate suite counts anywhere - measure
+    # with --collect-only. The engine and patch anchors above stay.
+    counts = sorted(set(re.findall(r"(\d{3,6})\s+(?:DS\s+)?tests\b", html)))
+    assert not counts, f"atlas.html restates a test count: {counts}"
+    # Positive control: the pattern does match the old wording.
+    assert re.search(r"(\d{3,6})\s+(?:DS\s+)?tests\b", "covered by 12345 DS tests (measured")
