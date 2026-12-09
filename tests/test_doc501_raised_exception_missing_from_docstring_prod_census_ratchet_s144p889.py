@@ -281,7 +281,9 @@ _CENSUS = {
     'tools/atlas_fonts.py': 3,
     'tools/backfill_match_ingest_misattribution.py': 2,
     'tools/backup_irreplaceable.py': 7,
+    'tools/build_icons.py': 1,
     'tools/build_order_coverage.py': 4,
+    'tools/capture_amberstone_demo_shots.py': 2,
     'tools/build_portable.py': 4,
     'tools/build_python_embed.py': 5,
     'tools/build_third_party_notices.py': 1,
@@ -329,6 +331,8 @@ _CENSUS = {
     'tools/lcu_push_watcher.py': 1,
     'tools/md_guard_selector.py': 1,
     'tools/moon_sync_poller.py': 3,
+    'tools/perf/sampler.py': 1,
+    'tools/perf/soak.py': 1,
     'tools/perseus_recall.py': 1,
     'tools/phase_watcher.py': 1,
     'tools/precommit_gate.py': 2,
@@ -346,6 +350,7 @@ _CENSUS = {
     'tools/sibling_name_sweep.py': 4,
     'tools/slot_bucket_audit.py': 1,
     'tools/spec_watch.py': 1,
+    'tools/stamp_version.py': 2,
     'tools/stop_claim_gate.py': 2,
     'tools/upstream_drift_check.py': 4,
     'vision_server/_config.py': 1,
@@ -355,9 +360,9 @@ _CENSUS = {
     'vision_server/_stats.py': 3,
 }
 
-_DIRECT_RAISES = 682
+_DIRECT_RAISES = 689
 _BARE_RERAISES = 40
-_DISTINCT_FUNCTIONS = 662
+_DISTINCT_FUNCTIONS = 669
 _ASYNC_FUNCTIONS = 4
 _SECTION_DOCSTRINGS = 4
 
@@ -432,9 +437,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 722
-    assert len(_CENSUS) == 288
-    assert _DIRECT_RAISES + _BARE_RERAISES == 722
+    assert sum(_CENSUS.values()) == 729
+    assert len(_CENSUS) == 293
+    assert _DIRECT_RAISES + _BARE_RERAISES == 729
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 43

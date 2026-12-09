@@ -42,8 +42,14 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 # Imported after the sys.path bootstrap so a direct `python tools/...` run
 # resolves the repo packages.
-version_mod = importlib.import_module("core.version")
-build_portable = importlib.import_module("tools.build_portable")
+def _repo_module(name: str):
+    """Import the in-repo module `name` (the sys.path bootstrap above makes it resolvable)."""
+    return importlib.import_module(name)
+
+
+version_mod = _repo_module("core.version")
+build_portable = _repo_module("tools.build_portable")
+polled_json = _repo_module("core.polled_json")
 
 SOURCE = "core/version.py"
 PACKAGE_FILES = ("rc-shell/package.json", "rc-gep/package.json")
@@ -163,9 +169,7 @@ def write(root: Path = _PROJECT_ROOT) -> list[str]:
         new = _stamp_text(text, source)
         data = new.encode("ascii")
         if data != raw:
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_bytes(data)
-            tmp.replace(path)
+            polled_json.atomic_write_bytes(path, data)
             changed.append(rel)
     return changed
 
@@ -183,16 +187,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.write:
         try:
             for rel in write(args.root):
-                print(f"stamped {rel}")
+                sys.stdout.write(f"stamped {rel}\n")
         except (OSError, ValueError, UnicodeDecodeError) as exc:
-            print(f"stamp_version: {exc}", file=sys.stderr)
+            sys.stderr.write(f"stamp_version: {exc}\n")
             return 1
     bad = drift(args.root)
     for name, msg in bad:
-        print(f"DRIFT {name}: {msg}", file=sys.stderr)
+        sys.stderr.write(f"DRIFT {name}: {msg}\n")
     if bad:
         return 1
-    print(f"version {version_mod.read_rc_version(args.root)}: every carrier agrees")
+    sys.stdout.write(f"version {version_mod.read_rc_version(args.root)}: every carrier agrees\n")
     return 0
 
 

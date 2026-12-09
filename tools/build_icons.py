@@ -30,6 +30,8 @@ Usage: python tools/build_icons.py [--out-root DIR]
 from __future__ import annotations
 
 import argparse
+import importlib
+import importlib.util
 import io
 import os
 import struct
@@ -51,6 +53,13 @@ SMALL_MAX = 24  # sizes at or below this come from the hand-tuned small variant
 VENV_NAME = "icon_venv"
 REEXEC_ENV = "RC_BUILD_ICONS_REEXEC"
 EXIT_NO_RASTERISER = 2
+ICO_PNG_SIZE = 256  # ICO keeps this frame PNG-compressed; 0 encodes it in an ICONDIRENTRY
+RENDER_TIMEOUT_S = 600  # the re-exec renders every frame; a hung child must not hang the caller
+
+
+def _load(name: str):
+    """Import `name` at call time (the repo packages after the sys.path insert, or a tools-venv-only module)."""
+    return importlib.import_module(name)
 
 
 def source_for(size: int) -> Path:
@@ -62,19 +71,17 @@ def venv_python() -> Path:
     """Return `<sidecar>/RC/Tools/icon_venv/Scripts/python.exe` (may not exist)."""
     if str(REPO) not in sys.path:
         sys.path.insert(0, str(REPO))
-    from ops.loop.scratch_root import scratch_root  # noqa: PLC0415 - lazy: only the re-exec path needs it
-
+    scratch_root = _load("ops.loop.scratch_root").scratch_root  # lazy: only the re-exec path needs it
     return Path(scratch_root()).parent / "Tools" / VENV_NAME / "Scripts" / "python.exe"
 
 
 def render_png(svg_text: str, size: int) -> bytes:
     """Rasterise `svg_text` at size x size and return deterministic PNG bytes."""
-    import resvg_py  # noqa: PLC0415 - tools-venv only
-    from PIL import Image  # noqa: PLC0415 - tools-venv only
-
+    resvg_py = _load("resvg_py")
+    image_mod = _load("PIL.Image")
     raw = bytes(resvg_py.svg_to_bytes(svg_string=svg_text, width=size, height=size,
                                       skip_system_fonts=True))
-    img = Image.open(io.BytesIO(raw)).convert("RGBA")
+    img = image_mod.open(io.BytesIO(raw)).convert("RGBA")
     if img.size != (size, size):
         msg = f"rasteriser returned {img.size} for {size}px"
         raise ValueError(msg)
@@ -85,9 +92,7 @@ def render_png(svg_text: str, size: int) -> bytes:
 
 def png_to_dib(png: bytes) -> bytes:
     """Return the ICO DIB form of a PNG: BITMAPINFOHEADER, bottom-up BGRA, AND mask."""
-    from PIL import Image  # noqa: PLC0415 - tools-venv only
-
-    img = Image.open(io.BytesIO(png)).convert("RGBA")
+    img = _load("PIL.Image").open(io.BytesIO(png)).convert("RGBA")
     w, h = img.size
     px = img.tobytes()
     rows = []
@@ -114,11 +119,11 @@ def png_to_dib(png: bytes) -> bytes:
 def build_ico(frames: dict[int, bytes]) -> bytes:
     """Assemble an ICO from {size: png bytes}; 256 stays PNG, the rest become DIBs."""
     sizes = sorted(frames)
-    images = [frames[s] if s >= 256 else png_to_dib(frames[s]) for s in sizes]  # noqa: PLR2004 - ICO 256 rule
+    images = [frames[s] if s >= ICO_PNG_SIZE else png_to_dib(frames[s]) for s in sizes]
     out = bytearray(struct.pack("<HHH", 0, 1, len(sizes)))
     offset = 6 + 16 * len(sizes)
     for size, data in zip(sizes, images, strict=True):
-        dim = 0 if size >= 256 else size  # noqa: PLR2004 - 0 encodes 256 in an ICONDIRENTRY
+        dim = 0 if size >= ICO_PNG_SIZE else size
         out += struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(data), offset)
         offset += len(data)
     for data in images:
@@ -127,11 +132,10 @@ def build_ico(frames: dict[int, bytes]) -> bytes:
 
 
 def atomic_write(path: Path, data: bytes) -> None:
-    """Write `data` to `path` via a per-process tmp file and os.replace."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+    """Write `data` to `path` atomically through core.polled_json (RM-258 / RM-261)."""
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    _load("core.polled_json").atomic_write_bytes(path, data)
 
 
 def build(out_root: Path) -> list[Path]:
@@ -160,12 +164,7 @@ def build(out_root: Path) -> list[Path]:
 
 
 def _have_rasteriser() -> bool:
-    try:
-        import PIL  # noqa: F401, PLC0415 - probe only
-        import resvg_py  # noqa: F401, PLC0415 - probe only
-    except ImportError:
-        return False
-    return True
+    return all(importlib.util.find_spec(name) is not None for name in ("PIL", "resvg_py"))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -181,13 +180,14 @@ def main(argv: list[str] | None = None) -> int:
         except RuntimeError as exc:  # sidecar root unresolved (e.g. under the test suite's env pin)
             py, why = Path(), f" ({exc})"
         if os.environ.get(REEXEC_ENV) or not py.is_file():
-            print(f"build_icons: resvg_py + Pillow not importable and no {VENV_NAME} venv{why}", file=sys.stderr)
+            sys.stderr.write(f"build_icons: resvg_py + Pillow not importable and no {VENV_NAME} venv{why}\n")
             return EXIT_NO_RASTERISER
         env = dict(os.environ, **{REEXEC_ENV: "1"})
         return subprocess.run([str(py), str(Path(__file__).resolve()), *args_in],  # noqa: S603 - fixed argv
-                              env=env, check=False).returncode
+                              env=env, check=False, timeout=RENDER_TIMEOUT_S,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
     for path in build(args.out_root.resolve()):
-        print(path)
+        sys.stdout.write(f"{path}\n")
     return 0
 
 

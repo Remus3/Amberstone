@@ -121,9 +121,25 @@ _SITES = {
         "ALLOWLIST: frozen file; same SAFE_RELOAD_MODULES-filtered names, an already-imported module only",
     ("tools/ascii_escape_py.py", "spec_from_file_location", "_gate"): _LITERAL,
     ("tools/bot_merge_check.py", "spec_from_file_location", "_kit_module"): _SIBLING,
+    ("tools/build_icons.py", "import_module", "_load"):
+        "SIBLING: _load(name) binder; every in-file caller passes a literal (ops.loop.scratch_root, core.polled_json, "
+        "and the tools-venv-only resvg_py / PIL.Image)",
+    ("tools/capture_amberstone_demo_shots.py", "import_module", "module"): _POLY,
     ("tools/ci_watchdog.py", "spec_from_file_location", "_kit_module"): _SIBLING,
     ("tools/landing_sampler.py", "import_module", "_kit"): _SIBLING,
     ("tools/landing_sampler.py", "import_module", "read_tree_rss"): _LITERAL,
+    ("tools/perf/process_inventory.py", "import_module", "main"):
+        "LITERAL: the repo's own core.polled_json, a string literal, bound at the --out write",
+    ("tools/perf/process_inventory.py", "import_module", "module"):
+        "LITERAL: tools.perf.sampler, a string literal, bound once after the sys.path insert",
+    ("tools/perf/sampler.py", "import_module", "load_psutil"):
+        "LITERAL: psutil, a string literal, imported on first use (docs-guards CI has no psutil)",
+    ("tools/perf/soak.py", "import_module", "_atomic"):
+        "LITERAL: the repo's own core.polled_json, a string literal, bound at each atomic output write",
+    ("tools/perf/soak.py", "import_module", "_kit_lanes"):
+        "LITERAL: ops.fleet_kit.fleet_lanes, a string literal, optional (the lane-cap read degrades when absent)",
+    ("tools/perf/soak.py", "import_module", "module"):
+        "LITERAL: tools.perf.sampler, a string literal, bound once after the sys.path insert",
     ("tools/precommit_gate.py", "spec_from_file_location", "_ascii_rule"):
         "LITERAL: the sibling ASCII rule file next to this gate, located from __file__",
     ("tools/progress_watch.py", "import_module", "_steer_module"): _LITERAL,
@@ -137,6 +153,11 @@ _SITES = {
     ("tools/sibling_name_sweep.py", "spec_from_file_location", "_log_rotation"):
         "LITERAL: the module constant _LOG_ROTATION_FILE, this checkout's core/log_rotation.py from __file__ (S144-Q-123)",
     ("tools/slot_bucket_audit.py", "spec_from_file_location", "_load_slots"): _LITERAL,
+    ("tools/stamp_version.py", "import_module", "_repo_module"):
+        "SIBLING: _repo_module(name) binder; every in-file caller passes a literal (core.version, "
+        "tools.build_portable, core.polled_json)",
+    ("tools/stamp_version.py", "spec_from_file_location", "_health_version"):
+        "LITERAL: <root>/core/version.py, a path literal under the --root the stamp check reads",
     ("tools/tft_cv_accuracy.py", "import_module", "load_extractor"):
         "OPERATOR: --extractor package.module:function typed on the command line of an offline accuracy CLI",
     ("tools/truth_gate.py", "spec_from_file_location", "_kit_module"): _SIBLING,

@@ -21,6 +21,7 @@ Vanguard or a game.
 from __future__ import annotations
 
 import argparse
+import importlib
 import ipaddress
 import json
 import operator
@@ -37,7 +38,8 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from tools.perf import sampler as sampler_mod  # noqa: E402
+# Bound after the sys.path insert above, so a direct `python tools/perf/...` run resolves tools/.
+sampler_mod = importlib.import_module("tools.perf.sampler")
 
 EXIT_OK, EXIT_VIOLATION, EXIT_USAGE = 0, 1, 3
 _SOCK_DGRAM = 2
@@ -210,10 +212,7 @@ def main(argv: list | None = None) -> int:
     snap["violations"] = violations
     text = json.dumps(snap, indent=2, ensure_ascii=True) + "\n"
     if args.out is not None:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        tmp = args.out.with_name(args.out.name + ".tmp")
-        tmp.write_text(text, encoding="ascii", newline="\n")
-        tmp.replace(args.out)
+        importlib.import_module("core.polled_json").atomic_write_bytes(args.out, text.encode("ascii"))
     sys.stdout.write(text)
     return EXIT_VIOLATION if violations else EXIT_OK
 

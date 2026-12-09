@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import base64
 import functools
+import importlib
 import io
 import json
 import re
@@ -46,7 +47,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core import polled_json  # noqa: E402 - needs ROOT on sys.path first
+# Bound after the sys.path insert above, so a direct `python tools/...` run resolves core/.
+polled_json = importlib.import_module("core.polled_json")
 
 RENDERER = ROOT / "rc-gep" / "renderer"
 SITE = ROOT / "site"
@@ -103,7 +105,7 @@ p{margin:0 0 12px;font-size:25px;line-height:1.35;color:#cbbfa8}
 
 
 class _QuietHandler(SimpleHTTPRequestHandler):
-    def log_message(self, fmt: str, *args: object) -> None:  # noqa: ARG002 - silence access log
+    def log_message(self, _fmt: str, *_args: object) -> None:  # silence the access log
         return
 
 

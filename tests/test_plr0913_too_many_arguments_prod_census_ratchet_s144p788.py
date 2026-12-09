@@ -297,6 +297,9 @@ _CENSUS = {
     'tools/moon_sync_poller.py': 2,
     'tools/overlay_legibility_preview.py': 1,
     'tools/package_portable.py': 1,
+    'tools/perf/process_inventory.py': 1,
+    'tools/perf/sampler.py': 2,
+    'tools/perf/soak.py': 1,
     'tools/perseus_sync.py': 1,
     'tools/phase_watcher.py': 1,
     'tools/progress_watch.py': 2,
@@ -318,7 +321,7 @@ _CENSUS = {
 
 # number of counted parameters (ruff's own count) -> number of findings.
 _SIZES = {
-    6: 154, 7: 85, 8: 44, 9: 32, 10: 24, 11: 12, 12: 14, 13: 7, 14: 7, 15: 2, 16: 1, 17: 6, 18: 7, 19: 1, 20: 3,
+    6: 155, 7: 88, 8: 44, 9: 32, 10: 24, 11: 12, 12: 14, 13: 7, 14: 7, 15: 2, 16: 1, 17: 6, 18: 7, 19: 1, 20: 3,
     21: 3, 22: 1, 23: 1, 24: 1, 27: 2, 29: 2, 30: 1, 31: 1, 33: 1, 34: 1, 36: 1, 40: 1, 47: 2, 48: 1, 52: 2, 57: 2,
     64: 1,
 }
@@ -402,9 +405,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 423
-    assert len(_CENSUS) == 256
-    assert sum(_SIZES.values()) == 423
+    assert sum(_CENSUS.values()) == 427
+    assert len(_CENSUS) == 259
+    assert sum(_SIZES.values()) == 427
 
 
 def test_every_finding_is_a_wide_def_and_shape_split_holds():
@@ -429,11 +432,11 @@ def test_every_finding_is_a_wide_def_and_shape_split_holds():
         defaults["has_default" if has_default else "no_default"] += 1
         keyword_only["has_kwonly" if func.args.kwonlyargs else "no_kwonly"] += 1
         positions.add((rel, row, col))
-    assert kinds == {"function": 369, "method": 54}
+    assert kinds == {"function": 372, "method": 55}
     assert dict(sizes) == _SIZES
-    assert defaults == {"no_default": 92, "has_default": 331}
-    assert keyword_only == {"no_kwonly": 202, "has_kwonly": 221}
-    assert len(positions) == 423
+    assert defaults == {"no_default": 92, "has_default": 335}
+    assert keyword_only == {"no_kwonly": 202, "has_kwonly": 225}
+    assert len(positions) == 427
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)) == 14
 
 

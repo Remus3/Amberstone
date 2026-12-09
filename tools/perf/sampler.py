@@ -11,10 +11,10 @@ process), and / or --match a,b (case-insensitive name substring) and / or
 --exe-dir D (exe path under D); a matched process brings its descendants.
 
 Reuse from tools/landing_sampler.py: psutil is imported lazily (its
-read_tree_rss, tools/landing_sampler.py:704-711, records that a module-level
+read_tree_rss in tools/landing_sampler.py records that a module-level
 import broke the docs-guards CI job, which has no psutil), and the tree walk
-is the same root + children(recursive=True) shape (landing_sampler.py:712-
-719). This module only READS the process table: it launches nothing, and it
+is the same root + children(recursive=True) shape as that read_tree_rss.
+This module only READS the process table: it launches nothing, and it
 never launches League, the Riot client, Vanguard or a game.
 """
 

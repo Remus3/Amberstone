@@ -461,9 +461,10 @@ _CENSUS = {
     'tools/bot_merge_check.py': 1,
     'tools/build_amberstone_app_mock.py': 1,
     'tools/build_cohort_baseline.py': 6,
+    'tools/build_icons.py': 1,
     'tools/build_installer.py': 2,
     'tools/build_order_coverage.py': 4,
-    'tools/build_portable.py': 3,
+    'tools/build_portable.py': 4,
     'tools/build_rank_baselines.py': 7,
     'tools/build_third_party_notices.py': 1,
     'tools/calibrate_vision.py': 2,
@@ -665,7 +666,7 @@ _CODES = {
     "BLE001": 1887,
     "D102": 1,
     "D401": 1,
-    "E402": 406,
+    "E402": 407,
     "E501": 1,
     "E731": 2,
     "F401": 31,
@@ -676,7 +677,7 @@ _CODES = {
     "PTH123": 1,
     "S110": 7,
     "S310": 3,
-    "S603": 1,
+    "S603": 2,
     "SIM115": 2,
     "SLF001": 3,
 }
@@ -751,9 +752,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 2429
-    assert len(_CENSUS) == 600
-    assert sum(_CODES.values()) == 2429 + _TWO_CODE_DIRECTIVES
+    assert sum(_CENSUS.values()) == 2431
+    assert len(_CENSUS) == 601
+    assert sum(_CODES.values()) == 2431 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16

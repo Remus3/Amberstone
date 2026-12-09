@@ -69,6 +69,7 @@ _SITES = {
     "tools/gated_b29_window_parity.py": 2,
     "tools/lcu_push_watcher.py": 1,
     "tools/moon_sync_poller.py": 2,
+    "tools/perf/sampler.py": 1,  # REL-8a: OpenProcess in _win_counters, closed in its finally
     "tools/rc_facts.py": 1,
     "tools/screen_agent.py": 1,
 }

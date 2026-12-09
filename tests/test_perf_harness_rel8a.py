@@ -28,7 +28,7 @@ BUDGETS = soak.load_budgets()
 
 
 def _rows(n, step_s, fn, name="app.exe", pid=100, t0=1_000_000.0, **extra):
-    """n sample rows of one process; fn(t_rel) -> dict of metric overrides."""
+    """Return n sample rows of one process; fn(t_rel) -> dict of metric overrides."""
     rows = []
     for i in range(n):
         t_rel = i * step_s
@@ -99,7 +99,7 @@ def test_budgets_file_holds_the_initial_rel8_budgets():
 def test_load_budgets_refuses_an_unknown_schema(tmp_path):
     bad = tmp_path / "b.json"
     bad.write_text(json.dumps({"schema_version": 9, "budgets": {}}), encoding="ascii")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unsupported budgets file"):
         soak.load_budgets(bad)
 
 
@@ -395,7 +395,7 @@ def test_select_pids_roots_matches_exe_dir_and_descendants():
 
 
 def test_sampler_needs_a_selector():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no selector"):
         smp.Sampler(ps=_FakePs(_tree()))
 
 

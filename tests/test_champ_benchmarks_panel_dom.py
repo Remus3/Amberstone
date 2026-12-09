@@ -127,7 +127,7 @@ class JsContractTests(unittest.TestCase):
         self.assertIn("addEventListener('error', _onImgError, true)", self.text)
         self.assertIn("ddragon.leagueoflegends.com", self.text)
         self.assertNotIn('onerror="', self.text)
-        self.assertNotIn("onerror=\\\"", self.text)
+        self.assertNotIn('onerror=\\"', self.text)
 
     def test_descriptive_personal_corpus_caption(self) -> None:
         low = self.text.lower()

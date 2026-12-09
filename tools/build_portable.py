@@ -907,10 +907,10 @@ def verify_bundle(bundle_dir: Path, *, distribution: bool | None = None) -> list
 # --------------------------------------------------------------------------- #
 # Updater ownership baseline (PKG-6b)
 # --------------------------------------------------------------------------- #
-# REL-1 (ADR-021 D2): core/version.py is the single version source. Bound
-# by name here, below the sys.path bootstrap and the phase-journal marker
-# line cites above (docs/ARCHITECTURE.md), without another E402 noqa.
-version_mod = __import__("core.version", fromlist=["read_rc_version"])
+# REL-1 (ADR-021 D2): core/version.py is the single version source. Imported
+# here, below the sys.path bootstrap, so the phase-journal marker line cites
+# above (docs/ARCHITECTURE.md) keep their lines; a plain import, not __import__.
+from core import version as version_mod  # noqa: E402
 
 
 def resolve_backend_version(version: Optional[str], backend_version: Optional[str],

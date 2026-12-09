@@ -64,7 +64,7 @@ Current state, all verified live against the tree on 2026-07-16:
   per_stack=PerStackTerm(base=_lerp_per_level(1.0,6.0), ap_pct=3.0),
   assumed_stacks=2.0, damage_type="MAGIC", cadence="on_hit", ...)`. Seeded by
   item 249 = ENGINE 1.81.0 (per-stack passive-damage schema lift),
-  `CHANGELOG.md:4027` and `:4044` ("the canonical case STAGED through item 248").
+  `agents/daemon_slayer/CHANGELOG.md`, its item 249 entry ("the canonical case STAGED through item 248").
   The `assumed_stacks=2.0` note (line 684) documents the rationale verbatim:
   "cap 5/consume-at-5; assumed_stacks 2.0 = ramp-cycle-average, operator-tunable".
 

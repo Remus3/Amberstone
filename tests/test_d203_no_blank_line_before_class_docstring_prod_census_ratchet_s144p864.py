@@ -395,6 +395,7 @@ _CENSUS = {
     'tools/liveclient_relay.py': 1,
     'tools/md_guard_selector.py': 1,
     'tools/outbound_reciprocity_check.py': 1,
+    'tools/perf/sampler.py': 1,
     'tools/perseus_sync.py': 1,
     'tools/phase_watcher.py': 2,
     'tools/precommit_gate.py': 2,
@@ -422,8 +423,8 @@ _CENSUS = {
     'vision_server/_pool.py': 2,
 }
 
-_TOTAL = 617
-_FILES = 359
+_TOTAL = 618
+_FILES = 360
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
@@ -440,11 +441,11 @@ _TOP_DIRS = {
     'ops': 55,
     'scripts': 10,
     'tft': 23,
-    'tools': 127,
+    'tools': 128,
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 617, "multi_line": 360, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
+    "class_docstring": 618, "multi_line": 361, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
     "nested": 2,
 }
 

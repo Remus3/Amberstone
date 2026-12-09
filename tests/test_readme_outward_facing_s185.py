@@ -96,7 +96,7 @@ def test_no_outward_doc_names_tailscale():
 def test_outward_half_has_no_internal_jargon():
     top = _outward_half(_readme())
     assert len(top) > 4000, "the outward half shrank to almost nothing"
-    hits = sorted(set(m.group(0) for m in _JARGON.finditer(top)))
+    hits = sorted({m.group(0) for m in _JARGON.finditer(top)})
     assert not hits, f"internal jargon above '## For developers': {hits}"
     assert _JARGON.search("see RM-2160 and the s185 lane"), "positive control"
 

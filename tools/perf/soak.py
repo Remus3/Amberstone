@@ -39,7 +39,8 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from tools.perf import sampler as sampler_mod  # noqa: E402
+# Bound after the sys.path insert above, so a direct `python tools/perf/...` run resolves tools/.
+sampler_mod = importlib.import_module("tools.perf.sampler")
 
 BUDGETS_PATH = Path(__file__).resolve().parent / "budgets.json"
 MB = 1024 * 1024
@@ -307,7 +308,7 @@ def analyze(
     verdicts = {p["verdict"] for p in procs}
     if breaches:
         verdict = "breach"
-    elif "pass" in verdicts and st["verdict"] in ("pass", "n/a"):
+    elif "pass" in verdicts and st["verdict"] in {"pass", "n/a"}:
         verdict = "pass"
     else:
         verdict = "inconclusive"
@@ -600,9 +601,7 @@ def write_outputs(
 
 
 def _atomic(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="ascii", errors="replace", newline="\n")
-    tmp.replace(path)
+    importlib.import_module("core.polled_json").atomic_write_bytes(path, text.encode("ascii", errors="replace"))
 
 
 def main(argv: list | None = None) -> int:

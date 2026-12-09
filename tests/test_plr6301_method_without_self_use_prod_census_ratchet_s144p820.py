@@ -89,6 +89,7 @@ _CENSUS = {
     'ops/rc_dev_runtime.py': 1,
     'tft/tft_coach_engine.py': 1,
     'tft/tft_vision_reader.py': 1,
+    'tools/capture_amberstone_demo_shots.py': 1,
     'tools/champion_loadout_cleanup_pollution_item213.py': 1,
     'tools/desktop_e2e/backend.py': 12,
     'tools/ds_feed_watch.py': 1,
@@ -181,8 +182,8 @@ def test_census_files_are_tracked_production_code():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 91
-    assert len(_CENSUS) == 50
+    assert sum(_CENSUS.values()) == 92
+    assert len(_CENSUS) == 51
     assert sum(n for rel, n in _CENSUS.items() if rel in _FROZEN) == 11
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -192,7 +193,7 @@ def test_every_site_is_an_undecorated_method_that_never_reads_self():
     kinds: Counter = Counter()
     for rel, row, col in _prod_findings():
         kinds[_site((REPO_ROOT / rel).read_text(encoding="utf-8"), row, col)] += 1
-    assert dict(kinds) == {"FunctionDef": 88, "AsyncFunctionDef": 3}
+    assert dict(kinds) == {"FunctionDef": 89, "AsyncFunctionDef": 3}
 
 
 def test_probe_flags_only_a_method_that_never_reads_self():

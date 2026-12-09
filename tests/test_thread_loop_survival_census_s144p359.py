@@ -251,6 +251,7 @@ _UNRESOLVED = {
     ("app/_remediation.py", "_game_poll_worker"),  # defined in app/__init__.py; its loop holds broad trys
     ("coaches/_base_coach.py", "Lambda"),  # asyncio.run(self._poll_loop() / _vision_loop())
     ("dashboard/server.py", "serve_forever"),  # socketserver loop
+    ("tools/capture_amberstone_demo_shots.py", "serve_forever"),  # demo-shot tool's local static server (s185 C27)
     ("tools/regen_ranged_marksman_builds_item213.py", "serve_forever"),  # one-shot tool's local server
     ("tools/replay_session.py", "serve_forever"),  # replay tool's local server
 }
