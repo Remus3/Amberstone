@@ -37,11 +37,11 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from core.base_worker import BaseCoachWorker
+from core.distribution import is_distribution
 
 _log = logging.getLogger("rc.tft_worker")
 
-# Poll cadence (matches coaches/tft_coach.py historical interval)
-POLL_INTERVAL_S: float = 1.5
+POLL_INTERVAL_S: float = 1.5  # poll cadence (matches coaches/tft_coach.py historical interval)
 
 # S134: how often the poll loop re-notes the running set from the LCU
 # (tft/tft_set.py read_lcu_set_facts). Must stay below tft_set.LIVE_TTL_S
@@ -155,7 +155,11 @@ class TftWorker(BaseCoachWorker):
         super().__init__()
         self._result_queue = result_queue
         self._data_dir     = data_dir or (Path(__file__).parent.parent / "data")
-        self._api_key      = api_key
+        # REL-3 (ADR-021 D4, s185 C43): the key comes from frozen
+        # app/_game_lifecycle.py _try_read_api_key, which reads
+        # API-Key-Claude.txt directly; a distribution build drops it here
+        # (no local Anthropic key), so TFT text analysis degrades to off.
+        self._api_key      = "" if is_distribution() else api_key
         self._debug        = debug
 
         # S134: LCU source of the running TFT set (make_lcu_request). None =

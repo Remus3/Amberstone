@@ -48,8 +48,8 @@ _OUT_OF_SCOPE = ("ops/fleet_kit/", "agents/agent3_testing/suite/")
 _CENSUS = {
     "agents/daemon_slayer/__init__.py": 1,
     "app/__init__.py": 14,
-    "coach_integration/__init__.py": 1,
-    "dashboard/__init__.py": 3,
+    "coach_integration/__init__.py": 2,  # +1 REL-3 s185 C43: install_root_redaction()
+    "dashboard/__init__.py": 4,  # +1 REL-3 s185 C43: install_root_redaction()
     "game_reader/__init__.py": 1,
     "lcu/__init__.py": 1,
     "mc/__init__.py": 2,
@@ -65,8 +65,8 @@ _KINDS = {
         "Assign:_log": 1, "Assign:SCRIPT_DIR": 1, "Assign:ROOT_PATH": 1, "Assign:DATA_FILE": 1,
         "Assign:POLL_DATA_MS": 1, "Assign:POLL_GAME_MS": 1, "Try": 7, "ClassDef": 1,
     },
-    "coach_integration/__init__.py": {"Expr": 1},
-    "dashboard/__init__.py": {"Assign:LOGGER_NAMES": 1, "Expr": 2},
+    "coach_integration/__init__.py": {"Expr": 2},
+    "dashboard/__init__.py": {"Assign:LOGGER_NAMES": 1, "Expr": 3},
     "game_reader/__init__.py": {"ClassDef": 1},
     "lcu/__init__.py": {"Expr": 1},
     "mc/__init__.py": {"Assign:LOGGER_NAMES": 1, "Expr": 1},
@@ -152,7 +152,7 @@ def test_census_files_are_tracked_init_modules():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 33
+    assert sum(_CENSUS.values()) == 35
     assert len(_CENSUS) == 10
     assert set(_KINDS) == set(_CENSUS)
     assert all(sum(kinds.values()) == _CENSUS[rel] for rel, kinds in _KINDS.items())
@@ -160,7 +160,7 @@ def test_census_totals():
     for kinds in _KINDS.values():
         for key, n in kinds.items():
             totals[key.split(":")[0]] += n
-    assert dict(totals) == {"Assign": 14, "Try": 7, "Expr": 5, "FunctionDef": 4, "ClassDef": 2, "If": 1}
+    assert dict(totals) == {"Assign": 14, "Try": 7, "Expr": 7, "FunctionDef": 4, "ClassDef": 2, "If": 1}
     frozen = {"main.py", "core/log_setup.py", "core/moon_proxy.py", "lcu/lcu_client.py", "core/game_snapshot.py",
               "ops/rc_dev_runtime.py", "ops/rc_supervisor.py"}
     carried = {rel for rel in _CENSUS if rel in frozen or rel.startswith("app/")}
@@ -176,7 +176,7 @@ def test_every_site_is_a_non_reexport_module_statement():
         kind = _kind((REPO_ROOT / rel).read_text(encoding="utf-8"), row)
         kinds.setdefault(rel, Counter())[kind] += 1
         checked += 1
-    assert checked == 33
+    assert checked == 35
     assert {rel: dict(c) for rel, c in kinds.items()} == _KINDS
 
 

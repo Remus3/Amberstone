@@ -1071,11 +1071,13 @@ def test_first_run_source_is_ascii_lf():
 # ------------------------------------------------- manifest flag
 
 
-def test_shipped_profiles_keep_the_dash_token_gate_off():
+def test_shipped_profiles_gate_packaged_and_keep_dev_open():
+    # REL-3 (ADR-021 D4, s185 C43): ON in packaged, OFF in dev (D4 is silent
+    # on dev; the operator's browser view stays open).
     doc = json.loads(SERVICES_JSON.read_text(encoding="utf-8"))
-    for prof in ("packaged", "dev"):
-        assert doc["profiles"][prof]["dash_token_gate"] is False, prof
-        assert sh.load_config(SERVICES_JSON, prof).dash_token_gate is False
+    for prof, want in (("packaged", True), ("dev", False)):
+        assert doc["profiles"][prof]["dash_token_gate"] is want, prof
+        assert sh.load_config(SERVICES_JSON, prof).dash_token_gate is want
 
 
 def test_the_gate_flag_parses_per_profile_and_defaults_off():

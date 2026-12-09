@@ -1055,6 +1055,30 @@ earlier, against the dev profile).
   on every shell page. Still open here: the `dash_token_gate` flip,
   safeStorage for the token, the key-file refusal in the distribution
   staging, and log redaction.
+- Status (s185 C43): `dash_token_gate` is ON in `packaged`, OFF in `dev`
+  (D4 is silent on dev; the operator views `https://127.0.0.1:8888` in a
+  plain browser, so dev stays open - decision recorded in
+  `ops/launcher/services.json` `_profiles_doc`). The shell mints a 32-byte
+  per-install secret (`rc-shell/src/shell_secret.js`), stored ONLY as
+  `safeStorage` (DPAPI) ciphertext in userData (`shell-token.bin`); no
+  safeStorage = an ephemeral per-run token, never plaintext. It reaches the
+  host in `RC_SHELL_TOKEN` (`launcher.js hostEnvironment`, environment only,
+  never argv); `service_host.py _provision_secrets` exports it as
+  `RC_DASH_TOKEN` when the gate is on (the file token only when no shell
+  secret came) and strips `RC_SHELL_TOKEN` from every service. The gate is
+  the D9 control-endpoint gate (`dashboard/_handler.py` do_POST); read
+  routes stay behind the loopback bind and the Host gate. A distribution
+  build (`core/distribution.py is_distribution`) reads no Anthropic key
+  (file or env, `core/anthropic_key.py`) and no Riot key file
+  (`core/riot_api.py`). Redaction: `core/log_scrub.install_root_redaction`
+  on every root handler (called from `dashboard/__init__.py` and
+  `coach_integration/__init__.py`, since `core/log_setup.py` is frozen),
+  the host's `HostLog`, and the shell console (`rc-shell/src/redact.js`).
+  Residuals: frozen `main.py:46-55` and `app/_game_lifecycle.py`
+  `_try_read_api_key` still read `API-Key-Claude.txt` directly (the shared
+  lookup refuses what they export); `ops/runtime/dash_token.txt` is still
+  written by first_run; the separate service processes (LCU agent, hotkey
+  listener, vision) get no root-handler redaction.
 
 ### REL-4 Updater wiring and UX (ADR-021 D3)
 

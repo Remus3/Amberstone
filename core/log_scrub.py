@@ -49,8 +49,10 @@ from __future__ import annotations
 
 import builtins
 import logging
+import os
 import re
 import traceback
+from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler
 
 # RM-825 (c): the stdlib table stops at C1, so these reached a log raw:
@@ -127,7 +129,7 @@ REDACTED = "[redacted]"
 _Q = r"\\?[\"']"
 _HEADER_SECRET = re.compile(
     r"(?i)(x-rc-token|x-riot-token|x-api-key|authorization|"
-    r"anthropic_api_key|riot_api_key|rc_dash_token|rc_vision_token)"
+    r"anthropic_api_key|riot_api_key|rc_dash_token|rc_vision_token|rc_shell_token)"
     rf"((?:{_Q})?[ \t]*[:=][ \t]*(?:b?{_Q})?|{_Q}[ \t]*,[ \t]*b?{_Q})"
     r"((?:bearer|basic|token|digest|negotiate|apikey)[ \t]+)?"
     r"[^\s\"',;{}()\\]+")
@@ -135,6 +137,27 @@ _KEY_SECRETS = (
     (re.compile(r"sk-ant-[A-Za-z0-9_\-]{8,}"), "sk-ant-" + REDACTED),
     (re.compile(r"RGAPI-[A-Za-z0-9\-]{8,}"), "RGAPI-" + REDACTED),
 )
+# REL-3 (ADR-021 D4, s185 C43): a bare "Bearer <value>" with no header name
+# in front (an SDK repr, a hand-built header string). Eight characters at
+# least, so "bearer of bad news" is left alone; ``[redacted]`` itself does
+# not match the value class, so a second pass is a no-op.
+_BEARER_SECRET = re.compile(r"(?i)\b(bearer[ \t]+)[A-Za-z0-9._~+/=\-]{8,}")
+# REL-3: the live token VALUES (the shell secret, the dashboard and vision
+# tokens), redacted wherever they appear - a value logged bare carries no
+# name for the patterns above. Filled by register_secret_values /
+# install_root_redaction; a value shorter than _MIN_LITERAL is refused so an
+# ordinary word is never eaten.
+SECRET_ENV_NAMES = ("RC_SHELL_TOKEN", "RC_DASH_TOKEN", "RC_VISION_TOKEN")
+_MIN_LITERAL = 16
+_secret_values: list[str] = []
+
+
+def register_secret_values(*values: object) -> None:
+    """Add exact secret values to redact; None, non-text and short ones are ignored."""
+    keep = [v for v in values if isinstance(v, str) and len(v.strip()) >= _MIN_LITERAL]
+    merged = set(_secret_values) | {v.strip() for v in keep}
+    # Longest first, so a value that contains another is replaced whole.
+    _secret_values[:] = sorted(merged, key=len, reverse=True)
 
 
 def _header_sub(m: re.Match) -> str:
@@ -144,7 +167,11 @@ def _header_sub(m: re.Match) -> str:
 def redact_secrets(text: str) -> str:
     """Replace every secret shape above with ``[redacted]``. Idempotent;
     any other text, control characters included, is left as it is."""
+    for value in _secret_values:
+        if value in text:
+            text = text.replace(value, REDACTED)
     text = _HEADER_SECRET.sub(_header_sub, text)
+    text = _BEARER_SECRET.sub(lambda m: m[1] + REDACTED, text)
     for pattern, marker in _KEY_SECRETS:
         text = pattern.sub(marker, text)
     return text
@@ -343,3 +370,56 @@ def install_scrub_filter(*loggers: logging.Logger | str) -> None:
               else logger_or_name)
         if not any(isinstance(f, ScrubFilter) for f in lg.filters):
             lg.addFilter(ScrubFilter())
+
+
+# REL-3 (ADR-021 D4, s185 C43): the process-wide redaction seam. A
+# logger's filter sees only that logger's own records, so the per-package
+# install_scrub_filter calls leave every other logger (core.*, coaches.*,
+# tft.*, the root) unredacted. A HANDLER's filter sees every record that
+# reaches it, from any logger, so install_root_redaction attaches
+# redact_record to each handler on the ROOT logger (the handlers the frozen
+# core/log_setup.py installs) and registers the live token values from the
+# environment (SECRET_ENV_NAMES). redact_record removes secrets only - no
+# control-character escaping - so a multi-line message from an unscrubbed
+# package keeps its shape. Called from the main process's non-frozen
+# package seams (dashboard/__init__.py, coach_integration/__init__.py),
+# which main.py imports after its log setup.
+def install_root_redaction(environ: Mapping[str, str] | None = None) -> None:
+    """Attach redact_record to every root handler, register the tokens."""
+    env = os.environ if environ is None else environ
+    register_secret_values(*(env.get(name) for name in SECRET_ENV_NAMES))
+    for handler in list(logging.getLogger().handlers):
+        if redact_record not in handler.filters:
+            handler.addFilter(redact_record)
+
+
+# A function filter (logging calls it with the record). Never drops a
+# record and never raises: a record that cannot be formatted is handled the
+# way ScrubFilter handles it (replaced only when its reprs hold a secret),
+# and a traceback that cannot be rendered becomes its exception type alone.
+def redact_record(record: logging.LogRecord) -> bool:
+    """Redact the message, stack info and traceback of `record` in place."""
+    try:
+        msg = record.getMessage()
+    except Exception as fmt_exc:  # noqa: BLE001 - handler reports it
+        _replace_unformattable_secret(record, fmt_exc)
+        return True
+    clean = redact_secrets(msg)
+    if clean != msg:
+        record.msg, record.args = clean, ()
+    if isinstance(record.stack_info, str) and record.stack_info:
+        record.stack_info = redact_secrets(record.stack_info)
+    info = record.exc_info if isinstance(record.exc_info, tuple) else ()
+    exc = info[1] if len(info) > 1 else None
+    if isinstance(record.exc_text, str) and record.exc_text:
+        record.exc_text = redact_secrets(record.exc_text)
+    elif isinstance(exc, BaseException):
+        rendered = True
+        try:
+            text = logging.Formatter().formatException(info)
+        except Exception:  # noqa: BLE001 - a broken __str__; never raw
+            rendered = False
+            text = type(exc).__name__ + " (traceback could not be rendered)"
+        if not rendered or redact_secrets(text) != text:
+            record.exc_text = redact_secrets(text)
+    return True

@@ -111,6 +111,12 @@ const tr = require("./tray");
 const li = require("./login_item");
 const rw = require("./riot_watcher");
 const hd = require("./hardening"); // REL-3 lockdown policy (s185 C38).
+// REL-3 secure access (ADR-021 D4, s185 C43): the safeStorage-held shell
+// secret, and redaction of every console line (keys, tokens, auth headers).
+const secret = require("./shell_secret");
+const redact = require("./redact");
+let shellToken = null; // the shell-to-service secret (loadShellSecret); never logged.
+redact.installConsoleRedaction(console, () => [shellToken]);
 
 // In-game overlay liveness (CRITICAL). A fullscreen League window fully OCCLUDES
 // this always-on-top transparent overlay. On Windows, Chromium's native window-
@@ -2244,7 +2250,22 @@ function currentDashToken() {
       }
     }
   }
-  return tokenCache.token;
+  // REL-3 (s185 C43): the shell's own secret once this shell launched the host.
+  return lch.pickDashToken({ shellToken, hostLaunched: hostChild !== null || hostPid !== null, fileToken: tokenCache.token });
+}
+
+// REL-3 (s185 C43): load (or mint) the shell secret, stored only as
+// safeStorage (DPAPI) ciphertext in userData; ephemeral when safeStorage
+// cannot encrypt. Logs the source only, never the value.
+function loadShellSecret() {
+  try {
+    const r = secret.loadOrCreateShellToken({ safeStorage: require("electron").safeStorage, userDataDir: app.getPath("userData") });
+    shellToken = r.token;
+    console.log("[rc-shell] shell secret: " + r.source + (r.persisted ? "" : " (" + r.reason + ")"));
+  } catch (_e) {
+    shellToken = null;
+    console.log("[rc-shell] shell secret unavailable");
+  }
 }
 
 // PKG-6 (3.6, V3): attach X-RC-Token to the shell windows' requests for the
@@ -2554,6 +2575,7 @@ function startServiceHost() {
   try {
     child = spawn(plan.command, plan.args, {
       cwd: plan.cwd,
+      env: lch.hostEnvironment(process.env, shellToken), // REL-3 C43: the secret in env, never argv.
       windowsHide: true, // libuv adds CREATE_NO_WINDOW: no console flash.
       stdio: ["pipe", "ignore", "ignore"],
     });
@@ -3220,6 +3242,7 @@ if (!gotLock) {
   app.whenReady().then(() => {
     app.setAppUserModelId("com.amberstone.shell"); // N3: = electron-builder.yml appId.
     migrateUserData(); // S6: before the first state read.
+    loadShellSecret(); // REL-3 C43: before the host spawn and the token hook.
     installSessionHardening(); // REL-3: permission deny-by-default before any window.
     resolveBackend(); // PKG-6: backend root, per-host config.
     loadShellState();

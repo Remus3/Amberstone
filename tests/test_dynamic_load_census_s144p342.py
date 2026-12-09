@@ -75,6 +75,8 @@ _SITES = {
         "LITERAL: tools/daemon_slayer_build_orders_generate.py under the repo root, one-shot audit script",
     ("ops/launcher/service_host.py", "spec_from_file_location", "_first_run_module"): _LITERAL,
     ("ops/launcher/service_host.py", "spec_from_file_location", "_updater_module"): _LITERAL,
+    ("ops/launcher/service_host.py", "spec_from_file_location", "_log_scrub_module"):
+        "LITERAL: core/log_scrub.py under DEFAULT_ROOT, for HostLog redaction (REL-3, s185 C43)",
     ("ops/launcher/update_cycle.py", "import_module", "_sibling"): _SIBLING,
     ("ops/launcher/update_cycle.py", "spec_from_file_location", "_sibling"): _SIBLING,
     ("ops/loop/adjudicator.py", "spec_from_file_location", "module"): _POLY,

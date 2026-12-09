@@ -207,7 +207,7 @@ _CENSUS = {
     'core/live_session_recorder.py': 14,
     'core/liveclient_cache.py': 15,
     'core/log_retention.py': 5,
-    'core/log_scrub.py': 5,
+    'core/log_scrub.py': 7,  # +2 REL-3 s185 C43: RedactFilter's two never-lose-the-record catches
     'core/macro_context.py': 4,
     'core/macro_decision_tree.py': 7,
     'core/macro_response.py': 3,
@@ -662,7 +662,7 @@ _CODES = {
     "ARG001": 1,
     "ARG002": 1,
     "B018": 1,
-    "BLE001": 1881,
+    "BLE001": 1883,
     "D401": 1,
     "E402": 407,
     "E501": 1,
@@ -750,9 +750,9 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 2422
+    assert sum(_CENSUS.values()) == 2424  # s185 C44: re-derived on the C40 + C43 merged tree
     assert len(_CENSUS) == 600
-    assert sum(_CODES.values()) == 2422 + _TWO_CODE_DIRECTIVES
+    assert sum(_CODES.values()) == 2424 + _TWO_CODE_DIRECTIVES
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 16
