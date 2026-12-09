@@ -14,8 +14,9 @@ GET /api/recordings/<id>/video
 core/obs_recorder.py _safe_match_id) or a Match-V5 id as the Replay view
 uses it ("NA1_<gameId>"); the platform prefix is dropped to find the sidecar.
 
-Binding rules (ADR-016 "Serving"; the dashboard is reachable over the tailnet
-and recordings carry other players' voices):
+Binding rules (ADR-016 "Serving"; the dashboard is loopback-only since the
+2026-12-08 operator order, but recordings carry other players' voices, so the
+rules stay as defence in depth):
   * A file is served ONLY when a sidecar names it (``obs_output_path``, which
     the recorder writes for RC-owned recordings only). The client never sends
     a path, so a path that no sidecar names is unreachable by construction.

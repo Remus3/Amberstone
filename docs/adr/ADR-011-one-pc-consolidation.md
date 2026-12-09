@@ -140,3 +140,11 @@ The sections above are the record of 2026-05-29 .. 2026-06-20 and are left as wr
 
 Guarded by `tests/test_adr011_claims_s144p978.py`, which reads each fact from the code and fails when the importer
 census or the service manifest drifts from this section.
+
+## Update 2026-12-08: loopback-only (operator order)
+
+The Watch-for line above that keeps the Tailscale node name canonical "for RC and the Peer
+bridge" no longer applies. Operator order 2026-12-08 ("remove tailscale as a thing"; ruling
+`docs/rulings/2026-12-08-remote-lcu-control.md` R0): RC is single-machine and loopback-only,
+so no RC surface is reached by a tailnet name, address or phone, and ADR-005 is superseded.
+Legion stays the only box; the never-record-the-Windows-computer-name rule still binds.

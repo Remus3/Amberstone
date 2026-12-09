@@ -258,8 +258,8 @@ def _log_http_error(exc: urllib.error.HTTPError, token_sent: bool,
                      "environment (sent to a loopback host only)")
     elif code == 403:
         _log.warning("403 refused: the dashboard refused this peer for "
-                     "control POSTs (cross-origin or not a loopback / "
-                     "tailnet peer)")
+                     "control POSTs (cross-origin or not a loopback "
+                     "peer)")
     else:
         _log.warning("HTTPError %s: %s", code, ascii(str(exc.reason))[:200])
 

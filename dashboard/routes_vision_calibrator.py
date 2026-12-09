@@ -9,7 +9,7 @@ these routes so a box can be dragged over the live frame and saved back. It doub
 as the OBS/CV-plan OCR-reliability harness (which fields deterministic OCR reads
 cleanly - the go/no-go evidence before dropping a field's Sonnet escalation).
 
-Routes (all local / tailnet-only, single-operator - same trust model as every
+Routes (all loopback-only, single-operator - same trust model as every
 other :8888 POST):
   GET  /api/vision-regions  -> {"ok": true, "regions": {name: [x1,y1,x2,y2], ...}}
   GET  /api/vision-regions?source=profile  (source=reference is an alias)

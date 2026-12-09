@@ -2,7 +2,7 @@
 
 Per-page operator recipes for Live UI captures (Legion monitor).
 All routes assume the dashboard is open in Chrome on Legion at
-`https://127.0.0.1:8888/` (loopback; the tailnet name is per-host config).
+`https://127.0.0.1:8888/` (the dashboard is loopback-only).
 
 For mock-data captures (when operator is between games): append
 `?ui_mock=1` to the URL, then add `&mode=<mode>` where the

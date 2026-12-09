@@ -279,13 +279,14 @@ The decisions, one line each:
    moved out of `web/js/lib/`. Imports no game JS and no shared stylesheet -
    the small CSS duplication is accepted on purpose, because sharing
    `header.css` would restore the failure domain S10 exists to break.
-3. **Reachable by IP, no cert regen needed.** A SAN is host-scoped, not
-   port-scoped, and `tools/regen_rc_cert.ps1` already carries `rc-host`,
-   `rc-host.example-tailnet.ts.net` and `100.64.0.1`, so
-   `https://100.64.0.1:8895/` validates against the cert Legion already
-   trusts. `-k` is not used. Bind is **tailnet + loopback only**
-   (`100.64.0.1` + `127.0.0.1`), never a wildcard - LAN `192.0.2.x` cannot
-   reach the control plane at all.
+3. **Loopback only, no cert regen needed.** A SAN is host-scoped, not
+   port-scoped, so `https://127.0.0.1:8895/` validates against the loopback
+   cert Legion already trusts. `-k` is not used. Bind is **`127.0.0.1`
+   only** (`BIND_ADDRESSES`, `mc/server.py`), never a wildcard. Updated
+   2026-12-08 (operator order "remove tailscale as a thing", ruling
+   `docs/rulings/2026-12-08-remote-lcu-control.md` R0): the tailnet
+   listener and the tailnet SANs this item once named are gone, so nothing
+   off this machine reaches the control plane.
 4. **Auth: bearer token, POST-only**, resolved from `RC_MC_TOKEN` then
    `config/mission_control_token.txt`, mirroring `core/vision_token.py`. No
    hardcoded fallback and **no fail-open**: a server with no token configured
@@ -332,8 +333,8 @@ the correct first session.
    A lane may fire while an interactive session is live, but it may only ever
    run against a git worktree - never the main tree. Your session owns
    `<repo>`; the lane owns a worktree and merges only when the main
-   tree is idle. This is what makes the phone button usable without ever
-   creating two writers to the same working directory, so the concurrent-index
+   tree is idle. This is what made the (since retired) remote fire button
+   safe without ever creating two writers to the same working directory, so the concurrent-index
    corruption class (`reference_gist_hook_worktree_index_corruption`) cannot
    arise. `try_acquire_lane` therefore REQUIRES a worktree argument and raises
    on empty, None, or a path resolving to the repo root.
@@ -656,7 +657,7 @@ deleted the dashboard's own copy. Both halves shipped the same day.
 |---|---|---|
 | Standalone package | `mc/__init__.py`, `mc/auth.py`, `mc/handler.py`, `mc/routes.py`, `mc/server.py`, `mission_control.py` | imports the existing `dashboard/routes_loop_status.py` + `routes_loop_control.py` - never forks the loop logic |
 | Standalone page | `web/mc/index.html`, `mc.css`, `mc.js`, `arm_confirm.js` (+ `arm_confirm.test.mjs`) | moved out of `web/js/lib/`; imports NO game-dashboard code, checked by `mc.js`'s own header comment and `test_mc_package_imports_no_game_code` |
-| Bind + auth | `mc/server.py` | :8895, loopback + tailnet only (`127.0.0.1`, `100.64.0.1`) - no LAN, no wildcard; bearer token, fails closed on an unconfigured server (503, never open) |
+| Bind + auth | `mc/server.py` | :8895, loopback only (`127.0.0.1`; the tailnet listener was removed 2026-12-08) - no LAN, no wildcard; bearer token, fails closed on an unconfigured server (503, never open) |
 | Scheduled task | `tools/install_mission_control_task.ps1` -> `RC-MissionControl` | its OWN task, not an `rc_supervisor` entry - an RC restart for a game-overlay change must never touch the control plane. AtLogOn (fast boot start) + a `-Once` trigger with a 1-min indefinite repeat (the AtLogOn-only first attempt never got a computable `NextRunTime`, so the repeat trigger IS the watchdog: alive -> `MultipleInstances=IgnoreNew` no-ops the tick, dead -> the tick starts it) |
 | Dashboard removal | `web/js/panels/dev.js`, `main.js`, `index.html`, `web/css/panels/header.css`, `dashboard/_dispatch.py`, `dashboard/routes_static.py` | task 9 - the Headless-loop-status panel, its router call, its settings-card, its CSS block, its two route registrations, and the fix-round-1 transitional `/mc/` static route are all gone. `:8888/api/loop-status` and `/api/loop-control` are 404 by design |
 | Residue guard | `tests/test_mission_control_server.py` | set-equality over 25 identifiers across the four edited dashboard files - a partial deletion fails loudly instead of shipping a card that renders and does nothing |

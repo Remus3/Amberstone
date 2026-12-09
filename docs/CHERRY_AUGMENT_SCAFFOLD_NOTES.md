@@ -51,7 +51,7 @@ the in-game augment-pick window.
 1. Operator commits to Arena queue 1750 (CHERRY mapId 30); accepts; reaches
    champ-select; locks in a champion; advances into the active match.
 2. At the first augment round, operator triggers via the dashboard:
-   `POST https://rc-host:8888/api/lcu-cmd` with body
+   `POST https://127.0.0.1:8888/api/lcu-cmd` with body
    `{"cmd": "set_augment_intent", "augment_id": <id>, "slot": 0}`. Dispatch
    chain: RC dashboard `_LCU_ALLOWED_CMDS` and the per-verb payload check
    (`dashboard/routes_loadout.py`) -> :8889 vision relay (a pipe, no allowlist of its own)

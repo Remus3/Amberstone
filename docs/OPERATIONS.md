@@ -798,8 +798,8 @@ Three read paths, all on-demand, none of which acknowledges anything:
    `LIVE / OVERDUE / STALE / DEAD / FAULT` verdict. It reads only and writes
    nothing. `UNMEASURED` means the status file is ABSENT; `STALE` means it
    exists but cannot be stamped.
-3. **The JSON route**, from any browser or shell on the tailnet, with no RC
-   session and no poller shell:
+3. **The JSON route**, from any browser or shell on this machine (the
+   dashboard is loopback-only), with no RC session and no poller shell:
 
        curl -k https://127.0.0.1:8888/api/moon-sync-status
 
@@ -965,7 +965,7 @@ tree, which is why the test patches the constant instead.
 | site | role, peer | before | after |
 |---|---|---|---|
 | `mc/server.py` `_ssl_context` | server :8895; Chrome / Electron, curl | default 1.2 | `server_context()` |
-| `dashboard/server.py` `_tls_context` (was inline in `start_dashboard`) | server :8888; rc-shell Electron, Chrome, tailnet phone, curl, local agents | default 1.2 | `server_context()` |
+| `dashboard/server.py` `_tls_context` (was inline in `start_dashboard`) | server :8888; rc-shell Electron, Chrome, curl, local agents (loopback only) | default 1.2 | `server_context()` |
 | `tools/calibrate_vision.py` `main` | client to :8888 | default 1.2 | `client_context_noverify()` |
 | `tools/match_monitor.py` `_NOVERIFY` | client to :8888 | default 1.2 | `client_context_noverify()` |
 | `tools/lcu_agent.py` `_ssl_ctx` | client to the LCU (keeps `SECLEVEL=0` ciphers) | default 1.2 | `client_context_noverify()` |

@@ -6,9 +6,12 @@ _Living document. Update after topology or module changes. See `docs/_archive/` 
 
 ## Machines
 
-Legion is the only box (1-PC, ADR-011; `CLAUDE.md` "Topology"). Tailnet and LAN names are per-host
-config in gitignored `ops/local_hosts.json` (reader `core/local_hosts.py`), never restated in a tracked file. Durable architecture facts: the dashboard is viewed locally on
-Legion; the relocated relay agents (`lcu_agent` / `liveclient_relay`) run Legion-local (reading
+Legion is the only box (1-PC, ADR-011; `CLAUDE.md` "Topology"). RC is loopback-only (operator
+order 2026-12-08, `docs/rulings/2026-12-08-remote-lcu-control.md` R0): every listener binds
+`127.0.0.1`, every Host gate and cert SAN is loopback, and no tailnet or LAN name is configured.
+The gitignored per-host file `ops/local_hosts.json` (reader `core/local_hosts.py`) is no longer
+read for any live name; a host name is never restated in a tracked file. Durable architecture
+facts: the dashboard is viewed locally on Legion; the relocated relay agents (`lcu_agent` / `liveclient_relay`) run Legion-local (reading
 the local lockfile + Live Client `:2999`); every live reader finds the game host via
 `core/game_host.py` `RC_GAME_HOST` (default `127.0.0.1`). The vision collapse has LANDED - both
 relay halves self-heal off `:2999`/GDI inside the vision server process (items 267/276), so the
