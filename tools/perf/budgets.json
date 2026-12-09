@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "source": "ADR-021 D8; docs/PACKAGING_PLAN.md REL-8 (initial budgets, operator ask 2026-12-08)",
+  "budgets": {
+    "cold_start_to_window_s_max": 4.0,
+    "dormant_cpu_percent_avg_max": 0.5,
+    "dormant_ram_mb_total_max": 150.0,
+    "active_idle_cpu_percent_avg_max": 3.0,
+    "quit_to_zero_processes_s_max": 5.0,
+    "installer_mb_max": 200.0,
+    "leak_warmup_s": 600,
+    "leak_min_window_s": 300,
+    "leak_private_mb_per_h_max": 1.0,
+    "leak_handles_per_h_max": 10.0,
+    "leak_monotonic_min_steps": 3,
+    "leak_allow_monotonic_handle_growth": false,
+    "leak_allow_monotonic_thread_growth": false
+  },
+  "units": {
+    "cpu_percent": "percent of the whole machine (psutil per-process percent divided by the logical CPU count), summed over the sampled processes",
+    "ram_mb_total": "working set MB summed over the sampled processes, averaged over the post-warm-up samples",
+    "leak_slopes": "ordinary least squares slope per process over the samples after leak_warmup_s; per hour"
+  },
+  "measured_baseline": null
+}
