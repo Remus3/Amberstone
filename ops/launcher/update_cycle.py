@@ -96,6 +96,8 @@ Restart safety (each step is a separate, persisted state):
   - `phase` in the cycle file says where a cycle is (the shell never kills
     one in `deploying` / `recovering`);
   - one cycle at a time: ops/runtime/launcher/update_cycle.lock.
+  (RM-2175: the cycle file, the lock and ops/runtime/logs/update_cycle.log
+  live under --state-root when given, else under the backend root.)
 
 Recover is offline (the backup copied back here) when no supervisor holds
 its lock: nobody would read a supervisor request then (a respawned host that
@@ -614,7 +616,7 @@ class _Ctx:
             raise _Interrupted("the service host is stopping")
 
     def phase(self, name: str, version: Optional[str] = None) -> None:
-        _write_cycle(self.root, phase=name, version=version)
+        _write_cycle(self.state, phase=name, version=version)
 
     def game_reason(self) -> Optional[str]:
         # Round 5 (H2): the same full idle gate as apply (game process, health
@@ -796,38 +798,38 @@ def _recover_hold(ctx: _Ctx, sample: Optional[Dict[str, Any]] = None) -> Optiona
     # any other answer (a positive signal, idle, main.py down) ends it, and
     # (round 2, M1) so does a gap the cycle never sampled (a busy stretch the
     # shell started no cycle in): the next unreadable sample starts afresh.
-    doc = read_cycle(ctx.root)
+    doc = read_cycle(ctx.state)
     since, last = doc.get("state_unreadable_since"), doc.get("state_unreadable_last")
     if reason != STATE_UNREADABLE:
         if since is not None or last is not None:
-            _write_cycle(ctx.root, state_unreadable_since=None, state_unreadable_last=None)
+            _write_cycle(ctx.state, state_unreadable_since=None, state_unreadable_last=None)
         return reason
     now = float(ctx.now())
     gap = max(UNREADABLE_GAP_S, ctx.health_timeout_s + 2 * RESUME_TICK_S)
     if not (_num(since) and _num(last)) or since > now or last > now or now - last > gap:
-        _write_cycle(ctx.root, state_unreadable_since=now, state_unreadable_last=now)
+        _write_cycle(ctx.state, state_unreadable_since=now, state_unreadable_last=now)
         return reason
     if now - since < UNREADABLE_HOLD_S:
-        _write_cycle(ctx.root, state_unreadable_last=now)
+        _write_cycle(ctx.state, state_unreadable_last=now)
         return reason
     ctx.log(f"/api/state unreadable for {int(now - since)} s while main.py heartbeats: "
             "the rollback is no longer held")
-    _write_cycle(ctx.root, state_unreadable_since=None, state_unreadable_last=None)
+    _write_cycle(ctx.state, state_unreadable_since=None, state_unreadable_last=None)
     return None
 
 
 def _set_recover_due(ctx: _Ctx, version: Optional[str], why: str, *, bad: bool) -> None:
     """H-A: the rollback owed for `version` (update_cycle.json `recover_due`),
     kept until a recover ends; _resume takes it once the gate is open."""
-    prev = read_cycle(ctx.root).get("recover_due")
+    prev = read_cycle(ctx.state).get("recover_due")
     at = prev.get("at") if isinstance(prev, dict) and prev.get("version") == version else None
-    _write_cycle(ctx.root, recover_due={"version": version, "why": _clean(why), "bad": bool(bad),
+    _write_cycle(ctx.state, recover_due={"version": version, "why": _clean(why), "bad": bool(bad),
                                         "at": at or utc_now()})
 
 
 def _held(ctx: _Ctx, version: Optional[str], current: Optional[str], why: str,
           hold: str) -> CycleResult:
-    _write_cycle(ctx.root, phase="recover-due")
+    _write_cycle(ctx.state, phase="recover-due")
     ctx.log(f"{why}; the rollback waits ({hold})")
     return CycleResult("deferred", version, current,
                        _clean(f"{why}; the rollback waits for the game to end ({hold})"),
@@ -856,14 +858,14 @@ def _recover(ctx: _Ctx, version: Optional[str], current: Optional[str], why: str
     try:
         out = up.recover(ctx.root, now=ctx.now, offline=offline)
     except up.UpdateError as exc:
-        _write_cycle(ctx.root, verify=None, owed=None, recover_due=None, phase="done")
+        _write_cycle(ctx.state, verify=None, owed=None, recover_due=None, phase="done")
         if bad:
-            _mark_bad(ctx.root, version, "failed")
+            _mark_bad(ctx.state, version, "failed")
         return CycleResult("failed", version, current,
                            _clean(f"{why} and recover was refused: {exc}"), code=exc.code)
-    _write_cycle(ctx.root, verify=None, owed=None, recover_due=None, phase="done")
+    _write_cycle(ctx.state, verify=None, owed=None, recover_due=None, phase="done")
     if bad:
-        _mark_bad(ctx.root, version, "recovered")
+        _mark_bad(ctx.state, version, "recovered")
     if not offline:
         _await_supervisor(ctx, list((out or {}).get("requests") or []))
     act = _merge_actions(dict(actions) if actions else restart_actions(None), owed_back)
@@ -889,14 +891,14 @@ def _foreign_notice(version: Optional[str], foreign: Dict[str, str]) -> str:
 def _notice_check(ctx: _Ctx) -> Dict[str, Any]:
     """M2: a persisted notice stays until every named service is seen on a
     process started after the update (its old refusal is ignored)."""
-    rec = read_cycle(ctx.root).get("notice")
+    rec = read_cycle(ctx.state).get("notice")
     if not isinstance(rec, dict) or not rec.get("names"):
         return {}
     names = sorted(rec["names"])
     st = ctx.services_probe({"names": names, "at_epoch": rec.get("at_epoch") or 0.0,
                              "ignore_commands": True})
     if all((st.get(n) or {}).get("restarted") for n in names):
-        _write_cycle(ctx.root, notice=None)
+        _write_cycle(ctx.state, notice=None)
         ctx.log("the services named in the update notice restarted; notice cleared")
         return {}
     return {"notice": rec.get("text")}
@@ -905,7 +907,7 @@ def _notice_check(ctx: _Ctx) -> Dict[str, Any]:
 def _complete_recover(ctx: _Ctx, current: Optional[str]) -> CycleResult:
     marker = up.read_state(ctx.root).get("recovering") or {}
     version = marker.get("version")
-    doc = read_cycle(ctx.root)
+    doc = read_cycle(ctx.state)
     fails = int(doc.get("recover_failures") or 0)
     retry_after = doc.get("retry_after")
     if isinstance(retry_after, (int, float)) and ctx.now() < retry_after:
@@ -934,7 +936,7 @@ def _complete_recover(ctx: _Ctx, current: Optional[str]) -> CycleResult:
         fails += 1
         delay = min(60.0 * 2 ** (fails - 1), 3600.0)
         try:   # L3: a full disk must not hide the attention state
-            _write_cycle(ctx.root, recover_failures=fails, retry_after=float(ctx.now()) + delay)
+            _write_cycle(ctx.state, recover_failures=fails, retry_after=float(ctx.now()) + delay)
         except OSError:
             ctx.log("the recover backoff could not be recorded")
         code = "recovery_attention" if fails >= RECOVER_ATTENTION_AFTER else "recover_failed"
@@ -942,10 +944,10 @@ def _complete_recover(ctx: _Ctx, current: Optional[str]) -> CycleResult:
         return CycleResult("failed", version, current,
                            _clean(f"completing the recover failed ({type(exc).__name__}); "
                                   f"next try in {int(delay)} s"), code=code)
-    _write_cycle(ctx.root, verify=None, owed=None, recover_due=None, phase="done",
+    _write_cycle(ctx.state, verify=None, owed=None, recover_due=None, phase="done",
                  recover_failures=0, retry_after=None)
     if bad:
-        _mark_bad(ctx.root, version, "recovered")
+        _mark_bad(ctx.state, version, "recovered")
     act = restart_actions(None)
     if marker.get("offline"):
         act.update(respawn_host=True)
@@ -1002,7 +1004,7 @@ def _verify_and_report(ctx: _Ctx, rec: Dict[str, Any], current: Optional[str], *
             return _due_rollback(ctx, version, current,
                                  "core/hot_reload.py could not compile it", bad=True)
         if what == "deferred":
-            _write_cycle(ctx.root, verify=dict(rec, reload_deferred=True))
+            _write_cycle(ctx.state, verify=dict(rec, reload_deferred=True))
             return CycleResult("deferred", version, current,
                                "core/hot_reload.py holds the reload for a game; verify waits",
                                code="game_live")
@@ -1011,18 +1013,18 @@ def _verify_and_report(ctx: _Ctx, rec: Dict[str, Any], current: Optional[str], *
     if not ok:
         return _recover(ctx, version, current, "main.py did not become ready")
     actions = restart_actions(rec.get("restart"))
-    excuses = dict(read_cycle(ctx.root).get("quit_excuses") or {})
+    excuses = dict(read_cycle(ctx.state).get("quit_excuses") or {})
     excuses.pop(str(version), None)
-    _write_cycle(ctx.root, notice=None, quit_excuses=excuses)   # M2 / M1
+    _write_cycle(ctx.state, notice=None, quit_excuses=excuses)   # M2 / M1
     if _owes(actions):
         names = list(actions["host_services"]) + (["app"] if actions["respawn_host"] else [])
         owed = {"version": version, "names": names, "respawn_host": actions["respawn_host"],
                 "host_pid_before": _host_status(ctx.state).get("host_pid"),
                 "at": utc_now(), "at_epoch": float(ctx.now()), "restart": rec.get("restart")}
-        _write_cycle(ctx.root, verify=None, owed=owed, phase="owed")
+        _write_cycle(ctx.state, verify=None, owed=owed, phase="owed")
         detail = "verified: main.py is ready; restarts owed: " + ", ".join(names)
     else:
-        _write_cycle(ctx.root, verify=None, phase="done")
+        _write_cycle(ctx.state, verify=None, phase="done")
         detail = "verified: main.py is ready"
     return CycleResult("applied", version, version, detail, restart=actions)
 
@@ -1036,10 +1038,10 @@ def _after_finish(ctx: _Ctx, fin: Any, current: Optional[str]) -> CycleResult:
         ctx.state, getattr(fin, "requested_at", None), res.get("result_at"))
     if quit_hit:
         # M1: a user restarting a visibly broken app cannot excuse it forever.
-        excuses = dict(read_cycle(ctx.root).get("quit_excuses") or {})
+        excuses = dict(read_cycle(ctx.state).get("quit_excuses") or {})
         n = int(excuses.get(str(fin.version)) or 0) + 1
         excuses[str(fin.version)] = n
-        _write_cycle(ctx.root, quit_excuses=excuses)
+        _write_cycle(ctx.state, quit_excuses=excuses)
         quit_hit = n <= QUIT_EXCUSES_MAX
     if fin.status in ("interrupted", "lost") and fin.kind == "apply":
         # H1: live may be mixed; restore the full pre-apply tree from the
@@ -1056,11 +1058,11 @@ def _after_finish(ctx: _Ctx, fin: Any, current: Optional[str]) -> CycleResult:
         # R1: the app was quit during the deploy (the supervisor stopped
         # main.py, the worker's heartbeat wait failed and it rolled back) -
         # not a bad release; the next idle cycle applies it again.
-        _write_cycle(ctx.root, phase="interrupted")   # L5: not a protected phase
+        _write_cycle(ctx.state, phase="interrupted")   # L5: not a protected phase
         return CycleResult("interrupted", fin.version, current,
                            "the app was stopped during the deploy; it will be retried")
     if fin.status in ("failed", "lost"):
-        _mark_bad(ctx.root, fin.version, fin.status)
+        _mark_bad(ctx.state, fin.version, fin.status)
         detail = (f"deploy failed in phase {res.get('phase')}" if fin.status == "failed"
                   else "the deploy request vanished with no result")
         return CycleResult(fin.status, fin.version, current, detail)
@@ -1070,7 +1072,7 @@ def _after_finish(ctx: _Ctx, fin: Any, current: Optional[str]) -> CycleResult:
     rec = {"version": fin.version, "kind": fin.kind, "app": plan.get("app") or "none",
            "run_id_before": fin.run_id_before, "restart": plan, "at": utc_now(),
            "requested_at": getattr(fin, "requested_at", None)}
-    _write_cycle(ctx.root, verify=rec)
+    _write_cycle(ctx.state, verify=rec)
     return _verify_and_report(ctx, rec, current, resumed=False)
 
 
@@ -1081,7 +1083,7 @@ def _check_restarts(ctx: _Ctx, owed: Dict[str, Any], current: Optional[str]) -> 
     version = owed.get("version")
     all_names = list(owed.get("names") or [])
     owed = dict(owed, sent_at=utc_now())   # B4: the shell retries a sent check
-    _write_cycle(ctx.root, owed=owed)
+    _write_cycle(ctx.state, owed=owed)
     ctx.phase("restart-check", version)
     deadline = ctx.clock() + ctx.health_timeout_s
     cand = None
@@ -1092,7 +1094,7 @@ def _check_restarts(ctx: _Ctx, owed: Dict[str, Any], current: Optional[str]) -> 
         deferred = sorted(n for n in all_names if (st.get(n) or {}).get("deferred"))
         if deferred:
             # The host refused to restart them mid-game: owed again (B3).
-            _write_cycle(ctx.root, owed=dict(owed, sent_at=None), phase="owed")
+            _write_cycle(ctx.state, owed=dict(owed, sent_at=None), phase="owed")
             return CycleResult("owed", version, current,
                                "the host deferred the restarts (a game): " + ", ".join(deferred),
                                code="host_deferred",
@@ -1109,7 +1111,7 @@ def _check_restarts(ctx: _Ctx, owed: Dict[str, Any], current: Optional[str]) -> 
             if key != cand:
                 cand, since = key, ctx.clock()
             elif ctx.clock() - since >= ctx.stable_s and ctx.serving():
-                _write_cycle(ctx.root, owed=None, phase="done")
+                _write_cycle(ctx.state, owed=None, phase="done")
                 detail = "verified: the restarted services stayed up: " + \
                     (", ".join(names) or "none")
                 foreign = {n: o for n, o in skipped.items() if o not in QUIET_SKIPS}
@@ -1122,7 +1124,7 @@ def _check_restarts(ctx: _Ctx, owed: Dict[str, Any], current: Optional[str]) -> 
                     # restart; the notice persists until they are seen on a
                     # new process (or the next update lands).
                     text = _foreign_notice(version, foreign)
-                    _write_cycle(ctx.root, notice={
+                    _write_cycle(ctx.state, notice={
                         "version": version, "names": foreign, "text": text, "at": utc_now(),
                         "at_epoch": owed.get("at_epoch")})
                     detail = "installed; not restarted (not ours): " + ", ".join(
@@ -1157,7 +1159,7 @@ def _resume(ctx: _Ctx, current: Optional[str], *, restarts_sent: bool) -> Option
     """What an earlier cycle left, in order; None = nothing recorded."""
     if up.read_state(ctx.root).get("recovering"):
         return _complete_recover(ctx, current)
-    due = read_cycle(ctx.root).get("recover_due")
+    due = read_cycle(ctx.state).get("recover_due")
     if isinstance(due, dict) and due.get("version"):
         # H-A: a rollback a game held (or a quit cut off before it started).
         ctx.log(f"resuming the rollback of {due.get('version')}")
@@ -1168,7 +1170,7 @@ def _resume(ctx: _Ctx, current: Optional[str], *, restarts_sent: bool) -> Option
         ctx.log("resuming a pending update operation")
         fin = _wait_finish(ctx)
         return _after_finish(ctx, fin, up.installed_version(ctx.root))
-    doc = read_cycle(ctx.root)
+    doc = read_cycle(ctx.state)
     rec = doc.get("verify")
     if isinstance(rec, dict) and rec.get("version"):
         ctx.log(f"re-verifying {rec.get('version')} after an interrupted cycle")
@@ -1189,7 +1191,7 @@ def _run(ctx: _Ctx, source: Any, current: Optional[str], *, channel: str,
     resumed = _resume(ctx, current, restarts_sent=False)
     if resumed is not None:
         return resumed
-    bad = read_cycle(ctx.root)["bad_versions"]
+    bad = read_cycle(ctx.state)["bad_versions"]
     release = up.check(source, channel=channel, current_version=current)
     if release is None:
         return CycleResult("up-to-date", None, current, "no newer release on this channel")
@@ -1212,7 +1214,7 @@ def _run(ctx: _Ctx, source: Any, current: Optional[str], *, channel: str,
                        else (lambda: _apply_gate(ctx.root)),
                        key_path=up.deploy_key_path(ctx.state))
     if applied.status == "noop":
-        _write_cycle(ctx.root, phase="done")
+        _write_cycle(ctx.state, phase="done")
         return CycleResult("noop", staged.version, staged.version,
                            "every file of the release is already live")
     ctx.log(f"deploy requested: {applied.request_id}")
@@ -1228,7 +1230,9 @@ def _guarded(root: Path, ctx_kw: Dict[str, Any], body: Callable[[_Ctx, Optional[
     except up.UpdateError as exc:
         return CycleResult("refused", detail=_clean(exc), code=exc.code)
     ctx = _make_ctx(root, log=log, **ctx_kw)
-    lock = _Lock(root)
+    # RM-2175 (s185 C54): the cycle record, its lock and its log live under
+    # the state root (`root` in the dev layout), never in the install.
+    lock = _Lock(ctx.state)
     if not lock.acquire():
         return CycleResult("busy", detail="another update cycle is running")
     current: Optional[str] = None
@@ -1256,11 +1260,11 @@ def _guarded(root: Path, ctx_kw: Dict[str, Any], body: Callable[[_Ctx, Optional[
         # Still under the lock: the cycle file is read-modify-write, so a
         # second cycle must never interleave with this last write.
         try:
-            doc = read_cycle(root)
+            doc = read_cycle(ctx.state)
             phase = doc.get("phase")
             if res.status not in ("interrupted", "pending", "owed", "deferred"):
                 phase = "done"
-            _write_cycle(root, last=dict(res.to_dict(), at=utc_now()), phase=phase)
+            _write_cycle(ctx.state, last=dict(res.to_dict(), at=utc_now()), phase=phase)
         except OSError as exc:
             log(f"cycle status not written: {type(exc).__name__}")
     finally:
@@ -1336,9 +1340,9 @@ def _operator_rollback(ctx: _Ctx, current: str | None) -> CycleResult:
     res = up.rollback(ctx.root, game_check=ctx.game_reason,
                       key_path=up.deploy_key_path(ctx.state))
     version = current
-    _mark_bad(ctx.root, version, "rolled-back")
+    _mark_bad(ctx.state, version, "rolled-back")
     if res.status == "done":
-        _write_cycle(ctx.root, phase="done")
+        _write_cycle(ctx.state, phase="done")
         return CycleResult("rolled-back", version, up.installed_version(ctx.root),
                            "the last update was rolled back (it had changed no file)",
                            restart=restart_actions(res.plan.restart.to_dict()))
@@ -1461,15 +1465,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     sub.add_parser("status")
     args = ap.parse_args(argv)
     root = Path(args.root)
+    # RM-2175: the cycle's own record and log follow --state-root.
+    state = args.state_root if args.state_root is not None else root
     if args.cmd == "status":
-        doc = {"ok": True, "status": "status", "cycle": read_cycle(root),
+        doc = {"ok": True, "status": "status", "cycle": read_cycle(state),
                "installed": up.installed_version(root), "state": up.read_state(root)}
         print(json.dumps(doc, sort_keys=True))
         return OK_EXIT
     parent = None
     try:
         common = dict(finish_timeout_s=max(1.0, args.finish_timeout),
-                      health_timeout_s=max(1.0, args.health_timeout), log=_log_to_file(root),
+                      health_timeout_s=max(1.0, args.health_timeout), log=_log_to_file(state),
                       state_root=args.state_root)
         if args.parent_pid:
             parent = sh.ParentWatch(args.parent_pid)
