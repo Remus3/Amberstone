@@ -1,11 +1,14 @@
-# arch: Mission Control HTTPS server (:8895, tailnet + loopback only) | section=mc | frozen=no
+# arch: Mission Control HTTPS server (:8895, loopback only) | section=mc | frozen=no
 """Bind, TLS and serve for Mission Control.
 
 Three deliberate differences from dashboard/server.py, each with a reason:
 
   1. EXPLICIT NARROW BIND, not a dual-stack wildcard. One socket per address
-     in BIND_ADDRESSES. A wildcard bind would put a process-killing surface
-     on the LAN, which operator decision 2026-07-31 rules out.
+     in BIND_ADDRESSES, which is 127.0.0.1 alone: RC is single-machine and
+     loopback-only (operator order 2026-12-08), so the second, off-box
+     listener this list once carried is gone. A wildcard bind would put a
+     process-killing surface on the LAN, which operator decision 2026-07-31
+     rules out.
   2. BIND FAILURE EXITS NON-ZERO. dashboard/server.py logs a warning and
      returns when the port is unavailable, leaving RC up and the dashboard
      silently absent. For a control plane that is the worst shape a failure
@@ -13,17 +16,16 @@ Three deliberate differences from dashboard/server.py, each with a reason:
      (RestartCount=3, RestartInterval=1min) engage and record it. The same
      holds after startup (S144-T-834 / S144-T-835): every listener serves on
      its own thread, and one whose serve loop stops on its own - or cannot
-     be started - stops the process with exit code 4, so a dead tailnet
-     listener is never a process quietly serving loopback only.
+     be started - stops the process with exit code 4, so a dead listener
+     is never a process quietly serving nothing.
   3. NO HOT-RELOAD WATCHER. core.hot_reload is deliberately not started -
      a control plane must not restart itself when an unrelated .py
      changes.
 
 TLS reuses the existing mkcert material at ops/tls/rc.pem. A SAN is
-host-scoped, not port-scoped, and tools/regen_rc_cert.ps1 already lists
-the tailnet node name, its tailnet FQDN and the tailnet address (per-host
-config, ops/local_hosts.json `cert_sans`), so :8895 validates with NO cert
-regen. -k is not acceptable on a surface that can kill.
+host-scoped, not port-scoped, and tools/regen_rc_cert.ps1 always lists
+localhost and 127.0.0.1, so :8895 validates with NO cert regen. -k is not
+acceptable on a surface that can kill.
 """
 from __future__ import annotations
 
@@ -34,7 +36,6 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from core import local_hosts
 from core.log_scrub import scrub_log, scrub_traceback
 from core.tls_policy import server_context
 from mc.handler import Handler
@@ -57,14 +58,12 @@ _CLIENT_GONE = (ConnectionError, TimeoutError, ssl.SSLError)
 
 
 def bind_addresses(cfg=None) -> list:
-    """Loopback plus the Tailscale address. NOT the LAN address and NOT a
-    wildcard - see the module docstring. The tailnet address is per-host
-    config (gitignored ops/local_hosts.json `tailnet_ipv4`, validated to
-    100.64.0.0/10); absent or invalid = loopback only."""
+    """Loopback ONLY. NOT the LAN address, NOT a wildcard and NOT any
+    per-host address - see the module docstring. ``cfg`` (a per-host config
+    dict) is accepted for older callers and deliberately ignored: no config
+    value can widen the bind."""
+    del cfg
     out = ["127.0.0.1"]
-    tailnet = local_hosts.tailnet_ipv4(cfg)
-    if tailnet:
-        out.append(tailnet)
     return out
 
 
@@ -150,7 +149,7 @@ class _Server(ThreadingHTTPServer):
     thread_start_timeout_s = 2.0
     thread_start_failures = 0
     handler_errors = 0
-    # A loopback / tailnet handshake takes milliseconds; past this the
+    # A loopback handshake takes milliseconds; past this the
     # connection is dropped. The same 5 s dashboard/server.py gives its peek.
     tls_handshake_timeout_s = 5.0
 

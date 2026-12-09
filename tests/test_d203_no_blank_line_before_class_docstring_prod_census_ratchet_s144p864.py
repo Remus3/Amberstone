@@ -226,7 +226,6 @@ _CENSUS = {
     'core/obs_publisher.py': 1,
     'core/obs_recorder.py': 2,
     'core/operator_notify.py': 4,
-    'core/operator_push.py': 2,
     'core/post_game_rubric.py': 1,
     'core/post_game_score.py': 2,
     'core/provider_cascade.py': 4,
@@ -424,14 +423,14 @@ _CENSUS = {
     'vision_server/_pool.py': 2,
 }
 
-_TOTAL = 619
-_FILES = 361
+_TOTAL = 617
+_FILES = 360
 _TOP_DIRS = {
     'agents': 157,
     'app': 5,
     'coach_integration': 3,
     'coaches': 7,
-    'core': 161,
+    'core': 159,
     'dashboard': 30,
     'docs': 3,
     'game_reader': 4,
@@ -446,7 +445,7 @@ _TOP_DIRS = {
     'vision_server': 5,
 }
 _SPLITS = {
-    "class_docstring": 619, "multi_line": 361, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
+    "class_docstring": 617, "multi_line": 361, "opens_on_own_line": 28, "raw_prefix": 3, "decorated": 231,
     "nested": 2,
 }
 

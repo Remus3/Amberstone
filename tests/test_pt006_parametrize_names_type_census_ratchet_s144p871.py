@@ -268,7 +268,7 @@ _CENSUS = {
     "tests/test_get_query_caps_rm299b.py": 2,
     "tests/test_guard_data_split_rc2.py": 3,
     "tests/test_hermeticity_prod_writes.py": 1,
-    "tests/test_host_allowlist_rm759.py": 4,
+    "tests/test_host_allowlist_rm759.py": 5,
     "tests/test_host_allowlist_servers_rm819.py": 1,
     "tests/test_host_head_defects_rm773.py": 1,
     "tests/test_http_host_gate_true_audit_s144.py": 1,
@@ -354,7 +354,6 @@ _CENSUS = {
     "tests/test_onhit_ap_routing.py": 1,
     "tests/test_opening_tendency.py": 1,
     "tests/test_operator_identity_true_audit_s144t159.py": 1,
-    "tests/test_operator_push.py": 1,
     "tests/test_ops_atomic_writers_rm261.py": 2,
     "tests/test_outbound_reciprocity_check.py": 1,
     "tests/test_overlay_legibility_cites_symbols_s144p95.py": 1,
@@ -418,7 +417,7 @@ _CENSUS = {
     "tests/test_rm461_champ_select_shape.py": 2,
     "tests/test_rm461_liveclient.py": 2,
     "tests/test_rm813_push_gate_mount_spellings.py": 1,
-    "tests/test_rm825_jsonrpc_scrub_host_residuals.py": 2,
+    "tests/test_rm825_jsonrpc_scrub_host_residuals.py": 3,
     "tests/test_rm838_reply_scrub_ds.py": 1,
     "tests/test_rm875_apply_mode_modifiers_archetype_dispatch.py": 1,
     "tests/test_rm876_structural_mount_spellings.py": 3,
@@ -590,8 +589,8 @@ def test_census_files_are_tracked_test_code():
 
 
 def test_census_total_is_pinned():
-    assert sum(_CENSUS.values()) == 875
-    assert len(_CENSUS) == 493
+    assert sum(_CENSUS.values()) == 876
+    assert len(_CENSUS) == 492
 
 
 def _is_parametrize(func: ast.expr) -> bool:

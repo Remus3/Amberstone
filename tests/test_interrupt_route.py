@@ -213,7 +213,7 @@ def test_a_stale_fingerprint_refuses_with_200_not_an_error(ctldir, monkeypatch):
 
 
 def test_a_repeat_key_replays_and_does_not_kill_twice(ctldir, fake):
-    """The layer that survives a phone retrying over Tailscale."""
+    """The layer that survives a client retrying after a timeout."""
     _post({"action": "interrupt", "idempotency_key": KEY_A,
            "fingerprint": "abc123"})
     status, out = _post({"action": "interrupt", "idempotency_key": KEY_A,

@@ -81,7 +81,6 @@ _CENSUS = {
     'core/laning_scenario_precompute.py': 2,
     'core/live_event_deriver.py': 1,
     'core/moment_marks.py': 1,
-    'core/operator_push.py': 6,
     'core/post_game_score.py': 2,
     'core/resource_manager.py': 1,
     'core/ward_producer.py': 1,
@@ -218,8 +217,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 182
-    assert len(_CENSUS) == 89
+    assert sum(_CENSUS.values()) == 176
+    assert len(_CENSUS) == 88
 
 
 def test_every_finding_is_an_unused_parameter_and_shape_split_holds():
@@ -245,9 +244,9 @@ def test_every_finding_is_an_unused_parameter_and_shape_split_holds():
         kinds[kind] += 1
         rules[match.group(1)] += 1
         positions.add((rel, row, col))
-    assert rules == {"function": 149, "method": 33}
-    assert kinds == {"pos_required": 136, "pos_default": 26, "kwonly": 13, "star": 7}
-    assert len(positions) == 182
+    assert rules == {"function": 149, "method": 27}
+    assert kinds == {"pos_required": 130, "pos_default": 26, "kwonly": 13, "star": 7}
+    assert len(positions) == 176
     reserved = (
         "app/", "ops/rc_dev_runtime.py", "ops/rc_supervisor.py", "ops/launcher/", "lcu/lcu_client.py",
         "main.py", "core/log_setup.py", "core/moon_proxy.py", "core/game_snapshot.py",

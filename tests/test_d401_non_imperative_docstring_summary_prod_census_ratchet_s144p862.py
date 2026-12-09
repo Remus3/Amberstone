@@ -280,7 +280,6 @@ _CENSUS = {
     "core/opening_tendency.py": 3,
     "core/operator_identity.py": 6,
     "core/operator_notify.py": 1,
-    "core/operator_push.py": 5,
     "core/ops_panels.py": 5,
     "core/patch_impact.py": 7,
     "core/perf_curve.py": 4,
@@ -694,14 +693,14 @@ _CENSUS = {
     "vision_server/_stats.py": 3,
 }
 
-_TOTAL = 1980
-_FILES = 631
+_TOTAL = 1975
+_FILES = 630
 _TOP_DIRS = {
-    "core": 604, "tools": 532, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
+    "core": 599, "tools": 532, "dashboard": 215, "ops": 176, "tft": 155, "agents": 114, "coaches": 53, "scripts": 44, "lcu": 24, "lib": 21, "vision_server": 15, "<root>": 12, "mc": 5, "coach_integration": 4, "docs": 2, "modules": 2, "app": 1, "oss": 1,
 }
 _SPLITS = {
-    "docstring_node": 1980, "function": 1979, "async_function": 1, "module_level": 1897,
-    "in_class": 73, "nested": 10, "decorated": 16, "multiline": 1208, "opens_on_own_line": 6, "raw_prefix": 10,
+    "docstring_node": 1975, "function": 1974, "async_function": 1, "module_level": 1894,
+    "in_class": 71, "nested": 10, "decorated": 15, "multiline": 1206, "opens_on_own_line": 6, "raw_prefix": 10,
 }
 
 # The frozen files (counted, never edited), the cross-repo byte-pinned files and the launcher.

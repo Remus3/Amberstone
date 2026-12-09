@@ -3,13 +3,15 @@
 
 The CONTROL complement to the read-only GET /api/loop-status (item 346). Lets the
 operator halt a running headless loop, clear the halt flag, or queue a one-shot
-directive override for the next cycle - all from the phone over Tailscale
-(https://rc-host:8888 -> Settings) without shelling into Legion.
+directive override for the next cycle - all over Mission Control's loopback
+HTTPS surface (curl or a script on this machine) instead of hand-editing the
+control files. RC is single-machine and loopback-only (operator order
+2026-12-08): no off-box client reaches this route.
 
 Trust model (re-measured lane 8 cycle 21 - the previous wording described the
 :8888 surface this route no longer sits on). mc/routes.py is the ONLY
 production importer, so the perimeter is Mission Control's, not the dashboard's:
-mc/server.py `bind_addresses` binds 127.0.0.1 + the Tailscale address ONLY
+mc/server.py `bind_addresses` binds 127.0.0.1 ONLY
 (never a wildcard, never the LAN address), mc/server.py refuses to start
 without the TLS cert and key files (it loads them through `_ssl_context`), and
 mc/handler.py `do_POST` gates every POST on a bearer token that fails CLOSED
@@ -55,7 +57,7 @@ client-minted `idempotency_key`:
                 notices the file and winds itself down.
 
 Idempotency is the layer that survives a frozen UI: a disabled button does not
-stop a request already in flight, nor a phone retrying over Tailscale. A repeat
+stop a request already in flight, nor a client retrying after a timeout. A repeat
 key returns the ORIGINAL stored result with `"replayed": true` and performs no
 second side effect. See dashboard/_idempotency.py.
 
@@ -152,7 +154,7 @@ _INTERRUPT_MODULE = "ops.loop.interrupt"
 # writes nothing and kills nothing, so there is nothing to replay - and
 # remembering it would be actively harmful, freezing one stale victim list into
 # every subsequent arm. `interrupt` itself is the most important entry in the
-# list, because a phone retrying over Tailscale must not kill twice.
+# list, because a client retrying after a timeout must not kill twice.
 _IDEMPOTENT_ACTIONS = ("fire_lane", "queue_intent", "steer", "interrupt")
 
 # How long a duplicate request waits for the in-flight original to settle.
@@ -418,8 +420,8 @@ def _steer(body: dict, key: str) -> tuple[int, dict]:
     the arm-then-confirm window exists for acts that cannot be taken back, and
     INTERRUPT (stage S9) is the one that will need it.
 
-    Idempotency-keyed like the other intent-carrying actions: a phone retrying
-    over Tailscale must not append the same steer twice.
+    Idempotency-keyed like the other intent-carrying actions: a client
+    retrying after a timeout must not append the same steer twice.
     """
     try:
         steer = sys.modules.get(_STEER_MODULE) or \
@@ -576,7 +578,7 @@ def _apply_idempotent(action: str, body: dict) -> tuple[int, dict]:
             break
         # Another thread owns this key and is mid-side-effect. Wait for its
         # answer rather than acting: seen() alone let both threads through,
-        # which is how a retrying phone got two kills out of one intent.
+        # which is how a retrying client got two kills out of one intent.
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             # 200 + ok=false, NOT 503. This shape was chosen against the

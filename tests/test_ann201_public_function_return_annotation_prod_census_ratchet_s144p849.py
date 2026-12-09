@@ -80,7 +80,6 @@ _CENSUS = {
     "core/mode_capabilities.py": 1,
     "core/obs_publisher.py": 2,
     "core/opening_tendency.py": 1,
-    "core/operator_push.py": 1,
     "core/provider_cascade.py": 1,
     "core/recycle_bin.py": 1,
     "core/replay_analysis.py": 1,

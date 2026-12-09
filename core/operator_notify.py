@@ -5,7 +5,7 @@ floor. ``FirstThatWorks`` tries notifiers in order, stops at the first that
 reports ok, and joins every attempt's detail so a failure is never silent.
 
 RC_NOTIFY_HOLD=1 (tests/conftest.py sets it) makes every notifier that would
-reach a person - the desktop toast today, a phone push later - send nothing
+reach a person - the desktop toast - send nothing
 and return ``(False, "held: ...")``. The file floor is not held: it reaches
 nobody, and RC_NOTIFY_JSONL redirects it (conftest points it at a tmp dir).
 
@@ -15,7 +15,7 @@ throw, a bare except swallowed it, and the toast silently never showed. Here
 the XML is escaped, the PowerShell exit code is read back, and a failed toast
 falls through to the jsonl floor.
 
-EXTENDING. A new sink (a network push, a fleet sink) subclasses ``Notifier``,
+EXTENDING. A new sink (a local sink, a fleet sink) subclasses ``Notifier``,
 implements ``_send`` and is inserted as a chain entry. Set ``holdable = True``
 if it reaches a person or leaves the box: the base class then enforces the
 HOLD before ``_send`` runs. Put any credential in an attribute whose name
@@ -289,19 +289,12 @@ class FirstThatWorks(Notifier):
 
 
 def default_chain(app_id: str = DEFAULT_APP_ID) -> FirstThatWorks:
-    """Desktop toast, jsonl floor last. Later sinks insert before the floor.
+    """Desktop toast, jsonl floor last. Both stay on this machine.
 
-    Y-45: the phone push (core/operator_push.NtfyNotifier) goes FIRST, but only
-    when its gitignored config exists and says enabled - default-off.
+    The phone push that once went first (Y-45) was RETIRED 2026-12-08: RC is
+    single-machine and loopback-only, so no chain entry leaves the box.
     """
     chain: list[Notifier] = [WinToastNotifier(app_id=app_id), JsonlNotifier()]
-    try:
-        from core.operator_push import NtfyNotifier  # noqa: PLC0415 - avoids a cycle
-        push = NtfyNotifier.from_config()
-    except Exception:  # noqa: BLE001 - an optional sink never breaks the chain
-        push = None
-    if push is not None:
-        chain.insert(0, push)
     return FirstThatWorks(chain)
 
 

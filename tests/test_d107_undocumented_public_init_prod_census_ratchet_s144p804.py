@@ -94,7 +94,6 @@ _CENSUS = {
     "core/obs_publisher.py": 1,
     "core/obs_recorder.py": 1,
     "core/operator_notify.py": 3,
-    "core/operator_push.py": 1,
     "core/prom_metrics.py": 3,
     "core/provider_cascade.py": 2,
     "core/replay_camera.py": 1,
@@ -244,8 +243,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 171
-    assert len(_CENSUS) == 122
+    assert sum(_CENSUS.values()) == 170
+    assert len(_CENSUS) == 121
     assert max(_CENSUS.values()) == 6
     assert _CENSUS["ops/launcher/service_host.py"] == 6
     tools = {rel: n for rel, n in _CENSUS.items() if rel.startswith("tools/")}
@@ -269,9 +268,9 @@ def test_every_site_is_a_public_class_init():
         arguments["with_args" if extra else "self_only"] += 1
         class_doc["documented" if ast.get_docstring(par) else "undocumented"] += 1
         checked += 1
-    assert checked == 171
-    assert dict(arguments) == {"with_args": 142, "self_only": 29}, f"the argument split moved: {dict(arguments)}"
-    assert dict(class_doc) == {"documented": 134, "undocumented": 37}, f"the class split moved: {dict(class_doc)}"
+    assert checked == 170
+    assert dict(arguments) == {"with_args": 141, "self_only": 29}, f"the argument split moved: {dict(arguments)}"
+    assert dict(class_doc) == {"documented": 133, "undocumented": 37}, f"the class split moved: {dict(class_doc)}"
 
 
 def test_probe_is_live():

@@ -138,7 +138,6 @@ _CENSUS = {
     'core/opening_tendency.py': 2,
     'core/operator_identity.py': 1,
     'core/operator_notify.py': 2,
-    'core/operator_push.py': 2,
     'core/ops_panels.py': 1,
     'core/perf_curve.py': 1,
     'core/personal_build_wr.py': 1,
@@ -314,8 +313,8 @@ _CENSUS = {
     'vision_server/_http.py': 3,
 }
 
-_OPERATORS = {"In": 376, "NotIn": 140}
-_TUPLE_SIZES = {2: 376, 3: 79, 4: 41, 5: 15, 6: 3, 7: 1, 22: 1}
+_OPERATORS = {"In": 376, "NotIn": 138}
+_TUPLE_SIZES = {2: 374, 3: 79, 4: 41, 5: 15, 6: 3, 7: 1, 22: 1}
 _MULTILINE_SITES = 15
 
 # The reserved (frozen or packaged-app) rows, pinned by name so a frozen file gaining a tuple test is visible.
@@ -386,10 +385,10 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 516
-    assert len(_CENSUS) == 254
-    assert sum(_OPERATORS.values()) == 516
-    assert sum(_TUPLE_SIZES.values()) == 516
+    assert sum(_CENSUS.values()) == 514
+    assert len(_CENSUS) == 253
+    assert sum(_OPERATORS.values()) == 514
+    assert sum(_TUPLE_SIZES.values()) == 514
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
     assert sum(reserved.values()) == 30

@@ -102,3 +102,11 @@ def test_mc_bind_addresses_are_loopback_only():
     assert server.bind_addresses({}) == ["127.0.0.1"]
     assert server.bind_addresses(STALE_CFG) == ["127.0.0.1"]
     assert server.bind_addresses({"tailnet_ipv4": "100.64.0.1"}) == ["127.0.0.1"]
+
+
+def test_mc_bind_addresses_ignore_every_per_host_address():
+    # Operator order 2026-12-08: RC is loopback-only, so even a valid
+    # tailnet_ipv4 no longer adds a listener (s185 C16).
+    from mc import server
+    for addr in ("100.64.0.1", "192.0.2.10", "0.0.0.0", "::", "", "10.0.0.5", "rc-host"):
+        assert server.bind_addresses({"tailnet_ipv4": addr}) == ["127.0.0.1"], addr

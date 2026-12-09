@@ -398,19 +398,45 @@ def test_live_static_traversal_is_refused(live_mc):
 # --------------------------------------------------------------------------- task 5 (bind, TLS, process entry)
 
 def test_bind_scope_is_loopback_only():
-    """A wildcard bind would silently expose the control plane on the LAN.
-    Operator decision 2026-07-31 was tailnet + loopback; OPERATOR ORDER
-    2026-12-08 ("remove tailscale as a thing") made it loopback only."""
+    """A wildcard bind would silently expose the control plane on the LAN
+    (operator decision 2026-07-31), and RC is single-machine and
+    loopback-only (operator order 2026-12-08): 127.0.0.1 and nothing else."""
     from mc import server
     assert server.PORT == 8895
-    # A stale per-host config's tailnet address widens nothing.
-    assert server.bind_addresses({}) == ["127.0.0.1"]
-    assert server.bind_addresses({"tailnet_ipv4": "100.64.0.1"}) == ["127.0.0.1"]
-    assert server.bind_addresses({"tailnet_ipv4": "192.0.2.10"}) == ["127.0.0.1"], "LAN bind"
-    assert server.BIND_ADDRESSES[0] == "127.0.0.1"
-    assert len(server.BIND_ADDRESSES) <= 2
-    for addr in server.BIND_ADDRESSES:
-        assert addr not in ("0.0.0.0", "::", ""), "wildcard bind"
+    assert server.BIND_ADDRESSES == ["127.0.0.1"]
+    assert server.bind_addresses() == ["127.0.0.1"]
+    # No per-host config value can widen the bind any more.
+    for cfg in ({}, {"tailnet_ipv4": "100.64.0.1"}, {"tailnet_ipv4": "192.0.2.10"},
+                {"lan_ipv4": "192.0.2.10"}, None):
+        assert server.bind_addresses(cfg) == ["127.0.0.1"], cfg
+
+
+def test_bind_list_reads_no_per_host_config():
+    """mc/server.py no longer consults core.local_hosts for an address."""
+    src = (ROOT / "mc" / "server.py").read_text(encoding="utf-8")
+    assert "local_hosts" not in src
+    assert "tailnet_ipv4" not in src
+
+
+def test_main_binds_only_loopback(monkeypatch, tmp_path):
+    """main() builds exactly one listener, on 127.0.0.1."""
+    from mc import server
+    cert = tmp_path / "rc.pem"
+    key = tmp_path / "rc-key.pem"
+    cert.write_text("x", encoding="utf-8")
+    key.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(server, "CERT_PATH", cert)
+    monkeypatch.setattr(server, "KEY_PATH", key)
+    monkeypatch.setattr(server, "_ssl_context", object)
+    bound = []
+
+    def _make(address, ctx):
+        bound.append(address)
+        raise OSError("stop after recording the bind")
+
+    monkeypatch.setattr(server, "_make_server", _make)
+    assert server.main() == 3
+    assert bound == ["127.0.0.1"]
 
 
 def test_bind_failure_exits_non_zero(monkeypatch):

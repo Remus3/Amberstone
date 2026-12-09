@@ -10,8 +10,8 @@ takes a share lock for the duration of its read.
 core/polled_json.py:39 _replace_with_retry already exists for this and its
 comment calls the contention "routine". _awrite did not use it, so:
 
-  1. The operator's emergency `stop` - the halt button on the phone over
-     Tailscale - raised PermissionError out of apply_action, was swallowed by
+  1. The operator's emergency `stop` - the halt button on the Mission Control
+     loopback surface - raised PermissionError out of apply_action, was swallowed by
      the catch-all in _serve_loop_control, and returned HTTP 500 "internal
      error - see logs". The loop kept running. Same for the halt_save intent,
      which raises STOP on the same path.

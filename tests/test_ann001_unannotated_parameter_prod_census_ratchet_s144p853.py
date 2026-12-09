@@ -214,7 +214,6 @@ _CENSUS = {
     "core/opening_tendency.py": 25,
     "core/operator_identity.py": 3,
     "core/operator_notify.py": 1,
-    "core/operator_push.py": 10,
     "core/ops_panels.py": 5,
     "core/patch_impact.py": 11,
     "core/perf_curve.py": 6,
@@ -598,11 +597,11 @@ _CENSUS = {
 }
 
 # Exact shape splits over the 6061 sites.
-_KINDS = {"plain": 5508, "kwonly": 553}
+_KINDS = {"plain": 5500, "kwonly": 551}
 _ASYNC = 13
-_METHODS = 619
-_NESTED = 264
-_PRIVATE_NAME = 3780
+_METHODS = 610
+_NESTED = 263
+_PRIVATE_NAME = 3777
 _DECORATED = 59
 
 # The frozen rows (counted, never edited) and the cross-repo byte-pinned rows (counted, never edited).
@@ -700,8 +699,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 6061
-    assert len(_CENSUS) == 531
+    assert sum(_CENSUS.values()) == 6051
+    assert len(_CENSUS) == 530
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
     assert all(n >= 1 for n in _CENSUS.values())
 
@@ -739,7 +738,7 @@ def test_every_site_is_the_pinned_parameter_shape():
         n_nested += _inside_function(fn)
         n_private += fn.name.startswith("_")
         n_deco += bool(fn.decorator_list)
-    assert total == 6061
+    assert total == 6051
     assert dict(kinds) == _KINDS
     assert n_async == _ASYNC
     assert n_method == _METHODS
@@ -760,7 +759,7 @@ def test_the_ann001_rule_stays_unselected():
 def test_census_files_report_the_same_total_directly():
     """A run over just the census files (no walk, no filter) reports the pinned total."""
     found = _ruff(sorted(_CENSUS))
-    assert len(found) == 6061
+    assert len(found) == 6051
 
 
 def test_probe_flags_unannotated_parameters_but_not_the_near_misses():

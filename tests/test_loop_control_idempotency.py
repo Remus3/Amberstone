@@ -11,7 +11,7 @@ Two things under test:
 The central behaviour is that a REPLAYED key returns the ORIGINAL stored result
 and performs NO second side effect. That is the layer that survives a frozen UI:
 disabling a button only stops the click, it does not stop the request that a
-wedged browser already has in flight, nor a phone retrying over Tailscale. The
+wedged browser already has in flight, nor a client retrying after a timeout. The
 proof here is not "the response looks the same" - it is that the intent file's
 BYTES and MTIME are unchanged across the replay and that the writer was called
 exactly once.
@@ -429,7 +429,7 @@ def test_steer_appends_and_reports_the_id(ctldir, steerchan):
 
 
 def test_a_replayed_steer_does_not_append_twice(ctldir, steerchan):
-    """The layer that survives a phone retrying over Tailscale."""
+    """The layer that survives a client retrying after a timeout."""
     _post({"action": "steer", "text": "once", "idempotency_key": KEY_A})
     status, payload, _ = _post({"action": "steer", "text": "once",
                                 "idempotency_key": KEY_A})
@@ -780,10 +780,10 @@ def test_legacy_unknown_action_still_400_with_valid_list(ctldir):
 # The replay gate is a check-then-act. seen() and remember() are each locked,
 # but the SEQUENCE seen -> side effect -> remember is not, and the dashboard is
 # a ThreadingHTTPServer (dashboard/server.py:54), so two same-key requests run
-# on two threads. A retry storm from a wedged phone is CONCURRENT, not
+# on two threads. A retry storm from a wedged client is CONCURRENT, not
 # sequential - which is the one shape this module exists to stop and the one
 # shape it did not stop. "interrupt itself is the most important entry in the
-# list, because a phone retrying over Tailscale must not kill twice."
+# list, because a client retrying after a timeout must not kill twice."
 def test_concurrent_duplicate_key_fires_the_side_effect_exactly_once(
         ctldir, monkeypatch):
     """Two threads, one key, one side effect - the whole point of the module."""

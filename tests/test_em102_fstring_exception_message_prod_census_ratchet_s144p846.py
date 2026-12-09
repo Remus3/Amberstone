@@ -123,7 +123,6 @@ _CENSUS = {
     "core/minimap_identity.py": 1,
     "core/moment_marks.py": 8,
     "core/operator_notify.py": 1,
-    "core/operator_push.py": 9,
     "core/port_handoff.py": 3,
     "core/ports.py": 3,
     "core/post_game_score.py": 2,
@@ -331,10 +330,10 @@ _LAUNCHER_ROWS = {
 }
 
 _TOP_EXCEPTIONS = {"ValueError": 440, "RuntimeError": 61, "TypeError": 38, "SystemExit": 37, "ParseError": 34, "Refused": 30}
-_DISTINCT_EXCEPTIONS = 117
-_MULTI_LINE_FSTRINGS = 193
+_DISTINCT_EXCEPTIONS = 116
+_MULTI_LINE_FSTRINGS = 192
 _ATTRIBUTE_CALLEES = 16
-_FIELD_SPLIT = {1: 720, 2: 360, 3: 76, 4: 21, 5: 1}
+_FIELD_SPLIT = {1: 714, 2: 357, 3: 76, 4: 21, 5: 1}
 
 
 def _ruff(args: list[str], stdin: str | None = None) -> list[dict]:
@@ -400,14 +399,14 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1178
-    assert len(_CENSUS) == 262
+    assert sum(_CENSUS.values()) == 1169
+    assert len(_CENSUS) == 261
     assert sum(1 for n in _CENSUS.values() if n == 1) == 84
     assert max(_CENSUS.values()) == 73
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 77
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 283
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 59
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 272
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 58
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 263
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 200
     assert not [rel for rel in _CENSUS if rel.startswith("ops/fleet_kit/")], "the vendored kit carries a row"
 
@@ -444,7 +443,7 @@ def test_every_site_is_the_first_argument_of_a_raise_call():
         fields[sum(isinstance(v, ast.FormattedValue) for v in node.exc.args[0].values)] += 1
         if last > first:
             multi += 1
-    assert sum(names.values()) == 1178
+    assert sum(names.values()) == 1169
     assert len(names) == _DISTINCT_EXCEPTIONS
     assert {k: names[k] for k in _TOP_EXCEPTIONS} == _TOP_EXCEPTIONS
     assert [n for _, n in names.most_common(6)] == sorted(_TOP_EXCEPTIONS.values(), reverse=True)

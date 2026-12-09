@@ -223,7 +223,6 @@ _CENSUS = {
     'core/op_score_curve.py': 1,
     'core/opening_tendency.py': 8,
     'core/operator_notify.py': 3,
-    'core/operator_push.py': 3,
     'core/patch_impact.py': 3,
     'core/perf_curve.py': 1,
     'core/polled_json.py': 1,
@@ -582,15 +581,15 @@ _CENSUS = {
     'vision_server/_relay.py': 3,
 }
 
-_TOTAL = 2973
-_FILES = 518
+_TOTAL = 2970
+_FILES = 517
 _TOP_DIRS = {
     '<root>': 21,
     'agents': 82,
     'app': 5,
     'coach_integration': 1,
     'coaches': 98,
-    'core': 866,
+    'core': 863,
     'dashboard': 419,
     'docs': 1,
     'game_reader': 6,
@@ -607,7 +606,7 @@ _TOP_DIRS = {
     'vision_server': 28,
 }
 _SPLITS = {
-    "docstring_node": 2973, "module": 4, "class": 101, "function": 2852, "async_function": 16,
+    "docstring_node": 2970, "module": 4, "class": 101, "function": 2849, "async_function": 16,
     "opens_on_own_line": 0, "raw_prefix": 12,
 }
 

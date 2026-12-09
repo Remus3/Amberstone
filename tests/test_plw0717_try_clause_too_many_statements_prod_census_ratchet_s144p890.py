@@ -176,7 +176,7 @@ _CENSUS = {
     'core/obs_recorder.py': 1,
     'core/op_score_curve.py': 1,
     'core/opening_tendency.py': 1,
-    'core/operator_push.py': 6,
+    'core/operator_push.py': 1,
     'core/ops_panels.py': 1,
     'core/patch_impact.py': 1,
     'core/perf_curve.py': 1,
@@ -396,7 +396,7 @@ _CENSUS = {
     'vision_server/_reap.py': 2,
 }
 
-_SEVERAL_HANDLERS = 47
+_SEVERAL_HANDLERS = 45
 _WITH_FINALLY = 28
 _WITH_ELSE = 2
 
@@ -474,7 +474,7 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 702
+    assert sum(_CENSUS.values()) == 697
     assert len(_CENSUS) == 330
     reserved = {rel: n for rel, n in _CENSUS.items() if rel.startswith(_RESERVED)}
     assert reserved == _RESERVED_ROWS
@@ -555,7 +555,7 @@ def test_every_finding_is_a_try_keyword_and_the_message_count_is_reproduced():
         several += len(node.handlers) > 1
         with_finally += bool(node.finalbody)
         with_else += bool(node.orelse)
-    assert len(seen) == 702
+    assert len(seen) == 697
     assert several == _SEVERAL_HANDLERS
     assert with_finally == _WITH_FINALLY
     assert with_else == _WITH_ELSE

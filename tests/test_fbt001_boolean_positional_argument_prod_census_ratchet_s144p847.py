@@ -136,7 +136,6 @@ _CENSUS = {
     'core/minimap_blob_detect.py': 1,
     'core/obs_recorder.py': 1,
     'core/operator_notify.py': 1,
-    'core/operator_push.py': 1,
     'core/post_game_rubric.py': 2,
     'core/precomputed_laning_coach.py': 1,
     'core/pro_match_index.py': 1,
@@ -245,9 +244,9 @@ _CENSUS = {
 
 _FROZEN_ROWS = {"app/_overlay_manager.py": 1, "core/log_setup.py": 1, "ops/rc_dev_runtime.py": 1}
 _LAUNCHER_ROWS = {"ops/launcher/first_run.py": 1, "ops/launcher/service_host.py": 1, "ops/launcher/updater.py": 1}
-_ANNOTATION_SPLIT = {"bool": 553, "Optional[bool]": 8, "bool | None": 5}
-_DEFAULT_SPLIT = {"default": 411, "nodefault": 155}
-_OWNER_SPLIT = {"method": 72, "function": 494}
+_ANNOTATION_SPLIT = {"bool": 552, "Optional[bool]": 8, "bool | None": 5}
+_DEFAULT_SPLIT = {"default": 411, "nodefault": 154}
+_OWNER_SPLIT = {"method": 72, "function": 493}
 _ASYNC_DEFS = 1
 
 
@@ -324,14 +323,14 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 566
-    assert len(_CENSUS) == 188
-    assert sum(1 for n in _CENSUS.values() if n == 1) == 104
+    assert sum(_CENSUS.values()) == 565
+    assert len(_CENSUS) == 187
+    assert sum(1 for n in _CENSUS.values() if n == 1) == 103
     assert max(_CENSUS.values()) == 89
     assert sum(1 for rel in _CENSUS if rel.startswith("tools/")) == 56
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 103
-    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 34
-    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 49
+    assert sum(1 for rel in _CENSUS if rel.startswith("core/")) == 33
+    assert sum(n for rel, n in _CENSUS.items() if rel.startswith("core/")) == 48
     assert sum(1 for rel in _CENSUS if rel.startswith("agents/daemon_slayer/")) == 46
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("agents/daemon_slayer/")) == 323
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("ops/")) == 16

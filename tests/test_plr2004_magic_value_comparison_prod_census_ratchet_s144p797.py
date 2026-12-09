@@ -163,7 +163,6 @@ _CENSUS = {
     "core/obs_publisher.py": 5,
     "core/obs_recorder.py": 3,
     "core/opening_tendency.py": 2,
-    "core/operator_push.py": 3,
     "core/ops_panels.py": 4,
     "core/patch_impact.py": 3,
     "core/playstyle_labels.py": 1,
@@ -548,8 +547,8 @@ def test_census_files_are_tracked():
 
 
 def test_census_totals():
-    assert sum(_CENSUS.values()) == 1436
-    assert len(_CENSUS) == 421
+    assert sum(_CENSUS.values()) == 1433
+    assert len(_CENSUS) == 420
     assert max(_CENSUS.values()) == 58
     assert _CENSUS["game_reader/snapshot_normalizer.py"] == 58
     assert sum(n for rel, n in _CENSUS.items() if rel.startswith("tools/")) == 324
@@ -582,9 +581,9 @@ def test_every_finding_matches_the_ast_and_split_holds():
             shape["chained"] += 1
         if all(isinstance(op, (ast.Eq, ast.NotEq)) for op in compare.ops):
             shape["equality"] += 1
-    assert dict(kinds) == {"int": 1242, "float": 180, "signed": 14}
-    assert dict(side) == {"comparator": 1379, "left": 57}
-    assert dict(shape) == {"chained": 216, "equality": 286}
+    assert dict(kinds) == {"int": 1239, "float": 180, "signed": 14}
+    assert dict(side) == {"comparator": 1376, "left": 57}
+    assert dict(shape) == {"chained": 215, "equality": 285}
 
 
 def test_probe_is_live():

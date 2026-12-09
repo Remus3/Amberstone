@@ -161,7 +161,7 @@ Self-heal details for both relay halves: "RC relocated agents" below.
 | `mc/auth.py` | Mission Control bearer-token gate (POST only, fails closed) |
 | `mc/handler.py` | Mission Control HTTP handler (HEADLESS - JSON only, no static assets) |
 | `mc/routes.py` | Mission Control route tables (imports, never forks, the loop routes) |
-| `mc/server.py` | Mission Control HTTPS server (:8895, tailnet + loopback only) |
+| `mc/server.py` | Mission Control HTTPS server (:8895, loopback only) |
 | `mission_control.py` | Mission Control process entry (:8895) |
 
 ### Core utilities

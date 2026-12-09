@@ -61,7 +61,6 @@ _CENSUS = {
     "core/minimap_presence.py": 1,
     "core/moon_proxy.py": 1,
     "core/operator_notify.py": 3,
-    "core/operator_push.py": 1,
     "core/provider_cascade.py": 1,
     "core/replay_camera.py": 2,
     "core/replay_seek.py": 1,
@@ -169,8 +168,8 @@ def test_census_files_are_tracked():
 
 def test_census_totals():
     """The pinned totals, so a row edited by hand cannot quietly trade one file's count for another's."""
-    assert sum(_CENSUS.values()) == 97
-    assert len(_CENSUS) == 57
+    assert sum(_CENSUS.values()) == 96
+    assert len(_CENSUS) == 56
 
 
 def test_every_site_is_a_class_level_special_method():
@@ -189,9 +188,9 @@ def test_every_site_is_a_class_level_special_method():
         seen.add((rel, fn.lineno))
         names[fn.name] += 1
         checked += 1
-    assert checked == 97
+    assert checked == 96
     assert dict(names) == {
-        "__init__": 78, "__getattr__": 7, "__call__": 3, "__post_init__": 2, "__enter__": 2, "__exit__": 2,
+        "__init__": 77, "__getattr__": 7, "__call__": 3, "__post_init__": 2, "__enter__": 2, "__exit__": 2,
         "__str__": 1, "__iter__": 1, "__next__": 1,
     }, f"the special-method name split moved: {dict(names)}"
 
