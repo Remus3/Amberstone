@@ -389,13 +389,20 @@ def test_u2_pinned_manifest_hash(tmp_path):
     root = make_root(tmp_path)
     rel_dir = build_release(tmp_path / "rel", "1.1.0", NEW_FILES)
     src = up.LocalSource(rel_dir)
-    good = _sha((rel_dir / "backend-1.1.0.json").read_bytes())
+    raw = (rel_dir / "backend-1.1.0.json").read_bytes()
+    # s185 C47: the pin is manifest_pin_digest (archive-free canonical form);
+    # manifest_sha256 stays the raw sha256 recorded in staged.json.
+    good = up.manifest_pin_digest(raw)
     with pytest.raises(up.IntegrityError):
         up.stage(root, src, src.release("1.1.0"), pin_sha256="0" * 64,
                  shell_version="9.9.9")
+    with pytest.raises(up.IntegrityError):
+        up.stage(root, src, src.release("1.1.0"), pin_sha256=_sha(raw),
+                 shell_version="9.9.9")
     staged = up.stage(root, src, src.release("1.1.0"), pin_sha256=good,
                       shell_version="9.9.9")
-    assert staged.manifest_sha256 == good
+    assert staged.manifest_sha256 == _sha(raw)
+    assert staged.pin_digest == good
 
 
 def test_u2_min_shell_version_gates(tmp_path):

@@ -136,6 +136,19 @@ so once a certificate exists (D5) the signed shell anchors trust for the backend
 manifest carries `min_shell_version` (already parsed and enforced). Rollback is
 `updater.rollback`. No update applies while a game is live.
 
+Pin semantics (s185 C47): the build pins the bundle's INSTALLED
+`backend-manifest.json` (no `archive` block, `tools/build_portable.py` `backend_pin`);
+the cycle compares the pin with the RELEASE manifest `backend-<ver>.json` (archive
+block required; `update_cycle._check_pin`, then `updater.stage`). A raw sha256 of those
+two byte strings never agrees, so both sides hash `updater.manifest_pin_digest`: the
+manifest minus its archive block, serialized as the build writes the installed one
+(sorted keys, indent 1, ASCII, one LF). Alternative rejected: pinning the release
+manifest itself, which needs the backend zip built at shell build time. The archive
+stays bound by `stage` (size + sha256 against the manifest) and every zip member by
+`_extract` against the pinned file list. Guard:
+`tests/test_backend_pin_semantics_s185c47.py`. Reverses if: the build starts producing
+the release `backend-<ver>.json` itself (then pin those raw bytes).
+
 Reverses if: the backend stops shipping beside the asar (one layer suffices), or
 electron-updater drops differential NSIS updates.
 

@@ -1117,9 +1117,12 @@ earlier, against the dev profile).
     install on quit, unless the last state says a game is live (then the
     install waits for the next quit).
   - Backend: `update_cycle.py run --pin-version V --pin SHA` (the manifest
-    sha256 the shell carries in its package.json `amberstoneBackendPin`;
-    nothing writes it yet - the release tooling, REL-5, must inject it with
-    electron-builder `extraMetadata`); `update_cycle.py rollback`
+    sha256 the shell carries in its package.json `amberstoneBackendPin`,
+    written by `tools/build_portable.py` `backend_pin` into the STAGED shell
+    package.json (s185 C45b); the sha256 is `updater.manifest_pin_digest`,
+    the manifest minus its archive block in the build's canonical form, so
+    the installed manifest and the release `backend-<ver>.json` agree, s185
+    C47, guard `tests/test_backend_pin_semantics_s185c47.py`); `update_cycle.py rollback`
     (`updater.rollback`, held while a game is live, marks the version bad),
     reachable from the Shell menu "Roll back last backend update"; a release
     needing a newer shell is refused with code `shell_too_old` and the menu

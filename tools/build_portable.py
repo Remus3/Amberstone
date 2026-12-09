@@ -59,7 +59,6 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime
-import hashlib
 import json
 import re
 import shutil
@@ -1117,9 +1116,15 @@ PIN_KEY = "amberstoneBackendPin"
 # The pin is read back through the updater's own schema check (a manifest the
 # updater cannot parse pins nothing); a failure raises BundleError.
 def backend_pin(bundle_dir: Path) -> dict:
-    """Return {version, manifestSha256} of the bundle's backend-manifest.json."""
+    """Return {version, manifestSha256} of the bundle's backend-manifest.json.
+
+    manifestSha256 is updater.manifest_pin_digest (s185 C47): the cycle
+    compares it with the RELEASE manifest backend-<ver>.json, which carries
+    an archive block this installed manifest lacks, so both sides hash the
+    archive-free canonical form, never the raw bytes.
+    """
     raw, man = _installed_manifest(Path(bundle_dir) / INSTALLED_MANIFEST)
-    return {"version": man.version, "manifestSha256": hashlib.sha256(raw).hexdigest()}
+    return {"version": man.version, "manifestSha256": updater_mod.manifest_pin_digest(raw)}
 
 
 def _installed_manifest(path: Path) -> tuple:

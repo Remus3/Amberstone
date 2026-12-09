@@ -213,8 +213,11 @@ function cyclePlan(opts) {
 
 // REL-4 (ADR-021 D3): the backend manifest sha256 this shell build carries,
 // from its package.json `amberstoneBackendPin` {version, manifestSha256}
-// (injected at release time, e.g. electron-builder extraMetadata; absent in
-// a checkout and in every build until the release tooling writes it). A
+// (injected at release time into the STAGED package.json by
+// tools/build_portable.py backend_pin; absent in a checkout). The sha256 is
+// updater.manifest_pin_digest - the manifest minus its archive block, in the
+// build's canonical serialization - so the build's installed manifest and the
+// release's backend-<ver>.json yield the same value (s185 C47). A
 // valid pin is {version, manifestSha256 (lower-case)}; anything else is null
 // (no pin: the cycle rides HTTPS trust alone, the unsigned posture).
 function pinFrom(pkg) {

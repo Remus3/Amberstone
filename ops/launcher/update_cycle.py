@@ -24,7 +24,10 @@ deploy worker rather than in Electron:
 
 REL-4 PIN (ADR-021 D3): `run --pin-version V --pin SHA` = the manifest
 sha256 the shell carries for release V; a release V whose manifest differs is
-refused (`integrity`) and nothing is staged. Builds are unsigned (D5), so the
+refused (`integrity`) and nothing is staged. The sha256 is
+updater.manifest_pin_digest (the manifest minus its archive block, in the
+build's canonical serialization), the digest tools/build_portable.py
+backend_pin writes from the installed backend-manifest.json (s185 C47). Builds are unsigned (D5), so the
 pin is only as trusted as the shell that carries it: until a certificate
 exists it guards against a swapped asset on a release the shell already
 knows, nothing more, and any other version rides HTTPS from the repo's own
@@ -113,7 +116,6 @@ from __future__ import annotations
 
 import argparse
 import functools
-import hashlib
 import importlib.util
 import json
 import os
@@ -659,7 +661,9 @@ def _check_pin(source: object, release: object, pin: tuple[str, str] | None) -> 
         return ""
     want = pin[1].lower()
     raw = source.read(release, release.manifest, up.MAX_MANIFEST_BYTES)
-    if hashlib.sha256(raw).hexdigest() != want:
+    # s185 C47: the pin is a manifest_pin_digest (archive-free canonical form),
+    # because the build pins the installed manifest, which has no archive block.
+    if up.manifest_pin_digest(raw) != want:
         msg = "the release manifest does not match the pinned sha256"
         raise up.IntegrityError(msg)
     return want
@@ -1188,7 +1192,7 @@ def _run(ctx: _Ctx, source: Any, current: Optional[str], *, channel: str,
     ctx.log(f"release {release.version} available (installed {current})")
     pin_sha = _check_pin(source, release, pin)
     staged = _staged_or_stage(ctx, source, release, channel, shell_version)
-    if pin_sha and staged.manifest_sha256 != pin_sha:
+    if pin_sha and staged.pin_digest != pin_sha:
         msg = "the staged manifest does not match the pinned sha256"
         raise up.IntegrityError(msg)
     ctx.phase("staged", staged.version)

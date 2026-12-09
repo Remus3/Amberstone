@@ -132,7 +132,9 @@ def test_r2_a_release_needing_a_newer_shell_is_refused_with_its_own_code(tmp_pat
 
 
 def _manifest_sha(src, version):
-    return hashlib.sha256((src.directory / f"backend-{version}.json").read_bytes()).hexdigest()
+    # s185 C47: the pin is the archive-free canonical digest the build writes
+    # (tests/test_backend_pin_semantics_s185c47.py), not the raw file sha256.
+    return up.manifest_pin_digest((src.directory / f"backend-{version}.json").read_bytes())
 
 
 def test_r3_a_pinned_version_with_another_manifest_is_refused(tmp_path):

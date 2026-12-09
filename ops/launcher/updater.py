@@ -31,7 +31,9 @@ tests/fixtures/update_channels.json.
 
 INTEGRITY MODEL (fail closed at every step; any violation refuses the WHOLE
 update and leaves nothing staged):
-  1. Optional pin: the caller may pin the manifest's sha256 (pin_sha256).
+  1. Optional pin: the caller may pin the manifest's sha256 (pin_sha256),
+     taken over its archive-free canonical form (manifest_pin_digest, s185
+     C47), the same digest the build writes into the shell.
      Without one the manifest is trusted as far as its transport (a local
      folder, or HTTPS from the repo's own Release - the shell's
      electron-updater trust model, PACKAGING_PLAN S4: no code signing yet).
@@ -848,6 +850,28 @@ def parse_manifest_bytes(data: bytes, *, require_archive: bool = True) -> Manife
     return parse_manifest(doc, require_archive=require_archive)
 
 
+# s185 C47 (ADR-021 D3 pin semantics). The shell's amberstoneBackendPin is
+# written at BUILD time from the bundle's installed backend-manifest.json,
+# which carries no `archive` block (tools/build_portable.py backend_pin); the
+# cycle reads a RELEASE manifest backend-<ver>.json, which must carry one. A
+# raw sha256 of the two can never agree, so both sides hash THIS form: the
+# manifest with its `archive` block removed, serialized the way the build
+# writes backend-manifest.json (sorted keys, indent 1, ASCII, one LF). The
+# archive is still bound: stage() checks its size and sha256 against the
+# manifest, and _extract checks every member against the pinned file list.
+def manifest_pin_digest(data: bytes) -> str:
+    """Return the backend pin digest of manifest bytes (installed or release)."""
+    try:
+        doc = json.loads(data.decode("ascii"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ManifestError(f"manifest is not ASCII JSON: {type(exc).__name__}") from None
+    if not isinstance(doc, dict):
+        raise ManifestError("manifest is not a JSON object")
+    doc.pop("archive", None)
+    canon = json.dumps(doc, indent=1, sort_keys=True, ensure_ascii=True) + "\n"
+    return hashlib.sha256(canon.encode("ascii")).hexdigest()
+
+
 # ----------------------------------------------------------------- sources
 
 
@@ -1355,6 +1379,7 @@ class StagedUpdate:
     directory: Path
     manifest: Manifest
     manifest_sha256: str
+    pin_digest: str = ""   # s185 C47: manifest_pin_digest of manifest.json
 
     @property
     def payload(self) -> Path:
@@ -1461,7 +1486,8 @@ def stage(root: Path, source: Source, release: Release, *, channel: str = "stabl
         raise ManifestError("release asset names do not match its version")
     raw = source.read(release, release.manifest, MAX_MANIFEST_BYTES)
     msha = hashlib.sha256(raw).hexdigest()
-    if pin_sha256 is not None and not hmac.compare_digest(msha, str(pin_sha256).lower()):
+    pin_digest = manifest_pin_digest(raw)
+    if pin_sha256 is not None and not hmac.compare_digest(pin_digest, str(pin_sha256).lower()):
         raise IntegrityError("manifest does not match the pinned sha256")
     manifest = parse_manifest_bytes(raw)
     if manifest.version != release.version:
@@ -1491,7 +1517,7 @@ def stage(root: Path, source: Source, release: Release, *, channel: str = "stabl
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)
         raise
-    return StagedUpdate(release.version, final, manifest, msha)
+    return StagedUpdate(release.version, final, manifest, msha, pin_digest)
 
 
 def _walk_payload(payload: Path) -> Dict[str, Path]:
@@ -1552,7 +1578,7 @@ def verify_staged(root: Path, version: str) -> StagedUpdate:
         sha, size = _hash_file(found[rel])
         if size != entry.size or not hmac.compare_digest(sha, entry.sha256):
             raise IntegrityError(f"staged file changed after staging: {rel!r}")
-    return StagedUpdate(version, d, manifest, msha)
+    return StagedUpdate(version, d, manifest, msha, manifest_pin_digest(raw))
 
 
 # ---------------------------------------------------------------- apply
@@ -2236,7 +2262,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                        help=f"one of {', '.join(CHANNELS)} (a legacy dev reads as beta)")
         if name == "stage":
             p.add_argument("--version", required=True)
-            p.add_argument("--pin", default=None, help="expected manifest sha256")
+            p.add_argument("--pin", default=None,
+                           help="expected manifest pin digest (manifest_pin_digest)")
             p.add_argument("--shell-version", default=None)
     sub.add_parser("apply").add_argument("--version", required=True)
     sub.add_parser("finish")

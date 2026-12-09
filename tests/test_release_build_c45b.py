@@ -222,8 +222,12 @@ def test_p_a_pin_that_disagrees_with_the_manifest_is_caught(repo, tmp_path):
     out = tmp_path / "out"
     assert bp.build(repo, out, embed="none", shell_package=pkg) == 0
     # The manifest changes after the pin was written (a rebuilt backend).
+    # s185 C47: the pin is updater.manifest_pin_digest (canonical form), so the
+    # change must be one of content, not of whitespace.
     man = out / bp.INSTALLED_MANIFEST
-    man.write_bytes(man.read_bytes().replace(b'"files"', b'"files" ', 1))
+    changed = json.loads(man.read_bytes())
+    changed["files"][0]["size"] += 1
+    man.write_bytes((json.dumps(changed, indent=1, sort_keys=True) + "\n").encode("ascii"))
     probs = bp.shell_pin_problems(pkg, out)
     assert probs and "manifestSha256" in probs[0]
     assert sv.main(["--check", "--bundle", str(out), "--package", str(pkg)]) == 1
