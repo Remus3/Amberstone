@@ -81,7 +81,7 @@ from core.http_host_gate import (  # noqa: F401 - re-exports
 from core.log_scrub import CONTROL_CHAR_TABLE as _CONTROL_CHAR_TABLE
 from core.log_scrub import SCRUB_RANGES as _SCRUB_RANGES  # noqa: F401 - re-export, see the RM-825 note below
 from core.log_scrub import scrub_log as _core_scrub_log
-from dashboard import _dispatch
+from dashboard import _dispatch, _phase3_local
 from dashboard._errors import forward_upstream_error, send_error
 from dashboard.server import control_peer_allowed
 
@@ -533,6 +533,15 @@ class Handler(HostAllowlistMixin, HeadDeadlineMixin, BaseHTTPRequestHandler):
         biggest) so memory cost is negligible."""
         import urllib.request as _ur
         import urllib.error as _ue
+        if _phase3_local.phase3_absent():
+            # s185 C56: this profile runs no Phase 3 (packaged), so :8890 is
+            # never there - answer in-process instead of a 502 every poll.
+            if proxy_error_status(self.path, None) == 204:
+                self._minimap_no_frame()
+                return
+            status, obj = _phase3_local.local_answer(self.path)
+            self._send(status, json.dumps(obj).encode("utf-8"), "application/json")
+            return
         url = SUPERVISOR_ORIGIN + self.path
         try:
             req = _ur.Request(url, method=self.command)
